@@ -1,6 +1,7 @@
 //! Files for running DuffOS in VMware Workstation or Player.
 //!
-//! `build/vmware/` gets a complete virtual machine:
+//! A folder (`build/vmware/` for `cargo xtask vmware`) gets a complete
+//! virtual machine:
 //!
 //! * `DuffOS.vmx`: the machine (UEFI firmware, one SATA disk, serial port
 //!   logged to `serial.log`),
@@ -10,7 +11,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::{Paths, Result};
+use crate::Result;
 
 const SECTOR_SIZE: u64 = 512;
 
@@ -78,11 +79,11 @@ fn descriptor(sectors: u64, flat_name: &str) -> String {
     )
 }
 
-/// Writes the virtual machine for the disk image `image` and returns the
-/// path of its `.vmx` file. The machine must not be running.
-pub fn write_vm(paths: &Paths, image: &Path) -> Result<PathBuf> {
-    let dir = paths.build.join("vmware");
-    fs::create_dir_all(&dir)?;
+/// Writes the virtual machine for the disk image `image` into the folder
+/// `dir` and returns the path of its `.vmx` file. A machine that is in that
+/// folder already must not be running.
+pub fn write_vm(dir: &Path, image: &Path) -> Result<PathBuf> {
+    fs::create_dir_all(dir)?;
     let flat_name = "DuffOS-flat.vmdk";
     fs::copy(image, dir.join(flat_name))
         .map_err(|e| format!("cannot write the VMware disk (is the virtual machine still running?): {e}"))?;

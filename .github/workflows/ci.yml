@@ -1,0 +1,200 @@
+# Builds DuffOS, checks it and boots it in QEMU.
+#
+# * "linux" builds everything, runs the lints and the tests of the build
+#   machine, boots the disk image and the ISO image in the QEMU of the
+#   distribution, has Linux read the images, and packs the release files.
+# * "windows" runs every scenario in tests/scenarios, in the QEMU build the
+#   scenarios were written against. (Some of them depend on the firmware
+#   that comes with it: on how much memory it keeps for itself, for example.)
+#
+# The release workflow calls this one and publishes the "release-files" it
+# leaves behind.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      scenarios:
+        description: "Scenarios for the Windows job: parts of their names, separated by spaces (empty: all)"
+        required: false
+        default: ""
+        type: string
+  workflow_call:
+    inputs:
+      scenarios:
+        description: "Scenarios for the Windows job: parts of their names, separated by spaces (empty: all)"
+        required: false
+        default: ""
+        type: string
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  # The Rust version everything here was last run with. It takes the place
+  # of the "stable" in rust-toolchain.toml, so that a new release of Rust
+  # (and the new lints it brings) cannot fail a build nobody changed.
+  RUSTUP_TOOLCHAIN: "1.98.1"
+
+jobs:
+  linux:
+    name: Build, lints, tests and boot (Linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Rust
+        run: |
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component clippy --target x86_64-unknown-uefi
+          rustc --version
+          cargo --version
+
+      - name: Install QEMU, its UEFI firmware and the tools for the images
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends qemu-system-x86 ovmf dosfstools zip unzip
+          qemu-system-x86_64 --version
+
+      - name: Build the kernel
+        run: cargo xtask build
+
+      - name: Lints
+        run: |
+          cargo clippy --workspace --exclude duffos-kernel --all-targets -- -D warnings
+          cargo clippy --package duffos-kernel --target x86_64-unknown-uefi -- -D warnings
+          cargo clippy --package duffos-kernel --target x86_64-unknown-uefi --features crash-test,force-x2apic,small-screen,test-mirror -- -D warnings
+
+      - name: Tests of the build machine
+        run: cargo test
+
+      - name: Boot the disk image and the ISO image in QEMU
+        run: cargo xtask test m4-reboot m6-shutdown m8-iso-boot m8-iso-usb-stick
+
+      - name: Build the release files
+        run: cargo xtask dist
+
+      - name: Have Linux read the images
+        run: sudo sh scripts/check-images.sh
+
+      - name: Start the QEMU package with its own script
+        run: |
+          # On a copy: the package itself must stay as it was built.
+          package=$(mktemp -d)
+          cp -r build/dist/DuffOS-*-qemu/. "$package"
+          sh "$package/run.sh" -display none &
+          qemu=$!
+          for second in $(seq 1 180); do
+              if grep -q "Started desktop" "$package/serial.log" 2>/dev/null; then break; fi
+              sleep 1
+          done
+          kill "$qemu" || true
+          cat "$package/serial.log"
+          grep -q "Started desktop" "$package/serial.log"
+
+      - name: Pack the release files
+        run: |
+          cd build/dist
+          for folder in DuffOS-*-vmware DuffOS-*-qemu; do
+              zip --recurse-paths --quiet -9 "$folder.zip" "$folder"
+          done
+          sha256sum DuffOS-*.iso DuffOS-*.zip > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          ls -l
+          unzip -l DuffOS-*-qemu.zip
+          unzip -l DuffOS-*-vmware.zip
+
+      - name: Keep the release files
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-files
+          path: |
+            build/dist/DuffOS-*.iso
+            build/dist/DuffOS-*.zip
+            build/dist/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Keep the logs and the screenshots
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-logs-linux
+          path: |
+            build/logs
+            build/shots
+            build/serial.log
+          if-no-files-found: ignore
+          retention-days: 14
+
+  windows:
+    name: All scenarios in QEMU (Windows)
+    runs-on: windows-2025
+    timeout-minutes: 120
+    env:
+      # QEMU 11.1.0 for Windows, the installer of 2026-08-11 from the site
+      # qemu.org links to for Windows builds.
+      QEMU_URL: https://qemu.weilnetz.de/w64/2026/qemu-w64-setup-20260811.exe
+      QEMU_SHA256: f98a8aeb5f7faea9765b6dee28316c266cd179d80354a2fed8e50176f9a2e59f
+      SCENARIOS: ${{ inputs.scenarios }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Rust
+        shell: bash
+        run: |
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target x86_64-unknown-uefi
+          rustc --version
+          cargo --version
+
+      - name: Look for the QEMU installer in the cache
+        id: qemu-installer
+        uses: actions/cache@v6
+        with:
+          path: qemu-installer
+          key: qemu-w64-setup-20260811
+
+      - name: Download the QEMU installer
+        if: steps.qemu-installer.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force qemu-installer | Out-Null
+          curl.exe --fail --location --retry 5 --retry-delay 10 --output qemu-installer\qemu-setup.exe $env:QEMU_URL
+          if ($LASTEXITCODE -ne 0) { throw "the download failed" }
+
+      - name: Install QEMU
+        shell: pwsh
+        run: |
+          $hash = (Get-FileHash qemu-installer\qemu-setup.exe -Algorithm SHA256).Hash.ToLower()
+          if ($hash -ne $env:QEMU_SHA256) { throw "The QEMU installer has the SHA-256 $hash, not $env:QEMU_SHA256." }
+          Start-Process -FilePath qemu-installer\qemu-setup.exe -ArgumentList "/S" -Wait
+          & "C:\Program Files\qemu\qemu-system-x86_64.exe" --version
+          if ($LASTEXITCODE -ne 0) { throw "QEMU does not start" }
+
+      - name: Tests of the build machine
+        shell: bash
+        run: cargo test
+
+      - name: Scenarios
+        shell: bash
+        run: cargo xtask test $SCENARIOS
+
+      - name: Keep the logs and the screenshots
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-logs-windows
+          path: |
+            build/logs
+            build/shots
+            build/serial.log
+          if-no-files-found: ignore
+          retention-days: 14

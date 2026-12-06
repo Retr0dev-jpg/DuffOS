@@ -1,0 +1,84 @@
+# Publishes a release when a version tag is pushed.
+#
+#     git tag v0.1.0 && git push origin v0.1.0
+#
+# The tag has to name the version in Cargo.toml. Everything the CI workflow
+# does is done for the tagged commit first, and the files it built and
+# tested are the ones that are published: the ISO image, the virtual machine
+# for VMware and the package for QEMU, with their checksums.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    name: The tag names the version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Compare the tag with Cargo.toml
+        id: version
+        run: |
+          version=$(sed -n '/^\[workspace\.package\]/,/^\[profile/s/^version = "\(.*\)"$/\1/p' Cargo.toml)
+          if [ -z "$version" ]; then
+              echo "::error::Cargo.toml names no version."
+              exit 1
+          fi
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+              echo "::error::The tag is $GITHUB_REF_NAME, but Cargo.toml says version $version."
+              exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  ci:
+    name: CI
+    needs: version
+    uses: ./.github/workflows/ci.yml
+
+  publish:
+    name: Publish
+    needs: [version, ci]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Fetch the files the CI built
+        uses: actions/download-artifact@v8
+        with:
+          name: release-files
+          path: release
+
+      - name: Check them
+        run: |
+          cd release
+          ls -l
+          sha256sum --check SHA256SUMS.txt
+          for file in "DuffOS-$VERSION.iso" "DuffOS-$VERSION-vmware.zip" "DuffOS-$VERSION-qemu.zip"; do
+              grep -q " $file\$" SHA256SUMS.txt || { echo "::error::$file is missing"; exit 1; }
+          done
+
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sed "s/@VERSION@/$VERSION/g" packaging/release-notes.md > "$RUNNER_TEMP/notes.md"
+          gh release create "$GITHUB_REF_NAME" --verify-tag \
+              --title "DuffOS $VERSION" --notes-file "$RUNNER_TEMP/notes.md" \
+              "release/DuffOS-$VERSION.iso" \
+              "release/DuffOS-$VERSION-vmware.zip" \
+              "release/DuffOS-$VERSION-qemu.zip" \
+              release/SHA256SUMS.txt

@@ -1,0 +1,91 @@
+# Milestone 8: DuffOS started from the ISO image in a CD drive, on a machine
+# without a disk.
+#
+# The firmware reads a small disk image from the CD into memory before the
+# kernel takes over, and the kernel uses that memory as its disk. Everything
+# then works as it does from a disk, except that what is written is gone
+# after a restart.
+option features test-mirror
+option media iso
+wait-serial "shell? /> " 120
+wait-log "explorer| / [3 folders, 1 file] selected=docs top=0" 20
+expect-serial "[  OK  ] Loaded live image from the boot volume (\\DUFFOS\\LIVE.IMG, 42.0 MiB in 42 pieces of 1024 KiB)"
+expect-serial "[  OK  ] Registered live image as disk 0 (RAM disk, 42.0 MiB, 86016 sectors)"
+expect-serial "[ INFO ] Disk 0 exists in memory only: what is written to it is lost when the computer is switched off or restarted"
+expect-serial "[ INFO ] AHCI port 1: ATAPI device (optical drive), not used"
+expect-serial "[ INFO ] No SATA disk found; the RAM disk is the only disk"
+expect-serial "[  OK  ] Read partition table of disk 0 (GPT, 1 partition)"
+expect-serial "[  OK  ] Mounted FAT32 volume \"DUFFOS\" as / (disk 0, partition 1; 39.3 MiB total, 39.3 MiB free, 512-byte clusters)"
+expect-serial "[  OK  ] Started file system service (/ has 4 entries)"
+
+# The files that come with the system are there, and files can be written.
+line "cat samples/hello.txt"
+wait-serial "shell| Hello from DuffOS!" 20
+wait-serial "shell? /> " 20
+line "mkdir tmp/live"
+wait-serial "shell? /> " 20
+line "echo written to memory > tmp/live/note.txt"
+wait-serial "shell? /> " 20
+line "cat tmp/live/note.txt"
+wait-serial "shell| written to memory" 20
+wait-serial "shell? /> " 20
+
+# The image is kept in pieces of 1 MiB. A file of 3.5 MB lies across several
+# of them, and what was written to its far end comes back from there.
+line "cd tmp/live"
+wait-serial "shell? /tmp/live> " 20
+line "cat ../../samples/numbers.txt ../../samples/numbers.txt ../../samples/numbers.txt ../../samples/numbers.txt > a"
+wait-serial "shell? /tmp/live> " 60
+line "cat a a a a > b"
+wait-serial "shell? /tmp/live> " 60
+line "cat b b b b > c"
+wait-serial "shell? /tmp/live> " 120
+line "echo the far end >> c"
+wait-serial "shell? /tmp/live> " 20
+line "ls"
+wait-serial "shell|     220000  a" 20
+wait-serial "shell|     880000  b" 20
+wait-serial "shell|    3520012  c" 20
+wait-serial "shell? /tmp/live> " 20
+line "cat c"
+wait-serial "shell| line 1000: the quick brown fox jumps over the lazy dog\nshell| the far end" 600
+wait-serial "shell? /tmp/live> " 20
+line "rm a b c"
+wait-serial "shell? /tmp/live> " 60
+
+# The file explorer shows the new folder too.
+key alt-tab
+key end
+key up
+key ret
+wait-log "explorer| /tmp [1 folder, 0 files] selected=live top=0" 20
+key ret
+wait-log "explorer| /tmp/live [0 folders, 1 file] selected=note.txt top=0" 20
+sleep 300
+shot m8-iso-boot
+key alt-tab
+
+# A restart loads the image from the CD again: what was written is gone.
+line "cd /"
+wait-serial "shell? /> " 20
+line "reboot"
+wait-serial "[  OK  ] Unmounted / (volume marked clean)" 30
+wait-serial "[  OK  ] Stopped disk 0 (RAM disk; its contents are not kept)" 30
+wait-serial "[ INFO ] Restarting: writing" 30
+wait-serial "is starting" 60
+wait-serial "[  OK  ] Loaded live image from the boot volume" 60
+wait-serial "shell? /> " 120
+line "cat tmp/live/note.txt"
+wait-serial "shell| cat: tmp/live/note.txt: no such file or folder" 20
+wait-serial "shell? /> " 20
+line "ls tmp"
+wait-serial "shell? /> " 20
+reject-serial "<DIR>  live"
+
+line "shutdown"
+wait-exit 60
+expect-serial "[  OK  ] Stopped storage driver (1 disk)"
+expect-serial "Powering off: entering ACPI sleep state S5"
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"

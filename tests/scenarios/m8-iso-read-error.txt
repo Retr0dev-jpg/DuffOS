@@ -1,0 +1,27 @@
+# Milestone 8: a CD with a place that cannot be read. (QEMU fails every read
+# that touches sector 61440 of the ISO image, counted in units of 512 bytes;
+# it lies inside the disk image the firmware reads into memory.)
+#
+# The boot log must say what could not be read and why, and the system must
+# start anyway: without a file system, like a machine without a disk.
+option features test-mirror
+option media iso
+option disk-fault read 61440
+wait-serial "[FAILED] Live image — reading \\DUFFOS\\LIVE.IMG failed (DEVICE_ERROR)" 120
+wait-serial "[FAILED] Storage driver — no SATA disk found" 60
+wait-serial "[FAILED] Root file system — no basic data partition named \"DuffOS\" found" 20
+wait-serial "shell? /> " 120
+wait-log "explorer| / [This folder cannot be shown: no file system is mounted] selected=- top=0" 20
+sleep 300
+shot m8-iso-read-error
+reject-serial "Registered live image"
+reject-serial "Started file system service"
+line "ls"
+wait-serial "shell| ls: .: no file system is mounted" 20
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-exit 60
+expect-serial "[ INFO ] No file system is mounted"
+expect-serial "[ INFO ] No disk is in use"
+expect-serial "Powering off: entering ACPI sleep state S5"
+reject-serial "kernel panic"

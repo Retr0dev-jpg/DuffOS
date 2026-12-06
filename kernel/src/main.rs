@@ -40,8 +40,9 @@ use duffos_fs::gpt::{self, GptError, GptPartition, Guid};
 use duffos_kcore::acpi::{AddressSpace, GenericAddress};
 
 use crate::arch::{apic, cpu, cpuinfo, gdt, interrupts, ioapic, pic};
-use crate::boot::{ImageInfo, RsdpLocation};
+use crate::boot::{ImageInfo, LiveImage, LiveImageError, RsdpLocation};
 use crate::drivers::ahci::{self, PortOutcome};
+use crate::drivers::ramdisk::RamDisk;
 use crate::drivers::{disk, framebuffer, pci, ps2, rtc, serial};
 use crate::gui::desktop::{self, Desktop};
 use crate::gui::terminal::{self, Terminal};
@@ -70,7 +71,7 @@ fn kernel_main() -> ! {
     set_up_platform(&handoff);
     start_scheduler();
     enumerate_pci();
-    start_storage_driver();
+    start_storage_driver(handoff.live_image);
     mount_root_file_system();
     start_input();
     let running = start_desktop();
@@ -99,6 +100,8 @@ fn boot_halt(missing: &str) -> ! {
 struct Handoff {
     image: Option<ImageInfo>,
     rsdp: Option<RsdpLocation>,
+    /// The disk image of a live medium, if the kernel was started from one.
+    live_image: Option<LiveImage>,
     memory_map: &'static PhysicalMemoryMap,
 }
 
@@ -164,6 +167,33 @@ fn take_over_from_firmware() -> Handoff {
         None => log_warn!("ACPI root pointer — not present in the UEFI configuration table"),
     }
 
+    // A live medium (the ISO) is one DuffOS has no driver for, but the
+    // firmware can read it for as long as boot services run.
+    let live_image = match boot::load_live_image() {
+        Ok(Some(image)) => {
+            log_ok!(
+                "Loaded live image from the boot volume ({}, {} in {} pieces of {} KiB)",
+                boot::LIVE_IMAGE_NAME,
+                Mib(image.bytes),
+                image.chunks,
+                image.chunk_bytes / 1024
+            );
+            Some(image)
+        }
+        Ok(None) => {
+            log_info!("The boot volume carries no live image; the root file system is expected on a disk");
+            None
+        }
+        Err(LiveImageError::NoBootVolume) => {
+            log_warn!("Live image — {}; none is looked for", LiveImageError::NoBootVolume);
+            None
+        }
+        Err(error) => {
+            log_fail!("Live image — {error}");
+            None
+        }
+    };
+
     // SAFETY: every boot-services object used above has been dropped.
     let firmware_map = unsafe { boot::exit_boot_services() };
     log_ok!("Exited UEFI boot services");
@@ -193,6 +223,7 @@ fn take_over_from_firmware() -> Handoff {
     Handoff {
         image,
         rsdp,
+        live_image,
         memory_map,
     }
 }
@@ -586,8 +617,33 @@ fn enumerate_pci() {
 }
 
 /// Starts the storage driver: takes over the AHCI controllers and registers
-/// the disks behind them.
-fn start_storage_driver() {
+/// the disks behind them. The disk image of a live medium becomes a disk of
+/// its own, ahead of all others, so that its file system is the one that
+/// gets mounted.
+fn start_storage_driver(live_image: Option<LiveImage>) {
+    let mut ram_disk = false;
+    if let Some(image) = live_image {
+        // SAFETY: the firmware set the pieces of the image aside for the
+        // kernel (memory of the type "loader data"), so the frame allocator
+        // never hands them out and nothing else refers to them; all RAM is
+        // identity mapped writable.
+        match unsafe { RamDisk::new(image.chunk_addresses(), image.chunk_bytes, image.bytes) } {
+            Some(disk) => {
+                let number = disk::register("RAM disk".into(), Box::new(disk));
+                ram_disk = true;
+                log_ok!(
+                    "Registered live image as disk {number} (RAM disk, {}, {} sectors)",
+                    Mib(image.bytes),
+                    image.bytes / SECTOR_SIZE as u64
+                );
+                log_info!(
+                    "Disk {number} exists in memory only: what is written to it is lost when the computer is switched off or restarted"
+                );
+            }
+            None => log_fail!("RAM disk — the live image in memory is not a whole number of sectors"),
+        }
+    }
+
     let mut controllers = 0;
     let mut disks = 0;
     for device in pci::devices().iter().filter(|device| device.is_ahci()) {
@@ -639,6 +695,9 @@ fn start_storage_driver() {
         }
     }
     match (controllers, disks) {
+        // A system started from a live medium needs no disk of its own.
+        (0, _) if ram_disk => log_info!("No AHCI controller found; the RAM disk is the only disk"),
+        (_, 0) if ram_disk => log_info!("No SATA disk found; the RAM disk is the only disk"),
         (0, _) => log_fail!("Storage driver — no AHCI controller found; the disk must be attached to a SATA controller"),
         (_, 0) => log_fail!("Storage driver — no SATA disk found"),
         _ => log_ok!("Started storage driver (AHCI, {disks} {})", if disks == 1 { "disk" } else { "disks" }),
@@ -685,8 +744,15 @@ fn find_root_partition() -> Option<(usize, GptPartition)> {
                 Mib(partition.sectors() * SECTOR_SIZE as u64),
                 partition.first_lba
             );
-            if root.is_none() && partition.type_guid == Guid::BASIC_DATA && partition.name == ROOT_PARTITION_NAME {
-                root = Some((number, partition));
+            if partition.type_guid != Guid::BASIC_DATA || partition.name != ROOT_PARTITION_NAME {
+                continue;
+            }
+            match root.as_ref().map(|(first, _)| *first) {
+                None => root = Some((number, partition)),
+                Some(first) => log_info!(
+                    "Disk {number} partition {} is not used: disk {first} already provides the root file system",
+                    partition.number
+                ),
             }
         }
     }

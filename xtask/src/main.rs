@@ -3,15 +3,19 @@
 //! ```text
 //! cargo xtask build            build the kernel (a UEFI executable)
 //! cargo xtask image            build the kernel and the bootable disk image
+//! cargo xtask iso              build the kernel and the bootable ISO image
 //! cargo xtask run [options]    build everything and boot it in QEMU
 //! cargo xtask script <file>    run a scripted headless QEMU session
-//! cargo xtask test [filter]    run the test scenarios in tests/scenarios
+//! cargo xtask test [filter...] run the test scenarios in tests/scenarios
 //! cargo xtask vmware           build everything and write a VMware virtual machine
+//! cargo xtask dist             build everything and collect the files of a release
 //! ```
 //!
 //! Run `cargo xtask help` for all options.
 
+mod dist;
 mod image;
+mod iso;
 mod qemu;
 mod script;
 mod vmware;
@@ -43,21 +47,27 @@ USAGE:
 COMMANDS:
     build                Build the kernel (target/x86_64-unknown-uefi/release/duffos-kernel.efi)
     image                Build the kernel and the disk image (build/duffos.img)
+    iso                  Build the kernel and the ISO image (build/duffos.iso), a live
+                         medium: started from it, DuffOS keeps its files in memory
     run                  Build everything and boot it in QEMU
     script <file>        Run a scripted, headless QEMU session (see xtask/src/script.rs)
-    test [filter]        Run the test scenarios in tests/scenarios whose name contains
-                         <filter> (all of them without one); serial logs go to build/logs
+    test [filter...]     Run the test scenarios in tests/scenarios whose name contains
+                         one of the filters (all of them without one); serial logs
+                         go to build/logs
     vmware               Build everything and write a VMware virtual machine (build/vmware/DuffOS.vmx)
+    dist                 Build everything and collect the files of a release in build/dist:
+                         the ISO image, a folder for VMware and a folder for QEMU
     help                 Show this text
 
 OPTIONS for run:
+    --iso                Boot from the ISO image in a CD drive, without the disk
     --headless           No window; serial output goes to build/serial.log
     --accel <name>       QEMU accelerator: tcg (default) or whpx
     --cpu <model>        QEMU CPU model (default: max with tcg, qemu64 with whpx)
     --memory <MiB>       Guest RAM in MiB (default: 512)
     --no-reboot          Exit QEMU instead of rebooting the guest
 
-OPTIONS for build, image, run and vmware:
+OPTIONS for build, image, iso, run and vmware:
     --features <list>    Cargo features for the kernel (for example crash-test)
 
 ENVIRONMENT:
@@ -111,6 +121,17 @@ pub fn make_image(paths: &Paths, features: Option<&str>) -> Result<PathBuf> {
     Ok(image)
 }
 
+/// Builds the kernel and the ISO image and returns the image path.
+pub fn make_iso(paths: &Paths, features: Option<&str>) -> Result<PathBuf> {
+    let kernel = build_kernel(paths, features)?;
+    fs::create_dir_all(&paths.build)?;
+    let iso = paths.build.join("duffos.iso");
+    let boot_volume = image::build_live_boot_volume(&kernel, &paths.root.join("rootfs"))?;
+    iso::build_iso(&boot_volume, &iso)?;
+    println!("ISO image: {}", iso.display());
+    Ok(iso)
+}
+
 /// Removes `--name value` from the argument list and returns the value.
 fn take_option(args: &mut Vec<String>, name: &str) -> Result<Option<String>> {
     match args.iter().position(|arg| arg == name) {
@@ -162,6 +183,10 @@ fn run() -> Result<()> {
             reject_leftovers(&args)?;
             make_image(&paths, features.as_deref())?;
         }
+        "iso" => {
+            reject_leftovers(&args)?;
+            make_iso(&paths, features.as_deref())?;
+        }
         "run" => {
             let mut config = qemu::QemuConfig {
                 headless: take_flag(&mut args, "--headless"),
@@ -177,8 +202,15 @@ fn run() -> Result<()> {
             if let Some(memory) = take_option(&mut args, "--memory")? {
                 config.memory_mib = memory.parse()?;
             }
+            if take_flag(&mut args, "--iso") {
+                config.media = qemu::Media::Iso;
+            }
             reject_leftovers(&args)?;
-            make_image(&paths, features.as_deref())?;
+            if config.media == qemu::Media::Iso {
+                make_iso(&paths, features.as_deref())?;
+            } else {
+                make_image(&paths, features.as_deref())?;
+            }
             let _ = fs::remove_file(paths.build.join("serial.log"));
             if config.headless {
                 println!("Serial log: {}", paths.build.join("serial.log").display());
@@ -192,7 +224,7 @@ fn run() -> Result<()> {
         "vmware" => {
             reject_leftovers(&args)?;
             let image = make_image(&paths, features.as_deref())?;
-            let vmx = vmware::write_vm(&paths, &image)?;
+            let vmx = vmware::write_vm(&paths.build.join("vmware"), &image)?;
             println!("VMware virtual machine: {}", vmx.display());
             println!("Open it in VMware Workstation or Player (File > Open) and power it on.");
         }
@@ -208,30 +240,41 @@ fn run() -> Result<()> {
             script::run_script(&paths, &file)?;
         }
         "test" => {
-            let filter = if args.is_empty() { None } else { Some(args.remove(0)) };
-            reject_leftovers(&args)?;
             if features.is_some() {
                 return Err("the scenarios choose their own features".into());
             }
-            run_scenarios(&paths, filter.as_deref())?;
+            if let Some(option) = args.iter().find(|arg| arg.starts_with('-')) {
+                return Err(format!("unexpected argument {option:?} (see `cargo xtask help`)").into());
+            }
+            run_scenarios(&paths, &args)?;
+        }
+        "dist" => {
+            reject_leftovers(&args)?;
+            if features.is_some() {
+                return Err("a release is built without kernel features".into());
+            }
+            let dist = dist::write_dist(&paths)?;
+            println!("Release files: {}", dist.display());
         }
         other => return Err(format!("unknown command {other:?} (see `cargo xtask help`)").into()),
     }
     Ok(())
 }
 
-/// Runs the scenarios in `tests/scenarios` whose name contains `filter`, in
-/// the order of their names, and keeps the serial log of each of them in
-/// `build/logs`. Scenarios that need the Windows hypervisor are skipped on
-/// other hosts.
-fn run_scenarios(paths: &Paths, filter: Option<&str>) -> Result<()> {
+/// Runs the scenarios in `tests/scenarios` whose name contains one of the
+/// `filters` (all scenarios if there is none), in the order of their names,
+/// and keeps the serial log of each of them in `build/logs`. A scenario that
+/// asks for an accelerator QEMU cannot use on this computer (the Windows
+/// hypervisor on another system, or where it is switched off) is skipped,
+/// and the reason is printed.
+fn run_scenarios(paths: &Paths, filters: &[String]) -> Result<()> {
     let directory = paths.root.join("tests").join("scenarios");
     let mut scenarios: Vec<(String, PathBuf)> = Vec::new();
     for entry in fs::read_dir(&directory).map_err(|e| format!("cannot read {}: {e}", directory.display()))? {
         let path = entry?.path();
         let name = path.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
         let is_script = path.extension().is_some_and(|extension| extension == "txt");
-        if is_script && filter.is_none_or(|filter| name.contains(filter)) {
+        if is_script && (filters.is_empty() || filters.iter().any(|filter| name.contains(filter.as_str()))) {
             scenarios.push((name, path));
         }
     }
@@ -242,10 +285,22 @@ fn run_scenarios(paths: &Paths, filter: Option<&str>) -> Result<()> {
     let logs = paths.build.join("logs");
     fs::create_dir_all(&logs)?;
 
+    // What stands in the way of each accelerator a scenario asked for. Plain
+    // emulation ("tcg") is part of every QEMU and is not looked into.
+    let mut accelerators: Vec<(String, Option<String>)> = vec![("tcg".into(), None)];
     let (mut passed, mut skipped, mut failed) = (0, Vec::new(), Vec::new());
     for (name, path) in &scenarios {
-        if !cfg!(windows) && script::accelerator(path)? == "whpx" {
-            println!("=== {name}: skipped (needs the Windows Hypervisor Platform)");
+        let accelerator = script::accelerator(path)?;
+        let problem = match accelerators.iter().find(|(known, _)| *known == accelerator) {
+            Some((_, problem)) => problem.clone(),
+            None => {
+                let problem = qemu::accelerator_problem(&accelerator)?;
+                accelerators.push((accelerator.clone(), problem.clone()));
+                problem
+            }
+        };
+        if let Some(problem) = problem {
+            println!("=== {name}: skipped (QEMU cannot use the accelerator {accelerator} here: {problem})");
             skipped.push(name.as_str());
             continue;
         }

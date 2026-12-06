@@ -1,6 +1,8 @@
 # Testing DuffOS
 
-There are two layers of automated tests and one short manual checklist.
+There are two layers of automated tests, a check of the built images by
+another system, and one short manual checklist. The CI runs everything but
+the checklist on every push.
 
 ## 1. Host tests
 
@@ -13,22 +15,23 @@ cargo test
 
 | Crate | What its tests cover |
 |-------|----------------------|
-| `duffos-kcore` | ACPI table parsing (including damaged tables), ATA identify data, keyboard scan codes, mouse packets, PCI class names, the heap allocator (against a model, with random operations), the log ring buffer |
+| `duffos-kcore` | ACPI table parsing (including damaged tables), ATA identify data, keyboard scan codes, mouse packets, PCI class names, the heap allocator (against a model, with random operations), the log ring buffer, the arithmetic of a disk that is kept in pieces |
 | `duffos-fs` | GPT parsing, FAT32 name handling, the FAT cache; the driver against an independent implementation (`fatfs`) and an independent consistency checker: random operations, a full volume, power loss after every single write, a disk request failing at every single point, 4000 damaged volumes |
 | `duffos-shell` | the command parser, the line editor, the scroll-back buffer, every command on a real FAT32 volume in memory, odd input |
 | `duffos-explorer` | what the file explorer shows and how it reacts to keys, clicks, the wheel and to folders that change or vanish |
-| `xtask` | the scenario parser and the disk image layout |
+| `xtask` | the scenario parser, the disk image layout, every structure of the ISO image that a firmware or another system reads, the texts of the release packages |
 
 ## 2. Scenarios in QEMU
 
-A scenario boots the real disk image in QEMU without a window, types and
-moves the mouse through QEMU's monitor, and checks the serial log, the
-screen (screenshots) and, after the machine is off, the contents of the
-disk image.
+A scenario boots the real disk image or the real ISO image in QEMU without
+a window, types and moves the mouse through QEMU's monitor, and checks the
+serial log, the screen (screenshots) and, after the machine is off, the
+contents of the disk image.
 
 ```
 cargo xtask test            # all scenarios, about a quarter of an hour
 cargo xtask test m6         # those whose name contains "m6"
+cargo xtask test m4-reboot m8-iso                   # several parts of names
 cargo xtask script tests/scenarios/m4-shell.txt     # a single one, with its steps shown
 ```
 
@@ -54,7 +57,7 @@ What the scenarios cover (`tests/scenarios/`):
 | `m3-storage`, `m3-other-devices`, `m3-no-sata-disk` | PCI, AHCI, GPT, FAT32 mount; an optical drive and a blank second disk; a disk on a controller without a driver |
 | `m4-first-look`, `m4-shell`, `m4-input` | every shell command, line editing, history, Ctrl+C, scrolling |
 | `m4-shutdown`, `m4-reboot`, `m4-power-loss-1..3` | data survives shutdown and reboot; a power cut is noticed and repaired at the next boot |
-| `m4-whpx` | the same system under hardware virtualization (Windows hosts only) |
+| `m4-whpx` | the same system under hardware virtualization; skipped, with the reason, where QEMU cannot use the Windows hypervisor (on other systems, and on Windows where it is switched off or not passed on to a virtual machine) |
 | `m5-first-look`, `m5-explorer`, `m5-windows` | both windows; the explorer by mouse and keyboard; focus, overlap, dragging |
 | `m5-screen-640x480`, `-832x624`, `-1024x768` | other screen sizes and another display adapter |
 | `m6-shutdown`, `m6-reboot`, `m6-hung-program` | the shutdown log, step by step; a program that does not end |
@@ -67,8 +70,50 @@ What the scenarios cover (`tests/scenarios/`):
 | `m7-memory-48m`, `-52m`, `-64m`, `-6g` | too little memory for the kernel, for the desktop, just enough, and more than 4 GiB |
 | `m7-cpu-qemu64`, `m7-cpu-nehalem`, `m7-cpus-4` | old processor models; more than one processor |
 | `m7-no-pit`, `m7-x2apic` | a machine without the legacy timer chip (the timer is then measured against the ACPI PM timer); the local APIC in x2APIC mode |
+| `m8-iso-boot` | the live system, started from the ISO image in a CD drive on a machine without a disk: the files are there and can be changed; a file of 3.5 MB comes back intact across the pieces the disk in memory is kept in; the explorer; a restart, after which the changes are gone; shutdown |
+| `m8-iso-and-disk`, `m8-iso-on-disk`, `m8-iso-usb-stick` | the ISO image on a machine that also has a disk with DuffOS on it (which is left alone); the ISO image written to a SATA disk, and to a USB stick, as it is |
+| `m8-iso-read-error`, `m8-iso-memory-96m`, `-128m` | a medium with a place that cannot be read; too little memory for the live image; the amount of memory the text on the ISO asks for |
 
-## 3. Manual checklist
+The scenarios were written against QEMU 11.1 for Windows and the firmware
+that comes with it. A few depend on that firmware: the `m7-memory-*` and
+`m8-iso-memory-*` scenarios on how much memory it keeps for itself, and
+`m7-x2apic` needs QEMU 9.0 or newer. The CI therefore runs all of them in
+that QEMU build, and on Linux only four that do not depend on such things.
+
+## 3. A second opinion on the images
+
+The disk image and the ISO image are written by the build tool, and DuffOS
+reads them with code from this repository. `scripts/check-images.sh` asks a
+system that shares none of that code:
+
+```
+cargo xtask image && cargo xtask iso && sudo scripts/check-images.sh
+```
+
+It needs Linux and root, because it attaches the images as loop devices and
+mounts them (read-only). Linux has to find the partition table of the disk
+image and both partitions; mount both file systems; find the kernel on the
+first and exactly the files of `rootfs/` on the second; find the partition
+table of the ISO image; mount it as ISO 9660 and see its three files; find
+the boot volume at the place the partition table names and identical to the
+file `EFIBOOT.IMG`; mount the boot volume and find the kernel and
+`LIVE.IMG` on it; and find in `LIVE.IMG` a partition named `DuffOS` with
+the files of `rootfs/`. Where `fsck.vfat` is installed, it checks each of
+the four FAT file systems first.
+
+## 4. The CI
+
+`.github/workflows/ci.yml` runs on every push and pull request:
+
+| Job | What it runs |
+|-----|--------------|
+| Linux (Ubuntu 24.04, QEMU and OVMF of the distribution) | the kernel build; Clippy over all crates, the kernel with and without its test features, warnings as errors; `cargo test`; the scenarios `m4-reboot`, `m6-shutdown`, `m8-iso-boot` and `m8-iso-usb-stick`; `cargo xtask dist`; `scripts/check-images.sh`; the `run.sh` of the QEMU package, until the desktop is reported on the serial port |
+| Windows (QEMU 11.1) | `cargo test`; all scenarios |
+
+The serial logs and screenshots of the scenarios are kept with each run, as
+`test-logs-linux` and `test-logs-windows`.
+
+## 5. Manual checklist
 
 For a machine the scenarios cannot drive, VMware in particular. Build the
 normal image first (`cargo xtask vmware` or `cargo xtask image`), boot it,
@@ -123,7 +168,26 @@ Panic screen (needs `cargo xtask vmware --features crash-test`)
 - [ ] `crash` shows a full-screen report: reason, location, task, registers,
       and the same text on the serial port. The machine stays halted.
 
-## 4. What is not covered
+Live system (a machine with the ISO image in its CD drive and no disk; see
+"From the ISO image" in the README)
+
+- [ ] The boot log has `Loaded live image from the boot volume` and
+      `Registered live image as disk 0 (RAM disk, ...)`, and no line that
+      starts with `[FAILED]` or `[ WARN ]`.
+- [ ] The desktop, the command prompt and the file explorer work as above.
+- [ ] `echo test > /tmp/a.txt`, then `reboot`: after the restart
+      `cat /tmp/a.txt` says that there is no such file.
+- [ ] `shutdown` ends with `Stopped disk 0 (RAM disk; its contents are not
+      kept)` and `Powering off`, and the machine turns off.
+
+On VMware Workstation 26 the list was gone through with the disk image
+while DuffOS was written. For the release files, less was repeated: the
+virtual machine as it is packaged was started, a file was written and read,
+and it was shut down; and the "Live system" part was gone through with the
+ISO image on a machine with 128 MB of memory. Both through VMware's
+command-line tools, so without the mouse.
+
+## 6. What is not covered
 
 - Mouse movement and clicks under VMware are not part of any automated
   test. The scenarios drive the mouse in QEMU only; in VMware it has to be
@@ -132,4 +196,7 @@ Panic screen (needs `cargo xtask vmware --features crash-test`)
 - Code for machines that neither QEMU nor VMware imitates: 5-level paging
   (no firmware at hand turns it on) and screens whose pixels are not in
   blue-green-red order. Both are written and have never run.
+- The ISO image on a physical disc or a physical USB stick, and in VMware
+  with the CD drive on anything but the SATA controller.
+- The whole set of scenarios on Linux, and anything at all on macOS.
 - Real hardware. DuffOS has only run in QEMU and in VMware Workstation.

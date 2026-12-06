@@ -15,3 +15,4 @@ pub mod keyboard;
 pub mod logring;
 pub mod mouse;
 pub mod pci;
+pub mod pieces;

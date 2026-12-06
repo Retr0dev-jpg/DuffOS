@@ -30,7 +30,9 @@ pub trait Disk: BlockDevice + Send {
     /// Makes the disk safe to reset or to switch off: its write cache is
     /// committed and, with `power_off`, it is told that the power is about
     /// to go away. The disk is not used again afterwards.
-    fn stop(&mut self, power_off: bool) -> Result<(), BlockError>;
+    ///
+    /// Returns what was done, in a few words, for the shutdown log.
+    fn stop(&mut self, power_off: bool) -> Result<&'static str, BlockError>;
 }
 
 struct Entry {
@@ -80,7 +82,7 @@ pub fn open(index: usize) -> Option<DiskRef> {
 pub fn stop_all(
     power_off: bool,
     timeout_ms: u64,
-    mut report: impl FnMut(usize, &str, u64, Result<(), BlockError>),
+    mut report: impl FnMut(usize, &str, u64, Result<&'static str, BlockError>),
 ) -> bool {
     let Some(mut disks) = DISKS.lock_timeout(timeout_ms) else {
         return false;

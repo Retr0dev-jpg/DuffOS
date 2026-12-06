@@ -273,10 +273,7 @@ fn stop_storage(action: Action) {
     let stopped = disk::stop_all(power_off, BUSY_TIMEOUT_MS, |number, name, failures, result| {
         disks += 1;
         match result {
-            Ok(()) => log_ok!(
-                "Stopped disk {number} ({name}; write cache flushed{})",
-                if power_off { ", put on standby" } else { "" }
-            ),
+            Ok(done) => log_ok!("Stopped disk {number} ({name}; {done})"),
             Err(error) => log_fail!("Stopping disk {number} ({name}) — {error}"),
         }
         if failures != 0 {

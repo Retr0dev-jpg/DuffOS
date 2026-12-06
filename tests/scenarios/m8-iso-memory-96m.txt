@@ -1,0 +1,26 @@
+# Milestone 8: started from the ISO image with too little memory for it. The
+# disk image from the CD takes 42 MiB of memory, and the system needs room
+# next to it. (How much the firmware keeps for itself decides where the
+# limit is: with the OVMF build QEMU ships, 106 MiB of RAM are enough and
+# 104 MiB are not.)
+#
+# The image must not be loaded, the boot log must say why, and the system
+# must start anyway, without a file system.
+option features test-mirror
+option media iso
+option memory 96
+wait-serial "[FAILED] Live image — not enough memory: the image takes 42.0 MiB and the system needs 16.0 MiB more, but " 120
+wait-serial " MiB are free" 20
+wait-serial "[FAILED] Root file system — no basic data partition named \"DuffOS\" found" 60
+wait-serial "shell? /> " 120
+wait-log "explorer| / [This folder cannot be shown: no file system is mounted] selected=- top=0" 20
+sleep 300
+shot m8-iso-memory-96m
+reject-serial "Registered live image"
+line "cat readme.txt"
+wait-serial "shell| cat: readme.txt: no file system is mounted" 20
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-exit 60
+expect-serial "Powering off: entering ACPI sleep state S5"
+reject-serial "kernel panic"

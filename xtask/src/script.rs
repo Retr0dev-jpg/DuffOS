@@ -9,9 +9,16 @@
 //! option memory <MiB>           guest RAM (default: 512)
 //! option features <list>        kernel cargo features
 //! option no-reboot              make QEMU exit when the guest resets
-//! option disk-bus <bus>         attach the image by sata (default), nvme or usb
+//! option media <what>           what the machine starts from: disk (default, the disk
+//!                               image), iso (the ISO image in a CD drive, no disk),
+//!                               iso+disk (the ISO in a CD drive, started first, and
+//!                               the disk image) or iso-as-disk (the ISO image as the
+//!                               contents of a disk, as on a USB stick)
+//! option disk-bus <bus>         attach the disk by sata (default), nvme or usb
 //! option disk-fault <kind> <n>  make every read (kind "read") or write ("write")
-//!                               that touches sector <n> of the disk fail
+//!                               that touches sector <n> fail: of the disk, or of
+//!                               the ISO image where there is no disk image; sectors
+//!                               are counted in units of 512 bytes
 //! option zero-sector <n>        fill sector <n> of the disk image with zeros before
 //!                               the machine starts, to damage what is stored there
 //! option qemu <arguments>       further QEMU arguments, passed on as they are
@@ -179,6 +186,10 @@ fn parse(text: &str) -> Result<(ScriptOptions, Vec<Command>)> {
                 Some("memory") => options.config.memory_mib = value(1)?.parse()?,
                 Some("features") => options.features = Some(value(1)?.clone()),
                 Some("no-reboot") => options.config.no_reboot = true,
+                Some("media") => {
+                    options.config.media = qemu::Media::parse(value(1)?)
+                        .ok_or_else(|| format!("line {line_number}: unknown media {:?}", tokens[1]))?;
+                }
                 Some("disk-bus") => options.config.disk_bus = value(1)?.clone(),
                 Some("disk-fault") => {
                     let write = match value(1)?.as_str() {
@@ -229,6 +240,8 @@ struct Runner<'a> {
     /// Serial output up to this byte offset has been consumed by `wait-serial`.
     serial_cursor: usize,
     image: PathBuf,
+    /// Whether the machine has the disk image, for the host to look at.
+    has_disk_image: bool,
     started: Instant,
 }
 
@@ -285,7 +298,9 @@ impl Runner<'_> {
     }
 
     fn require_exited(&mut self) -> Result<()> {
-        if self.vm.has_exited() {
+        if !self.has_disk_image {
+            Err("host-* commands look at the disk image, which this machine does not have".into())
+        } else if self.vm.has_exited() {
             Ok(())
         } else {
             Err("host-* commands need QEMU to have exited (use wait-exit or quit first)".into())
@@ -437,11 +452,19 @@ pub fn run_script(paths: &Paths, script: &Path) -> Result<()> {
     let (options, commands) = parse(&text)?;
 
     let image = paths.build.join("duffos.img");
-    if !(options.keep_image && image.is_file()) {
-        crate::make_image(paths, options.features.as_deref())?;
+    let media = options.config.media;
+    if media.has_disk_image() {
+        if !(options.keep_image && image.is_file()) {
+            crate::make_image(paths, options.features.as_deref())?;
+        }
+        for &sector in &options.zero_sectors {
+            zero_sector(&image, sector)?;
+        }
+    } else if options.keep_image || !options.zero_sectors.is_empty() {
+        return Err("keep-image and zero-sector need the disk image (media disk or iso+disk)".into());
     }
-    for &sector in &options.zero_sectors {
-        zero_sector(&image, sector)?;
+    if media.has_iso() {
+        crate::make_iso(paths, options.features.as_deref())?;
     }
     let serial_log = paths.build.join("serial.log");
     let _ = fs::remove_file(&serial_log);
@@ -463,6 +486,7 @@ pub fn run_script(paths: &Paths, script: &Path) -> Result<()> {
         serial_log,
         serial_cursor: 0,
         image,
+        has_disk_image: media.has_disk_image(),
         started: Instant::now(),
     };
 
@@ -512,5 +536,12 @@ mod tests {
         let (options, _) = parse("option zero-sector 83968\noption zero-sector 83976\n").unwrap();
         assert_eq!(options.zero_sectors, [83968, 83976]);
         assert!(parse("option zero-sector first\n").is_err());
+
+        assert_eq!(options.config.media, qemu::Media::Disk);
+        let (options, _) = parse("option media iso+disk\n").unwrap();
+        assert_eq!(options.config.media, qemu::Media::IsoAndDisk);
+        assert!(options.config.media.has_disk_image() && options.config.media.has_iso());
+        assert!(parse("option media floppy\n").is_err());
+        assert!(parse("option media\n").is_err());
     }
 }

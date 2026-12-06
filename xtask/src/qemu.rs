@@ -2,7 +2,7 @@
 
 use std::env;
 use std::fs;
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -25,7 +25,9 @@ pub struct QemuConfig {
     pub qmp_port: Option<u16>,
     /// Exit instead of rebooting when the guest resets.
     pub no_reboot: bool,
-    /// How the disk image is attached: `sata` (the AHCI controller of the
+    /// What the machine starts from.
+    pub media: Media,
+    /// How the disk is attached: `sata` (the AHCI controller of the
     /// chipset, which is what DuffOS supports), or `nvme` or `usb` to test
     /// how DuffOS copes with a disk it has no driver for.
     pub disk_bus: String,
@@ -33,6 +35,44 @@ pub struct QemuConfig {
     pub disk_fault: Option<DiskFault>,
     /// Further arguments, passed to QEMU as they are.
     pub extra_args: Vec<String>,
+}
+
+/// What a virtual machine starts from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Media {
+    /// The disk image.
+    Disk,
+    /// The ISO image in a CD drive; there is no disk.
+    Iso,
+    /// The ISO image in a CD drive, which the firmware starts from, and the
+    /// disk image as well.
+    IsoAndDisk,
+    /// The ISO image as the contents of a disk, the way it is on a USB
+    /// stick it was written to. The file itself is not written to.
+    IsoAsDisk,
+}
+
+impl Media {
+    /// The name a script uses for it.
+    pub fn parse(name: &str) -> Option<Self> {
+        match name {
+            "disk" => Some(Media::Disk),
+            "iso" => Some(Media::Iso),
+            "iso+disk" => Some(Media::IsoAndDisk),
+            "iso-as-disk" => Some(Media::IsoAsDisk),
+            _ => None,
+        }
+    }
+
+    /// Whether the machine has the disk image.
+    pub fn has_disk_image(self) -> bool {
+        matches!(self, Media::Disk | Media::IsoAndDisk)
+    }
+
+    /// Whether the machine has the ISO image, in whichever form.
+    pub fn has_iso(self) -> bool {
+        self != Media::Disk
+    }
 }
 
 /// One sector of the disk image that the virtual disk reports an error for
@@ -54,6 +94,7 @@ impl Default for QemuConfig {
             memory_mib: 512,
             qmp_port: None,
             no_reboot: false,
+            media: Media::Disk,
             disk_bus: "sata".into(),
             disk_fault: None,
             extra_args: Vec::new(),
@@ -119,7 +160,61 @@ pub fn find_firmware(qemu: &Path) -> Result<(PathBuf, PathBuf)> {
         .ok_or_else(|| "OVMF firmware not found: set OVMF_CODE and OVMF_VARS".into())
 }
 
-/// Starts QEMU on the disk image in `build/`. The working directory of the
+/// Finds out whether QEMU can use the accelerator `accel` on this computer.
+/// Returns `None` if it can, and what QEMU said about it otherwise.
+///
+/// QEMU is started with a machine that stays stopped and is told to quit at
+/// once, which it only does without an error if it could set the accelerator
+/// up. WHPX, for one, needs the Windows Hypervisor Platform: a feature of
+/// Windows that may be switched off, and that most virtual machines do not
+/// pass on.
+pub fn accelerator_problem(accel: &str) -> Result<Option<String>> {
+    let qemu = find_qemu()?;
+    let mut child = Command::new(&qemu)
+        .args(["-machine", "q35", "-accel", accel, "-S", "-display", "none", "-serial", "none"])
+        .args(["-net", "none", "-monitor", "stdio"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    // The command goes to the monitor. A QEMU that has given up already
+    // does not read it, which is fine.
+    let mut stdin = child.stdin.take();
+    if let Some(stdin) = stdin.as_mut() {
+        let _ = stdin.write_all(b"quit\n");
+        let _ = stdin.flush();
+    }
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let status = loop {
+        if let Some(status) = child.try_wait()? {
+            break status;
+        }
+        if Instant::now() >= deadline {
+            // It neither failed nor quit: it got past the accelerator.
+            let _ = child.kill();
+            let _ = child.wait();
+            return Ok(None);
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    if status.success() {
+        return Ok(None);
+    }
+    let mut said = String::new();
+    if let Some(mut stderr) = child.stderr.take() {
+        let _ = stderr.read_to_string(&mut said);
+    }
+    // The last line is the one that says why QEMU stopped. It starts with
+    // the name QEMU was called by.
+    let own_name = format!("{}: ", qemu.display());
+    let reason = said.lines().map(str::trim).rfind(|line| !line.is_empty());
+    Ok(Some(match reason {
+        Some(line) => line.strip_prefix(own_name.as_str()).unwrap_or(line).to_string(),
+        None => format!("QEMU exited with {status}"),
+    }))
+}
+
+/// Starts QEMU on the images in `build/`. The working directory of the
 /// process is the build directory, so all file arguments are relative.
 pub fn spawn(paths: &Paths, config: &QemuConfig) -> Result<Child> {
     let qemu = find_qemu()?;
@@ -142,27 +237,56 @@ pub fn spawn(paths: &Paths, config: &QemuConfig) -> Result<Child> {
         code.display().to_string().replace(',', ",,")
     ));
     command.args(["-drive", "if=pflash,format=raw,unit=1,file=ovmf-vars.fd"]);
-    match config.disk_fault {
-        None => command.args(["-drive", "id=disk0,if=none,format=raw,file=duffos.img"]),
-        Some(fault) => {
-            // QEMU's "blkdebug" driver sits between the virtual disk and the
-            // image file and fails the requests its rules describe.
-            let kind = if fault.write { "write" } else { "read" };
-            let rules = format!(
-                "[inject-error]\nevent = \"{kind}_aio\"\niotype = \"{kind}\"\nerrno = \"5\"\nsector = \"{}\"\n",
-                fault.sector
-            );
-            fs::write(paths.build.join("blkdebug.conf"), rules)?;
-            command.args(["-drive", "id=disk0,if=none,format=raw,file=blkdebug:blkdebug.conf:duffos.img"])
-        }
+    // QEMU's "blkdebug" driver sits between a virtual drive and its image
+    // file and fails the requests its rules describe. The fault is on the
+    // medium the system has its files on.
+    let with_fault = |file: &str| -> Result<String> {
+        let Some(fault) = config.disk_fault else {
+            return Ok(file.to_string());
+        };
+        let kind = if fault.write { "write" } else { "read" };
+        let rules = [
+            "[inject-error]".to_string(),
+            format!("event = {:?}", format!("{kind}_aio")),
+            format!("iotype = {kind:?}"),
+            "errno = \"5\"".to_string(),
+            format!("sector = {:?}", fault.sector.to_string()),
+            String::new(),
+        ];
+        fs::write(paths.build.join("blkdebug.conf"), rules.join("\n"))?;
+        Ok(format!("blkdebug:blkdebug.conf:{file}"))
     };
-    match config.disk_bus.as_str() {
-        // The disk hangs off the AHCI controller built into the Q35 chipset.
-        "sata" => command.args(["-device", "ide-hd,drive=disk0,bus=ide.0"]),
-        "nvme" => command.args(["-device", "nvme,drive=disk0,serial=duffos0"]),
-        "usb" => command.args(["-device", "qemu-xhci", "-device", "usb-storage,drive=disk0"]),
-        other => return Err(format!("unknown disk bus {other:?} (use sata, nvme or usb)").into()),
+    let (cd_file, disk_file) = match config.media {
+        Media::Disk => (None, Some(with_fault("duffos.img")?)),
+        Media::Iso => (Some(with_fault("duffos.iso")?), None),
+        Media::IsoAndDisk => (Some("duffos.iso".to_string()), Some(with_fault("duffos.img")?)),
+        Media::IsoAsDisk => (None, Some(with_fault("duffos.iso")?)),
     };
+    // With a CD drive and a disk, the firmware is told which comes first.
+    let (cd_order, disk_order) = match config.media {
+        Media::IsoAndDisk => (",bootindex=0", ",bootindex=1"),
+        _ => ("", ""),
+    };
+    if let Some(file) = cd_file {
+        // The CD drive is on the second port of the chipset's AHCI controller.
+        command.arg("-drive").arg(format!("id=cd0,if=none,format=raw,media=cdrom,readonly=on,file={file}"));
+        command.arg("-device").arg(format!("ide-cd,drive=cd0,bus=ide.1{cd_order}"));
+    }
+    if let Some(file) = disk_file {
+        // What is written to the ISO image as a disk goes to a temporary file.
+        let snapshot = if config.media == Media::IsoAsDisk { ",snapshot=on" } else { "" };
+        command.arg("-drive").arg(format!("id=disk0,if=none,format=raw{snapshot},file={file}"));
+        match config.disk_bus.as_str() {
+            // The disk hangs off the AHCI controller built into the Q35 chipset.
+            "sata" => command.arg("-device").arg(format!("ide-hd,drive=disk0,bus=ide.0{disk_order}")),
+            "nvme" => command.arg("-device").arg(format!("nvme,drive=disk0,serial=duffos0{disk_order}")),
+            "usb" => command
+                .args(["-device", "qemu-xhci"])
+                .arg("-device")
+                .arg(format!("usb-storage,drive=disk0{disk_order}")),
+            other => return Err(format!("unknown disk bus {other:?} (use sata, nvme or usb)").into()),
+        };
+    }
     command.args(&config.extra_args);
     command.args(["-net", "none"]);
     if config.headless {

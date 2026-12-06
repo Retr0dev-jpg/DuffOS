@@ -499,7 +499,7 @@ impl AhciDisk {
 }
 
 impl Disk for AhciDisk {
-    fn stop(&mut self, power_off: bool) -> Result<(), BlockError> {
+    fn stop(&mut self, power_off: bool) -> Result<&'static str, BlockError> {
         let flushed = self.flush();
         // A disk that is told beforehand parks its heads in an orderly way
         // instead of doing an emergency retract when the power goes away.
@@ -512,7 +512,10 @@ impl Disk for AhciDisk {
         let stopped = stop_engine(&self.port.regs);
         flushed?;
         parked?;
-        if stopped { Ok(()) } else { Err(BlockError::Timeout) }
+        if !stopped {
+            return Err(BlockError::Timeout);
+        }
+        Ok(if power_off { "write cache flushed, put on standby" } else { "write cache flushed" })
     }
 }
 

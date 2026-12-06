@@ -12,13 +12,20 @@ explorer. Nothing else.
   reading and writing.
 * Input: PS/2 keyboard (US layout) and PS/2 mouse.
 * Graphics: the UEFI linear framebuffer, a bitmap font, rectangles.
-* Runs in QEMU (with OVMF) and in VMware Workstation or Player.
+* Runs in QEMU (with OVMF) and in VMware Workstation or Player: installed
+  on a disk image, or as a live system from an ISO image.
+
+A release has the files to run it without building anything: the ISO image,
+a virtual machine for VMware, and the disk image with start scripts for
+QEMU. See [Releases and CI](#releases-and-ci).
 
 Contents:
 [Quick start](#quick-start) ·
 [Building](#building) ·
+[The ISO image](#the-iso-image) ·
 [Running in QEMU](#running-in-qemu) ·
 [Running in VMware](#running-in-vmware) ·
+[Releases and CI](#releases-and-ci) ·
 [Using DuffOS](#using-duffos) ·
 [The log](#the-log) ·
 [Architecture](#architecture) ·
@@ -45,16 +52,20 @@ You need:
   uses virtual hardware version 14, which Workstation 14 and everything
   newer opens; it was run with VMware Workstation 26.0.1.
 
-All of this was done on Windows 11. The build tool also looks for QEMU and
-its firmware where Linux and macOS keep them, but building there has not
-been tried; the `.sh` scripts were run in Git Bash on Windows only.
+All of this was done on Windows 11. The CI builds and boots DuffOS on Linux
+as well (Ubuntu 24.04 with the QEMU and the OVMF of the distribution; see
+[Releases and CI](#releases-and-ci)), where the `.sh` scripts belong. macOS
+has not been tried: the build tool looks for QEMU and its firmware where
+Homebrew keeps them, and that is all that can be said.
 
 Then, from the root of the repository:
 
 ```
 cargo xtask run             # build everything and boot it in a QEMU window
 cargo xtask run --headless  # the same without a window; the log goes to build/serial.log
+cargo xtask run --iso       # boot the ISO image instead of the disk image
 cargo xtask vmware          # build everything and write a VMware machine to build/vmware
+cargo xtask dist            # build everything and collect the files of a release in build/dist
 cargo test                  # tests that run on the build machine
 cargo xtask test            # tests that boot the system in QEMU
 ```
@@ -67,10 +78,16 @@ thin wrappers for the same commands, each as `.ps1` for PowerShell and as
 |--------|--------------|
 | `scripts/build` | `cargo xtask build`: the kernel |
 | `scripts/image` | `cargo xtask image`: the kernel and the disk image |
+| `scripts/iso` | `cargo xtask iso`: the kernel and the ISO image |
 | `scripts/run-qemu` | `cargo xtask run`: QEMU with a window |
 | `scripts/run-qemu-headless` | `cargo xtask run --headless`: QEMU without a window, serial log in `build/serial.log` |
 | `scripts/vmware` | `cargo xtask vmware`: the VMware machine |
+| `scripts/dist` | `cargo xtask dist`: the files of a release |
 | `scripts/test` | `cargo test`, then `cargo xtask test` |
+
+One more script has no `.ps1` twin, because it needs Linux and root:
+`scripts/check-images.sh` has Linux read the built images, as a second
+opinion on them (see [TESTING.md](TESTING.md)).
 
 ## Building
 
@@ -81,8 +98,10 @@ nothing but Cargo is needed to build.
 |---------|--------|
 | `cargo xtask build` | the kernel: `target/x86_64-unknown-uefi/release/duffos-kernel.efi`, and a link map in `build/duffos-kernel.map` |
 | `cargo xtask image` | the kernel and the disk image `build/duffos.img` |
-| `cargo xtask run` | the image, booted in QEMU |
-| `cargo xtask vmware` | the image as a VMware virtual machine in `build/vmware/` |
+| `cargo xtask iso` | the kernel and the ISO image `build/duffos.iso` |
+| `cargo xtask run` | the disk image (or, with `--iso`, the ISO image), booted in QEMU |
+| `cargo xtask vmware` | the disk image as a VMware virtual machine in `build/vmware/` |
+| `cargo xtask dist` | the files of a release in `build/dist/`: the ISO image, a folder for VMware, a folder for QEMU |
 
 The disk image is a raw 128 MiB disk with a GUID partition table:
 
@@ -98,11 +117,69 @@ name `DuffOS`.
 The image can be written to a USB stick or a disk as it is (see
 [Real hardware](#real-hardware)).
 
+## The ISO image
+
+`cargo xtask iso` builds `build/duffos.iso`, a live medium of 48 MiB:
+DuffOS starts from it on a machine without any disk, with the same desktop
+and the same files. The files are kept in memory. They can be changed like
+those on a disk, and the changes are gone when the machine is switched off
+or restarted.
+
+The kernel is the same file as on the disk image. It has no driver for
+optical drives and does not read ISO 9660; it does not need to, because the
+firmware can read the medium it started the kernel from:
+
+1. The ISO image carries a **boot volume**: a FAT32 file system of 48 MiB
+   that the firmware finds through the El Torito boot catalog. On it are the
+   kernel, as `\EFI\BOOT\BOOTX64.EFI`, and one more file,
+   `\DUFFOS\LIVE.IMG`.
+2. `LIVE.IMG` is a small **disk image** (42 MiB) of the kind DuffOS always
+   uses: a GUID partition table with one partition named `DuffOS` (40 MiB,
+   FAT32, filled from `rootfs/`).
+3. Before the kernel ends the firmware's boot services, it asks the
+   firmware for that file on the volume it was started from. If the file is
+   there, it is read into memory. A disk image built by `cargo xtask image`
+   has no such file, and the kernel goes on to look for a disk.
+4. The memory becomes **disk 0**, a RAM disk, ahead of whatever the AHCI
+   driver finds. From there on nothing is special: the partition table is
+   read, the partition named `DuffOS` is mounted as `/`.
+
+The image is read into pieces of 1 MiB rather than into one block: on a
+machine with 128 MiB of RAM the firmware has 80 MiB free, but no single
+free block of 42 MiB. Next to the image the kernel wants 16 MiB left for
+itself and refuses to load it otherwise, with a log line that says how much
+is missing; the system then starts without a file system. With QEMU's
+firmware, which keeps about 47 MiB for itself, that puts the limit at
+106 MiB of RAM. **128 MiB or more** is what the text file on the ISO asks
+for.
+
+What is in the file, in sectors of 2048 bytes:
+
+| Sector | Contents |
+|--------|----------|
+| 0 | a partition table (MBR) with one entry, the boot volume as an EFI system partition; the rest of the first 16 sectors is empty |
+| 16 to 18 | ISO 9660 volume descriptors: primary, El Torito boot record, terminator |
+| 19, 20 | path tables |
+| 21 | root directory: `BOOT.CAT`, `EFIBOOT.IMG`, `README.TXT` |
+| 22 | El Torito boot catalog: one entry for UEFI, pointing at the boot volume |
+| 23 | `README.TXT`, a few lines for whoever opens the disc on another system |
+| 24 to the end | `EFIBOOT.IMG`, the boot volume |
+
+The partition table is there so that the same file works when it is written
+to a USB stick or a disk as it is: firmware looks for an EFI system
+partition on those, not for a boot catalog. The build tool writes all of
+this itself (`xtask/src/iso.rs`); no ISO authoring program is involved.
+
+If the machine also has a disk with DuffOS on it, the system from the ISO
+leaves that disk alone: it is listed in the log, and its `DuffOS` partition
+is reported as not used.
+
 ## Running in QEMU
 
 ```
 cargo xtask run                        # window; the serial log also appears in the terminal
 cargo xtask run --headless             # no window; serial log in build/serial.log
+cargo xtask run --iso                  # the ISO image in a CD drive, no disk
 cargo xtask run --memory 256           # guest RAM in MiB (default 512)
 cargo xtask run --accel whpx           # hardware virtualization on Windows (default: tcg)
 cargo xtask run --cpu Nehalem          # another CPU model
@@ -128,6 +205,18 @@ The machine type has to be `q35`: its chipset has the AHCI controller the
 disk is attached to (`bus=ide.0` is the first port of that controller, not
 an IDE bus). The older default machine type `pc` has an IDE controller only,
 for which DuffOS has no driver.
+
+With `--iso` the two lines for the disk are replaced by a CD drive:
+
+```
+    -drive id=cd0,if=none,format=raw,media=cdrom,readonly=on,file=duffos.iso \
+    -device ide-cd,drive=cd0,bus=ide.1 \
+```
+
+Here the kind of drive does not matter to DuffOS, only to the firmware,
+which does the reading: the same file was also started as the contents of a
+USB stick (`-device qemu-xhci -device usb-storage,drive=...`) and of a SATA
+disk.
 
 Click into the window to give it the mouse; Ctrl+Alt+G gives it back.
 
@@ -194,6 +283,29 @@ for AHCI, which is what VMware's SATA controller is (not IDE, SCSI or NVMe);
 and it has no USB driver, so it relies on the PS/2 keyboard and mouse that
 VMware emulates.
 
+### From the ISO image
+
+A machine for the ISO image is made the same way, with these differences:
+no hard disk; a CD/DVD drive with "Use ISO image file" set to
+`build/duffos.iso` (or the `DuffOS-<version>.iso` of a release); 128 MB of
+memory or more. Firmware UEFI, Secure Boot off and no USB controller, as
+above. As lines of a `.vmx` file:
+
+```
+guestOS = "other-64"
+firmware = "efi"
+uefi.secureBoot.enabled = "FALSE"
+memsize = "128"
+sata0.present = "TRUE"
+sata0:0.present = "TRUE"
+sata0:0.deviceType = "cdrom-image"
+sata0:0.fileName = "duffos.iso"
+usb.present = "FALSE"
+```
+
+This is the machine the ISO image was tried with in VMware Workstation, the
+CD drive on the SATA controller.
+
 Notes:
 
 * Click into the window (or press Ctrl+G) to give the machine the keyboard
@@ -203,6 +315,62 @@ Notes:
   operating system. That is expected; power the machine off.
 * What was verified in VMware Workstation, and what was not, is listed in
   [Testing](#testing).
+
+## Releases and CI
+
+### What a release contains
+
+| File | What it is |
+|------|------------|
+| `DuffOS-<version>.iso` | the [ISO image](#the-iso-image) |
+| `DuffOS-<version>-vmware.zip` | the virtual machine that `cargo xtask vmware` writes, with a `README.txt` |
+| `DuffOS-<version>-qemu.zip` | the disk image with `run.ps1` and `run.sh`, which find QEMU and its firmware and start it the way `cargo xtask run` does, and a `README.txt` |
+| `SHA256SUMS.txt` | the SHA-256 checksums of the three |
+
+`cargo xtask dist` builds the same files in `build/dist/`, the two packages
+as folders. The texts and the scripts in them come from `packaging/`.
+Packing the folders is left to the CI, which uses `zip`; that way the build
+tool needs no code for an archive format.
+
+### What the CI does
+
+`.github/workflows/ci.yml` runs on every push to `main` and on every pull
+request, in two jobs:
+
+* **Linux** (Ubuntu 24.04). Builds the kernel. Runs Clippy over everything,
+  the kernel with and without its test features, with warnings counting as
+  errors. Runs `cargo test`. Boots the disk image and the ISO image in the
+  QEMU of the distribution (four of the scenarios). Builds the release
+  files, has Linux read the images (`scripts/check-images.sh`), starts the
+  QEMU package with its own `run.sh`, packs everything and keeps it with
+  the run.
+* **Windows**. Runs `cargo test` and all scenarios of `cargo xtask test` in
+  QEMU 11.1 for Windows, the build the scenarios were written against;
+  some of them depend on its firmware, on how much memory it keeps for
+  itself for example. The installer is checked against a fixed SHA-256
+  before it is run. A scenario that asks for the Windows hypervisor is
+  skipped where QEMU cannot use it, and the output says why.
+
+Both jobs keep the serial logs and the screenshots of their scenarios with
+the run. The Rust version is fixed in the workflow, to the one all of this
+was last run with, so that a new release of Rust cannot fail a build that
+nobody changed.
+
+### Making a release
+
+1. Set the version in `Cargo.toml` (`[workspace.package]`). The kernel, its
+   log and the names of the release files take it from there.
+2. Commit, push, and wait for the CI.
+3. Tag that commit with the version and push the tag:
+
+   ```
+   git tag v0.1.0
+   git push origin v0.1.0
+   ```
+
+`.github/workflows/release.yml` then checks that the tag names the version
+in `Cargo.toml`, runs the whole CI for the tagged commit, and publishes a
+GitHub release with the files that this run built and tested.
 
 ## Using DuffOS
 
@@ -306,7 +474,8 @@ kernel/              the kernel: the UEFI application that is the whole system
   src/arch/            x86_64: GDT, IDT and interrupt stubs, APIC, I/O APIC, PIC, PIT, ports, CPUID
   src/mm/              physical frames, page tables, heap, task stacks, MMIO and DMA memory
   src/acpi/            finding and reading the ACPI tables and registers
-  src/drivers/         serial, framebuffer, PCI, AHCI, PS/2, real-time clock, the list of disks
+  src/drivers/         serial, framebuffer, PCI, AHCI, the RAM disk of a live system, PS/2,
+                       real-time clock, the list of disks
   src/gui/             font, drawing, boot console, windows, desktop, terminal
   src/task.rs          tasks and the scheduler
   src/time.rs          system tick, calibrated delays
@@ -320,14 +489,18 @@ kernel/              the kernel: the UEFI application that is the whole system
   src/panic.rs         the panic screen
   src/main.rs          the boot sequence
 crates/kcore/        hardware-independent logic: ACPI and ATA parsers, scan codes,
-                     mouse packets, heap allocator, frame bitmap, log ring
+                     mouse packets, heap allocator, frame bitmap, log ring, the
+                     arithmetic of a disk kept in pieces
 crates/fs/           block devices, GPT, the FAT32 driver
 crates/shell/        the shell: parser, line editor, scroll-back, commands
 crates/explorer/     the file explorer: what it shows and how it reacts
-xtask/               build tool: kernel build, disk image, QEMU, VMware files, test scenarios
+xtask/               build tool: kernel build, disk image, ISO image, QEMU, VMware files,
+                     release files, test scenarios
 rootfs/              the files of the DuffOS volume
 tests/scenarios/     scripted QEMU sessions
 scripts/             wrappers around the build tool
+packaging/           the texts and scripts that go into the release packages
+.github/workflows/   CI and release
 docs/                the pictures in this file
 ```
 
@@ -367,6 +540,10 @@ and the power request.
   through a 64 KiB bounce buffer; cache flush and standby at shutdown;
   recovery of the port after a failed command, with a reset of the link
   to the disk after a command that got no answer within 10 seconds.
+* **RAM disk**: the disk image of a live system, in the memory the firmware
+  read it into (see [The ISO image](#the-iso-image)). It is a disk like any
+  other to everything above it; stopping it at shutdown does nothing, and
+  the log says that its contents are not kept.
 * **PS/2**: the 8042 controller, keyboard (scan code set 2 translated to
   set 1, US layout, Caps Lock, Num Lock, keypad) and mouse (three buttons of
   which the left one is used, wheel).
@@ -395,7 +572,8 @@ and the power request.
 compiler knows nothing about: `arch/` (ports, control registers, descriptor
 tables, interrupt entry), `mm/` (page tables, heap growth, MMIO and DMA
 windows), `boot/` (UEFI calls), the task switch, the lock primitives, the
-framebuffer writes, and the heap allocator in `crates/kcore`. Each block has
+framebuffer writes, the RAM disk (copying to and from the memory of the
+live image), and the heap allocator in `crates/kcore`. Each block has
 a `SAFETY` comment, and each module offers a safe interface: drivers such as
 AHCI or PS/2 are written against `MmioRegion`, `DmaBuffer` and `Port` and
 contain almost no `unsafe` themselves. Assembly appears in six files:
@@ -433,6 +611,11 @@ Physical memory:
 * Memory the firmware used for its boot services is left alone, not
   reclaimed. That costs about 50 MiB under OVMF and keeps the kernel clear
   of firmware bugs in that area.
+* The disk image of a live system (42 MiB, see
+  [The ISO image](#the-iso-image)) lies in memory the firmware set aside
+  for the kernel at its request, in 42 pieces of 1 MiB wherever the
+  firmware had room. The frame allocator never hands that memory out; the
+  RAM disk driver is its only user.
 * The firmware's runtime services stay mapped, because resetting through
   the firmware is one of the fallbacks of the shutdown code.
 * The kernel image is about 640 KiB. After boot on a machine with 512 MiB,
@@ -443,15 +626,17 @@ task switch saves only the callee-saved general purpose registers.
 
 ## Boot sequence
 
-The firmware loads `\EFI\BOOT\BOOTX64.EFI` from the EFI system partition.
-That file is the kernel. In order, each step with its own log line:
+The firmware loads `\EFI\BOOT\BOOTX64.EFI` from the EFI system partition of
+the disk, or from the boot volume of the ISO image. That file is the kernel.
+In order, each step with its own log line:
 
 1. **Serial port**: COM1 is set up first, so that everything after it can
    be logged.
 2. **Firmware handoff**: firmware vendor and version; where the kernel image
    was loaded; the framebuffer from the Graphics Output Protocol (the mode is
    switched if a better one fits); the boot console on that framebuffer; the
-   ACPI root pointer; then `ExitBootServices` and the final memory map.
+   ACPI root pointer; the live image, read from the boot volume if it
+   carries one; then `ExitBootServices` and the final memory map.
 3. **CPU**: vendor, model, the features the kernel cares about; GDT and TSS
    with separate stacks for double faults, NMIs and machine checks; IDT
    with all 256 vectors; exception handlers, tested with a breakpoint.
@@ -464,10 +649,11 @@ That file is the kernel. In order, each step with its own log line:
    real-time clock.
 6. **Scheduler**: started and tested (a busy task must be preempted).
 7. **PCI**: every device, one line each.
-8. **Storage**: the AHCI controller, every port with a device, the disks.
-9. **File system**: the partition table, every partition, the mount of the
-   partition named `DuffOS`; a check and repair if the volume was not
-   unmounted cleanly; the file system service.
+8. **Storage**: the RAM disk of a live system, if there is a live image;
+   the AHCI controller, every port with a device, the disks.
+9. **File system**: the partition table of every disk, every partition, the
+   mount of the first partition named `DuffOS`; a check and repair if the
+   volume was not unmounted cleanly; the file system service.
 10. **Input**: the PS/2 controller, the keyboard, the mouse, the input
     queue.
 11. **Desktop**: the command prompt, the file explorer, then the desktop,
@@ -495,7 +681,8 @@ down. It undoes the boot in reverse, with a log line per step:
 4. the file system service; cached data is written; the volume is unmounted
    and marked clean;
 5. the disks: write cache flushed, and before a power-off the disk is put
-   on standby; the storage driver;
+   on standby (for the RAM disk of a live system there is nothing to do,
+   and the line says that its contents are not kept); the storage driver;
 6. the scheduler, the timer, all interrupt lines;
 7. power-off or restart.
 
@@ -540,6 +727,20 @@ Where the task left a choice, the simplest option that meets it was taken.
   and an explicit ordering of writes. The existing `fatfs` crate is used on
   the host only, as an independent implementation to build the image and to
   test the driver against.
+* **The live system is a disk image in memory.** An ISO image was asked
+  for as a release file. Reading it from the kernel would have taken a
+  driver for optical drives (ATAPI) and an ISO 9660 reader, for a medium
+  that cannot be written to, and it still would not have worked from a USB
+  stick. Instead the firmware, which has to read the medium anyway to start
+  the kernel, also reads one file from it into memory, and a RAM disk of
+  about a hundred lines stands in for the disk. The partition table code,
+  the FAT32 driver and both programs run unchanged, the kernel file is the
+  same for the disk and for the ISO, and the files can be changed. The
+  price is memory, 42 MiB of it, and that changes do not last.
+* **The ISO image is written by the build tool.** ISO 9660 with an El
+  Torito boot entry for UEFI is a few hundred lines when there are three
+  files and no directories; writing it here keeps the build free of an
+  external program that Windows does not have.
 * **PS/2 input.** VMware and QEMU emulate it, and it needs a few hundred
   lines instead of a USB stack. The input queue between the drivers and the
   desktop does not know where events come from, so a USB HID driver can be
@@ -574,11 +775,16 @@ The build tool and the tests use one more, on the host only:
 
 | Crate | Used for |
 |-------|----------|
-| [`fatfs`](https://crates.io/crates/fatfs) | formatting and filling the two FAT32 file systems of the disk image; reading the image back in test scenarios; cross-checking the kernel's FAT32 driver in its tests |
+| [`fatfs`](https://crates.io/crates/fatfs) | formatting and filling the FAT32 file systems of the disk image and of the ISO image; reading the disk image back in test scenarios; cross-checking the kernel's FAT32 driver in its tests |
 
 Everything else is written here: memory management, interrupt handling, the
 scheduler, the drivers, the FAT32 and GPT code, the ACPI parsers, the
-window system, the shell and the explorer.
+window system, the shell and the explorer; in the build tool, the partition
+tables, the ISO 9660 image and the VMware files.
+
+The CI uses nothing but GitHub's own actions (`checkout`, `cache`,
+`upload-artifact`, `download-artifact`) and programs of the runner: QEMU,
+OVMF, `zip`, and `fsck.vfat` for a second opinion on the file systems.
 
 ## Real hardware
 
@@ -610,8 +816,14 @@ What a machine needs today:
   display the firmware drives through the Graphics Output Protocol.
 * A SATA disk on a controller in AHCI mode that holds the image
   (`build/duffos.img` written to the whole disk). The firmware can also
-  start DuffOS from a USB stick with the image on it, but DuffOS itself
-  cannot read the stick: it then runs without a file system, and says so.
+  start DuffOS from a USB stick with the disk image on it, but DuffOS
+  itself cannot read the stick: it then runs without a file system, and
+  says so.
+* Or no disk at all, and the ISO image on a CD or written to a USB stick
+  as it is: the firmware reads the file system into memory, and DuffOS
+  needs no driver for the medium. In QEMU this was run from a CD drive,
+  from an emulated USB stick and from a SATA disk; no physical disc or
+  stick has been tried.
 * A PS/2 keyboard and mouse. Some firmware presents USB keyboards and mice
   as PS/2 devices ("legacy USB support"); whether that still works after an
   operating system has started differs from machine to machine and is not
@@ -626,13 +838,20 @@ lids, batteries).
 See [TESTING.md](TESTING.md) for the test layers and the manual checklist.
 In short:
 
-* `cargo test`: about 190 tests of the hardware-independent crates on the
-  build machine, among them the FAT32 driver against an independent
-  implementation, with power loss and disk failures at every single write.
-* `cargo xtask test`: 52 scripted sessions that boot the real image in QEMU
-  and drive it with keyboard and mouse, covering every milestone from the
-  first log line to shutdown, panics, bad input, full, failing, silent and
-  damaged disks and unusual machines.
+* `cargo test`: about 200 tests of the hardware-independent crates and of
+  the build tool on the build machine, among them the FAT32 driver against
+  an independent implementation, with power loss and disk failures at
+  every single write.
+* `cargo xtask test`: 59 scripted sessions that boot the real images in
+  QEMU and drive the system with keyboard and mouse, covering every
+  milestone from the first log line to shutdown, panics, bad input, full,
+  failing, silent and damaged disks, unusual machines, and the live system
+  from the ISO image as a CD, a USB stick and a disk.
+* `scripts/check-images.sh`: Linux reads the disk image and the ISO image
+  with its own partition table, ISO 9660 and FAT code and compares what it
+  finds with what was put in.
+* The CI runs all of this on every push; see
+  [Releases and CI](#releases-and-ci).
 
 Verified in VMware Workstation: boot with the full log on screen and on the
 serial port; both windows; every shell command; Alt+Tab; the explorer by
@@ -641,6 +860,12 @@ their logs; the panic screen; the restart fallbacks through the keyboard
 controller and the firmware, and power-off through the firmware. All of
 that was driven through VMware's command-line tools, which cannot move the
 pointer; the mouse was tried by hand there and works.
+
+Also verified there: the virtual machine as `cargo xtask dist` packages it
+(boot, a file written, shutdown), and the ISO image in the CD drive of a
+machine with 128 MB of memory and no disk (boot, files listed, read and
+written, a restart after which the written file was gone as it should be,
+power-off).
 
 Not tested in VMware: the triple-fault restart and the switch into ACPI
 mode, which VMware's firmware never makes necessary.
@@ -665,6 +890,13 @@ mode, which VMware's firmware never makes necessary.
   The write cache of the disk is flushed at shutdown, not after every
   command, so a power cut can lose the last changes; the volume itself
   stays consistent and is repaired at the next boot.
+* **Live system (ISO image)**: the files are in memory, and what is written
+  is lost at a restart or a power-off; there is no way to save it to the
+  medium. The disk in memory has a fixed size of 40 MiB. The machine needs
+  128 MiB of RAM or more; where the image does not fit, DuffOS starts
+  without a file system and the log says how much memory is missing. A
+  read error of the medium during the boot has the same result. Only the
+  firmware reads the medium, so it must be one the firmware can start from.
 * **Input**: PS/2 only, US layout only. No USB keyboards or mice.
 * **Graphics**: the firmware's framebuffer at up to 1280x800, drawn by the
   CPU. No mode switch after boot, no acceleration.
