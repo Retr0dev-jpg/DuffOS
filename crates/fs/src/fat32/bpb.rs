@@ -1,0 +1,331 @@
+//! The FAT32 boot sector ("BIOS parameter block") and the FSInfo sector.
+
+use crate::FsError;
+use crate::block::SECTOR_SIZE;
+
+/// Offset of the volume state byte in the boot sector. Bit 0 set means the
+/// volume was not cleanly unmounted. Windows, Linux and DuffOS all use it.
+pub const STATE_OFFSET: usize = 0x41;
+/// "Volume is dirty" bit of the state byte.
+pub const STATE_DIRTY: u8 = 0x01;
+
+/// Largest number of data clusters a FAT32 volume can have.
+const MAX_CLUSTERS: u64 = 0x0FFF_FFF5;
+
+/// Where everything is on a FAT32 volume.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Geometry {
+    pub sectors_per_cluster: u32,
+    /// First sector of the first FAT.
+    pub fat_start: u64,
+    /// Sectors per FAT.
+    pub fat_sectors: u64,
+    /// Number of FAT copies.
+    pub fat_count: u32,
+    /// `Some(n)` if only FAT `n` is kept up to date; `None` if all copies
+    /// mirror each other (the normal case).
+    pub active_fat: Option<u32>,
+    /// First sector of the data area, i.e. of cluster 2.
+    pub data_start: u64,
+    /// Number of data clusters. Valid cluster numbers are `2..cluster_count + 2`.
+    pub cluster_count: u32,
+    pub root_cluster: u32,
+    /// Sector of the FSInfo structure, if the volume has one.
+    pub fs_info_sector: Option<u64>,
+    pub total_sectors: u64,
+    /// Volume label as stored in the boot sector.
+    pub label: [u8; 11],
+    /// Whether the volume was already marked dirty when it was read.
+    pub dirty: bool,
+}
+
+impl Geometry {
+    /// Bytes per cluster.
+    pub fn cluster_bytes(&self) -> usize {
+        self.sectors_per_cluster as usize * SECTOR_SIZE
+    }
+
+    /// One past the highest valid cluster number.
+    pub fn cluster_limit(&self) -> u32 {
+        self.cluster_count + 2
+    }
+
+    /// Byte offset of a data cluster from the start of the volume.
+    pub fn cluster_offset(&self, cluster: u32) -> u64 {
+        (self.data_start + (cluster as u64 - 2) * self.sectors_per_cluster as u64) * SECTOR_SIZE as u64
+    }
+}
+
+fn u16_at(bytes: &[u8], offset: usize) -> u16 {
+    u16::from_le_bytes([bytes[offset], bytes[offset + 1]])
+}
+
+fn u32_at(bytes: &[u8], offset: usize) -> u32 {
+    u32::from_le_bytes([bytes[offset], bytes[offset + 1], bytes[offset + 2], bytes[offset + 3]])
+}
+
+/// Validates a boot sector and derives the volume geometry from it.
+/// `device_sectors` is the size of the partition that holds the volume.
+pub fn parse(sector: &[u8; SECTOR_SIZE], device_sectors: u64) -> Result<Geometry, FsError> {
+    if sector[510] != 0x55 || sector[511] != 0xAA {
+        return Err(FsError::Unsupported("no boot sector signature"));
+    }
+    if u16_at(sector, 11) as usize != SECTOR_SIZE {
+        return Err(FsError::Unsupported("sector size is not 512 bytes"));
+    }
+    let sectors_per_cluster = sector[13] as u32;
+    if !sectors_per_cluster.is_power_of_two() || sectors_per_cluster > 128 {
+        return Err(FsError::Unsupported("invalid cluster size"));
+    }
+    let reserved_sectors = u16_at(sector, 14) as u64;
+    let fat_count = sector[16] as u32;
+    if reserved_sectors == 0 || fat_count == 0 || fat_count > 4 {
+        return Err(FsError::Unsupported("invalid FAT layout"));
+    }
+    // FAT12 and FAT16 have a fixed root directory and a 16-bit FAT size.
+    let fat_sectors = u32_at(sector, 36) as u64;
+    if u16_at(sector, 17) != 0 || u16_at(sector, 22) != 0 || fat_sectors == 0 {
+        return Err(FsError::Unsupported("not a FAT32 volume"));
+    }
+    if u16_at(sector, 42) != 0 {
+        return Err(FsError::Unsupported("unknown FAT32 version"));
+    }
+    let total_sectors = match u16_at(sector, 19) {
+        0 => u32_at(sector, 32) as u64,
+        small => small as u64,
+    };
+    if total_sectors > device_sectors {
+        return Err(FsError::Corrupt("volume is larger than its partition"));
+    }
+
+    let data_start = reserved_sectors + fat_count as u64 * fat_sectors;
+    if data_start >= total_sectors {
+        return Err(FsError::Corrupt("no room for data"));
+    }
+    let cluster_count = (total_sectors - data_start) / sectors_per_cluster as u64;
+    if cluster_count == 0 || cluster_count > MAX_CLUSTERS {
+        return Err(FsError::Corrupt("invalid cluster count"));
+    }
+    // Every cluster needs a 4-byte entry, plus the two reserved entries.
+    if fat_sectors * (SECTOR_SIZE as u64 / 4) < cluster_count + 2 {
+        return Err(FsError::Corrupt("FAT is too small for the volume"));
+    }
+    let cluster_count = cluster_count as u32;
+
+    let root_cluster = u32_at(sector, 44);
+    if root_cluster < 2 || root_cluster >= cluster_count + 2 {
+        return Err(FsError::Corrupt("root folder is outside of the volume"));
+    }
+
+    let flags = u16_at(sector, 40);
+    let active_fat = if flags & 0x80 != 0 {
+        let active = (flags & 0x0F) as u32;
+        if active >= fat_count {
+            return Err(FsError::Corrupt("active FAT does not exist"));
+        }
+        Some(active)
+    } else {
+        None
+    };
+
+    let fs_info_sector = match u16_at(sector, 48) as u64 {
+        0 | 0xFFFF => None,
+        info if info < reserved_sectors => Some(info),
+        _ => None,
+    };
+
+    let mut label = [0u8; 11];
+    label.copy_from_slice(&sector[71..82]);
+    Ok(Geometry {
+        sectors_per_cluster,
+        fat_start: reserved_sectors,
+        fat_sectors,
+        fat_count,
+        active_fat,
+        data_start,
+        cluster_count,
+        root_cluster,
+        fs_info_sector,
+        total_sectors,
+        label,
+        dirty: sector[STATE_OFFSET] & STATE_DIRTY != 0,
+    })
+}
+
+const FS_INFO_LEAD_SIGNATURE: u32 = 0x4161_5252;
+const FS_INFO_STRUCT_SIGNATURE: u32 = 0x6141_7272;
+const FS_INFO_TRAIL_SIGNATURE: u32 = 0xAA55_0000;
+/// Value of an FSInfo field whose content is unknown.
+const FS_INFO_UNKNOWN: u32 = 0xFFFF_FFFF;
+
+/// The hints stored in the FSInfo sector.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FsInfo {
+    /// Number of free clusters, if recorded.
+    pub free_clusters: Option<u32>,
+    /// Cluster at which to start looking for a free one, if recorded.
+    pub next_free: Option<u32>,
+}
+
+fn fs_info_valid(sector: &[u8; SECTOR_SIZE]) -> bool {
+    u32_at(sector, 0) == FS_INFO_LEAD_SIGNATURE
+        && u32_at(sector, 484) == FS_INFO_STRUCT_SIGNATURE
+        && u32_at(sector, 508) == FS_INFO_TRAIL_SIGNATURE
+}
+
+/// Reads the hints from an FSInfo sector. Values that are out of range for
+/// the volume are treated as unknown; `None` if the signatures are missing.
+pub fn parse_fs_info(sector: &[u8; SECTOR_SIZE], geometry: &Geometry) -> Option<FsInfo> {
+    if !fs_info_valid(sector) {
+        return None;
+    }
+    let free = u32_at(sector, 488);
+    let next = u32_at(sector, 492);
+    Some(FsInfo {
+        free_clusters: (free != FS_INFO_UNKNOWN && free <= geometry.cluster_count).then_some(free),
+        next_free: (next >= 2 && next < geometry.cluster_limit()).then_some(next),
+    })
+}
+
+/// Stores new hints in an FSInfo sector. Returns `false` (and changes
+/// nothing) if the sector does not carry the FSInfo signatures.
+pub fn update_fs_info(sector: &mut [u8; SECTOR_SIZE], free_clusters: Option<u32>, next_free: u32) -> bool {
+    if !fs_info_valid(sector) {
+        return false;
+    }
+    sector[488..492].copy_from_slice(&free_clusters.unwrap_or(FS_INFO_UNKNOWN).to_le_bytes());
+    sector[492..496].copy_from_slice(&next_free.to_le_bytes());
+    true
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+
+    /// A boot sector describing a volume of `total` sectors with the given
+    /// cluster size, two FATs and 32 reserved sectors.
+    pub(crate) fn boot_sector(total: u32, sectors_per_cluster: u8) -> [u8; SECTOR_SIZE] {
+        let reserved = 32u32;
+        // Smallest FAT that covers the clusters remaining after the FATs.
+        let mut fat_sectors = 1u32;
+        loop {
+            let clusters = (total - reserved - 2 * fat_sectors) / sectors_per_cluster as u32;
+            if fat_sectors * 128 >= clusters + 2 {
+                break;
+            }
+            fat_sectors += 1;
+        }
+        let mut sector = [0u8; SECTOR_SIZE];
+        sector[11..13].copy_from_slice(&512u16.to_le_bytes());
+        sector[13] = sectors_per_cluster;
+        sector[14..16].copy_from_slice(&(reserved as u16).to_le_bytes());
+        sector[16] = 2;
+        sector[32..36].copy_from_slice(&total.to_le_bytes());
+        sector[36..40].copy_from_slice(&fat_sectors.to_le_bytes());
+        sector[44..48].copy_from_slice(&2u32.to_le_bytes());
+        sector[48..50].copy_from_slice(&1u16.to_le_bytes());
+        sector[71..82].copy_from_slice(b"TESTVOLUME ");
+        sector[510] = 0x55;
+        sector[511] = 0xAA;
+        sector
+    }
+
+    #[test]
+    fn derives_geometry() {
+        let sector = boot_sector(200_000, 2);
+        let geometry = parse(&sector, 200_000).unwrap();
+        assert_eq!(geometry.sectors_per_cluster, 2);
+        assert_eq!(geometry.cluster_bytes(), 1024);
+        assert_eq!(geometry.fat_start, 32);
+        assert_eq!(geometry.fat_count, 2);
+        assert_eq!(geometry.active_fat, None);
+        assert_eq!(geometry.data_start, 32 + 2 * geometry.fat_sectors);
+        assert_eq!(geometry.cluster_count as u64, (200_000 - geometry.data_start) / 2);
+        assert_eq!(geometry.root_cluster, 2);
+        assert_eq!(geometry.fs_info_sector, Some(1));
+        assert_eq!(&geometry.label, b"TESTVOLUME ");
+        assert!(!geometry.dirty);
+        assert_eq!(geometry.cluster_offset(2), geometry.data_start * 512);
+        assert_eq!(geometry.cluster_offset(3), (geometry.data_start + 2) * 512);
+        assert_eq!(geometry.cluster_limit(), geometry.cluster_count + 2);
+    }
+
+    #[test]
+    fn reads_flags() {
+        let mut sector = boot_sector(200_000, 1);
+        sector[STATE_OFFSET] = STATE_DIRTY;
+        sector[40..42].copy_from_slice(&0x0081u16.to_le_bytes());
+        sector[48..50].copy_from_slice(&0xFFFFu16.to_le_bytes());
+        let geometry = parse(&sector, 300_000).unwrap();
+        assert!(geometry.dirty);
+        assert_eq!(geometry.active_fat, Some(1));
+        assert_eq!(geometry.fs_info_sector, None);
+    }
+
+    #[test]
+    fn rejects_what_it_cannot_use() {
+        let good = boot_sector(200_000, 1);
+        let reject = |change: &dyn Fn(&mut [u8; SECTOR_SIZE])| {
+            let mut sector = good;
+            change(&mut sector);
+            parse(&sector, 200_000).unwrap_err()
+        };
+        assert!(matches!(reject(&|s| s[510] = 0), FsError::Unsupported(_)));
+        assert!(matches!(reject(&|s| s[12] = 8), FsError::Unsupported(_)), "2048-byte sectors");
+        assert!(matches!(reject(&|s| s[13] = 3), FsError::Unsupported(_)));
+        assert!(matches!(reject(&|s| s[13] = 0), FsError::Unsupported(_)));
+        assert!(matches!(reject(&|s| s[14] = 0), FsError::Unsupported(_)));
+        assert!(matches!(reject(&|s| s[16] = 0), FsError::Unsupported(_)));
+        assert!(matches!(reject(&|s| s[17] = 2), FsError::Unsupported(_)), "FAT16 root entries");
+        assert!(matches!(reject(&|s| s[22] = 9), FsError::Unsupported(_)), "FAT16 FAT size");
+        assert!(matches!(reject(&|s| s[36..40].fill(0)), FsError::Unsupported(_)));
+        assert!(matches!(reject(&|s| s[42] = 1), FsError::Unsupported(_)));
+        assert!(matches!(reject(&|s| s[32..36].copy_from_slice(&300_000u32.to_le_bytes())), FsError::Corrupt(_)));
+        assert!(matches!(reject(&|s| s[32..36].copy_from_slice(&40u32.to_le_bytes())), FsError::Corrupt(_)));
+        assert!(matches!(reject(&|s| s[36..40].copy_from_slice(&3u32.to_le_bytes())), FsError::Corrupt(_)));
+        assert!(matches!(reject(&|s| s[44..48].copy_from_slice(&1u32.to_le_bytes())), FsError::Corrupt(_)));
+        assert!(matches!(reject(&|s| s[44..48].copy_from_slice(&u32::MAX.to_le_bytes())), FsError::Corrupt(_)));
+        assert!(matches!(reject(&|s| s[40] = 0x82), FsError::Corrupt(_)), "active FAT 2 of 2");
+        assert!(matches!(parse(&[0u8; SECTOR_SIZE], 1000), Err(FsError::Unsupported(_))));
+        assert!(parse(&[0xFFu8; SECTOR_SIZE], 1000).is_err());
+    }
+
+    #[test]
+    fn fs_info_hints() {
+        let geometry = parse(&boot_sector(200_000, 1), 200_000).unwrap();
+        let mut sector = [0u8; SECTOR_SIZE];
+        assert_eq!(parse_fs_info(&sector, &geometry), None);
+        assert!(!update_fs_info(&mut sector, Some(1), 2));
+
+        sector[0..4].copy_from_slice(&FS_INFO_LEAD_SIGNATURE.to_le_bytes());
+        sector[484..488].copy_from_slice(&FS_INFO_STRUCT_SIGNATURE.to_le_bytes());
+        sector[508..512].copy_from_slice(&FS_INFO_TRAIL_SIGNATURE.to_le_bytes());
+        sector[488..492].copy_from_slice(&FS_INFO_UNKNOWN.to_le_bytes());
+        sector[492..496].copy_from_slice(&FS_INFO_UNKNOWN.to_le_bytes());
+        assert_eq!(
+            parse_fs_info(&sector, &geometry),
+            Some(FsInfo {
+                free_clusters: None,
+                next_free: None
+            })
+        );
+
+        assert!(update_fs_info(&mut sector, Some(1234), 77));
+        assert_eq!(
+            parse_fs_info(&sector, &geometry),
+            Some(FsInfo {
+                free_clusters: Some(1234),
+                next_free: Some(77)
+            })
+        );
+        // A free count larger than the volume is not believed.
+        assert!(update_fs_info(&mut sector, Some(geometry.cluster_count + 1), 1));
+        assert_eq!(
+            parse_fs_info(&sector, &geometry),
+            Some(FsInfo {
+                free_clusters: None,
+                next_free: None
+            })
+        );
+    }
+}

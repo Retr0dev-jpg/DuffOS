@@ -1,0 +1,18 @@
+# Milestone 6: a program that does not react any more cannot keep the
+# machine from shutting down: the step fails, is logged as failed, and the
+# rest of the sequence goes on.
+option features test-mirror,crash-test
+wait-serial "shell? /> " 120
+wait-log "explorer| / [3 folders, 1 file] selected=docs top=0" 20
+line "echo written before the hang > /tmp/before-hang.txt"
+wait-serial "shell? /> " 20
+line "crash hang"
+wait-serial "[ INFO ] Power-off requested; shutting down" 20
+wait-serial "[FAILED] Stopping command prompt — it is still busy after 10 seconds" 30
+wait-serial "[  OK  ] Stopped file explorer" 20
+wait-serial "[  OK  ] Stopped desktop" 20
+wait-serial "[  OK  ] Unmounted / (volume marked clean)" 20
+wait-serial "[ INFO ] Powering off: entering ACPI sleep state S5" 20
+wait-exit 30
+reject-serial "kernel panic"
+host-file "/tmp/before-hang.txt" "written before the hang"

@@ -1,0 +1,462 @@
+//! Fatal errors: the kernel panic screen.
+//!
+//! Two things end up here: Rust panics (failed assertions, explicit
+//! `panic!`) and CPU exceptions the kernel cannot recover from. In both cases
+//! the machine is stopped and a full-screen report is shown with the reason,
+//! the location, the register state and the return addresses found on the
+//! stack. The same text is sent to the serial port.
+//!
+//! The panic path takes no locks and allocates nothing: the code that
+//! panicked may be holding any lock, and the heap may be the thing that is
+//! broken. It writes to the UART and to the framebuffer directly.
+
+use core::arch::asm;
+use core::fmt::{self, Write};
+use core::panic::PanicInfo;
+use core::sync::atomic::{AtomicBool, Ordering};
+
+use crate::arch::cpu;
+use crate::arch::gdt;
+use crate::arch::interrupts::{self, InterruptFrame, vector};
+use crate::drivers::framebuffer::{self, Color, FramebufferInfo};
+use crate::drivers::serial;
+use crate::gui::canvas::{Canvas, Rect};
+use crate::gui::font::{CELL_H, CELL_W, TextStyle};
+use crate::mm::{image, paging, stacks};
+use crate::task;
+use crate::util::FixedString;
+
+/// Set once a panic is being handled; a second panic halts immediately.
+static PANICKING: AtomicBool = AtomicBool::new(false);
+
+const BACKGROUND: Color = Color::hex(0x101018);
+const TEXT: Color = Color::hex(0xE0E0E0);
+const TITLE_BACKGROUND: Color = Color::hex(0xB02020);
+const TITLE_TEXT: Color = Color::hex(0xFFFFFF);
+const MARGIN: usize = 16;
+/// Maximum number of return addresses printed in the call trace.
+const MAX_TRACE_DEPTH: usize = 16;
+/// Number of stack slots examined when looking for return addresses.
+const STACK_SCAN_WORDS: usize = 2048;
+
+/// Register values shown on the panic screen.
+#[derive(Clone, Copy, Default)]
+#[repr(C)]
+struct CpuState {
+    rax: u64,
+    rbx: u64,
+    rcx: u64,
+    rdx: u64,
+    rsi: u64,
+    rdi: u64,
+    rbp: u64,
+    rsp: u64,
+    r8: u64,
+    r9: u64,
+    r10: u64,
+    r11: u64,
+    r12: u64,
+    r13: u64,
+    r14: u64,
+    r15: u64,
+    rip: u64,
+    rflags: u64,
+    cs: u64,
+    ss: u64,
+}
+
+impl CpuState {
+    fn from_frame(frame: &InterruptFrame) -> Self {
+        Self {
+            rax: frame.rax,
+            rbx: frame.rbx,
+            rcx: frame.rcx,
+            rdx: frame.rdx,
+            rsi: frame.rsi,
+            rdi: frame.rdi,
+            rbp: frame.rbp,
+            rsp: frame.rsp,
+            r8: frame.r8,
+            r9: frame.r9,
+            r10: frame.r10,
+            r11: frame.r11,
+            r12: frame.r12,
+            r13: frame.r13,
+            r14: frame.r14,
+            r15: frame.r15,
+            rip: frame.rip,
+            rflags: frame.rflags,
+            cs: frame.cs,
+            ss: frame.ss,
+        }
+    }
+
+    /// Captures the registers as they are inside the panic handler. One
+    /// register (reported as such on screen) is used as scratch.
+    #[inline(always)]
+    fn capture() -> Self {
+        let mut state = Self::default();
+        let slots = (&raw mut state).cast::<u64>();
+        // SAFETY: `slots` points to 20 writable u64 values; the code only
+        // stores registers into them and balances its one push with a pop.
+        unsafe {
+            asm!(
+                "mov [{s}], rax",
+                "mov [{s} + 8], rbx",
+                "mov [{s} + 16], rcx",
+                "mov [{s} + 24], rdx",
+                "mov [{s} + 32], rsi",
+                "mov [{s} + 40], rdi",
+                "mov [{s} + 48], rbp",
+                "mov [{s} + 56], rsp",
+                "mov [{s} + 64], r8",
+                "mov [{s} + 72], r9",
+                "mov [{s} + 80], r10",
+                "mov [{s} + 88], r11",
+                "mov [{s} + 96], r12",
+                "mov [{s} + 104], r13",
+                "mov [{s} + 112], r14",
+                "mov [{s} + 120], r15",
+                "lea {t}, [rip]",
+                "mov [{s} + 128], {t}",
+                "pushfq",
+                "pop {t}",
+                "mov [{s} + 136], {t}",
+                "mov {t}, cs",
+                "mov [{s} + 144], {t}",
+                "mov {t}, ss",
+                "mov [{s} + 152], {t}",
+                s = in(reg) slots,
+                t = out(reg) _,
+            );
+        }
+        state
+    }
+}
+
+/// Where panic text goes: the serial port and, if there is a framebuffer, the
+/// screen. Text is buffered per line.
+struct Report {
+    line: FixedString<240>,
+    screen: Option<Screen>,
+}
+
+struct Screen {
+    fb: FramebufferInfo,
+    columns: usize,
+    rows: usize,
+    row: usize,
+    style: TextStyle,
+}
+
+impl Screen {
+    fn canvas(fb: &FramebufferInfo) -> Canvas<'_> {
+        // SAFETY: the framebuffer description was validated at boot. The
+        // panic handler runs with interrupts masked and never returns, so
+        // nothing else draws any more.
+        unsafe { Canvas::from_raw(fb.base as *mut u32, fb.width, fb.height, fb.stride) }
+    }
+
+    fn put_line(&mut self, text: &str) {
+        let mut column = 0;
+        for ch in text.chars() {
+            if column == self.columns {
+                column = 0;
+                self.row += 1;
+            }
+            if self.row >= self.rows {
+                return;
+            }
+            let x = MARGIN + column * CELL_W;
+            let y = MARGIN + self.row * CELL_H;
+            Self::canvas(&self.fb).draw_char(x as i32, y as i32, ch, &self.style);
+            column += 1;
+        }
+        self.row += 1;
+    }
+}
+
+impl Report {
+    /// Clears the screen and prints the title.
+    fn begin() -> Self {
+        serial::emergency_write("\n");
+        let screen = framebuffer::info().map(|fb| {
+            let mut canvas = Screen::canvas(&fb);
+            canvas.clear(BACKGROUND.to_native());
+            let title = TextStyle::new(TITLE_TEXT, TITLE_BACKGROUND);
+            let bar = Rect::new(0, 0, fb.width as i32, (CELL_H + 12) as i32);
+            canvas.fill_rect(bar, TITLE_BACKGROUND.to_native());
+            canvas.draw_text(MARGIN as i32, 6, "DuffOS kernel panic", &title);
+            Screen {
+                fb,
+                columns: (fb.width.saturating_sub(2 * MARGIN) / CELL_W).max(1),
+                rows: (fb.height.saturating_sub(2 * MARGIN) / CELL_H).max(1),
+                // Leave the title bar and one blank line above the text.
+                row: 2,
+                style: TextStyle::new(TEXT, BACKGROUND),
+            }
+        });
+        let report = Self {
+            line: FixedString::new(),
+            screen,
+        };
+        // The serial log has no title bar, so give it a marker line.
+        serial::emergency_write("*** DuffOS kernel panic ***\n");
+        report
+    }
+
+    fn flush_line(&mut self) {
+        serial::emergency_write(self.line.as_str());
+        serial::emergency_write("\n");
+        if let Some(screen) = self.screen.as_mut() {
+            screen.put_line(self.line.as_str());
+        }
+        self.line = FixedString::new();
+    }
+}
+
+impl Write for Report {
+    fn write_str(&mut self, text: &str) -> fmt::Result {
+        for ch in text.chars() {
+            if ch == '\n' {
+                self.flush_line();
+            } else {
+                self.line.push(ch);
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Formats an address, adding its offset inside the kernel image if it lies
+/// there (that offset can be looked up in the linker map).
+struct CodeAddress(u64);
+
+impl fmt::Display for CodeAddress {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{:#018x}", self.0)?;
+        if let Some(offset) = image::get().and_then(|image| image.offset_of(self.0)) {
+            write!(f, " (kernel image + {offset:#x})")?;
+        }
+        Ok(())
+    }
+}
+
+/// Formats the path of a source file the same way whatever system the
+/// kernel was built on: with forward slashes.
+struct SourcePath<'a>(&'a str);
+
+impl fmt::Display for SourcePath<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.chars().try_for_each(|ch| f.write_char(if ch == '\\' { '/' } else { ch }))
+    }
+}
+
+fn print_registers(report: &mut Report, state: &CpuState, heading: &str) {
+    let _ = writeln!(report, "{heading}");
+    let _ = writeln!(report, "  RAX={:016x}  RBX={:016x}  RCX={:016x}", state.rax, state.rbx, state.rcx);
+    let _ = writeln!(report, "  RDX={:016x}  RSI={:016x}  RDI={:016x}", state.rdx, state.rsi, state.rdi);
+    let _ = writeln!(report, "  RBP={:016x}  RSP={:016x}  R8 ={:016x}", state.rbp, state.rsp, state.r8);
+    let _ = writeln!(report, "  R9 ={:016x}  R10={:016x}  R11={:016x}", state.r9, state.r10, state.r11);
+    let _ = writeln!(report, "  R12={:016x}  R13={:016x}  R14={:016x}", state.r12, state.r13, state.r14);
+    let _ = writeln!(report, "  R15={:016x}  RIP={:016x}  RFL={:016x}", state.r15, state.rip, state.rflags);
+    let _ = writeln!(
+        report,
+        "  CR0={:016x}  CR2={:016x}  CR3={:016x}",
+        cpu::read_cr0(),
+        cpu::read_cr2(),
+        cpu::read_cr3()
+    );
+    let _ = writeln!(
+        report,
+        "  CR4={:016x}  CS={:04x}  SS={:04x}",
+        cpu::read_cr4(),
+        state.cs,
+        state.ss
+    );
+}
+
+/// Reads a `u64` from kernel memory if the address is mapped.
+fn read_checked(address: u64) -> Option<u64> {
+    if !address.is_multiple_of(8) || address.checked_add(8).is_none() {
+        return None;
+    }
+    paging::translate(address)?;
+    paging::translate(address + 7)?;
+    // SAFETY: both ends of the 8-byte range are mapped, and the read is of a
+    // plain integer.
+    Some(unsafe { (address as *const u64).read_volatile() })
+}
+
+/// Returns whether `address` could be a return address: it points into
+/// kernel code and the instruction right before it is a `call`.
+fn looks_like_return_address(address: u64) -> bool {
+    /// Longest `call` encoding that is recognized.
+    const LONGEST_CALL: u64 = 7;
+    let Some(image) = image::get() else {
+        return false;
+    };
+    let in_code = image.sections().iter().any(|section| {
+        section.executable && address >= section.start + LONGEST_CALL && address <= section.start + section.size
+    });
+    if !in_code {
+        return false;
+    }
+    // SAFETY: the bytes read lie inside an executable section of the kernel
+    // image (checked above), which is always mapped and readable.
+    let byte_before = |distance: u64| unsafe { ((address - distance) as *const u8).read() };
+    // Direct call: E8 followed by a 32-bit displacement.
+    if byte_before(5) == 0xE8 {
+        return true;
+    }
+    // Indirect call: FF with /2 in the ModRM byte; the instruction is 2 to 7
+    // bytes long depending on the addressing mode.
+    [2, 3, 4, 6, 7]
+        .into_iter()
+        .any(|length| byte_before(length) == 0xFF && (byte_before(length - 1) >> 3) & 0b111 == 2)
+}
+
+/// Prints the values on the stack that look like return addresses.
+///
+/// This is a scan, not an unwinder: the UEFI target uses the Windows calling
+/// convention, which has no frame pointer chain to follow. The list can
+/// therefore contain stale entries from earlier calls, but the real callers
+/// are always in it, innermost first.
+fn print_call_trace(report: &mut Report, stack_pointer: u64) {
+    let _ = writeln!(report, "Possible call trace (return addresses found on the stack):");
+    let mut address = stack_pointer & !7;
+    if read_checked(address).is_none() {
+        // A stack pointer inside a guard page: continue with the page above.
+        address = (address & !0xFFF).wrapping_add(0x1000);
+    }
+    let mut printed = 0;
+    for _ in 0..STACK_SCAN_WORDS {
+        let Some(value) = read_checked(address) else {
+            break;
+        };
+        if looks_like_return_address(value) {
+            let _ = writeln!(report, "  #{printed:<2} {}", CodeAddress(value));
+            printed += 1;
+            if printed == MAX_TRACE_DEPTH {
+                break;
+            }
+        }
+        address = address.wrapping_add(8);
+    }
+    if printed == 0 {
+        let _ = writeln!(report, "  (none found)");
+    }
+}
+
+/// Names the task that was running.
+fn print_task(report: &mut Report) {
+    let name = task::current_name().unwrap_or("unknown (the scheduler was in the middle of its work)");
+    let _ = writeln!(report, "Task:     {name}");
+}
+
+fn finish(report: &mut Report) -> ! {
+    let _ = writeln!(report);
+    let _ = writeln!(report, "The system is halted. Power the machine off or reset it.");
+    cpu::halt_forever();
+}
+
+/// Marks the start of panic handling. Returns `false` if a panic is already
+/// in progress, in which case the caller must halt without doing anything.
+fn enter() -> bool {
+    cpu::disable_interrupts();
+    !PANICKING.swap(true, Ordering::SeqCst)
+}
+
+#[panic_handler]
+fn panic(info: &PanicInfo<'_>) -> ! {
+    let state = CpuState::capture();
+    if !enter() {
+        serial::emergency_write("\n*** panic while handling a panic; halting ***\n");
+        cpu::halt_forever();
+    }
+    let mut report = Report::begin();
+    let _ = writeln!(report, "Reason:   {}", info.message());
+    match info.location() {
+        Some(location) => {
+            let _ = writeln!(
+                report,
+                "Location: {}:{}:{}",
+                SourcePath(location.file()),
+                location.line(),
+                location.column()
+            );
+        }
+        None => {
+            let _ = writeln!(report, "Location: unknown");
+        }
+    }
+    print_task(&mut report);
+    let _ = writeln!(report);
+    print_registers(&mut report, &state, "Registers (as captured inside the panic handler):");
+    let _ = writeln!(report);
+    print_call_trace(&mut report, state.rsp);
+    finish(&mut report);
+}
+
+/// Describes the access that caused a page fault.
+fn describe_page_fault(report: &mut Report, error_code: u64) {
+    let address = cpu::read_cr2();
+    let action = if error_code & (1 << 4) != 0 {
+        "execute code at"
+    } else if error_code & (1 << 1) != 0 {
+        "write to"
+    } else {
+        "read from"
+    };
+    let cause = if error_code & (1 << 3) != 0 {
+        "page tables are corrupt (reserved bit set)"
+    } else if error_code & 1 != 0 {
+        "the page is protected"
+    } else {
+        "the page is not mapped"
+    };
+    let _ = writeln!(report, "          Tried to {action} address {address:#x}: {cause}");
+    if address < 0x1000 {
+        let _ = writeln!(report, "          This is a null pointer dereference.");
+    }
+    if stacks::is_guard_address(address) {
+        let _ = writeln!(report, "          The address is a stack guard page: kernel stack overflow.");
+    }
+}
+
+/// Shows the panic screen for an unrecoverable CPU exception.
+pub fn fatal_exception(frame: &InterruptFrame) -> ! {
+    if !enter() {
+        serial::emergency_write("\n*** exception while handling a panic; halting ***\n");
+        cpu::halt_forever();
+    }
+    let mut report = Report::begin();
+    let _ = writeln!(
+        report,
+        "Reason:   {} - CPU exception {}, error code {:#x}",
+        interrupts::exception_name(frame.vector),
+        frame.vector,
+        frame.error_code
+    );
+    match frame.vector {
+        vector::PAGE_FAULT => describe_page_fault(&mut report, frame.error_code),
+        vector::DOUBLE_FAULT => {
+            let _ = writeln!(report, "          The CPU could not deliver an earlier exception.");
+            if stacks::is_guard_address(cpu::read_cr2()) || stacks::is_guard_address(frame.rsp) {
+                let _ = writeln!(report, "          The stack pointer ran into a guard page: kernel stack overflow.");
+            }
+        }
+        _ => {}
+    }
+    let _ = writeln!(report, "Location: RIP {}", CodeAddress(frame.rip));
+    if gdt::is_emergency_stack(frame.rsp) {
+        let _ = writeln!(report, "          (the fault happened on an emergency stack)");
+    }
+    print_task(&mut report);
+    let _ = writeln!(report);
+    let state = CpuState::from_frame(frame);
+    print_registers(&mut report, &state, "Registers at the time of the exception:");
+    let _ = writeln!(report);
+    print_call_trace(&mut report, frame.rsp);
+    finish(&mut report);
+}

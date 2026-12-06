@@ -1,0 +1,23 @@
+# Milestone 4 under hardware virtualization (WHPX): timing differs a lot
+# from emulation, so the drivers get exercised a second way.
+option accel whpx
+option features test-mirror
+wait-serial "shell? /> " 120
+line "ls /samples"
+wait-serial "shell|      55000  numbers.txt" 20
+wait-serial "shell? /> " 20
+line "cat /samples/numbers.txt > /tmp/copy.txt"
+wait-serial "shell? /> " 30
+line "dmesg"
+wait-serial "shell| [  OK  ] Started desktop" 20
+wait-serial "shell? /> " 20
+mouse-move -200 -150
+sleep 300
+shot m4-whpx
+line "shutdown"
+wait-exit 30
+expect-serial "Unmounted / (volume marked clean)"
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"
+host-file "/tmp/copy.txt" "line 1000: the quick brown fox jumps over the lazy dog"

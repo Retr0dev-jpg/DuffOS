@@ -1,0 +1,34 @@
+Command Prompt
+==============
+
+Commands:
+
+  help                 list the commands
+  ls [path]            list a folder
+  cd [path]            change the current folder ("cd" alone goes to "/")
+  pwd                  print the current folder
+  cat <file>...        print the contents of files
+  mkdir <folder>...    create folders
+  rm [-r] <path>...    remove files and empty folders; -r removes folders
+                       together with everything inside them
+  echo [text]          print text
+  clear                clear the window
+  dmesg                print the kernel log (boot messages included)
+  reboot               restart the computer
+  shutdown             turn the computer off
+
+Output can be written to a file:
+
+  echo hello > note.txt       create or replace note.txt
+  echo again >> note.txt      append to note.txt
+  dmesg > boot.log            save the kernel log
+
+Paths use "/" as separator. "." is the current folder and ".." its parent.
+Names that contain spaces must be quoted: mkdir "my folder"
+
+Keys:
+
+  Up / Down            previous / next command
+  Left / Right         move the cursor inside the line
+  Page Up / Page Down  scroll the window
+  Ctrl+C               cancel the current line or stop a running command

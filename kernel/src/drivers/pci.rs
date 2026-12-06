@@ -1,0 +1,253 @@
+//! PCI bus: configuration space access and device enumeration.
+//!
+//! DuffOS uses configuration mechanism #1 (I/O ports 0xCF8 and 0xCFC). Every
+//! PC chipset and every hypervisor provides it, and it needs no ACPI table.
+//! It reaches the first 256 bytes of each function's configuration space,
+//! which is all DuffOS reads.
+//!
+//! All 256 buses are scanned by brute force instead of following bridges:
+//! that takes a few milliseconds and cannot miss a bus the firmware numbered
+//! in an unusual way.
+
+use alloc::vec::Vec;
+use core::fmt;
+
+use duffos_kcore::pci::{self as layout, Bar, reg};
+
+use crate::arch::port::{inl, outl};
+use crate::sync::{InitCell, SpinLock};
+
+const CONFIG_ADDRESS: u16 = 0xCF8;
+const CONFIG_DATA: u16 = 0xCFC;
+/// Bit of the address register that enables configuration access.
+const CONFIG_ENABLE: u32 = 1 << 31;
+/// Vendor ID read from a function that does not exist.
+const NO_DEVICE: u16 = 0xFFFF;
+
+/// Serializes the address/data port pair.
+static CONFIG_PORTS: SpinLock<()> = SpinLock::new("pci-config", ());
+static DEVICES: InitCell<Vec<Device>> = InitCell::new();
+
+/// Bus address of one function.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Location {
+    pub bus: u8,
+    pub device: u8,
+    pub function: u8,
+}
+
+impl fmt::Display for Location {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{:02x}:{:02x}.{}", self.bus, self.device, self.function)
+    }
+}
+
+impl Location {
+    fn config_address(self, offset: u8) -> u32 {
+        CONFIG_ENABLE
+            | (self.bus as u32) << 16
+            | (self.device as u32 & 0x1F) << 11
+            | (self.function as u32 & 0x7) << 8
+            | (offset as u32 & 0xFC)
+    }
+
+    /// Reads the 32-bit configuration register that contains `offset`.
+    fn read32(self, offset: u8) -> u32 {
+        let _guard = CONFIG_PORTS.lock();
+        // SAFETY: the two ports are the standard PCI configuration mechanism;
+        // reading configuration space has no side effects on devices.
+        unsafe {
+            outl(CONFIG_ADDRESS, self.config_address(offset));
+            inl(CONFIG_DATA)
+        }
+    }
+
+    fn read16(self, offset: u8) -> u16 {
+        (self.read32(offset) >> ((offset & 2) * 8)) as u16
+    }
+
+    fn read8(self, offset: u8) -> u8 {
+        (self.read32(offset) >> ((offset & 3) * 8)) as u8
+    }
+
+    /// Writes a whole 32-bit configuration register.
+    ///
+    /// # Safety
+    ///
+    /// Configuration writes change how a device responds on the bus. The
+    /// caller must write a value that is valid for that register.
+    unsafe fn write32(self, offset: u8, value: u32) {
+        let _guard = CONFIG_PORTS.lock();
+        // SAFETY: standard configuration ports; the value is the caller's
+        // responsibility.
+        unsafe {
+            outl(CONFIG_ADDRESS, self.config_address(offset));
+            outl(CONFIG_DATA, value);
+        }
+    }
+}
+
+/// One function of a PCI device, as found during enumeration.
+#[derive(Debug, Clone, Copy)]
+pub struct Device {
+    pub location: Location,
+    pub vendor_id: u16,
+    pub device_id: u16,
+    pub class: u8,
+    pub subclass: u8,
+    pub prog_if: u8,
+    pub revision: u8,
+    /// Header layout, without the multi-function bit.
+    pub header_type: u8,
+    /// For a PCI-to-PCI bridge, the bus behind it.
+    pub secondary_bus: Option<u8>,
+}
+
+impl Device {
+    /// What kind of device this is.
+    pub fn class_name(&self) -> &'static str {
+        layout::class_name(self.class, self.subclass, self.prog_if)
+    }
+
+    /// Whether this is a SATA controller in AHCI mode.
+    pub fn is_ahci(&self) -> bool {
+        (self.class, self.subclass, self.prog_if)
+            == (layout::CLASS_STORAGE, layout::SUBCLASS_SATA, layout::PROG_IF_AHCI)
+    }
+
+    /// The current command register.
+    pub fn command(&self) -> u16 {
+        self.location.read16(reg::COMMAND)
+    }
+
+    /// Sets and clears bits of the command register; returns the new value
+    /// as the device reports it.
+    pub fn update_command(&self, set: u16, clear: u16) -> u16 {
+        // The status register shares the 32-bit register with the command
+        // register. Its bits are cleared by writing ones, so zeros are
+        // written there to leave them alone.
+        let command = (self.command() | set) & !clear;
+        // SAFETY: only the command half carries a value; enabling address
+        // decoding and bus mastering is what a driver for the device needs.
+        unsafe { self.location.write32(reg::COMMAND, command as u32) };
+        self.command()
+    }
+
+    /// Decodes base address register `index` (0 to 5), measuring its size.
+    pub fn bar(&self, index: u8) -> Option<Bar> {
+        let slots = if self.header_type == layout::HEADER_BRIDGE { 2 } else { 6 };
+        if index >= slots {
+            return None;
+        }
+        let offset = reg::BAR0 + index * 4;
+        let original_command = self.command();
+        // While a BAR holds the all-ones pattern used for sizing, the device
+        // must not respond to the addresses that pattern stands for.
+        self.update_command(0, layout::COMMAND_IO | layout::COMMAND_MEMORY);
+        let measure = |offset: u8| {
+            let value = self.location.read32(offset);
+            // SAFETY: writing all ones and restoring the value is the
+            // standard way to size a BAR; address decoding is off meanwhile.
+            unsafe {
+                self.location.write32(offset, u32::MAX);
+                let mask = self.location.read32(offset);
+                self.location.write32(offset, value);
+                (value, mask)
+            }
+        };
+        let (value, mask) = measure(offset);
+        let upper = (layout::bar_is_wide(value) && index + 1 < slots).then(|| measure(offset + 4));
+        // SAFETY: restores the command register to what it was.
+        unsafe { self.location.write32(reg::COMMAND, original_command as u32) };
+        layout::decode_bar(value, mask, upper)
+    }
+}
+
+/// Why the bus could not be enumerated.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PciError {
+    /// The configuration ports do not behave like mechanism #1.
+    NoConfigMechanism,
+    /// `enumerate` was called twice.
+    AlreadyEnumerated,
+}
+
+impl fmt::Display for PciError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            PciError::NoConfigMechanism => "configuration mechanism #1 does not respond",
+            PciError::AlreadyEnumerated => "bus was already enumerated",
+        })
+    }
+}
+
+/// Checks that the configuration address port latches what is written to it.
+fn config_mechanism_present() -> bool {
+    let _guard = CONFIG_PORTS.lock();
+    // SAFETY: the address port only selects a register; the previous value
+    // is put back.
+    unsafe {
+        let previous = inl(CONFIG_ADDRESS);
+        outl(CONFIG_ADDRESS, CONFIG_ENABLE);
+        let latched = inl(CONFIG_ADDRESS);
+        outl(CONFIG_ADDRESS, previous);
+        latched == CONFIG_ENABLE
+    }
+}
+
+fn read_function(location: Location) -> Option<(Device, bool)> {
+    let vendor_id = location.read16(reg::VENDOR_ID);
+    if vendor_id == NO_DEVICE {
+        return None;
+    }
+    let raw_header = location.read8(reg::HEADER_TYPE);
+    let header_type = raw_header & !layout::HEADER_MULTIFUNCTION;
+    let device = Device {
+        location,
+        vendor_id,
+        device_id: location.read16(reg::DEVICE_ID),
+        class: location.read8(reg::CLASS),
+        subclass: location.read8(reg::SUBCLASS),
+        prog_if: location.read8(reg::PROG_IF),
+        revision: location.read8(reg::REVISION),
+        header_type,
+        secondary_bus: (header_type == layout::HEADER_BRIDGE).then(|| location.read8(reg::SECONDARY_BUS)),
+    };
+    Some((device, raw_header & layout::HEADER_MULTIFUNCTION != 0))
+}
+
+/// Finds every function on every bus. Called once during boot.
+pub fn enumerate() -> Result<&'static [Device], PciError> {
+    if !config_mechanism_present() {
+        return Err(PciError::NoConfigMechanism);
+    }
+    let mut devices = Vec::new();
+    for bus in 0..=u8::MAX {
+        for device in 0..32 {
+            let first = Location {
+                bus,
+                device,
+                function: 0,
+            };
+            let Some((found, multifunction)) = read_function(first) else {
+                continue;
+            };
+            devices.push(found);
+            if !multifunction {
+                continue;
+            }
+            for function in 1..8 {
+                if let Some((found, _)) = read_function(Location { function, ..first }) {
+                    devices.push(found);
+                }
+            }
+        }
+    }
+    DEVICES.set(devices).map_err(|_| PciError::AlreadyEnumerated)?;
+    Ok(self::devices())
+}
+
+/// The devices found by [`enumerate`]; empty before it has run.
+pub fn devices() -> &'static [Device] {
+    DEVICES.get().map_or(&[], Vec::as_slice)
+}

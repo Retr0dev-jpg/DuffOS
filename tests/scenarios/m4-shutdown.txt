@@ -1,0 +1,17 @@
+# Milestone 4: "shutdown" at the command prompt turns the machine off and
+# leaves the file system clean.
+option features test-mirror
+wait-serial "shell? /> " 120
+line "echo written before shutdown > /tmp/note.txt"
+wait-serial "shell? /> " 30
+line "shutdown"
+wait-exit 30
+expect-serial "Power-off requested; shutting down"
+expect-serial "Stopped command prompt"
+expect-serial "Stopped desktop"
+expect-serial "Unmounted / (volume marked clean)"
+expect-serial "Stopped storage driver (1 disk)"
+expect-serial "Powering off: entering ACPI sleep state S5"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-file "/tmp/note.txt" "written before shutdown"

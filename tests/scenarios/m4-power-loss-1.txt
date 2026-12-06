@@ -1,0 +1,11 @@
+# Milestone 4, power loss, part 1 of 3: a file is written and the machine
+# is then stopped without a shutdown.
+option features test-mirror
+wait-serial "shell? /> " 120
+line "mkdir /tmp/outage"
+wait-serial "shell? /> " 20
+line "echo written before the power failed > /tmp/outage/note.txt"
+wait-serial "shell? /> " 20
+reject-serial "[FAILED]"
+quit
+host-file "/tmp/outage/note.txt" "written before the power failed"

@@ -1,0 +1,157 @@
+//! The physical memory map handed over by the firmware.
+//!
+//! The UEFI memory map is copied into a kernel-owned table once boot services
+//! have been exited. Every later consumer (frame allocator, paging) reads this
+//! copy and never touches firmware data structures.
+
+use uefi::mem::memory_map::{MemoryMap, MemoryMapOwned, MemoryType};
+
+use crate::sync::InitCell;
+
+/// Size of a physical page frame.
+pub const PAGE_SIZE: u64 = 4096;
+
+/// Maximum number of regions the kernel keeps.
+pub const MAX_REGIONS: usize = 512;
+
+/// How the kernel treats a region of physical memory.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RegionKind {
+    /// Free RAM the kernel may allocate.
+    Usable,
+    /// RAM used by UEFI boot services. Left untouched (see the README).
+    BootServices,
+    /// The kernel image and data allocated by it before exiting boot services.
+    Loader,
+    /// UEFI runtime services code; must stay mapped and executable.
+    RuntimeCode,
+    /// UEFI runtime services data; must stay mapped.
+    RuntimeData,
+    /// ACPI tables.
+    AcpiReclaimable,
+    /// ACPI firmware memory that must be preserved.
+    AcpiNvs,
+    /// Memory-mapped device registers.
+    Mmio,
+    /// Anything else: reserved, unusable, persistent or unknown.
+    Reserved,
+}
+
+impl RegionKind {
+    fn from_uefi(ty: MemoryType) -> Self {
+        match ty {
+            MemoryType::CONVENTIONAL => RegionKind::Usable,
+            MemoryType::BOOT_SERVICES_CODE | MemoryType::BOOT_SERVICES_DATA => {
+                RegionKind::BootServices
+            }
+            MemoryType::LOADER_CODE | MemoryType::LOADER_DATA => RegionKind::Loader,
+            MemoryType::RUNTIME_SERVICES_CODE => RegionKind::RuntimeCode,
+            MemoryType::RUNTIME_SERVICES_DATA => RegionKind::RuntimeData,
+            MemoryType::ACPI_RECLAIM => RegionKind::AcpiReclaimable,
+            MemoryType::ACPI_NON_VOLATILE => RegionKind::AcpiNvs,
+            MemoryType::MMIO | MemoryType::MMIO_PORT_SPACE => RegionKind::Mmio,
+            _ => RegionKind::Reserved,
+        }
+    }
+
+    /// Returns whether the region is backed by RAM (as opposed to device
+    /// registers or holes).
+    pub fn is_ram(self) -> bool {
+        !matches!(self, RegionKind::Mmio | RegionKind::Reserved)
+    }
+}
+
+/// One contiguous range of physical memory.
+#[derive(Clone, Copy, Debug)]
+pub struct Region {
+    /// Physical address of the first byte (page aligned).
+    pub start: u64,
+    /// Length in 4 KiB pages.
+    pub pages: u64,
+    pub kind: RegionKind,
+}
+
+impl Region {
+    /// Physical address one past the last byte, saturating on overflow.
+    pub fn end(&self) -> u64 {
+        self.start
+            .saturating_add(self.pages.saturating_mul(PAGE_SIZE))
+    }
+}
+
+/// Kernel copy of the firmware memory map.
+pub struct PhysicalMemoryMap {
+    regions: [Region; MAX_REGIONS],
+    len: usize,
+    /// Number of descriptors the firmware reported (may exceed `len`).
+    reported: usize,
+}
+
+impl PhysicalMemoryMap {
+    /// The regions, in the order the firmware reported them.
+    pub fn regions(&self) -> &[Region] {
+        &self.regions[..self.len]
+    }
+
+    /// Number of descriptors the firmware reported.
+    pub fn reported_regions(&self) -> usize {
+        self.reported
+    }
+
+    /// Total bytes of free RAM.
+    pub fn usable_bytes(&self) -> u64 {
+        self.regions()
+            .iter()
+            .filter(|region| region.kind == RegionKind::Usable)
+            .map(|region| region.pages.saturating_mul(PAGE_SIZE))
+            .sum()
+    }
+
+    /// Total bytes of RAM of any kind.
+    pub fn ram_bytes(&self) -> u64 {
+        self.regions()
+            .iter()
+            .filter(|region| region.kind.is_ram())
+            .map(|region| region.pages.saturating_mul(PAGE_SIZE))
+            .sum()
+    }
+
+    /// Highest physical address covered by a RAM region.
+    pub fn highest_ram_address(&self) -> u64 {
+        self.regions()
+            .iter()
+            .filter(|region| region.kind.is_ram())
+            .map(Region::end)
+            .max()
+            .unwrap_or(0)
+    }
+}
+
+static MAP: InitCell<PhysicalMemoryMap> = InitCell::new();
+
+/// Copies the UEFI memory map into the kernel's table. Returns the table, or
+/// `None` if it was already initialized.
+pub fn init(firmware_map: &MemoryMapOwned) -> Option<&'static PhysicalMemoryMap> {
+    let mut map = PhysicalMemoryMap {
+        regions: [Region {
+            start: 0,
+            pages: 0,
+            kind: RegionKind::Reserved,
+        }; MAX_REGIONS],
+        len: 0,
+        reported: 0,
+    };
+    for descriptor in firmware_map.entries() {
+        map.reported += 1;
+        if map.len < MAX_REGIONS && descriptor.page_count > 0 {
+            map.regions[map.len] = Region {
+                start: descriptor.phys_start,
+                pages: descriptor.page_count,
+                kind: RegionKind::from_uefi(descriptor.ty),
+            };
+            map.len += 1;
+        }
+    }
+    MAP.set(map).ok()?;
+    MAP.get()
+}

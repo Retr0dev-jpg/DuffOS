@@ -1,0 +1,558 @@
+//! AHCI driver: SATA disks behind an AHCI host bus adapter.
+//!
+//! The driver does what DuffOS needs to read and write sectors, and no more:
+//!
+//! * One command at a time per port, always in command slot 0, completed by
+//!   polling. No interrupts and no native command queuing are used.
+//! * Data passes through a 64 KiB bounce buffer owned by the driver, because
+//!   the buffers of its callers live in the kernel heap, which is not
+//!   physically contiguous.
+//! * The controller is not reset. The firmware has just brought up the links
+//!   (it loaded the kernel from one of the disks), so every port is stopped,
+//!   which also detaches it from memory the firmware gave it, and the ports
+//!   with a device are pointed at the driver's own memory and started again.
+//! * A port whose link is not up at that moment counts as empty. There is no
+//!   hot-plug.
+//!
+//! Register and structure layouts follow the AHCI specification, revision
+//! 1.3.1. Nothing here is specific to one controller model.
+
+use alloc::vec::Vec;
+use core::fmt;
+
+use duffos_fs::block::{BlockDevice, BlockError, SECTOR_SIZE, check_range};
+use duffos_kcore::ata::{self, COMMAND_FIS_BYTES, FlushCommand, IDENTIFY_BYTES, Identity, IdentifyError, command};
+use duffos_kcore::pci::{Bar, COMMAND_BUS_MASTER, COMMAND_INTERRUPT_DISABLE, COMMAND_MEMORY};
+
+use crate::arch::cpu;
+use crate::drivers::disk::Disk;
+use crate::drivers::pci;
+use crate::mm::dma::DmaBuffer;
+use crate::mm::mmio::MmioRegion;
+use crate::mm::paging::MapError;
+use crate::time::{self, Deadline};
+
+// --- Host registers ---------------------------------------------------------
+
+const HOST_CAP: usize = 0x00;
+const HOST_GHC: usize = 0x04;
+const HOST_PI: usize = 0x0C;
+const HOST_VS: usize = 0x10;
+const HOST_CAP2: usize = 0x24;
+const HOST_BOHC: usize = 0x28;
+
+/// CAP: the controller accepts 64-bit addresses.
+const CAP_S64A: u32 = 1 << 31;
+/// GHC: interrupts enabled.
+const GHC_IE: u32 = 1 << 1;
+/// GHC: the controller is in AHCI mode.
+const GHC_AE: u32 = 1 << 31;
+/// CAP2: the firmware/OS handoff protocol is implemented.
+const CAP2_BOH: u32 = 1 << 0;
+/// BOHC: the firmware owns the controller.
+const BOHC_BOS: u32 = 1 << 0;
+/// BOHC: the operating system owns the controller.
+const BOHC_OOS: u32 = 1 << 1;
+/// BOHC: the firmware is busy finishing its commands.
+const BOHC_BB: u32 = 1 << 4;
+
+/// Offset of the first port's registers, and the size of each port's block.
+const PORT_BASE: usize = 0x100;
+const PORT_SIZE: usize = 0x80;
+const MAX_PORTS: u8 = 32;
+
+// --- Port registers ---------------------------------------------------------
+
+const PORT_CLB: usize = 0x00;
+const PORT_CLBU: usize = 0x04;
+const PORT_FB: usize = 0x08;
+const PORT_FBU: usize = 0x0C;
+const PORT_IS: usize = 0x10;
+const PORT_IE: usize = 0x14;
+const PORT_CMD: usize = 0x18;
+const PORT_TFD: usize = 0x20;
+const PORT_SIG: usize = 0x24;
+const PORT_SSTS: usize = 0x28;
+const PORT_SCTL: usize = 0x2C;
+const PORT_SERR: usize = 0x30;
+const PORT_CI: usize = 0x38;
+
+/// CMD: process the command list.
+const CMD_ST: u32 = 1 << 0;
+/// CMD: spin the device up.
+const CMD_SUD: u32 = 1 << 1;
+/// CMD: power the device on.
+const CMD_POD: u32 = 1 << 2;
+/// CMD: store received FISes.
+const CMD_FRE: u32 = 1 << 4;
+/// CMD: FIS reception is running.
+const CMD_FR: u32 = 1 << 14;
+/// CMD: the command list is being processed.
+const CMD_CR: u32 = 1 << 15;
+
+const TFD_ERR: u32 = 1 << 0;
+const TFD_DRQ: u32 = 1 << 3;
+const TFD_BSY: u32 = 1 << 7;
+
+/// IS: the bits that report a failed command (interface fatal error, host
+/// bus data error, host bus fatal error, task file error).
+const IS_ERRORS: u32 = 1 << 27 | 1 << 28 | 1 << 29 | 1 << 30;
+
+/// SSTS: the device detection field, and its value for "device present and
+/// link established".
+const SSTS_DET: u32 = 0xF;
+const SSTS_DET_READY: u32 = 3;
+/// SCTL: the detection control field; writing 1 resets the link.
+const SCTL_DET: u32 = 0xF;
+
+const SIG_ATAPI: u32 = 0xEB14_0101;
+const SIG_ENCLOSURE: u32 = 0xC33C_0101;
+const SIG_MULTIPLIER: u32 = 0x9669_0101;
+
+// --- Driver memory ----------------------------------------------------------
+
+/// Layout of the page that holds what the controller reads for one port:
+/// the command list (32 headers of 32 bytes), the area for received FISes
+/// (256 bytes) and the table of command 0 (FIS, then data buffer entries).
+const COMMAND_LIST_OFFSET: usize = 0x000;
+const RECEIVED_FIS_OFFSET: usize = 0x400;
+const COMMAND_TABLE_OFFSET: usize = 0x800;
+const BUFFER_ENTRY_OFFSET: usize = COMMAND_TABLE_OFFSET + 0x80;
+const BUFFER_ENTRY_BYTES: usize = 16;
+const STRUCTURES_BYTES: usize = 4096;
+
+/// Most sectors moved by one command; this sets the size of the bounce buffer.
+const MAX_SECTORS: usize = 128;
+const BOUNCE_BYTES: usize = MAX_SECTORS * SECTOR_SIZE;
+
+const ENGINE_TIMEOUT_MS: u64 = 500;
+const READY_TIMEOUT_MS: u64 = 5_000;
+const IO_TIMEOUT_MS: u64 = 10_000;
+/// Flushing a cache or stopping a spindle may take a disk a long time.
+const FLUSH_TIMEOUT_MS: u64 = 30_000;
+
+/// Waits until `done` returns true, for at most `timeout_ms`.
+fn wait_until(timeout_ms: u64, mut done: impl FnMut() -> bool) -> bool {
+    let deadline = Deadline::after_ms(timeout_ms);
+    loop {
+        if done() {
+            return true;
+        }
+        if deadline.expired() {
+            return done();
+        }
+        cpu::pause();
+    }
+}
+
+/// Why a controller could not be used.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AhciError {
+    /// BAR 5, which locates the registers, is missing or not a memory BAR.
+    NoRegisterBlock,
+    /// The register block is too small to hold even one port.
+    RegisterBlockTooSmall(u64),
+    Map(MapError),
+    /// The firmware did not hand the controller over.
+    FirmwareKeepsControl,
+}
+
+impl fmt::Display for AhciError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            AhciError::NoRegisterBlock => f.write_str("BAR 5 does not describe a register block"),
+            AhciError::RegisterBlockTooSmall(size) => write!(f, "register block of {size} bytes is too small"),
+            AhciError::Map(error) => write!(f, "cannot map the registers: {error}"),
+            AhciError::FirmwareKeepsControl => f.write_str("firmware did not release the controller"),
+        }
+    }
+}
+
+/// Why a port with a device on it could not be used.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PortError {
+    /// The port did not stop processing commands.
+    EngineStuck,
+    OutOfMemory,
+    /// The device stayed busy.
+    NotReady,
+    /// The IDENTIFY DEVICE command failed.
+    Identify(BlockError),
+    /// The device answered, but DuffOS cannot use it as a disk.
+    Unusable(IdentifyError),
+}
+
+impl fmt::Display for PortError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            PortError::EngineStuck => f.write_str("port did not stop its command engine"),
+            PortError::OutOfMemory => f.write_str("no memory below 4 GiB for the port's buffers"),
+            PortError::NotReady => f.write_str("device stays busy"),
+            PortError::Identify(error) => write!(f, "identification failed: {error}"),
+            PortError::Unusable(error) => write!(f, "{error}"),
+        }
+    }
+}
+
+/// What was found on an implemented port.
+pub enum PortOutcome {
+    /// No device, or no link to it.
+    Empty,
+    Disk(AhciDisk),
+    /// A device that is not a disk; the text says what it is.
+    Other(&'static str),
+    Failed(PortError),
+}
+
+/// Version of the AHCI specification a controller implements.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Version(pub u32);
+
+impl fmt::Display for Version {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}.{}", self.0 >> 16, (self.0 >> 8) & 0xFF)?;
+        match self.0 & 0xFF {
+            0 => Ok(()),
+            patch => write!(f, ".{patch}"),
+        }
+    }
+}
+
+/// An initialized controller and what its ports hold.
+pub struct Host {
+    pub version: Version,
+    /// Number of ports the controller implements.
+    pub port_count: u32,
+    pub command_slots: u32,
+    pub wide_addresses: bool,
+    /// Whether the firmware owned the controller and had to release it.
+    pub taken_from_firmware: bool,
+    pub ports: Vec<(u8, PortOutcome)>,
+}
+
+/// Asks the firmware to release the controller, if it implements the
+/// handoff protocol. Returns whether the firmware owned it.
+fn take_from_firmware(regs: &MmioRegion) -> Result<bool, AhciError> {
+    if regs.read32(HOST_CAP2) & CAP2_BOH == 0 {
+        return Ok(false);
+    }
+    let owned_by_firmware = regs.read32(HOST_BOHC) & BOHC_BOS != 0;
+    regs.write32(HOST_BOHC, regs.read32(HOST_BOHC) | BOHC_OOS);
+    let released = || regs.read32(HOST_BOHC) & BOHC_BOS == 0;
+    // The firmware has 25 ms to answer, and 2 s more if it says it is busy.
+    if !wait_until(25, released) && !(regs.read32(HOST_BOHC) & BOHC_BB != 0 && wait_until(2_000, released)) {
+        return Err(AhciError::FirmwareKeepsControl);
+    }
+    Ok(owned_by_firmware)
+}
+
+/// Takes over an AHCI controller and probes its ports.
+pub fn init(device: &pci::Device) -> Result<Host, AhciError> {
+    let Some(Bar::Memory { address, size, .. }) = device.bar(5) else {
+        return Err(AhciError::NoRegisterBlock);
+    };
+    if size < (PORT_BASE + PORT_SIZE) as u64 {
+        return Err(AhciError::RegisterBlockTooSmall(size));
+    }
+    // The device must answer at its registers and may transfer data by
+    // itself. The driver polls, so the interrupt line stays quiet.
+    device.update_command(COMMAND_MEMORY | COMMAND_BUS_MASTER | COMMAND_INTERRUPT_DISABLE, 0);
+    let mapped = size.min((PORT_BASE + MAX_PORTS as usize * PORT_SIZE) as u64) as usize;
+    // SAFETY: BAR 5 of an AHCI controller locates its register block, and
+    // this driver is the only code that touches it.
+    let regs = unsafe { MmioRegion::map(address, mapped) }.map_err(AhciError::Map)?;
+
+    let taken_from_firmware = take_from_firmware(&regs)?;
+    regs.write32(HOST_GHC, regs.read32(HOST_GHC) | GHC_AE);
+    regs.write32(HOST_GHC, regs.read32(HOST_GHC) & !GHC_IE);
+
+    let capabilities = regs.read32(HOST_CAP);
+    let implemented = regs.read32(HOST_PI);
+    let mut ports = Vec::new();
+    for port in (0..MAX_PORTS).filter(|port| implemented & (1 << port) != 0) {
+        // A port beyond the end of the register block cannot be driven.
+        if let Some(port_regs) = regs.subregion(PORT_BASE + port as usize * PORT_SIZE, PORT_SIZE) {
+            ports.push((port, AhciDisk::probe(port_regs)));
+        }
+    }
+    Ok(Host {
+        version: Version(regs.read32(HOST_VS)),
+        port_count: implemented.count_ones(),
+        command_slots: ((capabilities >> 8) & 0x1F) + 1,
+        wide_addresses: capabilities & CAP_S64A != 0,
+        taken_from_firmware,
+        ports,
+    })
+}
+
+/// Stops command processing and FIS reception on a port.
+fn stop_engine(regs: &MmioRegion) -> bool {
+    let command = regs.read32(PORT_CMD);
+    if command & (CMD_ST | CMD_CR | CMD_FRE | CMD_FR) == 0 {
+        return true;
+    }
+    regs.write32(PORT_CMD, command & !CMD_ST);
+    if !wait_until(ENGINE_TIMEOUT_MS, || regs.read32(PORT_CMD) & CMD_CR == 0) {
+        return false;
+    }
+    regs.write32(PORT_CMD, regs.read32(PORT_CMD) & !CMD_FRE);
+    wait_until(ENGINE_TIMEOUT_MS, || regs.read32(PORT_CMD) & CMD_FR == 0)
+}
+
+/// Direction and size of the data that goes with a command.
+#[derive(Clone, Copy)]
+enum Transfer {
+    None,
+    /// The device fills this many bytes of the bounce buffer.
+    FromDevice(usize),
+    /// The device takes this many bytes from the bounce buffer.
+    ToDevice(usize),
+}
+
+/// A started port: its registers and the memory it shares with the driver.
+struct Port {
+    regs: MmioRegion,
+    structures: DmaBuffer,
+    bounce: DmaBuffer,
+}
+
+impl Drop for Port {
+    fn drop(&mut self) {
+        // The memory may only be reused once the controller has let go of it.
+        if !stop_engine(&self.regs) {
+            self.structures.abandon();
+            self.bounce.abandon();
+        }
+    }
+}
+
+impl Port {
+    /// Points a stopped port at memory of the driver and starts it.
+    fn start(regs: MmioRegion) -> Result<Self, PortError> {
+        let (Some(structures), Some(bounce)) = (DmaBuffer::new(STRUCTURES_BYTES), DmaBuffer::new(BOUNCE_BYTES))
+        else {
+            return Err(PortError::OutOfMemory);
+        };
+        // From here on, dropping the port stops it before the memory is freed.
+        let port = Self {
+            regs,
+            structures,
+            bounce,
+        };
+        let regs = &port.regs;
+        let command_list = port.structures.phys() + COMMAND_LIST_OFFSET as u64;
+        let received_fis = port.structures.phys() + RECEIVED_FIS_OFFSET as u64;
+        regs.write32(PORT_CLB, command_list as u32);
+        regs.write32(PORT_CLBU, (command_list >> 32) as u32);
+        regs.write32(PORT_FB, received_fis as u32);
+        regs.write32(PORT_FBU, (received_fis >> 32) as u32);
+        regs.write32(PORT_SERR, u32::MAX);
+        regs.write32(PORT_IS, u32::MAX);
+        regs.write32(PORT_IE, 0);
+        regs.write32(PORT_CMD, regs.read32(PORT_CMD) | CMD_FRE | CMD_POD | CMD_SUD);
+        if !wait_until(READY_TIMEOUT_MS, || regs.read32(PORT_TFD) & (TFD_BSY | TFD_DRQ) == 0) {
+            return Err(PortError::NotReady);
+        }
+        regs.write32(PORT_CMD, regs.read32(PORT_CMD) | CMD_ST);
+        Ok(port)
+    }
+
+    /// Runs one command and waits for it to finish.
+    fn execute(
+        &mut self,
+        fis: &[u8; COMMAND_FIS_BYTES],
+        transfer: Transfer,
+        timeout_ms: u64,
+    ) -> Result<(), BlockError> {
+        let (bytes, to_device) = match transfer {
+            Transfer::None => (0, false),
+            Transfer::FromDevice(bytes) => (bytes, false),
+            Transfer::ToDevice(bytes) => (bytes, true),
+        };
+        if bytes > BOUNCE_BYTES || bytes % 2 != 0 {
+            return Err(BlockError::OutOfRange);
+        }
+
+        // The command table: the command FIS and one entry that describes
+        // the data buffer.
+        self.structures.clear(COMMAND_TABLE_OFFSET, 0x80 + BUFFER_ENTRY_BYTES);
+        self.structures.write(COMMAND_TABLE_OFFSET, fis);
+        if bytes > 0 {
+            let buffer = self.bounce.phys();
+            let mut entry = [0u8; BUFFER_ENTRY_BYTES];
+            entry[0..4].copy_from_slice(&(buffer as u32).to_le_bytes());
+            entry[4..8].copy_from_slice(&((buffer >> 32) as u32).to_le_bytes());
+            // The length is stored minus one.
+            entry[12..16].copy_from_slice(&(bytes as u32 - 1).to_le_bytes());
+            self.structures.write(BUFFER_ENTRY_OFFSET, &entry);
+        }
+
+        // Command header 0: FIS length in 32-bit words, direction, number of
+        // buffer entries, and where the table is.
+        let table = self.structures.phys() + COMMAND_TABLE_OFFSET as u64;
+        let flags = (COMMAND_FIS_BYTES / 4) as u16 | if to_device { 1 << 6 } else { 0 };
+        let mut header = [0u8; 32];
+        header[0..2].copy_from_slice(&flags.to_le_bytes());
+        header[2..4].copy_from_slice(&((bytes > 0) as u16).to_le_bytes());
+        header[8..12].copy_from_slice(&(table as u32).to_le_bytes());
+        header[12..16].copy_from_slice(&((table >> 32) as u32).to_le_bytes());
+        self.structures.write(COMMAND_LIST_OFFSET, &header);
+
+        self.regs.write32(PORT_IS, u32::MAX);
+        self.regs.write32(PORT_CI, 1);
+
+        let deadline = Deadline::after_ms(timeout_ms);
+        let outcome = loop {
+            // A failed command stays set in CI, so errors are looked at first.
+            if self.regs.read32(PORT_IS) & IS_ERRORS != 0 {
+                break Err(BlockError::DeviceError);
+            }
+            if self.regs.read32(PORT_CI) & 1 == 0 {
+                break if self.regs.read32(PORT_TFD) & TFD_ERR != 0 { Err(BlockError::DeviceError) } else { Ok(()) };
+            }
+            if deadline.expired() {
+                break Err(BlockError::Timeout);
+            }
+            cpu::pause();
+        };
+        match outcome {
+            Ok(()) => {}
+            // The device has not answered. It may still do so later, and
+            // that answer must not be taken for the one to a later
+            // command, so the device is made to drop what it is doing.
+            Err(BlockError::Timeout) => self.recover(true),
+            Err(_) => self.recover(false),
+        }
+        outcome
+    }
+
+    /// Brings the port back to a state in which it accepts commands, after
+    /// one failed or did not finish (AHCI 1.3.1, section 6.2.2.1). With
+    /// `reset_link` the link to the device is reset in any case, which
+    /// makes the device abort every command it still has.
+    fn recover(&mut self, reset_link: bool) {
+        let regs = &self.regs;
+        regs.write32(PORT_CMD, regs.read32(PORT_CMD) & !CMD_ST);
+        wait_until(ENGINE_TIMEOUT_MS, || regs.read32(PORT_CMD) & CMD_CR == 0);
+        regs.write32(PORT_SERR, u32::MAX);
+        regs.write32(PORT_IS, u32::MAX);
+        if reset_link || regs.read32(PORT_TFD) & (TFD_BSY | TFD_DRQ) != 0 {
+            // A busy device does not take commands, and only a reset of
+            // the link gets it out of that state.
+            let control = regs.read32(PORT_SCTL) & !SCTL_DET;
+            regs.write32(PORT_SCTL, control | 1);
+            time::delay_us(1_500);
+            regs.write32(PORT_SCTL, control);
+            wait_until(1_000, || regs.read32(PORT_SSTS) & SSTS_DET == SSTS_DET_READY);
+            regs.write32(PORT_SERR, u32::MAX);
+            wait_until(READY_TIMEOUT_MS, || regs.read32(PORT_TFD) & (TFD_BSY | TFD_DRQ) == 0);
+        }
+        regs.write32(PORT_CMD, regs.read32(PORT_CMD) | CMD_ST);
+    }
+}
+
+/// A SATA disk on an AHCI port.
+pub struct AhciDisk {
+    port: Port,
+    identity: Identity,
+}
+
+impl AhciDisk {
+    /// Takes over one port and starts the disk on it, if there is one.
+    fn probe(regs: MmioRegion) -> PortOutcome {
+        // Every port is stopped first, with or without a device: the firmware
+        // may have left it running on memory that is no longer the firmware's.
+        if !stop_engine(&regs) {
+            return PortOutcome::Failed(PortError::EngineStuck);
+        }
+        if regs.read32(PORT_SSTS) & SSTS_DET != SSTS_DET_READY {
+            return PortOutcome::Empty;
+        }
+        let mut port = match Port::start(regs) {
+            Ok(port) => port,
+            Err(error) => return PortOutcome::Failed(error),
+        };
+        match port.regs.read32(PORT_SIG) {
+            SIG_ATAPI => return PortOutcome::Other("ATAPI device (optical drive)"),
+            SIG_ENCLOSURE => return PortOutcome::Other("enclosure management bridge"),
+            SIG_MULTIPLIER => return PortOutcome::Other("port multiplier"),
+            // A disk, or a signature that got lost: asking the device tells.
+            _ => {}
+        }
+
+        let fis = ata::command_fis(command::IDENTIFY_DEVICE, 0, 0);
+        if let Err(error) = port.execute(&fis, Transfer::FromDevice(IDENTIFY_BYTES), IO_TIMEOUT_MS) {
+            return PortOutcome::Failed(PortError::Identify(error));
+        }
+        let mut data = [0u8; IDENTIFY_BYTES];
+        port.bounce.read(0, &mut data);
+        match ata::parse_identify(&data) {
+            Ok(identity) => PortOutcome::Disk(AhciDisk { port, identity }),
+            Err(error) => PortOutcome::Failed(PortError::Unusable(error)),
+        }
+    }
+
+    /// What the disk said about itself.
+    pub fn identity(&self) -> &Identity {
+        &self.identity
+    }
+}
+
+impl Disk for AhciDisk {
+    fn stop(&mut self, power_off: bool) -> Result<(), BlockError> {
+        let flushed = self.flush();
+        // A disk that is told beforehand parks its heads in an orderly way
+        // instead of doing an emergency retract when the power goes away.
+        let parked = if power_off {
+            let fis = ata::command_fis(command::STANDBY_IMMEDIATE, 0, 0);
+            self.port.execute(&fis, Transfer::None, FLUSH_TIMEOUT_MS)
+        } else {
+            Ok(())
+        };
+        let stopped = stop_engine(&self.port.regs);
+        flushed?;
+        parked?;
+        if stopped { Ok(()) } else { Err(BlockError::Timeout) }
+    }
+}
+
+impl BlockDevice for AhciDisk {
+    fn sector_count(&self) -> u64 {
+        self.identity.sectors
+    }
+
+    fn read(&mut self, lba: u64, buffer: &mut [u8]) -> Result<(), BlockError> {
+        check_range(self.identity.sectors, lba, buffer.len())?;
+        let mut lba = lba;
+        for chunk in buffer.chunks_mut(BOUNCE_BYTES) {
+            let sectors = (chunk.len() / SECTOR_SIZE) as u16;
+            let fis = ata::command_fis(command::READ_DMA_EXT, lba, sectors);
+            self.port.execute(&fis, Transfer::FromDevice(chunk.len()), IO_TIMEOUT_MS)?;
+            self.port.bounce.read(0, chunk);
+            lba += sectors as u64;
+        }
+        Ok(())
+    }
+
+    fn write(&mut self, lba: u64, data: &[u8]) -> Result<(), BlockError> {
+        check_range(self.identity.sectors, lba, data.len())?;
+        let mut lba = lba;
+        for chunk in data.chunks(BOUNCE_BYTES) {
+            let sectors = (chunk.len() / SECTOR_SIZE) as u16;
+            self.port.bounce.write(0, chunk);
+            let fis = ata::command_fis(command::WRITE_DMA_EXT, lba, sectors);
+            self.port.execute(&fis, Transfer::ToDevice(chunk.len()), IO_TIMEOUT_MS)?;
+            lba += sectors as u64;
+        }
+        Ok(())
+    }
+
+    fn flush(&mut self) -> Result<(), BlockError> {
+        let code = match self.identity.flush {
+            FlushCommand::FlushExt => command::FLUSH_CACHE_EXT,
+            FlushCommand::Flush => command::FLUSH_CACHE,
+            FlushCommand::None => return Ok(()),
+        };
+        self.port.execute(&ata::command_fis(code, 0, 0), Transfer::None, FLUSH_TIMEOUT_MS)
+    }
+}

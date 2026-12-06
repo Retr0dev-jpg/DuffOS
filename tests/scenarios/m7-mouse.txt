@@ -1,0 +1,106 @@
+# Milestone 7: the mouse and the file explorer at work while the command
+# prompt prints as fast as it can, and the two mouse buttons DuffOS has no
+# use for.
+#
+# The screen is 1280x800 and the pointer starts in its middle (640, 400),
+# over the command prompt.
+option features test-mirror
+wait-serial "shell? /> " 120
+wait-log "explorer| / [3 folders, 1 file] selected=docs top=0" 20
+
+# A file of 3.5 MB to print.
+line "cd tmp"
+wait-serial "shell? /tmp> " 20
+line "cat ../samples/numbers.txt ../samples/numbers.txt ../samples/numbers.txt ../samples/numbers.txt > a"
+wait-serial "shell? /tmp> " 60
+line "cat a a a a > b"
+wait-serial "shell? /tmp> " 60
+line "cat b b b b > c"
+wait-serial "shell? /tmp> " 120
+
+# The right and the middle button do nothing, alone or with the left one.
+monitor "mouse_button 4"
+monitor "mouse_button 0"
+monitor "mouse_button 2"
+monitor "mouse_button 0"
+monitor "mouse_button 6"
+monitor "mouse_button 7"
+monitor "mouse_button 0"
+line "echo buttons done"
+wait-serial "shell! echo buttons done" 20
+wait-serial "shell? /tmp> " 20
+
+# Close to two minutes of output, unless something stops it.
+line "cat c c c c c c c c"
+sleep 500
+
+# The wheel scrolls the terminal back and forth while lines keep coming.
+mouse-wheel 1
+mouse-wheel 1
+mouse-wheel 1
+sleep 200
+shot m7-mouse-scrolled-back
+mouse-wheel -1
+mouse-wheel -1
+mouse-wheel -1
+mouse-wheel -1
+
+# The window is dragged across the screen and back while it prints.
+mouse-move -340 -364
+mouse-down
+mouse-move 150 100
+mouse-move 150 100
+mouse-move 150 100
+sleep 200
+shot m7-mouse-dragged
+mouse-move -150 -100
+mouse-move -150 -100
+mouse-move -150 -100
+mouse-up
+
+# Clicks on the background mean nothing, with any button.
+mouse-move 0 564
+mouse-click
+monitor "mouse_button 4"
+monitor "mouse_button 0"
+
+# The explorer is used while the prompt prints: a click selects an entry,
+# a double click opens a folder, the button "Up" leaves it again.
+mouse-move 460 -473
+mouse-click
+wait-serial "explorer| / [3 folders, 1 file] selected=samples top=0" 20
+sleep 800
+mouse-click
+mouse-click
+wait-serial "explorer| /samples [1 folder, 2 files] selected=nested top=0" 20
+mouse-move -37 -64
+sleep 800
+mouse-click
+wait-serial "explorer| / [3 folders, 1 file] selected=samples top=0" 20
+sleep 200
+shot m7-mouse-explorer
+
+# A click on the command prompt gives it the keyboard back, and Ctrl+C
+# stops the output.
+mouse-move -423 237
+mouse-click
+key ctrl-c
+wait-serial "shell| ^C" 60
+wait-serial "shell? /tmp> " 20
+line "rm a b c"
+wait-serial "shell? /tmp> " 60
+line "cd /"
+wait-serial "shell? /> " 20
+sleep 200
+shot m7-mouse-end
+
+line "shutdown"
+wait-exit 60
+expect-serial "[  OK  ] Stopped input subsystem"
+expect-serial "[  OK  ] Unmounted / (volume marked clean)"
+expect-serial "Powering off: entering ACPI sleep state S5"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-missing "/tmp/a"
+host-missing "/tmp/b"
+host-missing "/tmp/c"

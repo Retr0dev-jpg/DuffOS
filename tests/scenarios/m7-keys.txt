@@ -1,0 +1,195 @@
+# Milestone 7: keys that mean nothing to the program that gets them,
+# combinations other systems act on, a line longer than the editor takes,
+# and typing while a command runs. None of it may leave a trace, and none
+# of it may stop the kernel.
+option features test-mirror
+wait-serial "shell? /> " 120
+wait-log "explorer| / [3 folders, 1 file] selected=docs top=0" 20
+
+# Editing and history keys with nothing to edit and nothing to recall.
+key backspace
+key delete
+key left
+key right
+key home
+key end
+key up
+key down
+key pgup
+key pgdn
+
+# Keys without a meaning at the command prompt.
+key esc
+key tab
+key insert
+key f1
+key f2
+key f3
+key f4
+key f5
+key f6
+key f7
+key f8
+key f9
+key f10
+key f11
+key f12
+key print
+key scroll_lock
+key pause
+key menu
+key meta_l
+key meta_r
+
+# Combinations that restart the machine, close a window or end a session
+# on other systems.
+key ctrl-alt-delete
+key alt-f4
+key ctrl-d
+key ctrl-z
+key ctrl-l
+key ctrl-alt-backspace
+key alt-ret
+key shift-tab
+key ctrl-esc
+line "echo no trace"
+wait-serial "shell! echo no trace\nshell| no trace\nshell? /> " 20
+
+# Caps Lock turns the letters around, and nothing else.
+key caps_lock
+line "echo Caps 1a"
+wait-serial "shell! ECHO cAPS 1A\nshell| cAPS 1A\nshell? /> " 20
+key caps_lock
+
+# The number pad types digits while Num Lock is on (it is at start-up) ...
+type "echo "
+key kp_1
+key kp_2
+key kp_decimal
+key kp_5
+key kp_add
+key kp_subtract
+key kp_multiply
+key kp_divide
+key kp_enter
+wait-serial "shell! echo 12.5+-*/\nshell| 12.5+-*/\nshell? /> " 20
+# ... and moves the cursor while it is off.
+key num_lock
+type "cho 13"
+key kp_7
+type "e"
+key kp_1
+key kp_4
+type "2"
+key kp_6
+key kp_5
+key kp_0
+key kp_decimal
+key kp_enter
+wait-serial "shell! echo 123\nshell| 123\nshell? /> " 20
+key num_lock
+sleep 200
+shot m7-keys-stray
+
+# A line can be 512 characters long. What is typed beyond that is not taken.
+type "echo "
+type "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+key ret
+wait-serial "shell! echo xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\nshell| xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\nshell? /> " 60
+# The long line comes back from the history and can be thrown away.
+key up
+sleep 200
+shot m7-keys-long-line
+# It is full: a character fits in only after another one has gone.
+key home
+type "z"
+key delete
+key delete
+key delete
+key delete
+key delete
+key delete
+type "echo y"
+key ret
+wait-serial "shell! echo yxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx" 60
+wait-serial "shell| yxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx" 20
+wait-serial "shell? /> " 20
+
+# Three files to print: 220 KB, 880 KB and 3.5 MB.
+line "cd tmp"
+wait-serial "shell? /tmp> " 20
+line "cat ../samples/numbers.txt ../samples/numbers.txt ../samples/numbers.txt ../samples/numbers.txt > a"
+wait-serial "shell? /tmp> " 60
+line "cat a a a a > b"
+wait-serial "shell? /tmp> " 60
+line "cat b b b b > c"
+wait-serial "shell? /tmp> " 120
+
+# Typing while a command runs: the keys wait for the prompt.
+line "cat b"
+line "echo typed ahead"
+wait-serial "shell! echo typed ahead" 120
+wait-serial "shell| typed ahead" 20
+wait-serial "shell? /tmp> " 20
+reject-serial "typed ahead typed ahead"
+
+# More keys than a window keeps for its program (64): the rest is dropped,
+# but Ctrl+C still gets through and stops the command, and what was typed
+# before it is gone with it.
+line "cat c c c"
+type "0123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789"
+key ctrl-c
+wait-serial "shell| ^C" 120
+wait-serial "shell? /tmp> " 20
+line "echo typed after the flood"
+wait-serial "shell! echo typed after the flood" 20
+wait-serial "shell| typed after the flood" 20
+wait-serial "shell? /tmp> " 20
+reject-serial "shell! 0123456789"
+reject-serial "shell! ^C"
+line "rm a b c"
+wait-serial "shell? /tmp> " 60
+line "cd /"
+wait-serial "shell? /> " 20
+
+# The same keys mean nothing to the file explorer either. Delete in
+# particular deletes nothing.
+key alt-tab
+key esc
+key tab
+key insert
+key delete
+key f5
+key ctrl-c
+key spc
+key a
+key z
+key 1
+key left
+key right
+key menu
+key ctrl-alt-delete
+key down
+wait-log "explorer| / [3 folders, 1 file] selected=samples top=0" 20
+# Backspace at the root folder has nowhere to go.
+key backspace
+key up
+wait-log "explorer| / [3 folders, 1 file] selected=docs top=0" 20
+key alt-tab
+sleep 200
+shot m7-keys-end
+
+line "shutdown"
+wait-exit 60
+expect-serial "[  OK  ] Stopped input subsystem"
+expect-serial "[  OK  ] Unmounted / (volume marked clean)"
+expect-serial "Powering off: entering ACPI sleep state S5"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-ls "/"
+host-ls "/tmp"
+host-file "/readme.txt" "DuffOS"
+host-file "/samples/hello.txt" "Hello from DuffOS!"
+host-missing "/tmp/a"
+host-missing "/tmp/b"
+host-missing "/tmp/c"

@@ -1,0 +1,893 @@
+//! FAT32 file system driver.
+//!
+//! Supports what DuffOS needs: listing folders, reading files, creating,
+//! replacing and appending to files, creating folders and removing files and
+//! empty folders, all with long file names.
+//!
+//! # Consistency
+//!
+//! Every modifying operation leaves the volume consistent on disk when it
+//! returns. FAT has no journal, so the driver orders its writes instead: an
+//! interruption (power loss, disk failure) between any two of them can leak
+//! clusters, but never makes two files share one and never leaves a folder
+//! entry or a cluster chain pointing at free space. The rules are:
+//!
+//! * new clusters are recorded in the FAT on disk, as a chain nothing refers
+//!   to, before a folder entry or an existing chain is pointed at them;
+//! * a folder entry is cleared on disk before the clusters it names are
+//!   freed;
+//! * a file's size is updated last, after its data and its chain.
+//!
+//! The volume is marked dirty before the first change and marked clean again
+//! by [`FileSystem::unmount`], so an interrupted session can be recognized.
+//! [`Fat32::check`] then verifies the volume and gives leaked clusters back.
+//! A session in which the disk failed a request counts as interrupted too:
+//! the operation that was cut short may have leaked clusters, so the volume
+//! keeps its mark and is checked the next time it is mounted.
+//!
+//! # Robustness
+//!
+//! Nothing read from the disk is trusted. Cluster numbers are range-checked,
+//! chain walks are bounded by the number of clusters on the volume, and
+//! damaged structures produce [`FsError::Corrupt`] instead of a panic.
+
+mod bpb;
+mod check;
+mod dir;
+mod name;
+mod table;
+
+pub use check::CheckReport;
+
+use alloc::collections::BTreeSet;
+use alloc::string::String;
+use alloc::vec;
+use alloc::vec::Vec;
+use core::ops::Range;
+
+use bpb::Geometry;
+use dir::{DirEntry, SLOT_SIZE};
+use table::{FatTable, Link};
+
+use crate::block::{BlockDevice, BlockError, SECTOR_SIZE};
+use crate::path;
+use crate::{FileSystem, FsError, Metadata, Timestamp, VolumeInfo, WriteMode};
+
+/// Supplies the current time for the time stamps of new and changed files.
+pub type Clock = fn() -> Timestamp;
+
+/// The device a volume is on, with a note of whether it has failed a
+/// request since the volume was last known to be sound.
+struct Watched<D> {
+    inner: D,
+    failed: bool,
+}
+
+impl<D: BlockDevice> BlockDevice for Watched<D> {
+    fn sector_count(&self) -> u64 {
+        self.inner.sector_count()
+    }
+
+    fn read(&mut self, lba: u64, buffer: &mut [u8]) -> Result<(), BlockError> {
+        let result = self.inner.read(lba, buffer);
+        self.failed |= result.is_err();
+        result
+    }
+
+    fn write(&mut self, lba: u64, data: &[u8]) -> Result<(), BlockError> {
+        let result = self.inner.write(lba, data);
+        self.failed |= result.is_err();
+        result
+    }
+
+    fn flush(&mut self) -> Result<(), BlockError> {
+        let result = self.inner.flush();
+        self.failed |= result.is_err();
+        result
+    }
+}
+
+/// A folder loaded into memory.
+struct Directory {
+    /// The clusters that hold the folder, in order.
+    clusters: Vec<u32>,
+    /// Their contents, concatenated.
+    raw: Vec<u8>,
+    entries: Vec<DirEntry>,
+    /// Index of the first never-used slot.
+    end_slot: usize,
+    /// The volume label entry, present in the root folder only.
+    volume_label: Option<[u8; 11]>,
+    /// Long-name slots that belong to no entry.
+    orphans: Vec<usize>,
+}
+
+impl Directory {
+    fn slot_count(&self) -> usize {
+        self.raw.len() / SLOT_SIZE
+    }
+
+    fn find(&self, name: &str) -> Option<&DirEntry> {
+        self.entries.iter().find(|entry| !entry.is_dot() && entry.matches(name))
+    }
+
+    fn slot_is_free(&self, slot: usize) -> bool {
+        slot >= self.end_slot || self.raw[slot * SLOT_SIZE] == dir::SLOT_DELETED
+    }
+
+    /// Finds `count` consecutive free slots.
+    fn find_free_run(&self, count: usize) -> Option<usize> {
+        let mut run = 0;
+        for slot in 0..self.slot_count() {
+            run = if self.slot_is_free(slot) { run + 1 } else { 0 };
+            if run == count {
+                return Some(slot + 1 - count);
+            }
+        }
+        None
+    }
+}
+
+/// What a path leads to.
+enum Node {
+    Root,
+    Entry(DirEntry),
+}
+
+/// A mounted FAT32 volume.
+pub struct Fat32<D: BlockDevice> {
+    device: Watched<D>,
+    geometry: Geometry,
+    fat: FatTable,
+    clock: Clock,
+    label: String,
+    /// Number of free clusters, when known.
+    free_clusters: Option<u32>,
+    /// Where the search for a free cluster starts.
+    next_free: u32,
+    /// Whether the volume was not cleanly unmounted before this mount.
+    was_dirty: bool,
+    /// Whether the dirty flag is currently set on disk.
+    flag_set: bool,
+    /// Whether the structure of the volume is known to be sound: it was
+    /// clean when mounted, or a check found nothing wrong.
+    trusted: bool,
+    /// Whether the hints in the FSInfo sector are out of date.
+    info_stale: bool,
+    /// The cluster chain of the file accessed last, keyed by its first cluster.
+    chain_cache: Option<(u32, Vec<u32>)>,
+}
+
+impl<D: BlockDevice> Fat32<D> {
+    /// Mounts the FAT32 volume on `device`. Nothing is written until the
+    /// first modifying operation.
+    pub fn mount(mut device: D, clock: Clock) -> Result<Self, FsError> {
+        let mut sector = [0u8; SECTOR_SIZE];
+        device.read(0, &mut sector)?;
+        let geometry = bpb::parse(&sector, device.sector_count())?;
+
+        // The FSInfo hints are only believed if the volume was cleanly
+        // unmounted; otherwise they may not match the FAT.
+        let was_dirty = geometry.dirty;
+        let mut free_clusters = None;
+        let mut next_free = 2;
+        if let Some(info_sector) = geometry.fs_info_sector.filter(|_| !was_dirty) {
+            device.read(info_sector, &mut sector)?;
+            if let Some(info) = bpb::parse_fs_info(&sector, &geometry) {
+                free_clusters = info.free_clusters;
+                next_free = info.next_free.unwrap_or(2);
+            }
+        }
+
+        let mut volume = Self {
+            fat: FatTable::new(&geometry),
+            device: Watched {
+                inner: device,
+                failed: false,
+            },
+            geometry,
+            clock,
+            label: String::new(),
+            free_clusters,
+            next_free,
+            was_dirty,
+            flag_set: was_dirty,
+            trusted: !was_dirty,
+            info_stale: false,
+            chain_cache: None,
+        };
+        // The label entry in the root folder takes precedence over the copy
+        // in the boot sector, which many tools never update.
+        let root = volume.load_dir(volume.geometry.root_cluster)?;
+        let label = root.volume_label.unwrap_or(volume.geometry.label);
+        volume.label = String::from_utf8_lossy(&label).trim_end().into();
+        Ok(volume)
+    }
+
+    /// Whether the volume was not cleanly unmounted before this mount. Such
+    /// a volume stays marked dirty until [`Self::check`] finds it sound.
+    pub fn was_dirty(&self) -> bool {
+        self.was_dirty
+    }
+
+    /// Whether the volume is marked on the disk as needing a check: because
+    /// it is being changed, because it was found that way and has not been
+    /// checked since, or because its disk failed a request and the unmount
+    /// left the mark in place.
+    pub fn is_marked_dirty(&self) -> bool {
+        self.flag_set
+    }
+
+    /// Gives the device back without unmounting.
+    pub fn into_device(self) -> D {
+        self.device.inner
+    }
+
+    // --- Raw byte access -------------------------------------------------
+
+    /// Reads bytes at a byte offset of the volume, whatever their alignment.
+    fn read_bytes(&mut self, offset: u64, buffer: &mut [u8]) -> Result<(), FsError> {
+        let mut lba = offset / SECTOR_SIZE as u64;
+        let skip = (offset % SECTOR_SIZE as u64) as usize;
+        let mut done = 0;
+        let mut sector = [0u8; SECTOR_SIZE];
+        if skip != 0 {
+            self.device.read(lba, &mut sector)?;
+            let take = (SECTOR_SIZE - skip).min(buffer.len());
+            buffer[..take].copy_from_slice(&sector[skip..skip + take]);
+            done = take;
+            lba += 1;
+        }
+        let whole = (buffer.len() - done) / SECTOR_SIZE * SECTOR_SIZE;
+        if whole > 0 {
+            self.device.read(lba, &mut buffer[done..done + whole])?;
+            lba += (whole / SECTOR_SIZE) as u64;
+            done += whole;
+        }
+        if done < buffer.len() {
+            self.device.read(lba, &mut sector)?;
+            let rest = buffer.len() - done;
+            buffer[done..].copy_from_slice(&sector[..rest]);
+        }
+        Ok(())
+    }
+
+    /// Writes bytes at a byte offset of the volume. Sectors that are only
+    /// partly covered are read, patched and written back.
+    fn write_bytes(&mut self, offset: u64, data: &[u8]) -> Result<(), FsError> {
+        let mut lba = offset / SECTOR_SIZE as u64;
+        let skip = (offset % SECTOR_SIZE as u64) as usize;
+        let mut done = 0;
+        let mut sector = [0u8; SECTOR_SIZE];
+        if skip != 0 {
+            self.device.read(lba, &mut sector)?;
+            let take = (SECTOR_SIZE - skip).min(data.len());
+            sector[skip..skip + take].copy_from_slice(&data[..take]);
+            self.device.write(lba, &sector)?;
+            done = take;
+            lba += 1;
+        }
+        let whole = (data.len() - done) / SECTOR_SIZE * SECTOR_SIZE;
+        if whole > 0 {
+            self.device.write(lba, &data[done..done + whole])?;
+            lba += (whole / SECTOR_SIZE) as u64;
+            done += whole;
+        }
+        if done < data.len() {
+            self.device.read(lba, &mut sector)?;
+            let rest = data.len() - done;
+            sector[..rest].copy_from_slice(&data[done..]);
+            self.device.write(lba, &sector)?;
+        }
+        Ok(())
+    }
+
+    // --- Cluster chains ---------------------------------------------------
+
+    /// Collects the clusters of the chain that starts at `first`.
+    fn chain(&mut self, first: u32) -> Result<Vec<u32>, FsError> {
+        let mut clusters = Vec::new();
+        let mut cluster = first;
+        loop {
+            // A chain can never be longer than the volume has clusters; if it
+            // seems to be, it runs in a circle.
+            if clusters.len() as u64 >= self.geometry.cluster_count as u64 {
+                return Err(FsError::Corrupt("cluster chain loops"));
+            }
+            match self.fat.get(&mut self.device, cluster)? {
+                Link::Next(next) => {
+                    clusters.push(cluster);
+                    cluster = next;
+                }
+                Link::End => {
+                    clusters.push(cluster);
+                    return Ok(clusters);
+                }
+                Link::Free => return Err(FsError::Corrupt("cluster chain runs into free space")),
+                Link::Invalid => return Err(FsError::Corrupt("invalid cluster chain")),
+            }
+        }
+    }
+
+    /// Like [`Self::chain`], but remembers the result for the next access to
+    /// the same file. The caller gives the chain back with `keep_chain`.
+    fn take_chain(&mut self, first: u32) -> Result<Vec<u32>, FsError> {
+        match self.chain_cache.take() {
+            Some((cached_first, chain)) if cached_first == first => Ok(chain),
+            _ => self.chain(first),
+        }
+    }
+
+    fn keep_chain(&mut self, first: u32, chain: Vec<u32>) {
+        self.chain_cache = Some((first, chain));
+    }
+
+    /// Splits the byte range `[offset, offset + len)` of a file into pieces
+    /// that are contiguous on disk: `(volume byte offset, length)`.
+    fn extents(&self, chain: &[u32], offset: u64, len: usize) -> Result<Vec<(u64, usize)>, FsError> {
+        let cluster_bytes = self.geometry.cluster_bytes() as u64;
+        let mut extents: Vec<(u64, usize)> = Vec::new();
+        let mut position = offset;
+        let mut remaining = len;
+        while remaining > 0 {
+            let cluster = *chain
+                .get((position / cluster_bytes) as usize)
+                .ok_or(FsError::Corrupt("file is shorter than its size"))?;
+            let within = position % cluster_bytes;
+            let take = ((cluster_bytes - within) as usize).min(remaining);
+            let disk = self.geometry.cluster_offset(cluster) + within;
+            match extents.last_mut() {
+                Some((start, length)) if *start + *length as u64 == disk => *length += take,
+                _ => extents.push((disk, take)),
+            }
+            position += take as u64;
+            remaining -= take;
+        }
+        Ok(extents)
+    }
+
+    /// Allocates a cluster and appends it to the chain ending at `previous`.
+    fn allocate(&mut self, previous: Option<u32>) -> Result<u32, FsError> {
+        let cluster = self
+            .fat
+            .find_free(&mut self.device, self.next_free)?
+            .ok_or(FsError::NoSpace)?;
+        self.fat.mark_end(&mut self.device, cluster)?;
+        if let Some(previous) = previous {
+            self.fat.link(&mut self.device, previous, cluster)?;
+        }
+        self.next_free = if cluster + 1 < self.geometry.cluster_limit() { cluster + 1 } else { 2 };
+        if let Some(free) = self.free_clusters.as_mut() {
+            *free = free.saturating_sub(1);
+        }
+        self.info_stale = true;
+        self.chain_cache = None;
+        Ok(cluster)
+    }
+
+    /// Frees every cluster of the chain that starts at `first` and returns
+    /// how many there were. A damaged chain is freed as far as it can be
+    /// followed: clusters that are out of range, already free or marked
+    /// defective end the walk.
+    fn free_chain(&mut self, first: u32) -> Result<u32, FsError> {
+        self.chain_cache = None;
+        let mut cluster = first;
+        let mut freed = 0;
+        while freed < self.geometry.cluster_count {
+            if cluster < 2 || cluster >= self.geometry.cluster_limit() {
+                break;
+            }
+            let next = match self.fat.get(&mut self.device, cluster)? {
+                Link::Free | Link::Invalid => break,
+                Link::Next(next) => Some(next),
+                Link::End => None,
+            };
+            self.fat.mark_free(&mut self.device, cluster)?;
+            freed += 1;
+            if let Some(free) = self.free_clusters.as_mut() {
+                *free += 1;
+            }
+            self.next_free = self.next_free.min(cluster);
+            self.info_stale = true;
+            match next {
+                Some(next) => cluster = next,
+                None => break,
+            }
+        }
+        Ok(freed)
+    }
+
+    // --- Folders ----------------------------------------------------------
+
+    /// Reads a whole folder into memory.
+    fn load_dir(&mut self, first_cluster: u32) -> Result<Directory, FsError> {
+        let clusters = self.chain(first_cluster)?;
+        let cluster_bytes = self.geometry.cluster_bytes();
+        if clusters.len() * cluster_bytes > dir::MAX_SLOTS * SLOT_SIZE {
+            return Err(FsError::Corrupt("folder is too large"));
+        }
+        let mut raw = vec![0u8; clusters.len() * cluster_bytes];
+        // Extents come in file order, so each one continues where the
+        // previous one ended.
+        let mut done = 0;
+        for (disk, length) in self.extents(&clusters, 0, raw.len())? {
+            self.read_bytes(disk, &mut raw[done..done + length])?;
+            done += length;
+        }
+        let scan = dir::parse(&raw);
+        Ok(Directory {
+            clusters,
+            raw,
+            entries: scan.entries,
+            end_slot: scan.end_slot,
+            volume_label: scan.volume_label,
+            orphans: scan.orphans,
+        })
+    }
+
+    /// Writes the given slots of a loaded folder back to the disk.
+    fn store_dir(&mut self, directory: &Directory, slots: Range<usize>) -> Result<(), FsError> {
+        let cluster_bytes = self.geometry.cluster_bytes();
+        let start = slots.start * SLOT_SIZE;
+        let end = (slots.end * SLOT_SIZE).min(directory.raw.len());
+        for (index, &cluster) in directory.clusters.iter().enumerate() {
+            let cluster_start = index * cluster_bytes;
+            let low = start.max(cluster_start);
+            let high = end.min(cluster_start + cluster_bytes);
+            if low >= high {
+                continue;
+            }
+            // Whole sectors only, so no read-modify-write is needed.
+            let low = low / SECTOR_SIZE * SECTOR_SIZE;
+            let high = high.div_ceil(SECTOR_SIZE) * SECTOR_SIZE;
+            let disk = self.geometry.cluster_offset(cluster) + (low - cluster_start) as u64;
+            self.write_bytes(disk, &directory.raw[low..high])?;
+        }
+        Ok(())
+    }
+
+    /// The first cluster of the folder an entry describes.
+    fn folder_cluster(&self, entry: &DirEntry) -> Result<u32, FsError> {
+        if !entry.is_dir() {
+            return Err(FsError::NotAFolder);
+        }
+        if entry.first_cluster < 2 || entry.first_cluster >= self.geometry.cluster_limit() {
+            return Err(FsError::Corrupt("folder has no valid first cluster"));
+        }
+        Ok(entry.first_cluster)
+    }
+
+    /// Follows a normalized absolute path.
+    fn resolve(&mut self, normalized: &str) -> Result<Node, FsError> {
+        let mut node = Node::Root;
+        for component in path::components(normalized) {
+            let cluster = match &node {
+                Node::Root => self.geometry.root_cluster,
+                Node::Entry(entry) => self.folder_cluster(entry)?,
+            };
+            let directory = self.load_dir(cluster)?;
+            let entry = directory.find(component).ok_or(FsError::NotFound)?;
+            node = Node::Entry(entry.clone());
+        }
+        Ok(node)
+    }
+
+    /// The first cluster of the folder at a normalized absolute path.
+    fn resolve_folder(&mut self, normalized: &str) -> Result<u32, FsError> {
+        match self.resolve(normalized)? {
+            Node::Root => Ok(self.geometry.root_cluster),
+            Node::Entry(entry) => self.folder_cluster(&entry),
+        }
+    }
+
+    /// Loads the folder that contains the last component of `normalized` and
+    /// looks that component up in it.
+    fn locate<'p>(&mut self, normalized: &'p str) -> Result<(Directory, &'p str, Option<DirEntry>), FsError> {
+        let name = path::file_name(normalized).ok_or(FsError::RootFolder)?;
+        let cluster = self.resolve_folder(path::parent(normalized))?;
+        let directory = self.load_dir(cluster)?;
+        let entry = directory.find(name).cloned();
+        Ok((directory, name, entry))
+    }
+
+    /// Adds one cluster to a loaded folder.
+    fn extend_dir(&mut self, directory: &mut Directory) -> Result<(), FsError> {
+        let cluster_bytes = self.geometry.cluster_bytes();
+        if (directory.raw.len() + cluster_bytes) / SLOT_SIZE > dir::MAX_SLOTS {
+            return Err(FsError::NoSpace);
+        }
+        let Some(&tail) = directory.clusters.last() else {
+            return Err(FsError::Corrupt("folder has no clusters"));
+        };
+        // The new cluster is zeroed and recorded in the FAT on disk before
+        // the folder's chain is made to lead to it.
+        let cluster = self.allocate(None)?;
+        let zeros = vec![0u8; cluster_bytes];
+        let attached = self
+            .write_bytes(self.geometry.cluster_offset(cluster), &zeros)
+            .and_then(|()| self.fat.flush(&mut self.device))
+            .and_then(|()| self.fat.link(&mut self.device, tail, cluster))
+            .and_then(|()| self.fat.flush(&mut self.device));
+        if let Err(error) = attached {
+            // Undo what is still only in memory; the error is what matters.
+            let _ = self.fat.mark_end(&mut self.device, tail);
+            let _ = self.free_chain(cluster);
+            return Err(error);
+        }
+        directory.clusters.push(cluster);
+        directory.raw.extend_from_slice(&zeros);
+        Ok(())
+    }
+
+    /// Creates a new entry in a loaded folder and writes it to the disk.
+    /// Returns the index of its short slot.
+    fn add_entry(
+        &mut self,
+        directory: &mut Directory,
+        new_name: &str,
+        attributes: u8,
+        first_cluster: u32,
+    ) -> Result<usize, FsError> {
+        name::validate(new_name)?;
+        let (short_name, case_flags, long) = match name::as_short_name(new_name) {
+            Some((short_name, case_flags)) => (short_name, case_flags, false),
+            None => {
+                let taken: BTreeSet<[u8; 11]> = directory.entries.iter().map(|entry| entry.short_name).collect();
+                let alias = name::generate_short_name(new_name, |candidate| taken.contains(candidate))
+                    .ok_or(FsError::NoSpace)?;
+                (alias, 0, true)
+            }
+        };
+        let now = (self.clock)();
+        let slots = dir::encode(new_name, &short_name, case_flags, long, attributes, first_cluster, 0, now);
+
+        let position = loop {
+            match directory.find_free_run(slots.len()) {
+                Some(position) => break position,
+                None => self.extend_dir(directory)?,
+            }
+        };
+        for (index, slot) in slots.iter().enumerate() {
+            let start = (position + index) * SLOT_SIZE;
+            directory.raw[start..start + SLOT_SIZE].copy_from_slice(slot);
+        }
+        let end = position + slots.len();
+        let mut changed = position..end;
+        if end > directory.end_slot {
+            // The entry went past the old end of the folder. Whatever follows
+            // it was never initialized, so it needs a fresh end marker.
+            if end < directory.slot_count() {
+                directory.raw[end * SLOT_SIZE] = dir::SLOT_END;
+                changed.end = end + 1;
+            }
+            directory.end_slot = end;
+        }
+        self.store_dir(directory, changed)?;
+        Ok(end - 1)
+    }
+
+    // --- Volume state -----------------------------------------------------
+
+    /// Sets the volume's dirty flag before the first change.
+    fn mark_dirty(&mut self) -> Result<(), FsError> {
+        if self.flag_set {
+            return Ok(());
+        }
+        let mut sector = [0u8; SECTOR_SIZE];
+        self.device.read(0, &mut sector)?;
+        sector[bpb::STATE_OFFSET] |= bpb::STATE_DIRTY;
+        self.device.write(0, &sector)?;
+        self.flag_set = true;
+        Ok(())
+    }
+
+    /// Ends a modifying operation: everything it changed reaches the disk.
+    fn finish(&mut self) -> Result<(), FsError> {
+        self.fat.flush(&mut self.device)
+    }
+
+    fn free_cluster_count(&mut self) -> Result<u32, FsError> {
+        match self.free_clusters {
+            Some(free) => Ok(free),
+            None => {
+                let free = self.fat.count_free(&mut self.device)?;
+                self.free_clusters = Some(free);
+                self.info_stale = true;
+                Ok(free)
+            }
+        }
+    }
+
+    /// Appends `data` to a file that currently has `size` bytes in the chain
+    /// starting at `first_cluster` (zero if it has none). Returns the first
+    /// cluster and size afterwards, and the error that stopped the write
+    /// early, if any. The returned cluster and size always describe a chain
+    /// that is recorded in the FAT on disk, so the caller may store them in
+    /// the file's folder entry.
+    fn append(&mut self, first_cluster: u32, size: u32, data: &[u8]) -> (u32, u32, Option<FsError>) {
+        let cluster_bytes = self.geometry.cluster_bytes() as u64;
+        let mut chain = match first_cluster {
+            0 => Vec::new(),
+            first => match self.chain(first) {
+                Ok(chain) => chain,
+                Err(error) => return (first_cluster, size, Some(error)),
+            },
+        };
+        let old_len = chain.len();
+        if (old_len as u64) < (size as u64).div_ceil(cluster_bytes) {
+            return (first_cluster, size, Some(FsError::Corrupt("file is shorter than its size")));
+        }
+        let room = u32::MAX as u64 - size as u64;
+        let (data, mut failure) = if data.len() as u64 > room {
+            (&data[..room as usize], Some(FsError::FileTooLarge))
+        } else {
+            (data, None)
+        };
+
+        // New clusters first form a chain of their own that nothing refers to.
+        let needed = (size as u64 + data.len() as u64).div_ceil(cluster_bytes) as usize;
+        while chain.len() < needed {
+            let previous = if chain.len() > old_len { chain.last().copied() } else { None };
+            match self.allocate(previous) {
+                Ok(cluster) => chain.push(cluster),
+                Err(error) => {
+                    failure = Some(error);
+                    break;
+                }
+            }
+        }
+        let capacity = chain.len() as u64 * cluster_bytes;
+        let writable = (capacity.saturating_sub(size as u64)).min(data.len() as u64) as usize;
+        let mut written = 0;
+        match self.extents(&chain, size as u64, writable) {
+            Ok(extents) => {
+                for (disk, length) in extents {
+                    if let Err(error) = self.write_bytes(disk, &data[written..written + length]) {
+                        failure = Some(error);
+                        break;
+                    }
+                    written += length;
+                }
+            }
+            Err(error) => failure = Some(error),
+        }
+        if chain.len() == old_len {
+            return (first_cluster, size + written as u32, failure);
+        }
+
+        // The new clusters must be in the FAT on disk before the old end of
+        // the file is linked to them.
+        let attached = self.fat.flush(&mut self.device).and_then(|()| match old_len {
+            0 => Ok(()),
+            _ => self
+                .fat
+                .link(&mut self.device, chain[old_len - 1], chain[old_len])
+                .and_then(|()| self.fat.flush(&mut self.device)),
+        });
+        match attached {
+            Ok(()) => (chain[0], size + written as u32, failure),
+            Err(error) => {
+                // The new clusters cannot be reached, so only what went into
+                // the old ones counts. Undo what is still only in memory.
+                if old_len > 0 {
+                    let _ = self.fat.mark_end(&mut self.device, chain[old_len - 1]);
+                }
+                let _ = self.free_chain(chain[old_len]);
+                let kept = (size as u64 + written as u64).min(old_len as u64 * cluster_bytes);
+                (first_cluster, kept as u32, Some(error))
+            }
+        }
+    }
+}
+
+impl<D: BlockDevice> FileSystem for Fat32<D> {
+    fn list(&mut self, path: &str) -> Result<Vec<Metadata>, FsError> {
+        let normalized = path::normalize(path::ROOT, path);
+        let cluster = self.resolve_folder(&normalized)?;
+        let directory = self.load_dir(cluster)?;
+        Ok(directory
+            .entries
+            .iter()
+            .filter(|entry| !entry.is_dot())
+            .map(|entry| Metadata {
+                name: entry.name.clone(),
+                is_dir: entry.is_dir(),
+                size: if entry.is_dir() { 0 } else { entry.size as u64 },
+                modified: entry.modified,
+            })
+            .collect())
+    }
+
+    fn metadata(&mut self, path: &str) -> Result<Metadata, FsError> {
+        let normalized = path::normalize(path::ROOT, path);
+        Ok(match self.resolve(&normalized)? {
+            Node::Root => Metadata {
+                name: path::ROOT.into(),
+                is_dir: true,
+                size: 0,
+                modified: None,
+            },
+            Node::Entry(entry) => Metadata {
+                is_dir: entry.is_dir(),
+                size: if entry.is_dir() { 0 } else { entry.size as u64 },
+                modified: entry.modified,
+                name: entry.name,
+            },
+        })
+    }
+
+    fn read_at(&mut self, path: &str, offset: u64, buffer: &mut [u8]) -> Result<usize, FsError> {
+        let normalized = path::normalize(path::ROOT, path);
+        let entry = match self.resolve(&normalized)? {
+            Node::Entry(entry) if !entry.is_dir() => entry,
+            _ => return Err(FsError::IsAFolder),
+        };
+        let size = entry.size as u64;
+        if offset >= size || buffer.is_empty() {
+            return Ok(0);
+        }
+        let len = (buffer.len() as u64).min(size - offset) as usize;
+        let chain = self.take_chain(entry.first_cluster)?;
+        let result = self.extents(&chain, offset, len).and_then(|extents| {
+            let mut done = 0;
+            for (disk, length) in extents {
+                self.read_bytes(disk, &mut buffer[done..done + length])?;
+                done += length;
+            }
+            Ok(len)
+        });
+        self.keep_chain(entry.first_cluster, chain);
+        result
+    }
+
+    fn write(&mut self, path: &str, data: &[u8], mode: WriteMode) -> Result<(), FsError> {
+        let normalized = path::normalize(path::ROOT, path);
+        if normalized == path::ROOT {
+            return Err(FsError::IsAFolder);
+        }
+        let (mut directory, file_name, existing) = self.locate(&normalized)?;
+        match &existing {
+            Some(entry) if entry.is_dir() => return Err(FsError::IsAFolder),
+            Some(_) => {}
+            None => name::validate(file_name)?,
+        }
+        self.mark_dirty()?;
+
+        let (slot, mut first_cluster, mut size) = match existing {
+            Some(entry) => (entry.short_slot, entry.first_cluster, entry.size),
+            None => (self.add_entry(&mut directory, file_name, dir::ATTR_ARCHIVE, 0)?, 0, 0),
+        };
+        let slot_bytes = slot * SLOT_SIZE..(slot + 1) * SLOT_SIZE;
+
+        if mode == WriteMode::Replace && (first_cluster != 0 || size != 0) {
+            // Detach the old contents from the entry before freeing them, so
+            // that the entry never points at free clusters.
+            let old_chain = first_cluster;
+            first_cluster = 0;
+            size = 0;
+            dir::update_short(&mut directory.raw[slot_bytes.clone()], 0, 0, (self.clock)());
+            self.store_dir(&directory, slot..slot + 1)?;
+            self.free_chain(old_chain)?;
+        }
+
+        // What the entry on the disk says at this point.
+        let stored_cluster = first_cluster;
+        let mut failure = None;
+        if !data.is_empty() {
+            (first_cluster, size, failure) = self.append(first_cluster, size, data);
+        }
+        if size == 0 && stored_cluster == 0 && first_cluster != 0 {
+            // The disk failed before a single byte got through. A file
+            // without contents has no clusters, so the ones it was given go
+            // back instead of into its entry. Should that fail as well,
+            // they belong to nothing and the next check frees them.
+            let _ = self.free_chain(first_cluster);
+            first_cluster = 0;
+        }
+        // The FAT goes first, the entry last.
+        self.finish()?;
+        dir::update_short(&mut directory.raw[slot_bytes], first_cluster, size, (self.clock)());
+        self.store_dir(&directory, slot..slot + 1)?;
+        failure.map_or(Ok(()), Err)
+    }
+
+    fn create_dir(&mut self, path: &str) -> Result<(), FsError> {
+        let normalized = path::normalize(path::ROOT, path);
+        if normalized == path::ROOT {
+            return Err(FsError::AlreadyExists);
+        }
+        let (mut directory, folder_name, existing) = self.locate(&normalized)?;
+        if existing.is_some() {
+            return Err(FsError::AlreadyExists);
+        }
+        name::validate(folder_name)?;
+        self.mark_dirty()?;
+
+        // Build the new folder first and enter it into its parent last.
+        let cluster = self.allocate(None)?;
+        let parent = directory.clusters[0];
+        // In a `..` entry, cluster 0 stands for the root folder.
+        let parent_link = if parent == self.geometry.root_cluster { 0 } else { parent };
+        let now = (self.clock)();
+        let mut contents = vec![0u8; self.geometry.cluster_bytes()];
+        contents[..SLOT_SIZE].copy_from_slice(&dir::encode_short(b".          ", 0, dir::ATTR_DIRECTORY, cluster, 0, now));
+        contents[SLOT_SIZE..2 * SLOT_SIZE]
+            .copy_from_slice(&dir::encode_short(b"..         ", 0, dir::ATTR_DIRECTORY, parent_link, 0, now));
+        let result = self
+            .write_bytes(self.geometry.cluster_offset(cluster), &contents)
+            .and_then(|()| self.fat.flush(&mut self.device))
+            .and_then(|()| self.add_entry(&mut directory, folder_name, dir::ATTR_DIRECTORY, cluster));
+        if result.is_err() {
+            // Give the cluster back; the original error is what matters.
+            let _ = self.free_chain(cluster);
+        }
+        let finished = self.finish();
+        result.map(|_| ()).and(finished)
+    }
+
+    fn remove(&mut self, path: &str) -> Result<(), FsError> {
+        let normalized = path::normalize(path::ROOT, path);
+        let (mut directory, _, existing) = self.locate(&normalized)?;
+        let entry = existing.ok_or(FsError::NotFound)?;
+        if entry.is_dir() {
+            let cluster = self.folder_cluster(&entry)?;
+            let contents = self.load_dir(cluster)?;
+            if contents.entries.iter().any(|child| !child.is_dot()) {
+                return Err(FsError::FolderNotEmpty);
+            }
+        }
+        self.mark_dirty()?;
+
+        // Remove the entry first; only then free what it pointed to.
+        for slot in entry.first_slot..=entry.short_slot {
+            directory.raw[slot * SLOT_SIZE] = dir::SLOT_DELETED;
+        }
+        self.store_dir(&directory, entry.first_slot..entry.short_slot + 1)?;
+        let freed = self.free_chain(entry.first_cluster);
+        self.finish()?;
+        freed.map(|_| ())
+    }
+
+    fn sync(&mut self) -> Result<(), FsError> {
+        self.fat.flush(&mut self.device)?;
+        if self.info_stale {
+            if let Some(info_sector) = self.geometry.fs_info_sector {
+                let mut sector = [0u8; SECTOR_SIZE];
+                self.device.read(info_sector, &mut sector)?;
+                if bpb::update_fs_info(&mut sector, self.free_clusters, self.next_free) {
+                    self.device.write(info_sector, &sector)?;
+                }
+            }
+            self.info_stale = false;
+        }
+        self.device.flush()?;
+        Ok(())
+    }
+
+    fn unmount(&mut self) -> Result<(), FsError> {
+        self.sync()?;
+        // A volume that was found dirty keeps its mark unless a check has
+        // shown it to be sound: it still needs to be looked at. So does one
+        // whose disk failed a request, which may have cut an operation short.
+        if self.flag_set && self.trusted && !self.device.failed {
+            let mut sector = [0u8; SECTOR_SIZE];
+            self.device.read(0, &mut sector)?;
+            sector[bpb::STATE_OFFSET] &= !bpb::STATE_DIRTY;
+            self.device.write(0, &sector)?;
+            self.device.flush()?;
+            self.flag_set = false;
+        }
+        Ok(())
+    }
+
+    fn info(&mut self) -> Result<VolumeInfo, FsError> {
+        let free = self.free_cluster_count()?;
+        let cluster_bytes = self.geometry.cluster_bytes() as u64;
+        Ok(VolumeInfo {
+            label: self.label.clone(),
+            total_bytes: self.geometry.cluster_count as u64 * cluster_bytes,
+            free_bytes: free as u64 * cluster_bytes,
+            cluster_bytes: cluster_bytes as u32,
+        })
+    }
+}

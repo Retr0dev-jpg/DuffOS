@@ -1,0 +1,14 @@
+# Milestone 6: where the ACPI reset register does not restart the machine,
+# the keyboard controller is asked to. QEMU exits when the guest resets.
+option features test-mirror,crash-test
+option no-reboot
+wait-serial "shell? /> " 120
+line "crash skip 1"
+wait-serial "shell| The next shutdown passes over 1 method(s)." 20
+line "reboot"
+wait-serial "[  OK  ] Unmounted / (volume marked clean)" 30
+wait-serial "[ WARN ] ACPI reset — passed over for a test" 20
+wait-serial "[ INFO ] Restarting: asking the keyboard controller to pulse the reset line" 20
+wait-exit 30
+reject-serial "the machine is still running"
+reject-serial "kernel panic"

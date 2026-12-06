@@ -1,0 +1,182 @@
+# Milestone 7: malformed command lines. Each one must be answered with a
+# message that says what is wrong; none may change the file system or stop
+# the kernel.
+option features test-mirror
+wait-serial "shell? /> " 120
+wait-log "explorer| / [3 folders, 1 file] selected=docs top=0" 20
+
+# Nothing, blanks, an unknown command.
+line ""
+wait-serial "shell? /> " 20
+line "    "
+wait-serial "shell? /> " 20
+line "frobnicate --now"
+wait-serial "shell| frobnicate: unknown command (type \"help\" for the list)" 20
+wait-serial "shell? /> " 20
+
+# Lines the parser cannot make sense of.
+line "echo \"abc"
+wait-serial "shell| syntax error: missing closing \"" 20
+wait-serial "shell? /> " 20
+line "echo 'x"
+wait-serial "shell| syntax error: missing closing '" 20
+wait-serial "shell? /> " 20
+line "echo >"
+wait-serial "shell| syntax error: missing file name after >" 20
+wait-serial "shell? /> " 20
+line "echo > > a"
+wait-serial "shell| syntax error: missing file name after >" 20
+wait-serial "shell? /> " 20
+
+# Commands called the wrong way. "shutdown now" and "reboot now" must not
+# shut anything down.
+line "HELP extra"
+wait-serial "shell| help: unexpected argument \"extra\" (usage: help)" 20
+wait-serial "shell? /> " 20
+line "pwd extra"
+wait-serial "shell| pwd: unexpected argument \"extra\" (usage: pwd)" 20
+wait-serial "shell? /> " 20
+line "clear extra"
+wait-serial "shell| clear: unexpected argument \"extra\" (usage: clear)" 20
+wait-serial "shell? /> " 20
+line "dmesg extra"
+wait-serial "shell| dmesg: unexpected argument \"extra\" (usage: dmesg)" 20
+wait-serial "shell? /> " 20
+line "shutdown now"
+wait-serial "shell| shutdown: unexpected argument \"now\" (usage: shutdown)" 20
+wait-serial "shell? /> " 20
+line "reboot now"
+wait-serial "shell| reboot: unexpected argument \"now\" (usage: reboot)" 20
+wait-serial "shell? /> " 20
+line "cat"
+wait-serial "shell| cat: missing file name (usage: cat <file>...)" 20
+wait-serial "shell? /> " 20
+line "mkdir"
+wait-serial "shell| mkdir: missing folder name (usage: mkdir <folder>...)" 20
+wait-serial "shell? /> " 20
+line "rm"
+wait-serial "shell| rm: missing path (usage: rm [-r] <path>...)" 20
+wait-serial "shell? /> " 20
+line "rm -r"
+wait-serial "shell| rm: missing path (usage: rm [-r] <path>...)" 20
+wait-serial "shell? /> " 20
+line "rm -x docs"
+wait-serial "shell| rm: unknown option -x (usage: rm [-r] <path>...)" 20
+wait-serial "shell? /> " 20
+line "ls a b"
+wait-serial "shell| ls: too many arguments (usage: ls [path])" 20
+wait-serial "shell? /> " 20
+line "cd a b"
+wait-serial "shell| cd: too many arguments (usage: cd [path])" 20
+wait-serial "shell? /> " 20
+
+# Paths that do not lead anywhere, or lead to the wrong kind of thing.
+line "cat nothing.txt"
+wait-serial "shell| cat: nothing.txt: no such file or folder" 20
+wait-serial "shell? /> " 20
+line "cat /"
+wait-serial "shell| cat: /: is a folder" 20
+wait-serial "shell? /> " 20
+line "cat readme.txt/inside"
+wait-serial "shell| cat: readme.txt/inside: not a folder" 20
+wait-serial "shell? /> " 20
+line "cd nothing"
+wait-serial "shell| cd: nothing: no such file or folder" 20
+wait-serial "shell? /> " 20
+line "cd readme.txt"
+wait-serial "shell| cd: readme.txt: not a folder" 20
+wait-serial "shell? /> " 20
+line "ls nothing"
+wait-serial "shell| ls: nothing: no such file or folder" 20
+wait-serial "shell? /> " 20
+line "echo hi > /no/such/folder/file.txt"
+wait-serial "shell| echo: /no/such/folder/file.txt: no such file or folder" 20
+wait-serial "shell? /> " 20
+line "echo hi > /docs"
+wait-serial "shell| echo: /docs: is a folder" 20
+wait-serial "shell? /> " 20
+line "mkdir a/b/c"
+wait-serial "shell| mkdir: a/b/c: no such file or folder" 20
+wait-serial "shell? /> " 20
+line "mkdir docs . .. /"
+wait-serial "shell| mkdir: docs: already exists" 20
+wait-serial "shell| mkdir: .: already exists" 20
+wait-serial "shell| mkdir: ..: already exists" 20
+wait-serial "shell| mkdir: /: already exists" 20
+wait-serial "shell? /> " 20
+
+# Going above the root folder ends at the root folder.
+line "cd /docs/../../.."
+wait-serial "shell? /> " 20
+
+# Things rm refuses to remove.
+line "rm /"
+wait-serial "shell| rm: /: not possible for the root folder" 20
+wait-serial "shell? /> " 20
+line "rm -r / . .."
+wait-serial "shell| rm: /: not possible for the root folder" 20
+wait-serial "shell| rm: .: not possible for the root folder" 20
+wait-serial "shell| rm: ..: not possible for the root folder" 20
+wait-serial "shell? /> " 20
+line "rm docs"
+wait-serial "shell| rm: docs: folder is not empty" 20
+wait-serial "shell? /> " 20
+line "cd samples/nested"
+wait-serial "shell? /samples/nested> " 20
+line "rm -r . /samples ../nested"
+wait-serial "shell| rm: .: is the current folder" 20
+wait-serial "shell| rm: /samples: contains the current folder" 20
+wait-serial "shell| rm: ../nested: is the current folder" 20
+wait-serial "shell? /samples/nested> " 20
+line "cd /"
+wait-serial "shell? /> " 20
+
+# Names FAT cannot store, and the empty name.
+line "mkdir \"\""
+wait-serial "shell| mkdir: \"\": invalid name" 20
+wait-serial "shell? /> " 20
+line "cat '' > ''"
+wait-serial "shell| cat: \"\": invalid name" 20
+wait-serial "shell? /> " 20
+line "mkdir \"a*b\" \"a?b\" \"a:b\" \"a|b\" \"a<b\" \"a>b\""
+wait-serial "shell| mkdir: a*b: invalid name" 20
+wait-serial "shell| mkdir: a?b: invalid name" 20
+wait-serial "shell| mkdir: a:b: invalid name" 20
+wait-serial "shell| mkdir: a|b: invalid name" 20
+wait-serial "shell| mkdir: a<b: invalid name" 20
+wait-serial "shell| mkdir: a>b: invalid name" 20
+wait-serial "shell? /> " 20
+line "mkdir \"dot at the end.\" \"blank at the end \""
+wait-serial "shell| mkdir: dot at the end.: invalid name" 20
+wait-serial "shell| mkdir: blank at the end : invalid name" 20
+wait-serial "shell? /> " 20
+line "echo text > \"a\\b\""
+wait-serial "shell| echo: a\\b: invalid name" 20
+wait-serial "shell? /> " 20
+
+# After all that the root folder is what it was, and both programs work.
+line "ls"
+wait-serial "shell|      <DIR>  docs" 20
+wait-serial "shell|      <DIR>  samples" 20
+wait-serial "shell|      <DIR>  tmp" 20
+wait-serial "shell|        716  readme.txt" 20
+wait-serial "shell? /> " 20
+line "cat samples/hello.txt"
+wait-serial "shell| Hello from DuffOS!" 20
+wait-serial "shell? /> " 20
+sleep 300
+shot m7-bad-input
+key alt-tab
+key ret
+wait-log "explorer| /docs [0 folders, 2 files] selected=explorer.txt top=0" 20
+key alt-tab
+
+line "shutdown"
+wait-exit 60
+expect-serial "[  OK  ] Unmounted / (volume marked clean)"
+expect-serial "Powering off: entering ACPI sleep state S5"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-ls "/"
+host-missing "/a"
+host-file "/readme.txt" "DuffOS"

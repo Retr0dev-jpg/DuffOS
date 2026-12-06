@@ -1,0 +1,16 @@
+# Milestone 4, power loss, part 2 of 3: the next boot notices that the
+# volume was not unmounted, checks it, and the file is still there. This
+# time the machine is shut down properly.
+option keep-image
+option features test-mirror
+wait-serial "shell? /> " 120
+expect-serial "[ WARN ] Root file system — it was not unmounted cleanly; checking it"
+expect-serial "[  OK  ] Checked root file system"
+line "cat /tmp/outage/note.txt"
+wait-serial "shell| written before the power failed" 20
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-exit 30
+expect-serial "Unmounted / (volume marked clean)"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

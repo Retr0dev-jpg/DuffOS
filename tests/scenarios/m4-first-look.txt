@@ -1,0 +1,20 @@
+# Milestone 4, first look: the desktop comes up and the command prompt
+# answers to the keyboard.
+option features test-mirror
+wait-serial "shell? /> " 120
+sleep 500
+expect-serial "Started desktop"
+shot m4-first-prompt
+line "help"
+wait-serial "shell? /> " 30
+line "ls"
+wait-serial "shell? /> " 30
+sleep 300
+shot m4-first-help
+expect-serial "Started PS/2 keyboard driver"
+expect-serial "Started PS/2 mouse driver"
+expect-serial "Started input subsystem"
+expect-serial "Started command prompt (80x25 characters)"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+quit

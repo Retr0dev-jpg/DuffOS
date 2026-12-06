@@ -1,0 +1,22 @@
+# Milestone 7: the file allocation table of the DuffOS volume is damaged.
+# Its first sector (sector 83976 of the disk: partition 2 starts at 83968
+# and has 8 reserved sectors) is filled with zeros before the machine
+# starts, which among other things declares the root folder free space.
+#
+# The boot sector is intact, so the damage only shows when the volume is
+# examined. It must be refused then, with a reason.
+option features test-mirror
+option zero-sector 83976
+wait-serial "[FAILED] Root file system (disk 0, partition 2) — file system is damaged (cluster chain runs into free space)" 120
+wait-serial "shell? /> " 120
+wait-log "explorer| / [This folder cannot be shown: no file system is mounted] selected=- top=0" 20
+line "ls"
+wait-serial "shell| ls: .: no file system is mounted" 20
+line "echo hello > a.txt"
+wait-serial "shell| echo: a.txt: no file system is mounted" 20
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-exit 60
+expect-serial "[ INFO ] No file system is mounted"
+expect-serial "Powering off: entering ACPI sleep state S5"
+reject-serial "kernel panic"

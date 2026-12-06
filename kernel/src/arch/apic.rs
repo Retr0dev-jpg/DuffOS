@@ -1,0 +1,212 @@
+//! Local APIC: interrupt acknowledgement and the system timer.
+//!
+//! Both access methods are supported: the classic memory-mapped xAPIC and,
+//! when the firmware has already switched the CPU to it, x2APIC through MSRs.
+
+use core::fmt;
+use core::sync::atomic::{AtomicU8, AtomicU64, Ordering};
+
+use super::cpu;
+use super::interrupts::{self, APIC_ERROR_VECTOR, InterruptFrame, SPURIOUS_VECTOR, TIMER_VECTOR};
+use crate::mm::paging;
+
+const MSR_APIC_BASE: u32 = 0x1B;
+const APIC_BASE_X2APIC: u64 = 1 << 10;
+const APIC_BASE_ENABLE: u64 = 1 << 11;
+const APIC_BASE_ADDRESS: u64 = 0x000F_FFFF_FFFF_F000;
+/// MSR of the x2APIC register that corresponds to xAPIC offset 0.
+const MSR_X2APIC_BASE: u32 = 0x800;
+
+// Register offsets in the xAPIC page. The x2APIC MSR is `0x800 + offset / 16`.
+const REG_ID: u32 = 0x020;
+const REG_VERSION: u32 = 0x030;
+const REG_TASK_PRIORITY: u32 = 0x080;
+const REG_EOI: u32 = 0x0B0;
+const REG_SPURIOUS: u32 = 0x0F0;
+const REG_ERROR_STATUS: u32 = 0x280;
+const REG_LVT_TIMER: u32 = 0x320;
+const REG_LVT_LINT0: u32 = 0x350;
+const REG_LVT_LINT1: u32 = 0x360;
+const REG_LVT_ERROR: u32 = 0x370;
+const REG_TIMER_INITIAL: u32 = 0x380;
+const REG_TIMER_CURRENT: u32 = 0x390;
+const REG_TIMER_DIVIDE: u32 = 0x3E0;
+
+const SPURIOUS_APIC_ENABLE: u32 = 1 << 8;
+const LVT_MASKED: u32 = 1 << 16;
+const LVT_DELIVERY_NMI: u32 = 0b100 << 8;
+const LVT_TIMER_PERIODIC: u32 = 1 << 17;
+/// Divide configuration value for "divide by 16".
+const TIMER_DIVIDE_BY_16: u32 = 0b0011;
+/// The divisor selected by [`TIMER_DIVIDE_BY_16`].
+pub const TIMER_DIVISOR: u64 = 16;
+
+const MODE_DISABLED: u8 = 0;
+const MODE_XAPIC: u8 = 1;
+const MODE_X2APIC: u8 = 2;
+
+static MODE: AtomicU8 = AtomicU8::new(MODE_DISABLED);
+/// Address of the xAPIC register page.
+static MMIO_BASE: AtomicU64 = AtomicU64::new(0);
+/// Number of APIC error interrupts and the most recent error status.
+static ERROR_COUNT: AtomicU64 = AtomicU64::new(0);
+static LAST_ERROR: AtomicU64 = AtomicU64::new(0);
+
+/// Why the local APIC could not be enabled.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ApicError {
+    /// CPUID reports no local APIC.
+    NotSupported,
+    /// The register page could not be mapped.
+    MapFailed(paging::MapError),
+}
+
+impl fmt::Display for ApicError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            ApicError::NotSupported => f.write_str("CPU has no local APIC"),
+            ApicError::MapFailed(error) => write!(f, "cannot map the APIC registers: {error}"),
+        }
+    }
+}
+
+/// Facts about the local APIC, for the boot log.
+#[derive(Debug, Clone, Copy)]
+pub struct ApicReport {
+    pub id: u32,
+    pub version: u8,
+    pub x2apic: bool,
+}
+
+fn read(register: u32) -> u32 {
+    match MODE.load(Ordering::Relaxed) {
+        // SAFETY: in xAPIC mode MMIO_BASE is the mapped register page and
+        // `register` is a valid offset inside it.
+        MODE_XAPIC => unsafe {
+            core::ptr::read_volatile((MMIO_BASE.load(Ordering::Relaxed) + register as u64) as *const u32)
+        },
+        // SAFETY: in x2APIC mode every register used here exists as an MSR.
+        MODE_X2APIC => unsafe { cpu::rdmsr(MSR_X2APIC_BASE + register / 16) as u32 },
+        _ => 0,
+    }
+}
+
+fn write(register: u32, value: u32) {
+    match MODE.load(Ordering::Relaxed) {
+        // SAFETY: as in `read`.
+        MODE_XAPIC => unsafe {
+            core::ptr::write_volatile((MMIO_BASE.load(Ordering::Relaxed) + register as u64) as *mut u32, value)
+        },
+        // SAFETY: as in `read`.
+        MODE_X2APIC => unsafe { cpu::wrmsr(MSR_X2APIC_BASE + register / 16, value as u64) },
+        _ => {}
+    }
+}
+
+/// Enables the local APIC of the boot CPU with all local interrupt sources
+/// masked except the error interrupt and the NMI line.
+pub fn init() -> Result<ApicReport, ApicError> {
+    if cpu::cpuid(1, 0).edx & (1 << 9) == 0 {
+        return Err(ApicError::NotSupported);
+    }
+    // SAFETY: the APIC base MSR exists on every CPU with a local APIC.
+    let mut base_msr = unsafe { cpu::rdmsr(MSR_APIC_BASE) };
+    if base_msr & APIC_BASE_ENABLE == 0 {
+        base_msr |= APIC_BASE_ENABLE;
+        // SAFETY: setting the global enable bit is always permitted.
+        unsafe { cpu::wrmsr(MSR_APIC_BASE, base_msr) };
+    }
+    // Test builds only: neither QEMU's nor VMware's firmware hands the CPU
+    // over in x2APIC mode, so this build plays the part of one that does,
+    // to run the code below that deals with it.
+    #[cfg(feature = "force-x2apic")]
+    if base_msr & APIC_BASE_X2APIC == 0 && cpu::cpuid(1, 0).ecx & (1 << 21) != 0 {
+        base_msr |= APIC_BASE_X2APIC;
+        // SAFETY: the CPU reports x2APIC support and its APIC is enabled in
+        // xAPIC mode, which is the state the switch is permitted from.
+        unsafe { cpu::wrmsr(MSR_APIC_BASE, base_msr) };
+    }
+    let base = base_msr & APIC_BASE_ADDRESS;
+    let x2apic = base_msr & APIC_BASE_X2APIC != 0;
+    if x2apic {
+        MODE.store(MODE_X2APIC, Ordering::Release);
+    } else {
+        let mapped = paging::map_mmio(base, 0x1000).map_err(ApicError::MapFailed)?;
+        MMIO_BASE.store(mapped, Ordering::Release);
+        MODE.store(MODE_XAPIC, Ordering::Release);
+    }
+
+    interrupts::register_handler(APIC_ERROR_VECTOR, on_error);
+    write(REG_TASK_PRIORITY, 0);
+    write(REG_LVT_TIMER, LVT_MASKED);
+    write(REG_LVT_LINT0, LVT_MASKED);
+    write(REG_LVT_LINT1, LVT_DELIVERY_NMI);
+    write(REG_LVT_ERROR, APIC_ERROR_VECTOR as u32);
+    write(REG_ERROR_STATUS, 0);
+    write(REG_SPURIOUS, SPURIOUS_APIC_ENABLE | SPURIOUS_VECTOR as u32);
+    // Clear any interrupt the firmware left in service.
+    write(REG_EOI, 0);
+
+    let raw_id = read(REG_ID);
+    Ok(ApicReport {
+        id: if x2apic { raw_id } else { raw_id >> 24 },
+        version: read(REG_VERSION) as u8,
+        x2apic,
+    })
+}
+
+/// APIC ID of the CPU the kernel runs on.
+pub fn id() -> u32 {
+    let raw = read(REG_ID);
+    if MODE.load(Ordering::Relaxed) == MODE_X2APIC { raw } else { raw >> 24 }
+}
+
+/// Signals the end of the interrupt currently being serviced.
+#[inline]
+pub fn end_of_interrupt() {
+    write(REG_EOI, 0);
+}
+
+/// Reads and clears the error status register.
+fn take_error_status() -> u32 {
+    write(REG_ERROR_STATUS, 0);
+    read(REG_ERROR_STATUS)
+}
+
+/// Handler of the APIC error interrupt: records the error for later report.
+fn on_error(_frame: &mut InterruptFrame) {
+    LAST_ERROR.store(take_error_status() as u64, Ordering::Relaxed);
+    ERROR_COUNT.fetch_add(1, Ordering::Relaxed);
+}
+
+/// Number of APIC errors seen so far and the status bits of the last one.
+pub fn error_statistics() -> (u64, u32) {
+    (ERROR_COUNT.load(Ordering::Relaxed), LAST_ERROR.load(Ordering::Relaxed) as u32)
+}
+
+/// Starts the timer as a free-running down counter from `u32::MAX` with its
+/// interrupt masked. Used to measure the timer frequency.
+pub fn timer_start_measurement() {
+    write(REG_TIMER_DIVIDE, TIMER_DIVIDE_BY_16);
+    write(REG_LVT_TIMER, LVT_MASKED);
+    write(REG_TIMER_INITIAL, u32::MAX);
+}
+
+/// Number of timer ticks elapsed since [`timer_start_measurement`].
+pub fn timer_elapsed() -> u32 {
+    u32::MAX - read(REG_TIMER_CURRENT)
+}
+
+/// Starts the timer in periodic mode: an interrupt on [`TIMER_VECTOR`] every
+/// `count` timer ticks.
+pub fn timer_start_periodic(count: u32) {
+    write(REG_TIMER_DIVIDE, TIMER_DIVIDE_BY_16);
+    write(REG_LVT_TIMER, TIMER_VECTOR as u32 | LVT_TIMER_PERIODIC);
+    write(REG_TIMER_INITIAL, count.max(1));
+}
+
+/// Stops the timer and masks its interrupt.
+pub fn timer_stop() {
+    write(REG_LVT_TIMER, LVT_MASKED);
+    write(REG_TIMER_INITIAL, 0);
+}

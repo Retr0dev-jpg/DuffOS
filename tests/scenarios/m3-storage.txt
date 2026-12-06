@@ -1,0 +1,16 @@
+# Milestone 3: PCI enumeration, the AHCI driver and the root file system.
+wait-serial "Started file system service" 90
+wait-serial "Started desktop" 30
+sleep 300
+shot m3-storage
+expect-serial "Enumerated PCI devices"
+expect-serial "SATA controller (AHCI)"
+expect-serial "Initialized AHCI controller"
+expect-serial "Detected SATA disk on AHCI port"
+expect-serial "Started storage driver (AHCI, 1 disk)"
+expect-serial "Read partition table of disk 0 (GPT, 2 partitions)"
+expect-serial "Mounted FAT32 volume \"DUFFOS\" as /"
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"
+quit

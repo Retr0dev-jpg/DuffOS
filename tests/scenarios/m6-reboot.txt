@@ -1,0 +1,31 @@
+# Milestone 6: "reboot" stops everything in the same order and restarts the
+# machine.
+#
+# QEMU is told to stop instead of restarting the guest, so that the last
+# picture on the screen can be saved. tests/scenarios/m4-reboot.txt lets the
+# machine really start again.
+option features test-mirror
+option qemu -no-reboot -no-shutdown
+wait-serial "shell? /> " 120
+wait-log "explorer| / [3 folders, 1 file] selected=docs top=0" 20
+line "reboot"
+wait-serial "[ INFO ] Restart requested; shutting down" 20
+wait-serial "[  OK  ] Stopped command prompt" 20
+wait-serial "[  OK  ] Stopped file explorer" 20
+wait-serial "[  OK  ] Stopped desktop" 20
+wait-serial "[  OK  ] Returned the screen to the system console" 20
+wait-serial "[  OK  ] Stopped input subsystem" 20
+wait-serial "[  OK  ] Stopped file system service" 20
+wait-serial "[  OK  ] Unmounted / (volume marked clean)" 20
+wait-serial "[  OK  ] Stopped storage driver (1 disk)" 20
+wait-serial "[  OK  ] Stopped scheduler (" 20
+wait-serial "[  OK  ] Stopped system timer after " 20
+wait-serial "[  OK  ] Masked all interrupt lines (" 20
+wait-serial "[ INFO ] Restarting: writing 0x" 20
+sleep 1000
+shot m6-reboot
+reject-serial "put on standby"
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"
+quit

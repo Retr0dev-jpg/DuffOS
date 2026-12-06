@@ -1,0 +1,30 @@
+[package]
+name = "duffos-kernel"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "The DuffOS kernel: a single UEFI image that boots itself and runs the desktop."
+
+[dependencies]
+# UEFI boot services bindings (GOP, memory map, configuration tables, ExitBootServices).
+uefi = { version = "0.41", default-features = false }
+# Pre-rasterized monospace bitmap font used by the boot console and the desktop.
+noto-sans-mono-bitmap = { version = "0.4", default-features = false, features = ["regular", "size_16", "unicode-basic-latin"] }
+duffos-kcore = { path = "../crates/kcore" }
+duffos-fs = { path = "../crates/fs" }
+duffos-shell = { path = "../crates/shell" }
+duffos-explorer = { path = "../crates/explorer" }
+
+[features]
+# Test builds only: adds the `crash` command to the command prompt, which
+# brings the kernel down on purpose to show the panic screen.
+crash-test = []
+# Test builds only: switches the local APIC to x2APIC mode if the processor
+# has it, the way some firmware hands it over, to run that way of access.
+force-x2apic = []
+# Test builds only: uses no more than 640x480 pixels of the screen, to try the
+# desktop on the smallest screen it is meant for.
+small-screen = []
+# Test builds only: copies what the command prompt and the file explorer show
+# to the serial port, so that the test scenarios can follow it.
+test-mirror = []

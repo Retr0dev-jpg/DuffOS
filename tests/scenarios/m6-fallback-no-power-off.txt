@@ -1,0 +1,15 @@
+# Milestone 6: a machine that cannot be turned off by software at all is
+# left halted, with a line that says so.
+option features test-mirror,crash-test
+wait-serial "shell? /> " 120
+line "crash skip 2"
+wait-serial "shell| The next shutdown passes over 2 method(s)." 20
+line "shutdown"
+wait-serial "[  OK  ] Unmounted / (volume marked clean)" 30
+wait-serial "[ WARN ] ACPI power-off — passed over for a test" 20
+wait-serial "[ WARN ] UEFI power-off — passed over for a test" 20
+wait-serial "[ WARN ] Power-off — not possible on this machine; it has to be done by hand. System halted" 20
+sleep 500
+shot m6-fallback-no-power-off
+reject-serial "kernel panic"
+quit

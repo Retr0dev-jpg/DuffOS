@@ -1,0 +1,123 @@
+# Milestone 4: every command of the command prompt, on the real disk.
+# What the commands print is checked through the serial mirror; what they
+# wrote is checked on the disk image after the machine has turned itself off.
+option features test-mirror
+wait-serial "shell? /> " 120
+
+# pwd, cd, ls
+line "pwd"
+wait-serial "shell| /" 20
+wait-serial "shell? /> " 20
+line "cd docs"
+wait-serial "shell? /docs> " 20
+line "ls"
+wait-serial "explorer.txt" 20
+wait-serial "shell.txt" 20
+wait-serial "shell? /docs> " 20
+line "cd .."
+wait-serial "shell? /> " 20
+line "cd /SAMPLES/nested/deeper"
+wait-serial "shell? /samples/nested/deeper> " 20
+line "cat deepest.txt"
+wait-serial "shell| You found the deepest file." 20
+wait-serial "shell? /samples/nested/deeper> " 20
+line "ls ../.."
+wait-serial "shell|      <DIR>  nested" 20
+wait-serial "shell|         19  hello.txt" 20
+wait-serial "shell|      55000  numbers.txt" 20
+wait-serial "shell? /samples/nested/deeper> " 20
+line "cd"
+wait-serial "shell? /> " 20
+
+# cat
+line "cat samples/hello.txt docs/explorer.txt"
+wait-serial "shell| Hello from DuffOS!" 20
+wait-serial "shell| File Explorer" 20
+wait-serial "shell? /> " 20
+
+# mkdir, echo, redirection
+line "mkdir work work/a \"work/two words\""
+wait-serial "shell? /> " 20
+line "echo first line > work/a/notes.txt"
+wait-serial "shell? /> " 20
+line "echo second line >> work/a/notes.txt"
+wait-serial "shell? /> " 20
+line "cat work/a/notes.txt"
+wait-serial "shell| first line" 20
+wait-serial "shell| second line" 20
+wait-serial "shell? /> " 20
+line "ls work"
+wait-serial "shell|      <DIR>  a" 20
+wait-serial "shell|      <DIR>  two words" 20
+wait-serial "shell? /> " 20
+shot m4-shell-1
+
+# Mistakes are answered with a message, not with a crash.
+line "cat nope.txt"
+wait-serial "shell| cat: nope.txt: no such file or folder" 20
+wait-serial "shell? /> " 20
+line "rm work"
+wait-serial "shell| rm: work: folder is not empty" 20
+wait-serial "shell? /> " 20
+line "cd readme.txt"
+wait-serial "shell| cd: readme.txt: not a folder" 20
+wait-serial "shell? /> " 20
+line "frobnicate now"
+wait-serial "shell| frobnicate: unknown command (type \"help\" for the list)" 20
+wait-serial "shell? /> " 20
+line "echo \"no end"
+wait-serial "shell| syntax error: " 20
+wait-serial "shell? /> " 20
+line "mkdir"
+wait-serial "shell| mkdir: " 20
+wait-serial "shell? /> " 20
+
+# rm
+line "rm work/a/notes.txt"
+wait-serial "shell? /> " 20
+line "rm -r work"
+wait-serial "shell? /> " 20
+line "ls"
+wait-serial "shell|        716  readme.txt" 20
+wait-serial "shell? /> " 20
+
+# dmesg shows the boot log, including lines from the very beginning.
+line "dmesg"
+wait-serial "shell| [  OK  ] Initialized serial port (COM1, 115200 baud, 8N1)" 20
+wait-serial "shell| [  OK  ] Started desktop" 20
+wait-serial "shell? /> " 20
+sleep 300
+shot m4-shell-dmesg
+
+# clear
+line "clear"
+wait-serial "shell? /> " 20
+sleep 300
+shot m4-shell-clear
+
+# Things that have to be on the disk afterwards.
+line "mkdir kept"
+wait-serial "shell? /> " 20
+line "echo kept across the shutdown > kept/proof.txt"
+wait-serial "shell? /> " 20
+line "cat samples/numbers.txt > kept/copy.txt"
+wait-serial "shell? /> " 30
+line "dmesg > kept/boot.log"
+wait-serial "shell? /> " 30
+line "ls kept"
+wait-serial "shell|      55000  copy.txt" 20
+wait-serial "shell|         25  proof.txt" 20
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-exit 30
+
+expect-serial "Unmounted / (volume marked clean)"
+expect-serial "Powering off: entering ACPI sleep state S5"
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"
+host-ls "/kept"
+host-file "/kept/proof.txt" "kept across the shutdown"
+host-file "/kept/copy.txt" "line 1000: the quick brown fox jumps over the lazy dog"
+host-file "/kept/boot.log" "[  OK  ] Mounted FAT32 volume"
+host-missing "/work"

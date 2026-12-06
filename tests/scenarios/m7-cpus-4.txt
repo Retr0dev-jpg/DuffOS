@@ -1,0 +1,17 @@
+# Milestone 7: a machine with four processors. DuffOS uses the one it was
+# started on and leaves the others alone; the log must say so.
+option features test-mirror
+option no-reboot
+option qemu -smp 4
+wait-serial "shell? /> " 120
+wait-log "explorer| / [3 folders, 1 file] selected=docs top=0" 20
+expect-serial "[  OK  ] Parsed ACPI MADT (processors: 4,"
+expect-serial "[ INFO ] 4 processors present; DuffOS runs on the boot processor only"
+line "cat samples/hello.txt"
+wait-serial "shell| Hello from DuffOS!" 20
+wait-serial "shell? /> " 20
+line "reboot"
+wait-exit 60
+expect-serial "[ INFO ] Restarting: writing 0x0f to the ACPI reset register"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

@@ -1,0 +1,15 @@
+# Milestone 6: a task that runs out of stack hits the guard page below it,
+# and the report says so.
+option features test-mirror,crash-test
+wait-serial "shell? /> " 120
+wait-log "explorer| / [3 folders, 1 file] selected=docs top=0" 20
+line "crash stack"
+wait-serial "*** DuffOS kernel panic ***" 20
+wait-serial "Reason:   Double fault (#DF) - CPU exception 8, error code 0x0" 10
+wait-serial "The stack pointer ran into a guard page: kernel stack overflow." 10
+wait-serial "Task:     command prompt" 10
+wait-serial "The system is halted. Power the machine off or reset it." 10
+sleep 500
+shot m6-stack-overflow
+reject-serial "panic while handling a panic"
+quit

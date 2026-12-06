@@ -1,0 +1,15 @@
+//! x86_64 architecture support.
+//!
+//! This is the only place (together with the device drivers) where the kernel
+//! talks to the CPU directly. Each submodule keeps its `unsafe` code local and
+//! exposes safe functions to the rest of the kernel.
+
+pub mod apic;
+pub mod cpu;
+pub mod cpuinfo;
+pub mod gdt;
+pub mod interrupts;
+pub mod ioapic;
+pub mod pic;
+pub mod pit;
+pub mod port;

@@ -1,0 +1,13 @@
+# Milestone 6: where ACPI cannot turn the machine off, the UEFI firmware is
+# asked to. The test feature "crash-test" makes the kernel pass over ACPI.
+option features test-mirror,crash-test
+wait-serial "shell? /> " 120
+line "crash skip 1"
+wait-serial "shell| The next shutdown passes over 1 method(s)." 20
+line "shutdown"
+wait-serial "[  OK  ] Unmounted / (volume marked clean)" 30
+wait-serial "[ WARN ] ACPI power-off — passed over for a test" 20
+wait-serial "[ INFO ] Powering off: asking the UEFI firmware" 20
+wait-exit 30
+reject-serial "the machine is still running"
+reject-serial "kernel panic"

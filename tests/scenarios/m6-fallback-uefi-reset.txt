@@ -1,0 +1,14 @@
+# Milestone 6: the third way of restarting is the UEFI firmware.
+option features test-mirror,crash-test
+option no-reboot
+wait-serial "shell? /> " 120
+line "crash skip 2"
+wait-serial "shell| The next shutdown passes over 2 method(s)." 20
+line "reboot"
+wait-serial "[  OK  ] Unmounted / (volume marked clean)" 30
+wait-serial "[ WARN ] ACPI reset — passed over for a test" 20
+wait-serial "[ WARN ] Keyboard controller reset — passed over for a test" 20
+wait-serial "[ INFO ] Restarting: asking the UEFI firmware" 20
+wait-exit 30
+reject-serial "the machine is still running"
+reject-serial "kernel panic"

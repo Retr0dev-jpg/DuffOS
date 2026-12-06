@@ -1,0 +1,970 @@
+//! DuffOS kernel.
+//!
+//! The kernel is a single UEFI application. The firmware loads it as
+//! `\EFI\BOOT\BOOTX64.EFI`; `efi_main` runs the whole boot sequence, logging
+//! every step, and ends by starting the desktop.
+
+#![no_std]
+#![no_main]
+#![deny(unsafe_op_in_unsafe_fn)]
+
+extern crate alloc;
+
+mod acpi;
+mod arch;
+mod boot;
+mod drivers;
+mod explorer;
+mod fs;
+mod gui;
+mod input;
+mod klog;
+mod mm;
+mod panic;
+mod power;
+mod shell;
+mod sync;
+mod task;
+mod time;
+mod util;
+
+use alloc::boxed::Box;
+use alloc::format;
+use alloc::sync::Arc;
+use core::fmt::Write;
+
+use duffos_fs::FileSystem;
+use duffos_fs::block::{Partition, SECTOR_SIZE};
+use duffos_fs::fat32::Fat32;
+use duffos_fs::gpt::{self, GptError, GptPartition, Guid};
+use duffos_kcore::acpi::{AddressSpace, GenericAddress};
+
+use crate::arch::{apic, cpu, cpuinfo, gdt, interrupts, ioapic, pic};
+use crate::boot::{ImageInfo, RsdpLocation};
+use crate::drivers::ahci::{self, PortOutcome};
+use crate::drivers::{disk, framebuffer, pci, ps2, rtc, serial};
+use crate::gui::desktop::{self, Desktop};
+use crate::gui::terminal::{self, Terminal};
+use crate::gui::window::Window;
+use crate::gui::console;
+use crate::klog::{log_fail, log_info, log_ok, log_warn};
+use crate::mm::memmap::{PAGE_SIZE, PhysicalMemoryMap};
+use crate::mm::{heap, paging, phys};
+use crate::power::{Program, Running};
+use crate::time::Deadline;
+use crate::util::{FixedString, Mib};
+
+/// Kernel version, taken from the crate manifest.
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+#[uefi::entry]
+fn efi_main() -> uefi::Status {
+    kernel_main()
+}
+
+/// The boot sequence. Each step logs its real outcome once it has finished.
+fn kernel_main() -> ! {
+    let handoff = take_over_from_firmware();
+    set_up_cpu();
+    set_up_memory(&handoff);
+    set_up_platform(&handoff);
+    start_scheduler();
+    enumerate_pci();
+    start_storage_driver();
+    mount_root_file_system();
+    start_input();
+    let running = start_desktop();
+    if running.desktop.is_none() || running.programs.iter().all(|program| program.name != shell::NAME) {
+        // A clean shutdown is asked for at the command prompt. Without one
+        // the system keeps running, and the log says so instead of leaving
+        // the reader to wonder why nothing more happens.
+        log_warn!("Command prompt — not available; the computer has to be switched off or reset by hand");
+    }
+    serial::flush();
+
+    // The boot sequence is over. This task has nothing left to do until
+    // somebody asks for the system to be shut down.
+    let action = power::wait_for_request();
+    power::shut_down(action, running)
+}
+
+/// Stops the boot after a step has failed that the kernel cannot do without.
+fn boot_halt(missing: &str) -> ! {
+    log_fail!("Boot — cannot continue without {missing}; system halted");
+    serial::flush();
+    cpu::halt_forever()
+}
+
+/// What the firmware phase passes on to the rest of the boot sequence.
+struct Handoff {
+    image: Option<ImageInfo>,
+    rsdp: Option<RsdpLocation>,
+    memory_map: &'static PhysicalMemoryMap,
+}
+
+/// Collects everything that only UEFI boot services can provide, then leaves
+/// the firmware behind.
+fn take_over_from_firmware() -> Handoff {
+    // The serial port comes first so that everything after it reaches the host.
+    match serial::init() {
+        Ok(()) => log_ok!("Initialized serial port (COM1, 115200 baud, 8N1)"),
+        Err(error) => log_warn!("Serial port (COM1) — {error}; the log is not mirrored"),
+    }
+    log_info!("DuffOS {VERSION} (x86_64) is starting");
+
+    let firmware = boot::firmware_info();
+    log_ok!(
+        "Received control from UEFI firmware ({}, revision {:#x}, UEFI {}.{})",
+        firmware.vendor,
+        firmware.firmware_revision,
+        firmware.uefi_major,
+        firmware.uefi_minor
+    );
+    let image = boot::loaded_image();
+    match image {
+        Some(image) => log_info!("Kernel image loaded at {:#x} ({} KiB)", image.base, image.size / 1024),
+        None => log_warn!("Kernel image location — Loaded Image Protocol unavailable"),
+    }
+
+    match boot::init_graphics() {
+        Ok(report) => {
+            let fb = report.framebuffer;
+            framebuffer::register(fb);
+            if report.set_mode_failed {
+                log_warn!("Video mode selection — firmware rejected the preferred mode, keeping its own");
+            }
+            log_ok!(
+                "Configured GOP framebuffer ({}x{}, 32 bpp {}, {} modes offered{})",
+                fb.width,
+                fb.height,
+                fb.layout.name(),
+                report.mode_count,
+                if report.mode_changed { ", mode switched" } else { "" }
+            );
+            log_info!(
+                "Framebuffer at {:#x}, {} KiB, {} pixels per scan line",
+                fb.base,
+                fb.size / 1024,
+                fb.stride
+            );
+            let (columns, rows) = console::init(fb);
+            log_ok!("Started boot console on framebuffer ({columns}x{rows} characters)");
+        }
+        Err(error) => log_fail!("GOP framebuffer setup — {error}"),
+    }
+
+    // The ACPI root pointer is only reachable through a boot services table.
+    let rsdp = boot::find_rsdp();
+    match rsdp {
+        Some(rsdp) => log_ok!(
+            "Located ACPI root pointer at {:#x} (ACPI {})",
+            rsdp.address,
+            if rsdp.acpi2 { "2.0+" } else { "1.0" }
+        ),
+        None => log_warn!("ACPI root pointer — not present in the UEFI configuration table"),
+    }
+
+    // SAFETY: every boot-services object used above has been dropped.
+    let firmware_map = unsafe { boot::exit_boot_services() };
+    log_ok!("Exited UEFI boot services");
+
+    let memory_map = mm::memmap::init(&firmware_map);
+    // The buffer behind the firmware's map was allocated by boot services,
+    // which no longer exist; it must never be handed back to them.
+    core::mem::forget(firmware_map);
+    let Some(memory_map) = memory_map else {
+        log_fail!("Memory map — already initialized");
+        boot_halt("the memory map");
+    };
+    log_ok!(
+        "Parsed memory map from firmware ({} regions, {} RAM, {} usable)",
+        memory_map.reported_regions(),
+        Mib(memory_map.ram_bytes()),
+        Mib(memory_map.usable_bytes())
+    );
+    if memory_map.reported_regions() > memory_map.regions().len() {
+        log_warn!(
+            "Memory map — firmware reported {} regions, only {} are tracked",
+            memory_map.reported_regions(),
+            memory_map.regions().len()
+        );
+    }
+
+    Handoff {
+        image,
+        rsdp,
+        memory_map,
+    }
+}
+
+/// Identifies the CPU and gives it the kernel's own descriptor tables and
+/// exception handlers.
+fn set_up_cpu() {
+    let info = cpuinfo::detect();
+    log_ok!(
+        "Identified CPU ({}, family {} model {} stepping {})",
+        info.vendor,
+        info.family,
+        info.model,
+        info.stepping
+    );
+    log_info!("CPU model: {}", info.brand);
+    let mut features = FixedString::<160>::new();
+    for name in info.features.names() {
+        let _ = write!(features, "{}{name}", if features.is_empty() { "" } else { " " });
+    }
+    log_info!("CPU features: {features}");
+    if let Some(hypervisor) = &info.hypervisor {
+        log_info!("Running under a hypervisor ({hypervisor})");
+    }
+    if let Some(missing) = info.features.missing_requirement() {
+        log_fail!("CPU feature check — required feature '{missing}' is missing");
+        boot_halt("that CPU feature");
+    }
+
+    gdt::init();
+    if gdt::is_loaded() {
+        log_ok!(
+            "Loaded GDT and TSS (flat 64-bit segments, {} emergency stacks)",
+            gdt::EMERGENCY_STACK_COUNT
+        );
+    } else {
+        log_fail!("GDT and TSS — the CPU does not report the kernel's tables as loaded");
+        boot_halt("its own segment tables");
+    }
+
+    interrupts::init();
+    if interrupts::is_loaded() {
+        log_ok!("Loaded IDT (256 vectors)");
+    } else {
+        log_fail!("IDT — the CPU does not report the kernel's table as loaded");
+        boot_halt("its interrupt table");
+    }
+    if interrupts::self_test() {
+        log_ok!("Installed CPU exception handlers (breakpoint round trip verified)");
+    } else {
+        log_fail!("CPU exception handlers — the breakpoint test exception was not handled");
+        boot_halt("working exception handling");
+    }
+}
+
+/// Starts the memory manager: frame allocator, page tables and heap.
+fn set_up_memory(handoff: &Handoff) {
+    let map = handoff.memory_map;
+    log_info!(
+        "Physical memory: {} in {} regions, highest RAM address {:#x}",
+        Mib(map.ram_bytes()),
+        map.regions().len(),
+        map.highest_ram_address()
+    );
+
+    let kernel_image = handoff.image.and_then(|info| match mm::image::init(info) {
+        Ok(image) => {
+            log_ok!("Read kernel image headers ({} sections)", image.sections().len());
+            for section in image.sections() {
+                log_info!(
+                    "Kernel section {:<8} at {:#x} ({} KiB, {}{})",
+                    section.name(),
+                    section.start,
+                    section.size.div_ceil(1024),
+                    if section.writable { "writable" } else { "read-only" },
+                    if section.executable { ", executable" } else { "" }
+                );
+            }
+            Some(image)
+        }
+        Err(error) => {
+            log_warn!("Kernel image headers — {error}; the image stays writable and executable");
+            None
+        }
+    });
+
+    match phys::init(map) {
+        Ok(report) => log_ok!(
+            "Started physical memory manager ({} free in {} frames, {} KiB bitmap at {:#x})",
+            Mib(report.free_frames as u64 * PAGE_SIZE),
+            report.free_frames,
+            report.bitmap_bytes.div_ceil(1024),
+            report.bitmap_address
+        ),
+        Err(error) => {
+            log_fail!("Physical memory manager — {error}");
+            boot_halt("a frame allocator");
+        }
+    }
+
+    match paging::build(map, kernel_image, framebuffer::info()) {
+        Ok(report) => log_ok!(
+            "Built kernel page tables ({}-level, identity map of {} GiB, {} image sections protected)",
+            report.levels,
+            report.identity_limit >> 30,
+            report.protected_sections
+        ),
+        Err(error) => {
+            log_fail!("Kernel page tables — {error}");
+            boot_halt("its own page tables");
+        }
+    }
+    match paging::activate() {
+        Ok(state) => {
+            log_ok!(
+                "Switched to kernel page tables (root at {:#x}, write protection on, no-execute {})",
+                state.root,
+                if state.no_execute { "on" } else { "not supported by this CPU" }
+            );
+            if framebuffer::info().is_some() {
+                log_info!(
+                    "Framebuffer is mapped {}",
+                    if state.write_combining { "write-combining" } else { "with default caching (CPU has no PAT)" }
+                );
+            }
+        }
+        Err(error) => {
+            log_fail!("Switch to kernel page tables — {error}");
+            boot_halt("its own page tables");
+        }
+    }
+
+    match heap::init() {
+        Ok(bytes) => log_ok!("Initialized kernel heap ({} KiB at {:#x})", bytes / 1024, paging::HEAP_BASE),
+        Err(error) => {
+            log_fail!("Kernel heap — {error}");
+            boot_halt("a heap");
+        }
+    }
+    match heap::self_test() {
+        Ok(mapped) => log_ok!(
+            "Verified kernel heap (allocate, grow to {} KiB, release)",
+            mapped / 1024
+        ),
+        Err(reason) => {
+            log_fail!("Kernel heap self-test — {reason}");
+            boot_halt("a working heap");
+        }
+    }
+    let (free, tracked) = phys::frame_counts();
+    log_info!(
+        "Memory after kernel setup: {} free of {} managed",
+        Mib(free as u64 * PAGE_SIZE),
+        Mib(tracked as u64 * PAGE_SIZE)
+    );
+}
+
+/// Text for a register location found in an ACPI table.
+struct RegisterLocation(Option<GenericAddress>);
+
+impl core::fmt::Display for RegisterLocation {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self.0 {
+            None => f.write_str("absent"),
+            Some(register) => match register.space {
+                AddressSpace::Io => write!(f, "I/O port {:#x}", register.address),
+                AddressSpace::Memory => write!(f, "memory {:#x}", register.address),
+                AddressSpace::PciConfig => write!(f, "PCI configuration {:#x}", register.address),
+                AddressSpace::Other(space) => write!(f, "address space {space} at {:#x}", register.address),
+            },
+        }
+    }
+}
+
+/// Reads the ACPI tables and logs what they say.
+fn read_acpi_tables(rsdp: Option<RsdpLocation>) -> Option<&'static acpi::Acpi> {
+    let acpi = match acpi::init(rsdp?) {
+        Ok(acpi) => acpi,
+        Err(error) => {
+            log_fail!("ACPI tables — {error}");
+            return None;
+        }
+    };
+    log_ok!(
+        "Read ACPI root table ({}, OEM {}, {} tables)",
+        if acpi.uses_xsdt { "XSDT" } else { "RSDT" },
+        acpi.oem_id(),
+        acpi.table_count()
+    );
+    if acpi.unreadable_tables > 0 {
+        log_warn!("ACPI tables — {} entries of the root table are unreadable", acpi.unreadable_tables);
+    }
+    for table in acpi.tables().chain(acpi.dsdt.iter()) {
+        log_info!(
+            "ACPI table {} revision {} at {:#x} ({} bytes{})",
+            table.signature(),
+            table.revision,
+            table.address,
+            table.bytes().len(),
+            if table.checksum_ok { "" } else { ", wrong checksum" }
+        );
+    }
+
+    match &acpi.madt {
+        Some(madt) => log_ok!(
+            "Parsed ACPI MADT (processors: {}, I/O APICs: {}, interrupt overrides: {}, legacy PICs: {})",
+            madt.enabled_cpus,
+            madt.io_apics().len(),
+            madt.overrides().len(),
+            if madt.has_legacy_pics { "present" } else { "absent" }
+        ),
+        None => log_fail!("ACPI MADT — table not found; device interrupts cannot be routed"),
+    }
+    match &acpi.fadt {
+        Some(fadt) => {
+            log_ok!(
+                "Parsed ACPI FADT (revision {}, PM1a control: {}, reset register: {})",
+                fadt.revision,
+                RegisterLocation(fadt.pm1a_control),
+                RegisterLocation(fadt.reset_register)
+            );
+            match acpi.soft_off {
+                Some(sleep) => log_ok!(
+                    "Found ACPI soft-off state S5 (sleep type {} / {})",
+                    sleep.a,
+                    sleep.b
+                ),
+                None => log_warn!("ACPI soft-off state S5 — not found; power-off will go through UEFI"),
+            }
+        }
+        None => log_warn!("ACPI FADT — table not found; power-off and reboot will go through UEFI"),
+    }
+    Some(acpi)
+}
+
+/// Brings up the interrupt controllers and the system timer, then unmasks
+/// interrupts.
+fn set_up_platform(handoff: &Handoff) {
+    let acpi = read_acpi_tables(handoff.rsdp);
+    let madt = acpi.and_then(|acpi| acpi.madt.as_ref());
+    let fadt = acpi.and_then(|acpi| acpi.fadt.as_ref());
+
+    if pic::remap_and_mask(interrupts::IRQ_BASE_VECTOR) {
+        log_ok!("Masked legacy PICs (8259, remapped to vectors 0x20-0x2f)");
+    } else {
+        log_warn!("Legacy PICs (8259) — mask registers did not read back as written");
+    }
+
+    match apic::init() {
+        Ok(report) => log_ok!(
+            "Enabled local APIC (ID {}, version {:#x}, {})",
+            report.id,
+            report.version,
+            if report.x2apic { "x2APIC mode" } else { "xAPIC mode" }
+        ),
+        Err(error) => {
+            log_fail!("Local APIC — {error}");
+            boot_halt("a local APIC");
+        }
+    }
+    if let Some(madt) = madt {
+        if madt.enabled_cpus > 1 {
+            log_info!("{} processors present; DuffOS runs on the boot processor only", madt.enabled_cpus);
+        }
+        for entry in madt.io_apics() {
+            match ioapic::register(entry) {
+                Ok(report) => log_ok!(
+                    "Initialized I/O APIC {} (version {:#x}, {} lines from GSI {}, all masked)",
+                    report.id,
+                    report.version,
+                    report.lines,
+                    report.gsi_base
+                ),
+                Err(error) => log_fail!("I/O APIC at {:#x} — {error}", entry.address),
+            }
+        }
+        ioapic::set_overrides(madt.overrides());
+        for entry in madt.overrides() {
+            log_info!(
+                "ISA IRQ {} is wired to GSI {} ({}, {})",
+                entry.source,
+                entry.gsi,
+                if entry.level_triggered() { "level" } else { "edge" },
+                if entry.active_low() { "active low" } else { "active high" }
+            );
+        }
+    }
+
+    let calibration = match time::calibrate(fadt) {
+        Ok(calibration) => calibration,
+        Err(error) => {
+            log_fail!("Timer calibration — {error}");
+            boot_halt("a calibrated timer");
+        }
+    };
+    if let Some(clock) = calibration.rejected {
+        log_warn!("{clock} — it gave no usable time measurement; the {} is used instead", calibration.reference);
+    }
+    log_ok!(
+        "Calibrated local APIC timer against {} ({} kHz after divider {})",
+        calibration.reference,
+        calibration.apic_timer_hz / 1000,
+        apic::TIMER_DIVISOR
+    );
+    log_ok!("Calibrated time-stamp counter ({} MHz)", calibration.tsc_hz / 1_000_000);
+
+    time::start(&calibration);
+    log_ok!("Started system timer ({} Hz, local APIC periodic mode)", time::TICK_HZ);
+
+    // SAFETY: the IDT is loaded, every vector has a gate, the interrupt
+    // controllers are initialized and all device lines are masked.
+    unsafe { cpu::enable_interrupts() };
+    log_ok!("Enabled interrupts");
+    let wanted = 3;
+    let timeout_ms = 500;
+    let seen = time::wait_for_ticks(wanted, timeout_ms);
+    if seen >= wanted {
+        log_ok!("Verified timer interrupts ({seen} ticks arrived, {} ms each)", time::MS_PER_TICK);
+    } else {
+        log_fail!("Timer interrupts — only {seen} ticks arrived within {timeout_ms} ms");
+        boot_halt("a system timer");
+    }
+
+    match rtc::init(fadt.map_or(0, |fadt| fadt.century_register)) {
+        Ok(now) => log_ok!("Read real-time clock ({now})"),
+        Err(error) => log_warn!("Real-time clock — {error}; file time stamps will be wrong"),
+    }
+}
+
+/// Starts multitasking. From here on the boot sequence is one task among
+/// several.
+fn start_scheduler() {
+    if let Err(error) = task::init() {
+        log_fail!("Scheduler — {error}");
+        boot_halt("a scheduler");
+    }
+    log_ok!(
+        "Started scheduler (round robin, {} ms time slice, up to {} tasks)",
+        time::MS_PER_TICK,
+        task::MAX_TASKS
+    );
+    match task::self_test() {
+        Ok(result) => log_ok!(
+            "Verified task switching ({} switches in {} ms; the timer preempts a busy task)",
+            result.switches,
+            result.elapsed_ms
+        ),
+        Err(error) => {
+            log_fail!("Task switching — {error}");
+            boot_halt("working task switches");
+        }
+    }
+}
+
+/// Finds the devices on the PCI bus.
+fn enumerate_pci() {
+    let devices = match pci::enumerate() {
+        Ok(devices) => devices,
+        Err(error) => {
+            log_fail!("PCI enumeration — {error}");
+            return;
+        }
+    };
+    let mut buses = 0;
+    let mut last_bus = None;
+    for device in devices {
+        if last_bus != Some(device.location.bus) {
+            last_bus = Some(device.location.bus);
+            buses += 1;
+        }
+    }
+    log_ok!(
+        "Enumerated PCI devices ({} on {buses} {})",
+        devices.len(),
+        if buses == 1 { "bus" } else { "buses" }
+    );
+    for device in devices {
+        let mut behind = FixedString::<16>::new();
+        if let Some(bus) = device.secondary_bus {
+            let _ = write!(behind, " to bus {bus:02x}");
+        }
+        log_info!(
+            "PCI {}: {}{behind} [{:04x}:{:04x}, revision {}]",
+            device.location,
+            device.class_name(),
+            device.vendor_id,
+            device.device_id,
+            device.revision
+        );
+    }
+}
+
+/// Starts the storage driver: takes over the AHCI controllers and registers
+/// the disks behind them.
+fn start_storage_driver() {
+    let mut controllers = 0;
+    let mut disks = 0;
+    for device in pci::devices().iter().filter(|device| device.is_ahci()) {
+        controllers += 1;
+        let host = match ahci::init(device) {
+            Ok(host) => host,
+            Err(error) => {
+                log_fail!("AHCI controller at {} — {error}", device.location);
+                continue;
+            }
+        };
+        log_ok!(
+            "Initialized AHCI controller at {} (AHCI {}, {} ports, {} command slots, {}-bit addresses{})",
+            device.location,
+            host.version,
+            host.port_count,
+            host.command_slots,
+            if host.wide_addresses { 64 } else { 32 },
+            if host.taken_from_firmware { ", taken over from the firmware" } else { "" }
+        );
+        let mut empty = 0;
+        for (port, outcome) in host.ports {
+            match outcome {
+                PortOutcome::Empty => empty += 1,
+                PortOutcome::Other(kind) => log_info!("AHCI port {port}: {kind}, not used"),
+                PortOutcome::Failed(error) => log_fail!("AHCI port {port} — {error}"),
+                PortOutcome::Disk(found) => {
+                    let identity = *found.identity();
+                    let name = format!("{} on AHCI port {port}", identity.model);
+                    let number = disk::register(name, Box::new(found));
+                    disks += 1;
+                    log_ok!(
+                        "Detected SATA disk on AHCI port {port} as disk {number} ({}, {}, {} sectors)",
+                        identity.model,
+                        Mib(identity.sectors * SECTOR_SIZE as u64),
+                        identity.sectors
+                    );
+                    log_info!(
+                        "Disk {number}: serial number {}, firmware {}, write cache {}",
+                        identity.serial,
+                        identity.firmware,
+                        if identity.write_cache_enabled { "on" } else { "off" }
+                    );
+                }
+            }
+        }
+        if empty > 0 {
+            log_info!("AHCI controller at {}: {empty} ports without a device", device.location);
+        }
+    }
+    match (controllers, disks) {
+        (0, _) => log_fail!("Storage driver — no AHCI controller found; the disk must be attached to a SATA controller"),
+        (_, 0) => log_fail!("Storage driver — no SATA disk found"),
+        _ => log_ok!("Started storage driver (AHCI, {disks} {})", if disks == 1 { "disk" } else { "disks" }),
+    }
+}
+
+/// GPT name of the partition that holds the root file system. The image
+/// builder (`xtask`) gives the partition this name.
+const ROOT_PARTITION_NAME: &str = "DuffOS";
+
+/// Reads the partition table of every disk and returns the disk number and
+/// the table entry of the root partition.
+fn find_root_partition() -> Option<(usize, GptPartition)> {
+    let mut root = None;
+    for number in 0..disk::count() {
+        let Some(mut device) = disk::open(number) else {
+            continue;
+        };
+        let table = match gpt::read(&mut device) {
+            Ok(table) => table,
+            Err(GptError::NoTable) => {
+                log_info!("Disk {number} has no GUID partition table and is not used");
+                continue;
+            }
+            Err(error) => {
+                log_fail!("Partition table of disk {number} — {error}");
+                continue;
+            }
+        };
+        if table.from_backup {
+            log_warn!("Partition table of disk {number} — the primary copy is damaged; using the backup copy");
+        }
+        log_ok!(
+            "Read partition table of disk {number} (GPT, {} {})",
+            table.partitions.len(),
+            if table.partitions.len() == 1 { "partition" } else { "partitions" }
+        );
+        for partition in table.partitions {
+            log_info!(
+                "Disk {number} partition {}: {} \"{}\", {}, first sector {}",
+                partition.number,
+                partition.type_name(),
+                partition.name,
+                Mib(partition.sectors() * SECTOR_SIZE as u64),
+                partition.first_lba
+            );
+            if root.is_none() && partition.type_guid == Guid::BASIC_DATA && partition.name == ROOT_PARTITION_NAME {
+                root = Some((number, partition));
+            }
+        }
+    }
+    root
+}
+
+/// Mounts the root file system and starts the file system service.
+fn mount_root_file_system() {
+    let Some((number, partition)) = find_root_partition() else {
+        log_fail!("Root file system — no basic data partition named \"{ROOT_PARTITION_NAME}\" found");
+        return;
+    };
+    let device =
+        disk::open(number).and_then(|disk| Partition::new(disk, partition.first_lba, partition.sectors()).ok());
+    let Some(device) = device else {
+        log_fail!("Root file system — partition {} of disk {number} cannot be opened", partition.number);
+        return;
+    };
+    let mut volume = match Fat32::mount(device, fs::clock) {
+        Ok(volume) => volume,
+        Err(error) => {
+            log_fail!("Root file system (disk {number}, partition {}) — {error}", partition.number);
+            return;
+        }
+    };
+
+    if volume.was_dirty() {
+        log_warn!("Root file system — it was not unmounted cleanly; checking it");
+        match volume.check() {
+            Ok(report) => match report.damage {
+                None => log_ok!(
+                    "Checked root file system ({} files, {} folders; freed {} lost clusters, cleared {} stray name entries, repaired {} FAT sectors)",
+                    report.files,
+                    report.folders,
+                    report.reclaimed_clusters,
+                    report.orphaned_slots,
+                    report.mirrored_sectors
+                ),
+                Some(damage) => log_warn!(
+                    "Root file system check — {damage}; nothing was repaired and the volume stays marked for checking"
+                ),
+            },
+            Err(error) => log_fail!("Root file system check — {error}"),
+        }
+    }
+    match volume.info() {
+        Ok(info) => log_ok!(
+            "Mounted FAT32 volume \"{}\" as / (disk {number}, partition {}; {} total, {} free, {}-byte clusters)",
+            info.label,
+            partition.number,
+            Mib(info.total_bytes),
+            Mib(info.free_bytes),
+            info.cluster_bytes
+        ),
+        Err(error) => log_warn!("Root file system — mounted, but its free space is unknown ({error})"),
+    }
+
+    if !fs::set_root(volume) {
+        log_fail!("File system service — a root file system is already mounted");
+        return;
+    }
+    match fs::list("/") {
+        Ok(entries) => log_ok!("Started file system service (/ has {} entries)", entries.len()),
+        Err(error) => log_fail!("File system service — cannot list /: {error}"),
+    }
+}
+
+/// Starts the keyboard and mouse drivers and the input subsystem that
+/// collects what they report.
+fn start_input() {
+    let fadt = acpi::get().and_then(|acpi| acpi.fadt.as_ref());
+    if fadt.and_then(|fadt| fadt.has_8042) == Some(false) {
+        log_info!("ACPI reports no PS/2 controller; looking for one anyway");
+    }
+    let mut keyboard_runs = false;
+    let mut mouse_runs = false;
+    match ps2::init_controller() {
+        Ok(controller) => {
+            log_ok!(
+                "Initialized PS/2 controller ({}, self-test passed)",
+                if controller.two_ports { "two ports" } else { "one port" }
+            );
+            let keyboard = match ps2::setup_keyboard(&controller) {
+                Ok(()) => true,
+                Err(error) => {
+                    log_fail!("PS/2 keyboard — {error}");
+                    false
+                }
+            };
+            let mouse = match ps2::setup_mouse(&controller) {
+                Ok(info) => Some(info),
+                Err(error) => {
+                    log_fail!("PS/2 mouse — {error}");
+                    None
+                }
+            };
+            let started = ps2::start(keyboard, mouse);
+            match started.keyboard {
+                Some(Ok(line)) => {
+                    keyboard_runs = true;
+                    log_ok!("Started PS/2 keyboard driver (scan code set 2, US layout, IRQ 1 on interrupt line {line})");
+                }
+                Some(Err(error)) => log_fail!("PS/2 keyboard — {error}"),
+                None => {}
+            }
+            match (started.mouse, mouse) {
+                (Some(Ok(line)), Some(info)) => {
+                    mouse_runs = true;
+                    log_ok!(
+                        "Started PS/2 mouse driver ({}, IRQ 12 on interrupt line {line})",
+                        if info.has_wheel { "with wheel" } else { "without wheel" }
+                    );
+                }
+                (Some(Err(error)), _) => log_fail!("PS/2 mouse — {error}"),
+                _ => {}
+            }
+        }
+        Err(error) => log_fail!("PS/2 controller — {error}"),
+    }
+
+    input::start();
+    log_ok!(
+        "Started input subsystem (keyboard: {}, mouse: {}, queue for {} events)",
+        if keyboard_runs { "yes" } else { "no" },
+        if mouse_runs { "yes" } else { "no" },
+        input::CAPACITY
+    );
+    if !keyboard_runs {
+        log_warn!("Input — there is no keyboard; the command prompt cannot be typed into");
+    }
+}
+
+/// Distance between the edges of the screen and the windows as they are
+/// first placed, and between the windows.
+const WINDOW_MARGIN: usize = 24;
+/// Size of the command prompt's text grid, if the screen has room for it.
+const PROMPT_COLUMNS: usize = 80;
+const PROMPT_ROWS: usize = 25;
+/// Size of the file explorer's list, if the screen has room for it: the
+/// length of the names that fit and the number of entries.
+const EXPLORER_NAME_COLUMNS: usize = 34;
+const EXPLORER_ROWS: usize = 18;
+/// On a screen that is too narrow for the two windows side by side, they
+/// overlap and are at least this many pixels apart in both directions.
+const OVERLAP_STEP: usize = 2 * WINDOW_MARGIN;
+/// How long the desktop may take to put its first picture on the screen.
+const DESKTOP_START_TIMEOUT_MS: u64 = 3000;
+
+/// Creates a window and starts the task of the program that runs in it.
+/// Failures are logged under the program's name.
+fn start_program(
+    name: &'static str,
+    title: &'static str,
+    (width, height): (usize, usize),
+    background: framebuffer::Color,
+    run: fn(Arc<Window>),
+) -> Option<Program> {
+    let Some(window) = Window::new(title, width, height, background.to_native()) else {
+        log_fail!("Starting {name} — not enough memory for its window");
+        return None;
+    };
+    let program_window = window.clone();
+    match task::spawn(name, move || run(program_window)) {
+        Ok(task) => Some(Program { name, task, window }),
+        Err(error) => {
+            log_fail!("Starting {name} — {error}");
+            None
+        }
+    }
+}
+
+/// Starts the two programs and the desktop that shows their windows.
+fn start_desktop() -> Running {
+    let mut running = Running::default();
+    let Some(fb) = framebuffer::info() else {
+        log_fail!("Desktop — there is no framebuffer to draw on");
+        return running;
+    };
+    let Some(mut desktop) = Desktop::new(fb) else {
+        log_fail!(
+            "Desktop — not enough memory for a copy of the screen ({} KiB)",
+            fb.width * fb.height * 4 / 1024
+        );
+        return running;
+    };
+
+    // Side by side, with the margin around each, if the screen is wide
+    // enough for both windows at their full size. Otherwise they overlap:
+    // the explorer in the top-left corner and the command prompt in the
+    // bottom-right one, both small enough to leave a step between them, so
+    // that the title bar of the window behind shows.
+    let (frame_width, frame_height) = desktop::frame_size(0, 0);
+    let prompt_wanted = Terminal::client_size(PROMPT_COLUMNS, PROMPT_ROWS);
+    let explorer_wanted = explorer::client_size(EXPLORER_NAME_COLUMNS, EXPLORER_ROWS);
+    let side_by_side =
+        3 * WINDOW_MARGIN + 2 * frame_width + prompt_wanted.0 + explorer_wanted.0 <= fb.width;
+    let step = if side_by_side { 0 } else { OVERLAP_STEP };
+    // The largest client area a window can have.
+    let room = (
+        fb.width.saturating_sub(2 * WINDOW_MARGIN + frame_width + step),
+        fb.height.saturating_sub(2 * WINDOW_MARGIN + frame_height + step),
+    );
+
+    let (columns, rows) = Terminal::grid_size(room.0, room.1);
+    let (columns, rows) = (columns.min(PROMPT_COLUMNS), rows.min(PROMPT_ROWS));
+    let prompt_size = Terminal::client_size(columns, rows);
+    let prompt = start_program(shell::NAME, shell::TITLE, prompt_size, terminal::BACKGROUND, shell::run);
+    if prompt.is_some() {
+        log_ok!("Started command prompt ({columns}x{rows} characters)");
+    }
+
+    // The explorer is as high as the command prompt, so that the two line
+    // up.
+    let explorer_size = (
+        explorer_wanted.0.min(room.0),
+        explorer_wanted.1.max(prompt_size.1).min(room.1),
+    );
+    let explorer =
+        start_program(explorer::NAME, explorer::TITLE, explorer_size, explorer::BACKGROUND, explorer::run);
+    if explorer.is_some() {
+        log_ok!(
+            "Started file explorer (list of {} rows)",
+            explorer::list_rows(explorer_size.1)
+        );
+    }
+
+    let prompt_frame = desktop::frame_size(prompt_size.0, prompt_size.1);
+    let (prompt_position, explorer_position) = if side_by_side {
+        (
+            (WINDOW_MARGIN, WINDOW_MARGIN),
+            (2 * WINDOW_MARGIN + prompt_frame.0, WINDOW_MARGIN),
+        )
+    } else {
+        (
+            (
+                fb.width.saturating_sub(WINDOW_MARGIN + prompt_frame.0),
+                fb.height.saturating_sub(WINDOW_MARGIN + prompt_frame.1),
+            ),
+            (WINDOW_MARGIN, WINDOW_MARGIN),
+        )
+    };
+    // The window that is added last is in front and has the keyboard: the
+    // command prompt, so that typing works from the start.
+    if let Some(program) = explorer {
+        desktop.add_window(program.window.clone(), explorer_position.0 as i32, explorer_position.1 as i32);
+        running.programs.push(program);
+    }
+    if let Some(program) = prompt {
+        desktop.add_window(program.window.clone(), prompt_position.0 as i32, prompt_position.1 as i32);
+        running.programs.push(program);
+    }
+
+    let windows = desktop.window_count();
+    // The log must be off the screen before the desktop draws on it. From
+    // here on the log goes to the serial port and to `dmesg` only.
+    console::release_screen();
+    match task::spawn("desktop", move || desktop.run()) {
+        Ok(task) => {
+            running.desktop = Some(task);
+            let deadline = Deadline::after_ms(DESKTOP_START_TIMEOUT_MS);
+            while !desktop::is_showing() && !deadline.expired() {
+                task::sleep_ms(time::MS_PER_TICK);
+            }
+            if desktop::is_showing() {
+                log_ok!(
+                    "Started desktop ({}x{}, {windows} {})",
+                    fb.width,
+                    fb.height,
+                    if windows == 1 { "window" } else { "windows" }
+                );
+            } else {
+                log_fail!("Desktop — nothing was drawn within {DESKTOP_START_TIMEOUT_MS} ms");
+            }
+        }
+        Err(error) => {
+            console::take_screen();
+            log_fail!("Desktop — {error}");
+        }
+    }
+    running
+}

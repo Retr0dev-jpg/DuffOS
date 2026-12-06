@@ -1,0 +1,461 @@
+//! Shutting the system down: turning the computer off or restarting it.
+//!
+//! A program asks for it with [`request`]. The kernel's own task, which has
+//! nothing else to do once the boot sequence is over, waits for that in
+//! [`wait_for_request`] and then runs [`shut_down`]. That undoes the boot
+//! sequence step by step, logging every step like the boot sequence does,
+//! and finally tells the hardware to power off or to reset.
+//!
+//! Powering off is done through ACPI (sleep state S5) and restarting through
+//! the reset register that ACPI describes. Both have fallbacks for machines
+//! where that does not work; each attempt is logged before it is made,
+//! because a successful one leaves nobody to log it afterwards.
+
+use alloc::sync::Arc;
+use alloc::vec::Vec;
+use core::sync::atomic::{AtomicU8, Ordering};
+
+use duffos_fs::FileSystem;
+use duffos_kcore::acpi::{Fadt, SleepType};
+
+use crate::acpi::{self, registers};
+use crate::arch::{apic, cpu, interrupts, ioapic, port};
+use crate::boot::{self, FirmwareReset};
+use crate::drivers::{disk, ps2, serial};
+use crate::gui::window::{Window, WindowEvent};
+use crate::gui::{console, desktop};
+use crate::klog::{log_fail, log_info, log_ok, log_warn};
+use crate::task::{self, TaskId};
+use crate::time::{self, Deadline};
+use crate::{fs, input};
+
+/// How long a program may take to end after it was told to.
+const PROGRAM_STOP_TIMEOUT_MS: u64 = 10_000;
+/// How long the desktop may take to end.
+const DESKTOP_STOP_TIMEOUT_MS: u64 = 3_000;
+/// How long the shutdown waits for a file system or disk request that is
+/// still under way.
+const BUSY_TIMEOUT_MS: u64 = 5_000;
+/// How long the firmware may take to switch the machine to ACPI mode.
+const ACPI_ENABLE_TIMEOUT_MS: u64 = 3_000;
+/// How long the machine is given to turn itself off or to reset before the
+/// attempt counts as failed.
+const EFFECT_TIMEOUT_US: u64 = 2_000_000;
+
+/// PM1 control register: the firmware has handed power management to the
+/// operating system.
+const PM1_SCI_ENABLE: u16 = 1 << 0;
+/// PM1 control register: the three-bit field that selects the sleep state.
+const PM1_SLEEP_TYPE_SHIFT: u16 = 10;
+const PM1_SLEEP_TYPE_MASK: u16 = 0b111 << PM1_SLEEP_TYPE_SHIFT;
+/// PM1 control register: enter the selected sleep state now.
+const PM1_SLEEP_ENABLE: u16 = 1 << 13;
+
+/// Test builds only: ways to reach the code that otherwise only runs on
+/// machines where the usual way of powering off or restarting fails.
+#[cfg(feature = "crash-test")]
+pub mod test_hooks {
+    use core::sync::atomic::{AtomicU8, Ordering};
+
+    use super::PM1_SCI_ENABLE;
+    use crate::acpi::{self, registers};
+    use crate::klog::log_warn;
+
+    /// How many ways of powering off or restarting are still to be passed
+    /// over.
+    static METHODS_TO_SKIP: AtomicU8 = AtomicU8::new(0);
+
+    /// Makes the next shutdown pass over the first `count` ways of
+    /// powering off or restarting, as if they did not exist.
+    pub fn skip_methods(count: u8) {
+        METHODS_TO_SKIP.store(count, Ordering::Relaxed);
+    }
+
+    /// Whether `method` is to be passed over; logs it if so.
+    pub fn passed_over(method: &str) -> bool {
+        let left = METHODS_TO_SKIP.load(Ordering::Relaxed);
+        if left == 0 {
+            return false;
+        }
+        METHODS_TO_SKIP.store(left - 1, Ordering::Relaxed);
+        log_warn!("{method} — passed over for a test");
+        true
+    }
+
+    /// Puts the machine back into the state some firmware leaves it in:
+    /// power management not handed over to the operating system. This
+    /// works where the hardware lets the bit be written, as QEMU does.
+    /// Returns whether it did.
+    pub fn leave_acpi_mode() -> bool {
+        let control = acpi::get()
+            .and_then(|acpi| acpi.fadt.as_ref())
+            .and_then(|fadt| fadt.pm1a_control.as_ref());
+        let Some(control) = control else {
+            return false;
+        };
+        let Some(value) = registers::read16(control) else {
+            return false;
+        };
+        registers::write16(control, value & !PM1_SCI_ENABLE)
+            && registers::read16(control).is_some_and(|value| value & PM1_SCI_ENABLE == 0)
+    }
+}
+
+/// Whether a way of powering off or restarting is to be passed over. Never,
+/// except in test builds.
+#[cfg(feature = "crash-test")]
+use test_hooks::passed_over;
+#[cfg(not(feature = "crash-test"))]
+fn passed_over(_method: &str) -> bool {
+    false
+}
+
+/// What a shutdown ends with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Action {
+    /// Turn the computer off.
+    PowerOff,
+    /// Restart the computer.
+    Reboot,
+}
+
+const REQUEST_NONE: u8 = 0;
+const REQUEST_POWER_OFF: u8 = 1;
+const REQUEST_REBOOT: u8 = 2;
+
+/// The shutdown that was asked for, as one of the `REQUEST_` values.
+static REQUEST: AtomicU8 = AtomicU8::new(REQUEST_NONE);
+
+/// Asks for the system to be shut down. Only the first request counts;
+/// returns whether this was the first one.
+pub fn request(action: Action) -> bool {
+    let value = match action {
+        Action::PowerOff => REQUEST_POWER_OFF,
+        Action::Reboot => REQUEST_REBOOT,
+    };
+    let first = REQUEST
+        .compare_exchange(REQUEST_NONE, value, Ordering::AcqRel, Ordering::Acquire)
+        .is_ok();
+    task::wake(TaskId::KERNEL);
+    first
+}
+
+/// Waits until a shutdown is asked for. For the kernel's own task only:
+/// that is the one [`request`] wakes.
+pub fn wait_for_request() -> Action {
+    loop {
+        match REQUEST.load(Ordering::Acquire) {
+            REQUEST_POWER_OFF => return Action::PowerOff,
+            REQUEST_REBOOT => return Action::Reboot,
+            _ => task::wait(),
+        }
+    }
+}
+
+/// A running program: a task with a window.
+pub struct Program {
+    /// What the log calls the program.
+    pub name: &'static str,
+    pub task: TaskId,
+    pub window: Arc<Window>,
+}
+
+/// What the boot sequence has started and the shutdown sequence has to stop.
+#[derive(Default)]
+pub struct Running {
+    /// The programs, in the order in which they were started.
+    pub programs: Vec<Program>,
+    /// The task of the desktop, if it runs.
+    pub desktop: Option<TaskId>,
+}
+
+/// Shuts the system down and turns the computer off or restarts it.
+pub fn shut_down(action: Action, running: Running) -> ! {
+    log_info!(
+        "{} requested; shutting down",
+        match action {
+            Action::PowerOff => "Power-off",
+            Action::Reboot => "Restart",
+        }
+    );
+    stop_programs(&running);
+    stop_input();
+    stop_storage(action);
+    stop_interrupts();
+    serial::flush();
+    match action {
+        Action::PowerOff => power_off(),
+        Action::Reboot => reboot(),
+    }
+}
+
+/// Ends the programs and the desktop and gives the screen back to the log.
+fn stop_programs(running: &Running) {
+    for program in running.programs.iter().rev() {
+        program.window.send(WindowEvent::Close);
+        if task::join(program.task, PROGRAM_STOP_TIMEOUT_MS) {
+            log_ok!("Stopped {}", program.name);
+        } else {
+            log_fail!(
+                "Stopping {} — it is still busy after {} seconds",
+                program.name,
+                PROGRAM_STOP_TIMEOUT_MS / 1000
+            );
+        }
+    }
+    if let Some(desktop_task) = running.desktop {
+        desktop::request_stop();
+        if task::join(desktop_task, DESKTOP_STOP_TIMEOUT_MS) {
+            log_ok!("Stopped desktop");
+        } else {
+            log_fail!(
+                "Stopping desktop — it is still busy after {} seconds",
+                DESKTOP_STOP_TIMEOUT_MS / 1000
+            );
+        }
+    }
+    // From here on the log is on the screen again, including the lines
+    // above, which the console takes from the log buffer.
+    if console::take_screen() {
+        log_ok!("Returned the screen to the system console");
+    }
+}
+
+/// Stops the input subsystem and the keyboard and mouse drivers.
+fn stop_input() {
+    let dropped = input::stop();
+    if dropped == 0 {
+        log_ok!("Stopped input subsystem");
+    } else {
+        log_ok!("Stopped input subsystem ({dropped} events were lost to a full queue while it ran)");
+    }
+    let Some(stopped) = ps2::stop() else {
+        return;
+    };
+    if stopped.keyboard {
+        log_ok!("Stopped PS/2 keyboard driver");
+    }
+    if stopped.mouse {
+        log_ok!("Stopped PS/2 mouse driver");
+    }
+    if stopped.controller_quiet {
+        log_ok!("Turned off the interrupts of the PS/2 controller");
+    } else {
+        log_warn!("PS/2 controller — it did not take its new configuration; its interrupt lines are masked instead");
+    }
+}
+
+/// Unmounts the file system and stops the disks.
+fn stop_storage(action: Action) {
+    match fs::take_root(BUSY_TIMEOUT_MS) {
+        Err(fs::StillInUse) => {
+            log_fail!("Unmounting / — a program that did not stop is still using the file system");
+        }
+        Ok(None) => log_info!("No file system is mounted"),
+        Ok(Some(mut volume)) => {
+            log_ok!("Stopped file system service");
+            match volume.sync() {
+                Ok(()) => log_ok!("Wrote cached file system data of / to its disk"),
+                Err(error) => log_fail!("Writing cached file system data of / — {error}"),
+            }
+            match volume.unmount() {
+                Ok(()) if volume.is_marked_dirty() => {
+                    log_warn!("Unmounted / — the volume stays marked for checking");
+                }
+                Ok(()) => log_ok!("Unmounted / (volume marked clean)"),
+                Err(error) => log_fail!("Unmounting / — {error}"),
+            }
+        }
+    }
+
+    let power_off = action == Action::PowerOff;
+    let mut disks = 0;
+    let stopped = disk::stop_all(power_off, BUSY_TIMEOUT_MS, |number, name, failures, result| {
+        disks += 1;
+        match result {
+            Ok(()) => log_ok!(
+                "Stopped disk {number} ({name}; write cache flushed{})",
+                if power_off { ", put on standby" } else { "" }
+            ),
+            Err(error) => log_fail!("Stopping disk {number} ({name}) — {error}"),
+        }
+        if failures != 0 {
+            log_warn!(
+                "Disk {number} — {failures} of its requests failed while the system ran",
+            );
+        }
+    });
+    match (stopped, disks) {
+        (false, _) => log_fail!("Stopping storage driver — a task that did not stop is still using a disk"),
+        (true, 0) => log_info!("No disk is in use"),
+        (true, _) => log_ok!("Stopped storage driver ({disks} {})", if disks == 1 { "disk" } else { "disks" }),
+    }
+}
+
+/// Stops the timer and masks every interrupt. Nothing but this task runs
+/// afterwards.
+fn stop_interrupts() {
+    // With interrupts masked the timer can no longer take the CPU away
+    // from this task, and this task does not give it up any more.
+    cpu::disable_interrupts();
+    log_ok!("Stopped scheduler ({} task switches since boot)", task::switch_count());
+    time::stop();
+    log_ok!("Stopped system timer after {} ms of uptime", time::uptime_ms());
+    let lines = ioapic::mask_all();
+    log_ok!("Masked all interrupt lines ({lines} I/O APIC inputs)");
+
+    // Things that should not have happened while the system ran.
+    let (unhandled, spurious) = (interrupts::unhandled_count(), interrupts::spurious_count());
+    if unhandled != 0 || spurious != 0 {
+        log_warn!("Interrupts — {unhandled} arrived that no driver was waiting for, {spurious} were spurious");
+    }
+    let (errors, last_status) = apic::error_statistics();
+    if errors != 0 {
+        log_warn!("Local APIC — it reported {errors} errors (status of the last one: {last_status:#x})");
+    }
+}
+
+/// The machine is still running although it was told not to: says so and
+/// stops the CPU.
+fn give_up(what: &str) -> ! {
+    log_warn!("{what} — not possible on this machine; it has to be done by hand. System halted");
+    serial::flush();
+    cpu::halt_forever()
+}
+
+/// Gives the machine time to carry out what it was just told.
+fn wait_for_effect() {
+    serial::flush();
+    time::delay_us(EFFECT_TIMEOUT_US);
+}
+
+/// Makes sure the firmware has handed power management over to the
+/// operating system, which is the condition for the sleep registers to work.
+fn enable_acpi_mode(fadt: &Fadt) -> Result<(), &'static str> {
+    let control = fadt.pm1a_control.as_ref().ok_or("the firmware describes no PM1 control register")?;
+    let enabled =
+        || registers::read16(control).map(|value| value & PM1_SCI_ENABLE != 0);
+    match enabled() {
+        None => return Err("the PM1 control register cannot be read"),
+        Some(true) => return Ok(()),
+        Some(false) => {}
+    }
+    if fadt.smi_command_port == 0 || fadt.acpi_enable == 0 || fadt.smi_command_port > u16::MAX as u32 {
+        return Err("ACPI mode is off and the firmware offers no way to turn it on");
+    }
+    // SAFETY: the firmware's own table names this port and this value as
+    // the request to hand over power management.
+    unsafe { port::outb(fadt.smi_command_port as u16, fadt.acpi_enable) };
+    let deadline = Deadline::after_ms(ACPI_ENABLE_TIMEOUT_MS);
+    while enabled() != Some(true) {
+        if deadline.expired() {
+            return Err("the firmware did not switch to ACPI mode");
+        }
+        cpu::pause();
+    }
+    log_ok!("Switched the firmware to ACPI mode");
+    Ok(())
+}
+
+/// Puts the machine into ACPI sleep state S5. Returns the reason if that
+/// cannot be tried; returns `Ok` if it was tried and the machine is still on.
+fn acpi_power_off() -> Result<(), &'static str> {
+    let acpi = acpi::get().ok_or("there are no ACPI tables")?;
+    let fadt = acpi.fadt.as_ref().ok_or("there is no FADT")?;
+    if fadt.hardware_reduced {
+        return Err("hardware-reduced ACPI has no PM1 registers");
+    }
+    let SleepType { a, b } = acpi.soft_off.ok_or("the sleep type of state S5 is unknown")?;
+    enable_acpi_mode(fadt)?;
+    let control_a = fadt.pm1a_control.as_ref().ok_or("the firmware describes no PM1 control register")?;
+
+    log_info!("Powering off: entering ACPI sleep state S5");
+    serial::flush();
+    let controls = [(Some(control_a), a), (fadt.pm1b_control.as_ref(), b)];
+    // The sleep type is written first and the bit that triggers the
+    // transition in a second step, as the specification asks for.
+    for trigger in [0, PM1_SLEEP_ENABLE] {
+        for (control, sleep_type) in controls {
+            let Some(control) = control else {
+                continue;
+            };
+            let current = registers::read16(control).unwrap_or(PM1_SCI_ENABLE);
+            let value = (current & !(PM1_SLEEP_TYPE_MASK | PM1_SLEEP_ENABLE))
+                | (((sleep_type as u16) << PM1_SLEEP_TYPE_SHIFT) & PM1_SLEEP_TYPE_MASK)
+                | trigger;
+            if !registers::write16(control, value) {
+                return Err("the PM1 control register cannot be written");
+            }
+        }
+    }
+    wait_for_effect();
+    Ok(())
+}
+
+/// Turns the computer off.
+fn power_off() -> ! {
+    if !passed_over("ACPI power-off") {
+        match acpi_power_off() {
+            Ok(()) => log_fail!("ACPI power-off — the machine is still running"),
+            Err(reason) => log_warn!("ACPI power-off — {reason}"),
+        }
+    }
+
+    if !passed_over("UEFI power-off") {
+        log_info!("Powering off: asking the UEFI firmware");
+        serial::flush();
+        if boot::firmware_reset(FirmwareReset::PowerOff) {
+            wait_for_effect();
+            log_fail!("UEFI power-off — the machine is still running");
+        } else {
+            log_warn!("UEFI power-off — the firmware offers no runtime services");
+        }
+    }
+    give_up("Power-off")
+}
+
+/// Restarts the computer.
+fn reboot() -> ! {
+    let reset_register = acpi::get()
+        .and_then(|acpi| acpi.fadt.as_ref())
+        .and_then(|fadt| Some((fadt.reset_register.as_ref()?, fadt.reset_value)));
+    match reset_register {
+        _ if passed_over("ACPI reset") => {}
+        Some((register, value)) => {
+            log_info!("Restarting: writing {value:#04x} to the ACPI reset register");
+            serial::flush();
+            if registers::write8(register, value) {
+                wait_for_effect();
+                log_fail!("ACPI reset — the machine is still running");
+            } else {
+                log_fail!("ACPI reset — the reset register cannot be written");
+            }
+        }
+        None => log_warn!("ACPI reset — the firmware describes no reset register"),
+    }
+
+    if !passed_over("Keyboard controller reset") {
+        log_info!("Restarting: asking the keyboard controller to pulse the reset line");
+        serial::flush();
+        if ps2::pulse_reset() {
+            log_fail!("Keyboard controller reset — the machine is still running");
+        } else {
+            log_warn!("Keyboard controller reset — there is no keyboard controller");
+        }
+    }
+
+    if !passed_over("UEFI reset") {
+        log_info!("Restarting: asking the UEFI firmware");
+        serial::flush();
+        if boot::firmware_reset(FirmwareReset::Restart) {
+            wait_for_effect();
+            log_fail!("UEFI reset — the machine is still running");
+        } else {
+            log_warn!("UEFI reset — the firmware offers no runtime services");
+        }
+    }
+
+    log_info!("Restarting: forcing a CPU reset with a triple fault");
+    serial::flush();
+    cpu::triple_fault()
+}

@@ -1,0 +1,84 @@
+# Milestone 4: line editing, history, Ctrl+C, scrolling, and the mouse.
+option features test-mirror
+wait-serial "shell? /> " 120
+
+# Line editing: cursor keys, Home, End, Delete, Backspace, insertion.
+type "echo helo"
+key left
+type "l"
+key home
+key delete
+type "e"
+key end
+type " therex"
+key backspace
+key ret
+wait-serial "shell! echo hello there" 20
+wait-serial "shell| hello there" 20
+wait-serial "shell? /> " 20
+
+# History: Up brings the last command back; Down returns to the new line.
+type "pwd"
+key up
+key down
+key ret
+wait-serial "shell! pwd" 20
+wait-serial "shell? /> " 20
+key up
+key up
+key ret
+wait-serial "shell! echo hello there" 20
+wait-serial "shell? /> " 20
+
+# Ctrl+C throws the typed line away.
+type "this is never run"
+key ctrl-c
+wait-serial "shell! ^C" 20
+wait-serial "shell? /> " 20
+sleep 200
+shot m4-input-editing
+
+# Ctrl+C stops a command that is running.
+line "cat samples/numbers.txt samples/numbers.txt samples/numbers.txt samples/numbers.txt samples/numbers.txt samples/numbers.txt samples/numbers.txt samples/numbers.txt"
+sleep 120
+key ctrl-c
+wait-serial "shell| ^C" 30
+wait-serial "shell? /> " 20
+reject-serial "shell! ^C\nshell? /> \nshell! ^C"
+sleep 200
+shot m4-input-interrupted
+
+# Scrolling back with Page Up and with the wheel, and forward again.
+line "dmesg"
+wait-serial "shell? /> " 30
+key pgup
+key pgup
+sleep 200
+shot m4-input-pageup
+key pgdn
+key pgdn
+mouse-wheel -2
+sleep 200
+shot m4-input-wheel-a
+mouse-wheel 2
+sleep 200
+shot m4-input-wheel-b
+
+# The pointer follows the mouse; the title bar moves the window.
+mouse-move -340 -364
+sleep 200
+shot m4-input-pointer
+mouse-down
+mouse-move 100 60
+mouse-move 100 60
+mouse-move 100 60
+mouse-up
+sleep 200
+shot m4-input-dragged
+
+# The prompt still works after all that.
+line "echo still alive"
+wait-serial "shell| still alive" 20
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+quit

@@ -1,0 +1,98 @@
+# Milestone 7: a full disk. Writing must stop with a message that says why,
+# keep what fitted, leave the file system sound, and work again as soon as
+# something has been removed.
+#
+# The data partition holds 84.6 MiB. The files made here by copying grow
+# four times each: 220 KB, 880 KB, 3.5 MB, 14 MB and 56 MB, 75 MB together.
+option features test-mirror
+wait-serial "shell? /> " 120
+wait-log "explorer| / [3 folders, 1 file] selected=docs top=0" 20
+line "cd tmp"
+wait-serial "shell? /tmp> " 20
+line "cat ../samples/numbers.txt ../samples/numbers.txt ../samples/numbers.txt ../samples/numbers.txt > a"
+wait-serial "shell? /tmp> " 60
+line "cat a a a a > b"
+wait-serial "shell? /tmp> " 60
+line "cat b b b b > c"
+wait-serial "shell? /tmp> " 120
+line "cat c c c c > d"
+wait-serial "shell? /tmp> " 300
+line "cat d d d d > e"
+wait-serial "shell? /tmp> " 600
+
+# The explorer shows the folder while it fills up.
+key alt-tab
+key end
+key up
+key ret
+wait-log "explorer| /tmp [0 folders, 5 files] selected=a top=0" 20
+key alt-tab
+
+# 13 MB are left; another 14 MB do not fit.
+line "cat d > f"
+wait-serial "shell| cat: f: no space left" 300
+wait-serial "shell? /tmp> " 20
+wait-log "explorer| /tmp [0 folders, 6 files] selected=a top=0" 20
+line "ls"
+wait-serial "shell|     220000  a" 20
+wait-serial "shell|     880000  b" 20
+wait-serial "shell|    3520000  c" 20
+wait-serial "shell|   14080000  d" 20
+wait-serial "shell|   56320000  e" 20
+wait-serial "  f" 20
+wait-serial "shell? /tmp> " 20
+sleep 300
+shot m7-disk-full
+
+# Nothing that needs room works now, and each attempt says why.
+line "mkdir folder"
+wait-serial "shell| mkdir: folder: no space left" 30
+wait-serial "shell? /tmp> " 20
+line "echo one more line > g"
+wait-serial "shell| echo: g: no space left" 30
+wait-serial "shell? /tmp> " 20
+line "cat a >> b"
+wait-serial "shell| cat: b: no space left" 30
+wait-serial "shell? /tmp> " 20
+# Reading still does.
+line "cat ../samples/hello.txt"
+wait-serial "shell| Hello from DuffOS!" 20
+wait-serial "shell? /tmp> " 20
+
+# Removing a file makes room again.
+line "rm f"
+wait-serial "shell? /tmp> " 120
+line "echo it fits again > g"
+wait-serial "shell? /tmp> " 30
+line "cat g"
+wait-serial "shell| it fits again" 20
+wait-serial "shell? /tmp> " 20
+line "mkdir folder"
+wait-serial "shell? /tmp> " 30
+line "rm a b c d e g folder"
+wait-serial "shell? /tmp> " 300
+wait-log "explorer| /tmp [This folder is empty] selected=- top=0" 20
+line "ls"
+wait-serial "shell? /tmp> " 20
+reject-serial "kernel panic"
+
+line "reboot"
+wait-serial "[  OK  ] Unmounted / (volume marked clean)" 60
+wait-serial "[ INFO ] Restarting: writing 0x0f to the ACPI reset register" 30
+
+# After a restart the volume is clean and all of its room is free again.
+wait-serial "[  OK  ] Mounted FAT32 volume \"DUFFOS\" as / (disk 0, partition 2; 84.6 MiB total, 84.6 MiB free" 120
+wait-serial "shell? /> " 60
+line "ls tmp"
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-exit 60
+expect-serial "Powering off: entering ACPI sleep state S5"
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"
+host-ls "/tmp"
+host-missing "/tmp/a"
+host-missing "/tmp/f"
+host-missing "/tmp/g"
+host-missing "/tmp/folder"

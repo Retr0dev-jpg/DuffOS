@@ -1,0 +1,15 @@
+# Milestone 7: a processor model from 2008 (Intel Nehalem), as an example
+# of older real hardware: no 1 GiB pages, no x2APIC, no invariant TSC flag.
+option features test-mirror
+option cpu Nehalem
+wait-serial "shell? /> " 120
+wait-log "explorer| / [3 folders, 1 file] selected=docs top=0" 20
+expect-serial "[  OK  ] Identified CPU (GenuineIntel"
+line "cat samples/hello.txt"
+wait-serial "shell| Hello from DuffOS!" 20
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-exit 60
+expect-serial "Powering off: entering ACPI sleep state S5"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

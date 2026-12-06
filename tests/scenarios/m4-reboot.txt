@@ -1,0 +1,22 @@
+# Milestone 4: "reboot" restarts the machine; what was written before is
+# there afterwards and the file system comes back clean.
+option features test-mirror
+wait-serial "shell? /> " 120
+line "echo survives a reboot > /tmp/reboot.txt"
+wait-serial "shell? /> " 20
+line "reboot"
+wait-serial "Restart requested; shutting down" 30
+wait-serial "Unmounted / (volume marked clean)" 30
+wait-serial "Restarting: writing" 30
+# The second boot.
+wait-serial "is starting" 60
+wait-serial "Mounted FAT32 volume" 60
+wait-serial "shell? /> " 120
+line "cat /tmp/reboot.txt"
+wait-serial "shell| survives a reboot" 20
+wait-serial "shell? /> " 20
+reject-serial "not unmounted cleanly"
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"
+quit

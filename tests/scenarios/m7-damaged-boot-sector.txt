@@ -1,0 +1,34 @@
+# Milestone 7: the boot sector of the DuffOS volume is destroyed. Sector
+# 83968 of the disk, the first one of partition 2, is filled with zeros
+# before the machine starts.
+#
+# The volume must be refused with a reason, and the system has to come up
+# without a file system and say so wherever files are asked for.
+option features test-mirror
+option zero-sector 83968
+wait-serial "[FAILED] Root file system (disk 0, partition 2) — unsupported volume (no boot sector signature)" 120
+wait-serial "shell? /> " 120
+wait-log "explorer| / [This folder cannot be shown: no file system is mounted] selected=- top=0" 20
+line "ls"
+wait-serial "shell| ls: .: no file system is mounted" 20
+line "cat readme.txt"
+wait-serial "shell| cat: readme.txt: no file system is mounted" 20
+line "echo hello > a.txt"
+wait-serial "shell| echo: a.txt: no file system is mounted" 20
+line "dmesg > log.txt"
+wait-serial "shell| dmesg: log.txt: no file system is mounted" 20
+line "mkdir new"
+wait-serial "shell| mkdir: new: no file system is mounted" 20
+line "cd docs"
+wait-serial "shell| cd: docs: no file system is mounted" 20
+wait-serial "shell? /> " 20
+# The rest of the system is not affected.
+line "echo still here"
+wait-serial "shell| still here" 20
+sleep 300
+shot m7-damaged-boot-sector
+line "shutdown"
+wait-exit 60
+expect-serial "[ INFO ] No file system is mounted"
+expect-serial "Powering off: entering ACPI sleep state S5"
+reject-serial "kernel panic"

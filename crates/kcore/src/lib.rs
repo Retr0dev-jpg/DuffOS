@@ -1,0 +1,17 @@
+//! Hardware-independent kernel data structures for DuffOS.
+//!
+//! Everything in this crate is plain logic over memory that the caller
+//! provides. It has no dependency on the machine it runs on, so it is built
+//! both into the kernel (`no_std`) and for the host, where `cargo test`
+//! exercises it.
+
+#![cfg_attr(not(test), no_std)]
+
+pub mod acpi;
+pub mod ata;
+pub mod bitmap;
+pub mod heap;
+pub mod keyboard;
+pub mod logring;
+pub mod mouse;
+pub mod pci;

@@ -1,0 +1,13 @@
+[package]
+name = "duffos-shell"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+duffos-fs = { path = "../fs" }
+duffos-kcore = { path = "../kcore" }
+
+[dev-dependencies]
+# Only formats the FAT32 volume the command tests run on.
+fatfs = "0.3"

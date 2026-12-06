@@ -1,0 +1,12 @@
+# Milestone 5, first look: the desktop comes up with both windows.
+option features test-mirror
+wait-serial "shell? /> " 120
+wait-log "explorer| / [3 folders, 1 file] selected=docs top=0" 20
+sleep 500
+expect-serial "Started command prompt (80x25 characters)"
+expect-serial "Started file explorer (list of 18 rows)"
+expect-serial "Started desktop (1280x800, 2 windows)"
+shot m5-first-look
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+quit

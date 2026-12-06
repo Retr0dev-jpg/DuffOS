@@ -1,0 +1,19 @@
+# Milestone 6: a CPU exception in the kernel stops the machine with a report
+# that names the exception, the address and the registers at that moment.
+option features test-mirror,crash-test
+wait-serial "shell? /> " 120
+wait-log "explorer| / [3 folders, 1 file] selected=docs top=0" 20
+line "crash fault"
+wait-serial "*** DuffOS kernel panic ***" 20
+wait-serial "Reason:   Page fault (#PF) - CPU exception 14, error code 0x2" 10
+wait-serial "Tried to write to address 0x7fffdeadb000: the page is not mapped" 10
+wait-serial "Location: RIP 0x" 10
+wait-serial "(kernel image + 0x" 10
+wait-serial "Task:     command prompt" 10
+wait-serial "Registers at the time of the exception:" 10
+wait-serial "CR2=00007fffdeadb000" 10
+wait-serial "The system is halted. Power the machine off or reset it." 10
+sleep 500
+shot m6-page-fault
+reject-serial "panic while handling a panic"
+quit

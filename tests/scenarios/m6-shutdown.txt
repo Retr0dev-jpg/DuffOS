@@ -1,0 +1,37 @@
+# Milestone 6: "shutdown" stops everything in order, every step is logged,
+# and the log is back on the screen for it.
+#
+# QEMU is told not to exit when the guest turns itself off, so that the
+# last picture on the screen can be saved.
+option features test-mirror
+option qemu -no-shutdown
+wait-serial "shell? /> " 120
+wait-log "explorer| / [3 folders, 1 file] selected=docs top=0" 20
+line "echo kept across the shutdown > /tmp/kept.txt"
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-serial "[ INFO ] Power-off requested; shutting down" 20
+wait-serial "[  OK  ] Stopped command prompt" 20
+wait-serial "[  OK  ] Stopped file explorer" 20
+wait-serial "[  OK  ] Stopped desktop" 20
+wait-serial "[  OK  ] Returned the screen to the system console" 20
+wait-serial "[  OK  ] Stopped input subsystem" 20
+wait-serial "[  OK  ] Stopped PS/2 keyboard driver" 20
+wait-serial "[  OK  ] Stopped PS/2 mouse driver" 20
+wait-serial "[  OK  ] Turned off the interrupts of the PS/2 controller" 20
+wait-serial "[  OK  ] Stopped file system service" 20
+wait-serial "[  OK  ] Wrote cached file system data of / to its disk" 20
+wait-serial "[  OK  ] Unmounted / (volume marked clean)" 20
+wait-serial "[  OK  ] Stopped disk 0 (" 20
+wait-serial "[  OK  ] Stopped storage driver (1 disk)" 20
+wait-serial "[  OK  ] Stopped scheduler (" 20
+wait-serial "[  OK  ] Stopped system timer after " 20
+wait-serial "[  OK  ] Masked all interrupt lines (" 20
+wait-serial "[ INFO ] Powering off: entering ACPI sleep state S5" 20
+sleep 1000
+shot m6-shutdown
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"
+quit
+host-file "/tmp/kept.txt" "kept across the shutdown"

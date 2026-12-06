@@ -1,0 +1,41 @@
+# Milestone 7: the local APIC in x2APIC mode, in which its registers are
+# reached through model-specific registers instead of mapped memory.
+#
+# Neither QEMU's nor VMware's firmware hands the processor over in that
+# mode, so the test feature "force-x2apic" makes the kernel switch to it
+# before it sets the APIC up. Everything that depends on the local APIC has
+# to work as before: the timer and its calibration, task switching, and the
+# interrupts of the keyboard and the mouse.
+option features test-mirror,force-x2apic
+option no-reboot
+wait-serial "[  OK  ] Enabled local APIC (ID 0, version 0x14, x2APIC mode)" 120
+wait-serial "[  OK  ] Calibrated local APIC timer against PIT" 20
+wait-serial "[  OK  ] Verified timer interrupts (3 ticks arrived, 10 ms each)" 20
+wait-serial "[  OK  ] Verified task switching" 20
+wait-serial "shell? /> " 120
+wait-log "explorer| / [3 folders, 1 file] selected=docs top=0" 20
+
+# Keyboard interrupts.
+line "cat samples/hello.txt"
+wait-serial "shell| Hello from DuffOS!" 20
+wait-serial "shell? /> " 20
+
+# Mouse interrupts: a click on the third row of the explorer, then the keyboard
+# in that window.
+mouse-move 260 -255
+mouse-click
+wait-serial "explorer| / [3 folders, 1 file] selected=tmp top=0" 10
+key up
+wait-serial "explorer| / [3 folders, 1 file] selected=samples top=0" 10
+key ret
+wait-serial "explorer| /samples [1 folder, 2 files] selected=nested top=0" 10
+
+# Back to the command prompt (Alt+Tab) for a restart.
+key alt-tab
+line "reboot"
+wait-exit 60
+expect-serial "[  OK  ] Stopped system timer after"
+expect-serial "[ INFO ] Restarting: writing 0x0f to the ACPI reset register"
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"

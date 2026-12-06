@@ -1,0 +1,11 @@
+[package]
+name = "duffos-fs"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+
+[dev-dependencies]
+# Independent FAT implementation, used only to cross-check the driver in tests.
+fatfs = "0.3"

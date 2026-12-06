@@ -1,0 +1,40 @@
+# Milestone 7: 64 MiB of RAM, of which the firmware leaves about 12 MiB to
+# the kernel. That is the least DuffOS starts its desktop with at 1280x800
+# on this firmware; everything must still work.
+option features test-mirror
+option memory 64
+wait-serial "shell? /> " 120
+wait-log "explorer| / [3 folders, 1 file] selected=docs top=0" 20
+wait-log "[  OK  ] Started desktop (1280x800, 2 windows)" 20
+expect-serial "63.1 MiB RAM"
+line "dmesg"
+wait-serial "shell| [  OK  ] Started desktop (1280x800, 2 windows)" 30
+wait-serial "shell? /> " 20
+line "cat samples/numbers.txt"
+wait-serial "shell? /> " 60
+line "cat samples/numbers.txt samples/numbers.txt samples/numbers.txt samples/numbers.txt > tmp/a"
+wait-serial "shell? /> " 60
+line "cat tmp/a tmp/a tmp/a tmp/a > tmp/b"
+wait-serial "shell? /> " 60
+line "ls tmp"
+wait-serial "shell|     220000  a" 20
+wait-serial "shell|     880000  b" 20
+wait-serial "shell? /> " 20
+key alt-tab
+key end
+key up
+key ret
+wait-log "explorer| /tmp [0 folders, 2 files] selected=a top=0" 20
+key alt-tab
+line "rm tmp/a tmp/b"
+wait-serial "shell? /> " 60
+wait-log "explorer| /tmp [This folder is empty] selected=- top=0" 20
+sleep 300
+shot m7-memory-64m
+line "shutdown"
+wait-exit 60
+expect-serial "[  OK  ] Unmounted / (volume marked clean)"
+expect-serial "Powering off: entering ACPI sleep state S5"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-missing "/tmp/a"

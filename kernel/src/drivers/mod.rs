@@ -1,0 +1,17 @@
+//! Device drivers.
+//!
+//! * [`serial`]: the COM1 serial port, which mirrors the log,
+//! * [`framebuffer`]: the linear framebuffer set up by the firmware,
+//! * [`rtc`]: the CMOS real-time clock,
+//! * [`pci`]: PCI configuration access and device enumeration,
+//! * [`ahci`]: SATA disks behind an AHCI controller,
+//! * [`disk`]: the list of disks the storage driver found,
+//! * [`ps2`]: the PS/2 controller with keyboard and mouse.
+
+pub mod ahci;
+pub mod disk;
+pub mod framebuffer;
+pub mod pci;
+pub mod ps2;
+pub mod rtc;
+pub mod serial;

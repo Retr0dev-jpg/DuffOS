@@ -1,0 +1,328 @@
+//! Interrupt Descriptor Table, low-level entry stubs and dispatch.
+//!
+//! All 256 vectors share one path. A tiny assembly stub per vector pushes the
+//! vector number (and a zero in place of the error code for vectors where the
+//! CPU does not push one), then jumps to common code that saves every general
+//! purpose register and calls [`interrupt_dispatch`] with a pointer to the
+//! saved state. That saved state is what the panic screen prints after a
+//! fatal exception.
+
+use core::arch::{asm, global_asm};
+use core::mem::size_of;
+use core::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+
+use super::gdt::{self, DescriptorTablePointer, KERNEL_CODE_SELECTOR};
+use crate::sync::HardwareCell;
+
+/// First vector used for the 16 legacy ISA interrupt lines.
+pub const IRQ_BASE_VECTOR: u8 = 0x20;
+/// Vector of the local APIC timer.
+pub const TIMER_VECTOR: u8 = 0x40;
+/// Vector of the local APIC error interrupt.
+pub const APIC_ERROR_VECTOR: u8 = 0x41;
+/// Vector the local APIC uses for spurious interrupts.
+pub const SPURIOUS_VECTOR: u8 = 0xFF;
+
+/// Vector numbers of the CPU exceptions the kernel treats specially.
+pub mod vector {
+    pub const NMI: u64 = 2;
+    pub const BREAKPOINT: u64 = 3;
+    pub const DOUBLE_FAULT: u64 = 8;
+    pub const PAGE_FAULT: u64 = 14;
+    pub const MACHINE_CHECK: u64 = 18;
+}
+
+/// CPU state saved by the interrupt entry code, lowest address first.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct InterruptFrame {
+    pub r15: u64,
+    pub r14: u64,
+    pub r13: u64,
+    pub r12: u64,
+    pub r11: u64,
+    pub r10: u64,
+    pub r9: u64,
+    pub r8: u64,
+    pub rbp: u64,
+    pub rdi: u64,
+    pub rsi: u64,
+    pub rdx: u64,
+    pub rcx: u64,
+    pub rbx: u64,
+    pub rax: u64,
+    /// Interrupt vector number, pushed by the stub.
+    pub vector: u64,
+    /// Error code pushed by the CPU, or zero.
+    pub error_code: u64,
+    // Pushed by the CPU:
+    pub rip: u64,
+    pub cs: u64,
+    pub rflags: u64,
+    pub rsp: u64,
+    pub ss: u64,
+}
+
+// Entry stubs. Each stub is padded to 16 bytes, so the stub for vector N is
+// at `duffos_isr_stubs + 16 * N`. Vectors 8, 10-14, 17, 21, 29 and 30 are the
+// exceptions for which the CPU pushes an error code itself.
+global_asm!(
+    r#"
+    .altmacro
+    .macro duffos_isr_stub vector
+        .p2align 4
+        .if (\vector == 8) || ((\vector >= 10) && (\vector <= 14)) || (\vector == 17) || (\vector == 21) || (\vector == 29) || (\vector == 30)
+        .else
+        push 0
+        .endif
+        push \vector
+        jmp duffos_isr_common
+    .endm
+
+    .text
+    .p2align 4
+    .global duffos_isr_stubs
+    duffos_isr_stubs:
+    .set duffos_isr_vector, 0
+    .rept 256
+        duffos_isr_stub %duffos_isr_vector
+        .set duffos_isr_vector, duffos_isr_vector + 1
+    .endr
+
+    .p2align 4
+    duffos_isr_common:
+        push rax
+        push rbx
+        push rcx
+        push rdx
+        push rsi
+        push rdi
+        push rbp
+        push r8
+        push r9
+        push r10
+        push r11
+        push r12
+        push r13
+        push r14
+        push r15
+        cld
+        mov rdi, rsp
+        call {dispatch}
+        pop r15
+        pop r14
+        pop r13
+        pop r12
+        pop r11
+        pop r10
+        pop r9
+        pop r8
+        pop rbp
+        pop rdi
+        pop rsi
+        pop rdx
+        pop rcx
+        pop rbx
+        pop rax
+        add rsp, 16
+        iretq
+    .noaltmacro
+    "#,
+    dispatch = sym interrupt_dispatch,
+);
+
+unsafe extern "C" {
+    /// First entry stub; see the assembly above.
+    static duffos_isr_stubs: u8;
+}
+
+/// Size of one entry stub in bytes (the `.p2align 4` in the assembly).
+const STUB_SIZE: u64 = 16;
+
+/// One 16-byte IDT gate descriptor.
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct GateDescriptor {
+    offset_low: u16,
+    selector: u16,
+    ist: u8,
+    type_attributes: u8,
+    offset_middle: u16,
+    offset_high: u32,
+    reserved: u32,
+}
+
+impl GateDescriptor {
+    const MISSING: Self = Self {
+        offset_low: 0,
+        selector: 0,
+        ist: 0,
+        type_attributes: 0,
+        offset_middle: 0,
+        offset_high: 0,
+        reserved: 0,
+    };
+
+    /// Present 64-bit interrupt gate (interrupts stay masked in the handler).
+    fn interrupt_gate(handler: u64, ist: u8) -> Self {
+        Self {
+            offset_low: handler as u16,
+            selector: KERNEL_CODE_SELECTOR,
+            ist,
+            type_attributes: 0x8E,
+            offset_middle: (handler >> 16) as u16,
+            offset_high: (handler >> 32) as u32,
+            reserved: 0,
+        }
+    }
+}
+
+static IDT: HardwareCell<[GateDescriptor; 256]> = HardwareCell::new([GateDescriptor::MISSING; 256]);
+
+/// Signature of a device interrupt handler.
+pub type Handler = fn(&mut InterruptFrame);
+
+/// Registered handlers for vectors 32..=255, stored as function addresses
+/// (zero means none).
+static HANDLERS: [AtomicUsize; 256] = [const { AtomicUsize::new(0) }; 256];
+
+static BREAKPOINTS: AtomicU64 = AtomicU64::new(0);
+static SPURIOUS: AtomicU64 = AtomicU64::new(0);
+static UNHANDLED: AtomicU64 = AtomicU64::new(0);
+
+/// Builds and loads the IDT. Every vector gets a gate, so no interrupt can
+/// ever hit a missing descriptor.
+///
+/// Must be called once during single-threaded boot, after [`gdt::init`].
+pub fn init() {
+    // The symbol is defined by the assembly above; only its address is used.
+    let stubs = &raw const duffos_isr_stubs as u64;
+    let idt = IDT.get();
+    for vector in 0..256u64 {
+        let ist = match vector {
+            vector::DOUBLE_FAULT => gdt::IST_DOUBLE_FAULT,
+            vector::NMI => gdt::IST_NMI,
+            vector::MACHINE_CHECK => gdt::IST_MACHINE_CHECK,
+            _ => 0,
+        };
+        let gate = GateDescriptor::interrupt_gate(stubs + vector * STUB_SIZE, ist);
+        // SAFETY: single-threaded boot with interrupts masked; the IDT is not
+        // loaded yet, so nothing reads it concurrently.
+        unsafe { (*idt)[vector as usize] = gate };
+    }
+    let pointer = DescriptorTablePointer {
+        limit: (size_of::<[GateDescriptor; 256]>() - 1) as u16,
+        base: idt as u64,
+    };
+    // SAFETY: the IDT is a fully initialized static, valid forever.
+    unsafe { asm!("lidt [{}]", in(reg) &pointer, options(readonly, nostack, preserves_flags)) };
+}
+
+/// Reads the IDT register back from the CPU and checks that it points at the
+/// kernel's table.
+pub fn is_loaded() -> bool {
+    let mut pointer = DescriptorTablePointer { limit: 0, base: 0 };
+    // SAFETY: `sidt` stores ten bytes into `pointer`.
+    unsafe { asm!("sidt [{}]", in(reg) &mut pointer, options(nostack, preserves_flags)) };
+    let base = pointer.base;
+    base == IDT.get() as u64
+}
+
+/// Installs the handler for a device interrupt vector (32..=254).
+pub fn register_handler(vector: u8, handler: Handler) {
+    if vector >= 32 && vector != SPURIOUS_VECTOR {
+        HANDLERS[vector as usize].store(handler as usize, Ordering::Release);
+    }
+}
+
+/// Removes the handler of a device interrupt vector.
+pub fn unregister_handler(vector: u8) {
+    HANDLERS[vector as usize].store(0, Ordering::Release);
+}
+
+/// Raises a breakpoint exception and checks that the handler ran and returned
+/// to the next instruction. Proves that the IDT, the entry stubs and `iretq`
+/// work before anything depends on them.
+pub fn self_test() -> bool {
+    let before = BREAKPOINTS.load(Ordering::SeqCst);
+    // SAFETY: the breakpoint handler only increments a counter and returns.
+    unsafe { asm!("int3", options(nomem, nostack)) };
+    BREAKPOINTS.load(Ordering::SeqCst) == before + 1
+}
+
+/// Number of interrupts that arrived on vectors without a handler.
+pub fn unhandled_count() -> u64 {
+    UNHANDLED.load(Ordering::Relaxed)
+}
+
+/// Number of spurious local APIC interrupts.
+pub fn spurious_count() -> u64 {
+    SPURIOUS.load(Ordering::Relaxed)
+}
+
+/// Common Rust entry point for every interrupt and exception.
+extern "sysv64" fn interrupt_dispatch(frame: &mut InterruptFrame) {
+    let vector = frame.vector;
+    if vector < 32 {
+        if vector == vector::BREAKPOINT {
+            BREAKPOINTS.fetch_add(1, Ordering::SeqCst);
+            return;
+        }
+        crate::panic::fatal_exception(frame);
+    }
+    if vector == SPURIOUS_VECTOR as u64 {
+        // Spurious interrupts must not be acknowledged.
+        SPURIOUS.fetch_add(1, Ordering::Relaxed);
+        return;
+    }
+
+    // Acknowledge first. The handler runs with interrupts masked, so this
+    // cannot cause nesting, and it lets the timer handler switch tasks
+    // without leaving the interrupt marked as in service.
+    super::apic::end_of_interrupt();
+
+    let handler = HANDLERS[(vector & 0xFF) as usize].load(Ordering::Acquire);
+    if handler == 0 {
+        UNHANDLED.fetch_add(1, Ordering::Relaxed);
+        return;
+    }
+    // SAFETY: the only non-zero values ever stored are `Handler` function
+    // pointers, in `register_handler`.
+    let handler: Handler = unsafe { core::mem::transmute(handler) };
+    handler(frame);
+    // The handler may have made a task ready, or the time of the running
+    // task may be up. Everything about this interrupt is done at this point,
+    // so the switch can happen right here: the interrupted task continues
+    // from this line when it gets the CPU back.
+    crate::task::after_interrupt();
+}
+
+/// Human-readable name of a CPU exception vector.
+pub fn exception_name(vector: u64) -> &'static str {
+    match vector {
+        0 => "Divide error (#DE)",
+        1 => "Debug exception (#DB)",
+        2 => "Non-maskable interrupt (NMI)",
+        3 => "Breakpoint (#BP)",
+        4 => "Overflow (#OF)",
+        5 => "Bound range exceeded (#BR)",
+        6 => "Invalid opcode (#UD)",
+        7 => "Device not available (#NM)",
+        8 => "Double fault (#DF)",
+        10 => "Invalid TSS (#TS)",
+        11 => "Segment not present (#NP)",
+        12 => "Stack-segment fault (#SS)",
+        13 => "General protection fault (#GP)",
+        14 => "Page fault (#PF)",
+        16 => "x87 floating-point exception (#MF)",
+        17 => "Alignment check (#AC)",
+        18 => "Machine check (#MC)",
+        19 => "SIMD floating-point exception (#XM)",
+        20 => "Virtualization exception (#VE)",
+        21 => "Control protection exception (#CP)",
+        28 => "Hypervisor injection exception (#HV)",
+        29 => "VMM communication exception (#VC)",
+        30 => "Security exception (#SX)",
+        _ => "Reserved exception",
+    }
+}

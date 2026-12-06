@@ -1,0 +1,11 @@
+# Milestone 2: memory management, interrupts, timer and heap come up.
+wait-serial "Verified timer interrupts" 90
+wait-serial "Read real-time clock" 30
+sleep 300
+shot m2-kernel-core
+expect-serial "Initialized kernel heap"
+expect-serial "Enabled local APIC"
+expect-serial "Started system timer"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+quit

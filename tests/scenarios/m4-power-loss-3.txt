@@ -1,0 +1,10 @@
+# Milestone 4, power loss, part 3 of 3: after the proper shutdown the volume
+# is clean again.
+option keep-image
+option features test-mirror
+wait-serial "shell? /> " 120
+expect-serial "Mounted FAT32 volume"
+reject-serial "not unmounted cleanly"
+reject-serial "[ WARN ]"
+reject-serial "[FAILED]"
+quit

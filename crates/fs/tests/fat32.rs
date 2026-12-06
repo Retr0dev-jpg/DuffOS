@@ -1,0 +1,1668 @@
+//! Tests of the FAT32 driver against things it did not produce itself:
+//!
+//! * the independent `fatfs` crate must read what the driver wrote, and the
+//!   driver must read what `fatfs` wrote;
+//! * a consistency checker written only for these tests ([`check`]) inspects
+//!   the raw volume after every scenario, also after a simulated power loss;
+//! * damaged volumes must produce errors, never panics or endless loops.
+
+use std::cell::Cell;
+use std::collections::{BTreeMap, HashSet};
+use std::io::{Cursor, Read, Seek, SeekFrom, Write};
+use std::rc::Rc;
+
+use duffos_fs::block::{BlockDevice, BlockError, MemoryDisk, Partition, SECTOR_SIZE};
+use duffos_fs::fat32::Fat32;
+use duffos_fs::{FileSystem, FsError, Timestamp, WriteMode, path};
+
+// --- Common helpers -------------------------------------------------------
+
+/// Sectors of the volumes `fatfs` formats: just large enough to count as
+/// FAT32 with 512-byte clusters by the official rule (65525 clusters or more).
+const BIG_VOLUME_SECTORS: usize = 72 * 1024;
+
+const CLOCK: Timestamp = Timestamp {
+    year: 2026,
+    month: 3,
+    day: 14,
+    hour: 15,
+    minute: 9,
+    second: 26,
+};
+
+fn clock() -> Timestamp {
+    CLOCK
+}
+
+/// A small deterministic generator, so that failures can be reproduced.
+struct Rng(u64);
+
+impl Rng {
+    fn next(&mut self) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0
+    }
+
+    fn below(&mut self, limit: usize) -> usize {
+        (self.next() % limit as u64) as usize
+    }
+
+    fn chance(&mut self, percent: usize) -> bool {
+        self.below(100) < percent
+    }
+
+    fn bytes(&mut self, len: usize) -> Vec<u8> {
+        (0..len).map(|_| (self.next() >> 24) as u8).collect()
+    }
+
+    fn pick<'a, T>(&mut self, items: &'a [T]) -> &'a T {
+        &items[self.below(items.len())]
+    }
+}
+
+fn mount(image: Vec<u8>) -> Fat32<MemoryDisk> {
+    Fat32::mount(MemoryDisk::from_vec(image), clock).unwrap()
+}
+
+fn unmount(mut volume: Fat32<MemoryDisk>) -> Vec<u8> {
+    volume.unmount().unwrap();
+    volume.into_device().into_vec()
+}
+
+fn read_all(volume: &mut impl FileSystem, path: &str) -> Vec<u8> {
+    let size = volume.metadata(path).unwrap().size as usize;
+    let mut data = vec![0u8; size];
+    let mut done = 0;
+    while done < size {
+        // An odd chunk size: reads must not depend on alignment.
+        let chunk = (size - done).min(7001);
+        let read = volume.read_at(path, done as u64, &mut data[done..done + chunk]).unwrap();
+        assert_eq!(read, chunk, "short read of {path} at {done}");
+        done += read;
+    }
+    let mut extra = [0u8; 16];
+    assert_eq!(volume.read_at(path, size as u64, &mut extra), Ok(0), "read past the end of {path}");
+    data
+}
+
+/// What a path leads to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Node {
+    File(Vec<u8>),
+    Folder,
+}
+
+/// Everything on a volume: lower-case path -> (name as stored, contents).
+/// The root folder is not included.
+type Tree = BTreeMap<String, (String, Node)>;
+
+fn driver_tree(volume: &mut impl FileSystem) -> Tree {
+    let mut tree = Tree::new();
+    let mut pending = vec![String::from("/")];
+    while let Some(folder) = pending.pop() {
+        for entry in volume.list(&folder).unwrap() {
+            let path = path::join(&folder, &entry.name);
+            let node = if entry.is_dir {
+                assert_eq!(entry.size, 0);
+                pending.push(path.clone());
+                Node::Folder
+            } else {
+                let data = read_all(volume, &path);
+                assert_eq!(data.len() as u64, entry.size, "{path}");
+                Node::File(data)
+            };
+            assert_eq!(volume.metadata(&path).unwrap(), entry, "{path}");
+            assert!(tree.insert(path.to_lowercase(), (entry.name, node)).is_none(), "{path} is listed twice");
+        }
+    }
+    tree
+}
+
+/// The path of a tree entry in the spelling that is stored on the volume.
+fn stored_path(tree: &Tree, key: &str) -> String {
+    let mut stored = String::new();
+    let mut prefix = String::new();
+    for component in key.split('/').filter(|component| !component.is_empty()) {
+        prefix.push('/');
+        prefix.push_str(component);
+        stored.push('/');
+        stored.push_str(&tree[&prefix].0);
+    }
+    stored
+}
+
+// --- The other implementation ---------------------------------------------
+
+type Other<'a> = fatfs::FileSystem<Cursor<&'a mut [u8]>>;
+
+/// The clock `fatfs` uses in these tests.
+#[derive(Debug)]
+struct OtherClock;
+
+const OTHER_TIME: Timestamp = Timestamp {
+    year: 2025,
+    month: 7,
+    day: 4,
+    hour: 13,
+    minute: 37,
+    second: 42,
+};
+
+impl fatfs::TimeProvider for OtherClock {
+    fn get_current_date(&self) -> fatfs::Date {
+        fatfs::Date {
+            year: OTHER_TIME.year,
+            month: OTHER_TIME.month as u16,
+            day: OTHER_TIME.day as u16,
+        }
+    }
+
+    fn get_current_date_time(&self) -> fatfs::DateTime {
+        fatfs::DateTime {
+            date: self.get_current_date(),
+            time: fatfs::Time {
+                hour: OTHER_TIME.hour as u16,
+                min: OTHER_TIME.minute as u16,
+                sec: OTHER_TIME.second as u16,
+                millis: 0,
+            },
+        }
+    }
+}
+
+static OTHER_CLOCK: OtherClock = OtherClock;
+
+fn format_with_fatfs(sectors: usize) -> Vec<u8> {
+    let mut image = vec![0u8; sectors * SECTOR_SIZE];
+    let options = fatfs::FormatVolumeOptions::new()
+        .fat_type(fatfs::FatType::Fat32)
+        .bytes_per_cluster(512)
+        .volume_label(*b"TESTVOLUME ");
+    fatfs::format_volume(Cursor::new(&mut image[..]), options).unwrap();
+    image
+}
+
+fn with_fatfs<R>(image: &mut [u8], action: impl FnOnce(&Other<'_>) -> R) -> R {
+    let options = fatfs::FsOptions::new().time_provider(&OTHER_CLOCK);
+    let fs = fatfs::FileSystem::new(Cursor::new(image), options).unwrap();
+    assert_eq!(fs.fat_type(), fatfs::FatType::Fat32);
+    let result = action(&fs);
+    fs.unmount().unwrap();
+    result
+}
+
+fn fatfs_tree(fs: &Other<'_>) -> Tree {
+    fn walk(dir: &fatfs::Dir<'_, Cursor<&mut [u8]>>, prefix: &str, tree: &mut Tree) {
+        for entry in dir.iter() {
+            let entry = entry.unwrap();
+            let name = entry.file_name();
+            if name == "." || name == ".." {
+                continue;
+            }
+            let path = format!("{prefix}/{name}");
+            let node = if entry.is_dir() {
+                walk(&entry.to_dir(), &path, tree);
+                Node::Folder
+            } else {
+                let mut data = Vec::new();
+                entry.to_file().read_to_end(&mut data).unwrap();
+                assert_eq!(data.len() as u64, entry.len(), "{path}");
+                Node::File(data)
+            };
+            assert!(tree.insert(path.to_lowercase(), (name, node)).is_none(), "{path} is listed twice");
+        }
+    }
+    let mut tree = Tree::new();
+    walk(&fs.root_dir(), "", &mut tree);
+    tree
+}
+
+// --- A small FAT32 formatter ------------------------------------------------
+
+/// Formats a small FAT32 volume by hand, with 512-byte clusters.
+///
+/// `fatfs` cannot be used for this: by the official rule a volume with fewer
+/// than 65525 clusters is FAT16, whatever its layout says. The driver goes by
+/// the layout, like Windows and Linux do, so these volumes are FAT32 to it.
+/// Being small, they make it cheap to try thousands of variants.
+fn format_small(sectors: usize) -> Vec<u8> {
+    let reserved = 32;
+    let fat_sectors = sectors / 128 + 1;
+    let clusters = sectors - reserved - 2 * fat_sectors;
+    let mut image = vec![0u8; sectors * SECTOR_SIZE];
+
+    let boot = &mut image[..SECTOR_SIZE];
+    boot[0..3].copy_from_slice(&[0xEB, 0x58, 0x90]);
+    boot[3..11].copy_from_slice(b"DUFFTEST");
+    boot[11..13].copy_from_slice(&512u16.to_le_bytes());
+    boot[13] = 1; // sectors per cluster
+    boot[14..16].copy_from_slice(&(reserved as u16).to_le_bytes());
+    boot[16] = 2; // FAT copies
+    boot[21] = 0xF8; // media type
+    boot[32..36].copy_from_slice(&(sectors as u32).to_le_bytes());
+    boot[36..40].copy_from_slice(&(fat_sectors as u32).to_le_bytes());
+    boot[44..48].copy_from_slice(&2u32.to_le_bytes()); // root folder
+    boot[48..50].copy_from_slice(&1u16.to_le_bytes()); // FSInfo sector
+    boot[66] = 0x29;
+    boot[71..82].copy_from_slice(b"SMALLVOLUME");
+    boot[82..90].copy_from_slice(b"FAT32   ");
+    boot[510] = 0x55;
+    boot[511] = 0xAA;
+
+    let info = &mut image[SECTOR_SIZE..2 * SECTOR_SIZE];
+    info[0..4].copy_from_slice(&0x4161_5252u32.to_le_bytes());
+    info[484..488].copy_from_slice(&0x6141_7272u32.to_le_bytes());
+    info[488..492].copy_from_slice(&(clusters as u32 - 1).to_le_bytes());
+    info[492..496].copy_from_slice(&3u32.to_le_bytes());
+    info[508..512].copy_from_slice(&0xAA55_0000u32.to_le_bytes());
+
+    for copy in 0..2 {
+        let fat = (reserved + copy * fat_sectors) * SECTOR_SIZE;
+        image[fat..fat + 4].copy_from_slice(&0x0FFF_FFF8u32.to_le_bytes());
+        image[fat + 4..fat + 8].copy_from_slice(&0x0FFF_FFFFu32.to_le_bytes());
+        // The root folder occupies cluster 2.
+        image[fat + 8..fat + 12].copy_from_slice(&0x0FFF_FFFFu32.to_le_bytes());
+    }
+    image
+}
+
+// --- An independent consistency checker ------------------------------------
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Strictness {
+    /// The volume was unmounted: everything has to add up.
+    Clean,
+    /// The volume was cut off in the middle of an operation. Lost clusters,
+    /// unequal FAT copies, stale hints and long-name entries without their
+    /// short entry are what that may leave behind; damage is not.
+    Interrupted,
+}
+
+/// What [`check`] found on a volume.
+#[derive(Debug)]
+struct Checked {
+    cluster_count: u32,
+    free_clusters: u32,
+    /// Clusters that are allocated but belong to nothing.
+    lost_clusters: u32,
+    files: usize,
+    folders: usize,
+    /// The clusters of all folders, the root folder's first.
+    folder_clusters: Vec<u32>,
+    /// Byte offset of the first FAT.
+    fat_offset: usize,
+    /// Byte offset of cluster 2.
+    data_offset: usize,
+}
+
+struct Chains {
+    fat: Vec<u32>,
+    owned: Vec<bool>,
+}
+
+impl Chains {
+    /// Follows a chain and records its clusters as belonging to `what`.
+    fn claim(&mut self, first: u32, what: &str) -> Vec<u32> {
+        let limit = self.fat.len() as u32;
+        let mut clusters = Vec::new();
+        let mut cluster = first;
+        loop {
+            assert!(cluster >= 2 && cluster < limit, "{what}: cluster {cluster} does not exist");
+            assert!(!self.owned[cluster as usize], "{what}: cluster {cluster} is used twice");
+            self.owned[cluster as usize] = true;
+            clusters.push(cluster);
+            let next = self.fat[cluster as usize];
+            assert!(next != 0, "{what}: the chain leads to cluster {cluster}, which is free");
+            assert!(next != 0x0FFF_FFF7, "{what}: the chain contains the defective cluster {cluster}");
+            if next >= 0x0FFF_FFF8 {
+                return clusters;
+            }
+            cluster = next;
+        }
+    }
+}
+
+/// Checks a raw FAT32 volume for consistency. Written without any code of
+/// the driver on purpose, and panics with a description of what is wrong.
+fn check(image: &[u8], strictness: Strictness) -> Checked {
+    let u16_at = |offset: usize| u16::from_le_bytes([image[offset], image[offset + 1]]) as usize;
+    let u32_at = |offset: usize| {
+        u32::from_le_bytes([image[offset], image[offset + 1], image[offset + 2], image[offset + 3]])
+    };
+    let clean = strictness == Strictness::Clean;
+
+    assert_eq!(&image[510..512], &[0x55, 0xAA], "boot sector signature");
+    assert_eq!(u16_at(11), SECTOR_SIZE);
+    let cluster_bytes = image[13] as usize * SECTOR_SIZE;
+    let fat_copies = image[16] as usize;
+    let fat_bytes = u32_at(36) as usize * SECTOR_SIZE;
+    let fat_offset = u16_at(14) * SECTOR_SIZE;
+    let data_offset = fat_offset + fat_copies * fat_bytes;
+    let cluster_count = ((u32_at(32) as usize * SECTOR_SIZE - data_offset) / cluster_bytes) as u32;
+    let root_cluster = u32_at(44);
+
+    if clean {
+        assert_eq!(image[0x41] & 1, 0, "the volume is still marked dirty");
+        for copy in 1..fat_copies {
+            let other = fat_offset + copy * fat_bytes;
+            assert!(
+                image[fat_offset..fat_offset + fat_bytes] == image[other..other + fat_bytes],
+                "FAT copy {copy} differs from the first"
+            );
+        }
+    }
+
+    let mut chains = Chains {
+        fat: image[fat_offset..fat_offset + fat_bytes]
+            .as_chunks::<4>().0.iter()
+            .take(cluster_count as usize + 2)
+            .map(|entry| u32::from_le_bytes([entry[0], entry[1], entry[2], entry[3]]) & 0x0FFF_FFFF)
+            .collect(),
+        owned: vec![false; cluster_count as usize + 2],
+    };
+    assert_eq!(chains.fat.len(), cluster_count as usize + 2, "the FAT is too small");
+
+    let mut checked = Checked {
+        cluster_count,
+        free_clusters: 0,
+        lost_clusters: 0,
+        files: 0,
+        folders: 0,
+        folder_clusters: Vec::new(),
+        fat_offset,
+        data_offset,
+    };
+
+    // (first cluster, what `..` must point to, path)
+    let mut pending = vec![(root_cluster, None, String::from("/"))];
+    while let Some((first, parent, path)) = pending.pop() {
+        let clusters = chains.claim(first, &path);
+        checked.folder_clusters.extend(&clusters);
+        let mut raw = Vec::new();
+        for &cluster in &clusters {
+            let start = data_offset + (cluster as usize - 2) * cluster_bytes;
+            raw.extend_from_slice(&image[start..start + cluster_bytes]);
+        }
+
+        let mut short_names = HashSet::new();
+        // Long-name entries seen since the last short entry: (sequence, checksum).
+        let mut long: Vec<(u8, u8)> = Vec::new();
+        for slot in raw.as_chunks::<32>().0 {
+            if slot[0] == 0x00 {
+                break;
+            }
+            if slot[0] == 0xE5 {
+                long.clear();
+                continue;
+            }
+            let attributes = slot[11];
+            if attributes & 0x3F == 0x0F {
+                long.push((slot[0], slot[13]));
+                continue;
+            }
+            let name: [u8; 11] = slot[..11].try_into().unwrap();
+            let text = String::from_utf8_lossy(&name).into_owned();
+            if !long.is_empty() {
+                let sum = name.iter().fold(0u8, |sum, &byte| sum.rotate_right(1).wrapping_add(byte));
+                let count = long.len();
+                let well_formed = long[0].0 == 0x40 | count as u8
+                    && long.iter().enumerate().all(|(index, &(sequence, checksum))| {
+                        sequence & 0x3F == (count - index) as u8 && checksum == sum
+                    });
+                assert!(well_formed || !clean, "{path}: malformed long name before {text:?}: {long:x?}");
+                long.clear();
+            }
+            if attributes & 0x08 != 0 {
+                // The volume label.
+                continue;
+            }
+
+            let first_cluster = (u16::from_le_bytes([slot[20], slot[21]]) as u32) << 16
+                | u16::from_le_bytes([slot[26], slot[27]]) as u32;
+            let size = u32::from_le_bytes([slot[28], slot[29], slot[30], slot[31]]) as usize;
+            if name[0] == b'.' {
+                let expected = match &name {
+                    b".          " => Some(first),
+                    b"..         " => parent,
+                    _ => panic!("{path}: unexpected entry {text:?}"),
+                };
+                // The root folder is written as cluster 0 in a `..` entry;
+                // `fatfs` writes its real cluster number, which is tolerated.
+                let root_by_number = expected == Some(0) && first_cluster == root_cluster;
+                assert!(
+                    Some(first_cluster) == expected || root_by_number,
+                    "{path}: {text:?} points to cluster {first_cluster} instead of {expected:?}"
+                );
+                continue;
+            }
+            assert!(short_names.insert(name), "{path}: short name {text:?} appears twice");
+            let child = format!("{path}{}", text.trim_end());
+            if attributes & 0x10 != 0 {
+                assert_eq!(size, 0, "{child}: a folder has no size");
+                checked.folders += 1;
+                // In a `..` entry the root folder is written as cluster 0.
+                let link = if first == root_cluster { 0 } else { first };
+                pending.push((first_cluster, Some(link), format!("{child}/")));
+            } else {
+                checked.files += 1;
+                let chain = if first_cluster == 0 { Vec::new() } else { chains.claim(first_cluster, &child) };
+                let needed = size.div_ceil(cluster_bytes);
+                if clean {
+                    assert_eq!(chain.len(), needed, "{child}: {size} bytes in {} clusters", chain.len());
+                } else {
+                    assert!(chain.len() >= needed, "{child}: {size} bytes in only {} clusters", chain.len());
+                }
+            }
+        }
+        assert!(long.is_empty() || !clean, "{path}: long-name entries without a short entry");
+    }
+
+    for cluster in 2..cluster_count as usize + 2 {
+        match (chains.fat[cluster], chains.owned[cluster]) {
+            (0, _) => checked.free_clusters += 1,
+            (0x0FFF_FFF7, false) | (_, true) => {}
+            (_, false) => checked.lost_clusters += 1,
+        }
+    }
+    if clean {
+        assert_eq!(checked.lost_clusters, 0, "clusters are allocated but belong to nothing");
+        let info = u16_at(48) * SECTOR_SIZE;
+        if u32_at(info) == 0x4161_5252 && u32_at(info + 484) == 0x6141_7272 {
+            let hint = u32_at(info + 488);
+            assert!(
+                hint == 0xFFFF_FFFF || hint == checked.free_clusters,
+                "FSInfo says {hint} clusters are free, the FAT says {}",
+                checked.free_clusters
+            );
+        }
+    }
+    checked
+}
+
+// --- Reading and writing across implementations -----------------------------
+
+#[test]
+fn reads_volumes_written_by_fatfs() {
+    let mut rng = Rng(0x5EED_0001);
+    let big = rng.bytes(300_000);
+    let long_name = "A long file name with spaces, commas and CAPITALS.text";
+    let mut image = format_with_fatfs(BIG_VOLUME_SECTORS);
+
+    let (expected, free_clusters, alias) = with_fatfs(&mut image, |fs| {
+        let root = fs.root_dir();
+        root.create_file("hello.txt").unwrap().write_all(b"Hello from fatfs\n").unwrap();
+        root.create_file("EMPTY").unwrap();
+        root.create_file(long_name).unwrap().write_all(b"long").unwrap();
+        root.create_file("Grüße aus Köln.txt").unwrap().write_all("Viele Grüße".as_bytes()).unwrap();
+        let level3 = root
+            .create_dir("docs")
+            .unwrap()
+            .create_dir("Deeply Nested")
+            .unwrap()
+            .create_dir("level3")
+            .unwrap();
+        level3.create_file("deep.bin").unwrap().write_all(&big[..5000]).unwrap();
+        root.create_file("big.bin").unwrap().write_all(&big).unwrap();
+
+        // Two files that grow in turns end up interleaved on disk.
+        let mut left = root.create_file("left.dat").unwrap();
+        let mut right = root.create_file("right.dat").unwrap();
+        for round in 0..40 {
+            left.write_all(&big[round * 700..][..700]).unwrap();
+            right.write_all(&big[round * 900..][..900]).unwrap();
+        }
+        drop((left, right));
+
+        let many = root.create_dir("many").unwrap();
+        for index in 0..300 {
+            let mut file = many.create_file(&format!("file number {index:03} with a long name.txt")).unwrap();
+            file.write_all(index.to_string().as_bytes()).unwrap();
+        }
+
+        let alias = root
+            .iter()
+            .map(|entry| entry.unwrap())
+            .find(|entry| entry.file_name() == long_name)
+            .map(|entry| entry.short_file_name())
+            .unwrap();
+        (fatfs_tree(fs), fs.stats().unwrap().free_clusters(), alias)
+    });
+    check(&image, Strictness::Clean);
+
+    let mut volume = mount(image);
+    assert!(!volume.was_dirty());
+    assert_eq!(driver_tree(&mut volume), expected);
+
+    let info = volume.info().unwrap();
+    assert_eq!(info.label, "TESTVOLUME");
+    assert_eq!(info.cluster_bytes, 512);
+    assert_eq!(info.free_bytes, free_clusters as u64 * 512);
+    assert!(info.total_bytes > info.free_bytes);
+
+    // Random access, also into the fragmented files.
+    for name in ["big.bin", "left.dat", "right.dat"] {
+        let Node::File(contents) = &expected[&format!("/{name}")].1 else {
+            panic!("{name} is not a file");
+        };
+        for _ in 0..200 {
+            let offset = rng.below(contents.len());
+            let wanted = rng.below(3000) + 1;
+            let mut buffer = vec![0u8; wanted];
+            let read = volume.read_at(&format!("/{name}"), offset as u64, &mut buffer).unwrap();
+            assert_eq!(read, wanted.min(contents.len() - offset));
+            assert_eq!(&buffer[..read], &contents[offset..offset + read], "{name} at {offset}");
+        }
+    }
+
+    // Names are found whatever their case, and also by their 8.3 alias.
+    assert_eq!(volume.metadata("/HELLO.TXT").unwrap().name, "hello.txt");
+    assert_eq!(volume.metadata("/docs/deeply nested/LEVEL3/Deep.Bin").unwrap().size, 5000);
+    assert!(alias.contains('~'), "{alias}");
+    assert_eq!(volume.metadata(&format!("/{alias}")).unwrap().name, long_name);
+    assert_eq!(volume.metadata("/hello.txt").unwrap().modified, Some(OTHER_TIME));
+    assert_eq!(volume.metadata("/docs").unwrap().modified, Some(OTHER_TIME));
+
+    // A session that only reads leaves the disk untouched.
+    volume.unmount().unwrap();
+    assert_eq!(volume.into_device().writes, 0);
+}
+
+#[test]
+fn fatfs_reads_volumes_written_by_the_driver() {
+    let mut rng = Rng(0x5EED_0002);
+    let big = rng.bytes(400_000);
+    let longest = "y".repeat(255);
+    let mut volume = mount(format_with_fatfs(BIG_VOLUME_SECTORS));
+
+    let replace = WriteMode::Replace;
+    volume.write("/hello.txt", b"Hello from DuffOS\n", replace).unwrap();
+    volume.write("/EMPTY", b"", replace).unwrap();
+    volume.write("/UPPER.TXT", b"upper", replace).unwrap();
+    volume.write("/lower.TXT", b"lower base", replace).unwrap();
+    volume.write("/Mixed.Txt", b"mixed", replace).unwrap();
+    volume.write("/A long file name with spaces, commas and CAPITALS.text", b"one", replace).unwrap();
+    volume.write("/A long file name with spaces, commas and capitals (2).text", b"two", replace).unwrap();
+    volume.write("/Grüße aus Köln.txt", "Viele Grüße".as_bytes(), replace).unwrap();
+    volume.write(&format!("/{longest}"), b"the longest possible name", replace).unwrap();
+    volume.create_dir("/docs").unwrap();
+    volume.create_dir("/docs/Deeply Nested").unwrap();
+    volume.create_dir("/docs/Deeply Nested/level3").unwrap();
+    volume.write("/docs/Deeply Nested/level3/deep.bin", &big[..5000], replace).unwrap();
+    volume.write("/big.bin", &big, replace).unwrap();
+    for round in 0..40 {
+        volume.write("/left.dat", &big[round * 700..][..700], WriteMode::Append).unwrap();
+        volume.write("/right.dat", &big[round * 900..][..900], WriteMode::Append).unwrap();
+    }
+    volume.write("/shrink.bin", &big[..50_000], replace).unwrap();
+    volume.write("/shrink.bin", &big[..10], replace).unwrap();
+    volume.write("/grow.bin", b"x", replace).unwrap();
+    volume.write("/grow.bin", &big[..70_000], replace).unwrap();
+    volume.write("/emptied.bin", &big[..3000], replace).unwrap();
+    volume.write("/emptied.bin", b"", replace).unwrap();
+
+    volume.create_dir("/many").unwrap();
+    let numbered = |index: usize| format!("/many/file number {index:03} with a long name.txt");
+    for index in 0..300 {
+        volume.write(&numbered(index), index.to_string().as_bytes(), replace).unwrap();
+    }
+    for index in (0..300).step_by(3) {
+        volume.remove(&numbered(index)).unwrap();
+    }
+    for index in 0..50 {
+        volume.write(&format!("/many/n{index}.txt"), b"new", replace).unwrap();
+    }
+    volume.create_dir("/gone").unwrap();
+    volume.write("/gone/file", b"x", replace).unwrap();
+    volume.remove("/gone/file").unwrap();
+    volume.remove("/gone").unwrap();
+
+    let ours = driver_tree(&mut volume);
+    assert_eq!(ours.len(), 16 + 4 + 200 + 50);
+    assert_eq!(ours["/lower.txt"].0, "lower.TXT");
+    assert_eq!(ours["/left.dat"].1, Node::File(big[..40 * 700].to_vec()));
+    assert_eq!(ours["/grow.bin"].1, Node::File(big[..70_000].to_vec()));
+    assert_eq!(ours["/shrink.bin"].1, Node::File(big[..10].to_vec()));
+    let free = volume.info().unwrap().free_bytes / 512;
+
+    let mut image = unmount(volume);
+    let checked = check(&image, Strictness::Clean);
+    assert_eq!(checked.free_clusters as u64, free);
+    assert_eq!(checked.files, ours.values().filter(|(_, node)| *node != Node::Folder).count());
+
+    with_fatfs(&mut image, |fs| {
+        assert!(!fs.read_status_flags().unwrap().dirty());
+        assert_eq!(fs.volume_label(), "TESTVOLUME");
+        assert_eq!(fatfs_tree(fs), ours);
+        assert_eq!(fs.stats().unwrap().free_clusters() as u64, free);
+
+        let entries: Vec<_> = fs.root_dir().iter().map(|entry| entry.unwrap()).collect();
+        let entry = |name: &str| entries.iter().find(|entry| entry.file_name() == name).unwrap();
+        let modified = entry("hello.txt").modified();
+        assert_eq!(
+            (modified.date.year, modified.date.month, modified.date.day),
+            (CLOCK.year, CLOCK.month as u16, CLOCK.day as u16)
+        );
+        assert_eq!(
+            (modified.time.hour, modified.time.min, modified.time.sec),
+            (CLOCK.hour as u16, CLOCK.minute as u16, CLOCK.second as u16)
+        );
+        // Names that fit the 8.3 form need no long entries.
+        assert_eq!(entry("UPPER.TXT").short_file_name(), "UPPER.TXT");
+        assert_eq!(entry("lower.TXT").short_file_name(), "LOWER.TXT");
+        assert_eq!(entry("Mixed.Txt").short_file_name(), "MIXED~1.TXT");
+    });
+}
+
+// --- Random operations against a model ---------------------------------------
+
+/// Names used by the random tests. Several differ only in case, which must
+/// address the same file.
+const NAMES: &[&str] = &[
+    "a.txt",
+    "A.TXT",
+    "B.TXT",
+    "notes.md",
+    "Notes.MD",
+    "x",
+    "UPPER",
+    "lower",
+    "data.bin",
+    "Mixed Case Name.txt",
+    "mixed case name.TXT",
+    "a much longer file name that needs several long entries.text",
+    "a much longer file name that needs several long entries (copy).text",
+    "dots.in.the.name.tar.gz",
+    ".hidden",
+    "Grüße aus Köln.txt",
+    "日本語のファイル.txt",
+    "with space",
+    "semi;colon+plus,comma.txt",
+    "12345678.123",
+    "123456789.1234",
+];
+
+/// Picks a folder of the model (as key, the root being "") and a name in it.
+fn random_target(model: &Tree, rng: &mut Rng) -> (String, &'static str, String) {
+    let mut folders = vec![String::new()];
+    folders.extend(model.iter().filter(|(_, (_, node))| *node == Node::Folder).map(|(key, _)| key.clone()));
+    let folder = rng.pick(&folders).clone();
+    let name = *rng.pick(NAMES);
+    let key = format!("{folder}/{}", name.to_lowercase());
+    (folder, name, key)
+}
+
+fn random_data(rng: &mut Rng) -> Vec<u8> {
+    let len = match rng.below(100) {
+        0..=9 => 0,
+        10..=59 => rng.below(1500),
+        60..=91 => rng.below(20_000),
+        _ => rng.below(150_000),
+    };
+    rng.bytes(len)
+}
+
+fn has_children(model: &Tree, key: &str) -> bool {
+    let prefix = format!("{key}/");
+    model.range(prefix.clone()..).next().is_some_and(|(other, _)| other.starts_with(&prefix))
+}
+
+fn folder_count(model: &Tree) -> usize {
+    model.values().filter(|(_, node)| *node == Node::Folder).count()
+}
+
+/// Performs one random operation with the driver and checks that it behaves
+/// as the model says it must.
+fn driver_operation(volume: &mut impl FileSystem, model: &mut Tree, rng: &mut Rng) {
+    let (folder, name, key) = random_target(model, rng);
+    // Either spelling of the folder must work.
+    let path = if rng.chance(50) {
+        format!("{}/{name}", stored_path(model, &folder))
+    } else {
+        format!("{folder}/{name}")
+    };
+    let existing = model.get(&key).map(|(_, node)| node.clone());
+
+    match rng.below(100) {
+        0..=49 => {
+            let mode = if rng.chance(60) { WriteMode::Replace } else { WriteMode::Append };
+            let data = random_data(rng);
+            let result = volume.write(&path, &data, mode);
+            match existing {
+                Some(Node::Folder) => assert_eq!(result, Err(FsError::IsAFolder), "{path}"),
+                Some(Node::File(mut contents)) => {
+                    result.unwrap();
+                    if mode == WriteMode::Replace {
+                        contents.clear();
+                    }
+                    contents.extend_from_slice(&data);
+                    model.get_mut(&key).unwrap().1 = Node::File(contents);
+                }
+                None => {
+                    result.unwrap();
+                    model.insert(key, (name.into(), Node::File(data)));
+                }
+            }
+        }
+        50..=59 => {
+            let depth = key.matches('/').count();
+            if existing.is_none() && (depth > 3 || folder_count(model) >= 10) {
+                return;
+            }
+            let result = volume.create_dir(&path);
+            match existing {
+                Some(_) => assert_eq!(result, Err(FsError::AlreadyExists), "{path}"),
+                None => {
+                    result.unwrap();
+                    model.insert(key, (name.into(), Node::Folder));
+                }
+            }
+        }
+        60..=79 => {
+            let result = volume.remove(&path);
+            match existing {
+                None => assert_eq!(result, Err(FsError::NotFound), "{path}"),
+                Some(Node::Folder) if has_children(model, &key) => {
+                    assert_eq!(result, Err(FsError::FolderNotEmpty), "{path}")
+                }
+                Some(_) => {
+                    result.unwrap();
+                    model.remove(&key);
+                }
+            }
+        }
+        80..=91 => {
+            let mut buffer = vec![0u8; rng.below(5000) + 1];
+            let result = volume.read_at(&path, 0, &mut buffer);
+            match existing {
+                None => assert_eq!(result, Err(FsError::NotFound), "{path}"),
+                Some(Node::Folder) => assert_eq!(result, Err(FsError::IsAFolder), "{path}"),
+                Some(Node::File(contents)) => {
+                    let offset = rng.below(contents.len() + 1);
+                    let read = volume.read_at(&path, offset as u64, &mut buffer).unwrap();
+                    assert_eq!(read, buffer.len().min(contents.len() - offset), "{path}");
+                    assert_eq!(&buffer[..read], &contents[offset..offset + read], "{path} at {offset}");
+                }
+            }
+        }
+        _ => {
+            let listing = volume.list(&format!("{folder}/")).unwrap();
+            let mut listed: Vec<(String, bool, u64)> =
+                listing.into_iter().map(|entry| (entry.name, entry.is_dir, entry.size)).collect();
+            listed.sort();
+            let prefix = format!("{folder}/");
+            let mut expected: Vec<(String, bool, u64)> = model
+                .range(prefix.clone()..)
+                .take_while(|(other, _)| other.starts_with(&prefix))
+                .filter(|(other, _)| !other[prefix.len()..].contains('/'))
+                .map(|(_, (name, node))| match node {
+                    Node::Folder => (name.clone(), true, 0),
+                    Node::File(contents) => (name.clone(), false, contents.len() as u64),
+                })
+                .collect();
+            expected.sort();
+            assert_eq!(listed, expected, "listing of {folder}/");
+        }
+    }
+}
+
+/// Lets `fatfs` change the volume, and the model with it.
+fn fatfs_operation(fs: &Other<'_>, model: &mut Tree, rng: &mut Rng) {
+    let (folder, name, key) = random_target(model, rng);
+    let path = format!("{}/{name}", stored_path(model, &folder));
+    let relative = path.trim_start_matches('/');
+    let existing = model.get(&key).map(|(_, node)| node.clone());
+    let root = fs.root_dir();
+
+    match (rng.below(100), existing) {
+        (0..=39, Some(Node::File(_)) | None) => {
+            let data = random_data(rng);
+            let mut file = root.create_file(relative).unwrap();
+            file.truncate().unwrap();
+            file.write_all(&data).unwrap();
+            model.entry(key).or_insert_with(|| (name.into(), Node::Folder)).1 = Node::File(data);
+        }
+        (40..=59, Some(Node::File(mut contents))) => {
+            let data = random_data(rng);
+            let mut file = root.open_file(relative).unwrap();
+            file.seek(SeekFrom::End(0)).unwrap();
+            file.write_all(&data).unwrap();
+            contents.extend_from_slice(&data);
+            model.get_mut(&key).unwrap().1 = Node::File(contents);
+        }
+        (60..=69, None) if key.matches('/').count() <= 3 && folder_count(model) < 10 => {
+            root.create_dir(relative).unwrap();
+            model.insert(key, (name.into(), Node::Folder));
+        }
+        (70.., Some(node)) if node != Node::Folder || !has_children(model, &key) => {
+            root.remove(relative).unwrap();
+            model.remove(&key);
+        }
+        _ => {}
+    }
+}
+
+#[test]
+fn random_operations_agree_with_fatfs() {
+    let mut rng = Rng(0x5EED_0003);
+    let mut model = Tree::new();
+    let mut image = format_with_fatfs(BIG_VOLUME_SECTORS);
+    let cluster_count = check(&image, Strictness::Clean).cluster_count;
+
+    for round in 0..10 {
+        let mut volume = mount(image);
+        for _ in 0..300 {
+            driver_operation(&mut volume, &mut model, &mut rng);
+        }
+        assert_eq!(driver_tree(&mut volume), model, "round {round}");
+        let free = volume.info().unwrap().free_bytes / 512;
+        image = unmount(volume);
+        assert_eq!(check(&image, Strictness::Clean).free_clusters as u64, free, "round {round}");
+
+        with_fatfs(&mut image, |fs| {
+            assert_eq!(fatfs_tree(fs), model, "round {round}");
+            assert_eq!(fs.stats().unwrap().free_clusters() as u64, free, "round {round}");
+            for _ in 0..40 {
+                fatfs_operation(fs, &mut model, &mut rng);
+            }
+        });
+        check(&image, Strictness::Clean);
+    }
+    assert!(model.len() > 20, "the test did not build up a tree");
+
+    // Removing everything gives all space back, except for the clusters the
+    // root folder has grown by: a folder never shrinks.
+    let mut volume = mount(image);
+    assert_eq!(driver_tree(&mut volume), model);
+    let mut keys: Vec<String> = model.keys().cloned().collect();
+    keys.sort_by_key(|key| std::cmp::Reverse(key.matches('/').count()));
+    for key in keys {
+        volume.remove(&key).unwrap();
+    }
+    assert_eq!(volume.list("/"), Ok(Vec::new()));
+    let image = unmount(volume);
+    let checked = check(&image, Strictness::Clean);
+    assert_eq!((checked.files, checked.folders), (0, 0));
+    assert_eq!(checked.free_clusters + checked.folder_clusters.len() as u32, cluster_count);
+}
+
+// --- Refusals -----------------------------------------------------------------
+
+#[test]
+fn refused_operations_change_nothing() {
+    let mut volume = mount(format_small(4096));
+    volume.create_dir("/docs").unwrap();
+    volume.write("/docs/note.txt", b"note", WriteMode::Replace).unwrap();
+    volume.write("/file.txt", b"data", WriteMode::Replace).unwrap();
+    let image = unmount(volume);
+    let before = image.clone();
+    let mut volume = mount(image);
+
+    let replace = WriteMode::Replace;
+    let mut buffer = [0u8; 8];
+    assert_eq!(volume.list("/missing"), Err(FsError::NotFound));
+    assert_eq!(volume.list("/file.txt"), Err(FsError::NotAFolder));
+    assert_eq!(volume.list("/file.txt/deeper"), Err(FsError::NotAFolder));
+    assert_eq!(volume.metadata("/docs/missing"), Err(FsError::NotFound));
+    assert_eq!(volume.metadata("/file.txt/deeper"), Err(FsError::NotAFolder));
+    assert_eq!(volume.read_at("/", 0, &mut buffer), Err(FsError::IsAFolder));
+    assert_eq!(volume.read_at("/docs", 0, &mut buffer), Err(FsError::IsAFolder));
+    assert_eq!(volume.read_at("/missing", 0, &mut buffer), Err(FsError::NotFound));
+    assert_eq!(volume.read_at("/file.txt", 0, &mut []), Ok(0));
+    assert_eq!(volume.read_at("/file.txt", u64::MAX, &mut buffer), Ok(0));
+
+    assert_eq!(volume.write("/", b"x", replace), Err(FsError::IsAFolder));
+    assert_eq!(volume.write("/docs", b"x", WriteMode::Append), Err(FsError::IsAFolder));
+    assert_eq!(volume.write("/missing/file", b"x", replace), Err(FsError::NotFound));
+    assert_eq!(volume.write("/file.txt/file", b"x", replace), Err(FsError::NotAFolder));
+    let bad_names = [
+        "a*b", "a?b", "a<b", "a>b", "a|b", "a\"b", "a:b", "a\\b", "tab\tname", " leading", "trailing ", "trailing.",
+        "...", "bell\u{7}",
+    ];
+    for bad in bad_names {
+        assert_eq!(volume.write(&format!("/{bad}"), b"x", replace), Err(FsError::InvalidName), "{bad:?}");
+        assert_eq!(volume.create_dir(&format!("/docs/{bad}")), Err(FsError::InvalidName), "{bad:?}");
+    }
+    let too_long = "x".repeat(256);
+    assert_eq!(volume.write(&format!("/{too_long}"), b"x", replace), Err(FsError::NameTooLong));
+    assert_eq!(volume.create_dir(&format!("/{too_long}")), Err(FsError::NameTooLong));
+
+    assert_eq!(volume.create_dir("/"), Err(FsError::AlreadyExists));
+    assert_eq!(volume.create_dir("/docs"), Err(FsError::AlreadyExists));
+    assert_eq!(volume.create_dir("/DOCS/"), Err(FsError::AlreadyExists));
+    assert_eq!(volume.create_dir("/file.txt"), Err(FsError::AlreadyExists));
+    assert_eq!(volume.create_dir("/missing/new"), Err(FsError::NotFound));
+    assert_eq!(volume.create_dir("/file.txt/new"), Err(FsError::NotAFolder));
+
+    assert_eq!(volume.remove("/"), Err(FsError::RootFolder));
+    assert_eq!(volume.remove("/docs/.."), Err(FsError::RootFolder));
+    assert_eq!(volume.remove("/missing"), Err(FsError::NotFound));
+    assert_eq!(volume.remove("/docs"), Err(FsError::FolderNotEmpty));
+    assert_eq!(volume.remove("/file.txt/x"), Err(FsError::NotAFolder));
+
+    // Paths are resolved lexically.
+    assert_eq!(volume.metadata("/docs/../file.txt").unwrap().name, "file.txt");
+    assert_eq!(volume.metadata("//docs//./note.txt").unwrap().size, 4);
+    assert_eq!(volume.metadata("docs/note.txt").unwrap().size, 4);
+    assert_eq!(volume.metadata("/../..").unwrap().name, "/");
+    assert!(volume.metadata("/").unwrap().is_dir);
+
+    volume.unmount().unwrap();
+    let disk = volume.into_device();
+    assert_eq!(disk.writes, 0, "a refused operation wrote to the disk");
+    assert!(disk.as_slice() == &before[..]);
+}
+
+#[test]
+fn names_are_matched_without_regard_to_case() {
+    let mut volume = mount(format_small(4096));
+    let replace = WriteMode::Replace;
+    volume.write("/Readme.TXT", b"first", replace).unwrap();
+    volume.write("/README.txt", b"second", replace).unwrap();
+    volume.write("/readme.txt", b" third", WriteMode::Append).unwrap();
+    let listing = volume.list("/").unwrap();
+    assert_eq!(listing.len(), 1, "{listing:?}");
+    // The spelling of the first creation stays.
+    assert_eq!(listing[0].name, "Readme.TXT");
+    assert_eq!(read_all(&mut volume, "/rEADME.tXT"), b"second third");
+
+    volume.create_dir("/Folder With A Long Name").unwrap();
+    assert_eq!(volume.create_dir("/FOLDER WITH A LONG NAME"), Err(FsError::AlreadyExists));
+    // The generated alias names the same folder, so it is taken as well.
+    assert_eq!(volume.create_dir("/FOLDER~1"), Err(FsError::AlreadyExists));
+    volume.write("/folder~1/inside.txt", b"in", replace).unwrap();
+    assert_eq!(read_all(&mut volume, "/folder with a long name/INSIDE.TXT"), b"in");
+    assert_eq!(volume.remove("/FOLDER WITH A LONG NAME"), Err(FsError::FolderNotEmpty));
+    volume.remove("/Folder with a long name/Inside.txt").unwrap();
+    volume.remove("/FOLDER WITH A LONG NAME").unwrap();
+    assert_eq!(volume.list("/").unwrap().len(), 1);
+    check(&unmount(volume), Strictness::Clean);
+}
+
+// --- Space ---------------------------------------------------------------------
+
+#[test]
+fn a_full_volume_reports_no_space_and_recovers() {
+    let mut volume = mount(format_small(4096));
+    volume.create_dir("/dir").unwrap();
+    volume.write("/keep.txt", b"keep", WriteMode::Replace).unwrap();
+    let before = volume.info().unwrap();
+    assert_eq!(before.label, "SMALLVOLUME");
+    let free = before.free_bytes as usize;
+    let data: Vec<u8> = (0..free + 10_000).map(|index| (index % 251) as u8).collect();
+
+    assert_eq!(volume.write("/fill.bin", &data, WriteMode::Replace), Err(FsError::NoSpace));
+    // What fitted is there.
+    assert_eq!(volume.metadata("/fill.bin").unwrap().size as usize, free);
+    assert_eq!(read_all(&mut volume, "/fill.bin"), &data[..free]);
+    assert_eq!(volume.info().unwrap().free_bytes, 0);
+
+    // Nothing that needs a cluster works any more...
+    assert_eq!(volume.create_dir("/dir/sub"), Err(FsError::NoSpace));
+    assert_eq!(volume.list("/dir"), Ok(Vec::new()));
+    assert_eq!(volume.write("/keep.txt", &[b'!'; 600], WriteMode::Append), Err(FsError::NoSpace));
+    // ...although the room left in a file's last cluster is still used.
+    assert_eq!(volume.metadata("/keep.txt").unwrap().size, 512);
+    // An empty file only needs an entry in its folder.
+    volume.write("/dir/empty", b"", WriteMode::Replace).unwrap();
+    assert_eq!(volume.write("/dir/one-byte", b"1", WriteMode::Replace), Err(FsError::NoSpace));
+    assert_eq!(volume.metadata("/dir/one-byte").unwrap().size, 0);
+
+    // Removing the big file gives everything back.
+    volume.remove("/fill.bin").unwrap();
+    assert_eq!(volume.info().unwrap().free_bytes, before.free_bytes);
+    volume.write("/after.bin", &data[..100_000], WriteMode::Replace).unwrap();
+    assert_eq!(read_all(&mut volume, "/after.bin"), &data[..100_000]);
+
+    let free_after = volume.info().unwrap().free_bytes;
+    let checked = check(&unmount(volume), Strictness::Clean);
+    assert_eq!(checked.free_clusters as u64 * 512, free_after);
+}
+
+#[test]
+fn folders_grow_and_reuse_freed_entries() {
+    let mut volume = mount(format_small(16_384));
+    volume.create_dir("/many").unwrap();
+    let name = |index: usize| format!("/many/entry number {index:04} with a name that needs long entries.txt");
+    for index in 0..500 {
+        volume.write(&name(index), index.to_string().as_bytes(), WriteMode::Replace).unwrap();
+    }
+    assert_eq!(volume.list("/many").unwrap().len(), 500);
+    let free_when_full = volume.info().unwrap().free_bytes;
+
+    for index in (0..500).step_by(2) {
+        volume.remove(&name(index)).unwrap();
+    }
+    assert_eq!(volume.list("/many").unwrap().len(), 250);
+    // Entries of the same length fit into the gaps: the folder does not grow,
+    // so the same number of one-cluster files uses the same space again.
+    for index in 500..750 {
+        volume.write(&name(index), index.to_string().as_bytes(), WriteMode::Replace).unwrap();
+    }
+    assert_eq!(volume.info().unwrap().free_bytes, free_when_full);
+    for index in (1..500).step_by(2).chain(500..750) {
+        assert_eq!(read_all(&mut volume, &name(index)), index.to_string().as_bytes());
+    }
+    for index in (0..500).step_by(2) {
+        assert_eq!(volume.metadata(&name(index)), Err(FsError::NotFound));
+    }
+
+    let checked = check(&unmount(volume), Strictness::Clean);
+    assert_eq!((checked.files, checked.folders), (500, 1));
+}
+
+#[test]
+fn mounts_through_a_partition_view() {
+    let small = format_small(4096);
+    let mut disk = MemoryDisk::new(10_000);
+    disk.write(3000, &small).unwrap();
+    let partition = Partition::new(disk, 3000, 4096).unwrap();
+    let mut volume = Fat32::mount(partition, clock).unwrap();
+    volume.write("/inside.txt", b"partition", WriteMode::Replace).unwrap();
+    volume.unmount().unwrap();
+    let disk = volume.into_device().into_inner();
+
+    // Everything outside of the partition is untouched.
+    assert!(disk.as_slice()[..3000 * SECTOR_SIZE].iter().all(|&byte| byte == 0));
+    assert!(disk.as_slice()[7096 * SECTOR_SIZE..].iter().all(|&byte| byte == 0));
+    let image = disk.as_slice()[3000 * SECTOR_SIZE..7096 * SECTOR_SIZE].to_vec();
+    check(&image, Strictness::Clean);
+    assert_eq!(read_all(&mut mount(image), "/inside.txt"), b"partition");
+}
+
+#[test]
+fn rejects_volumes_it_cannot_use() {
+    let unsupported = |image: Vec<u8>| match Fat32::mount(MemoryDisk::from_vec(image), clock) {
+        Err(error) => error,
+        Ok(_) => panic!("mounted a volume that should have been rejected"),
+    };
+    assert!(matches!(unsupported(vec![0u8; 4096 * SECTOR_SIZE]), FsError::Unsupported(_)));
+    assert!(matches!(unsupported(Vec::new()), FsError::Disk(BlockError::OutOfRange)));
+
+    // A FAT16 volume, as `fatfs` makes it for this size.
+    let mut fat16 = vec![0u8; 8 * 1024 * 1024];
+    fatfs::format_volume(Cursor::new(&mut fat16[..]), fatfs::FormatVolumeOptions::new()).unwrap();
+    assert_eq!(unsupported(fat16), FsError::Unsupported("not a FAT32 volume"));
+
+    // A volume that claims to be larger than its partition.
+    let mut truncated = format_small(4096);
+    truncated.truncate(2000 * SECTOR_SIZE);
+    assert!(matches!(unsupported(truncated), FsError::Corrupt(_)));
+}
+
+// --- Unclean shutdown -------------------------------------------------------------
+
+#[test]
+fn the_dirty_flag_follows_the_session() {
+    let mut volume = mount(format_small(4096));
+    assert!(!volume.was_dirty());
+    volume.write("/a.txt", b"a", WriteMode::Replace).unwrap();
+    // While a session with changes is open, the disk says so.
+    let disk = volume.into_device();
+    assert_eq!(disk.as_slice()[0x41] & 1, 1);
+
+    // The next mount notices. Without a check, the mark stays.
+    let mut volume = Fat32::mount(disk, clock).unwrap();
+    assert!(volume.was_dirty());
+    assert_eq!(read_all(&mut volume, "/a.txt"), b"a");
+    volume.write("/b.txt", b"b", WriteMode::Replace).unwrap();
+    volume.unmount().unwrap();
+    let disk = volume.into_device();
+    assert_eq!(disk.as_slice()[0x41] & 1, 1, "an unchecked volume must stay marked");
+
+    // A check that finds nothing wrong lets the next unmount clear it.
+    let mut volume = Fat32::mount(disk, clock).unwrap();
+    assert!(volume.was_dirty());
+    let report = volume.check().unwrap();
+    assert_eq!((report.files, report.folders, report.reclaimed_clusters, report.damage), (2, 0, 0, None));
+    let image = unmount(volume);
+    check(&image, Strictness::Clean);
+    assert!(!mount(image).was_dirty());
+}
+
+#[test]
+fn check_frees_lost_clusters_and_refuses_to_touch_damage() {
+    let mut volume = mount(format_small(4096));
+    volume.create_dir("/dir").unwrap();
+    volume.write("/dir/file.bin", &[7u8; 5000], WriteMode::Replace).unwrap();
+    volume.write("/other.bin", &[9u8; 3000], WriteMode::Replace).unwrap();
+    let free = volume.info().unwrap().free_bytes;
+    let image = unmount(volume);
+    let layout = check(&image, Strictness::Clean);
+    let set_fat = |image: &mut Vec<u8>, cluster: u32, value: u32| {
+        let offset = layout.fat_offset + cluster as usize * 4;
+        image[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+    };
+
+    // Three clusters that are allocated but belong to nothing, only in the
+    // first FAT copy, as an interrupted write would leave them.
+    let mut lost = image.clone();
+    lost[0x41] |= 1;
+    set_fat(&mut lost, 1000, 1001);
+    set_fat(&mut lost, 1001, 0x0FFF_FFFF);
+    set_fat(&mut lost, 2000, 0x0FFF_FFFF);
+    assert_eq!(check(&lost, Strictness::Interrupted).lost_clusters, 3);
+    let mut volume = mount(lost);
+    assert!(volume.was_dirty());
+    assert_eq!(volume.info().unwrap().free_bytes, free - 3 * 512);
+    let report = volume.check().unwrap();
+    assert_eq!((report.files, report.folders, report.reclaimed_clusters, report.damage), (2, 1, 3, None));
+    assert_eq!(volume.info().unwrap().free_bytes, free);
+    assert_eq!(read_all(&mut volume, "/dir/file.bin"), [7u8; 5000]);
+    // Apart from the hint where to look for free space, the volume is
+    // exactly what it was before the damage.
+    let mut repaired = unmount(volume);
+    let hint = SECTOR_SIZE + 492..SECTOR_SIZE + 496;
+    repaired[hint.clone()].copy_from_slice(&image[hint]);
+    assert!(repaired == image, "the repaired volume should equal the original");
+
+    // Two files that share a cluster are damage: nothing is changed.
+    let mut crossed = image.clone();
+    crossed[0x41] |= 1;
+    let first_of = |name: &[u8; 11]| {
+        let root = layout.data_offset;
+        let slot = (0..16).map(|index| root + index * 32).find(|&slot| &crossed[slot..slot + 11] == name).unwrap();
+        u16::from_le_bytes([crossed[slot + 26], crossed[slot + 27]]) as u32
+    };
+    let other_first = first_of(b"OTHER   BIN");
+    let dir_first = first_of(b"DIR        ");
+    set_fat(&mut crossed, other_first, dir_first);
+    let before = crossed.clone();
+    let mut volume = mount(crossed);
+    let report = volume.check().unwrap();
+    assert_eq!(report.damage, Some("two chains share a cluster"));
+    volume.unmount().unwrap();
+    let disk = volume.into_device();
+    assert_eq!(disk.writes, 0);
+    assert!(disk.as_slice() == &before[..], "a damaged volume must be left as it is");
+}
+
+/// A disk that stops working after a number of requests, like a machine
+/// that loses power. Each request is served completely or not at all.
+struct FailingDisk {
+    inner: MemoryDisk,
+    /// Number of counted requests that still succeed.
+    budget: Rc<Cell<u64>>,
+    /// Whether reads use up the budget too, or only writes.
+    count_reads: bool,
+    error: BlockError,
+    failed: bool,
+}
+
+impl FailingDisk {
+    fn new(image: Vec<u8>, budget: u64, count_reads: bool, error: BlockError) -> (Self, Rc<Cell<u64>>) {
+        let budget = Rc::new(Cell::new(budget));
+        let disk = Self {
+            inner: MemoryDisk::from_vec(image),
+            budget: budget.clone(),
+            count_reads,
+            error,
+            failed: false,
+        };
+        (disk, budget)
+    }
+
+    fn admit(&mut self, counted: bool) -> Result<(), BlockError> {
+        if counted && !self.failed {
+            match self.budget.get() {
+                0 => self.failed = true,
+                left => self.budget.set(left - 1),
+            }
+        }
+        if self.failed { Err(self.error) } else { Ok(()) }
+    }
+}
+
+impl BlockDevice for FailingDisk {
+    fn sector_count(&self) -> u64 {
+        self.inner.sector_count()
+    }
+
+    fn read(&mut self, lba: u64, buffer: &mut [u8]) -> Result<(), BlockError> {
+        self.admit(self.count_reads)?;
+        self.inner.read(lba, buffer)
+    }
+
+    fn write(&mut self, lba: u64, data: &[u8]) -> Result<(), BlockError> {
+        self.admit(true)?;
+        self.inner.write(lba, data)
+    }
+
+    fn flush(&mut self) -> Result<(), BlockError> {
+        self.admit(false)?;
+        self.inner.flush()
+    }
+}
+
+/// The operations of the power-loss test, each with the path whose state
+/// is undefined if the operation is interrupted.
+type Step = (&'static str, fn(&mut dyn FileSystem, &[u8]) -> Result<(), FsError>);
+
+const POWER_LOSS_STEPS: &[Step] = &[
+    ("/new.txt", |volume, data| volume.write("/new.txt", &data[..300], WriteMode::Replace)),
+    ("/big.bin", |volume, data| volume.write("/big.bin", &data[..150_000], WriteMode::Replace)),
+    ("/big.bin", |volume, data| volume.write("/big.bin", &data[..90_000], WriteMode::Append)),
+    ("/stable.txt", |volume, data| volume.write("/stable.txt", &data[..700], WriteMode::Append)),
+    ("/new folder", |volume, _| volume.create_dir("/new folder")),
+    ("/new folder/a file with a long name.txt", |volume, data| {
+        volume.write("/new folder/a file with a long name.txt", &data[..2000], WriteMode::Replace)
+    }),
+    ("/big.bin", |volume, data| volume.write("/big.bin", &data[..40_000], WriteMode::Replace)),
+    ("/crowd/one more entry with a long name to make the folder grow.txt", |volume, data| {
+        volume.write(
+            "/crowd/one more entry with a long name to make the folder grow.txt",
+            &data[..100],
+            WriteMode::Replace,
+        )
+    }),
+    ("/crowd/another entry with a long name to make the folder grow.txt", |volume, _| {
+        volume.create_dir("/crowd/another entry with a long name to make the folder grow.txt")
+    }),
+    ("/doomed.bin", |volume, _| volume.remove("/doomed.bin")),
+    ("/new folder/a file with a long name.txt", |volume, _| {
+        volume.remove("/new folder/a file with a long name.txt")
+    }),
+    ("/new folder", |volume, _| volume.remove("/new folder")),
+    ("/stable.txt", |volume, _| volume.write("/stable.txt", b"", WriteMode::Replace)),
+];
+
+#[test]
+fn power_loss_at_any_point_only_leaks_clusters() {
+    let mut rng = Rng(0x5EED_0004);
+    let data = rng.bytes(200_000);
+
+    // A volume with some history: files, a fragmented one, and a folder
+    // whose only cluster is nearly full.
+    let mut volume = mount(format_small(4096));
+    volume.write("/stable.txt", &data[..1000], WriteMode::Replace).unwrap();
+    volume.write("/doomed.bin", &data[..30_000], WriteMode::Replace).unwrap();
+    volume.create_dir("/crowd").unwrap();
+    for index in 0..13 {
+        volume.write(&format!("/crowd/{index}"), b"c", WriteMode::Replace).unwrap();
+    }
+    for round in 0..20 {
+        volume.write("/frag-a.bin", &data[round * 600..][..600], WriteMode::Append).unwrap();
+        volume.write("/frag-b.bin", &data[round * 800..][..800], WriteMode::Append).unwrap();
+    }
+    volume.remove("/frag-a.bin").unwrap();
+    let base = unmount(volume);
+    check(&base, Strictness::Clean);
+
+    // The uninterrupted run tells how many write requests there are, and
+    // what the volume holds after each step.
+    let mut volume = mount(base.clone());
+    let mut trees = vec![driver_tree(&mut volume)];
+    for (_, step) in POWER_LOSS_STEPS {
+        step(&mut volume, &data).unwrap();
+        trees.push(driver_tree(&mut volume));
+    }
+    volume.unmount().unwrap();
+    let total_writes = volume.into_device().writes;
+    assert!(total_writes > 100, "only {total_writes} writes");
+
+    let mut interrupted_steps = HashSet::new();
+    for budget in 0..total_writes {
+        let (disk, writes_left) = FailingDisk::new(base.clone(), budget, false, BlockError::Timeout);
+        let mut volume = Fat32::mount(disk, clock).unwrap();
+        let mut completed = 0;
+        for (_, step) in POWER_LOSS_STEPS {
+            match step(&mut volume, &data) {
+                Ok(()) => completed += 1,
+                Err(error) => {
+                    assert_eq!(error, FsError::Disk(BlockError::Timeout), "budget {budget}");
+                    break;
+                }
+            }
+        }
+        if completed == POWER_LOSS_STEPS.len() {
+            // Every step got through, so the power fails during the unmount.
+            assert_eq!(volume.unmount(), Err(FsError::Disk(BlockError::Timeout)), "budget {budget}");
+        } else {
+            interrupted_steps.insert(completed);
+        }
+        assert_eq!(writes_left.get(), 0, "budget {budget}");
+        let crashed = volume.into_device().inner.into_vec();
+
+        // The raw volume has nothing worse than lost clusters.
+        check(&crashed, Strictness::Interrupted);
+
+        // The driver sees the same, repairs it, and everything that was not
+        // being changed at that moment is exactly as it was.
+        let mut volume = mount(crashed);
+        let report = volume.check().unwrap();
+        assert_eq!(report.damage, None, "budget {budget}");
+        let tree = driver_tree(&mut volume);
+        let undefined = POWER_LOSS_STEPS.get(completed).map_or(String::new(), |(path, _)| path.to_lowercase());
+        let (before, after) = (&trees[completed], trees.get(completed + 1).unwrap_or(&trees[completed]));
+        for key in before.keys().chain(after.keys()).chain(tree.keys()) {
+            if *key == undefined {
+                continue;
+            }
+            assert_eq!(tree.get(key), before.get(key), "budget {budget}: {key} changed");
+        }
+        // The interrupted operation may have happened, not happened, or
+        // stopped half way, but never produces contents from elsewhere.
+        if let Some((_, Node::File(contents))) = tree.get(&undefined) {
+            let old = match before.get(&undefined) {
+                Some((_, Node::File(old))) => old.as_slice(),
+                _ => &[],
+            };
+            let plausible = contents.is_empty()
+                || contents.as_slice() == old
+                || after.get(&undefined).is_some_and(|(_, new)| *new == Node::File(contents.clone()))
+                || (contents.len() >= old.len() && contents.starts_with(old));
+            assert!(plausible, "budget {budget}: {undefined} has unexpected contents");
+        }
+
+        // After the repair the volume is fully consistent again.
+        volume.write("/after the crash.txt", b"still works", WriteMode::Replace).unwrap();
+        check(&unmount(volume), Strictness::Clean);
+    }
+    // Every step was interrupted at least once.
+    assert_eq!(interrupted_steps.len(), POWER_LOSS_STEPS.len());
+}
+
+/// A disk on which a single request fails, as with a sector that cannot be
+/// read once or a cable that lost contact for a moment. Afterwards it works
+/// again.
+struct GlitchDisk {
+    inner: MemoryDisk,
+    /// Number of requests that still succeed before the one that fails;
+    /// `None` when no failure is due.
+    countdown: Rc<Cell<Option<u64>>>,
+    error: BlockError,
+}
+
+impl GlitchDisk {
+    fn admit(&mut self) -> Result<(), BlockError> {
+        match self.countdown.get() {
+            None => Ok(()),
+            Some(0) => {
+                self.countdown.set(None);
+                Err(self.error)
+            }
+            Some(left) => {
+                self.countdown.set(Some(left - 1));
+                Ok(())
+            }
+        }
+    }
+}
+
+impl BlockDevice for GlitchDisk {
+    fn sector_count(&self) -> u64 {
+        self.inner.sector_count()
+    }
+
+    fn read(&mut self, lba: u64, buffer: &mut [u8]) -> Result<(), BlockError> {
+        self.admit()?;
+        self.inner.read(lba, buffer)
+    }
+
+    fn write(&mut self, lba: u64, data: &[u8]) -> Result<(), BlockError> {
+        self.admit()?;
+        self.inner.write(lba, data)
+    }
+
+    fn flush(&mut self) -> Result<(), BlockError> {
+        self.inner.flush()
+    }
+}
+
+#[test]
+fn a_failed_request_leaves_the_volume_marked_for_a_check() {
+    let mut rng = Rng(0x5EED_0007);
+    let data = rng.bytes(200_000);
+
+    let mut volume = mount(format_small(4096));
+    volume.write("/stable.txt", &data[..1000], WriteMode::Replace).unwrap();
+    volume.write("/doomed.bin", &data[..30_000], WriteMode::Replace).unwrap();
+    volume.create_dir("/crowd").unwrap();
+    for index in 0..13 {
+        volume.write(&format!("/crowd/{index}"), b"c", WriteMode::Replace).unwrap();
+    }
+    let base = unmount(volume);
+    check(&base, Strictness::Clean);
+
+    // How many requests the session makes when nothing goes wrong.
+    let countdown = Rc::new(Cell::new(Some(u64::MAX)));
+    let disk = GlitchDisk {
+        inner: MemoryDisk::from_vec(base.clone()),
+        countdown: countdown.clone(),
+        error: BlockError::DeviceError,
+    };
+    let mut volume = Fat32::mount(disk, clock).unwrap();
+    countdown.set(Some(u64::MAX));
+    for (_, step) in POWER_LOSS_STEPS {
+        step(&mut volume, &data).unwrap();
+    }
+    let requests = u64::MAX - countdown.get().unwrap();
+    assert!(requests > 100, "only {requests} requests");
+
+    // The same session over and over, with one request failing: the first
+    // one, the second one, and so on, until the session is over before the
+    // failure is due.
+    let mut failures = 0;
+    for position in 0.. {
+        let countdown = Rc::new(Cell::new(None));
+        let disk = GlitchDisk {
+            inner: MemoryDisk::from_vec(base.clone()),
+            countdown: countdown.clone(),
+            error: BlockError::DeviceError,
+        };
+        let mut volume = Fat32::mount(disk, clock).unwrap();
+        countdown.set(Some(position));
+        let mut failed_steps = 0;
+        for (_, step) in POWER_LOSS_STEPS {
+            // After the step that the disk failed, later ones may fail for
+            // want of what it should have made. None may do harm.
+            if step(&mut volume, &data).is_err() {
+                failed_steps += 1;
+            }
+        }
+        let fired = countdown.get().is_none();
+        countdown.set(None);
+        assert_eq!(fired, failed_steps > 0, "position {position}");
+
+        // The disk works again, so the unmount goes through.
+        assert_eq!(volume.unmount(), Ok(()), "position {position}");
+        let image = volume.into_device().inner.into_vec();
+        if !fired {
+            check(&image, Strictness::Clean);
+            assert!(!mount(image).was_dirty());
+            break;
+        }
+        failures += 1;
+
+        // The volume has nothing worse than lost clusters, and it says that
+        // it needs to be looked at.
+        check(&image, Strictness::Interrupted);
+        let mut volume = mount(image);
+        assert!(volume.was_dirty(), "position {position}");
+        let report = volume.check().unwrap();
+        assert_eq!(report.damage, None, "position {position}");
+        assert_eq!(read_all(&mut volume, "/crowd/7"), b"c", "position {position}");
+
+        // After the check it is sound, and the next unmount says so.
+        volume.write("/after the failure.txt", b"still works", WriteMode::Replace).unwrap();
+        let image = unmount(volume);
+        check(&image, Strictness::Clean);
+        assert!(!mount(image).was_dirty(), "position {position}");
+    }
+    assert_eq!(failures, requests, "every request of the session has to fail once");
+}
+
+// --- Damage -------------------------------------------------------------------------
+
+/// Uses every operation of the driver on a volume that may be damaged. What
+/// matters is that each call returns; the result says whether the driver
+/// noticed damage.
+fn exercise(volume: &mut Fat32<MemoryDisk>) -> bool {
+    let mut noticed = false;
+    let mut note = |result: Result<(), FsError>| {
+        match result {
+            Ok(()) => {}
+            Err(FsError::Corrupt(_)) => noticed = true,
+            // Damage can also make things disappear, fill the volume, and so on.
+            Err(FsError::Disk(error)) => panic!("the driver reached outside of the volume: {error:?}"),
+            Err(_) => {}
+        }
+    };
+
+    let mut pending = vec![(String::from("/"), 0)];
+    let mut visited = 0;
+    while let Some((folder, depth)) = pending.pop() {
+        let entries = match volume.list(&folder) {
+            Ok(entries) => entries,
+            Err(error) => {
+                note(Err(error));
+                continue;
+            }
+        };
+        for entry in entries.iter().take(40) {
+            visited += 1;
+            if visited > 400 {
+                break;
+            }
+            let path = path::join(&folder, &entry.name);
+            note(volume.metadata(&path).map(|_| ()));
+            if entry.is_dir {
+                if depth < 6 {
+                    pending.push((path, depth + 1));
+                }
+            } else {
+                let mut buffer = vec![0u8; 3000];
+                note(volume.read_at(&path, 0, &mut buffer).map(|_| ()));
+                note(volume.read_at(&path, entry.size.saturating_sub(100), &mut buffer).map(|_| ()));
+            }
+        }
+    }
+    note(volume.info().map(|_| ()));
+    note(volume.write("/fuzz.txt", b"data", WriteMode::Replace));
+    note(volume.write("/dir/fuzz with a long name.txt", &[7u8; 3000], WriteMode::Append));
+    note(volume.write("/hello.txt", b"more", WriteMode::Append));
+    note(volume.write("/big.bin", &[1u8; 9000], WriteMode::Append));
+    note(volume.write("/hello.txt", b"new", WriteMode::Replace));
+    note(volume.create_dir("/fuzzdir"));
+    note(volume.create_dir("/dir/sub/fuzzdir with a long name"));
+    note(volume.remove("/big.bin"));
+    note(volume.remove("/dir/sub/deep.txt"));
+    note(volume.remove("/dir/sub"));
+    note(volume.remove("/empty folder"));
+    note(volume.check().and_then(|report| report.damage.map_or(Ok(()), |what| Err(FsError::Corrupt(what)))));
+    note(volume.sync());
+    note(volume.unmount());
+    noticed
+}
+
+#[test]
+fn damaged_volumes_produce_errors_not_panics() {
+    let mut rng = Rng(0x5EED_0005);
+    let mut volume = mount(format_small(2048));
+    volume.write("/hello.txt", b"Hello\n", WriteMode::Replace).unwrap();
+    volume.write("/big.bin", &rng.bytes(60_000), WriteMode::Replace).unwrap();
+    volume.create_dir("/dir").unwrap();
+    volume.create_dir("/dir/sub").unwrap();
+    volume.create_dir("/empty folder").unwrap();
+    volume.write("/dir/sub/deep.txt", &rng.bytes(2000), WriteMode::Replace).unwrap();
+    volume.write("/dir/a file with quite a long name.txt", b"long", WriteMode::Replace).unwrap();
+    for index in 0..20 {
+        volume.write(&format!("/dir/file {index} with a long name.dat"), &rng.bytes(700), WriteMode::Replace).unwrap();
+    }
+    let base = unmount(volume);
+    let layout = check(&base, Strictness::Clean);
+    let used_clusters = (layout.cluster_count - layout.free_clusters) as usize + 2;
+
+    // Values that make interesting FAT entries.
+    let fat_value = |rng: &mut Rng| -> u32 {
+        match rng.below(8) {
+            0 => 0,
+            1 => 1,
+            2 => 0x0FFF_FFF7,
+            3 => 0x0FFF_FFFF,
+            4 => layout.cluster_count + 2 + rng.below(10) as u32,
+            5 => rng.next() as u32,
+            _ => rng.below(used_clusters + 4) as u32,
+        }
+    };
+
+    let (mut mounted, mut noticed) = (0, 0);
+    for _ in 0..4000 {
+        let mut image = base.clone();
+        for _ in 0..rng.below(4) + 1 {
+            match rng.below(10) {
+                // Anything in the boot sector's parameter block.
+                0 => {
+                    let offset = rng.below(90);
+                    image[offset] = if rng.chance(50) { rng.next() as u8 } else { image[offset] ^ (1 << rng.below(8)) };
+                }
+                // The hints of the FSInfo sector.
+                1 => image[SECTOR_SIZE + 484 + rng.below(12)] = rng.next() as u8,
+                // A FAT entry of a cluster that is in use (or just beyond).
+                2..=4 => {
+                    let offset = layout.fat_offset + rng.below(used_clusters + 4) * 4;
+                    let value = fat_value(&mut rng);
+                    image[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+                }
+                // One field of a folder entry.
+                5..=7 => {
+                    let cluster = *rng.pick(&layout.folder_clusters) as usize;
+                    let slot = layout.data_offset + (cluster - 2) * 512 + rng.below(16) * 32;
+                    let (field, len) = *rng.pick(&[(0, 1), (11, 1), (12, 1), (13, 1), (20, 2), (26, 2), (28, 4), (0, 11)]);
+                    let value = match rng.below(4) {
+                        0 => vec![0; len],
+                        1 => vec![0xFF; len],
+                        2 => fat_value(&mut rng).to_le_bytes()[..len.min(4)].to_vec(),
+                        _ => rng.bytes(len),
+                    };
+                    image[slot + field..slot + field + value.len()].copy_from_slice(&value);
+                }
+                // Any byte of a folder.
+                _ => {
+                    let cluster = *rng.pick(&layout.folder_clusters) as usize;
+                    image[layout.data_offset + (cluster - 2) * 512 + rng.below(512)] = rng.next() as u8;
+                }
+            }
+        }
+        // Mounting may fail; if it works, every operation has to return.
+        if let Ok(mut volume) = Fat32::mount(MemoryDisk::from_vec(image), clock) {
+            mounted += 1;
+            noticed += exercise(&mut volume) as usize;
+        }
+    }
+    // The damage has to be of the kind that matters, or the test shows nothing.
+    assert!(mounted > 3000, "only {mounted} damaged volumes could be mounted");
+    assert!(noticed > 1000, "damage was noticed on only {noticed} volumes");
+}
+
+#[test]
+fn disk_errors_are_reported() {
+    let mut volume = mount(format_small(4096));
+    volume.write("/file.txt", &[3u8; 4000], WriteMode::Replace).unwrap();
+    volume.create_dir("/dir").unwrap();
+    let image = unmount(volume);
+
+    for error in [BlockError::DeviceError, BlockError::Timeout] {
+        // Fail at every possible request, reads included.
+        for budget in 0..400 {
+            let (disk, requests_left) = FailingDisk::new(image.clone(), u64::MAX, true, error);
+            let Ok(mut volume) = Fat32::mount(disk, clock) else {
+                panic!("mount failed");
+            };
+            requests_left.set(budget);
+            let results = [
+                volume.write("/file.txt", &[4u8; 3000], WriteMode::Append),
+                volume.write("/dir/new file with a long name.txt", &[5u8; 600], WriteMode::Replace),
+                volume.create_dir("/dir/sub"),
+                volume.remove("/file.txt"),
+                volume.list("/dir").map(|_| ()),
+                volume.info().map(|_| ()),
+                volume.unmount(),
+            ];
+            for result in results {
+                assert!(result == Ok(()) || result == Err(FsError::Disk(error)), "budget {budget}: {result:?}");
+            }
+        }
+    }
+}

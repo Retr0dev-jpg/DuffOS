@@ -1,0 +1,12 @@
+# Milestone 6: the last way of restarting is a CPU reset by a triple fault.
+option features test-mirror,crash-test
+option no-reboot
+wait-serial "shell? /> " 120
+line "crash skip 3"
+wait-serial "shell| The next shutdown passes over 3 method(s)." 20
+line "reboot"
+wait-serial "[  OK  ] Unmounted / (volume marked clean)" 30
+wait-serial "[ WARN ] UEFI reset — passed over for a test" 20
+wait-serial "[ INFO ] Restarting: forcing a CPU reset with a triple fault" 20
+wait-exit 30
+reject-serial "kernel panic"

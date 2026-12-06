@@ -1,0 +1,33 @@
+# Milestone 5: on a screen that is too narrow for the two windows side by
+# side, they overlap, with the command prompt in front.
+#
+# A display adapter with 2 MiB of memory offers nothing larger than 832x624.
+# The pointer starts in the middle of the screen (416, 312).
+option features test-mirror
+option qemu -vga none -device VGA,vgamem_mb=2
+wait-serial "shell? /> " 120
+wait-log "explorer| / [3 folders, 1 file] selected=docs top=0" 20
+sleep 300
+expect-serial "Configured GOP framebuffer (832x624"
+expect-serial "Started command prompt (80x25 characters)"
+expect-serial "Started file explorer (list of 18 rows)"
+expect-serial "Started desktop (832x624, 2 windows)"
+shot m5-832x624-start
+
+# A click on the part of the explorer that shows brings it to the front.
+mouse-move -316 -185
+mouse-click
+wait-serial "explorer| / [3 folders, 1 file] selected=samples top=0" 10
+sleep 200
+shot m5-832x624-explorer
+
+# Alt+Tab goes back to the command prompt.
+key alt-tab
+line "ls"
+wait-serial "716  readme.txt" 20
+wait-serial "shell? /> " 20
+sleep 200
+shot m5-832x624-prompt
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+quit

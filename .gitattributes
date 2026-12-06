@@ -1,0 +1,5 @@
+# Every text file is stored and checked out with LF line endings on every
+# platform. The files under rootfs/ are copied into the disk image byte for
+# byte and the tests know their sizes; the shell scripts need LF to run.
+* text=auto eol=lf
+*.png binary

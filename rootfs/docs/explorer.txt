@@ -1,0 +1,21 @@
+File Explorer
+=============
+
+The window shows one folder at a time: name, type and size of every entry.
+
+Mouse:
+
+  click an entry          select it
+  double-click a folder   open it
+  click "Up"              go to the parent folder
+  wheel                   scroll the list
+
+Keyboard (click the window first to give it the focus):
+
+  Up / Down               move the selection
+  Page Up / Page Down     move one page
+  Home / End              first / last entry
+  Enter                   open the selected folder
+  Backspace               go to the parent folder
+
+The list refreshes by itself when the shell changes the file system.

@@ -1,0 +1,23 @@
+# Milestone 7: a machine without a PS/2 controller, as most computers
+# without legacy ports are. DuffOS has no USB driver, so there is no
+# keyboard and no mouse: the boot must say so, and the desktop must come up
+# all the same.
+option features test-mirror
+option qemu -machine i8042=off
+wait-serial "[ INFO ] ACPI reports no PS/2 controller; looking for one anyway" 120
+wait-serial "[FAILED] PS/2 controller — not present" 20
+wait-serial "[  OK  ] Started input subsystem (keyboard: no, mouse: no, queue for 256 events)" 20
+wait-serial "[ WARN ] Input — there is no keyboard; the command prompt cannot be typed into" 20
+wait-serial "shell? /> " 30
+wait-log "explorer| / [3 folders, 1 file] selected=docs top=0" 20
+wait-log "[  OK  ] Started desktop (1280x800, 2 windows)" 20
+sleep 500
+shot m7-no-keyboard-controller
+# Nothing arrives, and nothing breaks.
+line "echo nobody listens"
+mouse-move 50 50
+mouse-click
+sleep 1000
+reject-serial "nobody listens"
+reject-serial "kernel panic"
+quit

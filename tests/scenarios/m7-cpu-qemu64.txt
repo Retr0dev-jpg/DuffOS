@@ -1,0 +1,21 @@
+# Milestone 7: the plainest 64-bit processor QEMU has, without the features
+# newer ones bring (x2APIC, 1 GiB pages, 5-level paging). DuffOS must not
+# depend on any of them.
+option features test-mirror
+option no-reboot
+option cpu qemu64
+wait-serial "shell? /> " 120
+wait-log "explorer| / [3 folders, 1 file] selected=docs top=0" 20
+expect-serial "[  OK  ] Built kernel page tables (4-level, identity map of 4 GiB"
+expect-serial "xAPIC mode"
+line "cat samples/hello.txt"
+wait-serial "shell| Hello from DuffOS!" 20
+wait-serial "shell? /> " 20
+line "mkdir tmp/made-on-qemu64"
+wait-serial "shell? /> " 20
+line "reboot"
+wait-exit 60
+expect-serial "[ INFO ] Restarting: writing 0x0f to the ACPI reset register"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-ls "/tmp"

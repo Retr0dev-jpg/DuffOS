@@ -1,0 +1,13 @@
+# Milestone 6: on a machine whose firmware has not handed power management
+# over, the kernel asks for it before it uses the ACPI registers.
+option features test-mirror,crash-test
+wait-serial "shell? /> " 120
+line "crash acpi-off"
+wait-serial "shell| ACPI mode is off." 20
+line "shutdown"
+wait-serial "[  OK  ] Unmounted / (volume marked clean)" 30
+wait-serial "[  OK  ] Switched the firmware to ACPI mode" 20
+wait-serial "[ INFO ] Powering off: entering ACPI sleep state S5" 20
+wait-exit 30
+reject-serial "the machine is still running"
+reject-serial "kernel panic"

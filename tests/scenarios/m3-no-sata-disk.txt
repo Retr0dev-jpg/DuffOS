@@ -1,0 +1,24 @@
+# The boot disk sits on a controller DuffOS has no driver for. The storage
+# steps must fail with a clear reason, the boot must go on without a disk,
+# the command prompt must say what is wrong, and shutting down must work.
+option disk-bus nvme
+option features test-mirror
+wait-serial "shell? /> " 120
+sleep 300
+shot m3-no-sata-disk
+expect-serial "NVMe controller"
+expect-serial "[FAILED] Storage driver — no SATA disk found"
+expect-serial "[FAILED] Root file system — no basic data partition named \"DuffOS\" found"
+reject-serial "Started file system service"
+line "ls"
+wait-serial "shell| ls: .: no file system is mounted" 20
+wait-serial "shell? /> " 20
+line "echo text > /file.txt"
+wait-serial "shell| echo: /file.txt: no file system is mounted" 20
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-exit 30
+expect-serial "[ INFO ] No file system is mounted"
+expect-serial "[ INFO ] No disk is in use"
+expect-serial "Powering off: entering ACPI sleep state S5"
+reject-serial "kernel panic"

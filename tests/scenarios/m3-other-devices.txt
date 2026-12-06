@@ -1,0 +1,15 @@
+# An optical drive and a second, blank disk next to the system disk: both
+# must be reported and left alone, and the system disk must still be found.
+option qemu -device ide-cd,bus=ide.1 -drive id=disk1,if=none,driver=null-co,size=16M,read-zeroes=on -device ide-hd,drive=disk1,bus=ide.2
+wait-serial "Started desktop" 90
+sleep 300
+shot m3-other-devices
+expect-serial "AHCI port 1: ATAPI device (optical drive), not used"
+expect-serial "Detected SATA disk on AHCI port 2 as disk 1"
+expect-serial "Started storage driver (AHCI, 2 disks)"
+expect-serial "Disk 1 has no GUID partition table and is not used"
+expect-serial "Mounted FAT32 volume \"DUFFOS\" as / (disk 0, partition 2"
+expect-serial "Started file system service"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+quit

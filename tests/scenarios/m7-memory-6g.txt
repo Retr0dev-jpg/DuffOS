@@ -1,0 +1,16 @@
+# Milestone 7: more than 4 GiB of RAM. Part of it lies above the 32-bit
+# hole, so the identity map has to reach further than the usual 4 GiB.
+option features test-mirror
+option memory 6144
+wait-serial "shell? /> " 180
+wait-log "explorer| / [3 folders, 1 file] selected=docs top=0" 20
+expect-serial "identity map of 8 GiB"
+line "cat samples/hello.txt"
+wait-serial "shell| Hello from DuffOS!" 20
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-exit 60
+expect-serial "Powering off: entering ACPI sleep state S5"
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"

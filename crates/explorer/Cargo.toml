@@ -1,0 +1,10 @@
+[package]
+name = "duffos-explorer"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "The DuffOS file explorer: what it shows and how it reacts, without any drawing."
+
+[dependencies]
+duffos-fs = { path = "../fs" }
+duffos-kcore = { path = "../kcore" }
