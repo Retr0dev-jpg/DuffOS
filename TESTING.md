@@ -127,7 +127,7 @@ build tool now corrects that (see "Dependencies" in the README).
 
 | Job | What it runs |
 |-----|--------------|
-| Linux (Ubuntu 24.04, QEMU and OVMF of the distribution) | the kernel build; Clippy over all crates, the kernel with and without its test features, warnings as errors; `cargo test`; the scenarios `m4-reboot`, `m6-shutdown`, `m8-iso-boot` and `m8-iso-usb-stick`; `scripts/check-images.sh written` after `m4-shell`, after `m7-disk-full`, and after `m4-power-loss-1` and `-2`; `cargo xtask dist`; `scripts/check-images.sh`; the `run.sh` of the QEMU package, until the desktop is reported on the serial port |
+| Linux (Ubuntu 24.04, QEMU and OVMF of the distribution) | the kernel build; Clippy over all crates, the kernel with and without its test features, warnings as errors; `cargo test`; the scenarios `m4-reboot`, `m6-shutdown`, `m8-iso-boot` and `m8-iso-usb-stick`; `scripts/check-images.sh written` after `m4-shell`, after `m7-disk-full`, and after `m4-power-loss-1` and `-2`; `cargo xtask dist`; `scripts/check-images.sh`; the `run.sh` of the QEMU package, and the ISO image of the release as the CD of a machine with 128 MiB of memory, each until the desktop is reported on the serial port |
 | Windows (QEMU 11.1) | `cargo test`; all scenarios |
 
 The serial logs and screenshots of the scenarios are kept with each run, as

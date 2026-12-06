@@ -345,8 +345,9 @@ request, in two jobs:
   scenarios that write to the disk, and has `fsck.vfat` and Linux check
   the volume each time DuffOS has shut down. Builds the release files, has
   Linux and `fsck.vfat` check the images (`scripts/check-images.sh`),
-  starts the QEMU package with its own `run.sh`, packs everything and
-  keeps it with the run.
+  starts the QEMU package with its own `run.sh` and the ISO image as the
+  CD of a machine with 128 MiB of memory, packs everything and keeps it
+  with the run.
 * **Windows**. Runs `cargo test` and all scenarios of `cargo xtask test` in
   QEMU 11.1 for Windows, the build the scenarios were written against;
   some of them depend on its firmware, on how much memory it keeps for
