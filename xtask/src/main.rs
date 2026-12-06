@@ -14,6 +14,7 @@
 //! Run `cargo xtask help` for all options.
 
 mod dist;
+mod fatfix;
 mod image;
 mod iso;
 mod qemu;

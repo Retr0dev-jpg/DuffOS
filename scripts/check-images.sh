@@ -1,14 +1,29 @@
 #!/bin/sh
 # Checks the images in build/ with readers that share no code with DuffOS or
 # with its build tool: the partition table, ISO 9660 and FAT code of Linux,
-# and "fsck.vfat" where it is installed.
+# and "fsck.vfat".
+#
+# Without an argument, the images as the build tool made them:
 #
 #     cargo xtask image && cargo xtask iso && sudo scripts/check-images.sh
 #
+# With "written", the root file system of the disk image after DuffOS has
+# written to it and has been shut down, by a scenario for example:
+#
+#     cargo xtask test m4-shell && sudo scripts/check-images.sh written
+#
 # Needs Linux and root: the images are attached as loop devices and mounted,
-# read-only. Nothing is written to them.
+# read-only. Nothing is written to them. Without "fsck.vfat" (it is part of
+# the dosfstools) the images as the build tool made them are only mounted
+# and compared; a volume DuffOS wrote to cannot be checked at all.
 set -eu
 cd "$(dirname "$0")/.."
+
+case "${1:-}" in
+    "") written=no ;;
+    written) written=yes ;;
+    *) echo "usage: $0 [written]" >&2; exit 2 ;;
+esac
 
 kernel=target/x86_64-unknown-uefi/release/duffos-kernel.efi
 image=build/duffos.img
@@ -84,6 +99,22 @@ same_files() {
 }
 
 [ "$(id -u)" = 0 ] || fail "this script has to run as root"
+
+if [ "$written" = yes ]; then
+    [ -f "$image" ] || fail "$image is missing"
+    command -v fsck.vfat >/dev/null 2>&1 || fail "fsck.vfat is not installed, and it is the one that checks the volume"
+    echo "== $image: root file system, as DuffOS left it"
+    set -- $(partition "$image" 2)
+    [ "$#" = 3 ] || fail "$image has no second partition"
+    attach "$image" "$1" "$2"
+    mount_as "$device" vfat written-root
+    # Linux reads every folder and every file to its end.
+    ls -lR "$work/written-root"
+    find "$work/written-root" -type f -exec cksum {} + > /dev/null
+    echo "check-images: fsck.vfat and Linux find nothing wrong with the volume DuffOS wrote to"
+    exit 0
+fi
+
 for file in "$kernel" "$image" "$iso"; do
     [ -f "$file" ] || fail "$file is missing: run \"cargo xtask image\" and \"cargo xtask iso\" first"
 done

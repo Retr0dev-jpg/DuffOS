@@ -2,7 +2,8 @@
 #
 # * "linux" builds everything, runs the lints and the tests of the build
 #   machine, boots the disk image and the ISO image in the QEMU of the
-#   distribution, has Linux read the images, and packs the release files.
+#   distribution, has Linux and fsck.vfat check the images as they are built
+#   and as DuffOS leaves them, and packs the release files.
 # * "windows" runs every scenario in tests/scenarios, in the QEMU build the
 #   scenarios were written against. (Some of them depend on the firmware
 #   that comes with it: on how much memory it keeps for itself, for example.)
@@ -78,6 +79,17 @@ jobs:
 
       - name: Boot the disk image and the ISO image in QEMU
         run: cargo xtask test m4-reboot m6-shutdown m8-iso-boot m8-iso-usb-stick
+
+      - name: Have Linux check volumes that DuffOS wrote to
+        run: |
+          # Each group of scenarios ends with DuffOS shut down and the disk
+          # image as it left it: after every command of the command prompt,
+          # after a full disk, and after a power cut and the check that
+          # follows it at the next start.
+          for scenarios in "m4-shell" "m7-disk-full" "m4-power-loss-1 m4-power-loss-2"; do
+              cargo xtask test $scenarios
+              sudo sh scripts/check-images.sh written
+          done
 
       - name: Build the release files
         run: cargo xtask dist

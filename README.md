@@ -86,8 +86,9 @@ thin wrappers for the same commands, each as `.ps1` for PowerShell and as
 | `scripts/test` | `cargo test`, then `cargo xtask test` |
 
 One more script has no `.ps1` twin, because it needs Linux and root:
-`scripts/check-images.sh` has Linux read the built images, as a second
-opinion on them (see [TESTING.md](TESTING.md)).
+`scripts/check-images.sh` has Linux and `fsck.vfat` look at the images, as
+a second opinion on what the build tool and DuffOS write (see
+[TESTING.md](TESTING.md)).
 
 ## Building
 
@@ -110,9 +111,9 @@ The disk image is a raw 128 MiB disk with a GUID partition table:
 | 1, EFI system partition | sector 2048 | 40 MiB | FAT32 with the kernel as `\EFI\BOOT\BOOTX64.EFI` |
 | 2, basic data partition named `DuffOS` | sector 83968 | 86 MiB | FAT32, mounted by DuffOS as `/`, filled from the folder `rootfs/` |
 
-Both file systems are made by the build tool with the `fatfs` crate. The
-kernel never formats anything; it finds its root volume by the partition
-name `DuffOS`.
+Both file systems are made by the build tool with the `fatfs` crate (and
+one correction, see [Dependencies](#dependencies)). The kernel never
+formats anything; it finds its root volume by the partition name `DuffOS`.
 
 The image can be written to a USB stick or a disk as it is (see
 [Real hardware](#real-hardware)).
@@ -340,10 +341,12 @@ request, in two jobs:
 * **Linux** (Ubuntu 24.04). Builds the kernel. Runs Clippy over everything,
   the kernel with and without its test features, with warnings counting as
   errors. Runs `cargo test`. Boots the disk image and the ISO image in the
-  QEMU of the distribution (four of the scenarios). Builds the release
-  files, has Linux read the images (`scripts/check-images.sh`), starts the
-  QEMU package with its own `run.sh`, packs everything and keeps it with
-  the run.
+  QEMU of the distribution (four of the scenarios). Runs four more
+  scenarios that write to the disk, and has `fsck.vfat` and Linux check
+  the volume each time DuffOS has shut down. Builds the release files, has
+  Linux and `fsck.vfat` check the images (`scripts/check-images.sh`),
+  starts the QEMU package with its own `run.sh`, packs everything and
+  keeps it with the run.
 * **Windows**. Runs `cargo test` and all scenarios of `cargo xtask test` in
   QEMU 11.1 for Windows, the build the scenarios were written against;
   some of them depend on its firmware, on how much memory it keeps for
@@ -777,6 +780,14 @@ The build tool and the tests use one more, on the host only:
 |-------|----------|
 | [`fatfs`](https://crates.io/crates/fatfs) | formatting and filling the FAT32 file systems of the disk image and of the ISO image; reading the disk image back in test scenarios; cross-checking the kernel's FAT32 driver in its tests |
 
+`fatfs` 0.3.6, the newest release, writes the start of a folder in a way
+that every reader at hand accepts and `fsck.vfat` reports as damage: the
+entries `.` and `..` each get a long-name entry and so are not the first
+two, and `..` names the root folder by its real cluster number instead of
+0. The build tool puts that right in every folder after `fatfs` has written
+a volume (`xtask/src/fatfix.rs`), and the CI has `fsck.vfat` check the
+result. Folders that DuffOS makes itself never had the flaw.
+
 Everything else is written here: memory management, interrupt handling, the
 scheduler, the drivers, the FAT32 and GPT code, the ACPI parsers, the
 window system, the shell and the explorer; in the build tool, the partition
@@ -849,7 +860,9 @@ In short:
   from the ISO image as a CD, a USB stick and a disk.
 * `scripts/check-images.sh`: Linux reads the disk image and the ISO image
   with its own partition table, ISO 9660 and FAT code and compares what it
-  finds with what was put in.
+  finds with what was put in, and `fsck.vfat` checks every FAT file
+  system: those the build tool made, and the one on the disk after DuffOS
+  has written to it.
 * The CI runs all of this on every push; see
   [Releases and CI](#releases-and-ci).
 

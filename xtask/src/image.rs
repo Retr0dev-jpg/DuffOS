@@ -8,7 +8,8 @@
 //!
 //! Both file systems are formatted with the `fatfs` crate, an independent
 //! FAT implementation, so the kernel's own FAT32 driver is always exercised
-//! against volumes it did not create itself.
+//! against volumes it did not create itself. What that crate gets wrong at
+//! the start of a folder is put right afterwards (see `fatfix.rs`).
 //!
 //! A live medium (the ISO, see `iso.rs`) is put together from the same
 //! parts: its boot volume holds the kernel and, as `\DUFFOS\LIVE.IMG`, a
@@ -19,7 +20,7 @@ use std::fs;
 use std::io::{Cursor, Read, Seek, SeekFrom, Write};
 use std::path::Path;
 
-use crate::Result;
+use crate::{Result, fatfix};
 
 /// Bytes per sector.
 pub const SECTOR: u64 = 512;
@@ -171,7 +172,7 @@ fn protective_mbr(disk_sectors: u64) -> Vec<u8> {
 }
 
 /// Formats a FAT32 volume of `sectors` sectors in memory.
-fn format_fat32(sectors: u64, label: &[u8; 11]) -> Result<Cursor<Vec<u8>>> {
+pub(crate) fn format_fat32(sectors: u64, label: &[u8; 11]) -> Result<Cursor<Vec<u8>>> {
     let mut volume = Cursor::new(vec![0u8; (sectors * SECTOR) as usize]);
     let options = fatfs::FormatVolumeOptions::new()
         .fat_type(fatfs::FatType::Fat32)
@@ -225,7 +226,9 @@ fn boot_volume(kernel_efi: &Path, sectors: u64, extra: Option<(&str, &str, &[u8]
         }
         fs.unmount()?;
     }
-    Ok(volume.into_inner())
+    let mut volume = volume.into_inner();
+    fatfix::tidy_folders(&mut volume)?;
+    Ok(volume)
 }
 
 /// Formats the volume the kernel mounts as `/`, with the contents of the
@@ -237,7 +240,9 @@ fn data_volume(rootfs: &Path, sectors: u64) -> Result<Vec<u8>> {
         copy_tree(rootfs, &fs.root_dir())?;
         fs.unmount()?;
     }
-    Ok(volume.into_inner())
+    let mut volume = volume.into_inner();
+    fatfix::tidy_folders(&mut volume)?;
+    Ok(volume)
 }
 
 /// Writes a GPT disk of `disk_sectors` sectors: both copies of the partition

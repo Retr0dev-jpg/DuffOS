@@ -19,7 +19,7 @@ cargo test
 | `duffos-fs` | GPT parsing, FAT32 name handling, the FAT cache; the driver against an independent implementation (`fatfs`) and an independent consistency checker: random operations, a full volume, power loss after every single write, a disk request failing at every single point, 4000 damaged volumes |
 | `duffos-shell` | the command parser, the line editor, the scroll-back buffer, every command on a real FAT32 volume in memory, odd input |
 | `duffos-explorer` | what the file explorer shows and how it reacts to keys, clicks, the wheel and to folders that change or vanish |
-| `xtask` | the scenario parser, the disk image layout, every structure of the ISO image that a firmware or another system reads, the texts of the release packages |
+| `xtask` | the scenario parser, the disk image layout, the correction of the folders `fatfs` writes, every structure of the ISO image that a firmware or another system reads, the texts of the release packages |
 
 ## 2. Scenarios in QEMU
 
@@ -78,7 +78,7 @@ The scenarios were written against QEMU 11.1 for Windows and the firmware
 that comes with it. A few depend on that firmware: the `m7-memory-*` and
 `m8-iso-memory-*` scenarios on how much memory it keeps for itself, and
 `m7-x2apic` needs QEMU 9.0 or newer. The CI therefore runs all of them in
-that QEMU build, and on Linux only four that do not depend on such things.
+that QEMU build, and on Linux only eight that do not depend on such things.
 
 ## 3. A second opinion on the images
 
@@ -99,7 +99,25 @@ the boot volume at the place the partition table names and identical to the
 file `EFIBOOT.IMG`; mount the boot volume and find the kernel and
 `LIVE.IMG` on it; and find in `LIVE.IMG` a partition named `DuffOS` with
 the files of `rootfs/`. Where `fsck.vfat` is installed, it checks each of
-the four FAT file systems first.
+the four FAT file systems first, and anything it would repair counts as a
+failure.
+
+The same script looks at what DuffOS writes:
+
+```
+cargo xtask test m4-shell && sudo scripts/check-images.sh written
+```
+
+After a scenario that ends with a shutdown, the disk image holds the root
+file system as DuffOS left it. With `written`, `fsck.vfat` checks that
+volume (here it has to be installed), and Linux mounts it and reads every
+folder and every file to its end.
+
+The first time `fsck.vfat` saw the images, in the CI, it reported every
+folder on them as damaged: the `fatfs` crate, which the build tool makes
+the file systems with, writes the entries `.` and `..` in a way that
+Linux, the firmware and DuffOS accept and the specification does not. The
+build tool now corrects that (see "Dependencies" in the README).
 
 ## 4. The CI
 
@@ -107,7 +125,7 @@ the four FAT file systems first.
 
 | Job | What it runs |
 |-----|--------------|
-| Linux (Ubuntu 24.04, QEMU and OVMF of the distribution) | the kernel build; Clippy over all crates, the kernel with and without its test features, warnings as errors; `cargo test`; the scenarios `m4-reboot`, `m6-shutdown`, `m8-iso-boot` and `m8-iso-usb-stick`; `cargo xtask dist`; `scripts/check-images.sh`; the `run.sh` of the QEMU package, until the desktop is reported on the serial port |
+| Linux (Ubuntu 24.04, QEMU and OVMF of the distribution) | the kernel build; Clippy over all crates, the kernel with and without its test features, warnings as errors; `cargo test`; the scenarios `m4-reboot`, `m6-shutdown`, `m8-iso-boot` and `m8-iso-usb-stick`; `scripts/check-images.sh written` after `m4-shell`, after `m7-disk-full`, and after `m4-power-loss-1` and `-2`; `cargo xtask dist`; `scripts/check-images.sh`; the `run.sh` of the QEMU package, until the desktop is reported on the serial port |
 | Windows (QEMU 11.1) | `cargo test`; all scenarios |
 
 The serial logs and screenshots of the scenarios are kept with each run, as
