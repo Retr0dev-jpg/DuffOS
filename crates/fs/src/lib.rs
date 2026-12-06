@@ -77,6 +77,8 @@ pub enum FsError {
     NameTooLong,
     /// The operation is not possible on the root folder.
     RootFolder,
+    /// A folder cannot be moved into itself or into a folder inside it.
+    IntoItself,
     /// The volume or the folder is full.
     NoSpace,
     /// The file would exceed the 4 GiB limit of FAT32.
@@ -102,6 +104,7 @@ impl fmt::Display for FsError {
             FsError::InvalidName => f.write_str("invalid name"),
             FsError::NameTooLong => f.write_str("name is too long"),
             FsError::RootFolder => f.write_str("not possible for the root folder"),
+            FsError::IntoItself => f.write_str("a folder cannot be moved into itself"),
             FsError::NoSpace => f.write_str("no space left"),
             FsError::FileTooLarge => f.write_str("file would be larger than 4 GiB"),
             FsError::Corrupt(what) => write!(f, "file system is damaged ({what})"),
@@ -172,6 +175,12 @@ pub trait FileSystem {
 
     /// Removes a file or an empty folder.
     fn remove(&mut self, path: &str) -> Result<(), FsError>;
+
+    /// Gives a file or a folder another name, another folder, or both: what
+    /// is at `from` is at `to` afterwards, with everything it contains.
+    /// Fails with [`FsError::AlreadyExists`] if there is something at `to`
+    /// already, unless that is the thing itself in another spelling.
+    fn rename(&mut self, from: &str, to: &str) -> Result<(), FsError>;
 
     /// Writes everything that is still cached to the disk.
     fn sync(&mut self) -> Result<(), FsError>;

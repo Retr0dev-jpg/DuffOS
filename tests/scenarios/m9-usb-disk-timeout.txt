@@ -1,0 +1,63 @@
+# Milestone 9: a USB disk that stops answering. QEMU is told to let only
+# 256 bytes per second be read from the disk, which makes a request wait
+# for longer than the 10 seconds the driver gives it.
+#
+# The driver has to give up, report the request, take the transfer back
+# from the controller and reset the disk (the reset of the bulk-only
+# transport), so that the answer that arrives late cannot be taken for the
+# answer to a later request. Afterwards the disk has to work as before.
+option features test-mirror
+option disk-bus usb
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 2 items" 20
+line "cat samples/hello.txt"
+wait-serial "shell| Hello from DuffOS!" 20
+wait-serial "shell? /> " 20
+
+monitor "block_set_io_throttle disk0 0 256 0 0 0 0"
+line "cat samples/numbers.txt"
+# While the command prompt waits for the disk, the rest of the desktop goes
+# on: a click on the second row of the explorer selects it.
+sleep 4000
+mouse-to 325 168
+mouse-click
+wait-serial "explorer| /Home: 2 items, selected Pictures" 10
+wait-serial "[ INFO ] USB disk on port 1: device did not answer in time" 90
+wait-serial "[ WARN ] Disk 0 — could not read" 20
+wait-serial "device did not respond" 5
+wait-serial "shell| cat: samples/numbers.txt: disk error (device did not respond)" 60
+wait-serial "shell? /> " 20
+monitor "block_set_io_throttle disk0 0 0 0 0 0 0"
+
+# The disk is back: reading (the whole file this time) and writing work,
+# and what is read is what is there.
+key alt-tab
+line "cat samples/numbers.txt"
+wait-serial "shell| line 0001: the quick brown fox jumps over the lazy dog" 30
+wait-serial "shell| line 1000: the quick brown fox jumps over the lazy dog" 60
+wait-serial "shell? /> " 20
+line "cat samples/hello.txt docs/explorer.txt > /tmp/both.txt"
+wait-serial "shell? /> " 30
+line "cat /tmp/both.txt"
+wait-serial "shell| Hello from DuffOS!" 20
+wait-serial "shell? /> " 20
+line "dmesg > /tmp/log.txt"
+wait-serial "shell? /> " 30
+reject-serial "[FAILED]"
+
+# The failed request is counted, and the volume is checked at the next start.
+line "reboot"
+wait-serial "[ WARN ] Unmounted / — the volume stays marked for checking" 60
+wait-serial "[ WARN ] Disk 0 — 1 of its requests failed while the system ran" 20
+wait-serial "[ INFO ] Restarting: writing 0x0f to the ACPI reset register" 30
+wait-serial "[ WARN ] Root file system — it was not unmounted cleanly; checking it" 120
+wait-serial "[  OK  ] Checked root file system (13 files, 8 folders; freed 0 lost clusters, cleared 0 stray name entries, removed 0 names left by renaming, repaired 0 FAT sectors)" 60
+wait-serial "shell? /> " 60
+line "shutdown"
+wait-exit 60
+expect-serial "[  OK  ] Unmounted / (volume marked clean)"
+expect-serial "Powering off: entering ACPI sleep state S5"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-file "/tmp/both.txt" "Hello from DuffOS!"
+host-file "/tmp/log.txt" "Disk 0 — could not read"

@@ -6,13 +6,13 @@
 option features test-mirror
 option media iso+disk
 wait-serial "shell? /> " 120
-wait-log "explorer| / [3 folders, 1 file] selected=docs top=0" 20
+wait-log "explorer| /Home: 2 items" 20
 expect-serial "[  OK  ] Registered live image as disk 0 (RAM disk, 42.0 MiB, 86016 sectors)"
 expect-serial "[  OK  ] Detected SATA disk on AHCI port 0 as disk 1 (QEMU HARDDISK, 128.0 MiB, 262144 sectors)"
 expect-serial "[  OK  ] Read partition table of disk 0 (GPT, 1 partition)"
 expect-serial "[  OK  ] Read partition table of disk 1 (GPT, 2 partitions)"
 expect-serial "[ INFO ] Disk 1 partition 2 is not used: disk 0 already provides the root file system"
-expect-serial "[  OK  ] Mounted FAT32 volume \"DUFFOS\" as / (disk 0, partition 1; 39.3 MiB total, 39.3 MiB free, 512-byte clusters)"
+expect-serial "[  OK  ] Mounted FAT32 volume \"DUFFOS\" as / (disk 0, partition 1; 39.3 MiB total, 39.2 MiB free, 512-byte clusters)"
 line "echo on the disk in memory > tmp/where.txt"
 wait-serial "shell? /> " 20
 line "cat tmp/where.txt"

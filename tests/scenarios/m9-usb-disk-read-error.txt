@@ -1,0 +1,73 @@
+# Milestone 9: a USB disk with a sector that cannot be read. (QEMU fails
+# every read that touches sector 92000, which lies in the data area of the
+# DuffOS partition, where the third file made here ends up.)
+#
+# The disk answers such a command with a status that says "failed", and
+# the driver asks it why. The command that needs the sector must say what
+# happened, the log must name the disk and the place, and everything else
+# must go on working.
+option features test-mirror
+option disk-fault read 92000
+option disk-bus usb
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 2 items" 20
+line "cd tmp"
+wait-serial "shell? /tmp> " 20
+line "cat ../samples/numbers.txt ../samples/numbers.txt ../samples/numbers.txt ../samples/numbers.txt > a"
+wait-serial "shell? /tmp> " 60
+line "cat a a a a > b"
+wait-serial "shell? /tmp> " 60
+# Writing over the sector works: only reading it fails.
+line "cat b b b b > c"
+wait-serial "shell? /tmp> " 120
+reject-serial "[ WARN ]"
+
+line "cat c > d"
+# What the disk answers when it is asked why the command failed.
+wait-serial "[ INFO ] USB disk on port 1: device reports command aborted (sense b/00/06)" 60
+wait-serial "[ WARN ] Disk 0 — could not read" 60
+wait-serial "shell| cat: c: disk error (device reported an error)" 20
+wait-serial "shell? /tmp> " 20
+# What could be read before the bad sector was copied.
+line "ls"
+wait-serial "shell|    3520000  c" 20
+wait-serial "  d" 20
+wait-serial "shell? /tmp> " 20
+# It fails the same way again, and the disk still works for everything else.
+line "cat c > e"
+wait-serial "[ WARN ] Disk 0 — could not read" 60
+wait-serial "shell| cat: c: disk error (device reported an error)" 20
+wait-serial "shell? /tmp> " 20
+line "cat b > f"
+wait-serial "shell? /tmp> " 60
+line "ls"
+wait-serial "shell|     880000  f" 20
+wait-serial "shell? /tmp> " 20
+line "dmesg > log.txt"
+wait-serial "shell? /tmp> " 30
+sleep 300
+shot m9-usb-disk-read-error
+line "rm a b c d e f"
+wait-serial "shell? /tmp> " 60
+
+# The shutdown counts the failures and leaves the volume marked, so that
+# the next start checks it.
+line "reboot"
+wait-serial "[ WARN ] Unmounted / — the volume stays marked for checking" 60
+wait-serial "[ WARN ] Disk 0 — 2 of its requests failed while the system ran" 20
+wait-serial "[ INFO ] Restarting: writing 0x0f to the ACPI reset register" 30
+wait-serial "[ WARN ] Root file system — it was not unmounted cleanly; checking it" 120
+wait-serial "[  OK  ] Checked root file system" 60
+wait-serial "shell? /> " 60
+line "cat tmp/log.txt"
+wait-serial "shell| [ WARN ] Disk 0 — could not read" 30
+wait-serial "shell? /> " 30
+line "shutdown"
+wait-exit 60
+expect-serial "[  OK  ] Unmounted / (volume marked clean)"
+expect-serial "Powering off: entering ACPI sleep state S5"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-ls "/tmp"
+host-file "/tmp/log.txt" "Disk 0 — could not read"
+host-missing "/tmp/c"

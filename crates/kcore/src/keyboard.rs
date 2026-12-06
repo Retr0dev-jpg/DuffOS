@@ -1,8 +1,10 @@
-//! Keyboard input: scan code set 1 and the US keyboard layout.
+//! Keyboard input: scan code set 1, the key numbers of USB keyboards, and
+//! the US keyboard layout.
 //!
-//! The PS/2 driver feeds the bytes it receives into a [`Keyboard`], which
-//! turns them into [`KeyEvent`]s. Everything here is plain logic without
-//! hardware access, so it is tested on the host.
+//! The PS/2 driver feeds the bytes it receives into a [`Keyboard`], the USB
+//! keyboard driver the keys its reports name; the [`Keyboard`] turns both
+//! into [`KeyEvent`]s. Everything here is plain logic without hardware
+//! access, so it is tested on the host.
 
 /// A key, named after what it does on a US keyboard.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -168,6 +170,69 @@ fn extended_code(code: u8) -> Code {
     Code::Key(key)
 }
 
+/// Meaning of a usage of the keyboard page of USB human interface devices:
+/// the numbers a USB keyboard names its keys by.
+fn usage_code(usage: u8) -> Code {
+    use Code::Keypad;
+    /// Characters of the usages 0x1E to 0x38, in the same form as [`PLAIN`].
+    const CHARACTERS: &[u8; 27] = b"1234567890\0\0\0\0 -=[]\\\\;'`,./";
+    let key = match usage {
+        0x04..=0x1D => Key::Character((b'a' + (usage - 0x04)) as char),
+        0x28 => Key::Enter,
+        0x29 => Key::Escape,
+        0x2A => Key::Backspace,
+        0x2B => Key::Tab,
+        // 0x32 is the key that takes the place of the backslash key on
+        // keyboards of other countries.
+        0x1E..=0x38 => Key::Character(CHARACTERS[(usage - 0x1E) as usize] as char),
+        0x39 => Key::CapsLock,
+        0x3A..=0x45 => Key::Function(usage - 0x3A + 1),
+        0x46 => Key::PrintScreen,
+        0x47 => Key::ScrollLock,
+        0x48 => Key::Pause,
+        0x49 => Key::Insert,
+        0x4A => Key::Home,
+        0x4B => Key::PageUp,
+        0x4C => Key::Delete,
+        0x4D => Key::End,
+        0x4E => Key::PageDown,
+        0x4F => Key::Right,
+        0x50 => Key::Left,
+        0x51 => Key::Down,
+        0x52 => Key::Up,
+        0x53 => Key::NumLock,
+        0x54 => Key::Character('/'),
+        0x55 => Key::Character('*'),
+        0x56 => Key::Character('-'),
+        0x57 => Key::Character('+'),
+        0x58 => Key::Enter,
+        0x59 => return Keypad(Key::End, '1'),
+        0x5A => return Keypad(Key::Down, '2'),
+        0x5B => return Keypad(Key::PageDown, '3'),
+        0x5C => return Keypad(Key::Left, '4'),
+        0x5D => return Keypad(Key::System, '5'),
+        0x5E => return Keypad(Key::Right, '6'),
+        0x5F => return Keypad(Key::Home, '7'),
+        0x60 => return Keypad(Key::Up, '8'),
+        0x61 => return Keypad(Key::PageUp, '9'),
+        0x62 => return Keypad(Key::Insert, '0'),
+        0x63 => return Keypad(Key::Delete, '.'),
+        // The extra key of 102-key keyboards, next to the left Shift.
+        0x64 => Key::Character('\\'),
+        0x65 | 0xE3 | 0xE7 => Key::System,
+        0xE0 => return Code::LeftCtrl,
+        0xE1 => return Code::LeftShift,
+        0xE2 => return Code::LeftAlt,
+        0xE4 => return Code::RightCtrl,
+        0xE5 => return Code::RightShift,
+        0xE6 => return Code::RightAlt,
+        // Usages 1 to 3 report errors; the rest are keys a PC keyboard
+        // does not have.
+        _ => return Code::None,
+    };
+    Code::Key(key)
+}
+
 /// Where the decoder is inside a multi-byte scan code.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Prefix {
@@ -271,6 +336,13 @@ impl Keyboard {
             (Prefix::None, code) => self.key(plain_code(code & 0x7F), code & 0x80 == 0),
             (Prefix::Extended, code) => self.key(extended_code(code & 0x7F), code & 0x80 == 0),
         }
+    }
+
+    /// Takes a key press or release as a USB keyboard reports it: by the
+    /// usage of the key (keyboard page of the HID usage tables). The layout
+    /// and the modifier and lock keys work as they do for scan codes.
+    pub fn key_by_usage(&mut self, usage: u8, pressed: bool) -> Option<KeyEvent> {
+        self.key(usage_code(usage), pressed)
     }
 
     fn event(&self, key: Key, pressed: bool, character: Option<char>) -> KeyEvent {
@@ -510,5 +582,132 @@ mod tests {
         assert_eq!(typed(&mut keyboard, &[0x37, 0x4A, 0x4E]), "*-+");
         // Shift gives digits back while Num Lock is off.
         assert_eq!(typed(&mut keyboard, &[0x2A, 0x47, 0xAA]), "7");
+    }
+
+    /// Presses and releases each usage in turn.
+    fn typed_by_usage(keyboard: &mut Keyboard, usages: &[u8]) -> String {
+        let mut text = String::new();
+        for &usage in usages {
+            text.extend(keyboard.key_by_usage(usage, true).and_then(|event| event.character));
+            keyboard.key_by_usage(usage, false);
+        }
+        text
+    }
+
+    #[test]
+    fn usages_type_the_same_characters_as_scan_codes() {
+        // Every character key of the main block, by usage and by scan code,
+        // without and with Shift.
+        let pairs: [(u8, u8); 48] = [
+            (0x04, 0x1E), (0x05, 0x30), (0x06, 0x2E), (0x07, 0x20), (0x08, 0x12), (0x09, 0x21),
+            (0x0A, 0x22), (0x0B, 0x23), (0x0C, 0x17), (0x0D, 0x24), (0x0E, 0x25), (0x0F, 0x26),
+            (0x10, 0x32), (0x11, 0x31), (0x12, 0x18), (0x13, 0x19), (0x14, 0x10), (0x15, 0x13),
+            (0x16, 0x1F), (0x17, 0x14), (0x18, 0x16), (0x19, 0x2F), (0x1A, 0x11), (0x1B, 0x2D),
+            (0x1C, 0x15), (0x1D, 0x2C), (0x1E, 0x02), (0x1F, 0x03), (0x20, 0x04), (0x21, 0x05),
+            (0x22, 0x06), (0x23, 0x07), (0x24, 0x08), (0x25, 0x09), (0x26, 0x0A), (0x27, 0x0B),
+            (0x2C, 0x39), (0x2D, 0x0C), (0x2E, 0x0D), (0x2F, 0x1A), (0x30, 0x1B), (0x31, 0x2B),
+            (0x33, 0x27), (0x34, 0x28), (0x35, 0x29), (0x36, 0x33), (0x37, 0x34), (0x38, 0x35),
+        ];
+        for shift in [false, true] {
+            let mut by_usage = Keyboard::new();
+            let mut by_code = Keyboard::new();
+            if shift {
+                by_usage.key_by_usage(0xE1, true);
+                by_code.feed(0x2A);
+            }
+            for (usage, code) in pairs {
+                let from_usage = by_usage.key_by_usage(usage, true).unwrap();
+                let from_code = by_code.feed(code).unwrap();
+                assert_eq!(from_usage, from_code, "usage {usage:#04x}, scan code {code:#04x}");
+                assert!(from_usage.character.is_some());
+                assert_eq!(by_usage.key_by_usage(usage, false), by_code.feed(code | 0x80));
+            }
+        }
+    }
+
+    #[test]
+    fn usages_of_keys_without_characters() {
+        let mut keyboard = Keyboard::new();
+        let usages = [
+            0x28, 0x29, 0x2A, 0x2B, 0x3A, 0x45, 0x46, 0x48, 0x49, 0x4A, 0x4B, 0x4C, 0x4D, 0x4E, 0x4F, 0x50, 0x51, 0x52, 0x58, 0x65, 0xE3,
+        ];
+        let keys: Vec<Key> = usages.iter().map(|&usage| keyboard.key_by_usage(usage, true).unwrap().key).collect();
+        assert_eq!(
+            keys,
+            [
+                Key::Enter,
+                Key::Escape,
+                Key::Backspace,
+                Key::Tab,
+                Key::Function(1),
+                Key::Function(12),
+                Key::PrintScreen,
+                Key::Pause,
+                Key::Insert,
+                Key::Home,
+                Key::PageUp,
+                Key::Delete,
+                Key::End,
+                Key::PageDown,
+                Key::Right,
+                Key::Left,
+                Key::Down,
+                Key::Up,
+                Key::Enter,
+                Key::System,
+                Key::System
+            ]
+        );
+        // Error codes and keys a PC keyboard does not have give nothing.
+        for usage in [0x00, 0x01, 0x02, 0x03, 0x66, 0x90, 0xDF, 0xE8, 0xFF] {
+            assert_eq!(keyboard.key_by_usage(usage, true), None, "usage {usage:#04x}");
+        }
+    }
+
+    #[test]
+    fn usages_follow_modifiers_and_locks() {
+        let mut keyboard = Keyboard::new();
+        // Left and right Shift, the non-US keys and the 102nd key.
+        assert_eq!(typed_by_usage(&mut keyboard, &[0x32, 0x64]), "\\\\");
+        keyboard.key_by_usage(0xE5, true);
+        assert_eq!(typed_by_usage(&mut keyboard, &[0x04, 0x1E, 0x38, 0x32]), "A!?|");
+        keyboard.key_by_usage(0xE5, false);
+        assert_eq!(keyboard.modifiers(), Modifiers::default());
+
+        // Ctrl and Alt on both sides.
+        keyboard.key_by_usage(0xE0, true);
+        assert!(keyboard.key_by_usage(0x06, true).unwrap().is_ctrl('c'));
+        keyboard.key_by_usage(0xE6, true);
+        assert_eq!(keyboard.modifiers(), Modifiers { shift: false, ctrl: true, alt: true });
+        keyboard.key_by_usage(0xE0, false);
+        keyboard.key_by_usage(0xE6, false);
+        keyboard.key_by_usage(0xE4, true);
+        keyboard.key_by_usage(0xE2, true);
+        assert_eq!(keyboard.modifiers(), Modifiers { shift: false, ctrl: true, alt: true });
+        keyboard.key_by_usage(0xE4, false);
+        keyboard.key_by_usage(0xE2, false);
+        assert_eq!(keyboard.modifiers(), Modifiers::default());
+
+        // Caps Lock, with a repeated press that must not toggle it back.
+        keyboard.key_by_usage(0x39, true);
+        keyboard.key_by_usage(0x39, true);
+        keyboard.key_by_usage(0x39, false);
+        assert_eq!(keyboard.leds(), led::NUM_LOCK | led::CAPS_LOCK);
+        assert_eq!(typed_by_usage(&mut keyboard, &[0x04, 0x1E]), "A1");
+        keyboard.key_by_usage(0x47, true);
+        keyboard.key_by_usage(0x47, false);
+        assert_eq!(keyboard.leds(), led::NUM_LOCK | led::CAPS_LOCK | led::SCROLL_LOCK);
+
+        // The keypad types digits with Num Lock on and moves the cursor
+        // with it off.
+        let keypad = [0x5F, 0x60, 0x61, 0x5C, 0x5D, 0x5E, 0x59, 0x5A, 0x5B, 0x62, 0x63, 0x54, 0x55, 0x56, 0x57];
+        assert_eq!(typed_by_usage(&mut keyboard, &keypad), "7894561230./*-+");
+        keyboard.key_by_usage(0x53, true);
+        keyboard.key_by_usage(0x53, false);
+        let keys: Vec<Key> = keypad[..11].iter().filter_map(|&usage| keyboard.key_by_usage(usage, true)).map(|event| event.key).collect();
+        assert_eq!(
+            keys,
+            [Key::Home, Key::Up, Key::PageUp, Key::Left, Key::Right, Key::End, Key::Down, Key::PageDown, Key::Insert, Key::Delete]
+        );
     }
 }

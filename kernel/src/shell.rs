@@ -11,14 +11,16 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 
 use duffos_fs::{FsError, Metadata, WriteMode};
-use duffos_kcore::keyboard::Key;
+use duffos_kcore::keyboard::{Key, KeyEvent};
 use duffos_shell::editor::{Edit, LineEditor};
 use duffos_shell::{Env, Outcome, Shell};
 
+use crate::apps::{self, Kind};
+use crate::gui::menu::MenuItem;
 use crate::gui::terminal::Terminal;
-use crate::gui::window::{Window, WindowEvent};
+use crate::gui::window::{MouseButton, Window, WindowEvent};
 use crate::power::{self, Action};
-use crate::{fs, klog};
+use crate::{clipboard, fs, klog};
 
 /// Title of the window.
 pub const TITLE: &str = "Command Prompt";
@@ -28,13 +30,19 @@ pub const NAME: &str = "command prompt";
 /// Rows that one notch of the mouse wheel scrolls.
 const WHEEL_ROWS: isize = 3;
 
+// The items of the menu that a right click shows.
+const MENU_COPY: u16 = 1;
+const MENU_PASTE: u16 = 2;
+const MENU_SELECT_ALL: u16 = 3;
+
 /// Test builds only: copies what happens in the terminal to the serial port,
 /// so that the automated tests can follow it without reading the screen.
 /// Every line starts with a marker:
 ///
 /// * `shell| ` — a line of output,
 /// * `shell? ` — the prompt is shown and the program waits for a command,
-/// * `shell! ` — the command line that was entered.
+/// * `shell! ` — the command line that was entered,
+/// * `shell# ` — something else that happened, such as text being copied.
 #[cfg(feature = "test-mirror")]
 mod mirror {
     use alloc::format;
@@ -70,6 +78,11 @@ mod mirror {
         pub fn entered(&mut self, line: &str) {
             serial::write_line(&format!("shell! {line}"));
         }
+
+        pub fn copied(&mut self, text: &str) {
+            let shown: String = text.chars().map(|ch| if ch == '\n' { '|' } else { ch }).collect();
+            serial::write_line(&format!("shell# copied: {shown}"));
+        }
     }
 }
 
@@ -86,6 +99,7 @@ mod mirror {
         pub fn output(&mut self, _text: &str) {}
         pub fn prompt(&mut self, _prompt: &str) {}
         pub fn entered(&mut self, _line: &str) {}
+        pub fn copied(&mut self, _text: &str) {}
     }
 }
 
@@ -93,6 +107,8 @@ mod mirror {
 struct Session {
     terminal: Terminal,
     mirror: mirror::Mirror,
+    /// The left mouse button is held and draws a selection.
+    selecting: bool,
 }
 
 impl Env for Session {
@@ -151,6 +167,25 @@ impl Env for Session {
     fn remove(&mut self, path: &str) -> Result<(), FsError> {
         fs::remove(path)
     }
+
+    fn open_notepad(&mut self, path: Option<&str>) -> Result<(), String> {
+        apps::launch(Kind::Notepad, path.map(String::from))
+            .map(|_| ())
+            .map_err(|error| format!("{error}"))
+    }
+}
+
+/// What the user did at the prompt, as far as the line editor is not the
+/// one to deal with it.
+enum Typed {
+    /// A key for the line editor.
+    Key(KeyEvent),
+    /// Text from the clipboard for the line.
+    Paste(String),
+    /// Nothing for the line.
+    Nothing,
+    /// The program has to end.
+    End,
 }
 
 impl Session {
@@ -162,32 +197,17 @@ impl Session {
         self.mirror.prompt(prompt);
         loop {
             self.terminal.render();
-            let key = match self.terminal.window().next_event() {
-                WindowEvent::Close => {
+            let event = self.terminal.window().next_event();
+            let edit = match self.at_the_prompt(event) {
+                Typed::End => {
                     self.terminal.end_input();
                     return None;
                 }
-                WindowEvent::Wheel(notches) => {
-                    // The wheel counts towards the end of the text, the
-                    // terminal counts back from it.
-                    self.terminal.scroll_by((notches as isize).saturating_mul(-WHEEL_ROWS));
-                    continue;
-                }
-                WindowEvent::MouseDown { .. } => continue,
-                WindowEvent::Key(key) => key,
+                Typed::Nothing => continue,
+                Typed::Paste(text) => editor.insert(&text),
+                Typed::Key(key) => editor.handle(&key),
             };
-            match key.key {
-                Key::PageUp => {
-                    self.terminal.scroll_pages(1);
-                    continue;
-                }
-                Key::PageDown => {
-                    self.terminal.scroll_pages(-1);
-                    continue;
-                }
-                _ => {}
-            }
-            match editor.handle(&key) {
+            match edit {
                 Edit::Nothing => {}
                 Edit::Changed => self.terminal.set_input(&editor.text(), editor.cursor()),
                 Edit::Submitted(line) => {
@@ -206,10 +226,108 @@ impl Session {
         }
     }
 
-    /// Waits until the program is told to end.
-    fn wait_for_close(&mut self) {
+    /// Deals with something that happened to the window while the prompt
+    /// is shown: scrolling, selecting text with the mouse, the menu of the
+    /// right mouse button, copying and pasting.
+    fn at_the_prompt(&mut self, event: WindowEvent) -> Typed {
+        match event {
+            WindowEvent::Close | WindowEvent::CloseRequest => return Typed::End,
+            WindowEvent::Wheel { delta, .. } => {
+                // The wheel counts towards the end of the text, the
+                // terminal counts back from it.
+                self.terminal.scroll_by((delta as isize).saturating_mul(-WHEEL_ROWS));
+            }
+            WindowEvent::MouseDown {
+                x,
+                y,
+                button: MouseButton::Left,
+                clicks,
+                modifiers,
+            } => {
+                self.selecting = true;
+                self.terminal.press(x, y, clicks, modifiers.shift);
+            }
+            WindowEvent::MouseMove { x, y } if self.selecting => self.terminal.drag(x, y),
+            WindowEvent::MouseUp {
+                button: MouseButton::Left,
+                ..
+            } => self.selecting = false,
+            WindowEvent::MouseDown {
+                x,
+                y,
+                button: MouseButton::Right,
+                ..
+            } => {
+                let items = alloc::vec![
+                    MenuItem::new(MENU_COPY, "Copy")
+                        .shortcut("Ctrl+C")
+                        .enabled(self.terminal.has_selection()),
+                    MenuItem::new(MENU_PASTE, "Paste")
+                        .shortcut("Ctrl+V")
+                        .enabled(clipboard::has_text()),
+                    MenuItem::separator(),
+                    MenuItem::new(MENU_SELECT_ALL, "Select all"),
+                ];
+                self.terminal.window().popup_menu(x, y, items);
+            }
+            WindowEvent::Menu(Some(MENU_COPY)) => self.copy_selection(),
+            WindowEvent::Menu(Some(MENU_PASTE)) => return self.paste(),
+            WindowEvent::Menu(Some(MENU_SELECT_ALL)) => self.terminal.select_all(),
+            WindowEvent::Key(key) if key.pressed => {
+                let letter = |letter: char| key.modifiers.ctrl && !key.modifiers.alt && key.key == Key::Character(letter);
+                match key.key {
+                    Key::PageUp => self.terminal.scroll_pages(1),
+                    Key::PageDown => self.terminal.scroll_pages(-1),
+                    // With text selected, Ctrl+C copies it; without, it
+                    // throws the typed line away, as it always did.
+                    _ if letter('c') && (self.terminal.has_selection() || key.modifiers.shift) => {
+                        self.copy_selection();
+                    }
+                    _ if letter('v') => return self.paste(),
+                    _ => {
+                        // Typing takes the selection away.
+                        if key.character.is_some() || key.key == Key::Enter {
+                            self.terminal.clear_selection();
+                        }
+                        return Typed::Key(key);
+                    }
+                }
+            }
+            _ => {}
+        }
+        Typed::Nothing
+    }
+
+    /// Puts the selected text on the clipboard.
+    fn copy_selection(&mut self) {
+        if let Some(text) = self.terminal.selected_text()
+            && clipboard::set_text(&text)
+        {
+            self.mirror.copied(&text);
+        }
+        self.terminal.clear_selection();
+    }
+
+    /// The text of the clipboard, for the line being typed.
+    fn paste(&mut self) -> Typed {
+        self.terminal.clear_selection();
+        match clipboard::text() {
+            Some(text) => Typed::Paste(text),
+            None => Typed::Nothing,
+        }
+    }
+
+    /// After a shutdown was asked for: waits until the program is told to
+    /// end. Returns `false` if the shutdown was called off instead.
+    fn wait_for_close(&mut self) -> bool {
         self.terminal.render();
-        while self.terminal.window().next_event() != WindowEvent::Close {}
+        loop {
+            match self.terminal.window().next_event_timeout(100) {
+                Some(WindowEvent::Close | WindowEvent::CloseRequest) => return true,
+                _ if !power::is_requested() => return false,
+                _ => self.terminal.render(),
+            }
+        }
     }
 }
 
@@ -218,6 +336,7 @@ pub fn run(window: Arc<Window>) {
     let mut session = Session {
         terminal: Terminal::new(window),
         mirror: mirror::Mirror::new(),
+        selecting: false,
     };
     let mut shell = Shell::new();
     let mut editor = LineEditor::new();
@@ -237,10 +356,13 @@ pub fn run(window: Arc<Window>) {
             Outcome::Shutdown => Action::PowerOff,
         };
         // The rest is up to the shutdown sequence, which ends this program
-        // like every other one.
+        // like every other one, unless the user calls it off because of
+        // work that is not saved.
         power::request(action);
-        session.wait_for_close();
-        break;
+        if session.wait_for_close() {
+            break;
+        }
+        session.print("The shutdown was called off.\n");
     }
 }
 

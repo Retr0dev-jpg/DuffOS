@@ -29,7 +29,7 @@ use crate::sync::{self, SpinLock};
 use crate::time;
 
 /// Most tasks that can exist at the same time.
-pub const MAX_TASKS: usize = 16;
+pub const MAX_TASKS: usize = 24;
 /// Size of a task stack in pages (128 KiB).
 const STACK_PAGES: usize = 32;
 

@@ -37,6 +37,15 @@ pub const CLASS_STORAGE: u8 = 0x01;
 pub const SUBCLASS_SATA: u8 = 0x06;
 /// Programming interface of a SATA controller in AHCI mode.
 pub const PROG_IF_AHCI: u8 = 0x01;
+/// Class code of serial bus controllers.
+pub const CLASS_SERIAL_BUS: u8 = 0x0C;
+/// Subclass of USB host controllers.
+pub const SUBCLASS_USB: u8 = 0x03;
+/// Programming interface of a USB host controller of the xHCI kind.
+pub const PROG_IF_XHCI: u8 = 0x30;
+/// Programming interface of a USB device controller, which is none for
+/// devices to be plugged into.
+pub const PROG_IF_USB_DEVICE: u8 = 0xFE;
 
 /// Describes what a device is, from its class code.
 pub fn class_name(class: u8, subclass: u8, prog_if: u8) -> &'static str {

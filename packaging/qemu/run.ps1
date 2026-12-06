@@ -41,7 +41,7 @@ try {
     Copy-Item $vars "ovmf-vars.fd" -Force
     # A comma in a file name has to be doubled for QEMU.
     $firmware = "if=pflash,format=raw,unit=0,readonly=on,file=" + $code.Replace(",", ",,")
-    & $qemu -machine q35 -cpu max -m 512M `
+    & $qemu -machine q35 -cpu max -m 512M -rtc base=localtime `
         -drive $firmware `
         -drive "if=pflash,format=raw,unit=1,file=ovmf-vars.fd" `
         -drive "id=disk0,if=none,format=raw,file=duffos.img" `

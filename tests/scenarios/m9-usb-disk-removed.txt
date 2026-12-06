@@ -1,0 +1,53 @@
+# Milestone 9: the USB disk with the root file system is pulled out while
+# the system runs, as when somebody takes the stick out of the computer.
+#
+# Nothing can make that good: what is on the disk cannot be reached any
+# more. But the log must say what happened, every command that needs the
+# disk must fail with a reason instead of hanging, the desktop must go on
+# working, and the system must still switch the computer off, saying that
+# the volume could not be left clean.
+option features test-mirror
+option disk-bus usb
+option usb
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 2 items" 20
+line "cat samples/hello.txt"
+wait-serial "shell| Hello from DuffOS!" 20
+wait-serial "shell? /> " 20
+line "echo written before > tmp/before.txt"
+wait-serial "shell? /> " 20
+reject-serial "[ WARN ]"
+
+usb-unplug disk
+wait-serial "[ INFO ] USB device on port 1 was removed: QEMU USB HARDDRIVE [46f4:0001], mass storage" 20
+wait-serial "[ WARN ] Disk 0 — its USB device was removed; what was not written to it yet is lost" 20
+
+# Reading and writing fail at once, with the reason.
+line "cat samples/numbers.txt"
+wait-serial "shell| cat: samples/numbers.txt: disk error (device is no longer connected)" 20
+wait-serial "shell? /> " 20
+line "echo written after > tmp/after.txt"
+wait-serial "disk error (device is no longer connected)" 20
+wait-serial "shell? /> " 20
+# The explorer says why it has nothing to show, as soon as it reads its
+# folder again: after the file that was written before the disk went, or
+# after the attempt to make one now, whichever it notices first.
+wait-log "explorer| /Home: cannot be shown (disk error (device is no longer connected))" 20
+# What needs no disk goes on working.
+line "echo still here"
+wait-serial "shell! echo still here\nshell| still here\nshell? /> " 20
+sleep 300
+shot m9-usb-disk-removed
+
+# A keyboard that is plugged in afterwards is still put to use.
+usb-plug keyboard
+wait-serial "[  OK  ] Started USB keyboard driver for the device on port 6 (boot protocol, US layout)" 20
+
+line "shutdown"
+wait-exit 90
+expect-serial "[FAILED] Unmounting / — "
+expect-serial "[FAILED] Stopping disk 0 (QEMU QEMU HARDDISK on USB port 1) — device is no longer connected"
+expect-serial "[  OK  ] Stopped USB task"
+expect-serial "[  OK  ] Stopped USB controller at 00:02.0"
+expect-serial "Powering off: entering ACPI sleep state S5"
+reject-serial "kernel panic"

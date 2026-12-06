@@ -1,0 +1,66 @@
+# Milestone 9: a USB disk with a sector that cannot be written. (QEMU
+# fails every write that touches sector 92000, which lies in the data area
+# of the DuffOS partition, where the third file made here would end up.)
+#
+# The command must say what happened and keep what was written before, the
+# log must name the disk and the place, the rest of the disk must stay
+# usable, and the next start must check the volume and take back the
+# clusters that the interrupted write had already been given.
+option features test-mirror
+option disk-fault write 92000
+option disk-bus usb
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 2 items" 20
+line "cd tmp"
+wait-serial "shell? /tmp> " 20
+line "cat ../samples/numbers.txt ../samples/numbers.txt ../samples/numbers.txt ../samples/numbers.txt > a"
+wait-serial "shell? /tmp> " 60
+line "cat a a a a > b"
+wait-serial "shell? /tmp> " 60
+reject-serial "[ WARN ]"
+
+line "cat b b b b > c"
+wait-serial "[ WARN ] Disk 0 — could not write 32 sectors starting at sector" 120
+wait-serial "shell| cat: c: disk error (device reported an error)" 20
+wait-serial "shell? /tmp> " 20
+line "ls"
+wait-serial "shell|     220000  a" 20
+wait-serial "shell|     880000  b" 20
+wait-serial "  c" 20
+wait-serial "shell? /tmp> " 20
+
+# Elsewhere the disk still takes data.
+line "cat a > d"
+wait-serial "shell? /tmp> " 60
+line "echo the disk still works > e"
+wait-serial "shell? /tmp> " 30
+line "cat e"
+wait-serial "shell| the disk still works" 20
+wait-serial "shell? /tmp> " 20
+sleep 300
+shot m9-usb-disk-write-error
+
+# The shutdown counts the failure and leaves the volume marked; the next
+# start checks it and frees what the interrupted write left behind.
+line "reboot"
+wait-serial "[ WARN ] Unmounted / — the volume stays marked for checking" 60
+wait-serial "[ WARN ] Disk 0 — 1 of its requests failed while the system ran" 20
+wait-serial "[ INFO ] Restarting: writing 0x0f to the ACPI reset register" 30
+wait-serial "[ WARN ] Root file system — it was not unmounted cleanly; checking it" 120
+wait-serial "[  OK  ] Checked root file system (16 files, 8 folders; freed 32 lost clusters," 60
+wait-serial "shell? /> " 60
+line "ls tmp"
+wait-serial "shell|     220000  a" 20
+wait-serial "shell|     880000  b" 20
+wait-serial "  c" 20
+wait-serial "shell|     220000  d" 20
+wait-serial "shell|         21  e" 20
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-exit 60
+expect-serial "[  OK  ] Unmounted / (volume marked clean)"
+expect-serial "Powering off: entering ACPI sleep state S5"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-ls "/tmp"
+host-file "/tmp/e" "the disk still works"

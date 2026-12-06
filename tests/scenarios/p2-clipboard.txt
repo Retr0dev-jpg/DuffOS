@@ -1,0 +1,77 @@
+# Phase 2: one clipboard for all programs. Text copied at the Command
+# Prompt is pasted in Notepad; text copied in Notepad is pasted onto the
+# command line, into the search box of the File Explorer and into the
+# field that asks for the name of a new folder.
+option features test-mirror
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 2 items" 10
+wait-log "Started desktop (" 20
+sleep 300
+
+# From the Command Prompt to Notepad. The line that is printed is the
+# fifth row of the window; dragging over its 15 characters selects them.
+line "echo over to notepad"
+wait-serial "shell| over to notepad" 10
+wait-serial "shell? /> " 10
+mouse-to 607 387
+mouse-drag-to 727 387
+key ctrl-c
+wait-serial "shell# copied: over to notepad" 10
+wait-log "clipboard| text \"over to notepad\"" 10
+line "notepad"
+wait-serial "Started notepad (window 3)" 10
+wait-log "desktop| focus 3" 10
+key ctrl-v
+wait-serial "notepad| line 1 column 16 of 1 lines" 10
+key ctrl-a
+wait-serial "selected \"over to notepad\"" 10
+
+# From Notepad to the command line.
+key end
+type " and back"
+key shift-ctrl-left
+wait-serial "selected \"back\"" 10
+key ctrl-c
+wait-log "clipboard| text \"back\"" 10
+key alt-tab
+wait-serial "desktop| focus 2" 10
+type "echo "
+key ctrl-v
+key ret
+wait-serial "shell! echo back\nshell| back\nshell? /> " 10
+
+# Into the search box of the File Explorer, which is two windows back.
+key alt-tab-tab
+wait-serial "desktop| focus 1" 10
+key ctrl-f
+key ctrl-v
+wait-serial "explorer| /Home: 0 of 2 items, selected nothing, search \"back\"" 10
+key esc
+wait-serial "explorer| /Home: 2 items" 10
+
+# Into the field that asks for the name of a new folder, in place of the
+# name that is offered there.
+key ctrl-shift-n
+wait-serial "dialog| New folder" 10
+key ctrl-v
+sleep 300
+shot p2-clipboard-name
+key ret
+wait-serial "explorer| made /Home/back" 10
+wait-serial "explorer| /Home: 3 items" 10
+
+# The clipboard says what it held when the system shuts down. Notepad asks
+# about its text first; it is given up.
+key ctrl-esc
+sleep 300
+key up
+key ret
+wait-serial "dialog| Unsaved changes" 20
+key right
+key ret
+wait-serial "Stopped clipboard (it held 4 characters of text)" 60
+wait-serial "Stopped desktop" 60
+wait-exit 60
+host-ls "/Home"
+host-file "/Home/Documents/Welcome.txt" "Welcome to DuffOS"
+host-missing "/Home/Documents/Untitled.txt"

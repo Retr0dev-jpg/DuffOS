@@ -7,7 +7,7 @@
 option features test-mirror
 option qemu -no-reboot -no-shutdown
 wait-serial "shell? /> " 120
-wait-log "explorer| / [3 folders, 1 file] selected=docs top=0" 20
+wait-log "explorer| /Home: 2 items" 20
 line "reboot"
 wait-serial "[ INFO ] Restart requested; shutting down" 20
 wait-serial "[  OK  ] Stopped command prompt" 20

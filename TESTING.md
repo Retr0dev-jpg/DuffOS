@@ -15,10 +15,11 @@ cargo test
 
 | Crate | What its tests cover |
 |-------|----------------------|
-| `duffos-kcore` | ACPI table parsing (including damaged tables), ATA identify data, keyboard scan codes, mouse packets, PCI class names, the heap allocator (against a model, with random operations), the log ring buffer, the arithmetic of a disk that is kept in pieces |
-| `duffos-fs` | GPT parsing, FAT32 name handling, the FAT cache; the driver against an independent implementation (`fatfs`) and an independent consistency checker: random operations, a full volume, power loss after every single write, a disk request failing at every single point, 4000 damaged volumes |
-| `duffos-shell` | the command parser, the line editor, the scroll-back buffer, every command on a real FAT32 volume in memory, odd input |
-| `duffos-explorer` | what the file explorer shows and how it reacts to keys, clicks, the wheel and to folders that change or vanish |
+| `duffos-kcore` | ACPI table parsing (including damaged tables), ATA identify data, keyboard scan codes, mouse packets, PCI class names, the heap allocator (against a model, with random operations), the log ring buffer, the arithmetic of a disk that is kept in pieces; for USB: requests and descriptors (including damaged and cut-off ones), the registers, rings and structures of an xHCI controller, the reports of keyboards and mice and the repeating of held keys, the SCSI commands and the wrappers of the bulk-only transport |
+| `duffos-fs` | GPT parsing, FAT32 name handling, the FAT cache; the driver against an independent implementation (`fatfs`) and an independent consistency checker: random operations (renaming and moving among them), a full volume, power loss after every single write, also of a rename, a disk request failing at every single point, 4000 damaged volumes |
+| `duffos-shell` | the command parser, the line editor, the scroll-back buffer with its selection and with a window that changes its size, every command on a real FAT32 volume in memory, odd input |
+| `duffos-text` | the document behind Notepad and every text field: typing, deleting, the caret by characters, words, lines and pages, selecting, cutting and pasting, undo and redo, finding, tabs, both kinds of line ends |
+| `duffos-explorer` | on a real FAT32 volume in memory: what a window shows of a folder, the three orders, searching, the selection and the way back while folders change or vanish; sizes, dates and kinds in words; names that can and cannot be used, names for new things and for copies; copying, moving and removing whole folders, a folder that cannot go into itself, a copy that is called off half way and taken away again |
 | `xtask` | the scenario parser, the disk image layout, the correction of the folders `fatfs` writes, every structure of the ISO image that a firmware or another system reads, the texts of the release packages |
 
 ## 2. Scenarios in QEMU
@@ -29,7 +30,7 @@ serial log, the screen (screenshots) and, after the machine is off, the
 contents of the disk image.
 
 ```
-cargo xtask test            # all scenarios, about a quarter of an hour
+cargo xtask test            # all scenarios, about 25 minutes
 cargo xtask test m6         # those whose name contains "m6"
 cargo xtask test m4-reboot m8-iso                   # several parts of names
 cargo xtask script tests/scenarios/m4-shell.txt     # a single one, with its steps shown
@@ -44,7 +45,7 @@ a normal build:
 
 | Feature | What it adds |
 |---------|--------------|
-| `test-mirror` | copies what the command prompt and the file explorer show to the serial port |
+| `test-mirror` | copies to the serial port what the desktop and the programs do: which window is in front, where a window is after it was moved or resized, every menu with its items and what was chosen, every question a window asks and the answer, what the Command Prompt prints, what a File Explorer shows, where the caret of a Notepad is, what goes to the clipboard |
 | `crash-test` | the shell command `crash`, which brings the kernel down in several ways and makes the shutdown code skip its first methods |
 | `small-screen` | uses at most 640x480 pixels of the screen |
 | `force-x2apic` | switches the local APIC to x2APIC mode before setting it up, as some firmware does and that of QEMU and VMware does not |
@@ -54,31 +55,53 @@ What the scenarios cover (`tests/scenarios/`):
 | Scenarios | Subject |
 |-----------|---------|
 | `m2-kernel-core` | CPU setup, memory management, interrupts, timer, heap, scheduler |
-| `m3-storage`, `m3-other-devices`, `m3-no-sata-disk` | PCI, AHCI, GPT, FAT32 mount; an optical drive and a blank second disk; a disk on a controller without a driver |
-| `m4-first-look`, `m4-shell`, `m4-input` | every shell command, line editing, history, Ctrl+C, scrolling |
+| `m3-storage`, `m3-other-devices`, `m3-no-sata-disk` | PCI, AHCI, GPT, FAT32 mount, and the line that says that the machine has no USB controller; an optical drive and a blank second disk; a disk on a controller without a driver |
+| `m4-first-look`, `m4-shell`, `m4-input` | every shell command, line editing, history, Ctrl+C, scrolling, the window dragged by its title bar |
 | `m4-shutdown`, `m4-reboot`, `m4-power-loss-1..3` | data survives shutdown and reboot; a power cut is noticed and repaired at the next boot |
 | `m4-whpx` | the same system under hardware virtualization; skipped, with the reason, where QEMU cannot use the Windows hypervisor (on other systems, and on Windows where it is switched off or not passed on to a virtual machine) |
-| `m5-first-look`, `m5-explorer`, `m5-windows` | both windows; the explorer by mouse and keyboard; focus, overlap, dragging |
-| `m5-screen-640x480`, `-832x624`, `-1024x768` | other screen sizes and another display adapter |
+| `m5-screen-832x624`, `-1024x768` | other screen sizes and another display adapter; windows that overlap from the start |
+| `p2-desktop` | the desktop: its lines in the boot log; the list of programs by keyboard and by mouse; the menus of the desktop, of a title bar, of a taskbar button and of the taskbar; a window moved, resized at a corner, maximized and restored by double click, by the button and by the menu, minimized and brought back from the taskbar; Alt+Tab with two and three windows, with Alt held down and with Shift; the close button and Alt+F4; shutdown from the list of programs |
+| `p2-command-prompt` | the Command Prompt with the mouse: dragging selects, Ctrl+C copies and still cancels a line when nothing is selected, a double click selects a path, the menu of the right button, pasting onto the command line, the wheel; the window made smaller (the text is wrapped again), maximized and restored; `notepad` and `notepad <file>` |
+| `p2-notepad`, `p2-notepad-mouse` | Notepad by keyboard: a file opened from the Command Prompt, typing, undo and redo, find, copy and paste, the File menu, Open with the panel that chooses a file, Save and Save as (a name that is taken asks first), the star in the title, the question about unsaved work on Alt+F4, on Open and at shutdown, where Cancel calls the shutdown off; the files as they are on the disk afterwards. By mouse: click, double click, triple click, dragging, the menu of the right button, the Edit menu, the line numbers, a smaller window with its scroll bars, the wheel; a file that is too large, one that is not text, one of 880 KB with 16000 lines |
+| `p2-explorer`, `p2-explorer-more` | the File Explorer: the places, folders opened by double click, the three orders by a click on a heading, searching by typing and in the box, a new text file and a new folder, a text file opened in Notepad and its new size arriving by itself, a picture that cannot be opened, rename, copy, cut and paste (also into the same folder), delete with its question for a file and for a folder with contents, properties of a file, a folder and the disk, back and up, a folder made at the Command Prompt appearing by itself; twenty files with the wheel, the scroll bar and the keys; the menus of a file, a folder, a heading, a place and the search box; names that cannot be used or are taken; a folder that cannot go into itself; a second window; a narrow window; the files as they are on the disk afterwards |
+| `p2-twelve-windows` | twelve windows: six Notepads, three File Explorers and three Command Prompts; the thirteenth is refused with a notice and a line in the log; each Command Prompt is a program of its own; the shutdown ends all twelve, the last one first |
+| `p2-clipboard` | one clipboard for all programs: text selected with the mouse at the Command Prompt and pasted in Notepad, text copied in Notepad and pasted onto the command line, into the search box of the File Explorer and into the field for the name of a new folder; what the clipboard held, in the shutdown log |
+| `p2-panel-menus` | the right button beside the text of Notepad and on a heading of its menu bar; in a question and in the panel that chooses a file: the answers of the question; on a file, Open, Go up one folder and Cancel; "Save" where a file is saved; the item that cannot be used at the top folder |
+| `p2-screen-640x480` | the smallest screen the desktop is meant for, by keyboard: the File Explorer with a question and the properties, Notepad with its menu, the panel that chooses a file and the bar for finding, the list of programs, shutdown |
 | `m6-shutdown`, `m6-reboot`, `m6-hung-program` | the shutdown log, step by step; a program that does not end |
 | `m6-fallback-*` | every way of powering off and restarting, including a machine that cannot be turned off |
 | `m6-panic`, `m6-page-fault`, `m6-stack-overflow`, `m7-out-of-memory` | the panic screen and its serial copy |
-| `m7-bad-input`, `m7-keys`, `m7-mouse` | malformed commands, meaningless keys, overlong lines, typing and mouse use while a command prints |
+| `m7-bad-input`, `m7-keys`, `m7-mouse` | malformed commands; keys that mean nothing to the program that gets them, the keys that belong to the desktop, overlong lines, typing while a command prints; the mouse buttons alone and together, the wheel, a window dragged and the File Explorer used while the Command Prompt prints |
 | `m7-disk-full`, `m7-disk-read-error`, `m7-disk-write-error`, `m7-disk-timeout` | a full disk; sectors that cannot be read or written; a disk that stops answering |
 | `m7-damaged-boot-sector`, `m7-damaged-fat` | a volume whose boot sector or file allocation table is destroyed |
 | `m7-no-display`, `m7-no-keyboard-controller` | machines without a screen or without PS/2 ports |
-| `m7-memory-48m`, `-52m`, `-64m`, `-6g` | too little memory for the kernel, for the desktop, just enough, and more than 4 GiB |
+| `m7-memory-51m`, `-52m`, `-64m`, `-6g` | too little memory for the kernel, for the desktop, just enough, and more than 4 GiB |
 | `m7-cpu-qemu64`, `m7-cpu-nehalem`, `m7-cpus-4` | old processor models; more than one processor |
 | `m7-no-pit`, `m7-x2apic` | a machine without the legacy timer chip (the timer is then measured against the ACPI PM timer); the local APIC in x2APIC mode |
 | `m8-iso-boot` | the live system, started from the ISO image in a CD drive on a machine without a disk: the files are there and can be changed; a file of 3.5 MB comes back intact across the pieces the disk in memory is kept in; the explorer; a restart, after which the changes are gone; shutdown |
-| `m8-iso-and-disk`, `m8-iso-on-disk`, `m8-iso-usb-stick` | the ISO image on a machine that also has a disk with DuffOS on it (which is left alone); the ISO image written to a SATA disk, and to a USB stick, as it is |
+| `m8-iso-and-disk`, `m8-iso-on-disk`, `m8-iso-usb-stick` | the ISO image on a machine that also has a disk with DuffOS on it (which is left alone); the ISO image written to a SATA disk, and to a USB stick, as it is (the stick is found as a USB disk and left alone as well) |
 | `m8-iso-read-error`, `m8-iso-memory-96m`, `-128m` | a medium with a place that cannot be read; too little memory for the live image; the amount of memory the text on the ISO asks for |
+| `m9-usb-input` | a machine without a PS/2 controller, with a USB keyboard and a USB mouse: every character of the layout, the editing keys, Caps Lock and Num Lock, a held key repeating, the wheel, clicks, double clicks and dragging, in both programs |
+| `m9-usb-disk`, `m9-usb2-disk` | the disk image on a USB disk, on a machine without a SATA disk: the root file system is found there, megabytes are written and read back, they are still there after a restart, and the volume is left clean; once as a SuperSpeed device on a disk that is larger than the image, as a stick is, once as a high-speed device behind a controller with USB 2 ports only |
+| `m9-usb-live` | the ISO image written to a USB stick, on a machine without a disk and without a PS/2 controller: the live system with a USB keyboard and a USB mouse |
+| `m9-usb-and-sata-disk` | a SATA disk and a USB disk that both carry DuffOS: the SATA disk becomes the root, the other is named and left alone |
+| `m9-usb-no-devices`, `m9-usb-plug-and-unplug` | a controller with nothing on its ports; a keyboard plugged in later; a keyboard pulled out while a key is held and a mouse pulled out while it drags a window; a tablet, a network adapter and a hub, which are named and not used |
+| `m9-usb-refused-request` | a device that says it is a mouse and refuses the request that every mouse must take (the request stalls); a USB disk plugged in while the system runs, which is named and not used |
+| `m9-usb-disk-read-error`, `-write-error`, `-timeout`, `-removed` | a USB disk with sectors that cannot be read or written; one that stops answering, and works again after the driver has reset it; one that is pulled out while it holds the root file system |
 
 The scenarios were written against QEMU 11.1 for Windows and the firmware
 that comes with it. A few depend on that firmware: the `m7-memory-*` and
 `m8-iso-memory-*` scenarios on how much memory it keeps for itself, and
 `m7-x2apic` needs QEMU 9.0 or newer. The CI therefore runs all of them in
 that QEMU build, and on Linux only eight that do not depend on such things.
+
+The `m9-usb-*` scenarios name the ports their devices are found on, which
+follows from how QEMU's `qemu-xhci` controller is built: four sockets, each
+with a SuperSpeed port (1 to 4) and a USB 2 port (5 to 8), so a keyboard in
+the first socket is "on port 5". QEMU puts a hub of its own between the
+controller and a device that takes the last free socket, and DuffOS does
+not look behind hubs; the build tool therefore refuses a machine with more
+than three USB devices.
 
 ## 3. A second opinion on the images
 
@@ -151,11 +174,29 @@ Boot
 
 Desktop
 
-- [ ] Two windows on a plain background: "Command Prompt" (in front, with
-      the cursor) and "File Explorer". Nothing else.
-- [ ] The pointer follows the mouse. A click on a window brings it to the
-      front; its title bar turns blue. Alt+Tab does the same.
-- [ ] A window can be dragged by its title bar, and not out of reach.
+- [ ] A calm background, a taskbar along the bottom with "Menu", one
+      button per window and the clock, and two windows: "File Explorer"
+      and "Command Prompt" (in front, with the cursor). Nothing else.
+- [ ] The pointer follows the mouse. What it is over lights up: a button of
+      a title bar, a button on the taskbar, a row of the file list, an item
+      of a menu.
+- [ ] A click on a window brings it to the front. Alt+Tab goes to the
+      window that was in front before.
+- [ ] A window can be dragged by its title bar, and not out of reach. Its
+      edges and corners change its size, and the pointer shows that before
+      the button goes down. Nothing flickers while it moves.
+- [ ] A double click on the title bar fills the screen above the taskbar;
+      another one goes back. The three buttons put the window away, fill
+      the screen and close.
+- [ ] A click on a taskbar button brings its window to the front; a click
+      on the button of the window in front puts it away, another one brings
+      it back.
+- [ ] "Menu" opens Notepad, File Explorer and Command Prompt, each as
+      often as wanted, up to twelve windows.
+- [ ] The right button opens a menu on the desktop, on a title bar, on a
+      taskbar button and on the empty part of the taskbar; Escape or a
+      click somewhere else closes it.
+- [ ] The clock shows the date and the time of the host.
 
 Command prompt
 
@@ -167,18 +208,52 @@ Command prompt
 - [ ] Up brings the last command back; Ctrl+C stops `cat samples/numbers.txt`.
 - [ ] A wrong command (`frobnicate`, `cat nothing`, `rm /`) is answered with
       one line that says what is wrong.
+- [ ] Dragging selects text, Ctrl+C copies it, the right button offers
+      Copy, Paste and Select all, Ctrl+V pastes onto the command line.
+- [ ] The window can be made larger and smaller; the text is wrapped again.
+- [ ] `notepad` opens an empty Notepad, `notepad /readme.txt` one with
+      that file.
+
+Notepad
+
+- [ ] The title says "Untitled - Notepad"; typing puts a star in front.
+      Line numbers stand at the left.
+- [ ] File > Save asks for a name and a folder; afterwards the title shows
+      the name without the star, and the file is in the File Explorer.
+- [ ] Undo, redo, cut, copy, paste, select all and find work from the Edit
+      menu, with their keys, and (but for find) from the right button.
+- [ ] A click puts the caret, a double click selects a word, dragging
+      selects, the wheel scrolls.
+- [ ] Text copied here can be pasted at the Command Prompt, and the other
+      way around.
+- [ ] Closing a window with changes asks "Save", "Don't save" or "Cancel".
+      The right button on the question offers the same three.
+- [ ] `notepad /Home/Pictures/Sunrise.bmp` says that the file is not text
+      instead of showing it.
 
 File explorer
 
-- [ ] It lists `docs`, `samples`, `tmp` and `readme.txt` with type and size.
-- [ ] A double click (or Enter) opens a folder; "Up" (or Backspace) leaves it.
+- [ ] It starts in Home with the folders Documents and Pictures; the
+      places at the left go to Home, Documents, Pictures and Computer.
+- [ ] The list shows name, size ("1 KB") and date ("Today 12:50"); a click
+      on a heading orders it, the line at the bottom counts the items.
+- [ ] A double click (or Enter) opens a folder; the arrows at the top (or
+      Backspace) go up and back. A double click on a text file opens it in
+      Notepad; one on `Sunrise.bmp` says that it cannot be opened yet.
+- [ ] "New" makes a folder and a text file. The right button on a file
+      offers Open, Cut, Copy, Rename, Delete and Properties; Delete asks
+      first.
+- [ ] Typing shows only the names that contain what was typed; Escape
+      shows all again.
 - [ ] A folder made at the command prompt appears without doing anything.
 
 Shutdown
 
-- [ ] `reboot` shows the shutdown log (`Stopped ...`, `Unmounted /`,
-      `Restarting`) and the machine starts again; files made before are
-      still there.
+- [ ] "Shut down" in the Menu with a Notepad that holds changes asks about
+      them first; "Cancel" leaves everything as it was.
+- [ ] `reboot` (or "Restart" in the Menu) shows the shutdown log
+      (`Stopped ...`, `Unmounted /`, `Restarting`) and the machine starts
+      again; files made before are still there.
 - [ ] `shutdown` shows the same log, ending with `Powering off`, and the
       machine turns off.
 - [ ] The next boot does not say that the volume was not unmounted cleanly.
@@ -200,6 +275,22 @@ Live system (a machine with the ISO image in its CD drive and no disk; see
 - [ ] `shutdown` ends with `Stopped disk 0 (RAM disk; its contents are not
       kept)` and `Powering off`, and the machine turns off.
 
+USB (a machine written by `cargo xtask vmware --usb`; see "With a USB
+controller" in the README)
+
+- [ ] The boot log has `Initialized USB controller`, `Detected USB disk on
+      port 1 as disk 0`, `Started storage driver (USB, 1 disk)` and
+      `Started USB keyboard driver`. Its only `[ WARN ]` lines are the two
+      about VMware's hubs, and no line starts with `[FAILED]`.
+- [ ] Typing works, Caps Lock included.
+- [ ] `echo test > /tmp/a.txt`, then `reboot`: after the restart
+      `cat /tmp/a.txt` shows the text.
+- [ ] `shutdown` ends with `Stopped disk 0 (VMware Virtual Storage on USB
+      port 1; write cache flushed, stopped)`, `Stopped USB controller` and
+      `Powering off`.
+- [ ] The pointer follows the mouse. (This item has never been ticked:
+      see section 7.)
+
 On VMware Workstation 26 the list was gone through with the disk image
 while DuffOS was written. For the release files, less was repeated, and
 with the files as `cargo xtask dist` builds them on the development
@@ -211,16 +302,128 @@ through with the ISO image on a machine with 128 MB of memory. Both through
 VMware's command-line tools, so without the mouse, and both once more after
 the build tool began to correct the folders `fatfs` writes.
 
-## 6. What is not covered
+With the desktop of phase 2 (windows, a taskbar, Notepad, the new File
+Explorer) the keyboard items of "Desktop", "Notepad", "File explorer" and
+"Shutdown" were gone through on VMware Workstation 26, again through the
+command-line tools and with a test build that copies what the programs
+show to the serial port: the Menu with Ctrl+Esc; Notepad typed into and
+saved under a new name; a second Notepad opened from the Command Prompt
+and closed with Alt+F4; Alt+Tab and Shift+Alt+Tab; a folder opened in the
+File Explorer, a search by typing, a file renamed, its properties; a line
+copied in Notepad and pasted onto the command line; the question about
+unsaved work at shutdown, called off and then answered with "Don't save";
+Restart from the Menu with the saved file still there afterwards; Shut
+down from the Menu. The virtual machine as `cargo xtask dist` packages it
+was unpacked from its zip file and started once: a text saved from
+Notepad, read back at the Command Prompt, shutdown from the Menu. The
+items that need the mouse were not gone through there (see section 7),
+and the "Live system" and "Panic screen" parts were not repeated.
+
+When the USB drivers were added, the "USB" part was gone through on VMware
+Workstation 26 with the machine `cargo xtask vmware --usb` writes, again
+through the command-line tools: all items but the last. Before that, with a
+test build that copies what the command prompt shows to the serial port,
+files of 220 KB, 880 KB and 3.5 MB were written to the USB disk there, read
+back after a restart and removed; and a build that counted the reports of
+the USB keyboard showed that VMware sends what is typed through that
+keyboard, not through the PS/2 one that the machine also has. The machine
+without a USB controller was started once more with the same kernel (boot,
+a file written and read, shutdown). A machine with the three USB
+controllers that VMware's settings dialog adds was started once as well;
+its log is described in the README.
+
+## 6. A first try on a PC
+
+DuffOS has never run on a physical machine, so this list has not been gone
+through by anyone. It is the order in which to try, and what to write down
+when something does not work. "What a machine needs" and how to write the
+stick are in the README, under "Real hardware".
+
+Before
+
+- [ ] The stick holds `build/duffos.img`, written as a raw image. It, the
+      keyboard and the mouse are in sockets of the computer itself, not in
+      a hub.
+- [ ] Firmware: Secure Boot off; the stick chosen in the boot menu, in its
+      "UEFI" entry.
+
+Boot
+
+- [ ] The boot log appears. (If the screen stays black or the firmware
+      comes back: the firmware did not start the kernel. Note the model of
+      the computer and whether Secure Boot is off.)
+- [ ] `Initialized USB controller at ... (xHCI ...)` appears. A line
+      `... is not used: only xHCI controllers are supported` means that
+      the computer has an older controller as well, or only such ones.
+- [ ] One `Detected USB device on port ...` line each for the stick, the
+      keyboard and the mouse, with the right names. A device that is
+      missing here was not seen at its socket: try another socket, and
+      note which one failed. A `USB hub on port ...` warning means that
+      this socket is wired through a hub.
+- [ ] `Detected USB disk on port ... as disk 0`, then `Mounted FAT32 volume
+      "DUFFOS" as /`. If the volume that is mounted is on another disk,
+      the computer has a SATA disk with DuffOS on it.
+- [ ] `Started USB keyboard driver` and `Started USB mouse driver` (or the
+      PS/2 lines, on a laptop), then the desktop.
+
+Use
+
+- [ ] Typing works, including Shift, Caps Lock (its light follows) and a
+      key held down. The pointer follows the mouse; clicks, double clicks,
+      dragging a window and the wheel work.
+- [ ] `echo test > /tmp/pc.txt`, `cat /tmp/pc.txt`, and a larger file:
+      `cat samples/numbers.txt samples/numbers.txt > /tmp/big.txt`.
+- [ ] Pull the mouse out and put it into another socket: the log
+      (`dmesg`) has `was removed` and a new `Detected USB device` line, and
+      the mouse works again. The same with the keyboard.
+- [ ] `dmesg > /tmp/boot.log` keeps the log on the stick, where another
+      computer can read it (the second partition of the stick, FAT32).
+
+Shutdown
+
+- [ ] `reboot`: the shutdown log ends with `Stopped USB controller` and
+      `Restarting`, the computer starts again, and `/tmp/pc.txt` is there.
+- [ ] `shutdown`: the computer turns off. The next start does not say
+      that the volume was not unmounted cleanly.
+
+When something fails, the lines that matter are those that start with
+`[FAILED]` or `[ WARN ]`, the line of the controller (it says which
+version it has, how many ports, and whether it was taken over from the
+firmware), and the `PCI` lines. Without a serial port the screen is the
+only copy until the desktop runs, so a photo of it helps; a boot that
+hangs leaves its last line as the place where it stopped. A device that
+does not answer makes the boot wait, 5 seconds at most for each request
+it gets, and then go on without it.
+
+## 7. What is not covered
 
 - Mouse movement and clicks under VMware are not part of any automated
   test. The scenarios drive the mouse in QEMU only; in VMware it has to be
-  tried by hand (the last two items of "Desktop"). It was tried that way
-  on VMware Workstation 26 and works.
+  tried by hand. It was tried that way on VMware Workstation 26 with the
+  first desktop (the pointer, clicks, a window dragged) and worked. With
+  the desktop of phase 2, where everything can be done with the mouse,
+  nobody has tried it in VMware yet: resizing, the menus of the right
+  button, the wheel, double clicks and selecting were run in QEMU only.
 - Code for machines that neither QEMU nor VMware imitates: 5-level paging
   (no firmware at hand turns it on) and screens whose pixels are not in
   blue-green-red order. Both are written and have never run.
 - The ISO image on a physical disc or a physical USB stick, and in VMware
   with the CD drive on anything but the SATA controller.
+- The pointer in a VMware machine with a USB controller. VMware's USB
+  mouse cannot be used by DuffOS (it has no boot protocol); the PS/2 mouse
+  is still there and its driver starts, but whether VMware goes on sending
+  the pointer to it was not tried. In VMware nothing was plugged in or
+  pulled out either, and no device of the host was handed to the machine.
+- USB with anything but emulated devices. The parts of the USB code that
+  no emulator at hand reaches are listed in the README ("Code that has
+  only met an emulator, or nothing at all"): among them low-speed devices,
+  controllers with 64-byte contexts or with scratchpad buffers, and taking
+  a controller away from firmware that still uses it. Writing an image to
+  a physical stick was not tried either.
+- The `m9-usb-*` scenarios on Linux: they were written and run with QEMU
+  11.1 for Windows only. One scenario that the CI runs on Linux,
+  `m8-iso-usb-stick`, now expects the lines of the USB driver as well, and
+  has not been run there since.
 - The whole set of scenarios on Linux, and anything at all on macOS.
 - Real hardware. DuffOS has only run in QEMU and in VMware Workstation.
+  Section 6 is the list for the first try.

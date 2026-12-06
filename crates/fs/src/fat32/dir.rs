@@ -310,6 +310,19 @@ pub fn encode(
     slots
 }
 
+/// The short name of the entry that leads from a folder to its parent.
+pub const DOT_DOT: [u8; 11] = *b"..         ";
+
+/// The part of a short entry that goes along when the entry gets another
+/// name: the times, the first cluster and the size.
+pub const CARRIED_FIELDS: core::ops::Range<usize> = 13..SLOT_SIZE;
+
+/// Makes a short entry lead to another first cluster.
+pub fn set_first_cluster(slot: &mut [u8], first_cluster: u32) {
+    slot[20..22].copy_from_slice(&((first_cluster >> 16) as u16).to_le_bytes());
+    slot[26..28].copy_from_slice(&(first_cluster as u16).to_le_bytes());
+}
+
 /// Updates the fields of a short entry that change when a file is written.
 pub fn update_short(slot: &mut [u8], first_cluster: u32, size: u32, time: Timestamp) {
     let (date, clock, _) = encode_time(time);

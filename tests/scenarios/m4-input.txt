@@ -57,22 +57,25 @@ sleep 200
 shot m4-input-pageup
 key pgdn
 key pgdn
-mouse-wheel -2
+mouse-wheel 1
+mouse-wheel 1
 sleep 200
 shot m4-input-wheel-a
-mouse-wheel 2
+mouse-wheel -1
+mouse-wheel -1
 sleep 200
 shot m4-input-wheel-b
 
 # The pointer follows the mouse; the title bar moves the window.
-mouse-move -340 -364
+mouse-to 800 298
 sleep 200
 shot m4-input-pointer
 mouse-down
-mouse-move 100 60
-mouse-move 100 60
-mouse-move 100 60
+mouse-move -100 -60
+mouse-move -100 -60
+mouse-move -100 -60
 mouse-up
+wait-serial "desktop| window 2 frame 298 102 658 450" 10
 sleep 200
 shot m4-input-dragged
 

@@ -8,15 +8,15 @@
 option features test-mirror
 option media iso
 wait-serial "shell? /> " 120
-wait-log "explorer| / [3 folders, 1 file] selected=docs top=0" 20
+wait-log "explorer| /Home: 2 items" 20
 expect-serial "[  OK  ] Loaded live image from the boot volume (\\DUFFOS\\LIVE.IMG, 42.0 MiB in 42 pieces of 1024 KiB)"
 expect-serial "[  OK  ] Registered live image as disk 0 (RAM disk, 42.0 MiB, 86016 sectors)"
 expect-serial "[ INFO ] Disk 0 exists in memory only: what is written to it is lost when the computer is switched off or restarted"
 expect-serial "[ INFO ] AHCI port 1: ATAPI device (optical drive), not used"
 expect-serial "[ INFO ] No SATA disk found; the RAM disk is the only disk"
 expect-serial "[  OK  ] Read partition table of disk 0 (GPT, 1 partition)"
-expect-serial "[  OK  ] Mounted FAT32 volume \"DUFFOS\" as / (disk 0, partition 1; 39.3 MiB total, 39.3 MiB free, 512-byte clusters)"
-expect-serial "[  OK  ] Started file system service (/ has 4 entries)"
+expect-serial "[  OK  ] Mounted FAT32 volume \"DUFFOS\" as / (disk 0, partition 1; 39.3 MiB total, 39.2 MiB free, 512-byte clusters)"
+expect-serial "[  OK  ] Started file system service (/ has 5 entries)"
 
 # The files that come with the system are there, and files can be written.
 line "cat samples/hello.txt"
@@ -55,12 +55,15 @@ wait-serial "shell? /tmp/live> " 60
 
 # The file explorer shows the new folder too.
 key alt-tab
+key backspace
 key end
 key up
 key ret
-wait-log "explorer| /tmp [1 folder, 0 files] selected=live top=0" 20
+wait-log "explorer| /tmp: 1 item" 20
+key down
 key ret
-wait-log "explorer| /tmp/live [0 folders, 1 file] selected=note.txt top=0" 20
+wait-log "explorer| /tmp/live: 1 item" 20
+wait-log "explorer| shows: note.txt" 20
 sleep 300
 shot m8-iso-boot
 key alt-tab

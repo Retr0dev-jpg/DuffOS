@@ -2,8 +2,9 @@ DuffOS @VERSION@ for QEMU
 =====================
 
 DuffOS is a minimal x86_64 operating system written in Rust. It boots through
-UEFI, shows its boot log, and starts a desktop with two programs: a command
-prompt and a file explorer.
+UEFI, shows its boot log, and starts a desktop with windows, a taskbar and
+three programs: a text editor (Notepad), a file explorer and a command
+prompt.
 
   duffos.img   the disk: a raw image with the boot volume and the root file
                system (128 MiB)
@@ -32,24 +33,28 @@ Arguments are passed on to QEMU: "sh run.sh -m 256M" gives the machine
 The scripts do what this command does, after copying the firmware's
 settings file (the second "pflash" drive) next to the disk image:
 
-  qemu-system-x86_64 -machine q35 -cpu max -m 512M
+  qemu-system-x86_64 -machine q35 -cpu max -m 512M -rtc base=localtime
       -drive if=pflash,format=raw,unit=0,readonly=on,file=<firmware code>
       -drive if=pflash,format=raw,unit=1,file=ovmf-vars.fd
       -drive id=disk0,if=none,format=raw,file=duffos.img
       -device ide-hd,drive=disk0,bus=ide.0
       -net none -serial file:serial.log
 
-The disk has to be on the SATA controller, as it is here: it is the only
-kind of disk controller DuffOS has a driver for. Keyboard and mouse have to
-be PS/2 devices, which is what QEMU gives this machine.
+The disk is on the SATA controller of this machine, and keyboard and mouse
+are the PS/2 devices QEMU gives it. DuffOS also has drivers for a disk, a
+keyboard and a mouse on a USB controller (xHCI); the README of the
+repository shows the options for such a machine. Other kinds of disk
+controllers (IDE, NVMe, SCSI) are not supported.
 
 Using it
 --------
 
 Click into the window to give it keyboard and mouse; the title of the
-window says how to get them back. Type "help" in the command prompt for the
-list of commands, "shutdown" to turn the machine off. What is written to
-the disk is kept in duffos.img.
+window says how to get them back. "Menu" at the left end of the taskbar
+opens the programs and turns the machine off ("Shut down"); the file
+readme.txt on the disk, and the texts in its folder "docs", say the rest.
+In the command prompt, "help" lists the commands. What is written to the
+disk is kept in duffos.img.
 
 The boot log is also sent to the first serial port. The scripts collect it
 in serial.log, next to these files.

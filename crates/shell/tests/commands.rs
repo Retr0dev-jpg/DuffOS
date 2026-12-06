@@ -49,6 +49,10 @@ struct TestEnv {
     /// How many more non-empty writes succeed. `None`: all of them.
     writes_left: Option<usize>,
     log: String,
+    /// What Notepad was opened with, one entry per window.
+    notepads: Vec<Option<String>>,
+    /// Whether opening Notepad fails.
+    notepad_refuses: bool,
 }
 
 impl TestEnv {
@@ -60,6 +64,8 @@ impl TestEnv {
             interrupt_after: None,
             writes_left: None,
             log: String::new(),
+            notepads: Vec::new(),
+            notepad_refuses: false,
         }
     }
 
@@ -133,6 +139,14 @@ impl Env for TestEnv {
         self.log.clone()
     }
 
+    fn open_notepad(&mut self, path: Option<&str>) -> Result<(), String> {
+        if self.notepad_refuses {
+            return Err("there are too many windows".into());
+        }
+        self.notepads.push(path.map(String::from));
+        Ok(())
+    }
+
     fn list(&mut self, path: &str) -> Result<Vec<Metadata>, FsError> {
         self.volume.list(path)
     }
@@ -182,7 +196,7 @@ fn help_lists_every_command() {
     let (mut env, mut shell) = (TestEnv::new(), Shell::new());
     let help = env.run(&mut shell, "help");
     for name in [
-        "help", "ls", "cd", "pwd", "cat", "mkdir", "rm", "echo", "clear", "dmesg", "reboot", "shutdown",
+        "help", "ls", "cd", "pwd", "cat", "mkdir", "rm", "echo", "notepad", "clear", "dmesg", "reboot", "shutdown",
     ] {
         assert!(
             help.lines().any(|line| line.starts_with(&format!("  {name} "))),
@@ -193,6 +207,47 @@ fn help_lists_every_command() {
     assert!(help.contains("  help                 list the commands\n"));
     assert!(help.lines().all(|line| line.len() < 80), "a line is too long for the window:\n{help}");
     assert_eq!(env.run(&mut shell, "help me"), "help: unexpected argument \"me\" (usage: help)\n");
+}
+
+#[test]
+fn notepad_opens_with_or_without_a_file() {
+    let (mut env, mut shell) = (TestEnv::new(), Shell::new());
+    env.quiet(&mut shell, "mkdir Docs");
+    env.put("/Docs/Note.txt", b"hello");
+    env.quiet(&mut shell, "notepad");
+    // The name is spelled the way it is stored.
+    env.quiet(&mut shell, "notepad docs/NOTE.TXT");
+    env.quiet(&mut shell, "cd Docs");
+    env.quiet(&mut shell, "notepad note.txt");
+    // A file that is not there yet is started, in a folder that is.
+    env.quiet(&mut shell, "notepad new.txt");
+    assert_eq!(
+        env.notepads,
+        [
+            None,
+            Some("/Docs/Note.txt".to_string()),
+            Some("/Docs/Note.txt".to_string()),
+            Some("/Docs/new.txt".to_string()),
+        ]
+    );
+    assert_eq!(env.run(&mut shell, "notepad /Docs"), "notepad: /Docs: is a folder\n");
+    assert_eq!(
+        env.run(&mut shell, "notepad /nowhere/a.txt"),
+        "notepad: /nowhere/a.txt: no such file or folder\n"
+    );
+    assert_eq!(env.run(&mut shell, "notepad note.txt/x"), "notepad: note.txt/x: not a folder\n");
+    assert_eq!(
+        env.run(&mut shell, "notepad a b"),
+        "notepad: unexpected argument \"b\" (usage: notepad [file])\n"
+    );
+    assert_eq!(env.notepads.len(), 4);
+    env.notepad_refuses = true;
+    assert_eq!(
+        env.run(&mut shell, "notepad note.txt"),
+        "notepad: Notepad: there are too many windows\n"
+    );
+    assert!(!env.exists("/Docs/new.txt"));
+    env.check();
 }
 
 #[test]

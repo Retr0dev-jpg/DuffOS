@@ -6,7 +6,7 @@
 # four times each: 220 KB, 880 KB, 3.5 MB, 14 MB and 56 MB, 75 MB together.
 option features test-mirror
 wait-serial "shell? /> " 120
-wait-log "explorer| / [3 folders, 1 file] selected=docs top=0" 20
+wait-log "explorer| /Home: 2 items" 20
 line "cd tmp"
 wait-serial "shell? /tmp> " 20
 line "cat ../samples/numbers.txt ../samples/numbers.txt ../samples/numbers.txt ../samples/numbers.txt > a"
@@ -22,17 +22,18 @@ wait-serial "shell? /tmp> " 600
 
 # The explorer shows the folder while it fills up.
 key alt-tab
+key backspace
 key end
 key up
 key ret
-wait-log "explorer| /tmp [0 folders, 5 files] selected=a top=0" 20
+wait-log "explorer| /tmp: 5 items" 20
 key alt-tab
 
 # 13 MB are left; another 14 MB do not fit.
 line "cat d > f"
 wait-serial "shell| cat: f: no space left" 300
 wait-serial "shell? /tmp> " 20
-wait-log "explorer| /tmp [0 folders, 6 files] selected=a top=0" 20
+wait-log "explorer| /tmp: 6 items" 20
 line "ls"
 wait-serial "shell|     220000  a" 20
 wait-serial "shell|     880000  b" 20
@@ -71,7 +72,7 @@ line "mkdir folder"
 wait-serial "shell? /tmp> " 30
 line "rm a b c d e g folder"
 wait-serial "shell? /tmp> " 300
-wait-log "explorer| /tmp [This folder is empty] selected=- top=0" 20
+wait-log "explorer| /tmp: 0 items" 20
 line "ls"
 wait-serial "shell? /tmp> " 20
 reject-serial "kernel panic"
@@ -81,7 +82,7 @@ wait-serial "[  OK  ] Unmounted / (volume marked clean)" 60
 wait-serial "[ INFO ] Restarting: writing 0x0f to the ACPI reset register" 30
 
 # After a restart the volume is clean and all of its room is free again.
-wait-serial "[  OK  ] Mounted FAT32 volume \"DUFFOS\" as / (disk 0, partition 2; 84.6 MiB total, 84.6 MiB free" 120
+wait-serial "[  OK  ] Mounted FAT32 volume \"DUFFOS\" as / (disk 0, partition 2; 84.6 MiB total, 84.5 MiB free" 120
 wait-serial "shell? /> " 60
 line "ls tmp"
 wait-serial "shell? /> " 20

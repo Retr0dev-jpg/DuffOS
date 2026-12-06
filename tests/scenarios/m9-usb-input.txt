@@ -1,0 +1,205 @@
+# Milestone 9: a machine whose keyboard and mouse are USB devices and that
+# has no PS/2 controller, as most computers are built today. Everything the
+# PS/2 keyboard and mouse do must work the same way.
+#
+# The screen is 1280x800 and the pointer starts in its middle (640, 400),
+# over the command prompt.
+option features test-mirror
+option usb keyboard mouse
+option qemu -machine i8042=off
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 2 items" 20
+expect-serial "[  OK  ] Initialized USB controller at 00:02.0 (xHCI 1.0, 8 ports, 64 of 64 device slots, 64-bit addresses, 32-byte contexts)"
+expect-serial "[  OK  ] Detected USB device on port 5: QEMU USB Keyboard [0627:0001], full-speed, keyboard"
+expect-serial "[  OK  ] Detected USB device on port 6: QEMU USB Mouse [0627:0001], full-speed, mouse"
+expect-serial "[  OK  ] Enumerated USB devices (2 connected, 2 in use, 8 ports)"
+expect-serial "[  OK  ] Started storage driver (AHCI, 1 disk)"
+expect-serial "[  OK  ] Started USB keyboard driver for the device on port 5 (boot protocol, US layout)"
+expect-serial "[  OK  ] Started USB mouse driver for the device on port 6 (boot protocol, US layout)"
+expect-serial "[  OK  ] Started USB task (watches the ports for devices that are plugged in or removed)"
+expect-serial "[ INFO ] No PS/2 controller found; keyboard and mouse have to be USB devices"
+expect-serial "[  OK  ] Started input subsystem (keyboard: yes, mouse: yes, queue for 256 events)"
+
+# Every character of the US layout.
+line "echo abcdefghijklmnopqrstuvwxyz ABCDEFGHIJKLMNOPQRSTUVWXYZ 0123456789"
+wait-serial "shell! echo abcdefghijklmnopqrstuvwxyz ABCDEFGHIJKLMNOPQRSTUVWXYZ 0123456789\nshell| abcdefghijklmnopqrstuvwxyz ABCDEFGHIJKLMNOPQRSTUVWXYZ 0123456789\nshell? /> " 30
+line "echo '-_=+[]{};:,.<>/?!@#$%^&*()~`|\\\"'"
+wait-serial "shell! echo '-_=+[]{};:,.<>/?!@#$%^&*()~`|\\\"'\nshell| -_=+[]{};:,.<>/?!@#$%^&*()~`|\\\"\nshell? /> " 30
+
+# Line editing: cursor keys, Home, End, Delete, Backspace, insertion.
+type "echo helo"
+key left
+type "l"
+key home
+key delete
+type "e"
+key end
+type " therex"
+key backspace
+key ret
+wait-serial "shell! echo hello there\nshell| hello there\nshell? /> " 20
+# The history, and Ctrl+C on a line that was typed.
+key up
+key ret
+wait-serial "shell! echo hello there\nshell| hello there\nshell? /> " 20
+type "this is never run"
+key ctrl-c
+wait-serial "shell! ^C" 20
+wait-serial "shell? /> " 20
+
+# Keys without a meaning at the command prompt, and combinations other
+# systems act on.
+key esc
+key tab
+key insert
+key f1
+key f2
+key f3
+key f4
+key f5
+key f6
+key f7
+key f8
+key f9
+key f10
+key f11
+key f12
+key print
+key scroll_lock
+key pause
+key menu
+key ctrl-alt-delete
+key alt-ret
+key shift-tab
+line "echo no trace"
+wait-serial "shell! echo no trace\nshell| no trace\nshell? /> " 20
+
+# The keys with a sign on them belong to the desktop, whatever program is
+# in front: each of them opens the list of programs, and closes it again.
+key meta_l
+wait-serial "desktop| menu at" 10
+key meta_r
+wait-serial "desktop| menu closed" 10
+key compose
+wait-serial "desktop| menu at" 10
+key esc
+wait-serial "desktop| menu closed" 10
+line "echo no trace either"
+wait-serial "shell! echo no trace either\nshell| no trace either\nshell? /> " 20
+
+# Caps Lock turns the letters around, and nothing else. (The driver also
+# sets the light of the key, which the keyboard must not refuse.)
+key caps_lock
+line "echo Caps 1a"
+wait-serial "shell! ECHO cAPS 1A\nshell| cAPS 1A\nshell? /> " 20
+key caps_lock
+
+# The number pad types digits while Num Lock is on (it is at start-up) ...
+type "echo "
+key kp_1
+key kp_2
+key kp_decimal
+key kp_5
+key kp_add
+key kp_subtract
+key kp_multiply
+key kp_divide
+key kp_enter
+wait-serial "shell! echo 12.5+-*/\nshell| 12.5+-*/\nshell? /> " 20
+# ... and moves the cursor while it is off.
+key num_lock
+type "cho 13"
+key kp_7
+type "e"
+key kp_1
+key kp_4
+type "2"
+key kp_6
+key kp_5
+key kp_0
+key kp_decimal
+key kp_enter
+wait-serial "shell! echo 123\nshell| 123\nshell? /> " 20
+key num_lock
+
+# A key that is held down repeats. A USB keyboard does not do that by
+# itself, the driver does. (How often depends on how fast the emulated
+# machine's clock runs.)
+type "echo "
+monitor "sendkey z 1500"
+sleep 2500
+key ret
+wait-serial "shell! echo zzzz" 20
+wait-serial "shell? /> " 20
+
+# The wheel scrolls the output of the command prompt back and forth.
+line "cat samples/numbers.txt"
+wait-serial "shell| line 1000: the quick brown fox jumps over the lazy dog" 60
+wait-serial "shell? /> " 20
+mouse-wheel 1
+mouse-wheel 1
+mouse-wheel 1
+sleep 300
+shot m9-usb-input-scrolled-back
+mouse-wheel -1
+mouse-wheel -1
+mouse-wheel -1
+
+# The middle button does nothing; the right one opens the menu of the
+# command prompt, and Escape puts it away.
+monitor "mouse_button 4"
+monitor "mouse_button 0"
+mouse-right-click
+wait-serial "desktop| menu at 640 400: Copy | Paste | Select all" 10
+key esc
+wait-serial "desktop| menu closed" 10
+
+# The explorer: a click selects an entry, a double click opens a folder,
+# the button "Up" leaves it again.
+mouse-to 325 168
+mouse-click
+wait-serial "explorer| /Home: 2 items, selected Pictures" 20
+sleep 800
+mouse-double-click
+wait-serial "explorer| /Home/Pictures: 1 item" 20
+mouse-to 79 79
+sleep 800
+mouse-click
+wait-serial "explorer| /Home: 2 items, selected Pictures" 20
+# The keyboard works there too.
+key up
+wait-serial "explorer| /Home: 2 items, selected Documents" 20
+key backspace
+wait-serial "explorer| /: 5 items, selected Home" 20
+key down
+key down
+wait-serial "explorer| /: 5 items, selected tmp" 20
+sleep 200
+shot m9-usb-input-explorer
+
+# The title bar moves a window, and the click on it gives the command
+# prompt the keyboard back.
+mouse-to 800 298
+mouse-down
+mouse-move -100 -60
+mouse-move -100 -60
+mouse-up
+wait-serial "desktop| window 2 frame 398 162 658 450" 20
+sleep 300
+shot m9-usb-input-dragged
+line "echo still alive"
+wait-serial "shell! echo still alive\nshell| still alive\nshell? /> " 20
+
+line "shutdown"
+wait-exit 60
+expect-serial "[  OK  ] Stopped input subsystem"
+expect-serial "[  OK  ] Stopped USB keyboard driver"
+expect-serial "[  OK  ] Stopped USB mouse driver"
+expect-serial "[  OK  ] Unmounted / (volume marked clean)"
+expect-serial "[  OK  ] Stopped USB task"
+expect-serial "[  OK  ] Stopped USB controller at 00:02.0"
+expect-serial "Powering off: entering ACPI sleep state S5"
+reject-serial "PS/2 keyboard"
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"

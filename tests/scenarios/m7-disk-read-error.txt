@@ -7,7 +7,7 @@
 option features test-mirror
 option disk-fault read 92000
 wait-serial "shell? /> " 120
-wait-log "explorer| / [3 folders, 1 file] selected=docs top=0" 20
+wait-log "explorer| /Home: 2 items" 20
 line "cd tmp"
 wait-serial "shell? /tmp> " 20
 line "cat ../samples/numbers.txt ../samples/numbers.txt ../samples/numbers.txt ../samples/numbers.txt > a"

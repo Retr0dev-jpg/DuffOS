@@ -4,7 +4,7 @@
 # this happens; the numbers here are for the OVMF build QEMU ships.)
 option memory 52
 wait-serial "[FAILED] Desktop — not enough memory for a copy of the screen (4000 KiB)" 120
-wait-serial "[ WARN ] Command prompt — not available; the computer has to be switched off or reset by hand" 20
+wait-serial "[ WARN ] Desktop — not available; the computer has to be switched off or reset by hand" 20
 sleep 500
 shot m7-memory-52m
 line "echo nobody listens"

@@ -7,6 +7,10 @@
 //!   logged to `serial.log`),
 //! * `DuffOS.vmdk`: a small text file that describes the disk,
 //! * `DuffOS-flat.vmdk`: the disk contents, a plain copy of `duffos.img`.
+//!
+//! `cargo xtask vmware --usb` writes a second machine to `build/vmware-usb/`,
+//! with a USB controller: its disk is a USB disk and its keyboard a USB
+//! keyboard.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -15,19 +19,16 @@ use crate::Result;
 
 const SECTOR_SIZE: u64 = 512;
 
-/// The virtual machine configuration.
+/// What both virtual machines have in common.
 ///
 /// * `firmware = "efi"`: DuffOS only boots through UEFI.
-/// * `sata0`: the disk must be on a SATA (AHCI) controller, the only storage
-///   controller DuffOS has a driver for.
 /// * `serial0`: COM1, which mirrors the kernel log, is written to a file.
-/// * No USB controller: keyboard and mouse then are PS/2 devices, which is
-///   what DuffOS has drivers for.
+/// * `usb.present = "FALSE"`: no USB controller of the old kinds (UHCI,
+///   EHCI), for which DuffOS has no driver.
 /// * Network, sound and floppy are left out because DuffOS does not use them.
 const VMX: &str = r#".encoding = "UTF-8"
 config.version = "8"
 virtualHW.version = "14"
-displayName = "DuffOS"
 guestOS = "other-64"
 firmware = "efi"
 uefi.secureBoot.enabled = "FALSE"
@@ -37,9 +38,6 @@ pciBridge0.present = "TRUE"
 pciBridge4.present = "TRUE"
 pciBridge4.virtualDev = "pcieRootPort"
 pciBridge4.functions = "8"
-sata0.present = "TRUE"
-sata0:0.present = "TRUE"
-sata0:0.fileName = "DuffOS.vmdk"
 serial0.present = "TRUE"
 serial0.fileType = "file"
 serial0.fileName = "serial.log"
@@ -52,6 +50,36 @@ vmci0.present = "FALSE"
 tools.syncTime = "FALSE"
 uuid.action = "create"
 "#;
+
+/// The machine of `cargo xtask vmware`: the disk on a SATA (AHCI) controller
+/// and no USB controller at all, which makes keyboard and mouse PS/2
+/// devices.
+const VMX_SATA: &str = r#"displayName = "DuffOS"
+sata0.present = "TRUE"
+sata0:0.present = "TRUE"
+sata0:0.fileName = "DuffOS.vmdk"
+"#;
+
+/// The machine of `cargo xtask vmware --usb`: no SATA controller, and a
+/// USB 3 controller (xHCI) with the disk as a USB disk on its first port and
+/// VMware's USB keyboard. VMware puts three more devices on that controller
+/// by itself: a USB mouse that DuffOS cannot use (it has no boot protocol;
+/// the mouse of the machine remains a PS/2 device) and two hubs for devices
+/// of the host, which DuffOS does not look behind.
+const VMX_USB: &str = r#"displayName = "DuffOS (USB)"
+usb_xhci.present = "TRUE"
+usb_xhci:0.present = "TRUE"
+usb_xhci:0.deviceType = "disk"
+usb_xhci:0.fileName = "DuffOS.vmdk"
+usb_xhci:0.readonly = "FALSE"
+keyboard.vusb.enable = "TRUE"
+"#;
+
+/// The configuration of the virtual machine: the one with a USB controller
+/// if `usb` is set.
+fn vmx(usb: bool) -> String {
+    format!("{VMX}{}", if usb { VMX_USB } else { VMX_SATA })
+}
 
 /// The descriptor of a disk whose contents are a raw image file.
 fn descriptor(sectors: u64, flat_name: &str) -> String {
@@ -80,9 +108,10 @@ fn descriptor(sectors: u64, flat_name: &str) -> String {
 }
 
 /// Writes the virtual machine for the disk image `image` into the folder
-/// `dir` and returns the path of its `.vmx` file. A machine that is in that
-/// folder already must not be running.
-pub fn write_vm(dir: &Path, image: &Path) -> Result<PathBuf> {
+/// `dir` and returns the path of its `.vmx` file: the machine with a USB
+/// controller if `usb` is set. A machine that is in that folder already must
+/// not be running.
+pub fn write_vm(dir: &Path, image: &Path, usb: bool) -> Result<PathBuf> {
     fs::create_dir_all(dir)?;
     let flat_name = "DuffOS-flat.vmdk";
     fs::copy(image, dir.join(flat_name))
@@ -90,7 +119,7 @@ pub fn write_vm(dir: &Path, image: &Path) -> Result<PathBuf> {
     let sectors = fs::metadata(image)?.len() / SECTOR_SIZE;
     fs::write(dir.join("DuffOS.vmdk"), descriptor(sectors, flat_name))?;
     let vmx = dir.join("DuffOS.vmx");
-    fs::write(&vmx, VMX)?;
+    fs::write(&vmx, self::vmx(usb))?;
     Ok(vmx)
 }
 
@@ -108,8 +137,26 @@ mod tests {
 
     #[test]
     fn machine_uses_uefi_and_a_sata_disk() {
-        assert!(VMX.contains("firmware = \"efi\""));
-        assert!(VMX.contains("sata0:0.fileName = \"DuffOS.vmdk\""));
-        assert!(VMX.lines().all(|line| line.contains(" = \"") && line.ends_with('"')));
+        let vmx = vmx(false);
+        assert!(vmx.contains("firmware = \"efi\""));
+        assert!(vmx.contains("sata0:0.fileName = \"DuffOS.vmdk\""));
+        assert!(vmx.contains("usb.present = \"FALSE\""));
+        assert!(!vmx.contains("usb_xhci"));
+        assert!(vmx.lines().all(|line| line.contains(" = \"") && line.ends_with('"')));
+    }
+
+    #[test]
+    fn usb_machine_has_its_disk_on_the_usb_controller() {
+        let vmx = vmx(true);
+        assert!(vmx.contains("firmware = \"efi\""));
+        assert!(vmx.contains("usb_xhci.present = \"TRUE\""));
+        assert!(vmx.contains("usb_xhci:0.fileName = \"DuffOS.vmdk\""));
+        assert!(vmx.contains("keyboard.vusb.enable = \"TRUE\""));
+        assert!(!vmx.contains("sata0"));
+        assert!(vmx.lines().all(|line| line.contains(" = \"") && line.ends_with('"')));
+        // No setting is given twice.
+        let mut keys: Vec<&str> = vmx.lines().filter_map(|line| line.split(" = ").next()).collect();
+        keys.sort_unstable();
+        assert!(keys.windows(2).all(|pair| pair[0] != pair[1]));
     }
 }

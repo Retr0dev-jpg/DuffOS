@@ -13,22 +13,22 @@ wait-serial "[  OK  ] Calibrated local APIC timer against PIT" 20
 wait-serial "[  OK  ] Verified timer interrupts (3 ticks arrived, 10 ms each)" 20
 wait-serial "[  OK  ] Verified task switching" 20
 wait-serial "shell? /> " 120
-wait-log "explorer| / [3 folders, 1 file] selected=docs top=0" 20
+wait-log "explorer| /Home: 2 items" 20
 
 # Keyboard interrupts.
 line "cat samples/hello.txt"
 wait-serial "shell| Hello from DuffOS!" 20
 wait-serial "shell? /> " 20
 
-# Mouse interrupts: a click on the third row of the explorer, then the keyboard
-# in that window.
-mouse-move 260 -255
+# Mouse interrupts: a click on the second row of the explorer, then the
+# keyboard in that window.
+mouse-to 325 168
 mouse-click
-wait-serial "explorer| / [3 folders, 1 file] selected=tmp top=0" 10
+wait-serial "explorer| /Home: 2 items, selected Pictures" 10
 key up
-wait-serial "explorer| / [3 folders, 1 file] selected=samples top=0" 10
+wait-serial "explorer| /Home: 2 items, selected Documents" 10
 key ret
-wait-serial "explorer| /samples [1 folder, 2 files] selected=nested top=0" 10
+wait-serial "explorer| /Home/Documents: 2 items" 10
 
 # Back to the command prompt (Alt+Tab) for a restart.
 key alt-tab

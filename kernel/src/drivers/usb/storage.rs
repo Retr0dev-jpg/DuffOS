@@ -1,0 +1,489 @@
+//! USB mass storage: disks and sticks that take SCSI commands by the
+//! bulk-only transport.
+//!
+//! Every command is three transfers: the command itself goes out on the
+//! bulk OUT endpoint, its data follows in one direction or the other, and
+//! the device ends it with a status on the bulk IN endpoint. The driver
+//! does what DuffOS needs to read and write sectors, and no more:
+//!
+//! * One command at a time, waited for. The list of disks serializes the
+//!   requests.
+//! * Data passes through a 64 KiB buffer of the driver, as in the AHCI
+//!   driver, so a command moves at most 128 sectors. The buffer does not
+//!   cross a 64 KiB boundary, which lets one transfer request describe it.
+//! * Only the first logical unit of a device is used, and only media with
+//!   512-byte sectors.
+//!
+//! When something goes wrong, the driver follows the recovery the
+//! transport prescribes as far as that can be done without knowing the
+//! device: an endpoint that refuses a transfer is released again, and
+//! after anything else the device is told to forget the command it was
+//! working on. A command the device says has failed is followed by the
+//! question why.
+
+use core::fmt;
+
+use duffos_fs::block::{BlockDevice, BlockError, SECTOR_SIZE, check_range};
+use duffos_kcore::scsi::{
+    self, CAPACITY_10_BYTES, CAPACITY_16_BYTES, CBW_BYTES, CSW_BYTES, Capacity, Command, CommandStatus,
+    DEVICE_TYPE_DISK, INQUIRY_BYTES, SENSE_BYTES, ScsiText, Sense, StatusError, sense_key,
+};
+
+use crate::drivers::disk::Disk;
+use crate::klog::log_info;
+use crate::mm::dma::DmaBuffer;
+use crate::task;
+use crate::time::Deadline;
+
+use super::PortName;
+use super::xhci::{self, DeviceId, UsbError};
+
+/// Size of the buffer the data of commands passes through.
+const DATA_BYTES: usize = 64 * 1024;
+/// Most sectors moved by one command.
+const MAX_SECTORS: usize = DATA_BYTES / SECTOR_SIZE;
+/// Where in their buffer the command wrapper and the status wrapper lie.
+const COMMAND_OFFSET: usize = 0;
+const STATUS_OFFSET: usize = 64;
+const WRAPPER_BYTES: usize = 4096;
+
+/// Time a device gets to take a command.
+const COMMAND_TIMEOUT_MS: u64 = 5_000;
+const IO_TIMEOUT_MS: u64 = 10_000;
+/// Flushing a cache or stopping a spindle may take a disk a long time.
+const FLUSH_TIMEOUT_MS: u64 = 30_000;
+/// Time a device gets to become ready after it was plugged in.
+const READY_TIMEOUT_MS: u64 = 10_000;
+const READY_POLL_MS: u64 = 100;
+/// How many failed commands of one disk are explained in the log.
+const LOGGED_FAILURES: u32 = 4;
+/// Sense key of a command the device does not know.
+const SENSE_ILLEGAL_REQUEST: u8 = 0x5;
+/// Device type of a disk that takes a reduced set of commands.
+const DEVICE_TYPE_SIMPLE_DISK: u8 = 0x0E;
+
+/// A bulk endpoint, as the controller driver names it.
+#[derive(Debug, Clone, Copy)]
+pub struct Pipe {
+    pub index: u8,
+}
+
+/// A mass-storage interface of a device.
+#[derive(Debug, Clone, Copy)]
+pub struct Interface {
+    pub number: u8,
+    pub bulk_in: Pipe,
+    pub bulk_out: Pipe,
+}
+
+/// Why a command did not do what it was meant to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Failure {
+    /// A transfer of the command failed.
+    Usb(UsbError),
+    /// What the device sent as the status of the command is none.
+    Status(StatusError),
+    /// The device and the driver disagree about where in the command they
+    /// are.
+    Phase,
+    /// The device sent less data than the command asks for.
+    Short,
+    /// The device says the command failed. Why is not known yet.
+    Check,
+    /// The device says the command failed, and why.
+    Sense(Sense),
+    /// The device says the command failed and does not say why.
+    NoSense,
+}
+
+impl fmt::Display for Failure {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Failure::Usb(error) => write!(f, "{error}"),
+            Failure::Status(error) => write!(f, "{error}"),
+            Failure::Phase => f.write_str("device lost track of the command (phase error)"),
+            Failure::Short => f.write_str("device sent less data than the command asks for"),
+            Failure::Check | Failure::NoSense => f.write_str("device reports a failed command without a reason"),
+            Failure::Sense(sense) => write!(f, "device reports {sense}"),
+        }
+    }
+}
+
+impl Failure {
+    fn block_error(&self) -> BlockError {
+        match self {
+            Failure::Usb(UsbError::Removed) => BlockError::Removed,
+            Failure::Usb(UsbError::Timeout) => BlockError::Timeout,
+            _ => BlockError::DeviceError,
+        }
+    }
+
+    /// Whether the device says it does not know the command.
+    fn is_unknown_command(&self) -> bool {
+        matches!(self, Failure::Sense(sense) if sense.key == SENSE_ILLEGAL_REQUEST)
+    }
+}
+
+/// Why a storage device cannot be used as a disk.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StorageError {
+    OutOfMemory,
+    /// The device did not say what it is.
+    Inquiry(Failure),
+    /// No device is behind the first logical unit.
+    NoUnit,
+    /// The device is not a disk; the text says what it is.
+    NotADisk(&'static str),
+    /// A drive without a medium, like a card reader without a card.
+    NoMedium,
+    /// The device did not become ready.
+    NotReady(Failure),
+    /// The device did not say how large it is.
+    Capacity(Failure),
+    SectorSize(u32),
+    NoCapacity,
+}
+
+impl StorageError {
+    /// Whether something went wrong, as opposed to a device that works
+    /// and that DuffOS has no use for.
+    pub fn is_failure(&self) -> bool {
+        !matches!(self, StorageError::NotADisk(_) | StorageError::NoMedium | StorageError::SectorSize(_))
+    }
+}
+
+impl fmt::Display for StorageError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            StorageError::OutOfMemory => f.write_str("no memory below 4 GiB for its buffers"),
+            StorageError::Inquiry(failure) => write!(f, "it did not say what it is: {failure}"),
+            StorageError::NoUnit => f.write_str("it has no device at its first logical unit"),
+            StorageError::NotADisk(kind) => write!(f, "it is a {kind}, not a disk"),
+            StorageError::NoMedium => f.write_str("there is no medium in it"),
+            StorageError::NotReady(failure) => write!(f, "it did not become ready: {failure}"),
+            StorageError::Capacity(failure) => write!(f, "it did not say how large it is: {failure}"),
+            StorageError::SectorSize(bytes) => write!(f, "it has {bytes}-byte sectors, only 512 are supported"),
+            StorageError::NoCapacity => f.write_str("it reports no capacity"),
+        }
+    }
+}
+
+/// What a disk said about itself.
+#[derive(Debug, Clone, Copy)]
+pub struct Info {
+    pub vendor: ScsiText<8>,
+    pub product: ScsiText<16>,
+    pub revision: ScsiText<4>,
+    /// Whether the device says its medium can be taken out; sticks do.
+    pub removable: bool,
+    /// Number of logical units of the device.
+    pub units: usize,
+    pub sectors: u64,
+}
+
+/// A disk or stick on a USB port.
+pub struct UsbDisk {
+    id: DeviceId,
+    port: PortName,
+    interface: Interface,
+    /// Number of the last command, which its status has to repeat.
+    tag: u32,
+    info: Info,
+    /// Holds the command wrapper and the status wrapper.
+    wrappers: DmaBuffer,
+    data: DmaBuffer,
+    /// Set when an endpoint could not be stopped after a failed transfer:
+    /// the controller may still write to the buffers.
+    stuck: bool,
+    /// Failed commands that were explained in the log.
+    explained: u32,
+}
+
+impl Drop for UsbDisk {
+    fn drop(&mut self) {
+        if self.stuck {
+            self.wrappers.abandon();
+            self.data.abandon();
+        }
+    }
+}
+
+/// Starts to use a mass-storage interface of the device `id` on the port
+/// `port`: asks the device what it is, waits for it to be ready and asks
+/// for its size.
+pub fn probe(id: DeviceId, port: PortName, interface: Interface) -> Result<UsbDisk, StorageError> {
+    let (Some(wrappers), Some(data)) = (DmaBuffer::new(WRAPPER_BYTES), DmaBuffer::aligned(DATA_BYTES, DATA_BYTES))
+    else {
+        return Err(StorageError::OutOfMemory);
+    };
+    let mut disk = UsbDisk {
+        id,
+        port,
+        interface,
+        tag: 0,
+        info: Info {
+            vendor: ScsiText::default(),
+            product: ScsiText::default(),
+            revision: ScsiText::default(),
+            removable: false,
+            units: 1,
+            sectors: 0,
+        },
+        wrappers,
+        data,
+        stuck: false,
+        explained: 0,
+    };
+
+    // A device with a single unit may refuse the question; that is an answer.
+    let mut highest = [0u8; 1];
+    if let Ok(1) = xhci::control(id, scsi::get_max_lun(interface.number), &[], &mut highest) {
+        disk.info.units = (highest[0] & 0x0F) as usize + 1;
+    }
+
+    let mut raw = [0u8; INQUIRY_BYTES];
+    let bytes = disk.command(&Command::inquiry(), IO_TIMEOUT_MS).map_err(StorageError::Inquiry)?;
+    disk.data.read(0, &mut raw);
+    let inquiry = scsi::parse_inquiry(&raw[..bytes.min(INQUIRY_BYTES)]).ok_or(StorageError::NoUnit)?;
+    if !matches!(inquiry.device_type, DEVICE_TYPE_DISK | DEVICE_TYPE_SIMPLE_DISK) {
+        return Err(StorageError::NotADisk(inquiry.device_type_name()));
+    }
+    disk.info.vendor = inquiry.vendor;
+    disk.info.product = inquiry.product;
+    disk.info.revision = inquiry.revision;
+    disk.info.removable = inquiry.removable;
+
+    // A disk that was just plugged in may still be starting.
+    let deadline = Deadline::after_ms(READY_TIMEOUT_MS);
+    loop {
+        match disk.command(&Command::test_unit_ready(), IO_TIMEOUT_MS) {
+            Ok(_) => break,
+            Err(Failure::Sense(sense)) if sense.is_no_medium() => return Err(StorageError::NoMedium),
+            Err(Failure::Sense(sense))
+                if matches!(sense.key, sense_key::NOT_READY | sense_key::UNIT_ATTENTION) && !deadline.expired() =>
+            {
+                task::sleep_ms(READY_POLL_MS);
+            }
+            Err(failure) => return Err(StorageError::NotReady(failure)),
+        }
+    }
+
+    let capacity = disk.capacity().map_err(StorageError::Capacity)?;
+    if capacity.sector_bytes != SECTOR_SIZE as u32 {
+        return Err(StorageError::SectorSize(capacity.sector_bytes));
+    }
+    if capacity.sectors == 0 {
+        return Err(StorageError::NoCapacity);
+    }
+    disk.info.sectors = capacity.sectors;
+    Ok(disk)
+}
+
+impl UsbDisk {
+    /// What the disk said about itself.
+    pub fn info(&self) -> &Info {
+        &self.info
+    }
+
+    fn bulk(&mut self, pipe: Pipe, buffer: u64, length: usize, timeout_ms: u64) -> Result<usize, UsbError> {
+        let result = xhci::transfer(self.id, pipe.index, buffer, length, timeout_ms);
+        self.stuck |= result == Err(UsbError::Endpoint);
+        result
+    }
+
+    /// A bulk transfer on an endpoint that may still be halted from an
+    /// earlier failure: if the device refuses it, the transfer is tried
+    /// once more. The controller driver has ended the halt by then.
+    fn bulk_retried(&mut self, pipe: Pipe, buffer: u64, length: usize, timeout_ms: u64) -> Result<usize, UsbError> {
+        match self.bulk(pipe, buffer, length, timeout_ms) {
+            Err(UsbError::Stall) => self.bulk(pipe, buffer, length, timeout_ms),
+            result => result,
+        }
+    }
+
+    /// Tells the device to forget the command it is working on, after the
+    /// two sides lost track of each other. Endpoints the device halts
+    /// because of it are released when a transfer finds them so.
+    fn reset(&mut self) {
+        // If this fails too, the next command fails and says so.
+        let _ = xhci::control(self.id, scsi::bulk_only_reset(self.interface.number), &[], &mut []);
+    }
+
+    /// Carries out one command and returns the number of bytes of data
+    /// that were moved. Data comes from or goes to the data buffer.
+    fn execute(&mut self, command: &Command, timeout_ms: u64) -> Result<usize, Failure> {
+        self.tag = self.tag.wrapping_add(1);
+        let tag = self.tag;
+        self.wrappers.write(COMMAND_OFFSET, &command.wrapper(tag, 0));
+        let wrappers = self.wrappers.phys();
+        let (to_host, to_device) = (self.interface.bulk_in, self.interface.bulk_out);
+
+        match self.bulk_retried(to_device, wrappers + COMMAND_OFFSET as u64, CBW_BYTES, COMMAND_TIMEOUT_MS) {
+            Ok(CBW_BYTES) => {}
+            Ok(_) => {
+                self.reset();
+                return Err(Failure::Phase);
+            }
+            Err(error) => {
+                self.reset();
+                return Err(Failure::Usb(error));
+            }
+        }
+
+        let mut moved = 0;
+        if command.data_bytes > 0 {
+            let pipe = if command.to_host { to_host } else { to_device };
+            match self.bulk(pipe, self.data.phys(), command.data_bytes as usize, timeout_ms) {
+                Ok(bytes) => moved = bytes,
+                // The device ends the data early; its status says why.
+                Err(UsbError::Stall) => {}
+                Err(error) => {
+                    self.reset();
+                    return Err(Failure::Usb(error));
+                }
+            }
+        }
+
+        let status = wrappers + STATUS_OFFSET as u64;
+        let bytes = match self.bulk_retried(to_host, status, CSW_BYTES, timeout_ms) {
+            Ok(bytes) => bytes,
+            Err(error) => {
+                self.reset();
+                return Err(Failure::Usb(error));
+            }
+        };
+        let mut raw = [0u8; CSW_BYTES];
+        self.wrappers.read(STATUS_OFFSET, &mut raw);
+        match scsi::parse_status(&raw[..bytes.min(CSW_BYTES)], tag) {
+            Ok(status) => match status.status {
+                CommandStatus::Passed => Ok(moved),
+                CommandStatus::Failed => Err(Failure::Check),
+                CommandStatus::PhaseError => {
+                    self.reset();
+                    Err(Failure::Phase)
+                }
+            },
+            Err(error) => {
+                self.reset();
+                Err(Failure::Status(error))
+            }
+        }
+    }
+
+    /// Carries out a command. If the device says it failed, the device is
+    /// asked why; if the reason is that something about the device changed
+    /// (it was reset, for one), the command is sent once more.
+    fn command(&mut self, command: &Command, timeout_ms: u64) -> Result<usize, Failure> {
+        let mut retried = false;
+        loop {
+            match self.execute(command, timeout_ms) {
+                Err(Failure::Check) => {}
+                result => return result,
+            }
+            let sense = self.execute(&Command::request_sense(), IO_TIMEOUT_MS).ok().and_then(|bytes| {
+                let mut raw = [0u8; SENSE_BYTES];
+                self.data.read(0, &mut raw);
+                scsi::parse_sense(&raw[..bytes.min(SENSE_BYTES)])
+            });
+            match sense {
+                Some(sense) if sense.is_unit_attention() && !retried => retried = true,
+                Some(sense) => return Err(Failure::Sense(sense)),
+                None => return Err(Failure::NoSense),
+            }
+        }
+    }
+
+    /// Asks the device how large its medium is.
+    fn capacity(&mut self) -> Result<Capacity, Failure> {
+        let bytes = self.command(&Command::read_capacity_10(), IO_TIMEOUT_MS)?;
+        if bytes < CAPACITY_10_BYTES {
+            return Err(Failure::Short);
+        }
+        let mut short = [0u8; CAPACITY_10_BYTES];
+        self.data.read(0, &mut short);
+        if let Some(capacity) = scsi::parse_capacity_10(&short) {
+            return Ok(capacity);
+        }
+        // More than 2 TiB: the answer has to be asked for in the long form.
+        let bytes = self.command(&Command::read_capacity_16(), IO_TIMEOUT_MS)?;
+        let mut long = [0u8; CAPACITY_16_BYTES];
+        self.data.read(0, &mut long);
+        scsi::parse_capacity_16(&long[..bytes.min(CAPACITY_16_BYTES)]).ok_or(Failure::Short)
+    }
+
+    /// Turns a failed command into the error of the request it was part
+    /// of. The first few are explained in the log, where the list of disks
+    /// only says that the request failed.
+    fn failed(&mut self, failure: Failure) -> BlockError {
+        if failure != Failure::Usb(UsbError::Removed) && self.explained < LOGGED_FAILURES {
+            self.explained += 1;
+            log_info!("USB disk on port {}: {failure}", self.port);
+        }
+        failure.block_error()
+    }
+
+    /// A command without data that a device is free not to know.
+    fn optional(&mut self, command: &Command) -> Result<(), BlockError> {
+        match self.command(command, FLUSH_TIMEOUT_MS) {
+            Ok(_) => Ok(()),
+            Err(failure) if failure.is_unknown_command() => Ok(()),
+            Err(failure) => Err(self.failed(failure)),
+        }
+    }
+}
+
+impl Disk for UsbDisk {
+    fn stop(&mut self, power_off: bool) -> Result<&'static str, BlockError> {
+        self.flush()?;
+        if power_off {
+            // A disk that is told beforehand parks its heads in an orderly
+            // way; a stick may take it as the sign that it can be pulled.
+            self.optional(&Command::stop_unit())?;
+            return Ok("write cache flushed, stopped");
+        }
+        Ok("write cache flushed")
+    }
+}
+
+impl BlockDevice for UsbDisk {
+    fn sector_count(&self) -> u64 {
+        self.info.sectors
+    }
+
+    fn read(&mut self, lba: u64, buffer: &mut [u8]) -> Result<(), BlockError> {
+        check_range(self.info.sectors, lba, buffer.len())?;
+        let mut lba = lba;
+        for chunk in buffer.chunks_mut(DATA_BYTES) {
+            let sectors = (chunk.len() / SECTOR_SIZE).min(MAX_SECTORS) as u16;
+            let command = Command::read(lba, sectors, SECTOR_SIZE as u32);
+            match self.command(&command, IO_TIMEOUT_MS) {
+                Ok(bytes) if bytes == chunk.len() => self.data.read(0, chunk),
+                Ok(_) => return Err(self.failed(Failure::Short)),
+                Err(failure) => return Err(self.failed(failure)),
+            }
+            lba += sectors as u64;
+        }
+        Ok(())
+    }
+
+    fn write(&mut self, lba: u64, data: &[u8]) -> Result<(), BlockError> {
+        check_range(self.info.sectors, lba, data.len())?;
+        let mut lba = lba;
+        for chunk in data.chunks(DATA_BYTES) {
+            let sectors = (chunk.len() / SECTOR_SIZE).min(MAX_SECTORS) as u16;
+            self.data.write(0, chunk);
+            let command = Command::write(lba, sectors, SECTOR_SIZE as u32);
+            match self.command(&command, IO_TIMEOUT_MS) {
+                Ok(bytes) if bytes == chunk.len() => {}
+                Ok(_) => return Err(self.failed(Failure::Short)),
+                Err(failure) => return Err(self.failed(failure)),
+            }
+            lba += sectors as u64;
+        }
+        Ok(())
+    }
+
+    fn flush(&mut self) -> Result<(), BlockError> {
+        self.optional(&Command::synchronize_cache())
+    }
+}

@@ -115,6 +115,17 @@ impl Device {
             == (layout::CLASS_STORAGE, layout::SUBCLASS_SATA, layout::PROG_IF_AHCI)
     }
 
+    /// Whether this is a USB host controller of any kind.
+    pub fn is_usb_controller(&self) -> bool {
+        (self.class, self.subclass) == (layout::CLASS_SERIAL_BUS, layout::SUBCLASS_USB)
+            && self.prog_if != layout::PROG_IF_USB_DEVICE
+    }
+
+    /// Whether this is a USB host controller of the xHCI kind.
+    pub fn is_xhci(&self) -> bool {
+        self.is_usb_controller() && self.prog_if == layout::PROG_IF_XHCI
+    }
+
     /// The current command register.
     pub fn command(&self) -> u16 {
         self.location.read16(reg::COMMAND)

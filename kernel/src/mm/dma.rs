@@ -30,8 +30,16 @@ pub struct DmaBuffer {
 impl DmaBuffer {
     /// Allocates a buffer of at least `bytes` bytes.
     pub fn new(bytes: usize) -> Option<Self> {
+        Self::aligned(bytes, PAGE_SIZE as usize)
+    }
+
+    /// Allocates a buffer of at least `bytes` bytes whose address is a
+    /// multiple of `align_bytes`, for devices that cannot cross certain
+    /// boundaries within one buffer.
+    pub fn aligned(bytes: usize, align_bytes: usize) -> Option<Self> {
         let pages = bytes.div_ceil(PAGE_SIZE as usize).max(1);
-        let address = phys::alloc_contiguous(pages, 1, DMA_LIMIT)?;
+        let align_frames = align_bytes.div_ceil(PAGE_SIZE as usize).max(1);
+        let address = phys::alloc_contiguous(pages, align_frames, DMA_LIMIT)?;
         let buffer = Self {
             address,
             pages,

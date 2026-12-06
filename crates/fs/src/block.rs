@@ -17,6 +17,8 @@ pub enum BlockError {
     DeviceError,
     /// The device did not answer in time.
     Timeout,
+    /// The device was taken away while the system ran.
+    Removed,
 }
 
 impl fmt::Display for BlockError {
@@ -25,6 +27,7 @@ impl fmt::Display for BlockError {
             BlockError::OutOfRange => "access outside of the device",
             BlockError::DeviceError => "device reported an error",
             BlockError::Timeout => "device did not respond",
+            BlockError::Removed => "device is no longer connected",
         })
     }
 }

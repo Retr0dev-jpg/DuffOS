@@ -11,8 +11,6 @@
 //! where that does not work; each attempt is logged before it is made,
 //! because a successful one leaves nobody to log it afterwards.
 
-use alloc::sync::Arc;
-use alloc::vec::Vec;
 use core::sync::atomic::{AtomicU8, Ordering};
 
 use duffos_fs::FileSystem;
@@ -21,16 +19,14 @@ use duffos_kcore::acpi::{Fadt, SleepType};
 use crate::acpi::{self, registers};
 use crate::arch::{apic, cpu, interrupts, ioapic, port};
 use crate::boot::{self, FirmwareReset};
-use crate::drivers::{disk, ps2, serial};
-use crate::gui::window::{Window, WindowEvent};
+use crate::drivers::{disk, ps2, serial, usb};
+use crate::clipboard::{self, Content};
 use crate::gui::{console, desktop};
 use crate::klog::{log_fail, log_info, log_ok, log_warn};
 use crate::task::{self, TaskId};
 use crate::time::{self, Deadline};
-use crate::{fs, input};
+use crate::{apps, fs, input};
 
-/// How long a program may take to end after it was told to.
-const PROGRAM_STOP_TIMEOUT_MS: u64 = 10_000;
 /// How long the desktop may take to end.
 const DESKTOP_STOP_TIMEOUT_MS: u64 = 3_000;
 /// How long the shutdown waits for a file system or disk request that is
@@ -140,37 +136,28 @@ pub fn request(action: Action) -> bool {
     first
 }
 
-/// Waits until a shutdown is asked for. For the kernel's own task only:
-/// that is the one [`request`] wakes.
-pub fn wait_for_request() -> Action {
-    loop {
-        match REQUEST.load(Ordering::Acquire) {
-            REQUEST_POWER_OFF => return Action::PowerOff,
-            REQUEST_REBOOT => return Action::Reboot,
-            _ => task::wait(),
-        }
+/// The shutdown that has been asked for, if any. The kernel's own task,
+/// which [`request`] wakes, looks here.
+pub fn requested() -> Option<Action> {
+    match REQUEST.load(Ordering::Acquire) {
+        REQUEST_POWER_OFF => Some(Action::PowerOff),
+        REQUEST_REBOOT => Some(Action::Reboot),
+        _ => None,
     }
 }
 
-/// A running program: a task with a window.
-pub struct Program {
-    /// What the log calls the program.
-    pub name: &'static str,
-    pub task: TaskId,
-    pub window: Arc<Window>,
-}
-
-/// What the boot sequence has started and the shutdown sequence has to stop.
-#[derive(Default)]
-pub struct Running {
-    /// The programs, in the order in which they were started.
-    pub programs: Vec<Program>,
-    /// The task of the desktop, if it runs.
-    pub desktop: Option<TaskId>,
+/// Whether a shutdown has been asked for and not been called off.
+pub fn is_requested() -> bool {
+    requested().is_some()
 }
 
 /// Shuts the system down and turns the computer off or restarts it.
-pub fn shut_down(action: Action, running: Running) -> ! {
+/// `desktop_task` is the task of the desktop, if it runs.
+///
+/// Programs that hold unsaved work ask the user about it first. If the
+/// user decides to go on working, the shutdown is called off and this
+/// function returns; otherwise it does not.
+pub fn shut_down(action: Action, desktop_task: Option<TaskId>) {
     log_info!(
         "{} requested; shutting down",
         match action {
@@ -178,9 +165,14 @@ pub fn shut_down(action: Action, running: Running) -> ! {
             Action::Reboot => "Restart",
         }
     );
-    stop_programs(&running);
+    if !apps::close_unsaved() {
+        REQUEST.store(REQUEST_NONE, Ordering::Release);
+        return;
+    }
+    stop_programs(desktop_task);
     stop_input();
     stop_storage(action);
+    stop_usb();
     stop_interrupts();
     serial::flush();
     match action {
@@ -190,22 +182,29 @@ pub fn shut_down(action: Action, running: Running) -> ! {
 }
 
 /// Ends the programs and the desktop and gives the screen back to the log.
-fn stop_programs(running: &Running) {
-    for program in running.programs.iter().rev() {
-        program.window.send(WindowEvent::Close);
-        if task::join(program.task, PROGRAM_STOP_TIMEOUT_MS) {
-            log_ok!("Stopped {}", program.name);
-        } else {
-            log_fail!(
-                "Stopping {} — it is still busy after {} seconds",
-                program.name,
-                PROGRAM_STOP_TIMEOUT_MS / 1000
-            );
+fn stop_programs(desktop_task: Option<TaskId>) {
+    apps::stop_all();
+    let started = apps::started();
+    log_ok!(
+        "Stopped program manager ({started} {} started since boot)",
+        if started == 1 { "program was" } else { "programs were" }
+    );
+    match clipboard::take() {
+        Content::Empty => log_ok!("Stopped clipboard (it was empty)"),
+        Content::Text(text) => log_ok!("Stopped clipboard (it held {} characters of text)", text.chars().count()),
+        Content::Files { paths, .. } => {
+            log_ok!("Stopped clipboard (it held the names of {} files or folders)", paths.len());
         }
     }
-    if let Some(desktop_task) = running.desktop {
+    if let Some(desktop_task) = desktop_task {
         desktop::request_stop();
         if task::join(desktop_task, DESKTOP_STOP_TIMEOUT_MS) {
+            let opened = desktop::windows_opened();
+            log_ok!("Stopped taskbar");
+            log_ok!(
+                "Stopped window manager ({opened} {} opened since boot)",
+                if opened == 1 { "window was" } else { "windows were" }
+            );
             log_ok!("Stopped desktop");
         } else {
             log_fail!(
@@ -228,6 +227,14 @@ fn stop_input() {
         log_ok!("Stopped input subsystem");
     } else {
         log_ok!("Stopped input subsystem ({dropped} events were lost to a full queue while it ran)");
+    }
+    let (keyboards, mice) = usb::stop_input();
+    for (kind, count) in [("keyboard", keyboards), ("mouse", mice)] {
+        match count {
+            0 => {}
+            1 => log_ok!("Stopped USB {kind} driver"),
+            _ => log_ok!("Stopped USB {kind} driver ({count} devices)"),
+        }
     }
     let Some(stopped) = ps2::stop() else {
         return;
@@ -286,6 +293,26 @@ fn stop_storage(action: Action) {
         (false, _) => log_fail!("Stopping storage driver — a task that did not stop is still using a disk"),
         (true, 0) => log_info!("No disk is in use"),
         (true, _) => log_ok!("Stopped storage driver ({disks} {})", if disks == 1 { "disk" } else { "disks" }),
+    }
+}
+
+/// Ends the USB task and stops the USB controllers. The disks on them were
+/// stopped before.
+fn stop_usb() {
+    let stopped = usb::stop();
+    match stopped.task {
+        Some(true) => log_ok!("Stopped USB task"),
+        Some(false) => log_fail!(
+            "Stopping USB task — it is still busy after {} seconds",
+            usb::TASK_STOP_TIMEOUT_MS / 1000
+        ),
+        None => {}
+    }
+    for (location, result) in stopped.controllers {
+        match result {
+            Ok(()) => log_ok!("Stopped USB controller at {location}"),
+            Err(error) => log_fail!("Stopping USB controller at {location} — {error}"),
+        }
     }
 }
 

@@ -521,12 +521,17 @@ impl<D: BlockDevice> Fat32<D> {
 
     /// Creates a new entry in a loaded folder and writes it to the disk.
     /// Returns the index of its short slot.
+    ///
+    /// With `carried`, the short slot of an entry that exists, the new
+    /// entry is another name for the same contents: it takes over the size
+    /// and the times.
     fn add_entry(
         &mut self,
         directory: &mut Directory,
         new_name: &str,
         attributes: u8,
         first_cluster: u32,
+        carried: Option<&[u8; SLOT_SIZE]>,
     ) -> Result<usize, FsError> {
         name::validate(new_name)?;
         let (short_name, case_flags, long) = match name::as_short_name(new_name) {
@@ -539,7 +544,10 @@ impl<D: BlockDevice> Fat32<D> {
             }
         };
         let now = (self.clock)();
-        let slots = dir::encode(new_name, &short_name, case_flags, long, attributes, first_cluster, 0, now);
+        let mut slots = dir::encode(new_name, &short_name, case_flags, long, attributes, first_cluster, 0, now);
+        if let (Some(carried), Some(short)) = (carried, slots.last_mut()) {
+            short[dir::CARRIED_FIELDS].copy_from_slice(&carried[dir::CARRIED_FIELDS]);
+        }
 
         let position = loop {
             match directory.find_free_run(slots.len()) {
@@ -564,6 +572,24 @@ impl<D: BlockDevice> Fat32<D> {
         }
         self.store_dir(directory, changed)?;
         Ok(end - 1)
+    }
+
+    /// Takes an entry out of a loaded folder and writes that to the disk.
+    /// What the entry led to is not touched.
+    fn erase_entry(&mut self, directory: &mut Directory, entry: &DirEntry) -> Result<(), FsError> {
+        for slot in entry.first_slot..=entry.short_slot {
+            directory.raw[slot * SLOT_SIZE] = dir::SLOT_DELETED;
+        }
+        // The main part of the entry goes first. If its long name is in
+        // another sector and that write never happens, what stays behind
+        // is a long name without an entry, which the check clears; the
+        // other way round, the entry would stay under its short name.
+        let slots_per_sector = SECTOR_SIZE / SLOT_SIZE;
+        self.store_dir(directory, entry.short_slot..entry.short_slot + 1)?;
+        if entry.first_slot / slots_per_sector != entry.short_slot / slots_per_sector {
+            self.store_dir(directory, entry.first_slot..entry.short_slot)?;
+        }
+        Ok(())
     }
 
     // --- Volume state -----------------------------------------------------
@@ -755,7 +781,7 @@ impl<D: BlockDevice> FileSystem for Fat32<D> {
 
         let (slot, mut first_cluster, mut size) = match existing {
             Some(entry) => (entry.short_slot, entry.first_cluster, entry.size),
-            None => (self.add_entry(&mut directory, file_name, dir::ATTR_ARCHIVE, 0)?, 0, 0),
+            None => (self.add_entry(&mut directory, file_name, dir::ATTR_ARCHIVE, 0, None)?, 0, 0),
         };
         let slot_bytes = slot * SLOT_SIZE..(slot + 1) * SLOT_SIZE;
 
@@ -816,7 +842,7 @@ impl<D: BlockDevice> FileSystem for Fat32<D> {
         let result = self
             .write_bytes(self.geometry.cluster_offset(cluster), &contents)
             .and_then(|()| self.fat.flush(&mut self.device))
-            .and_then(|()| self.add_entry(&mut directory, folder_name, dir::ATTR_DIRECTORY, cluster));
+            .and_then(|()| self.add_entry(&mut directory, folder_name, dir::ATTR_DIRECTORY, cluster, None));
         if result.is_err() {
             // Give the cluster back; the original error is what matters.
             let _ = self.free_chain(cluster);
@@ -839,13 +865,77 @@ impl<D: BlockDevice> FileSystem for Fat32<D> {
         self.mark_dirty()?;
 
         // Remove the entry first; only then free what it pointed to.
-        for slot in entry.first_slot..=entry.short_slot {
-            directory.raw[slot * SLOT_SIZE] = dir::SLOT_DELETED;
-        }
-        self.store_dir(&directory, entry.first_slot..entry.short_slot + 1)?;
+        self.erase_entry(&mut directory, &entry)?;
         let freed = self.free_chain(entry.first_cluster);
         self.finish()?;
         freed.map(|_| ())
+    }
+
+    fn rename(&mut self, from: &str, to: &str) -> Result<(), FsError> {
+        let from = path::normalize(path::ROOT, from);
+        let to = path::normalize(path::ROOT, to);
+        if from == path::ROOT || to == path::ROOT {
+            return Err(FsError::RootFolder);
+        }
+        let (mut source, _, existing) = self.locate(&from)?;
+        let entry = existing.ok_or(FsError::NotFound)?;
+        let (mut target, new_name, taken) = self.locate(&to)?;
+        name::validate(new_name)?;
+        let same_folder = source.clusters[0] == target.clusters[0];
+        match &taken {
+            // Its own name in another spelling is not taken.
+            Some(found) if same_folder && found.short_slot == entry.short_slot => {
+                if found.name == new_name {
+                    return Ok(());
+                }
+            }
+            Some(_) => return Err(FsError::AlreadyExists),
+            None => {}
+        }
+        if entry.is_dir() && !same_folder {
+            // A folder cannot go into itself or into a folder inside it:
+            // none of the folders on the way to its new place may be it.
+            let moved = self.folder_cluster(&entry)?;
+            let mut cluster = self.geometry.root_cluster;
+            for component in path::components(path::parent(&to)) {
+                let directory = self.load_dir(cluster)?;
+                let step = directory.find(component).ok_or(FsError::NotFound)?;
+                cluster = self.folder_cluster(step)?;
+                if cluster == moved {
+                    return Err(FsError::IntoItself);
+                }
+            }
+        }
+        self.mark_dirty()?;
+
+        // The new name first, the old one last: in between, both lead to
+        // the same contents, and nothing is lost if it ends there. The
+        // check then takes one of the two away again (see `check`).
+        let mut carried = [0u8; SLOT_SIZE];
+        carried.copy_from_slice(&source.raw[entry.short_slot * SLOT_SIZE..(entry.short_slot + 1) * SLOT_SIZE]);
+        if same_folder {
+            self.add_entry(&mut source, new_name, entry.attributes, entry.first_cluster, Some(&carried))?;
+        } else {
+            self.add_entry(&mut target, new_name, entry.attributes, entry.first_cluster, Some(&carried))?;
+            if entry.is_dir() {
+                // The folder says itself which folder it is in. From this
+                // write on it is in the new one.
+                let mut moved = self.load_dir(self.folder_cluster(&entry)?)?;
+                let slot = moved
+                    .entries
+                    .iter()
+                    .find(|child| child.short_name == dir::DOT_DOT)
+                    .map(|child| child.short_slot)
+                    .ok_or(FsError::Corrupt("folder without an entry for its parent"))?;
+                let parent = target.clusters[0];
+                // In a `..` entry, cluster 0 stands for the root folder.
+                let link = if parent == self.geometry.root_cluster { 0 } else { parent };
+                dir::set_first_cluster(&mut moved.raw[slot * SLOT_SIZE..(slot + 1) * SLOT_SIZE], link);
+                self.store_dir(&moved, slot..slot + 1)?;
+            }
+        }
+        self.erase_entry(&mut source, &entry)?;
+        self.finish()
     }
 
     fn sync(&mut self) -> Result<(), FsError> {

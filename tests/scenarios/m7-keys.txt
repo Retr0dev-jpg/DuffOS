@@ -4,7 +4,7 @@
 # of it may stop the kernel.
 option features test-mirror
 wait-serial "shell? /> " 120
-wait-log "explorer| / [3 folders, 1 file] selected=docs top=0" 20
+wait-log "explorer| /Home: 2 items" 20
 
 # Editing and history keys with nothing to edit and nothing to recall.
 key backspace
@@ -37,23 +37,34 @@ key f12
 key print
 key scroll_lock
 key pause
-key menu
-key meta_l
-key meta_r
 
-# Combinations that restart the machine, close a window or end a session
-# on other systems.
+# Combinations that restart the machine or end a session on other systems.
 key ctrl-alt-delete
-key alt-f4
 key ctrl-d
 key ctrl-z
 key ctrl-l
 key ctrl-alt-backspace
 key alt-ret
 key shift-tab
-key ctrl-esc
 line "echo no trace"
 wait-serial "shell! echo no trace\nshell| no trace\nshell? /> " 20
+
+# The keys with a sign on them belong to the desktop, whatever program is
+# in front: each of them opens the list of programs, and closes it again.
+key meta_l
+wait-serial "desktop| menu at" 10
+key meta_r
+wait-serial "desktop| menu closed" 10
+key compose
+wait-serial "desktop| menu at" 10
+# While the list is open the keys go to it, and it has no use for these.
+key a
+key f5
+key delete
+key esc
+wait-serial "desktop| menu closed" 10
+line "echo no trace either"
+wait-serial "shell! echo no trace either\nshell| no trace either\nshell? /> " 20
 
 # Caps Lock turns the letters around, and nothing else.
 key caps_lock
@@ -152,29 +163,33 @@ wait-serial "shell? /tmp> " 60
 line "cd /"
 wait-serial "shell? /> " 20
 
-# The same keys mean nothing to the file explorer either. Delete in
-# particular deletes nothing.
+# The file explorer takes the keys it has no use for just as calmly.
 key alt-tab
-key esc
-key tab
 key insert
-key delete
-key f5
-key ctrl-c
-key spc
-key a
-key z
-key 1
 key left
 key right
-key menu
+key f1
+key f12
+key pause
 key ctrl-alt-delete
+# Delete deletes nothing while nothing is selected, and says so.
+key delete
+wait-log "status \"Select a file or a folder first.\"" 20
+key esc
+# Typing looks for names; Escape shows everything again.
+key z
+key 1
+wait-log "explorer| /Home: 0 of 2 items" 20
+key esc
 key down
-wait-log "explorer| / [3 folders, 1 file] selected=samples top=0" 20
-# Backspace at the root folder has nowhere to go.
+wait-log "explorer| /Home: 2 items, selected Documents" 20
+# Backspace goes to the folder this one is in; at the top it has nowhere
+# to go.
+key backspace
+wait-log "explorer| /: 5 items, selected Home" 20
 key backspace
 key up
-wait-log "explorer| / [3 folders, 1 file] selected=docs top=0" 20
+wait-log "explorer| /: 5 items, selected docs" 20
 key alt-tab
 sleep 200
 shot m7-keys-end

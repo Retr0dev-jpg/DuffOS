@@ -1,0 +1,74 @@
+# Phase 2: the smallest screen the desktop is meant for. The test feature
+# "small-screen" makes the kernel pick that mode. The windows are smaller
+# than the programs would like them; everything is done with the keyboard,
+# and the screenshots show whether it all still fits.
+option features test-mirror,small-screen
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 2 items" 10
+wait-log "Started desktop (" 20
+expect-serial "Configured GOP framebuffer (640x480"
+expect-serial "Started window manager (2 windows on 640x436 pixels)"
+expect-serial "Started desktop (640x480, 2 windows)"
+sleep 300
+shot p2-640x480-start
+
+# The File Explorer: a folder, a question, the properties.
+key alt-tab
+wait-serial "desktop| focus 1" 10
+key down
+key ret
+wait-serial "explorer| /Home/Documents: 2 items" 10
+key down
+wait-serial "selected Shopping list.txt" 10
+sleep 300
+shot p2-640x480-explorer
+key f2
+wait-serial "dialog| Rename" 10
+sleep 300
+shot p2-640x480-rename
+key esc
+wait-serial "dialog| answer: Cancel" 10
+key alt-ret
+wait-serial "dialog| Properties: Name: Shopping list.txt Kind: Text file Location: Computer > Home > Documents" 10
+sleep 300
+shot p2-640x480-properties
+key ret
+wait-serial "dialog| answer: OK" 10
+
+# Notepad with the file, its menu and the panel for choosing a file.
+key ret
+wait-serial "notepad| opened /Home/Documents/Shopping list.txt" 10
+wait-log "desktop| focus 3" 10
+sleep 300
+shot p2-640x480-notepad
+key alt-f
+wait-serial "desktop| menu at" 10
+sleep 300
+shot p2-640x480-notepad-menu
+key esc
+wait-serial "desktop| menu closed" 10
+key ctrl-o
+wait-serial "picker| Open in /Home/Documents: 2 items" 10
+sleep 300
+shot p2-640x480-picker
+key esc
+wait-serial "picker| chose nothing" 10
+# As large as the screen.
+key ctrl-f
+type "milk"
+sleep 300
+shot p2-640x480-find
+key esc
+key alt-f4
+wait-serial "desktop| window 3 closed" 10
+
+# The list of programs and the shutdown.
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+sleep 300
+shot p2-640x480-programs
+key up
+key ret
+wait-serial "desktop| menu chose Shut down" 10
+wait-serial "Stopped desktop" 60
+wait-exit 60

@@ -47,7 +47,7 @@ chmod u+w ovmf-vars.fd || exit 1
 
 # A comma in a file name has to be doubled for QEMU.
 code=$(printf '%s' "$code" | sed 's/,/,,/g')
-exec "$qemu" -machine q35 -cpu max -m 512M \
+exec "$qemu" -machine q35 -cpu max -m 512M -rtc base=localtime\
     -drive "if=pflash,format=raw,unit=0,readonly=on,file=$code" \
     -drive "if=pflash,format=raw,unit=1,file=ovmf-vars.fd" \
     -drive "id=disk0,if=none,format=raw,file=duffos.img" \

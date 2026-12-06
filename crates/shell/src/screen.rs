@@ -4,14 +4,27 @@
 //! wrapped at the width of the window, and the line that is being typed. It
 //! knows nothing about pixels: the window asks it which character belongs in
 //! each cell of its grid and where the cursor is.
+//!
+//! The grid can change its size: the text is then wrapped again at the new
+//! width. A part of the text can be marked as selected, from one
+//! [`Position`] to another, and taken out as a string.
 
 use alloc::collections::VecDeque;
+use alloc::string::String;
 use alloc::vec::Vec;
 
 /// Rows of output that are kept for scrolling back.
 pub const MAX_ROWS: usize = 1000;
 /// Distance between tab stops, in columns.
 const TAB_WIDTH: usize = 8;
+
+/// A place in the text of a [`Screen`]: a row of everything it holds,
+/// counted from the oldest row that is kept, and a column in that row.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Position {
+    pub row: usize,
+    pub column: usize,
+}
 
 /// The contents of a text window.
 pub struct Screen {
@@ -20,6 +33,12 @@ pub struct Screen {
     /// The output, oldest row first, each row at most `columns` long. Never
     /// empty: the last row is the one the next character goes to.
     lines: VecDeque<Vec<char>>,
+    /// For every row of `lines`: whether it goes on where the row before it
+    /// ended because that one was full, rather than starting a new line.
+    continued: VecDeque<bool>,
+    /// The two ends of the selected text: where the selection began and
+    /// where it was taken to.
+    selection: Option<(Position, Position)>,
     /// The line being typed. It is shown right after the last row of output
     /// (which holds the prompt) and wraps like output does.
     input: Vec<char>,
@@ -36,10 +55,14 @@ impl Screen {
     pub fn new(columns: usize, rows: usize) -> Self {
         let mut lines = VecDeque::new();
         lines.push_back(Vec::new());
+        let mut continued = VecDeque::new();
+        continued.push_back(false);
         Self {
             columns: columns.max(1),
             rows: rows.max(1),
             lines,
+            continued,
+            selection: None,
             input: Vec::new(),
             cursor: 0,
             input_shown: false,
@@ -64,10 +87,23 @@ impl Screen {
         &mut self.lines[last]
     }
 
-    fn start_row(&mut self) {
+    /// Starts a new row: one that goes on with the line of the row before
+    /// it (`continued`), or the first row of a new line.
+    fn start_row(&mut self, continued: bool) {
         self.lines.push_back(Vec::new());
+        self.continued.push_back(continued);
         if self.lines.len() > MAX_ROWS {
             self.lines.pop_front();
+            self.continued.pop_front();
+            // Everything moved up by one row, the selection with it.
+            if let Some((anchor, head)) = self.selection.as_mut() {
+                for end in [anchor, head] {
+                    match end.row.checked_sub(1) {
+                        Some(row) => end.row = row,
+                        None => end.column = 0,
+                    }
+                }
+            }
         }
     }
 
@@ -75,7 +111,7 @@ impl Screen {
         // A full row is only left when something more arrives, so that a
         // line of exactly the window's width is not followed by a blank row.
         if self.open_row().len() == self.columns {
-            self.start_row();
+            self.start_row(true);
         }
         self.open_row().push(ch);
     }
@@ -86,11 +122,11 @@ impl Screen {
     pub fn write(&mut self, text: &str) {
         for ch in text.chars() {
             match ch {
-                '\n' => self.start_row(),
+                '\n' => self.start_row(false),
                 '\r' => {}
                 '\t' => {
                     if self.open_row().len() == self.columns {
-                        self.start_row();
+                        self.start_row(true);
                     }
                     let column = self.open_row().len();
                     let stop = ((column / TAB_WIDTH + 1) * TAB_WIDTH).min(self.columns);
@@ -109,6 +145,9 @@ impl Screen {
     pub fn clear(&mut self) {
         self.lines.clear();
         self.lines.push_back(Vec::new());
+        self.continued.clear();
+        self.continued.push_back(false);
+        self.selection = None;
         self.scroll = 0;
     }
 
@@ -130,7 +169,7 @@ impl Screen {
                 self.put(ch);
             }
         }
-        self.start_row();
+        self.start_row(false);
         self.cursor = 0;
         self.input_shown = false;
         self.scroll = 0;
@@ -187,24 +226,42 @@ impl Screen {
         self.scroll.min(self.max_scroll()) != 0
     }
 
-    /// The character in a cell of the grid; a blank if there is none.
-    pub fn cell(&self, row: usize, column: usize) -> char {
-        if row >= self.rows || column >= self.columns {
-            return ' ';
+    /// The character at a place of the whole text, if there is one.
+    fn character(&self, row: usize, column: usize) -> Option<char> {
+        if column >= self.columns {
+            return None;
         }
-        let row = self.first_shown() + row;
         let whole_rows = self.lines.len() - 1;
         if row < whole_rows {
-            return self.lines[row].get(column).copied().unwrap_or(' ');
+            return self.lines[row].get(column).copied();
         }
         // Inside the tail: the last row of output, continued by the input.
         let index = (row - whole_rows) * self.columns + column;
         let output = &self.lines[whole_rows];
         match output.get(index) {
-            Some(ch) => *ch,
-            None if self.input_shown => self.input.get(index - output.len()).copied().unwrap_or(' '),
-            None => ' ',
+            Some(ch) => Some(*ch),
+            None if self.input_shown => self.input.get(index - output.len()).copied(),
+            None => None,
         }
+    }
+
+    /// Number of characters in a row of the whole text.
+    fn row_length(&self, row: usize) -> usize {
+        let whole_rows = self.lines.len() - 1;
+        if row < whole_rows {
+            return self.lines[row].len();
+        }
+        self.tail_length()
+            .saturating_sub((row - whole_rows) * self.columns)
+            .min(self.columns)
+    }
+
+    /// The character in a cell of the grid; a blank if there is none.
+    pub fn cell(&self, row: usize, column: usize) -> char {
+        if row >= self.rows {
+            return ' ';
+        }
+        self.character(self.first_shown() + row, column).unwrap_or(' ')
     }
 
     /// Where the cursor is on the grid, as (row, column). `None` if nothing
@@ -217,6 +274,122 @@ impl Screen {
         let position = self.lines[whole_rows].len() + self.cursor;
         let row = (whole_rows + position / self.columns).checked_sub(self.first_shown())?;
         (row < self.rows).then_some((row, position % self.columns))
+    }
+
+    /// Gives the grid a new size. The text is wrapped again at the new
+    /// width; the view goes back to the end and the selection is dropped.
+    pub fn resize(&mut self, columns: usize, rows: usize) {
+        let (columns, rows) = (columns.max(1), rows.max(1));
+        self.rows = rows;
+        self.scroll = 0;
+        if columns == self.columns {
+            return;
+        }
+        self.selection = None;
+        self.columns = columns;
+        let old_rows = core::mem::take(&mut self.lines);
+        let old_continued = core::mem::take(&mut self.continued);
+        for (row, continued) in old_rows.into_iter().zip(old_continued) {
+            // Rows that went on with the row before them are joined to it
+            // again; whatever is too long now is broken up anew.
+            if !continued || self.lines.is_empty() {
+                self.lines.push_back(Vec::new());
+                self.continued.push_back(false);
+            }
+            for ch in row {
+                self.put(ch);
+            }
+        }
+        if self.lines.is_empty() {
+            self.lines.push_back(Vec::new());
+            self.continued.push_back(false);
+        }
+    }
+
+    /// The place in the text that a cell of the grid shows. A cell behind
+    /// the end of its row stands for the end of the row.
+    pub fn position_at(&self, row: usize, column: usize) -> Position {
+        let row = (self.first_shown() + row).min(self.total_rows() - 1);
+        Position {
+            row,
+            column: column.min(self.row_length(row)),
+        }
+    }
+
+    /// Marks the text between two places as selected.
+    pub fn select(&mut self, anchor: Position, head: Position) {
+        self.selection = Some((anchor, head));
+    }
+
+    /// Marks all the text as selected.
+    pub fn select_all(&mut self) {
+        let last = self.total_rows() - 1;
+        let end = Position {
+            row: last,
+            column: self.row_length(last),
+        };
+        self.selection = Some((Position { row: 0, column: 0 }, end));
+    }
+
+    /// Drops the selection.
+    pub fn clear_selection(&mut self) {
+        self.selection = None;
+    }
+
+    /// The first selected place and the place behind the last one, if
+    /// anything is selected.
+    pub fn selection(&self) -> Option<(Position, Position)> {
+        let (anchor, head) = self.selection?;
+        (anchor != head).then_some((anchor.min(head), anchor.max(head)))
+    }
+
+    /// Whether a cell of the grid shows selected text.
+    pub fn is_selected(&self, row: usize, column: usize) -> bool {
+        let Some((start, end)) = self.selection() else {
+            return false;
+        };
+        let place = Position {
+            row: self.first_shown() + row,
+            column,
+        };
+        start <= place && place < end
+    }
+
+    /// The word around a place of the text: the characters around it that
+    /// are not blanks, as a start and the place behind the end.
+    pub fn word_at(&self, place: Position) -> (Position, Position) {
+        let is_word = |column: usize| self.character(place.row, column).is_some_and(|ch| ch != ' ');
+        let mut start = place.column;
+        while start > 0 && is_word(start - 1) {
+            start -= 1;
+        }
+        let mut end = place.column;
+        while is_word(end) {
+            end += 1;
+        }
+        (Position { row: place.row, column: start }, Position { row: place.row, column: end })
+    }
+
+    /// The selected text. Rows that were only broken because the window is
+    /// not wider come out as one line again.
+    pub fn selected_text(&self) -> Option<String> {
+        let (start, end) = self.selection()?;
+        let whole_rows = self.lines.len() - 1;
+        let last = end.row.min(self.total_rows() - 1);
+        let mut text = String::new();
+        for row in start.row..=last {
+            let from = if row == start.row { start.column } else { 0 };
+            let to = if row == end.row { end.column } else { self.columns };
+            for column in from..to.min(self.row_length(row)) {
+                text.extend(self.character(row, column));
+            }
+            // The rows of the tail all belong to one line.
+            let goes_on = row >= whole_rows || self.continued[row + 1];
+            if row != last && !goes_on {
+                text.push('\n');
+            }
+        }
+        Some(text)
     }
 }
 
@@ -426,6 +599,106 @@ mod tests {
         screen.set_input("", 0);
         assert_eq!(shown(&screen), "/>||");
         assert_eq!(screen.cursor(), Some((0, 3)));
+    }
+
+    #[test]
+    fn a_new_width_wraps_the_text_again() {
+        let mut screen = Screen::new(5, 4);
+        screen.write("abcdefghijkl\nxy\n> ");
+        screen.set_input("12", 2);
+        assert_eq!(shown(&screen), "fghij|kl|xy|> 12");
+        screen.resize(8, 4);
+        assert_eq!(shown(&screen), "abcdefgh|ijkl|xy|> 12");
+        assert_eq!(screen.cursor(), Some((3, 4)));
+        screen.resize(3, 6);
+        // The cursor needs a row of its own, so the first row is out of sight.
+        assert_eq!(shown(&screen), "def|ghi|jkl|xy|> 1|2");
+        screen.scroll_by(1);
+        assert_eq!(shown(&screen), "abc|def|ghi|jkl|xy|> 1");
+        screen.scroll_by(-1);
+        // Back at the old width everything is as it was.
+        screen.resize(5, 4);
+        assert_eq!(shown(&screen), "fghij|kl|xy|> 12");
+        // Only the height changes: nothing is wrapped again.
+        screen.resize(5, 2);
+        assert_eq!(shown(&screen), "xy|> 12");
+        screen.resize(0, 0);
+        assert_eq!((screen.columns(), screen.rows()), (1, 1));
+        // Empty lines survive.
+        let mut screen = Screen::new(4, 5);
+        screen.write("a\n\nb\n");
+        screen.resize(2, 5);
+        assert_eq!(shown(&screen), "a||b||");
+    }
+
+    #[test]
+    fn text_can_be_selected() {
+        let mut screen = Screen::new(6, 4);
+        screen.write("hello world\nab cd\n> ");
+        screen.set_input("ls", 2);
+        // The grid shows: "hello ", "world", "ab cd", "> ls".
+        assert_eq!(shown(&screen), "hello|world|ab cd|> ls");
+        assert_eq!(screen.selected_text(), None);
+        let from = screen.position_at(0, 2);
+        let to = screen.position_at(1, 3);
+        screen.select(from, to);
+        // A line that only wrapped comes out without a line break.
+        assert_eq!(screen.selected_text().as_deref(), Some("llo wor"));
+        assert!(screen.is_selected(0, 2) && screen.is_selected(0, 5) && screen.is_selected(1, 2));
+        assert!(!screen.is_selected(0, 1) && !screen.is_selected(1, 3) && !screen.is_selected(2, 0));
+        // Backwards is the same.
+        screen.select(to, from);
+        assert_eq!(screen.selected_text().as_deref(), Some("llo wor"));
+        // Across lines, and into what is being typed.
+        screen.select(screen.position_at(1, 0), screen.position_at(3, 4));
+        assert_eq!(screen.selected_text().as_deref(), Some("world\nab cd\n> ls"));
+        // A cell behind the end of a row stands for its end.
+        assert_eq!(screen.position_at(1, 9), Position { row: 1, column: 5 });
+        // Nothing selected if both ends are the same place.
+        screen.select(from, from);
+        assert_eq!(screen.selection(), None);
+        assert!(!screen.is_selected(0, 2));
+
+        screen.select_all();
+        assert_eq!(screen.selected_text().as_deref(), Some("hello world\nab cd\n> ls"));
+        screen.clear_selection();
+        assert_eq!(screen.selected_text(), None);
+
+        // Words.
+        let (start, end) = screen.word_at(screen.position_at(2, 3));
+        screen.select(start, end);
+        assert_eq!(screen.selected_text().as_deref(), Some("cd"));
+        // On the blank behind a word, it is that word.
+        let (start, end) = screen.word_at(screen.position_at(2, 2));
+        screen.select(start, end);
+        assert_eq!(screen.selected_text().as_deref(), Some("ab"));
+        let (start, end) = screen.word_at(screen.position_at(0, 5));
+        assert_eq!((start.column, end.column), (0, 5));
+    }
+
+    #[test]
+    fn the_selection_follows_the_text() {
+        let mut screen = Screen::new(8, 3);
+        for number in 0..MAX_ROWS - 1 {
+            screen.write(&format!("row {number}\n"));
+        }
+        screen.scroll_by(isize::MAX);
+        screen.select(screen.position_at(1, 0), screen.position_at(1, 5));
+        assert_eq!(screen.selected_text().as_deref(), Some("row 1"));
+        // A row is dropped at the top: the selection stays on its text.
+        screen.write("more\n");
+        assert_eq!(screen.selected_text().as_deref(), Some("row 1"));
+        screen.write("more\n");
+        screen.write("more\n");
+        assert_eq!(screen.selected_text(), None);
+        // Clearing and a new width drop it.
+        screen.select_all();
+        screen.clear();
+        assert_eq!(screen.selected_text(), None);
+        screen.write("abc");
+        screen.select_all();
+        screen.resize(2, 3);
+        assert_eq!(screen.selected_text(), None);
     }
 
     #[test]

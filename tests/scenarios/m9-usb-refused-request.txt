@@ -1,0 +1,47 @@
+# Milestone 9: USB devices that cannot be put to use.
+#
+# QEMU's pen tablet says that it is a mouse with the boot protocol, and
+# then refuses the request to switch to that protocol (it stalls it). The
+# log must say so, the endpoint that the refusal halted must be put right
+# again for the requests that follow, and the PS/2 keyboard and mouse must
+# do their work.
+#
+# A USB disk that is plugged in while the system runs is set up and named,
+# and then left alone: DuffOS looks for disks only when it starts.
+option features test-mirror
+option usb pen-tablet
+option qemu -drive id=stick,if=none,format=raw,snapshot=on,file=duffos.img
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 2 items" 20
+expect-serial "[  OK  ] Detected USB device on port 5: Wacom PenPartner [056a:0000], full-speed, mouse"
+expect-serial "[FAILED] USB mouse on port 5 — it did not switch to the boot protocol: device refused the request (stall)"
+expect-serial "[  OK  ] Started PS/2 keyboard driver"
+expect-serial "[  OK  ] Started PS/2 mouse driver"
+expect-serial "[  OK  ] Started input subsystem (keyboard: yes, mouse: yes, queue for 256 events)"
+reject-serial "Started USB mouse driver"
+
+# The PS/2 mouse: a click on the second row of the explorer.
+line "echo typed on the PS/2 keyboard"
+wait-serial "shell! echo typed on the PS/2 keyboard\nshell| typed on the PS/2 keyboard\nshell? /> " 20
+mouse-to 325 168
+mouse-click
+wait-serial "explorer| /Home: 2 items, selected Pictures" 20
+key alt-tab
+
+# The disk that comes late.
+monitor "device_add usb-storage,id=usb-stick,drive=stick,bus=xhci.0"
+wait-serial "[  OK  ] Detected USB device on port 2: QEMU USB HARDDRIVE [46f4:0001], SuperSpeed, mass storage" 20
+wait-serial "[ INFO ] USB storage device on port 2 is not used: disks are only looked for when the system starts" 20
+monitor "device_del usb-stick"
+wait-serial "[ INFO ] USB device on port 2 was removed: QEMU USB HARDDRIVE [46f4:0001], mass storage" 20
+line "echo still here"
+wait-serial "shell! echo still here\nshell| still here\nshell? /> " 20
+
+line "shutdown"
+wait-exit 60
+expect-serial "[  OK  ] Stopped storage driver (1 disk)"
+expect-serial "[  OK  ] Stopped USB task"
+expect-serial "[  OK  ] Stopped USB controller at 00:02.0"
+expect-serial "Powering off: entering ACPI sleep state S5"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"

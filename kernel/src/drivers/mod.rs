@@ -7,7 +7,8 @@
 //! * [`ahci`]: SATA disks behind an AHCI controller,
 //! * [`ramdisk`]: the disk image of a live medium, kept in memory,
 //! * [`disk`]: the list of disks the storage drivers found,
-//! * [`ps2`]: the PS/2 controller with keyboard and mouse.
+//! * [`ps2`]: the PS/2 controller with keyboard and mouse,
+//! * [`usb`]: USB host controllers (xHCI) with keyboards, mice and disks.
 
 pub mod ahci;
 pub mod disk;
@@ -17,3 +18,4 @@ pub mod ps2;
 pub mod ramdisk;
 pub mod rtc;
 pub mod serial;
+pub mod usb;

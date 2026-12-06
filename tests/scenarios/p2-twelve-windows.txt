@@ -1,0 +1,77 @@
+# Phase 2: as many windows as there can be, several of them of the same
+# program. The thirteenth is refused with a notice, and the shutdown ends
+# all twelve programs.
+option features test-mirror
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 2 items" 10
+sleep 300
+key ctrl-esc
+key down
+key ret
+wait-serial "Started notepad (window 3)" 10
+key ctrl-esc
+key down
+key ret
+wait-serial "Started notepad (window 4)" 10
+key ctrl-esc
+key down
+key ret
+wait-serial "Started notepad (window 5)" 10
+key ctrl-esc
+key down
+key ret
+wait-serial "Started notepad (window 6)" 10
+key ctrl-esc
+key down
+key ret
+wait-serial "Started notepad (window 7)" 10
+key ctrl-esc
+key down
+key down
+key ret
+wait-serial "Started file explorer (window 8)" 10
+key ctrl-esc
+key down
+key down
+key ret
+wait-serial "Started file explorer (window 9)" 10
+key ctrl-esc
+key down
+key down
+key down
+key ret
+wait-serial "Started command prompt (window 10)" 10
+key ctrl-esc
+key down
+key down
+key down
+key ret
+wait-serial "Started command prompt (window 11)" 10
+key ctrl-esc
+key down
+key ret
+wait-serial "Started notepad (window 12)" 10
+wait-log "desktop| focus 12" 10
+sleep 500
+shot p2-twelve-windows
+key ctrl-esc
+key down
+key ret
+wait-serial "Starting notepad" 10
+wait-serial "desktop| notice: Notepad cannot be opened: 12 windows are open already; close one first." 10
+sleep 500
+shot p2-thirteenth-window
+# Each of the two new command prompts is a program of its own. Alt+Tab
+# goes to the window that was in front before this one.
+key alt-tab
+wait-serial "desktop| focus 11" 10
+line "echo from the third prompt > /tmp/third.txt"
+wait-serial "shell? /> " 10
+line "shutdown"
+wait-serial "Stopped notepad (window 12)" 60
+wait-log "Stopped command prompt (window 10)" 60
+wait-log "Stopped program manager (12 programs were started since boot)" 60
+wait-log "Stopped window manager (12 windows were opened since boot)" 60
+wait-log "Stopped desktop" 60
+wait-exit 60
+host-file "/tmp/third.txt" "from the third prompt"

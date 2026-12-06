@@ -72,6 +72,12 @@ pub(crate) const COMMANDS: &[Command] = &[
         run: echo,
     },
     Command {
+        name: "notepad",
+        arguments: "[file]",
+        summary: "open Notepad, with a file if one is named",
+        run: notepad,
+    },
+    Command {
         name: "clear",
         arguments: "",
         summary: "clear the window",
@@ -162,7 +168,8 @@ fn help(_: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Outcome
     }
     output.text(
         "\n\"command > file\" writes the output to a file, \"command >> file\" appends it.\n\
-         Ctrl+C stops a running command. Page Up and Page Down scroll the window.\n",
+         Ctrl+C stops a running command. Page Up and Page Down scroll the window.\n\
+         Text marked with the mouse is copied with Ctrl+C and pasted with Ctrl+V.\n",
     );
     Outcome::Continue
 }
@@ -419,6 +426,41 @@ fn echo(_: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Outcome
     let mut line = arguments.join(" ");
     line.push('\n');
     output.text(&line);
+    Outcome::Continue
+}
+
+fn notepad(shell: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Outcome {
+    let path = match arguments {
+        [] => None,
+        [file] => {
+            let resolved = shell.resolve(file).and_then(|path| match stored_path(output.env(), &path) {
+                Ok((_, true)) => Err(FsError::IsAFolder),
+                Ok((stored, false)) => Ok(stored),
+                // A file that is not there yet: Notepad starts it, in a
+                // folder that has to be there.
+                Err(FsError::NotFound) => match stored_path(output.env(), path::parent(&path)) {
+                    Ok((folder, true)) => Ok(path::join(&folder, path::file_name(&path).unwrap_or_default())),
+                    Ok((_, false)) => Err(FsError::NotAFolder),
+                    Err(error) => Err(error),
+                },
+                Err(error) => Err(error),
+            });
+            match resolved {
+                Ok(path) => Some(path),
+                Err(error) => {
+                    output.error(file, error);
+                    return Outcome::Continue;
+                }
+            }
+        }
+        [_, extra, ..] => {
+            output.usage_error(format_args!("unexpected argument \"{extra}\""));
+            return Outcome::Continue;
+        }
+    };
+    if let Err(reason) = output.env().open_notepad(path.as_deref()) {
+        output.error("Notepad", reason);
+    }
     Outcome::Continue
 }
 

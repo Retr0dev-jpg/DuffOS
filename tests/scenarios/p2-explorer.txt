@@ -1,0 +1,214 @@
+# Phase 2: the File Explorer. Folders are opened by double click, the list
+# is put in order by the headings of its columns and searched by typing;
+# files are made, opened in Notepad, renamed, copied, moved and deleted; a
+# picture gets the message that it cannot be opened yet; the list follows
+# what the Command Prompt does to the folder. At the end the disk image is
+# looked at from the outside.
+option features test-mirror
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 2 items" 10
+wait-log "explorer| shows: Documents, Pictures" 10
+sleep 300
+shot p2-ex-01-home
+
+# A click on the empty part of the list brings the window to the front.
+mouse-to 425 357
+mouse-click
+wait-serial "desktop| focus 1" 10
+sleep 800
+# A double click opens a folder.
+mouse-to 325 142
+mouse-double-click
+wait-serial "explorer| /Home/Documents: 2 items" 10
+wait-log "explorer| title: Documents - File Explorer" 10
+wait-log "explorer| shows: Shopping list.txt, Welcome.txt" 10
+sleep 800
+shot p2-ex-02-documents
+
+# The headings of the columns put the list in order.
+mouse-to 541 115
+mouse-click
+wait-serial "by Size up" 10
+sleep 800
+mouse-click
+wait-serial "by Size down" 10
+sleep 800
+mouse-to 658 115
+mouse-click
+wait-serial "by Date modified up" 10
+sleep 800
+mouse-to 225 115
+mouse-click
+wait-serial "by Name up" 10
+sleep 800
+
+# Typing looks for a name.
+type "shop"
+wait-serial "explorer| /Home/Documents: 1 of 2 items" 10
+wait-log "explorer| shows: Shopping list.txt" 10
+sleep 300
+shot p2-ex-03-search
+key esc
+wait-serial "explorer| /Home/Documents: 2 items" 10
+
+# The menu of the right button on the empty part: a new text file.
+mouse-to 425 357
+mouse-right-click
+wait-serial "desktop| menu at" 10
+sleep 300
+shot p2-ex-04-folder-menu
+key down
+key down
+key ret
+wait-serial "dialog| New text file" 10
+sleep 300
+shot p2-ex-05-new-file
+type "notes"
+key ret
+wait-serial "explorer| made /Home/Documents/notes.txt" 10
+wait-serial "selected notes.txt" 10
+
+# Enter opens it in Notepad; what is saved there shows here.
+key ret
+wait-serial "notepad| opened /Home/Documents/notes.txt" 10
+sleep 500
+type "hello from notepad"
+key ctrl-s
+wait-serial "notepad| saved /Home/Documents/notes.txt (18 bytes)" 10
+key alt-f4
+sleep 1000
+shot p2-ex-06-after-notepad
+
+# Rename with F2: the name without its ending is selected.
+mouse-to 325 142
+mouse-click
+wait-serial "selected notes.txt" 10
+sleep 300
+key f2
+wait-serial "dialog| Rename" 10
+sleep 300
+shot p2-ex-07-rename
+type "ideas"
+key ret
+wait-serial "explorer| renamed /Home/Documents/notes.txt to /Home/Documents/ideas.txt" 10
+wait-serial "selected ideas.txt" 10
+
+# Copy and paste in the same folder: a copy with a name of its own.
+key ctrl-c
+wait-serial "clipboard| copied /Home/Documents/ideas.txt" 10
+key ctrl-v
+wait-serial "explorer| pasted ideas - copy.txt into /Home/Documents" 10
+wait-serial "selected ideas - copy.txt" 10
+
+# Cut it, and paste it into Pictures.
+key ctrl-x
+wait-serial "clipboard| cut /Home/Documents/ideas - copy.txt" 10
+sleep 300
+shot p2-ex-08-cut
+mouse-to 103 188
+mouse-click
+wait-serial "explorer| /Home/Pictures: 1 item" 10
+key ctrl-v
+wait-serial "explorer| pasted ideas - copy.txt into /Home/Pictures" 10
+wait-serial "explorer| /Home/Pictures: 2 items" 10
+sleep 300
+shot p2-ex-09-pictures
+
+# A picture cannot be opened yet, and the window says so.
+sleep 500
+mouse-to 325 168
+mouse-double-click
+wait-serial "explorer| cannot open /Home/Pictures/Sunrise.bmp" 10
+wait-serial "dialog| This file cannot be opened yet" 10
+sleep 300
+shot p2-ex-10-cannot-open
+key ret
+wait-serial "dialog| answer: OK" 10
+
+# Properties of the picture.
+key alt-ret
+wait-serial "dialog| Properties: Name: Sunrise.bmp Kind: Picture Location: Computer > Home > Pictures Size: 57 KB (57,654 bytes)" 10
+sleep 300
+shot p2-ex-11-properties
+key ret
+wait-serial "dialog| answer: OK" 10
+
+# Delete asks first.
+key up
+wait-serial "selected ideas - copy.txt" 10
+key delete
+wait-serial "dialog| Delete this file?" 10
+sleep 300
+shot p2-ex-12-delete
+key ret
+wait-serial "explorer| deleted /Home/Pictures/ideas - copy.txt" 10
+wait-serial "explorer| /Home/Pictures: 1 item" 10
+
+# The "New" button: a folder.
+mouse-to 472 79
+mouse-click
+wait-serial "desktop| menu at" 10
+sleep 300
+shot p2-ex-13-new-menu
+key down
+key ret
+wait-serial "dialog| New folder" 10
+type "Holidays"
+key ret
+wait-serial "explorer| made /Home/Pictures/Holidays" 10
+wait-serial "selected Holidays" 10
+
+# What the command prompt does shows here by itself.
+mouse-to 1100 600
+mouse-click
+wait-serial "desktop| focus 2" 10
+line "mkdir /Home/Pictures/FromPrompt"
+wait-serial "explorer| shows: FromPrompt, Holidays, Sunrise.bmp" 10
+line "echo x > /Home/Pictures/Holidays/inside.txt"
+sleep 800
+shot p2-ex-14-live
+
+# Back, up, and the disk as a whole.
+mouse-to 47 79
+mouse-click
+wait-serial "desktop| focus 1" 10
+sleep 800
+mouse-click
+wait-serial "explorer| /Home/Documents: 3 items" 10
+sleep 800
+mouse-to 79 79
+mouse-click
+wait-serial "explorer| /Home: 2 items, selected Documents" 10
+key backspace
+wait-serial "explorer| /: " 10
+wait-log "explorer| title: Computer - File Explorer" 10
+key esc
+key alt-ret
+wait-serial "dialog| Properties: Name: Computer Kind: Disk Contains: " 10
+sleep 300
+shot p2-ex-15-computer
+key ret
+
+# A folder with what is in it: deleted after a question.
+mouse-to 103 188
+mouse-click
+wait-serial "explorer| /Home/Pictures: 3 items" 10
+key down
+key down
+wait-serial "selected Holidays" 10
+key delete
+wait-serial "dialog| Delete this folder?: Do you want to delete the folder Holidays and everything in it (1 file)?" 10
+key ret
+wait-serial "explorer| deleted /Home/Pictures/Holidays" 10
+sleep 300
+shot p2-ex-16-end
+
+mouse-to 1100 600
+mouse-click
+wait-serial "desktop| focus 2" 10
+line "shutdown"
+wait-exit 60
+host-file "/Home/Documents/ideas.txt" "hello from notepad"
+host-missing "/Home/Documents/notes.txt"
+host-missing "/Home/Pictures/Holidays"
+host-missing "/Home/Pictures/ideas - copy.txt"

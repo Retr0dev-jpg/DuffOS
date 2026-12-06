@@ -1,0 +1,1378 @@
+//! xHCI driver: the USB host controller of current PCs.
+//!
+//! The driver does what DuffOS needs to talk to keyboards, mice and disks,
+//! and no more:
+//!
+//! * The controller is taken from the firmware, stopped, reset and set up
+//!   from nothing, with memory of the driver.
+//! * No interrupts are used. The controller writes what happens to its
+//!   event ring, and the driver looks at that ring a hundred times a second
+//!   from the system tick, and as often as it can while it waits for a
+//!   transfer or a command of its own to finish.
+//! * One command at a time, and one transfer at a time per endpoint. A
+//!   control or bulk transfer is started and waited for; an interrupt
+//!   endpoint that carries the reports of a keyboard or mouse is asked
+//!   again as soon as it has delivered one.
+//! * Only devices on the ports of the controller itself are reached. There
+//!   is no support for hubs, and none for isochronous endpoints or streams.
+//!
+//! Everything the controller and the driver share lies in [`DmaBuffer`]s,
+//! and the registers are reached through [`MmioRegion`]s, so the only
+//! unsafe step is mapping the register block. The layouts of registers and
+//! structures come from `duffos_kcore::xhci` and follow the xHCI
+//! specification, revision 1.2. Nothing here is specific to one controller
+//! model.
+
+use alloc::vec::Vec;
+use core::fmt;
+
+use duffos_kcore::pci::{Bar, COMMAND_BUS_MASTER, COMMAND_INTERRUPT_DISABLE, COMMAND_MEMORY};
+use duffos_kcore::usb::Setup;
+use duffos_kcore::xhci::{
+    self as layout, BcdVersion, CAPABILITY_WORDS, CONTEXT_WORDS, CONTROL_ENDPOINT, Capabilities, Consumer,
+    EndpointKind, EndpointSetup, Event, PortStatus, Producer, Protocol, TRB_BYTES, Trb, completion, endpoint_state,
+    extended,
+};
+
+use crate::arch::cpu;
+use crate::drivers::pci;
+use crate::mm::dma::DmaBuffer;
+use crate::mm::mmio::MmioRegion;
+use crate::mm::paging::MapError;
+use crate::sync::Mutex;
+use crate::time::{self, Deadline};
+
+// --- Operational registers ----------------------------------------------------
+
+const OP_USBCMD: usize = 0x00;
+const OP_USBSTS: usize = 0x04;
+const OP_PAGESIZE: usize = 0x08;
+const OP_CRCR: usize = 0x18;
+const OP_DCBAAP: usize = 0x30;
+const OP_CONFIG: usize = 0x38;
+/// Offset of the first port's registers, and the size of each port's block.
+const OP_PORTS: usize = 0x400;
+const PORT_BYTES: usize = 0x10;
+
+/// USBCMD: the controller works on its rings.
+const CMD_RUN: u32 = 1 << 0;
+/// USBCMD: reset the controller.
+const CMD_RESET: u32 = 1 << 1;
+/// USBCMD: the controller may raise interrupts.
+const CMD_INTERRUPTS: u32 = 1 << 2;
+/// USBSTS: the controller has stopped.
+const STS_HALTED: u32 = 1 << 0;
+/// USBSTS: a serious error on the side of the computer.
+const STS_HOST_ERROR: u32 = 1 << 2;
+/// USBSTS: the controller is not ready to have its registers written.
+const STS_NOT_READY: u32 = 1 << 11;
+/// USBSTS: a serious error inside the controller.
+const STS_CONTROLLER_ERROR: u32 = 1 << 12;
+/// CONFIG: the field that holds the number of device slots in use.
+const CONFIG_SLOTS: u32 = 0xFF;
+
+// --- Runtime registers of interrupter 0 ----------------------------------------
+
+const RT_IMAN: usize = 0x20;
+const RT_ERSTSZ: usize = 0x28;
+const RT_ERSTBA: usize = 0x30;
+const RT_ERDP: usize = 0x38;
+const RUNTIME_BYTES: usize = 0x40;
+
+/// IMAN: an interrupt is pending; cleared by writing a one.
+const IMAN_PENDING: u32 = 1 << 0;
+/// ERDP: the driver is busy with the event ring; cleared by writing a one.
+const ERDP_BUSY: u64 = 1 << 3;
+
+// --- Sizes and times ------------------------------------------------------------
+
+/// The driver maps no more of a register block than this.
+const MAX_REGISTER_BYTES: u64 = 1 << 20;
+/// Most device slots the driver switches on. Every device on a port of
+/// the controller takes one.
+const MAX_SLOTS: u8 = 64;
+/// TRBs in the command ring and in each transfer ring: one page.
+const RING_TRBS: usize = 256;
+/// TRBs in the event ring: one page.
+const EVENT_TRBS: usize = 256;
+/// Most events looked at in one go, so that a controller that floods the
+/// ring cannot keep the system busy with interrupts masked.
+const EVENTS_PER_PASS: usize = 64;
+/// Size of the buffer for the data of control transfers.
+const CONTROL_DATA_BYTES: usize = 4096;
+/// Longest report an interrupt endpoint is asked for.
+pub const MAX_REPORT_BYTES: usize = 64;
+/// The page size the driver works with, and its bit in the PAGESIZE register.
+const PAGE_BYTES: usize = 4096;
+const PAGESIZE_4K: u32 = 1 << 0;
+
+const HALT_TIMEOUT_MS: u64 = 1_000;
+const RESET_TIMEOUT_MS: u64 = 5_000;
+const HANDOFF_TIMEOUT_MS: u64 = 1_000;
+const COMMAND_TIMEOUT_MS: u64 = 5_000;
+/// The time the USB specification gives a device for a control request.
+const CONTROL_TIMEOUT_MS: u64 = 5_000;
+
+/// Waits until `done` returns true, for at most `timeout_ms`.
+fn wait_until(timeout_ms: u64, mut done: impl FnMut() -> bool) -> bool {
+    let deadline = Deadline::after_ms(timeout_ms);
+    loop {
+        if done() {
+            return true;
+        }
+        if deadline.expired() {
+            return done();
+        }
+        cpu::pause();
+    }
+}
+
+/// Writes a 64-bit register: the lower half first, as the controller
+/// expects it.
+fn write64(regs: &MmioRegion, offset: usize, value: u64) {
+    regs.write32(offset, value as u32);
+    regs.write32(offset + 4, (value >> 32) as u32);
+}
+
+/// Why a controller could not be used.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum XhciError {
+    /// BAR 0, which locates the registers, is missing or not a memory BAR.
+    NoRegisterBlock,
+    Map(MapError),
+    /// The capability registers describe something the block cannot hold.
+    BadLayout(&'static str),
+    /// The controller cannot work with pages of 4 KiB.
+    PageSize(u32),
+    /// The controller did not stop when it was told to.
+    DoesNotStop,
+    /// The controller did not come out of its reset.
+    ResetTimeout,
+    OutOfMemory,
+    /// The controller did not start to run.
+    DoesNotStart,
+}
+
+impl fmt::Display for XhciError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            XhciError::NoRegisterBlock => f.write_str("BAR 0 does not describe a register block"),
+            XhciError::Map(error) => write!(f, "cannot map the registers: {error}"),
+            XhciError::BadLayout(what) => write!(f, "its capability registers make no sense ({what})"),
+            XhciError::PageSize(sizes) => write!(f, "it does not work with 4 KiB pages (page size register {sizes:#x})"),
+            XhciError::DoesNotStop => f.write_str("it did not stop"),
+            XhciError::ResetTimeout => f.write_str("it did not finish its reset"),
+            XhciError::OutOfMemory => f.write_str("no memory below 4 GiB for its structures"),
+            XhciError::DoesNotStart => f.write_str("it did not start to run"),
+        }
+    }
+}
+
+/// Why a command or a transfer did not do what it was meant to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UsbError {
+    /// The device is no longer connected.
+    Removed,
+    /// The device refused the request.
+    Stall,
+    /// The transfer failed; the completion code of the controller says how.
+    Transfer(u8),
+    /// The device did not answer in time.
+    Timeout,
+    /// The controller refused a command; its completion code says why.
+    Command(u8),
+    /// The controller has stopped working, or was stopped.
+    Controller,
+    OutOfMemory,
+    /// The endpoint could not be put back into use after a failed transfer.
+    Endpoint,
+    /// The device has no such endpoint, or the endpoint is busy.
+    Misuse,
+}
+
+impl fmt::Display for UsbError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            UsbError::Removed => f.write_str("device is no longer connected"),
+            UsbError::Stall => f.write_str("device refused the request (stall)"),
+            UsbError::Transfer(code) => write!(f, "transfer failed ({})", completion::name(*code)),
+            UsbError::Timeout => f.write_str("device did not answer in time"),
+            UsbError::Command(code) => write!(f, "controller refused the command ({})", completion::name(*code)),
+            UsbError::Controller => f.write_str("host controller does not work any more"),
+            UsbError::OutOfMemory => f.write_str("no memory below 4 GiB for its buffers"),
+            UsbError::Endpoint => f.write_str("endpoint could not be put back into use after a failed transfer"),
+            UsbError::Misuse => f.write_str("request does not fit the device"),
+        }
+    }
+}
+
+/// How the controller came from the firmware.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Handoff {
+    /// The firmware did not own the controller.
+    NotOwned,
+    /// The firmware owned it and let go when asked.
+    Released,
+    /// The firmware owned it and did not answer; it was taken anyway.
+    Taken,
+}
+
+/// What [`init`] found out about a controller.
+#[derive(Debug, Clone, Copy)]
+pub struct HostInfo {
+    pub version: BcdVersion,
+    pub ports: u8,
+    /// Device slots the controller has, and how many of them are in use.
+    pub slots: u8,
+    pub slots_enabled: u8,
+    pub wide_addresses: bool,
+    pub context_bytes: usize,
+    /// Pages of memory the controller asked for, for its own use.
+    pub scratchpad_pages: usize,
+    pub handoff: Handoff,
+}
+
+/// Names a device: the controller, its slot there, and a number that tells
+/// the device apart from one that had the same slot before.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DeviceId {
+    pub host: u8,
+    slot: u8,
+    serial: u32,
+}
+
+/// A ring the driver writes and the controller reads: the command ring or
+/// the transfer ring of an endpoint.
+struct Ring {
+    memory: DmaBuffer,
+    producer: Producer,
+}
+
+impl Ring {
+    fn new() -> Option<Self> {
+        let mut ring = Self {
+            memory: DmaBuffer::new(RING_TRBS * TRB_BYTES)?,
+            producer: Producer::new(RING_TRBS),
+        };
+        ring.write_link(false);
+        Some(ring)
+    }
+
+    /// Address of the first TRB.
+    fn base(&self) -> u64 {
+        self.memory.phys()
+    }
+
+    fn write_link(&mut self, cycle: bool) {
+        let link = Trb::link(self.base()).with_cycle(cycle);
+        self.memory.write(self.producer.link_index() * TRB_BYTES, &link.to_bytes());
+    }
+
+    /// Appends a TRB and returns its address. The controller looks at it
+    /// when the doorbell of the ring is rung.
+    fn push(&mut self, trb: Trb) -> u64 {
+        let place = self.producer.place();
+        if let Some(cycle) = place.link_cycle {
+            self.write_link(cycle);
+        }
+        self.memory.write(place.index * TRB_BYTES, &trb.with_cycle(place.cycle).to_bytes());
+        self.base() + (place.index * TRB_BYTES) as u64
+    }
+
+    /// Empties the ring. The controller has to be told to start again at
+    /// its first TRB.
+    fn reset(&mut self) {
+        self.memory.clear(0, RING_TRBS * TRB_BYTES);
+        self.producer = Producer::new(RING_TRBS);
+        self.write_link(false);
+    }
+}
+
+/// The ring the controller writes and the driver reads.
+struct EventRing {
+    memory: DmaBuffer,
+    /// The table that tells the controller where the ring is.
+    table: DmaBuffer,
+    consumer: Consumer,
+}
+
+impl EventRing {
+    fn new() -> Option<Self> {
+        let memory = DmaBuffer::new(EVENT_TRBS * TRB_BYTES)?;
+        let mut table = DmaBuffer::new(16)?;
+        let mut entry = [0u8; 16];
+        entry[0..8].copy_from_slice(&memory.phys().to_le_bytes());
+        entry[8..12].copy_from_slice(&(EVENT_TRBS as u32).to_le_bytes());
+        table.write(0, &entry);
+        Some(Self {
+            memory,
+            table,
+            consumer: Consumer::new(EVENT_TRBS),
+        })
+    }
+}
+
+/// A transfer the controller is working on.
+struct Transfer {
+    /// The addresses of its TRBs; the last one ends the transfer.
+    trbs: [u64; 3],
+    count: usize,
+    /// Bytes of data the transfer was to move.
+    data_bytes: u32,
+    /// Bytes the data stage of a control transfer has moved.
+    transferred: u32,
+}
+
+/// The buffer of an interrupt endpoint whose reports are passed on as they
+/// come in.
+struct ReportBuffer {
+    memory: DmaBuffer,
+    length: usize,
+    /// Whether reports are wanted at the moment.
+    listening: bool,
+    /// The completion code of a transfer that failed, until the endpoint
+    /// is put back into use.
+    failed: Option<u8>,
+}
+
+/// An endpoint of a device.
+struct Endpoint {
+    /// Its index in the device context.
+    index: u8,
+    ring: Ring,
+    transfer: Option<Transfer>,
+    /// How the last transfer ended, until the task that started it asks.
+    outcome: Option<Result<usize, UsbError>>,
+    report: Option<ReportBuffer>,
+    /// Set when the endpoint could not be stopped after a failure: the
+    /// controller may still be using its ring and the buffer of its last
+    /// transfer.
+    broken: bool,
+}
+
+impl Endpoint {
+    fn new(index: u8, report_bytes: usize) -> Option<Self> {
+        let report = match report_bytes {
+            0 => None,
+            bytes => Some(ReportBuffer {
+                memory: DmaBuffer::new(bytes)?,
+                length: bytes.min(MAX_REPORT_BYTES),
+                listening: false,
+                failed: None,
+            }),
+        };
+        Some(Self {
+            index,
+            ring: Ring::new()?,
+            transfer: None,
+            outcome: None,
+            report,
+            broken: false,
+        })
+    }
+
+    /// Queues a transfer of one TRB to or from the memory at `buffer`.
+    fn queue_normal(&mut self, buffer: u64, length: u32) {
+        let pointer = self.ring.push(Trb::normal(buffer, length));
+        self.transfer = Some(Transfer {
+            trbs: [pointer, 0, 0],
+            count: 1,
+            data_bytes: length,
+            transferred: 0,
+        });
+    }
+
+    /// Asks an interrupt endpoint for its next report.
+    fn queue_report(&mut self) -> bool {
+        let Some((buffer, length)) = self.report.as_ref().map(|report| (report.memory.phys(), report.length)) else {
+            return false;
+        };
+        self.queue_normal(buffer, length as u32);
+        true
+    }
+
+    fn abandon(&mut self) {
+        self.ring.memory.abandon();
+        if let Some(report) = self.report.as_mut() {
+            report.memory.abandon();
+        }
+    }
+}
+
+/// What the driver keeps about a device slot.
+struct Slot {
+    serial: u32,
+    port: u8,
+    /// The speed of the device, as its port numbers it.
+    speed_id: u8,
+    context_bytes: usize,
+    /// The device context, which the controller writes.
+    output: DmaBuffer,
+    /// The input context, which carries the parameters of commands.
+    input: DmaBuffer,
+    /// Data stage of control transfers.
+    control_data: DmaBuffer,
+    endpoints: Vec<Endpoint>,
+    /// Highest endpoint index the controller knows of.
+    highest_endpoint: u8,
+    /// Set as soon as the device is known to be gone, or is being let go.
+    removed: bool,
+}
+
+impl Slot {
+    fn endpoint(&mut self, index: u8) -> Result<&mut Endpoint, UsbError> {
+        if self.removed {
+            return Err(UsbError::Removed);
+        }
+        self.endpoints.iter_mut().find(|endpoint| endpoint.index == index).ok_or(UsbError::Misuse)
+    }
+
+    fn write_input(&mut self, offset: usize, words: &[u32; CONTEXT_WORDS]) {
+        self.input.write(offset, &layout::context_bytes(words));
+    }
+
+    /// Starts an input context that drops and adds the given contexts (a
+    /// bit per context, bit 0 for the slot). The slot context is filled in.
+    fn prepare_input(&mut self, drop: u32, add: u32, highest_endpoint: u8) {
+        self.input.clear(0, layout::input_context_bytes(self.context_bytes));
+        self.write_input(0, &layout::input_control(drop, add));
+        let slot = layout::slot_context(self.speed_id, highest_endpoint, self.port);
+        self.write_input(layout::input_slot_offset(self.context_bytes), &slot);
+    }
+
+    fn write_input_endpoint(&mut self, index: u8, setup: &EndpointSetup) {
+        let offset = layout::input_endpoint_offset(self.context_bytes, index);
+        self.write_input(offset, &layout::endpoint_context(setup));
+    }
+
+    /// The state of an endpoint as the controller sees it.
+    fn endpoint_state(&mut self, index: u8) -> u8 {
+        let mut word = [0u8; 4];
+        self.output.read(layout::device_endpoint_offset(self.context_bytes, index), &mut word);
+        endpoint_state(u32::from_le_bytes(word))
+    }
+
+    /// Keeps all memory of the slot out of circulation: the controller may
+    /// still use it.
+    fn abandon(&mut self) {
+        self.output.abandon();
+        self.input.abandon();
+        self.control_data.abandon();
+        for endpoint in &mut self.endpoints {
+            endpoint.abandon();
+        }
+    }
+}
+
+/// An endpoint to add to a device, besides its control endpoint.
+#[derive(Debug, Clone, Copy)]
+pub struct EndpointSpec {
+    /// The address of the endpoint, as its descriptor gives it.
+    pub address: u8,
+    pub kind: EndpointKind,
+    pub max_packet: u16,
+    pub max_burst: u8,
+    /// For an interrupt endpoint: the polling period, as
+    /// `duffos_kcore::xhci::interrupt_interval` gives it.
+    pub interval: u8,
+    /// For an interrupt endpoint whose reports are to be passed on: the
+    /// size of a report. Zero for other endpoints.
+    pub report_bytes: usize,
+}
+
+impl EndpointSpec {
+    /// The index of the endpoint in the device context, which is also how
+    /// the driver names it.
+    pub fn index(&self) -> u8 {
+        layout::endpoint_index(self.address, self.address & 0x80 != 0)
+    }
+}
+
+/// A running controller.
+pub struct Host {
+    index: u8,
+    location: pci::Location,
+    capabilities: Capabilities,
+    operational: MmioRegion,
+    runtime: MmioRegion,
+    doorbells: MmioRegion,
+    protocols: Vec<Protocol>,
+    slots_enabled: u8,
+    /// The table through which the controller finds the device contexts.
+    device_contexts: DmaBuffer,
+    /// Memory the controller asked for: the list of its pages, and the pages.
+    scratchpad: Option<(DmaBuffer, DmaBuffer)>,
+    commands: Ring,
+    events: EventRing,
+    /// The last command that finished: its address, completion code and slot.
+    command_done: Option<(u64, u8, u8)>,
+    /// The slots in use, by slot number.
+    slots: Vec<Option<Slot>>,
+    next_serial: u32,
+    /// Set when the controller reported a fatal error or stopped answering.
+    failed: bool,
+    /// Set when the driver has stopped the controller.
+    stopped: bool,
+}
+
+/// Follows the list of extended capabilities: takes the controller from
+/// the firmware and collects which ports speak which version of USB.
+fn read_extended_capabilities(regs: &MmioRegion, first: usize) -> (Handoff, Vec<Protocol>) {
+    let mut handoff = Handoff::NotOwned;
+    let mut protocols = Vec::new();
+    let mut offset = first;
+    // The list ends with a zero link; the count guards against a loop.
+    for _ in 0..256 {
+        if offset == 0 || regs.subregion(offset, 16).is_none() {
+            break;
+        }
+        let (id, next) = layout::extended_capability(regs.read32(offset));
+        match id {
+            extended::LEGACY_SUPPORT => handoff = take_from_firmware(regs, offset),
+            extended::SUPPORTED_PROTOCOL => {
+                let words = [regs.read32(offset), regs.read32(offset + 4), regs.read32(offset + 8), regs.read32(offset + 12)];
+                protocols.extend(Protocol::parse(&words));
+            }
+            _ => {}
+        }
+        if next == 0 {
+            break;
+        }
+        offset += next;
+    }
+    (handoff, protocols)
+}
+
+/// Asks the firmware to let go of the controller and to stop taking its
+/// interrupts for itself (xHCI 1.2, section 4.22.1).
+fn take_from_firmware(regs: &MmioRegion, offset: usize) -> Handoff {
+    let mut handoff = Handoff::NotOwned;
+    if regs.read32(offset) & layout::LEGACY_FIRMWARE_OWNED != 0 {
+        regs.write32(offset, regs.read32(offset) | layout::LEGACY_OS_OWNED);
+        handoff = if wait_until(HANDOFF_TIMEOUT_MS, || regs.read32(offset) & layout::LEGACY_FIRMWARE_OWNED == 0) {
+            Handoff::Released
+        } else {
+            // Firmware that does not answer is taken at its word no longer.
+            regs.write32(offset, (regs.read32(offset) | layout::LEGACY_OS_OWNED) & !layout::LEGACY_FIRMWARE_OWNED);
+            Handoff::Taken
+        };
+    }
+    regs.write32(offset + 4, layout::legacy_control_quiet(regs.read32(offset + 4)));
+    handoff
+}
+
+/// Takes over an xHCI controller: resets it, gives it its memory and
+/// starts it. `index` is the number the driver knows the controller by.
+pub fn init(device: &pci::Device, index: u8) -> Result<(Host, HostInfo), XhciError> {
+    let Some(Bar::Memory { address, size, .. }) = device.bar(0) else {
+        return Err(XhciError::NoRegisterBlock);
+    };
+    // The device must answer at its registers and may transfer data by
+    // itself. The driver polls, so the interrupt line stays quiet.
+    device.update_command(COMMAND_MEMORY | COMMAND_BUS_MASTER | COMMAND_INTERRUPT_DISABLE, 0);
+    let mapped = size.min(MAX_REGISTER_BYTES) as usize;
+    if mapped < CAPABILITY_WORDS * 4 {
+        return Err(XhciError::BadLayout("register block too small"));
+    }
+    // SAFETY: BAR 0 of an xHCI controller locates its register block, and
+    // this driver is the only code that touches it.
+    let regs = unsafe { MmioRegion::map(address, mapped) }.map_err(XhciError::Map)?;
+
+    let mut words = [0u32; CAPABILITY_WORDS];
+    for (index, word) in words.iter_mut().enumerate() {
+        *word = regs.read32(index * 4);
+    }
+    let capabilities = Capabilities::parse(&words);
+    if capabilities.max_ports == 0 || capabilities.max_slots == 0 {
+        return Err(XhciError::BadLayout("no ports or no device slots"));
+    }
+    if !capabilities.operational_offset.is_multiple_of(4) || capabilities.operational_offset < CAPABILITY_WORDS * 4 {
+        return Err(XhciError::BadLayout("offset of the operational registers"));
+    }
+    let slots_enabled = capabilities.max_slots.min(MAX_SLOTS);
+    let operational = regs
+        .subregion(capabilities.operational_offset, OP_PORTS + capabilities.max_ports as usize * PORT_BYTES)
+        .ok_or(XhciError::BadLayout("operational registers outside of the register block"))?;
+    let runtime = regs
+        .subregion(capabilities.runtime_offset, RUNTIME_BYTES)
+        .ok_or(XhciError::BadLayout("runtime registers outside of the register block"))?;
+    let doorbells = regs
+        .subregion(capabilities.doorbell_offset, (slots_enabled as usize + 1) * 4)
+        .ok_or(XhciError::BadLayout("doorbell registers outside of the register block"))?;
+
+    let (handoff, protocols) = read_extended_capabilities(&regs, capabilities.extended_offset);
+
+    // Stop and reset: whatever the firmware set up is gone afterwards.
+    operational.write32(OP_USBCMD, operational.read32(OP_USBCMD) & !(CMD_RUN | CMD_INTERRUPTS));
+    if !wait_until(HALT_TIMEOUT_MS, || operational.read32(OP_USBSTS) & STS_HALTED != 0) {
+        return Err(XhciError::DoesNotStop);
+    }
+    operational.write32(OP_USBCMD, CMD_RESET);
+    // Some controllers do not answer at their registers right after this.
+    time::delay_us(1_000);
+    let reset_done =
+        || operational.read32(OP_USBCMD) & CMD_RESET == 0 && operational.read32(OP_USBSTS) & STS_NOT_READY == 0;
+    if !wait_until(RESET_TIMEOUT_MS, reset_done) {
+        return Err(XhciError::ResetTimeout);
+    }
+    let page_sizes = operational.read32(OP_PAGESIZE);
+    if page_sizes & PAGESIZE_4K == 0 {
+        return Err(XhciError::PageSize(page_sizes));
+    }
+
+    // The memory the controller works with.
+    let mut device_contexts = DmaBuffer::new((slots_enabled as usize + 1) * 8).ok_or(XhciError::OutOfMemory)?;
+    let scratchpad_pages = capabilities.scratchpad_buffers;
+    let scratchpad = if scratchpad_pages == 0 {
+        None
+    } else {
+        let mut list = DmaBuffer::new(scratchpad_pages * 8).ok_or(XhciError::OutOfMemory)?;
+        let pages = DmaBuffer::new(scratchpad_pages * PAGE_BYTES).ok_or(XhciError::OutOfMemory)?;
+        for page in 0..scratchpad_pages {
+            list.write(page * 8, &(pages.phys() + (page * PAGE_BYTES) as u64).to_le_bytes());
+        }
+        // The first entry of the device context table points to the list.
+        device_contexts.write(0, &list.phys().to_le_bytes());
+        Some((list, pages))
+    };
+    let commands = Ring::new().ok_or(XhciError::OutOfMemory)?;
+    let events = EventRing::new().ok_or(XhciError::OutOfMemory)?;
+
+    operational.write32(OP_CONFIG, (operational.read32(OP_CONFIG) & !CONFIG_SLOTS) | slots_enabled as u32);
+    write64(&operational, OP_DCBAAP, device_contexts.phys());
+    // Bit 0: the cycle bit the ring starts with.
+    write64(&operational, OP_CRCR, commands.base() | 1);
+    runtime.write32(RT_ERSTSZ, 1);
+    write64(&runtime, RT_ERDP, events.memory.phys());
+    write64(&runtime, RT_ERSTBA, events.table.phys());
+    // No interrupts: the enable bit stays clear, a pending one is cleared.
+    runtime.write32(RT_IMAN, IMAN_PENDING);
+
+    let mut host = Host {
+        index,
+        location: device.location,
+        capabilities,
+        operational,
+        runtime,
+        doorbells,
+        protocols,
+        slots_enabled,
+        device_contexts,
+        scratchpad,
+        commands,
+        events,
+        command_done: None,
+        slots: (0..=slots_enabled).map(|_| None).collect(),
+        next_serial: 1,
+        failed: false,
+        stopped: false,
+    };
+    host.operational.write32(OP_USBCMD, CMD_RUN);
+    if !wait_until(HALT_TIMEOUT_MS, || host.operational.read32(OP_USBSTS) & STS_HALTED == 0) {
+        // The memory stays with a controller that is in an unknown state.
+        host.abandon_memory();
+        return Err(XhciError::DoesNotStart);
+    }
+    // A port without power sees no device.
+    for port in 1..=host.port_count() {
+        let status = host.port_status(port);
+        if !status.powered() {
+            host.port_write(port, PortStatus::POWER);
+        }
+    }
+    let info = HostInfo {
+        version: capabilities.version,
+        ports: capabilities.max_ports,
+        slots: capabilities.max_slots,
+        slots_enabled,
+        wide_addresses: capabilities.wide_addresses,
+        context_bytes: capabilities.context_bytes,
+        scratchpad_pages,
+        handoff,
+    };
+    Ok((host, info))
+}
+
+impl Host {
+    /// Where the controller is on the PCI bus.
+    pub fn location(&self) -> pci::Location {
+        self.location
+    }
+
+    /// Number of ports; they are numbered from 1.
+    pub fn port_count(&self) -> u8 {
+        self.capabilities.max_ports
+    }
+
+    /// Whether the controller can be worked with.
+    pub fn usable(&self) -> bool {
+        !self.failed && !self.stopped
+    }
+
+    /// Whether the controller broke down while it was in use.
+    pub fn failed(&self) -> bool {
+        self.failed
+    }
+
+    fn port_offset(&self, port: u8) -> usize {
+        assert!(port >= 1 && port <= self.port_count(), "USB port {port} does not exist");
+        OP_PORTS + (port as usize - 1) * PORT_BYTES
+    }
+
+    /// The status register of a port.
+    pub fn port_status(&self, port: u8) -> PortStatus {
+        PortStatus(self.operational.read32(self.port_offset(port)))
+    }
+
+    /// Sets bits of the status register of a port: a request, or change
+    /// bits to acknowledge. Everything else stays as it is.
+    pub fn port_write(&self, port: u8, bits: u32) {
+        let offset = self.port_offset(port);
+        let status = PortStatus(self.operational.read32(offset));
+        self.operational.write32(offset, status.write_value(bits));
+    }
+
+    /// The version of USB a port speaks, if the controller says.
+    pub fn port_protocol(&self, port: u8) -> Option<Protocol> {
+        self.protocols.iter().copied().find(|protocol| protocol.contains(port))
+    }
+
+    fn abandon_memory(&mut self) {
+        self.device_contexts.abandon();
+        if let Some((list, pages)) = self.scratchpad.as_mut() {
+            list.abandon();
+            pages.abandon();
+        }
+        self.commands.memory.abandon();
+        self.events.memory.abandon();
+        self.events.table.abandon();
+        for slot in self.slots.iter_mut().flatten() {
+            slot.abandon();
+        }
+    }
+
+    fn slot(&mut self, id: DeviceId) -> Result<&mut Slot, UsbError> {
+        if !self.usable() {
+            return Err(UsbError::Controller);
+        }
+        self.slots
+            .get_mut(id.slot as usize)
+            .and_then(Option::as_mut)
+            .filter(|slot| slot.serial == id.serial)
+            .ok_or(UsbError::Removed)
+    }
+
+    fn ring_doorbell(&self, slot: u8, target: u8) {
+        self.doorbells.write32(slot as usize * 4, target as u32);
+    }
+
+    /// Hands a command to the controller and returns its address, by which
+    /// its completion is recognized.
+    fn start_command(&mut self, trb: Trb) -> u64 {
+        self.command_done = None;
+        let pointer = self.commands.push(trb);
+        self.ring_doorbell(0, 0);
+        pointer
+    }
+
+    /// Hands the controller a control transfer on a device. Data that goes
+    /// to the device is taken from `out`.
+    fn start_control(&mut self, id: DeviceId, setup: &Setup, out: &[u8]) -> Result<(), UsbError> {
+        let slot = self.slot(id)?;
+        let length = setup.length as usize;
+        if length > CONTROL_DATA_BYTES || (!setup.is_in() && out.len() < length) {
+            return Err(UsbError::Misuse);
+        }
+        if length > 0 && !setup.is_in() {
+            slot.control_data.write(0, &out[..length]);
+        }
+        let data = slot.control_data.phys();
+        let endpoint = slot.endpoint(CONTROL_ENDPOINT)?;
+        if endpoint.broken {
+            return Err(UsbError::Endpoint);
+        }
+        if endpoint.transfer.is_some() {
+            return Err(UsbError::Misuse);
+        }
+        endpoint.outcome = None;
+        let mut transfer = Transfer {
+            trbs: [0; 3],
+            count: 0,
+            data_bytes: length as u32,
+            transferred: 0,
+        };
+        let mut push = |trb: Trb| {
+            transfer.trbs[transfer.count] = endpoint.ring.push(trb);
+            transfer.count += 1;
+        };
+        push(Trb::setup_stage(setup));
+        if length > 0 {
+            push(Trb::data_stage(data, setup.length, setup.is_in()));
+        }
+        push(Trb::status_stage(setup));
+        endpoint.transfer = Some(transfer);
+        self.ring_doorbell(id.slot, CONTROL_ENDPOINT);
+        Ok(())
+    }
+
+    /// Hands the controller a transfer of `length` bytes to or from the
+    /// memory at `buffer`, on a bulk or interrupt endpoint.
+    fn start_normal(&mut self, id: DeviceId, index: u8, buffer: u64, length: u32) -> Result<(), UsbError> {
+        let endpoint = self.slot(id)?.endpoint(index)?;
+        if endpoint.broken {
+            return Err(UsbError::Endpoint);
+        }
+        if endpoint.transfer.is_some() || index == CONTROL_ENDPOINT {
+            return Err(UsbError::Misuse);
+        }
+        endpoint.outcome = None;
+        endpoint.queue_normal(buffer, length);
+        self.ring_doorbell(id.slot, index);
+        Ok(())
+    }
+
+    /// How the transfer on an endpoint ended, if it has: the number of
+    /// bytes moved, or the error.
+    fn take_outcome(&mut self, id: DeviceId, index: u8) -> Result<Option<usize>, UsbError> {
+        let endpoint = self.slot(id)?.endpoint(index)?;
+        endpoint.outcome.take().transpose()
+    }
+
+    /// Reads what the controller wrote to its event ring since the last
+    /// time and acts on it. Reports of interrupt endpoints go to
+    /// `on_report`, with the device and the index of the endpoint. With
+    /// `check_health` the controller is also asked whether it still works.
+    ///
+    /// Returns whether something came up that the USB task has to look at.
+    pub fn process_events(&mut self, check_health: bool, on_report: &mut dyn FnMut(DeviceId, u8, &[u8])) -> bool {
+        if !self.usable() {
+            return false;
+        }
+        let mut attention = false;
+        if check_health {
+            let status = self.operational.read32(OP_USBSTS);
+            // All ones: the controller itself is gone from the bus.
+            if status == u32::MAX || status & (STS_HOST_ERROR | STS_CONTROLLER_ERROR | STS_HALTED) != 0 {
+                self.failed = true;
+                return true;
+            }
+        }
+        let mut handled = 0;
+        while handled < EVENTS_PER_PASS {
+            let mut bytes = [0u8; TRB_BYTES];
+            self.events.memory.read(self.events.consumer.index() * TRB_BYTES, &mut bytes);
+            let trb = Trb::from_bytes(&bytes);
+            if !self.events.consumer.take(trb.cycle()) {
+                break;
+            }
+            handled += 1;
+            match Event::decode(&trb) {
+                Event::Command { pointer, code, slot } => self.command_done = Some((pointer, code, slot)),
+                // The USB task looks at the ports.
+                Event::Port { .. } => attention = true,
+                Event::Transfer {
+                    slot,
+                    endpoint,
+                    code,
+                    residual,
+                    pointer,
+                } => attention |= self.transfer_event(slot, endpoint, code, residual, pointer, on_report),
+                Event::Other { .. } => {}
+            }
+        }
+        if handled > 0 {
+            // Tells the controller how far the ring has been read.
+            let position = self.events.memory.phys() + (self.events.consumer.index() * TRB_BYTES) as u64;
+            write64(&self.runtime, RT_ERDP, position | ERDP_BUSY);
+        }
+        attention
+    }
+
+    fn transfer_event(
+        &mut self,
+        slot_number: u8,
+        index: u8,
+        code: u8,
+        residual: u32,
+        pointer: u64,
+        on_report: &mut dyn FnMut(DeviceId, u8, &[u8]),
+    ) -> bool {
+        // An endpoint that was stopped reports the transfer it was stopped
+        // in; the driver has given that one up already.
+        if matches!(code, completion::STOPPED | completion::STOPPED_LENGTH_INVALID | completion::STOPPED_SHORT_PACKET) {
+            return false;
+        }
+        let Some(slot) = self.slots.get_mut(slot_number as usize).and_then(Option::as_mut) else {
+            return false;
+        };
+        let id = DeviceId {
+            host: self.index,
+            slot: slot_number,
+            serial: slot.serial,
+        };
+        let removed = slot.removed;
+        let Some(endpoint) = slot.endpoints.iter_mut().find(|endpoint| endpoint.index == index) else {
+            return false;
+        };
+        let Some(transfer) = endpoint.transfer.as_mut() else {
+            return false;
+        };
+        let good = matches!(code, completion::SUCCESS | completion::SHORT_PACKET);
+        let result = if !good {
+            Err(match code {
+                completion::STALL => UsbError::Stall,
+                code => UsbError::Transfer(code),
+            })
+        } else if !transfer.trbs[..transfer.count].contains(&pointer) {
+            // Not a TRB of the transfer that is under way.
+            return false;
+        } else if pointer != transfer.trbs[transfer.count - 1] {
+            // The data stage of a control transfer; its status stage follows.
+            transfer.transferred = transfer.data_bytes.saturating_sub(residual);
+            return false;
+        } else if transfer.count == 1 {
+            Ok(transfer.data_bytes.saturating_sub(residual) as usize)
+        } else {
+            Ok(transfer.transferred as usize)
+        };
+        endpoint.transfer = None;
+
+        let Some(report) = endpoint.report.as_mut() else {
+            endpoint.outcome = Some(result);
+            return false;
+        };
+        match result {
+            Ok(bytes) => {
+                if !report.listening || removed {
+                    return false;
+                }
+                let mut data = [0u8; MAX_REPORT_BYTES];
+                let length = bytes.min(report.length);
+                report.memory.read(0, &mut data[..length]);
+                on_report(id, index, &data[..length]);
+                // And the next one, please.
+                if endpoint.queue_report() {
+                    self.doorbells.write32(slot_number as usize * 4, index as u32);
+                }
+                false
+            }
+            Err(_) => {
+                report.failed = Some(code);
+                !removed
+            }
+        }
+    }
+}
+
+/// One command at a time: the commands of all controllers wait here.
+static COMMANDS: Mutex<()> = Mutex::new("usb-commands", ());
+/// One control transfer at a time.
+static CONTROL_TRANSFERS: Mutex<()> = Mutex::new("usb-control", ());
+
+fn with_host<R>(host: u8, f: impl FnOnce(&mut Host) -> Result<R, UsbError>) -> Result<R, UsbError> {
+    super::poll(|usb| match usb.hosts.get_mut(host as usize) {
+        Some(host) if host.usable() => f(host),
+        _ => Err(UsbError::Controller),
+    })
+}
+
+/// Gives the controller a command and waits for it to finish. Returns the
+/// slot the completion names.
+fn command(host: u8, trb: Trb) -> Result<u8, UsbError> {
+    let _one_at_a_time = COMMANDS.lock();
+    let pointer = with_host(host, |host| Ok(host.start_command(trb)))?;
+    let deadline = Deadline::after_ms(COMMAND_TIMEOUT_MS);
+    loop {
+        let done = with_host(host, |host| {
+            Ok(match host.command_done {
+                Some((finished, code, slot)) if finished == pointer => {
+                    host.command_done = None;
+                    Some((code, slot))
+                }
+                _ => None,
+            })
+        })?;
+        match done {
+            Some((completion::SUCCESS, slot)) => return Ok(slot),
+            Some((code, _)) => return Err(UsbError::Command(code)),
+            None => {}
+        }
+        if deadline.expired() {
+            // A controller that sits on a command is of no more use.
+            let _ = with_host(host, |host| {
+                host.failed = true;
+                Ok(())
+            });
+            super::request_attention();
+            return Err(UsbError::Controller);
+        }
+        cpu::pause();
+    }
+}
+
+/// Waits for the transfer on an endpoint to finish and returns the number
+/// of bytes it moved.
+fn wait_for_transfer(id: DeviceId, index: u8, timeout_ms: u64) -> Result<usize, UsbError> {
+    let deadline = Deadline::after_ms(timeout_ms);
+    loop {
+        if let Some(bytes) = with_host(id.host, |host| host.take_outcome(id, index))? {
+            return Ok(bytes);
+        }
+        if deadline.expired() {
+            return Err(UsbError::Timeout);
+        }
+        cpu::pause();
+    }
+}
+
+/// Puts an endpoint back into a state in which it takes transfers, after
+/// one failed or did not finish: the endpoint is stopped, its halt is
+/// ended, and it starts over with an empty ring (xHCI 1.2, section 4.6.8).
+///
+/// A transfer that fails for good halts the endpoint in the controller,
+/// and ending that halt makes the controller start over with the first
+/// data toggle. The device has to do the same, or the two disagree about
+/// which packet comes next, so it is told that the halt is over as well
+/// (which it may or may not have known about). The control endpoint needs
+/// none of that: every request on it starts afresh.
+pub fn restore_endpoint(id: DeviceId, index: u8) -> Result<(), UsbError> {
+    let halted = match try_restore_endpoint(id, index) {
+        Ok(halted) => halted,
+        Err(error @ (UsbError::Removed | UsbError::Controller)) => return Err(error),
+        Err(_) => {
+            // The controller may still be working on the old transfer.
+            let _ = with_host(id.host, |host| {
+                host.slot(id)?.endpoint(index)?.broken = true;
+                Ok(())
+            });
+            return Err(UsbError::Endpoint);
+        }
+    };
+    if halted && index != CONTROL_ENDPOINT {
+        let address = layout::endpoint_address(index);
+        control(id, Setup::clear_endpoint_halt(address), &[], &mut [])?;
+    }
+    Ok(())
+}
+
+/// The controller's side of [`restore_endpoint`]. Returns whether the
+/// endpoint had halted.
+fn try_restore_endpoint(id: DeviceId, index: u8) -> Result<bool, UsbError> {
+    let state = |id: DeviceId| {
+        with_host(id.host, |host| {
+            let slot = host.slot(id)?;
+            // The transfer is given up; what is still reported about it
+            // is ignored from here on.
+            let endpoint = slot.endpoint(index)?;
+            endpoint.transfer = None;
+            endpoint.outcome = None;
+            Ok(slot.endpoint_state(index))
+        })
+    };
+    if state(id)? == endpoint_state::RUNNING {
+        match command(id.host, Trb::stop_endpoint(id.slot, index)) {
+            // "Context state error": it stopped by itself in the meantime.
+            Ok(_) | Err(UsbError::Command(19)) => {}
+            Err(error) => return Err(error),
+        }
+    }
+    let halted = state(id)? == endpoint_state::HALTED;
+    if halted {
+        command(id.host, Trb::reset_endpoint(id.slot, index))?;
+    }
+    let ring = with_host(id.host, |host| {
+        let endpoint = host.slot(id)?.endpoint(index)?;
+        endpoint.ring.reset();
+        if let Some(report) = endpoint.report.as_mut() {
+            report.failed = None;
+        }
+        Ok(endpoint.ring.base())
+    })?;
+    command(id.host, Trb::set_dequeue_pointer(id.slot, index, ring, true))?;
+    Ok(halted)
+}
+
+/// Carries out a control transfer and returns the number of bytes of its
+/// data stage. Data for the device is taken from `out`, data from the
+/// device is put into `input`.
+pub fn control(id: DeviceId, setup: Setup, out: &[u8], input: &mut [u8]) -> Result<usize, UsbError> {
+    let _one_at_a_time = CONTROL_TRANSFERS.lock();
+    with_host(id.host, |host| host.start_control(id, &setup, out))?;
+    match wait_for_transfer(id, CONTROL_ENDPOINT, CONTROL_TIMEOUT_MS) {
+        Ok(bytes) => {
+            let bytes = bytes.min(setup.length as usize);
+            if setup.is_in() {
+                let copied = bytes.min(input.len());
+                with_host(id.host, |host| {
+                    host.slot(id)?.control_data.read(0, &mut input[..copied]);
+                    Ok(())
+                })?;
+            }
+            Ok(bytes)
+        }
+        Err(error @ (UsbError::Removed | UsbError::Controller)) => Err(error),
+        Err(error) => {
+            // The next request finds the endpoint ready again. A stall of a
+            // control endpoint ends by itself with the next request.
+            restore_endpoint(id, CONTROL_ENDPOINT)?;
+            Err(error)
+        }
+    }
+}
+
+/// Carries out a transfer on a bulk endpoint, to or from the memory at the
+/// physical address `buffer`, and returns the number of bytes moved.
+///
+/// After a failure the endpoint is ready for the next transfer, see
+/// [`restore_endpoint`]. If the result is [`UsbError::Endpoint`], it is
+/// not, and the controller may still write to the buffer.
+pub fn transfer(id: DeviceId, index: u8, buffer: u64, length: usize, timeout_ms: u64) -> Result<usize, UsbError> {
+    with_host(id.host, |host| host.start_normal(id, index, buffer, length as u32))?;
+    match wait_for_transfer(id, index, timeout_ms) {
+        Ok(bytes) => Ok(bytes.min(length)),
+        Err(error @ (UsbError::Removed | UsbError::Controller)) => Err(error),
+        Err(error) => match restore_endpoint(id, index) {
+            Err(fatal @ (UsbError::Endpoint | UsbError::Removed | UsbError::Controller)) => Err(fatal),
+            // If the device did not take the end of the halt, the next
+            // transfer fails and says so.
+            _ => Err(error),
+        },
+    }
+}
+
+/// Starts to pass on the reports of an interrupt endpoint.
+pub fn listen(id: DeviceId, index: u8) -> Result<(), UsbError> {
+    with_host(id.host, |host| {
+        let endpoint = host.slot(id)?.endpoint(index)?;
+        if endpoint.broken {
+            return Err(UsbError::Endpoint);
+        }
+        let Some(report) = endpoint.report.as_mut() else {
+            return Err(UsbError::Misuse);
+        };
+        report.listening = true;
+        if endpoint.transfer.is_none() && endpoint.queue_report() {
+            host.ring_doorbell(id.slot, index);
+        }
+        Ok(())
+    })
+}
+
+/// Stops passing on the reports of an interrupt endpoint.
+pub fn stop_listening(id: DeviceId, index: u8) {
+    let _ = with_host(id.host, |host| {
+        if let Some(report) = host.slot(id)?.endpoint(index)?.report.as_mut() {
+            report.listening = false;
+        }
+        Ok(())
+    });
+}
+
+/// The completion code of the transfer that failed on an interrupt
+/// endpoint, if one did since the endpoint was last put into use.
+pub fn report_failure(id: DeviceId, index: u8) -> Result<Option<u8>, UsbError> {
+    with_host(id.host, |host| {
+        let endpoint = host.slot(id)?.endpoint(index)?;
+        Ok(endpoint.report.as_ref().and_then(|report| report.failed))
+    })
+}
+
+/// Gives the device on a port a slot and an address, and sets up its
+/// control endpoint. The port must have been reset and be enabled; `status`
+/// is its status after the reset.
+pub fn open_device(host: u8, port: u8, status: PortStatus) -> Result<DeviceId, UsbError> {
+    let speed = status.speed().ok_or(UsbError::Misuse)?;
+    let (slot_type, context_bytes, slots_enabled) = with_host(host, |host| {
+        let slot_type = host.port_protocol(port).map_or(0, |protocol| protocol.slot_type);
+        Ok((slot_type, host.capabilities.context_bytes, host.slots_enabled))
+    })?;
+    let number = command(host, Trb::enable_slot(slot_type))?;
+    let disable = || {
+        let _ = command(host, Trb::disable_slot(number));
+    };
+    if number == 0 || number > slots_enabled {
+        disable();
+        return Err(UsbError::Misuse);
+    }
+
+    let memory = (|| {
+        Some((
+            DmaBuffer::new(layout::DEVICE_CONTEXTS * context_bytes)?,
+            DmaBuffer::new(layout::input_context_bytes(context_bytes))?,
+            DmaBuffer::new(CONTROL_DATA_BYTES)?,
+            Endpoint::new(CONTROL_ENDPOINT, 0)?,
+        ))
+    })();
+    let Some((output, input, control_data, control_endpoint)) = memory else {
+        disable();
+        return Err(UsbError::OutOfMemory);
+    };
+    let mut slot = Slot {
+        serial: 0,
+        port,
+        speed_id: status.speed_id(),
+        context_bytes,
+        output,
+        input,
+        control_data,
+        endpoints: Vec::with_capacity(8),
+        highest_endpoint: CONTROL_ENDPOINT,
+        removed: false,
+    };
+    // The input context: the slot and the control endpoint are new.
+    slot.prepare_input(0, 0b11, CONTROL_ENDPOINT);
+    slot.write_input_endpoint(CONTROL_ENDPOINT, &control_endpoint_setup(speed.default_control_packet(), control_endpoint.ring.base()));
+    slot.endpoints.push(control_endpoint);
+    let input = slot.input.phys();
+
+    let installed = with_host(host, |host| {
+        if host.slots[number as usize].is_some() {
+            return Err(UsbError::Misuse);
+        }
+        slot.serial = host.next_serial;
+        host.next_serial = host.next_serial.wrapping_add(1);
+        let id = DeviceId {
+            host: host.index,
+            slot: number,
+            serial: slot.serial,
+        };
+        host.device_contexts.write(number as usize * 8, &slot.output.phys().to_le_bytes());
+        host.slots[number as usize] = Some(slot);
+        Ok(id)
+    });
+    let id = match installed {
+        Ok(id) => id,
+        Err(error) => {
+            disable();
+            return Err(error);
+        }
+    };
+    if let Err(error) = command(host, Trb::address_device(number, input)) {
+        let _ = close_device(id);
+        return Err(error);
+    }
+    Ok(id)
+}
+
+fn control_endpoint_setup(max_packet: u16, ring: u64) -> EndpointSetup {
+    EndpointSetup {
+        kind: EndpointKind::Control,
+        max_packet,
+        max_burst: 0,
+        interval: 0,
+        ring,
+        average_length: 8,
+    }
+}
+
+/// Tells the controller the real size of the packets of the control
+/// endpoint, once the device has said it. The endpoint must be idle.
+pub fn set_control_packet(id: DeviceId, max_packet: u16) -> Result<(), UsbError> {
+    let input = with_host(id.host, |host| {
+        let slot = host.slot(id)?;
+        let highest = slot.highest_endpoint;
+        // Only the context of the control endpoint is looked at.
+        slot.prepare_input(0, 0b10, highest);
+        let ring = slot.endpoint(CONTROL_ENDPOINT)?.ring.base();
+        slot.write_input_endpoint(CONTROL_ENDPOINT, &control_endpoint_setup(max_packet, ring));
+        Ok(slot.input.phys())
+    })?;
+    command(id.host, Trb::evaluate_context(id.slot, input)).map(|_| ())
+}
+
+/// Adds endpoints to a device. The device has to be given the matching
+/// configuration by the caller.
+pub fn add_endpoints(id: DeviceId, specs: &[EndpointSpec]) -> Result<(), UsbError> {
+    // Memory first, without the lock.
+    let mut endpoints = Vec::with_capacity(specs.len());
+    for spec in specs {
+        endpoints.push(Endpoint::new(spec.index(), spec.report_bytes).ok_or(UsbError::OutOfMemory)?);
+    }
+    let input = with_host(id.host, |host| {
+        let slot = host.slot(id)?;
+        if slot.removed {
+            return Err(UsbError::Removed);
+        }
+        let mut add = 1;
+        let mut highest = slot.highest_endpoint;
+        for endpoint in &endpoints {
+            if endpoint.index <= CONTROL_ENDPOINT || slot.endpoints.iter().any(|known| known.index == endpoint.index) {
+                return Err(UsbError::Misuse);
+            }
+            add |= 1 << endpoint.index;
+            highest = highest.max(endpoint.index);
+        }
+        slot.prepare_input(0, add, highest);
+        for (spec, endpoint) in specs.iter().zip(&endpoints) {
+            let setup = EndpointSetup {
+                kind: spec.kind,
+                max_packet: spec.max_packet,
+                max_burst: spec.max_burst,
+                interval: spec.interval,
+                ring: endpoint.ring.base(),
+                // What the specification suggests where nothing is known.
+                average_length: match spec.kind {
+                    EndpointKind::InterruptIn => spec.max_packet,
+                    _ => 3072,
+                },
+            };
+            slot.write_input_endpoint(endpoint.index, &setup);
+        }
+        slot.endpoints.extend(endpoints);
+        slot.highest_endpoint = highest;
+        Ok(slot.input.phys())
+    })?;
+    command(id.host, Trb::configure_endpoint(id.slot, input)).map(|_| ())
+}
+
+/// Marks a device as gone: transfers on it end with [`UsbError::Removed`]
+/// from now on.
+pub fn mark_removed(id: DeviceId) {
+    let _ = with_host(id.host, |host| {
+        host.slot(id)?.removed = true;
+        Ok(())
+    });
+}
+
+/// Gives the slot of a device back to the controller and frees its memory.
+pub fn close_device(id: DeviceId) -> Result<(), UsbError> {
+    mark_removed(id);
+    let disabled = command(id.host, Trb::disable_slot(id.slot));
+    let slot = super::poll(|usb| {
+        let host = usb.hosts.get_mut(id.host as usize)?;
+        if host.slots.get(id.slot as usize)?.as_ref()?.serial != id.serial {
+            return None;
+        }
+        if disabled.is_ok() {
+            host.device_contexts.clear(id.slot as usize * 8, 8);
+        }
+        host.slots[id.slot as usize].take()
+    });
+    if let Some(mut slot) = slot {
+        // A slot the controller did not give up may still be written to.
+        if disabled.is_err() {
+            slot.abandon();
+        }
+        drop(slot);
+    }
+    disabled.map(|_| ())
+}
+
+/// Stops a controller. Its devices cannot be reached afterwards.
+pub fn stop(host: u8) -> Result<(), XhciError> {
+    let operational = super::poll(|usb| {
+        usb.hosts.get_mut(host as usize).map(|host| {
+            host.stopped = true;
+            host.operational.clone()
+        })
+    });
+    let Some(operational) = operational else {
+        return Ok(());
+    };
+    operational.write32(OP_USBCMD, operational.read32(OP_USBCMD) & !(CMD_RUN | CMD_INTERRUPTS));
+    if wait_until(HALT_TIMEOUT_MS, || operational.read32(OP_USBSTS) & STS_HALTED != 0) {
+        Ok(())
+    } else {
+        Err(XhciError::DoesNotStop)
+    }
+}

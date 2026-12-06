@@ -1,0 +1,57 @@
+# Milestone 9: DuffOS on a USB disk behind a controller that has USB 2
+# ports only, as when a stick is put into an older socket. The disk is a
+# high-speed device then, with endpoints that take 512 bytes at a time
+# instead of 1024.
+option features test-mirror
+option disk-bus usb2
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 2 items" 20
+expect-serial "[  OK  ] Initialized USB controller at 00:02.0 (xHCI 1.0, 4 ports, 64 of 64 device slots, 64-bit addresses, 32-byte contexts)"
+expect-serial "[  OK  ] Detected USB device on port 1: QEMU USB HARDDRIVE [46f4:0001], high-speed, mass storage"
+expect-serial "[  OK  ] Enumerated USB devices (1 connected, 1 in use, 4 ports)"
+expect-serial "[  OK  ] Detected USB disk on port 1 as disk 0 (QEMU QEMU HARDDISK, 128.0 MiB, 262144 sectors)"
+expect-serial "[  OK  ] Started storage driver (USB, 1 disk)"
+expect-serial "[  OK  ] Mounted FAT32 volume \"DUFFOS\" as / (disk 0, partition 2; 84.6 MiB total, 84.5 MiB free, 512-byte clusters)"
+
+line "cd tmp"
+wait-serial "shell? /tmp> " 20
+line "echo written to a high-speed disk > note.txt"
+wait-serial "shell? /tmp> " 20
+# Three files: 220 KB, 880 KB and 3.5 MB.
+line "cat ../samples/numbers.txt ../samples/numbers.txt ../samples/numbers.txt ../samples/numbers.txt > a"
+wait-serial "shell? /tmp> " 60
+line "cat a a a a > b"
+wait-serial "shell? /tmp> " 60
+line "cat b b b b > c"
+wait-serial "shell? /tmp> " 120
+line "ls"
+wait-serial "shell|     220000  a" 20
+wait-serial "shell|     880000  b" 20
+wait-serial "shell|    3520000  c" 20
+wait-serial "shell? /tmp> " 20
+
+# After a restart everything is where it was.
+line "reboot"
+wait-serial "[  OK  ] Unmounted / (volume marked clean)" 60
+wait-serial "[  OK  ] Stopped disk 0 (QEMU QEMU HARDDISK on USB port 1; write cache flushed)" 20
+wait-serial "[  OK  ] Detected USB disk on port 1 as disk 0" 120
+wait-serial "shell? /> " 120
+line "cat tmp/note.txt"
+wait-serial "shell| written to a high-speed disk" 20
+wait-serial "shell? /> " 20
+# The last lines of the large file are what they should be.
+line "cat tmp/a"
+wait-serial "shell| line 1000: the quick brown fox jumps over the lazy dog\nshell? /> " 120
+line "rm tmp/a tmp/b tmp/c"
+wait-serial "shell? /> " 60
+
+line "shutdown"
+wait-exit 60
+expect-serial "[  OK  ] Stopped disk 0 (QEMU QEMU HARDDISK on USB port 1; write cache flushed, stopped)"
+expect-serial "Powering off: entering ACPI sleep state S5"
+reject-serial "it was not unmounted cleanly"
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"
+host-file "/tmp/note.txt" "written to a high-speed disk"
+host-missing "/tmp/c"

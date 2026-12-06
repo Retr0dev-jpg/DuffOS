@@ -7,7 +7,7 @@
 option features test-mirror,crash-test
 option memory 64
 wait-serial "shell? /> " 120
-wait-log "explorer| / [3 folders, 1 file] selected=docs top=0" 20
+wait-log "explorer| /Home: 2 items" 20
 line "crash memory"
 wait-serial "shell| 1 MiB taken" 30
 wait-serial "*** DuffOS kernel panic ***" 60

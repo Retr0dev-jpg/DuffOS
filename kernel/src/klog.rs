@@ -139,4 +139,20 @@ macro_rules! log_info {
     };
 }
 
-pub(crate) use {log_fail, log_info, log_ok, log_warn};
+/// Test builds only: writes a line to the serial port that tells the test
+/// scenarios what a program shows, as `<who>| <text>`. In a normal build
+/// nothing is written.
+#[cfg(feature = "test-mirror")]
+macro_rules! test_line {
+    ($who:literal, $($arg:tt)*) => {
+        $crate::drivers::serial::write_line(&alloc::format!(concat!($who, "| {}"), format_args!($($arg)*)))
+    };
+}
+#[cfg(not(feature = "test-mirror"))]
+macro_rules! test_line {
+    ($who:literal, $($arg:tt)*) => {{
+        let _ = format_args!($($arg)*);
+    }};
+}
+
+pub(crate) use {log_fail, log_info, log_ok, log_warn, test_line};

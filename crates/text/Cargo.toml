@@ -1,0 +1,8 @@
+[package]
+name = "duffos-text"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "Editing text in DuffOS: the document behind Notepad and the text fields, without any drawing."
+
+[dependencies]

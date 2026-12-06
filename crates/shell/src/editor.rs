@@ -114,6 +114,22 @@ impl LineEditor {
         Edit::Changed
     }
 
+    /// Puts text into the line at the cursor, as if it had been typed. Of
+    /// several lines only the first is taken; tabs become blanks and
+    /// characters that cannot be typed are left out.
+    pub fn insert(&mut self, text: &str) -> Edit {
+        let mut changed = false;
+        for ch in text.chars().take_while(|&ch| ch != '\n' && ch != '\r') {
+            let ch = if ch == '\t' { ' ' } else { ch };
+            if (' '..='~').contains(&ch) && self.line.len() < MAX_LINE {
+                self.line.insert(self.cursor, ch);
+                self.cursor += 1;
+                changed = true;
+            }
+        }
+        if changed { Edit::Changed } else { Edit::Nothing }
+    }
+
     /// Applies a key press to the line. Key releases do nothing.
     pub fn handle(&mut self, event: &KeyEvent) -> Edit {
         if !event.pressed {

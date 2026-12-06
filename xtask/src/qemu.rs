@@ -28,9 +28,15 @@ pub struct QemuConfig {
     /// What the machine starts from.
     pub media: Media,
     /// How the disk is attached: `sata` (the AHCI controller of the
-    /// chipset, which is what DuffOS supports), or `nvme` or `usb` to test
-    /// how DuffOS copes with a disk it has no driver for.
+    /// chipset), `usb` (a USB disk on the USB controller, which talks to
+    /// it at the speed of USB 3), `usb2` (the same on a USB controller
+    /// that has no USB 3 ports), or `nvme` to test how DuffOS copes with a
+    /// disk it has no driver for.
     pub disk_bus: String,
+    /// The devices on the ports of the USB controller, by the names of
+    /// [`USB_DEVICES`]. `None` for a machine without a USB controller,
+    /// which it has anyway if its disk is a USB disk.
+    pub usb: Option<Vec<String>>,
     /// A sector of the disk that fails, to test how DuffOS copes with it.
     pub disk_fault: Option<DiskFault>,
     /// Further arguments, passed to QEMU as they are.
@@ -96,10 +102,52 @@ impl Default for QemuConfig {
             no_reboot: false,
             media: Media::Disk,
             disk_bus: "sata".into(),
+            usb: None,
             disk_fault: None,
             extra_args: Vec::new(),
         }
     }
+}
+
+/// The name QEMU knows the USB controller by. Its ports are the bus
+/// `xhci.0`.
+const USB_CONTROLLER: &str = "xhci";
+/// What a script calls the disk when it is a USB disk.
+pub const USB_DISK: &str = "disk";
+/// The controller has four sockets. When the last one is about to be
+/// taken, QEMU plugs a hub into it by itself and puts the device behind
+/// that, which is not what a script that lists devices asks for.
+pub const USB_SOCKETS: usize = 4;
+
+/// The USB devices a machine can have, by the name scripts use, and the
+/// QEMU device each one stands for.
+pub const USB_DEVICES: &[(&str, &str)] = &[
+    // Full speed, which is the most that keyboards and mice usually do.
+    ("keyboard", "usb-kbd,usb_version=1"),
+    ("mouse", "usb-mouse,usb_version=1"),
+    // The same at high speed.
+    ("fast-keyboard", "usb-kbd"),
+    ("fast-mouse", "usb-mouse"),
+    // A pointing device that reports positions and has no boot protocol.
+    ("tablet", "usb-tablet"),
+    // A device that says it is a mouse with the boot protocol and refuses
+    // the request to use it.
+    ("pen-tablet", "usb-wacom-tablet"),
+    ("hub", "usb-hub"),
+    // A device of a kind DuffOS has no driver for.
+    ("network", "usb-net"),
+];
+
+/// The name QEMU knows a USB device by, from the name a script uses.
+pub fn usb_device_id(name: &str) -> String {
+    format!("usb-{name}")
+}
+
+/// The description of a USB device for QEMU's `-device` option or its
+/// `device_add` command, from the name a script uses.
+pub fn usb_device(name: &str) -> Option<String> {
+    let (_, device) = USB_DEVICES.iter().find(|(known, _)| *known == name)?;
+    Some(format!("{device},id={},bus={USB_CONTROLLER}.0", usb_device_id(name)))
 }
 
 fn executable_name() -> &'static str {
@@ -232,6 +280,9 @@ pub fn spawn(paths: &Paths, config: &QemuConfig) -> Result<Child> {
     let cpu = config.cpu.as_deref().unwrap_or(default_cpu);
     command.args(["-machine", "q35", "-accel", &config.accel, "-cpu", cpu]);
     command.args(["-m", &format!("{}M", config.memory_mib)]);
+    // The clock of a PC shows the time of the place it stands in, which is
+    // also the time the files of the disk image are stamped with.
+    command.args(["-rtc", "base=localtime"]);
     command.arg("-drive").arg(format!(
         "if=pflash,format=raw,unit=0,readonly=on,file={}",
         code.display().to_string().replace(',', ",,")
@@ -272,6 +323,20 @@ pub fn spawn(paths: &Paths, config: &QemuConfig) -> Result<Child> {
         command.arg("-drive").arg(format!("id=cd0,if=none,format=raw,media=cdrom,readonly=on,file={file}"));
         command.arg("-device").arg(format!("ide-cd,drive=cd0,bus=ide.1{cd_order}"));
     }
+    let usb_disk = disk_file.is_some() && matches!(config.disk_bus.as_str(), "usb" | "usb2");
+    if config.usb.is_some() || usb_disk {
+        let devices = config.usb.as_ref().map_or(0, Vec::len) + usb_disk as usize;
+        if devices >= USB_SOCKETS {
+            return Err(format!(
+                "the USB controller takes {} devices and no more: QEMU would put a hub in between",
+                USB_SOCKETS - 1
+            )
+            .into());
+        }
+        // "p3" is the number of USB 3 ports.
+        let ports = if usb_disk && config.disk_bus == "usb2" { ",p3=0" } else { "" };
+        command.arg("-device").arg(format!("qemu-xhci,id={USB_CONTROLLER}{ports}"));
+    }
     if let Some(file) = disk_file {
         // What is written to the ISO image as a disk goes to a temporary file.
         let snapshot = if config.media == Media::IsoAsDisk { ",snapshot=on" } else { "" };
@@ -280,12 +345,18 @@ pub fn spawn(paths: &Paths, config: &QemuConfig) -> Result<Child> {
             // The disk hangs off the AHCI controller built into the Q35 chipset.
             "sata" => command.arg("-device").arg(format!("ide-hd,drive=disk0,bus=ide.0{disk_order}")),
             "nvme" => command.arg("-device").arg(format!("nvme,drive=disk0,serial=duffos0{disk_order}")),
-            "usb" => command
-                .args(["-device", "qemu-xhci"])
-                .arg("-device")
-                .arg(format!("usb-storage,drive=disk0{disk_order}")),
-            other => return Err(format!("unknown disk bus {other:?} (use sata, nvme or usb)").into()),
+            "usb" | "usb2" => {
+                let id = usb_device_id(USB_DISK);
+                command
+                    .arg("-device")
+                    .arg(format!("usb-storage,id={id},drive=disk0,bus={USB_CONTROLLER}.0{disk_order}"))
+            }
+            other => return Err(format!("unknown disk bus {other:?} (use sata, usb, usb2 or nvme)").into()),
         };
+    }
+    for name in config.usb.iter().flatten() {
+        let device = usb_device(name).ok_or_else(|| format!("unknown USB device {name:?}"))?;
+        command.arg("-device").arg(device);
     }
     command.args(&config.extra_args);
     command.args(["-net", "none"]);

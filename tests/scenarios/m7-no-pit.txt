@@ -8,7 +8,7 @@ wait-serial "[  OK  ] Calibrated local APIC timer against ACPI PM timer" 20
 wait-serial "[  OK  ] Calibrated time-stamp counter" 20
 wait-serial "[  OK  ] Verified timer interrupts (3 ticks arrived, 10 ms each)" 20
 wait-serial "shell? /> " 120
-wait-log "explorer| / [3 folders, 1 file] selected=docs top=0" 20
+wait-log "explorer| /Home: 2 items" 20
 line "cat samples/hello.txt"
 wait-serial "shell| Hello from DuffOS!" 20
 wait-serial "shell? /> " 20

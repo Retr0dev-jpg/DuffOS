@@ -1,0 +1,17 @@
+Welcome to DuffOS
+=================
+
+This is your Documents folder. The texts you write in Notepad are
+saved here unless you choose another place.
+
+A few things to try:
+
+  * Double-click a text file in the File Explorer to open it in Notepad.
+  * Press the right mouse button on a file, on a folder, on the desktop
+    or on selected text: a menu shows what can be done with it.
+  * Drag a window by its title bar, or drag its edge to change its size.
+    Double-click the title bar to make the window fill the screen.
+  * Hold Alt and press Tab to go from one window to the next.
+
+To turn the computer off, open the menu at the left end of the taskbar
+and choose "Shut down".

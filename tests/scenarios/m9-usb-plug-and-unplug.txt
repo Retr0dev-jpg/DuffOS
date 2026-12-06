@@ -1,0 +1,87 @@
+# Milestone 9: USB devices that come and go while the system runs, next to
+# a PS/2 keyboard and mouse that stay. (The keyboard and the mouse here are
+# high-speed devices; the ones plugged in later are not.)
+#
+# A device that is pulled out must be taken out of use without leaving a
+# key or a button pressed, one that is plugged in must be put to use, and
+# what DuffOS has no driver for must be named and left alone.
+option features test-mirror
+option usb fast-keyboard fast-mouse
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 2 items" 20
+expect-serial "[  OK  ] Detected USB device on port 5: QEMU USB Keyboard [0627:0001], high-speed, keyboard"
+expect-serial "[  OK  ] Detected USB device on port 6: QEMU USB Mouse [0627:0001], high-speed, mouse"
+expect-serial "[  OK  ] Started USB keyboard driver for the device on port 5 (boot protocol, US layout)"
+expect-serial "[  OK  ] Started USB mouse driver for the device on port 6 (boot protocol, US layout)"
+expect-serial "[  OK  ] Started PS/2 keyboard driver"
+expect-serial "[  OK  ] Started PS/2 mouse driver"
+line "echo one"
+wait-serial "shell! echo one\nshell| one\nshell? /> " 20
+
+# The keyboard goes while a key is held down: the key must not go on
+# repeating. What is typed afterwards comes from the PS/2 keyboard.
+type "echo "
+monitor "sendkey q 3000"
+sleep 300
+usb-unplug fast-keyboard
+wait-serial "[ INFO ] USB device on port 5 was removed: QEMU USB Keyboard [0627:0001], keyboard" 20
+sleep 3000
+type "two"
+key ret
+wait-serial "shell! echo qtwo\nshell| qtwo\nshell? /> " 20
+
+# Another keyboard, on another port.
+usb-plug keyboard
+wait-serial "[  OK  ] Detected USB device on port 7: QEMU USB Keyboard [0627:0001], full-speed, keyboard" 20
+wait-serial "[  OK  ] Started USB keyboard driver for the device on port 7 (boot protocol, US layout)" 20
+line "echo three"
+wait-serial "shell! echo three\nshell| three\nshell? /> " 20
+
+# The mouse goes while it drags the window of the command prompt by its
+# title bar. The window stays where it was at that moment: the PS/2 mouse,
+# which gets the movement that follows, moves the pointer only.
+mouse-to 800 298
+mouse-down
+mouse-move -100 -60
+sleep 200
+usb-unplug fast-mouse
+wait-serial "[ INFO ] USB device on port 6 was removed: QEMU USB Mouse [0627:0001], mouse" 20
+wait-log "desktop| window 2 frame 498 222 658 450" 20
+mouse-move -100 -60
+mouse-up
+sleep 300
+shot m9-usb-plug-and-unplug
+usb-plug mouse
+wait-serial "[  OK  ] Detected USB device on port 8: QEMU USB Mouse [0627:0001], full-speed, mouse" 20
+wait-serial "[  OK  ] Started USB mouse driver for the device on port 8 (boot protocol, US layout)" 20
+# The new mouse clicks on the second row of the explorer.
+mouse-to 325 168
+mouse-click
+wait-serial "explorer| /Home: 2 items, selected Pictures" 20
+key alt-tab
+
+# Devices DuffOS has no driver for.
+usb-plug tablet
+wait-serial "[ INFO ] USB device on port 5 is not used: QEMU USB Tablet [0627:0001], high-speed, input device without the boot protocol" 20
+usb-unplug tablet
+sleep 1500
+usb-plug network
+wait-serial "[ INFO ] USB device on port 6 is not used: RNDIS/QEMU USB Network Device [0525:a4a2], full-speed, communication" 20
+usb-unplug network
+sleep 1500
+usb-plug hub
+wait-serial "[ WARN ] USB hub on port 5 (QEMU USB Hub [0409:55aa], full-speed) — hubs are not supported; the devices behind it are not reached" 20
+line "echo four"
+wait-serial "shell! echo four\nshell| four\nshell? /> " 20
+
+line "shutdown"
+wait-exit 60
+expect-serial "[  OK  ] Stopped USB keyboard driver"
+expect-serial "[  OK  ] Stopped USB mouse driver"
+expect-serial "[  OK  ] Stopped PS/2 keyboard driver"
+expect-serial "[  OK  ] Stopped PS/2 mouse driver"
+expect-serial "[  OK  ] Stopped USB task"
+expect-serial "[  OK  ] Stopped USB controller at 00:02.0"
+expect-serial "Powering off: entering ACPI sleep state S5"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

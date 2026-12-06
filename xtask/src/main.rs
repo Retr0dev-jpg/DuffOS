@@ -56,17 +56,25 @@ COMMANDS:
                          one of the filters (all of them without one); serial logs
                          go to build/logs
     vmware               Build everything and write a VMware virtual machine (build/vmware/DuffOS.vmx)
+                         with a SATA disk and a PS/2 keyboard and mouse
     dist                 Build everything and collect the files of a release in build/dist:
                          the ISO image, a folder for VMware and a folder for QEMU
     help                 Show this text
 
 OPTIONS for run:
     --iso                Boot from the ISO image in a CD drive, without the disk
+    --usb                Make the disk, the keyboard and the mouse USB devices on an
+                         xHCI controller, and leave out the PS/2 controller
     --headless           No window; serial output goes to build/serial.log
     --accel <name>       QEMU accelerator: tcg (default) or whpx
     --cpu <model>        QEMU CPU model (default: max with tcg, qemu64 with whpx)
     --memory <MiB>       Guest RAM in MiB (default: 512)
     --no-reboot          Exit QEMU instead of rebooting the guest
+
+OPTIONS for vmware:
+    --usb                Write another machine (build/vmware-usb/DuffOS.vmx): no SATA disk,
+                         but a USB controller (xHCI) with the disk as a USB disk and a
+                         USB keyboard
 
 OPTIONS for build, image, iso, run and vmware:
     --features <list>    Cargo features for the kernel (for example crash-test)
@@ -206,6 +214,13 @@ fn run() -> Result<()> {
             if take_flag(&mut args, "--iso") {
                 config.media = qemu::Media::Iso;
             }
+            if take_flag(&mut args, "--usb") {
+                // What most computers look like: no PS/2 ports, and here no
+                // SATA disk either.
+                config.disk_bus = "usb".into();
+                config.usb = Some(vec!["keyboard".into(), "mouse".into()]);
+                config.extra_args.extend(["-machine".into(), "i8042=off".into()]);
+            }
             reject_leftovers(&args)?;
             if config.media == qemu::Media::Iso {
                 make_iso(&paths, features.as_deref())?;
@@ -223,9 +238,11 @@ fn run() -> Result<()> {
             }
         }
         "vmware" => {
+            let usb = take_flag(&mut args, "--usb");
             reject_leftovers(&args)?;
             let image = make_image(&paths, features.as_deref())?;
-            let vmx = vmware::write_vm(&paths.build.join("vmware"), &image)?;
+            let folder = if usb { "vmware-usb" } else { "vmware" };
+            let vmx = vmware::write_vm(&paths.build.join(folder), &image, usb)?;
             println!("VMware virtual machine: {}", vmx.display());
             println!("Open it in VMware Workstation or Player (File > Open) and power it on.");
         }

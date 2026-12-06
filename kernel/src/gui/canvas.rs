@@ -7,7 +7,8 @@
 
 use core::marker::PhantomData;
 
-use super::font::{self, CELL_H, CELL_W, TextStyle};
+use super::font::{self, CELL_H, CELL_W, TextStyle, Weight};
+use crate::drivers::framebuffer::Blender;
 
 /// An axis-aligned rectangle in pixel coordinates.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -71,6 +72,12 @@ impl Rect {
     /// The rectangle moved by `(dx, dy)`.
     pub const fn translate(&self, dx: i32, dy: i32) -> Rect {
         Rect::new(self.x.saturating_add(dx), self.y.saturating_add(dy), self.w, self.h)
+    }
+
+    /// The rectangle made smaller by `by` pixels on every side (larger, if
+    /// `by` is negative).
+    pub const fn inset(&self, by: i32) -> Rect {
+        Rect::new(self.x + by, self.y + by, self.w - 2 * by, self.h - 2 * by)
     }
 }
 
@@ -286,4 +293,342 @@ impl<'a> Canvas<'a> {
         let vacated = Rect::new(0, (self.height - rows) as i32, self.width as i32, rows as i32);
         self.fill_rect(vacated, fill);
     }
+
+    // --- Smooth shapes ----------------------------------------------------
+    //
+    // Everything below mixes colours with what is already on the canvas, so
+    // that edges look smooth and shapes can be drawn on any background.
+
+    /// The value of one pixel, if it lies on the canvas.
+    pub fn pixel(&self, x: i32, y: i32) -> Option<u32> {
+        self.bounds().contains(x, y).then(|| self.row(y as usize, x as usize, 1)[0])
+    }
+
+    /// Lays a colour over one pixel with the given opacity.
+    #[inline]
+    pub fn blend_pixel(&mut self, x: i32, y: i32, color: u32, alpha: u8, blender: &Blender) {
+        if alpha != 0 && self.bounds().contains(x, y) {
+            let pixel = &mut self.row_mut(y as usize, x as usize, 1)[0];
+            *pixel = blender.blend(*pixel, color, alpha);
+        }
+    }
+
+    /// Lays a colour over a rectangle with the given opacity.
+    pub fn blend_rect(&mut self, rect: Rect, color: u32, alpha: u8) {
+        let clipped = rect.intersect(&self.bounds());
+        if clipped.is_empty() || alpha == 0 {
+            return;
+        }
+        let blender = Blender::current();
+        for y in clipped.y..clipped.bottom() {
+            for pixel in self.row_mut(y as usize, clipped.x as usize, clipped.w as usize) {
+                *pixel = blender.blend(*pixel, color, alpha);
+            }
+        }
+    }
+
+    /// Fills a rectangle whose corners are rounded with `radius`.
+    pub fn fill_round_rect(&mut self, rect: Rect, radius: i32, color: u32) {
+        self.fill_round_rect_corners(rect, radius, color, Corners::ALL);
+    }
+
+    /// Fills a rectangle of which only the given corners are rounded.
+    pub fn fill_round_rect_corners(&mut self, rect: Rect, radius: i32, color: u32, corners: Corners) {
+        if rect.is_empty() || rect.intersect(&self.bounds()).is_empty() {
+            return;
+        }
+        let radius = radius.clamp(0, rect.w.min(rect.h) / 2);
+        if radius == 0 {
+            self.fill_rect(rect, color);
+            return;
+        }
+        // The band between the corners, then the strips above and below it.
+        self.fill_rect(Rect::new(rect.x, rect.y + radius, rect.w, rect.h - 2 * radius), color);
+        self.fill_rect(Rect::new(rect.x + radius, rect.y, rect.w - 2 * radius, radius), color);
+        self.fill_rect(Rect::new(rect.x + radius, rect.bottom() - radius, rect.w - 2 * radius, radius), color);
+        let blender = Blender::current();
+        for (corner, rounded) in corners.each() {
+            let square = corner.square(rect, radius);
+            if !rounded {
+                self.fill_rect(square, color);
+                continue;
+            }
+            for j in 0..radius {
+                for i in 0..radius {
+                    let (x, y) = corner.place(rect, i, j);
+                    self.blend_pixel(x, y, color, corner_coverage(radius, i, j), &blender);
+                }
+            }
+        }
+    }
+
+    /// Draws a line one pixel wide just inside a rectangle with rounded
+    /// corners.
+    pub fn stroke_round_rect(&mut self, rect: Rect, radius: i32, color: u32) {
+        if rect.is_empty() || rect.intersect(&self.bounds()).is_empty() {
+            return;
+        }
+        let radius = radius.clamp(0, rect.w.min(rect.h) / 2);
+        if radius == 0 {
+            self.frame_rect(rect, color);
+            return;
+        }
+        self.fill_rect(Rect::new(rect.x + radius, rect.y, rect.w - 2 * radius, 1), color);
+        self.fill_rect(Rect::new(rect.x + radius, rect.bottom() - 1, rect.w - 2 * radius, 1), color);
+        self.fill_rect(Rect::new(rect.x, rect.y + radius, 1, rect.h - 2 * radius), color);
+        self.fill_rect(Rect::new(rect.right() - 1, rect.y + radius, 1, rect.h - 2 * radius), color);
+        let blender = Blender::current();
+        for (corner, _) in Corners::ALL.each() {
+            for j in 0..radius {
+                for i in 0..radius {
+                    // The ring between the outer circle and one that lies a
+                    // pixel further in.
+                    let outer = corner_coverage(radius, i, j);
+                    let inner = if i >= 1 && j >= 1 { corner_coverage(radius - 1, i - 1, j - 1) } else { 0 };
+                    let (x, y) = corner.place(rect, i, j);
+                    self.blend_pixel(x, y, color, outer.saturating_sub(inner), &blender);
+                }
+            }
+        }
+    }
+
+    /// Copies `src_rect` of another canvas to `(dst_x, dst_y)` like
+    /// [`Self::copy_from`], but leaves the two bottom corners rounded with
+    /// `radius`: there the copy is mixed with what the canvas shows already.
+    pub fn copy_from_round_bottom(&mut self, src: &Canvas<'_>, src_rect: Rect, dst_x: i32, dst_y: i32, radius: i32) {
+        let radius = radius.clamp(0, src_rect.w.min(src_rect.h) / 2);
+        let upper = Rect::new(src_rect.x, src_rect.y, src_rect.w, src_rect.h - radius);
+        self.copy_from(src, upper, dst_x, dst_y);
+        let middle = Rect::new(src_rect.x + radius, src_rect.bottom() - radius, src_rect.w - 2 * radius, radius);
+        self.copy_from(src, middle, dst_x + radius, dst_y + src_rect.h - radius);
+        let blender = Blender::current();
+        let target = Rect::new(dst_x, dst_y, src_rect.w, src_rect.h);
+        for corner in [Corner::BottomLeft, Corner::BottomRight] {
+            for j in 0..radius {
+                for i in 0..radius {
+                    let (x, y) = corner.place(target, i, j);
+                    let Some(pixel) = src.pixel(x - dst_x + src_rect.x, y - dst_y + src_rect.y) else {
+                        continue;
+                    };
+                    self.blend_pixel(x, y, pixel, corner_coverage(radius, i, j), &blender);
+                }
+            }
+        }
+    }
+
+    /// Draws the soft shadow of a rectangle with rounded corners: darkest
+    /// under the rectangle, fading out over `spread` pixels around it.
+    /// Pixels inside `covered` are left alone, since whatever throws the
+    /// shadow is drawn there afterwards.
+    pub fn draw_shadow(&mut self, rect: Rect, radius: i32, spread: i32, strength: u8, covered: Rect) {
+        let area = Rect::new(rect.x - spread, rect.y - spread, rect.w + 2 * spread, rect.h + 2 * spread)
+            .intersect(&self.bounds());
+        if area.is_empty() || spread <= 0 {
+            return;
+        }
+        let blender = Blender::current();
+        // Distances are counted in sixteenths of a pixel, from the
+        // rectangle that is left when the rounded corners are cut away,
+        // less the radius of the corners.
+        let reach = spread * 16;
+        let radius = radius.clamp(0, rect.w.min(rect.h) / 2);
+        let rect = rect.inset(radius);
+        for y in area.y..area.bottom() {
+            let dy = (rect.y - y).max(y - (rect.bottom() - 1)).max(0);
+            let row_covered = y >= covered.y && y < covered.bottom();
+            let mut x = area.x - 1;
+            while x + 1 < area.right() {
+                x += 1;
+                if row_covered && x >= covered.x && x < covered.right() {
+                    // Straight to the other side of what throws the shadow.
+                    x = covered.right() - 1;
+                    continue;
+                }
+                let dx = (rect.x - x).max(x - (rect.right() - 1)).max(0);
+                let distance = match (dx, dy) {
+                    (0, d) | (d, 0) => d * 16,
+                    _ => isqrt(((dx * dx + dy * dy) * 256) as u32) as i32,
+                };
+                let distance = (distance - radius * 16).max(0);
+                if distance >= reach {
+                    continue;
+                }
+                let left = (reach - distance) as u32;
+                let alpha = strength as u32 * left * left / (reach as u32 * reach as u32);
+                let pixel = &mut self.row_mut(y as usize, x as usize, 1)[0];
+                *pixel = blender.blend(*pixel, 0, alpha as u8);
+            }
+        }
+    }
+
+    /// Draws text over whatever the canvas shows, without a background of
+    /// its own. Returns the x coordinate after the last character.
+    pub fn draw_text_over(&mut self, x: i32, y: i32, text: &str, color: u32, weight: Weight) -> i32 {
+        let blender = Blender::current();
+        let mut cursor = x;
+        for ch in text.chars() {
+            if cursor >= self.width as i32 {
+                break;
+            }
+            let cell = Rect::new(cursor, y, CELL_W as i32, CELL_H as i32).intersect(&self.bounds());
+            if ch != ' ' && !cell.is_empty() {
+                let bitmap = font::rasterize_weight(ch, weight);
+                for py in cell.y..cell.bottom() {
+                    let glyph_row = (py - y) as usize * CELL_W + (cell.x - cursor) as usize;
+                    let row = self.row_mut(py as usize, cell.x as usize, cell.w as usize);
+                    for (offset, pixel) in row.iter_mut().enumerate() {
+                        let coverage = bitmap[glyph_row + offset];
+                        if coverage != 0 {
+                            *pixel = blender.blend(*pixel, color, coverage);
+                        }
+                    }
+                }
+            }
+            cursor = cursor.saturating_add(CELL_W as i32);
+        }
+        cursor
+    }
+
+    /// Draws text like [`Self::draw_text_over`], cut to `max_width` pixels.
+    /// Three dots stand for what did not fit.
+    pub fn draw_text_fitted(&mut self, x: i32, y: i32, text: &str, max_width: i32, color: u32, weight: Weight) -> i32 {
+        let columns = (max_width / CELL_W as i32).max(0) as usize;
+        if text.chars().count() <= columns {
+            return self.draw_text_over(x, y, text, color, weight);
+        }
+        let mut cursor = x;
+        let kept = columns.saturating_sub(3);
+        let mut buffer = [0u8; 4];
+        for ch in text.chars().take(kept).chain("...".chars().take(columns.min(3))) {
+            cursor = self.draw_text_over(cursor, y, ch.encode_utf8(&mut buffer), color, weight);
+        }
+        cursor
+    }
+
+    /// Draws a shape given as coverage values (`width` per row) in one
+    /// colour, with its top-left corner at `(x, y)`.
+    pub fn draw_mask(&mut self, x: i32, y: i32, mask: &[u8], width: usize, color: u32) {
+        if width == 0 {
+            return;
+        }
+        let blender = Blender::current();
+        for (index, &coverage) in mask.iter().enumerate() {
+            let (column, row) = (index % width, index / width);
+            self.blend_pixel(x + column as i32, y + row as i32, color, coverage, &blender);
+        }
+    }
+}
+
+/// Which corners of a rectangle are rounded.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Corners {
+    pub top_left: bool,
+    pub top_right: bool,
+    pub bottom_left: bool,
+    pub bottom_right: bool,
+}
+
+impl Corners {
+    pub const ALL: Self = Self {
+        top_left: true,
+        top_right: true,
+        bottom_left: true,
+        bottom_right: true,
+    };
+    pub const TOP: Self = Self {
+        top_left: true,
+        top_right: true,
+        bottom_left: false,
+        bottom_right: false,
+    };
+    pub const TOP_RIGHT: Self = Self {
+        top_left: false,
+        top_right: true,
+        bottom_left: false,
+        bottom_right: false,
+    };
+
+    fn each(self) -> [(Corner, bool); 4] {
+        [
+            (Corner::TopLeft, self.top_left),
+            (Corner::TopRight, self.top_right),
+            (Corner::BottomLeft, self.bottom_left),
+            (Corner::BottomRight, self.bottom_right),
+        ]
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Corner {
+    TopLeft,
+    TopRight,
+    BottomLeft,
+    BottomRight,
+}
+
+impl Corner {
+    /// The square of `radius` pixels in this corner of `rect`.
+    fn square(self, rect: Rect, radius: i32) -> Rect {
+        let (x, y) = match self {
+            Corner::TopLeft => (rect.x, rect.y),
+            Corner::TopRight => (rect.right() - radius, rect.y),
+            Corner::BottomLeft => (rect.x, rect.bottom() - radius),
+            Corner::BottomRight => (rect.right() - radius, rect.bottom() - radius),
+        };
+        Rect::new(x, y, radius, radius)
+    }
+
+    /// The pixel that lies `i` pixels along and `j` pixels down from this
+    /// corner of `rect`, counted towards its inside.
+    fn place(self, rect: Rect, i: i32, j: i32) -> (i32, i32) {
+        match self {
+            Corner::TopLeft => (rect.x + i, rect.y + j),
+            Corner::TopRight => (rect.right() - 1 - i, rect.y + j),
+            Corner::BottomLeft => (rect.x + i, rect.bottom() - 1 - j),
+            Corner::BottomRight => (rect.right() - 1 - i, rect.bottom() - 1 - j),
+        }
+    }
+}
+
+/// How much of the pixel `(i, j)` of a corner square lies inside the
+/// quarter circle of `radius` that rounds the corner. `(0, 0)` is the pixel
+/// in the corner itself; the centre of the circle is at `(radius, radius)`.
+/// Measured at sixteen points of the pixel, which makes the edge smooth.
+pub fn corner_coverage(radius: i32, i: i32, j: i32) -> u8 {
+    if radius <= 0 {
+        return 255;
+    }
+    // In eighths of a pixel.
+    let centre = 8 * radius;
+    let mut inside = 0u32;
+    for sample_y in 0..4 {
+        let dy = centre - (8 * j + 2 * sample_y + 1);
+        for sample_x in 0..4 {
+            let dx = centre - (8 * i + 2 * sample_x + 1);
+            if dx * dx + dy * dy <= centre * centre {
+                inside += 1;
+            }
+        }
+    }
+    (inside * 255 / 16) as u8
+}
+
+/// The whole part of the square root of `value`.
+pub fn isqrt(value: u32) -> u32 {
+    let mut rest = value;
+    let mut root = 0u32;
+    let mut bit = 1u32 << 30;
+    while bit > rest {
+        bit >>= 2;
+    }
+    while bit != 0 {
+        if rest >= root + bit {
+            rest -= root + bit;
+            root = (root >> 1) + bit;
+        } else {
+            root >>= 1;
+        }
+        bit >>= 2;
+    }
+    root
 }

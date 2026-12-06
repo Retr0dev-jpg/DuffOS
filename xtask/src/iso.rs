@@ -64,7 +64,8 @@ fn readme() -> String {
          files it shows are a copy of the ones on this disc, and what is changed\r\n\
          is lost when the computer is switched off or restarted.\r\n\
          \r\n\
-         It needs 128 MiB of memory or more and a PS/2 keyboard and mouse.\r\n\
+         It needs 128 MiB of memory or more, and a keyboard and a mouse that\r\n\
+         are PS/2 devices or USB devices in sockets of the computer itself.\r\n\
          \r\n\
          The system itself is in EFIBOOT.IMG, a FAT32 volume with the kernel\r\n\
          (EFI\\BOOT\\BOOTX64.EFI) and a small disk image (DUFFOS\\LIVE.IMG).\r\n",

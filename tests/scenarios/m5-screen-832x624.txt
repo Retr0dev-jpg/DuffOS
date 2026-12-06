@@ -2,29 +2,40 @@
 # side, they overlap, with the command prompt in front.
 #
 # A display adapter with 2 MiB of memory offers nothing larger than 832x624.
-# The pointer starts in the middle of the screen (416, 312).
+# The pointer starts in the middle of the screen (416, 312). The script
+# runner takes the screen for 1280x800, so the mouse is moved by a distance
+# here, not to a place.
 option features test-mirror
 option qemu -vga none -device VGA,vgamem_mb=2
 wait-serial "shell? /> " 120
-wait-log "explorer| / [3 folders, 1 file] selected=docs top=0" 20
-sleep 300
+wait-log "explorer| /Home: 2 items" 20
+wait-log "Started desktop (" 20
 expect-serial "Configured GOP framebuffer (832x624"
-expect-serial "Started command prompt (80x25 characters)"
-expect-serial "Started file explorer (list of 18 rows)"
+expect-serial "The command prompt shows 80x25 characters"
+expect-serial "Started file explorer (window 1, opening /Home)"
+# (Whether the title already names the folder at that moment depends on
+# which of the two tasks runs first.)
+expect-serial "File Explorer at 24 24 722 484"
+expect-serial "desktop| window 2 opened: Command Prompt at 150 106 658 450"
+expect-serial "Started window manager (2 windows on 832x580 pixels)"
 expect-serial "Started desktop (832x624, 2 windows)"
+sleep 300
 shot m5-832x624-start
 
-# A click on the part of the explorer that shows brings it to the front.
-mouse-move -316 -185
+# A click on the part of the explorer that shows, the place "Documents" at
+# its left, brings the window to the front and opens the folder.
+mouse-move -313 -156
 mouse-click
-wait-serial "explorer| / [3 folders, 1 file] selected=samples top=0" 10
+wait-serial "desktop| focus 1" 10
+wait-log "explorer| /Home/Documents: 2 items" 10
 sleep 200
 shot m5-832x624-explorer
 
 # Alt+Tab goes back to the command prompt.
 key alt-tab
+wait-serial "desktop| focus 2" 10
 line "ls"
-wait-serial "716  readme.txt" 20
+wait-serial "835  readme.txt" 20
 wait-serial "shell? /> " 20
 sleep 200
 shot m5-832x624-prompt

@@ -1,0 +1,41 @@
+# Milestone 9: a USB controller with nothing plugged in.
+#
+# The controller is taken over and its empty ports are looked at; disk,
+# keyboard and mouse are the SATA and PS/2 ones, as before. A keyboard that
+# is plugged in later is put to use, next to the PS/2 keyboard.
+option features test-mirror
+option usb
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 2 items" 20
+expect-serial "[ INFO ] PCI 00:02.0: USB controller (xHCI) [1b36:000d, revision 1]"
+expect-serial "[  OK  ] Initialized USB controller at 00:02.0 (xHCI 1.0, 8 ports, 64 of 64 device slots, 64-bit addresses, 32-byte contexts)"
+expect-serial "[  OK  ] Enumerated USB devices (0 connected, 0 in use, 8 ports)"
+expect-serial "[  OK  ] Started storage driver (AHCI, 1 disk)"
+expect-serial "[  OK  ] Started USB task (watches the ports for devices that are plugged in or removed)"
+expect-serial "[  OK  ] Started PS/2 keyboard driver"
+expect-serial "[  OK  ] Started PS/2 mouse driver"
+expect-serial "[  OK  ] Started input subsystem (keyboard: yes, mouse: yes, queue for 256 events)"
+reject-serial "Detected USB device"
+reject-serial "Started USB keyboard driver"
+
+line "echo typed on the PS/2 keyboard"
+wait-serial "shell! echo typed on the PS/2 keyboard\nshell| typed on the PS/2 keyboard\nshell? /> " 20
+
+usb-plug keyboard
+wait-serial "[  OK  ] Detected USB device on port 5: QEMU USB Keyboard [0627:0001], full-speed, keyboard" 20
+wait-serial "[  OK  ] Started USB keyboard driver for the device on port 5 (boot protocol, US layout)" 20
+line "echo typed on the USB keyboard"
+wait-serial "shell! echo typed on the USB keyboard\nshell| typed on the USB keyboard\nshell? /> " 20
+
+line "shutdown"
+wait-exit 60
+expect-serial "[  OK  ] Stopped USB keyboard driver"
+expect-serial "[  OK  ] Stopped PS/2 keyboard driver"
+expect-serial "[  OK  ] Stopped storage driver (1 disk)"
+expect-serial "[  OK  ] Stopped USB task"
+expect-serial "[  OK  ] Stopped USB controller at 00:02.0"
+expect-serial "Powering off: entering ACPI sleep state S5"
+reject-serial "Stopped USB mouse driver"
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"

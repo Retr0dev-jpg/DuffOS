@@ -12,7 +12,7 @@ use core::sync::atomic::{AtomicU64, Ordering};
 
 use duffos_fs::block::Partition;
 use duffos_fs::fat32::Fat32;
-use duffos_fs::{FileSystem, FsError, Metadata, Timestamp, WriteMode};
+use duffos_fs::{FileSystem, FsError, Metadata, Timestamp, VolumeInfo, WriteMode};
 
 use crate::drivers::disk::DiskRef;
 use crate::drivers::rtc;
@@ -93,6 +93,11 @@ pub fn metadata(path: &str) -> Result<Metadata, FsError> {
     read_only(|root| root.metadata(path))
 }
 
+/// Says how large the volume is and how much of it is free.
+pub fn info() -> Result<VolumeInfo, FsError> {
+    read_only(|root| root.info())
+}
+
 /// Reads from a file starting at `offset`; returns the number of bytes read.
 pub fn read_at(path: &str, offset: u64, buffer: &mut [u8]) -> Result<usize, FsError> {
     read_only(|root| root.read_at(path, offset, buffer))
@@ -113,3 +118,7 @@ pub fn remove(path: &str) -> Result<(), FsError> {
     modifying(|root| root.remove(path))
 }
 
+/// Gives a file or a folder another name, another folder, or both.
+pub fn rename(from: &str, to: &str) -> Result<(), FsError> {
+    modifying(|root| root.rename(from, to))
+}

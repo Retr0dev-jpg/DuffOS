@@ -3,7 +3,7 @@
 # the kernel.
 option features test-mirror
 wait-serial "shell? /> " 120
-wait-log "explorer| / [3 folders, 1 file] selected=docs top=0" 20
+wait-log "explorer| /Home: 2 items" 20
 
 # Nothing, blanks, an unknown command.
 line ""
@@ -159,7 +159,7 @@ line "ls"
 wait-serial "shell|      <DIR>  docs" 20
 wait-serial "shell|      <DIR>  samples" 20
 wait-serial "shell|      <DIR>  tmp" 20
-wait-serial "shell|        716  readme.txt" 20
+wait-serial "shell|        835  readme.txt" 20
 wait-serial "shell? /> " 20
 line "cat samples/hello.txt"
 wait-serial "shell| Hello from DuffOS!" 20
@@ -167,8 +167,11 @@ wait-serial "shell? /> " 20
 sleep 300
 shot m7-bad-input
 key alt-tab
+key backspace
+wait-log "explorer| /: 5 items, selected Home" 20
+key home
 key ret
-wait-log "explorer| /docs [0 folders, 2 files] selected=explorer.txt top=0" 20
+wait-log "explorer| /docs: 4 items" 20
 key alt-tab
 
 line "shutdown"

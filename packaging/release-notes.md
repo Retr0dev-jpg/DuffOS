@@ -1,4 +1,4 @@
-DuffOS is a minimal x86_64 desktop operating system written in Rust. It boots through UEFI, shows its boot log, and starts a desktop with two programs: a command prompt and a file explorer.
+DuffOS is a minimal x86_64 desktop operating system written in Rust. It boots through UEFI, shows its boot log, and starts a desktop with windows, a taskbar and three programs: a text editor (Notepad), a file explorer and a command prompt.
 
 ## Downloads
 
@@ -14,7 +14,7 @@ The two archives each have a `README.txt` with the details.
 ## What it needs
 
 * A 64-bit x86 machine with UEFI firmware. Secure Boot has to be off.
-* A PS/2 keyboard and mouse. In VMware that means a machine without a USB controller, which is how the packaged one is set up.
-* For the disk image, a disk on a SATA (AHCI) controller.
+* A keyboard and a mouse: PS/2 devices, or USB devices on an xHCI (USB 3) controller, plugged in without a hub. The packaged VMware machine has no USB controller, which makes them PS/2 devices there.
+* For the disk image, a disk on a SATA (AHCI) controller, or a USB disk or stick.
 
-These files were built and tested by the CI of this repository for the tagged commit. They run in QEMU and in VMware Workstation; real hardware is not supported yet, mainly because there are no drivers for USB keyboards and mice. The README of the repository says what was tested and how.
+These files were built and tested by the CI of this repository for the tagged commit. They run in QEMU and in VMware Workstation. DuffOS has the drivers a PC needs to be started from a USB stick and used with a USB keyboard and mouse, but it has never been run on one. The README of the repository says what was tested and how, and what to do for a first try on a PC.

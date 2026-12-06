@@ -1,21 +1,49 @@
 File Explorer
 =============
 
-The window shows one folder at a time: name, type and size of every entry.
+The window shows one folder: the name, the size and the date of the last
+change of everything in it. The line at the bottom counts the items.
 
-Mouse:
+Getting around
 
-  click an entry          select it
-  double-click a folder   open it
-  click "Up"              go to the parent folder
-  wheel                   scroll the list
+  Home, Documents, Pictures, Computer   the places at the left
+  double-click a folder                 open it
+  the arrow to the left                 back to where you were before
+  the arrow up                          the folder this one is in
+  the search box, or just typing        show only the names that contain
+                                        what you type; Escape shows all
 
-Keyboard (click the window first to give it the focus):
+A click on "Name", "Size" or "Date modified" puts the list in that order;
+a second click turns the order around. Folders always come first.
 
-  Up / Down               move the selection
-  Page Up / Page Down     move one page
-  Home / End              first / last entry
-  Enter                   open the selected folder
-  Backspace               go to the parent folder
+Opening
 
-The list refreshes by itself when the shell changes the file system.
+  double-click a text file      opens it in Notepad
+  anything else                 gets a message that it cannot be opened yet
+
+Doing things
+
+  New                   a new folder or a new, empty text file
+  right mouse button    on a file or a folder: Open, Cut, Copy, Rename,
+                        Delete, Properties; on the empty part of the
+                        list: New folder, New text file, Paste, Refresh,
+                        Properties; on a heading: the order of the list
+
+  Copy puts a copy where you paste it; Cut moves the thing there.
+  Delete always asks first. What is deleted cannot be brought back.
+
+Keyboard
+
+  Up, Down, Page Up, Page Down, Home, End   move the selection
+  Enter                 open
+  Backspace, Alt+Up     the folder this one is in
+  Alt+Left              back
+  F2                    rename
+  Delete                delete
+  Ctrl+C, Ctrl+X, Ctrl+V   copy, cut, paste
+  Ctrl+Shift+N          new folder
+  Ctrl+F                the search box
+  Alt+Enter             properties
+  F5                    read the folder again
+
+The list follows what other programs do to the folder by itself.

@@ -8,7 +8,7 @@ wait-serial "[  OK  ] Started storage driver (AHCI, 1 disk)" 60
 wait-serial "[  OK  ] Mounted FAT32 volume \"DUFFOS\" as /" 20
 wait-serial "[  OK  ] Started input subsystem (keyboard: yes, mouse: yes, queue for 256 events)" 20
 wait-serial "[FAILED] Desktop — there is no framebuffer to draw on" 20
-wait-serial "[ WARN ] Command prompt — not available; the computer has to be switched off or reset by hand" 20
+wait-serial "[ WARN ] Desktop — not available; the computer has to be switched off or reset by hand" 20
 sleep 1000
 line "echo nobody listens"
 key ctrl-alt-delete

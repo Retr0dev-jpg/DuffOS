@@ -1,0 +1,131 @@
+//! Drawing with the colours of the theme.
+//!
+//! A [`Painter`] wraps a [`Canvas`] and takes [`Color`]s instead of native
+//! pixel values. It can also draw in coordinates that differ from those of
+//! the canvas: the desktop paints parts of the screen on a canvas that
+//! starts somewhere in the middle of it, and still names every place by its
+//! position on the screen.
+
+use super::canvas::{Canvas, Corners, Rect};
+use super::font::{CELL_H, Weight};
+use super::icons::{self, Icon};
+use super::theme;
+use crate::drivers::framebuffer::Color;
+
+pub struct Painter<'c, 'a> {
+    canvas: &'c mut Canvas<'a>,
+    /// Where the top-left corner of the canvas is, in the coordinates the
+    /// caller uses.
+    ox: i32,
+    oy: i32,
+}
+
+impl<'c, 'a> Painter<'c, 'a> {
+    /// A painter that uses the coordinates of the canvas itself.
+    pub fn new(canvas: &'c mut Canvas<'a>) -> Self {
+        Self { canvas, ox: 0, oy: 0 }
+    }
+
+    /// A painter for a canvas whose top-left corner is the point `(ox, oy)`
+    /// of the caller's coordinates.
+    pub fn with_origin(canvas: &'c mut Canvas<'a>, ox: i32, oy: i32) -> Self {
+        Self { canvas, ox, oy }
+    }
+
+    fn local(&self, rect: Rect) -> Rect {
+        rect.translate(-self.ox, -self.oy)
+    }
+
+    /// The canvas, for what the painter has no word for. Its coordinates are
+    /// its own.
+    pub fn canvas(&mut self) -> &mut Canvas<'a> {
+        self.canvas
+    }
+
+    /// Where the top-left corner of the canvas is.
+    pub fn origin(&self) -> (i32, i32) {
+        (self.ox, self.oy)
+    }
+
+    pub fn fill(&mut self, rect: Rect, color: Color) {
+        self.canvas.fill_rect(self.local(rect), color.to_native());
+    }
+
+    /// A filled rectangle with rounded corners.
+    pub fn round(&mut self, rect: Rect, radius: i32, color: Color) {
+        self.canvas.fill_round_rect(self.local(rect), radius, color.to_native());
+    }
+
+    /// A filled rectangle of which only some corners are rounded.
+    pub fn round_corners(&mut self, rect: Rect, radius: i32, color: Color, corners: Corners) {
+        self.canvas
+            .fill_round_rect_corners(self.local(rect), radius, color.to_native(), corners);
+    }
+
+    /// A line one pixel wide just inside a rectangle with rounded corners.
+    pub fn stroke(&mut self, rect: Rect, radius: i32, color: Color) {
+        self.canvas.stroke_round_rect(self.local(rect), radius, color.to_native());
+    }
+
+    /// A filled rectangle with rounded corners and a line around it.
+    pub fn panel(&mut self, rect: Rect, radius: i32, fill: Color, line: Color) {
+        self.round(rect, radius, fill);
+        self.stroke(rect, radius, line);
+    }
+
+    /// Lays a colour over a rectangle with the given opacity.
+    pub fn tint(&mut self, rect: Rect, color: Color, alpha: u8) {
+        self.canvas.blend_rect(self.local(rect), color.to_native(), alpha);
+    }
+
+    /// The soft shadow that something of the shape of `rect`, with corners
+    /// rounded by `radius`, throws on what is below it. To be drawn before
+    /// the thing itself.
+    pub fn shadow(&mut self, rect: Rect, radius: i32, strength: u8) {
+        let rect = self.local(rect);
+        self.canvas.draw_shadow(
+            rect.translate(0, theme::SHADOW_OFFSET),
+            radius,
+            theme::SHADOW_SPREAD,
+            strength,
+            // Its corners must have the shadow under them.
+            rect.inset(radius.max(1)),
+        );
+    }
+
+    /// Text in the regular weight. Returns the x coordinate after it.
+    pub fn text(&mut self, x: i32, y: i32, text: &str, color: Color) -> i32 {
+        self.canvas
+            .draw_text_over(x - self.ox, y - self.oy, text, color.to_native(), Weight::Regular)
+            + self.ox
+    }
+
+    /// Text in the bold weight. Returns the x coordinate after it.
+    pub fn bold(&mut self, x: i32, y: i32, text: &str, color: Color) -> i32 {
+        self.canvas
+            .draw_text_over(x - self.ox, y - self.oy, text, color.to_native(), Weight::Bold)
+            + self.ox
+    }
+
+    /// Text cut to `max_width` pixels; three dots stand for what is left out.
+    pub fn text_fitted(&mut self, x: i32, y: i32, text: &str, max_width: i32, color: Color, weight: Weight) -> i32 {
+        self.canvas
+            .draw_text_fitted(x - self.ox, y - self.oy, text, max_width, color.to_native(), weight)
+            + self.ox
+    }
+
+    pub fn icon(&mut self, icon: Icon, size: usize, x: i32, y: i32, tint: Color) {
+        icons::draw(self.canvas, icon, size, x - self.ox, y - self.oy, tint);
+    }
+
+    /// An icon in the middle of `rect`.
+    pub fn icon_centred(&mut self, icon: Icon, size: usize, rect: Rect, tint: Color) {
+        let side = size as i32;
+        self.icon(icon, size, rect.x + (rect.w - side) / 2, rect.y + (rect.h - side) / 2, tint);
+    }
+}
+
+/// The y coordinate at which a line of text sits in the middle of `rect`.
+pub fn text_y(rect: Rect) -> i32 {
+    rect.y + (rect.h - CELL_H as i32) / 2
+}

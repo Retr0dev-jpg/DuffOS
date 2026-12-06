@@ -12,6 +12,7 @@ Commands:
   rm [-r] <path>...    remove files and empty folders; -r removes folders
                        together with everything inside them
   echo [text]          print text
+  notepad [file]       open Notepad, with the file if one is named
   clear                clear the window
   dmesg                print the kernel log (boot messages included)
   reboot               restart the computer
@@ -31,4 +32,13 @@ Keys:
   Up / Down            previous / next command
   Left / Right         move the cursor inside the line
   Page Up / Page Down  scroll the window
-  Ctrl+C               cancel the current line or stop a running command
+  Ctrl+C               copy the selected text; with nothing selected,
+                       cancel the current line or stop a running command
+  Ctrl+V               paste onto the command line
+
+Mouse:
+
+  drag                 select text
+  double-click         select what stands between two blanks: a word, a path
+  right button         a menu with Copy, Paste and Select all
+  wheel                scroll the window

@@ -14,11 +14,26 @@
 //!                               iso+disk (the ISO in a CD drive, started first, and
 //!                               the disk image) or iso-as-disk (the ISO image as the
 //!                               contents of a disk, as on a USB stick)
-//! option disk-bus <bus>         attach the disk by sata (default), nvme or usb
+//! option disk-bus <bus>         attach the disk by sata (default), by usb (a USB disk
+//!                               that works at the speed of USB 3), by usb2 (a USB
+//!                               disk on a controller without USB 3 ports) or by nvme
+//!                               (which DuffOS has no driver for)
+//! option usb [<device>...]      give the machine a USB controller (xHCI) with these
+//!                               devices: keyboard, mouse (full speed), fast-keyboard,
+//!                               fast-mouse (high speed), tablet, pen-tablet, hub,
+//!                               network. A machine with a USB disk has the controller
+//!                               anyway. It takes three devices, the disk included.
+//!                               Keys and mouse input go to a USB keyboard and a USB
+//!                               mouse when there are any, and else to the PS/2 ones
+//!                               (`option qemu -machine i8042=off` makes a machine
+//!                               without those)
 //! option disk-fault <kind> <n>  make every read (kind "read") or write ("write")
 //!                               that touches sector <n> fail: of the disk, or of
 //!                               the ISO image where there is no disk image; sectors
 //!                               are counted in units of 512 bytes
+//! option disk-size <MiB>        make the disk larger than the disk image, which then
+//!                               fills only its start: what a disk or a stick is
+//!                               like after the image has been written to it
 //! option zero-sector <n>        fill sector <n> of the disk image with zeros before
 //!                               the machine starts, to damage what is stored there
 //! option qemu <arguments>       further QEMU arguments, passed on as they are
@@ -33,9 +48,23 @@
 //! type "<text>"                 type text on a US keyboard
 //! line "<text>"                 type text and press Enter
 //! mouse-move <dx> <dy>          relative mouse movement
-//! mouse-down | mouse-up | mouse-click
-//! mouse-wheel <dz>
+//! mouse-to <x> <y>              move the pointer to a point of the screen. The
+//!                               runner keeps track of where the pointer is: it
+//!                               starts in the middle of the screen, which is
+//!                               1280x800 pixels (640x480 with the kernel feature
+//!                               small-screen)
+//! mouse-down | mouse-up | mouse-click      the left button
+//! mouse-double-click            two clicks of the left button in a row
+//! mouse-right-click             a click of the right button
+//! mouse-drag-to <x> <y>         hold the left button, move to the point, release
+//! mouse-wheel <dz>              turn the wheel by one notch: down (towards the end
+//!                               of what is shown) if <dz> is negative, up otherwise
 //! shot <name>                   screenshot to build/shots/<name>.png
+//! usb-plug <device>             plug a USB device in while the machine runs (the
+//!                               devices of `option usb`; not the last free socket of
+//!                               four, where QEMU would add a hub by itself)
+//! usb-unplug <device>           pull a USB device out: one of those, or `disk`, the
+//!                               disk of `option disk-bus usb`
 //! monitor "<command>"           raw QEMU monitor command
 //! wait-exit [secs]              wait for QEMU to exit by itself
 //! quit                          stop QEMU now
@@ -61,6 +90,8 @@ pub struct ScriptOptions {
     pub config: QemuConfig,
     pub features: Option<String>,
     pub keep_image: bool,
+    /// The size the disk image file is grown to before the start, in MiB.
+    pub disk_mib: Option<u64>,
     /// Sectors of the disk image to fill with zeros before the start.
     pub zero_sectors: Vec<u64>,
 }
@@ -166,6 +197,7 @@ fn parse(text: &str) -> Result<(ScriptOptions, Vec<Command>)> {
         },
         features: None,
         keep_image: false,
+        disk_mib: None,
         zero_sectors: Vec::new(),
     };
     let mut commands = Vec::new();
@@ -191,6 +223,18 @@ fn parse(text: &str) -> Result<(ScriptOptions, Vec<Command>)> {
                         .ok_or_else(|| format!("line {line_number}: unknown media {:?}", tokens[1]))?;
                 }
                 Some("disk-bus") => options.config.disk_bus = value(1)?.clone(),
+                Some("usb") => {
+                    let devices = options.config.usb.get_or_insert_with(Vec::new);
+                    for name in &tokens[1..] {
+                        if qemu::usb_device(name).is_none() {
+                            return Err(format!("line {line_number}: unknown USB device {name:?}").into());
+                        }
+                        if devices.contains(name) {
+                            return Err(format!("line {line_number}: there is a USB device {name:?} already").into());
+                        }
+                        devices.push(name.clone());
+                    }
+                }
                 Some("disk-fault") => {
                     let write = match value(1)?.as_str() {
                         "read" => false,
@@ -203,6 +247,7 @@ fn parse(text: &str) -> Result<(ScriptOptions, Vec<Command>)> {
                     options.config.disk_fault = Some(DiskFault { write, sector });
                 }
                 Some("zero-sector") => options.zero_sectors.push(value(1)?.parse()?),
+                Some("disk-size") => options.disk_mib = Some(value(1)?.parse()?),
                 Some("qemu") => options.config.extra_args.extend(tokens[1..].iter().cloned()),
                 Some("keep-image") => options.keep_image = true,
                 other => return Err(format!("line {line_number}: unknown option {other:?}").into()),
@@ -243,6 +288,10 @@ struct Runner<'a> {
     /// Whether the machine has the disk image, for the host to look at.
     has_disk_image: bool,
     started: Instant,
+    /// Size of the guest's screen in pixels.
+    screen: (i32, i32),
+    /// Where the guest's pointer is, as far as the movements sent tell.
+    pointer: (i32, i32),
 }
 
 impl Runner<'_> {
@@ -297,6 +346,42 @@ impl Runner<'_> {
         Ok(())
     }
 
+    /// Runs a monitor command that says nothing unless something is wrong.
+    fn monitor_quietly(&mut self, command: &str) -> Result<()> {
+        let output = self.qmp.hmp(command)?;
+        if output.contains(r#""return": """#) {
+            Ok(())
+        } else {
+            Err(format!("QEMU did not do {command:?}: {}", output.trim()).into())
+        }
+    }
+
+    /// Moves the guest's pointer and keeps track of where it is. The guest
+    /// does not let it leave the screen.
+    fn move_pointer(&mut self, dx: i32, dy: i32) -> Result<()> {
+        self.qmp.hmp(&format!("mouse_move {dx} {dy}"))?;
+        self.pointer.0 = (self.pointer.0 + dx).clamp(0, self.screen.0 - 1);
+        self.pointer.1 = (self.pointer.1 + dy).clamp(0, self.screen.1 - 1);
+        Ok(())
+    }
+
+    /// Moves the guest's pointer to a point of the screen, in steps, the
+    /// way a hand does.
+    fn move_pointer_to(&mut self, x: i32, y: i32) -> Result<()> {
+        const STEP: i32 = 120;
+        if x < 0 || y < 0 || x >= self.screen.0 || y >= self.screen.1 {
+            return Err(format!("({x}, {y}) is not on the screen of {}x{} pixels", self.screen.0, self.screen.1).into());
+        }
+        while self.pointer != (x, y) {
+            let dx = (x - self.pointer.0).clamp(-STEP, STEP);
+            let dy = (y - self.pointer.1).clamp(-STEP, STEP);
+            self.move_pointer(dx, dy)?;
+            std::thread::sleep(Duration::from_millis(25));
+        }
+        std::thread::sleep(Duration::from_millis(60));
+        Ok(())
+    }
+
     fn require_exited(&mut self) -> Result<()> {
         if !self.has_disk_image {
             Err("host-* commands look at the disk image, which this machine does not have".into())
@@ -343,8 +428,35 @@ impl Runner<'_> {
             }
             "mouse-move" => {
                 let (dx, dy): (i32, i32) = (arg(0)?.parse()?, arg(1)?.parse()?);
-                self.qmp.hmp(&format!("mouse_move {dx} {dy}"))?;
+                self.move_pointer(dx, dy)?;
                 std::thread::sleep(Duration::from_millis(60));
+            }
+            "mouse-to" => {
+                let (x, y): (i32, i32) = (arg(0)?.parse()?, arg(1)?.parse()?);
+                self.move_pointer_to(x, y)?;
+            }
+            "mouse-drag-to" => {
+                let (x, y): (i32, i32) = (arg(0)?.parse()?, arg(1)?.parse()?);
+                self.qmp.hmp("mouse_button 1")?;
+                std::thread::sleep(Duration::from_millis(80));
+                self.move_pointer_to(x, y)?;
+                std::thread::sleep(Duration::from_millis(80));
+                self.qmp.hmp("mouse_button 0")?;
+                std::thread::sleep(Duration::from_millis(80));
+            }
+            "mouse-double-click" => {
+                for _ in 0..2 {
+                    self.qmp.hmp("mouse_button 1")?;
+                    std::thread::sleep(Duration::from_millis(50));
+                    self.qmp.hmp("mouse_button 0")?;
+                    std::thread::sleep(Duration::from_millis(50));
+                }
+            }
+            "mouse-right-click" => {
+                self.qmp.hmp("mouse_button 2")?;
+                std::thread::sleep(Duration::from_millis(80));
+                self.qmp.hmp("mouse_button 0")?;
+                std::thread::sleep(Duration::from_millis(80));
             }
             "mouse-wheel" => {
                 let dz: i32 = arg(0)?.parse()?;
@@ -369,6 +481,18 @@ impl Runner<'_> {
                 let file = format!("shots/{}.png", arg(0)?);
                 self.qmp.screenshot(&file)?;
                 self.say(&format!("screenshot saved to build/{file}"));
+            }
+            "usb-plug" => {
+                let name = arg(0)?;
+                let device = qemu::usb_device(name).ok_or_else(|| format!("unknown USB device {name:?}"))?;
+                self.monitor_quietly(&format!("device_add {device}"))?;
+            }
+            "usb-unplug" => {
+                let name = arg(0)?;
+                if name != qemu::USB_DISK && qemu::usb_device(name).is_none() {
+                    return Err(format!("unknown USB device {name:?}").into());
+                }
+                self.monitor_quietly(&format!("device_del {}", qemu::usb_device_id(name)))?;
             }
             "monitor" => {
                 let output = self.qmp.hmp(arg(0)?)?;
@@ -445,6 +569,18 @@ fn zero_sector(image: &Path, sector: u64) -> Result<()> {
     Ok(())
 }
 
+/// Makes the disk image file `mib` MiB long by adding zeros to its end.
+/// The partition table in it goes on describing a disk of the old size.
+fn grow_image(image: &Path, mib: u64) -> Result<()> {
+    let file = fs::OpenOptions::new().write(true).open(image)?;
+    let (now, wanted) = (file.metadata()?.len(), mib * 1024 * 1024);
+    if wanted < now {
+        return Err(format!("disk-size {mib} is less than the disk image has ({} MiB)", now / (1024 * 1024)).into());
+    }
+    file.set_len(wanted)?;
+    Ok(())
+}
+
 /// Runs a script file. Returns an error describing the first failed step.
 pub fn run_script(paths: &Paths, script: &Path) -> Result<()> {
     let text = fs::read_to_string(script)
@@ -460,8 +596,11 @@ pub fn run_script(paths: &Paths, script: &Path) -> Result<()> {
         for &sector in &options.zero_sectors {
             zero_sector(&image, sector)?;
         }
-    } else if options.keep_image || !options.zero_sectors.is_empty() {
-        return Err("keep-image and zero-sector need the disk image (media disk or iso+disk)".into());
+        if let Some(mib) = options.disk_mib {
+            grow_image(&image, mib)?;
+        }
+    } else if options.keep_image || options.disk_mib.is_some() || !options.zero_sectors.is_empty() {
+        return Err("keep-image, disk-size and zero-sector need the disk image (media disk or iso+disk)".into());
     }
     if media.has_iso() {
         crate::make_iso(paths, options.features.as_deref())?;
@@ -470,6 +609,9 @@ pub fn run_script(paths: &Paths, script: &Path) -> Result<()> {
     let _ = fs::remove_file(&serial_log);
     fs::create_dir_all(paths.build.join("shots"))?;
 
+    // What the kernel uses of the screen QEMU gives it.
+    let small = options.features.as_deref().is_some_and(|features| features.contains("small-screen"));
+    let screen = if small { (640, 480) } else { (1280, 800) };
     let child = qemu::spawn(paths, &options.config)?;
     let mut vm = Vm { child };
     let qmp = match Qmp::connect(QMP_PORT, Duration::from_secs(20)) {
@@ -488,6 +630,8 @@ pub fn run_script(paths: &Paths, script: &Path) -> Result<()> {
         image,
         has_disk_image: media.has_disk_image(),
         started: Instant::now(),
+        screen,
+        pointer: (screen.0 / 2, screen.1 / 2),
     };
 
     for command in &commands {
@@ -536,6 +680,9 @@ mod tests {
         let (options, _) = parse("option zero-sector 83968\noption zero-sector 83976\n").unwrap();
         assert_eq!(options.zero_sectors, [83968, 83976]);
         assert!(parse("option zero-sector first\n").is_err());
+        let (options, _) = parse("option disk-size 1024\n").unwrap();
+        assert_eq!(options.disk_mib, Some(1024));
+        assert!(parse("option disk-size large\n").is_err());
 
         assert_eq!(options.config.media, qemu::Media::Disk);
         let (options, _) = parse("option media iso+disk\n").unwrap();
@@ -543,5 +690,28 @@ mod tests {
         assert!(options.config.media.has_disk_image() && options.config.media.has_iso());
         assert!(parse("option media floppy\n").is_err());
         assert!(parse("option media\n").is_err());
+    }
+
+    #[test]
+    fn usb_devices_are_known_by_name() {
+        let (options, _) = parse("sleep 5\n").unwrap();
+        assert_eq!(options.config.usb, None);
+        // A controller without devices.
+        let (options, _) = parse("option usb\n").unwrap();
+        assert_eq!(options.config.usb, Some(Vec::new()));
+        let (options, commands) = parse("option usb keyboard mouse\noption usb hub\nusb-unplug mouse\n").unwrap();
+        assert_eq!(options.config.usb.as_deref().unwrap(), ["keyboard", "mouse", "hub"]);
+        assert_eq!(commands.len(), 1);
+        assert!(parse("option usb joystick\n").is_err());
+        assert!(parse("option usb mouse mouse\n").is_err());
+
+        // Every device has a name of its own for QEMU, on the controller.
+        for (name, _) in qemu::USB_DEVICES {
+            let device = qemu::usb_device(name).unwrap();
+            assert!(device.ends_with(&format!(",id=usb-{name},bus=xhci.0")), "{device}");
+        }
+        assert_eq!(qemu::usb_device("keyboard").unwrap(), "usb-kbd,usb_version=1,id=usb-keyboard,bus=xhci.0");
+        assert_eq!(qemu::usb_device("disk"), None);
+        assert_eq!(qemu::usb_device_id(qemu::USB_DISK), "usb-disk");
     }
 }

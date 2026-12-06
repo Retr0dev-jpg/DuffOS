@@ -5,13 +5,16 @@
 //!
 //! * clusters that are allocated but belong to no file or folder,
 //! * clusters beyond the end of a file whose size was not updated any more,
-//! * the long-name part of a folder entry whose main part was never written.
+//! * the long-name part of a folder entry whose main part was never written,
+//! * a second name for a file or a folder, where it was being renamed or
+//!   moved: the new name is written before the old one is taken away.
 //!
 //! The check walks every folder, verifies that this is indeed all that is
 //! wrong, and then removes the leftovers. It deliberately repairs nothing
 //! else: if the structure itself is damaged, the volume is left exactly as
 //! it is, still marked dirty, for a real repair tool.
 
+use alloc::collections::BTreeMap;
 use alloc::vec;
 use alloc::vec::Vec;
 
@@ -32,6 +35,10 @@ pub struct CheckReport {
     /// Long-name slots without an entry. They have been cleared, unless
     /// `damage` is set.
     pub orphaned_slots: u32,
+    /// Names that led to the same contents as another name: what a
+    /// renaming leaves that was cut short. They have been removed, unless
+    /// `damage` is set.
+    pub second_names: u32,
     /// Sectors of the FAT copies that had to be made equal to the first one.
     pub mirrored_sectors: u64,
     /// The first structural problem found, if any. Nothing was changed then.
@@ -46,6 +53,24 @@ struct Leftovers {
     overlong_chains: Vec<(u32, u32)>,
     /// First clusters of the folders that contain orphaned long-name slots.
     folders_with_orphans: Vec<u32>,
+    /// Entries that are the second name of something.
+    second_names: Vec<Place>,
+}
+
+/// Where a folder entry is.
+#[derive(Clone, Copy)]
+struct Place {
+    /// First cluster of the folder that holds the entry.
+    folder: u32,
+    first_slot: usize,
+    short_slot: usize,
+}
+
+/// An entry the walk has come across, by the contents it leads to.
+struct Seen {
+    place: Place,
+    size: u32,
+    is_dir: bool,
 }
 
 /// A set of cluster numbers, one bit each.
@@ -102,6 +127,17 @@ impl<D: BlockDevice> Fat32<D> {
             report.orphaned_slots += directory.orphans.len() as u32;
         }
 
+        // Of two names for the same contents, one goes. The contents stay.
+        for place in leftovers.second_names {
+            let mut directory = self.load_dir(place.folder)?;
+            self.mark_dirty()?;
+            for slot in place.first_slot..=place.short_slot {
+                directory.raw[slot * SLOT_SIZE] = dir::SLOT_DELETED;
+            }
+            self.store_dir(&directory, place.first_slot..place.short_slot + 1)?;
+            report.second_names += 1;
+        }
+
         // Files whose chain is longer than their size: end the chain where
         // the file ends, and only then free what followed.
         for (last, excess) in leftovers.overlong_chains {
@@ -153,12 +189,55 @@ impl<D: BlockDevice> Fat32<D> {
         self.claim_chain(root, owned)?;
         // Each folder is entered once: its chain can only be claimed once.
         let mut pending = vec![root];
+        // What has been found so far, by its first cluster.
+        let mut seen: BTreeMap<u32, Seen> = BTreeMap::new();
         while let Some(folder) = pending.pop() {
             let directory = self.load_dir(folder)?;
             if !directory.orphans.is_empty() {
                 leftovers.folders_with_orphans.push(folder);
             }
             for entry in directory.entries.iter().filter(|entry| !entry.is_dot()) {
+                let place = Place {
+                    folder,
+                    first_slot: entry.first_slot,
+                    short_slot: entry.short_slot,
+                };
+                if entry.is_dir() {
+                    self.folder_cluster(entry)?;
+                }
+                if entry.first_cluster != 0 {
+                    if let Some(first) = seen.get(&entry.first_cluster) {
+                        // A second name for the same contents is what an
+                        // interrupted renaming leaves. Anything else that
+                        // shares clusters is damage.
+                        if first.is_dir != entry.is_dir() || first.size != entry.size {
+                            return Err(FsError::Corrupt("two chains share a cluster"));
+                        }
+                        let mut extra = place;
+                        if entry.is_dir() && first.place.folder != folder {
+                            // A folder says itself which folder it is in,
+                            // and that settles which name is the valid one.
+                            let parent = self.parent_of(entry.first_cluster)?;
+                            if parent == folder {
+                                extra = first.place;
+                                let size = entry.size;
+                                seen.insert(entry.first_cluster, Seen { place, size, is_dir: true });
+                            } else if parent != first.place.folder {
+                                return Err(FsError::Corrupt("folder is in two folders, neither its parent"));
+                            }
+                        }
+                        leftovers.second_names.push(extra);
+                        continue;
+                    }
+                    seen.insert(
+                        entry.first_cluster,
+                        Seen {
+                            place,
+                            size: entry.size,
+                            is_dir: entry.is_dir(),
+                        },
+                    );
+                }
                 if entry.is_dir() {
                     let cluster = self.folder_cluster(entry)?;
                     self.claim_chain(cluster, owned)?;
@@ -187,6 +266,20 @@ impl<D: BlockDevice> Fat32<D> {
             }
         }
         Ok(())
+    }
+
+    /// The first cluster of the folder that the folder at `cluster` says it
+    /// is in.
+    fn parent_of(&mut self, cluster: u32) -> Result<u32, FsError> {
+        let directory = self.load_dir(cluster)?;
+        let link = directory
+            .entries
+            .iter()
+            .find(|entry| entry.short_name == dir::DOT_DOT)
+            .map(|entry| entry.first_cluster)
+            .ok_or(FsError::Corrupt("folder without an entry for its parent"))?;
+        // In a `..` entry, cluster 0 stands for the root folder.
+        Ok(if link == 0 { self.geometry.root_cluster } else { link })
     }
 
     /// Adds the chain that starts at `first` to `owned`; returns its length.

@@ -11,8 +11,10 @@
 extern crate alloc;
 
 mod acpi;
+mod apps;
 mod arch;
 mod boot;
+mod clipboard;
 mod drivers;
 mod explorer;
 mod fs;
@@ -20,6 +22,7 @@ mod gui;
 mod input;
 mod klog;
 mod mm;
+mod notepad;
 mod panic;
 mod power;
 mod shell;
@@ -30,10 +33,12 @@ mod util;
 
 use alloc::boxed::Box;
 use alloc::format;
-use alloc::sync::Arc;
+use alloc::string::String;
+use alloc::vec::Vec;
 use core::fmt::Write;
 
-use duffos_fs::FileSystem;
+use duffos_explorer::Place;
+use duffos_fs::{FileSystem, FsError};
 use duffos_fs::block::{Partition, SECTOR_SIZE};
 use duffos_fs::fat32::Fat32;
 use duffos_fs::gpt::{self, GptError, GptPartition, Guid};
@@ -43,15 +48,16 @@ use crate::arch::{apic, cpu, cpuinfo, gdt, interrupts, ioapic, pic};
 use crate::boot::{ImageInfo, LiveImage, LiveImageError, RsdpLocation};
 use crate::drivers::ahci::{self, PortOutcome};
 use crate::drivers::ramdisk::RamDisk;
-use crate::drivers::{disk, framebuffer, pci, ps2, rtc, serial};
+use crate::drivers::ps2::{DeviceError, Ps2Error};
+use crate::drivers::{disk, framebuffer, pci, ps2, rtc, serial, usb};
+use crate::apps::Kind;
 use crate::gui::desktop::{self, Desktop};
-use crate::gui::terminal::{self, Terminal};
-use crate::gui::window::Window;
-use crate::gui::console;
+use crate::gui::terminal::Terminal;
+use crate::gui::{console, icons};
 use crate::klog::{log_fail, log_info, log_ok, log_warn};
 use crate::mm::memmap::{PAGE_SIZE, PhysicalMemoryMap};
 use crate::mm::{heap, paging, phys};
-use crate::power::{Program, Running};
+use crate::task::TaskId;
 use crate::time::Deadline;
 use crate::util::{FixedString, Mib};
 
@@ -71,22 +77,30 @@ fn kernel_main() -> ! {
     set_up_platform(&handoff);
     start_scheduler();
     enumerate_pci();
+    usb::start();
     start_storage_driver(handoff.live_image);
     mount_root_file_system();
     start_input();
-    let running = start_desktop();
-    if running.desktop.is_none() || running.programs.iter().all(|program| program.name != shell::NAME) {
-        // A clean shutdown is asked for at the command prompt. Without one
-        // the system keeps running, and the log says so instead of leaving
-        // the reader to wonder why nothing more happens.
-        log_warn!("Command prompt — not available; the computer has to be switched off or reset by hand");
+    let desktop_task = start_desktop();
+    if desktop_task.is_none() {
+        // A clean shutdown is asked for on the desktop. Without one the
+        // system keeps running, and the log says so instead of leaving the
+        // reader to wonder why nothing more happens.
+        log_warn!("Desktop — not available; the computer has to be switched off or reset by hand");
     }
     serial::flush();
 
-    // The boot sequence is over. This task has nothing left to do until
-    // somebody asks for the system to be shut down.
-    let action = power::wait_for_request();
-    power::shut_down(action, running)
+    // The boot sequence is over. From here on this task cleans up after the
+    // programs that end, and waits for somebody to ask for the system to be
+    // shut down.
+    loop {
+        apps::reap();
+        if let Some(action) = power::requested() {
+            // Only comes back if the user called the shutdown off.
+            power::shut_down(action, desktop_task);
+        }
+        task::wait();
+    }
 }
 
 /// Stops the boot after a step has failed that the kernel cannot do without.
@@ -617,9 +631,9 @@ fn enumerate_pci() {
 }
 
 /// Starts the storage driver: takes over the AHCI controllers and registers
-/// the disks behind them. The disk image of a live medium becomes a disk of
-/// its own, ahead of all others, so that its file system is the one that
-/// gets mounted.
+/// the disks behind them, then the disks on the USB ports. The disk image of
+/// a live medium becomes a disk of its own, ahead of all others, so that its
+/// file system is the one that gets mounted.
 fn start_storage_driver(live_image: Option<LiveImage>) {
     let mut ram_disk = false;
     if let Some(image) = live_image {
@@ -694,13 +708,35 @@ fn start_storage_driver(live_image: Option<LiveImage>) {
             log_info!("AHCI controller at {}: {empty} ports without a device", device.location);
         }
     }
-    match (controllers, disks) {
-        // A system started from a live medium needs no disk of its own.
-        (0, _) if ram_disk => log_info!("No AHCI controller found; the RAM disk is the only disk"),
-        (_, 0) if ram_disk => log_info!("No SATA disk found; the RAM disk is the only disk"),
-        (0, _) => log_fail!("Storage driver — no AHCI controller found; the disk must be attached to a SATA controller"),
-        (_, 0) => log_fail!("Storage driver — no SATA disk found"),
-        _ => log_ok!("Started storage driver (AHCI, {disks} {})", if disks == 1 { "disk" } else { "disks" }),
+    // USB disks come after the SATA disks, in the order of their ports.
+    let usb_disks = usb::register_disks();
+    let count = |disks: usize| if disks == 1 { "disk" } else { "disks" };
+    match (disks, usb_disks) {
+        (0, 0) => {
+            // What could have held a disk decides what is said to be missing.
+            let (missing, hint) = match (controllers, usb::has_controller()) {
+                (0, false) => ("AHCI controller", "; the disk must be attached to a SATA controller"),
+                (_, false) => ("SATA disk", ""),
+                (0, true) => (
+                    "AHCI controller and no USB disk",
+                    "; the disk must be attached to a SATA controller or to a USB port",
+                ),
+                (_, true) => ("SATA disk and no USB disk", ""),
+            };
+            if ram_disk {
+                // A system started from a live medium needs no disk of its own.
+                log_info!("No {missing} found; the RAM disk is the only disk");
+            } else {
+                log_fail!("Storage driver — no {missing} found{hint}");
+            }
+        }
+        (_, 0) => log_ok!("Started storage driver (AHCI, {disks} {})", count(disks)),
+        (0, _) => log_ok!("Started storage driver (USB, {usb_disks} {})", count(usb_disks)),
+        _ => log_ok!(
+            "Started storage driver (AHCI, {disks} {}; USB, {usb_disks} {})",
+            count(disks),
+            count(usb_disks)
+        ),
     }
 }
 
@@ -784,11 +820,12 @@ fn mount_root_file_system() {
         match volume.check() {
             Ok(report) => match report.damage {
                 None => log_ok!(
-                    "Checked root file system ({} files, {} folders; freed {} lost clusters, cleared {} stray name entries, repaired {} FAT sectors)",
+                    "Checked root file system ({} files, {} folders; freed {} lost clusters, cleared {} stray name entries, removed {} names left by renaming, repaired {} FAT sectors)",
                     report.files,
                     report.folders,
                     report.reclaimed_clusters,
                     report.orphaned_slots,
+                    report.second_names,
                     report.mirrored_sectors
                 ),
                 Some(damage) => log_warn!(
@@ -815,9 +852,32 @@ fn mount_root_file_system() {
         return;
     }
     match fs::list("/") {
-        Ok(entries) => log_ok!("Started file system service (/ has {} entries)", entries.len()),
+        Ok(entries) => {
+            log_ok!("Started file system service (/ has {} entries)", entries.len());
+            prepare_home_folders();
+        }
         Err(error) => log_fail!("File system service — cannot list /: {error}"),
     }
+}
+
+/// Makes sure the folders are there that the file explorer has places for
+/// and that Notepad saves to first.
+fn prepare_home_folders() {
+    let folders = [Place::Home, Place::Documents, Place::Pictures].map(Place::path);
+    let mut made = 0;
+    for folder in folders {
+        let result = match fs::metadata(folder) {
+            Ok(found) if found.is_dir => Ok(()),
+            Ok(_) => Err(FsError::NotAFolder),
+            Err(FsError::NotFound) => fs::create_dir(folder).map(|()| made += 1),
+            Err(error) => Err(error),
+        };
+        if let Err(error) = result {
+            log_warn!("Home folders — {folder}: {error}");
+            return;
+        }
+    }
+    log_ok!("Home folders are in place ({}; {made} of them new)", folders.join(", "));
 }
 
 /// Starts the keyboard and mouse drivers and the input subsystem that
@@ -827,8 +887,11 @@ fn start_input() {
     if fadt.and_then(|fadt| fadt.has_8042) == Some(false) {
         log_info!("ACPI reports no PS/2 controller; looking for one anyway");
     }
-    let mut keyboard_runs = false;
-    let mut mouse_runs = false;
+    // The USB devices come first: a PS/2 keyboard or mouse that is not
+    // there is no failure when a USB one does the work.
+    let (usb_keyboards, usb_mice) = usb::start_input();
+    let mut keyboard_runs = usb_keyboards > 0;
+    let mut mouse_runs = usb_mice > 0;
     match ps2::init_controller() {
         Ok(controller) => {
             log_ok!(
@@ -837,6 +900,10 @@ fn start_input() {
             );
             let keyboard = match ps2::setup_keyboard(&controller) {
                 Ok(()) => true,
+                Err(DeviceError::NoDevice) if usb_keyboards > 0 => {
+                    log_info!("No PS/2 keyboard is connected; the keyboard is a USB device");
+                    false
+                }
                 Err(error) => {
                     log_fail!("PS/2 keyboard — {error}");
                     false
@@ -844,6 +911,10 @@ fn start_input() {
             };
             let mouse = match ps2::setup_mouse(&controller) {
                 Ok(info) => Some(info),
+                Err(DeviceError::NoDevice | DeviceError::NoPort) if usb_mice > 0 => {
+                    log_info!("No PS/2 mouse is connected; the mouse is a USB device");
+                    None
+                }
                 Err(error) => {
                     log_fail!("PS/2 mouse — {error}");
                     None
@@ -870,6 +941,9 @@ fn start_input() {
                 _ => {}
             }
         }
+        Err(Ps2Error::NotPresent) if usb_keyboards > 0 => {
+            log_info!("No PS/2 controller found; keyboard and mouse have to be USB devices");
+        }
         Err(error) => log_fail!("PS/2 controller — {error}"),
     }
 
@@ -886,151 +960,105 @@ fn start_input() {
 }
 
 /// Distance between the edges of the screen and the windows as they are
-/// first placed, and between the windows.
+/// first placed.
 const WINDOW_MARGIN: usize = 24;
-/// Size of the command prompt's text grid, if the screen has room for it.
-const PROMPT_COLUMNS: usize = 80;
-const PROMPT_ROWS: usize = 25;
-/// Size of the file explorer's list, if the screen has room for it: the
-/// length of the names that fit and the number of entries.
-const EXPLORER_NAME_COLUMNS: usize = 34;
-const EXPLORER_ROWS: usize = 18;
-/// On a screen that is too narrow for the two windows side by side, they
-/// overlap and are at least this many pixels apart in both directions.
+/// The two windows that are open from the start overlap, and are at least
+/// this many pixels apart in both directions, so that both title bars show.
 const OVERLAP_STEP: usize = 2 * WINDOW_MARGIN;
 /// How long the desktop may take to put its first picture on the screen.
 const DESKTOP_START_TIMEOUT_MS: u64 = 3000;
+/// The folder the file explorer shows when the system has started.
+const FIRST_FOLDER: &str = "/Home";
 
-/// Creates a window and starts the task of the program that runs in it.
-/// Failures are logged under the program's name.
-fn start_program(
-    name: &'static str,
-    title: &'static str,
-    (width, height): (usize, usize),
-    background: framebuffer::Color,
-    run: fn(Arc<Window>),
-) -> Option<Program> {
-    let Some(window) = Window::new(title, width, height, background.to_native()) else {
-        log_fail!("Starting {name} — not enough memory for its window");
-        return None;
-    };
-    let program_window = window.clone();
-    match task::spawn(name, move || run(program_window)) {
-        Ok(task) => Some(Program { name, task, window }),
-        Err(error) => {
-            log_fail!("Starting {name} — {error}");
-            None
-        }
-    }
-}
-
-/// Starts the two programs and the desktop that shows their windows.
-fn start_desktop() -> Running {
-    let mut running = Running::default();
+/// Starts the desktop with its taskbar, and the two programs that are open
+/// from the start. Returns the task of the desktop, if it runs.
+fn start_desktop() -> Option<TaskId> {
     let Some(fb) = framebuffer::info() else {
         log_fail!("Desktop — there is no framebuffer to draw on");
-        return running;
+        return None;
     };
-    let Some(mut desktop) = Desktop::new(fb) else {
+    let Some(desktop) = Desktop::new(fb) else {
         log_fail!(
             "Desktop — not enough memory for a copy of the screen ({} KiB)",
             fb.width * fb.height * 4 / 1024
         );
-        return running;
+        return None;
     };
+    let pictures = icons::init();
+    log_ok!(
+        "Drew the icons of the desktop ({pictures} pictures of {} and {} pixels)",
+        icons::SMALL,
+        icons::LARGE
+    );
+    log_ok!("Started clipboard (empty)");
+    let names: Vec<&str> = apps::KINDS.iter().map(|kind| kind.title()).collect();
+    log_ok!(
+        "Started program manager ({}; up to {} windows)",
+        names.join(", "),
+        apps::MAX_WINDOWS
+    );
 
-    // Side by side, with the margin around each, if the screen is wide
-    // enough for both windows at their full size. Otherwise they overlap:
-    // the explorer in the top-left corner and the command prompt in the
-    // bottom-right one, both small enough to leave a step between them, so
-    // that the title bar of the window behind shows.
+    // The file explorer in the top-left corner of the screen and the
+    // command prompt in the bottom-right one, both small enough to leave a
+    // step between them, so that the title bar of the window behind shows.
+    let (work_width, work_height) = desktop::work_area(fb.width, fb.height);
     let (frame_width, frame_height) = desktop::frame_size(0, 0);
-    let prompt_wanted = Terminal::client_size(PROMPT_COLUMNS, PROMPT_ROWS);
-    let explorer_wanted = explorer::client_size(EXPLORER_NAME_COLUMNS, EXPLORER_ROWS);
-    let side_by_side =
-        3 * WINDOW_MARGIN + 2 * frame_width + prompt_wanted.0 + explorer_wanted.0 <= fb.width;
-    let step = if side_by_side { 0 } else { OVERLAP_STEP };
     // The largest client area a window can have.
     let room = (
-        fb.width.saturating_sub(2 * WINDOW_MARGIN + frame_width + step),
-        fb.height.saturating_sub(2 * WINDOW_MARGIN + frame_height + step),
+        work_width.saturating_sub(2 * WINDOW_MARGIN + frame_width + OVERLAP_STEP),
+        work_height.saturating_sub(2 * WINDOW_MARGIN + frame_height + OVERLAP_STEP),
     );
-
     let (columns, rows) = Terminal::grid_size(room.0, room.1);
-    let (columns, rows) = (columns.min(PROMPT_COLUMNS), rows.min(PROMPT_ROWS));
+    let (columns, rows) = (columns.min(apps::PROMPT_COLUMNS), rows.min(apps::PROMPT_ROWS));
     let prompt_size = Terminal::client_size(columns, rows);
-    let prompt = start_program(shell::NAME, shell::TITLE, prompt_size, terminal::BACKGROUND, shell::run);
-    if prompt.is_some() {
-        log_ok!("Started command prompt ({columns}x{rows} characters)");
-    }
-
-    // The explorer is as high as the command prompt, so that the two line
-    // up.
-    let explorer_size = (
-        explorer_wanted.0.min(room.0),
-        explorer_wanted.1.max(prompt_size.1).min(room.1),
-    );
-    let explorer =
-        start_program(explorer::NAME, explorer::TITLE, explorer_size, explorer::BACKGROUND, explorer::run);
-    if explorer.is_some() {
-        log_ok!(
-            "Started file explorer (list of {} rows)",
-            explorer::list_rows(explorer_size.1)
-        );
-    }
-
     let prompt_frame = desktop::frame_size(prompt_size.0, prompt_size.1);
-    let (prompt_position, explorer_position) = if side_by_side {
-        (
-            (WINDOW_MARGIN, WINDOW_MARGIN),
-            (2 * WINDOW_MARGIN + prompt_frame.0, WINDOW_MARGIN),
-        )
-    } else {
-        (
-            (
-                fb.width.saturating_sub(WINDOW_MARGIN + prompt_frame.0),
-                fb.height.saturating_sub(WINDOW_MARGIN + prompt_frame.1),
-            ),
-            (WINDOW_MARGIN, WINDOW_MARGIN),
-        )
-    };
+    let prompt_at = (
+        work_width.saturating_sub(WINDOW_MARGIN + prompt_frame.0) as i32,
+        work_height.saturating_sub(WINDOW_MARGIN + prompt_frame.1) as i32,
+    );
+    let explorer_size = (explorer::SIZE.0.min(room.0), explorer::SIZE.1.min(room.1));
+    let explorer_at = (WINDOW_MARGIN as i32, WINDOW_MARGIN as i32);
+
     // The window that is added last is in front and has the keyboard: the
-    // command prompt, so that typing works from the start.
-    if let Some(program) = explorer {
-        desktop.add_window(program.window.clone(), explorer_position.0 as i32, explorer_position.1 as i32);
-        running.programs.push(program);
-    }
-    if let Some(program) = prompt {
-        desktop.add_window(program.window.clone(), prompt_position.0 as i32, prompt_position.1 as i32);
-        running.programs.push(program);
+    // command prompt, so that typing works from the start. A program that
+    // cannot be started has said so in the log.
+    let _ = apps::launch_at(
+        Kind::FileExplorer,
+        Some(String::from(FIRST_FOLDER)),
+        Some(explorer_size),
+        Some(explorer_at),
+    );
+    if apps::launch_at(Kind::CommandPrompt, None, Some(prompt_size), Some(prompt_at)).is_ok() {
+        log_info!("The command prompt shows {columns}x{rows} characters");
     }
 
-    let windows = desktop.window_count();
     // The log must be off the screen before the desktop draws on it. From
     // here on the log goes to the serial port and to `dmesg` only.
     console::release_screen();
     match task::spawn("desktop", move || desktop.run()) {
         Ok(task) => {
-            running.desktop = Some(task);
             let deadline = Deadline::after_ms(DESKTOP_START_TIMEOUT_MS);
             while !desktop::is_showing() && !deadline.expired() {
                 task::sleep_ms(time::MS_PER_TICK);
             }
             if desktop::is_showing() {
+                let windows = desktop::window_count();
+                let plural = if windows == 1 { "window" } else { "windows" };
+                log_ok!("Started window manager ({windows} {plural} on {work_width}x{work_height} pixels)");
                 log_ok!(
-                    "Started desktop ({}x{}, {windows} {})",
-                    fb.width,
-                    fb.height,
-                    if windows == 1 { "window" } else { "windows" }
+                    "Started taskbar (list of programs, {windows} window {}, clock)",
+                    if windows == 1 { "button" } else { "buttons" }
                 );
+                log_ok!("Started desktop ({}x{}, {windows} {plural})", fb.width, fb.height);
             } else {
                 log_fail!("Desktop — nothing was drawn within {DESKTOP_START_TIMEOUT_MS} ms");
             }
+            Some(task)
         }
         Err(error) => {
             console::take_screen();
             log_fail!("Desktop — {error}");
+            None
         }
     }
-    running
 }

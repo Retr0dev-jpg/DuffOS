@@ -1,0 +1,167 @@
+# Phase 2: the desktop. What the boot log says about it, the list of
+# programs, the menus of the right mouse button, and what a window can do:
+# move, change its size, fill the screen, go to the taskbar and come back,
+# close. The system is shut down from the list of programs with the mouse.
+option features test-mirror
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 2 items" 10
+wait-log "Started desktop (" 20
+expect-serial "Home folders are in place (/Home, /Home/Documents, /Home/Pictures; 0 of them new)"
+expect-serial "Drew the icons of the desktop (50 pictures of 16 and 20 pixels)"
+expect-serial "Started clipboard (empty)"
+expect-serial "Started program manager (Notepad, File Explorer, Command Prompt; up to 12 windows)"
+expect-serial "Started file explorer (window 1, opening /Home)"
+expect-serial "Started command prompt (window 2)"
+expect-serial "The command prompt shows 80x25 characters"
+expect-serial "Started window manager (2 windows on 1280x756 pixels)"
+expect-serial "Started taskbar (list of programs, 2 window buttons, clock)"
+expect-serial "Started desktop (1280x800, 2 windows)"
+sleep 300
+shot p2-desktop-start
+
+# The list of programs, with the keyboard and with the mouse.
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+sleep 300
+shot p2-desktop-programs
+key esc
+wait-serial "desktop| menu closed" 10
+mouse-to 45 779
+mouse-click
+wait-serial "desktop| menu at" 10
+mouse-to 90 611
+mouse-click
+wait-serial "desktop| menu chose Notepad" 10
+wait-serial "Started notepad (window 3)" 10
+wait-log "desktop| focus 3 Notepad" 10
+wait-log "notepad| title: Untitled - Notepad" 10
+sleep 400
+shot p2-desktop-notepad
+
+# The menu of the desktop.
+mouse-to 1000 150
+mouse-right-click
+wait-serial "desktop| menu at" 10
+sleep 300
+shot p2-desktop-menu
+key esc
+wait-serial "desktop| menu closed" 10
+
+# The title bar moves the window, a corner changes its size.
+mouse-to 300 64
+mouse-drag-to 700 120
+wait-serial "desktop| window 3 frame 472 104 662 494" 10
+sleep 300
+mouse-to 1132 595
+mouse-drag-to 1232 695
+wait-serial "desktop| window 3 frame 472 104 762 594" 10
+sleep 300
+shot p2-desktop-resized
+
+# A double click on the title bar fills the screen; another one goes back.
+mouse-to 800 120
+mouse-double-click
+wait-serial "desktop| window 3 frame 0 0 1280 756 maximized" 10
+sleep 800
+shot p2-desktop-maximized
+mouse-to 600 16
+mouse-double-click
+wait-serial "desktop| window 3 frame 472 104 762 594" 10
+sleep 800
+
+# The minimize button, and the button on the taskbar that brings the
+# window back. The button of the window in front puts it away.
+mouse-to 1128 120
+mouse-click
+wait-serial "desktop| window 3 minimized" 10
+sleep 400
+shot p2-desktop-minimized
+mouse-to 600 779
+mouse-click
+wait-serial "desktop| focus 3" 10
+sleep 800
+mouse-click
+wait-serial "desktop| window 3 minimized" 10
+sleep 800
+mouse-click
+wait-serial "desktop| focus 3" 10
+sleep 800
+
+# The menus of a taskbar button, of a title bar and of the taskbar.
+mouse-right-click
+wait-serial "desktop| menu at" 10
+sleep 300
+shot p2-desktop-button-menu
+key esc
+wait-serial "desktop| menu closed" 10
+mouse-to 800 120
+mouse-right-click
+wait-serial "desktop| menu at" 10
+sleep 300
+shot p2-desktop-title-menu
+key down
+key down
+key ret
+wait-serial "desktop| menu chose Maximize" 10
+wait-serial "desktop| window 3 frame 0 0 1280 756 maximized" 10
+sleep 400
+mouse-to 600 16
+mouse-right-click
+wait-serial "desktop| menu at" 10
+key down
+key ret
+wait-serial "desktop| menu chose Restore" 10
+wait-serial "desktop| window 3 frame 472 104 762 594" 10
+mouse-to 900 779
+mouse-right-click
+wait-serial "desktop| menu at" 10
+sleep 300
+shot p2-desktop-taskbar-menu
+key esc
+wait-serial "desktop| menu closed" 10
+
+# Alt+Tab goes to the window that was in front before, and back.
+key alt-tab
+wait-serial "desktop| focus 2" 10
+key alt-tab
+wait-serial "desktop| focus 3" 10
+# With Alt held down, a second Tab goes one window further back; the
+# window that was passed on the way stays where it was, so the next
+# Alt+Tab returns to the window the round began at.
+key alt-tab-tab
+wait-serial "desktop| focus 1" 10
+key alt-tab
+wait-serial "desktop| focus 3" 10
+# The other way around: Shift+Alt+Tab goes to the window used longest ago.
+key shift-alt-tab
+wait-serial "desktop| focus 2" 10
+key alt-tab
+wait-serial "desktop| focus 3" 10
+
+# The close button, and Alt+F4.
+mouse-to 1212 120
+mouse-click
+wait-serial "desktop| window 3 closed" 10
+wait-log "Stopped notepad (window 3)" 10
+key ctrl-esc
+key down
+key ret
+wait-serial "Started notepad (window 4)" 10
+wait-log "desktop| focus 4" 10
+key alt-f4
+wait-serial "desktop| window 4 closed" 10
+wait-log "Stopped notepad (window 4)" 10
+
+# Shut down from the list of programs.
+mouse-to 45 779
+mouse-click
+wait-serial "desktop| menu at" 10
+mouse-to 90 732
+# An item of a menu is chosen when the button goes down. The machine may be
+# off before the button could be let go, so it is not.
+mouse-down
+wait-serial "desktop| menu chose Shut down" 10
+wait-serial "Stopped file explorer (window 1)" 30
+wait-log "Stopped command prompt (window 2)" 30
+wait-log "Stopped desktop" 30
+wait-exit 60

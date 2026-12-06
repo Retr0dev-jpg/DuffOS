@@ -1,0 +1,133 @@
+# Phase 2: the right button in a question and in the panel that chooses a
+# file. Beside a text field, the menu offers what the buttons of the panel
+# do; on a line of the list of files it is about that line.
+option features test-mirror
+wait-serial "shell? /> " 120
+wait-log "Started desktop (" 20
+sleep 300
+line "notepad"
+wait-serial "Started notepad (window 3)" 10
+wait-log "desktop| focus 3" 10
+type "some text"
+wait-serial "notepad| title: *Untitled - Notepad" 10
+
+# Beside the text of Notepad, here on the bar at the bottom, the right
+# button shows the menu for editing; on a heading of the menu bar it opens
+# that menu, as the left button does.
+mouse-to 400 530
+mouse-right-click
+wait-serial "desktop| menu at 400 530: Undo | Redo | Cut | Copy | Paste | Select all" 10
+key esc
+wait-serial "desktop| menu closed" 10
+mouse-to 156 96
+mouse-right-click
+wait-serial "desktop| menu at 131 109: Undo | Redo | Cut | Copy | Paste | Select all | Find..." 10
+sleep 300
+shot p2-panel-menu-edit
+key esc
+wait-serial "desktop| menu closed" 10
+
+# Open asks about the text first. The menu of the question holds its three
+# answers; "Cancel" leaves everything as it is.
+key ctrl-o
+wait-serial "dialog| Unsaved changes" 10
+mouse-to 403 290
+mouse-right-click
+wait-serial "desktop| menu at 403 290: Save | Don't save | Cancel" 10
+sleep 300
+shot p2-panel-menu-question
+mouse-to 440 366
+mouse-click
+wait-serial "desktop| menu chose Cancel" 10
+wait-serial "dialog| answer: Cancel" 10
+sleep 800
+
+# The second time the text is given up, and the panel with the files comes.
+key ctrl-o
+wait-serial "dialog| Unsaved changes" 10
+mouse-to 403 290
+mouse-right-click
+wait-serial "desktop| menu at 403 290: Save | Don't save | Cancel" 10
+mouse-to 440 338
+mouse-click
+wait-serial "dialog| answer: Don't save" 10
+wait-serial "picker| Open in /Home/Documents: 2 items" 10
+sleep 800
+
+# The right button on a file selects it; the menu goes up one folder, opens
+# the folder again, and opens the file.
+mouse-to 300 226
+mouse-right-click
+wait-serial "desktop| menu at 300 226: Open | Go up one folder | Cancel" 10
+sleep 300
+shot p2-panel-menu-files
+mouse-to 360 274
+mouse-click
+wait-serial "desktop| menu chose Go up one folder" 10
+wait-serial "picker| Open in /Home: 2 items" 10
+sleep 800
+mouse-to 300 202
+mouse-right-click
+wait-serial "desktop| menu at 300 202" 10
+mouse-to 330 222
+mouse-click
+wait-serial "desktop| menu chose Open" 10
+wait-serial "picker| Open in /Home/Documents: 2 items" 10
+sleep 800
+mouse-to 300 226
+mouse-right-click
+wait-serial "desktop| menu at 300 226" 10
+mouse-to 330 246
+mouse-click
+wait-serial "picker| chose /Home/Documents/Welcome.txt" 10
+wait-serial "notepad| opened /Home/Documents/Welcome.txt" 10
+sleep 800
+
+# Save as: the menu of the empty part of the list says "Save" and can call
+# the whole thing off.
+key ctrl-shift-s
+wait-serial "picker| Save as in /Home/Documents: 2 items" 10
+mouse-to 300 350
+mouse-right-click
+wait-serial "desktop| menu at 300 350: Save | Go up one folder | Cancel" 10
+mouse-to 330 435
+mouse-click
+wait-serial "desktop| menu chose Cancel" 10
+wait-serial "picker| chose nothing" 10
+sleep 800
+
+# In the folder at the top there is nowhere to go up to: the item is pale,
+# and choosing it does nothing.
+key ctrl-o
+wait-serial "picker| Open in /Home/Documents: 2 items" 10
+mouse-to 300 350
+mouse-right-click
+wait-serial "desktop| menu at 300 350" 10
+mouse-to 360 398
+mouse-click
+wait-serial "picker| Open in /Home: 2 items" 10
+sleep 800
+mouse-to 300 350
+mouse-right-click
+wait-serial "desktop| menu at 300 350" 10
+mouse-to 360 398
+mouse-click
+wait-serial "picker| Open in /: 5 items" 10
+sleep 800
+mouse-to 300 350
+mouse-right-click
+wait-serial "desktop| menu at 300 350" 10
+sleep 300
+shot p2-panel-menu-top
+key esc
+wait-serial "desktop| menu closed" 10
+key esc
+wait-serial "picker| chose nothing" 10
+
+key alt-f4
+wait-serial "Stopped notepad (window 3)" 10
+line "shutdown"
+wait-serial "Stopped desktop" 60
+wait-exit 60
+host-file "/Home/Documents/Welcome.txt" "Welcome to DuffOS"
+host-missing "/Home/Documents/Untitled.txt"

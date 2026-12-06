@@ -9,7 +9,7 @@ option features test-mirror
 option zero-sector 83976
 wait-serial "[FAILED] Root file system (disk 0, partition 2) — file system is damaged (cluster chain runs into free space)" 120
 wait-serial "shell? /> " 120
-wait-log "explorer| / [This folder cannot be shown: no file system is mounted] selected=- top=0" 20
+wait-log "explorer| /Home: cannot be shown (no file system is mounted)" 20
 line "ls"
 wait-serial "shell| ls: .: no file system is mounted" 20
 line "echo hello > a.txt"

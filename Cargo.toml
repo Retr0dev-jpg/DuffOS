@@ -1,12 +1,12 @@
 [workspace]
 resolver = "3"
-members = ["kernel", "crates/kcore", "crates/fs", "crates/shell", "crates/explorer", "xtask"]
+members = ["kernel", "crates/kcore", "crates/fs", "crates/shell", "crates/explorer", "crates/text", "xtask"]
 # The kernel only builds for the UEFI target, so a plain `cargo build` / `cargo test`
 # covers the host-side crates and the build tool. Use `cargo xtask build` for the kernel.
-default-members = ["crates/kcore", "crates/fs", "crates/shell", "crates/explorer", "xtask"]
+default-members = ["crates/kcore", "crates/fs", "crates/shell", "crates/explorer", "crates/text", "xtask"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 publish = false
 

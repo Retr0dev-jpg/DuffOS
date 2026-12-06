@@ -69,7 +69,7 @@ pub fn write_dist(paths: &Paths) -> Result<PathBuf> {
     fs::copy(&iso, dist.join(format!("DuffOS-{VERSION}.iso")))?;
 
     let vmware_dir = dist.join(format!("DuffOS-{VERSION}-vmware"));
-    vmware::write_vm(&vmware_dir, &image)?;
+    vmware::write_vm(&vmware_dir, &image, false)?;
     copy_text(&packaging.join("vmware").join("README.txt"), &vmware_dir.join("README.txt"))?;
 
     let qemu_dir = dist.join(format!("DuffOS-{VERSION}-qemu"));

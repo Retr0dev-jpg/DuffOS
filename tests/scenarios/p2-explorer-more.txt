@@ -1,0 +1,198 @@
+# Phase 2: more of the File Explorer. A folder with more files than fit:
+# the wheel, the keys and the scroll bar; the menus of a file, of a folder,
+# of the headings and of the search box; names that cannot be used; a
+# folder that would go into itself; a second window; a narrow window, and
+# one as large as the screen.
+option features test-mirror
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 2 items" 10
+sleep 300
+# Many files, to have something to scroll.
+line "mkdir /Home/Documents/Many"
+line "cd /Home/Documents/Many"
+line "echo x > f01.txt"
+line "echo x > f02.txt"
+line "echo x > f03.txt"
+line "echo x > f04.txt"
+line "echo x > f05.txt"
+line "echo x > f06.txt"
+line "echo x > f07.txt"
+line "echo x > f08.txt"
+line "echo x > f09.txt"
+line "echo x > f10.txt"
+line "echo x > f11.txt"
+line "echo x > f12.txt"
+line "echo x > f13.txt"
+line "echo x > f14.txt"
+line "echo x > f15.txt"
+line "echo x > f16.txt"
+line "echo x > f17.txt"
+line "echo x > f18.txt"
+line "echo x > f19.txt"
+line "echo x > f20.txt"
+wait-serial "shell? /Home/Documents/Many> " 20
+
+mouse-to 425 357
+mouse-click
+wait-serial "desktop| focus 1" 10
+sleep 800
+mouse-to 103 156
+mouse-click
+wait-serial "explorer| /Home/Documents: 3 items" 10
+wait-log "explorer| shows: Many, Shopping list.txt, Welcome.txt" 10
+sleep 800
+mouse-to 325 142
+mouse-double-click
+wait-serial "explorer| /Home/Documents/Many: 20 items" 10
+sleep 800
+shot p2-ex-more-01-many
+
+# The wheel, the keys and the scroll bar move the list.
+mouse-to 425 300
+# One notch moves the list by three entries.
+mouse-wheel -1
+wait-serial "top 3" 10
+mouse-wheel -1
+wait-serial "top 6" 10
+sleep 300
+shot p2-ex-more-02-wheel
+mouse-wheel 1
+wait-serial "top 3" 10
+key end
+wait-serial "selected f20.txt" 10
+key home
+wait-serial "selected f01.txt" 10
+key pgdn
+wait-serial "selected f14.txt" 10
+mouse-to 739 200
+mouse-drag-to 739 500
+wait-serial "top 6" 10
+sleep 300
+shot p2-ex-more-03-scrollbar
+# The right button on the scroll bar is about the folder, as on the empty
+# part of the list.
+mouse-to 739 300
+mouse-right-click
+wait-serial "desktop| menu at 739 300: New folder" 10
+key esc
+wait-serial "desktop| menu closed" 10
+
+# The menu of the right button on a file: Copy.
+mouse-to 325 142
+mouse-right-click
+wait-serial "desktop| menu at" 10
+wait-log "selected f07.txt" 10
+sleep 300
+shot p2-ex-more-04-file-menu
+key down
+key down
+key down
+key ret
+wait-serial "clipboard| copied /Home/Documents/Many/f07.txt" 10
+
+# The menu of the headings: by size.
+mouse-to 541 115
+mouse-right-click
+wait-serial "desktop| menu at" 10
+sleep 300
+shot p2-ex-more-05-sort-menu
+key down
+key down
+key ret
+wait-serial "by Size up" 10
+
+# Names that cannot be used are explained.
+key ctrl-shift-n
+wait-serial "dialog| New folder" 10
+type "a/b"
+key ret
+wait-serial "dialog| This name cannot be used" 10
+sleep 300
+shot p2-ex-more-06-bad-name
+key ret
+wait-serial "dialog| New folder" 10
+key esc
+wait-serial "dialog| answer: Cancel" 10
+key f2
+wait-serial "dialog| Rename" 10
+type "f08"
+key ret
+wait-serial "dialog| This name is taken" 10
+key ret
+wait-serial "dialog| Rename" 10
+key esc
+wait-serial "dialog| answer: Cancel" 10
+
+# The search box: Ctrl+F, and its own menu.
+key ctrl-f
+type "f1"
+wait-serial "explorer| /Home/Documents/Many: 10 of 20 items" 10
+mouse-to 625 79
+mouse-right-click
+wait-serial "desktop| menu at" 10
+sleep 300
+shot p2-ex-more-07-search-menu
+key esc
+sleep 300
+key esc
+wait-serial "explorer| /Home/Documents/Many: 20 items" 10
+
+# A folder cannot be moved into itself.
+key backspace
+wait-serial "explorer| /Home/Documents: 3 items, selected Many" 10
+key ctrl-x
+wait-serial "clipboard| cut /Home/Documents/Many" 10
+key ret
+wait-serial "explorer| /Home/Documents/Many: 20 items" 10
+key ctrl-v
+wait-serial "dialog| Nothing was moved: Many could not be moved here. A folder cannot be put into itself." 10
+sleep 300
+shot p2-ex-more-08-into-itself
+key ret
+wait-serial "dialog| answer: OK" 10
+
+# A folder in a window of its own.
+key backspace
+wait-serial "explorer| /Home/Documents: 3 items, selected Many" 10
+sleep 500
+mouse-to 325 142
+mouse-right-click
+wait-serial "desktop| menu at" 10
+sleep 300
+shot p2-ex-more-09-folder-menu
+key down
+key down
+key ret
+wait-serial "Started file explorer (window 3, opening /Home/Documents/Many)" 10
+wait-serial "desktop| focus 3" 10
+sleep 500
+shot p2-ex-more-10-two-windows
+key alt-f4
+wait-serial "desktop| focus 1" 10
+
+# A narrow window leaves the date out.
+mouse-to 745 527
+mouse-drag-to 520 400
+sleep 500
+shot p2-ex-more-11-narrow
+# A double click on the title bar makes the window as large as the screen.
+mouse-to 250 40
+mouse-double-click
+sleep 800
+shot p2-ex-more-12-maximized
+sleep 500
+# The title bar is at the top of the screen now.
+mouse-to 250 16
+mouse-double-click
+sleep 800
+shot p2-ex-more-13-restored
+
+key ctrl-esc
+sleep 300
+shot p2-ex-more-14-start-menu
+key esc
+mouse-to 1100 600
+mouse-click
+wait-serial "desktop| focus 2" 10
+line "shutdown"
+wait-exit 60

@@ -4,7 +4,7 @@
 option features test-mirror
 option memory 64
 wait-serial "shell? /> " 120
-wait-log "explorer| / [3 folders, 1 file] selected=docs top=0" 20
+wait-log "explorer| /Home: 2 items" 20
 wait-log "[  OK  ] Started desktop (1280x800, 2 windows)" 20
 expect-serial "63.1 MiB RAM"
 line "dmesg"
@@ -21,14 +21,15 @@ wait-serial "shell|     220000  a" 20
 wait-serial "shell|     880000  b" 20
 wait-serial "shell? /> " 20
 key alt-tab
+key backspace
 key end
 key up
 key ret
-wait-log "explorer| /tmp [0 folders, 2 files] selected=a top=0" 20
+wait-log "explorer| /tmp: 2 items" 20
 key alt-tab
 line "rm tmp/a tmp/b"
 wait-serial "shell? /> " 60
-wait-log "explorer| /tmp [This folder is empty] selected=- top=0" 20
+wait-log "explorer| /tmp: 0 items" 20
 sleep 300
 shot m7-memory-64m
 line "shutdown"

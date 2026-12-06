@@ -5,16 +5,22 @@
 //! into the client area whenever it likes and tells the desktop which part
 //! changed; the desktop puts a frame and a title bar around the client area
 //! and copies everything to the screen. Where the window is on the screen,
-//! and whether it is in front, is the desktop's business alone.
+//! how large it is, and whether it is in front, is the desktop's business:
+//! the program is told when its client area has a new size and draws it
+//! again.
 
 use alloc::collections::VecDeque;
+use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
+use core::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering};
 
-use duffos_kcore::keyboard::KeyEvent;
+use duffos_kcore::keyboard::{KeyEvent, Modifiers};
 
 use super::canvas::{Canvas, Rect};
 use super::desktop;
+use super::icons::Icon;
+use super::menu::MenuItem;
 use crate::sync::{Mutex, SpinLock};
 use crate::task::{self, TaskId};
 use crate::time;
@@ -22,24 +28,62 @@ use crate::time;
 /// Events that are queued for a window at most; further ones are dropped.
 const MAX_EVENTS: usize = 64;
 
-/// Something that happened to a window.
+/// A button of the mouse.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MouseButton {
+    Left,
+    Right,
+    Middle,
+}
+
+/// Something that happened to a window. Positions are relative to the
+/// top-left corner of the client area.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WindowEvent {
     /// A key was pressed (or is repeating) while the window had the focus.
     Key(KeyEvent),
-    /// The left mouse button was pressed inside the client area.
+    /// A mouse button was pressed inside the client area.
     MouseDown {
-        /// Position relative to the top-left corner of the client area.
         x: i32,
         y: i32,
-        /// Whether this is the second press of a double click.
-        double: bool,
+        button: MouseButton,
+        /// 1 for a single press, 2 for the second press of a double click,
+        /// 3 for the third press in a row.
+        clicks: u8,
+        /// The modifier keys that were held.
+        modifiers: Modifiers,
     },
+    /// A mouse button that was pressed inside the client area was released,
+    /// wherever the pointer is by now.
+    MouseUp { x: i32, y: i32, button: MouseButton },
+    /// The pointer moved over the client area, or anywhere while a button
+    /// that was pressed inside the client area is held.
+    MouseMove { x: i32, y: i32 },
+    /// The pointer left the client area.
+    MouseLeave,
     /// The mouse wheel was turned over the window. Positive numbers scroll
     /// down (towards the end of the contents).
-    Wheel(i32),
-    /// The system is shutting down: the program has to end.
+    Wheel { x: i32, y: i32, delta: i32 },
+    /// The client area has a new size; see [`Window::size`].
+    Resized,
+    /// The window came to the front (`true`) or another one did.
+    Focus(bool),
+    /// The menu the program asked for with [`Window::popup_menu`] is gone:
+    /// the user chose the item with this number, or none.
+    Menu(Option<u16>),
+    /// The user wants the window closed. The program ends, unless it has
+    /// something to ask first.
+    CloseRequest,
+    /// The program has to end now.
     Close,
+}
+
+/// The shape of the pointer over a client area.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Cursor {
+    Arrow,
+    /// The bar that marks a place in text.
+    Text,
 }
 
 /// The pixels of a client area.
@@ -75,27 +119,69 @@ struct Inbox {
     owner: Option<TaskId>,
 }
 
+/// Nobody has asked the program to close its window.
+const CLOSE_IDLE: u8 = 0;
+/// The program was asked and has not reacted yet.
+const CLOSE_ASKED: u8 = 1;
+/// The program is asking the user what to do with unsaved work.
+const CLOSE_PROMPTING: u8 = 2;
+/// The user decided to keep the window open.
+const CLOSE_DECLINED: u8 = 3;
+
+/// What became of a request to close a window; see [`Window::close_answer`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CloseAnswer {
+    /// The program has not reacted yet.
+    Pending,
+    /// The program is asking the user about unsaved work.
+    Prompting,
+    /// The user wants to keep the window.
+    Declined,
+}
+
+/// Gives every window a number of its own, counted from 1.
+static NEXT_ID: AtomicU32 = AtomicU32::new(1);
+
 /// A window. Shared between the program that owns it and the desktop.
 pub struct Window {
-    title: &'static str,
-    width: usize,
-    height: usize,
+    id: u32,
+    icon: Icon,
+    /// Colour of the client area where the program has not drawn yet.
+    background: u32,
+    /// The smallest client area the program can work with.
+    min_size: (usize, usize),
+    title: Mutex<String>,
+    /// Counts the changes of the title, so that the desktop notices them.
+    title_version: AtomicU32,
     surface: Mutex<Surface>,
     inbox: SpinLock<Inbox>,
+    /// The program holds work that is not saved.
+    unsaved: AtomicBool,
+    close: AtomicU8,
+    cursor: AtomicU8,
 }
 
 impl Window {
     /// Creates a window whose client area is `width` by `height` pixels,
     /// filled with `background` (a native pixel value). Returns `None` if
     /// there is not enough memory for the pixels.
-    pub fn new(title: &'static str, width: usize, height: usize, background: u32) -> Option<Arc<Self>> {
+    pub fn new(
+        title: &str,
+        icon: Icon,
+        (width, height): (usize, usize),
+        min_size: (usize, usize),
+        background: u32,
+    ) -> Option<Arc<Self>> {
         let mut pixels = Vec::new();
         pixels.try_reserve_exact(width.checked_mul(height)?).ok()?;
         pixels.resize(width * height, background);
         Some(Arc::new(Self {
-            title,
-            width,
-            height,
+            id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
+            icon,
+            background,
+            min_size,
+            title: Mutex::new("window-title", String::from(title)),
+            title_version: AtomicU32::new(0),
             surface: Mutex::new(
                 "window-surface",
                 Surface {
@@ -114,22 +200,84 @@ impl Window {
                     owner: None,
                 },
             ),
+            unsaved: AtomicBool::new(false),
+            close: AtomicU8::new(CLOSE_IDLE),
+            cursor: AtomicU8::new(0),
         }))
     }
 
+    /// The number of the window, which no other window ever had.
+    pub fn id(&self) -> u32 {
+        self.id
+    }
+
+    /// The picture that stands for the window in its title bar and on the
+    /// taskbar.
+    pub fn icon(&self) -> Icon {
+        self.icon
+    }
+
+    /// The smallest client area the program can work with.
+    pub fn min_size(&self) -> (usize, usize) {
+        self.min_size
+    }
+
     /// The text in the title bar.
-    pub fn title(&self) -> &'static str {
-        self.title
+    pub fn title(&self) -> String {
+        self.title.lock().clone()
     }
 
-    /// Width of the client area in pixels.
-    pub fn width(&self) -> usize {
-        self.width
+    /// Changes the text in the title bar.
+    pub fn set_title(&self, title: &str) {
+        {
+            let mut current = self.title.lock();
+            if *current == title {
+                return;
+            }
+            *current = String::from(title);
+        }
+        self.title_version.fetch_add(1, Ordering::Release);
+        desktop::request_redraw();
     }
 
-    /// Height of the client area in pixels.
-    pub fn height(&self) -> usize {
-        self.height
+    /// A number that changes whenever the title does.
+    pub(super) fn title_version(&self) -> u32 {
+        self.title_version.load(Ordering::Acquire)
+    }
+
+    /// Size of the client area in pixels: width and height.
+    pub fn size(&self) -> (usize, usize) {
+        let surface = self.surface.lock();
+        (surface.width, surface.height)
+    }
+
+    /// Says whether the program holds work that would be lost if it ended.
+    pub fn set_unsaved(&self, unsaved: bool) {
+        self.unsaved.store(unsaved, Ordering::Release);
+    }
+
+    /// Whether the program holds work that would be lost if it ended.
+    pub fn has_unsaved(&self) -> bool {
+        self.unsaved.load(Ordering::Acquire)
+    }
+
+    /// Sets the shape of the pointer while it is over the client area.
+    pub fn set_cursor(&self, cursor: Cursor) {
+        let value = match cursor {
+            Cursor::Arrow => 0,
+            Cursor::Text => 1,
+        };
+        if self.cursor.swap(value, Ordering::AcqRel) != value {
+            desktop::request_redraw();
+        }
+    }
+
+    /// The shape of the pointer over the client area.
+    pub(super) fn cursor(&self) -> Cursor {
+        match self.cursor.load(Ordering::Acquire) {
+            1 => Cursor::Text,
+            _ => Cursor::Arrow,
+        }
     }
 
     /// Lets the program draw. `paint` returns the rectangle it changed,
@@ -151,22 +299,120 @@ impl Window {
         f(&mut self.surface.lock())
     }
 
+    /// Gives the client area a new size and tells the program. What the
+    /// window showed stays in the top-left corner; new room is filled with
+    /// the background until the program has drawn again. Returns `false`,
+    /// and leaves the window as it is, if there is no memory for it.
+    pub(super) fn resize(&self, width: usize, height: usize) -> bool {
+        {
+            let mut surface = self.surface.lock();
+            if (surface.width, surface.height) == (width, height) {
+                return true;
+            }
+            let Some(count) = width.checked_mul(height) else {
+                return false;
+            };
+            let mut pixels = Vec::new();
+            if pixels.try_reserve_exact(count).is_err() {
+                return false;
+            }
+            pixels.resize(count, self.background);
+            let kept_width = surface.width.min(width);
+            for row in 0..surface.height.min(height) {
+                pixels[row * width..row * width + kept_width]
+                    .copy_from_slice(&surface.pixels[row * surface.width..row * surface.width + kept_width]);
+            }
+            surface.pixels = pixels;
+            surface.width = width;
+            surface.height = height;
+            surface.dirty = Rect::new(0, 0, width as i32, height as i32);
+        }
+        self.send(WindowEvent::Resized);
+        true
+    }
+
+    /// Asks the desktop to show a menu with its top-left corner at `(x, y)`
+    /// of the client area. The answer arrives as [`WindowEvent::Menu`].
+    pub fn popup_menu(&self, x: i32, y: i32, items: Vec<MenuItem>) {
+        desktop::post(desktop::Command::Menu {
+            window: self.id,
+            x,
+            y,
+            items,
+        });
+    }
+
+    /// Asks the program to close the window, the way the close button does.
+    pub fn request_close(&self) {
+        // A program that is already asking the user is not asked again.
+        if self.close.load(Ordering::Acquire) != CLOSE_PROMPTING {
+            self.close.store(CLOSE_ASKED, Ordering::Release);
+            self.send(WindowEvent::CloseRequest);
+        }
+    }
+
+    /// The program tells that it is asking the user what to do with unsaved
+    /// work before it closes.
+    pub fn close_prompting(&self) {
+        self.close.store(CLOSE_PROMPTING, Ordering::Release);
+    }
+
+    /// The program tells that the user decided to keep the window open.
+    pub fn close_declined(&self) {
+        self.close.store(CLOSE_DECLINED, Ordering::Release);
+        task::wake(TaskId::KERNEL);
+    }
+
+    /// What became of the last [`Self::request_close`]. A program that
+    /// agrees simply ends, so there is no answer for that.
+    pub fn close_answer(&self) -> CloseAnswer {
+        match self.close.load(Ordering::Acquire) {
+            CLOSE_PROMPTING => CloseAnswer::Prompting,
+            CLOSE_DECLINED => CloseAnswer::Declined,
+            _ => CloseAnswer::Pending,
+        }
+    }
+
+    /// Forgets the answer to the last request to close.
+    pub fn close_reset(&self) {
+        self.close.store(CLOSE_IDLE, Ordering::Release);
+    }
+
     /// Queues an event for the program and wakes it. Called by the desktop.
     pub fn send(&self, event: WindowEvent) {
         let owner = {
             let mut inbox = self.inbox.lock();
+            // Only the newest position of the pointer matters, and one note
+            // about a new size is as good as several.
+            match event {
+                WindowEvent::MouseMove { .. } => {
+                    if let Some(last @ WindowEvent::MouseMove { .. }) = inbox.events.back_mut() {
+                        *last = event;
+                        return;
+                    }
+                }
+                WindowEvent::Resized if inbox.events.contains(&WindowEvent::Resized) => return,
+                _ => {}
+            }
             if inbox.events.len() >= MAX_EVENTS {
                 // The program is not keeping up, and what it was sent is
-                // lost. Two things it must not miss, though: the request to
-                // end, and Ctrl+C, which is the way to stop whatever keeps
-                // it busy. Those take the place of the newest event that is
-                // not a request to end itself.
+                // lost. A few things it must not miss, though: the requests
+                // to end, a new size, and Ctrl+C, which is the way to stop
+                // whatever keeps it busy. Those take the place of the newest
+                // event that can be done without.
                 let urgent = match &event {
-                    WindowEvent::Close => true,
+                    WindowEvent::Close | WindowEvent::CloseRequest | WindowEvent::Resized | WindowEvent::Menu(_) => {
+                        true
+                    }
                     WindowEvent::Key(key) => key.is_ctrl('c'),
                     _ => false,
                 };
-                let replaced = inbox.events.iter().rposition(|queued| *queued != WindowEvent::Close);
+                let replaced = inbox.events.iter().rposition(|queued| {
+                    !matches!(
+                        queued,
+                        WindowEvent::Close | WindowEvent::CloseRequest | WindowEvent::Resized | WindowEvent::Menu(_)
+                    )
+                });
                 match replaced {
                     Some(index) if urgent => {
                         inbox.events.remove(index);
@@ -217,8 +463,25 @@ impl Window {
         }
     }
 
+    /// Puts an event back, so that it is the next one the program gets. For
+    /// a part of the program that came across an event which is for the
+    /// program as a whole, such as the request to end.
+    pub fn unread(&self, event: WindowEvent) {
+        let mut inbox = self.inbox.lock();
+        // The queue must not grow: see `Window::new`.
+        if inbox.events.len() >= MAX_EVENTS {
+            inbox.events.pop_back();
+        }
+        inbox.events.push_front(event);
+    }
+
+    /// Takes the next event if one is queued already.
+    pub fn poll_event(&self) -> Option<WindowEvent> {
+        self.inbox.lock().events.pop_front()
+    }
+
     /// Looks through the queued events for a request to stop what the
-    /// program is doing: Ctrl+C, or the request to end altogether.
+    /// program is doing: Ctrl+C, or a request to end.
     ///
     /// Ctrl+C is taken out of the queue together with everything typed
     /// before it; a request to end stays, so that the program finds it when
@@ -230,8 +493,17 @@ impl Window {
             .iter()
             .rposition(|event| matches!(event, WindowEvent::Key(key) if key.is_ctrl('c')));
         if let Some(index) = ctrl_c {
+            // A new size is not something typed: the note about it stays.
+            let resized = inbox.events.iter().take(index + 1).any(|event| *event == WindowEvent::Resized);
             inbox.events.drain(..=index);
+            if resized {
+                inbox.events.push_front(WindowEvent::Resized);
+            }
         }
-        ctrl_c.is_some() || inbox.events.contains(&WindowEvent::Close)
+        ctrl_c.is_some()
+            || inbox
+                .events
+                .iter()
+                .any(|event| matches!(event, WindowEvent::Close | WindowEvent::CloseRequest))
     }
 }

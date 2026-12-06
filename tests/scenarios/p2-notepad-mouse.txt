@@ -1,0 +1,125 @@
+# Phase 2: Notepad with the mouse. Click, double click and dragging place
+# the caret and select; the menu of the right button and the Edit menu;
+# the line numbers; a smaller window with scroll bars and the wheel; a file
+# that is too large, one that holds no text, and a long one.
+option features test-mirror
+wait-serial "shell? /> " 120
+sleep 300
+line "notepad /Home/Documents/Welcome.txt"
+wait-serial "notepad| opened /Home/Documents/Welcome.txt" 20
+wait-log "desktop| focus 3" 10
+sleep 300
+# A click puts the caret into the fourth line, in front of "cuments".
+mouse-to 241 176
+mouse-click
+wait-serial "notepad| line 4 column 16" 10
+sleep 800
+# A double click selects the word.
+mouse-double-click
+wait-serial "selected \"Documents\"" 10
+sleep 800
+# Dragging selects.
+mouse-to 121 122
+mouse-drag-to 177 122
+wait-serial "selected \"Welcome\"" 10
+key ctrl-c
+wait-serial "clipboard| text \"Welcome\"" 10
+# The menu of the right button, at the end of the text: Paste.
+mouse-to 400 440
+mouse-right-click
+wait-serial "desktop| menu at" 10
+sleep 300
+shot p2-npm-context
+mouse-to 440 580
+mouse-click
+wait-serial "desktop| menu chose Paste" 10
+wait-serial "notepad| title: *Welcome.txt - Notepad" 10
+# The Edit menu with the mouse: Select all.
+mouse-to 157 96
+mouse-click
+wait-serial "desktop| menu at" 10
+sleep 300
+shot p2-npm-edit-menu
+mouse-to 171 286
+mouse-click
+wait-serial "desktop| menu chose Select all" 10
+wait-serial "selected \"Welcome to DuffOS" 10
+# A click on the line numbers selects the line.
+mouse-to 90 158
+mouse-click
+wait-serial "selected \"\\n\"" 10
+sleep 300
+# Make the window smaller from its corner: the scroll bars come.
+mouse-to 733 541
+mouse-drag-to 520 330
+sleep 500
+shot p2-npm-small
+mouse-to 300 200
+mouse-wheel -1
+mouse-wheel -1
+sleep 300
+shot p2-npm-scrolled
+# Save with the keyboard, then close.
+key ctrl-s
+wait-serial "notepad| saved /Home/Documents/Welcome.txt" 10
+key alt-f4
+wait-serial "Stopped notepad (window 3)" 10
+
+# Files Notepad cannot show.
+mouse-to 1100 600
+mouse-click
+wait-log "desktop| focus 2" 10
+sleep 300
+line "cd /tmp"
+line "cat ../samples/numbers.txt ../samples/numbers.txt ../samples/numbers.txt ../samples/numbers.txt > a"
+wait-serial "shell? /tmp> " 60
+line "cat a a a a > b"
+wait-serial "shell? /tmp> " 60
+line "cat b b > c"
+wait-serial "shell? /tmp> " 120
+line "notepad c"
+wait-serial "notepad| refused /tmp/c" 20
+wait-serial "dialog| Notepad cannot open this file" 10
+sleep 400
+shot p2-npm-too-large
+key ret
+key alt-f4
+wait-serial "Stopped notepad (window 4)" 10
+mouse-to 1100 600
+mouse-click
+wait-log "desktop| focus 2" 10
+sleep 300
+line "notepad /Home/Pictures/Sunrise.bmp"
+wait-serial "notepad| refused /Home/Pictures/Sunrise.bmp" 20
+sleep 400
+shot p2-npm-not-text
+key ret
+key alt-f4
+wait-serial "Stopped notepad (window 5)" 10
+mouse-to 1100 600
+mouse-click
+wait-log "desktop| focus 2" 10
+sleep 300
+# A large text file: it opens, and typing in it works.
+line "notepad b"
+wait-serial "notepad| opened /tmp/b" 60
+sleep 500
+key ctrl-end
+wait-serial "notepad| line" 20
+type "the end"
+wait-serial "notepad| title: *b - Notepad" 20
+sleep 500
+shot p2-npm-large
+key ctrl-s
+wait-serial "notepad| saved /tmp/b" 60
+key alt-f4
+wait-serial "Stopped notepad (window 6)" 10
+mouse-to 1100 600
+mouse-click
+wait-log "desktop| focus 2" 10
+sleep 300
+line "shutdown"
+wait-serial "Stopped desktop" 60
+wait-exit 60
+host-file "/Home/Documents/Welcome.txt" "saved here unless you choose another place."
+host-file "/tmp/b" "the end"

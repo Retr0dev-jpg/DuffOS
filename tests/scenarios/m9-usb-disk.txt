@@ -1,0 +1,91 @@
+# Milestone 9: DuffOS on a USB disk, as when the disk image is written to
+# a USB stick and a computer is started from it. Keyboard and mouse are USB
+# devices too, and the machine has neither a SATA disk nor a PS/2
+# controller. The disk is larger than the image, as a stick is: the image
+# fills its first 128 MiB, and the partition table still describes a disk
+# of that size.
+#
+# The system must find its partition on the USB disk, read and write there
+# (megabytes, so that the rings of the endpoints wrap around many times),
+# keep what was written over a restart, and leave the volume clean.
+option features test-mirror
+option disk-bus usb
+option disk-size 1024
+option usb keyboard mouse
+option qemu -machine i8042=off
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 2 items" 20
+expect-serial "[  OK  ] Detected USB device on port 1: QEMU USB HARDDRIVE [46f4:0001], SuperSpeed, mass storage"
+expect-serial "[  OK  ] Enumerated USB devices (3 connected, 3 in use, 8 ports)"
+expect-serial "[  OK  ] Detected USB disk on port 1 as disk 0 (QEMU QEMU HARDDISK, 1024.0 MiB, 2097152 sectors)"
+expect-serial "[ INFO ] Disk 0: revision 2.5+, fixed medium"
+expect-serial "[  OK  ] Started storage driver (USB, 1 disk)"
+expect-serial "[  OK  ] Read partition table of disk 0 (GPT, 2 partitions)"
+expect-serial "[  OK  ] Mounted FAT32 volume \"DUFFOS\" as / (disk 0, partition 2; 84.6 MiB total, 84.5 MiB free, 512-byte clusters)"
+expect-serial "[  OK  ] Started input subsystem (keyboard: yes, mouse: yes, queue for 256 events)"
+reject-serial "Detected SATA disk"
+
+line "cat samples/hello.txt"
+wait-serial "shell| Hello from DuffOS!" 20
+wait-serial "shell? /> " 20
+line "cd tmp"
+wait-serial "shell? /tmp> " 20
+line "echo written to a USB disk > note.txt"
+wait-serial "shell? /tmp> " 20
+# Three files: 220 KB, 880 KB and 3.5 MB.
+line "cat ../samples/numbers.txt ../samples/numbers.txt ../samples/numbers.txt ../samples/numbers.txt > a"
+wait-serial "shell? /tmp> " 60
+line "cat a a a a > b"
+wait-serial "shell? /tmp> " 60
+line "cat b b b b > c"
+wait-serial "shell? /tmp> " 120
+line "ls"
+wait-serial "shell|     220000  a" 20
+wait-serial "shell|     880000  b" 20
+wait-serial "shell|    3520000  c" 20
+wait-serial "shell? /tmp> " 20
+# The explorer shows the folder, by the mouse: the place "Computer", then
+# a double click on the fourth row.
+mouse-to 103 220
+mouse-click
+wait-serial "explorer| /: 5 items" 20
+mouse-to 325 220
+sleep 800
+mouse-double-click
+wait-serial "explorer| /tmp: 4 items" 20
+sleep 200
+shot m9-usb-disk
+
+# After a restart everything is where it was.
+key alt-tab
+line "reboot"
+wait-serial "[  OK  ] Unmounted / (volume marked clean)" 60
+wait-serial "[  OK  ] Stopped disk 0 (QEMU QEMU HARDDISK on USB port 1; write cache flushed)" 20
+wait-serial "[  OK  ] Stopped storage driver (1 disk)" 20
+wait-serial "[  OK  ] Stopped USB task" 20
+wait-serial "[  OK  ] Stopped USB controller at 00:02.0" 20
+wait-serial "[  OK  ] Detected USB disk on port 1 as disk 0" 120
+wait-serial "shell? /> " 120
+line "cat tmp/note.txt"
+wait-serial "shell| written to a USB disk" 20
+wait-serial "shell? /> " 20
+line "ls tmp"
+wait-serial "shell|    3520000  c" 20
+wait-serial "shell? /> " 20
+# The last lines of the large file are what they should be.
+line "cat tmp/a"
+wait-serial "shell| line 1000: the quick brown fox jumps over the lazy dog\nshell? /> " 120
+line "rm tmp/a tmp/b tmp/c"
+wait-serial "shell? /> " 60
+
+line "shutdown"
+wait-exit 60
+expect-serial "[  OK  ] Stopped disk 0 (QEMU QEMU HARDDISK on USB port 1; write cache flushed, stopped)"
+expect-serial "Powering off: entering ACPI sleep state S5"
+reject-serial "it was not unmounted cleanly"
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"
+host-ls "/tmp"
+host-file "/tmp/note.txt" "written to a USB disk"
+host-missing "/tmp/c"

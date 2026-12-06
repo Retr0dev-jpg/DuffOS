@@ -1,0 +1,43 @@
+The desktop
+===========
+
+Windows
+
+  drag the title bar           move the window
+  drag an edge or a corner     change its size
+  double-click the title bar   fill the screen, or go back to the size before
+  the three buttons            put away (minimize), fill the screen, close
+  click anywhere on a window   bring it to the front
+
+A window that holds work you have not saved asks before it closes.
+
+The taskbar
+
+  Menu                    Notepad, File Explorer, Command Prompt,
+                          Restart, Shut down
+  a button per window     click it to bring the window to the front;
+                          click the button of the window in front to put
+                          the window away
+  the clock               date and time
+
+The right mouse button
+
+  It opens a menu about the thing it is pressed on: the desktop, a title
+  bar, a button on the taskbar, a file, the empty part of a folder,
+  selected text. Escape or a click somewhere else closes the menu.
+
+Keyboard
+
+  Alt+Tab                 the window that was in front before this one;
+                          with Alt held down, every further Tab goes one
+                          window further back
+  Alt+F4                  close the window in front
+  Ctrl+Esc                open the Menu
+  Ctrl+C, Ctrl+X, Ctrl+V  copy, cut, paste; what is copied in one program
+                          can be pasted in another
+
+Shutting down
+
+  "Shut down" and "Restart" in the Menu, or the commands "shutdown" and
+  "reboot" in the Command Prompt. The system closes every program, asks
+  about work that is not saved, and writes down every step it takes.

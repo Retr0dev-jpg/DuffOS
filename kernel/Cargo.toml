@@ -9,11 +9,12 @@ description = "The DuffOS kernel: a single UEFI image that boots itself and runs
 # UEFI boot services bindings (GOP, memory map, configuration tables, ExitBootServices).
 uefi = { version = "0.41", default-features = false }
 # Pre-rasterized monospace bitmap font used by the boot console and the desktop.
-noto-sans-mono-bitmap = { version = "0.4", default-features = false, features = ["regular", "size_16", "unicode-basic-latin"] }
+noto-sans-mono-bitmap = { version = "0.4", default-features = false, features = ["regular", "bold", "size_16", "unicode-basic-latin"] }
 duffos-kcore = { path = "../crates/kcore" }
 duffos-fs = { path = "../crates/fs" }
 duffos-shell = { path = "../crates/shell" }
 duffos-explorer = { path = "../crates/explorer" }
+duffos-text = { path = "../crates/text" }
 
 [features]
 # Test builds only: adds the `crash` command to the command prompt, which

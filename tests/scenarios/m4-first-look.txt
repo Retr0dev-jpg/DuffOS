@@ -14,7 +14,7 @@ shot m4-first-help
 expect-serial "Started PS/2 keyboard driver"
 expect-serial "Started PS/2 mouse driver"
 expect-serial "Started input subsystem"
-expect-serial "Started command prompt (80x25 characters)"
+expect-serial "The command prompt shows 80x25 characters"
 reject-serial "[FAILED]"
 reject-serial "kernel panic"
 quit

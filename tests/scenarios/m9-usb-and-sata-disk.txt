@@ -1,0 +1,38 @@
+# Milestone 9: a SATA disk and a USB disk that both carry DuffOS, as when
+# the system is installed on the disk of a computer and a stick with the
+# same image is left in a socket. (The stick is a second view of the same
+# image file, which QEMU does not let it change.)
+#
+# The rule must leave no doubt: the disks are numbered SATA first, then
+# USB, and the first disk with a partition named "DuffOS" is the root. The
+# other one is named in the log and left alone.
+option features test-mirror
+option usb
+option qemu -drive id=stick,if=none,format=raw,snapshot=on,file=duffos.img -device usb-storage,id=usb-stick,drive=stick,bus=xhci.0
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 2 items" 20
+expect-serial "Detected SATA disk on AHCI port 0 as disk 0"
+expect-serial "[  OK  ] Detected USB device on port 1: QEMU USB HARDDRIVE [46f4:0001], SuperSpeed, mass storage"
+expect-serial "[  OK  ] Detected USB disk on port 1 as disk 1 (QEMU QEMU HARDDISK, 128.0 MiB, 262144 sectors)"
+expect-serial "[  OK  ] Started storage driver (AHCI, 1 disk; USB, 1 disk)"
+expect-serial "[  OK  ] Read partition table of disk 0 (GPT, 2 partitions)"
+expect-serial "[  OK  ] Read partition table of disk 1 (GPT, 2 partitions)"
+expect-serial "[ INFO ] Disk 1 partition 2 is not used: disk 0 already provides the root file system"
+expect-serial "[  OK  ] Mounted FAT32 volume \"DUFFOS\" as / (disk 0, partition 2; 84.6 MiB total, 84.5 MiB free, 512-byte clusters)"
+
+line "echo on the SATA disk > tmp/where.txt"
+wait-serial "shell? /> " 20
+line "cat tmp/where.txt"
+wait-serial "shell| on the SATA disk" 20
+wait-serial "shell? /> " 20
+
+line "shutdown"
+wait-exit 60
+expect-serial "[  OK  ] Unmounted / (volume marked clean)"
+expect-serial "[  OK  ] Stopped disk 1 (QEMU QEMU HARDDISK on USB port 1; write cache flushed, stopped)"
+expect-serial "[  OK  ] Stopped storage driver (2 disks)"
+expect-serial "Powering off: entering ACPI sleep state S5"
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"
+host-file "/tmp/where.txt" "on the SATA disk"

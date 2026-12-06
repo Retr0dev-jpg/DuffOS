@@ -1,0 +1,95 @@
+# Phase 2: Notepad with the keyboard. A file is opened from the Command
+# Prompt, changed, searched, saved under another name; closing the window,
+# opening another file and shutting down all ask about changes that are not
+# saved, and the shutdown that is called off leaves everything running.
+option features test-mirror
+wait-serial "shell? /> " 120
+sleep 300
+# Open a file from the command prompt.
+line "notepad /Home/Documents/Welcome.txt"
+wait-serial "notepad| opened /Home/Documents/Welcome.txt" 20
+wait-log "desktop| focus 3" 10
+sleep 400
+shot p2-np-open
+# Type at the start of the text, then undo part of it.
+type "Hello there"
+key ret
+wait-serial "notepad| title: *Welcome.txt - Notepad" 10
+sleep 300
+shot p2-np-typed
+key ctrl-z
+key ctrl-z
+sleep 300
+# Find.
+key ctrl-f
+type "taskbar"
+wait-serial "selected \"taskbar\"" 10
+sleep 300
+shot p2-np-find
+key esc
+# Select all, copy, then the File menu by keyboard.
+key ctrl-a
+key ctrl-c
+wait-serial "clipboard| text" 10
+key alt-f
+sleep 400
+shot p2-np-file-menu
+key esc
+# Save as: a new name in the same folder.
+key ctrl-shift-s
+wait-serial "picker| Save as in /Home/Documents" 10
+sleep 400
+shot p2-np-save-as
+type "Copy of welcome"
+key ret
+wait-serial "notepad| saved /Home/Documents/Copy of welcome.txt" 10
+sleep 300
+# Change it and close: the question about unsaved changes.
+key ctrl-end
+type "The end."
+key alt-f4
+wait-serial "dialog| Unsaved changes" 10
+sleep 400
+shot p2-np-unsaved
+key esc
+wait-serial "dialog| answer: Cancel" 10
+# Right mouse button in the text.
+mouse-to 300 200
+mouse-right-click
+sleep 400
+shot p2-np-context
+key esc
+# A file that is not text.
+key ctrl-o
+wait-serial "dialog| Unsaved changes" 10
+key right
+key ret
+wait-serial "picker| Open in /Home/Documents" 10
+sleep 300
+shot p2-np-open-picker
+key esc
+sleep 300
+# Shut down from the list of programs: Notepad still holds unsaved work.
+key ctrl-esc
+sleep 300
+key up
+key ret
+wait-serial "holds unsaved work" 20
+wait-serial "dialog| Unsaved changes" 10
+sleep 400
+shot p2-np-shutdown-asks
+key esc
+wait-serial "Shutdown cancelled" 20
+sleep 300
+# Again, and this time the changes are given up.
+key ctrl-esc
+sleep 300
+key up
+key ret
+wait-serial "dialog| Unsaved changes" 20
+key right
+key ret
+wait-serial "Stopped desktop" 60
+wait-exit 60
+host-file "/Home/Documents/Copy of welcome.txt" "Welcome to DuffOS"
+host-missing "/Home/Documents/Untitled.txt"

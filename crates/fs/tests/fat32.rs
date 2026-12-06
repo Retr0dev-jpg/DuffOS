@@ -786,6 +786,37 @@ fn driver_operation(volume: &mut impl FileSystem, model: &mut Tree, rng: &mut Rn
                 }
             }
         }
+        92..=95 => {
+            let (to_folder, to_name, to_key) = random_target(model, rng);
+            let to_path = format!("{}/{to_name}", stored_path(model, &to_folder));
+            let result = volume.rename(&path, &to_path);
+            match existing {
+                None => assert_eq!(result, Err(FsError::NotFound), "{path} to {to_path}"),
+                // The thing itself: at most its spelling changes.
+                Some(_) if to_key == key => {
+                    result.unwrap();
+                    model.get_mut(&key).unwrap().0 = to_name.into();
+                }
+                Some(_) if model.contains_key(&to_key) => {
+                    assert_eq!(result, Err(FsError::AlreadyExists), "{path} to {to_path}")
+                }
+                Some(Node::Folder) if to_key.starts_with(&format!("{key}/")) => {
+                    assert_eq!(result, Err(FsError::IntoItself), "{path} to {to_path}")
+                }
+                Some(_) => {
+                    result.unwrap();
+                    // Everything inside goes along.
+                    let prefix = format!("{key}/");
+                    let moved: Vec<String> =
+                        model.keys().filter(|other| **other == key || other.starts_with(&prefix)).cloned().collect();
+                    for old in moved {
+                        let (stored, node) = model.remove(&old).unwrap();
+                        let stored = if old == key { to_name.to_string() } else { stored };
+                        model.insert(format!("{to_key}{}", &old[key.len()..]), (stored, node));
+                    }
+                }
+            }
+        }
         _ => {
             let listing = volume.list(&format!("{folder}/")).unwrap();
             let mut listed: Vec<(String, bool, u64)> =
@@ -1361,6 +1392,175 @@ fn power_loss_at_any_point_only_leaks_clusters() {
     }
     // Every step was interrupted at least once.
     assert_eq!(interrupted_steps.len(), POWER_LOSS_STEPS.len());
+}
+
+/// The renamings of the power-loss test below: from, to.
+const RENAME_STEPS: &[(&str, &str)] = &[
+    // Another name in the same folder, a long one.
+    ("/report.txt", "/The report of this year.txt"),
+    // Into another folder.
+    ("/The report of this year.txt", "/Archive/r.txt"),
+    // A folder into another folder, and from there to the top.
+    ("/Projects/House", "/Archive/House"),
+    ("/Archive/House", "/House of ours"),
+    // Into a folder that has to grow for it.
+    ("/Archive/r.txt", "/crowd/a name that is long enough to make the folder grow.txt"),
+    // Only the spelling.
+    ("/House of ours", "/HOUSE OF OURS"),
+    // Back to a short name, out of a folder that is spread over two clusters.
+    ("/crowd/a name that is long enough to make the folder grow.txt", "/crowd/r"),
+];
+
+#[test]
+fn power_loss_during_a_rename_leaves_one_of_the_two_names() {
+    let mut rng = Rng(0x5EED_0012);
+    let data = rng.bytes(40_000);
+
+    let mut volume = mount(format_small(4096));
+    volume.write("/report.txt", &data[..30_000], WriteMode::Replace).unwrap();
+    volume.create_dir("/Archive").unwrap();
+    volume.create_dir("/Projects").unwrap();
+    volume.create_dir("/Projects/House").unwrap();
+    volume.write("/Projects/House/plan with a long name.txt", &data[..5000], WriteMode::Replace).unwrap();
+    volume.write("/Projects/House/b", &data[..10], WriteMode::Replace).unwrap();
+    volume.create_dir("/Projects/House/Garden").unwrap();
+    volume.write("/Projects/House/Garden/trees.txt", &data[..900], WriteMode::Replace).unwrap();
+    // A folder whose only cluster is nearly full.
+    volume.create_dir("/crowd").unwrap();
+    for index in 0..13 {
+        volume.write(&format!("/crowd/{index}"), b"c", WriteMode::Replace).unwrap();
+    }
+    let base = unmount(volume);
+    check(&base, Strictness::Clean);
+
+    // The uninterrupted run tells how many write requests there are, and
+    // what the volume holds after each step.
+    let mut volume = mount(base.clone());
+    let mut trees = vec![driver_tree(&mut volume)];
+    for (from, to) in RENAME_STEPS {
+        volume.rename(from, to).unwrap();
+        trees.push(driver_tree(&mut volume));
+    }
+    volume.unmount().unwrap();
+    let total_writes = volume.into_device().writes;
+    assert!(total_writes > 20, "only {total_writes} writes");
+    check(&volume_image_after(&base), Strictness::Clean);
+
+    let mut interrupted_steps = HashSet::new();
+    let mut second_names = 0;
+    for budget in 0..total_writes {
+        let (disk, _) = FailingDisk::new(base.clone(), budget, false, BlockError::Timeout);
+        let mut volume = Fat32::mount(disk, clock).unwrap();
+        let mut completed = 0;
+        for (from, to) in RENAME_STEPS {
+            match volume.rename(from, to) {
+                Ok(()) => completed += 1,
+                Err(error) => {
+                    assert_eq!(error, FsError::Disk(BlockError::Timeout), "budget {budget}");
+                    break;
+                }
+            }
+        }
+        if completed < RENAME_STEPS.len() {
+            interrupted_steps.insert(completed);
+        }
+        let crashed = volume.into_device().inner.into_vec();
+
+        // After the check, the renaming has either happened or not: there
+        // is nothing in between, and nothing else has changed.
+        let mut volume = mount(crashed);
+        let report = volume.check().unwrap();
+        assert_eq!(report.damage, None, "budget {budget}");
+        second_names += report.second_names;
+        let tree = driver_tree(&mut volume);
+        let (before, after) = (&trees[completed], trees.get(completed + 1).unwrap_or(&trees[completed]));
+        assert!(
+            tree == *before || tree == *after,
+            "budget {budget}: the volume is neither as before nor as after step {completed}: {:?}",
+            tree.keys().collect::<Vec<_>>()
+        );
+        volume.write("/after the crash.txt", b"still works", WriteMode::Replace).unwrap();
+        check(&unmount(volume), Strictness::Clean);
+    }
+    assert_eq!(interrupted_steps.len(), RENAME_STEPS.len());
+    // The state with two names was met, and dealt with.
+    assert!(second_names >= RENAME_STEPS.len() as u32, "only {second_names} second names");
+}
+
+/// The volume of the test above after all its renamings, unmounted.
+fn volume_image_after(base: &[u8]) -> Vec<u8> {
+    let mut volume = mount(base.to_vec());
+    for (from, to) in RENAME_STEPS {
+        volume.rename(from, to).unwrap();
+    }
+    unmount(volume)
+}
+
+#[test]
+fn renaming_and_moving() {
+    let mut rng = Rng(0x5EED_0011);
+    let data = rng.bytes(5000);
+    let mut volume = mount(format_with_fatfs(BIG_VOLUME_SECTORS));
+    volume.write("/notes.txt", &data, WriteMode::Replace).unwrap();
+    volume.create_dir("/Folder").unwrap();
+    volume.create_dir("/Folder/Inner").unwrap();
+    volume.write("/Folder/Inner/deep file.bin", &data[..700], WriteMode::Replace).unwrap();
+    volume.create_dir("/Other").unwrap();
+    let before = volume.metadata("/notes.txt").unwrap();
+
+    // Another name in the same folder: a long one for a short one.
+    volume.rename("/notes.txt", "/My notes of the day.txt").unwrap();
+    assert_eq!(volume.metadata("/notes.txt"), Err(FsError::NotFound));
+    let after = volume.metadata("/my notes of the day.txt").unwrap();
+    assert_eq!(after.name, "My notes of the day.txt");
+    assert_eq!((after.size, after.modified, after.is_dir), (before.size, before.modified, false));
+    assert_eq!(read_all(&mut volume, "/My notes of the day.txt"), data);
+    // And a short one for a long one.
+    volume.rename("/My notes of the day.txt", "/N.TXT").unwrap();
+    assert_eq!(volume.metadata("/n.txt").unwrap().name, "N.TXT");
+    // Only the spelling, and then nothing at all.
+    volume.rename("/N.TXT", "/n.Txt").unwrap();
+    assert_eq!(volume.metadata("/N.TXT").unwrap().name, "n.Txt");
+    volume.rename("/n.txt", "/n.Txt").unwrap();
+    assert_eq!(volume.list("/").unwrap().len(), 3);
+
+    // Into another folder, under another name.
+    volume.rename("/n.txt", "/Folder/Inner/moved.txt").unwrap();
+    assert_eq!(read_all(&mut volume, "/Folder/Inner/moved.txt"), data);
+    assert_eq!(volume.metadata("/n.txt"), Err(FsError::NotFound));
+    // A folder, with what is in it.
+    volume.rename("/Folder/Inner", "/Other/Inner again").unwrap();
+    assert_eq!(volume.list("/Folder").unwrap(), vec![]);
+    assert_eq!(read_all(&mut volume, "/Other/Inner again/deep file.bin"), &data[..700]);
+    assert_eq!(read_all(&mut volume, "/other/inner again/MOVED.TXT"), data);
+    // To the top and down again: the way back up has to follow.
+    volume.rename("/Other/Inner again", "/Top").unwrap();
+    let image = unmount(volume);
+    check(&image, Strictness::Clean);
+    let mut volume = mount(image);
+    volume.rename("/Top", "/Folder/Top").unwrap();
+    volume.write("/Folder/Top/new.txt", b"new", WriteMode::Replace).unwrap();
+
+    // What is refused changes nothing.
+    let tree = driver_tree(&mut volume);
+    assert_eq!(volume.rename("/missing", "/x"), Err(FsError::NotFound));
+    assert_eq!(volume.rename("/Folder", "/Other"), Err(FsError::AlreadyExists));
+    assert_eq!(volume.rename("/Folder", "/OTHER"), Err(FsError::AlreadyExists));
+    assert_eq!(volume.rename("/Folder/Top/new.txt", "/Folder/Top/MOVED.txt"), Err(FsError::AlreadyExists));
+    assert_eq!(volume.rename("/Folder", "/Folder/Top/in itself"), Err(FsError::IntoItself));
+    assert_eq!(volume.rename("/Folder", "/folder/in itself"), Err(FsError::IntoItself));
+    assert_eq!(volume.rename("/", "/x"), Err(FsError::RootFolder));
+    assert_eq!(volume.rename("/Folder", "/"), Err(FsError::RootFolder));
+    assert_eq!(volume.rename("/Folder", "/a:b"), Err(FsError::InvalidName));
+    assert_eq!(volume.rename("/Folder", "/missing/x"), Err(FsError::NotFound));
+    assert_eq!(volume.rename("/Folder", "/Folder/Top/moved.txt/x"), Err(FsError::NotAFolder));
+    assert_eq!(driver_tree(&mut volume), tree);
+    assert_eq!(tree.len(), 6);
+
+    // The other implementation sees the same.
+    let mut image = unmount(volume);
+    check(&image, Strictness::Clean);
+    assert_eq!(with_fatfs(&mut image, fatfs_tree), tree);
 }
 
 /// A disk on which a single request fails, as with a sector that cannot be
