@@ -100,7 +100,9 @@ file `EFIBOOT.IMG`; mount the boot volume and find the kernel and
 `LIVE.IMG` on it; and find in `LIVE.IMG` a partition named `DuffOS` with
 the files of `rootfs/`. Where `fsck.vfat` is installed, it checks each of
 the four FAT file systems first, and anything it would repair counts as a
-failure.
+failure. It has one remark on these volumes, which is not a fault: the
+count of free clusters is not filled in. The field is optional and `fatfs`
+leaves it open; DuffOS fills it in when it unmounts a volume.
 
 The same script looks at what DuffOS writes:
 
