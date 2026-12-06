@@ -201,11 +201,15 @@ Live system (a machine with the ISO image in its CD drive and no disk; see
       kept)` and `Powering off`, and the machine turns off.
 
 On VMware Workstation 26 the list was gone through with the disk image
-while DuffOS was written. For the release files, less was repeated: the
-virtual machine as it is packaged was started, a file was written and read,
-and it was shut down; and the "Live system" part was gone through with the
-ISO image on a machine with 128 MB of memory. Both through VMware's
-command-line tools, so without the mouse.
+while DuffOS was written. For the release files, less was repeated, and
+with the files as `cargo xtask dist` builds them on the development
+machine (the published ones are built by the CI from the same sources, and
+the CI has no VMware): the virtual machine as it is packaged was started, a
+file was written and read, and it was shut down, started again and
+restarted, with the file still there; and the "Live system" part was gone
+through with the ISO image on a machine with 128 MB of memory. Both through
+VMware's command-line tools, so without the mouse, and both once more after
+the build tool began to correct the folders `fatfs` writes.
 
 ## 6. What is not covered
 
