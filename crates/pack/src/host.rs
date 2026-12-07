@@ -109,6 +109,73 @@ pub fn pack(program: &Path, more: Option<&Path>) -> Result<Made, String> {
     })
 }
 
+/// The name the folder of the system has next to the folder of the
+/// programs: their `Cargo.toml` names the SDK by `../DuffOS/sdk`.
+pub const SYSTEM_FOLDER: &str = "DuffOS";
+
+/// What a program says where it would say where the sources of the system
+/// lie on the machine that built it.
+pub const SOURCES_IN_PROGRAMS: &str = "duffos";
+
+/// The places a compiler may name the sources of the system by when it
+/// builds the programs of the folder `apps`. It names a file by the folder
+/// it was started in: as that folder was named to it, or as the system
+/// resolves that name.
+pub fn places_of_the_system(apps: &Path) -> Vec<String> {
+    let mut places: Vec<String> = Vec::new();
+    for folder in [std::path::absolute(apps).ok(), fs::canonicalize(apps).ok()].into_iter().flatten() {
+        let Some(place) = folder.parent().map(|parent| parent.join(SYSTEM_FOLDER)) else {
+            continue;
+        };
+        let Some(place) = place.to_str() else {
+            continue;
+        };
+        // Windows resolves a path to the form `\\?\C:\...`, which no
+        // compiler is given.
+        let place = place.strip_prefix(r"\\?\").filter(|rest| rest.as_bytes().get(1) == Some(&b':')).unwrap_or(place);
+        if !places.iter().any(|known| known == place) {
+            places.push(place.to_string());
+        }
+    }
+    places
+}
+
+/// The argument that makes Cargo build programs which do not carry the
+/// place of the system's sources (`cargo build --config <this>`, for the
+/// Rust target `target`): the compiler writes [`SOURCES_IN_PROGRAMS`]
+/// where it would write that place. Cargo adds these options to the ones
+/// the folder's own `.cargo/config.toml` has for the target.
+///
+/// A program names the files its messages come from, and the files of the
+/// system by their whole path: the name of a user and of every folder
+/// above the sources would be in each program, and the size of a program
+/// would change with the length of that path. What is left of the place
+/// after this is a sum over it in the names of the functions, which moves
+/// the size of a program by a few bytes from one folder to another.
+pub fn hide_the_place(apps: &Path, target: &str) -> Option<String> {
+    let places = places_of_the_system(apps);
+    if places.is_empty() {
+        return None;
+    }
+    let options: Vec<String> = places
+        .iter()
+        .map(|place| {
+            let quoted = place.replace('\\', "\\\\").replace('"', "\\\"");
+            format!("\"--remap-path-prefix={quoted}={SOURCES_IN_PROGRAMS}\"")
+        })
+        .collect();
+    Some(format!("target.{target}.rustflags=[{}]", options.join(", ")))
+}
+
+/// The place of the system's sources that a built program carries after
+/// all, if it does: the compiler was started in a way that
+/// [`places_of_the_system`] did not foresee.
+pub fn carries_the_place(program: &[u8], apps: &Path) -> Option<String> {
+    places_of_the_system(apps)
+        .into_iter()
+        .find(|place| !place.is_empty() && program.windows(place.len()).any(|part| part == place.as_bytes()))
+}
+
 #[cfg(test)]
 mod tests {
     use std::path::PathBuf;
@@ -221,6 +288,38 @@ mod tests {
         fs::write(folder.join("nameless"), program("abi = 1\nid = clock\nversion = 1.0.0\nwindow = 1x1\n")).unwrap();
         let error = pack(&folder.join("nameless"), None).unwrap_err();
         assert!(error.contains("cannot be packed: "), "{error}");
+        fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn the_place_of_the_sources_is_named_to_be_hidden() {
+        let folder = scratch("place");
+        let apps = folder.join("DuffOS Apps");
+        fs::create_dir_all(&apps).unwrap();
+        // The system lies next to the programs, and no place has the form
+        // that only Windows itself understands.
+        let places = places_of_the_system(&apps);
+        assert!(!places.is_empty());
+        for place in &places {
+            assert!(place.ends_with(SYSTEM_FOLDER), "{place}");
+            assert!(!place.starts_with(r"\\?\"), "{place}");
+            assert!(!place.contains("DuffOS Apps"), "{place}");
+        }
+        // One option of the compiler for each place, as a list Cargo reads.
+        let argument = hide_the_place(&apps, "x86_64-unknown-none").unwrap();
+        assert!(argument.starts_with("target.x86_64-unknown-none.rustflags=[\"--remap-path-prefix="), "{argument}");
+        assert!(argument.ends_with("=duffos\"]"), "{argument}");
+        assert_eq!(argument.matches("--remap-path-prefix=").count(), places.len(), "{argument}");
+        assert_eq!(argument.matches('\\').count(), 2 * places.iter().map(|place| place.matches('\\').count()).sum::<usize>());
+        // A program that names a place is found out; one that names the
+        // folder of the programs, or nothing, is not.
+        let mut program = b"some code, and DuffOS Apps".to_vec();
+        assert_eq!(carries_the_place(&program, &apps), None);
+        program.extend_from_slice(places[0].as_bytes());
+        program.extend_from_slice(b"/sdk/src/io.rs");
+        assert_eq!(carries_the_place(&program, &apps).as_deref(), Some(places[0].as_str()));
+        // A folder that is not there has a place all the same: its name.
+        assert!(hide_the_place(&folder.join("missing").join("DuffOS Apps"), "x86_64-unknown-none").is_some());
         fs::remove_dir_all(&folder).unwrap();
     }
 }

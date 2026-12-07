@@ -211,6 +211,12 @@ pub fn build(paths: &Paths) -> Result<Vec<Program>> {
     let mut command = Command::new(cargo);
     command.current_dir(&folder);
     command.args(["build", "--release", "--target", TARGET]);
+    // The compiler would write the place of the system's sources on this
+    // machine into every program. It writes one name for it instead, so
+    // that the same sources make the same programs wherever they lie.
+    if let Some(hidden) = duffos_pack::host::hide_the_place(&folder, TARGET) {
+        command.args(["--config", &hidden]);
+    }
     for program in &listed {
         command.args(["--package", &program.package]);
     }
@@ -232,6 +238,9 @@ pub fn build(paths: &Paths) -> Result<Vec<Program>> {
             .map_err(|error| format!("{} is not a program DuffOS would start: {error}", file.display()))?;
         let name = image.manifest.name().unwrap_or("without a name");
         let size = bytes.len().div_ceil(1024);
+        if let Some(place) = duffos_pack::host::carries_the_place(&bytes, &folder) {
+            println!("Note: {} names the folder the system was built in ({place}); its size depends on that name.", file.display());
+        }
         check_note(&image.manifest, &format!("/{}", volume_path.join("/")))
             .map_err(|error| format!("{} cannot go on the volume as it is: {error}", file.display()))?;
         if volume_path.is_empty() {

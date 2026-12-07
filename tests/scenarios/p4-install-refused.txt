@@ -128,8 +128,8 @@ line "/samples/faults.app fill /tmp/filler.bin 64"
 wait-serial "KiB); 64 KiB of the volume are free" 120
 wait-serial "shell? /> " 30
 line "/System/Apps/installer.app /samples/clock-1.0.0.duff"
-wait-serial "installer| refused /samples/clock-1.0.0.duff: it needs 104 KB on the volume, and 64 KB are free" 20
-wait-serial "dialog| Installer: clock-1.0.0.duff cannot be installed: it needs 104 KB on the volume, and 64 KB are free. Nothing was changed. [OK]" 10
+wait-serial "installer| refused /samples/clock-1.0.0.duff: it needs 103 KB on the volume, and 64 KB are free" 20
+wait-serial "dialog| Installer: clock-1.0.0.duff cannot be installed: it needs 103 KB on the volume, and 64 KB are free. Nothing was changed. [OK]" 10
 sleep 400
 shot p4-refused-04-room
 key ret
@@ -149,7 +149,7 @@ wait-serial "shell? /> " 10
 line "rm /tmp/filler.bin"
 wait-serial "shell? /> " 30
 line "/System/Apps/installer.app /samples/clock-1.0.0.duff"
-wait-serial "dialog| Installer: Install Clock 1.0.0? It goes to /Apps/Clock and into the Menu, and takes 104 KB on the volume. Packages are not signed: nothing says who made this one. [Install | Cancel]" 20
+wait-serial "dialog| Installer: Install Clock 1.0.0? It goes to /Apps/Clock and into the Menu, and takes 103 KB on the volume. Packages are not signed: nothing says who made this one. [Install | Cancel]" 20
 key ret
 wait-serial "installer| installed clock 1.0.0 in /Apps/Clock" 30
 wait-serial "dialog| Installer: Clock 1.0.0 is installed. It is in the Menu now. [OK]" 10

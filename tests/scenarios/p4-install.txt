@@ -33,7 +33,7 @@ mouse-double-click
 wait-serial "explorer| opened /samples/clock-1.0.0.duff with /System/Apps/installer.app" 10
 wait-log "Started installer (window 3, opening /samples/clock-1.0.0.duff)" 10
 wait-serial "installer| /samples/clock-1.0.0.duff holds Clock 1.0.0 (clock), 2 files, for /Apps/Clock" 20
-wait-serial "dialog| Installer: Install Clock 1.0.0? It goes to /Apps/Clock and into the Menu, and takes 104 KB on the volume. Packages are not signed: nothing says who made this one. [Install | Cancel]" 10
+wait-serial "dialog| Installer: Install Clock 1.0.0? It goes to /Apps/Clock and into the Menu, and takes 103 KB on the volume. Packages are not signed: nothing says who made this one. [Install | Cancel]" 10
 sleep 400
 shot p4-install-02-question
 key ret
@@ -142,11 +142,11 @@ wait-serial "settings| Display: screen size automatic, now 1280x800, after a res
 key down
 key down
 key down
-wait-serial "settings| Apps: 1 installed (Clock 1.1.0 in /Apps/Clock, 1 file, 72 KB), marked Clock, keyboard on Pages" 10
+wait-serial "settings| Apps: 1 installed (Clock 1.1.0 in /Apps/Clock, 1 file, 71 KB), marked Clock, keyboard on Pages" 10
 sleep 400
 shot p4-install-08-settings
 key tab
-wait-serial "settings| Apps: 1 installed (Clock 1.1.0 in /Apps/Clock, 1 file, 72 KB), marked Clock, keyboard on Apps" 10
+wait-serial "settings| Apps: 1 installed (Clock 1.1.0 in /Apps/Clock, 1 file, 71 KB), marked Clock, keyboard on Apps" 10
 key delete
 wait-serial "dialog| Uninstall: Take Clock 1.1.0 off the system? Its folder /Apps/Clock is removed with everything in it, and so is what the program has kept in the registry. [Uninstall | Cancel]" 10
 sleep 400
