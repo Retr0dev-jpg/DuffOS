@@ -1,0 +1,191 @@
+//! Packages: installing a program from one, listing the programs that
+//! were installed, and taking one off again.
+//!
+//! This is [`duffos_pack::install`] with the volume and the registry
+//! reached through the calls of a program ([`Here`]). Only a program of
+//! the system gets anywhere with it: the folder of the installed programs
+//! and the keys that tell of them are the system's, and any other program
+//! is refused at the first change.
+//!
+//! ```ignore
+//! let mut here = packages::Here;
+//! let (head, plan) = packages::check_file(&mut here, "/Home/clock-1.0.0.duff")?;
+//! packages::install_file(&mut here, "/Home/clock-1.0.0.duff", &head, &plan, |_, _| {})?;
+//! ```
+
+use alloc::format;
+use alloc::string::String;
+use alloc::vec::Vec;
+
+use duffos_abi::Error;
+use duffos_pack::install::{self, Entry, Failure, Room, System};
+pub use duffos_pack::install::{APPS, InstallError, Installed, Plan, Recovered, Refusal, Removed, UninstallError};
+pub use duffos_pack::{ENDING, Head, PackError, has_signature};
+
+use crate::fs;
+use crate::registry::{self, Value};
+
+/// The volume and the registry as a program reaches them.
+pub struct Here;
+
+fn failed(path: &str, what: &str, error: Error) -> Failure {
+    format!("{path} {what}: {}", fs::describe(error))
+}
+
+impl System for Here {
+    fn find(&mut self, path: &str) -> Result<Option<bool>, Failure> {
+        match fs::metadata(path) {
+            Ok(found) => Ok(Some(found.is_folder)),
+            Err(Error::NotFound) => Ok(None),
+            Err(error) => Err(failed(path, "cannot be looked at", error)),
+        }
+    }
+
+    fn list(&mut self, folder: &str) -> Result<Vec<Entry>, Failure> {
+        let entries = fs::list(folder).map_err(|error| failed(folder, "cannot be listed", error))?;
+        Ok(entries
+            .into_iter()
+            .map(|entry| Entry {
+                name: entry.name,
+                is_folder: entry.is_folder,
+            })
+            .collect())
+    }
+
+    fn create_dir(&mut self, path: &str) -> Result<(), Failure> {
+        fs::create_dir(path).map_err(|error| failed(path, "cannot be made", error))
+    }
+
+    fn write(&mut self, path: &str, data: &[u8], append: bool) -> Result<(), Failure> {
+        let written = if append { fs::append(path, data) } else { fs::write(path, data) };
+        written.map_err(|error| failed(path, "cannot be written", error))
+    }
+
+    fn read(&mut self, path: &str) -> Result<Vec<u8>, Failure> {
+        fs::read(path).map_err(|error| failed(path, "cannot be read", error))
+    }
+
+    fn remove(&mut self, path: &str) -> Result<(), Failure> {
+        fs::remove(path).map_err(|error| failed(path, "cannot be removed", error))
+    }
+
+    fn rename(&mut self, from: &str, to: &str) -> Result<(), Failure> {
+        fs::rename(from, to).map_err(|error| format!("{from} cannot be moved to {to}: {}", fs::describe(error)))
+    }
+
+    fn room(&mut self) -> Result<Room, Failure> {
+        let volume = fs::volume().map_err(|error| format!("The volume does not say how much room it has: {}", fs::describe(error)))?;
+        Ok(Room {
+            free_bytes: volume.free_bytes,
+            cluster_bytes: volume.cluster_bytes,
+        })
+    }
+
+    fn value(&mut self, key: &str) -> Option<String> {
+        registry::read_text(key)
+    }
+
+    fn set(&mut self, key: &str, value: &str) -> Result<(), Failure> {
+        registry::write(key, &Value::Text(String::from(value)))
+            .map(|_| ())
+            .map_err(|error| format!("{key} cannot be stored in the registry: {}", error.message()))
+    }
+
+    fn unset(&mut self, key: &str) -> Result<(), Failure> {
+        registry::remove(key)
+            .map(|_| ())
+            .map_err(|error| format!("{key} cannot be taken out of the registry: {}", error.message()))
+    }
+
+    fn values(&mut self, below: &str) -> Vec<(String, String)> {
+        registry::list(below)
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|(key, value)| match value {
+                Value::Text(text) => Some((key, text)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn keys(&mut self, below: &str) -> Vec<String> {
+        registry::list(below).unwrap_or_default().into_iter().map(|(key, _)| key).collect()
+    }
+}
+
+/// Reads the bytes of the file at `path` from `offset` on until `into` is
+/// full; `false` if the file ends before that or cannot be read.
+fn read_whole(path: &str, offset: u64, into: &mut [u8]) -> bool {
+    let mut done = 0;
+    while done < into.len() {
+        match fs::read_at(path, offset + done as u64, &mut into[done..]) {
+            Ok(0) | Err(_) => return false,
+            Ok(count) => done += count,
+        }
+    }
+    true
+}
+
+/// Reads the package in the file at `path` and says whether it can be
+/// installed, and what installing it will do. Nothing is changed.
+pub fn check_file(here: &mut Here, path: &str) -> Result<(Head, Plan), Refusal> {
+    let found = fs::metadata(path).map_err(|error| Refusal::System(format!("{path} cannot be read: {}", fs::describe(error))))?;
+    if found.is_folder {
+        return Err(Refusal::Package(PackError::NotAPackage("it is a folder")));
+    }
+    install::check(here, found.size, |offset, into| read_whole(path, offset, into))
+}
+
+/// Installs the package in the file at `path`, which [`check_file`] found
+/// good: `head` and `plan` are what it returned. `progress` is told the
+/// file that is being copied and the bytes copied so far.
+pub fn install_file(
+    here: &mut Here,
+    path: &str,
+    head: &Head,
+    plan: &Plan,
+    progress: impl FnMut(&str, u64),
+) -> Result<(), InstallError> {
+    install::install(here, head, plan, |offset, into| read_whole(path, offset, into), progress)
+}
+
+/// The programs that were installed from packages, in the order of their
+/// names.
+pub fn installed() -> Vec<Installed> {
+    install::installed(&mut Here)
+}
+
+/// How deep the folders of an installed program are looked into.
+const DEEPEST: usize = 8;
+
+/// The files of a folder and of the folders in it, and the bytes they hold.
+fn held(folder: &str, depth: usize) -> Option<(usize, u64)> {
+    let (mut files, mut bytes) = (0, 0);
+    for entry in fs::list(folder).ok()? {
+        if !entry.is_folder {
+            files += 1;
+            bytes += entry.size;
+        } else if depth < DEEPEST {
+            let (more_files, more_bytes) = held(&format!("{folder}/{}", entry.name), depth + 1)?;
+            files += more_files;
+            bytes += more_bytes;
+        }
+    }
+    Some((files, bytes))
+}
+
+/// What an installed program holds on the volume: the number of its files
+/// and the bytes in them. `None` if its folder cannot be read.
+pub fn size_of(program: &Installed) -> Option<(usize, u64)> {
+    held(&program.folder, 0)
+}
+
+/// Takes an installed program off the system.
+pub fn uninstall(id: &str) -> Result<Removed, UninstallError> {
+    install::uninstall(&mut Here, id)
+}
+
+/// Undoes an installation that did not end, if there is one.
+pub fn recover() -> Result<Recovered, Failure> {
+    install::recover(&mut Here)
+}

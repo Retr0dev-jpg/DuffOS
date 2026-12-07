@@ -1,0 +1,80 @@
+//! Test builds only: the call that lets a program of the system bring the
+//! kernel down on purpose, or prepare it for a test.
+//!
+//! The Command Prompt of a test build has a command `crash` for each of
+//! these. What they show is what the kernel does when its own code fails:
+//! the panic screen, the guard page under a stack, the end of memory, the
+//! ways of turning the machine off one after the other. A program cannot
+//! do any of that to the kernel by itself, which is the point of running
+//! it in ring 3; so the kernel does it to itself, when asked.
+
+use alloc::boxed::Box;
+use alloc::vec;
+use core::sync::atomic::{AtomicU64, Ordering};
+
+use duffos_abi::{Error, test};
+use duffos_fs::WriteMode;
+
+use super::Process;
+use super::syscall::{copy_out, failed, path_in};
+use crate::mm::{heap, phys};
+use crate::{fs, power};
+
+/// Megabytes taken by [`test::TAKE_MEMORY`] so far.
+static TAKEN: AtomicU64 = AtomicU64::new(0);
+
+pub fn call(process: &Process, what: u64, a: u64, b: u64) -> Result<u64, Error> {
+    if !process.is_system() {
+        return Err(Error::NotAllowed);
+    }
+    match what {
+        test::PANIC => panic!("crash requested at the command prompt"),
+        test::FAULT => {
+            // SAFETY: not safe at all, on purpose: the address is not
+            // mapped, so the write raises a page fault inside the kernel.
+            unsafe { core::ptr::write_volatile(0x0000_7FFF_DEAD_B000 as *mut u8, 0) };
+            Ok(0)
+        }
+        test::STACK => Ok(use_up_the_stack(0)),
+        test::TAKE_MEMORY => {
+            // A megabyte at a time, and none of it is given back.
+            for _ in 0..a {
+                Box::leak(vec![0u8; 1 << 20].into_boxed_slice());
+                TAKEN.fetch_add(1, Ordering::Relaxed);
+            }
+            Ok(TAKEN.load(Ordering::Relaxed))
+        }
+        test::SKIP_POWER_METHODS => {
+            let count = u8::try_from(a).map_err(|_| Error::BadArgument)?;
+            power::test_hooks::skip_methods(count);
+            Ok(0)
+        }
+        test::LEAVE_ACPI => Ok(power::test_hooks::leave_acpi_mode() as u64),
+        test::WRITE_TEST_PROGRAM => {
+            let path = path_in(process, a, b)?;
+            let file = super::test_program().ok_or(Error::NoMemory)?;
+            fs::write(&path, &file, WriteMode::Replace).map_err(|error| failed(process, error))?;
+            Ok(file.len() as u64)
+        }
+        test::MEMORY => {
+            let (free_frames, _) = phys::frame_counts();
+            let (heap_bytes, _) = heap::usage();
+            let mut record = [0u8; 16];
+            record[..8].copy_from_slice(&(free_frames as u64).to_le_bytes());
+            record[8..].copy_from_slice(&(heap_bytes as u64).to_le_bytes());
+            copy_out(process, a, &record)?;
+            Ok(0)
+        }
+        _ => Err(Error::BadArgument),
+    }
+}
+
+/// Calls itself until the stack of the task is used up.
+#[allow(unconditional_recursion)]
+#[inline(never)]
+fn use_up_the_stack(depth: u64) -> u64 {
+    // Something on the stack that the compiler cannot optimize away.
+    let mut ballast = [depth; 32];
+    core::hint::black_box(&mut ballast);
+    use_up_the_stack(depth + 1) + ballast[0]
+}

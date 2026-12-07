@@ -1,0 +1,299 @@
+//! The programs the system knows of, as the registry holds them.
+//!
+//! The Menu of the desktop lists these programs, and "Open with" in the
+//! File Explorer offers them. Each is a key under [`BRANCH`]: its last name
+//! is the id of the program, its value the path of the program's file.
+//!
+//! ```text
+//! system/programs/clock = /Apps/Clock/clock.app
+//! ```
+//!
+//! The programs of the system itself ([`SYSTEM`]) are in the list without
+//! a key, in the order of the Menu, and no key puts another file in the
+//! place of one of them: whatever the registry holds, the system can
+//! start its own programs. One of them, the Installer, is not in the Menu:
+//! it is started by opening a package. Every key adds a program behind
+//! them, and such a program is in the Menu. What a
+//! program is called and which picture stands for it is not stored here:
+//! the file of the program says so itself, in its note.
+//!
+//! A value that names no program stays in the registry as it is and is
+//! passed over; [`list`] says which values those were.
+
+use alloc::string::String;
+use alloc::vec::Vec;
+use core::fmt;
+
+use crate::{Value, key};
+
+/// The keys of the programs begin with this.
+pub const BRANCH: &str = "system/programs";
+/// The longest id a program can have, in bytes.
+pub const MAX_ID_BYTES: usize = 32;
+
+/// The ids of the programs of the system.
+pub const NOTEPAD: &str = "notepad";
+pub const EXPLORER: &str = "explorer";
+pub const PROMPT: &str = "prompt";
+pub const SETTINGS: &str = "settings";
+pub const TASK_MANAGER: &str = "taskmgr";
+pub const INSTALLER: &str = "installer";
+
+/// A program of the system itself. What its file says about it is repeated
+/// here, for when the file cannot be read; the tool that builds the system
+/// refuses to go on when the two differ.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct OfTheSystem {
+    /// The name the system knows the program by.
+    pub id: &'static str,
+    /// The file of the program.
+    pub file: &'static str,
+    /// What the program is called: the name that its note has.
+    pub name: &'static str,
+    /// The picture that stands for it: the one that its note names.
+    pub icon: &'static str,
+    /// It has one window at most, as its note says.
+    pub single: bool,
+    /// It is a tool for the system itself: the Menu lists it apart from the
+    /// programs one works with.
+    pub tool: bool,
+    /// The Menu lists it. A program that is only there to open files of
+    /// one kind is not listed.
+    pub menu: bool,
+}
+
+/// The programs of the system; those the Menu lists, in its order.
+pub const SYSTEM: [OfTheSystem; 6] = [
+    OfTheSystem {
+        id: NOTEPAD,
+        file: "/System/Apps/notepad.app",
+        name: "Notepad",
+        icon: "notepad",
+        single: false,
+        tool: false,
+        menu: true,
+    },
+    OfTheSystem {
+        id: EXPLORER,
+        file: "/System/Apps/explorer.app",
+        name: "File Explorer",
+        icon: "folder",
+        single: false,
+        tool: false,
+        menu: true,
+    },
+    OfTheSystem {
+        id: PROMPT,
+        file: "/System/Apps/prompt.app",
+        name: "Command Prompt",
+        icon: "terminal",
+        single: false,
+        tool: false,
+        menu: true,
+    },
+    OfTheSystem {
+        id: SETTINGS,
+        file: "/System/Apps/settings.app",
+        name: "Settings",
+        icon: "gear",
+        single: true,
+        tool: true,
+        menu: true,
+    },
+    OfTheSystem {
+        id: TASK_MANAGER,
+        file: "/System/Apps/taskmgr.app",
+        name: "Task Manager",
+        icon: "activity",
+        single: true,
+        tool: true,
+        menu: true,
+    },
+    OfTheSystem {
+        id: INSTALLER,
+        file: "/System/Apps/installer.app",
+        name: "Installer",
+        icon: "package",
+        single: true,
+        tool: true,
+        menu: false,
+    },
+];
+
+/// The program of the system with this id, if it is one.
+pub fn of_the_system(id: &str) -> Option<&'static OfTheSystem> {
+    SYSTEM.iter().find(|program| program.id == id)
+}
+
+/// A program the system knows of.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Known {
+    /// The name the system knows the program by.
+    pub id: String,
+    /// The path of its file.
+    pub file: String,
+}
+
+/// A value under [`BRANCH`] that does not name a program.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Unusable {
+    pub key: String,
+    pub value: Value,
+}
+
+impl fmt::Display for Unusable {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "{} = {} does not name a program (the key ends with the id of the program, which is none of the system's own; the value is the path of its file)",
+            self.key, self.value
+        )
+    }
+}
+
+/// Whether a text can be the id of a program: small letters, digits and
+/// `-`, beginning with a letter, [`MAX_ID_BYTES`] bytes at most. The SDK
+/// asks the same of the id in a program's note.
+pub fn is_id(id: &str) -> bool {
+    id.len() <= MAX_ID_BYTES
+        && id.starts_with(|first: char| first.is_ascii_lowercase())
+        && id.chars().all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == '-')
+}
+
+/// The key that names the file of the program with this id.
+pub fn key_of(id: &str) -> String {
+    let mut key = String::from(BRANCH);
+    key.push(key::SEPARATOR);
+    key.push_str(id);
+    key
+}
+
+/// The id a key under [`BRANCH`] stands for: its one name below the branch,
+/// in small letters, if that can be an id.
+fn id_of(key: &str) -> Option<String> {
+    let key = key::lower(key);
+    let below = key.strip_prefix(BRANCH)?.strip_prefix(key::SEPARATOR)?;
+    (!below.contains(key::SEPARATOR) && is_id(below)).then(|| String::from(below))
+}
+
+/// The programs the system knows of: those of the system first, in the
+/// order of the Menu, then the others in the order of `stored`, which are
+/// the values the registry holds under [`BRANCH`] with their whole keys.
+/// Of two keys for one id the first counts. Also returns the values that
+/// name no program.
+pub fn list(stored: impl IntoIterator<Item = (String, Value)>) -> (Vec<Known>, Vec<Unusable>) {
+    let mut known: Vec<Known> = SYSTEM
+        .iter()
+        .map(|program| Known {
+            id: String::from(program.id),
+            file: String::from(program.file),
+        })
+        .collect();
+    let mut unusable = Vec::new();
+    for (key, value) in stored {
+        let file = value.as_text().filter(|file| file.starts_with('/') && file.len() > 1);
+        match (id_of(&key), file) {
+            (Some(id), Some(file)) if !known.iter().any(|program| program.id == id) => known.push(Known {
+                id,
+                file: String::from(file),
+            }),
+            _ => unusable.push(Unusable { key, value }),
+        }
+    }
+    (known, unusable)
+}
+
+#[cfg(test)]
+mod tests {
+    use alloc::string::ToString;
+    use alloc::vec;
+
+    use super::*;
+
+    fn ids(known: &[Known]) -> Vec<&str> {
+        known.iter().map(|program| program.id.as_str()).collect()
+    }
+
+    #[test]
+    fn nothing_stored_gives_the_programs_of_the_system_in_the_order_of_the_menu() {
+        let (known, unusable) = list(vec![]);
+        assert_eq!(ids(&known), ["notepad", "explorer", "prompt", "settings", "taskmgr", "installer"]);
+        assert!(known.iter().all(|program| program.file.starts_with("/System/Apps/") && program.file.ends_with(".app")));
+        assert!(unusable.is_empty());
+        for program in SYSTEM {
+            assert!(is_id(program.id), "{}", program.id);
+            assert_eq!(of_the_system(program.id), Some(&program));
+        }
+        assert_eq!(of_the_system("clock"), None);
+        // The Menu lists five of them.
+        let listed: Vec<&str> = SYSTEM.iter().filter(|program| program.menu).map(|program| program.id).collect();
+        assert_eq!(listed, ["notepad", "explorer", "prompt", "settings", "taskmgr"]);
+    }
+
+    #[test]
+    fn a_key_adds_a_program_behind_those_of_the_system() {
+        let (known, unusable) = list(vec![
+            (key_of("clock"), Value::from("/Apps/Clock/clock.app")),
+            ("system/programs/Peek".to_string(), Value::from("/samples/peek.app")),
+        ]);
+        assert_eq!(ids(&known), ["notepad", "explorer", "prompt", "settings", "taskmgr", "installer", "clock", "peek"]);
+        assert_eq!(known[6].file, "/Apps/Clock/clock.app");
+        assert_eq!(known[7].file, "/samples/peek.app");
+        assert!(unusable.is_empty());
+        assert_eq!(key_of("clock"), "system/programs/clock");
+    }
+
+    #[test]
+    fn no_key_puts_another_file_in_the_place_of_a_program_of_the_system() {
+        let (known, unusable) = list(vec![
+            (key_of("notepad"), Value::from("/Home/other-notepad.app")),
+            ("system/programs/Notepad".to_string(), Value::from("/Home/third.app")),
+        ]);
+        assert_eq!(ids(&known), ["notepad", "explorer", "prompt", "settings", "taskmgr", "installer"]);
+        assert_eq!(known[0].file, "/System/Apps/notepad.app");
+        assert_eq!(unusable.len(), 2);
+    }
+
+    #[test]
+    fn what_names_no_program_is_passed_over_and_named() {
+        let (known, unusable) = list(vec![
+            (key_of("clock"), Value::YesNo(true)),
+            (key_of("peek"), Value::from("samples/peek.app")),
+            (key_of("empty"), Value::from("/")),
+            ("system/programs/Two Words".to_string(), Value::from("/a.app")),
+            ("system/programs/deep/er".to_string(), Value::from("/a.app")),
+            ("system/programs/9lives".to_string(), Value::from("/a.app")),
+            (key_of("fine"), Value::from("/a.app")),
+            ("system/programs/FINE".to_string(), Value::from("/b.app")),
+        ]);
+        assert_eq!(ids(&known), ["notepad", "explorer", "prompt", "settings", "taskmgr", "installer", "fine"]);
+        assert_eq!(known[6].file, "/a.app");
+        let told: Vec<String> = unusable.iter().map(|unusable| unusable.key.clone()).collect();
+        assert_eq!(
+            told,
+            [
+                "system/programs/clock",
+                "system/programs/peek",
+                "system/programs/empty",
+                "system/programs/Two Words",
+                "system/programs/deep/er",
+                "system/programs/9lives",
+                "system/programs/FINE",
+            ]
+        );
+        assert_eq!(
+            unusable[0].to_string(),
+            "system/programs/clock = yes does not name a program (the key ends with the id of the program, which is none of the system's own; the value is the path of its file)"
+        );
+    }
+
+    #[test]
+    fn what_an_id_is() {
+        for id in ["a", "notepad", "task-manager", "x2", "a23456789012345678901234567890bc"] {
+            assert!(is_id(id), "{id}");
+        }
+        for id in ["", "Notepad", "2x", "-x", "two words", "a.b", "a_b", "a234567890123456789012345678901bc"] {
+            assert!(!is_id(id), "{id}");
+        }
+    }
+}

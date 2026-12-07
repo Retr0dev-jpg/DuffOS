@@ -9,7 +9,7 @@ wait-serial "Reason:   Page fault (#PF) - CPU exception 14, error code 0x2" 10
 wait-serial "Tried to write to address 0x7fffdeadb000: the page is not mapped" 10
 wait-serial "Location: RIP 0x" 10
 wait-serial "(kernel image + 0x" 10
-wait-serial "Task:     command prompt" 10
+wait-serial "Task:     Command Prompt" 10
 wait-serial "Registers at the time of the exception:" 10
 wait-serial "CR2=00007fffdeadb000" 10
 wait-serial "The system is halted. Power the machine off or reset it." 10

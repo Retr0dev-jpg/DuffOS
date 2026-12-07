@@ -7,7 +7,7 @@ wait-serial "shell? /> " 120
 wait-log "explorer| /Home: 2 items" 10
 wait-log "Started desktop (" 20
 expect-serial "Home folders are in place (/Home, /Home/Documents, /Home/Pictures; 0 of them new)"
-expect-serial "Drew the icons of the desktop (73 pictures of 16, 20 and 32 pixels)"
+expect-serial "Drew the icons of the desktop (77 pictures of 16, 20 and 32 pixels)"
 expect-serial "Started clipboard (empty)"
 expect-serial "Started program manager (Notepad, File Explorer, Command Prompt, Settings, Task Manager; up to 12 windows)"
 expect-serial "Started file explorer (window 1, opening /Home)"
@@ -34,7 +34,7 @@ mouse-to 90 546
 mouse-click
 wait-serial "desktop| menu chose Notepad" 10
 wait-serial "Started notepad (window 3)" 10
-wait-log "desktop| focus 3 Notepad" 10
+wait-log "desktop| focus 3" 10
 wait-log "notepad| title: Untitled - Notepad" 10
 sleep 400
 shot p2-desktop-notepad

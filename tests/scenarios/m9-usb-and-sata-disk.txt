@@ -18,7 +18,7 @@ expect-serial "[  OK  ] Started storage driver (AHCI, 1 disk; USB, 1 disk)"
 expect-serial "[  OK  ] Read partition table of disk 0 (GPT, 2 partitions)"
 expect-serial "[  OK  ] Read partition table of disk 1 (GPT, 2 partitions)"
 expect-serial "[ INFO ] Disk 1 partition 2 is not used: disk 0 already provides the root file system"
-expect-serial "[  OK  ] Mounted FAT32 volume \"DUFFOS\" as / (disk 0, partition 2; 84.6 MiB total, 84.5 MiB free, 512-byte clusters)"
+expect-serial "[  OK  ] Mounted FAT32 volume \"DUFFOS\" as / (disk 0, partition 2; 84.6 MiB total, 82.6 MiB free, 512-byte clusters)"
 
 line "echo on the SATA disk > tmp/where.txt"
 wait-serial "shell? /> " 20

@@ -2,9 +2,11 @@
 
 DuffOS is a minimal x86_64 desktop operating system written in Rust, from
 scratch. It boots through UEFI, shows a complete log of its boot, and starts
-a windowed desktop with a taskbar and five programs: a text editor
+a windowed desktop with a taskbar and its programs: a text editor
 (Notepad), a file explorer, a command prompt, a task manager and a program
-for the settings. Nothing else.
+for the settings. The programs are files on the disk. They run outside the
+kernel, each in an address space of its own, and more of them can be
+installed from packages.
 
 ![The DuffOS desktop](docs/desktop.png)
 
@@ -24,6 +26,19 @@ for the settings. Nothing else.
   with a menu of the programs, one button per program that shows small
   pictures of its windows, and a clock; icons on the desktop; a menu of
   the right mouse button on everything; one clipboard for all programs.
+* Programs: files that end with `.app`, written in Rust against the SDK
+  of this repository and kept in a folder of their own, `DuffOS Apps`.
+  They run in ring 3 and reach the kernel through system calls only. A
+  program that does what it may not is ended, and the system goes on.
+* Registry: the settings of the system and of every program in one
+  place, as text files on the volume.
+* Kinds of files: what a file is, its name says and its content says; the
+  registry knows which program opens which kind, and "Open with" changes
+  it.
+* Installing: a program comes as one file, a package (`.duff`). The
+  Installer checks it, asks, and puts the program into its own folder and
+  into the Menu; Settings takes it off again. An installation that is cut
+  off leaves nothing behind.
 * Runs in QEMU (with OVMF) and in VMware Workstation or Player: installed
   on a disk image, or as a live system from an ISO image.
 
@@ -55,8 +70,13 @@ Contents:
 You need:
 
 * Rust, installed with [rustup](https://rustup.rs). The file
-  `rust-toolchain.toml` selects the stable toolchain and adds the
-  `x86_64-unknown-uefi` target by itself.
+  `rust-toolchain.toml` selects the stable toolchain and adds the two
+  targets by itself: `x86_64-unknown-uefi` for the kernel and
+  `x86_64-unknown-none` for the programs.
+* The programs: the folder `DuffOS Apps`, next to the folder of this
+  repository (see [The programs](#the-programs)). Every image holds them,
+  so nothing that makes an image works without it. `--apps <folder>` or
+  the variable `DUFFOS_APPS` names another place.
 * QEMU (`qemu-system-x86_64`) with its UEFI firmware (OVMF). The Windows
   installer of QEMU brings the firmware along; on Linux it usually is the
   package `ovmf` or `edk2-ovmf`. Everything here was run with QEMU 11.1.
@@ -64,11 +84,12 @@ You need:
   uses virtual hardware version 14, which Workstation 14 and everything
   newer opens; it was run with VMware Workstation 26.0.1.
 
-All of this was done on Windows 11. The CI builds and boots DuffOS on Linux
-as well (Ubuntu 24.04 with the QEMU and the OVMF of the distribution; see
-[Releases and CI](#releases-and-ci)), where the `.sh` scripts belong. macOS
-has not been tried: the build tool looks for QEMU and its firmware where
-Homebrew keeps them, and that is all that can be said.
+All of this was done on Windows 11. Up to 0.3.0 the CI built and booted
+DuffOS on Linux as well (Ubuntu 24.04 with the QEMU and the OVMF of the
+distribution; see [Releases and CI](#releases-and-ci)), where the `.sh`
+scripts belong; 0.4.0 has run on Windows only. macOS has not been tried:
+the build tool looks for QEMU and its firmware where Homebrew keeps them,
+and that is all that can be said.
 
 Then, from the root of the repository:
 
@@ -110,8 +131,8 @@ nothing but Cargo is needed to build.
 
 | Command | Result |
 |---------|--------|
-| `cargo xtask build` | the kernel: `target/x86_64-unknown-uefi/release/duffos-kernel.efi`, and a link map in `build/duffos-kernel.map` |
-| `cargo xtask image` | the kernel and the disk image `build/duffos.img` |
+| `cargo xtask build` | the programs, and the kernel: `target/x86_64-unknown-uefi/release/duffos-kernel.efi`, and a link map in `build/duffos-kernel.map`. The programs come first because the kernel carries a copy of one of them, the Command Prompt |
+| `cargo xtask image` | the kernel, the programs and the disk image `build/duffos.img` |
 | `cargo xtask iso` | the kernel and the ISO image `build/duffos.iso` |
 | `cargo xtask run` | the disk image (or, with `--iso`, the ISO image), booted in QEMU |
 | `cargo xtask vmware` | the disk image as a VMware virtual machine in `build/vmware/` |
@@ -122,7 +143,7 @@ The disk image is a raw 128 MiB disk with a GUID partition table:
 | Partition | Start | Size | Contents |
 |-----------|-------|------|----------|
 | 1, EFI system partition | sector 2048 | 40 MiB | FAT32 with the kernel as `\EFI\BOOT\BOOTX64.EFI` |
-| 2, basic data partition named `DuffOS` | sector 83968 | 86 MiB | FAT32, mounted by DuffOS as `/`, filled from the folder `rootfs/` |
+| 2, basic data partition named `DuffOS` | sector 83968 | 86 MiB | FAT32, mounted by DuffOS as `/`, filled from the folder `rootfs/` and with the programs |
 
 Both file systems are made by the build tool with the `fatfs` crate (and
 one correction, see [Dependencies](#dependencies)). The kernel never
@@ -435,6 +456,16 @@ tool needs no code for an archive format.
 
 ### What the CI does
 
+**The workflows do not build 0.4.0 yet.** Every image now holds the
+programs, which are built from the folder `DuffOS Apps`; that folder is
+not part of this repository, and the workflows know nothing of it. They
+also install the Rust toolchain with the UEFI target alone (`--target
+x86_64-unknown-uefi`, in two places of `ci.yml`), and the programs need
+`x86_64-unknown-none` beside it. Where the programs live on GitHub is
+still to be decided; until then what follows describes the workflows as
+they ran for 0.3.0, and nothing of 0.4.0 has run anywhere but on the
+machine it was written on.
+
 `.github/workflows/ci.yml` runs on every push to `main` and on every pull
 request, in two jobs:
 
@@ -468,8 +499,8 @@ nobody changed.
 3. Tag that commit with the version and push the tag:
 
    ```
-   git tag v0.3.0
-   git push origin v0.3.0
+   git tag v0.4.0
+   git push origin v0.4.0
    ```
 
 `.github/workflows/release.yml` then checks that the tag names the version
@@ -484,11 +515,12 @@ with, a File Explorer and a Command Prompt.
 
 ![The DuffOS desktop with a File Explorer, a Notepad and a Command Prompt](docs/desktop.png)
 
-There are five programs: **Notepad**, **File Explorer**, **Command
-Prompt**, **Settings** and **Task Manager**. Each runs in a window of its
-own. The first three can be open several times; Settings and Task Manager
-have one window each, and opening them again brings that window to the
-front. Twelve windows fit at once.
+The system comes with five programs: **Notepad**, **File Explorer**,
+**Command Prompt**, **Settings** and **Task Manager**. Each runs in a
+window of its own. The first three can be open several times; Settings and
+Task Manager have one window each, and opening them again brings that
+window to the front. Twelve windows fit at once. More programs can be
+installed; see [Programs](#programs) below.
 
 **Windows**
 
@@ -507,7 +539,9 @@ save* or *Cancel*.
 **The taskbar**
 
 * **Menu**, at the left end (or the Windows key, or Ctrl+Esc): opens the
-  five programs, and restarts or shuts down the computer.
+  programs (Notepad, File Explorer and Command Prompt, then the programs
+  that were installed, then Settings and Task Manager), and restarts or
+  shuts down the computer.
 * One button per program that is open. While the program has one window,
   a click brings that window to the front; a click on the button of the
   window that already is in front puts it away, and another click brings
@@ -541,7 +575,7 @@ opens a menu that belongs to what it is pressed on:
 | a title bar, the taskbar button of a single window, or the small picture of a window | Restore, Minimize, Maximize, Close |
 | a taskbar button that stands for several windows | New window, Close all windows |
 | the empty part of the taskbar | Task Manager, Show the desktop |
-| a file or a folder | Open, Cut, Copy, Rename, Delete, Properties |
+| a file or a folder | Open, Open with (a file), Cut, Copy, Rename, Delete, Properties |
 | the empty part of a folder | New folder, New text file, Paste, Refresh, Properties |
 | a heading of the file list | the order of the list |
 | a place in the sidebar of the File Explorer | Open, Open in a new window |
@@ -598,14 +632,37 @@ show the file, and leaves the file alone.
   **New** (a folder or an empty text file) and the search box, which
   shows only the names that contain what is typed. Typing anywhere in the
   window starts a search too; Escape shows everything again.
-* The list: name, size and date modified, said the way people say them
-  ("20 KB", "Today 12:50"). A click on a heading puts the list in that
-  order, a second click turns the order around; folders always come first.
+* The list: name, kind, size and date modified, said the way people say
+  them ("Text file", "20 KB", "Today 12:50"). A click on a heading puts
+  the list in that order, a second click turns the order around; folders
+  always come first. A narrow window leaves out the kind, a narrower one
+  the date too.
 * At the bottom: how many items there are.
 
-A double click (or Enter) opens a folder, and opens a text file in
-Notepad. Any other kind of file gets a message that it cannot be opened
-yet. The menu of the right mouse button, or the keyboard, does the rest:
+A double click (or Enter) opens a folder. A file is opened by the program
+for files of its kind, and the kind is what the ending of the name says:
+
+| The file | What opening it does |
+|----------|----------------------|
+| a text file (`.txt`, `.md`, `.log`, ...) | opens in Notepad, or in the program that was chosen for the ending |
+| a program (`.app`) | starts it. It has the picture the program asks for |
+| a package (`.duff`) | starts the Installer with it; see [Programs](#programs) |
+| a kind no program is set for | shows the programs that open files, to choose one |
+
+**Open with**, in the menu of a file, lists the programs that open such a
+file, with the usual one marked. With the box *Always open ... files with
+this program* ticked, the one that is chosen is the program for that
+ending from then on.
+
+![The chooser of "Open with" for a text file](docs/open-with.png)
+
+A file is what its name says *and* what it holds. Where the two do not
+agree, the file is not opened, and the message names both: a text that is
+called `letter.app` is no program ("What it holds is text, not a program.
+It was not started."), and a program that is called `tool.txt` is not
+handed to Notepad. "Open with" is no way around that.
+
+The menu of the right mouse button, or the keyboard, does the rest:
 
 | Key | What it does |
 |-----|--------------|
@@ -618,7 +675,7 @@ yet. The menu of the right mouse button, or the keyboard, does the rest:
 | Ctrl+C, Ctrl+X, Ctrl+V | copy, cut, paste: *Copy* puts a copy where it is pasted, *Cut* moves the thing there |
 | Ctrl+Shift+N | new folder |
 | Ctrl+F | the search box |
-| Alt+Enter | properties: kind, location, size, what a folder contains, date modified; for the disk, its size and the free space |
+| Alt+Enter | properties: kind, the program that opens it (for a program: its name and version), location, size, what a folder contains, date modified; for the disk, its size and the free space |
 | F5 | read the folder again |
 
 The list follows what other programs do to the folder by itself: a file
@@ -642,6 +699,8 @@ disk.").
 | `notepad [file]` | opens Notepad, with the file if one is named |
 | `clear` | clears the window |
 | `dmesg` | prints the kernel log, boot messages included |
+| `reg [key]` | shows what the registry holds at or below a key; `reg set key = value` stores a value, `reg rm key` takes it away (see [The registry](#the-registry)) |
+| `/samples/hello.app [words]` | a first word that ends with `.app`, or that has a `/` in it, names a program: it is started in the folder of the prompt, with the words after it; what it writes appears here, or goes to the file after `>` |
 | `reboot` | shuts down and restarts the computer |
 | `shutdown` | shuts down and turns the computer off |
 
@@ -652,8 +711,9 @@ blanks go in quotes. Paths use `/`; `.` and `..` work.
 Keys: Up and Down recall commands; Left, Right, Home, End, Backspace and
 Delete edit the line; Page Up, Page Down and the mouse wheel scroll back.
 Ctrl+C copies the selected text; with nothing selected it cancels the line
-or stops a running command, as before. Ctrl+V pastes onto the command
-line.
+or ends the program that is running. Ctrl+V pastes onto the command line.
+When a program ends with a code that is not zero, or is ended by the
+system, the prompt says so, and why.
 
 Mouse: dragging selects text, a double click selects what stands between
 two blanks (a word, a whole path), the right button opens the menu with
@@ -669,9 +729,11 @@ wrapped again at the new width.
 | Display | the size of the screen, in pixels: *Automatic*, or one of the sizes the firmware of the computer offers |
 | Desktop | the icons on the desktop, on or off; the colour of the desktop: Mist, Sand, Sage, Lilac or Slate |
 | Taskbar | one button for all windows of a program, or one for each window; the date beside the clock, or the time alone |
+| Apps | the programs that were installed, and **Uninstall** to take one off the system |
 | About | the version of DuffOS, the processor, the memory, the disk, the screen, and how long the system has been running |
 
-Everything takes effect at once and is kept for the next start. The one
+Everything takes effect at once and is kept for the next start, in the
+registry. The one
 exception is the size of the screen, which can only be set while the
 computer starts: the page says what the size will be and offers **Restart
 now**. With *Automatic*, DuffOS takes the size the screen names as its
@@ -695,9 +757,10 @@ command that only test builds have.)
 Ctrl+Shift+Esc opens it from anywhere; it is also in the Menu and in the
 menu of the taskbar. At the top: how busy the processor is, how much
 memory is in use, and how many tasks there are. Below that the list, read
-again every second: the open windows first, then the tasks of the system
-itself (kernel, idle, desktop, usb), each with its state and its share of
-the processor over the last second.
+again every second: the open windows first, then the programs that run
+without a window, then the tasks of the system itself (kernel, idle,
+desktop, usb), each with its state, the memory it has (a program) and its
+share of the processor over the last second.
 
 | To | Do this |
 |----|---------|
@@ -711,14 +774,107 @@ shown as *Not responding*. One that has not ended three seconds after it
 was told to is ended by force, and the log says so. The tasks of the
 system cannot be ended.
 
+### Programs
+
+A program is a file whose name ends with `.app`. The five of the system
+and the Installer are in `/System/Apps`. Any other program runs from
+wherever its file is: a double click in the File Explorer starts it, and
+so does its path at the Command Prompt.
+
+```
+/> /samples/hello.app /samples/hello.txt
+/> cd samples
+/samples> hello.app numbers.txt > /tmp/said.txt
+/samples> peek.app /readme.txt
+```
+
+`hello.app` writes to the prompt; `peek.app` has a window, and shows any
+file as text or as numbers. A program that does what no program may do,
+such as reading the memory of the kernel, is ended at that instruction.
+The prompt (or, for a program with a window, a notice on the desktop)
+says what it tried, the log has the line, and everything else goes on.
+`/samples/faults.app` does every such thing on purpose, one per
+argument.
+
+**Installing.** A program is distributed as a package: one file whose
+name ends with `.duff`. Two are in `/samples`, `clock-1.0.0.duff` and
+`clock-1.1.0.duff`. Opening a package starts the Installer, which reads
+all of it first and says what it holds.
+
+![The Installer asking whether to install Clock](docs/installer.png)
+
+* **Install** copies the program to a folder of its own, `/Apps/Clock`,
+  and puts it into the Menu.
+* A package that is damaged (a file in it does not have the sum the
+  package names), one with a file that would land outside the folder of
+  its program, and one that needs more room than the volume has left are
+  refused. The Installer says which it is, and writes nothing.
+* A program that is installed already is replaced after a question
+  ("Clock 1.0.0 is installed. Replace it with version 1.1.0?"). What the
+  program kept for itself stays.
+* If the computer goes off in the middle, the next start undoes what was
+  begun, with a line in the log: the program is there whole, or nothing
+  of it is.
+* **A package is not signed.** Its sums show that it arrived as it was
+  made, not who made it, and every question of the Installer ends with
+  that. An installed program can do what any program outside
+  `/System/Apps` can: read every file, and change everything outside
+  `/System` and `/Apps`.
+
+![Clock, installed from its package, and what the registry holds about it](docs/clock.png)
+
+**Uninstalling.** Settings, on the page **Apps**, lists what was
+installed, each program with its version and with what its files hold on
+the volume. *Uninstall* (or Delete) asks, and then removes the folder of
+the program with everything in it, its line in the Menu, and what the
+program kept in the registry. A window of the program that is still open
+stays until it is closed.
+
+![The page "Apps" of Settings with Clock on it](docs/settings-apps.png)
+
+Writing a program, and making its package, is described in the README of
+the folder `DuffOS Apps`.
+
+### The registry
+
+The settings of the system and of the programs are kept in one place. A
+key is a path of names, a value is a text, a number, yes or no, or a list
+(`[a, b, c]`).
+
+| Branch | What it holds |
+|--------|---------------|
+| `system/...` | what Settings shows (`system/desktop/colour`, `system/taskbar/date`, `system/display/screen size`), the programs of the Menu (`system/programs/<name> = <path of the file>`) and what was installed (`system/installed/<name>/...`) |
+| `types/...` | which program opens the files of an ending (`types/txt/program = notepad`) |
+| `apps/<name>/...` | what a program keeps for itself; nobody else writes there, and uninstalling the program removes it |
+
+```
+/> reg system/taskbar
+system/taskbar/date = no
+/> reg set system/desktop/colour = Sage
+/> reg rm system/desktop/colour
+/> reg set system/programs/peek = /samples/peek.app
+```
+
+A change counts at once: the desktop takes the colour while the command
+returns, and the last line puts Peek into the Menu without an
+installation. A key that is taken away gives back what holds when nothing
+is set. Every change is on the disk before the command returns, in
+`/System/Registry`, one text file for each branch (`system.txt`,
+`types.txt`, `apps/<name>.txt`), which can be read and repaired by hand.
+A line that says nothing is passed over and a file that cannot be read is
+left out, each with a line in the log, and what holds when nothing is set
+holds in their place. Only the programs of the system may write
+`system/...` and `types/...`.
+
 **The files on the disk.** `Home` holds what belongs to the user, with
 the folders `Documents` and `Pictures` and a few files to try things on.
 `/readme.txt` and the texts in `/docs` (`desktop.txt`, `notepad.txt`,
-`explorer.txt`, `shell.txt`) describe the system from the inside, and
-`/samples` has files for the commands of the Command Prompt. The settings
-are a small text file, `/System/settings.txt`, with lines like `screen
-size = 1024x768`; it appears when a setting is changed for the first
-time.
+`explorer.txt`, `shell.txt`, `programs.txt`) describe the system from the
+inside, and `/samples` has files for the commands of the Command Prompt,
+three programs and the two packages. `/System/Apps` holds the programs of
+the system, `/System/Registry` the registry, and `/Apps` (once something
+was installed) a folder for each installed program. A program may change
+files anywhere but under `/System` and `/Apps`.
 
 ## The log
 
@@ -771,39 +927,56 @@ The pictures were taken in QEMU. The panic was caused on purpose, with the
 ### Workspace
 
 ```
-kernel/              the kernel: the UEFI application that is the whole system
+kernel/              the kernel: the UEFI application that is the system without its programs
   src/boot/            firmware handoff (GOP, memory map, ACPI pointer, ExitBootServices)
-  src/arch/            x86_64: GDT, IDT and interrupt stubs, APIC, I/O APIC, PIC, PIT, ports, CPUID
-  src/mm/              physical frames, page tables, heap, task stacks, MMIO and DMA memory
+  src/arch/            x86_64: GDT (with the segments of ring 3), IDT and interrupt stubs
+                       (with the gate of the system calls), APIC, I/O APIC, PIC, PIT, ports,
+                       CPUID
+  src/mm/              physical frames, page tables, heap, task stacks, MMIO and DMA memory,
+                       the address spaces of the programs
   src/acpi/            finding and reading the ACPI tables and registers
   src/drivers/         serial, framebuffer, PCI, AHCI, the RAM disk of a live system, PS/2,
                        real-time clock, the list of disks
   src/drivers/usb/     the xHCI controller, the devices on its ports, keyboards and mice,
                        disks
-  src/gui/             font, drawing, boot console; the desktop (window frames, taskbar,
-                       menus, icons, pointer), windows and the small pictures the
-                       taskbar shows of them, the look (colours and measures), icons,
-                       the parts windows are built from (buttons, switches, scroll
-                       bars, text fields, questions, the panel for choosing a file),
-                       terminal
+  src/gui/             boot console; the desktop (window frames, taskbar, menus, icons,
+                       pointer), windows and the small pictures the taskbar shows of
+                       them
+  src/user/            programs: loading a file into an address space of its own,
+                       running it in ring 3, the system calls, ending it; the test of
+                       all that at boot; the kernel's copy of the Command Prompt
   src/task.rs          tasks, the scheduler, the processor time of every task
   src/time.rs          system tick, calibrated delays
   src/sync.rs          spin lock and mutex
   src/klog.rs          the kernel log
   src/input.rs         the input queue
   src/fs.rs            the file system service
-  src/apps.rs          the program manager: starts programs and cleans up after them
+  src/apps.rs          the program manager: which programs there are (by what their
+                       files say and what the registry names), starts them with
+                       their windows and cleans up after them
   src/clipboard.rs     the clipboard
-  src/notepad.rs       the Notepad program (window, menus, files)
-  src/shell.rs         the command prompt program (window, keys, files)
-  src/explorer.rs      the file explorer program (window, drawing, questions)
-  src/settings_app.rs  the Settings program
-  src/task_manager.rs  the Task Manager program
-  src/settings.rs      the settings service: keeps the settings, reads and writes their file
+  src/registry.rs      the registry service: keeps the values, reads and writes their files
+  src/settings.rs      the kernel's view of the settings it acts on itself
+  src/installer.rs     undoes, at boot, an installation that was cut off
   src/display.rs       what is known about the screen: its size, the sizes on offer
   src/power.rs         shutdown, power-off, restart
   src/panic.rs         the panic screen
   src/main.rs          the boot sequence
+sdk/                 what a program is built against: the place it starts at, its memory,
+                       the system calls as Rust functions, the window and the parts
+                       windows are built from (buttons, switches, scroll bars, text
+                       fields, questions, the panels for choosing a file or a program)
+crates/abi/          the contract between the kernel and the programs: the numbers of
+                     the system calls, the error codes, the structures that cross
+crates/exe/          the executable format: reading and checking an ELF file, and the
+                     note in it that makes it a DuffOS program
+crates/gfx/          drawing, for the kernel and the programs alike: canvas, font,
+                     painter, the look (colours and measures), icons; what a window
+                     and its program tell each other
+crates/registry/     the registry: keys, values, the text of a branch, who may write
+                     what; the programs and the kinds of files the system knows
+crates/pack/         packages: the format, its reader and its writer, SHA-256,
+                     installing, uninstalling, undoing what was cut off
 crates/kcore/        hardware-independent logic: ACPI and ATA parsers, scan codes,
                      mouse packets, heap allocator, frame bitmap, log ring, the
                      arithmetic of a disk kept in pieces; for USB the requests and
@@ -816,8 +989,8 @@ crates/explorer/     the file explorer: what it shows of a folder, sorting and s
                      sizes and dates in words, copying, moving and removing whole folders
 crates/text/         editing text: the document behind Notepad and every text field
                      (caret, selection, undo and redo, finding)
-xtask/               build tool: kernel build, disk image, ISO image, QEMU, VMware files,
-                     release files, test scenarios
+xtask/               build tool: the programs, the kernel, disk image, ISO image, QEMU,
+                     VMware files, release files, test scenarios
 rootfs/              the files of the DuffOS volume
 tests/scenarios/     scripted QEMU sessions
 scripts/             wrappers around the build tool
@@ -826,44 +999,79 @@ packaging/           the texts and scripts that go into the release packages
 docs/                the pictures in this file
 ```
 
-The five crates under `crates/` contain everything that can be written
-without touching hardware. They are `no_std` libraries that also build for
-the host, which is where their unit tests run. The kernel supplies what is
-left: the hardware, and the glue between it and those crates.
+The ten crates under `crates/` and the SDK contain everything that can be
+written without touching hardware. They are `no_std` libraries that also
+build for the host, which is where their unit tests run. The kernel
+supplies what is left: the hardware, and the glue between it and those
+crates.
+
+### The programs
+
+No program is part of the kernel. Notepad, the File Explorer, the Command
+Prompt, Settings, the Task Manager and the Installer are files in
+`/System/Apps` on the volume, and their sources are not in this
+repository: they are a Cargo workspace of their own in the folder
+`DuffOS Apps`, which is expected next to the folder of this repository
+(`--apps <folder>` or the variable `DUFFOS_APPS` names another place).
+Its README says how a program is written, built and packed.
+
+What both sides share is here: the contract of the system calls
+(`crates/abi`), the reader of the executable format (`crates/exe`), the
+drawing code (`crates/gfx`), the registry and package crates, and the SDK
+(`sdk/`), which is the programs' half of every system call and changes
+together with the kernel's half. `crates/shell`, `crates/explorer` and
+`crates/text` are used by the programs alone; the kernel no longer
+depends on them.
+
+Every command of the build tool that makes an image builds the programs
+first (for the target `x86_64-unknown-none`), reads each file with the
+checks the loader of the kernel makes, and puts it where the file
+`programs.txt` of `DuffOS Apps` says: the six of the system in
+`/System/Apps`, three samples in `/samples` (`hello.app`, `peek.app`,
+`faults.app`), and the two packages of Clock beside them. The build stops
+if the note of a program of the system says something else than the
+list the kernel has of them (`duffos_registry::programs::SYSTEM`).
+
+The kernel carries a copy of one program, the Command Prompt, inside its
+own file (181 KiB). It is started when the file on the volume cannot be
+read, which is the case on a machine without a usable disk: there a
+prompt is all the user has. It is the same program, loaded by the same
+loader into ring 3, and the log says which of the two runs.
 
 ### Tasks
 
-The kernel is one address space, running in ring 0. Inside it there are
-kernel tasks, each with its own stack, scheduled round robin with a time
-slice of 10 ms (100 Hz timer); a task that waits does not use the CPU.
+The kernel runs in ring 0. It has tasks, each with its own stack,
+scheduled round robin with a time slice of 10 ms (100 Hz timer); a task
+that waits does not use the CPU. A program is such a task that spends its
+time in ring 3, in an address space of its own.
 
 | Task | What it does |
 |------|--------------|
-| kernel | runs the boot sequence, then starts the programs that are asked for, cleans up after those that ended, ends by force those that were told to end and did not, waits for a shutdown request and runs the shutdown sequence |
+| kernel | runs the boot sequence, then starts the programs that are asked for, reads the programs of the Menu again when the registry changed, frees the address spaces of the programs that ended, ends by force those that were told to end and did not, waits for a shutdown request and runs the shutdown sequence |
 | idle | halts the CPU when nothing else is ready |
 | desktop | takes input events; moves the pointer; moves, resizes and orders the windows; shows the taskbar and the menus; composes the screen |
-| notepad, file explorer, command prompt, settings, task manager | one task per open window: the program with its window |
+| one for each program that runs | the program: its code in ring 3, and the system calls it makes, on the task's stack in the kernel |
 | usb | on a machine with a USB controller: sets up devices that are plugged in, takes those that are pulled out of use, sets the lights of USB keyboards |
 
-The programs are tasks of the kernel, not processes: there is no user
-mode. They reach the rest of the system through a few narrow interfaces: a
-window (a pixel surface and a queue of events), menus (a program says
-which items it wants, the desktop shows them and reports the choice), the
-clipboard, the file system service, the program manager (to open another
-program, as the File Explorer does with a text file) and the power
-request.
+A program is started by a request to the program manager: from the Menu,
+from an icon on the desktop, from the File Explorer, or from another
+program (the Command Prompt starts what is typed as a path). The loader
+reads the file, checks it (see below), builds an address space and the
+task. If the note in the file says that the program has a window, the
+program manager makes the window before the program has run a single
+instruction, so that what is typed at once is kept for it. Two lines go
+to the log, one of user space and one of the program manager:
 
-A program is started by a request to the program manager, from the menu
-of the taskbar, from an icon on the desktop, from the `notepad` command or
-from the File Explorer. The
-program manager creates the window and the task, and writes a log line
-(`Started notepad (window 3, opening /Home/Documents/Welcome.txt)`). A
-program ends by returning from its function; the kernel task then takes
-the window off the screen, frees the stack and the memory of the window,
-and writes the matching line (`Stopped notepad (window 3)`). At most
-twelve windows are open at once; a thirteenth is refused with a `[FAILED]`
-line in the log and a notice above the taskbar that says to close one
-first.
+```
+[  OK  ] Started Notepad (program 9, /System/Apps/notepad.app, a program of the system; 224 KiB in 4 parts and a stack of 256 KiB)
+[  OK  ] Started notepad (window 3, opening /Home/Documents/Welcome.txt)
+```
+
+When the program ends, however it ends, the window goes, the kernel's own
+task frees the address space with every frame in it, and the two matching
+lines say how it ended and how much memory came back. At most twelve
+windows are open at once; a thirteenth is refused with a `[FAILED]` line
+in the log and a notice above the taskbar that says to close one first.
 
 At every switch from one task to another the scheduler adds the time the
 leaving task has run, by the time-stamp counter, to that task's total.
@@ -872,14 +1080,78 @@ as a share of the processor. Every window notes when its program last
 took an event from its queue; a program that has left events waiting for
 three seconds counts as not responding.
 
-A program that the Task Manager told to end, and that has not ended after
-three seconds, is taken off the scheduler by the kernel task: its window
-goes, and its stack and the pixels of its window are freed. All programs
-share one heap, so the memory it had asked for is not given back; the log
-says so. A task is never stopped while it holds one of the system's locks
-(every task counts the ones it holds): the kernel task waits up to ten
-more seconds for the lock to be let go, then gives up with a `[FAILED]`
-line and leaves the program as it is.
+### User space
+
+* **The file.** A program is an ELF executable for `x86_64-unknown-none`,
+  linked to one fixed address, with nothing left to relocate. It has up
+  to four parts to load (constants, code, tables of addresses that are
+  read-only once loaded, data) and a note that names the program (`id`,
+  `name`, `version`) and says what the system has to know before it
+  starts it: the size of its window, its picture, whether there is one
+  window of it at most, the endings of the files it opens. `crates/exe`
+  refuses a file whose headers are cut short, whose parts overlap or lie
+  outside the memory of a program, that asks for memory which is writable
+  and executable at once, or that has no such note. The kernel reads the
+  note of a file without loading it; that is where the Menu, the taskbar
+  and the Task Manager have names and pictures from.
+* **The address space.** Every program has a top-level page table of its
+  own. Its upper half and the lower quarter are the kernel's, without the
+  user bit; the second quarter is the program's (see
+  [Memory layout](#memory-layout)): the image, memory it asks for, and a
+  stack of 256 KiB above an unmapped page. An entry the kernel adds to
+  its own part later (a larger heap) is written into every program's
+  table at the same moment.
+* **System calls.** `int 0x80` is the one gate a program may use: the
+  number in `rax`, up to six arguments in registers, the answer in `rax`.
+  There are 53 calls: files and folders, memory, time, starting and
+  ending programs and reading what they write, the registry, the window
+  (its events, drawing, menus), the clipboard, a few for the programs of
+  the system (the list of tasks, the sizes of the screen, shutting down,
+  the log), and two that only a test build answers. A number the kernel
+  does not know is an error code.
+* **Pointers.** The kernel never reads or writes through an address a
+  program gave it. It looks the address up in the program's own page
+  tables (present, user, writable where it will write) and copies through
+  its own map of physical memory. A bad pointer is an error code, never a
+  fault in the kernel, and the CPU's guards against the kernel touching
+  user memory (SMEP and SMAP, where the CPU has them) stay on all the
+  time.
+* **What a program may not do ends it.** A fault in ring 3 (memory that
+  is not the program's, a privileged instruction, a port, a division by
+  zero, a floating-point or vector instruction, a stack that ran out) ends
+  the program at that instruction. The log gets a `[ WARN ]` line with
+  the reason, whoever started the program is told the same sentence, and
+  for a program with a window the desktop shows a notice. Nothing else is
+  affected.
+* **Ending a program always works.** A program is ended by its own task,
+  at the border between its code and the kernel, where it holds nothing
+  of the kernel's. "End it" is a mark that is looked at on the way back
+  from every system call and every interrupt that arrived in ring 3, so a
+  program that never calls the kernel is gone within a timer tick. The
+  Task Manager tells a program to close and ends it three seconds later
+  if it has not; at shutdown a program has ten seconds.
+* **Who may write where.** A program may read every file. Files under
+  `/System` and `/Apps`, and the branches `system` and `types` of the
+  registry, are changed only by the programs of the system, which are the
+  files in `/System/Apps`; any program writes below `apps/<its id>/`.
+* **What a program writes** with `println!` goes to whoever started it,
+  through a pipe of 16 KiB: the window of the prompt, or a file. Without
+  a reader it is thrown away.
+* **Windows.** A program keeps a picture of the inside of its window in
+  its own memory, draws into it with `crates/gfx`, the code the desktop
+  draws with, and names the rectangle that changed; the kernel copies
+  that rectangle into the window the desktop shows. No memory is shared.
+  What happens to the window (keys, the mouse, a new size, focus, a menu
+  choice, the request to close) reaches the program as events of six
+  numbers each, one call at a time, with a time limit.
+
+At boot the kernel tests all of this before any program from the volume
+runs: a program of about sixty instructions, kept inside the kernel and
+wrapped as an executable file, is started six times through the same
+loader (system calls, bad pointers, two copies at once, a write to kernel
+memory, an endless loop that is ended, the cost of a call), and the page
+frames are counted before and after. If the test fails, user space stays
+closed and the log says why.
 
 ### Drivers and services
 
@@ -890,7 +1162,8 @@ line and leaves the program as it is.
 * **Screen size**: the firmware lists the sizes its graphics protocol
   offers, and passes on the EDID of the screen if it has one, from which
   the kernel reads the size the screen names as its own. The size set in
-  Settings is read from `/System/settings.txt` through the firmware's file
+  Settings is read from the registry's file `/System/Registry/system.txt`
+  through the firmware's file
   system protocol, because the kernel's own file system starts much later,
   when the graphics protocol is gone. The kernel takes the size from
   Settings if it is offered; else the screen's own size, if it is at most
@@ -963,13 +1236,13 @@ line and leaves the program as it is.
   was not unmounted cleanly, or whose disk failed a request, is checked at
   the next boot and the clusters are given back. A volume with damaged
   structures is not mounted at all.
-* **Windows**: a window is a pixel surface (its client area) owned by its
-  program, and a queue of at most 64 events: keys, mouse presses, moves
-  and releases with the count of clicks, the wheel, a new size, focus
-  gained and lost, a menu choice, the request to close. The program draws
-  whenever it likes and says which part changed. When the user changes
-  the size, the desktop gives the window a new surface and the program
-  draws it again.
+* **Windows**: a window is a pixel surface (its client area) that the
+  kernel keeps for a program, and a queue of at most 64 events: keys,
+  mouse presses, moves and releases with the count of clicks, the wheel,
+  a new size, focus gained and lost, a menu choice, the request to close.
+  The program draws whenever it likes and hands over the part that
+  changed. When the user changes the size, the desktop gives the window a
+  new surface and the program draws it again.
 * **Window manager** (part of the desktop task): the frame around each
   client area, with the title bar and its three buttons; the order of the
   windows from back to front; focus; moving, resizing from the eight edges
@@ -984,9 +1257,21 @@ line and leaves the program as it is.
   makes the pictures again once a second while they are shown.
 * **Icons on the desktop**: six fixed ones, drawn by the desktop behind
   the windows, in columns from the top right corner.
-* **Settings**: a service that holds the settings in use, reads
-  `/System/settings.txt` at boot and writes it at every change. The
-  desktop is told of a change and applies it at once.
+* **Registry**: a service that holds every value in memory, reads the
+  files in `/System/Registry` at boot and writes the file of a branch at
+  every change: the new text beside the file, then in its place, so that
+  an interruption leaves the old text or the new one. It counts its
+  changes; a program that follows a part of it asks whether anything at or
+  below a key has changed since a count. The desktop is told of a change
+  to the settings it acts on and applies it at once, and the kernel's
+  task makes the list of the programs again when a key under
+  `system/programs` changed.
+* **Packages**: `crates/pack` reads and checks a package, installs it
+  (a journal, the files in a folder beside their place, the old version
+  moved aside, one rename, the keys, the journal gone) and takes a program
+  off again. The Installer and Settings use it through the SDK; the
+  kernel uses the same code at boot, right after the registry is read, to
+  undo an installation whose journal is still there.
 * **Menus**: every menu on the screen (the list of programs, the menus of
   the right mouse button, the menu bar of Notepad) is shown by the
   desktop. A program only names the items; the desktop follows the pointer
@@ -994,9 +1279,11 @@ line and leaves the program as it is.
   look and behave the same and can reach beyond the edge of their window.
 * **Clipboard**: one for the whole system. It holds either text or the
   names of files and folders that were copied or cut, never both.
-* **Program manager**: starts a program in a new window on request,
-  cleans up after it has ended, and ends one the user wants ended (see
-  [Tasks](#tasks)).
+* **Program manager**: knows the programs there are (the six of the
+  system by a fixed list, every other by a key of the registry, each by
+  what the note of its file says), starts one on request and makes its
+  window, cleans up after it has ended, and ends one the user wants ended
+  (see [Tasks](#tasks)).
 * **Composition**: the desktop draws the background, the windows with
   their shadows, the taskbar, the menus and the pointer into a copy of the
   screen in ordinary memory, and copies the rectangles that changed to the
@@ -1006,9 +1293,10 @@ line and leaves the program as it is.
   from a font whose characters come as 8-bit coverage values, which gives
   smooth edges on any background; rounded rectangles, soft shadows and the
   icons (described by a few lines, circles and rounded rectangles, and
-  turned into pixels once at start-up) with edges smoothed by sampling
-  each pixel at several points. One file, `gui/theme.rs`, holds all
-  colours and measures.
+  turned into pixels when they are first needed) with edges smoothed by
+  sampling each pixel at several points. All of it is the crate
+  `crates/gfx`, which the programs draw with as well; one file of it,
+  `theme.rs`, holds all colours and measures.
 
 ### Unsafe code
 
@@ -1017,18 +1305,27 @@ compiler knows nothing about: `arch/` (ports, control registers, descriptor
 tables, interrupt entry), `mm/` (page tables, heap growth, MMIO and DMA
 windows), `boot/` (UEFI calls), the task switch, the lock primitives, the
 framebuffer writes, the RAM disk (copying to and from the memory of the
-live image), and the heap allocator in `crates/kcore`. Each block has
+live image), the address spaces of programs (`mm/user.rs`: their page
+tables, and the copies between a program's memory and the kernel's), the
+entry into ring 3, and the heap allocator in `crates/kcore`. Each block has
 a `SAFETY` comment, and each module offers a safe interface: drivers such as
 AHCI, xHCI or PS/2 are written against `MmioRegion`, `DmaBuffer` and `Port`
 and contain almost no `unsafe` themselves. The whole of the USB code has
 one `unsafe` block, the one that maps the registers of a controller; the
 rings, the contexts and the data it shares with the controller lie in
-`DmaBuffer`s. Assembly appears in six files:
+`DmaBuffer`s. Assembly appears in seven files:
 `arch/port.rs` (port input and output), `arch/cpu.rs` (flags, control
 registers, model-specific registers, CPUID, halting), `arch/gdt.rs` (loading
 the GDT and the task register), `arch/interrupts.rs` (the interrupt entry
-stubs, loading the IDT), `task.rs` (the task switch) and `panic.rs`
-(capturing the registers for the report).
+stubs, the gate of the system calls, the way into ring 3, loading the
+IDT), `task.rs` (the task switch), `panic.rs` (capturing the registers
+for the report) and `user/selftest.rs` (the small program the kernel tests
+user space with). The registry, the program manager, the loader and the
+Installer's part of the kernel contain no `unsafe` at all.
+
+The programs and the SDK are a different matter: a program is ordinary
+safe Rust, and the SDK's `unsafe` is in the system call itself (one
+`int 0x80` in `sdk/src/sys.rs`), the allocator and the entry point.
 
 ## Memory layout
 
@@ -1045,7 +1342,14 @@ which has been 4-level paging on every machine so far (see
                         read-only and data is not executable;
                         device registers (APIC, AHCI, xHCI) and the
                         framebuffer are in here too, the framebuffer
-                        write-combining
+                        write-combining. Kernel only: no page of it has
+                        the user bit
+0x0000_4000_0000_0000   the program that runs, in its own address space:
+0x0000_4000_0040_0000     its image, at the address it was linked to
+0x0000_5000_0000_0000     memory it asks the system for
+0x0000_7000_0000_0000     the end of its stack: 256 KiB, mapped when the
+                          program starts, above an unmapped page
+0x0000_8000_0000_0000   (not an address)
 0xFFFF_8000_0000_0000   kernel heap; 1 MiB at first, grows in steps of 1 MiB
 0xFFFF_9000_0000_0000   task stacks; 128 KiB each, each above an unmapped
                         guard page
@@ -1066,11 +1370,20 @@ Physical memory:
   RAM disk driver is its only user.
 * The firmware's runtime services stay mapped, because resetting through
   the firmware is one of the fallbacks of the shutdown code.
-* The kernel image is about 730 KiB. After boot on a machine with 512 MiB,
-  about 456 MiB are free.
+* The kernel image is about 1.1 MiB, the copy of the Command Prompt in it
+  included. After boot on a machine with 512 MiB, about 456 MiB are free
+  before the first program is started.
+* A program's memory is page frames of its own: the parts of its file,
+  its stack, what it asks for (the SDK takes it in pieces of 256 KiB), and
+  its page tables. All of it goes back to the frame allocator when the
+  program has ended; the Task Manager shows the count for each program.
+  The File Explorer and the Command Prompt, which the system starts by
+  itself, need about 2 MiB together. With QEMU's firmware the system
+  needs 72 MiB of memory to start them and to work.
 
-The kernel is built without floating-point and vector instructions, so a
-task switch saves only the callee-saved general purpose registers.
+The kernel and the programs are built without floating-point and vector
+instructions, so a task switch saves only the callee-saved general
+purpose registers.
 
 ## Boot sequence
 
@@ -1099,32 +1412,42 @@ In order, each step with its own log line:
    timer calibration; the 100 Hz tick, with a check that ticks arrive; the
    real-time clock.
 6. **Scheduler**: started and tested (a busy task must be preempted).
-7. **PCI**: every device, one line each.
-8. **USB**: every xHCI controller is taken over, reset and started (a line
+7. **User space**: the segments of ring 3; the gate of the system calls;
+   the guards of the CPU (floating-point and vector instructions trap,
+   the kernel can neither run nor touch a program's memory by accident);
+   the address spaces; the loader; then the test: six runs of a small
+   program that the kernel carries, with the frames counted before and
+   after, and a line that says what a system call costs.
+8. **PCI**: every device, one line each.
+9. **USB**: every xHCI controller is taken over, reset and started (a line
    with its version, ports and device slots); every port with a device,
    with the name, the vendor and product IDs and the speed of the device
    and what it will be used as; then a line with the totals. A machine
    without such a controller gets one line that says so.
-9. **Storage**: the RAM disk of a live system, if there is a live image;
-   the AHCI controller, every port with a device, the SATA disks; the USB
-   disks.
-10. **File system**: the partition table of every disk, every partition,
+10. **Storage**: the RAM disk of a live system, if there is a live image;
+    the AHCI controller, every port with a device, the SATA disks; the USB
+    disks.
+11. **File system**: the partition table of every disk, every partition,
     the mount of the first partition named `DuffOS`; a check and repair if
     the volume was not unmounted cleanly; the file system service; the
     folders `Home`, `Home/Documents` and `Home/Pictures`, which are made
-    if a volume lacks them; the settings service, with the number of
-    values it found in `/System/settings.txt`.
-11. **Input**: the USB keyboards and mice, and the USB task that watches
+    if a volume lacks them; the registry, with the number of branches and
+    values it found in `/System/Registry` (a settings file of 0.3 is taken
+    over into it, and what a change that was cut short left behind is
+    cleared); then an installation that was cut off is undone, if its
+    journal is there.
+12. **Input**: the USB keyboards and mice, and the USB task that watches
     the ports from here on; the PS/2 controller, its keyboard, its mouse;
     the input queue.
-12. **Desktop**, part by part: the pictures of all icons are drawn; the
-    clipboard; the program manager; the first two programs, a File
-    Explorer and a Command Prompt, each with the number of its window; the
-    window manager; the taskbar; the icons on the desktop; then the
-    desktop takes the screen over from the boot console.
+13. **Desktop**, part by part: the pictures of the icons are drawn; the
+    clipboard; the program manager, with the programs it knows; the first
+    two programs, a File Explorer and a Command Prompt, each with the line
+    of its file and the number of its window; the window manager; the
+    taskbar; the icons on the desktop; then the desktop takes the screen
+    over from the boot console.
 
-The screen's and the desktop's part of a boot log, on a system whose
-settings were never changed:
+The parts of a boot log that belong to the screen, to user space and to
+the desktop, on a system whose settings were never changed:
 
 ```
 [ INFO ] No settings are stored yet; the size of the screen is up to the system
@@ -1132,13 +1455,24 @@ settings were never changed:
 [ INFO ] Screen size 1280x800: the largest size offered up to 1280x800 (the firmware passes on no EDID of the screen)
 [ INFO ] 30 screen sizes can be chosen in Settings for the next start, from 640x480 to 2560x1600
 ...
-[  OK  ] Home folders are in place (/Home, /Home/Documents, /Home/Pictures; 0 of them new)
-[  OK  ] Started settings service (nothing is stored yet; the defaults are in use)
+[  OK  ] Made the segments of the programs usable (ring 3 code and data in the GDT; the TSS names the kernel stack of the running task)
+[  OK  ] Opened the system call gate (interrupt 0x80, the only one a program may raise; contract version 1)
+[  OK  ] Shielded the kernel from programs (floating-point and vector instructions trap; execution prevention on, access prevention on)
+[  OK  ] Started user space (an address space for each program, 4-level tables; up to 16 programs, 127.5 MiB each at most, 31.8 MiB kept back for the kernel)
+[  OK  ] Started program loader (ELF64 for x86_64 with a DuffOS note, linked to a fixed address)
+[ INFO ] The kernel carries a copy of the Command Prompt (182 KiB), for when its file on the volume cannot be read
+[  OK  ] Verified user space (6 test programs in 140 ms: system calls from ring 3, bad pointers and unknown calls refused, two copies with memory of their own, a write to kernel memory contained, an endless loop ended from outside)
+[ INFO ] A system call takes about 403 ns (1240 clock cycles, the average of 20000 calls)
 ...
-[  OK  ] Drew the icons of the desktop (73 pictures of 16, 20 and 32 pixels)
+[  OK  ] Home folders are in place (/Home, /Home/Documents, /Home/Pictures; 0 of them new)
+[  OK  ] Started registry (nothing is stored yet; the defaults are in use)
+...
+[  OK  ] Drew the icons of the desktop (77 pictures of 16, 20 and 32 pixels)
 [  OK  ] Started clipboard (empty)
 [  OK  ] Started program manager (Notepad, File Explorer, Command Prompt, Settings, Task Manager; up to 12 windows)
+[  OK  ] Started File Explorer (program 7, /System/Apps/explorer.app, a program of the system; 376 KiB in 4 parts and a stack of 256 KiB)
 [  OK  ] Started file explorer (window 1, opening /Home)
+[  OK  ] Started Command Prompt (program 8, /System/Apps/prompt.app, a program of the system; 168 KiB in 4 parts and a stack of 256 KiB)
 [  OK  ] Started command prompt (window 2)
 [ INFO ] The command prompt shows 80x25 characters
 [  OK  ] Started window manager (2 windows on 1280x756 pixels)
@@ -1150,19 +1484,29 @@ settings were never changed:
 After a size was chosen in Settings, the first lines read:
 
 ```
-[  OK  ] Read the screen size chosen in Settings (1024x768, from /System/settings.txt)
+[  OK  ] Read the screen size chosen in Settings (1024x768, from /System/Registry/system.txt)
 [  OK  ] Configured GOP framebuffer (1024x768, 32 bpp BGRX, 30 modes offered)
 [ INFO ] Screen size 1024x768: chosen in Settings (the firmware passes on no EDID of the screen)
 ```
 
-The log goes on while the system runs: every program that is opened or
-closed later gets its line (`Started notepad (window 3, opening
-/Home/Documents/Welcome.txt)`, `Stopped notepad (window 3)`), and so does
-one that could not be opened, a setting that was changed (`Changed
-settings (desktop colour = Sage; saved to /System/settings.txt)`), and a
-program that was ended from the Task Manager (`Ending command prompt
-(window 2) at the request of the user; it has 3 seconds to end by
-itself`). `dmesg` shows them.
+The log goes on while the system runs. Every program that is started or
+has ended gets its lines (`Started notepad (window 3, opening
+/Home/Documents/Welcome.txt)`, `Stopped Hello (program 10; it ended with
+code 0; 624 KiB given back)`), and so does one that could not be started,
+with the reason. A change to the registry outside the programs' own
+branches is a line (`Changed registry (system/desktop/colour = Sage;
+saved to /System/Registry/system.txt)`), and so is a change of the Menu
+(`Changed the programs of the Menu (Notepad, File Explorer, Command
+Prompt, Settings, Task Manager, Clock)`), an installation (`Installed
+Clock 1.0.0 in /Apps/Clock (from /samples/clock-1.0.0.duff)`), a removal
+(`Uninstalled Clock 1.1.0 (/Apps/Clock)`), a program that was ended from
+the Task Manager, and one that the system ended for what it did:
+
+```
+[ WARN ] Ended Faults (program 9) — it tried to read from 0xffff800000000000, which is memory of the kernel (page fault at instruction 0x400000401a3c)
+```
+
+`dmesg` shows them all.
 
 A complete log of a boot is in `build/serial.log` after any run.
 
@@ -1211,12 +1555,13 @@ undoes the boot in reverse, with a log line per step:
    *Cancel* calls the shutdown off, with a line that says so, and the
    desktop goes on as if nothing had been asked;
 2. the programs are told to end, the one started last first, and are
-   waited for (10 seconds at most; one that does not react is reported
-   and left behind); then the program manager, the clipboard (with what
-   it held), the icons of the desktop, the taskbar, the window manager,
-   the desktop and the settings service (with the number of changes since
-   boot) stop, and the text console takes the screen back, showing the
-   whole log, traced as before;
+   waited for (10 seconds at most; one that does not react is ended, with
+   a `[ WARN ]` line); then the program manager, user space (which ends
+   the programs without a window that still run), the clipboard (with
+   what it held), the icons of the desktop, the taskbar, the window
+   manager, the desktop and the registry (with the number of changes
+   since boot) stop, and the text console takes the screen back, showing
+   the whole log, traced as before;
 3. input: the queue, the USB and PS/2 keyboard and mouse drivers, the PS/2
    controller's interrupts;
 4. the file system service; cached data is written; the volume is unmounted
@@ -1237,16 +1582,20 @@ saved and a user who chose *Save*:
 ```
 [ INFO ] Power-off requested; shutting down
 [ INFO ] Notepad (window 3) holds unsaved work; asking the user what to do with it
+[  OK  ] Stopped Notepad (program 9; it ended with code 0; 884 KiB given back)
 [  OK  ] Stopped notepad (window 3)
+[  OK  ] Stopped Command Prompt (program 8; it ended with code 0; 720 KiB given back)
 [  OK  ] Stopped command prompt (window 2)
+[  OK  ] Stopped File Explorer (program 7; it ended with code 0; 932 KiB given back)
 [  OK  ] Stopped file explorer (window 1)
 [  OK  ] Stopped program manager (3 programs were started since boot)
+[  OK  ] Stopped user space (9 programs were started since boot, 0 still ran and were ended)
 [  OK  ] Stopped clipboard (it was empty)
 [  OK  ] Stopped desktop icons
 [  OK  ] Stopped taskbar
 [  OK  ] Stopped window manager (3 windows were opened since boot)
 [  OK  ] Stopped desktop
-[  OK  ] Stopped settings service (nothing was changed since boot)
+[  OK  ] Stopped registry (nothing was changed since boot)
 [  OK  ] Returned the screen to the system console
 [  OK  ] Stopped input subsystem
 ```
@@ -1276,12 +1625,11 @@ Where the task left a choice, the simplest option that meets it was taken.
   translation step, and the kernel can keep running where the firmware put
   it. Only the heap and the stacks live at high addresses, because they
   need to grow and need guard pages.
-* **No user mode.** The task asks for a desktop with a few fixed programs
-  and explicitly for no third-party programs. The programs therefore are
-  tasks of the kernel. That removes system calls, address space switching
-  and an executable loader. Their logic lives in separate crates with
-  narrow interfaces, so the boundary is in the source code even though the
-  CPU does not enforce it.
+* **No user mode, up to 0.3.** The first task asked for a desktop with a
+  few fixed programs and explicitly for no third-party programs, so the
+  programs were tasks of the kernel, with the boundary in the source code
+  only. Phase 4 asked for the opposite, and since 0.4 the CPU enforces
+  the boundary: see the decisions of phase 4 below.
 * **AHCI as the storage driver.** It is what VMware offers as "SATA", what
   QEMU's `q35` machine has built in, and what nearly every PC of the last
   fifteen years has. It is driven by polling, one command at a time: with a
@@ -1402,10 +1750,10 @@ was asked for was taken:
 * **Pasting never replaces anything.** A copy that would get a name that
   is taken gets " - copy" added to its name; a thing that is moved to
   where its name is taken is not moved, and the window says why.
-* **What counts as a text file** is decided by what is in it, not by its
-  name: the beginning must be valid UTF-8 without zero bytes. Such a file
-  opens in Notepad on a double click, whatever it is called; everything
-  else gets the message that it cannot be opened yet.
+* **What counts as text** is decided by what is in a file: the beginning
+  must be valid UTF-8 without zero bytes. Up to 0.3 that alone decided
+  what a double click did. Since 0.4 the ending of the name says what a
+  file is, and the content has to agree (see below).
 * **Notepad opens files of up to 1 MB.** A text is kept in memory as a
   whole, with its history of changes; a limit keeps a wrong click on a
   huge file from using up the kernel's memory. Larger files and files
@@ -1443,11 +1791,10 @@ five lines, so most of it was a choice:
   its shape below that limit, unless a size is chosen in Settings. Where
   the firmware passes on nothing about the screen, the rule of the first
   versions stays: the largest size offered up to 1280x800.
-* **The settings are one small text file**, `/System/settings.txt`, with
-  lines like `screen size = 1024x768`, so that it can be read and repaired
-  with Notepad or `echo`. A line that says nothing is counted and passed
-  over. The file is written when a setting is changed for the first time;
-  an untouched volume has no `System` folder.
+* **The settings were one small text file**, `/System/settings.txt`, with
+  lines like `screen size = 1024x768`, so that it could be read and
+  repaired with Notepad or `echo`. The registry of 0.4 keeps that
+  property and takes the file over at the first start that finds it.
 * **What Settings offers** is what the other four things made adjustable
   (the size of the screen, the buttons of the taskbar, the icons on the
   desktop), and two small things that came with them: the colour of the
@@ -1461,19 +1808,142 @@ five lines, so most of it was a choice:
 * **Settings and Task Manager have one window each.** There is one set of
   settings and one list of tasks; opening either again brings its window
   to the front.
-* **Processor time is measured, memory is not.** The time a task has run
-  costs one reading of the time-stamp counter per task switch. Memory is
-  one heap for the whole kernel, and nothing records which program asked
-  for what; the Task Manager shows the total.
-* **Ending a program by force** is the one place where a task is stopped
-  from outside. It is done only to a task that holds no lock, since a lock
-  that is never let go would stop everything else that needs it, and what
-  the program had allocated stays allocated. Both are said in the log
-  rather than hidden.
+* **Processor time is measured.** The time a task has run costs one
+  reading of the time-stamp counter per task switch. Memory could not be
+  told apart while all programs shared the kernel's heap; since 0.4 a
+  program's memory is its own page frames, and the Task Manager shows
+  them for each program.
+* **Ending a program by force** was, in 0.3, the one place where a task
+  was stopped from outside, and it could not be done to a task that held
+  a lock of the kernel. A program outside the kernel never holds one, so
+  since 0.4 ending a program always works and gives back all its memory.
 * **The icons on the desktop are fixed**: six of them, in two columns at
   the right edge, where the two windows of the start leave room on a
   screen of 1280x800. They cannot be moved, added or removed, only hidden
   all at once. The desktop is not a folder, so files cannot be put on it.
+
+Phase 4 (a user space and a kernel space, a registry, a place for the
+programs, a way to build and to distribute them with an installer, kinds
+of files) was planned in `PLAN.md` before any of it was tried. Where the
+code showed a simpler or safer way than the plan proposed, that way was
+taken:
+
+* **The kernel stays where it is; the programs get a quarter that nothing
+  used.** The plan wanted the kernel moved out of the lower half of the
+  address space. That is a rewrite of the boot path for no gain: the user
+  bit of a page decides what a program can reach, not the address. The
+  kernel's map of physical memory keeps the lowest quarter, and the
+  programs run in the second one.
+* **One address space per program**, whose top-level table carries the
+  kernel's entries. An entry the kernel adds later is written into every
+  program's table at that moment, so nothing has to be reserved in
+  advance.
+* **System calls through an interrupt gate**, `int 0x80`, not
+  `syscall`/`sysret`. The gate needs no state per CPU and runs on the
+  task's own kernel stack like every interrupt. A call costs about half a
+  microsecond under QEMU, which nothing here notices.
+* **The kernel never touches a program's addresses.** Every pointer of a
+  system call is looked up in the program's page tables and the bytes
+  are copied through the kernel's own map of memory. A bad pointer is an
+  error code, and the CPU's guards stay on without exception.
+* **A program is ended by its own task**, at the border to the kernel,
+  where it holds nothing of the kernel's. That is why ending always
+  works.
+* **ELF, linked to a fixed address.** The programs are built for
+  `x86_64-unknown-none` with position-independent code and a linker that
+  is told not to make the file relocatable. The loader maps the parts and
+  jumps; it relocates nothing. What makes a file a DuffOS program is a
+  note the macro `program!` builds while the program is compiled.
+* **No floating point in programs.** The kernel does not save those
+  registers at a task switch; a program that uses one is ended with a
+  line that says so.
+* **A program has a current folder**, which the plan did not mention: the
+  one of whoever started it. A path that does not begin at the root is
+  read from there.
+* **The registry stores only what was set.** "Nothing is stored" means
+  "what holds when nothing is set", so a later version can change a
+  default without finding the old one frozen on every disk. A branch
+  without values has no file.
+* **The registry is text files**, one for each branch, written beside the
+  old file and then put in its place. A value the system cannot use
+  stays as it was written; the kernel falls back to the default and says
+  so in the log. The registry never repairs what somebody wrote.
+* **Following the registry is a count, not a subscription.** A program
+  asks whether anything at or below a key changed since a count, with a
+  time limit. Nothing is kept for a program that stopped asking, and
+  nothing has to be cleaned up when one dies.
+* **The system makes a program's window**, before the program runs, from
+  what the note of its file says. The plan proposed calls that open and
+  close windows; this way what is typed right after a click is kept while
+  the file is still being read, as it was when the programs were part of
+  the kernel, and a window can never outlive its program. One window for
+  each program; questions and the panel that chooses a file are painted
+  inside it.
+* **A program draws in its own memory and hands over what changed.** The
+  kernel copies the rectangle into the window. No memory is shared
+  between a program and the kernel.
+* **One crate draws for both sides** (`crates/gfx`), so that a program
+  looks like the desktop without a second copy of the look to keep in
+  step.
+* **The kernel carries a copy of the Command Prompt**, because five
+  scenarios start the system without a volume and a prompt is all the
+  user has then. It is loaded into ring 3 like the file would be: no
+  program is kernel code.
+* **A program is known by what its file says**, not by a list in the
+  kernel: name, version, picture, window, the files it opens. The six of
+  the system are the one exception, a fixed list that no key of the
+  registry can replace, so that the system can start its own programs
+  whatever the registry holds. The build refuses an image in which the
+  file of one of them says something else than that list.
+* **A picture is a name or a drawing.** A program names one of the
+  system's pictures or describes its own with a few shapes on a grid of
+  64 by 64, inside its note. No picture file format had to be invented.
+* **The kinds of files: defaults in code, differences in the registry.**
+  The plan put every kind into the registry. What the system knows by
+  itself (text and its endings, a program, a package) is in
+  `duffos_registry::types`; the branch `types` holds only what was
+  changed. An empty or lost registry is a working one.
+* **A file is what its name says and what it holds, both.** Text holds
+  text, a program is an executable with the note of DuffOS, a package
+  begins with its signature. Where the two disagree, nothing is opened or
+  started, and "Open with" is no way around it.
+* **A package is not compressed.** It is a signature, a short text about
+  the program, the list of the files with the length and the SHA-256 sum
+  of each, a sum over all of that, and the files. The largest package so
+  far is 72 KiB; a decompressor in the kernel's trusted code would cost
+  more than it saves. SHA-256 is written here (`crates/pack`), tested
+  against the published examples.
+* **A package says nothing twice.** Its id, name, version and the
+  sentence about it are read from the note of the program in it, and the
+  Installer refuses a package whose description and program disagree. A
+  program without a window is not packed and not installed: what is
+  installed goes into the Menu.
+* **One crate installs** (`crates/pack`), for the Installer, for Settings
+  and for the kernel. An installation writes a journal first, copies the
+  files to a folder beside their place and checks every sum as it
+  writes, moves an older version aside, renames the new folder into
+  place, writes the keys, and removes the journal; that last step is the
+  one that makes it done. Whatever finds a journal undoes everything: the
+  system at boot, before any program runs, and the Installer before it
+  begins. Undoing can itself be cut off and done again. The tests cut the
+  installation off after every single step.
+* **The Installer is a program of the system that is not in the Menu.**
+  It is started by opening a package. Taking a program off is not its
+  job but a page of Settings, where the user looks for what is on the
+  system.
+* **Uninstalling removes what the installation and the program made**:
+  the folder, the line in the Menu, the record of the installation, the
+  branch `apps/<id>` and every kind of file that was set to open with
+  the program. A copy that is still running is not ended; it runs until
+  it is closed, and its file is gone.
+* **Installing does not take over what was registered by hand.** A
+  program that somebody put into the Menu with `reg set`, and a folder in
+  `/Apps` that no installation made, are named in the refusal and left
+  alone, as is a package that calls its program by the id of a program of
+  the system.
+* **The second version of Clock is a second package of the same source**
+  (`clock-seconds`), so that the scenarios have a newer version to
+  install over an older one without building anything twice per image.
 
 ## Dependencies
 
@@ -1485,7 +1955,9 @@ The kernel has two dependencies outside this repository:
 | [`noto-sans-mono-bitmap`](https://crates.io/crates/noto-sans-mono-bitmap) | the font: pre-rendered bitmaps of the printable ASCII characters, 16 pixels high | a font is data, not code; drawing 95 glyphs by hand adds nothing |
 
 Both are `no_std` and bring no further run-time code into the kernel
-(`uefi` pulls in a few small helper crates for its types).
+(`uefi` pulls in a few small helper crates for its types). The font is a
+dependency of `crates/gfx`, so the programs carry it too. They and the
+SDK have no other dependency outside this repository.
 
 The build tool and the tests use one more, on the host only:
 
@@ -1503,7 +1975,9 @@ result. Folders that DuffOS makes itself never had the flaw.
 
 Everything else is written here: memory management, interrupt handling, the
 scheduler, the drivers, the FAT32 and GPT code, the ACPI parsers, the
-window system, the shell and the explorer; in the build tool, the partition
+window system, the shell and the explorer; the loader of executables, the
+system calls and the SDK, the registry, the package format with its
+SHA-256; in the build tool, the partition
 tables, the ISO 9660 image and the VMware files. USB support brought no
 dependency with it: the xHCI driver, the handling of devices, the keyboard
 and mouse drivers and the mass-storage driver with its SCSI commands are
@@ -1641,8 +2115,9 @@ How far each part could be run:
 See [TESTING.md](TESTING.md) for the test layers and the manual checklist.
 In short:
 
-* `cargo test`: 291 tests of the hardware-independent crates and of the
-  build tool on the build machine, among them the FAT32 driver against an
+* `cargo test`: 434 tests of the hardware-independent crates, of the SDK
+  and of the build tool on the build machine (and 5 of the tool in
+  `DuffOS Apps`), among them the FAT32 driver against an
   independent implementation, with power loss and disk failures at every
   single write (renaming included); the text behind Notepad and every
   text field; what the File Explorer shows of a folder and how it copies,
@@ -1650,7 +2125,11 @@ In short:
   among the sizes on offer, and the settings text; and everything about
   USB that can be said without a controller: requests, descriptors, the
   structures of xHCI, the reports of keyboards and mice, SCSI commands.
-* `cargo xtask test`: 82 scripted sessions that boot the real images in
+  For phase 4: the reader of executables with every way a header or a
+  part can be wrong and a file cut at every length; the registry, with
+  its text cut at every place; the package format, and an installation,
+  an update and an undoing cut off after every single step.
+* `cargo xtask test`: 104 scripted sessions that boot the real images in
   QEMU and drive the system with keyboard and mouse, covering every
   milestone from the first log line to shutdown, panics, bad input, full,
   failing, silent and damaged disks, unusual machines, the live system
@@ -1662,19 +2141,31 @@ In short:
   the mouse and the keyboard, the taskbar and its menu, every menu of the
   right button, Notepad and the File Explorer with both, the clipboard
   between the three programs, twelve windows at once, and a screen of
-  640x480; the Task Manager with programs that stop answering, one that
-  is ended by force and one that cannot be; the buttons of the taskbar
+  640x480; the Task Manager with programs that stop answering, ended at
+  once by the key and by the mouse, and one with unsaved work, ended
+  after a question; the buttons of the taskbar
   with the small pictures of their windows; the icons on the desktop;
   Settings with the mouse; and restarts into four other sizes of the
   screen, from 800x600 to 1920x1080, with the pointer checked at the new
-  size.
+  size. Twenty are about phase 4: programs started from the prompt
+  and ended; every thing a program may not do, each ended with its line
+  and nothing else disturbed; damaged program files; fifty starts that
+  leave no memory behind; the registry at the prompt, in the desktop,
+  across restarts, written badly by hand and cut short; a program with a
+  window that faults; the kinds of files and "Open with"; the Menu from
+  the registry; and the Installer: a program installed by double click,
+  started from the Menu, replaced by a newer version, taken off in
+  Settings with nothing left; packages with a wrong sum, with `..` in a
+  name, cut in half or larger than the room on the volume, each refused
+  before anything is written; and the machine switched off in the middle
+  of an installation, after which the next start leaves nothing of it.
 * `scripts/check-images.sh`: Linux reads the disk image and the ISO image
   with its own partition table, ISO 9660 and FAT code and compares what it
   finds with what was put in, and `fsck.vfat` checks every FAT file
   system: those the build tool made, and the one on the disk after DuffOS
   has written to it.
-* The CI runs all of this on every push; see
-  [Releases and CI](#releases-and-ci).
+* Up to 0.3.0 the CI ran all of this on every push. **For 0.4.0 it has
+  not run**: see [Releases and CI](#releases-and-ci).
 
 Verified in VMware Workstation 26 with this desktop, by keyboard: the boot
 with its full log on the serial port and the desktop at 1280x800; the Menu
@@ -1703,6 +2194,21 @@ colour, and 1920x1080 chosen from the list with *Restart now*. The system
 came back at 1920x1080 with the other settings as they were left;
 *Automatic*, chosen by keyboard, and a second restart brought 1280x800
 back; *Shut down* from the Menu turned the machine off.
+
+With phase 4, in VMware Workstation 26 again and by keyboard, with a test
+build: the test of user space in the boot log; `hello.app` at the prompt
+with a file to print, and `faults.app` reading the memory of the kernel,
+ended with its line in the log; the registry at the prompt, with values
+of the system set and taken away; Notepad as a program, a Command Prompt
+that was made to fault and took only its own window with it, and *End
+task*; Peek put into the Menu with one key of the registry and started
+from there; a text file opened in Notepad with Enter, the chooser for an
+ending no program is set for, with the box ticked, and a text named
+`.app` refused; then the Installer: Clock installed from its package
+with Enter in the File Explorer, found in the Menu and started, the
+newer version installed over it, the program taken off in Settings while
+its window was open (it went on showing the time until it was closed),
+and the registry without a trace of it; *Shut down* from the Menu.
 
 All of that was driven through VMware's command-line tools, which cannot
 move the pointer. **With this desktop the mouse has not been tried in
@@ -1758,8 +2264,33 @@ Not tested at all: a physical machine. See [Real hardware](#real-hardware).
 
 ## Known limitations
 
-* **One CPU, no user mode, no memory protection between the programs.**
-  By design; see [Design decisions](#design-decisions).
+* **One CPU.** By design; see [Design decisions](#design-decisions).
+* **Programs**: one thread and one window each; no floating-point and no
+  vector instructions. Sixteen programs at once, each with a quarter of
+  the machine's memory at most (127.5 MiB of 512).
+  There are no shared libraries: every program carries its own copy of
+  the SDK, the font and the controls, which is why the smallest one with
+  a window is a file of 30 KiB and the File Explorer one of 400 KiB.
+  There are two kinds of programs, those in `/System/Apps` and all
+  others, and no finer permissions: any program may read every file and
+  change everything outside `/System` and `/Apps`. The id a program
+  names is its own word; nothing keeps two files from naming the same
+  one. The system calls are a contract between this kernel and this SDK,
+  with one version number, not a stable interface for programs built
+  elsewhere.
+* **Installing**: a package is not compressed and not signed. Its sums
+  show that it arrived as it was made, not who made it. There are no
+  dependencies between packages, no updates from a network (there is no
+  network), and one installation at a time. An installed program is in
+  the Menu, not on the desktop. A program that is replaced or taken off
+  while it runs goes on running until it is closed, and what it stores
+  in its branch of the registry after it was taken off stays there. On a
+  live system what was installed is gone at power-off, like every other
+  file.
+* **Registry**: text, numbers, yes or no, and lists; no other kinds of
+  values. The file of a branch is at most 256 KiB.
+* **The CI has not run for 0.4.0**, and its workflows cannot build it as
+  they are; see [Releases and CI](#releases-and-ci).
 * **Desktop**: twelve windows at most. There is one font in one size.
   Of the look, the colour of the desktop can be changed and nothing else:
   no wallpapers and no themes, by design. The icons on the desktop are
@@ -1773,9 +2304,9 @@ Not tested at all: a physical machine. See [Real hardware](#real-hardware).
   stopped from the window; it stops only when the window has to close (at
   shutdown, for example), and what was copied so far is removed again.
   Searching looks at the folder that is shown, not at the ones inside it.
-  What is deleted is gone: there is no recycle bin. Text files are the
-  only kind it opens; a picture gets the message that it cannot be opened
-  yet.
+  What is deleted is gone: there is no recycle bin. A file of a kind no
+  program is set for gets the list of the programs to choose from; there
+  is no program that shows pictures.
 * **Notepad**: plain text in UTF-8, files of up to 1 MB. Long lines are
   not wrapped; the window scrolls sideways. A character the font does not
   have is shown as `?` (and saved unchanged). The kind of line ends a
@@ -1831,21 +2362,23 @@ Not tested at all: a physical machine. See [Real hardware](#real-hardware).
 * **Settings**: a live system from the ISO image keeps its settings only
   until it is turned off, and always starts with the automatic size of
   the screen.
-* **Task Manager**: memory is shown for the whole system, not per program.
-  A program that is ended by force does not give back the memory it had
-  asked for, and one that holds a lock at that moment cannot be ended at
-  all. The tasks of the system cannot be ended.
+* **Task Manager**: the memory of a program is the page frames of its
+  address space; what the kernel keeps for it, the pixels of its window
+  above all, is not counted. The tasks of the system cannot be ended.
 * **Memory**: running out of kernel memory is a fatal error (panic
-  screen). Under QEMU's firmware DuffOS starts its desktop with 64 MiB of
-  RAM and not with 52 MiB; in VMware it was run with 128 MB and 512 MB.
-  128 MiB or more is recommended. Memory used by the firmware's boot
-  services is not reclaimed.
+  screen). Under QEMU's firmware DuffOS needs 72 MiB of RAM to start its
+  programs and to work. With 64 MiB the desktop comes up without them:
+  a program that is asked for gets the notice that there is not enough
+  memory, and *Shut down* in the Menu works. With 53 MiB or less the
+  start ends with a line that says what is missing. In VMware it was run
+  with 128 MB and 512 MB. 128 MiB or more is recommended. Memory used by
+  the firmware's boot services is not reclaimed.
 * **Shell**: no pipes, no wildcards, no variables, no copy or move command
   (`cat a > b` copies a file); output redirection only. `cat file > file`
   empties the file, as in other shells. A command line is at most 512
-  characters long. While a command runs, at most 64 keys are kept.
-* **File explorer**: browses only; no opening, copying, renaming or
-  deleting; no scroll bar.
+  characters long. While a command runs, at most 64 keys are kept. A
+  program that is started at the prompt holds the prompt until it ends;
+  nothing runs in the background.
 * **Power**: the power button is not handled (it needs AML). After a
   panic the machine has to be switched off by hand.
 * **Time**: there are no time zones. Files get the date and time the

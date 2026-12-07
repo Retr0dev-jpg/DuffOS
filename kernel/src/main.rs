@@ -17,22 +17,20 @@ mod boot;
 mod clipboard;
 mod display;
 mod drivers;
-mod explorer;
 mod fs;
 mod gui;
 mod input;
+mod installer;
 mod klog;
 mod mm;
-mod notepad;
 mod panic;
 mod power;
+mod registry;
 mod settings;
-mod settings_app;
-mod shell;
 mod sync;
 mod task;
-mod task_manager;
 mod time;
+mod user;
 mod util;
 
 use alloc::boxed::Box;
@@ -41,13 +39,13 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt::Write;
 
-use duffos_explorer::Place;
 use duffos_fs::{FileSystem, FsError};
 use duffos_fs::block::{Partition, SECTOR_SIZE};
 use duffos_fs::fat32::Fat32;
 use duffos_fs::gpt::{self, GptError, GptPartition, Guid};
 use duffos_kcore::acpi::{AddressSpace, GenericAddress};
 use duffos_kcore::display::{Reason, Size};
+use duffos_registry::programs;
 
 use crate::arch::{apic, cpu, cpuinfo, gdt, interrupts, ioapic, pic};
 use crate::boot::{ImageInfo, LiveImage, LiveImageError, RsdpLocation, ScreenInfo, StoredScreen};
@@ -55,9 +53,8 @@ use crate::drivers::ahci::{self, PortOutcome};
 use crate::drivers::ramdisk::RamDisk;
 use crate::drivers::ps2::{DeviceError, Ps2Error};
 use crate::drivers::{disk, framebuffer, pci, ps2, rtc, serial, usb};
-use crate::apps::Kind;
+use crate::apps::Place;
 use crate::gui::desktop::{self, Desktop};
-use crate::gui::terminal::Terminal;
 use crate::gui::{console, icons};
 use crate::klog::{log_fail, log_info, log_ok, log_warn};
 use crate::mm::memmap::{PAGE_SIZE, PhysicalMemoryMap};
@@ -81,11 +78,13 @@ fn kernel_main() -> ! {
     set_up_memory(&handoff);
     set_up_platform(&handoff);
     start_scheduler();
+    start_user_space();
     enumerate_pci();
     usb::start();
     start_storage_driver(handoff.live_image);
     mount_root_file_system();
-    settings::load();
+    registry::load();
+    installer::recover();
     start_input();
     let desktop_task = start_desktop();
     if desktop_task.is_none() {
@@ -101,6 +100,9 @@ fn kernel_main() -> ! {
     // shut down.
     loop {
         apps::reap();
+        user::reap();
+        // The registry may name other programs for the Menu than before.
+        apps::refresh();
         // A program that the user wants ended and that does not end by
         // itself is ended by force after a while.
         let ending = apps::end_overdue();
@@ -159,8 +161,8 @@ fn take_over_from_firmware() -> Handoff {
     // The size of the screen can only be asked for now, so the firmware has
     // to read what the user chose: the kernel has no file system yet.
     let chosen = match boot::stored_screen_size() {
-        StoredScreen::Size(size) => {
-            log_ok!("Read the screen size chosen in Settings ({size}, from {})", settings::PATH);
+        StoredScreen::Size(size, stored_in) => {
+            log_ok!("Read the screen size chosen in Settings ({size}, from {})", stored_in.path());
             Some(size)
         }
         StoredScreen::Automatic => {
@@ -177,10 +179,10 @@ fn take_over_from_firmware() -> Handoff {
             );
             None
         }
-        StoredScreen::Unreadable(status) => {
+        StoredScreen::Unreadable(stored_in, status) => {
             log_warn!(
                 "Stored screen size — the firmware cannot read {} ({status:?}); the size is up to the system",
-                settings::PATH
+                stored_in.path()
             );
             None
         }
@@ -693,6 +695,76 @@ fn start_scheduler() {
     }
 }
 
+/// Prepares the system for programs that are not part of the kernel, and
+/// proves with a test program that they run and can be contained.
+fn start_user_space() {
+    let space = match user::init() {
+        Ok(space) => space,
+        Err(error) => {
+            log_fail!("User space — {error}; programs cannot be started");
+            return;
+        }
+    };
+    log_ok!(
+        "Made the segments of the programs usable (ring 3 code and data in the GDT; the TSS names the kernel stack of the running task)"
+    );
+    log_ok!(
+        "Opened the system call gate (interrupt {:#x}, the only one a program may raise; contract version {})",
+        interrupts::SYSCALL_VECTOR,
+        duffos_abi::ABI_VERSION
+    );
+    let support = |on: bool| if on { "on" } else { "not supported by this CPU" };
+    log_ok!(
+        "Shielded the kernel from programs (floating-point and vector instructions trap; execution prevention {}, access prevention {})",
+        support(space.protection.smep),
+        support(space.protection.smap)
+    );
+    log_ok!(
+        "Started user space (an address space for each program, {}-level tables; up to {} programs, {} each at most, {} kept back for the kernel)",
+        space.levels,
+        user::MAX_PROGRAMS,
+        Mib(space.program_limit),
+        Mib(space.reserved)
+    );
+    log_ok!("Started program loader (ELF64 for x86_64 with a DuffOS note, linked to a fixed address)");
+    match user::carried_copy_bytes() {
+        0 => log_warn!(
+            "This kernel carries no copy of the Command Prompt: if the volume cannot be read, no program can be started"
+        ),
+        bytes => log_info!(
+            "The kernel carries a copy of the Command Prompt ({} KiB), for when its file on the volume cannot be read",
+            bytes.div_ceil(1024)
+        ),
+    }
+    match user::self_test() {
+        Ok(test) => {
+            log_ok!(
+                "Verified user space ({} test programs in {} ms: system calls from ring 3, bad pointers and unknown calls refused, two copies with memory of their own, a write to kernel memory contained, an endless loop ended from outside)",
+                test.programs,
+                test.elapsed_ms
+            );
+            log_info!(
+                "A system call takes about {} ns ({} clock cycles, the average of {} calls)",
+                test.nanoseconds_per_call,
+                test.cycles_per_call,
+                test.timed_calls
+            );
+            if test.frames_lost == 0 {
+                log_info!("The test programs gave back every frame they had");
+            } else {
+                log_warn!(
+                    "User space — {} frames did not come back after the test programs had ended",
+                    test.frames_lost
+                );
+            }
+        }
+        Err(error) => {
+            user::close();
+            log_fail!("User space self-test — {error}; programs cannot be started");
+        }
+    }
+}
+
 /// Finds the devices on the PCI bus.
 fn enumerate_pci() {
     let devices = match pci::enumerate() {
@@ -961,10 +1033,14 @@ fn mount_root_file_system() {
     }
 }
 
+/// The folders that the File Explorer has places for and that Notepad
+/// saves to first.
+const HOME_FOLDERS: [&str; 3] = ["/Home", "/Home/Documents", "/Home/Pictures"];
+
 /// Makes sure the folders are there that the file explorer has places for
 /// and that Notepad saves to first.
 fn prepare_home_folders() {
-    let folders = [Place::Home, Place::Documents, Place::Pictures].map(Place::path);
+    let folders = HOME_FOLDERS;
     let mut made = 0;
     for folder in folders {
         let result = match fs::metadata(folder) {
@@ -1093,7 +1169,11 @@ fn start_desktop() -> Option<TaskId> {
         icons::HUGE
     );
     log_ok!("Started clipboard (empty)");
-    let names: Vec<&str> = apps::KINDS.iter().map(|kind| kind.title()).collect();
+    // What the programs are called is in their files, and which programs
+    // there are is in the registry.
+    apps::refresh();
+    let listed = apps::listed();
+    let names: Vec<&str> = listed.iter().map(|listed| listed.program.title()).collect();
     log_ok!(
         "Started program manager ({}; up to {} windows)",
         names.join(", "),
@@ -1110,27 +1190,32 @@ fn start_desktop() -> Option<TaskId> {
         work_width.saturating_sub(2 * WINDOW_MARGIN + frame_width + OVERLAP_STEP),
         work_height.saturating_sub(2 * WINDOW_MARGIN + frame_height + OVERLAP_STEP),
     );
-    let (columns, rows) = Terminal::grid_size(room.0, room.1);
+    let (columns, rows) = duffos_gfx::grid::grid_size(room.0, room.1);
     let (columns, rows) = (columns.min(apps::PROMPT_COLUMNS), rows.min(apps::PROMPT_ROWS));
-    let prompt_size = Terminal::client_size(columns, rows);
+    let prompt_size = duffos_gfx::grid::client_size(columns, rows);
     let prompt_frame = desktop::frame_size(prompt_size.0, prompt_size.1);
     let prompt_at = (
         work_width.saturating_sub(WINDOW_MARGIN + prompt_frame.0) as i32,
         work_height.saturating_sub(WINDOW_MARGIN + prompt_frame.1) as i32,
     );
-    let explorer_size = (explorer::SIZE.0.min(room.0), explorer::SIZE.1.min(room.1));
     let explorer_at = (WINDOW_MARGIN as i32, WINDOW_MARGIN as i32);
 
     // The window that is added last is in front and has the keyboard: the
     // command prompt, so that typing works from the start. A program that
     // cannot be started has said so in the log.
-    let _ = apps::launch_at(
-        Kind::FileExplorer,
-        Some(String::from(FIRST_FOLDER)),
-        Some(explorer_size),
-        Some(explorer_at),
-    );
-    if apps::launch_at(Kind::CommandPrompt, None, Some(prompt_size), Some(prompt_at)).is_ok() {
+    // The File Explorer has the size it asks for, as far as there is room.
+    let explorer_place = Place {
+        size: None,
+        at: Some(explorer_at),
+        room: Some(room),
+    };
+    let prompt_place = Place {
+        size: Some(prompt_size),
+        at: Some(prompt_at),
+        room: None,
+    };
+    let _ = apps::launch_own_at(programs::EXPLORER, Some(String::from(FIRST_FOLDER)), explorer_place);
+    if apps::launch_own_at(programs::PROMPT, None, prompt_place).is_ok() {
         log_info!("The command prompt shows {columns}x{rows} characters");
     }
 

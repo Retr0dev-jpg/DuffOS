@@ -48,7 +48,7 @@ wait-serial "[ WARN ] Unmounted / — the volume stays marked for checking" 60
 wait-serial "[ WARN ] Disk 0 — 1 of its requests failed while the system ran" 20
 wait-serial "[ INFO ] Restarting: writing 0x0f to the ACPI reset register" 30
 wait-serial "[ WARN ] Root file system — it was not unmounted cleanly; checking it" 120
-wait-serial "[  OK  ] Checked root file system (13 files, 8 folders; freed 0 lost clusters, cleared 0 stray name entries, removed 0 names left by renaming, repaired 0 FAT sectors)" 60
+wait-serial "[  OK  ] Checked root file system (25 files, 10 folders; freed 0 lost clusters, cleared 0 stray name entries, removed 0 names left by renaming, repaired 0 FAT sectors)" 60
 wait-serial "shell? /> " 60
 line "shutdown"
 wait-exit 60

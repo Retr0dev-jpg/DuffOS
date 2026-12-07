@@ -15,7 +15,7 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering};
 
-use duffos_kcore::keyboard::{KeyEvent, Modifiers};
+pub use duffos_gfx::window::{Cursor, MouseButton, WindowEvent};
 
 use super::canvas::{Canvas, Rect};
 use super::desktop;
@@ -27,64 +27,6 @@ use crate::time;
 
 /// Events that are queued for a window at most; further ones are dropped.
 const MAX_EVENTS: usize = 64;
-
-/// A button of the mouse.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum MouseButton {
-    Left,
-    Right,
-    Middle,
-}
-
-/// Something that happened to a window. Positions are relative to the
-/// top-left corner of the client area.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum WindowEvent {
-    /// A key was pressed (or is repeating) while the window had the focus.
-    Key(KeyEvent),
-    /// A mouse button was pressed inside the client area.
-    MouseDown {
-        x: i32,
-        y: i32,
-        button: MouseButton,
-        /// 1 for a single press, 2 for the second press of a double click,
-        /// 3 for the third press in a row.
-        clicks: u8,
-        /// The modifier keys that were held.
-        modifiers: Modifiers,
-    },
-    /// A mouse button that was pressed inside the client area was released,
-    /// wherever the pointer is by now.
-    MouseUp { x: i32, y: i32, button: MouseButton },
-    /// The pointer moved over the client area, or anywhere while a button
-    /// that was pressed inside the client area is held.
-    MouseMove { x: i32, y: i32 },
-    /// The pointer left the client area.
-    MouseLeave,
-    /// The mouse wheel was turned over the window. Positive numbers scroll
-    /// down (towards the end of the contents).
-    Wheel { x: i32, y: i32, delta: i32 },
-    /// The client area has a new size; see [`Window::size`].
-    Resized,
-    /// The window came to the front (`true`) or another one did.
-    Focus(bool),
-    /// The menu the program asked for with [`Window::popup_menu`] is gone:
-    /// the user chose the item with this number, or none.
-    Menu(Option<u16>),
-    /// The user wants the window closed. The program ends, unless it has
-    /// something to ask first.
-    CloseRequest,
-    /// The program has to end now.
-    Close,
-}
-
-/// The shape of the pointer over a client area.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Cursor {
-    Arrow,
-    /// The bar that marks a place in text.
-    Text,
-}
 
 /// The pixels of a client area.
 pub struct Surface {
@@ -110,6 +52,33 @@ impl Surface {
     /// Returns the part that has to be copied to the screen and forgets it.
     pub fn take_dirty(&mut self) -> Rect {
         core::mem::take(&mut self.dirty)
+    }
+
+    /// Takes over a rectangle of a picture of the client area that somebody
+    /// else holds: `read` is handed the place in that picture (row and
+    /// first column) and the pixels of this client area to fill, as bytes,
+    /// row by row. What of the rectangle lies outside the client area is
+    /// left out. Returns `false` as soon as `read` does; the rows before
+    /// that one were taken over.
+    pub fn take_over(&mut self, rect: Rect, mut read: impl FnMut(usize, usize, &mut [u8]) -> bool) -> bool {
+        let bounds = Rect::new(0, 0, self.width as i32, self.height as i32);
+        let rect = rect.intersect(&bounds);
+        if rect.is_empty() {
+            return true;
+        }
+        let (left, width) = (rect.x as usize, rect.w as usize);
+        for row in rect.y as usize..(rect.y + rect.h) as usize {
+            let pixels = &mut self.pixels[row * self.width + left..row * self.width + left + width];
+            // SAFETY: the bytes are those of the pixels borrowed above, four
+            // for each, and every value of a byte is a value of a pixel.
+            let bytes = unsafe { core::slice::from_raw_parts_mut(pixels.as_mut_ptr().cast::<u8>(), width * 4) };
+            if !read(row, left, bytes) {
+                self.mark_dirty(rect);
+                return false;
+            }
+        }
+        self.mark_dirty(rect);
+        true
     }
 
     /// A small picture of the client area: `height` rows of `width` pixels.
@@ -182,6 +151,16 @@ const CLOSE_PROMPTING: u8 = 2;
 /// The user decided to keep the window open.
 const CLOSE_DECLINED: u8 = 3;
 
+/// What a wait for an event came to; see [`Window::next_event_unless`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Waited {
+    Event(WindowEvent),
+    /// Nothing happened in time.
+    TimedOut,
+    /// The wait was called off.
+    Stopped,
+}
+
 /// What became of a request to close a window; see [`Window::close_answer`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CloseAnswer {
@@ -213,6 +192,9 @@ pub struct Window {
     unsaved: AtomicBool,
     close: AtomicU8,
     cursor: AtomicU8,
+    /// Test builds: how quickly the program shows what it draws.
+    #[cfg(feature = "test-mirror")]
+    timing: super::timing::WindowTiming,
 }
 
 impl Window {
@@ -258,6 +240,8 @@ impl Window {
             unsaved: AtomicBool::new(false),
             close: AtomicU8::new(CLOSE_IDLE),
             cursor: AtomicU8::new(0),
+            #[cfg(feature = "test-mirror")]
+            timing: super::timing::WindowTiming::new(),
         }))
     }
 
@@ -270,6 +254,12 @@ impl Window {
     /// taskbar.
     pub fn icon(&self) -> Icon {
         self.icon
+    }
+
+    /// The pixel the client area is filled with where the program has not
+    /// drawn yet.
+    pub fn background(&self) -> u32 {
+        self.background
     }
 
     /// The smallest client area the program can work with.
@@ -318,10 +308,7 @@ impl Window {
 
     /// Sets the shape of the pointer while it is over the client area.
     pub fn set_cursor(&self, cursor: Cursor) {
-        let value = match cursor {
-            Cursor::Arrow => 0,
-            Cursor::Text => 1,
-        };
+        let value = cursor.number();
         if self.cursor.swap(value, Ordering::AcqRel) != value {
             desktop::request_redraw();
         }
@@ -329,24 +316,7 @@ impl Window {
 
     /// The shape of the pointer over the client area.
     pub(super) fn cursor(&self) -> Cursor {
-        match self.cursor.load(Ordering::Acquire) {
-            1 => Cursor::Text,
-            _ => Cursor::Arrow,
-        }
-    }
-
-    /// Lets the program draw. `paint` returns the rectangle it changed,
-    /// which the desktop then brings to the screen.
-    pub fn draw(&self, paint: impl FnOnce(&mut Canvas<'_>) -> Rect) {
-        let changed = {
-            let mut surface = self.surface.lock();
-            let changed = paint(&mut surface.canvas());
-            surface.mark_dirty(changed);
-            changed
-        };
-        if !changed.is_empty() {
-            desktop::request_redraw();
-        }
+        Cursor::from_number(self.cursor.load(Ordering::Acquire))
     }
 
     /// Gives the desktop access to the pixels.
@@ -435,6 +405,12 @@ impl Window {
 
     /// Queues an event for the program and wakes it. Called by the desktop.
     pub fn send(&self, event: WindowEvent) {
+        #[cfg(feature = "test-mirror")]
+        if matches!(event, WindowEvent::MouseDown { .. } | WindowEvent::Wheel { .. })
+            || matches!(event, WindowEvent::Key(key) if key.pressed)
+        {
+            self.timing.asked();
+        }
         let owner = {
             let mut inbox = self.inbox.lock();
             // Only the newest position of the pointer matters, and one note
@@ -486,60 +462,48 @@ impl Window {
         }
     }
 
-    /// Waits for the next event. The calling task becomes the one that is
-    /// woken when events arrive.
-    pub fn next_event(&self) -> WindowEvent {
+    /// Waits for the next event, `timeout_ms` milliseconds at most (without
+    /// a limit, if that is `None`), and gives up as soon as `stop` says so.
+    /// The calling task becomes the one that is woken when events arrive;
+    /// whoever makes `stop` say so wakes it as well.
+    pub fn next_event_unless(&self, timeout_ms: Option<u64>, stop: &dyn Fn() -> bool) -> Waited {
+        let end = timeout_ms.map(|timeout_ms| time::ticks().saturating_add(timeout_ms.div_ceil(time::MS_PER_TICK)));
         loop {
             {
                 let mut inbox = self.inbox.lock();
                 inbox.taken();
                 if let Some(event) = inbox.events.pop_front() {
-                    return event;
+                    return Waited::Event(event);
                 }
                 inbox.owner = Some(task::current());
             }
-            task::wait();
-        }
-    }
-
-    /// Waits for the next event like [`Self::next_event`], but not longer
-    /// than `timeout_ms` milliseconds.
-    pub fn next_event_timeout(&self, timeout_ms: u64) -> Option<WindowEvent> {
-        let end = time::ticks().saturating_add(timeout_ms.div_ceil(time::MS_PER_TICK));
-        loop {
-            {
-                let mut inbox = self.inbox.lock();
-                inbox.taken();
-                if let Some(event) = inbox.events.pop_front() {
-                    return Some(event);
+            if stop() {
+                return Waited::Stopped;
+            }
+            match end {
+                None => task::wait(),
+                Some(end) => {
+                    let now = time::ticks();
+                    if now >= end {
+                        return Waited::TimedOut;
+                    }
+                    task::wait_timeout((end - now) * time::MS_PER_TICK);
                 }
-                inbox.owner = Some(task::current());
             }
-            let now = time::ticks();
-            if now >= end {
-                return None;
-            }
-            task::wait_timeout((end - now) * time::MS_PER_TICK);
         }
     }
 
-    /// Puts an event back, so that it is the next one the program gets. For
-    /// a part of the program that came across an event which is for the
-    /// program as a whole, such as the request to end.
-    pub fn unread(&self, event: WindowEvent) {
-        let mut inbox = self.inbox.lock();
-        // The queue must not grow: see `Window::new`.
-        if inbox.events.len() >= MAX_EVENTS {
-            inbox.events.pop_back();
-        }
-        inbox.events.push_front(event);
-    }
-
-    /// Takes the next event if one is queued already.
-    pub fn poll_event(&self) -> Option<WindowEvent> {
-        let mut inbox = self.inbox.lock();
-        inbox.taken();
-        inbox.events.pop_front()
+    /// Lets a program that draws into pixels of its own show a part of
+    /// them; see [`Surface::take_over`].
+    pub fn take_over(&self, rect: Rect, read: impl FnMut(usize, usize, &mut [u8]) -> bool) -> bool {
+        #[cfg(feature = "test-mirror")]
+        let began = super::timing::now();
+        let taken = self.surface.lock().take_over(rect, read);
+        #[cfg(feature = "test-mirror")]
+        self.timing
+            .handed_over(self.id, began, rect.w.max(0) as u64 * rect.h.max(0) as u64);
+        desktop::request_redraw();
+        taken
     }
 
     /// How long the program has left events waiting, in milliseconds; zero
@@ -553,18 +517,6 @@ impl Window {
         } else {
             time::ticks().saturating_sub(inbox.idle_since) * time::MS_PER_TICK
         }
-    }
-
-    /// Gives back the memory of the client area. For a window whose program
-    /// was ended by force and will never draw again.
-    pub fn release_surface(&self) {
-        // The program does not hold the lock: it would not have been ended
-        // if it did. Whoever else holds it gives it back in a moment.
-        let mut surface = self.surface.lock();
-        surface.pixels = Vec::new();
-        surface.width = 0;
-        surface.height = 0;
-        surface.dirty = Rect::default();
     }
 
     /// Looks through the queued events for a request to stop what the

@@ -1,0 +1,18 @@
+[package]
+name = "duffos-pack"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "The package of a DuffOS program (.duff): its format, the reader that trusts nothing in it, and the writer."
+
+[features]
+# For the tools on the build machine: making a package from the file of a
+# program and the files beside it (`host`).
+std = []
+
+[dependencies]
+# Reads what the program in a package says about itself.
+duffos-exe = { path = "../exe" }
+# The ids of the programs of the system, and the key that puts a program
+# into the Menu.
+duffos-registry = { path = "../registry" }

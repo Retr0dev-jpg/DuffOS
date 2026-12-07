@@ -1,0 +1,132 @@
+# Phase 4: the registry from the Command Prompt. "reg" stores, lists and
+# removes values; every change is in the file of its branch at once, and the
+# file is written whole. After a restart everything is there again, and a
+# branch that holds nothing any more has no file.
+option features test-mirror
+wait-serial "shell? /> " 120
+wait-log "Started desktop (1280x800, 2 windows)" 20
+expect-serial "[  OK  ] Started registry (nothing is stored yet; the defaults are in use)"
+
+line "reg"
+wait-serial "shell| The registry holds nothing: everything is as it is when nothing was set." 10
+wait-serial "shell? /> " 10
+line "ls /System/Registry"
+wait-serial "shell| ls: /System/Registry: no such file or folder" 10
+wait-serial "shell? /> " 10
+
+# Values of the system: in use at once, on the disk, and in the log.
+line "reg set system/desktop/colour = Sage"
+wait-log "[  OK  ] Changed registry (system/desktop/colour = Sage; saved to /System/Registry/system.txt)" 10
+wait-serial "shell? /> " 10
+line "reg set system/taskbar/date = no"
+wait-log "[  OK  ] Changed registry (system/taskbar/date = no; saved to /System/Registry/system.txt)" 10
+wait-serial "shell? /> " 10
+sleep 500
+shot p4-registry-prompt
+
+# Values of a program: a text of two words, a number, a list.
+line "reg set apps/notes/title = two words"
+wait-serial "shell? /> " 10
+line "reg set apps/notes/size = 12"
+wait-serial "shell? /> " 10
+line "reg set apps/notes/recent = [a.txt, 'b c.txt']"
+wait-serial "shell? /> " 10
+line "reg"
+wait-serial "shell| apps/notes/recent = [a.txt, b c.txt]" 10
+wait-serial "shell| apps/notes/size = 12" 10
+wait-serial "shell| apps/notes/title = two words" 10
+wait-serial "shell| system/desktop/colour = Sage" 10
+wait-serial "shell| system/taskbar/date = no" 10
+wait-serial "shell? /> " 10
+line "reg Apps/Notes/Size"
+wait-serial "shell| apps/notes/size = 12" 10
+wait-serial "shell? /> " 10
+line "reg system/taskbar"
+wait-serial "shell| system/taskbar/date = no" 10
+wait-serial "shell? /> " 10
+
+# The files: one for each branch.
+line "ls /System/Registry"
+wait-serial "<DIR>  apps" 10
+wait-serial "  system.txt" 10
+wait-serial "shell? /> " 10
+line "cat /System/Registry/system.txt"
+wait-serial "shell| # The registry of DuffOS, branch \"system\"." 10
+wait-serial "shell| desktop/colour = Sage" 10
+wait-serial "shell| taskbar/date = no" 10
+wait-serial "shell| # End of the branch." 10
+wait-serial "shell? /> " 10
+line "cat /System/Registry/apps/notes.txt"
+wait-serial "shell| # The registry of DuffOS, branch \"apps/notes\"." 10
+wait-serial "shell| recent = [a.txt, b c.txt]" 10
+wait-serial "shell| size = 12" 10
+wait-serial "shell| title = two words" 10
+wait-serial "shell| # End of the branch." 10
+wait-serial "shell? /> " 10
+
+# What cannot be done is said, and changes nothing.
+line "reg set colour = Sage"
+wait-serial "shell| reg: colour: a key begins with \"system/\", \"types/\" or \"apps/<program>/\"" 10
+wait-serial "shell? /> " 10
+line "reg set system/desktop/colour"
+wait-serial "shell| reg: a value is stored with \"reg set <key> = <value>\"" 10
+wait-serial "shell? /> " 10
+line "reg set system/desktop/list = [a, b"
+wait-serial "shell| reg: system/desktop/list: the closing bracket is missing" 10
+wait-serial "shell? /> " 10
+line "reg rm system/desktop/icons"
+wait-serial "shell| reg: system/desktop/icons: nothing is stored at this key" 10
+wait-serial "shell? /> " 10
+line "reg types"
+wait-serial "shell| reg: types: nothing is stored at or below this key" 10
+wait-serial "shell? /> " 10
+
+line "reg rm apps/notes/recent"
+wait-serial "shell? /> " 10
+line "reboot"
+wait-serial "[  OK  ] Stopped registry (6 changes since boot)" 60
+wait-serial "Restarting: writing" 60
+
+# The second start: everything is there again.
+wait-serial "is starting" 60
+wait-serial "[  OK  ] Started registry (/System/Registry: 2 branches, 4 values)" 60
+wait-serial "shell? /> " 120
+sleep 1500
+shot p4-registry-prompt-restarted
+line "reg"
+wait-serial "shell| apps/notes/size = 12" 10
+wait-serial "shell| apps/notes/title = two words" 10
+wait-serial "shell| system/desktop/colour = Sage" 10
+wait-serial "shell| system/taskbar/date = no" 10
+wait-serial "shell? /> " 10
+
+# A branch that holds nothing any more has no file.
+line "reg rm apps/notes/size"
+wait-serial "shell? /> " 10
+line "reg rm apps/notes/title"
+wait-serial "shell? /> " 10
+line "cat /System/Registry/apps/notes.txt"
+wait-serial "shell| cat: /System/Registry/apps/notes.txt: no such file or folder" 10
+wait-serial "shell? /> " 10
+# And a value that is removed is as it is when nothing was set.
+line "reg rm system/desktop/colour"
+wait-log "[  OK  ] Changed registry (system/desktop/colour removed; saved to /System/Registry/system.txt)" 10
+wait-serial "shell? /> " 10
+line "reg"
+wait-serial "shell| system/taskbar/date = no" 10
+wait-serial "shell? /> " 10
+sleep 500
+shot p4-registry-prompt-removed
+
+line "shutdown"
+wait-serial "[  OK  ] Stopped registry (3 changes since boot)" 60
+wait-exit 90
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"
+reject-serial "not unmounted cleanly"
+host-file "/System/Registry/system.txt" "taskbar/date = no"
+host-file "/System/Registry/system.txt" "# End of the branch."
+host-missing "/System/Registry/apps/notes.txt"
+host-missing "/System/Registry/apps/notes.new"
+host-missing "/System/Registry/system.new"

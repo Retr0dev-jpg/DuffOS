@@ -6,70 +6,15 @@
 //! what was chosen. That keeps every menu of the system looking and behaving
 //! the same, and lets a menu reach beyond the window it belongs to.
 
-use alloc::string::String;
 use alloc::vec::Vec;
+
+pub use duffos_gfx::menu::MenuItem;
 
 use super::canvas::Rect;
 use super::font::{self, Weight};
-use super::icons::{self, Icon};
+use super::icons;
 use super::painter::{Painter, text_y};
 use super::theme;
-
-/// One line of a menu.
-#[derive(Clone, Debug)]
-pub struct MenuItem {
-    /// What the program is told when the item is chosen.
-    pub id: u16,
-    pub label: String,
-    /// The keys that do the same, shown at the right.
-    pub shortcut: &'static str,
-    pub enabled: bool,
-    /// Not an item at all, but the line between two groups of items.
-    pub separator: bool,
-    pub icon: Option<Icon>,
-}
-
-impl MenuItem {
-    pub fn new(id: u16, label: &str) -> Self {
-        Self {
-            id,
-            label: String::from(label),
-            shortcut: "",
-            enabled: true,
-            separator: false,
-            icon: None,
-        }
-    }
-
-    /// The line between two groups of items.
-    pub fn separator() -> Self {
-        Self {
-            separator: true,
-            enabled: false,
-            ..Self::new(0, "")
-        }
-    }
-
-    pub fn shortcut(mut self, shortcut: &'static str) -> Self {
-        self.shortcut = shortcut;
-        self
-    }
-
-    /// An item that cannot be chosen right now is shown faintly.
-    pub fn enabled(mut self, enabled: bool) -> Self {
-        self.enabled = enabled;
-        self
-    }
-
-    pub fn icon(mut self, icon: Icon) -> Self {
-        self.icon = Some(icon);
-        self
-    }
-
-    fn selectable(&self) -> bool {
-        self.enabled && !self.separator
-    }
-}
 
 /// Blank space above the first and below the last item.
 const EDGE: i32 = 5;
@@ -98,7 +43,7 @@ impl Menu {
     pub fn new(items: Vec<MenuItem>, x: i32, y: i32, above: bool, bounds: Rect) -> Self {
         let has_icons = items.iter().any(|item| item.icon.is_some());
         let label = items.iter().map(|item| font::text_width(&item.label)).max().unwrap_or(0);
-        let shortcut = items.iter().map(|item| font::text_width(item.shortcut)).max().unwrap_or(0);
+        let shortcut = items.iter().map(|item| font::text_width(&item.shortcut)).max().unwrap_or(0);
         let mut width = 2 * INDENT + label;
         if shortcut > 0 {
             width += SHORTCUT_GAP + shortcut;
@@ -196,9 +141,9 @@ impl Menu {
             if !item.shortcut.is_empty() {
                 let color = if item.enabled { theme::TEXT_MUTED } else { theme::TEXT_FAINT };
                 painter.text(
-                    area.right() - INDENT - font::text_width(item.shortcut),
+                    area.right() - INDENT - font::text_width(&item.shortcut),
                     text_y(area),
-                    item.shortcut,
+                    &item.shortcut,
                     color,
                 );
             }

@@ -30,7 +30,7 @@ mouse-to 1216 60
 mouse-double-click
 wait-serial "desktop| icon Computer opened" 10
 wait-serial "Started file explorer (window 3, opening /)" 10
-wait-log "explorer| /: 5 items" 10
+wait-log "explorer| /: 6 items" 10
 mouse-to 1216 148
 mouse-double-click
 wait-serial "desktop| icon Home opened" 10
@@ -74,7 +74,7 @@ wait-serial "settings| Desktop: icons yes, colour Mist, keyboard on Pages" 10
 key tab
 key spc
 wait-serial "settings| Desktop: icons no, colour Mist, keyboard on Switch(DesktopIcons)" 10
-wait-log "[  OK  ] Changed settings (desktop icons = no; saved to /System/settings.txt)" 10
+wait-log "[  OK  ] Changed registry (system/desktop/icons = no; saved to /System/Registry/system.txt)" 10
 sleep 500
 shot p3-icons-off
 mouse-to 1216 60
@@ -100,9 +100,9 @@ key up
 key ret
 wait-serial "desktop| menu chose Shut down" 10
 wait-serial "[  OK  ] Stopped desktop icons" 60
-wait-serial "[  OK  ] Stopped settings service (3 changes since boot)" 60
+wait-serial "[  OK  ] Stopped registry (3 changes since boot)" 60
 wait-exit 60
 reject-serial "[FAILED]"
 reject-serial "kernel panic"
-host-file "/System/settings.txt" "desktop icons = yes"
-host-file "/System/settings.txt" "desktop colour = Sand"
+host-file "/System/Registry/system.txt" "desktop/icons = yes"
+host-file "/System/Registry/system.txt" "desktop/colour = Sand"

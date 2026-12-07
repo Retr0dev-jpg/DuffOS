@@ -1,0 +1,29 @@
+[package]
+name = "duffos-sdk"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "What a DuffOS program is built against: the entry point, memory, and the system calls as Rust functions."
+
+[features]
+# For a program with a window: drawing, the controls, the clipboard, and
+# the file calls in the terms of the file system crate.
+gui = ["dep:duffos-gfx", "dep:duffos-fs", "dep:duffos-text"]
+
+[dependencies]
+duffos-abi = { path = "../crates/abi" }
+duffos-gfx = { path = "../crates/gfx", optional = true }
+duffos-fs = { path = "../crates/fs", optional = true }
+duffos-text = { path = "../crates/text", optional = true }
+# For the allocator: the one the kernel's heap uses, tested there.
+duffos-kcore = { path = "../crates/kcore" }
+# What a value of the registry is and how it is written as text, the
+# programs the system knows and the kinds of files.
+duffos-registry = { path = "../crates/registry" }
+# Reads what the file of a program says about the program, the way the
+# kernel's loader reads it. The tests hand it the note that is built here.
+duffos-exe = { path = "../crates/exe" }
+# What a package is, and how a program is installed from one and taken off
+# again: the Installer and Settings do it with this, the kernel undoes with
+# it what was cut off.
+duffos-pack = { path = "../crates/pack" }

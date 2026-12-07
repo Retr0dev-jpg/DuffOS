@@ -1,0 +1,102 @@
+# Phase 4: a setting lives in the registry and nowhere else. What the prompt
+# changes there the taskbar and the desktop follow at once, and Settings
+# shows it; what Settings changes, the prompt reads.
+option features test-mirror
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 2 items" 20
+wait-log "Started desktop (1280x800, 2 windows)" 20
+expect-serial "[  OK  ] Started registry (nothing is stored yet; the defaults are in use)"
+expect-serial "desktop| taskbar: File Explorer | Command Prompt"
+
+# Two windows of Notepad share a button on the taskbar.
+line "notepad"
+wait-serial "Started notepad (window 3)" 10
+wait-log "desktop| focus 3" 10
+key alt-tab
+wait-serial "desktop| focus 2" 10
+line "notepad"
+wait-serial "Started notepad (window 4)" 10
+wait-log "desktop| taskbar: File Explorer | Command Prompt | Notepad x2" 10
+wait-log "desktop| focus 4" 10
+key alt-tab
+wait-serial "desktop| focus 2" 10
+
+# The prompt turns that off: every window has a button of its own, at once.
+line "reg set system/taskbar/group windows = no"
+wait-log "[  OK  ] Changed registry (system/taskbar/group windows = no; saved to /System/Registry/system.txt)" 10
+wait-log "desktop| taskbar: File Explorer | Command Prompt | Notepad | Notepad" 10
+sleep 400
+shot p4-registry-desktop-buttons
+
+# Settings shows what the prompt set.
+key ctrl-esc
+key down
+key down
+key down
+key down
+key ret
+wait-serial "Started settings (window 5)" 10
+wait-serial "settings| Display" 10
+key down
+key down
+wait-serial "settings| Taskbar: group windows no, date yes, keyboard on Pages" 10
+# And what Settings changes is a change to the registry like any other.
+key tab
+key spc
+wait-serial "settings| Taskbar: group windows yes, date yes, keyboard on Switch(GroupWindows)" 10
+wait-log "[  OK  ] Changed registry (system/taskbar/group windows = yes; saved to /System/Registry/system.txt)" 10
+wait-log "desktop| taskbar: File Explorer | Command Prompt | Notepad x2 | Settings" 10
+sleep 400
+shot p4-registry-desktop-settings
+
+# The prompt reads what Settings wrote, and changes another value. Settings
+# shows that one when the keyboard is back with it.
+key alt-tab
+wait-serial "desktop| focus 2" 10
+line "reg system/taskbar"
+wait-serial "shell| system/taskbar/group windows = yes" 10
+wait-serial "shell? /> " 10
+line "reg set system/taskbar/date = no"
+wait-log "[  OK  ] Changed registry (system/taskbar/date = no; saved to /System/Registry/system.txt)" 10
+wait-serial "shell? /> " 10
+key alt-tab
+wait-serial "settings| Taskbar: group windows yes, date no, keyboard on Switch(GroupWindows)" 10
+key alt-tab
+wait-serial "desktop| focus 2" 10
+
+# The icons of the desktop go at the word of the prompt, and come back when
+# the value is removed: what holds when nothing is set is "yes".
+line "reg set system/desktop/icons = no"
+wait-log "[  OK  ] Changed registry (system/desktop/icons = no; saved to /System/Registry/system.txt)" 10
+wait-serial "shell? /> " 10
+sleep 300
+mouse-to 1216 60
+mouse-click
+wait-serial "desktop| press Left at 1216 60: Background" 10
+line "reg set system/desktop/colour = Sand"
+wait-log "[  OK  ] Changed registry (system/desktop/colour = Sand; saved to /System/Registry/system.txt)" 10
+wait-serial "shell? /> " 10
+sleep 400
+shot p4-registry-desktop-sand
+line "reg rm system/desktop/icons"
+wait-log "[  OK  ] Changed registry (system/desktop/icons removed; saved to /System/Registry/system.txt)" 10
+wait-serial "shell? /> " 10
+sleep 300
+mouse-to 1216 60
+mouse-click
+wait-serial "desktop| press Left at 1216 60: Shortcut(Computer)" 10
+sleep 400
+shot p4-registry-desktop-icons-back
+
+key ctrl-esc
+key up
+key ret
+wait-serial "desktop| menu chose Shut down" 10
+wait-serial "[  OK  ] Stopped registry (6 changes since boot)" 60
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"
+host-file "/System/Registry/system.txt" "taskbar/group windows = yes"
+host-file "/System/Registry/system.txt" "taskbar/date = no"
+host-file "/System/Registry/system.txt" "desktop/colour = Sand"

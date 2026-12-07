@@ -1,0 +1,63 @@
+# Phase 4, milestone 1: what is not a program is not started. The command
+# prompt says why, the log says the same, and the system goes on as it was.
+option features test-mirror
+wait-serial "shell? /> " 120
+# User space is there, and its test at boot has passed.
+expect-serial "[  OK  ] Started user space (an address space for each program"
+expect-serial "[  OK  ] Verified user space (6 test programs in"
+expect-serial "[ INFO ] The test programs gave back every frame they had"
+reject-serial "Verifying user space"
+
+# A text file with the ending of a program.
+line "echo just some text > /tmp/fake.app"
+wait-serial "shell? /> " 20
+line "/tmp/fake.app"
+wait-serial "shell| /tmp/fake.app: it is not a DuffOS program: the file does not start with the signature of an executable" 20
+wait-serial "shell? /> " 20
+expect-serial "[ WARN ] Starting /tmp/fake.app — it is not a DuffOS program: the file does not start with the signature of an executable"
+# The name alone will do in its folder, in any spelling, and arguments
+# change nothing.
+line "cd tmp"
+wait-serial "shell? /tmp> " 20
+line "FAKE.APP one two"
+wait-serial "shell| FAKE.APP: it is not a DuffOS program: the file does not start with the signature of an executable" 20
+wait-serial "shell? /tmp> " 20
+# Its output is not sent anywhere, and the file it would go to stays empty.
+line "fake.app > out.txt"
+wait-serial "shell| fake.app: it is not a DuffOS program" 20
+wait-serial "shell? /tmp> " 20
+
+# An empty file, a file that is no executable without the ending, a folder,
+# and a name that is not there.
+line "> empty.app"
+wait-serial "shell? /tmp> " 20
+line "empty.app"
+wait-serial "shell| empty.app: it is not a DuffOS program: the file is empty" 20
+wait-serial "shell? /tmp> " 20
+line "/samples/hello.txt"
+wait-serial "shell| /samples/hello.txt: it is not a DuffOS program: the file does not start with the signature of an executable" 20
+wait-serial "shell? /tmp> " 20
+line "/samples"
+wait-serial "shell| /samples: is a folder" 20
+wait-serial "shell? /tmp> " 20
+line "nothing.app"
+wait-serial "shell| nothing.app: no such file or folder" 20
+wait-serial "shell? /tmp> " 20
+line "./missing/tool"
+wait-serial "shell| ./missing/tool: no such file or folder" 20
+wait-serial "shell? /tmp> " 20
+# A word that is neither a command nor a path is still an unknown command.
+line "fake"
+wait-serial "shell| fake: unknown command (type \"help\" for the list)" 20
+wait-serial "shell? /tmp> " 20
+
+line "cd /"
+wait-serial "shell? /> " 20
+shot p4-not-a-program
+line "shutdown"
+wait-serial "[  OK  ] Stopped user space (2 programs were started since boot, 0 still ran and were ended)" 30
+wait-exit 60
+reject-serial "kernel panic"
+reject-serial "[FAILED]"
+host-file "/tmp/fake.app" "just some text"
+host-file "/tmp/out.txt" ""

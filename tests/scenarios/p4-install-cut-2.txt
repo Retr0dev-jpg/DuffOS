@@ -1,0 +1,47 @@
+# Phase 4, milestone 5, an installation that is cut off, part 2 of 2: the
+# system starts from the disk of part 1, where the Installer was copying
+# files when the machine was switched off. The system undoes what was
+# begun before any program runs: nothing of the installation is left, not
+# a file and not a key, and the same program can be installed afterwards.
+option keep-image
+option features test-mirror
+wait-serial "[ WARN ] Root file system — it was not unmounted cleanly; checking it" 120
+wait-serial "[ WARN ] Installer — the installation of clock in /Apps/Clock had not ended; it was undone, and nothing of it is left" 60
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 2 items" 10
+wait-log "Started desktop (" 20
+key ctrl-esc
+wait-serial ": Notepad | File Explorer | Command Prompt | Settings | Task Manager | Restart | Shut down" 10
+key esc
+wait-serial "desktop| menu closed" 10
+line "cat /Apps/Clock/clock.app"
+wait-serial "shell| cat: /Apps/Clock/clock.app: no such file or folder" 10
+wait-serial "shell? /> " 10
+line "cat /System/Installer/new/Clock/clock.app"
+wait-serial "shell| cat: /System/Installer/new/Clock/clock.app: no such file or folder" 10
+wait-serial "shell? /> " 10
+line "cat /System/Installer/journal.txt"
+wait-serial "shell| cat: /System/Installer/journal.txt: no such file or folder" 10
+wait-serial "shell? /> " 10
+line "reg system"
+wait-serial "shell| reg: system: nothing is stored at or below this key" 10
+wait-serial "shell? /> " 10
+
+# The same program, from the package of the system.
+line "/System/Apps/installer.app /samples/clock-1.0.0.duff"
+wait-serial "dialog| Installer: Install Clock 1.0.0? It goes to /Apps/Clock and into the Menu, and takes 104 KB on the volume. Packages are not signed: nothing says who made this one. [Install | Cancel]" 20
+key ret
+wait-serial "installer| installed clock 1.0.0 in /Apps/Clock" 30
+wait-serial "dialog| Installer: Clock 1.0.0 is installed. It is in the Menu now. [OK]" 10
+key ret
+wait-serial "shell? /> " 10
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-ls "/Apps"
+host-ls "/Apps/Clock"
+host-ls "/System/Installer"
+host-ls "/System/Installer/new"
+host-missing "/System/Installer/journal.txt"
+host-missing "/Apps/Clock/long.bin"

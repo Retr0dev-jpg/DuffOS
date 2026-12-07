@@ -25,7 +25,7 @@ use crate::gui::{console, desktop};
 use crate::klog::{log_fail, log_info, log_ok, log_warn};
 use crate::task::{self, TaskId};
 use crate::time::{self, Deadline};
-use crate::{apps, fs, input, settings};
+use crate::{apps, fs, input, registry, settings, user};
 
 /// How long the desktop may take to end.
 const DESKTOP_STOP_TIMEOUT_MS: u64 = 3_000;
@@ -189,6 +189,24 @@ fn stop_programs(desktop_task: Option<TaskId>) {
         "Stopped program manager ({started} {} started since boot)",
         if started == 1 { "program was" } else { "programs were" }
     );
+    if user::is_available() {
+        let (ended, left) = user::stop_all();
+        let started = user::started();
+        let spaces = user::address_spaces();
+        if left == 0 && spaces > 0 {
+            log_fail!(
+                "Stopping user space — every program has ended, but {spaces} of their address spaces are still there"
+            );
+        } else if left == 0 {
+            log_ok!(
+                "Stopped user space ({started} {} started since boot, {ended} still ran and {})",
+                if started == 1 { "program was" } else { "programs were" },
+                if ended == 1 { "was ended" } else { "were ended" }
+            );
+        } else {
+            log_fail!("Stopping user space — {left} of {ended} programs did not end; their memory stays as it is");
+        }
+    }
     match clipboard::take() {
         Content::Empty => log_ok!("Stopped clipboard (it was empty)"),
         Content::Text(text) => log_ok!("Stopped clipboard (it held {} characters of text)", text.chars().count()),
@@ -209,6 +227,8 @@ fn stop_programs(desktop_task: Option<TaskId>) {
                 if opened == 1 { "window was" } else { "windows were" }
             );
             log_ok!("Stopped desktop");
+            #[cfg(feature = "test-mirror")]
+            crate::gui::timing::report();
         } else {
             log_fail!(
                 "Stopping desktop — it is still busy after {} seconds",
@@ -216,7 +236,7 @@ fn stop_programs(desktop_task: Option<TaskId>) {
             );
         }
     }
-    settings::stop();
+    registry::stop();
     // From here on the log is on the screen again, including the lines
     // above, which the console takes from the log buffer.
     if console::take_screen() {

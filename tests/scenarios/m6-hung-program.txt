@@ -1,6 +1,7 @@
 # Milestone 6: a program that does not react any more cannot keep the
-# machine from shutting down: the step fails, is logged as failed, and the
-# rest of the sequence goes on.
+# machine from shutting down. It is given ten seconds to end, then it is
+# ended, which always works with a program: it runs outside the kernel and
+# holds nothing of it. The rest of the sequence goes on.
 option features test-mirror,crash-test
 wait-serial "shell? /> " 120
 wait-log "explorer| /Home: 2 items" 20
@@ -8,11 +9,13 @@ line "echo written before the hang > /tmp/before-hang.txt"
 wait-serial "shell? /> " 20
 line "crash hang"
 wait-serial "[ INFO ] Power-off requested; shutting down" 20
-wait-serial "[FAILED] Stopping command prompt (window 2) — it is still busy after 10 seconds" 30
+wait-serial "[ WARN ] command prompt (window 2) — it did not end within 10 seconds of being told to; it is ended now" 30
+wait-serial "[  OK  ] Stopped command prompt (window 2)" 20
 wait-serial "[  OK  ] Stopped file explorer" 20
 wait-serial "[  OK  ] Stopped desktop" 20
 wait-serial "[  OK  ] Unmounted / (volume marked clean)" 20
 wait-serial "[ INFO ] Powering off: entering ACPI sleep state S5" 20
 wait-exit 30
 reject-serial "kernel panic"
+reject-serial "[FAILED]"
 host-file "/tmp/before-hang.txt" "written before the hang"

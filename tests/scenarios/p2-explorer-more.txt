@@ -87,6 +87,7 @@ shot p2-ex-more-04-file-menu
 key down
 key down
 key down
+key down
 key ret
 wait-serial "clipboard| copied /Home/Documents/Many/f07.txt" 10
 
@@ -96,6 +97,7 @@ mouse-right-click
 wait-serial "desktop| menu at" 10
 sleep 300
 shot p2-ex-more-05-sort-menu
+key down
 key down
 key down
 key ret

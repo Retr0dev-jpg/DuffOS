@@ -29,6 +29,7 @@ use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use duffos_fs::Timestamp;
 use duffos_kcore::keyboard::{Key, KeyEvent, Modifiers};
 use duffos_kcore::mouse::{Buttons, MousePacket};
+use duffos_registry::programs;
 
 use super::canvas::{Canvas, Corners, Rect};
 use super::font::{self, CELL_W, Weight};
@@ -38,7 +39,7 @@ use super::painter::{Painter, text_y};
 use super::preview::{Preview, Spot};
 use super::theme;
 use super::window::{Cursor, MouseButton, Window, WindowEvent};
-use crate::apps::{self, Kind};
+use crate::apps::{self, Identity};
 use crate::drivers::framebuffer::{Color, FramebufferInfo};
 use crate::drivers::ps2;
 use crate::input::{self, Event};
@@ -92,13 +93,9 @@ const NOTICE_TICKS: u64 = 8 * time::TICK_HZ;
 const NOTICE_COLUMNS: usize = 44;
 
 // What the menus of the desktop itself can do.
-const DO_NOTEPAD: u16 = 1;
-const DO_EXPLORER: u16 = 2;
-const DO_PROMPT: u16 = 3;
 const DO_RESTART: u16 = 4;
 const DO_SHUT_DOWN: u16 = 5;
 const DO_SHOW_DESKTOP: u16 = 6;
-const DO_SETTINGS: u16 = 7;
 const DO_TASK_MANAGER: u16 = 8;
 const DO_RESTORE: u16 = 10;
 const DO_MINIMIZE: u16 = 11;
@@ -107,6 +104,9 @@ const DO_CLOSE: u16 = 13;
 const DO_NEW_WINDOW: u16 = 14;
 const DO_CLOSE_ALL: u16 = 15;
 const DO_OPEN: u16 = 16;
+/// Start a program of the list of programs: this for the first one of the
+/// list as it was when the menu opened, the next number for the next.
+const DO_PROGRAM: u16 = 100;
 
 /// How long the pointer rests on a button that stands for several windows
 /// before they are shown, in ticks.
@@ -153,7 +153,7 @@ pub enum Command {
         window: Arc<Window>,
         at: Option<(i32, i32)>,
         /// The program the window belongs to.
-        kind: Kind,
+        program: Arc<Identity>,
     },
     /// Take a window off the screen.
     Remove(u32),
@@ -369,15 +369,16 @@ impl Shortcut {
         }
     }
 
-    /// The program the icon starts, and what that program is to open.
-    fn target(self) -> (Kind, Option<&'static str>) {
+    /// The program of the system the icon starts, by its id, and what that
+    /// program is to open.
+    fn target(self) -> (&'static str, Option<&'static str>) {
         match self {
-            Shortcut::Computer => (Kind::FileExplorer, Some("/")),
-            Shortcut::Home => (Kind::FileExplorer, Some("/Home")),
-            Shortcut::Documents => (Kind::FileExplorer, Some("/Home/Documents")),
-            Shortcut::Notepad => (Kind::Notepad, None),
-            Shortcut::CommandPrompt => (Kind::CommandPrompt, None),
-            Shortcut::Settings => (Kind::Settings, None),
+            Shortcut::Computer => (programs::EXPLORER, Some("/")),
+            Shortcut::Home => (programs::EXPLORER, Some("/Home")),
+            Shortcut::Documents => (programs::EXPLORER, Some("/Home/Documents")),
+            Shortcut::Notepad => (programs::NOTEPAD, None),
+            Shortcut::CommandPrompt => (programs::PROMPT, None),
+            Shortcut::Settings => (programs::SETTINGS, None),
         }
     }
 }
@@ -385,7 +386,8 @@ impl Shortcut {
 /// A button on the taskbar: a window, or all windows of a program.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct TaskEntry {
-    kind: Kind,
+    /// The program the windows belong to.
+    program: Arc<Identity>,
     /// The numbers of the windows, in the order they were opened in.
     windows: Vec<u32>,
 }
@@ -403,7 +405,7 @@ impl TaskEntry {
 }
 
 /// Whom the open menu belongs to.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 enum MenuOwner {
     /// A program: it is told what was chosen.
     Window(u32),
@@ -415,7 +417,7 @@ enum MenuOwner {
     Frame(u32),
     /// The desktop, for all windows of a program: what a right click on
     /// their button on the taskbar shows.
-    Group(Kind),
+    Group(Arc<Identity>),
     /// The desktop, for one of its icons.
     Shortcut(Shortcut),
 }
@@ -445,7 +447,7 @@ enum Drag {
 struct Managed {
     window: Arc<Window>,
     /// The program the window belongs to.
-    kind: Kind,
+    program: Arc<Identity>,
     /// The title as it was last read from the window.
     title: String,
     title_version: u32,
@@ -665,6 +667,9 @@ pub struct Desktop {
     inside: Option<u32>,
     last_click: Option<Click>,
     menu: Option<(MenuOwner, Menu)>,
+    /// The programs of the list of programs, as they were when it was last
+    /// opened: what is chosen there is looked up here.
+    listed: Vec<Arc<Identity>>,
     notice: Option<Notice>,
     /// The buttons of the windows on the taskbar, from the left.
     entries: Vec<TaskEntry>,
@@ -714,6 +719,7 @@ impl Desktop {
             inside: None,
             last_click: None,
             menu: None,
+            listed: Vec::new(),
             notice: None,
             entries: Vec::new(),
             preview: None,
@@ -1073,7 +1079,7 @@ impl Desktop {
     }
 
     /// Puts a new window on the screen.
-    fn add_window(&mut self, window: Arc<Window>, at: Option<(i32, i32)>, kind: Kind) {
+    fn add_window(&mut self, window: Arc<Window>, at: Option<(i32, i32)>, program: Arc<Identity>) {
         let work = self.work();
         let (width, height) = window.size();
         let (frame_width, frame_height) = frame_size(width, height);
@@ -1098,13 +1104,17 @@ impl Desktop {
             let client_height = (h - 2 * BORDER - TITLE_HEIGHT).max(1) as usize;
             window.resize(client_width, client_height);
         }
+        // The number first, then the title: the program runs meanwhile, and
+        // a title it sets between the two is then seen as a change at the
+        // next frame. The other way round it would be missed for good.
+        let title_version = window.title_version();
         let title = window.title();
         mirror!("window {} opened: {} at {} {} {} {}", window.id(), title, frame.x, frame.y, frame.w, frame.h);
         self.windows.push(Managed {
-            title_version: window.title_version(),
+            title_version,
             title,
             window,
-            kind,
+            program,
             frame,
             restore: frame,
             maximized: false,
@@ -1150,15 +1160,16 @@ impl Desktop {
     /// if the settings say so, one for all windows of a program. They stand
     /// in the order in which their first windows were opened.
     fn rebuild_entries(&mut self) {
-        let mut windows: Vec<(u32, Kind)> = self.windows.iter().map(|managed| (managed.id(), managed.kind)).collect();
-        windows.sort_by_key(|&(id, _)| id);
+        let mut windows: Vec<(u32, Arc<Identity>)> =
+            self.windows.iter().map(|managed| (managed.id(), managed.program.clone())).collect();
+        windows.sort_by_key(|(id, _)| *id);
         let group = self.settings.group_windows;
         let mut entries: Vec<TaskEntry> = Vec::new();
-        for (id, kind) in windows {
-            match entries.iter_mut().find(|entry| group && entry.kind == kind) {
+        for (id, program) in windows {
+            match entries.iter_mut().find(|entry| group && entry.program == program) {
                 Some(entry) => entry.windows.push(id),
                 None => entries.push(TaskEntry {
-                    kind,
+                    program,
                     windows: vec![id],
                 }),
             }
@@ -1168,8 +1179,8 @@ impl Desktop {
                 let names: Vec<String> = entries
                     .iter()
                     .map(|entry| match entry.windows.len() {
-                        1 => String::from(entry.kind.title()),
-                        count => format!("{} x{count}", entry.kind.title()),
+                        1 => String::from(entry.program.title()),
+                        count => format!("{} x{count}", entry.program.title()),
                     })
                     .collect();
                 mirror!("taskbar: {}", if names.is_empty() { String::from("no windows") } else { names.join(" | ") });
@@ -1202,9 +1213,9 @@ impl Desktop {
             .collect();
         if cfg!(feature = "test-mirror") {
             let titles: Vec<&str> = windows.iter().map(|(_, title, _)| title.as_str()).collect();
-            mirror!("preview of {}: {}", entry.kind.title(), titles.join(" | "));
+            mirror!("preview of {}: {}", entry.program.title(), titles.join(" | "));
         }
-        let preview = Preview::new(entry.kind, windows, self.task_button(position), self.work(), pinned);
+        let preview = Preview::new(entry.program.clone(), windows, self.task_button(position), self.work(), pinned);
         self.add_damage(preview.outer());
         self.preview = Some(preview);
         self.left_preview = None;
@@ -1244,8 +1255,8 @@ impl Desktop {
         let Some(preview) = self.preview.as_ref() else {
             return;
         };
-        let (kind, pinned, cursor) = (preview.kind, preview.pinned, preview.cursor);
-        let key = self.entries.iter().find(|entry| entry.kind == kind && entry.many()).map(TaskEntry::key);
+        let (program, pinned, cursor) = (preview.program.clone(), preview.pinned, preview.cursor);
+        let key = self.entries.iter().find(|entry| entry.program == program && entry.many()).map(TaskEntry::key);
         match key {
             Some(key) => {
                 self.show_preview(key, pinned);
@@ -1258,31 +1269,35 @@ impl Desktop {
     }
 
     /// The menu of a button that stands for several windows.
-    fn group_menu(&mut self, kind: Kind, x: i32) {
+    fn group_menu(&mut self, program: Arc<Identity>, x: i32) {
         let mut items = Vec::new();
-        if !kind.single() {
-            items.push(MenuItem::new(DO_NEW_WINDOW, "New window").icon(kind.icon()));
+        // Not for a program that has one window at most.
+        if !program.single() {
+            items.push(MenuItem::new(DO_NEW_WINDOW, "New window").icon(program.icon()));
             items.push(MenuItem::separator());
         }
         items.push(MenuItem::new(DO_CLOSE_ALL, "Close all windows").icon(Icon::Close));
-        self.open_menu(MenuOwner::Group(kind), items, x, self.taskbar().y - 6, true);
+        self.open_menu(MenuOwner::Group(program), items, x, self.taskbar().y - 6, true);
+    }
+
+    /// Starts a program because the user asked for it on the desktop.
+    fn start_program(program: &Identity) {
+        if let Err(error) = apps::launch(program, None) {
+            notice(&format!("{} cannot be opened: {error}.", program.title()));
+        }
     }
 
     /// Carries out an item of the menu of a button for several windows.
-    fn group_action(&mut self, kind: Kind, action: u16) {
+    fn group_action(&mut self, program: Arc<Identity>, action: u16) {
         match action {
-            DO_NEW_WINDOW => {
-                if let Err(error) = apps::launch(kind, None) {
-                    notice(&format!("{} cannot be opened: {error}.", kind.title()));
-                }
-            }
+            DO_NEW_WINDOW => Self::start_program(&program),
             DO_CLOSE_ALL => {
                 // In the order in which they were opened. A program that
                 // has something to ask first does so in its window.
                 let mut ids: Vec<u32> = self
                     .windows
                     .iter()
-                    .filter(|managed| managed.kind == kind)
+                    .filter(|managed| managed.program == program)
                     .map(Managed::id)
                     .collect();
                 ids.sort_unstable();
@@ -1345,9 +1360,9 @@ impl Desktop {
 
     /// Opens what an icon of the desktop stands for.
     fn open_shortcut(&mut self, shortcut: Shortcut) {
-        let (kind, argument) = shortcut.target();
+        let (program, argument) = shortcut.target();
         mirror!("icon {} opened", shortcut.label());
-        if let Err(error) = apps::launch(kind, argument.map(String::from)) {
+        if let Err(error) = apps::launch_own(program, argument.map(String::from)) {
             notice(&format!("{} cannot be opened: {error}.", shortcut.label()));
         }
     }
@@ -1411,9 +1426,9 @@ impl Desktop {
                     self.frame_action(window, id);
                 }
             }
-            MenuOwner::Group(kind) => {
+            MenuOwner::Group(program) => {
                 if let Some(id) = id {
-                    self.group_action(kind, id);
+                    self.group_action(program, id);
                 }
             }
             MenuOwner::Shortcut(shortcut) => {
@@ -1426,17 +1441,12 @@ impl Desktop {
 
     /// Carries out an item of the desktop's own menus.
     fn system_action(&mut self, action: u16) {
-        let launch = |kind: Kind| {
-            if let Err(error) = apps::launch(kind, None) {
-                notice(&format!("{} cannot be opened: {error}.", kind.title()));
-            }
-        };
         match action {
-            DO_NOTEPAD => launch(Kind::Notepad),
-            DO_EXPLORER => launch(Kind::FileExplorer),
-            DO_PROMPT => launch(Kind::CommandPrompt),
-            DO_SETTINGS => launch(Kind::Settings),
-            DO_TASK_MANAGER => launch(Kind::TaskManager),
+            DO_TASK_MANAGER => {
+                if let Err(error) = apps::launch_own(programs::TASK_MANAGER, None) {
+                    notice(&format!("The Task Manager cannot be opened: {error}."));
+                }
+            }
             DO_RESTART => {
                 power::request(Action::Reboot);
             }
@@ -1448,6 +1458,12 @@ impl Desktop {
                 let ids: Vec<u32> = self.windows.iter().rev().map(Managed::id).collect();
                 for id in ids {
                     self.minimize(id);
+                }
+            }
+            // One of the list of programs, as it was when the menu opened.
+            program if program >= DO_PROGRAM => {
+                if let Some(program) = self.listed.get(usize::from(program - DO_PROGRAM)) {
+                    Self::start_program(program);
                 }
             }
             _ => {}
@@ -1489,18 +1505,31 @@ impl Desktop {
         }
     }
 
-    fn launcher_items() -> Vec<MenuItem> {
-        vec![
-            MenuItem::new(DO_NOTEPAD, "Notepad").icon(Icon::Notepad),
-            MenuItem::new(DO_EXPLORER, "File Explorer").icon(Icon::Folder),
-            MenuItem::new(DO_PROMPT, "Command Prompt").icon(Icon::Terminal),
-            MenuItem::separator(),
-            MenuItem::new(DO_SETTINGS, "Settings").icon(Icon::Gear),
-            MenuItem::new(DO_TASK_MANAGER, "Task Manager").icon(Icon::Activity).shortcut("Ctrl+Shift+Esc"),
-            MenuItem::separator(),
-            MenuItem::new(DO_RESTART, "Restart").icon(Icon::Restart),
-            MenuItem::new(DO_SHUT_DOWN, "Shut down").icon(Icon::Power),
-        ]
+    /// The list of programs: the programs one works with (those of the
+    /// system, then those the registry names), the tools of the system,
+    /// and what turns the computer off. The programs are the ones the
+    /// program manager lists at this moment, each called what its file
+    /// calls it.
+    fn launcher_items(&mut self) -> Vec<MenuItem> {
+        let is_tool = |id: &str| programs::of_the_system(id).is_some_and(|own| own.tool);
+        let (tools, others): (Vec<_>, Vec<_>) = apps::listed().into_iter().partition(|listed| is_tool(&listed.id));
+        self.listed.clear();
+        let mut items = Vec::new();
+        for group in [others, tools] {
+            for listed in group {
+                let action = DO_PROGRAM + self.listed.len() as u16;
+                let mut item = MenuItem::new(action, listed.program.title()).icon(listed.program.icon());
+                if listed.id == programs::TASK_MANAGER {
+                    item = item.shortcut("Ctrl+Shift+Esc");
+                }
+                items.push(item);
+                self.listed.push(listed.program);
+            }
+            items.push(MenuItem::separator());
+        }
+        items.push(MenuItem::new(DO_RESTART, "Restart").icon(Icon::Restart));
+        items.push(MenuItem::new(DO_SHUT_DOWN, "Shut down").icon(Icon::Power));
+        items
     }
 
     fn toggle_launcher(&mut self) {
@@ -1509,13 +1538,8 @@ impl Desktop {
             return;
         }
         let launcher = self.launcher();
-        self.open_menu(
-            MenuOwner::System,
-            Self::launcher_items(),
-            launcher.x,
-            self.taskbar().y - 6,
-            true,
-        );
+        let items = self.launcher_items();
+        self.open_menu(MenuOwner::System, items, launcher.x, self.taskbar().y - 6, true);
     }
 
     fn frame_menu(&mut self, id: u32, x: i32, y: i32, above: bool) {
@@ -1574,7 +1598,7 @@ impl Desktop {
         let commands = core::mem::take(&mut *COMMANDS.lock());
         for command in commands {
             match command {
-                Command::Add { window, at, kind } => self.add_window(window, at, kind),
+                Command::Add { window, at, program } => self.add_window(window, at, program),
                 Command::Remove(id) => self.remove_window(id),
                 Command::Raise(id) => self.activate(id),
                 Command::Menu { window, x, y, items } => {
@@ -1866,7 +1890,7 @@ impl Desktop {
         // it to the front, a press on their button keeps them there or puts
         // them away, and a press anywhere else puts them away and then
         // counts as usual.
-        if let Some((kind, pinned)) = self.preview.as_ref().map(|preview| (preview.kind, preview.pinned)) {
+        if let Some((program, pinned)) = self.preview.as_ref().map(|preview| (preview.program.clone(), preview.pinned)) {
             match hit {
                 Hit::Preview(spot) => {
                     let id = spot
@@ -1894,7 +1918,7 @@ impl Desktop {
                     if button == MouseButton::Left
                         && self
                             .entry_position(key)
-                            .is_some_and(|position| self.entries[position].kind == kind && self.entries[position].many()) =>
+                            .is_some_and(|position| self.entries[position].program == program && self.entries[position].many()) =>
                 {
                     if pinned {
                         self.dismiss_preview();
@@ -1942,11 +1966,11 @@ impl Desktop {
                 let Some(entry) = self.entry_position(key).map(|position| &self.entries[position]) else {
                     return;
                 };
-                let (kind, many) = (entry.kind, entry.many());
+                let (program, many) = (entry.program.clone(), entry.many());
                 match (many, button) {
                     // All windows of a program: they are shown to choose from.
                     (true, MouseButton::Left) => self.open_preview(key, true),
-                    (true, _) => self.group_menu(kind, x),
+                    (true, _) => self.group_menu(program, x),
                     // One window, which the button goes by.
                     (false, MouseButton::Left) => {
                         if self.focus == Some(key) {
@@ -1979,7 +2003,8 @@ impl Desktop {
                 self.open_menu(MenuOwner::System, items, x, self.taskbar().y - 6, true);
             }
             (Hit::Background, MouseButton::Right) => {
-                let mut items = Self::launcher_items();
+                // The three programs of the system one works with.
+                let mut items = self.launcher_items();
                 items.truncate(3);
                 items.push(MenuItem::separator());
                 items.push(MenuItem::new(DO_SHOW_DESKTOP, "Show the desktop"));
@@ -2160,13 +2185,13 @@ impl Desktop {
             && now.saturating_sub(since) >= PREVIEW_DELAY_TICKS
         {
             self.resting = None;
-            let kind = self.entry_position(key).map(|position| self.entries[position].kind);
+            let program = self.entry_position(key).map(|position| &self.entries[position].program);
             let free = self.menu.is_none()
                 && self.drag == Drag::None
                 && self
                     .preview
                     .as_ref()
-                    .is_none_or(|preview| !preview.pinned && Some(preview.kind) != kind);
+                    .is_none_or(|preview| !preview.pinned && Some(&preview.program) != program);
             if free {
                 self.open_preview(key, false);
             }
@@ -2182,12 +2207,12 @@ impl Desktop {
         }
         // Windows that the pointer brought up go a moment after the pointer
         // has left them and their button.
-        if let Some(kind) = self.preview.as_ref().filter(|preview| !preview.pinned).map(|preview| preview.kind) {
+        if let Some(program) = self.preview.as_ref().filter(|preview| !preview.pinned).map(|preview| preview.program.clone()) {
             let over = match self.hover {
                 Hit::Preview(_) => true,
                 Hit::TaskButton(key) => self
                     .entry_position(key)
-                    .is_some_and(|position| self.entries[position].kind == kind && self.entries[position].many()),
+                    .is_some_and(|position| self.entries[position].program == program && self.entries[position].many()),
                 _ => false,
             };
             match (over, self.left_preview) {
@@ -2321,7 +2346,7 @@ impl Desktop {
                 && self
                     .preview
                     .as_ref()
-                    .is_some_and(|preview| preview.pinned && preview.kind == entry.kind);
+                    .is_some_and(|preview| preview.pinned && preview.program == entry.program);
             if focused {
                 painter.panel(area, theme::RADIUS_CONTROL, theme::SURFACE, theme::BORDER);
                 // The mark of the window in front.
@@ -2350,7 +2375,7 @@ impl Desktop {
                 painter.text(badge.x + 6, text_y(badge), &count, theme::TEXT);
                 text_right = badge.x - 6;
             }
-            let label = if many { entry.kind.title() } else { first.title.as_str() };
+            let label = if many { entry.program.title() } else { first.title.as_str() };
             if text_right - text_x >= 3 * CELL_W as i32 {
                 painter.text_fitted(text_x, text_y(area), label, text_right - text_x, color, Weight::Regular);
             }
@@ -2504,7 +2529,13 @@ impl Desktop {
             }
             self.tick();
             self.update_focus();
+            #[cfg(feature = "test-mirror")]
+            let frame = (!self.damage.is_empty()).then(super::timing::now);
             self.update_screen();
+            #[cfg(feature = "test-mirror")]
+            if let Some(began) = frame {
+                super::timing::FRAMES.add(super::timing::now().wrapping_sub(began));
+            }
             SHOWING.store(true, Ordering::Release);
 
             let now = time::ticks();

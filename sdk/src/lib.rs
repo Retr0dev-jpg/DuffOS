@@ -1,0 +1,165 @@
+//! What a DuffOS program is built against.
+//!
+//! A program is a Rust crate without the standard library. This crate
+//! gives it what it needs to run: the place where the kernel starts it,
+//! memory for `Box`, `Vec` and `String`, and the system calls as Rust
+//! functions. The contract behind them is [`duffos_abi`], which the kernel
+//! is built from as well.
+//!
+//! ```ignore
+//! #![no_std]
+//! #![no_main]
+//!
+//! use duffos_sdk::println;
+//!
+//! duffos_sdk::program! {
+//!     main: main,
+//!     id: "hello",
+//!     name: "Hello",
+//!     version: env!("CARGO_PKG_VERSION"),
+//! }
+//!
+//! fn main() {
+//!     println!("Hello from {}", duffos_sdk::env::path());
+//! }
+//! ```
+//!
+//! A program has one thread, no floating-point registers and no vector
+//! registers, and it is linked to the address every program runs at; the
+//! file `.cargo/config.toml` of `DuffOS Apps` holds the options that make
+//! the compiler and the linker do so.
+//!
+//! The parts that only make sense inside DuffOS (the entry point, the
+//! allocator, what a panic does) are left out when the crate is built for
+//! the machine it is built on, where `cargo test` runs the rest.
+
+#![no_std]
+
+extern crate alloc;
+
+#[cfg(feature = "gui")]
+pub mod clipboard;
+pub mod env;
+#[cfg(feature = "gui")]
+pub mod files;
+pub mod fs;
+#[cfg(feature = "gui")]
+pub mod gui;
+pub mod io;
+pub mod mem;
+pub mod note;
+pub mod packages;
+pub mod process;
+pub mod programs;
+pub mod registry;
+#[cfg(target_os = "none")]
+pub mod rt;
+pub mod sys;
+pub mod system;
+pub mod time;
+
+pub use duffos_abi as abi;
+pub use duffos_abi::Error;
+
+/// What the macros of this crate need from other crates.
+#[doc(hidden)]
+pub mod reexport {
+    pub use alloc::format;
+}
+
+/// What the beginning of a program may return: nothing, or the code the
+/// program ends with.
+pub trait Termination {
+    /// The code the program ends with.
+    fn code(self) -> i32;
+}
+
+impl Termination for () {
+    fn code(self) -> i32 {
+        0
+    }
+}
+
+impl Termination for i32 {
+    fn code(self) -> i32 {
+        self
+    }
+}
+
+/// Makes a crate a DuffOS program: names the function it begins with and
+/// says what the program is called. `id` is the name the system knows the
+/// program by (small letters, digits and `-`), `name` the one people read.
+/// More lines of `key: "value"` may follow; they go into the note of the
+/// executable as they are.
+///
+/// The function takes nothing and returns nothing or an `i32`, the code
+/// the program ends with.
+#[macro_export]
+macro_rules! program {
+    (
+        main: $main:path,
+        id: $id:expr,
+        name: $name:expr,
+        version: $version:expr
+        $(, $key:ident: $value:expr)*
+        $(,)?
+    ) => {
+        const _: () = {
+            const ENTRIES: &[(&str, &str)] = &[
+                ("id", $id),
+                ("name", $name),
+                ("version", $version),
+                $((::core::stringify!($key), $value),)*
+            ];
+            const LENGTH: usize = $crate::note::padded_len(ENTRIES);
+
+            /// What the kernel reads before it starts the file.
+            #[used]
+            #[unsafe(link_section = ".note.duffos")]
+            static NOTE: $crate::note::Note<LENGTH> = $crate::note::Note::new(ENTRIES);
+
+            /// Keeps the entry point of the SDK in the executable.
+            #[used]
+            static START: unsafe extern "C" fn() -> ! = $crate::rt::_start;
+
+            #[unsafe(no_mangle)]
+            extern "Rust" fn duffos_main() -> i32 {
+                $crate::Termination::code($main())
+            }
+        };
+    };
+}
+
+/// Writes formatted text to the output of the program.
+#[macro_export]
+macro_rules! print {
+    ($($argument:tt)*) => {
+        $crate::io::print_formatted(::core::format_args!($($argument)*))
+    };
+}
+
+/// Writes formatted text and a line break to the output of the program.
+#[macro_export]
+macro_rules! println {
+    () => {
+        $crate::io::print("\n")
+    };
+    ($($argument:tt)*) => {
+        $crate::io::print_formatted(::core::format_args!("{}\n", ::core::format_args!($($argument)*)))
+    };
+}
+
+/// Says what the program shows, for the automated tests of the system: a
+/// line `<who>| <text>` on the serial port. Only a test build of the system
+/// takes such lines; on every other one the text is not even put together.
+#[macro_export]
+macro_rules! test_line {
+    ($who:literal, $($argument:tt)*) => {
+        if $crate::env::is_test() {
+            $crate::io::test_line(&$crate::reexport::format!(concat!($who, "| {}"), ::core::format_args!($($argument)*)));
+        }
+    };
+}
+
+#[cfg(test)]
+mod tests;

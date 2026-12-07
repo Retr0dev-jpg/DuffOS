@@ -85,6 +85,8 @@ struct FileTarget {
 pub(crate) struct Output<'a> {
     env: &'a mut dyn Env,
     command: Option<&'static Command>,
+    /// The output is that of a program, which the command line names so.
+    program: Option<String>,
     file: Option<FileTarget>,
     /// Writing to the file failed; the rest of the output is thrown away.
     failed: bool,
@@ -101,6 +103,7 @@ impl<'a> Output<'a> {
         Self {
             env,
             command,
+            program: None,
             file: None,
             failed: false,
             interrupted: false,
@@ -119,9 +122,21 @@ impl<'a> Output<'a> {
         });
     }
 
+    /// Says that the output is that of a program and not of a command.
+    /// `name` is what stands in front of error messages about it.
+    pub fn of_program(&mut self, name: &str) {
+        self.program = Some(String::from(name));
+    }
+
     /// The system the command works on.
     pub fn env(&mut self) -> &mut dyn Env {
         self.env
+    }
+
+    /// What error messages begin with: the name of the command or of the
+    /// program.
+    fn name(&self) -> Option<&str> {
+        self.command.map(|command| command.name).or(self.program.as_deref())
     }
 
     fn terminal(&mut self, text: &str) {
@@ -195,14 +210,25 @@ impl<'a> Output<'a> {
     }
 
     /// Shows `<command>: <subject>: <reason>` in the terminal; without a
-    /// command (a line that is only a redirection) the subject comes first.
+    /// command or a program (a line that is only a redirection) the subject
+    /// comes first.
     pub fn error(&mut self, subject: &str, reason: impl fmt::Display) {
         // An empty name is shown as a pair of quotes, so that the message
         // does not look as if a word were missing.
         let subject = if subject.is_empty() { "\"\"" } else { subject };
-        let message = match self.command {
-            Some(command) => format!("{}: {subject}: {reason}\n", command.name),
+        let message = match self.name() {
+            Some(name) => format!("{name}: {subject}: {reason}\n"),
             None => format!("{subject}: {reason}\n"),
+        };
+        self.message(&message);
+    }
+
+    /// Shows `<program>: <reason>` in the terminal: something about the
+    /// program itself, not about one of the things it was called with.
+    pub fn failure(&mut self, reason: impl fmt::Display) {
+        let message = match self.name() {
+            Some(name) => format!("{name}: {reason}\n"),
+            None => format!("{reason}\n"),
         };
         self.message(&message);
     }

@@ -186,15 +186,11 @@ impl<T> Mutex<T> {
 
     /// Acquires the lock if it is free.
     pub fn try_lock(&self) -> Option<MutexGuard<'_, T>> {
-        // Counted before the lock is taken: a task that has the lock must
-        // never be seen without it in the count (see `task::kill`).
-        task::mutex_taken();
         if self
             .locked
             .compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed)
             .is_err()
         {
-            task::mutex_released();
             return None;
         }
         self.owner.store(task::current().index() + 1, Ordering::Relaxed);
@@ -227,7 +223,6 @@ impl<T> Drop for MutexGuard<'_, T> {
     fn drop(&mut self) {
         self.lock.owner.store(0, Ordering::Relaxed);
         self.lock.locked.store(false, Ordering::Release);
-        task::mutex_released();
     }
 }
 

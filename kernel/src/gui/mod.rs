@@ -1,15 +1,13 @@
 //! Graphics: the bitmap font, drawing primitives, the boot text console and
 //! the desktop with its windows, its taskbar and its menus.
 
-pub mod canvas;
+// The drawing code is shared with the programs: see the `duffos-gfx` crate.
+pub use duffos_gfx::{canvas, font, icons, painter, theme};
+
 pub mod console;
 pub mod desktop;
-pub mod font;
-pub mod icons;
 pub mod menu;
-pub mod painter;
 pub mod preview;
-pub mod terminal;
-pub mod theme;
-pub mod widgets;
+#[cfg(feature = "test-mirror")]
+pub mod timing;
 pub mod window;

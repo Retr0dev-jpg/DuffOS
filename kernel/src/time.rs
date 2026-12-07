@@ -199,6 +199,11 @@ pub fn ticks() -> u64 {
     TICKS.load(Ordering::Relaxed)
 }
 
+/// Increments of the time-stamp counter in a second, as measured at boot.
+pub fn tsc_hz() -> u64 {
+    TSC_HZ.load(Ordering::Acquire)
+}
+
 /// Milliseconds since the timer was started, with tick resolution.
 pub fn uptime_ms() -> u64 {
     ticks() * MS_PER_TICK

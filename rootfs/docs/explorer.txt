@@ -1,8 +1,9 @@
 File Explorer
 =============
 
-The window shows one folder: the name, the size and the date of the last
-change of everything in it. The line at the bottom counts the items.
+The window shows one folder: the name, the kind, the size and the date of
+the last change of everything in it. The line at the bottom counts the
+items. A narrow window leaves out the kind, a narrower one the date too.
 
 Getting around
 
@@ -13,21 +14,41 @@ Getting around
   the search box, or just typing        show only the names that contain
                                         what you type; Escape shows all
 
-A click on "Name", "Size" or "Date modified" puts the list in that order;
-a second click turns the order around. Folders always come first.
+A click on "Name", "Kind", "Size" or "Date modified" puts the list in that
+order; a second click turns the order around. Folders always come first.
 
 Opening
 
-  double-click a text file      opens it in Notepad
-  anything else                 gets a message that it cannot be opened yet
+  double-click a file           opens it in the program for files of its
+                                kind: a text file in Notepad
+  double-click a program        starts it. A program is a file whose name
+                                ends with ".app"; it has the picture that
+                                the program asks for
+  double-click a package        starts the Installer with it. A package
+                                is a file whose name ends with ".duff";
+                                see programs.txt
+  "Open with..."                in the menu of a file: lists the programs
+                                that open such a file. Tick the box, and
+                                the one you choose is the program for
+                                files of that kind from then on
+  a kind no program is set for  the same list, to choose from
+
+  What a file is, its name says (by its ending) and what it holds says.
+  Where the two do not agree the file is not opened, and the window says
+  what it found: a text that is called "letter.app" is no program, and a
+  program that is called "tool.txt" is not for Notepad.
+
+  Which program opens which kind is kept in the registry, under
+  "types/<ending>/program"; see shell.txt.
 
 Doing things
 
   New                   a new folder or a new, empty text file
-  right mouse button    on a file or a folder: Open, Cut, Copy, Rename,
-                        Delete, Properties; on the empty part of the
-                        list: New folder, New text file, Paste, Refresh,
-                        Properties; on a heading: the order of the list
+  right mouse button    on a file or a folder: Open, Open with (a file),
+                        Cut, Copy, Rename, Delete, Properties; on the
+                        empty part of the list: New folder, New text
+                        file, Paste, Refresh, Properties; on a heading:
+                        the order of the list
 
   Copy puts a copy where you paste it; Cut moves the thing there.
   Delete always asks first. What is deleted cannot be brought back.

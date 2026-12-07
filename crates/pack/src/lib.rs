@@ -1,0 +1,568 @@
+//! The package of a DuffOS program: one file, ending `.duff`, that holds
+//! the files of a program and says what the program is.
+//!
+//! ```text
+//! bytes  what
+//! 8      the signature: "DUFFPKG" and a line feed
+//! 4      the version of this format (1)
+//! 4      the length of the description in bytes
+//! 4      the number of files
+//! ...    the description: text, a line `key = value` for each of
+//!        id, name, version, program, and about if there is something to say
+//! ...    for each file: the length of its name (2 bytes), its name, its
+//!        length (8 bytes), the SHA-256 sum of its bytes (32 bytes)
+//! 32     the SHA-256 sum of everything in front of it: the head
+//! ...    the bytes of the files, one after the other, in the same order
+//! ```
+//!
+//! Numbers have their lowest byte first. Nothing is compressed: a package
+//! is as long as its head and its files together, and one that is longer
+//! or shorter is not used.
+//!
+//! [`read_head`] reads the head through a function that fetches bytes of
+//! the file, so that a package is never in memory as a whole. It trusts
+//! nothing: every length is held against the length of the file, every
+//! name against what a name on the volume may be (no `..`, no path out of
+//! the folder of the program), the head against its sum. What it returns
+//! says where each file's bytes are; [`check_sum`] holds them against the
+//! sum the head names. After both, a package is what its maker packed.
+//!
+//! [`build`] makes a package in memory, for the tools on the build machine
+//! and for tests; [`head`] writes just a head, with whatever it is given,
+//! which is how the tests of the system make packages that are wrong.
+
+#![cfg_attr(not(any(test, feature = "std")), no_std)]
+
+extern crate alloc;
+
+#[cfg(any(test, feature = "std"))]
+pub mod host;
+pub mod install;
+mod sha256;
+#[cfg(test)]
+mod tests;
+
+use alloc::format;
+use alloc::string::String;
+use alloc::vec::Vec;
+use core::cmp::Ordering;
+use core::fmt;
+
+pub use sha256::{SUM_BYTES, Sha256, Sum};
+
+/// What a package starts with.
+pub const SIGNATURE: &[u8; 8] = b"DUFFPKG\n";
+/// The version of the format that is read and written here.
+pub const FORMAT: u32 = 1;
+/// The ending of the name of a package, without the dot.
+pub const ENDING: &str = "duff";
+/// The ending the name of a program's file has, with the dot.
+pub const PROGRAM_ENDING: &str = ".app";
+
+/// Bytes in front of the description.
+const FIXED_BYTES: usize = SIGNATURE.len() + 12;
+/// The longest description, in bytes.
+pub const MAX_DESCRIPTION_BYTES: usize = 4096;
+/// The most files of a package.
+pub const MAX_FILES: usize = 256;
+/// The longest name of a file in a package, folders included, in bytes.
+pub const MAX_NAME_BYTES: usize = 200;
+/// The longest name of one file or folder, in bytes.
+pub const MAX_PART_BYTES: usize = 100;
+/// The most folders a file lies in, inside the folder of its program.
+pub const MAX_FOLDERS: usize = 3;
+/// The longest id of a program.
+pub const MAX_ID_BYTES: usize = 32;
+/// The longest name of a program, which is also the name of its folder.
+pub const MAX_PROGRAM_NAME_BYTES: usize = 40;
+/// The longest version.
+pub const MAX_VERSION_BYTES: usize = 24;
+/// The longest line about a program.
+pub const MAX_ABOUT_BYTES: usize = 200;
+
+/// What a package says about the program in it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Description {
+    /// The name the system knows the program by: small letters, digits and
+    /// `-`, beginning with a letter.
+    pub id: String,
+    /// What the program is called. Its folder has the same name.
+    pub name: String,
+    /// The version of the program: numbers with dots between them, and
+    /// what else its maker adds.
+    pub version: String,
+    /// The file of the package that is the program.
+    pub program: String,
+    /// A line about the program; may be empty.
+    pub about: String,
+}
+
+/// A file of a package.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct File {
+    /// Its name, with `/` after each folder it lies in.
+    pub name: String,
+    /// Its length in bytes.
+    pub size: u64,
+    /// The sum its bytes have to have.
+    pub sum: Sum,
+    /// Where its bytes begin in the package.
+    pub offset: u64,
+}
+
+/// The head of a package: what it says about itself, checked.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Head {
+    pub description: Description,
+    pub files: Vec<File>,
+    /// The bytes of all the files together.
+    pub bytes: u64,
+}
+
+impl Head {
+    /// The file that is the program.
+    pub fn program(&self) -> &File {
+        // `read_head` returns no head without it.
+        self.files
+            .iter()
+            .find(|file| file.name.eq_ignore_ascii_case(&self.description.program))
+            .unwrap_or(&self.files[0])
+    }
+}
+
+/// Why a file is not a package that can be used. The text reads on after
+/// "the package cannot be installed: ".
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PackError {
+    /// The file could not be read.
+    Unreadable,
+    /// The file does not begin like a package.
+    NotAPackage(&'static str),
+    /// It is a package in a version of the format that is not read here.
+    Format(u32),
+    /// The file ends before what its head says it holds, or goes on
+    /// behind it.
+    Length { said: u64, is: u64 },
+    /// The head is not what was written: its sum is another one.
+    HeadSum,
+    /// The description cannot be used; the words say why.
+    Description(String),
+    /// A file has a name that cannot be used on the volume, or that would
+    /// lead out of the folder of the program.
+    Name { name: String, why: &'static str },
+    /// There are more files than [`MAX_FILES`], or none.
+    Files(u32),
+    /// The bytes of a file are not the ones that were packed.
+    FileSum { name: String },
+}
+
+impl fmt::Display for PackError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            PackError::Unreadable => f.write_str("the file cannot be read"),
+            PackError::NotAPackage(why) => write!(f, "it is not a DuffOS package: {why}"),
+            PackError::Format(found) => write!(
+                f,
+                "it is a package in version {found} of the format, and this system reads version {FORMAT}"
+            ),
+            PackError::Length { said, is } => write!(
+                f,
+                "it is damaged: by what it says of itself it is {said} bytes long, and the file is {is} bytes long"
+            ),
+            PackError::HeadSum => f.write_str("it is damaged: its list of files does not have the sum that is written behind it"),
+            PackError::Description(why) => write!(f, "what it says about its program cannot be used: {why}"),
+            PackError::Name { name, why } => {
+                write!(f, "it holds a file whose name cannot be used (\"{}\": {why})", shown(name))
+            }
+            PackError::Files(0) => f.write_str("it holds no files"),
+            PackError::Files(count) => write!(f, "it holds {count} files, and a package holds {MAX_FILES} at most"),
+            PackError::FileSum { name } => write!(
+                f,
+                "it is damaged: the file {} in it does not have the sum that the package names for it",
+                shown(name)
+            ),
+        }
+    }
+}
+
+/// A name from a package as it can be shown: without what is no character
+/// to print, and not longer than a line has room for.
+fn shown(name: &str) -> String {
+    let mut shown: String = name.chars().take(60).map(|ch| if ch.is_control() { '?' } else { ch }).collect();
+    if name.chars().count() > 60 {
+        shown.push_str("...");
+    }
+    shown
+}
+
+/// Whether a file that starts with these bytes claims to be a package.
+pub fn has_signature(start: &[u8]) -> bool {
+    start.starts_with(SIGNATURE)
+}
+
+// --- What may be in a package ---------------------------------------------------
+
+/// Whether a text can be the id of a program: small letters, digits and
+/// `-`, beginning with a letter, [`MAX_ID_BYTES`] bytes at most. The same
+/// rule as for the id in a program's note.
+pub fn is_id(id: &str) -> bool {
+    id.len() <= MAX_ID_BYTES
+        && id.starts_with(|first: char| first.is_ascii_lowercase())
+        && id.chars().all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == '-')
+}
+
+/// What is wrong with the name of one file or folder, if something is.
+/// The rules are those of the volume, a little narrower: what passes here
+/// can be written there.
+fn check_part(part: &str) -> Result<(), &'static str> {
+    if part.is_empty() {
+        return Err("a name is empty");
+    }
+    if part == "." || part == ".." {
+        return Err("it leads out of the folder of the program");
+    }
+    if part.len() > MAX_PART_BYTES {
+        return Err("a name is too long");
+    }
+    if part.chars().any(|ch| ch.is_control() || matches!(ch, '\\' | '/' | ':' | '*' | '?' | '"' | '<' | '>' | '|')) {
+        return Err("it has a character that a name cannot have");
+    }
+    if part.starts_with(' ') || part.ends_with(' ') || part.ends_with('.') {
+        return Err("a name begins or ends with a blank, or ends with a dot");
+    }
+    Ok(())
+}
+
+/// What is wrong with the name of a file of a package, if something is.
+pub fn check_name(name: &str) -> Result<(), &'static str> {
+    if name.is_empty() {
+        return Err("it is empty");
+    }
+    if name.len() > MAX_NAME_BYTES {
+        return Err("it is too long");
+    }
+    if name.starts_with('/') {
+        return Err("it begins at the top of the volume");
+    }
+    if name.split('/').count() > MAX_FOLDERS + 1 {
+        return Err("it lies in too many folders");
+    }
+    name.split('/').try_for_each(check_part)
+}
+
+/// What is wrong with the name of a program, which is the name of its
+/// folder too, if something is.
+pub fn check_program_name(name: &str) -> Result<(), &'static str> {
+    if name.len() > MAX_PROGRAM_NAME_BYTES {
+        return Err("the name of the program is too long");
+    }
+    check_part(name).map_err(|_| "the name of the program cannot be the name of a folder")
+}
+
+/// Reads a description: the lines `key = value` of a package's head.
+fn read_description(text: &str) -> Result<Description, PackError> {
+    let wrong = |why: &str| PackError::Description(String::from(why));
+    let mut description = Description::default();
+    for line in text.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let Some((key, value)) = line.split_once('=') else {
+            return Err(wrong("a line of it is not \"key = value\""));
+        };
+        let value = value.trim();
+        let field = match key.trim() {
+            "id" => &mut description.id,
+            "name" => &mut description.name,
+            "version" => &mut description.version,
+            "program" => &mut description.program,
+            "about" => &mut description.about,
+            // What a later version of the tools adds says nothing here.
+            _ => continue,
+        };
+        if !field.is_empty() {
+            return Err(wrong("a key is there twice"));
+        }
+        *field = String::from(value);
+    }
+    check_description(&description)?;
+    Ok(description)
+}
+
+/// Holds a description against what each of its parts may be.
+pub fn check_description(description: &Description) -> Result<(), PackError> {
+    let wrong = |why: &str| Err(PackError::Description(String::from(why)));
+    if description.id.is_empty() || description.name.is_empty() || description.version.is_empty() || description.program.is_empty() {
+        return wrong("it does not name the id, the name, the version and the file of the program");
+    }
+    if !is_id(&description.id) {
+        return wrong("the id of the program is not made of small letters, digits and \"-\", beginning with a letter");
+    }
+    if let Err(why) = check_program_name(&description.name) {
+        return wrong(why);
+    }
+    let version = &description.version;
+    if version.len() > MAX_VERSION_BYTES || !version.chars().all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '.' | '-' | '+')) {
+        return wrong("the version is not made of letters, digits, \".\", \"-\" and \"+\"");
+    }
+    if description.about.len() > MAX_ABOUT_BYTES || description.about.chars().any(char::is_control) {
+        return wrong("the line about the program is too long, or not text");
+    }
+    let program = &description.program;
+    let ends_like_one = program.len() > PROGRAM_ENDING.len()
+        && program.is_char_boundary(program.len() - PROGRAM_ENDING.len())
+        && program[program.len() - PROGRAM_ENDING.len()..].eq_ignore_ascii_case(PROGRAM_ENDING);
+    if program.contains('/') || !ends_like_one {
+        return wrong("the file of the program is not a file \"....app\" in the folder of the program");
+    }
+    Ok(())
+}
+
+/// The description as the text a head holds.
+pub fn description_text(description: &Description) -> String {
+    let mut text = format!(
+        "id = {}\nname = {}\nversion = {}\nprogram = {}\n",
+        description.id, description.name, description.version, description.program
+    );
+    if !description.about.is_empty() {
+        text.push_str(&format!("about = {}\n", description.about));
+    }
+    text
+}
+
+/// Which of two versions is the later one. Their parts between dots are
+/// compared one after the other: as numbers where both are numbers, as
+/// text otherwise; a part that is missing counts as 0, so that `1.2` and
+/// `1.2.0` are the same version.
+pub fn compare_versions(first: &str, second: &str) -> Ordering {
+    let mut first = first.split('.');
+    let mut second = second.split('.');
+    loop {
+        let (a, b) = match (first.next(), second.next()) {
+            (None, None) => return Ordering::Equal,
+            (a, b) => (a.unwrap_or("0"), b.unwrap_or("0")),
+        };
+        let order = match (a.parse::<u64>(), b.parse::<u64>()) {
+            (Ok(a), Ok(b)) => a.cmp(&b),
+            _ => a.cmp(b),
+        };
+        if order != Ordering::Equal {
+            return order;
+        }
+    }
+}
+
+// --- Reading -------------------------------------------------------------------
+
+/// Reads the head of a package of which only the parts that are asked for
+/// are read. `len` is the length of the file. `read` fills the slice it is
+/// given with the bytes of the file from an offset on; it returns `false`
+/// if it could not, or if the file ends before the slice is full.
+///
+/// The head that is returned has been held against everything that can be
+/// said without the bytes of the files; for those, see [`check_sum`].
+pub fn read_head(len: u64, mut read: impl FnMut(u64, &mut [u8]) -> bool) -> Result<Head, PackError> {
+    if len == 0 {
+        return Err(PackError::NotAPackage("the file is empty"));
+    }
+    let mut fixed = [0u8; FIXED_BYTES];
+    let wanted = fixed.len().min(usize::try_from(len).unwrap_or(usize::MAX));
+    if !read(0, &mut fixed[..wanted]) {
+        return Err(PackError::Unreadable);
+    }
+    if !has_signature(&fixed[..wanted]) {
+        return Err(PackError::NotAPackage("the file does not start with the signature of a package"));
+    }
+    if wanted < fixed.len() {
+        return Err(PackError::NotAPackage("the file ends inside the first lines of a package"));
+    }
+    let number = |at: usize| u32::from_le_bytes([fixed[at], fixed[at + 1], fixed[at + 2], fixed[at + 3]]);
+    let (format, description_bytes, count) = (number(8), number(12) as usize, number(16));
+    if format != FORMAT {
+        return Err(PackError::Format(format));
+    }
+    if description_bytes > MAX_DESCRIPTION_BYTES {
+        return Err(PackError::Description(String::from("it is longer than a description may be")));
+    }
+    if count == 0 || count as usize > MAX_FILES {
+        return Err(PackError::Files(count));
+    }
+
+    // The head is read piece by piece, each piece only after the file has
+    // been found long enough for it, and summed up on the way.
+    let mut sum = Sha256::new();
+    sum.update(&fixed);
+    let mut at = fixed.len() as u64;
+    let mut fetch = |sum: &mut Sha256, at: &mut u64, into: &mut [u8]| -> Result<(), PackError> {
+        let end = *at + into.len() as u64;
+        if end > len {
+            return Err(PackError::Length { said: end, is: len });
+        }
+        if !read(*at, into) {
+            return Err(PackError::Unreadable);
+        }
+        sum.update(into);
+        *at = end;
+        Ok(())
+    };
+    let mut description = alloc::vec![0u8; description_bytes];
+    fetch(&mut sum, &mut at, &mut description)?;
+    let mut files: Vec<File> = Vec::with_capacity(count as usize);
+    let mut bytes = 0u64;
+    for _ in 0..count {
+        let mut name_bytes = [0u8; 2];
+        fetch(&mut sum, &mut at, &mut name_bytes)?;
+        let name_bytes = u16::from_le_bytes(name_bytes) as usize;
+        if name_bytes > MAX_NAME_BYTES {
+            return Err(PackError::Name {
+                name: String::new(),
+                why: "it is too long",
+            });
+        }
+        let mut name = alloc::vec![0u8; name_bytes];
+        fetch(&mut sum, &mut at, &mut name)?;
+        let mut rest = [0u8; 8 + SUM_BYTES];
+        fetch(&mut sum, &mut at, &mut rest)?;
+        let Ok(name) = String::from_utf8(name) else {
+            return Err(PackError::Name {
+                name: String::new(),
+                why: "it is not text",
+            });
+        };
+        let mut size = [0u8; 8];
+        size.copy_from_slice(&rest[..8]);
+        let size = u64::from_le_bytes(size);
+        let mut file_sum = [0u8; SUM_BYTES];
+        file_sum.copy_from_slice(&rest[8..]);
+        // The sum of the lengths must not wrap around.
+        bytes = bytes.checked_add(size).ok_or(PackError::Length { said: u64::MAX, is: len })?;
+        files.push(File {
+            name,
+            size,
+            sum: file_sum,
+            offset: 0,
+        });
+    }
+    let summed = sum.finish();
+    let mut written = [0u8; SUM_BYTES];
+    let mut unused = Sha256::new();
+    fetch(&mut unused, &mut at, &mut written)?;
+    if written != summed {
+        return Err(PackError::HeadSum);
+    }
+    // From here on the head is what its maker wrote; whether that is
+    // something to install is the next question.
+    let said = at.checked_add(bytes).ok_or(PackError::Length { said: u64::MAX, is: len })?;
+    if said != len {
+        return Err(PackError::Length { said, is: len });
+    }
+    let mut offset = at;
+    for index in 0..files.len() {
+        let name = files[index].name.clone();
+        if let Err(why) = check_name(&name) {
+            return Err(PackError::Name { name, why });
+        }
+        // Two names that are one on the volume, or a file where the
+        // folder of another one would be.
+        let lower = name.to_ascii_lowercase();
+        let clash = files[..index].iter().any(|other| {
+            let other = other.name.to_ascii_lowercase();
+            other == lower || other.starts_with(&format!("{lower}/")) || lower.starts_with(&format!("{other}/"))
+        });
+        if clash {
+            return Err(PackError::Name {
+                name,
+                why: "the package holds that name twice, or as a file and as a folder",
+            });
+        }
+        files[index].offset = offset;
+        offset += files[index].size;
+    }
+    let Ok(text) = core::str::from_utf8(&description) else {
+        return Err(PackError::Description(String::from("it is not text")));
+    };
+    let description = read_description(text)?;
+    if !files.iter().any(|file| file.name.eq_ignore_ascii_case(&description.program)) {
+        return Err(PackError::Description(String::from(
+            "the file it names as the program is not in the package",
+        )));
+    }
+    Ok(Head {
+        description,
+        files,
+        bytes,
+    })
+}
+
+/// Holds the bytes of a file of a package against the sum its head names.
+/// `read` is as for [`read_head`]; `room` is memory to read into, piece by
+/// piece (any length above zero).
+pub fn check_sum(file: &File, mut read: impl FnMut(u64, &mut [u8]) -> bool, room: &mut [u8]) -> Result<(), PackError> {
+    let mut sum = Sha256::new();
+    let mut done = 0u64;
+    while done < file.size {
+        let piece = usize::try_from(file.size - done).unwrap_or(usize::MAX).min(room.len());
+        if piece == 0 || !read(file.offset + done, &mut room[..piece]) {
+            return Err(PackError::Unreadable);
+        }
+        sum.update(&room[..piece]);
+        done += piece as u64;
+    }
+    if sum.finish() == file.sum {
+        Ok(())
+    } else {
+        Err(PackError::FileSum { name: file.name.clone() })
+    }
+}
+
+// --- Writing -------------------------------------------------------------------
+
+/// Writes the head of a package: everything in front of the bytes of the
+/// files. It writes what it is given and checks nothing, so that a head
+/// that is wrong can be made on purpose; [`build`] makes one that is right.
+pub fn head(description: &str, files: &[(&str, u64, Sum)]) -> Vec<u8> {
+    let mut head = Vec::new();
+    head.extend_from_slice(SIGNATURE);
+    head.extend_from_slice(&FORMAT.to_le_bytes());
+    head.extend_from_slice(&(description.len() as u32).to_le_bytes());
+    head.extend_from_slice(&(files.len() as u32).to_le_bytes());
+    head.extend_from_slice(description.as_bytes());
+    for (name, size, sum) in files {
+        head.extend_from_slice(&(name.len() as u16).to_le_bytes());
+        head.extend_from_slice(name.as_bytes());
+        head.extend_from_slice(&size.to_le_bytes());
+        head.extend_from_slice(sum);
+    }
+    let sum = Sha256::of(&head);
+    head.extend_from_slice(&sum);
+    head
+}
+
+/// Makes a package of a description and files, each with its name and its
+/// bytes. What comes back has been read again the way the system will read
+/// it: a package that this returns is one the system installs.
+pub fn build(description: &Description, files: &[(&str, &[u8])]) -> Result<Vec<u8>, PackError> {
+    check_description(description)?;
+    let listed: Vec<(&str, u64, Sum)> = files
+        .iter()
+        .map(|(name, bytes)| (*name, bytes.len() as u64, Sha256::of(bytes)))
+        .collect();
+    let mut package = head(&description_text(description), &listed);
+    for (_, bytes) in files {
+        package.extend_from_slice(bytes);
+    }
+    let whole = &package;
+    let read = |offset: u64, into: &mut [u8]| {
+        let start = usize::try_from(offset).unwrap_or(usize::MAX);
+        match start.checked_add(into.len()).and_then(|end| whole.get(start..end)) {
+            Some(bytes) => {
+                into.copy_from_slice(bytes);
+                true
+            }
+            None => false,
+        }
+    };
+    read_head(package.len() as u64, read)?;
+    Ok(package)
+}

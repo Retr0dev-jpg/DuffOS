@@ -90,6 +90,12 @@ pub(crate) const COMMANDS: &[Command] = &[
         run: dmesg,
     },
     Command {
+        name: "reg",
+        arguments: "[key]",
+        summary: "show the registry: the settings of system and programs",
+        run: reg,
+    },
+    Command {
         name: "reboot",
         arguments: "",
         summary: "restart the computer",
@@ -140,7 +146,7 @@ fn no_arguments(arguments: &[String], output: &mut Output<'_>) -> bool {
 /// Spells a normalized absolute path the way its names are stored on the
 /// volume (names are matched without regard to case, so `/DOCS` may really
 /// be `/docs`), and tells whether it is a folder.
-fn stored_path(env: &mut dyn Env, path: &str) -> Result<(String, bool), FsError> {
+pub(crate) fn stored_path(env: &mut dyn Env, path: &str) -> Result<(String, bool), FsError> {
     let mut stored = String::from(path::ROOT);
     let mut is_dir = true;
     for component in path::components(path) {
@@ -167,8 +173,13 @@ fn help(_: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Outcome
         output.text(&format!("  {call:<20} {}\n", command.summary));
     }
     output.text(
-        "\n\"command > file\" writes the output to a file, \"command >> file\" appends it.\n\
-         Ctrl+C stops a running command. Page Up and Page Down scroll the window.\n\
+        "\nA program is started by the path of its file, like \"/samples/hello.app\" (or\n\
+         \"hello.app\" in its folder); what follows the path is passed to the program.\n\
+         \"command > file\" writes the output to a file, \"command >> file\" appends it.\n\
+         \"reg set <key> = <value>\" stores a value in the registry and \"reg rm <key>\"\n\
+         removes one; a key is a path like \"system/desktop/colour\".\n\
+         Ctrl+C stops a running command or program.\n\
+         Page Up and Page Down scroll the window.\n\
          Text marked with the mouse is copied with Ctrl+C and pasted with Ctrl+V.\n",
     );
     Outcome::Continue
@@ -481,6 +492,65 @@ fn dmesg(_: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Outcom
             break;
         }
         output.text(line);
+    }
+    Outcome::Continue
+}
+
+/// What follows `reg set`: a key, `=`, and a value. Keys have blanks in
+/// them, so the words are put together again and taken apart at the sign.
+fn reg_set(words: &[String], output: &mut Output<'_>) {
+    let line = words.join(" ");
+    let Some((key, value)) = line.split_once('=').map(|(key, value)| (key.trim(), value.trim())) else {
+        output.failure("a value is stored with \"reg set <key> = <value>\"");
+        return;
+    };
+    if key.is_empty() {
+        output.failure("a value is stored with \"reg set <key> = <value>\"");
+    } else if let Err(reason) = output.env().registry_set(key, value) {
+        output.error(key, reason);
+    }
+}
+
+/// What follows `reg rm`: a key.
+fn reg_remove(words: &[String], output: &mut Output<'_>) {
+    let key = words.join(" ");
+    let key = key.trim();
+    if key.is_empty() {
+        output.failure("a value is removed with \"reg rm <key>\"");
+        return;
+    }
+    match output.env().registry_remove(key) {
+        Ok(true) => {}
+        Ok(false) => output.error(key, "nothing is stored at this key"),
+        Err(reason) => output.error(key, reason),
+    }
+}
+
+fn reg(_: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Outcome {
+    match arguments.split_first() {
+        // No key begins with one of these words: every key begins with the
+        // name of a branch.
+        Some((word, rest)) if word.eq_ignore_ascii_case("set") => reg_set(rest, output),
+        Some((word, rest)) if word.eq_ignore_ascii_case("rm") => reg_remove(rest, output),
+        _ => {
+            let key = arguments.join(" ");
+            let key = key.trim();
+            match output.env().registry_list(key) {
+                Ok(entries) if entries.is_empty() && key.is_empty() => {
+                    output.text("The registry holds nothing: everything is as it is when nothing was set.\n");
+                }
+                Ok(entries) if entries.is_empty() => output.error(key, "nothing is stored at or below this key"),
+                Ok(entries) => {
+                    for (index, (key, value)) in entries.iter().enumerate() {
+                        if index % LINES_PER_CHECK == 0 && output.stopped() {
+                            break;
+                        }
+                        output.text(&format!("{key} = {value}\n"));
+                    }
+                }
+                Err(reason) => output.error(key, reason),
+            }
+        }
     }
     Outcome::Continue
 }

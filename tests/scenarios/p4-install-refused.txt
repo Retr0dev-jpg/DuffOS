@@ -1,0 +1,166 @@
+# Phase 4, milestone 5: packages that are refused. Each is wrong in one
+# way and right in every other: a byte of the program changed, a file that
+# would land outside the program's folder, half a package, a text with the
+# name of a package, a package that says another name than its program,
+# and a good one that is larger than the room the volume has left. The
+# Installer says what is wrong, and writes nothing: no folder, no key.
+option features test-mirror
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 2 items" 10
+wait-log "Started desktop (" 20
+line "/samples/faults.app packages /tmp"
+wait-serial "shell| faults: wrote /tmp/changed.duff (" 30
+wait-serial "shell| faults: wrote /tmp/escapes.duff (" 30
+wait-serial "shell| faults: wrote /tmp/cut.duff (" 30
+wait-serial "shell| faults: wrote /tmp/words.duff (" 30
+wait-serial "shell| faults: wrote /tmp/renamed.duff (" 30
+wait-serial "shell| faults: wrote /tmp/long.duff (" 60
+wait-serial "shell? /> " 30
+
+# A byte of the program is not the one its maker packed.
+line "/System/Apps/installer.app /tmp/changed.duff"
+wait-serial "[ WARN ] Installer — /tmp/changed.duff was not installed: it is damaged: the file clock.app in it does not have the sum that the package names for it" 20
+wait-serial "installer| refused /tmp/changed.duff: it is damaged: the file clock.app in it does not have the sum that the package names for it" 10
+wait-serial "dialog| Installer: changed.duff cannot be installed: it is damaged: the file clock.app in it does not have the sum that the package names for it. Nothing was changed. [OK]" 10
+sleep 400
+shot p4-refused-01-sum
+key ret
+wait-serial "shell| /System/Apps/installer.app: ended with code 1" 10
+wait-serial "shell? /> " 10
+
+# A file in it is named so that it would land in /Home.
+line "/System/Apps/installer.app /tmp/escapes.duff"
+wait-serial "installer| refused /tmp/escapes.duff: it holds a file whose name cannot be used (\"../../Home/planted.txt\": it leads out of the folder of the program)" 20
+wait-serial "dialog| Installer: escapes.duff cannot be installed: it holds a file whose name cannot be used (\"../../Home/planted.txt\": it leads out of the folder of the program). Nothing was changed. [OK]" 10
+sleep 400
+shot p4-refused-02-name
+key ret
+wait-serial "shell| /System/Apps/installer.app: ended with code 1" 10
+wait-serial "shell? /> " 10
+
+# Half a package.
+line "/System/Apps/installer.app /tmp/cut.duff"
+wait-serial "installer| refused /tmp/cut.duff: it is damaged: by what it says of itself it is " 20
+wait-serial "dialog| Installer: cut.duff cannot be installed: it is damaged: by what it says of itself it is " 10
+key ret
+wait-serial "shell| /System/Apps/installer.app: ended with code 1" 10
+wait-serial "shell? /> " 10
+
+# A text with the name of a package.
+line "/System/Apps/installer.app /tmp/words.duff"
+wait-serial "installer| refused /tmp/words.duff: it is not a DuffOS package: the file does not start with the signature of a package" 20
+wait-serial "dialog| Installer: words.duff cannot be installed: it is not a DuffOS package: the file does not start with the signature of a package. Nothing was changed. [OK]" 10
+key ret
+wait-serial "shell| /System/Apps/installer.app: ended with code 1" 10
+wait-serial "shell? /> " 10
+
+# The package and the program in it do not say the same name.
+line "/System/Apps/installer.app /tmp/renamed.duff"
+wait-serial "installer| refused /tmp/renamed.duff: the program in it cannot be used: it says that its name is \"Clock\", and the package says \"Watch\"" 20
+wait-serial "dialog| Installer: renamed.duff cannot be installed: the program in it cannot be used: it says that its name is \"Clock\", and the package says \"Watch\". Nothing was changed. [OK]" 10
+key ret
+wait-serial "shell| /System/Apps/installer.app: ended with code 1" 10
+wait-serial "shell? /> " 10
+
+# A file that is not there.
+line "/System/Apps/installer.app /tmp/nothing.duff"
+wait-serial "installer| refused /tmp/nothing.duff: /tmp/nothing.duff cannot be read: no such file or folder" 20
+wait-serial "dialog| Installer: nothing.duff cannot be installed: /tmp/nothing.duff cannot be read: no such file or folder. Nothing was changed. [OK]" 10
+key ret
+wait-serial "shell| /System/Apps/installer.app: ended with code 1" 10
+wait-serial "shell? /> " 10
+
+# The File Explorer does not hand over a file that is no package, and
+# does not open a package that is named something else.
+line "cat /samples/clock-1.0.0.duff > /tmp/clock.txt"
+wait-serial "shell? /> " 20
+mouse-to 425 357
+mouse-click
+wait-serial "desktop| focus 1" 10
+sleep 500
+key backspace
+wait-serial "explorer| /: " 10
+type "tmp"
+key ret
+key ret
+wait-serial "explorer| /tmp: " 10
+type "words"
+key ret
+wait-serial "explorer| kind of words.duff: Package, picture package" 10
+key ret
+wait-serial "explorer| refused /tmp/words.duff: its name says Package, it holds text" 10
+wait-serial "dialog| This file is not what its name says: words.duff is called a package: its name ends with .duff. What it holds is text, not a package. It was not opened. [OK]" 10
+sleep 400
+shot p4-refused-03-explorer
+key ret
+wait-serial "dialog| answer: OK" 10
+key esc
+sleep 300
+type "clock.txt"
+key ret
+wait-serial "explorer| kind of clock.txt: Text file, picture text-file" 10
+key ret
+wait-serial "explorer| refused /tmp/clock.txt: its name says Text file, it holds a package" 10
+wait-serial "dialog| This file is not what its name says: clock.txt holds a package, but its name calls it something else (Text file): the name of a package ends with .duff. It was not opened. [OK]" 10
+key ret
+wait-serial "dialog| answer: OK" 10
+mouse-to 1100 600
+mouse-click
+wait-serial "desktop| focus 2" 10
+
+# Nothing was written so far: the folders an installation makes are not
+# there, the file that was to be planted is not, and no key is stored.
+line "ls /Apps"
+wait-serial "shell| ls: /Apps: no such file or folder" 10
+wait-serial "shell? /> " 10
+line "ls /System/Installer"
+wait-serial "shell| ls: /System/Installer: no such file or folder" 10
+wait-serial "shell? /> " 10
+line "cat /Home/planted.txt"
+wait-serial "shell| cat: /Home/planted.txt: no such file or folder" 10
+wait-serial "shell? /> " 10
+line "reg system"
+wait-serial "shell| reg: system: nothing is stored at or below this key" 10
+wait-serial "shell? /> " 10
+
+# A good package, and a volume with less room than it needs.
+line "/samples/faults.app fill /tmp/filler.bin 64"
+wait-serial "KiB); 64 KiB of the volume are free" 120
+wait-serial "shell? /> " 30
+line "/System/Apps/installer.app /samples/clock-1.0.0.duff"
+wait-serial "installer| refused /samples/clock-1.0.0.duff: it needs 104 KB on the volume, and 64 KB are free" 20
+wait-serial "dialog| Installer: clock-1.0.0.duff cannot be installed: it needs 104 KB on the volume, and 64 KB are free. Nothing was changed. [OK]" 10
+sleep 400
+shot p4-refused-04-room
+key ret
+wait-serial "shell| /System/Apps/installer.app: ended with code 1" 10
+wait-serial "shell? /> " 10
+line "ls /Apps"
+wait-serial "shell| ls: /Apps: no such file or folder" 10
+wait-serial "shell? /> " 10
+line "ls /System/Installer"
+wait-serial "shell| ls: /System/Installer: no such file or folder" 10
+wait-serial "shell? /> " 10
+line "reg system"
+wait-serial "shell| reg: system: nothing is stored at or below this key" 10
+wait-serial "shell? /> " 10
+
+# With the room back, the same package is installed.
+line "rm /tmp/filler.bin"
+wait-serial "shell? /> " 30
+line "/System/Apps/installer.app /samples/clock-1.0.0.duff"
+wait-serial "dialog| Installer: Install Clock 1.0.0? It goes to /Apps/Clock and into the Menu, and takes 104 KB on the volume. Packages are not signed: nothing says who made this one. [Install | Cancel]" 20
+key ret
+wait-serial "installer| installed clock 1.0.0 in /Apps/Clock" 30
+wait-serial "dialog| Installer: Clock 1.0.0 is installed. It is in the Menu now. [OK]" 10
+key ret
+wait-serial "shell? /> " 10
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+reject-serial "not unmounted cleanly"
+host-ls "/Apps"
+host-ls "/Home"
+host-missing "/Home/planted.txt"
+host-file "/System/Registry/system.txt" "installed/clock/version = 1.0.0"

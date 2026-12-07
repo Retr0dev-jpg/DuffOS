@@ -3,6 +3,7 @@
 //! * [`memmap`]: the firmware's physical memory map,
 //! * [`phys`]: the physical frame allocator,
 //! * [`paging`]: the kernel page tables,
+//! * [`user`]: the address space of a program,
 //! * [`heap`]: the kernel heap behind `alloc`,
 //! * [`stacks`]: guarded kernel stacks for tasks,
 //! * [`image`]: the layout of the kernel's own executable image,
@@ -17,3 +18,4 @@ pub mod mmio;
 pub mod paging;
 pub mod phys;
 pub mod stacks;
+pub mod user;

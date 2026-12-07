@@ -1,9 +1,8 @@
 # Phase 3: the Task Manager. It lists the programs and the tasks of the
 # system, brings a program to the front and ends one: a program that has
-# stopped reacting is taken off the scheduler after three seconds, one that
-# holds unsaved work is ended only after a question, and one that holds a
-# lock cannot be ended by force, which the log says. The test build's
-# "crash stall" makes a command prompt stop reacting.
+# stopped reacting is ended at once, without being asked, and one that
+# holds unsaved work only after a question. The test build's "crash stall"
+# makes a command prompt stop reacting.
 option features test-mirror,crash-test
 wait-serial "shell? /> " 120
 wait-log "explorer| /Home: 2 items" 20
@@ -36,8 +35,8 @@ key ret
 wait-serial "desktop| focus 1" 10
 
 # A program that does not react any more: it is shown as not responding,
-# and "End task" (the Delete key) takes it off the scheduler after three
-# seconds.
+# and "End task" (the Delete key) ends it at once. Nothing is lost with
+# it: the memory it had comes back.
 mouse-to 900 500
 mouse-click
 wait-serial "desktop| focus 2" 10
@@ -51,9 +50,9 @@ wait-log "on Command Prompt (window 2, not responding); keyboard on List" 20
 sleep 1200
 shot p3-task-manager-not-responding
 key delete
-wait-serial "[ INFO ] Ending command prompt (window 2) at the request of the user; it has 3 seconds to end by itself" 10
-wait-serial "Command Prompt (window 2, ending)" 10
-wait-serial "[ WARN ] Ended command prompt (window 2) by force — it did not end within 3 seconds of being told to; the memory it had asked for is not given back" 20
+wait-serial "[ INFO ] Ending command prompt (window 2) at the request of the user; it does not answer, so it is not asked" 10
+wait-serial "[  OK  ] Stopped Command Prompt (program 8; it was ended from outside;" 10
+wait-serial "[  OK  ] Stopped command prompt (window 2)" 10
 wait-serial "desktop| window 2 closed" 10
 wait-serial "taskmgr| programs: Home - File Explorer (window 1), Task Manager (window 3); system: kernel, idle, desktop; on Task Manager (window 3); keyboard on List" 10
 
@@ -87,11 +86,8 @@ wait-serial "[ INFO ] Ending notepad (window 4) at the request of the user" 10
 wait-serial "[  OK  ] Stopped notepad (window 4)" 10
 wait-serial "desktop| window 4 closed" 10
 
-# A program that stopped reacting while it holds a lock cannot be taken off
-# the scheduler: everybody who needs the lock would wait for ever. The
-# kernel tries for ten more seconds and then says so. This time with the
-# mouse: the row, its menu, and the button that brings a program to the
-# front.
+# Another one that stops reacting, this time ended with the mouse: the
+# row, its menu, and then the button that brings a program to the front.
 key ctrl-esc
 key down
 key down
@@ -99,7 +95,7 @@ key down
 key ret
 wait-serial "Started command prompt (window 5)" 10
 wait-serial "shell? /> " 20
-line "crash stall locked"
+line "crash stall"
 sleep 500
 key ctrl-shift-esc
 wait-serial "desktop| focus 3" 10
@@ -115,9 +111,10 @@ key down
 key down
 key ret
 wait-serial "desktop| menu chose End task" 10
-wait-serial "[ INFO ] Ending command prompt (window 5) at the request of the user" 10
-wait-serial "[FAILED] Ending command prompt (window 5) — it does not end, and it holds a lock that others need, so it cannot be ended by force; it stays as it is" 30
-wait-serial "Command Prompt (window 5, not responding)" 10
+wait-serial "[ INFO ] Ending command prompt (window 5) at the request of the user; it does not answer, so it is not asked" 10
+wait-serial "[  OK  ] Stopped command prompt (window 5)" 10
+wait-serial "desktop| window 5 closed" 10
+wait-serial "taskmgr| programs: Home - File Explorer (window 1), Task Manager (window 3); system: kernel, idle, desktop; on kernel; keyboard on List" 10
 mouse-to 180 211
 mouse-click
 wait-serial "on Home - File Explorer (window 1); keyboard on List" 10
@@ -125,13 +122,15 @@ mouse-to 507 491
 mouse-click
 wait-serial "desktop| focus 1" 10
 
-# The shutdown gets on without the program that hangs, as before.
+# Nothing is left of the two that hung: the shutdown has nobody to wait
+# for.
 key ctrl-esc
 key up
 key ret
 wait-serial "desktop| menu chose Shut down" 10
-wait-serial "[FAILED] Stopping command prompt (window 5) — it is still busy after 10 seconds" 30
 wait-serial "[  OK  ] Stopped task manager (window 3)" 30
 wait-serial "[  OK  ] Stopped desktop" 30
 wait-exit 60
 reject-serial "kernel panic"
+reject-serial "[FAILED]"
+reject-serial "by force"

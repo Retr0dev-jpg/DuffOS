@@ -170,10 +170,10 @@ wait-serial "explorer| /Home: 2 items, selected Pictures" 20
 key up
 wait-serial "explorer| /Home: 2 items, selected Documents" 20
 key backspace
-wait-serial "explorer| /: 5 items, selected Home" 20
+wait-serial "explorer| /: 6 items, selected Home" 20
 key down
 key down
-wait-serial "explorer| /: 5 items, selected tmp" 20
+wait-serial "explorer| /: 6 items, selected System" 20
 sleep 200
 shot m9-usb-input-explorer
 

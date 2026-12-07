@@ -16,7 +16,7 @@ use super::icons::{self, Icon};
 use super::painter::{Painter, text_y};
 use super::theme;
 use super::window::Window;
-use crate::apps::Kind;
+use crate::apps::Identity;
 use crate::time;
 
 /// Width of a card when there is room for it.
@@ -67,7 +67,7 @@ impl Spot {
 /// The panel with the windows of a program.
 pub struct Preview {
     /// The program whose windows these are.
-    pub kind: Kind,
+    pub program: Arc<Identity>,
     pub cards: Vec<Card>,
     pub rect: Rect,
     card_width: i32,
@@ -101,7 +101,13 @@ impl Preview {
     /// A preview of the given windows (each with its title and whether it
     /// is minimized), centred above the button at `anchor` as far as
     /// `bounds`, the part of the screen above the taskbar, allows.
-    pub fn new(kind: Kind, windows: Vec<(Arc<Window>, String, bool)>, anchor: Rect, bounds: Rect, pinned: bool) -> Self {
+    pub fn new(
+        program: Arc<Identity>,
+        windows: Vec<(Arc<Window>, String, bool)>,
+        anchor: Rect,
+        bounds: Rect,
+        pinned: bool,
+    ) -> Self {
         let count = windows.len().max(1) as i32;
         let room = bounds.w - 2 * LIFT - 2 * PAD - (count - 1) * GAP;
         let card_width = (room / count).clamp(MIN_CARD_WIDTH, CARD_WIDTH);
@@ -109,7 +115,7 @@ impl Preview {
         let height = 2 * PAD + TITLE_ROW + PICTURE_HEIGHT + PAD;
         let x = (anchor.x + anchor.w / 2 - width / 2).min(bounds.right() - LIFT - width).max(bounds.x + LIFT);
         let mut preview = Self {
-            kind,
+            program,
             cards: windows
                 .into_iter()
                 .map(|(window, title, minimized)| Card {

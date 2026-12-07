@@ -8,17 +8,17 @@ description = "The DuffOS kernel: a single UEFI image that boots itself and runs
 [dependencies]
 # UEFI boot services bindings (GOP, memory map, configuration tables, ExitBootServices).
 uefi = { version = "0.41", default-features = false }
-# Pre-rasterized monospace bitmap font used by the boot console and the desktop.
-noto-sans-mono-bitmap = { version = "0.4", default-features = false, features = ["regular", "bold", "size_16", "unicode-basic-latin"] }
+duffos-abi = { path = "../crates/abi" }
+duffos-exe = { path = "../crates/exe" }
 duffos-kcore = { path = "../crates/kcore" }
 duffos-fs = { path = "../crates/fs" }
-duffos-shell = { path = "../crates/shell" }
-duffos-explorer = { path = "../crates/explorer" }
-duffos-text = { path = "../crates/text" }
+duffos-gfx = { path = "../crates/gfx" }
+duffos-registry = { path = "../crates/registry" }
+duffos-pack = { path = "../crates/pack" }
 
 [features]
-# Test builds only: adds the `crash` command to the command prompt, which
-# brings the kernel down on purpose to show the panic screen.
+# Test builds only: adds the call behind the `crash` command of the Command
+# Prompt, which brings the kernel down on purpose to show the panic screen.
 crash-test = []
 # Test builds only: switches the local APIC to x2APIC mode if the processor
 # has it, the way some firmware hands it over, to run that way of access.

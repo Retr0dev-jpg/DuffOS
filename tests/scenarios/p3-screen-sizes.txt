@@ -1,4 +1,5 @@
-# Phase 3: the size of the screen follows what /System/settings.txt says.
+# Phase 3: the size of the screen follows what the registry's file of the
+# system's branch, /System/Registry/system.txt, says.
 # Written by hand here: a large size, a small one, a size the firmware does
 # not offer, and a line that says nothing. Each time the desktop lays itself
 # out for the screen it gets, and the pointer reaches its corners.
@@ -7,17 +8,19 @@ wait-serial "shell? /> " 120
 wait-log "Started desktop (1280x800, 2 windows)" 20
 line "mkdir /System"
 wait-serial "shell? /> " 20
-line "echo screen size = 1920x1080 > /System/settings.txt"
+line "mkdir /System/Registry"
+wait-serial "shell? /> " 20
+line "echo display/screen size = 1920x1080 > /System/Registry/system.txt"
 wait-serial "shell? /> " 20
 line "reboot"
 wait-serial "Restarting: writing" 60
 
 # 1920x1080.
 wait-serial "is starting" 60
-wait-serial "[  OK  ] Read the screen size chosen in Settings (1920x1080, from /System/settings.txt)" 60
+wait-serial "[  OK  ] Read the screen size chosen in Settings (1920x1080, from /System/Registry/system.txt)" 60
 wait-serial "[  OK  ] Configured GOP framebuffer (1920x1080" 60
 wait-serial "[ INFO ] Screen size 1920x1080: chosen in Settings (the firmware passes on no EDID of the screen)" 60
-wait-serial "[  OK  ] Started settings service (/System/settings.txt, 1 value)" 60
+wait-serial "[  OK  ] Started registry (/System/Registry: 1 branch, 1 value)" 60
 wait-serial "shell? /> " 120
 wait-serial "[  OK  ] Started desktop (1920x1080, 2 windows)" 20
 screen 1920 1080
@@ -33,14 +36,14 @@ sleep 300
 shot p3-screen-1920-menu
 key esc
 wait-serial "desktop| menu closed" 10
-line "echo screen size = 800x600 > /System/settings.txt"
+line "echo display/screen size = 800x600 > /System/Registry/system.txt"
 wait-serial "shell? /> " 20
 line "reboot"
 wait-serial "Restarting: writing" 60
 
 # 800x600.
 wait-serial "is starting" 60
-wait-serial "[  OK  ] Read the screen size chosen in Settings (800x600, from /System/settings.txt)" 60
+wait-serial "[  OK  ] Read the screen size chosen in Settings (800x600, from /System/Registry/system.txt)" 60
 wait-serial "[  OK  ] Configured GOP framebuffer (800x600" 60
 wait-serial "shell? /> " 120
 wait-serial "[  OK  ] Started desktop (800x600, 2 windows)" 20
@@ -54,14 +57,14 @@ sleep 300
 shot p3-screen-800-menu
 key esc
 wait-serial "desktop| menu closed" 10
-line "echo screen size = 1601x900 > /System/settings.txt"
+line "echo display/screen size = 1601x900 > /System/Registry/system.txt"
 wait-serial "shell? /> " 20
 line "reboot"
 wait-serial "Restarting: writing" 60
 
 # A size the firmware does not offer: the system says so and chooses.
 wait-serial "is starting" 60
-wait-serial "[  OK  ] Read the screen size chosen in Settings (1601x900, from /System/settings.txt)" 60
+wait-serial "[  OK  ] Read the screen size chosen in Settings (1601x900, from /System/Registry/system.txt)" 60
 wait-serial "[  OK  ] Configured GOP framebuffer (1280x800" 60
 wait-serial "[ WARN ] Screen size — 1601x900 was chosen in Settings, but the firmware does not offer it" 60
 wait-serial "[ INFO ] Screen size 1280x800: the largest size offered up to 1280x800 (the firmware passes on no EDID of the screen)" 60
@@ -80,7 +83,7 @@ sleep 500
 shot p3-screen-not-offered
 key alt-tab
 wait-serial "desktop| focus 2" 10
-line "echo screen size = huge > /System/settings.txt"
+line "echo display/screen size = huge > /System/Registry/system.txt"
 wait-serial "shell? /> " 20
 line "reboot"
 wait-serial "Restarting: writing" 60
@@ -89,7 +92,8 @@ wait-serial "Restarting: writing" 60
 wait-serial "is starting" 60
 wait-serial "[ INFO ] The settings leave the size of the screen to the system" 60
 wait-serial "[  OK  ] Configured GOP framebuffer (1280x800" 60
-wait-serial "[  OK  ] Started settings service (/System/settings.txt, 0 values; 1 line that says nothing was passed over)" 60
+wait-serial "[  OK  ] Started registry (/System/Registry: 1 branch, 1 value)" 60
+wait-serial "[ WARN ] Settings — system/display/screen size = huge is not a size of the screen; what holds when nothing is set is in use instead" 60
 wait-serial "shell? /> " 120
 wait-serial "[  OK  ] Started desktop (1280x800, 2 windows)" 20
 line "shutdown"
@@ -97,4 +101,4 @@ wait-exit 90
 reject-serial "[FAILED]"
 reject-serial "kernel panic"
 reject-serial "not unmounted cleanly"
-host-file "/System/settings.txt" "screen size = huge"
+host-file "/System/Registry/system.txt" "display/screen size = huge"

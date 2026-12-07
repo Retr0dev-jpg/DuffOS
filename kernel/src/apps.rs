@@ -1,34 +1,48 @@
-//! The program manager: starts the programs, keeps track of them while they
-//! run, and cleans up after them.
+//! The program manager: starts the programs that have a window, keeps track
+//! of them while they run, and cleans up after them.
 //!
-//! A program is a task with a window. Anything can ask for one to be
-//! started: the list of programs on the taskbar, the `notepad` command, the
-//! File Explorer when a text file is opened. A program ends by returning
-//! from its function; the kernel's own task then frees what it used and
-//! takes its window off the screen ([`reap`]). Every start and every end is
-//! written to the log.
+//! Anything can ask for a program to be started: the list of programs on
+//! the taskbar, the `notepad` command, the File Explorer when a file is
+//! opened. A program is a file that runs outside the kernel
+//! ([`crate::user`]); it says in its note that it wants a window, and the
+//! window is made here before the program runs, so that what the user does
+//! to it in the meantime waits for the program. When the program has ended,
+//! however it came to that, the kernel's own task takes its window off the
+//! screen ([`reap`]). Every start and every end is written to the log.
+//!
+//! What a program is called, which picture stands for it and whether it
+//! has one window at most is nothing the kernel knows: the note of the
+//! program's file says so ([`Identity`]). Which programs the Menu lists is
+//! in the registry ([`duffos_registry::programs`]): those of the system,
+//! and every program a key under `system/programs` names. The list is read
+//! at the start and again whenever that branch has changed ([`refresh`]).
 //!
 //! A program can also be ended from outside, which is what the Task Manager
 //! does ([`end_program`]): it is told to end, and if it has not after a few
-//! seconds, its task is taken off the scheduler ([`end_overdue`]).
+//! seconds, it is ended whatever it is doing ([`end_overdue`]). A program
+//! that has stopped taking what happens to its window is not asked first.
 
-use alloc::string::String;
+use alloc::string::{String, ToString};
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::fmt;
 use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
-use crate::drivers::framebuffer::Color;
+use duffos_abi::EXIT_PANIC;
+use duffos_fs::Timestamp;
+use duffos_registry::programs;
+
 use crate::gui::desktop::{self, Command};
 use crate::gui::icons::Icon;
-use crate::gui::terminal::{self, Terminal};
 use crate::gui::theme;
 use crate::gui::window::{CloseAnswer, Window, WindowEvent};
 use crate::klog::{log_fail, log_info, log_ok, log_warn};
+use crate::{fs, registry};
 use crate::sync::Mutex;
-use crate::task::{self, KillError, TaskError, TaskId};
+use crate::task::{self, TaskId};
 use crate::time::{self, Deadline};
-use crate::{explorer, notepad, settings_app, shell, task_manager};
+use crate::user::loader::{self, About};
+use crate::user::{self, Ended, Process, StartError};
 
 /// Windows that can be open at the same time.
 pub const MAX_WINDOWS: usize = 12;
@@ -38,97 +52,128 @@ const STOP_TIMEOUT_MS: u64 = 10_000;
 const ANSWER_TIMEOUT_MS: u64 = 10_000;
 /// How long a program that the user wants ended has for ending by itself.
 pub const END_TIMEOUT_MS: u64 = 3000;
-/// How long the kernel then keeps trying to end it by force, if the program
-/// is in the middle of something that cannot be cut short.
-const FORCE_TIMEOUT_MS: u64 = 10_000;
 /// How often the kernel looks at the programs that are to end.
 pub const END_POLL_MS: u64 = 100;
+/// A program that has left what happened to its window waiting for this
+/// long is taken to have stopped working: it is not asked to end, but
+/// ended.
+pub const NOT_ANSWERING_MS: u64 = 3000;
 /// Size of the command prompt's text grid in a new window.
 pub const PROMPT_COLUMNS: usize = 80;
 pub const PROMPT_ROWS: usize = 25;
 
-/// The programs there are.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Kind {
-    CommandPrompt,
-    FileExplorer,
-    Notepad,
-    Settings,
-    TaskManager,
+/// What the system knows of a program: what the note of its file says
+/// about it. Two of them are the same program if they are the same file.
+#[derive(Debug)]
+pub struct Identity {
+    /// The path of the program's file.
+    file: String,
+    /// What the user sees the program called.
+    title: String,
+    /// What the log calls the program.
+    name: String,
+    /// The picture that stands for the program.
+    icon: Icon,
+    /// That picture as the file names or describes it.
+    icon_text: String,
+    /// The program has one window at most: starting it again brings that
+    /// window to the front.
+    single: bool,
 }
 
-/// All programs, in the order of the list on the taskbar.
-pub const KINDS: [Kind; 5] = [
-    Kind::Notepad,
-    Kind::FileExplorer,
-    Kind::CommandPrompt,
-    Kind::Settings,
-    Kind::TaskManager,
-];
+impl PartialEq for Identity {
+    fn eq(&self, other: &Self) -> bool {
+        self.file.eq_ignore_ascii_case(&other.file)
+    }
+}
 
-impl Kind {
-    /// What the log calls the program.
-    pub fn name(self) -> &'static str {
-        match self {
-            Kind::CommandPrompt => shell::NAME,
-            Kind::FileExplorer => explorer::NAME,
-            Kind::Notepad => notepad::NAME,
-            Kind::Settings => settings_app::NAME,
-            Kind::TaskManager => task_manager::NAME,
+impl Eq for Identity {}
+
+impl Identity {
+    /// The program in the file at `file`, a normalized absolute path, as
+    /// the note of that file describes it.
+    pub fn new(file: &str, about: &About) -> Self {
+        // A program that asks for no picture, or for one that cannot be
+        // shown, has the one of every program.
+        let asked = match about.icon.as_str() {
+            "" => None,
+            text => match Icon::from_description(text) {
+                Ok(icon) => Some((icon, text)),
+                Err(error) => {
+                    log_warn!("{file} — the picture the program asks for cannot be shown: {error}");
+                    None
+                }
+            },
+        };
+        let (icon, icon_text) = asked.unwrap_or((Icon::Program, "program"));
+        Self {
+            file: String::from(file),
+            title: about.name.clone(),
+            name: about.name.to_lowercase(),
+            icon,
+            icon_text: String::from(icon_text),
+            single: about.single,
         }
+    }
+
+    /// One of the programs of the system, as the system knows it without
+    /// its file: for when the file cannot be read.
+    fn of_the_system(own: &programs::OfTheSystem) -> Self {
+        Self {
+            file: String::from(own.file),
+            title: String::from(own.name),
+            name: own.name.to_lowercase(),
+            icon: Icon::from_name(own.icon).unwrap_or(Icon::Program),
+            icon_text: String::from(own.icon),
+            single: own.single,
+        }
+    }
+
+    /// What the file at `path` says about its program, read without
+    /// loading the program.
+    fn read(path: &str) -> Result<Self, StartError> {
+        loader::about_file(path).map(|about| Self::new(path, &about))
     }
 
     /// What the user sees the program called.
-    pub fn title(self) -> &'static str {
-        match self {
-            Kind::CommandPrompt => shell::TITLE,
-            Kind::FileExplorer => explorer::TITLE,
-            Kind::Notepad => notepad::TITLE,
-            Kind::Settings => settings_app::TITLE,
-            Kind::TaskManager => task_manager::TITLE,
-        }
+    pub fn title(&self) -> &str {
+        &self.title
     }
 
     /// The picture that stands for the program.
-    pub fn icon(self) -> Icon {
-        match self {
-            Kind::CommandPrompt => Icon::Terminal,
-            Kind::FileExplorer => Icon::Folder,
-            Kind::Notepad => Icon::Notepad,
-            Kind::Settings => Icon::Gear,
-            Kind::TaskManager => Icon::Activity,
-        }
+    pub fn icon(&self) -> Icon {
+        self.icon
     }
 
-    /// Whether the program has one window at most: starting it again brings
-    /// that window to the front.
-    pub fn single(self) -> bool {
-        matches!(self, Kind::Settings | Kind::TaskManager)
+    /// Whether the program has one window at most.
+    pub fn single(&self) -> bool {
+        self.single
     }
+}
 
-    /// The size of a new window's client area, the smallest size it can be
-    /// given, and its background.
-    fn window(self) -> ((usize, usize), (usize, usize), Color) {
-        match self {
-            Kind::CommandPrompt => (
-                Terminal::client_size(PROMPT_COLUMNS, PROMPT_ROWS),
-                Terminal::client_size(24, 4),
-                terminal::BACKGROUND,
-            ),
-            Kind::FileExplorer => (explorer::SIZE, explorer::MIN_SIZE, theme::SURFACE),
-            Kind::Notepad => (notepad::SIZE, notepad::MIN_SIZE, theme::SURFACE),
-            Kind::Settings => (settings_app::SIZE, settings_app::MIN_SIZE, theme::SURFACE),
-            Kind::TaskManager => (task_manager::SIZE, task_manager::MIN_SIZE, theme::SURFACE),
-        }
-    }
+/// Why a program could not be given a window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WindowError {
+    /// [`MAX_WINDOWS`] windows are open.
+    TooMany,
+    /// No memory for the window.
+    NoMemory,
+    /// The program has one window at most, and that window is open: it was
+    /// brought to the front.
+    AlreadyOpen(u32),
+    /// The system is shutting down.
+    ShuttingDown,
+}
 
-    fn run(self, window: Arc<Window>, argument: Option<String>) {
+impl fmt::Display for WindowError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Kind::CommandPrompt => shell::run(window),
-            Kind::FileExplorer => explorer::run(window, argument),
-            Kind::Notepad => notepad::run(window, argument),
-            Kind::Settings => settings_app::run(window),
-            Kind::TaskManager => task_manager::run(window),
+            WindowError::TooMany => write!(f, "{MAX_WINDOWS} windows are open already; close one first"),
+            WindowError::NoMemory => f.write_str("there is not enough memory for another window"),
+            WindowError::AlreadyOpen(id) => {
+                write!(f, "it is open already; its window (window {id}) was brought to the front")
+            }
+            WindowError::ShuttingDown => f.write_str("the system is shutting down"),
         }
     }
 }
@@ -136,45 +181,79 @@ impl Kind {
 /// Why a program could not be started.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LaunchError {
-    /// [`MAX_WINDOWS`] windows are open.
-    TooManyWindows,
-    /// No memory for the window.
-    NoMemory,
-    /// No task for the program.
-    Task(TaskError),
-    /// The system is shutting down.
-    ShuttingDown,
+    /// Its file could not be started.
+    Program(StartError),
+    /// Its file is a program that asks for no window.
+    NoWindow,
+    /// It was asked for as one of the programs of the system, and is none.
+    NotOfTheSystem,
 }
 
 impl fmt::Display for LaunchError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            LaunchError::TooManyWindows => {
-                write!(f, "{MAX_WINDOWS} windows are open already; close one first")
-            }
-            LaunchError::NoMemory => f.write_str("there is not enough memory for another window"),
-            LaunchError::Task(error) => write!(f, "{error}"),
-            LaunchError::ShuttingDown => f.write_str("the system is shutting down"),
+            LaunchError::Program(error) => write!(f, "{error}"),
+            LaunchError::NoWindow => f.write_str("its file is a program that asks for no window"),
+            LaunchError::NotOfTheSystem => f.write_str("the system has no program of that name"),
         }
     }
 }
 
+/// What runs behind a window.
+enum Runner {
+    /// Nothing yet: the window is there, and the program is being started.
+    Starting,
+    /// The program, in its own address space.
+    Process(Arc<Process>),
+}
+
 /// A running program.
 struct Program {
-    kind: Kind,
-    task: TaskId,
+    /// What its file says about it.
+    identity: Arc<Identity>,
+    runner: Runner,
     window: Arc<Window>,
-    /// Set by the program's task as the last thing it does.
-    ended: Arc<AtomicBool>,
+    /// Where the frame of the window is to be put, if somebody said.
+    at: Option<(i32, i32)>,
     /// The tick at which the program was told to end because the user
     /// wanted it ended, if it was.
     ending: Option<u64>,
 }
 
-/// What the Task Manager shows of a program.
+impl Program {
+    fn has_ended(&self) -> bool {
+        match &self.runner {
+            Runner::Starting => false,
+            Runner::Process(process) => process.ended().is_some(),
+        }
+    }
+
+    fn task(&self) -> Option<TaskId> {
+        match &self.runner {
+            Runner::Starting => None,
+            Runner::Process(process) => process.task(),
+        }
+    }
+
+    /// The number of the program; zero while it is being started.
+    fn number(&self) -> u32 {
+        match &self.runner {
+            Runner::Starting => 0,
+            Runner::Process(process) => process.id(),
+        }
+    }
+}
+
+/// What the Task Manager is told of a program with a window.
 pub struct ProgramInfo {
-    pub kind: Kind,
-    pub task: TaskId,
+    /// The picture that stands for the program.
+    pub icon: Icon,
+    /// The number of the program; zero while it is being started.
+    pub program: u32,
+    /// The memory the program has, in bytes.
+    pub memory_bytes: u64,
+    /// The task of the program, once it runs.
+    pub task: Option<TaskId>,
     /// The number of the program's window.
     pub window: u32,
     /// What the title bar of the window says.
@@ -194,82 +273,277 @@ static CLOSED: AtomicBool = AtomicBool::new(false);
 /// Counts the programs that were started since boot.
 static STARTED: AtomicUsize = AtomicUsize::new(0);
 
+/// A program the Menu lists.
+#[derive(Clone)]
+pub struct Listed {
+    /// The name the registry knows the program by.
+    pub id: String,
+    pub program: Arc<Identity>,
+}
+
+/// The length of a file and when it was last written: what tells that a
+/// file is another one than before though its path is the same.
+type Stamp = Option<(u64, Option<Timestamp>)>;
+
+/// The programs the Menu lists, and what they were made of.
+struct Listing {
+    /// What the registry named when the list was made, each with the
+    /// stamp of its file; nothing before it was made for the first time.
+    named: Option<Vec<(programs::Known, Stamp)>>,
+    programs: Vec<Listed>,
+    /// What the log was last told about values that name no program, so
+    /// that it is told once and not after every change.
+    told: String,
+}
+
+static LISTING: Mutex<Listing> = Mutex::new(
+    "listed-programs",
+    Listing {
+        named: None,
+        programs: Vec::new(),
+        told: String::new(),
+    },
+);
+/// The registry may name other programs than the list has.
+static LIST_STALE: AtomicBool = AtomicBool::new(true);
+
+/// Tells the program manager that the registry's branch of the system has
+/// changed: the kernel's own task reads the list of programs again.
+pub fn registry_changed() {
+    LIST_STALE.store(true, Ordering::Release);
+    task::wake(TaskId::KERNEL);
+}
+
+/// Makes the list of the programs again if the registry may name other
+/// programs than it has: those of the system, and those a key names, each
+/// as the note of its file describes it. For the kernel's own task, which
+/// reads the files.
+pub fn refresh() {
+    if !LIST_STALE.swap(false, Ordering::AcqRel) {
+        return;
+    }
+    let stored = registry::list(programs::BRANCH).unwrap_or_default();
+    let (named, unusable) = programs::list(stored.into_iter().map(|entry| (entry.key, entry.value)));
+    // A program of the system that is only there to open files of one kind
+    // is not in the Menu. The others are held with the stamp of their
+    // files: a newer version that was installed over an older one has the
+    // same path.
+    let named: Vec<(programs::Known, Stamp)> = named
+        .into_iter()
+        .filter(|known| programs::of_the_system(&known.id).is_none_or(|own| own.menu))
+        .map(|known| {
+            let stamp = fs::metadata(&known.file).ok().map(|found| (found.size, found.modified));
+            (known, stamp)
+        })
+        .collect();
+    let unusable = unusable.iter().map(ToString::to_string).collect::<Vec<_>>().join("; ");
+    let first = {
+        let mut listing = LISTING.lock();
+        if listing.told != unusable {
+            if !unusable.is_empty() {
+                log_warn!("Programs — {unusable}; what it names is not in the Menu");
+            }
+            listing.told = unusable;
+        }
+        if listing.named.as_ref() == Some(&named) {
+            return;
+        }
+        listing.named.is_none()
+    };
+    // The files are read with the list let go of: the Menu opens meanwhile.
+    let mut listed = Vec::new();
+    for (known, _) in &named {
+        let program = match (Identity::read(&known.file), programs::of_the_system(&known.id)) {
+            (Ok(identity), _) => identity,
+            // A program of the system is listed whatever became of its
+            // file; starting it says what is wrong with the file.
+            (Err(_), Some(own)) => Identity::of_the_system(own),
+            (Err(error), None) => {
+                log_warn!("Program {} ({}) — {error}; it is not in the Menu", known.id, known.file);
+                continue;
+            }
+        };
+        listed.push(Listed {
+            id: known.id.clone(),
+            program: Arc::new(program),
+        });
+    }
+    if !first {
+        let names: Vec<&str> = listed.iter().map(|listed| listed.program.title()).collect();
+        log_ok!("Changed the programs of the Menu ({})", names.join(", "));
+    }
+    let mut listing = LISTING.lock();
+    listing.named = Some(named);
+    listing.programs = listed;
+}
+
+/// The programs the Menu lists: those of the system in their order, then
+/// the others in the order of their ids.
+pub fn listed() -> Vec<Listed> {
+    LISTING.lock().programs.clone()
+}
+
+/// The program of the system with this id.
+fn own(id: &str) -> Option<Arc<Identity>> {
+    let listed = LISTING.lock().programs.iter().find(|listed| listed.id == id).map(|listed| listed.program.clone());
+    // Before the list was made, and for an id that is none of the list.
+    listed.or_else(|| programs::of_the_system(id).map(|own| Arc::new(Identity::of_the_system(own))))
+}
+
+/// Where a new window is to be, if the program's own wish is not to count.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Place {
+    /// Size of the client area.
+    pub size: Option<(usize, usize)>,
+    /// Top-left corner of the frame.
+    pub at: Option<(i32, i32)>,
+    /// The most the client area may be, where the size is the program's
+    /// own wish: a wish for more is cut down to this.
+    pub room: Option<(usize, usize)>,
+}
+
 /// Starts a program in a new window, which the desktop puts where there is
 /// room. `argument` is what the program is to open: a file for Notepad, a
 /// folder for the File Explorer. Returns the number of the window.
-pub fn launch(kind: Kind, argument: Option<String>) -> Result<u32, LaunchError> {
-    launch_at(kind, argument, None, None)
+pub fn launch(program: &Identity, argument: Option<String>) -> Result<u32, LaunchError> {
+    launch_at(program, argument, Place::default())
 }
 
-/// Starts a program like [`launch`], in a window with a client area of
-/// `size` whose frame has its top-left corner at `at`.
-pub fn launch_at(
-    kind: Kind,
-    argument: Option<String>,
-    size: Option<(usize, usize)>,
-    at: Option<(i32, i32)>,
-) -> Result<u32, LaunchError> {
-    if kind.single() {
-        let open = PROGRAMS.lock().iter().find(|program| program.kind == kind).map(|program| program.window.id());
-        if let Some(id) = open {
-            desktop::post(Command::Raise(id));
-            return Ok(id);
+/// Starts one of the programs of the system, by its id, like [`launch`].
+pub fn launch_own(id: &str, argument: Option<String>) -> Result<u32, LaunchError> {
+    launch_own_at(id, argument, Place::default())
+}
+
+/// Starts one of the programs of the system, by its id, in a window whose
+/// size and place are not left to the program and the desktop.
+pub fn launch_own_at(id: &str, argument: Option<String>, place: Place) -> Result<u32, LaunchError> {
+    match own(id) {
+        Some(program) => launch_at(&program, argument, place),
+        None => {
+            log_fail!("Starting {id} — {}", LaunchError::NotOfTheSystem);
+            Err(LaunchError::NotOfTheSystem)
         }
     }
-    let result = start(kind, argument.clone(), size, at);
-    let about = argument.map(|argument| alloc::format!(", opening {argument}")).unwrap_or_default();
-    match result {
-        Ok(id) => log_ok!("Started {} (window {id}{about})", kind.name()),
-        Err(error) => log_fail!("Starting {} — {error}", kind.name()),
+}
+
+/// Starts a program like [`launch`], in a window whose size and place are
+/// not left to the program and the desktop.
+fn launch_at(program: &Identity, argument: Option<String>, place: Place) -> Result<u32, LaunchError> {
+    if program.single
+        && let Some(id) = open_window_of(program)
+    {
+        desktop::post(Command::Raise(id));
+        return Ok(id);
+    }
+    #[cfg(feature = "test-mirror")]
+    crate::gui::timing::starting(true);
+    let result = start_file(&program.file, argument.as_deref(), place);
+    #[cfg(feature = "test-mirror")]
+    crate::gui::timing::starting(false);
+    if let Err(error) = result {
+        log_fail!("Starting {} — {error}", program.name);
     }
     result
 }
 
-fn start(
-    kind: Kind,
-    argument: Option<String>,
-    size: Option<(usize, usize)>,
-    at: Option<(i32, i32)>,
-) -> Result<u32, LaunchError> {
+/// The window of this program that was opened first, if it runs.
+fn open_window_of(program: &Identity) -> Option<u32> {
+    PROGRAMS
+        .lock()
+        .iter()
+        .find(|running| *running.identity == *program)
+        .map(|running| running.window.id())
+}
+
+fn log_started(name: &str, id: u32, argument: Option<&str>) {
+    match argument {
+        Some(argument) => log_ok!("Started {name} (window {id}, opening {argument})"),
+        None => log_ok!("Started {name} (window {id})"),
+    }
+}
+
+/// Starts the program in a file with a window of its own.
+fn start_file(file: &str, argument: Option<&str>, place: Place) -> Result<u32, LaunchError> {
+    // What the program is to open travels as its one argument.
+    let mut arguments = Vec::new();
+    if let Some(argument) = argument {
+        arguments.extend_from_slice(argument.as_bytes());
+        arguments.push(0);
+    }
+    match user::start_placed(file, &arguments, place) {
+        Ok(Some(id)) => Ok(id),
+        // A program that asks for no window is none of the programs this
+        // is for.
+        Ok(None) => Err(LaunchError::NoWindow),
+        Err(error) => Err(LaunchError::Program(error)),
+    }
+}
+
+/// Makes the window of a program that is about to be started: `program` is
+/// what its file says about it, `size` and `min_size` are what its note
+/// asks for. The program is told about with [`adopt`] once it runs, or the
+/// window is given up with [`forget`].
+pub fn open_window(
+    program: Identity,
+    size: (usize, usize),
+    min_size: (usize, usize),
+    place: Place,
+) -> Result<Arc<Window>, WindowError> {
     if CLOSED.load(Ordering::Acquire) {
-        return Err(LaunchError::ShuttingDown);
+        return Err(WindowError::ShuttingDown);
     }
     let mut programs = PROGRAMS.lock();
-    if programs.len() >= MAX_WINDOWS {
-        return Err(LaunchError::TooManyWindows);
+    if program.single
+        && let Some(open) = programs.iter().find(|running| *running.identity == program)
+    {
+        let id = open.window.id();
+        drop(programs);
+        desktop::post(Command::Raise(id));
+        return Err(WindowError::AlreadyOpen(id));
     }
-    let (default_size, min_size, background) = kind.window();
-    let window = Window::new(
-        kind.title(),
-        kind.icon(),
-        size.unwrap_or(default_size),
-        min_size,
-        background.to_native(),
-    )
-    .ok_or(LaunchError::NoMemory)?;
-    let ended = Arc::new(AtomicBool::new(false));
-    let task = {
-        let (window, ended) = (window.clone(), ended.clone());
-        task::spawn(kind.name(), move || {
-            kind.run(window, argument);
-            // The rest is up to the kernel's task.
-            ended.store(true, Ordering::Release);
-            task::wake(TaskId::KERNEL);
-        })
-        .map_err(LaunchError::Task)?
+    if programs.len() >= MAX_WINDOWS {
+        return Err(WindowError::TooMany);
+    }
+    programs.try_reserve(1).map_err(|_| WindowError::NoMemory)?;
+    let size = match (place.size, place.room) {
+        (Some(size), _) => size,
+        (None, Some(room)) => (size.0.min(room.0).max(min_size.0), size.1.min(room.1).max(min_size.1)),
+        (None, None) => size,
     };
-    let id = window.id();
+    let window =
+        Window::new(&program.title, program.icon, size, min_size, theme::SURFACE.to_native()).ok_or(WindowError::NoMemory)?;
     programs.push(Program {
-        kind,
-        task,
+        identity: Arc::new(program),
+        runner: Runner::Starting,
         window: window.clone(),
-        ended,
+        at: place.at,
         ending: None,
     });
-    drop(programs);
+    Ok(window)
+}
+
+/// Gives up a window that [`open_window`] made: its program did not start.
+pub fn forget(window: &Window) {
+    PROGRAMS.lock().retain(|program| program.window.id() != window.id());
+}
+
+/// The program for which [`open_window`] made `window` runs: puts the
+/// window on the screen. `argument` is what the program was started with,
+/// for the log.
+pub fn adopt(window: &Window, process: Arc<Process>, argument: Option<&str>) {
+    let adopted = {
+        let mut programs = PROGRAMS.lock();
+        programs.iter_mut().find(|program| program.window.id() == window.id()).map(|program| {
+            program.runner = Runner::Process(process);
+            (program.identity.clone(), program.window.clone(), program.at)
+        })
+    };
+    let Some((program, window, at)) = adopted else {
+        return;
+    };
     STARTED.fetch_add(1, Ordering::Relaxed);
-    desktop::post(Command::Add { window, at, kind });
-    Ok(id)
+    log_started(&program.name, window.id(), argument);
+    desktop::post(Command::Add { window, at, program });
 }
 
 /// Number of programs that were started since boot.
@@ -277,10 +551,41 @@ pub fn started() -> usize {
     STARTED.load(Ordering::Relaxed)
 }
 
+/// Waits for a program outside the kernel to be over, `timeout_ms` at
+/// most. For the kernel's own task, which is the one that cleans up after
+/// such programs and does so while it waits.
+fn wait_for_process(process: &Process, timeout_ms: u64) -> bool {
+    let deadline = Deadline::after_ms(timeout_ms);
+    loop {
+        user::reap();
+        if process.is_gone() {
+            return true;
+        }
+        if deadline.expired() {
+            return false;
+        }
+        task::sleep_ms(time::MS_PER_TICK);
+    }
+}
+
 /// Frees what a program used and takes its window off the screen.
 fn clean_up(program: Program, timeout_ms: u64) {
-    let (name, id) = (program.kind.name(), program.window.id());
-    if task::join(program.task, timeout_ms) {
+    let (name, id) = (program.identity.name.as_str(), program.window.id());
+    let over = match &program.runner {
+        Runner::Starting => true,
+        Runner::Process(process) => {
+            // A program that does not end when it is told to is ended all
+            // the same: nothing it does can keep it.
+            if !wait_for_process(process, timeout_ms) {
+                log_warn!("{name} (window {id}) — it did not end within {} seconds of being told to; it is ended now", timeout_ms / 1000);
+                process.kill();
+                wait_for_process(process, timeout_ms)
+            } else {
+                true
+            }
+        }
+    };
+    if over {
         log_ok!("Stopped {name} (window {id})");
     } else {
         log_fail!("Stopping {name} (window {id}) — it is still busy after {} seconds", timeout_ms / 1000);
@@ -294,39 +599,98 @@ pub fn reap() {
     loop {
         let ended = {
             let mut programs = PROGRAMS.lock();
-            let index = programs.iter().position(|program| program.ended.load(Ordering::Acquire));
+            let index = programs.iter().position(Program::has_ended);
             index.map(|index| programs.remove(index))
         };
-        match ended {
-            // The program has returned from its function; its task is over
-            // in a moment.
-            Some(program) => clean_up(program, 1000),
-            None => return,
+        let Some(program) = ended else {
+            return;
+        };
+        // A program that the system had to end leaves no window that could
+        // say so: the desktop does.
+        if let Runner::Process(process) = &program.runner {
+            match process.ended() {
+                Some(Ended::Faulted(reason)) => desktop::notice(&alloc::format!(
+                    "{} was closed by the system, because it did something a program may not do: {reason}.",
+                    program.identity.title
+                )),
+                // The code of a program that gave up: it found a mistake of
+                // its own, or asked for memory and got none.
+                Some(Ended::Exited(EXIT_PANIC)) => desktop::notice(&alloc::format!(
+                    "{} closed itself, because it could not go on. That happens when memory runs out, or when the program has a mistake.",
+                    program.identity.title
+                )),
+                _ => {}
+            }
         }
+        // The program has returned from its function, or left for good;
+        // its task is over in a moment.
+        clean_up(program, 1000);
     }
 }
 
-/// The programs that run, in the order they were started in.
+/// The programs with a window that run, in the order they were started in.
 pub fn programs() -> Vec<ProgramInfo> {
+    let mut running: Vec<(ProgramInfo, Option<Arc<Process>>)> = PROGRAMS
+        .lock()
+        .iter()
+        .map(|program| {
+            let process = match &program.runner {
+                Runner::Starting => None,
+                Runner::Process(process) => Some(process.clone()),
+            };
+            let info = ProgramInfo {
+                icon: program.identity.icon,
+                program: program.number(),
+                memory_bytes: 0,
+                task: program.task(),
+                window: program.window.id(),
+                title: program.window.title(),
+                unsaved: program.window.has_unsaved(),
+                unanswered_ms: program.window.unanswered_ms(),
+                ending: program.ending.is_some(),
+            };
+            (info, process)
+        })
+        .collect();
+    // What a program has is looked up with the list let go of: a program
+    // that is busy with its memory keeps nobody from starting another.
+    for (info, process) in &mut running {
+        if let Some(process) = process {
+            info.memory_bytes = process.memory_bytes();
+        }
+    }
+    running.into_iter().map(|(info, _)| info).collect()
+}
+
+/// The window of the program with this number, if it has one.
+pub fn window_of(program: u32) -> Option<u32> {
     PROGRAMS
         .lock()
         .iter()
-        .map(|program| ProgramInfo {
-            kind: program.kind,
-            task: program.task,
-            window: program.window.id(),
-            title: program.window.title(),
-            unsaved: program.window.has_unsaved(),
-            unanswered_ms: program.window.unanswered_ms(),
-            ending: program.ending.is_some(),
-        })
-        .collect()
+        .find(|running| running.number() == program && program != 0)
+        .map(|running| running.window.id())
+}
+
+/// The picture of the program with this number, if it has a window: as the
+/// note of its file names or describes it.
+pub fn icon_of(program: u32) -> Option<String> {
+    PROGRAMS
+        .lock()
+        .iter()
+        .find(|running| running.number() == program && program != 0)
+        .map(|running| running.identity.icon_text.clone())
+}
+
+/// Whether a program has the window with this number.
+pub fn has_window(id: u32) -> bool {
+    is_running(id)
 }
 
 /// Ends the program of a window because the user wants it ended. The
 /// program is told to end at once, without asking about unsaved work; if it
-/// has not ended after [`END_TIMEOUT_MS`], the kernel's task ends it by
-/// force. Returns `false` if there is no such program.
+/// has not ended after [`END_TIMEOUT_MS`], the kernel's task ends it. A
+/// program that has stopped taking what happens to its window is not told
+/// but ended at once. Returns `false` if there is no such program.
 pub fn end_program(id: u32) -> bool {
     {
         let mut programs = PROGRAMS.lock();
@@ -337,78 +701,54 @@ pub fn end_program(id: u32) -> bool {
             return true;
         }
         program.ending = Some(time::ticks());
-        log_info!(
-            "Ending {} (window {id}) at the request of the user; it has {} seconds to end by itself",
-            program.kind.name(),
-            END_TIMEOUT_MS / 1000
-        );
-        program.window.send(WindowEvent::Close);
+        match &program.runner {
+            Runner::Process(process) if program.window.unanswered_ms() >= NOT_ANSWERING_MS => {
+                log_info!(
+                    "Ending {} (window {id}) at the request of the user; it does not answer, so it is not asked",
+                    program.identity.name
+                );
+                process.kill();
+            }
+            _ => {
+                log_info!(
+                    "Ending {} (window {id}) at the request of the user; it has {} seconds to end by itself",
+                    program.identity.name,
+                    END_TIMEOUT_MS / 1000
+                );
+                program.window.send(WindowEvent::Close);
+            }
+        }
     }
     // The kernel's task keeps an eye on the program from here on.
     task::wake(TaskId::KERNEL);
     true
 }
 
-/// What became of the attempt to end a program by force.
-enum Forced {
-    Done(Program),
-    /// The program cannot be ended; it stays as it is.
-    GaveUp(&'static str, u32),
-}
-
-/// Ends by force the programs that were told to end by [`end_program`] and
-/// have not. For the kernel's own task. Returns whether a program is still
-/// to end, so that the caller looks again after [`END_POLL_MS`].
+/// Ends the programs that were told to end by [`end_program`] and have
+/// not. For the kernel's own task. Returns whether a program is still to
+/// end, so that the caller looks again after [`END_POLL_MS`].
 pub fn end_overdue() -> bool {
-    loop {
-        let forced = {
-            let mut programs = PROGRAMS.lock();
-            let now = time::ticks();
-            let waited = |program: &Program| {
-                program.ending.map(|since| now.saturating_sub(since) * time::MS_PER_TICK)
-            };
-            let overdue = programs.iter().position(|program| {
-                !program.ended.load(Ordering::Acquire) && waited(program).is_some_and(|ms| ms >= END_TIMEOUT_MS)
-            });
-            let Some(index) = overdue else {
-                return programs.iter().any(|program| program.ending.is_some());
-            };
-            match task::kill(programs[index].task) {
-                Ok(()) => Forced::Done(programs.remove(index)),
-                // The program is in the middle of something that others
-                // need to get out of as well. It may be over in a moment.
-                Err(KillError::HoldsLock)
-                    if waited(&programs[index]).is_some_and(|ms| ms < END_TIMEOUT_MS + FORCE_TIMEOUT_MS) =>
-                {
-                    return true;
-                }
-                Err(_) => {
-                    let program = &mut programs[index];
-                    // The user may try again.
-                    program.ending = None;
-                    Forced::GaveUp(program.kind.name(), program.window.id())
-                }
-            }
-        };
-        match forced {
-            Forced::Done(program) => {
-                let (name, id) = (program.kind.name(), program.window.id());
-                // The task is over as far as the scheduler goes; this frees
-                // its stack.
-                task::join(program.task, 1000);
-                // Nobody draws in the window any more.
-                program.window.release_surface();
-                log_warn!(
-                    "Ended {name} (window {id}) by force — it did not end within {} seconds of being told to; the memory it had asked for is not given back",
-                    END_TIMEOUT_MS / 1000
-                );
-                desktop::post(Command::Remove(id));
-            }
-            Forced::GaveUp(name, id) => log_fail!(
-                "Ending {name} (window {id}) — it does not end, and it holds a lock that others need, so it cannot be ended by force; it stays as it is"
-            ),
+    let programs = PROGRAMS.lock();
+    let now = time::ticks();
+    for program in programs.iter().filter(|program| !program.has_ended()) {
+        let overdue = program
+            .ending
+            .is_some_and(|since| now.saturating_sub(since) * time::MS_PER_TICK >= END_TIMEOUT_MS);
+        if let (true, Runner::Process(process)) = (overdue, &program.runner)
+            && !process.is_killed()
+        {
+            // It ends at its next step across the border to the kernel,
+            // whatever it is doing, and `reap` takes its window away.
+            log_warn!(
+                "{} (window {}) — it did not end within {} seconds of being told to; it is ended now",
+                program.identity.name,
+                program.window.id(),
+                END_TIMEOUT_MS / 1000
+            );
+            process.kill();
         }
     }
+    programs.iter().any(|program| program.ending.is_some())
 }
 
 /// Whether the program of a window is still running.
@@ -421,21 +761,23 @@ fn is_running(id: u32) -> bool {
 /// work. Returns `false` if the user chose to go on working instead: the
 /// shutdown is off then.
 pub fn close_unsaved() -> bool {
-    let unsaved: Vec<(Kind, Arc<Window>)> = PROGRAMS
+    let unsaved: Vec<(Arc<Identity>, Arc<Window>)> = PROGRAMS
         .lock()
         .iter()
         .filter(|program| program.window.has_unsaved())
-        .map(|program| (program.kind, program.window.clone()))
+        .map(|program| (program.identity.clone(), program.window.clone()))
         .collect();
-    for (kind, window) in unsaved {
-        let (name, id) = (kind.name(), window.id());
-        log_info!("{} (window {id}) holds unsaved work; asking the user what to do with it", kind.title());
+    for (program, window) in unsaved {
+        let (name, title) = (program.name.as_str(), program.title.as_str());
+        let id = window.id();
+        log_info!("{title} (window {id}) holds unsaved work; asking the user what to do with it");
         desktop::post(Command::Raise(id));
         window.close_reset();
         window.request_close();
         let deadline = Deadline::after_ms(ANSWER_TIMEOUT_MS);
         loop {
             reap();
+            user::reap();
             if !is_running(id) {
                 break;
             }
@@ -449,8 +791,7 @@ pub fn close_unsaved() -> bool {
                 CloseAnswer::Prompting => {}
                 CloseAnswer::Pending if deadline.expired() => {
                     log_warn!(
-                        "{} (window {id}) — it did not react within {} seconds; its unsaved work is lost",
-                        kind.title(),
+                        "{title} (window {id}) — it did not react within {} seconds; its unsaved work is lost",
                         ANSWER_TIMEOUT_MS / 1000
                     );
                     break;

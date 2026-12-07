@@ -35,36 +35,15 @@ pub fn set_text(text: &str) -> bool {
     true
 }
 
-/// The text on the clipboard, if it holds text.
-pub fn text() -> Option<String> {
-    match &*CONTENT.lock() {
-        Content::Text(text) => Some(text.clone()),
-        _ => None,
-    }
-}
-
-/// Whether the clipboard holds text.
-pub fn has_text() -> bool {
-    matches!(&*CONTENT.lock(), Content::Text(text) if !text.is_empty())
-}
-
 /// Puts files and folders on the clipboard.
 pub fn set_files(paths: Vec<String>, cut: bool) {
     test_line!("clipboard", "{} {}", if cut { "cut" } else { "copied" }, paths.join(" "));
     *CONTENT.lock() = Content::Files { paths, cut };
 }
 
-/// The files and folders on the clipboard, and whether they were cut.
-pub fn files() -> Option<(Vec<String>, bool)> {
-    match &*CONTENT.lock() {
-        Content::Files { paths, cut } => Some((paths.clone(), *cut)),
-        _ => None,
-    }
-}
-
-/// Whether the clipboard holds files or folders.
-pub fn has_files() -> bool {
-    matches!(&*CONTENT.lock(), Content::Files { paths, .. } if !paths.is_empty())
+/// What the clipboard holds.
+pub fn content() -> Content {
+    CONTENT.lock().clone()
 }
 
 /// Empties the clipboard and returns what it held.

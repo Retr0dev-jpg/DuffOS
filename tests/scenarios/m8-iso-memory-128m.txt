@@ -8,7 +8,7 @@ option memory 128
 wait-serial "shell? /> " 120
 wait-log "explorer| /Home: 2 items" 20
 expect-serial "[  OK  ] Loaded live image from the boot volume (\\DUFFOS\\LIVE.IMG, 42.0 MiB in 42 pieces of 1024 KiB)"
-expect-serial "[  OK  ] Mounted FAT32 volume \"DUFFOS\" as / (disk 0, partition 1; 39.3 MiB total, 39.2 MiB free, 512-byte clusters)"
+expect-serial "[  OK  ] Mounted FAT32 volume \"DUFFOS\" as / (disk 0, partition 1; 39.3 MiB total, 37.3 MiB free, 512-byte clusters)"
 line "cat samples/numbers.txt samples/numbers.txt > tmp/two.txt"
 wait-serial "shell? /> " 60
 line "ls tmp"

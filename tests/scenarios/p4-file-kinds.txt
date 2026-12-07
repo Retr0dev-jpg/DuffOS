@@ -1,0 +1,156 @@
+# Phase 4, milestone 4: the kinds of files. The File Explorer asks the
+# system which program opens a file: Notepad for text unless the registry
+# names another one, the program the user chooses under "Open with", which
+# is the one from then on if the box is ticked. A file of a kind nobody
+# has a program for, and one without an ending, are offered "Open with".
+option features test-mirror
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 2 items" 10
+wait-log "Started desktop (" 20
+
+# The system knows Peek once the registry names its file.
+line "reg set system/programs/peek = /samples/peek.app"
+wait-log "[  OK  ] Changed the programs of the Menu (Notepad, File Explorer, Command Prompt, Settings, Task Manager, Peek)" 10
+wait-serial "shell? /> " 10
+line "echo some words > /Home/notes.txt"
+wait-serial "shell? /> " 10
+line "echo more words > /Home/data.xyz"
+wait-serial "shell? /> " 10
+line "echo no ending > /Home/plain"
+wait-serial "shell? /> " 10
+wait-log "explorer| shows: Documents, Pictures, data.xyz, notes.txt, plain" 10
+
+# The File Explorer. Typing finds the file, Enter goes to the list.
+mouse-to 425 357
+mouse-click
+wait-serial "desktop| focus 1" 10
+sleep 500
+type "notes"
+key ret
+wait-serial "explorer| kind of notes.txt: Text file, picture text-file" 10
+
+# The registry says nothing about text files: they go to Notepad.
+key ret
+wait-serial "explorer| opened /Home/notes.txt with /System/Apps/notepad.app" 10
+wait-log "notepad| opened /Home/notes.txt" 10
+wait-log "Started notepad (window 3, opening /Home/notes.txt)" 10
+sleep 500
+key alt-f4
+wait-serial "desktop| focus 1" 10
+
+# The registry names another program for them: the next one opens there.
+mouse-to 1100 600
+mouse-click
+wait-serial "desktop| focus 2" 10
+line "reg set types/txt/program = peek"
+wait-log "[  OK  ] Changed registry (types/txt/program = peek; saved to /System/Registry/types.txt)" 10
+wait-serial "shell? /> " 10
+mouse-to 425 357
+mouse-click
+wait-serial "desktop| focus 1" 10
+sleep 500
+key home
+wait-serial "selected notes.txt" 10
+key ret
+wait-serial "explorer| opened /Home/notes.txt with /samples/peek.app" 10
+wait-log "peek| shows /Home/notes.txt as text: 1 lines" 10
+wait-log "Started peek (window 4, opening /Home/notes.txt)" 10
+sleep 500
+shot p4-kinds-01-peek
+key esc
+wait-serial "desktop| focus 1" 10
+
+# "Open with" in the menu of the file lists the programs that open such
+# files, with the usual one selected. Another one, and the box: from now
+# on text files go there.
+sleep 500
+mouse-to 325 142
+mouse-right-click
+wait-serial ": Open | Open with... | Cut | Copy | Rename... | Delete... | Properties" 10
+key down
+key down
+key ret
+wait-serial "chooser| Open with: Choose the program to open notes.txt with. [Notepad | Peek] ( ) Always open .txt files with this program" 10
+sleep 300
+shot p4-kinds-02-open-with
+key up
+key tab
+key spc
+sleep 300
+shot p4-kinds-03-always
+key ret
+wait-serial "chooser| chose Notepad, box ticked" 10
+wait-log "explorer| types/txt/program = notepad" 10
+wait-log "Started notepad (window 5, opening /Home/notes.txt)" 10
+sleep 500
+key alt-f4
+wait-serial "desktop| focus 1" 10
+sleep 300
+key ret
+wait-serial "explorer| opened /Home/notes.txt with /System/Apps/notepad.app" 10
+wait-log "Started notepad (window 6, opening /Home/notes.txt)" 10
+sleep 500
+key alt-f4
+wait-serial "desktop| focus 1" 10
+
+# Properties name the kind and the program.
+key alt-ret
+wait-serial "dialog| Properties: Name: notes.txt Kind: Text file Opens with: Notepad Location: Computer > Home Size: 1 KB (11 bytes)" 10
+key ret
+wait-serial "dialog| answer: OK" 10
+
+# A kind nobody has a program for: the window asks. What is chosen opens
+# the file this once.
+key esc
+wait-serial "explorer| /Home: 5 items" 10
+type "data"
+key ret
+wait-serial "explorer| kind of data.xyz: XYZ file, picture file" 10
+key ret
+wait-serial "chooser| Open with: No program is set for files like data.xyz (XYZ file). Choose the program to open it with. [Notepad | Peek] ( ) Always open .xyz files with this program" 10
+sleep 300
+shot p4-kinds-04-unknown
+key down
+key ret
+wait-serial "chooser| chose Peek" 10
+wait-log "peek| shows /Home/data.xyz as text: 1 lines" 10
+wait-log "Started peek (window 7, opening /Home/data.xyz)" 10
+sleep 500
+key esc
+wait-serial "desktop| focus 1" 10
+sleep 300
+# Nothing was kept, so the window asks again; Escape leaves the file alone.
+key ret
+wait-serial "chooser| Open with: No program is set for files like data.xyz" 10
+key esc
+wait-serial "chooser| chose nothing" 10
+
+# A name without an ending is no kind that could be given a program: the
+# window asks, and has no box to tick.
+key esc
+wait-serial "explorer| /Home: 5 items" 10
+type "plain"
+key ret
+wait-serial "explorer| kind of plain: File, picture file" 10
+key ret
+wait-serial "chooser| Open with: No program is set for files like plain (File). Choose the program to open it with. [Notepad | Peek]" 10
+key ret
+wait-serial "chooser| chose Notepad" 10
+wait-log "notepad| opened /Home/plain" 10
+sleep 500
+key alt-f4
+wait-serial "desktop| focus 1" 10
+
+# What the registry holds now.
+mouse-to 1100 600
+mouse-click
+wait-serial "desktop| focus 2" 10
+line "reg types"
+wait-serial "shell| types/txt/program = notepad" 10
+wait-serial "shell? /> " 10
+line "shutdown"
+wait-exit 60
+reject-serial "Always open . files"
+reject-serial "types/xyz"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

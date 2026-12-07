@@ -1,0 +1,433 @@
+//! The address space of a program.
+//!
+//! An [`AddressSpace`] owns the page tables that map the part of one program
+//! ([`paging::USER_BASE`] to [`paging::USER_END`]) and every frame mapped
+//! there. Its top-level table also holds the kernel's entries, which
+//! `paging` keeps up to date, so the kernel runs the same in every address
+//! space.
+//!
+//! The kernel never reads or writes memory through the addresses of a
+//! program. When a system call passes a pointer, the kernel looks the
+//! address up in the program's tables ([`AddressSpace::frame`]), which says
+//! whether the program itself may read or write there, and then reaches the
+//! frame through its own map of physical memory ([`AddressSpace::read`],
+//! [`AddressSpace::write`]). A pointer that is wrong is an error for the
+//! program, never a page fault in the kernel.
+//!
+//! An address space is used by one task at a time: by the task that starts
+//! the program until the program runs, then by the program's own task in
+//! its system calls, and at last by the task that cleans up after it.
+
+use core::sync::atomic::{AtomicUsize, Ordering};
+
+use super::memmap::PAGE_SIZE;
+use super::paging::{
+    self, ENTRY_ADDRESS, ENTRY_LARGE, ENTRY_NO_EXECUTE, ENTRY_PRESENT, ENTRY_USER, ENTRY_WRITABLE, MapError,
+    USER_BASE, USER_END, USER_ENTRIES, table_index,
+};
+use super::phys;
+use crate::arch::cpu;
+
+/// Frames that programs leave free whatever they ask for, so that the
+/// kernel can still grow its heap and its tables. Set by [`init`].
+static RESERVED_FRAMES: AtomicUsize = AtomicUsize::new(usize::MAX);
+
+/// The least that is kept back for the kernel: 4 MiB.
+const MIN_RESERVED_FRAMES: usize = 1024;
+
+/// Decides how much memory stays out of the reach of programs: a sixteenth
+/// of all that is managed, and at least [`MIN_RESERVED_FRAMES`]. Returns
+/// the number of frames.
+pub fn init() -> usize {
+    let (_, tracked) = phys::frame_counts();
+    let reserved = (tracked / 16).max(MIN_RESERVED_FRAMES);
+    RESERVED_FRAMES.store(reserved, Ordering::Release);
+    reserved
+}
+
+/// A frame for a program, unless that would eat into what is kept back for
+/// the kernel.
+fn alloc_user_frame() -> Option<u64> {
+    let (free, _) = phys::frame_counts();
+    if free <= RESERVED_FRAMES.load(Ordering::Acquire) {
+        return None;
+    }
+    phys::alloc_zeroed_frame()
+}
+
+/// What a program may do with a page.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Access {
+    pub writable: bool,
+    pub executable: bool,
+}
+
+impl Access {
+    /// Code: read and run.
+    pub const CODE: Self = Self { writable: false, executable: true };
+    /// Constants: read.
+    pub const READ_ONLY: Self = Self { writable: false, executable: false };
+    /// Data: read and write.
+    pub const DATA: Self = Self { writable: true, executable: false };
+}
+
+/// Why a page could not be mapped for a program.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UserMapError {
+    /// There is no frame left that programs may have.
+    OutOfMemory,
+    /// The program has as many pages as it may have.
+    Limit,
+    /// The address is not in the part of a program, or not at the start of
+    /// a page.
+    BadAddress,
+    /// There is a page at the address already.
+    AlreadyMapped,
+    /// Address spaces cannot be made (yet, or too many exist).
+    Tables(MapError),
+}
+
+impl core::fmt::Display for UserMapError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            UserMapError::OutOfMemory => f.write_str("there is not enough memory"),
+            UserMapError::Limit => f.write_str("it would have more memory than a program may have"),
+            UserMapError::BadAddress => f.write_str("the address is not one a program can have"),
+            UserMapError::AlreadyMapped => f.write_str("two of its pages would be at the same address"),
+            UserMapError::Tables(error) => write!(f, "no address space can be made for it ({error})"),
+        }
+    }
+}
+
+/// The page tables and the memory of one program.
+pub struct AddressSpace {
+    /// Physical address of the top-level table.
+    root: u64,
+    /// The table whose entries [`USER_ENTRIES`] are the program's: the
+    /// top-level table with four levels, the one below its first entry with
+    /// five.
+    low: u64,
+    /// Whether the CPU supports the no-execute bit.
+    no_execute: bool,
+    /// Frames that hold page tables, the ones above included.
+    table_frames: usize,
+    /// Pages mapped for the program.
+    pages: usize,
+    /// The most pages the program may have.
+    limit_pages: usize,
+}
+
+// SAFETY: the address space owns its frames; the raw addresses in it are
+// not tied to a task.
+unsafe impl Send for AddressSpace {}
+
+impl AddressSpace {
+    /// An address space with nothing in the part of the program, which may
+    /// hold up to `limit_pages` pages.
+    pub fn new(limit_pages: usize) -> Result<Self, UserMapError> {
+        let layout = paging::user_layout().map_err(UserMapError::Tables)?;
+        let root = alloc_user_frame().ok_or(UserMapError::OutOfMemory)?;
+        let low = if layout.levels == 5 {
+            match alloc_user_frame() {
+                Some(low) => low,
+                None => {
+                    phys::free_frames(root, 1);
+                    return Err(UserMapError::OutOfMemory);
+                }
+            }
+        } else {
+            root
+        };
+        if let Err(error) = paging::adopt_user_root(root, low) {
+            phys::free_frames(root, 1);
+            if low != root {
+                phys::free_frames(low, 1);
+            }
+            return Err(UserMapError::Tables(error));
+        }
+        Ok(Self {
+            root,
+            low,
+            no_execute: layout.no_execute,
+            table_frames: if low == root { 1 } else { 2 },
+            pages: 0,
+            limit_pages,
+        })
+    }
+
+    /// Physical address of the top-level table, for CR3.
+    pub fn root(&self) -> u64 {
+        self.root
+    }
+
+    /// Pages mapped for the program.
+    pub fn pages(&self) -> usize {
+        self.pages
+    }
+
+    /// The most pages the program may have.
+    pub fn limit_pages(&self) -> usize {
+        self.limit_pages
+    }
+
+    /// All frames the address space holds: the pages and the tables.
+    pub fn frames(&self) -> usize {
+        self.pages + self.table_frames
+    }
+
+    fn is_active(&self) -> bool {
+        cpu::read_cr3() & ENTRY_ADDRESS == self.root
+    }
+
+    /// Whether `address` is the start of a page in the part of a program.
+    fn is_user_page(address: u64) -> bool {
+        (USER_BASE..USER_END).contains(&address) && address.is_multiple_of(PAGE_SIZE)
+    }
+
+    /// The entry that maps the page at `address`, which must be in the part
+    /// of a program. Tables that are missing on the way are made if `create`
+    /// says so; without it, `None` means that there is no page.
+    fn leaf(&mut self, address: u64, create: bool) -> Result<Option<*mut u64>, UserMapError> {
+        let mut table = self.low;
+        for level in (2..=4).rev() {
+            // SAFETY: `table` is a page table frame of this address space,
+            // reached through the map of physical memory; the index is
+            // below 512, and at the first step it is one of the program's
+            // own entries, because the address is in the program's part.
+            let entry = unsafe { &mut *(table as *mut u64).add(table_index(address, level)) };
+            if *entry & ENTRY_PRESENT == 0 {
+                if !create {
+                    return Ok(None);
+                }
+                let frame = alloc_user_frame().ok_or(UserMapError::OutOfMemory)?;
+                self.table_frames += 1;
+                // The leaf decides about writing and running; the levels
+                // above only have to let ring 3 through.
+                *entry = frame | ENTRY_PRESENT | ENTRY_WRITABLE | ENTRY_USER;
+            }
+            table = *entry & ENTRY_ADDRESS;
+        }
+        // SAFETY: as above.
+        Ok(Some(unsafe { (table as *mut u64).add(table_index(address, 1)) }))
+    }
+
+    /// Maps a new page, filled with zeros, at `address`. Returns the
+    /// physical address of its frame, through which the kernel can fill it.
+    pub fn map(&mut self, address: u64, access: Access) -> Result<u64, UserMapError> {
+        if !Self::is_user_page(address) {
+            return Err(UserMapError::BadAddress);
+        }
+        if self.pages >= self.limit_pages {
+            return Err(UserMapError::Limit);
+        }
+        let Some(entry) = self.leaf(address, true)? else {
+            return Err(UserMapError::OutOfMemory);
+        };
+        // SAFETY: `entry` points into a page table of this address space.
+        if unsafe { entry.read() } & ENTRY_PRESENT != 0 {
+            return Err(UserMapError::AlreadyMapped);
+        }
+        let frame = alloc_user_frame().ok_or(UserMapError::OutOfMemory)?;
+        let mut bits = ENTRY_PRESENT | ENTRY_USER;
+        if access.writable {
+            bits |= ENTRY_WRITABLE;
+        }
+        if !access.executable && self.no_execute {
+            bits |= ENTRY_NO_EXECUTE;
+        }
+        // SAFETY: as above. The page was not mapped before, so the CPU
+        // remembers nothing about it that would have to be forgotten.
+        unsafe { entry.write(frame | bits) };
+        self.pages += 1;
+        Ok(frame)
+    }
+
+    /// Maps `count` new pages from `address` on. On failure nothing stays
+    /// mapped.
+    pub fn map_range(&mut self, address: u64, count: usize, access: Access) -> Result<(), UserMapError> {
+        for index in 0..count {
+            let page = (index as u64)
+                .checked_mul(PAGE_SIZE)
+                .and_then(|offset| address.checked_add(offset))
+                .ok_or(UserMapError::BadAddress);
+            if let Err(error) = page.and_then(|page| self.map(page, access)) {
+                self.unmap_range(address, index);
+                return Err(error);
+            }
+        }
+        Ok(())
+    }
+
+    /// Takes the page at `address` away and frees its frame. Returns whether
+    /// there was one.
+    pub fn unmap(&mut self, address: u64) -> bool {
+        if !Self::is_user_page(address) {
+            return false;
+        }
+        let Ok(Some(entry)) = self.leaf(address, false) else {
+            return false;
+        };
+        // SAFETY: `entry` points into a page table of this address space.
+        let value = unsafe { entry.read() };
+        if value & ENTRY_PRESENT == 0 {
+            return false;
+        }
+        // SAFETY: as above.
+        unsafe { entry.write(0) };
+        if self.is_active() {
+            cpu::invalidate_page(address);
+        }
+        phys::free_frames(value & ENTRY_ADDRESS, 1);
+        self.pages -= 1;
+        true
+    }
+
+    /// Takes away the pages that are mapped among the `count` pages from
+    /// `address` on. Returns how many there were.
+    pub fn unmap_range(&mut self, address: u64, count: usize) -> usize {
+        (0..count as u64)
+            .filter(|index| self.unmap(address.wrapping_add(index * PAGE_SIZE)))
+            .count()
+    }
+
+    /// Looks `address` up the way the CPU would for code in ring 3: returns
+    /// the physical address behind it if the program may read there, and, if
+    /// `write` is set, write there as well.
+    pub fn frame(&self, address: u64, write: bool) -> Option<u64> {
+        if !(USER_BASE..USER_END).contains(&address) {
+            return None;
+        }
+        let mut table = self.low;
+        for level in (1..=4).rev() {
+            // SAFETY: `table` is a page table frame of this address space;
+            // the index is below 512.
+            let entry = unsafe { (table as *const u64).add(table_index(address, level)).read() };
+            // Every level has to be there and has to let ring 3 through.
+            // The part of a program holds no large pages.
+            if entry & ENTRY_PRESENT == 0 || entry & ENTRY_USER == 0 || (level > 1 && entry & ENTRY_LARGE != 0) {
+                return None;
+            }
+            if level == 1 {
+                if write && entry & ENTRY_WRITABLE == 0 {
+                    return None;
+                }
+                return Some((entry & ENTRY_ADDRESS) | (address & (PAGE_SIZE - 1)));
+            }
+            table = entry & ENTRY_ADDRESS;
+        }
+        None
+    }
+
+    /// Goes through `[address, address + length)` page by page and hands
+    /// `visit` the physical address and the length of each piece. Returns
+    /// `false`, having visited what came before, at the first byte the
+    /// program may not use that way.
+    fn pieces(&self, address: u64, length: usize, write: bool, mut visit: impl FnMut(u64, usize)) -> bool {
+        let Some(end) = address.checked_add(length as u64) else {
+            return false;
+        };
+        let mut at = address;
+        while at < end {
+            let Some(physical) = self.frame(at, write) else {
+                return false;
+            };
+            let in_page = (PAGE_SIZE - (at & (PAGE_SIZE - 1))).min(end - at);
+            visit(physical, in_page as usize);
+            at += in_page;
+        }
+        true
+    }
+
+    /// Whether the program may read (or, with `write`, read and write) all
+    /// of `[address, address + length)`.
+    pub fn is_accessible(&self, address: u64, length: usize, write: bool) -> bool {
+        self.pieces(address, length, write, |_, _| {})
+    }
+
+    /// Copies memory of the program into `buffer`. Returns `false`, with the
+    /// buffer partly filled, if the program may not read all of it.
+    pub fn read(&self, address: u64, buffer: &mut [u8]) -> bool {
+        let mut done = 0;
+        let length = buffer.len();
+        self.pieces(address, length, false, |physical, piece| {
+            // SAFETY: `physical` is inside a frame that is mapped for the
+            // program and that all of RAM's own map reaches; the piece ends
+            // at the end of that frame at the latest, and `buffer` has room
+            // for it, since the pieces add up to its length.
+            unsafe { core::ptr::copy_nonoverlapping(physical as *const u8, buffer.as_mut_ptr().add(done), piece) };
+            done += piece;
+        })
+    }
+
+    /// Copies `data` into memory of the program. Returns `false`, with part
+    /// of it written, if the program may not write to all of it.
+    pub fn write(&self, address: u64, data: &[u8]) -> bool {
+        // What the program may write, the kernel writes for it.
+        self.store(address, data, true)
+    }
+
+    /// Copies `data` into memory of the program, whether the program itself
+    /// may write there or not. For the loader, which fills pages that are
+    /// read-only for the program.
+    pub fn fill(&self, address: u64, data: &[u8]) -> bool {
+        self.store(address, data, false)
+    }
+
+    fn store(&self, address: u64, data: &[u8], as_program: bool) -> bool {
+        let mut done = 0;
+        self.pieces(address, data.len(), as_program, |physical, piece| {
+            // SAFETY: as in `read`, in the other direction. Nothing else
+            // runs in this address space while one task works with it.
+            unsafe { core::ptr::copy_nonoverlapping(data.as_ptr().add(done), physical as *mut u8, piece) };
+            done += piece;
+        })
+    }
+
+    /// Frees the table at `table` on `level` and everything below it.
+    /// Returns the number of frames freed.
+    fn free_table(table: u64, level: u8) -> usize {
+        let mut freed = 0;
+        for index in 0..512 {
+            // SAFETY: `table` is a page table frame that this address space
+            // owns and that is about to be freed.
+            let entry = unsafe { (table as *const u64).add(index).read() };
+            if entry & ENTRY_PRESENT == 0 {
+                continue;
+            }
+            if level == 1 {
+                phys::free_frames(entry & ENTRY_ADDRESS, 1);
+                freed += 1;
+            } else {
+                freed += Self::free_table(entry & ENTRY_ADDRESS, level - 1);
+            }
+        }
+        phys::free_frames(table, 1);
+        freed + 1
+    }
+}
+
+impl Drop for AddressSpace {
+    fn drop(&mut self) {
+        // The CPU must not be using the tables that are about to go. The
+        // task that cleans up after a program is never the program's own.
+        assert!(!self.is_active(), "an address space was dropped while it was in use");
+        paging::release_user_root(self.root);
+        let mut freed = 0;
+        for index in USER_ENTRIES {
+            // SAFETY: `low` is a page table frame of this address space.
+            let entry = unsafe { (self.low as *const u64).add(index).read() };
+            if entry & ENTRY_PRESENT != 0 {
+                freed += Self::free_table(entry & ENTRY_ADDRESS, 3);
+            }
+        }
+        // The kernel's entries in the two tables at the top lead to tables
+        // of the kernel, which stay.
+        if self.low != self.root {
+            phys::free_frames(self.low, 1);
+            freed += 1;
+        }
+        phys::free_frames(self.root, 1);
+        freed += 1;
+        debug_assert_eq!(freed, self.frames());
+    }
+}

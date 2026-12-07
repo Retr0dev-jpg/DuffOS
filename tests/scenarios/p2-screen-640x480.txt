@@ -29,7 +29,7 @@ shot p2-640x480-rename
 key esc
 wait-serial "dialog| answer: Cancel" 10
 key alt-ret
-wait-serial "dialog| Properties: Name: Shopping list.txt Kind: Text file Location: Computer > Home > Documents" 10
+wait-serial "dialog| Properties: Name: Shopping list.txt Kind: Text file Opens with: Notepad Location: Computer > Home > Documents" 10
 sleep 300
 shot p2-640x480-properties
 key ret

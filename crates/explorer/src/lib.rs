@@ -3,7 +3,7 @@
 //! * [`Explorer`] holds the folder that is shown: its entries in the order
 //!   the user asked for, the ones that match the search, which one is
 //!   selected, how far the list is scrolled, and the way back.
-//! * [`words`] says sizes, dates and kinds of files the way people do.
+//! * [`words`] says sizes and dates the way people do.
 //! * [`names`] finds names for new things and checks the ones that are typed.
 //! * [`ops`] copies, moves and removes files and whole folders.
 //!
@@ -22,6 +22,7 @@ pub mod words;
 #[cfg(test)]
 mod tests;
 
+use alloc::boxed::Box;
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -120,8 +121,21 @@ pub fn title_of(folder: &str) -> &str {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Column {
     Name,
+    /// What kind of thing an entry is, in the words of [`Namer`].
+    Kind,
     Size,
     Modified,
+}
+
+/// Says what kind of thing an entry is: "Folder", "Text file". The
+/// explorer itself does not know: the kinds of files are the system's to
+/// name, and whoever shows the list tells it with [`Explorer::set_kinds`].
+pub type Namer = Box<dyn Fn(&Metadata) -> String>;
+
+/// The kinds as they are named until somebody says more: a folder is one,
+/// a file another.
+fn plain_kind(entry: &Metadata) -> String {
+    String::from(if entry.is_dir { "Folder" } else { "File" })
 }
 
 /// The order of the list. Folders always come before files.
@@ -149,6 +163,8 @@ pub struct Explorer {
     shown: Vec<Metadata>,
     search: String,
     sorting: Sorting,
+    /// What the kinds of the entries are called.
+    kinds: Namer,
     selected: Option<usize>,
     /// The first entry that is in view.
     top: usize,
@@ -171,6 +187,7 @@ impl Explorer {
                 column: Column::Name,
                 ascending: true,
             },
+            kinds: Box::new(plain_kind),
             selected: None,
             top: 0,
             rows: rows.max(1),
@@ -262,7 +279,8 @@ impl Explorer {
 
     fn compare(&self, a: &Metadata, b: &Metadata) -> Ordering {
         let order = match self.sorting.column {
-            Column::Name => Ordering::Equal,
+            // The kinds were put in order before: see `arrange`.
+            Column::Name | Column::Kind => Ordering::Equal,
             Column::Size => a.size.cmp(&b.size),
             Column::Modified => a.modified.cmp(&b.modified),
         }
@@ -276,7 +294,18 @@ impl Explorer {
     /// called `keep` stays selected, if it is still shown.
     fn arrange(&mut self, keep: Option<&str>) {
         let mut all = core::mem::take(&mut self.all);
-        all.sort_by(|a, b| self.compare(a, b));
+        if self.sorting.column == Column::Kind {
+            // Each kind is asked for once, not at every comparison.
+            let mut named: Vec<(String, Metadata)> = all.into_iter().map(|entry| ((self.kinds)(&entry), entry)).collect();
+            named.sort_by(|(kind_a, a), (kind_b, b)| {
+                let order = by_name(kind_a, kind_b).then_with(|| by_name(&a.name, &b.name));
+                let order = if self.sorting.ascending { order } else { order.reverse() };
+                b.is_dir.cmp(&a.is_dir).then(order)
+            });
+            all = named.into_iter().map(|(_, entry)| entry).collect();
+        } else {
+            all.sort_by(|a, b| self.compare(a, b));
+        }
         self.all = all;
         let wanted: String = self.search.chars().flat_map(char::to_lowercase).collect();
         self.shown = self
@@ -403,6 +432,22 @@ impl Explorer {
         let keep = self.selected_entry().map(|entry| entry.name.clone());
         self.sorting = sorting;
         self.arrange(keep.as_deref());
+    }
+
+    /// Tells the explorer what the kinds of its entries are called, for
+    /// the order by [`Column::Kind`].
+    pub fn set_kinds(&mut self, kinds: Namer) {
+        self.kinds = kinds;
+        self.kinds_changed();
+    }
+
+    /// The kinds may be called something else now: a list that is ordered
+    /// by them is put in order again.
+    pub fn kinds_changed(&mut self) {
+        if self.sorting.column == Column::Kind {
+            let keep = self.selected_entry().map(|entry| entry.name.clone());
+            self.arrange(keep.as_deref());
+        }
     }
 
     // --- Selection and view -------------------------------------------------

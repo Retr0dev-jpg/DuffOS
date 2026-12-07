@@ -13,8 +13,10 @@ A window that holds work you have not saved asks before it closes.
 
 The taskbar
 
-  Menu                    Notepad, File Explorer, Command Prompt,
-                          Settings, Task Manager, Restart, Shut down
+  Menu                    Notepad, File Explorer, Command Prompt and
+                          the programs that were installed (see
+                          programs.txt); Settings, Task Manager;
+                          Restart, Shut down
   a button per program    click it to bring the window to the front;
                           click the button of the window in front to put
                           the window away
@@ -35,7 +37,14 @@ Settings
   Desktop                 the icons, on or off; the colour of the desktop
   Taskbar                 one button per program, or one per window; the
                           date beside the clock
+  Apps                    the programs that were installed, and
+                          "Uninstall" to take one off the system (see
+                          programs.txt)
   About                   the system and the computer it runs on
+
+  What is set here is kept in the registry, under "system/"; the command
+  "reg" of the Command Prompt shows and changes the same values (see
+  shell.txt).
 
 Task Manager
 

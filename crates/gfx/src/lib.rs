@@ -1,0 +1,42 @@
+//! Drawing for DuffOS.
+//!
+//! Everything here works on pixels in memory and knows nothing about where
+//! they end up: the kernel draws the desktop, the frames of the windows
+//! and the panic screen with it, and every program draws what its window
+//! shows. Both sides carry this code, so that a button looks the same
+//! wherever it is drawn.
+//!
+//! * [`color`]: a colour, how a pixel of the screen is laid out, and how
+//!   two pixels are mixed. The layout is set once ([`color::set_layout`]):
+//!   by the kernel when it learns about the framebuffer, by a program when
+//!   it is told what the kernel found.
+//! * [`canvas`]: rectangles, text, pictures and rounded shapes on a buffer
+//!   of pixels, clipped to its bounds.
+//! * [`font`]: the one font, in two weights.
+//! * [`grid`]: the measures of a grid of characters, as a terminal shows.
+//! * [`painter`]: the canvas in the terms of the look: surfaces, lines,
+//!   shadows, text in the colours of [`theme`].
+//! * [`theme`]: the colours and measures of DuffOS.
+//! * [`icons`]: the pictures, described by shapes and turned into pixels
+//!   when they are first needed.
+//! * [`window`]: what happens to a window, as its program is told, and how
+//!   that crosses the border between the kernel and a program.
+//! * [`menu`]: the items of a menu, which a program hands to the desktop.
+//!
+//! Whole numbers only: neither the kernel nor the programs use floating
+//! point.
+
+#![no_std]
+
+extern crate alloc;
+
+pub mod canvas;
+pub mod color;
+pub mod font;
+pub mod grid;
+pub mod icons;
+pub mod menu;
+mod once;
+pub mod painter;
+pub mod theme;
+pub mod window;

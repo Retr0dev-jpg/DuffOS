@@ -13,7 +13,7 @@ wait-serial "[FAILED] Live image — not enough memory: the image takes 42.0 MiB
 wait-serial " MiB are free" 20
 wait-serial "[FAILED] Root file system — no basic data partition named \"DuffOS\" found" 60
 wait-serial "shell? /> " 120
-wait-log "explorer| /Home: cannot be shown (no file system is mounted)" 20
+wait-log "[FAILED] Starting file explorer — no file system is mounted" 20
 sleep 300
 shot m8-iso-memory-96m
 reject-serial "Registered live image"

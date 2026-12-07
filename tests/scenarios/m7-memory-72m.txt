@@ -1,0 +1,46 @@
+# Milestone 7: 72 MiB of RAM, of which the firmware leaves about 20 MiB to
+# the kernel. That is the least DuffOS starts its desktop and the two
+# programs of the start with at 1280x800 on this firmware; everything must
+# still work. (The programs are files of their own since phase 4, each with
+# its own memory and its own copy of what its window shows; while they
+# were part of the kernel, 64 MiB were enough. With 70 MiB this scenario
+# still passes, with 69 MiB the Command Prompt runs out of memory in the
+# middle of it.)
+option features test-mirror
+option memory 72
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 2 items" 20
+wait-log "[  OK  ] Started desktop (1280x800, 2 windows)" 20
+expect-serial "71.1 MiB RAM"
+line "dmesg"
+wait-serial "shell| [  OK  ] Started desktop (1280x800, 2 windows)" 30
+wait-serial "shell? /> " 20
+line "cat samples/numbers.txt"
+wait-serial "shell? /> " 60
+line "cat samples/numbers.txt samples/numbers.txt samples/numbers.txt samples/numbers.txt > tmp/a"
+wait-serial "shell? /> " 60
+line "cat tmp/a tmp/a tmp/a tmp/a > tmp/b"
+wait-serial "shell? /> " 60
+line "ls tmp"
+wait-serial "shell|     220000  a" 20
+wait-serial "shell|     880000  b" 20
+wait-serial "shell? /> " 20
+key alt-tab
+key backspace
+key end
+key up
+key ret
+wait-log "explorer| /tmp: 2 items" 20
+key alt-tab
+line "rm tmp/a tmp/b"
+wait-serial "shell? /> " 60
+wait-log "explorer| /tmp: 0 items" 20
+sleep 300
+shot m7-memory-72m
+line "shutdown"
+wait-exit 60
+expect-serial "[  OK  ] Unmounted / (volume marked clean)"
+expect-serial "Powering off: entering ACPI sleep state S5"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-missing "/tmp/a"

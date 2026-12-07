@@ -1,0 +1,356 @@
+//! The executable file of a DuffOS program.
+//!
+//! A program is an ELF file for x86_64: linked statically, to run at a fixed
+//! address inside the part of the address space that belongs to programs
+//! ([`duffos_abi::layout`]). A note inside it says that it is a DuffOS
+//! program: a few lines of text, `key = value`, among them the version of
+//! the contract the program was built for.
+//!
+//! [`parse`] reads such a file and returns what the loader needs: where
+//! execution starts, and which parts of the file go where in memory with
+//! which rights. It trusts nothing in the file. Everything a loader would
+//! otherwise have to check has been checked when it returns: every part
+//! lies inside the file and inside the program's part of the address space,
+//! no two share a page, none is writable and executable at once, and
+//! execution starts in one that is executable.
+//!
+//! A linker marks the part of the data that only had to be writable while a
+//! program was relocated: tables of addresses that never change afterwards.
+//! A DuffOS program is linked to its address and never relocated, so such a
+//! part is not writable at all here.
+//!
+//! What a program says about itself can also be read without the rest of
+//! the file ([`read_note`]): the list of programs and the File Explorer
+//! show a program's name and its picture, and do not load it for that.
+//!
+//! The crate needs no allocator and runs on the build machine, where its
+//! tests feed it damaged files.
+
+#![cfg_attr(not(test), no_std)]
+
+use core::fmt;
+
+use duffos_abi::layout::{HEAP_BASE, PAGE_SIZE, USER_BASE};
+
+mod elf;
+mod manifest;
+
+pub use manifest::Manifest;
+
+/// The most parts of an executable that are loaded.
+pub const MAX_SEGMENTS: usize = 8;
+
+/// The most a program's image may take in memory.
+pub const MAX_IMAGE_BYTES: u64 = 256 * 1024 * 1024;
+
+/// The most bytes the notes of an executable take in its file. What a
+/// program says about itself is a few lines; a picture of its own, drawn
+/// in words, is the longest of them.
+pub const MAX_NOTE_BYTES: usize = 4096;
+
+/// The name of the note that marks an ELF file as a DuffOS program.
+pub const NOTE_NAME: &[u8] = duffos_abi::note::NAME;
+/// The type of that note.
+pub const NOTE_TYPE: u32 = duffos_abi::note::TYPE;
+
+/// A part of the file that is loaded into memory.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Segment {
+    /// Where its first byte goes.
+    pub address: u64,
+    /// How much memory it takes. What the file does not fill is zero.
+    pub memory_size: u64,
+    /// Where its bytes are in the file.
+    pub file_offset: usize,
+    /// How many bytes the file holds of it.
+    pub file_size: usize,
+    pub writable: bool,
+    pub executable: bool,
+}
+
+impl Segment {
+    /// The first page the segment touches.
+    pub fn first_page(&self) -> u64 {
+        self.address / PAGE_SIZE * PAGE_SIZE
+    }
+
+    /// The address after the last page the segment touches.
+    pub fn end_page(&self) -> u64 {
+        (self.address + self.memory_size).div_ceil(PAGE_SIZE) * PAGE_SIZE
+    }
+
+    /// The number of pages the segment touches.
+    pub fn pages(&self) -> u64 {
+        (self.end_page() - self.first_page()) / PAGE_SIZE
+    }
+}
+
+/// What [`parse`] found in an executable.
+#[derive(Clone, Copy, Debug)]
+pub struct Image<'a> {
+    /// Where execution starts.
+    pub entry: u64,
+    segments: [Segment; MAX_SEGMENTS],
+    count: usize,
+    /// What the program says about itself.
+    pub manifest: Manifest<'a>,
+}
+
+impl Image<'_> {
+    /// The parts to load, in the order of the file.
+    pub fn segments(&self) -> &[Segment] {
+        &self.segments[..self.count]
+    }
+
+    /// The number of pages all parts take together.
+    pub fn pages(&self) -> u64 {
+        self.segments().iter().map(Segment::pages).sum()
+    }
+}
+
+/// Why a file is not a program that can be started. The text is what the
+/// log and the user get to read after "it is not a DuffOS program: ".
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ExeError {
+    /// The file does not start with the signature of an ELF file.
+    NotElf,
+    /// The file ends before what its own headers say it holds.
+    Truncated(&'static str),
+    /// It is an ELF file, but of a kind DuffOS does not run.
+    WrongKind(&'static str),
+    /// A header gives a size or a count that cannot be right.
+    BadHeader(&'static str),
+    /// It needs something DuffOS does not have.
+    Needs(&'static str),
+    /// A part to load lies outside the address space of a program.
+    OutsideUserSpace { address: u64 },
+    /// Two parts to load share a page.
+    Overlap { address: u64 },
+    /// A part to load is writable and executable at once.
+    WritableAndExecutable { address: u64 },
+    /// There are more parts to load than [`MAX_SEGMENTS`].
+    TooManySegments,
+    /// There is nothing to load.
+    NothingToLoad,
+    /// The image is larger than [`MAX_IMAGE_BYTES`].
+    TooLarge,
+    /// Execution would start outside every executable part.
+    BadEntry { address: u64 },
+    /// It is an ELF file for x86_64, but not a DuffOS program: the note that
+    /// says so is missing.
+    NoNote,
+    /// The note is there and cannot be read.
+    BadNote(&'static str),
+    /// The program was built for another version of the contract.
+    WrongContract { found: u32 },
+}
+
+impl fmt::Display for ExeError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            ExeError::NotElf => f.write_str("the file does not start with the signature of an executable"),
+            ExeError::Truncated(what) => write!(f, "the file ends before {what}"),
+            ExeError::WrongKind(what) => write!(f, "it is {what}"),
+            ExeError::BadHeader(what) => write!(f, "its header is damaged ({what})"),
+            ExeError::Needs(what) => write!(f, "it needs {what}, which DuffOS does not have"),
+            ExeError::OutsideUserSpace { address } => {
+                write!(f, "a part of it is to be loaded at {address:#x}, outside the memory of a program")
+            }
+            ExeError::Overlap { address } => write!(f, "two of its parts are to be loaded at {address:#x}"),
+            ExeError::WritableAndExecutable { address } => {
+                write!(f, "the part at {address:#x} is writable and executable at once")
+            }
+            ExeError::TooManySegments => write!(f, "it has more than {MAX_SEGMENTS} parts to load"),
+            ExeError::NothingToLoad => f.write_str("it has nothing to load"),
+            ExeError::TooLarge => write!(f, "it takes more than {} MiB of memory", MAX_IMAGE_BYTES >> 20),
+            ExeError::BadEntry { address } => {
+                write!(f, "it would start at {address:#x}, which is not inside its code")
+            }
+            ExeError::NoNote => f.write_str("it is an executable for x86_64, but it carries no DuffOS note"),
+            ExeError::BadNote(what) => write!(f, "its DuffOS note is damaged ({what})"),
+            ExeError::WrongContract { found } => write!(
+                f,
+                "it was built for version {found} of the system calls, and this system has version {}",
+                duffos_abi::ABI_VERSION
+            ),
+        }
+    }
+}
+
+/// Whether a file that starts with these bytes claims to be an executable:
+/// the first thing to look at when a name ends in `.app`.
+pub fn has_signature(start: &[u8]) -> bool {
+    start.starts_with(&elf::MAGIC)
+}
+
+/// Reads an executable. See the top of this file for what is checked.
+pub fn parse(file: &[u8]) -> Result<Image<'_>, ExeError> {
+    let header = elf::Header::read(file)?;
+    let mut segments = [Segment::default(); MAX_SEGMENTS];
+    let mut count = 0;
+    let mut manifest = None;
+    let mut relocated_only = None;
+    for index in 0..header.program_headers {
+        let entry = elf::ProgramHeader::read(file, &header, index)?;
+        match entry.kind {
+            elf::PT_LOAD if entry.memory_size == 0 => {}
+            elf::PT_LOAD => {
+                if count == MAX_SEGMENTS {
+                    return Err(ExeError::TooManySegments);
+                }
+                segments[count] = entry.segment(file)?;
+                count += 1;
+            }
+            elf::PT_NOTE if manifest.is_none() => manifest = entry.find_note(file)?,
+            elf::PT_GNU_RELRO if relocated_only.is_none() => relocated_only = entry.range(),
+            elf::PT_INTERP => return Err(ExeError::Needs("another program to load it")),
+            elf::PT_DYNAMIC => return Err(ExeError::Needs("libraries that are linked while it starts")),
+            elf::PT_TLS => return Err(ExeError::Needs("memory of its own for each thread")),
+            // Everything else describes the file and asks for nothing.
+            _ => {}
+        }
+    }
+    let segments_found = &segments[..count];
+    if segments_found.is_empty() {
+        return Err(ExeError::NothingToLoad);
+    }
+    let mut total = 0u64;
+    for (index, segment) in segments_found.iter().enumerate() {
+        let end = segment.address.checked_add(segment.memory_size);
+        let inside = segment.address >= USER_BASE && end.is_some_and(|end| end <= HEAP_BASE);
+        if !inside {
+            return Err(ExeError::OutsideUserSpace { address: segment.address });
+        }
+        if segment.writable && segment.executable {
+            return Err(ExeError::WritableAndExecutable { address: segment.address });
+        }
+        let shares_a_page = segments_found[..index]
+            .iter()
+            .any(|other| segment.first_page() < other.end_page() && other.first_page() < segment.end_page());
+        if shares_a_page {
+            return Err(ExeError::Overlap { address: segment.address });
+        }
+        total += segment.end_page() - segment.first_page();
+        if total > MAX_IMAGE_BYTES {
+            return Err(ExeError::TooLarge);
+        }
+    }
+    let starts_in_code = segments_found.iter().any(|segment| {
+        segment.executable && header.entry >= segment.address && header.entry - segment.address < segment.memory_size
+    });
+    if !starts_in_code {
+        return Err(ExeError::BadEntry { address: header.entry });
+    }
+    if let Some((start, end)) = relocated_only {
+        // Only a part that is covered whole: rights go by pages, and a part
+        // of which the linker protects the beginning shares its last page
+        // with data that must stay writable.
+        for segment in &mut segments[..count] {
+            if segment.writable && start <= segment.address && segment.address + segment.memory_size <= end {
+                segment.writable = false;
+            }
+        }
+    }
+    let manifest = manifest.ok_or(ExeError::NoNote)?;
+    match manifest.number("abi") {
+        Some(version) if version == duffos_abi::ABI_VERSION => {}
+        Some(found) => return Err(ExeError::WrongContract { found }),
+        None => return Err(ExeError::BadNote("it does not name the version of the system calls")),
+    }
+    Ok(Image {
+        entry: header.entry,
+        segments,
+        count,
+        manifest,
+    })
+}
+
+/// Why [`read_note`] did not get at the note of a file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NoteError {
+    /// The file could not be read.
+    Unreadable,
+    /// What is in the file is no program of DuffOS.
+    NotAProgram(ExeError),
+}
+
+impl fmt::Display for NoteError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            NoteError::Unreadable => f.write_str("the file cannot be read"),
+            NoteError::NotAProgram(error) => write!(f, "it is not a DuffOS program: {error}"),
+        }
+    }
+}
+
+/// Reads what a program says about itself from a file of which only the
+/// parts that are needed are read: the header, the table of its parts, and
+/// its notes.
+///
+/// `file_len` is the length of the file. `read` fills the slice it is given
+/// with the bytes of the file from an offset on; it returns `false` if it
+/// could not, or if the file ends before the slice is full. `room` is where
+/// the notes are put: [`MAX_NOTE_BYTES`] are always enough, and what is
+/// returned lies in it.
+///
+/// Only what leads to the note is checked. That the file is a program that
+/// can be started is for [`parse`] to say.
+pub fn read_note<'a>(
+    file_len: u64,
+    mut read: impl FnMut(u64, &mut [u8]) -> bool,
+    room: &'a mut [u8],
+) -> Result<Manifest<'a>, NoteError> {
+    let mut start = [0u8; elf::HEADER_BYTES];
+    let wanted = start.len().min(usize::try_from(file_len).unwrap_or(usize::MAX));
+    if !read(0, &mut start[..wanted]) {
+        return Err(NoteError::Unreadable);
+    }
+    let header = elf::Header::parse(&start[..wanted], file_len).map_err(NoteError::NotAProgram)?;
+    let mut found = None;
+    for index in 0..header.program_headers {
+        let mut bytes = [0u8; elf::PROGRAM_HEADER_BYTES];
+        if !read(elf::ProgramHeader::place(&header, index) as u64, &mut bytes) {
+            return Err(NoteError::Unreadable);
+        }
+        let entry = elf::ProgramHeader::parse(&bytes);
+        if entry.kind != elf::PT_NOTE {
+            continue;
+        }
+        let (offset, size) = entry.notes().map_err(NoteError::NotAProgram)?;
+        let end = offset.checked_add(size as u64);
+        if end.is_none_or(|end| end > file_len) {
+            return Err(NoteError::NotAProgram(ExeError::Truncated("its notes end")));
+        }
+        let Some(notes) = room.get_mut(..size) else {
+            return Err(NoteError::NotAProgram(ExeError::BadNote("it is longer than a note may be")));
+        };
+        if !read(offset, notes) {
+            return Err(NoteError::Unreadable);
+        }
+        found = elf::note_in(notes).map_err(NoteError::NotAProgram)?;
+        if found.is_some() {
+            break;
+        }
+    }
+    match found {
+        Some((start, end)) => elf::manifest_in(&room[start..end]).map_err(NoteError::NotAProgram),
+        None => Err(NoteError::NotAProgram(ExeError::NoNote)),
+    }
+}
+
+/// Bytes of the file that [`build`] puts in front of the code.
+pub const BUILT_HEADER_BYTES: usize = PAGE_SIZE as usize;
+
+/// Wraps position-independent machine code as an executable with one part,
+/// loaded at [`duffos_abi::layout::IMAGE_BASE`], where execution starts with
+/// its first byte. For the kernel's self-test, which carries a program of a
+/// few instructions inside itself, and for the tests of this crate.
+///
+/// Returns the length of the file, or `None` if `file` is too small or the
+/// manifest too long for the first page.
+pub fn build(code: &[u8], manifest: &str, file: &mut [u8]) -> Option<usize> {
+    elf::build(code, manifest, file)
+}
+
+#[cfg(test)]
+mod tests;

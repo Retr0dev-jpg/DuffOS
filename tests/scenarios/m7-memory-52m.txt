@@ -1,14 +1,12 @@
-# Milestone 7: too little memory for the desktop. With 52 MiB of RAM the
-# kernel itself fits, but the copy of the screen the desktop draws into
-# does not. (How much the firmware keeps for itself decides where exactly
-# this happens; the numbers here are for the OVMF build QEMU ships.)
+# Milestone 7: too little memory for the first task. With 52 MiB of RAM
+# the kernel and its heap fit, but nothing is left for the stack of the
+# first task, and the boot stops with a line that says so. (How much the
+# firmware keeps for itself, and how large the kernel is, decide where
+# exactly this happens; the numbers here are for the OVMF build QEMU ships.)
 option memory 52
-wait-serial "[FAILED] Desktop — not enough memory for a copy of the screen (4000 KiB)" 120
-wait-serial "[ WARN ] Desktop — not available; the computer has to be switched off or reset by hand" 20
+wait-serial "[FAILED] Task switching — cannot create a task: no stack (out of physical memory)" 120
+wait-serial "[FAILED] Boot — cannot continue without working task switches; system halted" 20
 sleep 500
 shot m7-memory-52m
-line "echo nobody listens"
-sleep 1000
-reject-serial "nobody listens"
 reject-serial "kernel panic"
 quit

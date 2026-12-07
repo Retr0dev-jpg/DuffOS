@@ -14,6 +14,10 @@ It boots, shows its boot log, and starts a desktop with five programs:
 window of their own every time, as often as you like. The same list
 restarts the computer and shuts it down.
 
+More programs can be installed. A program comes as a package, a file
+whose name ends with ".duff": open it, and the Installer does the rest.
+Two packages of a clock are in the folder "samples".
+
 Your files are in Home, which has a folder for Documents and one for
 Pictures. Everything you save stays on the disk.
 
@@ -23,3 +27,4 @@ More to read, in the folder "docs":
   notepad.txt    the text editor
   explorer.txt   the File Explorer
   shell.txt      the commands of the Command Prompt
+  programs.txt   installing a program, and taking it off again

@@ -186,10 +186,10 @@ wait-log "explorer| /Home: 2 items, selected Documents" 20
 # Backspace goes to the folder this one is in; at the top it has nowhere
 # to go.
 key backspace
-wait-log "explorer| /: 5 items, selected Home" 20
+wait-log "explorer| /: 6 items, selected Home" 20
 key backspace
 key up
-wait-log "explorer| /: 5 items, selected docs" 20
+wait-log "explorer| /: 6 items, selected docs" 20
 key alt-tab
 sleep 200
 shot m7-keys-end

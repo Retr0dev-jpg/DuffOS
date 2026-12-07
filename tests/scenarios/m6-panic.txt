@@ -1,15 +1,17 @@
 # Milestone 6: a Rust panic in the kernel stops the machine with a report
 # on the screen and on the serial port.
 #
-# The test feature "crash-test" adds the command that causes it.
+# The test feature "crash-test" adds the command that causes it: the
+# Command Prompt, a program like any other, asks the kernel for it with a
+# call that only such a build has.
 option features test-mirror,crash-test
 wait-serial "shell? /> " 120
 wait-log "explorer| /Home: 2 items" 20
 line "crash"
 wait-serial "*** DuffOS kernel panic ***" 20
 wait-serial "Reason:   crash requested at the command prompt" 10
-wait-serial "Location: kernel/src/shell.rs:" 10
-wait-serial "Task:     command prompt" 10
+wait-serial "Location: kernel/src/user/crash_test.rs:" 10
+wait-serial "Task:     Command Prompt" 10
 wait-serial "Registers (as captured inside the panic handler):" 10
 wait-serial "RIP=" 10
 wait-serial "Possible call trace (return addresses found on the stack):" 10

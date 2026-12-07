@@ -20,6 +20,7 @@ use std::fs;
 use std::io::{Cursor, Read, Seek, SeekFrom, Write};
 use std::path::Path;
 
+use crate::programs::Program;
 use crate::{Result, fatfix};
 
 /// Bytes per sector.
@@ -231,13 +232,41 @@ fn boot_volume(kernel_efi: &Path, sectors: u64, extra: Option<(&str, &str, &[u8]
     Ok(volume)
 }
 
-/// Formats the volume the kernel mounts as `/`, with the contents of the
-/// `rootfs` directory.
-fn data_volume(rootfs: &Path, sectors: u64) -> Result<Vec<u8>> {
+/// What goes on the volume the kernel mounts as `/`.
+pub struct Contents<'a> {
+    /// The `rootfs` directory of the repository: the files of the system
+    /// that are not programs.
+    pub rootfs: &'a Path,
+    /// The programs, each with its place on the volume.
+    pub programs: &'a [Program],
+}
+
+/// Puts a program on the volume, making the folders on its way.
+fn copy_program<T: fatfs::ReadWriteSeek>(program: &Program, root: fatfs::Dir<'_, T>) -> Result<()> {
+    let Some((name, folders)) = program.volume_path.split_last() else {
+        return Err(format!("the program {} has no place on the volume", program.package).into());
+    };
+    let mut folder = root;
+    for name in folders {
+        // Opens the folder if it is there already.
+        folder = folder.create_dir(name)?;
+    }
+    let mut file = folder.create_file(name)?;
+    file.truncate()?;
+    file.write_all(&fs::read(&program.file)?)?;
+    file.flush()?;
+    Ok(())
+}
+
+/// Formats the volume the kernel mounts as `/` and fills it.
+fn data_volume(contents: &Contents<'_>, sectors: u64) -> Result<Vec<u8>> {
     let mut volume = format_fat32(sectors, b"DUFFOS     ")?;
     {
         let fs = fatfs::FileSystem::new(&mut volume, fatfs::FsOptions::new())?;
-        copy_tree(rootfs, &fs.root_dir())?;
+        copy_tree(contents.rootfs, &fs.root_dir())?;
+        for program in contents.programs {
+            copy_program(program, fs.root_dir())?;
+        }
         fs.unmount()?;
     }
     let mut volume = volume.into_inner();
@@ -280,9 +309,9 @@ fn write_disk<W: Write + Seek>(
 }
 
 /// Builds the complete disk image.
-pub fn build_image(kernel_efi: &Path, rootfs: &Path, out: &Path) -> Result<()> {
+pub fn build_image(kernel_efi: &Path, contents: &Contents<'_>, out: &Path) -> Result<()> {
     let esp = boot_volume(kernel_efi, ESP_SECTORS, None)?;
-    let data = data_volume(rootfs, DATA_SECTORS)?;
+    let data = data_volume(contents, DATA_SECTORS)?;
     let partitions = [
         (
             Partition {
@@ -313,8 +342,8 @@ pub fn build_image(kernel_efi: &Path, rootfs: &Path, out: &Path) -> Result<()> {
 /// Builds the live image: a GPT disk, in memory, with the data partition
 /// alone. The kernel finds the root file system on it the way it does on
 /// the disk image.
-pub fn build_live_image(rootfs: &Path) -> Result<Vec<u8>> {
-    let data = data_volume(rootfs, LIVE_DATA_SECTORS)?;
+pub fn build_live_image(contents: &Contents<'_>) -> Result<Vec<u8>> {
+    let data = data_volume(contents, LIVE_DATA_SECTORS)?;
     let partitions = [(
         Partition {
             type_guid: TYPE_BASIC_DATA,
@@ -332,8 +361,8 @@ pub fn build_live_image(rootfs: &Path) -> Result<Vec<u8>> {
 
 /// Builds the boot volume of a live medium: the kernel, and the live image
 /// where the kernel looks for it.
-pub fn build_live_boot_volume(kernel_efi: &Path, rootfs: &Path) -> Result<Vec<u8>> {
-    let live_image = build_live_image(rootfs)?;
+pub fn build_live_boot_volume(kernel_efi: &Path, contents: &Contents<'_>) -> Result<Vec<u8>> {
+    let live_image = build_live_image(contents)?;
     boot_volume(kernel_efi, LIVE_BOOT_SECTORS, Some(("DUFFOS", "LIVE.IMG", &live_image)))
 }
 

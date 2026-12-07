@@ -1,0 +1,9 @@
+[package]
+name = "duffos-exe"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "Reads the executable file of a DuffOS program and says what the loader has to map."
+
+[dependencies]
+duffos-abi = { path = "../abi" }

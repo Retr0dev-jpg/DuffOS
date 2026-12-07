@@ -3,7 +3,8 @@
 //!
 //! * [`parse`] takes a command line apart,
 //! * [`editor`] is the line editor with its history,
-//! * [`Shell`] runs the built-in commands.
+//! * [`Shell`] runs the built-in commands, and the programs that are named
+//!   by the path of their file.
 //!
 //! The shell reaches the rest of the system only through the [`Env`] trait.
 //! In the kernel that is the terminal window and the file system service; in
@@ -66,6 +67,71 @@ pub trait Env {
     /// Opens Notepad in a window of its own: with the file at `path`, or
     /// empty. The error is a sentence that says why it could not be opened.
     fn open_notepad(&mut self, path: Option<&str>) -> Result<(), String>;
+
+    /// Starts the program whose executable is the file at `path`, with the
+    /// given arguments. `folder` is the current folder of the prompt, which
+    /// becomes the folder of the program: paths it is given that do not
+    /// begin at the root are read from there. The shell runs one program at
+    /// a time and stays with it until [`Env::read_program`] says that it is
+    /// over. The error is a sentence that says why it could not be started.
+    fn start_program(&mut self, path: &str, arguments: &[String], folder: &str) -> Result<(), String>;
+
+    /// Takes what the program has written since the last call, waiting a
+    /// moment for something to come if there is nothing.
+    fn read_program(&mut self, buffer: &mut [u8]) -> ProgramRead;
+
+    /// Asks for the program to be ended. It is over when
+    /// [`Env::read_program`] says so.
+    fn end_program(&mut self);
+
+    /// The values of the registry at or below `key` (all of them if it is
+    /// empty): whole keys and their values as the registry writes them, in
+    /// the order of the keys. The error is a sentence that says what is
+    /// wrong with the key.
+    fn registry_list(&mut self, key: &str) -> Result<Vec<(String, String)>, String>;
+
+    /// Stores a value in the registry. `value` is written the way the
+    /// registry writes values (`yes`, `42`, `Mist`, `"two words"`,
+    /// `[a, b]`). The error is a sentence that says why it was not stored,
+    /// or that it is in use and could not be written to the disk.
+    fn registry_set(&mut self, key: &str, value: &str) -> Result<(), String>;
+
+    /// Takes a value out of the registry. `Ok(false)`: there was none.
+    fn registry_remove(&mut self, key: &str) -> Result<bool, String>;
+}
+
+/// How a program came to its end.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ProgramEnd {
+    /// It ended by itself, with this code. Zero means that all went well.
+    Exited(i32),
+    /// The system ended it; the text says what the program did.
+    Faulted(String),
+    /// It was ended from outside.
+    Killed,
+}
+
+/// What [`Env::read_program`] found.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ProgramRead {
+    /// The program wrote this many bytes; they are in the buffer.
+    Bytes(usize),
+    /// Nothing came in time. The program still runs.
+    Nothing,
+    /// The program is over, and everything it wrote has been read.
+    Ended(ProgramEnd),
+}
+
+/// The ending of the name of an executable file.
+const PROGRAM_ENDING: &str = ".app";
+/// What a program writes is taken in pieces of this size.
+const PROGRAM_READ_BYTES: usize = 1024;
+
+/// Whether the first word of a command line names a file to run instead of
+/// a command: it is a path, or it has the ending of an executable.
+fn names_a_program(word: &str) -> bool {
+    let ending = word.len().checked_sub(PROGRAM_ENDING.len()).and_then(|cut| word.get(cut..));
+    word.contains('/') || ending.is_some_and(|ending| ending.eq_ignore_ascii_case(PROGRAM_ENDING))
 }
 
 /// What the caller has to do after a command line was executed.
@@ -130,9 +196,20 @@ impl Shell {
         };
         // The command is looked up before the output file is touched, so
         // that a misspelled command does not empty a file.
+        let mut program = None;
         let command = match words.first() {
             Some(name) => match commands::find(name) {
                 Some(command) => Some(command),
+                None if names_a_program(name) => match self.find_program(name, env) {
+                    Ok(path) => {
+                        program = Some(path);
+                        None
+                    }
+                    Err(reason) => {
+                        env.print(&format!("{name}: {reason}\n"));
+                        return Outcome::Continue;
+                    }
+                },
                 None => {
                     env.print(&format!("{name}: unknown command (type \"help\" for the list)\n"));
                     return Outcome::Continue;
@@ -158,11 +235,61 @@ impl Shell {
                 }
             }
         }
-        let outcome = match command {
-            Some(command) => command.run(self, &words[1..], &mut output),
-            None => Outcome::Continue,
+        let outcome = match (command, program) {
+            (Some(command), _) => command.run(self, &words[1..], &mut output),
+            (None, Some(path)) => {
+                run_program(&words[0], &path, &words[1..], &self.cwd, &mut output);
+                Outcome::Continue
+            }
+            (None, None) => Outcome::Continue,
         };
         output.finish();
         outcome
+    }
+
+    /// The file that the first word of a command line names as a program:
+    /// its normalized absolute path, or the reason why there is nothing to
+    /// start. Whether the file is a program at all is for the system to say.
+    fn find_program(&self, name: &str, env: &mut dyn Env) -> Result<String, String> {
+        let found = self.resolve(name).and_then(|path| commands::stored_path(env, &path));
+        match found {
+            Ok((_, true)) => Err(format!("{}", FsError::IsAFolder)),
+            Ok((path, false)) => Ok(path),
+            Err(error) => Err(format!("{error}")),
+        }
+    }
+}
+
+/// Runs the program at `path` to its end. What it writes goes where the
+/// output of a command goes; Ctrl+C ends it.
+fn run_program(name: &str, path: &str, arguments: &[String], folder: &str, output: &mut Output<'_>) {
+    output.of_program(name);
+    if let Err(reason) = output.env().start_program(path, arguments, folder) {
+        output.failure(reason);
+        return;
+    }
+    let mut buffer = [0u8; PROGRAM_READ_BYTES];
+    // Whether this prompt has asked for the program to be ended.
+    let mut told_to_end = false;
+    let end = loop {
+        match output.env().read_program(&mut buffer) {
+            ProgramRead::Bytes(count) => output.bytes(&buffer[..count.min(PROGRAM_READ_BYTES)]),
+            ProgramRead::Nothing => {}
+            ProgramRead::Ended(end) => break end,
+        }
+        // Ctrl+C, or a file that takes no more of what the program writes.
+        if !told_to_end && output.stopped() {
+            told_to_end = true;
+            output.env().end_program();
+        }
+    };
+    output.end_of_bytes();
+    match end {
+        ProgramEnd::Exited(0) => {}
+        ProgramEnd::Exited(code) => output.failure(format_args!("ended with code {code}")),
+        ProgramEnd::Faulted(reason) => output.failure(format_args!("the system ended it: {reason}")),
+        // What was asked for here needs no words.
+        ProgramEnd::Killed if told_to_end => {}
+        ProgramEnd::Killed => output.failure("was ended from outside"),
     }
 }

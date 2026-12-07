@@ -1,0 +1,78 @@
+# Phase 4, milestone 4: the Menu is filled from the registry. The five
+# programs of the system are always there; a program that a key below
+# system/programs names is listed with the name and the picture its file
+# has, at once, and started from the Menu. A key that names something
+# else, or one of the system's own programs, changes nothing. Part 1 of 2:
+# the second part starts the system again from the same disk.
+option features test-mirror
+wait-serial "shell? /> " 120
+wait-log "Started desktop (" 20
+expect-serial "Started program manager (Notepad, File Explorer, Command Prompt, Settings, Task Manager; up to 12 windows)"
+key ctrl-esc
+wait-serial ": Notepad | File Explorer | Command Prompt | Settings | Task Manager | Restart | Shut down" 10
+key esc
+wait-serial "desktop| menu closed" 10
+
+# A program of one's own.
+line "reg set system/programs/peek = /samples/peek.app"
+wait-log "[  OK  ] Changed the programs of the Menu (Notepad, File Explorer, Command Prompt, Settings, Task Manager, Peek)" 10
+wait-serial "shell? /> " 10
+key ctrl-esc
+wait-serial ": Notepad | File Explorer | Command Prompt | Peek | Settings | Task Manager | Restart | Shut down" 10
+sleep 400
+shot p4-menu-01-peek
+key down
+key down
+key down
+key down
+key ret
+wait-serial "desktop| menu chose Peek" 10
+wait-log "Started peek (window 3)" 10
+wait-log "peek| shows nothing" 10
+sleep 500
+shot p4-menu-02-started
+key esc
+wait-serial "desktop| focus 2" 10
+
+# A key that names a file that is no program, and one that names nothing.
+line "reg set system/programs/words = /samples/hello.txt"
+wait-log "[ WARN ] Program words (/samples/hello.txt) — it is not a DuffOS program: the file does not start with the signature of an executable; it is not in the Menu" 10
+wait-serial "shell? /> " 10
+line "reg set system/programs/gone = /samples/gone.app"
+wait-log "[ WARN ] Program gone (/samples/gone.app) — " 10
+wait-serial "shell? /> " 10
+# The programs of the system are not for a key to replace.
+line "reg set system/programs/notepad = /samples/peek.app"
+wait-log "[ WARN ] Programs — system/programs/notepad = /samples/peek.app does not name a program" 10
+wait-serial "shell? /> " 10
+key ctrl-esc
+wait-serial ": Notepad | File Explorer | Command Prompt | Peek | Settings | Task Manager | Restart | Shut down" 10
+key down
+key ret
+wait-serial "desktop| menu chose Notepad" 10
+wait-log "Started notepad (window 4)" 10
+wait-log "notepad| title: Untitled - Notepad" 10
+sleep 500
+key alt-f4
+wait-serial "desktop| focus 2" 10
+
+# Without its key the program is gone from the Menu, and back with it.
+line "reg rm system/programs/peek"
+wait-log "[  OK  ] Changed the programs of the Menu (Notepad, File Explorer, Command Prompt, Settings, Task Manager)" 10
+wait-serial "shell? /> " 10
+key ctrl-esc
+wait-serial ": Notepad | File Explorer | Command Prompt | Settings | Task Manager | Restart | Shut down" 10
+key esc
+wait-serial "desktop| menu closed" 10
+line "reg set system/programs/peek = /samples/peek.app"
+wait-serial "shell? /> " 10
+line "reg system/programs"
+wait-serial "shell| system/programs/gone = /samples/gone.app" 10
+wait-serial "shell| system/programs/notepad = /samples/peek.app" 10
+wait-serial "shell| system/programs/peek = /samples/peek.app" 10
+wait-serial "shell| system/programs/words = /samples/hello.txt" 10
+wait-serial "shell? /> " 10
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

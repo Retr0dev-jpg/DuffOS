@@ -1,0 +1,64 @@
+Programs
+========
+
+A program is a file whose name ends with ".app". The programs of the
+system are in /System/Apps. A program you install gets a folder of its
+own in /Apps.
+
+Installing
+
+  A program comes as a package: one file whose name ends with ".duff".
+  It holds the program, the files the program brings along, and a sum
+  for each of them, so that a damaged package is noticed.
+
+  double-click a package    the Installer reads all of it and says what
+                            it holds: the program and its version, the
+                            folder it goes to, the room it takes
+  Install                   copies the program to /Apps/<its name> and
+                            puts it into the Menu
+  Cancel                    leaves everything as it is
+
+  The Installer refuses a package that is damaged, one with a file that
+  would land outside the folder of its program, and one that needs more
+  room than the volume has left. It says what is wrong and writes
+  nothing.
+
+  A package is not signed. Its sums show that it arrived as it was
+  made, not who made it: install what you have reason to trust.
+
+  A program that is installed already is replaced, after a question.
+  What the program has kept for itself stays.
+
+  If the computer goes off in the middle of an installation, the system
+  undoes what was begun when it starts again: the program is there
+  whole, or nothing of it is.
+
+  Two packages to try are in /samples: clock-1.0.0.duff, a clock, and
+  clock-1.1.0.duff, the same clock with the seconds.
+
+Uninstalling
+
+  Settings, on the page "Apps", lists the programs that were installed,
+  each with its version and with the room its files take.
+  "Uninstall" (or the Delete key) asks first. Then the folder of the
+  program goes, with everything in it, and so do its line in the Menu
+  and what it kept in the registry. A window of the program that is
+  still open stays until you close it.
+
+Where it is written down
+
+  system/installed/<name>/...   the name, the version and the folder of
+                                each program that was installed
+  system/programs/<name>        the file the Menu starts
+  apps/<name>/...               what the program keeps for itself
+
+  "reg system/installed" in the Command Prompt shows the first; see
+  shell.txt. Every installation and every removal is a line in the log
+  of the system ("dmesg").
+
+Making a program
+
+  Programs are written in Rust with the DuffOS SDK. The folder
+  "DuffOS Apps", which goes with the sources of the system, holds the
+  programs of the system and the samples, and a tool that starts a new
+  program from a template and packs it.

@@ -82,7 +82,7 @@ wait-serial "[  OK  ] Unmounted / (volume marked clean)" 60
 wait-serial "[ INFO ] Restarting: writing 0x0f to the ACPI reset register" 30
 
 # After a restart the volume is clean and all of its room is free again.
-wait-serial "[  OK  ] Mounted FAT32 volume \"DUFFOS\" as / (disk 0, partition 2; 84.6 MiB total, 84.5 MiB free" 120
+wait-serial "[  OK  ] Mounted FAT32 volume \"DUFFOS\" as / (disk 0, partition 2; 84.6 MiB total, 82.6 MiB free" 120
 wait-serial "shell? /> " 60
 line "ls tmp"
 wait-serial "shell? /> " 20

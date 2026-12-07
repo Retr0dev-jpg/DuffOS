@@ -1,0 +1,78 @@
+# Phase 4: a volume with the settings file of DuffOS 0.3. The first start
+# of a system with a registry takes the file over, once: the firmware still
+# finds the size of the screen in it, the registry gets what it says, and
+# the file is removed. From then on the registry counts, and a file of that
+# name that somebody puts there again is left alone.
+option features test-mirror
+wait-serial "shell? /> " 120
+wait-log "Started desktop (1280x800, 2 windows)" 20
+line "mkdir /System"
+wait-serial "shell? /> " 20
+line "echo '# The settings of DuffOS.' > /System/settings.txt"
+wait-serial "shell? /> " 20
+line "echo screen size = 1024x768 >> /System/settings.txt"
+wait-serial "shell? /> " 20
+line "echo group windows = no >> /System/settings.txt"
+wait-serial "shell? /> " 20
+line "echo date on taskbar = yes >> /System/settings.txt"
+wait-serial "shell? /> " 20
+line "echo wallpaper = cats >> /System/settings.txt"
+wait-serial "shell? /> " 20
+line "echo desktop icons = yes >> /System/settings.txt"
+wait-serial "shell? /> " 20
+line "echo desktop colour = Sand >> /System/settings.txt"
+wait-serial "shell? /> " 20
+line "reboot"
+wait-serial "Restarting: writing" 60
+
+# The second start: the old file is taken over.
+wait-serial "is starting" 60
+wait-serial "[  OK  ] Read the screen size chosen in Settings (1024x768, from /System/settings.txt)" 60
+wait-serial "[  OK  ] Configured GOP framebuffer (1024x768" 60
+wait-serial "[  OK  ] Took over the settings of DuffOS 0.3 (/System/settings.txt: 5 values are in /System/Registry/system.txt now; 1 line that says nothing was passed over; the old file is removed)" 60
+wait-serial "[  OK  ] Started registry (/System/Registry: 1 branch, 5 values)" 20
+wait-serial "shell? /> " 120
+wait-serial "[  OK  ] Started desktop (1024x768, 2 windows)" 20
+expect-serial "[  OK  ] Started taskbar (list of programs, 2 buttons for 2 windows, one button for each window, clock)"
+screen 1024 768
+sleep 500
+shot p4-registry-taken-over
+line "reg"
+wait-serial "shell| system/desktop/colour = Sand" 10
+wait-serial "shell| system/desktop/icons = yes" 10
+wait-serial "shell| system/display/screen size = 1024x768" 10
+wait-serial "shell| system/taskbar/date = yes" 10
+wait-serial "shell| system/taskbar/group windows = no" 10
+wait-serial "shell? /> " 10
+line "cat /System/settings.txt"
+wait-serial "shell| cat: /System/settings.txt: no such file or folder" 10
+wait-serial "shell? /> " 10
+# A file of the old name, put there again, says nothing any more.
+line "echo desktop colour = Slate > /System/settings.txt"
+wait-serial "shell? /> " 20
+line "echo screen size = 800x600 >> /System/settings.txt"
+wait-serial "shell? /> " 20
+line "reboot"
+wait-serial "Restarting: writing" 60
+
+# The third start: the registry is read, by the firmware and by the system.
+wait-serial "is starting" 60
+wait-serial "[  OK  ] Read the screen size chosen in Settings (1024x768, from /System/Registry/system.txt)" 60
+wait-serial "[  OK  ] Configured GOP framebuffer (1024x768" 60
+wait-serial "[  OK  ] Started registry (/System/Registry: 1 branch, 5 values)" 60
+wait-serial "shell? /> " 120
+wait-serial "[  OK  ] Started desktop (1024x768, 2 windows)" 20
+screen 1024 768
+line "reg system/desktop/colour"
+wait-serial "shell| system/desktop/colour = Sand" 10
+wait-serial "shell? /> " 10
+line "shutdown"
+wait-exit 90
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"
+reject-serial "not unmounted cleanly"
+host-file "/System/Registry/system.txt" "display/screen size = 1024x768"
+host-file "/System/Registry/system.txt" "taskbar/group windows = no"
+host-file "/System/Registry/system.txt" "desktop/colour = Sand"
+host-file "/System/settings.txt" "desktop colour = Slate"

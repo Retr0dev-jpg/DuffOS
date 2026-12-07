@@ -11,3 +11,5 @@ duffos-kcore = { path = "../kcore" }
 [dev-dependencies]
 # Only formats the FAT32 volume the command tests run on.
 fatfs = "0.3"
+# The registry the tests of "reg" run on.
+duffos-registry = { path = "../registry" }

@@ -1,0 +1,128 @@
+# Phase 4: a registry that somebody wrote badly by hand, and what a change
+# that was cut short leaves behind. Lines that say nothing are passed over
+# and counted, and never keep the lines around them from being read; a value
+# the system cannot use stays, with a line in the log; texts left beside the
+# files are cleared at the start, each with a line in the log.
+option features test-mirror
+wait-serial "shell? /> " 120
+wait-log "Started desktop (1280x800, 2 windows)" 20
+line "mkdir /System"
+wait-serial "shell? /> " 20
+line "mkdir /System/Registry"
+wait-serial "shell? /> " 20
+line "mkdir /System/Registry/apps"
+wait-serial "shell? /> " 20
+line "cd /System/Registry"
+wait-serial "shell? /System/Registry> " 20
+
+# The file of the system's branch: four lines that say something, one of
+# them twice, and four that say nothing.
+line "echo desktop/icons = no > system.txt"
+wait-serial "shell? /System/Registry> " 20
+line "echo this line says nothing >> system.txt"
+wait-serial "shell? /System/Registry> " 20
+line "echo desktop/colour = nocolour >> system.txt"
+wait-serial "shell? /System/Registry> " 20
+line "echo taskbar/date = maybe >> system.txt"
+wait-serial "shell? /System/Registry> " 20
+line "echo = no key >> system.txt"
+wait-serial "shell? /System/Registry> " 20
+line "echo desktop/open = '\"a quote that is never closed' >> system.txt"
+wait-serial "shell? /System/Registry> " 20
+line "echo desk?top/colour = Sage >> system.txt"
+wait-serial "shell? /System/Registry> " 20
+line "echo taskbar/group windows = yes >> system.txt"
+wait-serial "shell? /System/Registry> " 20
+line "echo taskbar/group windows = no >> system.txt"
+wait-serial "shell? /System/Registry> " 20
+
+# What changes that were cut short leave behind: a text beside a file that
+# is still there; a text that was not written to its end; and one that was,
+# whose file was already taken away.
+line "echo desktop/colour = Sand > system.new"
+wait-serial "shell? /System/Registry> " 20
+line "echo title = half a te > apps/notes.new"
+wait-serial "shell? /System/Registry> " 20
+line "echo title = whole > apps/clock.new"
+wait-serial "shell? /System/Registry> " 20
+line "echo '# End of the branch.' >> apps/clock.new"
+wait-serial "shell? /System/Registry> " 20
+# A folder where a file belongs, and a file that is none of the registry's.
+line "mkdir types.txt"
+wait-serial "shell? /System/Registry> " 20
+line "echo not mine > notes.md"
+wait-serial "shell? /System/Registry> " 20
+line "reboot"
+wait-serial "Restarting: writing" 60
+
+# The second start.
+wait-serial "is starting" 60
+wait-serial "[ WARN ] Registry — a change to /System/Registry/system.txt was cut short; what it left behind (/System/Registry/system.new) is removed, and the registry is as it was before the change" 60
+wait-serial "[ WARN ] Registry — a change to /System/Registry/apps/notes.txt was cut short; what it left behind (/System/Registry/apps/notes.new) is removed, and the registry is as it was before the change" 20
+wait-serial "[ WARN ] Registry — a change to /System/Registry/apps/clock.txt was cut short after its text was written; the text is in its place now" 20
+wait-serial "[ WARN ] Registry — /System/Registry/types.txt cannot be read (is a folder); what it holds is not in use" 20
+wait-serial "[  OK  ] Started registry (/System/Registry: 2 branches, 5 values; 5 lines that say nothing were passed over)" 20
+wait-serial "[ WARN ] Settings — system/taskbar/date = maybe is not yes or no; system/desktop/colour = nocolour is not a colour of the desktop; what holds when nothing is set is in use instead" 20
+wait-serial "shell? /> " 120
+# The file says "no" last, and the last line counts.
+wait-log "[  OK  ] Started taskbar (list of programs, 2 buttons for 2 windows, one button for each window, clock)" 30
+wait-log "[ INFO ] The icons of the desktop are switched off in Settings" 20
+sleep 500
+line "reg"
+wait-serial "shell| apps/clock/title = whole" 10
+wait-serial "shell| system/desktop/colour = nocolour" 10
+wait-serial "shell| system/desktop/icons = no" 10
+wait-serial "shell| system/taskbar/date = maybe" 10
+wait-serial "shell| system/taskbar/group windows = no" 10
+wait-serial "shell? /> " 10
+# The icons are off, as the file says: where one would be is plain desktop.
+mouse-to 1216 60
+mouse-click
+wait-serial "desktop| press Left at 1216 60: Background" 10
+sleep 400
+shot p4-registry-damaged
+
+# Putting it right. The first change writes the file again, and the lines
+# that said nothing are gone from it; the log says what is still wrong.
+line "reg set system/desktop/colour = Sand"
+wait-log "[  OK  ] Changed registry (system/desktop/colour = Sand; saved to /System/Registry/system.txt)" 10
+wait-log "[ WARN ] Settings — system/taskbar/date = maybe is not yes or no; what holds when nothing is set is in use instead" 10
+wait-serial "shell? /> " 10
+line "reg rm system/taskbar/date"
+wait-log "[  OK  ] Changed registry (system/taskbar/date removed; saved to /System/Registry/system.txt)" 10
+wait-serial "shell? /> " 10
+line "ls /System/Registry"
+wait-serial "<DIR>  apps" 10
+wait-serial "<DIR>  types.txt" 10
+wait-serial "  notes.md" 10
+wait-serial "  system.txt" 10
+wait-serial "shell? /> " 10
+line "ls /System/Registry/apps"
+wait-serial "  clock.txt" 10
+wait-serial "shell? /> " 10
+line "rm /System/Registry/types.txt"
+wait-serial "shell? /> " 10
+sleep 400
+shot p4-registry-repaired
+line "reboot"
+wait-serial "[  OK  ] Stopped registry (2 changes since boot)" 60
+wait-serial "Restarting: writing" 60
+
+# The third start: nothing is left to remark on.
+wait-serial "is starting" 60
+wait-serial "[  OK  ] Started registry (/System/Registry: 2 branches, 4 values)" 60
+wait-serial "shell? /> " 120
+sleep 1500
+line "shutdown"
+wait-exit 90
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+reject-serial "not unmounted cleanly"
+host-file "/System/Registry/system.txt" "desktop/colour = Sand"
+host-file "/System/Registry/system.txt" "taskbar/group windows = no"
+host-file "/System/Registry/apps/clock.txt" "title = whole"
+host-file "/System/Registry/notes.md" "not mine"
+host-missing "/System/Registry/system.new"
+host-missing "/System/Registry/apps/notes.new"
+host-missing "/System/Registry/apps/clock.new"
+host-missing "/System/Registry/apps/notes.txt"

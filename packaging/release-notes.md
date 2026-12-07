@@ -1,4 +1,6 @@
-DuffOS is a minimal x86_64 desktop operating system written in Rust. It boots through UEFI, shows its boot log, and starts a desktop with windows, a taskbar and five programs: a text editor (Notepad), a file explorer, a command prompt, a task manager and a program for the settings.
+DuffOS is a minimal x86_64 desktop operating system written in Rust. It boots through UEFI, shows its boot log, and starts a desktop with windows, a taskbar and its programs: a text editor (Notepad), a file explorer, a command prompt, a task manager and a program for the settings.
+
+Since 0.4.0 the programs are files on the disk (`/System/Apps`) that run outside the kernel, each in an address space of its own. The settings are kept in a registry. Further programs are installed from packages (`.duff`) with a double click in the file explorer and taken off again on the page "Apps" of Settings; the folder `samples` on the disk holds a small one, Clock, in two versions to try that with. What a double click on a file does goes by its kind, and "Open with" chooses another program.
 
 ## Downloads
 

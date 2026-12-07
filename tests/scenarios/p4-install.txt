@@ -1,0 +1,197 @@
+# Phase 4, milestone 5: a program is installed from its package. A double
+# click on a package starts the Installer, which says what is in it and
+# asks; the program goes to /Apps/<its name> and into the Menu, and starts
+# from there. A newer version is installed over the older one, and what
+# the program had kept stays. Settings takes the program off again, and
+# nothing of it is left: no file, no key.
+option features test-mirror
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 2 items" 10
+wait-log "Started desktop (" 20
+reject-serial "Installer —"
+
+# The packages the system carries as samples.
+mouse-to 425 357
+mouse-click
+wait-serial "desktop| focus 1" 10
+sleep 500
+key backspace
+wait-serial "explorer| /: " 10
+type "samples"
+key ret
+key ret
+wait-serial "explorer| /samples: " 10
+type "clock-1.0"
+key ret
+wait-serial "explorer| kind of clock-1.0.0.duff: Package, picture package" 10
+sleep 300
+shot p4-install-01-package
+
+# A double click: the Installer reads the package and asks.
+mouse-to 325 142
+mouse-double-click
+wait-serial "explorer| opened /samples/clock-1.0.0.duff with /System/Apps/installer.app" 10
+wait-log "Started installer (window 3, opening /samples/clock-1.0.0.duff)" 10
+wait-serial "installer| /samples/clock-1.0.0.duff holds Clock 1.0.0 (clock), 2 files, for /Apps/Clock" 20
+wait-serial "dialog| Installer: Install Clock 1.0.0? It goes to /Apps/Clock and into the Menu, and takes 104 KB on the volume. Packages are not signed: nothing says who made this one. [Install | Cancel]" 10
+sleep 400
+shot p4-install-02-question
+key ret
+wait-serial "installer| installed clock 1.0.0 in /Apps/Clock" 30
+wait-log "[  OK  ] Installed Clock 1.0.0 in /Apps/Clock (from /samples/clock-1.0.0.duff)" 10
+wait-log "[  OK  ] Changed the programs of the Menu (Notepad, File Explorer, Command Prompt, Settings, Task Manager, Clock)" 10
+wait-serial "dialog| Installer: Clock 1.0.0 is installed. It is in the Menu now. [OK]" 10
+sleep 400
+shot p4-install-03-installed
+key ret
+wait-serial "desktop| window 3 closed" 10
+
+# It is in the Menu, and starts from there.
+key ctrl-esc
+wait-serial ": Notepad | File Explorer | Command Prompt | Clock | Settings | Task Manager | Restart | Shut down" 10
+sleep 400
+shot p4-install-04-menu
+key down
+key down
+key down
+key down
+key ret
+wait-serial "desktop| menu chose Clock" 10
+wait-log "Started clock (window 4)" 10
+wait-log "clock| Clock 1.0.0 shows hours and minutes, and counts 24 of them" 10
+wait-log "clock| shows " 10
+sleep 500
+shot p4-install-05-clock
+# What the program keeps for itself.
+key h
+wait-serial "clock| counts 12 hours, and keeps that in apps/clock/hours" 10
+key esc
+wait-serial "desktop| window 4 closed" 10
+
+# The next version, over the one that is installed: the Installer asks
+# before it replaces. This time the package is opened with the keyboard.
+wait-serial "desktop| focus 1" 10
+sleep 300
+key esc
+sleep 300
+type "clock-1.1"
+key ret
+wait-serial "explorer| kind of clock-1.1.0.duff: Package, picture package" 10
+key ret
+wait-serial "explorer| opened /samples/clock-1.1.0.duff with /System/Apps/installer.app" 10
+wait-serial "installer| /samples/clock-1.1.0.duff holds Clock 1.1.0 (clock), 1 file, for /Apps/Clock" 20
+wait-serial "dialog| Installer: Clock 1.0.0 is installed. Replace it with version 1.1.0? Packages are not signed: nothing says who made this one. [Replace | Cancel]" 10
+sleep 400
+shot p4-install-06-replace
+key ret
+wait-serial "installer| installed clock 1.1.0 in /Apps/Clock" 30
+wait-log "[  OK  ] Replaced Clock 1.0.0 with Clock 1.1.0 in /Apps/Clock (from /samples/clock-1.1.0.duff)" 10
+wait-serial "dialog| Installer: Clock 1.1.0 is installed. It is in the Menu now. [OK]" 10
+key ret
+wait-serial "desktop| window 5 closed" 10
+
+# What is recorded of it, and what the older version had kept.
+mouse-to 1100 600
+mouse-click
+wait-serial "desktop| focus 2" 10
+line "reg system/installed"
+wait-serial "shell| system/installed/clock/folder = /Apps/Clock" 10
+wait-serial "shell| system/installed/clock/name = Clock" 10
+wait-serial "shell| system/installed/clock/version = 1.1.0" 10
+wait-serial "shell? /> " 10
+line "reg system/programs"
+wait-serial "shell| system/programs/clock = /Apps/Clock/clock.app" 10
+wait-serial "shell? /> " 10
+line "reg apps/clock"
+wait-serial "shell| apps/clock/hours = 12" 10
+wait-serial "shell? /> " 10
+# The folder is the newer version's: the file only the older one had is gone.
+line "ls /Apps/Clock"
+wait-serial "  clock.app" 10
+wait-serial "shell? /> " 10
+line "cat /Apps/Clock/readme.txt"
+wait-serial "shell| cat: /Apps/Clock/readme.txt: no such file or folder" 10
+wait-serial "shell? /> " 10
+
+# The Menu starts the newer version, which finds what the older one kept.
+key ctrl-esc
+wait-serial ": Notepad | File Explorer | Command Prompt | Clock | Settings | Task Manager | Restart | Shut down" 10
+key down
+key down
+key down
+key down
+key ret
+wait-serial "desktop| menu chose Clock" 10
+wait-log "clock| Clock 1.1.0 shows hours, minutes and seconds, and counts 12 of them" 10
+sleep 500
+shot p4-install-07-newer
+key esc
+wait-serial "desktop| window 6 closed" 10
+
+# Settings takes it off the system.
+key ctrl-esc
+wait-serial ": Notepad | File Explorer | Command Prompt | Clock | Settings | Task Manager | Restart | Shut down" 10
+key down
+key down
+key down
+key down
+key down
+key ret
+wait-serial "desktop| menu chose Settings" 10
+wait-serial "settings| Display: screen size automatic, now 1280x800, after a restart 1280x800, on row automatic of 31, keyboard on Pages" 10
+key down
+key down
+key down
+wait-serial "settings| Apps: 1 installed (Clock 1.1.0 in /Apps/Clock, 1 file, 72 KB), marked Clock, keyboard on Pages" 10
+sleep 400
+shot p4-install-08-settings
+key tab
+wait-serial "settings| Apps: 1 installed (Clock 1.1.0 in /Apps/Clock, 1 file, 72 KB), marked Clock, keyboard on Apps" 10
+key delete
+wait-serial "dialog| Uninstall: Take Clock 1.1.0 off the system? Its folder /Apps/Clock is removed with everything in it, and so is what the program has kept in the registry. [Uninstall | Cancel]" 10
+sleep 400
+shot p4-install-09-uninstall
+key ret
+wait-serial "settings| uninstalled clock 1.1.0" 20
+wait-log "[  OK  ] Uninstalled Clock 1.1.0 (/Apps/Clock)" 10
+wait-serial "settings| Apps: nothing is installed, keyboard on " 10
+sleep 400
+shot p4-install-10-gone
+key alt-f4
+wait-serial "desktop| window 7 closed" 10
+
+# Nothing of it is left: not in the Menu, not in the registry, not on the
+# volume.
+key ctrl-esc
+wait-serial ": Notepad | File Explorer | Command Prompt | Settings | Task Manager | Restart | Shut down" 10
+key esc
+wait-serial "desktop| menu closed" 10
+line "reg system/installed"
+wait-serial "shell| reg: system/installed: nothing is stored at or below this key" 10
+wait-serial "shell? /> " 10
+line "reg system/programs"
+wait-serial "shell| reg: system/programs: nothing is stored at or below this key" 10
+wait-serial "shell? /> " 10
+line "reg apps/clock"
+wait-serial "shell| reg: apps/clock: nothing is stored at or below this key" 10
+wait-serial "shell? /> " 10
+line "cat /Apps/Clock/clock.app"
+wait-serial "shell| cat: /Apps/Clock/clock.app: no such file or folder" 10
+wait-serial "shell? /> " 10
+line "ls /System/Installer"
+wait-serial "shell|      <DIR>  new" 10
+wait-serial "shell|      <DIR>  old" 10
+wait-serial "shell? /> " 10
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"
+host-ls "/Apps"
+host-ls "/System/Installer"
+host-ls "/System/Registry"
+host-missing "/Apps/Clock"
+host-missing "/System/Installer/journal.txt"
+host-missing "/System/Registry/apps/clock.txt"
+host-missing "/System/Installer/new/Clock"
+host-missing "/System/Installer/old/Clock"

@@ -1,0 +1,25 @@
+# Phase 4, milestone 5, an installation that is cut off, part 1 of 2: the
+# machine is switched off while the Installer copies the files of a
+# package. Part 2 starts the system again from the same disk.
+#
+# The package is a good one that takes a while: the sample, with a file of
+# 8 MiB beside the program.
+option features test-mirror
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 2 items" 10
+wait-log "Started desktop (" 20
+line "/samples/faults.app packages /tmp"
+wait-serial "shell| faults: wrote /tmp/long.duff (" 60
+wait-serial "shell? /> " 30
+line "/System/Apps/installer.app /tmp/long.duff"
+wait-serial "installer| /tmp/long.duff holds Clock 1.0.0 (clock), 2 files, for /Apps/Clock" 20
+wait-serial "dialog| Installer: Install Clock 1.0.0? It goes to /Apps/Clock and into the Menu, and takes " 10
+key ret
+# Well into the long file, and with the power gone.
+wait-serial "installer| copying long.bin: 2" 60
+sleep 200
+shot p4-install-cut-01-copying
+reject-serial "installer| installed"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+quit

@@ -1,0 +1,408 @@
+//! The programs of DuffOS: built from their own folder and put on the
+//! volume.
+//!
+//! The programs are not in this repository. They are a Cargo workspace of
+//! their own, by default the folder `DuffOS Apps` next to this one; the
+//! option `--apps <folder>` or the variable `DUFFOS_APPS` names another
+//! place. The file `programs.txt` in that folder lists its programs, and for
+//! each that is part of the image where it goes on the volume. A path that
+//! ends with `.duff` stands for the package of the program: the program's
+//! file and what lies in the folder `files` beside its sources, packed the
+//! way the Installer reads it.
+//!
+//! The programs are built once, in release mode, for every kind of image:
+//! they have no test features. What a test kernel wants from a program it
+//! tells it when it starts it.
+
+use std::env;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use duffos_exe::Manifest;
+use duffos_gfx::icons::{Drawing, Icon};
+use duffos_registry::programs as known;
+
+use crate::{Paths, Result};
+
+/// The Rust target the programs are built for.
+pub const TARGET: &str = "x86_64-unknown-none";
+/// The variable of the environment that names the folder of the programs.
+pub const FOLDER_VARIABLE: &str = "DUFFOS_APPS";
+/// The folder of the programs, next to the repository, if nothing else is
+/// named.
+pub const FOLDER_NAME: &str = "DuffOS Apps";
+/// The file in that folder that lists the programs.
+const LIST_FILE: &str = "programs.txt";
+/// The folder beside the sources of a program whose files go into its
+/// package with it.
+pub const PACKED_FOLDER: &str = "files";
+/// The program the kernel carries a copy of inside its own file, by its
+/// path on the volume: the one that has to start when the volume cannot be
+/// read.
+pub const CARRIED_BY_THE_KERNEL: &str = "/System/Apps/prompt.app";
+/// The variable of the environment that tells the build of the kernel
+/// where the file of that program is.
+pub const CARRIED_VARIABLE: &str = "DUFFOS_RESCUE_PROMPT";
+
+/// A program that was built and goes on the volume: as the file the
+/// system starts, or as a package the Installer installs.
+pub struct Program {
+    /// The name of its package in the workspace of the programs.
+    pub package: String,
+    /// What goes on the volume, on the build machine: its executable, or
+    /// the package made of it.
+    pub file: PathBuf,
+    /// Where it goes on the volume, as folders and a file name.
+    pub volume_path: Vec<String>,
+}
+
+impl Program {
+    /// Whether the program goes to this path on the volume, which begins
+    /// with "/". Capital and small letters are the same there.
+    pub fn is_at(&self, path: &str) -> bool {
+        let mut names = path.split('/').filter(|name| !name.is_empty());
+        self.volume_path.iter().all(|name| names.next().is_some_and(|other| other.eq_ignore_ascii_case(name)))
+            && names.next().is_none()
+    }
+}
+
+/// One line of the list: a package and where its program goes on the
+/// volume, as folders and a file name; nothing if the program is not part
+/// of the image.
+#[derive(Debug, PartialEq, Eq)]
+struct Listed {
+    package: String,
+    volume_path: Vec<String>,
+}
+
+/// Reads the list of the programs: on each line the name of a package and,
+/// if its program is part of the image, the path of its file on the
+/// volume. Lines that are empty or begin with `#` say nothing.
+fn parse_list(text: &str) -> Result<Vec<Listed>> {
+    let mut listed: Vec<Listed> = Vec::new();
+    for (index, line) in text.lines().enumerate() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let wrong = |what: &str| format!("{LIST_FILE}, line {}: {what}", index + 1);
+        let (package, path) = line.split_once(char::is_whitespace).unwrap_or((line, ""));
+        let path = path.trim();
+        let volume_path: Vec<String> = path.split('/').filter(|name| !name.is_empty()).map(String::from).collect();
+        if !path.is_empty() && (!path.starts_with('/') || volume_path.is_empty() || path.ends_with('/')) {
+            return Err(wrong("the path on the volume begins with \"/\" and ends with the name of a file").into());
+        }
+        if volume_path.iter().any(|name| name == "." || name == ".." || name.contains('\\')) {
+            return Err(wrong("the path on the volume names folders and a file, nothing else").into());
+        }
+        if listed.iter().any(|other| other.package == package) {
+            return Err(wrong("this package is listed twice").into());
+        }
+        let same_place = |other: &Listed| {
+            !volume_path.is_empty()
+                && other.volume_path.len() == volume_path.len()
+                && other.volume_path.iter().zip(&volume_path).all(|(a, b)| a.eq_ignore_ascii_case(b))
+        };
+        if listed.iter().any(same_place) {
+            return Err(wrong("two programs would be the same file on the volume").into());
+        }
+        listed.push(Listed {
+            package: package.to_string(),
+            volume_path,
+        });
+    }
+    Ok(listed)
+}
+
+/// Holds what the note of a program says against what the system needs of
+/// it: a picture that can be shown, and, for a program of the system
+/// itself, the same id, name, picture and number of windows as the system
+/// has written down for when the file cannot be read. `path` is where the
+/// program goes on the volume.
+fn check_note(manifest: &Manifest<'_>, path: &str) -> std::result::Result<(), String> {
+    let icon = manifest.get("icon").unwrap_or("").trim();
+    if !icon.is_empty() && Icon::from_name(icon).is_none() {
+        Drawing::parse(icon).map_err(|error| {
+            format!("its note asks for a picture (icon) that is not the name of one, and as a drawing it cannot be read: {error}")
+        })?;
+    }
+    let Some(system) = known::SYSTEM.iter().find(|system| system.file.eq_ignore_ascii_case(path)) else {
+        return Ok(());
+    };
+    let single = manifest.get("single").is_some_and(|single| single.eq_ignore_ascii_case("yes"));
+    let yes_or_no = |yes: bool| if yes { "yes" } else { "no" };
+    for (key, says, wanted) in [
+        ("id", manifest.get("id").unwrap_or(""), system.id),
+        ("name", manifest.name().unwrap_or(""), system.name),
+        ("icon", icon, system.icon),
+        ("single", yes_or_no(single), yes_or_no(system.single)),
+    ] {
+        if says != wanted {
+            return Err(format!(
+                "it is a program of the system, and its note does not say what the system says of it: \
+                 {key} is \"{says}\" in the note and \"{wanted}\" in the list of the system (crates/registry/src/programs.rs)"
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Whether a name on the volume is the name of a package.
+fn is_package(name: &str) -> bool {
+    name.rsplit_once('.').is_some_and(|(_, ending)| ending.eq_ignore_ascii_case(duffos_pack::ENDING))
+}
+
+/// The folder the programs are built from.
+pub fn folder(paths: &Paths) -> Result<PathBuf> {
+    let (folder, named_by) = match (&paths.apps, env::var_os(FOLDER_VARIABLE)) {
+        (Some(folder), _) => (folder.clone(), "the option --apps"),
+        (None, Some(folder)) if !folder.is_empty() => (PathBuf::from(folder), "the variable DUFFOS_APPS"),
+        _ => (
+            paths.root.parent().map(|parent| parent.join(FOLDER_NAME)).unwrap_or_else(|| PathBuf::from(FOLDER_NAME)),
+            "its place next to this repository",
+        ),
+    };
+    if !folder.join("Cargo.toml").is_file() || !folder.join(LIST_FILE).is_file() {
+        return Err(format!(
+            "the programs of DuffOS are not at {} ({named_by}): there is no Cargo.toml and no {LIST_FILE} there.\n\
+             An image holds the system and its programs, and the programs are built from a folder of their own:\n\
+             \"{FOLDER_NAME}\" next to this repository, or the one that --apps <folder> or the variable \
+             {FOLDER_VARIABLE} names.",
+            folder.display()
+        )
+        .into());
+    }
+    Ok(folder)
+}
+
+/// Fails with words that say what to do if the Rust target of the programs
+/// is not installed.
+fn check_target(folder: &Path) -> Result<()> {
+    let output = Command::new("rustc").current_dir(folder).args(["--print", "sysroot"]).output();
+    let Ok(output) = output else {
+        // Without `rustc` to ask, the build itself says what is wrong.
+        return Ok(());
+    };
+    let sysroot = PathBuf::from(String::from_utf8_lossy(&output.stdout).trim());
+    if output.status.success() && !sysroot.join("lib").join("rustlib").join(TARGET).join("lib").is_dir() {
+        return Err(format!(
+            "the Rust target {TARGET}, which the programs of DuffOS are built for, is not installed.\n\
+             Install it once with: rustup target add {TARGET}"
+        )
+        .into());
+    }
+    Ok(())
+}
+
+/// Builds the programs and returns those that go on the volume. Each of
+/// them is read the way the kernel's loader will read it, so that a
+/// program the system would refuse stops the build, not the test.
+pub fn build(paths: &Paths) -> Result<Vec<Program>> {
+    let folder = folder(paths)?;
+    let list = fs::read_to_string(folder.join(LIST_FILE))?;
+    let listed = parse_list(&list)?;
+    if listed.is_empty() {
+        return Ok(Vec::new());
+    }
+    check_target(&folder)?;
+
+    let cargo = env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
+    let mut command = Command::new(cargo);
+    command.current_dir(&folder);
+    command.args(["build", "--release", "--target", TARGET]);
+    for program in &listed {
+        command.args(["--package", &program.package]);
+    }
+    // The options that link a program to its address are in the folder's
+    // own `.cargo/config.toml`; flags from the environment would take
+    // their place.
+    command.env_remove("RUSTFLAGS").env_remove("CARGO_ENCODED_RUSTFLAGS");
+    if !command.status()?.success() {
+        return Err(format!("the build of the programs in {} failed", folder.display()).into());
+    }
+
+    let target = env::var_os("CARGO_TARGET_DIR").map(PathBuf::from).unwrap_or_else(|| folder.join("target"));
+    let output = target.join(TARGET).join("release");
+    let mut programs = Vec::new();
+    for Listed { package, volume_path } in listed {
+        let file = output.join(&package);
+        let bytes = fs::read(&file).map_err(|error| format!("cannot read the program {}: {error}", file.display()))?;
+        let image = duffos_exe::parse(&bytes)
+            .map_err(|error| format!("{} is not a program DuffOS would start: {error}", file.display()))?;
+        let name = image.manifest.name().unwrap_or("without a name");
+        let size = bytes.len().div_ceil(1024);
+        check_note(&image.manifest, &format!("/{}", volume_path.join("/")))
+            .map_err(|error| format!("{} cannot go on the volume as it is: {error}", file.display()))?;
+        if volume_path.is_empty() {
+            println!("Program: {name} ({size} KiB, built from {package}; not part of the image)");
+            continue;
+        }
+        if volume_path.last().is_some_and(|name| is_package(name)) {
+            let made = duffos_pack::host::pack(&file, Some(&folder.join(&package).join(PACKED_FOLDER)))?;
+            let packed = output.join(format!("{package}.{}", duffos_pack::ENDING));
+            fs::write(&packed, &made.bytes).map_err(|error| format!("cannot write {}: {error}", packed.display()))?;
+            println!(
+                "Package: /{} ({} {}, {} KiB with {} {}, built from {package})",
+                volume_path.join("/"),
+                made.description.name,
+                made.description.version,
+                made.bytes.len().div_ceil(1024),
+                made.files.len(),
+                if made.files.len() == 1 { "file" } else { "files" }
+            );
+            programs.push(Program {
+                package,
+                file: packed,
+                volume_path,
+            });
+            continue;
+        }
+        println!(
+            "Program: /{} ({name}, {size} KiB in {} parts, built from {package})",
+            volume_path.join("/"),
+            image.segments().len()
+        );
+        programs.push(Program {
+            package,
+            file,
+            volume_path,
+        });
+    }
+    for system in &known::SYSTEM {
+        if !programs.iter().any(|program| program.is_at(system.file)) {
+            println!("Note: no program goes to {}, so {} is in the Menu and cannot be started.", system.file, system.name);
+        }
+    }
+    Ok(programs)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_list_names_packages_and_their_places() {
+        let listed = parse_list(
+            "# a remark\n\
+             \n\
+             hello   /samples/hello.app\n\
+             notepad\t/System/Apps/Notepad.app  \n",
+        )
+        .unwrap();
+        assert_eq!(
+            listed,
+            [
+                Listed {
+                    package: "hello".into(),
+                    volume_path: vec!["samples".into(), "hello.app".into()],
+                },
+                Listed {
+                    package: "notepad".into(),
+                    volume_path: vec!["System".into(), "Apps".into(), "Notepad.app".into()],
+                },
+            ]
+        );
+        assert!(parse_list("").unwrap().is_empty());
+        // A program that is built and not put on the volume.
+        assert_eq!(
+            parse_list("clock\nhello /samples/hello.app\nother  ").unwrap(),
+            [
+                Listed {
+                    package: "clock".into(),
+                    volume_path: vec![],
+                },
+                Listed {
+                    package: "hello".into(),
+                    volume_path: vec!["samples".into(), "hello.app".into()],
+                },
+                Listed {
+                    package: "other".into(),
+                    volume_path: vec![],
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn a_path_that_ends_like_a_package_stands_for_one() {
+        assert!(is_package("clock-1.0.0.duff"));
+        assert!(is_package("CLOCK.DUFF"));
+        assert!(!is_package("clock.app"));
+        assert!(!is_package("duff"));
+        assert!(!is_package("clock.duff.txt"));
+    }
+
+    #[test]
+    fn a_list_that_makes_no_sense_is_refused_with_its_line() {
+        for (text, line) in [
+            ("hello samples/hello.app", 1),
+            ("hello /samples/", 1),
+            ("hello /", 1),
+            ("# fine\nhello /samples/../hello.app", 2),
+            ("hello /a.app\nhello /b.app", 2),
+            ("hello /Samples/Hello.app\nfaults /samples/hello.APP", 2),
+        ] {
+            let error = parse_list(text).unwrap_err().to_string();
+            assert!(error.starts_with(&format!("programs.txt, line {line}: ")), "{text:?}: {error}");
+        }
+    }
+
+    #[test]
+    fn the_note_of_a_program_is_held_against_what_the_system_needs() {
+        let check = |note: &str, path: &str| check_note(&Manifest::new(note), path);
+        // A program of its own: any name, and a picture or none.
+        assert_eq!(check("name = Hello", "/samples/hello.app"), Ok(()));
+        assert_eq!(check("name = Hello\nicon = gear", "/samples/hello.app"), Ok(()));
+        assert_eq!(check("name = Peek\nicon = #3A6FD8 disc 16 16 12; #FFFFFF disc 16 16 5", "/samples/peek.app"), Ok(()));
+        let error = check("name = Peek\nicon = #3A6FD8 disk 16 16 12", "/samples/peek.app").unwrap_err();
+        assert!(error.contains("picture (icon)") && error.contains("layer 1, shape 1"), "{error}");
+        let error = check("name = Peek\nicon = a picture", "/samples/peek.app").unwrap_err();
+        assert!(error.contains("as a drawing it cannot be read"), "{error}");
+
+        // A program of the system says what the system says of it.
+        let settings = "name = Settings\nid = settings\nicon = gear\nsingle = yes";
+        assert_eq!(check(settings, "/System/Apps/settings.app"), Ok(()));
+        assert_eq!(check(settings, "/system/apps/SETTINGS.APP"), Ok(()));
+        // The same note at another place is the note of any program.
+        assert_eq!(check(settings, "/samples/settings.app"), Ok(()));
+        for (note, key) in [
+            ("name = Settings\nid = setting\nicon = gear\nsingle = yes", "id"),
+            ("name = Options\nid = settings\nicon = gear\nsingle = yes", "name"),
+            ("name = Settings\nid = settings\nicon = activity\nsingle = yes", "icon"),
+            ("name = Settings\nid = settings\nsingle = yes", "icon"),
+            ("name = Settings\nid = settings\nicon = gear", "single"),
+            ("name = Settings\nid = settings\nicon = gear\nsingle = no", "single"),
+        ] {
+            let error = check(note, "/System/Apps/settings.app").unwrap_err();
+            assert!(error.contains("a program of the system") && error.contains(&format!(": {key} is ")), "{note:?}: {error}");
+        }
+        // Every program of the system has its line here.
+        for system in &known::SYSTEM {
+            let single = if system.single { "\nsingle = yes" } else { "" };
+            let note = format!("name = {}\nid = {}\nicon = {}{single}", system.name, system.id, system.icon);
+            assert_eq!(check(&note, system.file), Ok(()), "{}", system.id);
+            assert!(Icon::from_name(system.icon).is_some(), "{}", system.id);
+        }
+    }
+
+    #[test]
+    fn a_program_is_found_by_its_place_on_the_volume() {
+        let prompt = Program {
+            package: "prompt".into(),
+            file: PathBuf::from("prompt"),
+            volume_path: vec!["System".into(), "Apps".into(), "prompt.app".into()],
+        };
+        assert!(prompt.is_at(CARRIED_BY_THE_KERNEL));
+        // Capital and small letters are the same on the volume, and so are
+        // one stroke and two.
+        assert!(prompt.is_at("/system/APPS/Prompt.App"));
+        assert!(prompt.is_at("//System/Apps//prompt.app/"));
+        // A folder on the way, a file beside it, a file below it.
+        assert!(!prompt.is_at("/System/Apps"));
+        assert!(!prompt.is_at("/System/Apps/notepad.app"));
+        assert!(!prompt.is_at("/System/Apps/prompt.app/more"));
+        assert!(!prompt.is_at("/"));
+        assert!(!prompt.is_at(""));
+    }
+}

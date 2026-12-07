@@ -17,7 +17,7 @@ use core::fmt;
 use core::ptr::NonNull;
 
 use duffos_kcore::display::{self, Choice, EdidError, Size};
-use duffos_kcore::settings;
+use duffos_registry::{TextSearch, old_settings};
 use uefi::boot::{self, AllocateType, OpenProtocolAttributes, OpenProtocolParams, SearchType};
 use uefi::runtime::ResetType;
 use uefi::{CStr16, Handle, Identify, Status, cstr16};
@@ -35,6 +35,7 @@ use crate::display::SizeList;
 use crate::drivers::framebuffer::{FramebufferInfo, PixelLayout};
 use crate::mm::memmap::PAGE_SIZE;
 use crate::util::{FixedString, Mib};
+use crate::{registry, settings};
 
 /// The largest size the kernel takes when neither the user nor the screen
 /// says which one to use.
@@ -324,26 +325,66 @@ pub fn init_graphics(chosen: Option<Size>) -> Result<GraphicsReport, GraphicsErr
     Err(GraphicsError::NoLinearFramebuffer)
 }
 
-/// The settings file as the firmware names it, on the DuffOS volume.
-const SETTINGS_PATH: &CStr16 = cstr16!("\\System\\settings.txt");
-/// More than the settings file ever holds.
-const SETTINGS_MAX_BYTES: usize = 2048;
+/// The files on the DuffOS volume that can say which size of the screen the
+/// user chose.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StoredIn {
+    /// The file of the registry that holds the system's own settings.
+    Registry,
+    /// The settings file of DuffOS 0.3, on a volume that no system with a
+    /// registry has started from yet.
+    OldSettings,
+}
+
+impl StoredIn {
+    /// The files in the order they are looked into. The old file only
+    /// counts where the registry has no file, which is also when the
+    /// registry takes it over later in the boot.
+    const ALL: [StoredIn; 2] = [StoredIn::Registry, StoredIn::OldSettings];
+
+    /// The file as the kernel names it, for the log.
+    pub fn path(self) -> &'static str {
+        match self {
+            StoredIn::Registry => registry::SYSTEM_FILE,
+            StoredIn::OldSettings => registry::OLD_SETTINGS_FILE,
+        }
+    }
+
+    /// The file as the firmware names it.
+    fn firmware_path(self) -> &'static CStr16 {
+        match self {
+            StoredIn::Registry => cstr16!("\\System\\Registry\\system.txt"),
+            StoredIn::OldSettings => cstr16!("\\System\\settings.txt"),
+        }
+    }
+
+    /// What the size of the screen is called in the file.
+    fn key(self) -> &'static str {
+        match self {
+            StoredIn::Registry => settings::SCREEN_SIZE_IN_FILE,
+            StoredIn::OldSettings => old_settings::SCREEN_SIZE,
+        }
+    }
+}
 
 /// What became of the look for the screen size the user chose in Settings.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StoredScreen {
-    /// The settings name this size.
-    Size(Size),
-    /// The settings leave the choice to the system.
+    /// This size is stored, in this file.
+    Size(Size, StoredIn),
+    /// What is stored leaves the choice to the system.
     Automatic,
-    /// There is a DuffOS volume, but no settings file on it yet.
+    /// There is a DuffOS volume, but nothing was ever set on it.
     NoSettings,
     /// The firmware shows no other volume on the disk the kernel was started
     /// from: a live medium, or a disk laid out by something else.
     NoVolume,
-    /// The settings file is there and cannot be read.
-    Unreadable(Status),
+    /// The file is there and cannot be read.
+    Unreadable(StoredIn, Status),
 }
+
+/// The firmware hands a file over in pieces of this size.
+const PIECE_BYTES: usize = 512;
 
 /// The bytes of a device path up to its last node, which is the one that
 /// tells the partitions of a disk apart.
@@ -357,9 +398,9 @@ fn path_of_disk(path: &DevicePath) -> &[u8] {
     path.as_bytes().get(..total - last).unwrap_or(&[])
 }
 
-/// Reads the settings file from a volume into `buffer`. `Ok(None)` if the
-/// volume has no such file.
-fn read_settings_file(volume: Handle, buffer: &mut [u8]) -> Result<Option<usize>, Status> {
+/// Lets `search` see a text file on a volume, which the firmware reads piece
+/// by piece. `Ok(false)` if the volume has no such file.
+fn search_file(volume: Handle, path: &CStr16, search: &mut TextSearch<'_>) -> Result<bool, Status> {
     let params = OpenProtocolParams {
         handle: volume,
         agent: boot::image_handle(),
@@ -372,30 +413,43 @@ fn read_settings_file(volume: Handle, buffer: &mut [u8]) -> Result<Option<usize>
             .map_err(|error| error.status())?;
     let file_system = file_system.get_mut().ok_or(Status::UNSUPPORTED)?;
     let mut root = file_system.open_volume().map_err(|error| error.status())?;
-    let handle = match root.open(SETTINGS_PATH, FileMode::Read, FileAttribute::empty()) {
+    let handle = match root.open(path, FileMode::Read, FileAttribute::empty()) {
         Ok(handle) => handle,
-        Err(error) if error.status() == Status::NOT_FOUND => return Ok(None),
+        Err(error) if error.status() == Status::NOT_FOUND => return Ok(false),
         Err(error) => return Err(error.status()),
     };
     let mut file = handle.into_regular_file().ok_or(Status::UNSUPPORTED)?;
-    let mut length = 0;
-    while length < buffer.len() {
-        match file.read(&mut buffer[length..]) {
+    let mut piece = [0u8; PIECE_BYTES];
+    // The registry reads no file that is larger than this; what follows in
+    // one that is says nothing here either.
+    let mut left = duffos_registry::MAX_FILE_BYTES;
+    while left > 0 {
+        match file.read(&mut piece) {
             Ok(0) => break,
-            Ok(read) => length += read,
+            Ok(read) => {
+                search.push(&piece[..read]);
+                left = left.saturating_sub(read);
+            }
             Err(error) => return Err(error.status()),
         }
     }
-    Ok(Some(length))
+    Ok(true)
 }
 
 /// Looks up the screen size the user chose in Settings.
 ///
 /// The size of the screen has to be asked for while boot services run, long
-/// before the kernel has a disk driver and a file system of its own. So the
-/// firmware reads the settings file: it shows every FAT volume it finds, and
-/// the DuffOS volume is the one that shares its disk with the volume the
-/// kernel was started from.
+/// before the kernel has a disk driver, a file system and memory of its own
+/// to give out. So the firmware reads the file of the registry that holds
+/// the setting, and the one line that matters is picked out of it as it
+/// comes: the firmware shows every FAT volume it finds, and the DuffOS
+/// volume is the one that shares its disk with the volume the kernel was
+/// started from.
+///
+/// A change to the registry that was cut short between its last two steps
+/// leaves the new text beside the place of the file for one start. That
+/// start does not find the size here and leaves it to the system; the
+/// registry service puts the text in its place a moment later.
 pub fn stored_screen_size() -> StoredScreen {
     let agent = boot::image_handle();
     let get = |handle| OpenProtocolParams {
@@ -433,18 +487,24 @@ pub fn stored_screen_size() -> StoredScreen {
         if path.get().map(path_of_disk) != Some(boot_disk) {
             continue;
         }
-        let mut buffer = [0u8; SETTINGS_MAX_BYTES];
-        match read_settings_file(volume, &mut buffer) {
-            Ok(Some(length)) => {
-                // A file that is not text says nothing, like an empty one.
-                let text = core::str::from_utf8(&buffer[..length]).unwrap_or("");
-                return match settings::parse(text).settings.screen {
-                    Some(size) => StoredScreen::Size(size),
-                    None => StoredScreen::Automatic,
-                };
+        for stored_in in StoredIn::ALL {
+            let mut search = TextSearch::new(stored_in.key());
+            match search_file(volume, stored_in.firmware_path(), &mut search) {
+                // A value that is no size leaves the choice to the system,
+                // like no value at all; the settings say later in the boot
+                // what is wrong with it.
+                Ok(true) => {
+                    return match search.finish().and_then(Size::parse) {
+                        Some(size) => StoredScreen::Size(size, stored_in),
+                        None => StoredScreen::Automatic,
+                    };
+                }
+                Ok(false) => outcome = StoredScreen::NoSettings,
+                Err(status) => {
+                    outcome = StoredScreen::Unreadable(stored_in, status);
+                    break;
+                }
             }
-            Ok(None) => outcome = StoredScreen::NoSettings,
-            Err(status) => outcome = StoredScreen::Unreadable(status),
         }
     }
     outcome
@@ -766,7 +826,9 @@ pub fn firmware_reset(kind: FirmwareReset) -> bool {
     // SAFETY: the kernel never called `SetVirtualAddressMap`, so the runtime
     // services run at their physical addresses, which are mapped (code
     // executable, data writable). The arguments ask for a plain reset
-    // without additional data.
+    // without additional data. Firmware code may use the vector registers,
+    // which trap while programs can run; nothing runs beside this any more.
+    crate::arch::cpu::allow_vector_instructions();
     unsafe { reset_system(kind, Status::SUCCESS, 0, core::ptr::null()) };
     true
 }

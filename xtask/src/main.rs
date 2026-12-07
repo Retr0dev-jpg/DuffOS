@@ -1,9 +1,9 @@
 //! Build tool for DuffOS.
 //!
 //! ```text
-//! cargo xtask build            build the kernel (a UEFI executable)
-//! cargo xtask image            build the kernel and the bootable disk image
-//! cargo xtask iso              build the kernel and the bootable ISO image
+//! cargo xtask build            build the kernel (a UEFI executable) and the programs
+//! cargo xtask image            build everything and the bootable disk image
+//! cargo xtask iso              build everything and the bootable ISO image
 //! cargo xtask run [options]    build everything and boot it in QEMU
 //! cargo xtask script <file>    run a scripted headless QEMU session
 //! cargo xtask test [filter...] run the test scenarios in tests/scenarios
@@ -17,6 +17,7 @@ mod dist;
 mod fatfix;
 mod image;
 mod iso;
+mod programs;
 mod qemu;
 mod script;
 mod vmware;
@@ -35,6 +36,8 @@ pub struct Paths {
     pub root: PathBuf,
     /// Output directory for images, logs and screenshots.
     pub build: PathBuf,
+    /// The folder of the programs, if `--apps` names one.
+    pub apps: Option<PathBuf>,
 }
 
 const KERNEL_TARGET: &str = "x86_64-unknown-uefi";
@@ -47,8 +50,9 @@ USAGE:
 
 COMMANDS:
     build                Build the kernel (target/x86_64-unknown-uefi/release/duffos-kernel.efi)
-    image                Build the kernel and the disk image (build/duffos.img)
-    iso                  Build the kernel and the ISO image (build/duffos.iso), a live
+                         and the programs
+    image                Build everything and the disk image (build/duffos.img)
+    iso                  Build everything and the ISO image (build/duffos.iso), a live
                          medium: started from it, DuffOS keeps its files in memory
     run                  Build everything and boot it in QEMU
     script <file>        Run a scripted, headless QEMU session (see xtask/src/script.rs)
@@ -79,7 +83,14 @@ OPTIONS for vmware:
 OPTIONS for build, image, iso, run and vmware:
     --features <list>    Cargo features for the kernel (for example crash-test)
 
+OPTIONS for every command that builds:
+    --apps <folder>      Where the programs are built from. An image holds the
+                         system and its programs, which are a Cargo workspace of
+                         their own: by default the folder `DuffOS Apps` next to
+                         this repository
+
 ENVIRONMENT:
+    DUFFOS_APPS          The folder of the programs, where --apps does not name it
     QEMU                 Path to qemu-system-x86_64
     OVMF_CODE, OVMF_VARS Paths to the UEFI firmware image and variable store
 ";
@@ -90,20 +101,34 @@ fn paths() -> Paths {
         .expect("xtask lives in a subdirectory of the repository")
         .to_path_buf();
     let build = root.join("build");
-    Paths { root, build }
+    Paths { root, build, apps: None }
 }
 
-/// Builds the kernel and returns the path of the EFI executable.
+/// Builds the kernel and returns the path of the EFI executable. The
+/// programs are built before it, because the kernel carries a copy of one
+/// of them: the Command Prompt, for when the volume cannot be read.
 ///
 /// The linker also writes a map file (`build/duffos-kernel.map`) that lists
 /// the address of every function, for looking up the "kernel image + offset"
 /// addresses shown on the panic screen.
-pub fn build_kernel(paths: &Paths, features: Option<&str>) -> Result<PathBuf> {
+pub fn build_kernel(paths: &Paths, features: Option<&str>, programs: &[programs::Program]) -> Result<PathBuf> {
     fs::create_dir_all(&paths.build)?;
     let map_file = paths.build.join("duffos-kernel.map");
     let cargo = env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
     let mut command = Command::new(cargo);
     command.current_dir(&paths.root);
+    match programs.iter().find(|program| program.is_at(programs::CARRIED_BY_THE_KERNEL)) {
+        Some(program) => {
+            command.env(programs::CARRIED_VARIABLE, &program.file);
+        }
+        None => {
+            println!(
+                "Note: no program goes to {}, so the kernel carries no copy of the Command Prompt.",
+                programs::CARRIED_BY_THE_KERNEL
+            );
+            command.env_remove(programs::CARRIED_VARIABLE);
+        }
+    }
     command.args(["rustc", "--package", "duffos-kernel", "--release", "--target", KERNEL_TARGET]);
     if let Some(features) = features {
         command.args(["--features", features]);
@@ -120,22 +145,36 @@ pub fn build_kernel(paths: &Paths, features: Option<&str>) -> Result<PathBuf> {
         .join("duffos-kernel.efi"))
 }
 
-/// Builds the kernel and the disk image and returns the image path.
+/// Builds the kernel, the programs and the disk image and returns the
+/// image path.
 pub fn make_image(paths: &Paths, features: Option<&str>) -> Result<PathBuf> {
-    let kernel = build_kernel(paths, features)?;
+    let programs = programs::build(paths)?;
+    let kernel = build_kernel(paths, features, &programs)?;
     fs::create_dir_all(&paths.build)?;
     let image = paths.build.join("duffos.img");
-    image::build_image(&kernel, &paths.root.join("rootfs"), &image)?;
+    let rootfs = paths.root.join("rootfs");
+    let contents = image::Contents {
+        rootfs: &rootfs,
+        programs: &programs,
+    };
+    image::build_image(&kernel, &contents, &image)?;
     println!("Disk image: {}", image.display());
     Ok(image)
 }
 
-/// Builds the kernel and the ISO image and returns the image path.
+/// Builds the kernel, the programs and the ISO image and returns the image
+/// path.
 pub fn make_iso(paths: &Paths, features: Option<&str>) -> Result<PathBuf> {
-    let kernel = build_kernel(paths, features)?;
+    let programs = programs::build(paths)?;
+    let kernel = build_kernel(paths, features, &programs)?;
     fs::create_dir_all(&paths.build)?;
     let iso = paths.build.join("duffos.iso");
-    let boot_volume = image::build_live_boot_volume(&kernel, &paths.root.join("rootfs"))?;
+    let rootfs = paths.root.join("rootfs");
+    let contents = image::Contents {
+        rootfs: &rootfs,
+        programs: &programs,
+    };
+    let boot_volume = image::build_live_boot_volume(&kernel, &contents)?;
     iso::build_iso(&boot_volume, &iso)?;
     println!("ISO image: {}", iso.display());
     Ok(iso)
@@ -178,14 +217,16 @@ fn run() -> Result<()> {
         return Ok(());
     }
     let command = args.remove(0);
-    let paths = paths();
+    let mut paths = paths();
     let features = take_option(&mut args, "--features")?;
+    paths.apps = take_option(&mut args, "--apps")?.map(PathBuf::from);
 
     match command.as_str() {
         "help" | "--help" | "-h" => print!("{HELP}"),
         "build" => {
             reject_leftovers(&args)?;
-            let kernel = build_kernel(&paths, features.as_deref())?;
+            let programs = programs::build(&paths)?;
+            let kernel = build_kernel(&paths, features.as_deref(), &programs)?;
             println!("Kernel: {}", kernel.display());
         }
         "image" => {

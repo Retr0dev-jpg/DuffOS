@@ -281,6 +281,11 @@ fn read_checked(address: u64) -> Option<u64> {
     if !address.is_multiple_of(8) || address.checked_add(8).is_none() {
         return None;
     }
+    // The memory of a program is not the kernel's to read: where the CPU
+    // can enforce that, trying would be one more fault.
+    if (paging::USER_BASE..paging::USER_END).contains(&address) {
+        return None;
+    }
     paging::translate(address)?;
     paging::translate(address + 7)?;
     // SAFETY: both ends of the 8-byte range are mapped, and the read is of a
@@ -350,7 +355,10 @@ fn print_call_trace(report: &mut Report, stack_pointer: u64) {
 
 /// Names the task that was running.
 fn print_task(report: &mut Report) {
-    let name = task::current_name().unwrap_or("unknown (the scheduler was in the middle of its work)");
+    let name = task::current_name();
+    let name = name
+        .as_ref()
+        .map_or("unknown (the scheduler was in the middle of its work)", |name| name.as_str());
     let _ = writeln!(report, "Task:     {name}");
 }
 

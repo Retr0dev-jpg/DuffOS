@@ -6,6 +6,12 @@
 //! purpose register and calls [`interrupt_dispatch`] with a pointer to the
 //! saved state. That saved state is what the panic screen prints after a
 //! fatal exception.
+//!
+//! A program reaches the kernel the same way: a system call is the software
+//! interrupt [`SYSCALL_VECTOR`], the one gate that code in ring 3 may use.
+//! The CPU changes to the kernel stack of the running task before it pushes
+//! anything, so the stub finds itself on a sound stack whatever the program
+//! did to its own.
 
 use core::arch::{asm, global_asm};
 use core::mem::size_of;
@@ -22,6 +28,8 @@ pub const TIMER_VECTOR: u8 = 0x40;
 pub const APIC_ERROR_VECTOR: u8 = 0x41;
 /// Vector the local APIC uses for spurious interrupts.
 pub const SPURIOUS_VECTOR: u8 = 0xFF;
+/// Vector of the system calls: the only one a program may raise itself.
+pub const SYSCALL_VECTOR: u8 = duffos_abi::SYSCALL_VECTOR;
 
 /// Vector numbers of the CPU exceptions the kernel treats specially.
 pub mod vector {
@@ -107,6 +115,11 @@ global_asm!(
         push r14
         push r15
         cld
+        // A program may have set the flag that lets the kernel touch the
+        // memory of programs (AC); the kernel runs without it.
+        pushfq
+        and qword ptr [rsp], -0x40001
+        popfq
         mov rdi, rsp
         call {dispatch}
         pop r15
@@ -164,12 +177,13 @@ impl GateDescriptor {
     };
 
     /// Present 64-bit interrupt gate (interrupts stay masked in the handler).
-    fn interrupt_gate(handler: u64, ist: u8) -> Self {
+    /// `from_programs` lets code in ring 3 raise the interrupt itself.
+    fn interrupt_gate(handler: u64, ist: u8, from_programs: bool) -> Self {
         Self {
             offset_low: handler as u16,
             selector: KERNEL_CODE_SELECTOR,
             ist,
-            type_attributes: 0x8E,
+            type_attributes: if from_programs { 0xEE } else { 0x8E },
             offset_middle: (handler >> 16) as u16,
             offset_high: (handler >> 32) as u32,
             reserved: 0,
@@ -205,7 +219,10 @@ pub fn init() {
             vector::MACHINE_CHECK => gdt::IST_MACHINE_CHECK,
             _ => 0,
         };
-        let gate = GateDescriptor::interrupt_gate(stubs + vector * STUB_SIZE, ist);
+        // A program that raises any other vector itself gets a general
+        // protection fault, which ends it.
+        let from_programs = vector == SYSCALL_VECTOR as u64;
+        let gate = GateDescriptor::interrupt_gate(stubs + vector * STUB_SIZE, ist, from_programs);
         // SAFETY: single-threaded boot with interrupts masked; the IDT is not
         // loaded yet, so nothing reads it concurrently.
         unsafe { (*idt)[vector as usize] = gate };
@@ -230,7 +247,7 @@ pub fn is_loaded() -> bool {
 
 /// Installs the handler for a device interrupt vector (32..=254).
 pub fn register_handler(vector: u8, handler: Handler) {
-    if vector >= 32 && vector != SPURIOUS_VECTOR {
+    if vector >= 32 && vector != SPURIOUS_VECTOR && vector != SYSCALL_VECTOR {
         HANDLERS[vector as usize].store(handler as usize, Ordering::Release);
     }
 }
@@ -263,7 +280,16 @@ pub fn spurious_count() -> u64 {
 /// Common Rust entry point for every interrupt and exception.
 extern "sysv64" fn interrupt_dispatch(frame: &mut InterruptFrame) {
     let vector = frame.vector;
+    // The two low bits of the code segment are the ring the CPU was in.
+    let from_program = frame.cs & 3 == 3;
     if vector < 32 {
+        // What a program does wrong ends the program. The three exceptions
+        // that say the machine itself is in trouble stop the system wherever
+        // they arrive.
+        let machine = matches!(vector, vector::NMI | vector::DOUBLE_FAULT | vector::MACHINE_CHECK);
+        if from_program && !machine {
+            crate::user::fault(frame);
+        }
         if vector == vector::BREAKPOINT {
             BREAKPOINTS.fetch_add(1, Ordering::SeqCst);
             return;
@@ -273,6 +299,15 @@ extern "sysv64" fn interrupt_dispatch(frame: &mut InterruptFrame) {
     if vector == SPURIOUS_VECTOR as u64 {
         // Spurious interrupts must not be acknowledged.
         SPURIOUS.fetch_add(1, Ordering::Relaxed);
+        return;
+    }
+    if vector == SYSCALL_VECTOR as u64 {
+        // Not a device: there is nothing to acknowledge.
+        if from_program {
+            crate::user::syscall::handle(frame);
+        } else {
+            UNHANDLED.fetch_add(1, Ordering::Relaxed);
+        }
         return;
     }
 
@@ -295,6 +330,11 @@ extern "sysv64" fn interrupt_dispatch(frame: &mut InterruptFrame) {
     // so the switch can happen right here: the interrupted task continues
     // from this line when it gets the CPU back.
     crate::task::after_interrupt();
+    // On the way back into a program: this is where a program is ended that
+    // somebody wants ended. It holds nothing of the kernel's at this moment.
+    if from_program {
+        crate::user::at_border();
+    }
 }
 
 /// Human-readable name of a CPU exception vector.

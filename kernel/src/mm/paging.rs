@@ -6,9 +6,29 @@
 //! 0x0000_0000_0000_0000  page 0 is never mapped (null pointer guard)
 //! 0x0000_0000_0000_1000  identity map of physical memory: virtual == physical
 //!        ...             (all RAM, at least the first 4 GiB, 2 MiB pages)
+//! 0x0000_4000_0000_0000  the part of a program, different in every address
+//!        ...             space (see `mm/user.rs`); the kernel maps nothing here
+//! 0x0000_8000_0000_0000  end of the part of a program
 //! 0xFFFF_8000_0000_0000  kernel heap, grows upwards on demand
 //! 0xFFFF_9000_0000_0000  kernel task stacks, each below an unmapped guard page
 //! ```
+//!
+//! # One address space for each program
+//!
+//! Every program has a top-level table of its own. It holds the same entries
+//! as the kernel's, so the kernel is mapped alike in all of them and a task
+//! switch can change the address space while kernel code runs. What differs
+//! is the part of the program: 128 entries of the table that maps 512 GiB
+//! with each entry, which the kernel's tables never use (they refuse
+//! addresses in that range).
+//!
+//! An entry that the kernel adds to its own top-level table later (device
+//! registers far up in the address space, for instance) is written into the
+//! tables of all programs at the same moment, under the same lock. Tables
+//! below the top level are shared, so changes there need nothing.
+//!
+//! No kernel mapping carries the user bit on any level, and a mapping of a
+//! program carries it on every level.
 //!
 //! The kernel image itself lives in the identity map, wherever the firmware
 //! loaded it. Its sections are remapped with 4 KiB pages so that code is not
@@ -38,14 +58,23 @@ pub const HEAP_BASE: u64 = 0xFFFF_8000_0000_0000;
 /// Start of the kernel stack region.
 pub const STACKS_BASE: u64 = 0xFFFF_9000_0000_0000;
 
-const ENTRY_PRESENT: u64 = 1 << 0;
-const ENTRY_WRITABLE: u64 = 1 << 1;
+pub(super) const ENTRY_PRESENT: u64 = 1 << 0;
+pub(super) const ENTRY_WRITABLE: u64 = 1 << 1;
+/// Code in ring 3 may use the mapping.
+pub(super) const ENTRY_USER: u64 = 1 << 2;
 const ENTRY_WRITE_THROUGH: u64 = 1 << 3;
 const ENTRY_CACHE_DISABLE: u64 = 1 << 4;
-const ENTRY_LARGE: u64 = 1 << 7;
-const ENTRY_NO_EXECUTE: u64 = 1 << 63;
+pub(super) const ENTRY_LARGE: u64 = 1 << 7;
+pub(super) const ENTRY_NO_EXECUTE: u64 = 1 << 63;
 /// Bits 12..51: the physical address stored in an entry.
-const ENTRY_ADDRESS: u64 = 0x000F_FFFF_FFFF_F000;
+pub(super) const ENTRY_ADDRESS: u64 = 0x000F_FFFF_FFFF_F000;
+
+/// The part of the address space that belongs to a program.
+pub const USER_BASE: u64 = duffos_abi::layout::USER_BASE;
+/// First address above the part of a program.
+pub const USER_END: u64 = duffos_abi::layout::USER_END;
+/// Most address spaces of programs that can exist at the same time.
+pub const MAX_USER_SPACES: usize = crate::task::MAX_TASKS;
 
 const CR0_WRITE_PROTECT: u64 = 1 << 16;
 const CR4_LA57: u64 = 1 << 12;
@@ -118,7 +147,7 @@ impl fmt::Display for MapError {
 }
 
 /// Index into the page table at `level` (1 = page table ... 5 = PML5).
-fn table_index(address: u64, level: u8) -> usize {
+pub(super) fn table_index(address: u64, level: u8) -> usize {
     ((address >> (12 + 9 * (level as u32 - 1))) & 0x1FF) as usize
 }
 
@@ -143,7 +172,28 @@ struct PageTables {
     identity_limit: u64,
     /// Whether CR3 points at these tables yet.
     active: bool,
+    /// The top-level tables of the programs, which follow the kernel's.
+    user_roots: [UserRoot; MAX_USER_SPACES],
 }
+
+/// The tables of a program that hold entries of the kernel.
+#[derive(Clone, Copy)]
+struct UserRoot {
+    /// Physical address of its top-level table; zero for a free slot.
+    root: u64,
+    /// The table whose entries 128 to 255 are the program's own: the
+    /// top-level table itself with four levels; with five, the one below
+    /// its first entry.
+    low: u64,
+}
+
+impl UserRoot {
+    const NONE: Self = Self { root: 0, low: 0 };
+}
+
+/// The entries of the table that maps 512 GiB with each entry which belong
+/// to the program.
+pub(super) const USER_ENTRIES: core::ops::Range<usize> = 128..256;
 
 impl PageTables {
     fn leaf_bits(&self, protection: Protection) -> u64 {
@@ -169,19 +219,23 @@ impl PageTables {
     /// (1 for a 4 KiB page, 2 for a 2 MiB page). Missing intermediate tables
     /// are created and a 2 MiB page in the way is split into 4 KiB pages.
     fn entry(&mut self, address: u64, target_level: u8) -> Result<*mut u64, MapError> {
-        if !is_canonical(address, self.levels) {
+        // The part of the programs is not the kernel's to map.
+        if !is_canonical(address, self.levels) || (USER_BASE..USER_END).contains(&address) {
             return Err(MapError::BadAddress);
         }
         let mut table = self.root;
         let mut level = self.levels;
         while level > target_level {
+            let index = table_index(address, level);
             // SAFETY: `table` is the identity-mapped address of a page table
             // frame owned by these page tables; the index is below 512.
-            let entry = unsafe { &mut *(table as *mut u64).add(table_index(address, level)) };
+            let entry = unsafe { &mut *(table as *mut u64).add(index) };
             if *entry & ENTRY_PRESENT == 0 {
                 let frame = phys::alloc_zeroed_frame().ok_or(MapError::OutOfMemory)?;
                 // Intermediate entries are permissive; the leaf decides.
                 *entry = frame | ENTRY_PRESENT | ENTRY_WRITABLE;
+                let value = *entry;
+                self.share_entry(table, index, value);
             } else if *entry & ENTRY_LARGE != 0 {
                 if level != 2 {
                     return Err(MapError::UnsupportedLargePage);
@@ -200,6 +254,45 @@ impl PageTables {
         }
         // SAFETY: as above.
         Ok(unsafe { (table as *mut u64).add(table_index(address, level)) })
+    }
+
+    /// The table of the kernel whose entries 128 to 255 are left to the
+    /// programs: the top-level table with four levels; with five, the one
+    /// below its first entry (zero if there is none).
+    fn low_table(&self) -> u64 {
+        if self.levels == 4 {
+            return self.root;
+        }
+        // SAFETY: the root is a page table frame of these tables.
+        let first = unsafe { (self.root as *const u64).read() };
+        if first & ENTRY_PRESENT != 0 { first & ENTRY_ADDRESS } else { 0 }
+    }
+
+    /// Writes an entry that the kernel has just added to one of the tables
+    /// that every program has a copy of into all those copies.
+    fn share_entry(&mut self, table: u64, index: usize, value: u64) {
+        let top = table == self.root;
+        let low = self.levels == 5 && table == self.low_table();
+        if !top && !low {
+            // A table below those: the programs' tables point at it.
+            return;
+        }
+        for user in self.user_roots.iter().filter(|user| user.root != 0) {
+            let target = if low {
+                user.low
+            } else if self.levels == 5 && index == 0 {
+                // With five levels a program has a table of its own below
+                // the first entry; that entry never changes.
+                continue;
+            } else {
+                user.root
+            };
+            // SAFETY: `target` is a page table frame of a program's address
+            // space, registered by `adopt_user_root` and identity mapped;
+            // the index is below 512 and never one of the program's own
+            // entries, since `entry` refuses addresses in that range.
+            unsafe { (target as *mut u64).add(index).write(value) };
+        }
     }
 
     /// Maps one 4 KiB page.
@@ -257,6 +350,8 @@ static TABLES: SpinLock<Option<PageTables>> = SpinLock::new("page-tables", None)
 /// End of the identity-mapped range, for lock-free validation of physical
 /// addresses found in firmware tables.
 static IDENTITY_LIMIT: AtomicU64 = AtomicU64::new(0);
+/// Physical address of the kernel's own top-level table, once it is active.
+static KERNEL_ROOT: AtomicU64 = AtomicU64::new(0);
 
 /// Facts about the new address space, for the boot log.
 #[derive(Debug, Clone, Copy)]
@@ -295,6 +390,7 @@ pub fn build(
         write_combining: has_pat,
         identity_limit: 0,
         active: false,
+        user_roots: [UserRoot::NONE; MAX_USER_SPACES],
     };
 
     // Identity map: all RAM, and at least the low 4 GiB where firmware tables
@@ -386,11 +482,101 @@ pub fn activate() -> Result<ActiveState, MapError> {
     }
     tables.active = true;
     IDENTITY_LIMIT.store(tables.identity_limit, Ordering::Release);
+    KERNEL_ROOT.store(tables.root, Ordering::Release);
     Ok(ActiveState {
         root: tables.root,
         no_execute: tables.no_execute,
         write_combining: tables.write_combining,
     })
+}
+
+/// Physical address of the kernel's own top-level table: the address space
+/// of every task that is not a program. Zero until [`activate`] has run.
+pub fn kernel_root() -> u64 {
+    KERNEL_ROOT.load(Ordering::Acquire)
+}
+
+/// What the tables of a program need to know about the kernel's.
+#[derive(Clone, Copy, Debug)]
+pub struct UserLayout {
+    /// 4 or 5.
+    pub levels: u8,
+    /// Whether the CPU supports the no-execute bit.
+    pub no_execute: bool,
+}
+
+/// How the address spaces of programs are laid out on this machine, or why
+/// there can be none.
+pub fn user_layout() -> Result<UserLayout, MapError> {
+    let guard = TABLES.lock();
+    let tables = guard.as_ref().filter(|tables| tables.active).ok_or(MapError::NotReady)?;
+    let low = tables.low_table();
+    if low == 0 {
+        return Err(MapError::NotReady);
+    }
+    // The kernel must have left the part of the programs alone.
+    for index in USER_ENTRIES {
+        // SAFETY: `low` is a page table frame of the kernel's tables.
+        if unsafe { (low as *const u64).add(index).read() } != 0 {
+            return Err(MapError::BadAddress);
+        }
+    }
+    Ok(UserLayout {
+        levels: tables.levels,
+        no_execute: tables.no_execute,
+    })
+}
+
+/// Makes the two fresh, zero-filled frames `root` and `low` the top of a
+/// program's address space: fills them with the entries of the kernel and
+/// keeps them up to date from here on. With four levels `low` is `root`.
+///
+/// Returns the level count. Fails if [`MAX_USER_SPACES`] spaces exist.
+pub(super) fn adopt_user_root(root: u64, low: u64) -> Result<u8, MapError> {
+    let mut guard = TABLES.lock();
+    let tables = active_tables(&mut guard)?;
+    let kernel_low = tables.low_table();
+    let levels = tables.levels;
+    if kernel_low == 0 || (levels == 4) != (root == low) {
+        return Err(MapError::NotReady);
+    }
+    let slot = tables.user_roots.iter().position(|user| user.root == 0).ok_or(MapError::OutOfMemory)?;
+    // SAFETY: all four are page table frames, identity mapped: two of the
+    // kernel's tables, and two that the caller has just allocated and that
+    // nothing else refers to yet. The lock keeps the kernel's from changing.
+    unsafe {
+        if levels == 5 {
+            core::ptr::copy_nonoverlapping(tables.root as *const u64, root as *mut u64, 512);
+            // The first entry leads to the program's own copy of the table
+            // below it. It covers the map of physical memory as well as the
+            // part of the program, so it has to let ring 3 through; the
+            // kernel's entries below do not.
+            (root as *mut u64).write(low | ENTRY_PRESENT | ENTRY_WRITABLE | ENTRY_USER);
+        }
+        core::ptr::copy_nonoverlapping(kernel_low as *const u64, low as *mut u64, 512);
+        for index in USER_ENTRIES {
+            (low as *mut u64).add(index).write(0);
+        }
+    }
+    tables.user_roots[slot] = UserRoot { root, low };
+    Ok(levels)
+}
+
+/// Forgets a program's address space: its tables are no longer written to.
+pub(super) fn release_user_root(root: u64) {
+    if let Some(tables) = TABLES.lock().as_mut() {
+        for user in tables.user_roots.iter_mut().filter(|user| user.root == root) {
+            *user = UserRoot::NONE;
+        }
+    }
+}
+
+/// Number of address spaces of programs that exist right now.
+pub fn user_space_count() -> usize {
+    TABLES
+        .lock()
+        .as_ref()
+        .map_or(0, |tables| tables.user_roots.iter().filter(|user| user.root != 0).count())
 }
 
 /// Reloads CR3, dropping every cached translation.

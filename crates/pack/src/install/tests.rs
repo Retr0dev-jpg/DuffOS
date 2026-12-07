@@ -1,0 +1,884 @@
+//! Tests of installing: on a volume and a registry in memory that can be
+//! cut off after any number of steps, the way the power goes.
+
+use std::collections::BTreeMap;
+
+use super::*;
+use crate::{Description, build, head};
+
+// --- A system in memory -----------------------------------------------------------
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Node {
+    File(Vec<u8>),
+    Folder,
+}
+
+/// A volume and a registry in memory. Names are found without regard to
+/// large and small letters, as on the real volume.
+#[derive(Clone)]
+struct Fake {
+    /// By the path in small letters: the name as it was written, and what
+    /// is there.
+    nodes: BTreeMap<String, (String, Node)>,
+    /// By the key in small letters: the key as it was written, and its
+    /// text. A value that begins with `#` stands for a number: it is no
+    /// text, and is not among the texts of a branch.
+    registry: BTreeMap<String, (String, String)>,
+    free: u64,
+    cluster: u32,
+    /// Steps taken so far: every question and every change is one.
+    steps: usize,
+    /// The step at which the power goes: it and every later one fail.
+    cut: Option<usize>,
+    /// The change (counted from 0) that fails once, as a full volume would.
+    fail_change: Option<usize>,
+    /// Changes made so far.
+    changes: usize,
+}
+
+const CUT: &str = "the power is off";
+
+/// What a system holds: its files and folders by their paths, and the
+/// keys of its registry with their values.
+type State = (Vec<(String, Node)>, Vec<(String, String)>);
+
+impl Fake {
+    fn new() -> Self {
+        let mut fake = Self {
+            nodes: BTreeMap::new(),
+            registry: BTreeMap::new(),
+            free: 10 * 1024 * 1024,
+            cluster: 512,
+            steps: 0,
+            cut: None,
+            fail_change: None,
+            changes: 0,
+        };
+        for folder in ["/Apps", "/System", "/Home", "/samples"] {
+            fake.nodes.insert(folder.to_lowercase(), (folder[1..].to_string(), Node::Folder));
+        }
+        fake
+    }
+
+    /// One more step, unless the power is off.
+    fn step(&mut self) -> Result<(), Failure> {
+        if self.cut.is_some_and(|cut| self.steps >= cut) {
+            return Err(CUT.to_string());
+        }
+        self.steps += 1;
+        Ok(())
+    }
+
+    /// One more change, unless it is the one that fails.
+    fn change(&mut self) -> Result<(), Failure> {
+        self.step()?;
+        let index = self.changes;
+        self.changes += 1;
+        if self.fail_change == Some(index) {
+            return Err("the volume is full".to_string());
+        }
+        Ok(())
+    }
+
+    fn node(&self, path: &str) -> Option<&Node> {
+        if path == "/" {
+            return Some(&Node::Folder);
+        }
+        self.nodes.get(&path.to_lowercase()).map(|(_, node)| node)
+    }
+
+    fn parent_is_folder(&self, path: &str) -> bool {
+        let parent = path.rsplit_once('/').map_or("", |(parent, _)| parent);
+        parent.is_empty() || self.node(parent) == Some(&Node::Folder)
+    }
+
+    fn put(&mut self, path: &str, node: Node) {
+        let name = path.rsplit('/').next().unwrap().to_string();
+        self.nodes.insert(path.to_lowercase(), (name, node));
+    }
+
+    /// The files and folders outside the folder the installer works in,
+    /// and the registry: what an installation is to leave whole.
+    fn state(&self) -> State {
+        let nodes = self
+            .nodes
+            .iter()
+            .filter(|(path, _)| !path.starts_with(&WORK.to_lowercase()))
+            .map(|(path, (_, node))| (path.clone(), node.clone()))
+            .collect();
+        let registry = self.registry.values().cloned().collect();
+        (nodes, registry)
+    }
+
+    /// What lies in the folder the installer works in, besides its own
+    /// folders.
+    fn rubbish(&self) -> Vec<String> {
+        let own = [WORK.to_lowercase(), NEW.to_lowercase(), OLD.to_lowercase()];
+        self.nodes
+            .keys()
+            .filter(|path| path.starts_with(&own[0]) && !own.contains(path))
+            .cloned()
+            .collect()
+    }
+
+    fn file(&self, path: &str) -> Option<&[u8]> {
+        match self.node(path) {
+            Some(Node::File(bytes)) => Some(bytes),
+            _ => None,
+        }
+    }
+
+    fn key(&self, key: &str) -> Option<&str> {
+        self.registry.get(&key.to_lowercase()).map(|(_, value)| value.as_str())
+    }
+}
+
+impl System for Fake {
+    fn find(&mut self, path: &str) -> Result<Option<bool>, Failure> {
+        self.step()?;
+        Ok(self.node(path).map(|node| *node == Node::Folder))
+    }
+
+    fn list(&mut self, folder: &str) -> Result<Vec<Entry>, Failure> {
+        self.step()?;
+        if self.node(folder) != Some(&Node::Folder) {
+            return Err(format!("{folder} is no folder"));
+        }
+        let inside = format!("{}/", folder.to_lowercase());
+        Ok(self
+            .nodes
+            .iter()
+            .filter(|(path, _)| path.strip_prefix(&inside).is_some_and(|rest| !rest.contains('/')))
+            .map(|(_, (name, node))| Entry {
+                name: name.clone(),
+                is_folder: *node == Node::Folder,
+            })
+            .collect())
+    }
+
+    fn create_dir(&mut self, path: &str) -> Result<(), Failure> {
+        self.change()?;
+        if self.node(path).is_some() || !self.parent_is_folder(path) {
+            return Err(format!("{path} cannot be made"));
+        }
+        self.put(path, Node::Folder);
+        Ok(())
+    }
+
+    fn write(&mut self, path: &str, data: &[u8], append: bool) -> Result<(), Failure> {
+        self.change()?;
+        if !self.parent_is_folder(path) || self.node(path) == Some(&Node::Folder) {
+            return Err(format!("{path} cannot be written"));
+        }
+        if data.len() as u64 > self.free {
+            return Err("the volume is full".to_string());
+        }
+        self.free -= data.len() as u64;
+        let mut bytes = match (append, self.node(path)) {
+            (true, Some(Node::File(bytes))) => bytes.clone(),
+            (true, _) => return Err(format!("{path} is not there to be added to")),
+            (false, _) => Vec::new(),
+        };
+        bytes.extend_from_slice(data);
+        self.put(path, Node::File(bytes));
+        Ok(())
+    }
+
+    fn read(&mut self, path: &str) -> Result<Vec<u8>, Failure> {
+        self.step()?;
+        self.file(path).map(<[u8]>::to_vec).ok_or_else(|| format!("{path} is no file"))
+    }
+
+    fn remove(&mut self, path: &str) -> Result<(), Failure> {
+        self.change()?;
+        let inside = format!("{}/", path.to_lowercase());
+        if self.node(path).is_none() || self.nodes.keys().any(|other| other.starts_with(&inside)) {
+            return Err(format!("{path} cannot be removed"));
+        }
+        if let Some((_, Node::File(bytes))) = self.nodes.remove(&path.to_lowercase()) {
+            self.free += bytes.len() as u64;
+        }
+        Ok(())
+    }
+
+    fn rename(&mut self, from: &str, to: &str) -> Result<(), Failure> {
+        self.change()?;
+        if self.node(from).is_none() || self.node(to).is_some() || !self.parent_is_folder(to) {
+            return Err(format!("{from} cannot be moved to {to}"));
+        }
+        let (old, new) = (from.to_lowercase(), to.to_lowercase());
+        let moved: Vec<String> = self
+            .nodes
+            .keys()
+            .filter(|path| **path == old || path.starts_with(&format!("{old}/")))
+            .cloned()
+            .collect();
+        for path in moved {
+            let (name, node) = self.nodes.remove(&path).unwrap();
+            let name = if path == old { to.rsplit('/').next().unwrap().to_string() } else { name };
+            self.nodes.insert(format!("{new}{}", &path[old.len()..]), (name, node));
+        }
+        Ok(())
+    }
+
+    fn room(&mut self) -> Result<Room, Failure> {
+        self.step()?;
+        Ok(Room {
+            free_bytes: self.free,
+            cluster_bytes: self.cluster,
+        })
+    }
+
+    fn value(&mut self, key: &str) -> Option<String> {
+        self.step().ok()?;
+        self.key(key).filter(|value| !value.starts_with('#')).map(str::to_string)
+    }
+
+    fn set(&mut self, key: &str, value: &str) -> Result<(), Failure> {
+        self.change()?;
+        self.registry.insert(key.to_lowercase(), (key.to_string(), value.to_string()));
+        Ok(())
+    }
+
+    fn unset(&mut self, key: &str) -> Result<(), Failure> {
+        self.change()?;
+        self.registry.remove(&key.to_lowercase());
+        Ok(())
+    }
+
+    fn values(&mut self, below: &str) -> Vec<(String, String)> {
+        if self.step().is_err() {
+            return Vec::new();
+        }
+        let inside = format!("{}/", below.to_lowercase());
+        self.registry
+            .iter()
+            .filter(|(key, (_, value))| key.starts_with(&inside) && !value.starts_with('#'))
+            .map(|(_, pair)| pair.clone())
+            .collect()
+    }
+
+    fn keys(&mut self, below: &str) -> Vec<String> {
+        if self.step().is_err() {
+            return Vec::new();
+        }
+        let inside = format!("{}/", below.to_lowercase());
+        self.registry
+            .iter()
+            .filter(|(key, _)| key.starts_with(&inside))
+            .map(|(_, (key, _))| key.clone())
+            .collect()
+    }
+}
+
+// --- Packages ---------------------------------------------------------------------
+
+/// A program's file whose note says this about it.
+fn program(id: &str, name: &str, version: &str, window: bool) -> Vec<u8> {
+    let mut note = format!("abi = 1\nid = {id}\nname = {name}\nversion = {version}\n");
+    if window {
+        note.push_str("window = 300x200\n");
+    }
+    let mut file = vec![0u8; duffos_exe::BUILT_HEADER_BYTES + 64];
+    let len = duffos_exe::build(&[0xc3], &note, &mut file).expect("a program for the test");
+    file.truncate(len);
+    file
+}
+
+fn description(id: &str, name: &str, version: &str) -> Description {
+    Description {
+        id: id.to_string(),
+        name: name.to_string(),
+        version: version.to_string(),
+        program: format!("{id}.app"),
+        about: String::new(),
+    }
+}
+
+/// A package of a program and the files given.
+fn package(id: &str, name: &str, version: &str, more: &[(&str, &[u8])]) -> Vec<u8> {
+    let program = program(id, name, version, true);
+    let file = format!("{id}.app");
+    let mut files: Vec<(&str, &[u8])> = vec![(file.as_str(), program.as_slice())];
+    files.extend_from_slice(more);
+    build(&description(id, name, version), &files).expect("a package for the test")
+}
+
+/// Bytes that fill more than one piece of copying.
+fn long() -> Vec<u8> {
+    (0..PIECE_BYTES + PIECE_BYTES / 2).map(|index| (index % 251) as u8).collect()
+}
+
+fn clock_1() -> Vec<u8> {
+    package("clock", "Clock", "1.0.0", &[("docs/notes.txt", b"The first version.\n"), ("only-in-1.txt", b"old")])
+}
+
+fn clock_2() -> Vec<u8> {
+    let long = long();
+    package(
+        "clock",
+        "Clock",
+        "1.1.0",
+        &[("docs/notes.txt", b"Shows seconds too.\n"), ("docs/more/long.bin", &long), ("empty", &[])],
+    )
+}
+
+fn reader(package: &[u8]) -> impl FnMut(u64, &mut [u8]) -> bool + '_ {
+    move |offset, into| {
+        let start = offset as usize;
+        match package.get(start..start + into.len()) {
+            Some(bytes) => {
+                into.copy_from_slice(bytes);
+                true
+            }
+            None => false,
+        }
+    }
+}
+
+/// Checks and installs a package, as the Installer does.
+fn put_on(fake: &mut Fake, package: &[u8]) -> Result<Plan, String> {
+    let (head, plan) = check(fake, package.len() as u64, reader(package)).map_err(|refusal| refusal.to_string())?;
+    install(fake, &head, &plan, reader(package), |_, _| {}).map_err(|error| error.to_string())?;
+    Ok(plan)
+}
+
+fn with_clock_1() -> Fake {
+    let mut fake = Fake::new();
+    put_on(&mut fake, &clock_1()).unwrap();
+    fake
+}
+
+// --- The tests --------------------------------------------------------------------
+
+#[test]
+fn a_package_is_installed_whole() {
+    let mut fake = Fake::new();
+    let package = clock_1();
+    let (head, plan) = check(&mut fake, package.len() as u64, reader(&package)).unwrap();
+    assert_eq!(fake.changes, 0, "checking changes nothing");
+    assert_eq!(plan.folder, "/Apps/Clock");
+    assert_eq!(plan.program, "/Apps/Clock/clock.app");
+    assert_eq!(plan.replaces, None);
+    assert_eq!(plan.needs_bytes, needs_bytes(&head, 512));
+    let mut told: Vec<(String, u64)> = Vec::new();
+    install(&mut fake, &head, &plan, reader(&package), |name, bytes| told.push((name.to_string(), bytes))).unwrap();
+    assert_eq!(told.first().map(|(name, bytes)| (name.as_str(), *bytes)), Some(("clock.app", 0)));
+    assert_eq!(told.last().map(|(name, bytes)| (name.as_str(), *bytes)), Some(("only-in-1.txt", head.bytes)));
+
+    assert_eq!(fake.file("/Apps/Clock/clock.app"), Some(program("clock", "Clock", "1.0.0", true).as_slice()));
+    assert_eq!(fake.file("/Apps/Clock/docs/notes.txt"), Some(&b"The first version.\n"[..]));
+    assert_eq!(fake.file("/Apps/Clock/only-in-1.txt"), Some(&b"old"[..]));
+    assert_eq!(fake.key("system/programs/clock"), Some("/Apps/Clock/clock.app"));
+    assert_eq!(fake.key("system/installed/clock/name"), Some("Clock"));
+    assert_eq!(fake.key("system/installed/clock/version"), Some("1.0.0"));
+    assert_eq!(fake.key("system/installed/clock/folder"), Some("/Apps/Clock"));
+    assert_eq!(fake.registry.len(), 4);
+    assert_eq!(fake.rubbish(), Vec::<String>::new());
+    assert_eq!(
+        installed(&mut fake),
+        [Installed {
+            id: "clock".into(),
+            name: "Clock".into(),
+            version: "1.0.0".into(),
+            folder: "/Apps/Clock".into(),
+            program: "/Apps/Clock/clock.app".into(),
+        }]
+    );
+    assert_eq!(recover(&mut fake), Ok(Recovered::Nothing));
+}
+
+#[test]
+fn a_newer_version_takes_the_place_of_the_older_one() {
+    let mut fake = with_clock_1();
+    let package = clock_2();
+    let (head, plan) = check(&mut fake, package.len() as u64, reader(&package)).unwrap();
+    assert_eq!(plan.replaces.as_ref().map(|old| old.version.as_str()), Some("1.0.0"));
+    assert_eq!(plan.order, Ordering::Greater);
+    install(&mut fake, &head, &plan, reader(&package), |_, _| {}).unwrap();
+    assert_eq!(fake.file("/Apps/Clock/clock.app"), Some(program("clock", "Clock", "1.1.0", true).as_slice()));
+    assert_eq!(fake.file("/Apps/Clock/docs/notes.txt"), Some(&b"Shows seconds too.\n"[..]));
+    assert_eq!(fake.file("/Apps/Clock/docs/more/long.bin"), Some(long().as_slice()));
+    assert_eq!(fake.file("/Apps/Clock/empty"), Some(&[][..]));
+    assert_eq!(fake.node("/Apps/Clock/only-in-1.txt"), None, "nothing of the old version is left");
+    assert_eq!(fake.key("system/installed/clock/version"), Some("1.1.0"));
+    assert_eq!(fake.registry.len(), 4);
+    assert_eq!(fake.rubbish(), Vec::<String>::new());
+
+    // The same version again, and the older one over the newer: both can
+    // be done, and the plan says which it is.
+    let (_, plan) = check(&mut fake, package.len() as u64, reader(&package)).unwrap();
+    assert_eq!(plan.order, Ordering::Equal);
+    let older = clock_1();
+    let (_, plan) = check(&mut fake, older.len() as u64, reader(&older)).unwrap();
+    assert_eq!(plan.order, Ordering::Less);
+    put_on(&mut fake, &older).unwrap();
+    assert_eq!(fake.key("system/installed/clock/version"), Some("1.0.0"));
+    assert_eq!(fake.node("/Apps/Clock/docs/more"), None);
+}
+
+#[test]
+fn a_program_that_changed_its_name_moves_to_the_new_folder() {
+    let mut fake = with_clock_1();
+    let renamed = package("clock", "Clock Pro", "2.0.0", &[]);
+    let plan = put_on(&mut fake, &renamed).unwrap();
+    assert_eq!(plan.folder, "/Apps/Clock Pro");
+    assert_eq!(fake.node("/Apps/Clock"), None);
+    assert!(fake.file("/Apps/Clock Pro/clock.app").is_some());
+    assert_eq!(fake.key("system/programs/clock"), Some("/Apps/Clock Pro/clock.app"));
+    assert_eq!(fake.key("system/installed/clock/folder"), Some("/Apps/Clock Pro"));
+    // Only the letters changed: the folder is the same one on the volume.
+    let mut fake = with_clock_1();
+    put_on(&mut fake, &package("clock", "CLOCK", "2.0.0", &[])).unwrap();
+    assert_eq!(fake.nodes.get("/apps/clock").map(|(name, _)| name.as_str()), Some("CLOCK"));
+    assert_eq!(fake.rubbish(), Vec::<String>::new());
+}
+
+/// Holds that a package is refused with what `said` returns true for, and
+/// that nothing at all was changed.
+#[track_caller]
+fn refused(fake: &Fake, package: &[u8], said: impl Fn(&Refusal) -> bool) -> String {
+    let mut tried = fake.clone();
+    let refusal = check(&mut tried, package.len() as u64, reader(package)).expect_err("the package is refused");
+    assert!(said(&refusal), "{refusal:?}");
+    assert_eq!(tried.changes, fake.changes, "nothing was written");
+    assert_eq!(tried.state(), fake.state());
+    refusal.to_string()
+}
+
+#[test]
+fn a_package_that_is_wrong_is_refused_before_anything_is_written() {
+    let fake = Fake::new();
+    let good = clock_1();
+
+    // A byte of a file is another one.
+    let mut damaged = good.clone();
+    let last = damaged.len() - 1;
+    damaged[last] ^= 1;
+    let said = refused(&fake, &damaged, |refusal| matches!(refusal, Refusal::Package(PackError::FileSum { .. })));
+    assert_eq!(
+        said,
+        "it is damaged: the file only-in-1.txt in it does not have the sum that the package names for it"
+    );
+    // A byte of the head is.
+    let mut damaged = good.clone();
+    damaged[40] ^= 1;
+    refused(&fake, &damaged, |refusal| *refusal == Refusal::Package(PackError::HeadSum));
+    // The file was cut.
+    refused(&fake, &good[..good.len() - 1], |refusal| matches!(refusal, Refusal::Package(PackError::Length { .. })));
+    refused(&fake, b"some words", |refusal| matches!(refusal, Refusal::Package(PackError::NotAPackage(_))));
+
+    // A file that would lie outside the folder of the program. The sums
+    // are right: only its name is wrong.
+    let program = program("clock", "Clock", "1.0.0", true);
+    let text = crate::description_text(&description("clock", "Clock", "1.0.0"));
+    let mut outside = head(
+        &text,
+        &[("clock.app", program.len() as u64, Sha256::of(&program)), ("../../Home/planted.txt", 2, Sha256::of(b"hi"))],
+    );
+    outside.extend_from_slice(&program);
+    outside.extend_from_slice(b"hi");
+    let said = refused(&fake, &outside, |refusal| matches!(refusal, Refusal::Package(PackError::Name { .. })));
+    assert_eq!(
+        said,
+        "it holds a file whose name cannot be used (\"../../Home/planted.txt\": it leads out of the folder of the program)"
+    );
+
+    // More than the volume has room for.
+    let mut small = Fake::new();
+    small.free = 3000;
+    let said = refused(&small, &good, |refusal| matches!(refusal, Refusal::NoRoom { free: 3000, .. }));
+    assert!(said.starts_with("it needs ") && said.ends_with(" KB on the volume, and 2 KB are free"), "{said}");
+    // Room for the files alone is not enough: the reserve counts.
+    let head_of_good = read_head(good.len() as u64, reader(&good)).unwrap();
+    small.free = needs_bytes(&head_of_good, 512) - 1;
+    refused(&small, &good, |refusal| matches!(refusal, Refusal::NoRoom { .. }));
+    small.free += 1;
+    assert!(check(&mut small, good.len() as u64, reader(&good)).is_ok());
+}
+
+#[test]
+fn a_program_that_is_not_what_the_package_says_is_refused() {
+    let fake = Fake::new();
+    let with_program = |program: &[u8], id: &str| {
+        let file = format!("{id}.app");
+        build(&description(id, "Clock", "1.0.0"), &[(file.as_str(), program)]).unwrap()
+    };
+    // No program at all.
+    let said = refused(&fake, &with_program(b"just text", "clock"), |refusal| matches!(refusal, Refusal::Program(_)));
+    assert!(said.starts_with("the program in it cannot be used: clock.app is not a DuffOS program ("), "{said}");
+    // Another id, name or version than the package says.
+    for (program, what) in [
+        (program("other", "Clock", "1.0.0", true), "id"),
+        (program("clock", "Watch", "1.0.0", true), "name"),
+        (program("clock", "Clock", "9.9.9", true), "version"),
+    ] {
+        let said = refused(&fake, &with_program(&program, "clock"), |refusal| matches!(refusal, Refusal::Program(_)));
+        assert!(said.contains(&format!("its {what} is")), "{said}");
+    }
+    let said = refused(&fake, &with_program(&program("other", "Clock", "1.0.0", true), "clock"), |_| true);
+    assert_eq!(
+        said,
+        "the program in it cannot be used: it says that its id is \"other\", and the package says \"clock\""
+    );
+    // A program without a window.
+    let said = refused(&fake, &with_program(&program("clock", "Clock", "1.0.0", false), "clock"), |refusal| {
+        matches!(refusal, Refusal::Program(_))
+    });
+    assert!(said.ends_with("it has no window, and the Menu starts only programs that have one"), "{said}");
+    // A program that takes the id of one of the system.
+    let own = program("notepad", "Notepad", "9.0.0", true);
+    let notepad = build(&description("notepad", "Notepad", "9.0.0"), &[("notepad.app", own.as_slice())]).unwrap();
+    let said = refused(&fake, &notepad, |refusal| *refusal == Refusal::OfTheSystem("notepad".into()));
+    assert_eq!(said, "its program calls itself \"notepad\", which is a program of the system");
+}
+
+#[test]
+fn what_is_in_the_way_is_not_overwritten() {
+    let good = clock_1();
+    // The registry names a program of that id, and no package put it there.
+    let mut fake = Fake::new();
+    fake.set("system/programs/clock", "/samples/clock.app").unwrap();
+    let said = refused(&fake, &good, |refusal| matches!(refusal, Refusal::Registered { .. }));
+    assert!(said.contains("(/samples/clock.app)"), "{said}");
+    // The folder is there and is nobody's, or another program's.
+    let mut fake = Fake::new();
+    fake.create_dir("/Apps/clock").unwrap();
+    refused(&fake, &good, |refusal| *refusal == Refusal::FolderTaken("/Apps/Clock".into()));
+    let mut fake = with_clock_1();
+    let other = package("other-clock", "Clock", "1.0.0", &[]);
+    let said = refused(&fake, &other, |refusal| matches!(refusal, Refusal::FolderTaken(_)));
+    assert_eq!(said, "/Apps/Clock is there already and belongs to something else");
+    // An installation has not ended.
+    fake.create_dir(WORK).ok();
+    fake.write(JOURNAL, b"id = clock\n", false).unwrap();
+    refused(&fake, &clock_2(), |refusal| *refusal == Refusal::Busy);
+    assert_eq!(uninstall(&mut fake, "clock"), Err(UninstallError::Busy));
+}
+
+/// What `fake` holds is what `before` or `after` held, and nothing lies
+/// around. Returns whether it is `after`.
+#[track_caller]
+fn whole(fake: &Fake, before: &Fake, after: &Fake, when: &str) -> bool {
+    assert_eq!(fake.rubbish(), Vec::<String>::new(), "{when}");
+    let state = fake.state();
+    if state == after.state() {
+        return true;
+    }
+    assert!(state == before.state(), "{when}: neither as before nor installed:\n{state:#?}");
+    false
+}
+
+/// Installs `package` on `before` with the power going at every step in
+/// turn, puts things right when the power is back, and holds that the
+/// program is then installed whole or not at all. Returns how often each
+/// came out.
+fn cut_at_every_step(before: &Fake, package: &[u8]) -> (usize, usize) {
+    let mut after = before.clone();
+    put_on(&mut after, package).unwrap();
+    let steps = after.steps - before.steps;
+    let (mut undone, mut done) = (0, 0);
+    for cut in 0..=steps {
+        let mut fake = before.clone();
+        fake.cut = Some(before.steps + cut);
+        let result = put_on(&mut fake, package);
+        assert!(result.is_ok() || cut < steps, "nothing was cut: {result:?}");
+        // The power is back. The system looks at what was left.
+        fake.cut = None;
+        let found = recover(&mut fake).unwrap_or_else(|failure| panic!("cut after {cut} steps: {failure}"));
+        let installed = whole(&fake, before, &after, &format!("cut after {cut} steps"));
+        // What was said to be installed is.
+        assert!(installed || result.is_err(), "cut after {cut} steps");
+        if installed {
+            assert_eq!(found, Recovered::Nothing, "cut after {cut} steps");
+            done += 1;
+        } else {
+            undone += 1;
+        }
+        // Looking again finds nothing to do.
+        assert_eq!(recover(&mut fake), Ok(Recovered::Nothing));
+        // And the package can be installed after all.
+        put_on(&mut fake, package).unwrap_or_else(|error| panic!("cut after {cut} steps, then again: {error}"));
+        assert!(whole(&fake, before, &after, "installed after the cut"));
+    }
+    (undone, done)
+}
+
+#[test]
+fn an_installation_that_is_cut_off_leaves_nothing_behind() {
+    let (undone, done) = cut_at_every_step(&Fake::new(), &clock_1());
+    assert!(undone > 20, "{undone} cuts were undone");
+    // Once the journal is gone the program is installed, whenever the
+    // power goes after that.
+    assert!(done >= 2, "{done} cuts left the program installed");
+}
+
+#[test]
+fn an_update_that_is_cut_off_leaves_the_old_version_whole() {
+    let before = with_clock_1();
+    let (undone, done) = cut_at_every_step(&before, &clock_2());
+    assert!(undone > 30 && done >= 2, "{undone} undone, {done} done");
+    // The same when the program moves to a folder of another name.
+    let (undone, done) = cut_at_every_step(&before, &package("clock", "Clock Pro", "2.0.0", &[("notes.txt", b"new")]));
+    assert!(undone > 20 && done >= 2, "{undone} undone, {done} done");
+}
+
+#[test]
+fn putting_right_can_be_cut_off_too() {
+    for (before, package) in [(Fake::new(), clock_1()), (with_clock_1(), clock_2())] {
+        let mut after = before.clone();
+        put_on(&mut after, &package).unwrap();
+        let steps = after.steps - before.steps;
+        for cut in 0..steps {
+            let mut stopped = before.clone();
+            stopped.cut = Some(before.steps + cut);
+            let _ = put_on(&mut stopped, &package);
+            stopped.cut = None;
+            // How many steps putting right takes from here.
+            let mut probe = stopped.clone();
+            recover(&mut probe).unwrap();
+            let needed = probe.steps - stopped.steps;
+            for second in 0..needed {
+                let mut fake = stopped.clone();
+                fake.cut = Some(stopped.steps + second);
+                recover(&mut fake).expect_err("putting right was cut off");
+                fake.cut = None;
+                recover(&mut fake).unwrap_or_else(|failure| panic!("cut after {cut}, then after {second}: {failure}"));
+                whole(&fake, &before, &after, &format!("cut after {cut} steps, then after {second} of putting right"));
+            }
+        }
+    }
+}
+
+#[test]
+fn a_step_that_fails_is_undone_at_once() {
+    for (before, package) in [(Fake::new(), clock_1()), (with_clock_1(), clock_2())] {
+        let mut after = before.clone();
+        put_on(&mut after, &package).unwrap();
+        let changes = after.changes - before.changes;
+        let mut undone = 0;
+        for failing in 0..changes {
+            let mut fake = before.clone();
+            fake.fail_change = Some(before.changes + failing);
+            let (head, plan) = check(&mut fake, package.len() as u64, reader(&package)).unwrap();
+            match install(&mut fake, &head, &plan, reader(&package), |_, _| {}) {
+                Err(InstallError::Undone(why)) => {
+                    assert_eq!(why, "the volume is full", "change {failing}");
+                    assert!(!whole(&fake, &before, &after, &format!("change {failing} failed")));
+                    assert_eq!(fake.node(JOURNAL), None);
+                    undone += 1;
+                }
+                // What fails after the journal is gone is the removal of
+                // the old version, which the next start makes up for.
+                Ok(()) => {
+                    recover(&mut fake).unwrap();
+                    assert!(whole(&fake, &before, &after, &format!("change {failing} failed")));
+                }
+                Err(error) => panic!("change {failing}: {error}"),
+            }
+        }
+        assert!(undone > 10, "{undone}");
+    }
+    // The package is not what it was when it was checked.
+    let mut fake = Fake::new();
+    let package = clock_1();
+    let (head, plan) = check(&mut fake, package.len() as u64, reader(&package)).unwrap();
+    let mut changed = package.clone();
+    let last = changed.len() - 1;
+    changed[last] ^= 1;
+    let error = install(&mut fake, &head, &plan, reader(&changed), |_, _| {}).unwrap_err();
+    assert_eq!(error.to_string(), "The package changed while it was read (only-in-1.txt). Nothing was changed");
+    assert!(!whole(&fake, &Fake::new(), &with_clock_1(), "a package that changed"));
+}
+
+#[test]
+fn a_program_is_taken_off_whole() {
+    let mut fake = with_clock_1();
+    fake.set("apps/clock/alarm", "7:00").unwrap();
+    fake.set("apps/clock/hours", "#12").unwrap();
+    fake.set("apps/clock/window/size", "300x200").unwrap();
+    fake.set("system/installed/clock/count", "#3").unwrap();
+    fake.set("apps/clock2/alarm", "8:00").unwrap();
+    fake.set("types/txt/program", "clock").unwrap();
+    fake.set("types/md/program", "notepad").unwrap();
+    fake.set("types/clock/kind", "clock").unwrap();
+    let installed_with_keys = fake.clone();
+
+    let removed = uninstall(&mut fake, "clock").unwrap();
+    assert_eq!(removed.left, None);
+    assert_eq!((removed.program.name.as_str(), removed.program.version.as_str()), ("Clock", "1.0.0"));
+    assert_eq!(removed.program.program, "/Apps/Clock/clock.app");
+    let mut clean = Fake::new();
+    clean.set("apps/clock2/alarm", "8:00").unwrap();
+    clean.set("types/md/program", "notepad").unwrap();
+    clean.set("types/clock/kind", "clock").unwrap();
+    assert_eq!(fake.state(), clean.state());
+    assert_eq!(fake.rubbish(), Vec::<String>::new());
+    assert_eq!(installed(&mut fake), []);
+    assert_eq!(uninstall(&mut fake, "clock"), Err(UninstallError::NotInstalled("clock".into())));
+    assert_eq!(uninstall(&mut fake, "Not An Id"), Err(UninstallError::NotInstalled("Not An Id".into())));
+    assert_eq!(
+        uninstall(&mut fake, "notepad").unwrap_err().to_string(),
+        "no program \"notepad\" was installed from a package"
+    );
+
+    // Cut off at any step, it is finished by doing it again.
+    let mut probe = installed_with_keys.clone();
+    uninstall(&mut probe, "clock").unwrap();
+    let steps = probe.steps - installed_with_keys.steps;
+    for cut in 0..steps {
+        let mut fake = installed_with_keys.clone();
+        fake.cut = Some(installed_with_keys.steps + cut);
+        let _ = uninstall(&mut fake, "clock");
+        fake.cut = None;
+        assert_eq!(recover(&mut fake), Ok(Recovered::Nothing), "cut after {cut} steps");
+        match uninstall(&mut fake, "clock") {
+            Ok(_) | Err(UninstallError::NotInstalled(_)) => {}
+            Err(error) => panic!("cut after {cut} steps: {error}"),
+        }
+        assert_eq!(fake.state(), clean.state(), "cut after {cut} steps");
+        assert_eq!(fake.rubbish(), Vec::<String>::new());
+    }
+}
+
+#[test]
+fn only_the_folder_of_a_program_is_ever_removed() {
+    for (path, is) in [
+        ("/Apps/Clock", true),
+        ("/Apps/My clock 2", true),
+        ("/Apps", false),
+        ("/Apps/", false),
+        ("/Apps/..", false),
+        ("/Apps/Clock/docs", false),
+        ("/Apps/Clock/..", false),
+        ("/Home", false),
+        ("/Home/Clock", false),
+        ("Apps/Clock", false),
+        ("/AppsClock", false),
+        ("", false),
+    ] {
+        assert_eq!(is_program_folder(path), is, "{path:?}");
+    }
+    // The registry says that the program lies where no program lies.
+    let mut fake = Fake::new();
+    fake.write("/Home/notes.txt", b"mine", false).unwrap();
+    fake.set("system/installed/clock/name", "Clock").unwrap();
+    fake.set("system/installed/clock/version", "1.0.0").unwrap();
+    fake.set("system/installed/clock/folder", "/Home").unwrap();
+    assert_eq!(installed(&mut fake), [], "it is not listed");
+    let removed = uninstall(&mut fake, "clock").unwrap();
+    assert_eq!(removed.program.folder, "/Home");
+    assert_eq!(fake.file("/Home/notes.txt"), Some(&b"mine"[..]));
+    assert!(fake.registry.is_empty());
+    // The journal names such a place: it is not acted on.
+    for text in [
+        "id = clock\nfolder = /Home\nend\n",
+        "id = clock\nfolder = /Apps/Clock/..\nend\n",
+        "id = clock\nfolder = /Apps/Clock\nold-name = Clock\nold-version = 1\nold-folder = /Home\nold-program = \nend\n",
+        "id = Not An Id\nfolder = /Apps/Clock\nend\n",
+        "id = clock\nfolder = /Apps/Clock\n",
+        "id = clock\nfolder = /Apps/Clock\nsomething = else\nend\n",
+        "",
+    ] {
+        assert_eq!(Journal::parse(text), None, "{text:?}");
+    }
+}
+
+#[test]
+fn the_journal_is_read_as_it_was_written() {
+    let fresh = Journal {
+        id: "clock".into(),
+        folder: "/Apps/Clock".into(),
+        old: None,
+    };
+    assert_eq!(fresh.text(), "id = clock\nfolder = /Apps/Clock\nend\n");
+    assert_eq!(Journal::parse(&fresh.text()), Some(fresh));
+    let update = Journal {
+        id: "clock".into(),
+        folder: "/Apps/Clock Pro".into(),
+        old: Some(Installed {
+            id: "clock".into(),
+            name: "Clock".into(),
+            version: "1.0.0".into(),
+            folder: "/Apps/Clock".into(),
+            program: "/Apps/Clock/clock.app".into(),
+        }),
+    };
+    assert_eq!(Journal::parse(&update.text()), Some(update.clone()));
+    // The Menu did not know the old version: that is kept too.
+    let unlisted = Journal {
+        old: update.old.clone().map(|old| Installed {
+            program: String::new(),
+            ..old
+        }),
+        ..update
+    };
+    assert_eq!(Journal::parse(&unlisted.text()), Some(unlisted));
+}
+
+#[test]
+fn a_journal_that_cannot_be_read_costs_no_program() {
+    // An update was stopped with the old version moved aside, and the
+    // journal is not what was written.
+    let mut fake = with_clock_1();
+    fake.rename("/Apps/Clock", "/System/Installer/old/Clock").unwrap();
+    fake.create_dir("/System/Installer/new/Clock").unwrap();
+    fake.write("/System/Installer/new/Clock/clock.app", b"half", false).unwrap();
+    fake.write(JOURNAL, b"id = clo", false).unwrap();
+    assert_eq!(recover(&mut fake), Ok(Recovered::Unreadable));
+    assert_eq!(fake.rubbish(), Vec::<String>::new());
+    assert_eq!(fake.state(), with_clock_1().state());
+    // With the new version in its place already, the old one goes.
+    let mut fake = with_clock_1();
+    fake.create_dir("/System/Installer/old/Clock").unwrap();
+    fake.write("/System/Installer/old/Clock/old.txt", b"old", false).unwrap();
+    fake.write(JOURNAL, &[0xff, 0xfe], false).unwrap();
+    assert_eq!(recover(&mut fake), Ok(Recovered::Unreadable));
+    assert_eq!(fake.rubbish(), Vec::<String>::new());
+    assert_eq!(fake.state(), with_clock_1().state());
+    // What is said of each outcome.
+    assert_eq!(
+        Recovered::Undone {
+            id: "clock".into(),
+            folder: "/Apps/Clock".into(),
+            back: None
+        }
+        .to_string(),
+        "the installation of clock in /Apps/Clock had not ended; it was undone, and nothing of it is left"
+    );
+    let old = installed(&mut with_clock_1()).pop();
+    assert_eq!(
+        Recovered::Undone {
+            id: "clock".into(),
+            folder: "/Apps/Clock".into(),
+            back: old
+        }
+        .to_string(),
+        "the installation of clock in /Apps/Clock had not ended; it was undone, and Clock 1.0.0 is back"
+    );
+}
+
+#[test]
+fn the_room_a_package_needs_counts_whole_pieces() {
+    let one = build(&description("clock", "Clock", "1.0.0"), &[("clock.app", &[7u8; 513][..])]).unwrap();
+    let head_of = |package: &[u8]| read_head(package.len() as u64, reader(package)).unwrap();
+    // Two pieces for the file, one for the folder.
+    assert_eq!(needs_bytes(&head_of(&one), 512), 2 * 512 + 512 + RESERVE_BYTES);
+    assert_eq!(needs_bytes(&head_of(&one), 4096), 4096 + 4096 + RESERVE_BYTES);
+    // A folder inside takes a piece of its own, however its name is
+    // written; an empty file takes none.
+    let more = build(
+        &description("clock", "Clock", "1.0.0"),
+        &[("clock.app", &[7u8; 513][..]), ("docs/a.txt", b"a"), ("DOCS/b.txt", b"b"), ("empty", &[])],
+    )
+    .unwrap();
+    assert_eq!(needs_bytes(&head_of(&more), 512), (2 + 1 + 1) * 512 + 2 * 512 + RESERVE_BYTES);
+    // Many names fill more than one piece of a folder.
+    let names: Vec<String> = (0..40).map(|index| format!("a-long-name-for-a-small-file-{index}.txt")).collect();
+    let mut files: Vec<(&str, &[u8])> = vec![("clock.app", &[7u8; 1][..])];
+    files.extend(names.iter().map(|name| (name.as_str(), &b"x"[..])));
+    let many = build(&description("clock", "Clock", "1.0.0"), &files).unwrap();
+    let entries = 2 + 2 + 40 * 4;
+    assert_eq!(needs_bytes(&head_of(&many), 512), 41 * 512 + (entries * 32u64).div_ceil(512) * 512 + RESERVE_BYTES);
+}

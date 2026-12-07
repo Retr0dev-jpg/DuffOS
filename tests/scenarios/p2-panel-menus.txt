@@ -112,7 +112,7 @@ mouse-right-click
 wait-serial "desktop| menu at 300 350" 10
 mouse-to 360 398
 mouse-click
-wait-serial "picker| Open in /: 5 items" 10
+wait-serial "picker| Open in /: 6 items" 10
 sleep 800
 mouse-to 300 350
 mouse-right-click

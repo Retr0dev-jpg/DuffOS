@@ -1,0 +1,40 @@
+# Phase 4, milestone 4, the Menu from the registry, part 2 of 2: the
+# system starts again from the disk of part 1. The program the registry
+# names is in the Menu from the start, and what the other keys name is
+# said once and left out.
+option keep-image
+option features test-mirror
+wait-serial "shell? /> " 120
+wait-log "Started desktop (" 20
+expect-serial "[ WARN ] Programs — system/programs/notepad = /samples/peek.app does not name a program"
+expect-serial "[ WARN ] Program gone (/samples/gone.app) — "
+expect-serial "[ WARN ] Program words (/samples/hello.txt) — it is not a DuffOS program: the file does not start with the signature of an executable; it is not in the Menu"
+expect-serial "Started program manager (Notepad, File Explorer, Command Prompt, Settings, Task Manager, Peek; up to 12 windows)"
+key ctrl-esc
+wait-serial ": Notepad | File Explorer | Command Prompt | Peek | Settings | Task Manager | Restart | Shut down" 10
+sleep 300
+key down
+key down
+key down
+key down
+key ret
+wait-serial "desktop| menu chose Peek" 10
+wait-log "Started peek (window 3)" 10
+wait-log "peek| shows nothing" 10
+sleep 500
+
+# The Task Manager shows it with its name, and ends it.
+key ctrl-shift-esc
+wait-log "Started task manager (window 4)" 10
+wait-log "taskmgr| programs: Home - File Explorer (window 1), Command Prompt (window 2), Peek (window 3), Task Manager (window 4); system: kernel, idle, desktop" 20
+wait-log "taskmgr| Peek has a picture of its own" 10
+sleep 500
+shot p4-menu-03-task-manager
+key alt-f4
+sleep 500
+key esc
+wait-serial "desktop| focus 2" 10
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

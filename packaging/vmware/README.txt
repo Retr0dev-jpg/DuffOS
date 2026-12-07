@@ -3,8 +3,9 @@ DuffOS @VERSION@ for VMware
 
 DuffOS is a minimal x86_64 operating system written in Rust. It boots through
 UEFI, shows its boot log, and starts a desktop with windows, a taskbar and
-five programs: a text editor (Notepad), a file explorer, a command prompt,
-a task manager and a program for the settings.
+its programs: a text editor (Notepad), a file explorer, a command prompt,
+a task manager and a program for the settings. The programs are files on
+the disk and run outside the kernel; more are installed from packages.
 
 This folder is a virtual machine for VMware Workstation and VMware
 Workstation Player:
@@ -29,6 +30,12 @@ the machine off ("Shut down"); the file readme.txt on the disk, and the
 texts in its folder "docs", say the rest. In the command prompt, "help"
 lists the commands. What is written to the disk is kept in
 DuffOS-flat.vmdk.
+
+To install a program, double-click its package in the file explorer. The
+folder "samples" on the disk holds one to try: clock-1.0.0.duff, a small
+clock, and clock-1.1.0.duff, a newer version to install over it. The
+program is then in the Menu; the page "Apps" of Settings takes it off
+again.
 
 The screen is 1280x800 pixels to begin with. "Settings" (in the Menu, and
 as an icon on the desktop) lists the other sizes VMware offers, up to

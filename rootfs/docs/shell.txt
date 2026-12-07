@@ -15,6 +15,7 @@ Commands:
   notepad [file]       open Notepad, with the file if one is named
   clear                clear the window
   dmesg                print the kernel log (boot messages included)
+  reg [key]            show the registry (see below)
   reboot               restart the computer
   shutdown             turn the computer off
 
@@ -26,6 +27,53 @@ Output can be written to a file:
 
 Paths use "/" as separator. "." is the current folder and ".." its parent.
 Names that contain spaces must be quoted: mkdir "my folder"
+
+Programs:
+
+  A first word that ends in ".app", or that has a "/" in it, names a
+  program, and what follows is handed to it:
+
+  /samples/hello.app                  start it
+  hello.app numbers.txt               in the folder it is in; a program
+                                      starts in the folder of the prompt
+  /samples/hello.app > out.txt        what it writes can go to a file
+
+  Ctrl+C ends a program that runs. A program that does something it is
+  not allowed to is ended by the system, and the prompt says why.
+
+  The system knows Notepad, File Explorer, Command Prompt, Settings and
+  Task Manager. It knows another program once the registry names its
+  file under "system/programs/", with a name of your choice (small
+  letters, digits and "-"):
+
+  reg set system/programs/peek = /samples/peek.app
+
+  From then on the program is in the Menu, with the name and the picture
+  its file has, and the File Explorer offers it under "Open with" for
+  the files it says it opens. "reg rm system/programs/peek" takes it out
+  again; the file stays where it is.
+
+  That is what the Installer does for a program that comes as a package
+  (see programs.txt); it also writes down what it installed, under
+  "system/installed/".
+
+The registry:
+
+  The settings of the system and of the programs are kept in one place.
+  A key is a path of names. "system/..." holds what Settings shows,
+  "apps/<program>/..." what a program keeps for itself, "types/..." what
+  opens which kind of file. A value is a text, a number, yes or no, or a
+  list: [a, b, c]. Every change is on the disk at once, in the folder
+  /System/Registry, one text file for each branch.
+
+  reg                                   everything that is stored
+  reg system/taskbar                    what is stored at or below a key
+  reg set system/desktop/colour = Sage  store a value
+  reg rm system/desktop/colour          take it away: what holds when
+                                        nothing is set holds again
+  reg set types/log/program = peek      the program that opens the files
+                                        whose names end with ".log" (the
+                                        name the system knows it by)
 
 Keys:
 

@@ -1,0 +1,152 @@
+# Phase 4, milestone 4: programs as files. A file that ends with .app and
+# holds a program shows the picture the program asks for and is started by
+# a double click, wherever it is. Where the name of a file and what it
+# holds do not agree, the file is not opened, and the message names both:
+# a text that is called a program, a program that is called a text.
+option features test-mirror
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 2 items" 10
+wait-log "Started desktop (" 20
+line "echo just some words > /Home/words.txt"
+wait-serial "shell? /> " 10
+wait-log "explorer| shows: Documents, Pictures, words.txt" 10
+
+# The programs of the system in their folder, each with its own picture.
+mouse-to 425 357
+mouse-click
+wait-serial "desktop| focus 1" 10
+sleep 500
+key backspace
+wait-serial "explorer| /: " 10
+type "system"
+key ret
+key ret
+wait-serial "explorer| /System: " 10
+type "apps"
+key ret
+key ret
+wait-serial "explorer| /System/Apps: 6 items" 10
+wait-log "explorer| shows: explorer.app, installer.app, notepad.app, prompt.app, settings.app, taskmgr.app" 10
+key home
+wait-serial "explorer| kind of explorer.app: Program, picture folder" 10
+key down
+wait-serial "explorer| kind of installer.app: Program, picture package" 10
+key down
+wait-serial "explorer| kind of notepad.app: Program, picture notepad" 10
+key down
+wait-serial "explorer| kind of prompt.app: Program, picture terminal" 10
+key down
+wait-serial "explorer| kind of settings.app: Program, picture gear" 10
+key down
+wait-serial "explorer| kind of taskmgr.app: Program, picture activity" 10
+sleep 300
+shot p4-programs-01-system
+key alt-ret
+wait-serial "dialog| Properties: Name: taskmgr.app Kind: Program Program: Task Manager 0.4.0 Location: Computer > System > Apps Size: " 10
+key ret
+wait-serial "dialog| answer: OK" 10
+
+# A sample program with a picture that it draws itself. A copy of it goes
+# to the home folder.
+key backspace
+wait-serial "explorer| /System: " 10
+key backspace
+wait-serial "explorer| /: " 10
+type "samples"
+key ret
+key ret
+wait-serial "explorer| /samples: " 10
+type "peek"
+key ret
+wait-serial "explorer| kind of peek.app: Program, picture a drawing of its own" 10
+key ctrl-c
+wait-serial "clipboard| copied /samples/peek.app" 10
+mouse-to 103 124
+mouse-click
+wait-serial "explorer| /Home: 3 items" 10
+key ctrl-v
+wait-serial "explorer| pasted peek.app into /Home" 10
+wait-serial "selected peek.app" 10
+wait-log "explorer| shows: Documents, Pictures, peek.app, words.txt" 10
+sleep 800
+shot p4-programs-02-home
+
+# A double click starts it.
+mouse-to 325 194
+mouse-double-click
+wait-serial "explorer| started /Home/peek.app" 10
+wait-log "Started peek (window 3)" 10
+wait-log "peek| shows nothing" 10
+sleep 500
+shot p4-programs-03-started
+key esc
+wait-serial "desktop| focus 1" 10
+sleep 300
+
+# A text file that is given the name of a program: it has the picture of
+# a program that asks for none, and it is not started.
+key down
+wait-serial "selected words.txt" 10
+key f2
+wait-serial "dialog| Rename" 10
+key ctrl-a
+type "words.app"
+key ret
+wait-serial "explorer| renamed /Home/words.txt to /Home/words.app" 10
+wait-serial "explorer| kind of words.app: Program, picture program" 10
+sleep 300
+key ret
+wait-serial "explorer| refused /Home/words.app: its name says Program, it holds text" 10
+wait-serial "dialog| This file is not what its name says: words.app is called a program: its name ends with .app. What it holds is text, not a program. It was not started. [OK]" 10
+sleep 300
+shot p4-programs-04-not-a-program
+key ret
+wait-serial "dialog| answer: OK" 10
+# A double click is refused the same way.
+mouse-to 325 220
+mouse-double-click
+wait-serial "explorer| refused /Home/words.app: its name says Program, it holds text" 10
+wait-serial "dialog| This file is not what its name says" 10
+key ret
+wait-serial "dialog| answer: OK" 10
+
+# A program that is given the name of a text file: it is not opened in
+# Notepad, and not started either.
+key up
+wait-serial "selected peek.app" 10
+key f2
+wait-serial "dialog| Rename" 10
+key ctrl-a
+type "peek.txt"
+key ret
+wait-serial "explorer| renamed /Home/peek.app to /Home/peek.txt" 10
+wait-serial "explorer| kind of peek.txt: Text file, picture text-file" 10
+sleep 300
+key ret
+wait-serial "explorer| refused /Home/peek.txt: its name says Text file, it holds a program" 10
+wait-serial "dialog| This file is not what its name says: peek.txt holds a program, but its name calls it something else (Text file): the name of a program ends with .app. It was not opened. [OK]" 10
+sleep 300
+shot p4-programs-05-not-a-text
+key ret
+wait-serial "dialog| answer: OK" 10
+# Its menu has no way around that.
+mouse-to 325 194
+mouse-right-click
+wait-serial ": Open | Open with... | Cut | Copy | Rename... | Delete... | Properties" 10
+key down
+key down
+key ret
+wait-serial "explorer| refused /Home/peek.txt: its name says Text file, it holds a program" 10
+wait-serial "dialog| This file is not what its name says" 10
+key ret
+wait-serial "dialog| answer: OK" 10
+
+mouse-to 1100 600
+mouse-click
+wait-serial "desktop| focus 2" 10
+line "shutdown"
+wait-exit 60
+reject-serial "notepad| opened"
+reject-serial "Started peek (window 4)"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

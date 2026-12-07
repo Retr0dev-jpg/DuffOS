@@ -1,0 +1,144 @@
+# Phase 4, milestone 1: a program that does what a program may not do is
+# ended, the log says what it did, and the system goes on. One mode of
+# faults.app after the other; after each the prompt answers, and at the end
+# so do the Task Manager and the Menu.
+option features test-mirror
+wait-serial "shell? /> " 120
+line "cd samples"
+wait-serial "shell? /samples> " 20
+
+# Memory of the kernel: read, written, run.
+line "faults.app read-kernel"
+wait-serial "shell| faults: this program reads memory of the kernel." 30
+wait-serial "shell| faults.app: the system ended it: it tried to read from 0xffff800000000000, which is memory of the kernel (page fault at instruction 0x4000004" 20
+wait-serial "shell? /samples> " 20
+wait-log "[ WARN ] Ended Faults (program 9) — it tried to read from 0xffff800000000000, which is memory of the kernel (page fault at instruction 0x4000004" 20
+wait-log "[  OK  ] Stopped Faults (program 9; the system ended it; " 20
+line "faults.app write-kernel"
+wait-serial "shell| faults.app: the system ended it: it tried to write to 0xffff800000000000, which is memory of the kernel (page fault at instruction 0x4000004" 30
+wait-serial "shell? /samples> " 20
+line "faults.app jump-kernel"
+wait-serial "shell| faults.app: the system ended it: it tried to run code at 0x100000, which is memory of the kernel (page fault at instruction 0x100000)" 30
+wait-serial "shell? /samples> " 20
+line "echo the prompt answers"
+wait-serial "shell| the prompt answers" 20
+wait-serial "shell? /samples> " 20
+
+# A null pointer, its own code written to, its own data run.
+line "faults.app null"
+wait-serial "shell| faults.app: the system ended it: it tried to read from 0x0, which is a null pointer (page fault at instruction 0x4000004" 30
+wait-serial "shell? /samples> " 20
+line "faults.app write-code"
+wait-serial "shell| faults.app: the system ended it: it tried to write to 0x4000004" 30
+wait-serial ", which it may only read (page fault at instruction 0x4000004" 20
+wait-serial "shell? /samples> " 20
+line "faults.app run-data"
+wait-serial "shell| faults.app: the system ended it: it tried to run code at 0x4000004" 30
+wait-serial ", which holds no code (page fault at instruction 0x4000004" 20
+wait-serial "shell? /samples> " 20
+
+# What the processor itself refuses: a division by zero, instructions and
+# parts of the machine that are the kernel's, registers programs do not
+# have.
+line "faults.app divide"
+wait-serial "shell| faults.app: the system ended it: it divided by zero, or the result of a division did not fit (instruction at 0x4000004" 30
+wait-serial "shell? /samples> " 20
+line "faults.app privileged"
+wait-serial "shell| faults.app: the system ended it: it used an instruction or a part of the machine that is the kernel's alone (general protection fault at instruction 0x4000004" 30
+wait-serial "shell? /samples> " 20
+line "faults.app port"
+wait-serial "shell| faults.app: the system ended it: it used an instruction or a part of the machine that is the kernel's alone (general protection fault at instruction 0x4000004" 30
+wait-serial "shell? /samples> " 20
+line "faults.app vector"
+wait-serial "shell| faults.app: the system ended it: it used a floating-point or vector instruction, which programs may not (instruction at 0x4000004" 30
+wait-serial "shell? /samples> " 20
+line "echo the prompt still answers"
+wait-serial "shell| the prompt still answers" 20
+wait-serial "shell? /samples> " 20
+
+# A stack that is full: the page below it is never there.
+line "faults.app stack"
+wait-serial "shell| faults.app: the system ended it: it tried to write to 0x6ffffffbf" 30
+wait-serial ", which lies below its stack: the stack is full (page fault at instruction 0x4000004" 20
+wait-serial "shell? /samples> " 20
+
+# A mistake Rust catches by itself ends the program with words and a code.
+line "faults.app panic"
+wait-serial "shell| The program panicked at faults" 30
+wait-serial "index out of bounds: the len is 0 but the index is 3" 20
+wait-serial "shell| faults.app: ended with code 101" 20
+wait-serial "shell? /samples> " 20
+
+# What a system call is asked that cannot be is refused, and the program
+# goes on: too much memory, addresses that are not its own, numbers that
+# are no call.
+line "faults.app memory"
+wait-serial "shell| faults: 64 TiB in one piece: refused (not enough memory)." 30
+wait-serial " pieces of 16 MiB, then: refused (not enough memory). I have " 60
+wait-serial "shell? /samples> " 30
+reject-serial "faults.app: ended with code 3"
+line "faults.app bad-pointer"
+wait-serial "shell| faults: writing 16 bytes of the kernel to my output: refused (the memory named is not the program's to use)" 30
+wait-serial "shell| faults: writing from a null pointer: refused (the memory named is not the program's to use)" 20
+wait-serial "shell| faults: writing bytes that end beyond my memory: refused (the memory named is not the program's to use)" 20
+wait-serial "shell| faults: the clock, written into the kernel: refused (the memory named is not the program's to use)" 20
+wait-serial "shell| faults: a file read into the kernel: refused (the memory named is not the program's to use)" 20
+wait-serial "shell| faults: a file read over my own code: refused (the memory named is not the program's to use)" 20
+wait-serial "shell| faults: a file named by memory of the kernel: refused (the memory named is not the program's to use)" 20
+wait-serial "shell| faults: a file named by bytes that are no text: refused (the text is not valid UTF-8)" 20
+wait-serial "shell| faults: every one was refused, and I am still here." 20
+wait-serial "shell? /samples> " 20
+line "faults.app bad-call"
+wait-serial "shell| faults: system call 9: refused (the system has no such call)" 30
+wait-serial "shell| faults: system call 18446744073709551615: refused (the system has no such call)" 20
+wait-serial "shell| faults: every one was refused, and I am still here." 20
+wait-serial "shell? /samples> " 20
+reject-serial "faults.app: ended with code 3"
+reject-serial "NOT EVERY ONE"
+
+# A program that never ends and never calls the system is ended from
+# outside: by Ctrl+C ...
+line "faults.app loop"
+wait-serial "shell| faults: from here on I never end and never call the system." 30
+sleep 1500
+key ctrl-c
+wait-serial "shell| ^C" 20
+wait-serial "shell? /samples> " 20
+wait-log "[  OK  ] Stopped Faults (program 24; it was ended from outside; " 20
+# ... and by the Task Manager, which lists it between the programs with a
+# window and the tasks of the system.
+line "faults.app loop"
+wait-serial "shell| faults: from here on I never end and never call the system." 30
+key ctrl-shift-esc
+wait-serial "taskmgr| programs: Home - File Explorer (window 1), Command Prompt (window 2), Task Manager (window 3), Faults (no window); system: kernel, idle, desktop; on Home - File Explorer (window 1); keyboard on List" 20
+key down
+key down
+key down
+wait-serial "; on Faults (no window); keyboard on List" 10
+key delete
+wait-serial "[ INFO ] Ending Faults (program 25) at the request of the user" 20
+wait-serial "shell| faults.app: was ended from outside" 20
+wait-serial "taskmgr| programs: Home - File Explorer (window 1), Command Prompt (window 2), Task Manager (window 3); system: kernel, idle, desktop; on " 20
+sleep 300
+shot p4-faults
+
+# The desktop answers: the Task Manager closes, the prompt takes a line,
+# the Menu opens and shuts the system down.
+key alt-f4
+wait-serial "desktop| window 3 closed" 10
+wait-serial "desktop| focus 2" 10
+line "echo the desktop answers"
+wait-serial "shell| the desktop answers" 20
+reject-serial "I READ"
+reject-serial "I WROTE"
+reject-serial "I DIVIDED"
+reject-serial "I HALTED"
+reject-serial "I USED"
+reject-serial "I RAN"
+reject-serial "NEVER FILLED"
+reject-serial "THE SYSTEM GAVE"
+line "shutdown"
+wait-serial "[  OK  ] Stopped user space (20 programs were started since boot, 0 still ran and were ended)" 30
+wait-exit 60
+reject-serial "kernel panic"
+reject-serial "[FAILED]"

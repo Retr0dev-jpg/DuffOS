@@ -1,0 +1,105 @@
+# Phase 4: programs and the registry. A program keeps what it wants under a
+# branch of its own, "apps/<its id>": it is on the disk at once and there
+# again after a restart. A program can wait for a part of the registry to
+# change. The keys of the system and of other programs it can read and
+# nothing else.
+option features test-mirror
+wait-serial "shell? /> " 120
+line "cd /samples"
+wait-serial "shell? /samples> " 20
+
+# A program counts its runs.
+line "hello.app --runs"
+wait-serial "shell| This is run 1 with --runs on this volume; the registry keeps the number at apps/hello/runs." 30
+wait-serial "shell? /samples> " 20
+line "hello.app --runs"
+wait-serial "shell| This is run 2 with --runs on this volume" 30
+wait-serial "shell? /samples> " 20
+line "reg apps"
+wait-serial "shell| apps/hello/runs = 2" 10
+wait-serial "shell? /samples> " 10
+line "cat /System/Registry/apps/hello.txt"
+wait-serial "shell| # The registry of DuffOS, branch \"apps/hello\"." 10
+wait-serial "shell| runs = 2" 10
+wait-serial "shell| # End of the branch." 10
+wait-serial "shell? /samples> " 10
+
+# The prompt, which is the system's, may change the keys of a program; the
+# program copes with a value that is not what it stored.
+line "reg set apps/hello/runs = many"
+wait-serial "shell? /samples> " 10
+line "hello.app --runs"
+wait-serial "shell| hello: apps/hello/runs holds many, which is no number; I begin again." 30
+wait-serial "shell| This is run 1 with --runs on this volume" 20
+wait-serial "shell? /samples> " 20
+line "hello.app --runs"
+wait-serial "shell| This is run 2 with --runs on this volume" 30
+wait-serial "shell? /samples> " 20
+
+# One copy follows the branch while a second one stores a value there.
+line "hello.app --watch"
+wait-serial "I follow apps/hello in the registry. For a moment nothing changes there." 30
+wait-serial "shell| First copy: the second copy (program " 20
+wait-serial "shell| First copy: the registry told me of a change after " 20
+wait-serial "shell| A program can wait for a part of the registry to change." 20
+wait-serial "shell? /samples> " 20
+sleep 400
+shot p4-registry-programs
+
+# What is not its own a program cannot change, and what is no key or no
+# value is refused as that.
+line "faults.app registry"
+wait-serial "shell| faults: storing apps/faults/tried: done" 30
+wait-serial "shell| faults: reading the branch of the system: done" 20
+wait-serial "shell| faults: storing system/desktop/colour: refused (not allowed)" 20
+wait-serial "shell| faults: storing apps/hello/runs: refused (not allowed)" 20
+wait-serial "shell| faults: storing types/txt/opens with: refused (not allowed)" 20
+wait-serial "shell| faults: removing system/desktop/colour: refused (not allowed)" 20
+wait-serial "shell| faults: storing at apps/faults, which names no value: refused (not a key of the registry)" 20
+wait-serial "shell| faults: storing at apps/faults/a?b: refused (not a key of the registry)" 20
+wait-serial "shell| faults: storing a text whose quote is never closed: refused (not a value the registry can hold)" 20
+wait-serial "shell| faults: storing a value that lies in the kernel: refused (the memory named is not the program's to use)" 20
+wait-serial "shell| faults: a value read into the kernel: refused (the memory named is not the program's to use)" 20
+wait-serial "shell| faults: a listing written over my own code: refused (the memory named is not the program's to use)" 20
+wait-serial "shell| faults: waiting for a key named by memory of the kernel: refused (the memory named is not the program's to use)" 20
+wait-serial "shell| faults: removing apps/faults/tried: done" 20
+wait-serial "shell| faults: every answer was the expected one, and I am still here." 20
+wait-serial "shell? /samples> " 20
+line "reg"
+wait-serial "shell| apps/hello/runs = 2" 10
+wait-serial "shell| apps/hello/touched = " 10
+wait-serial "shell? /samples> " 10
+line "reboot"
+wait-serial "[  OK  ] Stopped registry (8 changes since boot)" 60
+wait-serial "Restarting: writing" 60
+
+# The second start: the number is still there.
+wait-serial "is starting" 60
+wait-serial "[  OK  ] Started registry (/System/Registry: 1 branch, 2 values)" 60
+wait-serial "shell? /> " 120
+line "/samples/hello.app --runs"
+wait-serial "shell| This is run 3 with --runs on this volume" 30
+wait-serial "shell? /> " 20
+line "/samples/hello.app --forget"
+wait-serial "shell| Removed apps/hello/runs from the registry (it held 3)." 30
+wait-serial "shell| Removed apps/hello/touched from the registry (it held " 20
+wait-serial "shell? /> " 20
+line "/samples/hello.app --forget"
+wait-serial "shell| I keep nothing in the registry." 30
+wait-serial "shell? /> " 20
+line "reg"
+wait-serial "shell| The registry holds nothing: everything is as it is when nothing was set." 10
+wait-serial "shell? /> " 10
+line "shutdown"
+wait-serial "[  OK  ] Stopped registry (3 changes since boot)" 60
+wait-exit 90
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"
+reject-serial "not unmounted cleanly"
+reject-serial "OR SO IT SHOULD BE"
+reject-serial "NOT EVERY ANSWER"
+reject-serial "Changed registry (apps/"
+host-missing "/System/Registry/apps/hello.txt"
+host-missing "/System/Registry/apps/faults.txt"
+host-missing "/System/Registry/system.txt"

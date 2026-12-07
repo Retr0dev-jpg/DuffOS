@@ -1,8 +1,10 @@
 # Testing DuffOS
 
 There are two layers of automated tests, a check of the built images by
-another system, and one short manual checklist. The CI runs everything but
-the checklist on every push.
+another system, and one short manual checklist. Up to 0.3.0 the CI ran
+everything but the checklist on every push; 0.4.0, which moved the
+programs out of the kernel and into a folder of their own, has been
+tested on the machine it was written on and nowhere else (section 4).
 
 ## 1. Host tests
 
@@ -13,6 +15,10 @@ tested on the build machine:
 cargo test
 ```
 
+434 tests. The programs themselves have nothing the build machine could
+run; the tool of their folder has 5 tests of its own (`cargo test` in
+`DuffOS Apps`).
+
 | Crate | What its tests cover |
 |-------|----------------------|
 | `duffos-kcore` | ACPI table parsing (including damaged tables), ATA identify data, keyboard scan codes, mouse packets, PCI class names, the heap allocator (against a model, with random operations), the log ring buffer, the arithmetic of a disk that is kept in pieces; the size a screen names in its EDID (also damaged, cut-off and interlaced ones) and which of the sizes on offer is taken; the settings text read and written, with lines that say nothing; for USB: requests and descriptors (including damaged and cut-off ones), the registers, rings and structures of an xHCI controller, the reports of keyboards and mice and the repeating of held keys, the SCSI commands and the wrappers of the bulk-only transport |
@@ -20,7 +26,13 @@ cargo test
 | `duffos-shell` | the command parser, the line editor, the scroll-back buffer with its selection and with a window that changes its size, every command on a real FAT32 volume in memory, odd input |
 | `duffos-text` | the document behind Notepad and every text field: typing, deleting, the caret by characters, words, lines and pages, selecting, cutting and pasting, undo and redo, finding, tabs, both kinds of line ends |
 | `duffos-explorer` | on a real FAT32 volume in memory: what a window shows of a folder, the three orders, searching, the selection and the way back while folders change or vanish; sizes, dates and kinds in words; names that can and cannot be used, names for new things and for copies; copying, moving and removing whole folders, a folder that cannot go into itself, a copy that is called off half way and taken away again |
-| `xtask` | the scenario parser, the disk image layout, the correction of the folders `fatfs` writes, every structure of the ISO image that a firmware or another system reads, the texts of the release packages |
+| `duffos-abi` | the numbers of the system calls and the error codes, each with its own number and words; the layout of every structure that crosses the border between a program and the kernel, and each of them as bytes |
+| `duffos-exe` | a well-formed executable; every way a header or a part can be wrong (parts that overlap, lie outside the memory of a program, are writable and executable at once); a file cut at every length; the note that makes a file a DuffOS program, laid out the way the loader reads it, and read by parts without loading the file |
+| `duffos-gfx` | what a window and its program tell each other: every event to the six numbers that cross the border and back, the items of a menu to bytes and back, and what is cut short or stands for nothing refused; the pictures: every one has a name and shows something at every size; a drawing read from its description, and one that is none refused with the place of the trouble; the grid of characters of a window |
+| `duffos-registry` | keys brought into one form; values of every kind written and read back; the text of a branch read and written back, with lines that say nothing counted and passed over, damaged texts, and a text that says whether it was written to its end; who may write where; changes counted for those who wait; the search the firmware uses, with the text coming in pieces and cut at every place; the settings of the system read from their keys; the programs of the system and the ones a key adds; the kinds of files, with and without what the registry says about them |
+| `duffos-pack` | SHA-256 against the published examples and in pieces of every length; a package built and read back; every way a package can be wrong (a sum, a name that leads out of the folder, a head that is cut, a description that disagrees with the program); installing, updating, uninstalling and undoing on a volume and a registry in memory, with the installation cut off after every single step and the undoing cut off as well; the room a package needs; packing a program from its file and its folder `files` |
+| `duffos-sdk` | the parts of the SDK that are not system calls: the arguments of a program taken apart, a listing of the registry and of a folder read from the bytes the kernel hands over, the note `program!` builds |
+| `xtask` | where each program goes on the volume, the note of a program of the system held against the system's list, a package made for a path that ends with `.duff`; the scenario parser, the disk image layout, the correction of the folders `fatfs` writes, every structure of the ISO image that a firmware or another system reads, the texts of the release packages |
 
 ## 2. Scenarios in QEMU
 
@@ -30,7 +42,7 @@ serial log, the screen (screenshots) and, after the machine is off, the
 contents of the disk image.
 
 ```
-cargo xtask test            # all scenarios, about 25 minutes
+cargo xtask test            # all scenarios, about 35 minutes
 cargo xtask test m6         # those whose name contains "m6"
 cargo xtask test m4-reboot m8-iso                   # several parts of names
 cargo xtask script tests/scenarios/m4-shell.txt     # a single one, with its steps shown
@@ -45,8 +57,8 @@ a normal build:
 
 | Feature | What it adds |
 |---------|--------------|
-| `test-mirror` | copies to the serial port what the desktop and the programs do: which window is in front, where a window is after it was moved or resized, every menu with its items and what was chosen, every question a window asks and the answer, what the Command Prompt prints, what a File Explorer shows, where the caret of a Notepad is, what goes to the clipboard |
-| `crash-test` | the shell command `crash`, which brings the kernel down in several ways, makes the shutdown code skip its first methods, and makes a Command Prompt stop answering, with or without a lock held (`crash stall`, `crash stall locked`) |
+| `test-mirror` | copies to the serial port what the desktop and the programs do: which window is in front, where a window is after it was moved or resized, every menu with its items and what was chosen, every question a window asks and the answer, what the Command Prompt prints, what a File Explorer shows, where the caret of a Notepad is, what goes to the clipboard, what the Installer found in a package. The programs are built once, without features: a test kernel tells a program at its start that it is one, and answers a call (`TEST_LINE`) that every other kernel refuses. It also measures how quickly windows react (`desktop| timing: ...`) |
+| `crash-test` | the shell command `crash`. The prompt is a program and can do none of this itself: it asks the kernel (`TEST_KERNEL`), which only this build does. `crash` brings the kernel down in several ways, makes the shutdown code skip its first methods, makes a Command Prompt stop answering (`crash stall`), makes it do what a program may not do or give up (`crash program`, `crash program panic`), writes the kernel's test program to a file (`crash test-program <path>`) and counts page frames around fifty runs of a program (`crash programs`) |
 | `small-screen` | uses at most 640x480 pixels of the screen |
 | `force-x2apic` | switches the local APIC to x2APIC mode before setting it up, as some firmware does and that of QEMU and VMware does not |
 
@@ -68,10 +80,10 @@ What the scenarios cover (`tests/scenarios/`):
 | `p2-clipboard` | one clipboard for all programs: text selected with the mouse at the Command Prompt and pasted in Notepad, text copied in Notepad and pasted onto the command line, into the search box of the File Explorer and into the field for the name of a new folder; what the clipboard held, in the shutdown log |
 | `p2-panel-menus` | the right button beside the text of Notepad and on a heading of its menu bar; in a question and in the panel that chooses a file: the answers of the question; on a file, Open, Go up one folder and Cancel; "Save" where a file is saved; the item that cannot be used at the top folder |
 | `p2-screen-640x480` | the smallest screen the desktop is meant for, by keyboard: the File Explorer with a question and the properties, Notepad with its menu, the panel that chooses a file and the bar for finding, the list of programs, shutdown |
-| `p3-task-manager` | the Task Manager: opened with Ctrl+Shift+Esc and from the menu of the taskbar, with one window only; the list of the programs and of the system's tasks; Enter, the button "Switch to" and the menu of a row; a Command Prompt that spins is shown as not responding after three seconds and is ended by force; a Notepad with unsaved text is ended only after a question, which can be called off; a Command Prompt that spins while it holds a lock cannot be ended and stays; the shutdown with that program left behind |
+| `p3-task-manager` | the Task Manager: opened with Ctrl+Shift+Esc and from the menu of the taskbar, with one window only; the list of the programs and of the system's tasks; Enter, the button "Switch to" and the menu of a row; a Command Prompt that has stopped reacting is shown as not responding after three seconds and is ended at once, without being asked, with the Delete key; a Notepad with unsaved text is ended only after a question, which can be called off; a second Command Prompt that has stopped reacting is ended with the mouse |
 | `p3-taskbar-groups` | one button for all windows of a program: the number on the button; the panel with the small pictures by a click and by resting the pointer on the button; a picture clicked; the cross that closes a window; the panel going away when the pointer leaves; the menu of the button (New window, Close all windows); the keyboard in the panel; one button per window switched on and off in Settings while windows are open |
 | `p3-desktop-icons` | the icons on the desktop: marked by a click, opened by a double click (the computer, two folders, two programs) and from the menu of the right button; switched off and on in Settings, where a click at their place then meets the plain desktop; on another colour of the desktop |
-| `p3-settings` | Settings with the mouse: the four pages, a switch, the colour, the wheel in the list of sizes, a size chosen and "Restart now"; the system comes back at 1024x768 and the pointer is where it should be there; "Automatic" chosen by keyboard and the restart back to 1280x800; the settings file on the disk afterwards |
+| `p3-settings` | Settings with the mouse: the five pages, a switch, the colour, the wheel in the list of sizes, a size chosen and "Restart now"; the system comes back at 1024x768 and the pointer is where it should be there; "Automatic" chosen by keyboard and the restart back to 1280x800; the settings file on the disk afterwards |
 | `p3-screen-sizes` | the size of the screen from a settings file written by hand, with a restart each time: 1920x1080 and 800x600, where the desktop lays itself out anew; a size the firmware does not offer (a warning, the automatic size, and Settings says so); a line that says nothing |
 | `m6-shutdown`, `m6-reboot`, `m6-hung-program` | the shutdown log, step by step; a program that does not end |
 | `m6-fallback-*` | every way of powering off and restarting, including a machine that cannot be turned off |
@@ -80,7 +92,7 @@ What the scenarios cover (`tests/scenarios/`):
 | `m7-disk-full`, `m7-disk-read-error`, `m7-disk-write-error`, `m7-disk-timeout` | a full disk; sectors that cannot be read or written; a disk that stops answering |
 | `m7-damaged-boot-sector`, `m7-damaged-fat` | a volume whose boot sector or file allocation table is destroyed |
 | `m7-no-display`, `m7-no-keyboard-controller` | machines without a screen or without PS/2 ports |
-| `m7-memory-51m`, `-52m`, `-64m`, `-6g` | too little memory for the kernel, for the desktop, just enough, and more than 4 GiB |
+| `m7-memory-51m`, `-52m`, `-53m`, `-64m`, `-72m`, `-6g` | too little memory for the kernel; for the first task; for any program and for the desktop; enough for the desktop and for no program; just enough for everything; and more than 4 GiB. Each stops, or goes on, with a line that says what is missing |
 | `m7-cpu-qemu64`, `m7-cpu-nehalem`, `m7-cpus-4` | old processor models; more than one processor |
 | `m7-no-pit`, `m7-x2apic` | a machine without the legacy timer chip (the timer is then measured against the ACPI PM timer); the local APIC in x2APIC mode |
 | `m8-iso-boot` | the live system, started from the ISO image in a CD drive on a machine without a disk: the files are there and can be changed; a file of 3.5 MB comes back intact across the pieces the disk in memory is kept in; the explorer; a restart, after which the changes are gone; shutdown |
@@ -93,6 +105,18 @@ What the scenarios cover (`tests/scenarios/`):
 | `m9-usb-no-devices`, `m9-usb-plug-and-unplug` | a controller with nothing on its ports; a keyboard plugged in later; a keyboard pulled out while a key is held and a mouse pulled out while it drags a window; a tablet, a network adapter and a hub, which are named and not used |
 | `m9-usb-refused-request` | a device that says it is a mouse and refuses the request that every mouse must take (the request stalls); a USB disk plugged in while the system runs, which is named and not used |
 | `m9-usb-disk-read-error`, `-write-error`, `-timeout`, `-removed` | a USB disk with sectors that cannot be read or written; one that stops answering, and works again after the driver has reset it; one that is pulled out while it holds the root file system |
+| `p4-hello`, `p4-prompt-runs-programs` | a program built against the SDK prints from ring 3, reads the file named as its argument and ends with its code; the prompt starts a program by the path of its file, shows what it writes, sends it to a file, says how it ended, ends it with Ctrl+C; the Task Manager lists a program without a window and ends it; a program that still runs at shutdown is ended |
+| `p4-twins` | two copies of one program run at once and keep different numbers at the same address; a program starts another one, reads what it writes and waits for it; fifty starts leave no page frame behind |
+| `p4-faults` | every mode of `faults.app`: the memory of the kernel read, written and run, a null pointer, its own code written to, its own data run, a division by zero, a privileged instruction, a port, a vector register, a stack that runs out, a panic, more memory than a program may have, bad pointers and unknown numbers handed to system calls, a loop that never ends, keys of the registry that are not its own. Each ends that program with its line in the log, and the prompt answers afterwards |
+| `p4-damaged`, `p4-not-a-program` | program files that are cut in half, would load code into the memory of the kernel, ask for memory that is writable and executable, or have no note; a text with the ending of a program. None is started, and the prompt and the log say why |
+| `p4-registry-prompt`, `p4-registry-programs` | `reg` stores, lists and removes values; every change is in the file of its branch at once and there again after a restart; a branch that holds nothing has no file. A program keeps values under `apps/<its id>`, waits for a part of the registry to change, and can change nothing that is not its own |
+| `p4-registry-desktop`, `p4-registry-takeover`, `p4-registry-damaged` | what the prompt changes in the registry the taskbar and the desktop follow at once, and Settings shows it; the settings file of 0.3 is taken over at the first start, once; a registry written badly by hand, values the system cannot use, and what a change that was cut short left behind |
+| `p4-window-fault` | a program with a window that does what a program may not do, or gives up, takes only its own window with it: the notice on the desktop, the line in the log, and everything else going on |
+| `p4-file-kinds`, `p4-program-files` | a text file opens in the program the registry names; "Open with" and the box that makes the choice the usual one; an unknown ending and a name without one get the chooser; a program in `/Home` starts by double click and shows the picture it draws; a text named `.app` and a program named `.txt` are refused with the message |
+| `p4-menu-registry`, `-2` | one key puts a program into the Menu and takes it out again; keys that name no program are said once and left out; after a restart from the same disk the program is in the Menu from the start |
+| `p4-install` | a double click on a package starts the Installer, which says what is in it, that packages are not signed, and asks; the program is in `/Apps/Clock` and in the Menu, starts from there and keeps a value in the registry; the newer version is installed over it after a question, and finds that value; Settings lists it with its version and its size and takes it off, and neither a file nor a key of it is left |
+| `p4-install-refused` | packages with a byte of the program changed, with a file named `../../Home/planted.txt`, cut in half, that are a text, that say another name than their program, or that do not exist; a package named `.txt` and a text named `.duff` in the File Explorer; a good package on a volume with less room than it needs. Each is refused with its reason, and no folder and no key is written; with the room back, the same package installs |
+| `p4-install-cut`, `-2` | the machine is switched off while the Installer copies a file of 8 MiB; the next start undoes the installation with a line in the log, nothing of it is left, and the program installs afterwards |
 
 The scenarios were written against QEMU 11.1 for Windows and the firmware
 that comes with it. A few depend on that firmware: the `m7-memory-*` and
@@ -150,6 +174,15 @@ Linux, the firmware and DuffOS accept and the specification does not. The
 build tool now corrects that (see "Dependencies" in the README).
 
 ## 4. The CI
+
+**The CI has not run for 0.4.0, and cannot as it is.** Every image now
+holds the programs, which are built from the folder `DuffOS Apps` next
+to the repository; the workflows know nothing of that folder, and it is
+not decided yet where it lives on GitHub. They also install the Rust
+toolchain with the UEFI target alone (`--target x86_64-unknown-uefi`, in
+two places of `ci.yml`), and the programs need `x86_64-unknown-none`
+beside it. Both changes are small, and neither can be tried before the
+phase is pushed. Until then this section describes what ran for 0.3.0:
 
 `.github/workflows/ci.yml` runs on every push and pull request:
 
@@ -270,18 +303,66 @@ Settings
       once; a colour changes the desktop at once.
 - [ ] "Taskbar": the switches change the buttons and the clock at once.
 - [ ] After a restart everything is as it was set.
+- [ ] `reg system` at the Command Prompt lists what was set, and `reg set
+      system/desktop/colour = Sand` changes the desktop at once.
+
+Programs
+
+- [ ] The boot log has `Verified user space (6 test programs ...)`.
+- [ ] `/samples/hello.app /samples/hello.txt` prints where it runs and the
+      text of the file. `cd samples`, then `hello.app` alone works too.
+- [ ] `/samples/faults.app read-kernel` is ended: the prompt says that it
+      tried to read memory of the kernel, the log has an `[ WARN ] Ended
+      Faults ...` line, and the prompt goes on. `faults.app` alone lists
+      the other things it can try.
+- [ ] `reg set system/programs/peek = /samples/peek.app` puts Peek into
+      the Menu, with its own picture; it starts from there. `reg rm
+      system/programs/peek` takes it out again.
+- [ ] In the File Explorer a text file opens in Notepad. "Open with..."
+      in its menu lists Notepad (and Peek, while it is registered). A
+      file named `data.xyz` brings the list of programs to choose from.
+- [ ] `echo words > /Home/fake.app`, then Enter on it in the File
+      Explorer: a message says that it holds text and was not started.
+
+Installing
+
+- [ ] In the File Explorer, `/samples/clock-1.0.0.duff` has the picture
+      of a package. Opening it starts the Installer, which names Clock
+      1.0.0, `/Apps/Clock` and the room it takes, and says that packages
+      are not signed. "Install" ends with "Clock 1.0.0 is installed. It
+      is in the Menu now."
+- [ ] Clock is in the Menu, between Command Prompt and Settings, and
+      starts. H changes between 24 and 12 hours.
+- [ ] Opening `clock-1.1.0.duff` asks "Clock 1.0.0 is installed. Replace
+      it with version 1.1.0?". Afterwards Clock shows the seconds too,
+      and still counts the hours the way it was left.
+- [ ] Settings, "Apps", lists Clock 1.1.0 and what its file holds (72
+      KB). "Uninstall" asks, and then the list is empty, Clock is gone
+      from the Menu, `/Apps` holds no
+      folder for it, and `reg system/installed`, `reg system/programs`
+      and `reg apps/clock` each say that nothing is stored.
+- [ ] With a test build: `/samples/faults.app packages /tmp` writes
+      packages that are wrong. Opening `/tmp/changed.duff` and
+      `/tmp/escapes.duff` each ends in a message that says what is
+      wrong, and "Nothing was changed."
 
 Task Manager
 
-- [ ] Ctrl+Shift+Esc opens it. The list shows the open windows and the
-      tasks of the system; the numbers change every second.
+- [ ] Ctrl+Shift+Esc opens it. The list shows the open windows, the
+      programs without a window and the tasks of the system; the memory
+      of each program and the numbers change every second.
 - [ ] "Switch to" brings the chosen window to the front. "End task" on a
       Notepad with changes asks first; on a File Explorer it closes the
       window.
 - [ ] With a `crash-test` build: after `crash stall` at a Command Prompt
       its row says "Not responding" within a few seconds; "End task"
-      takes the window away three seconds later, and the log has `Ended
-      command prompt (window ...) by force`.
+      takes the window away at once, and the log has `Ending command
+      prompt (window ...) at the request of the user; it does not answer,
+      so it is not asked`.
+- [ ] With a `crash-test` build: `crash program` at a Command Prompt
+      closes that window and nothing else; a notice says that the system
+      closed it and why, and the log has the `[ WARN ] Ended Command
+      Prompt ...` line.
 
 Shutdown
 
@@ -369,6 +450,24 @@ with everything else as it was set; "Automatic" and another restart bring
 1280x800 back; Shut down from the Menu. The items that need the pointer
 (the small pictures of the windows, the icons on the desktop) were not
 gone through there.
+
+With phase 4 (programs outside the kernel, the registry, kinds of files,
+the Installer) the keyboard items of "Programs" and "Installing" were
+gone through on VMware Workstation 26, the same way, with a build that
+has `test-mirror` and `crash-test`, milestone by milestone: the test of
+user space in the boot log; `hello.app` and one mode of `faults.app`;
+`reg` on an empty registry, values set and taken away; `crash program`
+at a Command Prompt, which took that window alone with it; Peek put into
+the Menu by a key and started from there; a text file opened in Notepad,
+the chooser for `data.xyz` with the box ticked, `fake.app` refused; Clock
+installed from its package with Enter in the File Explorer, started from
+the Menu, replaced by the newer version, taken off in Settings while its
+window was open (it went on showing the time until it was closed), and
+the registry empty of it afterwards. What needs the pointer there (a double
+click on a package or a program, "Open with" from the menu of a file,
+the button "Uninstall") was done with Enter, the chooser that an unknown
+ending brings, and the Delete key instead; with the mouse it ran in QEMU
+only.
 
 When the USB drivers were added, the "USB" part was gone through on VMware
 Workstation 26 with the machine `cargo xtask vmware --usb` writes, again
@@ -484,5 +583,18 @@ it gets, and then go on without it.
   `m8-iso-usb-stick`, now expects the lines of the USB driver as well, and
   has not been run there since.
 - The whole set of scenarios on Linux, and anything at all on macOS.
+- Everything of 0.4.0 anywhere but on the machine it was written on: the
+  CI has not built it (section 4), so neither the Linux build of the
+  programs nor the release files with the programs on them have been
+  made or tried, and `scripts/check-images.sh` has not looked at an image
+  that holds `/System/Apps`.
+- An installation cut off at another moment than while files are copied.
+  The moments between the two renames and before the journal is removed
+  cannot be hit from outside; they are covered by the host tests of
+  `duffos-pack`, which cut the installation off after every single step
+  on a volume in memory, not by a scenario.
+- A package of more than a few megabytes, and a volume that fills up
+  while a package is installed by something else writing at the same
+  time.
 - Real hardware. DuffOS has only run in QEMU and in VMware Workstation.
   Section 6 is the list for the first try.

@@ -1,7 +1,8 @@
 # Phase 2: the File Explorer. Folders are opened by double click, the list
 # is put in order by the headings of its columns and searched by typing;
-# files are made, opened in Notepad, renamed, copied, moved and deleted; a
-# picture gets the message that it cannot be opened yet; the list follows
+# files are made, opened in Notepad, renamed, copied, moved and deleted; for
+# a picture, which no program shows yet, the window asks what to open it
+# with; the list follows
 # what the Command Prompt does to the folder. At the end the disk image is
 # looked at from the outside.
 option features test-mirror
@@ -114,16 +115,15 @@ wait-serial "explorer| /Home/Pictures: 2 items" 10
 sleep 300
 shot p2-ex-09-pictures
 
-# A picture cannot be opened yet, and the window says so.
+# No program shows pictures yet: the window asks what to open it with.
 sleep 500
 mouse-to 325 168
 mouse-double-click
-wait-serial "explorer| cannot open /Home/Pictures/Sunrise.bmp" 10
-wait-serial "dialog| This file cannot be opened yet" 10
+wait-serial "chooser| Open with: No program is set for files like Sunrise.bmp (Picture). Choose the program to open it with. [Notepad] ( ) Always open .bmp files with this program" 10
 sleep 300
-shot p2-ex-10-cannot-open
-key ret
-wait-serial "dialog| answer: OK" 10
+shot p2-ex-10-open-with
+key esc
+wait-serial "chooser| chose nothing" 10
 
 # Properties of the picture.
 key alt-ret

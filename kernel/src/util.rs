@@ -6,6 +6,7 @@ use core::fmt;
 ///
 /// Used wherever text must be formatted without the heap (early boot, the log
 /// path and the panic handler).
+#[derive(Clone, Copy)]
 pub struct FixedString<const N: usize> {
     bytes: [u8; N],
     len: usize,
@@ -64,6 +65,29 @@ impl<const N: usize> FixedString<N> {
     /// Returns whether nothing has been written.
     pub fn is_empty(&self) -> bool {
         self.len == 0
+    }
+}
+
+impl<const N: usize> From<&str> for FixedString<N> {
+    /// As much of `text` as fits.
+    fn from(text: &str) -> Self {
+        let mut fixed = Self::new();
+        fixed.push_str(text);
+        fixed
+    }
+}
+
+impl<const N: usize> PartialEq for FixedString<N> {
+    fn eq(&self, other: &Self) -> bool {
+        self.as_str() == other.as_str()
+    }
+}
+
+impl<const N: usize> Eq for FixedString<N> {}
+
+impl<const N: usize> fmt::Debug for FixedString<N> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Debug::fmt(self.as_str(), f)
     }
 }
 

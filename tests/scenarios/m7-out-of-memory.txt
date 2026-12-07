@@ -2,17 +2,20 @@
 # does not try to carry on without memory: it stops with a panic report
 # that says what happened.
 #
-# The test feature "crash-test" adds the command that takes all memory;
-# with 64 MiB of RAM there is little of it to take.
+# The test feature "crash-test" adds the command that takes all memory:
+# the Command Prompt asks the kernel to take a megabyte and says so, then
+# to take all the rest. With 96 MiB of RAM there is little of it to take,
+# and enough for the Command Prompt to start: with 64 MiB the firmware of
+# QEMU leaves less than 8 MiB, of which programs may not have the last 4.
 option features test-mirror,crash-test
-option memory 64
+option memory 96
 wait-serial "shell? /> " 120
 wait-log "explorer| /Home: 2 items" 20
 line "crash memory"
 wait-serial "shell| 1 MiB taken" 30
 wait-serial "*** DuffOS kernel panic ***" 60
 wait-serial "Reason:   memory allocation of 1048576 bytes failed" 10
-wait-serial "Task:     command prompt" 10
+wait-serial "Task:     Command Prompt" 10
 wait-serial "The system is halted. Power the machine off or reset it." 10
 sleep 500
 shot m7-out-of-memory

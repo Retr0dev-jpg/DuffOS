@@ -8,7 +8,7 @@ use duffos_fs::fat32::Fat32;
 use duffos_fs::{FsError, Timestamp, WriteMode};
 
 use super::ops::{self, Halt, Measure};
-use super::words::{self, Kind};
+use super::words;
 use super::*;
 
 type Disk = Fat32<MemoryDisk>;
@@ -153,18 +153,7 @@ fn dates_are_said_from_today() {
 }
 
 #[test]
-fn kinds_go_by_the_ending_of_the_name() {
-    assert_eq!(Kind::of("Documents", true), Kind::Folder);
-    assert_eq!(Kind::of("folder.txt", true), Kind::Folder);
-    assert_eq!(Kind::of("notes.txt", false), Kind::Text);
-    assert_eq!(Kind::of("README.MD", false), Kind::Text);
-    assert_eq!(Kind::of("Sunrise.bmp", false), Kind::Picture);
-    assert_eq!(Kind::of("photo.JPEG", false), Kind::Picture);
-    assert_eq!(Kind::of("program.efi", false), Kind::Other);
-    assert_eq!(Kind::of("no ending", false), Kind::Other);
-    assert_eq!(Kind::Text.label(), "Text file");
-    assert_eq!(Kind::Other.label(), "File");
-
+fn text_is_known_by_what_a_file_holds() {
     assert!(words::looks_like_text(b""));
     assert!(words::looks_like_text(b"plain words\r\nand a tab\t"));
     assert!(words::looks_like_text("caf\u{e9} \u{20ac}".as_bytes()));
@@ -263,6 +252,42 @@ fn the_list_is_ordered_by_a_column() {
     // The order stays when another folder is shown.
     explorer.go_to("/", &mut disk);
     assert_eq!(explorer.sorting(), Sorting { column: Column::Name, ascending: false });
+}
+
+#[test]
+fn the_list_is_ordered_by_what_the_kinds_are_called() {
+    let mut disk = sample();
+    let mut explorer = Explorer::new("/Home", 10, &mut disk);
+    // Until somebody names the kinds there are two, and the names decide.
+    explorer.sort_by(Column::Kind);
+    assert_eq!(names(&explorer), ["Documents", "Pictures", "apple.md", "notes.txt", "Zebra.TXT"]);
+
+    // The kinds by the ending of the name, whatever its letters.
+    fn by_ending(entry: &Metadata) -> String {
+        let ending = entry.name.rsplit_once('.').map_or("", |(_, ending)| ending).to_ascii_lowercase();
+        match ending.as_str() {
+            _ if entry.is_dir => String::from("Folder"),
+            "txt" => String::from("Text file"),
+            "md" => String::from("Words with marks"),
+            _ => String::from("File"),
+        }
+    }
+    explorer.select_name("apple.md");
+    explorer.set_kinds(Box::new(by_ending));
+    assert_eq!(names(&explorer), ["Documents", "Pictures", "notes.txt", "Zebra.TXT", "apple.md"]);
+    assert_eq!(explorer.selected_entry().unwrap().name, "apple.md");
+    explorer.sort_by(Column::Kind);
+    assert_eq!(names(&explorer), ["Pictures", "Documents", "apple.md", "Zebra.TXT", "notes.txt"]);
+    assert_eq!(explorer.sorting(), Sorting { column: Column::Kind, ascending: false });
+
+    // Kinds that are called something else afterwards: the list follows
+    // when it is told, and only a list that is ordered by them changes.
+    explorer.sort_by(Column::Kind);
+    explorer.set_kinds(Box::new(|entry: &Metadata| if entry.name.starts_with('Z') { String::from("A") } else { String::from("B") }));
+    assert_eq!(names(&explorer), ["Documents", "Pictures", "Zebra.TXT", "apple.md", "notes.txt"]);
+    explorer.sort_by(Column::Name);
+    explorer.kinds_changed();
+    assert_eq!(names(&explorer), ["Documents", "Pictures", "apple.md", "notes.txt", "Zebra.TXT"]);
 }
 
 #[test]

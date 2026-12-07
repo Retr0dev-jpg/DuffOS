@@ -1,4 +1,5 @@
-//! Sizes, dates and kinds of files, said the way people say them.
+//! Sizes and dates, said the way people say them, and whether a file
+//! reads as text.
 
 use alloc::format;
 use alloc::string::String;
@@ -105,46 +106,6 @@ pub fn long_date(stamp: Option<Timestamp>) -> String {
             stamp.minute
         ),
         None => String::from("not known"),
-    }
-}
-
-/// What kind of thing a file or a folder is, as far as its name tells.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Kind {
-    Folder,
-    Text,
-    Picture,
-    Other,
-}
-
-impl Kind {
-    /// The kind of the thing with this name.
-    pub fn of(name: &str, is_dir: bool) -> Kind {
-        const TEXT: [&str; 12] = [
-            "txt", "md", "log", "cfg", "ini", "csv", "rs", "toml", "json", "xml", "htm", "html",
-        ];
-        const PICTURES: [&str; 5] = ["bmp", "png", "jpg", "jpeg", "gif"];
-        if is_dir {
-            return Kind::Folder;
-        }
-        let ending = name.rsplit_once('.').map_or("", |(_, ending)| ending);
-        let one_of = |endings: &[&str]| endings.iter().any(|known| ending.eq_ignore_ascii_case(known));
-        if one_of(&TEXT) {
-            Kind::Text
-        } else if one_of(&PICTURES) {
-            Kind::Picture
-        } else {
-            Kind::Other
-        }
-    }
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Kind::Folder => "Folder",
-            Kind::Text => "Text file",
-            Kind::Picture => "Picture",
-            Kind::Other => "File",
-        }
     }
 }
 

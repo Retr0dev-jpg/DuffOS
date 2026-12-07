@@ -6,3 +6,12 @@ publish.workspace = true
 
 [dependencies]
 fatfs = "0.3"
+# Reads every program the way the kernel's loader will, before it goes on
+# the volume.
+duffos-exe = { path = "../crates/exe" }
+# What the system itself says about its own programs, to hold against what
+# their files say; and the pictures, to read the one a program asks for.
+duffos-registry = { path = "../crates/registry" }
+duffos-gfx = { path = "../crates/gfx" }
+# Makes the package of a program that goes on the volume as one.
+duffos-pack = { path = "../crates/pack", features = ["std"] }

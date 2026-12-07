@@ -1,0 +1,10 @@
+[package]
+name = "duffos-registry"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "The registry of DuffOS: keys, values, the text they are stored as, and who may change what."
+
+[dependencies]
+# The settings in the form the kernel acts on, and the sizes of a screen.
+duffos-kcore = { path = "../kcore" }

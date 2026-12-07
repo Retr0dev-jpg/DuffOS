@@ -132,19 +132,19 @@ wait-serial "settings| Taskbar: group windows yes, date yes, keyboard on Pages" 
 key tab
 key spc
 wait-serial "desktop| taskbar: Command Prompt | Notepad | Notepad | Settings" 10
-wait-log "[  OK  ] Changed settings (group windows = no; saved to /System/settings.txt)" 10
+wait-log "[  OK  ] Changed registry (system/taskbar/group windows = no; saved to /System/Registry/system.txt)" 10
 sleep 500
 shot p3-groups-off
 key spc
 wait-serial "desktop| taskbar: Command Prompt | Notepad x2 | Settings" 10
-wait-log "[  OK  ] Changed settings (group windows = yes; saved to /System/settings.txt)" 10
+wait-log "[  OK  ] Changed registry (system/taskbar/group windows = yes; saved to /System/Registry/system.txt)" 10
 
 key ctrl-esc
 key up
 key ret
 wait-serial "desktop| menu chose Shut down" 10
-wait-serial "Stopped settings service (2 changes since boot)" 60
+wait-serial "Stopped registry (2 changes since boot)" 60
 wait-exit 60
 reject-serial "[FAILED]"
 reject-serial "kernel panic"
-host-file "/System/settings.txt" "group windows = yes"
+host-file "/System/Registry/system.txt" "taskbar/group windows = yes"

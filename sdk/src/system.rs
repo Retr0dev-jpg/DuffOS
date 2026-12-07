@@ -1,0 +1,360 @@
+//! The system as a whole: what it is, the log of its kernel, restarting it
+//! and turning it off.
+
+use alloc::string::String;
+use alloc::vec::Vec;
+
+use duffos_abi::{Error, SystemInfo, TaskList, TaskRecord, call, log as level, power, task};
+pub use duffos_kcore::display::Size;
+
+use crate::sys;
+
+/// What the system is and how much memory it has.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Info {
+    /// The version of the system, such as `0.4.0`.
+    pub version: String,
+    /// What the processor calls itself.
+    pub processor: String,
+    /// The memory the system keeps track of, and what of it is free, in
+    /// bytes.
+    pub memory_bytes: u64,
+    pub memory_free_bytes: u64,
+    /// The size of the screen as it is now, in pixels, if there is one.
+    pub screen: Option<Size>,
+    /// The size the display says is its own, if it says one.
+    pub native_screen: Option<Size>,
+}
+
+/// Asks the system about itself.
+pub fn info() -> Info {
+    let mut record = SystemInfo::empty();
+    // SAFETY: the kernel writes one `SystemInfo` to the address, which is
+    // that of a `SystemInfo` of this function.
+    let _ = unsafe { sys::ask(call::SYSTEM_INFO, [(&raw mut record) as u64, 0, 0, 0, 0, 0]) };
+    Info {
+        version: String::from(record.version()),
+        processor: String::from(record.processor()),
+        memory_bytes: record.memory_bytes,
+        memory_free_bytes: record.memory_free_bytes,
+        screen: pixels(record.screen_width, record.screen_height),
+        native_screen: pixels(record.native_width, record.native_height),
+    }
+}
+
+/// A size, where 0 by 0 stands for none.
+fn pixels(width: u32, height: u32) -> Option<Size> {
+    (width != 0 && height != 0).then_some(Size::new(width, height))
+}
+
+/// The sizes the screen can be given at the next start, the smallest
+/// first. The size of the screen is fixed while the system runs: only the
+/// firmware can change it, so a size is chosen by storing it in the
+/// registry (`duffos_registry::system::SCREEN_SIZE`) and restarting.
+pub fn screen_sizes() -> Vec<Size> {
+    let mut sizes = alloc::vec![[0u32; 2]; 48];
+    loop {
+        // SAFETY: the kernel writes at most as many pairs of numbers as it
+        // is told there is room for, to the list of this function.
+        let offered = unsafe { sys::ask(call::SCREEN_SIZES, [sizes.as_mut_ptr() as u64, sizes.len() as u64, 0, 0, 0, 0]) };
+        let offered = offered.unwrap_or(0) as usize;
+        if offered <= sizes.len() {
+            sizes.truncate(offered);
+            return sizes.into_iter().map(|[width, height]| Size::new(width, height)).collect();
+        }
+        sizes.resize(offered, [0; 2]);
+    }
+}
+
+/// The size the screen would have after the next start if `chosen` were
+/// the size that is set; `None` stands for leaving the choice to the
+/// system. This is the rule the boot follows: a size that the firmware
+/// does not offer is answered with the one that would be used instead.
+/// `None` if there is no screen.
+pub fn screen_after_restart(chosen: Option<Size>) -> Option<Size> {
+    let (width, height) = chosen.map_or((0, 0), |size| (size.width as u64, size.height as u64));
+    let packed = sys::ask_plain(call::SCREEN_CHOICE, [width, height, 0, 0, 0, 0]).unwrap_or(0);
+    pixels((packed >> 32) as u32, packed as u32)
+}
+
+/// The version of the system.
+pub fn version() -> String {
+    info().version
+}
+
+/// The log of the kernel, one message on each line. For programs of the
+/// system; any other is answered [`Error::NotAllowed`].
+pub fn log() -> Result<String, Error> {
+    let mut buffer = alloc::vec![0u8; 64 * 1024];
+    loop {
+        let (buffer_at, buffer_len) = sys::span_mut(&mut buffer);
+        // SAFETY: the kernel writes at most `buffer_len` bytes to the
+        // buffer, which is this function's.
+        let needed = unsafe { sys::ask(call::LOG_READ, [buffer_at, buffer_len, 0, 0, 0, 0]) }? as usize;
+        if needed <= buffer.len() {
+            buffer.truncate(needed);
+            return String::from_utf8(buffer).map_err(|_| Error::BadText);
+        }
+        // The log grows while it is read: room for what it has now, and
+        // for a little more.
+        buffer.resize(needed + 4096, 0);
+    }
+}
+
+/// What a line that a program adds to the log of the kernel is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LogLevel {
+    /// Something worth knowing.
+    Info,
+    /// Something was done.
+    Ok,
+    /// Something needs attention.
+    Warn,
+}
+
+/// Adds a line to the log of the kernel. For programs of the system; any
+/// other is answered [`Error::NotAllowed`].
+pub fn write_log(what: LogLevel, text: &str) -> Result<(), Error> {
+    let what = match what {
+        LogLevel::Info => level::INFO,
+        LogLevel::Ok => level::OK,
+        LogLevel::Warn => level::WARN,
+    };
+    let (address, length) = sys::span(text.as_bytes());
+    // SAFETY: the kernel only reads the text.
+    unsafe { sys::ask(call::LOG_WRITE, [what, address, length, 0, 0, 0]) }.map(|_| ())
+}
+
+/// Asks for the system to be restarted. The programs are told to end, and
+/// those that hold unsaved work ask the user first, who can call it all
+/// off. For programs of the system.
+pub fn restart() -> Result<(), Error> {
+    sys::ask_plain(call::POWER_REQUEST, [power::RESTART, 0, 0, 0, 0, 0]).map(|_| ())
+}
+
+/// Asks for the system to be turned off, like [`restart`].
+pub fn power_off() -> Result<(), Error> {
+    sys::ask_plain(call::POWER_REQUEST, [power::POWER_OFF, 0, 0, 0, 0, 0]).map(|_| ())
+}
+
+/// Whether the system is being restarted or turned off. That stops being
+/// so if the user calls it off.
+pub fn is_shutting_down() -> bool {
+    sys::ask_plain(call::POWER_STATE, [0; 6]).is_ok_and(|state| state != 0)
+}
+
+/// What a task is doing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Activity {
+    /// On the processor, or waiting for its turn on it.
+    Running,
+    /// Waiting for something to happen.
+    Waiting,
+    /// Over, and not cleaned up after yet.
+    Ended,
+}
+
+/// A program or a task of the kernel, as [`tasks`] tells of it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Task {
+    /// Its place in the scheduler's list. Another task can have the place
+    /// once this one is over.
+    pub slot: u32,
+    /// The number of a program; a task of the kernel has none.
+    pub program: Option<u32>,
+    /// The number of the program's window, if it has one.
+    pub window: Option<u32>,
+    /// What the user sees it called: the title of its window, the name of
+    /// the program, or the name of the task.
+    pub name: String,
+    /// The number of the picture that stands for it; [`OWN_PICTURE`] for a
+    /// program that has drawn its own, which [`program_icon`] describes.
+    pub icon: u8,
+    pub activity: Activity,
+    /// The task that runs when no other can.
+    pub idle: bool,
+    /// A program that was told to end and has not ended yet.
+    pub ending: bool,
+    /// A program that holds work that is not saved.
+    pub unsaved: bool,
+    /// How long the program has left what happened to its window waiting,
+    /// in milliseconds.
+    pub unanswered_ms: u32,
+    /// How long it has had the processor since it began, on the clock of
+    /// [`Tasks::now`].
+    pub cpu_time: u64,
+    /// The memory of a program, in bytes.
+    pub memory_bytes: u64,
+}
+
+/// Everything that runs, at one moment.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Tasks {
+    /// The moment of the look, on the clock that the processor time of the
+    /// tasks is counted with. Two looks some time apart tell how the
+    /// processor was shared out in between.
+    pub now: u64,
+    /// How many tasks the system can have at the same time.
+    pub max_tasks: u32,
+    /// The programs with a window in the order they were started in, then
+    /// those without one, then the tasks of the kernel.
+    pub tasks: Vec<Task>,
+}
+
+/// What runs: every program and every task of the kernel. For programs of
+/// the system; any other is answered [`Error::NotAllowed`].
+pub fn tasks() -> Result<Tasks, Error> {
+    let mut buffer = alloc::vec![0u8; size_of::<TaskList>() + 32 * size_of::<TaskRecord>()];
+    loop {
+        let (buffer_at, buffer_len) = sys::span_mut(&mut buffer);
+        // SAFETY: the kernel writes at most `buffer_len` bytes to the
+        // buffer, which is this function's.
+        let needed = unsafe { sys::ask(call::TASK_LIST, [buffer_at, buffer_len, 0, 0, 0, 0]) }? as usize;
+        if needed <= buffer.len() {
+            buffer.truncate(needed);
+            break;
+        }
+        // Programs come and go between two calls: room for what there is
+        // now, and for a few more.
+        buffer.resize(needed + 4 * size_of::<TaskRecord>(), 0);
+    }
+    let header: TaskList = duffos_abi::from_bytes(&buffer).ok_or(Error::BadValue)?;
+    let mut tasks = Vec::with_capacity(header.count as usize);
+    let mut rest = &buffer[size_of::<TaskList>()..];
+    while let Some(record) = duffos_abi::from_bytes::<TaskRecord>(rest) {
+        let has = |flag: u32| record.flags & flag != 0;
+        tasks.push(Task {
+            slot: record.slot,
+            program: (record.program != 0).then_some(record.program),
+            window: (record.window != 0).then_some(record.window),
+            name: String::from(record.name()),
+            icon: record.icon as u8,
+            activity: if has(task::ENDED) {
+                Activity::Ended
+            } else if has(task::RUNNING) {
+                Activity::Running
+            } else {
+                Activity::Waiting
+            },
+            idle: has(task::IDLE),
+            ending: has(task::ENDING),
+            unsaved: has(task::UNSAVED),
+            unanswered_ms: record.unanswered_ms,
+            cpu_time: record.cpu_time,
+            memory_bytes: record.memory_bytes,
+        });
+        rest = &rest[size_of::<TaskRecord>()..];
+    }
+    Ok(Tasks {
+        now: header.now,
+        max_tasks: header.max_tasks,
+        tasks,
+    })
+}
+
+/// The number that stands for the picture of a program that has drawn its
+/// own, in [`Task::icon`].
+pub const OWN_PICTURE: u8 = 255;
+
+/// The picture that stands for the program with this number, as the note
+/// of its file names or describes it; `Icon::from_description` of the
+/// `gui` reads either. [`Error::NotFound`] for a program without a window.
+/// For programs of the system.
+pub fn program_icon(program: u32) -> Result<String, Error> {
+    let mut buffer = alloc::vec![0u8; 256];
+    loop {
+        let (buffer_at, buffer_len) = sys::span_mut(&mut buffer);
+        // SAFETY: the kernel writes at most `buffer_len` bytes to the
+        // buffer, which is this function's.
+        let needed = unsafe { sys::ask(call::PROGRAM_ICON, [program as u64, buffer_at, buffer_len, 0, 0, 0]) }? as usize;
+        if needed <= buffer.len() {
+            buffer.truncate(needed);
+            return String::from_utf8(buffer).map_err(|_| Error::BadValue);
+        }
+        buffer.resize(needed, 0);
+    }
+}
+
+/// Ends the program with this number because the user wants it ended. A
+/// program with a window that still takes what happens to that window is
+/// told to end, and ended if it has not a few seconds later; every other
+/// program is ended at once. Nobody is asked about work that is not saved.
+/// For programs of the system.
+pub fn end_program(program: u32) -> Result<(), Error> {
+    sys::ask_plain(call::PROGRAM_END, [program as u64, 0, 0, 0, 0, 0]).map(|_| ())
+}
+
+/// Brings the window with this number to the front. For programs of the
+/// system.
+pub fn raise_window(window: u32) -> Result<(), Error> {
+    sys::ask_plain(call::WINDOW_RAISE, [window as u64, 0, 0, 0, 0, 0]).map(|_| ())
+}
+
+/// Test builds of the system only: ways for a program of the system to
+/// bring the kernel down on purpose, or to prepare it for a test. They are
+/// what the command `crash` of the Command Prompt is made of. On every
+/// other build each of them answers [`Error::BadCall`];
+/// [`crate::env::is_crash_test`] says which kind of build this is.
+pub mod test {
+    use duffos_abi::{Error, call, test};
+
+    use crate::sys;
+
+    fn ask(what: u64, a: u64, b: u64) -> Result<u64, Error> {
+        // SAFETY: the calls that take an address say so below.
+        unsafe { sys::ask(call::TEST_KERNEL, [what, a, b, 0, 0, 0]) }
+    }
+
+    /// A panic in the kernel's own code. Does not come back where it works.
+    pub fn panic() -> Result<(), Error> {
+        ask(test::PANIC, 0, 0).map(|_| ())
+    }
+
+    /// The kernel writes to memory that is not there.
+    pub fn fault() -> Result<(), Error> {
+        ask(test::FAULT, 0, 0).map(|_| ())
+    }
+
+    /// The kernel uses up its stack.
+    pub fn use_up_the_stack() -> Result<(), Error> {
+        ask(test::STACK, 0, 0).map(|_| ())
+    }
+
+    /// The kernel takes this many megabytes of its own memory and never
+    /// gives them back. Returns how many megabytes it has taken that way.
+    /// If it is asked for more than there is, the kernel stops with a
+    /// panic, which is what this is for.
+    pub fn take_memory(megabytes: u64) -> Result<u64, Error> {
+        ask(test::TAKE_MEMORY, megabytes, 0)
+    }
+
+    /// The next shutdown passes over the first `count` ways of turning the
+    /// machine off or restarting it.
+    pub fn skip_power_methods(count: u8) -> Result<(), Error> {
+        ask(test::SKIP_POWER_METHODS, count as u64, 0).map(|_| ())
+    }
+
+    /// Takes power management away from the kernel again. Returns whether
+    /// that could be done.
+    pub fn leave_acpi() -> Result<bool, Error> {
+        ask(test::LEAVE_ACPI, 0, 0).map(|done| done != 0)
+    }
+
+    /// Writes the program the kernel tests user space with to the file at
+    /// `path`. Returns the length of the file.
+    pub fn write_test_program(path: &str) -> Result<u64, Error> {
+        let (path_at, path_len) = sys::span(path.as_bytes());
+        // The kernel only reads the path.
+        ask(test::WRITE_TEST_PROGRAM, path_at, path_len)
+    }
+
+    /// How many page frames are free, and how many bytes the kernel's own
+    /// heap has.
+    pub fn memory() -> Result<(u64, u64), Error> {
+        let mut record = [0u64; 2];
+        // The kernel writes two numbers of 64 bits to the address, which
+        // is that of two such numbers of this function.
+        ask(test::MEMORY, (&raw mut record) as u64, 0)?;
+        Ok((record[0], record[1]))
+    }
+}

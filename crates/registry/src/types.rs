@@ -1,0 +1,345 @@
+//! The kinds of files, as the registry holds them.
+//!
+//! What a file is called ends, behind its last dot, with a few letters
+//! that say what kind of file it is: `notes.txt`, `clock.app`. For each
+//! such ending the system knows what the kind is called, which picture
+//! stands for it, what a file of that kind has to hold, and which program
+//! opens it. What it knows by itself is in this module ([`of`] without a
+//! registry); the branch `types` of the registry changes it and adds to
+//! it:
+//!
+//! ```text
+//! types/txt/program = peek
+//! types/txt/programs = [notepad, peek]
+//! types/dat/kind = Measurements
+//! types/dat/icon = text-file
+//! ```
+//!
+//! * `kind`: what the kind is called,
+//! * `icon`: the picture that stands for it, as a program's note would
+//!   name one,
+//! * `program`: the id of the program that opens files of the kind,
+//! * `programs`: the ids of other programs that can.
+//!
+//! Three kinds are the system's own, and what a file of them holds is
+//! checked before it is opened ([`Content`]): a text file holds text, a
+//! program is an executable with the note of DuffOS, a package begins with
+//! its signature. The registry cannot change that, and it cannot make a
+//! program open programs: a program is started.
+//!
+//! A value that is not what its key is for stays in the registry as it is
+//! and is passed over, as with the settings of the system.
+
+use alloc::format;
+use alloc::string::String;
+use alloc::vec::Vec;
+
+use crate::{Value, key};
+
+/// The first name of the keys of the kinds of files.
+pub const BRANCH: &str = key::TYPES;
+/// The ending of the file of a program.
+pub const PROGRAM: &str = "app";
+/// The ending of the file of a package.
+pub const PACKAGE: &str = "duff";
+/// What a folder is called where the kinds of files are named.
+pub const FOLDER: &str = "Folder";
+
+/// What a file of a kind has to hold.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Content {
+    /// Anything.
+    Any,
+    /// Text.
+    Text,
+    /// A program of DuffOS.
+    Program,
+    /// A package of DuffOS.
+    Package,
+}
+
+impl Content {
+    /// What a file with this in it is, in words that fit behind "what it
+    /// holds is".
+    pub fn words(self) -> &'static str {
+        match self {
+            Content::Any => "something else",
+            Content::Text => "text",
+            Content::Program => "a program",
+            Content::Package => "a package",
+        }
+    }
+}
+
+/// A kind of file.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Kind {
+    /// What the kind is called: "Text file".
+    pub name: String,
+    /// The picture that stands for it, as a program's note would name one.
+    pub icon: String,
+    /// What a file of the kind has to hold.
+    pub content: Content,
+    /// The id of the program that opens files of the kind, if one does.
+    pub program: Option<String>,
+    /// The ids of other programs that can open them.
+    pub others: Vec<String>,
+}
+
+/// The endings of the files that hold text, as far as the system knows.
+const TEXT: [&str; 12] = [
+    "txt", "md", "log", "cfg", "ini", "csv", "rs", "toml", "json", "xml", "htm", "html",
+];
+/// The endings of pictures.
+const PICTURES: [&str; 5] = ["bmp", "png", "jpg", "jpeg", "gif"];
+/// The program that opens text files if nothing else is set.
+const TEXT_PROGRAM: &str = "notepad";
+/// The program that opens packages if nothing else is set.
+const PACKAGE_PROGRAM: &str = "installer";
+
+/// The ending of a file's name: what follows its last dot, in small
+/// letters. Nothing for a name without a dot, for one that begins with its
+/// only dot, and for one that ends with a dot.
+pub fn ending(name: &str) -> String {
+    match name.rsplit_once('.') {
+        Some((before, ending)) if !before.is_empty() => ending.to_ascii_lowercase(),
+        _ => String::new(),
+    }
+}
+
+/// The key that holds `what` (`kind`, `icon`, `program`, `programs`) for
+/// the files with this ending. `None` for an ending that cannot be a name
+/// in a key: nothing can be set for such files.
+pub fn key_of(ending: &str, what: &str) -> Option<String> {
+    key::check_name(ending).ok()?;
+    Some(format!("{BRANCH}/{ending}/{what}"))
+}
+
+/// What the system knows of the files with this ending without a registry.
+fn known(ending: &str) -> Kind {
+    let (name, icon, content, program) = if ending == PROGRAM {
+        (String::from("Program"), "program", Content::Program, None)
+    } else if ending == PACKAGE {
+        (String::from("Package"), "package", Content::Package, Some(PACKAGE_PROGRAM))
+    } else if TEXT.contains(&ending) {
+        (String::from("Text file"), "text-file", Content::Text, Some(TEXT_PROGRAM))
+    } else if PICTURES.contains(&ending) {
+        (String::from("Picture"), "pictures", Content::Any, None)
+    } else if ending.is_empty() {
+        (String::from("File"), "file", Content::Any, None)
+    } else {
+        (format!("{} file", ending.to_ascii_uppercase()), "file", Content::Any, None)
+    };
+    Kind {
+        name,
+        icon: String::from(icon),
+        content,
+        program: program.map(String::from),
+        others: Vec::new(),
+    }
+}
+
+/// The kind of the files with this ending (as [`ending`] gives it).
+/// `lookup` gives the value at a key of the registry, if one is stored
+/// there.
+pub fn of(ending: &str, mut lookup: impl FnMut(&str) -> Option<Value>) -> Kind {
+    let mut kind = known(ending);
+    let mut stored = |what: &str| key_of(ending, what).and_then(|key| lookup(&key));
+    let text = |value: Option<Value>| {
+        value
+            .as_ref()
+            .and_then(Value::as_text)
+            .map(str::trim)
+            .filter(|text| !text.is_empty())
+            .map(String::from)
+    };
+    if let Some(name) = text(stored("kind")) {
+        kind.name = name;
+    }
+    if let Some(icon) = text(stored("icon")) {
+        kind.icon = icon;
+    }
+    // A program is started; no program opens it.
+    if kind.content != Content::Program {
+        if let Some(program) = text(stored("program")) {
+            kind.program = Some(program.to_ascii_lowercase());
+        }
+        let others = match stored("programs") {
+            Some(Value::List(others)) => others,
+            Some(Value::Text(other)) => alloc::vec![other],
+            _ => Vec::new(),
+        };
+        // Each once, and not the one that opens the files anyway.
+        for other in others {
+            let other = other.trim().to_ascii_lowercase();
+            if !other.is_empty() && Some(&other) != kind.program.as_ref() && !kind.others.contains(&other) {
+                kind.others.push(other);
+            }
+        }
+    }
+    kind
+}
+
+/// Whether a program that says `opens` in its note opens files with this
+/// ending. The note names endings with commas or blanks between them; `*`
+/// stands for every file.
+pub fn claims(opens: &str, ending: &str) -> bool {
+    opens
+        .split([',', ' '])
+        .map(|claimed| claimed.trim().trim_start_matches('.'))
+        .any(|claimed| claimed == "*" || (!claimed.is_empty() && claimed.eq_ignore_ascii_case(ending)))
+}
+
+#[cfg(test)]
+mod tests {
+    use alloc::collections::BTreeMap;
+    use alloc::string::ToString;
+    use alloc::vec;
+
+    use super::*;
+
+    fn stored(values: &[(&str, Value)]) -> BTreeMap<String, Value> {
+        values.iter().map(|(key, value)| (key.to_string(), value.clone())).collect()
+    }
+
+    #[test]
+    fn the_ending_is_what_follows_the_last_dot() {
+        for (name, wanted) in [
+            ("notes.txt", "txt"),
+            ("NOTES.TXT", "txt"),
+            ("archive.tar.gz", "gz"),
+            ("clock.app", "app"),
+            ("README", ""),
+            (".hidden", ""),
+            ("ends.", ""),
+            ("", ""),
+            ("a.b c", "b c"),
+        ] {
+            assert_eq!(ending(name), wanted, "{name}");
+        }
+    }
+
+    #[test]
+    fn what_the_system_knows_by_itself() {
+        let nothing = |_: &str| None;
+        let text = of("txt", nothing);
+        assert_eq!(
+            text,
+            Kind {
+                name: "Text file".into(),
+                icon: "text-file".into(),
+                content: Content::Text,
+                program: Some("notepad".into()),
+                others: vec![],
+            }
+        );
+        assert_eq!(of("md", nothing), text);
+        assert_eq!(of("html", nothing), text);
+
+        let program = of(PROGRAM, nothing);
+        assert_eq!((program.name.as_str(), program.content, &program.program), ("Program", Content::Program, &None));
+        let package = of(PACKAGE, nothing);
+        assert_eq!(
+            (package.name.as_str(), package.content, package.program.as_deref()),
+            ("Package", Content::Package, Some("installer"))
+        );
+        let picture = of("png", nothing);
+        assert_eq!((picture.name.as_str(), picture.icon.as_str(), picture.content, &picture.program), ("Picture", "pictures", Content::Any, &None));
+
+        let unknown = of("xyz", nothing);
+        assert_eq!((unknown.name.as_str(), unknown.icon.as_str(), unknown.content, &unknown.program), ("XYZ file", "file", Content::Any, &None));
+        let bare = of("", nothing);
+        assert_eq!((bare.name.as_str(), &bare.program), ("File", &None));
+    }
+
+    #[test]
+    fn the_registry_changes_and_adds() {
+        let values = stored(&[
+            ("types/txt/program", Value::from("Peek")),
+            ("types/txt/programs", Value::List(vec!["notepad".into(), " Peek ".into(), "hex".into(), "hex".into(), "".into()])),
+            ("types/dat/kind", Value::from("Measurements")),
+            ("types/dat/icon", Value::from("text-file")),
+            ("types/dat/program", Value::from("notepad")),
+            ("types/dat/programs", Value::from("peek")),
+        ]);
+        let lookup = |key: &str| values.get(key).cloned();
+
+        let text = of("txt", lookup);
+        assert_eq!(text.name, "Text file");
+        assert_eq!(text.program.as_deref(), Some("peek"));
+        // Without the one that opens them, and each once.
+        assert_eq!(text.others, ["notepad", "hex"]);
+        // What a text file holds is still checked.
+        assert_eq!(text.content, Content::Text);
+
+        assert_eq!(
+            of("dat", lookup),
+            Kind {
+                name: "Measurements".into(),
+                icon: "text-file".into(),
+                content: Content::Any,
+                program: Some("notepad".into()),
+                others: vec!["peek".into()],
+            }
+        );
+        // Other endings are as they were.
+        assert_eq!(of("md", lookup).program.as_deref(), Some("notepad"));
+    }
+
+    #[test]
+    fn a_value_of_the_wrong_kind_is_passed_over() {
+        let values = stored(&[
+            ("types/txt/kind", Value::Number(7)),
+            ("types/txt/icon", Value::YesNo(true)),
+            ("types/txt/program", Value::List(vec!["peek".into()])),
+            ("types/txt/programs", Value::Number(3)),
+            ("types/log/kind", Value::from("  ")),
+        ]);
+        let lookup = |key: &str| values.get(key).cloned();
+        assert_eq!(of("txt", lookup), of("txt", |_| None));
+        assert_eq!(of("log", lookup), of("log", |_| None));
+    }
+
+    #[test]
+    fn no_program_opens_programs() {
+        let values = stored(&[
+            ("types/app/program", Value::from("notepad")),
+            ("types/app/programs", Value::List(vec!["peek".into()])),
+            ("types/app/kind", Value::from("Application")),
+        ]);
+        let program = of(PROGRAM, |key: &str| values.get(key).cloned());
+        assert_eq!(program.program, None);
+        assert!(program.others.is_empty());
+        assert_eq!(program.content, Content::Program);
+        // What it is called can be changed like that of every kind.
+        assert_eq!(program.name, "Application");
+    }
+
+    #[test]
+    fn an_ending_that_cannot_be_in_a_key_has_no_keys() {
+        assert_eq!(key_of("txt", "program").as_deref(), Some("types/txt/program"));
+        assert_eq!(key_of("c++", "program"), None);
+        assert_eq!(key_of("", "program"), None);
+        // Nothing is looked up for it, and nothing goes wrong.
+        let asked = core::cell::Cell::new(0);
+        let kind = of("c++", |_| {
+            asked.set(asked.get() + 1);
+            None
+        });
+        assert_eq!(asked.get(), 0);
+        assert_eq!(kind.name, "C++ file");
+    }
+
+    #[test]
+    fn what_a_program_says_it_opens() {
+        assert!(claims("txt, md, log", "md"));
+        assert!(claims("txt md", "TXT"));
+        assert!(claims(".txt", "txt"));
+        assert!(claims("*", "xyz"));
+        assert!(claims("duff, *", ""));
+        assert!(!claims("txt, md", "log"));
+        assert!(!claims("", "txt"));
+        assert!(!claims("txt", ""));
+        assert!(!claims(" , ", ""));
+    }
+}

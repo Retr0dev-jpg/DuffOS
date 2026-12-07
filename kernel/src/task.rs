@@ -5,6 +5,14 @@
 //! programs run in tasks of their own, so that a program that is busy (or
 //! waiting for the disk) does not stop the others.
 //!
+//! A program outside the kernel is a task as well: one that owns an address
+//! space and spends its time in ring 3. Whenever it enters the kernel, by a
+//! system call or because an interrupt arrives, the CPU changes to the
+//! task's kernel stack, and from there on it is a task like any other. So
+//! the switch below serves both kinds; all it does for programs is to load
+//! the address space of the task that takes over and to tell the CPU where
+//! that task's kernel stack is.
+//!
 //! Scheduling is round robin: every timer tick, and whenever an interrupt
 //! wakes a task up, the next task that is ready gets the CPU. A task that
 //! has nothing to do calls [`wait`] and is not considered again until
@@ -20,13 +28,15 @@
 use alloc::boxed::Box;
 use core::arch::global_asm;
 use core::fmt;
-use core::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use crate::arch::cpu::{self, IrqGuard};
-use crate::mm::paging::MapError;
+use crate::arch::gdt;
+use crate::mm::paging::{self, MapError};
 use crate::mm::stacks::{self, KernelStack};
 use crate::sync::{self, SpinLock};
 use crate::time;
+use crate::util::FixedString;
 
 /// Most tasks that can exist at the same time.
 pub const MAX_TASKS: usize = 24;
@@ -74,8 +84,23 @@ enum State {
 /// What a task runs.
 type Entry = Box<dyn FnOnce() + Send + 'static>;
 
+/// The name of a task, as the Task Manager and the panic screen show it.
+pub type TaskName = FixedString<32>;
+
+/// Where a program starts: what the CPU is given when the task leaves the
+/// kernel for the first time.
+#[derive(Clone, Copy, Debug)]
+pub struct UserEntry {
+    /// Address of the first instruction.
+    pub rip: u64,
+    /// The stack pointer.
+    pub rsp: u64,
+    /// What the program finds in its first argument register.
+    pub argument: u64,
+}
+
 struct Task {
-    name: &'static str,
+    name: TaskName,
     state: State,
     /// The stack pointer the task was switched away with.
     rsp: u64,
@@ -83,6 +108,11 @@ struct Task {
     stack: Option<KernelStack>,
     /// Taken by the task when it runs for the first time.
     entry: Option<Entry>,
+    /// Physical address of the top-level page table the task runs with;
+    /// zero for the kernel's own, which all tasks have that are no programs.
+    root: u64,
+    /// For a program: where it starts in ring 3 once `entry` has returned.
+    user: Option<UserEntry>,
     /// A wake-up arrived while the task was not waiting. Its next wait
     /// returns at once, so a wake-up between "nothing to do" and "wait" is
     /// not lost.
@@ -114,23 +144,6 @@ static SCHEDULER: SpinLock<Scheduler> = SpinLock::new(
         switched_at: 0,
     },
 );
-
-/// For each slot of the scheduler's table: how many locks of the kind that
-/// leaves interrupts on ([`sync::Mutex`]) its task holds or is about to
-/// take. A task that holds one must not be taken off the scheduler: nobody
-/// else could ever release the lock.
-static MUTEXES_HELD: [AtomicU32; MAX_TASKS] = [const { AtomicU32::new(0) }; MAX_TASKS];
-
-/// Called by [`sync::Mutex`] before the running task tries to take a lock.
-pub fn mutex_taken() {
-    MUTEXES_HELD[CURRENT.load(Ordering::Relaxed)].fetch_add(1, Ordering::AcqRel);
-}
-
-/// Called by [`sync::Mutex`] after the running task has released a lock, or
-/// has not got the one it tried to take.
-pub fn mutex_released() {
-    MUTEXES_HELD[CURRENT.load(Ordering::Relaxed)].fetch_sub(1, Ordering::AcqRel);
-}
 
 /// Set when another task should get the CPU as soon as the interrupt that
 /// noticed it has been handled.
@@ -174,6 +187,50 @@ unsafe extern "sysv64" {
     fn duffos_switch_context(save_rsp: *mut u64, load_rsp: u64);
 }
 
+// The way out of the kernel for a task that is a program. System V calling
+// convention: the address of the first instruction (RDI), the stack pointer
+// (RSI) and the value for the program's first argument register (RDX). The
+// frame is the one an interrupt from ring 3 would have left, so `iretq`
+// "returns" to a place the CPU has never been: ring 3, with interrupts on.
+// Every register the program could read is set, so that nothing of the
+// kernel's leaks out.
+global_asm!(
+    r#"
+    .text
+    .p2align 4
+    .global duffos_enter_user
+    duffos_enter_user:
+        push {user_data}
+        push rsi
+        push 0x202
+        push {user_code}
+        push rdi
+        mov rdi, rdx
+        xor eax, eax
+        xor ebx, ebx
+        xor ecx, ecx
+        xor edx, edx
+        xor esi, esi
+        xor ebp, ebp
+        xor r8d, r8d
+        xor r9d, r9d
+        xor r10d, r10d
+        xor r11d, r11d
+        xor r12d, r12d
+        xor r13d, r13d
+        xor r14d, r14d
+        xor r15d, r15d
+        iretq
+    "#,
+    user_data = const gdt::USER_DATA_SELECTOR,
+    user_code = const gdt::USER_CODE_SELECTOR,
+);
+
+unsafe extern "sysv64" {
+    /// See the assembly above.
+    fn duffos_enter_user(rip: u64, rsp: u64, argument: u64) -> !;
+}
+
 /// Why a task could not be created.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TaskError {
@@ -201,8 +258,6 @@ impl Scheduler {
     fn add(&mut self, task: Box<Task>) -> Result<usize, Box<Task>> {
         match self.tasks.iter().position(Option::is_none) {
             Some(slot) => {
-                // Whatever the last task in this slot left behind.
-                MUTEXES_HELD[slot].store(0, Ordering::Release);
                 self.tasks[slot] = Some(task);
                 Ok(slot)
             }
@@ -211,9 +266,8 @@ impl Scheduler {
     }
 
     /// Decides which task runs next. If it is another one than the current,
-    /// returns where to save the current stack pointer and the stack pointer
-    /// to continue with.
-    fn choose(&mut self) -> Option<(*mut u64, u64)> {
+    /// returns what the switch to it needs.
+    fn choose(&mut self) -> Option<Switch> {
         let current = self.current;
         // The first task after the current one that can run; the current one
         // itself comes last. The idle task only runs if nothing else can.
@@ -247,12 +301,30 @@ impl Scheduler {
         let save = &raw mut previous.rsp;
         let task = self.tasks[next].as_deref_mut()?;
         task.state = State::Running;
-        let load = task.rsp;
+        let switch = Switch {
+            save,
+            load: task.rsp,
+            root: task.root,
+            kernel_stack: task.stack.map_or(0, |stack| stack.top),
+        };
         self.current = next;
         CURRENT.store(next, Ordering::Relaxed);
         SWITCHES.fetch_add(1, Ordering::Relaxed);
-        Some((save, load))
+        Some(switch)
     }
+}
+
+/// What a task switch needs to know.
+struct Switch {
+    /// Where to save the stack pointer of the task that leaves.
+    save: *mut u64,
+    /// The stack pointer of the task that takes over,
+    load: u64,
+    /// its top-level page table (zero: the kernel's own),
+    root: u64,
+    /// and the top of its kernel stack (zero for the boot task, which is
+    /// never a program).
+    kernel_stack: u64,
 }
 
 /// Gives the CPU to the next task that can run, if there is one. The caller
@@ -261,7 +333,7 @@ fn reschedule() {
     let _irq = IrqGuard::new();
     RESCHEDULE.store(false, Ordering::Relaxed);
     let switch = SCHEDULER.lock().choose();
-    let Some((save, load)) = switch else {
+    let Some(Switch { save, load, root, kernel_stack }) = switch else {
         return;
     };
     // A lock that masks interrupts is never held across a switch: the next
@@ -277,20 +349,50 @@ fn reschedule() {
     // earlier switch saved, or the frame `spawn` prepared. Interrupts are
     // masked, so nothing can run between the lock being released and the
     // switch.
-    unsafe { duffos_switch_context(save, load) };
+    //
+    // The address space changes first. Every top-level table maps the
+    // kernel alike, this stack included, so the code goes on undisturbed;
+    // `root` is the kernel's own table or that of a program that is alive
+    // (its address space is freed only after its task has been joined).
+    unsafe {
+        let root = if root == 0 { paging::kernel_root() } else { root };
+        if root != 0 && cpu::read_cr3() & CR3_ADDRESS != root {
+            cpu::write_cr3(root);
+        }
+        // An interrupt that arrives while the next task is in ring 3 must
+        // land on that task's kernel stack.
+        gdt::set_kernel_stack(kernel_stack);
+        duffos_switch_context(save, load);
+    }
     // Some other task switched back to this one; `_irq` restores the
     // interrupt state this task had when it gave up the CPU.
 }
 
-/// First code of every new task: runs its entry function, then ends it.
+/// Bits of CR3 that hold the address of the top-level page table.
+const CR3_ADDRESS: u64 = 0x000F_FFFF_FFFF_F000;
+
+/// First code of every new task: runs its entry function, then ends it. A
+/// task that is a program leaves for ring 3 instead of ending.
 extern "sysv64" fn task_start() -> ! {
     // The switch that got here was made with interrupts masked.
-    let entry = SCHEDULER.lock().current_task().and_then(|task| task.entry.take());
+    let (entry, user) = SCHEDULER
+        .lock()
+        .current_task()
+        .map_or((None, None), |task| (task.entry.take(), task.user));
     // SAFETY: the interrupt tables were set up long before the first task
     // was created, and no lock is held here.
     unsafe { cpu::enable_interrupts() };
     if let Some(entry) = entry {
         entry();
+    }
+    if let Some(user) = user {
+        // SAFETY: the task was created with the address space of a program,
+        // which the switch to it has loaded; the loader has put code at
+        // `rip` and a stack at `rsp`, both in the program's own part. If
+        // they are wrong after all, the program faults in ring 3 and is
+        // ended like any other that does. Nothing on this stack is needed
+        // again: the next entry into the kernel starts at its top.
+        unsafe { duffos_enter_user(user.rip, user.rsp, user.argument) }
     }
     exit()
 }
@@ -306,11 +408,13 @@ fn idle() {
 /// Must be called once, with interrupts and the system timer already running.
 pub fn init() -> Result<(), TaskError> {
     let kernel = Box::new(Task {
-        name: "kernel",
+        name: TaskName::from("kernel"),
         state: State::Running,
         rsp: 0,
         stack: None,
         entry: None,
+        root: 0,
+        user: None,
         wake_pending: false,
         wake_at: None,
         cpu_time: 0,
@@ -329,7 +433,25 @@ pub fn init() -> Result<(), TaskError> {
 }
 
 /// Creates a task that runs `entry` and makes it ready.
-pub fn spawn(name: &'static str, entry: impl FnOnce() + Send + 'static) -> Result<TaskId, TaskError> {
+pub fn spawn(name: &str, entry: impl FnOnce() + Send + 'static) -> Result<TaskId, TaskError> {
+    create(name, 0, None, Box::new(entry))
+}
+
+/// Creates the task of a program. It runs with the address space whose
+/// top-level page table is at `root`: first `setup`, in the kernel, and when
+/// that has returned, the program itself, from `user` on, in ring 3.
+///
+/// The address space must stay alive until the task has been joined.
+pub fn spawn_program(
+    name: &str,
+    root: u64,
+    user: UserEntry,
+    setup: impl FnOnce() + Send + 'static,
+) -> Result<TaskId, TaskError> {
+    create(name, root, Some(user), Box::new(setup))
+}
+
+fn create(name: &str, root: u64, user: Option<UserEntry>, entry: Entry) -> Result<TaskId, TaskError> {
     let stack = stacks::allocate(STACK_PAGES).map_err(TaskError::Stack)?;
     // The first switch to the task pops six registers and returns, so the
     // stack starts out as if `task_start` had called the switch function:
@@ -352,11 +474,13 @@ pub fn spawn(name: &'static str, entry: impl FnOnce() + Send + 'static) -> Resul
         frame.add(7).write(0);
     }
     let task = Box::new(Task {
-        name,
+        name: TaskName::from(name),
         state: State::Ready,
         rsp: frame as u64,
         stack: Some(stack),
-        entry: Some(Box::new(entry)),
+        entry: Some(entry),
+        root,
+        user,
         wake_pending: false,
         wake_at: None,
         cpu_time: 0,
@@ -460,9 +584,30 @@ pub fn wake(id: TaskId) {
 
 /// Ends the calling task. Its stack is freed by [`join`].
 pub fn exit() -> ! {
+    exit_waking(None)
+}
+
+/// Ends the calling task like [`exit`] and wakes `waiter` in the same
+/// moment: when the waiter runs, the task is over and can be joined without
+/// waiting.
+pub fn exit_waking(waiter: Option<TaskId>) -> ! {
     cpu::disable_interrupts();
-    if let Some(task) = SCHEDULER.lock().current_task() {
-        task.state = State::Finished;
+    {
+        let mut scheduler = SCHEDULER.lock();
+        if let Some(task) = scheduler.current_task() {
+            task.state = State::Finished;
+        }
+        let waiter = waiter.and_then(|id| scheduler.tasks.get_mut(id.0)).and_then(|slot| slot.as_deref_mut());
+        if let Some(task) = waiter {
+            match task.state {
+                State::Blocked => {
+                    task.state = State::Ready;
+                    task.wake_at = None;
+                }
+                State::Ready | State::Running => task.wake_pending = true,
+                State::Finished => {}
+            }
+        }
     }
     reschedule();
     // Only reached if there is no scheduler to take the CPU away.
@@ -513,7 +658,7 @@ pub enum Activity {
 #[derive(Clone, Copy, Debug)]
 pub struct TaskInfo {
     pub id: TaskId,
-    pub name: &'static str,
+    pub name: TaskName,
     pub activity: Activity,
     /// How long the task has had the CPU since it was created, in cycles of
     /// the time-stamp counter.
@@ -550,45 +695,6 @@ pub fn snapshot() -> ([Option<TaskInfo>; MAX_TASKS], u64) {
     (tasks, now)
 }
 
-/// Why a task could not be taken off the scheduler.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum KillError {
-    /// The kernel's own task, the idle task and the calling task stay.
-    Protected,
-    /// The task holds a lock, or is about to take one.
-    HoldsLock,
-}
-
-/// Takes a task off the scheduler for good, wherever it is in its work. It
-/// never runs again, and [`join`] frees its stack.
-///
-/// This is the last resort for a program that does not end when told to.
-/// There is no user mode and no memory of a task's own: what the task had
-/// allocated stays allocated, and what it was in the middle of stays as it
-/// is. A task that holds a lock is refused, since everybody who needs that
-/// lock would wait for it forever; the caller can try again a little later.
-/// A task is never in the middle of something that masks interrupts (a spin
-/// lock, the heap) while another one runs, so those are safe.
-pub fn kill(id: TaskId) -> Result<(), KillError> {
-    let mut scheduler = SCHEDULER.lock();
-    if id == TaskId::KERNEL || id.0 == scheduler.current || Some(id.0) == scheduler.idle {
-        return Err(KillError::Protected);
-    }
-    let Some(task) = scheduler.tasks.get_mut(id.0).and_then(|slot| slot.as_deref_mut()) else {
-        // No such task: nothing to end.
-        return Ok(());
-    };
-    if task.state == State::Finished {
-        return Ok(());
-    }
-    if MUTEXES_HELD[id.0].load(Ordering::Acquire) != 0 {
-        return Err(KillError::HoldsLock);
-    }
-    task.state = State::Finished;
-    task.wake_at = None;
-    Ok(())
-}
-
 /// Called by the timer interrupt: ends the waits whose time is up and asks
 /// for the next task to get its turn.
 pub fn on_tick(now: u64) {
@@ -621,11 +727,11 @@ pub fn switch_count() -> usize {
 /// Name of the running task, for the panic screen. Does not wait for a
 /// lock that may never be released: `None` if the scheduler's data is in
 /// use.
-pub fn current_name() -> Option<&'static str> {
+pub fn current_name() -> Option<TaskName> {
     let mut scheduler = SCHEDULER.try_lock()?;
     // Until the scheduler is started, all that runs is the boot code, which
     // then becomes the kernel task.
-    Some(scheduler.current_task().map_or("kernel", |task| task.name))
+    Some(scheduler.current_task().map_or(TaskName::from("kernel"), |task| task.name))
 }
 
 
