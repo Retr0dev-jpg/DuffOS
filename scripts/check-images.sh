@@ -7,6 +7,11 @@
 #
 #     cargo xtask image && cargo xtask iso && sudo scripts/check-images.sh
 #
+# Their root file system has to hold what is in rootfs/ and the programs,
+# each at the place the list of the programs names and byte for byte as it
+# was built. The programs are looked for in "../DuffOS Apps", or in the
+# folder the variable DUFFOS_APPS names (sudo does not pass it on by itself).
+#
 # With "written", the root file system of the disk image after DuffOS has
 # written to it and has been shut down, by a scenario for example:
 #
@@ -28,8 +33,13 @@ esac
 kernel=target/x86_64-unknown-uefi/release/duffos-kernel.efi
 image=build/duffos.img
 iso=build/duffos.iso
+# The folder of the programs, and where Cargo leaves what it builds there.
+apps=${DUFFOS_APPS:-../DuffOS Apps}
+built="$apps/target/x86_64-unknown-none/release"
 
 work=$(mktemp -d)
+# What a root file system has to hold; see "expected_volume".
+expected=$(mktemp -d)
 # What has to be undone at the end, the last thing first: "mount:<folder>"
 # and "loop:<device>". (One image lies inside another, so the order counts.)
 undo=""
@@ -45,6 +55,8 @@ cleanup() {
     find "$work" -depth -type d -exec rmdir {} \; 2>/dev/null || true
     rm -f "$work"/*.expected "$work"/*.found 2>/dev/null || true
     rmdir "$work" 2>/dev/null || true
+    # Copies only: nothing is ever mounted in there.
+    rm -rf "$expected"
 }
 trap cleanup EXIT
 
@@ -82,20 +94,44 @@ mount_as() {
     undo="mount:$work/$3 $undo"
 }
 
-# Compares the folder $2 of an image with the folder $1 it was made from:
-# the same folders, the same files, the same contents. The ".gitkeep" files
-# only keep empty folders in version control and are not part of an image.
+# Puts into the folder "$expected" what the root file system of an image
+# has to hold: what is in rootfs/, and the programs. The list of the
+# programs (programs.txt in their folder) names, for each package that is
+# part of the image, the path of its file on the volume; a path that ends
+# with ".duff" stands for the package the build tool made of the program.
+# The files are the ones Cargo and the build tool left behind, so this also
+# says that each program is on the volume byte for byte as it was built.
+expected_volume() {
+    [ -f "$apps/programs.txt" ] || fail "the list of the programs, $apps/programs.txt, is missing"
+    cp -R rootfs/. "$expected"
+    while read -r package place rest; do
+        case "$package" in ""|"#"*) continue ;; esac
+        [ -n "$place" ] || continue
+        case "$place" in
+            *.duff) file="$built/$package.duff" ;;
+            *) file="$built/$package" ;;
+        esac
+        [ -f "$file" ] || fail "$file is missing: $apps/programs.txt puts it on the volume as $place"
+        mkdir -p "$expected$(dirname "$place")"
+        cp "$file" "$expected$place"
+    done < "$apps/programs.txt"
+}
+
+# Compares the folder $2 of an image with the folder $1 it was made from,
+# which is called $3 in what is printed: the same folders, the same files,
+# the same contents. The ".gitkeep" files only keep empty folders in version
+# control and are not part of an image.
 same_files() {
     (cd "$1" && find . -type d | sort) > "$work/folders.expected"
     (cd "$2" && find . -type d | sort) > "$work/folders.found"
-    diff "$work/folders.expected" "$work/folders.found" || fail "the folders of $2 are not those of $1"
+    diff "$work/folders.expected" "$work/folders.found" || fail "the folders of $2 are not those of $3"
     (cd "$1" && find . -type f ! -name .gitkeep | sort) > "$work/files.expected"
     (cd "$2" && find . -type f | sort) > "$work/files.found"
-    diff "$work/files.expected" "$work/files.found" || fail "the files of $2 are not those of $1"
+    diff "$work/files.expected" "$work/files.found" || fail "the files of $2 are not those of $3"
     while IFS= read -r file; do
-        cmp "$1/$file" "$2/$file" || fail "$2/$file is not what $1/$file is"
+        cmp "$1/$file" "$2/$file" || fail "$2/$file is not what $file is in $3"
     done < "$work/files.expected"
-    echo "$(wc -l < "$work/files.expected") files in $(wc -l < "$work/folders.expected") folders are the same as in $1"
+    echo "$(wc -l < "$work/files.expected") files in $(wc -l < "$work/folders.expected") folders are the same as in $3"
 }
 
 [ "$(id -u)" = 0 ] || fail "this script has to run as root"
@@ -138,7 +174,8 @@ cmp "$kernel" "$work/image-boot/EFI/BOOT/BOOTX64.EFI" || fail "the kernel on the
 
 echo "== $image: root file system"
 mount_as "$data" vfat image-root
-same_files rootfs "$work/image-root"
+expected_volume
+same_files "$expected" "$work/image-root" "rootfs/ with the programs"
 
 echo "== $iso: partition table"
 sfdisk -l "$iso"
@@ -174,6 +211,6 @@ set -- $(partition "$live" 1)
 sfdisk -d "$live" | grep -q 'name="DuffOS"' || fail "the partition of the live image is not named DuffOS"
 attach "$live" "$1" "$2"
 mount_as "$device" vfat iso-root
-same_files rootfs "$work/iso-root"
+same_files "$expected" "$work/iso-root" "rootfs/ with the programs"
 
 echo "check-images: all checks passed"
