@@ -354,6 +354,27 @@ pub fn button_width(label: &str) -> i32 {
     (font::text_width(label) + 28).max(84)
 }
 
+/// Width and height of a switch.
+pub const SWITCH_SIZE: (i32, i32) = (40, 22);
+
+/// A switch: something that is either on or off. `rect` is of
+/// [`SWITCH_SIZE`].
+pub fn switch(painter: &mut Painter<'_, '_>, rect: Rect, on: bool, touch: Touch) {
+    let track = match (on, touch.hovered) {
+        (true, false) => theme::ACCENT,
+        (true, true) => theme::ACCENT.blend(theme::SURFACE, 40),
+        (false, false) => theme::BORDER,
+        (false, true) => theme::BORDER.blend(theme::TEXT, 40),
+    };
+    painter.round(rect, rect.h / 2, track);
+    let side = rect.h - 6;
+    let x = if on { rect.right() - 3 - side } else { rect.x + 3 };
+    painter.round(Rect::new(x, rect.y + 3, side, side), side / 2, theme::SURFACE);
+    if touch.focused {
+        painter.stroke(rect.inset(-3), rect.h / 2 + 3, theme::ACCENT);
+    }
+}
+
 // --- Scroll bars -------------------------------------------------------------
 
 /// The shortest a handle of a scroll bar gets, in pixels.

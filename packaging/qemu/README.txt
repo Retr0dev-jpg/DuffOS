@@ -3,8 +3,8 @@ DuffOS @VERSION@ for QEMU
 
 DuffOS is a minimal x86_64 operating system written in Rust. It boots through
 UEFI, shows its boot log, and starts a desktop with windows, a taskbar and
-three programs: a text editor (Notepad), a file explorer and a command
-prompt.
+five programs: a text editor (Notepad), a file explorer, a command prompt,
+a task manager and a program for the settings.
 
   duffos.img   the disk: a raw image with the boot volume and the root file
                system (128 MiB)

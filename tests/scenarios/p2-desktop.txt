@@ -7,14 +7,15 @@ wait-serial "shell? /> " 120
 wait-log "explorer| /Home: 2 items" 10
 wait-log "Started desktop (" 20
 expect-serial "Home folders are in place (/Home, /Home/Documents, /Home/Pictures; 0 of them new)"
-expect-serial "Drew the icons of the desktop (50 pictures of 16 and 20 pixels)"
+expect-serial "Drew the icons of the desktop (73 pictures of 16, 20 and 32 pixels)"
 expect-serial "Started clipboard (empty)"
-expect-serial "Started program manager (Notepad, File Explorer, Command Prompt; up to 12 windows)"
+expect-serial "Started program manager (Notepad, File Explorer, Command Prompt, Settings, Task Manager; up to 12 windows)"
 expect-serial "Started file explorer (window 1, opening /Home)"
 expect-serial "Started command prompt (window 2)"
 expect-serial "The command prompt shows 80x25 characters"
 expect-serial "Started window manager (2 windows on 1280x756 pixels)"
-expect-serial "Started taskbar (list of programs, 2 window buttons, clock)"
+expect-serial "Started taskbar (list of programs, 2 buttons for 2 windows, one button for all windows of a program, clock)"
+expect-serial "Started desktop icons (Computer, Home, Documents, Notepad, Command Prompt, Settings)"
 expect-serial "Started desktop (1280x800, 2 windows)"
 sleep 300
 shot p2-desktop-start
@@ -29,7 +30,7 @@ wait-serial "desktop| menu closed" 10
 mouse-to 45 779
 mouse-click
 wait-serial "desktop| menu at" 10
-mouse-to 90 611
+mouse-to 90 546
 mouse-click
 wait-serial "desktop| menu chose Notepad" 10
 wait-serial "Started notepad (window 3)" 10

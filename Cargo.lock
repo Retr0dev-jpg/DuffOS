@@ -84,7 +84,7 @@ checksum = "773648b94d0e5d620f64f280777445740e61fe701025087ec8b57f45c791888b"
 
 [[package]]
 name = "duffos-explorer"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "duffos-fs",
  "fatfs",
@@ -92,18 +92,18 @@ dependencies = [
 
 [[package]]
 name = "duffos-fs"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "fatfs",
 ]
 
 [[package]]
 name = "duffos-kcore"
-version = "0.2.0"
+version = "0.3.0"
 
 [[package]]
 name = "duffos-kernel"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "duffos-explorer",
  "duffos-fs",
@@ -116,7 +116,7 @@ dependencies = [
 
 [[package]]
 name = "duffos-shell"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "duffos-fs",
  "duffos-kcore",
@@ -125,7 +125,7 @@ dependencies = [
 
 [[package]]
 name = "duffos-text"
-version = "0.2.0"
+version = "0.3.0"
 
 [[package]]
 name = "fatfs"
@@ -478,7 +478,7 @@ dependencies = [
 
 [[package]]
 name = "xtask"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "fatfs",
 ]

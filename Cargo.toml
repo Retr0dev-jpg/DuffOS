@@ -6,7 +6,7 @@ members = ["kernel", "crates/kcore", "crates/fs", "crates/shell", "crates/explor
 default-members = ["crates/kcore", "crates/fs", "crates/shell", "crates/explorer", "crates/text", "xtask"]
 
 [workspace.package]
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 publish = false
 

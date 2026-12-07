@@ -45,9 +45,22 @@ pub enum Icon {
     Info,
     Warning,
     Logo,
+    /// The computer, in colours: for the desktop.
+    Monitor,
+    /// The folder of the user, and the one for documents: for the desktop.
+    HomeFolder,
+    DocumentsFolder,
+    /// The Settings program.
+    Gear,
+    /// The Task Manager.
+    Activity,
+    /// The taskbar, as a page of the settings.
+    Taskbar,
+    /// The mark of what is chosen.
+    Check,
 }
 
-const ALL: [Icon; 25] = [
+const ALL: [Icon; 32] = [
     Icon::Folder,
     Icon::File,
     Icon::TextFile,
@@ -73,13 +86,34 @@ const ALL: [Icon; 25] = [
     Icon::Info,
     Icon::Warning,
     Icon::Logo,
+    Icon::Monitor,
+    Icon::HomeFolder,
+    Icon::DocumentsFolder,
+    Icon::Gear,
+    Icon::Activity,
+    Icon::Taskbar,
+    Icon::Check,
 ];
 
 /// Side of a small icon in pixels: rows of lists and menus, buttons.
 pub const SMALL: usize = 16;
 /// Side of a large icon: the taskbar and the headings of dialogs.
 pub const LARGE: usize = 20;
+/// Side of the icons that stand on the desktop.
+pub const HUGE: usize = 32;
 const SIZES: [usize; 2] = [SMALL, LARGE];
+/// The icons that are also drawn at the size for the desktop.
+const HUGE_ICONS: [Icon; 9] = [
+    Icon::Monitor,
+    Icon::HomeFolder,
+    Icon::DocumentsFolder,
+    Icon::Notepad,
+    Icon::Terminal,
+    Icon::Gear,
+    Icon::Activity,
+    Icon::Folder,
+    Icon::Logo,
+];
 
 /// What a layer is painted with.
 #[derive(Clone, Copy)]
@@ -98,6 +132,9 @@ const INK: Color = Color::hex(0x8FA1AD);
 const BLUE: Color = Color::hex(0x2C6CB0);
 const SLATE: Color = Color::hex(0x2F3E4B);
 const WARNING: Color = Color::hex(0xD98B1F);
+const GLASS: Color = Color::hex(0xBFDCF5);
+const STEEL: Color = Color::hex(0x5B7083);
+const GREEN: Color = Color::hex(0x2E8B6A);
 
 /// Steps of the design grid per pixel of a 16-pixel icon.
 const GRID: i64 = 4;
@@ -186,6 +223,15 @@ impl At {
     fn writing(self) -> bool {
         self.line(22, 20, 42, 20, 4) || self.line(22, 30, 42, 30, 4) || self.line(22, 40, 36, 40, 4)
     }
+
+    /// The back and the front of a folder.
+    fn folder_back(self) -> bool {
+        self.block(4, 8, 26, 16, 5) || self.block(4, 14, 56, 40, 6)
+    }
+
+    fn folder_front(self) -> bool {
+        self.block(4, 22, 56, 34, 6)
+    }
 }
 
 impl Icon {
@@ -201,6 +247,10 @@ impl Icon {
             Icon::Logo => &[Fixed(BLUE), Fixed(PAPER)],
             Icon::Warning => &[Fixed(WARNING)],
             Icon::Info => &[Fixed(BLUE)],
+            Icon::Monitor => &[Fixed(SLATE), Fixed(GLASS)],
+            Icon::HomeFolder | Icon::DocumentsFolder => &[Fixed(AMBER_DARK), Fixed(AMBER), Fixed(PAPER)],
+            Icon::Gear => &[Fixed(STEEL)],
+            Icon::Activity => &[Fixed(GREEN), Fixed(PAPER)],
             _ => &[Tint],
         }
     }
@@ -208,8 +258,49 @@ impl Icon {
     /// Whether the point belongs to the given layer of the icon.
     fn covers(self, layer: usize, at: At) -> bool {
         match (self, layer) {
-            (Icon::Folder, 0) => at.block(4, 8, 26, 16, 5) || at.block(4, 14, 56, 40, 6),
-            (Icon::Folder, _) => at.block(4, 22, 56, 34, 6),
+            (Icon::Folder | Icon::HomeFolder | Icon::DocumentsFolder, 0) => at.folder_back(),
+            (Icon::Folder | Icon::HomeFolder | Icon::DocumentsFolder, 1) => at.folder_front(),
+            (Icon::Folder, _) => false,
+            // A small house on the folder.
+            (Icon::HomeFolder, _) => {
+                at.line(21, 39, 32, 29, 4)
+                    || at.line(32, 29, 43, 39, 4)
+                    || at.line(25, 39, 25, 49, 4)
+                    || at.line(25, 49, 39, 49, 4)
+                    || at.line(39, 49, 39, 39, 4)
+            }
+            // Lines of writing on the folder.
+            (Icon::DocumentsFolder, _) => {
+                at.line(20, 32, 44, 32, 4) || at.line(20, 40, 44, 40, 4) || at.line(20, 48, 36, 48, 4)
+            }
+
+            (Icon::Monitor, 0) => {
+                at.block(5, 8, 54, 38, 6) || at.line(32, 46, 32, 54, LINE) || at.line(20, 56, 44, 56, LINE)
+            }
+            (Icon::Monitor, _) => at.block(10, 13, 44, 28, 2),
+
+            // A disc with eight teeth and a hole in the middle.
+            (Icon::Gear, _) => {
+                !at.disc(32, 32, 8)
+                    && (at.disc(32, 32, 18)
+                        || at.line(32, 9, 32, 55, 9)
+                        || at.line(9, 32, 55, 32, 9)
+                        || at.line(16, 16, 48, 48, 9)
+                        || at.line(48, 16, 16, 48, 9))
+            }
+
+            // The line a heart monitor draws.
+            (Icon::Activity, 0) => at.block(4, 6, 56, 52, 10),
+            (Icon::Activity, _) => {
+                at.line(12, 34, 22, 34, 5)
+                    || at.line(22, 34, 28, 20, 5)
+                    || at.line(28, 20, 36, 46, 5)
+                    || at.line(36, 46, 42, 34, 5)
+                    || at.line(42, 34, 52, 34, 5)
+            }
+
+            (Icon::Taskbar, _) => at.outline(6, 10, 52, 44, 6, 5) || at.block(6, 40, 52, 14, 0),
+            (Icon::Check, _) => at.line(14, 33, 26, 45, LINE) || at.line(26, 45, 50, 19, LINE),
 
             (Icon::File | Icon::TextFile, 0) => at.sheet(),
             (Icon::File | Icon::TextFile, 1) => at.sheet_outline(),
@@ -346,6 +437,13 @@ pub fn init() -> usize {
                     layers: icon.rasterize(size),
                 });
             }
+        }
+        for icon in HUGE_ICONS {
+            pictures.push(Picture {
+                icon,
+                size: HUGE,
+                layers: icon.rasterize(HUGE),
+            });
         }
         // Two callers at once cannot happen during boot; a second set would
         // simply be dropped.

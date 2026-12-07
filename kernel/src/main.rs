@@ -15,6 +15,7 @@ mod apps;
 mod arch;
 mod boot;
 mod clipboard;
+mod display;
 mod drivers;
 mod explorer;
 mod fs;
@@ -25,9 +26,12 @@ mod mm;
 mod notepad;
 mod panic;
 mod power;
+mod settings;
+mod settings_app;
 mod shell;
 mod sync;
 mod task;
+mod task_manager;
 mod time;
 mod util;
 
@@ -43,9 +47,10 @@ use duffos_fs::block::{Partition, SECTOR_SIZE};
 use duffos_fs::fat32::Fat32;
 use duffos_fs::gpt::{self, GptError, GptPartition, Guid};
 use duffos_kcore::acpi::{AddressSpace, GenericAddress};
+use duffos_kcore::display::{Reason, Size};
 
 use crate::arch::{apic, cpu, cpuinfo, gdt, interrupts, ioapic, pic};
-use crate::boot::{ImageInfo, LiveImage, LiveImageError, RsdpLocation};
+use crate::boot::{ImageInfo, LiveImage, LiveImageError, RsdpLocation, ScreenInfo, StoredScreen};
 use crate::drivers::ahci::{self, PortOutcome};
 use crate::drivers::ramdisk::RamDisk;
 use crate::drivers::ps2::{DeviceError, Ps2Error};
@@ -80,6 +85,7 @@ fn kernel_main() -> ! {
     usb::start();
     start_storage_driver(handoff.live_image);
     mount_root_file_system();
+    settings::load();
     start_input();
     let desktop_task = start_desktop();
     if desktop_task.is_none() {
@@ -95,11 +101,18 @@ fn kernel_main() -> ! {
     // shut down.
     loop {
         apps::reap();
+        // A program that the user wants ended and that does not end by
+        // itself is ended by force after a while.
+        let ending = apps::end_overdue();
         if let Some(action) = power::requested() {
             // Only comes back if the user called the shutdown off.
             power::shut_down(action, desktop_task);
         }
-        task::wait();
+        if ending {
+            task::wait_timeout(apps::END_POLL_MS);
+        } else {
+            task::wait();
+        }
     }
 }
 
@@ -143,7 +156,36 @@ fn take_over_from_firmware() -> Handoff {
         None => log_warn!("Kernel image location — Loaded Image Protocol unavailable"),
     }
 
-    match boot::init_graphics() {
+    // The size of the screen can only be asked for now, so the firmware has
+    // to read what the user chose: the kernel has no file system yet.
+    let chosen = match boot::stored_screen_size() {
+        StoredScreen::Size(size) => {
+            log_ok!("Read the screen size chosen in Settings ({size}, from {})", settings::PATH);
+            Some(size)
+        }
+        StoredScreen::Automatic => {
+            log_info!("The settings leave the size of the screen to the system");
+            None
+        }
+        StoredScreen::NoSettings => {
+            log_info!("No settings are stored yet; the size of the screen is up to the system");
+            None
+        }
+        StoredScreen::NoVolume => {
+            log_info!(
+                "The firmware shows no DuffOS volume beside the one it started the kernel from; the size of the screen is up to the system"
+            );
+            None
+        }
+        StoredScreen::Unreadable(status) => {
+            log_warn!(
+                "Stored screen size — the firmware cannot read {} ({status:?}); the size is up to the system",
+                settings::PATH
+            );
+            None
+        }
+    };
+    match boot::init_graphics(chosen) {
         Ok(report) => {
             let fb = report.framebuffer;
             framebuffer::register(fb);
@@ -158,6 +200,7 @@ fn take_over_from_firmware() -> Handoff {
                 report.mode_count,
                 if report.mode_changed { ", mode switched" } else { "" }
             );
+            report_screen_size(&report, chosen);
             log_info!(
                 "Framebuffer at {:#x}, {} KiB, {} pixels per scan line",
                 fb.base,
@@ -240,6 +283,64 @@ fn take_over_from_firmware() -> Handoff {
         live_image,
         memory_map,
     }
+}
+
+/// Says in the log why the screen has the size it has, and keeps what was
+/// found out about the screen for the Settings program.
+fn report_screen_size(report: &boot::GraphicsReport, chosen: Option<Size>) {
+    let fb = report.framebuffer;
+    let current = Size::new(fb.width as u32, fb.height as u32);
+    let sizes = report.sizes.as_slice();
+    let screen = match report.screen {
+        ScreenInfo::Native(native) => format_fixed(format_args!("the screen's own size is {native}, by its EDID")),
+        ScreenInfo::Unusable(error) => format_fixed(format_args!("the screen's EDID is of no use: {error}")),
+        ScreenInfo::Unknown => format_fixed(format_args!("the firmware passes on no EDID of the screen")),
+    };
+    // The firmware may have refused the size, or there was none to ask for.
+    let reason = report.choice.filter(|choice| choice.size == current).map(|choice| choice.reason);
+    if let (Some(chosen), Some(choice)) = (chosen, report.choice)
+        && choice.chosen_missing
+        && !cfg!(feature = "small-screen")
+    {
+        log_warn!("Screen size — {chosen} was chosen in Settings, but the firmware does not offer it");
+    }
+    match reason {
+        Some(Reason::Chosen) => log_info!("Screen size {current}: chosen in Settings ({screen})"),
+        Some(Reason::Native) => log_info!("Screen size {current}: {screen}"),
+        Some(Reason::NearNative) => log_info!(
+            "Screen size {current}: the largest size offered that fits the screen and is not above {} ({screen})",
+            duffos_kcore::display::AUTOMATIC_LIMIT
+        ),
+        Some(Reason::Default) if cfg!(feature = "small-screen") => {
+            log_info!("Screen size {current}: this test build takes the smallest screen the desktop is meant for")
+        }
+        Some(Reason::Default) => log_info!(
+            "Screen size {current}: the largest size offered up to {} ({screen})",
+            duffos_kcore::display::DEFAULT_LIMIT
+        ),
+        Some(Reason::Smallest) => log_info!("Screen size {current}: the smallest size offered ({screen})"),
+        None => log_info!("Screen size {current}: the firmware's own choice ({screen})"),
+    }
+    match (sizes.first(), sizes.last()) {
+        (Some(first), Some(last)) if sizes.len() > 1 => log_info!(
+            "{} screen sizes can be chosen in Settings for the next start, from {first} to {last}",
+            sizes.len()
+        ),
+        _ => log_info!("The firmware offers no other screen size to choose from"),
+    }
+    display::register(display::Display {
+        current,
+        native: report.screen.native(),
+        sizes: report.sizes,
+    });
+}
+
+/// Text for the log, made without the heap, which does not exist yet when
+/// the screen is set up.
+fn format_fixed(arguments: core::fmt::Arguments<'_>) -> FixedString<96> {
+    let mut text = FixedString::new();
+    let _ = text.write_fmt(arguments);
+    text
 }
 
 /// Identifies the CPU and gives it the kernel's own descriptor tables and
@@ -986,9 +1087,10 @@ fn start_desktop() -> Option<TaskId> {
     };
     let pictures = icons::init();
     log_ok!(
-        "Drew the icons of the desktop ({pictures} pictures of {} and {} pixels)",
+        "Drew the icons of the desktop ({pictures} pictures of {}, {} and {} pixels)",
         icons::SMALL,
-        icons::LARGE
+        icons::LARGE,
+        icons::HUGE
     );
     log_ok!("Started clipboard (empty)");
     let names: Vec<&str> = apps::KINDS.iter().map(|kind| kind.title()).collect();
@@ -1045,10 +1147,22 @@ fn start_desktop() -> Option<TaskId> {
                 let windows = desktop::window_count();
                 let plural = if windows == 1 { "window" } else { "windows" };
                 log_ok!("Started window manager ({windows} {plural} on {work_width}x{work_height} pixels)");
+                let buttons = desktop::task_button_count();
+                let current = settings::get();
                 log_ok!(
-                    "Started taskbar (list of programs, {windows} window {}, clock)",
-                    if windows == 1 { "button" } else { "buttons" }
+                    "Started taskbar (list of programs, {buttons} {} for {windows} {plural}, {}, clock)",
+                    if buttons == 1 { "button" } else { "buttons" },
+                    if current.group_windows {
+                        "one button for all windows of a program"
+                    } else {
+                        "one button for each window"
+                    }
                 );
+                if current.desktop_icons {
+                    log_ok!("Started desktop icons ({})", desktop::shortcut_labels().join(", "));
+                } else {
+                    log_info!("The icons of the desktop are switched off in Settings");
+                }
                 log_ok!("Started desktop ({}x{}, {windows} {plural})", fb.width, fb.height);
             } else {
                 log_fail!("Desktop — nothing was drawn within {DESKTOP_START_TIMEOUT_MS} ms");

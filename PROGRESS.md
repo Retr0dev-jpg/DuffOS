@@ -91,8 +91,13 @@ and the result was looked at (serial log, screenshots in `build/shots/`).
   longer depend on that, and both pass (`build/fix2-test.log`). After that
   run no kernel source was changed; `p2-panel-menus` and
   `p2-explorer-more` got more steps and pass. So every scenario passes in
-  its last form, but there was no single run with all 77 green, and other
-  expectations of that kind may still be hiding.
+  its last form, but on this machine there was no single run with all 77
+  green, and other expectations of that kind may still be hiding.
+* The CI ran for the commit of all this (`9c04ec2`) and was green, twice:
+  for the push to `main` and again for the tag. Each time the Linux job
+  (build, Clippy, `cargo test`, its scenarios, `fsck.vfat`, the release
+  files and a start of each, the ISO image with 128 MiB) and the Windows
+  job with all 77 scenarios in one run.
 * The first full run after the old scenarios were changed had 68 of 75
   passing. Of the seven that failed, five had expectations that were out
   of date (`m6-hung-program`, `m7-keys`, `m7-memory-52m`, `m7-no-display`,
@@ -124,12 +129,132 @@ and the result was looked at (serial log, screenshots in `build/shots/`).
 * The mouse in VMware with this desktop: never tried (no tool to move the
   pointer from the command line; VNC was not turned on). It needs a person
   at the VMware window: the checklist in TESTING.md, section 5.
-* Version 0.2.0 exists only on this machine: it is not committed, not
-  tagged and not published. A release on GitHub needs the commit, a green
-  CI and the tag `v0.2.0` (README, "Making a release"); the release notes
-  in `packaging/release-notes.md` are worth a look before that.
-* Nothing of phase 2 is committed; the USB work before it is not either.
-* The CI has not run with these scenarios and this kernel yet: nothing
-  was pushed. The full run takes about 23 minutes on this machine.
+* Version 0.2.0 was released on GitHub on 6 December 2026: commit
+  `9c04ec2` on `main`, tag `v0.2.0`, files built and published by the
+  release workflow. The published files are the CI's own build of that
+  commit; the package that was run in VMware here was built on this
+  machine from the same sources, and the published zip itself was not
+  started in VMware.
 * Not repeated in VMware with this version: the panic screen, the restart
   fallbacks, the ISO image as a CD.
+
+# Phase 3 progress: Task Manager, grouped taskbar, screen sizes, Settings, desktop icons
+
+Asked for on 7 December 2026, after 0.2.0: five things and nothing else.
+This section is the working log; nothing of it is committed yet (and the
+edit of the phase 2 section above, about the release, goes into the same
+commit).
+
+## Decisions (the simplest option that matches the request)
+
+* **Screen size.** The firmware's graphics protocol is gone once boot
+  services end, so a new size takes effect at the next start. At boot the
+  kernel takes, in this order: the size chosen in Settings, if the
+  firmware offers it; the screen's own size from its EDID (firmware
+  protocols "EDID active" / "EDID discovered"), up to 1920x1200, or the
+  largest size of the same shape below that; without an EDID the old rule
+  (the largest size up to 1280x800). The chosen size is read before boot
+  services end, through the firmware's file system protocol, from
+  `/System/settings.txt` on the DuffOS partition of the disk the kernel was
+  started from. A live system (ISO) keeps nothing, so there the choice is
+  always automatic.
+* **Settings.** One text file, `/System/settings.txt`, `name = value`
+  lines, written when a setting is first changed (so a fresh volume has no
+  `/System` folder and the old scenarios count the same entries). Pages:
+  Display (screen size), Desktop (icons on or off, colour), Taskbar
+  (grouping, date), About. Everything but the screen size applies at once.
+* **Task Manager.** Lists every task with its share of the processor
+  (measured with the time-stamp counter at each task switch), and the
+  programs with their windows. "End task" tells the program to end at
+  once; a program that does not answer for 3 seconds is taken off the
+  scheduler by force, if it holds none of the system's locks at that
+  moment. What it had allocated is not given back (there is no user mode
+  and no per-task heap); the log says so.
+* **Taskbar.** One button per program. A button that stands for several
+  windows opens a panel with a small picture of each; a click on a picture
+  brings that window to the front. Can be switched off in Settings.
+* **Desktop icons.** A fixed set (Computer, Home, Documents, Notepad,
+  Command Prompt, Settings) at the right edge of the desktop, where the
+  two windows of the start leave room. Click selects, double click opens,
+  right click has a menu. They cannot be moved.
+* Task Manager and Settings have one window each: opening them again
+  brings that window to the front.
+
+## Steps
+
+| # | Step | State | How it was tested |
+|---|------|-------|-------------------|
+| 1 | Screen size: list of sizes, EDID, stored choice, the rule (`crates/kcore/src/display.rs`, `kernel/src/boot/mod.rs`, `kernel/src/display.rs`, `main.rs`) | done; the EDID path has not met a firmware that passes one | Host tests of `duffos-kcore` (EDID blocks, the rule of the choice). In QEMU, scenario `p3-screen-sizes`: `/System/settings.txt` written by hand and a restart each time: 1920x1080, 800x600 (the desktop lays itself out, the pointer reaches the corners), 1601x900 (not offered: a `[ WARN ]` line, the automatic size, and Settings says so), a line that says nothing. QEMU's firmware passes on no EDID, so the lines "the screen's own size is ..." were never seen outside the host tests |
+| 2 | Settings: the file (`crates/kcore/src/settings.rs`), the service (`kernel/src/settings.rs`), the program (`kernel/src/settings_app.rs`) | done | Host tests (reading and writing the text). In QEMU, scenario `p3-settings`, with the mouse: the four pages, the date switch, the colour, the wheel in the list of sizes, a size chosen, "Restart now"; the system comes back at 1024x768, the pointer works there (the new verb `screen` of the scenario runner); "Automatic" chosen by keyboard and a second restart to 1280x800; the file checked on the disk image. The other switches by keyboard in `p3-desktop-icons` and `p3-taskbar-groups` |
+| 3 | Task Manager (`kernel/src/task_manager.rs`); processor time per task, `task::snapshot`, `task::kill` (`task.rs`); locks counted per task (`sync.rs`); ending a program (`apps.rs`) | done | Scenario `p3-task-manager` (build with `crash-test`): opened by Ctrl+Shift+Esc and from the menu of the taskbar (one window only), the list, Enter and the button "Switch to", a row clicked, the menu of a row; a program that spins (`crash stall`) shows "Not responding" after 3 seconds and is ended by force (`[ WARN ] Ended ... by force`); a Notepad with unsaved text asks first (Cancel, then End task); a program that spins while it holds a lock (`crash stall locked`) cannot be ended (`[FAILED]` after 13 seconds) and stays |
+| 4 | Taskbar: one button per program, the panel with small pictures of the windows (`gui/preview.rs`, `gui/desktop.rs`, `Surface::shrunk` in `gui/window.rs`) | done | Scenario `p3-taskbar-groups`: three File Explorers on one button with the count; the panel by click and by resting the pointer; a picture clicked; the cross closes a window; the panel goes when the pointer leaves; the menu of the button (New window, Close all windows); the keyboard in the panel (arrows, Enter, Delete, Esc); grouping switched off and on in Settings while windows are open. Screenshots `p3-groups-*.png` compared with the picture that came with the request |
+| 5 | Icons on the desktop (`gui/desktop.rs`: `Shortcut`) | done | Scenario `p3-desktop-icons`: pointer over an icon, click marks, click elsewhere unmarks, double click opens each of the six (Computer, Home, Documents, Notepad, Command Prompt through the menu of the right button, Settings); switched off in Settings (a click there is plain desktop) and on again; on another colour of the desktop |
+| 6 | Scenarios (`p3-*`), old scenarios brought up to date, all tests | done | Five new scenarios. Of the old ones only `p2-desktop` needed changes for the kernel (three boot lines, the place of an item in the taller list of programs); `m4-shell`, `m5-screen-832x624` and `m7-bad-input` expect the new size of `readme.txt`. `cargo test`, Clippy and the whole `cargo xtask test`: see "Final checks (phase 3)" below |
+| 7 | VMware run | done, without the mouse | VMware Workstation 26, `cargo xtask vmware --features test-mirror,crash-test`, driven with `vmrun` and `vmcli` (keys only), waiting for lines of `build/vmware/serial.log`: the boot log (24 sizes on offer, 640x480 to 2048x1536; no EDID from the firmware, so 1280x800); Ctrl+Shift+Esc opens the Task Manager; `crash stall` at the Command Prompt, "not responding" after 3 seconds, Delete = End task, `[ WARN ] Ended command prompt (window 2) by force`; two Notepads on one button ("Notepad x2"); Settings by keyboard: one button per window and back, the date off, the icons off and on, the colour Sage, 1920x1080 chosen and "Restart now"; the second boot reads the size from the file and comes up at 1920x1080 with the other settings kept; "Automatic" (Tab, Home, Enter, Tab, Enter) and the third boot at 1280x800; Shut down from the Menu, machine off. Screenshots `build/shots/vmware/p3-vm-*.png`. **Not done: anything with the mouse** (the panel with the pictures, the icons), and no EDID was ever seen |
+| 8 | README (with pictures), TESTING.md, the texts on the volume and in the packages | done | README: intro, "Using DuffOS" (taskbar, icons, the table of the right button, Settings, Task Manager), workspace, tasks, drivers and services, boot and shutdown sequence with the new log lines, design decisions of phase 3, testing, real hardware, known limitations. New pictures `docs/taskbar-preview.png`, `docs/task-manager.png`, `docs/settings.png` from `build/scratch/readme-shots-p3.txt`; `docs/desktop.png`, `docs/notepad.png`, `docs/file-explorer.png` taken again with `build/scratch/readme-shots.txt` (the icons are on them now). TESTING.md: the new host tests and scenarios, the checklist for Settings and the Task Manager, what was done in VMware, what is not covered. On the volume: `readme.txt` (976 bytes now, three scenarios expect that number) and `docs/desktop.txt`. Packages: the three texts name five programs; the VMware one says where the size of the screen is set |
+
+## Things found on the way (phase 3)
+
+* `sleep` in a scenario counts milliseconds, not seconds.
+* The scenario runner got the verb `screen <width> <height>`: after a
+  restart at another size the pointer is in the middle of the new screen,
+  and the runner has to be told, or every `mouse-to` after it misses.
+* The list of programs is taller now (seven items): at 1280x800 it opens at
+  `8 526`, and its items are at y 546, 574, 602 (programs), 638, 666
+  (Settings, Task Manager), 702, 730 (Restart, Shut down).
+* A click on the plain desktop takes the mark off an icon and leaves the
+  keyboard with the window that had it.
+* A menu that would reach beyond the right edge of the screen is moved to
+  the left (the menu of the icon at 1120,148 opens at 1108,148).
+* The Task Manager read its list once a second only, so a key pressed
+  right after its window came to the front could land on a row that was
+  no longer there. It now reads the list again when it gets the keyboard.
+* Lines of the desktop and of the settings service can come in either
+  order (`desktop| taskbar: ...` before `Changed settings (...)`): the
+  scenarios wait for the first with `wait-serial` and for the second with
+  `wait-log`.
+* A program that was ended by force is not in the shutdown log again; one
+  that could not be ended is, as `[FAILED] Stopping ... still busy after
+  10 seconds`, before the lines of the programs that were started earlier.
+* The log line of the settings service said "1 lines that say nothing";
+  it says "1 line that says nothing was passed over" now.
+* On a screen of 1024x768 or less the two windows of the start cover a
+  part of the icons, and at 800x600 nearly all of them. Left as it is: the
+  icons are behind the windows, as on any desktop, and "Show the desktop"
+  in the menu of the taskbar uncovers them.
+* A size that is set and not offered (the settings file written by hand,
+  or a disk moved to another machine) shows in Settings as "1601x900 is
+  set, but it is not offered here."
+
+## Final checks (phase 3)
+
+* `cargo test`: 291 tests, all pass (15 more than before: the size of the
+  screen, EDID, the settings text).
+* Clippy as the CI runs it (all crates; the kernel without and with
+  `crash-test,force-x2apic,small-screen,test-mirror`), warnings as errors:
+  clean.
+* `cargo xtask test`, all 82 scenarios, in one run: 82 passed, 0 failed
+  (`build/test-all.out`). After that run only texts changed (the files in
+  `rootfs/`, the packages, the documents) and the three scenarios that
+  name the size of `readme.txt`; the whole set was run once more with
+  them: 82 passed, 0 failed, in 26 minutes (`build/test-final.out`). No
+  kernel source was changed after the first of the two runs.
+* Not run yet: the CI. It runs when the commit of phase 3 is pushed; until
+  then the Linux job and the Windows job have not seen any of it.
+
+## Missing / open (phase 3)
+
+* The mouse in VMware, as before, and with it the panel with the pictures
+  of the windows and the icons on the desktop there.
+* An EDID: neither QEMU's firmware nor VMware's passes one on. The size a
+  screen names as its own is read and used by code that has only run in
+  the host tests; "Automatic" has been 1280x800 (or the largest size on
+  offer below it) in every run. The first machine whose firmware passes an
+  EDID on is the first real test of it.
+* The version was raised to 0.3.0 (`Cargo.toml`) after the checks above,
+  because 0.2.0 is published with three programs. The two lines of
+  `p3-settings` that name the version were changed with it. With 0.3.0
+  nothing was run on this machine but the kernel build: the tests and the
+  scenarios are left to the CI, which runs them for the commit.
+* The edit of the phase 2 section about the release of 0.2.0 is in the
+  same commit as phase 3.

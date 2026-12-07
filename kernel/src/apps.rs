@@ -7,6 +7,10 @@
 //! from its function; the kernel's own task then frees what it used and
 //! takes its window off the screen ([`reap`]). Every start and every end is
 //! written to the log.
+//!
+//! A program can also be ended from outside, which is what the Task Manager
+//! does ([`end_program`]): it is told to end, and if it has not after a few
+//! seconds, its task is taken off the scheduler ([`end_overdue`]).
 
 use alloc::string::String;
 use alloc::sync::Arc;
@@ -22,9 +26,9 @@ use crate::gui::theme;
 use crate::gui::window::{CloseAnswer, Window, WindowEvent};
 use crate::klog::{log_fail, log_info, log_ok, log_warn};
 use crate::sync::Mutex;
-use crate::task::{self, TaskError, TaskId};
-use crate::time::Deadline;
-use crate::{explorer, notepad, shell};
+use crate::task::{self, KillError, TaskError, TaskId};
+use crate::time::{self, Deadline};
+use crate::{explorer, notepad, settings_app, shell, task_manager};
 
 /// Windows that can be open at the same time.
 pub const MAX_WINDOWS: usize = 12;
@@ -32,6 +36,13 @@ pub const MAX_WINDOWS: usize = 12;
 const STOP_TIMEOUT_MS: u64 = 10_000;
 /// How long a program may take to react to the request to close its window.
 const ANSWER_TIMEOUT_MS: u64 = 10_000;
+/// How long a program that the user wants ended has for ending by itself.
+pub const END_TIMEOUT_MS: u64 = 3000;
+/// How long the kernel then keeps trying to end it by force, if the program
+/// is in the middle of something that cannot be cut short.
+const FORCE_TIMEOUT_MS: u64 = 10_000;
+/// How often the kernel looks at the programs that are to end.
+pub const END_POLL_MS: u64 = 100;
 /// Size of the command prompt's text grid in a new window.
 pub const PROMPT_COLUMNS: usize = 80;
 pub const PROMPT_ROWS: usize = 25;
@@ -42,10 +53,18 @@ pub enum Kind {
     CommandPrompt,
     FileExplorer,
     Notepad,
+    Settings,
+    TaskManager,
 }
 
 /// All programs, in the order of the list on the taskbar.
-pub const KINDS: [Kind; 3] = [Kind::Notepad, Kind::FileExplorer, Kind::CommandPrompt];
+pub const KINDS: [Kind; 5] = [
+    Kind::Notepad,
+    Kind::FileExplorer,
+    Kind::CommandPrompt,
+    Kind::Settings,
+    Kind::TaskManager,
+];
 
 impl Kind {
     /// What the log calls the program.
@@ -54,6 +73,8 @@ impl Kind {
             Kind::CommandPrompt => shell::NAME,
             Kind::FileExplorer => explorer::NAME,
             Kind::Notepad => notepad::NAME,
+            Kind::Settings => settings_app::NAME,
+            Kind::TaskManager => task_manager::NAME,
         }
     }
 
@@ -63,15 +84,26 @@ impl Kind {
             Kind::CommandPrompt => shell::TITLE,
             Kind::FileExplorer => explorer::TITLE,
             Kind::Notepad => notepad::TITLE,
+            Kind::Settings => settings_app::TITLE,
+            Kind::TaskManager => task_manager::TITLE,
         }
     }
 
-    fn icon(self) -> Icon {
+    /// The picture that stands for the program.
+    pub fn icon(self) -> Icon {
         match self {
             Kind::CommandPrompt => Icon::Terminal,
             Kind::FileExplorer => Icon::Folder,
             Kind::Notepad => Icon::Notepad,
+            Kind::Settings => Icon::Gear,
+            Kind::TaskManager => Icon::Activity,
         }
+    }
+
+    /// Whether the program has one window at most: starting it again brings
+    /// that window to the front.
+    pub fn single(self) -> bool {
+        matches!(self, Kind::Settings | Kind::TaskManager)
     }
 
     /// The size of a new window's client area, the smallest size it can be
@@ -85,6 +117,8 @@ impl Kind {
             ),
             Kind::FileExplorer => (explorer::SIZE, explorer::MIN_SIZE, theme::SURFACE),
             Kind::Notepad => (notepad::SIZE, notepad::MIN_SIZE, theme::SURFACE),
+            Kind::Settings => (settings_app::SIZE, settings_app::MIN_SIZE, theme::SURFACE),
+            Kind::TaskManager => (task_manager::SIZE, task_manager::MIN_SIZE, theme::SURFACE),
         }
     }
 
@@ -93,6 +127,8 @@ impl Kind {
             Kind::CommandPrompt => shell::run(window),
             Kind::FileExplorer => explorer::run(window, argument),
             Kind::Notepad => notepad::run(window, argument),
+            Kind::Settings => settings_app::run(window),
+            Kind::TaskManager => task_manager::run(window),
         }
     }
 }
@@ -130,6 +166,26 @@ struct Program {
     window: Arc<Window>,
     /// Set by the program's task as the last thing it does.
     ended: Arc<AtomicBool>,
+    /// The tick at which the program was told to end because the user
+    /// wanted it ended, if it was.
+    ending: Option<u64>,
+}
+
+/// What the Task Manager shows of a program.
+pub struct ProgramInfo {
+    pub kind: Kind,
+    pub task: TaskId,
+    /// The number of the program's window.
+    pub window: u32,
+    /// What the title bar of the window says.
+    pub title: String,
+    /// The program holds work that is not saved.
+    pub unsaved: bool,
+    /// How long the program has left its events waiting; see
+    /// [`Window::unanswered_ms`].
+    pub unanswered_ms: u64,
+    /// The program was told to end and has not ended yet.
+    pub ending: bool,
 }
 
 static PROGRAMS: Mutex<Vec<Program>> = Mutex::new("programs", Vec::new());
@@ -153,6 +209,13 @@ pub fn launch_at(
     size: Option<(usize, usize)>,
     at: Option<(i32, i32)>,
 ) -> Result<u32, LaunchError> {
+    if kind.single() {
+        let open = PROGRAMS.lock().iter().find(|program| program.kind == kind).map(|program| program.window.id());
+        if let Some(id) = open {
+            desktop::post(Command::Raise(id));
+            return Ok(id);
+        }
+    }
     let result = start(kind, argument.clone(), size, at);
     let about = argument.map(|argument| alloc::format!(", opening {argument}")).unwrap_or_default();
     match result {
@@ -201,10 +264,11 @@ fn start(
         task,
         window: window.clone(),
         ended,
+        ending: None,
     });
     drop(programs);
     STARTED.fetch_add(1, Ordering::Relaxed);
-    desktop::post(Command::Add { window, at });
+    desktop::post(Command::Add { window, at, kind });
     Ok(id)
 }
 
@@ -238,6 +302,111 @@ pub fn reap() {
             // in a moment.
             Some(program) => clean_up(program, 1000),
             None => return,
+        }
+    }
+}
+
+/// The programs that run, in the order they were started in.
+pub fn programs() -> Vec<ProgramInfo> {
+    PROGRAMS
+        .lock()
+        .iter()
+        .map(|program| ProgramInfo {
+            kind: program.kind,
+            task: program.task,
+            window: program.window.id(),
+            title: program.window.title(),
+            unsaved: program.window.has_unsaved(),
+            unanswered_ms: program.window.unanswered_ms(),
+            ending: program.ending.is_some(),
+        })
+        .collect()
+}
+
+/// Ends the program of a window because the user wants it ended. The
+/// program is told to end at once, without asking about unsaved work; if it
+/// has not ended after [`END_TIMEOUT_MS`], the kernel's task ends it by
+/// force. Returns `false` if there is no such program.
+pub fn end_program(id: u32) -> bool {
+    {
+        let mut programs = PROGRAMS.lock();
+        let Some(program) = programs.iter_mut().find(|program| program.window.id() == id) else {
+            return false;
+        };
+        if program.ending.is_some() {
+            return true;
+        }
+        program.ending = Some(time::ticks());
+        log_info!(
+            "Ending {} (window {id}) at the request of the user; it has {} seconds to end by itself",
+            program.kind.name(),
+            END_TIMEOUT_MS / 1000
+        );
+        program.window.send(WindowEvent::Close);
+    }
+    // The kernel's task keeps an eye on the program from here on.
+    task::wake(TaskId::KERNEL);
+    true
+}
+
+/// What became of the attempt to end a program by force.
+enum Forced {
+    Done(Program),
+    /// The program cannot be ended; it stays as it is.
+    GaveUp(&'static str, u32),
+}
+
+/// Ends by force the programs that were told to end by [`end_program`] and
+/// have not. For the kernel's own task. Returns whether a program is still
+/// to end, so that the caller looks again after [`END_POLL_MS`].
+pub fn end_overdue() -> bool {
+    loop {
+        let forced = {
+            let mut programs = PROGRAMS.lock();
+            let now = time::ticks();
+            let waited = |program: &Program| {
+                program.ending.map(|since| now.saturating_sub(since) * time::MS_PER_TICK)
+            };
+            let overdue = programs.iter().position(|program| {
+                !program.ended.load(Ordering::Acquire) && waited(program).is_some_and(|ms| ms >= END_TIMEOUT_MS)
+            });
+            let Some(index) = overdue else {
+                return programs.iter().any(|program| program.ending.is_some());
+            };
+            match task::kill(programs[index].task) {
+                Ok(()) => Forced::Done(programs.remove(index)),
+                // The program is in the middle of something that others
+                // need to get out of as well. It may be over in a moment.
+                Err(KillError::HoldsLock)
+                    if waited(&programs[index]).is_some_and(|ms| ms < END_TIMEOUT_MS + FORCE_TIMEOUT_MS) =>
+                {
+                    return true;
+                }
+                Err(_) => {
+                    let program = &mut programs[index];
+                    // The user may try again.
+                    program.ending = None;
+                    Forced::GaveUp(program.kind.name(), program.window.id())
+                }
+            }
+        };
+        match forced {
+            Forced::Done(program) => {
+                let (name, id) = (program.kind.name(), program.window.id());
+                // The task is over as far as the scheduler goes; this frees
+                // its stack.
+                task::join(program.task, 1000);
+                // Nobody draws in the window any more.
+                program.window.release_surface();
+                log_warn!(
+                    "Ended {name} (window {id}) by force — it did not end within {} seconds of being told to; the memory it had asked for is not given back",
+                    END_TIMEOUT_MS / 1000
+                );
+                desktop::post(Command::Remove(id));
+            }
+            Forced::GaveUp(name, id) => log_fail!(
+                "Ending {name} (window {id}) — it does not end, and it holds a lock that others need, so it cannot be ended by force; it stays as it is"
+            ),
         }
     }
 }

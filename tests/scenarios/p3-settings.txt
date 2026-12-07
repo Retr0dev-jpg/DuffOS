@@ -1,0 +1,160 @@
+# Phase 3: the Settings program with the mouse — its four pages, a switch,
+# the colour of the desktop and another size for the screen. The system
+# restarts at 1024x768 and the pointer works there; "Automatic", chosen with
+# the keyboard, brings back the size the system picks by itself.
+option features test-mirror
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 2 items" 20
+wait-log "Started desktop (1280x800, 2 windows)" 20
+expect-serial "No settings are stored yet; the size of the screen is up to the system"
+expect-serial "Screen size 1280x800: the largest size offered up to 1280x800 (the firmware passes on no EDID of the screen)"
+expect-serial "30 screen sizes can be chosen in Settings for the next start, from 640x480 to 2560x1600"
+expect-serial "Started settings service (nothing is stored yet; the defaults are in use)"
+
+# Settings, from the list of programs.
+mouse-to 45 779
+mouse-click
+wait-serial "desktop| menu at 8 526: Notepad | File Explorer | Command Prompt | Settings | Task Manager | Restart | Shut down" 10
+mouse-to 90 638
+mouse-click
+wait-serial "Started settings (window 3)" 10
+wait-serial "settings| Display: screen size automatic, now 1280x800, after a restart 1280x800, on row automatic of 31, keyboard on Pages" 10
+sleep 400
+shot p3-settings-display
+
+# The taskbar: no date beside the clock.
+mouse-to 157 174
+mouse-click
+wait-serial "settings| Taskbar: group windows yes, date yes, keyboard on Pages" 10
+mouse-to 466 253
+mouse-click
+wait-serial "settings| Taskbar: group windows yes, date no, keyboard on Switch(ShowDate)" 10
+wait-log "[  OK  ] Changed settings (date on taskbar = no; saved to /System/settings.txt)" 10
+sleep 400
+shot p3-settings-taskbar
+
+# The desktop: another colour.
+mouse-to 157 140
+mouse-click
+wait-serial "settings| Desktop: icons yes, colour Mist, keyboard on Pages" 10
+mouse-to 430 275
+mouse-click
+wait-serial "settings| Desktop: icons yes, colour Sage, keyboard on Colours" 10
+wait-log "[  OK  ] Changed settings (desktop colour = Sage; saved to /System/settings.txt)" 10
+sleep 400
+shot p3-settings-desktop
+
+# What the system is and runs on.
+mouse-to 157 208
+mouse-click
+wait-serial "settings| About: DuffOS 0.3.0; screen 1280x800" 10
+sleep 400
+shot p3-settings-about
+
+# The size of the screen. The wheel moves the list by three rows; a click
+# on a row chooses that size for the next start.
+mouse-to 157 106
+mouse-click
+wait-serial "settings| Display: screen size automatic, now 1280x800, after a restart 1280x800, on row automatic of 31, keyboard on Pages" 10
+mouse-to 366 179
+mouse-wheel -1
+sleep 300
+mouse-click
+wait-serial "settings| Display: screen size 800x600, now 1280x800, after a restart 800x600, on row 800x600 of 31, keyboard on Sizes" 10
+wait-log "[  OK  ] Changed settings (screen size = 800x600; saved to /System/settings.txt)" 10
+mouse-to 366 283
+mouse-click
+wait-serial "settings| Display: screen size 1024x768, now 1280x800, after a restart 1024x768, on row 1024x768 of 31, keyboard on Sizes" 10
+wait-log "[  OK  ] Changed settings (screen size = 1024x768; saved to /System/settings.txt)" 10
+sleep 400
+shot p3-settings-size-chosen
+mouse-to 324 483
+sleep 300
+shot p3-settings-restart
+mouse-click
+wait-serial "[ INFO ] Restart requested; shutting down" 20
+wait-serial "[  OK  ] Stopped settings (window 3)" 30
+wait-serial "[  OK  ] Stopped settings service (4 changes since boot)" 30
+wait-serial "Unmounted / (volume marked clean)" 30
+wait-serial "Restarting: writing" 30
+
+# The second start, at the size that was chosen.
+wait-serial "is starting" 60
+wait-serial "[  OK  ] Read the screen size chosen in Settings (1024x768, from /System/settings.txt)" 60
+wait-serial "[  OK  ] Configured GOP framebuffer (1024x768" 60
+wait-serial "[ INFO ] Screen size 1024x768: chosen in Settings (the firmware passes on no EDID of the screen)" 60
+wait-serial "[  OK  ] Started settings service (/System/settings.txt, 5 values)" 60
+wait-serial "shell? /> " 120
+wait-serial "[  OK  ] Started desktop (1024x768, 2 windows)" 20
+screen 1024 768
+sleep 1000
+shot p3-settings-1024
+
+# The pointer is where the runner thinks it is on the smaller screen: the
+# icons are in its corner, and one of them opens Settings.
+mouse-to 960 148
+mouse-click
+wait-serial "desktop| press Left at 960 148: Shortcut(Home)" 10
+wait-serial "desktop| icon Home selected" 10
+mouse-to 864 236
+mouse-double-click
+wait-serial "desktop| icon Settings opened" 10
+wait-serial "Started settings (window 3)" 10
+wait-serial "settings| Display: screen size 1024x768, now 1024x768, after a restart 1024x768, on row 1024x768 of 31, keyboard on Pages" 10
+mouse-to 157 208
+mouse-click
+wait-serial "settings| About: DuffOS 0.3.0; screen 1024x768" 10
+mouse-to 157 174
+mouse-click
+wait-serial "settings| Taskbar: group windows yes, date no, keyboard on Pages" 10
+mouse-to 157 106
+mouse-click
+wait-serial "settings| Display: screen size 1024x768, now 1024x768, after a restart 1024x768, on row 1024x768 of 31, keyboard on Pages" 10
+sleep 400
+shot p3-settings-1024-display
+
+# With the keyboard: the list, its first row, and the button to restart.
+key tab
+wait-serial "settings| Display: screen size 1024x768, now 1024x768, after a restart 1024x768, on row 1024x768 of 31, keyboard on Sizes" 10
+key home
+wait-serial "settings| Display: screen size 1024x768, now 1024x768, after a restart 1024x768, on row automatic of 31, keyboard on Sizes" 10
+key ret
+wait-serial "settings| Display: screen size automatic, now 1024x768, after a restart 1280x800, on row automatic of 31, keyboard on Sizes" 10
+wait-log "[  OK  ] Changed settings (screen size = automatic; saved to /System/settings.txt)" 10
+key tab
+wait-serial "settings| Display: screen size automatic, now 1024x768, after a restart 1280x800, on row automatic of 31, keyboard on Restart" 10
+sleep 400
+shot p3-settings-1024-automatic
+key ret
+wait-serial "[ INFO ] Restart requested; shutting down" 20
+wait-serial "Restarting: writing" 60
+
+# The third start: the system chooses again.
+wait-serial "is starting" 60
+wait-serial "[ INFO ] The settings leave the size of the screen to the system" 60
+wait-serial "[  OK  ] Configured GOP framebuffer (1280x800" 60
+wait-serial "[ INFO ] Screen size 1280x800: the largest size offered up to 1280x800 (the firmware passes on no EDID of the screen)" 60
+wait-serial "shell? /> " 120
+wait-serial "[  OK  ] Started desktop (1280x800, 2 windows)" 20
+screen 1280 800
+sleep 1000
+shot p3-settings-back
+mouse-to 1216 60
+mouse-click
+wait-serial "desktop| press Left at 1216 60: Shortcut(Computer)" 10
+
+key ctrl-esc
+key up
+key ret
+wait-serial "desktop| menu chose Shut down" 10
+wait-serial "[  OK  ] Stopped settings service (nothing was changed since boot)" 60
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"
+reject-serial "not unmounted cleanly"
+host-file "/System/settings.txt" "screen size = automatic"
+host-file "/System/settings.txt" "group windows = yes"
+host-file "/System/settings.txt" "date on taskbar = no"
+host-file "/System/settings.txt" "desktop icons = yes"
+host-file "/System/settings.txt" "desktop colour = Sage"

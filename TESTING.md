@@ -15,7 +15,7 @@ cargo test
 
 | Crate | What its tests cover |
 |-------|----------------------|
-| `duffos-kcore` | ACPI table parsing (including damaged tables), ATA identify data, keyboard scan codes, mouse packets, PCI class names, the heap allocator (against a model, with random operations), the log ring buffer, the arithmetic of a disk that is kept in pieces; for USB: requests and descriptors (including damaged and cut-off ones), the registers, rings and structures of an xHCI controller, the reports of keyboards and mice and the repeating of held keys, the SCSI commands and the wrappers of the bulk-only transport |
+| `duffos-kcore` | ACPI table parsing (including damaged tables), ATA identify data, keyboard scan codes, mouse packets, PCI class names, the heap allocator (against a model, with random operations), the log ring buffer, the arithmetic of a disk that is kept in pieces; the size a screen names in its EDID (also damaged, cut-off and interlaced ones) and which of the sizes on offer is taken; the settings text read and written, with lines that say nothing; for USB: requests and descriptors (including damaged and cut-off ones), the registers, rings and structures of an xHCI controller, the reports of keyboards and mice and the repeating of held keys, the SCSI commands and the wrappers of the bulk-only transport |
 | `duffos-fs` | GPT parsing, FAT32 name handling, the FAT cache; the driver against an independent implementation (`fatfs`) and an independent consistency checker: random operations (renaming and moving among them), a full volume, power loss after every single write, also of a rename, a disk request failing at every single point, 4000 damaged volumes |
 | `duffos-shell` | the command parser, the line editor, the scroll-back buffer with its selection and with a window that changes its size, every command on a real FAT32 volume in memory, odd input |
 | `duffos-text` | the document behind Notepad and every text field: typing, deleting, the caret by characters, words, lines and pages, selecting, cutting and pasting, undo and redo, finding, tabs, both kinds of line ends |
@@ -46,7 +46,7 @@ a normal build:
 | Feature | What it adds |
 |---------|--------------|
 | `test-mirror` | copies to the serial port what the desktop and the programs do: which window is in front, where a window is after it was moved or resized, every menu with its items and what was chosen, every question a window asks and the answer, what the Command Prompt prints, what a File Explorer shows, where the caret of a Notepad is, what goes to the clipboard |
-| `crash-test` | the shell command `crash`, which brings the kernel down in several ways and makes the shutdown code skip its first methods |
+| `crash-test` | the shell command `crash`, which brings the kernel down in several ways, makes the shutdown code skip its first methods, and makes a Command Prompt stop answering, with or without a lock held (`crash stall`, `crash stall locked`) |
 | `small-screen` | uses at most 640x480 pixels of the screen |
 | `force-x2apic` | switches the local APIC to x2APIC mode before setting it up, as some firmware does and that of QEMU and VMware does not |
 
@@ -68,6 +68,11 @@ What the scenarios cover (`tests/scenarios/`):
 | `p2-clipboard` | one clipboard for all programs: text selected with the mouse at the Command Prompt and pasted in Notepad, text copied in Notepad and pasted onto the command line, into the search box of the File Explorer and into the field for the name of a new folder; what the clipboard held, in the shutdown log |
 | `p2-panel-menus` | the right button beside the text of Notepad and on a heading of its menu bar; in a question and in the panel that chooses a file: the answers of the question; on a file, Open, Go up one folder and Cancel; "Save" where a file is saved; the item that cannot be used at the top folder |
 | `p2-screen-640x480` | the smallest screen the desktop is meant for, by keyboard: the File Explorer with a question and the properties, Notepad with its menu, the panel that chooses a file and the bar for finding, the list of programs, shutdown |
+| `p3-task-manager` | the Task Manager: opened with Ctrl+Shift+Esc and from the menu of the taskbar, with one window only; the list of the programs and of the system's tasks; Enter, the button "Switch to" and the menu of a row; a Command Prompt that spins is shown as not responding after three seconds and is ended by force; a Notepad with unsaved text is ended only after a question, which can be called off; a Command Prompt that spins while it holds a lock cannot be ended and stays; the shutdown with that program left behind |
+| `p3-taskbar-groups` | one button for all windows of a program: the number on the button; the panel with the small pictures by a click and by resting the pointer on the button; a picture clicked; the cross that closes a window; the panel going away when the pointer leaves; the menu of the button (New window, Close all windows); the keyboard in the panel; one button per window switched on and off in Settings while windows are open |
+| `p3-desktop-icons` | the icons on the desktop: marked by a click, opened by a double click (the computer, two folders, two programs) and from the menu of the right button; switched off and on in Settings, where a click at their place then meets the plain desktop; on another colour of the desktop |
+| `p3-settings` | Settings with the mouse: the four pages, a switch, the colour, the wheel in the list of sizes, a size chosen and "Restart now"; the system comes back at 1024x768 and the pointer is where it should be there; "Automatic" chosen by keyboard and the restart back to 1280x800; the settings file on the disk afterwards |
+| `p3-screen-sizes` | the size of the screen from a settings file written by hand, with a restart each time: 1920x1080 and 800x600, where the desktop lays itself out anew; a size the firmware does not offer (a warning, the automatic size, and Settings says so); a line that says nothing |
 | `m6-shutdown`, `m6-reboot`, `m6-hung-program` | the shutdown log, step by step; a program that does not end |
 | `m6-fallback-*` | every way of powering off and restarting, including a machine that cannot be turned off |
 | `m6-panic`, `m6-page-fault`, `m6-stack-overflow`, `m7-out-of-memory` | the panic screen and its serial copy |
@@ -174,9 +179,10 @@ Boot
 
 Desktop
 
-- [ ] A calm background, a taskbar along the bottom with "Menu", one
-      button per window and the clock, and two windows: "File Explorer"
-      and "Command Prompt" (in front, with the cursor). Nothing else.
+- [ ] A calm background with six icons at its right edge, a taskbar
+      along the bottom with "Menu", one button per program and the clock,
+      and two windows: "File Explorer" and "Command Prompt" (in front,
+      with the cursor). Nothing else.
 - [ ] The pointer follows the mouse. What it is over lights up: a button of
       a title bar, a button on the taskbar, a row of the file list, an item
       of a menu.
@@ -192,7 +198,13 @@ Desktop
       on the button of the window in front puts it away, another one brings
       it back.
 - [ ] "Menu" opens Notepad, File Explorer and Command Prompt, each as
-      often as wanted, up to twelve windows.
+      often as wanted, up to twelve windows; Settings and Task Manager
+      open once, and choosing them again brings their window to the front.
+- [ ] Two windows of one program share a button, which shows "2". A click
+      on it, or the pointer resting on it, shows a small picture of each
+      window; a click on a picture brings that window to the front, the
+      cross beside its title closes it.
+- [ ] A click marks an icon of the desktop, a double click opens it.
 - [ ] The right button opens a menu on the desktop, on a title bar, on a
       taskbar button and on the empty part of the taskbar; Escape or a
       click somewhere else closes it.
@@ -246,6 +258,30 @@ File explorer
 - [ ] Typing shows only the names that contain what was typed; Escape
       shows all again.
 - [ ] A folder made at the command prompt appears without doing anything.
+
+Settings
+
+- [ ] The boot log says which size the screen has and why (`Screen size
+      ...`) and how many sizes can be chosen.
+- [ ] "Display" lists those sizes. Choosing one and "Restart now" brings
+      the system back at that size, with the windows, the icons and the
+      taskbar laid out for it. "Automatic" and another restart go back.
+- [ ] "Desktop": the switch takes the icons away and brings them back at
+      once; a colour changes the desktop at once.
+- [ ] "Taskbar": the switches change the buttons and the clock at once.
+- [ ] After a restart everything is as it was set.
+
+Task Manager
+
+- [ ] Ctrl+Shift+Esc opens it. The list shows the open windows and the
+      tasks of the system; the numbers change every second.
+- [ ] "Switch to" brings the chosen window to the front. "End task" on a
+      Notepad with changes asks first; on a File Explorer it closes the
+      window.
+- [ ] With a `crash-test` build: after `crash stall` at a Command Prompt
+      its row says "Not responding" within a few seconds; "End task"
+      takes the window away three seconds later, and the log has `Ended
+      command prompt (window ...) by force`.
 
 Shutdown
 
@@ -318,6 +354,21 @@ was unpacked from its zip file and started once: a text saved from
 Notepad, read back at the Command Prompt, shutdown from the Menu. The
 items that need the mouse were not gone through there (see section 7),
 and the "Live system" and "Panic screen" parts were not repeated.
+
+With phase 3 (Task Manager, one taskbar button per program, screen sizes,
+Settings, icons on the desktop) the keyboard items of "Settings" and "Task
+Manager" were gone through on VMware Workstation 26, the same way, with a
+build that has the test features `test-mirror` and `crash-test`: the boot
+log names 24 sizes, from 640x480 to 2048x1536, and says that the firmware
+passes on no EDID; Ctrl+Shift+Esc opens the Task Manager; a Command Prompt
+stalled with `crash stall` is shown as not responding and is ended by
+force; two Notepads share a button; in Settings the buttons of the
+taskbar, the date, the icons and the colour change at once; 1920x1080
+chosen in the list and "Restart now" bring the system back at that size
+with everything else as it was set; "Automatic" and another restart bring
+1280x800 back; Shut down from the Menu. The items that need the pointer
+(the small pictures of the windows, the icons on the desktop) were not
+gone through there.
 
 When the USB drivers were added, the "USB" part was gone through on VMware
 Workstation 26 with the machine `cargo xtask vmware --usb` writes, again
@@ -403,7 +454,15 @@ it gets, and then go on without it.
   first desktop (the pointer, clicks, a window dragged) and worked. With
   the desktop of phase 2, where everything can be done with the mouse,
   nobody has tried it in VMware yet: resizing, the menus of the right
-  button, the wheel, double clicks and selecting were run in QEMU only.
+  button, the wheel, double clicks and selecting were run in QEMU only,
+  and so were the icons on the desktop and the panel with the small
+  pictures of the windows.
+- The size a screen names in its EDID. Neither QEMU's firmware nor
+  VMware's passes an EDID on, so the automatic size was 1280x800 (or the
+  largest size on offer below that) in every run, and reading an EDID and
+  choosing by it is covered by the host tests only.
+- A size of the screen chosen while the system runs from a USB disk, and
+  on a machine with more than one screen.
 - Code for machines that neither QEMU nor VMware imitates: 5-level paging
   (no firmware at hand turns it on) and screens whose pixels are not in
   blue-green-red order. Both are written and have never run.

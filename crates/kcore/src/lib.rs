@@ -10,6 +10,7 @@
 pub mod acpi;
 pub mod ata;
 pub mod bitmap;
+pub mod display;
 pub mod heap;
 pub mod hid;
 pub mod keyboard;
@@ -18,5 +19,6 @@ pub mod mouse;
 pub mod pci;
 pub mod pieces;
 pub mod scsi;
+pub mod settings;
 pub mod usb;
 pub mod xhci;

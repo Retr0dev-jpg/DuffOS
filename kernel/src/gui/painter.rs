@@ -114,6 +114,11 @@ impl<'c, 'a> Painter<'c, 'a> {
             + self.ox
     }
 
+    /// A picture, given as rows of `width` native pixels.
+    pub fn image(&mut self, x: i32, y: i32, pixels: &[u32], width: usize) {
+        self.canvas.draw_image(x - self.ox, y - self.oy, pixels, width);
+    }
+
     pub fn icon(&mut self, icon: Icon, size: usize, x: i32, y: i32, tint: Color) {
         icons::draw(self.canvas, icon, size, x - self.ox, y - self.oy, tint);
     }

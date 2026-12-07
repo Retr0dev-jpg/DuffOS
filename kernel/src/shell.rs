@@ -375,6 +375,9 @@ pub fn run(window: Arc<Window>) {
 /// * `crash stack`: a stack overflow,
 /// * `crash memory`: takes memory until there is none left,
 /// * `crash hang`: asks for a shutdown and never reacts again,
+/// * `crash stall`: never reacts again, and that is all,
+/// * `crash stall locked`: the same while holding a lock, which is what
+///   keeps a program from being ended by force,
 /// * `crash skip <n>`: the next shutdown passes over the first `n` ways of
 ///   powering off or restarting,
 /// * `crash acpi-off`: takes power management away from the kernel again.
@@ -414,6 +417,16 @@ fn crash_test(line: &str, session: &mut Session) -> bool {
             loop {
                 hoard.push(alloc::vec![0u8; 1 << 20]);
                 session.print(&format!("{} MiB taken\n", hoard.len()));
+            }
+        }
+        "crash stall" => loop {
+            core::hint::spin_loop();
+        },
+        "crash stall locked" => {
+            static HELD: crate::sync::Mutex<()> = crate::sync::Mutex::new("crash-test", ());
+            let _held = HELD.lock();
+            loop {
+                core::hint::spin_loop();
             }
         }
         "crash hang" => {

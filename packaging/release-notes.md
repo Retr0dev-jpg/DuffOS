@@ -1,4 +1,4 @@
-DuffOS is a minimal x86_64 desktop operating system written in Rust. It boots through UEFI, shows its boot log, and starts a desktop with windows, a taskbar and three programs: a text editor (Notepad), a file explorer and a command prompt.
+DuffOS is a minimal x86_64 desktop operating system written in Rust. It boots through UEFI, shows its boot log, and starts a desktop with windows, a taskbar and five programs: a text editor (Notepad), a file explorer, a command prompt, a task manager and a program for the settings.
 
 ## Downloads
 

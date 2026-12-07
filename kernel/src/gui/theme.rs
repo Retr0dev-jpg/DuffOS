@@ -4,10 +4,25 @@
 //! Light and calm: white where content is, a pale blue-grey around it, soft
 //! borders, slightly rounded corners, one accent colour.
 
+use duffos_kcore::settings::Backdrop;
+
 use crate::drivers::framebuffer::Color;
 
-/// The desktop behind the windows.
+/// The desktop behind the windows, as it is unless the user chooses
+/// another of the colours below.
 pub const DESKTOP: Color = Color::hex(0xD7E4E9);
+
+/// The colours the user can give the desktop: all of them pale, so that the
+/// names of the icons stay easy to read on them.
+pub const fn backdrop(backdrop: Backdrop) -> Color {
+    match backdrop {
+        Backdrop::Mist => DESKTOP,
+        Backdrop::Sand => Color::hex(0xEBE3D2),
+        Backdrop::Sage => Color::hex(0xD9E6D8),
+        Backdrop::Lilac => Color::hex(0xE1DDEE),
+        Backdrop::Slate => Color::hex(0xC5D0D8),
+    }
+}
 /// Where content is shown: lists, text, menus, dialogs.
 pub const SURFACE: Color = Color::hex(0xFFFFFF);
 /// What surrounds content: title bars, toolbars, sidebars, the taskbar.

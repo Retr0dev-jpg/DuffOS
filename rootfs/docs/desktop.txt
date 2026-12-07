@@ -14,11 +14,34 @@ A window that holds work you have not saved asks before it closes.
 The taskbar
 
   Menu                    Notepad, File Explorer, Command Prompt,
-                          Restart, Shut down
-  a button per window     click it to bring the window to the front;
+                          Settings, Task Manager, Restart, Shut down
+  a button per program    click it to bring the window to the front;
                           click the button of the window in front to put
                           the window away
+  several windows         their button shows how many there are, and
+                          a click on it a small picture of each: click
+                          the one you want, or the cross to close it
   the clock               date and time
+
+The icons on the desktop
+
+  Computer, Home, Documents, Notepad, Command Prompt and Settings.
+  A double click opens them.
+
+Settings
+
+  Display                 the size of the screen; another size is used
+                          after a restart
+  Desktop                 the icons, on or off; the colour of the desktop
+  Taskbar                 one button per program, or one per window; the
+                          date beside the clock
+  About                   the system and the computer it runs on
+
+Task Manager
+
+  It lists the open windows and the tasks of the system, with their
+  share of the processor. "Switch to" brings a window to the front;
+  "End task" closes a program, also one that no longer answers.
 
 The right mouse button
 
@@ -33,6 +56,7 @@ Keyboard
                           window further back
   Alt+F4                  close the window in front
   Ctrl+Esc                open the Menu
+  Ctrl+Shift+Esc          open the Task Manager
   Ctrl+C, Ctrl+X, Ctrl+V  copy, cut, paste; what is copied in one program
                           can be pasted in another
 

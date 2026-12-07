@@ -159,7 +159,7 @@ line "ls"
 wait-serial "shell|      <DIR>  docs" 20
 wait-serial "shell|      <DIR>  samples" 20
 wait-serial "shell|      <DIR>  tmp" 20
-wait-serial "shell|        835  readme.txt" 20
+wait-serial "shell|        976  readme.txt" 20
 wait-serial "shell? /> " 20
 line "cat samples/hello.txt"
 wait-serial "shell| Hello from DuffOS!" 20

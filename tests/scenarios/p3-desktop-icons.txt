@@ -1,0 +1,108 @@
+# Phase 3: the icons on the desktop. A click marks one, a double click
+# opens what it stands for: the computer, two folders and three programs.
+# The right mouse button offers "Open". Settings takes them away and brings
+# them back, and gives the desktop another colour.
+option features test-mirror
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 2 items" 20
+wait-log "Started desktop (" 20
+expect-serial "Started desktop icons (Computer, Home, Documents, Notepad, Command Prompt, Settings)"
+sleep 300
+shot p3-icons-start
+
+# The pointer over an icon, and a click on it.
+mouse-to 1216 148
+sleep 300
+shot p3-icons-hover
+mouse-click
+wait-serial "desktop| press Left at 1216 148: Shortcut(Home)" 10
+wait-serial "desktop| icon Home selected" 10
+sleep 300
+shot p3-icons-selected
+# A click elsewhere takes the mark away again; nothing was opened.
+mouse-to 900 180
+mouse-click
+wait-serial "desktop| press Left at 900 180: Background" 10
+reject-serial "Started file explorer (window 3"
+
+# A double click opens: the computer, the home folder, the documents.
+mouse-to 1216 60
+mouse-double-click
+wait-serial "desktop| icon Computer opened" 10
+wait-serial "Started file explorer (window 3, opening /)" 10
+wait-log "explorer| /: 5 items" 10
+mouse-to 1216 148
+mouse-double-click
+wait-serial "desktop| icon Home opened" 10
+wait-serial "Started file explorer (window 4, opening /Home)" 10
+mouse-to 1216 236
+mouse-double-click
+wait-serial "desktop| icon Documents opened" 10
+wait-serial "Started file explorer (window 5, opening /Home/Documents)" 10
+wait-log "explorer| /Home/Documents: 2 items" 10
+
+# The programs: Notepad with a double click, the Command Prompt from the
+# menu of the right mouse button, and Settings.
+mouse-to 1120 60
+mouse-double-click
+wait-serial "desktop| icon Notepad opened" 10
+wait-serial "Started notepad (window 6)" 10
+mouse-to 1120 148
+mouse-right-click
+wait-serial "desktop| icon Command Prompt selected" 10
+wait-serial "desktop| menu at 1108 148: Open" 10
+sleep 300
+shot p3-icons-menu
+key down
+key ret
+wait-serial "desktop| menu chose Open" 10
+wait-serial "desktop| icon Command Prompt opened" 10
+wait-serial "Started command prompt (window 7)" 10
+mouse-to 1120 236
+mouse-double-click
+wait-serial "desktop| icon Settings opened" 10
+wait-serial "Started settings (window 8)" 10
+wait-serial "desktop| taskbar: File Explorer x4 | Command Prompt x2 | Notepad | Settings" 10
+wait-log "desktop| focus 8 Settings" 10
+wait-log "settings| Display" 10
+sleep 500
+shot p3-icons-opened
+
+# Settings: without the icons, the place where one was is plain desktop.
+key down
+wait-serial "settings| Desktop: icons yes, colour Mist, keyboard on Pages" 10
+key tab
+key spc
+wait-serial "settings| Desktop: icons no, colour Mist, keyboard on Switch(DesktopIcons)" 10
+wait-log "[  OK  ] Changed settings (desktop icons = no; saved to /System/settings.txt)" 10
+sleep 500
+shot p3-icons-off
+mouse-to 1216 60
+mouse-click
+wait-serial "desktop| press Left at 1216 60: Background" 10
+# The click on the plain desktop left the keyboard with Settings.
+key spc
+wait-serial "settings| Desktop: icons yes, colour Mist, keyboard on Switch(DesktopIcons)" 10
+# Another colour for the desktop, and back.
+key tab
+key right
+wait-serial "settings| Desktop: icons yes, colour Sand, keyboard on Colours" 10
+sleep 500
+shot p3-icons-sand
+mouse-to 1216 60
+mouse-click
+wait-serial "desktop| press Left at 1216 60: Shortcut(Computer)" 10
+sleep 300
+shot p3-icons-sand-selected
+
+key ctrl-esc
+key up
+key ret
+wait-serial "desktop| menu chose Shut down" 10
+wait-serial "[  OK  ] Stopped desktop icons" 60
+wait-serial "[  OK  ] Stopped settings service (3 changes since boot)" 60
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-file "/System/settings.txt" "desktop icons = yes"
+host-file "/System/settings.txt" "desktop colour = Sand"

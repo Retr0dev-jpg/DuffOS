@@ -272,6 +272,24 @@ impl<'a> Canvas<'a> {
         }
     }
 
+    /// Copies a picture, given as rows of `width` pixels, to `(x, y)`.
+    pub fn draw_image(&mut self, x: i32, y: i32, pixels: &[u32], width: usize) {
+        if width == 0 {
+            return;
+        }
+        let area = Rect::new(x, y, width as i32, (pixels.len() / width) as i32);
+        let clipped = area.intersect(&self.bounds());
+        if clipped.is_empty() {
+            return;
+        }
+        let (first, count) = ((clipped.x - x) as usize, clipped.w as usize);
+        for row in clipped.y..clipped.bottom() {
+            let from = (row - y) as usize * width + first;
+            self.row_mut(row as usize, clipped.x as usize, count)
+                .copy_from_slice(&pixels[from..from + count]);
+        }
+    }
+
     /// Moves the contents of the canvas up by `rows` pixel rows and fills the
     /// vacated area at the bottom with `fill`.
     pub fn scroll_up(&mut self, rows: usize, fill: u32) {

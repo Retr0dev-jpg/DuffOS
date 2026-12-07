@@ -1,0 +1,150 @@
+# Phase 3: one button on the taskbar for all windows of a program. A click
+# on such a button, or the pointer resting on it, brings up small pictures
+# of its windows: a click on one brings that window to the front, the cross
+# on it closes the window. The right mouse button offers a new window and
+# closing them all. The setting that turns this off gives every window its
+# own button again, at once.
+option features test-mirror
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 2 items" 20
+wait-log "Started desktop (" 20
+expect-serial "Started taskbar (list of programs, 2 buttons for 2 windows, one button for all windows of a program, clock)"
+expect-serial "desktop| taskbar: File Explorer | Command Prompt"
+
+# A second File Explorer: the two share a button, which says how many
+# there are.
+key ctrl-esc
+key down
+key down
+key ret
+wait-serial "Started file explorer (window 3)" 10
+wait-serial "desktop| taskbar: File Explorer x2 | Command Prompt" 10
+wait-log "desktop| focus 3" 10
+wait-log "explorer| /Home: 2 items" 10
+key down
+key ret
+wait-serial "explorer| /Home/Documents: 2 items" 10
+sleep 500
+shot p3-groups-button
+
+# A click on the button shows the two windows; a click on one of them
+# brings it to the front.
+mouse-to 211 779
+mouse-click
+wait-serial "desktop| preview of File Explorer: Home - File Explorer | Documents - File Explorer" 10
+sleep 700
+shot p3-groups-preview
+mouse-to 120 660
+sleep 300
+mouse-click
+wait-serial "desktop| press Left at 120 660: Preview(Some(Card(0)))" 10
+wait-serial "desktop| preview closed" 10
+wait-serial "desktop| focus 1 Home - File Explorer" 10
+
+# The pointer resting on the button shows them as well, and the cross on a
+# window closes it. One window is left, and the button is its own again.
+mouse-to 640 300
+sleep 300
+mouse-to 211 779
+wait-serial "desktop| preview of File Explorer: Home - File Explorer | Documents - File Explorer" 10
+mouse-to 420 593
+sleep 400
+shot p3-groups-close
+mouse-click
+wait-serial "desktop| press Left at 420 593: Preview(Some(Close(1)))" 10
+wait-serial "desktop| preview closed" 10
+wait-serial "Stopped file explorer (window 3)" 10
+wait-serial "desktop| taskbar: File Explorer | Command Prompt" 10
+
+# What the pointer brought up goes when the pointer does.
+key ctrl-esc
+key down
+key down
+key ret
+wait-serial "Started file explorer (window 4)" 10
+wait-serial "desktop| taskbar: File Explorer x2 | Command Prompt" 10
+mouse-to 640 300
+sleep 300
+mouse-to 211 779
+wait-serial "desktop| preview of File Explorer:" 10
+mouse-to 640 300
+wait-serial "desktop| preview closed" 10
+
+# The right mouse button on the button: a new window, and the keyboard in
+# what a click brings up.
+mouse-to 211 779
+mouse-right-click
+wait-serial "New window | Close all windows" 10
+sleep 300
+shot p3-groups-menu
+key down
+key ret
+wait-serial "desktop| menu chose New window" 10
+wait-serial "Started file explorer (window 5)" 10
+wait-serial "desktop| taskbar: File Explorer x3 | Command Prompt" 10
+wait-log "desktop| focus 5" 10
+mouse-to 213 779
+mouse-click
+wait-serial "desktop| preview of File Explorer: Home - File Explorer | Home - File Explorer | Home - File Explorer" 10
+key right
+key right
+sleep 500
+shot p3-groups-keyboard
+key ret
+wait-serial "desktop| preview closed" 10
+wait-serial "desktop| focus 4" 10
+mouse-to 215 779
+mouse-click
+wait-serial "desktop| preview of File Explorer:" 10
+key esc
+wait-serial "desktop| preview closed" 10
+
+# All of them closed at once.
+mouse-right-click
+wait-serial "New window | Close all windows" 10
+key down
+key down
+key ret
+wait-serial "desktop| menu chose Close all windows" 10
+wait-serial "desktop| taskbar: Command Prompt" 20
+
+# Without the setting, every window has its own button.
+key ctrl-esc
+key down
+key ret
+wait-serial "Started notepad (window 6)" 10
+key ctrl-esc
+key down
+key ret
+wait-serial "Started notepad (window 7)" 10
+wait-serial "desktop| taskbar: Command Prompt | Notepad x2" 10
+key ctrl-esc
+key down
+key down
+key down
+key down
+key ret
+wait-serial "Started settings (window 8)" 10
+wait-serial "settings| Display" 10
+key down
+key down
+wait-serial "settings| Taskbar: group windows yes, date yes, keyboard on Pages" 10
+key tab
+key spc
+wait-serial "desktop| taskbar: Command Prompt | Notepad | Notepad | Settings" 10
+wait-log "[  OK  ] Changed settings (group windows = no; saved to /System/settings.txt)" 10
+sleep 500
+shot p3-groups-off
+key spc
+wait-serial "desktop| taskbar: Command Prompt | Notepad x2 | Settings" 10
+wait-log "[  OK  ] Changed settings (group windows = yes; saved to /System/settings.txt)" 10
+
+key ctrl-esc
+key up
+key ret
+wait-serial "desktop| menu chose Shut down" 10
+wait-serial "Stopped settings service (2 changes since boot)" 60
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-file "/System/settings.txt" "group windows = yes"

@@ -2,8 +2,9 @@
 
 DuffOS is a minimal x86_64 desktop operating system written in Rust, from
 scratch. It boots through UEFI, shows a complete log of its boot, and starts
-a windowed desktop with a taskbar and exactly three programs: a text
-editor (Notepad), a file explorer and a command prompt. Nothing else.
+a windowed desktop with a taskbar and five programs: a text editor
+(Notepad), a file explorer, a command prompt, a task manager and a program
+for the settings. Nothing else.
 
 ![The DuffOS desktop](docs/desktop.png)
 
@@ -17,8 +18,11 @@ editor (Notepad), a file explorer and a command prompt. Nothing else.
   for exactly those devices: keyboards, mice and disks.
 * Graphics: the UEFI linear framebuffer, drawn by the CPU: a font with
   smooth edges, rounded corners, soft shadows, icons made of simple shapes.
+  The size of the screen is chosen at boot: the screen's own where the
+  firmware knows it, or the one set in Settings.
 * Desktop: windows that move, resize, minimize and maximize; a taskbar
-  with a menu of the programs, a button per window and a clock; a menu of
+  with a menu of the programs, one button per program that shows small
+  pictures of its windows, and a clock; icons on the desktop; a menu of
   the right mouse button on everything; one clipboard for all programs.
 * Runs in QEMU (with OVMF) and in VMware Workstation or Player: installed
   on a disk image, or as a live system from an ISO image.
@@ -464,8 +468,8 @@ nobody changed.
 3. Tag that commit with the version and push the tag:
 
    ```
-   git tag v0.2.0
-   git push origin v0.2.0
+   git tag v0.3.0
+   git push origin v0.3.0
    ```
 
 `.github/workflows/release.yml` then checks that the tag names the version
@@ -474,15 +478,17 @@ GitHub release with the files that this run built and tested.
 
 ## Using DuffOS
 
-After the boot log the desktop appears: a calm background, a taskbar along
-the bottom, and two windows to start with, a File Explorer and a Command
-Prompt.
+After the boot log the desktop appears: a calm background with a few icons
+at its right edge, a taskbar along the bottom, and two windows to start
+with, a File Explorer and a Command Prompt.
 
 ![The DuffOS desktop with a File Explorer, a Notepad and a Command Prompt](docs/desktop.png)
 
-There are three programs: **Notepad**, **File Explorer** and **Command
-Prompt**. Each runs in a window of its own, and each can be open several
-times; twelve windows fit at once.
+There are five programs: **Notepad**, **File Explorer**, **Command
+Prompt**, **Settings** and **Task Manager**. Each runs in a window of its
+own. The first three can be open several times; Settings and Task Manager
+have one window each, and opening them again brings that window to the
+front. Twelve windows fit at once.
 
 **Windows**
 
@@ -500,13 +506,29 @@ save* or *Cancel*.
 
 **The taskbar**
 
-* **Menu**, at the left end (or the Windows key, or Ctrl+Esc): opens
-  Notepad, File Explorer and Command Prompt, and restarts or shuts down
-  the computer.
-* One button per open window. A click brings the window to the front; a
-  click on the button of the window that already is in front puts it away,
-  and another click brings it back.
-* The clock, with the date, at the right end.
+* **Menu**, at the left end (or the Windows key, or Ctrl+Esc): opens the
+  five programs, and restarts or shuts down the computer.
+* One button per program that is open. While the program has one window,
+  a click brings that window to the front; a click on the button of the
+  window that already is in front puts it away, and another click brings
+  it back.
+* A button that stands for several windows shows how many there are. A
+  click on it, or the pointer resting on it for a moment, opens a panel
+  with a small picture of each window under its title. A click on a
+  picture brings that window to the front; the cross beside its title
+  closes it. After a click the panel also takes the keyboard: the arrow
+  keys go from picture to picture, Enter chooses, Delete closes the
+  window, Escape puts the panel away. *Settings* can give every window a
+  button of its own instead.
+* The clock, with the date, at the right end. *Settings* can leave the
+  date out.
+
+![Three File Explorer windows behind one button of the taskbar](docs/taskbar-preview.png)
+
+**The icons on the desktop.** Computer (the whole disk), Home, Documents,
+Notepad, Command Prompt and Settings. A click marks an icon, a double
+click opens what it stands for. They have fixed places at the right edge
+of the desktop, and *Settings* can take them away.
 
 **The mouse.** A double click opens things, dragging moves, resizes and
 selects, the wheel scrolls what is under the pointer. The right button
@@ -515,14 +537,17 @@ opens a menu that belongs to what it is pressed on:
 | Pressed on | The menu offers |
 |------------|-----------------|
 | the desktop | Notepad, File Explorer, Command Prompt, Show the desktop |
-| a title bar, or a button on the taskbar | Restore, Minimize, Maximize, Close |
-| the empty part of the taskbar | Show the desktop |
+| an icon on the desktop | Open |
+| a title bar, the taskbar button of a single window, or the small picture of a window | Restore, Minimize, Maximize, Close |
+| a taskbar button that stands for several windows | New window, Close all windows |
+| the empty part of the taskbar | Task Manager, Show the desktop |
 | a file or a folder | Open, Cut, Copy, Rename, Delete, Properties |
 | the empty part of a folder | New folder, New text file, Paste, Refresh, Properties |
 | a heading of the file list | the order of the list |
 | a place in the sidebar of the File Explorer | Open, Open in a new window |
 | text in Notepad or in a text field | Undo, Redo, Cut, Copy, Paste, Select all |
 | the Command Prompt | Copy, Paste, Select all |
+| a row of the Task Manager | Switch to, End task |
 | a question or a message | its answers: *Save*, *Don't save*, *Cancel*, ... |
 | the panel that chooses a file | Open or Save, Go up one folder, Cancel |
 
@@ -635,11 +660,65 @@ two blanks (a word, a whole path), the right button opens the menu with
 Copy, Paste and Select all. The window can be resized; the text is
 wrapped again at the new width.
 
+**Settings**
+
+![The Settings program with the sizes of the screen](docs/settings.png)
+
+| Page | What it sets |
+|------|--------------|
+| Display | the size of the screen, in pixels: *Automatic*, or one of the sizes the firmware of the computer offers |
+| Desktop | the icons on the desktop, on or off; the colour of the desktop: Mist, Sand, Sage, Lilac or Slate |
+| Taskbar | one button for all windows of a program, or one for each window; the date beside the clock, or the time alone |
+| About | the version of DuffOS, the processor, the memory, the disk, the screen, and how long the system has been running |
+
+Everything takes effect at once and is kept for the next start. The one
+exception is the size of the screen, which can only be set while the
+computer starts: the page says what the size will be and offers **Restart
+now**. With *Automatic*, DuffOS takes the size the screen names as its
+own, if the firmware passes that on and it is not above 1920x1200;
+without that knowledge, the largest size offered up to 1280x800. A size
+that was chosen and is not offered (the disk was moved to another
+computer, say) is passed over with a line in the log, and the page says
+so.
+
+With the keyboard: Up and Down choose the page, Tab goes to what is on
+it, Space or Enter flips a switch or takes a size, Left and Right change
+the colour.
+
+**Task Manager**
+
+![The Task Manager with a program that does not respond](docs/task-manager.png)
+
+(The Command Prompt in the picture was made to stall on purpose, with a
+command that only test builds have.)
+
+Ctrl+Shift+Esc opens it from anywhere; it is also in the Menu and in the
+menu of the taskbar. At the top: how busy the processor is, how much
+memory is in use, and how many tasks there are. Below that the list, read
+again every second: the open windows first, then the tasks of the system
+itself (kernel, idle, desktop, usb), each with its state and its share of
+the processor over the last second.
+
+| To | Do this |
+|----|---------|
+| bring a window to the front | select its row and press Enter, or double-click it, or use **Switch to** |
+| end a program | select its row and press Delete, or use **End task** |
+
+*End task* tells the program to close at once. If its window holds work
+that is not saved, the Task Manager asks first, because that work is lost.
+A program that has left its keys and clicks waiting for three seconds is
+shown as *Not responding*. One that has not ended three seconds after it
+was told to is ended by force, and the log says so. The tasks of the
+system cannot be ended.
+
 **The files on the disk.** `Home` holds what belongs to the user, with
 the folders `Documents` and `Pictures` and a few files to try things on.
 `/readme.txt` and the texts in `/docs` (`desktop.txt`, `notepad.txt`,
 `explorer.txt`, `shell.txt`) describe the system from the inside, and
-`/samples` has files for the commands of the Command Prompt.
+`/samples` has files for the commands of the Command Prompt. The settings
+are a small text file, `/System/settings.txt`, with lines like `screen
+size = 1024x768`; it appears when a setting is changed for the first
+time.
 
 ## The log
 
@@ -702,10 +781,12 @@ kernel/              the kernel: the UEFI application that is the whole system
   src/drivers/usb/     the xHCI controller, the devices on its ports, keyboards and mice,
                        disks
   src/gui/             font, drawing, boot console; the desktop (window frames, taskbar,
-                       menus, pointer), windows, the look (colours and measures), icons,
-                       the parts windows are built from (buttons, scroll bars, text
-                       fields, questions, the panel for choosing a file), terminal
-  src/task.rs          tasks and the scheduler
+                       menus, icons, pointer), windows and the small pictures the
+                       taskbar shows of them, the look (colours and measures), icons,
+                       the parts windows are built from (buttons, switches, scroll
+                       bars, text fields, questions, the panel for choosing a file),
+                       terminal
+  src/task.rs          tasks, the scheduler, the processor time of every task
   src/time.rs          system tick, calibrated delays
   src/sync.rs          spin lock and mutex
   src/klog.rs          the kernel log
@@ -716,6 +797,10 @@ kernel/              the kernel: the UEFI application that is the whole system
   src/notepad.rs       the Notepad program (window, menus, files)
   src/shell.rs         the command prompt program (window, keys, files)
   src/explorer.rs      the file explorer program (window, drawing, questions)
+  src/settings_app.rs  the Settings program
+  src/task_manager.rs  the Task Manager program
+  src/settings.rs      the settings service: keeps the settings, reads and writes their file
+  src/display.rs       what is known about the screen: its size, the sizes on offer
   src/power.rs         shutdown, power-off, restart
   src/panic.rs         the panic screen
   src/main.rs          the boot sequence
@@ -723,7 +808,8 @@ crates/kcore/        hardware-independent logic: ACPI and ATA parsers, scan code
                      mouse packets, heap allocator, frame bitmap, log ring, the
                      arithmetic of a disk kept in pieces; for USB the requests and
                      descriptors, the registers and structures of xHCI, keyboard and
-                     mouse reports, SCSI commands
+                     mouse reports, SCSI commands; the size a screen names in its
+                     EDID, the choice among the sizes on offer; the settings text
 crates/fs/           block devices, GPT, the FAT32 driver
 crates/shell/        the shell: parser, line editor, scroll-back and selection, commands
 crates/explorer/     the file explorer: what it shows of a folder, sorting and searching,
@@ -753,10 +839,10 @@ slice of 10 ms (100 Hz timer); a task that waits does not use the CPU.
 
 | Task | What it does |
 |------|--------------|
-| kernel | runs the boot sequence, then starts the programs that are asked for, cleans up after those that ended, waits for a shutdown request and runs the shutdown sequence |
+| kernel | runs the boot sequence, then starts the programs that are asked for, cleans up after those that ended, ends by force those that were told to end and did not, waits for a shutdown request and runs the shutdown sequence |
 | idle | halts the CPU when nothing else is ready |
 | desktop | takes input events; moves the pointer; moves, resizes and orders the windows; shows the taskbar and the menus; composes the screen |
-| notepad, file explorer, command prompt | one task per open window: the program with its window |
+| notepad, file explorer, command prompt, settings, task manager | one task per open window: the program with its window |
 | usb | on a machine with a USB controller: sets up devices that are plugged in, takes those that are pulled out of use, sets the lights of USB keyboards |
 
 The programs are tasks of the kernel, not processes: there is no user
@@ -768,7 +854,8 @@ program, as the File Explorer does with a text file) and the power
 request.
 
 A program is started by a request to the program manager, from the menu
-of the taskbar, from the `notepad` command or from the File Explorer. The
+of the taskbar, from an icon on the desktop, from the `notepad` command or
+from the File Explorer. The
 program manager creates the window and the task, and writes a log line
 (`Started notepad (window 3, opening /Home/Documents/Welcome.txt)`). A
 program ends by returning from its function; the kernel task then takes
@@ -778,12 +865,40 @@ twelve windows are open at once; a thirteenth is refused with a `[FAILED]`
 line in the log and a notice above the taskbar that says to close one
 first.
 
+At every switch from one task to another the scheduler adds the time the
+leaving task has run, by the time-stamp counter, to that task's total.
+The Task Manager reads the totals once a second and shows the difference
+as a share of the processor. Every window notes when its program last
+took an event from its queue; a program that has left events waiting for
+three seconds counts as not responding.
+
+A program that the Task Manager told to end, and that has not ended after
+three seconds, is taken off the scheduler by the kernel task: its window
+goes, and its stack and the pixels of its window are freed. All programs
+share one heap, so the memory it had asked for is not given back; the log
+says so. A task is never stopped while it holds one of the system's locks
+(every task counts the ones it holds): the kernel task waits up to ten
+more seconds for the lock to be let go, then gives up with a `[FAILED]`
+line and leaves the program as it is.
+
 ### Drivers and services
 
 * **Serial**: COM1, 16550, polled, used for the log only.
 * **Framebuffer**: the linear framebuffer the firmware's Graphics Output
-  Protocol provides, 32 bits per pixel, mapped write-combining. The mode is
-  the largest one that fits 1280x800.
+  Protocol provides, 32 bits per pixel, mapped write-combining. Its size
+  is chosen once, while the firmware's services are still there.
+* **Screen size**: the firmware lists the sizes its graphics protocol
+  offers, and passes on the EDID of the screen if it has one, from which
+  the kernel reads the size the screen names as its own. The size set in
+  Settings is read from `/System/settings.txt` through the firmware's file
+  system protocol, because the kernel's own file system starts much later,
+  when the graphics protocol is gone. The kernel takes the size from
+  Settings if it is offered; else the screen's own size, if it is at most
+  1920x1200, or the largest size offered that fits into both, of the same
+  shape where there is one; else, where the screen says nothing about
+  itself, the largest size offered up to 1280x800. One line of the log
+  says which size was taken and why, and one how many sizes Settings has
+  to offer.
 * **PCI**: configuration mechanism #1, all buses scanned, one log line per
   device.
 * **AHCI**: SATA disks, 48-bit LBA, DMA, one command at a time, polled,
@@ -860,9 +975,18 @@ first.
   windows from back to front; focus; moving, resizing from the eight edges
   and corners, maximizing, minimizing; Alt+Tab and Alt+F4. A new window is
   placed a step down and to the right of the one before it.
-* **Taskbar**: the list of programs, a button per window, the clock (read
-  from the real-time clock, which is taken as local time), and the short
-  notices of the desktop, which appear above it.
+* **Taskbar**: the list of programs, a button per program (or per window,
+  by a setting), the clock (read from the real-time clock, which is taken
+  as local time), and the short notices of the desktop, which appear above
+  it. For a button that stands for several windows the desktop makes a
+  small picture of each window from the window's own pixels, every pixel
+  of the picture being the mean of up to sixteen of the window's, and
+  makes the pictures again once a second while they are shown.
+* **Icons on the desktop**: six fixed ones, drawn by the desktop behind
+  the windows, in columns from the top right corner.
+* **Settings**: a service that holds the settings in use, reads
+  `/System/settings.txt` at boot and writes it at every change. The
+  desktop is told of a change and applies it at once.
 * **Menus**: every menu on the screen (the list of programs, the menus of
   the right mouse button, the menu bar of Notepad) is shown by the
   desktop. A program only names the items; the desktop follows the pointer
@@ -870,8 +994,9 @@ first.
   look and behave the same and can reach beyond the edge of their window.
 * **Clipboard**: one for the whole system. It holds either text or the
   names of files and folders that were copied or cut, never both.
-* **Program manager**: starts a program in a new window on request, and
-  cleans up after it has ended (see [Tasks](#tasks)).
+* **Program manager**: starts a program in a new window on request,
+  cleans up after it has ended, and ends one the user wants ended (see
+  [Tasks](#tasks)).
 * **Composition**: the desktop draws the background, the windows with
   their shadows, the taskbar, the menus and the pointer into a copy of the
   screen in ordinary memory, and copies the rectangles that changed to the
@@ -956,8 +1081,11 @@ In order, each step with its own log line:
 1. **Serial port**: COM1 is set up first, so that everything after it can
    be logged.
 2. **Firmware handoff**: firmware vendor and version; where the kernel image
-   was loaded; the framebuffer from the Graphics Output Protocol (the mode is
-   switched if a better one fits); the boot console on that framebuffer; the
+   was loaded; the size of the screen that was chosen in Settings, if the
+   volume holds one; the framebuffer from the Graphics Output Protocol,
+   switched to the size that was chosen or that suits the screen, with a
+   line that says why it is this size and one that says how many sizes
+   there are to choose from; the boot console on that framebuffer; the
    ACPI root pointer; the live image, read from the boot volume if it
    carries one; then `ExitBootServices` and the final memory map.
 3. **CPU**: vendor, model, the features the kernel cares about; GDT and TSS
@@ -984,35 +1112,57 @@ In order, each step with its own log line:
     the mount of the first partition named `DuffOS`; a check and repair if
     the volume was not unmounted cleanly; the file system service; the
     folders `Home`, `Home/Documents` and `Home/Pictures`, which are made
-    if a volume lacks them.
+    if a volume lacks them; the settings service, with the number of
+    values it found in `/System/settings.txt`.
 11. **Input**: the USB keyboards and mice, and the USB task that watches
     the ports from here on; the PS/2 controller, its keyboard, its mouse;
     the input queue.
-12. **Desktop**, part by part: the icons are drawn; the clipboard; the
-    program manager; the first two programs, a File Explorer and a Command
-    Prompt, each with the number of its window; the window manager; the
-    taskbar; then the desktop takes the screen over from the boot console.
+12. **Desktop**, part by part: the pictures of all icons are drawn; the
+    clipboard; the program manager; the first two programs, a File
+    Explorer and a Command Prompt, each with the number of its window; the
+    window manager; the taskbar; the icons on the desktop; then the
+    desktop takes the screen over from the boot console.
 
-The desktop's part of a boot log:
+The screen's and the desktop's part of a boot log, on a system whose
+settings were never changed:
 
 ```
-[  OK  ] Home folders are in place (/Home, /Home/Documents, /Home/Pictures; 0 of them new)
+[ INFO ] No settings are stored yet; the size of the screen is up to the system
+[  OK  ] Configured GOP framebuffer (1280x800, 32 bpp BGRX, 30 modes offered)
+[ INFO ] Screen size 1280x800: the largest size offered up to 1280x800 (the firmware passes on no EDID of the screen)
+[ INFO ] 30 screen sizes can be chosen in Settings for the next start, from 640x480 to 2560x1600
 ...
-[  OK  ] Drew the icons of the desktop (50 pictures of 16 and 20 pixels)
+[  OK  ] Home folders are in place (/Home, /Home/Documents, /Home/Pictures; 0 of them new)
+[  OK  ] Started settings service (nothing is stored yet; the defaults are in use)
+...
+[  OK  ] Drew the icons of the desktop (73 pictures of 16, 20 and 32 pixels)
 [  OK  ] Started clipboard (empty)
-[  OK  ] Started program manager (Notepad, File Explorer, Command Prompt; up to 12 windows)
+[  OK  ] Started program manager (Notepad, File Explorer, Command Prompt, Settings, Task Manager; up to 12 windows)
 [  OK  ] Started file explorer (window 1, opening /Home)
 [  OK  ] Started command prompt (window 2)
 [ INFO ] The command prompt shows 80x25 characters
 [  OK  ] Started window manager (2 windows on 1280x756 pixels)
-[  OK  ] Started taskbar (list of programs, 2 window buttons, clock)
+[  OK  ] Started taskbar (list of programs, 2 buttons for 2 windows, one button for all windows of a program, clock)
+[  OK  ] Started desktop icons (Computer, Home, Documents, Notepad, Command Prompt, Settings)
 [  OK  ] Started desktop (1280x800, 2 windows)
+```
+
+After a size was chosen in Settings, the first lines read:
+
+```
+[  OK  ] Read the screen size chosen in Settings (1024x768, from /System/settings.txt)
+[  OK  ] Configured GOP framebuffer (1024x768, 32 bpp BGRX, 30 modes offered)
+[ INFO ] Screen size 1024x768: chosen in Settings (the firmware passes on no EDID of the screen)
 ```
 
 The log goes on while the system runs: every program that is opened or
 closed later gets its line (`Started notepad (window 3, opening
 /Home/Documents/Welcome.txt)`, `Stopped notepad (window 3)`), and so does
-one that could not be opened. `dmesg` shows them.
+one that could not be opened, a setting that was changed (`Changed
+settings (desktop colour = Sage; saved to /System/settings.txt)`), and a
+program that was ended from the Task Manager (`Ending command prompt
+(window 2) at the request of the user; it has 3 seconds to end by
+itself`). `dmesg` shows them.
 
 A complete log of a boot is in `build/serial.log` after any run.
 
@@ -1063,9 +1213,10 @@ undoes the boot in reverse, with a log line per step:
 2. the programs are told to end, the one started last first, and are
    waited for (10 seconds at most; one that does not react is reported
    and left behind); then the program manager, the clipboard (with what
-   it held), the taskbar, the window manager and the desktop stop, and
-   the text console takes the screen back, showing the whole log, traced
-   as before;
+   it held), the icons of the desktop, the taskbar, the window manager,
+   the desktop and the settings service (with the number of changes since
+   boot) stop, and the text console takes the screen back, showing the
+   whole log, traced as before;
 3. input: the queue, the USB and PS/2 keyboard and mouse drivers, the PS/2
    controller's interrupts;
 4. the file system service; cached data is written; the volume is unmounted
@@ -1091,9 +1242,11 @@ saved and a user who chose *Save*:
 [  OK  ] Stopped file explorer (window 1)
 [  OK  ] Stopped program manager (3 programs were started since boot)
 [  OK  ] Stopped clipboard (it was empty)
+[  OK  ] Stopped desktop icons
 [  OK  ] Stopped taskbar
 [  OK  ] Stopped window manager (3 windows were opened since boot)
 [  OK  ] Stopped desktop
+[  OK  ] Stopped settings service (nothing was changed since boot)
 [  OK  ] Returned the screen to the system console
 [  OK  ] Stopped input subsystem
 ```
@@ -1123,7 +1276,7 @@ Where the task left a choice, the simplest option that meets it was taken.
   translation step, and the kernel can keep running where the firmware put
   it. Only the heap and the stacks live at high addresses, because they
   need to grow and need guard pages.
-* **No user mode.** The task asks for a desktop with three fixed programs
+* **No user mode.** The task asks for a desktop with a few fixed programs
   and explicitly for no third-party programs. The programs therefore are
   tasks of the kernel. That removes system calls, address space switching
   and an executable loader. Their logic lives in separate crates with
@@ -1275,6 +1428,53 @@ was asked for was taken:
   the machine with a report instead of trying to carry on in an unknown
   state. That includes running out of kernel memory.
 
+Phase 3 (a Task Manager, one taskbar button per program, a screen size
+that follows the screen, Settings, icons on the desktop) was asked for in
+five lines, so most of it was a choice:
+
+* **Another screen size needs a restart.** Only the firmware can change
+  the size, and it is gone once the kernel has taken the machine over; a
+  video driver of DuffOS's own would be one per graphics chip. So the size
+  is decided at boot, and Settings says what it will be after a restart
+  and offers to restart.
+* **Automatic means the screen's own size, within reason.** Text has one
+  size, 8 by 16 pixels, and gets hard to read on anything finer than
+  1920x1200. A screen with more pixels than that gets the largest size of
+  its shape below that limit, unless a size is chosen in Settings. Where
+  the firmware passes on nothing about the screen, the rule of the first
+  versions stays: the largest size offered up to 1280x800.
+* **The settings are one small text file**, `/System/settings.txt`, with
+  lines like `screen size = 1024x768`, so that it can be read and repaired
+  with Notepad or `echo`. A line that says nothing is counted and passed
+  over. The file is written when a setting is changed for the first time;
+  an untouched volume has no `System` folder.
+* **What Settings offers** is what the other four things made adjustable
+  (the size of the screen, the buttons of the taskbar, the icons on the
+  desktop), and two small things that came with them: the colour of the
+  desktop, five calm ones to choose from, and the date beside the clock.
+  There are still no wallpapers and no themes.
+* **One button per program**, as in the picture that came with the
+  request: a button for several windows shows their number and opens a
+  panel with a small picture of each. The pictures are what the windows
+  show at that moment. The panel opens on a click and when the pointer
+  rests on the button; only after a click does it take the keyboard.
+* **Settings and Task Manager have one window each.** There is one set of
+  settings and one list of tasks; opening either again brings its window
+  to the front.
+* **Processor time is measured, memory is not.** The time a task has run
+  costs one reading of the time-stamp counter per task switch. Memory is
+  one heap for the whole kernel, and nothing records which program asked
+  for what; the Task Manager shows the total.
+* **Ending a program by force** is the one place where a task is stopped
+  from outside. It is done only to a task that holds no lock, since a lock
+  that is never let go would stop everything else that needs it, and what
+  the program had allocated stays allocated. Both are said in the log
+  rather than hidden.
+* **The icons on the desktop are fixed**: six of them, in two columns at
+  the right edge, where the two windows of the start leave room on a
+  screen of 1280x800. They cannot be moved, added or removed, only hidden
+  all at once. The desktop is not a folder, so files cannot be put on it.
+
 ## Dependencies
 
 The kernel has two dependencies outside this repository:
@@ -1414,6 +1614,8 @@ How far each part could be run:
 | ACPI 1.0 root table (RSDT instead of XSDT) | parser tested on the build machine; never met on a machine |
 | 5-level paging | written, **never run**: the page table code takes the number of levels from the CPU, but no firmware at hand turns 5-level paging on |
 | Screens with red-green-blue or bit-mask pixel layouts | written, **never run**: both firmwares offer blue-green-red |
+| The screen's own size, read from its EDID through the firmware | the reading of an EDID and the choice by it are tested on the build machine; on a machine **never run**: neither firmware passes an EDID on, so both get the size for a screen that says nothing |
+| The size from Settings, read through the firmware's file system before the kernel has one of its own | run in QEMU and in VMware, from a SATA disk; in QEMU also where no settings exist, where the size is not offered and where the file says nothing. From a USB disk only as far as finding that no settings are stored |
 | xHCI: SuperSpeed, high-speed and full-speed devices; a controller with USB 2 ports only; two controllers; devices plugged in and pulled out; a request that is refused; a disk that fails, stops answering or disappears | run in QEMU; the controller, a disk and a keyboard also in VMware, whose controller and devices are another implementation (see [Testing](#testing)) |
 | xHCI: taking the controller away from firmware that still uses it ("USB legacy support") | written, **never run**: the firmware of QEMU and that of VMware have let go of the controller by the time the kernel runs, although both had used it to start DuffOS from a USB disk |
 | xHCI: controllers with 64-byte contexts, and controllers that ask for memory of their own (scratchpad buffers) | written, **never run**: the controllers of QEMU and of VMware have 32-byte contexts and ask for none. Many real controllers differ in both |
@@ -1439,27 +1641,33 @@ How far each part could be run:
 See [TESTING.md](TESTING.md) for the test layers and the manual checklist.
 In short:
 
-* `cargo test`: 276 tests of the hardware-independent crates and of the
+* `cargo test`: 291 tests of the hardware-independent crates and of the
   build tool on the build machine, among them the FAT32 driver against an
   independent implementation, with power loss and disk failures at every
   single write (renaming included); the text behind Notepad and every
   text field; what the File Explorer shows of a folder and how it copies,
-  moves and removes; and everything about USB that can be said without a
-  controller: requests, descriptors, the structures of xHCI, the reports
-  of keyboards and mice, SCSI commands.
-* `cargo xtask test`: 77 scripted sessions that boot the real images in
+  moves and removes; the size a screen names in its EDID, the choice
+  among the sizes on offer, and the settings text; and everything about
+  USB that can be said without a controller: requests, descriptors, the
+  structures of xHCI, the reports of keyboards and mice, SCSI commands.
+* `cargo xtask test`: 82 scripted sessions that boot the real images in
   QEMU and drive the system with keyboard and mouse, covering every
   milestone from the first log line to shutdown, panics, bad input, full,
   failing, silent and damaged disks, unusual machines, the live system
   from the ISO image as a CD, a USB stick and a disk, and USB: twelve
   sessions with a USB keyboard, mouse and disk, among them devices that
   are plugged in and pulled out while the system runs and a USB disk that
-  fails, stops answering or disappears. Ten of them are about the
+  fails, stops answering or disappears. Fifteen of them are about the
   desktop: windows moved, resized, maximized, minimized and closed with
   the mouse and the keyboard, the taskbar and its menu, every menu of the
   right button, Notepad and the File Explorer with both, the clipboard
   between the three programs, twelve windows at once, and a screen of
-  640x480.
+  640x480; the Task Manager with programs that stop answering, one that
+  is ended by force and one that cannot be; the buttons of the taskbar
+  with the small pictures of their windows; the icons on the desktop;
+  Settings with the mouse; and restarts into four other sizes of the
+  screen, from 800x600 to 1920x1080, with the pointer checked at the new
+  size.
 * `scripts/check-images.sh`: Linux reads the disk image and the ISO image
   with its own partition table, ISO 9660 and FAT code and compares what it
   finds with what was put in, and `fsck.vfat` checks every FAT file
@@ -1483,12 +1691,33 @@ log and the machine off at the end. The virtual machine as
 there as well: boot, a text saved from Notepad and read back at the
 Command Prompt, shutdown from the Menu.
 
+With phase 3, in VMware Workstation 26 again and by keyboard, with a test
+build: the lines of the boot log about the screen (VMware's firmware
+offers 24 sizes, from 640x480 to 2048x1536, and passes on no EDID, so the
+automatic size is 1280x800 there as before); the Task Manager opened with
+Ctrl+Shift+Esc; a Command Prompt made to stall, shown as not responding
+and ended by force with *End task*; two Notepads on one button of the
+taskbar, with their number; in Settings, a button for each window and
+back, the date taken off the taskbar, the icons off and on, another
+colour, and 1920x1080 chosen from the list with *Restart now*. The system
+came back at 1920x1080 with the other settings as they were left;
+*Automatic*, chosen by keyboard, and a second restart brought 1280x800
+back; *Shut down* from the Menu turned the machine off.
+
 All of that was driven through VMware's command-line tools, which cannot
 move the pointer. **With this desktop the mouse has not been tried in
 VMware**: moving and resizing windows, the menus of the right button, the
-wheel, double clicks and selecting were run in QEMU only. The driver of
-the PS/2 mouse is the one that was tried by hand in VMware with the
-desktop before this one, and worked there.
+wheel, double clicks and selecting were run in QEMU only, and so were the
+icons on the desktop and the panel with the pictures of the windows, which
+were seen in VMware and never clicked. The driver of the PS/2 mouse is
+the one that was tried by hand in VMware with the desktop before this
+one, and worked there.
+
+**The size a screen names as its own has never been read from a real
+EDID.** Neither QEMU's firmware nor VMware's passes one on, so *Automatic*
+has given 1280x800 on every machine DuffOS ran on, and the code that
+reads an EDID and chooses by it has only run in the tests on the build
+machine.
 
 Verified in VMware with the version before this desktop, and not repeated
 since: the panic screen; the restart fallbacks through the keyboard
@@ -1531,9 +1760,11 @@ Not tested at all: a physical machine. See [Real hardware](#real-hardware).
 
 * **One CPU, no user mode, no memory protection between the programs.**
   By design; see [Design decisions](#design-decisions).
-* **Desktop**: twelve windows at most. There is one font in one size, and
-  nothing about the look can be changed: no wallpapers, themes or
-  settings, by design. Windows cannot be snapped to the edges of the
+* **Desktop**: twelve windows at most. There is one font in one size.
+  Of the look, the colour of the desktop can be changed and nothing else:
+  no wallpapers and no themes, by design. The icons on the desktop are
+  six fixed ones that cannot be moved, and files cannot be put there.
+  Windows cannot be snapped to the edges of the
   screen, and a window that is moved or resized shows its contents all the
   time, which costs more on a slow machine than an outline would. The
   clipboard holds one thing, text or the names of files, and is empty
@@ -1592,9 +1823,18 @@ Not tested at all: a physical machine. See [Real hardware](#real-hardware).
   Devices without the boot protocol (drawing tablets, touch screens, most
   touchpads) are not used. Each USB keyboard has its own Caps Lock and Num
   Lock.
-* **Graphics**: the firmware's framebuffer at up to 1280x800, drawn by the
-  CPU. No mode switch after boot, no acceleration. The desktop is meant
-  for screens from 640x480 up.
+* **Graphics**: the firmware's framebuffer, drawn by the CPU, in one of
+  the sizes the firmware offers. No mode switch after boot (another size
+  needs a restart), no acceleration, no scaling: text and icons have the
+  same number of pixels on every screen, so they are small on a very fine
+  one. The desktop is meant for screens from 640x480 up. One screen.
+* **Settings**: a live system from the ISO image keeps its settings only
+  until it is turned off, and always starts with the automatic size of
+  the screen.
+* **Task Manager**: memory is shown for the whole system, not per program.
+  A program that is ended by force does not give back the memory it had
+  asked for, and one that holds a lock at that moment cannot be ended at
+  all. The tasks of the system cannot be ended.
 * **Memory**: running out of kernel memory is a fatal error (panic
   screen). Under QEMU's firmware DuffOS starts its desktop with 64 MiB of
   RAM and not with 52 MiB; in VMware it was run with 128 MB and 512 MB.

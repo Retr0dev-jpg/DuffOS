@@ -20,7 +20,7 @@
 use alloc::boxed::Box;
 use core::arch::global_asm;
 use core::fmt;
-use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 
 use crate::arch::cpu::{self, IrqGuard};
 use crate::mm::paging::MapError;
@@ -89,6 +89,9 @@ struct Task {
     wake_pending: bool,
     /// The tick at which a wait with a timeout ends.
     wake_at: Option<u64>,
+    /// How long the task has had the CPU, in cycles of the time-stamp
+    /// counter, up to the last time it was switched away from.
+    cpu_time: u64,
 }
 
 struct Scheduler {
@@ -98,6 +101,8 @@ struct Scheduler {
     current: usize,
     /// Slot of the idle task, once [`init`] has run.
     idle: Option<usize>,
+    /// The time-stamp counter at the last task switch.
+    switched_at: u64,
 }
 
 static SCHEDULER: SpinLock<Scheduler> = SpinLock::new(
@@ -106,8 +111,26 @@ static SCHEDULER: SpinLock<Scheduler> = SpinLock::new(
         tasks: [const { None }; MAX_TASKS],
         current: 0,
         idle: None,
+        switched_at: 0,
     },
 );
+
+/// For each slot of the scheduler's table: how many locks of the kind that
+/// leaves interrupts on ([`sync::Mutex`]) its task holds or is about to
+/// take. A task that holds one must not be taken off the scheduler: nobody
+/// else could ever release the lock.
+static MUTEXES_HELD: [AtomicU32; MAX_TASKS] = [const { AtomicU32::new(0) }; MAX_TASKS];
+
+/// Called by [`sync::Mutex`] before the running task tries to take a lock.
+pub fn mutex_taken() {
+    MUTEXES_HELD[CURRENT.load(Ordering::Relaxed)].fetch_add(1, Ordering::AcqRel);
+}
+
+/// Called by [`sync::Mutex`] after the running task has released a lock, or
+/// has not got the one it tried to take.
+pub fn mutex_released() {
+    MUTEXES_HELD[CURRENT.load(Ordering::Relaxed)].fetch_sub(1, Ordering::AcqRel);
+}
 
 /// Set when another task should get the CPU as soon as the interrupt that
 /// noticed it has been handled.
@@ -178,6 +201,8 @@ impl Scheduler {
     fn add(&mut self, task: Box<Task>) -> Result<usize, Box<Task>> {
         match self.tasks.iter().position(Option::is_none) {
             Some(slot) => {
+                // Whatever the last task in this slot left behind.
+                MUTEXES_HELD[slot].store(0, Ordering::Release);
                 self.tasks[slot] = Some(task);
                 Ok(slot)
             }
@@ -211,7 +236,11 @@ impl Scheduler {
             return None;
         }
 
+        let now = cpu::rdtsc();
+        let ran = now.wrapping_sub(self.switched_at);
+        self.switched_at = now;
         let previous = self.tasks[current].as_deref_mut()?;
+        previous.cpu_time = previous.cpu_time.wrapping_add(ran);
         if previous.state == State::Running {
             previous.state = State::Ready;
         }
@@ -284,6 +313,7 @@ pub fn init() -> Result<(), TaskError> {
         entry: None,
         wake_pending: false,
         wake_at: None,
+        cpu_time: 0,
     });
     {
         let mut scheduler = SCHEDULER.lock();
@@ -291,6 +321,7 @@ pub fn init() -> Result<(), TaskError> {
             scheduler.tasks[TaskId::KERNEL.0] = Some(kernel);
         }
         scheduler.current = TaskId::KERNEL.0;
+        scheduler.switched_at = cpu::rdtsc();
     }
     let idle = spawn("idle", idle)?;
     SCHEDULER.lock().idle = Some(idle.0);
@@ -328,6 +359,7 @@ pub fn spawn(name: &'static str, entry: impl FnOnce() + Send + 'static) -> Resul
         entry: Some(Box::new(entry)),
         wake_pending: false,
         wake_at: None,
+        cpu_time: 0,
     });
     let added = SCHEDULER.lock().add(task);
     match added {
@@ -464,6 +496,97 @@ pub fn join(id: TaskId, timeout_ms: u64) -> bool {
         }
         sleep_ms(time::MS_PER_TICK);
     }
+}
+
+/// What a task is doing, as far as the scheduler knows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Activity {
+    /// On the CPU, or waiting for its turn on it.
+    Running,
+    /// Waiting for something to happen.
+    Waiting,
+    /// Over, and not cleaned up after yet.
+    Ended,
+}
+
+/// What the scheduler knows about a task.
+#[derive(Clone, Copy, Debug)]
+pub struct TaskInfo {
+    pub id: TaskId,
+    pub name: &'static str,
+    pub activity: Activity,
+    /// How long the task has had the CPU since it was created, in cycles of
+    /// the time-stamp counter.
+    pub cpu_time: u64,
+    /// The task that runs when no other can.
+    pub idle: bool,
+}
+
+/// All tasks as they are right now, by their slots, and the time-stamp
+/// counter of that moment. Two of these, taken some time apart, tell how
+/// the CPU was shared out in between.
+pub fn snapshot() -> ([Option<TaskInfo>; MAX_TASKS], u64) {
+    let scheduler = SCHEDULER.lock();
+    let now = cpu::rdtsc();
+    let mut tasks = [None; MAX_TASKS];
+    for (slot, task) in scheduler.tasks.iter().enumerate() {
+        let Some(task) = task.as_deref() else {
+            continue;
+        };
+        // The task on the CPU has run since the last switch as well.
+        let running = if slot == scheduler.current { now.wrapping_sub(scheduler.switched_at) } else { 0 };
+        tasks[slot] = Some(TaskInfo {
+            id: TaskId(slot),
+            name: task.name,
+            activity: match task.state {
+                State::Ready | State::Running => Activity::Running,
+                State::Blocked => Activity::Waiting,
+                State::Finished => Activity::Ended,
+            },
+            cpu_time: task.cpu_time.wrapping_add(running),
+            idle: Some(slot) == scheduler.idle,
+        });
+    }
+    (tasks, now)
+}
+
+/// Why a task could not be taken off the scheduler.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum KillError {
+    /// The kernel's own task, the idle task and the calling task stay.
+    Protected,
+    /// The task holds a lock, or is about to take one.
+    HoldsLock,
+}
+
+/// Takes a task off the scheduler for good, wherever it is in its work. It
+/// never runs again, and [`join`] frees its stack.
+///
+/// This is the last resort for a program that does not end when told to.
+/// There is no user mode and no memory of a task's own: what the task had
+/// allocated stays allocated, and what it was in the middle of stays as it
+/// is. A task that holds a lock is refused, since everybody who needs that
+/// lock would wait for it forever; the caller can try again a little later.
+/// A task is never in the middle of something that masks interrupts (a spin
+/// lock, the heap) while another one runs, so those are safe.
+pub fn kill(id: TaskId) -> Result<(), KillError> {
+    let mut scheduler = SCHEDULER.lock();
+    if id == TaskId::KERNEL || id.0 == scheduler.current || Some(id.0) == scheduler.idle {
+        return Err(KillError::Protected);
+    }
+    let Some(task) = scheduler.tasks.get_mut(id.0).and_then(|slot| slot.as_deref_mut()) else {
+        // No such task: nothing to end.
+        return Ok(());
+    };
+    if task.state == State::Finished {
+        return Ok(());
+    }
+    if MUTEXES_HELD[id.0].load(Ordering::Acquire) != 0 {
+        return Err(KillError::HoldsLock);
+    }
+    task.state = State::Finished;
+    task.wake_at = None;
+    Ok(())
 }
 
 /// Called by the timer interrupt: ends the waits whose time is up and asks

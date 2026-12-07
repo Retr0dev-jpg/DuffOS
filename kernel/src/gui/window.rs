@@ -111,12 +111,66 @@ impl Surface {
     pub fn take_dirty(&mut self) -> Rect {
         core::mem::take(&mut self.dirty)
     }
+
+    /// A small picture of the client area: `height` rows of `width` pixels.
+    /// Each of its pixels is the mean of up to sixteen of the pixels it
+    /// stands for. Empty if there is nothing to show, or no memory for it.
+    pub(super) fn shrunk(&self, width: usize, height: usize) -> Vec<u32> {
+        let mut picture = Vec::new();
+        if self.width == 0
+            || self.height == 0
+            || width == 0
+            || height == 0
+            || picture.try_reserve_exact(width * height).is_err()
+        {
+            return picture;
+        }
+        for y in 0..height {
+            let top = y * self.height / height;
+            let bottom = ((y + 1) * self.height / height).clamp(top + 1, self.height);
+            let step_y = (bottom - top).div_ceil(4);
+            for x in 0..width {
+                let left = x * self.width / width;
+                let right = ((x + 1) * self.width / width).clamp(left + 1, self.width);
+                let step_x = (right - left).div_ceil(4);
+                // The four bytes of a pixel, each on its own: that is right
+                // for every way of laying out a pixel in whole bytes.
+                let (mut sums, mut count) = ([0u32; 4], 0u32);
+                for row in (top..bottom).step_by(step_y) {
+                    let start = row * self.width;
+                    for pixel in self.pixels[start + left..start + right].iter().step_by(step_x) {
+                        for (byte, sum) in sums.iter_mut().enumerate() {
+                            *sum += (pixel >> (8 * byte)) & 0xFF;
+                        }
+                        count += 1;
+                    }
+                }
+                let mean = sums
+                    .iter()
+                    .enumerate()
+                    .fold(0, |pixel, (byte, sum)| pixel | ((sum / count) << (8 * byte)));
+                picture.push(mean);
+            }
+        }
+        picture
+    }
 }
 
 struct Inbox {
     events: VecDeque<WindowEvent>,
     /// The task that waits for the events.
     owner: Option<TaskId>,
+    /// The tick at which the program last took an event, or at which the
+    /// first of the queued events arrived, whichever is later: since then
+    /// the program has had something to do and has not come for it.
+    idle_since: u64,
+}
+
+impl Inbox {
+    /// The program has come for its events.
+    fn taken(&mut self) {
+        self.idle_since = time::ticks();
+    }
 }
 
 /// Nobody has asked the program to close its window.
@@ -198,6 +252,7 @@ impl Window {
                     // allocate while the lock masks interrupts.
                     events: VecDeque::with_capacity(MAX_EVENTS),
                     owner: None,
+                    idle_since: 0,
                 },
             ),
             unsaved: AtomicBool::new(false),
@@ -420,6 +475,9 @@ impl Window {
                     _ => return,
                 }
             }
+            if inbox.events.is_empty() {
+                inbox.idle_since = time::ticks();
+            }
             inbox.events.push_back(event);
             inbox.owner
         };
@@ -434,6 +492,7 @@ impl Window {
         loop {
             {
                 let mut inbox = self.inbox.lock();
+                inbox.taken();
                 if let Some(event) = inbox.events.pop_front() {
                     return event;
                 }
@@ -450,6 +509,7 @@ impl Window {
         loop {
             {
                 let mut inbox = self.inbox.lock();
+                inbox.taken();
                 if let Some(event) = inbox.events.pop_front() {
                     return Some(event);
                 }
@@ -477,7 +537,34 @@ impl Window {
 
     /// Takes the next event if one is queued already.
     pub fn poll_event(&self) -> Option<WindowEvent> {
-        self.inbox.lock().events.pop_front()
+        let mut inbox = self.inbox.lock();
+        inbox.taken();
+        inbox.events.pop_front()
+    }
+
+    /// How long the program has left events waiting, in milliseconds; zero
+    /// if nothing waits for it. A program that is busy looks at its events
+    /// now and then all the same; one that does not for seconds on end has
+    /// most likely stopped working.
+    pub fn unanswered_ms(&self) -> u64 {
+        let inbox = self.inbox.lock();
+        if inbox.events.is_empty() {
+            0
+        } else {
+            time::ticks().saturating_sub(inbox.idle_since) * time::MS_PER_TICK
+        }
+    }
+
+    /// Gives back the memory of the client area. For a window whose program
+    /// was ended by force and will never draw again.
+    pub fn release_surface(&self) {
+        // The program does not hold the lock: it would not have been ended
+        // if it did. Whoever else holds it gives it back in a moment.
+        let mut surface = self.surface.lock();
+        surface.pixels = Vec::new();
+        surface.width = 0;
+        surface.height = 0;
+        surface.dirty = Rect::default();
     }
 
     /// Looks through the queued events for a request to stop what the
@@ -488,6 +575,7 @@ impl Window {
     /// it next asks for an event.
     pub fn take_interrupt(&self) -> bool {
         let mut inbox = self.inbox.lock();
+        inbox.taken();
         let ctrl_c = inbox
             .events
             .iter()

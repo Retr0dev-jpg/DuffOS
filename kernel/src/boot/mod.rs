@@ -16,35 +16,34 @@
 use core::fmt;
 use core::ptr::NonNull;
 
+use duffos_kcore::display::{self, Choice, EdidError, Size};
+use duffos_kcore::settings;
 use uefi::boot::{self, AllocateType, OpenProtocolAttributes, OpenProtocolParams, SearchType};
 use uefi::runtime::ResetType;
-use uefi::{CStr16, Identify, Status, cstr16};
+use uefi::{CStr16, Handle, Identify, Status, cstr16};
 use uefi::mem::memory_map::{MemoryMap, MemoryMapOwned, MemoryType};
-use uefi::proto::console::gop::{GraphicsOutput, Mode, PixelFormat};
+use uefi::proto::console::gop::{EdidDiscovered, GraphicsOutput, Mode, PixelFormat};
+use uefi::proto::device_path::DevicePath;
 use uefi::proto::loaded_image::LoadedImage;
 use uefi::proto::media::file::{File, FileAttribute, FileMode, RegularFile};
 use uefi::proto::media::fs::SimpleFileSystem;
+use uefi::proto::unsafe_protocol;
 use uefi::table::cfg::ConfigTableEntry;
 
 use crate::arch::cpu;
+use crate::display::SizeList;
 use crate::drivers::framebuffer::{FramebufferInfo, PixelLayout};
 use crate::mm::memmap::PAGE_SIZE;
 use crate::util::{FixedString, Mib};
 
-/// Largest resolution the kernel selects on its own. Larger modes make the
-/// 8x16 font hard to read and software rendering needlessly slow.
+/// The largest size the kernel takes when neither the user nor the screen
+/// says which one to use.
 #[cfg(not(feature = "small-screen"))]
-const MAX_WIDTH: usize = 1280;
-#[cfg(not(feature = "small-screen"))]
-const MAX_HEIGHT: usize = 800;
-/// Test builds only: the smallest screen the desktop is meant for.
+const DEFAULT_LIMIT: Size = display::DEFAULT_LIMIT;
+/// Test builds only: the smallest screen the desktop is meant for, whatever
+/// the user chose and whatever the screen is.
 #[cfg(feature = "small-screen")]
-const MAX_WIDTH: usize = 640;
-#[cfg(feature = "small-screen")]
-const MAX_HEIGHT: usize = 480;
-/// Smallest resolution the desktop can work with.
-const MIN_WIDTH: usize = 640;
-const MIN_HEIGHT: usize = 480;
+const DEFAULT_LIMIT: Size = display::SMALLEST;
 
 /// Identification of the firmware that started the kernel.
 pub struct FirmwareInfo {
@@ -119,6 +118,26 @@ impl fmt::Display for GraphicsError {
     }
 }
 
+/// What the firmware says about the screen behind the graphics device.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ScreenInfo {
+    /// The size the screen names as its own.
+    Native(Size),
+    /// The firmware has the screen's EDID, but it is of no use.
+    Unusable(EdidError),
+    /// The firmware passes on no EDID.
+    Unknown,
+}
+
+impl ScreenInfo {
+    pub fn native(self) -> Option<Size> {
+        match self {
+            ScreenInfo::Native(size) => Some(size),
+            _ => None,
+        }
+    }
+}
+
 /// Result of [`init_graphics`].
 pub struct GraphicsReport {
     pub framebuffer: FramebufferInfo,
@@ -129,36 +148,92 @@ pub struct GraphicsReport {
     /// Set if switching to the preferred mode failed and the firmware's mode
     /// was kept.
     pub set_mode_failed: bool,
+    /// The sizes the desktop can have, of those the firmware offers.
+    pub sizes: SizeList,
+    pub screen: ScreenInfo,
+    /// The size the kernel asked for and why; `None` if nothing the
+    /// firmware offers can be used and its own mode was kept.
+    pub choice: Option<Choice>,
 }
 
 fn has_linear_framebuffer(format: PixelFormat) -> bool {
     !matches!(format, PixelFormat::BltOnly)
 }
 
-/// Picks the best mode: the largest one that fits [`MAX_WIDTH`] x
-/// [`MAX_HEIGHT`], or failing that the smallest usable one.
-fn choose_mode(gop: &GraphicsOutput) -> (Option<Mode>, usize) {
+/// The size of a mode, if the desktop can use the mode.
+fn usable_size(mode: &Mode) -> Option<Size> {
+    let info = mode.info();
+    let (width, height) = info.resolution();
+    let size = Size::new(u32::try_from(width).ok()?, u32::try_from(height).ok()?);
+    (has_linear_framebuffer(info.pixel_format()) && display::SMALLEST.fits_in(size)).then_some(size)
+}
+
+/// The sizes of the usable modes, and the number of all modes.
+fn offered_sizes(gop: &GraphicsOutput) -> (SizeList, usize) {
+    let mut sizes = SizeList::new();
     let mut count = 0;
-    let mut best_fitting: Option<(usize, Mode)> = None;
-    let mut smallest: Option<(usize, Mode)> = None;
     for mode in gop.modes() {
         count += 1;
-        let info = mode.info();
-        let (width, height) = info.resolution();
-        if !has_linear_framebuffer(info.pixel_format()) || width < MIN_WIDTH || height < MIN_HEIGHT
-        {
-            continue;
-        }
-        let area = width.saturating_mul(height);
-        if width <= MAX_WIDTH && height <= MAX_HEIGHT {
-            if best_fitting.as_ref().is_none_or(|(best, _)| area > *best) {
-                best_fitting = Some((area, mode));
-            }
-        } else if smallest.as_ref().is_none_or(|(least, _)| area < *least) {
-            smallest = Some((area, mode));
+        if let Some(size) = usable_size(&mode) {
+            sizes.insert(size);
         }
     }
-    (best_fitting.or(smallest).map(|(_, mode)| mode), count)
+    (sizes, count)
+}
+
+/// The EDID Active protocol: the description of the screen the firmware is
+/// using, which is the discovered one unless something overrides it. The
+/// `uefi` crate only knows the protocol for the discovered description; the
+/// two have the same layout.
+#[repr(C)]
+#[unsafe_protocol("bd8c1056-9f36-44ec-92a8-a6337f817986")]
+struct EdidActive {
+    size_of_edid: u32,
+    edid: *const u8,
+}
+
+/// Asks the firmware what the screen behind a graphics device says about
+/// itself.
+fn screen_info(handle: Handle) -> ScreenInfo {
+    let params = || OpenProtocolParams {
+        handle,
+        agent: boot::image_handle(),
+        controller: None,
+    };
+    let mut info = ScreenInfo::Unknown;
+    let mut read = |edid: &[u8]| match display::preferred_size(edid) {
+        Ok(size) => {
+            info = ScreenInfo::Native(size);
+            true
+        }
+        Err(error) => {
+            info = ScreenInfo::Unusable(error);
+            false
+        }
+    };
+    // SAFETY: GetProtocol leaves the device with its driver; the protocol
+    // is only read, and only within this function.
+    if let Ok(active) = unsafe { boot::open_protocol::<EdidActive>(params(), OpenProtocolAttributes::GetProtocol) }
+        && let Some(active) = active.get()
+        && !active.edid.is_null()
+        && active.size_of_edid > 0
+    {
+        // SAFETY: the firmware keeps `size_of_edid` bytes at `edid` for as
+        // long as the protocol is installed.
+        let edid = unsafe { core::slice::from_raw_parts(active.edid, active.size_of_edid as usize) };
+        if read(edid) {
+            return info;
+        }
+    }
+    // SAFETY: as above.
+    if let Ok(discovered) =
+        unsafe { boot::open_protocol::<EdidDiscovered>(params(), OpenProtocolAttributes::GetProtocol) }
+        && let Some(edid) = discovered.get().and_then(EdidDiscovered::edid)
+        && !edid.is_empty()
+    {
+        read(edid);
+    }
+    info
 }
 
 fn describe(gop: &mut GraphicsOutput) -> Option<FramebufferInfo> {
@@ -193,7 +268,8 @@ fn describe(gop: &mut GraphicsOutput) -> Option<FramebufferInfo> {
 }
 
 /// Finds a graphics device, selects a video mode and returns its framebuffer.
-pub fn init_graphics() -> Result<GraphicsReport, GraphicsError> {
+/// `chosen` is the size the user chose in Settings, if any.
+pub fn init_graphics(chosen: Option<Size>) -> Result<GraphicsReport, GraphicsError> {
     let handles = boot::locate_handle_buffer(SearchType::ByProtocol(&GraphicsOutput::GUID))
         .map_err(|_| GraphicsError::NoGraphicsOutput)?;
     let agent = boot::image_handle();
@@ -216,7 +292,13 @@ pub fn init_graphics() -> Result<GraphicsReport, GraphicsError> {
         };
 
         let before = gop.current_mode_info().resolution();
-        let (wanted, mode_count) = choose_mode(gop);
+        let (sizes, mode_count) = offered_sizes(gop);
+        let screen = screen_info(handle);
+        // A test build for the smallest screen takes that one, whatever
+        // the user chose and whatever the screen is.
+        let (chosen, native) = if cfg!(feature = "small-screen") { (None, None) } else { (chosen, screen.native()) };
+        let choice = display::choose(sizes.as_slice(), chosen, native, DEFAULT_LIMIT);
+        let wanted = choice.and_then(|choice| gop.modes().find(|mode| usable_size(mode) == Some(choice.size)));
         let mut set_mode_failed = false;
         if let Some(mode) = wanted
             && (mode.info().resolution() != before
@@ -233,10 +315,139 @@ pub fn init_graphics() -> Result<GraphicsReport, GraphicsError> {
                 mode_count,
                 mode_changed: (framebuffer.width, framebuffer.height) != before,
                 set_mode_failed,
+                sizes,
+                screen,
+                choice,
             });
         }
     }
     Err(GraphicsError::NoLinearFramebuffer)
+}
+
+/// The settings file as the firmware names it, on the DuffOS volume.
+const SETTINGS_PATH: &CStr16 = cstr16!("\\System\\settings.txt");
+/// More than the settings file ever holds.
+const SETTINGS_MAX_BYTES: usize = 2048;
+
+/// What became of the look for the screen size the user chose in Settings.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StoredScreen {
+    /// The settings name this size.
+    Size(Size),
+    /// The settings leave the choice to the system.
+    Automatic,
+    /// There is a DuffOS volume, but no settings file on it yet.
+    NoSettings,
+    /// The firmware shows no other volume on the disk the kernel was started
+    /// from: a live medium, or a disk laid out by something else.
+    NoVolume,
+    /// The settings file is there and cannot be read.
+    Unreadable(Status),
+}
+
+/// The bytes of a device path up to its last node, which is the one that
+/// tells the partitions of a disk apart.
+fn path_of_disk(path: &DevicePath) -> &[u8] {
+    let mut total = 0;
+    let mut last = 0;
+    for node in path.node_iter() {
+        last = usize::from(node.length());
+        total += last;
+    }
+    path.as_bytes().get(..total - last).unwrap_or(&[])
+}
+
+/// Reads the settings file from a volume into `buffer`. `Ok(None)` if the
+/// volume has no such file.
+fn read_settings_file(volume: Handle, buffer: &mut [u8]) -> Result<Option<usize>, Status> {
+    let params = OpenProtocolParams {
+        handle: volume,
+        agent: boot::image_handle(),
+        controller: None,
+    };
+    // SAFETY: GetProtocol leaves the volume with the firmware's own drivers,
+    // and the protocol is only used within this function.
+    let mut file_system =
+        unsafe { boot::open_protocol::<SimpleFileSystem>(params, OpenProtocolAttributes::GetProtocol) }
+            .map_err(|error| error.status())?;
+    let file_system = file_system.get_mut().ok_or(Status::UNSUPPORTED)?;
+    let mut root = file_system.open_volume().map_err(|error| error.status())?;
+    let handle = match root.open(SETTINGS_PATH, FileMode::Read, FileAttribute::empty()) {
+        Ok(handle) => handle,
+        Err(error) if error.status() == Status::NOT_FOUND => return Ok(None),
+        Err(error) => return Err(error.status()),
+    };
+    let mut file = handle.into_regular_file().ok_or(Status::UNSUPPORTED)?;
+    let mut length = 0;
+    while length < buffer.len() {
+        match file.read(&mut buffer[length..]) {
+            Ok(0) => break,
+            Ok(read) => length += read,
+            Err(error) => return Err(error.status()),
+        }
+    }
+    Ok(Some(length))
+}
+
+/// Looks up the screen size the user chose in Settings.
+///
+/// The size of the screen has to be asked for while boot services run, long
+/// before the kernel has a disk driver and a file system of its own. So the
+/// firmware reads the settings file: it shows every FAT volume it finds, and
+/// the DuffOS volume is the one that shares its disk with the volume the
+/// kernel was started from.
+pub fn stored_screen_size() -> StoredScreen {
+    let agent = boot::image_handle();
+    let get = |handle| OpenProtocolParams {
+        handle,
+        agent,
+        controller: None,
+    };
+    // SAFETY: GetProtocol on our own image handle and on the handles of
+    // volumes; the protocols are only read, and only within this function.
+    let boot_volume = unsafe { boot::open_protocol::<LoadedImage>(get(agent), OpenProtocolAttributes::GetProtocol) }
+        .ok()
+        .and_then(|image| image.get().and_then(LoadedImage::device));
+    let Some(boot_volume) = boot_volume else {
+        return StoredScreen::NoVolume;
+    };
+    // SAFETY: as above.
+    let Ok(boot_path) = (unsafe { boot::open_protocol::<DevicePath>(get(boot_volume), OpenProtocolAttributes::GetProtocol) })
+    else {
+        return StoredScreen::NoVolume;
+    };
+    let Some(boot_disk) = boot_path.get().map(path_of_disk).filter(|disk| !disk.is_empty()) else {
+        return StoredScreen::NoVolume;
+    };
+    let Ok(volumes) = boot::locate_handle_buffer(SearchType::ByProtocol(&SimpleFileSystem::GUID)) else {
+        return StoredScreen::NoVolume;
+    };
+
+    let mut outcome = StoredScreen::NoVolume;
+    for &volume in volumes.iter().filter(|&&volume| volume != boot_volume) {
+        // SAFETY: as above.
+        let Ok(path) = (unsafe { boot::open_protocol::<DevicePath>(get(volume), OpenProtocolAttributes::GetProtocol) })
+        else {
+            continue;
+        };
+        if path.get().map(path_of_disk) != Some(boot_disk) {
+            continue;
+        }
+        let mut buffer = [0u8; SETTINGS_MAX_BYTES];
+        match read_settings_file(volume, &mut buffer) {
+            Ok(Some(length)) => {
+                // A file that is not text says nothing, like an empty one.
+                let text = core::str::from_utf8(&buffer[..length]).unwrap_or("");
+                return match settings::parse(text).settings.screen {
+                    Some(size) => StoredScreen::Size(size),
+                    None => StoredScreen::Automatic,
+                };
+            }
+            Ok(None) => outcome = StoredScreen::NoSettings,
+            Err(status) => outcome = StoredScreen::Unreadable(status),
+        }
+    }
+    outcome
 }
 
 /// Where a live medium keeps its disk image, on the volume the firmware

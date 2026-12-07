@@ -53,6 +53,10 @@
 //!                               starts in the middle of the screen, which is
 //!                               1280x800 pixels (640x480 with the kernel feature
 //!                               small-screen)
+//! screen <width> <height>       say that the system has started with a screen of
+//!                               this size, as it does after another size was
+//!                               chosen in Settings: the pointer is in the middle
+//!                               of that screen then
 //! mouse-down | mouse-up | mouse-click      the left button
 //! mouse-double-click            two clicks of the left button in a row
 //! mouse-right-click             a click of the right button
@@ -434,6 +438,14 @@ impl Runner<'_> {
             "mouse-to" => {
                 let (x, y): (i32, i32) = (arg(0)?.parse()?, arg(1)?.parse()?);
                 self.move_pointer_to(x, y)?;
+            }
+            "screen" => {
+                let (width, height): (i32, i32) = (arg(0)?.parse()?, arg(1)?.parse()?);
+                if width < 1 || height < 1 {
+                    return Err(format!("{width}x{height} is not the size of a screen").into());
+                }
+                self.screen = (width, height);
+                self.pointer = (width / 2, height / 2);
             }
             "mouse-drag-to" => {
                 let (x, y): (i32, i32) = (arg(0)?.parse()?, arg(1)?.parse()?);

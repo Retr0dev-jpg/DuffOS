@@ -1,0 +1,100 @@
+# Phase 3: the size of the screen follows what /System/settings.txt says.
+# Written by hand here: a large size, a small one, a size the firmware does
+# not offer, and a line that says nothing. Each time the desktop lays itself
+# out for the screen it gets, and the pointer reaches its corners.
+option features test-mirror
+wait-serial "shell? /> " 120
+wait-log "Started desktop (1280x800, 2 windows)" 20
+line "mkdir /System"
+wait-serial "shell? /> " 20
+line "echo screen size = 1920x1080 > /System/settings.txt"
+wait-serial "shell? /> " 20
+line "reboot"
+wait-serial "Restarting: writing" 60
+
+# 1920x1080.
+wait-serial "is starting" 60
+wait-serial "[  OK  ] Read the screen size chosen in Settings (1920x1080, from /System/settings.txt)" 60
+wait-serial "[  OK  ] Configured GOP framebuffer (1920x1080" 60
+wait-serial "[ INFO ] Screen size 1920x1080: chosen in Settings (the firmware passes on no EDID of the screen)" 60
+wait-serial "[  OK  ] Started settings service (/System/settings.txt, 1 value)" 60
+wait-serial "shell? /> " 120
+wait-serial "[  OK  ] Started desktop (1920x1080, 2 windows)" 20
+screen 1920 1080
+sleep 1000
+shot p3-screen-1920
+mouse-to 1856 60
+mouse-click
+wait-serial "desktop| press Left at 1856 60: Shortcut(Computer)" 10
+mouse-to 45 1059
+mouse-click
+wait-serial "desktop| menu at 8 806: Notepad | File Explorer | Command Prompt | Settings | Task Manager | Restart | Shut down" 10
+sleep 300
+shot p3-screen-1920-menu
+key esc
+wait-serial "desktop| menu closed" 10
+line "echo screen size = 800x600 > /System/settings.txt"
+wait-serial "shell? /> " 20
+line "reboot"
+wait-serial "Restarting: writing" 60
+
+# 800x600.
+wait-serial "is starting" 60
+wait-serial "[  OK  ] Read the screen size chosen in Settings (800x600, from /System/settings.txt)" 60
+wait-serial "[  OK  ] Configured GOP framebuffer (800x600" 60
+wait-serial "shell? /> " 120
+wait-serial "[  OK  ] Started desktop (800x600, 2 windows)" 20
+screen 800 600
+sleep 1000
+shot p3-screen-800
+mouse-to 45 579
+mouse-click
+wait-serial "desktop| menu at 8 326: Notepad | File Explorer | Command Prompt | Settings | Task Manager | Restart | Shut down" 10
+sleep 300
+shot p3-screen-800-menu
+key esc
+wait-serial "desktop| menu closed" 10
+line "echo screen size = 1601x900 > /System/settings.txt"
+wait-serial "shell? /> " 20
+line "reboot"
+wait-serial "Restarting: writing" 60
+
+# A size the firmware does not offer: the system says so and chooses.
+wait-serial "is starting" 60
+wait-serial "[  OK  ] Read the screen size chosen in Settings (1601x900, from /System/settings.txt)" 60
+wait-serial "[  OK  ] Configured GOP framebuffer (1280x800" 60
+wait-serial "[ WARN ] Screen size — 1601x900 was chosen in Settings, but the firmware does not offer it" 60
+wait-serial "[ INFO ] Screen size 1280x800: the largest size offered up to 1280x800 (the firmware passes on no EDID of the screen)" 60
+wait-serial "shell? /> " 120
+wait-serial "[  OK  ] Started desktop (1280x800, 2 windows)" 20
+screen 1280 800
+key ctrl-esc
+key down
+key down
+key down
+key down
+key ret
+wait-serial "Started settings (window 3)" 10
+wait-serial "settings| Display: screen size 1601x900, now 1280x800, after a restart 1280x800, on row automatic of 31, keyboard on Pages" 10
+sleep 500
+shot p3-screen-not-offered
+key alt-tab
+wait-serial "desktop| focus 2" 10
+line "echo screen size = huge > /System/settings.txt"
+wait-serial "shell? /> " 20
+line "reboot"
+wait-serial "Restarting: writing" 60
+
+# A line that says nothing: the size is up to the system.
+wait-serial "is starting" 60
+wait-serial "[ INFO ] The settings leave the size of the screen to the system" 60
+wait-serial "[  OK  ] Configured GOP framebuffer (1280x800" 60
+wait-serial "[  OK  ] Started settings service (/System/settings.txt, 0 values; 1 line that says nothing was passed over)" 60
+wait-serial "shell? /> " 120
+wait-serial "[  OK  ] Started desktop (1280x800, 2 windows)" 20
+line "shutdown"
+wait-exit 90
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+reject-serial "not unmounted cleanly"
+host-file "/System/settings.txt" "screen size = huge"
