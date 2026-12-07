@@ -288,17 +288,15 @@ checks below, with the scenario that runs it.
 
 ## Waiting for the user
 
-* **The CI.** The workflows on GitHub cannot build the programs until it
-  is decided where `DuffOS Apps` lives there, and every image now needs
-  them. They also need the second Rust target: `ci.yml` installs the
-  toolchain with `--target x86_64-unknown-uefi` in two places, and
-  `x86_64-unknown-none` has to be named beside it. Every check named below
-  was run on this machine only; the workflows were not changed and would
-  fail as they are, and a change to them stays unproven until the phase is
-  pushed.
-* **Commits.** Nothing of phase 4 is committed, in either folder, and no
-  tag was made: `Cargo.toml` says 0.4.0, and `v0.4.0` is the user's to
-  set once the CI can build it.
+* **The tag.** `Cargo.toml` says 0.4.0 and no tag was made. `v0.4.0` is
+  the user's to set, in both repositories, the programs first: see "After
+  phase 4" below.
+
+Answered on 7 December 2026, in the evening, and done the same evening
+(see "After phase 4: the programs' repository and the CI"): **"commit e
+push"**, and, to the question where the programs live on GitHub, **"repo
+separato pubblico chiamato DuffOS Apps"**. What the sections below say of
+commits and of the CI is as it was when they were written.
 
 Answered on 7 December 2026: **the Rust target `x86_64-unknown-none`** may
 be installed (the user's "Sì, installalo"). It is installed on this machine
@@ -1178,6 +1176,123 @@ Run on 7 December 2026, on this machine only.
   fills up while a package is installed; the CI, which cannot build this
   version as it is; real hardware.
 
+## After phase 4: the programs' repository and the CI
+
+Done on 7 December 2026, after the user's "commit e push" and "repo
+separato pubblico chiamato DuffOS Apps".
+
+* Phase 4 was committed and pushed as it stood (`f6247e1`). The CI run of
+  that push failed in three minutes, as it had to: no programs to build.
+  One line of `PLAN.md` was changed first, the whole path of the folder
+  of the programs on this machine, because the repository is public.
+* The folder `DuffOS Apps` became a git repository and was pushed to
+  GitHub as `Retr0dev-jpg/DuffOS-Apps`, public. GitHub takes no blank in
+  a name; the folder keeps its blank, because the build tool looks for
+  `../DuffOS Apps` and the programs for `../DuffOS`. It got the
+  `.gitattributes` of this repository: `clock/files/readme.txt` goes into
+  a package byte for byte, and its length is in what scenarios wait for.
+* **Which commit of the programs belongs to a commit of the system is
+  said by names, not by a number kept in a file.** A tag is built with
+  the tag of the same name there, and not at all without one; a branch
+  with the branch of the same name, or with `main`
+  (`scripts/fetch-apps.sh`, which both jobs of the CI run first). A
+  number in a file would have to be raised with every change of a
+  program, by hand, and a forgotten one tests old programs without
+  saying so. The price: a release needs the tag in both repositories,
+  the programs first.
+* **Found while reading what the CI would build: a program carried the
+  place of the sources.** The compiler writes into a program the path of
+  every file a message of it can name, and for the files of the system
+  that was the whole path on this machine, with the name of the user:
+  seven such paths in Clock, thirteen in Notepad. So the size of every
+  program changed with the length of a folder's name, and three
+  scenarios wait for numbers that come from the size of Clock ("takes
+  104 KB", "1 file, 72 KB"). In the folder the CI's Windows machine
+  works in, each of those paths is 25 letters shorter, which would have
+  left Clock 1.1.0 within a few bytes of the line between 71 and 72 KB.
+  Phase 4 could not see this: it ran in one folder.
+* Both build tools now have the compiler write `duffos` for the folder
+  of the system (`duffos_pack::host::hide_the_place`: one argument,
+  `--config target.x86_64-unknown-none.rustflags=[...]`, which Cargo adds
+  to the options in the programs' own configuration), and print a note
+  if a built program names the folder after all (`carries_the_place`).
+  That the two tools give the same argument shows in the build: the
+  system's tool finds the programs built by the other and builds none
+  again.
+* **What is left of the place, and cannot be taken out from here**: Cargo
+  gives every crate a sum that goes into the names of its functions, and
+  for a crate outside the workspace (the SDK and the crates of the
+  system, seen from the programs) that sum is over the whole path. The
+  names stay in a program on purpose, for looking up the address a fault
+  names. Tried: the two folders copied to another place and Clock and
+  Notepad built there, with the same argument. Notepad had the same size
+  and other names; Clock was 8 bytes smaller, because one sum had ten
+  letters there and eleven here. All sums in the four programs looked at
+  here have eleven letters, the most there are, so a program built
+  elsewhere is as large as here or a few bytes smaller, and the two
+  numbers the scenarios wait for move only if a Clock grows by more than
+  72 bytes or shrinks by more than 400. The CI's machines agree.
+  Notepad came out as 237 KiB there where it is 238 here (242680 bytes
+  on the Linux machine, 242696 here, which is 8 above the line); the
+  File Explorer as 395 KiB on the Windows machine and as 396 on the
+  Linux machine and here (404504 bytes in both); the Clock of the first
+  package with the same 71600 bytes on the Windows machine as here; and
+  no program named its folder.
+* The programs are a little smaller without the paths (in bytes: hello
+  74168, faults 107296, peek 60936, notepad 242696, prompt 185296,
+  explorer 404504, settings 267544, taskmgr 170568, installer 323368,
+  clock 71600, clock-seconds 72632). The Installer asks for 103 KB for
+  Clock 1.0.0 where it asked for 104, Settings shows 71 KB for Clock
+  1.1.0 where it showed 72; the three scenarios (`p4-install`,
+  `p4-install-refused`, `p4-install-cut-2`) and three pictures of the
+  README (`installer.png`, `clock.png`, `settings-apps.png`) say so. No
+  other number of the volume moved: 82.6 and 37.3 MiB free, 25 and 28
+  files, the sector 96000. `shutdown-log.png` was taken again as well:
+  the File Explorer starts with 376 KiB where the picture showed 380,
+  and gives 928 KiB back where it showed 932. The line of a started
+  Notepad that the README quotes says 232 KiB now, as the logs do; its
+  224 was from an earlier milestone.
+* `scripts/check-images.sh` compared the root file system of an image
+  with `rootfs/` alone and would have failed on every image since the
+  programs left the kernel. It now expects what is in `rootfs/` and
+  every program at the place `programs.txt` names, byte for byte as
+  Cargo and the build tool left it. It cannot be run on this machine
+  (it needs Linux and root); the part that gathers what is expected was
+  run here by hand and listed 23 files in 11 folders.
+* The CI: Rust with both targets; the Linux job also lints the SDK for
+  the programs' target with and without `gui`, the programs, and their
+  tool; both jobs run the tests of the programs' folder. The workflow
+  was tried on a branch `ci-check` in both repositories before `main`
+  got it: run 47901029310 passed in both jobs. On Linux the programs and
+  the kernel were built for the first time, and all of the job ran: the
+  lints, the tests, eight scenarios, `fsck.vfat` after those that write,
+  the release files, and `check-images.sh`, which found 23 files in 11
+  folders the same as `rootfs/` with the programs, on the disk image and
+  in the live image of the ISO image; the QEMU package and the ISO image
+  started. On Windows seven scenarios ran (`m4-shell`, `m8-iso-boot`,
+  `p4-file-kinds`, `p4-install`, `p4-install-cut`, `p4-install-cut-2`,
+  `p4-install-refused`), so the 103 KB and the 71 KB held in another
+  folder. A first start of the same workflow (run 47899988884) never
+  ran: GitHub showed it as queued, with no job, for a quarter of an hour
+  and would not cancel it, and the workflow was started a second time.
+* `scripts/fetch-apps.sh` was run by hand as well, in a folder made for
+  it, for the ways the CI does not take: a tag the programs do not carry
+  (it stops and says why), a branch they do not have (their `main` is
+  taken), a folder of the programs that is there already (left as it
+  is). Fetching a tag that exists has not been tried: there is none yet,
+  and so the release workflow has not run since the programs left the
+  kernel.
+* All scenarios on this machine with the programs as they are built
+  now: **104 passed, 0 failed, 0 skipped, in 32 min 49 s.**
+  Host tests: 435 here (one new, of the argument that hides the place),
+  5 in the programs' folder. Clippy as in the CI: clean.
+* The CI for `main`: run 47904851051, for commit `bd41ed7` with the
+  programs at `acef4e5`, passed in both jobs. Linux in 6 minutes: 435
+  and 5 host tests, eight scenarios, `check-images.sh` with the same 23
+  files in both images. Windows in 36 minutes: **104 passed, 0 failed, 0
+  skipped.** After it only documents and pictures were changed, and
+  committed with `[skip ci]`.
+
 ## Things found on the way (phase 4)
 
 * The scenario runner types `\n` in a quoted text as a line break, and a
@@ -1313,6 +1428,6 @@ Run on 7 December 2026, on this machine only.
   * packages are not signed, and there are no permissions finer than "a
     program of the system or not": an installed program may read every
     file and change everything outside `/System` and `/Apps`.
-* **The user's to decide**: where `DuffOS Apps` lives on GitHub, and with
-  that the change to the workflows; every commit, in either folder; the
-  tag `v0.4.0`.
+* **The user's to decide**: the tag `v0.4.0` (in both repositories, the
+  programs first), and every further commit. Where the programs live on
+  GitHub was decided on 7 December 2026; see "After phase 4".

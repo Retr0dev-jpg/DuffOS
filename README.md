@@ -73,10 +73,19 @@ You need:
   `rust-toolchain.toml` selects the stable toolchain and adds the two
   targets by itself: `x86_64-unknown-uefi` for the kernel and
   `x86_64-unknown-none` for the programs.
-* The programs: the folder `DuffOS Apps`, next to the folder of this
-  repository (see [The programs](#the-programs)). Every image holds them,
-  so nothing that makes an image works without it. `--apps <folder>` or
-  the variable `DUFFOS_APPS` names another place.
+* The programs: the repository
+  [DuffOS-Apps](https://github.com/Retr0dev-jpg/DuffOS-Apps), fetched into
+  a folder called `DuffOS Apps` next to the folder of this repository,
+  which has to be called `DuffOS` (see [The programs](#the-programs)):
+
+  ```
+  git clone https://github.com/Retr0dev-jpg/DuffOS.git
+  git clone https://github.com/Retr0dev-jpg/DuffOS-Apps.git "DuffOS Apps"
+  ```
+
+  Every image holds the programs, so nothing that makes an image works
+  without them. `--apps <folder>` or the variable `DUFFOS_APPS` names
+  another place.
 * QEMU (`qemu-system-x86_64`) with its UEFI firmware (OVMF). The Windows
   installer of QEMU brings the firmware along; on Linux it usually is the
   package `ovmf` or `edk2-ovmf`. Everything here was run with QEMU 11.1.
@@ -84,10 +93,10 @@ You need:
   uses virtual hardware version 14, which Workstation 14 and everything
   newer opens; it was run with VMware Workstation 26.0.1.
 
-All of this was done on Windows 11. Up to 0.3.0 the CI built and booted
-DuffOS on Linux as well (Ubuntu 24.04 with the QEMU and the OVMF of the
+All of this was done on Windows 11. The CI builds and boots DuffOS on
+Linux as well (Ubuntu 24.04 with the QEMU and the OVMF of the
 distribution; see [Releases and CI](#releases-and-ci)), where the `.sh`
-scripts belong; 0.4.0 has run on Windows only. macOS has not been tried:
+scripts belong. macOS has not been tried:
 the build tool looks for QEMU and its firmware where Homebrew keeps them,
 and that is all that can be said.
 
@@ -456,35 +465,39 @@ tool needs no code for an archive format.
 
 ### What the CI does
 
-**The workflows do not build 0.4.0 yet.** Every image now holds the
-programs, which are built from the folder `DuffOS Apps`; that folder is
-not part of this repository, and the workflows know nothing of it. They
-also install the Rust toolchain with the UEFI target alone (`--target
-x86_64-unknown-uefi`, in two places of `ci.yml`), and the programs need
-`x86_64-unknown-none` beside it. Where the programs live on GitHub is
-still to be decided; until then what follows describes the workflows as
-they ran for 0.3.0, and nothing of 0.4.0 has run anywhere but on the
-machine it was written on.
+Every image holds the programs, and they are in a repository of their
+own. Both jobs fetch it first, into the folder next to this one
+(`scripts/fetch-apps.sh`): a tag is built with the tag of the same name
+there, and not at all without one, so that a release is not made of
+whatever the programs happen to be that day; a branch is built with the
+branch of the same name, or with `main` where the programs have none.
+A release has not been made this way yet: there is no tag of 0.4.0, and
+the release workflow has not run since the programs left the kernel.
 
 `.github/workflows/ci.yml` runs on every push to `main` and on every pull
 request, in two jobs:
 
-* **Linux** (Ubuntu 24.04). Builds the kernel. Runs Clippy over everything,
-  the kernel with and without its test features, with warnings counting as
-  errors. Runs `cargo test`. Boots the disk image and the ISO image in the
-  QEMU of the distribution (four of the scenarios). Runs four more
-  scenarios that write to the disk, and has `fsck.vfat` and Linux check
-  the volume each time DuffOS has shut down. Builds the release files, has
-  Linux and `fsck.vfat` check the images (`scripts/check-images.sh`),
-  starts the QEMU package with its own `run.sh` and the ISO image as the
-  CD of a machine with 128 MiB of memory, packs everything and keeps it
-  with the run.
-* **Windows**. Runs `cargo test` and all scenarios of `cargo xtask test` in
-  QEMU 11.1 for Windows, the build the scenarios were written against;
-  some of them depend on its firmware, on how much memory it keeps for
-  itself for example. The installer is checked against a fixed SHA-256
-  before it is run. A scenario that asks for the Windows hypervisor is
-  skipped where QEMU cannot use it, and the output says why.
+* **Linux** (Ubuntu 24.04). Builds the programs and the kernel. Runs
+  Clippy with warnings counting as errors: over everything in this
+  repository, the kernel with and without its test features, the SDK as
+  programs use it, with and without windows, and over the programs and
+  their tool. Runs `cargo test` here and in the folder of the programs.
+  Boots the disk image and the ISO image in the QEMU of the distribution
+  (four of the scenarios). Runs four more scenarios that write to the
+  disk, and has `fsck.vfat` and Linux check the volume each time DuffOS
+  has shut down. Builds the release files and has Linux and `fsck.vfat`
+  check the images (`scripts/check-images.sh`): a root file system has to
+  hold what is in `rootfs/` and every program where the list of the
+  programs puts it, byte for byte as it was built. Starts the QEMU
+  package with its own `run.sh` and the ISO image as the CD of a machine
+  with 128 MiB of memory, packs everything and keeps it with the run.
+* **Windows**. Runs `cargo test`, here and in the folder of the programs,
+  and all scenarios of `cargo xtask test` in QEMU 11.1 for Windows, the
+  build the scenarios were written against; some of them depend on its
+  firmware, on how much memory it keeps for itself for example. The
+  installer is checked against a fixed SHA-256 before it is run. A
+  scenario that asks for the Windows hypervisor is skipped where QEMU
+  cannot use it, and the output says why.
 
 Both jobs keep the serial logs and the screenshots of their scenarios with
 the run. The Rust version is fixed in the workflow, to the one all of this
@@ -496,7 +509,15 @@ nobody changed.
 1. Set the version in `Cargo.toml` (`[workspace.package]`). The kernel, its
    log and the names of the release files take it from there.
 2. Commit, push, and wait for the CI.
-3. Tag that commit with the version and push the tag:
+3. Tag the commit of the programs that this one was tested with, in their
+   repository, and push that tag first: the release is built with the tag
+   of the same name there and stops without it.
+
+   ```
+   git -C "../DuffOS Apps" tag v0.4.0
+   git -C "../DuffOS Apps" push origin v0.4.0
+   ```
+4. Tag the commit here with the version and push the tag:
 
    ```
    git tag v0.4.0
@@ -1010,10 +1031,16 @@ crates.
 No program is part of the kernel. Notepad, the File Explorer, the Command
 Prompt, Settings, the Task Manager and the Installer are files in
 `/System/Apps` on the volume, and their sources are not in this
-repository: they are a Cargo workspace of their own in the folder
-`DuffOS Apps`, which is expected next to the folder of this repository
-(`--apps <folder>` or the variable `DUFFOS_APPS` names another place).
-Its README says how a program is written, built and packed.
+repository: they are a Cargo workspace of their own, the repository
+[DuffOS-Apps](https://github.com/Retr0dev-jpg/DuffOS-Apps), which is
+expected in a folder called `DuffOS Apps` next to the folder of this
+repository (`--apps <folder>` or the variable `DUFFOS_APPS` names another
+place). Its README says how a program is written, built and packed.
+
+The two repositories belong together commit by commit, and names say
+which commits: a version carries the same tag in both, and a branch of
+this one is built with the branch of the same name there, or with `main`
+where there is none.
 
 What both sides share is here: the contract of the system calls
 (`crates/abi`), the reader of the executable format (`crates/exe`), the
@@ -1031,6 +1058,18 @@ checks the loader of the kernel makes, and puts it where the file
 `faults.app`), and the two packages of Clock beside them. The build stops
 if the note of a program of the system says something else than the
 list the kernel has of them (`duffos_registry::programs::SYSTEM`).
+
+A program does not carry the place of the sources on the machine that
+built it. The compiler would write the whole path of every file of the
+system that a message of a program can name, with the name of the user
+and of every folder above; both build tools have it write `duffos` for
+the folder of the system instead, and say so if a program names the
+folder after all. Without this the size of every program changed with
+the length of that path, and scenarios wait for sizes. What is left is a
+sum over the place in the names of the functions: the same sources built
+in another folder give programs that differ in those names and, now and
+then, by a few bytes in size (8 of 72632 in the one case that was
+tried).
 
 The kernel carries a copy of one program, the Command Prompt, inside its
 own file (181 KiB). It is started when the file on the volume cannot be
@@ -1063,7 +1102,7 @@ instruction, so that what is typed at once is kept for it. Two lines go
 to the log, one of user space and one of the program manager:
 
 ```
-[  OK  ] Started Notepad (program 9, /System/Apps/notepad.app, a program of the system; 224 KiB in 4 parts and a stack of 256 KiB)
+[  OK  ] Started Notepad (program 9, /System/Apps/notepad.app, a program of the system; 232 KiB in 4 parts and a stack of 256 KiB)
 [  OK  ] Started notepad (window 3, opening /Home/Documents/Welcome.txt)
 ```
 
@@ -2115,7 +2154,7 @@ How far each part could be run:
 See [TESTING.md](TESTING.md) for the test layers and the manual checklist.
 In short:
 
-* `cargo test`: 434 tests of the hardware-independent crates, of the SDK
+* `cargo test`: 435 tests of the hardware-independent crates, of the SDK
   and of the build tool on the build machine (and 5 of the tool in
   `DuffOS Apps`), among them the FAT32 driver against an
   independent implementation, with power loss and disk failures at every
@@ -2161,11 +2200,11 @@ In short:
   of an installation, after which the next start leaves nothing of it.
 * `scripts/check-images.sh`: Linux reads the disk image and the ISO image
   with its own partition table, ISO 9660 and FAT code and compares what it
-  finds with what was put in, and `fsck.vfat` checks every FAT file
-  system: those the build tool made, and the one on the disk after DuffOS
-  has written to it.
-* Up to 0.3.0 the CI ran all of this on every push. **For 0.4.0 it has
-  not run**: see [Releases and CI](#releases-and-ci).
+  finds with what was put in (the files of `rootfs/` and every program as
+  it was built), and `fsck.vfat` checks every FAT file system: those the
+  build tool made, and the one on the disk after DuffOS has written to it.
+* The CI runs all of this on every push; see
+  [Releases and CI](#releases-and-ci).
 
 Verified in VMware Workstation 26 with this desktop, by keyboard: the boot
 with its full log on the serial port and the desktop at 1280x800; the Menu
@@ -2289,8 +2328,12 @@ Not tested at all: a physical machine. See [Real hardware](#real-hardware).
   file.
 * **Registry**: text, numbers, yes or no, and lists; no other kinds of
   values. The file of a branch is at most 256 KiB.
-* **The CI has not run for 0.4.0**, and its workflows cannot build it as
-  they are; see [Releases and CI](#releases-and-ci).
+* **Two repositories, held together by names.** The system and its
+  programs are built from two repositories, and nothing but the name of a
+  tag or of a branch says which commits belong together. A change that
+  needs both (a new system call and the program that uses it) has to be
+  pushed to both, the programs first, or the CI builds a pair that never
+  existed on any machine.
 * **Desktop**: twelve windows at most. There is one font in one size.
   Of the look, the colour of the desktop can be changed and nothing else:
   no wallpapers and no themes, by design. The icons on the desktop are

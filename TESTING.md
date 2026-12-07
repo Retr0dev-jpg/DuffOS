@@ -1,10 +1,8 @@
 # Testing DuffOS
 
 There are two layers of automated tests, a check of the built images by
-another system, and one short manual checklist. Up to 0.3.0 the CI ran
-everything but the checklist on every push; 0.4.0, which moved the
-programs out of the kernel and into a folder of their own, has been
-tested on the machine it was written on and nowhere else (section 4).
+another system, and one short manual checklist. The CI runs everything
+but the checklist on every push (section 4).
 
 ## 1. Host tests
 
@@ -15,7 +13,7 @@ tested on the build machine:
 cargo test
 ```
 
-434 tests. The programs themselves have nothing the build machine could
+435 tests. The programs themselves have nothing the build machine could
 run; the tool of their folder has 5 tests of its own (`cargo test` in
 `DuffOS Apps`).
 
@@ -30,7 +28,7 @@ run; the tool of their folder has 5 tests of its own (`cargo test` in
 | `duffos-exe` | a well-formed executable; every way a header or a part can be wrong (parts that overlap, lie outside the memory of a program, are writable and executable at once); a file cut at every length; the note that makes a file a DuffOS program, laid out the way the loader reads it, and read by parts without loading the file |
 | `duffos-gfx` | what a window and its program tell each other: every event to the six numbers that cross the border and back, the items of a menu to bytes and back, and what is cut short or stands for nothing refused; the pictures: every one has a name and shows something at every size; a drawing read from its description, and one that is none refused with the place of the trouble; the grid of characters of a window |
 | `duffos-registry` | keys brought into one form; values of every kind written and read back; the text of a branch read and written back, with lines that say nothing counted and passed over, damaged texts, and a text that says whether it was written to its end; who may write where; changes counted for those who wait; the search the firmware uses, with the text coming in pieces and cut at every place; the settings of the system read from their keys; the programs of the system and the ones a key adds; the kinds of files, with and without what the registry says about them |
-| `duffos-pack` | SHA-256 against the published examples and in pieces of every length; a package built and read back; every way a package can be wrong (a sum, a name that leads out of the folder, a head that is cut, a description that disagrees with the program); installing, updating, uninstalling and undoing on a volume and a registry in memory, with the installation cut off after every single step and the undoing cut off as well; the room a package needs; packing a program from its file and its folder `files` |
+| `duffos-pack` | SHA-256 against the published examples and in pieces of every length; a package built and read back; every way a package can be wrong (a sum, a name that leads out of the folder, a head that is cut, a description that disagrees with the program); installing, updating, uninstalling and undoing on a volume and a registry in memory, with the installation cut off after every single step and the undoing cut off as well; the room a package needs; packing a program from its file and its folder `files`; the option that has the compiler leave the place of the sources out of a program |
 | `duffos-sdk` | the parts of the SDK that are not system calls: the arguments of a program taken apart, a listing of the registry and of a folder read from the bytes the kernel hands over, the note `program!` builds |
 | `xtask` | where each program goes on the volume, the note of a program of the system held against the system's list, a package made for a path that ends with `.duff`; the scenario parser, the disk image layout, the correction of the folders `fatfs` writes, every structure of the ISO image that a firmware or another system reads, the texts of the release packages |
 
@@ -175,21 +173,27 @@ build tool now corrects that (see "Dependencies" in the README).
 
 ## 4. The CI
 
-**The CI has not run for 0.4.0, and cannot as it is.** Every image now
-holds the programs, which are built from the folder `DuffOS Apps` next
-to the repository; the workflows know nothing of that folder, and it is
-not decided yet where it lives on GitHub. They also install the Rust
-toolchain with the UEFI target alone (`--target x86_64-unknown-uefi`, in
-two places of `ci.yml`), and the programs need `x86_64-unknown-none`
-beside it. Both changes are small, and neither can be tried before the
-phase is pushed. Until then this section describes what ran for 0.3.0:
+Every image holds the programs, which are in a repository of their own
+(`Retr0dev-jpg/DuffOS-Apps`). Both jobs fetch it first, into the folder
+next to this one (`scripts/fetch-apps.sh`): a tag is built with the tag
+of the same name there and fails without one, a branch with the branch
+of the same name or with `main`. Rust is installed with both targets,
+`x86_64-unknown-uefi` for the kernel and `x86_64-unknown-none` for the
+programs.
+
+The first runs with the programs were on 7 December 2026: one on a
+branch made for trying the workflow, in both repositories, with seven
+scenarios on Windows, and the one for `main` (commit `bd41ed7`), with
+all 104 scenarios on Windows in 36 minutes and the Linux job in 6. Both
+jobs passed in both runs. The release workflow has not run since the
+programs left the kernel (section 7).
 
 `.github/workflows/ci.yml` runs on every push and pull request:
 
 | Job | What it runs |
 |-----|--------------|
-| Linux (Ubuntu 24.04, QEMU and OVMF of the distribution) | the kernel build; Clippy over all crates, the kernel with and without its test features, warnings as errors; `cargo test`; the scenarios `m4-reboot`, `m6-shutdown`, `m8-iso-boot` and `m8-iso-usb-stick`; `scripts/check-images.sh written` after `m4-shell`, after `m7-disk-full`, and after `m4-power-loss-1` and `-2`; `cargo xtask dist`; `scripts/check-images.sh`; the `run.sh` of the QEMU package, and the ISO image of the release as the CD of a machine with 128 MiB of memory, each until the desktop is reported on the serial port |
-| Windows (QEMU 11.1) | `cargo test`; all scenarios |
+| Linux (Ubuntu 24.04, QEMU and OVMF of the distribution) | the build of the programs and of the kernel; Clippy over all crates, the kernel with and without its test features, the SDK for the programs' target with and without `gui`, the programs and their tool, warnings as errors; `cargo test` here and in the folder of the programs; the scenarios `m4-reboot`, `m6-shutdown`, `m8-iso-boot` and `m8-iso-usb-stick`; `scripts/check-images.sh written` after `m4-shell`, after `m7-disk-full`, and after `m4-power-loss-1` and `-2`; `cargo xtask dist`; `scripts/check-images.sh`; the `run.sh` of the QEMU package, and the ISO image of the release as the CD of a machine with 128 MiB of memory, each until the desktop is reported on the serial port |
+| Windows (QEMU 11.1) | `cargo test` here and in the folder of the programs; all scenarios |
 
 The serial logs and screenshots of the scenarios are kept with each run, as
 `test-logs-linux` and `test-logs-windows`.
@@ -579,15 +583,30 @@ it gets, and then go on without it.
   a controller away from firmware that still uses it. Writing an image to
   a physical stick was not tried either.
 - The `m9-usb-*` scenarios on Linux: they were written and run with QEMU
-  11.1 for Windows only. One scenario that the CI runs on Linux,
-  `m8-iso-usb-stick`, now expects the lines of the USB driver as well, and
-  has not been run there since.
+  11.1 for Windows only. (`m8-iso-usb-stick`, which expects the lines of
+  the USB driver as well, is one of the four the CI runs on Linux.)
 - The whole set of scenarios on Linux, and anything at all on macOS.
-- Everything of 0.4.0 anywhere but on the machine it was written on: the
-  CI has not built it (section 4), so neither the Linux build of the
-  programs nor the release files with the programs on them have been
-  made or tried, and `scripts/check-images.sh` has not looked at an image
-  that holds `/System/Apps`.
+- The programs on Linux, beyond what the Linux job does. There they are
+  built and linted, put on the images, and compared byte for byte with
+  what Linux reads back from the images; in the eight scenarios of that
+  job the system starts with them, and `m4-shell` goes through the
+  commands of the Command Prompt. The twenty scenarios of phase 4
+  (`p4-*`: programs that fault, the registry, kinds of files, the
+  Installer) run on Windows only.
+- A release with the programs. No tag of 0.4.0 has been pushed, so the
+  release workflow has not run since the programs left the kernel, and
+  `scripts/fetch-apps.sh` has not fetched a tag yet. Its other ways were
+  taken: in the CI a branch the programs have (`main`, and a branch for
+  trying the workflow); by hand, in a folder made for it, a tag the
+  programs do not carry (it stops and says so), a branch they do not
+  have (their `main` is taken), and a folder that is there already.
+- A program built on another machine is not the same file, byte for
+  byte, as the one built here: the names of its functions carry a sum
+  over the place of the sources (see "The programs" in the README). So
+  the two numbers that come from the size of Clock and that three
+  scenarios wait for (103 KB, 71 KB) hold on the machines they were run
+  on, this one and the Windows machine of the CI, and are not promised
+  for a folder of any name.
 - An installation cut off at another moment than while files are copied.
   The moments between the two renames and before the journal is removed
   cannot be hit from outside; they are covered by the host tests of
