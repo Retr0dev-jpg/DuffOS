@@ -4,11 +4,14 @@
 #
 #     sh scripts/fetch-apps.sh
 #
-# Which commit of the programs belongs to a commit of the system is said by
-# names. A tag of the system is built with the tag of the same name there,
-# and not at all without one: a release is not made of whatever the programs
-# happen to be that day. A branch is built with the branch of the same name
-# if the programs have one, and with their "main" otherwise.
+# Which commit of the programs belongs to a commit of the system:
+#
+# * A tag of the system is built with the commit that scripts/apps-commit.txt
+#   names, and not at all if the programs have no such commit: a release is
+#   not made of whatever the programs happen to be that day. The programs
+#   carry no tags of the system; what is released there are single programs.
+# * A branch is built with the branch of the same name if the programs have
+#   one, and with their "main" otherwise.
 #
 # On a machine of one's own the two repositories are fetched by hand, once:
 #
@@ -19,6 +22,8 @@ cd "$(dirname "$0")/.."
 
 repository=https://github.com/Retr0dev-jpg/DuffOS-Apps.git
 folder="../DuffOS Apps"
+# The file that names the commit of the programs a version is made with.
+named_in=scripts/apps-commit.txt
 
 # The programs name the system by "../DuffOS": the SDK they are built
 # against is in this repository.
@@ -38,11 +43,33 @@ kind=${GITHUB_REF_TYPE:-branch}
 name=${GITHUB_HEAD_REF:-${GITHUB_REF_NAME:-main}}
 
 if [ "$kind" = tag ]; then
-    if ! git ls-remote --exit-code --tags "$repository" "refs/tags/$name" > /dev/null; then
-        echo "::error::The programs have no tag $name. A tag of the system needs the tag of the same name in DuffOS-Apps, on the commit of the programs that belongs to it."
+    # What follows a "#" is a remark; what is left of the file is the commit.
+    commit=$(sed -e 's/#.*//' "$named_in" | tr -d ' \t\r\n')
+    case $commit in
+        *[!0-9a-f]*) commit= ;;
+    esac
+    if [ "${#commit}" -ne 40 ]; then
+        echo "::error::$named_in does not name a commit of the programs: forty digits and letters from a to f, as \"git rev-parse HEAD\" prints them. A tag of the system is built with the commit named there."
         exit 1
     fi
-elif ! git ls-remote --exit-code --heads "$repository" "refs/heads/$name" > /dev/null; then
+    git -c init.defaultBranch=main init --quiet "$folder"
+    git -C "$folder" remote add origin "$repository"
+    if ! git -C "$folder" fetch --quiet --depth 1 origin "$commit"; then
+        # Nothing is left behind that the next start would take for the programs.
+        rm -rf "$folder"
+        echo "::error::The programs have no commit $commit, which $named_in names for $name."
+        exit 1
+    fi
+    git -C "$folder" -c advice.detachedHead=false checkout --quiet FETCH_HEAD
+    echo "fetch-apps: the programs are the commit that $named_in names, $(git -C "$folder" log -1 --format='%H (%s)')"
+    newest=$(git ls-remote "$repository" refs/heads/main | cut -f 1)
+    if [ "$newest" != "$commit" ]; then
+        echo "::notice::The programs have gone on since the commit $name is made with: their main is at $newest."
+    fi
+    exit 0
+fi
+
+if ! git ls-remote --exit-code --heads "$repository" "refs/heads/$name" > /dev/null; then
     echo "fetch-apps: the programs have no branch $name; their main is taken"
     name=main
 fi

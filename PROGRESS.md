@@ -288,9 +288,12 @@ checks below, with the scenario that runs it.
 
 ## Waiting for the user
 
-* **The tag.** `Cargo.toml` says 0.4.0 and no tag was made. `v0.4.0` is
-  the user's to set, in both repositories, the programs first: see "After
-  phase 4" below.
+Nothing of phase 4.
+
+Answered on 8 December 2026: **the tag `v0.4.0`, of the system alone**,
+and releases of single programs in the repository of the programs. The
+user's words and what was done are in "After phase 4: the tag, and the
+releases of single programs".
 
 Answered on 7 December 2026, in the evening, and done the same evening
 (see "After phase 4: the programs' repository and the CI"): **"commit e
@@ -1199,7 +1202,8 @@ separato pubblico chiamato DuffOS Apps".
   number in a file would have to be raised with every change of a
   program, by hand, and a forgotten one tests old programs without
   saying so. The price: a release needs the tag in both repositories,
-  the programs first.
+  the programs first. For a tag this was changed on 8 December 2026: see
+  the section after this one.
 * **Found while reading what the CI would build: a program carried the
   place of the sources.** The compiler writes into a program the path of
   every file a message of it can name, and for the files of the system
@@ -1292,6 +1296,64 @@ separato pubblico chiamato DuffOS Apps".
   files in both images. Windows in 36 minutes: **104 passed, 0 failed, 0
   skipped.** After it only documents and pictures were changed, and
   committed with `[skip ci]`.
+
+## After phase 4: the tag, and the releases of single programs
+
+Asked whether to set `v0.4.0` in both repositories, the user answered on
+8 December 2026: **"Sì, tagga v0.4.0 solo DuffOS, invece DuffOS-Apps non
+hanno tag, ma solo le release delle singole app (nella pagina release ci
+sono i .duff di tutte le app), nel readme mettici una tabella con le
+versioni delle singole app"**. So the programs carry no tags of the
+system, and what the section before this one says of "the tag of the
+same name" no longer holds.
+
+* **A tag of the system is built with the commit of the programs that
+  `scripts/apps-commit.txt` names.** The programs have no tag to go by
+  any more, and a release still has to say which programs it holds, or
+  it is made of whatever they are on the day the CI runs, and of
+  something else when the run is repeated. A branch is built as before,
+  by names. That keeps the number in the file out of the daily work,
+  which was the reason against one: it is raised once for a version, as
+  a step of "Making a release", and the CI of a tag puts a notice in its
+  log when the programs' `main` is not the commit it was given. The
+  price: it is raised by hand, and a forgotten one makes a release with
+  older programs.
+* `scripts/fetch-apps.sh` was run by hand for a tag, in folders made for
+  it, with the shell that comes with Git for Windows: the commit the
+  file names is fetched, and the programs' `main` named in a notice when
+  it is another one; a file that names no commit, or two, stops it; a
+  commit the programs do not have stops it and leaves no folder behind;
+  a branch, and a folder that is there already, go as before.
+* **DuffOS-Apps releases single programs.** A release, its tag and its
+  package are called by the id and the version of a program
+  (`clock-1.1.0`). Its workflow (`release.yml` there) builds the
+  programs of the tagged commit against the version of the system it
+  names (`SYSTEM`, now `v0.4.0`: the tag of the system has to be there
+  first), and `cargo xtask release <id>-<version>`, new in the tool of
+  the programs, makes the package of the one program that says this id
+  and this version of itself and writes the words of the page from the
+  note of the program. Started by hand, the workflow builds the package
+  and publishes nothing.
+* **Which programs.** Told that the Installer refuses a package whose
+  program has the id of a program of the system (`Refusal::OfTheSystem`,
+  on purpose), the user answered: **"meglio dai, allora le app di sistema
+  non compilarle per la pagina release"**. So there are releases of the
+  programs that have a window and are not part of the system: Clock
+  1.0.0, Clock 1.1.0 and Peek 0.4.0. Hello and Faults have no window and
+  cannot be packed.
+* The README of the programs has a table of the programs with their
+  versions, and a test of their tool holds it against `programs.txt` and
+  the `Cargo.toml` of each program. The tool has 8 tests now.
+* No `cargo` and no QEMU ran on this machine for any of this: another
+  session was running the scenarios of phase 5 on it. What was written
+  in Rust was compiled, linted and tested by the workflow of the programs
+  first, on a branch made for trying it and deleted afterwards. Four
+  starts by hand (runs 47954540221, 47954861393, 47954873521 and
+  47954886286) built the packages of Clock 1.0.0 (72237 bytes), Peek
+  0.4.0 (61079) and Clock 1.1.0 (72816) on Linux, against `main` of the
+  system, and refused a release that no program names.
+* Not tried: a package from the release page on any machine, and Peek's
+  package anywhere (TESTING.md, section 7).
 
 ## Things found on the way (phase 4)
 
@@ -1428,6 +1490,7 @@ separato pubblico chiamato DuffOS Apps".
   * packages are not signed, and there are no permissions finer than "a
     program of the system or not": an installed program may read every
     file and change everything outside `/System` and `/Apps`.
-* **The user's to decide**: the tag `v0.4.0` (in both repositories, the
-  programs first), and every further commit. Where the programs live on
-  GitHub was decided on 7 December 2026; see "After phase 4".
+* **The user's to decide**: every further commit. Where the programs
+  live on GitHub was decided on 7 December 2026, the tag `v0.4.0` and
+  the releases of single programs on 8 December 2026; see the two
+  sections "After phase 4".

@@ -14,7 +14,7 @@ cargo test
 ```
 
 435 tests. The programs themselves have nothing the build machine could
-run; the tool of their folder has 5 tests of its own (`cargo test` in
+run; the tool of their folder has 8 tests of its own (`cargo test` in
 `DuffOS Apps`).
 
 | Crate | What its tests cover |
@@ -175,9 +175,10 @@ build tool now corrects that (see "Dependencies" in the README).
 
 Every image holds the programs, which are in a repository of their own
 (`Retr0dev-jpg/DuffOS-Apps`). Both jobs fetch it first, into the folder
-next to this one (`scripts/fetch-apps.sh`): a tag is built with the tag
-of the same name there and fails without one, a branch with the branch
-of the same name or with `main`. Rust is installed with both targets,
+next to this one (`scripts/fetch-apps.sh`): a branch is built with the
+branch of the same name there or with `main`, a tag with the commit of
+the programs that `scripts/apps-commit.txt` names, and it fails if they
+have no such commit. Rust is installed with both targets,
 `x86_64-unknown-uefi` for the kernel and `x86_64-unknown-none` for the
 programs.
 
@@ -595,11 +596,22 @@ it gets, and then go on without it.
   Installer) run on Windows only.
 - A release with the programs. No tag of 0.4.0 has been pushed, so the
   release workflow has not run since the programs left the kernel, and
-  `scripts/fetch-apps.sh` has not fetched a tag yet. Its other ways were
-  taken: in the CI a branch the programs have (`main`, and a branch for
-  trying the workflow); by hand, in a folder made for it, a tag the
-  programs do not carry (it stops and says so), a branch they do not
-  have (their `main` is taken), and a folder that is there already.
+  the CI has not built a tag with `scripts/fetch-apps.sh` yet. What the
+  script does for a tag was run by hand, in folders made for it, on this
+  machine (Windows, the shell that comes with Git): it fetches the
+  commit that `scripts/apps-commit.txt` names, with a notice when the
+  programs' `main` has gone on since; a file that names no commit, or
+  two, and a commit the programs do not have stop it, and nothing is
+  left behind. Its ways for a branch were taken in the CI (`main`, and a
+  branch for trying the workflow) and by hand (a branch the programs do
+  not have: their `main` is taken; a folder that is there already).
+- The packages on the release page of the programs. A package that was
+  downloaded from there has not been installed on any machine: every
+  installation that was tried began with a package the image carried,
+  built on the same machine. Peek's package has not been installed at
+  all; in the scenarios Peek is started from its file in `/samples`.
+  The workflow that makes those packages builds on Linux, and the three
+  scenarios that install Clock ran with programs built on Windows.
 - A program built on another machine is not the same file, byte for
   byte, as the one built here: the names of its functions carry a sum
   over the place of the sources (see "The programs" in the README). So

@@ -1,0 +1,11 @@
+# The commit of the programs (the repository DuffOS-Apps) that a version of
+# the system is made with. scripts/fetch-apps.sh reads it when the CI builds
+# a tag: a release holds the programs named here, whatever has become of
+# them since. A branch is built with the newest programs instead, and does
+# not look here.
+#
+# Before a version is tagged, the line at the end is set to the commit of
+# the programs the version was tested with, which this prints:
+#
+#     git -C "../DuffOS Apps" rev-parse HEAD
+9116a04b8ba63c27c20bc9830ddd901071082d1e

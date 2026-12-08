@@ -467,12 +467,13 @@ tool needs no code for an archive format.
 
 Every image holds the programs, and they are in a repository of their
 own. Both jobs fetch it first, into the folder next to this one
-(`scripts/fetch-apps.sh`): a tag is built with the tag of the same name
-there, and not at all without one, so that a release is not made of
-whatever the programs happen to be that day; a branch is built with the
-branch of the same name, or with `main` where the programs have none.
-A release has not been made this way yet: there is no tag of 0.4.0, and
-the release workflow has not run since the programs left the kernel.
+(`scripts/fetch-apps.sh`): a branch is built with the branch of the same
+name there, or with `main` where the programs have none; a tag is built
+with the commit of the programs that `scripts/apps-commit.txt` names, and
+not at all if the programs have no such commit, so that a release is not
+made of whatever the programs happen to be that day. The programs carry
+no tags of the system: what is released there are single programs, each
+with a version of its own.
 
 `.github/workflows/ci.yml` runs on every push to `main` and on every pull
 request, in two jobs:
@@ -508,15 +509,14 @@ nobody changed.
 
 1. Set the version in `Cargo.toml` (`[workspace.package]`). The kernel, its
    log and the names of the release files take it from there.
-2. Commit, push, and wait for the CI.
-3. Tag the commit of the programs that this one was tested with, in their
-   repository, and push that tag first: the release is built with the tag
-   of the same name there and stops without it.
+2. Write the commit of the programs that the version is made with into
+   `scripts/apps-commit.txt`: the one it was tested with, which has to be
+   pushed to their repository. This prints it:
 
    ```
-   git -C "../DuffOS Apps" tag v0.4.0
-   git -C "../DuffOS Apps" push origin v0.4.0
+   git -C "../DuffOS Apps" rev-parse HEAD
    ```
+3. Commit, push, and wait for the CI.
 4. Tag the commit here with the version and push the tag:
 
    ```
@@ -526,7 +526,9 @@ nobody changed.
 
 `.github/workflows/release.yml` then checks that the tag names the version
 in `Cargo.toml`, runs the whole CI for the tagged commit, and publishes a
-GitHub release with the files that this run built and tested.
+GitHub release with the files that this run built and tested. The CI of a
+tag fetches the programs that step 2 named and says so in its log, with a
+notice if their `main` has gone on since.
 
 ## Using DuffOS
 
@@ -1037,10 +1039,14 @@ expected in a folder called `DuffOS Apps` next to the folder of this
 repository (`--apps <folder>` or the variable `DUFFOS_APPS` names another
 place). Its README says how a program is written, built and packed.
 
-The two repositories belong together commit by commit, and names say
-which commits: a version carries the same tag in both, and a branch of
-this one is built with the branch of the same name there, or with `main`
-where there is none.
+The two repositories belong together commit by commit. A branch of this
+one is built with the branch of the same name there, or with `main` where
+there is none; a version names the commit of the programs it is made with
+in `scripts/apps-commit.txt`. The programs carry no tags of the system.
+They have versions of their own, which the README of their repository
+lists, and what is released there are single programs, each with its
+package: Clock and Peek. The programs of the system come with the system
+and have no package.
 
 What both sides share is here: the contract of the system calls
 (`crates/abi`), the reader of the executable format (`crates/exe`), the
@@ -2155,7 +2161,7 @@ See [TESTING.md](TESTING.md) for the test layers and the manual checklist.
 In short:
 
 * `cargo test`: 435 tests of the hardware-independent crates, of the SDK
-  and of the build tool on the build machine (and 5 of the tool in
+  and of the build tool on the build machine (and 8 of the tool in
   `DuffOS Apps`), among them the FAT32 driver against an
   independent implementation, with power loss and disk failures at every
   single write (renaming included); the text behind Notepad and every
@@ -2328,12 +2334,15 @@ Not tested at all: a physical machine. See [Real hardware](#real-hardware).
   file.
 * **Registry**: text, numbers, yes or no, and lists; no other kinds of
   values. The file of a branch is at most 256 KiB.
-* **Two repositories, held together by names.** The system and its
-  programs are built from two repositories, and nothing but the name of a
-  tag or of a branch says which commits belong together. A change that
-  needs both (a new system call and the program that uses it) has to be
-  pushed to both, the programs first, or the CI builds a pair that never
-  existed on any machine.
+* **Two repositories, held together by a name and a number.** The system
+  and its programs are built from two repositories. For a branch nothing
+  but its name says which commits belong together: a change that needs
+  both (a new system call and the program that uses it) has to be pushed
+  to both, the programs first, or the CI builds a pair that never existed
+  on any machine. For a version it is the commit written into
+  `scripts/apps-commit.txt`, by hand: a number that was not raised makes
+  a release with older programs than the ones `main` was tested with, and
+  the CI of the tag says so in a notice and goes on.
 * **Desktop**: twelve windows at most. There is one font in one size.
   Of the look, the colour of the desktop can be changed and nothing else:
   no wallpapers and no themes, by design. The icons on the desktop are

@@ -2,10 +2,10 @@
 #
 #     git tag v0.4.0 && git push origin v0.4.0
 #
-# The tag has to name the version in Cargo.toml, and the programs
-# (DuffOS-Apps) have to carry the same tag already, on the commit that
-# belongs to this one: the CI builds a tag with the tag of the same name
-# there and stops without it. Everything the CI workflow does is done for
+# The tag has to name the version in Cargo.toml, and scripts/apps-commit.txt
+# the commit of the programs (DuffOS-Apps) that the version is made with:
+# the CI builds a tag with that commit of theirs, and stops if they have
+# none such. Everything the CI workflow does is done for
 # the tagged commit first, and the files it built and tested are the ones
 # that are published: the ISO image, the virtual machine for VMware and the
 # package for QEMU, with their checksums.
