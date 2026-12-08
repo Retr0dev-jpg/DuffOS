@@ -186,8 +186,12 @@ The first runs with the programs were on 7 December 2026: one on a
 branch made for trying the workflow, in both repositories, with seven
 scenarios on Windows, and the one for `main` (commit `bd41ed7`), with
 all 104 scenarios on Windows in 36 minutes and the Linux job in 6. Both
-jobs passed in both runs. The release workflow has not run since the
-programs left the kernel (section 7).
+jobs passed in both runs. Version 0.4.0 was released on 8 December 2026
+from commit `5083df4`: the run for `main` and the run of the release
+workflow for the tag each passed in both jobs, with all 104 scenarios on
+Windows (39 and 44 minutes) and the Linux job in 8. For the tag, both
+jobs fetched the commit of the programs that `scripts/apps-commit.txt`
+names.
 
 `.github/workflows/ci.yml` runs on every push and pull request:
 
@@ -594,17 +598,20 @@ it gets, and then go on without it.
   commands of the Command Prompt. The twenty scenarios of phase 4
   (`p4-*`: programs that fault, the registry, kinds of files, the
   Installer) run on Windows only.
-- A release with the programs. No tag of 0.4.0 has been pushed, so the
-  release workflow has not run since the programs left the kernel, and
-  the CI has not built a tag with `scripts/fetch-apps.sh` yet. What the
-  script does for a tag was run by hand, in folders made for it, on this
-  machine (Windows, the shell that comes with Git): it fetches the
-  commit that `scripts/apps-commit.txt` names, with a notice when the
-  programs' `main` has gone on since; a file that names no commit, or
-  two, and a commit the programs do not have stop it, and nothing is
-  left behind. Its ways for a branch were taken in the CI (`main`, and a
-  branch for trying the workflow) and by hand (a branch the programs do
-  not have: their `main` is taken; a folder that is there already).
+- Of `scripts/fetch-apps.sh`, in the CI, the ways that stop it. The CI
+  took the ways that go on: a branch the programs have (`main`, and a
+  branch for trying the workflow), and for the tag of 0.4.0 the commit
+  that `scripts/apps-commit.txt` names, on both machines. The others
+  were run by hand only, in folders made for it, on this machine
+  (Windows, the shell that comes with Git): a file that names no commit,
+  or two, and a commit the programs do not have, which stop it and leave
+  nothing behind; the notice when the programs' `main` has gone on since
+  the commit of a tag; a branch the programs do not have (their `main`
+  is taken); a folder that is there already.
+- The files of the release 0.4.0 after they were published. They are
+  the ones the run of the release built, started and checked, and their
+  sums were checked once more before they went up; nobody has downloaded
+  them and started them since.
 - The packages on the release page of the programs. A package that was
   downloaded from there has not been installed on any machine: every
   installation that was tried began with a package the image carried,

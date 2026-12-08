@@ -1352,8 +1352,32 @@ same name" no longer holds.
   47954886286) built the packages of Clock 1.0.0 (72237 bytes), Peek
   0.4.0 (61079) and Clock 1.1.0 (72816) on Linux, against `main` of the
   system, and refused a release that no program names.
-* Not tried: a package from the release page on any machine, and Peek's
-  package anywhere (TESTING.md, section 7).
+* The commits: `ca06245` and `9116a04` in DuffOS-Apps (the workflow;
+  the tool and the README), `5083df4` here (the script, the file, which
+  names `9116a04`, and the documents). The CI for `main` (run
+  47955328371) passed in both jobs: Linux in 8 minutes, with the 8 tests
+  of the programs' tool; Windows in 39 minutes, **104 passed, 0 failed,
+  0 skipped**.
+* **The tag `v0.4.0`** was set on `5083df4` and pushed on 8 December
+  2026, here only. The release workflow (run 47961269422) passed. Both
+  jobs said "the programs are the commit that scripts/apps-commit.txt
+  names", with no notice, because it was the programs' `main`; Linux
+  took 8 minutes, Windows 44, with 104 passed, 0 failed, 0 skipped.
+  DuffOS 0.4.0 was published with `DuffOS-0.4.0.iso` (50380800 bytes),
+  `DuffOS-0.4.0-vmware.zip`, `DuffOS-0.4.0-qemu.zip` and
+  `SHA256SUMS.txt`.
+* **The releases of the programs.** The tags `clock-1.0.0`,
+  `clock-1.1.0` and `peek-0.4.0` were set on `9116a04` and pushed after
+  the release of the system. The three runs (47967610831, 47967627276,
+  47967643110) built the packages against `v0.4.0` and published them:
+  `clock-1.0.0.duff` (72237 bytes, with `readme.txt`), `clock-1.1.0.duff`
+  (72816) and `peek-0.4.0.duff` (61079), each with a checksum that is
+  the sum GitHub gives for the file. Clock 1.0.0's package has the sum
+  of the one a trial run had built against the commit before, which
+  differs from the tagged one in documents and in the script only.
+* Not tried: the files of the release after they were published; a
+  package from the release page on any machine; Peek's package anywhere
+  (TESTING.md, section 7).
 
 ## Things found on the way (phase 4)
 
