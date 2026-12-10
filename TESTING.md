@@ -280,8 +280,11 @@ names. Version 0.5.0 was tagged on 10 December 2026 on commit `bb14bd3`,
 with the programs at `ff0021b`: the run for `main` passed in both jobs,
 with all 126 scenarios on Windows in 65 minutes and the Linux job in 7,
 and so did the run of the release workflow for the tag (51 minutes and
-8). What phase 6 adds, the network and its sixteen scenarios, has run on
-the development machine only: no run of the CI has had them yet.
+8). Version 0.6.0 was tagged on 10 December 2026 on commit `415695b`,
+with the programs at `6d55d7d`: the run for `main` passed in both jobs,
+with all 144 scenarios on Windows in 74 minutes and the Linux job in 7,
+the network among them for the first time on GitHub's machines.
+So did the run of the release workflow for the tag (74 minutes and 9).
 
 `.github/workflows/ci.yml` runs on every push and pull request:
 

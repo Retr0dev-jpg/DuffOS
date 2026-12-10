@@ -3869,14 +3869,18 @@ alone on the desktop (`build/scratch/settings-network-shot.txt`).
 
 ## Missing / open (phase 6)
 
-* **Nothing is committed**, in either folder; that is the user's to say.
+* (Written before the commit.) Phase 6, the Registry Editor and Clock 2.x
+  were committed, pushed and tagged on 10 December 2026 at the user's
+  word: "The release of 0.6.0" at the end.
 * **The CI has never run the network.** The Windows job runs every file
   in `tests/scenarios`, so it will start QEMU with `-netdev socket` to a
   port of the runner on 127.0.0.1, which nobody has tried on GitHub's
   machines; the Linux job starts the QEMU package's `run.sh`, which now
   has QEMU's own network, in Ubuntu's QEMU. Neither workflow was
   changed. The Windows job had 126 scenarios in 51 to 65 minutes; with
-  142 (the run here took 67) it should stay well inside its 120.
+  142 (the run here took 67) it should stay well inside its 120. (It
+  has run since: with 144 scenarios in 74 minutes, all passed; "The
+  release of 0.6.0" at the end.)
 * **The pictures of the README from before 0.6** show a taskbar without
   the sign of the network (`desktop.png`, `desktop-start.png`,
   `taskbar-preview.png` and the others), and Settings without the page
@@ -4145,3 +4149,55 @@ window, the refusal of a second alarm with the same time and name,
 "Delete", the switch on a row, alarms on chosen days of the week, a
 snoozed alarm that rings again, and the timer's quick lengths, "Pause",
 "+1 min" and "Again".
+
+## The release of 0.6.0 (10 December 2026)
+
+The user, after the new Clock: "run all and full test and next commit,
+push and tag app and os", and on the phone, once the tests were done:
+"puoi fare il commit, push e un tag". Which programs get a release was
+left to this session: Clock 2.0.0, Clock 2.1.0 and Peek 0.6.0, the
+programs with a window outside the system whose versions changed, as at
+0.4.0 and 0.5.0. The Registry Editor, like every program of the system,
+has none.
+
+* **Before the commit, here**: the lints exactly as the CI runs them
+  (seven runs of Clippy) and the tests of the build machine in both
+  folders, 630 and 8, all passed; then all 144 scenarios in one run,
+  144 passed at the first try (about an hour); then
+  `scripts/check-images.sh` in the WSL on a disk image and an ISO built
+  afresh, all checks passed (the image the scenarios had written to
+  held `/System/Registry`, which the script rightly refuses).
+* **The commits**: the programs first, `6d55d7d` ("The programs of
+  DuffOS 0.6.0"), then the system, `415695b` ("The network: Ethernet,
+  DHCP, names, the time, sockets for programs"), whose
+  `scripts/apps-commit.txt` names `6d55d7d`. Both hold the whole of
+  phase 6, the page "Network" in its new order, the Registry Editor and
+  Clock 2.x; both were pushed to `main`. No workflow of the system was
+  changed.
+* **The CI for `main`** (run 48561381236) passed in both jobs: the Linux
+  job in 7 minutes, the Windows job in 74, with all 144 scenarios. So
+  the network has run on GitHub's machines for the first time: the
+  scenarios' cable to a port on 127.0.0.1 of the Windows runner, and
+  QEMU's own network in the QEMU package that the Linux job starts.
+* **The tag `v0.6.0`** was set on `415695b` and pushed after that run.
+  The release workflow (run 48576522901) checked that the tag names the
+  version, ran the whole CI once more for the tag with the programs at
+  `6d55d7d` (Linux 9 minutes, Windows 74 with all 144 scenarios, all
+  passed) and published "DuffOS 0.6.0": `DuffOS-0.6.0.iso`, the QEMU and
+  the VMware archives and `SHA256SUMS.txt`. GitHub answered the watch
+  of that run once with "503 Service Unavailable"; the run itself was
+  not touched by it.
+* **The programs**: their release workflow was tried first by a start by
+  hand for each release against the system's `main` (runs 48561560820,
+  48561566507, 48561572717): all three packages were built, nothing was
+  published. After the tag of the system, `42ace44` ("Build the releases
+  of programs against DuffOS 0.6.0") moved the workflow's `SYSTEM` on to
+  `v0.6.0` and links the new packages in the README; `clock-2.0.0`,
+  `clock-2.1.0` and `peek-0.6.0` were tagged on it (annotated, as the
+  earlier ones; a first push of plain tags was cancelled before it
+  published anything and the tags were set again). The three releases
+  are published: `clock-2.0.0.duff` (258032 bytes), `clock-2.1.0.duff`
+  (257321) and `peek-0.6.0.duff` (62063), each with its `.sha256`.
+* **Still open**: what "Missing / open (phase 6)" lists, but for the
+  first two points; the pictures `docs/installer.png` and
+  `docs/settings-apps.png` with Clock 1.0.0 and 72 KB.
