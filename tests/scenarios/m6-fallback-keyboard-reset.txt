@@ -1,6 +1,6 @@
 # Milestone 6: where the ACPI reset register does not restart the machine,
 # the keyboard controller is asked to. QEMU exits when the guest resets.
-option features test-mirror,crash-test
+option features test-mirror,crash-test,start-windows
 option no-reboot
 wait-serial "shell? /> " 120
 line "crash skip 1"

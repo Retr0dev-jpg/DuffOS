@@ -1,0 +1,79 @@
+# Phase 5: the second half of p5-bin-leftovers, on the disk that scenario
+# left. The bin holds three things: one without a record that can be read,
+# one that is as it should be, and a folder a part of which was gone when
+# the power went. This start finds nothing to take away, and says what it
+# keeps. The thing without a past is brought back to Home, and what was
+# left of its record goes with it; the folder is deleted for good, which
+# finishes what the cut interrupted; the last thing goes back to where it
+# was, and the picture of the bin on the desktop is that of an empty one.
+option features test-mirror
+option keep-image
+wait-serial "[  OK  ] Tidied the Recycle Bin (1 thing without a record kept)" 120
+wait-log "Started desktop (1280x800, no window is open)" 60
+wait-serial "icons| the Recycle Bin holds something" 20
+wait-log "desktop| focus desktop" 20
+sleep 300
+
+key r
+wait-serial "desktop| icon Recycle Bin selected" 10
+key ret
+wait-serial "opening /System/Recycle)" 10
+wait-serial "explorer| /System/Recycle: 3 items" 10
+wait-serial "explorer| shows: 7/Box, 5/half.txt, 6/whole.txt" 10
+wait-serial "explorer| in the bin: 5/half.txt from nobody knows where" 10
+
+# The thing without a past: back to Home.
+key home
+key down
+wait-serial "selected 5/half.txt," 10
+key shift-f10
+wait-serial ": Restore | Delete for good... | Properties" 10
+key down
+key ret
+wait-serial "explorer| restored 5/half.txt to /Home/half.txt" 10
+wait-serial "explorer| /System/Recycle: 2 items" 10
+
+# The folder that is partly gone: deleted for good.
+key home
+wait-serial "selected 7/Box," 10
+key delete
+wait-serial "dialog| Delete this folder?: Do you want to delete the folder Box and everything in it (1 file)? It cannot be brought back. [Delete | Cancel]" 10
+key ret
+wait-serial "dialog| answer: Delete" 10
+wait-serial "explorer| deleted /System/Recycle/7/Box" 10
+wait-serial "explorer| /System/Recycle: 1 item" 10
+wait-log "status \"Deleted Box.\"" 10
+
+# The thing that was in the bin as it should be: back where it was.
+key home
+wait-serial "selected 6/whole.txt," 10
+key shift-f10
+wait-serial ": Restore | Delete for good... | Properties" 10
+key down
+key ret
+wait-serial "explorer| restored 6/whole.txt to /Home/Documents/whole.txt" 10
+wait-serial "explorer| /System/Recycle: 0 items" 10
+wait-serial "icons| the Recycle Bin is empty" 10
+sleep 400
+shot p5-bin-leftovers-empty
+
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key up
+key ret
+wait-serial "desktop| menu chose Shut down" 10
+wait-exit 60
+reject-serial "kernel panic"
+reject-serial "[FAILED]"
+host-ls "/System/Recycle"
+host-file "/Home/half.txt" "half"
+host-file "/Home/stray.txt" "kept"
+host-file "/Home/Documents/whole.txt" "whole"
+host-missing "/System/Recycle/5"
+host-missing "/System/Recycle/5.txt"
+host-missing "/System/Recycle/6"
+host-missing "/System/Recycle/6.txt"
+host-missing "/System/Recycle/7"
+host-missing "/System/Recycle/7.txt"
+host-file "/System/Recycle/notes.md" "mine"
+host-ls "/System/Recycle/08"

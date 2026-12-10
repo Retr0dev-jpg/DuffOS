@@ -1,7 +1,7 @@
 # Phase 2: the right button in a question and in the panel that chooses a
 # file. Beside a text field, the menu offers what the buttons of the panel
 # do; on a line of the list of files it is about that line.
-option features test-mirror
+option features test-mirror,start-windows
 wait-serial "shell? /> " 120
 wait-log "Started desktop (" 20
 sleep 300
@@ -64,12 +64,12 @@ shot p2-panel-menu-files
 mouse-to 360 274
 mouse-click
 wait-serial "desktop| menu chose Go up one folder" 10
-wait-serial "picker| Open in /Home: 2 items" 10
+wait-serial "picker| Open in /Home: 3 items" 10
 sleep 800
-mouse-to 300 202
+mouse-to 300 226
 mouse-right-click
-wait-serial "desktop| menu at 300 202" 10
-mouse-to 330 222
+wait-serial "desktop| menu at 300 226" 10
+mouse-to 330 246
 mouse-click
 wait-serial "desktop| menu chose Open" 10
 wait-serial "picker| Open in /Home/Documents: 2 items" 10
@@ -105,7 +105,7 @@ mouse-right-click
 wait-serial "desktop| menu at 300 350" 10
 mouse-to 360 398
 mouse-click
-wait-serial "picker| Open in /Home: 2 items" 10
+wait-serial "picker| Open in /Home: 3 items" 10
 sleep 800
 mouse-to 300 350
 mouse-right-click

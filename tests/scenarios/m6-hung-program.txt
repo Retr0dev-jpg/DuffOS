@@ -2,9 +2,9 @@
 # machine from shutting down. It is given ten seconds to end, then it is
 # ended, which always works with a program: it runs outside the kernel and
 # holds nothing of it. The rest of the sequence goes on.
-option features test-mirror,crash-test
+option features test-mirror,crash-test,start-windows
 wait-serial "shell? /> " 120
-wait-log "explorer| /Home: 2 items" 20
+wait-log "explorer| /Home: 3 items" 20
 line "echo written before the hang > /tmp/before-hang.txt"
 wait-serial "shell? /> " 20
 line "crash hang"

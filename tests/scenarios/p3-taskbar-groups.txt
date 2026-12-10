@@ -4,9 +4,9 @@
 # on it closes the window. The right mouse button offers a new window and
 # closing them all. The setting that turns this off gives every window its
 # own button again, at once.
-option features test-mirror
+option features test-mirror,start-windows
 wait-serial "shell? /> " 120
-wait-log "explorer| /Home: 2 items" 20
+wait-log "explorer| /Home: 3 items" 20
 wait-log "Started desktop (" 20
 expect-serial "Started taskbar (list of programs, 2 buttons for 2 windows, one button for all windows of a program, clock)"
 expect-serial "desktop| taskbar: File Explorer | Command Prompt"
@@ -20,7 +20,8 @@ key ret
 wait-serial "Started file explorer (window 3)" 10
 wait-serial "desktop| taskbar: File Explorer x2 | Command Prompt" 10
 wait-log "desktop| focus 3" 10
-wait-log "explorer| /Home: 2 items" 10
+wait-log "explorer| /Home: 3 items" 10
+key down
 key down
 key ret
 wait-serial "explorer| /Home/Documents: 2 items" 10

@@ -2,7 +2,7 @@
 # volume was not unmounted, checks it, and the file is still there. This
 # time the machine is shut down properly.
 option keep-image
-option features test-mirror
+option features test-mirror,start-windows
 wait-serial "shell? /> " 120
 expect-serial "[ WARN ] Root file system — it was not unmounted cleanly; checking it"
 expect-serial "[  OK  ] Checked root file system"

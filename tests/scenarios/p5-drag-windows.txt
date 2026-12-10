@@ -1,0 +1,209 @@
+# Phase 5, milestone 6: a window that is covered, and one that is
+# minimized, are reached with something carried by resting on their button
+# on the taskbar: the window comes to the front, and the drop lands in it.
+# A button that stands for two windows shows their pictures, and resting on
+# one of those brings that window. Beside the pointer the panel shows what
+# letting go would do: nothing more for a move, a plus for a copy, a
+# crossed circle where nothing takes the thing. Alt+Tab on the way calls
+# the drag off, and the next click does what a click does. At the end the
+# disk image is looked at from the outside.
+option features test-mirror
+wait-serial "Started desktop (1280x800, no window is open)" 120
+wait-serial "icons| /Home/Desktop: 7 icons (Computer, Home, Documents, Notepad, Command Prompt, Settings, Recycle Bin)" 20
+wait-log "desktop| focus desktop" 10
+sleep 300
+
+# Files to work with, made at a prompt.
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "Started command prompt (window 1)" 10
+wait-serial "shell? /> " 20
+line "mkdir /Home/Work"
+line "echo one > /Home/Work/a.txt"
+line "echo two > /Home/Work/b.txt"
+line "echo three > /Home/Work/c.txt"
+line "echo four > /Home/Work/d.txt"
+line "mkdir /Home/Other"
+line "echo ready"
+wait-serial "shell| ready" 30
+key alt-f4
+wait-serial "Stopped command prompt (window 1)" 10
+wait-serial "desktop| focus desktop" 10
+
+# Notepad, and over it a File Explorer that shows the folder Work: its
+# list begins at 289 213. The buttons on the taskbar are at 211 and 407.
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key ret
+wait-serial "desktop| menu chose Notepad" 10
+wait-serial "Started notepad (window 2)" 10
+wait-log "Notepad at 102 78 662 494" 10
+wait-log "notepad| title: Untitled - Notepad" 10
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key ret
+wait-serial "desktop| menu chose File Explorer" 10
+wait-serial "Started file explorer (window 3" 10
+wait-log "File Explorer at 132 108 722 504" 10
+wait-log "desktop| taskbar: Notepad | File Explorer" 10
+wait-serial "explorer| /Home: 5 items" 10
+key end
+wait-serial "selected Work," 10
+key ret
+wait-serial "explorer| /Home/Work: 4 items" 10
+wait-serial "explorer| shows: a.txt, b.txt, c.txt, d.txt" 10
+
+# A window that is covered. A file is taken up and rests on the button of
+# Notepad: Notepad comes to the front, and the file is let go on it. Over
+# the taskbar the crossed circle is beside the pointer.
+mouse-to 400 226
+mouse-down
+wait-serial "selected a.txt," 10
+mouse-to 420 700
+wait-serial "desktop| carrying from window 3: a.txt" 10
+wait-serial "desktop| carried over the desktop: move" 10
+mouse-to 211 779
+wait-serial "desktop| carried over no window" 10
+wait-serial "desktop| window 2 brought to the front by resting on it with what is carried" 10
+sleep 400
+shot p5-drag-windows-nothing
+mouse-to 300 400
+wait-serial "desktop| carried over window 2: use" 10
+sleep 300
+mouse-up
+wait-serial "desktop| dropped on window 2" 10
+wait-serial "notepad| let go here: /Home/Work/a.txt" 10
+wait-serial "notepad| opened /Home/Work/a.txt" 10
+wait-log "explorer| the drag is over, it was taken: selected a.txt" 10
+
+# A window that is minimized: Notepad is put away, and is reached the same
+# way.
+mouse-to 658 94
+mouse-click
+wait-serial "desktop| window 2 minimized" 10
+sleep 400
+mouse-to 400 252
+mouse-down
+wait-serial "selected b.txt," 10
+mouse-to 420 700
+wait-serial "desktop| carrying from window 3: b.txt" 10
+wait-serial "desktop| carried over the desktop: move" 10
+mouse-to 211 779
+wait-serial "desktop| window 2 brought to the front by resting on it with what is carried" 10
+mouse-to 300 400
+wait-serial "desktop| carried over window 2: use" 10
+sleep 300
+shot p5-drag-windows-minimized
+mouse-up
+wait-serial "desktop| dropped on window 2" 10
+wait-serial "notepad| let go here: /Home/Work/b.txt" 10
+wait-serial "notepad| opened /Home/Work/b.txt" 10
+
+# A second File Explorer, which shows the folder Other: one button stands
+# for the two. The first is brought to the front by its picture above
+# that button, and covers the second.
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key ret
+wait-serial "desktop| menu chose File Explorer" 10
+wait-serial "Started file explorer (window 4" 10
+wait-log "File Explorer at 162 138 722 504" 10
+wait-log "desktop| taskbar: Notepad | File Explorer x2" 10
+wait-serial "explorer| /Home: 5 items" 10
+key home
+key down
+key down
+wait-serial "selected Other," 10
+key ret
+wait-serial "explorer| /Home/Other: " 10
+mouse-to 407 779
+mouse-click
+wait-serial "desktop| preview of File Explorer: Work - File Explorer | Other - File Explorer" 10
+mouse-to 301 660
+sleep 300
+mouse-click
+wait-serial "desktop| press Left at 301 660: Preview(Some(Card(0)))" 10
+wait-serial "desktop| preview closed" 10
+wait-serial "desktop| focus 3 " 10
+sleep 300
+
+# A file rests on the button of the two: their pictures come up. It rests
+# on the picture of the second: that window comes to the front. Over its
+# list the panel shows a move, and with Ctrl held a copy.
+mouse-to 400 278
+mouse-down
+wait-serial "selected c.txt," 10
+mouse-to 420 700
+wait-serial "desktop| carrying from window 3: c.txt" 10
+wait-serial "desktop| carried over the desktop: move" 10
+mouse-to 407 779
+wait-serial "desktop| preview of File Explorer: Work - File Explorer | Other - File Explorer" 10
+sleep 400
+shot p5-drag-windows-pictures
+mouse-to 513 660
+wait-serial "desktop| window 4 brought to the front by resting on it with what is carried" 10
+wait-serial "desktop| preview closed" 10
+mouse-to 600 420
+wait-serial "explorer| letting go here: move into /Home/Other" 10
+wait-serial "desktop| carried over window 4: move" 10
+sleep 300
+shot p5-drag-windows-move
+key-down ctrl
+wait-serial "explorer| letting go here: copy into /Home/Other" 10
+wait-serial "desktop| carried over window 4: copy" 10
+sleep 300
+shot p5-drag-windows-copy
+key-up ctrl
+wait-serial "explorer| letting go here: move into /Home/Other" 10
+wait-serial "desktop| carried over window 4: move" 10
+sleep 300
+mouse-up
+wait-serial "desktop| dropped on window 4" 10
+wait-serial "explorer| moved c.txt into /Home/Other" 10
+wait-serial "status \"Moved c.txt here.\"" 10
+wait-log "explorer| the drag is over, it was taken: selected c.txt" 10
+
+# Alt+Tab on the way: the file is carried no further, and the other File
+# Explorer is in front. Nothing comes of letting go of the button, and
+# the next click does what a click does.
+mouse-to 600 256
+mouse-down
+sleep 200
+mouse-to 600 420
+wait-serial "desktop| carrying from window 4: c.txt" 10
+sleep 300
+key alt-tab
+wait-serial "desktop| the carrying was called off: another window was asked for" 10
+wait-serial "desktop| focus 3 " 10
+wait-log "explorer| the drag is over, nothing took it: selected c.txt" 10
+mouse-up
+sleep 400
+mouse-to 400 226
+mouse-click
+wait-serial "desktop| press Left at 400 226: Client(3)" 10
+wait-serial "selected a.txt," 10
+sleep 300
+shot p5-drag-windows-after
+
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key up
+key ret
+wait-serial "desktop| menu chose Shut down" 10
+wait-exit 60
+reject-serial "kernel panic"
+reject-serial "dropped on the desktop"
+host-file "/Home/Work/a.txt" "one"
+host-file "/Home/Work/b.txt" "two"
+host-file "/Home/Other/c.txt" "three"
+host-missing "/Home/Work/c.txt"
+host-file "/Home/Work/d.txt" "four"

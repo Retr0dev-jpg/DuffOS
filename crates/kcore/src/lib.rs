@@ -11,6 +11,7 @@ pub mod acpi;
 pub mod ata;
 pub mod bitmap;
 pub mod display;
+pub mod drag;
 pub mod heap;
 pub mod hid;
 pub mod keyboard;

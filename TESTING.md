@@ -13,23 +13,24 @@ tested on the build machine:
 cargo test
 ```
 
-435 tests. The programs themselves have nothing the build machine could
+541 tests. The programs themselves have nothing the build machine could
 run; the tool of their folder has 8 tests of its own (`cargo test` in
 `DuffOS Apps`).
 
 | Crate | What its tests cover |
 |-------|----------------------|
-| `duffos-kcore` | ACPI table parsing (including damaged tables), ATA identify data, keyboard scan codes, mouse packets, PCI class names, the heap allocator (against a model, with random operations), the log ring buffer, the arithmetic of a disk that is kept in pieces; the size a screen names in its EDID (also damaged, cut-off and interlaced ones) and which of the sizes on offer is taken; the settings text read and written, with lines that say nothing; for USB: requests and descriptors (including damaged and cut-off ones), the registers, rings and structures of an xHCI controller, the reports of keyboards and mice and the repeating of held keys, the SCSI commands and the wrappers of the bulk-only transport |
+| `duffos-kcore` | ACPI table parsing (including damaged tables), ATA identify data, keyboard scan codes, mouse packets, PCI class names, the heap allocator (against a model, with random operations), the log ring buffer, the arithmetic of a disk that is kept in pieces; the size a screen names in its EDID (also damaged, cut-off and interlaced ones) and which of the sizes on offer is taken; the settings text read and written, with lines that say nothing; for USB: requests and descriptors (including damaged and cut-off ones), the registers, rings and structures of an xHCI controller, the reports of keyboards and mice and the repeating of held keys, the SCSI commands and the wrappers of the bulk-only transport; the rules of a drag from one window to another: nothing happens while nothing is carried, and one drag at a time; the pointer over a window and off it again; an answer that counts only while the pointer is over its window; the button let go with an answer and without; the window the drag began in, which is given the drop whatever it said; Ctrl pressed and let go on the way; Escape; the window it began in closing, and the window under the pointer closing; who may read what was let go; and the taskbar: a button that brings its window after the pointer has rested on it, a pointer that only passes, a button of several windows that shows them and a picture that brings one, a window that closes meanwhile, and the button let go on the taskbar |
 | `duffos-fs` | GPT parsing, FAT32 name handling, the FAT cache; the driver against an independent implementation (`fatfs`) and an independent consistency checker: random operations (renaming and moving among them), a full volume, power loss after every single write, also of a rename, a disk request failing at every single point, 4000 damaged volumes |
 | `duffos-shell` | the command parser, the line editor, the scroll-back buffer with its selection and with a window that changes its size, every command on a real FAT32 volume in memory, odd input |
 | `duffos-text` | the document behind Notepad and every text field: typing, deleting, the caret by characters, words, lines and pages, selecting, cutting and pasting, undo and redo, finding, tabs, both kinds of line ends |
-| `duffos-explorer` | on a real FAT32 volume in memory: what a window shows of a folder, the three orders, searching, the selection and the way back while folders change or vanish; sizes, dates and kinds in words; names that can and cannot be used, names for new things and for copies; copying, moving and removing whole folders, a folder that cannot go into itself, a copy that is called off half way and taken away again |
+| `duffos-explorer` | on a real FAT32 volume in memory: what a window shows of a folder, the three orders, searching, the selection and the way back while folders change or vanish; sizes, dates and kinds in words; names that can and cannot be used, names for new things and for copies; copying, moving and removing whole folders, a folder that cannot go into itself, a copy that is called off half way and taken away again; several things chosen at once, as the list and the desktop both do it: one alone, one more or one less, a run from the last one, the mark moved without choosing, all and none, what stays chosen when the things change, and the words for it; the words for several things: how they are named in a question, what was deleted, copied and pasted, with one, two and many; the Recycle Bin as a place with a name of its own, the name of a thing that comes back beside a namesake, and the words about the bin; what is said of a shortcut that was put on the desktop, under its own name or under another, and of one that could not be made; what letting go of given paths over a given folder would do, a move, a copy or nothing, held against what pasting makes of the same paths, and the words for what was let go |
+| `duffos-desk` | what the desktop is made of: the text of a shortcut read, written and read back, with lines that end either way and words of a later version passed over, and every text that is none refused with what is wrong with it; the cells of the grid for the sizes of screen there are, a point to its cell and back, the first and the nearest free cell, a step with an arrow key; where several icons that are dragged or stepped together come to stand, the ones that are in the way and the edge of the screen included; which icon keeps which cell: places kept, a place whose icon is gone, a smaller screen that forgets none, more icons than cells, never two icons in one cell; the seven icons of a new desktop; on a real FAT32 volume in memory, a shortcut put into a folder under its name or, where that is taken, under the next free one, the shortcuts of a folder read with the texts that are none passed over, the shortcuts to one program taken out of a folder and the others left, and which of the seven a desktop lacks, by where its shortcuts lead and not by their names, with those put back and the folder made if it is gone; the Recycle Bin, on such a volume too: a record written and read back, and every text that is none; what never goes to the bin; a file and a folder put in, two things of one name, a number that is not given twice; a thing brought back to where it was, to a folder that is gone, and beside a namesake; removed for good; the bin emptied, and emptied half; the three rules of tidying; a delete, a bringing back and a removing cut off after every single write, each leaving the thing in one place, listed or gone; two programs that delete at one moment; a bin that is tidied under a delete; a volume without room |
 | `duffos-abi` | the numbers of the system calls and the error codes, each with its own number and words; the layout of every structure that crosses the border between a program and the kernel, and each of them as bytes |
 | `duffos-exe` | a well-formed executable; every way a header or a part can be wrong (parts that overlap, lie outside the memory of a program, are writable and executable at once); a file cut at every length; the note that makes a file a DuffOS program, laid out the way the loader reads it, and read by parts without loading the file |
 | `duffos-gfx` | what a window and its program tell each other: every event to the six numbers that cross the border and back, the items of a menu to bytes and back, and what is cut short or stands for nothing refused; the pictures: every one has a name and shows something at every size; a drawing read from its description, and one that is none refused with the place of the trouble; the grid of characters of a window |
 | `duffos-registry` | keys brought into one form; values of every kind written and read back; the text of a branch read and written back, with lines that say nothing counted and passed over, damaged texts, and a text that says whether it was written to its end; who may write where; changes counted for those who wait; the search the firmware uses, with the text coming in pieces and cut at every place; the settings of the system read from their keys; the programs of the system and the ones a key adds; the kinds of files, with and without what the registry says about them |
 | `duffos-pack` | SHA-256 against the published examples and in pieces of every length; a package built and read back; every way a package can be wrong (a sum, a name that leads out of the folder, a head that is cut, a description that disagrees with the program); installing, updating, uninstalling and undoing on a volume and a registry in memory, with the installation cut off after every single step and the undoing cut off as well; the room a package needs; packing a program from its file and its folder `files`; the option that has the compiler leave the place of the sources out of a program |
-| `duffos-sdk` | the parts of the SDK that are not system calls: the arguments of a program taken apart, a listing of the registry and of a folder read from the bytes the kernel hands over, the note `program!` builds |
+| `duffos-sdk` | the parts of the SDK that are not system calls: the arguments of a program taken apart, a listing of the registry and of a folder read from the bytes the kernel hands over, the note `program!` builds; what is carried with the mouse as the bytes that cross the border and back, the numbers of the four answers to a drop, a label cut at a whole character, and the six pixels a pointer goes before a thing goes with it |
 | `xtask` | where each program goes on the volume, the note of a program of the system held against the system's list, a package made for a path that ends with `.duff`; the scenario parser, the disk image layout, the correction of the folders `fatfs` writes, every structure of the ISO image that a firmware or another system reads, the texts of the release packages |
 
 ## 2. Scenarios in QEMU
@@ -40,7 +41,7 @@ serial log, the screen (screenshots) and, after the machine is off, the
 contents of the disk image.
 
 ```
-cargo xtask test            # all scenarios, about 35 minutes
+cargo xtask test            # all scenarios, about 50 minutes
 cargo xtask test m6         # those whose name contains "m6"
 cargo xtask test m4-reboot m8-iso                   # several parts of names
 cargo xtask script tests/scenarios/m4-shell.txt     # a single one, with its steps shown
@@ -59,6 +60,11 @@ a normal build:
 | `crash-test` | the shell command `crash`. The prompt is a program and can do none of this itself: it asks the kernel (`TEST_KERNEL`), which only this build does. `crash` brings the kernel down in several ways, makes the shutdown code skip its first methods, makes a Command Prompt stop answering (`crash stall`), makes it do what a program may not do or give up (`crash program`, `crash program panic`), writes the kernel's test program to a file (`crash test-program <path>`) and counts page frames around fifty runs of a program (`crash programs`) |
 | `small-screen` | uses at most 640x480 pixels of the screen |
 | `force-x2apic` | switches the local APIC to x2APIC mode before setting it up, as some firmware does and that of QEMU and VMware does not |
+| `start-windows` | opens a File Explorer and a Command Prompt at the start, as the system did by itself up to 0.4. The ninety scenarios that were written against those two windows carry it, so that they still test what they tested; the scenarios of phase 5 (`p5-*`) do not, and start with no window, as the system of a user does. In such a build the Desktop is started after the two, as program 9 |
+
+In a build with `crash-test` the Desktop has one key more: F12, pressed
+while the keyboard is with the desktop, makes it write where no program
+has memory. `p5-desktop-fault` uses it.
 
 What the scenarios cover (`tests/scenarios/`):
 
@@ -73,15 +79,14 @@ What the scenarios cover (`tests/scenarios/`):
 | `p2-desktop` | the desktop: its lines in the boot log; the list of programs by keyboard and by mouse; the menus of the desktop, of a title bar, of a taskbar button and of the taskbar; a window moved, resized at a corner, maximized and restored by double click, by the button and by the menu, minimized and brought back from the taskbar; Alt+Tab with two and three windows, with Alt held down and with Shift; the close button and Alt+F4; shutdown from the list of programs |
 | `p2-command-prompt` | the Command Prompt with the mouse: dragging selects, Ctrl+C copies and still cancels a line when nothing is selected, a double click selects a path, the menu of the right button, pasting onto the command line, the wheel; the window made smaller (the text is wrapped again), maximized and restored; `notepad` and `notepad <file>` |
 | `p2-notepad`, `p2-notepad-mouse` | Notepad by keyboard: a file opened from the Command Prompt, typing, undo and redo, find, copy and paste, the File menu, Open with the panel that chooses a file, Save and Save as (a name that is taken asks first), the star in the title, the question about unsaved work on Alt+F4, on Open and at shutdown, where Cancel calls the shutdown off; the files as they are on the disk afterwards. By mouse: click, double click, triple click, dragging, the menu of the right button, the Edit menu, the line numbers, a smaller window with its scroll bars, the wheel; a file that is too large, one that is not text, one of 880 KB with 16000 lines |
-| `p2-explorer`, `p2-explorer-more` | the File Explorer: the places, folders opened by double click, the three orders by a click on a heading, searching by typing and in the box, a new text file and a new folder, a text file opened in Notepad and its new size arriving by itself, a picture that cannot be opened, rename, copy, cut and paste (also into the same folder), delete with its question for a file and for a folder with contents, properties of a file, a folder and the disk, back and up, a folder made at the Command Prompt appearing by itself; twenty files with the wheel, the scroll bar and the keys; the menus of a file, a folder, a heading, a place and the search box; names that cannot be used or are taken; a folder that cannot go into itself; a second window; a narrow window; the files as they are on the disk afterwards |
+| `p2-explorer`, `p2-explorer-more` | the File Explorer: the places, folders opened by double click, the three orders by a click on a heading, searching by typing and in the box, a new text file and a new folder, a text file opened in Notepad and its new size arriving by itself, a picture that cannot be opened, rename, copy, cut and paste (also into the same folder), a file deleted to the Recycle Bin, and a folder with contents deleted for good, with Shift, after its question, properties of a file, a folder and the disk, back and up, a folder made at the Command Prompt appearing by itself; twenty files with the wheel, the scroll bar and the keys; the menus of a file, a folder, a heading, a place and the search box; names that cannot be used or are taken; a folder that cannot go into itself; a second window; a narrow window; the files as they are on the disk afterwards |
 | `p2-twelve-windows` | twelve windows: six Notepads, three File Explorers and three Command Prompts; the thirteenth is refused with a notice and a line in the log; each Command Prompt is a program of its own; the shutdown ends all twelve, the last one first |
 | `p2-clipboard` | one clipboard for all programs: text selected with the mouse at the Command Prompt and pasted in Notepad, text copied in Notepad and pasted onto the command line, into the search box of the File Explorer and into the field for the name of a new folder; what the clipboard held, in the shutdown log |
 | `p2-panel-menus` | the right button beside the text of Notepad and on a heading of its menu bar; in a question and in the panel that chooses a file: the answers of the question; on a file, Open, Go up one folder and Cancel; "Save" where a file is saved; the item that cannot be used at the top folder |
 | `p2-screen-640x480` | the smallest screen the desktop is meant for, by keyboard: the File Explorer with a question and the properties, Notepad with its menu, the panel that chooses a file and the bar for finding, the list of programs, shutdown |
 | `p3-task-manager` | the Task Manager: opened with Ctrl+Shift+Esc and from the menu of the taskbar, with one window only; the list of the programs and of the system's tasks; Enter, the button "Switch to" and the menu of a row; a Command Prompt that has stopped reacting is shown as not responding after three seconds and is ended at once, without being asked, with the Delete key; a Notepad with unsaved text is ended only after a question, which can be called off; a second Command Prompt that has stopped reacting is ended with the mouse |
 | `p3-taskbar-groups` | one button for all windows of a program: the number on the button; the panel with the small pictures by a click and by resting the pointer on the button; a picture clicked; the cross that closes a window; the panel going away when the pointer leaves; the menu of the button (New window, Close all windows); the keyboard in the panel; one button per window switched on and off in Settings while windows are open |
-| `p3-desktop-icons` | the icons on the desktop: marked by a click, opened by a double click (the computer, two folders, two programs) and from the menu of the right button; switched off and on in Settings, where a click at their place then meets the plain desktop; on another colour of the desktop |
-| `p3-settings` | Settings with the mouse: the five pages, a switch, the colour, the wheel in the list of sizes, a size chosen and "Restart now"; the system comes back at 1024x768 and the pointer is where it should be there; "Automatic" chosen by keyboard and the restart back to 1280x800; the settings file on the disk afterwards |
+| `p3-settings` | Settings with the mouse: the six pages, a switch, the colour, the shortcuts beside the items of a menu switched off and on again (the menu of the desktop is narrower without them), the wheel in the list of sizes, a size chosen and "Restart now"; the system comes back at 1024x768 and the pointer is where it should be there; "Automatic" chosen by keyboard and the restart back to 1280x800; the settings file on the disk afterwards |
 | `p3-screen-sizes` | the size of the screen from a settings file written by hand, with a restart each time: 1920x1080 and 800x600, where the desktop lays itself out anew; a size the firmware does not offer (a warning, the automatic size, and Settings says so); a line that says nothing |
 | `m6-shutdown`, `m6-reboot`, `m6-hung-program` | the shutdown log, step by step; a program that does not end |
 | `m6-fallback-*` | every way of powering off and restarting, including a machine that cannot be turned off |
@@ -90,7 +95,7 @@ What the scenarios cover (`tests/scenarios/`):
 | `m7-disk-full`, `m7-disk-read-error`, `m7-disk-write-error`, `m7-disk-timeout` | a full disk; sectors that cannot be read or written; a disk that stops answering |
 | `m7-damaged-boot-sector`, `m7-damaged-fat` | a volume whose boot sector or file allocation table is destroyed |
 | `m7-no-display`, `m7-no-keyboard-controller` | machines without a screen or without PS/2 ports |
-| `m7-memory-51m`, `-52m`, `-53m`, `-64m`, `-72m`, `-6g` | too little memory for the kernel; for the first task; for any program and for the desktop; enough for the desktop and for no program; just enough for everything; and more than 4 GiB. Each stops, or goes on, with a line that says what is missing |
+| `m7-memory-51m`, `-52m`, `-53m`, `-64m`, `-72m`, `-80m`, `-6g` | too little memory for the kernel (51.25 MiB: the amounts at which its heap cannot grow lie less than a megabyte apart); for the first task; for any program and for the desktop; enough for the desktop and for no program, the one that draws the icons included, so that the desktop is plain and a notice says why; enough for the icons and one program at work, and not for a second; enough for the icons and two programs at work; and more than 4 GiB. Each stops, or goes on, with a line that says what is missing |
 | `m7-cpu-qemu64`, `m7-cpu-nehalem`, `m7-cpus-4` | old processor models; more than one processor |
 | `m7-no-pit`, `m7-x2apic` | a machine without the legacy timer chip (the timer is then measured against the ACPI PM timer); the local APIC in x2APIC mode |
 | `m8-iso-boot` | the live system, started from the ISO image in a CD drive on a machine without a disk: the files are there and can be changed; a file of 3.5 MB comes back intact across the pieces the disk in memory is kept in; the explorer; a restart, after which the changes are gone; shutdown |
@@ -115,6 +120,27 @@ What the scenarios cover (`tests/scenarios/`):
 | `p4-install` | a double click on a package starts the Installer, which says what is in it, that packages are not signed, and asks; the program is in `/Apps/Clock` and in the Menu, starts from there and keeps a value in the registry; the newer version is installed over it after a question, and finds that value; Settings lists it with its version and its size and takes it off, and neither a file nor a key of it is left |
 | `p4-install-refused` | packages with a byte of the program changed, with a file named `../../Home/planted.txt`, cut in half, that are a text, that say another name than their program, or that do not exist; a package named `.txt` and a text named `.duff` in the File Explorer; a good package on a volume with less room than it needs. Each is refused with its reason, and no folder and no key is written; with the room back, the same package installs |
 | `p4-install-cut`, `-2` | the machine is switched off while the Installer copies a file of 8 MiB; the next start undoes the installation with a line in the log, nothing of it is left, and the program installs afterwards |
+| `p5-empty-start` | the start of a released system: no window, and the lines of the log that say so; a Command Prompt from the Menu by keys takes a command; Notepad by a double click on its icon; shutdown from the Menu with a program running, and, after a second start, with none |
+| `p5-desktop-icons` | the icons of the desktop, drawn by the program Desktop from the folder `/Home/Desktop`: the seven of a new desktop; marked by a click and by the arrow keys; opened by a double click, by Enter and from the menu of the right button; a file made at the prompt in the folder appears and goes when it is removed, and the others keep their cells; hidden and shown from the menu of the desktop and in Settings; another colour; a click on the background and Ctrl+Alt+D take the keyboard from a window, and the windows come back; the places as the registry keeps them |
+| `p5-shortcuts` | shortcuts written at the prompt: to a program, to a folder, to a text, to a file that is not there, one that says nothing, a text that is called a shortcut and a shortcut that is called a text. Each opened on the desktop and in the File Explorer, with its picture, its properties and, where it cannot be opened, the message that says why; the one that leads nowhere offers to be deleted, and is kept; the file that was missing is made, and the shortcut to it is a good one in both programs at once |
+| `p5-desktop-old-volume` | a volume without the folder of the desktop and without that of the Recycle Bin, as 0.4 left it: the next start makes both, with the seven icons and a line in the log for each; an icon that is removed afterwards stays removed over another start |
+| `p5-desktop-fault` | the Desktop ended from the Task Manager and by a fault (F12 in a test build): it is started again and the icons are back; the fourth end within a minute is the last, with the line in the log and the notice; the windows, the Menu and the shutdown go on without it |
+| `p5-desktop-640x480` | the desktop on the smallest screen, by keyboard: the seven icons in two columns of four, the arrow keys from one column to the other, Enter, Ctrl+Alt+D and the windows back; eighteen files more, which is one icon more than this desktop has cells: the log says so, and the menu of the desktop says how many are not shown |
+| `p5-select-keys` | the icons chosen and moved with the keys: the arrow keys, a letter to the next icon that begins with it, Ctrl and the arrow keys with the space bar, Shift and the arrow keys for a run, Ctrl+A and Escape; Shift+F10 for the menu of the desktop, of one icon and of several; Enter opens two folders in two windows; Alt and the arrow keys move one icon and two together, past an icon that stays, and not past the edge; a folder by Ctrl+Shift+N and a text file from the menu, each named where it stands; Ctrl+X, Enter on a folder and Ctrl+V there; Shift and Delete with their question, answered both ways; the files as they are on the disk afterwards |
+| `p5-select-mouse` | the same with the mouse: a click, Ctrl and a click, Shift and a click, a frame drawn on the empty desktop, alone and with Ctrl; the menu of the right button on an icon that is not chosen, on one of several that are, and on the background; one icon dragged to another cell, two dragged together, a press with a pointer that hardly moves, a drop where it came from and onto an icon that takes nothing; a folder made where the menu was asked for; icons dragged onto a folder and onto a shortcut to a folder; a double click, and a click on the background that takes the keyboard from a window; the files as they are on the disk afterwards |
+| `p5-desktop-places` | the places kept: icons moved by dragging and with the keys, the registry with the cell of each, a restart after which they stand as before, a file and a folder made at the prompt that take free cells and move nothing; "Sort by" in the menu of the desktop, with "Name" and with "Kind"; three icons put far out and the screen set to 800x600 for the next start |
+| `p5-desktop-places-2` | that next start, on the disk the scenario before it left: the icons whose cells this screen does not have stand in the nearest free ones, and the registry still holds their places; one is moved here and keeps the new place; back at 1280x800 all the others stand as before |
+| `p5-desktop-files` | files and folders on the desktop itself: a folder and a text file made from the menu and named in place, a third by Ctrl+Shift+N; another name with F2 and from the menu, Escape; a name that is taken and one that cannot be used, each with its message; three things copied and pasted beside themselves, pasted from the menu where it was asked for, cut and pasted into a folder, dragged into a folder, and one that has a namesake there, which stays; two deleted for good after one question; the properties of one thing, in a window that grows to its lines, and of several together; the folder as it is on the disk afterwards |
+| `p5-explorer-several` | several things at once in the list of the File Explorer: Ctrl and a click, Shift and a click, Shift and Ctrl with the arrow keys, the space bar, Ctrl+A; the menu of the right button for all of them; their properties together; three copied and pasted beside themselves, three moved to another folder, two texts opened in two Notepads, five things deleted for good after one question that names the first three and counts what the folders hold; the folders as they are on the disk afterwards |
+| `p5-bin` | the Recycle Bin: an icon deleted on the desktop with the Delete key, a folder with what it holds and files deleted in the File Explorer, none with a question; Shift and Delete, and a file under `/System`, each for good after the question; a shortcut that leads nowhere, which offers to go to the bin when it is opened, in the File Explorer and on the desktop; the list of the bin with where each thing was, two files of one name side by side; nothing in it opened, named or made; a folder brought back with what it holds, a file to a folder that is gone, a folder to a name that is taken (both answers), two files together each to its own folder; two things deleted for good from the menu; three files deleted together and the bin emptied from the menu of its list (both answers); three icons dragged onto the bin; the bin emptied from the menu of its icon (both answers), and the picture of the icon each time; the records read at the prompt, and the disk image afterwards |
+| `p5-bin-full` | a volume filled to the last piece, as `m7-disk-full` fills it: Delete in the File Explorer asks whether the file is to be deleted for good, because the bin has no room to write it down, and "Cancel" leaves it; "Delete" deletes it; the same question on the desktop, through Message; with room again, Delete goes to the bin; nothing of the attempts is left in the bin on the disk image |
+| `p5-bin-leftovers`, `-2` | what a cut of the power leaves in the bin, made by hand at the prompt: a folder without a record, a record with an empty folder, a record alone, a thing without a record, a thing with half a record, a thing as it should be, a folder that is partly gone, and two things that are nobody's; a restart, and the line of the log that says what was tidied; the list, with "Not known" for the two without a record; one of them brought back to Home. The second start says what it still keeps; the other thing without a past is brought back, the folder deleted for good, the last thing restored to its place, and the bin is empty on the desktop and on the disk |
+| `p5-shortcut-install` | a program on the desktop: Clock installed from a prompt that the Menu opened, with the box "Put a shortcut on the desktop" ticked as it comes: the icon in the first free cell, with the picture the program draws, and the text of the shortcut, which names the program; a double click starts it; the shortcut copied to Documents; the newer version over it, whose question has no box, and the same icon starts the newer one; uninstalled in Settings, whose question says that the shortcut goes too: the icon is gone, the copy in Documents has a warning and says that the program is not there; installed once more with the box cleared by Shift+Tab and the space bar: no icon. The disk image afterwards |
+| `p5-shortcut-make` | shortcuts made by hand: "Shortcut on the desktop" in the File Explorer for a text, a folder and a program of the system, the last called "Notepad 2" because "Notepad" is there; "Put on the desktop" in Settings for a program that was installed without an icon; two texts copied and "Paste shortcut" in the menu of the desktop, one of them with a number; three of the seven icons deleted and "Put the standard icons back", which writes those three and, pressed again, finds none missing; a shortcut that was made opened; every shortcut read on the disk image afterwards |
+| `p5-drag-explorer` | files dragged between two File Explorers and inside one: a file moved into the folder the other window shows, and copied there with Ctrl held; three chosen with Ctrl and dragged together onto the row of a folder; one onto a place at the left, one onto the Recycle Bin there; a name that is taken, refused with the words Paste has for it; a thing let go where it came from, a folder on itself and in a window that shows a folder inside it; Escape on the way, with two rows chosen before and after; a list of twenty that moves at its upper edge until the folder at its top, which was out of sight, takes the file; the disk image afterwards, with the record of the bin |
+| `p5-drag-desktop` | between a File Explorer and the desktop: a file let go on the empty desktop, whose icon stands in the cell under the pointer; an icon dragged into the list; a file onto the icon of a folder, of the Recycle Bin and of Notepad, which starts with it; a file let go on the desktop with Ctrl held, which is copied there and stays in its folder; an icon of the desktop dragged to another cell, which the system carries now; a file dragged out of a File Explorer that shows the folder Desktop, whose icon goes to where it is let go; a restart, after which the icon is where it was put; the disk image afterwards |
+| `p5-drag-programs` | onto other programs: onto the Command Prompt, where the path is written behind `cat ` that was typed, one with a blank in quotes, and Enter shows the file; onto Notepad, which opens the file, and asks first when there are changes that are not saved, with each of its three answers; two files together and a folder, which Notepad does not take; onto Settings, which takes nothing and goes on working; the disk image afterwards |
+| `p5-drag-windows` | windows reached on the way: with a file carried, the pointer rests on the taskbar button of a window that is covered, and of one that is minimized, and the window comes to the front and takes the file; a button that stands for two windows shows their pictures, and resting on one brings that window; pictures of the panel beside the pointer with each of its signs, for a move, a copy and nothing; Alt+Tab on the way, which calls the drag off, and a click afterwards that selects a row |
 
 The scenarios were written against QEMU 11.1 for Windows and the firmware
 that comes with it. A few depend on that firmware: the `m7-memory-*` and
@@ -143,12 +169,16 @@ cargo xtask image && cargo xtask iso && sudo scripts/check-images.sh
 It needs Linux and root, because it attaches the images as loop devices and
 mounts them (read-only). Linux has to find the partition table of the disk
 image and both partitions; mount both file systems; find the kernel on the
-first and exactly the files of `rootfs/` on the second; find the partition
+first and, on the second, exactly the files of `rootfs/`, the programs,
+and what the build tool adds for a new desktop (the folder `/Home/Desktop`
+with its seven shortcuts, which the script writes out for itself, and the
+empty folder `/System/Recycle`); find the partition
 table of the ISO image; mount it as ISO 9660 and see its three files; find
 the boot volume at the place the partition table names and identical to the
 file `EFIBOOT.IMG`; mount the boot volume and find the kernel and
 `LIVE.IMG` on it; and find in `LIVE.IMG` a partition named `DuffOS` with
-the files of `rootfs/`. Where `fsck.vfat` is installed, it checks each of
+the same files as the second partition of the disk image. Where
+`fsck.vfat` is installed, it checks each of
 the four FAT file systems first, and anything it would repair counts as a
 failure. It has one remark on these volumes, which is not a fault: the
 count of free clusters is not filled in. The field is optional and `fatfs`
@@ -221,10 +251,11 @@ Boot
 
 Desktop
 
-- [ ] A calm background with six icons at its right edge, a taskbar
-      along the bottom with "Menu", one button per program and the clock,
-      and two windows: "File Explorer" and "Command Prompt" (in front,
-      with the cursor). Nothing else.
+- [ ] A calm background with seven icons in one column at its right
+      edge, each with a small arrow in its corner, and a taskbar along
+      the bottom with "Menu" and the clock. No window, and nothing else.
+- [ ] "Menu" (or Ctrl+Esc) opens a Command Prompt; a double click on the
+      icon "Home" opens a File Explorer.
 - [ ] The pointer follows the mouse. What it is over lights up: a button of
       a title bar, a button on the taskbar, a row of the file list, an item
       of a menu.
@@ -246,10 +277,55 @@ Desktop
       on it, or the pointer resting on it, shows a small picture of each
       window; a click on a picture brings that window to the front, the
       cross beside its title closes it.
-- [ ] A click marks an icon of the desktop, a double click opens it.
-- [ ] The right button opens a menu on the desktop, on a title bar, on a
-      taskbar button and on the empty part of the taskbar; Escape or a
-      click somewhere else closes it.
+- [ ] A click chooses an icon of the desktop, a double click opens it.
+      Ctrl and a click takes one more in, or out; Shift and a click
+      takes a run; dragging across the background draws a frame, and
+      what it touches is chosen.
+- [ ] Icons that are dragged go with the pointer, faint, while the ones
+      in their cells stay as they are; no empty frames are shown. On a
+      screen wider than 1280 pixels (1440x900, 1920x1080) icons can be
+      put at the left edge as near to it as they stand to the right one.
+- [ ] What is chosen can be dragged to other cells, several icons
+      together as well. Dropped onto the icon "Documents" it goes into
+      that folder. After a restart every icon stands where it was put.
+- [ ] A click on the background, or Ctrl+Alt+D, gives the keyboard to
+      the desktop: the arrow keys go from icon to icon, a letter to the
+      next icon that begins with it, Shift and the arrow keys choose
+      several, Alt and the arrow keys move what is chosen, Enter opens.
+      Ctrl+Alt+D puts the open windows away, and brings them back when
+      it is pressed again.
+- [ ] "New", then "Folder", in the menu of the desktop makes a folder
+      where the pointer was, with its name ready to be typed over. F2 gives it
+      another name, under the icon. Ctrl+C and Ctrl+V put a copy beside
+      it; Delete sends what is chosen to the Recycle Bin, without a
+      question, and the picture of the bin shows that it holds something.
+- [ ] "Sort by", then "Name", in the menu of the desktop puts the icons
+      back in order, down the columns from the upper right corner.
+- [ ] `echo hello > /Home/Desktop/note.txt` at the Command Prompt puts an
+      icon "note.txt" on the desktop, below the seven, at once; a double
+      click opens it in Notepad; `rm /Home/Desktop/note.txt` takes it
+      away.
+- [ ] The right button opens a menu on the desktop ("View", "Sort by",
+      "Refresh", "New", "Paste", "Paste shortcut", "Open the folder
+      Desktop", "Settings", each with a picture in lines), on an icon
+      ("Open", "Cut", "Copy", "Rename", "Delete", "Properties"), on a
+      title bar, on a taskbar button and on the empty part of the
+      taskbar; Escape or a click somewhere else closes it. Shift+F10
+      opens the menu of what is chosen without the mouse.
+- [ ] "View", "Sort by" and "New" have an arrow at their right. Resting
+      on one of them, or a click on it, opens its menu beside it
+      ("Show the icons" with a mark; "Name", "Kind"; "Folder", "Text
+      file"); the item stays marked while the pointer is in that menu.
+      Going straight from "New" to "Text file", across "Paste", keeps
+      the menu of "New" open. Resting on another item puts it away.
+      A click on one of its items does what the item says.
+- [ ] With the keys: the arrow to the right, or Enter, on "Sort by"
+      opens its menu with "Name" marked; up and down move in it; the
+      arrow to the left, or Escape, puts it away and leaves the menu of
+      the desktop open; Enter chooses. Near the right edge of the
+      screen the menu of an item opens at the left of the menu.
+- [ ] The Task Manager lists "Desktop" without a window. Ended there, it
+      is back within a second, and the icons with it.
 - [ ] The clock shows the date and the time of the host.
 
 Command prompt
@@ -287,19 +363,124 @@ Notepad
 
 File explorer
 
-- [ ] It starts in Home with the folders Documents and Pictures; the
-      places at the left go to Home, Documents, Pictures and Computer.
+- [ ] It starts in Home with the folders Desktop, Documents and
+      Pictures; the places at the left go to Home, Documents, Pictures,
+      Computer and Recycle Bin. In Desktop, a folder of Home, the seven
+      icons are files that end with `.link`, of the kind "Shortcut";
+      Enter on `Notepad.link` starts Notepad, and Alt+Enter says where
+      it leads.
+- [ ] Computer shows the disk under "Disks": its name (DUFFOS), a bar
+      that is filled as far as the disk is, and "81.9 MB free of 84.7
+      MB" or so. A double click or Enter opens it: the folders docs,
+      Home, samples, System and tmp. The arrow up (or Backspace) leads
+      back to the disks, with the disk selected, and is grey there.
+      Delete, F2, Ctrl+V and "New" do nothing to a disk: the line at
+      the bottom says to open it. The icon "Computer" on the desktop
+      opens the same view.
+- [ ] The way at the top reads "Computer > DUFFOS > Home > Documents"
+      in Documents. A step lights up under the pointer, and a click on
+      it goes there; the last step, where the window is, does not.
 - [ ] The list shows name, size ("1 KB") and date ("Today 12:50"); a click
       on a heading orders it, the line at the bottom counts the items.
 - [ ] A double click (or Enter) opens a folder; the arrows at the top (or
       Backspace) go up and back. A double click on a text file opens it in
       Notepad; one on `Sunrise.bmp` says that it cannot be opened yet.
 - [ ] "New" makes a folder and a text file. The right button on a file
-      offers Open, Cut, Copy, Rename, Delete and Properties; Delete asks
-      first.
+      offers Open, Cut, Copy, Rename, Delete and Properties; Delete
+      sends the file to the Recycle Bin, and the line at the bottom says
+      so. Shift and Delete ask first, and delete for good.
+- [ ] Ctrl and a click selects one file more, Shift and a click a run,
+      Ctrl+A everything. The line at the bottom says how many are
+      selected; Delete sends all of them to the Recycle Bin, Alt+Enter
+      counts them and what they hold, and the right button on one of
+      them offers Open, Cut, Copy, Delete and Properties for all.
 - [ ] Typing shows only the names that contain what was typed; Escape
       shows all again.
 - [ ] A folder made at the command prompt appears without doing anything.
+
+Recycle Bin
+
+- [ ] A file deleted in Documents and an icon deleted on the desktop are
+      in the Recycle Bin, which opens from its icon and from the place
+      at the left of the File Explorer: each with its name, where it
+      was, its size and when it was deleted.
+- [ ] Enter on a thing in the bin opens nothing: the line at the bottom
+      says "This is in the Recycle Bin. Restore it first."
+- [ ] "Restore" in the menu of a thing puts it back where it was. If the
+      folder it was in has been deleted since, the folder is made again;
+      if something of its name is there, a question offers "Keep both",
+      and the thing comes back as "... - restored".
+- [ ] Delete on a thing in the bin, and "Delete for good...", ask and
+      say that it cannot be brought back.
+- [ ] Icons dragged onto the icon of the Recycle Bin are deleted.
+      "Empty the Recycle Bin..." in the menu of that icon, and in the
+      menu of the empty part of the bin's list, asks with how many
+      things there are; afterwards the icon is that of an empty bin.
+- [ ] In Computer > DUFFOS > System the menu of a file says
+      "Delete...", with dots: deleting there asks first and is final.
+- [ ] A shortcut whose target was deleted says so when it is opened and
+      offers to delete the shortcut; "Delete" sends it to the bin.
+- [ ] `ls /System/Recycle` at the Command Prompt shows a numbered folder
+      and a record for each thing in the bin, and `cat` of a record its
+      three lines: what it is, where the thing was, when it was deleted.
+
+Shortcuts
+
+- [ ] In the File Explorer, "Shortcut on the desktop" in the menu of a
+      text file, of a folder and of `notepad.app` in Computer > DUFFOS >
+      System > Apps puts an icon for each on the desktop, and the line at the
+      bottom says so. The one for the program is called "Notepad 2",
+      because "Notepad" is there, and starts Notepad.
+- [ ] Two files copied in the File Explorer, then "Paste shortcut" in
+      the menu of the desktop: two shortcuts where the menu was opened,
+      and the files are where they were.
+- [ ] `cat` of one of them at the Command Prompt shows its two lines.
+- [ ] Three of the first seven icons deleted; "Put the standard icons
+      back" in Settings, "Desktop", names the three it wrote again, and
+      a second press says "None of the seven is missing."
+
+Dragging
+
+All of it needs the pointer, which no script moves in VMware: there it
+is done by hand, or not at all.
+
+- [ ] A file pressed on in the list of a File Explorer and moved goes
+      with the pointer, its picture and its name beside it. Over the
+      list of a second File Explorer that list gets a frame; let go,
+      the file is in that folder, selected, and gone from the first.
+- [ ] With Ctrl held a plus is beside the pointer, and letting go
+      copies the file: it is in both folders.
+- [ ] Three files chosen with Ctrl and dragged by one of them go
+      together, as "3 things"; let go on the row of a folder, they are
+      in that folder.
+- [ ] A file let go on "Documents" at the left is in Documents; one let
+      go on "Recycle Bin" there is in the bin.
+- [ ] A folder dragged onto its own row, or into a window that shows a
+      folder inside it, has a crossed circle beside the pointer, and
+      letting go does nothing. Escape on the way leaves everything as
+      it was, and what was chosen is still chosen.
+- [ ] In a folder with more files than the window shows, a file held at
+      the upper or the lower edge of the list makes the list move.
+- [ ] A file let go on the empty desktop has its icon where it was let
+      go, also after a restart. An icon dragged into a File Explorer is
+      in that folder and off the desktop.
+- [ ] A file let go on the icon of a folder is in the folder; on the
+      icon of the Recycle Bin, in the bin; on the icon of Notepad, open
+      in a new Notepad.
+- [ ] A file let go on an open Notepad is opened there, after the
+      question about unsaved changes if there are any. Two files, or a
+      folder, have the crossed circle.
+- [ ] "cat " typed at the Command Prompt and a file let go on its
+      window: the path stands behind it, in quotes if it holds a
+      blank, and Enter shows the file.
+- [ ] Over Settings the crossed circle shows, and letting go does
+      nothing.
+- [ ] With a file carried, the pointer resting on the taskbar button of
+      a window that is covered or minimized brings that window to the
+      front; a button of several windows shows their pictures, and
+      resting on one brings that window. The file can be let go there.
+- [ ] Alt+Tab while a file is carried: it is carried no further, and
+      the next click is a click.
 
 Settings
 
@@ -311,6 +492,12 @@ Settings
 - [ ] "Desktop": the switch takes the icons away and brings them back at
       once; a colour changes the desktop at once.
 - [ ] "Taskbar": the switches change the buttons and the clock at once.
+- [ ] "Keyboard": with the switch off, no menu names keys beside its
+      items any more: the menu of the desktop ("Refresh" without "F5",
+      "Folder" under "New" without "Ctrl+Shift+N"), the menu of an icon,
+      the menus of Notepad and of the File Explorer, the menu of a text
+      field. The menus are narrower, and the keys do what they did.
+      With the switch on again the keys are named again.
 - [ ] After a restart everything is as it was set.
 - [ ] `reg system` at the Command Prompt lists what was set, and `reg set
       system/desktop/colour = Sand` changes the desktop at once.
@@ -338,18 +525,29 @@ Installing
 - [ ] In the File Explorer, `/samples/clock-1.0.0.duff` has the picture
       of a package. Opening it starts the Installer, which names Clock
       1.0.0, `/Apps/Clock` and the room it takes, and says that packages
-      are not signed. "Install" ends with "Clock 1.0.0 is installed. It
-      is in the Menu now."
+      are not signed. It asks in its own window: nothing covers those
+      facts. At the lower left is a box with a tick, "Put a shortcut on
+      the desktop", at the lower right the buttons "Install" and
+      "Cancel". "Install" ends with "Clock 1.0.0 is installed" and "It
+      is in the Menu and on the desktop now.", in the same window, with
+      the button "Close".
 - [ ] Clock is in the Menu, between Command Prompt and Settings, and
-      starts. H changes between 24 and 12 hours.
-- [ ] Opening `clock-1.1.0.duff` asks "Clock 1.0.0 is installed. Replace
-      it with version 1.1.0?". Afterwards Clock shows the seconds too,
-      and still counts the hours the way it was left.
+      starts. H changes between 24 and 12 hours. Its icon is on the
+      desktop, below the last one, with the face of a clock for a
+      picture; a double click starts the program.
+- [ ] Opening `clock-1.1.0.duff` asks "Replace Clock 1.0.0 with version
+      1.1.0?", without a box. Afterwards Clock shows the
+      seconds too, and still counts the hours the way it was left; the
+      desktop has the one icon it had, which starts the newer version.
 - [ ] Settings, "Apps", lists Clock 1.1.0 and what its file holds (72
-      KB). "Uninstall" asks, and then the list is empty, Clock is gone
-      from the Menu, `/Apps` holds no
+      KB). "Uninstall" asks, and says that the shortcut on the desktop
+      goes too; then the list is empty, Clock is gone from the Menu and
+      from the desktop, `/Apps` holds no
       folder for it, and `reg system/installed`, `reg system/programs`
       and `reg apps/clock` each say that nothing is stored.
+- [ ] Installed again with the box cleared (a click on it, or Shift+Tab
+      and the space bar): "It is in the Menu now.", and no icon. "Put on
+      the desktop" in Settings, "Apps", makes the icon after all.
 - [ ] With a test build: `/samples/faults.app packages /tmp` writes
       packages that are wrong. Opening `/tmp/changed.duff` and
       `/tmp/escapes.duff` each ends in a message that says what is
@@ -478,6 +676,53 @@ the button "Uninstall") was done with Enter, the chooser that an unknown
 ending brings, and the Delete key instead; with the mouse it ran in QEMU
 only.
 
+With phase 5 (a start with no window, the icons of the desktop as files)
+the keyboard items of "The desktop" were gone through on VMware
+Workstation 26, the same way, with a build that has `test-mirror`,
+milestone by milestone: the lines of the boot log for a start without a
+window; a Command Prompt from the Menu, `echo` and `ls /Home` in it; the
+arrow keys down the icons, each marked in turn; Enter on "Notepad", on
+"Command Prompt" (`ls /Home/Desktop` listed the seven shortcuts) and on
+"Computer", which opened the File Explorer on `/`; Ctrl+Alt+D with a
+window open, three times, each of which put it away and left the keyboard
+on the icons, and a fourth time, which brought the last window back;
+three icons chosen with Shift and Down and moved with Alt and the arrow
+keys, two columns to the left and one cell down; Restart from the Menu,
+after which the log names the same cells for them; a folder made with
+Ctrl+Shift+N, named "Box" in place and opened with Enter in the File
+Explorer; for the Recycle Bin, such a folder deleted with Delete ("binned
+/Home/Desktop/Box", "the Recycle Bin holds something") and `Welcome.txt`
+deleted the same way in the File Explorer; Enter on the icon of the bin,
+whose list names both and where they were ("/System/Recycle: 2 items");
+Shift+F10 and "Restore" on the text, which is in `/Home/Documents` again;
+Shift+F10 on the icon of the bin, "Empty the Recycle Bin..." and Enter on
+"Empty" ("Emptied the Recycle Bin: 1 thing is gone."); for the shortcuts
+of programs, Clock installed from its package with Enter in the File
+Explorer and the box of the Installer left ticked ("put clock on the
+desktop as Clock.link", eight icons, the eighth with a picture of its
+own); the letter C pressed until "Clock" was marked, and Enter, which
+started the program; Clock taken off on the page "Apps" of Settings with
+Delete, whose question says that its shortcut on the desktop goes too
+("took off the desktop: Clock.link", seven icons again); Shut down from
+the Menu, with three programs running and, other times, with one or none.
+What needs the pointer there (a click and a double click on an icon, the
+menu of the right button on an icon and on the background, the frame,
+dragging, a drop on the bin, a click on the box of the Installer,
+"Shortcut on the desktop" and "Paste shortcut" from their menus) ran in
+QEMU only.
+
+When dragging from one window to another was built (milestone 6 of phase
+5), the machine was started once more on VMware Workstation 26, the same
+way: the letter D and Enter on the desktop opened "Documents" in the File
+Explorer; End marked `Welcome.txt`, Ctrl+X cut it ("Welcome.txt moves to
+where you paste it."), Ctrl+Alt+D put the window away, and Ctrl+V on the
+desktop moved the file there ("pasted Welcome.txt into /Home/Desktop",
+eight icons, the eighth at cell 0.7, and one item left in the folder);
+Shut down from the Menu, and the machine was off. No line of the log
+failed. That shows that the system starts, works and turns off there with
+the kernel's new code for the mouse in it, and nothing more: nothing was
+dragged in VMware, because nothing but a hand moves the pointer there.
+
 When the USB drivers were added, the "USB" part was gone through on VMware
 Workstation 26 with the machine `cargo xtask vmware --usb` writes, again
 through the command-line tools: all items but the last. Before that, with a
@@ -565,6 +810,9 @@ it gets, and then go on without it.
   button, the wheel, double clicks and selecting were run in QEMU only,
   and so were the icons on the desktop and the panel with the small
   pictures of the windows.
+- Dragging files from one window to another in VMware. It needs the
+  pointer, so the four `p5-drag-*` scenarios ran in QEMU only, and nobody
+  has gone through the part "Dragging" of the checklist by hand there.
 - The size a screen names in its EDID. Neither QEMU's firmware nor
   VMware's passes an EDID on, so the automatic size was 1280x800 (or the
   largest size on offer below that) in every run, and reading an EDID and

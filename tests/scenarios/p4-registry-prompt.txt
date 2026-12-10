@@ -2,7 +2,7 @@
 # removes values; every change is in the file of its branch at once, and the
 # file is written whole. After a restart everything is there again, and a
 # branch that holds nothing any more has no file.
-option features test-mirror
+option features test-mirror,start-windows
 wait-serial "shell? /> " 120
 wait-log "Started desktop (1280x800, 2 windows)" 20
 expect-serial "[  OK  ] Started registry (nothing is stored yet; the defaults are in use)"

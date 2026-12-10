@@ -4,6 +4,7 @@
 // The drawing code is shared with the programs: see the `duffos-gfx` crate.
 pub use duffos_gfx::{canvas, font, icons, painter, theme};
 
+pub mod carry;
 pub mod console;
 pub mod desktop;
 pub mod menu;

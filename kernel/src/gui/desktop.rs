@@ -11,14 +11,31 @@
 //!
 //! The taskbar has a button for each window, or, if the settings say so,
 //! one for all windows of a program; such a button brings up small pictures
-//! of its windows to choose from ([`super::preview`]). On the background
-//! itself there are a few icons that open folders and programs.
+//! of its windows to choose from ([`super::preview`]).
+//!
+//! The background of the screen is the window of a program too: of the
+//! Desktop, a program of the system that draws the icons there. That
+//! window is as large as the part of the screen that windows can use, lies
+//! behind every other, has no frame and no button on the taskbar, and is
+//! not one of the windows that Alt+Tab goes through. It has the keyboard
+//! when no other window is in front, after a click on it, and after
+//! Ctrl+Alt+D, which also takes the other windows off the screen and, the
+//! next time, brings them back. While no program has the background, it is
+//! the plain colour of the desktop.
+//!
+//! Things are carried from one window to another with the mouse: a program
+//! hands over what the user has taken hold of in its window, and from then
+//! on the desktop shows it beside the pointer, tells the window under the
+//! pointer that it is there, hears from it what letting go would do, and
+//! gives it to the window it is let go over ([`super::carry`], and the
+//! rules in `duffos_kcore::drag`).
 //!
 //! Drawing is done on a copy of the screen in ordinary memory (the back
 //! buffer). Only the rectangles in which something changed are painted
 //! again there, from back to front, and then copied to the framebuffer, so
 //! nothing ever flickers.
 
+use alloc::boxed::Box;
 use alloc::format;
 use alloc::string::String;
 use alloc::sync::Arc;
@@ -27,18 +44,20 @@ use alloc::vec::Vec;
 use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use duffos_fs::Timestamp;
+use duffos_kcore::drag::{self, Effect, Over, Rested, Step, Steps};
 use duffos_kcore::keyboard::{Key, KeyEvent, Modifiers};
 use duffos_kcore::mouse::{Buttons, MousePacket};
 use duffos_registry::programs;
 
 use super::canvas::{Canvas, Corners, Rect};
+use super::carry;
 use super::font::{self, CELL_W, Weight};
 use super::icons::{self, Icon};
 use super::menu::{Menu, MenuItem};
 use super::painter::{Painter, text_y};
 use super::preview::{Preview, Spot};
 use super::theme;
-use super::window::{Cursor, MouseButton, Window, WindowEvent};
+use super::window::{BACKDROP_ID, Cursor, MouseButton, Window, WindowEvent};
 use crate::apps::{self, Identity};
 use crate::drivers::framebuffer::{Color, FramebufferInfo};
 use crate::drivers::ps2;
@@ -71,6 +90,9 @@ const GRIP_INSIDE: i32 = 3;
 const GRIP_CORNER: i32 = 16;
 /// How much of a window must stay on the screen when it is moved.
 const KEEP_VISIBLE: i32 = 80;
+/// How much of the screen stays free on either side of a window that is
+/// given the size its program asks for.
+const ASKED_MARGIN: i32 = 8;
 /// Where the first window goes that has no place of its own, and how far
 /// from it the next ones go.
 const CASCADE_START: (i32, i32) = (72, 48);
@@ -103,7 +125,6 @@ const DO_MAXIMIZE: u16 = 12;
 const DO_CLOSE: u16 = 13;
 const DO_NEW_WINDOW: u16 = 14;
 const DO_CLOSE_ALL: u16 = 15;
-const DO_OPEN: u16 = 16;
 /// Start a program of the list of programs: this for the first one of the
 /// list as it was when the menu opened, the next number for the next.
 const DO_PROGRAM: u16 = 100;
@@ -118,13 +139,20 @@ const PREVIEW_LINGER_TICKS: u64 = time::TICK_HZ * 3 / 10;
 const PREVIEW_REFRESH_TICKS: u64 = time::TICK_HZ;
 /// The longest the desktop sleeps while it waits for one of those moments.
 const HOVER_WAKEUP_MS: u64 = 50;
+/// How long the pointer rests on an item of a menu before the menu of
+/// that item opens, or the one of another item goes away, in ticks: long
+/// enough to get from an item to its menu across the items below it.
+const SUBMENU_DELAY_TICKS: u64 = time::TICK_HZ / 4;
 
-/// Room for an icon of the desktop and its label.
-const SHORTCUT_CELL: (i32, i32) = (96, 88);
-/// Icons in a column.
-const SHORTCUT_ROWS: usize = 3;
-/// Space between the icons and the edges of the screen.
-const SHORTCUT_MARGIN: i32 = 16;
+/// Height of the panel that shows beside the pointer what is carried.
+const CARRIED_HEIGHT: i32 = 28;
+/// The widest its label is shown.
+const CARRIED_LABEL_WIDTH: i32 = 220;
+/// Where the panel stands from the pointer: to the right and below.
+const CARRIED_OFFSET: (i32, i32) = (14, 20);
+/// The sign for a place that takes nothing of what is carried: a circle
+/// with a line across.
+const NO_ENTRY: &str = "tint ring 32 32 22 6, line 17 17 47 47 6";
 
 /// Slot number of the desktop's task plus one; zero while it does not run.
 static DESKTOP_TASK: AtomicUsize = AtomicUsize::new(0);
@@ -155,6 +183,13 @@ pub enum Command {
         /// The program the window belongs to.
         program: Arc<Identity>,
     },
+    /// Make a window the background of the screen: behind all others,
+    /// without a frame, in the part of the screen that windows can use.
+    AddBackdrop {
+        window: Arc<Window>,
+        /// The program that draws the background.
+        program: Arc<Identity>,
+    },
     /// Take a window off the screen.
     Remove(u32),
     /// Bring a window to the front.
@@ -166,8 +201,14 @@ pub enum Command {
         y: i32,
         items: Vec<MenuItem>,
     },
+    /// Give a window another size, as far as the screen has room for it:
+    /// `size` is the client area its program asks for.
+    Resize { window: u32, size: (usize, usize) },
     /// Tell the user something that no window is there to tell.
     Notice(String),
+    /// Begin to carry what the program of this window has handed over
+    /// ([`carry::offer`]).
+    Carry(u32),
 }
 
 fn wake_desktop() {
@@ -191,6 +232,12 @@ pub fn notice(text: &str) {
 /// [`Window::draw`].
 pub fn request_redraw() {
     REDRAW.store(true, Ordering::Release);
+    wake_desktop();
+}
+
+/// Tells the desktop that a window has said what letting go over it would
+/// do with what is carried. Called by [`Window::set_drop_answer`].
+pub fn carried_answered() {
     wake_desktop();
 }
 
@@ -225,11 +272,6 @@ pub fn windows_opened() -> usize {
 /// Number of buttons the windows have on the taskbar.
 pub fn task_button_count() -> usize {
     TASK_BUTTONS.load(Ordering::Acquire)
-}
-
-/// What the icons of the desktop are called.
-pub fn shortcut_labels() -> Vec<&'static str> {
-    SHORTCUTS.iter().map(|shortcut| shortcut.label()).collect()
 }
 
 /// Size of the frame around a client area of the given size, for placing
@@ -290,7 +332,8 @@ impl Edges {
 /// What a point of the screen belongs to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Hit {
-    /// The desktop itself.
+    /// The desktop itself, where no program has it. (Where one has, the
+    /// background is the client area of that program's window.)
     Background,
     Launcher,
     /// A button on the taskbar: that of a window, or that of all windows
@@ -304,83 +347,13 @@ enum Hit {
     Client(u32),
     /// The open menu: one of its items, or the space between them.
     Menu(Option<usize>),
+    /// The menu of an item of the open menu, open beside it: one of its
+    /// items, or the space between them.
+    Submenu(Option<usize>),
     /// The windows a button of the taskbar has brought up: one of them, or
     /// the space around them.
     Preview(Option<Spot>),
-    /// An icon on the desktop.
-    Shortcut(Shortcut),
     Notice,
-}
-
-/// An icon on the desktop: something to open with a double click.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Shortcut {
-    Computer,
-    Home,
-    Documents,
-    Notepad,
-    CommandPrompt,
-    Settings,
-}
-
-/// The icons on the desktop. They stand in columns of [`SHORTCUT_ROWS`],
-/// the first column at the right edge of the screen.
-const SHORTCUTS: [Shortcut; 6] = [
-    Shortcut::Computer,
-    Shortcut::Home,
-    Shortcut::Documents,
-    Shortcut::Notepad,
-    Shortcut::CommandPrompt,
-    Shortcut::Settings,
-];
-
-impl Shortcut {
-    fn label(self) -> &'static str {
-        match self {
-            Shortcut::Computer => "Computer",
-            Shortcut::Home => "Home",
-            Shortcut::Documents => "Documents",
-            Shortcut::Notepad => "Notepad",
-            Shortcut::CommandPrompt => "Command Prompt",
-            Shortcut::Settings => "Settings",
-        }
-    }
-
-    /// The label as it is written below the picture, line by line.
-    fn lines(self) -> &'static [&'static str] {
-        match self {
-            Shortcut::Computer => &["Computer"],
-            Shortcut::Home => &["Home"],
-            Shortcut::Documents => &["Documents"],
-            Shortcut::Notepad => &["Notepad"],
-            Shortcut::CommandPrompt => &["Command", "Prompt"],
-            Shortcut::Settings => &["Settings"],
-        }
-    }
-
-    fn icon(self) -> Icon {
-        match self {
-            Shortcut::Computer => Icon::Monitor,
-            Shortcut::Home => Icon::HomeFolder,
-            Shortcut::Documents => Icon::DocumentsFolder,
-            Shortcut::Notepad => Icon::Notepad,
-            Shortcut::CommandPrompt => Icon::Terminal,
-            Shortcut::Settings => Icon::Gear,
-        }
-    }
-
-    /// The program of the system the icon starts, by its id, and what that
-    /// program is to open.
-    fn target(self) -> (&'static str, Option<&'static str>) {
-        match self {
-            Shortcut::Computer => (programs::EXPLORER, Some("/")),
-            Shortcut::Home => (programs::EXPLORER, Some("/Home")),
-            Shortcut::Documents => (programs::EXPLORER, Some("/Home/Documents")),
-            Shortcut::Notepad => (programs::NOTEPAD, None),
-            Shortcut::CommandPrompt => (programs::PROMPT, None),
-            Shortcut::Settings => (programs::SETTINGS, None),
-        }
-    }
 }
 
 /// A button on the taskbar: a window, or all windows of a program.
@@ -418,8 +391,6 @@ enum MenuOwner {
     /// The desktop, for all windows of a program: what a right click on
     /// their button on the taskbar shows.
     Group(Arc<Identity>),
-    /// The desktop, for one of its icons.
-    Shortcut(Shortcut),
 }
 
 /// What the pointer is doing while a button is held.
@@ -441,6 +412,11 @@ enum Drag {
     /// Buttons that were pressed inside a client area are held: the window
     /// gets everything the mouse does until they are all released.
     Client(u32),
+    /// The program of such a window has handed over something that is
+    /// carried to wherever the left button is let go ([`Desktop::carry`]).
+    /// No window gets what the mouse does: the one under the pointer is
+    /// told that something is carried over it.
+    Carry,
 }
 
 /// A window and its place on the screen.
@@ -457,6 +433,9 @@ struct Managed {
     restore: Rect,
     maximized: bool,
     minimized: bool,
+    /// The window is the background of the screen: it has no frame, and
+    /// its place is behind all others.
+    backdrop: bool,
 }
 
 impl Managed {
@@ -470,6 +449,9 @@ impl Managed {
 
     /// The part that belongs to the program.
     fn client(&self) -> Rect {
+        if self.backdrop {
+            return self.frame;
+        }
         Rect::new(
             self.frame.x + BORDER,
             self.frame.y + BORDER + TITLE_HEIGHT,
@@ -486,7 +468,7 @@ impl Managed {
 
     /// Everything the window puts on the screen, its shadow included.
     fn outer(&self) -> Rect {
-        if self.maximized {
+        if self.maximized || self.backdrop {
             self.frame
         } else {
             self.frame.inset(-(theme::SHADOW_SPREAD + theme::SHADOW_OFFSET))
@@ -508,6 +490,24 @@ struct Click {
     y: i32,
     tick: u64,
     count: u8,
+}
+
+/// What is shown beside the pointer of what is carried.
+struct Shown {
+    icon: Icon,
+    label: String,
+    /// Where the panel was last put.
+    rect: Rect,
+    /// The window the pointer was over and what letting go would have
+    /// done, as the tests were last told.
+    told: Option<(Option<u32>, Effect)>,
+}
+
+impl Shown {
+    /// The panel with its shadow.
+    fn outer(&self) -> Rect {
+        self.rect.inset(-(theme::SHADOW_SPREAD + theme::SHADOW_OFFSET))
+    }
 }
 
 /// Something the desktop tells the user in a panel of its own.
@@ -651,10 +651,17 @@ pub struct Desktop {
     /// The screen as it should be, `fb.width * fb.height` native pixels.
     back: Vec<u32>,
     /// The windows from back to front. The last one that is not minimized
-    /// has the focus.
+    /// has the focus, unless the background has it. The window that is the
+    /// background, if a program has it, is the first.
     windows: Vec<Managed>,
     /// Number of the window that has the focus, as the windows were told.
     focus: Option<u32>,
+    /// The background has the keyboard though windows are on the screen:
+    /// the user clicked on it, or asked for the desktop.
+    desk_focus: bool,
+    /// The windows that showing the desktop took off the screen, from
+    /// front to back: asking for the desktop again brings them back.
+    put_away: Vec<u32>,
     pointer: (i32, i32),
     pointer_shape: Pointer,
     buttons: Buttons,
@@ -667,6 +674,9 @@ pub struct Desktop {
     inside: Option<u32>,
     last_click: Option<Click>,
     menu: Option<(MenuOwner, Menu)>,
+    /// The tick at which the pointer came to rest on an item of the menu
+    /// that the menu open beside it does not belong to.
+    menu_rest: Option<u64>,
     /// The programs of the list of programs, as they were when it was last
     /// opened: what is chosen there is looked up here.
     listed: Vec<Arc<Identity>>,
@@ -680,8 +690,6 @@ pub struct Desktop {
     resting: Option<(u32, u64)>,
     /// The tick at which the pointer left the windows it had brought up.
     left_preview: Option<u64>,
-    /// The icon of the desktop that is marked.
-    selected: Option<Shortcut>,
     /// A round of Alt+Tab that is under way: the windows from front to back
     /// as they stood when it began (with whether each was minimized), and
     /// the one the round has arrived at.
@@ -695,6 +703,13 @@ pub struct Desktop {
     damage: Vec<Rect>,
     /// The settings as the desktop last read them.
     settings: Settings,
+    /// What is carried from one window to another: whose answer counts and
+    /// who is told what.
+    carry: drag::Drag,
+    /// What is shown of it beside the pointer, while it is carried.
+    carried: Option<Shown>,
+    /// The sign for a place that takes nothing.
+    no_entry: Icon,
 }
 
 impl Desktop {
@@ -710,6 +725,8 @@ impl Desktop {
             back,
             windows: Vec::new(),
             focus: None,
+            desk_focus: false,
+            put_away: Vec::new(),
             pointer: (fb.width as i32 / 2, fb.height as i32 / 2),
             pointer_shape: Pointer::Arrow,
             buttons: Buttons::default(),
@@ -719,19 +736,24 @@ impl Desktop {
             inside: None,
             last_click: None,
             menu: None,
+            menu_rest: None,
             listed: Vec::new(),
             notice: None,
             entries: Vec::new(),
             preview: None,
             resting: None,
             left_preview: None,
-            selected: None,
             switching: None,
             cascade: 0,
             clock: fs::clock(),
             clock_read: time::ticks(),
             damage: Vec::new(),
             settings,
+            carry: drag::Drag::new(),
+            carried: None,
+            // The cross that closes a window stands in if the drawing
+            // cannot be kept.
+            no_entry: Icon::from_description(NO_ENTRY).unwrap_or(Icon::Close),
         })
     }
 
@@ -792,27 +814,19 @@ impl Desktop {
         self.entries.iter().position(|entry| entry.key() == key)
     }
 
-    /// Where an icon of the desktop is; nowhere if the screen has no room
-    /// for it.
-    fn shortcut_rect(&self, shortcut: Shortcut) -> Rect {
-        let index = SHORTCUTS.iter().position(|other| *other == shortcut).unwrap_or(0);
-        let (column, row) = ((index / SHORTCUT_ROWS) as i32, (index % SHORTCUT_ROWS) as i32);
-        let work = self.work();
-        let cell = Rect::new(
-            work.right() - SHORTCUT_MARGIN - (column + 1) * SHORTCUT_CELL.0,
-            work.y + SHORTCUT_MARGIN + row * SHORTCUT_CELL.1,
-            SHORTCUT_CELL.0,
-            SHORTCUT_CELL.1,
-        );
-        if cell.x >= work.x && cell.bottom() <= work.bottom() {
-            cell.inset(2)
-        } else {
-            Rect::default()
-        }
-    }
-
     fn index_of(&self, id: u32) -> Option<usize> {
         self.windows.iter().position(|managed| managed.id() == id)
+    }
+
+    /// The number of the window that is the background, if a program has
+    /// the background.
+    fn backdrop(&self) -> Option<u32> {
+        self.windows.first().filter(|managed| managed.backdrop).map(Managed::id)
+    }
+
+    /// How many windows there are, the background not counted.
+    fn count_windows(&self) -> usize {
+        self.windows.iter().filter(|managed| !managed.backdrop).count()
     }
 
     fn pointer_rect(&self) -> Rect {
@@ -826,10 +840,17 @@ impl Desktop {
 
     /// Finds out what a point of the screen belongs to.
     fn hit(&self, x: i32, y: i32) -> Hit {
-        if let Some((_, menu)) = &self.menu
-            && menu.rect.contains(x, y)
-        {
-            return Hit::Menu(menu.item_at(x, y));
+        if let Some((_, menu)) = &self.menu {
+            // The menu of an item lies over the edge of the menu the item
+            // is in.
+            if let Some((_, sub)) = &menu.sub
+                && sub.rect.contains(x, y)
+            {
+                return Hit::Submenu(sub.item_at(x, y));
+            }
+            if menu.rect.contains(x, y) {
+                return Hit::Menu(menu.item_at(x, y));
+            }
         }
         if let Some(preview) = &self.preview
             && preview.rect.contains(x, y)
@@ -852,6 +873,14 @@ impl Desktop {
         }
         for managed in self.windows.iter().rev().filter(|managed| !managed.minimized) {
             let (id, frame) = (managed.id(), managed.frame);
+            // The background has no frame to take hold of: all of it
+            // belongs to its program.
+            if managed.backdrop {
+                if frame.contains(x, y) {
+                    return Hit::Client(id);
+                }
+                continue;
+            }
             let reach = if managed.maximized { frame } else { frame.inset(-GRIP_OUTSIDE) };
             if !reach.contains(x, y) {
                 continue;
@@ -886,13 +915,6 @@ impl Desktop {
             }
             return Hit::Title(id);
         }
-        if self.settings.desktop_icons
-            && let Some(shortcut) = SHORTCUTS
-                .into_iter()
-                .find(|shortcut| self.shortcut_rect(*shortcut).contains(x, y))
-        {
-            return Hit::Shortcut(shortcut);
-        }
         Hit::Background
     }
 
@@ -906,12 +928,17 @@ impl Desktop {
                 .map(|position| self.task_button(position))
                 .unwrap_or_default(),
             Hit::Preview(_) => self.preview.as_ref().map(|preview| preview.rect).unwrap_or_default(),
-            Hit::Shortcut(shortcut) => self.shortcut_rect(shortcut),
             Hit::TitleButton(id, button) => self
                 .index_of(id)
                 .map(|index| self.windows[index].button(button))
                 .unwrap_or_default(),
             Hit::Menu(_) => self.menu.as_ref().map(|(_, menu)| menu.rect).unwrap_or_default(),
+            Hit::Submenu(_) => self
+                .menu
+                .as_ref()
+                .and_then(|(_, menu)| menu.sub.as_ref())
+                .map(|(_, sub)| sub.rect)
+                .unwrap_or_default(),
             _ => Rect::default(),
         }
     }
@@ -948,31 +975,54 @@ impl Desktop {
     // --- Windows ------------------------------------------------------------
 
     /// Tells the windows which of them has the focus now, if that changed.
+    /// It is the window in front; the background has it instead when the
+    /// user gave it to it, and when no window is on the screen.
     fn update_focus(&mut self) {
-        let front = self.windows.iter().rev().find(|managed| !managed.minimized).map(Managed::id);
-        if front == self.focus {
+        let front = self
+            .windows
+            .iter()
+            .rev()
+            .find(|managed| !managed.minimized && !managed.backdrop)
+            .map(Managed::id);
+        let focus = match (front, self.backdrop()) {
+            (Some(front), _) if !self.desk_focus => Some(front),
+            (_, Some(backdrop)) => Some(backdrop),
+            (front, None) => front,
+        };
+        if focus == self.focus {
             return;
         }
-        for (id, focused) in [(self.focus, false), (front, true)] {
+        for (id, focused) in [(self.focus, false), (focus, true)] {
             if let Some(index) = id.and_then(|id| self.index_of(id)) {
                 self.windows[index].window.send(WindowEvent::Focus(focused));
-                self.damage_window(index);
+                // The background has no frame that shows who has the focus:
+                // its program draws what there is to show.
+                if !self.windows[index].backdrop {
+                    self.damage_window(index);
+                }
             }
         }
-        self.focus = front;
+        self.focus = focus;
         self.damage_taskbar();
-        match front.and_then(|id| self.index_of(id)) {
+        match focus.and_then(|id| self.index_of(id)) {
+            Some(index) if self.windows[index].backdrop => mirror!("focus desktop"),
             Some(index) => mirror!("focus {} {}", self.windows[index].id(), self.windows[index].title),
             None => mirror!("focus none"),
         }
     }
 
     /// Brings a window to the front and back on the screen if it was
-    /// minimized.
+    /// minimized. The background stays behind everything: it is given the
+    /// keyboard.
     fn activate(&mut self, id: u32) {
         let Some(index) = self.index_of(id) else {
             return;
         };
+        if self.windows[index].backdrop {
+            self.desk_focus = true;
+            return;
+        }
+        self.desk_focus = false;
         let mut managed = self.windows.remove(index);
         managed.minimized = false;
         self.windows.push(managed);
@@ -983,13 +1033,54 @@ impl Desktop {
     /// Takes a window off the screen; its button on the taskbar stays. The
     /// window goes behind all others, so that Alt+Tab comes to it last.
     fn minimize(&mut self, id: u32) {
-        if let Some(index) = self.index_of(id) {
+        if let Some(index) = self.index_of(id)
+            && !self.windows[index].backdrop
+        {
             self.damage_window(index);
             let mut managed = self.windows.remove(index);
             managed.minimized = true;
-            self.windows.insert(0, managed);
+            // Behind all others, and in front of the background.
+            let behind = self.windows.iter().take_while(|managed| managed.backdrop).count();
+            self.windows.insert(behind, managed);
             self.damage_taskbar();
             mirror!("window {id} minimized");
+        }
+    }
+
+    /// Shows the desktop: takes every window off the screen and gives the
+    /// background the keyboard. Asked again while no window is on the
+    /// screen, it brings back the windows it took off.
+    fn show_desktop(&mut self) {
+        // From the front to the back, which keeps their order.
+        let on_screen: Vec<u32> = self
+            .windows
+            .iter()
+            .rev()
+            .filter(|managed| !managed.minimized && !managed.backdrop)
+            .map(Managed::id)
+            .collect();
+        if on_screen.is_empty() {
+            let back = core::mem::take(&mut self.put_away);
+            match back.len() {
+                1 => mirror!("desktop: 1 window comes back"),
+                count => mirror!("desktop: {count} windows come back"),
+            }
+            // The one that was in front last, so that it is in front again.
+            for id in back.into_iter().rev() {
+                if self.index_of(id).is_some_and(|index| self.windows[index].minimized) {
+                    self.activate(id);
+                }
+            }
+        } else {
+            match on_screen.len() {
+                1 => mirror!("desktop: 1 window put away"),
+                count => mirror!("desktop: {count} windows put away"),
+            }
+            for &id in &on_screen {
+                self.minimize(id);
+            }
+            self.put_away = on_screen;
+            self.desk_focus = true;
         }
     }
 
@@ -999,10 +1090,19 @@ impl Desktop {
     /// were last used, and around. With Shift it goes the other way. The
     /// windows that are passed on the way stay where they were.
     fn switch_window(&mut self, forward: bool) {
+        // A round that begins while the background has the keyboard begins
+        // one step earlier: its first step leads to the window in front,
+        // not to the one behind it.
+        let from_desktop = self.switching.is_none() && self.focus.is_some() && self.focus == self.backdrop();
         let (mut order, at) = match self.switching.take() {
             Some(round) => round,
             None => (
-                self.windows.iter().rev().map(|managed| (managed.id(), managed.minimized)).collect(),
+                self.windows
+                    .iter()
+                    .rev()
+                    .filter(|managed| !managed.backdrop)
+                    .map(|managed| (managed.id(), managed.minimized))
+                    .collect(),
                 0,
             ),
         };
@@ -1013,11 +1113,19 @@ impl Desktop {
         }
         let count = order.len();
         let at = at.min(count - 1);
-        let at = if forward { (at + 1) % count } else { (at + count - 1) % count };
+        let at = match (from_desktop, forward) {
+            (true, true) => 0,
+            (true, false) => count - 1,
+            (false, true) => (at + 1) % count,
+            (false, false) => (at + count - 1) % count,
+        };
         // Everything back to where it stood when the round began; a window
-        // that was opened since stays in front of those.
+        // that was opened since stays in front of those, and the background
+        // behind them all.
         let place = |id: u32| order.iter().position(|&(other, _)| other == id);
-        self.windows.sort_by_key(|managed| core::cmp::Reverse(place(managed.id()).map_or(0, |place| place + 1)));
+        self.windows.sort_by_key(|managed| {
+            core::cmp::Reverse(if managed.backdrop { usize::MAX } else { place(managed.id()).map_or(0, |place| place + 1) })
+        });
         for managed in &mut self.windows {
             if let Some(&(_, minimized)) = order.iter().find(|&&(id, _)| id == managed.id()) {
                 managed.minimized = minimized;
@@ -1119,12 +1227,44 @@ impl Desktop {
             restore: frame,
             maximized: false,
             minimized: false,
+            backdrop: false,
         });
+        // A new window is in front and has the keyboard.
+        self.desk_focus = false;
         self.damage_window(self.windows.len() - 1);
         self.damage_taskbar();
         WINDOWS_OPENED.fetch_add(1, Ordering::Release);
-        WINDOWS.store(self.windows.len(), Ordering::Release);
+        WINDOWS.store(self.count_windows(), Ordering::Release);
         self.rebuild_entries();
+    }
+
+    /// Makes a window the background of the screen. There is one at a
+    /// time; the program manager sees to that.
+    fn add_backdrop(&mut self, window: Arc<Window>, program: Arc<Identity>) {
+        if self.backdrop().is_some() {
+            return;
+        }
+        let frame = self.work();
+        let title_version = window.title_version();
+        let title = window.title();
+        mirror!("window {} opened: {} as the background, {}x{}", window.id(), title, frame.w, frame.h);
+        self.windows.insert(
+            0,
+            Managed {
+                title_version,
+                title,
+                window,
+                program,
+                frame,
+                restore: frame,
+                maximized: false,
+                minimized: false,
+                backdrop: true,
+            },
+        );
+        // It is not one of the windows that are counted, and has no button
+        // on the taskbar.
+        self.add_damage(frame);
     }
 
     fn remove_window(&mut self, id: u32) {
@@ -1132,8 +1272,12 @@ impl Desktop {
             return;
         };
         self.damage_window(index);
-        self.windows.remove(index);
-        WINDOWS.store(self.windows.len(), Ordering::Release);
+        let removed = self.windows.remove(index);
+        if removed.backdrop {
+            // The keyboard goes back to the window in front, if there is one.
+            self.desk_focus = false;
+        }
+        WINDOWS.store(self.count_windows(), Ordering::Release);
         self.damage_taskbar();
         match self.drag {
             Drag::Move { id: other, .. } | Drag::Resize { id: other, .. } | Drag::Button(other, _) | Drag::Client(other)
@@ -1152,6 +1296,284 @@ impl Desktop {
         self.last_click = None;
         mirror!("window {id} closed");
         self.rebuild_entries();
+        self.tell_holder();
+        // What is carried: a drag that began in this window is called off,
+        // and a window under the pointer that goes is one the pointer has
+        // left.
+        let carrying = self.carry.is_carrying();
+        let steps = self.carry.closed(id);
+        if carrying && !self.carry.is_carrying() {
+            mirror!("the carrying was called off: its window closed");
+            self.end_carry(steps);
+        } else {
+            self.take_steps(steps);
+            self.carry_moved();
+        }
+    }
+
+    // --- Carrying from one window to another ------------------------------------
+
+    /// Says which window a drag can begin in: the one that holds the mouse
+    /// by its left button.
+    fn tell_holder(&self) {
+        carry::set_holder(match self.drag {
+            Drag::Client(id) if self.buttons.left => Some(id),
+            _ => None,
+        });
+    }
+
+    /// Takes the mouse from whatever holds it, without the button being let
+    /// go: another window was asked for by a key. Something that is carried
+    /// is carried no further; `why` is for the tests.
+    fn end_hold(&mut self, why: &str) {
+        self.call_off_carry(why);
+        self.drag = Drag::None;
+        self.tell_holder();
+    }
+
+    /// What the pointer is over, as a drag sees it.
+    fn carried_over(&self) -> Over {
+        let (x, y) = self.pointer;
+        match self.hit(x, y) {
+            Hit::Client(id) => Over::Window(id),
+            Hit::TaskButton(key) => match self.entry_position(key) {
+                Some(position) if self.entries[position].many() => Over::Group(key),
+                Some(_) => Over::Button(key),
+                None => Over::Nothing,
+            },
+            Hit::Preview(Some(spot)) => self
+                .preview
+                .as_ref()
+                .and_then(|preview| preview.cards.get(spot.card()))
+                .map_or(Over::Nothing, |card| Over::Picture(card.window.id())),
+            _ => Over::Nothing,
+        }
+    }
+
+    /// Begins to carry what the program of a window has handed over.
+    fn begin_carry(&mut self, id: u32) {
+        let Some((icon, label)) = carry::take_up(id) else {
+            return;
+        };
+        // The button may have been let go while the program was still
+        // handing it over: then it is let go at once, where the pointer is.
+        // If something else has the mouse by now, nothing is carried.
+        let held = match self.drag {
+            Drag::Client(holder) if holder == id && self.buttons.left => true,
+            Drag::None => false,
+            _ => {
+                carry::forget();
+                self.send_to(id, WindowEvent::DragEnd { taken: false });
+                return;
+            }
+        };
+        if self.index_of(id).is_none() || !self.carry.begin(id) {
+            carry::forget();
+            self.send_to(id, WindowEvent::DragEnd { taken: false });
+            return;
+        }
+        mirror!("carrying from {}: {label}", self.name_of(id));
+        // The window hears no more of the mouse for this hold, and the
+        // pointer is not over it the way it was.
+        if let Some(inside) = self.inside.take() {
+            self.send_to(inside, WindowEvent::MouseLeave);
+        }
+        self.drag = Drag::Carry;
+        self.carried = Some(Shown {
+            icon,
+            label,
+            rect: Rect::default(),
+            told: None,
+        });
+        self.tell_holder();
+        self.carry_moved();
+        self.refresh_hover();
+        if !held {
+            self.let_go();
+        }
+    }
+
+    /// Sends a window an event, if the window is still there.
+    fn send_to(&self, id: u32, event: WindowEvent) {
+        if let Some(index) = self.index_of(id) {
+            self.windows[index].window.send(event);
+        }
+    }
+
+    /// What a window is called in the lines the tests read.
+    fn name_of(&self, id: u32) -> String {
+        if Some(id) == self.backdrop() { String::from("the desktop") } else { format!("window {id}") }
+    }
+
+    /// The pointer has moved with what is carried, or what lies under it
+    /// has changed.
+    fn carry_moved(&mut self) {
+        if !self.carry.is_carrying() {
+            return;
+        }
+        let steps = self.carry.pointer(self.carried_over(), time::ticks());
+        self.take_steps(steps);
+    }
+
+    /// Does what the rules of a drag say follows from something.
+    fn take_steps(&mut self, steps: Steps) {
+        // Who may read what is carried, before anybody is told to.
+        match (self.carry.reader(), self.carry.is_carrying()) {
+            (None, false) => carry::forget(),
+            (reader, _) => carry::set_reader(reader),
+        }
+        for step in steps.iter() {
+            match step {
+                Step::Enter { window, own } => {
+                    if let Some(index) = self.index_of(window) {
+                        self.windows[index].window.forget_drop_answer();
+                    }
+                    self.send_carried(window, own, false);
+                }
+                Step::Over { window, own } => self.send_carried(window, own, false),
+                Step::Leave { window } => self.send_to(window, WindowEvent::DragLeave),
+                Step::Drop { window, own } => {
+                    mirror!("dropped on {}{}", self.name_of(window), if own { ", where it came from" } else { "" });
+                    self.activate(window);
+                    self.send_carried(window, own, true);
+                }
+                Step::End { window, taken } => self.send_to(window, WindowEvent::DragEnd { taken }),
+            }
+        }
+        self.show_carried();
+    }
+
+    /// Tells a window where the pointer is with what is carried: on the
+    /// way, or as it is let go.
+    fn send_carried(&self, window: u32, own: bool, dropped: bool) {
+        let Some(index) = self.index_of(window) else {
+            return;
+        };
+        let (x, y) = self.in_client(index);
+        let modifiers = self.modifiers;
+        self.windows[index].window.send(if dropped {
+            WindowEvent::Drop { x, y, modifiers, own }
+        } else {
+            WindowEvent::DragOver { x, y, modifiers, own }
+        });
+    }
+
+    /// Looks whether the window under the pointer has said something new
+    /// about what letting go would do.
+    fn hear_answer(&mut self) {
+        let Some(window) = self.carry.over() else {
+            return;
+        };
+        let Some(index) = self.index_of(window) else {
+            return;
+        };
+        let effect = self.windows[index].window.drop_answer();
+        if self.carry.answer(window, effect) {
+            self.show_carried();
+        }
+    }
+
+    /// The left button was let go with something carried.
+    fn let_go(&mut self) {
+        self.hear_answer();
+        let steps = self.carry.release();
+        if !steps.iter().any(|step| matches!(step, Step::Drop { .. })) {
+            mirror!("let go where nothing takes it");
+        }
+        self.end_carry(steps);
+    }
+
+    /// Carries what is carried no further, as if it had never been taken:
+    /// Escape, or something that takes the mouse from the hold. `why` is
+    /// for the tests.
+    fn call_off_carry(&mut self, why: &str) {
+        if !self.carry.is_carrying() {
+            return;
+        }
+        mirror!("the carrying was called off: {why}");
+        let steps = self.carry.call_off();
+        self.end_carry(steps);
+    }
+
+    /// Nothing is carried any more: the panel goes, and the windows are
+    /// told what the rules say they are to be told.
+    fn end_carry(&mut self, steps: Steps) {
+        if let Some(shown) = self.carried.take() {
+            self.add_damage(shown.outer());
+        }
+        if self.drag == Drag::Carry {
+            self.drag = Drag::None;
+        }
+        self.take_steps(steps);
+        self.refresh_hover();
+    }
+
+    /// Where the panel beside the pointer belongs now.
+    fn carried_rect(&self) -> Rect {
+        let Some(shown) = &self.carried else {
+            return Rect::default();
+        };
+        let small = icons::SMALL as i32;
+        let label = font::text_width(&shown.label).min(CARRIED_LABEL_WIDTH);
+        let sign = match self.carry.effect() {
+            Effect::Nothing | Effect::Copy => 8 + small,
+            Effect::Move | Effect::Use => 0,
+        };
+        let width = 8 + small + 6 + label + sign + 10;
+        let screen = self.screen();
+        let (x, y) = (self.pointer.0 + CARRIED_OFFSET.0, self.pointer.1 + CARRIED_OFFSET.1);
+        // At the right edge it stays on the screen; at the bottom it goes
+        // above the pointer.
+        let x = x.min(screen.w - width).max(0);
+        let y = if y + CARRIED_HEIGHT <= screen.h { y } else { self.pointer.1 - CARRIED_HEIGHT - 4 };
+        Rect::new(x, y, width, CARRIED_HEIGHT)
+    }
+
+    /// Brings the panel beside the pointer up to date, and tells the tests
+    /// which window the pointer is over with what is carried and what
+    /// letting go there would do, whenever either has changed.
+    fn show_carried(&mut self) {
+        let now = (self.carry.over(), self.carry.effect());
+        let rect = self.carried_rect();
+        let name = now.0.map(|id| self.name_of(id));
+        let Some(shown) = self.carried.as_mut() else {
+            return;
+        };
+        let told = shown.told != Some(now);
+        if told {
+            shown.told = Some(now);
+            match name {
+                Some(name) => mirror!("carried over {name}: {}", now.1.name()),
+                None => mirror!("carried over no window"),
+            }
+        }
+        if told || rect != shown.rect {
+            let before = shown.outer();
+            shown.rect = rect;
+            let after = shown.outer();
+            self.add_damage(before);
+            self.add_damage(after);
+        }
+    }
+
+    /// The pointer has rested on the taskbar with something carried: the
+    /// window of the button comes to the front, or, of a button that
+    /// stands for several, their pictures come up, and resting on one of
+    /// those brings that window.
+    fn carry_rested(&mut self) {
+        match self.carry.rested(time::ticks(), PREVIEW_DELAY_TICKS) {
+            Some(Rested::Raise(id)) if self.index_of(id).is_some() => {
+                mirror!("window {id} brought to the front by resting on it with what is carried");
+                self.close_preview();
+                self.activate(id);
+                self.carry_moved();
+            }
+            Some(Rested::Show(key)) => {
+                self.open_preview(key, false);
+                self.carry_moved();
+            }
+            Some(Rested::Raise(_)) | None => {}
+        }
     }
 
     // --- The buttons of the taskbar and what they bring up ----------------------
@@ -1160,8 +1582,12 @@ impl Desktop {
     /// if the settings say so, one for all windows of a program. They stand
     /// in the order in which their first windows were opened.
     fn rebuild_entries(&mut self) {
-        let mut windows: Vec<(u32, Arc<Identity>)> =
-            self.windows.iter().map(|managed| (managed.id(), managed.program.clone())).collect();
+        let mut windows: Vec<(u32, Arc<Identity>)> = self
+            .windows
+            .iter()
+            .filter(|managed| !managed.backdrop)
+            .map(|managed| (managed.id(), managed.program.clone()))
+            .collect();
         windows.sort_by_key(|(id, _)| *id);
         let group = self.settings.group_windows;
         let mut entries: Vec<TaskEntry> = Vec::new();
@@ -1342,38 +1768,24 @@ impl Desktop {
         }
     }
 
-    // --- The icons of the desktop -------------------------------------------------
-
-    /// Marks an icon of the desktop, or none.
-    fn select_shortcut(&mut self, shortcut: Option<Shortcut>) {
-        if shortcut == self.selected {
-            return;
-        }
-        for changed in [self.selected, shortcut].into_iter().flatten() {
-            self.add_damage(self.shortcut_rect(changed));
-        }
-        self.selected = shortcut;
-        if let Some(shortcut) = shortcut {
-            mirror!("icon {} selected", shortcut.label());
-        }
-    }
-
-    /// Opens what an icon of the desktop stands for.
-    fn open_shortcut(&mut self, shortcut: Shortcut) {
-        let (program, argument) = shortcut.target();
-        mirror!("icon {} opened", shortcut.label());
-        if let Err(error) = apps::launch_own(program, argument.map(String::from)) {
-            notice(&format!("{} cannot be opened: {error}.", shortcut.label()));
-        }
-    }
-
     // --- Menus and notices ----------------------------------------------------
 
-    fn open_menu(&mut self, owner: MenuOwner, items: Vec<MenuItem>, x: i32, y: i32, above: bool) {
+    fn open_menu(&mut self, owner: MenuOwner, mut items: Vec<MenuItem>, x: i32, y: i32, above: bool) {
         self.close_menu(None);
         self.close_preview();
         if items.is_empty() {
             return;
+        }
+        // The keys that do the same as an item are named beside it only
+        // if the settings say so: in the menus of the desktop and in those
+        // of every program, which all come through here.
+        if !self.settings.shortcut_hints {
+            for item in &mut items {
+                item.shortcut.clear();
+                for child in &mut item.children {
+                    child.shortcut.clear();
+                }
+            }
         }
         let bounds = if above { self.work() } else { self.screen() };
         let menu = Menu::new(items, x, y, above, bounds);
@@ -1393,21 +1805,107 @@ impl Desktop {
         self.refresh_hover();
     }
 
+    /// Opens the menu of item number `index` of the open menu beside it,
+    /// in place of the menu of another item. `by_key` says that a key
+    /// asked for it: the first of its items is marked then.
+    fn open_submenu(&mut self, index: usize, by_key: bool) {
+        let bounds = self.screen();
+        let Some((_, menu)) = self.menu.as_mut() else {
+            return;
+        };
+        if menu.sub.as_ref().is_some_and(|(parent, _)| *parent == index) {
+            return;
+        }
+        let Some(mut sub) = menu.items.get(index).filter(|item| item.enabled).and_then(|_| menu.beside(index, bounds))
+        else {
+            return;
+        };
+        if by_key {
+            sub.mark_first();
+        }
+        if cfg!(feature = "test-mirror") {
+            let labels: Vec<&str> =
+                sub.items.iter().filter(|item| !item.separator).map(|item| item.label.as_str()).collect();
+            mirror!("menu of {} at {} {}: {}", menu.items[index].label, sub.rect.x, sub.rect.y, labels.join(" | "));
+        }
+        let before = menu.outer();
+        menu.hovered = Some(index);
+        menu.sub = Some((index, Box::new(sub)));
+        let after = menu.outer();
+        self.add_damage(before);
+        self.add_damage(after);
+        self.refresh_hover();
+    }
+
+    /// Takes the menu of an item off the screen; the menu the item is in
+    /// stays.
+    fn close_submenu(&mut self) {
+        let Some((_, menu)) = self.menu.as_mut() else {
+            return;
+        };
+        let Some((parent, sub)) = menu.sub.take() else {
+            return;
+        };
+        mirror!("menu of {} closed", menu.items[parent].label);
+        let rect = sub.outer().union(&menu.rect);
+        self.add_damage(rect);
+        if matches!(self.hover, Hit::Submenu(_)) {
+            self.hover = Hit::Background;
+        }
+        self.refresh_hover();
+    }
+
+    /// The pointer has rested on an item of the menu: the menu of that
+    /// item opens, and the menu of another item goes away.
+    fn submenu_follows(&mut self) {
+        let Some((_, menu)) = self.menu.as_ref() else {
+            return;
+        };
+        let wanted = menu.hovered.filter(|&index| menu.items.get(index).is_some_and(|item| item.opens() && item.enabled));
+        match wanted {
+            Some(index) => self.open_submenu(index, false),
+            None => self.close_submenu(),
+        }
+    }
+
     /// Takes the menu off the screen. `chosen` is the item the user picked,
     /// if any.
     fn close_menu(&mut self, chosen: Option<usize>) {
+        self.end_menu(chosen, false);
+    }
+
+    /// Takes the menu off the screen, with the menu of an item that is
+    /// open beside it. `chosen` is the item the user picked, if any: an
+    /// item of the menu of an item if `inner` says so.
+    fn end_menu(&mut self, chosen: Option<usize>, inner: bool) {
         let Some((owner, menu)) = self.menu.take() else {
             return;
         };
+        self.menu_rest = None;
         self.add_damage(menu.outer());
         self.add_damage(self.launcher());
-        if matches!(self.hover, Hit::Menu(_)) {
+        if matches!(self.hover, Hit::Menu(_) | Hit::Submenu(_)) {
             self.hover = Hit::Background;
         }
-        let item = chosen.and_then(|index| menu.items.get(index));
-        match item {
-            Some(item) => mirror!("menu chose {}", item.label),
-            None => mirror!("menu closed"),
+        let item = match (&menu.sub, inner) {
+            (Some((parent, sub)), true) => {
+                let item = chosen.and_then(|index| sub.items.get(index));
+                if let Some(item) = item {
+                    mirror!("menu chose {} > {}", menu.items[*parent].label, item.label);
+                }
+                item
+            }
+            _ => {
+                // An item with a menu of its own is not chosen itself.
+                let item = chosen.and_then(|index| menu.items.get(index)).filter(|item| !item.opens());
+                if let Some(item) = item {
+                    mirror!("menu chose {}", item.label);
+                }
+                item
+            }
+        };
+        if item.is_none() {
+            mirror!("menu closed");
         }
         let id = item.map(|item| item.id);
         match owner {
@@ -1431,11 +1929,6 @@ impl Desktop {
                     self.group_action(program, id);
                 }
             }
-            MenuOwner::Shortcut(shortcut) => {
-                if id == Some(DO_OPEN) {
-                    self.open_shortcut(shortcut);
-                }
-            }
         }
     }
 
@@ -1453,13 +1946,7 @@ impl Desktop {
             DO_SHUT_DOWN => {
                 power::request(Action::PowerOff);
             }
-            DO_SHOW_DESKTOP => {
-                // From the front to the back, which keeps their order.
-                let ids: Vec<u32> = self.windows.iter().rev().map(Managed::id).collect();
-                for id in ids {
-                    self.minimize(id);
-                }
-            }
+            DO_SHOW_DESKTOP => self.show_desktop(),
             // One of the list of programs, as it was when the menu opened.
             program if program >= DO_PROGRAM => {
                 if let Some(program) = self.listed.get(usize::from(program - DO_PROGRAM)) {
@@ -1599,6 +2086,7 @@ impl Desktop {
         for command in commands {
             match command {
                 Command::Add { window, at, program } => self.add_window(window, at, program),
+                Command::AddBackdrop { window, program } => self.add_backdrop(window, program),
                 Command::Remove(id) => self.remove_window(id),
                 Command::Raise(id) => self.activate(id),
                 Command::Menu { window, x, y, items } => {
@@ -1607,20 +2095,65 @@ impl Desktop {
                         self.open_menu(MenuOwner::Window(window), items, client.x + x, client.y + y, false);
                     }
                 }
+                Command::Resize { window, size } => self.resize_window(window, size),
                 Command::Notice(text) => self.show_notice(&text),
+                Command::Carry(id) => self.begin_carry(id),
             }
+        }
+    }
+
+    /// Gives a window the size its program asks for: no larger than the
+    /// screen has room for, no smaller than the window may be. The window
+    /// stays where it is if it fits there, and is moved up and to the left
+    /// by as much as it takes if it stood inside the screen before. One
+    /// that fills the screen goes on doing so, and has the size afterwards.
+    fn resize_window(&mut self, id: u32, size: (usize, usize)) {
+        let Some(index) = self.index_of(id) else {
+            return;
+        };
+        if self.windows[index].backdrop {
+            return;
+        }
+        let work = self.work();
+        let (min_width, min_height) = self.windows[index].min_frame();
+        let (width, height) = frame_size(size.0, size.1);
+        let width = (width as i32).min(work.w - 2 * ASKED_MARGIN).max(min_width);
+        let height = (height as i32).min(work.h - 2 * ASKED_MARGIN).max(min_height);
+        let managed = &self.windows[index];
+        let old = if managed.maximized { managed.restore } else { managed.frame };
+        let x = if old.right() <= work.right() { old.x.min(work.right() - width).max(work.x) } else { old.x };
+        let y = if old.bottom() <= work.bottom() { old.y.min(work.bottom() - height).max(work.y) } else { old.y };
+        let frame = Rect::new(x, y, width, height);
+        if self.windows[index].maximized {
+            self.windows[index].restore = frame;
+            return;
+        }
+        if frame != old && self.set_frame(index, frame) {
+            mirror!("window {id} frame {} {} {} {}", frame.x, frame.y, frame.w, frame.h);
         }
     }
 
     // --- Keyboard -------------------------------------------------------------
 
     fn on_key(&mut self, event: KeyEvent) {
-        self.modifiers = event.modifiers;
+        let before = core::mem::replace(&mut self.modifiers, event.modifiers);
         // Letting go of Alt ends a round of Alt+Tab.
         if !event.modifiers.alt {
             self.switching = None;
         }
+        // What letting go of something that is carried does may hang on
+        // Ctrl, Shift and Alt: the window under the pointer is told.
+        if before != event.modifiers && self.carry.is_carrying() {
+            let steps = self.carry.keys();
+            self.take_steps(steps);
+        }
         if !event.pressed {
+            return;
+        }
+        // Escape, with whatever else is held: what is carried is carried
+        // no further, and nothing else comes of the key.
+        if event.key == Key::Escape && self.carry.is_carrying() {
+            self.call_off_carry("Escape");
             return;
         }
         let modifiers = event.modifiers;
@@ -1629,16 +2162,26 @@ impl Desktop {
             Key::Tab if modifiers.alt => {
                 self.close_menu(None);
                 self.close_preview();
-                self.drag = Drag::None;
+                self.end_hold("another window was asked for");
                 self.switch_window(!modifiers.shift);
                 return;
             }
             Key::Function(4) if modifiers.alt => {
                 self.close_menu(None);
                 self.close_preview();
-                if let Some(id) = self.focus {
+                // The background is not a window that can be closed.
+                if let Some(id) = self.focus
+                    && Some(id) != self.backdrop()
+                {
                     self.close_window(id);
                 }
+                return;
+            }
+            Key::Character('d') if modifiers.ctrl && modifiers.alt => {
+                self.close_menu(None);
+                self.close_preview();
+                self.end_hold("the desktop was asked for");
+                self.show_desktop();
                 return;
             }
             Key::System => {
@@ -1670,20 +2213,40 @@ impl Desktop {
         }
     }
 
-    /// A key while a menu is open: the menu takes it.
+    /// A key while a menu is open: the menu takes it, or the menu of one
+    /// of its items if that is open. The arrow to the right and Enter open
+    /// the menu of the item the mark is on, the arrow to the left and
+    /// Escape put it away again.
     fn menu_key(&mut self, key: Key) {
+        let Some((_, menu)) = self.menu.as_mut() else {
+            return;
+        };
+        let inner = menu.sub.is_some();
+        // The item the mark is on, if it has a menu of its own to open.
+        let opens = menu
+            .hovered
+            .filter(|&index| !inner && menu.items.get(index).is_some_and(|item| item.opens() && item.enabled));
         match key {
+            Key::Escape | Key::Left if inner => {
+                self.menu_rest = None;
+                self.close_submenu();
+            }
             Key::Escape => self.close_menu(None),
             Key::Up | Key::Down => {
-                if let Some((_, menu)) = self.menu.as_mut() {
-                    menu.step(key == Key::Down);
-                    let rect = menu.rect;
-                    self.add_damage(rect);
+                let menu = menu.innermost();
+                menu.step(key == Key::Down);
+                let rect = menu.rect;
+                self.add_damage(rect);
+            }
+            Key::Right | Key::Enter if opens.is_some() => {
+                self.menu_rest = None;
+                if let Some(index) = opens {
+                    self.open_submenu(index, true);
                 }
             }
             Key::Enter => {
-                if let Some(index) = self.menu.as_ref().and_then(|(_, menu)| menu.hovered) {
-                    self.close_menu(Some(index));
+                if let Some(index) = menu.innermost().hovered {
+                    self.end_menu(Some(index), inner);
                 }
             }
             _ => {}
@@ -1702,18 +2265,49 @@ impl Desktop {
                 hit @ Hit::TitleButton(other, same) if other == id && same == button => hit,
                 _ => Hit::Background,
             },
+            // With something carried, the buttons of the taskbar and what
+            // they bring up light up: resting there brings a window.
+            Drag::Carry => match self.hit(x, y) {
+                hit @ (Hit::TaskButton(_) | Hit::Preview(_)) => hit,
+                _ => Hit::Background,
+            },
             _ => self.hover,
         };
         if hit != self.hover {
             self.add_damage(self.hit_rect(self.hover));
             self.add_damage(self.hit_rect(hit));
             self.hover = hit;
-            if let (Hit::Menu(item), Some((_, menu))) = (hit, self.menu.as_mut()) {
-                // The pointer leaving an item for the space between items
-                // does not take the mark from it.
-                if item.is_some() {
-                    menu.hovered = item;
+            match (hit, self.menu.as_mut()) {
+                (Hit::Menu(item), Some((_, menu))) => {
+                    // The pointer leaving an item for the space between
+                    // items does not take the mark from it.
+                    if item.is_some() {
+                        menu.hovered = item;
+                    }
+                    // Back in the menu, nothing is marked in the menu of
+                    // one of its items.
+                    let open = menu.sub.as_mut().map(|(parent, sub)| {
+                        sub.hovered = None;
+                        *parent
+                    });
+                    // Resting on an item brings its menu, and puts away
+                    // the menu of another item.
+                    let wanted = item
+                        .filter(|&index| menu.items.get(index).is_some_and(|item| item.opens() && item.enabled));
+                    self.menu_rest = (item.is_some() && wanted != open).then(time::ticks);
                 }
+                (Hit::Submenu(item), Some((_, menu))) => {
+                    if let Some((parent, sub)) = menu.sub.as_mut() {
+                        if item.is_some() {
+                            sub.hovered = item;
+                        }
+                        // The mark the pointer left on another item on its
+                        // way here goes back to the item this menu is of.
+                        menu.hovered = Some(*parent);
+                    }
+                    self.menu_rest = None;
+                }
+                _ => self.menu_rest = None,
             }
             if let Some(preview) = self.preview.as_mut() {
                 preview.hovered = match hit {
@@ -1810,6 +2404,7 @@ impl Desktop {
                     self.windows[index].window.send(WindowEvent::MouseMove { x, y });
                 }
             }
+            Drag::Carry => self.carry_moved(),
             Drag::None | Drag::Button(..) => {}
         }
         self.refresh_hover();
@@ -1863,7 +2458,13 @@ impl Desktop {
     fn on_press(&mut self, button: MouseButton) {
         let (x, y) = self.pointer;
         let mut hit = self.hit(x, y);
-        mirror!("press {button:?} at {x} {y}: {hit:?}");
+        // The background is the background, whether a program has it or not.
+        mirror!("press {button:?} at {x} {y}: {:?}", if hit == Hit::Client(BACKDROP_ID) { Hit::Background } else { hit });
+        // Another button while something is carried by the left one: it
+        // does nothing.
+        if self.drag == Drag::Carry {
+            return;
+        }
 
         // A menu is open: a press on one of its items chooses it, a press
         // anywhere else puts the menu away and then counts as usual.
@@ -1871,11 +2472,27 @@ impl Desktop {
             match hit {
                 Hit::Menu(Some(index)) => {
                     if button == MouseButton::Left {
-                        self.close_menu(Some(index));
+                        let opens = self
+                            .menu
+                            .as_ref()
+                            .is_some_and(|(_, menu)| menu.items.get(index).is_some_and(MenuItem::opens));
+                        if opens {
+                            // An item with a menu of its own shows it.
+                            self.menu_rest = None;
+                            self.open_submenu(index, false);
+                        } else {
+                            self.close_menu(Some(index));
+                        }
                     }
                     return;
                 }
-                Hit::Menu(None) => return,
+                Hit::Submenu(Some(index)) => {
+                    if button == MouseButton::Left {
+                        self.end_menu(Some(index), true);
+                    }
+                    return;
+                }
+                Hit::Menu(None) | Hit::Submenu(None) => return,
                 _ => {
                     let was_launcher = matches!(self.menu, Some((MenuOwner::System, _)));
                     self.close_menu(None);
@@ -1953,12 +2570,6 @@ impl Desktop {
             return;
         }
 
-        // A press anywhere but on an icon of the desktop takes the mark off
-        // the icon that had it.
-        if !matches!(hit, Hit::Shortcut(_)) {
-            self.select_shortcut(None);
-        }
-
         match (hit, button) {
             (Hit::Notice, _) => self.drop_notice(),
             (Hit::Launcher, MouseButton::Left | MouseButton::Right) => self.toggle_launcher(),
@@ -1982,18 +2593,6 @@ impl Desktop {
                     (false, _) => self.frame_menu(key, x, self.taskbar().y - 6, true),
                 }
             }
-            (Hit::Shortcut(shortcut), MouseButton::Left) => {
-                self.select_shortcut(Some(shortcut));
-                if self.count_click(hit) == 2 {
-                    self.last_click = None;
-                    self.open_shortcut(shortcut);
-                }
-            }
-            (Hit::Shortcut(shortcut), MouseButton::Right) => {
-                self.select_shortcut(Some(shortcut));
-                let items = vec![MenuItem::new(DO_OPEN, "Open")];
-                self.open_menu(MenuOwner::Shortcut(shortcut), items, x, y, false);
-            }
             (Hit::Taskbar, MouseButton::Right) => {
                 let items = vec![
                     MenuItem::new(DO_TASK_MANAGER, "Task Manager").icon(Icon::Activity),
@@ -2003,11 +2602,13 @@ impl Desktop {
                 self.open_menu(MenuOwner::System, items, x, self.taskbar().y - 6, true);
             }
             (Hit::Background, MouseButton::Right) => {
-                // The three programs of the system one works with.
-                let mut items = self.launcher_items();
-                items.truncate(3);
-                items.push(MenuItem::separator());
-                items.push(MenuItem::new(DO_SHOW_DESKTOP, "Show the desktop"));
+                // No program has the background, so there is no menu of the
+                // icons: the little that the desktop offers by itself.
+                let items = vec![
+                    MenuItem::new(DO_TASK_MANAGER, "Task Manager").icon(Icon::Activity),
+                    MenuItem::separator(),
+                    MenuItem::new(DO_SHOW_DESKTOP, "Show the desktop"),
+                ];
                 self.open_menu(MenuOwner::System, items, x, y, false);
             }
             (Hit::Edge(id, edges), MouseButton::Left) => {
@@ -2066,6 +2667,11 @@ impl Desktop {
 
     fn on_release(&mut self, button: MouseButton, held: Buttons) {
         match self.drag {
+            Drag::Carry => {
+                if button == MouseButton::Left {
+                    self.let_go();
+                }
+            }
             Drag::Client(id) => {
                 if let Some(index) = self.index_of(id) {
                     let (x, y) = self.in_client(index);
@@ -2118,6 +2724,7 @@ impl Desktop {
                 _ => {}
             }
         }
+        self.tell_holder();
         if packet.wheel != 0 && self.menu.is_none() {
             let (x, y) = self.pointer;
             if let Hit::Client(id) = self.hit(x, y)
@@ -2149,6 +2756,10 @@ impl Desktop {
                 let managed = &mut self.windows[index];
                 managed.title = title;
                 managed.title_version = version;
+                // The background has no title bar and no button.
+                if managed.backdrop {
+                    continue;
+                }
                 if !managed.minimized {
                     self.add_damage(bar);
                 }
@@ -2179,6 +2790,15 @@ impl Desktop {
             self.drop_notice();
         }
 
+        // The pointer has rested on an item of a menu: the menu of that
+        // item opens, or the one of another item goes away.
+        if let Some(since) = self.menu_rest
+            && now.saturating_sub(since) >= SUBMENU_DELAY_TICKS
+        {
+            self.menu_rest = None;
+            self.submenu_follows();
+        }
+
         // The pointer has rested on a button that stands for several
         // windows: they are shown, unless something else is going on.
         if let Some((key, since)) = self.resting
@@ -2194,6 +2814,13 @@ impl Desktop {
                     .is_none_or(|preview| !preview.pinned && Some(&preview.program) != program);
             if free {
                 self.open_preview(key, false);
+            }
+        }
+        if self.carry.is_carrying() {
+            if power::is_requested() {
+                self.call_off_carry("the system is shutting down");
+            } else {
+                self.carry_rested();
             }
         }
         // What the windows show changes; so do their pictures.
@@ -2229,9 +2856,6 @@ impl Desktop {
         self.close_menu(None);
         self.dismiss_preview();
         self.settings = settings::get();
-        if !self.settings.desktop_icons {
-            self.selected = None;
-        }
         self.rebuild_entries();
         self.hover = Hit::Background;
         self.add_damage(self.screen());
@@ -2304,6 +2928,22 @@ impl Desktop {
             painter
                 .canvas()
                 .copy_from_round_bottom(&source, part, client.x - ox, client.y - oy, (radius - 1).max(0));
+        });
+    }
+
+    /// Paints the part of the background that lies in `rect`, a rectangle
+    /// of the screen: what its program has drawn there.
+    fn paint_backdrop(&self, painter: &mut Painter<'_, '_>, managed: &Managed, rect: Rect) {
+        let client = managed.client();
+        let visible = client.intersect(&rect);
+        if visible.is_empty() {
+            return;
+        }
+        let (ox, oy) = painter.origin();
+        managed.window.with_surface(|surface| {
+            let source = surface.canvas();
+            let part = visible.translate(-client.x, -client.y);
+            painter.canvas().copy_from(&source, part, visible.x - ox, visible.y - oy);
         });
     }
 
@@ -2390,37 +3030,6 @@ impl Desktop {
         painter.bold(x, text_y(clock), &time, theme::TEXT);
     }
 
-    /// The icons of the desktop, each with its label below it.
-    fn paint_shortcuts(&self, painter: &mut Painter<'_, '_>) {
-        let backdrop = theme::backdrop(self.settings.backdrop);
-        let side = icons::HUGE as i32;
-        for shortcut in SHORTCUTS {
-            let cell = self.shortcut_rect(shortcut);
-            if cell.is_empty() {
-                continue;
-            }
-            if self.selected == Some(shortcut) {
-                painter.panel(
-                    cell,
-                    theme::RADIUS_CONTROL,
-                    backdrop.blend(theme::ACCENT, 46),
-                    backdrop.blend(theme::ACCENT, 120),
-                );
-            } else if self.hover == Hit::Shortcut(shortcut) {
-                painter.round(cell, theme::RADIUS_CONTROL, backdrop.blend(theme::SURFACE, 130));
-            }
-            painter.icon(shortcut.icon(), icons::HUGE, cell.x + (cell.w - side) / 2, cell.y + 8, theme::TEXT);
-            for (row, line) in shortcut.lines().iter().enumerate() {
-                painter.text(
-                    cell.x + (cell.w - font::text_width(line)) / 2,
-                    cell.y + 8 + side + 5 + row as i32 * 17,
-                    line,
-                    theme::TEXT,
-                );
-            }
-        }
-    }
-
     fn paint_notice(&self, painter: &mut Painter<'_, '_>, notice: &Notice) {
         let rect = notice.rect;
         painter.shadow(rect, theme::RADIUS_PANEL, theme::SHADOW_FOCUSED);
@@ -2433,6 +3042,33 @@ impl Desktop {
                 line,
                 theme::TEXT,
             );
+        }
+    }
+
+    /// The panel beside the pointer: the picture and the name of what is
+    /// carried, and the sign for what letting go here would do: nothing
+    /// more for a move, a plus for a copy, a crossed circle where nothing
+    /// takes it.
+    fn paint_carried(&self, painter: &mut Painter<'_, '_>, shown: &Shown) {
+        let rect = shown.rect;
+        let small = icons::SMALL as i32;
+        painter.shadow(rect, theme::RADIUS_CONTROL, theme::SHADOW_PLAIN);
+        painter.panel(rect, theme::RADIUS_CONTROL, theme::SURFACE, theme::BORDER);
+        let icon_y = rect.y + (rect.h - small) / 2;
+        painter.icon(shown.icon, icons::SMALL, rect.x + 8, icon_y, theme::TEXT);
+        painter.text_fitted(
+            rect.x + 8 + small + 6,
+            text_y(rect),
+            &shown.label,
+            CARRIED_LABEL_WIDTH,
+            theme::TEXT,
+            Weight::Regular,
+        );
+        let sign_x = rect.right() - 10 - small;
+        match self.carry.effect() {
+            Effect::Copy => painter.icon(Icon::Plus, icons::SMALL, sign_x, icon_y, theme::ACCENT),
+            Effect::Nothing => painter.icon(self.no_entry, icons::SMALL, sign_x, icon_y, theme::DANGER),
+            Effect::Move | Effect::Use => {}
         }
     }
 
@@ -2449,14 +3085,15 @@ impl Desktop {
             // Everything is drawn in the coordinates of the screen.
             let mut painter = Painter::with_origin(&mut canvas, rect.x, rect.y);
 
-            if self.settings.desktop_icons {
-                self.paint_shortcuts(&mut painter);
-            }
             for managed in self.windows.iter().filter(|managed| !managed.minimized) {
                 if managed.outer().intersect(&rect).is_empty() {
                     continue;
                 }
-                self.paint_window(&mut painter, managed, self.focus == Some(managed.id()));
+                if managed.backdrop {
+                    self.paint_backdrop(&mut painter, managed, rect);
+                } else {
+                    self.paint_window(&mut painter, managed, self.focus == Some(managed.id()));
+                }
             }
             if !self.taskbar().intersect(&rect).is_empty() {
                 self.paint_taskbar(&mut painter);
@@ -2469,6 +3106,9 @@ impl Desktop {
             }
             if let Some((_, menu)) = &self.menu {
                 menu.paint(&mut painter);
+            }
+            if let Some(shown) = &self.carried {
+                self.paint_carried(&mut painter, shown);
             }
 
             let (px, py) = self.pointer;
@@ -2527,6 +3167,7 @@ impl Desktop {
             if SETTINGS_CHANGED.swap(false, Ordering::AcqRel) {
                 self.apply_settings();
             }
+            self.hear_answer();
             self.tick();
             self.update_focus();
             #[cfg(feature = "test-mirror")]
@@ -2545,7 +3186,12 @@ impl Desktop {
             }
             // The pointer has come to rest on a button, or has left what
             // the button brought up: what follows from that is due soon.
-            let soon = self.resting.is_some() || self.left_preview.is_some();
+            // So is what resting on the taskbar with something carried
+            // brings, and the menu of an item the pointer rests on.
+            let soon = self.resting.is_some()
+                || self.left_preview.is_some()
+                || self.carry.is_carrying()
+                || self.menu_rest.is_some();
             task::wait_timeout(if soon { HOVER_WAKEUP_MS } else { IDLE_WAKEUP_MS });
         }
 
@@ -2554,5 +3200,7 @@ impl Desktop {
         DESKTOP_TASK.store(0, Ordering::Release);
         // Commands that came too late are dropped with their windows.
         COMMANDS.lock().clear();
+        carry::set_holder(None);
+        carry::forget();
     }
 }

@@ -1,0 +1,18 @@
+[package]
+name = "duffos-desk"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "What the DuffOS desktop is made of: shortcuts as files and the grid its icons stand in, without any drawing."
+
+[dependencies]
+# The ids of programs, the ending of a shortcut's name, the keys of the places.
+duffos-registry = { path = "../registry" }
+# The volume as the bin reaches it, and removing a folder with what it holds.
+duffos-explorer = { path = "../explorer" }
+# Paths, time stamps and what a volume answers.
+duffos-fs = { path = "../fs" }
+
+[dev-dependencies]
+# Formats the volumes the tests of the bin work on.
+fatfs = "0.3"

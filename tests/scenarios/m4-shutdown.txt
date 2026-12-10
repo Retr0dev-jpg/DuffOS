@@ -1,6 +1,6 @@
 # Milestone 4: "shutdown" at the command prompt turns the machine off and
 # leaves the file system clean.
-option features test-mirror
+option features test-mirror,start-windows
 wait-serial "shell? /> " 120
 line "echo written before shutdown > /tmp/note.txt"
 wait-serial "shell? /> " 30

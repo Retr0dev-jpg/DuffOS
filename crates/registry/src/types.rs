@@ -21,11 +21,12 @@
 //! * `program`: the id of the program that opens files of the kind,
 //! * `programs`: the ids of other programs that can.
 //!
-//! Three kinds are the system's own, and what a file of them holds is
+//! Four kinds are the system's own, and what a file of them holds is
 //! checked before it is opened ([`Content`]): a text file holds text, a
 //! program is an executable with the note of DuffOS, a package begins with
-//! its signature. The registry cannot change that, and it cannot make a
-//! program open programs: a program is started.
+//! its signature, and so does a shortcut. The registry cannot change that,
+//! and it cannot make a program open programs or shortcuts: a program is
+//! started, and a shortcut leads to what it points to.
 //!
 //! A value that is not what its key is for stays in the registry as it is
 //! and is passed over, as with the settings of the system.
@@ -42,6 +43,9 @@ pub const BRANCH: &str = key::TYPES;
 pub const PROGRAM: &str = "app";
 /// The ending of the file of a package.
 pub const PACKAGE: &str = "duff";
+/// The ending of the file of a shortcut: a small text that points to a
+/// program, a folder or a file (the crate `duffos-desk` reads it).
+pub const SHORTCUT: &str = "link";
 /// What a folder is called where the kinds of files are named.
 pub const FOLDER: &str = "Folder";
 
@@ -56,6 +60,8 @@ pub enum Content {
     Program,
     /// A package of DuffOS.
     Package,
+    /// A shortcut: what it points to is opened in its place.
+    Shortcut,
 }
 
 impl Content {
@@ -67,6 +73,7 @@ impl Content {
             Content::Text => "text",
             Content::Program => "a program",
             Content::Package => "a package",
+            Content::Shortcut => "a shortcut",
         }
     }
 }
@@ -121,6 +128,8 @@ fn known(ending: &str) -> Kind {
         (String::from("Program"), "program", Content::Program, None)
     } else if ending == PACKAGE {
         (String::from("Package"), "package", Content::Package, Some(PACKAGE_PROGRAM))
+    } else if ending == SHORTCUT {
+        (String::from("Shortcut"), "shortcut", Content::Shortcut, None)
     } else if TEXT.contains(&ending) {
         (String::from("Text file"), "text-file", Content::Text, Some(TEXT_PROGRAM))
     } else if PICTURES.contains(&ending) {
@@ -159,8 +168,9 @@ pub fn of(ending: &str, mut lookup: impl FnMut(&str) -> Option<Value>) -> Kind {
     if let Some(icon) = text(stored("icon")) {
         kind.icon = icon;
     }
-    // A program is started; no program opens it.
-    if kind.content != Content::Program {
+    // A program is started, and a shortcut leads somewhere; no program
+    // opens either.
+    if !matches!(kind.content, Content::Program | Content::Shortcut) {
         if let Some(program) = text(stored("program")) {
             kind.program = Some(program.to_ascii_lowercase());
         }
@@ -243,6 +253,12 @@ mod tests {
             (package.name.as_str(), package.content, package.program.as_deref()),
             ("Package", Content::Package, Some("installer"))
         );
+        let shortcut = of(SHORTCUT, nothing);
+        assert_eq!(
+            (shortcut.name.as_str(), shortcut.icon.as_str(), shortcut.content, &shortcut.program),
+            ("Shortcut", "shortcut", Content::Shortcut, &None)
+        );
+        assert_eq!(ending("Command Prompt.LINK"), SHORTCUT);
         let picture = of("png", nothing);
         assert_eq!((picture.name.as_str(), picture.icon.as_str(), picture.content, &picture.program), ("Picture", "pictures", Content::Any, &None));
 
@@ -313,6 +329,21 @@ mod tests {
         assert_eq!(program.content, Content::Program);
         // What it is called can be changed like that of every kind.
         assert_eq!(program.name, "Application");
+    }
+
+    #[test]
+    fn no_program_opens_shortcuts() {
+        let values = stored(&[
+            ("types/link/program", Value::from("notepad")),
+            ("types/link/programs", Value::List(vec!["peek".into()])),
+            ("types/link/icon", Value::from("file")),
+        ]);
+        let shortcut = of(SHORTCUT, |key: &str| values.get(key).cloned());
+        assert_eq!(shortcut.program, None);
+        assert!(shortcut.others.is_empty());
+        assert_eq!(shortcut.content, Content::Shortcut);
+        assert_eq!(shortcut.icon, "file");
+        assert_eq!(Content::Shortcut.words(), "a shortcut");
     }
 
     #[test]

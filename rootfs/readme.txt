@@ -10,16 +10,21 @@ It boots, shows its boot log, and starts a desktop with five programs:
   Settings         the size of the screen, the desktop, the taskbar
   Task Manager     what is running, and a way to end it
 
-"Menu" at the left end of the taskbar opens them. The first three get a
-window of their own every time, as often as you like. The same list
-restarts the computer and shuts it down.
+The desktop comes up with no window open. "Menu" at the left end of the
+taskbar opens the programs, and a double click on an icon of the desktop
+opens what the icon stands for. The first three programs get a window of
+their own every time, as often as you like. The same list restarts the
+computer and shuts it down.
 
 More programs can be installed. A program comes as a package, a file
 whose name ends with ".duff": open it, and the Installer does the rest.
-Two packages of a clock are in the folder "samples".
+The program is in the Menu then, and has an icon on the desktop. Two
+packages of a clock are in the folder "samples".
 
 Your files are in Home, which has a folder for Documents and one for
-Pictures. Everything you save stays on the disk.
+Pictures. What is in its folder Desktop is on the desktop: a file you
+save there is an icon. Everything you save stays on the disk. What you
+delete goes to the Recycle Bin, and can be brought back from there.
 
 More to read, in the folder "docs":
 

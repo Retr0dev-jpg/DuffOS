@@ -1,8 +1,8 @@
 # Milestone 6: a CPU exception in the kernel stops the machine with a report
 # that names the exception, the address and the registers at that moment.
-option features test-mirror,crash-test
+option features test-mirror,crash-test,start-windows
 wait-serial "shell? /> " 120
-wait-log "explorer| /Home: 2 items" 20
+wait-log "explorer| /Home: 3 items" 20
 line "crash fault"
 wait-serial "*** DuffOS kernel panic ***" 20
 wait-serial "Reason:   Page fault (#PF) - CPU exception 14, error code 0x2" 10

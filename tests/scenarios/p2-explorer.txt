@@ -5,10 +5,10 @@
 # with; the list follows
 # what the Command Prompt does to the folder. At the end the disk image is
 # looked at from the outside.
-option features test-mirror
+option features test-mirror,start-windows
 wait-serial "shell? /> " 120
-wait-log "explorer| /Home: 2 items" 10
-wait-log "explorer| shows: Documents, Pictures" 10
+wait-log "explorer| /Home: 3 items" 10
+wait-log "explorer| shows: Desktop, Documents, Pictures" 10
 sleep 300
 shot p2-ex-01-home
 
@@ -18,7 +18,7 @@ mouse-click
 wait-serial "desktop| focus 1" 10
 sleep 800
 # A double click opens a folder.
-mouse-to 325 142
+mouse-to 325 168
 mouse-double-click
 wait-serial "explorer| /Home/Documents: 2 items" 10
 wait-log "explorer| title: Documents - File Explorer" 10
@@ -133,16 +133,15 @@ shot p2-ex-11-properties
 key ret
 wait-serial "dialog| answer: OK" 10
 
-# Delete asks first.
+# Delete: to the Recycle Bin, without a question.
 key up
 wait-serial "selected ideas - copy.txt" 10
 key delete
-wait-serial "dialog| Delete this file?" 10
+wait-serial "explorer| binned /Home/Pictures/ideas - copy.txt" 10
+wait-serial "explorer| /Home/Pictures: 1 item" 10
+wait-log "status \"Moved ideas - copy.txt to the Recycle Bin.\"" 10
 sleep 300
 shot p2-ex-12-delete
-key ret
-wait-serial "explorer| deleted /Home/Pictures/ideas - copy.txt" 10
-wait-serial "explorer| /Home/Pictures: 1 item" 10
 
 # The "New" button: a folder.
 mouse-to 472 79
@@ -178,25 +177,26 @@ wait-serial "explorer| /Home/Documents: 3 items" 10
 sleep 800
 mouse-to 79 79
 mouse-click
-wait-serial "explorer| /Home: 2 items, selected Documents" 10
+wait-serial "explorer| /Home: 3 items, selected Documents" 10
 key backspace
 wait-serial "explorer| /: " 10
-wait-log "explorer| title: Computer - File Explorer" 10
+wait-log "explorer| title: DUFFOS - File Explorer" 10
 key esc
 key alt-ret
-wait-serial "dialog| Properties: Name: Computer Kind: Disk Contains: " 10
+wait-serial "dialog| Properties: Name: DUFFOS Kind: Disk Contains: " 10
 sleep 300
 shot p2-ex-15-computer
 key ret
 
-# A folder with what is in it: deleted after a question.
+# A folder with what is in it: deleted for good, with Shift, after a
+# question.
 mouse-to 103 188
 mouse-click
 wait-serial "explorer| /Home/Pictures: 3 items" 10
 key down
 key down
 wait-serial "selected Holidays" 10
-key delete
+key shift-delete
 wait-serial "dialog| Delete this folder?: Do you want to delete the folder Holidays and everything in it (1 file)?" 10
 key ret
 wait-serial "explorer| deleted /Home/Pictures/Holidays" 10
@@ -212,3 +212,5 @@ host-file "/Home/Documents/ideas.txt" "hello from notepad"
 host-missing "/Home/Documents/notes.txt"
 host-missing "/Home/Pictures/Holidays"
 host-missing "/Home/Pictures/ideas - copy.txt"
+host-file "/System/Recycle/1/ideas - copy.txt" "hello from notepad"
+host-file "/System/Recycle/1.txt" "from = /Home/Pictures/ideas - copy.txt"

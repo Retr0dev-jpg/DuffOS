@@ -4,9 +4,9 @@
 #
 # The screen is 1280x800 and the pointer starts in its middle (640, 400),
 # over the command prompt.
-option features test-mirror
+option features test-mirror,start-windows
 wait-serial "shell? /> " 120
-wait-log "explorer| /Home: 2 items" 20
+wait-log "explorer| /Home: 3 items" 20
 
 # A file of 3.5 MB to print.
 line "cd tmp"
@@ -74,16 +74,16 @@ monitor "mouse_button 0"
 
 # The explorer is used while the prompt prints: a click selects an entry,
 # a double click opens a folder, the button "Up" leaves it again.
-mouse-to 325 168
+mouse-to 325 194
 mouse-click
-wait-serial "explorer| /Home: 2 items, selected Pictures" 20
+wait-serial "explorer| /Home: 3 items, selected Pictures" 20
 sleep 800
 mouse-double-click
 wait-serial "explorer| /Home/Pictures: 1 item" 20
 mouse-to 79 79
 sleep 800
 mouse-click
-wait-serial "explorer| /Home: 2 items, selected Pictures" 20
+wait-serial "explorer| /Home: 3 items, selected Pictures" 20
 sleep 200
 shot m7-mouse-explorer
 

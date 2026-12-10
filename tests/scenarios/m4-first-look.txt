@@ -1,6 +1,6 @@
 # Milestone 4, first look: the desktop comes up and the command prompt
 # answers to the keyboard.
-option features test-mirror
+option features test-mirror,start-windows
 wait-serial "shell? /> " 120
 sleep 500
 expect-serial "Started desktop"

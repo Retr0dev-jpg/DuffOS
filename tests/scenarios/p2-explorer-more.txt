@@ -3,9 +3,9 @@
 # of the headings and of the search box; names that cannot be used; a
 # folder that would go into itself; a second window; a narrow window, and
 # one as large as the screen.
-option features test-mirror
+option features test-mirror,start-windows
 wait-serial "shell? /> " 120
-wait-log "explorer| /Home: 2 items" 10
+wait-log "explorer| /Home: 3 items" 10
 sleep 300
 # Many files, to have something to scroll.
 line "mkdir /Home/Documents/Many"

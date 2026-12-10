@@ -1,9 +1,9 @@
 # Milestone 7: malformed command lines. Each one must be answered with a
 # message that says what is wrong; none may change the file system or stop
 # the kernel.
-option features test-mirror
+option features test-mirror,start-windows
 wait-serial "shell? /> " 120
-wait-log "explorer| /Home: 2 items" 20
+wait-log "explorer| /Home: 3 items" 20
 
 # Nothing, blanks, an unknown command.
 line ""
@@ -159,7 +159,7 @@ line "ls"
 wait-serial "shell|      <DIR>  docs" 20
 wait-serial "shell|      <DIR>  samples" 20
 wait-serial "shell|      <DIR>  tmp" 20
-wait-serial "shell|       1234  readme.txt" 20
+wait-serial "shell|       1595  readme.txt" 20
 wait-serial "shell? /> " 20
 line "cat samples/hello.txt"
 wait-serial "shell| Hello from DuffOS!" 20

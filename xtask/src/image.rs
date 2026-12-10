@@ -20,6 +20,8 @@ use std::fs;
 use std::io::{Cursor, Read, Seek, SeekFrom, Write};
 use std::path::Path;
 
+use duffos_desk::standard;
+
 use crate::programs::Program;
 use crate::{Result, fatfix};
 
@@ -258,15 +260,45 @@ fn copy_program<T: fatfs::ReadWriteSeek>(program: &Program, root: fatfs::Dir<'_,
     Ok(())
 }
 
+/// The folder at `path` (a path of the volume, with `/` between the names),
+/// made with the folders on its way if it is not there.
+fn folder_at<'a, T: fatfs::ReadWriteSeek>(root: fatfs::Dir<'a, T>, path: &str) -> Result<fatfs::Dir<'a, T>> {
+    let mut folder = root;
+    for name in path.split('/').filter(|name| !name.is_empty()) {
+        // Opens the folder if it is there already.
+        folder = folder.create_dir(name)?;
+    }
+    Ok(folder)
+}
+
+/// Puts the icons of a new desktop on the volume: the folder of the desktop
+/// with one shortcut for each. They are files like any others from then on;
+/// the kernel makes the same ones on a volume that has no such folder.
+fn desktop_icons<T: fatfs::ReadWriteSeek>(root: fatfs::Dir<'_, T>) -> Result<()> {
+    let folder = folder_at(root, standard::FOLDER)?;
+    for icon in standard::SEVEN {
+        let mut file = folder.create_file(&icon.file_name())?;
+        file.truncate()?;
+        file.write_all(icon.shortcut().text().as_bytes())?;
+        file.flush()?;
+    }
+    Ok(())
+}
+
 /// Formats the volume the kernel mounts as `/` and fills it.
 fn data_volume(contents: &Contents<'_>, sectors: u64) -> Result<Vec<u8>> {
     let mut volume = format_fat32(sectors, b"DUFFOS     ")?;
     {
         let fs = fatfs::FileSystem::new(&mut volume, fatfs::FsOptions::new())?;
+        // First, so that the folder of the desktop stands before the other
+        // folders of the user, as its name does.
+        desktop_icons(fs.root_dir())?;
         copy_tree(contents.rootfs, &fs.root_dir())?;
         for program in contents.programs {
             copy_program(program, fs.root_dir())?;
         }
+        // Where what the user deletes waits: the Recycle Bin.
+        folder_at(fs.root_dir(), standard::BIN)?;
         fs.unmount()?;
     }
     let mut volume = volume.into_inner();

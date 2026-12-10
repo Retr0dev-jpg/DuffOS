@@ -123,6 +123,12 @@ impl<'c, 'a> Painter<'c, 'a> {
         icons::draw(self.canvas, icon, size, x - self.ox, y - self.oy, tint);
     }
 
+    /// An icon that shows only as much as `opacity` says, 255 for all of
+    /// it, with what is below showing through.
+    pub fn icon_faint(&mut self, icon: Icon, size: usize, x: i32, y: i32, tint: Color, opacity: u8) {
+        icons::draw_faint(self.canvas, icon, size, x - self.ox, y - self.oy, tint, opacity);
+    }
+
     /// An icon in the middle of `rect`.
     pub fn icon_centred(&mut self, icon: Icon, size: usize, rect: Rect, tint: Color) {
         let side = size as i32;

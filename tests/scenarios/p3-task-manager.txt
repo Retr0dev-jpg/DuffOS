@@ -3,16 +3,16 @@
 # stopped reacting is ended at once, without being asked, and one that
 # holds unsaved work only after a question. The test build's "crash stall"
 # makes a command prompt stop reacting.
-option features test-mirror,crash-test
+option features test-mirror,crash-test,start-windows
 wait-serial "shell? /> " 120
-wait-log "explorer| /Home: 2 items" 20
+wait-log "explorer| /Home: 3 items" 20
 wait-log "Started desktop (" 20
 expect-serial "Started program manager (Notepad, File Explorer, Command Prompt, Settings, Task Manager; up to 12 windows)"
 
 # Ctrl+Shift+Esc opens it.
 key ctrl-shift-esc
 wait-serial "Started task manager (window 3)" 20
-wait-serial "taskmgr| programs: Home - File Explorer (window 1), Command Prompt (window 2), Task Manager (window 3); system: kernel, idle, desktop; on Home - File Explorer (window 1); keyboard on List" 20
+wait-serial "taskmgr| programs: Home - File Explorer (window 1), Command Prompt (window 2), Task Manager (window 3), Desktop (no window); system: kernel, idle, desktop; on Home - File Explorer (window 1); keyboard on List" 20
 sleep 1500
 shot p3-task-manager
 
@@ -54,7 +54,7 @@ wait-serial "[ INFO ] Ending command prompt (window 2) at the request of the use
 wait-serial "[  OK  ] Stopped Command Prompt (program 8; it was ended from outside;" 10
 wait-serial "[  OK  ] Stopped command prompt (window 2)" 10
 wait-serial "desktop| window 2 closed" 10
-wait-serial "taskmgr| programs: Home - File Explorer (window 1), Task Manager (window 3); system: kernel, idle, desktop; on Task Manager (window 3); keyboard on List" 10
+wait-serial "taskmgr| programs: Home - File Explorer (window 1), Task Manager (window 3), Desktop (no window); system: kernel, idle, desktop; on Task Manager (window 3); keyboard on List" 10
 
 # A program with unsaved work is ended only after a question. It ends by
 # itself then, without asking again.
@@ -114,7 +114,7 @@ wait-serial "desktop| menu chose End task" 10
 wait-serial "[ INFO ] Ending command prompt (window 5) at the request of the user; it does not answer, so it is not asked" 10
 wait-serial "[  OK  ] Stopped command prompt (window 5)" 10
 wait-serial "desktop| window 5 closed" 10
-wait-serial "taskmgr| programs: Home - File Explorer (window 1), Task Manager (window 3); system: kernel, idle, desktop; on kernel; keyboard on List" 10
+wait-serial "taskmgr| programs: Home - File Explorer (window 1), Task Manager (window 3), Desktop (no window); system: kernel, idle, desktop; on Desktop (no window); keyboard on List" 10
 mouse-to 180 211
 mouse-click
 wait-serial "on Home - File Explorer (window 1); keyboard on List" 10

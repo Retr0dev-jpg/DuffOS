@@ -50,7 +50,7 @@ use alloc::vec::Vec;
 use core::fmt;
 
 use crate::canvas::Canvas;
-use crate::color::Color;
+use crate::color::{Blender, Color};
 use crate::once::InitCell;
 
 /// The pictures there are.
@@ -98,6 +98,27 @@ pub enum Icon {
     Program,
     /// A package: a program to be installed.
     Package,
+    /// The Recycle Bin.
+    Bin,
+    /// A shortcut; small, it is the mark on the picture of one.
+    Shortcut,
+    /// The Desktop: the program that draws the icons of the desktop.
+    Desktop,
+    /// The Recycle Bin with something in it.
+    BinFull,
+    /// Four squares: how things are shown. In lines of the colour of the
+    /// text, like the five after it: for the items of a menu.
+    Grid,
+    /// An arrow up and an arrow down: the order of things.
+    Sort,
+    /// A board with a clip: what was copied, to be pasted.
+    Clipboard,
+    /// An arrow up and to the right: what leads somewhere else.
+    Link,
+    /// A folder, in lines.
+    FolderOutline,
+    /// The gear of the settings, in the colour of the text.
+    Settings,
     /// A picture that a program described ([`Drawing`]), by its place
     /// among the drawings that were read here. It means something only
     /// where it was read: in the kernel, or in one program.
@@ -150,7 +171,7 @@ impl Icon {
 }
 
 /// Every icon that has a name, in the order of their numbers.
-const ALL: [Icon; 34] = [
+const ALL: [Icon; 44] = [
     Icon::Folder,
     Icon::File,
     Icon::TextFile,
@@ -185,6 +206,16 @@ const ALL: [Icon; 34] = [
     Icon::Check,
     Icon::Program,
     Icon::Package,
+    Icon::Bin,
+    Icon::Shortcut,
+    Icon::Desktop,
+    Icon::BinFull,
+    Icon::Grid,
+    Icon::Sort,
+    Icon::Clipboard,
+    Icon::Link,
+    Icon::FolderOutline,
+    Icon::Settings,
 ];
 
 /// The names of the icons, in the same order.
@@ -223,27 +254,27 @@ const NAMES: [&str; ALL.len()] = [
     "check",
     "program",
     "package",
+    "bin",
+    "shortcut",
+    "desktop",
+    "bin-full",
+    "grid",
+    "sort",
+    "clipboard",
+    "link",
+    "folder-outline",
+    "settings",
 ];
 
 /// Side of a small icon in pixels: rows of lists and menus, buttons.
 pub const SMALL: usize = 16;
 /// Side of a large icon: the taskbar and the headings of dialogs.
 pub const LARGE: usize = 20;
-/// Side of the icons that stand on the desktop.
+/// Side of the icons that stand on the desktop. A picture of this size is
+/// made when it is first drawn: only the program that draws the desktop
+/// needs them.
 pub const HUGE: usize = 32;
 const SIZES: [usize; 2] = [SMALL, LARGE];
-/// The icons that are also drawn at the size for the desktop.
-const HUGE_ICONS: [Icon; 9] = [
-    Icon::Monitor,
-    Icon::HomeFolder,
-    Icon::DocumentsFolder,
-    Icon::Notepad,
-    Icon::Terminal,
-    Icon::Gear,
-    Icon::Activity,
-    Icon::Folder,
-    Icon::Logo,
-];
 
 /// What a layer is painted with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -383,6 +414,10 @@ impl Icon {
             Icon::Activity => &[Fixed(GREEN), Fixed(PAPER)],
             Icon::Program => &[Fixed(STEEL), Fixed(PAPER), Fixed(GLASS)],
             Icon::Package => &[Fixed(AMBER_DARK), Fixed(AMBER), Fixed(PAPER)],
+            Icon::Bin => &[Fixed(STEEL), Fixed(PAPER)],
+            Icon::BinFull => &[Fixed(PAPER_EDGE), Fixed(PAPER), Fixed(STEEL), Fixed(PAPER)],
+            Icon::Shortcut => &[Fixed(PAPER), Fixed(PAPER_EDGE), Fixed(BLUE)],
+            Icon::Desktop => &[Fixed(SLATE), Fixed(GLASS), Fixed(PAPER)],
             // A drawing has layers of its own.
             Icon::Drawn(_) => &[],
             _ => &[Tint],
@@ -408,13 +443,67 @@ impl Icon {
                 at.line(20, 32, 44, 32, 4) || at.line(20, 40, 44, 40, 4) || at.line(20, 48, 36, 48, 4)
             }
 
-            (Icon::Monitor, 0) => {
+            (Icon::Monitor | Icon::Desktop, 0) => {
                 at.block(5, 8, 54, 38, 6) || at.line(32, 46, 32, 54, LINE) || at.line(20, 56, 44, 56, LINE)
             }
-            (Icon::Monitor, _) => at.block(10, 13, 44, 28, 2),
+            (Icon::Monitor | Icon::Desktop, 1) => at.block(10, 13, 44, 28, 2),
+            (Icon::Monitor, _) => false,
+            // Three icons on the screen.
+            (Icon::Desktop, _) => at.block(14, 17, 8, 8, 1) || at.block(14, 29, 8, 8, 1) || at.block(26, 17, 8, 8, 1),
+
+            // A bin with its lid, and the ribs on its side.
+            (Icon::Bin, 0) => at.line(12, 16, 52, 16, 6) || at.line(26, 10, 38, 10, 5) || at.block(16, 20, 32, 38, 5),
+            (Icon::Bin, _) => at.line(24, 28, 24, 50, 3) || at.line(32, 28, 32, 50, 3) || at.line(40, 28, 40, 50, 3),
+
+            // A bin without its lid, lower than the empty one, and two
+            // sheets that stand out of it: their edges, the sheets, the
+            // bin in front of them, and its ribs.
+            (Icon::BinFull, 0) => at.block(19, 5, 17, 21, 3) || at.block(31, 10, 16, 16, 3),
+            (Icon::BinFull, 1) => at.block(21, 7, 13, 19, 2) || at.block(33, 12, 12, 14, 2),
+            (Icon::BinFull, 2) => at.line(12, 24, 52, 24, 6) || at.block(16, 26, 32, 32, 5),
+            (Icon::BinFull, _) => at.line(24, 34, 24, 52, 3) || at.line(32, 34, 32, 52, 3) || at.line(40, 34, 40, 52, 3),
+
+            // An arrow that points up and to the right, on a sheet.
+            (Icon::Shortcut, 0) => at.block(6, 6, 52, 52, 8),
+            (Icon::Shortcut, 1) => at.outline(6, 6, 52, 52, 8, 4),
+            (Icon::Shortcut, _) => {
+                at.line(22, 44, 42, 24, 6) || at.line(28, 22, 44, 22, 6) || at.line(44, 22, 44, 38, 6)
+            }
+
+            // Four squares, two beside two.
+            (Icon::Grid, _) => {
+                at.outline(6, 6, 22, 22, 5, 5)
+                    || at.outline(36, 6, 22, 22, 5, 5)
+                    || at.outline(6, 36, 22, 22, 5, 5)
+                    || at.outline(36, 36, 22, 22, 5, 5)
+            }
+            // An arrow up at the left, an arrow down at the right.
+            (Icon::Sort, _) => {
+                at.line(21, 52, 21, 12, 5)
+                    || at.line(21, 12, 11, 22, 5)
+                    || at.line(21, 12, 31, 22, 5)
+                    || at.line(43, 12, 43, 52, 5)
+                    || at.line(43, 52, 33, 42, 5)
+                    || at.line(43, 52, 53, 42, 5)
+            }
+            // A board, its clip, and two lines of what is on it.
+            (Icon::Clipboard, _) => {
+                at.outline(12, 10, 40, 48, 6, 5)
+                    || at.block(22, 4, 20, 13, 4)
+                    || at.line(23, 31, 41, 31, 4)
+                    || at.line(23, 43, 35, 43, 4)
+            }
+            (Icon::Link, _) => at.line(18, 46, 44, 20, 6) || at.line(24, 18, 46, 18, 6) || at.line(46, 18, 46, 40, 6),
+            // The body of a folder, and the tab at its upper left.
+            (Icon::FolderOutline, _) => {
+                at.outline(6, 18, 52, 38, 6, 5)
+                    || at.line(8, 24, 8, 13, 5)
+                    || at.line(9, 12, 25, 12, 5)
+                    || at.line(25, 12, 31, 20, 5)
+            }
 
             // A disc with eight teeth and a hole in the middle.
-            (Icon::Gear, _) => {
+            (Icon::Gear | Icon::Settings, _) => {
                 !at.disc(32, 32, 8)
                     && (at.disc(32, 32, 18)
                         || at.line(32, 9, 32, 55, 9)
@@ -885,17 +974,14 @@ fn picture(icon: Icon, size: usize) -> Option<&'static Picture> {
 }
 
 /// Makes the pictures of every icon at the sizes of lists and of the
-/// taskbar, and of those that stand on the desktop at that size, so that
-/// drawing the first one does not have to. Returns the number of pictures.
+/// taskbar, so that drawing the first one does not have to. Returns the
+/// number of pictures.
 pub fn init() -> usize {
     let mut count = 0;
     for icon in ALL {
         for size in SIZES {
             count += picture(icon, size).is_some() as usize;
         }
-    }
-    for icon in HUGE_ICONS {
-        count += picture(icon, HUGE).is_some() as usize;
     }
     count
 }
@@ -916,6 +1002,48 @@ pub fn draw(canvas: &mut Canvas<'_>, icon: Icon, size: usize, x: i32, y: i32, ti
         Some(picture) => paint_layers(canvas, picture),
         // A size no pictures are kept for: drawn on the spot.
         None => paint_layers(canvas, &icon.rasterize(size)),
+    }
+}
+
+/// Draws an icon like [`draw`], but faint: `opacity` says how much of it
+/// shows, 255 for all of it. What is below shows through every part of the
+/// icon alike: its layers are laid over each other first, and the whole is
+/// made faint. For a thing that is shown on its way, as an icon is that
+/// goes with the pointer.
+pub fn draw_faint(canvas: &mut Canvas<'_>, icon: Icon, size: usize, x: i32, y: i32, tint: Color, opacity: u8) {
+    let made;
+    let layers: &Picture = match picture(icon, size) {
+        Some(picture) => picture,
+        None => {
+            made = icon.rasterize(size);
+            &made
+        }
+    };
+    if size == 0 || opacity == 0 {
+        return;
+    }
+    let blender = Blender::current();
+    for pixel in 0..size * size {
+        // The colour of the layers at this pixel, and how much of the
+        // pixel they cover together.
+        let mut color = tint;
+        let mut covered = 0u32;
+        for (paint, mask) in layers {
+            let coverage = u32::from(mask.get(pixel).copied().unwrap_or(0));
+            if coverage == 0 {
+                continue;
+            }
+            let above = match paint {
+                Paint::Tint => tint,
+                Paint::Fixed(own) => *own,
+            };
+            let below = covered * (255 - coverage) / 255;
+            let both = coverage + below;
+            color = if covered == 0 { above } else { color.blend(above, (coverage * 255 / both) as u8) };
+            covered = both;
+        }
+        let alpha = (covered * u32::from(opacity) / 255) as u8;
+        canvas.blend_pixel(x + (pixel % size) as i32, y + (pixel / size) as i32, color.to_native(), alpha, &blender);
     }
 }
 

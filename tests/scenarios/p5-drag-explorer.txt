@@ -1,0 +1,313 @@
+# Phase 5, milestone 6: files and folders are dragged from one File
+# Explorer to another, and inside one. A file is moved into the folder the
+# other window shows, and copied there with Ctrl held; three that are
+# chosen with Ctrl go together onto the row of a folder; one goes onto a
+# place at the left, one onto the Recycle Bin there. A name that is taken
+# is refused with the words Paste has for it. Letting go where the thing
+# came from, on a folder itself and in a folder inside it does nothing,
+# and Escape calls the drag off with the rows still chosen. At the upper
+# edge of the list, the list moves under what is carried. At the end the
+# disk image is looked at from the outside.
+option features test-mirror
+wait-serial "Started desktop (1280x800, no window is open)" 120
+wait-serial "icons| /Home/Desktop: 7 icons (Computer, Home, Documents, Notepad, Command Prompt, Settings, Recycle Bin)" 20
+wait-log "desktop| focus desktop" 10
+sleep 300
+
+# Files and folders to work with, made at a prompt.
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "Started command prompt (window 1)" 10
+wait-serial "shell? /> " 20
+line "mkdir /Home/Work"
+line "echo one > /Home/Work/a.txt"
+line "echo two > /Home/Work/b.txt"
+line "echo three > /Home/Work/c.txt"
+line "echo four > /Home/Work/d.txt"
+line "mkdir /Home/Work/sub"
+line "echo deep > /Home/Work/sub/deep.txt"
+line "mkdir /Home/Other"
+line "mkdir /Home/Many"
+line "mkdir /Home/Many/box"
+line "echo 1 > /Home/Many/f01.txt"
+line "echo 2 > /Home/Many/f02.txt"
+line "echo 3 > /Home/Many/f03.txt"
+line "echo 4 > /Home/Many/f04.txt"
+line "echo 5 > /Home/Many/f05.txt"
+line "echo 6 > /Home/Many/f06.txt"
+line "echo 7 > /Home/Many/f07.txt"
+line "echo 8 > /Home/Many/f08.txt"
+line "echo 9 > /Home/Many/f09.txt"
+line "echo 10 > /Home/Many/f10.txt"
+line "echo 11 > /Home/Many/f11.txt"
+line "echo 12 > /Home/Many/f12.txt"
+line "echo 13 > /Home/Many/f13.txt"
+line "echo 14 > /Home/Many/f14.txt"
+line "echo 15 > /Home/Many/f15.txt"
+line "echo 16 > /Home/Many/f16.txt"
+line "echo ready"
+wait-serial "shell| ready" 60
+key alt-f4
+wait-serial "Stopped command prompt (window 1)" 10
+wait-serial "desktop| focus desktop" 10
+
+# Two windows of the File Explorer. The first shows Home and stays where
+# the second window of a start always is: its list begins at 259 183, its
+# places are at 181 from 178 on down.
+key h
+wait-serial "desktop| icon Home selected" 10
+key ret
+wait-serial "Started file explorer (window 2, opening /Home)" 10
+wait-log "File Explorer at 102 78 722 504" 10
+wait-serial "explorer| /Home: 6 items" 10
+wait-serial "explorer| shows: Desktop, Documents, Many, Other, Pictures, Work" 10
+wait-log "desktop| focus 2 " 10
+# The second is opened from the icon "Documents", shows the folder Work,
+# and is moved to the right and down, where the first leaves its list in
+# sight: that begins at 705 353 then.
+mouse-to 1000 700
+mouse-click
+wait-serial "desktop| focus desktop" 10
+key d
+wait-serial "desktop| icon Documents selected" 10
+key ret
+wait-serial "Started file explorer (window 3, opening /Home/Documents)" 10
+wait-log "File Explorer at 132 108 722 504" 10
+wait-serial "explorer| /Home/Documents: 2 items" 10
+wait-log "desktop| focus 3 " 10
+key backspace
+wait-serial "explorer| /Home: 6 items" 10
+key end
+wait-serial "selected Work," 10
+key ret
+wait-serial "explorer| /Home/Work: 5 items" 10
+wait-serial "explorer| shows: sub, a.txt, b.txt, c.txt, d.txt" 10
+mouse-to 450 124
+mouse-down
+mouse-to 866 264
+mouse-up
+wait-serial "desktop| window 3 frame 548 248 722 504" 10
+sleep 300
+
+# A file, from the list of the one into the list of the other: it is
+# moved into the folder that is shown there, and is what is selected.
+mouse-to 1000 392
+mouse-down
+wait-serial "selected a.txt," 10
+mouse-to 400 480
+wait-serial "desktop| carrying from window 3: a.txt" 10
+wait-serial "explorer| letting go here: move into /Home" 10
+wait-serial "desktop| carried over window 2: move" 10
+wait-log "explorer| dragging a.txt" 10
+sleep 300
+shot p5-drag-explorer-move
+mouse-up
+wait-serial "desktop| dropped on window 2" 10
+wait-serial "explorer| moved a.txt into /Home" 10
+wait-log "explorer| the drag is over, it was taken" 10
+wait-log "status \"Moved a.txt here.\"" 10
+wait-log "explorer| /Home/Work: 4 items" 10
+wait-log "desktop| focus 2 " 10
+
+# With Ctrl held when the button is let go, it is copied: the sign beside
+# the pointer says so as soon as the key goes down.
+mouse-to 1000 418
+mouse-down
+wait-serial "selected c.txt," 10
+mouse-to 400 480
+wait-serial "desktop| carrying from window 3: c.txt" 10
+wait-serial "desktop| carried over window 2: move" 10
+key-down ctrl
+wait-serial "explorer| letting go here: copy into /Home" 10
+wait-serial "desktop| carried over window 2: copy" 10
+sleep 300
+shot p5-drag-explorer-copy
+mouse-up
+wait-serial "explorer| copied c.txt into /Home" 10
+key-up ctrl
+wait-log "status \"Copied c.txt here.\"" 10
+
+# Three that are chosen go together. A press on one of them leaves all
+# three chosen; let go on the row of a folder, they are moved into it.
+mouse-to 1000 392
+mouse-click
+wait-serial "selected b.txt," 10
+key-down ctrl
+mouse-to 1000 418
+mouse-click
+wait-serial "selected 2 things (b.txt, c.txt)" 10
+mouse-to 1000 444
+mouse-click
+wait-serial "selected 3 things (b.txt, c.txt, d.txt)" 10
+key-up ctrl
+sleep 700
+mouse-to 1000 418
+mouse-down
+sleep 200
+mouse-to 400 480
+wait-serial "desktop| carrying from window 3: 3 things" 10
+wait-serial "desktop| carried over window 2: move" 10
+mouse-to 400 248
+wait-serial "explorer| letting go here: move into /Home/Many" 10
+sleep 300
+shot p5-drag-explorer-three
+mouse-up
+wait-serial "explorer| moved b.txt, c.txt, d.txt into /Home/Many" 10
+wait-log "status \"Moved 3 things to Many.\"" 10
+wait-log "explorer| /Home/Work: 1 item" 10
+
+# A name that is taken there: nothing is moved, and the words are those
+# of Paste. (c.txt is in the folder Many since a moment ago.)
+mouse-to 400 378
+mouse-down
+sleep 200
+mouse-to 400 248
+wait-serial "desktop| carrying from window 2: c.txt" 10
+wait-serial "explorer| letting go here: move into /Home/Many" 10
+sleep 300
+mouse-up
+wait-serial "desktop| dropped on window 2, where it came from" 10
+wait-serial "dialog| Nothing was moved: There is already something called c.txt in that folder. Give one of the two another name first." 10
+sleep 300
+shot p5-drag-explorer-taken
+key ret
+wait-serial "dialog| answer: OK" 10
+
+# Onto a place at the left: into the folder the place stands for.
+mouse-to 400 352
+mouse-down
+wait-serial "selected a.txt," 10
+mouse-to 181 210
+wait-serial "desktop| carrying from window 2: a.txt" 10
+wait-serial "explorer| letting go here: move into /Home/Documents" 10
+sleep 300
+shot p5-drag-explorer-place
+mouse-up
+wait-serial "explorer| moved a.txt into /Home/Documents" 10
+wait-log "status \"Moved a.txt to Documents.\"" 10
+# Onto the Recycle Bin there: what Delete does.
+sleep 700
+mouse-to 400 352
+mouse-down
+wait-serial "selected c.txt," 10
+mouse-to 181 306
+wait-serial "desktop| carrying from window 2: c.txt" 10
+wait-serial "explorer| letting go here: move into /System/Recycle" 10
+sleep 300
+mouse-up
+wait-serial "explorer| binned /Home/c.txt" 10
+wait-log "status \"Moved c.txt to the Recycle Bin.\"" 10
+
+# Let go in the list it came from: nothing happens.
+mouse-to 1000 366
+mouse-down
+wait-serial "selected sub," 10
+mouse-to 1000 520
+wait-serial "desktop| carrying from window 3: sub" 10
+sleep 300
+mouse-up
+wait-serial "desktop| dropped on window 3, where it came from" 10
+wait-serial "explorer| let go over /Home/Work: nothing to do" 10
+
+# A folder takes neither itself,
+mouse-to 400 326
+mouse-down
+wait-serial "selected Work," 10
+mouse-to 400 480
+wait-serial "desktop| carrying from window 2: Work" 10
+mouse-to 400 326
+wait-serial "explorer| letting go here: nothing, over /Home/Work" 10
+sleep 300
+shot p5-drag-explorer-nothing
+mouse-up
+wait-serial "explorer| let go over /Home/Work: nothing to do" 10
+# nor is it taken by a folder inside it, or by the window that shows it.
+sleep 700
+mouse-down
+sleep 200
+mouse-to 1000 366
+wait-serial "desktop| carrying from window 2: Work" 10
+wait-serial "explorer| letting go here: nothing, over /Home/Work/sub" 10
+mouse-to 1000 600
+wait-serial "explorer| letting go here: nothing, over /Home/Work" 10
+sleep 300
+mouse-up
+wait-serial "desktop| let go where nothing takes it" 10
+wait-serial "explorer| the drag is over, nothing took it: selected Work" 10
+
+# Escape calls a drag off: nothing is moved, and the two rows that were
+# chosen still are.
+mouse-to 400 274
+mouse-click
+wait-serial "selected Other," 10
+key-down ctrl
+mouse-to 400 300
+mouse-click
+wait-serial "selected 2 things (Other, Pictures)" 10
+key-up ctrl
+sleep 700
+mouse-to 400 274
+mouse-down
+sleep 200
+mouse-to 1000 600
+wait-serial "desktop| carrying from window 2: 2 things" 10
+wait-serial "explorer| letting go here: move into /Home/Work" 10
+wait-serial "desktop| carried over window 3: move" 10
+key esc
+wait-serial "desktop| the carrying was called off: Escape" 10
+wait-serial "explorer| the drag is over, nothing took it: selected 2 things (Other, Pictures)" 10
+mouse-up
+sleep 300
+
+# A list that is longer than its window moves under what is carried at
+# its upper edge: the last file reaches the folder at the top, which was
+# out of sight.
+mouse-to 1000 600
+mouse-click
+wait-serial "desktop| focus 3 " 10
+key backspace
+wait-serial "explorer| /Home: 6 items" 10
+key home
+key down
+key down
+wait-serial "selected Many," 10
+key ret
+wait-serial "explorer| /Home/Many: 20 items" 10
+key end
+wait-serial "selected f16.txt, search \"\", by Name up, top 6," 10
+mouse-to 1000 704
+mouse-down
+sleep 200
+mouse-to 1000 362
+wait-serial "desktop| carrying from window 3: f16.txt" 10
+wait-serial "explorer| letting go here: move into /Home/Many/box" 15
+sleep 400
+shot p5-drag-explorer-scrolled
+mouse-up
+wait-serial "explorer| moved f16.txt into /Home/Many/box" 10
+wait-log "status \"Moved f16.txt to box.\"" 10
+
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key up
+key ret
+wait-serial "desktop| menu chose Shut down" 10
+wait-exit 60
+reject-serial "kernel panic"
+host-file "/Home/Documents/a.txt" "one"
+host-missing "/Home/Work/a.txt"
+host-missing "/Home/a.txt"
+host-file "/Home/Many/b.txt" "two"
+host-file "/Home/Many/c.txt" "three"
+host-file "/Home/Many/d.txt" "four"
+host-missing "/Home/Work/c.txt"
+host-missing "/Home/c.txt"
+host-file "/System/Recycle/1/c.txt" "three"
+host-file "/System/Recycle/1.txt" "from = /Home/c.txt"
+host-file "/Home/Work/sub/deep.txt" "deep"
+host-file "/Home/Many/box/f16.txt" "16"
+host-missing "/Home/Many/f16.txt"

@@ -3,10 +3,10 @@
 #
 # QEMU is told not to exit when the guest turns itself off, so that the
 # last picture on the screen can be saved.
-option features test-mirror
+option features test-mirror,start-windows
 option qemu -no-shutdown
 wait-serial "shell? /> " 120
-wait-log "explorer| /Home: 2 items" 20
+wait-log "explorer| /Home: 3 items" 20
 line "echo kept across the shutdown > /tmp/kept.txt"
 wait-serial "shell? /> " 20
 line "shutdown"

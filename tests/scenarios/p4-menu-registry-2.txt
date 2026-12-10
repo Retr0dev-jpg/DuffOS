@@ -3,7 +3,7 @@
 # names is in the Menu from the start, and what the other keys name is
 # said once and left out.
 option keep-image
-option features test-mirror
+option features test-mirror,start-windows
 wait-serial "shell? /> " 120
 wait-log "Started desktop (" 20
 expect-serial "[ WARN ] Programs — system/programs/notepad = /samples/peek.app does not name a program"
@@ -26,7 +26,7 @@ sleep 500
 # The Task Manager shows it with its name, and ends it.
 key ctrl-shift-esc
 wait-log "Started task manager (window 4)" 10
-wait-log "taskmgr| programs: Home - File Explorer (window 1), Command Prompt (window 2), Peek (window 3), Task Manager (window 4); system: kernel, idle, desktop" 20
+wait-log "taskmgr| programs: Home - File Explorer (window 1), Command Prompt (window 2), Peek (window 3), Task Manager (window 4), Desktop (no window); system: kernel, idle, desktop" 20
 wait-log "taskmgr| Peek has a picture of its own" 10
 sleep 500
 shot p4-menu-03-task-manager

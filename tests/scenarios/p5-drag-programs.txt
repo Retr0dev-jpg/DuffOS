@@ -1,0 +1,260 @@
+# Phase 5, milestone 6: files are dragged out of a File Explorer onto
+# other programs. The Command Prompt takes the path where its cursor is, in
+# quotes if the path holds a blank: with "cat " typed in front and Enter
+# after it, the file is shown. Notepad opens the file, after its question
+# about changes that are not saved, with each of the three answers; two
+# files together and a folder it does not take. Settings takes nothing,
+# and goes on working. At the end the disk image is looked at from the
+# outside.
+option features test-mirror
+wait-serial "Started desktop (1280x800, no window is open)" 120
+wait-serial "icons| /Home/Desktop: 7 icons (Computer, Home, Documents, Notepad, Command Prompt, Settings, Recycle Bin)" 20
+wait-log "desktop| focus desktop" 10
+sleep 300
+
+# A prompt, where the first window of a start always is: files to work
+# with are made at it, and it stays open to have things let go on it.
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "Started command prompt (window 1)" 10
+wait-log "Command Prompt at 72 48 658 450" 10
+wait-serial "shell? /> " 20
+line "mkdir /Home/Work"
+line "echo one > /Home/Work/a.txt"
+line "echo two > /Home/Work/b.txt"
+line "echo spaced > \"/Home/Work/my note.txt\""
+line "mkdir /Home/Work/sub"
+line "echo ready"
+wait-serial "shell| ready" 30
+wait-serial "shell? /> " 10
+
+# The File Explorer, from the list of programs. It shows the folder Work
+# and is moved to the right and down: its list begins at 675 339 then, and
+# the windows that open at the upper left stay in sight beside it.
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key ret
+wait-serial "desktop| menu chose File Explorer" 10
+wait-serial "Started file explorer (window 2" 10
+wait-log "File Explorer at 102 78 722 504" 10
+wait-serial "explorer| /Home: 4 items" 10
+wait-log "desktop| focus 2 " 10
+key end
+wait-serial "selected Work," 10
+key ret
+wait-serial "explorer| /Home/Work: 4 items" 10
+wait-serial "explorer| shows: sub, a.txt, b.txt, my note.txt" 10
+mouse-to 450 94
+mouse-down
+mouse-to 866 250
+mouse-up
+wait-serial "desktop| window 2 frame 518 234 722 504" 10
+sleep 300
+
+# "cat " is typed at the prompt, and a file is let go on its window: the
+# path is written behind it, and Enter shows the file.
+mouse-to 300 300
+mouse-click
+wait-serial "desktop| focus 1 " 10
+type "cat "
+mouse-to 900 378
+mouse-down
+wait-serial "selected a.txt," 10
+mouse-to 300 300
+wait-serial "desktop| carrying from window 2: a.txt" 10
+wait-serial "desktop| carried over window 1: use" 10
+sleep 300
+shot p5-drag-programs-prompt
+mouse-up
+wait-serial "desktop| dropped on window 1" 10
+wait-serial "shell# let go here: /Home/Work/a.txt" 10
+sleep 300
+key ret
+wait-serial "shell! cat /Home/Work/a.txt" 10
+wait-serial "shell| one" 10
+wait-serial "shell? /> " 10
+# A path with a blank in it is written in quotes: it is one word.
+type "cat "
+mouse-to 900 430
+mouse-down
+wait-serial "selected my note.txt," 10
+mouse-to 300 300
+wait-serial "desktop| carrying from window 2: my note.txt" 10
+wait-serial "desktop| carried over window 1: use" 10
+sleep 300
+mouse-up
+wait-serial "shell# let go here: \"/Home/Work/my note.txt\"" 10
+sleep 300
+key ret
+wait-serial "shell! cat \"/Home/Work/my note.txt\"" 10
+wait-serial "shell| spaced" 10
+wait-serial "shell? /> " 10
+
+# Notepad, from the list of programs: its window lies over the prompt.
+# A file let go on it is opened.
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key ret
+wait-serial "desktop| menu chose Notepad" 10
+wait-serial "Started notepad (window 3)" 10
+wait-log "Notepad at 132 108 662 494" 10
+wait-log "notepad| title: Untitled - Notepad" 10
+wait-log "desktop| focus 3" 10
+mouse-to 900 378
+mouse-down
+wait-serial "selected a.txt," 10
+mouse-to 300 400
+wait-serial "desktop| carrying from window 2: a.txt" 10
+wait-serial "desktop| carried over window 3: use" 10
+sleep 300
+shot p5-drag-programs-notepad
+mouse-up
+wait-serial "desktop| dropped on window 3" 10
+wait-serial "notepad| let go here: /Home/Work/a.txt" 10
+wait-serial "notepad| opened /Home/Work/a.txt" 10
+wait-serial "notepad| title: a.txt - Notepad" 10
+
+# With changes that are not saved, Notepad asks first. "Cancel": the text
+# stays.
+type "x"
+wait-serial "notepad| title: *a.txt - Notepad" 10
+mouse-to 900 404
+mouse-down
+wait-serial "selected b.txt," 10
+mouse-to 300 400
+wait-serial "desktop| carrying from window 2: b.txt" 10
+wait-serial "desktop| carried over window 3: use" 10
+sleep 300
+mouse-up
+wait-serial "notepad| let go here: /Home/Work/b.txt" 10
+wait-serial "dialog| Unsaved changes: Do you want to save the changes to a.txt?" 10
+sleep 300
+shot p5-drag-programs-asks
+key esc
+wait-serial "dialog| answer: Cancel" 10
+# "Don't save": the changes are given up, and the file is opened.
+sleep 300
+mouse-to 900 404
+mouse-down
+sleep 200
+mouse-to 300 400
+wait-serial "desktop| carrying from window 2: b.txt" 10
+wait-serial "desktop| carried over window 3: use" 10
+sleep 300
+mouse-up
+wait-serial "dialog| Unsaved changes: Do you want to save the changes to a.txt?" 10
+key right
+key ret
+wait-serial "dialog| answer: Don't save" 10
+wait-serial "notepad| opened /Home/Work/b.txt" 10
+wait-serial "notepad| title: b.txt - Notepad" 10
+# "Save": the changes are written first.
+type "y"
+wait-serial "notepad| title: *b.txt - Notepad" 10
+mouse-to 900 378
+mouse-down
+wait-serial "selected a.txt," 10
+mouse-to 300 400
+wait-serial "desktop| carrying from window 2: a.txt" 10
+wait-serial "desktop| carried over window 3: use" 10
+sleep 300
+mouse-up
+wait-serial "dialog| Unsaved changes: Do you want to save the changes to b.txt?" 10
+key ret
+wait-serial "dialog| answer: Save" 10
+wait-serial "notepad| saved /Home/Work/b.txt" 10
+wait-serial "notepad| opened /Home/Work/a.txt" 10
+
+# Two files together are not taken: Notepad shows one text. The crossed
+# circle is beside the pointer, and letting go does nothing.
+sleep 700
+mouse-to 900 378
+mouse-click
+sleep 200
+key-down ctrl
+mouse-to 900 404
+mouse-click
+wait-serial "selected 2 things (a.txt, b.txt)" 10
+key-up ctrl
+sleep 700
+mouse-down
+sleep 200
+mouse-to 300 400
+wait-serial "desktop| carrying from window 2: 2 things" 10
+wait-serial "desktop| carried over window 3: nothing" 10
+sleep 400
+shot p5-drag-programs-two
+mouse-up
+wait-serial "desktop| let go where nothing takes it" 10
+wait-serial "explorer| the drag is over, nothing took it: selected 2 things (a.txt, b.txt)" 10
+# Nor is a folder.
+mouse-to 900 352
+mouse-click
+wait-serial "selected sub," 10
+sleep 700
+mouse-down
+sleep 200
+mouse-to 300 400
+wait-serial "desktop| carrying from window 2: sub" 10
+wait-serial "desktop| carried over window 3: nothing" 10
+sleep 400
+mouse-up
+wait-serial "desktop| let go where nothing takes it" 10
+wait-serial "explorer| the drag is over, nothing took it: selected sub" 10
+# Notepad still shows the file it opened last, and closes without a word.
+mouse-to 300 124
+mouse-click
+wait-serial "desktop| focus 3 a.txt - Notepad" 10
+key alt-f4
+wait-serial "desktop| window 3 closed" 10
+
+# Settings takes nothing, whatever is let go on it,
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key down
+key ret
+wait-serial "desktop| menu chose Settings" 10
+wait-serial "Started settings (window 4)" 10
+wait-log " at 162 138 642 474" 10
+wait-serial "settings| Display: screen size automatic" 10
+mouse-to 900 378
+mouse-down
+wait-serial "selected a.txt," 10
+mouse-to 400 400
+wait-serial "desktop| carrying from window 2: a.txt" 10
+wait-serial "desktop| carried over window 4: nothing" 10
+sleep 400
+shot p5-drag-programs-settings
+mouse-up
+wait-serial "desktop| let go where nothing takes it" 10
+wait-serial "explorer| the drag is over, nothing took it: selected a.txt" 10
+# and goes on working.
+mouse-to 300 154
+mouse-click
+wait-serial "desktop| focus 4 " 10
+key down
+key down
+wait-serial "settings| Taskbar: group windows yes, date yes, keyboard on Pages" 10
+
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key up
+key ret
+wait-serial "desktop| menu chose Shut down" 10
+wait-exit 60
+reject-serial "kernel panic"
+# What was typed into a.txt was given up, what was typed into b.txt saved.
+reject-serial "notepad| saved /Home/Work/a.txt"
+host-file "/Home/Work/a.txt" "one"
+host-file "/Home/Work/b.txt" "y"
+host-file "/Home/Work/my note.txt" "spaced"

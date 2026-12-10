@@ -1,7 +1,7 @@
 # Milestone 4: every command of the command prompt, on the real disk.
 # What the commands print is checked through the serial mirror; what they
 # wrote is checked on the disk image after the machine has turned itself off.
-option features test-mirror
+option features test-mirror,start-windows
 wait-serial "shell? /> " 120
 
 # pwd, cd, ls
@@ -78,7 +78,7 @@ wait-serial "shell? /> " 20
 line "rm -r work"
 wait-serial "shell? /> " 20
 line "ls"
-wait-serial "shell|       1234  readme.txt" 20
+wait-serial "shell|       1595  readme.txt" 20
 wait-serial "shell? /> " 20
 
 # dmesg shows the boot log, including lines from the very beginning.

@@ -1,0 +1,72 @@
+# Phase 5: 80 MiB of RAM, of which the firmware leaves about 28 MiB to the
+# kernel. With that DuffOS runs everything at 1280x800 on this firmware:
+# the Desktop with its icons, a File Explorer and a Command Prompt, and
+# everything must still work. This is what m7-memory-72m was up to 0.4,
+# when the icons were drawn by the kernel; the Desktop is a program now,
+# with memory of its own (about 0.8 MiB), and the two programs that used
+# to be opened at the start are opened from the Menu, by keys.
+#
+# Measured: this scenario passes from 76 MiB; with 75 MiB the Command
+# Prompt runs out of memory in the middle of it.
+option features test-mirror
+option memory 80
+wait-serial "[  OK  ] Started desktop (1280x800, no window is open)" 120
+expect-serial "79.1 MiB RAM"
+wait-serial "icons| /Home/Desktop: 7 icons (Computer, Home, Documents, Notepad, Command Prompt, Settings, Recycle Bin)" 20
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key ret
+wait-serial "desktop| menu chose File Explorer" 10
+wait-log "explorer| /Home: 3 items" 20
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "desktop| menu chose Command Prompt" 10
+wait-serial "shell? /> " 20
+wait-log "desktop| taskbar: File Explorer | Command Prompt" 10
+line "dmesg"
+wait-serial "shell| [  OK  ] Started desktop (1280x800, no window is open)" 30
+wait-serial "shell? /> " 20
+line "cat samples/numbers.txt"
+wait-serial "shell? /> " 60
+line "cat samples/numbers.txt samples/numbers.txt samples/numbers.txt samples/numbers.txt > tmp/a"
+wait-serial "shell? /> " 60
+line "cat tmp/a tmp/a tmp/a tmp/a > tmp/b"
+wait-serial "shell? /> " 60
+line "ls tmp"
+wait-serial "shell|     220000  a" 20
+wait-serial "shell|     880000  b" 20
+wait-serial "shell? /> " 20
+key alt-tab
+key backspace
+key end
+key up
+key ret
+wait-log "explorer| /tmp: 2 items" 20
+key alt-tab
+# A file on the desktop: the Desktop reads its folder again and draws.
+line "cat samples/hello.txt > /Home/Desktop/hello.txt"
+wait-serial "icons| /Home/Desktop: 8 icons (Computer, Home, Documents, Notepad, Command Prompt, Settings, Recycle Bin, hello.txt)" 20
+line "rm tmp/a tmp/b /Home/Desktop/hello.txt"
+wait-serial "icons| /Home/Desktop: 7 icons (Computer, Home, Documents, Notepad, Command Prompt, Settings, Recycle Bin)" 60
+wait-log "explorer| /tmp: 0 items" 20
+line "echo still here"
+wait-serial "shell| still here" 20
+sleep 300
+shot m7-memory-80m
+line "shutdown"
+wait-exit 60
+expect-serial "[  OK  ] Stopped program manager (3 programs were started since boot)"
+expect-serial "[  OK  ] Unmounted / (volume marked clean)"
+expect-serial "Powering off: entering ACPI sleep state S5"
+reject-serial "[FAILED]"
+reject-serial "ended with code 101"
+reject-serial "The Desktop has ended"
+reject-serial "kernel panic"
+host-missing "/tmp/a"
+host-missing "/Home/Desktop/hello.txt"

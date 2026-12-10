@@ -2,7 +2,7 @@
 # the folder of the programs and put on the volume by the build tool. It
 # prints from ring 3, reads the file named as its argument and ends with
 # its code.
-option features test-mirror
+option features test-mirror,start-windows
 wait-serial "shell? /> " 120
 
 line "/samples/hello.app"
@@ -11,8 +11,8 @@ wait-serial "started from /samples/hello.app, and I run in ring 3." 20
 wait-serial "shell| My code is at 0x4000004" 20
 wait-serial "shell| Name a file after my name and I print it." 20
 wait-serial "shell? /> " 20
-expect-serial "[  OK  ] Started Hello (program 9, /samples/hello.app; "
-expect-serial "[  OK  ] Stopped Hello (program 9; it ended with code 0; "
+expect-serial "[  OK  ] Started Hello (program 10, /samples/hello.app; "
+expect-serial "[  OK  ] Stopped Hello (program 10; it ended with code 0; "
 
 # The file it is to read, by its whole path.
 line "/samples/hello.app /samples/hello.txt"
@@ -34,7 +34,7 @@ line "hello.app --exit 7"
 wait-serial "shell| I end with code 7." 30
 wait-serial "shell| hello.app: ended with code 7" 20
 wait-serial "shell? /samples> " 20
-expect-serial "[  OK  ] Stopped Hello (program 12; it ended with code 7; "
+expect-serial "[  OK  ] Stopped Hello (program 13; it ended with code 7; "
 line "hello.app nothing.txt"
 wait-serial "shell| hello: nothing.txt: no such file or folder" 30
 wait-serial "shell| hello.app: ended with code 1" 20
@@ -43,9 +43,9 @@ wait-serial "shell? /samples> " 20
 # What it writes can go to a file.
 line "hello.app hello.txt > /tmp/said.txt"
 wait-serial "shell? /samples> " 30
-expect-serial "[  OK  ] Stopped Hello (program 14; it ended with code 0; "
+expect-serial "[  OK  ] Stopped Hello (program 15; it ended with code 0; "
 line "cat /tmp/said.txt"
-wait-serial "shell| I am program 14, started from /samples/hello.app, and I run in ring 3." 20
+wait-serial "shell| I am program 15, started from /samples/hello.app, and I run in ring 3." 20
 wait-serial "shell| hello.txt holds 19 bytes:" 20
 wait-serial "shell| Hello from DuffOS!" 20
 wait-serial "shell? /samples> " 20

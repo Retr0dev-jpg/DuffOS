@@ -2,7 +2,7 @@
 //! registry.
 //!
 //! The settings live in the registry, in the branch `system`
-//! ([`crate::registry`]). This module is the kernel's view of the five
+//! ([`crate::registry`]). This module is the kernel's view of the six
 //! values it acts on: the desktop, the taskbar and the boot code ask
 //! [`get`] and never look a key up themselves. The view is built again
 //! after every change to the branch, whoever made it (the Settings program,

@@ -5,17 +5,17 @@
 # kernel takes over, and the kernel uses that memory as its disk. Everything
 # then works as it does from a disk, except that what is written is gone
 # after a restart.
-option features test-mirror
+option features test-mirror,start-windows
 option media iso
 wait-serial "shell? /> " 120
-wait-log "explorer| /Home: 2 items" 20
+wait-log "explorer| /Home: 3 items" 20
 expect-serial "[  OK  ] Loaded live image from the boot volume (\\DUFFOS\\LIVE.IMG, 42.0 MiB in 42 pieces of 1024 KiB)"
 expect-serial "[  OK  ] Registered live image as disk 0 (RAM disk, 42.0 MiB, 86016 sectors)"
 expect-serial "[ INFO ] Disk 0 exists in memory only: what is written to it is lost when the computer is switched off or restarted"
 expect-serial "[ INFO ] AHCI port 1: ATAPI device (optical drive), not used"
 expect-serial "[ INFO ] No SATA disk found; the RAM disk is the only disk"
 expect-serial "[  OK  ] Read partition table of disk 0 (GPT, 1 partition)"
-expect-serial "[  OK  ] Mounted FAT32 volume \"DUFFOS\" as / (disk 0, partition 1; 39.3 MiB total, 37.3 MiB free, 512-byte clusters)"
+expect-serial "[  OK  ] Mounted FAT32 volume \"DUFFOS\" as / (disk 0, partition 1; 39.3 MiB total, 36.5 MiB free, 512-byte clusters)"
 expect-serial "[  OK  ] Started file system service (/ has 6 entries)"
 
 # The files that come with the system are there, and files can be written.

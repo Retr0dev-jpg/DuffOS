@@ -9,8 +9,11 @@
 #
 # Their root file system has to hold what is in rootfs/ and the programs,
 # each at the place the list of the programs names and byte for byte as it
-# was built. The programs are looked for in "../DuffOS Apps", or in the
-# folder the variable DUFFOS_APPS names (sudo does not pass it on by itself).
+# was built, and what the build tool adds for a new desktop: the folder
+# /Home/Desktop with its seven shortcuts, and the empty folder of the
+# Recycle Bin. Nothing else. The programs are looked for in
+# "../DuffOS Apps", or in the folder the variable DUFFOS_APPS names (sudo
+# does not pass it on by itself).
 #
 # With "written", the root file system of the disk image after DuffOS has
 # written to it and has been shut down, by a scenario for example:
@@ -94,13 +97,39 @@ mount_as() {
     undo="mount:$work/$3 $undo"
 }
 
+# Writes the shortcut called $1 into the folder of the desktop below
+# "$expected": the line that says what the file is, and the lines given
+# after the name.
+shortcut() {
+    name=$1
+    shift
+    printf '%s\n' "DuffOS shortcut 1" "$@" > "$expected/Home/Desktop/$name.link"
+}
+
+# Puts into the folder "$expected" what the build tool writes for a new
+# desktop: its folder with the seven shortcuts, and the folder the Recycle
+# Bin keeps things in, which is empty. The shortcuts are written out here,
+# and not taken from the code that makes them: this is a second statement
+# of what a new desktop holds, and has to be changed with the first.
+expected_desktop() {
+    mkdir -p "$expected/Home/Desktop" "$expected/System/Recycle"
+    shortcut "Computer" "target = /" "icon = monitor"
+    shortcut "Home" "target = /Home" "icon = home-folder"
+    shortcut "Documents" "target = /Home/Documents" "icon = documents-folder"
+    shortcut "Notepad" "program = notepad"
+    shortcut "Command Prompt" "program = prompt"
+    shortcut "Settings" "program = settings"
+    shortcut "Recycle Bin" "target = /System/Recycle" "icon = bin"
+}
+
 # Puts into the folder "$expected" what the root file system of an image
-# has to hold: what is in rootfs/, and the programs. The list of the
-# programs (programs.txt in their folder) names, for each package that is
-# part of the image, the path of its file on the volume; a path that ends
-# with ".duff" stands for the package the build tool made of the program.
-# The files are the ones Cargo and the build tool left behind, so this also
-# says that each program is on the volume byte for byte as it was built.
+# has to hold: what is in rootfs/, the programs, and the new desktop. The
+# list of the programs (programs.txt in their folder) names, for each
+# package that is part of the image, the path of its file on the volume; a
+# path that ends with ".duff" stands for the package the build tool made of
+# the program. The files are the ones Cargo and the build tool left behind,
+# so this also says that each program is on the volume byte for byte as it
+# was built.
 expected_volume() {
     [ -f "$apps/programs.txt" ] || fail "the list of the programs, $apps/programs.txt, is missing"
     cp -R rootfs/. "$expected"
@@ -115,6 +144,7 @@ expected_volume() {
         mkdir -p "$expected$(dirname "$place")"
         cp "$file" "$expected$place"
     done < "$apps/programs.txt"
+    expected_desktop
 }
 
 # Compares the folder $2 of an image with the folder $1 it was made from,
@@ -175,7 +205,7 @@ cmp "$kernel" "$work/image-boot/EFI/BOOT/BOOTX64.EFI" || fail "the kernel on the
 echo "== $image: root file system"
 mount_as "$data" vfat image-root
 expected_volume
-same_files "$expected" "$work/image-root" "rootfs/ with the programs"
+same_files "$expected" "$work/image-root" "rootfs/ with the programs and the new desktop"
 
 echo "== $iso: partition table"
 sfdisk -l "$iso"
@@ -211,6 +241,6 @@ set -- $(partition "$live" 1)
 sfdisk -d "$live" | grep -q 'name="DuffOS"' || fail "the partition of the live image is not named DuffOS"
 attach "$live" "$1" "$2"
 mount_as "$device" vfat iso-root
-same_files "$expected" "$work/iso-root" "rootfs/ with the programs"
+same_files "$expected" "$work/iso-root" "rootfs/ with the programs and the new desktop"
 
 echo "check-images: all checks passed"

@@ -1028,6 +1028,7 @@ fn mount_root_file_system() {
         Ok(entries) => {
             log_ok!("Started file system service (/ has {} entries)", entries.len());
             prepare_home_folders();
+            prepare_desktop_folders();
         }
         Err(error) => log_fail!("File system service — cannot list /: {error}"),
     }
@@ -1055,6 +1056,55 @@ fn prepare_home_folders() {
         }
     }
     log_ok!("Home folders are in place ({}; {made} of them new)", folders.join(", "));
+}
+
+/// Makes sure the folders are there that hold the icons of the desktop
+/// and what was deleted. A volume that was made by the build tool has both.
+/// One that an older DuffOS has used has neither: it gets them here, and its
+/// desktop the icons of a new one, which the log says.
+fn prepare_desktop_folders() {
+    use duffos_desk::standard;
+    use duffos_fs::WriteMode;
+
+    match fs::metadata(standard::BIN) {
+        Ok(found) if found.is_dir => {}
+        Ok(_) => log_warn!("Recycle Bin — {} is a file and not a folder", standard::BIN),
+        Err(FsError::NotFound) => match fs::create_dir(standard::BIN) {
+            Ok(()) => log_ok!("Made the folder of the Recycle Bin ({})", standard::BIN),
+            Err(error) => log_warn!("Recycle Bin — {}: {error}", standard::BIN),
+        },
+        Err(error) => log_warn!("Recycle Bin — {}: {error}", standard::BIN),
+    }
+    match fs::metadata(standard::FOLDER) {
+        Ok(found) if found.is_dir => return,
+        Ok(_) => {
+            log_warn!("Desktop — {} is a file and not a folder; the desktop has no icons", standard::FOLDER);
+            return;
+        }
+        Err(FsError::NotFound) => {}
+        Err(error) => {
+            log_warn!("Desktop — {}: {error}", standard::FOLDER);
+            return;
+        }
+    }
+    if let Err(error) = fs::create_dir(standard::FOLDER) {
+        log_warn!("Desktop — {}: {error}", standard::FOLDER);
+        return;
+    }
+    let mut made = Vec::new();
+    for icon in standard::SEVEN {
+        let path = format!("{}/{}", standard::FOLDER, icon.file_name());
+        match fs::write(&path, icon.shortcut().text().as_bytes(), WriteMode::Replace) {
+            Ok(()) => made.push(icon.label),
+            Err(error) => log_warn!("Desktop — {path}: {error}"),
+        }
+    }
+    log_ok!(
+        "Made the folder of the desktop ({}, with the {} icons of a new desktop: {})",
+        standard::FOLDER,
+        made.len(),
+        made.join(", ")
+    );
 }
 
 /// Starts the keyboard and mouse drivers and the input subsystem that
@@ -1136,19 +1186,58 @@ fn start_input() {
     }
 }
 
-/// Distance between the edges of the screen and the windows as they are
-/// first placed.
+/// Distance between the edges of the screen and the windows that the start
+/// places.
 const WINDOW_MARGIN: usize = 24;
-/// The two windows that are open from the start overlap, and are at least
-/// this many pixels apart in both directions, so that both title bars show.
+/// The two windows that a test build opens at the start overlap, and are at
+/// least this many pixels apart in both directions, so that both title bars
+/// show.
 const OVERLAP_STEP: usize = 2 * WINDOW_MARGIN;
 /// How long the desktop may take to put its first picture on the screen.
 const DESKTOP_START_TIMEOUT_MS: u64 = 3000;
-/// The folder the file explorer shows when the system has started.
+/// The folder the file explorer of a test build shows at the start.
 const FIRST_FOLDER: &str = "/Home";
 
-/// Starts the desktop with its taskbar, and the two programs that are open
-/// from the start. Returns the task of the desktop, if it runs.
+/// What is open when the desktop shows.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum AtStart {
+    /// Nothing: the user opens what they want, from the Menu or an icon.
+    Nothing,
+    /// The Command Prompt that the kernel carries. Without a volume there
+    /// is no file to start a program from, and no other way to look around.
+    CarriedPrompt,
+    /// A File Explorer and a Command Prompt, as up to DuffOS 0.4: only in a
+    /// test build with the feature `start-windows`, for the scenarios that
+    /// were written while the system started that way.
+    TwoWindows,
+}
+
+impl AtStart {
+    /// What this kernel opens.
+    fn choose() -> AtStart {
+        if cfg!(feature = "start-windows") {
+            AtStart::TwoWindows
+        } else if fs::is_mounted() {
+            AtStart::Nothing
+        } else {
+            AtStart::CarriedPrompt
+        }
+    }
+}
+
+/// How many windows are open, in words for the log.
+fn windows_in_words(windows: usize) -> String {
+    match windows {
+        0 => String::from("no window is open"),
+        1 => String::from("1 window"),
+        more => format!("{more} windows"),
+    }
+}
+
+/// Starts the desktop with its taskbar. No program is open when it shows,
+/// unless there is no volume (then the Command Prompt that the kernel
+/// carries is) or this is a test build that opens two. Returns the task of
+/// the desktop, if it runs.
 fn start_desktop() -> Option<TaskId> {
     let Some(fb) = framebuffer::info() else {
         log_fail!("Desktop — there is no framebuffer to draw on");
@@ -1163,10 +1252,9 @@ fn start_desktop() -> Option<TaskId> {
     };
     let pictures = icons::init();
     log_ok!(
-        "Drew the icons of the desktop ({pictures} pictures of {}, {} and {} pixels)",
+        "Drew the icons of the desktop ({pictures} pictures of {} and {} pixels)",
         icons::SMALL,
-        icons::LARGE,
-        icons::HUGE
+        icons::LARGE
     );
     log_ok!("Started clipboard (empty)");
     // What the programs are called is in their files, and which programs
@@ -1180,9 +1268,10 @@ fn start_desktop() -> Option<TaskId> {
         apps::MAX_WINDOWS
     );
 
-    // The file explorer in the top-left corner of the screen and the
-    // command prompt in the bottom-right one, both small enough to leave a
-    // step between them, so that the title bar of the window behind shows.
+    // Where the windows go that the start opens, if it opens any: the file
+    // explorer in the top-left corner of the screen and the command prompt
+    // in the bottom-right one, both small enough to leave a step between
+    // them, so that the title bar of the window behind shows.
     let (work_width, work_height) = desktop::work_area(fb.width, fb.height);
     let (frame_width, frame_height) = desktop::frame_size(0, 0);
     // The largest client area a window can have.
@@ -1200,9 +1289,6 @@ fn start_desktop() -> Option<TaskId> {
     );
     let explorer_at = (WINDOW_MARGIN as i32, WINDOW_MARGIN as i32);
 
-    // The window that is added last is in front and has the keyboard: the
-    // command prompt, so that typing works from the start. A program that
-    // cannot be started has said so in the log.
     // The File Explorer has the size it asks for, as far as there is room.
     let explorer_place = Place {
         size: None,
@@ -1214,8 +1300,27 @@ fn start_desktop() -> Option<TaskId> {
         at: Some(prompt_at),
         room: None,
     };
-    let _ = apps::launch_own_at(programs::EXPLORER, Some(String::from(FIRST_FOLDER)), explorer_place);
-    if apps::launch_own_at(programs::PROMPT, None, prompt_place).is_ok() {
+    // A program that cannot be started has said so in the log.
+    let at_start = AtStart::choose();
+    match at_start {
+        AtStart::Nothing => {
+            log_info!("No program is opened at the start; the Menu and the icons of the desktop open them");
+        }
+        AtStart::CarriedPrompt => {
+            log_info!(
+                "There is no volume to start a program from; the Command Prompt that the kernel carries is opened"
+            );
+        }
+        AtStart::TwoWindows => {
+            log_info!(
+                "This is a test build that opens a File Explorer and a Command Prompt at the start (feature start-windows)"
+            );
+            let _ = apps::launch_own_at(programs::EXPLORER, Some(String::from(FIRST_FOLDER)), explorer_place);
+        }
+    }
+    // The window that is added last is in front and has the keyboard: the
+    // command prompt, so that typing works from the start.
+    if at_start != AtStart::Nothing && apps::launch_own_at(programs::PROMPT, None, prompt_place).is_ok() {
         log_info!("The command prompt shows {columns}x{rows} characters");
     }
 
@@ -1230,25 +1335,42 @@ fn start_desktop() -> Option<TaskId> {
             }
             if desktop::is_showing() {
                 let windows = desktop::window_count();
-                let plural = if windows == 1 { "window" } else { "windows" };
-                log_ok!("Started window manager ({windows} {plural} on {work_width}x{work_height} pixels)");
+                let in_words = windows_in_words(windows);
+                if windows == 0 {
+                    log_ok!("Started window manager ({in_words}; {work_width}x{work_height} pixels for windows)");
+                } else {
+                    log_ok!("Started window manager ({in_words} on {work_width}x{work_height} pixels)");
+                }
                 let buttons = desktop::task_button_count();
                 let current = settings::get();
+                let buttons_in_words = if windows == 0 {
+                    String::from("no button for a window yet")
+                } else {
+                    format!(
+                        "{buttons} {} for {in_words}",
+                        if buttons == 1 { "button" } else { "buttons" }
+                    )
+                };
                 log_ok!(
-                    "Started taskbar (list of programs, {buttons} {} for {windows} {plural}, {}, clock)",
-                    if buttons == 1 { "button" } else { "buttons" },
+                    "Started taskbar (list of programs, {buttons_in_words}, {}, clock)",
                     if current.group_windows {
                         "one button for all windows of a program"
                     } else {
                         "one button for each window"
                     }
                 );
-                if current.desktop_icons {
-                    log_ok!("Started desktop icons ({})", desktop::shortcut_labels().join(", "));
+                // The icons on the background are the work of a program of
+                // the system, the Desktop. It is a file on the volume like
+                // the others; what goes wrong with it is in the log.
+                if fs::is_mounted() {
+                    apps::start_backdrop();
                 } else {
+                    log_info!("There is no volume to start the Desktop from; the desktop has no icons");
+                }
+                if !current.desktop_icons {
                     log_info!("The icons of the desktop are switched off in Settings");
                 }
-                log_ok!("Started desktop ({}x{}, {windows} {plural})", fb.width, fb.height);
+                log_ok!("Started desktop ({}x{}, {in_words})", fb.width, fb.height);
             } else {
                 log_fail!("Desktop — nothing was drawn within {DESKTOP_START_TIMEOUT_MS} ms");
             }

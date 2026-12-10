@@ -3,7 +3,7 @@
 # Written by hand here: a large size, a small one, a size the firmware does
 # not offer, and a line that says nothing. Each time the desktop lays itself
 # out for the screen it gets, and the pointer reaches its corners.
-option features test-mirror
+option features test-mirror,start-windows
 wait-serial "shell? /> " 120
 wait-log "Started desktop (1280x800, 2 windows)" 20
 line "mkdir /System"
@@ -28,7 +28,12 @@ sleep 1000
 shot p3-screen-1920
 mouse-to 1856 60
 mouse-click
-wait-serial "desktop| press Left at 1856 60: Shortcut(Computer)" 10
+wait-serial "desktop| press Left at 1856 60: Background" 10
+wait-serial "desktop| icon Computer selected" 10
+# The click gave the keyboard to the desktop; Alt+Tab gives it back to the
+# window in front.
+key alt-tab
+wait-serial "desktop| focus 2" 10
 mouse-to 45 1059
 mouse-click
 wait-serial "desktop| menu at 8 806: Notepad | File Explorer | Command Prompt | Settings | Task Manager | Restart | Shut down" 10

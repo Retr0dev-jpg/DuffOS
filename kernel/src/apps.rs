@@ -21,7 +21,13 @@
 //! does ([`end_program`]): it is told to end, and if it has not after a few
 //! seconds, it is ended whatever it is doing ([`end_overdue`]). A program
 //! that has stopped taking what happens to its window is not asked first.
+//!
+//! One program has the background of the screen in place of a window: the
+//! Desktop, which draws the icons there ([`start_backdrop`],
+//! [`open_backdrop`]). The system starts it with the desktop, and starts it
+//! again when it ends before the system does, a few times ([`reap`]).
 
+use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::sync::Arc;
 use alloc::vec::Vec;
@@ -35,9 +41,10 @@ use duffos_registry::programs;
 use crate::gui::desktop::{self, Command};
 use crate::gui::icons::Icon;
 use crate::gui::theme;
-use crate::gui::window::{CloseAnswer, Window, WindowEvent};
+use crate::drivers::framebuffer;
+use crate::gui::window::{BACKDROP_ID, CloseAnswer, Window, WindowEvent};
 use crate::klog::{log_fail, log_info, log_ok, log_warn};
-use crate::{fs, registry};
+use crate::{fs, registry, settings};
 use crate::sync::Mutex;
 use crate::task::{self, TaskId};
 use crate::time::{self, Deadline};
@@ -61,10 +68,18 @@ pub const NOT_ANSWERING_MS: u64 = 3000;
 /// Size of the command prompt's text grid in a new window.
 pub const PROMPT_COLUMNS: usize = 80;
 pub const PROMPT_ROWS: usize = 25;
+/// What the log calls the program that has the background of the screen.
+/// (Its own name, in small letters, is what the log calls the desktop as a
+/// whole.)
+const BACKDROP_NAME: &str = "desktop icons";
+/// A Desktop that has ended before the system did is started again this
+/// many times within [`RESTART_SPAN_MS`], and then no more.
+pub const MAX_RESTARTS: usize = 3;
+const RESTART_SPAN_MS: u64 = 60_000;
 
 /// What the system knows of a program: what the note of its file says
 /// about it. Two of them are the same program if they are the same file.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Identity {
     /// The path of the program's file.
     file: String,
@@ -163,6 +178,9 @@ pub enum WindowError {
     AlreadyOpen(u32),
     /// The system is shutting down.
     ShuttingDown,
+    /// Its note asks for the background of the screen, and it is not the
+    /// program of the system that gets it.
+    NotTheDesktop,
 }
 
 impl fmt::Display for WindowError {
@@ -174,6 +192,9 @@ impl fmt::Display for WindowError {
                 write!(f, "it is open already; its window (window {id}) was brought to the front")
             }
             WindowError::ShuttingDown => f.write_str("the system is shutting down"),
+            WindowError::NotTheDesktop => f.write_str(
+                "its note asks for the desktop in place of a window, which only the Desktop of the system is given",
+            ),
         }
     }
 }
@@ -242,6 +263,12 @@ impl Program {
             Runner::Process(process) => process.id(),
         }
     }
+
+    /// Whether the program has the background of the screen in place of a
+    /// window.
+    fn is_backdrop(&self) -> bool {
+        self.window.id() == BACKDROP_ID
+    }
 }
 
 /// What the Task Manager is told of a program with a window.
@@ -272,6 +299,8 @@ static PROGRAMS: Mutex<Vec<Program>> = Mutex::new("programs", Vec::new());
 static CLOSED: AtomicBool = AtomicBool::new(false);
 /// Counts the programs that were started since boot.
 static STARTED: AtomicUsize = AtomicUsize::new(0);
+/// The ticks at which the Desktop was started again after it had ended.
+static RESTARTS: Mutex<Vec<u64>> = Mutex::new("desktop-restarts", Vec::new());
 
 /// A program the Menu lists.
 #[derive(Clone)]
@@ -501,7 +530,8 @@ pub fn open_window(
         desktop::post(Command::Raise(id));
         return Err(WindowError::AlreadyOpen(id));
     }
-    if programs.len() >= MAX_WINDOWS {
+    // The background of the screen is no window that could be one too many.
+    if programs.iter().filter(|running| !running.is_backdrop()).count() >= MAX_WINDOWS {
         return Err(WindowError::TooMany);
     }
     programs.try_reserve(1).map_err(|_| WindowError::NoMemory)?;
@@ -520,6 +550,102 @@ pub fn open_window(
         ending: None,
     });
     Ok(window)
+}
+
+/// Makes the background of the screen the window of a program that is about
+/// to be started: of the Desktop of the system, and of nothing else. Like
+/// [`open_window`] otherwise. The window is as large as the part of the
+/// screen that windows can use, has the number [`BACKDROP_ID`], and shows
+/// the colour of the desktop until the program has drawn.
+pub fn open_backdrop(mut program: Identity) -> Result<Arc<Window>, WindowError> {
+    if CLOSED.load(Ordering::Acquire) {
+        return Err(WindowError::ShuttingDown);
+    }
+    let is_the_desktop =
+        programs::of_the_system(programs::DESKTOP).is_some_and(|own| program.file.eq_ignore_ascii_case(own.file));
+    if !is_the_desktop {
+        return Err(WindowError::NotTheDesktop);
+    }
+    let mut programs = PROGRAMS.lock();
+    if programs.iter().any(Program::is_backdrop) {
+        drop(programs);
+        // The desktop gets the keyboard, which is what bringing it to the
+        // front means for it.
+        desktop::post(Command::Raise(BACKDROP_ID));
+        return Err(WindowError::AlreadyOpen(BACKDROP_ID));
+    }
+    programs.try_reserve(1).map_err(|_| WindowError::NoMemory)?;
+    // Without a screen there is no desktop to draw on.
+    let fb = framebuffer::info().ok_or(WindowError::NoMemory)?;
+    let size = desktop::work_area(fb.width, fb.height);
+    let background = theme::backdrop(settings::get().backdrop).to_native();
+    let window = Window::new_backdrop(&program.title, program.icon, size, background).ok_or(WindowError::NoMemory)?;
+    program.name = String::from(BACKDROP_NAME);
+    programs.push(Program {
+        identity: Arc::new(program),
+        runner: Runner::Starting,
+        window: window.clone(),
+        at: None,
+        ending: None,
+    });
+    Ok(window)
+}
+
+/// Starts the Desktop: the program of the system that draws the icons on
+/// the background of the screen. What goes wrong is in the log, and in a
+/// notice: a desktop without icons does not explain itself.
+pub fn start_backdrop() -> bool {
+    let result = match own(programs::DESKTOP) {
+        Some(program) => {
+            // In the log it has the name of what it does: "desktop" alone
+            // is what the kernel calls its own part, the windows and the
+            // taskbar.
+            let mut program = Identity::clone(&program);
+            program.name = String::from(BACKDROP_NAME);
+            launch_at(&program, None, Place::default()).map(|_| ())
+        }
+        None => {
+            log_fail!("Starting {BACKDROP_NAME} — {}", LaunchError::NotOfTheSystem);
+            Err(LaunchError::NotOfTheSystem)
+        }
+    };
+    match result {
+        Ok(()) => true,
+        Err(error) => {
+            desktop::notice(&format!("The icons of the desktop cannot be shown: {error}."));
+            false
+        }
+    }
+}
+
+/// The Desktop has ended though the system goes on: starts it again, unless
+/// that was done [`MAX_RESTARTS`] times within the last minute already. A
+/// Desktop that falls again and again is left alone, and the user is told.
+fn restart_backdrop() {
+    let now = time::ticks();
+    let again = {
+        let mut restarts = RESTARTS.lock();
+        restarts.retain(|&at| now.saturating_sub(at) * time::MS_PER_TICK < RESTART_SPAN_MS);
+        let again = restarts.len() < MAX_RESTARTS;
+        if again {
+            restarts.push(now);
+        }
+        again
+    };
+    if again {
+        log_info!("The Desktop has ended, and the system goes on: it is started again");
+        start_backdrop();
+    } else {
+        log_fail!(
+            "Desktop icons — the Desktop has ended {} times within a minute; it is not started again, and the desktop \
+             has no icons until the next start",
+            MAX_RESTARTS + 1
+        );
+        desktop::notice(
+            "The Desktop keeps ending and is not started again. The desktop has no icons until the next start of \
+             the system; the Menu and the windows work as before.",
+        );
+    }
 }
 
 /// Gives up a window that [`open_window`] made: its program did not start.
@@ -543,7 +669,11 @@ pub fn adopt(window: &Window, process: Arc<Process>, argument: Option<&str>) {
     };
     STARTED.fetch_add(1, Ordering::Relaxed);
     log_started(&program.name, window.id(), argument);
-    desktop::post(Command::Add { window, at, program });
+    if window.id() == BACKDROP_ID {
+        desktop::post(Command::AddBackdrop { window, program });
+    } else {
+        desktop::post(Command::Add { window, at, program });
+    }
 }
 
 /// Number of programs that were started since boot.
@@ -624,11 +754,18 @@ pub fn reap() {
         }
         // The program has returned from its function, or left for good;
         // its task is over in a moment.
+        let backdrop = program.is_backdrop();
         clean_up(program, 1000);
+        // The icons of the desktop are not to go because their program did.
+        if backdrop && !CLOSED.load(Ordering::Acquire) {
+            restart_backdrop();
+        }
     }
 }
 
-/// The programs with a window that run, in the order they were started in.
+/// The programs with a window that run, in the order they were started in,
+/// and behind them the one that draws the background: it has the window
+/// with the number [`BACKDROP_ID`], which is none to the user.
 pub fn programs() -> Vec<ProgramInfo> {
     let mut running: Vec<(ProgramInfo, Option<Arc<Process>>)> = PROGRAMS
         .lock()
@@ -659,7 +796,10 @@ pub fn programs() -> Vec<ProgramInfo> {
             info.memory_bytes = process.memory_bytes();
         }
     }
-    running.into_iter().map(|(info, _)| info).collect()
+    let mut running: Vec<ProgramInfo> = running.into_iter().map(|(info, _)| info).collect();
+    // A sort that keeps the order of those that are equal.
+    running.sort_by_key(|info| info.window == BACKDROP_ID);
+    running
 }
 
 /// The window of the program with this number, if it has one.
@@ -805,12 +945,18 @@ pub fn close_unsaved() -> bool {
 }
 
 /// Second part of a shutdown: ends all programs, the one that was started
-/// last first. No more programs are started afterwards.
+/// last first, and the Desktop behind them after all the others. No more
+/// programs are started afterwards.
 pub fn stop_all() {
     CLOSED.store(true, Ordering::Release);
     reap();
     loop {
-        let Some(program) = PROGRAMS.lock().pop() else {
+        let next = {
+            let mut programs = PROGRAMS.lock();
+            let index = programs.iter().rposition(|program| !program.is_backdrop()).or(programs.len().checked_sub(1));
+            index.map(|index| programs.remove(index))
+        };
+        let Some(program) = next else {
             break;
         };
         program.window.send(WindowEvent::Close);

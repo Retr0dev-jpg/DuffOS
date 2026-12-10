@@ -1,0 +1,237 @@
+# Phase 5: the icons of the desktop are chosen and moved with the keys.
+# The arrow keys choose one; a letter goes to the next icon whose name
+# begins with it; Ctrl and the arrow keys move the mark and leave what is
+# chosen, and the space bar takes the marked icon in or out; Shift and the
+# arrow keys choose a run; Ctrl+A chooses all and Esc none. Enter opens
+# what is chosen, Shift+F10 shows its menu, Alt and the arrow keys move it
+# a cell at a time. Ctrl+X on a file, Enter on a folder and Ctrl+V there
+# move the file; Shift and Delete ask once and remove for good. Ctrl+Alt+D
+# puts the windows away and gives the desktop the keyboard, and brings them
+# back.
+option features test-mirror
+wait-serial "Started desktop (1280x800, no window is open)" 120
+wait-serial "icons| /Home/Desktop: 7 icons (Computer, Home, Documents, Notepad, Command Prompt, Settings, Recycle Bin)" 20
+wait-serial "icons| they stand at: Computer 0.0, Home 0.1, Documents 0.2, Notepad 0.3, Command Prompt 0.4, Settings 0.5, Recycle Bin 0.6" 10
+wait-log "desktop| focus desktop" 10
+sleep 300
+
+# The arrow keys, and a letter.
+key down
+wait-serial "desktop| icon Computer selected" 10
+key h
+wait-serial "desktop| icon Home selected" 10
+key c
+wait-serial "desktop| icon Command Prompt selected" 10
+# The next one that begins with it is found from the top again.
+key c
+wait-serial "desktop| icon Computer selected" 10
+# No icon begins with an x: nothing changes.
+key x
+key s
+wait-serial "desktop| icon Settings selected" 10
+key up
+wait-serial "desktop| icon Command Prompt selected" 10
+key up
+key up
+key up
+key up
+wait-serial "desktop| icon Computer selected" 10
+
+# Ctrl and the arrow keys move the mark; the space bar takes the marked
+# icon in, and out again.
+key ctrl-down
+wait-serial "desktop| icons selected: Computer, the mark on Home" 10
+key ctrl-down
+wait-serial "desktop| icons selected: Computer, the mark on Documents" 10
+sleep 300
+shot p5-select-keys-mark
+key spc
+wait-serial "desktop| icons selected: 2 things (Computer, Documents), the mark on Documents" 10
+key spc
+wait-serial "desktop| icons selected: Computer, the mark on Documents" 10
+key spc
+wait-serial "desktop| icons selected: 2 things (Computer, Documents), the mark on Documents" 10
+
+# Shift and the arrow keys: everything from where the Shift began to the
+# mark, and nothing else.
+key shift-down
+wait-serial "desktop| icons selected: 2 things (Documents, Notepad), the mark on Notepad" 10
+key shift-down
+wait-serial "desktop| icons selected: 3 things (Documents, Notepad, Command Prompt), the mark on Command Prompt" 10
+key shift-up
+wait-serial "desktop| icons selected: 2 things (Documents, Notepad), the mark on Notepad" 10
+key shift-up
+wait-serial "desktop| icon Documents selected" 10
+key shift-up
+wait-serial "desktop| icons selected: 2 things (Home, Documents), the mark on Home" 10
+sleep 300
+shot p5-select-keys-run
+
+# All, and none.
+key ctrl-a
+wait-serial "desktop| icons selected: 7 things (Computer, Home, Documents, Notepad, Command Prompt, Settings, Recycle Bin), the mark on Home" 10
+sleep 300
+shot p5-select-keys-all
+key esc
+wait-serial "desktop| no icon selected" 10
+
+# Shift+F10 shows the menu: of the desktop, of one icon, of several.
+key shift-f10
+wait-serial "icons| menu of the desktop" 10
+wait-serial "desktop| menu at 16 16: View | Sort by | Refresh | New | Paste | Paste shortcut | Open the folder Desktop | Settings" 10
+key esc
+wait-serial "desktop| menu closed" 10
+key down
+key down
+wait-serial "desktop| icon Home selected" 10
+key shift-f10
+wait-serial "icons| menu of Home" 10
+wait-serial "desktop| menu at 1072 148: Open | Cut | Copy | Rename | Delete | Properties" 10
+key esc
+wait-serial "desktop| menu closed" 10
+key shift-down
+wait-serial "desktop| icons selected: 2 things (Home, Documents), the mark on Documents" 10
+key shift-f10
+wait-serial "icons| menu of 2 icons" 10
+wait-serial "desktop| menu at 1072 236: Open | Cut | Copy | Delete | Properties" 10
+sleep 300
+shot p5-select-keys-menu
+key esc
+wait-serial "desktop| menu closed" 10
+
+# Enter opens everything that is chosen: two folders, two windows.
+key ret
+wait-serial "desktop| icon Home opened" 10
+wait-serial "desktop| icon Documents opened" 10
+wait-log "Started file explorer (window 1, opening /Home)" 10
+wait-log "Started file explorer (window 2, opening /Home/Documents)" 10
+wait-log "explorer| /Home/Documents: " 10
+sleep 300
+shot p5-select-keys-opened
+
+# Ctrl+Alt+D puts them away and gives the desktop the keyboard; again, and
+# they are back.
+key ctrl-alt-d
+wait-serial "desktop| desktop: 2 windows put away" 10
+wait-serial "desktop| focus desktop" 10
+key ctrl-alt-d
+wait-serial "desktop| desktop: 2 windows come back" 10
+key alt-f4
+wait-serial "Stopped file explorer (window " 10
+key alt-f4
+wait-serial "Stopped file explorer (window " 10
+wait-serial "desktop| focus desktop" 10
+expect-serial "Stopped file explorer (window 1)"
+expect-serial "Stopped file explorer (window 2)"
+
+# Alt and the arrow keys move what is chosen, one cell at a time. Left is
+# away from the edge the icons stand at.
+key esc
+wait-serial "desktop| no icon selected" 10
+key down
+wait-serial "desktop| icon Computer selected" 10
+key alt-left
+wait-serial "icons| moved Computer to 1.0" 10
+key alt-down
+wait-serial "icons| moved Computer to 1.1" 10
+wait-serial "icons| they stand at: Home 0.1, Documents 0.2, Notepad 0.3, Command Prompt 0.4, Settings 0.5, Recycle Bin 0.6, Computer 1.1" 10
+# Two together, past an icon that stays: Home and Documents go to the left,
+# and Computer stands where Home would come to.
+key right
+wait-serial "desktop| icon Home selected" 10
+key shift-down
+wait-serial "desktop| icons selected: 2 things (Home, Documents), the mark on Documents" 10
+key alt-left
+wait-serial "icons| moved Home to 2.1, Documents to 2.2" 10
+wait-serial "icons| they stand at: Notepad 0.3, Command Prompt 0.4, Settings 0.5, Recycle Bin 0.6, Computer 1.1, Home 2.1, Documents 2.2" 10
+sleep 300
+shot p5-select-keys-moved
+# At the edge there is no room.
+key esc
+wait-serial "desktop| no icon selected" 10
+key down
+wait-serial "desktop| icon Notepad selected" 10
+key alt-right
+wait-serial "icons| there is no room that way" 10
+
+# A folder, made with Ctrl+Shift+N and named where it stands: in the first
+# cell that is free.
+key ctrl-shift-n
+wait-serial "icons| made /Home/Desktop/New folder" 10
+wait-serial "icons| they stand at: New folder 0.0, Notepad 0.3, " 10
+wait-serial "desktop| icon New folder selected" 10
+wait-serial "icons| a name for New folder" 10
+sleep 300
+shot p5-select-keys-naming
+type "Box"
+key ret
+wait-serial "icons| renamed /Home/Desktop/New folder to /Home/Desktop/Box" 10
+wait-serial "desktop| icon Box selected" 10
+# A text file, from the menu of the desktop; what is typed replaces the
+# name in front of the ending.
+key esc
+wait-serial "desktop| no icon selected" 10
+key shift-f10
+wait-serial "icons| menu of the desktop" 10
+key down
+key down
+key down
+key down
+key right
+key down
+key ret
+wait-serial "desktop| menu chose New > Text file" 10
+wait-serial "icons| made /Home/Desktop/New text file.txt" 10
+wait-serial "icons| a name for New text file.txt" 10
+type "note"
+key ret
+wait-serial "icons| renamed /Home/Desktop/New text file.txt to /Home/Desktop/note.txt" 10
+wait-serial "icons| they stand at: Box 0.0, note.txt 0.1, Notepad 0.3, " 10
+wait-serial "desktop| icon note.txt selected" 10
+
+# Ctrl+X on the file, Enter on the folder, Ctrl+V there.
+key ctrl-x
+wait-serial "icons| note.txt moves to where you paste it." 10
+sleep 300
+shot p5-select-keys-cut
+key up
+wait-serial "desktop| icon Box selected" 10
+key ret
+wait-serial "desktop| icon Box opened" 10
+wait-serial "Started file explorer (window 3, opening /Home/Desktop/Box)" 10
+wait-serial "explorer| /Home/Desktop/Box: " 10
+key ctrl-v
+wait-serial "explorer| pasted note.txt into /Home/Desktop/Box" 10
+wait-serial "icons| /Home/Desktop: 8 icons (Computer, Home, Documents, Notepad, Command Prompt, Settings, Recycle Bin, Box)" 10
+key alt-f4
+wait-serial "Stopped file explorer (window 3)" 10
+wait-serial "desktop| focus desktop" 10
+
+# Shift and Delete delete for good: they ask once, and the answer is final.
+# (Delete alone sends to the Recycle Bin: p5-bin.)
+key shift-delete
+wait-serial "icons| asks: Delete this folder?: Do you want to delete the folder Box and everything in it (1 file)? It cannot be brought back." 10
+wait-serial "message| Delete this folder?: Do you want to delete the folder Box and everything in it (1 file)? It cannot be brought back. [Delete | Cancel]" 10
+sleep 300
+shot p5-select-keys-delete
+# The other button first: nothing goes.
+key right
+key ret
+wait-serial "message| answer: Cancel" 10
+wait-serial "desktop| focus desktop" 10
+key shift-delete
+wait-serial "message| Delete this folder?: " 10
+key ret
+wait-serial "message| answer: Delete" 10
+wait-serial "icons| deleted /Home/Desktop/Box" 10
+wait-serial "icons| /Home/Desktop: 7 icons (Computer, Home, Documents, Notepad, Command Prompt, Settings, Recycle Bin)" 10
+
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key up
+key ret
+wait-serial "desktop| menu chose Shut down" 10
+wait-exit 60
+reject-serial "kernel panic"
+host-missing "/Home/Desktop/Box"
+host-missing "/Home/Desktop/note.txt"

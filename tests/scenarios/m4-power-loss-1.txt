@@ -1,6 +1,6 @@
 # Milestone 4, power loss, part 1 of 3: a file is written and the machine
 # is then stopped without a shutdown.
-option features test-mirror
+option features test-mirror,start-windows
 wait-serial "shell? /> " 120
 line "mkdir /tmp/outage"
 wait-serial "shell? /> " 20

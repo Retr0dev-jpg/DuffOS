@@ -53,6 +53,11 @@ pub struct Settings {
     pub desktop_icons: bool,
     /// The colour of the desktop.
     pub backdrop: Backdrop,
+    /// The keys that do the same as an item of a menu, named beside it:
+    /// "Ctrl+V" beside "Paste". For every menu of the system and of every
+    /// program; a program that names such keys anywhere else follows it
+    /// too.
+    pub shortcut_hints: bool,
 }
 
 impl Settings {
@@ -63,6 +68,7 @@ impl Settings {
         show_date: true,
         desktop_icons: true,
         backdrop: Backdrop::Mist,
+        shortcut_hints: true,
     };
 }
 
@@ -85,6 +91,7 @@ mod tests {
         let defaults = Settings::default();
         assert_eq!(defaults, Settings::DEFAULT);
         assert!(defaults.screen.is_none() && defaults.group_windows && defaults.desktop_icons && defaults.show_date);
+        assert!(defaults.shortcut_hints);
         assert_eq!(defaults.backdrop, Backdrop::Mist);
         assert_eq!(Backdrop::default(), Backdrop::Mist);
     }

@@ -4,10 +4,10 @@
 #
 # The command that needs the sector must say what happened, the log must
 # name the disk and the place, and everything else must go on working.
-option features test-mirror
+option features test-mirror,start-windows
 option disk-fault read 96000
 wait-serial "shell? /> " 120
-wait-log "explorer| /Home: 2 items" 20
+wait-log "explorer| /Home: 3 items" 20
 line "cd tmp"
 wait-serial "shell? /tmp> " 20
 line "cat ../samples/numbers.txt ../samples/numbers.txt ../samples/numbers.txt ../samples/numbers.txt > a"

@@ -3,7 +3,7 @@
 # finds the size of the screen in it, the registry gets what it says, and
 # the file is removed. From then on the registry counts, and a file of that
 # name that somebody puts there again is left alone.
-option features test-mirror
+option features test-mirror,start-windows
 wait-serial "shell? /> " 120
 wait-log "Started desktop (1280x800, 2 windows)" 20
 line "mkdir /System"

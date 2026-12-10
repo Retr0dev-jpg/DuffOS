@@ -2,6 +2,8 @@ DuffOS is a minimal x86_64 desktop operating system written in Rust. It boots th
 
 Since 0.4.0 the programs are files on the disk (`/System/Apps`) that run outside the kernel, each in an address space of its own. The settings are kept in a registry. Further programs are installed from packages (`.duff`) with a double click in the file explorer and taken off again on the page "Apps" of Settings; the folder `samples` on the disk holds a small one, Clock, in two versions to try that with. What a double click on a file does goes by its kind, and "Open with" chooses another program.
 
+Since 0.5.0 the desktop is a place to work on. The system starts with no window open. The icons of the desktop are the files of a folder (`/Home/Desktop`): they are chosen one or several at a time, dragged to other places, named, copied and deleted like any file, and they stay where they were put. What is deleted on the desktop or in the file explorer goes to a Recycle Bin and can be brought back from there. A shortcut is a small text file; the file explorer, the desktop, the Installer and Settings make them, and a program that is installed gets its icon on the desktop. Files and folders are dragged with the mouse from one window to another: between two file explorers, to the desktop and back, onto a folder, the Recycle Bin or a program. Letting go moves them, and with Ctrl held it copies them.
+
 ## Downloads
 
 | File | What it is | How to use it |

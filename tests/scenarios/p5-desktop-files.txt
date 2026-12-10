@@ -1,0 +1,277 @@
+# Phase 5: files and folders are made, named, copied, moved and removed on
+# the desktop itself. A folder and a text file are made from the menu,
+# where the menu was asked for, and named in place; a name is changed with
+# F2 and from the menu; a name that is taken, and one that cannot be used,
+# stay as they were, and a message says why. Three things are copied and
+# pasted, cut and pasted into a folder, one is dragged into the folder, and
+# one that has a namesake there stays. Two are deleted for good after one
+# question.
+# Properties are shown for one thing and for several.
+option features test-mirror
+wait-serial "Started desktop (1280x800, no window is open)" 120
+wait-serial "icons| /Home/Desktop: 7 icons (Computer, Home, Documents, Notepad, Command Prompt, Settings, Recycle Bin)" 20
+wait-log "desktop| focus desktop" 10
+sleep 300
+
+# A folder, made where the menu was asked for, with its name ready to be
+# typed over.
+mouse-to 832 148
+mouse-right-click
+wait-serial "icons| menu of the desktop" 10
+wait-serial "desktop| menu at 832 148: View | Sort by | Refresh | New | Paste | Paste shortcut | Open the folder Desktop | Settings" 10
+sleep 300
+shot p5-files-menu
+# "New" has a menu of its own: the arrow to the right opens it, with
+# "Folder" marked.
+key down
+key down
+key down
+key down
+key right
+wait-serial "desktop| menu of New at" 10
+key ret
+wait-serial "desktop| menu chose New > Folder" 10
+wait-serial "icons| made /Home/Desktop/New folder" 10
+wait-serial "desktop| icon New folder selected" 10
+wait-serial "icons| a name for New folder" 10
+sleep 300
+shot p5-files-new-folder
+type "Work"
+key ret
+wait-serial "icons| renamed /Home/Desktop/New folder to /Home/Desktop/Work" 10
+wait-serial "desktop| icon Work selected" 10
+
+# A text file: what is typed replaces the name in front of the ending.
+mouse-to 832 236
+mouse-right-click
+wait-serial "icons| menu of the desktop" 10
+key down
+key down
+key down
+key down
+key right
+key down
+key ret
+wait-serial "desktop| menu chose New > Text file" 10
+wait-serial "icons| made /Home/Desktop/New text file.txt" 10
+wait-serial "icons| a name for New text file.txt" 10
+type "plan"
+sleep 300
+shot p5-files-new-text
+key ret
+wait-serial "icons| renamed /Home/Desktop/New text file.txt to /Home/Desktop/plan.txt" 10
+wait-serial "icons| they stand at: Computer 0.0, Home 0.1, Documents 0.2, Notepad 0.3, Command Prompt 0.4, Settings 0.5, Recycle Bin 0.6, Work 4.1, plan.txt 4.2" 10
+wait-serial "desktop| icon plan.txt selected" 10
+
+# Another folder, by Ctrl+Shift+N, in the first cell that is free. Enter
+# without typing leaves the name it was made with.
+key ctrl-shift-n
+wait-serial "icons| made /Home/Desktop/New folder" 10
+wait-serial "icons| a name for New folder" 10
+key ret
+wait-serial "icons| the name stays New folder" 10
+
+# Another name with F2,
+mouse-to 832 236
+mouse-click
+wait-serial "desktop| icon plan.txt selected" 10
+key f2
+wait-serial "icons| a name for plan.txt" 10
+type "list"
+key ret
+wait-serial "icons| renamed /Home/Desktop/plan.txt to /Home/Desktop/list.txt" 10
+wait-serial "desktop| icon list.txt selected" 10
+# and from the menu; Esc leaves the name as it was.
+mouse-to 832 148
+mouse-right-click
+wait-serial "desktop| icon Work selected" 10
+wait-serial "icons| menu of Work" 10
+key down
+key down
+key down
+key down
+key ret
+wait-serial "desktop| menu chose Rename" 10
+wait-serial "icons| a name for Work" 10
+type "Papers"
+key esc
+wait-serial "icons| the name stays Work" 10
+
+# A name that is taken, in whatever letters,
+mouse-to 1216 676
+mouse-click
+wait-serial "desktop| icon New folder selected" 10
+key f2
+wait-serial "icons| a name for New folder" 10
+type "work"
+key ret
+wait-serial "icons| the name stays New folder" 10
+wait-serial "icons| tells: This name is taken: There is already something called work on the desktop. Choose another name." 10
+wait-serial "message| This name is taken: There is already something called work on the desktop. Choose another name. [OK]" 10
+sleep 300
+shot p5-files-name-taken
+key ret
+wait-serial "message| answer: OK" 10
+wait-serial "desktop| focus desktop" 10
+# and one that cannot be used.
+key f2
+wait-serial "icons| a name for New folder" 10
+type "a/b"
+key ret
+wait-serial "icons| the name stays New folder" 10
+wait-serial "icons| tells: This name cannot be used: A name cannot contain any of these:" 10
+wait-serial "message| This name cannot be used: A name cannot contain any of these:" 10
+key ret
+wait-serial "message| answer: OK" 10
+wait-serial "desktop| focus desktop" 10
+
+# Three things copied, and pasted: the copies say that they are copies.
+mouse-to 832 148
+mouse-click
+wait-serial "desktop| icon Work selected" 10
+key-down ctrl
+mouse-to 832 236
+mouse-click
+mouse-to 1216 324
+mouse-click
+key-up ctrl
+wait-serial "desktop| icons selected: 3 things (Notepad, Work, list.txt), the mark on Notepad" 10
+key ctrl-c
+wait-serial "icons| Copied 3 things. Paste them where you want the copies." 10
+key ctrl-v
+wait-serial "icons| pasted Notepad - copy.link, Work - copy, list - copy.txt into /Home/Desktop" 10
+wait-serial "icons| /Home/Desktop: 13 icons (" 10
+wait-serial "desktop| icons selected: 3 things (" 10
+sleep 300
+shot p5-files-pasted
+# Pasted from the menu, the first of them goes where the menu was asked
+# for.
+mouse-to 640 412
+mouse-right-click
+wait-serial "icons| menu of the desktop" 10
+key down
+key down
+key down
+key down
+key down
+key ret
+wait-serial "desktop| menu chose Paste" 10
+wait-serial "icons| pasted Notepad - copy 2.link, Work - copy 2, list - copy 2.txt into /Home/Desktop" 10
+wait-serial "icons| /Home/Desktop: 16 icons (" 10
+wait-serial "icons| they stand at: Computer 0.0, Home 0.1, Documents 0.2, Notepad 0.3, Command Prompt 0.4, Settings 0.5, Recycle Bin 0.6, New folder 0.7, list - copy.txt 1.0, Notepad - copy 1.1, Work - copy 1.2, Work 4.1, list.txt 4.2, Notepad - copy 2 6.4, Work - copy 2 6.5, list - copy 2.txt 6.6" 10
+wait-serial "desktop| icons selected: 3 things (" 10
+
+# Cut, and pasted into a folder: Ctrl+X, the folder opened, Ctrl+V there.
+key ctrl-x
+wait-serial "icons| 3 things move to where you paste them." 10
+sleep 300
+shot p5-files-cut
+mouse-to 832 148
+mouse-double-click
+wait-serial "desktop| icon Work opened" 10
+wait-serial "Started file explorer (window 3, opening /Home/Desktop/Work)" 10
+wait-serial "explorer| /Home/Desktop/Work: 0 items" 10
+key ctrl-v
+wait-serial "explorer| pasted Notepad - copy 2.link, Work - copy 2, list - copy 2.txt into /Home/Desktop/Work" 10
+wait-serial "icons| /Home/Desktop: 13 icons (" 10
+key alt-f4
+wait-serial "Stopped file explorer (window 3)" 10
+wait-serial "desktop| focus desktop" 10
+
+# Dragged into a folder.
+mouse-to 832 236
+mouse-down
+wait-serial "desktop| icon list.txt selected" 10
+mouse-to 832 148
+wait-serial "icons| dragging list.txt" 10
+sleep 300
+shot p5-files-onto-folder
+mouse-up
+wait-serial "icons| moved list.txt into /Home/Desktop/Work" 10
+wait-serial "icons| /Home/Desktop: 12 icons (" 10
+# One that has a namesake there stays where it is, and a message says so.
+mouse-to 832 236
+mouse-right-click
+wait-serial "icons| menu of the desktop" 10
+key down
+key down
+key down
+key down
+key right
+key down
+key ret
+wait-serial "icons| a name for New text file.txt" 10
+type "list"
+key ret
+wait-serial "icons| renamed /Home/Desktop/New text file.txt to /Home/Desktop/list.txt" 10
+wait-serial "desktop| icon list.txt selected" 10
+mouse-to 832 236
+mouse-down
+mouse-to 832 148
+wait-serial "icons| dragging list.txt" 10
+mouse-up
+wait-serial "icons| tells: Nothing was moved: There is already something called list.txt in that folder. Give one of the two another name first." 10
+wait-serial "message| Nothing was moved: There is already something called list.txt in that folder. Give one of the two another name first. [OK]" 10
+key ret
+wait-serial "message| answer: OK" 10
+wait-serial "desktop| focus desktop" 10
+
+# Two deleted for good after one question, with Shift and Delete: the file
+# that stayed is still chosen, and Ctrl and a click take a folder in.
+key-down ctrl
+mouse-to 1216 676
+mouse-click
+key-up ctrl
+wait-serial "desktop| icons selected: 2 things (New folder, list.txt), the mark on New folder" 10
+key shift-delete
+wait-serial "icons| asks: Delete these 2 things?: Do you want to delete New folder and list.txt? They cannot be brought back." 10
+wait-serial "message| Delete these 2 things?: Do you want to delete New folder and list.txt? They cannot be brought back. [Delete | Cancel]" 10
+sleep 300
+shot p5-files-delete
+key ret
+wait-serial "message| answer: Delete" 10
+wait-serial "icons| deleted /Home/Desktop/New folder" 10
+wait-serial "icons| deleted /Home/Desktop/list.txt" 10
+wait-serial "icons| /Home/Desktop: 11 icons (Computer, Home, Documents, Notepad, Command Prompt, Settings, Recycle Bin, list - copy.txt, Notepad - copy, Work, Work - copy)" 10
+wait-log "desktop| window 5 closed" 10
+
+# Properties: of one thing, in a window that is as high as its lines;
+mouse-to 832 148
+mouse-click
+wait-serial "desktop| icon Work selected" 10
+key alt-ret
+wait-serial "icons| tells: Properties: Name: Work / Kind: Folder / Location: Computer > Home > Desktop / Contains: 3 files, 1 folder / Size: " 10
+wait-serial "message| Properties: Name: Work Kind: Folder Location: Computer > Home > Desktop Contains: 3 files, 1 folder Size: " 10
+# Six lines: the window of the message asks for the height they need.
+wait-serial "desktop| window 6 frame 222 198 462 227" 10
+sleep 400
+shot p5-files-properties
+key ret
+wait-serial "message| answer: OK" 10
+wait-serial "desktop| focus desktop" 10
+# and of everything together.
+key ctrl-a
+wait-serial "desktop| icons selected: 11 things (" 10
+key alt-ret
+wait-serial "icons| tells: Properties: Selected: 11 things (9 files, 2 folders) / Location: Computer > Home > Desktop / Contains: 12 files, 3 folders / Size: " 10
+sleep 400
+shot p5-files-properties-all
+key ret
+wait-serial "message| answer: OK" 10
+
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key up
+key ret
+wait-serial "desktop| menu chose Shut down" 10
+wait-exit 60
+reject-serial "kernel panic"
+host-ls "/Home/Desktop"
+host-ls "/Home/Desktop/Work"
+host-file "/Home/Desktop/Work/list.txt" ""
+host-file "/Home/Desktop/Work/Notepad - copy 2.link" "program = notepad"
+host-ls "/Home/Desktop/Work/Work - copy 2"
+host-file "/Home/Desktop/Notepad - copy.link" "program = notepad"
+host-missing "/Home/Desktop/list.txt"
+host-missing "/Home/Desktop/New folder"
+host-missing "/Home/Desktop/Papers"

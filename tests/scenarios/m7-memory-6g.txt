@@ -1,9 +1,9 @@
 # Milestone 7: more than 4 GiB of RAM. Part of it lies above the 32-bit
 # hole, so the identity map has to reach further than the usual 4 GiB.
-option features test-mirror
+option features test-mirror,start-windows
 option memory 6144
 wait-serial "shell? /> " 180
-wait-log "explorer| /Home: 2 items" 20
+wait-log "explorer| /Home: 3 items" 20
 expect-serial "identity map of 8 GiB"
 line "cat samples/hello.txt"
 wait-serial "shell| Hello from DuffOS!" 20

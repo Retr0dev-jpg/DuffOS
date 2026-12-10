@@ -2,9 +2,9 @@
 # combinations other systems act on, a line longer than the editor takes,
 # and typing while a command runs. None of it may leave a trace, and none
 # of it may stop the kernel.
-option features test-mirror
+option features test-mirror,start-windows
 wait-serial "shell? /> " 120
-wait-log "explorer| /Home: 2 items" 20
+wait-log "explorer| /Home: 3 items" 20
 
 # Editing and history keys with nothing to edit and nothing to recall.
 key backspace
@@ -179,16 +179,20 @@ key esc
 # Typing looks for names; Escape shows everything again.
 key z
 key 1
-wait-log "explorer| /Home: 0 of 2 items" 20
+wait-log "explorer| /Home: 0 of 3 items" 20
 key esc
 key down
-wait-log "explorer| /Home: 2 items, selected Documents" 20
-# Backspace goes to the folder this one is in; at the top it has nowhere
-# to go.
+wait-log "explorer| /Home: 3 items, selected Desktop" 20
+# Backspace goes to the folder this one is in, and from the top of the
+# disk to the disks, where it has nowhere to go. Enter opens the disk
+# again.
 key backspace
 wait-log "explorer| /: 6 items, selected Home" 20
 key backspace
-key up
+wait-log "explorer| Computer: 1 disk, selected DUFFOS" 20
+key backspace
+key ret
+key home
 wait-log "explorer| /: 6 items, selected docs" 20
 key alt-tab
 sleep 200

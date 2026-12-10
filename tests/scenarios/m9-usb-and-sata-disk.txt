@@ -6,11 +6,11 @@
 # The rule must leave no doubt: the disks are numbered SATA first, then
 # USB, and the first disk with a partition named "DuffOS" is the root. The
 # other one is named in the log and left alone.
-option features test-mirror
+option features test-mirror,start-windows
 option usb
 option qemu -drive id=stick,if=none,format=raw,snapshot=on,file=duffos.img -device usb-storage,id=usb-stick,drive=stick,bus=xhci.0
 wait-serial "shell? /> " 120
-wait-log "explorer| /Home: 2 items" 20
+wait-log "explorer| /Home: 3 items" 20
 expect-serial "Detected SATA disk on AHCI port 0 as disk 0"
 expect-serial "[  OK  ] Detected USB device on port 1: QEMU USB HARDDRIVE [46f4:0001], SuperSpeed, mass storage"
 expect-serial "[  OK  ] Detected USB disk on port 1 as disk 1 (QEMU QEMU HARDDISK, 128.0 MiB, 262144 sectors)"
@@ -18,7 +18,7 @@ expect-serial "[  OK  ] Started storage driver (AHCI, 1 disk; USB, 1 disk)"
 expect-serial "[  OK  ] Read partition table of disk 0 (GPT, 2 partitions)"
 expect-serial "[  OK  ] Read partition table of disk 1 (GPT, 2 partitions)"
 expect-serial "[ INFO ] Disk 1 partition 2 is not used: disk 0 already provides the root file system"
-expect-serial "[  OK  ] Mounted FAT32 volume \"DUFFOS\" as / (disk 0, partition 2; 84.6 MiB total, 82.6 MiB free, 512-byte clusters)"
+expect-serial "[  OK  ] Mounted FAT32 volume \"DUFFOS\" as / (disk 0, partition 2; 84.6 MiB total, 81.8 MiB free, 512-byte clusters)"
 
 line "echo on the SATA disk > tmp/where.txt"
 wait-serial "shell? /> " 20

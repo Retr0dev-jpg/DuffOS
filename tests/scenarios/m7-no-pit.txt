@@ -1,14 +1,14 @@
 # Milestone 7: a machine without the legacy timer chip (PIT, 8254). The
 # kernel then has to measure the local APIC timer and the time-stamp counter
 # against the ACPI power management timer.
-option features test-mirror
+option features test-mirror,start-windows
 option qemu -machine pit=off
 wait-serial "[ WARN ] PIT — it gave no usable time measurement; the ACPI PM timer is used instead" 120
 wait-serial "[  OK  ] Calibrated local APIC timer against ACPI PM timer" 20
 wait-serial "[  OK  ] Calibrated time-stamp counter" 20
 wait-serial "[  OK  ] Verified timer interrupts (3 ticks arrived, 10 ms each)" 20
 wait-serial "shell? /> " 120
-wait-log "explorer| /Home: 2 items" 20
+wait-log "explorer| /Home: 3 items" 20
 line "cat samples/hello.txt"
 wait-serial "shell| Hello from DuffOS!" 20
 wait-serial "shell? /> " 20

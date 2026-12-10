@@ -2,9 +2,9 @@
 # "small-screen" makes the kernel pick that mode. The windows are smaller
 # than the programs would like them; everything is done with the keyboard,
 # and the screenshots show whether it all still fits.
-option features test-mirror,small-screen
+option features test-mirror,small-screen,start-windows
 wait-serial "shell? /> " 120
-wait-log "explorer| /Home: 2 items" 10
+wait-log "explorer| /Home: 3 items" 10
 wait-log "Started desktop (" 20
 expect-serial "Configured GOP framebuffer (640x480"
 expect-serial "Started window manager (2 windows on 640x436 pixels)"
@@ -15,6 +15,7 @@ shot p2-640x480-start
 # The File Explorer: a folder, a question, the properties.
 key alt-tab
 wait-serial "desktop| focus 1" 10
+key down
 key down
 key ret
 wait-serial "explorer| /Home/Documents: 2 items" 10

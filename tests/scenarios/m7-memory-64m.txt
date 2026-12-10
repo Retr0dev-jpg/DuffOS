@@ -1,21 +1,40 @@
 # Milestone 7: 64 MiB of RAM, of which the firmware leaves about 12 MiB to
-# the kernel. The desktop still starts at 1280x800, and that is all: what
-# is left next to the copy of the screen is less than the kernel keeps
-# back for itself, so no program is given memory. The two of the start are
-# refused with a line in the log, one that is asked for later with a
-# notice on the screen, and the machine can still be turned off from the
-# Menu.
+# the kernel. The desktop starts at 1280x800 with no window open, as it
+# does with any amount of memory. That is all, though: what is left next
+# to the copy of the screen is less than the kernel keeps back for itself,
+# so no program is given memory. The first one that is refused is the
+# Desktop, the program that draws the icons (since phase 5): the log has
+# one failed line for it, a notice says so, and the desktop comes up
+# plain, with the small menu the system has for a background of its own.
+# A program that is asked for from the Menu is refused with a line in the
+# log and a notice on the screen, and the machine can still be turned off
+# from the Menu.
+#
+# Measured on this firmware at 1280x800, with the Desktop of 0.5: the
+# desktop comes up from 61 MiB; from 62 MiB the test of user space at the
+# start passes; with 65 to 69 MiB the Desktop is started and gives up for
+# want of memory; from 70 MiB it runs (see m7-memory-72m).
 option features test-mirror
 option memory 64
-wait-log "[FAILED] Starting file explorer — there is not enough memory" 120
-wait-log "[FAILED] Starting command prompt — there is not enough memory" 20
-wait-log "[  OK  ] Started desktop (1280x800, 0 windows)" 20
+wait-log "[  OK  ] Started desktop (1280x800, no window is open)" 120
 expect-serial "63.1 MiB RAM"
+expect-serial "[ INFO ] No program is opened at the start; the Menu and the icons of the desktop open them"
+expect-serial "[FAILED] Starting desktop icons — there is not enough memory"
+reject-serial "Started desktop icons"
+wait-log "desktop| notice: The icons of the desktop cannot be shown: there is not enough memory." 10
+sleep 300
+shot m7-memory-64m-plain
+# The background is the system's own.
+mouse-to 900 400
+mouse-right-click
+wait-serial "desktop| menu at 900 400: Task Manager | Show the desktop" 10
+key esc
 key ctrl-esc
 wait-serial "desktop| menu at" 10
 key down
 key ret
 wait-serial "desktop| menu chose Notepad" 10
+wait-log "[FAILED] Starting notepad — there is not enough memory" 10
 wait-serial "desktop| notice: Notepad cannot be opened: there is not enough memory." 10
 sleep 300
 shot m7-memory-64m
@@ -25,6 +44,7 @@ key up
 key ret
 wait-serial "desktop| menu chose Shut down" 10
 wait-exit 60
+expect-serial "[  OK  ] Stopped program manager (0 programs were started since boot)"
 expect-serial "[  OK  ] Unmounted / (volume marked clean)"
 expect-serial "Powering off: entering ACPI sleep state S5"
 reject-serial "kernel panic"

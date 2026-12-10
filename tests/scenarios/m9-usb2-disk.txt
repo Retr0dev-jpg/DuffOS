@@ -2,16 +2,16 @@
 # ports only, as when a stick is put into an older socket. The disk is a
 # high-speed device then, with endpoints that take 512 bytes at a time
 # instead of 1024.
-option features test-mirror
+option features test-mirror,start-windows
 option disk-bus usb2
 wait-serial "shell? /> " 120
-wait-log "explorer| /Home: 2 items" 20
+wait-log "explorer| /Home: 3 items" 20
 expect-serial "[  OK  ] Initialized USB controller at 00:02.0 (xHCI 1.0, 4 ports, 64 of 64 device slots, 64-bit addresses, 32-byte contexts)"
 expect-serial "[  OK  ] Detected USB device on port 1: QEMU USB HARDDRIVE [46f4:0001], high-speed, mass storage"
 expect-serial "[  OK  ] Enumerated USB devices (1 connected, 1 in use, 4 ports)"
 expect-serial "[  OK  ] Detected USB disk on port 1 as disk 0 (QEMU QEMU HARDDISK, 128.0 MiB, 262144 sectors)"
 expect-serial "[  OK  ] Started storage driver (USB, 1 disk)"
-expect-serial "[  OK  ] Mounted FAT32 volume \"DUFFOS\" as / (disk 0, partition 2; 84.6 MiB total, 82.6 MiB free, 512-byte clusters)"
+expect-serial "[  OK  ] Mounted FAT32 volume \"DUFFOS\" as / (disk 0, partition 2; 84.6 MiB total, 81.8 MiB free, 512-byte clusters)"
 
 line "cd tmp"
 wait-serial "shell? /tmp> " 20

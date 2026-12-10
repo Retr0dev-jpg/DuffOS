@@ -8,20 +8,20 @@
 # The system must find its partition on the USB disk, read and write there
 # (megabytes, so that the rings of the endpoints wrap around many times),
 # keep what was written over a restart, and leave the volume clean.
-option features test-mirror
+option features test-mirror,start-windows
 option disk-bus usb
 option disk-size 1024
 option usb keyboard mouse
 option qemu -machine i8042=off
 wait-serial "shell? /> " 120
-wait-log "explorer| /Home: 2 items" 20
+wait-log "explorer| /Home: 3 items" 20
 expect-serial "[  OK  ] Detected USB device on port 1: QEMU USB HARDDRIVE [46f4:0001], SuperSpeed, mass storage"
 expect-serial "[  OK  ] Enumerated USB devices (3 connected, 3 in use, 8 ports)"
 expect-serial "[  OK  ] Detected USB disk on port 1 as disk 0 (QEMU QEMU HARDDISK, 1024.0 MiB, 2097152 sectors)"
 expect-serial "[ INFO ] Disk 0: revision 2.5+, fixed medium"
 expect-serial "[  OK  ] Started storage driver (USB, 1 disk)"
 expect-serial "[  OK  ] Read partition table of disk 0 (GPT, 2 partitions)"
-expect-serial "[  OK  ] Mounted FAT32 volume \"DUFFOS\" as / (disk 0, partition 2; 84.6 MiB total, 82.6 MiB free, 512-byte clusters)"
+expect-serial "[  OK  ] Mounted FAT32 volume \"DUFFOS\" as / (disk 0, partition 2; 84.6 MiB total, 81.8 MiB free, 512-byte clusters)"
 expect-serial "[  OK  ] Started input subsystem (keyboard: yes, mouse: yes, queue for 256 events)"
 reject-serial "Detected SATA disk"
 
@@ -44,10 +44,13 @@ wait-serial "shell|     220000  a" 20
 wait-serial "shell|     880000  b" 20
 wait-serial "shell|    3520000  c" 20
 wait-serial "shell? /tmp> " 20
-# The explorer shows the folder, by the mouse: the place "Computer", then
-# a double click on the fifth row.
+# The explorer shows the folder, by the mouse: the place "Computer", a
+# double click on the disk, then one on the fifth row.
 mouse-to 103 220
 mouse-click
+wait-serial "explorer| Computer: 1 disk" 20
+mouse-to 329 176
+mouse-double-click
 wait-serial "explorer| /: 6 items" 20
 mouse-to 325 246
 sleep 800

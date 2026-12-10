@@ -8,11 +8,11 @@
 #
 # A USB disk that is plugged in while the system runs is set up and named,
 # and then left alone: DuffOS looks for disks only when it starts.
-option features test-mirror
+option features test-mirror,start-windows
 option usb pen-tablet
 option qemu -drive id=stick,if=none,format=raw,snapshot=on,file=duffos.img
 wait-serial "shell? /> " 120
-wait-log "explorer| /Home: 2 items" 20
+wait-log "explorer| /Home: 3 items" 20
 expect-serial "[  OK  ] Detected USB device on port 5: Wacom PenPartner [056a:0000], full-speed, mouse"
 expect-serial "[FAILED] USB mouse on port 5 — it did not switch to the boot protocol: device refused the request (stall)"
 expect-serial "[  OK  ] Started PS/2 keyboard driver"
@@ -20,12 +20,12 @@ expect-serial "[  OK  ] Started PS/2 mouse driver"
 expect-serial "[  OK  ] Started input subsystem (keyboard: yes, mouse: yes, queue for 256 events)"
 reject-serial "Started USB mouse driver"
 
-# The PS/2 mouse: a click on the second row of the explorer.
+# The PS/2 mouse: a click on the third row of the explorer.
 line "echo typed on the PS/2 keyboard"
 wait-serial "shell! echo typed on the PS/2 keyboard\nshell| typed on the PS/2 keyboard\nshell? /> " 20
-mouse-to 325 168
+mouse-to 325 194
 mouse-click
-wait-serial "explorer| /Home: 2 items, selected Pictures" 20
+wait-serial "explorer| /Home: 3 items, selected Pictures" 20
 key alt-tab
 
 # The disk that comes late.

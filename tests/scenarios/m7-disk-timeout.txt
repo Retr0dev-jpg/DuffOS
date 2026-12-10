@@ -5,9 +5,9 @@
 # The driver has to give up, report the request, and reset the link to the
 # disk, so that the answer that arrives late cannot be taken for the answer
 # to a later request. Afterwards the disk has to work as before.
-option features test-mirror
+option features test-mirror,start-windows
 wait-serial "shell? /> " 120
-wait-log "explorer| /Home: 2 items" 20
+wait-log "explorer| /Home: 3 items" 20
 line "cat samples/hello.txt"
 wait-serial "shell| Hello from DuffOS!" 20
 wait-serial "shell? /> " 20
@@ -15,11 +15,11 @@ wait-serial "shell? /> " 20
 monitor "block_set_io_throttle disk0 0 256 0 0 0 0"
 line "cat samples/numbers.txt"
 # While the command prompt waits for the disk, the rest of the desktop goes
-# on: a click on the second row of the explorer selects it.
+# on: a click on the third row of the explorer selects it.
 sleep 4000
-mouse-to 325 168
+mouse-to 325 194
 mouse-click
-wait-serial "explorer| /Home: 2 items, selected Pictures" 10
+wait-serial "explorer| /Home: 3 items, selected Pictures" 10
 wait-serial "[ WARN ] Disk 0 — could not read" 90
 wait-serial "device did not respond" 5
 wait-serial "shell| cat: samples/numbers.txt: disk error (device did not respond)" 60
@@ -48,7 +48,7 @@ wait-serial "[ WARN ] Unmounted / — the volume stays marked for checking" 60
 wait-serial "[ WARN ] Disk 0 — 1 of its requests failed while the system ran" 20
 wait-serial "[ INFO ] Restarting: writing 0x0f to the ACPI reset register" 30
 wait-serial "[ WARN ] Root file system — it was not unmounted cleanly; checking it" 120
-wait-serial "[  OK  ] Checked root file system (25 files, 10 folders; freed 0 lost clusters, cleared 0 stray name entries, removed 0 names left by renaming, repaired 0 FAT sectors)" 60
+wait-serial "[  OK  ] Checked root file system (34 files, 12 folders; freed 0 lost clusters, cleared 0 stray name entries, removed 0 names left by renaming, repaired 0 FAT sectors)" 60
 wait-serial "shell? /> " 60
 line "shutdown"
 wait-exit 60

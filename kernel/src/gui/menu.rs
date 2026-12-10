@@ -5,14 +5,19 @@
 //! the menu, follows the pointer and the keyboard, and tells the program
 //! what was chosen. That keeps every menu of the system looking and behaving
 //! the same, and lets a menu reach beyond the window it belongs to.
+//!
+//! An item can stand for a menu of its own. It has an arrow at its right,
+//! and its menu opens beside the menu the item is in: to the right, or to
+//! the left where the screen ends.
 
+use alloc::boxed::Box;
 use alloc::vec::Vec;
 
 pub use duffos_gfx::menu::MenuItem;
 
 use super::canvas::Rect;
 use super::font::{self, Weight};
-use super::icons;
+use super::icons::{self, Icon};
 use super::painter::{Painter, text_y};
 use super::theme;
 
@@ -25,6 +30,8 @@ const INDENT: i32 = 12;
 /// Blank space between the label and the shortcut.
 const SHORTCUT_GAP: i32 = 28;
 const MIN_WIDTH: i32 = 168;
+/// How far the menu of an item lies over the menu the item is in.
+const OVERLAP: i32 = 4;
 
 /// A menu on the screen.
 pub(super) struct Menu {
@@ -34,6 +41,9 @@ pub(super) struct Menu {
     /// The item under the pointer, or the one the arrow keys went to.
     pub hovered: Option<usize>,
     has_icons: bool,
+    /// The menu of one of the items, open beside this one, with the
+    /// number of that item.
+    pub sub: Option<(usize, Box<Menu>)>,
 }
 
 impl Menu {
@@ -41,27 +51,62 @@ impl Menu {
     /// corner there if `above` is set. It is moved as far as needed to lie
     /// inside `bounds`.
     pub fn new(items: Vec<MenuItem>, x: i32, y: i32, above: bool, bounds: Rect) -> Self {
-        let has_icons = items.iter().any(|item| item.icon.is_some());
-        let label = items.iter().map(|item| font::text_width(&item.label)).max().unwrap_or(0);
-        let shortcut = items.iter().map(|item| font::text_width(&item.shortcut)).max().unwrap_or(0);
-        let mut width = 2 * INDENT + label;
-        if shortcut > 0 {
-            width += SHORTCUT_GAP + shortcut;
-        }
-        if has_icons {
-            width += icons::SMALL as i32 + 10;
-        }
-        let width = width.max(MIN_WIDTH);
-        let height = 2 * EDGE + items.iter().map(Self::height_of).sum::<i32>();
+        let (width, height) = Self::size_of(&items);
         let y = if above { y - height } else { y };
         let x = x.min(bounds.right() - width - 4).max(bounds.x + 4);
         let y = y.min(bounds.bottom() - height - 4).max(bounds.y + 4);
         Self {
             rect: Rect::new(x, y, width, height),
+            has_icons: items.iter().any(|item| item.icon.is_some()),
             items,
             hovered: None,
-            has_icons,
+            sub: None,
         }
+    }
+
+    /// How wide and how high a menu with these items is. The keys beside
+    /// an item and the arrow of an item with a menu of its own share the
+    /// right end of the menu.
+    fn size_of(items: &[MenuItem]) -> (i32, i32) {
+        let has_icons = items.iter().any(|item| item.icon.is_some());
+        let label = items.iter().map(|item| font::text_width(&item.label)).max().unwrap_or(0);
+        let shortcut = items.iter().map(|item| font::text_width(&item.shortcut)).max().unwrap_or(0);
+        let arrow = if items.iter().any(MenuItem::opens) { icons::SMALL as i32 } else { 0 };
+        let mut width = 2 * INDENT + label;
+        if shortcut.max(arrow) > 0 {
+            width += SHORTCUT_GAP + shortcut.max(arrow);
+        }
+        if has_icons {
+            width += icons::SMALL as i32 + 10;
+        }
+        let height = 2 * EDGE + items.iter().map(Self::height_of).sum::<i32>();
+        (width.max(MIN_WIDTH), height)
+    }
+
+    /// The menu of item number `index`, as it would open beside this
+    /// menu: at the right with its first item level with that item, at the
+    /// left if there is no room at the right, and inside `bounds` in any
+    /// case. `None` if the item has no menu of its own.
+    pub fn beside(&self, index: usize, bounds: Rect) -> Option<Menu> {
+        let item = self.items.get(index).filter(|item| item.opens())?;
+        let (width, _) = Self::size_of(&item.children);
+        let right = self.rect.right() - OVERLAP;
+        let x = if right + width <= bounds.right() - 4 { right } else { self.rect.x + OVERLAP - width };
+        Some(Menu::new(item.children.clone(), x, self.item_rect(index).y - EDGE, false, bounds))
+    }
+
+    /// The menu that the keys and a choice go to: the one of an item, if
+    /// one is open, or else this one.
+    pub fn innermost(&mut self) -> &mut Menu {
+        match self.sub {
+            Some((_, ref mut sub)) => sub,
+            None => self,
+        }
+    }
+
+    /// Marks the first item that can be chosen.
+    pub fn mark_first(&mut self) {
+        self.hovered = self.items.iter().position(MenuItem::selectable);
     }
 
     fn height_of(item: &MenuItem) -> i32 {
@@ -104,9 +149,14 @@ impl Menu {
         }
     }
 
-    /// The area that has to be painted again when the menu comes or goes.
+    /// The area that has to be painted again when the menu comes or goes,
+    /// with the menu of an item that is open beside it.
     pub fn outer(&self) -> Rect {
-        self.rect.inset(-(theme::SHADOW_SPREAD + theme::SHADOW_OFFSET))
+        let own = self.rect.inset(-(theme::SHADOW_SPREAD + theme::SHADOW_OFFSET));
+        match &self.sub {
+            Some((_, sub)) => own.union(&sub.outer()),
+            None => own,
+        }
     }
 
     pub fn paint(&self, painter: &mut Painter<'_, '_>) {
@@ -121,7 +171,10 @@ impl Menu {
                 );
                 continue;
             }
-            let chosen = self.hovered == Some(index) && item.enabled;
+            // The item whose menu is open stays marked while the pointer
+            // is in that menu.
+            let open = self.sub.as_ref().is_some_and(|(parent, _)| *parent == index);
+            let chosen = (self.hovered == Some(index) || open) && item.enabled;
             if chosen {
                 painter.round(
                     Rect::new(area.x + 4, area.y, area.w - 8, area.h),
@@ -138,7 +191,17 @@ impl Menu {
                 x += icons::SMALL as i32 + 10;
             }
             painter.text_fitted(x, text_y(area), &item.label, area.right() - INDENT - x, color, Weight::Regular);
-            if !item.shortcut.is_empty() {
+            if item.opens() {
+                // The arrow that says there is more: at the very right.
+                let color = if item.enabled { theme::TEXT_MUTED } else { theme::TEXT_FAINT };
+                painter.icon(
+                    Icon::ChevronRight,
+                    icons::SMALL,
+                    area.right() - INDENT - icons::SMALL as i32 + 5,
+                    area.y + (area.h - icons::SMALL as i32) / 2,
+                    color,
+                );
+            } else if !item.shortcut.is_empty() {
                 let color = if item.enabled { theme::TEXT_MUTED } else { theme::TEXT_FAINT };
                 painter.text(
                     area.right() - INDENT - font::text_width(&item.shortcut),
@@ -147,6 +210,9 @@ impl Menu {
                     color,
                 );
             }
+        }
+        if let Some((_, sub)) = &self.sub {
+            sub.paint(painter);
         }
     }
 }

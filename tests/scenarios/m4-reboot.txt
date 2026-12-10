@@ -1,6 +1,6 @@
 # Milestone 4: "reboot" restarts the machine; what was written before is
 # there afterwards and the file system comes back clean.
-option features test-mirror
+option features test-mirror,start-windows
 wait-serial "shell? /> " 120
 line "echo survives a reboot > /tmp/reboot.txt"
 wait-serial "shell? /> " 20

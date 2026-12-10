@@ -1,0 +1,262 @@
+# Phase 5: a shortcut is a file whose name ends with ".link" and which
+# says where it leads: to a program, by the name the registry knows it by,
+# or to a file or a folder, by its path. Opening it is opening that, on the
+# desktop and in the File Explorer alike. One that leads to something that
+# is not there says so and offers to go to the bin, and is a good shortcut
+# again when the thing is there. What a file is called and what it holds
+# have to agree: a text that is called a shortcut is not opened, and a
+# shortcut that is called a text is a text.
+option features test-mirror
+wait-serial "Started desktop (1280x800, no window is open)" 120
+wait-serial "icons| /Home/Desktop: 7 icons (Computer, Home, Documents, Notepad, Command Prompt, Settings, Recycle Bin)" 20
+
+# The shortcuts are written at the prompt: the line every shortcut begins
+# with, and the line that says where it leads.
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "Started command prompt (window 1)" 10
+wait-serial "shell? /> " 20
+line "cd /Home/Desktop"
+wait-serial "shell? /Home/Desktop> " 20
+# To a program.
+line "echo DuffOS shortcut 1 > Editor.link"
+line "echo program = notepad >> Editor.link"
+# To a folder.
+line "echo DuffOS shortcut 1 > Photos.link"
+line "echo target = /Home/Pictures >> Photos.link"
+# To a text.
+line "echo DuffOS shortcut 1 > Welcome.link"
+line "echo target = /Home/Documents/Welcome.txt >> Welcome.link"
+# To a file that is not there.
+line "echo DuffOS shortcut 1 > Gone.link"
+line "echo target = /Home/Documents/later.txt >> Gone.link"
+# One that does not say where it leads.
+line "echo DuffOS shortcut 1 > Empty.link"
+# A text that is called a shortcut, and a shortcut that is called a text.
+line "echo program = notepad > Fake.link"
+line "echo DuffOS shortcut 1 > Hidden.txt"
+line "echo program = settings >> Hidden.txt"
+wait-serial "icons| /Home/Desktop: 14 icons (Computer, Home, Documents, Notepad, Command Prompt, Settings, Recycle Bin, Editor, Empty, Fake, Gone, Hidden.txt, Photos, Welcome)" 30
+wait-serial "icons| shortcuts that lead nowhere: Empty, Fake, Gone" 10
+sleep 500
+shot p5-shortcuts-desktop
+
+# --- On the desktop --------------------------------------------------------
+# Each stands in the cell it took when it came: the first one below the
+# seven, the others in the next column.
+mouse-to 1216 676
+mouse-double-click
+wait-serial "desktop| icon Editor opened" 10
+wait-serial "Started notepad (window 2)" 10
+wait-serial "icons| started /System/Apps/notepad.app" 10
+wait-log "desktop| focus 2" 10
+key alt-f4
+wait-log "Stopped notepad (window 2)" 10
+mouse-to 1120 60
+mouse-double-click
+wait-serial "desktop| icon Photos opened" 10
+wait-serial "Started file explorer (window 3, opening /Home/Pictures)" 10
+wait-serial "icons| opened /Home/Pictures with /System/Apps/explorer.app" 10
+wait-log "explorer| /Home/Pictures: 1 item" 10
+key alt-f4
+wait-log "Stopped file explorer (window 3)" 10
+mouse-to 1120 148
+mouse-double-click
+wait-serial "desktop| icon Welcome opened" 10
+wait-serial "Started notepad (window 4, opening /Home/Documents/Welcome.txt)" 10
+wait-serial "icons| opened /Home/Documents/Welcome.txt with /System/Apps/notepad.app" 10
+wait-log "notepad| title: Welcome.txt - Notepad" 10
+key alt-f4
+wait-log "Stopped notepad (window 4)" 10
+
+# The one that leads nowhere: a message says what is missing, and offers
+# to delete the shortcut. It is kept here (p5-bin deletes one).
+mouse-to 1120 236
+mouse-double-click
+wait-serial "desktop| icon Gone opened" 10
+wait-serial "icons| the shortcut /Home/Desktop/Gone.link leads to /Home/Documents/later.txt, which is not there" 10
+wait-serial "message| This shortcut leads nowhere: Gone.link leads to /Home/Documents/later.txt, and that is not there any more. Delete the shortcut? It goes to the Recycle Bin. [Delete | Keep]" 10
+sleep 400
+shot p5-shortcuts-nowhere
+key esc
+wait-serial "message| answer: Keep" 10
+# The one that does not say where it leads.
+mouse-to 1120 324
+mouse-double-click
+wait-serial "desktop| icon Empty opened" 10
+wait-serial "icons| refused the shortcut /Home/Desktop/Empty.link: it names neither a program nor a target" 10
+wait-serial "message| This shortcut cannot be used: Empty.link is a shortcut that does not say where it leads: it names neither a program nor a target. Nothing was opened. [OK]" 10
+key ret
+wait-serial "message| answer: OK" 10
+# The text that is called a shortcut.
+mouse-to 1120 412
+mouse-double-click
+wait-serial "desktop| icon Fake opened" 10
+wait-serial "icons| refused /Home/Desktop/Fake.link: its name says Shortcut, it holds text" 10
+wait-serial "message| This file is not what its name says: Fake.link is called a shortcut: its name ends with .link. What it holds is text, not a shortcut. It was not opened. [OK]" 10
+sleep 400
+shot p5-shortcuts-fake
+key ret
+wait-serial "message| answer: OK" 10
+# The shortcut that is called a text is opened as the text it is.
+mouse-to 1120 500
+mouse-double-click
+wait-serial "desktop| icon Hidden.txt opened" 10
+wait-serial "Started notepad (window 8, opening /Home/Desktop/Hidden.txt)" 10
+wait-log "notepad| title: Hidden.txt - Notepad" 10
+key alt-f4
+wait-log "Stopped notepad (window 8)" 10
+
+# --- In the File Explorer ---------------------------------------------------
+# The folder of the desktop is the first in the home folder, and one of the
+# places at the left. The list shows the files with their whole names and
+# says that they are shortcuts.
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key ret
+wait-serial "Started file explorer (window 9)" 10
+wait-log "explorer| /Home: 3 items" 10
+key down
+key ret
+wait-log "explorer| /Home/Desktop: 14 items" 10
+wait-log "explorer| title: Desktop - File Explorer" 10
+wait-log "explorer| shows: Command Prompt.link, Computer.link, Documents.link, Editor.link, Empty.link, Fake.link, Gone.link, Hidden.txt, Home.link, Notepad.link, Photos.link, Recycle Bin.link" 10
+sleep 400
+shot p5-shortcuts-explorer
+
+# To a program: its picture is the program's, Properties say where it
+# leads, Enter starts the program.
+type "editor"
+key ret
+wait-serial "explorer| kind of Editor.link: Shortcut, picture notepad" 10
+key alt-ret
+wait-serial "dialog| Properties: Name: Editor.link Kind: Shortcut Leads to: Notepad (the program \"notepad\") Location: Computer > Home > Desktop Size: " 10
+sleep 300
+shot p5-shortcuts-properties
+key ret
+wait-serial "dialog| answer: OK" 10
+key ret
+wait-serial "explorer| started /System/Apps/notepad.app" 10
+wait-log "Started notepad (window 10)" 10
+wait-log "desktop| focus 10" 10
+key alt-f4
+wait-log "Stopped notepad (window 10)" 10
+wait-serial "desktop| focus 9" 10
+
+# To a text: the picture of a text, and the program for texts opens it.
+key esc
+type "welcome"
+key ret
+wait-serial "explorer| kind of Welcome.link: Shortcut, picture text-file" 10
+key ret
+wait-serial "explorer| opened /Home/Documents/Welcome.txt with /System/Apps/notepad.app" 10
+wait-log "Started notepad (window 11, opening /Home/Documents/Welcome.txt)" 10
+wait-log "desktop| focus 11" 10
+key alt-f4
+wait-log "Stopped notepad (window 11)" 10
+wait-serial "desktop| focus 9" 10
+
+# The text that is called a shortcut, and the shortcut that says nothing:
+# a warning for a picture, and neither is opened.
+key esc
+type "fake"
+key ret
+wait-serial "explorer| kind of Fake.link: Shortcut, picture warning" 10
+key ret
+wait-serial "explorer| refused /Home/Desktop/Fake.link: its name says Shortcut, it holds text" 10
+wait-serial "dialog| This file is not what its name says: Fake.link is called a shortcut: its name ends with .link. What it holds is text, not a shortcut. It was not opened. [OK]" 10
+key ret
+wait-serial "dialog| answer: OK" 10
+key esc
+type "empty"
+key ret
+wait-serial "explorer| kind of Empty.link: Shortcut, picture warning" 10
+key alt-ret
+wait-serial "dialog| Properties: Name: Empty.link Kind: Shortcut Leads to: Nowhere: it names neither a program nor a target Location: Computer > Home > Desktop Size: " 10
+key ret
+wait-serial "dialog| answer: OK" 10
+# The shortcut that is called a text is a text.
+key esc
+type "hidden"
+key ret
+wait-serial "explorer| kind of Hidden.txt: Text file, picture text-file" 10
+key ret
+wait-serial "explorer| opened /Home/Desktop/Hidden.txt with /System/Apps/notepad.app" 10
+wait-log "Started notepad (window 12, opening /Home/Desktop/Hidden.txt)" 10
+wait-log "desktop| focus 12" 10
+key alt-f4
+wait-log "Stopped notepad (window 12)" 10
+wait-serial "desktop| focus 9" 10
+
+# The one that leads nowhere: a warning, and the words say what is missing
+# and offer to delete it. It is kept here too.
+key esc
+type "gone"
+key ret
+wait-serial "explorer| kind of Gone.link: Shortcut, picture warning" 10
+key alt-ret
+wait-serial "dialog| Properties: Name: Gone.link Kind: Shortcut Leads to: /Home/Documents/later.txt, which is not there any more Location: Computer > Home > Desktop Size: " 10
+key ret
+wait-serial "dialog| answer: OK" 10
+key ret
+wait-serial "explorer| the shortcut /Home/Desktop/Gone.link leads to /Home/Documents/later.txt, which is not there" 10
+wait-serial "dialog| This shortcut leads nowhere: Gone.link leads to /Home/Documents/later.txt, and that is not there any more. Delete the shortcut? It goes to the Recycle Bin. [Delete | Keep]" 10
+sleep 300
+shot p5-shortcuts-explorer-nowhere
+key esc
+wait-serial "dialog| answer: Keep" 10
+
+# The file comes into being, and the shortcut to it is a good one: both
+# programs show it, and both open it.
+key alt-tab
+wait-serial "desktop| focus 1" 10
+line "echo here it is > /Home/Documents/later.txt"
+wait-serial "explorer| kind of Gone.link: Shortcut, picture text-file" 20
+wait-log "icons| shortcuts that lead nowhere: Empty, Fake" 20
+sleep 400
+shot p5-shortcuts-found
+key alt-tab
+wait-serial "desktop| focus 9" 10
+key ret
+wait-serial "explorer| opened /Home/Documents/later.txt with /System/Apps/notepad.app" 10
+wait-log "Started notepad (window 13, opening /Home/Documents/later.txt)" 10
+wait-log "desktop| focus 13" 10
+key alt-f4
+wait-log "Stopped notepad (window 13)" 10
+mouse-to 1120 236
+mouse-double-click
+wait-serial "desktop| icon Gone opened" 10
+wait-serial "Started notepad (window 14, opening /Home/Documents/later.txt)" 10
+wait-log "desktop| focus 14" 10
+key alt-f4
+wait-log "Stopped notepad (window 14)" 10
+
+# To a folder: the File Explorer goes there in the same window. That
+# window is in front again: when a window closes, the one that was in
+# front before it gets the keyboard.
+wait-serial "desktop| focus 9" 10
+key esc
+type "photos"
+key ret
+wait-serial "explorer| kind of Photos.link: Shortcut, picture folder" 10
+key ret
+wait-serial "explorer| /Home/Pictures: 1 item" 10
+wait-log "explorer| title: Pictures - File Explorer" 10
+
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key up
+key ret
+wait-serial "desktop| menu chose Shut down" 10
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-file "/Home/Desktop/Editor.link" "program = notepad"
+host-file "/Home/Desktop/Gone.link" "target = /Home/Documents/later.txt"
+host-file "/Home/Documents/later.txt" "here it is"

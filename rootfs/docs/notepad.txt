@@ -44,7 +44,10 @@ Keyboard
 
 From the Command Prompt, "notepad" opens an empty window and
 "notepad <file>" opens a file. In the File Explorer, a double click on a
-text file opens it here.
+text file opens it here. So does a file that is dragged out of the
+File Explorer, or off the desktop, and let go on the window: Notepad
+asks about changes that are not saved first. It takes one file at a
+time, and no folder.
 
 Notepad opens plain text files of up to 1 MB. For anything else it says
 why it cannot show the file, and leaves the file alone.

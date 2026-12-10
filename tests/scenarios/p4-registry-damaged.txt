@@ -3,7 +3,7 @@
 # and counted, and never keep the lines around them from being read; a value
 # the system cannot use stays, with a line in the log; texts left beside the
 # files are cleared at the start, each with a line in the log.
-option features test-mirror
+option features test-mirror,start-windows
 wait-serial "shell? /> " 120
 wait-log "Started desktop (1280x800, 2 windows)" 20
 line "mkdir /System"
@@ -81,6 +81,10 @@ mouse-click
 wait-serial "desktop| press Left at 1216 60: Background" 10
 sleep 400
 shot p4-registry-damaged
+# The click gave the keyboard to the desktop; Alt+Tab gives it back to the
+# window in front.
+key alt-tab
+wait-serial "desktop| focus 2" 10
 
 # Putting it right. The first change writes the file again, and the lines
 # that said nothing are gone from it; the log says what is still wrong.

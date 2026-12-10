@@ -10,7 +10,9 @@
 //! The program draws into pixels of its own ([`Window::draw`]) and says
 //! which rectangle changed; the system copies that rectangle into the
 //! window. Nothing half drawn is ever on the screen, and the program
-//! shares no memory with anybody.
+//! shares no memory with anybody. A program whose window is very large and
+//! changes in small places can do without a picture of all of it
+//! ([`Window::draw_part`]).
 
 use alloc::collections::VecDeque;
 use alloc::string::String;
@@ -22,12 +24,20 @@ use duffos_abi::{self as abi, Error, FOREVER, WindowInfo, call};
 use duffos_gfx::canvas::{Canvas, Rect};
 use duffos_gfx::color::{self, PixelLayout};
 use duffos_gfx::menu::{self, MenuItem};
+use duffos_gfx::painter::Painter;
 use duffos_gfx::window::RECORD_BYTES;
 pub use duffos_gfx::window::{Cursor, MouseButton, WindowEvent};
 
+use crate::drag::Effect;
 use crate::sys;
 
-/// The pixels the program draws into: its own copy of the client area.
+/// A picture of a part of the client area that is larger than this many
+/// pixels is given back when it has been shown; a smaller one is kept for
+/// the next part.
+const KEPT_PART_PIXELS: usize = 64 * 1024;
+
+/// The pixels the program draws into: its own copy of the client area. It
+/// is empty until the program first draws into it.
 struct Surface {
     pixels: Vec<u32>,
     width: usize,
@@ -59,6 +69,10 @@ pub struct Window {
     /// Colour of the client area where the program has not drawn yet.
     background: u32,
     surface: RefCell<Surface>,
+    /// The pixels of the part that [`Window::draw_part`] last showed.
+    part: RefCell<Vec<u32>>,
+    /// The size of the client area as the system last told it.
+    size: Cell<(usize, usize)>,
     /// Events a part of the program put back for the program as a whole.
     put_back: RefCell<VecDeque<WindowEvent>>,
     title: RefCell<String>,
@@ -94,11 +108,15 @@ impl Window {
         Some(Rc::new(Self {
             id: info.id,
             background: info.background,
+            // The copy is made when the program first draws into it: a
+            // program that only ever draws parts never has one.
             surface: RefCell::new(Surface {
-                pixels: alloc::vec![info.background; width * height],
-                width,
-                height,
+                pixels: Vec::new(),
+                width: 0,
+                height: 0,
             }),
+            part: RefCell::new(Vec::new()),
+            size: Cell::new((width, height)),
             put_back: RefCell::new(VecDeque::new()),
             // What the system wrote there is not the program's to know.
             title: RefCell::new(String::new()),
@@ -129,13 +147,10 @@ impl Window {
 
     /// Width and height of the client area in pixels, as it is now.
     pub fn size(&self) -> (usize, usize) {
-        match info() {
-            Ok(info) => (info.width as usize, info.height as usize),
-            Err(_) => {
-                let surface = self.surface.borrow();
-                (surface.width, surface.height)
-            }
+        if let Ok(info) = info() {
+            self.size.set((info.width as usize, info.height as usize));
         }
+        self.size.get()
     }
 
     /// Says whether the program holds work that is not saved: the system
@@ -156,6 +171,23 @@ impl Window {
         if self.cursor.replace(cursor) != cursor {
             tell(call::WINDOW_SET, [abi::window::CURSOR, cursor.number() as u64, 0, 0, 0, 0]);
         }
+    }
+
+    /// Says what letting go would do with what is carried over the window,
+    /// at the place `WindowEvent::DragOver` last named: see
+    /// [`crate::drag`]. The answer of a window is [`Effect::Nothing`] each
+    /// time the pointer comes over it, until the program says otherwise.
+    pub fn answer_drop(&self, effect: Effect) {
+        tell(call::WINDOW_SET, [abi::window::DROP, crate::drag::effect_number(effect), 0, 0, 0, 0]);
+    }
+
+    /// Asks the system for another size of the client area. The system
+    /// gives what the screen has room for and is no smaller than the
+    /// window may be; the program hears of it as
+    /// [`WindowEvent::Resized`], and [`Window::size`] says what it got.
+    pub fn ask_size(&self, width: usize, height: usize) {
+        let value = ((width as u64) << 32) | (height as u64 & 0xffff_ffff);
+        tell(call::WINDOW_SET, [abi::window::SIZE, value, 0, 0, 0, 0]);
     }
 
     /// Lets the program draw. `paint` gets the whole client area and
@@ -179,6 +211,36 @@ impl Window {
             call::WINDOW_DRAW,
             [pixels, surface.width as u64, changed.x as u64, changed.y as u64, changed.w as u64, changed.h as u64],
         );
+    }
+
+    /// Lets the program draw one rectangle of the client area without a
+    /// picture of all of it. `paint` draws in the coordinates of the client
+    /// area, into a picture that is only as large as `rect` and has the
+    /// colour of the background; what it draws outside `rect` is left out.
+    /// The system then brings the rectangle to the screen. Nothing of it is
+    /// kept here: what [`Self::draw`] shows later knows nothing of it.
+    pub fn draw_part(&self, rect: Rect, paint: impl FnOnce(&mut Painter<'_, '_>)) {
+        let (width, height) = self.size();
+        let rect = rect.intersect(&Rect::new(0, 0, width as i32, height as i32));
+        if rect.is_empty() {
+            return;
+        }
+        let (part_width, part_height) = (rect.w as usize, rect.h as usize);
+        let mut pixels = self.part.borrow_mut();
+        pixels.clear();
+        pixels.resize(part_width * part_height, self.background);
+        {
+            let mut canvas = Canvas::from_slice(&mut pixels, part_width, part_height, part_width);
+            let mut painter = Painter::with_origin(&mut canvas, rect.x, rect.y);
+            paint(&mut painter);
+        }
+        tell(
+            call::WINDOW_DRAW_PART,
+            [pixels.as_ptr() as u64, rect.x as u64, rect.y as u64, rect.w as u64, rect.h as u64, 0],
+        );
+        if pixels.capacity() > KEPT_PART_PIXELS {
+            *pixels = Vec::new();
+        }
     }
 
     /// Asks the desktop to show a menu with its top-left corner at `(x, y)`

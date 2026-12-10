@@ -45,6 +45,9 @@
 //! reject-serial "<text>"        fail if the serial log contains <text>
 //! sleep <ms>
 //! key <name>                    press a key, QEMU names: ret, esc, up, ctrl-c ...
+//! key-down <name>               press one key and leave it down (ctrl, shift, alt),
+//!                               for a click or a drag with a key held
+//! key-up <name>                 let that key go
 //! type "<text>"                 type text on a US keyboard
 //! line "<text>"                 type text and press Enter
 //! mouse-move <dx> <dy>          relative mouse movement
@@ -425,6 +428,10 @@ impl Runner<'_> {
             }
             "sleep" => std::thread::sleep(Duration::from_millis(arg(0)?.parse()?)),
             "key" => self.send_key(arg(0)?)?,
+            "key-down" | "key-up" => {
+                self.qmp.key_event(arg(0)?, command.name == "key-down")?;
+                std::thread::sleep(Duration::from_millis(KEY_GAP_MS));
+            }
             "type" => self.type_text(arg(0)?)?,
             "line" => {
                 self.type_text(arg(0)?)?;

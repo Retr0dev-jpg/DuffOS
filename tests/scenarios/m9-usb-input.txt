@@ -4,11 +4,11 @@
 #
 # The screen is 1280x800 and the pointer starts in its middle (640, 400),
 # over the command prompt.
-option features test-mirror
+option features test-mirror,start-windows
 option usb keyboard mouse
 option qemu -machine i8042=off
 wait-serial "shell? /> " 120
-wait-log "explorer| /Home: 2 items" 20
+wait-log "explorer| /Home: 3 items" 20
 expect-serial "[  OK  ] Initialized USB controller at 00:02.0 (xHCI 1.0, 8 ports, 64 of 64 device slots, 64-bit addresses, 32-byte contexts)"
 expect-serial "[  OK  ] Detected USB device on port 5: QEMU USB Keyboard [0627:0001], full-speed, keyboard"
 expect-serial "[  OK  ] Detected USB device on port 6: QEMU USB Mouse [0627:0001], full-speed, mouse"
@@ -156,19 +156,19 @@ wait-serial "desktop| menu closed" 10
 
 # The explorer: a click selects an entry, a double click opens a folder,
 # the button "Up" leaves it again.
-mouse-to 325 168
+mouse-to 325 194
 mouse-click
-wait-serial "explorer| /Home: 2 items, selected Pictures" 20
+wait-serial "explorer| /Home: 3 items, selected Pictures" 20
 sleep 800
 mouse-double-click
 wait-serial "explorer| /Home/Pictures: 1 item" 20
 mouse-to 79 79
 sleep 800
 mouse-click
-wait-serial "explorer| /Home: 2 items, selected Pictures" 20
+wait-serial "explorer| /Home: 3 items, selected Pictures" 20
 # The keyboard works there too.
 key up
-wait-serial "explorer| /Home: 2 items, selected Documents" 20
+wait-serial "explorer| /Home: 3 items, selected Documents" 20
 key backspace
 wait-serial "explorer| /: 6 items, selected Home" 20
 key down

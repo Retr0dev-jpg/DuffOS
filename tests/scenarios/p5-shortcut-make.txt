@@ -1,0 +1,242 @@
+# Phase 5: shortcuts made by hand. The File Explorer puts a shortcut to
+# what is marked on the desktop: to a text, to a folder, and to a program,
+# which is named by its id and called as the program calls itself; a name
+# that is taken gets a number. Settings does the same for a program that
+# is installed. The desktop pastes shortcuts to what was copied, one for
+# each thing, and the things stay where they are. And Settings puts back
+# the icons of a new desktop that were deleted, and only those.
+option features test-mirror
+wait-serial "Started desktop (1280x800, no window is open)" 120
+wait-serial "icons| /Home/Desktop: 7 icons (Computer, Home, Documents, Notepad, Command Prompt, Settings, Recycle Bin)" 20
+wait-log "desktop| focus desktop" 10
+
+# A prompt from the Menu: a folder to lead to, and a program installed
+# with the box of the Installer cleared, so that it has no icon yet.
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "Started command prompt (window 1)" 10
+wait-serial "shell? /> " 20
+line "mkdir /Home/Work"
+line "echo in it > /Home/Work/paper.txt"
+line "/System/Apps/installer.app /samples/clock-1.0.0.duff"
+wait-serial "[Install | Cancel] (x) Put a shortcut on the desktop" 20
+key shift-tab
+key spc
+wait-serial "installer| box ( )" 10
+key ret
+wait-serial "installer| answer: Install, box ( )" 10
+wait-serial "installer| says: Clock 1.0.0 is installed. It is in the Menu now. [Close]" 30
+key ret
+wait-serial "shell? /> " 10
+wait-log "Stopped installer (window 2)" 10
+key alt-f4
+wait-serial "Stopped command prompt (window 1)" 10
+wait-serial "desktop| focus desktop" 10
+
+# The File Explorer, from the icon "Documents". A shortcut to a text.
+mouse-to 1216 236
+mouse-double-click
+wait-serial "desktop| icon Documents opened" 10
+wait-serial "explorer| /Home/Documents: 2 items" 10
+type "welcome"
+key ret
+wait-serial "explorer| kind of Welcome.txt: Text file, picture text-file" 10
+key shift-f10
+wait-serial ": Open | Open with... | Cut | Copy | Shortcut on the desktop | Rename... | Delete | Properties" 10
+sleep 300
+shot p5-shortcut-make-01-menu
+key down
+key down
+key down
+key down
+key down
+key ret
+wait-serial "desktop| menu chose Shortcut on the desktop" 10
+wait-serial "explorer| shortcut to /Home/Documents/Welcome.txt on the desktop: Welcome.txt.link" 10
+wait-serial "status \"A shortcut to Welcome.txt is on the desktop now.\"" 10
+wait-log "icons| /Home/Desktop: 8 icons (Computer, Home, Documents, Notepad, Command Prompt, Settings, Recycle Bin, Welcome.txt)" 10
+wait-log "icons| they stand at: Computer 0.0, Home 0.1, Documents 0.2, Notepad 0.3, Command Prompt 0.4, Settings 0.5, Recycle Bin 0.6, Welcome.txt 0.7" 10
+
+# Both texts of the folder copied, for the desktop to paste shortcuts to.
+key esc
+wait-serial "explorer| /Home/Documents: 2 items" 10
+key ctrl-a
+key ctrl-c
+wait-serial "status \"Copied 2 things. Paste them where you want the copies.\"" 10
+
+# To a folder.
+key backspace
+wait-serial "explorer| /Home: 4 items" 10
+type "work"
+key ret
+wait-serial "explorer| kind of Work: Folder, picture folder" 10
+key shift-f10
+wait-serial ": Open | Open in a new window | Cut | Copy | Shortcut on the desktop | Rename... | Delete | Properties" 10
+key down
+key down
+key down
+key down
+key down
+key ret
+wait-serial "explorer| shortcut to /Home/Work on the desktop: Work.link" 10
+wait-serial "status \"A shortcut to Work is on the desktop now.\"" 10
+wait-log "icons| /Home/Desktop: 9 icons (Computer, Home, Documents, Notepad, Command Prompt, Settings, Recycle Bin, Welcome.txt, Work)" 10
+
+# To a program of the system: the shortcut names the program, not its
+# file, and is called as the program is. "Notepad" is there already.
+key backspace
+wait-serial "explorer| /: " 10
+type "system"
+key ret
+key ret
+wait-serial "explorer| /System: " 10
+type "apps"
+key ret
+key ret
+wait-serial "explorer| /System/Apps: 8 items" 10
+type "notepad"
+key ret
+wait-serial "explorer| kind of notepad.app: Program, picture notepad" 10
+key shift-f10
+wait-serial ": Open | Cut | Copy | Shortcut on the desktop | Rename... | Delete... | Properties" 10
+key down
+key down
+key down
+key down
+key ret
+wait-serial "explorer| shortcut to /System/Apps/notepad.app on the desktop: Notepad 2.link" 10
+wait-serial "status \"A shortcut to Notepad is on the desktop now, called Notepad 2.\"" 10
+wait-log "icons| /Home/Desktop: 10 icons (Computer, Home, Documents, Notepad, Command Prompt, Settings, Recycle Bin, Notepad 2, Welcome.txt, Work)" 10
+sleep 400
+shot p5-shortcut-make-02-three
+key alt-f4
+wait-serial "Stopped file explorer (window 3)" 10
+wait-serial "desktop| focus desktop" 10
+
+# Settings, "Apps": the button beside "Uninstall".
+key ctrl-esc
+wait-serial ": Notepad | File Explorer | Command Prompt | Clock | Settings | Task Manager | Restart | Shut down" 10
+key down
+key down
+key down
+key down
+key down
+key ret
+wait-serial "desktop| menu chose Settings" 10
+wait-serial "settings| Display: " 10
+key down
+key down
+key down
+key down
+wait-serial "settings| Apps: 1 installed (Clock 1.0.0 in /Apps/Clock, 2 files, 71 KB), marked Clock, keyboard on Pages" 10
+key tab
+key tab
+key tab
+wait-serial "marked Clock, keyboard on OnDesktop" 10
+key ret
+wait-serial "settings| put clock on the desktop as Clock.link" 10
+wait-log "icons| /Home/Desktop: 11 icons (Computer, Home, Documents, Notepad, Command Prompt, Settings, Recycle Bin, Clock, Notepad 2, Welcome.txt, Work)" 10
+wait-log "icons| with a picture of their own: Clock" 10
+sleep 400
+shot p5-shortcut-make-03-settings
+key alt-f4
+wait-serial "Stopped settings (window 4)" 10
+wait-serial "desktop| focus desktop" 10
+
+# The desktop: "Paste shortcut" for the two texts that were copied.
+key esc
+key shift-f10
+wait-serial ": View | Sort by | Refresh | New | Paste | Paste shortcut | Open the folder Desktop | Settings" 10
+sleep 300
+shot p5-shortcut-make-04-desktop-menu
+key down
+key down
+key down
+key down
+key down
+key down
+key ret
+wait-serial "desktop| menu chose Paste shortcut" 10
+wait-serial "icons| pasted shortcuts Shopping list.txt.link, Welcome.txt 2.link into /Home/Desktop" 10
+wait-serial "icons| /Home/Desktop: 13 icons (Computer, Home, Documents, Notepad, Command Prompt, Settings, Recycle Bin, Clock, Notepad 2, Shopping list.txt, Welcome.txt 2, Welcome.txt, Work)" 10
+wait-serial "Welcome.txt 0.7, Work 1.0, Notepad 2 1.1, Clock 1.2, Shopping list.txt 1.3, Welcome.txt 2 1.4" 10
+sleep 400
+shot p5-shortcut-make-05-pasted
+
+# Three of the icons of a new desktop are deleted.
+key esc
+key down
+key shift-down
+key shift-down
+key delete
+wait-serial "icons| binned /Home/Desktop/Computer.link" 10
+wait-serial "icons| binned /Home/Desktop/Home.link" 10
+wait-serial "icons| binned /Home/Desktop/Documents.link" 10
+wait-serial "icons| Moved 3 things to the Recycle Bin." 10
+wait-serial "icons| /Home/Desktop: 10 icons (Notepad, Command Prompt, Settings, Recycle Bin, Clock, Notepad 2, Shopping list.txt, Welcome.txt 2, Welcome.txt, Work)" 10
+
+# Settings, "Desktop": the button at the foot of the page puts back the
+# ones that are gone, and says so; pressed again, it finds none missing.
+key ctrl-esc
+wait-serial ": Notepad | File Explorer | Command Prompt | Clock | Settings | Task Manager | Restart | Shut down" 10
+key down
+key down
+key down
+key down
+key down
+key ret
+wait-serial "desktop| menu chose Settings" 10
+wait-serial "settings| Display: " 10
+key down
+wait-serial "settings| Desktop: icons yes, colour " 10
+key tab
+key tab
+key tab
+wait-serial "keyboard on PutBack" 10
+sleep 400
+shot p5-shortcut-make-06-put-back
+key ret
+wait-serial "settings| put back on the desktop: Computer.link, Home.link, Documents.link" 10
+wait-log "[  OK  ] Put 3 standard icons back on the desktop (Computer, Home, Documents)" 10
+wait-serial "icons| /Home/Desktop: 13 icons (Computer, Home, Documents, Notepad, Command Prompt, Settings, Recycle Bin, Clock, Notepad 2, Shopping list.txt, Welcome.txt 2, Welcome.txt, Work)" 10
+# They stand where they stood: their cells were free.
+wait-serial "icons| they stand at: Computer 0.0, Home 0.1, Documents 0.2, Notepad 0.3, " 10
+sleep 400
+shot p5-shortcut-make-07-back
+key ret
+wait-serial "settings| no standard icon is missing" 10
+key alt-f4
+wait-serial "Stopped settings (window 5)" 10
+wait-serial "desktop| focus desktop" 10
+
+# One of the shortcuts that were made, opened: the folder.
+key esc
+key w
+key w
+key ret
+wait-serial "explorer| /Home/Work: 1 item" 10
+key alt-f4
+wait-serial "desktop| focus desktop" 10
+
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key up
+key ret
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"
+host-file "/Home/Desktop/Welcome.txt.link" "target = /Home/Documents/Welcome.txt"
+host-file "/Home/Desktop/Welcome.txt 2.link" "target = /Home/Documents/Welcome.txt"
+host-file "/Home/Desktop/Shopping list.txt.link" "target = /Home/Documents/Shopping list.txt"
+host-file "/Home/Desktop/Work.link" "target = /Home/Work"
+host-file "/Home/Desktop/Notepad 2.link" "program = notepad"
+host-file "/Home/Desktop/Clock.link" "program = clock"
+host-file "/Home/Desktop/Computer.link" "target = /"
+host-file "/Home/Desktop/Home.link" "target = /Home"
+host-file "/Home/Desktop/Documents.link" "target = /Home/Documents"
+host-file "/Home/Documents/Welcome.txt" "Welcome"

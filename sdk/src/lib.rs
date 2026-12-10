@@ -39,6 +39,7 @@ extern crate alloc;
 
 #[cfg(feature = "gui")]
 pub mod clipboard;
+pub mod drag;
 pub mod env;
 #[cfg(feature = "gui")]
 pub mod files;

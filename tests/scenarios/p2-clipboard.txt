@@ -2,9 +2,9 @@
 # Prompt is pasted in Notepad; text copied in Notepad is pasted onto the
 # command line, into the search box of the File Explorer and into the
 # field that asks for the name of a new folder.
-option features test-mirror
+option features test-mirror,start-windows
 wait-serial "shell? /> " 120
-wait-log "explorer| /Home: 2 items" 10
+wait-log "explorer| /Home: 3 items" 10
 wait-log "Started desktop (" 20
 sleep 300
 
@@ -45,9 +45,9 @@ key alt-tab-tab
 wait-serial "desktop| focus 1" 10
 key ctrl-f
 key ctrl-v
-wait-serial "explorer| /Home: 0 of 2 items, selected nothing, search \"back\"" 10
+wait-serial "explorer| /Home: 0 of 3 items, selected nothing, search \"back\"" 10
 key esc
-wait-serial "explorer| /Home: 2 items" 10
+wait-serial "explorer| /Home: 3 items" 10
 
 # Into the field that asks for the name of a new folder, in place of the
 # name that is offered there.
@@ -58,7 +58,7 @@ sleep 300
 shot p2-clipboard-name
 key ret
 wait-serial "explorer| made /Home/back" 10
-wait-serial "explorer| /Home: 3 items" 10
+wait-serial "explorer| /Home: 4 items" 10
 
 # The clipboard says what it held when the system shuts down. Notepad asks
 # about its text first; it is given up.

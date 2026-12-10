@@ -1,6 +1,6 @@
 # Phase 4, milestone 1: what is not a program is not started. The command
 # prompt says why, the log says the same, and the system goes on as it was.
-option features test-mirror
+option features test-mirror,start-windows
 wait-serial "shell? /> " 120
 # User space is there, and its test at boot has passed.
 expect-serial "[  OK  ] Started user space (an address space for each program"
@@ -55,7 +55,7 @@ line "cd /"
 wait-serial "shell? /> " 20
 shot p4-not-a-program
 line "shutdown"
-wait-serial "[  OK  ] Stopped user space (2 programs were started since boot, 0 still ran and were ended)" 30
+wait-serial "[  OK  ] Stopped user space (3 programs were started since boot, 0 still ran and were ended)" 30
 wait-exit 60
 reject-serial "kernel panic"
 reject-serial "[FAILED]"

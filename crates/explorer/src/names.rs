@@ -74,3 +74,11 @@ pub fn copy_of(name: &str, taken: &mut dyn FnMut(&str) -> bool) -> String {
     let (stem, ending) = split(name);
     free(&format!("{stem} - copy{ending}"), taken)
 }
+
+/// A name for a thing that comes back from the Recycle Bin to a place
+/// where its name is taken: "Welcome - restored.txt", then "Welcome -
+/// restored 2.txt".
+pub fn restored(name: &str, taken: &mut dyn FnMut(&str) -> bool) -> String {
+    let (stem, ending) = split(name);
+    free(&format!("{stem} - restored{ending}"), taken)
+}

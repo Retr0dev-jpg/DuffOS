@@ -2,12 +2,12 @@
 # programs, the menus of the right mouse button, and what a window can do:
 # move, change its size, fill the screen, go to the taskbar and come back,
 # close. The system is shut down from the list of programs with the mouse.
-option features test-mirror
+option features test-mirror,start-windows
 wait-serial "shell? /> " 120
-wait-log "explorer| /Home: 2 items" 10
+wait-log "explorer| /Home: 3 items" 10
 wait-log "Started desktop (" 20
 expect-serial "Home folders are in place (/Home, /Home/Documents, /Home/Pictures; 0 of them new)"
-expect-serial "Drew the icons of the desktop (77 pictures of 16, 20 and 32 pixels)"
+expect-serial "Drew the icons of the desktop (88 pictures of 16 and 20 pixels)"
 expect-serial "Started clipboard (empty)"
 expect-serial "Started program manager (Notepad, File Explorer, Command Prompt, Settings, Task Manager; up to 12 windows)"
 expect-serial "Started file explorer (window 1, opening /Home)"
@@ -15,7 +15,7 @@ expect-serial "Started command prompt (window 2)"
 expect-serial "The command prompt shows 80x25 characters"
 expect-serial "Started window manager (2 windows on 1280x756 pixels)"
 expect-serial "Started taskbar (list of programs, 2 buttons for 2 windows, one button for all windows of a program, clock)"
-expect-serial "Started desktop icons (Computer, Home, Documents, Notepad, Command Prompt, Settings)"
+expect-serial "Started desktop icons (window 0)"
 expect-serial "Started desktop (1280x800, 2 windows)"
 sleep 300
 shot p2-desktop-start

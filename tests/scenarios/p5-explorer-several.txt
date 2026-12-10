@@ -1,0 +1,227 @@
+# Phase 5: several things at once in the list of the File Explorer. A
+# click chooses one, Ctrl and a click one more or one less, Shift and a
+# click a run; Shift and the arrow keys a run as well, Ctrl and the arrow
+# keys move the mark, the space bar takes the marked entry in or out, and
+# Ctrl+A chooses all. What is chosen is copied, moved, opened and deleted
+# together (for good here, with Shift and Delete, after one question), and
+# its properties are shown together. At the end the disk image is looked at
+# from the outside.
+option features test-mirror
+wait-serial "Started desktop (1280x800, no window is open)" 120
+wait-serial "icons| /Home/Desktop: 7 icons (Computer, Home, Documents, Notepad, Command Prompt, Settings, Recycle Bin)" 20
+wait-log "desktop| focus desktop" 10
+sleep 300
+
+# Files and folders to work with, made at a prompt.
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "Started command prompt (window 1)" 10
+wait-serial "shell? /> " 20
+line "mkdir /Home/Work"
+line "echo one > /Home/Work/a.txt"
+line "echo two > /Home/Work/b.txt"
+line "echo three > /Home/Work/c.txt"
+line "echo four > /Home/Work/d.txt"
+line "echo five > /Home/Work/e.txt"
+line "mkdir /Home/Work/sub"
+line "echo deep > /Home/Work/sub/deep.txt"
+line "mkdir /Home/Other"
+line "echo ready"
+wait-serial "shell| ready" 30
+key alt-f4
+wait-serial "Stopped command prompt (window 1)" 10
+wait-serial "desktop| focus desktop" 10
+
+# The folder, from the icon "Home".
+key h
+wait-serial "desktop| icon Home selected" 10
+key ret
+wait-serial "Started file explorer (window 2, opening /Home)" 10
+# The rows of its list are clicked further down: the window is where the
+# second window of a start always is.
+wait-serial "desktop| window 2 opened: " 10
+wait-log "File Explorer at 102 78 722 504" 10
+wait-serial "explorer| /Home: 5 items" 10
+wait-serial "explorer| shows: Desktop, Documents, Other, Pictures, Work" 10
+key end
+wait-serial "selected Work," 10
+key ret
+wait-serial "explorer| /Home/Work: 6 items" 10
+wait-serial "explorer| shows: sub, a.txt, b.txt, c.txt, d.txt, e.txt" 10
+
+# A click chooses one entry; Ctrl and a click take one more in, or out.
+mouse-to 403 222
+mouse-click
+wait-serial "selected a.txt," 10
+key-down ctrl
+mouse-to 403 274
+mouse-click
+wait-serial "selected 2 things (a.txt, c.txt), the mark on c.txt," 10
+mouse-to 403 326
+mouse-click
+wait-serial "selected 3 things (a.txt, c.txt, e.txt), the mark on e.txt," 10
+mouse-to 403 274
+mouse-click
+wait-serial "selected 2 things (a.txt, e.txt), the mark on c.txt," 10
+sleep 700
+mouse-click
+wait-serial "selected 3 things (a.txt, c.txt, e.txt), the mark on c.txt," 10
+key-up ctrl
+sleep 300
+shot p5-several-ctrl
+
+# The menu of the right button on one of them is for all of them.
+mouse-right-click
+wait-serial "desktop| menu at 403 274: Open | Cut | Copy | Delete | Properties" 10
+sleep 300
+shot p5-several-menu
+key esc
+wait-serial "desktop| menu closed" 10
+
+# Their properties together.
+key alt-ret
+wait-serial "dialog| Properties: Selected: 3 things (3 files) Location: Computer > Home > Work Size: 1 KB (15 bytes) [OK]" 10
+sleep 300
+shot p5-several-properties
+key ret
+wait-serial "dialog| answer: OK" 10
+
+# Copied, and pasted beside themselves: the copies are what is chosen then.
+key ctrl-c
+wait-serial "status \"Copied 3 things. Paste them where you want the copies.\"" 10
+key ctrl-v
+wait-serial "explorer| pasted a - copy.txt, c - copy.txt, e - copy.txt into /Home/Work" 10
+wait-serial "explorer| /Home/Work: 9 items, selected 3 things (a - copy.txt, c - copy.txt, e - copy.txt)" 10
+wait-log "status \"Pasted 3 things.\"" 10
+wait-log "explorer| shows: sub, a - copy.txt, a.txt, b.txt, c - copy.txt, c.txt, d.txt, e - copy.txt, e.txt" 10
+sleep 300
+shot p5-several-pasted
+
+# A run: a click, and Shift and a click;
+mouse-to 403 274
+mouse-click
+wait-serial "selected b.txt," 10
+key-down shift
+mouse-to 403 352
+mouse-click
+key-up shift
+wait-serial "selected 4 things (b.txt, c - copy.txt, c.txt, d.txt), the mark on d.txt," 10
+# Shift and the arrow keys;
+key shift-down
+wait-serial "selected 5 things (b.txt, c - copy.txt, c.txt, d.txt, e - copy.txt), the mark on e - copy.txt," 10
+key shift-up
+key shift-up
+wait-serial "selected 3 things (b.txt, c - copy.txt, c.txt), the mark on c.txt," 10
+# Ctrl and the arrow keys move the mark, and the space bar takes the marked
+# entry in, or out.
+key ctrl-down
+wait-serial "selected 3 things (b.txt, c - copy.txt, c.txt), the mark on d.txt," 10
+key spc
+wait-serial "selected 4 things (b.txt, c - copy.txt, c.txt, d.txt), the mark on d.txt," 10
+sleep 300
+shot p5-several-run
+key spc
+wait-serial "selected 3 things (b.txt, c - copy.txt, c.txt), the mark on d.txt," 10
+
+# Moved: Ctrl+X here, Ctrl+V in another folder.
+key ctrl-x
+wait-serial "status \"3 things move to where you paste them.\"" 10
+key alt-up
+wait-serial "explorer| /Home: 5 items" 10
+key home
+key down
+key down
+wait-serial "selected Other," 10
+key ret
+wait-serial "explorer| /Home/Other: 0 items" 10
+key ctrl-v
+wait-serial "explorer| pasted b.txt, c - copy.txt, c.txt into /Home/Other" 10
+wait-serial "explorer| /Home/Other: 3 items, selected 3 things (b.txt, c - copy.txt, c.txt)" 10
+wait-log "status \"Moved 3 things here.\"" 10
+
+# Opened together: two texts, two windows of Notepad.
+key esc
+wait-serial "selected nothing," 10
+key home
+wait-serial "selected b.txt," 10
+key shift-down
+wait-serial "selected 2 things (b.txt, c - copy.txt), the mark on c - copy.txt," 10
+key ret
+wait-serial "explorer| opened /Home/Other/b.txt with /System/Apps/notepad.app" 10
+wait-serial "explorer| opened /Home/Other/c - copy.txt with /System/Apps/notepad.app" 10
+wait-log "Started notepad (window 3, opening /Home/Other/b.txt)" 10
+wait-log "Started notepad (window 4, opening /Home/Other/c - copy.txt)" 10
+wait-log "notepad| title: b.txt - Notepad" 10
+wait-log "notepad| title: c - copy.txt - Notepad" 10
+sleep 400
+shot p5-several-opened
+key alt-f4
+wait-serial "Stopped notepad (window " 10
+key alt-f4
+wait-serial "Stopped notepad (window " 10
+wait-serial "desktop| focus 2 Other - File Explorer" 10
+
+# All of a folder.
+key ctrl-a
+wait-serial "selected 3 things (b.txt, c - copy.txt, c.txt)," 10
+
+# Back in the first folder: all, but one; their properties; and all of them
+# deleted for good after one question.
+key alt-up
+wait-serial "explorer| /Home: 5 items" 10
+key end
+wait-serial "selected Work," 10
+key ret
+wait-serial "explorer| /Home/Work: 6 items" 10
+wait-serial "explorer| shows: sub, a - copy.txt, a.txt, d.txt, e - copy.txt, e.txt" 10
+key ctrl-a
+wait-serial "selected 6 things (sub, a - copy.txt, a.txt, d.txt, e - copy.txt, e.txt)," 10
+# The Ctrl of Ctrl+A is let go by the machine a moment after the list has
+# answered: Ctrl is held again only after that, or it would be let go with
+# it.
+sleep 400
+key-down ctrl
+mouse-to 403 274
+mouse-click
+key-up ctrl
+wait-serial "selected 5 things (sub, a - copy.txt, a.txt, e - copy.txt, e.txt), the mark on d.txt," 10
+key alt-ret
+wait-serial "dialog| Properties: Selected: 5 things (4 files, 1 folder) Location: Computer > Home > Work Contains: 5 files, 1 folder Size: " 10
+key ret
+wait-serial "dialog| answer: OK" 10
+key shift-delete
+wait-serial "dialog| Delete these 5 things?: Do you want to delete sub, a - copy.txt, a.txt and 2 more, and what the folders among them hold (1 file)? They cannot be brought back." 10
+sleep 300
+shot p5-several-delete
+key ret
+wait-serial "explorer| deleted /Home/Work/sub" 10
+wait-serial "explorer| deleted /Home/Work/a - copy.txt" 10
+wait-serial "explorer| deleted /Home/Work/a.txt" 10
+wait-serial "explorer| deleted /Home/Work/e - copy.txt" 10
+wait-serial "explorer| deleted /Home/Work/e.txt" 10
+wait-serial "explorer| /Home/Work: 1 item" 10
+wait-log "explorer| shows: d.txt" 10
+wait-log "status \"Deleted 5 things.\"" 10
+sleep 300
+shot p5-several-end
+
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key up
+key ret
+wait-serial "desktop| menu chose Shut down" 10
+wait-exit 60
+reject-serial "kernel panic"
+host-ls "/Home/Work"
+host-file "/Home/Work/d.txt" "four"
+host-missing "/Home/Work/sub"
+host-missing "/Home/Work/a.txt"
+host-missing "/Home/Work/b.txt"
+host-missing "/Home/Work/e - copy.txt"
+host-file "/Home/Other/b.txt" "two"
+host-file "/Home/Other/c - copy.txt" "three"
+host-file "/Home/Other/c.txt" "three"

@@ -1,5 +1,5 @@
 # Milestone 6: the last way of restarting is a CPU reset by a triple fault.
-option features test-mirror,crash-test
+option features test-mirror,crash-test,start-windows
 option no-reboot
 wait-serial "shell? /> " 120
 line "crash skip 3"

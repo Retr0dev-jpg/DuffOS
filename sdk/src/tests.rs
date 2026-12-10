@@ -8,6 +8,7 @@ use std::string::String;
 
 use duffos_abi::{DateTime, DirEntry, ENTRY_FOLDER};
 
+use crate::drag::{self, Carried, Effect, Start};
 use crate::env::{Arguments, join_arguments};
 use crate::fs::parse_entries;
 use crate::note::{Note, is_id, padded_len, text_len};
@@ -221,4 +222,67 @@ fn a_value_goes_to_the_kernel_as_the_text_the_registry_reads_back() {
         assert!(!text.contains('\n'), "{text:?} would not fit a line of a listing");
         assert_eq!(Value::parse(&text), Ok(value), "{text:?}");
     }
+}
+
+#[test]
+fn what_is_carried_crosses_the_border_and_comes_back() {
+    let files = Carried::Files(std::vec!["/Home/Documents/notes.txt".into(), "/Home/My things".into()]);
+    let bytes = files.bytes();
+    assert_eq!(bytes, b"/Home/Documents/notes.txt\0/Home/My things\0");
+    assert_eq!(Carried::from_bytes(duffos_abi::drag::FILES, &bytes), Some(files));
+    let text = Carried::Text("two\nlines".into());
+    assert_eq!(Carried::from_bytes(duffos_abi::drag::TEXT, &text.bytes()), Some(text));
+    // A path that is empty is no path, and nothing at all is not carried.
+    assert_eq!(Carried::Files(std::vec![String::new(), "/a".into()]).bytes(), b"/a\0");
+    assert!(Carried::Files(Vec::new()).bytes().is_empty());
+    assert_eq!(Carried::from_bytes(duffos_abi::drag::FILES, b"\0\0"), None);
+    assert_eq!(Carried::from_bytes(duffos_abi::drag::TEXT, b""), None);
+    assert_eq!(Carried::from_bytes(duffos_abi::drag::NONE, b"/a\0"), None);
+    assert_eq!(Carried::from_bytes(9, b"/a\0"), None);
+}
+
+#[test]
+fn the_effects_of_a_drop_have_the_numbers_of_the_contract() {
+    use duffos_abi::drag::{COPY, MOVE, NOTHING, USE};
+    let numbers: Vec<u64> = [Effect::Nothing, Effect::Move, Effect::Copy, Effect::Use]
+        .into_iter()
+        .map(drag::effect_number)
+        .collect();
+    assert_eq!(numbers, [NOTHING, MOVE, COPY, USE]);
+    // A window that has said nothing takes nothing.
+    assert_eq!(drag::effect_number(Effect::default()), NOTHING);
+}
+
+#[test]
+fn a_label_is_cut_to_whole_characters() {
+    assert_eq!(drag::fitted_label("notes.txt"), "notes.txt");
+    let long: String = core::iter::repeat_n('\u{20ac}', 40).collect();
+    let fitted = drag::fitted_label(&long);
+    assert!(fitted.len() <= duffos_abi::drag::MAX_LABEL);
+    assert_eq!(fitted.chars().count(), duffos_abi::drag::MAX_LABEL / 3);
+    assert!(fitted.chars().all(|character| character == '\u{20ac}'));
+}
+
+#[test]
+fn a_thing_goes_with_the_pointer_after_six_pixels() {
+    let mut start = Start::new();
+    // No button is down: the pointer moves as it likes.
+    assert!(!start.moved(500, 500));
+    start.press(100, 100);
+    assert!(start.is_pressed());
+    // Six pixels are not enough, in any direction.
+    assert!(!start.moved(106, 100));
+    assert!(!start.moved(100, 94));
+    assert!(!start.moved(106, 106));
+    // The seventh is, across or down; and it is said once.
+    assert!(start.moved(107, 100));
+    assert!(!start.is_pressed());
+    assert!(!start.moved(300, 300));
+    start.press(10, 10);
+    assert!(start.moved(10, 3));
+    // A button that is let go before that begins nothing.
+    start.press(10, 10);
+    start.moved(12, 12);
+    start.release();
+    assert!(!start.moved(200, 200));
 }

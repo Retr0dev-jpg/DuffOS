@@ -4,6 +4,12 @@
 option disk-bus nvme
 option features test-mirror
 wait-serial "shell? /> " 120
+# Without a volume no program can be read from its file: the system opens
+# the one program the kernel carries, in every build, and nothing else.
+wait-log "[ INFO ] There is no volume to start a program from; the Command Prompt that the kernel carries is opened" 20
+wait-log "[ WARN ] Starting /System/Apps/prompt.app — no file system is mounted; the copy of it that the kernel carries is started in its place" 20
+wait-log "[  OK  ] Started desktop (1280x800, 1 window)" 20
+reject-serial "Starting file explorer"
 sleep 300
 shot m3-no-sata-disk
 expect-serial "NVMe controller"

@@ -51,17 +51,24 @@ Using it
 --------
 
 Click into the window to give it keyboard and mouse; the title of the
-window says how to get them back. "Menu" at the left end of the taskbar
-opens the programs and turns the machine off ("Shut down"); the file
-readme.txt on the disk, and the texts in its folder "docs", say the rest.
-In the command prompt, "help" lists the commands. What is written to the
-disk is kept in duffos.img.
+window says how to get them back. The desktop comes up with no window
+open: "Menu" at the left end of the taskbar opens the programs and turns
+the machine off ("Shut down"), and a double click on an icon of the
+desktop opens what the icon stands for. The file readme.txt on the disk,
+and the texts in its folder "docs", say the rest. In the command prompt,
+"help" lists the commands. What is written to the disk is kept in
+duffos.img.
 
 To install a program, double-click its package in the file explorer. The
 folder "samples" on the disk holds one to try: clock-1.0.0.duff, a small
 clock, and clock-1.1.0.duff, a newer version to install over it. The
-program is then in the Menu; the page "Apps" of Settings takes it off
-again.
+program is then in the Menu and has an icon on the desktop; the page
+"Apps" of Settings takes it off again.
+
+The icons of the desktop are the files of the folder Desktop in Home.
+They are chosen, dragged to other places, named, copied and deleted like
+files, and a file saved in that folder is an icon. What is deleted, there
+or in the file explorer, goes to the Recycle Bin and can be brought back.
 
 The boot log is also sent to the first serial port. The scripts collect it
 in serial.log, next to these files.

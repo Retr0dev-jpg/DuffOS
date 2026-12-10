@@ -1,7 +1,7 @@
 # Milestone 4 under hardware virtualization (WHPX): timing differs a lot
 # from emulation, so the drivers get exercised a second way.
 option accel whpx
-option features test-mirror
+option features test-mirror,start-windows
 wait-serial "shell? /> " 120
 line "ls /samples"
 wait-serial "shell|      55000  numbers.txt" 20

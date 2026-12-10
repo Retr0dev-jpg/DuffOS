@@ -1,0 +1,525 @@
+# Phase 5: the Recycle Bin. What is deleted with the Delete key, from a
+# menu or by dropping it on the bin goes to the bin, without a question,
+# and the same record is written whether the File Explorer or the Desktop
+# deleted it. The bin is a place of the File Explorer: its list says where
+# each thing was, two things of one name lie in it side by side, and a
+# thing is brought back to where it was: to its folder, to a folder that is
+# made again because it is gone, and beside a namesake if the user says so.
+# Nothing in the bin is opened. A thing is deleted for good from the bin,
+# with Shift and Delete, and where the bin takes nothing from (/System):
+# each time after a question. The bin is emptied from its list and from
+# its icon, whose picture says whether it holds something. A shortcut that
+# leads nowhere says so when it is opened, and offers to go to the bin. At
+# the end the disk image is looked at from the outside.
+option features test-mirror
+wait-serial "Started desktop (1280x800, no window is open)" 120
+wait-serial "icons| /Home/Desktop: 7 icons (Computer, Home, Documents, Notepad, Command Prompt, Settings, Recycle Bin)" 20
+wait-log "desktop| focus desktop" 10
+sleep 300
+shot p5-bin-empty
+
+# Things to delete, made at a prompt.
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "Started command prompt (window 1)" 10
+wait-serial "shell? /> " 20
+line "mkdir /Home/Work"
+line "echo one > /Home/Work/letter.txt"
+line "mkdir /Home/Work/Box"
+line "echo inside > /Home/Work/Box/in.txt"
+line "mkdir /Home/Work/Box/deeper"
+line "echo deep > /Home/Work/Box/deeper/deep.txt"
+line "echo two > /Home/Documents/letter.txt"
+line "mkdir /Home/Gone"
+line "echo three > /Home/Gone/lost.txt"
+line "echo DuffOS shortcut 1 > /Home/Gone/old.link"
+line "echo target = /Home/Gone/never.txt >> /Home/Gone/old.link"
+line "echo four > /Home/Work/twin.txt"
+line "echo five > /Home/Work/final.txt"
+line "echo six > /Home/Work/shift.txt"
+line "echo seven > /Home/Work/stays.txt"
+line "echo desk > /Home/Desktop/quick.txt"
+line "echo a > /Home/Desktop/xa.txt"
+line "echo b > /Home/Desktop/xb.txt"
+line "echo c > /Home/Desktop/xc.txt"
+line "echo last > /Home/Desktop/zlast.txt"
+line "echo DuffOS shortcut 1 > /Home/Desktop/dead.link"
+line "echo target = /Home/nothing.txt >> /Home/Desktop/dead.link"
+line "echo sys > /System/mine.txt"
+line "echo ready"
+wait-serial "shell| ready" 60
+wait-log "icons| /Home/Desktop: 13 icons (" 20
+key alt-f4
+wait-serial "Stopped command prompt (window 1)" 10
+wait-serial "desktop| focus desktop" 10
+
+# On the desktop: the Delete key, and no question. The picture of the bin
+# is that of one that holds something.
+key q
+wait-serial "desktop| icon quick.txt selected" 10
+key delete
+wait-serial "icons| binned /Home/Desktop/quick.txt" 10
+wait-serial "icons| Moved quick.txt to the Recycle Bin." 10
+wait-serial "icons| the Recycle Bin holds something" 10
+wait-serial "icons| /Home/Desktop: 12 icons (" 10
+sleep 400
+shot p5-bin-holds
+
+# In the File Explorer: a folder with what it holds, and a file.
+key h
+wait-serial "desktop| icon Home selected" 10
+key ret
+wait-serial "Started file explorer (window 2, opening /Home)" 10
+wait-serial "explorer| /Home: 5 items" 10
+wait-serial "explorer| shows: Desktop, Documents, Gone, Pictures, Work" 10
+key end
+wait-serial "selected Work," 10
+key ret
+wait-serial "explorer| /Home/Work: 6 items" 10
+wait-serial "explorer| shows: Box, final.txt, letter.txt, shift.txt, stays.txt, twin.txt" 10
+key home
+wait-serial "selected Box," 10
+key shift-f10
+wait-serial ": Open | Open in a new window | Cut | Copy | Shortcut on the desktop | Rename... | Delete | Properties" 10
+key esc
+wait-serial "desktop| menu closed" 10
+key delete
+wait-serial "explorer| binned /Home/Work/Box" 10
+wait-serial "explorer| /Home/Work: 5 items" 10
+wait-log "status \"Moved Box to the Recycle Bin.\"" 10
+sleep 300
+shot p5-bin-deleted
+key home
+key down
+wait-serial "selected letter.txt," 10
+key delete
+wait-serial "explorer| binned /Home/Work/letter.txt" 10
+wait-serial "explorer| /Home/Work: 4 items" 10
+
+# Shift and Delete: for good, after the question.
+key home
+key down
+wait-serial "selected shift.txt," 10
+key shift-delete
+wait-serial "dialog| Delete this file?: Do you want to delete shift.txt? It cannot be brought back. [Delete | Cancel]" 10
+key ret
+wait-serial "dialog| answer: Delete" 10
+wait-serial "explorer| deleted /Home/Work/shift.txt" 10
+wait-serial "explorer| /Home/Work: 3 items" 10
+wait-log "status \"Deleted shift.txt.\"" 10
+
+# A file of the same name from another folder,
+key alt-up
+wait-serial "explorer| /Home: 5 items" 10
+key home
+key down
+wait-serial "selected Documents," 10
+key ret
+wait-serial "explorer| /Home/Documents: 3 items" 10
+key home
+wait-serial "selected letter.txt," 10
+key delete
+wait-serial "explorer| binned /Home/Documents/letter.txt" 10
+# and a file whose folder goes after it.
+key alt-up
+wait-serial "explorer| /Home: 5 items" 10
+key home
+key down
+key down
+wait-serial "selected Gone," 10
+key ret
+wait-serial "explorer| /Home/Gone: 2 items" 10
+key home
+wait-serial "selected lost.txt," 10
+key delete
+wait-serial "explorer| binned /Home/Gone/lost.txt" 10
+wait-serial "explorer| /Home/Gone: 1 item" 10
+# The shortcut beside it leads nowhere. Opening it says so and offers to
+# delete it: it goes to the bin like anything else.
+key home
+wait-serial "selected old.link," 10
+key ret
+wait-serial "explorer| the shortcut /Home/Gone/old.link leads to /Home/Gone/never.txt, which is not there" 10
+wait-serial "dialog| This shortcut leads nowhere: old.link leads to /Home/Gone/never.txt, and that is not there any more. Delete the shortcut? It goes to the Recycle Bin. [Delete | Keep]" 10
+sleep 300
+shot p5-bin-nowhere
+key ret
+wait-serial "dialog| answer: Delete" 10
+wait-serial "explorer| binned /Home/Gone/old.link" 10
+wait-serial "explorer| /Home/Gone: 0 items" 10
+key alt-up
+wait-serial "explorer| /Home: 5 items" 10
+wait-serial "selected Gone," 10
+key delete
+wait-serial "explorer| binned /Home/Gone" 10
+wait-serial "explorer| /Home: 4 items" 10
+
+# Under /System the bin takes nothing: deleting there asks, and is final.
+key alt-up
+wait-serial "explorer| /: " 10
+key s
+key y
+key s
+wait-serial "explorer| shows: System" 10
+key ret
+key ret
+wait-serial "explorer| /System: 4 items" 10
+wait-serial "explorer| shows: Apps, Recycle, Registry, mine.txt" 10
+key end
+wait-serial "selected mine.txt," 10
+key shift-f10
+wait-serial ": Open | Open with... | Cut | Copy | Shortcut on the desktop | Rename... | Delete... | Properties" 10
+key esc
+wait-serial "desktop| menu closed" 10
+key delete
+wait-serial "dialog| Delete this file?: Do you want to delete mine.txt? It cannot be brought back. [Delete | Cancel]" 10
+key ret
+wait-serial "dialog| answer: Delete" 10
+wait-serial "explorer| deleted /System/mine.txt" 10
+wait-serial "explorer| /System: 3 items" 10
+
+# The bin, which is this folder: its list says what each thing is called,
+# and where it was. Two letters lie side by side.
+key home
+key down
+wait-serial "selected Recycle," 10
+key ret
+wait-serial "explorer| title: Recycle Bin - File Explorer" 10
+wait-serial "explorer| /System/Recycle: 7 items" 10
+wait-serial "explorer| shows: 2/Box, 7/Gone, 3/letter.txt, 4/letter.txt, 5/lost.txt, 6/old.link, 1/quick.txt" 10
+wait-serial "explorer| in the bin: 1/quick.txt from /Home/Desktop/quick.txt" 10
+wait-serial "explorer| in the bin: 2/Box from /Home/Work/Box" 10
+wait-serial "explorer| in the bin: 3/letter.txt from /Home/Work/letter.txt" 10
+wait-serial "explorer| in the bin: 4/letter.txt from /Home/Documents/letter.txt" 10
+wait-serial "explorer| in the bin: 5/lost.txt from /Home/Gone/lost.txt" 10
+wait-serial "explorer| in the bin: 6/old.link from /Home/Gone/old.link" 10
+wait-serial "explorer| in the bin: 7/Gone from /Home/Gone" 10
+sleep 400
+shot p5-bin-list
+
+# Nothing in it is opened, named, copied or made.
+key home
+wait-serial "selected 2/Box," 10
+key ret
+wait-serial "status \"This is in the Recycle Bin. Restore it first.\"" 10
+key ctrl-shift-n
+wait-serial "status \"Things come into the Recycle Bin by being deleted.\"" 10
+key f2
+wait-serial "status \"This is in the Recycle Bin. Restore it first.\"" 10
+key alt-ret
+wait-serial "dialog| Properties: Name: Box Kind: Folder Was in: Computer > Home > Work Deleted: " 10
+key ret
+wait-serial "dialog| answer: OK" 10
+
+# The folder is brought back, with what it holds;
+key shift-f10
+wait-serial ": Restore | Delete for good... | Properties" 10
+sleep 300
+shot p5-bin-menu
+key down
+key ret
+wait-serial "desktop| menu chose Restore" 10
+wait-serial "explorer| restored 2/Box to /Home/Work/Box" 10
+wait-serial "explorer| /System/Recycle: 6 items" 10
+wait-log "status \"Restored Box.\"" 10
+# the file whose folder is gone, and the folder is made again;
+key end
+key up
+key up
+wait-serial "selected 5/lost.txt," 10
+key shift-f10
+wait-serial ": Restore | Delete for good... | Properties" 10
+key down
+key ret
+wait-serial "explorer| restored 5/lost.txt to /Home/Gone/lost.txt" 10
+wait-serial "explorer| /System/Recycle: 5 items" 10
+# and the folder itself, whose name is taken now: "Cancel" leaves it in the
+# bin, "Keep both" brings it back under another name.
+key home
+wait-serial "selected 7/Gone," 10
+key shift-f10
+wait-serial ": Restore | Delete for good... | Properties" 10
+key down
+key ret
+wait-serial "dialog| This name is taken: There is already something called Gone in Computer > Home. Keep both? The one that comes back is then called Gone - restored. [Keep both | Cancel]" 10
+sleep 300
+shot p5-bin-taken
+key esc
+wait-serial "dialog| answer: Cancel" 10
+wait-serial "explorer| left 7/Gone in the Recycle Bin" 10
+key shift-f10
+wait-serial ": Restore | Delete for good... | Properties" 10
+key down
+key ret
+wait-serial "dialog| This name is taken: " 10
+key ret
+wait-serial "dialog| answer: Keep both" 10
+wait-serial "explorer| restored 7/Gone to /Home/Gone - restored" 10
+wait-serial "explorer| /System/Recycle: 4 items" 10
+
+# The two letters together, each to its own folder.
+key home
+wait-serial "selected 3/letter.txt," 10
+key shift-down
+wait-serial "selected 2 things (3/letter.txt, 4/letter.txt)," 10
+key shift-f10
+wait-serial ": Restore | Delete for good... | Properties" 10
+key down
+key ret
+wait-serial "explorer| restored 3/letter.txt to /Home/Work/letter.txt" 10
+wait-serial "explorer| restored 4/letter.txt to /Home/Documents/letter.txt" 10
+wait-serial "explorer| /System/Recycle: 2 items" 10
+wait-log "status \"Restored 2 things.\"" 10
+
+# The two things that are left are deleted for good, from the menu and
+# after one question.
+key home
+wait-serial "selected 6/old.link," 10
+key shift-down
+wait-serial "selected 2 things (6/old.link, 1/quick.txt)," 10
+key shift-f10
+wait-serial ": Restore | Delete for good... | Properties" 10
+key down
+key down
+key ret
+wait-serial "desktop| menu chose Delete for good..." 10
+wait-serial "dialog| Delete these 2 things?: Do you want to delete old.link and quick.txt? They cannot be brought back. [Delete | Cancel]" 10
+key ret
+wait-serial "dialog| answer: Delete" 10
+wait-log "explorer| deleted /System/Recycle/6/old.link" 10
+wait-log "explorer| deleted /System/Recycle/1/quick.txt" 10
+wait-serial "explorer| /System/Recycle: 0 items" 10
+wait-log "status \"Deleted 2 things.\"" 10
+wait-serial "icons| the Recycle Bin is empty" 10
+sleep 300
+shot p5-bin-list-empty
+
+# Three files of a folder deleted together, and the bin emptied from its
+# list: the place "Home" at the left, the folder, the three.
+mouse-to 181 178
+mouse-click
+wait-serial "explorer| /Home: 6 items" 10
+wait-serial "explorer| shows: Desktop, Documents, Gone, Gone - restored, Pictures, Work" 10
+key end
+wait-serial "selected Work," 10
+key ret
+wait-serial "explorer| /Home/Work: 5 items" 10
+wait-serial "explorer| shows: Box, final.txt, letter.txt, stays.txt, twin.txt" 10
+key end
+key shift-up
+key shift-up
+wait-serial "selected 3 things (letter.txt, stays.txt, twin.txt)," 10
+key delete
+wait-serial "explorer| binned /Home/Work/letter.txt" 10
+wait-serial "explorer| binned /Home/Work/stays.txt" 10
+wait-serial "explorer| binned /Home/Work/twin.txt" 10
+wait-serial "explorer| /Home/Work: 2 items" 10
+wait-log "status \"Moved 3 things to the Recycle Bin.\"" 10
+wait-serial "icons| the Recycle Bin holds something" 10
+# The place "Recycle Bin" at the left, and the menu of the empty part of
+# its list.
+mouse-to 181 306
+mouse-click
+wait-serial "explorer| /System/Recycle: 3 items" 10
+wait-serial "explorer| shows: 1/letter.txt, 2/stays.txt, 3/twin.txt" 10
+mouse-to 560 430
+mouse-right-click
+wait-serial "desktop| menu at 560 430: Empty the Recycle Bin... | Refresh | Properties" 10
+sleep 300
+shot p5-bin-list-menu
+key down
+key ret
+wait-serial "desktop| menu chose Empty the Recycle Bin..." 10
+wait-serial "dialog| Empty the Recycle Bin?: Do you want to delete the 3 things in the Recycle Bin for good (3 files, " 10
+sleep 300
+shot p5-bin-empty-question
+key esc
+wait-serial "dialog| answer: Cancel" 10
+mouse-right-click
+wait-serial "desktop| menu at 560 430: Empty the Recycle Bin... | Refresh | Properties" 10
+key down
+key ret
+wait-serial "dialog| Empty the Recycle Bin?: " 10
+key ret
+wait-serial "dialog| answer: Empty" 10
+wait-serial "explorer| emptied the Recycle Bin: 3 gone" 10
+wait-serial "explorer| /System/Recycle: 0 items" 10
+wait-log "status \"Emptied the Recycle Bin: 3 things are gone.\"" 10
+wait-serial "icons| the Recycle Bin is empty" 10
+# An empty bin has nothing to empty.
+mouse-right-click
+wait-serial "desktop| menu at 560 430: Empty the Recycle Bin... | Refresh | Properties" 10
+key esc
+wait-serial "desktop| menu closed" 10
+
+# On the desktop: three icons chosen with the keys and dragged onto the
+# bin together.
+key ctrl-alt-d
+wait-serial "desktop| focus desktop" 10
+key x
+wait-serial "desktop| icon xa.txt selected" 10
+key shift-down
+key shift-down
+wait-serial "desktop| icons selected: 3 things (xa.txt, xb.txt, xc.txt), the mark on xc.txt" 10
+mouse-to 1120 60
+mouse-down
+mouse-to 1216 588
+wait-serial "icons| dragging 3 things (xa.txt, xb.txt, xc.txt)" 10
+sleep 300
+shot p5-bin-dragging
+mouse-up
+wait-serial "icons| binned /Home/Desktop/xa.txt" 10
+wait-serial "icons| binned /Home/Desktop/xb.txt" 10
+wait-serial "icons| binned /Home/Desktop/xc.txt" 10
+wait-serial "icons| Moved 3 things to the Recycle Bin." 10
+wait-serial "icons| the Recycle Bin holds something" 10
+wait-serial "icons| /Home/Desktop: 9 icons (" 10
+# The pointer leaves the bin: it would lie on the menu that is asked for
+# with the keys further down, and mark an entry of it.
+mouse-to 500 300
+
+# A shortcut that leads nowhere, opened on the desktop: the same offer, in
+# a window of its own.
+key esc
+key d
+wait-serial "desktop| icon Documents selected" 10
+key d
+wait-serial "desktop| icon dead selected" 10
+key ret
+wait-serial "desktop| icon dead opened" 10
+wait-serial "icons| the shortcut /Home/Desktop/dead.link leads to /Home/nothing.txt, which is not there" 10
+wait-serial "icons| asks: This shortcut leads nowhere: dead.link leads to /Home/nothing.txt, and that is not there any more. Delete the shortcut? It goes to the Recycle Bin." 10
+wait-serial "message| This shortcut leads nowhere: dead.link leads to /Home/nothing.txt, and that is not there any more. Delete the shortcut? It goes to the Recycle Bin. [Delete | Keep]" 10
+sleep 300
+shot p5-bin-nowhere-desktop
+key ret
+wait-serial "message| answer: Delete" 10
+wait-serial "desktop| focus desktop" 10
+wait-serial "icons| binned /Home/Desktop/dead.link" 10
+wait-serial "icons| /Home/Desktop: 8 icons (" 10
+
+# The menu of the bin's icon empties it: asked first, with both answers.
+key r
+wait-serial "desktop| icon Recycle Bin selected" 10
+key shift-f10
+wait-serial ": Open | Empty the Recycle Bin... | Cut | Copy | Rename | Delete | Properties" 10
+sleep 300
+shot p5-bin-icon-menu
+key down
+key down
+key ret
+wait-serial "desktop| menu chose Empty the Recycle Bin..." 10
+wait-serial "icons| asks: Empty the Recycle Bin?: Do you want to delete the 4 things in the Recycle Bin for good (4 files, " 10
+wait-serial "message| Empty the Recycle Bin?: " 10
+sleep 300
+shot p5-bin-icon-question
+key esc
+wait-serial "message| answer: Cancel" 10
+wait-serial "desktop| focus desktop" 10
+key shift-f10
+wait-serial ": Open | Empty the Recycle Bin... | Cut | Copy | Rename | Delete | Properties" 10
+key down
+key down
+key ret
+wait-serial "message| Empty the Recycle Bin?: " 10
+key ret
+wait-serial "message| answer: Empty" 10
+wait-serial "icons| Emptied the Recycle Bin: 4 things are gone." 10
+wait-serial "icons| the Recycle Bin is empty" 10
+sleep 400
+shot p5-bin-emptied
+
+# Two things stay in the bin for the look at the disk: one deleted on the
+# desktop and one in the File Explorer. The records are the same.
+key z
+wait-serial "desktop| icon zlast.txt selected" 10
+key delete
+wait-serial "icons| binned /Home/Desktop/zlast.txt" 10
+wait-serial "icons| the Recycle Bin holds something" 10
+key alt-tab
+wait-serial "desktop| focus 2" 10
+mouse-to 181 178
+mouse-click
+wait-serial "explorer| /Home: 6 items" 10
+key end
+wait-serial "selected Work," 10
+key ret
+wait-serial "explorer| /Home/Work: 2 items" 10
+wait-serial "explorer| shows: Box, final.txt" 10
+key end
+wait-serial "selected final.txt," 10
+key delete
+wait-serial "explorer| binned /Home/Work/final.txt" 10
+wait-serial "explorer| /Home/Work: 1 item" 10
+key alt-f4
+wait-serial "Stopped file explorer (window 2)" 10
+
+# What the bin is on the volume, read at a prompt.
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "Started command prompt (window " 10
+wait-serial "shell? /> " 20
+line "ls /System/Recycle"
+wait-serial "shell|      <DIR>  1" 10
+wait-serial "shell|      <DIR>  2" 10
+wait-serial "  1.txt" 10
+wait-serial "  2.txt" 10
+wait-serial "shell? /> " 10
+line "cat /System/Recycle/1.txt"
+wait-serial "shell| DuffOS recycle 1" 10
+wait-serial "shell| from = /Home/Desktop/zlast.txt" 10
+wait-serial "shell| when = 20" 10
+wait-serial "shell? /> " 10
+line "cat /System/Recycle/2.txt"
+wait-serial "shell| DuffOS recycle 1" 10
+wait-serial "shell| from = /Home/Work/final.txt" 10
+wait-serial "shell| when = 20" 10
+wait-serial "shell? /> " 10
+line "ls /System/Recycle/1"
+wait-serial "  zlast.txt" 10
+wait-serial "shell? /> " 10
+sleep 400
+shot p5-bin-prompt
+
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key up
+key ret
+wait-serial "desktop| menu chose Shut down" 10
+wait-exit 60
+reject-serial "kernel panic"
+reject-serial "[FAILED]"
+host-ls "/System/Recycle"
+host-file "/System/Recycle/1/zlast.txt" "last"
+host-file "/System/Recycle/1.txt" "from = /Home/Desktop/zlast.txt"
+host-file "/System/Recycle/2/final.txt" "five"
+host-file "/System/Recycle/2.txt" "from = /Home/Work/final.txt"
+host-missing "/System/Recycle/3"
+host-missing "/System/Recycle/3.txt"
+host-ls "/Home/Work"
+host-file "/Home/Work/Box/in.txt" "inside"
+host-file "/Home/Work/Box/deeper/deep.txt" "deep"
+host-missing "/Home/Work/letter.txt"
+host-missing "/Home/Work/shift.txt"
+host-missing "/Home/Work/stays.txt"
+host-missing "/Home/Work/twin.txt"
+host-missing "/Home/Work/final.txt"
+host-file "/Home/Documents/letter.txt" "two"
+host-file "/Home/Gone/lost.txt" "three"
+host-ls "/Home/Gone - restored"
+host-missing "/System/mine.txt"
+host-missing "/Home/Desktop/quick.txt"
+host-missing "/Home/Desktop/xa.txt"
+host-missing "/Home/Desktop/xb.txt"
+host-missing "/Home/Desktop/xc.txt"
+host-missing "/Home/Desktop/zlast.txt"
+host-missing "/Home/Desktop/dead.link"
+host-missing "/Home/Gone/old.link"

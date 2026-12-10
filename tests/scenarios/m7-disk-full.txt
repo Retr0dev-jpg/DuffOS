@@ -4,9 +4,9 @@
 #
 # The data partition holds 84.6 MiB. The files made here by copying grow
 # four times each: 220 KB, 880 KB, 3.5 MB, 14 MB and 56 MB, 75 MB together.
-option features test-mirror
+option features test-mirror,start-windows
 wait-serial "shell? /> " 120
-wait-log "explorer| /Home: 2 items" 20
+wait-log "explorer| /Home: 3 items" 20
 line "cd tmp"
 wait-serial "shell? /tmp> " 20
 line "cat ../samples/numbers.txt ../samples/numbers.txt ../samples/numbers.txt ../samples/numbers.txt > a"
@@ -82,7 +82,7 @@ wait-serial "[  OK  ] Unmounted / (volume marked clean)" 60
 wait-serial "[ INFO ] Restarting: writing 0x0f to the ACPI reset register" 30
 
 # After a restart the volume is clean and all of its room is free again.
-wait-serial "[  OK  ] Mounted FAT32 volume \"DUFFOS\" as / (disk 0, partition 2; 84.6 MiB total, 82.6 MiB free" 120
+wait-serial "[  OK  ] Mounted FAT32 volume \"DUFFOS\" as / (disk 0, partition 2; 84.6 MiB total, 81.8 MiB free" 120
 wait-serial "shell? /> " 60
 line "ls tmp"
 wait-serial "shell? /> " 20

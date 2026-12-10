@@ -454,6 +454,17 @@ impl Qmp {
         Ok(response)
     }
 
+    /// Presses a key and leaves it down, or lets it go: for a key that is
+    /// held while something else happens, which `sendkey` of the monitor
+    /// cannot do. `key` is one of QEMU's names for a key ("ctrl", "shift").
+    pub fn key_event(&mut self, key: &str, down: bool) -> Result<()> {
+        let json = format!(
+            r#"{{"execute":"input-send-event","arguments":{{"events":[{{"type":"key","data":{{"down":{down},"key":{{"type":"qcode","data":{}}}}}}}]}}}}"#,
+            json_string(key)
+        );
+        self.execute_raw(&json).map(drop)
+    }
+
     /// Saves a PNG screenshot of the guest display.
     pub fn screenshot(&mut self, file: &str) -> Result<()> {
         let json = format!(

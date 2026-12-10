@@ -871,19 +871,48 @@ fn button_rects(labels: &[&str], right: i32, y: i32) -> Vec<Rect> {
     rects
 }
 
+/// Draws a box that can be ticked, with its words: `area` is the line
+/// both are on ([`TICK_LINE`] high), `right` where the words end at the
+/// latest. A dialog has one below its text; a program that asks in its own
+/// window draws its own with this.
+pub fn tick_box(painter: &mut Painter<'_, '_>, area: Rect, right: i32, words: &str, ticked: bool, hovered: bool, focused: bool) {
+    let tick = Rect::new(area.x, area.y + (area.h - TICK_BOX) / 2, TICK_BOX, TICK_BOX);
+    let (fill, line) = match (ticked, hovered) {
+        (true, false) => (theme::ACCENT, theme::ACCENT),
+        (true, true) => (theme::ACCENT.blend(theme::SURFACE, 40), theme::ACCENT),
+        (false, false) => (theme::SURFACE, theme::BORDER),
+        (false, true) => (theme::HOVER, theme::BORDER.blend(theme::TEXT, 40)),
+    };
+    painter.panel(tick, 4, fill, line);
+    if ticked {
+        painter.icon_centred(Icon::Check, icons::SMALL, tick, theme::ON_ACCENT);
+    }
+    if focused {
+        painter.stroke(tick.inset(-2), 6, theme::ACCENT);
+    }
+    let x = tick.right() + 8;
+    painter.text_fitted(x, text_y(area), words, right - x, theme::TEXT, Weight::Regular);
+}
+
 /// Width of a dialog, where the window is wide enough for it.
 const DIALOG_WIDTH: i32 = 420;
 /// Height of a line of the text of a dialog.
 const DIALOG_LINE: i32 = 20;
 
 /// A panel that tells or asks the user something, with one to three
-/// buttons to answer with, and a text field if the answer is a text.
+/// buttons to answer with, a text field if the answer is a text, and a
+/// box to tick if there is something to say yes or no to besides.
 pub struct Dialog {
     title: String,
     text: String,
     icon: Icon,
     buttons: Vec<&'static str>,
     field: Option<TextField>,
+    /// What the box says; no box without words.
+    tick: Option<String>,
+    ticked: bool,
+    /// The pointer is over the box.
+    tick_hovered: bool,
     /// What the dialog lists instead of a text: names and what they stand
     /// for.
     facts: Vec<(String, String)>,
@@ -891,7 +920,8 @@ pub struct Dialog {
     rect: Rect,
     lines: Vec<String>,
     /// Where the keyboard is: the number of a button, or the number behind
-    /// the last button for the text field.
+    /// the last button for the text field, and the one behind that for the
+    /// box.
     focus: usize,
     hovered: Option<usize>,
     pressed: Option<usize>,
@@ -906,6 +936,9 @@ impl Dialog {
             icon: Icon::Info,
             buttons: buttons.to_vec(),
             field: None,
+            tick: None,
+            ticked: false,
+            tick_hovered: false,
             facts: Vec::new(),
             stays: false,
             rect: Rect::new(0, 0, 0, 0),
@@ -973,13 +1006,38 @@ impl Dialog {
         self
     }
 
+    /// Adds a box to tick below the text, with these words next to it,
+    /// ticked or not to begin with. [`Self::ticked`] says how the user
+    /// left it.
+    pub fn tick(mut self, words: &str, ticked: bool) -> Self {
+        self.tick = Some(String::from(words));
+        self.ticked = ticked;
+        self
+    }
+
+    /// Whether the box is ticked.
+    pub fn ticked(&self) -> bool {
+        self.tick.is_some() && self.ticked
+    }
+
     /// Shows the dialog in the window until the user has answered. Returns
     /// the number of the button that was chosen, counted from 0.
     pub fn run(&mut self, window: &Window, behind: &mut dyn FnMut(&mut Canvas<'_>)) -> usize {
-        test_line!("dialog", "{}: {} [{}]", self.title, self.text.replace('\n', " "), self.buttons.join(" | "));
+        let mark = |ticked: bool| if ticked { 'x' } else { ' ' };
+        test_line!(
+            "dialog",
+            "{}: {} [{}]{}",
+            self.title,
+            self.text.replace('\n', " "),
+            self.buttons.join(" | "),
+            self.tick.as_deref().map(|words| alloc::format!(" ({}) {words}", mark(self.ticked))).unwrap_or_default()
+        );
         let stays = self.stays;
         run_panel(window, behind, self, stays);
-        test_line!("dialog", "answer: {}", self.buttons[self.chosen]);
+        match &self.tick {
+            Some(_) => test_line!("dialog", "answer: {}, box ({})", self.buttons[self.chosen], mark(self.ticked)),
+            None => test_line!("dialog", "answer: {}", self.buttons[self.chosen]),
+        }
         self.chosen
     }
 
@@ -1018,13 +1076,43 @@ impl Dialog {
 
     /// Moves the keyboard to the next thing, or to the one before.
     fn step_focus(&mut self, forward: bool) {
-        let count = self.buttons.len() + usize::from(self.field.is_some());
+        let count = self.buttons.len() + usize::from(self.field.is_some()) + usize::from(self.tick.is_some());
         let focus = if forward { (self.focus + 1) % count } else { (self.focus + count - 1) % count };
         self.set_focus(focus);
     }
 
     fn on_field(&self) -> bool {
         self.field.is_some() && self.focus == self.buttons.len()
+    }
+
+    /// The number the box has for the keyboard: the last one.
+    fn tick_stop(&self) -> usize {
+        self.buttons.len() + usize::from(self.field.is_some())
+    }
+
+    fn on_tick(&self) -> bool {
+        self.tick.is_some() && self.focus == self.tick_stop()
+    }
+
+    /// Where the box and its words are: below the text, and below the text
+    /// field if there is one.
+    fn tick_rect(&self) -> Rect {
+        let words = self.tick.as_deref().map_or(0, font::text_width);
+        let width = (TICK_BOX + 8 + words).min(self.rect.w - 2 * PANEL_INSET);
+        let mut top = self.text_top() + self.lines.len() as i32 * DIALOG_LINE + 8;
+        if self.field.is_some() {
+            top += theme::CONTROL_HEIGHT + 8;
+        }
+        Rect::new(self.rect.x + PANEL_INSET, top, width, TICK_LINE)
+    }
+
+    fn over_tick(&self, x: i32, y: i32) -> bool {
+        self.tick.is_some() && self.tick_rect().contains(x, y)
+    }
+
+    fn flip_tick(&mut self) {
+        self.ticked = !self.ticked;
+        test_line!("dialog", "box ({})", if self.ticked { 'x' } else { ' ' });
     }
 
     fn key(&mut self, key: KeyEvent) -> Handled {
@@ -1034,10 +1122,14 @@ impl Dialog {
                 return Handled::Done;
             }
             Key::Enter => {
-                self.chosen = if self.on_field() { 0 } else { self.focus };
+                // On the text field and on the box, Enter is the first
+                // button.
+                self.chosen = if self.on_field() || self.on_tick() { 0 } else { self.focus };
                 return Handled::Done;
             }
             Key::Tab => self.step_focus(!key.modifiers.shift),
+            Key::Character(' ') if self.on_tick() => self.flip_tick(),
+            _ if self.on_tick() => return Handled::Ignored,
             Key::Left | Key::Up if !self.on_field() => self.set_focus(self.focus.saturating_sub(1)),
             Key::Right | Key::Down if !self.on_field() => self.set_focus((self.focus + 1).min(self.buttons.len() - 1)),
             Key::Character(' ') if !self.on_field() => {
@@ -1070,6 +1162,9 @@ impl Panel for Dialog {
         let mut height = PANEL_INSET + CELL_H as i32 + 10 + self.lines.len() as i32 * DIALOG_LINE;
         if self.field.is_some() {
             height += 8 + theme::CONTROL_HEIGHT;
+        }
+        if self.tick.is_some() {
+            height += 8 + TICK_LINE;
         }
         height += 18 + theme::CONTROL_HEIGHT + PANEL_INSET - 2;
         self.rect = Rect::new(
@@ -1114,6 +1209,10 @@ impl Panel for Dialog {
         if let Some(field) = &self.field {
             field.paint(painter);
         }
+        if let Some(words) = &self.tick {
+            let right = self.rect.right() - PANEL_INSET;
+            tick_box(painter, self.tick_rect(), right, words, self.ticked, self.tick_hovered, self.on_tick());
+        }
         for (index, label) in self.buttons.iter().enumerate() {
             let look = if index == 0 { Look::Primary } else { Look::Plain };
             let touch = Touch::new(self.hovered == Some(index), self.pressed == Some(index))
@@ -1133,13 +1232,17 @@ impl Panel for Dialog {
                     return Handled::Changed;
                 }
                 let hovered = self.button_at(x, y);
-                if hovered == self.hovered {
+                let over_tick = self.over_tick(x, y);
+                if hovered == self.hovered && over_tick == self.tick_hovered {
                     return Handled::Ignored;
                 }
                 self.hovered = hovered;
+                self.tick_hovered = over_tick;
             }
             WindowEvent::MouseLeave => {
-                if self.hovered.take().is_none() {
+                let over_button = self.hovered.take().is_some();
+                let over_tick = core::mem::take(&mut self.tick_hovered);
+                if !over_button && !over_tick {
                     return Handled::Ignored;
                 }
             }
@@ -1160,6 +1263,9 @@ impl Panel for Dialog {
                             MouseButton::Middle => {}
                         }
                     }
+                } else if button == MouseButton::Left && self.over_tick(x, y) {
+                    self.set_focus(self.tick_stop());
+                    self.flip_tick();
                 } else if button == MouseButton::Left {
                     match self.button_at(x, y) {
                         Some(index) => {
@@ -1223,9 +1329,9 @@ const CHOICE_ROW: i32 = 30;
 /// The most lines the list of a chooser shows at once.
 const CHOICE_ROWS: usize = 6;
 /// Side of the box that can be ticked.
-const TICK_BOX: i32 = 18;
+pub const TICK_BOX: i32 = 18;
 /// Height of the line the box is on.
-const TICK_LINE: i32 = 22;
+pub const TICK_LINE: i32 = 22;
 
 /// One of the things a [`Chooser`] offers: a picture and a name.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1530,24 +1636,10 @@ impl Panel for Chooser {
 
         // The box.
         if let Some(words) = &self.tick {
-            let area = self.tick_rect();
-            let tick = Rect::new(area.x, area.y + (area.h - TICK_BOX) / 2, TICK_BOX, TICK_BOX);
             let hovered = self.hovered == Some(ChooserPart::Tick);
-            let (fill, line) = match (self.ticked, hovered) {
-                (true, false) => (theme::ACCENT, theme::ACCENT),
-                (true, true) => (theme::ACCENT.blend(theme::SURFACE, 40), theme::ACCENT),
-                (false, false) => (theme::SURFACE, theme::BORDER),
-                (false, true) => (theme::HOVER, theme::BORDER.blend(theme::TEXT, 40)),
-            };
-            painter.panel(tick, 4, fill, line);
-            if self.ticked {
-                painter.icon_centred(Icon::Check, icons::SMALL, tick, theme::ON_ACCENT);
-            }
-            if self.focus == ChooserPart::Tick {
-                painter.stroke(tick.inset(-2), 6, theme::ACCENT);
-            }
-            let x = tick.right() + 8;
-            painter.text_fitted(x, text_y(area), words, self.rect.right() - PANEL_INSET - x, theme::TEXT, Weight::Regular);
+            let focused = self.focus == ChooserPart::Tick;
+            let right = self.rect.right() - PANEL_INSET;
+            tick_box(painter, self.tick_rect(), right, words, self.ticked, hovered, focused);
         }
 
         for (part, label, look) in [

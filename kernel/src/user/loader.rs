@@ -44,6 +44,10 @@ const MAX_WINDOW_SIDE: usize = 4096;
 /// The smallest client area a window has if its program names none.
 const SMALLEST_WINDOW: (usize, usize) = (160, 80);
 
+/// What a note says in place of a size when its program asks for the
+/// background of the screen, to draw the icons of the desktop on.
+const DESKTOP_WINDOW: &str = "desktop";
+
 /// The window a program asks for in its note.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct WindowSpec {
@@ -51,6 +55,9 @@ pub struct WindowSpec {
     pub size: (usize, usize),
     /// The smallest client area the program can work with.
     pub min_size: (usize, usize),
+    /// The program asks for the background of the screen in place of a
+    /// window: it has the size of the desktop, whatever that is.
+    pub desktop: bool,
 }
 
 /// Reads a size as a note writes it: `<width>x<height>`, in pixels.
@@ -62,11 +69,19 @@ fn size_in(text: &str) -> Option<(usize, usize)> {
 
 /// What the note of an executable says about a window: the line `window`
 /// asks for one and gives its size, the line `window_min` the smallest
-/// size the program can work with.
+/// size the program can work with. `window = desktop` asks for the
+/// background of the screen.
 fn window_in(manifest: &duffos_exe::Manifest<'_>) -> Result<Option<WindowSpec>, StartError> {
     let Some(size) = manifest.get("window") else {
         return Ok(None);
     };
+    if size.trim().eq_ignore_ascii_case(DESKTOP_WINDOW) {
+        return Ok(Some(WindowSpec {
+            size: (0, 0),
+            min_size: (0, 0),
+            desktop: true,
+        }));
+    }
     let size = size_in(size).ok_or(StartError::BadWindow)?;
     let min_size = match manifest.get("window_min") {
         Some(min_size) => size_in(min_size).ok_or(StartError::BadWindow)?,
@@ -75,6 +90,7 @@ fn window_in(manifest: &duffos_exe::Manifest<'_>) -> Result<Option<WindowSpec>, 
     Ok(Some(WindowSpec {
         size,
         min_size: (min_size.0.min(size.0), min_size.1.min(size.1)),
+        desktop: false,
     }))
 }
 

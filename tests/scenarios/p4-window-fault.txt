@@ -7,9 +7,9 @@
 # The test feature "crash-test" adds the commands that make the Command
 # Prompt do both: a program like any other, it has no way to do more harm
 # than this.
-option features test-mirror,crash-test
+option features test-mirror,crash-test,start-windows
 wait-serial "shell? /> " 120
-wait-log "explorer| /Home: 2 items" 20
+wait-log "explorer| /Home: 3 items" 20
 wait-log "Started desktop (" 20
 
 # Another window, so that there is something that could be lost.
@@ -53,7 +53,7 @@ wait-serial "shell? /> " 20
 
 # A program that gives up by itself: the desktop says so too.
 line "crash program panic"
-wait-log "[  OK  ] Stopped Command Prompt (program 10; it ended with code 101; " 20
+wait-log "[  OK  ] Stopped Command Prompt (program 11; it ended with code 101; " 20
 wait-serial "desktop| notice: Command Prompt closed itself, because it could not go on." 10
 wait-serial "desktop| window 4 closed" 10
 sleep 400

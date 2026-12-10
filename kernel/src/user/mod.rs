@@ -562,7 +562,7 @@ impl StartError {
             | StartError::NotAProgram(_)
             | StartError::BadWindow => Error::NotAProgram,
             StartError::Window(WindowError::NoMemory) => Error::NoMemory,
-            StartError::Window(WindowError::ShuttingDown) => Error::NotAllowed,
+            StartError::Window(WindowError::ShuttingDown | WindowError::NotTheDesktop) => Error::NotAllowed,
             StartError::Window(_) => Error::TooManyWindows,
             StartError::Memory(_) => Error::NoMemory,
             StartError::Task(_) | StartError::TooManyPrograms => Error::TooManyPrograms,
@@ -764,6 +764,11 @@ fn start_image(file: &[u8], path: &str, arguments: &[u8], folder: &str, options:
     // A program with a window gets it before it runs, so that what the user
     // does to the window in the meantime waits for the program.
     let window = match loaded.window {
+        // The background of the screen, for the one program of the system
+        // that draws the icons of the desktop.
+        Some(spec) if spec.desktop => {
+            Some(apps::open_backdrop(apps::Identity::new(path, &loaded.about)).map_err(StartError::Window)?)
+        }
         Some(spec) => Some(
             apps::open_window(apps::Identity::new(path, &loaded.about), spec.size, spec.min_size, options.place)
                 .map_err(StartError::Window)?,

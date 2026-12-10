@@ -4,7 +4,7 @@
 # has, at once, and started from the Menu. A key that names something
 # else, or one of the system's own programs, changes nothing. Part 1 of 2:
 # the second part starts the system again from the same disk.
-option features test-mirror
+option features test-mirror,start-windows
 wait-serial "shell? /> " 120
 wait-log "Started desktop (" 20
 expect-serial "Started program manager (Notepad, File Explorer, Command Prompt, Settings, Task Manager; up to 12 windows)"

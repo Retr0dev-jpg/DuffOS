@@ -1,6 +1,6 @@
 # Milestone 6: on a machine whose firmware has not handed power management
 # over, the kernel asks for it before it uses the ACPI registers.
-option features test-mirror,crash-test
+option features test-mirror,crash-test,start-windows
 wait-serial "shell? /> " 120
 line "crash acpi-off"
 wait-serial "shell| ACPI mode is off." 20

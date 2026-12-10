@@ -1,0 +1,93 @@
+# Phase 5: the second half of p5-desktop-places, on the disk that scenario
+# left: nine icons, three of them far out, and a screen of 800x600 chosen
+# for this start. The icons whose cells this desktop does not have stand in
+# the free cells nearest to them, and the registry still holds the places
+# they have on the larger screen. One of them is moved here, and keeps its
+# new place. Back at 1280x800, all the others stand as before.
+option features test-mirror
+option keep-image
+wait-serial "[  OK  ] Read the screen size chosen in Settings (800x600, from /System/Registry/system.txt)" 120
+wait-serial "[  OK  ] Started desktop (800x600, no window is open)" 120
+screen 800 600
+wait-serial "icons| the desktop is 800x556: 8 columns of 5 cells" 20
+wait-serial "icons| /Home/Desktop: 9 icons (Computer, Home, Documents, Notepad, Command Prompt, Settings, Recycle Bin, agenda.txt, Box)" 20
+wait-serial "icons| they stand at: Command Prompt 0.1, Computer 0.2, Documents 0.3, Home 0.4, Notepad 1.4, Recycle Bin 2.4, Settings 7.2, Box 7.3, agenda.txt 7.4" 10
+wait-log "desktop| focus desktop" 10
+sleep 400
+shot p5-places-800x600
+
+# The places of the larger screen are still kept.
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "Started command prompt (window 1)" 10
+wait-serial "shell? /> " 20
+line "reg apps/desktop"
+wait-serial "shell| apps/desktop/places/0.1 = Command Prompt.link" 10
+wait-log "shell| apps/desktop/places/0.5 = Notepad.link" 10
+wait-log "shell| apps/desktop/places/0.6 = Recycle Bin.link" 10
+wait-log "shell| apps/desktop/places/8.2 = Settings.link" 10
+wait-log "shell| apps/desktop/places/9.6 = agenda.txt" 10
+wait-log "shell| apps/desktop/places/12.7 = Box" 10
+key alt-f4
+wait-serial "Stopped command prompt (window 1)" 10
+wait-serial "desktop| focus desktop" 10
+
+# One of them moved here: it keeps the new place, the others theirs.
+mouse-to 64 324
+mouse-down
+wait-serial "desktop| icon Box selected" 10
+mouse-to 352 324
+wait-serial "icons| dragging Box" 10
+mouse-up
+wait-serial "icons| moved Box to 4.3" 10
+wait-serial "icons| they stand at: Command Prompt 0.1, Computer 0.2, Documents 0.3, Home 0.4, Notepad 1.4, Recycle Bin 2.4, Box 4.3, Settings 7.2, agenda.txt 7.4" 10
+# The arrow keys go from icon to icon on this desktop as on any.
+key right
+wait-serial "desktop| icon Recycle Bin selected" 10
+key right
+wait-serial "desktop| icon Notepad selected" 10
+key right
+wait-serial "desktop| icon Home selected" 10
+key up
+wait-serial "desktop| icon Documents selected" 10
+sleep 300
+shot p5-places-800x600-moved
+
+# Back at 1280x800.
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "Started command prompt (window 2)" 10
+wait-serial "shell? /> " 20
+line "reg apps/desktop/places"
+wait-serial "shell| apps/desktop/places/4.3 = Box" 10
+wait-log "shell| apps/desktop/places/9.6 = agenda.txt" 10
+line "reg set system/display/screen size = 1280x800"
+wait-serial "[  OK  ] Changed registry (system/display/screen size = 1280x800; saved to /System/Registry/system.txt)" 10
+line "reboot"
+wait-serial "[  OK  ] Unmounted / (volume marked clean)" 60
+wait-serial "[  OK  ] Read the screen size chosen in Settings (1280x800, from /System/Registry/system.txt)" 120
+wait-serial "[  OK  ] Started desktop (1280x800, no window is open)" 120
+screen 1280 800
+wait-serial "icons| the desktop is 1280x756: 13 columns of 8 cells" 20
+wait-serial "icons| they stand at: Command Prompt 0.1, Computer 0.2, Documents 0.3, Home 0.4, Notepad 0.5, Recycle Bin 0.6, Box 4.3, Settings 8.2, agenda.txt 9.6" 20
+wait-log "desktop| focus desktop" 10
+sleep 400
+shot p5-places-back
+
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key up
+key ret
+wait-serial "desktop| menu chose Shut down" 10
+wait-exit 60
+reject-serial "kernel panic"
+host-file "/System/Registry/apps/desktop.txt" "places/4.3 = Box"
+host-file "/System/Registry/apps/desktop.txt" "places/8.2 = Settings.link"

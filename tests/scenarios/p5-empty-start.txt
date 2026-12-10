@@ -1,0 +1,102 @@
+# Phase 5: the start. A system for a user comes up with the desktop, its
+# icons and the taskbar, and with no window: this scenario runs without the
+# feature `start-windows`, like every scenario written from this phase on.
+#
+# The one program that runs is the Desktop, which draws the icons on the
+# background and has no window. With no window open the keyboard is the
+# desktop's: a letter goes to the next icon whose name begins with it, the
+# space bar takes the marked icon out, and nothing that is typed is a
+# command. The system is restarted from the Menu with no other program
+# running. Then the Command Prompt is opened from the Menu by keys and takes
+# a command, an icon opens a program by double click, and the system is shut
+# down from the Menu with both running.
+option features test-mirror
+wait-serial "[  OK  ] Started desktop (1280x800, no window is open)" 120
+expect-serial "[ INFO ] No program is opened at the start; the Menu and the icons of the desktop open them"
+expect-serial "[  OK  ] Started window manager (no window is open; 1280x756 pixels for windows)"
+expect-serial "[  OK  ] Started taskbar (list of programs, no button for a window yet, one button for all windows of a program, clock)"
+expect-serial "/System/Apps/desktop.app, a program of the system;"
+expect-serial "[  OK  ] Started desktop icons (window 0)"
+wait-serial "icons| /Home/Desktop: 7 icons (Computer, Home, Documents, Notepad, Command Prompt, Settings, Recycle Bin)" 20
+wait-log "desktop| focus desktop" 10
+sleep 300
+shot p5-empty-start
+
+# Nobody takes what is typed as a command: the letters go from icon to
+# icon, and the two blanks take the icon they find marked out again. Enter
+# would open the icon that is chosen at the end, and is not pressed.
+type "echo nobody listens"
+wait-serial "desktop| icon Computer selected" 10
+wait-serial "desktop| icon Home selected" 10
+wait-serial "desktop| icons selected: nothing, the mark on Home" 10
+wait-serial "desktop| icon Notepad selected" 10
+wait-serial "desktop| icon Documents selected" 10
+wait-serial "desktop| icons selected: nothing, the mark on Documents" 10
+wait-serial "desktop| icon Settings selected" 10
+wait-serial "desktop| icon Notepad selected" 10
+wait-serial "desktop| icon Settings selected" 10
+key esc
+wait-serial "desktop| no icon selected" 10
+sleep 300
+
+# A restart with no program of the user running.
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+sleep 300
+shot p5-empty-start-menu
+key up
+key up
+key ret
+wait-serial "desktop| menu chose Restart" 10
+wait-serial "[  OK  ] Stopped desktop icons (window 0)" 30
+wait-serial "[  OK  ] Stopped program manager (1 program was started since boot)" 30
+wait-serial "[  OK  ] Stopped window manager (0 windows were opened since boot)" 30
+wait-serial "[  OK  ] Unmounted / (volume marked clean)" 30
+wait-serial "[  OK  ] Started desktop (1280x800, no window is open)" 120
+wait-serial "icons| /Home/Desktop: 7 icons" 20
+screen 1280 800
+
+# The Command Prompt from the Menu, by keys.
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "desktop| menu chose Command Prompt" 10
+wait-serial "Started command prompt (window 1)" 10
+wait-serial "shell? /> " 20
+wait-log "desktop| focus 1" 10
+line "echo hello from the menu"
+wait-serial "shell| hello from the menu" 20
+wait-serial "shell? /> " 20
+
+# A program from its icon.
+mouse-to 1216 324
+mouse-double-click
+wait-serial "desktop| icon Notepad opened" 10
+wait-serial "Started notepad (window 2)" 10
+wait-serial "icons| started /System/Apps/notepad.app" 10
+wait-log "desktop| focus 2" 10
+wait-log "desktop| taskbar: Command Prompt | Notepad" 10
+sleep 400
+shot p5-empty-start-opened
+
+# Shut down with two programs running.
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key up
+key ret
+wait-serial "desktop| menu chose Shut down" 10
+wait-log "Stopped notepad (window 2)" 30
+wait-log "Stopped command prompt (window 1)" 30
+wait-log "Stopped desktop icons (window 0)" 30
+wait-log "[  OK  ] Stopped program manager (3 programs were started since boot)" 30
+wait-exit 60
+expect-serial "[  OK  ] Unmounted / (volume marked clean)"
+expect-serial "Powering off: entering ACPI sleep state S5"
+reject-serial "Started file explorer"
+reject-serial "start-windows"
+reject-serial "nobody listens"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

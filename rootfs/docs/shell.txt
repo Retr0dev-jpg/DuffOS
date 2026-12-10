@@ -90,3 +90,9 @@ Mouse:
   double-click         select what stands between two blanks: a word, a path
   right button         a menu with Copy, Paste and Select all
   wheel                scroll the window
+
+  A file or a folder that is dragged out of the File Explorer, or off
+  the desktop, and let go on the window is written at the prompt by its
+  path, in quotes if the path holds a blank; several are written one
+  after the other. Type "cat " first, let a file go, press Enter: the
+  file is shown.

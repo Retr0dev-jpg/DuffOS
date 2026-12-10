@@ -15,3 +15,5 @@ duffos-registry = { path = "../crates/registry" }
 duffos-gfx = { path = "../crates/gfx" }
 # Makes the package of a program that goes on the volume as one.
 duffos-pack = { path = "../crates/pack", features = ["std"] }
+# The icons of a new desktop, which go on the volume as files.
+duffos-desk = { path = "../crates/desk" }

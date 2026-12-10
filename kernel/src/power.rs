@@ -25,7 +25,7 @@ use crate::gui::{console, desktop};
 use crate::klog::{log_fail, log_info, log_ok, log_warn};
 use crate::task::{self, TaskId};
 use crate::time::{self, Deadline};
-use crate::{apps, fs, input, registry, settings, user};
+use crate::{apps, fs, input, registry, user};
 
 /// How long the desktop may take to end.
 const DESKTOP_STOP_TIMEOUT_MS: u64 = 3_000;
@@ -218,9 +218,6 @@ fn stop_programs(desktop_task: Option<TaskId>) {
         desktop::request_stop();
         if task::join(desktop_task, DESKTOP_STOP_TIMEOUT_MS) {
             let opened = desktop::windows_opened();
-            if settings::get().desktop_icons {
-                log_ok!("Stopped desktop icons");
-            }
             log_ok!("Stopped taskbar");
             log_ok!(
                 "Stopped window manager ({opened} {} opened since boot)",

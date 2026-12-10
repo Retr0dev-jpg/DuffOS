@@ -2,7 +2,7 @@
 # the caret and select; the menu of the right button and the Edit menu;
 # the line numbers; a smaller window with scroll bars and the wheel; a file
 # that is too large, one that holds no text, and a long one.
-option features test-mirror
+option features test-mirror,start-windows
 wait-serial "shell? /> " 120
 sleep 300
 line "notepad /Home/Documents/Welcome.txt"

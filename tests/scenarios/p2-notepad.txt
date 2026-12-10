@@ -2,7 +2,7 @@
 # Prompt, changed, searched, saved under another name; closing the window,
 # opening another file and shutting down all ask about changes that are not
 # saved, and the shutdown that is called off leaves everything running.
-option features test-mirror
+option features test-mirror,start-windows
 wait-serial "shell? /> " 120
 sleep 300
 # Open a file from the command prompt.

@@ -2,7 +2,7 @@
 # ended, the log says what it did, and the system goes on. One mode of
 # faults.app after the other; after each the prompt answers, and at the end
 # so do the Task Manager and the Menu.
-option features test-mirror
+option features test-mirror,start-windows
 wait-serial "shell? /> " 120
 line "cd samples"
 wait-serial "shell? /samples> " 20
@@ -12,8 +12,8 @@ line "faults.app read-kernel"
 wait-serial "shell| faults: this program reads memory of the kernel." 30
 wait-serial "shell| faults.app: the system ended it: it tried to read from 0xffff800000000000, which is memory of the kernel (page fault at instruction 0x4000004" 20
 wait-serial "shell? /samples> " 20
-wait-log "[ WARN ] Ended Faults (program 9) — it tried to read from 0xffff800000000000, which is memory of the kernel (page fault at instruction 0x4000004" 20
-wait-log "[  OK  ] Stopped Faults (program 9; the system ended it; " 20
+wait-log "[ WARN ] Ended Faults (program 10) — it tried to read from 0xffff800000000000, which is memory of the kernel (page fault at instruction 0x4000004" 20
+wait-log "[  OK  ] Stopped Faults (program 10; the system ended it; " 20
 line "faults.app write-kernel"
 wait-serial "shell| faults.app: the system ended it: it tried to write to 0xffff800000000000, which is memory of the kernel (page fault at instruction 0x4000004" 30
 wait-serial "shell? /samples> " 20
@@ -104,21 +104,22 @@ sleep 1500
 key ctrl-c
 wait-serial "shell| ^C" 20
 wait-serial "shell? /samples> " 20
-wait-log "[  OK  ] Stopped Faults (program 24; it was ended from outside; " 20
+wait-log "[  OK  ] Stopped Faults (program 25; it was ended from outside; " 20
 # ... and by the Task Manager, which lists it between the programs with a
-# window and the tasks of the system.
+# window, the Desktop behind them, and the tasks of the system.
 line "faults.app loop"
 wait-serial "shell| faults: from here on I never end and never call the system." 30
 key ctrl-shift-esc
-wait-serial "taskmgr| programs: Home - File Explorer (window 1), Command Prompt (window 2), Task Manager (window 3), Faults (no window); system: kernel, idle, desktop; on Home - File Explorer (window 1); keyboard on List" 20
+wait-serial "taskmgr| programs: Home - File Explorer (window 1), Command Prompt (window 2), Task Manager (window 3), Desktop (no window), Faults (no window); system: kernel, idle, desktop; on Home - File Explorer (window 1); keyboard on List" 20
+key down
 key down
 key down
 key down
 wait-serial "; on Faults (no window); keyboard on List" 10
 key delete
-wait-serial "[ INFO ] Ending Faults (program 25) at the request of the user" 20
+wait-serial "[ INFO ] Ending Faults (program 26) at the request of the user" 20
 wait-serial "shell| faults.app: was ended from outside" 20
-wait-serial "taskmgr| programs: Home - File Explorer (window 1), Command Prompt (window 2), Task Manager (window 3); system: kernel, idle, desktop; on " 20
+wait-serial "taskmgr| programs: Home - File Explorer (window 1), Command Prompt (window 2), Task Manager (window 3), Desktop (no window); system: kernel, idle, desktop; on " 20
 sleep 300
 shot p4-faults
 
@@ -138,7 +139,7 @@ reject-serial "I RAN"
 reject-serial "NEVER FILLED"
 reject-serial "THE SYSTEM GAVE"
 line "shutdown"
-wait-serial "[  OK  ] Stopped user space (20 programs were started since boot, 0 still ran and were ended)" 30
+wait-serial "[  OK  ] Stopped user space (21 programs were started since boot, 0 still ran and were ended)" 30
 wait-exit 60
 reject-serial "kernel panic"
 reject-serial "[FAILED]"

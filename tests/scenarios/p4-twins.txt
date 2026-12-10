@@ -2,12 +2,12 @@
 # different numbers at the same address, and a program starts another one,
 # reads what it writes and waits for its end. Fifty starts of a program
 # leave no frame of memory behind.
-option features test-mirror,crash-test
+option features test-mirror,crash-test,start-windows
 wait-serial "shell? /> " 120
 
 line "/samples/hello.app --twins"
-wait-serial "shell| First copy (program 9): I keep 1111 at 0x4000004" 30
-wait-serial "shell| Second copy (program 10): I keep 2222 at 0x4000004" 30
+wait-serial "shell| First copy (program 10): I keep 1111 at 0x4000004" 30
+wait-serial "shell| Second copy (program 11): I keep 2222 at 0x4000004" 30
 wait-serial "shell| First copy: I find 1111 here as before, and now write 3333." 20
 wait-serial "shell| Second copy: after a while I find 2222 there." 20
 wait-serial "shell| First copy: the second one is over, and I find 3333 here." 20
@@ -19,9 +19,9 @@ reject-serial "SHARED MEMORY"
 reject-serial "hello.app: ended with code"
 # Both were there at once: the second one started before the first ended,
 # and ended before it.
-expect-serial "[  OK  ] Started Hello (program 10, /samples/hello.app; "
+expect-serial "[  OK  ] Started Hello (program 11, /samples/hello.app; "
+wait-log "[  OK  ] Stopped Hello (program 11; it ended with code 0; " 20
 wait-log "[  OK  ] Stopped Hello (program 10; it ended with code 0; " 20
-wait-log "[  OK  ] Stopped Hello (program 9; it ended with code 0; " 20
 
 # A program that is started and ended fifty times, after one run that
 # warms the system up: every frame comes back, and the kernel's heap is
@@ -38,7 +38,7 @@ wait-serial "shell? /> " 20
 
 shot p4-twins
 line "shutdown"
-wait-serial "[  OK  ] Stopped user space (106 programs were started since boot, 0 still ran and were ended)" 30
+wait-serial "[  OK  ] Stopped user space (107 programs were started since boot, 0 still ran and were ended)" 30
 wait-exit 60
 reject-serial "kernel panic"
 reject-serial "[FAILED]"

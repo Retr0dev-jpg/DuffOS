@@ -16,6 +16,7 @@ use alloc::vec::Vec;
 use core::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering};
 
 pub use duffos_gfx::window::{Cursor, MouseButton, WindowEvent};
+use duffos_kcore::drag::Effect;
 
 use super::canvas::{Canvas, Rect};
 use super::desktop;
@@ -151,6 +152,21 @@ const CLOSE_PROMPTING: u8 = 2;
 /// The user decided to keep the window open.
 const CLOSE_DECLINED: u8 = 3;
 
+/// Whether an event is one of those that a full queue does not lose, and
+/// that are not given up for another one there.
+fn never_lost(event: &WindowEvent) -> bool {
+    matches!(
+        event,
+        WindowEvent::Close
+            | WindowEvent::CloseRequest
+            | WindowEvent::Resized
+            | WindowEvent::Menu(_)
+            | WindowEvent::DragLeave
+            | WindowEvent::Drop { .. }
+            | WindowEvent::DragEnd { .. }
+    )
+}
+
 /// What a wait for an event came to; see [`Window::next_event_unless`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Waited {
@@ -172,8 +188,17 @@ pub enum CloseAnswer {
     Declined,
 }
 
+/// What a window can say letting go over it would do, in the order of the
+/// numbers they are kept as. The first is what a window says that has said
+/// nothing.
+const EFFECTS: [Effect; 4] = [Effect::Nothing, Effect::Move, Effect::Copy, Effect::Use];
+
 /// Gives every window a number of its own, counted from 1.
 static NEXT_ID: AtomicU32 = AtomicU32::new(1);
+/// The number of the background of the screen where it is the window of a
+/// program ([`Window::new_backdrop`]). There is one at a time, and the
+/// windows of the other programs are counted without it.
+pub const BACKDROP_ID: u32 = 0;
 
 /// A window. Shared between the program that owns it and the desktop.
 pub struct Window {
@@ -192,6 +217,9 @@ pub struct Window {
     unsaved: AtomicBool,
     close: AtomicU8,
     cursor: AtomicU8,
+    /// What the program says letting go would do with what is carried over
+    /// the window: the place of an [`Effect`] in [`EFFECTS`].
+    drop_answer: AtomicU8,
     /// Test builds: how quickly the program shows what it draws.
     #[cfg(feature = "test-mirror")]
     timing: super::timing::WindowTiming,
@@ -204,6 +232,25 @@ impl Window {
     pub fn new(
         title: &str,
         icon: Icon,
+        size: (usize, usize),
+        min_size: (usize, usize),
+        background: u32,
+    ) -> Option<Arc<Self>> {
+        // The number is taken only when the window is made.
+        Self::make(|| NEXT_ID.fetch_add(1, Ordering::Relaxed), title, icon, size, min_size, background)
+    }
+
+    /// Creates the window that is the background of the screen: `size` is
+    /// the part of the screen that windows can use. It has the number
+    /// [`BACKDROP_ID`] and never another size than this.
+    pub fn new_backdrop(title: &str, icon: Icon, size: (usize, usize), background: u32) -> Option<Arc<Self>> {
+        Self::make(|| BACKDROP_ID, title, icon, size, size, background)
+    }
+
+    fn make(
+        id: impl FnOnce() -> u32,
+        title: &str,
+        icon: Icon,
         (width, height): (usize, usize),
         min_size: (usize, usize),
         background: u32,
@@ -212,7 +259,7 @@ impl Window {
         pixels.try_reserve_exact(width.checked_mul(height)?).ok()?;
         pixels.resize(width * height, background);
         Some(Arc::new(Self {
-            id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
+            id: id(),
             icon,
             background,
             min_size,
@@ -240,6 +287,7 @@ impl Window {
             unsaved: AtomicBool::new(false),
             close: AtomicU8::new(CLOSE_IDLE),
             cursor: AtomicU8::new(0),
+            drop_answer: AtomicU8::new(0),
             #[cfg(feature = "test-mirror")]
             timing: super::timing::WindowTiming::new(),
         }))
@@ -319,6 +367,27 @@ impl Window {
         Cursor::from_number(self.cursor.load(Ordering::Acquire))
     }
 
+    /// The program says what letting go would do with what is carried over
+    /// the window. The desktop asks for the answer of the window under the
+    /// pointer; it is told that there is a new one.
+    pub fn set_drop_answer(&self, effect: Effect) {
+        let value = EFFECTS.iter().position(|other| *other == effect).unwrap_or(0) as u8;
+        if self.drop_answer.swap(value, Ordering::AcqRel) != value {
+            desktop::carried_answered();
+        }
+    }
+
+    /// What the program last said letting go over the window would do.
+    pub(super) fn drop_answer(&self) -> Effect {
+        EFFECTS.get(self.drop_answer.load(Ordering::Acquire) as usize).copied().unwrap_or_default()
+    }
+
+    /// The pointer has come over the window with something carried: until
+    /// the program says otherwise, the window takes nothing.
+    pub(super) fn forget_drop_answer(&self) {
+        self.drop_answer.store(0, Ordering::Release);
+    }
+
     /// Gives the desktop access to the pixels.
     pub(super) fn with_surface<R>(&self, f: impl FnOnce(&mut Surface) -> R) -> R {
         f(&mut self.surface.lock())
@@ -364,6 +433,16 @@ impl Window {
             x,
             y,
             items,
+        });
+    }
+
+    /// Asks the desktop for another size of the client area. The desktop
+    /// gives what the screen has room for; the program hears of it as
+    /// [`WindowEvent::Resized`].
+    pub fn ask_size(&self, width: usize, height: usize) {
+        desktop::post(desktop::Command::Resize {
+            window: self.id,
+            size: (width, height),
         });
     }
 
@@ -422,28 +501,29 @@ impl Window {
                         return;
                     }
                 }
+                // The same goes for where something is carried over the
+                // window.
+                WindowEvent::DragOver { .. } => {
+                    if let Some(last @ WindowEvent::DragOver { .. }) = inbox.events.back_mut() {
+                        *last = event;
+                        return;
+                    }
+                }
                 WindowEvent::Resized if inbox.events.contains(&WindowEvent::Resized) => return,
                 _ => {}
             }
             if inbox.events.len() >= MAX_EVENTS {
                 // The program is not keeping up, and what it was sent is
                 // lost. A few things it must not miss, though: the requests
-                // to end, a new size, and Ctrl+C, which is the way to stop
+                // to end, a new size, how a drag went on that it was told
+                // the beginning of, and Ctrl+C, which is the way to stop
                 // whatever keeps it busy. Those take the place of the newest
                 // event that can be done without.
                 let urgent = match &event {
-                    WindowEvent::Close | WindowEvent::CloseRequest | WindowEvent::Resized | WindowEvent::Menu(_) => {
-                        true
-                    }
                     WindowEvent::Key(key) => key.is_ctrl('c'),
-                    _ => false,
+                    other => never_lost(other),
                 };
-                let replaced = inbox.events.iter().rposition(|queued| {
-                    !matches!(
-                        queued,
-                        WindowEvent::Close | WindowEvent::CloseRequest | WindowEvent::Resized | WindowEvent::Menu(_)
-                    )
-                });
+                let replaced = inbox.events.iter().rposition(|queued| !never_lost(queued));
                 match replaced {
                     Some(index) if urgent => {
                         inbox.events.remove(index);

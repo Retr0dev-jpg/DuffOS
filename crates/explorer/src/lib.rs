@@ -1,8 +1,11 @@
 //! The DuffOS file explorer: what it shows and what it does with files.
 //!
 //! * [`Explorer`] holds the folder that is shown: its entries in the order
-//!   the user asked for, the ones that match the search, which one is
-//!   selected, how far the list is scrolled, and the way back.
+//!   the user asked for, the ones that match the search, which of them are
+//!   chosen, how far the list is scrolled, and the way back.
+//! * [`selection`] is what "chosen" means, for a list and for a grid of
+//!   icons alike: a set of things, a mark that the keys move, and the
+//!   thing a Shift starts from.
 //! * [`words`] says sizes and dates the way people do.
 //! * [`names`] finds names for new things and checks the ones that are typed.
 //! * [`ops`] copies, moves and removes files and whole folders.
@@ -15,9 +18,14 @@
 
 extern crate alloc;
 
+pub mod drop;
 pub mod names;
 pub mod ops;
+pub mod selection;
+pub mod several;
 pub mod words;
+
+pub use selection::Selection;
 
 #[cfg(test)]
 mod tests;
@@ -78,10 +86,15 @@ pub enum Place {
     Documents,
     Pictures,
     Computer,
+    /// What was deleted and can still be brought back.
+    Bin,
 }
 
 impl Place {
-    pub const ALL: [Place; 4] = [Place::Home, Place::Documents, Place::Pictures, Place::Computer];
+    /// In the order in which they are listed. The bin came later than the
+    /// others, and stands behind them. The folder of the desktop is not
+    /// among them: it lies in Home, one click further.
+    pub const ALL: [Place; 5] = [Place::Home, Place::Documents, Place::Pictures, Place::Computer, Place::Bin];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -89,6 +102,7 @@ impl Place {
             Place::Documents => "Documents",
             Place::Pictures => "Pictures",
             Place::Computer => "Computer",
+            Place::Bin => "Recycle Bin",
         }
     }
 
@@ -99,6 +113,9 @@ impl Place {
             Place::Documents => "/Home/Documents",
             Place::Pictures => "/Home/Pictures",
             Place::Computer => path::ROOT,
+            // `duffos_desk::bin::FOLDER`, which a test there holds
+            // against this.
+            Place::Bin => "/System/Recycle",
         }
     }
 
@@ -111,6 +128,10 @@ impl Place {
 /// What a folder is called in a title: its name, or the name of the place
 /// it is.
 pub fn title_of(folder: &str) -> &str {
+    // The folder of the bin is called something else than the bin.
+    if Place::of(folder) == Some(Place::Bin) {
+        return Place::Bin.label();
+    }
     match path::file_name(folder) {
         Some(name) => name,
         None => Place::Computer.label(),
@@ -152,6 +173,31 @@ fn by_name(a: &str, b: &str) -> Ordering {
     folded(a).cmp(&folded(b)).then_with(|| a.cmp(b))
 }
 
+/// What an entry is called. The name of an entry is the name of a file in
+/// the folder that is shown; a list of things that lie in folders of their
+/// own (the Recycle Bin: `7/letter.txt`) names each by the way to it from
+/// that folder, and the last part of the way is what the thing is called.
+pub fn label_of(name: &str) -> &str {
+    name.rsplit(path::SEPARATOR).next().unwrap_or(name)
+}
+
+/// Compares two entries by what they are called; two of one name by the
+/// whole of their names.
+fn by_label(a: &str, b: &str) -> Ordering {
+    by_name(label_of(a), label_of(b)).then_with(|| a.cmp(b))
+}
+
+/// What stays chosen when the list is worked out again.
+enum Keep<'a> {
+    /// Nothing.
+    Nothing,
+    /// The entry with this name, alone, if the list shows it.
+    Name(&'a str),
+    /// Everything that is chosen and still shown, by its name; the mark
+    /// likewise.
+    Chosen,
+}
+
 /// The state of a file explorer window.
 pub struct Explorer {
     folder: String,
@@ -165,7 +211,9 @@ pub struct Explorer {
     sorting: Sorting,
     /// What the kinds of the entries are called.
     kinds: Namer,
-    selected: Option<usize>,
+    /// Which of the entries the list shows are chosen, and where the mark
+    /// is.
+    selection: Selection,
     /// The first entry that is in view.
     top: usize,
     /// Number of entries that fit into the view.
@@ -188,13 +236,13 @@ impl Explorer {
                 ascending: true,
             },
             kinds: Box::new(plain_kind),
-            selected: None,
+            selection: Selection::new(),
             top: 0,
             rows: rows.max(1),
             back: Vec::new(),
         };
         explorer.load(files);
-        explorer.arrange(None);
+        explorer.arrange(Keep::Nothing);
         explorer
     }
 
@@ -223,17 +271,53 @@ impl Explorer {
         self.error
     }
 
+    /// What is chosen, by the numbers the entries have in the list.
+    pub fn selection(&self) -> &Selection {
+        &self.selection
+    }
+
+    /// The numbers of the chosen entries, the first one first.
+    pub fn chosen(&self) -> &[usize] {
+        self.selection.chosen()
+    }
+
+    pub fn is_chosen(&self, index: usize) -> bool {
+        self.selection.is_chosen(index)
+    }
+
+    /// The entry the keys move from.
+    pub fn mark(&self) -> Option<usize> {
+        self.selection.mark()
+    }
+
+    /// The chosen entries, in the order of the list.
+    pub fn chosen_entries(&self) -> Vec<&Metadata> {
+        self.selection.chosen().iter().filter_map(|&index| self.shown.get(index)).collect()
+    }
+
+    /// The absolute paths of the chosen entries, in the order of the list.
+    pub fn chosen_paths(&self) -> Vec<String> {
+        self.chosen_entries().into_iter().map(|entry| path::join(&self.folder, &entry.name)).collect()
+    }
+
+    /// The chosen entry, if exactly one is chosen.
     pub fn selected(&self) -> Option<usize> {
-        self.selected
+        self.selection.single()
     }
 
     pub fn selected_entry(&self) -> Option<&Metadata> {
-        self.shown.get(self.selected?)
+        self.shown.get(self.selected()?)
     }
 
-    /// The absolute path of the selected entry.
+    /// The absolute path of the one chosen entry.
     pub fn selected_path(&self) -> Option<String> {
         self.selected_entry().map(|entry| path::join(&self.folder, &entry.name))
+    }
+
+    /// Says what is chosen, for the log of a test: see
+    /// [`Selection::describe`].
+    pub fn told_selection(&self) -> String {
+        self.selection.describe(|index| self.shown.get(index).map_or("?", |entry| entry.name.as_str()))
     }
 
     pub fn top(&self) -> usize {
@@ -284,21 +368,23 @@ impl Explorer {
             Column::Size => a.size.cmp(&b.size),
             Column::Modified => a.modified.cmp(&b.modified),
         }
-        .then_with(|| by_name(&a.name, &b.name));
+        .then_with(|| by_label(&a.name, &b.name));
         let order = if self.sorting.ascending { order } else { order.reverse() };
         // Folders first, whichever way the rest goes.
         b.is_dir.cmp(&a.is_dir).then(order)
     }
 
-    /// Puts `all` in order and works out what the list shows. The entry
-    /// called `keep` stays selected, if it is still shown.
-    fn arrange(&mut self, keep: Option<&str>) {
+    /// Puts `all` in order and works out what the list shows. `keep` says
+    /// what is chosen afterwards.
+    fn arrange(&mut self, keep: Keep<'_>) {
+        // What the list showed, for the names of what was chosen in it.
+        let before = core::mem::take(&mut self.shown);
         let mut all = core::mem::take(&mut self.all);
         if self.sorting.column == Column::Kind {
             // Each kind is asked for once, not at every comparison.
             let mut named: Vec<(String, Metadata)> = all.into_iter().map(|entry| ((self.kinds)(&entry), entry)).collect();
             named.sort_by(|(kind_a, a), (kind_b, b)| {
-                let order = by_name(kind_a, kind_b).then_with(|| by_name(&a.name, &b.name));
+                let order = by_name(kind_a, kind_b).then_with(|| by_label(&a.name, &b.name));
                 let order = if self.sorting.ascending { order } else { order.reverse() };
                 b.is_dir.cmp(&a.is_dir).then(order)
             });
@@ -313,13 +399,27 @@ impl Explorer {
             .iter()
             .filter(|entry| {
                 wanted.is_empty()
-                    || entry.name.chars().flat_map(char::to_lowercase).collect::<String>().contains(&wanted)
+                    || label_of(&entry.name).chars().flat_map(char::to_lowercase).collect::<String>().contains(&wanted)
             })
             .cloned()
             .collect();
-        self.selected = keep.and_then(|name| self.shown.iter().position(|entry| entry.name.eq_ignore_ascii_case(name)));
+        let shown = &self.shown;
+        let position = |name: &str| shown.iter().position(|entry| entry.name.eq_ignore_ascii_case(name));
+        self.selection = match keep {
+            Keep::Nothing => Selection::new(),
+            Keep::Name(name) => {
+                let mut selection = Selection::new();
+                if let Some(index) = position(name) {
+                    selection.only(index);
+                }
+                selection
+            }
+            Keep::Chosen => self
+                .selection
+                .carried(|index| before.get(index).and_then(|entry| position(&entry.name))),
+        };
         self.clamp_view();
-        self.show_selected();
+        self.show_mark();
     }
 
     /// Reads the folder. If it is gone, the nearest folder above it that is
@@ -346,9 +446,8 @@ impl Explorer {
     }
 
     /// Reads the folder again, because something on the disk may have
-    /// changed. What is selected stays selected if it is still there.
+    /// changed. What is chosen stays chosen if it is still there.
     pub fn refresh(&mut self, files: &mut dyn Files) {
-        let keep = self.selected_entry().map(|entry| entry.name.clone());
         let folder = self.folder.clone();
         self.load(files);
         if self.folder != folder {
@@ -356,7 +455,7 @@ impl Explorer {
             self.back.retain(|other| !inside(other, &folder));
             self.top = 0;
         }
-        self.arrange(keep.as_deref());
+        self.arrange(Keep::Chosen);
     }
 
     // --- Going places -------------------------------------------------------
@@ -366,7 +465,7 @@ impl Explorer {
         self.search.clear();
         self.top = 0;
         self.load(files);
-        self.arrange(select);
+        self.arrange(select.map_or(Keep::Nothing, Keep::Name));
     }
 
     /// Shows another folder; the one that was shown can be gone back to.
@@ -410,15 +509,15 @@ impl Explorer {
     // --- Search and order ---------------------------------------------------
 
     /// Shows only the entries whose name contains `text`, without regard
-    /// to case. An empty text shows everything.
+    /// to case. An empty text shows everything. What is chosen and no
+    /// longer shown is not chosen any more.
     pub fn set_search(&mut self, text: &str) {
         if text == self.search {
             return;
         }
-        let keep = self.selected_entry().map(|entry| entry.name.clone());
         self.search = String::from(text);
         self.top = 0;
-        self.arrange(keep.as_deref());
+        self.arrange(Keep::Chosen);
     }
 
     /// Orders the list by a column. Asking for the column the list is
@@ -429,9 +528,8 @@ impl Explorer {
     }
 
     pub fn set_sorting(&mut self, sorting: Sorting) {
-        let keep = self.selected_entry().map(|entry| entry.name.clone());
         self.sorting = sorting;
-        self.arrange(keep.as_deref());
+        self.arrange(Keep::Chosen);
     }
 
     /// Tells the explorer what the kinds of its entries are called, for
@@ -445,8 +543,7 @@ impl Explorer {
     /// by them is put in order again.
     pub fn kinds_changed(&mut self) {
         if self.sorting.column == Column::Kind {
-            let keep = self.selected_entry().map(|entry| entry.name.clone());
-            self.arrange(keep.as_deref());
+            self.arrange(Keep::Chosen);
         }
     }
 
@@ -456,13 +553,13 @@ impl Explorer {
         self.top = self.top.min(self.shown.len().saturating_sub(self.rows));
     }
 
-    /// Scrolls so that the selected entry is in view.
-    fn show_selected(&mut self) {
-        if let Some(selected) = self.selected {
-            if selected < self.top {
-                self.top = selected;
-            } else if selected >= self.top + self.rows {
-                self.top = selected + 1 - self.rows;
+    /// Scrolls so that the marked entry is in view.
+    fn show_mark(&mut self) {
+        if let Some(mark) = self.selection.mark() {
+            if mark < self.top {
+                self.top = mark;
+            } else if mark >= self.top + self.rows {
+                self.top = mark + 1 - self.rows;
             }
         }
     }
@@ -473,13 +570,17 @@ impl Explorer {
         self.clamp_view();
     }
 
-    /// Selects an entry of the list, or nothing.
+    /// Chooses one entry of the list alone, or nothing: a click.
     pub fn select(&mut self, index: Option<usize>) {
-        self.selected = index.filter(|&index| index < self.shown.len());
-        self.show_selected();
+        match index.filter(|&index| index < self.shown.len()) {
+            Some(index) => self.selection.only(index),
+            None => self.selection.clear(),
+        }
+        self.show_mark();
     }
 
-    /// Selects the entry with this name. Returns whether there is one.
+    /// Chooses the entry with this name alone. Returns whether there is
+    /// one.
     pub fn select_name(&mut self, name: &str) -> bool {
         let found = self.shown.iter().position(|entry| entry.name.eq_ignore_ascii_case(name));
         if found.is_some() {
@@ -488,20 +589,81 @@ impl Explorer {
         found.is_some()
     }
 
-    /// Moves the selection up or down by `delta` entries. With nothing
-    /// selected, the first step goes to the first entry (down) or to the
-    /// last one (up).
-    pub fn move_selection(&mut self, delta: isize) {
-        if self.shown.is_empty() {
-            return;
+    /// Chooses the entries with these names, and no others: what was just
+    /// put into the folder. Returns how many of them the list shows.
+    pub fn select_names(&mut self, names: &[String]) -> usize {
+        let found: Vec<usize> = self
+            .shown
+            .iter()
+            .enumerate()
+            .filter(|(_, entry)| names.iter().any(|name| name.eq_ignore_ascii_case(&entry.name)))
+            .map(|(index, _)| index)
+            .collect();
+        self.selection.set(&found);
+        self.show_mark();
+        found.len()
+    }
+
+    /// Takes an entry in, or out if it is chosen, and leaves the others:
+    /// Ctrl and a click.
+    pub fn toggle(&mut self, index: usize) {
+        if index < self.shown.len() {
+            self.selection.toggle(index);
+            self.show_mark();
         }
-        let last = self.shown.len() - 1;
-        let index = match self.selected {
-            Some(selected) => selected.saturating_add_signed(delta).min(last),
-            None if delta < 0 => last,
-            None => 0,
-        };
-        self.select(Some(index));
+    }
+
+    /// Chooses everything from the entry that was chosen last to this one:
+    /// Shift and a click.
+    pub fn extend_to(&mut self, index: usize) {
+        if index < self.shown.len() {
+            self.selection.extend(index);
+            self.show_mark();
+        }
+    }
+
+    /// Moves the mark to an entry and leaves what is chosen.
+    pub fn mark_at(&mut self, index: usize) {
+        if index < self.shown.len() {
+            self.selection.mark_at(index);
+            self.show_mark();
+        }
+    }
+
+    /// Takes the marked entry in, or out: the space bar.
+    pub fn toggle_mark(&mut self) {
+        self.selection.toggle_mark();
+        self.show_mark();
+    }
+
+    /// Chooses everything the list shows: Ctrl+A.
+    pub fn select_all(&mut self) {
+        self.selection.all(self.shown.len());
+    }
+
+    /// Moves up or down by `delta` entries and chooses the entry that is
+    /// reached, alone: the arrow keys. With no mark, the first step goes
+    /// to the first entry (down) or to the last one (up).
+    pub fn move_selection(&mut self, delta: isize) {
+        if let Some(index) = self.selection.step(delta, self.shown.len()) {
+            self.select(Some(index));
+        }
+    }
+
+    /// Moves the mark up or down by `delta` entries and leaves what is
+    /// chosen: Ctrl and the arrow keys.
+    pub fn move_mark(&mut self, delta: isize) {
+        if let Some(index) = self.selection.step(delta, self.shown.len()) {
+            self.mark_at(index);
+        }
+    }
+
+    /// Moves up or down by `delta` entries and chooses everything from
+    /// where the Shift started to there: Shift and the arrow keys.
+    pub fn extend_selection(&mut self, delta: isize) {
+        if let Some(index) = self.selection.step(delta, self.shown.len()) {
+            self.extend_to(index);
+        }
     }
 
     /// Scrolls the list by a number of entries without moving the

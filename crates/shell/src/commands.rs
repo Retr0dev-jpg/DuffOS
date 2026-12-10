@@ -172,16 +172,6 @@ fn help(_: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Outcome
         };
         output.text(&format!("  {call:<20} {}\n", command.summary));
     }
-    output.text(
-        "\nA program is started by the path of its file, like \"/samples/hello.app\" (or\n\
-         \"hello.app\" in its folder); what follows the path is passed to the program.\n\
-         \"command > file\" writes the output to a file, \"command >> file\" appends it.\n\
-         \"reg set <key> = <value>\" stores a value in the registry and \"reg rm <key>\"\n\
-         removes one; a key is a path like \"system/desktop/colour\".\n\
-         Ctrl+C stops a running command or program.\n\
-         Page Up and Page Down scroll the window.\n\
-         Text marked with the mouse is copied with Ctrl+C and pasted with Ctrl+V.\n",
-    );
     Outcome::Continue
 }
 

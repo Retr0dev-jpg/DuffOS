@@ -1,0 +1,234 @@
+# Phase 5: the icons of the desktop are chosen and moved with the mouse.
+# A click chooses one icon alone; Ctrl and a click one more, or one less;
+# Shift and a click everything from the last one to this; a frame drawn on
+# the empty desktop what it touches. A double click opens, the right button
+# shows the menu of what is chosen. What is chosen is dragged to other
+# cells, onto a folder and onto a shortcut to a folder. A click on the
+# empty desktop takes the keyboard from a window.
+option features test-mirror
+wait-serial "Started desktop (1280x800, no window is open)" 120
+wait-serial "icons| /Home/Desktop: 7 icons (Computer, Home, Documents, Notepad, Command Prompt, Settings, Recycle Bin)" 20
+wait-log "desktop| focus desktop" 10
+sleep 300
+
+# A click: that icon alone.
+mouse-to 1216 148
+mouse-click
+wait-serial "desktop| icon Home selected" 10
+mouse-to 1216 324
+mouse-click
+wait-serial "desktop| icon Notepad selected" 10
+
+# Ctrl and a click: one more, and one less.
+key-down ctrl
+mouse-to 1216 60
+mouse-click
+wait-serial "desktop| icons selected: 2 things (Computer, Notepad), the mark on Computer" 10
+mouse-to 1216 500
+mouse-click
+wait-serial "desktop| icons selected: 3 things (Computer, Notepad, Settings), the mark on Settings" 10
+sleep 300
+shot p5-select-mouse-ctrl
+mouse-to 1216 324
+mouse-click
+wait-serial "desktop| icons selected: 2 things (Computer, Settings), the mark on Notepad" 10
+key-up ctrl
+
+# Shift and a click: everything from the last one to this.
+key-down shift
+mouse-to 1216 148
+mouse-click
+wait-serial "desktop| icons selected: 3 things (Home, Documents, Notepad), the mark on Home" 10
+mouse-to 1216 588
+mouse-click
+wait-serial "desktop| icons selected: 4 things (Notepad, Command Prompt, Settings, Recycle Bin), the mark on Recycle Bin" 10
+key-up shift
+
+# A click on one of them: it alone, once the button is let go.
+mouse-to 1216 412
+mouse-down
+sleep 200
+expect-serial "desktop| icons selected: 4 things (Notepad, Command Prompt, Settings, Recycle Bin), the mark on Recycle Bin"
+mouse-up
+wait-serial "desktop| icon Command Prompt selected" 10
+# A click on the empty desktop: none.
+mouse-to 900 300
+mouse-click
+wait-serial "desktop| no icon selected" 10
+
+# A frame drawn on the empty desktop chooses what it touches.
+mouse-to 1100 30
+mouse-down
+mouse-to 1180 90
+wait-serial "desktop| icon Computer selected" 10
+mouse-to 1250 200
+wait-serial "desktop| icons selected: 3 things (Computer, Home, Documents), the mark on Documents" 10
+sleep 300
+shot p5-select-mouse-frame
+mouse-up
+wait-serial "icons| a frame from 1100 30 to 1250 200" 10
+# With Ctrl, what was chosen stays.
+key-down ctrl
+mouse-to 1100 480
+mouse-down
+mouse-to 1250 600
+mouse-up
+key-up ctrl
+wait-serial "desktop| icons selected: 5 things (Computer, Home, Documents, Settings, Recycle Bin), the mark on Recycle Bin" 10
+wait-serial "icons| a frame from 1100 480 to 1250 600" 10
+
+# The right button: the menu of the icon under the pointer, which is chosen
+# alone if it was not among the chosen ones;
+mouse-to 1216 324
+mouse-right-click
+wait-serial "desktop| icon Notepad selected" 10
+wait-serial "icons| menu of Notepad" 10
+wait-serial "desktop| menu at 1072 324: Open | Cut | Copy | Rename | Delete | Properties" 10
+key esc
+wait-serial "desktop| menu closed" 10
+# of everything that is chosen, if the icon is one of it;
+key-down ctrl
+mouse-to 1216 412
+mouse-click
+key-up ctrl
+wait-serial "desktop| icons selected: 2 things (Notepad, Command Prompt), the mark on Command Prompt" 10
+mouse-to 1216 324
+mouse-right-click
+wait-serial "icons| menu of 2 icons" 10
+wait-serial "desktop| menu at 1072 324: Open | Cut | Copy | Delete | Properties" 10
+sleep 300
+shot p5-select-mouse-menu
+key esc
+wait-serial "desktop| menu closed" 10
+# and of the desktop where no icon is.
+mouse-to 700 400
+mouse-right-click
+wait-serial "desktop| no icon selected" 10
+wait-serial "icons| menu of the desktop" 10
+wait-serial "desktop| menu at 700 400: View | Sort by | Refresh | New | Paste | Paste shortcut | Open the folder Desktop | Settings" 10
+key esc
+wait-serial "desktop| menu closed" 10
+
+# One icon dragged to another cell: two columns to the left.
+mouse-to 1216 60
+mouse-down
+wait-serial "desktop| icon Computer selected" 10
+mouse-to 1024 60
+wait-serial "icons| dragging Computer" 10
+sleep 300
+shot p5-select-mouse-dragging
+mouse-up
+wait-serial "icons| moved Computer to 2.0" 10
+wait-serial "icons| they stand at: Home 0.1, Documents 0.2, Notepad 0.3, Command Prompt 0.4, Settings 0.5, Recycle Bin 0.6, Computer 2.0" 10
+# A press and a pointer that hardly moves: nothing is dragged.
+mouse-to 1216 148
+mouse-down
+mouse-to 1219 150
+mouse-up
+wait-serial "desktop| icon Home selected" 10
+# Two together: a frame around them, and one of them dragged a column to
+# the left and a row down. They keep their places among each other.
+mouse-to 1150 130
+mouse-down
+mouse-to 1180 250
+mouse-up
+wait-serial "desktop| icons selected: 2 things (Home, Documents), the mark on Documents" 10
+mouse-to 1216 148
+mouse-down
+mouse-to 1120 236
+wait-serial "icons| dragging 2 things (Home, Documents), the mark on Documents" 10
+mouse-up
+wait-serial "icons| moved Home to 1.2, Documents to 1.3" 10
+wait-serial "icons| they stand at: Notepad 0.3, Command Prompt 0.4, Settings 0.5, Recycle Bin 0.6, Home 1.2, Documents 1.3, Computer 2.0" 10
+# Let go where it came from: nothing moves.
+mouse-to 1216 324
+mouse-down
+mouse-to 1100 400
+wait-serial "icons| dragging Notepad" 10
+mouse-to 1216 324
+mouse-up
+wait-serial "icons| dropped where they were" 10
+# Onto an icon that takes nothing: the free cell nearest to it. (The wait
+# keeps the two presses from being a double click.)
+sleep 700
+mouse-down
+mouse-to 1216 500
+mouse-up
+wait-serial "icons| moved Notepad to 1.5" 10
+
+# A folder, made where the menu was asked for, and named there.
+mouse-to 832 236
+mouse-right-click
+wait-serial "icons| menu of the desktop" 10
+key down
+key down
+key down
+key down
+key right
+key ret
+wait-serial "desktop| menu chose New > Folder" 10
+wait-serial "icons| made /Home/Desktop/New folder" 10
+wait-serial "icons| a name for New folder" 10
+type "Box"
+sleep 300
+shot p5-select-mouse-naming
+# A click elsewhere ends the typing: the name is what was typed.
+mouse-to 600 600
+mouse-click
+wait-serial "icons| renamed /Home/Desktop/New folder to /Home/Desktop/Box" 10
+wait-serial "icons| they stand at: Command Prompt 0.4, Settings 0.5, Recycle Bin 0.6, Home 1.2, Documents 1.3, Notepad 1.5, Computer 2.0, Box 4.2" 10
+
+# Dragged onto a folder: what is chosen goes into it.
+mouse-to 1216 412
+mouse-down
+wait-serial "desktop| icon Command Prompt selected" 10
+mouse-to 832 236
+wait-serial "icons| dragging Command Prompt" 10
+sleep 300
+shot p5-select-mouse-onto-folder
+mouse-up
+wait-serial "icons| moved Command Prompt.link into /Home/Desktop/Box" 10
+wait-serial "icons| /Home/Desktop: 7 icons (Computer, Home, Documents, Notepad, Settings, Recycle Bin, Box)" 10
+# Onto a shortcut to a folder: into the folder it leads to. Two at once.
+mouse-to 1180 690
+mouse-down
+mouse-to 1250 480
+mouse-up
+wait-serial "desktop| icons selected: 2 things (Settings, Recycle Bin), the mark on Recycle Bin" 10
+mouse-to 1216 500
+mouse-down
+mouse-to 1120 324
+wait-serial "icons| dragging 2 things (Settings, Recycle Bin), the mark on Recycle Bin" 10
+mouse-up
+wait-serial "icons| moved Settings.link, Recycle Bin.link into /Home/Documents" 10
+wait-serial "icons| /Home/Desktop: 5 icons (Computer, Home, Documents, Notepad, Box)" 10
+sleep 300
+shot p5-select-mouse-moved
+
+# A double click opens; a click on the empty desktop takes the keyboard
+# from the window.
+mouse-to 832 236
+mouse-double-click
+wait-serial "desktop| icon Box opened" 10
+wait-serial "Started file explorer (window 1, opening /Home/Desktop/Box)" 10
+wait-serial "explorer| /Home/Desktop/Box: 1 item" 10
+wait-serial "explorer| shows: Command Prompt.link" 10
+# The window has the keyboard before it has read its folder and put the
+# name of the folder into its title: the line says one title or the other.
+wait-log "desktop| focus 1 " 10
+mouse-to 1000 700
+mouse-click
+wait-serial "desktop| press Left at 1000 700: Background" 10
+wait-serial "desktop| focus desktop" 10
+
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key up
+key ret
+wait-serial "desktop| menu chose Shut down" 10
+wait-exit 60
+reject-serial "kernel panic"
+host-file "/Home/Desktop/Box/Command Prompt.link" "program = prompt"
+host-file "/Home/Documents/Settings.link" "program = settings"
+host-file "/Home/Documents/Recycle Bin.link" "target = /System/Recycle"
+host-missing "/Home/Desktop/Settings.link"

@@ -3,10 +3,10 @@
 # The controller is taken over and its empty ports are looked at; disk,
 # keyboard and mouse are the SATA and PS/2 ones, as before. A keyboard that
 # is plugged in later is put to use, next to the PS/2 keyboard.
-option features test-mirror
+option features test-mirror,start-windows
 option usb
 wait-serial "shell? /> " 120
-wait-log "explorer| /Home: 2 items" 20
+wait-log "explorer| /Home: 3 items" 20
 expect-serial "[ INFO ] PCI 00:02.0: USB controller (xHCI) [1b36:000d, revision 1]"
 expect-serial "[  OK  ] Initialized USB controller at 00:02.0 (xHCI 1.0, 8 ports, 64 of 64 device slots, 64-bit addresses, 32-byte contexts)"
 expect-serial "[  OK  ] Enumerated USB devices (0 connected, 0 in use, 8 ports)"

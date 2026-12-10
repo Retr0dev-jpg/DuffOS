@@ -225,6 +225,9 @@ fn a_folder_is_listed_folders_first() {
     assert_eq!(lost.folder(), "/Home");
     assert_eq!(Place::of("/home/documents"), Some(Place::Documents));
     assert_eq!(Place::of("/"), Some(Place::Computer));
+    // The folder of the desktop is no place of its own: it lies in Home.
+    assert_eq!(Place::of("/Home/Desktop"), None);
+    assert_eq!(Place::ALL.len(), 5);
     assert_eq!(Place::of("/tmp"), None);
 }
 
@@ -413,6 +416,146 @@ fn the_list_follows_the_disk() {
     assert!(!explorer.go_back(&mut disk));
 }
 
+// --- Several at once -----------------------------------------------------------
+
+/// The names of the chosen entries.
+fn chosen(explorer: &Explorer) -> Vec<&str> {
+    explorer.chosen_entries().into_iter().map(|entry| entry.name.as_str()).collect()
+}
+
+#[test]
+fn several_entries_are_chosen_with_ctrl_and_with_shift() {
+    let mut disk = sample();
+    let mut explorer = Explorer::new("/Home", 10, &mut disk);
+    assert_eq!(names(&explorer), ["Documents", "Pictures", "apple.md", "notes.txt", "Zebra.TXT"]);
+    assert_eq!(explorer.told_selection(), "nothing");
+    // A click, then Ctrl and two clicks.
+    explorer.select(Some(1));
+    explorer.toggle(3);
+    explorer.toggle(4);
+    assert_eq!(chosen(&explorer), ["Pictures", "notes.txt", "Zebra.TXT"]);
+    assert_eq!(explorer.chosen(), [1, 3, 4]);
+    assert!(explorer.is_chosen(3) && !explorer.is_chosen(2));
+    assert_eq!(explorer.mark(), Some(4));
+    assert_eq!(
+        explorer.chosen_paths(),
+        ["/Home/Pictures", "/Home/notes.txt", "/Home/Zebra.TXT"]
+    );
+    assert_eq!(explorer.told_selection(), "3 things (Pictures, notes.txt, Zebra.TXT), the mark on Zebra.TXT");
+    // What acts on one entry has none to act on.
+    assert_eq!((explorer.selected(), explorer.selected_path()), (None, None));
+    // One out again.
+    explorer.toggle(3);
+    assert_eq!(chosen(&explorer), ["Pictures", "Zebra.TXT"]);
+    // Shift and a click: from the last one to this, and nothing else.
+    explorer.select(Some(1));
+    explorer.extend_to(3);
+    assert_eq!(chosen(&explorer), ["Pictures", "apple.md", "notes.txt"]);
+    explorer.extend_to(0);
+    assert_eq!(chosen(&explorer), ["Documents", "Pictures"]);
+    // A click chooses one alone again; an entry the list has not is none.
+    explorer.select(Some(2));
+    assert_eq!((chosen(&explorer), explorer.selected()), (vec!["apple.md"], Some(2)));
+    explorer.toggle(99);
+    explorer.extend_to(99);
+    explorer.mark_at(99);
+    assert_eq!((chosen(&explorer), explorer.mark()), (vec!["apple.md"], Some(2)));
+    // All, and none.
+    explorer.select_all();
+    assert_eq!(explorer.chosen().len(), 5);
+    explorer.select(None);
+    assert_eq!((explorer.chosen().len(), explorer.mark()), (0, None));
+}
+
+#[test]
+fn the_keys_choose_several() {
+    let mut disk = disk();
+    for index in 0..20 {
+        write(&mut disk, &format!("/file {index:02}.txt"), b"x");
+    }
+    let mut explorer = Explorer::new("/", 5, &mut disk);
+    // Shift and the arrow keys, from nothing: the first entry, and on.
+    explorer.extend_selection(1);
+    explorer.extend_selection(1);
+    explorer.extend_selection(1);
+    assert_eq!((explorer.chosen(), explorer.mark()), (&[0, 1, 2][..], Some(2)));
+    explorer.extend_selection(-1);
+    assert_eq!(explorer.chosen(), [0, 1]);
+    // Ctrl and the arrow keys move the mark alone, and the view with it.
+    explorer.move_mark(6);
+    assert_eq!((explorer.chosen(), explorer.mark(), explorer.top()), (&[0, 1][..], Some(7), 3));
+    assert_eq!(explorer.told_selection(), "2 things (file 00.txt, file 01.txt), the mark on file 07.txt");
+    // The space bar takes the marked entry in, and out.
+    explorer.toggle_mark();
+    assert_eq!(explorer.chosen(), [0, 1, 7]);
+    explorer.move_mark(2);
+    explorer.toggle_mark();
+    explorer.move_mark(-2);
+    explorer.toggle_mark();
+    assert_eq!((explorer.chosen(), explorer.mark()), (&[0, 1, 9][..], Some(7)));
+    // A Shift starts from the entry the space bar touched last; this one
+    // goes to the end of the list.
+    explorer.extend_selection(100);
+    assert_eq!((explorer.chosen().len(), explorer.mark(), explorer.top()), (13, Some(19), 15));
+    // An arrow key alone chooses one entry again.
+    explorer.move_selection(-1);
+    assert_eq!((explorer.chosen(), explorer.selected()), (&[18][..], Some(18)));
+    // With nothing chosen and no mark, the space bar does nothing.
+    explorer.select(None);
+    explorer.toggle_mark();
+    assert_eq!(explorer.chosen().len(), 0);
+    // In an empty list nothing moves.
+    let mut empty = self::disk();
+    let mut explorer = Explorer::new("/", 5, &mut empty);
+    explorer.move_selection(1);
+    explorer.move_mark(1);
+    explorer.extend_selection(1);
+    explorer.select_all();
+    assert_eq!((explorer.chosen().len(), explorer.mark()), (0, None));
+}
+
+#[test]
+fn what_is_chosen_stays_chosen_by_name() {
+    let mut disk = sample();
+    let mut explorer = Explorer::new("/Home", 10, &mut disk);
+    explorer.select(Some(1));
+    explorer.toggle(2);
+    explorer.toggle(4);
+    explorer.mark_at(3);
+    assert_eq!(chosen(&explorer), ["Pictures", "apple.md", "Zebra.TXT"]);
+    // Another order: the same names, at other numbers.
+    explorer.sort_by(Column::Size);
+    explorer.sort_by(Column::Size);
+    assert_eq!(names(&explorer), ["Pictures", "Documents", "Zebra.TXT", "notes.txt", "apple.md"]);
+    assert_eq!(explorer.chosen(), [0, 2, 4]);
+    assert_eq!(explorer.mark(), Some(3));
+    explorer.sort_by(Column::Name);
+    // The folder is read again: something came, something chosen went.
+    write(&mut disk, "/Home/berry.txt", b"new");
+    FileSystem::remove(&mut disk, "/Home/apple.md").unwrap();
+    explorer.refresh(&mut disk);
+    assert_eq!(names(&explorer), ["Documents", "Pictures", "berry.txt", "notes.txt", "Zebra.TXT"]);
+    assert_eq!(chosen(&explorer), ["Pictures", "Zebra.TXT"]);
+    assert_eq!(explorer.entries()[explorer.mark().unwrap()].name, "notes.txt");
+    // A search that does not show a chosen entry takes it out for good.
+    explorer.set_search("e");
+    assert_eq!(names(&explorer), ["Documents", "Pictures", "berry.txt", "notes.txt", "Zebra.TXT"]);
+    explorer.set_search("zeb");
+    assert_eq!((names(&explorer), chosen(&explorer)), (vec!["Zebra.TXT"], vec!["Zebra.TXT"]));
+    explorer.set_search("");
+    assert_eq!(chosen(&explorer), ["Zebra.TXT"]);
+    // What was pasted is chosen, whatever was chosen before.
+    let pasted = [String::from("BERRY.txt"), String::from("Documents"), String::from("gone.txt")];
+    assert_eq!(explorer.select_names(&pasted), 2);
+    assert_eq!(chosen(&explorer), ["Documents", "berry.txt"]);
+    assert_eq!(explorer.select_names(&[]), 0);
+    assert_eq!((explorer.chosen().len(), explorer.mark()), (0, None));
+    // Another folder: nothing is chosen there.
+    explorer.select_all();
+    explorer.go_to("/Home/Documents", &mut disk);
+    assert_eq!((explorer.chosen().len(), explorer.mark()), (0, None));
+}
+
 // --- Doing things with files ----------------------------------------------------
 
 #[test]
@@ -550,4 +693,359 @@ fn half_a_copy_is_taken_away_again() {
     // The copy would have been "/Home - copy".
     assert_eq!(FileSystem::list(&mut disk, "/").unwrap().len(), 2);
     assert_eq!(ops::measure(&mut disk, "/Home").unwrap().files, 5);
+}
+
+// --- The words for one thing and for several ------------------------------------
+
+#[test]
+fn things_are_called_by_name_or_by_number() {
+    use super::several::{called, contents, listed};
+    assert_eq!(called(&["notes.txt"]), "notes.txt");
+    assert_eq!(called(&["a", "b", "c"]), "3 things");
+    assert_eq!(listed(&[]), "nothing");
+    assert_eq!(listed(&["a"]), "a");
+    assert_eq!(listed(&["a", "b"]), "a and b");
+    assert_eq!(listed(&["a", "b", "c"]), "a, b and c");
+    assert_eq!(listed(&["a", "b", "c", "d"]), "a, b, c and d");
+    // From five on the sentence would be longer than its window.
+    assert_eq!(listed(&["a", "b", "c", "d", "e"]), "a, b, c and 2 more");
+    assert_eq!(listed(&["a", "b", "c", "d", "e", "f", "g"]), "a, b, c and 4 more");
+    let measure = |files, folders| Measure {
+        bytes: 0,
+        files,
+        folders,
+    };
+    assert_eq!(contents(measure(0, 0)), "Nothing");
+    assert_eq!(contents(measure(1, 0)), "1 file");
+    assert_eq!(contents(measure(0, 2)), "2 folders");
+    assert_eq!(contents(measure(3, 1)), "3 files, 1 folder");
+}
+
+#[test]
+fn the_question_before_deleting_names_what_goes() {
+    use super::several::{Words, delete_question};
+    let measure = |files, folders| Measure {
+        bytes: 0,
+        files,
+        folders,
+    };
+    // One thing: the words there were before several could be chosen.
+    assert_eq!(
+        delete_question(&[("notes.txt", false)], measure(1, 0)),
+        Words::new(
+            "Delete this file?",
+            String::from("Do you want to delete notes.txt? It cannot be brought back.")
+        )
+    );
+    assert_eq!(
+        delete_question(&[("Documents", true)], measure(0, 0)).text,
+        "Do you want to delete the folder Documents? It cannot be brought back."
+    );
+    assert_eq!(
+        delete_question(&[("Documents", true)], measure(3, 1)),
+        Words::new(
+            "Delete this folder?",
+            String::from(
+                "Do you want to delete the folder Documents and everything in it (3 files, 1 folder)? It cannot be \
+                 brought back."
+            )
+        )
+    );
+    // Several files: they are named, and that is all there is to say.
+    assert_eq!(
+        delete_question(&[("a.txt", false), ("b.txt", false)], measure(2, 0)),
+        Words::new(
+            "Delete these 2 things?",
+            String::from("Do you want to delete a.txt and b.txt? They cannot be brought back.")
+        )
+    );
+    // Folders among them: what they hold goes too, and is counted without
+    // the files that are named.
+    assert_eq!(
+        delete_question(&[("a.txt", false), ("Documents", true), ("Empty", true)], measure(4, 1)).text,
+        "Do you want to delete a.txt, Documents and Empty, and what the folders among them hold (3 files, 1 folder)? \
+         They cannot be brought back."
+    );
+    // Empty folders hold nothing to speak of.
+    assert_eq!(
+        delete_question(&[("a.txt", false), ("Empty", true)], measure(1, 0)).text,
+        "Do you want to delete a.txt and Empty? They cannot be brought back."
+    );
+    let six = [("a", false), ("b", false), ("c", false), ("d", false), ("e", false), ("f", true)];
+    assert_eq!(
+        delete_question(&six, measure(5, 0)),
+        Words::new(
+            "Delete these 6 things?",
+            String::from("Do you want to delete a, b, c and 3 more? They cannot be brought back.")
+        )
+    );
+}
+
+#[test]
+fn what_was_done_is_said_for_one_and_for_several() {
+    use super::several::{copied, deleted, name_taken, not_deleted, pasted, too_many_to_open};
+    assert_eq!(deleted(&["notes.txt"]), "Deleted notes.txt.");
+    assert_eq!(deleted(&["a", "b", "c"]), "Deleted 3 things.");
+    assert_eq!(copied(&["notes.txt"], false), "Copied notes.txt. Paste it where you want the copy.");
+    assert_eq!(copied(&["notes.txt"], true), "notes.txt moves to where you paste it.");
+    assert_eq!(copied(&["a", "b"], false), "Copied 2 things. Paste them where you want the copies.");
+    assert_eq!(copied(&["a", "b"], true), "2 things move to where you paste them.");
+    assert_eq!(pasted(&["notes - copy.txt"], false), "Pasted notes - copy.txt.");
+    assert_eq!(pasted(&["notes.txt"], true), "Moved notes.txt here.");
+    assert_eq!(pasted(&["a", "b", "c"], false), "Pasted 3 things.");
+    assert_eq!(pasted(&["a", "b", "c"], true), "Moved 3 things here.");
+    let words = not_deleted("locked.txt", "The disk does not answer.");
+    assert_eq!(words.title, "Not everything was deleted");
+    assert_eq!(words.text, "locked.txt could not be deleted. The disk does not answer.");
+    assert_eq!(
+        name_taken("Notes", "on the desktop").text,
+        "There is already something called Notes on the desktop. Choose another name."
+    );
+    assert_eq!(
+        too_many_to_open(12, 8).text,
+        "12 things are selected. Select 8 or fewer to open them together."
+    );
+}
+
+#[test]
+fn what_letting_go_over_a_folder_would_do() {
+    use super::drop::{Dropping, into_folder};
+    let paths = |paths: &[&str]| -> Vec<String> { paths.iter().map(|path| String::from(*path)).collect() };
+    let notes = paths(&["/Home/Documents/notes.txt"]);
+    // Into another folder: moved, and copied with the key for it.
+    assert_eq!(into_folder(&notes, "/Home/Pictures", false), Dropping::Move);
+    assert_eq!(into_folder(&notes, "/Home/Pictures", true), Dropping::Copy);
+    assert_eq!(into_folder(&notes, "/", false), Dropping::Move);
+    // Where it lies already: nothing to move. A copy gets a name of its
+    // own there.
+    assert_eq!(into_folder(&notes, "/Home/Documents", false), Dropping::Nothing);
+    assert_eq!(into_folder(&notes, "/home/documents", false), Dropping::Nothing);
+    assert_eq!(into_folder(&notes, "/Home/Documents", true), Dropping::Copy);
+    // A folder onto itself and into a folder inside it, moved or copied.
+    let work = paths(&["/Home/Work"]);
+    for copy in [false, true] {
+        assert_eq!(into_folder(&work, "/Home/Work", copy), Dropping::Nothing);
+        assert_eq!(into_folder(&work, "/HOME/WORK", copy), Dropping::Nothing);
+        assert_eq!(into_folder(&work, "/Home/Work/2026/Plans", copy), Dropping::Nothing);
+    }
+    // A folder whose name only begins the same is another folder.
+    assert_eq!(into_folder(&work, "/Home/Workshop", false), Dropping::Move);
+    assert_eq!(into_folder(&work, "/Home", false), Dropping::Nothing);
+    assert_eq!(into_folder(&work, "/Home", true), Dropping::Copy);
+    // Several together: onto one of them, nothing.
+    let three = paths(&["/Home/a.txt", "/Home/Work", "/Home/b.txt"]);
+    assert_eq!(into_folder(&three, "/Home/Work", false), Dropping::Nothing);
+    assert_eq!(into_folder(&three, "/Home/Work", true), Dropping::Nothing);
+    assert_eq!(into_folder(&three, "/Home/Documents", false), Dropping::Move);
+    assert_eq!(into_folder(&three, "/Home", false), Dropping::Nothing);
+    // Things from several folders, as a search shows them: the folder one
+    // of them lies in takes the others.
+    let found = paths(&["/Home/a.txt", "/Home/Documents/b.txt"]);
+    assert_eq!(into_folder(&found, "/Home", false), Dropping::Move);
+    assert_eq!(into_folder(&found, "/Home/Documents", false), Dropping::Move);
+    // Nothing at all is nothing.
+    assert_eq!(into_folder(&[], "/Home", false), Dropping::Nothing);
+    assert_eq!(into_folder(&[], "/Home", true), Dropping::Nothing);
+}
+
+#[test]
+fn a_move_that_a_drop_would_make_is_one_that_pasting_makes() {
+    use super::drop::{Dropping, into_folder};
+    // The rule and the work agree: what the rule calls a move changes the
+    // disk, and what it calls nothing would not have.
+    let mut disk = sample();
+    FileSystem::create_dir(&mut disk, "/Target").unwrap();
+    write(&mut disk, "/loose.txt", b"loose");
+    let loose = vec![String::from("/loose.txt")];
+    assert_eq!(into_folder(&loose, "/", false), Dropping::Nothing);
+    assert_eq!(ops::paste(&mut disk, &loose, true, "/", &mut always()), Ok(vec![String::from("loose.txt")]));
+    assert_eq!(read(&mut disk, "/loose.txt"), b"loose");
+    assert_eq!(into_folder(&loose, "/Target", false), Dropping::Move);
+    assert_eq!(ops::paste(&mut disk, &loose, true, "/Target", &mut always()), Ok(vec![String::from("loose.txt")]));
+    assert_eq!(read(&mut disk, "/Target/loose.txt"), b"loose");
+    assert_eq!(FileSystem::metadata(&mut disk, "/loose.txt"), Err(FsError::NotFound));
+    // A folder into itself is nothing by the rule, and refused by the work.
+    let target = vec![String::from("/Target")];
+    assert_eq!(into_folder(&target, "/Target", true), Dropping::Nothing);
+    assert_eq!(
+        ops::paste(&mut disk, &target, false, "/Target", &mut always()),
+        Err((String::from("/Target"), Halt::Error(FsError::IntoItself)))
+    );
+}
+
+#[test]
+fn what_was_let_go_over_a_folder_is_said() {
+    use super::several::dropped;
+    assert_eq!(dropped(&["notes.txt"], true, None), "Moved notes.txt here.");
+    assert_eq!(dropped(&["notes - copy.txt"], false, None), "Copied notes - copy.txt here.");
+    assert_eq!(dropped(&["a", "b", "c"], true, None), "Moved 3 things here.");
+    assert_eq!(dropped(&["notes.txt"], true, Some("Documents")), "Moved notes.txt to Documents.");
+    assert_eq!(dropped(&["a", "b"], false, Some("Pictures")), "Copied 2 things to Pictures.");
+}
+
+#[test]
+fn the_recycle_bin_is_a_place_with_a_name_of_its_own() {
+    assert_eq!(Place::ALL[4], Place::Bin);
+    assert_eq!(Place::Bin.label(), "Recycle Bin");
+    assert_eq!(Place::of("/system/recycle"), Some(Place::Bin));
+    assert_eq!(title_of("/System/Recycle"), "Recycle Bin");
+    // What lies in it is a folder like any other.
+    assert_eq!(title_of("/System/Recycle/3"), "3");
+    assert_eq!(title_of("/Home/Desktop"), "Desktop");
+    assert_eq!(title_of("/"), "Computer");
+}
+
+/// A folder whose list is not what lies in it, but things that lie in
+/// folders of their own below it: what the Recycle Bin shows.
+struct Deep;
+
+impl Files for Deep {
+    fn list(&mut self, _: &str) -> Result<Vec<Metadata>, FsError> {
+        let entry = |name: &str, is_dir: bool, size: u64| Metadata {
+            name: String::from(name),
+            is_dir,
+            size,
+            modified: None,
+        };
+        Ok(vec![
+            entry("10/apple.txt", false, 5),
+            entry("2/Zebra.txt", false, 1),
+            entry("3/apple.txt", false, 9),
+            entry("1/Box", true, 0),
+            entry("7/3 wishes.txt", false, 2),
+        ])
+    }
+
+    fn metadata(&mut self, _: &str) -> Result<Metadata, FsError> {
+        Err(FsError::NotFound)
+    }
+
+    fn read_at(&mut self, _: &str, _: u64, _: &mut [u8]) -> Result<usize, FsError> {
+        Err(FsError::NotFound)
+    }
+
+    fn write(&mut self, _: &str, _: &[u8], _: WriteMode) -> Result<(), FsError> {
+        Err(FsError::NotFound)
+    }
+
+    fn create_dir(&mut self, _: &str) -> Result<(), FsError> {
+        Err(FsError::NotFound)
+    }
+
+    fn remove(&mut self, _: &str) -> Result<(), FsError> {
+        Err(FsError::NotFound)
+    }
+
+    fn rename(&mut self, _: &str, _: &str) -> Result<(), FsError> {
+        Err(FsError::NotFound)
+    }
+}
+
+#[test]
+fn entries_that_lie_deeper_are_read_by_what_they_are_called() {
+    assert_eq!(label_of("letter.txt"), "letter.txt");
+    assert_eq!(label_of("7/letter.txt"), "letter.txt");
+    assert_eq!(label_of(""), "");
+
+    let mut explorer = Explorer::new("/System/Recycle", 10, &mut Deep);
+    assert_eq!(explorer.title(), "Recycle Bin");
+    // In the order of what they are called; two of one name by the whole.
+    assert_eq!(names(&explorer), ["1/Box", "7/3 wishes.txt", "10/apple.txt", "3/apple.txt", "2/Zebra.txt"]);
+    explorer.sort_by(Column::Size);
+    assert_eq!(names(&explorer), ["1/Box", "2/Zebra.txt", "7/3 wishes.txt", "10/apple.txt", "3/apple.txt"]);
+    explorer.sort_by(Column::Name);
+    // The search looks at what a thing is called, not at where it lies.
+    explorer.set_search("APP");
+    assert_eq!(names(&explorer), ["10/apple.txt", "3/apple.txt"]);
+    explorer.set_search("3");
+    assert_eq!(names(&explorer), ["7/3 wishes.txt"]);
+    explorer.set_search("");
+    // The two of one name are two things: each is chosen by itself, and
+    // its path is where it lies.
+    explorer.select(Some(3));
+    assert_eq!(explorer.selected_path().as_deref(), Some("/System/Recycle/3/apple.txt"));
+    explorer.toggle(2);
+    assert_eq!(explorer.chosen_paths(), ["/System/Recycle/10/apple.txt", "/System/Recycle/3/apple.txt"]);
+    explorer.refresh(&mut Deep);
+    assert_eq!(explorer.chosen(), [2, 3]);
+}
+
+#[test]
+fn a_name_for_what_comes_back_beside_its_namesake() {
+    let mut taken = |name: &str| name == "letter - restored.txt" || name == "Box - restored";
+    assert_eq!(names::restored("letter.txt", &mut taken), "letter - restored 2.txt");
+    assert_eq!(names::restored("Box", &mut taken), "Box - restored 2");
+    assert_eq!(names::restored("notes.md", &mut taken), "notes - restored.md");
+}
+
+#[test]
+fn the_words_about_the_recycle_bin() {
+    assert_eq!(several::binned(&["a.txt"]), "Moved a.txt to the Recycle Bin.");
+    assert_eq!(several::binned(&["a.txt", "b.txt", "c"]), "Moved 3 things to the Recycle Bin.");
+    assert_eq!(several::restored(&["a.txt"]), "Restored a.txt.");
+    assert_eq!(several::restored(&["a.txt", "b.txt"]), "Restored 2 things.");
+    let full = several::bin_full_question(&["a.txt"]);
+    assert_eq!(full.title, "The volume is full");
+    assert_eq!(full.text, "a.txt cannot go to the Recycle Bin. Delete it for good?");
+    assert_eq!(
+        several::bin_full_question(&["a.txt", "b.txt"]).text,
+        "a.txt and b.txt cannot go to the Recycle Bin. Delete them for good?"
+    );
+    let nowhere = several::nowhere_question(
+        "This shortcut leads nowhere",
+        "Gone.link leads to /Home/later.txt, and that is not there any more.",
+    );
+    assert_eq!(nowhere.title, "This shortcut leads nowhere");
+    assert_eq!(
+        nowhere.text,
+        "Gone.link leads to /Home/later.txt, and that is not there any more. Delete the shortcut? It goes to the \
+         Recycle Bin."
+    );
+    let taken = several::restore_taken("letter.txt", "Computer > Home > Documents", "letter - restored.txt");
+    assert_eq!(taken.title, "This name is taken");
+    assert_eq!(
+        taken.text,
+        "There is already something called letter.txt in Computer > Home > Documents. Keep both? The one that comes \
+         back is then called letter - restored.txt."
+    );
+    let inside = Measure {
+        bytes: 5000,
+        files: 4,
+        folders: 1,
+    };
+    let question = several::empty_question(3, inside);
+    assert_eq!(question.title, "Empty the Recycle Bin?");
+    assert_eq!(
+        question.text,
+        "Do you want to delete the 3 things in the Recycle Bin for good (4 files, 1 folder, 5 KB)? They cannot be \
+         brought back."
+    );
+    let one = Measure {
+        bytes: 10,
+        files: 1,
+        folders: 0,
+    };
+    assert_eq!(
+        several::empty_question(1, one).text,
+        "Do you want to delete the one thing in the Recycle Bin for good (1 file, 1 KB)? It cannot be brought back."
+    );
+    assert_eq!(several::emptied(1), "Emptied the Recycle Bin: 1 thing is gone.");
+    assert_eq!(several::emptied(4), "Emptied the Recycle Bin: 4 things are gone.");
+    assert_eq!(
+        several::not_binned("a.txt", "The disk reported an error.").text,
+        "a.txt could not be moved to the Recycle Bin. The disk reported an error."
+    );
+    assert_eq!(several::not_restored("a.txt", "Why.").title, "Not everything was restored");
+}
+
+#[test]
+fn the_words_about_a_shortcut_on_the_desktop() {
+    assert_eq!(several::shortcut_made("Clock", "Clock"), "A shortcut to Clock is on the desktop now.");
+    assert_eq!(
+        several::shortcut_made("notes.txt", "notes.txt 2"),
+        "A shortcut to notes.txt is on the desktop now, called notes.txt 2."
+    );
+    let failed = several::no_shortcut("Clock", "The volume is full.");
+    assert_eq!(failed.title, "The shortcut was not made");
+    assert_eq!(failed.text, "A shortcut to Clock could not be put on the desktop. The volume is full.");
 }

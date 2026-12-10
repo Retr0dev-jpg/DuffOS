@@ -1,0 +1,251 @@
+# Phase 5, milestone 6: files are dragged between a File Explorer and the
+# desktop. Out of the list onto the empty desktop: the file is moved to the
+# folder Desktop, and its icon stands in the cell it was let go over. From
+# the desktop into the list. Onto the icon of a folder: into the folder;
+# onto the Recycle Bin: what Delete does; onto the icon of Notepad: the
+# file is opened with it. With Ctrl held, a copy is put on the desktop and
+# the file stays where it is. An icon of the desktop that is dragged on the
+# desktop goes to another cell, as it always did, and so does one that is
+# dragged out of a File Explorer which shows the folder Desktop. After a
+# restart the icon is where it was put. At the end the disk image is looked
+# at from the outside.
+option features test-mirror
+wait-serial "Started desktop (1280x800, no window is open)" 120
+wait-serial "icons| /Home/Desktop: 7 icons (Computer, Home, Documents, Notepad, Command Prompt, Settings, Recycle Bin)" 20
+wait-log "desktop| focus desktop" 10
+sleep 300
+
+# Files to work with, and a folder on the desktop, made at a prompt.
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "Started command prompt (window 1)" 10
+wait-serial "shell? /> " 20
+line "mkdir /Home/Work"
+line "echo one > /Home/Work/a.txt"
+line "echo two > /Home/Work/b.txt"
+line "echo three > /Home/Work/c.txt"
+line "echo four > /Home/Work/d.txt"
+line "echo five > /Home/Work/e.txt"
+line "mkdir /Home/Desktop/Box"
+line "echo ready"
+wait-serial "shell| ready" 30
+wait-log "icons| they stand at: Computer 0.0, Home 0.1, Documents 0.2, Notepad 0.3, Command Prompt 0.4, Settings 0.5, Recycle Bin 0.6, Box 0.7" 10
+key alt-f4
+wait-serial "Stopped command prompt (window 1)" 10
+wait-serial "desktop| focus desktop" 10
+
+# The File Explorer, from the icon "Home", shows the folder Work. Its
+# window is where the second window of a start always is: the list begins
+# at 259 183, the places are at 181 from 178 on down. The four columns of
+# icons at the right are in sight beside it.
+key h
+wait-serial "desktop| icon Home selected" 10
+key ret
+wait-serial "Started file explorer (window 2, opening /Home)" 10
+wait-log "File Explorer at 102 78 722 504" 10
+wait-serial "explorer| /Home: 4 items" 10
+key end
+wait-serial "selected Work," 10
+key ret
+wait-serial "explorer| /Home/Work: 5 items" 10
+wait-serial "explorer| shows: a.txt, b.txt, c.txt, d.txt, e.txt" 10
+
+# Out of the list onto the empty desktop: moved to the folder Desktop,
+# with its icon in the cell under the pointer.
+mouse-to 400 196
+mouse-down
+wait-serial "selected a.txt," 10
+mouse-to 1024 500
+wait-serial "desktop| carrying from window 2: a.txt" 10
+wait-serial "desktop| carried over the desktop: move" 10
+mouse-to 1024 324
+wait-serial "icons| letting go here: move onto the desktop, at 2.3" 10
+sleep 300
+shot p5-drag-desktop-onto
+mouse-up
+wait-serial "desktop| dropped on the desktop" 10
+wait-serial "icons| moved a.txt into /Home/Desktop" 10
+wait-serial "icons| they stand at: Computer 0.0, Home 0.1, Documents 0.2, Notepad 0.3, Command Prompt 0.4, Settings 0.5, Recycle Bin 0.6, Box 0.7, a.txt 2.3" 10
+wait-serial "desktop| icon a.txt selected" 10
+wait-log "explorer| the drag is over, it was taken" 10
+wait-log "explorer| /Home/Work: 4 items" 10
+
+# Another one, and back again: from the desktop into the list.
+sleep 700
+mouse-to 400 196
+mouse-down
+wait-serial "selected b.txt," 10
+mouse-to 1024 500
+wait-serial "desktop| carrying from window 2: b.txt" 10
+wait-serial "desktop| carried over the desktop: move" 10
+mouse-to 928 148
+wait-serial "icons| letting go here: move onto the desktop, at 3.1" 10
+sleep 300
+mouse-up
+wait-serial "icons| moved b.txt into /Home/Desktop" 10
+wait-serial "icons| they stand at: Computer 0.0, Home 0.1, Documents 0.2, Notepad 0.3, Command Prompt 0.4, Settings 0.5, Recycle Bin 0.6, Box 0.7, a.txt 2.3, b.txt 3.1" 10
+wait-serial "desktop| icon b.txt selected" 10
+sleep 700
+mouse-down
+sleep 200
+mouse-to 400 480
+wait-serial "desktop| carrying from the desktop: b.txt" 10
+wait-serial "explorer| letting go here: move into /Home/Work" 10
+wait-serial "desktop| carried over window 2: move" 10
+wait-log "icons| dragging b.txt" 10
+sleep 300
+shot p5-drag-desktop-into-explorer
+mouse-up
+wait-serial "desktop| dropped on window 2" 10
+wait-serial "explorer| moved b.txt into /Home/Work" 10
+wait-serial "status \"Moved b.txt here.\"" 10
+wait-log "icons| the drag is over, it was taken" 10
+
+# Onto the icon of a folder: into the folder.
+mouse-to 400 222
+mouse-down
+wait-serial "selected c.txt," 10
+mouse-to 1024 500
+wait-serial "desktop| carrying from window 2: c.txt" 10
+wait-serial "desktop| carried over the desktop: move" 10
+mouse-to 1216 676
+wait-serial "icons| letting go here: move into /Home/Desktop/Box, on Box" 10
+sleep 300
+shot p5-drag-desktop-onto-folder
+mouse-up
+wait-serial "icons| moved c.txt into /Home/Desktop/Box" 10
+
+# Onto the Recycle Bin: what Delete does.
+sleep 700
+mouse-to 400 222
+mouse-down
+wait-serial "selected d.txt," 10
+mouse-to 1024 500
+wait-serial "desktop| carrying from window 2: d.txt" 10
+wait-serial "desktop| carried over the desktop: move" 10
+mouse-to 1216 588
+wait-serial "icons| letting go here: move into /System/Recycle, on Recycle Bin" 10
+sleep 300
+mouse-up
+wait-serial "icons| binned /Home/Work/d.txt" 10
+wait-serial "icons| the Recycle Bin holds something" 10
+
+# Onto the icon of a program: the file is opened with it. The sign beside
+# the pointer is the one for something that stays where it is.
+sleep 700
+mouse-to 400 222
+mouse-down
+wait-serial "selected e.txt," 10
+mouse-to 1024 500
+wait-serial "desktop| carrying from window 2: e.txt" 10
+wait-serial "desktop| carried over the desktop: move" 10
+mouse-to 1216 324
+wait-serial "icons| letting go here: open with Notepad" 10
+wait-serial "desktop| carried over the desktop: use" 10
+sleep 300
+shot p5-drag-desktop-onto-program
+mouse-up
+wait-serial "icons| opened /Home/Work/e.txt with " 10
+wait-serial "notepad| opened /Home/Work/e.txt" 20
+wait-log "Started notepad (window 3" 10
+key alt-f4
+wait-serial "Stopped notepad (window 3)" 10
+
+# With Ctrl held when the button is let go, a copy is put on the desktop,
+# and the file stays in its folder.
+sleep 700
+mouse-to 400 222
+mouse-down
+sleep 200
+mouse-to 1024 412
+wait-serial "desktop| carrying from window 2: e.txt" 10
+wait-serial "desktop| carried over the desktop: move" 10
+key-down ctrl
+wait-serial "desktop| carried over the desktop: copy" 10
+mouse-to 1024 500
+wait-serial "icons| letting go here: copy onto the desktop, at 2.5" 10
+sleep 300
+shot p5-drag-desktop-copy
+mouse-up
+wait-serial "icons| copied e.txt into /Home/Desktop" 10
+key-up ctrl
+wait-serial "icons| they stand at: Computer 0.0, Home 0.1, Documents 0.2, Notepad 0.3, Command Prompt 0.4, Settings 0.5, Recycle Bin 0.6, Box 0.7, a.txt 2.3, e.txt 2.5" 10
+
+# An icon of the desktop, dragged on the desktop: to another cell, as it
+# always went. The system carries it now.
+mouse-to 1024 324
+mouse-down
+wait-serial "desktop| icon a.txt selected" 10
+mouse-to 928 412
+wait-serial "desktop| carrying from the desktop: a.txt" 10
+wait-serial "desktop| carried over the desktop: move" 10
+sleep 300
+shot p5-drag-desktop-own
+mouse-up
+wait-serial "desktop| dropped on the desktop, where it came from" 10
+wait-serial "icons| moved a.txt to 3.4" 10
+wait-serial "icons| they stand at: Computer 0.0, Home 0.1, Documents 0.2, Notepad 0.3, Command Prompt 0.4, Settings 0.5, Recycle Bin 0.6, Box 0.7, e.txt 2.5, a.txt 3.4" 10
+
+# The File Explorer shows the folder Desktop, which is in Home: the place
+# "Home" at the left, then the folder by its name. What is dragged out of
+# it onto the desktop is there already: its icon goes to the cell it is
+# let go over.
+mouse-to 181 178
+mouse-click
+wait-serial "explorer| /Home: " 10
+type "desktop"
+key ret
+key ret
+wait-serial "explorer| /Home/Desktop: 10 items" 10
+mouse-to 400 222
+mouse-down
+wait-serial "selected a.txt," 10
+mouse-to 1024 500
+wait-serial "desktop| carrying from window 2: a.txt" 10
+wait-serial "desktop| carried over the desktop: move" 10
+mouse-to 928 588
+wait-serial "icons| letting go here: the icons go to 3.6" 10
+sleep 300
+mouse-up
+wait-serial "desktop| dropped on the desktop" 10
+wait-serial "icons| put a.txt at 3.6" 10
+wait-serial "icons| they stand at: Computer 0.0, Home 0.1, Documents 0.2, Notepad 0.3, Command Prompt 0.4, Settings 0.5, Recycle Bin 0.6, Box 0.7, e.txt 2.5, a.txt 3.6" 10
+wait-log "explorer| the drag is over, it was taken" 10
+
+# A restart, and the icon is where it was put.
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key up
+key up
+key ret
+wait-serial "desktop| menu chose Restart" 10
+wait-serial "[  OK  ] Unmounted / (volume marked clean)" 60
+wait-serial "[  OK  ] Started desktop (1280x800, no window is open)" 120
+wait-serial "icons| they stand at: Computer 0.0, Home 0.1, Documents 0.2, Notepad 0.3, Command Prompt 0.4, Settings 0.5, Recycle Bin 0.6, Box 0.7, e.txt 2.5, a.txt 3.6" 20
+wait-log "desktop| focus desktop" 10
+screen 1280 800
+sleep 300
+shot p5-drag-desktop-restarted
+
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key up
+key ret
+wait-serial "desktop| menu chose Shut down" 10
+wait-exit 60
+reject-serial "kernel panic"
+host-file "/Home/Desktop/a.txt" "one"
+host-missing "/Home/Work/a.txt"
+host-file "/Home/Work/b.txt" "two"
+host-missing "/Home/Desktop/b.txt"
+host-file "/Home/Desktop/Box/c.txt" "three"
+host-missing "/Home/Work/c.txt"
+host-missing "/Home/Work/d.txt"
+host-file "/System/Recycle/1/d.txt" "four"
+host-file "/System/Recycle/1.txt" "from = /Home/Work/d.txt"
+host-file "/Home/Work/e.txt" "five"
+host-file "/Home/Desktop/e.txt" "five"

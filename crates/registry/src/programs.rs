@@ -11,11 +11,13 @@
 //! The programs of the system itself ([`SYSTEM`]) are in the list without
 //! a key, in the order of the Menu, and no key puts another file in the
 //! place of one of them: whatever the registry holds, the system can
-//! start its own programs. One of them, the Installer, is not in the Menu:
-//! it is started by opening a package. Every key adds a program behind
-//! them, and such a program is in the Menu. What a
-//! program is called and which picture stands for it is not stored here:
-//! the file of the program says so itself, in its note.
+//! start its own programs. Three of them are not in the Menu: the
+//! Installer, which is started by opening a package; the Desktop, which
+//! the system starts itself and which draws the icons on the background;
+//! and Message, which other programs start when they have something to
+//! ask. Every key adds a program behind them, and such a program is in the
+//! Menu. What a program is called and which picture stands for it is not
+//! stored here: the file of the program says so itself, in its note.
 //!
 //! A value that names no program stays in the registry as it is and is
 //! passed over; [`list`] says which values those were.
@@ -38,6 +40,8 @@ pub const PROMPT: &str = "prompt";
 pub const SETTINGS: &str = "settings";
 pub const TASK_MANAGER: &str = "taskmgr";
 pub const INSTALLER: &str = "installer";
+pub const DESKTOP: &str = "desktop";
+pub const MESSAGE: &str = "message";
 
 /// A program of the system itself. What its file says about it is repeated
 /// here, for when the file cannot be read; the tool that builds the system
@@ -63,7 +67,7 @@ pub struct OfTheSystem {
 }
 
 /// The programs of the system; those the Menu lists, in its order.
-pub const SYSTEM: [OfTheSystem; 6] = [
+pub const SYSTEM: [OfTheSystem; 8] = [
     OfTheSystem {
         id: NOTEPAD,
         file: "/System/Apps/notepad.app",
@@ -115,6 +119,24 @@ pub const SYSTEM: [OfTheSystem; 6] = [
         name: "Installer",
         icon: "package",
         single: true,
+        tool: true,
+        menu: false,
+    },
+    OfTheSystem {
+        id: DESKTOP,
+        file: "/System/Apps/desktop.app",
+        name: "Desktop",
+        icon: "desktop",
+        single: true,
+        tool: true,
+        menu: false,
+    },
+    OfTheSystem {
+        id: MESSAGE,
+        file: "/System/Apps/message.app",
+        name: "Message",
+        icon: "info",
+        single: false,
         tool: true,
         menu: false,
     },
@@ -217,7 +239,7 @@ mod tests {
     #[test]
     fn nothing_stored_gives_the_programs_of_the_system_in_the_order_of_the_menu() {
         let (known, unusable) = list(vec![]);
-        assert_eq!(ids(&known), ["notepad", "explorer", "prompt", "settings", "taskmgr", "installer"]);
+        assert_eq!(ids(&known), ["notepad", "explorer", "prompt", "settings", "taskmgr", "installer", "desktop", "message"]);
         assert!(known.iter().all(|program| program.file.starts_with("/System/Apps/") && program.file.ends_with(".app")));
         assert!(unusable.is_empty());
         for program in SYSTEM {
@@ -236,9 +258,12 @@ mod tests {
             (key_of("clock"), Value::from("/Apps/Clock/clock.app")),
             ("system/programs/Peek".to_string(), Value::from("/samples/peek.app")),
         ]);
-        assert_eq!(ids(&known), ["notepad", "explorer", "prompt", "settings", "taskmgr", "installer", "clock", "peek"]);
-        assert_eq!(known[6].file, "/Apps/Clock/clock.app");
-        assert_eq!(known[7].file, "/samples/peek.app");
+        assert_eq!(
+            ids(&known),
+            ["notepad", "explorer", "prompt", "settings", "taskmgr", "installer", "desktop", "message", "clock", "peek"]
+        );
+        assert_eq!(known[8].file, "/Apps/Clock/clock.app");
+        assert_eq!(known[9].file, "/samples/peek.app");
         assert!(unusable.is_empty());
         assert_eq!(key_of("clock"), "system/programs/clock");
     }
@@ -249,7 +274,7 @@ mod tests {
             (key_of("notepad"), Value::from("/Home/other-notepad.app")),
             ("system/programs/Notepad".to_string(), Value::from("/Home/third.app")),
         ]);
-        assert_eq!(ids(&known), ["notepad", "explorer", "prompt", "settings", "taskmgr", "installer"]);
+        assert_eq!(ids(&known), ["notepad", "explorer", "prompt", "settings", "taskmgr", "installer", "desktop", "message"]);
         assert_eq!(known[0].file, "/System/Apps/notepad.app");
         assert_eq!(unusable.len(), 2);
     }
@@ -266,8 +291,11 @@ mod tests {
             (key_of("fine"), Value::from("/a.app")),
             ("system/programs/FINE".to_string(), Value::from("/b.app")),
         ]);
-        assert_eq!(ids(&known), ["notepad", "explorer", "prompt", "settings", "taskmgr", "installer", "fine"]);
-        assert_eq!(known[6].file, "/a.app");
+        assert_eq!(
+            ids(&known),
+            ["notepad", "explorer", "prompt", "settings", "taskmgr", "installer", "desktop", "message", "fine"]
+        );
+        assert_eq!(known[8].file, "/a.app");
         let told: Vec<String> = unusable.iter().map(|unusable| unusable.key.clone()).collect();
         assert_eq!(
             told,

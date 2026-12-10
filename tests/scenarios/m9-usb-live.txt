@@ -5,18 +5,18 @@
 # The firmware reads the live image from the stick into memory; DuffOS
 # finds the stick as a USB disk with nothing on it that it uses, and runs
 # from memory.
-option features test-mirror
+option features test-mirror,start-windows
 option media iso-as-disk
 option disk-bus usb
 option usb keyboard mouse
 option qemu -machine i8042=off
 wait-serial "shell? /> " 120
-wait-log "explorer| /Home: 2 items" 20
+wait-log "explorer| /Home: 3 items" 20
 expect-serial "[  OK  ] Registered live image as disk 0 (RAM disk, 42.0 MiB, 86016 sectors)"
 expect-serial "[  OK  ] Enumerated USB devices (3 connected, 3 in use, 8 ports)"
 expect-serial "[  OK  ] Detected USB disk on port 1 as disk 1 (QEMU QEMU HARDDISK, 48.0 MiB, 98400 sectors)"
 expect-serial "[ INFO ] Disk 1 has no GUID partition table and is not used"
-expect-serial "[  OK  ] Mounted FAT32 volume \"DUFFOS\" as / (disk 0, partition 1; 39.3 MiB total, 37.3 MiB free, 512-byte clusters)"
+expect-serial "[  OK  ] Mounted FAT32 volume \"DUFFOS\" as / (disk 0, partition 1; 39.3 MiB total, 36.5 MiB free, 512-byte clusters)"
 expect-serial "[  OK  ] Started USB keyboard driver for the device on port 6 (boot protocol, US layout)"
 expect-serial "[  OK  ] Started USB mouse driver for the device on port 7 (boot protocol, US layout)"
 expect-serial "[ INFO ] No PS/2 controller found; keyboard and mouse have to be USB devices"
@@ -26,10 +26,10 @@ wait-serial "shell? /> " 20
 line "cat tmp/live.txt"
 wait-serial "shell| typed on a USB keyboard" 20
 wait-serial "shell? /> " 20
-# The mouse: a click on the second row of the explorer.
-mouse-to 325 168
+# The mouse: a click on the third row of the explorer.
+mouse-to 325 194
 mouse-click
-wait-serial "explorer| /Home: 2 items, selected Pictures" 20
+wait-serial "explorer| /Home: 3 items, selected Pictures" 20
 key alt-tab
 
 line "shutdown"

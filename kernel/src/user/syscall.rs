@@ -29,6 +29,7 @@ use duffos_fs::{FsError, Metadata, WriteMode, path};
 use duffos_gfx::menu;
 use duffos_gfx::window::{Cursor, RECORD_BYTES};
 use duffos_kcore::display::{self as sizes, Size};
+use duffos_kcore::drag::Effect;
 use duffos_registry::{Change, Value, Who};
 
 use super::{Child, Ended, OUTPUT_BYTES, Pipe, Process, WAIT_STEP_MS, loader};
@@ -38,6 +39,8 @@ use crate::arch::{cpu, cpuinfo};
 use crate::clipboard::{self, Content};
 use crate::drivers::{framebuffer, rtc};
 use crate::gui::canvas::Rect;
+use crate::gui::carry::{self, Load};
+use crate::gui::icons::Icon;
 use crate::gui::window::{Waited, Window};
 use crate::mm::memmap::PAGE_SIZE;
 use crate::mm::phys;
@@ -60,6 +63,8 @@ const MAX_VALUE_TEXT_BYTES: usize = 64 * 1024;
 const MAX_CHILDREN: usize = 8;
 /// The longest title a window can be given, in characters.
 const MAX_TITLE_CHARS: usize = 200;
+/// The longest side a program can ask for its window, in pixels.
+const MAX_ASKED_SIDE: u64 = 1 << 14;
 /// How long a program that waits for another one to end then waits for the
 /// memory of that one to be given back, in milliseconds.
 const FREED_WAIT_MS: u64 = 5000;
@@ -141,11 +146,17 @@ fn dispatch(process: &Arc<Process>, frame: &InterruptFrame) -> Outcome {
         call::WINDOW_SET => window_set(process, a[0], a[1]),
         call::WINDOW_EVENT => window_event(process, a[0], a[1]),
         call::WINDOW_DRAW => window_draw(process, a[0], [a[1], a[2], a[3], a[4], a[5]]),
+        // A picture of the rectangle alone: its rows are as long as it is
+        // wide, and its first pixel is the corner of the rectangle.
+        call::WINDOW_DRAW_PART => window_draw_part(process, a[0], [a[1], a[2], a[3], a[4]]),
         call::WINDOW_MENU => window_menu(process, a[0], a[1], a[2], a[3]),
         call::WINDOW_INTERRUPT => window(process).map(|window| window.take_interrupt() as u64),
         call::CLIPBOARD_KIND => Ok(clipboard_kind()),
         call::CLIPBOARD_READ => clipboard_read(process, a[0], a[1]),
         call::CLIPBOARD_WRITE => clipboard_write(process, a[0], a[1], a[2]),
+        call::DRAG_BEGIN => drag_begin(process, a),
+        call::DRAG_KIND => Ok(drag_kind(process)),
+        call::DRAG_READ => drag_read(process, a[0], a[1]),
         call::SYSTEM_INFO => system_info(process, a[0]),
         call::LOG_READ => log_read(process, a[0], a[1]),
         call::POWER_REQUEST => power_request(process, a[0]),
@@ -718,14 +729,28 @@ fn window_set_title(process: &Process, title: u64, title_len: u64) -> Result<u64
 }
 
 fn window_set(process: &Process, what: u64, value: u64) -> Result<u64, Error> {
-    use duffos_abi::window::{CLOSE, CLOSE_DECLINED, CLOSE_PROMPTING, CLOSE_REQUEST, CURSOR, UNSAVED};
+    use duffos_abi::drag::{COPY, MOVE, NOTHING, USE};
+    use duffos_abi::window::{CLOSE, CLOSE_DECLINED, CLOSE_PROMPTING, CLOSE_REQUEST, CURSOR, DROP, SIZE, UNSAVED};
     let window = window(process)?;
     match (what, value) {
         (UNSAVED, 0 | 1) => window.set_unsaved(value == 1),
+        (DROP, NOTHING) => window.set_drop_answer(Effect::Nothing),
+        (DROP, MOVE) => window.set_drop_answer(Effect::Move),
+        (DROP, COPY) => window.set_drop_answer(Effect::Copy),
+        (DROP, USE) => window.set_drop_answer(Effect::Use),
         (CURSOR, 0..=255) => window.set_cursor(Cursor::from_number(value as u8)),
         (CLOSE, CLOSE_REQUEST) => window.request_close(),
         (CLOSE, CLOSE_PROMPTING) => window.close_prompting(),
         (CLOSE, CLOSE_DECLINED) => window.close_declined(),
+        (SIZE, _) => {
+            // No screen is as large as that; what the screen has room for
+            // is the desktop's to say.
+            let (width, height) = (value >> 32, value & 0xffff_ffff);
+            if width == 0 || height == 0 || width > MAX_ASKED_SIDE || height > MAX_ASKED_SIDE {
+                return Err(Error::BadArgument);
+            }
+            window.ask_size(width as usize, height as usize);
+        }
         _ => return Err(Error::BadArgument),
     }
     Ok(0)
@@ -761,6 +786,27 @@ fn window_draw(process: &Process, pixels: u64, [stride, x, y, width, height]: [u
     let taken = process.with_memory(|memory| {
         Ok(window.take_over(rect, |row, column, bytes| {
             memory.space.read(pixels + (row as u64 * stride + column as u64) * 4, bytes)
+        }))
+    })?;
+    if taken { Ok(0) } else { Err(Error::BadAddress) }
+}
+
+fn window_draw_part(process: &Process, pixels: u64, [x, y, width, height]: [u64; 4]) -> Result<u64, Error> {
+    /// No picture of a client area is wider or higher than this.
+    const MAX_SIDE: u64 = 1 << 14;
+    let window = window(process)?;
+    if [x, y, width, height].iter().any(|&number| number > MAX_SIDE) {
+        return Err(Error::BadArgument);
+    }
+    let rect = Rect::new(x as i32, y as i32, width as i32, height as i32);
+    // Read like the picture of a whole client area, but the place of a
+    // pixel in the program's picture is counted from the corner of the
+    // rectangle. What of the rectangle lies outside the window is left
+    // out, so `row` and `column` are never before `y` and `x`.
+    let taken = process.with_memory(|memory| {
+        Ok(window.take_over(rect, |row, column, bytes| {
+            let place = (row as u64 - y) * width + (column as u64 - x);
+            memory.space.read(pixels + place * 4, bytes)
         }))
     })?;
     if taken { Ok(0) } else { Err(Error::BadAddress) }
@@ -826,6 +872,55 @@ fn clipboard_write(process: &Process, kind: u64, data: u64, data_len: u64) -> Re
         _ => return Err(Error::BadArgument),
     }
     Ok(0)
+}
+
+/// A program hands over what the user has taken hold of in its window, to
+/// be carried to wherever the button is let go.
+fn drag_begin(process: &Process, arguments: [u64; 6]) -> Result<u64, Error> {
+    use duffos_abi::drag::{FILES, MAX_BYTES, MAX_LABEL, TEXT};
+    let [kind, data, data_len, icon, label, label_len] = arguments;
+    let window = window(process)?;
+    if !matches!(kind, TEXT | FILES) {
+        return Err(Error::BadArgument);
+    }
+    // Text and paths are both text, and nothing at all is not carried.
+    let bytes = bytes_in(process, data, data_len, MAX_BYTES)?;
+    if bytes.is_empty() {
+        return Err(Error::BadArgument);
+    }
+    if core::str::from_utf8(&bytes).is_err() {
+        return Err(Error::BadText);
+    }
+    // One line, as the desktop shows it beside the pointer.
+    let label = String::from_utf8(bytes_in(process, label, label_len, MAX_LABEL)?).map_err(|_| Error::BadText)?;
+    let label: String = label.chars().filter(|character| !character.is_control()).collect();
+    // A picture of the program's own has no number here: the plain file
+    // stands for it.
+    let icon = u8::try_from(icon).ok().and_then(Icon::from_number).unwrap_or(Icon::File);
+    let load = Load {
+        kind,
+        bytes,
+        icon,
+        label,
+    };
+    if carry::offer(window.id(), load) { Ok(0) } else { Err(Error::NotAllowed) }
+}
+
+/// What is carried over the window of the program, or was let go on it.
+fn drag_kind(process: &Process) -> u64 {
+    process
+        .window()
+        .and_then(|window| carry::read(window.id(), |kind, _| kind))
+        .unwrap_or(duffos_abi::drag::NONE)
+}
+
+fn drag_read(process: &Process, buffer: u64, buffer_len: u64) -> Result<u64, Error> {
+    let window = window(process)?;
+    let bytes = carry::read(window.id(), |_, bytes| bytes.to_vec()).unwrap_or_default();
+    if bytes.len() as u64 <= buffer_len {
+        copy_out(process, buffer, &bytes)?;
+    }
+    Ok(bytes.len() as u64)
 }
 
 fn system_info(process: &Process, address: u64) -> Result<u64, Error> {

@@ -3,7 +3,7 @@
 # again after a restart. A program can wait for a part of the registry to
 # change. The keys of the system and of other programs it can read and
 # nothing else.
-option features test-mirror
+option features test-mirror,start-windows
 wait-serial "shell? /> " 120
 line "cd /samples"
 wait-serial "shell? /samples> " 20

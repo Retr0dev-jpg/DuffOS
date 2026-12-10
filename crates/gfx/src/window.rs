@@ -56,6 +56,38 @@ pub enum WindowEvent {
     CloseRequest,
     /// The program has to end now.
     Close,
+    /// Something is carried over the client area with the mouse: the
+    /// pointer has come over it, has moved there, or Ctrl, Shift or Alt
+    /// changed. The program says what letting go here would do; until it
+    /// does, the answer is that nothing would be taken.
+    DragOver {
+        x: i32,
+        y: i32,
+        /// The modifier keys that are held.
+        modifiers: Modifiers,
+        /// The drag began in this very window.
+        own: bool,
+    },
+    /// What was carried over the client area is there no more: the pointer
+    /// has left, or the drag is over without anything being let go here.
+    DragLeave,
+    /// What was carried was let go over the client area: the program does
+    /// with it what the place and the keys call for.
+    Drop {
+        x: i32,
+        y: i32,
+        /// The modifier keys that were held.
+        modifiers: Modifiers,
+        /// The drag began in this very window.
+        own: bool,
+    },
+    /// The drag that began in this window is over: the button was let go,
+    /// or the drag was called off. It stands for the release of the button,
+    /// which the window is not told of otherwise.
+    DragEnd {
+        /// A window was given what was carried.
+        taken: bool,
+    },
 }
 
 /// The shape of the pointer over a client area.
@@ -105,6 +137,10 @@ const KIND_FOCUS: u32 = 8;
 const KIND_MENU: u32 = 9;
 const KIND_CLOSE_REQUEST: u32 = 10;
 const KIND_CLOSE: u32 = 11;
+const KIND_DRAG_OVER: u32 = 12;
+const KIND_DRAG_LEAVE: u32 = 13;
+const KIND_DROP: u32 = 14;
+const KIND_DRAG_END: u32 = 15;
 
 // A key is written as its group in the highest byte and a number in the
 // rest: a character, a function key, or one of the named keys.
@@ -232,6 +268,12 @@ impl WindowEvent {
             WindowEvent::Menu(chosen) => [KIND_MENU, chosen.is_some() as u32, 0, 0, 0, chosen.unwrap_or(0) as u32],
             WindowEvent::CloseRequest => [KIND_CLOSE_REQUEST, 0, 0, 0, 0, 0],
             WindowEvent::Close => [KIND_CLOSE, 0, 0, 0, 0, 0],
+            WindowEvent::DragOver { x, y, modifiers, own } => {
+                [KIND_DRAG_OVER, own as u32, x as u32, y as u32, modifier_flags(modifiers), 0]
+            }
+            WindowEvent::DragLeave => [KIND_DRAG_LEAVE, 0, 0, 0, 0, 0],
+            WindowEvent::Drop { x, y, modifiers, own } => [KIND_DROP, own as u32, x as u32, y as u32, modifier_flags(modifiers), 0],
+            WindowEvent::DragEnd { taken } => [KIND_DRAG_END, taken as u32, 0, 0, 0, 0],
         }
     }
 
@@ -270,6 +312,20 @@ impl WindowEvent {
             KIND_MENU => WindowEvent::Menu(if first != 0 { Some(u16::try_from(last).ok()?) } else { None }),
             KIND_CLOSE_REQUEST => WindowEvent::CloseRequest,
             KIND_CLOSE => WindowEvent::Close,
+            KIND_DRAG_OVER => WindowEvent::DragOver {
+                x,
+                y,
+                modifiers: modifiers_of(flags),
+                own: first != 0,
+            },
+            KIND_DRAG_LEAVE => WindowEvent::DragLeave,
+            KIND_DROP => WindowEvent::Drop {
+                x,
+                y,
+                modifiers: modifiers_of(flags),
+                own: first != 0,
+            },
+            KIND_DRAG_END => WindowEvent::DragEnd { taken: first != 0 },
             _ => return None,
         })
     }
@@ -353,6 +409,33 @@ mod tests {
             WindowEvent::Menu(Some(0xFF05)),
             WindowEvent::CloseRequest,
             WindowEvent::Close,
+            WindowEvent::DragOver {
+                x: 40,
+                y: -7,
+                modifiers: none,
+                own: false,
+            },
+            WindowEvent::DragOver {
+                x: i32::MIN,
+                y: i32::MAX,
+                modifiers: Modifiers { ctrl: true, ..none },
+                own: true,
+            },
+            WindowEvent::DragLeave,
+            WindowEvent::Drop {
+                x: 3,
+                y: 900,
+                modifiers: all,
+                own: false,
+            },
+            WindowEvent::Drop {
+                x: -2,
+                y: 0,
+                modifiers: shift,
+                own: true,
+            },
+            WindowEvent::DragEnd { taken: true },
+            WindowEvent::DragEnd { taken: false },
         ];
         for named in NAMED_KEYS {
             events.push(key(named, None, true, none));
@@ -366,7 +449,7 @@ mod tests {
     #[test]
     fn numbers_that_stand_for_nothing_are_no_event() {
         assert_eq!(WindowEvent::from_record(&[0, 0, 0, 0, 0, 0]), None);
-        assert_eq!(WindowEvent::from_record(&[12, 0, 0, 0, 0, 0]), None);
+        assert_eq!(WindowEvent::from_record(&[16, 0, 0, 0, 0, 0]), None);
         assert_eq!(WindowEvent::from_record(&[u32::MAX; 6]), None);
         // A key of no group, a named key behind the last one, a character
         // that is none, a function key that does not fit.
@@ -384,6 +467,31 @@ mod tests {
         assert_eq!(WindowEvent::from_record(&[KIND_MOUSE_DOWN, 0, 0, 0, 0, 256]), None);
         assert_eq!(WindowEvent::from_record(&[KIND_MOUSE_UP, 9, 0, 0, 0, 0]), None);
         assert_eq!(WindowEvent::from_record(&[KIND_MENU, 1, 0, 0, 0, 0x1_0000]), None);
+    }
+
+    #[test]
+    fn the_events_of_a_drag_are_the_kinds_after_the_older_ones() {
+        // A program built before there was dragging passes over kinds it
+        // does not know: these must stay the numbers behind the last one
+        // it knows.
+        let none = Modifiers::default();
+        let over = WindowEvent::DragOver {
+            x: 1,
+            y: 2,
+            modifiers: Modifiers { ctrl: true, ..none },
+            own: true,
+        };
+        assert_eq!(over.to_record(), [12, 1, 1, 2, FLAG_CTRL, 0]);
+        assert_eq!(WindowEvent::DragLeave.to_record(), [13, 0, 0, 0, 0, 0]);
+        let drop = WindowEvent::Drop {
+            x: 5,
+            y: 6,
+            modifiers: none,
+            own: false,
+        };
+        assert_eq!(drop.to_record(), [14, 0, 5, 6, 0, 0]);
+        assert_eq!(WindowEvent::DragEnd { taken: true }.to_record(), [15, 1, 0, 0, 0, 0]);
+        assert_eq!(WindowEvent::DragEnd { taken: false }.to_record(), [15, 0, 0, 0, 0, 0]);
     }
 
     #[test]

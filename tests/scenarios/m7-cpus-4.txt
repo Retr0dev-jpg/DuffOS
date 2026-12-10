@@ -1,10 +1,10 @@
 # Milestone 7: a machine with four processors. DuffOS uses the one it was
 # started on and leaves the others alone; the log must say so.
-option features test-mirror
+option features test-mirror,start-windows
 option no-reboot
 option qemu -smp 4
 wait-serial "shell? /> " 120
-wait-log "explorer| /Home: 2 items" 20
+wait-log "explorer| /Home: 3 items" 20
 expect-serial "[  OK  ] Parsed ACPI MADT (processors: 4,"
 expect-serial "[ INFO ] 4 processors present; DuffOS runs on the boot processor only"
 line "cat samples/hello.txt"

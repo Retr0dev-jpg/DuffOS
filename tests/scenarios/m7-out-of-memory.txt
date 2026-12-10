@@ -7,10 +7,10 @@
 # to take all the rest. With 96 MiB of RAM there is little of it to take,
 # and enough for the Command Prompt to start: with 64 MiB the firmware of
 # QEMU leaves less than 8 MiB, of which programs may not have the last 4.
-option features test-mirror,crash-test
+option features test-mirror,crash-test,start-windows
 option memory 96
 wait-serial "shell? /> " 120
-wait-log "explorer| /Home: 2 items" 20
+wait-log "explorer| /Home: 3 items" 20
 line "crash memory"
 wait-serial "shell| 1 MiB taken" 30
 wait-serial "*** DuffOS kernel panic ***" 60

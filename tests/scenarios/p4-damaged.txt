@@ -2,7 +2,7 @@
 # writes copies of its own file that are damaged, each in another way; the
 # prompt says why each is refused, the log says the same, and a program
 # reads and writes files on the way.
-option features test-mirror
+option features test-mirror,start-windows
 wait-serial "shell? /> " 120
 line "cd tmp"
 wait-serial "shell? /tmp> " 20
@@ -55,7 +55,7 @@ line "cd /"
 wait-serial "shell? /> " 20
 shot p4-damaged
 line "shutdown"
-wait-serial "[  OK  ] Stopped user space (5 programs were started since boot, 0 still ran and were ended)" 30
+wait-serial "[  OK  ] Stopped user space (6 programs were started since boot, 0 still ran and were ended)" 30
 wait-exit 60
 reject-serial "kernel panic"
 reject-serial "[FAILED]"

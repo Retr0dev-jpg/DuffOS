@@ -5,10 +5,10 @@
 # The pointer starts in the middle of the screen (416, 312). The script
 # runner takes the screen for 1280x800, so the mouse is moved by a distance
 # here, not to a place.
-option features test-mirror
+option features test-mirror,start-windows
 option qemu -vga none -device VGA,vgamem_mb=2
 wait-serial "shell? /> " 120
-wait-log "explorer| /Home: 2 items" 20
+wait-log "explorer| /Home: 3 items" 20
 wait-log "Started desktop (" 20
 expect-serial "Configured GOP framebuffer (832x624"
 expect-serial "The command prompt shows 80x25 characters"
@@ -35,7 +35,7 @@ shot m5-832x624-explorer
 key alt-tab
 wait-serial "desktop| focus 2" 10
 line "ls"
-wait-serial "1234  readme.txt" 20
+wait-serial "1595  readme.txt" 20
 wait-serial "shell? /> " 20
 sleep 200
 shot m5-832x624-prompt

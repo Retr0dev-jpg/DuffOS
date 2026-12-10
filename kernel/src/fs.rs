@@ -66,6 +66,11 @@ pub fn take_root(timeout_ms: u64) -> Result<Option<RootVolume>, StillInUse> {
     Ok(volume)
 }
 
+/// Whether there is a root volume.
+pub fn is_mounted() -> bool {
+    ROOT.lock().is_some()
+}
+
 /// A number that changes whenever the contents of the volume may have
 /// changed. Lets a view of a folder notice that it is out of date.
 pub fn generation() -> u64 {

@@ -1,8 +1,8 @@
 //! The settings of the system, as the registry holds them.
 //!
-//! The kernel acts on five values of the branch `system`: the size of the
-//! screen for the next start, two things about the taskbar and two about
-//! the desktop. This module is where they are named, read into the one
+//! The kernel acts on six values of the branch `system`: the size of the
+//! screen for the next start, two things about the taskbar, two about the
+//! desktop and one about the menus. This module is where they are named, read into the one
 //! structure the kernel works with ([`Settings`]), and turned back into
 //! values when a setting changes. The kernel uses it to build its view of
 //! the branch, and the Settings program to show that view and to change
@@ -43,6 +43,9 @@ pub const SHOW_DATE: &str = "system/taskbar/date";
 pub const DESKTOP_ICONS: &str = "system/desktop/icons";
 /// The colour of the desktop, by its name.
 pub const BACKDROP: &str = "system/desktop/colour";
+/// The keys that do the same as an item of a menu, named beside it: yes or
+/// no. One value for the menus of the system and of every program.
+pub const SHORTCUT_HINTS: &str = "system/keyboard/shortcut hints";
 
 /// A value of the system's branch that is not what its key is for.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -80,6 +83,7 @@ pub fn read(mut lookup: impl FnMut(&str) -> Option<Value>) -> (Settings, Vec<Unu
         (GROUP_WINDOWS, &mut settings.group_windows),
         (SHOW_DATE, &mut settings.show_date),
         (DESKTOP_ICONS, &mut settings.desktop_icons),
+        (SHORTCUT_HINTS, &mut settings.shortcut_hints),
     ] {
         if let Some(value) = lookup(key) {
             match value.as_yes_no() {
@@ -113,6 +117,7 @@ pub fn changes(before: &Settings, after: &Settings) -> Vec<(&'static str, Value)
         (GROUP_WINDOWS, before.group_windows, after.group_windows),
         (SHOW_DATE, before.show_date, after.show_date),
         (DESKTOP_ICONS, before.desktop_icons, after.desktop_icons),
+        (SHORTCUT_HINTS, before.shortcut_hints, after.shortcut_hints),
     ] {
         if before != after {
             changes.push((key, Value::YesNo(after)));
@@ -155,6 +160,7 @@ mod tests {
             (SHOW_DATE, Value::YesNo(false)),
             (DESKTOP_ICONS, Value::YesNo(false)),
             (BACKDROP, Value::from("sage")),
+            (SHORTCUT_HINTS, Value::YesNo(false)),
         ]);
         let (settings, unusable) = read(|key| values.get(key).cloned());
         assert_eq!(
@@ -165,6 +171,7 @@ mod tests {
                 show_date: false,
                 desktop_icons: false,
                 backdrop: Backdrop::Sage,
+                shortcut_hints: false,
             }
         );
         assert!(unusable.is_empty());
@@ -183,6 +190,7 @@ mod tests {
             (SHOW_DATE, Value::YesNo(false)),
             (DESKTOP_ICONS, Value::Number(1)),
             (BACKDROP, Value::from("black")),
+            (SHORTCUT_HINTS, Value::from("some")),
         ]);
         let (settings, unusable) = read(|key| values.get(key).cloned());
         // The one value that can be used is; the rest is as if not set.
@@ -200,6 +208,7 @@ mod tests {
                 "system/display/screen size = large is not a size of the screen",
                 "system/taskbar/group windows = maybe is not yes or no",
                 "system/desktop/icons = 1 is not yes or no",
+                "system/keyboard/shortcut hints = some is not yes or no",
                 "system/desktop/colour = black is not a colour of the desktop",
             ]
         );
@@ -225,6 +234,7 @@ mod tests {
             group_windows: false,
             show_date: false,
             desktop_icons: false,
+            shortcut_hints: false,
             ..before
         };
         assert_eq!(
@@ -233,6 +243,7 @@ mod tests {
                 (GROUP_WINDOWS, Value::YesNo(false)),
                 (SHOW_DATE, Value::YesNo(false)),
                 (DESKTOP_ICONS, Value::YesNo(false)),
+                (SHORTCUT_HINTS, Value::YesNo(false)),
             ]
         );
     }
@@ -246,6 +257,7 @@ mod tests {
             show_date: true,
             desktop_icons: false,
             backdrop: Backdrop::Lilac,
+            shortcut_hints: false,
         };
         let mut values = BTreeMap::new();
         for (key, value) in changes(&before, &after) {

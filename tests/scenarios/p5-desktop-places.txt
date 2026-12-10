@@ -1,0 +1,170 @@
+# Phase 5: the icons stay where they were put. They are moved by dragging
+# and with the keys, and the registry holds where each stands
+# (apps/desktop/places). After a restart they are where they were, and
+# something new takes a free cell without moving them. "Arrange" puts all
+# of them in order again, by name or by kind. At the end three icons are
+# put far out and the screen is set to 800x600 for the next start, which
+# is p5-desktop-places-2.
+option features test-mirror
+wait-serial "Started desktop (1280x800, no window is open)" 120
+wait-serial "icons| the desktop is 1280x756: 13 columns of 8 cells" 20
+wait-serial "icons| they stand at: Computer 0.0, Home 0.1, Documents 0.2, Notepad 0.3, Command Prompt 0.4, Settings 0.5, Recycle Bin 0.6" 20
+wait-log "desktop| focus desktop" 10
+sleep 300
+
+# Dragged: one icon to the far corner, one to the bottom of another column.
+mouse-to 1216 60
+mouse-down
+mouse-to 64 60
+wait-serial "icons| dragging Computer" 10
+mouse-up
+wait-serial "icons| moved Computer to 12.0" 10
+mouse-to 1216 588
+mouse-down
+mouse-to 928 676
+mouse-up
+wait-serial "icons| moved Recycle Bin to 3.7" 10
+# Past the edge: as far as the desktop goes.
+mouse-to 928 676
+mouse-down
+mouse-to 928 750
+mouse-up
+wait-serial "icons| dropped where they were" 10
+# With the keys: one icon two cells to the left, and two together one cell.
+mouse-to 1216 500
+mouse-click
+wait-serial "desktop| icon Settings selected" 10
+key alt-left
+wait-serial "icons| moved Settings to 1.5" 10
+key alt-left
+wait-serial "icons| moved Settings to 2.5" 10
+mouse-to 1216 148
+mouse-click
+wait-serial "desktop| icon Home selected" 10
+key shift-down
+wait-serial "desktop| icons selected: 2 things (Home, Documents), the mark on Documents" 10
+key alt-left
+wait-serial "icons| moved Home to 1.1, Documents to 1.2" 10
+wait-serial "icons| they stand at: Notepad 0.3, Command Prompt 0.4, Home 1.1, Documents 1.2, Settings 2.5, Recycle Bin 3.7, Computer 12.0" 10
+sleep 300
+shot p5-places-moved
+
+# The registry holds where each stands.
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "Started command prompt (window 1)" 10
+wait-serial "shell? /> " 20
+line "reg apps/desktop"
+wait-serial "shell| apps/desktop/places/0.3 = Notepad.link" 10
+wait-log "shell| apps/desktop/places/0.4 = Command Prompt.link" 10
+wait-log "shell| apps/desktop/places/1.1 = Home.link" 10
+wait-log "shell| apps/desktop/places/1.2 = Documents.link" 10
+wait-log "shell| apps/desktop/places/2.5 = Settings.link" 10
+wait-log "shell| apps/desktop/places/3.7 = Recycle Bin.link" 10
+wait-log "shell| apps/desktop/places/12.0 = Computer.link" 10
+reject-serial "shell| apps/desktop/places/0.0"
+key alt-f4
+wait-serial "Stopped command prompt (window 1)" 10
+
+# A restart, and they are where they were.
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key up
+key up
+key ret
+wait-serial "desktop| menu chose Restart" 10
+wait-serial "[  OK  ] Unmounted / (volume marked clean)" 60
+wait-serial "[  OK  ] Started desktop (1280x800, no window is open)" 120
+wait-serial "icons| they stand at: Notepad 0.3, Command Prompt 0.4, Home 1.1, Documents 1.2, Settings 2.5, Recycle Bin 3.7, Computer 12.0" 20
+wait-log "desktop| focus desktop" 10
+screen 1280 800
+sleep 300
+shot p5-places-restarted
+
+# Something new takes the first free cell and moves nothing.
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "Started command prompt (window 1)" 10
+wait-serial "shell? /> " 20
+line "echo things to do > /Home/Desktop/agenda.txt"
+wait-serial "icons| they stand at: agenda.txt 0.0, Notepad 0.3, Command Prompt 0.4, Home 1.1, Documents 1.2, Settings 2.5, Recycle Bin 3.7, Computer 12.0" 10
+line "mkdir /Home/Desktop/Box"
+wait-serial "icons| they stand at: agenda.txt 0.0, Box 0.1, Notepad 0.3, Command Prompt 0.4, Home 1.1, Documents 1.2, Settings 2.5, Recycle Bin 3.7, Computer 12.0" 10
+key alt-f4
+wait-serial "Stopped command prompt (window 1)" 10
+wait-serial "desktop| focus desktop" 10
+
+# "Sort by", "Name" puts all of them in order, down the columns from the
+# first cell;
+key shift-f10
+wait-serial "icons| menu of the desktop" 10
+key down
+key down
+key right
+wait-serial "desktop| menu of Sort by at" 10
+key ret
+wait-serial "desktop| menu chose Sort by > Name" 10
+wait-serial "icons| arranged by name" 10
+wait-serial "icons| they stand at: agenda.txt 0.0, Box 0.1, Command Prompt 0.2, Computer 0.3, Documents 0.4, Home 0.5, Notepad 0.6, Recycle Bin 0.7, Settings 1.0" 10
+sleep 300
+shot p5-places-by-name
+# "Sort by", "Kind" the folders first, then the shortcuts, then the texts.
+mouse-to 700 400
+mouse-right-click
+wait-serial "icons| menu of the desktop" 10
+key down
+key down
+key right
+wait-serial "desktop| menu of Sort by at" 10
+key down
+key ret
+wait-serial "desktop| menu chose Sort by > Kind" 10
+wait-serial "icons| arranged by kind" 10
+wait-serial "icons| they stand at: Box 0.0, Command Prompt 0.1, Computer 0.2, Documents 0.3, Home 0.4, Notepad 0.5, Recycle Bin 0.6, Settings 0.7, agenda.txt 1.0" 10
+sleep 300
+shot p5-places-by-kind
+
+# Three of them far out, where a smaller screen has no cells.
+mouse-to 1216 60
+mouse-down
+mouse-to 64 676
+mouse-up
+wait-serial "icons| moved Box to 12.7" 10
+mouse-to 1120 60
+mouse-down
+mouse-to 352 588
+mouse-up
+wait-serial "icons| moved agenda.txt to 9.6" 10
+mouse-to 1216 676
+mouse-down
+mouse-to 448 236
+mouse-up
+wait-serial "icons| moved Settings to 8.2" 10
+wait-serial "icons| they stand at: Command Prompt 0.1, Computer 0.2, Documents 0.3, Home 0.4, Notepad 0.5, Recycle Bin 0.6, Settings 8.2, agenda.txt 9.6, Box 12.7" 10
+sleep 300
+shot p5-places-far
+
+# The next start is at 800x600.
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "Started command prompt (window 2)" 10
+wait-serial "shell? /> " 20
+line "reg set system/display/screen size = 800x600"
+wait-serial "[  OK  ] Changed registry (system/display/screen size = 800x600; saved to /System/Registry/system.txt)" 10
+line "shutdown"
+wait-exit 60
+reject-serial "kernel panic"
+host-file "/System/Registry/apps/desktop.txt" "places/12.7 = Box"
+host-file "/System/Registry/apps/desktop.txt" "places/9.6 = agenda.txt"

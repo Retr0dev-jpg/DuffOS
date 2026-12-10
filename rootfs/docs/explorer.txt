@@ -7,15 +7,27 @@ items. A narrow window leaves out the kind, a narrower one the date too.
 
 Getting around
 
-  Home, Documents, Pictures, Computer   the places at the left
+  Home, Documents, Pictures             the places at the left
+  Computer                              one more: the disks, each with a
+                                        bar that shows how full it is and
+                                        with the room that is left on it.
+                                        Open a disk to see what is on it
+  Recycle Bin                           what was deleted; see below
   double-click a folder                 open it
+  the way in the bar at the top         where the folder lies: Computer,
+                                        the disk, and the folders down to
+                                        this one. A click on a step of it
+                                        goes there
   the arrow to the left                 back to where you were before
-  the arrow up                          the folder this one is in
+  the arrow up                          the folder this one is in; from
+                                        the top of a disk, the disks
   the search box, or just typing        show only the names that contain
                                         what you type; Escape shows all
 
 A click on "Name", "Kind", "Size" or "Date modified" puts the list in that
 order; a second click turns the order around. Folders always come first.
+
+The folder whose files are the icons of the desktop is "Desktop" in Home.
 
 Opening
 
@@ -27,6 +39,10 @@ Opening
   double-click a package        starts the Installer with it. A package
                                 is a file whose name ends with ".duff";
                                 see programs.txt
+  double-click a shortcut       opens what it leads to. A shortcut is a
+                                file whose name ends with ".link"; its
+                                properties say where it leads, and
+                                desktop.txt how one is written
   "Open with..."                in the menu of a file: lists the programs
                                 that open such a file. Tick the box, and
                                 the one you choose is the program for
@@ -45,26 +61,93 @@ Doing things
 
   New                   a new folder or a new, empty text file
   right mouse button    on a file or a folder: Open, Open with (a file),
-                        Cut, Copy, Rename, Delete, Properties; on the
-                        empty part of the list: New folder, New text
-                        file, Paste, Refresh, Properties; on a heading:
-                        the order of the list
+                        Cut, Copy, Shortcut on the desktop, Rename,
+                        Delete, Properties; on the empty part of the
+                        list: New folder, New text file, Paste, Refresh,
+                        Properties; on a heading: the order of the list
 
   Copy puts a copy where you paste it; Cut moves the thing there.
-  Delete always asks first. What is deleted cannot be brought back.
+  "Shortcut on the desktop" puts an icon there that leads to the thing,
+  which stays where it is. For a program the shortcut names the program
+  and is called as the program is; see desktop.txt.
+  Delete sends a thing to the Recycle Bin, without a question. Shift and
+  Delete delete it for good: they ask first.
+
+Several at once
+
+  click                 select one entry alone
+  Ctrl and a click      one more, or one less
+  Shift and a click     everything from the last one to this
+  Shift and Up, Down    the same with the keys
+  Ctrl and Up, Down     move the mark and leave what is selected
+  the space bar         take the marked entry in, or out
+  Ctrl+A                everything in the folder
+  Escape                nothing
+
+  Open, Cut, Copy, Delete and Properties work on everything that is
+  selected: Delete sends all of it to the Recycle Bin, Properties count
+  the things and what they hold together, and the menu of the right
+  button on one of them is for all of them. A name is given to one
+  thing at a time, and no more than eight things are opened at once.
+
+Dragging
+
+  Press on a file or a folder, or on one of several that are selected,
+  and move the pointer with the button held: the things go with the
+  pointer, to another File Explorer, to the desktop, to another
+  program. What would take them lights up.
+
+  let go on                     and the things are moved
+  the list, a file, a heading   into the folder that is shown
+  a folder, or a shortcut to    into that folder
+  one
+  a place at the left           into that place; on "Recycle Bin",
+                                what Delete does
+
+  With Ctrl held when the button is let go, they are copied. Escape
+  carries them no further. Nothing is taken where the thing already
+  is, and a folder goes neither into itself nor into a folder inside
+  it: the crossed circle beside the pointer says so. A name that is
+  taken there is said as Paste says it.
+
+  While the pointer rests at the upper or the lower edge of the list
+  with something carried, the list moves by itself, so that a folder
+  out of sight can be reached. A window that is covered or put away is
+  reached by resting on its button on the taskbar. Nothing is dragged
+  out of the Recycle Bin: restore it first. See desktop.txt.
+
+The Recycle Bin
+
+  The place "Recycle Bin" lists what was deleted: the name, where it
+  was, the size and when it was deleted. Two things of one name lie
+  there side by side.
+
+  Restore               in the menu of a thing: back to where it was. A
+                        folder that is gone is made again; if the name
+                        is taken, you are asked whether to keep both
+  Delete for good...    in the menu, or the Delete key: asks first
+  Empty the Recycle Bin...
+                        in the menu of the empty part of the list:
+                        asks, and says how much goes
+
+  Nothing in the bin is opened, named or copied: restore it first. What
+  lies under /System and /Apps never goes to the bin: there the menu
+  says "Delete...", and deleting asks and is final. See desktop.txt.
 
 Keyboard
 
   Up, Down, Page Up, Page Down, Home, End   move the selection
   Enter                 open
-  Backspace, Alt+Up     the folder this one is in
+  Backspace, Alt+Up     the folder this one is in; above a disk, the disks
   Alt+Left              back
   F2                    rename
-  Delete                delete
+  Delete                delete: to the Recycle Bin
+  Shift+Delete          delete for good, after a question
   Ctrl+C, Ctrl+X, Ctrl+V   copy, cut, paste
   Ctrl+Shift+N          new folder
   Ctrl+F                the search box
   Alt+Enter             properties
+  Shift+F10             the menu of what is selected
   F5                    read the folder again
 
 The list follows what other programs do to the folder by itself.

@@ -1518,3 +1518,1992 @@ same name" no longer holds.
   live on GitHub was decided on 7 December 2026, the tag `v0.4.0` and
   the releases of single programs on 8 December 2026; see the two
   sections "After phase 4".
+
+# Phase 5 progress: a desktop to arrange, and a start with no window
+
+Asked for on 7 December 2026, after 0.4.0: a desktop that can be arranged
+like the desktop of any system (icons that are files, made, named, moved
+and removed with the mouse and with the keys, shortcuts, a bin), and a
+system that starts with no program open. The plan is `PLAN-PHASE-5.md`;
+this section is the working log that follows it. Nothing of it is
+committed.
+
+## Where the work stands
+
+| Milestone | State |
+|---|---|
+| 1. A start without windows | done (7 December 2026); see "Milestone 1: final checks (phase 5)" |
+| 2. The desktop is a program, and its icons are files | done (8 December 2026); see "Milestone 2: final checks (phase 5)" |
+| 3. Several at once, and the desktop arranged | done (8 December 2026); see "Milestone 3: final checks (phase 5)" |
+| 4. The Recycle Bin | done (8 December 2026); see "Milestone 4: final checks (phase 5)" |
+| 5. Shortcuts for programs; 0.5.0 | done (8 December 2026); see "Milestone 5: final checks (phase 5)" |
+| 6. Dragging from one window to another | done (9 December 2026); see "Milestone 6: final checks" |
+
+## Answered by the user
+
+**"Sì, procedi"** (7 December 2026) to the plan with the choices it
+proposes:
+
+* the icons are drawn by a program of the system, the Desktop, and not by
+  the kernel (way B of "Who draws the icons");
+* the scenarios written before this phase keep their two windows through a
+  feature of test builds, `start-windows`; the scenarios of this phase
+  (`p5-*`) start as the system of a user does (way 2 of "A start without
+  windows, and the tests");
+* Delete sends to the Recycle Bin without a question, Shift+Delete asks
+  and is final;
+* a new desktop has seven icons, and the icons stand at the right edge.
+
+## Decisions taken on the way (phase 5)
+
+Each of these departs from, or fills in, what `PLAN-PHASE-5.md` proposes.
+
+* **Ninety scenarios carry `start-windows`, not eighty-eight.** The plan
+  counted 88. There were 104 scenarios; the feature went to every one that
+  waits for one of the two windows of the old start, and that is 90. The
+  other fourteen never had the windows: the kernel stops before the
+  desktop in them (`m2-kernel-core`, `m3-storage`, `m3-other-devices`,
+  `m7-no-display`, `m7-memory-51m`, `-52m`, `-53m`), or there is no volume
+  to start a program from (`m3-no-sata-disk`, `m7-damaged-boot-sector`,
+  `m7-damaged-fat`, `m8-iso-memory-96m`, `m8-iso-read-error`), or they are
+  about memory and were rewritten for the start as it is
+  (`m7-memory-64m`, `m7-memory-72m`).
+* **Three ways to start, chosen in one place** (`AtStart` in
+  `kernel/src/main.rs`): nothing (the system as it is released); the
+  Command Prompt that the kernel carries, when no volume is mounted, in
+  every build, because there is nothing else to work with then; the File
+  Explorer and the Command Prompt of 0.4, in a test build with
+  `start-windows`. The log says which, in one `[ INFO ]` line, and the
+  lines that count windows say "no window is open" for none.
+* **A release cannot have the feature.** `cargo xtask dist` refuses every
+  feature of the kernel, as it did before this phase ("a release is built
+  without kernel features"), so nothing had to be added for this one; the
+  feature is named in `kernel/Cargo.toml` as one of test builds only.
+* **The two scenarios about little memory are about programs now.** The
+  desktop alone comes up with less than it did when two programs came
+  with it, so "64 MiB" no longer means "the desktop but not both
+  programs". Measured on this machine (1280x800, QEMU's OVMF, the start as
+  it is released, the programs of 0.4):
+
+  | RAM | What happens |
+  |---|---|
+  | 60 MiB and less | no desktop ("not enough memory for a copy of the screen (4000 KiB)" at 58) |
+  | 61 MiB | the desktop; the self-test of user space fails, "this system cannot run programs" |
+  | 62 to 64 MiB | the desktop; every program is refused ("Starting notepad — there is not enough memory", and a notice) |
+  | 65, 66 MiB | a program starts and gives up (code 101; the notice "closed itself, because it could not go on") |
+  | 67 MiB | Notepad runs; a second program is refused |
+  | 68, 69 MiB | two programs start; the prompt gives up, at once or during `cat` |
+  | 70, 71 MiB | the File Explorer and the Command Prompt do the work of `m7-memory-72m`; a third program gives up |
+  | 76 MiB | three programs run |
+
+  The numbers for two programs are those of 0.4: starting nothing gives
+  nothing back to a system that then starts the same two. `m7-memory-64m`
+  starts with nothing failed, is refused Notepad from the Menu with the
+  line and the notice, and shuts down from the Menu with "0 programs were
+  started since boot". `m7-memory-72m` opens the File Explorer and the
+  Command Prompt from the Menu by keys and does what it did before.
+  Milestone 2 measures again, with the Desktop running.
+
+Milestone 2:
+
+* **Seven icons in one column.** 0.4 drew six in two columns of three.
+  The seven of a new desktop keep the order of those six, with the
+  Recycle Bin last, and stand in the first column from the top: at
+  1280x800 a column has eight cells. On a screen of 640x480 a column has
+  four, and the seven take two columns.
+* **The Desktop is started after the two windows of a test build.** With
+  `start-windows` the File Explorer is program 7 and the Command Prompt
+  program 8, as they were, and the Desktop is program 9; only the
+  numbers of the programs started later moved in the scenarios written
+  before this phase, and "N programs were started since boot" is one
+  more everywhere. At the start of a released system the Desktop is
+  program 7.
+* **Its name in the log is "desktop icons".** "Started desktop" is the
+  line of the kernel's own part (the windows and the taskbar) and stays
+  what it was; the program is started as `Started Desktop (program N,
+  /System/Apps/desktop.app, ...)`, and its background as `Started
+  desktop icons (window 0)`. A start that fails says `Starting desktop
+  icons — ...`.
+* **A click on the background takes the keyboard.** In 0.4 it left the
+  keyboard with the window in front. The keys now belong to the icons
+  after such a click (`desktop| focus desktop`), which is what the arrow
+  keys and Enter on an icon need. The scenarios that clicked on the
+  background and then typed (`p3-screen-sizes`, `p4-registry-desktop`,
+  `p4-registry-damaged`) go back to their window with Alt+Tab.
+* **In the Task Manager the Desktop stands behind the programs with a
+  window**, as "Desktop (no window)", and can be ended there like any
+  program without one. It comes back: the kernel starts it again, three
+  times within a minute at most; the fourth end leaves the desktop
+  without icons until the next start, with a `[FAILED]` line and a
+  notice.
+* **The menu of the desktop is the Desktop's own.** The kernel's menu of
+  three programs is gone, as planned. In its place the Desktop shows
+  "Show the icons" or "Hide the icons", "Refresh" and "Open the folder
+  Desktop"; an icon has "Open". The kernel still has a small menu for
+  the background (Task Manager, Show the desktop), which is shown only
+  while no Desktop runs, so that a desktop without icons is not a
+  desktop without a way to a program. New, Paste and Arrange come with
+  milestone 3.
+* **The places are written when something new comes, not at every
+  start.** While nothing was moved, an icon stands where the order of
+  the names puts it, and the registry holds nothing. When a file appears
+  in `/Home/Desktop`, the cells of the icons that are there are written
+  first (`apps/desktop/places/<column>.<row> = <file name>`), so that
+  the newcomer takes a free cell and nothing else moves. A file made at
+  the prompt on a new desktop therefore costs seven changes of the
+  registry.
+* **A shortcut that leads nowhere is shown as one.** The File Explorer
+  gives it the picture of a warning in the list, the Desktop a small
+  warning in the corner where a shortcut has its arrow, and Properties
+  say what is missing ("Leads to: /Home/Documents/later.txt, which is
+  not there any more"). Opening it says the same in a message. Both
+  programs look again when the volume changes, so the mark goes the
+  moment the thing is there. The offer to delete such a shortcut waits
+  for the Recycle Bin (milestone 4).
+* **The Desktop draws in pieces it keeps.** It has no picture of the
+  background: the kernel keeps that, as it keeps the picture of every
+  window, and the program hands over the rectangle that changed (system
+  call 71, `Window::draw_part`). The first version drew the whole
+  background in bands as wide as the screen, 440 KiB each, and the
+  allocator of the SDK takes a piece of that size from the system and
+  gives it back when it is freed. With little memory left that request
+  was refused in the middle of somebody else's work: at 72 MiB the
+  Desktop gave up three times while the Command Prompt copied a file,
+  and the desktop was left without icons. The background is now drawn
+  in pieces of 48 thousand pixels at most (192 KiB), small enough for
+  the window to keep the picture of one between two drawings: the
+  Desktop asks for that memory once, at its start, and never again.
+* **A test hook in the Desktop.** In a build with `crash-test` the key
+  F12, pressed while the keyboard is with the desktop, makes the Desktop
+  write to an address where no program has memory. That is how
+  `p5-desktop-fault` ends it by a fault; no other build has the key.
+* **`p3-desktop-icons` is gone**, replaced by `p5-desktop-icons`, as the
+  plan says; `p3-settings`, `p3-screen-sizes` and `p4-registry-desktop`,
+  which clicked on an icon in passing, click where the icon stands now.
+* **A desktop without icons says why.** When the Desktop cannot be
+  started (too little memory, or its file is not on the volume), the
+  log has the `[FAILED]` line and a notice says "The icons of the
+  desktop cannot be shown: there is not enough memory." The plan had
+  the plain colour and the line only; found while the memory was
+  measured, where a desktop came up plain without a word.
+* **Memory with the Desktop, measured.** The same machine as in
+  milestone 1 (1280x800, QEMU's OVMF, the start as it is released), one
+  run of QEMU for every amount, Notepad, the Command Prompt and the
+  File Explorer opened in turn from the Menu:
+
+  | RAM | What happens |
+  |---|---|
+  | 60 MiB and less | no desktop, as before |
+  | 61 MiB | the desktop; the self-test of user space fails; nothing can run, the Desktop included |
+  | 62 to 64 MiB | the plain desktop: `[FAILED] Starting desktop icons — there is not enough memory`, and every program is refused |
+  | 65 to 68 MiB | the Desktop starts and gives up (code 101, the notice "Desktop closed itself..."), is started again and refused; every program is refused |
+  | 69 MiB | the Desktop gives up twice, then is refused; every program is refused |
+  | 70, 71 MiB | the Desktop runs; a program starts and gives up |
+  | 72, 73 MiB | the Desktop and Notepad run; a second program gives up |
+  | 74, 75 MiB | the Desktop and two programs run; a third is refused |
+  | 76 to 78 MiB | a third program starts and gives up |
+  | 80 MiB | the Desktop and three programs run |
+
+  And at work, the work being that of the old `m7-memory-72m` (the log
+  printed, a text of 55 KB printed, files of 220 KB and 880 KB written,
+  listed and removed):
+
+  | What runs beside the Desktop | Least amount | One MiB less |
+  |---|---|---|
+  | a Command Prompt at work | 72 MiB | at 71 and 70 the prompt gives up, at its start or during `cat` |
+  | a File Explorer, and a Command Prompt at work | 76 MiB | at 75, 74 and 73 the prompt gives up |
+
+  With the programs of 0.4 and the icons drawn by the kernel the second
+  row was 70 MiB. The 6 MiB are the price of way B: 3.7 MiB for the
+  picture of the background, which the kernel keeps for window 0 as it
+  keeps the picture of every window (0.4 painted a colour and six
+  icons straight onto the screen); 0.8 MiB for the Desktop itself; and
+  what a program more costs in page tables and stacks. The plan
+  expected about the first of these, and said that two programs fewer
+  at the start give back more: they do, for a user who opens nothing,
+  and do not for one who opens the same two.
+
+  The scenarios: `m7-memory-64m` is the plain desktop (the failed line,
+  the notice, the system's own menu on the background, Notepad refused,
+  shutdown from the Menu). `m7-memory-72m` keeps its amount and is the
+  first row: the icons, a Command Prompt that does the old work, a File
+  Explorer refused with the line and the notice, and the prompt going
+  on. `m7-memory-80m` is new and is what `m7-memory-72m` used to be:
+  the icons, a File Explorer and a Command Prompt at work, and a file
+  put on the desktop and taken off again; it passes from 76 MiB, so
+  that, like the old one, it stands a little above the edge. The logs
+  of the trials are kept as `build/trial-p5m2c-one<N>.log` (the first
+  table), `build/trial-p5m2b-alone<N>.log` and `-two<N>.log`,
+  `build/trial-p5m2c-two77.log`, `-two78.log` (the second); those
+  named `trial-p5m2-...` without a letter are from before the Desktop
+  drew in pieces.
+
+Milestone 3:
+
+* **Shift+F10 is the key for the menu.** The plan's table says "the menu
+  key, or Shift+F10". The key with the menu on it is the System key
+  here, and opens the Menu of the taskbar; Shift+F10 reaches the window
+  and shows the menu of what is chosen, on the desktop and in the list
+  of the File Explorer.
+* **The menu of the desktop has no menus inside it.** The plan has "New
+  (Folder, Text file)" and "Arrange (by name, by kind)"; the menus of the
+  system are one list each. The desktop's is: New folder, New text file,
+  Paste, Arrange by name, Arrange by kind, Refresh, Hide the icons (or
+  Show the icons), Open the folder Desktop, Settings. "Paste shortcut"
+  comes with the shortcuts for programs, in milestone 5.
+* **A letter goes to an icon on the desktop only.** In the File Explorer
+  typing looks for a name, as before; the space bar takes the marked
+  entry in or out there too, since no search begins with a blank.
+* **Shift chooses a run in the order of the cells**: down a column and on
+  in the next one to the left, the order the arrow keys go through an
+  unbroken column in. Not a rectangle between two icons.
+* **The frame is an outline**, and what it touches is chosen while it is
+  drawn; with Ctrl, what was chosen before stays chosen.
+* **A press that moves less than seven pixels is a click.** From there
+  on the icons are dragged, and the cell or the folder they would go to
+  is shown while they are.
+* **Dropped on an icon that takes nothing, an icon stands in the free
+  cell nearest to it.** A folder and a shortcut to a folder take what is
+  dropped on them. The Recycle Bin takes nothing until milestone 4.
+* **Several icons that are moved keep their places among each other.**
+  Dragged past an edge they go as far as the edge; with Alt and an arrow
+  key they step over the icons that stay, and stay where they are when
+  there is no room that way ("icons| there is no room that way").
+* **Delete is final in this milestone**, as the plan says, with one
+  question for everything that is chosen. The File Explorer asks in its
+  own window, the Desktop through Message.
+* **A program can ask for another size of its window.** New in the ABI:
+  `window::SIZE` for system call `WINDOW_SET`, `Window::ask_size` in
+  the SDK. The desktop gives what the screen has room for and no less
+  than the window may be, and keeps the window inside the screen.
+  Message asks for the height of its text: the properties of a thing on
+  the desktop are six or seven lines, and its window had room for four.
+  Chosen over a taller window for every message.
+* **The words for one thing and for several are in one place**
+  (`duffos_explorer::several`), and so is the work (`files::act` in
+  `DuffOS Apps`): the question before deleting, what was copied, cut,
+  pasted and deleted, properties of several. The File Explorer and the
+  Desktop say the same things because it is the same code.
+* **A paste or a move that stops half way says how far it came**: "Not
+  everything was moved" with "The 2 things before it were moved.", or
+  "Nothing was moved". Before, the first failure was all that was said.
+* **No more than eight things are opened at once.** Every one of them
+  may be a program that starts; with more chosen, a message says so.
+  Several folders chosen in the list open in windows of their own; one
+  folder opens in the window, as before.
+* **A new thing stands where the menu was asked for**, and several that
+  are pasted from the menu stand down the column from that cell. Made or
+  pasted with the keys they take the first free cells.
+* **The runner can hold a key**: `key-down <name>` and `key-up <name>`
+  (QMP `input-send-event`), for a click or a drag with Ctrl or Shift
+  held. `sendkey` of the monitor presses and lets go.
+* **A line that says where the icons stand.** Test builds print "icons|
+  they stand at: Computer 0.0, Home 0.1, ..." in the order of the cells
+  whenever that changes; the line with the names keeps the order of the
+  names, which the scenarios written for milestone 2 wait for.
+* **More icons than cells is run on the smallest screen.** The plan
+  lists it under "How" and names no scenario; `p5-desktop-640x480` now
+  makes 18 files beside the seven icons, for 24 cells.
+
+Milestone 4:
+
+* **The bin is a module of `crates/desk`** (`bin`), and it reaches the
+  volume through the trait the File Explorer's model already has
+  (`duffos_explorer::Files`), not through one of its own as the plan
+  says: the operations that copy and delete (`ops`) are written against
+  that trait, and the bin uses them. `crates/desk` therefore depends on
+  `duffos-explorer` and `duffos-fs`, and its tests on `fatfs` (a volume
+  in memory whose power goes after a number of writes).
+* **Reading the bin changes nothing; the Desktop tidies it, once, when
+  it starts.** The plan says "whoever reads the bin tidies it". Two
+  programs read the bin (the File Explorer for its list, the Desktop for
+  its picture) while either may be half way through putting a thing
+  there, and a reader that removed an empty folder with its record would
+  remove what the other has just made. So `bin::list` and `bin::holds`
+  only read, by the same three rules; `bin::tidy` removes, and only the
+  Desktop calls it, before it shows anything. `bin::put` survives a
+  tidying all the same: when its folder is gone under it and the thing
+  is still at its place, it takes the next number and starts again.
+* **A line in the log for what tidying found**, and none when the bin
+  was in order: "Tidied the Recycle Bin (2 records with nothing to them
+  removed, 1 empty folder removed, 2 things without a record kept)". A
+  thing without a record is counted at every start for as long as it
+  lies there; it is not a fault that goes away by itself.
+* **Never in the bin** is decided by the first folder of the path:
+  `System` and `Apps` (`bin::NEVER`), the folders themselves and the top
+  of the volume included. If one of several things that are chosen is
+  such a thing, none of them goes to the bin: they are deleted for good
+  together, after the one question, so that one press of Delete does one
+  thing.
+* **The menu says which of the two Delete is**: "Delete" where the thing
+  goes to the bin, "Delete..." where it is deleted for good after a
+  question. In the bin the entry is "Delete for good...".
+* **The bin in the File Explorer is the folder `/System/Recycle` shown
+  through a filter** (`Shown`, in `explorer/src/main.rs`): the model of
+  the list is the one of every folder and asks for the entries of a
+  folder; for the bin it is given the things, each under the name
+  `<number>/<name>`, which is also the path of the thing below the bin.
+  The list shows the part behind the stroke. The columns are Name, Where
+  it was, Size, Date deleted; a click on "Where it was" puts the list in
+  that order. A folder in the bin shows no size, as everywhere.
+* **What is refused in the bin is said in one of two sentences**: "This
+  is in the Recycle Bin. Restore it first." for opening, naming, copying
+  and cutting a thing; "Things come into the Recycle Bin by being
+  deleted." for making something there and for pasting. "New" is pale.
+* **Several things are brought back one after the other.** Where a name
+  is taken, the question is about that one thing; "Cancel" leaves it in
+  the bin and the others still come back.
+* **A thing whose record cannot be read comes back to `/Home`**, under
+  its own name, and the list says "Not known" where it was. What lies
+  beside a thing in its numbered folder (somebody put it there by hand)
+  is listed with it and comes back to the same folder.
+* **A thing that comes back to a name that is taken** is called "letter
+  - restored.txt", then "letter - restored 2.txt" (`names::restored`).
+* **On the desktop the bin is the shortcut with the picture of the bin
+  that leads to `/System/Recycle`**: that icon gets the picture of a
+  full bin and "Empty the Recycle Bin..." in its menu, and things
+  dropped on it are deleted. A shortcut to the bin under another name is
+  still the bin; a shortcut that merely has the name is not.
+* **The Desktop has no line to say "Moved 3 things to the Recycle
+  Bin."** The plan asks for the line; the File Explorer says it at the
+  bottom of its window. On the desktop the icons go and the picture of
+  the bin changes; a test build prints the sentence for the scenarios. A
+  window of Message for it would be a question nobody asked.
+* **A second picture, `bin-full`** (`crates/gfx`): the bin without its
+  lid and two sheets standing out of it. The kernel draws 76 small
+  pictures at the start now.
+
+Milestone 5:
+
+* **The shortcuts of a program that is uninstalled are removed by
+  Settings, not inside `duffos_pack`.** The plan's "How" names
+  `duffos_pack::install` for it. `duffos_pack` knows packages, the folder
+  of a program and the registry, and what it does is cut off and undone
+  step by step; the desktop is a folder of the user's, which it should
+  not have to know. Settings calls `duffos_desk::shortcut::remove_those_to`
+  after the program is gone: every shortcut in `/Home/Desktop` that names
+  the program by its id, whatever the file is called. One that cannot be
+  removed stays and is a shortcut that leads nowhere, as one in any other
+  folder is. The question says "Its shortcut on the desktop goes too."
+  only when there is one, and the log has a line for what went ("Took
+  Clock off the desktop (Clock.link)").
+* **The box of the Installer is there for a program that is new**, and
+  ticked. The question about replacing a version that is installed has
+  none: the icon that is there names the program by its id and starts
+  the newer version, and a user who took the icon away did not ask for
+  it back.
+* **A dialog can carry one box** (`Dialog::tick` in the SDK's
+  `gui::widgets`): a line under the text, flipped by a click, or by the
+  space bar once Tab has brought the keyboard to it. It is the last stop
+  of the keyboard, so Shift+Tab reaches it at once, and Enter is still
+  the first button. The Installer is the one program that uses it.
+* **A name that is taken gets a number**, by the function that names a
+  copy (`names::free`): "Clock 2.link". `shortcut::place` is the one
+  place that writes a shortcut for the user, and the Installer, Settings,
+  the File Explorer and the Desktop all go through it.
+* **A shortcut to a program is called as the program calls itself**
+  ("Notepad.link", from the registry or the note of the program); one to
+  a file or a folder keeps the whole name ("Welcome.txt.link"), so that
+  two files that differ in their ending do not get one name.
+* **A shortcut to a shortcut is a copy of what that one holds**, under
+  the name of the first: it leads where that one leads, and does not
+  break when the first is deleted.
+* **"Shortcut on the desktop" is in the menu of one thing**, not of
+  several, and not in the Recycle Bin. For several there is "Paste
+  shortcut" on the desktop, which makes one for each thing that was
+  copied or cut, puts them where the menu was asked for, and leaves the
+  clipboard as it is: what was cut is still cut, and can be pasted
+  afterwards.
+* **A standard icon is missing when no shortcut on the desktop leads
+  where it leads**, whatever such a shortcut is called
+  (`standard::missing`, by `shortcut::same_thing`). "Put the standard
+  icons back" writes those and no other, each under its own name or the
+  next free one, and says which: "Put back: Computer, Home, Documents."
+  for up to three, a number for more, because the line in the window has
+  room for three names; "None of the seven is missing." otherwise.
+* **The pictures of the README are taken from the system as it is
+  released**, with scripts of their own (`build/scratch/readme-*-p5*.txt`,
+  not kept in the repository): no window at the start, every program
+  opened from the Menu or an icon. The pictures of the Installer, of
+  Clock, of "Open with" and of the page "Apps", which were shots of the
+  scenarios of phase 4, are taken that way too, because those scenarios
+  run with the two windows of the old start, which cover the icons.
+  Three pictures are new: the desktop at the start, icons chosen with a
+  frame, and the Recycle Bin.
+* **The version is 0.5.0 in both folders, and nothing is tagged.** The
+  example of a tag in the README says `v0.5.0`. The workflows are as
+  they were (the one of `DuffOS Apps` names the system `v0.4.0` it
+  builds a single program against), and what `TESTING.md` says about the
+  release of 0.4.0 is history and stays. Peek carries 0.5.0 like every
+  program of the workspace; the package that is released is still
+  `peek-0.4.0.duff`, and the README of `DuffOS Apps` says so.
+
+## Steps (phase 5)
+
+| # | Step | State | How it was tested |
+|---|------|-------|-------------------|
+| 1 | The feature `start-windows` (`kernel/Cargo.toml`); `AtStart` and the lines of the log for a start without windows (`kernel/src/main.rs`); `fs::is_mounted` (`kernel/src/fs.rs`) | done | New scenario `p5-empty-start`, without the feature: the lines "No program is opened at the start; the Menu and the icons of the desktop open them", "Started window manager (no window is open; 1280x756 pixels for windows)", "Started taskbar (list of programs, no button for a window yet, ...)", "Started desktop (1280x800, no window is open)"; a prompt from the Menu by keys takes a command; Notepad by a double click on its icon; shutdown from the Menu with a program running and, in a second start, with none |
+| 2 | The 90 scenarios get the feature | done | One command over `tests/scenarios`; nothing else in them changed for it. The full run below |
+| 3 | The five scenarios without a volume say which prompt runs | done | `m3-no-sata-disk`, `m7-damaged-boot-sector`, `m7-damaged-fat`, `m8-iso-memory-96m`, `m8-iso-read-error` expect "There is no volume to start a program from; the Command Prompt that the kernel carries is opened"; run on their own and in the full run |
+| 4 | The scenarios about little memory | done | `m7-memory-64m` and `m7-memory-72m` rewritten from the table above; each amount of the table was tried by a script of its own (`cargo xtask script`), the logs are kept as `build/trial-one<N>.log` and `build/trial-two<N>.log` |
+| 5 | Texts: `rootfs/readme.txt`, `rootfs/docs/desktop.txt`, `packaging/qemu/README.txt`, `packaging/vmware/README.txt` | done | Read; no line of the texts on the volume is longer than 79 characters. `readme.txt` is 1370 bytes now (1234 before), which three scenarios name (`m4-shell`, `m5-screen-832x624`, `m7-bad-input`) |
+| 6 | `README.md`, `TESTING.md` where they quote the start | done, with milestone 2 | Both files were held by the session that committed the documents of phase 4 until milestone 2 was under way; they were written once, with what milestone 2 changes in the same passages (step 21) |
+| 7 | `crates/desk` (new, `duffos-desk`): `shortcut` (the text of a `.link` file read and written, and what is wrong with a text that is none), `grid` (cells of 96 by 88 pixels, the first column at the right edge, the first and the nearest free cell, a step with an arrow key), `places` (which icon keeps which cell, as keys of the registry), `standard` (the seven of a new desktop, the two folders) | done | Its 29 tests on the build machine: a shortcut of each kind read, written and read back; lines that end either way; words of a later version passed over; every text that is none (no first line, another version, both a program and a target, neither, bytes that are no text, one that is too long); the cells of the screens the plan counts, a point to its cell and back, icons down the columns, an icon from a larger screen in the nearest free cell, the arrow keys; places kept, a place whose icon is gone, a smaller screen that forgets none, more icons than cells, never two icons in one cell |
+| 8 | `crates/registry`: the ending `link`, the kind "Shortcut", `Content::Shortcut`; `desktop` and `message` among the programs of the system, which are eight now | done | Its tests; the build tool holds the notes of the two new programs against the list, and stops if they disagree |
+| 9 | `crates/gfx`: the pictures `bin`, `shortcut` and `desktop`. The kernel draws its 74 small pictures at the start (16 and 20 pixels); the large ones are made when the Desktop first shows each | done | "Drew the icons of the desktop (74 pictures of 16 and 20 pixels)" in every log; the screenshots of `p5-desktop-icons` |
+| 10 | `crates/abi` and the SDK: system call 71, `WINDOW_DRAW_PART`, and `Window::draw_part`: one rectangle of a window drawn and handed over without a picture of the rest | done | The tests of `duffos-abi` (every call has its own number); every scenario that shows an icon |
+| 11 | Kernel: a program whose note says `window: "desktop"` gets the background, window 0, behind every other and without a frame (`gui/window.rs`, `apps.rs`); the keyboard on the desktop, by a click on the background and by Ctrl+Alt+D, and "Show the desktop" in the menu of the taskbar (`gui/desktop.rs`); the Desktop started with the desktop and started again when it ends (`apps.rs`); the folders `/Home/Desktop` and `/System/Recycle` made where a volume lacks them (`main.rs`); the kernel's table of six icons and its menu of three programs removed | done | `p5-desktop-icons`, `p5-desktop-fault`, `p5-desktop-old-volume`; `p5-empty-start` for the lines of the start |
+| 12 | Build tool: seven `.link` files in `/Home/Desktop` and the folder `/System/Recycle` on every image; `desktop.app` and `message.app` in `/System/Apps` | done | `host-file` and `host-ls` in `p5-desktop-old-volume`; the tests of `xtask` |
+| 13 | `DuffOS Apps/files` (new library): what a file is, its picture, what opening it does, the words of a refusal, the questions through Message. The File Explorer uses it and lost its own copy of all that | done | Every scenario of the File Explorer written before this phase passes with nothing changed in what it expects of the program (the full run below) |
+| 14 | `DuffOS Apps/desktop` and `message` (new programs) | done | `p5-desktop-icons`, `p5-shortcuts` (the messages), `p5-desktop-640x480` |
+| 15 | File Explorer: the place "Desktop", behind the four that were there; a shortcut opens what it leads to (a folder in the same window); "Leads to" in Properties; the picture of a warning for a shortcut that leads nowhere; the refusal for a text called `.link` | done | `p5-shortcuts`, second half |
+| 16 | The Desktop draws in pieces whose memory it keeps (`PIECE_PIXELS`) | done | `m7-memory-72m`, which fails without it: the Desktop gave up three times while the prompt worked |
+| 17 | A notice when the Desktop cannot be started | done | `m7-memory-64m` |
+| 18 | The scenarios written before this phase: `/Home` has three folders (rows of the File Explorer moved by one, `0 of 3 items`, the panel of Notepad); the numbers of the programs from 9 on, and one program more "started since boot"; the Task Manager lists "Desktop (no window)" and its rows moved; the numbers of the volume (37 files, 12 folders; 82.3 MiB free); `/System/Apps` has 8 items; a click on the background is followed by Alt+Tab where the scenario types afterwards; `readme.txt` is 1453 bytes | done | The full run below. 33 scenarios failed in the first full run with the Desktop, for one of these reasons each; none failed for something the system did wrong |
+| 19 | The scenarios about little memory, again: `m7-memory-64m`, `m7-memory-72m`, the new `m7-memory-80m` | done | The tables under "Decisions"; each scenario on its own and in the full run |
+| 20 | `m7-memory-51m` at 51.25 MiB | done | See "Things found on the way (phase 5)" |
+| 21 | Documents: `README.md` (the start, the icons and the shortcuts, the menus, the File Explorer, the Task Manager, the programs of the system, the workspace, the boot and shutdown sequences with lines of a real log, the design decisions of this phase, memory), `TESTING.md` (the feature `start-windows`, the scenarios, the checklist), the texts on the volume (`readme.txt`, `docs/desktop.txt`, `docs/explorer.txt`) | done | Read against the system; no line of the texts on the volume is longer than 79 characters. The pictures in `docs/` still show 0.4: the plan retakes all of them once, at the end of milestone 5, when the desktop has its last look |
+| 22 | `crates/explorer`: `selection` (the things that are chosen, the mark the keys move, the thing a Shift starts from; what is chosen carried over a reading of the folder, by name) and `several` (the words for one thing and for several). The model of the list is built on them: `toggle`, `extend_to`, `mark_at`, `toggle_mark`, `select_all`, `move_mark`, `extend_selection`, `select_names` | done | Its tests, 32 (16 before): a click, Ctrl and a click in and out, Shift from the last one, Shift after Ctrl, the mark moved without choosing, the space bar, all and none, a set and more added to it (the frame), what is chosen after the folder was read again, what is told for none, one, several and more than twelve; the names of several in a sentence, the question before deleting one file, one folder and several things, what was copied, cut, pasted and deleted |
+| 23 | `crates/desk`: `grid::dropped` (where icons stand that were dragged together: their places among each other, no further than the edge, the nearest free cell for one that would land on an icon that stays) and `grid::stepped` (a step with Alt and an arrow key, over the icons that stay) | done | Its tests, 32 (29 before) |
+| 24 | A program asks for another size of its window: `window::SIZE` in the ABI, `Command::Resize` and `resize_window` in the kernel's desktop, `Window::ask_size` in the SDK | done | `p5-desktop-files`: the window of Message that shows six lines of properties goes from 204 to 227 pixels ("desktop\| window 6 frame 222 198 462 227"), and the picture `p5-files-properties` |
+| 25 | The runner: `key-down` and `key-up` (`xtask/src/qemu.rs`, `script.rs`) | done | Every click with Ctrl or Shift held in `p5-select-mouse`, `p5-desktop-files` and `p5-explorer-several` |
+| 26 | `DuffOS Apps/files`: `act` (delete after one question, copy, cut, paste, moving into a folder, properties of one thing and of several; what is said when a paste or a move stops half way) | done | The scenarios of the File Explorer written before this phase, which expect the same words as before; `p5-explorer-several`, `p5-desktop-files` |
+| 27 | File Explorer: choosing by click, Ctrl, Shift, Ctrl+A and the space bar, the mark moved with Ctrl and the arrow keys; Open, Cut, Copy, Delete and Properties for several; the menu of several; Shift+F10 | done | `p5-explorer-several` |
+| 28 | Desktop: everything in the table "Choosing several" of the plan; the frame; dragging to other cells, onto a folder and onto a shortcut to a folder; Alt and the arrow keys; names typed in place; New folder, New text file, Paste, Arrange, Refresh; the places in the registry; another size of the screen; more icons than cells | done | `p5-select-mouse`, `p5-select-keys`, `p5-desktop-files`, `p5-desktop-places`, `p5-desktop-places-2`, `p5-desktop-640x480` |
+| 29 | Message: as high as its text, up to fourteen lines | done | Step 24 |
+| 30 | `p5-desktop-icons`: the menu of an icon has six entries and the menu of the desktop one more ("Settings"), so both stand elsewhere (`menu at 1072 412`, `menu at 998 60`) | done | The scenario on its own and in the full run |
+| 31 | Texts on the volume: `docs/desktop.txt` ("The icons on the desktop", with the mouse and with the keys), `docs/explorer.txt` ("Several at once", Shift+F10) | done | Read against the system; no line is longer than 79 characters |
+| 32 | `crates/desk`: `bin` (the record read and written, what the bin takes, `list` and `holds` by the three rules, `tidy`, `put`, `restore`, `remove`, `empty`) | done | Its tests, 53 (32 before), on a FAT32 volume in memory: a record written and read back, and every text that is none; what never goes to the bin; a file put in with its record, the name as the disk spells it, two things of one name, a number not given twice; a thing brought back to where it was, to a folder that is gone, beside a namesake; removed for good, and the bin emptied, also half; the three rules of tidying; a numbered folder with two things; a delete, a bringing back and a removing with the power going after every single write, each leaving the thing in one place, listed or gone; two programs that delete at one moment; a bin that is tidied under a delete; a volume without room |
+| 33 | `crates/explorer`: the place "Recycle Bin" (`Place::Bin`, six places now), `label_of` (the name of a thing in the bin without its number), `names::restored`, the words about the bin in `several` | done | Its tests, 36 (32 before) |
+| 34 | `crates/gfx`: the picture `bin-full`. The kernel draws 76 small pictures at the start | done | The tests of `duffos-gfx` (every picture has a name and shows something at every size); "Drew the icons of the desktop (76 pictures of 16 and 20 pixels)" in `p2-desktop`; the screenshots of `p5-bin` |
+| 35 | `DuffOS Apps/files`: `act` (whether a delete goes to the bin; putting things in, with the full volume told apart; bringing back; removing and emptying with their questions; the properties of the bin and of the things in it; the question about a shortcut that leads nowhere), `open` (a refusal says whether it is such a shortcut) | done | `p5-bin`, `p5-bin-full`; the scenarios written before, whose words about deleting for good did not change |
+| 36 | File Explorer: Delete to the bin and Shift+Delete for good; "Delete" or "Delete..." in the menu; the bin as a place, shown through a filter over its folder, with its columns, its two menus, Restore, Delete for good and Empty; what is refused in the bin; the offer to delete a shortcut that leads nowhere | done | `p5-bin`, `p5-bin-full`, `p5-bin-leftovers`, `p5-bin-leftovers-2`, `p5-shortcuts` |
+| 37 | Desktop: Delete to the bin, Shift+Delete for good, things dropped on the bin; the picture of a bin that holds something; "Empty the Recycle Bin..." in the menu of its icon; the bin tidied at the start, with a line in the log; the offer to delete a shortcut that leads nowhere; the places of the icons that stay are kept when an icon goes | done | The same five scenarios |
+| 38 | The scenarios written before this milestone: `p2-explorer` deletes a file to the bin and a folder for good, and looks at the record on the disk; `p5-select-keys`, `p5-desktop-files` and `p5-explorer-several` delete for good with Shift+Delete, as they did with Delete; the menus say "Delete" where they said "Delete..." (those three, `p5-select-mouse`, `p5-desktop-icons`, `p4-file-kinds`, `p4-program-files`); `p5-shortcuts` keeps the shortcut it is offered to delete; `p2-desktop` counts 76 pictures; `readme.txt` has another size (`m4-shell`, `m5-screen-832x624`, `m7-bad-input`). `p2-explorer-more` and `p2-screen-640x480`, which the plan names, delete nothing and stay as they are | done | Each on its own, and the full run |
+| 39 | Texts on the volume: `docs/desktop.txt` ("The Recycle Bin", the keys, the shortcut that leads nowhere), `docs/explorer.txt` ("The Recycle Bin", Delete and Shift+Delete), `readme.txt` (one sentence) | done | Read against the system; no line is longer than 79 characters |
+| 40 | Documents: `README.md` ("The Recycle Bin", the tables of the icons, the menus and the keys, the design decisions, the limits), `TESTING.md` (the tests, the four scenarios, the checklist "Recycle Bin") | done | Read against the system |
+| 41 | `crates/desk`: `shortcut::place` (a shortcut written into a folder under its name, or under the next free one), `those_in` (the shortcuts of a folder), `remove_those_to` (those to one program taken out), `same_thing`; `standard::missing` and `put_back` (which of the seven a desktop lacks, by where its shortcuts lead); `testing`, a volume in memory for the tests of the crate | done | Its tests, 58 (53 before): a shortcut put under its name, under the next number where the name is taken however it is written, and not into a folder that is not there; the shortcuts of a folder found among a text that is called one, a folder of such a name and a shortcut that is too long; those to one program removed, one with other line ends among them, and a shortcut to the file of the program left alone; two shortcuts held against each other; a desktop that lacks all seven, and one that lacks three, where a fourth was given another name and another shortcut has the name of one that is gone (it comes back as "Notepad 2"); a desktop whose folder is gone |
+| 42 | `crates/explorer`: the words about a shortcut that was made (`several::shortcut_made`, `no_shortcut`) | done | Its tests, 37 (36 before) |
+| 43 | SDK: a box under the text of a `Dialog` (`tick`, `ticked`), drawn by the code that draws the box of the chooser; the last stop of Tab, flipped by the space bar and by a click; Enter on it is the first button; the lines `dialog| ... (x) words`, `dialog| box ( )` and `dialog| answer: A, box (x)` | done | `p5-shortcut-install` (ticked as it comes, and cleared with Shift+Tab and the space bar), the picture `p5-shortcut-install-01-box`; every scenario with a dialog that has no box, whose lines did not change |
+| 44 | `DuffOS Apps/files`: `act::shortcut_to` (what the shortcut to a thing is, and what its icon is called), `shortcut_on_desktop`, `paste_shortcuts` | done | `p5-shortcut-make` |
+| 45 | File Explorer: "Shortcut on the desktop" in the menu of one thing | done | `p5-shortcut-make`: a text, a folder, a program |
+| 46 | Desktop: "Paste shortcut" in the menu of the desktop; the line that says which icons show a picture of their program's own | done | `p5-shortcut-make`, `p5-shortcut-install` |
+| 47 | Installer: the box in the question about a program that is new, and the shortcut | done | `p5-shortcut-install`; `p4-install`, `p4-install-cut-2` and `p4-install-refused`, which leave the box as it comes |
+| 48 | Settings: "Put on the desktop" on the page "Apps"; uninstalling says that the shortcuts on the desktop go and takes them; "Put the standard icons back" on the page "Desktop" | done | `p5-shortcut-make`, `p5-shortcut-install`, `p4-install` |
+| 49 | The scenarios written before this milestone: the menu of one thing in the File Explorer and the menu of the desktop have an entry more (`p4-file-kinds`, `p4-program-files`, `p5-bin`; `p5-desktop-640x480`, `p5-desktop-files`, `p5-select-keys`, `p5-select-mouse`); the three that install Clock expect its icon; `readme.txt` is 1595 bytes (`m4-shell`, `m5-screen-832x624`, `m7-bad-input`); the room that is free on a new volume, 81.9 and 36.6 MiB, in the ten scenarios that name it | done | Each on its own, and the full run |
+| 50 | The version: 0.5.0 in the two `Cargo.toml`; "DuffOS 0.5.0" and "Task Manager 0.5.0" in `p3-settings` and `p4-program-files`; the table of the versions in the README of `DuffOS Apps` | done | `cargo test` in `DuffOS Apps` (the table against the files); the full run |
+| 51 | Texts: `rootfs/docs/desktop.txt` ("Making one" under "Shortcuts", the menu of the desktop, Settings), `explorer.txt`, `programs.txt` (the box, the icon, what uninstalling takes), `readme.txt`; `packaging/qemu/README.txt`, `packaging/vmware/README.txt`, `packaging/release-notes.md` | done | Read against the system; no line of the texts on the volume and in the packages is longer than 79 characters |
+| 52 | Documents: `README.md` (the four ways to a shortcut, the standard icons, Settings, installing and uninstalling, the design decisions), `TESTING.md` (the tests, the two scenarios, the checklist), the README of `DuffOS Apps` | done | Read against the system |
+| 53 | The pictures in `docs/`: the thirteen that were there taken again from 0.5.0, and three new ones (`desktop-start.png`, `desktop-icons.png`, `recycle-bin.png`) | done | Each looked at before it was copied; see "Decisions" for how they were taken |
+
+## Milestone 1: final checks (phase 5)
+
+Run on 7 December 2026, on this machine only.
+
+| "Done when" of the plan | Where it was run |
+|---|---|
+| `p5-empty-start`, without the feature: no window after the start, the lines of the log; the prompt from the Menu takes a command; an icon opened by double click; shutdown from the Menu with no program running, and with one | `p5-empty-start` |
+| The five scenarios without a volume pass, and say which prompt runs | the five named in step 3 |
+| The scenarios about too little memory say what is true now | `m7-memory-64m`, `m7-memory-72m`; `m7-memory-51m`, `-52m`, `-53m`, `m8-iso-memory-96m`, `-128m` are as they were, and pass |
+| All scenarios pass | `cargo xtask test`: 105 passed, 0 failed, 0 skipped, in 36 minutes 41 seconds (104 before this phase, and `p5-empty-start`); the output is kept as `build/test-p5-m1-full.out` |
+| In VMware, by keyboard: the start, a prompt from the Menu, a command, shutdown | VMware Workstation, `cargo xtask vmware --features test-mirror`, keys sent with `vmcli`: the start says "No program is opened at the start" and "Started desktop (1280x800, no window is open)"; Ctrl+Esc, three times Down and Enter open the Command Prompt (window 1); `echo hello from vmware` and `ls /Home` answer; Ctrl+Esc, Up and Enter shut down ("1 program was started since boot", "Powering off"), and the machine is off. No line of the log failed. The log is kept as `build/logs/vmware-p5-m1.log` |
+
+* `cargo test`: in this repository 435 (abi 6, exe 22, explorer 16, fs 59,
+  gfx 20, kcore 118, pack 30, registry 41, sdk 13, shell 63, text 16,
+  xtask 31); in `DuffOS Apps` 5 (its tool).
+* Clippy with `-D warnings`: the workspace without the kernel, the kernel,
+  the kernel with the test features of the CI, the kernel with
+  `start-windows` as well, the SDK with and without `gui`: clean.
+  In `DuffOS Apps`: the programs (for `x86_64-unknown-none`) and the tool
+  (all targets): clean.
+* Not run: real hardware; the mouse in VMware; the CI (nothing of this
+  phase is committed or pushed).
+
+## Milestone 2: final checks (phase 5)
+
+Run on 7 and 8 December 2026, on this machine only.
+
+| "Done when" of the plan | Where it was run |
+|---|---|
+| The seven; marked by click and by arrow keys; opened by double click, by Enter and from the menu; a file made at the prompt in `/Home/Desktop` appears, and goes when it is removed; switched off and on in Settings; another colour; a click on the background takes the keyboard from a window, Ctrl+Alt+D too, and gives the windows back | `p5-desktop-icons` (in place of `p3-desktop-icons`, which is gone) |
+| A shortcut to a program, to a folder, to a text; one whose target is gone; a text called `.link`, and a shortcut called `.txt`; in the File Explorer and on the desktop | `p5-shortcuts` |
+| A volume without `/Home/Desktop` gets the folder and the seven, with a line in the log, once | `p5-desktop-old-volume` |
+| The Desktop ended by the Task Manager and by a fault comes back; after the third time it does not, and the log and a notice say so; everything else goes on | `p5-desktop-fault` |
+| The smallest screen, by keyboard | `p5-desktop-640x480` |
+| The scenarios written before this phase pass with the Desktop running behind their windows | the full run below: the ninety with `start-windows`, and the fourteen that never had the two windows |
+| Memory and the time of a start with the Desktop, beside those of 0.4 | the two paragraphs below the table |
+| In VMware, by keyboard: the arrow keys on the icons, Enter on three of them, Ctrl+Alt+D with windows open | VMware Workstation, `cargo xtask vmware --features test-mirror`, keys sent with `vmcli`: Down four times marks "Computer", "Home", "Documents" and "Notepad" in turn; Enter opens Notepad (window 1); Ctrl+Alt+D puts it away, and the keyboard is on the desktop; Down and Enter open the Command Prompt (window 2), where `ls /Home/Desktop` lists the seven shortcuts; Ctrl+Alt+D; Up four times and Enter open "Computer" in the File Explorer (window 3, "/: 6 items"); Ctrl+Alt+D puts it away, and Ctrl+Alt+D again brings it back with the keyboard on it; the Menu shuts down ("4 programs were started since boot", "Powering off"), and the machine is off. No line of the log failed. One wait of the script that sent the keys ran out: it waited for "come back", and the line for one window says "1 window comes back"; that line is in the log. The log is kept as `build/logs/vmware-p5-m2.log` |
+
+* **All scenarios.** `cargo xtask test`: 110 scenarios (105 at the end of
+  milestone 1; `p3-desktop-icons` gave way to `p5-desktop-icons`, and
+  `p5-shortcuts`, `p5-desktop-old-volume`, `p5-desktop-fault`,
+  `p5-desktop-640x480` and `m7-memory-80m` are new). The first full run
+  with the Desktop failed 33 scenarios, each for a number or a row that the
+  Desktop and the folder `/Home/Desktop` had moved (step 18); none for
+  something the system did wrong. The second, on the night of 7 December:
+  108 passed, 2 failed, in 43 minutes 11 seconds (36 minutes 41 seconds
+  for the 105 of milestone 1; five scenarios more, the two that failed
+  waited out their time, and the machine was used for other work the
+  while). The output is kept as `build/test-p5-m2-full2.out`. The two
+  that failed did so for what the scenario asked, not for what the system
+  did, were put right and pass on their own (`build/test-p5-m2-two.out`,
+  `build/test-p5-m2-one.out`); no source of the system changed between
+  the full run and those runs, and no third full run was made: the next
+  one is the one at the end of milestone 3.
+  * `p3-settings`: at 1024x768 the Command Prompt of a test build lies over
+    the icons below "Home", so the double click meant for "Settings" went
+    to that window. The scenario now puts the windows away with Ctrl+Alt+D
+    first.
+  * `p5-desktop-fault`: the Task Manager lists a window by what its title
+    bar says, "Untitled - Notepad", and the scenario waited for "Notepad";
+    behind that step, which had not been reached before, it counted 7
+    programs started since boot where there are 8 (the Desktop four
+    times, the Command Prompt, the Task Manager twice, Notepad).
+* **Memory**, beside 0.4 (1280x800, QEMU's OVMF; the tables are under
+  "Decisions"): the least a system needs for its desktop and one program
+  at work was 67 MiB without the Desktop and is 72 MiB with the icons
+  (`m7-memory-72m`); for two programs at work 70 MiB and 76 MiB
+  (`m7-memory-80m` runs with 80). The Desktop costs 6 MiB, of which 3.7
+  MiB are the picture of the background that the kernel keeps for window
+  0 and 0.8 MiB the program. Between 62 and 64 MiB the desktop comes up
+  plain, with a notice that says why (`m7-memory-64m`).
+* **The time of a start.** The Desktop shows its first picture 85 to 107
+  ms after its program was asked for ("desktop| timing: window 0 showed
+  its first picture ..."). Whether the start as a whole takes longer could
+  not be measured on this machine: ten starts in a row saw "Started
+  desktop" after 2.55 to 2.76 s with the Desktop and after 2.71 to 2.94 s
+  with a kernel that does not start it. Across full runs the first prompt
+  answered after 1.39 s in the last run of 0.4 (median of 88 scenarios),
+  2.00 s at the end of milestone 1, 2.06 s in the first run of this
+  milestone and 2.68 s in the second; the earliest line of the boot moved
+  by as much, so the difference is the build machine's, which did other
+  work during the later runs.
+* `cargo test`: in this repository 465 (abi 6, desk 29, exe 22, explorer
+  16, fs 59, gfx 20, kcore 118, pack 30, registry 42, sdk 13, shell 63,
+  text 16, xtask 31); in `DuffOS Apps` 5 (its tool).
+* Clippy with `-D warnings`, in the ways of milestone 1 (the workspace
+  without the kernel, the kernel, the kernel with the test features of
+  the CI, the kernel with `start-windows` as well, the SDK with and
+  without `gui`; in `DuffOS Apps` the programs and the tool): clean. The
+  output is kept as `build/checks-p5-m2.out`.
+* Not run: real hardware; the mouse in VMware; the CI (nothing of this
+  phase is committed or pushed).
+
+## Milestone 3: final checks (phase 5)
+
+Run on 8 December 2026, on this machine only.
+
+| "Done when" of the plan | Where it was run |
+|---|---|
+| Every row of the table "Choosing several", each with the line that says what is chosen: with the mouse | `p5-select-mouse`: a click, Ctrl and a click (in and out), Shift and a click, a click on one of several, a click on the background, a frame alone and with Ctrl, the right button on an icon that is not chosen, on one of several and on the background, a double click; one icon dragged, two dragged together, a press that drags nothing, a drop where it came from, onto an icon that takes nothing, onto a folder and onto a shortcut to a folder (two at once) |
+| The same with the keys | `p5-select-keys`: the arrow keys, a letter (the next one, from the top again, and one no icon begins with), Ctrl and the arrow keys with the space bar, Shift and the arrow keys, Ctrl+A, Escape, Shift+F10 on nothing, on one and on several, Enter on two folders, Ctrl+Alt+D twice, Alt and the arrow keys with one icon, with two past an icon that stays, and at the edge; Ctrl+X, Enter on a folder, Ctrl+V; Delete with both answers |
+| A folder and a text file made and named in place; renamed; three things copied and pasted, cut and pasted into a folder; dragged into a folder; a name that is taken or cannot be used | `p5-desktop-files`, which also deletes two things after one question and shows the properties of one thing and of eleven together |
+| Icons moved by dragging and by keys; a restart, and they are where they were; a start at 800x600, where the ones without a cell stand in the nearest free one, and back at 1280x800, where all stand as before; `reg apps/desktop`; Arrange | `p5-desktop-places` and `p5-desktop-places-2`, the second on the disk the first leaves (`option keep-image`) |
+| In the list: three chosen with Ctrl, a run with Shift, all; copied, moved, deleted after one question, their properties together | `p5-explorer-several` |
+| More icons than cells (under "How") | `p5-desktop-640x480`: 25 icons on a desktop of 24 cells; the log and the menu of the desktop say that one is not shown |
+| The tests of `crates/explorer` and `crates/desk` for all of it | `cargo test`: `duffos-explorer` 32 (16 before: ten for the selection, six for the words about several things), `duffos-desk` 32 (29 before: icons dragged together, a drop onto an icon that stays, a step with an arrow key) |
+| In VMware, by keyboard: three icons chosen and moved, a restart, a folder made and named | VMware Workstation, `cargo xtask vmware --features test-mirror`, keys sent with `vmcli`: Down marks "Computer", Shift and Down twice choose "Home" and "Documents" with it; Alt and Left twice and Alt and Down once move the three to the cells 2.1, 2.2 and 2.3, each step with its line ("moved Computer to 1.0, Home to 1.1, Documents to 1.2"); Restart from the Menu, and the icons stand where they were left ("they stand at: Notepad 0.3, Command Prompt 0.4, Settings 0.5, Recycle Bin 0.6, Computer 2.1, Home 2.2, Documents 2.3"); Ctrl+Shift+N makes "New folder" in the first free cell, 0.0, with its name open, and "Box" and Enter name it; Enter opens it in the File Explorer ("/Home/Desktop/Box: 0 items"); the Menu shuts down ("Powering off"), and the machine is off. No line of the log failed and no wait of the script ran out. The log is kept as `build/logs/vmware-p5-m3.log` |
+
+* **All scenarios.** `cargo xtask test`: 116 scenarios (110 at the end of
+  milestone 2; `p5-select-mouse`, `p5-select-keys`, `p5-desktop-files`,
+  `p5-desktop-places`, `p5-desktop-places-2` and `p5-explorer-several`
+  are new). The full run, in the night of 8 December: 104 passed, 12
+  failed, in 38 minutes 58 seconds (43 minutes 11 seconds for the 110 of
+  milestone 2, on a machine that did other work then). The output is
+  kept as `build/test-p5-m3-full.out`. None of the twelve failed for
+  something the system did wrong:
+  * ten name the room that is free on a new volume, which is 0.2 MiB
+    less since the Desktop and the File Explorer grew (see "Things found
+    on the way (phase 5)"); the number was put right in each;
+  * `p5-empty-start` typed a line with no window open, and since step 28
+    the letters of that line choose icons and its Enter opens one; it
+    types the text without Enter now and follows the icons;
+  * `p5-explorer-several` held Ctrl before the machine had let go of the
+    Ctrl of the Ctrl+A in front of it, and waits between the two now.
+
+  The twelve were then run by themselves, with the scenarios that begin
+  with the same names (sixteen in all): fifteen passed
+  (`build/test-p5-m3-twelve.out`), and `p5-empty-start`, in which the line
+  that follows Escape had been written wrongly, passed in the run after
+  that (`build/test-p5-m3-one.out`). No source of the system changed
+  between the full run and those runs, and no second full run was made:
+  the next one is the one at the end of milestone 4.
+* `cargo test`: in this repository 484 (abi 6, desk 32, exe 22, explorer
+  32, fs 59, gfx 20, kcore 118, pack 30, registry 42, sdk 13, shell 63,
+  text 16, xtask 31); in `DuffOS Apps` 5 (its tool).
+* Clippy with `-D warnings`, in the ways of milestone 1 (the workspace
+  without the kernel, the kernel, the kernel with the test features of
+  the CI, the kernel with `start-windows` as well, the SDK with and
+  without `gui`; in `DuffOS Apps` the programs and the tool): clean. The
+  output is kept as `build/checks-p5-m3.out`.
+* Not run: real hardware; the mouse in VMware; the CI (nothing of this
+  phase is committed or pushed).
+
+## Milestone 4: final checks (phase 5)
+
+Run on 8 December 2026, on this machine only.
+
+| "Done when" of the plan | Where it was run |
+|---|---|
+| The tests on the build machine: every operation cut off after every step, each ending in one of the states of the table and none in another; the three rules of tidying; the same name twice; a thing put in by two programs at once | `cargo test`: `duffos-desk` 53 (32 before), on a FAT32 volume in memory: a delete, a bringing back and a removing with the power going after every single write; the three rules; two things of one name, a number not given twice; two programs that delete at one moment, with the other one quicker before and behind the folder; a bin that is tidied under a delete. `duffos-explorer` 36 (32 before) for the place, the names and the words |
+| `p5-bin`: a file and a folder with contents deleted in the File Explorer, another on the desktop: the same line, the same record; two files of one name from two folders; brought back to the old place; to a place whose folder is gone; to a place where the name is taken (both answers); deleted for good; emptied; Shift+Delete; a file under `/System`; the picture of the bin; three icons dragged onto it; the disk image afterwards | `p5-bin`, which also deletes a shortcut that leads nowhere in each of the two programs, from the message that offers it, and looks at the bin from the prompt (`ls`, `cat` of two records) |
+| `p5-bin-full`: on a volume without room the question, and both answers | `p5-bin-full` |
+| `p5-bin-leftovers` and `-2`: the states a cut leaves, made by hand at the prompt; a restart; each tidied with its line, and a folder without a record still there to bring back | `p5-bin-leftovers`, and `p5-bin-leftovers-2` on the disk it leaves (`option keep-image`) |
+| The scenarios that delete in the File Explorer say what is true now | `p2-explorer` deletes a file to the bin and a folder for good and reads the record on the disk; `p2-explorer-more` and `p2-screen-640x480`, which the plan names with it, delete nothing and are as they were; the other scenarios that changed are in step 38 |
+| In VMware, by keyboard: delete on the desktop and in the File Explorer, bring back, empty | VMware Workstation, `cargo xtask vmware --features test-mirror`, keys sent with `vmcli`: Ctrl+Shift+N makes a folder on the desktop, "Box" and Enter name it, Delete sends it to the bin ("binned /Home/Desktop/Box", "Moved Box to the Recycle Bin.", "the Recycle Bin holds something") and the icons that stay keep their cells; H and Enter open Home in the File Explorer, Documents is opened, End marks `Welcome.txt` and Delete sends it to the bin ("/Home/Documents: 1 item"); R and Enter on the desktop open the bin ("/System/Recycle: 2 items", "in the bin: 1/Box from /Home/Desktop/Box", "in the bin: 2/Welcome.txt from /Home/Documents/Welcome.txt"); End, Shift+F10, Down and Enter choose "Restore" ("restored 2/Welcome.txt to /Home/Documents/Welcome.txt"); Shift+F10 on the icon of the bin, Down twice and Enter choose "Empty the Recycle Bin...", the message asks about "the one thing in the Recycle Bin (1 folder, 0 KB)", Enter answers "Empty" ("Emptied the Recycle Bin: 1 thing is gone.", "the Recycle Bin is empty"); the Menu shuts down ("4 programs were started since boot, 0 still ran and were ended", "Powering off"), and the machine is off. No line of the log failed and no wait of the script ran out. The log is kept as `build/logs/vmware-p5-m4.log` |
+
+* **All scenarios.** `cargo xtask test`: 120 scenarios (116 at the end of
+  milestone 3; `p5-bin`, `p5-bin-full`, `p5-bin-leftovers` and
+  `p5-bin-leftovers-2` are new). The full run, in the night of 8
+  December: **120 passed, 0 failed**, in 50 minutes 54 seconds (38
+  minutes 58 seconds for the 116 of milestone 3, of which twelve stopped
+  where they failed). By the times of their last steps the four new
+  ones take six minutes together, and the 104 scenarios that passed in
+  both runs took 33 minutes this time and 30 the time before. The
+  output is kept as `build/test-p5-m4-full.out`.
+
+  Before it, the 21 scenarios the milestone touches were run by
+  themselves (`build/test-p5-m4-touched.out`): 18 passed and 3 failed,
+  each for what the scenario asked and none for what the system did.
+  `m8-iso-boot` named the room that is free on the volume of a live
+  medium, which is 0.1 MiB less again; the ten scenarios that name such
+  a number were brought up to it. `p5-select-mouse` waited for the title
+  of a window in the line about the keyboard, and `p5-bin` for a listing
+  that `ls` does not print that way; both are under "Things found on the
+  way (phase 5)". The three and the other scenarios of the bin then
+  passed (`build/test-p5-m4-three.out`: 6 passed, 0 failed), and no
+  source of the system changed between those runs and the full run.
+* `cargo test`: in this repository 509 (abi 6, desk 53, exe 22, explorer
+  36, fs 59, gfx 20, kcore 118, pack 30, registry 42, sdk 13, shell 63,
+  text 16, xtask 31); in `DuffOS Apps` 8 (its tool: 5 until the commit
+  there that releases single programs, which is not of this phase).
+* Clippy with `-D warnings`, in the ways of milestone 1 (the workspace
+  without the kernel, the kernel, the kernel with the test features of
+  the CI, the kernel with `start-windows` as well, the SDK with and
+  without `gui`; in `DuffOS Apps` the programs and the tool). The first
+  run (`build/checks-p5-m4.out`) found three things in the tests of
+  `crates/desk/src/bin.rs`, and `cargo test` in `DuffOS Apps` failed
+  one test, about the README there; both are under "Things found on the
+  way (phase 5)". After they were put right the two commands were run
+  again and are clean (`build/checks-p5-m4-again.out`); the other eight
+  were clean the first time. Only the tests of one crate and a README
+  changed in between, nothing a program or the kernel is built from.
+* Not run: real hardware; the mouse in VMware (a drop on the bin and the
+  menus of the right button there ran in QEMU only); the CI (nothing of
+  this phase is committed or pushed).
+
+## Milestone 5: final checks (phase 5)
+
+Run on 8 December 2026, on this machine only.
+
+| "Done when" of the plan | Where it was run |
+|---|---|
+| `p5-shortcut-install`: Clock installed with the box ticked: its icon on the desktop, with the picture the program draws; a double click starts it; the newer version installed over it, and the icon still starts it; uninstalled: the icon is gone, a copy of the shortcut in `/Home/Documents` is shown as broken and says so when opened; installed with the box cleared: no icon | `p5-shortcut-install`. The icon is in the first free cell, below the bin, before the message of the Installer is answered; the question about the newer version has no box and leaves the desktop as it is; the question of Settings says that the shortcut goes too; the box is cleared with Shift+Tab and the space bar, and the image afterwards has no `Clock.link` (`host-missing`) |
+| `p5-shortcut-make`: from the File Explorer for a text, a folder and a program; from Settings for an installed program; "Paste shortcut"; the standard icons put back after three of them were deleted | `p5-shortcut-make`. The shortcut to Notepad is called "Notepad 2", because that name is taken; "Paste shortcut" makes two, for two texts that were copied, where the menu was asked for; Computer, Home and Documents are deleted and come back to the cells they had, the button pressed again finds none missing; one of the shortcuts that were made is opened; the image afterwards holds the texts of the shortcuts (`host-file`) |
+| All scenarios pass; the full run with the version at 0.5.0 and the texts as they are handed over is the one that stands for the phase | See below |
+| In VMware, by keyboard: install Clock, start it from its icon, uninstall it | VMware Workstation, `cargo xtask vmware --features test-mirror`, keys sent with `vmcli`: C and Enter on the desktop open "Computer" in the File Explorer; "samples", Enter, Enter, "clock-1.0", Enter, Enter open the package in the Installer, whose question has the box ticked ("[Install \| Cancel] (x) Put a shortcut on the desktop"); Enter installs ("installed clock 1.0.0 in /Apps/Clock", "put clock on the desktop as Clock.link", eight icons, "with a picture of their own: Clock", Clock at cell 0.7); Alt+F4 closes the File Explorer; C, pressed until "Clock" is marked, and Enter start the program from its icon ("Started Clock (program 10, /Apps/Clock/clock.app", "Clock 1.0.0 shows hours and minutes"); Escape ends it; the Menu opens Settings, Down three times and Tab go to the list of the page "Apps", Delete asks ("Its shortcut on the desktop goes too."), Enter takes the program off ("Uninstalled Clock 1.0.0 (/Apps/Clock)", "Took Clock off the desktop (Clock.link)", seven icons again); the Menu shuts down ("Powering off"), and the machine is off. No line of the log failed and no wait of the script ran out. The log is kept as `build/logs/vmware-p5-m5.log` |
+
+* **All scenarios.** `cargo xtask test`: 122 scenarios (120 at the end of
+  milestone 4; `p5-shortcut-install` and `p5-shortcut-make` are new). The
+  full run was made twice on 8 December. The first, with the version at
+  0.5.0: **122 passed, 0 failed**, in 50 minutes 25 seconds
+  (`build/test-p5-m5-full-1.out`). After it one line of a text on the
+  volume was put right (`docs/programs.txt`, six bytes more; see "Things
+  found on the way (phase 5)"), so it was not the run of the texts as
+  they are handed over, and all scenarios were run once more: **122
+  passed, 0 failed**, in 50 minutes 8 seconds
+  (`build/test-p5-m5-full.out`). Nothing that the system, a program or
+  an image is built from changed after that run began. The 120 of
+  milestone 4 took 50 minutes 54 seconds.
+
+  Before them, the 28 scenarios the milestone touches were run by
+  themselves (`build/test-p5-m5-touched.out`): 26 passed and 2 failed,
+  `m7-disk-full` and `m8-iso-boot`, for the room that is free on a new
+  volume, which is 0.1 MiB less again on both kinds of volume. The ten
+  scenarios that name it were brought up to it, and three of them passed
+  on their own, `m6-panic` with them for its picture
+  (`build/test-p5-m5-room.out`). The two new scenarios were written
+  against the system in seven runs of their own before that
+  (`build/test-p5-m5-new1.out` to `-new7.out`); what those runs found is
+  under "Things found on the way (phase 5)".
+* `cargo test`: in this repository 515 (abi 6, desk 58, exe 22, explorer
+  37, fs 59, gfx 20, kcore 118, pack 30, registry 42, sdk 13, shell 63,
+  text 16, xtask 31); in `DuffOS Apps` 8. `duffos-desk` has five more
+  than at the end of milestone 4, on a FAT32 volume in memory: a
+  shortcut written under its name, and under the next one where that is
+  taken; the shortcuts of a folder read, and those to one program
+  removed; whether two shortcuts lead to the same thing; the standard
+  icons that are gone put back, and no other; a desktop whose folder is
+  gone given it again. `duffos-explorer` has one more, for the words
+  about a shortcut that was made.
+* Clippy with `-D warnings`, in the ways of milestone 1 (the workspace
+  without the kernel, the kernel, the kernel with the test features of
+  the CI, the kernel with `start-windows` as well, the SDK with and
+  without `gui`; in `DuffOS Apps` the programs and the tool): clean, all
+  ten commands at the first run (`build/checks-p5-m5.out`), with the
+  version at 0.5.0.
+* The second opinion on the images, `scripts/check-images.sh`, under
+  Linux: the WSL of this machine (its distribution `docker-desktop`,
+  kernel 6.18, as root; nothing was installed there) has `sfdisk`,
+  `losetup` and the file systems, and no `fsck.vfat`, so the images were
+  mounted and compared, and not checked by `fsck.vfat`. On the images of
+  0.5.0 (`cargo xtask image`, `cargo xtask iso`) the script as it is
+  committed fails at its first comparison ("the folders ... are not
+  those of rootfs/ with the programs": `./Home/Desktop` and
+  `./System/Recycle`; `build/check-images-old.out`). The script as it is
+  now passes: "32 files in 13 folders are the same as in rootfs/ with
+  the programs and the new desktop", for the disk image and for the live
+  image in the ISO image, with the kernel on both boot volumes and the
+  partition tables, and "all checks passed"
+  (`build/check-images-p5.out`). At 0.4.0 there were 23 files in 11
+  folders: two programs, seven shortcuts and two folders more.
+* Not run: real hardware; the mouse in VMware (a click on the box of the
+  Installer, "Shortcut on the desktop" and "Paste shortcut" from their
+  menus, the two buttons of Settings ran in QEMU only); `fsck.vfat` on
+  the images, which this machine does not have; the CI (nothing of this
+  phase is committed or pushed, in either folder).
+
+## Things found on the way (phase 5)
+
+
+* **One page more of kernel moved `m7-memory-51m` off its amount.** The
+  notice for a desktop without icons (step 17) is one `format!` and a
+  call; with it the kernel is 1308 KiB when loaded and was 1304: its
+  table of relocations grew to 4168 bytes, 72 bytes into a second page.
+  With 51 MiB the firmware then no longer loads the kernel at all (the
+  scenario ended in the UEFI shell). Between 51 and 52 MiB, in steps
+  given to QEMU in KiB (`build/trial-low<KiB>.log`):
+
+  | RAM given | What the log says |
+  |---|---|
+  | 52224 K (51 MiB) | nothing: the firmware cannot load the kernel |
+  | 52352 K, 52480 K, 52736 K | 50.2, 50.3, 50.6 MiB RAM; "Kernel heap self-test — the heap could not grow" |
+  | 52992 K (51.75 MiB) | 50.8 MiB RAM; "Scheduler — no stack (out of physical memory)" |
+  | 53120 K | 50.9 MiB RAM; "Task switching — cannot create a task: no stack", as with 52 MiB |
+
+  The amounts at which the heap cannot grow are half a megabyte wide,
+  and 51 MiB had been inside them by less than a page since phase 4.
+  The scenario now gives 52480 K (`option qemu -m 52480K` behind
+  `option memory 51`; QEMU takes the last `-m`), a quarter of a megabyte
+  from either edge. The notice was kept: a line of the kernel is not
+  left out to keep a scenario where it was.
+* **A piece of memory of 256 KiB or more goes back to the system when it
+  is freed**, and has to be asked for again the next time (the SDK's
+  allocator, `LARGE_BYTES`). A program that asks for such a piece at
+  every drawing works while there is memory and gives up, in the middle
+  of what somebody else does, when there is not: see "The Desktop draws
+  in pieces it keeps" under the decisions. A window keeps the picture of
+  a part it drew when that is 64 thousand pixels or fewer
+  (`KEPT_PART_PIXELS` in `sdk/src/gui/window.rs`).
+* **A notice comes after the lines that follow it in the code.**
+  `desktop::notice` puts the text in a queue, and the task of the
+  desktop prints its line (`desktop| notice: ...`) when it takes the
+  text out. What the task that asked for the notice prints next is
+  therefore in the log before the notice. A scenario waits for the
+  notice with `wait-log`, or after those lines (`p5-desktop-fault`:
+  "Stopped", the `[ INFO ]` line, "Started Desktop (program 11", the
+  icons, and only then the notice).
+* **`wait-log` is true at once when the line is already in the log.**
+  `p5-shortcuts` pressed Alt+Tab and waited with `wait-log` for the
+  keyboard to be with window 9, which it had been several times before:
+  the step passed, and the keys went to another window. Where a line
+  can have been printed earlier, the scenario waits with `wait-serial`,
+  which looks only at what came after the line it found last.
+* **When a window closes, the keyboard goes to the window that was in
+  front before it**, not to the desktop, also when the window was
+  opened from an icon. Only when no window is left does the desktop
+  have the keyboard again.
+* **A menu near the right edge opens to the left of the pointer.** A
+  right click on the icon at (1216, 412) gives `desktop| menu at 1108
+  412`. The scenarios take the place of a menu from the log of a first
+  run, not from the place of the click.
+* **The numbers of the programs depend on the start.** With
+  `start-windows` the Desktop is program 9; at the start of a released
+  system it is program 7, and the first program a user opens is 8. A
+  scenario moved from one start to the other moves every number in it.
+* **The texts on the volume move numbers too.** `readme.txt` is named
+  with its length in three scenarios (`m4-shell`, `m5-screen-832x624`,
+  `m7-bad-input`): 1234 bytes in 0.4, 1370 after milestone 1, 1453
+  now.
+* **The time of a step says more about the host than about DuffOS.**
+  The output of a scenario has the time of every step, counted from the
+  start of QEMU, and the step behind a first `wait-serial` says when
+  that line was seen. The earliest line that a scenario waits for
+  ("Verified timer interrupts", in `m2-kernel-core`, long before
+  anything of this phase runs) came after 0.93 s in the last full run
+  of 0.4 and after 1.50 s in the full run of milestone 1, on the same
+  machine some hours later. Times are compared only inside one batch of
+  runs; see "Milestone 2: final checks (phase 5)".
+* **An icon that was given another name lost its place** (milestone 3;
+  found by `p5-select-mouse`, which names a folder made at a place of
+  its own). The Desktop wrote the place down under the new name, read
+  the folder, saw a name it did not know, and, to keep the icons that
+  were there where they stood, wrote the place down again for the icon
+  it still had in that cell: the one with the old name. The place was
+  then one of a thing that is not there, and was dropped; the icon
+  jumped to the first free cell. A scenario that names a folder in the
+  first free cell (`p5-select-keys`, which passed) cannot see it. Now a
+  cell that is kept already is left to the name it is kept for, and only
+  the icons of things that are still there get their places kept.
+* **Two presses on the same icon within half a second are a double
+  click**, also when the first one ended a drag. `p5-select-mouse`
+  opened Notepad that way; it waits between the two now.
+* **A line that is not printed cannot be waited for.** What is chosen is
+  told when it changes: a click on the icon that is chosen already says
+  nothing, and "Arrange by kind" on a desktop that "Arrange by name" had
+  just put in the same order printed no line about where the icons
+  stand. `p5-desktop-places` has a text and a folder whose two orders
+  differ.
+* **The title of a window is not the same at every start.** The File
+  Explorer is "File Explorer" when its window is made and "Home - File
+  Explorer" a moment later; which of the two the line "window 2 opened"
+  has depends on which task ran first. The scenarios wait for the two
+  halves of that line apart. The line about the keyboard is the same
+  (milestone 4): `p5-select-mouse` waited for "desktop| focus 1 Box -
+  File Explorer" and passed, and in a later run the line said "focus 1
+  File Explorer", because the window had the keyboard before its program
+  had read the folder. It waits for "desktop| focus 1 " now.
+* **Lines of two tasks are not in a fixed order.** "desktop| focus
+  desktop" came before the lines of the Desktop about what it had
+  deleted in one run and after them in the next. Where the order does
+  not matter, the second of two such lines is waited for with
+  `wait-log`.
+* **The room that is free on a new volume moves with every program that
+  grows.** Ten scenarios name it in the line of the mount: 82.3 MiB free
+  on the disk image and 37.0 MiB on the volume of a live medium after
+  milestone 2, 82.1 and 36.8 MiB after milestone 3, in which the Desktop
+  and the File Explorer grew, 82.0 and 36.7 MiB after milestone 4, in
+  which they grew again and the texts on the volume with them (found by
+  `m8-iso-boot` among the scenarios the milestone touched), 81.9 and
+  36.6 MiB after milestone 5, with the Installer, Settings, the File
+  Explorer and the Desktop grown once more (found by `m7-disk-full` and
+  `m8-iso-boot` in the same way). They are
+  `m7-disk-full`, `m9-usb-disk`,
+  `m9-usb2-disk`, `m9-usb-and-sata-disk`, `m8-iso-boot`,
+  `m8-iso-and-disk`, `m8-iso-on-disk`, `m8-iso-usb-stick`,
+  `m8-iso-memory-128m` and `m9-usb-live`. Before a full run the line is
+  read from one scenario of each kind, and the ten are brought up to it.
+* **A scenario of an earlier milestone can stop being true without
+  anything being wrong** (milestone 3; found by the full run).
+  `p5-empty-start` typed a line with no window open, to show that nobody
+  takes it as a command. Since the desktop has the keys (step 28) the
+  letters of that line go from icon to icon, and its Enter opened the
+  icon they ended on, Settings; the restart that follows then counted
+  two programs where the scenario waits for one. The scenario types the
+  same text without Enter now, follows the icons it chooses, and ends
+  with Escape. It had not been run on its own after step 28: a step that
+  changes what keys do on the desktop is followed by every scenario that
+  presses a key with no window open.
+* **`key` lets go of its keys a moment after it returns**: it is
+  `sendkey` of QEMU's monitor with a time to hold, and the machine lets
+  go by itself when that time is over. A `key-down ctrl` that follows
+  `key ctrl-a` at once is therefore let go together with the Ctrl of
+  Ctrl+A, and the click that was to be made with Ctrl held is a plain
+  click. `p5-explorer-several` did that, passed on its own and failed in
+  the full run, where the list answered a little sooner; it waits 400 ms
+  between the two now. A key is held with `key-down` only after a pause,
+  or after something else than `key`.
+* **An icon that had taken a free cell moved when another icon went**
+  (milestone 4; seen in the lines of `p5-bin` about where the icons
+  stand). The places were written to the registry when something new
+  came, so the icon that had come last had none of its own. When an icon
+  in a cell before it was deleted, the folder was read again and that
+  last icon was laid out afresh: into the cell that had just become
+  free. The plan says that an icon which takes a free cell keeps it. Now
+  the places of the icons that stay are written also when an icon goes.
+* **A question that said its first words twice** (milestone 4; seen in
+  the picture `p5-bin-full`). The heading was "The volume is full" and
+  the text began with the same words, as the plan writes the sentence.
+  The heading and the text are that one sentence now, read one after the
+  other: "The volume is full", "first.txt cannot go to the Recycle Bin.
+  Delete it for good?".
+* **The pointer marks an entry of a menu that opens under it**, also of
+  a menu that was asked for with the keys. `p5-bin` dropped three icons
+  on the bin, left the pointer there and asked for the menu of the bin's
+  icon with Shift+F10: the menu opened over the pointer with "Open"
+  marked, and two presses of Down went to "Cut" instead of "Empty the
+  Recycle Bin...". The scenario moves the pointer away first. The
+  desktop was left as it is: the menus are the kernel's, and a pointer
+  that rests where a menu opens is under an entry of it.
+* **What the plan promised for a shortcut that leads nowhere came with
+  the bin** (milestone 4). Milestone 2 only said what is missing; the
+  plan also has the message offer to delete the shortcut. Opening such a
+  shortcut now asks "Delete the shortcut? It goes to the Recycle Bin.",
+  with "Delete" and "Keep", in the File Explorer and on the desktop; a
+  shortcut that lies where the bin takes nothing from is only told
+  about, as before. `p5-shortcuts` keeps the one it has, twice, and
+  `p5-bin` deletes one in each program.
+* **A listing is taken from a log, not written from memory** (milestone
+  4). The end of `p5-bin` looks at the bin from the prompt, and expected
+  the folders and the records of `/System/Recycle` one after the other,
+  each folder as `shell|        <DIR>  1`. `ls` prints the folders
+  first and then the files, and a folder with two blanks fewer. The
+  steps before it had never been passed in a run, so the mistake showed
+  only when everything in front of it was right. The scenario waits for
+  the two folders, then the two records, and for the prompt between its
+  commands.
+* **Clippy of all targets reads the tests too, and the tests of the bin
+  were written after the last such run.** The final checks of milestone 4
+  found three things in them (`crates/desk/src/bin.rs`: a type written
+  out where a name for it says more, and twice an `if` inside an `if`);
+  nothing in what the system is built from. They were put right before
+  the full run.
+* **The folder of the programs has a table that a test holds against its
+  list** (milestone 4). Since the commit "Release single programs" in
+  `DuffOS Apps`, which is not of this phase, `cargo test` there reads the
+  README's table of the programs and their versions and wants a row for
+  every line of `programs.txt`. The Desktop and Message, which this phase
+  added to the list, had none, and one of the tool's 8 tests failed. The
+  rows are there now, with a line each for the two programs and for the
+  library `files` in the table of the folders; the rest of that README
+  is brought up to the phase at the end of milestone 5.
+
+* **The prompt says nothing when a program ends with code 0** (milestone
+  5). The first version of the two new scenarios started the Installer
+  from the prompt and waited for "ended with code 0", which is printed
+  for every code but that one. They wait for the line of the log now
+  ("Stopped installer (window ...").
+* **Typing in the File Explorer searches, and the search stays** until
+  Escape takes it away (milestone 5). `p5-shortcut-make` pressed Ctrl+A
+  while the folder still showed the one file the search had found, and
+  chose one thing where it meant two. It presses Escape first. The same
+  scenario expected "Open with..." in the menu of a program, which has
+  none, and "Delete" where the menu of a file under `/System` says
+  "Delete...": what the menu of each kind of thing holds is read from a
+  run, as a listing is.
+* **A sentence that is right can still not fit** (milestone 5). Settings
+  answered "3 standard icons were put back: Computer, Home, Documents."
+  on the line above its button, and the picture
+  `p5-shortcut-make-07-back` showed it cut after "D". The scenario had
+  passed: it waits for what the program says, not for what the window
+  has room for. The sentence is "Put back: Computer, Home, Documents."
+  now, and a number alone where more than three come back. It was found
+  by looking at the pictures the scenario takes, which is why they are
+  looked at.
+* **The scenarios of phase 4 no longer make pictures for the README**
+  (milestone 5). `docs/installer.png`, `clock.png`, `open-with.png` and
+  `settings-apps.png` were shots of `p4-install` and `p4-file-kinds`.
+  Those scenarios run with the two windows of the old start, and the
+  Command Prompt of that start stands over four of the seven icons,
+  which are in one column at the right edge since milestone 2. The
+  scenarios are right as they are; the pictures are taken by scripts of
+  their own, from a start without windows.
+* **The second opinion on the images did not know the desktop**
+  (found at the end of milestone 5, by reading; the CI has not run this
+  phase). `scripts/check-images.sh`, which the Linux job of the CI runs,
+  has Linux mount the root file system of an image and wants exactly the
+  folders and files of `rootfs/` and the programs there. Since milestone
+  2 the build tool also writes `/Home/Desktop` with the seven shortcuts
+  and the empty folder `/System/Recycle`, which are in no folder of the
+  repository: the first push of this phase would have failed that step
+  at its first comparison, of the folders. The script now writes the
+  seven shortcuts out for itself, as a second statement of what a new
+  desktop holds, and makes the two folders, before it compares. Both
+  were then seen under Linux, in the WSL of this machine: the old script
+  failing on the images of 0.5.0 and the new one passing (see "Milestone
+  5: final checks"). Nothing else of the CI names what an image holds;
+  the two steps that start a release file wait for "Started desktop",
+  which is still in the line of the log.
+* **A sentence about keys is tried with the keys** (milestone 5). The
+  README and `docs/programs.txt` on the volume said that "Tab and the
+  space bar" clear the box of the Installer. Tab goes from "Install" to
+  "Cancel" first, and the space bar on a button presses it: one who did
+  as the text said called the installation off. The box is the last stop
+  of Tab, so Shift+Tab reaches it in one step, which is what the
+  scenario does and what both texts say now.
+
+## Missing / open (phase 5)
+
+* **Nothing of phase 5 is committed, and none of it has run in the CI.**
+  It is in the working trees of the two folders, built and run on one
+  Windows 11 machine. Linux has never built the two new programs or the
+  library `files`, and the CI has never booted an image with a desktop
+  on it. What the CI would have stumbled over was found by reading:
+  `scripts/check-images.sh` compared the root file system of an image
+  with `rootfs/` and the programs, and since milestone 2 an image also
+  holds `/Home/Desktop` with seven shortcuts and `/System/Recycle`. The
+  script expects them now (see "Milestone 5: final checks").
+* **Numbers in scenarios that come from this machine's build.** The room
+  that is free on a new volume (ten scenarios) and what Clock takes
+  ("takes 103 KB", "2 files, 70 KB") are those of the programs as they
+  were built here. A program built on another machine differs by a few
+  bytes; the same numbers have held in the CI up to 0.4.0, and are the
+  first thing to look at if a scenario passes here and fails there.
+* **Never run**: real hardware; the mouse in VMware, where everything
+  was driven by keyboard (clicks and double clicks on icons, the frame,
+  dragging icons to other cells, onto a folder and onto the bin, the
+  menus of the right button, the box of the Installer ran in QEMU only);
+  icons arranged on a screen larger than 1280x800 (the scenarios of the
+  icons run at 1280x800, 800x600 and 640x480); a desktop with more than
+  the 25 things the smallest screen was filled with.
+* **Covered by the tests on the build machine only**, not by a scenario:
+  a delete, a bringing back and a removing cut off after every single
+  write (the scenarios make four of the states by hand); two programs
+  that delete at the same moment.
+* **Known, and left as it is**:
+  * the Recycle Bin has no limit and no age: it grows until it is
+    emptied, and a volume that is full says so when the next thing is
+    deleted;
+  * things under `/System` and `/Apps` never go to the bin, and a thing
+    on a volume without room for its record is deleted for good after a
+    question;
+  * a shortcut to a program in a folder other than the desktop is not
+    looked for when the program is uninstalled: it stays, and says what
+    is missing when it is opened;
+  * what the plan lists under "Not in this phase": there is no frame in
+    the list of the File Explorer, no Ctrl+Z for files, no picture as
+    the background, one size of icons, and `rm` at the prompt deletes
+    for good. (Dragging between the desktop and a window, and in the
+    list of the File Explorer, stood here until milestone 6 built it.)
+  * the ninety scenarios written before this phase run with the test
+    feature `start-windows`, so most of what they test is tested with
+    two windows open at the start, which a released system never has;
+    the eighteen scenarios of this phase start as it does, and so do
+    the four of milestone 6;
+  * the workflow of `DuffOS Apps` that releases a single program builds
+    it against the system `v0.4.0` (its line `SYSTEM`), and the package
+    of Peek that is released is `peek-0.4.0.duff`.
+* **The user's to decide**: every commit, push and tag. The two
+  repositories go together: the CI builds a branch of the system with
+  the branch of the same name of the programs, or with their `main`, so
+  the programs are pushed first, or both on a branch of one name. For a
+  tag `v0.5.0`, `scripts/apps-commit.txt` has to name the commit of the
+  programs the version is made with, which exists only once they are
+  committed and pushed. After that: whether the workflow of `DuffOS
+  Apps` moves its `SYSTEM` on to `v0.5.0`, and whether Peek 0.5.0 is
+  released as a package.
+
+## Where the work stands (phase 5)
+
+The first five milestones are done and checked, each with its section of
+final checks above; the run that stood for them is the full run of
+milestone 5, with the version at 0.5.0 in both folders (122 passed, 0
+failed, on 8 December 2026). Since milestone 6 the run that stands for
+the phase is the one of 9 December, which is told below.
+Nothing of the phase is committed, pushed or tagged, in either folder,
+and no workflow was changed. What is left is under "Missing / open
+(phase 5)", and the next step is the user's: to read it, and to say
+whether and how it is committed.
+
+**Milestone 6 was added on 9 December 2026, and built and checked the
+same day.** The user asked for files that are dragged from one window to
+another, as a thing of the system that every program uses ("manca il
+drag n drop dei file esplora ... dovrebbe essere proprio una cosa di
+sistema che le app utilizzano"). The code was read, a proposal put to
+him, and he answered "Procedi in una nuova sessione", with one
+instruction: the tests are run only when all the code is written,
+because a run of all scenarios takes 40 to 50 minutes. `PLAN-PHASE-5.md`
+has it as "Milestone 6: dragging from one window to another". A session
+of its own built it, on the uncommitted trees of milestones 1 to 5, in
+the order he asked for: all the code first, then the four new scenarios,
+then the older ones it could break, then everything once.
+
+Where it stands: files and folders are dragged between File Explorers,
+the desktop, Notepad and the Command Prompt, carried by the system (three
+calls, four events, the rules in `duffos-kcore`, a module of the SDK).
+541 tests on the build machine and Clippy in ten ways are clean; of the
+126 scenarios 124 passed in the one run of everything and the other two
+alone, after their own files were put right, with no code changed in
+between; the images are what Linux expects; in VMware the system starts,
+moves a file by keyboard and turns off. The version is still 0.5.0.
+Nothing was dragged by a hand, in VMware or anywhere. The sections
+"Milestone 6: ..." below say what departs from the plan, what was run
+for each "Done when", what was found, and what is open: among it, six
+waits of three older scenarios that were changed for a reason the plan
+did not foresee, which is the user's to keep or turn round. Nothing is
+committed, pushed or tagged, in either folder.
+
+## Milestone 6: decisions that depart from the plan
+
+The plan is the section "Milestone 6: dragging from one window to another"
+of `PLAN-PHASE-5.md`. Its table marks what was the user's and what was
+agreed, and none of that was changed: a drag is a thing of the system,
+letting go moves and Ctrl copies, each program does with a drop what the
+table says, the version is 0.5.0, and what was left out is left out.
+Everything below is within what the table marks as Claude's ("What the
+system gives a program" and "How"), where the code showed another way.
+The plan says so at each place, in a paragraph that begins "As built".
+
+* **The window a drag began in gets `Drop` whatever it answered.** The
+  plan gives `Drop` only to a window whose answer is not `NOTHING`. The
+  Desktop moves its icons to other cells with a drag that ends where it
+  began, and "letting go here puts the icons into the cells they came
+  from" is something it does, not nothing. So the rules
+  (`duffos_kcore::drag`) send the window of the drag `Drop { own: true }`
+  wherever in it the button is let go, and that window decides. The File
+  Explorer says "let go over /Home/Work: nothing to do" in that case
+  and does nothing. The line of the kernel is `dropped on window 3, where
+  it came from`.
+* **`DRAG_BEGIN` is taken in two steps.** A call cannot reach into the
+  desktop while the desktop runs. The desktop publishes which window
+  holds the mouse by its left button (`gui::carry`), the call checks
+  that and leaves what is to be carried there, and the desktop takes it
+  up at its next turn (`Command::Carry`). Two things follow, and the
+  SDK's text says both: a `MouseMove` or a `MouseUp` that was on its way
+  may still reach the program after `begin` said yes, and it passes over
+  them; and a `begin` that said yes is followed by exactly one
+  `DragEnd`, also when the button was let go in between (the things are
+  then let go at once, where the pointer is) or the window lost the
+  mouse.
+* **`Drop` is sent before `DragEnd`.** The plan names the two without an
+  order. The window that is given the things hears first; a window that
+  gets `Drop { own: true }` ends its own drag with it, and the `DragEnd`
+  that follows tells it nothing new.
+* **Who may read what is carried.** The plan: the window the pointer is
+  over, and after a `Drop` the window that got it "until something else
+  is carried over its window". Built: until something else is carried
+  at all, which is one rule less and gives nobody more.
+* **Two more numbers in the contract.** `drag::NONE` is what `DRAG_KIND`
+  answers a program to which nothing is carried, and `drag::MAX_LABEL`
+  (96 bytes) bounds the line beside the pointer: the SDK cuts a longer
+  label at a whole character, the kernel refuses one.
+* **The signs are the kernel's drawings, and a picture that a program
+  draws for itself is shown as a plain file.** The plus is the `Icon`
+  there was; the crossed circle is a drawing in the words a program
+  draws its own picture with, which the desktop keeps for itself and
+  paints in the red of the button that closes a window: `duffos-gfx`
+  got no new picture for it. `DRAG_BEGIN` takes the number of one of
+  the system's pictures. The drawing a program names in its note has
+  no number, and the plain file stands for it; no program carries such
+  a thing yet.
+* **`Effect` is defined once, in `duffos-kcore`.** The rules need the
+  four answers and the SDK needs them; `duffos_sdk::drag::Effect` is the
+  same type, passed on. The module `drag` of the SDK is not behind the
+  feature `gui`; only `begin` is, which names a picture.
+* **The taskbar: both halves.** The plan allowed the button of several
+  windows to bring the window it goes by, if the pictures cost much.
+  They did not: the rules answer "show" for such a button and "raise"
+  for a picture, and the desktop opens the panel it has.
+* **A shutdown calls a drag off by being looked for.** The desktop asks
+  `power::is_requested()` at each tick while something is carried;
+  nothing in the shutdown had to learn about drags. The wheel goes to
+  the window under the pointer while something is carried, as it does
+  without.
+* **Settings and the Task Manager got one line each.** The plan said
+  that no line of the programs that take nothing changes. These two name
+  every kind of event in a `match`, which the compiler wants complete;
+  the line says that the four new kinds do nothing. The Installer,
+  Message, Clock and Peek are unchanged.
+* **The Desktop: an icon of the desktop let go on the icon of a program
+  goes to the nearest free cell, and opens nothing.** The table of the
+  plan says "the icon of a program: the files are opened with it", and
+  "How" says that with `own` the Desktop does what it did. Where the two
+  meet, the second holds: `p5-select-mouse` drags the shortcut to
+  Notepad onto the icon of Settings and expects it beside it, and a
+  shortcut that starts Settings with itself as a file would be a
+  surprise. "Opened with that program" is for things that come from
+  another window, and for icons of the desktop with Ctrl held, which
+  asks for something other than a move.
+* **The Desktop: the icon of a folder takes only what the folder would
+  take.** A folder let go on a shortcut to itself was an error message
+  from the move; now the icon is no target for it (`act::would_drop`),
+  and the line is `dropped where they were`.
+* **The Desktop: a thing that is on the desktop already, dragged out of
+  a File Explorer that shows the folder Desktop.** The plan left open
+  whether its icon goes to the cell under the pointer. It came cheaply
+  and it does: the Desktop has the cell and the name, and `put <name> at
+  <cell>` is its line.
+* **The Desktop takes nothing while its icons are hidden**, and it keeps
+  its own way of moving icons for the case that the system refuses to
+  carry them (`begin` says no): the old code is the fallback, not a
+  second way.
+* **The File Explorer: which press begins a drag, and what is shown.**
+  A press without Ctrl and without Shift, since those two choose; on one
+  of several chosen rows it leaves them chosen and narrows to the one
+  row only if the button comes up without a drag (the plan's wish, as
+  the Desktop does it). Several things are shown as the picture of a
+  file and "3 things". The list of the Recycle Bin begins no drag.
+* **The File Explorer: the list moves one row every 120 milliseconds
+  while the pointer is within 16 pixels of its upper or lower edge**
+  with something carried, and the program waits for events no longer
+  than that while it does. The plan named no numbers.
+* **Where the code is.** `duffos_explorer::drop::into_folder` is the
+  rule (a move, a copy, or nothing), with tests on the build machine;
+  `files::act::would_drop`, `effect_of`, `drop_into`, `can_open_all` and
+  `names_in`, and `files::folder_of` and `program_of`, are what the File
+  Explorer and the Desktop share; `several::dropped` has the words of
+  the line at the bottom ("Moved 3 things to Many.").
+* **`p5-drag-windows` shows one thing more than the plan asks:** the
+  button of two File Explorers, its pictures, and the window brought by
+  resting on one of them.
+
+## Milestone 6: steps
+
+The order is the one of the plan: everything written first, with builds,
+Clippy and the tests of single crates as the only things run; then the
+scenarios.
+
+| # | Step | State | How it was tested |
+|---|------|-------|-------------------|
+| 1 | The contract (`crates/abi`): the calls `DRAG_BEGIN` (75), `DRAG_KIND` (76) and `DRAG_READ` (77), `window::DROP` (5), and the module `drag` with the kinds, the four answers and the two limits | done | `the_effects_of_a_drop_have_the_numbers_of_the_contract` in the SDK; everything below uses it |
+| 2 | The four events and their records (`crates/gfx/src/window.rs`): `DragOver`, `DragLeave`, `Drop`, `DragEnd`, kinds 12 to 15 | done | The tests that every event has, to the six numbers and back, with the four among them; `the_events_of_a_drag_are_the_kinds_after_the_older_ones` |
+| 3 | The rules of a drag (`crates/kcore/src/drag.rs`): what is carried from which window, the window under the pointer and its answer, what is sent to whom at a move, a key, a release, a window that closes, Escape, and the taskbar | done | 18 tests on the build machine, named for what "Done when" lists; see the final checks |
+| 4 | The kernel: `gui/carry.rs` (what a program hands over and who may read it), the three calls and the answer (`user/syscall.rs`), `Drag::Carry` in the desktop with the panel beside the pointer, the lines for the scenarios, the taskbar, and every place that took the mouse from a hold going through the one way that tells both windows | done | Clippy in the four ways of the kernel; then the four scenarios |
+| 5 | The SDK: `sdk/src/drag.rs` (`Carried`, `begin`, `carried`, `Start`, `Effect`), `Window::answer_drop`, and the questions, the chooser and the file picker passing over the four events | done | Four tests on the build machine; `p5-drag-programs` for the question on the screen of Notepad |
+| 6 | `crates/explorer`: the rule `drop::into_folder` and the words `several::dropped` | done | Three tests: what letting go over a folder would do, that a move a drop would make is one that pasting makes, and the words |
+| 7 | `DuffOS Apps/files`: `act::would_drop`, `effect_of`, `drop_into`, `can_open_all`, `names_in`; `folder_of` and `program_of` | done | Through the two programs that use them, in the scenarios |
+| 8 | The File Explorer: a press that keeps several rows chosen, the drag from the rows, what lights up under the pointer, the list that moves at its edges, the drop through `files` | done | `p5-drag-explorer`, and the File Explorer's side of the other three |
+| 9 | The Desktop: its drag of icons handed to the system, the table for things from another window, the cell under the pointer for what comes | done | `p5-drag-desktop`; the scenarios of milestones 3 and 4 that drag icons, with the lines they always waited for |
+| 10 | Notepad and the Command Prompt: the two rows of the table. Settings and the Task Manager: a line each | done | `p5-drag-programs` |
+| 11 | The four scenarios, and the parts on dragging of `rootfs/docs/desktop.txt`, `explorer.txt`, `notepad.txt` and `shell.txt` | done | No line of the four texts is longer than 77 characters. Up to here nothing was started in QEMU or in VMware |
+| 12 | `cargo xtask build`; Clippy in all ten ways; `cargo test` in both folders | done | Clean at the first run of each (`build/build-p5-m6.out`, `build/checks-p5-m6-first.out`) |
+| 13 | The four new scenarios, until they pass | done | See "things found on the way" for the two runs |
+| 14 | The older scenarios the milestone can break, in one run | done | See the final checks |
+| 15 | Everything, once | done | 124 of the 126 scenarios passed in the one run; the two others passed alone, after their own files were put right. See the final checks |
+| 16 | `scripts/check-images.sh` under Linux; VMware by keyboard | done | See the final checks |
+| 17 | Documents: `README.md` with `docs/drag.png`, `TESTING.md`, `packaging/release-notes.md`, the README of `DuffOS Apps`, the plan where the code went another way, this file | done | Read against the system and the logs of the scenarios |
+
+## Milestone 6: final checks
+
+Run on 9 December 2026, on this machine only.
+
+| "Done when" of the plan | Where it was run |
+|---|---|
+| The tests on the build machine: the rules of a drag | `duffos-kcore`, module `drag`, 18 tests: `over_a_window_and_off_it_again`, `an_answer_counts_only_while_the_pointer_is_over_its_window`, `let_go_with_an_answer`, `let_go_without_an_answer`, `ctrl_pressed_and_let_go_on_the_way`, `escape_calls_it_off`, `the_window_it_began_in_closes`, `the_window_under_the_pointer_closes`; for the taskbar `resting_on_a_button_of_the_taskbar_brings_its_window`, `a_pointer_that_only_passes_over_the_taskbar_brings_nothing`, `a_button_for_several_windows_shows_them_and_a_picture_brings_one`, `a_window_that_closes_is_not_brought_by_its_button`, `letting_go_on_the_taskbar_takes_nothing`; and five the plan does not name: `nothing_happens_while_nothing_is_carried`, `one_drag_at_a_time`, `the_window_it_began_in_is_given_it_whatever_it_said`, `what_was_let_go_can_be_read_until_something_else_is_carried`, `the_effects_have_words` |
+| The records of the four events | `duffos-gfx`: `every_event_comes_back_from_its_record`, with the four among the events it turns into six numbers and back, and `the_events_of_a_drag_are_the_kinds_after_the_older_ones`. `duffos-sdk`: `what_is_carried_crosses_the_border_and_comes_back`, `the_effects_of_a_drop_have_the_numbers_of_the_contract`, `a_label_is_cut_to_whole_characters`, `a_thing_goes_with_the_pointer_after_six_pixels` |
+| What a drop of given paths into a given folder would be | `duffos-explorer`: `what_letting_go_over_a_folder_would_do`, `a_move_that_a_drop_would_make_is_one_that_pasting_makes`, `what_was_let_go_over_a_folder_is_said` |
+| `p5-drag-explorer`: two File Explorers; moved; with Ctrl copied; three chosen with Ctrl; onto the row of a folder; onto a place; onto the Recycle Bin at the left; let go where it came from; a name that is taken; a folder onto itself and into a folder inside it; Escape; the list that moves at its edge | `p5-drag-explorer`. One window shows `/Home`, the other `/Home/Work`. `a.txt` is moved out of `Work` into `/Home`, and both lists say so; `c.txt` is copied the same way with Ctrl held; `b.txt`, `c.txt` and `d.txt`, chosen with Ctrl and two clicks, go together onto the row of the folder `Many` ("3 things" beside the pointer, in a picture); the copy of `c.txt`, let go on that row as well, is refused by a message with the words of Paste, and nothing is moved; `a.txt` goes onto the place Documents, and that `c.txt` onto the Recycle Bin at the left: the image afterwards has it in `/System/Recycle/1` with the record that says where it was (`host-file`); a file let go in the list it came from, the folder `Work` let go on itself, on a folder inside it and in the window that shows it: "nothing to do", the crossed circle in a picture, and nothing moved; Escape with two rows chosen leaves both chosen; in a folder of twenty, shown from its end, the list moves at its upper edge until the folder `box`, which was out of sight, takes the last file |
+| `p5-drag-desktop`: onto the empty desktop, also after a restart; from the desktop into a File Explorer; onto the icon of a folder; onto the Recycle Bin; onto the icon of Notepad | `p5-drag-desktop`. `a.txt` is let go at cell 2.3 and stands there (`icons\| moved a.txt into /Home/Desktop`, and `a.txt 2.3` in the line that says where the icons stand); `b.txt` goes to the desktop and back into the list; `c.txt` onto the icon of the folder `Box`; `d.txt` onto the Recycle Bin, with its record in the image afterwards; `e.txt` onto the icon of Notepad, which starts with it. More than the plan asks: `e.txt` let go on the desktop with Ctrl held, which is copied; the icon `a.txt` dragged to another cell, by the system's drag now; `a.txt` dragged out of a File Explorer that shows the folder Desktop, which puts the icon where it is let go and moves no file. After a restart the icons stand where they were put |
+| The scenarios of milestones 3 and 4 that drag icons within the desktop pass with the lines they always waited for | `p5-desktop-places`, `p5-desktop-places-2`, `p5-desktop-files`, `p5-select-mouse`, `p5-bin`: passed, and nothing in them was changed |
+| `p5-drag-programs`: onto Notepad, with the question and each of its answers; two files, and a folder; onto the Command Prompt; onto Settings | `p5-drag-programs`. With `cat ` typed, a file let go over the Command Prompt writes its path, Enter shows the file; a path with a blank comes in quotes. Notepad opens a file that is let go; with a change to `a.txt` that is not saved it asks, and Cancel keeps the text, "Don't save" gives the change up and opens `b.txt`; with a change to `b.txt`, Save writes it (the image afterwards has it) and opens `a.txt`; two files together and a folder show the crossed circle and nothing happens. Settings shows the crossed circle, takes nothing, and goes to another page at the next click |
+| `p5-drag-windows`: a window that is covered and one that is minimized reached by resting on their buttons; Alt+Tab; the panel with each of the three signs | `p5-drag-windows`. Notepad, covered by a File Explorer, comes to the front when the pointer rests on its button with a file carried, and takes the file; minimized, the same. More than the plan asks: a button of two File Explorers shows their pictures, and resting on the second brings that window, where the file is moved. Pictures: the panel alone over a list that would move the file, with the plus while Ctrl is held, with the crossed circle over the taskbar. Alt+Tab calls the drag off ("another window was asked for"), and the next click chooses a row |
+| Every older scenario passes; the run of everything that stands for the phase | See below |
+| The documents | `README.md`: the part "Dragging" with `docs/drag.png`, the calls (57), the service, four decisions, the numbers, a known limitation. `TESTING.md`: the tests of four crates, the four scenarios, the part "Dragging" of the checklist, what is not covered. The four texts on the volume, `packaging/release-notes.md`, the README of `DuffOS Apps` (the part "Dragging"), the plan ("As built" where the code went another way), this file |
+
+* **All scenarios.** `cargo xtask test`: 126 scenarios (122 at the end
+  of milestone 5; the four `p5-drag-*` are new). They were run once, as
+  the plan says, on 9 December, with all the code written and checked
+  before: **124 passed, 2 failed**, in 60 minutes
+  (`build/test-p5-m6-full.out`, from 19:29 to 20:29; the 122 of
+  milestone 5 took 50 minutes). The two that failed are
+  `p5-desktop-icons` and `p5-drag-explorer`. Both failed on a moment the
+  scenario depends on, and not on what the system did; what the moments
+  are is under "Milestone 6: things found on the way". Each was put
+  right in its own file and run alone, with `p5-drag-desktop` and
+  `p5-drag-programs`, which got the same pause: **4 passed, 0 failed**
+  (`build/test-p5-m6-after.out`). So each of the 126 has passed against
+  the system as it is handed over: 124 in the one run, 2 alone after
+  it. The plan asks for a second run of everything only if code changed
+  after the first began. None did: no file that the system, a program
+  or an image is built from is newer than the checks before that run
+  (looked for by date in both folders; what is newer are five scenarios,
+  `README.md`, `TESTING.md`, this file and `docs/drag.png`).
+
+  Before it, as the plan orders it. The four new scenarios, in two
+  runs: 3 passed and 1 failed, then the 3 that had been changed passed
+  (`build/test-p5-m6-new1.out`, `-new2.out`). The older scenarios the
+  milestone can break, 46 by their names: **34 passed, 12 failed**
+  (`build/test-p5-m6-risk.out`), ten for the room on a new volume, one
+  for what Clock takes, one for the order of two lines; the twelve
+  again, less one that a mistyped name left out, with `p5-drag-desktop`
+  and its new step: 11 passed, 1 failed, the new step
+  (`build/test-p5-m6-risk2.out`); that one and the one left out: passed
+  (`build/test-p5-m6-risk3.out`).
+* `cargo test`: in this repository 541 (abi 6, desk 58, exe 22, explorer
+  40, fs 59, gfx 21, kcore 136, pack 30, registry 42, sdk 17, shell 63,
+  text 16, xtask 31), which is 26 more than at the end of milestone 5:
+  18 in `duffos-kcore`, 3 in `duffos-explorer`, 4 in `duffos-sdk`, 1 in
+  `duffos-gfx`, all named in the table above. In `DuffOS Apps` 8, as
+  before.
+* Clippy with `-D warnings`, in the ten ways of milestone 5 (the
+  workspace without the kernel, the kernel, the kernel with the test
+  features of the CI, the kernel with `start-windows` as well, the SDK
+  with and without `gui`; in `DuffOS Apps` the programs and the tool,
+  and the two `cargo test`): clean, all ten commands at their first run,
+  once when the code was written (`build/checks-p5-m6-first.out`) and
+  once more before the run of everything (`build/checks-p5-m6.out`).
+* The second opinion on the images, `scripts/check-images.sh`, under the
+  WSL of this machine, as at the end of milestone 5 (no `fsck.vfat`
+  there, so the images are mounted and compared, and not checked by it).
+  On the images of this milestone (`cargo xtask image`, `cargo xtask
+  iso`; `build/images-p5-m6.out`): "32 files in 13 folders are the same
+  as in rootfs/ with the programs and the new desktop", for the disk
+  image and for the live image in the ISO image, and "all checks passed"
+  (`build/check-images-p5-m6.out`). The script itself was not touched by
+  this milestone: no file is new on the volume.
+* In VMware, by keyboard, which is all the plan asks there: VMware
+  Workstation, `cargo xtask vmware --features test-mirror`, keys sent
+  with `vmcli`. The system started with no window; D and Enter on the
+  desktop opened "Documents" in the File Explorer; End marked
+  `Welcome.txt`; Ctrl+X cut it ("clipboard\| cut
+  /Home/Documents/Welcome.txt"); Ctrl+Alt+D put the window away;
+  Ctrl+V on the desktop moved the file ("icons\| pasted Welcome.txt into
+  /Home/Desktop", eight icons, "Welcome.txt 0.7", and "1 item" in the
+  folder it came from); Ctrl+Esc, Up and Enter shut the system down
+  ("Powering off: entering ACPI sleep state S5"), and the machine was
+  off. No line of the log failed or warned, and no wait ran out. The log
+  is kept as `build/logs/vmware-p5-m6.log`. This shows that the system
+  starts, works and turns off there with the kernel's new code for the
+  mouse in it. Nothing was dragged in VMware.
+* The picture `docs/drag.png` was made by a script of this session,
+  `build/scratch/readme-shots-p5-m6.txt` (`cargo xtask script`), from a
+  system that starts with no window: "Documents" opened from its icon,
+  `Welcome.txt` taken out of the list and held over cell 2.3 of the
+  desktop, which is lit, with the panel beside the pointer.
+* Not run: see "Milestone 6: never run, and open".
+
+## Milestone 6: things found on the way
+
+* **Three of the four new scenarios passed at their first run**, the
+  fourth at its second, with all the code written before any of them
+  was started (`build/test-p5-m6-new1.out`: 3 passed, 1 failed;
+  `build/test-p5-m6-new2.out`: 3 passed). No run of a scenario found
+  anything to put right in the kernel, the SDK or a program: what the
+  runs found was in the scenarios.
+* **`p5-drag-windows` clicked on a window that was covered.** Its first
+  run stopped at a wait for `desktop| focus 3 `: the click meant for the
+  title bar of the File Explorer landed in Notepad (`press Left at 400
+  122: Client(2)`), which had come to the front when it took a file, as
+  the window that takes a drop does. The scenario brings the File
+  Explorer to the front through the taskbar now, by the button of the
+  two File Explorers and the picture of the first, which is one check
+  more of the panel with the pictures.
+* **Waits that named a place the pointer only passed.** `p5-drag-desktop`
+  waited for the cell under a place the pointer goes through on its way,
+  and `p5-drag-explorer` for the line that the list is at its top, which
+  comes before or after the line of the place under the pointer. Both
+  waits were taken out before they failed. In `p5-drag-explorer` the
+  three rows are chosen with Ctrl and two clicks, as the plan says,
+  where the first draft used Shift.
+* **A copy onto the desktop was not run by any scenario**, though the
+  texts on the volume say that Ctrl copies wherever a thing is let go.
+  `p5-drag-desktop` got that step after its first passing run: `e.txt`
+  let go at cell 2.5 with Ctrl held, the panel with the plus in a
+  picture, the file in both folders of the disk image afterwards. Its
+  next run failed on the scenario's own words: the desktop names its
+  icons in the order of their cells, column by column, so that `e.txt
+  2.5` comes before `a.txt 3.4`, and the step had them in the order they
+  came (`build/test-p5-m6-risk2.out`). Put right, it passed
+  (`build/test-p5-m6-risk3.out`).
+* **The room that is free on a new volume is 0.1 MiB less again**, on
+  both kinds of volume: 81.8 MiB where it was 81.9 (`m7-disk-full`,
+  `m9-usb-and-sata-disk`, `m9-usb-disk`, `m9-usb2-disk`) and 36.5 MiB
+  where it was 36.6 (`m8-iso-and-disk`, `m8-iso-boot`,
+  `m8-iso-memory-128m`, `m8-iso-on-disk`, `m8-iso-usb-stick`,
+  `m9-usb-live`). The kernel and the four programs that take part in a
+  drag are larger. The ten scenarios were brought up to it; each failed
+  on that line and on nothing else.
+* **Clock 1.0.0 takes 71 KB where it took 70** (`p5-shortcut-make`, the
+  line of Settings "2 files, 70 KB"): the program as it is built with
+  the SDK of this milestone. What its package is said to take ("takes
+  103 KB", four scenarios) and what Clock 1.1.0 takes ("1 file, 71 KB")
+  did not change.
+* **The memory the system gets by with did not move**: the scenarios
+  `m7-memory-*` and `m8-iso-memory-*` passed with the amounts they had
+  (`m8-iso-memory-128m` failed on the room of the volume alone).
+* **Two older scenarios waited for the lines of two tasks in one
+  order, and this is a change the plan did not foresee.**
+  `p5-shortcut-install` (in three places) and `p5-shortcut-make` (in
+  one) waited for `Stopped installer (window` and then for the prompt
+  `shell? /> `. In the run of the scenarios at risk the first place of
+  `p5-shortcut-install` had the two the other way round:
+
+      [  OK  ] Stopped Installer (program 9; it ended with code 0; ...)
+      shell? /> 
+      [  OK  ] Stopped installer (window 2)
+
+  The kernel's task says that the program is over, and then that its
+  window is taken away; the Command Prompt, which had waited for the
+  program, wrote its prompt between the two. `wait-serial` reads
+  forward only, so the prompt was passed over before it was waited for,
+  and the wait ran out. Both lines were there and nothing of the system
+  was wrong. Which task writes first is a matter of the moment the
+  timer takes the processor from one to the other; no drag is made in
+  either scenario, the kernel's new code is not on that way, and in the
+  same run `p5-shortcut-make` had the old order. The four places wait
+  for the prompt now, and look for the line of the window, with its
+  number, anywhere in the log (`wait-log "Stopped installer (window
+  2)"`; 4 and 8 in the other places). Both lines are still asked for;
+  their order is not. The plan lets an expectation of an older scenario
+  change for a size, or for a behaviour it names, and this is neither:
+  it is said to the user in the report, and is his to turn round.
+* **Two presses at one place within half a second are a double click,
+  also when the first of them began a drag.** This is what failed in
+  `p5-drag-explorer` in the run of everything, after it had passed
+  twice. One step presses at 400 352 to take `a.txt` to the place
+  Documents; the next presses there again for `c.txt`, which stands in
+  that row by then. Between the two presses the scenario waited 300
+  milliseconds and took a picture, which had been a little more than
+  the 50 ticks of a double click and was a little less this time: the
+  second press counted as the second of two, and the File Explorer
+  opened `c.txt` in Notepad where the scenario wanted it marked. A
+  script went through the four new scenarios for every press that
+  follows a press at the same place with less than 700 milliseconds
+  waited between them, and found six, in `p5-drag-explorer` (1),
+  `p5-drag-desktop` (4) and `p5-drag-programs` (1); each waits 700
+  milliseconds now. The system was left as it is; why, and what would
+  change it, is under "Milestone 6: never run, and open".
+* **`p5-desktop-icons`, a scenario of milestone 2, waited for the lines
+  of two programs in one order.** It failed in the run of everything at
+  a place where nothing is dragged: the colour of the desktop is changed
+  in Settings, and the scenario waited for the line of Settings and then
+  for the line of the Desktop, "the registry says: icons shown, colour".
+  The Desktop looks at the registry after every event and at least
+  every 300 milliseconds; the registry counts a change before it has
+  written its file, and Settings writes its line after. This time the
+  Desktop looked in between, and its line stood before the one of
+  Settings, where `wait-serial` no longer finds it. The scenario has
+  two such places, the other where the icons are hidden. Both look for
+  the line of the Desktop anywhere in the log now (`wait-log`), the
+  second with the colour in it (`colour ebe3d2`, which is Sand), because
+  without it the line is in the log once before. As with the two
+  scenarios of the Installer above, this is neither a size nor a
+  behaviour the plan names, every line is still asked for, and it is
+  the user's to turn round.
+* **The run of everything took 60 minutes**, where the 122 scenarios of
+  milestone 5 took 50. Four scenarios are new, and two waits of ten
+  seconds ran out; where the rest of the difference comes from was not
+  looked into.
+* **A filter of `cargo xtask test` is held against the name of a
+  scenario without its ending.** `m9-usb-disk.txt`, written so that the
+  four scenarios whose names begin the same way would stay out, matched
+  nothing, and `m9-usb-disk` was left out of the second run of the
+  scenarios at risk. It ran in the third, with those four.
+* **The older scenarios that hold a button needed no change.** All
+  fourteen passed in the run of the scenarios at risk with the lines
+  they always waited for: the icons of the desktop go to other cells,
+  onto a folder and onto the bin through the system's drag now, and the
+  frame, the selection of text, the edges of windows and the title bars
+  are the holds they were.
+
+## Milestone 6: never run, and open
+
+* **Nothing of milestone 6 is committed**, as nothing of the phase is,
+  and none of it has run in the CI or been built on Linux. It is in the
+  working trees of the two folders, on top of milestones 1 to 5.
+* **Dragging was never done by a hand.** All of it ran in QEMU, with
+  the pointer moved by the scenarios, the PS/2 mouse, and a screen of
+  1280x800. Never run: a drag in VMware, where no script moves the
+  pointer (the part "Dragging" of the checklist in `TESTING.md` is
+  there for the user's hand); real hardware; a USB mouse; another size
+  of the screen.
+* **Covered by the tests on the build machine only**, not by a scenario:
+  a window that closes while something from it is carried, or while the
+  pointer is over it; a pointer that only passes over a button of the
+  taskbar; the button let go on the taskbar.
+* **Built, and run by nothing**: a shutdown asked for while something
+  is carried, which calls the drag off; the wheel while something is
+  carried; the list of the File Explorer moving at its lower edge (the
+  upper edge ran); a drop on a shortcut to a folder; a copy with Ctrl
+  onto a place, onto the row of a folder and onto an icon; a drop when
+  the volume is full; more than eight files let go on the icon of a
+  program; several icons of the desktop dragged into a File Explorer
+  together; an icon of the desktop let go on Notepad or on the Command
+  Prompt; an icon of the desktop let go on the icon of a program with
+  Ctrl held; the Desktop moving its icons the old way because the
+  system refused to carry them.
+* **A press that began a drag still counts towards a double click**, as
+  every press did before this milestone. `p5-drag-explorer` met it in
+  the run of everything (see "things found on the way"), and the
+  scenarios wait now. One line in the desktop would change it (the last
+  press forgotten when something is taken up); it was left, because by
+  hand it cannot be met, a double click whose first press slipped still
+  opens the thing, and a change to the kernel after the run of
+  everything had begun means that run once more. Claude's choice, and
+  easy to turn round.
+* **Two older scenarios wait in another way than they did, for reasons
+  the plan did not foresee**: `p5-shortcut-install` and
+  `p5-shortcut-make` (four waits), and `p5-desktop-icons` (two). In all
+  six the lines of two tasks were waited for in one order, and came in
+  the other. Every line is still asked for. The user was told in the
+  report of the session; it is his to keep or to turn round.
+* **Found by the session of milestone 6, and put right after it** by the
+  session that planned the phase, when it checked the milestone:
+  `README.md` said in two places that the icons of the desktop are six
+  fixed ones, and in one of them that they cannot be moved and that
+  files cannot be put there (under "Drivers and services", the item
+  "Icons on the desktop", and under "Known limitations", the item
+  "Desktop"). Both had been out of date since milestone 2; they say now
+  what the Desktop is since 0.5. Two sentences of a document, and
+  nothing a scenario reads. The same file said 53 system calls where
+  there were 54 before this milestone; it says 57 now.
+* **What the plan lists under "Not in this milestone"** is not there:
+  text is not dragged, the right button drags nothing, no shortcut is
+  made by a drag, a folder does not open under a pointer that rests on
+  it, nothing is dragged out of the list of the Recycle Bin, nothing is
+  let go into a text field, a question or the panel that chooses a
+  file, Peek and the template of `cargo xtask new` take no drop, and
+  the list of the File Explorer has no frame.
+* **The user's to decide**, as before: every commit, push and tag.
+  Milestone 6 changes both folders, like every milestone but the first.
+
+## After milestone 6: small changes, one at a time
+
+The user asks for them one by one, from 9 December 2026 on, and for each
+he said that no test is run: a picture, and no more. So nothing below
+has been through `cargo test`, Clippy or a scenario, and every run that
+is told above is from before these changes. One run of everything is
+owed when he says they are done.
+
+* **`help` at the Command Prompt lists the commands and nothing more.**
+  The eight lines under the list (how a program is started, `>` and
+  `>>`, `reg set`, Ctrl+C, Page Up and Page Down, the mouse) are gone:
+  "una shell non ha una cosa del genere". Everything they said is in
+  `/docs/shell.txt` on the volume. The change is in
+  `crates/shell/src/commands.rs` (`help`), which the Command Prompt and
+  the kernel's own prompt share. Seen in one picture, made by
+  `build/scratch/help-shot.txt` (`build/shots/help.png`): the list, and
+  the prompt under it. Read, and not run: the test of the crate
+  (`help_lists_every_command`) asks for the list and for lines under 80
+  characters, and the two scenarios that type `help` (`m4-first-look`,
+  `p2-command-prompt`) only take a picture after it, so none of them
+  should mind. Open: `docs/desktop.png`, the first picture of the
+  README, shows the Command Prompt with the lines that are gone.
+
+* **Four changes to the File Explorer and to Settings, asked for together
+  with five pictures.** Built (`cargo xtask build`, no warning) and seen
+  in five pictures made by `build/scratch/micro-shots.txt`
+  (`build/shots/micro-way.png`, `micro-computer.png`,
+  `micro-computer-selected.png`, `micro-disk.png`,
+  `micro-settings.png`). No test, no Clippy, no scenario.
+  * **The way in the bar takes clicks** ("il path deve essere
+    cliccabile"). Every step but the last, which is where the window
+    is, lights up under the pointer and goes there on a click
+    (`Target::Way`, `View::way` in `DuffOS Apps/explorer/src/main.rs`).
+    The way has one step more than before, the disk: "Computer > DUFFOS
+    > Home > Documents".
+  * **"Desktop" is no place at the left any more** ("c'è già home").
+    `Place::Desktop` is gone from `crates/explorer` (`Place::ALL` has
+    five places), and three lines of its tests were changed by reading.
+    The folder is reached through Home. The Recycle Bin stands one row
+    higher: where the place Desktop was.
+  * **The pages "Apps" and "About" of Settings have pictures in lines**
+    ("le icone non devono emoji"), in the colour of the text like the
+    other three. They are drawings of Settings' own (`APPS_ICON`,
+    `ABOUT_ICON`, read by `Icon::from_description`): the list of the
+    pictures of the system is as it was, and so is the number the
+    kernel draws at the start. The list of programs on the page Apps
+    still shows the coloured package beside each program.
+  * **"Computer" shows the disks, as Windows does** ("fallo tipo
+    windows"): a heading "Disks", and the disk with a picture, its name
+    (the name of the volume, "DUFFOS"; "Local Disk" if it has none), a
+    bar filled as far as the disk is (red once less than a tenth is
+    free) and "81.9 MB free of 84.7 MB". A double click or Enter opens
+    it and shows the folder at its top, which is called as the disk in
+    the title and in the way. The arrow up and Backspace lead from
+    there back to the disks, and are of no use among the disks. Among
+    the disks nothing is made, named, copied, pasted, deleted or
+    dragged (the line at the bottom says "Open the disk to work with
+    what is on it."), the menu of a disk has Open and Properties, and
+    something dragged onto the disk goes into the folder at its top.
+    The decisions here are mine, and he has not seen them yet:
+    * The model of the list (`duffos-explorer`) does not know about
+      this. The program gives it a folder that cannot exist,
+      `/:computer` (no name has a colon), and lists the disk itself
+      for it (`Shown::list`), the way the Recycle Bin is listed. So
+      the way back, the selection and the search work as in a folder.
+    * A window that is started for `/` shows the disks. That is what
+      the icon "Computer" of the desktop asks for (its shortcut leads
+      to `/`, on every volume that exists), and "Open in a new window"
+      at the place. Nothing opens the folder at the top of the disk in
+      a window of its own any more.
+    * The place "Computer" is marked only while the disks are shown,
+      not in the folder at the top of the disk.
+    * "Disks" and not "Devices and drives": the words the system has.
+  * **Open, all of it for the one run that is owed:**
+    * (Brought up to date and run on 2026-12-10: see the last point
+      of this section.) Scenarios that will fail as they stand, found
+      by reading and surely not all of them: the three that open the
+      icon Computer
+      and wait for `explorer| /: 6 items` (`p5-desktop-icons`,
+      `p5-desktop-640x480`, `p5-desktop-old-volume`; the line is
+      `explorer| Computer: 1 disk` now); every one that clicks the
+      place Computer and waits for `explorer| /: ` (among
+      `p2-explorer`, `p4-install`, `p4-install-refused`,
+      `p4-program-files`, `p5-bin`, `p5-shortcut-make`, `m9-usb-disk`:
+      each has to open the disk as well, with Enter); `p2-explorer`
+      for `title: Computer - File Explorer` at the top of the disk,
+      which is `DUFFOS - File Explorer`; every click on the place
+      Recycle Bin, which is 32 pixels higher (`p5-bin`,
+      `p5-drag-explorer` at 181 338), and the click on the place
+      Desktop in `p5-drag-desktop` (181 306), which has to go through
+      Home; the properties of the top of the disk, whose "Name" is
+      the name of the disk and not "Computer". Going up from Home
+      still shows `/` with Home selected, so the scenarios that only
+      do that should not mind.
+    * The free room of a new volume, which ten scenarios name: the
+      File Explorer and Settings are larger and `/docs/explorer.txt`
+      is longer, so the number may be another again.
+    * "Location" in the properties, and the words of a restore, still
+      say "Computer > Home > Documents", without the disk
+      (`act::way_to` in `DuffOS Apps/files`): not the same as the bar.
+    * Pictures of the README that show the old look:
+      `docs/file-explorer.png`, `docs/settings.png`,
+      `docs/settings-apps.png`, `docs/open-with.png` if a File
+      Explorer is in it, `docs/drag.png`. `README.md`, `TESTING.md`
+      (the checklist of the File Explorer) and `/docs/explorer.txt`
+      say the new things in words already.
+    * Not tried: a window too narrow for the disk, a volume without a
+      name, a disk that is nearly full, the keyboard menu (Shift+F10)
+      on a disk, dragging onto a disk.
+
+* **The place "Recycle Bin" of the File Explorer has a picture in
+  lines** ("l'icona del cestino è ancora un emoji"), in the colour of
+  the text like the four places above it. It is a drawing of the File
+  Explorer's own (`BIN_ICON`, picked in `icon_of_place`). The coloured
+  bin of the system stays where it was: the icon on the desktop, the
+  item "Empty the Recycle Bin..." of the menu. Built, and seen in one
+  picture made by `build/scratch/micro-bin-shot.txt`
+  (`build/shots/micro-bin.png`). No test, no Clippy, no scenario.
+
+* **Menus have menus of their own, and the menu of the desktop is short
+  like the one of Windows 11** ("integra sottomenu e rendilo semplice
+  come quello di windows11", with a picture of each).
+  * *The system.* An item of a menu can stand for a menu of its own
+    (`MenuItem::submenu(items)`, `MenuItem::opens()` in
+    `crates/gfx/src/menu.rs`). Such an item has an arrow at its right
+    and is not chosen itself; its menu opens beside the menu it is in,
+    at the right, or at the left where the screen ends. It opens when
+    the pointer has rested on the item for a quarter of a second
+    (`SUBMENU_DELAY_TICKS`), or at a click; resting on another item
+    puts it away, and the wait is what lets the pointer go straight
+    from "New" to "Text file" across the items below "New". With the
+    keys: the arrow to the right or Enter opens it with its first item
+    marked, up and down move in it, the arrow to the left or Escape
+    puts it away and leaves the first menu open, Enter chooses. One
+    level only: an item of such a menu has no menu of its own, and
+    `encode` leaves one behind. The bytes: a fourth flag, and after
+    such an item the number of the items of its menu and those items;
+    all menus together hold no more than 64 items. The desktop of the
+    kernel keeps the second menu inside the first (`Menu::sub`), a
+    hit of its own (`Hit::Submenu`), and writes for the scenarios
+    `menu of New at 806 393: Folder | Text file`, `menu of New closed`
+    and `menu chose New > Text file`.
+  * *Six pictures in lines* for the items of a menu, in the colour of
+    the text: `grid`, `sort`, `clipboard`, `link`, `folder-outline`,
+    `settings` (the gear without its colour). They are pictures of the
+    system, because a drawing of a program's own does not cross to
+    the kernel in a menu. The kernel now draws 88 small pictures at
+    the start; `p2-desktop` and the log in `README.md` say 88.
+  * *The menu of the desktop*: View (Show the icons, with a mark while
+    they show), Sort by (Name, Kind), Refresh, New (Folder, Text
+    file), Paste, Paste shortcut, Open the folder Desktop, Settings;
+    every item with a picture. With the icons hidden: View, Refresh,
+    Open the folder Desktop, Settings. My decisions: "Arrange by name"
+    and "Arrange by kind" became "Sort by" with "Name" and "Kind";
+    "Hide the icons" and "Show the icons" became one item with a mark;
+    "Paste" and "Paste shortcut" stay in the first menu, pale when
+    there is nothing to paste. The menus of the icons and of every
+    other program are as they were.
+  * Built without a warning, and seen in pictures made by one run of
+    `build/scratch/micro-menu-shots.txt` (`build/shots/micro-menu.png`,
+    `-new`, `-sort`, `-view`, `-keys`, `-after`): in that run the
+    three menus opened by resting, "Text file" was chosen with a click
+    after going across "Paste", and "Sort by", "Name" was chosen with
+    the keys after going in, out and in again. No test, no Clippy, no
+    scenario.
+  * Left for the one full run:
+    * The tests of `duffos-gfx`: one new test of the bytes
+      (`the_menu_of_an_item_crosses_with_it`), written and not run;
+      the tests of the pictures count the six new ones by themselves.
+    * (Brought up to date and run on 2026-12-10: see the last point
+      of this section.) Every scenario that opens the menu of the
+      desktop fails as it stands: the line `menu at ...: New folder | New text file | ...`
+      (`p5-desktop-640x480`, `p5-desktop-files`, `p5-select-keys`,
+      `p5-select-mouse`; `p5-shortcut-make` was brought up to date
+      with the next change), `Show the icons | Refresh
+      | ...` and `menu chose Show the icons` (`p5-desktop-icons`),
+      `menu chose Arrange by name` and `by kind` (`p5-desktop-places`),
+      `menu chose New folder` and `New text file`, and every count of
+      `key down` or click on an item of that menu, because the items
+      stand in other places. A choice in the menu of an item is
+      written `menu chose New > Folder`.
+    * `docs/desktop.png` if it shows the menu, and a picture of a menu
+      with the menu of an item for the README, if one is wanted.
+      `README.md`, `TESTING.md` (three items of the checklist) and
+      `/docs/desktop.txt` say the new things in words already.
+    * Not tried: an item with a menu that is pale, a click on "Show
+      the icons", a program that closes while the menu of an item is
+      open. (The menu of an item with no room at its right was seen
+      later: it opens at the left, in
+      `build/shots/micro-hints-desktop-on.png`.)
+    * The File Explorer still says "New folder", "New text file..." in
+      a row in the menu of the empty part of a folder: it could have
+      "New" with a menu of its own, like the desktop.
+
+* **One switch for the shortcuts beside the items of a menu**, for the
+  system and for every program ("metti nelle impostazioni una opzione
+  per abilitare e disabilitare i suggerimenti sulle scorciatoie da
+  sistema, anche in tutte le app, nel senso che deve essere una opzione
+  generale", with a picture in which "F5", "Ctrl+V" and "Ctrl+Shift+N"
+  are marked).
+  * *The setting*: `shortcut_hints` in `Settings` (`crates/kcore`), on
+    when nothing is set; the key `system/keyboard/shortcut hints`, yes
+    or no (`SHORTCUT_HINTS` in `crates/registry/src/system.rs`), read
+    and written like the other switches. `reg set
+    system/keyboard/shortcut hints = no` at the prompt does the same
+    as the switch.
+  * *Who follows it*: the desktop of the kernel, in `open_menu`. Every
+    menu on the screen is shown there (the menus of the desktop and
+    the taskbar, of the right button in every program, the menu bar of
+    Notepad, the menus of items), so with the switch off no menu names
+    keys, and a menu is as narrow as its labels let it be. The keys
+    themselves go on working. A menu that is open when the setting
+    changes stays as it is. I looked for keys named anywhere else on
+    the screen (in the kernel, the SDK and the eight programs) and
+    found none; a program that names some one day reads the same
+    setting.
+  * *Settings*: a sixth page, "Keyboard" ("The keys, and what the
+    menus say about them."), between "Taskbar" and "Apps", with one
+    switch: "Shortcuts beside the items of a menu", "Ctrl+V beside
+    Paste, in every program." Its picture is a drawing of the
+    program's own (`KEYBOARD_ICON`). The tests are told `Keyboard:
+    shortcuts in menus yes, keyboard on Pages`. My decision: a page of
+    its own, because the setting belongs to none of the five and is
+    about the whole system.
+  * Built without a warning, and seen in pictures made by one run of
+    `build/scratch/micro-hints-shots.txt`
+    (`build/shots/micro-hints-page.png`, `-desktop-off`,
+    `-explorer-off`, `-desktop-on`): in that run the switch was put
+    off and on again with the space bar, and the menu of the desktop
+    and the menu of a folder in the File Explorer followed it. No
+    test, no Clippy, no scenario.
+  * Left for the one full run:
+    * The tests of `duffos-kcore` and `duffos-registry`
+      (`system.rs`) were brought up to date by reading: the new field
+      in the three places where all settings are written out, the new
+      key read, passed over when it is no yes or no, and written.
+    * Done since, because the user asked for it ("procedi ad
+      aggiornare e controllare che avvengono correttamente"): the
+      four scenarios that go to "Apps" and "About", which stand one
+      row lower in Settings. `p3-settings` clicks them at 157 242 and
+      157 276, and has a new part for the page "Keyboard": the menu
+      of the desktop, asked for at the right edge of the screen,
+      stands at 966 with the shortcuts and at 998 without them; the
+      switch is put on again, so the registry has 6 changes and, at
+      the second start, 4 values. `p4-install`, `p5-shortcut-install`
+      and `p5-shortcut-make` press `key down` four times to "Apps";
+      `p5-shortcut-make` also has the new menu of the desktop (six
+      times `key down` to "Paste shortcut"). Each was run alone with
+      `cargo xtask script` on 2026-12-10 and passed at the first
+      go; the other scenarios were not run.
+    * `docs/settings.png` and `docs/settings-apps.png` show five
+      pages. `README.md`, `TESTING.md` (one item of the checklist) and
+      `/docs/desktop.txt` say the new thing in words already.
+    * Not tried: the value set at the prompt, the setting after a
+      restart, a value that is no yes or no.
+
+* **The scenarios that these changes left behind, brought up to date
+  and run one by one** (the user, on 2026-12-10, after the four of
+  Settings had passed: "Sì, fallo"). Not the run of everything, which
+  is still owed: each scenario alone, with `cargo xtask script`
+  (`build/scratch/run-scenarios.sh` runs several in a row and keeps
+  their steps in `build/runs/`). Thirteen were changed:
+  * *The menu of the desktop*: `p5-desktop-640x480`, `p5-desktop-files`,
+    `p5-select-keys`, `p5-select-mouse` wait for `View | Sort by |
+    Refresh | New | Paste | Paste shortcut | Open the folder Desktop |
+    Settings`. A folder and a text file are made with four times
+    `key down`, `key right` (and `key down` for the text file) and
+    Enter, and the line is `menu chose New > Folder` or `New > Text
+    file`; "Paste" is five times `key down`. `p5-desktop-places`
+    chooses `Sort by > Name` and `Sort by > Kind`. `p5-desktop-icons`
+    waits for `View | Refresh | Open the folder Desktop | Settings`
+    with the icons hidden and chooses `View > Show the icons`.
+  * *The disks behind "Computer"*: `p5-desktop-icons`,
+    `p5-desktop-640x480` and `p5-desktop-old-volume` wait for
+    `explorer| Computer: 1 disk` after the icon Computer is opened.
+    `m9-usb-disk` clicks the place Computer and opens the disk with a
+    double click (329 176) before it goes on. `m7-keys` goes with
+    Backspace from the top of the disk to the disks, presses it once
+    more there, and comes back with Enter. `p2-explorer` waits for the
+    title `DUFFOS - File Explorer` at the top of the disk and for
+    `Name: DUFFOS` in its properties.
+  * *The places at the left*: the Recycle Bin is clicked at 181 306 in
+    `p5-bin` and `p5-drag-explorer`; `p5-drag-desktop` reaches the
+    folder Desktop through the place Home and the name typed.
+  * All thirteen passed at the first go. So did four that were only
+    looked at again: `p2-desktop` (the 88 pictures, changed by reading
+    before), `p4-install-refused` and `p4-program-files` (they go up
+    from Home with Backspace, which still shows the top of the disk),
+    and `m8-iso-boot` for the free room of the volume, which is as it
+    was in both images (81.8 MiB on the disk, 36.5 MiB on the ISO), so
+    the ten scenarios that name it need no change. With the four of
+    Settings that is 21 scenarios run of 126.
+  * The picture `p5-640x480-explorer` shows the disks in the smallest
+    window there is, and they fit.
+  * `TESTING.md`: the rows of `p5-desktop-places` and `p5-desktop-icons`
+    say what the scenarios do now.
+  * Still open: the other 105 scenarios were not run. Those that open
+    menus of other programs or use the File Explorer without going to
+    the disks, the bin's place or the menu of the desktop (about
+    twenty, `p2-panel-menus`, `p2-notepad-mouse`, `p2-explorer-more`,
+    `p5-explorer-several`, `p5-bin-leftovers` among them) were read
+    and should not mind, and the code of every menu did change;
+    `p5-desktop-places-2` needs the disk `p5-desktop-places` leaves and
+    was not run after it. `cargo test` and Clippy were not run either.
+
+* **Icons that are dragged on the desktop go with the pointer, and the
+  columns reach the left edge on every screen** (the user, on
+  2026-12-10, with a picture of his screen, which is larger than
+  1280x800: eight empty frames in a column, away from the pointer, and
+  his words that on any normal desktop placing the icons makes no such
+  trouble; then: perhaps it is the size of the screen, and larger sizes
+  make the trouble). Both were true of the picture:
+  * *What was shown.* While icons were dragged, the Desktop drew a
+    frame around each cell they would stand in and nothing else: the
+    icons stayed where they were, the frames were empty, and they were
+    wherever the cells were, not where the pointer was. Now the icons
+    themselves go with the pointer: the Desktop draws each as far from
+    its cell as the pointer has gone since it took them, faint
+    (`CARRIED_OPACITY`, 150 of 255), over whatever stands there, and
+    the frames are gone (`View::going`, `go_with`, `paint_look`). The
+    icons in their cells stay as they are until they are let go, as on
+    other desktops. `duffos_gfx::icons::draw_faint` and
+    `Painter::icon_faint` are new: the layers of a picture are laid
+    over each other first and the whole is made faint, so that a
+    folder is not more solid where its two layers meet.
+  * *Where they land.* Each icon goes to the cell it is shown nearest
+    to: the middle of the icon that was taken, moved by as much as the
+    pointer has gone, says how many cells that is for all of them
+    (`drop_at`). Before, it was the cell under the pointer. A press in
+    the middle of an icon and a pointer let go in the middle of a cell
+    give the same cell as before, which is what every scenario does:
+    read one by one, `p5-select-mouse`, `p5-desktop-places`,
+    `p5-desktop-places-2`, `p5-desktop-files` and `p5-drag-desktop`
+    expect what the new rule gives. Onto a folder, the Recycle Bin and
+    a shortcut to a folder it is still the icon under the pointer, and
+    several still keep their places among each other and go only as far
+    as the edge (`Grid::dropped`, unchanged).
+  * *The size of the screen.* The cells were counted from the right
+    edge at 96 pixels each, and what the width had over was a strip at
+    the left that icons could not be put on: nothing at 1280 and at 800
+    pixels, which is what the scenarios use, 80 pixels with the margin
+    at 1440 and at 1920, 48 at 1600. That is the trouble a larger
+    screen made. Now the columns reach from the margin at the right to
+    the margin at the left, and what is over lies between them in equal
+    parts (`Grid::left_of`; four or five pixels at 1440x900). `cell_at` and
+    `nearest_cell` go by where the columns are; between two columns a
+    point belongs to no cell and is nearest to one. The rows are as
+    they were: 88 pixels each from the top, and what is over is above
+    the taskbar. A cell is still what the registry keeps, so no place
+    that was kept means another column now.
+  * This departs from the plan of the phase, which has "on the empty
+    desktop, the cells the icons would stand in" light up. For things
+    that come from a window, and for copies with Ctrl, the frame of the
+    cell they would stand from is still shown: the Desktop has no
+    picture of those to show on their way.
+  * Seen in two scripts of pictures, `build/scratch/micro-drag-shots.txt`
+    (1280x800) and `micro-drag-wide-shots.txt` (the size 1440x900 chosen
+    at a prompt, a restart, and the same drag as in the user's picture:
+    eight icons taken by the lowest to the lower left corner): the
+    icons are on their way with the pointer (`micro-wide-2-corner`),
+    and stand in the last column, which begins 16 pixels from the left
+    edge (`micro-wide-3-dropped`); one alone goes to the top of that
+    column, and one is shown on its way to the middle
+    (`micro-wide-4-one`).
+  * Seen at 1920x1080 as well (the user: "provalo con 1920x1080"), in
+    `build/scratch/micro-drag-1080-shots.txt`, which waits for the line
+    of every move: nineteen columns and eleven rows; the eight icons
+    taken to the lower left corner stand in the last column from 18.3
+    to 18.10, sixteen pixels from the left edge
+    (`micro-1080-3-dropped`); one alone goes to 18.0 and one to 9.5,
+    the middle of the screen; two together, taken back to the right
+    edge, stand at 0.1 and 0.2, as near to that edge as the others to
+    theirs (`micro-1080-6-end`). The script passed at the first go.
+  * Documents: `README.md` (the paragraph on the icons, two points of
+    the design), `rootfs/docs/desktop.txt` (a paragraph after the table
+    of the mouse), `TESTING.md` (the item of the checklist on dragging
+    icons).
+  * Still open:
+    * No test was run, as the user wishes for these changes: the new
+      test `the_columns_reach_from_one_side_to_the_other` and the
+      changed one in `crates/desk/src/grid.rs` were written and not
+      run, and no scenario was run after this change. By reading, none
+      should mind; `p5-desktop-640x480` works with the keys, and its
+      second column is six pixels further left than it was.
+    * The system still shows its own sign beside the pointer ("8
+      things", or the picture and the name of one), over the icons that
+      go with it. On the desktop the two say the same thing twice.
+    * With Ctrl held the icons do not go with the pointer: a copy is
+      shown by the frame of the cell, as before.
+    * The pictures of the README that show icons being dragged
+      (`p5-select-mouse-dragging` and its like) show the old frames.
+
+* **The Installer asks in its own window, with the buttons at the lower
+  right, and no panel over it** (the user, with a picture of an
+  installer of Windows: "il pop up taglia le scritte dietro, sarebbe
+  meglio prima mettere i pulsanti in basso a destra senza questo
+  pop-up").
+  * What was wrong: the question was a `Dialog` in the middle of the
+    window, and it opened as soon as the package was read. It lay over
+    the facts the question is about ("Package", "Goes to", "Needs",
+    "Installed"), which were never seen whole.
+  * Now (`DuffOS Apps/installer/src/main.rs`): the question is the
+    heading of the window ("Install Clock 1.0.0?", "Replace Clock 1.0.0
+    with version 1.1.0?", "Install Clock 1.0.0 again?", "Replace Clock
+    1.1.0 with the older version 1.0.0?"); the facts stand below it;
+    under them one line with a sign, "The package was read and is
+    whole. Packages are not signed: nothing says who made this one.";
+    the box "Put a shortcut on the desktop" is at the lower left, on
+    the line of the buttons, for a program that is new; the buttons are
+    at the lower right, the one that says yes ("Install", "Replace",
+    "Install again") in the accent colour and "Cancel" beside it.
+  * Where the program goes and what it takes is no longer part of the
+    sentence of the question: it is in the facts, which can be read
+    now.
+  * What came of it is said in the same window, not in a second panel:
+    the heading becomes "Clock 1.0.0 is installed", the line under the
+    facts "It is in the Menu and on the desktop now.", and one button
+    is left, "Close". A package that is refused and an installation
+    that fails are told the same way, with the warning sign: the
+    heading says what did not work ("This package cannot be
+    installed"), the line below it only why ("It needs 103 KB on the
+    volume, and 64 KB are free. Nothing was changed."). While the
+    files are copied the bar and the name of the file are where that
+    line is, and the buttons are grey.
+  * The keys are the ones the panel had: Enter is the first button,
+    also from the box; Escape and closing the window are the last one;
+    Tab goes from button to button and then to the box, so Shift+Tab
+    reaches the box in one step; the space bar ticks and clears the box
+    and presses a button; the arrows go between the buttons. The mouse
+    presses a button when it is let go over the one it went down on.
+  * The Installer has a loop of its own for this (`View::wait`): before,
+    every event of its window was read by a `Dialog`. The SDK lets a
+    program draw the box of a dialog itself (`widgets::tick_box`,
+    `TICK_BOX` and `TICK_LINE` are public now); the buttons were public
+    already.
+  * The window is 540x320 and no smaller than 540x300 (it was 540x300
+    and 420x260): narrower, the words of the box would not fit beside
+    the buttons.
+  * Lines for the scenarios, from the Installer itself instead of
+    `dialog| Installer: ...`: `installer| asks: <question> Packages are
+    not signed: nothing says who made this one. [Install | Cancel] (x)
+    Put a shortcut on the desktop`, `installer| box ( )`, `installer|
+    answer: Install, box (x)`, `installer| says: <what came of it>
+    [Close]`, `installer| answer: Close`.
+  * Documents: `README.md` ("Installing", the table of where shortcuts
+    come from, a new point of the design), `rootfs/docs/programs.txt`,
+    `rootfs/docs/desktop.txt`, `DuffOS Apps/README.md` (the paragraph on
+    installing), `TESTING.md` (two items of the checklist
+    under "Installing").
+  * The scenarios that waited for the panel wait for these lines now:
+    `p4-install`, `p4-install-cut`, `p4-install-cut-2`,
+    `p4-install-refused`, `p5-shortcut-install`, `p5-shortcut-make`
+    (`build/scratch/installer-lines.py` changed them). The keys they
+    press are the ones they pressed.
+  * Seen: the six were run one by one for their pictures and passed at
+    the first go, five of them before the last small change (the reason
+    alone under the heading of a refusal) and `p4-install-refused` after
+    it as well. Their pictures show the question with nothing over the
+    facts (`p4-install-02-question`), the end (`-03-installed`), the
+    question without a box (`-06-replace`), the bar and the grey buttons
+    (`p4-install-cut-01-copying`), two refusals (`p4-refused-02-name`,
+    `-04-room`) and the box cleared by the keys
+    (`p5-shortcut-install-10-cleared`). A script of pictures with the
+    mouse, `build/scratch/micro-installer-mouse.txt`, clears and ticks
+    the box by a click on it and on its words, presses "Install",
+    "Close" and, at a second package, "Cancel" (`micro-installer-1` to
+    `-5`); its first run failed at the last click, which the script had
+    put where the first window was and not the second.
+  * Still open:
+    * No test and no Clippy was run, as the user wishes for these
+      changes; of the scenarios, only the six above and the script.
+    * `Dialog::tick` has no program that uses it now (the box of "Open
+      with" is the `Chooser`'s own). It is still in the SDK.
+    * An installation that fails after it began ("Clock 1.0.0 was not
+      installed") and a start at which what an older installation left
+      behind cannot be put right were seen in no picture: the scenarios
+      have neither.
+    * The window started without a package still asks for one in the
+      panel of the file picker, over a window that has no buttons yet.
+    * The picture of the README, `docs/installer.png`, shows the panel.

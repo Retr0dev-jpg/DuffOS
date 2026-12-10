@@ -1,9 +1,9 @@
 # Phase 4: a setting lives in the registry and nowhere else. What the prompt
 # changes there the taskbar and the desktop follow at once, and Settings
 # shows it; what Settings changes, the prompt reads.
-option features test-mirror
+option features test-mirror,start-windows
 wait-serial "shell? /> " 120
-wait-log "explorer| /Home: 2 items" 20
+wait-log "explorer| /Home: 3 items" 20
 wait-log "Started desktop (1280x800, 2 windows)" 20
 expect-serial "[  OK  ] Started registry (nothing is stored yet; the defaults are in use)"
 expect-serial "desktop| taskbar: File Explorer | Command Prompt"
@@ -69,10 +69,15 @@ wait-serial "desktop| focus 2" 10
 line "reg set system/desktop/icons = no"
 wait-log "[  OK  ] Changed registry (system/desktop/icons = no; saved to /System/Registry/system.txt)" 10
 wait-serial "shell? /> " 10
+wait-log "icons| the registry says: icons hidden, colour" 10
 sleep 300
 mouse-to 1216 60
 mouse-click
 wait-serial "desktop| press Left at 1216 60: Background" 10
+# The click gave the keyboard to the desktop; Alt+Tab gives it back to the
+# window in front.
+key alt-tab
+wait-serial "desktop| focus 2" 10
 line "reg set system/desktop/colour = Sand"
 wait-log "[  OK  ] Changed registry (system/desktop/colour = Sand; saved to /System/Registry/system.txt)" 10
 wait-serial "shell? /> " 10
@@ -81,10 +86,12 @@ shot p4-registry-desktop-sand
 line "reg rm system/desktop/icons"
 wait-log "[  OK  ] Changed registry (system/desktop/icons removed; saved to /System/Registry/system.txt)" 10
 wait-serial "shell? /> " 10
+wait-log "icons| the registry says: icons shown, colour" 10
 sleep 300
 mouse-to 1216 60
 mouse-click
-wait-serial "desktop| press Left at 1216 60: Shortcut(Computer)" 10
+wait-serial "desktop| press Left at 1216 60: Background" 10
+wait-serial "desktop| icon Computer selected" 10
 sleep 400
 shot p4-registry-desktop-icons-back
 

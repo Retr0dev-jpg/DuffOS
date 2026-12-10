@@ -1,0 +1,155 @@
+# Phase 5: the Recycle Bin on a volume that is full. Moving a thing into the
+# bin needs no room for the thing, but one piece of the volume for its
+# folder there and one for its record. Where there is not even that, the
+# thing cannot go to the bin, and the user is asked whether it is to be
+# deleted for good: in the File Explorer and on the desktop alike. "Cancel"
+# leaves it where it is, "Delete" deletes it, and nothing of the attempt
+# stays in the bin. Once there is room again, deleting goes to the bin.
+#
+# The volume is filled as m7-disk-full fills it.
+option features test-mirror
+wait-serial "Started desktop (1280x800, no window is open)" 120
+wait-serial "icons| /Home/Desktop: 7 icons (Computer, Home, Documents, Notepad, Command Prompt, Settings, Recycle Bin)" 20
+wait-log "desktop| focus desktop" 10
+sleep 300
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "Started command prompt (window 1)" 10
+wait-serial "shell? /> " 20
+line "mkdir /Home/Full"
+wait-serial "shell? /> " 20
+line "echo one > /Home/Full/first.txt"
+wait-serial "shell? /> " 20
+line "echo two > /Home/Full/second.txt"
+wait-serial "shell? /> " 20
+line "echo three > /Home/Desktop/zz.txt"
+wait-serial "shell? /> " 20
+wait-serial "icons| /Home/Desktop: 8 icons (" 20
+line "cd tmp"
+wait-serial "shell? /tmp> " 20
+line "cat ../samples/numbers.txt ../samples/numbers.txt ../samples/numbers.txt ../samples/numbers.txt > a"
+wait-serial "shell? /tmp> " 60
+line "cat a a a a > b"
+wait-serial "shell? /tmp> " 60
+line "cat b b b b > c"
+wait-serial "shell? /tmp> " 120
+line "cat c c c c > d"
+wait-serial "shell? /tmp> " 300
+line "cat d d d d > e"
+wait-serial "shell? /tmp> " 600
+# 13 MB are left; another 14 MB do not fit, and what fitted of them stays.
+line "cat d > f"
+wait-serial "shell| cat: f: no space left" 300
+wait-serial "shell? /tmp> " 20
+line "mkdir folder"
+wait-serial "shell| mkdir: folder: no space left" 30
+wait-serial "shell? /tmp> " 20
+key alt-f4
+wait-serial "Stopped command prompt (window 1)" 10
+wait-serial "desktop| focus desktop" 10
+
+# In the File Explorer: the question, and "Cancel".
+key h
+wait-serial "desktop| icon Home selected" 10
+key ret
+wait-serial "Started file explorer (window 2, opening /Home)" 10
+wait-serial "explorer| /Home: 4 items" 10
+wait-serial "explorer| shows: Desktop, Documents, Full, Pictures" 10
+key home
+key down
+key down
+wait-serial "selected Full," 10
+key ret
+wait-serial "explorer| /Home/Full: 2 items" 10
+key home
+wait-serial "selected first.txt," 10
+key delete
+wait-serial "dialog| The volume is full: first.txt cannot go to the Recycle Bin. Delete it for good? [Delete | Cancel]" 10
+sleep 300
+shot p5-bin-full
+key esc
+wait-serial "dialog| answer: Cancel" 10
+sleep 300
+reject-serial "explorer| deleted /Home/Full/first.txt"
+reject-serial "explorer| binned"
+# Again, and "Delete".
+key delete
+wait-serial "dialog| The volume is full: first.txt cannot go to the Recycle Bin. Delete it for good? [Delete | Cancel]" 10
+key ret
+wait-serial "dialog| answer: Delete" 10
+wait-serial "explorer| deleted /Home/Full/first.txt" 10
+wait-serial "explorer| /Home/Full: 1 item" 10
+wait-log "status \"Deleted first.txt.\"" 10
+key alt-f4
+wait-serial "Stopped file explorer (window 2)" 10
+wait-serial "desktop| focus desktop" 10
+
+# On the desktop: the same question, in a window of its own. The one piece
+# that the file left free is room for the folder in the bin, and not for the
+# record: nothing of the attempt stays.
+key z
+wait-serial "desktop| icon zz.txt selected" 10
+key delete
+wait-serial "icons| asks: The volume is full: zz.txt cannot go to the Recycle Bin. Delete it for good?" 10
+wait-serial "message| The volume is full: zz.txt cannot go to the Recycle Bin. Delete it for good? [Delete | Cancel]" 10
+sleep 300
+shot p5-bin-full-desktop
+key ret
+wait-serial "message| answer: Delete" 10
+wait-serial "desktop| focus desktop" 10
+wait-serial "icons| deleted /Home/Desktop/zz.txt" 10
+wait-serial "icons| /Home/Desktop: 7 icons (" 10
+
+# Room again: what is deleted now goes to the bin.
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "Started command prompt (window " 10
+wait-serial "shell? /> " 20
+line "rm /tmp/f"
+wait-serial "shell? /> " 120
+key alt-f4
+wait-serial "Stopped command prompt (window " 10
+wait-serial "desktop| focus desktop" 10
+key h
+wait-serial "desktop| icon Home selected" 10
+key ret
+wait-serial "opening /Home)" 10
+wait-serial "explorer| /Home: 4 items" 10
+key home
+key down
+key down
+wait-serial "selected Full," 10
+key ret
+wait-serial "explorer| /Home/Full: 1 item" 10
+key home
+wait-serial "selected second.txt," 10
+key delete
+wait-serial "explorer| binned /Home/Full/second.txt" 10
+wait-serial "explorer| /Home/Full: 0 items" 10
+wait-log "status \"Moved second.txt to the Recycle Bin.\"" 10
+wait-serial "icons| the Recycle Bin holds something" 10
+
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key up
+key ret
+wait-serial "desktop| menu chose Shut down" 10
+wait-exit 90
+reject-serial "kernel panic"
+reject-serial "[FAILED]"
+host-ls "/System/Recycle"
+host-missing "/Home/Full/first.txt"
+host-missing "/Home/Desktop/zz.txt"
+host-missing "/Home/Full/second.txt"
+host-file "/System/Recycle/1/second.txt" "two"
+host-file "/System/Recycle/1.txt" "from = /Home/Full/second.txt"
+host-missing "/System/Recycle/2"
+host-missing "/System/Recycle/2.txt"

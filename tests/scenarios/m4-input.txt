@@ -1,5 +1,5 @@
 # Milestone 4: line editing, history, Ctrl+C, scrolling, and the mouse.
-option features test-mirror
+option features test-mirror,start-windows
 wait-serial "shell? /> " 120
 
 # Line editing: cursor keys, Home, End, Delete, Backspace, insertion.

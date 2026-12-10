@@ -1,9 +1,9 @@
 # Milestone 7: a processor model from 2008 (Intel Nehalem), as an example
 # of older real hardware: no 1 GiB pages, no x2APIC, no invariant TSC flag.
-option features test-mirror
+option features test-mirror,start-windows
 option cpu Nehalem
 wait-serial "shell? /> " 120
-wait-log "explorer| /Home: 2 items" 20
+wait-log "explorer| /Home: 3 items" 20
 expect-serial "[  OK  ] Identified CPU (GenuineIntel"
 line "cat samples/hello.txt"
 wait-serial "shell| Hello from DuffOS!" 20

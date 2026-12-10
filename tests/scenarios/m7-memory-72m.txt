@@ -1,19 +1,36 @@
 # Milestone 7: 72 MiB of RAM, of which the firmware leaves about 20 MiB to
-# the kernel. That is the least DuffOS starts its desktop and the two
-# programs of the start with at 1280x800 on this firmware; everything must
-# still work. (The programs are files of their own since phase 4, each with
-# its own memory and its own copy of what its window shows; while they
-# were part of the kernel, 64 MiB were enough. With 70 MiB this scenario
-# still passes, with 69 MiB the Command Prompt runs out of memory in the
-# middle of it.)
+# the kernel. Up to 0.4 that was the least DuffOS ran its desktop, a File
+# Explorer and a Command Prompt with at 1280x800 on this firmware. Since
+# phase 5 the icons of the desktop are drawn by a program, the Desktop,
+# which has memory of its own, and 72 MiB are the least for the icons and
+# one program at work: the Command Prompt, opened from the Menu, does what
+# it did in this scenario before. A second program is refused, with a line
+# in the log and a notice, and the first goes on. The same work with a
+# File Explorer beside it is m7-memory-80m.
+#
+# Measured: with 70 and 71 MiB the Desktop runs and the Command Prompt
+# gives up for want of memory, at its start or during `cat`.
+#
+# The Desktop draws the background in pieces whose memory it keeps, so
+# that it needs none while another program works. Before it did, it gave
+# up three times in this scenario, when the prompt had taken what was
+# left, and the desktop lost its icons.
 option features test-mirror
 option memory 72
-wait-serial "shell? /> " 120
-wait-log "explorer| /Home: 2 items" 20
-wait-log "[  OK  ] Started desktop (1280x800, 2 windows)" 20
+wait-serial "[  OK  ] Started desktop (1280x800, no window is open)" 120
 expect-serial "71.1 MiB RAM"
+wait-serial "icons| /Home/Desktop: 7 icons (Computer, Home, Documents, Notepad, Command Prompt, Settings, Recycle Bin)" 20
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "desktop| menu chose Command Prompt" 10
+wait-serial "shell? /> " 20
+wait-log "desktop| taskbar: Command Prompt" 10
 line "dmesg"
-wait-serial "shell| [  OK  ] Started desktop (1280x800, 2 windows)" 30
+wait-serial "shell| [  OK  ] Started desktop (1280x800, no window is open)" 30
 wait-serial "shell? /> " 20
 line "cat samples/numbers.txt"
 wait-serial "shell? /> " 60
@@ -25,22 +42,28 @@ line "ls tmp"
 wait-serial "shell|     220000  a" 20
 wait-serial "shell|     880000  b" 20
 wait-serial "shell? /> " 20
-key alt-tab
-key backspace
-key end
-key up
-key ret
-wait-log "explorer| /tmp: 2 items" 20
-key alt-tab
 line "rm tmp/a tmp/b"
 wait-serial "shell? /> " 60
-wait-log "explorer| /tmp: 0 items" 20
+# There is no memory for a second program.
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key ret
+wait-serial "desktop| menu chose File Explorer" 10
+wait-log "[FAILED] Starting file explorer — there is not enough memory" 10
+wait-serial "desktop| notice: File Explorer cannot be opened: there is not enough memory." 10
 sleep 300
 shot m7-memory-72m
+# The first one goes on, and the icons are there.
+line "echo still here"
+wait-serial "shell| still here" 20
 line "shutdown"
 wait-exit 60
+expect-serial "[  OK  ] Stopped program manager (2 programs were started since boot)"
 expect-serial "[  OK  ] Unmounted / (volume marked clean)"
 expect-serial "Powering off: entering ACPI sleep state S5"
-reject-serial "[FAILED]"
+reject-serial "ended with code 101"
+reject-serial "The Desktop has ended"
 reject-serial "kernel panic"
 host-missing "/tmp/a"

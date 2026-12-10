@@ -3,9 +3,9 @@
 # names another one, the program the user chooses under "Open with", which
 # is the one from then on if the box is ticked. A file of a kind nobody
 # has a program for, and one without an ending, are offered "Open with".
-option features test-mirror
+option features test-mirror,start-windows
 wait-serial "shell? /> " 120
-wait-log "explorer| /Home: 2 items" 10
+wait-log "explorer| /Home: 3 items" 10
 wait-log "Started desktop (" 20
 
 # The system knows Peek once the registry names its file.
@@ -18,7 +18,7 @@ line "echo more words > /Home/data.xyz"
 wait-serial "shell? /> " 10
 line "echo no ending > /Home/plain"
 wait-serial "shell? /> " 10
-wait-log "explorer| shows: Documents, Pictures, data.xyz, notes.txt, plain" 10
+wait-log "explorer| shows: Desktop, Documents, Pictures, data.xyz, notes.txt, plain" 10
 
 # The File Explorer. Typing finds the file, Enter goes to the list.
 mouse-to 425 357
@@ -66,7 +66,7 @@ wait-serial "desktop| focus 1" 10
 sleep 500
 mouse-to 325 142
 mouse-right-click
-wait-serial ": Open | Open with... | Cut | Copy | Rename... | Delete... | Properties" 10
+wait-serial ": Open | Open with... | Cut | Copy | Shortcut on the desktop | Rename... | Delete | Properties" 10
 key down
 key down
 key ret
@@ -102,7 +102,7 @@ wait-serial "dialog| answer: OK" 10
 # A kind nobody has a program for: the window asks. What is chosen opens
 # the file this once.
 key esc
-wait-serial "explorer| /Home: 5 items" 10
+wait-serial "explorer| /Home: 6 items" 10
 type "data"
 key ret
 wait-serial "explorer| kind of data.xyz: XYZ file, picture file" 10
@@ -128,7 +128,7 @@ wait-serial "chooser| chose nothing" 10
 # A name without an ending is no kind that could be given a program: the
 # window asks, and has no box to tick.
 key esc
-wait-serial "explorer| /Home: 5 items" 10
+wait-serial "explorer| /Home: 6 items" 10
 type "plain"
 key ret
 wait-serial "explorer| kind of plain: File, picture file" 10

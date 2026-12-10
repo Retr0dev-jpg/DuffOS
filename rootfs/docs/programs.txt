@@ -13,10 +13,18 @@ Installing
 
   double-click a package    the Installer reads all of it and says what
                             it holds: the program and its version, the
-                            folder it goes to, the room it takes
+                            folder it goes to, the room it takes. It
+                            asks in its own window, with the buttons
+                            at the lower right
   Install                   copies the program to /Apps/<its name> and
                             puts it into the Menu
+  the box at the lower left
+                            "Put a shortcut on the desktop". It is
+                            ticked: the program gets an icon. A click,
+                            or Shift+Tab and the space bar, clears it
   Cancel                    leaves everything as it is
+  Close                     when it is done: the window says how it
+                            went until then
 
   The Installer refuses a package that is damaged, one with a file that
   would land outside the folder of its program, and one that needs more
@@ -27,7 +35,8 @@ Installing
   made, not who made it: install what you have reason to trust.
 
   A program that is installed already is replaced, after a question.
-  What the program has kept for itself stays.
+  What the program has kept for itself stays, and so does the desktop:
+  no icon is added, and the one that is there starts the newer version.
 
   If the computer goes off in the middle of an installation, the system
   undoes what was begun when it starts again: the program is there
@@ -41,9 +50,14 @@ Uninstalling
   Settings, on the page "Apps", lists the programs that were installed,
   each with its version and with the room its files take.
   "Uninstall" (or the Delete key) asks first. Then the folder of the
-  program goes, with everything in it, and so do its line in the Menu
-  and what it kept in the registry. A window of the program that is
-  still open stays until you close it.
+  program goes, with everything in it, and so do its line in the Menu,
+  its shortcuts on the desktop and what it kept in the registry. A
+  window of the program that is still open stays until you close it. A
+  shortcut to it in another folder stays too; opened, it says that the
+  program is not there.
+
+  "Put on the desktop", beside "Uninstall", makes a shortcut to the
+  program that is marked.
 
 Where it is written down
 

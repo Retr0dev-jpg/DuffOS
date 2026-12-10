@@ -172,7 +172,9 @@ pub mod call {
     // Windows. A program whose note has a line `window = <width>x<height>`
     // is given a window of that size when it starts, and loses it when it
     // ends. The calls below fail with [`super::Error::NoWindow`] for a
-    // program that has none.
+    // program that has none. (`window = desktop` asks for the background
+    // of the screen in place of a window; the system gives it to one
+    // program of its own.)
 
     /// `(*mut WindowInfo)`: the window of the program as it is now.
     pub const WINDOW_INFO: u64 = 64;
@@ -202,6 +204,12 @@ pub mod call {
     /// 1 if Ctrl+C waits among the events (it is taken out, with everything
     /// typed before it) or the window is to be closed, 0 if not.
     pub const WINDOW_INTERRUPT: u64 = 70;
+    /// `(*const u32 pixels, x, y, width, height)`: shows a part of what
+    /// the program has drawn, like [`WINDOW_DRAW`], from a picture that is
+    /// only as large as that part: `pixels` is the top-left corner of the
+    /// rectangle itself, `width` pixels in each row. For a program that
+    /// keeps no picture of its whole client area.
+    pub const WINDOW_DRAW_PART: u64 = 71;
 
     /// `()`: what the clipboard holds, one of [`super::clipboard`].
     pub const CLIPBOARD_KIND: u64 = 72;
@@ -215,6 +223,32 @@ pub mod call {
     /// [`super::clipboard::MAX_BYTES`] bytes is refused with
     /// [`super::Error::BadArgument`], and the clipboard stays as it is.
     pub const CLIPBOARD_WRITE: u64 = 74;
+
+    /// `(kind, bytes, icon, text label)`: begins to carry something from
+    /// the window of the program to wherever the user lets go of it: text
+    /// ([`super::drag::TEXT`]), or the paths of files and folders, each
+    /// ended by a zero byte ([`super::drag::FILES`]). `icon` is the number
+    /// of the picture the system shows beside the pointer, `label` the one
+    /// line it shows with it. The system takes the call only while the
+    /// user holds the left button of the mouse down in the window of the
+    /// program: a drag is begun by the user's hand. From then on the
+    /// window hears no more of the mouse for this hold; the event that
+    /// says how the drag ended stands for the release. More than
+    /// [`super::drag::MAX_BYTES`] bytes are refused with
+    /// [`super::Error::BadArgument`], a call while the button is not held
+    /// there with [`super::Error::NotAllowed`].
+    pub const DRAG_BEGIN: u64 = 75;
+    /// `()`: what is carried over the window of the program, or was let go
+    /// on it: one of [`super::drag::NONE`], [`super::drag::TEXT`],
+    /// [`super::drag::FILES`]. A program over whose window nothing is
+    /// carried is told [`super::drag::NONE`]: it cannot watch what is
+    /// dragged elsewhere.
+    pub const DRAG_KIND: u64 = 76;
+    /// `(bytes buffer)`: reads what is carried over the window of the
+    /// program, or was let go on it, as [`CLIPBOARD_READ`] reads the
+    /// clipboard. Answers the length; if that is more than the buffer
+    /// holds, nothing useful was written.
+    pub const DRAG_READ: u64 = 77;
 
     /// `(*mut SystemInfo)`: what the system is and how much memory it has.
     pub const SYSTEM_INFO: u64 = 80;
@@ -350,6 +384,20 @@ pub mod window {
     /// What the program does about closing its window; the value is one of
     /// the three below.
     pub const CLOSE: u64 = 3;
+    /// Another size for the client area of the window: the width in the
+    /// upper half of the value, the height in the lower. The system gives
+    /// what fits on the screen and is no smaller than the window may be,
+    /// and tells the program with the event that says its window has
+    /// another size. A window that fills the screen keeps doing so, and
+    /// has the size when it stops.
+    pub const SIZE: u64 = 4;
+    /// What letting go would do with what is carried over the window, at
+    /// the place the pointer was last reported at: one of
+    /// [`super::drag::NOTHING`], [`super::drag::MOVE`],
+    /// [`super::drag::COPY`], [`super::drag::USE`]. The answer of a window
+    /// is [`super::drag::NOTHING`] from the moment the pointer comes over
+    /// it until the program says otherwise.
+    pub const DROP: u64 = 5;
 
     /// The program wants to be asked to close, the way the close button of
     /// the window asks it.
@@ -371,6 +419,33 @@ pub mod clipboard {
 
     /// The most the clipboard takes, in bytes.
     pub const MAX_BYTES: usize = 1 << 20;
+}
+
+/// What is carried from one window to another with the mouse, and what a
+/// window says letting go over it would do.
+pub mod drag {
+    /// Nothing is carried, as far as the program that asks may know.
+    pub const NONE: u64 = 0;
+    /// Text is carried.
+    pub const TEXT: u64 = 1;
+    /// Files and folders are carried: their paths, each ended by a zero
+    /// byte.
+    pub const FILES: u64 = 2;
+
+    /// The window takes nothing at this place.
+    pub const NOTHING: u64 = 0;
+    /// Letting go moves the things here.
+    pub const MOVE: u64 = 1;
+    /// Letting go copies them here.
+    pub const COPY: u64 = 2;
+    /// Letting go has the window do something with them that leaves them
+    /// where they are: open them, write down their names.
+    pub const USE: u64 = 3;
+
+    /// The most that is carried, in bytes.
+    pub const MAX_BYTES: usize = 64 * 1024;
+    /// The longest label the system shows beside the pointer, in bytes.
+    pub const MAX_LABEL: usize = 96;
 }
 
 /// [`call::FS_WRITE`]: make the file, or replace all it holds.

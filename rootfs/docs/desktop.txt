@@ -1,6 +1,11 @@
 The desktop
 ===========
 
+At the start
+
+  The desktop shows its icons and the taskbar, and no window. The Menu
+  and the icons open what you want to work with.
+
 Windows
 
   drag the title bar           move the window
@@ -27,18 +32,201 @@ The taskbar
 
 The icons on the desktop
 
-  Computer, Home, Documents, Notepad, Command Prompt and Settings.
-  A double click opens them.
+  What is on the desktop is what is in the folder /Home/Desktop: every
+  file and every folder there is an icon. A new desktop has seven, all
+  of them shortcuts: Computer, Home, Documents, Notepad, Command Prompt,
+  Settings and Recycle Bin.
+
+  With the mouse
+
+  click an icon                choose it alone
+  Ctrl and a click             one more, or one less
+  Shift and a click            everything from the last one to this
+  drag across the background   a frame: what it touches is chosen
+  double-click an icon         open what it stands for
+  drag what is chosen          to other places; onto a folder, or onto
+                               a shortcut to a folder, to move it there;
+                               onto the Recycle Bin, to delete it; into
+                               a window (see "Dragging" below)
+  the right button             the menu of what is chosen, or of the
+                               desktop
+  click on the background      give the keyboard to the desktop, and
+                               choose nothing
+
+  Icons that are dragged go with the pointer, faint, and each stands
+  in the place nearest to where it is let go. Several keep their
+  places among each other, as far as the edges of the desktop let
+  them, and none lands on an icon that stays: it takes the free place
+  beside it. The places reach from the right edge of the screen to the
+  left one, whatever size the screen has.
+
+  With the keys
+
+  the arrow keys               go from icon to icon
+  a letter or a digit          the next icon whose name begins with it
+  Shift and the arrow keys     choose everything on the way
+  Ctrl and the arrow keys      move the mark and leave what is chosen
+  the space bar                take the marked icon in, or out
+  Ctrl+A, Escape               all, none
+  Enter                        open what is chosen
+  Alt and the arrow keys       move what is chosen, one place at a time
+  F2                           another name, typed under the icon
+  Delete                       send what is chosen to the Recycle Bin
+  Shift+Delete                 delete it for good, after a question
+  Ctrl+C, Ctrl+X, Ctrl+V       copy, cut, paste
+  Ctrl+Shift+N                 a new folder
+  Alt+Enter                    what there is to know about it
+  Shift+F10                    the menu
+  F5                           read the folder again
+
+  The menu of the desktop is short, and three of its items have a menu
+  of their own, which opens beside them:
+
+  View      "Show the icons": a mark beside it says that they show, and
+            choosing it hides them, or brings them back
+  Sort by   "Name" or "Kind": the icons are put in order
+  New       "Folder" or "Text file", made where the pointer is, with its
+            name ready to be typed over
+
+  "Paste" puts there what was copied or cut; "Paste shortcut" puts a
+  shortcut to each of those things there and leaves them where they
+  are. "Open the folder Desktop" shows the folder in the File Explorer.
+
+  Open, Cut, Copy, Delete and Properties work on everything that is
+  chosen; a name is given to one thing at a time. What is deleted goes
+  to the Recycle Bin.
+
+  An icon stays where it was put, also after a restart. A file that any
+  program puts into /Home/Desktop appears at once, in the next free
+  place. On a smaller screen an icon whose place is not there stands in
+  the nearest free one, and is back in its own when the screen is large
+  again. If there are more icons than places, the menu of the desktop
+  says how many are not shown; the File Explorer shows them all.
+
+The Recycle Bin
+
+  What is deleted on the desktop or in the File Explorer goes to the
+  Recycle Bin, without a question. The picture of its icon shows
+  whether something is in it.
+
+  open the Recycle Bin         the list of what was deleted: the name,
+                               where it was, the size, when it went
+  Restore                      in the menu of a thing there: back to
+                               where it was. If its name is taken
+                               there by now, you are asked whether to
+                               keep both
+  Delete for good...           in the same menu, or the Delete key
+                               there: asks, and cannot be undone
+  Empty the Recycle Bin...     in the menu of the icon, and of the
+                               empty part of the list: asks, and
+                               deletes everything in it for good
+
+  A thing in the bin is not opened, named or copied: restore it first.
+  Shift and Delete delete for good, after a question. So does Delete
+  for what lies under /System and /Apps, which the bin does not take,
+  and on a volume that is full. The command "rm" never uses the bin.
+
+  The bin is the folder /System/Recycle: for each thing a folder with
+  a number, in which it lies, and a record of three lines beside it
+  that says where the thing was and when it was deleted.
+
+Shortcuts
+
+  A shortcut is a text file whose name ends with ".link". Its first
+  line is "DuffOS shortcut 1"; the second says where it leads:
+
+    program = notepad          to a program, by the name the registry
+                               knows it by
+    target = /Home/Pictures    to a file or a folder, by its path
+
+  Opening a shortcut opens what it leads to. Its icon is the picture of
+  that thing with a small arrow. One that leads to something that is
+  not there has a warning in place of the arrow. Opened, it says what
+  is missing and offers to delete the shortcut, which then goes to the
+  Recycle Bin.
+
+  Making one
+
+    in the File Explorer       "Shortcut on the desktop", in the menu
+                               of a file, a folder or a program
+    on the desktop             "Paste shortcut", in the menu of the
+                               desktop: one for each thing that was
+                               copied or cut
+    the Installer              for a program that is new, unless the
+                               box beside its buttons is cleared
+    Settings, "Apps"           "Put on the desktop", for a program that
+                               was installed
+
+  A shortcut to a program names the program and not its file: it goes
+  on working when a newer version is installed, and it leaves the
+  desktop when the program is uninstalled. Where a name is taken on the
+  desktop, the new shortcut gets a number: "Notepad 2".
+
+Dragging
+
+  Files and folders are dragged from one window to another: out of the
+  list of a File Explorer and off the desktop, and into either. Press
+  on a thing, or on one of several that are chosen, and move the
+  pointer with the button held. The things go with the pointer: beside
+  it is the picture of the thing and its name, or "3 things".
+
+  The place that would take them lights up, and a sign beside the
+  pointer says what letting go would do: nothing more for a move, a
+  plus for a copy, a crossed circle where nothing takes them.
+
+  let go                       the things are moved there, and the
+                               window they went to comes to the front
+  let go with Ctrl held        they are copied there
+  Escape                       they are carried no further, and what
+                               was chosen is still chosen; so it is
+                               when they are let go where nothing
+                               takes them
+  rest on a button of the      its window comes to the front, also one
+  taskbar                      that was put away. A button of several
+                               windows shows their pictures: rest on
+                               the one you want
+
+  Let go on the desktop
+
+  where no icon is             into /Home/Desktop; the icon stands
+                               where it was let go
+  on a folder, or on a         into that folder
+  shortcut to one
+  on the Recycle Bin           what Delete does
+  on a program, or on a        the files are opened with that program
+  shortcut to one
+
+  Let go on a window
+
+  File Explorer                into the folder it shows, or into the
+                               folder or the place the pointer is on;
+                               see explorer.txt
+  Notepad                      the file is opened; see notepad.txt
+  Command Prompt               the path is written at the prompt; see
+                               shell.txt
+  the other programs           take nothing
+
+  Nothing is taken where the thing already is, and a folder goes
+  neither into itself nor into a folder inside it. What goes wrong is
+  said with the words Paste has for it: a name that is taken, a volume
+  that is full. An icon of the desktop that is dragged on the desktop
+  goes to another place, as described above.
 
 Settings
 
   Display                 the size of the screen; another size is used
                           after a restart
-  Desktop                 the icons, on or off; the colour of the desktop
+  Desktop                 the icons, on or off; the colour of the
+                          desktop; "Put the standard icons back", for
+                          those of the seven that are gone
   Taskbar                 one button per program, or one per window; the
                           date beside the clock
-  Apps                    the programs that were installed, and
-                          "Uninstall" to take one off the system (see
+  Keyboard                the shortcuts beside the items of a menu,
+                          like Ctrl+V beside Paste: shown or not, in
+                          the menus of every program
+  Apps                    the programs that were installed;
+                          "Uninstall" takes one off the system, "Put on
+                          the desktop" makes a shortcut to it (see
                           programs.txt)
   About                   the system and the computer it runs on
 
@@ -48,15 +236,23 @@ Settings
 
 Task Manager
 
-  It lists the open windows and the tasks of the system, with their
-  share of the processor. "Switch to" brings a window to the front;
-  "End task" closes a program, also one that no longer answers.
+  It lists the open windows, the programs that run without one and the
+  tasks of the system, with their share of the processor. "Switch to"
+  brings a window to the front; "End task" closes a program, also one
+  that no longer answers. "Desktop" in the list is the program that
+  draws the icons; when it is ended, the system starts it again.
 
 The right mouse button
 
-  It opens a menu about the thing it is pressed on: the desktop, a title
-  bar, a button on the taskbar, a file, the empty part of a folder,
-  selected text. Escape or a click somewhere else closes the menu.
+  It opens a menu about the thing it is pressed on: the desktop, an
+  icon, a title bar, a button on the taskbar, a file, the empty part of
+  a folder, selected text. Escape or a click somewhere else closes the
+  menu.
+
+  An item with an arrow at its right has a menu of its own. It opens
+  beside the item when the pointer rests there, or at a click; with the
+  keys, the arrow to the right or Enter opens it, and the arrow to the
+  left or Escape puts it away again.
 
 Keyboard
 
@@ -64,6 +260,9 @@ Keyboard
                           with Alt held down, every further Tab goes one
                           window further back
   Alt+F4                  close the window in front
+  Ctrl+Alt+D              the desktop: the windows are put away and the
+                          keyboard goes to the icons; once more, and
+                          the windows are back
   Ctrl+Esc                open the Menu
   Ctrl+Shift+Esc          open the Task Manager
   Ctrl+C, Ctrl+X, Ctrl+V  copy, cut, paste; what is copied in one program

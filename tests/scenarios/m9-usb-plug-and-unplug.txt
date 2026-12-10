@@ -5,10 +5,10 @@
 # A device that is pulled out must be taken out of use without leaving a
 # key or a button pressed, one that is plugged in must be put to use, and
 # what DuffOS has no driver for must be named and left alone.
-option features test-mirror
+option features test-mirror,start-windows
 option usb fast-keyboard fast-mouse
 wait-serial "shell? /> " 120
-wait-log "explorer| /Home: 2 items" 20
+wait-log "explorer| /Home: 3 items" 20
 expect-serial "[  OK  ] Detected USB device on port 5: QEMU USB Keyboard [0627:0001], high-speed, keyboard"
 expect-serial "[  OK  ] Detected USB device on port 6: QEMU USB Mouse [0627:0001], high-speed, mouse"
 expect-serial "[  OK  ] Started USB keyboard driver for the device on port 5 (boot protocol, US layout)"
@@ -54,10 +54,10 @@ shot m9-usb-plug-and-unplug
 usb-plug mouse
 wait-serial "[  OK  ] Detected USB device on port 8: QEMU USB Mouse [0627:0001], full-speed, mouse" 20
 wait-serial "[  OK  ] Started USB mouse driver for the device on port 8 (boot protocol, US layout)" 20
-# The new mouse clicks on the second row of the explorer.
-mouse-to 325 168
+# The new mouse clicks on the third row of the explorer.
+mouse-to 325 194
 mouse-click
-wait-serial "explorer| /Home: 2 items, selected Pictures" 20
+wait-serial "explorer| /Home: 3 items, selected Pictures" 20
 key alt-tab
 
 # Devices DuffOS has no driver for.
