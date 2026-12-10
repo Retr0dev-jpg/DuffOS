@@ -2,13 +2,13 @@
 
 use std::env;
 use std::fs;
-use std::io::{BufRead, BufReader, Read, Write};
-use std::net::TcpStream;
+use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
+use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
-use crate::{Paths, Result};
+use crate::Result;
 
 /// How to start the virtual machine.
 #[derive(Clone, Debug)]
@@ -21,7 +21,8 @@ pub struct QemuConfig {
     pub cpu: Option<String>,
     /// Guest RAM in MiB.
     pub memory_mib: u32,
-    /// TCP port for the QMP control socket, if automation is wanted.
+    /// The port of this computer that QEMU connects its control socket
+    /// (QMP) to, if automation is wanted: the runner listens there.
     pub qmp_port: Option<u16>,
     /// Exit instead of rebooting when the guest resets.
     pub no_reboot: bool,
@@ -315,16 +316,18 @@ pub fn accelerator_problem(accel: &str) -> Result<Option<String>> {
     }))
 }
 
-/// Starts QEMU on the images in `build/`. The working directory of the
-/// process is the build directory, so all file arguments are relative.
-pub fn spawn(paths: &Paths, config: &QemuConfig) -> Result<Child> {
+/// Starts QEMU on the images in `folder` (`build/`, or the folder of one of
+/// several machines that run at once). The folder is the working directory
+/// of the process, so all file arguments are relative to it; the variables
+/// of the firmware and the serial log are kept there too.
+pub fn spawn(folder: &Path, config: &QemuConfig) -> Result<Child> {
     let qemu = find_qemu()?;
     let (code, vars_template) = find_firmware(&qemu)?;
     // A fresh variable store for every run keeps boots reproducible.
-    fs::copy(&vars_template, paths.build.join("ovmf-vars.fd"))?;
+    fs::copy(&vars_template, folder.join("ovmf-vars.fd"))?;
 
     let mut command = Command::new(&qemu);
-    command.current_dir(&paths.build);
+    command.current_dir(folder);
     // Under emulation the most complete CPU model is used. Under WHPX the
     // firmware shipped with QEMU crashes on the `max` and `host` models (it
     // reads a model-specific register that Hyper-V does not provide), so a
@@ -357,7 +360,7 @@ pub fn spawn(paths: &Paths, config: &QemuConfig) -> Result<Child> {
             format!("sector = {:?}", fault.sector.to_string()),
             String::new(),
         ];
-        fs::write(paths.build.join("blkdebug.conf"), rules.join("\n"))?;
+        fs::write(folder.join("blkdebug.conf"), rules.join("\n"))?;
         Ok(format!("blkdebug:blkdebug.conf:{file}"))
     };
     let (cd_file, disk_file) = match config.media {
@@ -421,7 +424,9 @@ pub fn spawn(paths: &Paths, config: &QemuConfig) -> Result<Child> {
         command.args(["-chardev", "stdio,id=serial0,logfile=serial.log", "-serial", "chardev:serial0"]);
     }
     if let Some(port) = config.qmp_port {
-        command.args(["-qmp", &format!("tcp:127.0.0.1:{port},server=on,wait=off")]);
+        // QEMU connects to the runner, which listens on a port the system
+        // chose for it, so that several machines can run at once.
+        command.args(["-qmp", &format!("tcp:127.0.0.1:{port}")]);
     }
     if config.no_reboot {
         command.arg("-no-reboot");
@@ -452,18 +457,30 @@ fn json_string(text: &str) -> String {
 }
 
 impl Qmp {
-    /// Connects to the QMP socket, retrying until QEMU is listening.
-    pub fn connect(port: u16, timeout: Duration) -> Result<Self> {
+    /// Waits until QEMU connects to `listener`, which it does at its start
+    /// when `QemuConfig::qmp_port` names the listener's port, and greets
+    /// it. `gone` says whether QEMU has ended, as it does when it cannot
+    /// start.
+    pub fn accept(listener: &TcpListener, timeout: Duration, mut gone: impl FnMut() -> bool) -> Result<Self> {
+        listener.set_nonblocking(true)?;
         let deadline = Instant::now() + timeout;
         let stream = loop {
-            match TcpStream::connect(("127.0.0.1", port)) {
-                Ok(stream) => break stream,
-                Err(error) if Instant::now() >= deadline => {
-                    return Err(format!("cannot connect to QMP on port {port}: {error}").into());
+            match listener.accept() {
+                Ok((stream, _)) => break stream,
+                Err(error) if error.kind() == ErrorKind::WouldBlock => {
+                    if gone() {
+                        return Err("QEMU ended before it connected to QMP".into());
+                    }
+                    if Instant::now() >= deadline {
+                        return Err(format!("QEMU did not connect to QMP within {} s", timeout.as_secs()).into());
+                    }
+                    std::thread::sleep(Duration::from_millis(20));
                 }
-                Err(_) => std::thread::sleep(Duration::from_millis(100)),
+                Err(error) => return Err(format!("cannot wait for QEMU to connect to QMP: {error}").into()),
             }
         };
+        // The listener does not wait; the connection has to.
+        stream.set_nonblocking(false)?;
         stream.set_read_timeout(Some(Duration::from_secs(30)))?;
         let mut qmp = Self {
             reader: BufReader::new(stream.try_clone()?),

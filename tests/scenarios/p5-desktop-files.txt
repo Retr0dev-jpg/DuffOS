@@ -172,8 +172,10 @@ wait-serial "desktop| icon Work opened" 10
 wait-serial "Started file explorer (window 3, opening /Home/Desktop/Work)" 10
 wait-serial "explorer| /Home/Desktop/Work: 0 items" 10
 key ctrl-v
+# The Desktop looks at its folder in its own time: its line comes before
+# or after that of the File Explorer.
+wait-aside "icons| /Home/Desktop: 13 icons (" 10
 wait-serial "explorer| pasted Notepad - copy 2.link, Work - copy 2, list - copy 2.txt into /Home/Desktop/Work" 10
-wait-serial "icons| /Home/Desktop: 13 icons (" 10
 key alt-f4
 wait-serial "Stopped file explorer (window 3)" 10
 wait-serial "desktop| focus desktop" 10

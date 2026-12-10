@@ -1,0 +1,560 @@
+//! Runs the scenarios of `tests/scenarios` (`cargo xtask test`): which of
+//! them, how many machines at once, and which part of them, when the CI
+//! divides them among several jobs.
+//!
+//! Everything a scenario starts is built first, one thing after the other:
+//! the programs, and a kernel for each set of features the scenarios ask
+//! for. Then the machines run, each in a folder of its own, and whichever is
+//! free takes the next scenario in the order of their names. Nothing is
+//! built while machines run, so `cargo` never runs twice at once.
+
+use std::collections::VecDeque;
+use std::fs;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard};
+use std::time::{Duration, Instant};
+
+use crate::{Output, Paths, Result, image, iso, programs, qemu, script};
+
+/// At most this many machines run at once unless `--jobs` says more.
+const MOST_JOBS: usize = 6;
+
+/// The name of the kernel built without features.
+const PLAIN: &str = "plain";
+
+/// What is built before any machine starts: the programs, and the kernel
+/// for each set of features the scenarios ask for. Cargo builds every
+/// kernel into the same file, so each is copied to a file of its own,
+/// `build/kernels/<features>.efi`, with its link map beside it
+/// (`<features>.map`), where the addresses on a panic screen can be looked
+/// up.
+pub struct Built {
+    rootfs: PathBuf,
+    programs: Vec<programs::Program>,
+    /// The name of each set of features, and its kernel.
+    kernels: Vec<(String, PathBuf)>,
+}
+
+impl Built {
+    /// Builds the programs, and a kernel for each of `feature_sets` (a set
+    /// that comes twice is built once).
+    pub fn build<'a>(paths: &Paths, feature_sets: impl IntoIterator<Item = Option<&'a str>>) -> Result<Self> {
+        let programs = programs::build(paths)?;
+        let folder = paths.build.join("kernels");
+        fs::create_dir_all(&folder)?;
+        let mut kernels: Vec<(String, PathBuf)> = Vec::new();
+        for features in feature_sets {
+            let (name, cargo_features) = features_name(features);
+            if kernels.iter().any(|(known, _)| *known == name) {
+                continue;
+            }
+            let efi = crate::build_kernel(paths, cargo_features.as_deref(), &programs)?;
+            let copy = folder.join(format!("{name}.efi"));
+            fs::copy(&efi, &copy).map_err(|e| format!("cannot copy the kernel to {}: {e}", copy.display()))?;
+            let _ = fs::copy(paths.build.join("duffos-kernel.map"), folder.join(format!("{name}.map")));
+            kernels.push((name, copy));
+        }
+        Ok(Self {
+            rootfs: paths.root.join("rootfs"),
+            programs,
+            kernels,
+        })
+    }
+
+    fn kernel(&self, features: Option<&str>) -> Result<&Path> {
+        let (name, _) = features_name(features);
+        match self.kernels.iter().find(|(known, _)| *known == name) {
+            Some((_, file)) => Ok(file),
+            None => Err(format!("no kernel was built with the features {name}").into()),
+        }
+    }
+
+    fn contents(&self) -> image::Contents<'_> {
+        image::Contents {
+            rootfs: &self.rootfs,
+            programs: &self.programs,
+        }
+    }
+
+    /// Writes the disk image of the system with the kernel of `features`.
+    pub fn disk_image(&self, features: Option<&str>, out: &Path) -> Result<()> {
+        image::build_image(self.kernel(features)?, &self.contents(), out)
+    }
+
+    /// Writes the ISO image of the system with the kernel of `features`.
+    pub fn iso_image(&self, features: Option<&str>, out: &Path) -> Result<()> {
+        let boot_volume = image::build_live_boot_volume(self.kernel(features)?, &self.contents())?;
+        iso::build_iso(&boot_volume, out)
+    }
+}
+
+/// The name of a set of features, for the file of its kernel, and the
+/// features as Cargo is given them: in the order of their names, each once.
+/// The name joins them with "+"; a kernel without features is "plain".
+fn features_name(features: Option<&str>) -> (String, Option<String>) {
+    let mut names: Vec<&str> = features
+        .unwrap_or("")
+        .split(',')
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .collect();
+    names.sort_unstable();
+    names.dedup();
+    if names.is_empty() {
+        (PLAIN.into(), None)
+    } else {
+        (names.join("+"), Some(names.join(",")))
+    }
+}
+
+/// One part of the scenarios: the CI runs each part in a job of its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Part {
+    /// Which part, counted from 1.
+    pub number: usize,
+    /// Of how many.
+    pub of: usize,
+}
+
+impl Part {
+    /// Reads a part as `--part` takes it: "2/6".
+    pub fn parse(text: &str) -> Result<Self> {
+        let wrong = || format!("--part takes a part and the number of parts, as 2/6, not {text:?}");
+        let (number, of) = text.split_once('/').ok_or_else(wrong)?;
+        let number: usize = number.trim().parse().map_err(|_| wrong())?;
+        let of: usize = of.trim().parse().map_err(|_| wrong())?;
+        if number == 0 || number > of {
+            return Err(wrong().into());
+        }
+        Ok(Self { number, of })
+    }
+
+    /// Whether the chain at `index`, counted from 0 in the order of names,
+    /// is in this part: every n-th, beginning with the k-th.
+    fn holds(self, index: usize) -> bool {
+        index % self.of == self.number - 1
+    }
+}
+
+/// How many machines run at once when `--jobs` says nothing: a quarter of
+/// the processors of this computer, at most six. A computer of four
+/// processors, as GitHub's runners are, runs one, as the runner did before
+/// it could run more.
+pub fn default_jobs() -> usize {
+    jobs_for(std::thread::available_parallelism().map_or(1, |count| count.get()))
+}
+
+fn jobs_for(processors: usize) -> usize {
+    (processors / 4).clamp(1, MOST_JOBS)
+}
+
+/// Reads the number of `--jobs`.
+pub fn parse_jobs(text: &str) -> Result<usize> {
+    match text.trim().parse::<usize>() {
+        Ok(jobs) if jobs > 0 => Ok(jobs),
+        _ => Err(format!("--jobs takes how many machines run at once, 1 or more, not {text:?}").into()),
+    }
+}
+
+/// A scenario as the runner sees it before it starts.
+struct Scenario {
+    name: String,
+    path: PathBuf,
+    /// The kernel's features, as the scenario names them.
+    features: Option<String>,
+    /// The accelerator it asks for.
+    accel: String,
+    /// Whether it goes on with the disk image the scenario before it left
+    /// (`option keep-image`).
+    keeps_image: bool,
+}
+
+/// The scenarios in runs that are not taken apart: a scenario that keeps
+/// the image of the one before it runs right after that one, in the same
+/// machine. One with nothing before it begins a run of its own.
+fn chains(scenarios: Vec<Scenario>) -> Vec<Vec<Scenario>> {
+    let mut chains: Vec<Vec<Scenario>> = Vec::new();
+    for scenario in scenarios {
+        match chains.last_mut() {
+            Some(chain) if scenario.keeps_image => chain.push(scenario),
+            _ => chains.push(vec![scenario]),
+        }
+    }
+    chains
+}
+
+/// The folders of `machines` machines: `build/` itself for one, as it was
+/// before several could run, so that what a scenario left is where it was;
+/// `build/machines/1`, `build/machines/2` ... for more.
+fn machine_folders(build: &Path, machines: usize) -> Vec<PathBuf> {
+    if machines <= 1 {
+        vec![build.to_path_buf()]
+    } else {
+        (1..=machines)
+            .map(|number| build.join("machines").join(number.to_string()))
+            .collect()
+    }
+}
+
+/// How a scenario ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Outcome {
+    Passed,
+    Failed,
+    Skipped,
+}
+
+fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// Runs the scenarios whose name contains one of `filters` (all of them
+/// without a filter), `jobs` machines at once; with `part`, only that part
+/// of them. The serial log of each is kept as `build/logs/<name>.log`. A
+/// scenario that asks for an accelerator QEMU cannot use on this computer
+/// (the Windows hypervisor on another system, or where it is switched off)
+/// is skipped, and the reason is printed.
+pub fn run(paths: &Paths, filters: &[String], jobs: usize, part: Option<Part>) -> Result<()> {
+    let started = Instant::now();
+    let directory = paths.root.join("tests").join("scenarios");
+    let mut scenarios = Vec::new();
+    for entry in fs::read_dir(&directory).map_err(|e| format!("cannot read {}: {e}", directory.display()))? {
+        let path = entry?.path();
+        let name = path.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
+        let is_script = path.extension().is_some_and(|extension| extension == "txt");
+        if is_script && (filters.is_empty() || filters.iter().any(|filter| name.contains(filter.as_str()))) {
+            let options = script::options(&path)?;
+            scenarios.push(Scenario {
+                name,
+                path,
+                features: options.features,
+                accel: options.config.accel,
+                keeps_image: options.keep_image,
+            });
+        }
+    }
+    scenarios.sort_by(|a, b| a.name.cmp(&b.name));
+    if scenarios.is_empty() {
+        return Err(format!("no scenario in {} matches", directory.display()).into());
+    }
+    let matching = scenarios.len();
+    let mut chains = chains(scenarios);
+    if let Some(part) = part {
+        chains = chains
+            .into_iter()
+            .enumerate()
+            .filter(|(index, _)| part.holds(*index))
+            .map(|(_, chain)| chain)
+            .collect();
+        let count: usize = chains.iter().map(Vec::len).sum();
+        println!("Part {} of {}: {count} of the {matching} scenarios", part.number, part.of);
+        if chains.is_empty() {
+            return Ok(());
+        }
+    }
+
+    // What stands in the way of each accelerator a scenario asks for. Plain
+    // emulation ("tcg") is part of every QEMU and is not looked into.
+    let mut problems: Vec<(String, Option<String>)> = vec![("tcg".into(), None)];
+    for scenario in chains.iter().flatten() {
+        if !problems.iter().any(|(known, _)| *known == scenario.accel) {
+            let problem = qemu::accelerator_problem(&scenario.accel)?;
+            problems.push((scenario.accel.clone(), problem));
+        }
+    }
+
+    let built = Built::build(paths, chains.iter().flatten().map(|scenario| scenario.features.as_deref()))?;
+
+    let count: usize = chains.iter().map(Vec::len).sum();
+    let machines = jobs.min(chains.len());
+    let folders = machine_folders(&paths.build, machines);
+    for folder in &folders {
+        fs::create_dir_all(folder)?;
+    }
+    let logs = paths.build.join("logs");
+    fs::create_dir_all(&logs)?;
+    if machines > 1 {
+        println!(
+            "{count} scenarios, {machines} machines at once, in build/machines/1 to {machines}; \
+             the lines of each scenario come when it has ended"
+        );
+    }
+
+    // Whichever machine is free takes the next run of scenarios.
+    let queue = Mutex::new(VecDeque::from(chains));
+    let results: Mutex<Vec<(String, Outcome)>> = Mutex::new(Vec::new());
+    let each = Machine {
+        paths,
+        built: &built,
+        problems: &problems,
+        logs: &logs,
+        kept: machines > 1,
+    };
+    std::thread::scope(|scope| {
+        for folder in &folders {
+            let (each, queue, results) = (&each, &queue, &results);
+            scope.spawn(move || {
+                loop {
+                    let Some(chain) = locked(queue).pop_front() else {
+                        break;
+                    };
+                    for scenario in &chain {
+                        let outcome = each.run(scenario, folder);
+                        locked(results).push((scenario.name.clone(), outcome));
+                    }
+                }
+            });
+        }
+    });
+
+    let mut results = results.into_inner().unwrap_or_else(|poisoned| poisoned.into_inner());
+    results.sort_by(|a, b| a.0.cmp(&b.0));
+    let named = |wanted: Outcome| -> Vec<&str> {
+        results
+            .iter()
+            .filter(|(_, outcome)| *outcome == wanted)
+            .map(|(name, _)| name.as_str())
+            .collect()
+    };
+    let (passed, failed, skipped) = (named(Outcome::Passed), named(Outcome::Failed), named(Outcome::Skipped));
+    println!();
+    println!("{} passed, {} failed, {} skipped", passed.len(), failed.len(), skipped.len());
+    println!("{}", took(started.elapsed(), machines));
+    if failed.is_empty() {
+        Ok(())
+    } else {
+        Err(format!("failed scenarios: {}", failed.join(", ")).into())
+    }
+}
+
+/// What every machine needs to run a scenario.
+struct Machine<'a> {
+    paths: &'a Paths,
+    built: &'a Built,
+    /// What stands in the way of each accelerator, if anything.
+    problems: &'a [(String, Option<String>)],
+    logs: &'a Path,
+    /// Whether the lines of a scenario are kept until it has ended,
+    /// because several run at once.
+    kept: bool,
+}
+
+impl Machine<'_> {
+    /// Runs one scenario in the machine whose folder is `folder`, and
+    /// prints what it did.
+    fn run(&self, scenario: &Scenario, folder: &Path) -> Outcome {
+        let name = &scenario.name;
+        let problem = self
+            .problems
+            .iter()
+            .find(|(accel, _)| *accel == scenario.accel)
+            .and_then(|(_, problem)| problem.as_deref());
+        if let Some(problem) = problem {
+            print_block(&format!(
+                "=== {name}: skipped (QEMU cannot use the accelerator {} here: {problem})\n",
+                scenario.accel
+            ));
+            return Outcome::Skipped;
+        }
+        let output = if self.kept { Output::kept() } else { Output::live() };
+        if !self.kept {
+            println!("=== {name}");
+        }
+        let result = script::run_in(self.paths, &scenario.path, folder, self.built, &output);
+        let _ = fs::copy(folder.join("serial.log"), self.logs.join(format!("{name}.log")));
+        let (outcome, last) = match result {
+            Ok(()) => (Outcome::Passed, format!("=== {name}: passed")),
+            Err(error) => (Outcome::Failed, format!("=== {name}: FAILED: {error}")),
+        };
+        if self.kept {
+            print_block(&format!("=== {name}\n{}{last}\n", output.take()));
+        } else {
+            println!("{last}");
+        }
+        outcome
+    }
+}
+
+/// Prints the lines of a scenario at once, so that those of another one
+/// that ends at the same moment do not come between them.
+fn print_block(text: &str) {
+    let mut stdout = std::io::stdout().lock();
+    let _ = stdout.write_all(text.as_bytes());
+    let _ = stdout.flush();
+}
+
+/// How long the run took, in words.
+fn took(time: Duration, machines: usize) -> String {
+    let seconds = time.as_secs();
+    let (minutes, seconds) = (seconds / 60, seconds % 60);
+    let machines = match machines {
+        1 => "one machine".to_string(),
+        many => format!("{many} machines at once"),
+    };
+    format!("That took {minutes} min {seconds} s, with {machines}.")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn scenario(name: &str, keeps_image: bool) -> Scenario {
+        Scenario {
+            name: name.into(),
+            path: PathBuf::new(),
+            features: None,
+            accel: "tcg".into(),
+            keeps_image,
+        }
+    }
+
+    fn names(chains: &[Vec<Scenario>]) -> Vec<Vec<&str>> {
+        chains
+            .iter()
+            .map(|chain| chain.iter().map(|scenario| scenario.name.as_str()).collect())
+            .collect()
+    }
+
+    #[test]
+    fn a_part_is_read_as_its_number_and_how_many_there_are() {
+        assert_eq!(Part::parse("2/6").unwrap(), Part { number: 2, of: 6 });
+        assert_eq!(Part::parse("1/1").unwrap(), Part { number: 1, of: 1 });
+        assert_eq!(Part::parse("6/6").unwrap(), Part { number: 6, of: 6 });
+        for wrong in ["0/6", "7/6", "2", "2/", "/6", "two/6", "2/six", "2/0", "-1/6", ""] {
+            assert!(Part::parse(wrong).is_err(), "{wrong:?}");
+        }
+    }
+
+    #[test]
+    fn the_parts_take_every_chain_once() {
+        for of in 1..=8 {
+            for count in 0..40 {
+                for index in 0..count {
+                    let holding: Vec<usize> = (1..=of)
+                        .filter(|&number| Part { number, of }.holds(index))
+                        .collect();
+                    assert_eq!(holding, [index % of + 1], "chain {index} of {count} in {of} parts");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_scenario_that_keeps_the_image_stays_with_the_one_before_it() {
+        let made = chains(vec![
+            scenario("a", false),
+            scenario("b", true),
+            scenario("c", true),
+            scenario("d", false),
+            scenario("e", false),
+            scenario("f", true),
+        ]);
+        assert_eq!(names(&made), [vec!["a", "b", "c"], vec!["d"], vec!["e", "f"]]);
+        // With nothing before it, it begins a chain of its own.
+        let made = chains(vec![scenario("a-2", true), scenario("b", false)]);
+        assert_eq!(names(&made), [vec!["a-2"], vec!["b"]]);
+        assert!(chains(Vec::new()).is_empty());
+    }
+
+    /// The scenarios as they are: each can be read, each is in exactly one
+    /// of six parts, and the chains of `option keep-image` stay whole.
+    #[test]
+    fn the_scenarios_of_the_repository_fall_into_parts() {
+        let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/scenarios");
+        let mut scenarios = Vec::new();
+        for entry in fs::read_dir(&directory).unwrap() {
+            let path = entry.unwrap().path();
+            if path.extension().is_some_and(|extension| extension == "txt") {
+                let options = script::options(&path).unwrap();
+                let name = path.file_stem().unwrap().to_string_lossy().into_owned();
+                scenarios.push(Scenario {
+                    name,
+                    path,
+                    features: options.features,
+                    accel: options.config.accel,
+                    keeps_image: options.keep_image,
+                });
+            }
+        }
+        scenarios.sort_by(|a, b| a.name.cmp(&b.name));
+        let all: Vec<String> = scenarios.iter().map(|scenario| scenario.name.clone()).collect();
+        let keeping: Vec<String> = scenarios
+            .iter()
+            .filter(|scenario| scenario.keeps_image)
+            .map(|scenario| scenario.name.clone())
+            .collect();
+        assert!(all.len() > 100, "{} scenarios", all.len());
+        assert!(!keeping.is_empty());
+        let made = chains(scenarios);
+        let mut seen: Vec<(String, usize)> = Vec::new();
+        for (index, chain) in made.iter().enumerate() {
+            let parts: Vec<usize> = (1..=6).filter(|&number| Part { number, of: 6 }.holds(index)).collect();
+            assert_eq!(parts.len(), 1);
+            for scenario in chain {
+                seen.push((scenario.name.clone(), parts[0]));
+            }
+        }
+        let names: Vec<String> = seen.iter().map(|(name, _)| name.clone()).collect();
+        assert_eq!(names, all, "every scenario once, in the order of names");
+        // Each one that keeps an image is in the part of the one before it.
+        for name in &keeping {
+            let at = seen.iter().position(|(known, _)| known == name).unwrap();
+            assert!(at > 0, "{name} has nothing before it");
+            assert_eq!(seen[at].1, seen[at - 1].1, "{name} is not in the part of {}", seen[at - 1].0);
+        }
+    }
+
+    #[test]
+    fn one_machine_runs_in_the_build_folder_and_more_in_folders_of_their_own() {
+        let build = Path::new("build");
+        assert_eq!(machine_folders(build, 1), [PathBuf::from("build")]);
+        assert_eq!(
+            machine_folders(build, 3),
+            [
+                build.join("machines").join("1"),
+                build.join("machines").join("2"),
+                build.join("machines").join("3")
+            ]
+        );
+    }
+
+    #[test]
+    fn the_number_of_machines_follows_the_processors() {
+        assert_eq!(jobs_for(1), 1);
+        assert_eq!(jobs_for(4), 1);
+        assert_eq!(jobs_for(8), 2);
+        assert_eq!(jobs_for(24), 6);
+        assert_eq!(jobs_for(128), MOST_JOBS);
+        assert_eq!(parse_jobs("3").unwrap(), 3);
+        assert_eq!(parse_jobs("12").unwrap(), 12);
+        for wrong in ["0", "-1", "three", ""] {
+            assert!(parse_jobs(wrong).is_err(), "{wrong:?}");
+        }
+    }
+
+    #[test]
+    fn a_set_of_features_has_one_name_whatever_its_order() {
+        assert_eq!(features_name(None), ("plain".to_string(), None));
+        assert_eq!(features_name(Some("")), ("plain".to_string(), None));
+        let wanted = ("start-windows+test-mirror".to_string(), Some("start-windows,test-mirror".to_string()));
+        assert_eq!(features_name(Some("test-mirror,start-windows")), wanted);
+        assert_eq!(features_name(Some(" start-windows , test-mirror,test-mirror")), wanted);
+    }
+
+    #[test]
+    fn kept_lines_wait_for_the_end_of_the_scenario() {
+        let output = Output::kept();
+        output.line("[   0.00s] wait-serial ...");
+        output.clone().line("            lab: DHCP: gave ...");
+        assert_eq!(output.take(), "[   0.00s] wait-serial ...\n            lab: DHCP: gave ...\n");
+        assert_eq!(output.take(), "");
+        assert_eq!(Output::live().take(), "");
+    }
+
+    #[test]
+    fn the_time_of_a_run_is_said_in_minutes_and_seconds() {
+        assert_eq!(took(Duration::from_secs(712), 6), "That took 11 min 52 s, with 6 machines at once.");
+        assert_eq!(took(Duration::from_secs(59), 1), "That took 0 min 59 s, with one machine.");
+    }
+}

@@ -12,9 +12,13 @@
 # * "windows" runs every scenario in tests/scenarios, in the QEMU build the
 #   scenarios were written against. (Some of them depend on the firmware
 #   that comes with it: on how much memory it keeps for itself, for example.)
+#   It is six jobs side by side, each with every sixth scenario in the order
+#   of their names, one machine at a time.
 #
 # The release workflow calls this one and publishes the "release-files" it
-# leaves behind.
+# leaves behind. It leaves the scenarios out when the CI of a push to main
+# has passed them for the same commit with the same programs: each part
+# keeps the commit of the programs it tested with ("programs-windows-<n>").
 name: CI
 
 on:
@@ -32,6 +36,11 @@ on:
     inputs:
       scenarios:
         description: "Scenarios for the Windows job: parts of their names, separated by spaces (empty: all)"
+        required: false
+        default: ""
+        type: string
+      scenarios_passed_in:
+        description: "A run of the CI for main in which every scenario passed, for this commit and with these programs: the Windows jobs are left out (empty: they run)"
         required: false
         default: ""
         type: string
@@ -197,9 +206,19 @@ jobs:
           retention-days: 14
 
   windows:
-    name: All scenarios in QEMU (Windows)
+    name: Scenarios in QEMU, part ${{ matrix.part }} (Windows)
+    # The release sets the input when the scenarios have passed already.
+    if: ${{ !inputs.scenarios_passed_in }}
     runs-on: windows-2025
-    timeout-minutes: 120
+    timeout-minutes: 60
+    strategy:
+      # Every part runs to its end, also when another one fails.
+      fail-fast: false
+      matrix:
+        # Six jobs side by side, each with every sixth scenario in the order
+        # of their names (cargo xtask test --part). More parts make the
+        # longest one shorter, down to the longest scenario.
+        part: [1, 2, 3, 4, 5, 6]
     env:
       # QEMU 11.1.0 for Windows, the installer of 2026-08-11 from the site
       # qemu.org links to for Windows builds.
@@ -212,6 +231,13 @@ jobs:
       - name: Fetch the programs
         shell: bash
         run: sh scripts/fetch-apps.sh
+
+      - name: Note the commit of the programs
+        shell: bash
+        run: |
+          # The release workflow reads it (scripts/scenarios-passed.sh): the
+          # scenarios count for a tag only if they ran with its programs.
+          git -C "../DuffOS Apps" rev-parse HEAD | tee "$RUNNER_TEMP/programs-commit.txt"
 
       - name: Install Rust
         shell: bash
@@ -245,6 +271,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "QEMU does not start" }
 
       - name: Tests of the build machine
+        # Once is enough: in the first part.
+        if: matrix.part == 1
         shell: bash
         run: |
           cargo test
@@ -253,16 +281,29 @@ jobs:
 
       - name: Scenarios
         shell: bash
-        run: cargo xtask test $SCENARIOS
+        # One machine at a time, as the scenarios were made to run on these
+        # runners, whatever number of processors they have.
+        run: cargo xtask test --jobs 1 --part ${{ matrix.part }}/${{ strategy.job-total }} $SCENARIOS
 
       - name: Keep the logs and the screenshots
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: test-logs-windows
+          name: test-logs-windows-${{ matrix.part }}
           path: |
             build/logs
             build/shots
             build/serial.log
           if-no-files-found: ignore
           retention-days: 14
+          overwrite: true
+
+      - name: Keep the commit of the programs
+        uses: actions/upload-artifact@v7
+        with:
+          name: programs-windows-${{ matrix.part }}
+          path: ${{ runner.temp }}/programs-commit.txt
+          if-no-files-found: error
+          # A tag can come weeks after its commit was pushed.
+          retention-days: 90
+          overwrite: true

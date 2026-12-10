@@ -49,9 +49,15 @@
 //! option lab <words>            tell the lab something before the machine starts: the
 //!                               words of a step `lab` below (not `connect`)
 //! option qemu <arguments>       further QEMU arguments, passed on as they are
-//! option keep-image             reuse build/duffos.img instead of rebuilding it
+//! option keep-image             start from the disk image the scenario before this
+//!                               one left, instead of a new one; `cargo xtask test`
+//!                               runs the two one after the other on one machine
 //!
 //! wait-serial "<text>" [secs]   wait until new serial output contains <text>
+//! wait-aside "<text>" [secs]    the same, but the next wait-serial looks from where
+//!                               this one began: for the line of another program,
+//!                               whose order with the lines waited for next is not
+//!                               fixed (put it right after the key that causes both)
 //! wait-log "<text>" [secs]      wait until the serial log contains <text> anywhere
 //! expect-serial "<text>"        fail unless the serial log contains <text>
 //! reject-serial "<text>"        fail if the serial log contains <text>
@@ -113,15 +119,16 @@
 //! ```
 
 use std::fs;
+use std::net::{Ipv4Addr, TcpListener};
 use std::path::{Path, PathBuf};
 use std::process::Child;
 use std::time::{Duration, Instant};
 
 use crate::lab::{self, Lab, Order};
 use crate::qemu::{self, DiskFault, Network, Qmp, QemuConfig};
-use crate::{Paths, Result, image};
+use crate::scenarios::Built;
+use crate::{Output, Paths, Result, image};
 
-const QMP_PORT: u16 = 45454;
 const KEY_HOLD_MS: u64 = 30;
 const KEY_GAP_MS: u64 = 45;
 
@@ -266,7 +273,6 @@ fn parse(text: &str) -> Result<(ScriptOptions, Vec<Command>)> {
     let mut options = ScriptOptions {
         config: QemuConfig {
             headless: true,
-            qmp_port: Some(QMP_PORT),
             ..QemuConfig::default()
         },
         features: None,
@@ -389,10 +395,28 @@ impl Drop for Vm {
     }
 }
 
-struct Runner<'a> {
-    paths: &'a Paths,
+/// Where a wait for a text on the serial port looks.
+#[derive(Clone, Copy, PartialEq)]
+enum Look {
+    /// After the text of the previous wait, which checks the order of
+    /// events; the next wait then looks after this text (`wait-serial`).
+    Next,
+    /// There too, but the next wait looks from where this one began
+    /// (`wait-aside`): for the line of another program, which may come
+    /// before or after the lines waited for next.
+    Aside,
+    /// Anywhere in the log (`wait-log`): for the output of two tasks, whose
+    /// order is not fixed.
+    Anywhere,
+}
+
+struct Runner {
     vm: Vm,
     qmp: Qmp,
+    /// Where the lines of the scenario go.
+    output: Output,
+    /// The folder of the screenshots, `build/shots`.
+    shots: PathBuf,
     serial_log: PathBuf,
     /// Serial output up to this byte offset has been consumed by `wait-serial`.
     serial_cursor: usize,
@@ -408,7 +432,7 @@ struct Runner<'a> {
     lab: Option<Lab>,
 }
 
-impl Runner<'_> {
+impl Runner {
     /// The serial log so far. DuffOS ends its lines with CR LF; here they
     /// end with a plain line feed, so that a script can write `\n` to check
     /// that one line directly follows another.
@@ -417,23 +441,27 @@ impl Runner<'_> {
     }
 
     fn say(&self, text: &str) {
-        println!("[{:7.2}s] {text}", self.started.elapsed().as_secs_f64());
+        self.output.line(&format!("[{:7.2}s] {text}", self.started.elapsed().as_secs_f64()));
     }
 
-    /// Waits for `text` on the serial port. Normally only output that
-    /// follows the text of the previous wait counts, which checks the order
-    /// of events. With `anywhere` the whole log counts: for the output of
-    /// two tasks, whose order is not fixed.
-    fn wait_serial(&mut self, text: &str, timeout: Duration, anywhere: bool) -> Result<()> {
+    /// Waits for `text` on the serial port, where `look` says.
+    fn wait_serial(&mut self, text: &str, timeout: Duration, look: Look) -> Result<()> {
         let deadline = Instant::now() + timeout;
         loop {
             let log = self.serial();
-            if anywhere {
-                if log.contains(text) {
-                    return Ok(());
-                }
-            } else if let Some(position) = log.get(self.serial_cursor..).and_then(|rest| rest.find(text)) {
-                self.serial_cursor += position + text.len();
+            let found = match look {
+                Look::Anywhere => log.contains(text),
+                Look::Next | Look::Aside => match log.get(self.serial_cursor..).and_then(|rest| rest.find(text)) {
+                    Some(position) => {
+                        if look == Look::Next {
+                            self.serial_cursor += position + text.len();
+                        }
+                        true
+                    }
+                    None => false,
+                },
+            };
+            if found {
                 return Ok(());
             }
             if self.vm.has_exited() {
@@ -521,8 +549,9 @@ impl Runner<'_> {
             }))
         };
         match command.name.as_str() {
-            "wait-serial" => self.wait_serial(arg(0)?, seconds(1, 90)?, false)?,
-            "wait-log" => self.wait_serial(arg(0)?, seconds(1, 90)?, true)?,
+            "wait-serial" => self.wait_serial(arg(0)?, seconds(1, 90)?, Look::Next)?,
+            "wait-aside" => self.wait_serial(arg(0)?, seconds(1, 90)?, Look::Aside)?,
+            "wait-log" => self.wait_serial(arg(0)?, seconds(1, 90)?, Look::Anywhere)?,
             "expect-serial" => {
                 if !self.serial().contains(arg(0)?) {
                     return Err(format!("serial log does not contain {:?}", arg(0)?).into());
@@ -604,9 +633,11 @@ impl Runner<'_> {
                 std::thread::sleep(Duration::from_millis(80));
             }
             "shot" => {
-                let file = format!("shots/{}.png", arg(0)?);
-                self.qmp.screenshot(&file)?;
-                self.say(&format!("screenshot saved to build/{file}"));
+                // QEMU may run in the folder of one of several machines; the
+                // screenshots of all of them go to one folder.
+                let file = format!("{}.png", arg(0)?);
+                self.qmp.screenshot(&self.shots.join(&file).display().to_string())?;
+                self.say(&format!("screenshot saved to build/shots/{file}"));
             }
             "usb-plug" => {
                 let name = arg(0)?;
@@ -711,7 +742,6 @@ impl Runner<'_> {
             }
             other => return Err(format!("unknown command {other:?}").into()),
         }
-        let _ = self.paths;
         Ok(())
     }
 
@@ -720,11 +750,13 @@ impl Runner<'_> {
     }
 }
 
-/// The QEMU accelerator a script asks for.
-pub fn accelerator(script: &Path) -> Result<String> {
+/// What a script asks for before its machine starts: its options, read the
+/// way the script is run, so that a script that cannot be read is said
+/// before anything starts.
+pub fn options(script: &Path) -> Result<ScriptOptions> {
     let text = fs::read_to_string(script)
         .map_err(|e| format!("cannot read script {}: {e}", script.display()))?;
-    Ok(parse(&text)?.0.config.accel)
+    Ok(parse(&text).map_err(|e| format!("{}: {e}", script.display()))?.0)
 }
 
 /// Fills one 512-byte sector of the disk image with zeros.
@@ -754,17 +786,30 @@ fn grow_image(image: &Path, mib: u64) -> Result<()> {
     Ok(())
 }
 
-/// Runs a script file. Returns an error describing the first failed step.
+/// Runs a script file on its own, as `cargo xtask script` does: builds what
+/// it needs and starts the machine in `build/`, and shows every step as it
+/// happens. Returns an error describing the first failed step.
 pub fn run_script(paths: &Paths, script: &Path) -> Result<()> {
+    let features = options(script)?.features;
+    let built = Built::build(paths, [features.as_deref()])?;
+    run_in(paths, script, &paths.build, &built, &Output::live())
+}
+
+/// Runs a script file in the machine whose folder is `folder` (`build/`,
+/// or `build/machines/<number>` when several run at once), with the disk
+/// image and the ISO image made from what `built` holds; the steps go to
+/// `output`. Returns an error describing the first failed step.
+pub fn run_in(paths: &Paths, script: &Path, folder: &Path, built: &Built, output: &Output) -> Result<()> {
     let text = fs::read_to_string(script)
         .map_err(|e| format!("cannot read script {}: {e}", script.display()))?;
     let (mut options, commands) = parse(&text)?;
 
-    let image = paths.build.join("duffos.img");
+    let image = folder.join("duffos.img");
     let media = options.config.media;
     if media.has_disk_image() {
         if !(options.keep_image && image.is_file()) {
-            crate::make_image(paths, options.features.as_deref())?;
+            built.disk_image(options.features.as_deref(), &image)?;
+            output.line(&format!("Disk image: {}", image.display()));
         }
         for &sector in &options.zero_sectors {
             zero_sector(&image, sector)?;
@@ -776,11 +821,14 @@ pub fn run_script(paths: &Paths, script: &Path) -> Result<()> {
         return Err("keep-image, disk-size and zero-sector need the disk image (media disk or iso+disk)".into());
     }
     if media.has_iso() {
-        crate::make_iso(paths, options.features.as_deref())?;
+        let iso = folder.join("duffos.iso");
+        built.iso_image(options.features.as_deref(), &iso)?;
+        output.line(&format!("ISO image: {}", iso.display()));
     }
-    let serial_log = paths.build.join("serial.log");
+    let serial_log = folder.join("serial.log");
     let _ = fs::remove_file(&serial_log);
-    fs::create_dir_all(paths.build.join("shots"))?;
+    let shots = paths.build.join("shots");
+    fs::create_dir_all(&shots)?;
 
     // What the kernel uses of the screen QEMU gives it.
     let small = options.features.as_deref().is_some_and(|features| features.contains("small-screen"));
@@ -789,7 +837,7 @@ pub fn run_script(paths: &Paths, script: &Path) -> Result<()> {
     let lab = match options.network {
         kind if kind.has_lab() => {
             let orders = std::mem::take(&mut options.lab_orders);
-            Some(Lab::start(orders, kind == NetworkKind::Silent)?)
+            Some(Lab::start(orders, kind == NetworkKind::Silent, output.clone())?)
         }
         _ => None,
     };
@@ -798,19 +846,18 @@ pub fn run_script(paths: &Paths, script: &Path) -> Result<()> {
         (_, Some(lab)) => Network::Lab { port: lab.port() },
         _ => Network::None,
     };
-    let child = qemu::spawn(paths, &options.config)?;
+    // So does the runner, on a port the system chooses: QEMU connects to
+    // it as it starts.
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
+    options.config.qmp_port = Some(listener.local_addr()?.port());
+    let child = qemu::spawn(folder, &options.config)?;
     let mut vm = Vm { child };
-    let qmp = match Qmp::connect(QMP_PORT, Duration::from_secs(20)) {
-        Ok(qmp) => qmp,
-        Err(error) => {
-            let exited = vm.has_exited();
-            return Err(format!("{error} (QEMU exited: {exited})").into());
-        }
-    };
+    let qmp = Qmp::accept(&listener, Duration::from_secs(20), || vm.has_exited())?;
     let mut runner = Runner {
-        paths,
         vm,
         qmp,
+        output: output.clone(),
+        shots,
         serial_log,
         serial_cursor: 0,
         image,

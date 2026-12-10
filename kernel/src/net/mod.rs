@@ -261,6 +261,11 @@ static SETTINGS_CHANGED: AtomicBool = AtomicBool::new(false);
 /// When they last did, in milliseconds since the network was started.
 static SETTINGS_CHANGED_MS: AtomicU64 = AtomicU64::new(0);
 static STOPPING: AtomicBool = AtomicBool::new(false);
+/// Set once the start has written the line that says the network has
+/// started. The task waits for it, so that its own first lines (the link,
+/// then the address) come after that one: on a slow machine the task could
+/// otherwise run between its own start and that line.
+static ANNOUNCED: AtomicBool = AtomicBool::new(false);
 /// What the time-stamp counter said when the network was started.
 static BASE_TSC: AtomicU64 = AtomicU64::new(0);
 /// The tasks that wait for something to happen to a socket.
@@ -502,6 +507,9 @@ impl Net {
 
 /// The task of the network.
 fn run() {
+    while !ANNOUNCED.load(Ordering::Acquire) && !STOPPING.load(Ordering::Relaxed) {
+        task::wait_timeout(1);
+    }
     let mut awake_until_us = 0;
     while !STOPPING.load(Ordering::Relaxed) {
         let Some(turn) = with(Net::turn) else {
@@ -573,6 +581,7 @@ pub fn start() {
         "Started network ({STACK}; computer name {name}; address {})",
         if by_hand { "set by hand" } else { "from DHCP" }
     );
+    ANNOUNCED.store(true, Ordering::Release);
 
     // The rest comes by itself. The start waits a little for it, so that
     // the log on the screen says how it went.

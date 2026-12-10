@@ -6,7 +6,8 @@
 //! cargo xtask iso              build everything and the bootable ISO image
 //! cargo xtask run [options]    build everything and boot it in QEMU
 //! cargo xtask script <file>    run a scripted headless QEMU session
-//! cargo xtask test [filter...] run the test scenarios in tests/scenarios
+//! cargo xtask test [filter...] run the test scenarios in tests/scenarios,
+//!                              several machines at once
 //! cargo xtask vmware           build everything and write a VMware virtual machine
 //! cargo xtask dist             build everything and collect the files of a release
 //! ```
@@ -20,6 +21,7 @@ mod iso;
 mod lab;
 mod programs;
 mod qemu;
+mod scenarios;
 mod script;
 mod vmware;
 
@@ -27,9 +29,53 @@ use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
+use std::sync::{Arc, Mutex};
 
 /// Error type used throughout the tool: any error, shown to the user as text.
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+
+/// Where the lines of a scenario go: to the terminal as they come, or kept
+/// until the scenario has ended, when several scenarios run at once and
+/// their lines would mix. The lab's thread writes here as well.
+#[derive(Clone, Default)]
+pub struct Output {
+    kept: Option<Arc<Mutex<String>>>,
+}
+
+impl Output {
+    /// Lines go to the terminal at once.
+    pub fn live() -> Self {
+        Self { kept: None }
+    }
+
+    /// Lines are kept until [`Output::take`].
+    pub fn kept() -> Self {
+        Self {
+            kept: Some(Arc::default()),
+        }
+    }
+
+    /// Says one line.
+    pub fn line(&self, text: &str) {
+        match &self.kept {
+            None => println!("{text}"),
+            Some(kept) => {
+                let mut kept = kept.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+                kept.push_str(text);
+                kept.push('\n');
+            }
+        }
+    }
+
+    /// The lines kept so far, each ending with a line feed; they are gone
+    /// from here afterwards.
+    pub fn take(&self) -> String {
+        match &self.kept {
+            None => String::new(),
+            Some(kept) => std::mem::take(&mut *kept.lock().unwrap_or_else(|poisoned| poisoned.into_inner())),
+        }
+    }
+}
 
 /// Directories of the repository.
 pub struct Paths {
@@ -58,8 +104,8 @@ COMMANDS:
     run                  Build everything and boot it in QEMU
     script <file>        Run a scripted, headless QEMU session (see xtask/src/script.rs)
     test [filter...]     Run the test scenarios in tests/scenarios whose name contains
-                         one of the filters (all of them without one); serial logs
-                         go to build/logs
+                         one of the filters (all of them without one), several
+                         machines at once; serial logs go to build/logs
     vmware               Build everything and write a VMware virtual machine (build/vmware/DuffOS.vmx)
                          with a SATA disk, a PS/2 keyboard and mouse, and a network
                          adapter on VMware's NAT network
@@ -79,6 +125,16 @@ OPTIONS for run:
     --no-network         Leave out the network adapter. With it (an Intel 82574L,
                          QEMU's e1000e) the machine is on QEMU's own network and
                          reaches what this computer reaches
+
+OPTIONS for test:
+    --jobs <n>           How many machines run at once (default: a quarter of the
+                         processors of this computer, at most 6). Each machine has
+                         the folder build/machines/<number> for its images and its
+                         serial log; when only one runs, that folder is build/
+    --part <k>/<n>       Only the k-th of n parts of the scenarios: every n-th in
+                         the order of their names, beginning with the k-th. A
+                         scenario that keeps the image of the one before it stays
+                         with that one. The CI runs each part in a job of its own
 
 OPTIONS for vmware:
     --usb                Write another machine (build/vmware-usb/DuffOS.vmx): no SATA disk,
@@ -284,7 +340,7 @@ fn run() -> Result<()> {
                 println!("Serial log: {}", paths.build.join("serial.log").display());
                 println!("Running headless; press Ctrl+C to stop.");
             }
-            let status = qemu::spawn(&paths, &config)?.wait()?;
+            let status = qemu::spawn(&paths.build, &config)?.wait()?;
             if !status.success() {
                 return Err(format!("QEMU exited with {status}").into());
             }
@@ -313,10 +369,17 @@ fn run() -> Result<()> {
             if features.is_some() {
                 return Err("the scenarios choose their own features".into());
             }
+            let jobs = match take_option(&mut args, "--jobs")? {
+                Some(value) => scenarios::parse_jobs(&value)?,
+                None => scenarios::default_jobs(),
+            };
+            let part = take_option(&mut args, "--part")?
+                .map(|value| scenarios::Part::parse(&value))
+                .transpose()?;
             if let Some(option) = args.iter().find(|arg| arg.starts_with('-')) {
                 return Err(format!("unexpected argument {option:?} (see `cargo xtask help`)").into());
             }
-            run_scenarios(&paths, &args)?;
+            scenarios::run(&paths, &args, jobs, part)?;
         }
         "dist" => {
             reject_leftovers(&args)?;
@@ -329,72 +392,6 @@ fn run() -> Result<()> {
         other => return Err(format!("unknown command {other:?} (see `cargo xtask help`)").into()),
     }
     Ok(())
-}
-
-/// Runs the scenarios in `tests/scenarios` whose name contains one of the
-/// `filters` (all scenarios if there is none), in the order of their names,
-/// and keeps the serial log of each of them in `build/logs`. A scenario that
-/// asks for an accelerator QEMU cannot use on this computer (the Windows
-/// hypervisor on another system, or where it is switched off) is skipped,
-/// and the reason is printed.
-fn run_scenarios(paths: &Paths, filters: &[String]) -> Result<()> {
-    let directory = paths.root.join("tests").join("scenarios");
-    let mut scenarios: Vec<(String, PathBuf)> = Vec::new();
-    for entry in fs::read_dir(&directory).map_err(|e| format!("cannot read {}: {e}", directory.display()))? {
-        let path = entry?.path();
-        let name = path.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
-        let is_script = path.extension().is_some_and(|extension| extension == "txt");
-        if is_script && (filters.is_empty() || filters.iter().any(|filter| name.contains(filter.as_str()))) {
-            scenarios.push((name, path));
-        }
-    }
-    scenarios.sort();
-    if scenarios.is_empty() {
-        return Err(format!("no scenario in {} matches", directory.display()).into());
-    }
-    let logs = paths.build.join("logs");
-    fs::create_dir_all(&logs)?;
-
-    // What stands in the way of each accelerator a scenario asked for. Plain
-    // emulation ("tcg") is part of every QEMU and is not looked into.
-    let mut accelerators: Vec<(String, Option<String>)> = vec![("tcg".into(), None)];
-    let (mut passed, mut skipped, mut failed) = (0, Vec::new(), Vec::new());
-    for (name, path) in &scenarios {
-        let accelerator = script::accelerator(path)?;
-        let problem = match accelerators.iter().find(|(known, _)| *known == accelerator) {
-            Some((_, problem)) => problem.clone(),
-            None => {
-                let problem = qemu::accelerator_problem(&accelerator)?;
-                accelerators.push((accelerator.clone(), problem.clone()));
-                problem
-            }
-        };
-        if let Some(problem) = problem {
-            println!("=== {name}: skipped (QEMU cannot use the accelerator {accelerator} here: {problem})");
-            skipped.push(name.as_str());
-            continue;
-        }
-        println!("=== {name}");
-        let result = script::run_script(paths, path);
-        let _ = fs::copy(paths.build.join("serial.log"), logs.join(format!("{name}.log")));
-        match result {
-            Ok(()) => {
-                println!("=== {name}: passed");
-                passed += 1;
-            }
-            Err(error) => {
-                println!("=== {name}: FAILED: {error}");
-                failed.push(name.as_str());
-            }
-        }
-    }
-    println!();
-    println!("{passed} passed, {} failed, {} skipped", failed.len(), skipped.len());
-    if failed.is_empty() {
-        Ok(())
-    } else {
-        Err(format!("failed scenarios: {}", failed.join(", ")).into())
-    }
 }
 
 fn main() -> ExitCode {

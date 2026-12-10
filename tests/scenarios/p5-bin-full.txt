@@ -132,10 +132,12 @@ wait-serial "explorer| /Home/Full: 1 item" 10
 key home
 wait-serial "selected second.txt," 10
 key delete
+# The Desktop looks at the bin in its own time: its line comes before or
+# after those of the File Explorer.
+wait-aside "icons| the Recycle Bin holds something" 10
 wait-serial "explorer| binned /Home/Full/second.txt" 10
 wait-serial "explorer| /Home/Full: 0 items" 10
 wait-log "status \"Moved second.txt to the Recycle Bin.\"" 10
-wait-serial "icons| the Recycle Bin holds something" 10
 
 key ctrl-esc
 wait-serial "desktop| menu at" 10

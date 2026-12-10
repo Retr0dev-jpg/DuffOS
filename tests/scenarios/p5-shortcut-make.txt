@@ -201,7 +201,9 @@ wait-serial "keyboard on PutBack" 10
 sleep 400
 shot p5-shortcut-make-06-put-back
 key ret
-wait-serial "settings| put back on the desktop: Computer.link, Home.link, Documents.link" 10
+# The Desktop looks at its folder in its own time: the line of Settings
+# comes before or after its lines.
+wait-aside "settings| put back on the desktop: Computer.link, Home.link, Documents.link" 10
 wait-log "[  OK  ] Put 3 standard icons back on the desktop (Computer, Home, Documents)" 10
 wait-serial "icons| /Home/Desktop: 13 icons (Computer, Home, Documents, Notepad, Command Prompt, Settings, Recycle Bin, Clock, Notepad 2, Shopping list.txt, Welcome.txt 2, Welcome.txt, Work)" 10
 # They stand where they stood: their cells were free.

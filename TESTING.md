@@ -13,7 +13,7 @@ tested on the build machine:
 cargo test
 ```
 
-628 tests. The programs themselves have nothing the build machine could
+639 tests. The programs themselves have nothing the build machine could
 run; the tool of their folder has 8 tests of its own (`cargo test` in
 `DuffOS Apps`).
 
@@ -32,7 +32,7 @@ run; the tool of their folder has 8 tests of its own (`cargo test` in
 | `duffos-registry` | keys brought into one form; values of every kind written and read back; the text of a branch read and written back, with lines that say nothing counted and passed over, damaged texts, and a text that says whether it was written to its end; who may write where; changes counted for those who wait; the search the firmware uses, with the text coming in pieces and cut at every place; the settings of the system read from their keys; the programs of the system and the ones a key adds; the kinds of files, with and without what the registry says about them; the settings of the network: what holds when nothing is set, every key read, an address by hand that needs nothing but itself, what cannot be used named, and what is written read back |
 | `duffos-pack` | SHA-256 against the published examples and in pieces of every length; a package built and read back; every way a package can be wrong (a sum, a name that leads out of the folder, a head that is cut, a description that disagrees with the program); installing, updating, uninstalling and undoing on a volume and a registry in memory, with the installation cut off after every single step and the undoing cut off as well; the room a package needs; packing a program from its file and its folder `files`; the option that has the compiler leave the place of the sources out of a program |
 | `duffos-sdk` | the parts of the SDK that are not system calls: the arguments of a program taken apart, a listing of the registry and of a folder read from the bytes the kernel hands over, the note `program!` builds; what is carried with the mouse as the bytes that cross the border and back, the numbers of the four answers to a drop, a label cut at a whole character, and the six pixels a pointer goes before a thing goes with it |
-| `xtask` | where each program goes on the volume, the note of a program of the system held against the system's list, a package made for a path that ends with `.duff`; the scenario parser, the disk image layout, the correction of the folders `fatfs` writes, every structure of the ISO image that a firmware or another system reads, the texts of the release packages; the network of the scenarios (`lab.rs`): its steps read, frames taken apart at their lengths, the name server and the web server by their answers, and a guest made of `smoltcp` on a clock of its own that gets an address, has its lease renewed, loses it and gives it back, asks for names, the time and files, is connected to, and gets no answer at all from a lab that is mute |
+| `xtask` | where each program goes on the volume, the note of a program of the system held against the system's list, a package made for a path that ends with `.duff`; the scenario parser; every scenario of the repository read and divided into six parts, each in one part and those of `option keep-image` with the one before them; `--part` and `--jobs` as they are written, the number of machines for a number of processors, their folders, the name of a kernel for a set of features, and the lines of a scenario kept until it ends; the disk image layout, the correction of the folders `fatfs` writes, every structure of the ISO image that a firmware or another system reads, the texts of the release packages; the network of the scenarios (`lab.rs`): its steps read, frames taken apart at their lengths, the name server and the web server by their answers, and a guest made of `smoltcp` on a clock of its own that gets an address, has its lease renewed, loses it and gives it back, asks for names, the time and files, is connected to, and gets no answer at all from a lab that is mute |
 
 ## 2. Scenarios in QEMU
 
@@ -42,15 +42,45 @@ serial log, the screen (screenshots) and, after the machine is off, the
 contents of the disk image.
 
 ```
-cargo xtask test            # all scenarios, about an hour
+cargo xtask test            # all scenarios, about 12 minutes with six machines at once
 cargo xtask test m6         # those whose name contains "m6"
 cargo xtask test m4-reboot m8-iso                   # several parts of names
+cargo xtask test --jobs 1   # one machine at a time, about an hour for all
+cargo xtask test --part 2/6 # every sixth scenario, from the second: what a job of the CI runs
 cargo xtask script tests/scenarios/m4-shell.txt     # a single one, with its steps shown
 ```
 
 Serial logs are kept in `build/logs/<scenario>.log`, screenshots in
 `build/shots/`. The commands a scenario can use are described at the top of
 `xtask/src/script.rs`.
+
+**Several machines at once.** `cargo xtask test` runs a quarter as many
+machines at once as the computer has processors, at most six; `--jobs`
+says another number. First it builds, one thing after the other, the
+programs and a kernel for each set of features the chosen scenarios ask
+for, and keeps each kernel as `build/kernels/<features>.efi` with its
+link map beside it. Nothing is built while machines run, so Cargo never
+runs twice at once. Then whichever machine is free takes the next
+scenario in the order of the names. Each machine has a folder of its own,
+`build/machines/<number>/`, with its disk image, its ISO image, the
+variables of its firmware and its serial log; when only one machine runs,
+that folder is `build/` itself, as before, so that what a scenario left on
+`build/duffos.img` can be looked at afterwards (section 3). The six
+scenarios that go on with the disk image of the one before them (`option
+keep-image`: the `-2` and `-3` ones) run right after it, on the same
+machine. With several machines the lines of a scenario are printed
+together when it has ended, the lab's among them; with one, as they come.
+Each machine talks to its QEMU over a connection on a port the system
+chooses, and so does its lab.
+
+Six at once is what this computer (24 processors) was measured with. The
+same machine, started 1, 4, 6, 8 and 12 times at once, reached its desktop
+in 2.5, 2.7, 3.0, 3.0 and 3.6 seconds. In the runs of all 144 with six at
+once (with the computer in ECO mode), the median scenario took 1.1 to
+1.2 times as long as with one machine: most of a scenario is waiting for
+the runner's own pace, which six machines do not slow down. The short
+ones that compute most, the starts from the ISO image among them, took up
+to three times as long, and passed.
 
 Scenarios build the kernel with test-only features. They are never part of
 a normal build:
@@ -291,10 +321,20 @@ So did the run of the release workflow for the tag (74 minutes and 9).
 | Job | What it runs |
 |-----|--------------|
 | Linux (Ubuntu 24.04, QEMU and OVMF of the distribution) | the build of the programs and of the kernel; Clippy over all crates, the kernel with and without its test features, the SDK for the programs' target with and without `gui`, the programs and their tool, warnings as errors; `cargo test` here and in the folder of the programs; the scenarios `m4-reboot`, `m6-shutdown`, `m8-iso-boot` and `m8-iso-usb-stick`; `scripts/check-images.sh written` after `m4-shell`, after `m7-disk-full`, and after `m4-power-loss-1` and `-2`; `cargo xtask dist`; `scripts/check-images.sh`; the `run.sh` of the QEMU package, and the ISO image of the release as the CD of a machine with 128 MiB of memory, each until the desktop is reported on the serial port |
-| Windows (QEMU 11.1) | `cargo test` here and in the folder of the programs; all scenarios |
+| Windows (QEMU 11.1), six jobs side by side | all scenarios between them, each job every sixth in the order of their names (`cargo xtask test --jobs 1 --part <k>/6`), one machine at a time; the first job also `cargo test` here and in the folder of the programs |
 
 The serial logs and screenshots of the scenarios are kept with each run, as
-`test-logs-linux` and `test-logs-windows`.
+`test-logs-linux` and `test-logs-windows-1` to `-6`. Each Windows job also
+keeps the commit of the programs it ran with, as `programs-windows-<k>`,
+for 90 days.
+
+The release workflow (`release.yml`, for a tag) runs this CI too, with
+one difference: when the CI of a push to `main` has passed for the tagged
+commit, and each of its Windows jobs ran with the programs that
+`scripts/apps-commit.txt` names, the scenarios are not run again.
+`scripts/scenarios-passed.sh` looks for that run and says in the log what
+it found; without such a run the release runs everything. The Linux job,
+which builds, checks and starts the files that are published, always runs.
 
 ## 5. Manual checklist
 

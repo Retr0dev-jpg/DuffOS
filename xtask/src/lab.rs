@@ -47,7 +47,7 @@ use smoltcp::wire::{
     HardwareAddress, IpAddress, IpCidr, IpEndpoint,
 };
 
-use crate::Result;
+use crate::{Output, Result};
 
 /// The address of the lab's machine: the gateway and every server.
 pub const GATEWAY: Ipv4Addr = Ipv4Addr::new(10, 77, 0, 1);
@@ -210,11 +210,14 @@ struct Shared {
     calls: VecDeque<(u16, String)>,
     /// What the lab has said, a line each.
     said: Vec<String>,
+    /// Where what it says is shown: with the lines of its scenario.
+    output: Output,
 }
 
 impl Shared {
     fn new(mute: bool) -> Self {
         Self {
+            output: Output::live(),
             mute,
             dhcp: true,
             lease: LEASE_SECONDS,
@@ -269,7 +272,7 @@ impl Shared {
     }
 
     fn say(&mut self, line: String) {
-        println!("            lab: {line}");
+        self.output.line(&format!("            lab: {line}"));
         self.said.push(line);
     }
 }
@@ -994,8 +997,10 @@ pub struct Lab {
 impl Lab {
     /// Starts the lab: it listens for QEMU from now on. `orders` are taken
     /// before anything else happens; with `mute` nothing is ever answered.
-    pub fn start(orders: Vec<Order>, mute: bool) -> Result<Lab> {
+    /// What it says goes to `output`, with the lines of its scenario.
+    pub fn start(orders: Vec<Order>, mute: bool, output: Output) -> Result<Lab> {
         let mut shared = Shared::new(mute);
+        shared.output = output;
         for order in orders {
             shared.take(order);
         }

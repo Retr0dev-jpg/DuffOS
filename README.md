@@ -540,13 +540,17 @@ request, in two jobs:
   nothing else. Starts the QEMU
   package with its own `run.sh` and the ISO image as the CD of a machine
   with 128 MiB of memory, packs everything and keeps it with the run.
-* **Windows**. Runs `cargo test`, here and in the folder of the programs,
-  and all scenarios of `cargo xtask test` in QEMU 11.1 for Windows, the
-  build the scenarios were written against; some of them depend on its
-  firmware, on how much memory it keeps for itself for example. The
-  installer is checked against a fixed SHA-256 before it is run. A
-  scenario that asks for the Windows hypervisor is skipped where QEMU
-  cannot use it, and the output says why.
+* **Windows**, six jobs side by side. Between them they run all scenarios
+  of `cargo xtask test` in QEMU 11.1 for Windows, the build the scenarios
+  were written against; some of them depend on its firmware, on how much
+  memory it keeps for itself for example. Each job takes every sixth
+  scenario in the order of their names (`cargo xtask test --part 2/6`),
+  one machine at a time; the first also runs `cargo test`, here and in
+  the folder of the programs. The installer of QEMU is checked against a
+  fixed SHA-256 before it is run. A scenario that asks for the Windows
+  hypervisor is skipped where QEMU cannot use it, and the output says
+  why. Each job keeps the commit of the programs it ran with, which the
+  release workflow reads.
 
 Both jobs keep the serial logs and the screenshots of their scenarios with
 the run. The Rust version is fixed in the workflow, to the one all of this
@@ -573,10 +577,18 @@ nobody changed.
    ```
 
 `.github/workflows/release.yml` then checks that the tag names the version
-in `Cargo.toml`, runs the whole CI for the tagged commit, and publishes a
+in `Cargo.toml`, runs the CI for the tagged commit, and publishes a
 GitHub release with the files that this run built and tested. The CI of a
 tag fetches the programs that step 2 named and says so in its log, with a
 notice if their `main` has gone on since.
+
+The scenarios on Windows run once per commit. If the CI of step 3 passed
+them for the tagged commit, with the programs that step 2 named, the
+release does not run them again (`scripts/scenarios-passed.sh` looks for
+that run and says what it found); the Linux job runs as always, and
+builds and starts the files that are published. If there is no such run
+(the tag was pushed before the CI had passed, or the programs' `main` was
+another commit at the time), the release runs all of the CI.
 
 ## Using DuffOS
 
@@ -1431,7 +1443,8 @@ machine with a full-screen report: the reason, the source location or the
 faulting address, the task that was running, all registers and the return
 addresses found on the stack. The same text goes to the serial port.
 `build/duffos-kernel.map` translates the "kernel image + offset" addresses
-of the report into function names.
+of the report into function names; for the kernels of the scenarios it is
+`build/kernels/<features>.map`.
 
 ![The panic screen](docs/panic.png)
 
@@ -3002,7 +3015,7 @@ How far each part could be run:
 See [TESTING.md](TESTING.md) for the test layers and the manual checklist.
 In short:
 
-* `cargo test`: 628 tests of the hardware-independent crates, of the SDK
+* `cargo test`: 639 tests of the hardware-independent crates, of the SDK
   and of the build tool on the build machine (and 8 of the tool in
   `DuffOS Apps`), among them the FAT32 driver against an
   independent implementation, with power loss and disk failures at every
@@ -3115,7 +3128,9 @@ In short:
   the sign of the taskbar in each of its states and the click on it; the
   page of Settings with the keyboard; and the box of the Task Manager.
   Ninety of the older ones run with a test build that opens the two
-  windows of the old start, so that they test what they tested.
+  windows of the old start, so that they test what they tested. Several
+  machines run at once, each in a folder of its own: six on the
+  computer this was built on, where all 144 take about 12 minutes.
 * `scripts/check-images.sh`: Linux reads the disk image and the ISO image
   with its own partition table, ISO 9660 and FAT code and compares what it
   finds with what was put in (the files of `rootfs/`, every program as

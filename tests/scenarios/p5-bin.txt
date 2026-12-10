@@ -289,12 +289,14 @@ key ret
 wait-serial "desktop| menu chose Delete for good..." 10
 wait-serial "dialog| Delete these 2 things?: Do you want to delete old.link and quick.txt? They cannot be brought back. [Delete | Cancel]" 10
 key ret
+# The Desktop looks at the bin in its own time: its line comes before or
+# after those of the File Explorer.
+wait-aside "icons| the Recycle Bin is empty" 10
 wait-serial "dialog| answer: Delete" 10
 wait-log "explorer| deleted /System/Recycle/6/old.link" 10
 wait-log "explorer| deleted /System/Recycle/1/quick.txt" 10
 wait-serial "explorer| /System/Recycle: 0 items" 10
 wait-log "status \"Deleted 2 things.\"" 10
-wait-serial "icons| the Recycle Bin is empty" 10
 sleep 300
 shot p5-bin-list-empty
 
@@ -314,12 +316,12 @@ key shift-up
 key shift-up
 wait-serial "selected 3 things (letter.txt, stays.txt, twin.txt)," 10
 key delete
+wait-aside "icons| the Recycle Bin holds something" 10
 wait-serial "explorer| binned /Home/Work/letter.txt" 10
 wait-serial "explorer| binned /Home/Work/stays.txt" 10
 wait-serial "explorer| binned /Home/Work/twin.txt" 10
 wait-serial "explorer| /Home/Work: 2 items" 10
 wait-log "status \"Moved 3 things to the Recycle Bin.\"" 10
-wait-serial "icons| the Recycle Bin holds something" 10
 # The place "Recycle Bin" at the left, and the menu of the empty part of
 # its list.
 mouse-to 181 306
@@ -345,11 +347,11 @@ key down
 key ret
 wait-serial "dialog| Empty the Recycle Bin?: " 10
 key ret
+wait-aside "icons| the Recycle Bin is empty" 10
 wait-serial "dialog| answer: Empty" 10
 wait-serial "explorer| emptied the Recycle Bin: 3 gone" 10
 wait-serial "explorer| /System/Recycle: 0 items" 10
 wait-log "status \"Emptied the Recycle Bin: 3 things are gone.\"" 10
-wait-serial "icons| the Recycle Bin is empty" 10
 # An empty bin has nothing to empty.
 mouse-right-click
 wait-serial "desktop| menu at 560 430: Empty the Recycle Bin... | Refresh | Properties" 10

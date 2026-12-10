@@ -4201,3 +4201,218 @@ has none.
 * **Still open**: what "Missing / open (phase 6)" lists, but for the
   first two points; the pictures `docs/installer.png` and
   `docs/settings-apps.png` with Clock 1.0.0 and 72 KB.
+
+# Shorter scenario runs (11 December 2026)
+
+After 0.6.0 the user asked why a check of a release takes so long: a
+release ran all 144 scenarios three times, about an hour each (here, the
+CI for `main`, the CI again for the tag). The proposal is
+`PLAN-SHORTER-RUNS.md`, with where the time goes and the times to expect.
+The user approved it whole the same day: "Sì, tutto il piano". That
+covered the changes under `.github/`, a commit on a temporary branch
+`ci-check` with its push and the deletion of the branch, and the small
+artifacts of the runs that prove it; not a commit or a push of `main`,
+and no tag. A second commit on `ci-check`, with the change of the kernel
+below on top of the first, was pushed there the same way.
+
+While the runs here went on, the user said that the computer was in ECO
+mode, and that the tests will be run again the next day: "Prendi in
+considerazione che attualmente il pc sta in ECO mode, quindi domani
+ripeteremo i test per sicurezza". Every time measured here below is from
+ECO mode.
+
+Nothing of it is committed on `main`; the two commits of `ci-check` went
+with the branch.
+
+## What was built (shorter runs)
+
+* **Several machines at once** (`xtask/src/scenarios.rs`, new). `cargo
+  xtask test` first builds, one thing after the other, the programs and
+  a kernel for each set of features the chosen scenarios ask for (eight
+  sets for all 144), and keeps each kernel as
+  `build/kernels/<features>.efi` with its link map beside it. Then it runs
+  a quarter as many machines as the computer has processors, at most six
+  (six here, one on GitHub's runners); `--jobs <n>` says another number.
+  Whichever machine is free takes the next scenario in the order of the
+  names. Each machine has its folder `build/machines/<n>/` with its disk
+  image, ISO image, firmware variables and serial log; with one machine
+  that folder is `build/` itself, as before. The six scenarios that go
+  on with the disk image of the one before them (`option keep-image`)
+  run right after it, on the same machine. With several machines the
+  lines of a scenario, the lab's among them, are kept and printed
+  together when it has ended. At the end the run says how long it took.
+* **Parts** (`--part <k>/<n>`): every n-th scenario in the order of the
+  names, from the k-th, with each chain of `keep-image` kept whole. A
+  part with nothing in it says so and ends without an error.
+* **The monitor of QEMU** (`xtask/src/qemu.rs`): QEMU now connects to the
+  runner, on a port the system chooses (`-qmp tcp:127.0.0.1:<port>`).
+  Before, the runner connected to QEMU on port 45454, which two machines
+  cannot share. `cargo xtask run` and `cargo xtask script` work in
+  `build/` as before.
+* **The CI** (`ci.yml`): the Windows job is six jobs side by side, each
+  `cargo xtask test --jobs 1 --part <k>/6`; the first also runs `cargo
+  test` in both folders. Each keeps its logs as `test-logs-windows-<k>`
+  and the commit of the programs it ran with as `programs-windows-<k>`,
+  for 90 days. The Linux job is as it was.
+* **The release** (`release.yml`): a new first job asks
+  `scripts/scenarios-passed.sh` (new) for a run of the CI for a push to
+  `main`, on the tagged commit, that passed, and whose six Windows jobs
+  all ran with the programs `scripts/apps-commit.txt` names. If there is
+  one, the CI of the release leaves out the Windows jobs (the new input
+  `scenarios_passed_in` of `ci.yml`); the Linux job, which builds,
+  checks and starts the files that are published, always runs. If there
+  is none, everything runs, as before, and the log says why.
+* **The kernel** (`kernel/src/net/mod.rs`): the task of the network waits
+  until the start has written the line "Started network". Why is under
+  "Found on the way (shorter runs)".
+* `README.md` and `TESTING.md` say all of this. Their number of tests of
+  the build machine was 628, and 630 at 0.6.0 already; it is 639 now.
+
+## Found on the way (shorter runs)
+
+* **The first lines of the network came in another order on a busy
+  computer.** In the first run with six machines `p6-net-dhcp` failed:
+  its log had "Network link is up" before "Started network (...)", and
+  the scenario waits for them in this order with `wait-serial`, which
+  looks only at what came after the line before. The start of the
+  network starts the task of the network and then writes its line; with
+  six machines at once the task ran in between and found the cable
+  first. Six scenarios wait for these two lines in this order, and the
+  README shows them so. The task now waits for a flag that the start
+  sets after its line. A machine without an adapter starts no task and is
+  not touched by it. This was not seen in any run before, all with one
+  machine at a time.
+* **`p5-bin` waits for the lines of two programs in one order**, as
+  `p5-desktop-icons` did in milestone 6. In the second run on `ci-check`
+  its part failed at line 297: after the File Explorer's "explorer|
+  /System/Recycle: 0 items" the scenario waits with `wait-serial` for the
+  Desktop's "icons| the Recycle Bin is empty". The Desktop looks at its
+  folders in its own time, at least every 300 milliseconds
+  (`WATCH_MS`), so its line can come first; it did there, with one
+  machine at a time, as the CI always ran it. That part was run again.
+  The same order is asked at two more places (`p5-bin` line 352,
+  `p5-bin-leftovers-2` line 56). In the logs of the last run here the
+  Desktop's line came after the File Explorer's at those three places,
+  and before it at a fourth, where the scenario asks for no line of the
+  File Explorer (`p5-bin` line 432, after the Desktop has emptied the bin
+  itself). The scenarios were not changed then, because the work was not
+  to change what the scenarios test; the user asked for it afterwards
+  (below, "After the checks: lines of the Desktop in either order").
+
+## Checks (shorter runs)
+
+All on 11 December 2026. Here: Windows 11, QEMU 11.1, the computer in
+ECO mode.
+
+| What | How it went |
+|---|---|
+| Clippy as the CI runs it: `xtask` and the crates of the build machine with their tests; the kernel with and without its test features, after its change | pass |
+| `cargo test -p xtask` | 53 pass; 9 of them new (parts, chains, folders, the number of machines, the names of kernels, the kept lines, the time of a run) |
+| `cargo test` in the first Windows job of run 48682647859 | 639 pass and 5 ignored; 8 in `DuffOS Apps` |
+| The same machine started 1, 4, 6, 8 and 12 times at once (the ISO image, QEMU alone) | 2.5, 2.7, 3.0, 3.0 and 3.6 s to its desktop |
+| All 144 scenarios, six at once, first run | 143 passed; `p6-net-dhcp` failed (above); 12 min 39 s |
+| The same, after the change of the kernel, second run | 144 passed; 14 min 31 s |
+| Third run | 144 passed; 12 min 1 s |
+| Fourth run | 144 passed; 12 min 0 s |
+| The scenarios of the Linux job here, one machine (`--jobs 1`): `m4-reboot`, `m6-shutdown`, `m8-iso-boot`, `m8-iso-usb-stick`; then `m4-shell`, `m7-disk-full`, `m4-power-loss-1` with `-2` | all passed; after each group `build/duffos.img` and `build/serial.log` were the ones it had just written, where `scripts/check-images.sh written` reads them |
+| `cargo xtask script tests/scenarios/m2-kernel-core.txt`; `cargo xtask test --part 6/6 m2-kernel`; `--part 7/6` and `--jobs 0` | passed; "Part 6 of 6: 0 of the 1 scenarios" and no error; an error that says what is wrong, for each |
+| The CI on `ci-check`, commit `62e970c` (all of it but the change of the kernel), run 48682647859, all scenarios | all passed; 16 min 47 s from its start to the end of its last job: the Linux job 7.5 min, the six parts 9.7 to 16.7 min |
+| The CI on `ci-check`, commit `c1c884e` (the change of the kernel on top), run 48685541913 | the Linux job and five parts passed in 15 min 46 s; part 5 failed in `p5-bin` (above), and passed when it ran again on its own (14 min 21 s) |
+| `scripts/scenarios-passed.sh` | for `415695b` (0.6.0) it finds run 48561381236, which kept no commit of the programs, and answers that the scenarios run; for `62e970c` on `main`, no run; on `ci-check`, run 48682647859, whose programs (`42ace44`, the programs' `main` today) are not the ones `apps-commit.txt` names (`6d55d7d`): they run; from a copy whose `apps-commit.txt` names `42ace44`: it prints 48682647859, "in 6 parts", and the scenarios would not run again |
+
+## The times (shorter runs)
+
+| | Before | Expected | Measured |
+|---|---|---|---|
+| Here, all 144 | about 60 min | about 12 min | 12 min 0 s to 14 min 31 s in the four runs, in ECO mode |
+| The CI for `main` | 74 min | about 17 min | 16 min 47 s and 15 min 46 s on `ci-check` |
+| A release | 74 min | about 10 min | not measured: the release workflow runs only for a tag |
+
+With six machines at once the median scenario took 1.09 to 1.20 times
+as long as in the run of 0.6.0, which had one machine; the short ones
+that compute most, such as the starts from the ISO image, took up to
+three times as long, and still passed. Each of the six machines had 10
+to 12 minutes of scenarios in a run, so the queue shared them out well.
+A run before these four was cut off after 57 scenarios, all passed,
+when the session that had started it ended.
+
+## Open (shorter runs)
+
+* **The times here are from ECO mode.** The user will have the tests run
+  again. The README and TESTING.md say "about 12 minutes", the number
+  expected: two of the four runs took 12 minutes, the others 12 min 39 s
+  and 14 min 31 s.
+* **The release workflow has not run.** It runs only for a tag; its
+  first proof is the next version. If its check finds nothing there, the
+  release runs everything, as it did.
+* **The branch `ci-check`** was deleted after the two runs; they and
+  their artifacts are kept on GitHub.
+
+## After the checks: lines of the Desktop in either order
+
+After the note above, the user was asked whether the order of the lines
+in `p5-bin` should be put right before the tests of the next day, and
+answered: "Yes, fix it".
+
+**Where.** A search of all scenarios for a line of the Desktop waited
+for with `wait-serial` right after a line of another program found eight
+places in six scenarios where the Desktop learns of a change that another
+program made to the files, in its own time (`WATCH_MS`, 300 ms), so that
+its line may come before or after the other's (the lines as they were
+numbered before the change):
+
+| Scenario, line | The other program's line | The Desktop's line |
+|---|---|---|
+| `p5-bin` 297 | the File Explorer: deleted for good, "/System/Recycle: 0 items" | "the Recycle Bin is empty" |
+| `p5-bin` 322 | the File Explorer: three files binned, "/Home/Work: 2 items" | "the Recycle Bin holds something" |
+| `p5-bin` 352 | the File Explorer: "emptied the Recycle Bin: 3 gone", "0 items" | "the Recycle Bin is empty" |
+| `p5-bin-full` 138 | the File Explorer: a file binned | "the Recycle Bin holds something" |
+| `p5-bin-leftovers-2` 56 | the File Explorer: a thing restored | "the Recycle Bin is empty" |
+| `p5-desktop-files` 176 | the File Explorer: three cut things pasted into a folder | "/Home/Desktop: 13 icons (" |
+| `p5-select-keys` 205 | the File Explorer: a cut file pasted into a folder | "/Home/Desktop: 8 icons (...)" |
+| `p5-shortcut-make` 206 | Settings: three icons put back | "/Home/Desktop: 13 icons (...)" |
+
+Looked at and left as they are: a line of the Desktop after "message|
+answer: ..." (the program Message writes the answer and then ends; the
+Desktop has the answer as its exit code, so its line comes after), and
+in `p5-drag-desktop` the line of Notepad after the Desktop's "opened ...
+with" (Notepad would have to start entirely between the Desktop's start
+of it and the Desktop's next line).
+
+**Why a new step.** With the steps there were, the Desktop's line could
+have been waited for with `wait-serial` and the other program's with
+`wait-log`, which looks at the whole log. That holds only for a line that
+is in the log once: at `p5-bin` 322 and 352 the File Explorer's lines are
+there before (`binned /Home/Work/letter.txt` twice in a run,
+`/Home/Work: 2 items` and `/System/Recycle: 0 items` three times each),
+so `wait-log` would have found the old one and checked nothing. So the
+runner has one step more, `wait-aside "<text>" [secs]`
+(`xtask/src/script.rs`): it waits, as `wait-serial` does, for the text
+after the place where the next `wait-serial` looks, and leaves that place
+where it is. It goes right after the key that causes both lines, for the
+line whose order is not fixed; the other program's lines follow with
+`wait-serial`, in their own order, as before. Every line is still asked
+for, after the key; only the order of two programs is not.
+
+**What changed.** At seven of the eight places the Desktop's line moved
+up to right after the key, as `wait-aside`; a comment says why, once in
+each file. In `p5-shortcut-make` it is the other way round: two lines of
+the Desktop follow there ("13 icons" and "they stand at"), so the line of
+Settings is the one waited for aside, and the Desktop's two stay
+`wait-serial` in their order.
+
+**Checks.** Clippy for `xtask` with `-D warnings` and `cargo test -p
+xtask` (53) pass. Two scripts outside the scenarios tried the step
+itself: `wait-aside` for "Started desktop (", then `wait-serial` for
+"Started program loader", which comes before it in the log, passed (the
+place had not moved); `wait-aside` for "Started program loader" after
+"Started desktop (" had been waited for timed out, as it should, with
+the error naming the step. The seven scenarios of the six files (with
+`p5-bin-leftovers`, which `-2` goes on from), six machines at once,
+three times: 7 passed each time, in 2 min 44 s, 3 min 3 s and 2 min
+52 s. Then all 144, six at once, on 11 December in the afternoon: 144
+passed in 10 min 38 s, each of the eight steps `wait-aside` among them.
+That run was quicker than those of the night: the median scenario took
+0.96 times as long as in the run of 0.6.0 with one machine (1.09 to 1.20
+in the night). Whether the computer was still in ECO mode was not
+asked.

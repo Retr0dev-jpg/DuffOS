@@ -51,9 +51,11 @@ key shift-f10
 wait-serial ": Restore | Delete for good... | Properties" 10
 key down
 key ret
+# The Desktop looks at the bin in its own time: its line comes before or
+# after those of the File Explorer.
+wait-aside "icons| the Recycle Bin is empty" 10
 wait-serial "explorer| restored 6/whole.txt to /Home/Documents/whole.txt" 10
 wait-serial "explorer| /System/Recycle: 0 items" 10
-wait-serial "icons| the Recycle Bin is empty" 10
 sleep 400
 shot p5-bin-leftovers-empty
 

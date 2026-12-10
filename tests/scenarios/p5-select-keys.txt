@@ -201,8 +201,10 @@ wait-serial "desktop| icon Box opened" 10
 wait-serial "Started file explorer (window 3, opening /Home/Desktop/Box)" 10
 wait-serial "explorer| /Home/Desktop/Box: " 10
 key ctrl-v
+# The Desktop looks at its folder in its own time: its line comes before
+# or after that of the File Explorer.
+wait-aside "icons| /Home/Desktop: 8 icons (Computer, Home, Documents, Notepad, Command Prompt, Settings, Recycle Bin, Box)" 10
 wait-serial "explorer| pasted note.txt into /Home/Desktop/Box" 10
-wait-serial "icons| /Home/Desktop: 8 icons (Computer, Home, Documents, Notepad, Command Prompt, Settings, Recycle Bin, Box)" 10
 key alt-f4
 wait-serial "Stopped file explorer (window 3)" 10
 wait-serial "desktop| focus desktop" 10
