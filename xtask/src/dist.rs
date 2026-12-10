@@ -111,4 +111,24 @@ mod tests {
             assert!(!text.contains('@'), "{} has a placeholder left", readme.display());
         }
     }
+
+    #[test]
+    fn the_packages_give_the_machine_a_network_adapter() {
+        let packaging = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().join("packaging");
+        let read = |folder: &str, file: &str| fs::read_to_string(packaging.join(folder).join(file)).unwrap();
+        // Both scripts start the machine the text says they start.
+        let options = "-netdev \"user,id=net0\" -device \"e1000e,netdev=net0,romfile=\"";
+        for script in ["run.ps1", "run.sh"] {
+            let text = read("qemu", script);
+            assert!(text.contains(options), "{script} has no network adapter");
+            assert!(!text.contains("-net none"), "{script} still takes the network away");
+        }
+        let text = read("qemu", "README.txt");
+        assert!(text.contains("      -netdev user,id=net0 -device e1000e,netdev=net0,romfile=\n"));
+        assert!(text.contains("\nThe network\n-----------\n"));
+        // The machine for VMware is the one `vmware.rs` writes.
+        let text = read("vmware", "README.txt");
+        assert!(text.contains("a network adapter on VMware's NAT network"));
+        assert!(!text.contains("no network"));
+    }
 }

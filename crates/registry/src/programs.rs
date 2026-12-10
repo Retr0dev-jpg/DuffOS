@@ -39,6 +39,7 @@ pub const EXPLORER: &str = "explorer";
 pub const PROMPT: &str = "prompt";
 pub const SETTINGS: &str = "settings";
 pub const TASK_MANAGER: &str = "taskmgr";
+pub const REGISTRY_EDITOR: &str = "regedit";
 pub const INSTALLER: &str = "installer";
 pub const DESKTOP: &str = "desktop";
 pub const MESSAGE: &str = "message";
@@ -67,7 +68,7 @@ pub struct OfTheSystem {
 }
 
 /// The programs of the system; those the Menu lists, in its order.
-pub const SYSTEM: [OfTheSystem; 8] = [
+pub const SYSTEM: [OfTheSystem; 9] = [
     OfTheSystem {
         id: NOTEPAD,
         file: "/System/Apps/notepad.app",
@@ -109,6 +110,15 @@ pub const SYSTEM: [OfTheSystem; 8] = [
         file: "/System/Apps/taskmgr.app",
         name: "Task Manager",
         icon: "activity",
+        single: true,
+        tool: true,
+        menu: true,
+    },
+    OfTheSystem {
+        id: REGISTRY_EDITOR,
+        file: "/System/Apps/regedit.app",
+        name: "Registry Editor",
+        icon: "registry",
         single: true,
         tool: true,
         menu: true,
@@ -179,7 +189,9 @@ impl fmt::Display for Unusable {
 pub fn is_id(id: &str) -> bool {
     id.len() <= MAX_ID_BYTES
         && id.starts_with(|first: char| first.is_ascii_lowercase())
-        && id.chars().all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == '-')
+        && id
+            .chars()
+            .all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == '-')
 }
 
 /// The key that names the file of the program with this id.
@@ -213,12 +225,16 @@ pub fn list(stored: impl IntoIterator<Item = (String, Value)>) -> (Vec<Known>, V
         .collect();
     let mut unusable = Vec::new();
     for (key, value) in stored {
-        let file = value.as_text().filter(|file| file.starts_with('/') && file.len() > 1);
+        let file = value
+            .as_text()
+            .filter(|file| file.starts_with('/') && file.len() > 1);
         match (id_of(&key), file) {
-            (Some(id), Some(file)) if !known.iter().any(|program| program.id == id) => known.push(Known {
-                id,
-                file: String::from(file),
-            }),
+            (Some(id), Some(file)) if !known.iter().any(|program| program.id == id) => {
+                known.push(Known {
+                    id,
+                    file: String::from(file),
+                })
+            }
             _ => unusable.push(Unusable { key, value }),
         }
     }
@@ -239,31 +255,73 @@ mod tests {
     #[test]
     fn nothing_stored_gives_the_programs_of_the_system_in_the_order_of_the_menu() {
         let (known, unusable) = list(vec![]);
-        assert_eq!(ids(&known), ["notepad", "explorer", "prompt", "settings", "taskmgr", "installer", "desktop", "message"]);
-        assert!(known.iter().all(|program| program.file.starts_with("/System/Apps/") && program.file.ends_with(".app")));
+        assert_eq!(
+            ids(&known),
+            [
+                "notepad",
+                "explorer",
+                "prompt",
+                "settings",
+                "taskmgr",
+                "regedit",
+                "installer",
+                "desktop",
+                "message"
+            ]
+        );
+        assert!(
+            known
+                .iter()
+                .all(|program| program.file.starts_with("/System/Apps/")
+                    && program.file.ends_with(".app"))
+        );
         assert!(unusable.is_empty());
         for program in SYSTEM {
             assert!(is_id(program.id), "{}", program.id);
             assert_eq!(of_the_system(program.id), Some(&program));
         }
         assert_eq!(of_the_system("clock"), None);
-        // The Menu lists five of them.
-        let listed: Vec<&str> = SYSTEM.iter().filter(|program| program.menu).map(|program| program.id).collect();
-        assert_eq!(listed, ["notepad", "explorer", "prompt", "settings", "taskmgr"]);
+        // The Menu lists six of them.
+        let listed: Vec<&str> = SYSTEM
+            .iter()
+            .filter(|program| program.menu)
+            .map(|program| program.id)
+            .collect();
+        assert_eq!(
+            listed,
+            [
+                "notepad", "explorer", "prompt", "settings", "taskmgr", "regedit"
+            ]
+        );
     }
 
     #[test]
     fn a_key_adds_a_program_behind_those_of_the_system() {
         let (known, unusable) = list(vec![
             (key_of("clock"), Value::from("/Apps/Clock/clock.app")),
-            ("system/programs/Peek".to_string(), Value::from("/samples/peek.app")),
+            (
+                "system/programs/Peek".to_string(),
+                Value::from("/samples/peek.app"),
+            ),
         ]);
         assert_eq!(
             ids(&known),
-            ["notepad", "explorer", "prompt", "settings", "taskmgr", "installer", "desktop", "message", "clock", "peek"]
+            [
+                "notepad",
+                "explorer",
+                "prompt",
+                "settings",
+                "taskmgr",
+                "regedit",
+                "installer",
+                "desktop",
+                "message",
+                "clock",
+                "peek"
+            ]
         );
-        assert_eq!(known[8].file, "/Apps/Clock/clock.app");
-        assert_eq!(known[9].file, "/samples/peek.app");
+        assert_eq!(known[9].file, "/Apps/Clock/clock.app");
+        assert_eq!(known[10].file, "/samples/peek.app");
         assert!(unusable.is_empty());
         assert_eq!(key_of("clock"), "system/programs/clock");
     }
@@ -272,9 +330,25 @@ mod tests {
     fn no_key_puts_another_file_in_the_place_of_a_program_of_the_system() {
         let (known, unusable) = list(vec![
             (key_of("notepad"), Value::from("/Home/other-notepad.app")),
-            ("system/programs/Notepad".to_string(), Value::from("/Home/third.app")),
+            (
+                "system/programs/Notepad".to_string(),
+                Value::from("/Home/third.app"),
+            ),
         ]);
-        assert_eq!(ids(&known), ["notepad", "explorer", "prompt", "settings", "taskmgr", "installer", "desktop", "message"]);
+        assert_eq!(
+            ids(&known),
+            [
+                "notepad",
+                "explorer",
+                "prompt",
+                "settings",
+                "taskmgr",
+                "regedit",
+                "installer",
+                "desktop",
+                "message"
+            ]
+        );
         assert_eq!(known[0].file, "/System/Apps/notepad.app");
         assert_eq!(unusable.len(), 2);
     }
@@ -285,7 +359,10 @@ mod tests {
             (key_of("clock"), Value::YesNo(true)),
             (key_of("peek"), Value::from("samples/peek.app")),
             (key_of("empty"), Value::from("/")),
-            ("system/programs/Two Words".to_string(), Value::from("/a.app")),
+            (
+                "system/programs/Two Words".to_string(),
+                Value::from("/a.app"),
+            ),
             ("system/programs/deep/er".to_string(), Value::from("/a.app")),
             ("system/programs/9lives".to_string(), Value::from("/a.app")),
             (key_of("fine"), Value::from("/a.app")),
@@ -293,10 +370,24 @@ mod tests {
         ]);
         assert_eq!(
             ids(&known),
-            ["notepad", "explorer", "prompt", "settings", "taskmgr", "installer", "desktop", "message", "fine"]
+            [
+                "notepad",
+                "explorer",
+                "prompt",
+                "settings",
+                "taskmgr",
+                "regedit",
+                "installer",
+                "desktop",
+                "message",
+                "fine"
+            ]
         );
-        assert_eq!(known[8].file, "/a.app");
-        let told: Vec<String> = unusable.iter().map(|unusable| unusable.key.clone()).collect();
+        assert_eq!(known[9].file, "/a.app");
+        let told: Vec<String> = unusable
+            .iter()
+            .map(|unusable| unusable.key.clone())
+            .collect();
         assert_eq!(
             told,
             [
@@ -317,10 +408,25 @@ mod tests {
 
     #[test]
     fn what_an_id_is() {
-        for id in ["a", "notepad", "task-manager", "x2", "a23456789012345678901234567890bc"] {
+        for id in [
+            "a",
+            "notepad",
+            "task-manager",
+            "x2",
+            "a23456789012345678901234567890bc",
+        ] {
             assert!(is_id(id), "{id}");
         }
-        for id in ["", "Notepad", "2x", "-x", "two words", "a.b", "a_b", "a234567890123456789012345678901bc"] {
+        for id in [
+            "",
+            "Notepad",
+            "2x",
+            "-x",
+            "two words",
+            "a.b",
+            "a_b",
+            "a234567890123456789012345678901bc",
+        ] {
             assert!(!is_id(id), "{id}");
         }
     }

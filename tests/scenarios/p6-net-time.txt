@@ -1,0 +1,73 @@
+# Phase 6: the time from the network. The clock of the machine says
+# 10:54 on 1 July 2026; the lab's time server says it is 09:00 UTC. The
+# computer takes the time of the server and tells the zone by its own
+# clock: the two are 1 h 54 min apart, which to the quarter of an hour is
+# +02:00. The taskbar shows 11:00 and counts on from there. With the
+# switch off the clock of the computer is back (10:5x); with a zone that
+# is set, that zone is used (14:3x); a time server that is named is looked
+# up; and when it is silent the log warns once and the clock goes on from
+# what it had. The desktop says what its clock shows whenever that is not
+# the minute after the one before.
+option features test-mirror,start-windows
+option network lab
+option lab time 2026-07-01 09:00:00
+option qemu -rtc base=2026-07-01T10:54:00
+wait-serial "[  OK  ] Got an address from DHCP (10.77.0.50/24 from 10.77.0.1, lease 2 h; gateway 10.77.0.1; DNS 10.77.0.1)" 120
+wait-serial "[  OK  ] Set the clock from the network (10.77.0.1: 2026-07-01 09:0" 20
+wait-serial " UTC; zone +02:00 by the clock of the computer)" 5
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+wait-log "Started desktop (" 20
+
+wait-log "desktop| clock shows 1 Jul 2026 11:0" 20
+expect-serial ", from the network"
+expect-lab "time: told 10.77.0.50 that it is 2026-07-01 09:0"
+line "ipconfig /all"
+wait-serial "shell| Time              from 10.77.0.1, set " 20
+wait-serial " ago, zone +02:00" 5
+wait-serial "shell? /> " 10
+sleep 400
+shot p6-net-time
+reject-serial "[ WARN ]"
+
+# The switch off: the clock of the computer again.
+line "reg set system/network/time from the network = no"
+wait-serial "[ INFO ] The time from the network is switched off; the clock of the computer is used again" 20
+wait-serial "desktop| clock shows 1 Jul 2026 10:5" 20
+line "ipconfig /all"
+wait-serial "shell| Time              from the clock of the computer (the time from the network is off)" 20
+wait-serial "shell? /> " 10
+# And on again.
+line "reg set system/network/time from the network = yes"
+wait-serial "[  OK  ] Set the clock from the network (10.77.0.1: 2026-07-01 09:0" 20
+wait-serial " UTC; zone +02:00 by the clock of the computer)" 5
+wait-serial "desktop| clock shows 1 Jul 2026 11:0" 20
+
+# A zone that is set is used instead of the one the clocks tell.
+line "reg set system/network/time zone = +05:30"
+wait-serial "[  OK  ] Set the clock from the network (10.77.0.1: 2026-07-01 09:0" 20
+wait-serial " UTC; zone +05:30 as set)" 5
+wait-serial "desktop| clock shows 1 Jul 2026 14:3" 20
+line "reg rm system/network/time zone"
+wait-serial " UTC; zone +02:00 by the clock of the computer)" 20
+wait-serial "desktop| clock shows 1 Jul 2026 11:0" 20
+reject-serial "[ WARN ]"
+
+# A time server that is named, by a name the name servers know; it does
+# not answer now. Three tries, two seconds each, and the log warns once.
+lab time off
+line "reg set system/network/time server = time.lab"
+wait-lab "DNS: 10.77.0.50 asked for time.lab: 10.77.0.1" 20
+wait-lab "time: did not answer 10.77.0.50 (switched off)" 20
+wait-serial "[ WARN ] Clock — no answer from time.lab (10.77.0.1); the clock goes on from what it was set to before" 30
+line "ipconfig /all"
+wait-serial "shell| Time              from 10.77.0.1, set " 20
+wait-serial "shell? /> " 10
+# It answers again; taking the name away asks the server the DHCP server
+# named.
+lab time on
+line "reg rm system/network/time server"
+wait-serial "[  OK  ] Set the clock from the network (10.77.0.1: 2026-07-01 09:0" 20
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+quit

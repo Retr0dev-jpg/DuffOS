@@ -22,16 +22,16 @@ key down
 key ret
 wait-serial "Started command prompt (window 1)" 10
 wait-serial "shell? /> " 20
-line "/System/Apps/installer.app /samples/clock-1.0.0.duff"
-wait-serial "installer| /samples/clock-1.0.0.duff holds Clock 1.0.0 (clock), 2 files, for /Apps/Clock" 20
-wait-serial "installer| asks: Install Clock 1.0.0? Packages are not signed: nothing says who made this one. [Install | Cancel] (x) Put a shortcut on the desktop" 10
+line "/System/Apps/installer.app /samples/clock-2.0.0.duff"
+wait-serial "installer| /samples/clock-2.0.0.duff holds Clock 2.0.0 (clock), 2 files, for /Apps/Clock" 20
+wait-serial "installer| asks: Install Clock 2.0.0? Packages are not signed: nothing says who made this one. [Install | Cancel] (x) Put a shortcut on the desktop" 10
 sleep 400
 shot p5-shortcut-install-01-box
 key ret
 wait-serial "installer| answer: Install, box (x)" 10
-wait-serial "installer| installed clock 1.0.0 in /Apps/Clock" 30
+wait-serial "installer| installed clock 2.0.0 in /Apps/Clock" 30
 wait-serial "installer| put clock on the desktop as Clock.link" 10
-wait-serial "installer| says: Clock 1.0.0 is installed. It is in the Menu and on the desktop now. [Close]" 10
+wait-serial "installer| says: Clock 2.0.0 is installed. It is in the Menu and on the desktop now. [Close]" 10
 
 # The icon is there before the message is answered: in the first free
 # cell, below the bin, with the picture the program draws for itself.
@@ -53,7 +53,7 @@ mouse-to 1216 676
 mouse-double-click
 wait-serial "desktop| icon Clock opened" 10
 wait-log "Started clock (window 3)" 10
-wait-log "clock| Clock 1.0.0 shows hours and minutes, and counts 24 of them" 10
+wait-log "clock| Clock 2.0.0 shows hours and minutes, and counts 24 of them" 10
 sleep 500
 shot p5-shortcut-install-03-clock
 key esc
@@ -66,15 +66,15 @@ line "cat /Home/Desktop/Clock.link > /Home/Documents/Clock.link"
 wait-serial "shell? /> " 10
 
 # The newer version over it: no box, and the desktop stays as it is.
-line "/System/Apps/installer.app /samples/clock-1.1.0.duff"
-wait-serial "installer| /samples/clock-1.1.0.duff holds Clock 1.1.0 (clock), 1 file, for /Apps/Clock" 20
-wait-serial "installer| asks: Replace Clock 1.0.0 with version 1.1.0? Packages are not signed: nothing says who made this one. [Replace | Cancel]" 10
+line "/System/Apps/installer.app /samples/clock-2.1.0.duff"
+wait-serial "installer| /samples/clock-2.1.0.duff holds Clock 2.1.0 (clock), 1 file, for /Apps/Clock" 20
+wait-serial "installer| asks: Replace Clock 2.0.0 with version 2.1.0? Packages are not signed: nothing says who made this one. [Replace | Cancel]" 10
 sleep 400
 shot p5-shortcut-install-04-replace
 key ret
 wait-serial "installer| answer: Replace" 10
-wait-serial "installer| installed clock 1.1.0 in /Apps/Clock" 30
-wait-serial "installer| says: Clock 1.1.0 is installed. It is in the Menu now. [Close]" 10
+wait-serial "installer| installed clock 2.1.0 in /Apps/Clock" 30
+wait-serial "installer| says: Clock 2.1.0 is installed. It is in the Menu now. [Close]" 10
 key ret
 wait-serial "shell? /> " 10
 wait-log "Stopped installer (window 4)" 10
@@ -86,14 +86,14 @@ wait-serial "shell? /> " 10
 mouse-to 1216 676
 mouse-double-click
 wait-serial "desktop| icon Clock opened" 10
-wait-log "clock| Clock 1.1.0 shows hours, minutes and seconds, and counts 24 of them" 10
+wait-log "clock| Clock 2.1.0 shows hours, minutes and seconds, and counts 24 of them" 10
 key esc
 wait-serial "desktop| window 5 closed" 10
 wait-serial "desktop| focus 1" 10
 
 # Settings takes the program off, and says that its icon goes too.
 key ctrl-esc
-wait-serial ": Notepad | File Explorer | Command Prompt | Clock | Settings | Task Manager | Restart | Shut down" 10
+wait-serial ": Notepad | File Explorer | Command Prompt | Clock | Settings | Task Manager | Registry Editor | Restart | Shut down" 10
 key down
 key down
 key down
@@ -106,19 +106,20 @@ key down
 key down
 key down
 key down
-wait-serial "settings| Apps: 1 installed (Clock 1.1.0 in /Apps/Clock, 1 file, 71 KB), marked Clock, keyboard on Pages" 10
+key down
+wait-serial "settings| Apps: 1 installed (Clock 2.1.0 in /Apps/Clock, 1 file, 252 KB), marked Clock, keyboard on Pages" 10
 key tab
-wait-serial "settings| Apps: 1 installed (Clock 1.1.0 in /Apps/Clock, 1 file, 71 KB), marked Clock, keyboard on Apps" 10
+wait-serial "settings| Apps: 1 installed (Clock 2.1.0 in /Apps/Clock, 1 file, 252 KB), marked Clock, keyboard on Apps" 10
 sleep 400
 shot p5-shortcut-install-05-settings
 key delete
-wait-serial "dialog| Uninstall: Take Clock 1.1.0 off the system? Its folder /Apps/Clock is removed with everything in it, and so is what the program has kept in the registry. Its shortcut on the desktop goes too. [Uninstall | Cancel]" 10
+wait-serial "dialog| Uninstall: Take Clock 2.1.0 off the system? Its folder /Apps/Clock is removed with everything in it, and so is what the program has kept in the registry. Its shortcut on the desktop goes too. [Uninstall | Cancel]" 10
 sleep 400
 shot p5-shortcut-install-06-uninstall
 key ret
-wait-serial "settings| uninstalled clock 1.1.0" 20
+wait-serial "settings| uninstalled clock 2.1.0" 20
 wait-serial "settings| took off the desktop: Clock.link" 10
-wait-log "[  OK  ] Uninstalled Clock 1.1.0 (/Apps/Clock)" 10
+wait-log "[  OK  ] Uninstalled Clock 2.1.0 (/Apps/Clock)" 10
 wait-log "[  OK  ] Took Clock off the desktop (Clock.link)" 10
 wait-log "icons| /Home/Desktop: 7 icons (Computer, Home, Documents, Notepad, Command Prompt, Settings, Recycle Bin)" 10
 wait-serial "settings| Apps: nothing is installed, keyboard on " 10
@@ -152,7 +153,7 @@ wait-serial "Stopped file explorer (window 7)" 10
 # the space bar clears it, and Enter is the answer of the first button.
 wait-serial "desktop| focus 1" 10
 sleep 300
-line "/System/Apps/installer.app /samples/clock-1.0.0.duff"
+line "/System/Apps/installer.app /samples/clock-2.0.0.duff"
 wait-serial "[Install | Cancel] (x) Put a shortcut on the desktop" 20
 key shift-tab
 key spc
@@ -161,8 +162,8 @@ sleep 400
 shot p5-shortcut-install-10-cleared
 key ret
 wait-serial "installer| answer: Install, box ( )" 10
-wait-serial "installer| installed clock 1.0.0 in /Apps/Clock" 30
-wait-serial "installer| says: Clock 1.0.0 is installed. It is in the Menu now. [Close]" 10
+wait-serial "installer| installed clock 2.0.0 in /Apps/Clock" 30
+wait-serial "installer| says: Clock 2.0.0 is installed. It is in the Menu now. [Close]" 10
 key ret
 wait-serial "shell? /> " 10
 wait-log "Stopped installer (window 8)" 10

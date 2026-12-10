@@ -36,6 +36,18 @@
 //!                               like after the image has been written to it
 //! option zero-sector <n>        fill sector <n> of the disk image with zeros before
 //!                               the machine starts, to damage what is stored there
+//! option network <kind>         what the machine has for a network: none (default: no
+//!                               adapter at all), lab (the runner's own network, see
+//!                               `lab.rs`), silent (an adapter with a cable in it and
+//!                               nobody on the other end) or user (QEMU's own network,
+//!                               closed: it gives an address and its gateway answers
+//!                               a ping, and it reaches neither this computer nor the
+//!                               internet)
+//! option adapter <model>        the network adapter, by QEMU's name: e1000 (default),
+//!                               e1000e, e1000-82545em, or rtl8139 and virtio-net-pci,
+//!                               which DuffOS has no driver for
+//! option lab <words>            tell the lab something before the machine starts: the
+//!                               words of a step `lab` below (not `connect`)
 //! option qemu <arguments>       further QEMU arguments, passed on as they are
 //! option keep-image             reuse build/duffos.img instead of rebuilding it
 //!
@@ -72,12 +84,32 @@
 //!                               four, where QEMU would add a hub by itself)
 //! usb-unplug <device>           pull a USB device out: one of those, or `disk`, the
 //!                               disk of `option disk-bus usb`
+//! cable out | cable in          pull the network cable, put it back
+//! lab dhcp off | on             the lab's DHCP server stops answering, answers again
+//! lab lease <seconds>           the length of the leases it gives from now on
+//! lab name <name> <address>     a name its name server knows from now on
+//! lab file <path> "<text>"      a file of its web server
+//! lab bytes <path> <count>      a file of that many bytes, whose content the runner
+//!                               knows (see `host-bytes`)
+//! lab chunks <path> "<text>"    a file the web server sends in pieces
+//! lab time <date> <time>        what its time server says the time (UTC) is from now
+//!                               on, as 2026-07-01 08:30:00; without this it says the
+//!                               time of this computer
+//! lab time off | on             the time server stops answering, answers again
+//! lab connect <port> "<text>"   the lab connects to a port of the machine, sends the
+//!                               text as a line, and says what came back
+//! wait-lab "<text>" [secs]      wait until what the lab says after the text of the
+//!                               previous wait-lab contains <text>
+//! expect-lab "<text>"           fail unless the lab has said <text>
+//! reject-lab "<text>"           fail if the lab has said <text>
 //! monitor "<command>"           raw QEMU monitor command
 //! wait-exit [secs]              wait for QEMU to exit by itself
 //! quit                          stop QEMU now
 //! host-ls "<dir>"               list a directory of the data partition (after exit)
 //! host-file "<path>" "<text>"   fail unless the guest file contains <text>
 //! host-missing "<path>"         fail if the guest path exists
+//! host-bytes "<path>" <count>   fail unless the guest file is the <count> bytes of a
+//!                               file of `lab bytes`
 //! ```
 
 use std::fs;
@@ -85,7 +117,8 @@ use std::path::{Path, PathBuf};
 use std::process::Child;
 use std::time::{Duration, Instant};
 
-use crate::qemu::{self, DiskFault, Qmp, QemuConfig};
+use crate::lab::{self, Lab, Order};
+use crate::qemu::{self, DiskFault, Network, Qmp, QemuConfig};
 use crate::{Paths, Result, image};
 
 const QMP_PORT: u16 = 45454;
@@ -101,6 +134,40 @@ pub struct ScriptOptions {
     pub disk_mib: Option<u64>,
     /// Sectors of the disk image to fill with zeros before the start.
     pub zero_sectors: Vec<u64>,
+    /// What the machine has for a network.
+    pub network: NetworkKind,
+    /// What the lab is told before the machine starts.
+    pub lab_orders: Vec<Order>,
+}
+
+/// The network of a scenario's machine.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NetworkKind {
+    /// No adapter.
+    None,
+    /// The runner's own network.
+    Lab,
+    /// The lab, which answers nothing: a cable with nobody at its end.
+    Silent,
+    /// QEMU's own network, closed.
+    User,
+}
+
+impl NetworkKind {
+    fn parse(name: &str) -> Option<Self> {
+        match name {
+            "none" => Some(NetworkKind::None),
+            "lab" => Some(NetworkKind::Lab),
+            "silent" => Some(NetworkKind::Silent),
+            "user" => Some(NetworkKind::User),
+            _ => None,
+        }
+    }
+
+    /// Whether the runner plays the other end.
+    fn has_lab(self) -> bool {
+        matches!(self, NetworkKind::Lab | NetworkKind::Silent)
+    }
 }
 
 struct Command {
@@ -206,6 +273,8 @@ fn parse(text: &str) -> Result<(ScriptOptions, Vec<Command>)> {
         keep_image: false,
         disk_mib: None,
         zero_sectors: Vec::new(),
+        network: NetworkKind::None,
+        lab_orders: Vec::new(),
     };
     let mut commands = Vec::new();
     for (index, line) in text.lines().enumerate() {
@@ -255,12 +324,48 @@ fn parse(text: &str) -> Result<(ScriptOptions, Vec<Command>)> {
                 }
                 Some("zero-sector") => options.zero_sectors.push(value(1)?.parse()?),
                 Some("disk-size") => options.disk_mib = Some(value(1)?.parse()?),
+                Some("network") => {
+                    options.network = NetworkKind::parse(value(1)?)
+                        .ok_or_else(|| format!("line {line_number}: unknown network {:?}", tokens[1]))?;
+                }
+                Some("adapter") => {
+                    let model = value(1)?;
+                    if !qemu::ADAPTERS.contains(&model.as_str()) {
+                        return Err(format!("line {line_number}: unknown network adapter {model:?}").into());
+                    }
+                    options.config.adapter = model.clone();
+                }
+                Some("lab") => match Order::parse(&tokens[1..]).map_err(|e| format!("line {line_number}: {e}"))? {
+                    Order::Connect(..) => {
+                        return Err(format!("line {line_number}: there is nothing to connect to before the start").into());
+                    }
+                    order => options.lab_orders.push(order),
+                },
                 Some("qemu") => options.config.extra_args.extend(tokens[1..].iter().cloned()),
                 Some("keep-image") => options.keep_image = true,
                 other => return Err(format!("line {line_number}: unknown option {other:?}").into()),
             }
         } else {
             commands.push(Command { line_number, name, args: tokens });
+        }
+    }
+    if !options.lab_orders.is_empty() && options.network != NetworkKind::Lab {
+        return Err("option lab needs option network lab".into());
+    }
+    // What a step needs is looked at before anything is built or started.
+    for command in &commands {
+        let line_number = command.line_number;
+        match command.name.as_str() {
+            "cable" if options.network == NetworkKind::None => {
+                return Err(format!("line {line_number}: cable needs a network (option network)").into());
+            }
+            "lab" | "wait-lab" | "expect-lab" | "reject-lab" | "host-bytes" if options.network != NetworkKind::Lab => {
+                return Err(format!("line {line_number}: {} needs option network lab", command.name).into());
+            }
+            "lab" => {
+                Order::parse(&command.args).map_err(|e| format!("line {line_number}: {e}"))?;
+            }
+            _ => {}
         }
     }
     Ok((options, commands))
@@ -299,6 +404,8 @@ struct Runner<'a> {
     screen: (i32, i32),
     /// Where the guest's pointer is, as far as the movements sent tell.
     pointer: (i32, i32),
+    /// The other end of the network cable, if the runner plays it.
+    lab: Option<Lab>,
 }
 
 impl Runner<'_> {
@@ -513,6 +620,34 @@ impl Runner<'_> {
                 }
                 self.monitor_quietly(&format!("device_del {}", qemu::usb_device_id(name)))?;
             }
+            "cable" => {
+                let state = match arg(0)? {
+                    "out" => "off",
+                    "in" => "on",
+                    other => return Err(format!("the cable is out or in, not {other:?}").into()),
+                };
+                self.monitor_quietly(&format!("set_link {} {state}", qemu::ADAPTER_ID))?;
+            }
+            "lab" => {
+                let order = Order::parse(&command.args)?;
+                self.lab()?.order(order);
+            }
+            "wait-lab" => {
+                let (text, timeout) = (arg(0)?, seconds(1, 30)?);
+                if let Err(error) = self.lab()?.wait(text, timeout) {
+                    return Err(if self.vm.has_exited() { format!("{error} (QEMU has exited)").into() } else { error });
+                }
+            }
+            "expect-lab" => {
+                if !self.lab()?.said().contains(arg(0)?) {
+                    return Err(format!("the lab has not said {:?}", arg(0)?).into());
+                }
+            }
+            "reject-lab" => {
+                if self.lab()?.said().contains(arg(0)?) {
+                    return Err(format!("the lab has said {:?}", arg(0)?).into());
+                }
+            }
             "monitor" => {
                 let output = self.qmp.hmp(arg(0)?)?;
                 self.say(&format!("monitor: {}", output.trim()));
@@ -559,10 +694,29 @@ impl Runner<'_> {
                     return Err(format!("guest path {} still exists", arg(0)?).into());
                 }
             }
+            "host-bytes" => {
+                self.require_exited()?;
+                let count: usize = arg(1)?.parse()?;
+                let contents = image::read_guest_file(&self.image, arg(0)?)?;
+                let wanted = lab::known_bytes(count);
+                if contents != wanted {
+                    let same = contents.iter().zip(&wanted).take_while(|(a, b)| a == b).count();
+                    return Err(format!(
+                        "guest file {} has {} bytes, of which the first {same} are those of the lab's file of {count} bytes",
+                        arg(0)?,
+                        contents.len()
+                    )
+                    .into());
+                }
+            }
             other => return Err(format!("unknown command {other:?}").into()),
         }
         let _ = self.paths;
         Ok(())
+    }
+
+    fn lab(&mut self) -> Result<&mut Lab> {
+        self.lab.as_mut().ok_or_else(|| "this machine is not in the lab (option network lab)".into())
     }
 }
 
@@ -604,7 +758,7 @@ fn grow_image(image: &Path, mib: u64) -> Result<()> {
 pub fn run_script(paths: &Paths, script: &Path) -> Result<()> {
     let text = fs::read_to_string(script)
         .map_err(|e| format!("cannot read script {}: {e}", script.display()))?;
-    let (options, commands) = parse(&text)?;
+    let (mut options, commands) = parse(&text)?;
 
     let image = paths.build.join("duffos.img");
     let media = options.config.media;
@@ -631,6 +785,19 @@ pub fn run_script(paths: &Paths, script: &Path) -> Result<()> {
     // What the kernel uses of the screen QEMU gives it.
     let small = options.features.as_deref().is_some_and(|features| features.contains("small-screen"));
     let screen = if small { (640, 480) } else { (1280, 800) };
+    // The lab listens before QEMU is there to connect to it.
+    let lab = match options.network {
+        kind if kind.has_lab() => {
+            let orders = std::mem::take(&mut options.lab_orders);
+            Some(Lab::start(orders, kind == NetworkKind::Silent)?)
+        }
+        _ => None,
+    };
+    options.config.network = match (options.network, &lab) {
+        (NetworkKind::User, _) => Network::User { closed: true },
+        (_, Some(lab)) => Network::Lab { port: lab.port() },
+        _ => Network::None,
+    };
     let child = qemu::spawn(paths, &options.config)?;
     let mut vm = Vm { child };
     let qmp = match Qmp::connect(QMP_PORT, Duration::from_secs(20)) {
@@ -651,6 +818,7 @@ pub fn run_script(paths: &Paths, script: &Path) -> Result<()> {
         started: Instant::now(),
         screen,
         pointer: (screen.0 / 2, screen.1 / 2),
+        lab,
     };
 
     for command in &commands {
@@ -732,5 +900,76 @@ mod tests {
         assert_eq!(qemu::usb_device("keyboard").unwrap(), "usb-kbd,usb_version=1,id=usb-keyboard,bus=xhci.0");
         assert_eq!(qemu::usb_device("disk"), None);
         assert_eq!(qemu::usb_device_id(qemu::USB_DISK), "usb-disk");
+    }
+
+    #[test]
+    fn a_machine_has_no_network_unless_the_script_asks_for_one() {
+        let (options, _) = parse("sleep 5\n").unwrap();
+        assert_eq!(options.network, NetworkKind::None);
+        assert_eq!(options.config.adapter, "e1000");
+        assert!(options.lab_orders.is_empty());
+
+        let (options, commands) = parse(
+            "option network lab\noption adapter e1000e\noption lab lease 20\noption lab dhcp off\n\
+             cable out\nlab dhcp on\nwait-lab \"DHCP: gave\" 20\nexpect-lab \"x\"\nhost-bytes \"/big.bin\" 4096\n",
+        )
+        .unwrap();
+        assert_eq!(options.network, NetworkKind::Lab);
+        assert_eq!(options.config.adapter, "e1000e");
+        assert_eq!(options.lab_orders, [Order::Lease(20), Order::Dhcp(false)]);
+        assert_eq!(commands.len(), 5);
+        for (kind, name) in [(NetworkKind::Silent, "silent"), (NetworkKind::User, "user"), (NetworkKind::None, "none")] {
+            assert_eq!(parse(&format!("option network {name}\n")).unwrap().0.network, kind);
+        }
+
+        // What is wrong is said before anything is built or started.
+        for wrong in [
+            "option network wifi\n",
+            "option network\n",
+            "option adapter ne2000\n",
+            // The lab's steps on a machine that is not in the lab.
+            "option lab lease 20\n",
+            "option network user\noption lab lease 20\n",
+            "lab dhcp off\n",
+            "option network silent\nwait-lab \"x\"\n",
+            "option network user\nexpect-lab \"x\"\n",
+            "cable out\n",
+            // Steps of the lab that are none.
+            "option network lab\nlab dance\n",
+            "option network lab\noption lab lease none\n",
+            "option network lab\noption lab connect 80 \"hello\"\n",
+        ] {
+            assert!(parse(wrong).is_err(), "{wrong:?}");
+        }
+        // A cable can be pulled wherever there is an adapter.
+        for network in ["lab", "silent", "user"] {
+            assert!(parse(&format!("option network {network}\ncable out\ncable in\n")).is_ok());
+        }
+    }
+
+    #[test]
+    fn the_network_of_a_machine_as_qemu_is_told() {
+        use qemu::{Network, network_arguments};
+        assert_eq!(network_arguments(Network::None, "e1000").unwrap(), ["-net", "none"]);
+        assert_eq!(
+            network_arguments(Network::Lab { port: 40123 }, "e1000").unwrap(),
+            [
+                "-netdev",
+                "socket,id=net0,connect=127.0.0.1:40123",
+                "-device",
+                "e1000,netdev=net0,id=nic0,mac=52:54:00:12:34:56,romfile="
+            ]
+        );
+        assert_eq!(
+            network_arguments(Network::User { closed: true }, "e1000e").unwrap(),
+            [
+                "-netdev",
+                "user,id=net0,restrict=on",
+                "-device",
+                "e1000e,netdev=net0,id=nic0,mac=52:54:00:12:34:56,romfile="
+            ]
+        );
+        assert_eq!(network_arguments(Network::User { closed: false }, "e1000e").unwrap()[1], "user,id=net0");
+        assert!(network_arguments(Network::User { closed: true }, "ne2000").is_err());
     }
 }

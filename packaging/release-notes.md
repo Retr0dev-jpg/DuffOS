@@ -4,6 +4,8 @@ Since 0.4.0 the programs are files on the disk (`/System/Apps`) that run outside
 
 Since 0.5.0 the desktop is a place to work on. The system starts with no window open. The icons of the desktop are the files of a folder (`/Home/Desktop`): they are chosen one or several at a time, dragged to other places, named, copied and deleted like any file, and they stay where they were put. What is deleted on the desktop or in the file explorer goes to a Recycle Bin and can be brought back from there. A shortcut is a small text file; the file explorer, the desktop, the Installer and Settings make them, and a program that is installed gets its icon on the desktop. Files and folders are dragged with the mouse from one window to another: between two file explorers, to the desktop and back, onto a folder, the Recycle Bin or a program. Letting go moves them, and with Ctrl held it copies them.
 
+Since 0.6.0 DuffOS has a network over Ethernet. It has a driver for the Intel adapters that QEMU and VMware give a machine (82540EM, 82545EM, 82574L), gets its address from a DHCP server or uses one set by hand, looks names up, and sets its clock from a time server. The boot log says what was found and which address the computer has; a sign beside the clock of the taskbar shows the state; the page "Network" of Settings shows and sets the rest; the Task Manager counts what was sent and received. The Command Prompt has `ipconfig`, `ping`, `nslookup`, `arp`, `netstat` and `curl`, and programs reach the network through the SDK. There is no Wi-Fi, no IPv6 and no HTTPS: `curl` fetches what is served over plain HTTP.
+
 ## Downloads
 
 | File | What it is | How to use it |
@@ -20,5 +22,6 @@ The two archives each have a `README.txt` with the details.
 * A 64-bit x86 machine with UEFI firmware. Secure Boot has to be off.
 * A keyboard and a mouse: PS/2 devices, or USB devices on an xHCI (USB 3) controller, plugged in without a hub. The packaged VMware machine has no USB controller, which makes them PS/2 devices there.
 * For the disk image, a disk on a SATA (AHCI) controller, or a USB disk or stick.
+* For the network, an Intel Ethernet adapter of the e1000 family (82540EM, 82545EM, 82574L) and a cable. Both packaged machines have one, on the network QEMU or VMware makes out of the host's. Without such an adapter DuffOS starts without a network and says so.
 
 These files were built and tested by the CI of this repository for the tagged commit. They run in QEMU and in VMware Workstation. DuffOS has the drivers a PC needs to be started from a USB stick and used with a USB keyboard and mouse, but it has never been run on one. The README of the repository says what was tested and how, and what to do for a first try on a PC.

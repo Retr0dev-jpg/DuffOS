@@ -10,7 +10,7 @@ wait-log "explorer| /Home: 3 items" 20
 expect-serial "[  OK  ] Registered live image as disk 0 (RAM disk, 42.0 MiB, 86016 sectors)"
 expect-serial "[  OK  ] Detected SATA disk on AHCI port 0 as disk 1 (QEMU HARDDISK, 48.0 MiB, 98400 sectors)"
 expect-serial "[ INFO ] Disk 1 has no GUID partition table and is not used"
-expect-serial "[  OK  ] Mounted FAT32 volume \"DUFFOS\" as / (disk 0, partition 1; 39.3 MiB total, 36.5 MiB free, 512-byte clusters)"
+expect-serial "[  OK  ] Mounted FAT32 volume \"DUFFOS\" as / (disk 0, partition 1; 39.3 MiB total, 35.7 MiB free, 512-byte clusters)"
 line "echo not on the disk > tmp/memory.txt"
 wait-serial "shell? /> " 20
 line "cat tmp/memory.txt"

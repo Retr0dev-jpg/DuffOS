@@ -17,6 +17,7 @@ mod dist;
 mod fatfix;
 mod image;
 mod iso;
+mod lab;
 mod programs;
 mod qemu;
 mod script;
@@ -60,7 +61,8 @@ COMMANDS:
                          one of the filters (all of them without one); serial logs
                          go to build/logs
     vmware               Build everything and write a VMware virtual machine (build/vmware/DuffOS.vmx)
-                         with a SATA disk and a PS/2 keyboard and mouse
+                         with a SATA disk, a PS/2 keyboard and mouse, and a network
+                         adapter on VMware's NAT network
     dist                 Build everything and collect the files of a release in build/dist:
                          the ISO image, a folder for VMware and a folder for QEMU
     help                 Show this text
@@ -74,6 +76,9 @@ OPTIONS for run:
     --cpu <model>        QEMU CPU model (default: max with tcg, qemu64 with whpx)
     --memory <MiB>       Guest RAM in MiB (default: 512)
     --no-reboot          Exit QEMU instead of rebooting the guest
+    --no-network         Leave out the network adapter. With it (an Intel 82574L,
+                         QEMU's e1000e) the machine is on QEMU's own network and
+                         reaches what this computer reaches
 
 OPTIONS for vmware:
     --usb                Write another machine (build/vmware-usb/DuffOS.vmx): no SATA disk,
@@ -254,6 +259,12 @@ fn run() -> Result<()> {
             }
             if take_flag(&mut args, "--iso") {
                 config.media = qemu::Media::Iso;
+            }
+            if !take_flag(&mut args, "--no-network") {
+                // The adapter of most machines of today, on the network
+                // QEMU makes out of the host's.
+                config.network = qemu::Network::User { closed: false };
+                config.adapter = "e1000e".into();
             }
             if take_flag(&mut args, "--usb") {
                 // What most computers look like: no PS/2 ports, and here no

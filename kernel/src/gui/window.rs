@@ -164,6 +164,7 @@ fn never_lost(event: &WindowEvent) -> bool {
             | WindowEvent::DragLeave
             | WindowEvent::Drop { .. }
             | WindowEvent::DragEnd { .. }
+            | WindowEvent::Again
     )
 }
 
@@ -220,6 +221,9 @@ pub struct Window {
     /// What the program says letting go would do with what is carried over
     /// the window: the place of an [`Effect`] in [`EFFECTS`].
     drop_answer: AtomicU8,
+    /// What the program was to open when it was started again while this
+    /// window was there, until the program has asked for it.
+    asked: Mutex<Option<String>>,
     /// Test builds: how quickly the program shows what it draws.
     #[cfg(feature = "test-mirror")]
     timing: super::timing::WindowTiming,
@@ -288,6 +292,7 @@ impl Window {
             close: AtomicU8::new(CLOSE_IDLE),
             cursor: AtomicU8::new(0),
             drop_answer: AtomicU8::new(0),
+            asked: Mutex::new("window-asked", None),
             #[cfg(feature = "test-mirror")]
             timing: super::timing::WindowTiming::new(),
         }))
@@ -296,6 +301,25 @@ impl Window {
     /// The number of the window, which no other window ever had.
     pub fn id(&self) -> u32 {
         self.id
+    }
+
+    /// The program of the window was started again, to open `what`: keeps
+    /// that for the program and tells it. What was kept before and not
+    /// asked for is given up.
+    pub fn ask_again(&self, what: &str) {
+        *self.asked.lock() = Some(String::from(what));
+        self.send(WindowEvent::Again);
+    }
+
+    /// What [`Window::ask_again`] has kept, if the program has not taken
+    /// it yet.
+    pub fn asked(&self) -> Option<String> {
+        self.asked.lock().clone()
+    }
+
+    /// The program has what was kept for it.
+    pub fn asked_taken(&self) {
+        *self.asked.lock() = None;
     }
 
     /// The picture that stands for the window in its title bar and on the
@@ -625,5 +649,16 @@ impl Window {
                 .events
                 .iter()
                 .any(|event| matches!(event, WindowEvent::Close | WindowEvent::CloseRequest))
+    }
+
+    /// Whether [`Window::take_interrupt`] would say yes. Takes nothing out
+    /// of the queue: a call of the program that waits for the network
+    /// ends early by this, and the program then finds its Ctrl+C or its
+    /// request to end where it was.
+    pub fn wants_interrupt(&self) -> bool {
+        self.inbox.lock().events.iter().any(|event| {
+            matches!(event, WindowEvent::Close | WindowEvent::CloseRequest)
+                || matches!(event, WindowEvent::Key(key) if key.is_ctrl('c'))
+        })
     }
 }

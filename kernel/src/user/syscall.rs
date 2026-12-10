@@ -37,7 +37,7 @@ use crate::apps::WindowError;
 use crate::arch::interrupts::InterruptFrame;
 use crate::arch::{cpu, cpuinfo};
 use crate::clipboard::{self, Content};
-use crate::drivers::{framebuffer, rtc};
+use crate::drivers::framebuffer;
 use crate::gui::canvas::Rect;
 use crate::gui::carry::{self, Load};
 use crate::gui::icons::Icon;
@@ -130,6 +130,7 @@ fn dispatch(process: &Arc<Process>, frame: &InterruptFrame) -> Outcome {
         call::FS_RENAME => fs_rename(process, a[0], a[1], a[2], a[3]),
         call::ERROR_DETAIL => error_detail(process, a[0], a[1]),
         call::FOLDER => folder(process, a[0], a[1]),
+        call::WINDOW_ASKED => window_asked(process, a[0], a[1]),
         call::SET_FOLDER => set_folder(process, a[0], a[1]),
         call::FS_GENERATION => Ok(fs::generation()),
         call::SPAWN => spawn(process, a[0], a[1], a[2], a[3], a[4]),
@@ -168,6 +169,20 @@ fn dispatch(process: &Arc<Process>, frame: &InterruptFrame) -> Outcome {
         call::WINDOW_RAISE => super::tasks::raise(process, a[0]),
         call::PROGRAM_ICON => super::tasks::icon(process, a[0], a[1], a[2]),
         call::LOG_WRITE => log_write(process, a[0], a[1], a[2]),
+        call::NET_INFO => super::net::info(process, a[0]),
+        call::NET_CONTROL => super::net::control(process, a[0]),
+        call::NET_RESOLVE => super::net::resolve(process, a[0], a[1], a[2], a[3], a[4]),
+        call::NET_PING => super::net::ping(process, a[0], a[1], a[2], a[3]),
+        call::NET_NEIGHBOURS => super::net::neighbours(process, a[0], a[1]),
+        call::NET_SOCKETS => super::net::all_sockets(process, a[0], a[1]),
+        call::SOCKET_OPEN => super::net::open(process, a[0]),
+        call::SOCKET_BIND => super::net::bind(process, a[0], a[1]),
+        call::SOCKET_CONNECT => super::net::connect(process, a[0], a[1], a[2], a[3]),
+        call::SOCKET_LISTEN => super::net::listen(process, a[0], a[1]),
+        call::SOCKET_ACCEPT => super::net::accept(process, a[0], a[1], a[2]),
+        call::SOCKET_SEND => super::net::send(process, a[0], a[1], a[2], a[3], a[4], a[5]),
+        call::SOCKET_RECEIVE => super::net::receive(process, a[0], a[1], a[2], a[3], a[4]),
+        call::SOCKET_CLOSE => super::net::close(process, a[0]),
         #[cfg(feature = "test-mirror")]
         call::TEST_LINE => test_line(process, a[0], a[1]),
         #[cfg(feature = "crash-test")]
@@ -187,7 +202,7 @@ fn length(value: u64) -> Result<usize, Error> {
 
 /// Fails unless the program may read (or, with `write`, read and write)
 /// all of the memory it named.
-fn check(process: &Process, address: u64, length: usize, write: bool) -> Result<(), Error> {
+pub(super) fn check(process: &Process, address: u64, length: usize, write: bool) -> Result<(), Error> {
     process.with_memory(|memory| {
         if memory.space.is_accessible(address, length, write) { Ok(()) } else { Err(Error::BadAddress) }
     })
@@ -217,7 +232,7 @@ fn bytes_in(process: &Process, address: u64, length: u64, max: usize) -> Result<
 }
 
 /// Copies a text out of the program's memory.
-fn text_in(process: &Process, address: u64, length: u64) -> Result<String, Error> {
+pub(super) fn text_in(process: &Process, address: u64, length: u64) -> Result<String, Error> {
     String::from_utf8(bytes_in(process, address, length, MAX_TEXT_BYTES)?).map_err(|_| Error::BadText)
 }
 
@@ -326,7 +341,7 @@ fn write(process: &Process, address: u64, length: u64) -> Result<u64, Error> {
 }
 
 fn clock(process: &Process, address: u64) -> Result<u64, Error> {
-    let now = match rtc::now() {
+    let now = match crate::net::clock::now() {
         Ok(now) => DateTime {
             year: now.year,
             month: now.month,
@@ -506,6 +521,18 @@ fn folder(process: &Process, buffer: u64, buffer_len: u64) -> Result<u64, Error>
         copy_out(process, buffer, folder.as_bytes())?;
     }
     Ok(folder.len() as u64)
+}
+
+fn window_asked(process: &Process, buffer: u64, buffer_len: u64) -> Result<u64, Error> {
+    let window = process.window().ok_or(Error::NoWindow)?;
+    let Some(asked) = window.asked() else {
+        return Ok(0);
+    };
+    if asked.len() as u64 <= buffer_len {
+        copy_out(process, buffer, asked.as_bytes())?;
+        window.asked_taken();
+    }
+    Ok(asked.len() as u64)
 }
 
 fn set_folder(process: &Process, path: u64, path_len: u64) -> Result<u64, Error> {

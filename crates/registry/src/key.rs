@@ -63,17 +63,24 @@ impl fmt::Display for KeyError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             KeyError::Empty => f.write_str("a key is needed"),
-            KeyError::EmptyName => f.write_str("a name is missing between two \"/\" or at an end of the key"),
+            KeyError::EmptyName => {
+                f.write_str("a name is missing between two \"/\" or at an end of the key")
+            }
             KeyError::BadCharacter(found) => write!(
                 f,
                 "\"{}\" cannot be part of a key (letters, digits, blanks and - _ . can)",
                 found.escape_default()
             ),
             KeyError::Dots => f.write_str("a name in a key cannot begin or end with a dot"),
-            KeyError::NameTooLong => write!(f, "a name in the key is longer than {MAX_NAME_BYTES} characters"),
+            KeyError::NameTooLong => write!(
+                f,
+                "a name in the key is longer than {MAX_NAME_BYTES} characters"
+            ),
             KeyError::TooLong => write!(f, "the key is longer than {MAX_KEY_BYTES} characters"),
             KeyError::TooDeep => write!(f, "the key has more than {MAX_NAMES} names"),
-            KeyError::NoSuchBranch => f.write_str("a key begins with \"system/\", \"types/\" or \"apps/<program>/\""),
+            KeyError::NoSuchBranch => {
+                f.write_str("a key begins with \"system/\", \"types/\" or \"apps/<program>/\"")
+            }
             KeyError::NoValueName => f.write_str("the key names a branch, and no value in it"),
         }
     }
@@ -87,7 +94,10 @@ pub fn check_name(name: &str) -> Result<(), KeyError> {
     if name.len() > MAX_NAME_BYTES {
         return Err(KeyError::NameTooLong);
     }
-    if let Some(bad) = name.chars().find(|ch| !(ch.is_ascii_alphanumeric() || matches!(ch, ' ' | '-' | '_' | '.'))) {
+    if let Some(bad) = name
+        .chars()
+        .find(|ch| !(ch.is_ascii_alphanumeric() || matches!(ch, ' ' | '-' | '_' | '.')))
+    {
         return Err(KeyError::BadCharacter(bad));
     }
     if name.starts_with('.') || name.ends_with('.') {

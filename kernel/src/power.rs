@@ -170,6 +170,8 @@ pub fn shut_down(action: Action, desktop_task: Option<TaskId>) {
         return;
     }
     stop_programs(desktop_task);
+    // After the programs, whose sockets it closes; before the disks.
+    crate::net::stop();
     stop_input();
     stop_storage(action);
     stop_usb();

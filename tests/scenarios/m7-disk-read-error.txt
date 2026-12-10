@@ -1,11 +1,11 @@
 # Milestone 7: a disk with a sector that cannot be read. (QEMU fails every
-# read that touches sector 96000, which lies in the data area of the DuffOS
+# read that touches sector 100000, which lies in the data area of the DuffOS
 # partition, where the third file made here ends up.)
 #
 # The command that needs the sector must say what happened, the log must
 # name the disk and the place, and everything else must go on working.
 option features test-mirror,start-windows
-option disk-fault read 96000
+option disk-fault read 100000
 wait-serial "shell? /> " 120
 wait-log "explorer| /Home: 3 items" 20
 line "cd tmp"

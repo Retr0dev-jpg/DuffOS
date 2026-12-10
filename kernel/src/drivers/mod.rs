@@ -8,10 +8,12 @@
 //! * [`ramdisk`]: the disk image of a live medium, kept in memory,
 //! * [`disk`]: the list of disks the storage drivers found,
 //! * [`ps2`]: the PS/2 controller with keyboard and mouse,
-//! * [`usb`]: USB host controllers (xHCI) with keyboards, mice and disks.
+//! * [`usb`]: USB host controllers (xHCI) with keyboards, mice and disks,
+//! * [`e1000`]: the Ethernet adapters of Intel's e1000 family.
 
 pub mod ahci;
 pub mod disk;
+pub mod e1000;
 pub mod framebuffer;
 pub mod pci;
 pub mod ps2;

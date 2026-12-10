@@ -16,8 +16,8 @@ expect-serial "Started registry (nothing is stored yet; the defaults are in use)
 # Settings, from the list of programs.
 mouse-to 45 779
 mouse-click
-wait-serial "desktop| menu at 8 526: Notepad | File Explorer | Command Prompt | Settings | Task Manager | Restart | Shut down" 10
-mouse-to 90 638
+wait-serial "desktop| menu at 8 498: Notepad | File Explorer | Command Prompt | Settings | Task Manager | Registry Editor | Restart | Shut down" 10
+mouse-to 90 610
 mouse-click
 wait-serial "Started settings (window 3)" 10
 wait-serial "settings| Display: screen size automatic, now 1280x800, after a restart 1280x800, on row automatic of 31, keyboard on Pages" 10
@@ -79,16 +79,16 @@ wait-serial "settings| Keyboard: shortcuts in menus yes, keyboard on Switch(Shor
 wait-log "[  OK  ] Changed registry (system/keyboard/shortcut hints = yes; saved to /System/Registry/system.txt)" 10
 
 # The programs that were installed: none yet.
-mouse-to 157 242
+mouse-to 157 276
 mouse-click
 wait-serial "settings| Apps: nothing is installed, keyboard on Pages" 10
 sleep 400
 shot p3-settings-apps
 
 # What the system is and runs on.
-mouse-to 157 276
+mouse-to 157 310
 mouse-click
-wait-serial "settings| About: DuffOS 0.5.0; screen 1280x800" 10
+wait-serial "settings| About: DuffOS 0.6.0; screen 1280x800" 10
 sleep 400
 shot p3-settings-about
 
@@ -146,9 +146,9 @@ mouse-double-click
 wait-serial "desktop| icon Settings opened" 10
 wait-serial "Started settings (window 3)" 10
 wait-serial "settings| Display: screen size 1024x768, now 1024x768, after a restart 1024x768, on row 1024x768 of 31, keyboard on Pages" 10
-mouse-to 157 276
+mouse-to 157 310
 mouse-click
-wait-serial "settings| About: DuffOS 0.5.0; screen 1024x768" 10
+wait-serial "settings| About: DuffOS 0.6.0; screen 1024x768" 10
 mouse-to 157 174
 mouse-click
 wait-serial "settings| Taskbar: group windows yes, date no, keyboard on Pages" 10

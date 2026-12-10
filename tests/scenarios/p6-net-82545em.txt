@@ -1,0 +1,36 @@
+# Phase 6: the same start as p6-net-boot on another adapter of the family:
+# an Intel 82545EM (QEMU's "e1000-82545em"), the adapter VMware calls "e1000". It is found, gets its address
+# and the time, and the gateway answers a ping.
+option features test-mirror,start-windows
+option network lab
+option adapter e1000-82545em
+wait-serial "[  OK  ] Found network adapter at 00:02.0 (Intel 82545EM Gigabit Ethernet [8086:100f], MAC 52:54:00:12:34:56)" 120
+wait-serial "[  OK  ] Started network adapter (" 20
+wait-serial "polled 100 times a second; no interrupt line)" 20
+wait-serial "[  OK  ] Started network (smoltcp 0.14.0; computer name duffos; address from DHCP)" 20
+wait-serial "[ INFO ] Network link is up (1000 Mb/s, full duplex)" 20
+wait-serial "[  OK  ] Got an address from DHCP (10.77.0.50/24 from 10.77.0.1, lease 2 h; gateway 10.77.0.1; DNS 10.77.0.1)" 20
+wait-serial "[  OK  ] Set the clock from the network (10.77.0.1: " 20
+wait-serial " UTC; zone " 5
+wait-serial " by the clock of the computer)" 5
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+wait-log "Started desktop (" 20
+
+line "ping -n 2 10.77.0.1"
+wait-serial "shell| Pinging 10.77.0.1 with 32 bytes:" 20
+wait-serial "shell| Reply from 10.77.0.1: bytes=32 time=" 20
+wait-serial "shell| Reply from 10.77.0.1: bytes=32 time=" 20
+wait-serial "shell| Sent 2, answered 2, lost 0 (0%)." 20
+wait-serial "shell? /> " 10
+line "ipconfig"
+wait-serial "shell| Adapter           Intel 82545EM Gigabit Ethernet (PCI 00:02.0)" 20
+wait-serial "shell| Address           10.77.0.50" 10
+wait-serial "shell? /> " 10
+line "shutdown"
+wait-serial "[  OK  ] Stopped network (no socket of a program was open; " 60
+wait-serial "[  OK  ] Stopped network adapter at 00:02.0" 20
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"

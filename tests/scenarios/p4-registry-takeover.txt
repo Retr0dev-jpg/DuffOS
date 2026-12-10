@@ -33,7 +33,7 @@ wait-serial "[  OK  ] Took over the settings of DuffOS 0.3 (/System/settings.txt
 wait-serial "[  OK  ] Started registry (/System/Registry: 1 branch, 5 values)" 20
 wait-serial "shell? /> " 120
 wait-serial "[  OK  ] Started desktop (1024x768, 2 windows)" 20
-expect-serial "[  OK  ] Started taskbar (list of programs, 2 buttons for 2 windows, one button for each window, clock)"
+expect-serial "[  OK  ] Started taskbar (list of programs, 2 buttons for 2 windows, one button for each window, sign of the network, clock)"
 screen 1024 768
 sleep 500
 shot p4-registry-taken-over

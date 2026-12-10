@@ -1,24 +1,29 @@
-# Milestone 7: 72 MiB of RAM, of which the firmware leaves about 20 MiB to
-# the kernel. Up to 0.4 that was the least DuffOS ran its desktop, a File
-# Explorer and a Command Prompt with at 1280x800 on this firmware. Since
-# phase 5 the icons of the desktop are drawn by a program, the Desktop,
-# which has memory of its own, and 72 MiB are the least for the icons and
-# one program at work: the Command Prompt, opened from the Menu, does what
-# it did in this scenario before. A second program is refused, with a line
-# in the log and a notice, and the first goes on. The same work with a
-# File Explorer beside it is m7-memory-80m.
+# Milestone 7: 73 MiB of RAM, of which the firmware leaves about 21 MiB to
+# the kernel: the least for the icons of the desktop and one program at
+# work, at 1280x800 on this firmware. The Command Prompt, opened from the
+# Menu, does its work. A second program is refused, with a line in the log
+# and a notice, and the first goes on. The same work with a File Explorer
+# beside it is m7-memory-80m.
 #
-# Measured: with 70 and 71 MiB the Desktop runs and the Command Prompt
-# gives up for want of memory, at its start or during `cat`.
+# The amount has moved twice. Up to 0.4, 72 MiB were the least DuffOS ran
+# its desktop, a File Explorer and a Command Prompt with. Since phase 5
+# the icons are drawn by a program, the Desktop, which has memory of its
+# own, and 72 MiB were the least for the icons and one program (this file
+# was m7-memory-72m then). The kernel of 0.6, with the network in it, is
+# 356 KiB larger, and the least is 73 MiB.
+#
+# Measured with 0.6: with 72 MiB the Desktop runs and the Command Prompt
+# gives up for want of memory during `cat`; with 74 MiB the second
+# program is started and gives up, instead of being refused.
 #
 # The Desktop draws the background in pieces whose memory it keeps, so
 # that it needs none while another program works. Before it did, it gave
 # up three times in this scenario, when the prompt had taken what was
 # left, and the desktop lost its icons.
 option features test-mirror
-option memory 72
+option memory 73
 wait-serial "[  OK  ] Started desktop (1280x800, no window is open)" 120
-expect-serial "71.1 MiB RAM"
+expect-serial "72.1 MiB RAM"
 wait-serial "icons| /Home/Desktop: 7 icons (Computer, Home, Documents, Notepad, Command Prompt, Settings, Recycle Bin)" 20
 key ctrl-esc
 wait-serial "desktop| menu at" 10
@@ -54,7 +59,7 @@ wait-serial "desktop| menu chose File Explorer" 10
 wait-log "[FAILED] Starting file explorer — there is not enough memory" 10
 wait-serial "desktop| notice: File Explorer cannot be opened: there is not enough memory." 10
 sleep 300
-shot m7-memory-72m
+shot m7-memory-73m
 # The first one goes on, and the icons are there.
 line "echo still here"
 wait-serial "shell| still here" 20

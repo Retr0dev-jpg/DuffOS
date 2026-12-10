@@ -78,7 +78,7 @@ wait-serial "shell? /> " 20
 line "rm -r work"
 wait-serial "shell? /> " 20
 line "ls"
-wait-serial "shell|       1595  readme.txt" 20
+wait-serial "shell|       1931  readme.txt" 20
 wait-serial "shell? /> " 20
 
 # dmesg shows the boot log, including lines from the very beginning.

@@ -72,7 +72,11 @@ pub fn read(mut lookup: impl FnMut(&str) -> Option<Value>) -> (Settings, Vec<Unu
 
     if let Some(value) = lookup(SCREEN_SIZE) {
         let size = value.as_text().and_then(|text| {
-            if text.eq_ignore_ascii_case(AUTOMATIC) { Some(None) } else { Size::parse(text).map(Some) }
+            if text.eq_ignore_ascii_case(AUTOMATIC) {
+                Some(None)
+            } else {
+                Size::parse(text).map(Some)
+            }
         });
         match size {
             Some(size) => settings.screen = size,
@@ -129,6 +133,24 @@ pub fn changes(before: &Settings, after: &Settings) -> Vec<(&'static str, Value)
     changes
 }
 
+/// Every value of the settings, as it is while nothing is stored at its
+/// key: what the Registry Editor shows for such a key.
+pub fn defaults() -> Vec<(&'static str, Value)> {
+    let default = Settings::DEFAULT;
+    let screen = match default.screen {
+        Some(size) => Value::Text(format!("{size}")),
+        None => Value::from(AUTOMATIC),
+    };
+    alloc::vec![
+        (SCREEN_SIZE, screen),
+        (GROUP_WINDOWS, Value::YesNo(default.group_windows)),
+        (SHOW_DATE, Value::YesNo(default.show_date)),
+        (DESKTOP_ICONS, Value::YesNo(default.desktop_icons)),
+        (BACKDROP, Value::from(default.backdrop.name())),
+        (SHORTCUT_HINTS, Value::YesNo(default.shortcut_hints)),
+    ]
+}
+
 #[cfg(test)]
 mod tests {
     use alloc::collections::BTreeMap;
@@ -137,7 +159,19 @@ mod tests {
     use super::*;
 
     fn stored(values: &[(&str, Value)]) -> BTreeMap<String, Value> {
-        values.iter().map(|(key, value)| (key.to_string(), value.clone())).collect()
+        values
+            .iter()
+            .map(|(key, value)| (key.to_string(), value.clone()))
+            .collect()
+    }
+
+    #[test]
+    fn the_defaults_read_back_as_what_holds_when_nothing_is_set() {
+        let values = stored(&defaults());
+        assert_eq!(values.len(), 6);
+        let (settings, unusable) = read(|key| values.get(key).cloned());
+        assert_eq!(settings, Settings::DEFAULT);
+        assert!(unusable.is_empty());
     }
 
     #[test]
@@ -226,9 +260,18 @@ mod tests {
         };
         assert_eq!(
             changes(&before, &after),
-            [(SCREEN_SIZE, Value::from("1024x768")), (BACKDROP, Value::from("Slate"))]
+            [
+                (SCREEN_SIZE, Value::from("1024x768")),
+                (BACKDROP, Value::from("Slate"))
+            ]
         );
-        assert_eq!(changes(&after, &before), [(SCREEN_SIZE, Value::from("automatic")), (BACKDROP, Value::from("Mist"))]);
+        assert_eq!(
+            changes(&after, &before),
+            [
+                (SCREEN_SIZE, Value::from("automatic")),
+                (BACKDROP, Value::from("Mist"))
+            ]
+        );
 
         let after = Settings {
             group_windows: false,

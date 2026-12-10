@@ -13,7 +13,9 @@
 # Measured on this firmware at 1280x800, with the Desktop of 0.5: the
 # desktop comes up from 61 MiB; from 62 MiB the test of user space at the
 # start passes; with 65 to 69 MiB the Desktop is started and gives up for
-# want of memory; from 70 MiB it runs (see m7-memory-72m).
+# want of memory; from 70 MiB it runs (see m7-memory-73m). The kernel of
+# 0.6 is a third of a megabyte larger; these amounts were not measured
+# again with it, and this scenario passes as it stands.
 option features test-mirror
 option memory 64
 wait-log "[  OK  ] Started desktop (1280x800, no window is open)" 120

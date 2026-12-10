@@ -289,8 +289,9 @@ pub mod call {
     /// ended at once. Nobody is asked about work that is not saved: that
     /// is for the caller to do first.
     pub const PROGRAM_END: u64 = 87;
-    /// `(window)`: programs of the system only: brings the window with
-    /// this number to the front.
+    /// `(window)`: brings the window with this number to the front. A
+    /// program of the system may name any window, every other program only
+    /// its own.
     pub const WINDOW_RAISE: u64 = 88;
     /// `(program, bytes buffer)`: programs of the system only: the picture
     /// that stands for the program with this number, as the note of its
@@ -302,6 +303,12 @@ pub mod call {
     /// the log of the kernel; the level is one of [`super::log`]. That is
     /// how the Installer leaves a line for everything it installs.
     pub const LOG_WRITE: u64 = 90;
+    /// `(bytes buffer)`: what the program was to open when it was started
+    /// again while its one window was there (the event `Again` of its
+    /// window says that this happened). Answers how many bytes the text
+    /// takes, 0 if there is none; if it is more than the buffer holds,
+    /// nothing was written and the text stays to be asked for again.
+    pub const WINDOW_ASKED: u64 = 91;
 
     /// `(text line)`: test builds of the system only: writes a line to the
     /// serial port, where the automated tests read what a program shows.
@@ -314,6 +321,131 @@ pub mod call {
     /// answers [`super::Error::BadCall`]; [`super::START_CRASH_TEST`] says
     /// which kind of build it is.
     pub const TEST_KERNEL: u64 = 97;
+
+    // The calls for the network. One that waits (for a name, an answer, a
+    // connection, bytes) takes the longest it may wait, in milliseconds,
+    // and answers [`super::Error::TimedOut`] after that. It ends early,
+    // with [`super::Error::Interrupted`], when its program is being ended,
+    // and for a program with a window also when Ctrl+C or a request to
+    // close the window waits among its events (which stay there).
+
+    /// `(buffer for a NetInfo)`: the state of the network: the adapter,
+    /// the cable, the address and who gave it, what went over the cable.
+    pub const NET_INFO: u64 = 104;
+    /// `(what)`: programs of the system only: asks the DHCP server for the
+    /// address anew, or gives the address back; `what` is one of
+    /// [`super::net`]. [`super::Error::NotAllowed`] where the address is
+    /// set by hand.
+    pub const NET_CONTROL: u64 = 105;
+    /// `(text name, buffer, addresses it holds, milliseconds)`: asks the
+    /// name servers for the addresses of a name, four bytes each. A name
+    /// that is an address already is answered without asking. Answers how
+    /// many addresses were written.
+    pub const NET_RESOLVE: u64 = 106;
+    /// `(address, number, milliseconds, buffer for a PingReply)`: sends one
+    /// echo request to an address, given as its four bytes in a number
+    /// with the first one highest, and waits for the answer. `number`
+    /// tells the requests of one series apart.
+    pub const NET_PING: u64 = 107;
+    /// `(bytes buffer)`: the machines on the cable the system has heard
+    /// from, as [`super::NeighbourRecord`]s. Answers how many bytes they
+    /// take; if that is more than the buffer holds, nothing was written.
+    pub const NET_NEIGHBOURS: u64 = 108;
+    /// `(bytes buffer)`: programs of the system only: every socket and
+    /// whose it is, as [`super::SocketRecord`]s. Answers like
+    /// [`NET_NEIGHBOURS`].
+    pub const NET_SOCKETS: u64 = 109;
+
+    /// `(kind)`: opens a socket; the kind is [`super::net::TCP`] or
+    /// [`super::net::UDP`]. Answers its number, which the other calls take.
+    /// A program can have [`super::net::MAX_SOCKETS`] of them; all are
+    /// closed when it ends.
+    pub const SOCKET_OPEN: u64 = 112;
+    /// `(socket, port)`: UDP: takes a port to receive on; zero for any
+    /// free one. Answers the port.
+    pub const SOCKET_BIND: u64 = 113;
+    /// `(socket, address, port, milliseconds)`: TCP: connects to a port of
+    /// a machine and waits until the connection stands.
+    pub const SOCKET_CONNECT: u64 = 114;
+    /// `(socket, port)`: TCP: waits on a port for one machine to connect.
+    /// The socket then is that connection; after it has ended, the socket
+    /// can listen again.
+    pub const SOCKET_LISTEN: u64 = 115;
+    /// `(socket, milliseconds, buffer for an Endpoint)`: TCP: waits until a
+    /// machine has connected to a listening socket, and says which.
+    pub const SOCKET_ACCEPT: u64 = 116;
+    /// `(socket, bytes, milliseconds, address, port)`: sends. TCP: answers
+    /// how many of the bytes were taken, at least one; address and port
+    /// are not looked at. UDP: sends the bytes as one datagram to the
+    /// address and port, [`super::net::MAX_DATAGRAM`] at most.
+    pub const SOCKET_SEND: u64 = 117;
+    /// `(socket, bytes buffer, milliseconds, buffer for an Endpoint or
+    /// zero)`: receives, and answers how many bytes were written. TCP:
+    /// zero says the other side has ended the connection and everything
+    /// was read. UDP: one datagram, cut if the buffer is too small, and
+    /// where it came from.
+    pub const SOCKET_RECEIVE: u64 = 118;
+    /// `(socket)`: closes a socket. A TCP connection is ended in good
+    /// order; what was sent before still goes out.
+    pub const SOCKET_CLOSE: u64 = 119;
+}
+
+/// Numbers of the calls of the network.
+pub mod net {
+    /// For [`super::call::NET_CONTROL`]: ask the DHCP server anew.
+    pub const RENEW: u64 = 1;
+    /// For [`super::call::NET_CONTROL`]: give the address back.
+    pub const RELEASE: u64 = 2;
+
+    /// A socket for a connection (TCP).
+    pub const TCP: u64 = 1;
+    /// A socket for datagrams (UDP).
+    pub const UDP: u64 = 2;
+    /// Not a socket of a program: an echo request that waits for its
+    /// answer. Only in a [`super::SocketRecord`].
+    pub const PING: u64 = 3;
+
+    /// How many sockets a program can have.
+    pub const MAX_SOCKETS: usize = 8;
+    /// The most bytes one datagram carries.
+    pub const MAX_DATAGRAM: usize = 1472;
+    /// The most addresses [`super::call::NET_RESOLVE`] gives for a name.
+    pub const MAX_ADDRESSES: usize = 4;
+    /// The bytes an echo request carries.
+    pub const PING_BYTES: usize = 32;
+
+    /// What a [`super::SocketRecord`] says its socket is doing.
+    pub mod state {
+        /// Open, and nothing more.
+        pub const IDLE: u8 = 0;
+        /// Waiting for a machine to connect.
+        pub const LISTENING: u8 = 1;
+        /// Connecting.
+        pub const CONNECTING: u8 = 2;
+        /// Connected.
+        pub const CONNECTED: u8 = 3;
+        /// Ending the connection.
+        pub const CLOSING: u8 = 4;
+        /// UDP: has a port to receive on.
+        pub const BOUND: u8 = 5;
+    }
+
+    /// Flags of a [`super::NetInfo`].
+    pub const LINK_UP: u8 = 1 << 0;
+    pub const FULL_DUPLEX: u8 = 1 << 1;
+    pub const HAS_ADDRESS: u8 = 1 << 2;
+    pub const HAS_GATEWAY: u8 = 1 << 3;
+    pub const HAS_DHCP_SERVER: u8 = 1 << 4;
+    /// The address is asked for from a DHCP server, not set by hand.
+    pub const AUTOMATIC: u8 = 1 << 5;
+    /// The address was given back; none is asked for until it is renewed.
+    pub const RELEASED: u8 = 1 << 6;
+
+    /// The clock of a [`super::NetInfo`]: the time from the network is
+    /// switched off, no server has answered yet, or it is set.
+    pub const CLOCK_OFF: u32 = 0;
+    pub const CLOCK_WAITING: u32 = 1;
+    pub const CLOCK_SET: u32 = 2;
 }
 
 /// What a [`TaskRecord`] says in its flags. A task that is neither
@@ -529,6 +661,27 @@ pub enum Error {
     /// The branch of the registry holds as many values as a branch can.
     BranchFull = 66,
 
+    // The network.
+    /// There is no adapter, no cable, or no address yet.
+    NoNetwork = 80,
+    /// The name servers know no machine of that name.
+    NameNotKnown = 81,
+    /// No name server is known to ask.
+    NoNameServer = 82,
+    /// The other machine does not take connections on that port.
+    Refused = 83,
+    /// The connection is over: the other side has ended it, or it broke.
+    ConnectionClosed = 84,
+    /// Another socket has the port.
+    PortInUse = 85,
+    /// The program has as many sockets as a program can have, or the
+    /// system as many as it can.
+    TooManySockets = 86,
+    /// The program has no socket of that number.
+    NoSuchSocket = 87,
+    /// The socket is not connected, or not in the state the call needs.
+    NotConnected = 88,
+
     /// A code this version of the contract does not know.
     Unknown = 0xFFFF,
 }
@@ -572,6 +725,15 @@ impl Error {
             64 => Error::BadKey,
             65 => Error::BadValue,
             66 => Error::BranchFull,
+            80 => Error::NoNetwork,
+            81 => Error::NameNotKnown,
+            82 => Error::NoNameServer,
+            83 => Error::Refused,
+            84 => Error::ConnectionClosed,
+            85 => Error::PortInUse,
+            86 => Error::TooManySockets,
+            87 => Error::NoSuchSocket,
+            88 => Error::NotConnected,
             _ => Error::Unknown,
         }
     }
@@ -619,6 +781,15 @@ impl Error {
             Error::BadKey => "not a key of the registry",
             Error::BadValue => "not a value the registry can hold",
             Error::BranchFull => "the branch of the registry is full",
+            Error::NoNetwork => "the network is not connected",
+            Error::NameNotKnown => "no computer of that name is known",
+            Error::NoNameServer => "no name server is known to ask",
+            Error::Refused => "the other computer refused the connection",
+            Error::ConnectionClosed => "the connection is closed",
+            Error::PortInUse => "the port is in use",
+            Error::TooManySockets => "too many connections are open",
+            Error::NoSuchSocket => "no such connection",
+            Error::NotConnected => "not connected",
             Error::Unknown => "an error this program does not know",
         }
     }
@@ -932,6 +1103,212 @@ impl TaskRecord {
     }
 }
 
+/// The state of the network, as [`call::NET_INFO`] writes it.
+#[derive(Clone, Copy, Debug)]
+#[repr(C)]
+pub struct NetInfo {
+    /// What went over the cable since the system started.
+    pub sent_frames: u64,
+    pub sent_bytes: u64,
+    pub received_frames: u64,
+    pub received_bytes: u64,
+    /// Frames that could not be taken or sent.
+    pub dropped: u64,
+    /// How far the network has come: 0 no adapter, 1 no cable, 2 no
+    /// address, 3 connected.
+    pub state: u32,
+    /// Who gave the address: 0 nobody, 1 a DHCP server, 2 the user.
+    pub source: u32,
+    /// Megabits a second.
+    pub speed: u32,
+    /// How long the address was given for, and how much of that is left,
+    /// in seconds; zero where that does not apply.
+    pub lease: u32,
+    pub lease_left: u32,
+    /// One of [`net::CLOCK_OFF`], [`net::CLOCK_WAITING`], [`net::CLOCK_SET`].
+    pub clock: u32,
+    /// How long ago the clock was set, in seconds.
+    pub clock_seconds_ago: u32,
+    /// What the clock shows ahead of UTC, in minutes.
+    pub clock_zone_minutes: i32,
+    /// Lengths of the three texts at the end, in bytes.
+    pub adapter_len: u32,
+    pub place_len: u32,
+    pub name_len: u32,
+    /// How many of `dns` are name servers.
+    pub dns_count: u32,
+    pub address: [u8; 4],
+    pub gateway: [u8; 4],
+    pub dhcp_server: [u8; 4],
+    /// The server the clock was set from.
+    pub clock_server: [u8; 4],
+    pub dns: [[u8; 4]; 3],
+    /// The address of the adapter.
+    pub mac: [u8; 6],
+    /// The mask, as the number of bits it leaves standing.
+    pub prefix: u8,
+    /// Flags of [`net`]: [`net::LINK_UP`] and the ones after it.
+    pub flags: u8,
+    /// What the adapter is.
+    pub adapter: [u8; 48],
+    /// Where the adapter is on the PCI bus.
+    pub place: [u8; 12],
+    /// The name of the computer.
+    pub name: [u8; 64],
+}
+
+impl NetInfo {
+    /// A record with nothing in it: no adapter.
+    pub const fn empty() -> Self {
+        Self {
+            sent_frames: 0,
+            sent_bytes: 0,
+            received_frames: 0,
+            received_bytes: 0,
+            dropped: 0,
+            state: 0,
+            source: 0,
+            speed: 0,
+            lease: 0,
+            lease_left: 0,
+            clock: 0,
+            clock_seconds_ago: 0,
+            clock_zone_minutes: 0,
+            adapter_len: 0,
+            place_len: 0,
+            name_len: 0,
+            dns_count: 0,
+            address: [0; 4],
+            gateway: [0; 4],
+            dhcp_server: [0; 4],
+            clock_server: [0; 4],
+            dns: [[0; 4]; 3],
+            mac: [0; 6],
+            prefix: 0,
+            flags: 0,
+            adapter: [0; 48],
+            place: [0; 12],
+            name: [0; 64],
+        }
+    }
+
+    fn text(field: &[u8], len: u32) -> &str {
+        let len = (len as usize).min(field.len());
+        core::str::from_utf8(&field[..len]).unwrap_or("")
+    }
+
+    /// What the adapter is, as text.
+    pub fn adapter(&self) -> &str {
+        Self::text(&self.adapter, self.adapter_len)
+    }
+
+    /// Where the adapter is, as text.
+    pub fn place(&self) -> &str {
+        Self::text(&self.place, self.place_len)
+    }
+
+    /// The name of the computer.
+    pub fn name(&self) -> &str {
+        Self::text(&self.name, self.name_len)
+    }
+
+    /// Puts the three texts into the record, each cut where its field ends.
+    pub fn set_texts(&mut self, adapter: &str, place: &str, name: &str) {
+        self.adapter_len = SystemInfo::put_text(&mut self.adapter, adapter);
+        self.place_len = SystemInfo::put_text(&mut self.place, place);
+        self.name_len = SystemInfo::put_text(&mut self.name, name);
+    }
+}
+
+/// A machine and a port of it, as the calls for sockets write it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(C)]
+pub struct Endpoint {
+    pub address: [u8; 4],
+    pub port: u16,
+    pub reserved: u16,
+}
+
+/// The answer to an echo request, as [`call::NET_PING`] writes it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(C)]
+pub struct PingReply {
+    /// How long the answer took, in millionths of a second.
+    pub micros: u32,
+    /// How many more routers the answer could have passed.
+    pub ttl: u32,
+    /// How many bytes came back.
+    pub bytes: u32,
+    /// Who answered.
+    pub from: [u8; 4],
+}
+
+/// A machine on the cable, as [`call::NET_NEIGHBOURS`] tells of it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(C)]
+pub struct NeighbourRecord {
+    pub address: [u8; 4],
+    /// The address of its adapter.
+    pub mac: [u8; 6],
+    pub reserved: [u8; 2],
+    /// How long ago the system last heard from it, in seconds.
+    pub age_seconds: u32,
+}
+
+/// A socket, as [`call::NET_SOCKETS`] tells of it.
+#[derive(Clone, Copy, Debug)]
+#[repr(C)]
+pub struct SocketRecord {
+    /// The number of the program it belongs to; zero for the system.
+    pub program: u32,
+    pub local_port: u16,
+    /// Zero where there is no other end.
+    pub remote_port: u16,
+    pub local: [u8; 4],
+    pub remote: [u8; 4],
+    /// [`net::TCP`], [`net::UDP`] or [`net::PING`].
+    pub kind: u8,
+    /// One of [`net::state`].
+    pub state: u8,
+    /// Length of the name that follows, in bytes.
+    pub name_len: u8,
+    pub reserved: u8,
+    /// What the program is called.
+    pub name: [u8; SocketRecord::NAME_BYTES],
+}
+
+impl SocketRecord {
+    /// The longest name a record holds, in bytes; a longer one is cut.
+    pub const NAME_BYTES: usize = 28;
+
+    /// A record with nothing in it, for the kernel to fill.
+    pub const fn empty() -> Self {
+        Self {
+            program: 0,
+            local_port: 0,
+            remote_port: 0,
+            local: [0; 4],
+            remote: [0; 4],
+            kind: 0,
+            state: 0,
+            name_len: 0,
+            reserved: 0,
+            name: [0; Self::NAME_BYTES],
+        }
+    }
+
+    /// The name as text.
+    pub fn name(&self) -> &str {
+        let len = (self.name_len as usize).min(self.name.len());
+        core::str::from_utf8(&self.name[..len]).unwrap_or("")
+    }
+
+    /// Puts a name into the record, cut where the field ends.
+    pub fn set_name(&mut self, name: &str) {
+        self.name_len = SystemInfo::put_text(&mut self.name, name) as u8;
+    }
+}
+
 /// Marks the structures of this contract that are nothing but their bytes:
 /// laid out as declared, without gaps between the fields, and sound whatever
 /// the bytes are. They cross the border between kernel and program as such.
@@ -963,6 +1340,16 @@ unsafe impl Plain for SystemInfo {}
 unsafe impl Plain for TaskList {}
 // SAFETY: as above.
 unsafe impl Plain for TaskRecord {}
+// SAFETY: as above.
+unsafe impl Plain for NetInfo {}
+// SAFETY: as above.
+unsafe impl Plain for Endpoint {}
+// SAFETY: as above.
+unsafe impl Plain for PingReply {}
+// SAFETY: as above.
+unsafe impl Plain for NeighbourRecord {}
+// SAFETY: as above.
+unsafe impl Plain for SocketRecord {}
 
 /// The bytes of a structure of the contract, as they cross the border.
 pub fn bytes_of<T: Plain>(value: &T) -> &[u8] {
@@ -1047,6 +1434,11 @@ mod tests {
         assert_eq!(size_of::<SystemInfo>(), 2 * 8 + 6 * 4 + 32 + 64);
         assert_eq!(size_of::<TaskList>(), 8 + 2 * 4);
         assert_eq!(size_of::<TaskRecord>(), 2 * 8 + 7 * 4 + TaskRecord::NAME_BYTES);
+        assert_eq!(size_of::<NetInfo>(), 5 * 8 + 12 * 4 + 4 * 4 + 3 * 4 + 6 + 2 + 48 + 12 + 64);
+        assert_eq!(size_of::<Endpoint>(), 4 + 2 * 2);
+        assert_eq!(size_of::<PingReply>(), 3 * 4 + 4);
+        assert_eq!(size_of::<NeighbourRecord>(), 4 + 6 + 2 + 4);
+        assert_eq!(size_of::<SocketRecord>(), 4 + 2 * 2 + 2 * 4 + 4 + SocketRecord::NAME_BYTES);
     }
 
     #[test]

@@ -459,10 +459,14 @@ pub fn launch_own_at(id: &str, argument: Option<String>, place: Place) -> Result
 /// not left to the program and the desktop.
 fn launch_at(program: &Identity, argument: Option<String>, place: Place) -> Result<u32, LaunchError> {
     if program.single
-        && let Some(id) = open_window_of(program)
+        && let Some(window) = open_window_of(program)
     {
-        desktop::post(Command::Raise(id));
-        return Ok(id);
+        // The program is told what it was to open this time.
+        if let Some(argument) = &argument {
+            window.ask_again(argument);
+        }
+        desktop::post(Command::Raise(window.id()));
+        return Ok(window.id());
     }
     #[cfg(feature = "test-mirror")]
     crate::gui::timing::starting(true);
@@ -476,12 +480,12 @@ fn launch_at(program: &Identity, argument: Option<String>, place: Place) -> Resu
 }
 
 /// The window of this program that was opened first, if it runs.
-fn open_window_of(program: &Identity) -> Option<u32> {
+fn open_window_of(program: &Identity) -> Option<Arc<Window>> {
     PROGRAMS
         .lock()
         .iter()
         .find(|running| *running.identity == *program)
-        .map(|running| running.window.id())
+        .map(|running| running.window.clone())
 }
 
 fn log_started(name: &str, id: u32, argument: Option<&str>) {

@@ -15,7 +15,7 @@ expect-serial "[ INFO ] Disk 0 exists in memory only: what is written to it is l
 expect-serial "[ INFO ] AHCI port 1: ATAPI device (optical drive), not used"
 expect-serial "[ INFO ] No SATA disk found; the RAM disk is the only disk"
 expect-serial "[  OK  ] Read partition table of disk 0 (GPT, 1 partition)"
-expect-serial "[  OK  ] Mounted FAT32 volume \"DUFFOS\" as / (disk 0, partition 1; 39.3 MiB total, 36.5 MiB free, 512-byte clusters)"
+expect-serial "[  OK  ] Mounted FAT32 volume \"DUFFOS\" as / (disk 0, partition 1; 39.3 MiB total, 35.7 MiB free, 512-byte clusters)"
 expect-serial "[  OK  ] Started file system service (/ has 6 entries)"
 
 # The files that come with the system are there, and files can be written.

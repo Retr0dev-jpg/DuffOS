@@ -130,6 +130,13 @@ impl Window {
         self.id
     }
 
+    /// Brings the window to the front, also back from where it was put
+    /// away: for something the user has to see now, such as an alarm that
+    /// rings. Whether that could be done does not matter to the program.
+    pub fn raise(&self) {
+        let _ = crate::system::raise_window(self.id);
+    }
+
     /// What the program last made the title bar say; empty until it did.
     pub fn title(&self) -> String {
         self.title.borrow().clone()
@@ -334,5 +341,28 @@ impl Window {
         // SAFETY: the call takes no address.
         let queued = unsafe { sys::ask(call::WINDOW_INTERRUPT, [0; 6]) };
         put_back || !matches!(queued, Ok(0))
+    }
+
+    /// What the program was to open when it was started again while this
+    /// window was there: asked for after [`WindowEvent::Again`]. A program
+    /// that may have several windows is never told; one with a single
+    /// window (`single = yes` in its note) is brought to the front by the
+    /// system and finds here what the second start named, once.
+    pub fn asked(&self) -> Option<String> {
+        let mut buffer = alloc::vec![0u8; 128];
+        loop {
+            let (buffer_at, buffer_len) = sys::span_mut(&mut buffer);
+            // SAFETY: the kernel writes at most `buffer_len` bytes to the
+            // buffer, which is this function's.
+            let length = unsafe { sys::ask(call::WINDOW_ASKED, [buffer_at, buffer_len, 0, 0, 0, 0]) }.ok()? as usize;
+            if length == 0 {
+                return None;
+            }
+            if length <= buffer.len() {
+                buffer.truncate(length);
+                return String::from_utf8(buffer).ok();
+            }
+            buffer.resize(length, 0);
+        }
     }
 }

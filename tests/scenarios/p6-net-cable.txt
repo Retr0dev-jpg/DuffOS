@@ -1,0 +1,58 @@
+# Phase 6: the cable. Pulled, the computer gives its address up and says
+# so; a ping says there is no cable; put back, the DHCP server is asked
+# anew and the address is there again. A connection that was open when the
+# cable went is ended. Nothing warns: a cable that is out is no fault.
+option features test-mirror,start-windows
+option network lab
+wait-serial "[  OK  ] Found network adapter at 00:02.0 (Intel 82540EM Gigabit Ethernet [8086:100e], MAC 52:54:00:12:34:56)" 120
+wait-serial "[  OK  ] Started network adapter (" 20
+wait-serial "polled 100 times a second; no interrupt line)" 20
+wait-serial "[  OK  ] Started network (smoltcp 0.14.0; computer name duffos; address from DHCP)" 20
+wait-serial "[ INFO ] Network link is up (1000 Mb/s, full duplex)" 20
+wait-serial "[  OK  ] Got an address from DHCP (10.77.0.50/24 from 10.77.0.1, lease 2 h; gateway 10.77.0.1; DNS 10.77.0.1)" 20
+wait-serial "[  OK  ] Set the clock from the network (10.77.0.1: " 20
+wait-serial " UTC; zone " 5
+wait-serial " by the clock of the computer)" 5
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+wait-log "Started desktop (" 20
+
+cable out
+wait-serial "[ INFO ] Network cable is out (gave up 10.77.0.50; no connection was open)" 20
+line "ipconfig"
+wait-serial "shell| State             no cable" 20
+wait-serial "shell? /> " 10
+reject-serial "shell| Address           10.77.0.50"
+line "ping 10.77.0.1"
+wait-serial "shell| ping: The network cable is not connected" 20
+wait-serial "shell? /> " 10
+
+cable in
+wait-serial "[ INFO ] Network cable is in (1000 Mb/s, full duplex)" 20
+wait-serial "[  OK  ] Got an address from DHCP (10.77.0.50/24 from 10.77.0.1, lease 2 h; gateway 10.77.0.1; DNS 10.77.0.1)" 30
+wait-lab "DHCP: gave 10.77.0.50 to 52:54:00:12:34:56 (2 h; computer name duffos)" 10
+wait-lab "DHCP: gave 10.77.0.50 to 52:54:00:12:34:56 (2 h; computer name duffos)" 10
+line "ping -n 1 10.77.0.1"
+wait-serial "shell| Reply from 10.77.0.1: bytes=32 time=" 20
+wait-serial "shell| Sent 1, answered 1, lost 0 (0%)." 20
+wait-serial "shell? /> " 10
+
+# A program holds a connection while the cable goes: the connection is
+# ended, and the program is told.
+line "/samples/knock.app hold 10.77.0.1 7"
+wait-serial "shell| knock: holding the connection (Ctrl+C ends it)" 30
+wait-lab "echo: 10.77.0.50 connected" 10
+cable out
+wait-serial "[ INFO ] Network cable is out (gave up 10.77.0.50; 1 connection ended)" 20
+wait-serial "shell| knock: 10.77.0.1:7" 30
+wait-serial "shell? /> " 30
+cable in
+wait-serial "[ INFO ] Network cable is in (1000 Mb/s, full duplex)" 20
+wait-serial "[  OK  ] Got an address from DHCP (10.77.0.50/24" 30
+line "netstat"
+wait-serial "shell| No program has a socket open." 20
+wait-serial "shell? /> " 10
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"
+quit

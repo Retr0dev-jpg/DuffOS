@@ -1,0 +1,57 @@
+# Phase 6: the commands of the network on a machine without a network
+# adapter. The log says in one line of information that there is none;
+# every command says so in one sentence and does nothing; a program that
+# asks for the network is told the same. Nothing warns.
+option features test-mirror,start-windows
+wait-serial "[ INFO ] No network adapter found; the network is not used" 120
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+wait-log "Started desktop (" 20
+
+reject-serial "Found network adapter"
+reject-serial "Started network"
+line "ipconfig"
+wait-serial "shell| This computer has no network adapter that DuffOS knows." 20
+wait-serial "shell? /> " 10
+line "ipconfig /all"
+wait-serial "shell| This computer has no network adapter that DuffOS knows." 20
+wait-serial "shell? /> " 10
+line "ipconfig /renew"
+wait-serial "shell| ipconfig: This computer has no network adapter that DuffOS knows" 20
+wait-serial "shell? /> " 10
+line "ipconfig /release"
+wait-serial "shell| ipconfig: This computer has no network adapter that DuffOS knows" 20
+wait-serial "shell? /> " 10
+line "ping 10.0.2.2"
+wait-serial "shell| ping: This computer has no network adapter that DuffOS knows" 20
+wait-serial "shell? /> " 10
+line "nslookup example.com"
+wait-serial "shell| nslookup: This computer has no network adapter that DuffOS knows" 20
+wait-serial "shell? /> " 10
+line "arp"
+wait-serial "shell| arp: This computer has no network adapter that DuffOS knows" 20
+wait-serial "shell? /> " 10
+line "netstat"
+wait-serial "shell| netstat: This computer has no network adapter that DuffOS knows" 20
+wait-serial "shell? /> " 10
+line "curl http://example.com/"
+wait-serial "shell| curl: This computer has no network adapter that DuffOS knows" 20
+wait-serial "shell? /> " 10
+line "/samples/knock.app tcp 10.0.2.2 7 hello"
+wait-serial "shell| knock: 10.0.2.2:7: " 30
+wait-serial "shell? /> " 10
+line "/samples/knock.app listen 5000"
+wait-serial "shell| knock: " 30
+wait-serial "shell? /> " 10
+reject-serial "knock: connected"
+reject-serial "knock: listening"
+sleep 300
+shot p6-net-commands-offline
+line "shutdown"
+wait-serial "[  OK  ] Stopped desktop" 60
+wait-serial "[  OK  ] Stopped input subsystem" 20
+wait-exit 60
+reject-serial "Stopped network"
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"

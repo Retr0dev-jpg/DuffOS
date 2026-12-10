@@ -30,7 +30,10 @@ struct Numbers(u64);
 
 impl Numbers {
     fn next(&mut self) -> u64 {
-        self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        self.0 = self
+            .0
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
         self.0 >> 33
     }
 
@@ -43,9 +46,18 @@ impl Numbers {
 
 #[test]
 fn keys_are_brought_into_one_form() {
-    assert_eq!(key::normalize("system/display/screen size").unwrap(), "system/display/screen size");
-    assert_eq!(key::normalize("  System / Display /screen size ").unwrap(), "System/Display/screen size");
-    assert_eq!(key::normalize("apps/my-tool_2/window.width").unwrap(), "apps/my-tool_2/window.width");
+    assert_eq!(
+        key::normalize("system/display/screen size").unwrap(),
+        "system/display/screen size"
+    );
+    assert_eq!(
+        key::normalize("  System / Display /screen size ").unwrap(),
+        "System/Display/screen size"
+    );
+    assert_eq!(
+        key::normalize("apps/my-tool_2/window.width").unwrap(),
+        "apps/my-tool_2/window.width"
+    );
     assert_eq!(key::normalize("a").unwrap(), "a");
     for (key, error) in [
         ("", KeyError::Empty),
@@ -72,11 +84,17 @@ fn keys_are_brought_into_one_form() {
     }
     let long_name = "n".repeat(key::MAX_NAME_BYTES);
     assert!(key::normalize(&format!("system/{long_name}")).is_ok());
-    assert_eq!(key::normalize(&format!("system/{long_name}n")), Err(KeyError::NameTooLong));
+    assert_eq!(
+        key::normalize(&format!("system/{long_name}n")),
+        Err(KeyError::NameTooLong)
+    );
     assert!(key::normalize("a/b/c/d/e/f/g/h").is_ok());
     assert_eq!(key::normalize("a/b/c/d/e/f/g/h/i"), Err(KeyError::TooDeep));
     let part = "p".repeat(40);
-    assert_eq!(key::normalize(&[part.as_str(); 4].join("/")), Err(KeyError::TooLong));
+    assert_eq!(
+        key::normalize(&[part.as_str(); 4].join("/")),
+        Err(KeyError::TooLong)
+    );
     assert!(key::normalize(&[part.as_str(); 3].join("/")).is_ok());
     // Every error can be put into words.
     for error in [
@@ -101,18 +119,36 @@ fn a_prefix_may_be_nothing_or_end_in_a_separator() {
     assert_eq!(key::normalize_prefix("  ").unwrap(), "");
     assert_eq!(key::normalize_prefix("/").unwrap(), "");
     assert_eq!(key::normalize_prefix("system/").unwrap(), "system");
-    assert_eq!(key::normalize_prefix(" apps / clock / ").unwrap(), "apps/clock");
+    assert_eq!(
+        key::normalize_prefix(" apps / clock / ").unwrap(),
+        "apps/clock"
+    );
     assert_eq!(key::normalize_prefix("system//"), Err(KeyError::EmptyName));
-    assert_eq!(key::normalize_prefix("a=b"), Err(KeyError::BadCharacter('=')));
+    assert_eq!(
+        key::normalize_prefix("a=b"),
+        Err(KeyError::BadCharacter('='))
+    );
 }
 
 #[test]
 fn a_key_belongs_to_a_branch_and_a_branch_to_a_file() {
-    assert_eq!(key::place("system/display/screen size").unwrap(), ("system".to_string(), "display/screen size"));
+    assert_eq!(
+        key::place("system/display/screen size").unwrap(),
+        ("system".to_string(), "display/screen size")
+    );
     assert_eq!(key::place("SYSTEM/x").unwrap(), ("system".to_string(), "x"));
-    assert_eq!(key::place("types/txt/open with").unwrap(), ("types".to_string(), "txt/open with"));
-    assert_eq!(key::place("apps/Clock/format").unwrap(), ("apps/clock".to_string(), "format"));
-    assert_eq!(key::place("Apps/my tool/a/b").unwrap(), ("apps/my tool".to_string(), "a/b"));
+    assert_eq!(
+        key::place("types/txt/open with").unwrap(),
+        ("types".to_string(), "txt/open with")
+    );
+    assert_eq!(
+        key::place("apps/Clock/format").unwrap(),
+        ("apps/clock".to_string(), "format")
+    );
+    assert_eq!(
+        key::place("Apps/my tool/a/b").unwrap(),
+        ("apps/my tool".to_string(), "a/b")
+    );
     for key in ["system", "types", "apps", "apps/clock"] {
         assert_eq!(key::place(key), Err(KeyError::NoValueName), "{key}");
     }
@@ -124,19 +160,48 @@ fn a_key_belongs_to_a_branch_and_a_branch_to_a_file() {
     assert_eq!(key::file_of_branch("apps/clock"), "apps/clock.txt");
     assert_eq!(key::branch_of_file("system.txt").as_deref(), Some("system"));
     assert_eq!(key::branch_of_file("TYPES.TXT").as_deref(), Some("types"));
-    assert_eq!(key::branch_of_file("apps/Clock.txt").as_deref(), Some("apps/clock"));
-    assert_eq!(key::branch_of_file("Apps/my.tool.TXT").as_deref(), Some("apps/my.tool"));
+    assert_eq!(
+        key::branch_of_file("apps/Clock.txt").as_deref(),
+        Some("apps/clock")
+    );
+    assert_eq!(
+        key::branch_of_file("Apps/my.tool.TXT").as_deref(),
+        Some("apps/my.tool")
+    );
     for file in [
-        "", ".txt", "system", "system.new", "system.txt.new", "other.txt", "apps.txt", "apps/.txt", "apps/a/b.txt",
-        "apps/ clock.txt", "apps/caf\u{e9}.txt", "system/x.txt", "readme.md",
+        "",
+        ".txt",
+        "system",
+        "system.new",
+        "system.txt.new",
+        "other.txt",
+        "apps.txt",
+        "apps/.txt",
+        "apps/a/b.txt",
+        "apps/ clock.txt",
+        "apps/caf\u{e9}.txt",
+        "system/x.txt",
+        "readme.md",
     ] {
         assert_eq!(key::branch_of_file(file), None, "{file:?}");
     }
     // Every branch finds its way back from its file.
-    for branch in ["system", "types", "apps/clock", "apps/my tool", "apps/a.b-c_d"] {
-        assert_eq!(key::branch_of_file(&key::file_of_branch(branch)).as_deref(), Some(branch));
+    for branch in [
+        "system",
+        "types",
+        "apps/clock",
+        "apps/my tool",
+        "apps/a.b-c_d",
+    ] {
+        assert_eq!(
+            key::branch_of_file(&key::file_of_branch(branch)).as_deref(),
+            Some(branch)
+        );
     }
-    assert_eq!(key::branch_of_program(" Clock ").as_deref(), Some("apps/clock"));
+    assert_eq!(
+        key::branch_of_program(" Clock ").as_deref(),
+        Some("apps/clock")
+    );
     assert_eq!(key::branch_of_program(""), None);
     assert_eq!(key::branch_of_program("a/b"), None);
     assert_eq!(key::branch_of_program(".."), None);
@@ -189,19 +254,29 @@ fn values_are_read_from_their_text() {
         ("\"yes\"", text("yes")),
         ("\"42\"", text("42")),
         ("\"  kept  \"", text("  kept  ")),
-        ("\"a \\\"quote\\\", a \\\\ and\\ttwo\\nlines\"", text("a \"quote\", a \\ and\ttwo\nlines")),
+        (
+            "\"a \\\"quote\\\", a \\\\ and\\ttwo\\nlines\"",
+            text("a \"quote\", a \\ and\ttwo\nlines"),
+        ),
         ("\"[not a list]\"", text("[not a list]")),
         ("[]", list(&[])),
         ("[ ]", list(&[])),
         ("[one]", list(&["one"])),
         ("[one, two,three ]", list(&["one", "two", "three"])),
-        ("[ \"with, a comma\" , plain, \"\", \" blanks \"]", list(&["with, a comma", "plain", "", " blanks "])),
+        (
+            "[ \"with, a comma\" , plain, \"\", \" blanks \"]",
+            list(&["with, a comma", "plain", "", " blanks "]),
+        ),
         ("[yes, 42, a b]", list(&["yes", "42", "a b"])),
         ("[\"]\", \"[\"]", list(&["]", "["])),
     ] {
         assert_eq!(Value::parse(written), Ok(value.clone()), "{written:?}");
         // Blanks around a value do not count.
-        assert_eq!(Value::parse(&format!("  {written}\t")), Ok(value), "{written:?} with blanks");
+        assert_eq!(
+            Value::parse(&format!("  {written}\t")),
+            Ok(value),
+            "{written:?} with blanks"
+        );
     }
 }
 
@@ -235,17 +310,38 @@ fn what_is_no_value_is_refused_with_the_reason() {
     }
     let long = "x".repeat(MAX_TEXT_BYTES);
     assert_eq!(Value::parse(&long), Ok(text(&long)));
-    assert_eq!(Value::parse(&format!("{long}x")), Err(ValueError::TextTooLong));
-    assert_eq!(Value::parse(&format!("\"{long}x\"")), Err(ValueError::TextTooLong));
+    assert_eq!(
+        Value::parse(&format!("{long}x")),
+        Err(ValueError::TextTooLong)
+    );
+    assert_eq!(
+        Value::parse(&format!("\"{long}x\"")),
+        Err(ValueError::TextTooLong)
+    );
     let items = vec!["i"; MAX_ITEMS];
-    assert_eq!(Value::parse(&format!("[{}]", items.join(","))), Ok(list(&items)));
-    assert_eq!(Value::parse(&format!("[{},i]", items.join(","))), Err(ValueError::TooManyItems));
+    assert_eq!(
+        Value::parse(&format!("[{}]", items.join(","))),
+        Ok(list(&items))
+    );
+    assert_eq!(
+        Value::parse(&format!("[{},i]", items.join(","))),
+        Err(ValueError::TooManyItems)
+    );
     let item = "i".repeat(MAX_ITEM_BYTES);
     assert!(Value::parse(&format!("[{item}]")).is_ok());
-    assert_eq!(Value::parse(&format!("[{item}i]")), Err(ValueError::ItemTooLong));
+    assert_eq!(
+        Value::parse(&format!("[{item}i]")),
+        Err(ValueError::ItemTooLong)
+    );
     // The same limits hold for values that never were text.
-    assert_eq!(text(&format!("{long}x")).check(), Err(ValueError::TextTooLong));
-    assert_eq!(Value::List(vec![String::new(); MAX_ITEMS + 1]).check(), Err(ValueError::TooManyItems));
+    assert_eq!(
+        text(&format!("{long}x")).check(),
+        Err(ValueError::TextTooLong)
+    );
+    assert_eq!(
+        Value::List(vec![String::new(); MAX_ITEMS + 1]).check(),
+        Err(ValueError::TooManyItems)
+    );
     assert_eq!(text("nul\0").check(), Err(ValueError::ControlCharacter));
     assert_eq!(text("two\nlines and a\ttab").check(), Ok(()));
 }
@@ -279,7 +375,10 @@ fn values_are_written_so_that_they_read_back() {
         (text("a\ttab"), "\"a\\ttab\""),
         (list(&[]), "[]"),
         (list(&["one", "two words"]), "[one, two words]"),
-        (list(&["a,b", "", " x", "q\"q", "[", "]", "yes", "12"]), "[\"a,b\", \"\", \" x\", \"q\\\"q\", \"[\", \"]\", yes, 12]"),
+        (
+            list(&["a,b", "", " x", "q\"q", "[", "]", "yes", "12"]),
+            "[\"a,b\", \"\", \" x\", \"q\\\"q\", \"[\", \"]\", yes, 12]",
+        ),
     ] {
         assert_eq!(value.to_string(), written, "{value:?}");
         assert_eq!(Value::parse(written), Ok(value), "{written:?}");
@@ -302,23 +401,60 @@ fn values_are_written_so_that_they_read_back() {
 #[test]
 fn any_value_survives_being_written_and_read() {
     let pieces = [
-        "a", "B", "z", "0", "7", " ", "  ", "\"", "\\", ",", "[", "]", "=", "#", "/", "-", "+", "yes", "no", "\n", "\t", "\u{e9}",
-        "\u{1f600}", "'", ".", "x1",
+        "a",
+        "B",
+        "z",
+        "0",
+        "7",
+        " ",
+        "  ",
+        "\"",
+        "\\",
+        ",",
+        "[",
+        "]",
+        "=",
+        "#",
+        "/",
+        "-",
+        "+",
+        "yes",
+        "no",
+        "\n",
+        "\t",
+        "\u{e9}",
+        "\u{1f600}",
+        "'",
+        ".",
+        "x1",
     ];
     let mut numbers = Numbers(7);
     let any_text = |numbers: &mut Numbers, most: usize| -> String {
-        (0..numbers.below(most + 1)).map(|_| pieces[numbers.below(pieces.len())]).collect()
+        (0..numbers.below(most + 1))
+            .map(|_| pieces[numbers.below(pieces.len())])
+            .collect()
     };
     for round in 0..4000 {
         let value = match numbers.below(4) {
             0 => Value::Text(any_text(&mut numbers, 6)),
             1 => Value::Number(numbers.next() as i64 - (1 << 30)),
             2 => Value::YesNo(numbers.below(2) == 0),
-            _ => Value::List((0..numbers.below(5)).map(|_| any_text(&mut numbers, 4)).collect()),
+            _ => Value::List(
+                (0..numbers.below(5))
+                    .map(|_| any_text(&mut numbers, 4))
+                    .collect(),
+            ),
         };
         let written = value.to_string();
-        assert!(!written.contains('\n'), "round {round}: {value:?} is written on more than one line");
-        assert_eq!(Value::parse(&written), Ok(value.clone()), "round {round}: {written:?}");
+        assert!(
+            !written.contains('\n'),
+            "round {round}: {value:?} is written on more than one line"
+        );
+        assert_eq!(
+            Value::parse(&written),
+            Ok(value.clone()),
+            "round {round}: {written:?}"
+        );
         // And as a line of a file.
         let line = format!("some key = {written}");
         match split_line(&line) {
@@ -339,10 +475,34 @@ fn lines_are_taken_apart() {
     assert_eq!(split_line("  \t "), Line::Blank);
     assert_eq!(split_line("# a remark"), Line::Remark);
     assert_eq!(split_line("   #key = value"), Line::Remark);
-    assert_eq!(split_line("key = value"), Line::Value { key: "key", value: "value" });
-    assert_eq!(split_line("  a/b c=  d = e  "), Line::Value { key: "a/b c", value: "d = e" });
-    assert_eq!(split_line("key ="), Line::Value { key: "key", value: "" });
-    assert_eq!(split_line("key=\"x # y\""), Line::Value { key: "key", value: "\"x # y\"" });
+    assert_eq!(
+        split_line("key = value"),
+        Line::Value {
+            key: "key",
+            value: "value"
+        }
+    );
+    assert_eq!(
+        split_line("  a/b c=  d = e  "),
+        Line::Value {
+            key: "a/b c",
+            value: "d = e"
+        }
+    );
+    assert_eq!(
+        split_line("key ="),
+        Line::Value {
+            key: "key",
+            value: ""
+        }
+    );
+    assert_eq!(
+        split_line("key=\"x # y\""),
+        Line::Value {
+            key: "key",
+            value: "\"x # y\""
+        }
+    );
     assert_eq!(split_line("no equals sign"), Line::Nothing);
     assert_eq!(split_line("= value"), Line::Nothing);
     assert_eq!(split_line("  = "), Line::Nothing);
@@ -361,13 +521,22 @@ fn a_value_is_found_in_a_text_without_building_anything() {
     assert_eq!(find_in_text(text, "DISPLAY/SCREEN SIZE"), Some("800x600"));
     assert_eq!(find_in_text(text, "desktop/colour"), Some("Sage"));
     // Quotes that need reading stay: the caller gets what stands there.
-    assert_eq!(find_in_text(text, "desktop/note"), Some("\"with \\\"quotes\\\" inside\""));
+    assert_eq!(
+        find_in_text(text, "desktop/note"),
+        Some("\"with \\\"quotes\\\" inside\"")
+    );
     assert_eq!(find_in_text(text, "display/screen"), Some("wrong key"));
     assert_eq!(find_in_text(text, "display"), None);
     assert_eq!(find_in_text(text, "taskbar/date"), None);
     assert_eq!(find_in_text("", "display/screen size"), None);
-    assert_eq!(find_in_text("display/screen size =", "display/screen size"), Some(""));
-    assert_eq!(find_in_text("display/screen size = \"", "display/screen size"), Some("\""));
+    assert_eq!(
+        find_in_text("display/screen size =", "display/screen size"),
+        Some("")
+    );
+    assert_eq!(
+        find_in_text("display/screen size = \"", "display/screen size"),
+        Some("\"")
+    );
     // Line ends of every kind.
     assert_eq!(find_in_text("a = 1\r\nb = 2\r\n", "b"), Some("2"));
 }
@@ -386,19 +555,55 @@ fn a_branch_is_read_from_its_text_and_written_back() {
          launcher/pinned = [notepad, \"file explorer\"]\n\
          uptime/boots = 12\n",
     );
-    assert_eq!(loaded, Loaded { values: 6, ignored: 0 });
+    assert_eq!(
+        loaded,
+        Loaded {
+            values: 6,
+            ignored: 0
+        }
+    );
     assert_eq!(registry.len(), 6);
-    assert_eq!(registry.get("system/display/screen size").unwrap().unwrap().value, text("1920x1080"));
-    assert_eq!(registry.get("SYSTEM/TASKBAR/GROUP WINDOWS").unwrap().unwrap().value, Value::YesNo(false));
-    assert_eq!(registry.get("system/desktop/colour").unwrap().unwrap().key, "system/Desktop/Colour");
-    assert_eq!(registry.get("system/launcher/pinned").unwrap().unwrap().value, list(&["notepad", "file explorer"]));
-    assert_eq!(registry.get("system/uptime/boots").unwrap().unwrap().value, Value::Number(12));
+    assert_eq!(
+        registry
+            .get("system/display/screen size")
+            .unwrap()
+            .unwrap()
+            .value,
+        text("1920x1080")
+    );
+    assert_eq!(
+        registry
+            .get("SYSTEM/TASKBAR/GROUP WINDOWS")
+            .unwrap()
+            .unwrap()
+            .value,
+        Value::YesNo(false)
+    );
+    assert_eq!(
+        registry.get("system/desktop/colour").unwrap().unwrap().key,
+        "system/Desktop/Colour"
+    );
+    assert_eq!(
+        registry
+            .get("system/launcher/pinned")
+            .unwrap()
+            .unwrap()
+            .value,
+        list(&["notepad", "file explorer"])
+    );
+    assert_eq!(
+        registry.get("system/uptime/boots").unwrap().unwrap().value,
+        Value::Number(12)
+    );
     assert_eq!(registry.get("system/nothing").unwrap(), None);
     assert_eq!(registry.get("system//x"), Err(KeyError::EmptyName));
 
     let written = text_of_branch(&registry, "system");
     assert!(written.starts_with("# The registry of DuffOS, branch \"system\".\n"));
-    assert!(written.lines().all(|line| line.len() < 80), "a line is too long for a window:\n{written}");
+    assert!(
+        written.lines().all(|line| line.len() < 80),
+        "a line is too long for a window:\n{written}"
+    );
     assert_eq!(
         value_lines(&registry, "system"),
         [
@@ -412,7 +617,13 @@ fn a_branch_is_read_from_its_text_and_written_back() {
     );
     // What was written reads back as the same registry.
     let mut again = Registry::new();
-    assert_eq!(again.load_branch("system", &written), Loaded { values: 6, ignored: 0 });
+    assert_eq!(
+        again.load_branch("system", &written),
+        Loaded {
+            values: 6,
+            ignored: 0
+        }
+    );
     assert_eq!(text_of_branch(&again, "system"), written);
     assert_eq!(again.list("").unwrap(), registry.list("").unwrap());
 }
@@ -438,7 +649,13 @@ fn lines_that_say_nothing_are_counted_and_passed_over() {
     // "bad=key/with = ..." is the key "bad" with a value: it counts. Eight
     // lines say nothing, and the first size of the screen is the ninth:
     // the line further down took its place.
-    assert_eq!(loaded, Loaded { values: 3, ignored: 9 });
+    assert_eq!(
+        loaded,
+        Loaded {
+            values: 3,
+            ignored: 9
+        }
+    );
     assert_eq!(
         value_lines(&registry, "system"),
         [
@@ -457,9 +674,15 @@ fn damaged_texts_do_no_harm() {
     for cut in 0..=good.len() {
         let mut registry = Registry::new();
         let loaded = registry.load_branch("system", &good[..cut]);
-        assert!(loaded.values <= 3 && loaded.ignored <= 1, "cut at {cut}: {loaded:?}");
+        assert!(
+            loaded.values <= 3 && loaded.ignored <= 1,
+            "cut at {cut}: {loaded:?}"
+        );
         // The lines before the cut are all there.
-        assert!(loaded.values >= good[..cut].matches('\n').count(), "cut at {cut}: {loaded:?}");
+        assert!(
+            loaded.values >= good[..cut].matches('\n').count(),
+            "cut at {cut}: {loaded:?}"
+        );
     }
     // Bytes that are not text at all, as the kernel hands them over: the
     // parts that are not UTF-8 replaced.
@@ -468,25 +691,55 @@ fn damaged_texts_do_no_harm() {
     let loaded = registry.load_branch("system", &String::from_utf8_lossy(&noise));
     assert_eq!(loaded.values, registry.len());
     // Noise of the kind a text can hold.
-    let pieces = ["a", "=", "/", " ", "\n", "\"", "[", "]", ",", "#", "\\", "yes", "9", "\r\n", "\t", "\u{0}", "\u{fffd}"];
+    let pieces = [
+        "a", "=", "/", " ", "\n", "\"", "[", "]", ",", "#", "\\", "yes", "9", "\r\n", "\t",
+        "\u{0}", "\u{fffd}",
+    ];
     let mut numbers = Numbers(99);
     for _ in 0..300 {
-        let text: String = (0..numbers.below(200)).map(|_| pieces[numbers.below(pieces.len())]).collect();
+        let text: String = (0..numbers.below(200))
+            .map(|_| pieces[numbers.below(pieces.len())])
+            .collect();
         let mut registry = Registry::new();
         let loaded = registry.load_branch("apps/noise", &text);
         assert_eq!(loaded.values, registry.len(), "{text:?}");
         // Whatever was read can be written and read again as it is.
         let written = text_of_branch(&registry, "apps/noise");
         let mut again = Registry::new();
-        assert_eq!(again.load_branch("apps/noise", &written), Loaded { values: registry.len(), ignored: 0 }, "{text:?}");
-        assert_eq!(again.list("").unwrap(), registry.list("").unwrap(), "{text:?}");
+        assert_eq!(
+            again.load_branch("apps/noise", &written),
+            Loaded {
+                values: registry.len(),
+                ignored: 0
+            },
+            "{text:?}"
+        );
+        assert_eq!(
+            again.list("").unwrap(),
+            registry.list("").unwrap(),
+            "{text:?}"
+        );
     }
     // One long line, and very many lines.
     let mut registry = Registry::new();
     let long_line = format!("key = {}\nother = fine\n", "x".repeat(MAX_FILE_BYTES));
-    assert_eq!(registry.load_branch("system", &long_line), Loaded { values: 1, ignored: 1 });
-    let many: String = (0..MAX_BRANCH_VALUES + 10).map(|index| format!("value {index} = {index}\n")).collect();
-    assert_eq!(registry.load_branch("system", &many), Loaded { values: MAX_BRANCH_VALUES, ignored: 10 });
+    assert_eq!(
+        registry.load_branch("system", &long_line),
+        Loaded {
+            values: 1,
+            ignored: 1
+        }
+    );
+    let many: String = (0..MAX_BRANCH_VALUES + 10)
+        .map(|index| format!("value {index} = {index}\n"))
+        .collect();
+    assert_eq!(
+        registry.load_branch("system", &many),
+        Loaded {
+            values: MAX_BRANCH_VALUES,
+            ignored: 10
+        }
+    );
     assert_eq!(registry.len(), MAX_BRANCH_VALUES);
 }
 
@@ -497,18 +750,33 @@ fn every_branch_has_a_text_of_its_own() {
     registry.load_branch("apps/Clock", "format = 24h\nwindow/x = 40\n");
     registry.load_branch("apps/clock2", "format = 12h\n");
     registry.load_branch("types", "txt/open with = notepad\n");
-    assert_eq!(registry.branches(), ["apps/clock", "apps/clock2", "system", "types"]);
+    assert_eq!(
+        registry.branches(),
+        ["apps/clock", "apps/clock2", "system", "types"]
+    );
     assert_eq!(registry.count_in("apps/clock"), 2);
     assert_eq!(registry.count_in("apps/clock2"), 1);
     assert_eq!(registry.count_in("apps"), 3);
-    assert_eq!(value_lines(&registry, "apps/clock"), ["format = 24h", "window/x = 40"]);
+    assert_eq!(
+        value_lines(&registry, "apps/clock"),
+        ["format = 24h", "window/x = 40"]
+    );
     assert_eq!(value_lines(&registry, "APPS/CLOCK2"), ["format = 12h"]);
     assert_eq!(value_lines(&registry, "apps/nobody"), [] as [&str; 0]);
     // Reading a branch again replaces what it held, and nothing else.
-    assert_eq!(registry.load_branch("apps/clock", "format = 12h\n"), Loaded { values: 1, ignored: 0 });
+    assert_eq!(
+        registry.load_branch("apps/clock", "format = 12h\n"),
+        Loaded {
+            values: 1,
+            ignored: 0
+        }
+    );
     assert_eq!(registry.len(), 4);
     assert_eq!(registry.get("apps/clock/window/x").unwrap(), None);
-    assert_eq!(registry.get("apps/clock2/format").unwrap().unwrap().value, text("12h"));
+    assert_eq!(
+        registry.get("apps/clock2/format").unwrap().unwrap().value,
+        text("12h")
+    );
     // An empty text empties the branch.
     assert_eq!(registry.load_branch("types", ""), Loaded::default());
     assert_eq!(registry.branches(), ["apps/clock", "apps/clock2", "system"]);
@@ -523,29 +791,76 @@ fn every_branch_has_a_text_of_its_own() {
 fn values_are_set_replaced_and_removed() {
     let mut registry = Registry::new();
     assert!(registry.is_empty());
-    assert_eq!(registry.set("system/desktop/colour", text("Sage")), Ok((Change::Added, "system".to_string())));
-    assert_eq!(registry.set("System/Desktop/Colour", text("Sage")), Ok((Change::Unchanged, "system".to_string())));
-    assert_eq!(registry.set(" system / DESKTOP / colour ", text("Sand")), Ok((Change::Replaced, "system".to_string())));
+    assert_eq!(
+        registry.set("system/desktop/colour", text("Sage")),
+        Ok((Change::Added, "system".to_string()))
+    );
+    assert_eq!(
+        registry.set("System/Desktop/Colour", text("Sage")),
+        Ok((Change::Unchanged, "system".to_string()))
+    );
+    assert_eq!(
+        registry.set(" system / DESKTOP / colour ", text("Sand")),
+        Ok((Change::Replaced, "system".to_string()))
+    );
     // The first spelling stays.
-    assert_eq!(registry.get("system/desktop/colour").unwrap().unwrap().key, "system/desktop/colour");
+    assert_eq!(
+        registry.get("system/desktop/colour").unwrap().unwrap().key,
+        "system/desktop/colour"
+    );
     // Another kind of value may take the place.
-    assert_eq!(registry.set("system/desktop/colour", Value::Number(3)), Ok((Change::Replaced, "system".to_string())));
-    assert_eq!(registry.set("apps/Clock/format", text("24h")), Ok((Change::Added, "apps/clock".to_string())));
+    assert_eq!(
+        registry.set("system/desktop/colour", Value::Number(3)),
+        Ok((Change::Replaced, "system".to_string()))
+    );
+    assert_eq!(
+        registry.set("apps/Clock/format", text("24h")),
+        Ok((Change::Added, "apps/clock".to_string()))
+    );
     assert_eq!(registry.len(), 2);
 
-    assert_eq!(registry.set("other/x", text("v")), Err(Error::Key(KeyError::NoSuchBranch)));
-    assert_eq!(registry.set("system", text("v")), Err(Error::Key(KeyError::NoValueName)));
-    assert_eq!(registry.set("apps/clock", text("v")), Err(Error::Key(KeyError::NoValueName)));
-    assert_eq!(registry.set("system/a=b", text("v")), Err(Error::Key(KeyError::BadCharacter('='))));
-    assert_eq!(registry.set("system/x", text("bell\u{7}")), Err(Error::Value(ValueError::ControlCharacter)));
+    assert_eq!(
+        registry.set("other/x", text("v")),
+        Err(Error::Key(KeyError::NoSuchBranch))
+    );
+    assert_eq!(
+        registry.set("system", text("v")),
+        Err(Error::Key(KeyError::NoValueName))
+    );
+    assert_eq!(
+        registry.set("apps/clock", text("v")),
+        Err(Error::Key(KeyError::NoValueName))
+    );
+    assert_eq!(
+        registry.set("system/a=b", text("v")),
+        Err(Error::Key(KeyError::BadCharacter('=')))
+    );
+    assert_eq!(
+        registry.set("system/x", text("bell\u{7}")),
+        Err(Error::Value(ValueError::ControlCharacter))
+    );
     assert_eq!(registry.len(), 2);
 
-    assert_eq!(registry.remove("SYSTEM/desktop/COLOUR"), Ok(Some("system".to_string())));
+    assert_eq!(
+        registry.remove("SYSTEM/desktop/COLOUR"),
+        Ok(Some("system".to_string()))
+    );
     assert_eq!(registry.remove("system/desktop/colour"), Ok(None));
-    assert_eq!(registry.remove("system"), Err(Error::Key(KeyError::NoValueName)));
-    assert_eq!(registry.remove("nowhere/x"), Err(Error::Key(KeyError::NoSuchBranch)));
+    assert_eq!(
+        registry.remove("system"),
+        Err(Error::Key(KeyError::NoValueName))
+    );
+    assert_eq!(
+        registry.remove("nowhere/x"),
+        Err(Error::Key(KeyError::NoSuchBranch))
+    );
     assert_eq!(registry.len(), 1);
-    for error in [Error::Key(KeyError::Empty), Error::Value(ValueError::BadItem), Error::BranchFull, Error::NotAllowed] {
+    for error in [
+        Error::Key(KeyError::Empty),
+        Error::Value(ValueError::BadItem),
+        Error::BranchFull,
+        Error::NotAllowed,
+    ] {
         assert!(!error.to_string().is_empty());
     }
 }
@@ -554,14 +869,38 @@ fn values_are_set_replaced_and_removed() {
 fn a_branch_takes_no_more_than_its_share() {
     let mut registry = Registry::new();
     for index in 0..MAX_BRANCH_VALUES {
-        assert_eq!(registry.set(&format!("apps/greedy/v{index}"), Value::Number(1)).unwrap().0, Change::Added);
+        assert_eq!(
+            registry
+                .set(&format!("apps/greedy/v{index}"), Value::Number(1))
+                .unwrap()
+                .0,
+            Change::Added
+        );
     }
-    assert_eq!(registry.set("apps/greedy/one more", Value::Number(1)), Err(Error::BranchFull));
+    assert_eq!(
+        registry.set("apps/greedy/one more", Value::Number(1)),
+        Err(Error::BranchFull)
+    );
     // Values that are there can still be changed, and other branches filled.
-    assert_eq!(registry.set("apps/greedy/v0", Value::Number(2)).unwrap().0, Change::Replaced);
-    assert_eq!(registry.set("apps/modest/v", Value::Number(1)).unwrap().0, Change::Added);
-    assert_eq!(registry.remove("apps/greedy/v1"), Ok(Some("apps/greedy".to_string())));
-    assert_eq!(registry.set("apps/greedy/one more", Value::Number(1)).unwrap().0, Change::Added);
+    assert_eq!(
+        registry.set("apps/greedy/v0", Value::Number(2)).unwrap().0,
+        Change::Replaced
+    );
+    assert_eq!(
+        registry.set("apps/modest/v", Value::Number(1)).unwrap().0,
+        Change::Added
+    );
+    assert_eq!(
+        registry.remove("apps/greedy/v1"),
+        Ok(Some("apps/greedy".to_string()))
+    );
+    assert_eq!(
+        registry
+            .set("apps/greedy/one more", Value::Number(1))
+            .unwrap()
+            .0,
+        Change::Added
+    );
 }
 
 #[test]
@@ -579,18 +918,32 @@ fn listing_goes_by_whole_names_in_the_order_of_the_keys() {
         registry.set(key, Value::YesNo(true)).unwrap();
     }
     let keys = |prefix: &str| -> Vec<String> {
-        registry.list(prefix).unwrap().into_iter().map(|entry| entry.key.clone()).collect()
+        registry
+            .list(prefix)
+            .unwrap()
+            .into_iter()
+            .map(|entry| entry.key.clone())
+            .collect()
     };
     assert_eq!(keys("").len(), 7);
     assert_eq!(keys("/").len(), 7);
-    assert_eq!(keys("system/desktop"), ["system/desktop/colour", "system/desktop/icons"]);
-    assert_eq!(keys("System/Desktop/"), ["system/desktop/colour", "system/desktop/icons"]);
+    assert_eq!(
+        keys("system/desktop"),
+        ["system/desktop/colour", "system/desktop/icons"]
+    );
+    assert_eq!(
+        keys("System/Desktop/"),
+        ["system/desktop/colour", "system/desktop/icons"]
+    );
     assert_eq!(keys("system/desktop/colour"), ["system/desktop/colour"]);
     assert_eq!(keys("system/desk"), [] as [&str; 0]);
     assert_eq!(keys("apps"), ["apps/clock/format", "apps/clock2/format"]);
     assert_eq!(keys("apps/clock"), ["apps/clock/format"]);
     assert_eq!(keys("nowhere"), [] as [&str; 0]);
-    assert_eq!(registry.list("a=b").err(), Some(KeyError::BadCharacter('=')));
+    assert_eq!(
+        registry.list("a=b").err(),
+        Some(KeyError::BadCharacter('='))
+    );
     let all = keys("");
     let mut sorted = all.clone();
     sorted.sort_by_key(|key| key.to_ascii_lowercase());
@@ -638,7 +991,9 @@ fn changes_are_counted_for_those_who_wait() {
     // More changes than are remembered: the answer is yes for everybody.
     let before = registry.generation();
     for index in 0..200 {
-        registry.set("apps/busy/counter", Value::Number(index)).unwrap();
+        registry
+            .set("apps/busy/counter", Value::Number(index))
+            .unwrap();
     }
     assert!(registry.changed_since("system", before));
     assert!(registry.changed_since("apps/busy", before));
@@ -649,7 +1004,12 @@ fn changes_are_counted_for_those_who_wait() {
 
 #[test]
 fn a_program_changes_only_its_own_branch() {
-    for key in ["system/desktop/colour", "types/txt/open with", "apps/clock/format", "apps/other/x"] {
+    for key in [
+        "system/desktop/colour",
+        "types/txt/open with",
+        "apps/clock/format",
+        "apps/other/x",
+    ] {
         assert!(may_write(key, Who::System), "{key}");
     }
     assert!(may_write("apps/clock/format", Who::Program("clock")));
@@ -669,7 +1029,10 @@ fn a_program_changes_only_its_own_branch() {
     }
     // A program without a name that a branch could have changes nothing.
     for program in ["", " ", "a/b", "..", "system", "caf\u{e9}"] {
-        assert!(!may_write("apps/a/b", Who::Program(program)) || program == "a", "{program:?}");
+        assert!(
+            !may_write("apps/a/b", Who::Program(program)) || program == "a",
+            "{program:?}"
+        );
         assert!(!may_write("system/x", Who::Program(program)), "{program:?}");
     }
     assert!(!may_write("apps/system/x", Who::Program("clock")));
@@ -684,7 +1047,9 @@ fn a_program_changes_only_its_own_branch() {
 fn a_text_says_whether_it_was_written_to_its_end() {
     let mut registry = Registry::new();
     registry.set("system/desktop/colour", text("Sage")).unwrap();
-    registry.set("system/taskbar/date", Value::YesNo(false)).unwrap();
+    registry
+        .set("system/taskbar/date", Value::YesNo(false))
+        .unwrap();
     let whole = text_of_branch(&registry, "system");
     assert!(whole.ends_with(&format!("{END_MARK}\n")));
     assert!(is_complete(&whole));
@@ -698,7 +1063,9 @@ fn a_text_says_whether_it_was_written_to_its_end() {
     assert!(is_complete(&whole[..mark_ends]));
     assert!(!is_complete(""));
     assert!(!is_complete("desktop/colour = Sage\n"));
-    assert!(!is_complete(&format!("{END_MARK}\ndesktop/colour = Sage\n")));
+    assert!(!is_complete(&format!(
+        "{END_MARK}\ndesktop/colour = Sage\n"
+    )));
     // An empty branch has a whole text too.
     assert!(is_complete(&text_of_branch(&Registry::new(), "types")));
 }
@@ -722,22 +1089,39 @@ fn a_value_is_found_in_a_text_that_comes_in_pieces() {
                 display/screen size = 800x600\n\
                 # End of the branch.\n";
     let bytes = text.as_bytes();
-    for key in ["display/screen size", "desktop/colour", "taskbar/date", "Display / Screen Size", "missing", "display"] {
+    for key in [
+        "display/screen size",
+        "desktop/colour",
+        "taskbar/date",
+        "Display / Screen Size",
+        "missing",
+        "display",
+    ] {
         let whole = find_in_text(text, key).map(String::from);
         assert_eq!(search(&[bytes], key), whole, "{key}");
         // Cut into two pieces at every byte, and into single bytes.
         for cut in 0..=bytes.len() {
-            assert_eq!(search(&[&bytes[..cut], &bytes[cut..]], key), whole, "{key}, cut at {cut}");
+            assert_eq!(
+                search(&[&bytes[..cut], &bytes[cut..]], key),
+                whole,
+                "{key}, cut at {cut}"
+            );
         }
         let single: Vec<&[u8]> = bytes.chunks(1).collect();
         assert_eq!(search(&single, key), whole, "{key}, byte by byte");
         let sevens: Vec<&[u8]> = bytes.chunks(7).collect();
         assert_eq!(search(&sevens, key), whole, "{key}, seven bytes at a time");
     }
-    assert_eq!(search(&[bytes], "display/screen size").as_deref(), Some("800x600"));
+    assert_eq!(
+        search(&[bytes], "display/screen size").as_deref(),
+        Some("800x600")
+    );
     assert_eq!(search(&[], "display/screen size"), None);
     // The last line needs no line end.
-    assert_eq!(search(&[b"screen size = 640x480"], "screen size").as_deref(), Some("640x480"));
+    assert_eq!(
+        search(&[b"screen size = 640x480"], "screen size").as_deref(),
+        Some("640x480")
+    );
 }
 
 #[test]
@@ -746,7 +1130,10 @@ fn a_search_is_not_thrown_by_what_is_no_text() {
     let mut text = format!("display/screen size = {}\n", "9".repeat(1000)).into_bytes();
     assert_eq!(search(&[&text], "display/screen size"), None);
     text.extend_from_slice(b"display/screen size = 800x600\n");
-    assert_eq!(search(&[&text], "display/screen size").as_deref(), Some("800x600"));
+    assert_eq!(
+        search(&[&text], "display/screen size").as_deref(),
+        Some("800x600")
+    );
     // A value that is longer than anything that is looked for comes cut off.
     let long = format!("display/screen size = {}\n", "x".repeat(200));
     let found = search(&[long.as_bytes()], "display/screen size").unwrap();
@@ -758,10 +1145,16 @@ fn a_search_is_not_thrown_by_what_is_no_text() {
     let mut noise: Vec<u8> = (0..=255u8).cycle().take(3000).collect();
     assert_eq!(search(&[&noise], "display/screen size"), None);
     noise.extend_from_slice(b"\ndisplay/screen size = automatic\n\xff\xfe = \xff\n");
-    assert_eq!(search(&[&noise], "display/screen size").as_deref(), Some("automatic"));
+    assert_eq!(
+        search(&[&noise], "display/screen size").as_deref(),
+        Some("automatic")
+    );
     // The old file of 0.3 is found by its own name.
     let old = b"# The settings of DuffOS.\nscreen size = 1920x1080\ngroup windows = yes\n";
-    assert_eq!(search(&[old], old_settings::SCREEN_SIZE).as_deref(), Some("1920x1080"));
+    assert_eq!(
+        search(&[old], old_settings::SCREEN_SIZE).as_deref(),
+        Some("1920x1080")
+    );
 }
 
 // --- The settings file of DuffOS 0.3 -------------------------------------------

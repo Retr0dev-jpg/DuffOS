@@ -285,7 +285,7 @@ pub fn end_program(program: u32) -> Result<(), Error> {
 }
 
 /// Brings the window with this number to the front. For programs of the
-/// system.
+/// system; every program may bring its own ([`crate::gui::window::Window::raise`]).
 pub fn raise_window(window: u32) -> Result<(), Error> {
     sys::ask_plain(call::WINDOW_RAISE, [window as u64, 0, 0, 0, 0, 0]).map(|_| ())
 }

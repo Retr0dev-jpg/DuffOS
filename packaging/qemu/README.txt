@@ -39,10 +39,13 @@ settings file (the second "pflash" drive) next to the disk image:
       -drive if=pflash,format=raw,unit=1,file=ovmf-vars.fd
       -drive id=disk0,if=none,format=raw,file=duffos.img
       -device ide-hd,drive=disk0,bus=ide.0
-      -net none -serial file:serial.log
+      -netdev user,id=net0 -device e1000e,netdev=net0,romfile=
+      -serial file:serial.log
 
 The disk is on the SATA controller of this machine, and keyboard and mouse
-are the PS/2 devices QEMU gives it. DuffOS also has drivers for a disk, a
+are the PS/2 devices QEMU gives it. The network adapter is an Intel 82574L
+("e1000e") on QEMU's own network; "romfile=" keeps the firmware from
+looking for a system to start on the network. DuffOS also has drivers for a disk, a
 keyboard and a mouse on a USB controller (xHCI); the README of the
 repository shows the options for such a machine. Other kinds of disk
 controllers (IDE, NVMe, SCSI) are not supported.
@@ -60,8 +63,9 @@ and the texts in its folder "docs", say the rest. In the command prompt,
 duffos.img.
 
 To install a program, double-click its package in the file explorer. The
-folder "samples" on the disk holds one to try: clock-1.0.0.duff, a small
-clock, and clock-1.1.0.duff, a newer version to install over it. The
+folder "samples" on the disk holds one to try: clock-2.0.0.duff, a clock
+with alarms, a timer and a stopwatch, and clock-2.1.0.duff, a newer
+version to install over it. The
 program is then in the Menu and has an icon on the desktop; the page
 "Apps" of Settings takes it off again.
 
@@ -69,6 +73,22 @@ The icons of the desktop are the files of the folder Desktop in Home.
 They are chosen, dragged to other places, named, copied and deleted like
 files, and a file saved in that folder is an icon. What is deleted, there
 or in the file explorer, goes to the Recycle Bin and can be brought back.
+
+The network
+-----------
+
+QEMU's own network gives the machine the address 10.0.2.15 and lets it
+reach what this computer reaches; nothing reaches the machine from
+outside. The boot log says which address it got, the sign beside the
+clock of the taskbar shows the state, and the page "Network" of Settings
+shows and sets the rest. In the command prompt: ipconfig, ping, nslookup,
+arp, netstat, and curl for a page that is served over plain HTTP (DuffOS
+has no HTTPS). QEMU's network answers a ping only from its own gateway,
+10.0.2.2, unless this computer lets programs send pings.
+
+DuffOS knows the Intel adapters QEMU calls e1000, e1000e and
+e1000-82545em. With another one, or with "-net none" in place of the two
+options, it starts without a network and says so.
 
 The boot log is also sent to the first serial port. The scripts collect it
 in serial.log, next to these files.

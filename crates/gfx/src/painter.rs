@@ -7,10 +7,10 @@
 //! position on the screen.
 
 use crate::canvas::{Canvas, Corners, Rect};
+use crate::color::Color;
 use crate::font::{CELL_H, Weight};
 use crate::icons::{self, Icon};
 use crate::theme;
-use crate::color::Color;
 
 pub struct Painter<'c, 'a> {
     canvas: &'c mut Canvas<'a>,
@@ -23,7 +23,11 @@ pub struct Painter<'c, 'a> {
 impl<'c, 'a> Painter<'c, 'a> {
     /// A painter that uses the coordinates of the canvas itself.
     pub fn new(canvas: &'c mut Canvas<'a>) -> Self {
-        Self { canvas, ox: 0, oy: 0 }
+        Self {
+            canvas,
+            ox: 0,
+            oy: 0,
+        }
     }
 
     /// A painter for a canvas whose top-left corner is the point `(ox, oy)`
@@ -53,7 +57,8 @@ impl<'c, 'a> Painter<'c, 'a> {
 
     /// A filled rectangle with rounded corners.
     pub fn round(&mut self, rect: Rect, radius: i32, color: Color) {
-        self.canvas.fill_round_rect(self.local(rect), radius, color.to_native());
+        self.canvas
+            .fill_round_rect(self.local(rect), radius, color.to_native());
     }
 
     /// A filled rectangle of which only some corners are rounded.
@@ -64,7 +69,8 @@ impl<'c, 'a> Painter<'c, 'a> {
 
     /// A line one pixel wide just inside a rectangle with rounded corners.
     pub fn stroke(&mut self, rect: Rect, radius: i32, color: Color) {
-        self.canvas.stroke_round_rect(self.local(rect), radius, color.to_native());
+        self.canvas
+            .stroke_round_rect(self.local(rect), radius, color.to_native());
     }
 
     /// A filled rectangle with rounded corners and a line around it.
@@ -75,7 +81,8 @@ impl<'c, 'a> Painter<'c, 'a> {
 
     /// Lays a colour over a rectangle with the given opacity.
     pub fn tint(&mut self, rect: Rect, color: Color, alpha: u8) {
-        self.canvas.blend_rect(self.local(rect), color.to_native(), alpha);
+        self.canvas
+            .blend_rect(self.local(rect), color.to_native(), alpha);
     }
 
     /// The soft shadow that something of the shape of `rect`, with corners
@@ -95,28 +102,50 @@ impl<'c, 'a> Painter<'c, 'a> {
 
     /// Text in the regular weight. Returns the x coordinate after it.
     pub fn text(&mut self, x: i32, y: i32, text: &str, color: Color) -> i32 {
-        self.canvas
-            .draw_text_over(x - self.ox, y - self.oy, text, color.to_native(), Weight::Regular)
-            + self.ox
+        self.canvas.draw_text_over(
+            x - self.ox,
+            y - self.oy,
+            text,
+            color.to_native(),
+            Weight::Regular,
+        ) + self.ox
     }
 
     /// Text in the bold weight. Returns the x coordinate after it.
     pub fn bold(&mut self, x: i32, y: i32, text: &str, color: Color) -> i32 {
-        self.canvas
-            .draw_text_over(x - self.ox, y - self.oy, text, color.to_native(), Weight::Bold)
-            + self.ox
+        self.canvas.draw_text_over(
+            x - self.ox,
+            y - self.oy,
+            text,
+            color.to_native(),
+            Weight::Bold,
+        ) + self.ox
     }
 
     /// Text cut to `max_width` pixels; three dots stand for what is left out.
-    pub fn text_fitted(&mut self, x: i32, y: i32, text: &str, max_width: i32, color: Color, weight: Weight) -> i32 {
-        self.canvas
-            .draw_text_fitted(x - self.ox, y - self.oy, text, max_width, color.to_native(), weight)
-            + self.ox
+    pub fn text_fitted(
+        &mut self,
+        x: i32,
+        y: i32,
+        text: &str,
+        max_width: i32,
+        color: Color,
+        weight: Weight,
+    ) -> i32 {
+        self.canvas.draw_text_fitted(
+            x - self.ox,
+            y - self.oy,
+            text,
+            max_width,
+            color.to_native(),
+            weight,
+        ) + self.ox
     }
 
     /// A picture, given as rows of `width` native pixels.
     pub fn image(&mut self, x: i32, y: i32, pixels: &[u32], width: usize) {
-        self.canvas.draw_image(x - self.ox, y - self.oy, pixels, width);
+        self.canvas
+            .draw_image(x - self.ox, y - self.oy, pixels, width);
     }
 
     pub fn icon(&mut self, icon: Icon, size: usize, x: i32, y: i32, tint: Color) {
@@ -125,14 +154,36 @@ impl<'c, 'a> Painter<'c, 'a> {
 
     /// An icon that shows only as much as `opacity` says, 255 for all of
     /// it, with what is below showing through.
-    pub fn icon_faint(&mut self, icon: Icon, size: usize, x: i32, y: i32, tint: Color, opacity: u8) {
-        icons::draw_faint(self.canvas, icon, size, x - self.ox, y - self.oy, tint, opacity);
+    pub fn icon_faint(
+        &mut self,
+        icon: Icon,
+        size: usize,
+        x: i32,
+        y: i32,
+        tint: Color,
+        opacity: u8,
+    ) {
+        icons::draw_faint(
+            self.canvas,
+            icon,
+            size,
+            x - self.ox,
+            y - self.oy,
+            tint,
+            opacity,
+        );
     }
 
     /// An icon in the middle of `rect`.
     pub fn icon_centred(&mut self, icon: Icon, size: usize, rect: Rect, tint: Color) {
         let side = size as i32;
-        self.icon(icon, size, rect.x + (rect.w - side) / 2, rect.y + (rect.h - side) / 2, tint);
+        self.icon(
+            icon,
+            size,
+            rect.x + (rect.w - side) / 2,
+            rect.y + (rect.h - side) / 2,
+            tint,
+        );
     }
 }
 

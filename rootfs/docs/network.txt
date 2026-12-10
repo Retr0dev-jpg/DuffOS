@@ -1,0 +1,110 @@
+The network
+===========
+
+DuffOS reaches a network over a cable. It uses one network adapter, of
+the Intel e1000 family, which is the adapter QEMU and VMware give a
+machine. A computer with another adapter, or with none, works as before,
+without a network: the log says so in one line, and so does everything
+below.
+
+What happens by itself
+
+  at the start              the adapter is started, a DHCP server is
+                            asked for an address, and a time server for
+                            the time. The log has a line for each, and
+                            "dmesg" shows them again
+  the address               comes with a mask, a gateway and the name
+                            servers, for a time (the lease). It is
+                            renewed when half of that time has passed
+  the cable is pulled       the address is given up and connections end;
+                            with the cable back, the server is asked
+                            anew
+  the time                  the clock of the taskbar and the dates of
+                            files follow the time server. The zone is
+                            told by the clock of the computer, which is
+                            taken to show the time of the place
+
+Where it shows
+
+  the taskbar               the sign beside the clock: connected, the
+                            cable out, no address, no adapter. The
+                            pointer resting on it says which, with the
+                            address; a click opens Settings on the page
+                            "Network"
+  Settings, page Network    how the network stands, "Renew", the address
+                            by hand, the name of the computer, the time
+  Task Manager              the box at the top: how the network stands,
+                            how much was sent and received
+  Command Prompt            ipconfig, ping, nslookup, arp, netstat and
+                            curl (see shell.txt)
+  the log                   every change: "dmesg"
+
+An address by hand
+
+  In Settings, on the page "Network", turn "Address from a DHCP server"
+  off. Four fields open, filled with what the computer has now:
+
+  Address                   four numbers with points: 192.168.1.50
+  Mask                      255.255.255.0 unless the network says
+                            otherwise
+  Gateway                   the machine that leads out of the network;
+                            empty if there is none
+  DNS                       the machine that knows names; empty if there
+                            is none, and then only addresses work
+
+  "Apply", or Enter in a field, puts them to use at once. What cannot be
+  used is said below the fields, and nothing changes then. The switch
+  on again asks a DHCP server.
+
+The same in the registry (see shell.txt), below "system/network/":
+
+  address                   "automatic", or the address
+  mask, gateway, dns        for an address by hand; "none" for no
+                            gateway or no name server
+  computer name             what the DHCP server is told: letters,
+                            digits and "-"
+  time from the network     yes or no
+  time server               a name or an address; "automatic" asks the
+                            one the DHCP server names, and else
+                            pool.ntp.org
+  time zone                 "automatic", or what the clock is ahead of
+                            UTC, such as +01:00
+
+  reg set system/network/time zone = +01:00
+  reg set system/network/address = automatic
+
+When something does not work
+
+  ipconfig                  says how the network stands. "no cable": the
+                            cable, or the setting of the virtual machine
+                            that stands for it. "no address yet": no
+                            DHCP server has answered; "ipconfig /renew"
+                            asks now, and the log warns after ten
+                            seconds without an answer
+  ping <the gateway>        the gateway is in the list of "ipconfig".
+                            If it answers, the cable and the address
+                            are in order
+  nslookup <a name>         asks the name servers. If addresses work
+                            and names do not, the name server is what
+                            is missing
+  curl says "https"         DuffOS reads plain HTTP only. Many servers
+                            answer that with a pointer to an address
+                            that begins with "https://"; curl says where
+                            it points and does not go there
+
+Programs
+
+  A program reaches the network through the system: it can ask for the
+  address of a name, connect to a port of a machine, wait for a machine
+  to connect to it, and send and receive datagrams. What it has open is
+  closed when it ends. /samples/knock.app is such a program:
+
+  /samples/knock.app tcp <machine> <port> <words>
+  /samples/knock.app listen <port>
+
+  Started without words it lists what it can do.
+
+What there is not
+
+  No Wi-Fi and no other adapter; no IPv6; no HTTPS; no browser; no shared
+  folders; nothing that fetches or installs programs from the network.

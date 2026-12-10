@@ -3549,12 +3549,599 @@ whose version had changed.
   The release workflow (run 48450690422) checks that the tag names the
   version, runs the whole CI once more for the tag, with the programs at
   the commit the file names, and publishes the ISO, the two archives and
-  their checksums. It had begun when this was written; the page of the
-  releases says how it ended.
+  their checksums. It passed at the first attempt, on 10 December 2026:
+  the Linux job in 8 minutes, the Windows job with all 126 scenarios in
+  51 minutes, then "Publish". The release "DuffOS 0.5.0" holds
+  `DuffOS-0.5.0.iso` (50380800 bytes), `DuffOS-0.5.0-vmware.zip`
+  (1978851), `DuffOS-0.5.0-qemu.zip` (1980515) and `SHA256SUMS.txt`.
 * **The programs**: their release workflow is moved on to build against
-  `v0.5.0`, and `peek-0.5.0` is tagged there after this note. Tried
+  `v0.5.0`, and `peek-0.5.0` was tagged there: the run for that tag
+  (48450999769) built the package against `v0.5.0` and published
+  `peek-0.5.0.duff` (61399 bytes) with its `.sha256`. Tried
   before the tag, by a start by hand against the system's `main` (run
   48441496227 there): the package was built, and nothing published.
 * **Not done**: the pictures of the README that the small changes made
   old (`docs/installer.png` shows the panel, the ones of dragging the
   frames); nothing since milestone 5 has run in VMware.
+
+# Phase 6 progress: the network over Ethernet
+
+The plan is `PLAN-PHASE-6.md`. The user approved what the phase holds on
+10 December 2026, before the plan was written out: "Accetti il piano,
+puoi usare smtcp come richiesto, tutto il resto è approvato" (the crate
+is `smoltcp`). On where the network must show: "aggiungi i comandi di
+network al terminale, nella barra, settings, explorer (se c'è n'è
+bisogno), sopratutto nei log, come scritto da regola principale". On the
+tests: "i test devono essere eseguiti SOLO quando ha finito di scrivere
+tutto il codice". This section is the working log. Nothing of it is
+committed.
+
+## Where the work stands (phase 6)
+
+| Milestone of the plan | State |
+|---|---|
+| 1. The adapter and an address | done |
+| 2. Names and the time | done |
+| 3. The network for programs | done |
+| 4. The Command Prompt | done |
+| 5. The taskbar, Settings, the Task Manager | done |
+| 6. The runner, the machines, the release files | done; the CI has not run it yet |
+| 7. The documents, the version, and the tests | done: 0.6.0 in both folders; what ran is in "Final checks (phase 6)" |
+
+Nothing of phase 6 is committed, in either folder.
+
+All of the code was written before anything but the compiler ran, as the
+user asked: no test, no lint, no scenario and no start of the system
+until the kernel, the SDK, the programs, the runner and the sixteen new
+scenarios were there.
+
+## What was built (phase 6)
+
+* **The adapter** (`crates/kcore/src/e1000.rs`, `kernel/src/drivers/e1000.rs`):
+  the three models by their numbers on the PCI bus (8086:100e, 100f,
+  10d3), the reset, the address from the registers or the EEPROM, two
+  rings of 64 descriptors with buffers of 2048 bytes, the link from the
+  status register. No interrupt: the timer reads one byte of the receive
+  ring a hundred times a second.
+* **The stack** (`kernel/src/net/`): `smoltcp` 0.14.0 behind one lock,
+  run by the task `network`, which exists only on a machine with an
+  adapter DuffOS knows. `adapter.rs` is the trait a driver gives the
+  stack, `port.rs` the device `smoltcp` sees with the list of neighbours
+  and the echoes, `address.rs` DHCP and the address by hand, `names.rs`
+  the lookups, `clock.rs` SNTP and the corrected clock, `sockets.rs` the
+  sockets of the programs.
+* **What needs no hardware** (`crates/net`, a twelfth crate,
+  `duffos-net`): addresses, masks, an address by hand checked; dates and
+  zones; the SNTP packet; HTTP as far as `curl` goes; the state of the
+  network as it crosses the border to the programs, and the words for
+  it. `crates/registry/src/network.rs` reads the eight keys below
+  `system/network/`.
+* **Fifteen system calls** (57 before, 72 now): the state, renew and
+  release, a name, an echo request, the neighbours, the sockets of all
+  programs, eight calls for sockets, and `WINDOW_ASKED` (below). The SDK
+  has them as `duffos_sdk::net`.
+* **The Command Prompt** (`crates/shell/src/net.rs`): `ipconfig`, `ping`,
+  `nslookup`, `arp`, `netstat`, `curl`.
+* **The desktop**: the sign beside the clock with four pictures
+  (`network`, `network-no-cable`, `network-waiting`, `network-none`), its
+  panel, the click that opens Settings on the page "Network"; the clock
+  from the network.
+* **Settings**: the page "Network" (`DuffOS Apps/settings/src/network.rs`).
+  **Task Manager**: a fourth box. **A sample**, `knock` (`/samples/knock.app`).
+* **The runner**: `xtask/src/lab.rs`, the other end of the cable, with
+  its options and steps in `script.rs`; `qemu.rs` and `vmware.rs` give a
+  machine an adapter; the two scripts of the QEMU package and the three
+  texts of the release files follow.
+* **Sixteen scenarios**, `p6-net-*`, and thirty-three of the 126 older
+  ones changed (below); 142 in all.
+
+## Decisions that depart from the plan (phase 6)
+
+Each of these departs from, or fills in, what `PLAN-PHASE-6.md` said
+before the work. The plan was changed to say what was built, with the
+places marked "(as built)".
+
+* **The features of `smoltcp`.** Without `proto-ipv4-fragmentation` and
+  `socket-raw`. A datagram of a program is bounded to what one frame
+  carries (1472 bytes), which is said in the SDK and the README; the
+  packet that gives an address back is built with `smoltcp`'s DHCP types
+  and sent through a UDP socket. With `dns-max-result-count-4` and
+  `dns-max-server-count-2`, the two sizes the plan left open.
+  `Cargo.lock` names the crates of `smoltcp`'s optional features
+  (`defmt`, `defmt-macros`, `defmt-parser`, `thiserror`,
+  `thiserror-impl`); none of them is built.
+* **The stack is started before the cable is looked at**, so "Started
+  network" stands before "Network link is up" in the log, the other way
+  round from the plan's example.
+* **The words of some lines of the log** were settled while they were
+  written: the lost lease says "(it ran out, or <server> took it back;
+  n connections ended)", because the kernel cannot tell the two apart;
+  the address by hand names its mask; a server that is silent at the
+  start gets a line of INFO when the start stops waiting, before the
+  WARN after ten seconds; a socket the kernel had to close gets a line
+  of INFO with the program's name.
+* **DHCP asks every five seconds**, renews with the server's own times,
+  and a renewal by hand that nobody answers costs the address after
+  twelve seconds (`ipconfig /renew` waits fifteen).
+* **The settings are read 150 ms after the last change.** An address by
+  hand is four values, written one after another by Settings or by four
+  `reg set`; acting on each alone would put half an address to use.
+* **A listening socket becomes the connection**, as `smoltcp`'s does:
+  to take the next machine, a program listens again with a new socket.
+  There is no queue of waiting connections.
+* **`netstat` lists the sockets of programs only**, not those of the
+  kernel itself (DHCP, names, the clock): they are not a program's, and
+  the list is what the kernel keeps for closing them.
+* **A call more than the plan had, `WINDOW_ASKED` (91), and an event of
+  a window, `Again`.** The click on the sign opens Settings on a page. A
+  program with one window that is started again was brought to the front
+  and what it was to open was dropped; now its window gets `Again` and
+  the call hands over the text. Settings uses it for the page; nothing
+  else does yet.
+* **The time zone**: what lies between the clock of the computer and the
+  time of the server, to the quarter of an hour, taken when the server
+  answers. The plan said "from the clock of the machine" without the
+  rounding. A clock of the computer that is wrong by more than seven
+  minutes therefore shifts the zone; the README says so under "Known
+  limitations".
+* **The Task Manager has four boxes** in the row that had three; the
+  three are narrower.
+* **The line of the taskbar in the boot log names the sign** ("sign of
+  the network, clock"), since the main rule of the project is that the
+  log says what was started. Five older scenarios wait for that line.
+* **The desktop says what its clock shows** to the tests, when the
+  minute jumps and at its start if the time is from the network: a
+  screenshot cannot be compared for a time.
+* **The lab** (`xtask/src/lab.rs`) is one machine, 10.77.0.1, for all
+  its services; `silent` is the same lab, mute, and not a second kind of
+  cable. More orders than the plan listed: `option lab` (an order before
+  the machine starts), `lab chunks`, `lab time off` and `on`, and the
+  steps `reject-lab` and `host-bytes`. Its time server says the time of
+  the build machine unless a scenario sets another.
+* **Every adapter gets `romfile=`**: QEMU then looks for no boot ROM
+  file, which a QEMU that was installed without them would miss.
+* **A sixteenth scenario**, `p6-net-no-adapter`: the sign, the page and
+  the box on a machine without an adapter. The plan had them as parts of
+  three scenarios that all need a machine with an adapter.
+* **`knock sockets`**, a way of the sample to open sockets until the
+  system refuses one, so that the limit of eight is shown by a program.
+* **Formatting**: the plan's last step said "`cargo fmt` as the CI
+  checks it". The CI does not check it, and the code of the project is
+  not in `rustfmt`'s form (`cargo fmt --check` differs in nearly every
+  older file); the new code is written like the old, in lines of 120
+  columns at most. Nothing was reformatted.
+
+## Older scenarios that were changed (phase 6)
+
+Thirty-three of 126, each for one of nine reasons. The first five were
+known while the code was written; the last four are what the first run
+of all scenarios found, or what was counted just before it:
+
+* the line of the taskbar in the boot log: `p2-desktop` (which also
+  counts the pictures: 96), `p3-taskbar-groups`, `p4-registry-damaged`,
+  `p4-registry-takeover`, `p5-empty-start`;
+* the page "Network" stands before "Apps" and "About" in Settings:
+  `p3-settings` (two places clicked 34 pixels lower), `p4-install`,
+  `p5-shortcut-install`, `p5-shortcut-make` (one key more);
+* the version: `p3-settings` ("About: DuffOS 0.6.0"), `p4-program-files`
+  ("Task Manager 0.6.0");
+* `/docs` has a sixth text, `network.txt`: `m7-bad-input`;
+* `readme.txt` is 1863 bytes long: `m4-shell`, `m5-screen-832x624`,
+  `m7-bad-input`;
+* the free space of the volume in the line of the mount, 81.6 MiB on the
+  disk image and 36.3 MiB on the live system: `m7-disk-full`,
+  `m9-usb-disk`, `m9-usb2-disk`, `m9-usb-and-sata-disk`; `m8-iso-boot`,
+  `m8-iso-and-disk`, `m8-iso-on-disk`, `m8-iso-usb-stick`,
+  `m8-iso-memory-128m`, `m9-usb-live`;
+* the files the check of the volume counts, two more (`knock.app` and
+  `network.txt`): 36 files and 12 folders in `m7-disk-timeout` and
+  `m9-usb-disk-timeout`, 39 in `m7-disk-write-error` and
+  `m9-usb-disk-write-error`;
+* the size of Clock, which is built against the SDK and grew with it by
+  a kilobyte: the package needs 104 KB (`p4-install-refused`) and Clock
+  1.1.0 is 72 KB when installed (`p4-install`, `p5-shortcut-install`);
+* the memory, because the kernel is 356 KiB larger: `m7-memory-51m`
+  stands at 51.625 MiB instead of 51.25, `m7-memory-52m` at 52.1875 MiB
+  instead of 52, and `m7-memory-72m` is `m7-memory-73m` now, with one
+  megabyte more (the measurements are below). `m7-memory-64m` and
+  `m7-memory-80m` changed in their comments only, and passed as they
+  were.
+
+## Things found on the way (phase 6)
+
+Found by the first lints and tests, which ran when all the code was
+written (10 December 2026):
+
+* **Clippy, three rounds.** It stops at the first crate that fails, so
+  each round showed the next: a leap year written with `%` where the
+  toolchain wants `is_multiple_of` (`crates/net/src/time.rs`);
+  `chunks_exact` with a fixed size where it wants `as_chunks`
+  (`kernel/src/net/address.rs`; in `sdk/src/net.rs` the size is that of
+  a type parameter, which `as_chunks` cannot take, so the list is cut
+  with `chunks` and a record that is cut short is passed over); four
+  loops of the lab that are `while let`. Nothing of it changed what the
+  code does.
+* **A test of `duffos-gfx` that knew which numbers are no event.** It
+  used 16 as the first number that stands for nothing; 16 is the event
+  `Again` now. The test uses 17.
+* **The lab kept a connection for ten seconds after both sides had
+  closed it.** `smoltcp` holds a closed TCP socket in its state
+  "TimeWait" that long. The web server of the lab has four connections:
+  whoever asked for a fifth file within ten seconds, after the server
+  had closed first four times, was refused. Its own test found it (six
+  files in a row). The server now frees a connection that both sides
+  have closed. The same wait kept the lab's next `lab connect` back
+  when the guest did not close its side; a call is now hung up a second
+  after the lab has said what came of it.
+* **The lab saw nothing of a connection that came and went in two
+  frames.** It gave its stack every frame that had come in at once and
+  looked at the sockets afterwards; a connection that was made and
+  reset between two looks was back to "listening" by then, and the lab
+  said neither "connected" nor "was reset". Its own test found it. The
+  lab now gives the stack one frame at a time and looks after each.
+* **The free space of the volume** in the ten scenarios that read the
+  line of the mount: 81.6 MiB on the disk image (81.8 before) and 36.3
+  MiB on the live system (36.5), for the new sample, the larger
+  programs and the sixth text in `/docs`. Counted on the fresh images
+  with a script (`build/scratch/volume-space.py`, which reads the FAT
+  as the kernel does) before the scenarios ran, instead of from ten
+  failures.
+
+Found by the first run of all scenarios (142, 67 minutes; 126 passed):
+
+* **The kernel is 356 KiB larger, and three scenarios stood on the
+  edge of an amount of memory.** 1308 KiB when loaded with 0.5, 1664
+  KiB now (`.text` 943 KiB, `.rdata` 422 KiB, `.data` 277 KiB): the
+  stack, the driver, and their tables. Measured again on this firmware,
+  at 1280x800, one start for each amount:
+
+  | Memory | What happens with 0.6 |
+  |---|---|
+  | 51.25 MiB (52480 KiB) | the firmware does not load the kernel; its own shell comes up |
+  | 51.375 to 51.875 MiB | the heap cannot grow (`m7-memory-51m` stands at 51.625 MiB) |
+  | 52 MiB | the heap grows; the scheduler has no stack |
+  | 52.125, 52.25 MiB | the first task has no stack (`m7-memory-52m` stands at 52.1875 MiB) |
+  | 52.375 to 52.75 MiB | as with 53 MiB: no test program, no copy of the screen (`m7-memory-53m`, unchanged) |
+  | 72 MiB | the Desktop runs; the Command Prompt gives up for want of memory during `cat` |
+  | 73 MiB | the icons and one program at work; a second is refused (`m7-memory-73m`) |
+  | 74 MiB | the second program is started and gives up, instead of being refused |
+  | 76, 77, 80 MiB | the icons and two programs at work (`m7-memory-80m`, unchanged; 75 MiB was too little with 0.5 already) |
+
+  So the least for the icons and one program is 73 MiB, one more than
+  with 0.5; the least for two programs is 76 MiB, as before. The README
+  says so. The two scenarios of too little memory take their amount in
+  KiB (`option qemu -m ...K`), because the amounts at which each of the
+  two things happens are half a megabyte and a quarter apart; they will
+  have to move again when the kernel grows again, and each says in its
+  comment where it was measured to stand.
+* **QEMU's own network, closed, names neither a gateway nor a name
+  server.** The scenario `p6-net-user` runs it with `restrict=on`, so
+  that nothing leaves the build machine. The DHCP answer then carries
+  the address and the server and nothing else: "no gateway; no DNS
+  server" in the log, `none` twice in `ipconfig`, and the clock warns at
+  once that there is no name server to ask for `pool.ntp.org`. The
+  scenario was written for a gateway and a name server that is silent.
+  It says what happens now, and so do the documents; what the open
+  network gives was looked at by hand (below).
+* **Five of the new scenarios waited for the wrong thing**, and the
+  system was right in each:
+  - two lines that two tasks write (the words of a command and the sign
+    of the taskbar; a line of the log and the page of Settings) were
+    waited for in one order, and came in the other (`p6-net-taskbar`,
+    `p6-net-settings`, `p6-net-time`). The step that waits for a line
+    wherever it stands, `wait-log`, is used for the second of each pair;
+  - the lab was asked twice for one note (`p6-net-renew`): `wait-lab`
+    goes on from the note it found last, so the second wait wanted a
+    second lease that nobody had asked for;
+  - Settings that is opened on a page says so in the log, "Started
+    settings (window 3, opening network)", and the scenarios waited for
+    the line without it (`p6-net-no-adapter`, `p6-net-taskbar`).
+* **Four numbers in seven older scenarios** (the files the check of the
+  volume counts, the sizes of Clock) are in the list above.
+
+## Final checks (phase 6)
+
+All on 10 December 2026, on the development machine (Windows 11, QEMU
+11.1, VMware Workstation 26), after all of the code was written:
+
+| What | How it went |
+|---|---|
+| The lints as the CI runs them: Clippy seven times with `-D warnings` (the crates of the build machine with their tests, the kernel with and without its test features, the SDK for the programs' target with and without `gui`, the programs, their tool) | pass, after the three rounds under "Things found on the way" |
+| `cargo test` in `DuffOS` | 628 pass; 5 ignored, the examples in the documentation of the SDK, which are written to be read and not run (the one of `duffos_sdk::net` is new) |
+| `cargo test` in `DuffOS Apps` | 8 pass |
+| All scenarios, `cargo xtask test`, once | 142 in 67 minutes: 126 passed, 16 failed. The causes are under "Things found on the way"; none was in the code of the system |
+| The sixteen again, one by one, after the scenario files were put right | 15 passed; `p6-net-renew` stopped further on, at a place the first run had not reached (the same matter of order, after a `reg set`); put right and run again: passed |
+| The amounts of memory | measured again, one start each (the table under "Things found on the way") |
+| QEMU's own network, open, by hand (`build/scratch/open-network.txt`) | the address and name server from QEMU, the time from `pool.ntp.org`, `nslookup` and two pings with `example.com`, two pings to 10.0.2.2, `curl` with the page, into a file and with `https`; the shutdown |
+| VMware with NAT, by keyboard (`build/scratch/vmware-network.sh`, the machine of `cargo xtask vmware --features test-mirror,start-windows`) | the adapter at 03:00.0 with a MAC of VMware, 192.168.36.130 for 30 minutes, the time, four pings to the gateway, `arp`, `nslookup`, two pings and `curl` with `example.com`, `https` refused, `netstat`, release and renew with the sign of the taskbar following, the shutdown. Seen in `build/vmware/serial.log` and a screenshot |
+
+No code was changed after the run of all scenarios: what changed since
+are scenario files, documents and the pictures in `docs/`. So, by the
+rule of the brief, there was no second run of everything. The sixteen
+that changed ran again, and `m7-memory-64m` and `m7-memory-80m`, whose
+comments alone changed, had passed in the full run.
+
+Three pictures were added to `docs/` and the README:
+`network-commands.png` (`p6-net-commands`), `network-task-manager.png`
+(`p6-net-task-manager`), both screenshots of the scenarios, and
+`network-settings.png`, the page "Network" in its new order (below),
+alone on the desktop (`build/scratch/settings-network-shot.txt`).
+
+## Missing / open (phase 6)
+
+* **Nothing is committed**, in either folder; that is the user's to say.
+* **The CI has never run the network.** The Windows job runs every file
+  in `tests/scenarios`, so it will start QEMU with `-netdev socket` to a
+  port of the runner on 127.0.0.1, which nobody has tried on GitHub's
+  machines; the Linux job starts the QEMU package's `run.sh`, which now
+  has QEMU's own network, in Ubuntu's QEMU. Neither workflow was
+  changed. The Windows job had 126 scenarios in 51 to 65 minutes; with
+  142 (the run here took 67) it should stay well inside its 120.
+* **The pictures of the README from before 0.6** show a taskbar without
+  the sign of the network (`desktop.png`, `desktop-start.png`,
+  `taskbar-preview.png` and the others), and Settings without the page
+  "Network" (`settings.png`, `settings-apps.png`). On top of what the
+  notes of 0.5 already list as old.
+* **`ipconfig` says the lease as "1 d, 23 h 59 min left"**: the length
+  of the lease, then what is left of it. It reads like one length of
+  almost two days. The page of Settings says "23 h 59 min left of 1 d".
+  Seen on QEMU's open network; not changed, because a change of the
+  code would have needed the run of all scenarios again.
+* **Never run**: VMware's `e1000` (the 82545EM, which QEMU's
+  `e1000-82545em` is, and that ran); the cable pulled, the sign and the
+  page by the mouse, an address by hand and the Task Manager in VMware;
+  any adapter of metal; the rest of what TESTING.md lists in section 7
+  and the README in its table of what never ran.
+* **The scenarios about too little memory** stand on amounts that move
+  with the size of the kernel (`m7-memory-51m`, `-52m`): each comment
+  says where they were measured; the next growth of the kernel will move
+  them again.
+
+## After the final checks: the page "Network" in a clearer order
+
+On 10 December 2026 the user looked at the page and asked whether it
+could be made easier to understand, with the information in order. A
+drawing of a new order was shown to him; he approved it: "approvo questo
+nuovo stile per la pagina network, procedi senza effettuare i test
+completi, cambia solo quelli toccati e testali".
+
+* **What changed** (`DuffOS Apps/settings/src/network.rs`): three groups
+  under headings, from the top down. *Connection*: the state with the
+  speed of the cable ("connected (1000 Mb/s, full duplex)"), the adapter
+  by its name only (its place on the PCI bus stays in `ipconfig /all`),
+  the MAC address. *Address*: the switch; the address, mask, gateway and
+  name server in two columns, each in its own place (before, the mask
+  and the name server shared lines with others); the lease on two lines,
+  with the DHCP server it is from below it, and "Renew" beside it. With
+  the switch off the four values become the four fields in the same
+  places and "Renew" becomes "Apply": nothing else moves, and the empty
+  room the page had below the switch is gone. *This computer*: the name
+  with "Set", and the switch for the time. The window keeps its size.
+* **What the page says** stands where it was done: about the address in
+  the place of the lease, beside the button, in two lines if need be, so
+  that the long sentences are no longer cut (the one for an address that
+  is none was); about the name and the clock beside the heading "This
+  computer". The sentences there are short: "Letters, digits and -
+  between them." for a name that cannot be one (it was "A name is
+  letters, digits and -, 63 at most, with no - at either end."), "A name
+  has 63 letters at most." for one that is too long, "It is called ...
+  already.", and "Not changed: ..." if the registry refuses.
+* **Tab goes from the top down**: the switch, then "Renew" (or the four
+  fields and "Apply"), the name, "Set", the switch for the time. Before,
+  "Renew" came first.
+* **The state "no address yet"** while a DHCP server is asked says
+  "asking a DHCP server" instead of "a DHCP server is being asked",
+  which the line did not have room for.
+* **The line for the tests** (`settings| Network: ...`) has the words it
+  had, so the scenarios that wait for it are as they were.
+* **The SDK** names `MAX_COMPUTER_NAME` (63) for programs, so that the
+  page does not repeat the number.
+
+How it was tested, as the user asked, without the run of all scenarios:
+Clippy for the SDK (with and without `gui`) and for the programs, and
+`cargo test` in `DuffOS Apps` (8), all passing; the seven scenarios that
+open Settings, run one by one, all passing: `p6-net-settings` (changed:
+the order of Tab, the new sentence for the name, two more pictures,
+`p6-net-settings-renewed` and `p6-net-settings-name-refused`),
+`p6-net-no-adapter`, `p6-net-taskbar`, `p3-settings`, `p4-install`,
+`p5-shortcut-install`, `p5-shortcut-make` (unchanged). The free space of
+the disk image is still 81.6 MiB. Not run after this change: the other
+134 scenarios, and `cargo test` in `DuffOS`; the SDK gained one name
+that the kernel does not use. Not looked at: the page at the smallest
+size of the window (540x340), which it did not fit before either.
+
+## After the final checks: a Registry Editor
+
+On 10 December 2026 the user asked for a program that shows the registry,
+so that its values need not be read at the Command Prompt. A drawing of
+its window was shown to him, and he accepted it: "perfetto, design
+accettato". What he did not decide was chosen the simple way, and is
+written here.
+
+* **The program** (`DuffOS Apps/regedit`, `/System/Apps/regedit.app`, id
+  `regedit`, "Registry Editor", 720x480, 560x360 at the least, one window
+  at most). At the left the folders: the three branches and every folder
+  their keys name, each with the number of values in it. At the right the
+  values of the chosen folder (name, kind, value). Below them the chosen
+  value with its whole key and kind: a switch for yes or no, a field for
+  the others, "Cancel" and "Save", and a line that says who uses the
+  value, or what went wrong. At the top the way to the folder ("Registry
+  > system > network"), a field that looks for words in every key and
+  value (Ctrl+F; Escape empties it), "New value" and "Delete"; at the
+  bottom how many values show and the file they are kept in.
+* **It writes through the SDK** (`registry::write`, `remove`, `list`,
+  `Watch`), the calls `reg` uses: the registry checks every value as for
+  anyone, and a change to `system/...` or `types/...` is a line in the
+  log. The kind of a value stays what it was: a number that is no number
+  is refused before anything is written ("A number is digits only, such
+  as 24."), and so is a list without brackets.
+* **Defaults** (a decision of mine). On a new system nothing is stored, so
+  the window would have shown three empty branches. It shows the settings
+  of the system that nothing is stored for as well, in grey and marked
+  "(default)", with what the system uses then; "Save" stores one, and
+  "Delete" (which a default does not have) on a stored one gives the
+  default back. The values come from the registry crate, from two new
+  functions, `system::defaults()` and `network::defaults()`, each with a
+  test that reads them back as the settings that hold when nothing is
+  set. The mask, the gateway and the name server have none: they count
+  only for an address by hand. `reg` still shows only what is stored.
+* **Who may change what** (a decision of mine): the Registry Editor is a
+  program of the system, like Settings, so it may write every key. It asks
+  before it deletes; it does not ask before it saves, since a wrong value
+  of the system is passed over by the kernel with a line in the log, as
+  with `reg set`. No branch is shown as read-only.
+* **New value** asks for one line, `name = value`, read as `reg set` reads
+  it, and makes it in the chosen folder (`regedit/width = 24` in `apps`
+  makes `apps/regedit/width`). A line without "=", a name that cannot be
+  one, a key outside the three branches and a key that is there already
+  are refused with a sentence.
+* **What others change** shows within half a second: the window asks the
+  registry twice a second whether anything changed. What is being typed
+  in the field stays.
+* **In the Menu** below the Task Manager (a decision of mine), not on the
+  desktop: the icons of the desktop stay as they were. The Menu has one
+  more line, so its top is 28 pixels higher, and the log line of the
+  program manager and the one about the programs of the Menu name it.
+* **Its picture** is a new icon of the system, `registry`: a blue square
+  with three rows of a box and a line. The pictures of the programs of the
+  system are the kernel's own, by name (a test of the build tool holds
+  every program of the system to that), so it went into `crates/gfx`
+  after the last one; the numbers of the others do not change. The
+  desktop now draws 98 pictures instead of 96.
+* **A rule of the project**, set by the user while this was built: "le
+  icone all'interno dell'app non devono essere emoji, mettilo come regola
+  generale del progetto". No emoji stands in for an icon, in the system,
+  in its programs or in a drawing of a screen shown before it is built.
+  None was used anywhere (both folders were searched); the rule is
+  written in the README of each folder.
+* **The volume** has one more file (272 KiB), and `readme.txt`,
+  `docs/desktop.txt` (a section "Registry Editor") and `docs/shell.txt`
+  name the program.
+* **While words are looked for**, a row shows the name of the value and,
+  after it in grey, its folder: whole keys cut short at the same place
+  looked alike ("system/network/time..." three times), which the first
+  pictures showed.
+
+How it was tested, without the run of all scenarios: Clippy for the
+Registry Editor, for all programs, for the crates of DuffOS and for the
+kernel, all clean; `cargo test` for `duffos-registry` (52, two of them
+new), `duffos-gfx` (22) and `xtask` (44), all passing. The new scenario
+`p6-registry-editor` passes. The 41 older scenarios the change touches,
+run one after another, all pass: the Menu and its log lines
+(`p2-desktop`, `p3-settings`, `p3-screen-sizes`, `p3-task-manager`,
+`p4-install` and its three neighbours, `p4-menu-registry`,
+`p4-menu-registry-2`, `p4-file-kinds`, `p5-shortcut-install`,
+`p5-shortcut-make`, `p6-net-settings`), the files of the programs
+(`p4-program-files`), the count of files after a check of the disk (the
+four `-timeout` and `-write-error` ones of `m7` and `m9`), the free space
+(81.3 MiB on the disk, 36.0 MiB live; ten scenarios), the size of
+`readme.txt` (1931 bytes; `m4-shell`, `m5-screen-832x624`,
+`m7-bad-input`), and the scenarios of the least memory (every
+`m7-memory-*`), since the kernel has one more picture. Changed in them:
+what the Menu lists and where its items are (28 pixels higher), the
+pictures the desktop draws (98), the files in `/System/Apps` (9) and the
+count of files (37 and 40), the free space, and the size of the readme.
+Not run: the other scenarios, and `cargo test` of the other crates of
+DuffOS.
+
+## After the final checks: Clock with alarms, a timer and a stopwatch
+
+The user asked for Clock to be redone as the clock program of other
+systems ("timer, sveglie, cronometro e cronografo con tutte le loro
+funzionalità"), saw an interactive drawing of it first, and accepted it:
+"la nuova app Clock mi piace, applicala".
+
+* **Four pages**, listed at the left as in Settings, each with a picture
+  drawn from shapes (no emoji): **Clock** (large digits or a dial; the
+  switches "24 hours", "Seconds" in 2.1.0, "Dial"; H as before),
+  **Alarms** (up to six: time, name, days of the week, Snooze 5, 10 or 15
+  minutes, a switch on each row; a second alarm with the same time and
+  name is refused), **Timer** (up to 99 hours, + and - or 1, 3, 5, 10,
+  15, 30 minutes at a click, Pause, Resume, Reset, +1 min, on a ring of
+  sixty dots that empties) and **Stopwatch** (hundredths of a second, a
+  dial with a hand for the seconds and a small one for 30 minutes, laps
+  with their time and the total, the fastest green and the slowest red
+  once there are three). Ctrl+1 to Ctrl+4 change the page; a line at the
+  bottom says when the next alarm rings.
+* **No sound.** DuffOS has none, so an alarm or a timer that is over
+  rings by bringing the window to the front, also from where it was put
+  away, with a panel that blinks until it is answered ("Snooze N min" /
+  "Dismiss"; "Again" / "OK" for the timer). Alarms ring while Clock
+  runs: there is no service that would ring for a program that is
+  closed.
+* **A program may bring its own window to the front.** The system call
+  `WINDOW_RAISE` was for programs of the system only; now every program
+  may name its own window, and only that one (`kernel/src/user/tasks.rs`,
+  the notes in `crates/abi` and `sdk/src/system.rs`, and the new
+  `Window::raise` of the SDK). This is the only change to the system.
+* **Version 2.0.0 and 2.1.0.** The releases `clock-1.0.0` and
+  `clock-1.1.0` on GitHub hold the old Clock; a package of the same name
+  with another program in it would say something false. 2.1.0 is still
+  the same source with the feature `seconds`. Every scenario, text and
+  README that named the packages names the new ones; PROGRESS.md keeps
+  the old names where it tells what happened then. There is no release
+  of 2.x yet.
+* **Clock runs once at a time** (`single = yes`): two windows would ring
+  every alarm twice. Starting it again brings the open window forward.
+* **What it keeps**, in `apps/clock`: `hours` (12 or 24, as before),
+  `seconds` and `dial` (yes or no), and `alarms`, a list with one item
+  per alarm: `07:00 1111100 5 on Work` (time, the days from Monday, the
+  minutes of Snooze, on or off, the name). An item that cannot be read
+  is left out.
+* **The pictures of the README**: `docs/clock.png` is now the page Clock
+  (from `p6-clock`), no longer the old Clock beside a prompt that showed
+  what the registry holds about it; `docs/clock-alarm.png` is new, an
+  alarm that rings. `docs/installer.png` and `docs/settings-apps.png`
+  still show Clock 1.0.0 and 72 KB: they were made by hand for 0.5.
+* **The window** is 640x420 and cannot be made smaller than 620x400: the
+  seven days of an alarm need that width.
+* **The test lines of 1.x stay** ("Clock ... shows hours and minutes,
+  and counts N of them", "shows HH:MM on ...", "counts N hours, and
+  keeps that in apps/clock/hours"), so H and Escape work as before in the
+  older scenarios. New ones say the page, what it holds and which
+  control has the keyboard; what rings, what was snoozed or dismissed.
+* **The package is larger**: 252 KiB where 1.x had 71 and 72. Installing
+  2.0.0 needs 285 KB on the volume (104 before), and an installed Clock
+  takes 252 KB (71 and 72 before). The program now uses the field,
+  the buttons and the switches of the SDK, as the other programs with a
+  window do (the Registry Editor is 273 KiB).
+* **The Registry Editor** was missing from the two tables of the README
+  of `DuffOS Apps` (a test of its build tool wants a row for every
+  program of `programs.txt`); it is there now.
+
+How it was tested: Clippy for Clock in both versions, for every
+program, for the kernel and for the SDK with its window part, all clean;
+`cargo test` in `DuffOS Apps` (8, among them the one that holds the
+README to the versions), passing. The new scenario `p6-clock` passes: the alarm rang about a
+minute after it was made, with every window put away, and the desktop
+gave the window of Clock the focus. The older scenarios the change
+touches were run one batch after another:
+
+* the versions, the sizes and the words typed into the search of the
+  File Explorer: `p4-install`, `p4-install-cut`, `p4-install-cut-2`,
+  `p4-install-refused`, `p5-shortcut-install`, `p5-shortcut-make`;
+* the free space on the volume, 81.0 MiB on the disk (81.3 before) and
+  35.7 live (36.0): `m7-disk-full`, `m8-iso-and-disk`, `m8-iso-boot`,
+  `m8-iso-memory-128m`, `m8-iso-on-disk`, `m8-iso-usb-stick`,
+  `m9-usb-and-sata-disk`, `m9-usb-disk`, `m9-usb-live`, `m9-usb2-disk`;
+* the system call that raises a window, as the Task Manager uses it:
+  `p3-task-manager`; and `m7-memory-51m` and `m7-memory-52m`, since the
+  kernel changed;
+* **the sector that cannot be read or written** went from 96000 to
+  100000 in `m7-disk-read-error`, `m7-disk-write-error`,
+  `m9-usb-disk-read-error` and `m9-usb-disk-write-error`, for the reason
+  it once went from 92000 to 96000: the volume grew by about 360 KiB,
+  and the second file those scenarios write came to lie over the sector,
+  where the third must. The second file is 1719 sectors long and the
+  third 6875, so 100000 lies in the third with room for about a megabyte
+  more on the volume before it has to move again. `m8-iso-read-error`
+  (sector 61440 of the live image) passed unchanged.
+
+All of them pass. Not run: the other scenarios, and `cargo test` of the
+crates of DuffOS (none of them changed; the kernel and the SDK changed
+only in the call that raises a window). Not tried by any scenario, only
+listed in the checklist of TESTING.md: the mouse in Clock, the smallest
+window, the refusal of a second alarm with the same time and name,
+"Delete", the switch on a row, alarms on chosen days of the week, a
+snoozed alarm that rings again, and the timer's quick lengths, "Pause",
+"+1 min" and "Again".

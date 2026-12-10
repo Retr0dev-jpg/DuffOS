@@ -29,6 +29,7 @@
 extern crate alloc;
 
 pub mod key;
+pub mod network;
 pub mod old_settings;
 pub mod programs;
 mod search;
@@ -61,7 +62,11 @@ pub const END_MARK: &str = "# End of the branch.";
 /// is not blank is [`END_MARK`]. The system asks this of a text that a
 /// change left beside the file it was to replace.
 pub fn is_complete(text: &str) -> bool {
-    text.lines().rev().map(str::trim).find(|line| !line.is_empty()) == Some(END_MARK)
+    text.lines()
+        .rev()
+        .map(str::trim)
+        .find(|line| !line.is_empty())
+        == Some(END_MARK)
 }
 
 /// One line of the text of a branch.
@@ -107,7 +112,9 @@ pub fn find_in_text<'a>(text: &'a str, key: &str) -> Option<&'a str> {
         if let Line::Value { key: name, value } = split_line(line)
             && key::same(name, key)
         {
-            let inner = value.strip_prefix('"').and_then(|rest| rest.strip_suffix('"'));
+            let inner = value
+                .strip_prefix('"')
+                .and_then(|rest| rest.strip_suffix('"'));
             found = Some(match inner {
                 Some(inner) if !inner.contains(['"', '\\']) => inner,
                 _ => value,
@@ -165,7 +172,9 @@ impl fmt::Display for Error {
             Error::Key(error) => write!(f, "{error}"),
             Error::Value(error) => write!(f, "{error}"),
             Error::BranchFull => write!(f, "the branch holds {MAX_BRANCH_VALUES} values already"),
-            Error::NotAllowed => f.write_str("a program can only change the keys under its own branch"),
+            Error::NotAllowed => {
+                f.write_str("a program can only change the keys under its own branch")
+            }
         }
     }
 }
@@ -256,7 +265,10 @@ impl Registry {
         if since >= self.generation {
             return false;
         }
-        let oldest = self.recent.front().map_or(self.generation + 1, |(count, _)| *count);
+        let oldest = self
+            .recent
+            .front()
+            .map_or(self.generation + 1, |(count, _)| *count);
         if since + 1 < oldest {
             return true;
         }
@@ -332,7 +344,8 @@ impl Registry {
     /// Takes a whole branch away. Returns how many values it held.
     pub fn remove_branch(&mut self, branch: &str) -> usize {
         let before = self.entries.len();
-        self.entries.retain(|lower, _| !(key::is_under(lower, branch) && lower.len() > branch.len()));
+        self.entries
+            .retain(|lower, _| !(key::is_under(lower, branch) && lower.len() > branch.len()));
         let removed = before - self.entries.len();
         if removed > 0 {
             self.changed(String::from(branch));
@@ -370,7 +383,8 @@ impl Registry {
     /// Never fails: what cannot be read is counted and passed over.
     pub fn load_branch(&mut self, branch: &str, text: &str) -> Loaded {
         let branch = key::lower(branch);
-        self.entries.retain(|lower, _| !(key::is_under(lower, &branch) && lower.len() > branch.len()));
+        self.entries
+            .retain(|lower, _| !(key::is_under(lower, &branch) && lower.len() > branch.len()));
         let mut loaded = Loaded::default();
         for line in text.lines() {
             let (name, value) = match split_line(line) {
@@ -416,9 +430,18 @@ impl Registry {
     pub fn write_branch(&self, branch: &str, out: &mut impl fmt::Write) -> fmt::Result {
         let branch = key::lower(branch);
         writeln!(out, "# The registry of DuffOS, branch \"{branch}\".")?;
-        writeln!(out, "# One value on a line, as \"key = value\". Text can stand in \"quotes\", a list")?;
-        writeln!(out, "# in [brackets, with commas]. The system writes this file again whenever a")?;
-        writeln!(out, "# value of the branch changes; lines it cannot read are gone then.")?;
+        writeln!(
+            out,
+            "# One value on a line, as \"key = value\". Text can stand in \"quotes\", a list"
+        )?;
+        writeln!(
+            out,
+            "# in [brackets, with commas]. The system writes this file again whenever a"
+        )?;
+        writeln!(
+            out,
+            "# value of the branch changes; lines it cannot read are gone then."
+        )?;
         for entry in self.of_branch(&branch) {
             // The key from below the branch on.
             let name = entry.key.get(branch.len() + 1..).unwrap_or(&entry.key);

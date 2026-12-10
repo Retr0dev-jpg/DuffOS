@@ -47,6 +47,7 @@ use duffos_fs::Timestamp;
 use duffos_kcore::drag::{self, Effect, Over, Rested, Step, Steps};
 use duffos_kcore::keyboard::{Key, KeyEvent, Modifiers};
 use duffos_kcore::mouse::{Buttons, MousePacket};
+use duffos_net::State as NetState;
 use duffos_registry::programs;
 
 use super::canvas::{Canvas, Corners, Rect};
@@ -153,6 +154,16 @@ const CARRIED_OFFSET: (i32, i32) = (14, 20);
 /// The sign for a place that takes nothing of what is carried: a circle
 /// with a line across.
 const NO_ENTRY: &str = "tint ring 32 32 22 6, line 17 17 47 47 6";
+/// Width of the sign of the network in the taskbar, at the left of the
+/// clock: its picture and the room around it.
+const SIGN_WIDTH: i32 = 34;
+/// How long the pointer rests on the sign before the sign says how the
+/// network stands.
+const HINT_DELAY_TICKS: u64 = time::TICK_HZ * 2 / 5;
+/// Height of the panel the sign says it in.
+const HINT_HEIGHT: i32 = 30;
+/// What Settings is started with to show its page on the network.
+const NETWORK_PAGE: &str = "network";
 
 /// Slot number of the desktop's task plus one; zero while it does not run.
 static DESKTOP_TASK: AtomicUsize = AtomicUsize::new(0);
@@ -168,6 +179,8 @@ static WINDOWS: AtomicUsize = AtomicUsize::new(0);
 static WINDOWS_OPENED: AtomicUsize = AtomicUsize::new(0);
 /// A setting has changed: the desktop has to read the settings again.
 static SETTINGS_CHANGED: AtomicBool = AtomicBool::new(false);
+/// The state of the network or its address has changed.
+static NETWORK_CHANGED: AtomicBool = AtomicBool::new(false);
 /// Number of buttons the windows have on the taskbar.
 static TASK_BUTTONS: AtomicUsize = AtomicUsize::new(0);
 /// What the rest of the system asks of the desktop.
@@ -245,6 +258,13 @@ pub fn carried_answered() {
 /// service.
 pub fn settings_changed() {
     SETTINGS_CHANGED.store(true, Ordering::Release);
+    wake_desktop();
+}
+
+/// Tells the desktop that the network stands differently: its sign in the
+/// taskbar is drawn anew. Called by the network's task; does not wait.
+pub fn network_changed() {
+    NETWORK_CHANGED.store(true, Ordering::Release);
     wake_desktop();
 }
 
@@ -341,6 +361,8 @@ enum Hit {
     TaskButton(u32),
     /// The taskbar where it is empty, and the clock.
     Taskbar,
+    /// The sign of the network in the taskbar.
+    Network,
     Title(u32),
     TitleButton(u32, FrameButton),
     Edge(u32, Edges),
@@ -511,6 +533,41 @@ impl Shown {
 }
 
 /// Something the desktop tells the user in a panel of its own.
+/// The sign of the network in the taskbar: how the network stands, and
+/// the line that says so while the pointer rests on the sign.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Sign {
+    state: NetState,
+    words: String,
+}
+
+impl Sign {
+    /// The sign for the network as it stands now.
+    fn read() -> Self {
+        let status = crate::net::info().status();
+        Self {
+            state: status.state,
+            words: status.hint(),
+        }
+    }
+
+    /// The picture of the sign, and the colour of its lines.
+    fn picture(&self) -> (Icon, Color) {
+        match self.state {
+            NetState::Connected => (Icon::Network, theme::TEXT),
+            NetState::NoAddress => (Icon::NetworkWaiting, theme::TEXT_MUTED),
+            NetState::NoCable => (Icon::NetworkNoCable, theme::TEXT_MUTED),
+            NetState::NoAdapter => (Icon::NetworkNone, theme::TEXT_FAINT),
+        }
+    }
+}
+
+/// What the sign of the network says, in a small panel above it.
+struct Hint {
+    text: String,
+    rect: Rect,
+}
+
 struct Notice {
     lines: Vec<String>,
     rect: Rect,
@@ -710,6 +767,12 @@ pub struct Desktop {
     carried: Option<Shown>,
     /// The sign for a place that takes nothing.
     no_entry: Icon,
+    /// The sign of the network, as it was last read.
+    network: Sign,
+    /// The tick at which the pointer came to rest on that sign.
+    sign_rest: Option<u64>,
+    /// What the sign says, while it says it.
+    hint: Option<Hint>,
 }
 
 impl Desktop {
@@ -754,6 +817,9 @@ impl Desktop {
             // The cross that closes a window stands in if the drawing
             // cannot be kept.
             no_entry: Icon::from_description(NO_ENTRY).unwrap_or(Icon::Close),
+            network: Sign::read(),
+            sign_rest: None,
+            hint: None,
         })
     }
 
@@ -798,11 +864,23 @@ impl Desktop {
         Rect::new(bar.right() - width, bar.y + 1, width, TASKBAR_HEIGHT - 1)
     }
 
+    /// The sign of the network, at the left of the clock.
+    fn sign_rect(&self) -> Rect {
+        let launcher = self.launcher();
+        Rect::new(self.clock_rect().x - SIGN_WIDTH, launcher.y, SIGN_WIDTH, TASK_BUTTON_HEIGHT)
+    }
+
+    /// The right end of the taskbar: the sign of the network and the clock.
+    fn tray_rect(&self) -> Rect {
+        let (bar, sign) = (self.taskbar(), self.sign_rect());
+        Rect::new(sign.x, bar.y + 1, bar.right() - sign.x, TASKBAR_HEIGHT - 1)
+    }
+
     /// The button on the taskbar that is number `position` from the left.
     fn task_button(&self, position: usize) -> Rect {
         let launcher = self.launcher();
         let start = launcher.right() + 12;
-        let room = (self.clock_rect().x - 8 - start).max(0);
+        let room = (self.sign_rect().x - 8 - start).max(0);
         let count = self.entries.len().max(1) as i32;
         let gap = 6;
         let width = ((room - gap * (count - 1)) / count).clamp(28, TASK_BUTTON_WIDTH);
@@ -864,6 +942,9 @@ impl Desktop {
             if self.launcher().contains(x, y) {
                 return Hit::Launcher;
             }
+            if self.sign_rect().contains(x, y) {
+                return Hit::Network;
+            }
             for (position, entry) in self.entries.iter().enumerate() {
                 if self.task_button(position).contains(x, y) {
                     return Hit::TaskButton(entry.key());
@@ -923,6 +1004,7 @@ impl Desktop {
     fn hit_rect(&self, hit: Hit) -> Rect {
         match hit {
             Hit::Launcher => self.launcher(),
+            Hit::Network => self.sign_rect(),
             Hit::TaskButton(key) => self
                 .entry_position(key)
                 .map(|position| self.task_button(position))
@@ -2079,6 +2161,54 @@ impl Desktop {
         }
     }
 
+    // --- The sign of the network ----------------------------------------------
+
+    /// Shows above the sign of the network how the network stands.
+    fn show_hint(&mut self) {
+        self.drop_hint();
+        let text = self.network.words.clone();
+        let width = font::text_width(&text) + 2 * 12;
+        let (sign, work) = (self.sign_rect(), self.work());
+        let x = (sign.x + (sign.w - width) / 2).min(work.right() - width - 8).max(8);
+        let rect = Rect::new(x, work.bottom() - HINT_HEIGHT - 8, width, HINT_HEIGHT);
+        self.add_damage(rect.inset(-(theme::SHADOW_SPREAD + theme::SHADOW_OFFSET)));
+        mirror!("network sign says: {text}");
+        self.hint = Some(Hint { text, rect });
+    }
+
+    fn drop_hint(&mut self) {
+        if let Some(old) = self.hint.take() {
+            self.add_damage(old.rect.inset(-(theme::SHADOW_SPREAD + theme::SHADOW_OFFSET)));
+        }
+    }
+
+    /// Reads how the network stands. If that is not what the sign shows,
+    /// the sign is drawn anew, and so is what it is saying.
+    fn read_network(&mut self) {
+        let sign = Sign::read();
+        if sign == self.network {
+            return;
+        }
+        mirror!("network sign: {}", sign.words);
+        self.network = sign;
+        self.add_damage(self.sign_rect());
+        if self.hint.is_some() {
+            self.show_hint();
+        }
+    }
+
+    /// A click on the sign of the network: Settings, on its page for the
+    /// network. Settings that is open already comes to the front and is
+    /// told which page was asked for.
+    fn open_network_settings(&mut self) {
+        self.sign_rest = None;
+        self.drop_hint();
+        mirror!("network sign: opens Settings on its page Network");
+        if let Err(error) = apps::launch_own(programs::SETTINGS, Some(String::from(NETWORK_PAGE))) {
+            notice(&format!("Settings cannot be opened: {error}."));
+        }
+    }
+
     // --- Commands -------------------------------------------------------------
 
     fn run_commands(&mut self) {
@@ -2327,6 +2457,12 @@ impl Desktop {
                 }
                 _ => None,
             };
+            // The pointer has come to the sign of the network, or has
+            // left it.
+            self.sign_rest = (hit == Hit::Network).then(time::ticks);
+            if hit != Hit::Network {
+                self.drop_hint();
+            }
         }
 
         let shape = match (self.drag, hit) {
@@ -2573,6 +2709,7 @@ impl Desktop {
         match (hit, button) {
             (Hit::Notice, _) => self.drop_notice(),
             (Hit::Launcher, MouseButton::Left | MouseButton::Right) => self.toggle_launcher(),
+            (Hit::Network, MouseButton::Left) => self.open_network_settings(),
             (Hit::TaskButton(key), MouseButton::Left | MouseButton::Right) => {
                 let Some(entry) = self.entry_position(key).map(|position| &self.entries[position]) else {
                     return;
@@ -2593,7 +2730,7 @@ impl Desktop {
                     (false, _) => self.frame_menu(key, x, self.taskbar().y - 6, true),
                 }
             }
-            (Hit::Taskbar, MouseButton::Right) => {
+            (Hit::Taskbar | Hit::Network, MouseButton::Right) => {
                 let items = vec![
                     MenuItem::new(DO_TASK_MANAGER, "Task Manager").icon(Icon::Activity),
                     MenuItem::separator(),
@@ -2781,9 +2918,17 @@ impl Desktop {
             self.clock_read = now;
             let clock = fs::clock();
             if (clock.minute, clock.hour, clock.day) != (self.clock.minute, self.clock.hour, self.clock.day) {
-                self.add_damage(self.clock_rect());
+                // Not the minute after the one that showed: the clock was
+                // set from the network, or goes by the computer's again.
+                let jumped = clock.minute != (self.clock.minute + 1) % 60;
+                // The sign of the network stands where the clock begins.
+                self.add_damage(self.tray_rect());
                 self.clock = clock;
-                self.add_damage(self.clock_rect());
+                self.add_damage(self.tray_rect());
+                if jumped {
+                    let (date, time) = self.clock_text();
+                    mirror!("clock shows {date} {time}");
+                }
             }
         }
         if self.notice.as_ref().is_some_and(|notice| now >= notice.until) {
@@ -2797,6 +2942,17 @@ impl Desktop {
         {
             self.menu_rest = None;
             self.submenu_follows();
+        }
+
+        // The pointer has rested on the sign of the network: the sign
+        // says how the network stands.
+        if let Some(since) = self.sign_rest
+            && now.saturating_sub(since) >= HINT_DELAY_TICKS
+        {
+            self.sign_rest = None;
+            if self.menu.is_none() && self.drag == Drag::None && self.hover == Hit::Network {
+                self.show_hint();
+            }
         }
 
         // The pointer has rested on a button that stands for several
@@ -2857,6 +3013,8 @@ impl Desktop {
         self.dismiss_preview();
         self.settings = settings::get();
         self.rebuild_entries();
+        self.drop_hint();
+        self.sign_rest = None;
         self.hover = Hit::Background;
         self.add_damage(self.screen());
         self.refresh_hover();
@@ -3021,6 +3179,19 @@ impl Desktop {
             }
         }
 
+        let sign = self.sign_rect();
+        if self.hover == Hit::Network {
+            painter.round(sign, theme::RADIUS_CONTROL, theme::HOVER_CHROME);
+        }
+        let (picture, color) = self.network.picture();
+        painter.icon(
+            picture,
+            icons::LARGE,
+            sign.x + (sign.w - icons::LARGE as i32) / 2,
+            sign.y + (sign.h - icons::LARGE as i32) / 2,
+            color,
+        );
+
         let clock = self.clock_rect();
         let (date, time) = self.clock_text();
         let mut x = clock.x + 12;
@@ -3028,6 +3199,12 @@ impl Desktop {
             x = painter.text(x, text_y(clock), &date, theme::TEXT_MUTED) + 14;
         }
         painter.bold(x, text_y(clock), &time, theme::TEXT);
+    }
+
+    fn paint_hint(&self, painter: &mut Painter<'_, '_>, hint: &Hint) {
+        painter.shadow(hint.rect, theme::RADIUS_CONTROL, theme::SHADOW_PLAIN);
+        painter.panel(hint.rect, theme::RADIUS_CONTROL, theme::SURFACE, theme::BORDER);
+        painter.text(hint.rect.x + 12, text_y(hint.rect), &hint.text, theme::TEXT);
     }
 
     fn paint_notice(&self, painter: &mut Painter<'_, '_>, notice: &Notice) {
@@ -3101,6 +3278,9 @@ impl Desktop {
             if let Some(notice) = &self.notice {
                 self.paint_notice(&mut painter, notice);
             }
+            if let Some(hint) = &self.hint {
+                self.paint_hint(&mut painter, hint);
+            }
             if let Some(preview) = &self.preview {
                 preview.paint(&mut painter);
             }
@@ -3149,6 +3329,12 @@ impl Desktop {
         input::set_consumer(Some(task::current()));
         self.add_damage(self.screen());
         let mut last_poll = time::ticks();
+        // A time server answered before the desktop was there: the clock
+        // begins with the time from the network.
+        if matches!(crate::net::info().clock, crate::net::ClockNow::Set { .. }) {
+            let (date, time) = self.clock_text();
+            mirror!("clock shows {date} {time}, from the network");
+        }
 
         while !STOP.load(Ordering::Acquire) {
             self.run_commands();
@@ -3166,6 +3352,9 @@ impl Desktop {
             }
             if SETTINGS_CHANGED.swap(false, Ordering::AcqRel) {
                 self.apply_settings();
+            }
+            if NETWORK_CHANGED.swap(false, Ordering::AcqRel) {
+                self.read_network();
             }
             self.hear_answer();
             self.tick();
@@ -3191,7 +3380,8 @@ impl Desktop {
             let soon = self.resting.is_some()
                 || self.left_preview.is_some()
                 || self.carry.is_carrying()
-                || self.menu_rest.is_some();
+                || self.menu_rest.is_some()
+                || self.sign_rest.is_some();
             task::wait_timeout(if soon { HOVER_WAKEUP_MS } else { IDLE_WAKEUP_MS });
         }
 

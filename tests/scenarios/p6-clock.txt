@@ -1,0 +1,210 @@
+# After the final checks of phase 6: Clock 2.1.0, with four pages. The
+# page Clock with the seconds, H and its switches (the dial); an alarm made
+# with the keyboard, changed and left as it was with Escape; a timer of
+# three seconds that rings; the stopwatch with three laps. Then every
+# window is put away and the alarm rings: the window of Clock comes to the
+# front by itself, which a program may do for its own window. "Snooze"
+# puts it off; an alarm that rings once is off afterwards. What Clock
+# keeps is in its branch of the registry.
+option features test-mirror
+wait-serial "Started desktop (1280x800, no window is open)" 120
+wait-log "desktop| focus desktop" 10
+
+# Clock installed from a prompt.
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "Started command prompt (window 1)" 10
+wait-serial "shell? /> " 20
+line "/System/Apps/installer.app /samples/clock-2.1.0.duff"
+wait-serial "installer| asks: Install Clock 2.1.0? Packages are not signed: nothing says who made this one. [Install | Cancel] (x) Put a shortcut on the desktop" 20
+key ret
+wait-serial "installer| installed clock 2.1.0 in /Apps/Clock" 30
+wait-serial "installer| says: Clock 2.1.0 is installed. It is in the Menu and on the desktop now. [Close]" 10
+key ret
+wait-serial "shell? /> " 10
+wait-log "Stopped installer (window 2)" 10
+
+# The page Clock: large digits with the seconds, 24 hours.
+key ctrl-esc
+wait-serial ": Notepad | File Explorer | Command Prompt | Clock | Settings | Task Manager | Registry Editor | Restart | Shut down" 10
+key down
+key down
+key down
+key down
+key ret
+wait-serial "desktop| menu chose Clock" 10
+wait-log "Started clock (window 3)" 10
+wait-log "clock| Clock 2.1.0 shows hours, minutes and seconds, and counts 24 of them" 10
+wait-serial "clock| page Clock; 24 hours, seconds yes, dial no; keyboard on Pages" 10
+sleep 500
+shot p6-clock
+key h
+wait-serial "clock| counts 12 hours, and keeps that in apps/clock/hours" 10
+wait-serial "clock| page Clock; 12 hours, seconds yes, dial no; keyboard on Pages" 10
+# The switches: 24 hours, Seconds and Dial.
+key tab
+wait-serial "clock| page Clock; 12 hours, seconds yes, dial no; keyboard on Hours24" 10
+key tab
+key tab
+wait-serial "clock| page Clock; 12 hours, seconds yes, dial no; keyboard on Dial" 10
+key spc
+wait-serial "clock| page Clock; 12 hours, seconds yes, dial yes; keyboard on Dial" 10
+sleep 500
+shot p6-clock-dial
+
+# Alarms: none yet. A new one begins at the next minute; it gets one
+# minute more, a name, and Snooze for 10 minutes. No day is chosen: it
+# rings once.
+key ctrl-2
+wait-serial "clock| page Alarms; alarms: none; keyboard on Pages" 10
+key tab
+wait-serial "clock| page Alarms; alarms: none; keyboard on NewAlarm" 10
+key ret
+wait-serial "clock| page Alarms; editing a new alarm " 10
+wait-serial "name \"\", Once, snooze 5 min; keyboard on HourUp" 10
+key tab
+key tab
+wait-serial "Once, snooze 5 min; keyboard on MinuteUp" 10
+key up
+key tab
+key tab
+type "Tea"
+wait-serial "name \"Tea\", Once, snooze 5 min; keyboard on Name" 10
+key tab
+key tab
+key tab
+key tab
+key tab
+key tab
+key tab
+key tab
+key tab
+wait-serial "name \"Tea\", Once, snooze 5 min; keyboard on Snooze(10)" 10
+key spc
+wait-serial "name \"Tea\", Once, snooze 10 min; keyboard on Snooze(10)" 10
+sleep 400
+shot p6-clock-alarm-new
+key tab
+key tab
+key tab
+wait-serial "name \"Tea\", Once, snooze 10 min; keyboard on Save" 10
+key ret
+wait-serial "clock| page Alarms; alarms: " 10
+wait-serial " Tea (Once, on); keyboard on NewAlarm" 10
+sleep 400
+shot p6-clock-alarms
+# Opened again, and left as it was with Escape.
+key shift-tab
+key shift-tab
+wait-serial " Tea (Once, on); keyboard on Alarm(0)" 10
+key ret
+wait-serial "clock| page Alarms; editing an alarm " 10
+wait-serial "name \"Tea\", Once, snooze 10 min; keyboard on HourUp" 10
+key esc
+wait-serial " Tea (Once, on); keyboard on NewAlarm" 10
+
+# The timer: from 5 minutes down to 3 seconds with the arrow keys, then
+# started. When it is over it rings; OK sets it back.
+key ctrl-3
+wait-serial "clock| page Timer; timer set to 05:00; keyboard on Pages" 10
+sleep 400
+shot p6-clock-timer
+key tab
+key tab
+key tab
+wait-serial "clock| page Timer; timer set to 05:00; keyboard on Up(1)" 10
+key down
+key down
+key down
+key down
+key down
+wait-serial "clock| page Timer; timer set to 00:00; keyboard on Up(1)" 10
+key tab
+key tab
+key up
+key up
+key up
+wait-serial "clock| page Timer; timer set to 00:03; keyboard on Up(2)" 10
+key tab
+key tab
+key tab
+key tab
+key tab
+key tab
+key tab
+key tab
+wait-serial "clock| page Timer; timer set to 00:03; keyboard on TimerGo" 10
+key ret
+wait-serial "clock| page Timer; timer runs from 00:03; keyboard on TimerGo" 10
+wait-serial "clock| rings: the timer is over; the window comes to the front" 10
+wait-serial "clock| page Timer; ringing: the timer is over; keyboard on RingStop" 10
+sleep 400
+shot p6-clock-timer-over
+key ret
+wait-serial "clock| dismissed the timer is over" 10
+wait-serial "clock| page Timer; timer set to 00:03; keyboard on Pages" 10
+
+# The stopwatch: started, three laps, stopped, set back to nought.
+key ctrl-4
+wait-serial "clock| page Stopwatch; stopwatch at nought, 0 laps; keyboard on Pages" 10
+key tab
+wait-serial "clock| page Stopwatch; stopwatch at nought, 0 laps; keyboard on WatchGo" 10
+key ret
+wait-serial "clock| page Stopwatch; stopwatch runs, 0 laps; keyboard on WatchGo" 10
+sleep 600
+key shift-tab
+wait-serial "clock| page Stopwatch; stopwatch runs, 0 laps; keyboard on Lap" 10
+key ret
+wait-serial "clock| page Stopwatch; stopwatch runs, 1 lap; keyboard on Lap" 10
+sleep 300
+key ret
+wait-serial "clock| page Stopwatch; stopwatch runs, 2 laps; keyboard on Lap" 10
+sleep 900
+key ret
+wait-serial "clock| page Stopwatch; stopwatch runs, 3 laps; keyboard on Lap" 10
+key tab
+key ret
+wait-serial "clock| page Stopwatch; stopwatch stopped, 3 laps; keyboard on WatchGo" 10
+sleep 400
+shot p6-clock-stopwatch
+key shift-tab
+key ret
+wait-serial "clock| page Stopwatch; stopwatch at nought, 0 laps; keyboard on Lap" 10
+
+# Every window put away. The alarm rings within two minutes, and the
+# window of Clock comes back to the front by itself.
+key ctrl-alt-d
+wait-serial "desktop| desktop: 2 windows put away" 10
+wait-serial "clock| rings: alarm " 130
+wait-serial " Tea; the window comes to the front" 5
+wait-serial "desktop| focus 3 Clock" 10
+wait-serial "; ringing: alarm " 10
+sleep 600
+shot p6-clock-alarm
+key shift-tab
+wait-serial " Tea; keyboard on RingLater" 10
+key ret
+wait-serial "clock| snoozed alarm " 10
+wait-serial " Tea for 10 min" 5
+# It rang once: it is off now, and stays in the list.
+key ctrl-2
+wait-serial " Tea (Once, off); keyboard on Pages" 10
+key esc
+wait-serial "desktop| window 3 closed" 10
+
+key ctrl-esc
+key up
+key ret
+wait-serial "desktop| menu chose Shut down" 10
+wait-serial "[  OK  ] Stopped desktop" 30
+wait-exit 60
+reject-serial "kernel panic"
+reject-serial "[FAILED]"
+reject-serial "by force"
+host-file "/System/Registry/apps/clock.txt" "hours = 12"
+host-file "/System/Registry/apps/clock.txt" "dial = yes"
+host-file "/System/Registry/apps/clock.txt" " 0000000 10 off Tea]"

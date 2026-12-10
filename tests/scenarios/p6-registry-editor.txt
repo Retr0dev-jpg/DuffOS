@@ -1,0 +1,169 @@
+# The Registry Editor, with the keyboard. It opens from the Menu, below the
+# Task Manager. Nothing is stored yet: the settings of the system show
+# with their defaults. A switch is changed and saved, and the log of the
+# system says so; the value is deleted again, after a question, and its
+# default shows. Words are looked for in the whole registry, and a text
+# found that way is changed. A value is made in the branch of a program; a
+# number that is no number is refused, a right one saved, and the value is
+# deleted. What the Command Prompt changes shows in the window half a
+# second later.
+option features test-mirror,start-windows
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+wait-log "Started desktop (1280x800, 2 windows)" 20
+expect-serial "Started registry (nothing is stored yet; the defaults are in use)"
+expect-serial "Started program manager (Notepad, File Explorer, Command Prompt, Settings, Task Manager, Registry Editor; up to 12 windows)"
+
+# The Menu has it between the Task Manager and Restart.
+key ctrl-esc
+wait-serial "desktop| menu at 8 498: Notepad | File Explorer | Command Prompt | Settings | Task Manager | Registry Editor | Restart | Shut down" 10
+sleep 300
+shot p6-registry-editor-menu
+key up
+key up
+key up
+key ret
+wait-serial "desktop| menu chose Registry Editor" 10
+wait-serial "Started registry editor (window 3)" 10
+# The first folder that has values: the desktop's two, both defaults.
+wait-serial "regedit| system/desktop: 2 values; chosen system/desktop/colour = Mist (Text, default); keyboard on Folders" 20
+
+# Down to the taskbar, over to its values, and the date switched off.
+key down
+wait-serial "regedit| system/display: 1 value; chosen system/display/screen size = automatic (Text, default); keyboard on Folders" 10
+key down
+key down
+wait-serial "regedit| system/network: 5 values; chosen system/network/address = automatic (Text, default); keyboard on Folders" 10
+sleep 400
+shot p6-registry-editor
+key down
+wait-serial "regedit| system/taskbar: 2 values; chosen system/taskbar/date = yes (Yes or no, default); keyboard on Folders" 10
+key right
+wait-serial "regedit| system/taskbar: 2 values; chosen system/taskbar/date = yes (Yes or no, default); keyboard on Values" 10
+key ret
+wait-serial "keyboard on Value switched to yes" 10
+key spc
+wait-serial "regedit| system/taskbar: 2 values; chosen system/taskbar/date = yes (Yes or no, default); keyboard on Value switched to no" 10
+key ret
+wait-log "[  OK  ] Changed registry (system/taskbar/date = no; saved to /System/Registry/system.txt)" 10
+wait-serial "regedit| system/taskbar: 2 values; chosen system/taskbar/date = no (Yes or no); said: Saved to /System/Registry/system.txt.; keyboard on Value switched to no" 10
+sleep 400
+shot p6-registry-editor-saved
+
+# Deleted again, after a question: the default shows once more.
+key shift-tab
+wait-serial "regedit| system/taskbar: 2 values; chosen system/taskbar/date = no (Yes or no); said: Saved to /System/Registry/system.txt.; keyboard on Values" 10
+key delete
+wait-serial "dialog| Delete value: Delete system/taskbar/date? The system goes back to what holds while it is not set. [Delete | Cancel]" 10
+sleep 400
+shot p6-registry-editor-delete
+key ret
+wait-serial "dialog| answer: Delete" 10
+wait-log "[  OK  ] Changed registry (system/taskbar/date removed; saved to /System/Registry/system.txt)" 10
+wait-serial "regedit| system/taskbar: 2 values; chosen system/taskbar/date = yes (Yes or no, default); said: Deleted system/taskbar/date: its default holds again.; keyboard on Values" 10
+
+# Words looked for in the whole registry, and a text found that way.
+key ctrl-f
+wait-serial "keyboard on Search holding \"\"" 10
+type "time"
+wait-serial "regedit| search \"time\": 3 found; chosen system/network/time from the network = yes (Yes or no, default); keyboard on Search holding \"time\"" 10
+sleep 400
+shot p6-registry-editor-search
+key ret
+wait-serial "regedit| search \"time\": 3 found; chosen system/network/time from the network = yes (Yes or no, default); keyboard on Values" 10
+key end
+wait-serial "regedit| search \"time\": 3 found; chosen system/network/time zone = automatic (Text, default); keyboard on Values" 10
+key ret
+wait-serial "keyboard on Value holding \"automatic\"" 10
+type "+01:00"
+wait-serial "keyboard on Value holding \"+01:00\"" 10
+key ret
+wait-log "[  OK  ] Changed registry (system/network/time zone = +01:00; saved to /System/Registry/system.txt)" 10
+wait-serial "regedit| search \"time\": 3 found; chosen system/network/time zone = +01:00 (Text); said: Saved to /System/Registry/system.txt.; keyboard on Value holding \"+01:00\"" 10
+
+# Escape in the field of the search empties it: the folder shows again.
+key ctrl-f
+key esc
+wait-serial "regedit| system/taskbar: 2 values; chosen system/taskbar/date = yes (Yes or no, default); keyboard on Search holding \"\"" 10
+
+# A value of a program's own, made in the branch "apps". A line without
+# "=" is refused.
+key tab
+key tab
+wait-serial "keyboard on Folders" 10
+key end
+wait-serial "regedit| apps: 0 values; nothing chosen; keyboard on Folders" 10
+key shift-tab
+wait-serial "regedit| apps: 0 values; nothing chosen; keyboard on NewValue" 10
+key ret
+wait-serial "dialog| New value: A new value in apps, written as name = value. The value is a text, a number, yes or no, or a list in [ ]." 10
+type "width 24"
+key ret
+wait-serial "dialog| answer: Create" 10
+wait-serial "regedit| apps: 0 values; nothing chosen; wrong: A new value is written as name = value.; keyboard on NewValue" 10
+key ret
+wait-serial "dialog| New value: A new value in apps" 10
+type "regedit/width = 24"
+key ret
+wait-serial "dialog| answer: Create" 10
+wait-serial "regedit| apps/regedit: 1 value; chosen apps/regedit/width = 24 (Number); said: Made apps/regedit/width.; keyboard on NewValue" 10
+reject-serial "Changed registry (apps/"
+
+# A number that is no number is refused; Escape puts the value back, and a
+# right one is saved.
+key tab
+key tab
+key tab
+key tab
+wait-serial "regedit| apps/regedit: 1 value; chosen apps/regedit/width = 24 (Number); said: Made apps/regedit/width.; keyboard on Value holding \"24\"" 10
+type "wide"
+key ret
+wait-serial "regedit| apps/regedit: 1 value; chosen apps/regedit/width = 24 (Number); wrong: A number is digits only, such as 24.; keyboard on Value holding \"wide\"" 10
+sleep 400
+shot p6-registry-editor-wrong
+key esc
+wait-serial "regedit| apps/regedit: 1 value; chosen apps/regedit/width = 24 (Number); keyboard on Value holding \"24\"" 10
+key backspace
+key backspace
+type "30"
+wait-serial "keyboard on Value holding \"30\"" 10
+key ret
+wait-serial "regedit| apps/regedit: 1 value; chosen apps/regedit/width = 30 (Number); said: Saved to /System/Registry/apps/regedit.txt.; keyboard on Value holding \"30\"" 10
+
+# Deleted: the folder goes with its last value, and the branch is chosen.
+key shift-tab
+wait-serial "keyboard on Values" 10
+key delete
+wait-serial "dialog| Delete value: Delete apps/regedit/width? A program that reads it goes on as if it had never been set. [Delete | Cancel]" 10
+key ret
+wait-serial "dialog| answer: Delete" 10
+wait-serial "regedit| apps: 0 values; nothing chosen; said: Deleted apps/regedit/width.; keyboard on Folders" 10
+
+# What the Command Prompt changes shows in the window: the taskbar's
+# second value, chosen there, changes by itself.
+key up
+wait-serial "regedit| types: 0 values; nothing chosen; keyboard on Folders" 10
+key up
+wait-serial "regedit| system/taskbar: 2 values; chosen system/taskbar/date = yes (Yes or no, default); keyboard on Folders" 10
+key right
+key down
+wait-serial "regedit| system/taskbar: 2 values; chosen system/taskbar/group windows = yes (Yes or no, default); keyboard on Values" 10
+key alt-tab
+wait-serial "desktop| focus 2" 10
+line "reg set system/taskbar/group windows = no"
+wait-log "[  OK  ] Changed registry (system/taskbar/group windows = no; saved to /System/Registry/system.txt)" 10
+wait-serial "regedit| system/taskbar: 2 values; chosen system/taskbar/group windows = no (Yes or no); keyboard on Values" 10
+line "reg rm system/taskbar/group windows"
+wait-log "[  OK  ] Changed registry (system/taskbar/group windows removed; saved to /System/Registry/system.txt)" 10
+wait-serial "regedit| system/taskbar: 2 values; chosen system/taskbar/group windows = yes (Yes or no, default); keyboard on Values" 10
+
+key ctrl-esc
+key up
+key ret
+wait-serial "desktop| menu chose Shut down" 10
+wait-serial "[  OK  ] Stopped registry editor (window 3)" 30
+wait-serial "[  OK  ] Stopped desktop" 30
+wait-exit 60
+reject-serial "kernel panic"
+reject-serial "[FAILED]"
+reject-serial "by force"

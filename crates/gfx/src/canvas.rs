@@ -7,8 +7,8 @@
 
 use core::marker::PhantomData;
 
-use crate::font::{self, CELL_H, CELL_W, TextStyle, Weight};
 use crate::color::Blender;
+use crate::font::{self, CELL_H, CELL_W, TextStyle, Weight};
 
 /// An axis-aligned rectangle in pixel coordinates.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -71,7 +71,12 @@ impl Rect {
 
     /// The rectangle moved by `(dx, dy)`.
     pub const fn translate(&self, dx: i32, dy: i32) -> Rect {
-        Rect::new(self.x.saturating_add(dx), self.y.saturating_add(dy), self.w, self.h)
+        Rect::new(
+            self.x.saturating_add(dx),
+            self.y.saturating_add(dy),
+            self.w,
+            self.h,
+        )
     }
 
     /// The rectangle made smaller by `by` pixels on every side (larger, if
@@ -124,7 +129,6 @@ impl<'a> Canvas<'a> {
         }
     }
 
-
     /// The rectangle covering the whole canvas.
     pub fn bounds(&self) -> Rect {
         Rect::new(0, 0, self.width as i32, self.height as i32)
@@ -150,7 +154,10 @@ impl<'a> Canvas<'a> {
             // only touches the first `width` of each row) are inside the
             // memory this canvas owns. The borrow of `self` keeps the two
             // canvases from being used at the same time.
-            pixels: unsafe { self.pixels.add(part.y as usize * self.stride + part.x as usize) },
+            pixels: unsafe {
+                self.pixels
+                    .add(part.y as usize * self.stride + part.x as usize)
+            },
             width: part.w as usize,
             height: part.h as usize,
             stride: self.stride,
@@ -308,7 +315,12 @@ impl<'a> Canvas<'a> {
                 );
             }
         }
-        let vacated = Rect::new(0, (self.height - rows) as i32, self.width as i32, rows as i32);
+        let vacated = Rect::new(
+            0,
+            (self.height - rows) as i32,
+            self.width as i32,
+            rows as i32,
+        );
         self.fill_rect(vacated, fill);
     }
 
@@ -319,7 +331,9 @@ impl<'a> Canvas<'a> {
 
     /// The value of one pixel, if it lies on the canvas.
     pub fn pixel(&self, x: i32, y: i32) -> Option<u32> {
-        self.bounds().contains(x, y).then(|| self.row(y as usize, x as usize, 1)[0])
+        self.bounds()
+            .contains(x, y)
+            .then(|| self.row(y as usize, x as usize, 1)[0])
     }
 
     /// Lays a colour over one pixel with the given opacity.
@@ -351,7 +365,13 @@ impl<'a> Canvas<'a> {
     }
 
     /// Fills a rectangle of which only the given corners are rounded.
-    pub fn fill_round_rect_corners(&mut self, rect: Rect, radius: i32, color: u32, corners: Corners) {
+    pub fn fill_round_rect_corners(
+        &mut self,
+        rect: Rect,
+        radius: i32,
+        color: u32,
+        corners: Corners,
+    ) {
         if rect.is_empty() || rect.intersect(&self.bounds()).is_empty() {
             return;
         }
@@ -361,9 +381,23 @@ impl<'a> Canvas<'a> {
             return;
         }
         // The band between the corners, then the strips above and below it.
-        self.fill_rect(Rect::new(rect.x, rect.y + radius, rect.w, rect.h - 2 * radius), color);
-        self.fill_rect(Rect::new(rect.x + radius, rect.y, rect.w - 2 * radius, radius), color);
-        self.fill_rect(Rect::new(rect.x + radius, rect.bottom() - radius, rect.w - 2 * radius, radius), color);
+        self.fill_rect(
+            Rect::new(rect.x, rect.y + radius, rect.w, rect.h - 2 * radius),
+            color,
+        );
+        self.fill_rect(
+            Rect::new(rect.x + radius, rect.y, rect.w - 2 * radius, radius),
+            color,
+        );
+        self.fill_rect(
+            Rect::new(
+                rect.x + radius,
+                rect.bottom() - radius,
+                rect.w - 2 * radius,
+                radius,
+            ),
+            color,
+        );
         let blender = Blender::current();
         for (corner, rounded) in corners.each() {
             let square = corner.square(rect, radius);
@@ -391,10 +425,22 @@ impl<'a> Canvas<'a> {
             self.frame_rect(rect, color);
             return;
         }
-        self.fill_rect(Rect::new(rect.x + radius, rect.y, rect.w - 2 * radius, 1), color);
-        self.fill_rect(Rect::new(rect.x + radius, rect.bottom() - 1, rect.w - 2 * radius, 1), color);
-        self.fill_rect(Rect::new(rect.x, rect.y + radius, 1, rect.h - 2 * radius), color);
-        self.fill_rect(Rect::new(rect.right() - 1, rect.y + radius, 1, rect.h - 2 * radius), color);
+        self.fill_rect(
+            Rect::new(rect.x + radius, rect.y, rect.w - 2 * radius, 1),
+            color,
+        );
+        self.fill_rect(
+            Rect::new(rect.x + radius, rect.bottom() - 1, rect.w - 2 * radius, 1),
+            color,
+        );
+        self.fill_rect(
+            Rect::new(rect.x, rect.y + radius, 1, rect.h - 2 * radius),
+            color,
+        );
+        self.fill_rect(
+            Rect::new(rect.right() - 1, rect.y + radius, 1, rect.h - 2 * radius),
+            color,
+        );
         let blender = Blender::current();
         for (corner, _) in Corners::ALL.each() {
             for j in 0..radius {
@@ -402,7 +448,11 @@ impl<'a> Canvas<'a> {
                     // The ring between the outer circle and one that lies a
                     // pixel further in.
                     let outer = corner_coverage(radius, i, j);
-                    let inner = if i >= 1 && j >= 1 { corner_coverage(radius - 1, i - 1, j - 1) } else { 0 };
+                    let inner = if i >= 1 && j >= 1 {
+                        corner_coverage(radius - 1, i - 1, j - 1)
+                    } else {
+                        0
+                    };
                     let (x, y) = corner.place(rect, i, j);
                     self.blend_pixel(x, y, color, outer.saturating_sub(inner), &blender);
                 }
@@ -413,11 +463,23 @@ impl<'a> Canvas<'a> {
     /// Copies `src_rect` of another canvas to `(dst_x, dst_y)` like
     /// [`Self::copy_from`], but leaves the two bottom corners rounded with
     /// `radius`: there the copy is mixed with what the canvas shows already.
-    pub fn copy_from_round_bottom(&mut self, src: &Canvas<'_>, src_rect: Rect, dst_x: i32, dst_y: i32, radius: i32) {
+    pub fn copy_from_round_bottom(
+        &mut self,
+        src: &Canvas<'_>,
+        src_rect: Rect,
+        dst_x: i32,
+        dst_y: i32,
+        radius: i32,
+    ) {
         let radius = radius.clamp(0, src_rect.w.min(src_rect.h) / 2);
         let upper = Rect::new(src_rect.x, src_rect.y, src_rect.w, src_rect.h - radius);
         self.copy_from(src, upper, dst_x, dst_y);
-        let middle = Rect::new(src_rect.x + radius, src_rect.bottom() - radius, src_rect.w - 2 * radius, radius);
+        let middle = Rect::new(
+            src_rect.x + radius,
+            src_rect.bottom() - radius,
+            src_rect.w - 2 * radius,
+            radius,
+        );
         self.copy_from(src, middle, dst_x + radius, dst_y + src_rect.h - radius);
         let blender = Blender::current();
         let target = Rect::new(dst_x, dst_y, src_rect.w, src_rect.h);
@@ -425,7 +487,8 @@ impl<'a> Canvas<'a> {
             for j in 0..radius {
                 for i in 0..radius {
                     let (x, y) = corner.place(target, i, j);
-                    let Some(pixel) = src.pixel(x - dst_x + src_rect.x, y - dst_y + src_rect.y) else {
+                    let Some(pixel) = src.pixel(x - dst_x + src_rect.x, y - dst_y + src_rect.y)
+                    else {
                         continue;
                     };
                     self.blend_pixel(x, y, pixel, corner_coverage(radius, i, j), &blender);
@@ -438,9 +501,21 @@ impl<'a> Canvas<'a> {
     /// under the rectangle, fading out over `spread` pixels around it.
     /// Pixels inside `covered` are left alone, since whatever throws the
     /// shadow is drawn there afterwards.
-    pub fn draw_shadow(&mut self, rect: Rect, radius: i32, spread: i32, strength: u8, covered: Rect) {
-        let area = Rect::new(rect.x - spread, rect.y - spread, rect.w + 2 * spread, rect.h + 2 * spread)
-            .intersect(&self.bounds());
+    pub fn draw_shadow(
+        &mut self,
+        rect: Rect,
+        radius: i32,
+        spread: i32,
+        strength: u8,
+        covered: Rect,
+    ) {
+        let area = Rect::new(
+            rect.x - spread,
+            rect.y - spread,
+            rect.w + 2 * spread,
+            rect.h + 2 * spread,
+        )
+        .intersect(&self.bounds());
         if area.is_empty() || spread <= 0 {
             return;
         }
@@ -481,7 +556,14 @@ impl<'a> Canvas<'a> {
 
     /// Draws text over whatever the canvas shows, without a background of
     /// its own. Returns the x coordinate after the last character.
-    pub fn draw_text_over(&mut self, x: i32, y: i32, text: &str, color: u32, weight: Weight) -> i32 {
+    pub fn draw_text_over(
+        &mut self,
+        x: i32,
+        y: i32,
+        text: &str,
+        color: u32,
+        weight: Weight,
+    ) -> i32 {
         let blender = Blender::current();
         let mut cursor = x;
         for ch in text.chars() {
@@ -509,7 +591,15 @@ impl<'a> Canvas<'a> {
 
     /// Draws text like [`Self::draw_text_over`], cut to `max_width` pixels.
     /// Three dots stand for what did not fit.
-    pub fn draw_text_fitted(&mut self, x: i32, y: i32, text: &str, max_width: i32, color: u32, weight: Weight) -> i32 {
+    pub fn draw_text_fitted(
+        &mut self,
+        x: i32,
+        y: i32,
+        text: &str,
+        max_width: i32,
+        color: u32,
+        weight: Weight,
+    ) -> i32 {
         let columns = (max_width / CELL_W as i32).max(0) as usize;
         if text.chars().count() <= columns {
             return self.draw_text_over(x, y, text, color, weight);
@@ -517,7 +607,11 @@ impl<'a> Canvas<'a> {
         let mut cursor = x;
         let kept = columns.saturating_sub(3);
         let mut buffer = [0u8; 4];
-        for ch in text.chars().take(kept).chain("...".chars().take(columns.min(3))) {
+        for ch in text
+            .chars()
+            .take(kept)
+            .chain("...".chars().take(columns.min(3)))
+        {
             cursor = self.draw_text_over(cursor, y, ch.encode_utf8(&mut buffer), color, weight);
         }
         cursor

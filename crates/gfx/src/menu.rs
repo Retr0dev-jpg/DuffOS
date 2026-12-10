@@ -116,7 +116,10 @@ fn cut(text: &str, max: usize) -> &str {
 /// Writes one item as bytes, without the items of its own menu; `opens`
 /// says whether those follow.
 fn encode_one(bytes: &mut Vec<u8>, item: &MenuItem, opens: bool) {
-    let (label, shortcut) = (cut(&item.label, MAX_TEXT_BYTES), cut(&item.shortcut, MAX_TEXT_BYTES));
+    let (label, shortcut) = (
+        cut(&item.label, MAX_TEXT_BYTES),
+        cut(&item.shortcut, MAX_TEXT_BYTES),
+    );
     let icon = item.icon.filter(|icon| !matches!(icon, Icon::Drawn(_)));
     bytes.extend_from_slice(&item.id.to_le_bytes());
     bytes.push(
@@ -179,7 +182,9 @@ pub fn decode(mut bytes: &[u8]) -> Option<Vec<MenuItem>> {
         if length > MAX_TEXT_BYTES {
             return None;
         }
-        core::str::from_utf8(take(bytes, length)?).ok().map(String::from)
+        core::str::from_utf8(take(bytes, length)?)
+            .ok()
+            .map(String::from)
     }
     /// One item, and whether the items of a menu of its own follow.
     fn one(bytes: &mut &[u8]) -> Option<(MenuItem, bool)> {
@@ -188,7 +193,11 @@ pub fn decode(mut bytes: &[u8]) -> Option<Vec<MenuItem>> {
         if flags & !(FLAG_ENABLED | FLAG_SEPARATOR | FLAG_ICON | FLAG_SUBMENU) != 0 {
             return None;
         }
-        let icon = if flags & FLAG_ICON != 0 { Some(Icon::from_number(icon)?) } else { None };
+        let icon = if flags & FLAG_ICON != 0 {
+            Some(Icon::from_number(icon)?)
+        } else {
+            None
+        };
         let label = text(bytes)?;
         let shortcut = text(bytes)?;
         let item = MenuItem {
@@ -259,7 +268,9 @@ mod tests {
     #[test]
     fn the_menu_of_an_item_crosses_with_it() {
         let items = vec![
-            MenuItem::new(1, "View").icon(Icon::Plus).submenu(vec![MenuItem::new(2, "Show the icons")]),
+            MenuItem::new(1, "View")
+                .icon(Icon::Plus)
+                .submenu(vec![MenuItem::new(2, "Show the icons")]),
             MenuItem::new(3, "Refresh").shortcut("F5"),
             MenuItem::separator(),
             MenuItem::new(4, "New").submenu(vec![
@@ -272,18 +283,42 @@ mod tests {
         let bytes = encode(&items);
         assert_eq!(decode(&bytes), Some(items));
         // The menu of an item in the menu of an item stays behind.
-        let deep = vec![MenuItem::new(1, "a").submenu(vec![MenuItem::new(2, "b").submenu(vec![MenuItem::new(3, "c")])])];
+        let deep = vec![MenuItem::new(1, "a").submenu(vec![
+            MenuItem::new(2, "b").submenu(vec![MenuItem::new(3, "c")]),
+        ])];
         let flat = vec![MenuItem::new(1, "a").submenu(vec![MenuItem::new(2, "b")])];
         assert_eq!(decode(&encode(&deep)), Some(flat));
         // A menu of an item that has no items, and one inside another.
-        assert_eq!(decode(&[1, 0, FLAG_ENABLED | FLAG_SUBMENU, 0, 0, 0, 0]), None);
-        let inner = [2, 0, FLAG_ENABLED | FLAG_SUBMENU, 0, 0, 0, 1, 3, 0, FLAG_ENABLED, 0, 0, 0];
+        assert_eq!(
+            decode(&[1, 0, FLAG_ENABLED | FLAG_SUBMENU, 0, 0, 0, 0]),
+            None
+        );
+        let inner = [
+            2,
+            0,
+            FLAG_ENABLED | FLAG_SUBMENU,
+            0,
+            0,
+            0,
+            1,
+            3,
+            0,
+            FLAG_ENABLED,
+            0,
+            0,
+            0,
+        ];
         let mut nested = vec![1, 0, FLAG_ENABLED | FLAG_SUBMENU, 0, 0, 0, 1];
         nested.extend_from_slice(&inner);
         assert_eq!(decode(&nested), None);
         // The items of all menus together are no more than a menu has.
-        let many: Vec<MenuItem> = (0..MAX_ITEMS as u16).map(|id| MenuItem::new(id, "x")).collect();
-        let full = vec![MenuItem::new(1, "a").submenu(many.clone()), MenuItem::new(2, "b")];
+        let many: Vec<MenuItem> = (0..MAX_ITEMS as u16)
+            .map(|id| MenuItem::new(id, "x"))
+            .collect();
+        let full = vec![
+            MenuItem::new(1, "a").submenu(many.clone()),
+            MenuItem::new(2, "b"),
+        ];
         let back = decode(&encode(&full)).unwrap();
         assert_eq!(back.len(), 1);
         assert_eq!(back[0].children.len(), MAX_ITEMS - 1);
@@ -333,7 +368,9 @@ mod tests {
         long.push(0);
         assert_eq!(decode(&long), None);
         // More items than a menu has.
-        let many: Vec<MenuItem> = (0..MAX_ITEMS as u16 + 1).map(|id| MenuItem::new(id, "x")).collect();
+        let many: Vec<MenuItem> = (0..MAX_ITEMS as u16 + 1)
+            .map(|id| MenuItem::new(id, "x"))
+            .collect();
         let mut bytes = encode(&many);
         assert_eq!(decode(&bytes).map(|items| items.len()), Some(MAX_ITEMS));
         bytes.extend_from_slice(&[1, 0, FLAG_ENABLED, 0, 0, 0]);

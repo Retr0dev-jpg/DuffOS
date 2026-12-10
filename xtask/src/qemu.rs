@@ -39,8 +39,59 @@ pub struct QemuConfig {
     pub usb: Option<Vec<String>>,
     /// A sector of the disk that fails, to test how DuffOS copes with it.
     pub disk_fault: Option<DiskFault>,
+    /// What the network adapter is connected to, if the machine has one.
+    pub network: Network,
+    /// The model of the network adapter, by a name of [`ADAPTERS`].
+    pub adapter: String,
     /// Further arguments, passed to QEMU as they are.
     pub extra_args: Vec<String>,
+}
+
+/// The network of a virtual machine.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Network {
+    /// The machine has no network adapter.
+    None,
+    /// QEMU's own network: a DHCP server gives 10.0.2.15, the gateway is
+    /// 10.0.2.2 and answers a ping. `closed` keeps the machine from the
+    /// host and from the internet; otherwise it reaches both through the
+    /// host's network.
+    User { closed: bool },
+    /// The other end of the cable is a program that listens on this port
+    /// of the host and takes the frames: the lab of the scenarios.
+    Lab { port: u16 },
+}
+
+/// The network adapters a machine can have, by the name QEMU has for
+/// them. DuffOS has a driver for the first three.
+pub const ADAPTERS: &[&str] = &["e1000", "e1000e", "e1000-82545em", "rtl8139", "virtio-net-pci"];
+/// The names QEMU knows the adapter and its network by: `set_link` takes
+/// the first.
+pub const ADAPTER_ID: &str = "nic0";
+const NETWORK_ID: &str = "net0";
+/// The address of the adapter: the one QEMU gives its first adapter, said
+/// here so that the logs of every run name the same.
+pub const ADAPTER_MAC: &str = "52:54:00:12:34:56";
+
+/// QEMU's options for the network of a machine.
+pub fn network_arguments(network: Network, adapter: &str) -> Result<Vec<String>> {
+    let backend = match network {
+        Network::None => return Ok(vec!["-net".into(), "none".into()]),
+        Network::User { closed } => format!("user,id={NETWORK_ID}{}", if closed { ",restrict=on" } else { "" }),
+        Network::Lab { port } => format!("socket,id={NETWORK_ID},connect=127.0.0.1:{port}"),
+    };
+    if !ADAPTERS.contains(&adapter) {
+        return Err(format!("unknown network adapter {adapter:?} (use one of: {})", ADAPTERS.join(", ")).into());
+    }
+    // "romfile=": the firmware gets no driver for the adapter. It has
+    // nothing to start from there, and QEMU then needs no file with such a
+    // driver, which not every package of QEMU brings along.
+    Ok(vec![
+        "-netdev".into(),
+        backend,
+        "-device".into(),
+        format!("{adapter},netdev={NETWORK_ID},id={ADAPTER_ID},mac={ADAPTER_MAC},romfile="),
+    ])
 }
 
 /// What a virtual machine starts from.
@@ -104,6 +155,8 @@ impl Default for QemuConfig {
             disk_bus: "sata".into(),
             usb: None,
             disk_fault: None,
+            network: Network::None,
+            adapter: ADAPTERS[0].into(),
             extra_args: Vec::new(),
         }
     }
@@ -359,7 +412,7 @@ pub fn spawn(paths: &Paths, config: &QemuConfig) -> Result<Child> {
         command.arg("-device").arg(device);
     }
     command.args(&config.extra_args);
-    command.args(["-net", "none"]);
+    command.args(network_arguments(config.network, &config.adapter)?);
     if config.headless {
         command.args(["-display", "none", "-serial", "file:serial.log"]);
         command.stdin(Stdio::null());

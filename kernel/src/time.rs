@@ -177,6 +177,9 @@ fn on_tick(_frame: &mut InterruptFrame) {
     // here. That comes first, because the scheduler may leave this handler
     // for another task.
     crate::drivers::usb::on_tick();
+    // Neither is the network adapter: one byte of memory says whether a
+    // frame has come.
+    crate::net::on_tick();
     crate::task::on_tick(now);
 }
 

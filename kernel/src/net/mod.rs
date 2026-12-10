@@ -1,0 +1,639 @@
+//! The network: one adapter, the stack on top of it, and the task that
+//! keeps both going.
+//!
+//! * [`adapter`] finds the adapter and says what the stack needs of one,
+//! * `port` hands frames between the adapter and the stack,
+//! * `address` gets the computer its address (DHCP, or set by hand) and
+//!   follows the cable,
+//! * `names` asks the name servers,
+//! * [`clock`] sets the clock from a time server,
+//! * [`sockets`] is the network of the programs.
+//!
+//! The stack is the crate `smoltcp`. It is driven from one place: the task
+//! `network`, which holds the lock on everything here while it lets the
+//! stack look at what came in and send what is due. A system call takes
+//! the same lock to put bytes into a socket or take them out, wakes the
+//! task, and waits for it.
+//!
+//! **The adapter is polled.** It never interrupts (see the driver for
+//! why). Instead the timer, a hundred times a second, looks at one byte of
+//! memory: the place where the adapter marks the next frame as received.
+//! If it is marked, the task is woken. The task also wakes by itself when
+//! the stack has something due, and a few times a second to look at the
+//! cable. After it has sent or received something it stays awake for a
+//! moment, so that an answer that comes at once is taken at once.
+//!
+//! What the rest of the kernel asks goes through [`info`], which reads a
+//! copy that the task leaves after every look: nobody waits for the lock
+//! to learn whether there is a network.
+
+pub mod adapter;
+pub mod address;
+pub mod clock;
+pub mod names;
+mod port;
+pub mod sockets;
+
+use alloc::string::String;
+use alloc::vec::Vec;
+use core::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
+
+use duffos_net::status::Clock as ClockStatus;
+use duffos_net::time::Zone;
+use duffos_net::{Counters, Ipv4, Link, Mac, Source, State, Status};
+use duffos_registry::network::{Address, Network};
+use smoltcp::iface::{Config, Interface, SocketHandle, SocketSet};
+use smoltcp::socket::{dhcpv4, dns};
+use smoltcp::time::Instant;
+use smoltcp::wire::{EthernetAddress, HardwareAddress};
+
+use self::port::Port;
+use crate::arch::cpu;
+use crate::drivers::pci::Location;
+use crate::drivers::rtc;
+use crate::klog::{log_fail, log_info, log_ok, log_warn};
+use crate::sync::{Mutex, SpinLock};
+use crate::task::{self, MAX_TASKS, TaskId};
+use crate::time;
+use crate::util::FixedString;
+
+/// The version of `smoltcp`, for the log. `kernel/Cargo.toml` pins it.
+const STACK: &str = "smoltcp 0.14.0";
+/// How often the cable is looked at, in milliseconds.
+const LINK_CHECK_MS: u64 = 250;
+/// The longest the task sleeps, in milliseconds.
+const MAX_SLEEP_MS: u64 = 250;
+/// How long the settings have to stay as they are before they are read
+/// again. An address by hand is four values, written one after the other:
+/// they are taken together, not each with the old ones of the others.
+const SETTLE_MS: u64 = 150;
+/// How long the task stays awake after a frame was sent or taken, in
+/// microseconds.
+const LINGER_US: u64 = 2000;
+/// How long the start of the system waits for the cable, for an address
+/// and for the time, so that the boot log can say how it went.
+const LINK_WAIT_MS: u64 = 3000;
+const ADDRESS_WAIT_MS: u64 = 5000;
+const TIME_WAIT_MS: u64 = 2000;
+/// How long the shutdown waits for the task to end.
+const STOP_WAIT_MS: u64 = 2000;
+/// How many name queries can be under way at once.
+const NAME_QUERIES: usize = 6;
+
+/// The address the computer has, and what came with it.
+#[derive(Clone)]
+struct Lease {
+    address: Ipv4,
+    prefix: u8,
+    gateway: Option<Ipv4>,
+    dns: Vec<Ipv4>,
+    source: Source,
+    /// The DHCP server that gave it.
+    server: Option<Ipv4>,
+    /// How long it was given for, in seconds; zero for one set by hand.
+    seconds: u32,
+    /// When it was given or last renewed, in milliseconds since the start.
+    since_ms: u64,
+    /// The time servers the DHCP server named.
+    time_servers: Vec<Ipv4>,
+}
+
+/// Everything about the network. One lock holds it.
+struct Net {
+    port: Port,
+    iface: Interface,
+    sockets: SocketSet<'static>,
+    dns: SocketHandle,
+    /// The DHCP client, while it is at work.
+    dhcp: Option<SocketHandle>,
+    /// The DHCP client, while it is not: the address is set by hand, or
+    /// was given back.
+    parked_dhcp: Option<dhcpv4::Socket<'static>>,
+    settings: Network,
+    /// Whether the settings have been read at all.
+    settled: bool,
+    lease: Option<Lease>,
+    link: Link,
+    link_checked_ms: u64,
+    /// What went over the cable, as of the last look at the link.
+    counters: Counters,
+    /// The cable was in at some time since the start.
+    link_seen: bool,
+    /// Since when a DHCP server is being asked without an answer.
+    asking_since_ms: Option<u64>,
+    told_no_answer: bool,
+    /// Until when an address is kept that the user asked to renew.
+    renew_by_hand_ms: Option<u64>,
+    /// The address was given back; nobody is asked until told to.
+    released: bool,
+    /// How often a DHCP server has given or renewed the address.
+    grants: u64,
+    told_unusable: String,
+    time: clock::Sync,
+    table: sockets::Table,
+}
+
+/// How the clock stands with the network, as [`Snapshot`] carries it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ClockNow {
+    Off,
+    Waiting,
+    /// No server could be asked, or none answered; it is tried again later.
+    Failed,
+    Set {
+        server: Ipv4,
+        at_ms: u64,
+        zone: Zone,
+    },
+}
+
+/// The state of the network at one moment, as [`info`] hands it out.
+#[derive(Clone, Copy)]
+pub struct Snapshot {
+    pub state: State,
+    pub source: Source,
+    pub adapter: &'static str,
+    pub location: Option<Location>,
+    pub mac: Mac,
+    pub link: Link,
+    pub address: Option<Ipv4>,
+    pub prefix: u8,
+    pub gateway: Option<Ipv4>,
+    pub dns: [Ipv4; 3],
+    pub dns_count: usize,
+    pub dhcp_server: Option<Ipv4>,
+    pub lease: u32,
+    pub lease_since_ms: u64,
+    pub counters: Counters,
+    pub clock: ClockNow,
+    pub name: FixedString<64>,
+    /// The address is asked for from a DHCP server (it is not set by hand).
+    pub automatic: bool,
+    /// The address was given back and nobody is asked for one.
+    pub released: bool,
+}
+
+impl Snapshot {
+    const NONE: Snapshot = Snapshot {
+        state: State::NoAdapter,
+        source: Source::Nobody,
+        adapter: "",
+        location: None,
+        mac: Mac([0; 6]),
+        link: Link {
+            up: false,
+            speed: 0,
+            full_duplex: false,
+        },
+        address: None,
+        prefix: 0,
+        gateway: None,
+        dns: [Ipv4::UNSPECIFIED; 3],
+        dns_count: 0,
+        dhcp_server: None,
+        lease: 0,
+        lease_since_ms: 0,
+        counters: Counters {
+            sent_frames: 0,
+            sent_bytes: 0,
+            received_frames: 0,
+            received_bytes: 0,
+            dropped: 0,
+        },
+        clock: ClockNow::Off,
+        name: FixedString::new(),
+        automatic: true,
+        released: false,
+    };
+
+    /// How much of the lease is left, in seconds.
+    pub fn lease_left(&self) -> u32 {
+        let passed = millis().saturating_sub(self.lease_since_ms) / 1000;
+        (self.lease as u64).saturating_sub(passed) as u32
+    }
+
+    /// The same as a [`Status`], which has the words for it.
+    pub fn status(&self) -> Status {
+        use core::fmt::Write;
+        let mut place = String::new();
+        if let Some(location) = self.location {
+            let _ = write!(place, "{location}");
+        }
+        Status {
+            state: self.state,
+            adapter: String::from(self.adapter),
+            place,
+            mac: self.mac,
+            link: self.link,
+            source: self.source,
+            address: self.address,
+            prefix: self.prefix,
+            gateway: self.gateway,
+            dns: self.dns[..self.dns_count].to_vec(),
+            dhcp_server: self.dhcp_server,
+            lease: self.lease,
+            lease_left: self.lease_left(),
+            computer_name: String::from(self.name.as_str()),
+            automatic: self.automatic,
+            released: self.released,
+            counters: self.counters,
+            clock: match self.clock {
+                ClockNow::Off => ClockStatus::Off,
+                ClockNow::Waiting | ClockNow::Failed => ClockStatus::Waiting,
+                ClockNow::Set { server, at_ms, zone } => ClockStatus::Set {
+                    server,
+                    seconds_ago: (millis().saturating_sub(at_ms) / 1000) as u32,
+                    zone_minutes: zone.0,
+                },
+            },
+        }
+    }
+}
+
+static NET: Mutex<Option<Net>> = Mutex::new("network", None);
+static SNAPSHOT: SpinLock<Snapshot> = SpinLock::new("network-state", Snapshot::NONE);
+static TASK: SpinLock<Option<TaskId>> = SpinLock::new("network-task", None);
+/// Where the timer sees that a frame waits; zero while there is no adapter.
+static PEEK_ADDRESS: AtomicU64 = AtomicU64::new(0);
+static PEEK_MASK: AtomicU8 = AtomicU8::new(0);
+/// The settings of the network in the registry have changed.
+static SETTINGS_CHANGED: AtomicBool = AtomicBool::new(false);
+/// When they last did, in milliseconds since the network was started.
+static SETTINGS_CHANGED_MS: AtomicU64 = AtomicU64::new(0);
+static STOPPING: AtomicBool = AtomicBool::new(false);
+/// What the time-stamp counter said when the network was started.
+static BASE_TSC: AtomicU64 = AtomicU64::new(0);
+/// The tasks that wait for something to happen to a socket.
+static WAITERS: SpinLock<[Option<TaskId>; MAX_TASKS]> = SpinLock::new("network-waiters", [None; MAX_TASKS]);
+
+/// Microseconds since the network was started. The stack counts its time
+/// with this; a tick of the timer would be a hundred times too coarse.
+pub fn micros() -> u64 {
+    let hz = time::tsc_hz();
+    if hz == 0 {
+        return time::uptime_ms() * 1000;
+    }
+    let passed = cpu::rdtsc().wrapping_sub(BASE_TSC.load(Ordering::Relaxed));
+    (passed as u128 * 1_000_000 / hz as u128) as u64
+}
+
+/// Milliseconds since the network was started.
+pub fn millis() -> u64 {
+    micros() / 1000
+}
+
+fn instant(now_us: u64) -> Instant {
+    Instant::from_micros(now_us as i64)
+}
+
+/// The state of the network. Never waits.
+pub fn info() -> Snapshot {
+    *SNAPSHOT.lock()
+}
+
+/// Whether the system has a network adapter that runs.
+pub fn is_available() -> bool {
+    PEEK_ADDRESS.load(Ordering::Relaxed) != 0
+}
+
+/// Called by the system tick, a hundred times a second, in interrupt
+/// context: wakes the task if the adapter has taken a frame.
+pub fn on_tick() {
+    let address = PEEK_ADDRESS.load(Ordering::Relaxed);
+    if address == 0 {
+        return;
+    }
+    // SAFETY: the address is a byte of a ring of the adapter, in memory
+    // that is mapped where it lies and never given back while the address
+    // is published. The adapter may write it at any time, so it is read as
+    // device memory; nothing is concluded from it but "look now".
+    let mark = unsafe { core::ptr::read_volatile(address as *const u8) };
+    if mark & PEEK_MASK.load(Ordering::Relaxed) != 0 {
+        kick();
+    }
+}
+
+/// Wakes the network's task: there is something to send, or to look at.
+pub fn kick() {
+    let task = *TASK.lock();
+    if let Some(task) = task {
+        task::wake(task);
+    }
+}
+
+/// Called by the registry service after a change to the system's branch.
+pub fn settings_changed() {
+    if is_available() {
+        SETTINGS_CHANGED_MS.store(millis(), Ordering::Relaxed);
+        SETTINGS_CHANGED.store(true, Ordering::Relaxed);
+        kick();
+    }
+}
+
+/// Puts the calling task among those that are woken when something
+/// happens to a socket.
+fn add_waiter() {
+    let me = task::current();
+    let mut waiters = WAITERS.lock();
+    if waiters.contains(&Some(me)) {
+        return;
+    }
+    if let Some(free) = waiters.iter_mut().find(|slot| slot.is_none()) {
+        *free = Some(me);
+    }
+}
+
+fn wake_waiters() {
+    let waiters = core::mem::replace(&mut *WAITERS.lock(), [None; MAX_TASKS]);
+    for task in waiters.into_iter().flatten() {
+        task::wake(task);
+    }
+}
+
+/// Runs `f` with the network, if there is one.
+fn with<T>(f: impl FnOnce(&mut Net) -> T) -> Option<T> {
+    NET.lock().as_mut().map(f)
+}
+
+/// What one look of the task came to.
+struct Turn {
+    /// How long the task may sleep, in milliseconds.
+    sleep_ms: u64,
+    /// A frame was sent or taken.
+    busy: bool,
+    /// Something may have happened to a socket.
+    changed: bool,
+}
+
+impl Net {
+    fn new(adapter: alloc::boxed::Box<dyn adapter::Adapter>) -> Net {
+        let mac = adapter.mac();
+        let mut port = Port::new(adapter);
+        let mut config = Config::new(HardwareAddress::Ethernet(EthernetAddress(mac.0)));
+        // Port numbers and the numbers of DHCP exchanges are drawn from
+        // this: different on every machine and at every start.
+        let clock = rtc::now().map_or(0, |now| {
+            (now.second as u64) | (now.minute as u64) << 8 | (now.hour as u64) << 16 | (now.day as u64) << 24
+        });
+        config.random_seed = cpu::rdtsc() ^ clock.rotate_left(32) ^ u64::from_le_bytes([
+            mac.0[0], mac.0[1], mac.0[2], mac.0[3], mac.0[4], mac.0[5], 0x5A, 0xA5,
+        ]);
+        let iface = Interface::new(config, &mut port, instant(micros()));
+        let mut sockets = SocketSet::new(Vec::new());
+        let queries: Vec<Option<dns::DnsQuery>> = (0..NAME_QUERIES).map(|_| None).collect();
+        let dns = sockets.add(dns::Socket::new(&[], queries));
+        Net {
+            port,
+            iface,
+            sockets,
+            dns,
+            dhcp: None,
+            parked_dhcp: None,
+            settings: Network::default(),
+            settled: false,
+            lease: None,
+            link: Link::default(),
+            link_checked_ms: 0,
+            counters: Counters::default(),
+            link_seen: false,
+            asking_since_ms: None,
+            told_no_answer: false,
+            renew_by_hand_ms: None,
+            released: false,
+            grants: 0,
+            told_unusable: String::new(),
+            time: clock::Sync::new(),
+            table: sockets::Table::new(),
+        }
+    }
+
+    fn state(&self) -> State {
+        if !self.link.up {
+            State::NoCable
+        } else if self.lease.is_none() {
+            State::NoAddress
+        } else {
+            State::Connected
+        }
+    }
+
+    /// One look: what has come in, what is due, what has changed.
+    fn turn(&mut self) -> Turn {
+        let now_us = micros();
+        let now_ms = now_us / 1000;
+        // Changed settings are read once they have stood for a moment.
+        let unsettled = SETTINGS_CHANGED.load(Ordering::Relaxed);
+        let settle_in = (SETTINGS_CHANGED_MS.load(Ordering::Relaxed) + SETTLE_MS).saturating_sub(now_ms);
+        if (unsettled && settle_in == 0) || !self.settled {
+            SETTINGS_CHANGED.store(false, Ordering::Relaxed);
+            self.read_settings(now_ms);
+        }
+        if now_ms.saturating_sub(self.link_checked_ms) >= LINK_CHECK_MS || !self.link_seen && !self.link.up {
+            self.check_link(now_ms);
+        }
+        self.port.now_us = now_us;
+        self.port.sent = false;
+        self.port.received = false;
+        let result = self.iface.poll(instant(now_us), &mut self.port, &mut self.sockets);
+        self.dhcp_events(now_ms);
+        self.address_upkeep(now_ms);
+        self.clock_turn(now_ms);
+        self.table_upkeep(now_ms);
+        self.publish();
+        let due = self.iface.poll_delay(instant(now_us), &self.sockets);
+        Turn {
+            sleep_ms: due
+                .map_or(MAX_SLEEP_MS, |delay| delay.total_millis())
+                .min(MAX_SLEEP_MS)
+                .min(if unsettled && settle_in > 0 { settle_in } else { MAX_SLEEP_MS }),
+            busy: self.port.sent || self.port.received,
+            changed: result == smoltcp::iface::PollResult::SocketStateChanged || self.port.received,
+        }
+    }
+
+    /// Leaves a copy of the state for [`info`], and tells the timer where
+    /// the adapter marks the next frame.
+    fn publish(&mut self) {
+        let peek = self.port.adapter.peek();
+        PEEK_MASK.store(peek.mask, Ordering::Relaxed);
+        PEEK_ADDRESS.store(peek.address, Ordering::Relaxed);
+
+        let mut name = FixedString::new();
+        name.push_str(&self.settings.computer_name);
+        let mut snapshot = Snapshot {
+            state: self.state(),
+            adapter: self.port.adapter.name(),
+            location: Some(self.port.adapter.location()),
+            mac: self.port.adapter.mac(),
+            link: self.link,
+            counters: self.counters,
+            clock: self.time.now(self.settings.time_from_network),
+            name,
+            automatic: !matches!(self.settings.address, Address::Manual(_)),
+            released: self.released,
+            ..Snapshot::NONE
+        };
+        if let Some(lease) = &self.lease {
+            snapshot.source = lease.source;
+            snapshot.address = Some(lease.address);
+            snapshot.prefix = lease.prefix;
+            snapshot.gateway = lease.gateway;
+            snapshot.dns_count = lease.dns.len().min(snapshot.dns.len());
+            snapshot.dns[..snapshot.dns_count].copy_from_slice(&lease.dns[..snapshot.dns_count]);
+            snapshot.dhcp_server = lease.server;
+            snapshot.lease = lease.seconds;
+            snapshot.lease_since_ms = lease.since_ms;
+        }
+        let changed = {
+            let mut current = SNAPSHOT.lock();
+            // What the sign in the taskbar shows and says.
+            let changed = current.state != snapshot.state
+                || current.address != snapshot.address
+                || current.automatic != snapshot.automatic
+                || current.released != snapshot.released;
+            *current = snapshot;
+            changed
+        };
+        if changed {
+            crate::gui::desktop::network_changed();
+        }
+    }
+}
+
+/// The task of the network.
+fn run() {
+    let mut awake_until_us = 0;
+    while !STOPPING.load(Ordering::Relaxed) {
+        let Some(turn) = with(Net::turn) else {
+            break;
+        };
+        if turn.changed {
+            wake_waiters();
+        }
+        let now_us = micros();
+        if turn.busy {
+            awake_until_us = now_us + LINGER_US;
+        }
+        if now_us < awake_until_us {
+            // Stays awake: whoever was woken runs now, and if nobody else
+            // can run, this returns at once and the next look follows.
+            task::yield_now();
+        } else {
+            task::wait_timeout(turn.sleep_ms.max(1));
+        }
+    }
+}
+
+/// Waits until `done` says so, `timeout_ms` at the longest.
+fn wait_until(timeout_ms: u64, done: impl Fn() -> bool) -> bool {
+    let end = millis() + timeout_ms;
+    loop {
+        if done() {
+            return true;
+        }
+        if millis() >= end {
+            return false;
+        }
+        task::wait_timeout(20);
+    }
+}
+
+/// Finds the adapter and starts the network. A computer without an
+/// adapter that the system knows goes on without a network; the log says
+/// so in one line.
+pub fn start() {
+    BASE_TSC.store(cpu::rdtsc(), Ordering::Relaxed);
+    let Some(adapter) = adapter::probe() else {
+        return;
+    };
+    let (receive, transmit) = adapter.rings();
+    let mut net = Net::new(adapter);
+    // The settings are read here, so that the line about the start can say
+    // what was read; the cable is looked at by the task.
+    net.read_settings(millis());
+    let name = net.settings.computer_name.clone();
+    let by_hand = matches!(net.settings.address, Address::Manual(_));
+    net.publish();
+    *NET.lock() = Some(net);
+    log_ok!(
+        "Started network adapter ({receive} receive and {transmit} transmit descriptors, polled {} times a second; no interrupt line)",
+        time::TICK_HZ
+    );
+    match task::spawn("network", run) {
+        Ok(task) => *TASK.lock() = Some(task),
+        Err(error) => {
+            log_fail!("Network — the task of the network could not be started ({error})");
+            PEEK_ADDRESS.store(0, Ordering::Relaxed);
+            *NET.lock() = None;
+            *SNAPSHOT.lock() = Snapshot::NONE;
+            return;
+        }
+    }
+    log_ok!(
+        "Started network ({STACK}; computer name {name}; address {})",
+        if by_hand { "set by hand" } else { "from DHCP" }
+    );
+
+    // The rest comes by itself. The start waits a little for it, so that
+    // the log on the screen says how it went.
+    if !wait_until(LINK_WAIT_MS, || info().link.up) {
+        log_info!("Network cable is not connected; the network starts when it is");
+        return;
+    }
+    if !wait_until(ADDRESS_WAIT_MS, || info().state == State::Connected) {
+        log_info!("No address from a DHCP server yet; the network goes on asking");
+        return;
+    }
+    if !wait_until(TIME_WAIT_MS, || !matches!(info().clock, ClockNow::Waiting)) {
+        log_info!("No answer from a time server yet; the clock of the computer is used until one comes");
+    }
+}
+
+/// Stops the network for a shutdown: ends the task, closes what programs
+/// had open, and stops the adapter. Does nothing where there is none.
+pub fn stop() {
+    let task = TASK.lock().take();
+    let Some(task) = task else {
+        return;
+    };
+    STOPPING.store(true, Ordering::Relaxed);
+    task::wake(task);
+    let ended = task::join(task, STOP_WAIT_MS);
+    // The timer no longer looks at the adapter's memory.
+    PEEK_ADDRESS.store(0, Ordering::Relaxed);
+    let Some(mut net) = NET.lock().take() else {
+        return;
+    };
+    let closed = net.table.abort_all(&mut net.sockets);
+    // One last look, so that the other ends are told.
+    let now_us = micros();
+    net.port.now_us = now_us;
+    let _ = net.iface.poll(instant(now_us), &mut net.port, &mut net.sockets);
+    let counters = net.port.adapter.counters();
+    let location = net.port.adapter.location();
+    let stopped = net.port.adapter.stop();
+    *SNAPSHOT.lock() = Snapshot::NONE;
+    clock::forget();
+    let sockets = match closed {
+        0 => String::from("no socket of a program was open"),
+        1 => String::from("1 socket of a program closed"),
+        count => alloc::format!("{count} sockets of programs closed"),
+    };
+    if ended {
+        log_ok!(
+            "Stopped network ({sockets}; {} sent, {} received)",
+            duffos_net::words::count(counters.sent_frames, "frame", "frames"),
+            duffos_net::words::count(counters.received_frames, "frame", "frames")
+        );
+    } else {
+        log_warn!("Network — its task did not end in {STOP_WAIT_MS} ms; the adapter is stopped under it ({sockets})");
+    }
+    if stopped {
+        log_ok!("Stopped network adapter at {location}");
+    } else {
+        log_warn!("Network adapter at {location} — it did not come out of its reset; it is left as it is");
+    }
+    // The memory of the rings is not given back: whatever the adapter
+    // still does, it does to memory nobody else uses.
+    core::mem::forget(net);
+}

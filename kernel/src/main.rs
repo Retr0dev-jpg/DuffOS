@@ -23,6 +23,7 @@ mod input;
 mod installer;
 mod klog;
 mod mm;
+mod net;
 mod panic;
 mod power;
 mod registry;
@@ -85,6 +86,9 @@ fn kernel_main() -> ! {
     mount_root_file_system();
     registry::load();
     installer::recover();
+    // After the registry, which holds the settings of the network; before
+    // the desktop, which shows how the network stands.
+    net::start();
     start_input();
     let desktop_task = start_desktop();
     if desktop_task.is_none() {
@@ -1352,7 +1356,7 @@ fn start_desktop() -> Option<TaskId> {
                     )
                 };
                 log_ok!(
-                    "Started taskbar (list of programs, {buttons_in_words}, {}, clock)",
+                    "Started taskbar (list of programs, {buttons_in_words}, {}, sign of the network, clock)",
                     if current.group_windows {
                         "one button for all windows of a program"
                     } else {

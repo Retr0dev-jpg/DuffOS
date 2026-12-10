@@ -72,7 +72,7 @@ wait-serial "shell? /> " 10
 
 # The File Explorer does not hand over a file that is no package, and
 # does not open a package that is named something else.
-line "cat /samples/clock-1.0.0.duff > /tmp/clock.txt"
+line "cat /samples/clock-2.0.0.duff > /tmp/clock.txt"
 wait-serial "shell? /> " 20
 mouse-to 425 357
 mouse-click
@@ -127,9 +127,9 @@ wait-serial "shell? /> " 10
 line "/samples/faults.app fill /tmp/filler.bin 64"
 wait-serial "KiB); 64 KiB of the volume are free" 120
 wait-serial "shell? /> " 30
-line "/System/Apps/installer.app /samples/clock-1.0.0.duff"
-wait-serial "installer| refused /samples/clock-1.0.0.duff: it needs 103 KB on the volume, and 64 KB are free" 20
-wait-serial "installer| says: clock-1.0.0.duff cannot be installed: it needs 103 KB on the volume, and 64 KB are free. Nothing was changed. [Close]" 10
+line "/System/Apps/installer.app /samples/clock-2.0.0.duff"
+wait-serial "installer| refused /samples/clock-2.0.0.duff: it needs 285 KB on the volume, and 64 KB are free" 20
+wait-serial "installer| says: clock-2.0.0.duff cannot be installed: it needs 285 KB on the volume, and 64 KB are free. Nothing was changed. [Close]" 10
 sleep 400
 shot p4-refused-04-room
 key ret
@@ -148,11 +148,11 @@ wait-serial "shell? /> " 10
 # With the room back, the same package is installed.
 line "rm /tmp/filler.bin"
 wait-serial "shell? /> " 30
-line "/System/Apps/installer.app /samples/clock-1.0.0.duff"
-wait-serial "installer| asks: Install Clock 1.0.0? Packages are not signed: nothing says who made this one. [Install | Cancel]" 20
+line "/System/Apps/installer.app /samples/clock-2.0.0.duff"
+wait-serial "installer| asks: Install Clock 2.0.0? Packages are not signed: nothing says who made this one. [Install | Cancel]" 20
 key ret
-wait-serial "installer| installed clock 1.0.0 in /Apps/Clock" 30
-wait-serial "installer| says: Clock 1.0.0 is installed. It is in the Menu and on the desktop now. [Close]" 10
+wait-serial "installer| installed clock 2.0.0 in /Apps/Clock" 30
+wait-serial "installer| says: Clock 2.0.0 is installed. It is in the Menu and on the desktop now. [Close]" 10
 key ret
 wait-serial "shell? /> " 10
 line "shutdown"
@@ -164,4 +164,4 @@ host-ls "/Apps"
 host-ls "/Home"
 host-file "/Home/Desktop/Clock.link" "program = clock"
 host-missing "/Home/planted.txt"
-host-file "/System/Registry/system.txt" "installed/clock/version = 1.0.0"
+host-file "/System/Registry/system.txt" "installed/clock/version = 2.0.0"

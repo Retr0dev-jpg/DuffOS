@@ -1,0 +1,50 @@
+# Phase 6: a DHCP server that is silent, a lease that is renewed, and a
+# lease that runs out. The lab's server does not answer at the start: the
+# system starts all the same, says that no address has come yet, and warns
+# after ten seconds. Once the server answers, the address is there. Its
+# leases are 20 seconds long: after half of that the computer asks again
+# and the lease is renewed. Then the server falls silent again, the lease
+# runs out, the log warns that the address is lost, and the address comes
+# back when the server answers.
+option features test-mirror,start-windows
+option network lab
+option lab dhcp off
+option lab lease 20
+wait-serial "[  OK  ] Started network (smoltcp 0.14.0; computer name duffos; address from DHCP)" 120
+wait-serial "[ INFO ] Network link is up (1000 Mb/s, full duplex)" 20
+wait-serial "[ INFO ] No address from a DHCP server yet; the network goes on asking" 30
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+wait-log "Started desktop (" 20
+
+wait-log "[ WARN ] DHCP — no answer from a server for 10 s; the network goes on asking" 40
+expect-lab "DHCP: did not answer 52:54:00:12:34:56 (switched off)"
+reject-lab "DHCP: offered"
+line "ipconfig"
+wait-serial "shell| State             no address yet: a DHCP server is being asked" 20
+wait-serial "shell? /> " 10
+
+# The server answers: the next time the computer asks, it has its address.
+lab dhcp on
+wait-serial "[  OK  ] Got an address from DHCP (10.77.0.50/24 from 10.77.0.1, lease 20 s; gateway 10.77.0.1; DNS 10.77.0.1)" 30
+wait-lab "DHCP: gave 10.77.0.50 to 52:54:00:12:34:56 (20 s; computer name duffos)" 10
+wait-log "[  OK  ] Set the clock from the network (10.77.0.1: " 20
+
+# Half of the lease later.
+wait-serial "[  OK  ] Renewed the DHCP lease (10.77.0.50 from 10.77.0.1, 20 s more)" 30
+wait-lab "DHCP: renewed 10.77.0.50 for 52:54:00:12:34:56 (20 s; computer name duffos)" 10
+
+# The server is silent until the lease has run out.
+lab dhcp off
+wait-serial "[ WARN ] DHCP — lost the lease of 10.77.0.50 (it ran out, or 10.77.0.1 took it back; 0 connections ended); asking again" 60
+line "ping 10.77.0.1"
+wait-serial "shell| ping: The computer has no address on the network yet" 20
+wait-serial "shell? /> " 10
+lab dhcp on
+wait-serial "[  OK  ] Got an address from DHCP (10.77.0.50/24 from 10.77.0.1, lease 20 s; gateway 10.77.0.1; DNS 10.77.0.1)" 40
+line "ping -n 1 10.77.0.1"
+wait-serial "shell| Sent 1, answered 1, lost 0 (0%)." 20
+wait-serial "shell? /> " 10
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+quit

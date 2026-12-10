@@ -11,7 +11,7 @@ wait-serial "shell? /> " 120
 wait-log "explorer| /Home: 3 items" 10
 wait-log "Started desktop (" 20
 key ctrl-esc
-wait-serial ": Notepad | File Explorer | Command Prompt | Settings | Task Manager | Restart | Shut down" 10
+wait-serial ": Notepad | File Explorer | Command Prompt | Settings | Task Manager | Registry Editor | Restart | Shut down" 10
 key esc
 wait-serial "desktop| menu closed" 10
 line "cat /Apps/Clock/clock.app"
@@ -28,11 +28,11 @@ wait-serial "shell| reg: system: nothing is stored at or below this key" 10
 wait-serial "shell? /> " 10
 
 # The same program, from the package of the system.
-line "/System/Apps/installer.app /samples/clock-1.0.0.duff"
-wait-serial "installer| asks: Install Clock 1.0.0? Packages are not signed: nothing says who made this one. [Install | Cancel]" 20
+line "/System/Apps/installer.app /samples/clock-2.0.0.duff"
+wait-serial "installer| asks: Install Clock 2.0.0? Packages are not signed: nothing says who made this one. [Install | Cancel]" 20
 key ret
-wait-serial "installer| installed clock 1.0.0 in /Apps/Clock" 30
-wait-serial "installer| says: Clock 1.0.0 is installed. It is in the Menu and on the desktop now. [Close]" 10
+wait-serial "installer| installed clock 2.0.0 in /Apps/Clock" 30
+wait-serial "installer| says: Clock 2.0.0 is installed. It is in the Menu and on the desktop now. [Close]" 10
 key ret
 wait-serial "shell? /> " 10
 line "shutdown"

@@ -231,9 +231,11 @@ impl Blender {
                 let odd = ((below >> 8) & LOW) * rest + ((above >> 8) & LOW) * alpha;
                 (even & LOW) | (odd & !LOW)
             }
-            _ => self
-                .layout
-                .encode(self.layout.decode(below).blend(self.layout.decode(above), alpha)),
+            _ => self.layout.encode(
+                self.layout
+                    .decode(below)
+                    .blend(self.layout.decode(above), alpha),
+            ),
         }
     }
 }

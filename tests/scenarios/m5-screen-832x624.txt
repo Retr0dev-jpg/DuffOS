@@ -35,7 +35,7 @@ shot m5-832x624-explorer
 key alt-tab
 wait-serial "desktop| focus 2" 10
 line "ls"
-wait-serial "1595  readme.txt" 20
+wait-serial "1931  readme.txt" 20
 wait-serial "shell? /> " 20
 sleep 200
 shot m5-832x624-prompt

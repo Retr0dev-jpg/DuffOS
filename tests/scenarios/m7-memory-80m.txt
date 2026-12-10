@@ -1,7 +1,7 @@
 # Phase 5: 80 MiB of RAM, of which the firmware leaves about 28 MiB to the
 # kernel. With that DuffOS runs everything at 1280x800 on this firmware:
 # the Desktop with its icons, a File Explorer and a Command Prompt, and
-# everything must still work. This is what m7-memory-72m was up to 0.4,
+# everything must still work. This is what m7-memory-73m was up to 0.4,
 # when the icons were drawn by the kernel; the Desktop is a program now,
 # with memory of its own (about 0.8 MiB), and the two programs that used
 # to be opened at the start are opened from the Menu, by keys.

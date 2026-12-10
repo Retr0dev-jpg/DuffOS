@@ -22,14 +22,14 @@ wait-serial "Started command prompt (window 1)" 10
 wait-serial "shell? /> " 20
 line "mkdir /Home/Work"
 line "echo in it > /Home/Work/paper.txt"
-line "/System/Apps/installer.app /samples/clock-1.0.0.duff"
+line "/System/Apps/installer.app /samples/clock-2.0.0.duff"
 wait-serial "[Install | Cancel] (x) Put a shortcut on the desktop" 20
 key shift-tab
 key spc
 wait-serial "installer| box ( )" 10
 key ret
 wait-serial "installer| answer: Install, box ( )" 10
-wait-serial "installer| says: Clock 1.0.0 is installed. It is in the Menu now. [Close]" 30
+wait-serial "installer| says: Clock 2.0.0 is installed. It is in the Menu now. [Close]" 30
 key ret
 wait-serial "shell? /> " 10
 wait-log "Stopped installer (window 2)" 10
@@ -97,7 +97,7 @@ wait-serial "explorer| /System: " 10
 type "apps"
 key ret
 key ret
-wait-serial "explorer| /System/Apps: 8 items" 10
+wait-serial "explorer| /System/Apps: 9 items" 10
 type "notepad"
 key ret
 wait-serial "explorer| kind of notepad.app: Program, picture notepad" 10
@@ -119,7 +119,7 @@ wait-serial "desktop| focus desktop" 10
 
 # Settings, "Apps": the button beside "Uninstall".
 key ctrl-esc
-wait-serial ": Notepad | File Explorer | Command Prompt | Clock | Settings | Task Manager | Restart | Shut down" 10
+wait-serial ": Notepad | File Explorer | Command Prompt | Clock | Settings | Task Manager | Registry Editor | Restart | Shut down" 10
 key down
 key down
 key down
@@ -132,7 +132,8 @@ key down
 key down
 key down
 key down
-wait-serial "settings| Apps: 1 installed (Clock 1.0.0 in /Apps/Clock, 2 files, 71 KB), marked Clock, keyboard on Pages" 10
+key down
+wait-serial "settings| Apps: 1 installed (Clock 2.0.0 in /Apps/Clock, 2 files, 252 KB), marked Clock, keyboard on Pages" 10
 key tab
 key tab
 key tab
@@ -182,7 +183,7 @@ wait-serial "icons| /Home/Desktop: 10 icons (Notepad, Command Prompt, Settings, 
 # Settings, "Desktop": the button at the foot of the page puts back the
 # ones that are gone, and says so; pressed again, it finds none missing.
 key ctrl-esc
-wait-serial ": Notepad | File Explorer | Command Prompt | Clock | Settings | Task Manager | Restart | Shut down" 10
+wait-serial ": Notepad | File Explorer | Command Prompt | Clock | Settings | Task Manager | Registry Editor | Restart | Shut down" 10
 key down
 key down
 key down

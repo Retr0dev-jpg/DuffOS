@@ -48,6 +48,7 @@ pub mod fs;
 pub mod gui;
 pub mod io;
 pub mod mem;
+pub mod net;
 pub mod note;
 pub mod packages;
 pub mod process;

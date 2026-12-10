@@ -1,0 +1,65 @@
+# Phase 6: the sign of the network on the taskbar, beside the clock, on a
+# machine in the lab. It says how the network stands when the pointer
+# rests on it: connected, with the address; the cable out; no address
+# while a DHCP server is asked; no address after it was given back. A
+# click opens Settings on its page "Network"; with Settings open on
+# another page, a click brings that page and no second Settings.
+option features test-mirror,start-windows
+option network lab
+wait-serial "[  OK  ] Got an address from DHCP (10.77.0.50/24 from 10.77.0.1, lease 2 h; gateway 10.77.0.1; DNS 10.77.0.1)" 120
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+wait-log "Started desktop (" 20
+
+mouse-to 1101 779
+wait-serial "desktop| network sign says: Connected: 10.77.0.50" 10
+sleep 300
+shot p6-net-taskbar-connected
+
+# The cable out: the sign changes, and what it says with it.
+cable out
+wait-serial "desktop| network sign: The network cable is out" 20
+wait-serial "desktop| network sign says: The network cable is out" 10
+sleep 300
+shot p6-net-taskbar-no-cable
+reject-serial "[ WARN ]"
+
+# The cable in with a DHCP server that is silent: no address yet.
+lab dhcp off
+cable in
+wait-serial "desktop| network sign: No address yet: asking a DHCP server" 20
+sleep 300
+shot p6-net-taskbar-no-address
+lab dhcp on
+wait-serial "desktop| network sign: Connected: 10.77.0.50" 30
+
+# Given back, and asked for again.
+# (The sign is the desktop's and the words are the prompt's: which of the
+# two is in the log first is not settled.)
+line "ipconfig /release"
+wait-serial "shell| The address was given back." 20
+wait-serial "shell? /> " 10
+wait-log "desktop| network sign: No address: it was given back" 20
+line "ipconfig /renew"
+wait-serial "desktop| network sign: Connected: 10.77.0.50" 30
+wait-log "shell| State             connected" 30
+sleep 300
+
+# A click on the sign.
+mouse-to 1101 779
+mouse-click
+wait-serial "desktop| network sign: opens Settings on its page Network" 10
+wait-serial "Started settings (window 3, opening network)" 20
+wait-serial "settings| Network: connected; adapter Intel 82540EM Gigabit Ethernet (PCI 00:02.0); address 10.77.0.50, mask 255.255.255.0; gateway 10.77.0.1, DNS 10.77.0.1; set from a DHCP server; name duffos; time from the network yes, keyboard on Pages" 20
+sleep 500
+shot p6-net-taskbar-settings
+# Settings on another page: the click brings the page "Network".
+key up
+wait-serial "settings| Keyboard: shortcuts in menus " 10
+mouse-click
+wait-serial "desktop| network sign: opens Settings on its page Network" 10
+wait-serial "settings| Network: connected; adapter " 20
+reject-serial "Started settings (window 4"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+quit

@@ -14,7 +14,7 @@ option features test-mirror
 wait-serial "[  OK  ] Started desktop (1280x800, no window is open)" 120
 expect-serial "[ INFO ] No program is opened at the start; the Menu and the icons of the desktop open them"
 expect-serial "[  OK  ] Started window manager (no window is open; 1280x756 pixels for windows)"
-expect-serial "[  OK  ] Started taskbar (list of programs, no button for a window yet, one button for all windows of a program, clock)"
+expect-serial "[  OK  ] Started taskbar (list of programs, no button for a window yet, one button for all windows of a program, sign of the network, clock)"
 expect-serial "/System/Apps/desktop.app, a program of the system;"
 expect-serial "[  OK  ] Started desktop icons (window 0)"
 wait-serial "icons| /Home/Desktop: 7 icons (Computer, Home, Documents, Notepad, Command Prompt, Settings, Recycle Bin)" 20

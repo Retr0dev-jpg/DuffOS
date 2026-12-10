@@ -1,0 +1,34 @@
+# Phase 6: where the desktop shows the network, on a machine without a
+# network adapter. The sign beside the clock says so when the pointer
+# rests on it; a click opens Settings on its page "Network", which shows
+# that there is no adapter and offers no renewal; the Task Manager's box
+# says "no adapter". Nothing warns.
+option features test-mirror,start-windows
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+wait-log "Started desktop (" 20
+
+expect-serial "[ INFO ] No network adapter found; the network is not used"
+mouse-to 1101 779
+wait-serial "desktop| network sign says: No network adapter" 10
+sleep 300
+shot p6-net-no-adapter-sign
+mouse-click
+wait-serial "desktop| network sign: opens Settings on its page Network" 10
+wait-serial "Started settings (window 3, opening network)" 20
+wait-serial "settings| Network: no network adapter that DuffOS knows; adapter none; address none; gateway none, DNS none; set from a DHCP server; name duffos; time from the network yes, keyboard on Pages" 20
+sleep 500
+shot p6-net-no-adapter-settings
+# There is nothing to renew: the keyboard goes to the switch first.
+key tab
+wait-serial "keyboard on Network(Automatic)" 10
+
+key ctrl-shift-esc
+wait-serial "Started task manager (window 4)" 20
+wait-serial "taskmgr| network: no adapter" 20
+sleep 1200
+shot p6-net-no-adapter-task-manager
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"
+quit

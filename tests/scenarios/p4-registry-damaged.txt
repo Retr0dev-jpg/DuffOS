@@ -65,7 +65,7 @@ wait-serial "[  OK  ] Started registry (/System/Registry: 2 branches, 5 values; 
 wait-serial "[ WARN ] Settings — system/taskbar/date = maybe is not yes or no; system/desktop/colour = nocolour is not a colour of the desktop; what holds when nothing is set is in use instead" 20
 wait-serial "shell? /> " 120
 # The file says "no" last, and the last line counts.
-wait-log "[  OK  ] Started taskbar (list of programs, 2 buttons for 2 windows, one button for each window, clock)" 30
+wait-log "[  OK  ] Started taskbar (list of programs, 2 buttons for 2 windows, one button for each window, sign of the network, clock)" 30
 wait-log "[ INFO ] The icons of the desktop are switched off in Settings" 20
 sleep 500
 line "reg"

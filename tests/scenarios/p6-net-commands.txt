@@ -1,0 +1,178 @@
+# Phase 6: the commands of the network at the Command Prompt, on a machine
+# in the lab of the runner. "ipconfig" shows the address; "ping" asks a
+# machine by its address and by its name, one that does not answer, and
+# goes on until Ctrl+C with -t; "nslookup" asks the name server; "arp"
+# names the machine it heard; "curl" shows a file of the lab's web server,
+# writes one to the disk, takes a file that comes in pieces, and says what
+# is wrong where something is: no such file, HTTPS, a name nobody knows, a
+# port nobody listens on, a machine that does not answer. "netstat" shows
+# the connection a program holds, and nothing once the program has ended.
+# The files that were written are read on the disk after the machine has
+# stopped.
+option features test-mirror,start-windows
+option network lab
+option lab file /hello.txt "Hello from the lab.\n"
+option lab bytes /big.bin 300000
+option lab chunks /pieces "piece by piece\n"
+wait-serial "[  OK  ] Got an address from DHCP (10.77.0.50/24 from 10.77.0.1, lease 2 h; gateway 10.77.0.1; DNS 10.77.0.1)" 120
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+wait-log "Started desktop (" 20
+
+line "help"
+wait-serial "shell? /> " 20
+expect-serial "show the network; renew the address or give it back"
+expect-serial "ask a computer whether it answers (-t: until Ctrl+C)"
+expect-serial "ask the name servers for the addresses of a name"
+expect-serial "list the machines heard on the cable"
+expect-serial "list the sockets of the programs"
+expect-serial "fetch what an http:// address names (-o: into a file)"
+
+line "ipconfig"
+wait-serial "shell| Computer name     duffos" 20
+wait-serial "shell| Adapter           Intel 82540EM Gigabit Ethernet (PCI 00:02.0)" 10
+wait-serial "shell| State             connected" 10
+wait-serial "shell| Address           10.77.0.50" 10
+wait-serial "shell| Mask              255.255.255.0" 10
+wait-serial "shell| Gateway           10.77.0.1" 10
+wait-serial "shell| DNS               10.77.0.1" 10
+wait-serial "shell? /> " 10
+reject-serial "shell| MAC address"
+
+# By address, four times.
+line "ping 10.77.0.1"
+wait-serial "shell| Pinging 10.77.0.1 with 32 bytes:" 20
+wait-serial "shell| Reply from 10.77.0.1: bytes=32 time=" 20
+wait-serial " TTL=64" 5
+wait-serial "shell| Sent 4, answered 4, lost 0 (0%)." 30
+wait-serial "shell| Fastest " 10
+wait-serial "shell? /> " 10
+# By name, twice.
+line "ping -n 2 files.lab"
+wait-serial "shell| Pinging files.lab [10.77.0.1] with 32 bytes:" 20
+wait-serial "shell| Sent 2, answered 2, lost 0 (0%)." 30
+wait-serial "shell? /> " 10
+# An address nobody has.
+line "ping -n 2 silent.lab"
+wait-serial "shell| Pinging silent.lab [10.77.0.99] with 32 bytes:" 20
+wait-serial "shell| No answer in 2 s" 20
+wait-serial "shell| No answer in 2 s" 20
+wait-serial "shell| Sent 2, answered 0, lost 2 (100%)." 20
+wait-serial "shell? /> " 10
+# A name nobody knows.
+line "ping nowhere.lab"
+wait-serial "shell| ping: nowhere.lab: no computer of that name is known" 30
+wait-serial "shell? /> " 10
+wait-lab "DNS: 10.77.0.50 asked for nowhere.lab: no such name" 10
+# Until Ctrl+C.
+line "ping -t 10.77.0.1"
+wait-serial "shell| Reply from 10.77.0.1: bytes=32 time=" 20
+wait-serial "shell| Reply from 10.77.0.1: bytes=32 time=" 20
+wait-serial "shell| Reply from 10.77.0.1: bytes=32 time=" 20
+key ctrl-c
+wait-serial "shell| Sent " 20
+wait-serial " lost 0 (0%)." 5
+wait-serial "shell? /> " 10
+expect-serial "shell| ^C"
+sleep 300
+shot p6-net-commands-ping
+
+line "nslookup files.lab"
+wait-serial "shell| Server    10.77.0.1" 20
+wait-serial "shell| Name      files.lab" 10
+wait-serial "shell| Address   10.77.0.1" 10
+wait-serial "shell? /> " 10
+line "nslookup nowhere.lab"
+wait-serial "shell| nslookup: nowhere.lab: no computer of that name is known" 30
+wait-serial "shell? /> " 10
+line "nslookup 10.77.0.1"
+wait-serial "shell| nslookup: 10.77.0.1: is an address already; DuffOS looks up names, not addresses" 20
+wait-serial "shell? /> " 10
+
+line "arp"
+wait-serial "shell| Address          MAC address        Heard" 20
+wait-serial "shell| 10.77.0.1        02:4c:41:42:00:01  " 10
+wait-serial " ago" 5
+wait-serial "shell? /> " 10
+reject-serial "shell| 10.77.0.99"
+
+line "netstat"
+wait-serial "shell| No program has a socket open." 20
+wait-serial "shell? /> " 10
+
+# A file to the screen.
+line "curl http://files.lab/hello.txt"
+wait-serial "shell| Hello from the lab." 30
+wait-serial "shell? /> " 10
+wait-lab "web: 10.77.0.50 asked for /hello.txt: 200, 20 bytes" 10
+# One that comes in pieces.
+line "curl http://files.lab/pieces"
+wait-serial "shell| piece by piece" 30
+wait-serial "shell? /> " 10
+wait-lab "web: 10.77.0.50 asked for /pieces: 200, 15 bytes in pieces" 10
+# Into a file, a small one and a large one.
+line "curl -o /tmp/hello.txt http://files.lab/hello.txt"
+wait-serial "shell| Wrote 20 bytes to /tmp/hello.txt in " 30
+wait-serial "shell? /> " 10
+line "curl -o /tmp/big.bin http://10.77.0.1/big.bin"
+wait-serial "shell| Wrote 293 KB to /tmp/big.bin in " 120
+wait-serial "shell? /> " 10
+wait-lab "web: 10.77.0.50 asked for /big.bin: 200, 300000 bytes" 10
+line "ls /tmp"
+wait-serial "big.bin" 20
+wait-serial "shell? /> " 10
+sleep 300
+shot p6-net-commands-curl
+# What is wrong is said.
+line "curl http://files.lab/none"
+wait-serial "shell| curl: the server answered 404 Not Found" 30
+wait-serial "shell? /> " 10
+wait-lab "web: 10.77.0.50 asked for /none: 404" 10
+line "curl https://files.lab/"
+wait-serial "shell| curl: https://files.lab/: DuffOS cannot do HTTPS yet; only addresses that begin with http:// can be fetched" 20
+wait-serial "shell? /> " 10
+line "curl http://nowhere.lab/"
+wait-serial "shell| curl: nowhere.lab: no computer of that name is known" 30
+wait-serial "shell? /> " 10
+line "curl http://10.77.0.1:81/"
+wait-serial "shell| curl: 10.77.0.1:81: the other computer refused the connection" 30
+wait-serial "shell? /> " 10
+line "curl http://silent.lab/"
+wait-serial "shell| curl: silent.lab: the server does not answer" 90
+wait-serial "shell? /> " 10
+
+# "netstat" while a program holds a connection: the program runs in this
+# prompt, the command in a second one.
+line "/samples/knock.app hold files.lab 7"
+wait-serial "shell| knock: holding the connection (Ctrl+C ends it)" 30
+key ctrl-esc
+key down
+key down
+key down
+key ret
+wait-serial "Started command prompt (window 3)" 20
+wait-serial "shell? /> " 20
+line "netstat"
+wait-serial "shell| Kind  Local                  Remote                 State       Program" 20
+wait-serial "shell| TCP   10.77.0.50:" 10
+wait-serial "10.77.0.1:7            connected   Knock (" 10
+wait-serial "shell? /> " 10
+sleep 300
+shot p6-net-commands-netstat
+key alt-tab
+wait-serial "desktop| focus 2" 10
+key ctrl-c
+wait-serial " had open on the network" 20
+wait-serial "shell? /> " 20
+line "netstat"
+wait-serial "shell| No program has a socket open." 20
+wait-serial "shell? /> " 10
+
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"
+line "shutdown"
+wait-serial "[  OK  ] Stopped network (no socket of a program was open; " 60
+wait-exit 60
+host-file "/tmp/hello.txt" "Hello from the lab."
+host-bytes "/tmp/big.bin" 300000

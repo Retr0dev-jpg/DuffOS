@@ -136,10 +136,14 @@ pub(super) fn icon(process: &Process, program: u64, buffer: u64, buffer_len: u64
     Ok(text.len() as u64)
 }
 
-/// Brings a window to the front.
+/// Brings a window to the front. A program of the system may bring any
+/// window; every other program only its own, for something the user has to
+/// see now, such as an alarm that rings.
 pub(super) fn raise(process: &Process, window: u64) -> Result<u64, Error> {
-    system_only(process)?;
     let window = u32::try_from(window).map_err(|_| Error::NotFound)?;
+    if process.window().is_none_or(|own| own.id() != window) {
+        system_only(process)?;
+    }
     if !apps::has_window(window) {
         return Err(Error::NotFound);
     }

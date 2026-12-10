@@ -3,6 +3,7 @@
 //!
 //! * [`parse`] takes a command line apart,
 //! * [`editor`] is the line editor with its history,
+//! * [`net`] holds the commands for the network,
 //! * [`Shell`] runs the built-in commands, and the programs that are named
 //!   by the path of their file.
 //!
@@ -16,6 +17,7 @@ extern crate alloc;
 
 mod commands;
 pub mod editor;
+pub mod net;
 mod output;
 pub mod parse;
 pub mod screen;
@@ -25,6 +27,10 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 use duffos_fs::{FsError, Metadata, WriteMode, path};
+use duffos_net::peers::{Neighbour, Pong, SocketInfo};
+use duffos_net::{Ipv4, Status};
+
+use net::NetError;
 
 use output::Output;
 
@@ -98,6 +104,76 @@ pub trait Env {
 
     /// Takes a value out of the registry. `Ok(false)`: there was none.
     fn registry_remove(&mut self, key: &str) -> Result<bool, String>;
+
+    // The network. An environment that says nothing about it has none:
+    // every command for the network then says that the computer has no
+    // adapter.
+
+    /// How the network stands.
+    fn net_status(&mut self) -> Status {
+        Status::default()
+    }
+
+    /// Asks the DHCP server for the address anew and waits for the answer.
+    fn net_renew(&mut self) -> Result<(), NetError> {
+        Err(NetError::NoNetwork)
+    }
+
+    /// Gives the address back to the DHCP server.
+    fn net_release(&mut self) -> Result<(), NetError> {
+        Err(NetError::NoNetwork)
+    }
+
+    /// The addresses of a name, waiting `timeout_ms` at the longest.
+    fn net_resolve(&mut self, _name: &str, _timeout_ms: u64) -> Result<Vec<Ipv4>, NetError> {
+        Err(NetError::NoNetwork)
+    }
+
+    /// Sends one echo request and waits for its answer. `number` tells
+    /// the requests of one series apart.
+    fn net_ping(&mut self, _address: Ipv4, _number: u16, _timeout_ms: u64) -> Result<Pong, NetError> {
+        Err(NetError::NoNetwork)
+    }
+
+    /// The machines on the cable the system has heard from.
+    fn net_neighbours(&mut self) -> Vec<Neighbour> {
+        Vec::new()
+    }
+
+    /// Every socket of every program.
+    fn net_sockets(&mut self) -> Result<Vec<SocketInfo>, NetError> {
+        Err(NetError::NoNetwork)
+    }
+
+    /// Opens a connection to a port of a machine. Answers a number that
+    /// names the connection to the three functions below.
+    fn net_connect(&mut self, _address: Ipv4, _port: u16, _timeout_ms: u64) -> Result<u32, NetError> {
+        Err(NetError::NoNetwork)
+    }
+
+    /// Sends bytes over a connection; answers how many were taken.
+    fn net_send(&mut self, _connection: u32, _bytes: &[u8], _timeout_ms: u64) -> Result<usize, NetError> {
+        Err(NetError::Closed)
+    }
+
+    /// Receives bytes from a connection. Zero says that the other side
+    /// has closed it and everything was read; [`NetError::TimedOut`] that
+    /// nothing came in time.
+    fn net_receive(&mut self, _connection: u32, _buffer: &mut [u8], _timeout_ms: u64) -> Result<usize, NetError> {
+        Err(NetError::Closed)
+    }
+
+    /// Closes a connection.
+    fn net_close(&mut self, _connection: u32) {}
+
+    /// Lets this much time pass.
+    fn wait_ms(&mut self, _milliseconds: u64) {}
+
+    /// Milliseconds since some moment in the past, for measuring how long
+    /// something took.
+    fn now_ms(&mut self) -> u64 {
+        0
+    }
 }
 
 /// How a program came to its end.

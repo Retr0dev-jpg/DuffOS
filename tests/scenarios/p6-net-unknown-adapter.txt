@@ -1,0 +1,35 @@
+# Phase 6: adapters DuffOS has no driver for. The machine has a virtio
+# adapter and a Realtek RTL8139, each with a cable in it. The log names each
+# in one line and says it is not used; nothing warns, and the system starts
+# as it does without an adapter: the commands say that there is none.
+option features test-mirror,start-windows
+option network silent
+option adapter rtl8139
+option qemu -netdev user,id=net1,restrict=on -device virtio-net-pci,netdev=net1,romfile=
+# QEMU gives the adapter of "option qemu" the first place on the bus.
+wait-serial "[ INFO ] Network adapter at 00:02.0 is not one DuffOS knows (" 120
+wait-serial "[1af4:10" 5
+wait-serial "]); it is not used" 5
+wait-serial "[ INFO ] Network adapter at 00:03.0 is not one DuffOS knows (" 20
+wait-serial "[10ec:8139]); it is not used" 5
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+wait-log "Started desktop (" 20
+
+reject-serial "Found network adapter"
+reject-serial "Started network"
+reject-serial "No network adapter found"
+line "ipconfig"
+wait-serial "shell| This computer has no network adapter that DuffOS knows." 20
+wait-serial "shell? /> " 10
+line "ping 10.0.2.2"
+wait-serial "shell| ping: This computer has no network adapter that DuffOS knows" 20
+wait-serial "shell? /> " 10
+line "shutdown"
+wait-serial "[  OK  ] Stopped desktop" 60
+wait-serial "[  OK  ] Stopped input subsystem" 20
+wait-exit 60
+reject-serial "Stopped network"
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"

@@ -25,8 +25,8 @@ wait-serial "explorer| /System: " 10
 type "apps"
 key ret
 key ret
-wait-serial "explorer| /System/Apps: 8 items" 10
-wait-log "explorer| shows: desktop.app, explorer.app, installer.app, message.app, notepad.app, prompt.app, settings.app, taskmgr.app" 10
+wait-serial "explorer| /System/Apps: 9 items" 10
+wait-log "explorer| shows: desktop.app, explorer.app, installer.app, message.app, notepad.app, prompt.app, regedit.app, settings.app, taskmgr.app" 10
 key home
 wait-serial "explorer| kind of desktop.app: Program, picture desktop" 10
 key down
@@ -40,13 +40,15 @@ wait-serial "explorer| kind of notepad.app: Program, picture notepad" 10
 key down
 wait-serial "explorer| kind of prompt.app: Program, picture terminal" 10
 key down
+wait-serial "explorer| kind of regedit.app: Program, picture registry" 10
+key down
 wait-serial "explorer| kind of settings.app: Program, picture gear" 10
 key down
 wait-serial "explorer| kind of taskmgr.app: Program, picture activity" 10
 sleep 300
 shot p4-programs-01-system
 key alt-ret
-wait-serial "dialog| Properties: Name: taskmgr.app Kind: Program Program: Task Manager 0.5.0 Location: Computer > System > Apps Size: " 10
+wait-serial "dialog| Properties: Name: taskmgr.app Kind: Program Program: Task Manager 0.6.0 Location: Computer > System > Apps Size: " 10
 key ret
 wait-serial "dialog| answer: OK" 10
 

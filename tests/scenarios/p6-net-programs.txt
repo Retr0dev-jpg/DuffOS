@@ -1,0 +1,92 @@
+# Phase 6: the network for programs. "knock" is a sample program outside
+# the kernel that uses the network through the SDK. It exchanges a line
+# with the lab's echo over TCP and over UDP, by name and by address; it
+# listens on a port, and the lab connects to it; a port nobody listens on
+# is refused, and an address nobody has does not answer. What a program
+# has open is closed when it ends: by Ctrl+C, and when the system ends it
+# for doing what a program may not do. The lab sees each connection end,
+# and "netstat" shows nothing left. The ninth socket of a program is
+# refused.
+option features test-mirror,start-windows
+option network lab
+wait-serial "[  OK  ] Got an address from DHCP (10.77.0.50/24 from 10.77.0.1, lease 2 h; gateway 10.77.0.1; DNS 10.77.0.1)" 120
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+wait-log "Started desktop (" 20
+
+line "/samples/knock.app tcp files.lab 7 hello over tcp"
+wait-serial "shell| knock: files.lab is 10.77.0.1" 30
+wait-serial "shell| knock: connected to 10.77.0.1:7" 20
+wait-serial "shell| knock: 10.77.0.1:7 answered over TCP: hello over tcp" 20
+wait-serial "shell? /> " 20
+wait-lab "DNS: 10.77.0.50 asked for files.lab: 10.77.0.1" 10
+wait-lab "echo: 10.77.0.50 connected" 10
+wait-lab "echo: 10.77.0.50 said \"hello over tcp\" over TCP" 10
+wait-lab "echo: 10.77.0.50 is gone (" 20
+
+line "/samples/knock.app udp 10.77.0.1 7 hello over udp"
+wait-serial "shell| knock: 10.77.0.1:7 answered over UDP: hello over udp" 20
+wait-serial "shell? /> " 20
+wait-lab "echo: 10.77.0.50 said \"hello over udp\" over UDP" 10
+
+# The program listens, and the lab connects to it.
+line "/samples/knock.app listen 5000"
+wait-serial "shell| knock: listening on port 5000" 20
+lab connect 5000 "hello guest"
+wait-serial "shell| knock: 10.77.0.1:" 20
+wait-serial " connected" 5
+wait-serial " said: hello guest" 20
+wait-lab "connect 5000: the guest answered \"knock heard: hello guest\"" 20
+wait-serial "shell? /> " 20
+# Nobody listens there any more.
+lab connect 5000 "anybody?"
+wait-lab "connect 5000: refused" 20
+
+# A port of the lab nobody listens on, and an address nobody has.
+line "/samples/knock.app tcp 10.77.0.1 81 hello"
+wait-serial "shell| knock: 10.77.0.1:81: the other computer refused the connection" 30
+wait-serial "shell? /> " 20
+line "/samples/knock.app tcp silent.lab 7 hello"
+wait-serial "shell| knock: silent.lab is 10.77.0.99" 30
+wait-serial "shell| knock: 10.77.0.99:7: no answer" 90
+wait-serial "shell? /> " 20
+
+# A connection that is held, ended with Ctrl+C.
+line "/samples/knock.app hold files.lab 7"
+wait-serial "shell| knock: holding the connection (Ctrl+C ends it)" 30
+wait-lab "echo: 10.77.0.50 connected" 10
+key ctrl-c
+wait-serial "[ INFO ] Closed the socket that Knock (program " 20
+wait-serial " had open on the network" 5
+wait-serial "shell? /> " 20
+expect-serial "shell| ^C"
+wait-lab "echo: 10.77.0.50 is gone (" 30
+line "netstat"
+wait-serial "shell| No program has a socket open." 20
+wait-serial "shell? /> " 20
+
+# A program that the system ends, with a connection open.
+line "/samples/knock.app crash 10.77.0.1 7"
+wait-serial "[ WARN ] Ended Knock (program " 30
+wait-serial "[ INFO ] Closed the socket that Knock (program " 20
+wait-serial " had open on the network" 5
+wait-serial "shell? /> " 20
+expect-serial "shell| knock: now I read through a null pointer, with the connection open"
+wait-lab "echo: 10.77.0.50 connected" 10
+wait-lab "echo: 10.77.0.50 is gone (" 30
+reject-serial "I READ"
+line "netstat"
+wait-serial "shell| No program has a socket open." 20
+wait-serial "shell? /> " 20
+
+# No more than eight sockets for one program.
+line "/samples/knock.app sockets"
+wait-serial "shell| knock: the system gave 8 sockets and refused the next one: " 30
+wait-serial "shell? /> " 20
+line "netstat"
+wait-serial "shell| No program has a socket open." 20
+wait-serial "shell? /> " 20
+reject-serial "THE SYSTEM GAVE MORE"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+quit

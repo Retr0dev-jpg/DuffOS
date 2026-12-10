@@ -308,8 +308,8 @@ fn help_lists_every_command() {
     let (mut env, mut shell) = (TestEnv::new(), Shell::new());
     let help = env.run(&mut shell, "help");
     for name in [
-        "help", "ls", "cd", "pwd", "cat", "mkdir", "rm", "echo", "notepad", "clear", "dmesg", "reg", "reboot",
-        "shutdown",
+        "help", "ls", "cd", "pwd", "cat", "mkdir", "rm", "echo", "notepad", "clear", "dmesg", "reg", "ipconfig", "ping",
+        "nslookup", "arp", "netstat", "curl", "reboot", "shutdown",
     ] {
         assert!(
             help.lines().any(|line| line.starts_with(&format!("  {name} "))),
@@ -318,6 +318,11 @@ fn help_lists_every_command() {
     }
     assert!(help.contains("  rm [-r] <path>...    remove files"));
     assert!(help.contains("  help                 list the commands\n"));
+    // A call that is too long for its column stands on a line of its own.
+    assert!(help.contains(
+        "  curl [-o <file>] <address>\n                       fetch what an http:// address names (-o: into a file)\n"
+    ));
+    assert!(help.contains("  nslookup <name>      ask the name servers for the addresses of a name\n"));
     assert!(help.lines().all(|line| line.len() < 80), "a line is too long for the window:\n{help}");
     assert_eq!(env.run(&mut shell, "help me"), "help: unexpected argument \"me\" (usage: help)\n");
 }

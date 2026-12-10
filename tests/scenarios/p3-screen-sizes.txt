@@ -36,7 +36,7 @@ key alt-tab
 wait-serial "desktop| focus 2" 10
 mouse-to 45 1059
 mouse-click
-wait-serial "desktop| menu at 8 806: Notepad | File Explorer | Command Prompt | Settings | Task Manager | Restart | Shut down" 10
+wait-serial "desktop| menu at 8 778: Notepad | File Explorer | Command Prompt | Settings | Task Manager | Registry Editor | Restart | Shut down" 10
 sleep 300
 shot p3-screen-1920-menu
 key esc
@@ -57,7 +57,7 @@ sleep 1000
 shot p3-screen-800
 mouse-to 45 579
 mouse-click
-wait-serial "desktop| menu at 8 326: Notepad | File Explorer | Command Prompt | Settings | Task Manager | Restart | Shut down" 10
+wait-serial "desktop| menu at 8 298: Notepad | File Explorer | Command Prompt | Settings | Task Manager | Registry Editor | Restart | Shut down" 10
 sleep 300
 shot p3-screen-800-menu
 key esc

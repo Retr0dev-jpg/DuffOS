@@ -12,6 +12,7 @@ pub mod ata;
 pub mod bitmap;
 pub mod display;
 pub mod drag;
+pub mod e1000;
 pub mod heap;
 pub mod hid;
 pub mod keyboard;

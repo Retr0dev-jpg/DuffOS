@@ -1,0 +1,45 @@
+# Phase 6: the network in the Task Manager. The fourth box at its top
+# shows how the network stands and how much was sent and received. It
+# counts while "curl" fetches a file of 2.5 MB from the lab, says "no
+# cable" with the cable out, and "connected" again with the cable in. The
+# task of the network is in the list of the system's tasks.
+option features test-mirror,start-windows
+option network lab
+option lab bytes /big.bin 2560000
+wait-serial "[  OK  ] Got an address from DHCP (10.77.0.50/24 from 10.77.0.1, lease 2 h; gateway 10.77.0.1; DNS 10.77.0.1)" 120
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+wait-log "Started desktop (" 20
+
+key ctrl-shift-esc
+wait-serial "Started task manager (window 3)" 20
+wait-serial "taskmgr| programs: Home - File Explorer (window 1), Command Prompt (window 2), Task Manager (window 3), Desktop (no window); system: " 20
+wait-serial "network" 5
+wait-log "taskmgr| network: connected, sent " 20
+sleep 1200
+shot p6-net-task-manager
+
+# The prompt fetches the file; the box of the Task Manager counts.
+key alt-tab
+wait-serial "desktop| focus 2" 10
+line "curl -o /tmp/big.bin http://files.lab/big.bin"
+wait-serial "shell| Wrote 2.4 MB to /tmp/big.bin in " 180
+wait-serial "shell? /> " 10
+wait-log "received 2.5 MB" 30
+sleep 1200
+shot p6-net-task-manager-after
+
+cable out
+wait-serial "taskmgr| network: no cable, sent " 20
+sleep 1200
+shot p6-net-task-manager-no-cable
+cable in
+wait-serial "taskmgr| network: connected, sent " 40
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"
+# The file is whole: the disk is read after the machine has stopped.
+line "shutdown"
+wait-serial "[  OK  ] Stopped network (no socket of a program was open; " 60
+wait-exit 90
+host-bytes "/tmp/big.bin" 2560000

@@ -1,0 +1,66 @@
+# Phase 6: the network at the start and at the shutdown. A machine with an
+# Intel 82540EM (QEMU's "e1000") in the lab of the runner: the adapter is
+# found, the cable is in, the lab's DHCP server gives an address and hears
+# the name of the computer, and the lab's time server sets the clock. The
+# log says each of these in a line, in this order, before the desktop is
+# there. "ipconfig /all" shows the same. At the shutdown the network is
+# stopped after the programs and before the disks. Nothing warns.
+option features test-mirror,start-windows
+option network lab
+wait-serial "[  OK  ] Found network adapter at 00:02.0 (Intel 82540EM Gigabit Ethernet [8086:100e], MAC 52:54:00:12:34:56)" 120
+wait-serial "[  OK  ] Started network adapter (" 20
+wait-serial "polled 100 times a second; no interrupt line)" 20
+wait-serial "[  OK  ] Started network (smoltcp 0.14.0; computer name duffos; address from DHCP)" 20
+wait-serial "[ INFO ] Network link is up (1000 Mb/s, full duplex)" 20
+wait-serial "[  OK  ] Got an address from DHCP (10.77.0.50/24 from 10.77.0.1, lease 2 h; gateway 10.77.0.1; DNS 10.77.0.1)" 20
+wait-serial "[  OK  ] Set the clock from the network (10.77.0.1: " 20
+wait-serial " UTC; zone " 5
+wait-serial " by the clock of the computer)" 5
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+wait-log "Started desktop (" 20
+
+# The taskbar's clock begins with the time from the network.
+wait-log "desktop| clock shows " 20
+expect-serial ", from the network"
+expect-lab "DHCP: offered 10.77.0.50 to 52:54:00:12:34:56"
+expect-lab "DHCP: gave 10.77.0.50 to 52:54:00:12:34:56 (2 h; computer name duffos)"
+expect-lab "time: told 10.77.0.50 that it is "
+sleep 400
+shot p6-net-boot
+
+line "ipconfig /all"
+wait-serial "shell| Computer name     duffos" 20
+wait-serial "shell| Adapter           Intel 82540EM Gigabit Ethernet (PCI 00:02.0)" 10
+wait-serial "shell| MAC address       52:54:00:12:34:56" 10
+wait-serial "shell| Link              1000 Mb/s, full duplex" 10
+wait-serial "shell| State             connected" 10
+wait-serial "shell| Address           10.77.0.50" 10
+wait-serial "shell| Mask              255.255.255.0" 10
+wait-serial "shell| Gateway           10.77.0.1" 10
+wait-serial "shell| DNS               10.77.0.1" 10
+wait-serial "shell| Address from      DHCP server 10.77.0.1" 10
+wait-serial "shell| Lease             2 h, 1 h 5" 10
+wait-serial " left" 5
+wait-serial "shell| Time              from 10.77.0.1, set " 10
+wait-serial " ago, zone " 5
+wait-serial "shell| Sent              " 10
+wait-serial "shell| Received          " 10
+wait-serial "shell| Dropped           " 10
+wait-serial "shell? /> " 10
+
+line "shutdown"
+wait-serial "[ INFO ] Power-off requested; shutting down" 20
+wait-serial "[  OK  ] Stopped command prompt" 20
+wait-serial "[  OK  ] Stopped desktop" 20
+wait-serial "[  OK  ] Stopped network (no socket of a program was open; " 20
+wait-serial " sent, " 5
+wait-serial " received)" 5
+wait-serial "[  OK  ] Stopped network adapter at 00:02.0" 20
+wait-serial "[  OK  ] Stopped input subsystem" 20
+wait-serial "[  OK  ] Unmounted / (volume marked clean)" 20
+wait-serial "[ INFO ] Powering off: entering ACPI sleep state S5" 20
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"

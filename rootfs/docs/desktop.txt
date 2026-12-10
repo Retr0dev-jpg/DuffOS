@@ -20,8 +20,8 @@ The taskbar
 
   Menu                    Notepad, File Explorer, Command Prompt and
                           the programs that were installed (see
-                          programs.txt); Settings, Task Manager;
-                          Restart, Shut down
+                          programs.txt); Settings, Task Manager,
+                          Registry Editor; Restart, Shut down
   a button per program    click it to bring the window to the front;
                           click the button of the window in front to put
                           the window away
@@ -241,6 +241,22 @@ Task Manager
   brings a window to the front; "End task" closes a program, also one
   that no longer answers. "Desktop" in the list is the program that
   draws the icons; when it is ended, the system starts it again.
+
+Registry Editor
+
+  The registry in a window: the folders of its keys at the left, the
+  values of the chosen folder at the right, and below them the chosen
+  value, to change. A setting of the system that nothing is stored for
+  shows in grey, marked "default": it is what the system uses, and
+  "Save" stores it. "Delete" takes a stored value away, after asking.
+  "New value" asks for a line such as "width = 24" and stores it in the
+  chosen folder. The field at the top (Ctrl+F) looks for words in every
+  key and value.
+
+  Tab goes from part to part. In the lists the arrows choose, Enter goes
+  to the value; there Space flips a switch, Enter saves and Escape puts
+  back what was stored. What another program changes shows half a
+  second later.
 
 The right mouse button
 

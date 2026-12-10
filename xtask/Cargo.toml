@@ -17,3 +17,23 @@ duffos-gfx = { path = "../crates/gfx" }
 duffos-pack = { path = "../crates/pack", features = ["std"] }
 # The icons of a new desktop, which go on the volume as files.
 duffos-desk = { path = "../crates/desk" }
+# Dates, the time protocol and the words for amounts, which the lab of the
+# scenarios shares with the kernel.
+duffos-net = { path = "../crates/net" }
+# The lab: the other end of the network cable in a scenario. The same
+# version the kernel is built with, here with the standard library.
+smoltcp = { version = "=0.14.0", default-features = false, features = [
+    "std",
+    "medium-ethernet",
+    "proto-ipv4",
+    "proto-dhcpv4",
+    "proto-dns",
+    "socket-udp",
+    "socket-tcp",
+    # The client side of DHCP and of names: the guest the lab's own tests
+    # put at the other end.
+    "socket-dhcpv4",
+    "socket-dns",
+    # Answers a ping.
+    "auto-icmp-echo-reply",
+] }

@@ -63,11 +63,18 @@ impl fmt::Display for ValueError {
         match self {
             ValueError::TextTooLong => write!(f, "the text is longer than {MAX_TEXT_BYTES} bytes"),
             ValueError::TooManyItems => write!(f, "the list has more than {MAX_ITEMS} items"),
-            ValueError::ItemTooLong => write!(f, "an item of the list is longer than {MAX_ITEM_BYTES} bytes"),
-            ValueError::ControlCharacter => f.write_str("it contains a character that cannot be stored"),
+            ValueError::ItemTooLong => write!(
+                f,
+                "an item of the list is longer than {MAX_ITEM_BYTES} bytes"
+            ),
+            ValueError::ControlCharacter => {
+                f.write_str("it contains a character that cannot be stored")
+            }
             ValueError::UnfinishedText => f.write_str("the closing quote is missing"),
             ValueError::UnfinishedList => f.write_str("the closing bracket is missing"),
-            ValueError::BadEscape => f.write_str("in quotes, a backslash can only stand before \", \\, n or t"),
+            ValueError::BadEscape => {
+                f.write_str("in quotes, a backslash can only stand before \", \\, n or t")
+            }
             ValueError::Trailing => f.write_str("something follows the end of the value"),
             ValueError::BadItem => f.write_str("an item of the list is empty, or needs quotes"),
         }
@@ -75,7 +82,9 @@ impl fmt::Display for ValueError {
 }
 
 fn storable(text: &str) -> bool {
-    !text.chars().any(|ch| ch.is_control() && ch != '\n' && ch != '\t')
+    !text
+        .chars()
+        .any(|ch| ch.is_control() && ch != '\n' && ch != '\t')
 }
 
 /// Reads a text in quotes, from behind the opening quote on. Returns the
@@ -105,7 +114,11 @@ fn list(rest: &str) -> Result<Vec<String>, ValueError> {
     let mut items = Vec::new();
     let mut rest = rest.trim_start();
     if let Some(after) = rest.strip_prefix(']') {
-        return if after.trim().is_empty() { Ok(items) } else { Err(ValueError::Trailing) };
+        return if after.trim().is_empty() {
+            Ok(items)
+        } else {
+            Err(ValueError::Trailing)
+        };
     }
     loop {
         rest = rest.trim_start();
@@ -129,7 +142,11 @@ fn list(rest: &str) -> Result<Vec<String>, ValueError> {
         if let Some(after) = rest.strip_prefix(',') {
             rest = after;
         } else if let Some(after) = rest.strip_prefix(']') {
-            return if after.trim().is_empty() { Ok(items) } else { Err(ValueError::Trailing) };
+            return if after.trim().is_empty() {
+                Ok(items)
+            } else {
+                Err(ValueError::Trailing)
+            };
         } else if rest.is_empty() {
             return Err(ValueError::UnfinishedList);
         } else {
@@ -181,8 +198,12 @@ impl Value {
             Value::Text(text) if text.len() > MAX_TEXT_BYTES => Err(ValueError::TextTooLong),
             Value::Text(text) if !storable(text) => Err(ValueError::ControlCharacter),
             Value::List(items) if items.len() > MAX_ITEMS => Err(ValueError::TooManyItems),
-            Value::List(items) if items.iter().any(|item| item.len() > MAX_ITEM_BYTES) => Err(ValueError::ItemTooLong),
-            Value::List(items) if !items.iter().all(|item| storable(item)) => Err(ValueError::ControlCharacter),
+            Value::List(items) if items.iter().any(|item| item.len() > MAX_ITEM_BYTES) => {
+                Err(ValueError::ItemTooLong)
+            }
+            Value::List(items) if !items.iter().all(|item| storable(item)) => {
+                Err(ValueError::ControlCharacter)
+            }
             _ => Ok(()),
         }
     }
@@ -275,7 +296,9 @@ fn plain_as_value(text: &str) -> bool {
 fn plain_as_item(item: &str) -> bool {
     !item.is_empty()
         && item.trim() == item
-        && !item.chars().any(|ch| ch.is_control() || matches!(ch, ',' | '[' | ']' | '"'))
+        && !item
+            .chars()
+            .any(|ch| ch.is_control() || matches!(ch, ',' | '[' | ']' | '"'))
 }
 
 impl fmt::Display for Value {

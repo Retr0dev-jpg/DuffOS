@@ -8,3 +8,5 @@ description = "The registry of DuffOS: keys, values, the text they are stored as
 [dependencies]
 # The settings in the form the kernel acts on, and the sizes of a screen.
 duffos-kcore = { path = "../kcore" }
+# Addresses and zones, for the settings of the network.
+duffos-net = { path = "../net" }

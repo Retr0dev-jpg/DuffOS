@@ -12,7 +12,7 @@ expect-serial "[  OK  ] Detected SATA disk on AHCI port 0 as disk 1 (QEMU HARDDI
 expect-serial "[  OK  ] Read partition table of disk 0 (GPT, 1 partition)"
 expect-serial "[  OK  ] Read partition table of disk 1 (GPT, 2 partitions)"
 expect-serial "[ INFO ] Disk 1 partition 2 is not used: disk 0 already provides the root file system"
-expect-serial "[  OK  ] Mounted FAT32 volume \"DUFFOS\" as / (disk 0, partition 1; 39.3 MiB total, 36.5 MiB free, 512-byte clusters)"
+expect-serial "[  OK  ] Mounted FAT32 volume \"DUFFOS\" as / (disk 0, partition 1; 39.3 MiB total, 35.7 MiB free, 512-byte clusters)"
 line "echo on the disk in memory > tmp/where.txt"
 wait-serial "shell? /> " 20
 line "cat tmp/where.txt"

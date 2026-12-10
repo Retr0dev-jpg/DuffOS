@@ -11,7 +11,7 @@ This folder is a virtual machine for VMware Workstation and VMware
 Workstation Player:
 
   DuffOS.vmx         the machine: UEFI firmware, one SATA disk, 512 MB of
-                     memory, no network
+                     memory, a network adapter on VMware's NAT network
   DuffOS.vmdk        the description of the disk
   DuffOS-flat.vmdk   the contents of the disk (128 MiB)
 
@@ -33,8 +33,9 @@ say the rest. In the command prompt, "help" lists the commands. What is
 written to the disk is kept in DuffOS-flat.vmdk.
 
 To install a program, double-click its package in the file explorer. The
-folder "samples" on the disk holds one to try: clock-1.0.0.duff, a small
-clock, and clock-1.1.0.duff, a newer version to install over it. The
+folder "samples" on the disk holds one to try: clock-2.0.0.duff, a clock
+with alarms, a timer and a stopwatch, and clock-2.1.0.duff, a newer
+version to install over it. The
 program is then in the Menu and has an icon on the desktop; the page
 "Apps" of Settings takes it off again.
 
@@ -53,6 +54,17 @@ on. The disk is on a SATA controller. DuffOS also has drivers for a USB 3
 controller with a keyboard, a mouse and a disk on it; VMware's own USB
 mouse is not one it can use, though. The README of the repository
 describes a machine with a USB controller.
+
+The network adapter is an Intel 82574L ("e1000e") on VMware's NAT
+network: a DHCP server of VMware gives the machine an address, and it
+reaches what this computer reaches. The boot log says which address it
+got, the sign beside the clock of the taskbar shows the state, and the
+page "Network" of Settings shows and sets the rest. In the command
+prompt: ipconfig, ping, nslookup, arp, netstat, and curl for a page that
+is served over plain HTTP (DuffOS has no HTTPS). In the settings of the
+machine the adapter can be put on another of VMware's networks
+("Bridged", "Host-only") or taken out; without one DuffOS starts as it
+did before it had a network.
 
 The boot log is also sent to the first serial port. VMware collects it in
 serial.log, next to these files.

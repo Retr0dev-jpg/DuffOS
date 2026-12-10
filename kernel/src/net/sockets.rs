@@ -1,0 +1,849 @@
+//! The network of the programs: their sockets, and the echo requests they
+//! send.
+//!
+//! A socket of a program is a socket of `smoltcp` with a number and an
+//! owner. The calls here are what the system calls do: each takes the lock
+//! on the network for a moment, does its part, and, where it has to wait,
+//! lets go and looks again when the network's task says something has
+//! happened. A call that waits ends early when its program is being ended.
+//!
+//! When a program ends, however it ends, [`close_all`] takes what it had
+//! open: its connections are cut (the other side is told with a reset) and
+//! its ports are free again.
+//!
+//! What is small here, and said in the README: a listening socket takes
+//! one connection at a time, with nobody queued behind it; a datagram
+//! carries 1472 bytes at most, because the stack does not cut datagrams
+//! into pieces; a program has eight sockets at most.
+
+use alloc::vec;
+use alloc::vec::Vec;
+use core::net::Ipv4Addr;
+
+use duffos_abi::{Error, NeighbourRecord, SocketRecord, net as abi};
+use duffos_net::Ipv4;
+use smoltcp::iface::{SocketHandle, SocketSet};
+use smoltcp::phy::ChecksumCapabilities;
+use smoltcp::socket::{Socket, icmp, tcp, udp};
+use smoltcp::time::Duration;
+use smoltcp::wire::{Icmpv4Packet, Icmpv4Repr, IpAddress, IpEndpoint};
+
+use super::names::v4_of;
+use super::{Net, add_waiter, kick, micros, millis, with};
+use crate::arch::cpu;
+use crate::task;
+
+/// How many sockets all programs together can have.
+const MAX_ALL: usize = 24;
+/// Room of a connection for what came in and for what is to go out.
+const TCP_RECEIVE_BYTES: usize = 32 * 1024;
+const TCP_SEND_BYTES: usize = 16 * 1024;
+/// Room of a datagram socket: how many datagrams wait, and their bytes.
+const UDP_PACKETS: usize = 16;
+const UDP_RECEIVE_BYTES: usize = 16 * 1024;
+const UDP_SEND_BYTES: usize = 8 * 1024;
+/// A connection whose other side has not been heard from for this long
+/// while something waits to be acknowledged is taken as broken.
+const TCP_SILENCE_S: u64 = 30;
+/// The longest a connection is waited for.
+const MAX_CONNECT_MS: u64 = 25_000;
+/// How long a closed connection may take to end in good order, and how
+/// long the last datagrams of a closed socket may take to get out.
+const TCP_LEAVE_MS: u64 = 5_000;
+const UDP_LEAVE_MS: u64 = 1_000;
+/// The first of the ports that are given out to whoever names none.
+const FIRST_PORT: u16 = 49152;
+/// A step of a wait.
+const STEP_MS: u64 = 20;
+/// What an echo request carries, as Windows sends it.
+const PING_DATA: [u8; abi::PING_BYTES] = *b"abcdefghijklmnopqrstuvwabcdefghi";
+/// The time to live of an answer the system gives itself.
+const OWN_TTL: u8 = 64;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    Tcp,
+    Udp,
+}
+
+/// A socket of a program.
+struct Entry {
+    id: u32,
+    program: u32,
+    name: [u8; 28],
+    name_len: u8,
+    kind: Kind,
+    handle: SocketHandle,
+    /// TCP: the port it listens on. UDP: the port it receives on. Zero
+    /// while there is none.
+    port: u16,
+    /// TCP: it waits for a machine to connect, and [`accept`] has not
+    /// handed the connection over yet.
+    listening: bool,
+    /// TCP: it has been connected at some time.
+    was_connected: bool,
+}
+
+/// An echo request that waits for its answer.
+struct Ping {
+    program: u32,
+    name: [u8; 28],
+    name_len: u8,
+    handle: SocketHandle,
+    to: Ipv4,
+}
+
+/// A socket no program has any more, which still has something to say on
+/// the cable.
+struct Leaving {
+    handle: SocketHandle,
+    how: Left,
+}
+
+enum Left {
+    /// A connection that ends in good order, until this moment at most.
+    Closing { until_ms: u64 },
+    /// A datagram socket with datagrams still to send.
+    Draining { until_ms: u64 },
+    /// A connection that was cut: gone after the stack has had the looks
+    /// it needs to tell the other side.
+    Cut { looks: u8 },
+}
+
+/// The sockets of all programs; part of [`Net`].
+pub(super) struct Table {
+    entries: Vec<Entry>,
+    pings: Vec<Ping>,
+    leaving: Vec<Leaving>,
+    next_id: u32,
+    next_port: u16,
+    next_ident: u16,
+}
+
+fn tcp_socket() -> tcp::Socket<'static> {
+    let mut socket = tcp::Socket::new(
+        tcp::SocketBuffer::new(vec![0u8; TCP_RECEIVE_BYTES]),
+        tcp::SocketBuffer::new(vec![0u8; TCP_SEND_BYTES]),
+    );
+    socket.set_timeout(Some(Duration::from_secs(TCP_SILENCE_S)));
+    socket
+}
+
+fn udp_socket() -> udp::Socket<'static> {
+    udp::Socket::new(
+        udp::PacketBuffer::new(vec![udp::PacketMetadata::EMPTY; UDP_PACKETS], vec![0u8; UDP_RECEIVE_BYTES]),
+        udp::PacketBuffer::new(vec![udp::PacketMetadata::EMPTY; UDP_PACKETS], vec![0u8; UDP_SEND_BYTES]),
+    )
+}
+
+fn name_of(name: &str) -> ([u8; 28], u8) {
+    let mut bytes = [0u8; 28];
+    let mut length = name.len().min(bytes.len());
+    while !name.is_char_boundary(length) {
+        length -= 1;
+    }
+    bytes[..length].copy_from_slice(&name.as_bytes()[..length]);
+    (bytes, length as u8)
+}
+
+fn to_v4(address: Ipv4) -> IpAddress {
+    IpAddress::Ipv4(Ipv4Addr::from(address.0))
+}
+
+fn end_of(endpoint: IpEndpoint) -> (Ipv4, u16) {
+    (v4_of(endpoint.addr), endpoint.port)
+}
+
+/// Whether a socket of the stack has this port: one for connections, or
+/// one for datagrams.
+fn port_taken(sockets: &SocketSet<'static>, port: u16, connections: bool, datagrams: bool) -> bool {
+    sockets.iter().any(|(_, socket)| match socket {
+        Socket::Tcp(socket) if connections => {
+            socket.local_endpoint().is_some_and(|local| local.port == port) || socket.listen_endpoint().port == port
+        }
+        Socket::Udp(socket) if datagrams => socket.endpoint().port == port,
+        _ => false,
+    })
+}
+
+impl Table {
+    pub(super) fn new() -> Self {
+        let seed = cpu::rdtsc();
+        Self {
+            entries: Vec::new(),
+            pings: Vec::new(),
+            leaving: Vec::new(),
+            next_id: 1,
+            // Not the same ports after every start: the other side may
+            // remember a connection from before.
+            next_port: FIRST_PORT + (seed % (u16::MAX - FIRST_PORT) as u64) as u16,
+            next_ident: (seed >> 20) as u16,
+        }
+    }
+
+    /// A port nobody has.
+    pub(super) fn take_port(&mut self, sockets: &SocketSet<'static>) -> u16 {
+        for _ in FIRST_PORT..u16::MAX {
+            let port = self.next_port;
+            self.next_port = if port == u16::MAX { FIRST_PORT } else { port + 1 };
+            if !port_taken(sockets, port, true, true) {
+                return port;
+            }
+        }
+        FIRST_PORT
+    }
+
+    fn entry(&mut self, program: u32, id: u32) -> Result<&mut Entry, Error> {
+        self.entries
+            .iter_mut()
+            .find(|entry| entry.id == id && entry.program == program)
+            .ok_or(Error::NoSuchSocket)
+    }
+
+    /// Cuts every connection, of the programs and of those that were
+    /// ending: the cable is out, or the address is gone. The sockets stay
+    /// with their programs, which are told when they next use them.
+    /// Returns how many connections of programs there were.
+    pub(super) fn abort_connections(&mut self, sockets: &mut SocketSet<'static>) -> usize {
+        let mut cut = 0;
+        for entry in self.entries.iter().filter(|entry| entry.kind == Kind::Tcp) {
+            let socket = sockets.get_mut::<tcp::Socket>(entry.handle);
+            if socket.is_active() {
+                socket.abort();
+                cut += 1;
+            }
+        }
+        for leaving in &mut self.leaving {
+            if let Left::Closing { .. } = leaving.how {
+                sockets.get_mut::<tcp::Socket>(leaving.handle).abort();
+                leaving.how = Left::Cut { looks: 0 };
+            }
+        }
+        cut
+    }
+
+    /// Cuts everything, for the shutdown. Returns how many sockets the
+    /// programs had.
+    pub(super) fn abort_all(&mut self, sockets: &mut SocketSet<'static>) -> usize {
+        self.abort_connections(sockets);
+        let open = self.entries.len();
+        self.entries.clear();
+        self.pings.clear();
+        self.leaving.clear();
+        open
+    }
+}
+
+impl Net {
+    /// Whether anything can be sent.
+    fn connected(&self) -> bool {
+        self.link.up && self.lease.is_some()
+    }
+
+    /// Lets go of the sockets that have said what they had to say.
+    pub(super) fn table_upkeep(&mut self, now_ms: u64) {
+        let sockets = &mut self.sockets;
+        self.table.leaving.retain_mut(|leaving| {
+            let gone = match &mut leaving.how {
+                Left::Closing { until_ms } => {
+                    let socket = sockets.get_mut::<tcp::Socket>(leaving.handle);
+                    if socket.state() == tcp::State::Closed {
+                        true
+                    } else {
+                        if now_ms >= *until_ms {
+                            socket.abort();
+                            leaving.how = Left::Cut { looks: 0 };
+                        }
+                        false
+                    }
+                }
+                Left::Draining { until_ms } => {
+                    sockets.get::<udp::Socket>(leaving.handle).send_queue() == 0 || now_ms >= *until_ms
+                }
+                Left::Cut { looks } => {
+                    *looks += 1;
+                    *looks > 2
+                }
+            };
+            if gone {
+                sockets.remove(leaving.handle);
+            }
+            !gone
+        });
+    }
+
+    /// Gives a socket for connections a fresh start: what it was connected
+    /// to is ended in good order, by itself.
+    fn fresh_connection(&mut self, program: u32, id: u32) -> Result<(), Error> {
+        let entry = self.table.entry(program, id)?;
+        if entry.kind != Kind::Tcp {
+            return Err(Error::BadArgument);
+        }
+        let socket = self.sockets.get_mut::<tcp::Socket>(entry.handle);
+        if socket.state() != tcp::State::Closed {
+            socket.close();
+            let old = core::mem::replace(&mut entry.handle, self.sockets.add(tcp_socket()));
+            self.table.leaving.push(Leaving {
+                handle: old,
+                how: Left::Closing {
+                    until_ms: millis() + TCP_LEAVE_MS,
+                },
+            });
+        }
+        let entry = self.table.entry(program, id)?;
+        entry.listening = false;
+        entry.port = 0;
+        Ok(())
+    }
+}
+
+/// Tries `attempt` until it has a result, `timeout_ms` at the longest.
+/// `stop` says when the caller is being ended.
+fn wait_for<T>(
+    timeout_ms: u64,
+    stop: &dyn Fn() -> bool,
+    mut attempt: impl FnMut(&mut Net) -> Result<Option<T>, Error>,
+) -> Result<T, Error> {
+    let end = millis().saturating_add(timeout_ms);
+    loop {
+        add_waiter();
+        match with(&mut attempt) {
+            None => return Err(Error::NoNetwork),
+            Some(Err(error)) => return Err(error),
+            Some(Ok(Some(value))) => {
+                kick();
+                return Ok(value);
+            }
+            Some(Ok(None)) => {}
+        }
+        if stop() {
+            return Err(Error::Interrupted);
+        }
+        let now = millis();
+        if now >= end {
+            return Err(Error::TimedOut);
+        }
+        task::wait_timeout(STEP_MS.min(end - now).max(1));
+    }
+}
+
+/// Opens a socket for a program. Answers its number.
+pub fn open(program: u32, name: &str, kind: u64) -> Result<u32, Error> {
+    with(|net| {
+        let own = net.table.entries.iter().filter(|entry| entry.program == program).count();
+        if own >= abi::MAX_SOCKETS || net.table.entries.len() >= MAX_ALL {
+            return Err(Error::TooManySockets);
+        }
+        let (kind, handle) = match kind {
+            abi::TCP => (Kind::Tcp, net.sockets.add(tcp_socket())),
+            abi::UDP => (Kind::Udp, net.sockets.add(udp_socket())),
+            _ => return Err(Error::BadArgument),
+        };
+        let id = net.table.next_id;
+        net.table.next_id = net.table.next_id.wrapping_add(1).max(1);
+        let (name, name_len) = name_of(name);
+        net.table.entries.push(Entry {
+            id,
+            program,
+            name,
+            name_len,
+            kind,
+            handle,
+            port: 0,
+            listening: false,
+            was_connected: false,
+        });
+        Ok(id)
+    })
+    .ok_or(Error::NoNetwork)?
+}
+
+/// Gives a datagram socket a port to receive on; zero for any free one.
+/// Answers the port.
+pub fn bind(program: u32, id: u32, port: u16) -> Result<u16, Error> {
+    with(|net| {
+        let entry = net.table.entry(program, id)?;
+        if entry.kind != Kind::Udp || entry.port != 0 {
+            return Err(Error::BadArgument);
+        }
+        let port = match port {
+            0 => net.table.take_port(&net.sockets),
+            port if port_taken(&net.sockets, port, false, true) => return Err(Error::PortInUse),
+            port => port,
+        };
+        let entry = net.table.entry(program, id)?;
+        net.sockets
+            .get_mut::<udp::Socket>(entry.handle)
+            .bind(port)
+            .map_err(|_| Error::BadArgument)?;
+        entry.port = port;
+        Ok(port)
+    })
+    .ok_or(Error::NoNetwork)?
+}
+
+/// Connects a socket to a port of a machine, and waits until the
+/// connection stands.
+pub fn connect(
+    program: u32,
+    id: u32,
+    address: Ipv4,
+    port: u16,
+    timeout_ms: u64,
+    stop: &dyn Fn() -> bool,
+) -> Result<(), Error> {
+    with(|net| {
+        if !net.connected() {
+            return Err(Error::NoNetwork);
+        }
+        if port == 0 || !address.is_host() {
+            return Err(Error::BadArgument);
+        }
+        net.fresh_connection(program, id)?;
+        let local = net.table.take_port(&net.sockets);
+        let entry = net.table.entry(program, id)?;
+        net.sockets
+            .get_mut::<tcp::Socket>(entry.handle)
+            .connect(net.iface.context(), (to_v4(address), port), local)
+            .map_err(|_| Error::BadArgument)?;
+        entry.was_connected = true;
+        Ok(())
+    })
+    .ok_or(Error::NoNetwork)??;
+    kick();
+    let result = wait_for(timeout_ms.min(MAX_CONNECT_MS), stop, |net| {
+        let entry = net.table.entry(program, id)?;
+        let socket = net.sockets.get_mut::<tcp::Socket>(entry.handle);
+        match socket.state() {
+            tcp::State::SynSent | tcp::State::SynReceived => Ok(None),
+            // The other side said no, or the cable went out.
+            tcp::State::Closed | tcp::State::Listen => Err(if net.link.up { Error::Refused } else { Error::NoNetwork }),
+            _ => Ok(Some(())),
+        }
+    });
+    if matches!(result, Err(Error::TimedOut | Error::Interrupted)) {
+        // It is not to stand later, when nobody waits for it any more.
+        with(|net| {
+            if let Ok(entry) = net.table.entry(program, id) {
+                net.sockets.get_mut::<tcp::Socket>(entry.handle).abort();
+            }
+        });
+        kick();
+    }
+    result
+}
+
+/// Makes a socket wait on a port for a machine to connect.
+pub fn listen(program: u32, id: u32, port: u16) -> Result<(), Error> {
+    with(|net| {
+        if port == 0 {
+            return Err(Error::BadArgument);
+        }
+        let entry = net.table.entry(program, id)?;
+        if entry.kind != Kind::Tcp {
+            return Err(Error::BadArgument);
+        }
+        let (handle, same) = (entry.handle, entry.listening && entry.port == port);
+        if same && net.sockets.get::<tcp::Socket>(handle).is_listening() {
+            return Ok(());
+        }
+        if net
+            .table
+            .entries
+            .iter()
+            .any(|other| other.id != id && other.kind == Kind::Tcp && other.listening && other.port == port)
+        {
+            return Err(Error::PortInUse);
+        }
+        net.fresh_connection(program, id)?;
+        let entry = net.table.entry(program, id)?;
+        net.sockets
+            .get_mut::<tcp::Socket>(entry.handle)
+            .listen(port)
+            .map_err(|_| Error::BadArgument)?;
+        entry.port = port;
+        entry.listening = true;
+        Ok(())
+    })
+    .ok_or(Error::NoNetwork)?
+}
+
+/// Waits until a machine has connected to a listening socket. Answers its
+/// address and port.
+pub fn accept(program: u32, id: u32, timeout_ms: u64, stop: &dyn Fn() -> bool) -> Result<(Ipv4, u16), Error> {
+    wait_for(timeout_ms, stop, |net| {
+        let entry = net.table.entry(program, id)?;
+        if entry.kind != Kind::Tcp || !entry.listening {
+            return Err(Error::BadArgument);
+        }
+        let socket = net.sockets.get_mut::<tcp::Socket>(entry.handle);
+        match (socket.state(), socket.remote_endpoint()) {
+            (tcp::State::Listen | tcp::State::SynReceived, _) => Ok(None),
+            (tcp::State::Closed, _) | (_, None) => {
+                // Somebody came and was gone before anybody looked: the
+                // socket waits for the next one.
+                socket.abort();
+                let _ = socket.listen(entry.port);
+                Ok(None)
+            }
+            (_, Some(remote)) => {
+                entry.listening = false;
+                entry.was_connected = true;
+                Ok(Some(end_of(remote)))
+            }
+        }
+    })
+}
+
+/// Sends. A connection takes as many of the bytes as it has room for, at
+/// least one, and answers how many. A datagram socket sends all of them as
+/// one datagram to `to`.
+pub fn send(
+    program: u32,
+    id: u32,
+    bytes: &[u8],
+    timeout_ms: u64,
+    to: Option<(Ipv4, u16)>,
+    stop: &dyn Fn() -> bool,
+) -> Result<usize, Error> {
+    if bytes.is_empty() {
+        return Ok(0);
+    }
+    wait_for(timeout_ms, stop, |net| {
+        let connected = net.connected();
+        let entry = net.table.entry(program, id)?;
+        match entry.kind {
+            Kind::Tcp => {
+                let socket = net.sockets.get_mut::<tcp::Socket>(entry.handle);
+                if !socket.may_send() {
+                    return Err(match (socket.state(), entry.was_connected) {
+                        (tcp::State::SynSent | tcp::State::SynReceived, _) => return Ok(None),
+                        (_, true) => Error::ConnectionClosed,
+                        (_, false) => Error::NotConnected,
+                    });
+                }
+                match socket.send_slice(bytes) {
+                    Ok(0) => Ok(None),
+                    Ok(taken) => Ok(Some(taken)),
+                    Err(_) => Err(Error::ConnectionClosed),
+                }
+            }
+            Kind::Udp => {
+                let Some((address, port)) = to else {
+                    return Err(Error::BadArgument);
+                };
+                if bytes.len() > abi::MAX_DATAGRAM || port == 0 || address.is_unspecified() {
+                    return Err(Error::BadArgument);
+                }
+                if !connected {
+                    return Err(Error::NoNetwork);
+                }
+                if entry.port == 0 {
+                    // It sends before it was given a port: it gets one.
+                    let own = net.table.take_port(&net.sockets);
+                    let entry = net.table.entry(program, id)?;
+                    net.sockets
+                        .get_mut::<udp::Socket>(entry.handle)
+                        .bind(own)
+                        .map_err(|_| Error::BadArgument)?;
+                    entry.port = own;
+                }
+                let entry = net.table.entry(program, id)?;
+                match net
+                    .sockets
+                    .get_mut::<udp::Socket>(entry.handle)
+                    .send_slice(bytes, (to_v4(address), port))
+                {
+                    Ok(()) => Ok(Some(bytes.len())),
+                    Err(udp::SendError::BufferFull) => Ok(None),
+                    Err(udp::SendError::Unaddressable) => Err(Error::BadArgument),
+                }
+            }
+        }
+    })
+}
+
+/// Receives into `buffer`. A connection answers how many bytes it wrote;
+/// zero says the other side has ended it and everything was read. A
+/// datagram socket writes one datagram, cut if the buffer is too small,
+/// and says where it came from.
+pub fn receive(
+    program: u32,
+    id: u32,
+    buffer: &mut [u8],
+    timeout_ms: u64,
+    stop: &dyn Fn() -> bool,
+) -> Result<(usize, Option<(Ipv4, u16)>), Error> {
+    wait_for(timeout_ms, stop, |net| {
+        let entry = net.table.entry(program, id)?;
+        match entry.kind {
+            Kind::Tcp => {
+                let socket = net.sockets.get_mut::<tcp::Socket>(entry.handle);
+                if matches!(socket.state(), tcp::State::SynSent | tcp::State::SynReceived) {
+                    return Ok(None);
+                }
+                if buffer.is_empty() {
+                    return Ok(Some((0, None)));
+                }
+                match socket.recv_slice(buffer) {
+                    Ok(0) => Ok(None),
+                    Ok(taken) => Ok(Some((taken, None))),
+                    Err(tcp::RecvError::Finished) => Ok(Some((0, None))),
+                    Err(tcp::RecvError::InvalidState) if entry.was_connected => Err(Error::ConnectionClosed),
+                    Err(tcp::RecvError::InvalidState) => Err(Error::NotConnected),
+                }
+            }
+            Kind::Udp => {
+                if entry.port == 0 {
+                    // No port: nothing can come.
+                    return Err(Error::NotConnected);
+                }
+                match net.sockets.get_mut::<udp::Socket>(entry.handle).recv() {
+                    Ok((datagram, from)) => {
+                        let taken = datagram.len().min(buffer.len());
+                        buffer[..taken].copy_from_slice(&datagram[..taken]);
+                        Ok(Some((taken, Some(end_of(from.endpoint)))))
+                    }
+                    Err(_) => Ok(None),
+                }
+            }
+        }
+    })
+}
+
+/// Closes a socket. A connection is ended in good order; what was sent
+/// before still goes out.
+pub fn close(program: u32, id: u32) -> Result<(), Error> {
+    with(|net| {
+        let index = net
+            .table
+            .entries
+            .iter()
+            .position(|entry| entry.id == id && entry.program == program)
+            .ok_or(Error::NoSuchSocket)?;
+        let entry = net.table.entries.remove(index);
+        let now = millis();
+        let how = match entry.kind {
+            Kind::Tcp => {
+                net.sockets.get_mut::<tcp::Socket>(entry.handle).close();
+                Left::Closing {
+                    until_ms: now + TCP_LEAVE_MS,
+                }
+            }
+            Kind::Udp => Left::Draining {
+                until_ms: now + UDP_LEAVE_MS,
+            },
+        };
+        net.table.leaving.push(Leaving {
+            handle: entry.handle,
+            how,
+        });
+        Ok(())
+    })
+    .ok_or(Error::NoSuchSocket)??;
+    kick();
+    Ok(())
+}
+
+/// Takes everything a program had open: it has ended. Its connections are
+/// cut. Returns how many sockets it had.
+pub fn close_all(program: u32) -> usize {
+    let closed = with(|net| {
+        let mut closed = 0;
+        let table = &mut net.table;
+        let sockets = &mut net.sockets;
+        let leaving = &mut table.leaving;
+        table.entries.retain(|entry| {
+            if entry.program != program {
+                return true;
+            }
+            closed += 1;
+            match entry.kind {
+                Kind::Tcp => {
+                    sockets.get_mut::<tcp::Socket>(entry.handle).abort();
+                    leaving.push(Leaving {
+                        handle: entry.handle,
+                        how: Left::Cut { looks: 0 },
+                    });
+                }
+                Kind::Udp => {
+                    sockets.remove(entry.handle);
+                }
+            }
+            false
+        });
+        table.pings.retain(|ping| {
+            if ping.program == program {
+                sockets.remove(ping.handle);
+            }
+            ping.program != program
+        });
+        closed
+    })
+    .unwrap_or(0);
+    if closed > 0 {
+        kick();
+    }
+    closed
+}
+
+/// An answer to an echo request.
+#[derive(Clone, Copy)]
+pub struct Pong {
+    pub from: Ipv4,
+    /// How long it took, in microseconds.
+    pub micros: u32,
+    /// How many more routers the answer could have passed.
+    pub ttl: u8,
+    /// How many of the request's bytes came back.
+    pub bytes: u32,
+}
+
+/// Sends one echo request to an address and waits for the answer. `number`
+/// tells the requests of one series apart.
+pub fn ping(
+    program: u32,
+    name: &str,
+    address: Ipv4,
+    number: u16,
+    timeout_ms: u64,
+    stop: &dyn Fn() -> bool,
+) -> Result<Pong, Error> {
+    let asked = with(|net| {
+        if !net.connected() {
+            return Err(Error::NoNetwork);
+        }
+        let own = net.lease.as_ref().map(|lease| lease.address);
+        if address.is_loopback() || Some(address) == own {
+            // The system answers itself; nothing goes over the cable.
+            return Ok(None);
+        }
+        if !address.is_host() {
+            return Err(Error::BadArgument);
+        }
+        let ident = net.table.next_ident;
+        net.table.next_ident = ident.wrapping_add(1);
+        let buffer = || icmp::PacketBuffer::new(vec![icmp::PacketMetadata::EMPTY; 2], vec![0u8; 256]);
+        let mut socket = icmp::Socket::new(buffer(), buffer());
+        let request = Icmpv4Repr::EchoRequest {
+            ident,
+            seq_no: number,
+            data: &PING_DATA,
+        };
+        socket.bind(icmp::Endpoint::Ident(ident)).map_err(|_| Error::BadArgument)?;
+        let room = socket.send(request.buffer_len(), to_v4(address)).map_err(|_| Error::BadArgument)?;
+        request.emit(&mut Icmpv4Packet::new_unchecked(room), &ChecksumCapabilities::default());
+        let handle = net.sockets.add(socket);
+        let (name, name_len) = name_of(name);
+        net.table.pings.push(Ping {
+            program,
+            name,
+            name_len,
+            handle,
+            to: address,
+        });
+        Ok(Some((handle, ident, micros())))
+    })
+    .ok_or(Error::NoNetwork)??;
+    let Some((handle, ident, sent_us)) = asked else {
+        return Ok(Pong {
+            from: address,
+            micros: 0,
+            ttl: OWN_TTL,
+            bytes: abi::PING_BYTES as u32,
+        });
+    };
+    kick();
+    let result = wait_for(timeout_ms, stop, |net| {
+        if !net.table.pings.iter().any(|ping| ping.handle == handle) {
+            // The program was ended while it waited.
+            return Err(Error::Interrupted);
+        }
+        // The answer is read where it passed, which is where its time to
+        // live can be seen.
+        Ok(net.port.seen.take_echo(ident, number).map(|echo| Pong {
+            from: echo.from,
+            micros: echo.at_us.saturating_sub(sent_us).min(u32::MAX as u64) as u32,
+            ttl: echo.ttl,
+            bytes: echo.bytes as u32,
+        }))
+    });
+    with(|net| {
+        if let Some(index) = net.table.pings.iter().position(|ping| ping.handle == handle) {
+            net.table.pings.remove(index);
+            net.sockets.remove(handle);
+        }
+    });
+    result
+}
+
+/// The machines on the cable the system has heard from.
+pub fn neighbours() -> Vec<NeighbourRecord> {
+    with(|net| {
+        let now = millis();
+        net.port
+            .seen
+            .neighbours()
+            .into_iter()
+            .map(|neighbour| NeighbourRecord {
+                address: neighbour.address.0,
+                mac: neighbour.mac.0,
+                reserved: [0; 2],
+                age_seconds: (now.saturating_sub(neighbour.heard_ms) / 1000) as u32,
+            })
+            .collect()
+    })
+    .unwrap_or_default()
+}
+
+/// Every socket and whose it is.
+pub fn list() -> Vec<SocketRecord> {
+    with(|net| {
+        let own = net.lease.as_ref().map_or([0; 4], |lease| lease.address.0);
+        let mut records = Vec::new();
+        for entry in &net.table.entries {
+            let mut record = SocketRecord::empty();
+            record.program = entry.program;
+            record.name = entry.name;
+            record.name_len = entry.name_len;
+            record.local = own;
+            match entry.kind {
+                Kind::Tcp => {
+                    let socket = net.sockets.get::<tcp::Socket>(entry.handle);
+                    record.kind = abi::TCP as u8;
+                    record.local_port = socket.local_endpoint().map_or(entry.port, |local| local.port);
+                    if let Some((address, port)) = socket.remote_endpoint().map(end_of) {
+                        record.remote = address.0;
+                        record.remote_port = port;
+                    }
+                    record.state = match socket.state() {
+                        tcp::State::Closed => abi::state::IDLE,
+                        tcp::State::Listen => abi::state::LISTENING,
+                        tcp::State::SynSent | tcp::State::SynReceived => abi::state::CONNECTING,
+                        tcp::State::Established => abi::state::CONNECTED,
+                        _ => abi::state::CLOSING,
+                    };
+                }
+                Kind::Udp => {
+                    record.kind = abi::UDP as u8;
+                    record.local_port = entry.port;
+                    record.state = if entry.port == 0 { abi::state::IDLE } else { abi::state::BOUND };
+                }
+            }
+            records.push(record);
+        }
+        for ping in &net.table.pings {
+            let mut record = SocketRecord::empty();
+            record.program = ping.program;
+            record.name = ping.name;
+            record.name_len = ping.name_len;
+            record.kind = abi::PING as u8;
+            record.local = own;
+            record.remote = ping.to.0;
+            record.state = abi::state::CONNECTING;
+            records.push(record);
+        }
+        records
+    })
+    .unwrap_or_default()
+}

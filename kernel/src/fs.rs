@@ -15,7 +15,6 @@ use duffos_fs::fat32::Fat32;
 use duffos_fs::{FileSystem, FsError, Metadata, Timestamp, VolumeInfo, WriteMode};
 
 use crate::drivers::disk::DiskRef;
-use crate::drivers::rtc;
 use crate::sync::Mutex;
 
 /// The root volume: FAT32 on a partition of one of the disks.
@@ -25,9 +24,10 @@ static ROOT: Mutex<Option<RootVolume>> = Mutex::new("root-volume", None);
 /// Counts the calls that may have changed something on the volume.
 static GENERATION: AtomicU64 = AtomicU64::new(0);
 
-/// The time for the time stamps of files, from the real-time clock.
+/// The time for the time stamps of files: from the network if a time
+/// server has answered, else from the real-time clock.
 pub fn clock() -> Timestamp {
-    match rtc::now() {
+    match crate::net::clock::now() {
         Ok(now) => Timestamp {
             year: now.year,
             month: now.month,

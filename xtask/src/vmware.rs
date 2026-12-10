@@ -3,8 +3,8 @@
 //! A folder (`build/vmware/` for `cargo xtask vmware`) gets a complete
 //! virtual machine:
 //!
-//! * `DuffOS.vmx`: the machine (UEFI firmware, one SATA disk, serial port
-//!   logged to `serial.log`),
+//! * `DuffOS.vmx`: the machine (UEFI firmware, one SATA disk, a network
+//!   adapter on VMware's NAT network, serial port logged to `serial.log`),
 //! * `DuffOS.vmdk`: a small text file that describes the disk,
 //! * `DuffOS-flat.vmdk`: the disk contents, a plain copy of `duffos.img`.
 //!
@@ -25,7 +25,10 @@ const SECTOR_SIZE: u64 = 512;
 /// * `serial0`: COM1, which mirrors the kernel log, is written to a file.
 /// * `usb.present = "FALSE"`: no USB controller of the old kinds (UHCI,
 ///   EHCI), for which DuffOS has no driver.
-/// * Network, sound and floppy are left out because DuffOS does not use them.
+/// * `ethernet0`: an Intel 82574L (`e1000e`) on VMware's NAT network, which
+///   gives the machine an address and the host's way out. `e1000` in its
+///   place is an Intel 82545EM, which DuffOS knows as well.
+/// * Sound and floppy are left out because DuffOS does not use them.
 const VMX: &str = r#".encoding = "UTF-8"
 config.version = "8"
 virtualHW.version = "14"
@@ -43,7 +46,11 @@ serial0.fileType = "file"
 serial0.fileName = "serial.log"
 answer.msg.serial.file.open = "Replace"
 usb.present = "FALSE"
-ethernet0.present = "FALSE"
+ethernet0.present = "TRUE"
+ethernet0.virtualDev = "e1000e"
+ethernet0.connectionType = "nat"
+ethernet0.startConnected = "TRUE"
+ethernet0.addressType = "generated"
 sound.present = "FALSE"
 floppy0.present = "FALSE"
 vmci0.present = "FALSE"
@@ -143,6 +150,21 @@ mod tests {
         assert!(vmx.contains("usb.present = \"FALSE\""));
         assert!(!vmx.contains("usb_xhci"));
         assert!(vmx.lines().all(|line| line.contains(" = \"") && line.ends_with('"')));
+    }
+
+    #[test]
+    fn both_machines_have_a_network_adapter_on_nat() {
+        for usb in [false, true] {
+            let vmx = vmx(usb);
+            for line in [
+                "ethernet0.present = \"TRUE\"",
+                "ethernet0.virtualDev = \"e1000e\"",
+                "ethernet0.connectionType = \"nat\"",
+                "ethernet0.startConnected = \"TRUE\"",
+            ] {
+                assert!(vmx.lines().any(|found| found == line), "{line} is missing (usb: {usb})");
+            }
+        }
     }
 
     #[test]

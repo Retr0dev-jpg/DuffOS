@@ -9,9 +9,9 @@ wait-log "Started desktop (" 20
 expect-serial "[ WARN ] Programs — system/programs/notepad = /samples/peek.app does not name a program"
 expect-serial "[ WARN ] Program gone (/samples/gone.app) — "
 expect-serial "[ WARN ] Program words (/samples/hello.txt) — it is not a DuffOS program: the file does not start with the signature of an executable; it is not in the Menu"
-expect-serial "Started program manager (Notepad, File Explorer, Command Prompt, Settings, Task Manager, Peek; up to 12 windows)"
+expect-serial "Started program manager (Notepad, File Explorer, Command Prompt, Settings, Task Manager, Registry Editor, Peek; up to 12 windows)"
 key ctrl-esc
-wait-serial ": Notepad | File Explorer | Command Prompt | Peek | Settings | Task Manager | Restart | Shut down" 10
+wait-serial ": Notepad | File Explorer | Command Prompt | Peek | Settings | Task Manager | Registry Editor | Restart | Shut down" 10
 sleep 300
 key down
 key down

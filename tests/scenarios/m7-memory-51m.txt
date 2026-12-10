@@ -6,18 +6,21 @@
 # the kernel is, decide where exactly this happens; the numbers here are
 # for the OVMF build QEMU ships.)
 #
-# The amount is 51.25 MiB since phase 5, given to QEMU in KiB after the
-# whole number of the option above it (the last "-m" counts). The amounts
-# at which the heap cannot grow are less than a megabyte apart: from just
-# above 51 MiB to about 51.6 MiB with the kernel of 0.5, which is 1308 KiB
-# when loaded. Up to 0.4, 51 MiB happened to lie inside them, by less than
-# a page: one page more of kernel, and the firmware no longer loaded it
-# with 51 MiB. A quarter of a megabyte further up, the scenario stands
-# with room on both sides. (With 51.75 MiB the heap grows and the
-# scheduler has no stack; with 52 MiB, see m7-memory-52m.)
+# The amount is given to QEMU in KiB after the whole number of the option
+# above it (the last "-m" counts), and it moves with the size of the
+# kernel. The amounts at which the heap cannot grow are less than a
+# megabyte apart. Up to 0.4, 51 MiB happened to lie inside them, by less
+# than a page. With the kernel of 0.5, which was 1308 KiB when loaded,
+# they reached from just above 51 MiB to about 51.6 MiB, and the scenario
+# stood at 51.25 MiB. The kernel of 0.6, with the network in it, is 1664
+# KiB: the firmware no longer loads it with 51.25 MiB, and the heap cannot
+# grow from 51.375 MiB to 51.875 MiB (measured in steps of an eighth of a
+# megabyte). The scenario stands in the middle, at 51.625 MiB, with a
+# quarter of a megabyte on both sides. (With 52 MiB the heap grows and the
+# scheduler has no stack; a little above that, see m7-memory-52m.)
 option memory 51
-option qemu -m 52480K
-wait-serial "50.3 MiB RAM" 120
+option qemu -m 52864K
+wait-serial "50.7 MiB RAM" 120
 wait-serial "[FAILED] Kernel heap self-test — the heap could not grow" 120
 wait-serial "[FAILED] Boot — cannot continue without a working heap; system halted" 20
 sleep 500

@@ -119,6 +119,17 @@ pub enum Icon {
     FolderOutline,
     /// The gear of the settings, in the colour of the text.
     Settings,
+    /// Three machines on one cable: the network, and its sign in the
+    /// taskbar while the computer has an address.
+    Network,
+    /// The same with a cross where one machine was: the cable is out.
+    NetworkNoCable,
+    /// The same with a dot there: the cable is in and there is no address.
+    NetworkWaiting,
+    /// The same, struck through: the computer has no adapter for it.
+    NetworkNone,
+    /// The Registry Editor: rows of names and values.
+    Registry,
     /// A picture that a program described ([`Drawing`]), by its place
     /// among the drawings that were read here. It means something only
     /// where it was read: in the kernel, or in one program.
@@ -149,13 +160,18 @@ impl Icon {
     /// The name of the icon, as the note of a program has it. A drawing
     /// has none.
     pub fn name(self) -> Option<&'static str> {
-        ALL.iter().position(|&icon| icon == self).map(|place| NAMES[place])
+        ALL.iter()
+            .position(|&icon| icon == self)
+            .map(|place| NAMES[place])
     }
 
     /// The icon with this name, if there is one. Capital and small letters
     /// are the same.
     pub fn from_name(name: &str) -> Option<Icon> {
-        NAMES.iter().position(|known| known.eq_ignore_ascii_case(name)).map(|place| ALL[place])
+        NAMES
+            .iter()
+            .position(|known| known.eq_ignore_ascii_case(name))
+            .map(|place| ALL[place])
     }
 
     /// The icon that the note of a program asks for: one of the pictures
@@ -171,7 +187,7 @@ impl Icon {
 }
 
 /// Every icon that has a name, in the order of their numbers.
-const ALL: [Icon; 44] = [
+const ALL: [Icon; 49] = [
     Icon::Folder,
     Icon::File,
     Icon::TextFile,
@@ -216,6 +232,11 @@ const ALL: [Icon; 44] = [
     Icon::Link,
     Icon::FolderOutline,
     Icon::Settings,
+    Icon::Network,
+    Icon::NetworkNoCable,
+    Icon::NetworkWaiting,
+    Icon::NetworkNone,
+    Icon::Registry,
 ];
 
 /// The names of the icons, in the same order.
@@ -264,6 +285,11 @@ const NAMES: [&str; ALL.len()] = [
     "link",
     "folder-outline",
     "settings",
+    "network",
+    "network-no-cable",
+    "network-waiting",
+    "network-none",
+    "registry",
 ];
 
 /// Side of a small icon in pixels: rows of lists and menus, buttons.
@@ -296,6 +322,7 @@ const WARNING: Color = Color::hex(0xD98B1F);
 const GLASS: Color = Color::hex(0xBFDCF5);
 const STEEL: Color = Color::hex(0x5B7083);
 const GREEN: Color = Color::hex(0x2E8B6A);
+const RED: Color = Color::hex(0xD6494A);
 
 /// Steps of the design grid per pixel of a 16-pixel icon.
 const GRID: i64 = 4;
@@ -357,8 +384,12 @@ impl At {
         }
         let radius = radius * FINE;
         // The centre of the circle that rounds the nearest corner.
-        let cx = self.x.clamp(left + radius, (right - radius).max(left + radius));
-        let cy = self.y.clamp(top + radius, (bottom - radius).max(top + radius));
+        let cx = self
+            .x
+            .clamp(left + radius, (right - radius).max(left + radius));
+        let cy = self
+            .y
+            .clamp(top + radius, (bottom - radius).max(top + radius));
         let (dx, dy) = (self.x - cx, self.y - cy);
         dx * dx + dy * dy <= radius * radius
     }
@@ -367,7 +398,13 @@ impl At {
     /// lying just inside it.
     fn outline(self, x: i64, y: i64, w: i64, h: i64, radius: i64, width: i64) -> bool {
         self.block(x, y, w, h, radius)
-            && !self.block(x + width, y + width, w - 2 * width, h - 2 * width, (radius - width).max(0))
+            && !self.block(
+                x + width,
+                y + width,
+                w - 2 * width,
+                h - 2 * width,
+                (radius - width).max(0),
+            )
     }
 
     /// The sheet of paper that the file icons share, with `width` to spare
@@ -393,6 +430,21 @@ impl At {
     fn folder_front(self) -> bool {
         self.block(4, 22, 56, 34, 6)
     }
+
+    /// The network without the machine at its lower right: a machine
+    /// above, the cable below it, and a machine at the lower left.
+    fn network_left(self) -> bool {
+        self.block(21, 5, 22, 17, 4)
+            || self.line(32, 22, 32, 32, 5)
+            || self.line(13, 32, 51, 32, 5)
+            || self.line(13, 32, 13, 42, 5)
+            || self.block(3, 42, 22, 17, 4)
+    }
+
+    /// The machine at the lower right of the network, and what leads to it.
+    fn network_right(self) -> bool {
+        self.line(51, 32, 51, 42, 5) || self.block(39, 42, 22, 17, 4)
+    }
 }
 
 impl Icon {
@@ -409,15 +461,20 @@ impl Icon {
             Icon::Warning => &[Fixed(WARNING)],
             Icon::Info => &[Fixed(BLUE)],
             Icon::Monitor => &[Fixed(SLATE), Fixed(GLASS)],
-            Icon::HomeFolder | Icon::DocumentsFolder => &[Fixed(AMBER_DARK), Fixed(AMBER), Fixed(PAPER)],
+            Icon::HomeFolder | Icon::DocumentsFolder => {
+                &[Fixed(AMBER_DARK), Fixed(AMBER), Fixed(PAPER)]
+            }
             Icon::Gear => &[Fixed(STEEL)],
             Icon::Activity => &[Fixed(GREEN), Fixed(PAPER)],
+            Icon::Registry => &[Fixed(BLUE), Fixed(PAPER)],
             Icon::Program => &[Fixed(STEEL), Fixed(PAPER), Fixed(GLASS)],
             Icon::Package => &[Fixed(AMBER_DARK), Fixed(AMBER), Fixed(PAPER)],
             Icon::Bin => &[Fixed(STEEL), Fixed(PAPER)],
             Icon::BinFull => &[Fixed(PAPER_EDGE), Fixed(PAPER), Fixed(STEEL), Fixed(PAPER)],
             Icon::Shortcut => &[Fixed(PAPER), Fixed(PAPER_EDGE), Fixed(BLUE)],
             Icon::Desktop => &[Fixed(SLATE), Fixed(GLASS), Fixed(PAPER)],
+            Icon::NetworkNoCable => &[Tint, Fixed(RED)],
+            Icon::NetworkWaiting => &[Tint, Fixed(WARNING)],
             // A drawing has layers of its own.
             Icon::Drawn(_) => &[],
             _ => &[Tint],
@@ -440,20 +497,34 @@ impl Icon {
             }
             // Lines of writing on the folder.
             (Icon::DocumentsFolder, _) => {
-                at.line(20, 32, 44, 32, 4) || at.line(20, 40, 44, 40, 4) || at.line(20, 48, 36, 48, 4)
+                at.line(20, 32, 44, 32, 4)
+                    || at.line(20, 40, 44, 40, 4)
+                    || at.line(20, 48, 36, 48, 4)
             }
 
             (Icon::Monitor | Icon::Desktop, 0) => {
-                at.block(5, 8, 54, 38, 6) || at.line(32, 46, 32, 54, LINE) || at.line(20, 56, 44, 56, LINE)
+                at.block(5, 8, 54, 38, 6)
+                    || at.line(32, 46, 32, 54, LINE)
+                    || at.line(20, 56, 44, 56, LINE)
             }
             (Icon::Monitor | Icon::Desktop, 1) => at.block(10, 13, 44, 28, 2),
             (Icon::Monitor, _) => false,
             // Three icons on the screen.
-            (Icon::Desktop, _) => at.block(14, 17, 8, 8, 1) || at.block(14, 29, 8, 8, 1) || at.block(26, 17, 8, 8, 1),
+            (Icon::Desktop, _) => {
+                at.block(14, 17, 8, 8, 1) || at.block(14, 29, 8, 8, 1) || at.block(26, 17, 8, 8, 1)
+            }
 
             // A bin with its lid, and the ribs on its side.
-            (Icon::Bin, 0) => at.line(12, 16, 52, 16, 6) || at.line(26, 10, 38, 10, 5) || at.block(16, 20, 32, 38, 5),
-            (Icon::Bin, _) => at.line(24, 28, 24, 50, 3) || at.line(32, 28, 32, 50, 3) || at.line(40, 28, 40, 50, 3),
+            (Icon::Bin, 0) => {
+                at.line(12, 16, 52, 16, 6)
+                    || at.line(26, 10, 38, 10, 5)
+                    || at.block(16, 20, 32, 38, 5)
+            }
+            (Icon::Bin, _) => {
+                at.line(24, 28, 24, 50, 3)
+                    || at.line(32, 28, 32, 50, 3)
+                    || at.line(40, 28, 40, 50, 3)
+            }
 
             // A bin without its lid, lower than the empty one, and two
             // sheets that stand out of it: their edges, the sheets, the
@@ -461,13 +532,19 @@ impl Icon {
             (Icon::BinFull, 0) => at.block(19, 5, 17, 21, 3) || at.block(31, 10, 16, 16, 3),
             (Icon::BinFull, 1) => at.block(21, 7, 13, 19, 2) || at.block(33, 12, 12, 14, 2),
             (Icon::BinFull, 2) => at.line(12, 24, 52, 24, 6) || at.block(16, 26, 32, 32, 5),
-            (Icon::BinFull, _) => at.line(24, 34, 24, 52, 3) || at.line(32, 34, 32, 52, 3) || at.line(40, 34, 40, 52, 3),
+            (Icon::BinFull, _) => {
+                at.line(24, 34, 24, 52, 3)
+                    || at.line(32, 34, 32, 52, 3)
+                    || at.line(40, 34, 40, 52, 3)
+            }
 
             // An arrow that points up and to the right, on a sheet.
             (Icon::Shortcut, 0) => at.block(6, 6, 52, 52, 8),
             (Icon::Shortcut, 1) => at.outline(6, 6, 52, 52, 8, 4),
             (Icon::Shortcut, _) => {
-                at.line(22, 44, 42, 24, 6) || at.line(28, 22, 44, 22, 6) || at.line(44, 22, 44, 38, 6)
+                at.line(22, 44, 42, 24, 6)
+                    || at.line(28, 22, 44, 22, 6)
+                    || at.line(44, 22, 44, 38, 6)
             }
 
             // Four squares, two beside two.
@@ -493,7 +570,11 @@ impl Icon {
                     || at.line(23, 31, 41, 31, 4)
                     || at.line(23, 43, 35, 43, 4)
             }
-            (Icon::Link, _) => at.line(18, 46, 44, 20, 6) || at.line(24, 18, 46, 18, 6) || at.line(46, 18, 46, 40, 6),
+            (Icon::Link, _) => {
+                at.line(18, 46, 44, 20, 6)
+                    || at.line(24, 18, 46, 18, 6)
+                    || at.line(46, 18, 46, 40, 6)
+            }
             // The body of a folder, and the tab at its upper left.
             (Icon::FolderOutline, _) => {
                 at.outline(6, 18, 52, 38, 6, 5)
@@ -522,6 +603,13 @@ impl Icon {
                     || at.line(42, 34, 52, 34, 5)
             }
 
+            // Three rows, each a small box for the name and a line for the
+            // value.
+            (Icon::Registry, 0) => at.block(4, 6, 56, 52, 10),
+            (Icon::Registry, _) => [17, 29, 41]
+                .into_iter()
+                .any(|y| at.block(13, y, 9, 8, 2) || at.block(27, y + 2, 24, 4, 2)),
+
             // A window: its frame, what it shows, and a line of that.
             (Icon::Program, 0) => at.block(4, 8, 56, 48, 7),
             (Icon::Program, 1) => at.block(9, 21, 46, 30, 3),
@@ -531,6 +619,20 @@ impl Icon {
             (Icon::Package, 0) => at.block(6, 12, 52, 44, 5),
             (Icon::Package, 1) => at.block(6, 12, 52, 15, 5),
             (Icon::Package, _) => at.block(26, 12, 12, 24, 0),
+
+            (Icon::Network, _) => at.network_left() || at.network_right(),
+            // The cable ends where the machine at the right was; a cross
+            // stands there.
+            (Icon::NetworkNoCable, 0) => at.network_left() && at.x <= 36 * FINE,
+            (Icon::NetworkNoCable, _) => at.line(42, 39, 58, 55, 6) || at.line(58, 39, 42, 55, 6),
+            (Icon::NetworkWaiting, 0) => at.network_left() || at.line(51, 32, 51, 34, 5),
+            (Icon::NetworkWaiting, _) => at.disc(50, 49, 10),
+            // A stroke from the lower left to the upper right, with room
+            // around it.
+            (Icon::NetworkNone, _) => {
+                ((at.network_left() || at.network_right()) && !at.line(8, 58, 56, 6, 15))
+                    || at.line(8, 58, 56, 6, 5)
+            }
 
             (Icon::Drawn(_), _) => false,
 
@@ -544,11 +646,17 @@ impl Icon {
 
             (Icon::Notepad, 0) => at.sheet(),
             (Icon::Notepad, 1) => at.sheet_outline() || (at.sheet() && at.y <= 15 * FINE),
-            (Icon::Notepad, _) => at.line(22, 26, 42, 26, 4) || at.line(22, 36, 42, 36, 4) || at.line(22, 46, 34, 46, 4),
+            (Icon::Notepad, _) => {
+                at.line(22, 26, 42, 26, 4)
+                    || at.line(22, 36, 42, 36, 4)
+                    || at.line(22, 46, 34, 46, 4)
+            }
 
             (Icon::Terminal, 0) => at.block(4, 8, 56, 48, 8),
             (Icon::Terminal, _) => {
-                at.line(15, 23, 24, 32, 5) || at.line(24, 32, 15, 41, 5) || at.line(31, 42, 45, 42, 5)
+                at.line(15, 23, 24, 32, 5)
+                    || at.line(24, 32, 15, 41, 5)
+                    || at.line(31, 42, 45, 42, 5)
             }
 
             (Icon::Logo, 0) => at.block(2, 2, 60, 60, 14),
@@ -577,7 +685,9 @@ impl Icon {
                     || at.line(43, 35, 53, 45, 5)
             }
             (Icon::Computer, _) => {
-                at.outline(6, 8, 52, 36, 5, 5) || at.line(32, 44, 32, 54, LINE) || at.line(20, 55, 44, 55, LINE)
+                at.outline(6, 8, 52, 36, 5, 5)
+                    || at.line(32, 44, 32, 54, LINE)
+                    || at.line(20, 55, 44, 55, LINE)
             }
             (Icon::Search, _) => at.ring(27, 27, 16, LINE) || at.line(39, 39, 54, 54, LINE),
 
@@ -593,7 +703,8 @@ impl Icon {
 
             (Icon::Power, _) => {
                 at.line(32, 8, 32, 30, LINE)
-                    || (at.ring(32, 34, 19, LINE) && !(at.y < 24 * FINE && (at.x - 32 * FINE).abs() < 11 * FINE))
+                    || (at.ring(32, 34, 19, LINE)
+                        && !(at.y < 24 * FINE && (at.x - 32 * FINE).abs() < 11 * FINE))
             }
             (Icon::Restart, _) => {
                 (at.ring(32, 33, 18, LINE) && !(at.x > 32 * FINE && at.y < 33 * FINE))
@@ -602,17 +713,23 @@ impl Icon {
                     || at.line(32, 15, 36, 15, LINE)
             }
             (Icon::Back, _) => {
-                at.line(50, 32, 14, 32, LINE) || at.line(14, 32, 28, 18, LINE) || at.line(14, 32, 28, 46, LINE)
+                at.line(50, 32, 14, 32, LINE)
+                    || at.line(14, 32, 28, 18, LINE)
+                    || at.line(14, 32, 28, 46, LINE)
             }
             (Icon::Up, _) => {
-                at.line(32, 50, 32, 14, LINE) || at.line(32, 14, 18, 28, LINE) || at.line(32, 14, 46, 28, LINE)
+                at.line(32, 50, 32, 14, LINE)
+                    || at.line(32, 14, 18, 28, LINE)
+                    || at.line(32, 14, 46, 28, LINE)
             }
             (Icon::Plus, _) => at.line(32, 15, 32, 49, LINE) || at.line(15, 32, 49, 32, LINE),
             (Icon::ChevronRight, _) => at.line(26, 19, 39, 32, 5) || at.line(39, 32, 26, 45, 5),
             (Icon::ChevronDown, _) => at.line(19, 26, 32, 39, 5) || at.line(32, 39, 45, 26, 5),
             (Icon::ChevronUp, _) => at.line(19, 38, 32, 25, 5) || at.line(32, 25, 45, 38, 5),
 
-            (Icon::Info, _) => at.ring(32, 32, 25, 5) || at.disc(32, 20, 4) || at.line(32, 30, 32, 46, LINE),
+            (Icon::Info, _) => {
+                at.ring(32, 32, 25, 5) || at.disc(32, 20, 4) || at.line(32, 30, 32, 46, LINE)
+            }
             (Icon::Warning, _) => {
                 at.line(32, 8, 6, 54, LINE)
                     || at.line(6, 54, 58, 54, LINE)
@@ -666,11 +783,39 @@ fn rasterize(size: usize, paints: &[Paint], covers: impl Fn(usize, At) -> bool) 
 /// A shape of a drawing, measured in steps of the design grid.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Shape {
-    Disc { cx: i64, cy: i64, radius: i64 },
-    Ring { cx: i64, cy: i64, radius: i64, width: i64 },
-    Line { x0: i64, y0: i64, x1: i64, y1: i64, width: i64 },
-    Block { x: i64, y: i64, w: i64, h: i64, radius: i64 },
-    Outline { x: i64, y: i64, w: i64, h: i64, radius: i64, width: i64 },
+    Disc {
+        cx: i64,
+        cy: i64,
+        radius: i64,
+    },
+    Ring {
+        cx: i64,
+        cy: i64,
+        radius: i64,
+        width: i64,
+    },
+    Line {
+        x0: i64,
+        y0: i64,
+        x1: i64,
+        y1: i64,
+        width: i64,
+    },
+    Block {
+        x: i64,
+        y: i64,
+        w: i64,
+        h: i64,
+        radius: i64,
+    },
+    Outline {
+        x: i64,
+        y: i64,
+        w: i64,
+        h: i64,
+        radius: i64,
+        width: i64,
+    },
 }
 
 impl Shape {
@@ -679,10 +824,28 @@ impl Shape {
     fn new(name: &str, measures: &[i64]) -> Result<Shape, Trouble> {
         let shape = match (name, measures) {
             ("disc", &[cx, cy, radius]) => Shape::Disc { cx, cy, radius },
-            ("ring", &[cx, cy, radius, width]) => Shape::Ring { cx, cy, radius, width },
-            ("line", &[x0, y0, x1, y1, width]) => Shape::Line { x0, y0, x1, y1, width },
+            ("ring", &[cx, cy, radius, width]) => Shape::Ring {
+                cx,
+                cy,
+                radius,
+                width,
+            },
+            ("line", &[x0, y0, x1, y1, width]) => Shape::Line {
+                x0,
+                y0,
+                x1,
+                y1,
+                width,
+            },
             ("block", &[x, y, w, h, radius]) => Shape::Block { x, y, w, h, radius },
-            ("outline", &[x, y, w, h, radius, width]) => Shape::Outline { x, y, w, h, radius, width },
+            ("outline", &[x, y, w, h, radius, width]) => Shape::Outline {
+                x,
+                y,
+                w,
+                h,
+                radius,
+                width,
+            },
             ("disc" | "ring" | "line" | "block" | "outline", _) => return Err(Trouble::Measures),
             _ => return Err(Trouble::Shape),
         };
@@ -692,10 +855,28 @@ impl Shape {
     fn covers(self, at: At) -> bool {
         match self {
             Shape::Disc { cx, cy, radius } => at.disc(cx, cy, radius),
-            Shape::Ring { cx, cy, radius, width } => at.ring(cx, cy, radius, width),
-            Shape::Line { x0, y0, x1, y1, width } => at.line(x0, y0, x1, y1, width),
+            Shape::Ring {
+                cx,
+                cy,
+                radius,
+                width,
+            } => at.ring(cx, cy, radius, width),
+            Shape::Line {
+                x0,
+                y0,
+                x1,
+                y1,
+                width,
+            } => at.line(x0, y0, x1, y1, width),
             Shape::Block { x, y, w, h, radius } => at.block(x, y, w, h, radius),
-            Shape::Outline { x, y, w, h, radius, width } => at.outline(x, y, w, h, radius, width),
+            Shape::Outline {
+                x,
+                y,
+                w,
+                h,
+                radius,
+                width,
+            } => at.outline(x, y, w, h, radius, width),
         }
     }
 }
@@ -773,7 +954,9 @@ impl fmt::Display for DrawingError {
             Trouble::Shapes => write!(f, "it has more than {MAX_SHAPES} shapes"),
             Trouble::Shape => f.write_str("it is none of disc, ring, line, block and outline"),
             Trouble::Measures => f.write_str("it has more or fewer measures than the shape needs"),
-            Trouble::Measure => write!(f, "a measure is not a whole number from 0 to {MAX_MEASURE}"),
+            Trouble::Measure => {
+                write!(f, "a measure is not a whole number from 0 to {MAX_MEASURE}")
+            }
         }
     }
 }
@@ -799,15 +982,19 @@ impl Drawing {
                 return Err(whole(Trouble::Layers));
             }
             let layer = index + 1;
-            let wrong = |trouble, shape| DrawingError { trouble, layer, shape };
+            let wrong = |trouble, shape| DrawingError {
+                trouble,
+                layer,
+                shape,
+            };
             let text = text.trim();
             let (colour, shapes) = text.split_once(char::is_whitespace).unwrap_or((text, ""));
             let paint = if colour.eq_ignore_ascii_case("tint") {
                 Paint::Tint
             } else {
-                let digits = colour
-                    .strip_prefix('#')
-                    .filter(|digits| digits.len() == 6 && digits.bytes().all(|digit| digit.is_ascii_hexdigit()));
+                let digits = colour.strip_prefix('#').filter(|digits| {
+                    digits.len() == 6 && digits.bytes().all(|digit| digit.is_ascii_hexdigit())
+                });
                 match digits.and_then(|digits| u32::from_str_radix(digits, 16).ok()) {
                     Some(value) => Paint::Fixed(Color::hex(value)),
                     None => return Err(wrong(Trouble::Colour, 0)),
@@ -832,7 +1019,10 @@ impl Drawing {
                 let mut measures = [0i64; 6];
                 let mut count = 0;
                 for word in words {
-                    let measure = word.parse::<i64>().ok().filter(|measure| (0..=MAX_MEASURE).contains(measure));
+                    let measure = word
+                        .parse::<i64>()
+                        .ok()
+                        .filter(|measure| (0..=MAX_MEASURE).contains(measure));
                     match (measure, measures.get_mut(count)) {
                         (None, _) => return Err(wrong(Trouble::Measure, shape)),
                         (Some(_), None) => return Err(wrong(Trouble::Measures, shape)),
@@ -845,7 +1035,10 @@ impl Drawing {
                     Err(trouble) => return Err(wrong(trouble, shape)),
                 }
             }
-            layers.push(Layer { paint, shapes: read });
+            layers.push(Layer {
+                paint,
+                shapes: read,
+            });
         }
         Ok(Drawing { layers })
     }
@@ -878,8 +1071,14 @@ pub enum IconError {
 impl fmt::Display for IconError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            IconError::Drawing(error) => write!(f, "it is not the name of a picture, and as a drawing it cannot be read: {error}"),
-            IconError::NoRoom => write!(f, "{MAX_DRAWN} different drawings are kept already, and there is no room for another"),
+            IconError::Drawing(error) => write!(
+                f,
+                "it is not the name of a picture, and as a drawing it cannot be read: {error}"
+            ),
+            IconError::NoRoom => write!(
+                f,
+                "{MAX_DRAWN} different drawings are kept already, and there is no room for another"
+            ),
         }
     }
 }
@@ -928,7 +1127,10 @@ fn keep(table: &[InitCell<Drawn>], description: &str) -> Result<u8, IconError> {
                 read = Some(entry.drawing);
             }
         }
-        if cell.get().is_some_and(|kept| kept.description == description) {
+        if cell
+            .get()
+            .is_some_and(|kept| kept.description == description)
+        {
             return Ok(place as u8);
         }
     }
@@ -949,7 +1151,8 @@ const KEPT_SIZES: [usize; 3] = [SMALL, LARGE, HUGE];
 /// The pictures that were made of the icons with a name, by icon and by
 /// size. Each is written once, by whoever needs it first, and only read
 /// from then on.
-static PICTURES: [InitCell<Picture>; ALL.len() * KEPT_SIZES.len()] = [const { InitCell::new() }; ALL.len() * KEPT_SIZES.len()];
+static PICTURES: [InitCell<Picture>; ALL.len() * KEPT_SIZES.len()] =
+    [const { InitCell::new() }; ALL.len() * KEPT_SIZES.len()];
 
 /// Where the picture of an icon at a size is kept, if pictures of that size
 /// are kept at all.
@@ -1010,7 +1213,15 @@ pub fn draw(canvas: &mut Canvas<'_>, icon: Icon, size: usize, x: i32, y: i32, ti
 /// icon alike: its layers are laid over each other first, and the whole is
 /// made faint. For a thing that is shown on its way, as an icon is that
 /// goes with the pointer.
-pub fn draw_faint(canvas: &mut Canvas<'_>, icon: Icon, size: usize, x: i32, y: i32, tint: Color, opacity: u8) {
+pub fn draw_faint(
+    canvas: &mut Canvas<'_>,
+    icon: Icon,
+    size: usize,
+    x: i32,
+    y: i32,
+    tint: Color,
+    opacity: u8,
+) {
     let made;
     let layers: &Picture = match picture(icon, size) {
         Some(picture) => picture,
@@ -1039,11 +1250,21 @@ pub fn draw_faint(canvas: &mut Canvas<'_>, icon: Icon, size: usize, x: i32, y: i
             };
             let below = covered * (255 - coverage) / 255;
             let both = coverage + below;
-            color = if covered == 0 { above } else { color.blend(above, (coverage * 255 / both) as u8) };
+            color = if covered == 0 {
+                above
+            } else {
+                color.blend(above, (coverage * 255 / both) as u8)
+            };
             covered = both;
         }
         let alpha = (covered * u32::from(opacity) / 255) as u8;
-        canvas.blend_pixel(x + (pixel % size) as i32, y + (pixel / size) as i32, color.to_native(), alpha, &blender);
+        canvas.blend_pixel(
+            x + (pixel % size) as i32,
+            y + (pixel / size) as i32,
+            color.to_native(),
+            alpha,
+            &blender,
+        );
     }
 }
 
@@ -1071,8 +1292,16 @@ mod tests {
             assert_eq!(Icon::from_name(name), Some(icon));
             assert_eq!(Icon::from_name(&name.to_ascii_uppercase()), Some(icon));
             assert_eq!(Icon::from_description(name), Ok(icon));
-            assert!(name.bytes().all(|byte| byte.is_ascii_lowercase() || byte == b'-'), "{name}");
-            assert_eq!(NAMES.iter().filter(|other| **other == name).count(), 1, "{name}");
+            assert!(
+                name.bytes()
+                    .all(|byte| byte.is_ascii_lowercase() || byte == b'-'),
+                "{name}"
+            );
+            assert_eq!(
+                NAMES.iter().filter(|other| **other == name).count(),
+                1,
+                "{name}"
+            );
         }
         assert_eq!(Icon::from_name("no-such-picture"), None);
         assert_eq!(Icon::from_name(""), None);
@@ -1081,7 +1310,10 @@ mod tests {
 
     #[test]
     fn a_drawing_is_read_from_its_description() {
-        let drawing = Drawing::parse("#2C6CB0 block 2 2 60 60 14; tint ring 32 32 18 5, LINE 32 32 32 20 5 , - disc 32 32 3").unwrap();
+        let drawing = Drawing::parse(
+            "#2C6CB0 block 2 2 60 60 14; tint ring 32 32 18 5, LINE 32 32 32 20 5 , - disc 32 32 3",
+        )
+        .unwrap();
         assert_eq!(
             drawing,
             Drawing {
@@ -1145,34 +1377,138 @@ mod tests {
         for (description, trouble, layer, shape, words) in [
             ("", Trouble::Empty, 0, 0, "there is nothing in it"),
             ("   ", Trouble::Empty, 0, 0, "there is nothing in it"),
-            (long.as_str(), Trouble::TooLong, 0, 0, "it is longer than 1024 characters"),
-            (many_layers.as_str(), Trouble::Layers, 0, 0, "it has more than 8 layers"),
-            ("disc 32 32 8", Trouble::Colour, 1, 0, "layer 1: it does not begin with a colour (#RRGGBB, or tint)"),
-            ("#12345 disc 32 32 8", Trouble::Colour, 1, 0, "layer 1: it does not begin with a colour (#RRGGBB, or tint)"),
-            ("tint disc 1 1 1; #GGGGGG disc 1 1 1", Trouble::Colour, 2, 0, "layer 2: it does not begin with a colour (#RRGGBB, or tint)"),
-            ("#+12345 disc 1 1 1", Trouble::Colour, 1, 0, "layer 1: it does not begin with a colour (#RRGGBB, or tint)"),
+            (
+                long.as_str(),
+                Trouble::TooLong,
+                0,
+                0,
+                "it is longer than 1024 characters",
+            ),
+            (
+                many_layers.as_str(),
+                Trouble::Layers,
+                0,
+                0,
+                "it has more than 8 layers",
+            ),
+            (
+                "disc 32 32 8",
+                Trouble::Colour,
+                1,
+                0,
+                "layer 1: it does not begin with a colour (#RRGGBB, or tint)",
+            ),
+            (
+                "#12345 disc 32 32 8",
+                Trouble::Colour,
+                1,
+                0,
+                "layer 1: it does not begin with a colour (#RRGGBB, or tint)",
+            ),
+            (
+                "tint disc 1 1 1; #GGGGGG disc 1 1 1",
+                Trouble::Colour,
+                2,
+                0,
+                "layer 2: it does not begin with a colour (#RRGGBB, or tint)",
+            ),
+            (
+                "#+12345 disc 1 1 1",
+                Trouble::Colour,
+                1,
+                0,
+                "layer 1: it does not begin with a colour (#RRGGBB, or tint)",
+            ),
             ("tint", Trouble::Empty, 1, 0, "layer 1: it has no shapes"),
-            ("tint disc 1 1 1;", Trouble::Colour, 2, 0, "layer 2: it does not begin with a colour (#RRGGBB, or tint)"),
-            (many_shapes.as_str(), Trouble::Shapes, 1, 0, "layer 1: it has more than 32 shapes"),
-            ("tint star 1 2 3", Trouble::Shape, 1, 1, "layer 1, shape 1: it is none of disc, ring, line, block and outline"),
-            ("tint disc 1 1 1,", Trouble::Shape, 1, 2, "layer 1, shape 2: it is none of disc, ring, line, block and outline"),
-            ("tint disc 1 1", Trouble::Measures, 1, 1, "layer 1, shape 1: it has more or fewer measures than the shape needs"),
-            ("tint disc 1 1 1, line 1 2 3 4 5 6", Trouble::Measures, 1, 2, "layer 1, shape 2: it has more or fewer measures than the shape needs"),
-            ("tint disc 1 1 1 1 1 1 1", Trouble::Measures, 1, 1, "layer 1, shape 1: it has more or fewer measures than the shape needs"),
-            ("tint disc 1 1 65", Trouble::Measure, 1, 1, "layer 1, shape 1: a measure is not a whole number from 0 to 64"),
-            ("tint disc 1 -1 5", Trouble::Measure, 1, 1, "layer 1, shape 1: a measure is not a whole number from 0 to 64"),
-            ("tint disc 1 1.5 5", Trouble::Measure, 1, 1, "layer 1, shape 1: a measure is not a whole number from 0 to 64"),
+            (
+                "tint disc 1 1 1;",
+                Trouble::Colour,
+                2,
+                0,
+                "layer 2: it does not begin with a colour (#RRGGBB, or tint)",
+            ),
+            (
+                many_shapes.as_str(),
+                Trouble::Shapes,
+                1,
+                0,
+                "layer 1: it has more than 32 shapes",
+            ),
+            (
+                "tint star 1 2 3",
+                Trouble::Shape,
+                1,
+                1,
+                "layer 1, shape 1: it is none of disc, ring, line, block and outline",
+            ),
+            (
+                "tint disc 1 1 1,",
+                Trouble::Shape,
+                1,
+                2,
+                "layer 1, shape 2: it is none of disc, ring, line, block and outline",
+            ),
+            (
+                "tint disc 1 1",
+                Trouble::Measures,
+                1,
+                1,
+                "layer 1, shape 1: it has more or fewer measures than the shape needs",
+            ),
+            (
+                "tint disc 1 1 1, line 1 2 3 4 5 6",
+                Trouble::Measures,
+                1,
+                2,
+                "layer 1, shape 2: it has more or fewer measures than the shape needs",
+            ),
+            (
+                "tint disc 1 1 1 1 1 1 1",
+                Trouble::Measures,
+                1,
+                1,
+                "layer 1, shape 1: it has more or fewer measures than the shape needs",
+            ),
+            (
+                "tint disc 1 1 65",
+                Trouble::Measure,
+                1,
+                1,
+                "layer 1, shape 1: a measure is not a whole number from 0 to 64",
+            ),
+            (
+                "tint disc 1 -1 5",
+                Trouble::Measure,
+                1,
+                1,
+                "layer 1, shape 1: a measure is not a whole number from 0 to 64",
+            ),
+            (
+                "tint disc 1 1.5 5",
+                Trouble::Measure,
+                1,
+                1,
+                "layer 1, shape 1: a measure is not a whole number from 0 to 64",
+            ),
         ] {
             let error = Drawing::parse(description).unwrap_err();
-            assert_eq!((error.trouble, error.layer, error.shape), (trouble, layer, shape), "{description:?}");
+            assert_eq!(
+                (error.trouble, error.layer, error.shape),
+                (trouble, layer, shape),
+                "{description:?}"
+            );
             assert_eq!(alloc::format!("{error}"), words, "{description:?}");
         }
     }
 
     #[test]
     fn a_shape_with_a_minus_takes_away() {
-        let whole = Drawing::parse("tint disc 32 32 28").unwrap().rasterize(SMALL);
-        let holed = Drawing::parse("tint disc 32 32 28, -disc 32 32 12").unwrap().rasterize(SMALL);
+        let whole = Drawing::parse("tint disc 32 32 28")
+            .unwrap()
+            .rasterize(SMALL);
+        let holed = Drawing::parse("tint disc 32 32 28, -disc 32 32 12")
+            .unwrap()
+            .rasterize(SMALL);
         let centre = SMALL * (SMALL / 2) + SMALL / 2;
         assert_eq!(whole[0].1[centre], 255);
         assert_eq!(holed[0].1[centre], 0);
@@ -1181,7 +1517,9 @@ mod tests {
         assert_eq!(whole[0].1[ring], 255);
         assert_eq!(holed[0].1[ring], 255);
         // A shape that adds after one that took away paints again.
-        let filled = Drawing::parse("tint disc 32 32 28, -disc 32 32 12, disc 32 32 8").unwrap().rasterize(SMALL);
+        let filled = Drawing::parse("tint disc 32 32 28, -disc 32 32 12, disc 32 32 8")
+            .unwrap()
+            .rasterize(SMALL);
         assert_eq!(filled[0].1[centre], 255);
     }
 
@@ -1190,8 +1528,13 @@ mod tests {
         let description = "#2E8B6A block 4 6 56 52 10; #FFFFFF line 12 34 52 34 5";
         let icon = Icon::from_description(description).unwrap();
         assert!(matches!(icon, Icon::Drawn(_)));
-        assert_eq!(Icon::from_description(&alloc::format!("  {description} ")), Ok(icon));
-        let other = Icon::from_description("#2E8B6A block 4 6 56 52 10; #FFFFFF line 12 30 52 30 5").unwrap();
+        assert_eq!(
+            Icon::from_description(&alloc::format!("  {description} ")),
+            Ok(icon)
+        );
+        let other =
+            Icon::from_description("#2E8B6A block 4 6 56 52 10; #FFFFFF line 12 30 52 30 5")
+                .unwrap();
         assert_ne!(other, icon);
 
         // It is drawn like every other icon, and its pictures are kept.
@@ -1199,7 +1542,8 @@ mod tests {
             let layers = icon.rasterize(size);
             assert_eq!(layers.len(), 2);
             assert_eq!(layers[0].0, Paint::Fixed(Color::hex(0x2E8B6A)));
-            assert!(layers.iter().all(|(_, mask)| mask.len() == size * size && mask.iter().any(|&coverage| coverage >= 128)));
+            assert!(layers.iter().all(|(_, mask)| mask.len() == size * size
+                && mask.iter().any(|&coverage| coverage >= 128)));
             let first = picture(icon, size).unwrap() as *const Picture;
             assert_eq!(picture(icon, size).unwrap() as *const Picture, first);
         }
@@ -1226,14 +1570,20 @@ mod tests {
         assert_eq!(keep(&table, "tint disc 32 32 4"), Err(IconError::NoRoom));
         // One that was kept is still found, and a mistake is still told.
         assert_eq!(keep(&table, "tint disc 32 32 2"), Ok(1));
-        assert!(matches!(keep(&table, "tint star"), Err(IconError::Drawing(_))));
+        assert!(matches!(
+            keep(&table, "tint star"),
+            Err(IconError::Drawing(_))
+        ));
         assert_eq!(
             alloc::format!("{}", IconError::NoRoom),
             "48 different drawings are kept already, and there is no room for another"
         );
         // A mistake takes no place.
         let table: [InitCell<Drawn>; 1] = [const { InitCell::new() }; 1];
-        assert!(matches!(keep(&table, "tint star"), Err(IconError::Drawing(_))));
+        assert!(matches!(
+            keep(&table, "tint star"),
+            Err(IconError::Drawing(_))
+        ));
         assert_eq!(keep(&table, "tint disc 32 32 1"), Ok(0));
     }
 
@@ -1246,7 +1596,12 @@ mod tests {
                 for (_, mask) in &layers {
                     assert_eq!(mask.len(), size * size);
                 }
-                assert!(layers.iter().any(|(_, mask)| mask.iter().any(|&coverage| coverage >= 128)), "{icon:?} at {size}");
+                assert!(
+                    layers
+                        .iter()
+                        .any(|(_, mask)| mask.iter().any(|&coverage| coverage >= 128)),
+                    "{icon:?} at {size}"
+                );
             }
         }
     }

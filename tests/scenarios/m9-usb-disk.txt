@@ -21,7 +21,7 @@ expect-serial "[  OK  ] Detected USB disk on port 1 as disk 0 (QEMU QEMU HARDDIS
 expect-serial "[ INFO ] Disk 0: revision 2.5+, fixed medium"
 expect-serial "[  OK  ] Started storage driver (USB, 1 disk)"
 expect-serial "[  OK  ] Read partition table of disk 0 (GPT, 2 partitions)"
-expect-serial "[  OK  ] Mounted FAT32 volume \"DUFFOS\" as / (disk 0, partition 2; 84.6 MiB total, 81.8 MiB free, 512-byte clusters)"
+expect-serial "[  OK  ] Mounted FAT32 volume \"DUFFOS\" as / (disk 0, partition 2; 84.6 MiB total, 81.0 MiB free, 512-byte clusters)"
 expect-serial "[  OK  ] Started input subsystem (keyboard: yes, mouse: yes, queue for 256 events)"
 reject-serial "Detected SATA disk"
 

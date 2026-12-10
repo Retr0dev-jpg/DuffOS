@@ -8,7 +8,7 @@ option features test-mirror,start-windows
 wait-serial "shell? /> " 120
 wait-log "explorer| /Home: 3 items" 20
 wait-log "Started desktop (" 20
-expect-serial "Started taskbar (list of programs, 2 buttons for 2 windows, one button for all windows of a program, clock)"
+expect-serial "Started taskbar (list of programs, 2 buttons for 2 windows, one button for all windows of a program, sign of the network, clock)"
 expect-serial "desktop| taskbar: File Explorer | Command Prompt"
 
 # A second File Explorer: the two share a button, which says how many

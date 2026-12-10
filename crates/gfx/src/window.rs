@@ -88,6 +88,11 @@ pub enum WindowEvent {
         /// A window was given what was carried.
         taken: bool,
     },
+    /// The program has one window at most, and it was started again with
+    /// something to open while that window was there: the window came to
+    /// the front, and what was to be opened is asked for
+    /// (`Window::asked` of the SDK).
+    Again,
 }
 
 /// The shape of the pointer over a client area.
@@ -141,6 +146,7 @@ const KIND_DRAG_OVER: u32 = 12;
 const KIND_DRAG_LEAVE: u32 = 13;
 const KIND_DROP: u32 = 14;
 const KIND_DRAG_END: u32 = 15;
+const KIND_AGAIN: u32 = 16;
 
 // A key is written as its group in the highest byte and a number in the
 // rest: a character, a function key, or one of the named keys.
@@ -190,7 +196,10 @@ fn key_number(key: Key) -> u32 {
         Key::Function(number) => KEY_FUNCTION | number as u32,
         Key::System => KEY_SYSTEM,
         named => {
-            let index = NAMED_KEYS.iter().position(|other| *other == named).unwrap_or(NAMED_KEYS.len());
+            let index = NAMED_KEYS
+                .iter()
+                .position(|other| *other == named)
+                .unwrap_or(NAMED_KEYS.len());
             KEY_NAMED | index as u32
         }
     }
@@ -249,7 +258,11 @@ impl WindowEvent {
                 0,
                 (if key.pressed { FLAG_PRESSED } else { 0 })
                     | modifier_flags(key.modifiers)
-                    | (if key.character.is_some() { FLAG_CHARACTER } else { 0 }),
+                    | (if key.character.is_some() {
+                        FLAG_CHARACTER
+                    } else {
+                        0
+                    }),
                 key.character.map_or(0, |character| character as u32),
             ],
             WindowEvent::MouseDown {
@@ -258,22 +271,68 @@ impl WindowEvent {
                 button,
                 clicks,
                 modifiers,
-            } => [KIND_MOUSE_DOWN, button_number(button), x as u32, y as u32, modifier_flags(modifiers), clicks as u32],
-            WindowEvent::MouseUp { x, y, button } => [KIND_MOUSE_UP, button_number(button), x as u32, y as u32, 0, 0],
+            } => [
+                KIND_MOUSE_DOWN,
+                button_number(button),
+                x as u32,
+                y as u32,
+                modifier_flags(modifiers),
+                clicks as u32,
+            ],
+            WindowEvent::MouseUp { x, y, button } => [
+                KIND_MOUSE_UP,
+                button_number(button),
+                x as u32,
+                y as u32,
+                0,
+                0,
+            ],
             WindowEvent::MouseMove { x, y } => [KIND_MOUSE_MOVE, 0, x as u32, y as u32, 0, 0],
             WindowEvent::MouseLeave => [KIND_MOUSE_LEAVE, 0, 0, 0, 0, 0],
-            WindowEvent::Wheel { x, y, delta } => [KIND_WHEEL, delta as u32, x as u32, y as u32, 0, 0],
+            WindowEvent::Wheel { x, y, delta } => {
+                [KIND_WHEEL, delta as u32, x as u32, y as u32, 0, 0]
+            }
             WindowEvent::Resized => [KIND_RESIZED, 0, 0, 0, 0, 0],
             WindowEvent::Focus(focused) => [KIND_FOCUS, focused as u32, 0, 0, 0, 0],
-            WindowEvent::Menu(chosen) => [KIND_MENU, chosen.is_some() as u32, 0, 0, 0, chosen.unwrap_or(0) as u32],
+            WindowEvent::Menu(chosen) => [
+                KIND_MENU,
+                chosen.is_some() as u32,
+                0,
+                0,
+                0,
+                chosen.unwrap_or(0) as u32,
+            ],
             WindowEvent::CloseRequest => [KIND_CLOSE_REQUEST, 0, 0, 0, 0, 0],
             WindowEvent::Close => [KIND_CLOSE, 0, 0, 0, 0, 0],
-            WindowEvent::DragOver { x, y, modifiers, own } => {
-                [KIND_DRAG_OVER, own as u32, x as u32, y as u32, modifier_flags(modifiers), 0]
-            }
+            WindowEvent::DragOver {
+                x,
+                y,
+                modifiers,
+                own,
+            } => [
+                KIND_DRAG_OVER,
+                own as u32,
+                x as u32,
+                y as u32,
+                modifier_flags(modifiers),
+                0,
+            ],
             WindowEvent::DragLeave => [KIND_DRAG_LEAVE, 0, 0, 0, 0, 0],
-            WindowEvent::Drop { x, y, modifiers, own } => [KIND_DROP, own as u32, x as u32, y as u32, modifier_flags(modifiers), 0],
+            WindowEvent::Drop {
+                x,
+                y,
+                modifiers,
+                own,
+            } => [
+                KIND_DROP,
+                own as u32,
+                x as u32,
+                y as u32,
+                modifier_flags(modifiers),
+                0,
+            ],
             WindowEvent::DragEnd { taken } => [KIND_DRAG_END, taken as u32, 0, 0, 0, 0],
+            WindowEvent::Again => [KIND_AGAIN, 0, 0, 0, 0, 0],
         }
     }
 
@@ -286,7 +345,11 @@ impl WindowEvent {
                 key: key_of(first)?,
                 pressed: flags & FLAG_PRESSED != 0,
                 modifiers: modifiers_of(flags),
-                character: if flags & FLAG_CHARACTER != 0 { Some(char::from_u32(last)?) } else { None },
+                character: if flags & FLAG_CHARACTER != 0 {
+                    Some(char::from_u32(last)?)
+                } else {
+                    None
+                },
             }),
             KIND_MOUSE_DOWN => WindowEvent::MouseDown {
                 x,
@@ -309,7 +372,11 @@ impl WindowEvent {
             },
             KIND_RESIZED => WindowEvent::Resized,
             KIND_FOCUS => WindowEvent::Focus(first != 0),
-            KIND_MENU => WindowEvent::Menu(if first != 0 { Some(u16::try_from(last).ok()?) } else { None }),
+            KIND_MENU => WindowEvent::Menu(if first != 0 {
+                Some(u16::try_from(last).ok()?)
+            } else {
+                None
+            }),
             KIND_CLOSE_REQUEST => WindowEvent::CloseRequest,
             KIND_CLOSE => WindowEvent::Close,
             KIND_DRAG_OVER => WindowEvent::DragOver {
@@ -326,6 +393,7 @@ impl WindowEvent {
                 own: first != 0,
             },
             KIND_DRAG_END => WindowEvent::DragEnd { taken: first != 0 },
+            KIND_AGAIN => WindowEvent::Again,
             _ => return None,
         })
     }
@@ -370,10 +438,18 @@ mod tests {
             ctrl: true,
             alt: true,
         };
-        let shift = Modifiers { shift: true, ..none };
+        let shift = Modifiers {
+            shift: true,
+            ..none
+        };
         let mut events = alloc::vec![
             key(Key::Character('a'), Some('A'), true, shift),
-            key(Key::Character('c'), None, true, Modifiers { ctrl: true, ..none }),
+            key(
+                Key::Character('c'),
+                None,
+                true,
+                Modifiers { ctrl: true, ..none }
+            ),
             key(Key::Character('\u{20ac}'), Some('\u{20ac}'), false, none),
             key(Key::Function(1), None, true, none),
             key(Key::Function(12), None, false, all),
@@ -399,8 +475,16 @@ mod tests {
             },
             WindowEvent::MouseMove { x: -40, y: 9 },
             WindowEvent::MouseLeave,
-            WindowEvent::Wheel { x: 5, y: 6, delta: -3 },
-            WindowEvent::Wheel { x: 5, y: 6, delta: 1 },
+            WindowEvent::Wheel {
+                x: 5,
+                y: 6,
+                delta: -3
+            },
+            WindowEvent::Wheel {
+                x: 5,
+                y: 6,
+                delta: 1
+            },
             WindowEvent::Resized,
             WindowEvent::Focus(true),
             WindowEvent::Focus(false),
@@ -436,6 +520,7 @@ mod tests {
             },
             WindowEvent::DragEnd { taken: true },
             WindowEvent::DragEnd { taken: false },
+            WindowEvent::Again,
         ];
         for named in NAMED_KEYS {
             events.push(key(named, None, true, none));
@@ -449,24 +534,55 @@ mod tests {
     #[test]
     fn numbers_that_stand_for_nothing_are_no_event() {
         assert_eq!(WindowEvent::from_record(&[0, 0, 0, 0, 0, 0]), None);
-        assert_eq!(WindowEvent::from_record(&[16, 0, 0, 0, 0, 0]), None);
+        assert_eq!(WindowEvent::from_record(&[17, 0, 0, 0, 0, 0]), None);
         assert_eq!(WindowEvent::from_record(&[u32::MAX; 6]), None);
         // A key of no group, a named key behind the last one, a character
         // that is none, a function key that does not fit.
-        assert_eq!(WindowEvent::from_record(&[KIND_KEY, 5, 0, 0, FLAG_PRESSED, 0]), None);
-        assert_eq!(WindowEvent::from_record(&[KIND_KEY, KEY_SYSTEM + 1, 0, 0, FLAG_PRESSED, 0]), None);
-        assert_eq!(WindowEvent::from_record(&[KIND_KEY, KEY_CHARACTER | 0xD800, 0, 0, FLAG_PRESSED, 0]), None);
-        assert_eq!(WindowEvent::from_record(&[KIND_KEY, KEY_FUNCTION | 300, 0, 0, FLAG_PRESSED, 0]), None);
         assert_eq!(
-            WindowEvent::from_record(&[KIND_KEY, KEY_CHARACTER | 'a' as u32, 0, 0, FLAG_CHARACTER, 0x11_0000]),
+            WindowEvent::from_record(&[KIND_KEY, 5, 0, 0, FLAG_PRESSED, 0]),
+            None
+        );
+        assert_eq!(
+            WindowEvent::from_record(&[KIND_KEY, KEY_SYSTEM + 1, 0, 0, FLAG_PRESSED, 0]),
+            None
+        );
+        assert_eq!(
+            WindowEvent::from_record(&[KIND_KEY, KEY_CHARACTER | 0xD800, 0, 0, FLAG_PRESSED, 0]),
+            None
+        );
+        assert_eq!(
+            WindowEvent::from_record(&[KIND_KEY, KEY_FUNCTION | 300, 0, 0, FLAG_PRESSED, 0]),
+            None
+        );
+        assert_eq!(
+            WindowEvent::from_record(&[
+                KIND_KEY,
+                KEY_CHARACTER | 'a' as u32,
+                0,
+                0,
+                FLAG_CHARACTER,
+                0x11_0000
+            ]),
             None
         );
         // A button there is none of, more clicks than fit, a menu item
         // with a number that is too large.
-        assert_eq!(WindowEvent::from_record(&[KIND_MOUSE_DOWN, 3, 0, 0, 0, 1]), None);
-        assert_eq!(WindowEvent::from_record(&[KIND_MOUSE_DOWN, 0, 0, 0, 0, 256]), None);
-        assert_eq!(WindowEvent::from_record(&[KIND_MOUSE_UP, 9, 0, 0, 0, 0]), None);
-        assert_eq!(WindowEvent::from_record(&[KIND_MENU, 1, 0, 0, 0, 0x1_0000]), None);
+        assert_eq!(
+            WindowEvent::from_record(&[KIND_MOUSE_DOWN, 3, 0, 0, 0, 1]),
+            None
+        );
+        assert_eq!(
+            WindowEvent::from_record(&[KIND_MOUSE_DOWN, 0, 0, 0, 0, 256]),
+            None
+        );
+        assert_eq!(
+            WindowEvent::from_record(&[KIND_MOUSE_UP, 9, 0, 0, 0, 0]),
+            None
+        );
+        assert_eq!(
+            WindowEvent::from_record(&[KIND_MENU, 1, 0, 0, 0, 0x1_0000]),
+            None
+        );
     }
 
     #[test]
@@ -490,8 +606,14 @@ mod tests {
             own: false,
         };
         assert_eq!(drop.to_record(), [14, 0, 5, 6, 0, 0]);
-        assert_eq!(WindowEvent::DragEnd { taken: true }.to_record(), [15, 1, 0, 0, 0, 0]);
-        assert_eq!(WindowEvent::DragEnd { taken: false }.to_record(), [15, 0, 0, 0, 0, 0]);
+        assert_eq!(
+            WindowEvent::DragEnd { taken: true }.to_record(),
+            [15, 1, 0, 0, 0, 0]
+        );
+        assert_eq!(
+            WindowEvent::DragEnd { taken: false }.to_record(),
+            [15, 0, 0, 0, 0, 0]
+        );
     }
 
     #[test]

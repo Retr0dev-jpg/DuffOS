@@ -9,7 +9,7 @@ use core::fmt;
 use duffos_fs::{FsError, path};
 
 use crate::output::Output;
-use crate::{Env, Outcome, Shell};
+use crate::{Env, Outcome, Shell, net};
 
 /// One entry of the command table.
 pub(crate) struct Command {
@@ -96,6 +96,42 @@ pub(crate) const COMMANDS: &[Command] = &[
         run: reg,
     },
     Command {
+        name: "ipconfig",
+        arguments: "[/all | /renew | /release]",
+        summary: "show the network; renew the address or give it back",
+        run: net::ipconfig,
+    },
+    Command {
+        name: "ping",
+        arguments: "[-n <count>] [-t] <name or address>",
+        summary: "ask a computer whether it answers (-t: until Ctrl+C)",
+        run: net::ping,
+    },
+    Command {
+        name: "nslookup",
+        arguments: "<name>",
+        summary: "ask the name servers for the addresses of a name",
+        run: net::nslookup,
+    },
+    Command {
+        name: "arp",
+        arguments: "[-a]",
+        summary: "list the machines heard on the cable",
+        run: net::arp,
+    },
+    Command {
+        name: "netstat",
+        arguments: "",
+        summary: "list the sockets of the programs",
+        run: net::netstat,
+    },
+    Command {
+        name: "curl",
+        arguments: "[-o <file>] <address>",
+        summary: "fetch what an http:// address names (-o: into a file)",
+        run: net::curl,
+    },
+    Command {
         name: "reboot",
         arguments: "",
         summary: "restart the computer",
@@ -129,11 +165,13 @@ const READ_BYTES: usize = 4096;
 /// volumes never get there; a damaged one whose folders form a circle would
 /// otherwise keep the command busy forever.
 const MAX_DEPTH: usize = 64;
+/// The width of the column of `help` that shows how a command is called.
+const HELP_COLUMN: usize = 20;
 /// Long listings look for Ctrl+C every this many lines.
 const LINES_PER_CHECK: usize = 32;
 
 /// For commands that take no arguments: complains if there are any.
-fn no_arguments(arguments: &[String], output: &mut Output<'_>) -> bool {
+pub(crate) fn no_arguments(arguments: &[String], output: &mut Output<'_>) -> bool {
     match arguments.first() {
         Some(argument) => {
             output.usage_error(format_args!("unexpected argument \"{argument}\""));
@@ -170,7 +208,12 @@ fn help(_: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Outcome
             "" => String::from(command.name),
             arguments => format!("{} {arguments}", command.name),
         };
-        output.text(&format!("  {call:<20} {}\n", command.summary));
+        if call.len() > HELP_COLUMN {
+            // A call that is too long for its column gets a line of its own.
+            output.text(&format!("  {call}\n  {:<HELP_COLUMN$} {}\n", "", command.summary));
+        } else {
+            output.text(&format!("  {call:<HELP_COLUMN$} {}\n", command.summary));
+        }
     }
     Outcome::Continue
 }

@@ -11,7 +11,7 @@ expect-serial "[  OK  ] Detected USB device on port 1: QEMU USB HARDDRIVE [46f4:
 expect-serial "[  OK  ] Enumerated USB devices (1 connected, 1 in use, 4 ports)"
 expect-serial "[  OK  ] Detected USB disk on port 1 as disk 0 (QEMU QEMU HARDDISK, 128.0 MiB, 262144 sectors)"
 expect-serial "[  OK  ] Started storage driver (USB, 1 disk)"
-expect-serial "[  OK  ] Mounted FAT32 volume \"DUFFOS\" as / (disk 0, partition 2; 84.6 MiB total, 81.8 MiB free, 512-byte clusters)"
+expect-serial "[  OK  ] Mounted FAT32 volume \"DUFFOS\" as / (disk 0, partition 2; 84.6 MiB total, 81.0 MiB free, 512-byte clusters)"
 
 line "cd tmp"
 wait-serial "shell? /tmp> " 20

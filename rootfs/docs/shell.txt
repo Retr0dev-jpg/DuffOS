@@ -16,6 +16,15 @@ Commands:
   clear                clear the window
   dmesg                print the kernel log (boot messages included)
   reg [key]            show the registry (see below)
+  ipconfig [/all | /renew | /release]
+                       show the network; renew the address or give it back
+  ping [-n <count>] [-t] <name or address>
+                       ask a computer whether it answers (-t: until Ctrl+C)
+  nslookup <name>      ask the name servers for the addresses of a name
+  arp [-a]             list the machines heard on the cable
+  netstat              list the sockets of the programs
+  curl [-o <file>] <address>
+                       fetch what an http:// address names (-o: into a file)
   reboot               restart the computer
   shutdown             turn the computer off
 
@@ -41,10 +50,10 @@ Programs:
   Ctrl+C ends a program that runs. A program that does something it is
   not allowed to is ended by the system, and the prompt says why.
 
-  The system knows Notepad, File Explorer, Command Prompt, Settings and
-  Task Manager. It knows another program once the registry names its
-  file under "system/programs/", with a name of your choice (small
-  letters, digits and "-"):
+  The system knows Notepad, File Explorer, Command Prompt, Settings,
+  Task Manager and Registry Editor. It knows another program once the
+  registry names its file under "system/programs/", with a name of your
+  choice (small letters, digits and "-"):
 
   reg set system/programs/peek = /samples/peek.app
 
@@ -57,6 +66,43 @@ Programs:
   (see programs.txt); it also writes down what it installed, under
   "system/installed/".
 
+The network:
+
+  The commands have the names they have in Windows. Each of them says so
+  in one sentence when the computer has no network adapter that DuffOS
+  knows, when the cable is out, and when there is no address yet.
+
+  ipconfig                     the adapter, the address, the mask, the
+                               gateway and the name servers
+  ipconfig /all                also the MAC address, the speed, who gave
+                               the address and for how long, where the
+                               time comes from, what was sent and received
+  ipconfig /release            give the address back to the DHCP server;
+                               none is asked for until "ipconfig /renew"
+  ipconfig /renew              ask a DHCP server for an address now
+  ping 10.0.2.2                four requests, a second apart, each with
+                               the time its answer took
+  ping -n 10 files.lab         ten of them, to a machine named by name
+  ping -t files.lab            until Ctrl+C; the sums come all the same
+  nslookup files.lab           the addresses the name servers give
+  arp                          the machines on the cable that were heard:
+                               address, MAC address, how long ago
+  netstat                      every socket a program has open: TCP or
+                               UDP, both ends, its state, whose it is
+  curl http://files.lab/a.txt  show what the address names
+  curl -o a.txt http://files.lab/a.txt
+                               write it to a file instead
+
+  "/renew" and "/release" are for an address that a DHCP server gives.
+  An address that is set by hand is changed in Settings, page Network;
+  the name of the computer and the time from the network are there too.
+
+  curl speaks plain HTTP. For an address that begins with "https://" it
+  says that DuffOS cannot do that yet. It does not follow a server that
+  points elsewhere, but says where.
+
+  More on the network is in network.txt.
+
 The registry:
 
   The settings of the system and of the programs are kept in one place.
@@ -64,7 +110,9 @@ The registry:
   "apps/<program>/..." what a program keeps for itself, "types/..." what
   opens which kind of file. A value is a text, a number, yes or no, or a
   list: [a, b, c]. Every change is on the disk at once, in the folder
-  /System/Registry, one text file for each branch.
+  /System/Registry, one text file for each branch. The Registry Editor,
+  in the Menu, shows the same in a window, with the defaults of the
+  settings of the system that nothing is stored for.
 
   reg                                   everything that is stored
   reg system/taskbar                    what is stored at or below a key

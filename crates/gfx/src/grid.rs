@@ -19,7 +19,10 @@ pub const fn client_size(columns: usize, rows: usize) -> (usize, usize) {
 pub const fn grid_size(width: usize, height: usize) -> (usize, usize) {
     let columns = width.saturating_sub(2 * PADDING) / CELL_W;
     let rows = height.saturating_sub(2 * PADDING) / CELL_H;
-    (if columns == 0 { 1 } else { columns }, if rows == 0 { 1 } else { rows })
+    (
+        if columns == 0 { 1 } else { columns },
+        if rows == 0 { 1 } else { rows },
+    )
 }
 
 #[cfg(test)]
@@ -32,7 +35,10 @@ mod tests {
             let (width, height) = client_size(columns, rows);
             assert_eq!(grid_size(width, height), (columns, rows));
             // One pixel less, and the last column and row do not fit.
-            assert_eq!(grid_size(width - 1, height - 1), ((columns - 1).max(1), (rows - 1).max(1)));
+            assert_eq!(
+                grid_size(width - 1, height - 1),
+                ((columns - 1).max(1), (rows - 1).max(1))
+            );
         }
     }
 

@@ -33,7 +33,12 @@ impl<T> InitCell<T> {
     pub fn set(&self, value: T) -> Result<(), T> {
         if self
             .state
-            .compare_exchange(CELL_EMPTY, CELL_WRITING, Ordering::AcqRel, Ordering::Acquire)
+            .compare_exchange(
+                CELL_EMPTY,
+                CELL_WRITING,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            )
             .is_err()
         {
             return Err(value);

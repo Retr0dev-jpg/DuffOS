@@ -1,0 +1,108 @@
+# Phase 6: the address given back and asked for again. "ipconfig /release"
+# tells the DHCP server that the address is free, and the computer has
+# none and asks for none; "ipconfig /renew" asks again. With an address
+# the renewal keeps it. Where the address is set by hand both commands say
+# that there is no server to ask. A server that does not answer a renewal
+# costs the address, which the log warns about, and the command says that
+# nobody answered. A value of the registry that is no address is passed
+# over with a warning.
+option features test-mirror,start-windows
+option network lab
+option lab name pool.ntp.org 10.77.0.1
+wait-serial "[  OK  ] Got an address from DHCP (10.77.0.50/24 from 10.77.0.1, lease 2 h; gateway 10.77.0.1; DNS 10.77.0.1)" 120
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+wait-log "Started desktop (" 20
+
+line "ipconfig /release"
+wait-serial "[  OK  ] Gave the address 10.77.0.50 back to 10.77.0.1 (0 connections ended); no address is asked for until it is renewed" 20
+wait-serial "shell| The address was given back. \"ipconfig /renew\" asks for one again." 20
+wait-serial "shell? /> " 10
+wait-lab "DHCP: 52:54:00:12:34:56 gave 10.77.0.50 back" 10
+line "ipconfig"
+wait-serial "shell| State             no address: it was given back (\"ipconfig /renew\" asks for one)" 20
+wait-serial "shell? /> " 10
+line "ping 10.77.0.1"
+wait-serial "shell| ping: The computer has no address on the network yet" 20
+wait-serial "shell? /> " 10
+
+line "ipconfig /renew"
+wait-serial "shell| Asking a DHCP server for an address..." 20
+wait-serial "[ INFO ] A DHCP server is asked for an address again" 20
+wait-serial "[  OK  ] Got an address from DHCP (10.77.0.50/24 from 10.77.0.1, lease 2 h; gateway 10.77.0.1; DNS 10.77.0.1)" 30
+wait-serial "shell| State             connected" 20
+wait-serial "shell| Address           10.77.0.50" 10
+wait-serial "shell? /> " 10
+wait-lab "DHCP: gave 10.77.0.50 to 52:54:00:12:34:56 (2 h; computer name duffos)" 10
+
+# With an address: it is kept while the server is asked, and the lease
+# begins anew.
+line "ipconfig /renew"
+wait-serial "shell| Asking a DHCP server for an address..." 20
+wait-serial "[  OK  ] Renewed the DHCP lease (10.77.0.50 from 10.77.0.1, 2 h more)" 30
+wait-serial "shell| Address           10.77.0.50" 20
+wait-serial "shell? /> " 10
+wait-lab "DHCP: gave 10.77.0.50 to 52:54:00:12:34:56 (2 h; computer name duffos)" 10
+
+# An address by hand: a name server first, the address last.
+line "reg set system/network/dns = 10.77.0.1"
+wait-serial "shell? /> " 10
+line "reg set system/network/address = 10.77.0.60"
+wait-serial "[  OK  ] Set the address by hand (10.77.0.60/24, mask 255.255.255.0; no gateway; DNS 10.77.0.1)" 20
+wait-serial "[  OK  ] Set the clock from the network (10.77.0.1: " 30
+wait-lab "DNS: 10.77.0.60 asked for pool.ntp.org: 10.77.0.1" 10
+line "ipconfig /all"
+wait-serial "shell| State             connected" 20
+wait-serial "shell| Address           10.77.0.60" 10
+wait-serial "shell| Mask              255.255.255.0" 10
+wait-serial "shell| Gateway           none" 10
+wait-serial "shell| DNS               10.77.0.1" 10
+wait-serial "shell| Address from      the settings (set by hand)" 10
+wait-serial "shell? /> " 10
+reject-serial "shell| Lease             0"
+line "ipconfig /renew"
+wait-serial "shell| ipconfig: the address is set by hand; there is no DHCP server to ask (Settings, page Network)" 20
+wait-serial "shell? /> " 10
+line "ipconfig /release"
+wait-serial "shell| ipconfig: the address is set by hand; there is no DHCP server to ask (Settings, page Network)" 20
+wait-serial "shell? /> " 10
+line "ping -n 1 files.lab"
+wait-serial "shell| Pinging files.lab [10.77.0.1] with 32 bytes:" 20
+wait-serial "shell| Sent 1, answered 1, lost 0 (0%)." 20
+wait-serial "shell? /> " 10
+sleep 300
+shot p6-net-renew-by-hand
+# From a DHCP server again. The prompt is back as soon as the registry
+# holds the value, and the network reads its settings 150 ms later: the
+# prompt stands before the lines of the network, and is not waited for.
+line "reg set system/network/address = automatic"
+wait-serial "[  OK  ] Changed registry (system/network/address = automatic;" 20
+wait-serial "[ INFO ] The address 10.77.0.60 that was set by hand is no longer used; a DHCP server is asked" 20
+wait-serial "[  OK  ] Got an address from DHCP (10.77.0.50/24 from 10.77.0.1, lease 2 h; gateway 10.77.0.1; DNS 10.77.0.1)" 30
+reject-serial "[ WARN ]"
+
+# A value that is no address: the log warns, and the address stays.
+line "reg set system/network/address = 10.77.0.999"
+wait-serial "[  OK  ] Changed registry (system/network/address = 10.77.0.999;" 20
+wait-serial "[ WARN ] Network settings — " 20
+line "ipconfig"
+wait-serial "shell| Address           10.77.0.50" 20
+wait-serial "shell? /> " 10
+line "reg set system/network/address = automatic"
+wait-serial "shell? /> " 10
+# (The network reads the settings before the renewal below is asked for.)
+sleep 500
+
+# A server that does not answer the renewal: the address is kept for
+# twelve seconds and then lost.
+lab dhcp off
+line "ipconfig /renew"
+wait-serial "shell| Asking a DHCP server for an address..." 20
+wait-serial "[ WARN ] DHCP — lost the lease of 10.77.0.50 (it ran out, or 10.77.0.1 took it back; 0 connections ended); asking again" 30
+wait-serial "shell| ipconfig: no DHCP server answered; the network goes on asking" 30
+wait-serial "shell? /> " 10
+lab dhcp on
+wait-serial "[  OK  ] Got an address from DHCP (10.77.0.50/24 from 10.77.0.1, lease 2 h; gateway 10.77.0.1; DNS 10.77.0.1)" 40
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+quit

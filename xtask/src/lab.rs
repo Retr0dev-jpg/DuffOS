@@ -1,0 +1,1625 @@
+//! The lab: the other end of the network cable in a scripted session.
+//!
+//! A scenario must not need the internet, and QEMU's own network cannot
+//! show what has to be shown: its DHCP server always answers and gives a
+//! lease of a day, its name server is the host's, and nothing beyond its
+//! gateway answers without the internet. So the runner plays the network
+//! itself. QEMU is started with `-netdev socket,connect=127.0.0.1:<port>`:
+//! it connects to a port the lab listens on, hands every frame the adapter
+//! sends over that connection, four bytes of length in front of each, and
+//! takes frames back the same way.
+//!
+//! The lab is one machine, 10.77.0.1 in the network 10.77.0.0/24, built on
+//! `smoltcp` like the network of DuffOS itself. It is the gateway, and it
+//! runs:
+//!
+//! - a DHCP server that gives addresses from 10.77.0.50, with the mask, the
+//!   gateway, the name server and the time server, all of them itself;
+//! - a name server for a table of names (`gateway.lab`, `files.lab`,
+//!   `time.lab`, and `silent.lab` for 10.77.0.99, an address nobody has);
+//!   it knows no other name;
+//! - a time server (SNTP), which says the time of the host unless a
+//!   scenario sets another;
+//! - a web server on port 80 for the files a scenario gives it;
+//! - echo on port 7, over TCP and over UDP; and it answers a ping.
+//!
+//! What happens there, the lab says in lines that begin with what said it
+//! (`DHCP:`, `DNS:`, `time:`, `web:`, `echo:`, `connect`). A scenario waits
+//! for them with `wait-lab` and changes the lab with `lab ...`; the steps
+//! are described in `script.rs`.
+
+use std::collections::VecDeque;
+use std::io::{ErrorKind, Read, Write};
+use std::net::{Ipv4Addr, TcpListener, TcpStream};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use duffos_net::time::Date;
+use duffos_net::{Mac, sntp, words};
+use smoltcp::iface::{Config, Interface, SocketHandle, SocketSet};
+use smoltcp::phy::{self, Device, DeviceCapabilities, Medium};
+use smoltcp::socket::{tcp, udp};
+use smoltcp::time::{Duration as Span, Instant as Moment};
+use smoltcp::wire::{
+    DHCP_CLIENT_PORT, DHCP_SERVER_PORT, DhcpMessageType, DhcpOption, DhcpPacket, DhcpRepr, EthernetAddress,
+    HardwareAddress, IpAddress, IpCidr, IpEndpoint,
+};
+
+use crate::Result;
+
+/// The address of the lab's machine: the gateway and every server.
+pub const GATEWAY: Ipv4Addr = Ipv4Addr::new(10, 77, 0, 1);
+/// The mask of its network.
+const MASK: Ipv4Addr = Ipv4Addr::new(255, 255, 255, 0);
+const PREFIX: u8 = 24;
+/// The last part of the first address its DHCP server gives.
+const FIRST_LEASE: u8 = 50;
+/// An address of the network that nobody has.
+pub const NOBODY: Ipv4Addr = Ipv4Addr::new(10, 77, 0, 99);
+/// The address of its adapter: one that no maker has ("LAB").
+const MAC: EthernetAddress = EthernetAddress([0x02, 0x4C, 0x41, 0x42, 0x00, 0x01]);
+/// How long its leases are unless a scenario says otherwise, in seconds.
+const LEASE_SECONDS: u32 = 7200;
+
+const DNS_PORT: u16 = 53;
+const ECHO_PORT: u16 = 7;
+const WEB_PORT: u16 = 80;
+/// The DHCP options with the name of the client and with the time servers.
+const OPTION_HOST_NAME: u8 = 12;
+const OPTION_TIME_SERVERS: u8 = 42;
+/// The largest frame, with its Ethernet header.
+const FRAME: usize = 1514;
+/// How many connections its echo and its web server take at once.
+const TALKERS: usize = 4;
+const SERVERS: usize = 4;
+/// How long a file of the web server is sent in pieces of.
+const CHUNK: usize = 7;
+/// How long `lab connect` waits for the guest, in milliseconds.
+const CALL_MS: u64 = 5000;
+/// How long the web server waits for the other side to close after it has
+/// sent everything, before it closes itself.
+const LINGER_MS: u64 = 1000;
+
+/// A file of the web server.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Page {
+    body: Vec<u8>,
+    /// Sent in pieces, each with its length in front, and without a
+    /// length of the whole.
+    chunked: bool,
+}
+
+/// What a scenario tells the lab.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Order {
+    /// The DHCP server answers, or stays silent.
+    Dhcp(bool),
+    /// The length of the leases from now on, in seconds.
+    Lease(u32),
+    /// A name the name server knows.
+    Name(String, Ipv4Addr),
+    /// A file of the web server.
+    File(String, Vec<u8>),
+    /// A file of that many bytes, whose content is [`known_bytes`].
+    Bytes(String, usize),
+    /// A file that is sent in pieces.
+    Chunks(String, Vec<u8>),
+    /// What the time server says the time is: seconds since 1970, UTC.
+    /// It goes on from there.
+    Time(i64),
+    /// The time server answers, or stays silent.
+    TimeServer(bool),
+    /// Connect to a port of the guest, send a line, say what came back.
+    Connect(u16, String),
+}
+
+impl Order {
+    /// Reads the words of a step `lab ...`.
+    pub fn parse(words: &[String]) -> Result<Order> {
+        let word = |index: usize| -> Result<&str> {
+            words.get(index).map(String::as_str).ok_or_else(|| "lab: a word is missing".into())
+        };
+        let switch = |index: usize| -> Result<bool> {
+            match word(index)? {
+                "on" => Ok(true),
+                "off" => Ok(false),
+                other => Err(format!("lab: {other:?} is neither on nor off").into()),
+            }
+        };
+        let path = |index: usize| -> Result<String> {
+            let path = word(index)?;
+            if path.starts_with('/') { Ok(path.to_string()) } else { Err(format!("lab: the path {path:?} does not begin with /").into()) }
+        };
+        Ok(match word(0)? {
+            "dhcp" => Order::Dhcp(switch(1)?),
+            "lease" => match word(1)?.parse()? {
+                0 => return Err("lab: a lease is at least a second long".into()),
+                seconds => Order::Lease(seconds),
+            },
+            "name" => Order::Name(
+                word(1)?.trim_end_matches('.').to_ascii_lowercase(),
+                word(2)?.parse().map_err(|_| format!("lab: {:?} is not an address", words[2]))?,
+            ),
+            "file" => Order::File(path(1)?, word(2)?.as_bytes().to_vec()),
+            "bytes" => Order::Bytes(path(1)?, word(2)?.parse()?),
+            "chunks" => Order::Chunks(path(1)?, word(2)?.as_bytes().to_vec()),
+            "time" => match word(1)? {
+                "on" => Order::TimeServer(true),
+                "off" => Order::TimeServer(false),
+                date => Order::Time(seconds_of(date, word(2)?)?),
+            },
+            "connect" => Order::Connect(word(1)?.parse()?, word(2)?.to_string()),
+            other => return Err(format!("lab: unknown step {other:?}").into()),
+        })
+    }
+}
+
+/// Seconds since 1970 of a date `2026-07-01` and a time `08:30:00`.
+fn seconds_of(date: &str, time: &str) -> Result<i64> {
+    let numbers = |text: &str, between: char| -> Option<[u32; 3]> {
+        let mut parts = text.split(between).map(|part| part.parse::<u32>().ok());
+        let numbers = [parts.next()??, parts.next()??, parts.next()??];
+        parts.next().is_none().then_some(numbers)
+    };
+    let wrong = || format!("lab: {date} {time} is not a date and a time (2026-07-01 08:30:00)");
+    let [year, month, day] = numbers(date, '-').ok_or_else(wrong)?;
+    let [hour, minute, second] = numbers(time, ':').ok_or_else(wrong)?;
+    let date = Date {
+        year: u16::try_from(year).map_err(|_| wrong())?,
+        month: month as u8,
+        day: day as u8,
+        hour: hour as u8,
+        minute: minute as u8,
+        second: second as u8,
+    };
+    if month > 12 || day > 31 || hour > 23 || minute > 59 || second > 59 {
+        return Err(wrong().into());
+    }
+    date.to_seconds().ok_or_else(|| wrong().into())
+}
+
+/// The content of a file of `lab bytes`: lines of text that say where in
+/// the file they are, so that any piece of it can be told from any other.
+pub fn known_bytes(count: usize) -> Vec<u8> {
+    let mut bytes = Vec::with_capacity(count + 64);
+    let mut line = 0u64;
+    while bytes.len() < count {
+        bytes.extend_from_slice(format!("{line:08} DuffOS lab: the quick brown fox jumps over the lazy dog\n").as_bytes());
+        line += 1;
+    }
+    bytes.truncate(count);
+    bytes
+}
+
+/// What the lab and the scenario both look at.
+struct Shared {
+    /// Nothing is answered and nothing is said: a cable with nobody on the
+    /// other end.
+    mute: bool,
+    dhcp: bool,
+    lease: u32,
+    names: Vec<(String, Ipv4Addr)>,
+    pages: Vec<(String, Page)>,
+    /// The time the time server was told to say, in milliseconds since
+    /// 1970, and when it was told.
+    clock: Option<(i64, Instant)>,
+    time_server: bool,
+    /// The connections `lab connect` asks for, in their order.
+    calls: VecDeque<(u16, String)>,
+    /// What the lab has said, a line each.
+    said: Vec<String>,
+}
+
+impl Shared {
+    fn new(mute: bool) -> Self {
+        Self {
+            mute,
+            dhcp: true,
+            lease: LEASE_SECONDS,
+            names: vec![
+                ("gateway.lab".into(), GATEWAY),
+                ("files.lab".into(), GATEWAY),
+                ("time.lab".into(), GATEWAY),
+                ("silent.lab".into(), NOBODY),
+            ],
+            pages: Vec::new(),
+            clock: None,
+            time_server: true,
+            calls: VecDeque::new(),
+            said: Vec::new(),
+        }
+    }
+
+    fn take(&mut self, order: Order) {
+        let page = |pages: &mut Vec<(String, Page)>, path: String, page: Page| {
+            pages.retain(|(known, _)| *known != path);
+            pages.push((path, page));
+        };
+        match order {
+            Order::Dhcp(on) => self.dhcp = on,
+            Order::Lease(seconds) => self.lease = seconds,
+            Order::Name(name, address) => {
+                self.names.retain(|(known, _)| *known != name);
+                self.names.push((name, address));
+            }
+            Order::File(path, body) => page(&mut self.pages, path, Page { body, chunked: false }),
+            Order::Bytes(path, count) => page(
+                &mut self.pages,
+                path,
+                Page {
+                    body: known_bytes(count),
+                    chunked: false,
+                },
+            ),
+            Order::Chunks(path, body) => page(&mut self.pages, path, Page { body, chunked: true }),
+            Order::Time(seconds) => self.clock = Some((seconds * 1000, Instant::now())),
+            Order::TimeServer(on) => self.time_server = on,
+            Order::Connect(port, text) => self.calls.push_back((port, text)),
+        }
+    }
+
+    /// The time the time server says it is, in milliseconds since 1970.
+    fn now_ms(&self) -> i64 {
+        match self.clock {
+            Some((at, since)) => at + since.elapsed().as_millis() as i64,
+            None => SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |passed| passed.as_millis() as i64),
+        }
+    }
+
+    fn say(&mut self, line: String) {
+        println!("            lab: {line}");
+        self.said.push(line);
+    }
+}
+
+fn locked(shared: &Mutex<Shared>) -> MutexGuard<'_, Shared> {
+    shared.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+fn say(shared: &Mutex<Shared>, line: String) {
+    locked(shared).say(line);
+}
+
+/// Bytes as a line of the lab's log shows them: without the end of the
+/// line, and with a point for what cannot be printed.
+fn shown(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes)
+        .trim_end_matches(['\r', '\n'])
+        .chars()
+        .map(|c| if c.is_control() { '.' } else { c })
+        .collect()
+}
+
+// --- The cable -----------------------------------------------------------------
+
+/// The frames on their way in and out.
+#[derive(Default)]
+struct Cable {
+    incoming: VecDeque<Vec<u8>>,
+    outgoing: VecDeque<Vec<u8>>,
+}
+
+struct Incoming(Vec<u8>);
+
+impl phy::RxToken for Incoming {
+    fn consume<R, F>(self, f: F) -> R
+    where
+        F: FnOnce(&[u8]) -> R,
+    {
+        f(&self.0)
+    }
+}
+
+struct Outgoing<'a>(&'a mut VecDeque<Vec<u8>>);
+
+impl phy::TxToken for Outgoing<'_> {
+    fn consume<R, F>(self, len: usize, f: F) -> R
+    where
+        F: FnOnce(&mut [u8]) -> R,
+    {
+        let mut frame = vec![0u8; len];
+        let result = f(&mut frame);
+        self.0.push_back(frame);
+        result
+    }
+}
+
+impl Device for Cable {
+    type RxToken<'a>
+        = Incoming
+    where
+        Self: 'a;
+    type TxToken<'a>
+        = Outgoing<'a>
+    where
+        Self: 'a;
+
+    fn receive(&mut self, _timestamp: Moment) -> Option<(Self::RxToken<'_>, Self::TxToken<'_>)> {
+        let frame = self.incoming.pop_front()?;
+        Some((Incoming(frame), Outgoing(&mut self.outgoing)))
+    }
+
+    fn transmit(&mut self, _timestamp: Moment) -> Option<Self::TxToken<'_>> {
+        Some(Outgoing(&mut self.outgoing))
+    }
+
+    fn capabilities(&self) -> DeviceCapabilities {
+        let mut capabilities = DeviceCapabilities::default();
+        capabilities.medium = Medium::Ethernet;
+        capabilities.max_transmission_unit = FRAME;
+        capabilities
+    }
+}
+
+/// Takes the whole frames off the front of what came from QEMU: each has
+/// its length in front, four bytes, the highest first. `None` if a length
+/// is one no frame has, which means the two ends are out of step.
+fn split_frames(pending: &mut Vec<u8>) -> Option<Vec<Vec<u8>>> {
+    let mut frames = Vec::new();
+    let mut at = 0;
+    while pending.len() - at >= 4 {
+        let length = u32::from_be_bytes([pending[at], pending[at + 1], pending[at + 2], pending[at + 3]]) as usize;
+        if length == 0 || length > 65536 {
+            return None;
+        }
+        if pending.len() - at - 4 < length {
+            break;
+        }
+        frames.push(pending[at + 4..at + 4 + length].to_vec());
+        at += 4 + length;
+    }
+    pending.drain(..at);
+    Some(frames)
+}
+
+// --- The machine ---------------------------------------------------------------
+
+/// A connection to the echo on port 7.
+struct Talker {
+    handle: SocketHandle,
+    /// Who is connected, once somebody is.
+    peer: Option<Ipv4Addr>,
+    /// What still has to be sent back.
+    pending: Vec<u8>,
+}
+
+/// A connection to the web server.
+struct Server {
+    handle: SocketHandle,
+    request: Vec<u8>,
+    reply: Option<Vec<u8>>,
+    /// How much of the reply the connection has taken.
+    sent: usize,
+    /// When all of it had gone out.
+    done_ms: Option<u64>,
+}
+
+/// A connection the lab makes to the guest.
+struct Call {
+    handle: SocketHandle,
+    port: u16,
+    text: String,
+    since_ms: u64,
+    sent: bool,
+    got: Vec<u8>,
+    /// Since when what there was to say has been said, and the connection
+    /// is closing.
+    over_ms: Option<u64>,
+}
+
+/// The lab's machine: frames in, frames out.
+struct Machine {
+    shared: Arc<Mutex<Shared>>,
+    /// The frames that have come and that the stack has not been given.
+    waiting: VecDeque<Vec<u8>>,
+    cable: Cable,
+    iface: Interface,
+    sockets: SocketSet<'static>,
+    dhcp: SocketHandle,
+    dns: SocketHandle,
+    time: SocketHandle,
+    echo: SocketHandle,
+    talkers: Vec<Talker>,
+    servers: Vec<Server>,
+    call: Option<Call>,
+    /// Who has which address.
+    leases: Vec<(EthernetAddress, Ipv4Addr)>,
+    /// The address last given: where `lab connect` connects to.
+    guest: Option<Ipv4Addr>,
+    /// The port the last connection to the guest was made from.
+    last_port: u16,
+}
+
+fn udp_socket(port: u16) -> udp::Socket<'static> {
+    let buffer = || udp::PacketBuffer::new(vec![udp::PacketMetadata::EMPTY; 16], vec![0u8; 16 * 1024]);
+    let mut socket = udp::Socket::new(buffer(), buffer());
+    socket.bind(port).expect("a port that is not zero");
+    socket
+}
+
+fn tcp_socket() -> tcp::Socket<'static> {
+    let buffer = || tcp::SocketBuffer::new(vec![0u8; 65535]);
+    let mut socket = tcp::Socket::new(buffer(), buffer());
+    // A guest that is gone without a word is noticed after a while, and
+    // its connection is free again.
+    socket.set_keep_alive(Some(Span::from_secs(5)));
+    socket.set_timeout(Some(Span::from_secs(20)));
+    socket
+}
+
+impl Machine {
+    fn new(shared: Arc<Mutex<Shared>>) -> Self {
+        let mut cable = Cable::default();
+        let mut config = Config::new(HardwareAddress::Ethernet(MAC));
+        config.random_seed = 0x4C41_4221_D0FF_0506;
+        let mut iface = Interface::new(config, &mut cable, Moment::from_millis(0));
+        iface.update_ip_addrs(|addresses| {
+            let _ = addresses.push(IpCidr::new(IpAddress::Ipv4(GATEWAY), PREFIX));
+        });
+        let mut sockets = SocketSet::new(Vec::new());
+        let dhcp = sockets.add(udp_socket(DHCP_SERVER_PORT));
+        let dns = sockets.add(udp_socket(DNS_PORT));
+        let time = sockets.add(udp_socket(sntp::PORT));
+        let echo = sockets.add(udp_socket(ECHO_PORT));
+        let talkers = (0..TALKERS)
+            .map(|_| Talker {
+                handle: sockets.add(tcp_socket()),
+                peer: None,
+                pending: Vec::new(),
+            })
+            .collect();
+        let servers = (0..SERVERS)
+            .map(|_| Server {
+                handle: sockets.add(tcp_socket()),
+                request: Vec::new(),
+                reply: None,
+                sent: 0,
+                done_ms: None,
+            })
+            .collect();
+        Self {
+            shared,
+            waiting: VecDeque::new(),
+            cable,
+            iface,
+            sockets,
+            dhcp,
+            dns,
+            time,
+            echo,
+            talkers,
+            servers,
+            call: None,
+            leases: Vec::new(),
+            guest: None,
+            last_port: 40000,
+        }
+    }
+
+    /// A frame from the guest.
+    fn frame_in(&mut self, frame: Vec<u8>) {
+        self.waiting.push_back(frame);
+    }
+
+    /// The frames for the guest.
+    fn frames_out(&mut self) -> impl Iterator<Item = Vec<u8>> + '_ {
+        self.cable.outgoing.drain(..)
+    }
+
+    /// One look: takes what came in, serves, and leaves what goes out.
+    /// Says whether anything came in or goes out.
+    fn poll(&mut self, now_ms: u64) -> bool {
+        if locked(&self.shared).mute {
+            let heard = !self.waiting.is_empty();
+            self.waiting.clear();
+            return heard;
+        }
+        let mut busy = !self.waiting.is_empty();
+        let now = Moment::from_millis(now_ms as i64);
+        // One frame at a time, with a look at every socket after each: a
+        // connection that comes with one frame and is cut off with the
+        // next is seen in between, and so the lab can say that it was.
+        loop {
+            if let Some(frame) = self.waiting.pop_front() {
+                self.cable.incoming.push_back(frame);
+            }
+            self.iface.poll(now, &mut self.cable, &mut self.sockets);
+            self.serve_dhcp();
+            self.serve_names();
+            self.serve_time();
+            self.serve_echo();
+            for talker in &mut self.talkers {
+                serve_talker(&mut self.sockets, &self.shared, talker);
+            }
+            for server in &mut self.servers {
+                serve_page(&mut self.sockets, &self.shared, server, now_ms);
+            }
+            self.serve_call(now_ms);
+            // What was served is sent at once.
+            self.iface.poll(now, &mut self.cable, &mut self.sockets);
+            if self.waiting.is_empty() {
+                break;
+            }
+        }
+        busy |= !self.cable.outgoing.is_empty();
+        busy
+    }
+
+    // --- DHCP ---------------------------------------------------------------
+
+    /// The address of a client: the one it had, or the next free one.
+    fn lease_of(&mut self, mac: EthernetAddress) -> Ipv4Addr {
+        if let Some((_, address)) = self.leases.iter().find(|(known, _)| *known == mac) {
+            return *address;
+        }
+        let address = Ipv4Addr::new(10, 77, 0, FIRST_LEASE.saturating_add(self.leases.len() as u8));
+        self.leases.push((mac, address));
+        address
+    }
+
+    /// What the DHCP server answers to a message, as the bytes of a
+    /// datagram; `None` if it answers nothing.
+    fn dhcp_answer(&mut self, message: &[u8]) -> Option<Vec<u8>> {
+        let packet = DhcpPacket::new_checked(message).ok()?;
+        let asked = DhcpRepr::parse(&packet).ok()?;
+        let mac = asked.client_hardware_address;
+        let who = Mac(mac.0);
+        let name = packet
+            .options()
+            .find(|option| option.kind == OPTION_HOST_NAME)
+            .map(|option| shown(option.data));
+        let (on, lease) = {
+            let shared = locked(&self.shared);
+            (shared.dhcp, shared.lease)
+        };
+        if asked.message_type == DhcpMessageType::Release {
+            say(&self.shared, format!("DHCP: {who} gave {} back", asked.client_ip));
+            return None;
+        }
+        if !matches!(asked.message_type, DhcpMessageType::Discover | DhcpMessageType::Request) {
+            return None;
+        }
+        if !on {
+            say(&self.shared, format!("DHCP: did not answer {who} (switched off)"));
+            return None;
+        }
+        let (kind, address) = if asked.message_type == DhcpMessageType::Discover {
+            let address = self.lease_of(mac);
+            say(&self.shared, format!("DHCP: offered {address} to {who}"));
+            (DhcpMessageType::Offer, address)
+        } else {
+            // A request for what another server offered is not for this one.
+            if asked.server_identifier.is_some_and(|server| server != GATEWAY) {
+                return None;
+            }
+            let again = !asked.client_ip.is_unspecified();
+            let wanted = asked.requested_ip.or(again.then_some(asked.client_ip))?;
+            let address = self.lease_of(mac);
+            if wanted == address {
+                self.guest = Some(address);
+                let name = name.map_or(String::from("no computer name"), |name| format!("computer name {name}"));
+                let verb = if again { format!("renewed {address} for") } else { format!("gave {address} to") };
+                say(&self.shared, format!("DHCP: {verb} {who} ({}; {name})", words::span(lease)));
+                (DhcpMessageType::Ack, address)
+            } else {
+                say(&self.shared, format!("DHCP: refused {who} the address {wanted}"));
+                (DhcpMessageType::Nak, wanted)
+            }
+        };
+        let given = kind != DhcpMessageType::Nak;
+        let time_servers = GATEWAY.octets();
+        let more = [DhcpOption {
+            kind: OPTION_TIME_SERVERS,
+            data: &time_servers,
+        }];
+        let answer = DhcpRepr {
+            message_type: kind,
+            transaction_id: asked.transaction_id,
+            secs: 0,
+            client_hardware_address: mac,
+            client_ip: Ipv4Addr::UNSPECIFIED,
+            your_ip: if given { address } else { Ipv4Addr::UNSPECIFIED },
+            server_ip: GATEWAY,
+            router: given.then_some(GATEWAY),
+            subnet_mask: given.then_some(MASK),
+            relay_agent_ip: Ipv4Addr::UNSPECIFIED,
+            broadcast: true,
+            requested_ip: None,
+            client_identifier: None,
+            server_identifier: Some(GATEWAY),
+            parameter_request_list: None,
+            dns_servers: given.then(|| [GATEWAY].into_iter().collect()),
+            max_size: None,
+            lease_duration: given.then_some(lease),
+            renew_duration: None,
+            rebind_duration: None,
+            additional_options: if given { &more } else { &[] },
+        };
+        let mut bytes = vec![0u8; answer.buffer_len()];
+        answer.emit(&mut DhcpPacket::new_unchecked(&mut bytes[..])).ok()?;
+        Some(bytes)
+    }
+
+    fn serve_dhcp(&mut self) {
+        while let Ok((message, _)) = self.sockets.get_mut::<udp::Socket>(self.dhcp).recv() {
+            let message = message.to_vec();
+            if let Some(answer) = self.dhcp_answer(&message) {
+                // To everybody: a client that has no address yet cannot be
+                // sent to, and one that has hears this as well.
+                let everybody = (IpAddress::Ipv4(Ipv4Addr::BROADCAST), DHCP_CLIENT_PORT);
+                let _ = self.sockets.get_mut::<udp::Socket>(self.dhcp).send_slice(&answer, everybody);
+            }
+        }
+    }
+
+    // --- Names, the time, echo ------------------------------------------------
+
+    fn serve_names(&mut self) {
+        while let Ok((question, from)) = self.sockets.get_mut::<udp::Socket>(self.dns).recv() {
+            let (question, from) = (question.to_vec(), from.endpoint);
+            if let Some(answer) = name_answer(&self.shared, &question, from.addr) {
+                let _ = self.sockets.get_mut::<udp::Socket>(self.dns).send_slice(&answer, from);
+            }
+        }
+    }
+
+    fn serve_time(&mut self) {
+        while let Ok((question, from)) = self.sockets.get_mut::<udp::Socket>(self.time).recv() {
+            let (question, from) = (question.to_vec(), from.endpoint);
+            let (on, now_ms) = {
+                let shared = locked(&self.shared);
+                (shared.time_server, shared.now_ms())
+            };
+            if !on {
+                say(&self.shared, format!("time: did not answer {} (switched off)", from.addr));
+                continue;
+            }
+            let (seconds, millis) = (now_ms.div_euclid(1000), now_ms.rem_euclid(1000) as u16);
+            if let Some(answer) = sntp::answer(&question, seconds, millis) {
+                let date = Date::from_seconds(seconds).map_or(String::from("a date out of range"), |date| date.to_string());
+                say(&self.shared, format!("time: told {} that it is {date} UTC", from.addr));
+                let _ = self.sockets.get_mut::<udp::Socket>(self.time).send_slice(&answer, from);
+            }
+        }
+    }
+
+    fn serve_echo(&mut self) {
+        while let Ok((said, from)) = self.sockets.get_mut::<udp::Socket>(self.echo).recv() {
+            let (said, from) = (said.to_vec(), from.endpoint);
+            say(&self.shared, format!("echo: {} said \"{}\" over UDP", from.addr, shown(&said)));
+            let _ = self.sockets.get_mut::<udp::Socket>(self.echo).send_slice(&said, from);
+        }
+    }
+
+    // --- A connection to the guest ----------------------------------------------
+
+    fn serve_call(&mut self, now_ms: u64) {
+        let Some(call) = &mut self.call else {
+            let Some((port, text)) = locked(&self.shared).calls.pop_front() else {
+                return;
+            };
+            let Some(guest) = self.guest else {
+                say(&self.shared, format!("connect {port}: the guest has no address from here"));
+                return;
+            };
+            self.last_port += 1;
+            let mut socket = tcp_socket();
+            let to = IpEndpoint::new(IpAddress::Ipv4(guest), port);
+            if socket.connect(self.iface.context(), to, self.last_port).is_err() {
+                say(&self.shared, format!("connect {port}: {guest} cannot be connected to"));
+                return;
+            }
+            self.call = Some(Call {
+                handle: self.sockets.add(socket),
+                port,
+                text,
+                since_ms: now_ms,
+                sent: false,
+                got: Vec::new(),
+                over_ms: None,
+            });
+            return;
+        };
+        let socket = self.sockets.get_mut::<tcp::Socket>(call.handle);
+        let port = call.port;
+        if let Some(over_ms) = call.over_ms {
+            if socket.state() == tcp::State::Closed {
+                self.sockets.remove(call.handle);
+                self.call = None;
+            } else if now_ms >= over_ms + LINGER_MS {
+                // A guest that keeps its side open, or the wait `smoltcp`
+                // has after both sides have closed: the next call is not
+                // kept waiting for either.
+                socket.abort();
+            }
+            return;
+        }
+        match socket.state() {
+            tcp::State::Established | tcp::State::CloseWait => {
+                if !call.sent && socket.send_slice(format!("{}\n", call.text).as_bytes()).is_ok() {
+                    call.sent = true;
+                }
+                let mut buffer = [0u8; 2048];
+                while let Ok(length) = socket.recv_slice(&mut buffer)
+                    && length > 0
+                {
+                    call.got.extend_from_slice(&buffer[..length]);
+                }
+                if let Some(end) = call.got.iter().position(|&byte| byte == b'\n') {
+                    say(&self.shared, format!("connect {port}: the guest answered \"{}\"", shown(&call.got[..end])));
+                    socket.close();
+                    call.over_ms = Some(now_ms);
+                } else if socket.state() == tcp::State::CloseWait {
+                    say(&self.shared, format!("connect {port}: the guest closed the connection without an answer"));
+                    socket.close();
+                    call.over_ms = Some(now_ms);
+                }
+            }
+            tcp::State::Closed => {
+                let how = if call.sent { "the guest ended the connection" } else { "refused" };
+                say(&self.shared, format!("connect {port}: {how}"));
+                call.over_ms = Some(now_ms);
+            }
+            _ => {}
+        }
+        if call.over_ms.is_none() && now_ms >= call.since_ms + CALL_MS {
+            say(&self.shared, format!("connect {port}: no answer"));
+            socket.abort();
+            call.over_ms = Some(now_ms);
+        }
+    }
+}
+
+/// What the name server answers to a question; `None` if it is none.
+fn name_answer(shared: &Mutex<Shared>, question: &[u8], from: IpAddress) -> Option<Vec<u8>> {
+    const HEADER: usize = 12;
+    const A: u16 = 1;
+    const INTERNET: u16 = 1;
+    const NO_SUCH_NAME: u8 = 3;
+    // An answer, or more or fewer questions than one.
+    if question.len() < HEADER || question[2] & 0x80 != 0 || question[4..6] != [0, 1] {
+        return None;
+    }
+    let mut at = HEADER;
+    let mut name = String::new();
+    loop {
+        let length = *question.get(at)? as usize;
+        at += 1;
+        if length == 0 {
+            break;
+        }
+        // The two highest bits mark a pointer, which no question has.
+        if length > 63 {
+            return None;
+        }
+        if !name.is_empty() {
+            name.push('.');
+        }
+        name.push_str(&String::from_utf8_lossy(question.get(at..at + length)?));
+        at += length;
+    }
+    let kind = u16::from_be_bytes([*question.get(at)?, *question.get(at + 1)?]);
+    let class = u16::from_be_bytes([*question.get(at + 2)?, *question.get(at + 3)?]);
+    at += 4;
+    let known = locked(shared).names.iter().find(|(known, _)| known.eq_ignore_ascii_case(&name)).map(|(_, address)| *address);
+    let address = known.filter(|_| kind == A && class == INTERNET);
+
+    let mut answer = Vec::with_capacity(at + 16);
+    answer.extend_from_slice(&question[..2]);
+    // An answer, from the server that keeps the names; "recursion desired"
+    // as the question had it, and available.
+    answer.push(0x84 | (question[2] & 0x01));
+    answer.push(0x80 | if known.is_some() { 0 } else { NO_SUCH_NAME });
+    answer.extend_from_slice(&1u16.to_be_bytes());
+    answer.extend_from_slice(&(address.is_some() as u16).to_be_bytes());
+    answer.extend_from_slice(&[0; 4]);
+    answer.extend_from_slice(&question[HEADER..at]);
+    if let Some(address) = address {
+        // The name: a pointer to the one in the question.
+        answer.extend_from_slice(&[0xC0, HEADER as u8]);
+        answer.extend_from_slice(&A.to_be_bytes());
+        answer.extend_from_slice(&INTERNET.to_be_bytes());
+        answer.extend_from_slice(&60u32.to_be_bytes());
+        answer.extend_from_slice(&4u16.to_be_bytes());
+        answer.extend_from_slice(&address.octets());
+    }
+    let what = match (known, address) {
+        (None, _) => String::from("no such name"),
+        (Some(_), None) => String::from("nothing of the kind that was asked for"),
+        (_, Some(address)) => address.to_string(),
+    };
+    say(shared, format!("DNS: {from} asked for {name}: {what}"));
+    Some(answer)
+}
+
+/// Serves a connection to the echo: what comes is said and sent back.
+fn serve_talker(sockets: &mut SocketSet<'static>, shared: &Mutex<Shared>, talker: &mut Talker) {
+    let socket = sockets.get_mut::<tcp::Socket>(talker.handle);
+    let Some(peer) = talker.peer else {
+        match socket.state() {
+            tcp::State::Closed => {
+                let _ = socket.listen(ECHO_PORT);
+            }
+            tcp::State::Established | tcp::State::CloseWait => {
+                if let Some(IpEndpoint {
+                    addr: IpAddress::Ipv4(peer),
+                    ..
+                }) = socket.remote_endpoint()
+                {
+                    talker.peer = Some(peer);
+                    say(shared, format!("echo: {peer} connected"));
+                }
+            }
+            _ => {}
+        }
+        return;
+    };
+    let mut buffer = [0u8; 2048];
+    while let Ok(length) = socket.recv_slice(&mut buffer)
+        && length > 0
+    {
+        say(shared, format!("echo: {peer} said \"{}\" over TCP", shown(&buffer[..length])));
+        talker.pending.extend_from_slice(&buffer[..length]);
+    }
+    if !talker.pending.is_empty()
+        && let Ok(sent) = socket.send_slice(&talker.pending)
+    {
+        talker.pending.drain(..sent);
+    }
+    let how = match socket.state() {
+        // The other side has closed; what is still to send back goes first.
+        tcp::State::CloseWait if talker.pending.is_empty() => {
+            socket.close();
+            "it closed the connection"
+        }
+        tcp::State::Closed | tcp::State::Listen => "the connection was reset",
+        _ => return,
+    };
+    say(shared, format!("echo: {peer} is gone ({how})"));
+    talker.peer = None;
+    talker.pending.clear();
+}
+
+/// The answer of the web server to a request.
+fn page_answer(shared: &Mutex<Shared>, request: &[u8], from: Option<IpEndpoint>) -> Vec<u8> {
+    let from = from.map_or(String::from("somebody"), |from| from.addr.to_string());
+    let first = String::from_utf8_lossy(request.split(|&byte| byte == b'\r').next().unwrap_or_default()).into_owned();
+    let mut parts = first.split(' ');
+    let (method, path) = (parts.next().unwrap_or_default(), parts.next().unwrap_or_default());
+    let head = |status: &str, more: &str| {
+        format!("HTTP/1.1 {status}\r\nServer: DuffOS lab\r\nContent-Type: text/plain\r\n{more}Connection: close\r\n\r\n").into_bytes()
+    };
+    let whole = |status: &str, body: &[u8]| {
+        let mut answer = head(status, &format!("Content-Length: {}\r\n", body.len()));
+        answer.extend_from_slice(body);
+        answer
+    };
+    if method != "GET" || !path.starts_with('/') {
+        say(shared, format!("web: {from} sent what is no request for a file: {}", shown(first.as_bytes())));
+        return whole("400 Bad Request", b"The lab only knows GET.\n");
+    }
+    let page = locked(shared).pages.iter().find(|(known, _)| known == path).map(|(_, page)| page.clone());
+    match page {
+        None => {
+            say(shared, format!("web: {from} asked for {path}: 404"));
+            whole("404 Not Found", b"The lab has no such file.\n")
+        }
+        Some(page) if page.chunked => {
+            say(shared, format!("web: {from} asked for {path}: 200, {} bytes in pieces", page.body.len()));
+            let mut answer = head("200 OK", "Transfer-Encoding: chunked\r\n");
+            for piece in page.body.chunks(CHUNK) {
+                answer.extend_from_slice(format!("{:x}\r\n", piece.len()).as_bytes());
+                answer.extend_from_slice(piece);
+                answer.extend_from_slice(b"\r\n");
+            }
+            answer.extend_from_slice(b"0\r\n\r\n");
+            answer
+        }
+        Some(page) => {
+            say(shared, format!("web: {from} asked for {path}: 200, {} bytes", page.body.len()));
+            whole("200 OK", &page.body)
+        }
+    }
+}
+
+/// Serves a connection to the web server: one request, one answer.
+fn serve_page(sockets: &mut SocketSet<'static>, shared: &Mutex<Shared>, server: &mut Server, now_ms: u64) {
+    let socket = sockets.get_mut::<tcp::Socket>(server.handle);
+    match socket.state() {
+        tcp::State::Closed => {
+            server.request.clear();
+            server.reply = None;
+            server.sent = 0;
+            server.done_ms = None;
+            let _ = socket.listen(WEB_PORT);
+            return;
+        }
+        tcp::State::TimeWait => {
+            // Both sides have closed. `smoltcp` keeps the socket for ten
+            // seconds more, which a server of four connections cannot
+            // spare when one file is asked for after another.
+            socket.abort();
+            return;
+        }
+        tcp::State::Established | tcp::State::CloseWait => {}
+        _ => return,
+    }
+    if server.reply.is_none() {
+        let mut buffer = [0u8; 2048];
+        while let Ok(length) = socket.recv_slice(&mut buffer)
+            && length > 0
+        {
+            server.request.extend_from_slice(&buffer[..length]);
+        }
+        let asked = server.request.windows(4).any(|window| window == b"\r\n\r\n");
+        if asked || server.request.len() > 16 * 1024 {
+            server.reply = Some(page_answer(shared, &server.request, socket.remote_endpoint()));
+        } else if socket.state() == tcp::State::CloseWait {
+            // Gone without having asked.
+            socket.close();
+            return;
+        }
+    }
+    let Some(reply) = &server.reply else {
+        return;
+    };
+    if server.sent < reply.len() {
+        if let Ok(sent) = socket.send_slice(&reply[server.sent..]) {
+            server.sent += sent;
+        }
+    } else if socket.send_queue() == 0 {
+        // All of it is with the other side, which closes now if it has
+        // counted; the server closes after a moment if it has not.
+        let done_ms = *server.done_ms.get_or_insert(now_ms);
+        if socket.state() == tcp::State::CloseWait || now_ms >= done_ms + LINGER_MS {
+            socket.close();
+        }
+    }
+}
+
+// --- The lab as the runner has it ------------------------------------------------
+
+/// The lab of one scripted session. It ends when this is dropped.
+pub struct Lab {
+    shared: Arc<Mutex<Shared>>,
+    port: u16,
+    stop: Arc<AtomicBool>,
+    thread: Option<JoinHandle<()>>,
+    /// What the lab said up to this byte, [`Lab::wait`] has taken.
+    cursor: usize,
+}
+
+impl Lab {
+    /// Starts the lab: it listens for QEMU from now on. `orders` are taken
+    /// before anything else happens; with `mute` nothing is ever answered.
+    pub fn start(orders: Vec<Order>, mute: bool) -> Result<Lab> {
+        let mut shared = Shared::new(mute);
+        for order in orders {
+            shared.take(order);
+        }
+        let shared = Arc::new(Mutex::new(shared));
+        // Any free port of this computer, and nobody else's business.
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
+        let port = listener.local_addr()?.port();
+        listener.set_nonblocking(true)?;
+        let stop = Arc::new(AtomicBool::new(false));
+        let thread = std::thread::Builder::new().name("lab".into()).spawn({
+            let (shared, stop) = (shared.clone(), stop.clone());
+            move || {
+                if let Err(error) = run(&listener, &shared, &stop) {
+                    say(&shared, format!("the lab has stopped: {error}"));
+                }
+            }
+        })?;
+        Ok(Lab {
+            shared,
+            port,
+            stop,
+            thread: Some(thread),
+            cursor: 0,
+        })
+    }
+
+    /// The port of this computer QEMU connects to.
+    pub fn port(&self) -> u16 {
+        self.port
+    }
+
+    /// Tells the lab something while it runs.
+    pub fn order(&self, order: Order) {
+        locked(&self.shared).take(order);
+    }
+
+    /// All the lab has said, a line each.
+    pub fn said(&self) -> String {
+        let mut said = locked(&self.shared).said.join("\n");
+        said.push('\n');
+        said
+    }
+
+    /// Waits until the lab has said `text` after what the wait before
+    /// this one found.
+    pub fn wait(&mut self, text: &str, timeout: Duration) -> Result<()> {
+        let deadline = Instant::now() + timeout;
+        loop {
+            let said = self.said();
+            if let Some(position) = said.get(self.cursor..).and_then(|rest| rest.find(text)) {
+                self.cursor += position + text.len();
+                return Ok(());
+            }
+            if Instant::now() >= deadline {
+                return Err(format!("timed out waiting for the lab to say {text:?}").into());
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+}
+
+impl Drop for Lab {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+/// Writes all of `bytes` to a connection that does not wait.
+fn send_all(stream: &mut TcpStream, mut bytes: &[u8], stop: &AtomicBool) -> std::io::Result<()> {
+    while !bytes.is_empty() {
+        match stream.write(bytes) {
+            Ok(0) => return Err(ErrorKind::WriteZero.into()),
+            Ok(sent) => bytes = &bytes[sent..],
+            Err(error) if error.kind() == ErrorKind::WouldBlock => {
+                if stop.load(Ordering::Relaxed) {
+                    return Ok(());
+                }
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            Err(error) if error.kind() == ErrorKind::Interrupted => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(())
+}
+
+/// The lab's thread: waits for QEMU, then carries frames between it and
+/// the machine until it is told to stop or QEMU is gone.
+fn run(listener: &TcpListener, shared: &Arc<Mutex<Shared>>, stop: &AtomicBool) -> Result<()> {
+    let mut stream = loop {
+        match listener.accept() {
+            Ok((stream, _)) => break stream,
+            Err(error) if error.kind() == ErrorKind::WouldBlock => {
+                if stop.load(Ordering::Relaxed) {
+                    return Ok(());
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            Err(error) => return Err(format!("QEMU could not be listened for ({error})").into()),
+        }
+    };
+    stream.set_nonblocking(true)?;
+    stream.set_nodelay(true)?;
+    let mut machine = Machine::new(shared.clone());
+    let started = Instant::now();
+    let mut pending = Vec::new();
+    let mut buffer = vec![0u8; 64 * 1024];
+    while !stop.load(Ordering::Relaxed) {
+        let mut busy = false;
+        loop {
+            match stream.read(&mut buffer) {
+                // QEMU has ended.
+                Ok(0) => return Ok(()),
+                Ok(length) => {
+                    pending.extend_from_slice(&buffer[..length]);
+                    busy = true;
+                }
+                Err(error) if error.kind() == ErrorKind::WouldBlock => break,
+                Err(error) if error.kind() == ErrorKind::Interrupted => {}
+                Err(error) if matches!(error.kind(), ErrorKind::ConnectionReset | ErrorKind::ConnectionAborted) => return Ok(()),
+                Err(error) => return Err(format!("the connection to QEMU broke ({error})").into()),
+            }
+        }
+        let frames = split_frames(&mut pending).ok_or("QEMU sent what is no frame")?;
+        for frame in frames {
+            machine.frame_in(frame);
+        }
+        busy |= machine.poll(started.elapsed().as_millis() as u64);
+        let frames: Vec<Vec<u8>> = machine.frames_out().collect();
+        for frame in frames {
+            let mut bytes = (frame.len() as u32).to_be_bytes().to_vec();
+            bytes.extend_from_slice(&frame);
+            match send_all(&mut stream, &bytes, stop) {
+                Ok(()) => {}
+                Err(error) if matches!(error.kind(), ErrorKind::ConnectionReset | ErrorKind::ConnectionAborted) => return Ok(()),
+                Err(error) => return Err(format!("the connection to QEMU broke ({error})").into()),
+            }
+        }
+        if !busy {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use smoltcp::socket::{dhcpv4, dns};
+    use smoltcp::wire::DnsQueryType;
+
+    use super::*;
+
+    fn strings(words: &[&str]) -> Vec<String> {
+        words.iter().map(|word| word.to_string()).collect()
+    }
+
+    #[test]
+    fn the_steps_of_a_scenario_are_read() {
+        let order = |words: &[&str]| Order::parse(&strings(words));
+        assert_eq!(order(&["dhcp", "off"]).unwrap(), Order::Dhcp(false));
+        assert_eq!(order(&["dhcp", "on"]).unwrap(), Order::Dhcp(true));
+        assert_eq!(order(&["lease", "20"]).unwrap(), Order::Lease(20));
+        assert_eq!(
+            order(&["name", "Printer.Lab.", "10.77.0.7"]).unwrap(),
+            Order::Name("printer.lab".into(), Ipv4Addr::new(10, 77, 0, 7))
+        );
+        assert_eq!(order(&["file", "/a.txt", "hello"]).unwrap(), Order::File("/a.txt".into(), b"hello".to_vec()));
+        assert_eq!(order(&["bytes", "/big", "4096"]).unwrap(), Order::Bytes("/big".into(), 4096));
+        assert_eq!(order(&["chunks", "/c", "piece by piece"]).unwrap(), Order::Chunks("/c".into(), b"piece by piece".to_vec()));
+        // 2026-12-10 12:34:56 UTC.
+        assert_eq!(order(&["time", "2026-12-10", "12:34:56"]).unwrap(), Order::Time(1_796_906_096));
+        assert_eq!(order(&["time", "off"]).unwrap(), Order::TimeServer(false));
+        assert_eq!(order(&["connect", "5000", "hello there"]).unwrap(), Order::Connect(5000, "hello there".into()));
+        for wrong in [
+            &["dhcp"][..],
+            &["dhcp", "maybe"],
+            &["lease", "0"],
+            &["lease", "long"],
+            &["name", "a.lab", "10.77.0"],
+            &["file", "a.txt", "no slash"],
+            &["time", "2026-13-01", "00:00:00"],
+            &["time", "2026-12-10", "25:00:00"],
+            &["time", "tomorrow", "noon"],
+            &["connect", "port", "x"],
+            &["dance"],
+            &[],
+        ] {
+            assert!(order(wrong).is_err(), "{wrong:?}");
+        }
+    }
+
+    #[test]
+    fn frames_come_apart_at_their_lengths() {
+        let mut pending = vec![0, 0, 0, 3, 1, 2, 3, 0, 0, 0, 2, 9, 8, 0, 0, 0, 4, 7];
+        assert_eq!(split_frames(&mut pending).unwrap(), [vec![1, 2, 3], vec![9, 8]]);
+        // The beginning of a third frame waits for its rest.
+        assert_eq!(pending, [0, 0, 0, 4, 7]);
+        pending.extend_from_slice(&[6, 5, 4, 0, 0]);
+        assert_eq!(split_frames(&mut pending).unwrap(), [vec![7, 6, 5, 4]]);
+        assert_eq!(pending, [0, 0]);
+        // A length no frame has.
+        assert_eq!(split_frames(&mut vec![0, 0, 0, 0, 1]), None);
+        assert_eq!(split_frames(&mut vec![0xFF, 0, 0, 0, 1]), None);
+    }
+
+    #[test]
+    fn the_bytes_of_a_large_file_say_where_they_are() {
+        let bytes = known_bytes(200);
+        assert_eq!(bytes.len(), 200);
+        let text = String::from_utf8(bytes).unwrap();
+        assert!(text.starts_with("00000000 DuffOS lab: the quick brown fox jumps over the lazy dog\n00000001 "));
+        assert_eq!(known_bytes(5), b"00000");
+        assert_eq!(known_bytes(0), b"");
+        // A shorter file is the beginning of a longer one.
+        assert_eq!(known_bytes(100_000)[..3000], known_bytes(3000)[..]);
+    }
+
+    #[test]
+    fn the_name_server_answers_what_it_knows() {
+        let shared = Mutex::new(Shared::new(false));
+        let from = IpAddress::Ipv4(Ipv4Addr::new(10, 77, 0, 50));
+        let question = |name: &str, kind: u16| {
+            let mut bytes = vec![0xAB, 0xCD, 0x01, 0x00, 0, 1, 0, 0, 0, 0, 0, 0];
+            for label in name.split('.') {
+                bytes.push(label.len() as u8);
+                bytes.extend_from_slice(label.as_bytes());
+            }
+            bytes.push(0);
+            bytes.extend_from_slice(&kind.to_be_bytes());
+            bytes.extend_from_slice(&[0, 1]);
+            bytes
+        };
+        let asked = question("Files.lab", 1);
+        let answer = name_answer(&shared, &asked, from).unwrap();
+        assert_eq!(answer[..4], [0xAB, 0xCD, 0x85, 0x80], "the number of the question, an answer, no error");
+        assert_eq!(answer[4..12], [0, 1, 0, 1, 0, 0, 0, 0], "one question, one answer");
+        assert_eq!(answer[12..asked.len()], asked[12..], "the question again");
+        assert_eq!(answer[asked.len()..], [0xC0, 12, 0, 1, 0, 1, 0, 0, 0, 60, 0, 4, 10, 77, 0, 1]);
+
+        let answer = name_answer(&shared, &question("nowhere.lab", 1), from).unwrap();
+        assert_eq!(answer[3] & 0x0F, 3, "no such name");
+        assert_eq!(answer[6..8], [0, 0]);
+        // A name that is known, asked for an address of the other kind.
+        let answer = name_answer(&shared, &question("files.lab", 28), from).unwrap();
+        assert_eq!((answer[3] & 0x0F, &answer[6..8]), (0, &[0, 0][..]));
+        // What is no question.
+        assert_eq!(name_answer(&shared, &asked[..11], from), None);
+        let mut an_answer = asked.clone();
+        an_answer[2] |= 0x80;
+        assert_eq!(name_answer(&shared, &an_answer, from), None);
+        assert_eq!(name_answer(&shared, &asked[..asked.len() - 3], from), None);
+
+        let said = locked(&shared).said.join("\n");
+        assert_eq!(
+            said,
+            "DNS: 10.77.0.50 asked for Files.lab: 10.77.0.1\n\
+             DNS: 10.77.0.50 asked for nowhere.lab: no such name\n\
+             DNS: 10.77.0.50 asked for files.lab: nothing of the kind that was asked for"
+        );
+    }
+
+    #[test]
+    fn the_web_server_answers_with_its_files() {
+        let shared = Mutex::new(Shared::new(false));
+        locked(&shared).take(Order::File("/hello.txt".into(), b"Hello from the lab.\n".to_vec()));
+        locked(&shared).take(Order::Chunks("/pieces".into(), b"piece by piece".to_vec()));
+        let text = |request: &str| String::from_utf8(page_answer(&shared, request.as_bytes(), None)).unwrap();
+        assert_eq!(
+            text("GET /hello.txt HTTP/1.1\r\nHost: files.lab\r\n\r\n"),
+            "HTTP/1.1 200 OK\r\nServer: DuffOS lab\r\nContent-Type: text/plain\r\nContent-Length: 20\r\n\
+             Connection: close\r\n\r\nHello from the lab.\n"
+        );
+        let pieces = text("GET /pieces HTTP/1.1\r\n\r\n");
+        assert!(pieces.contains("Transfer-Encoding: chunked\r\n") && !pieces.contains("Content-Length"), "{pieces}");
+        assert!(pieces.ends_with("\r\n\r\n7\r\npiece b\r\n7\r\ny piece\r\n0\r\n\r\n"), "{pieces}");
+        assert!(text("GET /nothing HTTP/1.1\r\n\r\n").starts_with("HTTP/1.1 404 Not Found\r\n"));
+        assert!(text("POST /hello.txt HTTP/1.1\r\n\r\n").starts_with("HTTP/1.1 400 Bad Request\r\n"));
+        let said = locked(&shared).said.join("\n");
+        assert!(said.contains("web: somebody asked for /hello.txt: 200, 20 bytes"), "{said}");
+        assert!(said.contains("web: somebody asked for /pieces: 200, 14 bytes in pieces"), "{said}");
+        assert!(said.contains("web: somebody asked for /nothing: 404"), "{said}");
+    }
+
+    /// A guest for the lab's machine: another `smoltcp`, joined to it frame
+    /// by frame, on a clock that the test moves.
+    struct Guest {
+        machine: Machine,
+        cable: Cable,
+        iface: Interface,
+        sockets: SocketSet<'static>,
+        now_ms: u64,
+    }
+
+    const GUEST_MAC: [u8; 6] = [0x52, 0x54, 0x00, 0x12, 0x34, 0x56];
+
+    impl Guest {
+        fn new(shared: &Arc<Mutex<Shared>>) -> Self {
+            let mut cable = Cable::default();
+            let mut config = Config::new(HardwareAddress::Ethernet(EthernetAddress(GUEST_MAC)));
+            config.random_seed = 7;
+            let iface = Interface::new(config, &mut cable, Moment::from_millis(0));
+            Self {
+                machine: Machine::new(shared.clone()),
+                cable,
+                iface,
+                sockets: SocketSet::new(Vec::new()),
+                now_ms: 0,
+            }
+        }
+
+        /// Ten milliseconds pass.
+        fn step(&mut self) {
+            self.now_ms += 10;
+            let now = Moment::from_millis(self.now_ms as i64);
+            self.iface.poll(now, &mut self.cable, &mut self.sockets);
+            for frame in self.cable.outgoing.drain(..) {
+                self.machine.frame_in(frame);
+            }
+            self.machine.poll(self.now_ms);
+            let frames: Vec<Vec<u8>> = self.machine.frames_out().collect();
+            self.cable.incoming.extend(frames);
+            self.iface.poll(now, &mut self.cable, &mut self.sockets);
+        }
+
+        /// Steps until `done` gives something, for `seconds` at the most.
+        fn until<T>(&mut self, seconds: u64, mut done: impl FnMut(&mut Guest) -> Option<T>) -> Option<T> {
+            for _ in 0..seconds * 100 {
+                self.step();
+                if let Some(found) = done(self) {
+                    return Some(found);
+                }
+            }
+            None
+        }
+
+        /// Gets an address from the lab's DHCP server and uses it.
+        fn address(&mut self, client: SocketHandle, seconds: u64) -> Option<(Ipv4Addr, u32)> {
+            let got = self.until(seconds, |guest| match guest.sockets.get_mut::<dhcpv4::Socket>(client).poll() {
+                Some(dhcpv4::Event::Configured(config)) => {
+                    let packet = config.packet.expect("the acknowledgement is kept");
+                    let lease = packet.options().find(|option| option.kind == 51).map(|option| {
+                        u32::from_be_bytes([option.data[0], option.data[1], option.data[2], option.data[3]])
+                    });
+                    let time = packet.options().find(|option| option.kind == OPTION_TIME_SERVERS).map(|option| option.data.to_vec());
+                    assert_eq!(time.as_deref(), Some(&GATEWAY.octets()[..]));
+                    assert_eq!(config.router, Some(GATEWAY));
+                    assert_eq!(config.dns_servers.as_slice(), [GATEWAY]);
+                    assert_eq!(config.server.address, GATEWAY);
+                    Some((config.address, lease.unwrap_or(0)))
+                }
+                _ => None,
+            })?;
+            let (address, lease) = got;
+            self.iface.update_ip_addrs(|addresses| {
+                addresses.clear();
+                let _ = addresses.push(IpCidr::Ipv4(address));
+            });
+            let _ = self.iface.routes_mut().add_default_ipv4_route(GATEWAY);
+            Some((address.address(), lease))
+        }
+
+        /// Asks the web server for a file and gives all that came back.
+        fn fetch(&mut self, path: &str, port: u16) -> Vec<u8> {
+            let mut socket = tcp_socket();
+            socket.connect(self.iface.context(), (IpAddress::Ipv4(GATEWAY), WEB_PORT), port).unwrap();
+            let handle = self.sockets.add(socket);
+            let request = format!("GET {path} HTTP/1.1\r\nHost: files.lab\r\nConnection: close\r\n\r\n");
+            let mut asked = false;
+            let mut got = Vec::new();
+            self.until(30, |guest| {
+                let socket = guest.sockets.get_mut::<tcp::Socket>(handle);
+                if !asked && socket.may_send() {
+                    socket.send_slice(request.as_bytes()).unwrap();
+                    asked = true;
+                }
+                let mut buffer = [0u8; 4096];
+                while let Ok(length) = socket.recv_slice(&mut buffer)
+                    && length > 0
+                {
+                    got.extend_from_slice(&buffer[..length]);
+                }
+                (asked && !socket.may_recv()).then_some(())
+            })
+            .expect("the web server answers and closes");
+            self.sockets.get_mut::<tcp::Socket>(handle).close();
+            self.until(2, |guest| (!guest.sockets.get::<tcp::Socket>(handle).is_open()).then_some(()));
+            self.sockets.remove(handle);
+            got
+        }
+    }
+
+    fn said(shared: &Mutex<Shared>) -> String {
+        locked(shared).said.join("\n")
+    }
+
+    /// A DHCP client that keeps the acknowledgement it got, as the
+    /// kernel's does.
+    fn client() -> dhcpv4::Socket<'static> {
+        let mut client = dhcpv4::Socket::new();
+        client.set_receive_packet_buffer(Box::leak(vec![0u8; 1500].into_boxed_slice()));
+        client
+    }
+
+    #[test]
+    fn a_guest_gets_an_address_names_the_time_and_files() {
+        let shared = Arc::new(Mutex::new(Shared::new(false)));
+        locked(&shared).take(Order::Time(1_796_906_096));
+        locked(&shared).take(Order::File("/hello.txt".into(), b"Hello from the lab.\n".to_vec()));
+        locked(&shared).take(Order::Bytes("/big.bin".into(), 300_000));
+        locked(&shared).take(Order::Chunks("/pieces".into(), b"piece by piece".to_vec()));
+        let mut guest = Guest::new(&shared);
+
+        // An address, with the name of the computer sent along.
+        let mut client = client();
+        client.set_outgoing_options(Box::leak(Box::new([DhcpOption {
+            kind: OPTION_HOST_NAME,
+            data: b"duffos",
+        }])));
+        let client = guest.sockets.add(client);
+        assert_eq!(guest.address(client, 5), Some((Ipv4Addr::new(10, 77, 0, 50), LEASE_SECONDS)));
+        let mac = Mac(GUEST_MAC);
+        assert_eq!(
+            said(&shared),
+            format!("DHCP: offered 10.77.0.50 to {mac}\nDHCP: gave 10.77.0.50 to {mac} (2 h; computer name duffos)")
+        );
+
+        // Names.
+        let servers = [IpAddress::Ipv4(GATEWAY)];
+        let names = guest.sockets.add(dns::Socket::new(&servers, Vec::new()));
+        let ask = |guest: &mut Guest, name: &str| {
+            let query = guest.sockets.get_mut::<dns::Socket>(names).start_query(guest.iface.context(), name, DnsQueryType::A).unwrap();
+            guest.until(5, |guest| match guest.sockets.get_mut::<dns::Socket>(names).get_query_result(query) {
+                Err(dns::GetQueryResultError::Pending) => None,
+                Ok(addresses) => Some(addresses.first().copied()),
+                Err(dns::GetQueryResultError::Failed) => Some(None),
+            })
+        };
+        assert_eq!(ask(&mut guest, "files.lab"), Some(Some(IpAddress::Ipv4(GATEWAY))));
+        assert_eq!(ask(&mut guest, "silent.lab"), Some(Some(IpAddress::Ipv4(NOBODY))));
+        assert_eq!(ask(&mut guest, "nowhere.lab"), Some(None));
+
+        // The time, and an echo over UDP.
+        let datagrams = guest.sockets.add(udp_socket(50_000));
+        let exchange = |guest: &mut Guest, port: u16, bytes: &[u8]| {
+            let to = (IpAddress::Ipv4(GATEWAY), port);
+            guest.sockets.get_mut::<udp::Socket>(datagrams).send_slice(bytes, to).unwrap();
+            guest.until(3, |guest| guest.sockets.get_mut::<udp::Socket>(datagrams).recv().ok().map(|(bytes, _)| bytes.to_vec()))
+        };
+        let answer = exchange(&mut guest, sntp::PORT, &sntp::request(42)).expect("the time server answers");
+        let time = sntp::read_answer(&answer, 42).unwrap();
+        assert_eq!(time.date().unwrap().to_string(), "2026-12-10 12:34:56");
+        assert_eq!(exchange(&mut guest, ECHO_PORT, b"hello over UDP\n").as_deref(), Some(&b"hello over UDP\n"[..]));
+        locked(&shared).take(Order::TimeServer(false));
+        assert_eq!(exchange(&mut guest, sntp::PORT, &sntp::request(43)), None);
+
+        // Files.
+        let page = String::from_utf8(guest.fetch("/hello.txt", 50_001)).unwrap();
+        assert!(page.starts_with("HTTP/1.1 200 OK\r\n") && page.ends_with("\r\n\r\nHello from the lab.\n"), "{page}");
+        let big = guest.fetch("/big.bin", 50_002);
+        let body = big.windows(4).position(|window| window == b"\r\n\r\n").unwrap() + 4;
+        assert!(big[body..] == known_bytes(300_000)[..], "{} bytes came", big.len() - body);
+        let pieces = String::from_utf8(guest.fetch("/pieces", 50_003)).unwrap();
+        assert!(pieces.ends_with("7\r\npiece b\r\n7\r\ny piece\r\n0\r\n\r\n"), "{pieces}");
+        assert!(guest.fetch("/nothing", 50_004).starts_with(b"HTTP/1.1 404 Not Found\r\n"));
+        // More in a row than the server has connections: they are free again.
+        for port in 50_010..50_016 {
+            assert!(guest.fetch("/hello.txt", port).starts_with(b"HTTP/1.1 200 OK\r\n"));
+        }
+
+        // An echo over TCP, and the lab notices the end.
+        let mut socket = tcp_socket();
+        socket.connect(guest.iface.context(), (IpAddress::Ipv4(GATEWAY), ECHO_PORT), 50_020).unwrap();
+        let talk = guest.sockets.add(socket);
+        let mut told = false;
+        let mut back = Vec::new();
+        guest
+            .until(5, |guest| {
+                let socket = guest.sockets.get_mut::<tcp::Socket>(talk);
+                if !told && socket.may_send() {
+                    socket.send_slice(b"hello over TCP\n").unwrap();
+                    told = true;
+                }
+                let mut buffer = [0u8; 64];
+                if let Ok(length) = socket.recv_slice(&mut buffer) {
+                    back.extend_from_slice(&buffer[..length]);
+                }
+                (back == b"hello over TCP\n").then_some(())
+            })
+            .expect("the echo answers");
+        guest.sockets.get_mut::<tcp::Socket>(talk).close();
+        guest.until(3, |_| said(&shared).contains("is gone").then_some(())).expect("the lab sees the end");
+        // One that is cut off instead.
+        let mut socket = tcp_socket();
+        socket.connect(guest.iface.context(), (IpAddress::Ipv4(GATEWAY), ECHO_PORT), 50_021).unwrap();
+        let cut = guest.sockets.add(socket);
+        guest.until(3, |guest| guest.sockets.get::<tcp::Socket>(cut).may_send().then_some(())).unwrap();
+        guest.sockets.get_mut::<tcp::Socket>(cut).abort();
+        guest.until(3, |_| said(&shared).contains("was reset").then_some(())).expect("the lab sees the reset");
+
+        let said = said(&shared);
+        for line in [
+            "DNS: 10.77.0.50 asked for files.lab: 10.77.0.1",
+            "DNS: 10.77.0.50 asked for nowhere.lab: no such name",
+            "time: told 10.77.0.50 that it is 2026-12-10 12:34:56 UTC",
+            "time: did not answer 10.77.0.50 (switched off)",
+            "echo: 10.77.0.50 said \"hello over UDP\" over UDP",
+            "web: 10.77.0.50 asked for /hello.txt: 200, 20 bytes",
+            "web: 10.77.0.50 asked for /big.bin: 200, 300000 bytes",
+            "web: 10.77.0.50 asked for /nothing: 404",
+            "echo: 10.77.0.50 connected\necho: 10.77.0.50 said \"hello over TCP\" over TCP\necho: 10.77.0.50 is gone (it closed the connection)",
+            "echo: 10.77.0.50 connected\necho: 10.77.0.50 is gone (the connection was reset)",
+        ] {
+            assert!(said.contains(line), "{line:?} is not in:\n{said}");
+        }
+    }
+
+    #[test]
+    fn a_lease_is_renewed_lost_and_given_back() {
+        let shared = Arc::new(Mutex::new(Shared::new(false)));
+        locked(&shared).take(Order::Lease(20));
+        let mut guest = Guest::new(&shared);
+        let client = guest.sockets.add(client());
+        assert_eq!(guest.address(client, 5), Some((Ipv4Addr::new(10, 77, 0, 50), 20)));
+        let mac = Mac(GUEST_MAC);
+
+        // Half of the lease later the client asks again, and is answered.
+        assert_eq!(guest.address(client, 12), Some((Ipv4Addr::new(10, 77, 0, 50), 20)));
+        assert!(said(&shared).ends_with(&format!("DHCP: renewed 10.77.0.50 for {mac} (20 s; no computer name)")), "{}", said(&shared));
+
+        // A silent server: the lease runs out, and the client begins anew.
+        locked(&shared).take(Order::Dhcp(false));
+        let lost = guest.until(25, |guest| {
+            matches!(guest.sockets.get_mut::<dhcpv4::Socket>(client).poll(), Some(dhcpv4::Event::Deconfigured)).then_some(())
+        });
+        assert_eq!(lost, Some(()));
+        assert!(said(&shared).contains(&format!("DHCP: did not answer {mac} (switched off)")));
+        locked(&shared).take(Order::Dhcp(true));
+        assert_eq!(guest.address(client, 15), Some((Ipv4Addr::new(10, 77, 0, 50), 20)));
+
+        // A second machine gets the next address.
+        let other = EthernetAddress([0x52, 0x54, 0x00, 0x00, 0x00, 0x02]);
+        assert_eq!(guest.machine.lease_of(other), Ipv4Addr::new(10, 77, 0, 51));
+        assert_eq!(guest.machine.lease_of(EthernetAddress(GUEST_MAC)), Ipv4Addr::new(10, 77, 0, 50));
+
+        // The address given back.
+        let release = DhcpRepr {
+            message_type: DhcpMessageType::Release,
+            transaction_id: 1,
+            secs: 0,
+            client_hardware_address: EthernetAddress(GUEST_MAC),
+            client_ip: Ipv4Addr::new(10, 77, 0, 50),
+            your_ip: Ipv4Addr::UNSPECIFIED,
+            server_ip: Ipv4Addr::UNSPECIFIED,
+            router: None,
+            subnet_mask: None,
+            relay_agent_ip: Ipv4Addr::UNSPECIFIED,
+            broadcast: false,
+            requested_ip: None,
+            client_identifier: None,
+            server_identifier: Some(GATEWAY),
+            parameter_request_list: None,
+            dns_servers: None,
+            max_size: None,
+            lease_duration: None,
+            renew_duration: None,
+            rebind_duration: None,
+            additional_options: &[],
+        };
+        let mut bytes = vec![0u8; release.buffer_len()];
+        release.emit(&mut DhcpPacket::new_unchecked(&mut bytes[..])).unwrap();
+        assert_eq!(guest.machine.dhcp_answer(&bytes), None);
+        assert!(said(&shared).ends_with(&format!("DHCP: {mac} gave 10.77.0.50 back")));
+        // What is no DHCP message is not answered.
+        assert_eq!(guest.machine.dhcp_answer(&bytes[..20]), None);
+    }
+
+    #[test]
+    fn the_lab_connects_to_the_guest() {
+        let shared = Arc::new(Mutex::new(Shared::new(false)));
+        let mut guest = Guest::new(&shared);
+        // Before the guest has an address there is nowhere to connect to.
+        locked(&shared).take(Order::Connect(5000, "too early".into()));
+        guest.step();
+        assert_eq!(said(&shared), "connect 5000: the guest has no address from here");
+        let client = guest.sockets.add(client());
+        assert!(guest.address(client, 5).is_some());
+
+        // A port somebody listens on, who answers a line.
+        let mut socket = tcp_socket();
+        socket.listen(5000).unwrap();
+        let listening = guest.sockets.add(socket);
+        locked(&shared).take(Order::Connect(5000, "hello guest".into()));
+        let mut heard = Vec::new();
+        guest
+            .until(5, |guest| {
+                let socket = guest.sockets.get_mut::<tcp::Socket>(listening);
+                let mut buffer = [0u8; 64];
+                if let Ok(length) = socket.recv_slice(&mut buffer) {
+                    heard.extend_from_slice(&buffer[..length]);
+                }
+                if heard.ends_with(b"\n") && socket.send_queue() == 0 {
+                    socket.send_slice(b"knock heard: hello guest\n").unwrap();
+                    heard.clear();
+                }
+                said(&shared).contains("the guest answered").then_some(())
+            })
+            .expect("the lab says what came back");
+        assert!(said(&shared).ends_with("connect 5000: the guest answered \"knock heard: hello guest\""));
+
+        // A port nobody listens on.
+        locked(&shared).take(Order::Connect(5001, "anybody?".into()));
+        guest.until(5, |_| said(&shared).ends_with("connect 5001: refused").then_some(())).expect("refused");
+    }
+
+    #[test]
+    fn a_mute_lab_answers_nothing() {
+        let shared = Arc::new(Mutex::new(Shared::new(true)));
+        let mut guest = Guest::new(&shared);
+        let client = guest.sockets.add(client());
+        assert_eq!(guest.address(client, 12), None);
+        assert_eq!(said(&shared), "");
+        assert!(guest.cable.incoming.is_empty());
+    }
+}

@@ -1,0 +1,8 @@
+[package]
+name = "duffos-net"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "What the network of DuffOS is made of that needs no machine: addresses as text, the state of the network, dates, SNTP and HTTP."
+
+[dependencies]

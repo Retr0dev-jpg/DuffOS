@@ -13,25 +13,26 @@ tested on the build machine:
 cargo test
 ```
 
-541 tests. The programs themselves have nothing the build machine could
+628 tests. The programs themselves have nothing the build machine could
 run; the tool of their folder has 8 tests of its own (`cargo test` in
 `DuffOS Apps`).
 
 | Crate | What its tests cover |
 |-------|----------------------|
-| `duffos-kcore` | ACPI table parsing (including damaged tables), ATA identify data, keyboard scan codes, mouse packets, PCI class names, the heap allocator (against a model, with random operations), the log ring buffer, the arithmetic of a disk that is kept in pieces; the size a screen names in its EDID (also damaged, cut-off and interlaced ones) and which of the sizes on offer is taken; the settings text read and written, with lines that say nothing; for USB: requests and descriptors (including damaged and cut-off ones), the registers, rings and structures of an xHCI controller, the reports of keyboards and mice and the repeating of held keys, the SCSI commands and the wrappers of the bulk-only transport; the rules of a drag from one window to another: nothing happens while nothing is carried, and one drag at a time; the pointer over a window and off it again; an answer that counts only while the pointer is over its window; the button let go with an answer and without; the window the drag began in, which is given the drop whatever it said; Ctrl pressed and let go on the way; Escape; the window it began in closing, and the window under the pointer closing; who may read what was let go; and the taskbar: a button that brings its window after the pointer has rested on it, a pointer that only passes, a button of several windows that shows them and a picture that brings one, a window that closes meanwhile, and the button let go on the taskbar |
+| `duffos-kcore` | ACPI table parsing (including damaged tables), ATA identify data, keyboard scan codes, mouse packets, PCI class names, the heap allocator (against a model, with random operations), the log ring buffer, the arithmetic of a disk that is kept in pieces; the size a screen names in its EDID (also damaged, cut-off and interlaced ones) and which of the sizes on offer is taken; the settings text read and written, with lines that say nothing; for USB: requests and descriptors (including damaged and cut-off ones), the registers, rings and structures of an xHCI controller, the reports of keyboards and mice and the repeating of held keys, the SCSI commands and the wrappers of the bulk-only transport; the rules of a drag from one window to another: nothing happens while nothing is carried, and one drag at a time; the pointer over a window and off it again; an answer that counts only while the pointer is over its window; the button let go with an answer and without; the window the drag began in, which is given the drop whatever it said; Ctrl pressed and let go on the way; Escape; the window it began in closing, and the window under the pointer closing; who may read what was let go; and the taskbar: a button that brings its window after the pointer has rested on it, a pointer that only passes, a button of several windows that shows them and a picture that brings one, a window that closes meanwhile, and the button let go on the taskbar; for the network adapters of the e1000 family: the three models by their numbers, the link as the status register tells it, the address in its registers and in the EEPROM, the two ways an EEPROM is read, and the descriptors of both rings |
 | `duffos-fs` | GPT parsing, FAT32 name handling, the FAT cache; the driver against an independent implementation (`fatfs`) and an independent consistency checker: random operations (renaming and moving among them), a full volume, power loss after every single write, also of a rename, a disk request failing at every single point, 4000 damaged volumes |
-| `duffos-shell` | the command parser, the line editor, the scroll-back buffer with its selection and with a window that changes its size, every command on a real FAT32 volume in memory, odd input |
+| `duffos-shell` | the command parser, the line editor, the scroll-back buffer with its selection and with a window that changes its size, every command on a real FAT32 volume in memory, odd input; the six commands of the network against a made-up network (`tests/network.rs`): every state the network can be in, `ipconfig` with an address from DHCP and by hand, renewing and giving back, `ping` with its count, its sums, Ctrl+C and a network that goes away under it, `nslookup`, `arp`, `netstat`, and `curl` with a body that has a length, comes in chunks or ends with the connection, to the screen and into a file, with every answer that is not the page, HTTPS, a server that falls silent and Ctrl+C |
 | `duffos-text` | the document behind Notepad and every text field: typing, deleting, the caret by characters, words, lines and pages, selecting, cutting and pasting, undo and redo, finding, tabs, both kinds of line ends |
 | `duffos-explorer` | on a real FAT32 volume in memory: what a window shows of a folder, the three orders, searching, the selection and the way back while folders change or vanish; sizes, dates and kinds in words; names that can and cannot be used, names for new things and for copies; copying, moving and removing whole folders, a folder that cannot go into itself, a copy that is called off half way and taken away again; several things chosen at once, as the list and the desktop both do it: one alone, one more or one less, a run from the last one, the mark moved without choosing, all and none, what stays chosen when the things change, and the words for it; the words for several things: how they are named in a question, what was deleted, copied and pasted, with one, two and many; the Recycle Bin as a place with a name of its own, the name of a thing that comes back beside a namesake, and the words about the bin; what is said of a shortcut that was put on the desktop, under its own name or under another, and of one that could not be made; what letting go of given paths over a given folder would do, a move, a copy or nothing, held against what pasting makes of the same paths, and the words for what was let go |
 | `duffos-desk` | what the desktop is made of: the text of a shortcut read, written and read back, with lines that end either way and words of a later version passed over, and every text that is none refused with what is wrong with it; the cells of the grid for the sizes of screen there are, a point to its cell and back, the first and the nearest free cell, a step with an arrow key; where several icons that are dragged or stepped together come to stand, the ones that are in the way and the edge of the screen included; which icon keeps which cell: places kept, a place whose icon is gone, a smaller screen that forgets none, more icons than cells, never two icons in one cell; the seven icons of a new desktop; on a real FAT32 volume in memory, a shortcut put into a folder under its name or, where that is taken, under the next free one, the shortcuts of a folder read with the texts that are none passed over, the shortcuts to one program taken out of a folder and the others left, and which of the seven a desktop lacks, by where its shortcuts lead and not by their names, with those put back and the folder made if it is gone; the Recycle Bin, on such a volume too: a record written and read back, and every text that is none; what never goes to the bin; a file and a folder put in, two things of one name, a number that is not given twice; a thing brought back to where it was, to a folder that is gone, and beside a namesake; removed for good; the bin emptied, and emptied half; the three rules of tidying; a delete, a bringing back and a removing cut off after every single write, each leaving the thing in one place, listed or gone; two programs that delete at one moment; a bin that is tidied under a delete; a volume without room |
+| `duffos-net` | addresses read as people write them and written back, masks and networks, the names of computers, an address by hand that has to make sense with its mask and its gateway; dates: every day of four centuries to seconds and back, dates there are not, zones in writing and the zone a clock stands for; the SNTP packet: the question, an answer read, the count that begins again in 2036, and what is no answer; HTTP as far as `curl` goes: addresses taken apart, the request, the head of an answer also in pieces, a body with a length, until the connection closes and in chunks, and chunks that cannot be read; amounts, spans of time and counts in words; how the network stands as the numbers that cross the border, and the line of the sign on the taskbar |
 | `duffos-abi` | the numbers of the system calls and the error codes, each with its own number and words; the layout of every structure that crosses the border between a program and the kernel, and each of them as bytes |
 | `duffos-exe` | a well-formed executable; every way a header or a part can be wrong (parts that overlap, lie outside the memory of a program, are writable and executable at once); a file cut at every length; the note that makes a file a DuffOS program, laid out the way the loader reads it, and read by parts without loading the file |
 | `duffos-gfx` | what a window and its program tell each other: every event to the six numbers that cross the border and back, the items of a menu to bytes and back, and what is cut short or stands for nothing refused; the pictures: every one has a name and shows something at every size; a drawing read from its description, and one that is none refused with the place of the trouble; the grid of characters of a window |
-| `duffos-registry` | keys brought into one form; values of every kind written and read back; the text of a branch read and written back, with lines that say nothing counted and passed over, damaged texts, and a text that says whether it was written to its end; who may write where; changes counted for those who wait; the search the firmware uses, with the text coming in pieces and cut at every place; the settings of the system read from their keys; the programs of the system and the ones a key adds; the kinds of files, with and without what the registry says about them |
+| `duffos-registry` | keys brought into one form; values of every kind written and read back; the text of a branch read and written back, with lines that say nothing counted and passed over, damaged texts, and a text that says whether it was written to its end; who may write where; changes counted for those who wait; the search the firmware uses, with the text coming in pieces and cut at every place; the settings of the system read from their keys; the programs of the system and the ones a key adds; the kinds of files, with and without what the registry says about them; the settings of the network: what holds when nothing is set, every key read, an address by hand that needs nothing but itself, what cannot be used named, and what is written read back |
 | `duffos-pack` | SHA-256 against the published examples and in pieces of every length; a package built and read back; every way a package can be wrong (a sum, a name that leads out of the folder, a head that is cut, a description that disagrees with the program); installing, updating, uninstalling and undoing on a volume and a registry in memory, with the installation cut off after every single step and the undoing cut off as well; the room a package needs; packing a program from its file and its folder `files`; the option that has the compiler leave the place of the sources out of a program |
 | `duffos-sdk` | the parts of the SDK that are not system calls: the arguments of a program taken apart, a listing of the registry and of a folder read from the bytes the kernel hands over, the note `program!` builds; what is carried with the mouse as the bytes that cross the border and back, the numbers of the four answers to a drop, a label cut at a whole character, and the six pixels a pointer goes before a thing goes with it |
-| `xtask` | where each program goes on the volume, the note of a program of the system held against the system's list, a package made for a path that ends with `.duff`; the scenario parser, the disk image layout, the correction of the folders `fatfs` writes, every structure of the ISO image that a firmware or another system reads, the texts of the release packages |
+| `xtask` | where each program goes on the volume, the note of a program of the system held against the system's list, a package made for a path that ends with `.duff`; the scenario parser, the disk image layout, the correction of the folders `fatfs` writes, every structure of the ISO image that a firmware or another system reads, the texts of the release packages; the network of the scenarios (`lab.rs`): its steps read, frames taken apart at their lengths, the name server and the web server by their answers, and a guest made of `smoltcp` on a clock of its own that gets an address, has its lease renewed, loses it and gives it back, asks for names, the time and files, is connected to, and gets no answer at all from a lab that is mute |
 
 ## 2. Scenarios in QEMU
 
@@ -41,7 +42,7 @@ serial log, the screen (screenshots) and, after the machine is off, the
 contents of the disk image.
 
 ```
-cargo xtask test            # all scenarios, about 50 minutes
+cargo xtask test            # all scenarios, about an hour
 cargo xtask test m6         # those whose name contains "m6"
 cargo xtask test m4-reboot m8-iso                   # several parts of names
 cargo xtask script tests/scenarios/m4-shell.txt     # a single one, with its steps shown
@@ -95,7 +96,7 @@ What the scenarios cover (`tests/scenarios/`):
 | `m7-disk-full`, `m7-disk-read-error`, `m7-disk-write-error`, `m7-disk-timeout` | a full disk; sectors that cannot be read or written; a disk that stops answering |
 | `m7-damaged-boot-sector`, `m7-damaged-fat` | a volume whose boot sector or file allocation table is destroyed |
 | `m7-no-display`, `m7-no-keyboard-controller` | machines without a screen or without PS/2 ports |
-| `m7-memory-51m`, `-52m`, `-53m`, `-64m`, `-72m`, `-80m`, `-6g` | too little memory for the kernel (51.25 MiB: the amounts at which its heap cannot grow lie less than a megabyte apart); for the first task; for any program and for the desktop; enough for the desktop and for no program, the one that draws the icons included, so that the desktop is plain and a notice says why; enough for the icons and one program at work, and not for a second; enough for the icons and two programs at work; and more than 4 GiB. Each stops, or goes on, with a line that says what is missing |
+| `m7-memory-51m`, `-52m`, `-53m`, `-64m`, `-73m`, `-80m`, `-6g` | too little memory for the kernel (51.625 MiB: the amounts at which its heap cannot grow lie half a megabyte apart, and move with the size of the kernel); for the first task (52.19 MiB, between two amounts a quarter of a megabyte apart); for any program and for the desktop; enough for the desktop and for no program, the one that draws the icons included, so that the desktop is plain and a notice says why; enough for the icons and one program at work, and not for a second; enough for the icons and two programs at work; and more than 4 GiB. Each stops, or goes on, with a line that says what is missing |
 | `m7-cpu-qemu64`, `m7-cpu-nehalem`, `m7-cpus-4` | old processor models; more than one processor |
 | `m7-no-pit`, `m7-x2apic` | a machine without the legacy timer chip (the timer is then measured against the ACPI PM timer); the local APIC in x2APIC mode |
 | `m8-iso-boot` | the live system, started from the ISO image in a CD drive on a machine without a disk: the files are there and can be changed; a file of 3.5 MB comes back intact across the pieces the disk in memory is kept in; the explorer; a restart, after which the changes are gone; shutdown |
@@ -141,6 +142,60 @@ What the scenarios cover (`tests/scenarios/`):
 | `p5-drag-desktop` | between a File Explorer and the desktop: a file let go on the empty desktop, whose icon stands in the cell under the pointer; an icon dragged into the list; a file onto the icon of a folder, of the Recycle Bin and of Notepad, which starts with it; a file let go on the desktop with Ctrl held, which is copied there and stays in its folder; an icon of the desktop dragged to another cell, which the system carries now; a file dragged out of a File Explorer that shows the folder Desktop, whose icon goes to where it is let go; a restart, after which the icon is where it was put; the disk image afterwards |
 | `p5-drag-programs` | onto other programs: onto the Command Prompt, where the path is written behind `cat ` that was typed, one with a blank in quotes, and Enter shows the file; onto Notepad, which opens the file, and asks first when there are changes that are not saved, with each of its three answers; two files together and a folder, which Notepad does not take; onto Settings, which takes nothing and goes on working; the disk image afterwards |
 | `p5-drag-windows` | windows reached on the way: with a file carried, the pointer rests on the taskbar button of a window that is covered, and of one that is minimized, and the window comes to the front and takes the file; a button that stands for two windows shows their pictures, and resting on one brings that window; pictures of the panel beside the pointer with each of its signs, for a move, a copy and nothing; Alt+Tab on the way, which calls the drag off, and a click afterwards that selects a row |
+| `p6-net-boot` | the network at the start and at the shutdown, on a machine with an 82540EM in the lab: the adapter found with its address on the cable, started, the stack with the name of the computer, the link, the address from the DHCP server, the clock set from the time server, each a line of the log in this order before the desktop; the lab saw the name `duffos`; the taskbar's clock begins with the time of the network; `ipconfig /all`; at the shutdown the two lines of the network after the programs and before the input; no warning |
+| `p6-net-e1000e`, `p6-net-82545em` | the same start with the other two adapters, an 82574L and an 82545EM, and a ping that the gateway answers |
+| `p6-net-unknown-adapter` | a virtio adapter and a Realtek RTL8139: each named in one line of information with its numbers and "it is not used"; the system starts as without an adapter, the commands say that there is none, and nothing warns |
+| `p6-net-cable` | the cable pulled: the address given up, `ipconfig` and `ping` say that there is no cable; put back: the DHCP server asked anew, the address again; pulled under a connection that `knock` holds: the connection ended and the program told |
+| `p6-net-dhcp` | a DHCP server that is silent at the start: the system starts, says that no address has come, and warns after ten seconds; the address once the server answers; a lease of twenty seconds renewed after half of it, with the line of the log and the request in the notes of the lab; the server silent until the lease has run out, the warning, and the address again |
+| `p6-net-user` | QEMU's own network with the adapter `cargo xtask run` and the QEMU package use: 10.0.2.15 from 10.0.2.2; closed as it is here, QEMU names neither a gateway nor a name server ("no gateway; no DNS server" in the log, `none` twice in `ipconfig`), the log warns once that there is no name server to ask for the time, and `nslookup` says the same; 10.0.2.2 answers four pings all the same and is in the list of `arp` |
+| `p6-net-time` | the clock of the machine set to 10:54 and the time server to 09:00 UTC: the line of the log with the zone +02:00, told by the two clocks; the taskbar shows 11:00 (the desktop says what its clock shows when it jumps); the switch off brings 10:5x back, on again 11:0x; a zone set in the registry (+05:30) gives 14:3x; a time server named in the registry is looked up and, silent, costs one warning while the clock goes on |
+| `p6-net-programs` | the sample `knock`, a program outside the kernel: a line to the lab's echo and back over TCP by name and over UDP by address; `knock listen`, to which the lab connects, and after which the port is refused; a port nobody listens on ("refused"), an address nobody has ("no answer"); a connection held and ended with Ctrl+C, and one held by a program that reads through a null pointer: each time the kernel closes the socket with a line of the log, the lab sees the connection go, and `netstat` shows nothing; the ninth socket of a program refused |
+| `p6-net-commands` | the commands at the prompt: `help` lists them; `ipconfig`; `ping` by address four times, by name twice, to an address nobody has, to a name nobody knows, and with `-t` until Ctrl+C; `nslookup` for a name, an unknown name and an address; `arp` with the lab's address on the cable; `curl` to the screen, in pieces, into a small file and into one of 300 KB, with 404, `https://`, an unknown name, a refused port and a server that does not answer; `netstat` from a second prompt while `knock` holds a connection in the first; after the shutdown the two files are read on the disk, the large one byte for byte |
+| `p6-net-renew` | `ipconfig /release`: the lab is told, the computer has no address and says so; `ipconfig /renew`: an address again; a renewal with an address, which keeps it; an address set by hand in the registry: in use at once, `ipconfig /all` names where it is from, `/renew` and `/release` say that there is nobody to ask, a ping by name; back to the DHCP server; a value that is no address, passed over with a warning; and a renewal nobody answers: the address lost after twelve seconds, with the warning, and the command says that nobody answered |
+| `p6-net-commands-offline` | a machine without an adapter: one line of information in the log; each of the six commands, and `knock`, says that there is no adapter and does nothing; no line of the network at the shutdown; nothing warns |
+| `p6-net-no-adapter` | the same machine on the desktop: the sign of the taskbar says "No network adapter" when the pointer rests on it, a click opens Settings on the page "Network", which shows that there is none and offers no renewal, and the box of the Task Manager says "no adapter" |
+| `p6-net-taskbar` | the sign beside the clock on a machine of the lab: what it says with the pointer on it when connected, with the cable out, while a DHCP server that is silent is asked, and after the address was given back; a click opens Settings on the page "Network"; with Settings on another page, a click brings that page and no second Settings |
+| `p6-net-settings` | the page "Network" with the keyboard, whose Tab goes from the top down: what it shows; Renew, and its sentence in the place of the lease; the switch off, which opens the four fields with what the computer has; an address that is none and one that stands for the whole network, each refused with its sentence; a good one, in use at once (the log, the lab, which is now asked from the new address, `ipconfig` and a ping); the switch on again; a name of the computer that cannot be one, and one that can, which the DHCP server hears; the time from the network off and on; the registry with what was set |
+| `p6-clock` | Clock 2.1.0 installed and started from the Menu: the page Clock with the seconds, H, the dial switched on; an alarm made with the keyboard (a minute later than offered, a name, Snooze 10 min), opened again and left with Escape; a timer set from 5 minutes to 3 seconds with the arrow keys, which rings and is answered with OK; the stopwatch with three laps, stopped and set back; every window put away, and the alarm rings: the window of Clock comes to the front by itself ("focus 3 Clock"); Snooze; the alarm that rang once is off; the registry keeps `hours`, `dial` and the alarm |
+| `p6-registry-editor` | the Registry Editor with the keyboard: in the Menu below the Task Manager; with nothing stored, the settings of the system show with their defaults; the date of the taskbar switched off and saved (the log says so), then deleted after a question, and its default shows again; words looked for in the whole registry, and the time zone found that way changed; in the branch `apps`, a line without "=" refused, a number made, a number that is no number refused, Escape, a right one saved, and the value deleted with its folder; what `reg set` and `reg rm` at the Command Prompt change shows in the window by itself |
+| `p6-net-task-manager` | the box of the network in the Task Manager: connected; counting while `curl` fetches 2.5 MB; "no cable" with the cable out and "connected" again; the task `network` in the list; the file compared byte for byte on the disk after the shutdown |
+
+**The network of the scenarios.** No scenario needs the internet. A
+machine has no network adapter unless its scenario asks for one with
+`option network`:
+
+| Kind | What the machine gets |
+|------|-----------------------|
+| `none` (when nothing is said) | no adapter, as every machine before 0.6 |
+| `lab` | an adapter whose cable ends in the build tool: QEMU hands every frame to a thread of the runner over a connection of the build machine to itself (`-netdev socket`), and that thread is a machine of its own, built on `smoltcp`: 10.77.0.1, with the mask 255.255.255.0 |
+| `silent` | the same cable with nobody on the other end: the lab, mute |
+| `user` | QEMU's own network, closed (`restrict=on`): QEMU gives 10.0.2.15 and answers a ping at 10.0.2.2, names no gateway and no name server, and nothing leaves the build machine |
+
+`option adapter` chooses the adapter by QEMU's name: `e1000` (when
+nothing is said), `e1000e`, `e1000-82545em`, or `rtl8139` and
+`virtio-net-pci`, for which DuffOS has no driver. The address of the
+adapter on the cable is always 52:54:00:12:34:56.
+
+What the lab is, to the machine:
+
+| Service | What it does | What a scenario can change |
+|---------|--------------|----------------------------|
+| DHCP server | gives 10.77.0.50 for two hours, with the mask, itself as the gateway, as the name server and as the time server; says in its notes which name the computer sent | `lab dhcp off` and `on`; `lab lease <seconds>` |
+| Name server | knows `gateway.lab`, `files.lab` and `time.lab` (all 10.77.0.1) and `silent.lab` (10.77.0.99, an address nobody has); every other name is answered with "no such name" | `lab name <name> <address>` |
+| Time server (SNTP) | says the time of the build machine | `lab time <date> <time>` for another time, which then runs on; `lab time off` and `on` |
+| Web server, port 80 | has no file until a scenario gives it one; answers 404 otherwise | `lab file <path> "<text>"`; `lab bytes <path> <count>` for a file whose bytes the runner can check on the disk later (`host-bytes`); `lab chunks <path> "<text>"` for an answer in pieces |
+| Echo, port 7 | sends back what it gets, over TCP (four connections at once) and over UDP | |
+| Echo requests | answered (`ping 10.77.0.1`) | |
+| A caller | `lab connect <port> "<text>"`: connects to a port of the machine, sends the text as a line and notes what came back, or that it was refused | |
+
+The same words after `option lab` are told to the lab before the machine
+starts. The lab keeps notes of what it sees (`DHCP: gave 10.77.0.50 to
+52:54:00:12:34:56 (2 h; computer name duffos)`, `echo: 10.77.0.50 is
+gone (it closed the connection)`), which the output of the runner shows
+and the steps `wait-lab`, `expect-lab` and `reject-lab` read; that is
+how a scenario knows that the other side of a connection was told when a
+program was ended. `cable out` and `cable in` pull the cable and put it
+back (QEMU's `set_link`).
 
 The scenarios were written against QEMU 11.1 for Windows and the firmware
 that comes with it. A few depend on that firmware: the `m7-memory-*` and
@@ -223,7 +278,10 @@ Windows (39 and 44 minutes) and the Linux job in 8. For the tag, both
 jobs fetched the commit of the programs that `scripts/apps-commit.txt`
 names. Version 0.5.0 was tagged on 10 December 2026 on commit `bb14bd3`,
 with the programs at `ff0021b`: the run for `main` passed in both jobs,
-with all 126 scenarios on Windows in 65 minutes and the Linux job in 7.
+with all 126 scenarios on Windows in 65 minutes and the Linux job in 7,
+and so did the run of the release workflow for the tag (51 minutes and
+8). What phase 6 adds, the network and its sixteen scenarios, has run on
+the development machine only: no run of the CI has had them yet.
 
 `.github/workflows/ci.yml` runs on every push and pull request:
 
@@ -273,8 +331,9 @@ Desktop
       on the button of the window in front puts it away, another one brings
       it back.
 - [ ] "Menu" opens Notepad, File Explorer and Command Prompt, each as
-      often as wanted, up to twelve windows; Settings and Task Manager
-      open once, and choosing them again brings their window to the front.
+      often as wanted, up to twelve windows; Settings, Task Manager and
+      Registry Editor open once, and choosing them again brings their
+      window to the front.
 - [ ] Two windows of one program share a button, which shows "2". A click
       on it, or the pointer resting on it, shows a small picture of each
       window; a click on a picture brings that window to the front, the
@@ -524,24 +583,24 @@ Programs
 
 Installing
 
-- [ ] In the File Explorer, `/samples/clock-1.0.0.duff` has the picture
+- [ ] In the File Explorer, `/samples/clock-2.0.0.duff` has the picture
       of a package. Opening it starts the Installer, which names Clock
-      1.0.0, `/Apps/Clock` and the room it takes, and says that packages
+      2.0.0, `/Apps/Clock` and the room it takes, and says that packages
       are not signed. It asks in its own window: nothing covers those
       facts. At the lower left is a box with a tick, "Put a shortcut on
       the desktop", at the lower right the buttons "Install" and
-      "Cancel". "Install" ends with "Clock 1.0.0 is installed" and "It
+      "Cancel". "Install" ends with "Clock 2.0.0 is installed" and "It
       is in the Menu and on the desktop now.", in the same window, with
       the button "Close".
 - [ ] Clock is in the Menu, between Command Prompt and Settings, and
       starts. H changes between 24 and 12 hours. Its icon is on the
       desktop, below the last one, with the face of a clock for a
       picture; a double click starts the program.
-- [ ] Opening `clock-1.1.0.duff` asks "Replace Clock 1.0.0 with version
-      1.1.0?", without a box. Afterwards Clock shows the
+- [ ] Opening `clock-2.1.0.duff` asks "Replace Clock 2.0.0 with version
+      2.1.0?", without a box. Afterwards Clock shows the
       seconds too, and still counts the hours the way it was left; the
       desktop has the one icon it had, which starts the newer version.
-- [ ] Settings, "Apps", lists Clock 1.1.0 and what its file holds (72
+- [ ] Settings, "Apps", lists Clock 2.1.0 and what its file holds (252
       KB). "Uninstall" asks, and says that the shortcut on the desktop
       goes too; then the list is empty, Clock is gone from the Menu and
       from the desktop, `/Apps` holds no
@@ -572,6 +631,58 @@ Task Manager
       closes that window and nothing else; a notice says that the system
       closed it and why, and the log has the `[ WARN ] Ended Command
       Prompt ...` line.
+
+Registry Editor
+
+- [ ] It is in the Menu below the Task Manager, with a blue picture of
+      three rows. On a new system the folders `system/desktop`,
+      `system/display`, `system/keyboard`, `system/network` and
+      `system/taskbar` show values in grey, marked "(default)".
+- [ ] A click on a folder shows its values; a click on a value puts it
+      below, a double click goes into its field. A switch flips with a
+      click, and "Save" stores it: Settings shows the change, and so does
+      `reg` at the Command Prompt.
+- [ ] A number with a letter in it is refused, in red, and nothing is
+      stored; "Cancel" puts the number back.
+- [ ] "New value" with `apps/try/count = 3` in the branch `apps` makes the
+      folder `apps/try`; "Delete" asks, and takes the value and its
+      folder away.
+- [ ] The field at the top finds a value by a word of its key or of its
+      text, in every folder; Escape there empties it.
+- [ ] `reg set system/desktop/colour = Sage` at the Command Prompt shows
+      in the window within a second, and the desktop takes the colour.
+- [ ] The window can be made as small as it allows: the lists and the
+      buttons stay readable.
+
+Clock
+
+- [ ] Four pages at the left, each with a drawn picture (no emoji):
+      Clock, Alarms, Timer, Stopwatch. A click, the arrow keys on the
+      list, or Ctrl+1 to Ctrl+4 change the page.
+- [ ] Clock: large digits and the date. The switches "24 hours",
+      "Seconds" (in 2.1.0) and "Dial" change what is shown and are there
+      again when Clock starts the next time; H changes the hours too.
+      Counted to 12, the date says "before noon" or "after noon".
+- [ ] Alarms: "New alarm" begins at the next minute. + and - change the
+      hour and the minute, the letters M T W T F S S the days, and 5, 10
+      or 15 min what "Snooze" waits. A second alarm with the same time
+      and name is refused, in red. A click on a row changes it, "Delete"
+      takes it away; the switch on the row turns it off. The line at the
+      bottom says when the next one rings. Six at most.
+- [ ] An alarm rings at its minute, also with Clock put away or behind
+      other windows: the window comes to the front with a panel that
+      blinks, "Snooze N min" and "Dismiss". An alarm without days is off
+      after it rang.
+- [ ] Timer: + and - for hours, minutes and seconds, or 1, 3, 5, 10, 15,
+      30 minutes at a click; "Start", "Pause", "Resume", "Reset", and
+      "+1 min" while it runs. The ring of dots empties; when the time is
+      over the window comes to the front, "Again" or "OK".
+- [ ] Stopwatch: the red hand goes round once a minute, the small one
+      once in 30 minutes; the digits count hundredths. "Lap" adds a row
+      with the lap and the total; with three or more, the fastest is
+      green and the slowest red. Stopped, "Lap" becomes "Reset".
+- [ ] The window can be made as small as it allows: nothing lies over
+      anything else.
 
 Shutdown
 
@@ -616,6 +727,76 @@ controller" in the README)
       `Powering off`.
 - [ ] The pointer follows the mouse. (This item has never been ticked:
       see section 7.)
+
+Network (a machine with an Intel network adapter on a network with a DHCP
+server: VMware's NAT, which `cargo xtask vmware` sets, or QEMU's own
+network, which `cargo xtask run` sets)
+
+- [ ] The boot log has `Found network adapter at ... (Intel 82574L Gigabit
+      Ethernet ..., MAC ...)`, `Started network adapter`, `Started network
+      (smoltcp 0.14.0; computer name duffos; address from DHCP)`, `Network
+      link is up`, `Got an address from DHCP (...)` and `Set the clock from
+      the network (...)`, in this order, before the desktop. None of them
+      is a `[ WARN ]` or a `[FAILED]`.
+- [ ] The sign beside the clock shows a cable that is in; with the pointer
+      on it, "Connected:" and the address the log named.
+- [ ] `ipconfig /all` shows the adapter, its MAC address, the address, the
+      mask, the gateway, the name server, the lease and where the time
+      comes from.
+- [ ] `ping` with the address of the gateway: four answers and their sum.
+- [ ] `nslookup example.com` gives addresses, and `ping example.com` names
+      one of them (whether it answers depends on the network).
+- [ ] `curl http://example.com/` prints a page; `curl https://example.com/`
+      says that DuffOS cannot do HTTPS yet.
+- [ ] The clock of the taskbar shows the time of the place.
+- [ ] In the settings of the virtual machine, untick "Connected" for the
+      network adapter: the log has `Network cable is out (gave up ...)`,
+      the sign changes, and `ping` says that the cable is not connected.
+      Ticked again: `Network cable is in`, and a line with the address.
+- [ ] Settings, page "Network": three groups, Connection, Address and
+      This computer, with what `ipconfig` showed. "Renew", beside the
+      lease, says which server gave which address. With the switch off,
+      the four values become fields in their places and "Renew" becomes
+      "Apply"; an address typed into the first field and Enter: the log
+      has `Set the address by hand`; the switch on again brings the
+      address of the server back. A name with a - at its end is refused
+      beside the heading "This computer".
+- [ ] `ipconfig /release`, then `ipconfig`: no address, and how to get
+      one; `ipconfig /renew`: the address again.
+- [ ] The Task Manager shows the network in its fourth box; the amounts
+      grow while `curl` fetches something.
+- [ ] Shut down: the log has `Stopped network (...)` and `Stopped network
+      adapter at ...` after the programs and before the input.
+- [ ] A machine without a network adapter (taken out in its settings):
+      the log has one line, `No network adapter found; the network is not
+      used`, no warning, and `ipconfig` says the same in a sentence.
+
+The network part was gone through on 10 December 2026 twice, by scripts
+and the keyboard, with a test build (`test-mirror,start-windows`):
+
+- in VMware Workstation 26 with the machine of `cargo xtask vmware`
+  (`e1000e` on NAT): the five lines of the boot log in their order,
+  with 192.168.36.130 from 192.168.36.254 (a lease of 30 minutes) and
+  the time from a server of `pool.ntp.org`; `ipconfig /all`; four
+  pings to the gateway, 192.168.36.2, which `arp` then lists; `nslookup
+  example.com` (two addresses); two pings to `example.com`; `curl` with
+  its page, on the screen and into `/tmp/page.html` (577 bytes), and
+  with `https`, which it refuses; `netstat`; `ipconfig /release`,
+  `ipconfig` and `ipconfig /renew`, with the sign of the taskbar
+  following; the shutdown with `Stopped network` and `Stopped network
+  adapter at 03:00.0`. Not done there, because `vmcli` has no mouse and
+  no switch for the cable: the sign and the page of Settings by the
+  mouse, the cable pulled, the Task Manager, an address by hand;
+- in QEMU, on its own network left open (`cargo xtask script` with the
+  options `cargo xtask run` gives, `build/scratch/open-network.txt`):
+  the address 10.0.2.15 with gateway 10.0.2.2 and name server 10.0.2.3,
+  the time from `pool.ntp.org`, `nslookup` and two pings with
+  `example.com`, two pings to 10.0.2.2, `curl` with the page, into a
+  file and with `https`.
+
+What the scenarios do on the network of the lab (the cable, the switch,
+the address by hand, the page of Settings, the Task Manager) was not
+repeated by hand.
 
 On VMware Workstation 26 the list was gone through with the disk image
 while DuffOS was written. For the release files, less was repeated, and
@@ -872,10 +1053,13 @@ it gets, and then go on without it.
 - A program built on another machine is not the same file, byte for
   byte, as the one built here: the names of its functions carry a sum
   over the place of the sources (see "The programs" in the README). So
-  the two numbers that come from the size of Clock and that three
-  scenarios wait for (103 KB, 71 KB) hold on the machines they were run
-  on, this one and the Windows machine of the CI, and are not promised
-  for a folder of any name.
+  the numbers that come from the size of Clock and that four scenarios
+  wait for (285 KB to install Clock 2.0.0, 252 KB for Clock 2.1.0 and 252
+  KB for Clock 2.0.0 once installed) hold on the machine they were run
+  on, and are not promised for a folder of any name. With the programs
+  of 0.5 they were 103, 71 and 71, here and on the Windows machine of
+  the CI; the SDK of 0.6 made each program a little larger, and Clock
+  2.x, with its four pages, is more than three times the size of 1.x.
 - An installation cut off at another moment than while files are copied.
   The moments between the two renames and before the journal is removed
   cannot be hit from outside; they are covered by the host tests of
@@ -884,5 +1068,39 @@ it gets, and then go on without it.
 - A package of more than a few megabytes, and a volume that fills up
   while a package is installed by something else writing at the same
   time.
+- The network on anything but the adapters of the virtual machines. The
+  driver has met QEMU's `e1000`, `e1000-82545em` and `e1000e` and, by
+  hand, VMware's `e1000e`; no adapter made of metal, and none of the
+  Intel adapters on the boards of current PCs, which it does not try.
+- The network of the scenarios is the build tool's own (the lab), and it
+  is as patient as a program on the same computer: no frame is lost on
+  the way, none comes twice or out of order, and the other end never
+  takes longer than a few milliseconds. What `smoltcp` does about all of
+  that is its own tested business; that DuffOS drives it rightly through
+  a loss has not been shown.
+- The internet. No scenario uses it. Two starts by hand went through to
+  it, one in QEMU and one in VMware (see the checklist above for what
+  was looked at); nothing fetches a file of more than 2.5 MB, nothing runs
+  for hours, and no lease was renewed after the hours a real server
+  gives (the scenario uses twenty seconds). The clock asks its server
+  again after six hours, which nobody waited for.
+- A DHCP server that refuses a renewal, two name servers of which the
+  first is silent, a time server that sends the client away or whose
+  clock is not set: the answers are read by the host tests; none of it
+  happened to a running system.
+- More than one program on the network at a time, beyond `netstat` in
+  one prompt while `knock` holds a connection in another; the limit of
+  twenty-four sockets for all programs together (the limit of eight for
+  one program is shown by `knock sockets`).
+- The switches, fields and buttons of the page "Network" with the
+  mouse: `p6-net-settings` clicks the page in the list and goes on with
+  the keyboard. The click on the sign of the taskbar is in two
+  scenarios.
+- The new scenarios in the CI. They have run on the development machine
+  only (Windows, QEMU 11.1). The Windows job of the CI runs every file
+  in `tests/scenarios`, so it will run them, with QEMU handing frames to
+  the runner over a connection of the machine to itself; the Linux job
+  starts the QEMU package with QEMU's own network for the first time.
+  No workflow was changed.
 - Real hardware. DuffOS has only run in QEMU and in VMware Workstation.
   Section 6 is the list for the first try.

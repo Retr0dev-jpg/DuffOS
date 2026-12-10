@@ -199,6 +199,8 @@ fn changed(branch: &str, what: &str) -> Result<(), FsError> {
         settings::refresh();
         // The programs of the Menu are named in the same branch.
         apps::registry_changed();
+        // So are the settings of the network.
+        crate::net::settings_changed();
     }
     stored
 }

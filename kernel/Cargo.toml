@@ -17,6 +17,28 @@ duffos-registry = { path = "../crates/registry" }
 duffos-pack = { path = "../crates/pack" }
 # The icons of a new desktop, for a volume that has none yet.
 duffos-desk = { path = "../crates/desk" }
+# Addresses, the state of the network, dates, SNTP.
+duffos-net = { path = "../crates/net" }
+# The TCP/IP stack. Pinned to one version: the kernel reads frames with it,
+# and a change in it is a change to look at. No default features (they
+# bring `std`); the list is what DuffOS uses and nothing with floating point.
+smoltcp = { version = "=0.14.0", default-features = false, features = [
+    "alloc",
+    "medium-ethernet",
+    "proto-ipv4",
+    "proto-dhcpv4",
+    "proto-dns",
+    "socket-icmp",
+    "socket-udp",
+    "socket-tcp",
+    "socket-dhcpv4",
+    "socket-dns",
+    # Answers echo requests, so that the computer can be pinged.
+    "auto-icmp-echo-reply",
+    # Up to four addresses for a name, and two name servers to ask.
+    "dns-max-result-count-4",
+    "dns-max-server-count-2",
+] }
 
 [features]
 # Test builds only: adds the call behind the `crash` command of the Command

@@ -1,0 +1,166 @@
+# Phase 6: the page "Network" of Settings, on a machine in the lab, with
+# the keyboard. The page shows what "ipconfig" says. "Renew" asks the DHCP
+# server anew. With the switch off the four fields of an address by hand
+# open, filled with what the computer has: an address that is none is
+# refused with a sentence, a good one is in use at once (the log, the lab,
+# "ipconfig" and a ping say so), and the switch on again brings the
+# address of the DHCP server back. A new name of the computer reaches the
+# DHCP server. The switch for the time turns the time from the network
+# off and on. The lab knows the name of the time server that is asked
+# when no DHCP server names one, so nothing warns.
+#
+# The page has three groups (Connection, Address, This computer), and Tab
+# goes from the top down: the switch of the address, then "Renew" beside
+# the lease (or the four fields and "Apply"), the name, "Set", the switch
+# of the time.
+option features test-mirror,start-windows
+option network lab
+option lab name pool.ntp.org 10.77.0.1
+wait-serial "[  OK  ] Got an address from DHCP (10.77.0.50/24 from 10.77.0.1, lease 2 h; gateway 10.77.0.1; DNS 10.77.0.1)" 120
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+wait-log "Started desktop (" 20
+
+mouse-to 45 779
+mouse-click
+wait-serial "desktop| menu at 8 498: Notepad | File Explorer | Command Prompt | Settings | Task Manager | Registry Editor | Restart | Shut down" 10
+mouse-to 90 610
+mouse-click
+wait-serial "Started settings (window 3)" 20
+wait-serial "settings| Display: " 20
+mouse-to 157 242
+mouse-click
+wait-serial "settings| Network: connected; adapter Intel 82540EM Gigabit Ethernet (PCI 00:02.0); address 10.77.0.50, mask 255.255.255.0; gateway 10.77.0.1, DNS 10.77.0.1; set from a DHCP server; name duffos; time from the network yes, keyboard on Pages" 20
+sleep 500
+shot p6-net-settings
+
+# Renew.
+key tab
+wait-serial "keyboard on Network(Automatic)" 10
+key tab
+wait-serial "keyboard on Network(Renew)" 10
+key ret
+wait-serial "[  OK  ] Renewed the DHCP lease (10.77.0.50 from 10.77.0.1, 2 h more)" 30
+wait-serial "said: The DHCP server 10.77.0.1 gave 10.77.0.50., keyboard on Network(Renew)" 20
+sleep 300
+shot p6-net-settings-renewed
+
+# By hand: the fields open with what the computer has.
+key shift-tab
+wait-serial "keyboard on Network(Automatic)" 10
+key ret
+wait-serial "set from a DHCP server, fields open; name duffos; time from the network yes; said: Type the address and choose Apply., keyboard on Network(Automatic)" 10
+key tab
+wait-serial "keyboard on Network(Address) holding \"10.77.0.50\"" 10
+# No address at all.
+type "10.77.0.300"
+wait-serial "holding \"10.77.0.300\"" 10
+key ret
+wait-serial "wrong: The address is not one: four numbers with points between, such as 192.168.1.50., keyboard on Network(Address) holding \"10.77.0.300\"" 10
+sleep 300
+shot p6-net-settings-refused
+# The address of all machines of the network.
+key shift-tab
+wait-serial "keyboard on Network(Automatic)" 10
+key tab
+wait-serial "keyboard on Network(Address) holding \"10.77.0.300\"" 10
+type "10.77.0.255"
+wait-serial "holding \"10.77.0.255\"" 10
+key ret
+wait-serial "wrong: With this mask the address stands for the whole network, not for one computer., keyboard on Network(Address) holding \"10.77.0.255\"" 10
+reject-serial "Set the address by hand"
+# A good one.
+key shift-tab
+wait-serial "keyboard on Network(Automatic)" 10
+key tab
+wait-serial "keyboard on Network(Address) holding \"10.77.0.255\"" 10
+type "10.77.0.60"
+wait-serial "holding \"10.77.0.60\"" 10
+key ret
+wait-serial "[  OK  ] Set the address by hand (10.77.0.60/24, mask 255.255.255.0; gateway 10.77.0.1; DNS 10.77.0.1)" 20
+wait-log "address 10.77.0.60, mask 255.255.255.0; gateway 10.77.0.1, DNS 10.77.0.1; set by hand 10.77.0.60/24 gateway 10.77.0.1 DNS 10.77.0.1; name duffos; time from the network yes; said: The address is set by hand: 10.77.0.60., keyboard on Network(Address) holding \"10.77.0.60\"" 20
+# The time server is asked by its name now, from the new address.
+wait-lab "DNS: 10.77.0.60 asked for pool.ntp.org: 10.77.0.1" 20
+wait-lab "time: told 10.77.0.60 that it is " 20
+sleep 400
+shot p6-net-settings-by-hand
+# The same address again changes nothing.
+key ret
+wait-serial "said: This address is in use already., keyboard on Network(Address)" 10
+
+# The Command Prompt says the same, and the gateway answers.
+key alt-tab
+wait-serial "desktop| focus 2" 10
+line "ipconfig /all"
+wait-serial "shell| Address           10.77.0.60" 20
+wait-serial "shell| Gateway           10.77.0.1" 10
+wait-serial "shell| Address from      the settings (set by hand)" 10
+wait-serial "shell? /> " 10
+line "ping -n 1 files.lab"
+wait-serial "shell| Sent 1, answered 1, lost 0 (0%)." 20
+wait-serial "shell? /> " 10
+line "reg system/network"
+wait-serial "shell| system/network/address = 10.77.0.60" 20
+wait-serial "shell? /> " 10
+key alt-tab
+wait-serial "desktop| focus 3" 10
+
+# The switch on again: a DHCP server is asked.
+key shift-tab
+wait-serial "keyboard on Network(Automatic)" 10
+key ret
+wait-serial "[ INFO ] The address 10.77.0.60 that was set by hand is no longer used; a DHCP server is asked" 20
+wait-serial "[  OK  ] Got an address from DHCP (10.77.0.50/24 from 10.77.0.1, lease 2 h; gateway 10.77.0.1; DNS 10.77.0.1)" 30
+wait-log "address 10.77.0.50, mask 255.255.255.0; gateway 10.77.0.1, DNS 10.77.0.1; set from a DHCP server; name duffos; time from the network yes; said: A DHCP server is asked for the address., keyboard on Network(Automatic)" 20
+
+# The name of the computer.
+key tab
+wait-serial "keyboard on Network(Renew)" 10
+key tab
+wait-serial "keyboard on Network(Name) holding \"duffos\"" 10
+type "-pc"
+wait-serial "holding \"-pc\"" 10
+key ret
+wait-serial "wrong: Letters, digits and - between them., keyboard on Network(Name) holding \"-pc\"" 10
+sleep 300
+shot p6-net-settings-name-refused
+key shift-tab
+wait-serial "keyboard on Network(Renew)" 10
+key tab
+wait-serial "keyboard on Network(Name) holding \"-pc\"" 10
+type "lab-pc"
+wait-serial "holding \"lab-pc\"" 10
+key ret
+wait-serial "[ INFO ] The name of the computer is now lab-pc; the DHCP server is told" 20
+wait-lab "DHCP: gave 10.77.0.50 to 52:54:00:12:34:56 (2 h; computer name lab-pc)" 20
+wait-log "name lab-pc; time from the network yes; said: The computer is called lab-pc now., keyboard on Network(Name) holding \"lab-pc\"" 20
+
+# The time from the network, off and on.
+key tab
+wait-serial "keyboard on Network(SetName)" 10
+key tab
+wait-serial "keyboard on Network(Time)" 10
+key ret
+wait-serial "[ INFO ] The time from the network is switched off; the clock of the computer is used again" 20
+# The page says so too, before or after the line of the log.
+wait-log "time from the network no, keyboard on Network(Time)" 20
+sleep 300
+shot p6-net-settings-time-off
+key ret
+wait-serial "[  OK  ] Set the clock from the network (10.77.0.1: " 20
+wait-log "name lab-pc; time from the network yes, keyboard on Network(Time)" 20
+
+# What was set is in the registry.
+key alt-tab
+wait-serial "desktop| focus 2" 10
+line "reg system/network"
+wait-serial "shell| system/network/computer name = lab-pc" 20
+wait-serial "shell? /> " 10
+line "ipconfig"
+wait-serial "shell| Computer name     lab-pc" 20
+wait-serial "shell| Address           10.77.0.50" 10
+wait-serial "shell? /> " 10
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"
+quit

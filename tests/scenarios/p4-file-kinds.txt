@@ -10,7 +10,7 @@ wait-log "Started desktop (" 20
 
 # The system knows Peek once the registry names its file.
 line "reg set system/programs/peek = /samples/peek.app"
-wait-log "[  OK  ] Changed the programs of the Menu (Notepad, File Explorer, Command Prompt, Settings, Task Manager, Peek)" 10
+wait-log "[  OK  ] Changed the programs of the Menu (Notepad, File Explorer, Command Prompt, Settings, Task Manager, Registry Editor, Peek)" 10
 wait-serial "shell? /> " 10
 line "echo some words > /Home/notes.txt"
 wait-serial "shell? /> " 10

@@ -7,7 +7,7 @@ option features test-mirror,crash-test,start-windows
 wait-serial "shell? /> " 120
 wait-log "explorer| /Home: 3 items" 20
 wait-log "Started desktop (" 20
-expect-serial "Started program manager (Notepad, File Explorer, Command Prompt, Settings, Task Manager; up to 12 windows)"
+expect-serial "Started program manager (Notepad, File Explorer, Command Prompt, Settings, Task Manager, Registry Editor; up to 12 windows)"
 
 # Ctrl+Shift+Esc opens it.
 key ctrl-shift-esc

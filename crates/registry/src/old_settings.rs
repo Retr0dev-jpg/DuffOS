@@ -41,7 +41,10 @@ pub fn read(text: &str) -> TakenOver {
             Line::Blank | Line::Remark => {}
             Line::Nothing => taken.ignored += 1,
             Line::Value { key: name, value } => {
-                let key = KEYS.iter().find(|(old, _)| old.eq_ignore_ascii_case(name)).map(|(_, key)| *key);
+                let key = KEYS
+                    .iter()
+                    .find(|(old, _)| old.eq_ignore_ascii_case(name))
+                    .map(|(_, key)| *key);
                 match (key, Value::parse(value)) {
                     (Some(key), Ok(value)) => taken.values.push((key, value)),
                     _ => taken.ignored += 1,

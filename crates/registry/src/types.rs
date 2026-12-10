@@ -127,17 +127,37 @@ fn known(ending: &str) -> Kind {
     let (name, icon, content, program) = if ending == PROGRAM {
         (String::from("Program"), "program", Content::Program, None)
     } else if ending == PACKAGE {
-        (String::from("Package"), "package", Content::Package, Some(PACKAGE_PROGRAM))
+        (
+            String::from("Package"),
+            "package",
+            Content::Package,
+            Some(PACKAGE_PROGRAM),
+        )
     } else if ending == SHORTCUT {
-        (String::from("Shortcut"), "shortcut", Content::Shortcut, None)
+        (
+            String::from("Shortcut"),
+            "shortcut",
+            Content::Shortcut,
+            None,
+        )
     } else if TEXT.contains(&ending) {
-        (String::from("Text file"), "text-file", Content::Text, Some(TEXT_PROGRAM))
+        (
+            String::from("Text file"),
+            "text-file",
+            Content::Text,
+            Some(TEXT_PROGRAM),
+        )
     } else if PICTURES.contains(&ending) {
         (String::from("Picture"), "pictures", Content::Any, None)
     } else if ending.is_empty() {
         (String::from("File"), "file", Content::Any, None)
     } else {
-        (format!("{} file", ending.to_ascii_uppercase()), "file", Content::Any, None)
+        (
+            format!("{} file", ending.to_ascii_uppercase()),
+            "file",
+            Content::Any,
+            None,
+        )
     };
     Kind {
         name,
@@ -182,7 +202,10 @@ pub fn of(ending: &str, mut lookup: impl FnMut(&str) -> Option<Value>) -> Kind {
         // Each once, and not the one that opens the files anyway.
         for other in others {
             let other = other.trim().to_ascii_lowercase();
-            if !other.is_empty() && Some(&other) != kind.program.as_ref() && !kind.others.contains(&other) {
+            if !other.is_empty()
+                && Some(&other) != kind.program.as_ref()
+                && !kind.others.contains(&other)
+            {
                 kind.others.push(other);
             }
         }
@@ -197,7 +220,9 @@ pub fn claims(opens: &str, ending: &str) -> bool {
     opens
         .split([',', ' '])
         .map(|claimed| claimed.trim().trim_start_matches('.'))
-        .any(|claimed| claimed == "*" || (!claimed.is_empty() && claimed.eq_ignore_ascii_case(ending)))
+        .any(|claimed| {
+            claimed == "*" || (!claimed.is_empty() && claimed.eq_ignore_ascii_case(ending))
+        })
 }
 
 #[cfg(test)]
@@ -209,7 +234,10 @@ mod tests {
     use super::*;
 
     fn stored(values: &[(&str, Value)]) -> BTreeMap<String, Value> {
-        values.iter().map(|(key, value)| (key.to_string(), value.clone())).collect()
+        values
+            .iter()
+            .map(|(key, value)| (key.to_string(), value.clone()))
+            .collect()
     }
 
     #[test]
@@ -247,23 +275,51 @@ mod tests {
         assert_eq!(of("html", nothing), text);
 
         let program = of(PROGRAM, nothing);
-        assert_eq!((program.name.as_str(), program.content, &program.program), ("Program", Content::Program, &None));
+        assert_eq!(
+            (program.name.as_str(), program.content, &program.program),
+            ("Program", Content::Program, &None)
+        );
         let package = of(PACKAGE, nothing);
         assert_eq!(
-            (package.name.as_str(), package.content, package.program.as_deref()),
+            (
+                package.name.as_str(),
+                package.content,
+                package.program.as_deref()
+            ),
             ("Package", Content::Package, Some("installer"))
         );
         let shortcut = of(SHORTCUT, nothing);
         assert_eq!(
-            (shortcut.name.as_str(), shortcut.icon.as_str(), shortcut.content, &shortcut.program),
+            (
+                shortcut.name.as_str(),
+                shortcut.icon.as_str(),
+                shortcut.content,
+                &shortcut.program
+            ),
             ("Shortcut", "shortcut", Content::Shortcut, &None)
         );
         assert_eq!(ending("Command Prompt.LINK"), SHORTCUT);
         let picture = of("png", nothing);
-        assert_eq!((picture.name.as_str(), picture.icon.as_str(), picture.content, &picture.program), ("Picture", "pictures", Content::Any, &None));
+        assert_eq!(
+            (
+                picture.name.as_str(),
+                picture.icon.as_str(),
+                picture.content,
+                &picture.program
+            ),
+            ("Picture", "pictures", Content::Any, &None)
+        );
 
         let unknown = of("xyz", nothing);
-        assert_eq!((unknown.name.as_str(), unknown.icon.as_str(), unknown.content, &unknown.program), ("XYZ file", "file", Content::Any, &None));
+        assert_eq!(
+            (
+                unknown.name.as_str(),
+                unknown.icon.as_str(),
+                unknown.content,
+                &unknown.program
+            ),
+            ("XYZ file", "file", Content::Any, &None)
+        );
         let bare = of("", nothing);
         assert_eq!((bare.name.as_str(), &bare.program), ("File", &None));
     }
@@ -272,7 +328,16 @@ mod tests {
     fn the_registry_changes_and_adds() {
         let values = stored(&[
             ("types/txt/program", Value::from("Peek")),
-            ("types/txt/programs", Value::List(vec!["notepad".into(), " Peek ".into(), "hex".into(), "hex".into(), "".into()])),
+            (
+                "types/txt/programs",
+                Value::List(vec![
+                    "notepad".into(),
+                    " Peek ".into(),
+                    "hex".into(),
+                    "hex".into(),
+                    "".into(),
+                ]),
+            ),
             ("types/dat/kind", Value::from("Measurements")),
             ("types/dat/icon", Value::from("text-file")),
             ("types/dat/program", Value::from("notepad")),
@@ -348,7 +413,10 @@ mod tests {
 
     #[test]
     fn an_ending_that_cannot_be_in_a_key_has_no_keys() {
-        assert_eq!(key_of("txt", "program").as_deref(), Some("types/txt/program"));
+        assert_eq!(
+            key_of("txt", "program").as_deref(),
+            Some("types/txt/program")
+        );
         assert_eq!(key_of("c++", "program"), None);
         assert_eq!(key_of("", "program"), None);
         // Nothing is looked up for it, and nothing goes wrong.

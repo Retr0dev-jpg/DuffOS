@@ -17,6 +17,8 @@ duffos-fs = { path = "../crates/fs", optional = true }
 duffos-text = { path = "../crates/text", optional = true }
 # For the allocator: the one the kernel's heap uses, tested there.
 duffos-kcore = { path = "../crates/kcore" }
+# Addresses, the state of the network and the words for it.
+duffos-net = { path = "../crates/net" }
 # What a value of the registry is and how it is written as text, the
 # programs the system knows and the kinds of files.
 duffos-registry = { path = "../crates/registry" }

@@ -7,6 +7,8 @@ publish.workspace = true
 [dependencies]
 duffos-fs = { path = "../fs" }
 duffos-kcore = { path = "../kcore" }
+# Addresses, the state of the network in words, and what HTTP needs.
+duffos-net = { path = "../net" }
 
 [dev-dependencies]
 # Only formats the FAT32 volume the command tests run on.

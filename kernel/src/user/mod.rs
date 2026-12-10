@@ -32,12 +32,14 @@
 #[cfg(feature = "crash-test")]
 mod crash_test;
 pub mod loader;
+mod net;
 mod rescue;
 mod tasks;
 mod selftest;
 pub mod syscall;
 
 use alloc::collections::VecDeque;
+use alloc::format;
 use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
@@ -905,6 +907,16 @@ fn finish(process: Arc<Process>, ended: Ended) -> ! {
         }
     }
     drop(children);
+    // What it had open on the network is closed, however it ended.
+    let sockets = net::closed(&process);
+    if sockets > 0 {
+        log_info!(
+            "Closed {} that {} (program {}) had open on the network",
+            if sockets == 1 { String::from("the socket") } else { format!("the {sockets} sockets") },
+            process.name,
+            process.id
+        );
+    }
     *process.ended.lock() = Some(ended);
     let own = BY_TASK.lock()[task::current().index()].take();
     drop(own);

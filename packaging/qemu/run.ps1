@@ -46,7 +46,8 @@ try {
         -drive "if=pflash,format=raw,unit=1,file=ovmf-vars.fd" `
         -drive "id=disk0,if=none,format=raw,file=duffos.img" `
         -device "ide-hd,drive=disk0,bus=ide.0" `
-        -net none -serial "file:serial.log" @args
+        -netdev "user,id=net0" -device "e1000e,netdev=net0,romfile=" `
+        -serial "file:serial.log" @args
 } finally {
     Pop-Location
 }
