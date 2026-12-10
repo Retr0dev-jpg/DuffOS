@@ -2514,6 +2514,11 @@ Run on 8 December 2026, on this machine only.
 
 ## Missing / open (phase 5)
 
+Written before the phase was committed. It was committed, pushed and
+tagged on 10 December 2026, and the CI has built and run all of it
+since, on Linux too: see "The release of 0.5.0" at the end. The points
+below that say otherwise stand as they were written.
+
 * **Nothing of phase 5 is committed, and none of it has run in the CI.**
   It is in the working trees of the two folders, built and run on one
   Windows 11 machine. Linux has never built the two new programs or the
@@ -2580,10 +2585,9 @@ final checks above; the run that stood for them is the full run of
 milestone 5, with the version at 0.5.0 in both folders (122 passed, 0
 failed, on 8 December 2026). Since milestone 6 the run that stands for
 the phase is the one of 9 December, which is told below.
-Nothing of the phase is committed, pushed or tagged, in either folder,
-and no workflow was changed. What is left is under "Missing / open
-(phase 5)", and the next step is the user's: to read it, and to say
-whether and how it is committed.
+The phase was committed, pushed and tagged on 10 December 2026, at the
+user's word; "The release of 0.5.0" at the end tells how. No workflow
+was changed. What is left is under "Missing / open (phase 5)".
 
 **Milestone 6 was added on 9 December 2026, and built and checked the
 same day.** The user asked for files that are dragged from one window to
@@ -2968,6 +2972,10 @@ Run on 9 December 2026, on this machine only.
 
 ## Milestone 6: never run, and open
 
+(Written before the commit of 10 December 2026: since then the CI has
+built milestone 6 on Linux and run its scenarios. See "The release of
+0.5.0" at the end.)
+
 * **Nothing of milestone 6 is committed**, as nothing of the phase is,
   and none of it has run in the CI or been built on Linux. It is in the
   working trees of the two folders, on top of milestones 1 to 5.
@@ -3033,7 +3041,8 @@ The user asks for them one by one, from 9 December 2026 on, and for each
 he said that no test is run: a picture, and no more. So nothing below
 has been through `cargo test`, Clippy or a scenario, and every run that
 is told above is from before these changes. One run of everything is
-owed when he says they are done.
+owed when he says they are done. (That run was the CI's, on 10 December
+2026: "The release of 0.5.0" at the end.)
 
 * **`help` at the Command Prompt lists the commands and nothing more.**
   The eight lines under the list (how a program is started, `>` and
@@ -3507,3 +3516,45 @@ owed when he says they are done.
     * The window started without a package still asks for one in the
       panel of the file picker, over a window that has no buttons yet.
     * The picture of the README, `docs/installer.png`, shows the panel.
+
+## The release of 0.5.0 (10 December 2026)
+
+The user, after the last of the small changes: "commit, push and tag.
+Sia per l'OS che per le app". Asked which tag the programs get, since
+their repository carries no tags of the system, he chose `peek-0.5.0`,
+the release of the one program that is distributed as a package and
+whose version had changed.
+
+* **Before the commit, here**: the lints exactly as the CI runs them
+  (seven runs of Clippy, over the system, the kernel with and without
+  its test features, the SDK for the programs' target with and without
+  windows, the programs and their tool) and the tests of the build
+  machine in both folders, 543 and 8, all passed. They had not run since
+  the small changes began. No run of all scenarios was made here: the
+  Windows job of the CI is that run.
+* **The commits**: the programs first, `ff0021b` ("The programs of
+  DuffOS 0.5.0"), then the system, `bb14bd3` ("A desktop to arrange:
+  icons that are files, a Recycle Bin, shortcuts, dragging"), whose
+  `scripts/apps-commit.txt` names `ff0021b`. Both hold everything from
+  milestone 1 of the phase to the Installer's window; both were pushed
+  to `main`. No workflow was changed.
+* **The CI for `main`** (run 48441424122) passed in both jobs: the Linux
+  job in 7 minutes (the build, the lints, the tests, its scenarios,
+  `fsck.vfat` and `scripts/check-images.sh` on the images, the release
+  files and a start of each), the Windows job in 65 minutes, with all
+  126 scenarios. So every scenario has run after the small changes, in
+  the CI and not on this machine, and Linux has built the programs
+  Desktop and Message and the library `files` for the first time.
+* **The tag `v0.5.0`** was set on `bb14bd3` and pushed the same night.
+  The release workflow (run 48450690422) checks that the tag names the
+  version, runs the whole CI once more for the tag, with the programs at
+  the commit the file names, and publishes the ISO, the two archives and
+  their checksums. It had begun when this was written; the page of the
+  releases says how it ended.
+* **The programs**: their release workflow is moved on to build against
+  `v0.5.0`, and `peek-0.5.0` is tagged there after this note. Tried
+  before the tag, by a start by hand against the system's `main` (run
+  48441496227 there): the package was built, and nothing published.
+* **Not done**: the pictures of the README that the small changes made
+  old (`docs/installer.png` shows the panel, the ones of dragging the
+  frames); nothing since milestone 5 has run in VMware.

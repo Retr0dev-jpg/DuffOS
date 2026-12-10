@@ -221,7 +221,9 @@ from commit `5083df4`: the run for `main` and the run of the release
 workflow for the tag each passed in both jobs, with all 104 scenarios on
 Windows (39 and 44 minutes) and the Linux job in 8. For the tag, both
 jobs fetched the commit of the programs that `scripts/apps-commit.txt`
-names.
+names. Version 0.5.0 was tagged on 10 December 2026 on commit `bb14bd3`,
+with the programs at `ff0021b`: the run for `main` passed in both jobs,
+with all 126 scenarios on Windows in 65 minutes and the Linux job in 7.
 
 `.github/workflows/ci.yml` runs on every push and pull request:
 
