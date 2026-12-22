@@ -15,7 +15,8 @@
 //! The answer is only good for as long as the task that asks stays on the
 //! processor. A task that can be interrupted can be moved, and goes on
 //! elsewhere with the number of the one it has left. So whoever asks has
-//! interrupts masked, and builds for tests make sure of it.
+//! interrupts masked. Builds for tests make sure of it wherever somebody wants
+//! the record of the processor ([`this`]).
 //!
 //! DuffOS runs on one processor so far, which has the number 0. Before it has
 //! loaded its tables the task register holds what the firmware put there. That

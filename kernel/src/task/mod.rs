@@ -575,10 +575,12 @@ pub fn snapshot() -> ([Option<TaskInfo>; MAX_TASKS], u64) {
         let Some(task) = task.as_deref() else {
             continue;
         };
-        // The task on a CPU has run since the last switch there as well.
+        // The task on a CPU has run since the last switch there as well. That
+        // one was timed by the counter of its own processor, which may be a
+        // little ahead of the one here: then it has not run yet.
         let running = percpu::running()
             .find(|cpu| cpu.current.load(Ordering::Relaxed) == slot)
-            .map_or(0, |cpu| now.wrapping_sub(cpu.switched_at.load(Ordering::Relaxed)));
+            .map_or(0, |cpu| now.saturating_sub(cpu.switched_at.load(Ordering::Relaxed)));
         tasks[slot] = Some(TaskInfo {
             id: TaskId(slot),
             name: task.name,

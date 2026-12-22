@@ -192,7 +192,6 @@ impl<T> SpinLock<T> {
 #[inline(never)]
 #[track_caller]
 fn wait_for_spin_lock(name: &'static str, holder: &AtomicU32, me: u32, watch: &Watch) {
-    let patience = Deadline::after_ms(PATIENCE_MS);
     if holder.load(Ordering::Relaxed) != me {
         // Before the wait: after it nobody would be left to say it.
         watch.spin_lock_wanted(name, percpu::this());
@@ -201,7 +200,17 @@ fn wait_for_spin_lock(name: &'static str, holder: &AtomicU32, me: u32, watch: &W
         if other == me {
             panic!("deadlock: lock '{name}' acquired while already held");
         }
-        while holder.load(Ordering::Relaxed) != FREE {
+        // The patience is with this holder. When another one was faster in
+        // taking the lock, it begins anew: where many want it, somebody may
+        // stand in line for long without anything being wrong.
+        let patience = Deadline::after_ms(PATIENCE_MS);
+        loop {
+            // The one who holds the lock may want something of this processor.
+            tlb::serve();
+            cpu::pause();
+            if holder.load(Ordering::Relaxed) != other {
+                break;
+            }
             if patience.expired() {
                 panic!(
                     "deadlock: lock '{name}' has been held by processor {} for {} seconds",
@@ -209,9 +218,6 @@ fn wait_for_spin_lock(name: &'static str, holder: &AtomicU32, me: u32, watch: &W
                     PATIENCE_MS / 1000
                 );
             }
-            // The one who holds the lock may want something of this processor.
-            tlb::serve();
-            cpu::pause();
         }
     }
 }
