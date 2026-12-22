@@ -1,5 +1,5 @@
 //! The programs of earlier releases (`tests/frozen` of the repository) are
-//! ones this system starts. The scenario `p7-old-programs` runs them; here
+//! ones this system starts. The scenario `k-old-programs` runs them; here
 //! they are only read, which takes no machine.
 
 use std::fs;

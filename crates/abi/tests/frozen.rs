@@ -16,7 +16,7 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use duffos_abi::contract::{CALLS, FAILURES, LIMITS, NUMBERS, Number, RECORDS};
+use duffos_abi::contract::{CALLS, FAILURES, LIMITS, NO_CALLS, NUMBERS, Number, RECORDS};
 use duffos_abi::{ABI_OLDEST, ABI_VERSION, Error, note};
 
 /// What stands at the top of a file for people who open it.
@@ -28,6 +28,7 @@ const HEADING: &str = "\
 #
 #   note <name>                               the name of the note of a program
 #   call <number> <name>
+#   no-call <number>                          is answered with BadCall
 #   error <code> <name>
 #   number <value> <name>
 #   limit <value> <name>                      may be raised, never lowered
@@ -43,6 +44,7 @@ fn contract_of(version: u32) -> Vec<String> {
 
     let mut lines = vec![format!("note {}", note::NAME.escape_ascii())];
     lines.extend(CALLS.iter().filter(|call| call.since <= version).map(|call| format!("call {} {}", call.number, call.name)));
+    lines.extend(NO_CALLS.iter().map(|number| format!("no-call {number}")));
     lines.extend(
         FAILURES.iter().filter(|error| error.since <= version).map(|error| format!("error {} {}", error.code, error.name)),
     );
@@ -141,6 +143,7 @@ fn whatever_changes_is_noticed() {
     for (was, is) in [
         ("note DuffOS\\x00", "note Duff\\x00"),
         ("call 19 FS_READ", "call 19 FS_WRITE"),
+        ("no-call 47", "no-call 46"),
         ("error 8 TimedOut", "error 9 TimedOut"),
         ("number 0x2 window::CURSOR", "number 0x3 window::CURSOR"),
         ("record 48 StartInfo", "record 56 StartInfo"),
@@ -179,7 +182,7 @@ fn no_number_has_two_meanings_and_no_name_two_numbers() {
             assert!(seen.insert(value), "two {what}: {words}");
         }
     }
-    all_differ("calls with one number", CALLS.iter().map(|call| call.number));
+    all_differ("calls with one number", CALLS.iter().map(|call| call.number).chain(NO_CALLS.iter().copied()));
     all_differ("calls with one name", CALLS.iter().map(|call| call.name));
     all_differ("errors with one code", FAILURES.iter().map(|error| error.code));
     all_differ("errors with one name", FAILURES.iter().map(|error| error.name));
@@ -251,18 +254,34 @@ fn defined_in(source: &str, module: Option<&str>) -> (Vec<String>, Vec<String>) 
     (constants, records)
 }
 
-#[test]
-fn everything_the_contract_defines_is_in_its_tables() {
-    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    let (mut constants, mut records) = (Vec::new(), Vec::new());
+/// Every source file at and below a folder: its path and what is in it.
+fn sources(folder: &Path) -> Vec<(PathBuf, String)> {
+    let mut found = Vec::new();
     for entry in fs::read_dir(folder).unwrap() {
         let path = entry.unwrap().path();
-        let module = path.file_stem().unwrap().to_str().unwrap().to_string();
-        if module == "contract" {
-            continue;
+        if path.is_dir() {
+            found.extend(sources(&path));
+        } else if path.extension().is_some_and(|ending| ending == "rs") {
+            let source = fs::read_to_string(&path).unwrap();
+            found.push((path, source));
         }
-        let source = fs::read_to_string(&path).unwrap();
-        let found = defined_in(&source, (module != "lib").then_some(module.as_str()));
+    }
+    found
+}
+
+/// The source files of the contract, without the one with its tables.
+fn sources_of_the_contract() -> Vec<(PathBuf, String)> {
+    let mut sources = sources(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src"));
+    sources.retain(|(path, _)| !path.ends_with("contract.rs"));
+    sources
+}
+
+#[test]
+fn everything_the_contract_defines_is_in_its_tables() {
+    let (mut constants, mut records) = (Vec::new(), Vec::new());
+    for (path, source) in sources_of_the_contract() {
+        let module = path.file_stem().unwrap().to_str().unwrap();
+        let found = defined_in(&source, (module != "lib").then_some(module));
         constants.extend(found.0);
         records.extend(found.1);
     }
@@ -289,8 +308,8 @@ fn everything_the_contract_defines_is_in_its_tables() {
 #[test]
 fn every_error_is_in_the_table_and_read_from_its_code() {
     // The errors as they are written down: a name, its code, a comma.
-    let source = include_str!("../src/lib.rs");
-    let (_, errors) = source.split_once("pub enum Error {").unwrap();
+    let sources = sources_of_the_contract();
+    let (_, errors) = sources.iter().find_map(|(_, source)| source.split_once("pub enum Error {")).unwrap();
     let (errors, _) = errors.split_once("\n}").unwrap();
     let mut count = 0;
     for name in errors.lines().filter_map(|line| line.trim().split_once(" = ")).map(|(name, _)| name) {
@@ -307,10 +326,14 @@ fn every_error_is_in_the_table_and_read_from_its_code() {
 
 #[test]
 fn the_kernel_answers_every_call_that_was_released() {
-    let kernel = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../kernel/src/user/syscall.rs");
-    let source = fs::read_to_string(&kernel).unwrap();
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../kernel/src/user");
+    let sources = sources(&folder);
     for call in CALLS.iter().filter(|call| call.since <= ABI_VERSION) {
         let arm = format!("call::{} =>", call.name);
-        assert!(source.contains(&arm), "{} has no \"{arm}\": programs that make this call would break", kernel.display());
+        assert!(
+            sources.iter().any(|(_, source)| source.contains(&arm)),
+            "nothing in {} has \"{arm}\": programs that make this call would break",
+            folder.display()
+        );
     }
 }

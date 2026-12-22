@@ -1,5 +1,5 @@
 Programs as they were released with earlier versions of DuffOS, one folder
-for each version. The scenario p7-old-programs puts them on the volume and
+for each version. The scenario k-old-programs puts them on the volume and
 starts them: a program that ran on an earlier DuffOS runs on this one (the
 promise at the top of crates/abi/src/lib.rs).
 

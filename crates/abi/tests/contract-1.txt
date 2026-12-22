@@ -7,6 +7,7 @@
 #
 #   note <name>                               the name of the note of a program
 #   call <number> <name>
+#   no-call <number>                          is answered with BadCall
 #   error <code> <name>
 #   number <value> <name>
 #   limit <value> <name>                      may be raised, never lowered
@@ -86,6 +87,11 @@ call 116 SOCKET_ACCEPT
 call 117 SOCKET_SEND
 call 118 SOCKET_RECEIVE
 call 119 SOCKET_CLOSE
+no-call 9
+no-call 15
+no-call 47
+no-call 4096
+no-call 18446744073709551615
 error 1 BadCall
 error 2 BadAddress
 error 3 BadText

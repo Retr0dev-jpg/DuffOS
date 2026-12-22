@@ -157,6 +157,11 @@ pub const CALLS: &[Call] = calls! {
     ],
 };
 
+/// Numbers that are no call and never become one. The `faults.app` of 0.6.0
+/// (`tests/frozen`) asks for them and expects [`Error::BadCall`]; every other
+/// number that is free can be given to a new call.
+pub const NO_CALLS: &[u64] = &[9, 15, 47, 4096, u64::MAX];
+
 /// Every error a call can answer.
 pub const FAILURES: &[Failure] = failures! {
     1 => [
