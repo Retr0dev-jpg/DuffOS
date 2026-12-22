@@ -111,6 +111,12 @@ impl adapter::Model for Model {
     }
 }
 
+/// The address in the address registers, where a reset loads it. They are in
+/// the same place in the adapters that came after this family.
+pub(super) fn mac_in_registers(regs: &MmioRegion) -> Option<Mac> {
+    chip::mac_from_registers(regs.read32(reg::RAL0), regs.read32(reg::RAH0)).map(Mac).filter(|mac| mac.is_unicast())
+}
+
 impl E1000 {
     /// Takes over the adapter with these registers, which is `model`: resets
     /// it, reads its address, gives it its rings, and lets it receive and
@@ -118,13 +124,13 @@ impl E1000 {
     fn start(regs: MmioRegion, model: &'static Model, place: Place) -> Result<Self, StartError> {
         let family = model.family;
         // The firmware has left the address there, too.
-        let left = Self::mac_in_registers(&regs);
+        let left = mac_in_registers(&regs);
         if !Self::reset(&regs, family) {
             return Err(StartError::ResetTimeout);
         }
         adapter::change(&regs, family.faults());
 
-        let mac = Self::mac_in_registers(&regs)
+        let mac = mac_in_registers(&regs)
             .or_else(|| Self::mac_in_eeprom(&regs, family.eeprom()?))
             .or(left)
             .ok_or(StartError::NoAddress)?;
@@ -196,11 +202,6 @@ impl E1000 {
         regs.write32(reg::IMC, u32::MAX);
         let _ = regs.read32(reg::ICR);
         true
-    }
-
-    /// The address in the address registers, where a reset loads it.
-    fn mac_in_registers(regs: &MmioRegion) -> Option<Mac> {
-        chip::mac_from_registers(regs.read32(reg::RAL0), regs.read32(reg::RAH0)).map(Mac).filter(|mac| mac.is_unicast())
     }
 
     /// The address in the first three words of the EEPROM.

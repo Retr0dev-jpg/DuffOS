@@ -1,0 +1,38 @@
+# The adapter on the boards of many PCs, an I210. No emulator has one. The
+# test build takes the 82576 of QEMU for it and does what the driver does for
+# the I210 alone: the division of the adapter's memory is given back before
+# the reset, and the part that drives the cable is told not to hang up and is
+# asked in another place whether it is ready. This shows that none of it is
+# in the way of an adapter that works, and no more than that: how a real I210
+# takes it is not known. The log says so, too. The first start is without a
+# cable, the second one with it.
+option features test-mirror,start-windows,force-i210
+option network lab
+option adapter igb
+option lab bytes /big.bin 2500000
+cable out
+wait-serial "[  OK  ] Found network adapter at 00:02.0 (Intel I210 Gigabit Ethernet [8086:10c9], MAC 52:54:00:12:34:56)" 120
+wait-serial "[ INFO ] The driver for the Intel I210 Gigabit Ethernet has not been tried on a real machine yet; if it does not work, this log says how far it came" 5
+wait-serial "[  OK  ] Started network adapter (64 receive and 64 transmit descriptors, " 20
+wait-serial "[ INFO ] Network cable is not connected; the network starts when it is" 20
+wait-serial "shell? /> " 120
+cable in
+wait-serial "[ INFO ] Network link is up (1000 Mb/s, full duplex)" 20
+wait-serial "[  OK  ] Got an address from DHCP (10.77.0.50/24 from 10.77.0.1" 30
+line "curl -o /big.bin http://10.77.0.1/big.bin"
+wait-serial "shell? /> " 180
+line "reboot"
+wait-serial "[  OK  ] Stopped network adapter at 00:02.0" 60
+wait-serial "[  OK  ] Found network adapter at 00:02.0 (Intel I210 Gigabit Ethernet [8086:10c9], MAC 52:54:00:12:34:56)" 120
+wait-serial "[  OK  ] Got an address from DHCP (10.77.0.50/24 from 10.77.0.1" 20
+wait-serial "shell? /> " 120
+line "ping -n 2 10.77.0.1"
+wait-serial "shell| Sent 2, answered 2, lost 0 (0%)." 20
+wait-serial "shell? /> " 10
+line "shutdown"
+wait-serial "[  OK  ] Stopped network adapter at 00:02.0" 60
+wait-exit 60
+host-bytes "/big.bin" 2500000
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"

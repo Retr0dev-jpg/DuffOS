@@ -36,8 +36,8 @@ pub enum Network {
 }
 
 /// The network adapters a machine can have, by the name QEMU has for
-/// them. DuffOS has a driver for the first three.
-pub const ADAPTERS: &[&str] = &["e1000", "e1000e", "e1000-82545em", "rtl8139", "virtio-net-pci"];
+/// them. DuffOS has a driver for the first four.
+pub const ADAPTERS: &[&str] = &["e1000", "e1000e", "e1000-82545em", "igb", "rtl8139", "virtio-net-pci"];
 /// The names QEMU knows the adapter and its network by: `set_link` takes
 /// the first.
 pub const ADAPTER_ID: &str = "nic0";

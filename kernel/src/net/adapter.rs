@@ -17,8 +17,8 @@ use duffos_kcore::pci::{self as layout, Bar};
 use duffos_net::status::NO_WIFI;
 use duffos_net::{Counters, Link, Mac};
 
-use crate::drivers::e1000;
 use crate::drivers::pci::{self, Device, Location};
+use crate::drivers::{e1000, igb};
 use crate::irq::Mode;
 use crate::klog::{log_fail, log_info, log_ok, log_warn};
 use crate::mm::mmio::MmioRegion;
@@ -27,7 +27,7 @@ use crate::mm::mmio::MmioRegion;
 type Driver = fn(&Device) -> Option<&'static dyn Model>;
 
 /// The drivers there are.
-const DRIVERS: [Driver; 1] = [e1000::model];
+const DRIVERS: [Driver; 2] = [e1000::model, igb::model];
 
 /// A kind of adapter that a driver knows.
 pub trait Model: Sync {
@@ -59,6 +59,8 @@ pub enum StartError {
     NoAddress,
     /// No memory for the rings and their buffers.
     NoMemory,
+    /// The adapter did not say that it uses the rings it was given.
+    Rings,
 }
 
 impl fmt::Display for StartError {
@@ -70,6 +72,7 @@ impl fmt::Display for StartError {
             StartError::ResetTimeout => "it did not come out of its reset",
             StartError::NoAddress => "it has no address (MAC) that can be used",
             StartError::NoMemory => "there is no memory for its rings below 4 GiB",
+            StartError::Rings => "it does not take the rings it was given into use",
         })
     }
 }
