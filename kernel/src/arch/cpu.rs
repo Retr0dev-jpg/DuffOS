@@ -1,4 +1,20 @@
 //! CPU control: interrupt flag, control registers, MSRs, CPUID, TSC.
+//!
+//! # What the compiler is told about these instructions
+//!
+//! `options(nomem)` promises the compiler that an instruction has nothing to
+//! do with memory, and the compiler takes that as leave to move reads and
+//! writes of memory from one side of it to the other, or to drop a write
+//! that another one after it replaces. That is right for an instruction that
+//! only reads a register. It is wrong for everything that decides who may
+//! touch memory or how addresses are translated: with interrupts masked a
+//! write has to stay between `cli` and `sti`, and an entry of a page table
+//! has to be in memory before the load of CR3 or the write of a register
+//! that makes the CPU look at it. So the instructions that change something
+//! are written without `nomem`, which makes each of them a barrier for the
+//! compiler, and only the ones that read keep it. No run of the system shows
+//! a mistake here, so a test of the build tool reads this file
+//! (`xtask/tests/barriers.rs`).
 
 use core::arch::asm;
 use core::marker::PhantomData;
@@ -21,14 +37,16 @@ pub fn interrupts_enabled() -> bool {
     rflags() & RFLAGS_IF != 0
 }
 
-/// Disables maskable interrupts.
+/// Disables maskable interrupts. What comes after it in the source is done
+/// with interrupts masked.
 #[inline]
 pub fn disable_interrupts() {
     // SAFETY: masking interrupts cannot violate memory safety.
-    unsafe { asm!("cli", options(nomem, nostack)) }
+    unsafe { asm!("cli", options(nostack)) }
 }
 
-/// Enables maskable interrupts.
+/// Enables maskable interrupts. What comes before it in the source, the
+/// release of a lock for example, is done while they are still masked.
 ///
 /// # Safety
 ///
@@ -37,14 +55,34 @@ pub fn disable_interrupts() {
 #[inline]
 pub unsafe fn enable_interrupts() {
     // SAFETY: guaranteed by the caller.
-    unsafe { asm!("sti", options(nomem, nostack)) }
+    unsafe { asm!("sti", options(nostack)) }
 }
 
-/// Halts the CPU until the next interrupt.
+/// Enables interrupts and halts the CPU until one arrives, in one step.
+///
+/// For a caller that has masked interrupts, has looked for something to do
+/// and has found nothing. The CPU takes no interrupt between `sti` and the
+/// instruction after it, so one that has been pending since the look ends
+/// the halt. With `sti` and `hlt` apart it could slip in between the two,
+/// and the CPU would halt although there is something to do.
+///
+/// Interrupts are enabled on return.
+///
+/// # Safety
+///
+/// The same as for [`enable_interrupts`].
 #[inline]
-pub fn halt() {
-    // SAFETY: `hlt` only pauses execution.
-    unsafe { asm!("hlt", options(nomem, nostack, preserves_flags)) }
+pub unsafe fn wait_for_interrupt() {
+    // SAFETY: guaranteed by the caller; `hlt` only pauses execution.
+    unsafe { asm!("sti", "hlt", options(nostack)) }
+}
+
+/// Halts the CPU until the next interrupt that is not masked.
+#[inline]
+fn halt() {
+    // SAFETY: `hlt` only pauses execution. The handler of the interrupt that
+    // ends it may change memory, hence no `nomem`.
+    unsafe { asm!("hlt", options(nostack, preserves_flags)) }
 }
 
 /// Hint to the CPU that the caller is in a busy-wait loop.
@@ -188,7 +226,7 @@ pub unsafe fn wrmsr(msr: u32, value: u64) {
     // SAFETY: guaranteed by the caller.
     unsafe {
         asm!("wrmsr", in("ecx") msr, in("eax") value as u32, in("edx") (value >> 32) as u32,
-             options(nomem, nostack, preserves_flags))
+             options(nostack, preserves_flags))
     }
 }
 
@@ -209,7 +247,7 @@ pub fn read_cr0() -> u64 {
 #[inline]
 pub unsafe fn write_cr0(value: u64) {
     // SAFETY: guaranteed by the caller.
-    unsafe { asm!("mov cr0, {}", in(reg) value, options(nomem, nostack, preserves_flags)) }
+    unsafe { asm!("mov cr0, {}", in(reg) value, options(nostack, preserves_flags)) }
 }
 
 /// Reads CR2 (the faulting address of the last page fault).
@@ -230,7 +268,8 @@ pub fn read_cr3() -> u64 {
     value
 }
 
-/// Writes CR3, switching the active address space and flushing the TLB.
+/// Writes CR3, switching the active address space and flushing the TLB. Every
+/// entry of a page table that was written before is in memory by then.
 ///
 /// # Safety
 ///
@@ -239,7 +278,7 @@ pub fn read_cr3() -> u64 {
 #[inline]
 pub unsafe fn write_cr3(value: u64) {
     // SAFETY: guaranteed by the caller.
-    unsafe { asm!("mov cr3, {}", in(reg) value, options(nomem, nostack, preserves_flags)) }
+    unsafe { asm!("mov cr3, {}", in(reg) value, options(nostack, preserves_flags)) }
 }
 
 /// Reads CR4.
@@ -261,10 +300,11 @@ pub fn read_cr4() -> u64 {
 #[inline]
 pub unsafe fn write_cr4(value: u64) {
     // SAFETY: guaranteed by the caller.
-    unsafe { asm!("mov cr4, {}", in(reg) value, options(nomem, nostack, preserves_flags)) }
+    unsafe { asm!("mov cr4, {}", in(reg) value, options(nostack, preserves_flags)) }
 }
 
-/// Makes the CPU forget what it remembers about how one page is mapped.
+/// Makes the CPU forget what it remembers about how one page is mapped. The
+/// entry of the page has to be changed before, not after.
 #[inline]
 pub fn invalidate_page(address: u64) {
     // SAFETY: `invlpg` only drops a cached translation; the next access
@@ -331,5 +371,5 @@ pub fn protect_from_programs() -> ProgramProtection {
 pub fn allow_vector_instructions() {
     // SAFETY: no program runs any more when this is called, so there are no
     // registers left that could be spoiled.
-    unsafe { asm!("clts", options(nomem, nostack, preserves_flags)) }
+    unsafe { asm!("clts", options(nostack, preserves_flags)) }
 }

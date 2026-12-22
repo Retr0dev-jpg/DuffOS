@@ -263,7 +263,8 @@ pub fn unregister_handler(vector: u8) {
 pub fn self_test() -> bool {
     let before = BREAKPOINTS.load(Ordering::SeqCst);
     // SAFETY: the breakpoint handler only increments a counter and returns.
-    unsafe { asm!("int3", options(nomem, nostack)) };
+    // The counter is memory, hence no `nomem`.
+    unsafe { asm!("int3", options(nostack)) };
     BREAKPOINTS.load(Ordering::SeqCst) == before + 1
 }
 

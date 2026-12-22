@@ -400,7 +400,16 @@ extern "sysv64" fn task_start() -> ! {
 fn idle() {
     loop {
         // An interrupt that makes a task ready switches to it on its way out.
-        cpu::halt();
+        // From the look on interrupts are masked until the CPU halts, so
+        // that none can ask for another task in between and be slept through.
+        cpu::disable_interrupts();
+        if RESCHEDULE.load(Ordering::Relaxed) {
+            reschedule();
+        } else {
+            // SAFETY: the scheduler runs, so the interrupt tables are in
+            // place, and the idle task holds no lock.
+            unsafe { cpu::wait_for_interrupt() };
+        }
     }
 }
 

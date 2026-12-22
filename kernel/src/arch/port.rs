@@ -3,6 +3,10 @@
 //! These are the only functions in the kernel that execute `in`/`out`
 //! instructions. Drivers wrap them in safe methods for the specific ports they
 //! own.
+//!
+//! A write to a port can start a device that reads memory, so what the kernel
+//! wrote there has to be in place by then: `out` is written without `nomem`,
+//! like the instructions in [`super::cpu`], where the reason is explained.
 
 use core::arch::asm;
 
@@ -15,7 +19,7 @@ use core::arch::asm;
 #[inline]
 pub unsafe fn outb(port: u16, value: u8) {
     // SAFETY: guaranteed by the caller.
-    unsafe { asm!("out dx, al", in("dx") port, in("al") value, options(nomem, nostack, preserves_flags)) }
+    unsafe { asm!("out dx, al", in("dx") port, in("al") value, options(nostack, preserves_flags)) }
 }
 
 /// Reads a byte from an I/O port.
@@ -40,7 +44,7 @@ pub unsafe fn inb(port: u16) -> u8 {
 #[inline]
 pub unsafe fn outw(port: u16, value: u16) {
     // SAFETY: guaranteed by the caller.
-    unsafe { asm!("out dx, ax", in("dx") port, in("ax") value, options(nomem, nostack, preserves_flags)) }
+    unsafe { asm!("out dx, ax", in("dx") port, in("ax") value, options(nostack, preserves_flags)) }
 }
 
 /// Reads a 16-bit word from an I/O port.
@@ -64,7 +68,7 @@ pub unsafe fn inw(port: u16) -> u16 {
 #[inline]
 pub unsafe fn outl(port: u16, value: u32) {
     // SAFETY: guaranteed by the caller.
-    unsafe { asm!("out dx, eax", in("dx") port, in("eax") value, options(nomem, nostack, preserves_flags)) }
+    unsafe { asm!("out dx, eax", in("dx") port, in("eax") value, options(nostack, preserves_flags)) }
 }
 
 /// Reads a 32-bit word from an I/O port.

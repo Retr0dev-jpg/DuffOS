@@ -189,7 +189,7 @@ pub fn user_segments_usable() -> bool {
                 selector = in(reg) selector as u32,
                 rights = out(reg) rights,
                 found = out(reg_byte) found,
-                options(nomem, nostack),
+                options(readonly, nostack),
             );
         }
         (found != 0).then_some(rights)
