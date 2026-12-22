@@ -123,7 +123,7 @@ pub enum Error {
     NoSuchSocket = 87,
     /// The socket is not connected, or not in the state the call needs.
     NotConnected = 88,
-    /// The firewall does not let the program do this.
+    /// The firewall does not let the program reach the other machine.
     Blocked = 89,
 
     // Devices.
@@ -275,7 +275,7 @@ impl Error {
             Error::TooManySockets => "too many connections are open",
             Error::NoSuchSocket => "no such connection",
             Error::NotConnected => "not connected",
-            Error::Blocked => "the firewall does not allow it",
+            Error::Blocked => "the firewall does not let this program use the network",
             Error::NoSuchDevice => "no such device",
             Error::DeviceGone => "the device is no longer connected",
             Error::DeviceRefused => "the device refused",

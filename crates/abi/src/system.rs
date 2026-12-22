@@ -88,7 +88,8 @@ pub struct TaskList {
 // SAFETY: as above.
 unsafe impl Plain for TaskList {}
 
-/// A program or a task of the kernel, as [`crate::call::TASK_LIST`] tells of it.
+/// A program or a task of the kernel, as [`crate::call::TASK_LIST`] tells of
+/// it.
 #[derive(Clone, Copy, Debug)]
 #[repr(C)]
 pub struct TaskRecord {

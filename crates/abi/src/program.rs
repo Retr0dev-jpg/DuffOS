@@ -69,8 +69,9 @@ pub const START_CRASH_TEST: u64 = 1 << 2;
 /// [`crate::call::SPAWN`]: keep what the new program writes for the one that
 /// started it, to be read with [`crate::call::OUTPUT_READ`].
 pub const SPAWN_CAPTURE: u64 = 1 << 0;
-/// [`crate::call::SPAWN`]: start the program and let go of it at once. It cannot
-/// be waited for, and it does not end with the program that started it.
+/// [`crate::call::SPAWN`]: start the program and let go of it at once. It
+/// cannot be waited for, and it does not end with the program that started
+/// it.
 pub const SPAWN_DETACHED: u64 = 1 << 1;
 
 /// How much memory a program has.

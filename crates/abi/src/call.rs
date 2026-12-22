@@ -666,8 +666,8 @@ pub const SOUND_STATE: u64 = 276;
 /// them. Answers how many bytes the records take.
 pub const SOUND_LIST: u64 = 277;
 /// `(which)`: plays a sound of the system: 1 for something worth knowing, 2 a
-/// warning, 3 something went wrong, 4 something is done, 5 an alarm. It is played to its
-/// end, also if the program ends before that.
+/// warning, 3 something went wrong, 4 something is done, 5 an alarm. It is
+/// played to its end, also if the program ends before that.
 pub const SOUND_SIGNAL: u64 = 278;
 /// `(stream)`: plays what still waits and closes the stream.
 pub const SOUND_CLOSE: u64 = 279;
