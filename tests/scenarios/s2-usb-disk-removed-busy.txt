@@ -1,0 +1,39 @@
+# The USB disk with the root file system is pulled out in the middle of a
+# request that hangs: QEMU is told to let only 64 bytes per second be read
+# from it, as from a stick that is about to break down.
+#
+# The request gets ten seconds to be answered, but nobody has to wait for
+# them: with the disk gone it ends at once, and with the right reason, not
+# with "did not respond". Everything that wants the disk afterwards fails
+# without being sent anywhere, and the system can still be switched off.
+option features test-mirror,start-windows
+option disk-bus usb
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "cat samples/hello.txt"
+wait-serial "shell| Hello from DuffOS!" 20
+wait-serial "shell? /> " 20
+
+monitor "block_set_io_throttle disk0 0 64 0 0 0 0"
+line "cat samples/numbers.txt"
+sleep 3000
+usb-unplug disk
+wait-serial "[ WARN ] Disk 0 — its USB device was removed; what was not written to it yet is lost" 5
+wait-serial "shell| cat: samples/numbers.txt: disk error (device is no longer connected)" 3
+wait-serial "shell? /> " 20
+reject-serial "device did not respond"
+
+line "cat samples/hello.txt"
+wait-serial "shell| cat: samples/hello.txt: disk error (device is no longer connected)" 5
+wait-serial "shell? /> " 20
+line "echo still here"
+wait-serial "shell! echo still here\nshell| still here\nshell? /> " 20
+
+line "shutdown"
+wait-exit 90
+expect-serial "[FAILED] Stopping disk 0 (QEMU QEMU HARDDISK on USB port 1) — device is no longer connected"
+expect-serial "[ WARN ] Disk 0 — {n} of its requests failed while the system ran"
+expect-serial "[  OK  ] Stopped USB controller at 00:02.0"
+expect-serial "Powering off: entering ACPI sleep state S5"
+reject-serial "device did not respond"
+reject-serial "kernel panic"
