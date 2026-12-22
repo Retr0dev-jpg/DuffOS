@@ -7,8 +7,8 @@
 //! pieces of 4096 bytes and only says otherwise is not made to work twice.
 //!
 //! Before anything else the old boot sector goes, and the new one is written
-//! last. A power cut leaves a volume or none, never the frame of the old one
-//! around what is there of the new.
+//! last, each with a flush in between. A power cut leaves a volume or none,
+//! never the frame of the old one around what is there of the new.
 
 use alloc::vec;
 use alloc::vec::Vec;
@@ -82,7 +82,8 @@ pub enum FormatError {
     /// The clusters are not a power of two of at least one sector and at most
     /// 128 sectors.
     BadClusterSize,
-    /// The disk reported an error. There is no volume on the device now.
+    /// The disk reported an error. The new volume is not there, and the old
+    /// one only if nothing at all could be written.
     Disk(BlockError),
 }
 
@@ -253,10 +254,17 @@ pub fn format<D: BlockDevice>(
     let layout = Layout::new(device.native_sector_bytes(), device.sector_count(), format.cluster_bytes)?;
     let units = units_in(layout.sector_bytes);
 
-    // Zeros up to the end of the root folder. The old boot sector is in the
-    // first request.
-    let end = (layout.data() + layout.sectors_per_cluster) * units;
+    // The old boot sector goes by itself, and so does its copy. A disk may
+    // carry out what it was asked since the last flush in any order, so only
+    // after one is it certain that nothing leads to the old tables any more.
     let zeros = vec![0u8; CHUNK_BYTES];
+    for place in [0, BOOT_COPY] {
+        device.write(place * units, &zeros[..layout.sector_bytes as usize])?;
+    }
+    device.flush()?;
+
+    // Zeros up to the end of the root folder.
+    let end = (layout.data() + layout.sectors_per_cluster) * units;
     let mut done = 0;
     while done < end {
         let sectors = (end - done).min((CHUNK_BYTES / SECTOR_SIZE) as u64);

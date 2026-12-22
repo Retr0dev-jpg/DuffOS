@@ -33,6 +33,7 @@ fn quiet(_: u64, _: u64) {}
 
 /// A disk of any size that takes memory only for what is not zero. It
 /// refuses, as a real one does, what is not whole sectors of its own.
+#[derive(Clone)]
 struct SparseDisk {
     pages: HashMap<u64, Box<[u8; 4096]>>,
     bytes: u64,
@@ -318,5 +319,110 @@ fn a_formatting_that_is_cut_off_leaves_no_volume() {
             }
             Err(error) => assert!(matches!(error, FsError::Unsupported(_)) && cut > 0, "{cut}: {error}"),
         }
+    }
+}
+
+/// A disk that notes what is asked of it: writes, and flushes.
+struct Recorded {
+    inner: SparseDisk,
+    /// The writes up to each flush.
+    groups: Vec<Vec<(u64, Vec<u8>)>>,
+}
+
+impl BlockDevice for Recorded {
+    fn sector_count(&self) -> u64 {
+        self.inner.sector_count()
+    }
+
+    fn native_sector_bytes(&self) -> u32 {
+        self.inner.native_sector_bytes()
+    }
+
+    fn read(&mut self, lba: u64, buffer: &mut [u8]) -> Result<(), BlockError> {
+        self.inner.read(lba, buffer)
+    }
+
+    fn write(&mut self, lba: u64, data: &[u8]) -> Result<(), BlockError> {
+        self.groups.last_mut().unwrap().push((lba, data.to_vec()));
+        self.inner.write(lba, data)
+    }
+
+    fn flush(&mut self) -> Result<(), BlockError> {
+        self.groups.push(Vec::new());
+        Ok(())
+    }
+}
+
+#[test]
+fn a_disk_that_carries_writes_out_in_any_order_never_has_half_a_volume() {
+    // A disk with a write cache may have done any part of what it was asked
+    // since it was last told to empty it, sector by sector.
+    let mut seed = 0x9E37_79B9_7F4A_7C15u64;
+    let mut random = || {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        seed
+    };
+    for (native, mib) in [(512u32, 80), (4096, 300)] {
+        let mut old = SparseDisk::new(mib * MIB, native);
+        format(&mut old, &Format { label: "OLD", ..FORMAT }, &mut quiet).unwrap();
+        let mut volume = Fat32::mount(Whole::new(old).unwrap(), clock).unwrap();
+        let contents: Vec<u8> = (0..700_000u32).map(|i| (i >> 9) as u8 | 1).collect();
+        volume.write("/old.txt", &contents, WriteMode::Replace).unwrap();
+        volume.unmount().unwrap();
+        let old = volume.into_device().into_inner();
+
+        let mut recorded = Recorded { inner: old.clone(), groups: vec![Vec::new()] };
+        format(&mut recorded, &Format { label: "NEW", ..FORMAT }, &mut quiet).unwrap();
+        assert_eq!(recorded.groups.pop(), Some(Vec::new()), "the last write is followed by a flush");
+
+        let mut seen = [0; 3];
+        let mut before = old;
+        for group in &recorded.groups {
+            let sectors: Vec<(u64, &[u8])> = group
+                .iter()
+                .flat_map(|(lba, data)| {
+                    let units = native as u64 / SECTOR_SIZE as u64;
+                    data.chunks(native as usize).zip(0..).map(move |(piece, index)| (lba + index * units, piece))
+                })
+                .collect();
+            for round in 0..80 {
+                // Hardly anything arrived, about half, or nearly everything;
+                // and each of the first sectors is also the only one that
+                // did, and the only one that did not.
+                let chosen = |index: usize, random: u64| match round {
+                    0..20 => index == round,
+                    20..40 => index != round - 20,
+                    40..53 => random.is_multiple_of(100),
+                    53..66 => random.is_multiple_of(2),
+                    _ => !random.is_multiple_of(100),
+                };
+                let mut state = before.clone();
+                for (index, (lba, piece)) in sectors.iter().enumerate() {
+                    if chosen(index, random() >> 20) {
+                        state.write(*lba, piece).unwrap();
+                    }
+                }
+                let Ok(mut volume) = Fat32::mount(Whole::new(state).unwrap(), clock) else {
+                    seen[0] += 1;
+                    continue;
+                };
+                let label = volume.info().unwrap().label;
+                let report = volume.check().unwrap();
+                assert_eq!((report.damage, report.reclaimed_clusters, report.mirrored_sectors), (None, 0, 0), "{label}");
+                if label == "OLD" {
+                    assert!(read_all(&mut volume, "/old.txt") == contents);
+                    seen[1] += 1;
+                } else {
+                    assert_eq!((label.as_str(), volume.list("/")), ("NEW", Ok(Vec::new())));
+                    seen[2] += 1;
+                }
+            }
+            for (lba, data) in group {
+                before.write(*lba, data).unwrap();
+            }
+        }
+        assert!(seen.iter().all(|&count| count > 0), "none, old, new: {seen:?}");
     }
 }
