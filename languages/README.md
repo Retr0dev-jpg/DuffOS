@@ -30,9 +30,10 @@ But for `language.txt`, a line is a text and its translation:
 * In quotes, `\"` is a quote, `\\` a backslash, `\n` a line break, `\t` a tab.
 * `{name}` stands for something that is only known when the text is shown. The
   translation has the same ones, in the order the language wants.
-* What follows a `|` at the end of the English text is not shown. It tells one
-  word with two meanings apart: `"Open"` on a button is something to do,
-  `"Open|state"` is how something is. The translation does not have it.
+* A `|` and one word at the end of the English text are not shown. They tell
+  one word with two meanings apart: `"Open"` on a button is something to do,
+  `"Open|state"` is how something is. The translation has neither. A `|` with
+  no word behind it is a sign of the text, and of its translation.
 * The name of a program may be translated, and need not be.
 * The font has the letters of the languages of Europe that are written in Latin
   letters.

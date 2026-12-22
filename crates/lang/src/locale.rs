@@ -5,7 +5,7 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use crate::fill::{fill, names};
+use crate::fill::{fill, fits, names};
 use crate::lines::{BadLine, Problem, quoted, said};
 
 const KB: u64 = 1024;
@@ -127,9 +127,12 @@ fn nth(list: &str, index: usize) -> &str {
     list.split_whitespace().nth(index).unwrap_or(NONE)
 }
 
-/// A date in which only parts are asked for that a date has.
+/// A date in which only parts are asked for that a date has, and every brace
+/// belongs to one of them.
 fn date(value: String) -> Result<Words, Problem> {
-    if names(&value).all(|name| PARTS.contains(&name)) { Ok(value.into()) } else { Err(Problem::UnknownPart) }
+    let asked: Vec<&str> = names(&value).collect();
+    let good = asked.iter().all(|name| PARTS.contains(name)) && fits(&value, &asked);
+    if good { Ok(value.into()) } else { Err(Problem::UnknownPart) }
 }
 
 impl Locale {
@@ -442,6 +445,8 @@ mod tests {
             ("short months = gen feb mar", Problem::WordCount),
             ("days = a b c d e f g h", Problem::WordCount),
             ("date = {day}.{number}.{year}", Problem::UnknownPart),
+            ("date = {day}. {month {year}", Problem::UnknownPart),
+            ("short date = {day }. {month} {year}", Problem::UnknownPart),
             ("first day = 0", Problem::NotADay),
             ("first day = Monday", Problem::NotADay),
         ] {

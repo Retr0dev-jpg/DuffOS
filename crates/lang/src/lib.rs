@@ -22,10 +22,13 @@
 //! assert_eq!(LABELS.map(tr), ["Open", "Delete"]);
 //! ```
 //!
-//! * **One English word, two meanings.** What follows the last `|` of a text
+//! * **One English word, two meanings.** A word behind the last `|` of a text
 //!   tells it apart from another one and is never shown: `tr("Open|state")`
 //!   shows `Open`, and is translated by a line of its own. Whoever needs the
-//!   English of a marked text, for the log, takes it with [`english`].
+//!   English of a marked text, for the log, takes it with [`english`]. A `|`
+//!   with anything but one word behind it is a sign like others, so a
+//!   sentence may end with one; a text that ends with `|` and a word and is
+//!   meant that way gets one word more: `tr("light|dark|usage")`.
 //! * **Log and test lines stay English** in every language, and so do names
 //!   of files, commands and keys of the registry: they never go through here.
 //! * **One and many** are two texts, each with its translation:
@@ -60,6 +63,18 @@ pub use locale::{ENGLISH, Locale, Moment};
 
 /// What separates a text from the word that tells it apart.
 const APART: char = '|';
+
+/// Takes a text apart: what is shown of it, and the word that tells it apart
+/// from another one, if it has one. That is a single word, of letters, digits,
+/// `-` and `_`: what else follows a `|` is a part of the text, as in "none of
+/// these: < > |".
+fn parted(text: &str) -> (&str, Option<&str>) {
+    let is_word = |word: &str| !word.is_empty() && word.chars().all(|ch| ch.is_alphanumeric() || ch == '-' || ch == '_');
+    match text.rsplit_once(APART) {
+        Some((shown, word)) if is_word(word) => (shown, Some(word)),
+        _ => (text, None),
+    }
+}
 
 /// Marks a text for the translators and is the text itself, for tables of
 /// constants. Whoever shows it hands it to [`tr`], which finds it in the
@@ -117,7 +132,7 @@ pub fn tr_name(text: &str) -> &str {
 /// The English of a text as it is in the source: without what tells it apart
 /// from another one.
 pub fn english(text: &str) -> &str {
-    text.rsplit_once(APART).map_or(text, |(shown, _)| shown)
+    parted(text).0
 }
 
 #[cfg(test)]
@@ -135,6 +150,10 @@ mod tests {
         // Only what follows the last one.
         assert_eq!(english("yes|no|question"), "yes|no");
         assert_eq!(english(""), "");
+        // Texts with a `|` in them that is meant.
+        for text in ["None of these:  < > |", "[on|off]", "a | b", "|", "||"] {
+            assert_eq!((english(text), tr(text)), (text, text));
+        }
     }
 
     /// Everything that sets the language, in one test: the language is one

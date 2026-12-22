@@ -193,6 +193,14 @@ fn begins(tokens: &Tokens<'_>, wanted: &[&str]) -> bool {
         })
 }
 
+/// Whether what follows `before` is a text of a mark: `t!(`, `tf!(` or `tr(`.
+fn marks(before: &Tokens<'_>) -> bool {
+    matches!(
+        before,
+        [.., (_, Word("t" | "tf")), (_, Sign('!')), (_, Sign('(' | '[' | '{'))] | [.., (_, Word("tr")), (_, Sign('('))]
+    )
+}
+
 /// The place of the bracket that closes the one at `open`.
 fn close(tokens: &Tokens<'_>, open: usize) -> usize {
     let mut depth = 0;
@@ -209,6 +217,21 @@ fn close(tokens: &Tokens<'_>, open: usize) -> usize {
     tokens.len()
 }
 
+/// The place of the first of these signs from `from` on that is not inside of
+/// brackets, or where the brackets around all this end.
+fn ahead(tokens: &Tokens<'_>, from: usize, wanted: &[char]) -> usize {
+    let mut at = from;
+    while let Some((_, token)) = tokens.get(at) {
+        match token {
+            Sign(sign) if wanted.contains(sign) => break,
+            Sign(')' | ']' | '}') => break,
+            Sign('(' | '[' | '{') => at = close(tokens, at) + 1,
+            _ => at += 1,
+        }
+    }
+    at.min(tokens.len())
+}
+
 const TEST: [&str; 7] = ["#", "[", "cfg", "(", "test", ")", "]"];
 
 /// The source without what is only there for tests, and the names of the
@@ -223,24 +246,23 @@ fn without_tests<'a>(tokens: &Tokens<'a>) -> (Vec<(usize, Token<'a>)>, Vec<Strin
             continue;
         }
         at += TEST.len();
-        let begin = at;
         // It is for the next item, which ends with a semicolon or with what is
-        // in its curly brackets.
-        while at < tokens.len() {
-            match tokens[at].1 {
-                Sign(';') => break,
-                Sign('{') => {
-                    at = close(tokens, at);
-                    break;
-                }
-                Sign('(' | '[') => at = close(tokens, at) + 1,
-                _ => at += 1,
-            }
-        }
-        if let [(_, Word("mod")), (_, Word(name))] = tokens[begin..at.min(tokens.len())] {
+        // in its curly brackets; or for a field or a case, which ends with a
+        // comma or with the brackets around it. A comma behind a `<` may stand
+        // between two types.
+        let is = |at: usize, sign: char| tokens.get(at).is_some_and(|(_, token)| *token == Sign(sign));
+        let types = is(ahead(tokens, at, &['{', ';', ',', '<']), '<');
+        let end = ahead(tokens, at, if types { &['{', ';'] } else { &['{', ';', ','] });
+        if let [.., (_, Word("mod")), (_, Word(name))] = tokens[at..end]
+            && is(end, ';')
+        {
             modules.push(name.to_string());
         }
-        at += 1;
+        at = if is(end, '{') {
+            close(tokens, end) + 1
+        } else {
+            end + usize::from(is(end, ';') || is(end, ','))
+        };
     }
     (kept, modules)
 }
@@ -258,7 +280,8 @@ pub struct Source {
     /// The marked texts, each with its line.
     pub texts: Vec<(usize, String)>,
     /// The lines of texts that are handed to `tr` in a way nobody can find
-    /// them: as a part of something else, and not marked.
+    /// them: as a part of something else, or by the name of a constant of this
+    /// source, and not marked.
     pub hidden: Vec<usize>,
     /// The modules that are only there for tests, and in files of their own.
     pub tests: Vec<String>,
@@ -279,40 +302,67 @@ fn said(tokens: &Tokens<'_>, key: &str) -> Option<Said> {
     }
 }
 
+/// What a constant is called and what stands behind its `=`, if one begins
+/// here.
+fn constant<'a, 'b>(tokens: &'b Tokens<'a>) -> Option<(&'a str, &'b Tokens<'a>)> {
+    let [(_, Word("const" | "static")), (_, Word(name)), (_, Sign(':')), ..] = tokens else {
+        return None;
+    };
+    let equals = ahead(tokens, 3, &['=', ';']);
+    let value = matches!(tokens.get(equals), Some((_, Sign('=')))).then_some(equals + 1)?;
+    Some((name, &tokens[value..ahead(tokens, value, &[';'])]))
+}
+
+/// The constant that this is, or is one of the texts of: `NAME`, `NAME[..]`.
+fn named<'a>(tokens: &Tokens<'a>) -> Option<&'a str> {
+    match tokens {
+        [(_, Word(name))] => Some(name),
+        [(_, Word(name)), (_, Sign('[')), ..] if close(tokens, 1) + 1 == tokens.len() => Some(name),
+        _ => None,
+    }
+}
+
+/// The lines of the texts in `tokens` that no mark stands before.
+fn unmarked(tokens: &Tokens<'_>) -> Vec<usize> {
+    let texts = tokens.iter().enumerate().filter(|(_, (_, token))| matches!(token, Text(_)));
+    texts.filter(|(at, _)| !marks(&tokens[..*at])).map(|(_, (line, _))| *line).collect()
+}
+
 /// Reads a source.
 pub fn read(source: &str) -> Source {
     let mut reader = Reader { rest: source, line: 1 };
     let tokens: Vec<_> = std::iter::from_fn(|| reader.token()).collect();
     let (tokens, tests) = without_tests(&tokens);
     let mut found = Source { tests, ..Source::default() };
+    // The constants with texts that are not marked, and those that are handed
+    // to `tr`: which are the same only by mistake.
+    let (mut plain, mut handed) = (BTreeMap::<&str, Vec<usize>>::new(), Vec::new());
     for at in 0..tokens.len() {
         let here = &tokens[at..];
-        if begins(here, &["t", "!", "("]) || begins(here, &["tf", "!", "("]) {
-            if let Some((line, Text(text))) = here.get(3) {
+        if let (line, Text(text)) = &tokens[at] {
+            if marks(&tokens[..at]) {
                 found.texts.push((*line, text.clone()));
             }
         } else if begins(here, &["tr", "("]) && !(at > 0 && begins(&tokens[at - 1..], &["fn"])) {
-            if let Some((line, Text(text))) = here.get(2) {
-                found.texts.push((*line, text.clone()));
-                continue;
-            }
-            for inside in 3..close(here, 1) {
-                let after = |mark: &[&str]| begins(&here[inside - mark.len()..], mark);
-                let marked = after(&["t", "!", "("]) || after(&["tf", "!", "("]) || after(&["tr", "("]);
-                if matches!(here[inside].1, Text(_)) && !marked {
-                    found.hidden.push(here[inside].0);
-                }
+            let inside = &here[2..close(here, 1)];
+            handed.extend(named(inside));
+            // A text that is all there is, is marked by being there.
+            if !matches!(inside, [(_, Text(_)), ..]) {
+                found.hidden.extend(unmarked(inside));
             }
         } else if begins(here, &["program", "!", "{"]) {
             let inside = &here[3..close(here, 2)];
             found.program = said(inside, "id").zip(said(inside, "name"));
-        } else if let [(_, Word("const")), (_, Word(name)), rest @ ..] = here
-            && let Some(equals) = rest.iter().position(|(_, token)| matches!(token, Sign('=' | ';')))
-            && let [(_, Sign('=')), (_, Text(text)), (_, Sign(';')), ..] = &rest[equals..]
-        {
-            found.constants.insert(name.to_string(), text.clone());
+        } else if let Some((name, value)) = constant(here) {
+            if let [(_, Text(text))] = value {
+                found.constants.insert(name.to_string(), text.clone());
+            }
+            plain.entry(name).or_default().extend(unmarked(value));
         }
     }
+    found.hidden.extend(handed.iter().filter_map(|name| plain.get(name)).flatten());
+    found.hidden.sort();
+    found.hidden.dedup();
     found
 }
 
@@ -397,6 +447,23 @@ mod tests {
         );
         assert_eq!(found.hidden, [1, 4]);
         assert_eq!(found.texts, [(1, "files".to_string()), (5, "b".to_string())]);
+        // By the name of a constant. One that is marked is found, and one that
+        // is not handed to `tr` may be anything.
+        let found = read(
+            "const OFF: &str = \"Off\";\n\
+             static DAYS: [&str; 2] = [\n    \"Monday\",\n    t!(\"Tuesday\"),\n];\n\
+             const ON: &str = t!(\"On\");\n\
+             const ID: &str = \"clock\";\n\
+             fn a() -> &'static str { tr(OFF); tr(DAYS[at(1)]); tr(ON); tr(ID.name); tr(DAYS[0].name); tr(OFF) }\n",
+        );
+        assert_eq!(found.hidden, [1, 3]);
+        assert_eq!(found.texts, [(4, "Tuesday".to_string()), (6, "On".to_string())]);
+    }
+
+    #[test]
+    fn a_mark_may_have_any_brackets() {
+        let found = texts("t![\"a\"]; tf! {\n\"{b}\", b = 1 } t!(\"c\"); vec![\"d\"]; tr[\"e\"];");
+        assert_eq!(found, [(1, "a".to_string()), (2, "{b}".to_string()), (2, "c".to_string())]);
     }
 
     #[test]
@@ -412,6 +479,17 @@ mod tests {
         );
         assert_eq!(found.texts.iter().map(|(_, text)| text.as_str()).collect::<Vec<_>>(), ["before", "between", "after"]);
         assert_eq!(found.tests, ["tests"]);
+
+        // What is not an item ends with a comma or with the brackets around it,
+        // and what follows is a part of the program again.
+        let found = read(
+            "struct A { a: u8, #[cfg(test)] b: [u8; 2] }\nfn one() { tr(\"1\") }\n\
+             match a { #[cfg(test)] A => tr(\"of a test\"), B => tr(\"2\") }\n\
+             #[cfg(test)] fn test<A, B>(a: A, b: B) { tr(\"of a test\") }\ntr(\"3\");\n\
+             #[cfg(test)]\n#[allow(unused)]\npub(crate) mod probe;\ntr(\"4\");",
+        );
+        assert_eq!(found.texts.iter().map(|(_, text)| text.as_str()).collect::<Vec<_>>(), ["1", "2", "3", "4"]);
+        assert_eq!(found.tests, ["probe"]);
     }
 
     #[test]

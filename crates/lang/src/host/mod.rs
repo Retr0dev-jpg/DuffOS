@@ -8,6 +8,13 @@
 //! one of them does not look: a text in a crate that several programs are
 //! made of belongs into `common.txt`.
 //!
+//! A text that is handed to `tr` and is not marked itself is told, where that
+//! can be seen in the source: in an `if` inside of the brackets, or as a
+//! constant of the same source. One that comes there through a variable, a
+//! field or a constant from elsewhere is not found, nor is an English word that
+//! is a value of `tf!`: the first is to be marked with `t!` where it stands, the
+//! second to be handed to `tr`.
+//!
 //! A text is translated in the repository whose sources it is in, so that a
 //! change and its translations are one commit. What the system has translated
 //! need not be translated again for the programs. A file that both have
@@ -29,7 +36,7 @@ use packages::{Marked, Repository};
 
 use crate::catalogue::{self, parse};
 use crate::lines::said;
-use crate::{APART, Locale, files, fill, locale};
+use crate::{APART, Locale, files, fill, locale, parted};
 
 /// Something a file of a language has wrong, or lacks.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -77,7 +84,7 @@ impl fmt::Display for Report {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         writeln!(f, "{} marked for translation.", count(self.texts, "text"))?;
         for place in &self.hidden {
-            writeln!(f, "{place}: this text is a part of what is handed to tr(), where nobody finds it; mark it with t!()")?;
+            writeln!(f, "{place}: this text is handed to tr() in a way that nobody finds it; mark it with t!()")?;
         }
         for Language { tag, name, findings } in &self.languages {
             if findings.is_empty() {
@@ -122,9 +129,15 @@ fn wrong(english: &str, translated: &str) -> Option<String> {
     if values(english) != values(translated) {
         return Some(format!("the translation of {} does not have the same names in braces", Quoted(english)));
     }
-    let (_, apart) = english.rsplit_once(APART)?;
-    let (_, end) = translated.rsplit_once(APART)?;
-    (end == apart).then(|| {
+    // A brace that belongs to no name is shown as it is. If the English text
+    // has none, none is meant.
+    let asked: Vec<&str> = values(english).into_iter().collect();
+    if fill::fits(english, &asked) && !fill::fits(translated, &asked) {
+        return Some(format!("the translation of {} has a brace that belongs to no name", Quoted(english)));
+    }
+    let (shown, apart) = parted(english);
+    let signs = |text: &str| text.matches(APART).count();
+    (apart.is_some() && signs(translated) > signs(shown)).then(|| {
         format!(
             "the translation of {} is shown as it is, and what follows the \"{APART}\" does not belong in it",
             Quoted(english)

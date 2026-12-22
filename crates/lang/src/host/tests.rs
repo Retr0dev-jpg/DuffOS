@@ -202,7 +202,35 @@ fn a_text_that_cannot_be_found_is_told() {
     let report = two.check();
     assert!(!report.is_complete());
     let shown = report.to_string().replace('\\', "/");
-    assert!(shown.contains("DuffOS/kernel/src/power.rs:3: this text is a part of what is handed to tr()"), "{shown}");
+    assert!(shown.contains("DuffOS/kernel/src/power.rs:3: this text is handed to tr() in a way that nobody finds it"), "{shown}");
+}
+
+/// A `|` tells two meanings apart only if one word follows it. A sentence that
+/// lists the characters a name cannot have ends with one, and so does its
+/// translation.
+#[test]
+fn a_translation_has_the_signs_of_the_text() {
+    let two = Two::new("signs");
+    two.translate();
+    two.write("DuffOS/kernel/src/menu.rs", "tr(\"None of these:  < > |\");\ntf!(\"{count} files|heading\", count = 2);");
+    let translated = |list: &str, files: &str| {
+        let texts = format!("\"None of these:  < > |\" = \"{list}\"\n\"{{count}} files|heading\" = \"{files}\"\n");
+        two.write("DuffOS/languages/it/system.txt", &texts);
+        found(&two.check())
+    };
+    assert_eq!(translated("Nessuno di questi:  < > |", "{count} file"), [""; 0]);
+    let apart = "DuffOS/languages/it/system.txt:2 the translation of \"{count} files|heading\" is shown as it is, and what \
+                 follows the \"|\" does not belong in it";
+    // Taken over, and translated.
+    assert_eq!(translated("Nessuno", "{count} file|heading"), [apart]);
+    assert_eq!(translated("Nessuno", "{count} file|titolo"), [apart]);
+    assert_eq!(
+        translated("Nessuno {", "{count} file }"),
+        [
+            "DuffOS/languages/it/system.txt:1 the translation of \"None of these:  < > |\" has a brace that belongs to no name",
+            "DuffOS/languages/it/system.txt:2 the translation of \"{count} files|heading\" has a brace that belongs to no name",
+        ]
+    );
 }
 
 #[test]
