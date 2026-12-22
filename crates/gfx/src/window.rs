@@ -147,6 +147,7 @@ const KIND_DRAG_LEAVE: u32 = 13;
 const KIND_DROP: u32 = 14;
 const KIND_DRAG_END: u32 = 15;
 const KIND_AGAIN: u32 = 16;
+// The numbers after these are given out in the crate `duffos-abi` (`event`).
 
 // A key is written as its group in the highest byte and a number in the
 // rest: a character, a function key, or one of the named keys.

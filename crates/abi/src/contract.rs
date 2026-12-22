@@ -20,17 +20,24 @@
 //! A new call, number, limit or structure gets its place in the table here in
 //! the same change that adds it, under the number of the next version,
 //! [`crate::ABI_VERSION`] + 1 (`2 => [THREAD_START],` in a row of its own);
-//! the test names what was forgotten. It is no part of the promise, and may
-//! still change, until that version is released. Then
-//! [`crate::ABI_VERSION`] is raised, and the test writes the file of the new
-//! version, to be looked through and put beside the older ones.
+//! the test names what was forgotten.
+//!
+//! What stands under the next version is *planned*. Its number is given out
+//! and nobody else takes it, but it is no part of the promise, may still
+//! change, and need not be built yet: the numbers of the calls and errors of
+//! this version were given out together, before the first of them was built.
+//! When the version is released, [`crate::ABI_VERSION`] is raised, and the
+//! test writes the file of the new version, to be looked through and put
+//! beside the older ones. Whatever has not been built by then moves on to the
+//! version after it first: a promise about something that is not there would
+//! be kept for good as well.
 
 use core::mem::{offset_of, size_of};
 
 use crate::{
     DateTime, DirEntry, Endpoint, Error, ExitInfo, MemoryInfo, NeighbourRecord, NetInfo, PingReply, SocketRecord,
-    StartInfo, SystemInfo, TaskList, TaskRecord, VolumeInfo, WindowInfo, call, clipboard, drag, ended, layout, log, net,
-    note, power, task, test, window,
+    StartInfo, SystemInfo, TaskList, TaskRecord, VolumeInfo, WindowInfo, call, clipboard, drag, ended, event, layout, log,
+    net, note, power, task, test, window,
 };
 
 /// A system call.
@@ -136,7 +143,8 @@ macro_rules! records {
     };
 }
 
-/// Every system call, in the order of the numbers within each version.
+/// Every system call, in the order of the numbers within each version, and
+/// what is planned by the areas of the system that need it.
 pub const CALLS: &[Call] = calls! {
     1 => [
         EXIT, WRITE, UPTIME, CLOCK, SLEEP, YIELD, MEMORY_MAP, MEMORY_UNMAP, MEMORY_INFO,
@@ -154,6 +162,48 @@ pub const CALLS: &[Call] = calls! {
         NET_INFO, NET_CONTROL, NET_RESOLVE, NET_PING, NET_NEIGHBOURS, NET_SOCKETS,
         SOCKET_OPEN, SOCKET_BIND, SOCKET_CONNECT, SOCKET_LISTEN, SOCKET_ACCEPT, SOCKET_SEND, SOCKET_RECEIVE,
         SOCKET_CLOSE,
+    ],
+
+    // Installing and starting the system: disks as such, the variables of the
+    // firmware.
+    2 => [
+        DISK_LIST, DISK_READ, DISK_CLAIM, DISK_RELEASE, DISK_WRITE, DISK_FLUSH,
+        BOOT_INFO, BOOT_NEXT, FIRMWARE_READ, FIRMWARE_WRITE,
+    ],
+    // Disks and file systems.
+    2 => [FS_SYNC, FS_REPLACE, FS_VOLUME, FS_ACCESS, VOLUME_LIST, VOLUME_CONTROL, VOLUME_REPORT],
+    // Buses and devices.
+    2 => [
+        USB_LIST, USB_OPEN, USB_CLOSE, USB_DESCRIPTORS, USB_SETTING, USB_CONTROL, USB_TRANSFER, USB_STREAM,
+        BLUETOOTH_INFO, BLUETOOTH_LIST, BLUETOOTH_CONTROL,
+    ],
+    // The core of the kernel: threads, several windows, libraries, memory.
+    2 => [
+        SYSTEM_STATE, LIBRARY_OPEN, PROGRAM_LEVEL,
+        THREAD_START, THREAD_EXIT, THREAD_JOIN, THREAD_DETACH, THREAD_BASE, THREAD_LEVEL, FUTEX_WAIT, FUTEX_WAKE,
+        WINDOW_OPEN, WINDOW_CLOSE, WINDOW_EVENT_ANY, WINDOW_POST,
+    ],
+    // Security and users.
+    2 => [
+        USERS_LIST, USER_CREATE, USER_CHANGE, USER_PASSWORD, USER_REMOVE, SESSION, ELEVATE, PICK_FILE, PICK_DONE,
+        DISK_LOCK_CREATE, DISK_LOCK_CHANGE, DISK_LOCK_INFO,
+    ],
+    // Power.
+    2 => [POWER_INFO, BATTERY_INFO, POWER_CONTROL],
+    // The network, random numbers and the time.
+    2 => [
+        RANDOM, CLOCK_UTC,
+        NET_INFO6, NET_RESOLVE_ALL, NET_PING_TO, NET_PEERS, FIREWALL_KEPT,
+        SOCKET_CONNECT_TO, SOCKET_ACCEPT_FROM, SOCKET_SEND_TO, SOCKET_RECEIVE_FROM,
+    ],
+    // The desktop.
+    2 => [APPEARANCE, NOTIFY, NOTIFY_WITHDRAW, SCREENS, SCREEN_SET],
+    // Sound, and what programs need that were written for other systems.
+    2 => [
+        PROGRAM_START, PROGRAM_ENVIRONMENT, FS_SET_TIME,
+        FILE_OPEN, HANDLE_READ, HANDLE_WRITE, HANDLE_SEEK, HANDLE_STATE, HANDLE_SIZE, HANDLE_SYNC, HANDLE_LOCK,
+        HANDLE_COPY, HANDLE_CLOSE, PIPE, POLL,
+        SOUND_OPEN, SOUND_WRITE, SOUND_READ, SOUND_CONTROL, SOUND_STATE, SOUND_LIST, SOUND_SIGNAL, SOUND_CLOSE,
     ],
 };
 
@@ -175,6 +225,24 @@ pub const FAILURES: &[Failure] = failures! {
         NotConnected,
         Unknown,
     ],
+
+    // Installing and starting the system. The first of them also stands for a
+    // file that is open and an interface that is taken.
+    2 => [InUse, NotOffered, FirmwareError],
+    // Disks and file systems.
+    2 => [OtherVolume, ReadOnlyVolume, VolumeLocked],
+    // The core of the kernel.
+    2 => [TooManyThreads, WrongVersion],
+    // Security and users.
+    2 => [Cancelled],
+    // The network.
+    2 => [Blocked],
+    // The desktop.
+    2 => [Busy],
+    // Programs that were written for other systems.
+    2 => [BadHandle, TooManyOpen, BrokenPipe],
+    // Buses and devices, and sound.
+    2 => [NoSuchDevice, DeviceGone, DeviceRefused, NoBandwidth],
 };
 
 /// Every number that keeps its value for good. Where the stack of a program
@@ -205,6 +273,17 @@ pub const NUMBERS: &[Number] = numbers! {
         test::PANIC, test::FAULT, test::STACK, test::TAKE_MEMORY, test::SKIP_POWER_METHODS, test::LEAVE_ACPI,
         test::WRITE_TEST_PROGRAM, test::MEMORY,
     ],
+
+    // The core of the kernel.
+    2 => [event::POSTED, test::STRESS],
+    // Security and users.
+    2 => [test::GUARD_QUESTIONS],
+    // Power.
+    2 => [window::AWAKE, power::SLEEP, test::ACPI_EVENT, test::ACPI_RESOURCES, test::WAKE_VECTOR],
+    // The desktop.
+    2 => [window::SCALE, event::APPEARANCE],
+    // Sound.
+    2 => [event::MEDIA],
 };
 
 /// Every limit: how much of something a program can count on. One may be

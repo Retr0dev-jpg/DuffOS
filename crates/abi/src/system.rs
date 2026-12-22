@@ -184,6 +184,9 @@ pub mod log {
 pub mod power {
     pub const RESTART: u64 = 1;
     pub const POWER_OFF: u64 = 2;
+    /// The computer sleeps until the user wakes it; the programs stay as they
+    /// are.
+    pub const SLEEP: u64 = 3;
 }
 
 /// What [`crate::call::TEST_KERNEL`] can do.
@@ -210,4 +213,19 @@ pub mod test {
     /// `(*mut [u64; 2])`: how many page frames are free, and how many bytes
     /// of the kernel's own heap are in use.
     pub const MEMORY: u64 = 8;
+    /// `()`: every processor is kept busy for a while with what they can get
+    /// into each other's way with: tasks that start and end, memory, locks.
+    pub const STRESS: u64 = 9;
+    /// `(number)`: the kernel does what it does when the firmware reports the
+    /// event with this number.
+    pub const ACPI_EVENT: u64 = 10;
+    /// `(text name)`: writes to the log what the device with this name in the
+    /// tables of the firmware uses: its addresses and interrupts.
+    pub const ACPI_RESOURCES: u64 = 11;
+    /// `(which)`: which way back the next deep sleep names to the firmware:
+    /// the usual one, or the one that begins with 32 bits.
+    pub const WAKE_VECTOR: u64 = 12;
+    /// `(which)`: shows one of the questions of the panel in which the system
+    /// asks for passwords and rights.
+    pub const GUARD_QUESTIONS: u64 = 13;
 }

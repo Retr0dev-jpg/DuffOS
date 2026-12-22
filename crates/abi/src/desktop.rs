@@ -49,6 +49,14 @@ pub mod window {
     /// is [`super::drag::NOTHING`] from the moment the pointer comes over
     /// it until the program says otherwise.
     pub const DROP: u64 = 5;
+    /// How many pixels of the screen the program draws for one of its own, in
+    /// quarters: 4 (as many), 5, 6 or 8 (twice as many each way). From then on
+    /// the pictures it hands over are in pixels of the screen; the size of the
+    /// window and the places in its events stay in its own.
+    pub const SCALE: u64 = 6;
+    /// Whether the computer is to stay awake for the program, which plays or
+    /// copies something: value 1 or 0. It ends with the window.
+    pub const AWAKE: u64 = 7;
 
     /// The program wants to be asked to close, the way the close button of
     /// the window asks it.
@@ -57,6 +65,24 @@ pub mod window {
     pub const CLOSE_PROMPTING: u64 = 2;
     /// The user decided to keep the window open.
     pub const CLOSE_DECLINED: u64 = 3;
+}
+
+/// What has happened to a window: the first of the numbers
+/// [`crate::call::WINDOW_EVENT`] writes. Those from 1 to 16 are in the
+/// `duffos-gfx` crate (`window.rs`), which says what the others stand for.
+/// Later ones are given out here, so that no two are the same. A program
+/// passes over an event with a number it does not know.
+pub mod event {
+    /// The user has changed how things are to look, which
+    /// [`crate::call::APPEARANCE`] tells.
+    pub const APPEARANCE: u32 = 17;
+    /// A thread of the program has something to say to the one that looks
+    /// after the window: the value it passed to
+    /// [`crate::call::WINDOW_POST`].
+    pub const POSTED: u32 = 18;
+    /// The user pressed a key for the program that plays something: play or
+    /// pause, the next one, the one before, stop.
+    pub const MEDIA: u32 = 19;
 }
 
 /// What the clipboard can hold.

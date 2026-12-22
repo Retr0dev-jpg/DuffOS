@@ -1,6 +1,10 @@
 //! Why a system call did not do what it was asked, and how the kernel says so.
 
 /// Why a system call did not do what it was asked.
+///
+/// An error that stands under the next version of the contract in the tables
+/// of [`crate::contract`] is planned: its code is given out and has its words,
+/// and what it is for may not be built yet.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u32)]
 pub enum Error {
@@ -34,6 +38,20 @@ pub enum Error {
     NoWindow = 13,
     /// No more windows can be opened right now.
     TooManyWindows = 14,
+    /// The user was asked and said no, or closed the question.
+    Cancelled = 15,
+    /// Too much was asked for in a short time. It can be tried again later.
+    Busy = 16,
+    /// The program has as many threads as a program can have, or the system
+    /// as many tasks as it can.
+    TooManyThreads = 17,
+    /// It is there, but older than the version that was asked for.
+    WrongVersion = 18,
+    /// The firmware, or the way this system was started, has no such thing.
+    NotOffered = 19,
+    /// The firmware did not do it; [`crate::call::ERROR_DETAIL`] says what it
+    /// answered.
+    FirmwareError = 20,
 
     // Files. The first fifteen mirror the errors of the file system.
     NotFound = 32,
@@ -57,6 +75,25 @@ pub enum Error {
     DiskDeviceError = 47,
     DiskTimeout = 48,
     DiskRemoved = 49,
+    /// Somebody else has it: a part of a disk that was claimed or belongs to
+    /// a mounted volume, a file that is open, an interface of a device.
+    InUse = 50,
+    /// The two places lie on different volumes. A file cannot be renamed from
+    /// one to the other, only copied.
+    OtherVolume = 51,
+    /// Nothing can be changed on the volume; [`crate::call::ERROR_DETAIL`]
+    /// says why.
+    ReadOnlyVolume = 52,
+    /// The volume is encrypted, and its password was not given yet.
+    VolumeLocked = 53,
+    /// The program has no handle with this number, or the handle stands for
+    /// something that cannot do this.
+    BadHandle = 54,
+    /// The program has as many handles as a program can have.
+    TooManyOpen = 55,
+    /// The end of the pipe that is read from is closed: nobody would ever
+    /// read what is written.
+    BrokenPipe = 56,
 
     // The registry.
     /// The text is not a key of the registry.
@@ -86,6 +123,18 @@ pub enum Error {
     NoSuchSocket = 87,
     /// The socket is not connected, or not in the state the call needs.
     NotConnected = 88,
+    /// The firewall does not let the program do this.
+    Blocked = 89,
+
+    // Devices.
+    /// There is no such device.
+    NoSuchDevice = 96,
+    /// The device was there and was taken away.
+    DeviceGone = 97,
+    /// The device answered that it does not do this.
+    DeviceRefused = 98,
+    /// The device needs more of the bus at a steady pace than is left.
+    NoBandwidth = 99,
 
     /// A code this version of the contract does not know.
     Unknown = 0xFFFF,
@@ -109,6 +158,12 @@ impl Error {
             12 => Error::TooManyPrograms,
             13 => Error::NoWindow,
             14 => Error::TooManyWindows,
+            15 => Error::Cancelled,
+            16 => Error::Busy,
+            17 => Error::TooManyThreads,
+            18 => Error::WrongVersion,
+            19 => Error::NotOffered,
+            20 => Error::FirmwareError,
             32 => Error::NotFound,
             33 => Error::NotAFolder,
             34 => Error::IsAFolder,
@@ -127,6 +182,13 @@ impl Error {
             47 => Error::DiskDeviceError,
             48 => Error::DiskTimeout,
             49 => Error::DiskRemoved,
+            50 => Error::InUse,
+            51 => Error::OtherVolume,
+            52 => Error::ReadOnlyVolume,
+            53 => Error::VolumeLocked,
+            54 => Error::BadHandle,
+            55 => Error::TooManyOpen,
+            56 => Error::BrokenPipe,
             64 => Error::BadKey,
             65 => Error::BadValue,
             66 => Error::BranchFull,
@@ -139,6 +201,11 @@ impl Error {
             86 => Error::TooManySockets,
             87 => Error::NoSuchSocket,
             88 => Error::NotConnected,
+            89 => Error::Blocked,
+            96 => Error::NoSuchDevice,
+            97 => Error::DeviceGone,
+            98 => Error::DeviceRefused,
+            99 => Error::NoBandwidth,
             _ => Error::Unknown,
         }
     }
@@ -165,6 +232,12 @@ impl Error {
             Error::TooManyPrograms => "too many programs are running",
             Error::NoWindow => "the program has no window",
             Error::TooManyWindows => "too many windows are open",
+            Error::Cancelled => "it was called off",
+            Error::Busy => "too much at once",
+            Error::TooManyThreads => "too many threads are running",
+            Error::WrongVersion => "the version that is there is too old",
+            Error::NotOffered => "this computer does not offer it",
+            Error::FirmwareError => "the firmware reported an error",
             Error::NotFound => "no such file or folder",
             Error::NotAFolder => "not a folder",
             Error::IsAFolder => "is a folder",
@@ -183,6 +256,13 @@ impl Error {
             Error::DiskDeviceError => "disk error (device reported an error)",
             Error::DiskTimeout => "disk error (device did not respond)",
             Error::DiskRemoved => "disk error (device is no longer connected)",
+            Error::InUse => "it is in use",
+            Error::OtherVolume => "it is on another volume",
+            Error::ReadOnlyVolume => "the volume can only be read",
+            Error::VolumeLocked => "the volume is locked",
+            Error::BadHandle => "nothing is open under that number",
+            Error::TooManyOpen => "too many files are open",
+            Error::BrokenPipe => "nobody reads from the pipe any more",
             Error::BadKey => "not a key of the registry",
             Error::BadValue => "not a value the registry can hold",
             Error::BranchFull => "the branch of the registry is full",
@@ -195,6 +275,11 @@ impl Error {
             Error::TooManySockets => "too many connections are open",
             Error::NoSuchSocket => "no such connection",
             Error::NotConnected => "not connected",
+            Error::Blocked => "the firewall does not allow it",
+            Error::NoSuchDevice => "no such device",
+            Error::DeviceGone => "the device is no longer connected",
+            Error::DeviceRefused => "the device refused",
+            Error::NoBandwidth => "the bus has no room for it",
             Error::Unknown => "an error this program does not know",
         }
     }

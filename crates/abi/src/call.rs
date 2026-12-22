@@ -1,5 +1,15 @@
 //! The numbers of the system calls. Arguments are listed in the order of
 //! the registers; "text" and "bytes" stand for a pointer and a length.
+//!
+//! A call that stands under the next version of the contract in the tables of
+//! [`crate::contract`] is planned. Its number is given out, so that nobody
+//! else takes it. A system in which it is not built yet answers
+//! [`crate::Error::BadCall`], and until that version is released, what it
+//! takes and answers may still change.
+//!
+//! The numbers come in groups of sixteen, and the kernel has a file for each
+//! group (`kernel/src/user/syscall`). What a group has left over is for what
+//! its area needs later.
 
 /// `(code)`: ends the program. Does not return.
 pub const EXIT: u64 = 0;
@@ -324,3 +334,377 @@ pub const SOCKET_RECEIVE: u64 = 118;
 /// `(socket)`: closes a socket. A TCP connection is ended in good
 /// order; what was sent before still goes out.
 pub const SOCKET_CLOSE: u64 = 119;
+
+// Random numbers, universal time, the state of the system, libraries,
+// and more about programs.
+
+/// `(bytes buffer)`: fills the buffer with random numbers that nobody can
+/// guess, 4096 bytes at most. Soon after the start of the system it can wait
+/// until there is enough to make them from.
+pub const RANDOM: u64 = 128;
+/// `()`: the seconds since the beginning of 1970 in universal time, whatever
+/// zone the clock of the computer is set to.
+pub const CLOCK_UTC: u64 = 129;
+/// `(bytes buffer)`: how much the system has to do: its processors, its
+/// memory and its swap. Writes as much of the record as the buffer holds and
+/// answers how long the whole is.
+pub const SYSTEM_STATE: u64 = 130;
+/// `(text name, version)`: puts a library that programs share into the
+/// memory of this one, of the version named or a later one. Answers the
+/// address of the table of its functions, and the same address when it is
+/// asked for again. The library stays until the program ends.
+pub const LIBRARY_OPEN: u64 = 131;
+/// `(program, level)`: programs of the system only: how urgent the program
+/// with this number is, beside the others.
+pub const PROGRAM_LEVEL: u64 = 132;
+/// `(address of a record, its length)`: starts a program like [`SPAWN`], and
+/// says more about it: its folder, its environment, and which handles of this
+/// program it gets as its input, its output and the place for its errors.
+/// Answers its number.
+pub const PROGRAM_START: u64 = 133;
+/// `(bytes buffer)`: the environment the program was started with, texts of
+/// the form `NAME=value`, each ended by a zero byte. Answers their length; if
+/// that is more than the buffer holds, nothing useful was written.
+pub const PROGRAM_ENVIRONMENT: u64 = 134;
+
+// Threads: several tasks in the memory of one program. The one a program
+// starts with has the number 1.
+
+/// `(address of a record, its length)`: starts a thread. The record says
+/// where it begins, what it is given, and how large its stack is. Answers its
+/// number.
+pub const THREAD_START: u64 = 144;
+/// `(value)`: ends the thread that makes the call. Does not return. With the
+/// last thread the program ends, with code 0.
+pub const THREAD_EXIT: u64 = 145;
+/// `(thread, milliseconds)`: waits until a thread has ended and answers the
+/// value it passed to [`THREAD_EXIT`]. [`super::Error::NotFound`] if there is
+/// no such thread, or if somebody has asked for its value already.
+pub const THREAD_JOIN: u64 = 146;
+/// `(thread)`: lets go of a thread: nobody is going to ask for its value.
+pub const THREAD_DETACH: u64 = 147;
+/// `(address)`: where the segment register `fs` points for the thread that
+/// makes the call: the place for what it has for itself.
+pub const THREAD_BASE: u64 = 148;
+/// `(thread, level)`: how urgent a thread is; zero stands for the one that
+/// makes the call. Answers the level it had. Any program may choose between
+/// ordinary and less than that, a program of the system also more.
+pub const THREAD_LEVEL: u64 = 149;
+/// `(address, expected, milliseconds)`: waits until [`FUTEX_WAKE`] is called
+/// for this address, unless the number of 32 bits there is another one than
+/// expected. Answers 0 if it was woken, 1 if the number was another one.
+pub const FUTEX_WAIT: u64 = 150;
+/// `(address, count)`: wakes threads of the program that wait at this
+/// address, so many at most. Answers how many.
+pub const FUTEX_WAKE: u64 = 151;
+
+// Volumes, and more about files.
+
+/// `(text path)`: comes back when every change that was made so far on the
+/// volume with this path is on the medium itself.
+pub const FS_SYNC: u64 = 160;
+/// `(text from, text to)`: like [`FS_RENAME`], but a file that has the name
+/// already is replaced: there is no moment at which neither of the two is
+/// there.
+pub const FS_REPLACE: u64 = 161;
+/// `(text path, bytes buffer)`: the volume with this path, as the record that
+/// [`VOLUME_LIST`] writes of it.
+pub const FS_VOLUME: u64 = 162;
+/// `(text path, owner, mode)`: whose a file or folder is, and who may read
+/// and change it. For each of the two there is a value that leaves it as it
+/// is. Answers what was there before: the owner in the upper, the mode in the
+/// lower 32 bits.
+pub const FS_ACCESS: u64 = 163;
+/// `(text path, time)`: changes when a file or folder is said to have been
+/// changed last.
+pub const FS_SET_TIME: u64 = 164;
+/// `(bytes buffer)`: the volumes the system knows, a record for each, its own
+/// one first. Answers how many bytes they take; if that is more than the
+/// buffer holds, nothing useful was written.
+pub const VOLUME_LIST: u64 = 168;
+/// `(what, volume)`: 1 opens a volume, 2 gets it ready to be taken out, 3
+/// looks for damage on it, 4 repairs it, 5 has the system ask the user for
+/// its password, 6 looks at the disks again. Looking and repairing go on
+/// after the call; the record of the volume says how far they are.
+pub const VOLUME_CONTROL: u64 = 169;
+/// `(volume, bytes buffer)`: what was found when the volume was last looked
+/// at for damage, a line for each thing. Answers the length of the text.
+pub const VOLUME_REPORT: u64 = 170;
+
+// Handles: numbers for what a program has open, which remember how far it has
+// read. 0, 1 and 2 are its input, its output and the place for its errors.
+
+/// `(text path, flags)`: opens a file; the flags say whether it is read or
+/// written, and whether it is made, emptied or added to. Answers the lowest
+/// handle that is free.
+pub const FILE_OPEN: u64 = 176;
+/// `(handle, bytes buffer, offset, milliseconds)`: reads from this place in
+/// the file, or, with a value of its own, from where the handle is. Answers
+/// the number of bytes, zero at the end. A pipe waits until there are some.
+pub const HANDLE_READ: u64 = 177;
+/// `(handle, bytes data, offset, milliseconds)`: writes, with the place given
+/// as in [`HANDLE_READ`]. Answers how many bytes were taken.
+pub const HANDLE_WRITE: u64 = 178;
+/// `(handle, distance, from)`: moves the place the handle is at, counted from
+/// the start (0), from where it is (1) or from the end (2). Answers the new
+/// place.
+pub const HANDLE_SEEK: u64 = 179;
+/// `(handle, bytes buffer)`: what the handle stands for: its kind, its size
+/// and where it is. Writes as much of the record as the buffer holds and
+/// answers how long the whole is.
+pub const HANDLE_STATE: u64 = 180;
+/// `(handle, size)`: cuts a file to this size, or makes it as long as that
+/// with zeros.
+pub const HANDLE_SIZE: u64 = 181;
+/// `(handle)`: comes back when what was written to the file is on the medium
+/// itself.
+pub const HANDLE_SYNC: u64 = 182;
+/// `(handle, start, length, kind)`: keeps other programs from a part of the
+/// file: 1 lets them read there, 2 does not, 0 gives the part free. Never
+/// waits: [`super::Error::InUse`] if somebody else has some of it.
+pub const HANDLE_LOCK: u64 = 183;
+/// `(handle, to)`: a second handle for the same thing, with this number or,
+/// with a value of its own, the lowest one that is free. Answers the number.
+pub const HANDLE_COPY: u64 = 184;
+/// `(handle)`: lets go of what the handle stands for.
+pub const HANDLE_CLOSE: u64 = 185;
+/// `(*mut [u32; 2], flags)`: makes a pipe and writes its two handles: the end
+/// that is read from and the end that is written to.
+pub const PIPE: u64 = 186;
+/// `(address of records, count, milliseconds)`: waits until one of several
+/// things happens: something can be read or written, a program has ended, the
+/// window has an event. Answers how many of them happened, and marks those.
+pub const POLL: u64 = 187;
+
+// More windows, notifications, the look of the system and its screens. The
+// calls for windows name the one they mean in the upper half of `rax`; zero
+// stands for the window a program has from its start.
+
+/// `(address of a record, its length)`: opens another window for the program.
+/// Answers its number.
+pub const WINDOW_OPEN: u64 = 192;
+/// `()`: closes the window named, which cannot be the one the program has
+/// from its start.
+pub const WINDOW_CLOSE: u64 = 193;
+/// `(*mut [u8; 24], milliseconds)`: like [`WINDOW_EVENT`], for all windows of
+/// the program. Answers the number of the window the event is about.
+pub const WINDOW_EVENT_ANY: u64 = 194;
+/// `(value)`: puts [`super::event::POSTED`] with this value among the events
+/// of the window named: that is how a thread tells the one that looks after
+/// the window that it is done.
+pub const WINDOW_POST: u64 = 195;
+/// `(bytes buffer)`: how the user wants things to look: how large, light or
+/// dark, with which colour, in which language. Writes as much of the record
+/// as the buffer holds and answers how long the whole is.
+pub const APPEARANCE: u64 = 196;
+/// `(text, kind, text argument)`: tells the user something in a corner of the
+/// screen: a line that is its title, and below it more. The argument is what
+/// the program is started with when the user clicks there. Answers the number
+/// of the notification; [`super::Error::Busy`] if there were too many at once.
+pub const NOTIFY: u64 = 197;
+/// `(number)`: takes back a notification of this program.
+pub const NOTIFY_WITHDRAW: u64 = 198;
+/// `(bytes buffer)`: the screens, a record for each: where it is, its size,
+/// and whether that can be changed at once. Answers how many there are.
+pub const SCREENS: u64 = 199;
+/// `(screen, width, height)`: programs of the system only: gives a screen
+/// another size at once. [`super::Error::Unsupported`] if the system has no
+/// driver for it, [`super::Error::BadArgument`] for a size it does not have.
+pub const SCREEN_SET: u64 = 200;
+
+// Disks as such, how the system is started, and the variables of the
+// firmware: what it takes to install the system. Programs of the system only.
+
+/// `(bytes buffer)`: the disks, a record for each. Answers how many bytes
+/// they take; if that is more than the buffer holds, nothing useful was
+/// written.
+pub const DISK_LIST: u64 = 208;
+/// `(disk, first sector, bytes buffer)`: reads whole sectors of a disk, a
+/// megabyte at most.
+pub const DISK_READ: u64 = 209;
+/// `(disk, first sector, sectors)`: takes a part of a disk to write to.
+/// Answers the number of the claim, which ends with the program.
+/// [`super::Error::InUse`] if a volume that is mounted lies there, or if
+/// somebody else has some of it.
+pub const DISK_CLAIM: u64 = 210;
+/// `(claim)`: gives a part of a disk back.
+pub const DISK_RELEASE: u64 = 211;
+/// `(claim, first sector, bytes data)`: writes whole sectors, a megabyte at
+/// most. The sector is counted from the start of the disk. Outside of the
+/// claim nothing can be written ([`super::Error::NotAllowed`]).
+pub const DISK_WRITE: u64 = 212;
+/// `(claim)`: comes back when what was written is on the medium itself.
+pub const DISK_FLUSH: u64 = 213;
+/// `(bytes buffer)`: how this system was started: from which disk, by whom,
+/// and whether the firmware looked at signatures. Answers how many bytes the
+/// record takes.
+pub const BOOT_INFO: u64 = 216;
+/// `(what)`: what the next start does: 0 nothing special, 1 safe mode, 2
+/// recovery, 3 it shows the choices, 4 it starts the version before this one,
+/// 5 it goes to the settings of the firmware, 6 it looks for damage on the
+/// volume.
+pub const BOOT_NEXT: u64 = 217;
+/// `(text name, bytes buffer)`: reads a variable of the firmware, one of
+/// those about starting. Answers how long its value is.
+pub const FIRMWARE_READ: u64 = 218;
+/// `(text name, bytes data)`: writes a variable of the firmware, one of those
+/// that say what is started; without any bytes, takes it away.
+pub const FIRMWARE_WRITE: u64 = 219;
+
+// Users, their rights, and the lock of the disk. Programs of the system only,
+// except for choosing a file. A password is typed into a panel of the system:
+// no call takes one, and no program ever sees one.
+
+/// `(address of records, how many it holds)`: the users of this computer.
+/// Answers how many there are; zero says that it is used without accounts.
+pub const USERS_LIST: u64 = 224;
+/// `(text name, kind, picture)`: makes a user, for whom the system asks for a
+/// password. Answers the number of the user.
+pub const USER_CREATE: u64 = 225;
+/// `(user, what, value or text)`: changes the name, the kind or the picture
+/// of a user.
+pub const USER_CHANGE: u64 = 226;
+/// `(user)`: has the system ask for another password for a user.
+pub const USER_PASSWORD: u64 = 227;
+/// `(user, what)`: removes a user, and says whether the files stay.
+pub const USER_REMOVE: u64 = 228;
+/// `(what)`: locks the screen, or signs the user out. Comes back at once.
+pub const SESSION: u64 = 229;
+/// `(text reason)`: has the system ask whether the program may change what is
+/// not the user's alone. The answer holds until the program ends;
+/// [`super::Error::Cancelled`] if it is no.
+pub const ELEVATE: u64 = 230;
+/// `(address of a record, its length)`: any program: has the system show the
+/// panel for choosing a file. The program may then use what was chosen, even
+/// if it may use no other file. Answers the number of the program that shows
+/// the panel, to be waited for like one that [`SPAWN`] started.
+pub const PICK_FILE: u64 = 231;
+/// `(text path)`: only for the program that shows that panel: what the user
+/// has chosen.
+pub const PICK_DONE: u64 = 232;
+/// `(claim, first sector, address of a record)`: makes the lock of a disk
+/// that is to be encrypted, in a part of it the program has claimed, and
+/// writes the key of the disk and the one for emergencies.
+pub const DISK_LOCK_CREATE: u64 = 233;
+/// `(what, value)`: changes who can open the disk of this system: another key
+/// for emergencies, a user more or less.
+pub const DISK_LOCK_CHANGE: u64 = 234;
+/// `(address of a record)`: whether the disk of this system is encrypted, and
+/// who can open it.
+pub const DISK_LOCK_INFO: u64 = 235;
+
+// Power.
+
+/// `(address of a record)`: what the computer runs on, how full its batteries
+/// are, how warm it is, and what it can do: sleep, change the brightness of
+/// the screen.
+pub const POWER_INFO: u64 = 240;
+/// `(battery, address of a record)`: one battery, counted from zero.
+/// [`super::Error::NotFound`] behind the last one.
+pub const BATTERY_INFO: u64 = 241;
+/// `(what, value)`: programs of the system only: changes the brightness of
+/// the screen, or has the batteries looked at now.
+pub const POWER_CONTROL: u64 = 242;
+
+// The network with addresses of both kinds, of four bytes and of sixteen. The
+// calls above keep to those of four. Here a place is a record with sixteen
+// bytes for the address, in which one of four has its usual form
+// (`::ffff:a.b.c.d`), and a port.
+
+/// `(bytes buffer)`: the state of the network where addresses have sixteen
+/// bytes: those of this computer, the router and the name servers.
+pub const NET_INFO6: u64 = 256;
+/// `(text name, buffer, addresses it holds, milliseconds)`: like
+/// [`NET_RESOLVE`], sixteen bytes for each address, in the order in which
+/// they are to be tried.
+pub const NET_RESOLVE_ALL: u64 = 257;
+/// `(address of a place, number, milliseconds, buffer for a PingReply)`: like
+/// [`NET_PING`], for an address of either kind.
+pub const NET_PING_TO: u64 = 258;
+/// `(what, bytes buffer)`: with 1 the machines on the cable, as
+/// [`NET_NEIGHBOURS`] tells of them, with 2 the sockets, as [`NET_SOCKETS`]
+/// does, with addresses of both kinds.
+pub const NET_PEERS: u64 = 259;
+/// `(bytes buffer)`: programs of the system only: which programs wait for
+/// others on a port that the firewall keeps closed. Answers how many bytes
+/// the records take.
+pub const FIREWALL_KEPT: u64 = 260;
+/// `(socket, address of a place, milliseconds)`: like [`SOCKET_CONNECT`], for
+/// an address of either kind.
+pub const SOCKET_CONNECT_TO: u64 = 264;
+/// `(socket, address of a place, milliseconds)`: like [`SOCKET_ACCEPT`]: the
+/// place says who has connected.
+pub const SOCKET_ACCEPT_FROM: u64 = 265;
+/// `(socket, bytes, address of a place, milliseconds)`: sends the bytes as
+/// one datagram, like [`SOCKET_SEND`], to an address of either kind.
+pub const SOCKET_SEND_TO: u64 = 266;
+/// `(socket, bytes buffer, address of a place, milliseconds)`: receives, like
+/// [`SOCKET_RECEIVE`]: the place says from whom.
+pub const SOCKET_RECEIVE_FROM: u64 = 267;
+
+// Sound: 48,000 times a second one number of 16 bits for the left and one for
+// the right side.
+
+/// `(kind, 0)`: opens a stream: 1 to play, 2 to record. Answers its number.
+/// Whatever is open is closed when the program ends.
+pub const SOUND_OPEN: u64 = 272;
+/// `(stream, bytes data, milliseconds)`: plays. Waits until there is room for
+/// some of it and answers how many bytes were taken.
+pub const SOUND_WRITE: u64 = 273;
+/// `(stream, bytes buffer, milliseconds)`: reads what was recorded. Waits
+/// until there is something and answers how many bytes it was.
+pub const SOUND_READ: u64 = 274;
+/// `(stream, what, value)`: 1 stops for a while, 2 goes on, 3 throws away what
+/// waits to be played, 4 says how loud it is (0 to 100), 5 waits until all of
+/// it was played, for so many milliseconds at most.
+pub const SOUND_CONTROL: u64 = 275;
+/// `(stream, bytes buffer)`: how much waits, was played and was missed.
+/// Writes as much of the record as the buffer holds and answers how long the
+/// whole is.
+pub const SOUND_STATE: u64 = 276;
+/// `(bytes buffer)`: the devices that play and record, and which programs use
+/// them. Answers how many bytes the records take.
+pub const SOUND_LIST: u64 = 277;
+/// `(which)`: plays a sound of the system: 1 for something worth knowing, 2 a
+/// warning, 3 something went wrong, 4 something is done, 5 an alarm. It is played to its
+/// end, also if the program ends before that.
+pub const SOUND_SIGNAL: u64 = 278;
+/// `(stream)`: plays what still waits and closes the stream.
+pub const SOUND_CLOSE: u64 = 279;
+
+// Devices on the USB, such as printers and cameras, and Bluetooth. The two
+// lists and what Bluetooth is doing are for everyone, the rest is for programs
+// of the system only. What a program has open is closed when it ends.
+
+/// `(bytes buffer)`: the interfaces of the devices on the USB, a record for
+/// each. Answers how many there are.
+pub const USB_LIST: u64 = 288;
+/// `(device, interface)`: takes an interface for this program. Answers its
+/// handle; [`super::Error::InUse`] if the system or another program has it.
+pub const USB_OPEN: u64 = 289;
+/// `(handle)`: gives an interface back.
+pub const USB_CLOSE: u64 = 290;
+/// `(handle, bytes buffer)`: how the device describes itself, as it sends it.
+/// Answers how many bytes that is.
+pub const USB_DESCRIPTORS: u64 = 291;
+/// `(handle, setting)`: chooses one of the settings the interface has.
+pub const USB_SETTING: u64 = 292;
+/// `(handle, setup, bytes buffer, milliseconds)`: a request to the interface;
+/// the eight bytes it begins with are in the register itself. Answers how many
+/// bytes were moved.
+pub const USB_CONTROL: u64 = 293;
+/// `(handle, endpoint, bytes buffer, milliseconds)`: moves bytes to or from
+/// the device, a megabyte at most. Answers how many.
+pub const USB_TRANSFER: u64 = 294;
+/// `(handle, endpoint, bytes buffer, milliseconds)`: takes what a device sends
+/// at a steady pace, such as the picture of a camera; the first call has it
+/// begin. Answers how many bytes were written, always whole packets.
+pub const USB_STREAM: u64 = 295;
+/// `(address of a record)`: whether there is Bluetooth, and what it is doing.
+pub const BLUETOOTH_INFO: u64 = 296;
+/// `(bytes buffer)`: the devices Bluetooth knows and those it has found
+/// nearby, a record for each.
+pub const BLUETOOTH_LIST: u64 = 297;
+/// `(what, address)`: switches Bluetooth on or off, looks for devices, and
+/// joins with one of them or forgets it.
+pub const BLUETOOTH_CONTROL: u64 = 298;

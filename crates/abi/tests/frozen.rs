@@ -196,9 +196,9 @@ fn no_number_has_two_meanings_and_no_name_two_numbers() {
 /// How the names of numbers begin that a program puts into the same place, so
 /// that each of them has to differ from the others. A name belongs to the
 /// longest one it begins with.
-const FAMILIES: [&str; 13] = [
-    "START_", "WRITE_", "SPAWN_", "ended::", "window::", "window::CLOSE_", "clipboard::", "task::", "log::", "power::",
-    "net::state::", "net::CLOCK_", "test::",
+const FAMILIES: [&str; 14] = [
+    "START_", "WRITE_", "SPAWN_", "ended::", "window::", "window::CLOSE_", "event::", "clipboard::", "task::", "log::",
+    "power::", "net::state::", "net::CLOCK_", "test::",
 ];
 
 /// Two numbers of one family with the same value.
@@ -227,10 +227,17 @@ fn numbers_that_stand_in_one_place_differ() {
     // What two people add without knowing of each other is found, and what
     // stands in different places may be the same.
     let mut more = numbers.clone();
-    more.extend([("window::SCALE", 6), ("window::AWAKE", 6), ("window::CLOSE_LATER", 5), ("power::SLEEP", 2)]);
-    assert_eq!(alike(&more), [("window::SCALE", "window::AWAKE"), ("power::POWER_OFF", "power::SLEEP")]);
+    more.extend([("window::ONE", 100), ("window::OTHER", 100), ("window::CLOSE_LATER", 5), ("power::LATER", 2)]);
+    assert_eq!(alike(&more), [("window::ONE", "window::OTHER"), ("power::POWER_OFF", "power::LATER")]);
 }
 
+/// Something that names the next version is planned. Its number is given out,
+/// so that it is not given to anything else, but it is not promised yet: it
+/// may still move or change, and it may not be built. No file holds it, and
+/// the kernel need not answer it, until [`ABI_VERSION`] is raised. From then
+/// on the tests here ask for both, and what is not built has to be moved to
+/// the version after that. Nothing can be planned further ahead than one
+/// version.
 #[test]
 fn what_is_added_names_this_version_or_the_next() {
     let since = CALLS
