@@ -32,7 +32,11 @@ From the task document of phase 2, unchanged:
 - x86_64; it must work in VMware and stay compatible with the goal of
   running on real hardware later.
 - Everything in English: code, comments, documents, commit messages and all
-  text the system shows. No translation system.
+  text the system shows. No translation system. **Changed for phase 7, by
+  the user's own list:** code, comments, documents, commit messages and the
+  log stay English; what a user reads will exist in English and Italian,
+  and the keyboard will have a choice of layouts. English and the US layout
+  stay the default. See "Rules that still hold" in `PLAN-PHASE-7.md`.
 - Every new part of the system appears in the boot and shutdown logs, in the
   same fully traced style as today.
 - Plan the work in steps, and test each step by actually running the system
