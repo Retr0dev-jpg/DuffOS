@@ -65,6 +65,10 @@ impl State {
     }
 }
 
+/// Why an adapter for Wi-Fi is not used. The log says it, and so does
+/// whatever shows a computer that has no other adapter.
+pub const NO_WIFI: &str = "DuffOS has no driver for Wi-Fi; it reaches a network over a cable only";
+
 /// Who gave the computer its address.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Source {
@@ -179,6 +183,9 @@ pub struct Status {
     /// The address was given back, and none is asked for until the user
     /// has it renewed.
     pub released: bool,
+    /// The computer has an adapter for Wi-Fi, which is not used: see
+    /// [`NO_WIFI`].
+    pub wifi_unused: bool,
 }
 
 impl Status {
@@ -211,6 +218,7 @@ impl Status {
             (State::NoAddress, _) if self.automatic => String::from("No address yet: asking a DHCP server"),
             (State::NoAddress, _) => String::from("No address yet"),
             (State::NoCable, _) => String::from("The network cable is out"),
+            (State::NoAdapter, _) if self.wifi_unused => String::from("No network: DuffOS has no driver for Wi-Fi"),
             (State::NoAdapter, _) => String::from("No network adapter"),
         }
     }
@@ -247,6 +255,10 @@ mod tests {
         let mut status = Status::default();
         assert_eq!(status.hint(), "No network adapter");
         assert_eq!(status.adapter_words(), "none");
+        // A laptop without a socket for a cable. An adapter with a cable
+        // that is used says all there is to say, whatever stands beside it.
+        status.wifi_unused = true;
+        assert_eq!(status.hint(), "No network: DuffOS has no driver for Wi-Fi");
         status.adapter = String::from("Intel 82540EM Gigabit Ethernet");
         status.place = String::from("00:02.0");
         assert_eq!(status.adapter_words(), "Intel 82540EM Gigabit Ethernet (PCI 00:02.0)");

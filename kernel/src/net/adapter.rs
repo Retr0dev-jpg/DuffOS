@@ -11,15 +11,14 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt;
 
+use duffos_kcore::network::{CLASS_NETWORK, is_wifi, wifi_maker};
+use duffos_net::status::NO_WIFI;
 use duffos_net::{Counters, Link, Mac};
 
 use crate::drivers::e1000;
 use crate::drivers::pci::{self, Device, Location};
 use crate::irq::Mode;
 use crate::klog::{log_fail, log_info, log_ok, log_warn};
-
-/// The class and subclass of an Ethernet controller.
-const CLASS_NETWORK: u8 = 0x02;
 
 /// A driver: says whether it knows a device, by the numbers of the device.
 type Driver = fn(&Device) -> Option<&'static dyn Model>;
@@ -141,6 +140,8 @@ pub struct Found {
     pub adapter: Option<Box<dyn Adapter>>,
     /// The start has waited for a cable already, and no adapter has one.
     pub without_cable: bool,
+    /// There is an adapter for Wi-Fi, which nobody drives.
+    pub wifi_unused: bool,
 }
 
 /// An adapter that was started, and its numbers for the log.
@@ -159,15 +160,22 @@ struct Started {
 pub fn probe() -> Found {
     let mut started: Vec<Started> = Vec::new();
     let mut seen = 0;
+    let mut wifi_unused = false;
     for device in pci::devices().iter().filter(|device| device.class == CLASS_NETWORK) {
         let place = Place::Pci(device.location);
         let numbers = alloc::format!("[{:04x}:{:04x}]", device.vendor_id, device.device_id);
         seen += 1;
         let Some(model) = DRIVERS.iter().find_map(|knows| knows(device)) else {
-            log_info!(
-                "Network adapter at {place} is not one DuffOS knows ({} {numbers}); it is not used",
-                device.class_name()
-            );
+            if is_wifi(device.class, device.subclass) {
+                wifi_unused = true;
+                let maker = wifi_maker(device.vendor_id).map_or_else(String::new, |maker| alloc::format!("{maker} "));
+                log_info!("Wi-Fi adapter at {place} ({maker}{numbers}) is not used: {NO_WIFI}");
+            } else {
+                log_info!(
+                    "Network adapter at {place} is not one DuffOS knows ({} {numbers}); it is not used",
+                    device.class_name()
+                );
+            }
             continue;
         };
         match model.start(device) {
@@ -221,6 +229,7 @@ pub fn probe() -> Found {
     Found {
         adapter,
         without_cable: !with_cable,
+        wifi_unused,
     }
 }
 

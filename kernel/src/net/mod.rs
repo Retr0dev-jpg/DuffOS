@@ -131,6 +131,8 @@ struct Net {
     /// How often a DHCP server has given or renewed the address.
     grants: u64,
     told_unusable: String,
+    /// The computer has an adapter for Wi-Fi as well, which nobody drives.
+    wifi_unused: bool,
     time: clock::Sync,
     table: sockets::Table,
 }
@@ -173,6 +175,8 @@ pub struct Snapshot {
     pub automatic: bool,
     /// The address was given back and nobody is asked for one.
     pub released: bool,
+    /// The computer has an adapter for Wi-Fi, which nobody drives.
+    pub wifi_unused: bool,
 }
 
 impl Snapshot {
@@ -206,6 +210,7 @@ impl Snapshot {
         name: FixedString::new(),
         automatic: true,
         released: false,
+        wifi_unused: false,
     };
 
     /// How much of the lease is left, in seconds.
@@ -238,6 +243,7 @@ impl Snapshot {
             computer_name: String::from(self.name.as_str()),
             automatic: self.automatic,
             released: self.released,
+            wifi_unused: self.wifi_unused,
             counters: self.counters,
             clock: match self.clock {
                 ClockNow::Off => ClockStatus::Off,
@@ -380,7 +386,7 @@ struct Turn {
 }
 
 impl Net {
-    fn new(adapter: alloc::boxed::Box<dyn adapter::Adapter>) -> Net {
+    fn new(adapter: alloc::boxed::Box<dyn adapter::Adapter>, wifi_unused: bool) -> Net {
         let mac = adapter.mac();
         let mut port = Port::new(adapter);
         let mut config = Config::new(HardwareAddress::Ethernet(EthernetAddress(mac.0)));
@@ -412,6 +418,7 @@ impl Net {
             released: false,
             grants: 0,
             told_unusable: String::new(),
+            wifi_unused,
             time: clock::Sync::new(),
             table: sockets::Table::new(),
         }
@@ -481,6 +488,7 @@ impl Net {
             name,
             automatic: !matches!(self.settings.address, Address::Manual(_)),
             released: self.released,
+            wifi_unused: self.wifi_unused,
             ..Snapshot::NONE
         };
         if let Some(lease) = &self.lease {
@@ -558,12 +566,14 @@ pub fn start() {
     BASE_TSC.store(cpu::rdtsc(), Ordering::Relaxed);
     let found = adapter::probe();
     let Some(mut adapter) = found.adapter else {
+        // Nothing else is ever said about the network of this computer.
+        SNAPSHOT.lock().wifi_unused = found.wifi_unused;
         return;
     };
     let (receive, transmit) = adapter.rings();
     let mode = adapter.interrupts();
     INTERRUPTS.store(mode != Mode::Polled, Ordering::Relaxed);
-    let mut net = Net::new(adapter);
+    let mut net = Net::new(adapter, found.wifi_unused);
     // The settings are read here, so that the line about the start can say
     // what was read; the cable is looked at by the task.
     net.read_settings(millis());

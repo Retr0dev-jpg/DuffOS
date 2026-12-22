@@ -6,7 +6,7 @@ use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use core::fmt;
 
-use duffos_net::status::Clock;
+use duffos_net::status::{Clock, NO_WIFI};
 use duffos_net::{Source, State, Status, words};
 
 use super::Command;
@@ -35,6 +35,9 @@ fn row(output: &mut Output<'_>, label: &str, value: impl fmt::Display) {
 fn show(status: &Status, all: bool, output: &mut Output<'_>) {
     if status.state == State::NoAdapter {
         output.text("This computer has no network adapter that DuffOS knows.\n");
+        if status.wifi_unused {
+            output.text(&format!("{NO_WIFI}.\n"));
+        }
         return;
     }
     row(output, "Computer name", &status.computer_name);

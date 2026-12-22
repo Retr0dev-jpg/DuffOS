@@ -48,6 +48,7 @@ fn connected() -> Status {
         },
         automatic: true,
         released: false,
+        wifi_unused: false,
     }
 }
 
@@ -330,6 +331,19 @@ fn every_command_says_when_there_is_no_adapter() {
     assert_eq!(lab.run("netstat"), format!("netstat: {none}"));
     assert_eq!(lab.run("curl http://files.lab/"), format!("curl: {none}"));
     assert!(lab.pinged.is_empty() && lab.connected_to.is_empty());
+}
+
+#[test]
+fn ipconfig_says_that_an_adapter_for_wifi_is_not_used() {
+    let mut status = Status { wifi_unused: true, ..Status::default() };
+    assert_eq!(
+        Lab::new(status.clone()).run("ipconfig"),
+        "This computer has no network adapter that DuffOS knows.\n\
+         DuffOS has no driver for Wi-Fi; it reaches a network over a cable only.\n"
+    );
+    // Beside an adapter that is used it is of no interest.
+    status = Status { wifi_unused: true, ..connected() };
+    assert!(!Lab::new(status).run("ipconfig /all").contains("Wi-Fi"));
 }
 
 #[test]

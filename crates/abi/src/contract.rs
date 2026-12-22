@@ -282,6 +282,8 @@ pub const NUMBERS: &[Number] = numbers! {
     ],
     // Security and users.
     2 => [test::GUARD_QUESTIONS],
+    // The network.
+    2 => [net::WIFI_UNUSED],
     // Power.
     2 => [window::AWAKE, power::SLEEP, test::ACPI_EVENT, test::ACPI_RESOURCES, test::WAKE_VECTOR],
     // The desktop.

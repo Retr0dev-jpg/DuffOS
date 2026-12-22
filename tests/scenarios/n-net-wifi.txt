@@ -1,0 +1,33 @@
+# A computer with an adapter for Wi-Fi and no other, like many a laptop. No
+# emulator has such an adapter; QEMU's "rocker", a switch, is on the bus with
+# the class that they have, and stands in for one. The log names it in a line
+# of its own and says that Wi-Fi is what DuffOS has no driver for. So do the
+# sign in the taskbar, the page "Network" of Settings, and "ipconfig", which
+# otherwise say that the computer has no adapter. Nothing warns.
+option features test-mirror,start-windows
+option qemu -device rocker,name=switch
+wait-serial "[ INFO ] Wi-Fi adapter at 00:" 120
+wait-serial " ([1b36:0006]) is not used: DuffOS has no driver for Wi-Fi; it reaches a network over a cable only" 5
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+wait-log "Started desktop (" 20
+reject-serial "Started network"
+reject-serial "No network adapter found"
+reject-serial "is not one DuffOS knows"
+line "ipconfig"
+wait-serial "shell| This computer has no network adapter that DuffOS knows." 20
+wait-serial "shell| DuffOS has no driver for Wi-Fi; it reaches a network over a cable only." 10
+wait-serial "shell? /> " 10
+mouse-to 1101 779
+wait-serial "desktop| network sign says: No network: DuffOS has no driver for Wi-Fi" 10
+sleep 300
+shot n-net-wifi-sign
+mouse-click
+wait-serial "desktop| network sign: opens Settings on its page Network" 10
+wait-serial "settings| Network: no network adapter that DuffOS knows; adapter none: DuffOS has no driver for Wi-Fi; address none" 20
+sleep 500
+shot n-net-wifi-settings
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"
+quit
