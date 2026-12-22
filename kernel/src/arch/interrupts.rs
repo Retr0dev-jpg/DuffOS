@@ -322,10 +322,9 @@ extern "sysv64" fn interrupt_dispatch(frame: &mut InterruptFrame) {
 
     let number = (vector & 0xFF) as u8;
     if irq::VECTORS.contains(&number) {
-        // A device. Its handlers come first here, see there.
-        let handled = irq::dispatch(number);
-        super::apic::end_of_interrupt();
-        if !handled {
+        // A device. Its handlers come first here, and then the
+        // acknowledgement, see there.
+        if !irq::dispatch(number) {
             UNHANDLED.fetch_add(1, Ordering::Relaxed);
             return;
         }

@@ -4,8 +4,8 @@ use alloc::boxed::Box;
 use core::fmt;
 use core::sync::atomic::{AtomicU32, Ordering};
 
-use super::{TABLE, User, release, target, vector};
-use crate::arch::apic;
+use super::{TABLE, User, release, vector};
+use crate::arch::{apic, percpu};
 use crate::sync::Signal;
 use crate::task::{self, TaskError};
 use crate::time;
@@ -16,8 +16,7 @@ const TIMEOUT_MS: u64 = 500;
 /// Why [`self_test`] failed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SelfTestError {
-    /// The first processor has a number that devices cannot send to, or all
-    /// vectors are taken already.
+    /// All vectors are taken already.
     NoVector,
     /// There is no task that could interrupt this one while it waits.
     Spawn(TaskError),
@@ -89,13 +88,15 @@ pub fn self_test() -> Result<(), SelfTestError> {
 
 fn interrupt_and_wait(vector: u8) -> Result<(), SelfTestError> {
     let me = task::current();
-    let target = target().ok_or(SelfTestError::NoVector)?;
+    // A device could not send to every number of a processor, and is looked at
+    // then. The processor can, whatever its own is: that is no reason to stop.
+    let target = percpu::of(0).apic_id.load(Ordering::Relaxed);
     let other = task::spawn("self-test 5", move || {
         // Runs while the first task waits, which this must not end, and must
         // not be forgotten over it.
         task::wake(me);
         task::yield_now();
-        apic::send(target as u32, vector);
+        apic::send(target, vector);
     })
     .map_err(SelfTestError::Spawn)?;
     if !ARRIVED.wait(TIMEOUT_MS) {

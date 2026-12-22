@@ -41,7 +41,7 @@ use duffos_kcore::pci::message;
 use duffos_kcore::vectors::{NoPlace, Place, Removed, SHARERS, Table, UNCLAIMED_LIMIT};
 
 use crate::arch::ioapic::{self, IoApicError};
-use crate::arch::{cpu, percpu};
+use crate::arch::{apic, cpu, percpu};
 use crate::drivers::pci;
 use crate::klog::{log_info, log_ok, log_warn};
 use crate::mm::tlb;
@@ -284,7 +284,8 @@ pub fn attach_line(
 /// Gives the interrupt of a device back: its handler is not called any more,
 /// and is not running on another processor either. A PCI device is configured as
 /// it was before. The device must have been told to stop interrupting. Not to be
-/// called by a handler.
+/// called by a handler, nor with a spin lock held that the handler takes: this
+/// waits for it.
 pub fn detach(irq: Irq) {
     if let Some(place) = irq.place {
         release(place);
@@ -349,8 +350,8 @@ pub fn release_all() -> Vec<Released> {
     places.filter_map(release).collect()
 }
 
-/// An interrupt has arrived on `vector`, one of [`VECTORS`]: calls the handlers.
-/// Returns whether there was one. The caller acknowledges it afterwards.
+/// An interrupt has arrived on `vector`, one of [`VECTORS`]: calls the handlers,
+/// and acknowledges it. Returns whether there was one.
 pub fn dispatch(vector: u8) -> bool {
     let slot = (vector - FIRST_VECTOR) as usize;
     let handlers = TABLE.lock().begin(slot).map(|user| user.map(|user| (user.handler, user.context)));
@@ -363,6 +364,10 @@ pub fn dispatch(vector: u8) -> bool {
             ioapic::mask(line.gsi);
             GIVEN_UP.fetch_or(1 << slot, Ordering::Relaxed);
         }
+        // With the lock still held: to another processor the interrupt is over
+        // when it is acknowledged, not before. The I/O APIC waits for that, and
+        // knows it by the vector, which may be somebody else's afterwards.
+        apic::end_of_interrupt();
         line
     };
     if let Some(line) = given_up {
