@@ -990,6 +990,183 @@ fn any_volume_works_on_any_disk() {
     }
 }
 
+// --- Bytes in place ---------------------------------------------------------------
+
+/// The bytes of a file, collected from the sectors that `runs` names.
+fn bytes_at(runs: &[(u64, u32)], image: &[u8], size: usize) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    for &(first, count) in runs {
+        let start = first as usize * SECTOR_SIZE;
+        bytes.extend_from_slice(&image[start..start + count as usize * SECTOR_SIZE]);
+    }
+    assert_eq!(bytes.len(), size.next_multiple_of(SECTOR_SIZE), "the sectors the file needs, and no more");
+    bytes.truncate(size);
+    bytes
+}
+
+#[test]
+fn runs_say_where_a_file_is() {
+    let mut rng = Rng(0x5EED_0020);
+    for sector_bytes in [512, 4096] {
+        let disk = MemoryDisk::from_vec(format_small_with(2048, sector_bytes)).with_sectors_of(sector_bytes as u32);
+        let mut volume = Fat32::mount(Whole::new(disk).unwrap(), clock).unwrap();
+        let data = rng.bytes(200_000);
+        volume.write("/one piece.bin", &data[..70_001], WriteMode::Replace).unwrap();
+        // Two files that grow in turns lie in many pieces.
+        for round in 0..12 {
+            volume.write("/a", &data[round * 5000..][..5000], WriteMode::Append).unwrap();
+            volume.write("/b", &data[round * 6000..][..6000], WriteMode::Append).unwrap();
+        }
+        volume.write("/empty", b"", WriteMode::Replace).unwrap();
+        volume.create_dir("/folder").unwrap();
+
+        let one = volume.runs("/one piece.bin").unwrap();
+        assert_eq!(one.len(), 1, "{one:?}");
+        let (a, b) = (volume.runs("/A").unwrap(), volume.runs("/b").unwrap());
+        assert!(a.len() > 10 && b.len() > 10, "{a:?} {b:?}");
+        assert_eq!(volume.runs("/empty"), Ok(Vec::new()));
+        assert_eq!(volume.runs("/folder"), Err(FsError::IsAFolder));
+        assert_eq!(volume.runs("/"), Err(FsError::IsAFolder));
+        assert_eq!(volume.runs("/nothing"), Err(FsError::NotFound));
+
+        let image = volume.into_device().into_inner().into_vec();
+        assert!(bytes_at(&one, &image, 70_001) == data[..70_001]);
+        assert!(bytes_at(&a, &image, 60_000) == data[..60_000]);
+        assert!(bytes_at(&b, &image, 72_000) == data[..72_000]);
+    }
+}
+
+#[test]
+fn overwriting_changes_the_bytes_and_nothing_else() {
+    let mut rng = Rng(0x5EED_0021);
+    let mut volume = mount(format_small(4096));
+    let mut contents = rng.bytes(30_000);
+    for piece in contents.chunks(1000) {
+        volume.write("/file.bin", piece, WriteMode::Append).unwrap();
+        volume.write("/other.bin", piece, WriteMode::Append).unwrap();
+    }
+    let other = contents.clone();
+    let mut image = unmount(volume);
+
+    for round in 0..200 {
+        let offset = rng.below(contents.len());
+        let length = rng.below((contents.len() - offset).min(4000)) + 1;
+        let data = rng.bytes(length);
+        let mut volume = mount(image.clone());
+        volume.overwrite("/FILE.bin", offset as u64, &data).unwrap();
+        contents[offset..offset + length].copy_from_slice(&data);
+        assert!(read_all(&mut volume, "/file.bin") == contents, "round {round}");
+        // The volume does not count as changed, and what was written is
+        // known not to be on the medium yet.
+        assert_eq!(volume.health(), Health { read_only: None, marked: false, unsynced: true });
+        let runs = volume.runs("/file.bin").unwrap();
+        let after = unmount(volume);
+        // Outside the sectors with those bytes nothing is different: not in
+        // the FAT, not in the folder, not in the marks of the volume.
+        let touched: HashSet<usize> = runs
+            .iter()
+            .flat_map(|&(first, count)| first as usize..first as usize + count as usize)
+            .enumerate()
+            .filter(|(index, _)| (index + 1) * SECTOR_SIZE > offset && index * SECTOR_SIZE < offset + length)
+            .map(|(_, sector)| sector)
+            .collect();
+        for sector in 0..image.len() / SECTOR_SIZE {
+            let range = sector * SECTOR_SIZE..(sector + 1) * SECTOR_SIZE;
+            assert!(image[range.clone()] == after[range] || touched.contains(&sector), "sector {sector} changed");
+        }
+        image = after;
+    }
+    check(&image, Strictness::Clean);
+
+    let mut volume = mount(image);
+    let writes = volume.health();
+    for (path, offset, length, error) in [
+        ("/file.bin", 29_999, 2, FsError::BeyondEnd),
+        ("/file.bin", 30_001, 0, FsError::BeyondEnd),
+        ("/file.bin", u64::MAX, 1, FsError::BeyondEnd),
+        ("/nothing", 0, 1, FsError::NotFound),
+        ("/", 0, 1, FsError::IsAFolder),
+    ] {
+        assert_eq!(volume.overwrite(path, offset, &vec![1; length]), Err(error), "{path} at {offset}");
+    }
+    assert_eq!(volume.overwrite("/file.bin", 30_000, b""), Ok(()));
+    assert_eq!(volume.health(), writes, "nothing was written");
+    assert!(read_all(&mut volume, "/file.bin") == contents);
+    assert!(read_all(&mut volume, "/other.bin") == other);
+}
+
+#[test]
+fn a_power_cut_while_overwriting_leaves_whole_sectors() {
+    // The boot record: one sector, all of it the old one or all the new one.
+    let mut volume = mount(format_small(4096));
+    volume.write("/start.txt", &[b'o'; 512], WriteMode::Replace).unwrap();
+    volume.write("/large.bin", &[b'o'; 5000], WriteMode::Replace).unwrap();
+    let base = unmount(volume);
+    for budget in 0..4 {
+        let (disk, _) = FailingDisk::new(base.clone(), budget, false, BlockError::Timeout);
+        let mut volume = Fat32::mount(disk, clock).unwrap();
+        let record = volume.overwrite("/start.txt", 0, &[b'n'; 512]);
+        assert_eq!(record.is_ok(), budget >= 1);
+        let large = volume.overwrite("/large.bin", 700, &[b'n'; 2000]);
+        assert_eq!(large.is_ok(), budget >= 4);
+        let mut volume = mount(volume.into_device().inner.into_vec());
+        // Nothing needs a check, wherever it stopped.
+        assert!(!volume.was_dirty());
+        let expected = if budget >= 1 { [b'n'; 512] } else { [b'o'; 512] };
+        assert_eq!(read_all(&mut volume, "/start.txt"), expected);
+        let contents = read_all(&mut volume, "/large.bin");
+        for (index, &byte) in contents.iter().enumerate() {
+            let sector = index / SECTOR_SIZE;
+            let first = sector * SECTOR_SIZE;
+            let changed = contents[first..(first + SECTOR_SIZE).min(5000)].contains(&b'n');
+            let inside = (700..2700).contains(&index);
+            assert_eq!(byte, if changed && inside { b'n' } else { b'o' }, "byte {index}, budget {budget}");
+        }
+        check(&unmount(volume), Strictness::Clean);
+    }
+}
+
+#[test]
+fn a_file_can_be_made_in_one_piece() {
+    let mut rng = Rng(0x5EED_0022);
+    let mut volume = mount(format_small(4096));
+    // Leave gaps of 8 clusters between files of 8.
+    for index in 0..40 {
+        volume.write(&format!("/{index}"), &rng.bytes(4096), WriteMode::Replace).unwrap();
+    }
+    for index in (0..40).step_by(2) {
+        volume.remove(&format!("/{index}")).unwrap();
+    }
+    let free = volume.info().unwrap().free_bytes;
+    volume.create_contiguous("/The report of a panic.raw", 65_536).unwrap();
+    let runs = volume.runs("/The report of a panic.raw").unwrap();
+    assert_eq!((runs.len(), runs[0].1), (1, 128));
+    // It is what it says and not what lay there before.
+    assert_eq!(read_all(&mut volume, "/The report of a panic.raw"), vec![0; 65_536]);
+    assert_eq!(volume.metadata("/The report of a panic.raw").unwrap().modified.unwrap().year, CLOCK.year);
+    volume.create_contiguous("/small", 4000).unwrap();
+    assert_eq!(volume.runs("/small").unwrap().len(), 1);
+    volume.create_contiguous("/nothing", 0).unwrap();
+    assert_eq!(volume.runs("/nothing"), Ok(Vec::new()));
+    assert_eq!(volume.info().unwrap().free_bytes, free - 65_536 - 4096);
+
+    // More than there is room for in one piece, although there is as much.
+    let left = volume.info().unwrap().free_bytes;
+    assert_eq!(volume.create_contiguous("/too much", left as u32), Err(FsError::NoSpace));
+    assert_eq!(volume.create_contiguous("/too much", u32::MAX), Err(FsError::NoSpace));
+    assert_eq!(volume.create_contiguous("/small", 1), Err(FsError::AlreadyExists));
+    assert_eq!(volume.create_contiguous("/", 1), Err(FsError::AlreadyExists));
+    assert_eq!(volume.create_contiguous("/none/x", 1), Err(FsError::NotFound));
+    assert_eq!(volume.create_contiguous("/a:b", 1), Err(FsError::InvalidName));
+    assert_eq!(volume.info().unwrap().free_bytes, left);
+
+    // It is a file like any other: it can grow, and go.
+    volume.write("/small", b"more", WriteMode::Append).unwrap();
+    assert_eq!(volume.metadata("/small").unwrap().size, 4004);
+    volume.remove("/The report of a panic.raw").unwrap();
+    check(&unmount(volume), Strictness::Clean);
+}
+
 // --- Refusals -----------------------------------------------------------------
 
 #[test]
@@ -1418,6 +1595,7 @@ const POWER_LOSS_STEPS: &[Step] = &[
     ("/crowd/another entry with a long name to make the folder grow.txt", |volume, _| {
         volume.create_dir("/crowd/another entry with a long name to make the folder grow.txt")
     }),
+    ("/report.raw", |volume, _| volume.create_contiguous("/report.raw", 20_000)),
     ("/doomed.bin", |volume, _| volume.remove("/doomed.bin")),
     ("/new folder/a file with a long name.txt", |volume, _| {
         volume.remove("/new folder/a file with a long name.txt")

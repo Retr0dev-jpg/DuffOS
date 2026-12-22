@@ -55,6 +55,7 @@ pub(in crate::user) fn file_error(error: FsError) -> (Error, &'static str) {
         FsError::IntoItself => (Error::IntoItself, ""),
         FsError::NoSpace => (Error::NoSpace, ""),
         FsError::FileTooLarge => (Error::FileTooLarge, ""),
+        FsError::BeyondEnd => (Error::BadArgument, ""),
         FsError::Corrupt(what) => (Error::Corrupt, what),
         FsError::Unsupported(what) => (Error::Unsupported, what),
         FsError::Disk(BlockError::OutOfRange) => (Error::DiskOutOfRange, ""),

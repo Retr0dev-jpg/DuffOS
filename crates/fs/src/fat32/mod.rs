@@ -2,8 +2,8 @@
 //!
 //! Supports what DuffOS needs: listing folders, reading files, creating,
 //! replacing and appending to files, creating folders and removing files and
-//! empty folders, all with long file names; and making a new volume
-//! ([`format`]).
+//! empty folders, all with long file names; files that lie in one piece, and
+//! changing bytes where they are; and making a new volume ([`format`]).
 //!
 //! # Consistency
 //!
@@ -55,6 +55,9 @@ use table::{FatTable, Link};
 use crate::block::{BlockDevice, BlockError, SECTOR_SIZE};
 use crate::path;
 use crate::{FileSystem, FsError, Health, Metadata, Timestamp, VolumeInfo, VolumeKind, WriteMode};
+
+/// Bytes written with one request where many zeros have to be written.
+const ZERO_BYTES: usize = 64 * 1024;
 
 /// Supplies the current time for the time stamps of new and changed files.
 pub type Clock = fn() -> Timestamp;
@@ -359,6 +362,14 @@ impl<D: BlockDevice> Fat32<D> {
         Ok(extents)
     }
 
+    /// The same for the file an entry describes.
+    fn file_extents(&mut self, entry: &DirEntry, offset: u64, len: usize) -> Result<Vec<(u64, usize)>, FsError> {
+        let chain = self.take_chain(entry.first_cluster)?;
+        let extents = self.extents(&chain, offset, len);
+        self.keep_chain(entry.first_cluster, chain);
+        extents
+    }
+
     /// Allocates a cluster and appends it to the chain ending at `previous`.
     fn allocate(&mut self, previous: Option<u32>) -> Result<u32, FsError> {
         let cluster = self
@@ -376,6 +387,42 @@ impl<D: BlockDevice> Fat32<D> {
         self.info_stale = true;
         self.chain_cache = None;
         Ok(cluster)
+    }
+
+    /// Allocates `count` clusters that follow one another, as a chain of
+    /// their own, and fills them with zeros. Returns the first of them.
+    fn allocate_run(&mut self, count: u32) -> Result<u32, FsError> {
+        let first = self.fat.find_free_run(&mut self.device, count)?.ok_or(FsError::NoSpace)?;
+        let result = self.claim_run(first, count);
+        if result.is_err() {
+            // Give the clusters back; the original error is what matters.
+            let _ = self.free_chain(first);
+        }
+        result.map(|()| first)
+    }
+
+    fn claim_run(&mut self, first: u32, count: u32) -> Result<(), FsError> {
+        self.info_stale = true;
+        self.chain_cache = None;
+        for cluster in first..first + count {
+            if cluster + 1 < first + count {
+                self.fat.link(&mut self.device, cluster, cluster + 1)?;
+            } else {
+                self.fat.mark_end(&mut self.device, cluster)?;
+            }
+            if let Some(free) = self.free_clusters.as_mut() {
+                *free = free.saturating_sub(1);
+            }
+        }
+        let zeros = vec![0u8; ZERO_BYTES];
+        let mut place = self.geometry.cluster_offset(first);
+        let end = place + count as u64 * self.geometry.cluster_bytes() as u64;
+        while place < end {
+            let length = (end - place).min(ZERO_BYTES as u64);
+            self.write_bytes(place, &zeros[..length as usize])?;
+            place += length;
+        }
+        Ok(())
     }
 
     /// Frees every cluster of the chain that starts at `first` and returns
@@ -485,6 +532,14 @@ impl<D: BlockDevice> Fat32<D> {
         Ok(node)
     }
 
+    /// The entry of the file at a path.
+    fn resolve_file(&mut self, path: &str) -> Result<DirEntry, FsError> {
+        match self.resolve(&path::normalize(path::ROOT, path))? {
+            Node::Entry(entry) if !entry.is_dir() => Ok(entry),
+            _ => Err(FsError::IsAFolder),
+        }
+    }
+
     /// The first cluster of the folder at a normalized absolute path.
     fn resolve_folder(&mut self, normalized: &str) -> Result<u32, FsError> {
         match self.resolve(normalized)? {
@@ -537,7 +592,7 @@ impl<D: BlockDevice> Fat32<D> {
     ///
     /// With `carried`, the short slot of an entry that exists, the new
     /// entry is another name for the same contents: it takes over the size
-    /// and the times.
+    /// and the times. The slot may also be one that was made for this.
     fn add_entry(
         &mut self,
         directory: &mut Directory,
@@ -756,27 +811,18 @@ impl<D: BlockDevice> FileSystem for Fat32<D> {
     }
 
     fn read_at(&mut self, path: &str, offset: u64, buffer: &mut [u8]) -> Result<usize, FsError> {
-        let normalized = path::normalize(path::ROOT, path);
-        let entry = match self.resolve(&normalized)? {
-            Node::Entry(entry) if !entry.is_dir() => entry,
-            _ => return Err(FsError::IsAFolder),
-        };
+        let entry = self.resolve_file(path)?;
         let size = entry.size as u64;
         if offset >= size || buffer.is_empty() {
             return Ok(0);
         }
         let len = (buffer.len() as u64).min(size - offset) as usize;
-        let chain = self.take_chain(entry.first_cluster)?;
-        let result = self.extents(&chain, offset, len).and_then(|extents| {
-            let mut done = 0;
-            for (disk, length) in extents {
-                self.read_bytes(disk, &mut buffer[done..done + length])?;
-                done += length;
-            }
-            Ok(len)
-        });
-        self.keep_chain(entry.first_cluster, chain);
-        result
+        let mut done = 0;
+        for (disk, length) in self.file_extents(&entry, offset, len)? {
+            self.read_bytes(disk, &mut buffer[done..done + length])?;
+            done += length;
+        }
+        Ok(len)
     }
 
     fn write(&mut self, path: &str, data: &[u8], mode: WriteMode) -> Result<(), FsError> {
@@ -1004,5 +1050,66 @@ impl<D: BlockDevice> FileSystem for Fat32<D> {
             marked: self.flag_set,
             unsynced: self.device.unsynced,
         }
+    }
+
+    fn overwrite(&mut self, path: &str, offset: u64, data: &[u8]) -> Result<(), FsError> {
+        let entry = self.resolve_file(path)?;
+        let end = offset.checked_add(data.len() as u64);
+        if end.is_none_or(|end| end > entry.size as u64) {
+            return Err(FsError::BeyondEnd);
+        }
+        if data.is_empty() {
+            return Ok(());
+        }
+        // The volume is not marked as changed: whatever moment this is cut
+        // off at, there is nothing for a check to find.
+        let mut done = 0;
+        for (disk, length) in self.file_extents(&entry, offset, data.len())? {
+            self.write_bytes(disk, &data[done..done + length])?;
+            done += length;
+        }
+        Ok(())
+    }
+
+    fn create_contiguous(&mut self, path: &str, bytes: u32) -> Result<(), FsError> {
+        let normalized = path::normalize(path::ROOT, path);
+        if normalized == path::ROOT {
+            return Err(FsError::AlreadyExists);
+        }
+        let (mut directory, file_name, existing) = self.locate(&normalized)?;
+        if existing.is_some() {
+            return Err(FsError::AlreadyExists);
+        }
+        name::validate(file_name)?;
+        self.mark_dirty()?;
+
+        // The contents first, as a chain that nothing leads to, then the
+        // entry, which has the size from the start.
+        let clusters = (bytes as u64).div_ceil(self.geometry.cluster_bytes() as u64) as u32;
+        let allocated = if clusters == 0 { Ok(0) } else { self.allocate_run(clusters) };
+        let result = allocated.and_then(|first| {
+            let contents = dir::encode_short(&[b' '; 11], 0, dir::ATTR_ARCHIVE, first, bytes, (self.clock)());
+            let entered = self
+                .fat
+                .flush(&mut self.device)
+                .and_then(|()| self.add_entry(&mut directory, file_name, dir::ATTR_ARCHIVE, first, Some(&contents)));
+            if entered.is_err() {
+                // Give the clusters back; the original error is what matters.
+                let _ = self.free_chain(first);
+            }
+            entered.map(|_| ())
+        });
+        let finished = self.finish();
+        result.and(finished)
+    }
+
+    fn runs(&mut self, path: &str) -> Result<Vec<(u64, u32)>, FsError> {
+        let entry = self.resolve_file(path)?;
+        if entry.size == 0 {
+            return Ok(Vec::new());
+        }
+        let extents = self.file_extents(&entry, 0, (entry.size as usize).next_multiple_of(SECTOR_SIZE))?;
+        let sector = SECTOR_SIZE as u64;
+        Ok(extents.into_iter().map(|(disk, length)| (disk / sector, (length / SECTOR_SIZE) as u32)).collect())
     }
 }

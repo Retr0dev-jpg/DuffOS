@@ -736,6 +736,7 @@ pub fn explain(error: FsError) -> &'static str {
         FsError::IntoItself => "A folder cannot be put into itself.",
         FsError::NoSpace => "There is no room left on the disk.",
         FsError::FileTooLarge => "The file would be larger than this disk can store.",
+        FsError::BeyondEnd => "The file is shorter than that.",
         FsError::Corrupt(_) => "The disk holds something that makes no sense. It may be damaged.",
         FsError::Unsupported(_) => "The disk is of a kind that cannot be used.",
         FsError::Disk(_) => "The disk did not answer. It may have been taken out.",

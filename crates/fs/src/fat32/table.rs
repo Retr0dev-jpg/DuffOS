@@ -11,6 +11,7 @@
 use alloc::boxed::Box;
 use alloc::vec;
 use alloc::vec::Vec;
+use core::ops::ControlFlow;
 
 use super::bpb::Geometry;
 use crate::FsError;
@@ -206,13 +207,17 @@ impl FatTable {
         Ok(None)
     }
 
-    /// Counts the free clusters by reading the whole FAT.
-    pub fn count_free<D: BlockDevice>(&mut self, device: &mut D) -> Result<u32, FsError> {
-        // The count must include changes that are still in the cache.
+    /// Reads the whole FAT and tells `see` of each cluster whether it is
+    /// free, in the order of their numbers, until `see` has seen enough.
+    fn scan<D: BlockDevice>(
+        &mut self,
+        device: &mut D,
+        mut see: impl FnMut(u32, bool) -> ControlFlow<()>,
+    ) -> Result<(), FsError> {
+        // What is seen must include changes that are still in the cache.
         self.flush(device)?;
         let mut buffer = vec![0u8; SCAN_SECTORS as usize * SECTOR_SIZE];
         let needed = (self.cluster_limit as u64).div_ceil(ENTRIES_PER_SECTOR as u64);
-        let mut free = 0;
         let mut sector = 0;
         while sector < needed {
             let count = SCAN_SECTORS.min(needed - sector);
@@ -221,13 +226,42 @@ impl FatTable {
             for (index, entry) in bytes.as_chunks::<4>().0.iter().enumerate() {
                 let cluster = sector * ENTRIES_PER_SECTOR as u64 + index as u64;
                 let value = u32::from_le_bytes([entry[0], entry[1], entry[2], entry[3]]) & ENTRY_MASK;
-                if cluster >= 2 && cluster < self.cluster_limit as u64 && value == ENTRY_FREE {
-                    free += 1;
+                if cluster < 2 || cluster >= self.cluster_limit as u64 {
+                    continue;
+                }
+                if see(cluster as u32, value == ENTRY_FREE).is_break() {
+                    return Ok(());
                 }
             }
             sector += count;
         }
+        Ok(())
+    }
+
+    /// Counts the free clusters by reading the whole FAT.
+    pub fn count_free<D: BlockDevice>(&mut self, device: &mut D) -> Result<u32, FsError> {
+        let mut free = 0;
+        self.scan(device, |_, is_free| {
+            free += is_free as u32;
+            ControlFlow::Continue(())
+        })?;
         Ok(free)
+    }
+
+    /// Finds `count` free clusters that follow one another, and returns the
+    /// first of them. The first place that is long enough is taken.
+    pub fn find_free_run<D: BlockDevice>(&mut self, device: &mut D, count: u32) -> Result<Option<u32>, FsError> {
+        let mut run = 0;
+        let mut found = None;
+        self.scan(device, |cluster, is_free| {
+            run = if is_free { run + 1 } else { 0 };
+            if run < count {
+                return ControlFlow::Continue(());
+            }
+            found = Some(cluster + 1 - run);
+            ControlFlow::Break(())
+        })?;
+        Ok(found)
     }
 
     /// Writes all changed FAT sectors to the disk.
@@ -396,5 +430,25 @@ mod tests {
         fat.mark_end(&mut disk, 7).unwrap();
         assert_eq!(fat.find_free(&mut disk, 5000), Ok(None));
         assert_eq!(fat.count_free(&mut disk), Ok(0));
+    }
+
+    #[test]
+    fn free_runs() {
+        let (mut disk, geometry, mut fat) = setup();
+        let limit = geometry.cluster_limit();
+        assert_eq!(fat.find_free_run(&mut disk, 1), Ok(Some(2)));
+        assert_eq!(fat.find_free_run(&mut disk, geometry.cluster_count), Ok(Some(2)));
+        assert_eq!(fat.find_free_run(&mut disk, geometry.cluster_count + 1), Ok(None));
+        // Two gaps, of 7 and of 90 clusters, and the rest, none of which
+        // begins or ends with a sector of the FAT.
+        for cluster in [9, 100, 101, limit - 50] {
+            fat.mark_end(&mut disk, cluster).unwrap();
+        }
+        assert_eq!(fat.find_free_run(&mut disk, 7), Ok(Some(2)));
+        assert_eq!(fat.find_free_run(&mut disk, 8), Ok(Some(10)));
+        assert_eq!(fat.find_free_run(&mut disk, 90), Ok(Some(10)));
+        assert_eq!(fat.find_free_run(&mut disk, 91), Ok(Some(102)));
+        assert_eq!(fat.find_free_run(&mut disk, limit - 50 - 102), Ok(Some(102)));
+        assert_eq!(fat.find_free_run(&mut disk, limit - 50 - 101), Ok(None));
     }
 }

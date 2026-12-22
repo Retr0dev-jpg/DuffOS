@@ -89,6 +89,9 @@ pub enum FsError {
     NoSpace,
     /// The file would exceed the 4 GiB limit of FAT32.
     FileTooLarge,
+    /// The file ends before the place that was asked for, in an operation
+    /// that does not make files longer.
+    BeyondEnd,
     /// The on-disk structures are inconsistent.
     Corrupt(&'static str),
     /// The volume is not something this driver can use.
@@ -113,6 +116,7 @@ impl fmt::Display for FsError {
             FsError::IntoItself => f.write_str("a folder cannot be moved into itself"),
             FsError::NoSpace => f.write_str("no space left"),
             FsError::FileTooLarge => f.write_str("file would be larger than 4 GiB"),
+            FsError::BeyondEnd => f.write_str("beyond the end of the file"),
             FsError::Corrupt(what) => write!(f, "file system is damaged ({what})"),
             FsError::Unsupported(what) => write!(f, "unsupported volume ({what})"),
             FsError::Disk(error) => write!(f, "disk error ({error})"),
@@ -257,21 +261,24 @@ pub trait FileSystem {
 
     /// Changes bytes inside a file, in place: the file keeps its length and
     /// its place on the disk, and nothing but the sectors with those bytes is
-    /// written. Of each sector either the old bytes are there after a power
-    /// cut or the new ones.
+    /// written, not even the time of the last change. Of each sector either
+    /// the old bytes are there after a power cut or the new ones. Fails with
+    /// [`FsError::BeyondEnd`], and changes nothing, if the file ends before
+    /// `data` does.
     ///
     /// For what is written while little can be relied on: the boot record,
-    /// and [`Self::write_at`]. FAT32: step 1.2, DuffFS: 2.11.
+    /// and [`Self::write_at`]. DuffFS: step 2.11.
     fn overwrite(&mut self, path: &str, offset: u64, data: &[u8]) -> Result<(), FsError> {
         let _ = (path, offset, data);
         Err(NOT_OFFERED)
     }
 
     /// Creates a file of `bytes` zeros that lies on the disk in one piece.
-    /// Fails with [`FsError::NoSpace`] if there is no piece as long as that.
+    /// Fails with [`FsError::AlreadyExists`] if the name is taken, and with
+    /// [`FsError::NoSpace`] if there is no free piece as long as that.
     ///
     /// For the report of a panic, which goes to sectors that were looked up
-    /// before. FAT32: step 1.2, DuffFS: 2.11.
+    /// before. DuffFS: step 2.11.
     fn create_contiguous(&mut self, path: &str, bytes: u32) -> Result<(), FsError> {
         let _ = (path, bytes);
         Err(NOT_OFFERED)
@@ -282,7 +289,7 @@ pub trait FileSystem {
     /// from the beginning of the device the volume is on.
     ///
     /// It holds until the file is written to in any other way than
-    /// [`Self::overwrite`]. FAT32: step 1.2, DuffFS: 2.11.
+    /// [`Self::overwrite`], renamed over or removed. DuffFS: step 2.11.
     fn runs(&mut self, path: &str) -> Result<Vec<(u64, u32)>, FsError> {
         let _ = path;
         Err(NOT_OFFERED)
