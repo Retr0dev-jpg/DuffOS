@@ -3,3 +3,5 @@
 # byte and the tests know their sizes; the shell scripts need LF to run.
 * text=auto eol=lf
 *.png binary
+# Programs as they were released (tests/frozen).
+*.app binary

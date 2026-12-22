@@ -1,0 +1,165 @@
+# The promise of the contract: a program that ran on an earlier DuffOS runs
+# on this one, as the file it was. Here are three programs of DuffOS 0.6.0
+# that nobody has built since (tests/frozen): one of words, one that does
+# what it may not do, and one with a window. What they say and show is what
+# they did then; where something here fails, it is the system that has
+# changed, and the system is what has to be put right.
+option features test-mirror,start-windows
+option add-file tests/frozen/0.6.0/hello.app /old/hello.app
+option add-file tests/frozen/0.6.0/faults.app /old/faults.app
+option add-file tests/frozen/0.6.0/notepad.app /old/notepad.app
+wait-serial "shell? /> " 120
+line "cd old"
+wait-serial "shell? /old> " 20
+
+# What it is told when it starts, its memory, the clock; a file, one that
+# is not there, its code, its output in a file.
+line "hello.app ../samples/hello.txt"
+wait-serial "shell| Hello from outside the kernel!" 30
+wait-serial ", started from /old/hello.app, and I run in ring 3." 20
+wait-serial "shell| I have " 20
+wait-serial " of memory and may have up to " 20
+wait-serial "; its clock says 20" 20
+wait-serial "shell| ../samples/hello.txt holds 19 bytes:" 20
+wait-serial "shell| Hello from DuffOS!" 20
+wait-serial "shell? /old> " 20
+expect-serial "[  OK  ] Started Hello (program "
+line "hello.app nothing.txt"
+wait-serial "shell| hello: nothing.txt: no such file or folder" 30
+wait-serial "shell| hello.app: ended with code 1" 20
+wait-serial "shell? /old> " 20
+line "hello.app --exit 7 > /tmp/said.txt"
+wait-serial "shell| hello.app: ended with code 7" 30
+wait-serial "shell? /old> " 20
+
+# Two programs at once: one starts the other, reads what it writes, and
+# waits for its end. The registry: read, written, listed, followed, and
+# what it held taken away.
+line "hello.app --twins"
+wait-serial "shell| First copy: I find 1111 here as before, and now write 3333." 30
+wait-serial "shell| Two copies, one address, two numbers: each program has memory of its own." 20
+wait-serial "shell? /old> " 20
+line "hello.app --runs"
+wait-serial "shell| This is run 1 with --runs on this volume; the registry keeps the number at apps/hello/runs." 30
+wait-serial "shell? /old> " 20
+line "hello.app --watch"
+wait-serial "shell| A program can wait for a part of the registry to change." 30
+wait-serial "shell? /old> " 20
+line "hello.app --forget"
+wait-serial "shell| Removed apps/hello/runs from the registry (it held 1)." 30
+wait-serial "shell? /old> " 20
+
+# What it may not do is told the way it was: every error by its number, the
+# end of a program with its reason. (Two modes are left out: "bad-call"
+# makes calls whose numbers were free then and may be taken now, and
+# "vector" uses registers a later system may let programs have.)
+line "faults.app bad-pointer"
+wait-serial "shell| faults: writing 16 bytes of the kernel to my output: refused (the memory named is not the program's to use)" 30
+wait-serial "shell| faults: a file named by bytes that are no text: refused (the text is not valid UTF-8)" 20
+wait-serial "shell| faults: every one was refused, and I am still here." 20
+wait-serial "shell? /old> " 20
+line "faults.app registry"
+wait-serial "shell| faults: every answer was the expected one, and I am still here." 30
+wait-serial "shell? /old> " 20
+line "faults.app memory"
+wait-serial "shell| faults: 64 TiB in one piece: refused (not enough memory)." 30
+wait-serial " pieces of 16 MiB, then: refused (not enough memory). I have " 60
+wait-serial "shell? /old> " 30
+line "faults.app read-kernel"
+wait-serial "shell| faults.app: the system ended it: it tried to read from 0xffff800000000000" 30
+wait-serial "shell? /old> " 20
+line "faults.app divide"
+wait-serial "shell| faults.app: the system ended it: it divided by zero" 30
+wait-serial "shell? /old> " 20
+line "faults.app stack"
+wait-serial "shell| faults.app: the system ended it: it tried to write to 0x" 30
+wait-serial ", which lies below its stack: the stack is full" 20
+wait-serial "shell? /old> " 20
+line "faults.app panic"
+wait-serial "index out of bounds: the len is 0 but the index is 3" 30
+wait-serial "shell| faults.app: ended with code 101" 20
+wait-serial "shell? /old> " 20
+line "faults.app loop"
+wait-serial "shell| faults: from here on I never end and never call the system." 30
+sleep 500
+key ctrl-c
+wait-serial "shell| ^C" 20
+wait-serial "shell? /old> " 20
+reject-serial "faults.app: ended with code 3"
+
+# A window: a file is opened, the mouse and the keyboard arrive as they are
+# meant, a menu is shown and chosen from, the clipboard works both ways.
+line "notepad.app /Home/Documents/Welcome.txt"
+wait-serial "notepad| opened /Home/Documents/Welcome.txt" 30
+expect-serial ", /old/notepad.app; "
+wait-log "desktop| focus 3" 10
+sleep 400
+shot p7-old-notepad
+mouse-to 241 176
+mouse-double-click
+wait-serial "selected \"Documents\"" 10
+key ctrl-c
+wait-serial "clipboard| text \"Documents\"" 10
+key ctrl-home
+key ctrl-v
+wait-serial "notepad| title: *Welcome.txt - Notepad" 10
+mouse-to 157 96
+mouse-click
+wait-serial "desktop| menu at 131 109: Undo | Redo | Cut | Copy | Paste | Select all | Find... | Find next | Find previous" 10
+sleep 300
+shot p7-old-notepad-menu
+key up
+key up
+key up
+key ret
+wait-serial "desktop| menu chose Find..." 10
+type "taskbar"
+wait-serial "selected \"taskbar\"" 10
+key esc
+
+# It fills the screen and goes back, and its picker finds the folders.
+mouse-to 400 72
+mouse-double-click
+wait-serial "desktop| window 3 frame 0 0 1280 756 maximized" 10
+sleep 500
+shot p7-old-notepad-large
+mouse-to 400 10
+mouse-double-click
+wait-serial "desktop| window 3 frame " 10
+sleep 300
+key ctrl-shift-s
+wait-serial "picker| Save as in /Home/Documents" 10
+type "An old program wrote this"
+key ret
+wait-serial "notepad| saved /Home/Documents/An old program wrote this.txt" 10
+
+# It holds work that is not saved: closing the window asks, and so does the
+# system before it is turned off.
+key ctrl-end
+type "The end."
+key alt-f4
+wait-serial "dialog| Unsaved changes" 10
+key esc
+wait-serial "dialog| answer: Cancel" 10
+sleep 300
+key ctrl-esc
+sleep 300
+key up
+key ret
+wait-serial "holds unsaved work" 20
+wait-serial "dialog| Unsaved changes" 10
+sleep 400
+shot p7-old-notepad-asks
+key ret
+wait-serial "notepad| saved /Home/Documents/An old program wrote this.txt" 10
+wait-serial "[  OK  ] Stopped user space (" 60
+wait-exit 60
+reject-serial "it was made for"
+reject-serial "I READ"
+reject-serial "I DIVIDED"
+reject-serial "NEVER FILLED"
+reject-serial "kernel panic"
+reject-serial "[FAILED]"
+host-file "/tmp/said.txt" "Hello from outside the kernel!"
+host-file "/Home/Documents/An old program wrote this.txt" "DocumentsWelcome to DuffOS"
+host-file "/Home/Documents/An old program wrote this.txt" "The end."
