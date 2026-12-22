@@ -4,16 +4,24 @@
 //!   driver must read what `fatfs` wrote;
 //! * a consistency checker written only for these tests ([`check`]) inspects
 //!   the raw volume after every scenario, also after a simulated power loss;
-//! * damaged volumes must produce errors, never panics or endless loops.
+//! * damaged volumes must produce errors, never panics or endless loops;
+//! * the power goes at every moment of a session ([`power_cuts`]).
+
+mod cut;
+#[path = "cut/fat32.rs"]
+mod power_cuts;
 
 use std::cell::Cell;
-use std::collections::{BTreeMap, HashSet};
+use std::collections::HashSet;
 use std::io::{Cursor, Read, Seek, SeekFrom, Write};
 use std::rc::Rc;
 
 use duffos_fs::block::{BlockDevice, BlockError, MemoryDisk, Partition, SECTOR_SIZE, Whole};
 use duffos_fs::fat32::Fat32;
 use duffos_fs::{FileSystem, FsError, Health, Timestamp, VolumeKind, WriteMode, path};
+
+use cut::Rng;
+use cut::model::{Node, Tree, driver_tree, read_all};
 
 // --- Common helpers -------------------------------------------------------
 
@@ -34,34 +42,6 @@ fn clock() -> Timestamp {
     CLOCK
 }
 
-/// A small deterministic generator, so that failures can be reproduced.
-struct Rng(u64);
-
-impl Rng {
-    fn next(&mut self) -> u64 {
-        self.0 ^= self.0 << 13;
-        self.0 ^= self.0 >> 7;
-        self.0 ^= self.0 << 17;
-        self.0
-    }
-
-    fn below(&mut self, limit: usize) -> usize {
-        (self.next() % limit as u64) as usize
-    }
-
-    fn chance(&mut self, percent: usize) -> bool {
-        self.below(100) < percent
-    }
-
-    fn bytes(&mut self, len: usize) -> Vec<u8> {
-        (0..len).map(|_| (self.next() >> 24) as u8).collect()
-    }
-
-    fn pick<'a, T>(&mut self, items: &'a [T]) -> &'a T {
-        &items[self.below(items.len())]
-    }
-}
-
 fn mount(image: Vec<u8>) -> Fat32<MemoryDisk> {
     Fat32::mount(MemoryDisk::from_vec(image), clock).unwrap()
 }
@@ -69,55 +49,6 @@ fn mount(image: Vec<u8>) -> Fat32<MemoryDisk> {
 fn unmount(mut volume: Fat32<MemoryDisk>) -> Vec<u8> {
     volume.unmount().unwrap();
     volume.into_device().into_vec()
-}
-
-fn read_all(volume: &mut impl FileSystem, path: &str) -> Vec<u8> {
-    let size = volume.metadata(path).unwrap().size as usize;
-    let mut data = vec![0u8; size];
-    let mut done = 0;
-    while done < size {
-        // An odd chunk size: reads must not depend on alignment.
-        let chunk = (size - done).min(7001);
-        let read = volume.read_at(path, done as u64, &mut data[done..done + chunk]).unwrap();
-        assert_eq!(read, chunk, "short read of {path} at {done}");
-        done += read;
-    }
-    let mut extra = [0u8; 16];
-    assert_eq!(volume.read_at(path, size as u64, &mut extra), Ok(0), "read past the end of {path}");
-    data
-}
-
-/// What a path leads to.
-#[derive(Debug, Clone, PartialEq, Eq)]
-enum Node {
-    File(Vec<u8>),
-    Folder,
-}
-
-/// Everything on a volume: lower-case path -> (name as stored, contents).
-/// The root folder is not included.
-type Tree = BTreeMap<String, (String, Node)>;
-
-fn driver_tree(volume: &mut impl FileSystem) -> Tree {
-    let mut tree = Tree::new();
-    let mut pending = vec![String::from("/")];
-    while let Some(folder) = pending.pop() {
-        for entry in volume.list(&folder).unwrap() {
-            let path = path::join(&folder, &entry.name);
-            let node = if entry.is_dir {
-                assert_eq!(entry.size, 0);
-                pending.push(path.clone());
-                Node::Folder
-            } else {
-                let data = read_all(volume, &path);
-                assert_eq!(data.len() as u64, entry.size, "{path}");
-                Node::File(data)
-            };
-            assert_eq!(volume.metadata(&path).unwrap(), entry, "{path}");
-            assert!(tree.insert(path.to_lowercase(), (entry.name, node)).is_none(), "{path} is listed twice");
-        }
-    }
-    tree
 }
 
 /// The path of a tree entry in the spelling that is stored on the volume.
@@ -2322,7 +2253,7 @@ fn a_failed_request_leaves_the_volume_marked_for_a_check() {
 /// Uses every operation of the driver on a volume that may be damaged. What
 /// matters is that each call returns; the result says whether the driver
 /// noticed damage.
-fn exercise(volume: &mut Fat32<MemoryDisk>) -> bool {
+fn exercise(volume: &mut Fat32<impl BlockDevice>) -> bool {
     let mut noticed = false;
     let mut note = |result: Result<(), FsError>| {
         match result {

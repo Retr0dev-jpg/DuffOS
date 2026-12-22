@@ -8,7 +8,8 @@
 //! * the long-name part of a folder entry whose main part was never written,
 //! * a second name for a file or a folder, where it was being renamed or
 //!   moved, or put in the place of another file: the new name leads to it
-//!   before the old one is taken away.
+//!   before the old one is taken away. A file without contents has no cluster
+//!   by which two names of it could be told from two empty files: both stay.
 //!
 //! The check walks every folder, verifies that this is indeed all that is
 //! wrong, and then removes the leftovers. It deliberately repairs nothing
