@@ -2,7 +2,8 @@
 //!
 //! Supports what DuffOS needs: listing folders, reading files, creating,
 //! replacing and appending to files, creating folders and removing files and
-//! empty folders, all with long file names.
+//! empty folders, all with long file names; and making a new volume
+//! ([`format`]).
 //!
 //! # Consistency
 //!
@@ -34,10 +35,12 @@
 pub(crate) mod bpb;
 mod check;
 mod dir;
+mod format;
 mod name;
 mod table;
 
 pub use check::CheckReport;
+pub use format::{Format, FormatError, efi_partition_bytes, format};
 
 use alloc::collections::BTreeSet;
 use alloc::string::String;

@@ -262,7 +262,7 @@ mod tests {
         for (sector_bytes, units) in [(512u16, 1u64), (1024, 2), (2048, 4), (4096, 8)] {
             let mut boot = bpb::tests::boot_sector((SECTORS / units) as u32, 1);
             boot[11..13].copy_from_slice(&sector_bytes.to_le_bytes());
-            let info = (sector_bytes as usize, &bpb::tests::fs_info()[..]);
+            let info = (sector_bytes as usize, &bpb::new_fs_info(u32::MAX, u32::MAX)[..]);
             let place = 6 * sector_bytes as usize;
             assert_eq!(seen(&[info, (place, &boot)]), Content::Fat32, "{sector_bytes}");
             // The same sector where a volume with other sectors has its copy

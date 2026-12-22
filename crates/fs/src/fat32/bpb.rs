@@ -2,7 +2,7 @@
 
 use crate::FsError;
 use crate::block::{SECTOR_SIZE, is_sector_size, units_in};
-use crate::bytes::{u16_at, u32_at};
+use crate::bytes::{put_u32, u16_at, u32_at};
 
 /// Offset of the volume state byte in the boot sector. Bit 0 set means the
 /// volume was not cleanly unmounted. Windows, Linux and DuffOS all use it.
@@ -11,7 +11,7 @@ pub const STATE_OFFSET: usize = 0x41;
 pub const STATE_DIRTY: u8 = 0x01;
 
 /// Largest number of data clusters a FAT32 volume can have.
-const MAX_CLUSTERS: u64 = 0x0FFF_FFF5;
+pub const MAX_CLUSTERS: u64 = 0x0FFF_FFF5;
 
 /// Where everything is on a FAT32 volume. The sectors here are the units of
 /// 512 bytes that the whole crate counts in; a volume with larger ones is
@@ -204,6 +204,17 @@ pub fn update_fs_info(sector: &mut [u8; SECTOR_SIZE], free_clusters: Option<u32>
     true
 }
 
+/// Makes the FSInfo sector of a new volume.
+pub fn new_fs_info(free_clusters: u32, next_free: u32) -> [u8; SECTOR_SIZE] {
+    let mut sector = [0u8; SECTOR_SIZE];
+    put_u32(&mut sector, 0, FS_INFO_LEAD_SIGNATURE);
+    put_u32(&mut sector, 484, FS_INFO_STRUCT_SIGNATURE);
+    put_u32(&mut sector, 488, free_clusters);
+    put_u32(&mut sector, 492, next_free);
+    put_u32(&mut sector, 508, FS_INFO_TRAIL_SIGNATURE);
+    sector
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
@@ -233,17 +244,6 @@ pub(crate) mod tests {
         sector[71..82].copy_from_slice(b"TESTVOLUME ");
         sector[510] = 0x55;
         sector[511] = 0xAA;
-        sector
-    }
-
-    /// An FSInfo sector that says nothing but that it is one.
-    pub(crate) fn fs_info() -> [u8; SECTOR_SIZE] {
-        let mut sector = [0u8; SECTOR_SIZE];
-        sector[0..4].copy_from_slice(&FS_INFO_LEAD_SIGNATURE.to_le_bytes());
-        sector[484..488].copy_from_slice(&FS_INFO_STRUCT_SIGNATURE.to_le_bytes());
-        sector[508..512].copy_from_slice(&FS_INFO_TRAIL_SIGNATURE.to_le_bytes());
-        sector[488..492].copy_from_slice(&FS_INFO_UNKNOWN.to_le_bytes());
-        sector[492..496].copy_from_slice(&FS_INFO_UNKNOWN.to_le_bytes());
         sector
     }
 
@@ -342,7 +342,7 @@ pub(crate) mod tests {
         assert_eq!(parse_fs_info(&sector, &geometry), None);
         assert!(!update_fs_info(&mut sector, Some(1), 2));
 
-        sector = fs_info();
+        sector = new_fs_info(FS_INFO_UNKNOWN, FS_INFO_UNKNOWN);
         assert_eq!(
             parse_fs_info(&sector, &geometry),
             Some(FsInfo {

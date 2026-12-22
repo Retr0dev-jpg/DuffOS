@@ -43,6 +43,25 @@ fn is_short_char(byte: u8) -> bool {
     byte.is_ascii_uppercase() || byte.is_ascii_digit() || b"$%'-_@~`!(){}^#&".contains(&byte)
 }
 
+/// The name of a volume as it is stored: up to 11 of the characters of a
+/// short name, or blanks, but not a blank in front. Small letters become
+/// capitals, because there is nothing that would say that they are small.
+/// `None` for a name that cannot be stored.
+pub fn volume_label(text: &str) -> Option<[u8; 11]> {
+    let mut label = [b' '; 11];
+    if text.is_empty() || text.starts_with(' ') || text.len() > label.len() {
+        return None;
+    }
+    for (place, byte) in label.iter_mut().zip(text.bytes()) {
+        let upper = byte.to_ascii_uppercase();
+        if upper != b' ' && !is_short_char(upper) {
+            return None;
+        }
+        *place = upper;
+    }
+    Some(label)
+}
+
 /// Checksum of a short name, stored in each long-name entry that belongs to it.
 pub fn checksum(short: &[u8; 11]) -> u8 {
     short
@@ -204,6 +223,16 @@ mod tests {
         // The limit counts UTF-16 units: this character needs two of them.
         assert_eq!(validate(&"\u{1F600}".repeat(127)), Ok(()));
         assert_eq!(validate(&"\u{1F600}".repeat(128)), Err(FsError::NameTooLong));
+    }
+
+    #[test]
+    fn names_of_volumes() {
+        assert_eq!(volume_label("DUFFOS"), Some(*b"DUFFOS     "));
+        assert_eq!(volume_label("DuffOS-EFI"), Some(*b"DUFFOS-EFI "));
+        assert_eq!(volume_label("MY STICK 01"), Some(*b"MY STICK 01"));
+        for bad in ["", " X", "TWELVE CHARS", "A.B", "A/B", "caf\u{e9}", "A+B", "A\tB"] {
+            assert_eq!(volume_label(bad), None, "{bad:?}");
+        }
     }
 
     #[test]
