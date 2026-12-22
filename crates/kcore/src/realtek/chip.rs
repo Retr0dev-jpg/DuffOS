@@ -7,6 +7,7 @@
 //! locked. That shows that the steps fit together and that every wait has an
 //! end. Whether a real chip agrees is not known.
 
+use super::rtl8125::{self, Kind, Setting};
 use super::{
     COUNT, Cable, Family, GATE_CLOSED, Generation, KEEP_CLOCK, LOCKED, LONGEST, LOOK, SLEEP_ON_BUS, STOP_CLOCK,
     UNLOCKED, Version, cpcr, cr, link, link_8139, mcu, rcr, reg, tcr,
@@ -36,6 +37,8 @@ const RESET: Patience = Patience(100, 1000);
 const REST: Patience = Patience(100, 42);
 /// For an answer of the chip that drives the cable.
 const ANSWER: Patience = Patience(25, 40);
+/// For an 8125 to take its settings over.
+const SETTINGS: Patience = Patience(1000, 10);
 /// The pauses that have no sign for their end: after a request to come to
 /// rest, after the gate was closed, after sending and receiving were switched
 /// off, and after each access to the chip that drives the cable.
@@ -55,14 +58,16 @@ const PHY_IN_WINDOW: u32 = 0xA400;
 /// frames is divided between the firmware and the driver, and the two bits of
 /// it that have the driver get all of it.
 const DIVISION: u32 = 0xE8DE;
-const DIVISION_OF_FIRMWARE: u16 = 1 << 14;
-const DIVISION_ANEW: u16 = 1 << 15;
+const NOT_THE_FIRMWARES: Setting = Setting(DIVISION, 1 << 14, 0);
+const DIVIDE_ANEW: Setting = Setting(DIVISION, 0, 1 << 15);
 
 /// A Realtek adapter, as its registers show it.
 pub struct Chip<R> {
     regs: R,
     family: Family,
     generation: Generation,
+    /// Which 8125 it is, if it is one.
+    kind: Option<Kind>,
 }
 
 impl<R: Registers> Chip<R> {
@@ -71,9 +76,11 @@ impl<R: Registers> Chip<R> {
             regs,
             family,
             generation: Generation::Early,
+            kind: None,
         };
         if let Some(version) = chip.version() {
             chip.generation = version.generation();
+            chip.kind = (family == Family::Multi8125).then(|| Kind::of(version));
         }
         chip
     }
@@ -82,13 +89,16 @@ impl<R: Registers> Chip<R> {
     pub fn version(&self) -> Option<Version> {
         match self.family {
             Family::Cplus8139 => None,
-            Family::Fast8136 | Family::Gigabit8168 => Some(Version::of(self.regs.read32(reg::TCR))),
+            _ => Some(Version::of(self.regs.read32(reg::TCR))),
         }
     }
 
-    /// The address of the adapter: after a reset the one it was made with.
-    pub fn address(&self) -> [u8; 6] {
-        core::array::from_fn(|index| self.regs.read8(reg::IDR0 + index))
+    /// What stands where the adapter has its address, the best place first:
+    /// after a reset the address it was made with.
+    pub fn addresses(&self) -> impl Iterator<Item = [u8; 6]> {
+        let made_with = self.kind.map(|_| rtl8125::reg::MADE_WITH);
+        let places = made_with.into_iter().chain([reg::IDR0]);
+        places.map(|place| core::array::from_fn(|index| self.regs.read8(place + index)))
     }
 
     /// Gives the adapter this address.
@@ -138,7 +148,10 @@ impl<R: Registers> Chip<R> {
 
     /// Lets nothing interrupt, and forgets what would have.
     fn silence(&self) {
-        self.regs.write16(reg::IMR, 0);
+        match self.kind {
+            Some(_) => self.regs.write32(rtl8125::reg::IMR, 0),
+            None => self.regs.write16(reg::IMR, 0),
+        }
         self.forget();
     }
 
@@ -146,7 +159,10 @@ impl<R: Registers> Chip<R> {
     /// adapters that ran out of descriptors receive nothing more before this
     /// was seen.
     pub fn forget(&self) {
-        self.regs.write16(reg::ISR, u16::MAX);
+        match self.kind {
+            Some(_) => self.regs.write32(rtl8125::reg::ISR, u32::MAX),
+            None => self.regs.write16(reg::ISR, u16::MAX),
+        }
     }
 
     /// Keeps what comes in outside, and waits for what is inside to be dealt
@@ -155,8 +171,17 @@ impl<R: Registers> Chip<R> {
         let regs = &self.regs;
         regs.write32(reg::MISC, regs.read32(reg::MISC) | GATE_CLOSED);
         regs.pause_us(AFTER_GATE_US);
-        self.wait(REST, || regs.read32(reg::TCR) & tcr::EMPTY != 0);
+        let is_later = matches!(self.kind, Some(Kind::Second | Kind::Later));
+        if is_later {
+            regs.write8(reg::CR, regs.read8(reg::CR) | cr::STOP);
+        }
+        if self.kind.is_none() {
+            self.wait(REST, || regs.read32(reg::TCR) & tcr::EMPTY != 0);
+        }
         self.wait(REST, || regs.read8(reg::MCU) & mcu::EMPTY == mcu::EMPTY);
+        if is_later {
+            self.wait(REST, || regs.read16(rtl8125::reg::REST) & rtl8125::AT_REST == rtl8125::AT_REST);
+        }
     }
 
     /// The firmware has the adapter while the computer is off, to be woken
@@ -168,9 +193,12 @@ impl<R: Registers> Chip<R> {
         regs.pause_us(AFTER_OFF_US);
         regs.write8(reg::MCU, regs.read8(reg::MCU) & !mcu::FIRMWARE);
         let lists_ready = || regs.read8(reg::MCU) & mcu::LISTS_READY != 0;
-        self.change_inner(DIVISION, DIVISION_OF_FIRMWARE, 0);
+        self.change_inner(NOT_THE_FIRMWARES);
         self.wait(REST, lists_ready);
-        self.change_inner(DIVISION, 0, DIVISION_ANEW);
+        match self.kind {
+            Some(_) => rtl8125::DIVISION.into_iter().for_each(|setting| self.change_inner(setting)),
+            None => self.change_inner(DIVIDE_ANEW),
+        }
         self.wait(REST, lists_ready);
     }
 
@@ -195,21 +223,26 @@ impl<R: Registers> Chip<R> {
             self.write_phy(PAGE, 0)?;
             self.write_phy(LEFT_OVER, 0)?;
         }
-        let offers_1000 = match self.family {
-            Family::Gigabit8168 => Some(self.read_phy(Cable::OFFERS_1000)?),
-            Family::Cplus8139 | Family::Fast8136 => None,
-        };
-        let held = Cable {
+        let mut held = Cable {
             control: self.read_phy(Cable::CONTROL)?,
             offers: self.read_phy(Cable::OFFERS)?,
-            offers_1000,
+            offers_1000: None,
+            offers_2500: None,
         };
+        if matches!(self.family, Family::Gigabit8168 | Family::Multi8125) {
+            held.offers_1000 = Some(self.read_phy(Cable::OFFERS_1000)?);
+        }
+        if self.family == Family::Multi8125 {
+            held.offers_2500 = Some(self.read_phy(Cable::OFFERS_2500)?);
+        }
         let Some(wanted) = held.repaired(self.link().0) else {
             return Some(());
         };
         self.write_phy(Cable::OFFERS, wanted.offers)?;
-        if let Some(offers) = wanted.offers_1000 {
-            self.write_phy(Cable::OFFERS_1000, offers)?;
+        for (register, offers) in [(Cable::OFFERS_1000, wanted.offers_1000), (Cable::OFFERS_2500, wanted.offers_2500)] {
+            if let Some(offers) = offers {
+                self.write_phy(register, offers)?;
+            }
         }
         self.write_phy(Cable::CONTROL, wanted.control)
     }
@@ -224,7 +257,11 @@ impl<R: Registers> Chip<R> {
                 regs.write8(reg::CONFIG5, regs.read8(reg::CONFIG5) & !SLEEP_ON_BUS);
             }
             // First of all, for it can spoil the addresses of the rings.
-            regs.write16(reg::CPCR, cpcr::on(regs.read16(reg::CPCR)));
+            let on = if self.kind.is_some() { cpcr::on_8125 } else { cpcr::on };
+            regs.write16(reg::CPCR, on(regs.read16(reg::CPCR)));
+            if let Some(kind) = self.kind {
+                self.set_up_8125(kind);
+            }
             regs.write16(reg::RMS, LONGEST);
             for (ring, address) in [(reg::TNPDS, transmit), (reg::RDSAR, receive)] {
                 self.write_address(ring, address);
@@ -235,8 +272,38 @@ impl<R: Registers> Chip<R> {
         }
         // These two are only taken by an adapter that sends and receives.
         regs.write8(reg::CR, cr::TRANSMIT | cr::RECEIVE);
-        regs.write32(reg::TCR, tcr::on(regs.read32(reg::TCR)));
-        regs.write32(reg::RCR, rcr::on(self.generation));
+        let (transmit, receive) = match self.kind {
+            Some(kind) => (tcr::ON_8125, rcr::on_8125(kind)),
+            None => (tcr::on(regs.read32(reg::TCR)), rcr::on(self.generation)),
+        };
+        regs.write32(reg::TCR, transmit);
+        regs.write32(reg::RCR, receive);
+    }
+
+    /// Makes the settings that only an 8125 needs. They are unlocked.
+    fn set_up_8125(&self, kind: Kind) {
+        use rtl8125::reg;
+        let regs = &self.regs;
+        self.change_inner(rtl8125::STAY_AWAKE);
+        regs.write8(reg::INTERRUPTS, 0);
+        for register in (reg::MODERATION..kind.moderation_end()).step_by(4) {
+            regs.write32(register, 0);
+        }
+        if kind == Kind::Second {
+            regs.write16(reg::INTERRUPTS_MORE, 0);
+        }
+        regs.write16(reg::DOZE_AFTER, LONGEST);
+        regs.write8(reg::CONFIG3, regs.read8(reg::CONFIG3) & !rtl8125::READY_FOR_OFF);
+        regs.write16(reg::UNKNOWN, rtl8125::UNKNOWN_VALUE);
+        regs.write32(reg::SPREAD, 0);
+        regs.write16(reg::RINGS, 0);
+        regs.write8(reg::CONFIG1, regs.read8(reg::CONFIG1) & !rtl8125::SLOW_DOWN);
+        for setting in kind.settings() {
+            self.change_inner(setting);
+        }
+        regs.write16(reg::QUEUES, regs.read16(reg::QUEUES) & !rtl8125::QUEUES_CLEARED);
+        let (place, busy) = rtl8125::BUSY;
+        self.wait(SETTINGS, || self.read_inner(place) & busy == 0);
     }
 
     /// Whether the adapter says that it sends and receives.
@@ -247,17 +314,19 @@ impl<R: Registers> Chip<R> {
 
     /// Has the adapter look into the transmit ring.
     pub fn look_for_frames(&self) {
-        let register = match self.family {
-            Family::Cplus8139 => reg::TPPOLL_8139,
-            Family::Fast8136 | Family::Gigabit8168 => reg::TPPOLL,
-        };
-        self.regs.write8(register, LOOK);
+        match self.family {
+            Family::Cplus8139 => self.regs.write8(reg::TPPOLL_8139, LOOK),
+            Family::Fast8136 | Family::Gigabit8168 => self.regs.write8(reg::TPPOLL, LOOK),
+            Family::Multi8125 => self.regs.write16(rtl8125::reg::TPPOLL, rtl8125::LOOK),
+        }
     }
 
     /// The link: up or not, megabits a second, full duplex or not.
     pub fn link(&self) -> (bool, u32, bool) {
-        if self.family != Family::Cplus8139 {
-            return link(self.regs.read8(reg::PHY_STATUS));
+        match self.family {
+            Family::Cplus8139 => {}
+            Family::Fast8136 | Family::Gigabit8168 => return link(self.regs.read8(reg::PHY_STATUS) as u16),
+            Family::Multi8125 => return link(self.regs.read16(reg::PHY_STATUS)),
         }
         let (up, speed) = link_8139(self.regs.read8(reg::MSR));
         let ends = self.read_phy(Cable::OFFERS).zip(self.read_phy(Cable::PARTNER));
@@ -303,12 +372,17 @@ impl<R: Registers> Chip<R> {
         self.regs.write32(register, address as u32);
     }
 
-    /// Changes a register behind the window of the later versions.
-    fn change_inner(&self, address: u32, clear: u16, set: u16) {
-        let regs = &self.regs;
-        regs.write32(reg::OCPDR, address << 15);
-        let value = regs.read32(reg::OCPDR) as u16 & !clear | set;
-        regs.write32(reg::OCPDR, ACCESS | address << 15 | value as u32);
+    /// Reads a register behind the window of the later versions.
+    fn read_inner(&self, place: u32) -> u16 {
+        self.regs.write32(reg::OCPDR, place << 15);
+        self.regs.read32(reg::OCPDR) as u16
+    }
+
+    /// Changes one.
+    fn change_inner(&self, setting: Setting) {
+        let Setting(place, clear, set) = setting;
+        let value = self.read_inner(place) & !clear | set;
+        self.regs.write32(reg::OCPDR, ACCESS | place << 15 | value as u32);
     }
 
     /// Reads a register of the chip that drives the cable. `None` if it does
@@ -365,7 +439,7 @@ mod tests {
     use std::collections::BTreeMap;
 
     /// Chips that differ in what has to be done, by Realtek's number.
-    const CHIPS: [(Family, u32); 14] = [
+    const CHIPS: [(Family, u32); 18] = [
         (Family::Cplus8139, 0x748),
         (Family::Fast8136, 0x340),
         (Family::Fast8136, 0x409),
@@ -380,8 +454,16 @@ mod tests {
         (Family::Fast8136, 0x509),
         (Family::Gigabit8168, 0x541),
         (Family::Gigabit8168, 0x6C0),
+        (Family::Multi8125, 0x609),
+        (Family::Multi8125, 0x641),
+        (Family::Multi8125, 0x689),
+        (Family::Multi8125, 0x708),
     ];
     const ADDRESS: [u8; 6] = [0x00, 0xE0, 0x4C, 0x12, 0x34, 0x56];
+    /// The bit of `DIVISION` that says the firmware has the memory, and the
+    /// place of the setting that says how long a transmit descriptor is.
+    const FIRMWARE_HAS_IT: u16 = 1 << 14;
+    const FORM: u32 = 0xEB58;
     const RECEIVE: u64 = 0x1234_5000;
     const TRANSMIT: u64 = 0x2345_6000;
     const COUNTERS: u64 = 0x3456_7000;
@@ -405,8 +487,8 @@ mod tests {
         family: Family,
         number: u32,
         fault: Fault,
-        bytes: [u8; reg::END],
-        phy: [u16; 32],
+        bytes: Vec<u8>,
+        phy: [u16; 256],
         inner: BTreeMap<u32, u16>,
         now_us: u64,
         /// When the reset, the access to the part for the cable, the counting
@@ -426,9 +508,9 @@ mod tests {
                 family,
                 number,
                 fault: Fault::None,
-                bytes: [0; reg::END],
-                phy: [0; 32],
-                inner: BTreeMap::from([(DIVISION, DIVISION_OF_FIRMWARE)]),
+                bytes: vec![0; family.registers()],
+                phy: [0; 256],
+                inner: BTreeMap::from([(DIVISION, FIRMWARE_HAS_IT), (FORM, 0x0003)]),
                 now_us: 0,
                 reset_done_us: 0,
                 answer: None,
@@ -440,8 +522,7 @@ mod tests {
             };
             chip.bytes[reg::CR] = cr::TRANSMIT | cr::RECEIVE;
             chip.set(reg::RCR, 4, 0x0000_070F);
-            chip.set(reg::IMR, 2, 0xFFFF);
-            chip.set(reg::ISR, 2, 0x0015);
+            chip.may_interrupt();
             chip.set(reg::CPCR, 2, 0x2070);
             chip.set(reg::CONFIG2, 1, 0xBD);
             chip.set(reg::CONFIG5, 1, 0x43);
@@ -462,6 +543,21 @@ mod tests {
             self.bytes[register..register + width].copy_from_slice(&value.to_le_bytes()[..width]);
         }
 
+        fn is_8125(&self) -> bool {
+            self.family == Family::Multi8125
+        }
+
+        /// Everything may interrupt, and something has happened.
+        fn may_interrupt(&mut self) {
+            if self.is_8125() {
+                self.set(rtl8125::reg::IMR, 4, u32::MAX);
+                self.set(rtl8125::reg::ISR, 4, 0x8015);
+            } else {
+                self.set(reg::IMR, 2, 0xFFFF);
+                self.set(reg::ISR, 2, 0x8015);
+            }
+        }
+
         fn generation(&self) -> Generation {
             match self.family {
                 Family::Cplus8139 => Generation::Early,
@@ -472,10 +568,19 @@ mod tests {
         /// Every register is touched in its own width, only where the chip
         /// has it, and not in the middle of a reset.
         fn check(&self, register: usize, width: usize) {
+            use rtl8125::reg as own;
             let is_8139 = self.family == Family::Cplus8139;
             let generation = self.generation();
             let (expected, there) = match register {
                 0..6 if width == 1 => (1, true),
+                own::IMR | own::ISR | own::SPREAD | own::MODERATION..0xB00 if self.is_8125() => (4, true),
+                own::TPPOLL | own::REST | own::RINGS | own::QUEUES | own::DOZE_AFTER | own::UNKNOWN => {
+                    (2, self.is_8125())
+                }
+                own::INTERRUPTS | own::CONFIG1 | own::CONFIG3 => (1, self.is_8125()),
+                own::MADE_WITH..0x19E6 => (1, self.is_8125()),
+                own::INTERRUPTS_MORE => (2, self.number == 0x641),
+                reg::PHY_STATUS if self.is_8125() => (2, true),
                 reg::IDR0 | reg::IDR4 | reg::TCR | reg::RCR => (4, true),
                 reg::TALLY | reg::TNPDS | reg::RDSAR | 0x14 | 0x24 | 0xE8 => (4, true),
                 reg::CR | reg::LOCK => (1, true),
@@ -521,10 +626,15 @@ mod tests {
                     held | (rest | lists) as u32
                 }
                 reg::MSR => 0xD0 | if self.has_link() { 0 } else { 1 << 2 },
-                reg::PHY_STATUS if self.has_link() => match self.phy[Cable::OFFERS_1000 as usize] {
-                    0 => 0x0B,
-                    _ => 0x13,
-                },
+                reg::PHY_STATUS if self.has_link() => {
+                    match [Cable::OFFERS_2500, Cable::OFFERS_1000].map(|register| self.phy[register as usize]) {
+                        [0, 0] => 0x0B,
+                        [0, _] => 0x13,
+                        _ => 0x0403,
+                    }
+                }
+                // It is at rest when it was asked to be.
+                rtl8125::reg::REST if self.is_at_rest() && self.bytes[reg::CR] & cr::STOP != 0 => 0x0103,
                 0x62 if self.family == Family::Cplus8139 => self.phy[Cable::CONTROL as usize] as u32,
                 0x66 => self.phy[Cable::OFFERS as usize] as u32,
                 0x68 => self.phy[Cable::PARTNER as usize] as u32,
@@ -540,14 +650,19 @@ mod tests {
 
         fn write(&mut self, register: usize, width: usize, value: u32) {
             self.check(register, width);
-            let settings = [reg::IDR0, reg::IDR4, reg::CONFIG2, reg::CONFIG5, 0x62, 0x66];
+            use rtl8125::reg as own;
+            let settings =
+                [reg::IDR0, reg::IDR4, reg::CONFIG2, reg::CONFIG5, own::CONFIG1, own::CONFIG3, reg::BMCR, 0x66];
             assert!(self.is_unlocked() || !settings.contains(&register), "{register:#x} is locked");
             let is_on = self.bytes[reg::CR] & (cr::TRANSMIT | cr::RECEIVE) != 0;
             match register {
                 reg::CR if value & cr::RESET as u32 != 0 => return self.reset(),
                 reg::CR if value & cr::STOP as u32 != 0 => self.at_rest_us = self.now_us + 300,
                 reg::TCR | reg::RCR if !is_on => return,
-                reg::ISR => return self.set(register, width, self.get(register, width) & !value),
+                // What is IMR in the others is ISR here.
+                _ if register == if self.is_8125() { own::ISR } else { reg::ISR } => {
+                    return self.set(register, width, self.get(register, width) & !value);
+                }
                 reg::MISC if value & GATE_CLOSED != 0 => self.at_rest_us = self.now_us + 300,
                 reg::CPCR => {
                     // As some chips do.
@@ -555,8 +670,12 @@ mod tests {
                     self.set(reg::RDSAR, 4, 0xBAD0_BAD0);
                 }
                 reg::TALLY if value & COUNT != 0 => self.counted_us = self.now_us + 50,
-                reg::TPPOLL | reg::TPPOLL_8139 => {
+                reg::TPPOLL | reg::TPPOLL_8139 if width == 1 => {
                     assert_eq!(value, LOOK as u32);
+                    self.looked += 1;
+                }
+                own::TPPOLL => {
+                    assert_eq!(value, rtl8125::LOOK as u32);
                     self.looked += 1;
                 }
                 0x62 => self.write_phy(Cable::CONTROL, value as u16),
@@ -564,7 +683,7 @@ mod tests {
                 reg::PHYAR => self.access_phy(value, value >> 16 & 0x1F),
                 reg::GPHY_OCP => {
                     let place = behind_window(value);
-                    assert!((0xA400..0xA440).contains(&place), "{place:#x}");
+                    assert!((0xA400..0xA600).contains(&place), "{place:#x}");
                     self.access_phy(value, (place - 0xA400) / 2);
                 }
                 reg::OCPDR => {
@@ -609,29 +728,39 @@ mod tests {
             }
             self.bytes[reg::CR] = 0;
             self.bytes[..6].copy_from_slice(&ADDRESS);
+            if self.is_8125() {
+                self.bytes[rtl8125::reg::MADE_WITH..][..6].copy_from_slice(&ADDRESS);
+            }
             // It may let interrupts through again.
-            self.set(reg::IMR, 2, 0xFFFF);
-            self.set(reg::ISR, 2, 0x8000);
+            self.may_interrupt();
         }
 
         /// Whether a frame for this computer gets into its memory.
         fn receives(&self) -> bool {
-            let rings = self.get(reg::CPCR, 2);
+            let has_gate = self.generation() != Generation::Early;
+            let has_firmware = self.generation() == Generation::Late;
             self.bytes[reg::CR] & cr::RECEIVE != 0
                 && self.get(reg::RCR, 4) & rcr::ACCEPT == 0b1010
-                && rings & 0b11 == 0b11
+                && (self.is_8125() || self.get(reg::CPCR, 2) & 0b11 == 0b11)
                 && self.get(reg::RDSAR, 4) as u64 == RECEIVE
-                && (self.generation() == Generation::Early || self.get(reg::MISC, 4) & GATE_CLOSED == 0)
-                && (self.generation() != Generation::Late
-                    || self.bytes[reg::MCU] & mcu::FIRMWARE == 0 && self.inner[&DIVISION] == DIVISION_ANEW)
+                && !(has_gate && self.get(reg::MISC, 4) & GATE_CLOSED != 0)
+                && !(has_firmware && self.bytes[reg::MCU] & mcu::FIRMWARE != 0)
+                && !(has_firmware && self.inner[&DIVISION] & FIRMWARE_HAS_IT != 0)
         }
 
         fn sends(&self) -> bool {
-            self.bytes[reg::CR] & cr::TRANSMIT != 0 && self.get(reg::TNPDS, 4) as u64 == TRANSMIT
+            self.bytes[reg::CR] & cr::TRANSMIT != 0
+                && self.get(reg::TNPDS, 4) as u64 == TRANSMIT
+                && !(self.is_8125() && self.inner[&FORM] & 1 != 0)
         }
 
         fn interrupts(&self) -> bool {
-            self.get(reg::IMR, 2) != 0
+            if self.is_8125() { self.get(rtl8125::reg::IMR, 4) != 0 } else { self.get(reg::IMR, 2) != 0 }
+        }
+
+        /// What has happened that nobody has seen.
+        fn unseen(&self) -> u32 {
+            if self.is_8125() { self.get(rtl8125::reg::ISR, 4) } else { self.get(reg::ISR, 2) }
         }
     }
 
@@ -686,7 +815,7 @@ mod tests {
         for (family, number) in CHIPS {
             let chip = chip(family, number, Fault::None);
             assert!(chip.take_over(), "{number:03x}");
-            assert_eq!(chip.address(), ADDRESS);
+            assert!(chip.addresses().all(|address| address == ADDRESS));
             assert!(!chip.regs.borrow().interrupts() && !chip.is_running(), "{number:03x}");
             assert!(chip.wake_cable(), "{number:03x}");
             chip.run(RECEIVE, TRANSMIT);
@@ -695,7 +824,7 @@ mod tests {
                 let fake = chip.regs.borrow();
                 assert!(fake.receives() && fake.sends() && !fake.interrupts(), "{number:03x}");
                 assert!(!fake.is_unlocked(), "{number:03x}");
-                assert_eq!((fake.get(reg::RMS, 2), fake.get(reg::ISR, 2)), (1536, 0), "{number:03x}");
+                assert_eq!((fake.get(reg::RMS, 2), fake.unseen()), (1536, 0), "{number:03x}");
                 // No long addresses and no marks taken out of the frames.
                 assert_eq!(fake.get(reg::CPCR, 2) & 0x70, 0, "{number:03x}");
                 if fake.generation() != Generation::Early {
@@ -703,10 +832,19 @@ mod tests {
                     assert_eq!(held, [0x3D, 0x42, KEEP_CLOCK], "{number:03x}");
                 }
                 assert_eq!(fake.phy[Cable::OFFERS as usize], 0x0DE1, "{number:03x}");
-                let offers_1000 = if family == Family::Gigabit8168 { 0x0200 } else { 0 };
-                assert_eq!(fake.phy[Cable::OFFERS_1000 as usize], offers_1000, "{number:03x}");
+                let offers = [Cable::OFFERS_1000, Cable::OFFERS_2500].map(|register| fake.phy[register as usize]);
+                let expected = match family {
+                    Family::Cplus8139 | Family::Fast8136 => [0, 0],
+                    Family::Gigabit8168 => [0x0200, 0],
+                    Family::Multi8125 => [0x0200, 0x0080],
+                };
+                assert_eq!(offers, expected, "{number:03x}");
             }
-            let speed = if family == Family::Gigabit8168 { 1000 } else { 100 };
+            let speed = match family {
+                Family::Cplus8139 | Family::Fast8136 => 100,
+                Family::Gigabit8168 => 1000,
+                Family::Multi8125 => 2500,
+            };
             assert_eq!(chip.link(), (true, speed, true), "{number:03x}");
             chip.look_for_frames();
             assert_eq!(chip.regs.borrow().looked, 1);
@@ -756,7 +894,10 @@ mod tests {
             let chip = chip(family, number, Fault::None);
             assert!(chip.take_over());
             chip.set_address([0x02, 0x11, 0x22, 0x33, 0x44, 0x55]);
-            assert_eq!(chip.address(), [0x02, 0x11, 0x22, 0x33, 0x44, 0x55], "{number:03x}");
+            // The place where nobody writes has the old one still.
+            let addresses: Vec<_> = chip.addresses().collect();
+            let made_with = if family == Family::Multi8125 { &[ADDRESS][..] } else { &[] };
+            assert_eq!(addresses, [made_with, &[[0x02, 0x11, 0x22, 0x33, 0x44, 0x55]]].concat(), "{number:03x}");
             assert!(!chip.regs.borrow().is_unlocked(), "{number:03x}");
         }
     }
@@ -771,5 +912,54 @@ mod tests {
         assert!(!chip.has_counted());
         chip.regs.pause_us(50);
         assert!(chip.has_counted());
+    }
+
+    #[test]
+    fn an_8125_is_told_what_only_it_needs() {
+        for (number, own, moderated_to) in [
+            (0x609, [0x0300, 0x0020], 0xB00),
+            (0x641, [0x0200, 0x0000], 0xA80),
+            (0x689, [0x0300, 0x0020], 0xB00),
+        ] {
+            let chip = chip(Family::Multi8125, number, Fault::None);
+            // Interrupts are held back, and every setting has another value.
+            for register in (0xA00..0xB00).step_by(4) {
+                chip.regs.borrow_mut().set(register, 4, 0x0101_0101);
+            }
+            let kind = Kind::of(Version::of(number << 20));
+            for Setting(place, ..) in kind.settings() {
+                chip.regs.borrow_mut().inner.insert(place, 0x5AA5);
+            }
+            assert!(chip.take_over());
+            chip.run(RECEIVE, TRANSMIT);
+            let fake = chip.regs.borrow();
+            assert!(fake.receives() && fake.sends(), "{number:03x}");
+            let held_back = (0xA00..0xB00).step_by(4).find(|&register| fake.get(register, 4) != 0);
+            assert_eq!(held_back.unwrap_or(0xB00), moderated_to, "{number:03x}");
+            for setting in kind.settings() {
+                let Setting(place, clear, set) = setting;
+                // One goes up and down again.
+                if place != 0xEB54 {
+                    assert_eq!(fake.inner[&place], 0x5AA5 & !clear | set, "{number:03x}: {place:04x}");
+                }
+            }
+            assert_eq!(fake.inner[&0xEB54], 0x5AA4);
+            assert_eq!([fake.inner[&0xE614] & 0x0700, fake.inner[&0xE63E] & 0x0C30], own, "{number:03x}");
+            assert_eq!(fake.inner[&0xC0AA], 0x07D0);
+        }
+    }
+
+    #[test]
+    fn no_setting_is_where_none_can_be() {
+        for kind in [Kind::First, Kind::Second, Kind::Later] {
+            let settings: Vec<Setting> = kind.settings().chain(rtl8125::DIVISION).collect();
+            for (index, &Setting(place, clear, set)) in settings.iter().enumerate() {
+                assert!(place.is_multiple_of(2) && (0xC000..0xF000).contains(&place), "{place:04x}");
+                assert!(clear | set != 0, "{place:04x}");
+                // Only the bit that goes up and down is there twice.
+                let before = settings[..index].iter().filter(|other| other.0 == place).count();
+                assert_eq!(before, (place == 0xEB54 && set == 0) as usize, "{place:04x}");
+            }
+        }
     }
 }

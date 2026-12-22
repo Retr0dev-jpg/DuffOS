@@ -1,6 +1,6 @@
 //! Driver for Realtek's Ethernet adapters: the RTL8139C+ (QEMU's `rtl8139`)
-//! and its descendants on PCI Express, the 8136 and the 8111/8168, which are
-//! on the boards of most PCs.
+//! and its descendants on PCI Express, the 8136, the 8111/8168 and the 8125,
+//! which are on the boards of most PCs.
 //!
 //! They hand frames over like Intel's, through two rings of descriptors
 //! ([`crate::net::rings`]), with one difference: a bit in each descriptor says
@@ -14,7 +14,9 @@
 //! for the others alone is written from documents, and the log says so when it
 //! finds one. It also says which chip it is, for the same number on the bus
 //! stands for twenty of them; that is the first thing to ask for when one does
-//! not work.
+//! not work. The least is known about the 8125: if it turns out not to work on
+//! a real computer, and it is not found why, its line in the table of models is
+//! to go, and not to be left as a promise.
 //!
 //! **An order to send can get lost.** An adapter that has just looked into its
 //! transmit ring for the last time, and is told in the same moment that there
@@ -107,7 +109,7 @@ impl adapter::Model for Model {
     }
 
     fn start(&'static self, device: &Device) -> Result<Box<dyn Adapter>, StartError> {
-        let regs = adapter::registers(device, reg::END)?;
+        let regs = adapter::registers(device, self.family.registers())?;
         let place = Place::Pci(device.location);
         let chip = Chip::new(regs.clone(), self.family);
         if let Some(version) = chip.version() {
@@ -130,7 +132,7 @@ impl adapter::Model for Model {
 
 /// The address the adapter has, if it can be one.
 fn address(chip: &Chip<MmioRegion>) -> Option<Mac> {
-    Some(Mac(chip.address())).filter(|mac| mac.is_unicast())
+    chip.addresses().map(Mac).find(|mac| mac.is_unicast())
 }
 
 impl Realtek {

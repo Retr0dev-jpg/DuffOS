@@ -11,7 +11,7 @@
 //! * [`usb`]: USB host controllers (xHCI) with keyboards, mice and disks,
 //! * [`e1000`]: the Ethernet adapters of Intel's e1000 family,
 //! * [`igb`]: those that came after it: 82576, I210, I225 and others,
-//! * [`realtek`]: those of Realtek: 8139C+, 8136, 8111/8168.
+//! * [`realtek`]: those of Realtek: 8139C+, 8136, 8111/8168, 8125.
 
 pub mod ahci;
 pub mod disk;

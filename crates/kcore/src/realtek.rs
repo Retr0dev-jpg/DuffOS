@@ -4,7 +4,8 @@
 //!
 //! The 8168 (and the 8111, which is the same chip in another case) is on more
 //! boards of PCs than any other adapter; the 8136 stands for its relatives
-//! that reach a hundred megabits a second. They come from the RTL8139 of the
+//! that reach a hundred megabits a second, and the 8125, which reaches 2500,
+//! takes their place on newer boards. They come from the RTL8139 of the
 //! nineties, more exactly from its last form, the 8139C+: that one brought
 //! the two rings of descriptors, which Realtek calls the "C+" mode, and all
 //! later adapters have kept them. The older mode of the 8139, with one long
@@ -23,6 +24,7 @@ use core::fmt;
 use crate::adapter::{self, DESCRIPTOR_BYTES, Descriptor, Descriptors, Received};
 
 pub mod chip;
+pub mod rtl8125;
 
 /// The PCI vendor of all of them.
 pub const VENDOR_REALTEK: u16 = 0x10EC;
@@ -36,6 +38,9 @@ pub enum Family {
     Fast8136,
     /// The 8111 and 8168 on PCI Express, up to 1000 megabits a second.
     Gigabit8168,
+    /// The 8125 on PCI Express, up to 2500 megabits a second. A later 8168
+    /// with settings and registers of its own ([`rtl8125`]).
+    Multi8125,
 }
 
 /// One kind of adapter the driver knows.
@@ -51,6 +56,7 @@ pub const MODELS: &[Model] = &[
     Model::untried(0x8136, "Realtek RTL810xE Fast Ethernet", Family::Fast8136),
     Model::untried(0x8161, "Realtek RTL8111/8168 Gigabit Ethernet", Family::Gigabit8168),
     Model::untried(0x8168, "Realtek RTL8111/8168 Gigabit Ethernet", Family::Gigabit8168),
+    Model::untried(0x8125, "Realtek RTL8125 2.5 Gigabit Ethernet", Family::Multi8125),
 ];
 
 /// The model with these numbers, if the driver knows it.
@@ -80,11 +86,21 @@ pub enum Generation {
     /// The 8168E and F and their relatives, which put the bus to sleep by
     /// themselves unless they are told not to.
     Middle,
-    /// From the 8168G on. What comes in passes a gate, which a system that
-    /// ended may have left closed; the firmware may have the adapter for
-    /// itself, to be woken over the network; and many registers are reached
-    /// through a window.
+    /// From the 8168G on, and every 8125. What comes in passes a gate, which
+    /// a system that ended may have left closed; the firmware may have the
+    /// adapter for itself, to be woken over the network; and many registers
+    /// are reached through a window.
     Late,
+}
+
+impl Family {
+    /// How many bytes of registers are used.
+    pub const fn registers(self) -> usize {
+        match self {
+            Family::Multi8125 => rtl8125::reg::END,
+            _ => reg::END,
+        }
+    }
 }
 
 impl Version {
@@ -141,7 +157,7 @@ pub mod reg {
     pub const PHYAR: usize = 0x60;
     /// The registers of that chip themselves, in the 8139 (16 bits each).
     pub const BMCR: usize = 0x62;
-    /// What the cable is doing, on PCI Express (8 bits).
+    /// What the cable is doing, on PCI Express (8 bits, 16 in the 8125).
     pub const PHY_STATUS: usize = 0x6C;
     /// What that chip does to save power (8 bits).
     pub const PMCH: usize = 0x6F;
@@ -162,7 +178,7 @@ pub mod reg {
     pub const RDSAR: usize = 0xE4;
     /// The gate for what comes in, from the 8168E on.
     pub const MISC: usize = 0xF0;
-    /// The registers end before this.
+    /// The registers end before this, in all but the 8125.
     pub const END: usize = 0x100;
 
     /// What the log says of an adapter that could not be started: the
@@ -221,11 +237,15 @@ pub mod tcr {
     pub const fn on(left: u32) -> u32 {
         left | BURST | GAP
     }
+
+    /// The same for an 8125, which divides its memory by itself.
+    pub const ON_8125: u32 = BURST | GAP | 1 << 7;
 }
 
 /// Bits of `RCR`.
 pub mod rcr {
     use super::Generation;
+    use super::rtl8125::Kind;
 
     const OWN_ADDRESS: u32 = 1 << 1;
     const BROADCAST: u32 = 1 << 3;
@@ -241,10 +261,24 @@ pub mod rcr {
     /// is not told of before all of it is there.
     const LATER: u32 = 3 << 14 | 1 << 11;
 
+    /// The 8125: how many descriptors it reads at once. The bit that has it
+    /// expect receive descriptors of 32 bytes is left out.
+    const READ_AHEAD: u32 = 8 << 27;
+    /// All but the 8125A: ask the other end for a pause when the ring is full.
+    const PAUSE: u32 = 1 << 11;
+
     pub const fn on(generation: Generation) -> u32 {
         let how = match generation {
             Generation::Late => LATER,
             _ => WHOLE_FRAMES,
+        };
+        how | BURST | BROADCAST | OWN_ADDRESS
+    }
+
+    pub const fn on_8125(kind: Kind) -> u32 {
+        let how = match kind {
+            Kind::First => READ_AHEAD,
+            Kind::Second | Kind::Later => READ_AHEAD | PAUSE,
         };
         how | BURST | BROADCAST | OWN_ADDRESS
     }
@@ -266,7 +300,12 @@ pub mod cpcr {
 
     /// What is written, by what stands there.
     pub const fn on(left: u16) -> u16 {
-        left & !(WIDE | CHECKSUMS | TAKE_VLAN_OUT) | TRANSMIT | RECEIVE | MULTIPLE
+        on_8125(left) | TRANSMIT | RECEIVE | MULTIPLE
+    }
+
+    /// The same for an 8125, which has no other mode and is not told of it.
+    pub const fn on_8125(left: u16) -> u16 {
+        left & !(WIDE | CHECKSUMS | TAKE_VLAN_OUT)
     }
 }
 
@@ -297,16 +336,19 @@ pub const fn link_8139(msr: u8) -> (bool, u32) {
 }
 
 /// The link as `PHY_STATUS` tells it: up or not, megabits a second, full
-/// duplex or not.
-pub const fn link(phy_status: u8) -> (bool, u32, bool) {
-    const FULL_DUPLEX: u8 = 1 << 0;
-    const UP: u8 = 1 << 1;
-    const SPEED_10: u8 = 1 << 2;
-    const SPEED_100: u8 = 1 << 3;
+/// duplex or not. Only the 8125 has the upper half.
+pub const fn link(phy_status: u16) -> (bool, u32, bool) {
+    const FULL_DUPLEX: u16 = 1 << 0;
+    const UP: u16 = 1 << 1;
+    const SPEED_10: u16 = 1 << 2;
+    const SPEED_100: u16 = 1 << 3;
+    const SPEED_2500: u16 = 1 << 10;
     let speed = if phy_status & SPEED_10 != 0 {
         10
     } else if phy_status & SPEED_100 != 0 {
         100
+    } else if phy_status & SPEED_2500 != 0 {
+        2500
     } else {
         1000
     };
@@ -320,8 +362,9 @@ pub struct Cable {
     pub control: u16,
     /// What the other end is offered of 10 and 100 megabits a second.
     pub offers: u16,
-    /// What it is offered of 1000, if the adapter knows them.
+    /// What it is offered of 1000 and of 2500, if the adapter knows them.
     pub offers_1000: Option<u16>,
+    pub offers_2500: Option<u16>,
 }
 
 impl Cable {
@@ -331,6 +374,9 @@ impl Cable {
     pub const OFFERS: u32 = 4;
     pub const PARTNER: u32 = 5;
     pub const OFFERS_1000: u32 = 9;
+    /// Not one that all such chips have. It is counted on from them: behind
+    /// the window it is at A5D4, and they begin at A400.
+    pub const OFFERS_2500: u32 = (0xA5D4 - 0xA400) / 2;
 
     const SPEED_10_FULL: u16 = 1 << 6;
     const SPEED_100_FULL: u16 = 1 << 8;
@@ -339,6 +385,7 @@ impl Cable {
     const ALL_OFFERS: u16 = 0xF << 5 | 1;
     /// 1000 with full duplex; there is hardly anything that has the other.
     const ALL_OFFERS_1000: u16 = 1 << 9;
+    const ALL_OFFERS_2500: u16 = 1 << 7;
 
     /// What it has to be set to, to be awake, to offer the other end all
     /// there is, and to come to terms with it. `None` if it is and does, and
@@ -357,9 +404,10 @@ impl Cable {
             control: NEGOTIATE | NEGOTIATE_NOW,
             offers: self.offers | Self::ALL_OFFERS,
             offers_1000: self.offers_1000.map(|offers| offers | Self::ALL_OFFERS_1000),
+            offers_2500: self.offers_2500.map(|offers| offers | Self::ALL_OFFERS_2500),
         };
         let is_awake = self.control & (NEGOTIATE | CUT_OFF | ASLEEP) == NEGOTIATE;
-        let offers_all = (self.offers, self.offers_1000) == (wanted.offers, wanted.offers_1000);
+        let offers_all = Self { control: self.control, ..wanted } == self;
         (!(has_link && is_awake && offers_all)).then_some(wanted)
     }
 
@@ -389,7 +437,7 @@ impl Missed {
 /// and for what goes out. The first word holds the marks and the length, the
 /// last two the address of the buffer.
 ///
-/// A descriptor is the adapter's as long as the bit [`OWNED`] is set, and the
+/// A descriptor is the adapter's as long as the bit `OWNED` is set, and the
 /// adapter finds out by itself: there is no register to tell it how far it
 /// may go. So that bit is written last.
 pub struct Cplus;
@@ -426,7 +474,7 @@ fn descriptor(marks: u32, buffer: u64) -> Descriptor {
 }
 
 impl Descriptors for Cplus {
-    /// The byte with the bit [`OWNED`].
+    /// The byte with the bit `OWNED`.
     const MARK_OFFSET: usize = 3;
     const MARK: u8 = (OWNED >> 24) as u8;
     const DONE: u8 = 0;
@@ -470,6 +518,7 @@ impl Descriptors for Cplus {
 
 #[cfg(test)]
 mod tests {
+    use super::rtl8125::Kind;
     use super::*;
     use crate::{e1000, igb};
 
@@ -503,9 +552,12 @@ mod tests {
         // The revision of the others says nothing of the kind.
         assert_eq!(model(VENDOR_REALTEK, 0x8168, 0x03).unwrap().family, Family::Gigabit8168);
         assert_eq!(model(VENDOR_REALTEK, 0x8136, 0x01).unwrap().family, Family::Fast8136);
+        assert_eq!(model(VENDOR_REALTEK, 0x8125, 0x05).unwrap().family, Family::Multi8125);
         assert!(!is_too_old(VENDOR_REALTEK, 0x8168, 0x03));
-        // The 8169 for the old PCI bus, an adapter for Wi-Fi, another vendor's.
+        // The 8169 for the old PCI bus, the 8126 with 5000 megabits a second,
+        // an adapter for Wi-Fi, another vendor's.
         assert_eq!(model(VENDOR_REALTEK, 0x8169, 0x10), None);
+        assert_eq!(model(VENDOR_REALTEK, 0x8126, 0x01), None);
         assert_eq!(model(VENDOR_REALTEK, 0xC821, 0x00), None);
         assert_eq!(model(0x8086, 0x8168, 0x20), None);
         assert!(!is_too_old(0x8086, 0x8139, 0x10));
@@ -532,9 +584,14 @@ mod tests {
             (0x4C0, Generation::Late),
             (0x509, Generation::Late),
             (0x6C0, Generation::Late),
+            (0x609, Generation::Late),
+            (0x641, Generation::Late),
+            (0x708, Generation::Late),
         ] {
             assert_eq!(Version(number).generation(), generation, "{number:03x}");
         }
+        let kinds = [0x609, 0x641, 0x681, 0x688, 0x708].map(|number| Kind::of(Version(number)));
+        assert_eq!(kinds, [Kind::First, Kind::Second, Kind::Later, Kind::Later, Kind::Later]);
     }
 
     #[test]
@@ -543,9 +600,13 @@ mod tests {
         assert_eq!(tcr::on(0x7480_0000), 0x7780_0700);
         assert_eq!(rcr::on(Generation::Early), 0x0000_E70A);
         assert_eq!(rcr::on(Generation::Late), 0x0000_CF0A);
+        assert_eq!(rcr::on_8125(Kind::First), 0x4000_070A);
+        assert_eq!(rcr::on_8125(Kind::Second), 0x4000_0F0A);
+        assert_eq!(tcr::ON_8125, 0x0300_0780);
         assert_eq!(cpcr::on(0), 0x000B);
         // Long addresses, checksums and virtual networks were on.
         assert_eq!(cpcr::on(0x2070), 0x200B);
+        assert_eq!(cpcr::on_8125(0x2073), 0x2003);
         assert!(reg::TOLD.iter().all(|(_, register)| register.is_multiple_of(4) && *register < reg::END));
     }
 
@@ -557,6 +618,7 @@ mod tests {
         assert_eq!(link(0x13), (true, 1000, true));
         assert_eq!(link(0x0B), (true, 100, true));
         assert_eq!(link(0x06), (true, 10, false));
+        assert_eq!(link(0x0403), (true, 2500, true));
         assert!(!link(0x80).0);
     }
 
@@ -578,6 +640,7 @@ mod tests {
             control: 0x1140,
             offers: 0x0DE1,
             offers_1000: Some(0x0200),
+            offers_2500: Some(0x0080),
         };
         let anew = Cable { control: 0x1200, ..well };
         assert_eq!(well.repaired(true), None);
@@ -590,13 +653,18 @@ mod tests {
         let slow = Cable {
             offers: 0x0C61,
             offers_1000: Some(0),
+            offers_2500: Some(0),
             ..well
         };
         assert_eq!(slow.repaired(true), Some(anew));
-        // An adapter without 1000 is not told of it.
-        let fast = Cable { offers_1000: None, ..slow };
-        assert_eq!(fast.repaired(true), Some(Cable { offers_1000: None, ..anew }));
-        assert_eq!(Cable { offers_1000: None, ..well }.repaired(true), None);
+        // An adapter without 1000 or 2500 is not told of them.
+        let gigabit = |cable| Cable { offers_2500: None, ..cable };
+        let fast = |cable| Cable { offers_1000: None, ..gigabit(cable) };
+        assert_eq!(gigabit(slow).repaired(true), Some(gigabit(anew)));
+        assert_eq!(fast(slow).repaired(true), Some(fast(anew)));
+        assert_eq!((gigabit(well).repaired(true), fast(well).repaired(true)), (None, None));
+        // It offers all but the highest.
+        assert_eq!(Cable { offers_2500: Some(0), ..well }.repaired(true), Some(anew));
     }
 
     #[test]
