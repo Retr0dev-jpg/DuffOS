@@ -227,13 +227,12 @@ disk image had been written to it (`system`); on SATA, USB, NVMe or
 virtio. They are called `target`, `target2` and so on. With `option media
 target` the machine starts from the first of them and has no disk image,
 and with `option keep-image` a scenario finds the disks as the one before
-it left them. After the
-machine is off, the steps that look at files from the host (`host-file`,
-`host-ls`, `host-missing` ...) look at the volume `DuffOS` of the disk
-image; `host-on <disk> [<partition>]` sends them to another disk (`image`
-is the first one) or to another partition, such as `"EFI System"`.
-`option add-file <host> <guest>` puts a file of the build machine on the
-volume before the start.
+it left them. After the machine is off, the steps that look at files from
+the host (`host-file`, `host-ls`, `host-missing` ...) look at the volume
+`DuffOS` of the disk image; `host-on <disk> [<partition>]` sends them to
+another disk (`image` is the first one) or to another partition, such as
+`"EFI System"`. `option add-file <host> <guest>` puts a file of the build
+machine on the volume before the start.
 
 **What a scenario needs of QEMU.** `option needs <what>` names something
 that not every QEMU gives; so far that is `x2apic`. The runner asks the
@@ -1127,8 +1126,8 @@ it gets, and then go on without it.
   a controller away from firmware that still uses it. Writing an image to
   a physical stick was not tried either.
 - The whole set of scenarios on Linux in the CI: it runs eight of them
-  there, and all on Windows. By hand all of them ran on Linux once (see the
-  end of section 2). Nothing at all was tried on macOS.
+  there, and all on Windows. By hand all of them ran on Linux (see the end
+  of section 2). Nothing at all was tried on macOS.
 - The programs on Linux in the CI, beyond what the Linux job does. There
   they are built and linted, put on the images, and compared byte for byte
   with what Linux reads back from the images; in the eight scenarios of

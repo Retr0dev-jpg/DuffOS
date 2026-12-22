@@ -2090,8 +2090,8 @@ purpose registers.
 The firmware loads `\EFI\BOOT\BOOTX64.EFI` from the EFI system partition of
 the disk, or from the boot volume of the ISO image. That file is the kernel.
 `kernel/src/main.rs` is the list of the phases below, and `kernel/src/start/`
-has what they do (PCI, USB, the registry, the network and the installer
-have it in files of their own). In order, each step with its own log line:
+has what they do (USB, the registry, the network and the installer have it
+in files of their own). In order, each step with its own log line:
 
 1. **Serial port**: COM1 is set up first, so that everything after it can
    be logged.
@@ -2935,14 +2935,17 @@ what was decided in it:
   written out in the source, not collected by the build: what the system
   has can be read in one place.
 * **What cannot be seen is tested on purpose.** Two mistakes about memory
-  were in the kernel that no scenario could show: a page was given back
-  before the CPU had forgotten where it was, and the compiler was allowed
-  to move memory accesses across the instructions that mask interrupts and
-  load page tables. The first was hidden by the task switches, each of
-  which made the CPU forget everything, and the second depends on what the
-  compiler does with the code of the day. So the boot tests the first with
-  addresses mapped twice, a mode of `faults.app` tests it for the memory of
-  a program, and a test reads the source for the second.
+  were in the kernel that no scenario could show. A page was given back
+  before the CPU had forgotten where it was: harmless as long as one
+  processor does it with interrupts masked, and not with two. And the
+  compiler was allowed to move memory accesses across the instructions that
+  mask interrupts and load page tables; whether it does depends on the code
+  of the day. Both are put right, and a test reads the source for the
+  second. A mistake next to the first one, a page the CPU is never told to
+  forget, passed the scenarios too when it was made on purpose: loading
+  other page tables makes the CPU forget everything, and task switches did
+  that all the time. The boot looks for it now, with addresses mapped twice,
+  and a mode of `faults.app` does for the memory of a program.
 * **A scenario does not name numbers it is not about.** The free space of a
   volume and the size of a file change with every program that grows.
   Where a scenario only wants to see a number there, it writes `{n}`; where

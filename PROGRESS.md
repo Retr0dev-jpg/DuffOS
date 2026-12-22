@@ -4466,7 +4466,8 @@ The version is still 0.6.0. It becomes 0.7.0 at the end of the phase.
   until one is built. `ABI_VERSION` stays 1.
 * **The memory of programs that end** (step 4.1). Pages are taken away in
   the right order: the entry is cleared, the CPU forgets it, the memory is
-  freed. The compiler may no longer move reads and writes across `cli`,
+  freed. (It was freed first before, which does no harm while there is one
+  processor.) The compiler may no longer move reads and writes across `cli`,
   `sti`, `hlt`, `wrmsr`, `out` and the loads of CR0, CR3 and CR4. A task
   that is no program keeps the address space it finds, so the CPU forgets
   all translations far less often. A wait counts with a sign, and does not
@@ -4509,8 +4510,8 @@ The version is still 0.6.0. It becomes 0.7.0 at the end of the phase.
   without a driver in `m3-no-sata-disk` is on virtio, because NVMe is to
   get a driver; `m7-x2apic` says what it needs. In 20 scenarios a number
   that only depends on how large the programs are is `{n}` now.
-* **Tests of the build machine**: 709, where 0.6.0 and the shorter runs had
-  639.
+* **Tests of the build machine**: 709. There were 639 after the shorter
+  runs, and 630 at 0.6.0.
 
 ## Decisions that depart from the plan (phase 7, wave 0)
 
@@ -4577,7 +4578,9 @@ The version is still 0.6.0. It becomes 0.7.0 at the end of the phase.
   (394,920 bytes before, 469,400 now): what its pages share is made once
   for each of them, and the names of functions are longer. The free space
   on the volume went from 81.0 to 80.9 MiB and on the live system from 35.7
-  to 35.6, which is what ten scenarios had written out.
+  to 35.6, which is what ten scenarios had written out. The kernel has
+  1,556,992 bytes (1,530,368 before the phase), and the live image 42 MiB,
+  as before.
 * **QEMU on Linux locks a disk image**, so two scenarios that open one twice
   could not start there. The runner switches the locks off, except on
   Windows, which has none. Two machines that are started by hand in one
@@ -4625,8 +4628,10 @@ accelerator, and its times say nothing.
   in the CI, and nothing in VMware.
 * **Real hardware**: the test of the page tables will say something at the
   first start on a real computer, where a processor keeps translations
-  otherwise than an emulator does. Five-level paging was only compiled, as
-  before.
+  otherwise than an emulator does. The kernel relies on the firmware not
+  having used global pages, which a load of CR3 does not forget; the one of
+  QEMU does not, and no other was looked at. Five-level paging was only
+  compiled, as before.
 * **When the version of the contract is raised**, the test names every
   planned call that nobody answers. It does not do that for errors, window
   events and the values of `WINDOW_SET`, `POWER_REQUEST` and

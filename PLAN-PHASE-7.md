@@ -46,13 +46,13 @@ the first part of the list, 5 to 9 the second, 10 to 12 the third.
 | 3 | Hardware: disks, interrupts, USB, touchpads, network adapters | 2.2 to 2.6; 3.1 to 3.13; 7.1 to 7.6 |
 | 4 | Data: a file system that survives, repair, several disks, sticks that come and go | 2.7 to 2.20 |
 | 5 | Kernel: several processors, threads, priorities, memory, floating point, a stable interface for programs | 4.1 to 4.19 |
-| 6 | Security: accounts, permissions, signatures, encryption, random places | 5.1 to 5.18, with 2.21 and 2.22 |
+| 6 | Security: accounts, permissions, signatures, encryption, random places | 5.1 to 5.15, 5.17, 5.18, with 2.21 and 2.22 |
 | 7 | Energy: power button, battery, lid, brightness, sleep | 6.1 to 6.16 |
 | 8 | Network: HTTPS, firewall, IPv6, more adapters | 7.1 to 7.14 |
 | 9 | Updates: of the system and of programs, from a file and from the network | 1.17 to 1.20, 5.12, 4.17 |
 | 10 | Desktop: languages, keyboards, dark theme, scale, several screens, notifications, snapping | 8.1 to 8.20 |
-| 11 | Audio and devices: sound, printers, cameras, Bluetooth | 9.1 to 9.10; 3.12, 3.14 to 3.20 |
-| 12 | Programs: pictures, player, archives, calculator, disks, backup, PDF, the shell, the first programs in C | 9.11 to 9.33 |
+| 11 | Audio and devices: sound, printers, cameras, Bluetooth | 9.1 to 9.10; 3.12, 3.14 to 3.20, and 3.21 if there is time |
+| 12 | Programs: pictures, player, archives, calculator, disks, backup, PDF, the shell, the first programs in C | 9.11, 9.13 to 9.33, 9.37, and 9.34 if there is time |
 
 ## Rules that still hold
 
@@ -60,9 +60,11 @@ Everything under "Rules that still hold" in `PLAN.md`: Rust only, x86_64,
 every new part in the boot and shutdown logs, steps that are run before
 they are called done, `PROGRESS.md` kept up, integer arithmetic in the
 kernel, one calm look. And about the machine and the repositories: no
-commit, push or tag that leaves the machine unless the user says so; never
-two `cargo` commands at once; no edits to sources or `rootfs/` while
-scenarios run.
+commit, push or tag unless the user says so; never two `cargo` commands at
+once; no edits to sources or `rootfs/` while scenarios run. The user's rule
+of phase 6 stays as well: tests come when the code is written. While a step
+is written it is only compiled; its tests, the lints and its scenarios run
+when all of it is there.
 
 **One rule changes, by the user's own list.** "Everything in English" was
 the rule for the text the system shows as well, and "no translation
@@ -106,7 +108,8 @@ New for this phase:
   only file system, one volume is mounted, and a damaged one is refused:
   the second copies that FAT32 keeps are written and never read.
 - **No device raises an interrupt** apart from the timer, the serial line
-  and PS/2: AHCI, USB and the network adapter are asked by the timer.
+  and PS/2. The timer asks USB and the network adapter, and whoever waits
+  for a SATA disk asks it without a pause.
 - **USB has no hubs**, and keyboards and mice speak the boot protocol.
 - **One processor.** Tasks have no priorities, programs have one thread
   and one window. The vector registers are not kept, so programs are built
@@ -321,8 +324,8 @@ machine; the kernel keeps the part that touches registers.
 | 9.37 | The new programs on the image, in the Menu and in the kinds of files |
 
 The numbers that are missing here (4.20, 5.16, 6.17, 7.16, 8.21 to 8.23,
-9.12, 9.35, 9.36) stand under "What is cut, and why". The documents belong
-to every step.
+9.12, 9.35, 9.36) stand under "What is cut, and why". 3.22, 4.21, 5.19, 7.15
+and 8.24 were the documents of their areas; those belong to every step.
 
 ## The order, in waves
 
@@ -457,6 +460,13 @@ stands once here and holds for all steps.
   the installer sets it to local when it finds Windows (with 1.12).
 - Setting date and time by hand (with 8.8).
 - Reading exFAT, which large sticks come with (wave 10).
+- Lists that age: the certificates of HTTPS, the keys of signatures, the
+  rules of the time zones. They are files on the volume, and an update of
+  the system brings new ones (with 1.17).
+- The size of all this. The areas that name a figure let the kernel grow by
+  more than half a megabyte together, and some twenty programs join the
+  live image.
+  `PROGRESS.md` says after every wave how large both are.
 
 ## The numbers of the system calls
 
