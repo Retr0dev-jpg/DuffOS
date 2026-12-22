@@ -51,7 +51,7 @@ mod table;
 pub use check::CheckReport;
 pub use format::{Format, FormatError, efi_partition_bytes, format};
 
-use alloc::collections::BTreeSet;
+use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
@@ -173,6 +173,9 @@ pub struct Fat32<D: BlockDevice> {
     was_dirty: bool,
     /// Whether the dirty flag is currently set on disk.
     flag_set: bool,
+    /// Whether that is not certain, because the disk failed while the flag was
+    /// being cleared. It has to be set once more.
+    flag_unsure: bool,
     /// Whether the structure of the volume is known to be sound: it was
     /// clean when mounted, or a check found nothing wrong.
     trusted: bool,
@@ -180,6 +183,12 @@ pub struct Fat32<D: BlockDevice> {
     info_stale: bool,
     /// The cluster chain of the file accessed last, keyed by its first cluster.
     chain_cache: Option<(u32, Vec<u32>)>,
+    /// The files and folders, by their first cluster, that may have more names
+    /// than one, and how many more: the disk failed while they were renamed or
+    /// put in the place of another file. The check at the next start takes
+    /// those names away. Until then, what is done to one of them must not take
+    /// the contents from the others.
+    in_doubt: BTreeMap<u32, u32>,
 }
 
 impl<D: BlockDevice> Fat32<D> {
@@ -217,9 +226,11 @@ impl<D: BlockDevice> Fat32<D> {
             next_free,
             was_dirty,
             flag_set: was_dirty,
+            flag_unsure: false,
             trusted: !was_dirty,
             info_stale: false,
             chain_cache: None,
+            in_doubt: BTreeMap::new(),
         };
         // The label entry in the root folder takes precedence over the copy
         // in the boot sector, which many tools never update.
@@ -466,6 +477,37 @@ impl<D: BlockDevice> Fat32<D> {
         Ok(freed)
     }
 
+    /// Notes that the contents at `first` may have one more name from now on.
+    fn doubt(&mut self, first: u32) {
+        // Contents that take no room have nothing to lose.
+        if first != 0 {
+            *self.in_doubt.entry(first).or_default() += 1;
+        }
+    }
+
+    /// Notes that the contents at `first` have lost a name, and says whether
+    /// they may have another one.
+    fn one_name_less(&mut self, first: u32) -> bool {
+        let Some(more) = self.in_doubt.get_mut(&first) else {
+            return false;
+        };
+        *more -= 1;
+        if *more == 0 {
+            self.in_doubt.remove(&first);
+        }
+        true
+    }
+
+    /// Frees the clusters of contents that have just lost a name. If they may
+    /// have another one they stay as they are: should there be none, the next
+    /// check frees them.
+    fn let_go(&mut self, first: u32) -> Result<(), FsError> {
+        if self.one_name_less(first) {
+            return Ok(());
+        }
+        self.free_chain(first).map(|_| ())
+    }
+
     // --- Folders ----------------------------------------------------------
 
     /// Reads a whole folder into memory.
@@ -685,11 +727,52 @@ impl<D: BlockDevice> Fat32<D> {
         Ok(())
     }
 
+    /// Gives an entry another name. `target` is the folder it goes into, if
+    /// that is not the one it is in.
+    fn move_entry(
+        &mut self,
+        source: &mut Directory,
+        target: Option<&mut Directory>,
+        entry: &DirEntry,
+        new_name: &str,
+    ) -> Result<(), FsError> {
+        // The new name first, the old one last: in between, both lead to
+        // the same contents, and nothing is lost if it ends there. The
+        // check then takes one of the two away again (see `check`).
+        let mut carried = [0u8; SLOT_SIZE];
+        carried.copy_from_slice(&source.raw[entry.short_slot * SLOT_SIZE..(entry.short_slot + 1) * SLOT_SIZE]);
+        match target {
+            None => {
+                self.add_entry(source, new_name, entry.attributes, entry.first_cluster, Some(&carried))?;
+            }
+            Some(target) => {
+                self.add_entry(target, new_name, entry.attributes, entry.first_cluster, Some(&carried))?;
+                if entry.is_dir() {
+                    // The folder says itself which folder it is in. From this
+                    // write on it is in the new one.
+                    let mut moved = self.load_dir(self.folder_cluster(entry)?)?;
+                    let slot = moved
+                        .entries
+                        .iter()
+                        .find(|child| child.short_name == dir::DOT_DOT)
+                        .map(|child| child.short_slot)
+                        .ok_or(FsError::Corrupt("folder without an entry for its parent"))?;
+                    let parent = target.clusters[0];
+                    // In a `..` entry, cluster 0 stands for the root folder.
+                    let link = if parent == self.geometry.root_cluster { 0 } else { parent };
+                    dir::set_first_cluster(&mut moved.raw[slot * SLOT_SIZE..(slot + 1) * SLOT_SIZE], link);
+                    self.store_dir(&moved, slot..slot + 1)?;
+                }
+            }
+        }
+        self.erase_entry(source, entry)
+    }
+
     // --- Volume state -----------------------------------------------------
 
     /// Sets the volume's dirty flag before the first change.
     fn mark_dirty(&mut self) -> Result<(), FsError> {
-        if self.flag_set {
+        if self.flag_set && !self.flag_unsure {
             return Ok(());
         }
         let mut sector = [0u8; SECTOR_SIZE];
@@ -697,6 +780,7 @@ impl<D: BlockDevice> Fat32<D> {
         sector[bpb::STATE_OFFSET] |= bpb::STATE_DIRTY;
         self.device.write(0, &sector)?;
         self.flag_set = true;
+        self.flag_unsure = false;
         // The mark has to be on the medium before anything it stands for. A
         // disk that cannot do that still gets the change: to refuse it would
         // help nobody, and what `Watched` notes about the failure keeps the
@@ -863,6 +947,10 @@ impl<D: BlockDevice> FileSystem for Fat32<D> {
         let (mut directory, file_name, existing) = self.locate(&normalized)?;
         match &existing {
             Some(entry) if entry.is_dir() => return Err(FsError::IsAFolder),
+            Some(entry) if mode == WriteMode::Append && self.in_doubt.contains_key(&entry.first_cluster) => {
+                // The entry with the other name would not get the new size.
+                return Err(FsError::Corrupt("a failure of the disk left the file with two names"));
+            }
             Some(_) => {}
             None => name::validate(file_name)?,
         }
@@ -882,7 +970,7 @@ impl<D: BlockDevice> FileSystem for Fat32<D> {
             size = 0;
             dir::update_short(&mut directory.raw[slot_bytes.clone()], 0, 0, (self.clock)());
             self.store_dir(&directory, slot..slot + 1)?;
-            self.free_chain(old_chain)?;
+            self.let_go(old_chain)?;
         }
 
         // What the entry on the disk says at this point.
@@ -932,8 +1020,10 @@ impl<D: BlockDevice> FileSystem for Fat32<D> {
             .write_bytes(self.geometry.cluster_offset(cluster), &contents)
             .and_then(|()| self.fat.flush(&mut self.device))
             .and_then(|()| self.add_entry(&mut directory, folder_name, dir::ATTR_DIRECTORY, cluster, None));
-        if result.is_err() {
-            // Give the cluster back; the original error is what matters.
+        if result.as_ref().is_err_and(|error| !matches!(error, FsError::Disk(_))) {
+            // Give the cluster back; the original error is what matters. A
+            // disk that failed may have written the entry all the same, so
+            // the cluster is left to the next check then.
             let _ = self.free_chain(cluster);
         }
         let finished = self.finish();
@@ -955,9 +1045,9 @@ impl<D: BlockDevice> FileSystem for Fat32<D> {
 
         // Remove the entry first; only then free what it pointed to.
         self.erase_entry(&mut directory, &entry)?;
-        let freed = self.free_chain(entry.first_cluster);
+        let freed = self.let_go(entry.first_cluster);
         self.finish()?;
-        freed.map(|_| ())
+        freed
     }
 
     fn rename(&mut self, from: &str, to: &str) -> Result<(), FsError> {
@@ -997,33 +1087,13 @@ impl<D: BlockDevice> FileSystem for Fat32<D> {
         }
         self.mark_dirty()?;
 
-        // The new name first, the old one last: in between, both lead to
-        // the same contents, and nothing is lost if it ends there. The
-        // check then takes one of the two away again (see `check`).
-        let mut carried = [0u8; SLOT_SIZE];
-        carried.copy_from_slice(&source.raw[entry.short_slot * SLOT_SIZE..(entry.short_slot + 1) * SLOT_SIZE]);
-        if same_folder {
-            self.add_entry(&mut source, new_name, entry.attributes, entry.first_cluster, Some(&carried))?;
-        } else {
-            self.add_entry(&mut target, new_name, entry.attributes, entry.first_cluster, Some(&carried))?;
-            if entry.is_dir() {
-                // The folder says itself which folder it is in. From this
-                // write on it is in the new one.
-                let mut moved = self.load_dir(self.folder_cluster(&entry)?)?;
-                let slot = moved
-                    .entries
-                    .iter()
-                    .find(|child| child.short_name == dir::DOT_DOT)
-                    .map(|child| child.short_slot)
-                    .ok_or(FsError::Corrupt("folder without an entry for its parent"))?;
-                let parent = target.clusters[0];
-                // In a `..` entry, cluster 0 stands for the root folder.
-                let link = if parent == self.geometry.root_cluster { 0 } else { parent };
-                dir::set_first_cluster(&mut moved.raw[slot * SLOT_SIZE..(slot + 1) * SLOT_SIZE], link);
-                self.store_dir(&moved, slot..slot + 1)?;
-            }
+        let moved = self.move_entry(&mut source, (!same_folder).then_some(&mut target), &entry, new_name);
+        // Without room for the new name there is none. Whatever else went
+        // wrong, there may be both.
+        if moved.as_ref().is_err_and(|error| *error != FsError::NoSpace) {
+            self.doubt(entry.first_cluster);
         }
-        self.erase_entry(&mut source, &entry)?;
+        moved?;
         self.finish()
     }
 
@@ -1053,17 +1123,26 @@ impl<D: BlockDevice> FileSystem for Fat32<D> {
         // now. In between, the check finds two names (see `check`).
         let mut carried = [0u8; SLOT_SIZE];
         carried.copy_from_slice(&source.raw[entry.short_slot * SLOT_SIZE..(entry.short_slot + 1) * SLOT_SIZE]);
-        if same_folder {
-            self.take_over(&mut source, &old, &carried)?;
+        let taken_over = if same_folder {
+            self.take_over(&mut source, &old, &carried)
         } else {
-            self.take_over(&mut target, &old, &carried)?;
+            self.take_over(&mut target, &old, &carried)
+        };
+        let replaced = taken_over.and_then(|()| self.erase_entry(&mut source, &entry));
+        if replaced.is_err() {
+            self.doubt(entry.first_cluster);
         }
-        self.erase_entry(&mut source, &entry)?;
-        // The two already share their contents if this was tried before and
-        // the disk failed in the middle.
-        let freed = if old.first_cluster == entry.first_cluster { Ok(0) } else { self.free_chain(old.first_cluster) };
+        replaced?;
+        let freed = if old.first_cluster == entry.first_cluster {
+            // The two had the same contents already: this was tried before,
+            // and the disk failed in the middle.
+            self.one_name_less(entry.first_cluster);
+            Ok(())
+        } else {
+            self.let_go(old.first_cluster)
+        };
         self.finish()?;
-        freed.map(|_| ())
+        freed
     }
 
     fn sync(&mut self) -> Result<(), FsError> {
@@ -1095,9 +1174,19 @@ impl<D: BlockDevice> FileSystem for Fat32<D> {
             let mut sector = [0u8; SECTOR_SIZE];
             self.device.read(0, &mut sector)?;
             sector[bpb::STATE_OFFSET] &= !bpb::STATE_DIRTY;
-            self.device.write(0, &sector)?;
-            self.device.flush()?;
+            // The disk may do this and still say that it failed. Then nobody
+            // knows whether the mark is there, and it is put back: at once,
+            // or if that fails too, by whoever comes next.
+            self.flag_unsure = true;
+            let cleared = self.device.write(0, &sector).and_then(|()| self.device.flush());
+            if let Err(error) = cleared {
+                let _ = self.mark_dirty();
+                return Err(error.into());
+            }
+            self.flag_unsure = false;
             self.flag_set = false;
+        } else if self.flag_unsure {
+            self.mark_dirty()?;
         }
         Ok(())
     }
@@ -1166,8 +1255,8 @@ impl<D: BlockDevice> FileSystem for Fat32<D> {
                 .fat
                 .flush(&mut self.device)
                 .and_then(|()| self.add_entry(&mut directory, file_name, dir::ATTR_ARCHIVE, first, Some(&contents)));
-            if entered.is_err() {
-                // Give the clusters back; the original error is what matters.
+            if entered.as_ref().is_err_and(|error| !matches!(error, FsError::Disk(_))) {
+                // As in `create_dir`.
                 let _ = self.free_chain(first);
             }
             entered.map(|_| ())

@@ -14,6 +14,7 @@ mod power_cuts;
 use std::cell::Cell;
 use std::collections::HashSet;
 use std::io::{Cursor, Read, Seek, SeekFrom, Write};
+use std::ops::Range;
 use std::rc::Rc;
 
 use duffos_fs::block::{BlockDevice, BlockError, MemoryDisk, Partition, SECTOR_SIZE, Whole};
@@ -22,6 +23,7 @@ use duffos_fs::{FileSystem, FsError, Health, Timestamp, VolumeKind, WriteMode, p
 
 use cut::Rng;
 use cut::model::{Node, Tree, driver_tree, read_all};
+use cut::story::random_story;
 
 // --- Common helpers -------------------------------------------------------
 
@@ -1530,6 +1532,75 @@ impl BlockDevice for NeverFlushes {
     }
 }
 
+/// A disk that fails some of its writes and flushes, one after the other. It
+/// carries the writes out all the same: only its answers are wrong.
+struct WrongAnswers {
+    inner: MemoryDisk,
+    /// The numbers of the requests that fail, counted from now on.
+    failing: Range<u32>,
+    answered: u32,
+}
+
+impl WrongAnswers {
+    fn answer(&mut self) -> Result<(), BlockError> {
+        let fails = self.failing.contains(&self.answered);
+        self.answered += 1;
+        if fails { Err(BlockError::Timeout) } else { Ok(()) }
+    }
+}
+
+impl BlockDevice for WrongAnswers {
+    fn sector_count(&self) -> u64 {
+        self.inner.sector_count()
+    }
+
+    fn read(&mut self, lba: u64, buffer: &mut [u8]) -> Result<(), BlockError> {
+        self.inner.read(lba, buffer)
+    }
+
+    fn write(&mut self, lba: u64, data: &[u8]) -> Result<(), BlockError> {
+        self.inner.write(lba, data)?;
+        self.answer()
+    }
+
+    fn flush(&mut self) -> Result<(), BlockError> {
+        self.answer()
+    }
+}
+
+#[test]
+fn a_change_after_a_settling_that_failed_is_marked() {
+    let mut volume = mount(format_small(4096));
+    volume.write("/a.txt", b"a", WriteMode::Replace).unwrap();
+    let base = volume.into_device().into_vec();
+    let (mut unsettled, mut changed) = (0, 0);
+    for (first, count) in (0..8).flat_map(|first| (1..5).map(move |count| (first, count))) {
+        let mut volume = mount(base.clone());
+        volume.check().unwrap();
+        // The requests are counted from the settling on.
+        let disk = WrongAnswers {
+            inner: volume.into_device(),
+            failing: first..first + count,
+            answered: 0,
+        };
+        let mut volume = Fat32::mount(disk, clock).unwrap();
+        volume.check().unwrap();
+        let settled = volume.settle().is_ok();
+        assert_eq!(volume.is_marked_dirty(), !settled);
+        unsettled += u32::from(!settled);
+        if first % 2 == 0 && volume.write("/b.txt", &[2; 3000], WriteMode::Replace).is_ok() {
+            changed += 1;
+        } else if settled || volume.unmount().is_err() {
+            continue;
+        }
+        // The power goes after the change, or the volume is unmounted after
+        // the failure. Either way somebody has to look at it.
+        let image = volume.into_device().inner.into_vec();
+        assert_eq!(image[0x41] & 1, 1, "failures {first} to {}: the volume says that it is clean", first + count - 1);
+    }
+    assert!(unsettled >= 8 && changed >= 3, "{unsettled} times not settled, {changed} times changed");
+}
+
 #[test]
 fn a_disk_that_cannot_empty_its_cache_can_be_used() {
     let mut volume = Fat32::mount(NeverFlushes(MemoryDisk::from_vec(format_small(4096))), clock).unwrap();
@@ -2013,6 +2084,7 @@ fn replacing_goes_on_after_the_disk_failed_in_the_middle() {
             inner: MemoryDisk::from_vec(base.clone()),
             countdown: countdown.clone(),
             error: BlockError::DeviceError,
+            carried_out: false,
         };
         let mut volume = Fat32::mount(disk, clock).unwrap();
         countdown.set(Some(position));
@@ -2033,6 +2105,118 @@ fn replacing_goes_on_after_the_disk_failed_in_the_middle() {
         check(volume.into_device().inner.as_slice(), Strictness::Clean);
     }
     assert!(twice > 5, "only {twice} failures");
+}
+
+/// What a program may do with a file whose renaming the disk has cut short:
+/// `from` is the name it had and `to` the one it was to have.
+type Afterwards = (&'static str, fn(&mut dyn FileSystem, from: &str, to: &str) -> Result<(), FsError>);
+
+const AFTERWARDS: &[Afterwards] = &[
+    ("removes the new file", |volume, from, _| volume.remove(from)),
+    ("removes the file at the other name", |volume, _, to| volume.remove(to)),
+    // As the registry does it, while somebody else writes a file as well.
+    ("begins again", |volume, from, to| {
+        volume.write(from, &[3; 5000], WriteMode::Replace)?;
+        volume.write("/of somebody else", &[4; 9000], WriteMode::Replace)?;
+        volume.replace(from, to)
+    }),
+    ("writes the other file anew", |volume, _, to| volume.write(to, &[3; 5000], WriteMode::Replace)),
+    ("adds to one of the two", |volume, from, _| volume.write(from, &[3; 5000], WriteMode::Append)),
+    ("puts a third file in the place", |volume, _, to| volume.replace("/third", to)),
+    ("moves it on", |volume, from, _| volume.rename(from, "/on.txt")),
+];
+
+#[test]
+fn what_a_program_does_after_a_failed_renaming_harms_no_other_file() {
+    let mut volume = mount(format_small(4096));
+    volume.write("/old", &[1; 9000], WriteMode::Replace).unwrap();
+    volume.create_dir("/folder").unwrap();
+    volume.write("/folder/old", &[1; 9000], WriteMode::Replace).unwrap();
+    volume.write("/new", &[2; 9000], WriteMode::Replace).unwrap();
+    volume.write("/third", &[5; 9000], WriteMode::Replace).unwrap();
+    let base = unmount(volume);
+    // Each file has bytes of one kind, so that no mixture goes unnoticed.
+    let whole = |node: &Node| match node {
+        Node::File(contents) => contents.windows(2).all(|pair| pair[0] == pair[1] || (pair[0], pair[1]) == (2, 3)),
+        Node::Folder => true,
+    };
+
+    type Change = fn(&mut dyn FileSystem, &str, &str) -> Result<(), FsError>;
+    let changes: [(Change, &str); 4] = [
+        (|volume, from, to| volume.replace(from, to), "/old"),
+        (|volume, from, to| volume.replace(from, to), "/folder/old"),
+        (|volume, from, to| volume.rename(from, to), "/a free name that is long"),
+        (|volume, from, to| volume.rename(from, to), "/folder/free"),
+    ];
+    let mut failures = 0;
+    for (change, to) in changes {
+        for (what, afterwards) in AFTERWARDS {
+            for position in 0..60 {
+                let countdown = Rc::new(Cell::new(None));
+                let disk = GlitchDisk {
+                    inner: MemoryDisk::from_vec(base.clone()),
+                    countdown: countdown.clone(),
+                    error: BlockError::Timeout,
+                    carried_out: position % 2 == 1,
+                };
+                let mut volume = Fat32::mount(disk, clock).unwrap();
+                countdown.set(Some(position / 2));
+                if change(&mut volume, "/new", to).is_ok() {
+                    continue;
+                }
+                countdown.set(None);
+                failures += 1;
+                // It may be refused, for want of one of the two files.
+                let _ = afterwards(&mut volume, "/new", to);
+                volume.write("/later", &[6; 20_000], WriteMode::Replace).unwrap();
+
+                let what = format!("{to}, failure {position}, then the program {what}");
+                let tree = driver_tree(&mut volume);
+                assert!(tree.values().all(|(_, node)| whole(node)), "{what}: a file holds what is not its own");
+                volume.settle().unwrap();
+                let mut volume = mount(volume.into_device().inner.into_vec());
+                assert!(volume.was_dirty(), "{what}");
+                assert_eq!(volume.check().unwrap().damage, None, "{what}");
+                assert!(driver_tree(&mut volume).values().all(|(_, node)| whole(node)), "{what}: not after the check");
+                check(&unmount(volume), Strictness::Clean);
+            }
+        }
+    }
+    assert!(failures > 200, "only {failures} failures");
+}
+
+#[test]
+fn a_disk_that_fails_now_and_then_leaves_no_damage() {
+    let mut failures = 0;
+    for number in 0..2000 {
+        let mut dice = Rng::new(number);
+        let countdown = Rc::new(Cell::new(None));
+        let disk = GlitchDisk {
+            inner: MemoryDisk::from_vec(format_small(1500)),
+            countdown: countdown.clone(),
+            error: BlockError::Timeout,
+            carried_out: dice.chance(50),
+        };
+        let mut volume = Fat32::mount(disk, clock).unwrap();
+        // What the steps are about may be missing after one that failed, and
+        // the later ones fail as well then. None may do harm.
+        for step in random_story(&mut dice, &Tree::new(), 30) {
+            if dice.chance(20) {
+                countdown.set(Some(dice.below(12) as u64));
+            }
+            failures += u32::from(matches!(step.take(&mut volume), Err(FsError::Disk(_))));
+        }
+        countdown.set(None);
+        volume.settle().unwrap();
+
+        let mut volume = mount(volume.into_device().inner.into_vec());
+        if volume.was_dirty() {
+            assert_eq!(volume.check().unwrap().damage, None, "story {number}");
+        }
+        driver_tree(&mut volume);
+        check(&unmount(volume), Strictness::Clean);
+    }
+    assert!(failures > 5000, "only {failures} failures");
 }
 
 /// The volume of the test about renamings after all of them, unmounted.
@@ -2120,6 +2304,9 @@ struct GlitchDisk {
     /// `None` when no failure is due.
     countdown: Rc<Cell<Option<u64>>>,
     error: BlockError,
+    /// Whether the write that fails is carried out all the same, and only the
+    /// answer is lost.
+    carried_out: bool,
 }
 
 impl GlitchDisk {
@@ -2149,8 +2336,11 @@ impl BlockDevice for GlitchDisk {
     }
 
     fn write(&mut self, lba: u64, data: &[u8]) -> Result<(), BlockError> {
-        self.admit()?;
-        self.inner.write(lba, data)
+        let answer = self.admit();
+        if answer.is_ok() || self.carried_out {
+            self.inner.write(lba, data)?;
+        }
+        answer
     }
 
     fn flush(&mut self) -> Result<(), BlockError> {
@@ -2179,6 +2369,7 @@ fn a_failed_request_leaves_the_volume_marked_for_a_check() {
         inner: MemoryDisk::from_vec(base.clone()),
         countdown: countdown.clone(),
         error: BlockError::DeviceError,
+        carried_out: false,
     };
     let mut volume = Fat32::mount(disk, clock).unwrap();
     countdown.set(Some(u64::MAX));
@@ -2198,6 +2389,7 @@ fn a_failed_request_leaves_the_volume_marked_for_a_check() {
             inner: MemoryDisk::from_vec(base.clone()),
             countdown: countdown.clone(),
             error: BlockError::DeviceError,
+            carried_out: false,
         };
         let mut volume = Fat32::mount(disk, clock).unwrap();
         countdown.set(Some(position));
