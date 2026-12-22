@@ -98,7 +98,8 @@ You need:
   another place.
 * QEMU (`qemu-system-x86_64`) with its UEFI firmware (OVMF). The Windows
   installer of QEMU brings the firmware along; on Linux it usually is the
-  package `ovmf` or `edk2-ovmf`. Everything here was run with QEMU 11.1.
+  package `ovmf` or `edk2-ovmf`. Everything here was run with QEMU 11.1;
+  phase 7 is run with the QEMU 8.2.2 of Ubuntu 24.04.
 * Optionally VMware Workstation or VMware Player. The generated machine
   uses virtual hardware version 14, which Workstation 14 and everything
   newer opens; it was run with VMware Workstation 26.0.1.
@@ -240,6 +241,7 @@ cargo xtask run --usb                  # disk, keyboard and mouse on a USB contr
 cargo xtask run --memory 256           # guest RAM in MiB (default 512)
 cargo xtask run --accel whpx           # hardware virtualization on Windows (default: tcg)
 cargo xtask run --cpu Nehalem          # another CPU model
+cargo xtask run --smp 4                # so many processors (default 1; DuffOS uses one of them)
 cargo xtask run --no-reboot            # leave QEMU when the guest restarts
 cargo xtask run --no-network           # no network adapter
 ```
@@ -1165,6 +1167,11 @@ says what it tried, the log has the line, and everything else goes on.
 `/samples/faults.app` does every such thing on purpose, one per
 argument.
 
+A program goes on running when the system gets newer, as the file it is.
+The other way round it is refused: a program that was built for a later
+DuffOS is not started, and the prompt or the notice says so (*it was made
+for a newer DuffOS*).
+
 **Installing.** A program is distributed as a package: one file whose
 name ends with `.duff`. Two are in `/samples`, `clock-2.0.0.duff` and
 `clock-2.1.0.duff`. Opening a package starts the Installer, which reads
@@ -1188,8 +1195,9 @@ Nothing lies over what there is to decide about.
   now."), with one button, **Close**.
 * A package that is damaged (a file in it does not have the sum the
   package names), one with a file that would land outside the folder of
-  its program, and one that needs more room than the volume has left are
-  refused. The Installer says which it is, and writes nothing.
+  its program, one that needs more room than the volume has left, and one
+  whose program was made for a newer DuffOS are refused. The Installer
+  says which it is, and writes nothing.
 * A program that is installed already is replaced after a question
   ("Replace Clock 2.0.0 with version 2.1.0?"). What the
   program kept for itself stays, and so does the desktop: that question
@@ -1469,13 +1477,16 @@ kernel/              the kernel: the UEFI application that is the system without
                        Intel e1000 family
   src/drivers/usb/     the xHCI controller, the devices on its ports, keyboards and mice,
                        disks
-  src/gui/             boot console; the desktop (window frames, taskbar, menus, pointer,
-                       the background the program Desktop draws its icons into),
-                       windows and the small pictures the taskbar shows of them,
-                       what the mouse carries from one window to another
+  src/gui/             boot console; windows and the small pictures the taskbar shows
+                       of them, what the mouse carries from one window to another
+  src/gui/desktop/     the desktop, a file for each part: where things lie, the windows,
+                       the keys, the mouse, the menus, the notices, the signs of the
+                       taskbar, painting (with the background the program Desktop draws
+                       its icons into)
   src/user/            programs: loading a file into an address space of its own,
-                       running it in ring 3, the system calls, ending it; the test of
-                       all that at boot; the kernel's copy of the Command Prompt
+                       running it in ring 3, ending it; the test of all that at boot;
+                       the kernel's copy of the Command Prompt
+  src/user/syscall/    the system calls, a file for each group of sixteen numbers
   src/net/             the network: what it needs from an adapter, the TCP/IP stack
                        (smoltcp) and the task that runs it, the address (from DHCP or
                        set by hand), names, the clock, the sockets of the programs
@@ -1495,13 +1506,16 @@ kernel/              the kernel: the UEFI application that is the system without
   src/display.rs       what is known about the screen: its size, the sizes on offer
   src/power.rs         shutdown, power-off, restart
   src/panic.rs         the panic screen
-  src/main.rs          the boot sequence
+  src/main.rs          the boot sequence as a list of its phases
+  src/start/           what each phase does: the firmware, the processor, the memory,
+                       user space, storage, the desktop
 sdk/                 what a program is built against: the place it starts at, its memory,
                        the system calls as Rust functions, the window and the parts
                        windows are built from (buttons, switches, scroll bars, text
                        fields, questions, the panels for choosing a file or a program)
 crates/abi/          the contract between the kernel and the programs: the numbers of
-                     the system calls, the error codes, the structures that cross
+                     the system calls, the error codes, the structures that cross, and
+                     since which version of the contract each of them holds
 crates/exe/          the executable format: reading and checking an ELF file, and the
                      note in it that makes it a DuffOS program
 crates/gfx/          drawing, for the kernel and the programs alike: canvas, font,
@@ -1535,10 +1549,13 @@ crates/explorer/     the file explorer: what it shows of a folder, sorting and s
 crates/text/         editing text: the document behind Notepad and every text field
                      (caret, selection, undo and redo, finding)
 xtask/               build tool: the programs, the kernel, disk image, ISO image, QEMU,
-                     VMware files, release files, test scenarios, and the network
-                     the scenarios give a machine (`lab.rs`)
+                     VMware files, release files, test scenarios (`src/script/`, a file
+                     for each area of what they can say), and the network the
+                     scenarios give a machine (`lab.rs`)
 rootfs/              the files of the DuffOS volume
 tests/scenarios/     scripted QEMU sessions
+tests/frozen/        programs as they were released with earlier versions, which go on
+                     running (see "The promise" under User space)
 scripts/             wrappers around the build tool
 packaging/           the texts and scripts that go into the release packages
 .github/workflows/   CI and release
@@ -1602,7 +1619,7 @@ then, by a few bytes in size (8 of 72632 in the one case that was
 tried).
 
 The kernel carries a copy of one program, the Command Prompt, inside its
-own file (181 KiB). It is started when the file on the volume cannot be
+own file (about 250 KiB). It is started when the file on the volume cannot be
 read, which is the case on a machine without a usable disk: there a
 prompt is all the user has. It is the same program, loaded by the same
 loader into ring 3, and the log says which of the two runs.
@@ -1612,7 +1629,11 @@ loader into ring 3, and the log says which of the two runs.
 The kernel runs in ring 0. It has tasks, each with its own stack,
 scheduled round robin with a time slice of 10 ms (100 Hz timer); a task
 that waits does not use the CPU. A program is such a task that spends its
-time in ring 3, in an address space of its own.
+time in ring 3, in an address space of its own. The other tasks have none
+and need none: the kernel's part of memory is the same in every address
+space, so they run in whichever they find loaded, and the CPU does not have
+to forget how memory is mapped at every switch. An address space that ends
+is left before its page tables are freed.
 
 | Task | What it does |
 |------|--------------|
@@ -1661,9 +1682,11 @@ three seconds counts as not responding.
   window of it at most, the endings of the files it opens. `crates/exe`
   refuses a file whose headers are cut short, whose parts overlap or lie
   outside the memory of a program, that asks for memory which is writable
-  and executable at once, or that has no such note. The kernel reads the
-  note of a file without loading it; that is where the Menu, the taskbar
-  and the Task Manager have names and pictures from.
+  and executable at once, that has no such note, or that was built for a
+  version of the system calls this system does not have (see "The promise"
+  below). The kernel reads the note of a file without loading it; that is
+  where the Menu, the taskbar and the Task Manager have names and pictures
+  from.
 * **The address space.** Every program has a top-level page table of its
   own. Its upper half and the lower quarter are the kernel's, without the
   user bit; the second quarter is the program's (see
@@ -1680,7 +1703,27 @@ three seconds counts as not responding.
   requests, and eight calls for sockets), a few for the programs of
   the system (the list of tasks, the sizes of the screen, shutting down,
   the log), and two that only a test build answers. A number the kernel
-  does not know is an error code.
+  does not know is an error code. The numbers come in groups of sixteen,
+  and each group is answered in a file of its own
+  (`kernel/src/user/syscall/`). The numbers of the calls the next version
+  will have are given out already (`crates/abi/src/call.rs`); until one of
+  them is built it is answered like a number nobody knows.
+* **The promise.** *A program that ran on DuffOS 0.7 runs on every later
+  one*, as the file it is, without being built again. A number is never
+  given a second meaning, a structure that crosses the border never
+  changes, a limit may be raised and is never lowered; what has to be
+  different is a new call beside the old one. `crates/abi/src/contract.rs`
+  says for every call, error, number, limit and structure since which
+  version of the contract it holds (`ABI_VERSION`, 1 today), and a test
+  holds that against a text file for each version, which is never edited.
+  The note of a program names the version it was built against, and the
+  loader takes those from `ABI_OLDEST` to `ABI_VERSION`. A program built
+  for a later one is refused with the reason (*it was made for a newer
+  DuffOS*), by the loader and, before anything is replaced, by the
+  Installer. Three programs of 0.6.0, as they were released, lie in
+  `tests/frozen`, and a scenario starts them on every new system. How
+  things look, the words of the log and what the registry holds are not
+  part of the promise.
 * **Pointers.** The kernel never reads or writes through an address a
   program gave it. It looks the address up in the program's own page
   tables (present, user, writable where it will write) and copies through
@@ -1726,8 +1769,9 @@ runs: a program of about sixty instructions, kept inside the kernel and
 wrapped as an executable file, is started six times through the same
 loader (system calls, bad pointers, two copies at once, a write to kernel
 memory, an endless loop that is ended, the cost of a call), and the page
-frames are counted before and after. If the test fails, user space stays
-closed and the log says why.
+frames are counted before and after. At the end the CPU must have left the
+page tables of the last program, whose memory is free by then. If the test
+fails, user space stays closed and the log says why.
 
 ### Drivers and services
 
@@ -1765,7 +1809,9 @@ closed and the log says why.
 * **USB controller (xHCI)**: the controller is taken over from the
   firmware, reset and set up from nothing. It is driven without interrupts:
   the system tick looks at its event ring a hundred times a second, and a
-  task that waits for a command or a transfer looks as often as it can.
+  task that waits for a command or a transfer looks as often as it can. An
+  event is read only after the bit that says it is there has been seen: the
+  controller may write it while the driver looks.
   One command at a time, and one transfer at a time per endpoint. Every
   port of the controller with a device on it is reset, the device gets an
   address, and its descriptors say what it is; the log names each device
@@ -1938,12 +1984,47 @@ the GDT and the task register), `arch/interrupts.rs` (the interrupt entry
 stubs, the gate of the system calls, the way into ring 3, loading the
 IDT), `task.rs` (the task switch), `panic.rs` (capturing the registers
 for the report) and `user/selftest.rs` (the small program the kernel tests
-user space with). The registry, the program manager, the loader and the
+user space with). An instruction that changes what the CPU does with memory
+or with interrupts, or that starts a device (`cli`, `sti`, `hlt`, a load of
+CR0, CR3 or CR4, `invlpg`, `wrmsr`, `out`), must not say `options(nomem)`:
+that would allow the compiler to move reads and writes of memory across it.
+Only the functions that read a register may say it. No run shows such a
+mistake reliably, so a test of the build tool (`xtask/tests/barriers.rs`)
+reads the source of the kernel and holds it against a list of both kinds.
+The registry, the program manager, the loader and the
 Installer's part of the kernel contain no `unsafe` at all.
 
 The programs and the SDK are a different matter: a program is ordinary
 safe Rust, and the SDK's `unsafe` is in the system call itself (one
 `int 0x80` in `sdk/src/sys.rs`), the allocator and the entry point.
+
+### Adding to the system
+
+What the system is asked for most often to have one more of stands in a
+list, and each entry of it in a file of its own or of its group. Whoever
+adds one writes that file and a line; the list says in its head comment
+what belongs there.
+
+| One more | The file | The line | What notices a mistake |
+|---|---|---|---|
+| system call | its arguments and its number in `crates/abi/src/call.rs`; the answer in the file of its group in `kernel/src/user/syscall/`, as `call::NAME =>`; the function for programs in `sdk/src/` | in the table of `crates/abi/src/contract.rs`, under the next version; for the first call of a group also in `dispatch` (`syscall/mod.rs`) | `crates/abi/tests/frozen.rs`: a number used twice, a call that is in no table, one that was released and is not answered or stands in the file of another group |
+| error, number, structure of the contract | `error.rs`, or the file of its area in `crates/abi/src/` | in the tables of `contract.rs`, the same way | the same tests |
+| command of the prompt | `crates/shell/src/commands/<name>.rs` with a `Command`: name, arguments and a line for `help`, the function that runs it | in `commands!` in `commands/mod.rs`, at the place where `help` is to list it | the test of the table (no name twice); `help_lists_every_command` in `crates/shell/tests/commands.rs`, which names them all |
+| page of Settings | `settings/src/pages/<name>.rs` in `DuffOS Apps`, with a type that has the trait `Page` (`settings/src/page.rs`) | in `pages!` in `pages/mod.rs`, at its place in the list | the compiler; the scenarios that step through the pages |
+| sign of the taskbar | a type with the trait `TraySign` (`kernel/src/gui/desktop/tray.rs`, where that of the network is): what it reads, its picture, its words, its click | in `signs()`, counted from the clock to the left. Who changes what the sign shows calls `desktop::signs_changed()` | the scenarios of the taskbar |
+| setting of the system | a `Setting` in the file of its group in `crates/registry/src/system/`, and its field in `Settings` (`crates/kcore/src/settings.rs`) | in `SETTINGS` of that file; a new group also in `GROUPS` (`system/mod.rs`) | the test of the group, which has an example for each key |
+| setting of the network | `crates/registry/src/network.rs` | the same file | its tests |
+| picture | `crates/gfx/src/icons.rs`: the name in `Icon`, its place in `ALL` and `NAMES` at the end, its drawing | the same file | its tests, and `crates/gfx/tests/frozen.rs`, because a program names a picture by number and by name |
+| key of the keyboard that programs are told of | `Key` in `crates/kcore/src/keyboard.rs`; its number in `crates/gfx/src/window.rs`, behind `KEY_SYSTEM` and not in `NAMED_KEYS`, because the number of the System key is the length of that table | `key_number` and `key_of` there | `crates/gfx/tests/frozen.rs` |
+| option or step of a scenario | a function in the file of its area in `xtask/src/script/`, and its description in the head comment | in the table `AREA` of that file | a test of the runner: a name twice, or one that is not described |
+
+A call, an error or a structure that is new goes under the version after the
+present one, and stays *planned* until that version is released: until
+then it may still change, and no program may count on it. When the version
+is released, `ABI_VERSION` is raised; the test then fails and writes the
+text file of the new version into `target/tmp`, to be looked through and
+put beside the older ones. What has not been built by then moves on to the
+version after it first.
 
 ## Memory layout
 
@@ -1988,7 +2069,7 @@ Physical memory:
   RAM disk driver is its only user.
 * The firmware's runtime services stay mapped, because resetting through
   the firmware is one of the fallbacks of the shutdown code.
-* The kernel image is about 1.1 MiB, the copy of the Command Prompt in it
+* The kernel image is about 1.5 MiB, the copy of the Command Prompt in it
   included. After boot on a machine with 512 MiB, about 456 MiB are free
   before the first program is started.
 * A program's memory is page frames of its own: the parts of its file,
@@ -2008,7 +2089,9 @@ purpose registers.
 
 The firmware loads `\EFI\BOOT\BOOTX64.EFI` from the EFI system partition of
 the disk, or from the boot volume of the ISO image. That file is the kernel.
-In order, each step with its own log line:
+`kernel/src/main.rs` is the list of the phases below, and `kernel/src/start/`
+has what they do (PCI, USB, the registry, the network and the installer
+have it in files of their own). In order, each step with its own log line:
 
 1. **Serial port**: COM1 is set up first, so that everything after it can
    be logged.
@@ -2024,7 +2107,10 @@ In order, each step with its own log line:
    with separate stacks for double faults, NMIs and machine checks; IDT
    with all 256 vectors; exception handlers, tested with a breakpoint.
 4. **Memory**: the kernel's own image sections; the physical memory manager;
-   new page tables and the switch to them; the heap, tested by allocating,
+   new page tables and the switch to them; a test that the CPU forgets where
+   an address led when it is mapped anew (the same addresses are mapped
+   twice, to other memory the second time, once with few pages and once with
+   many; if it fails, the start ends here); the heap, tested by allocating,
    growing and freeing.
 5. **Platform**: ACPI tables (one line each), MADT, FADT, the soft-off
    state; legacy PICs masked; local APIC and I/O APIC; interrupt routing;
@@ -2078,14 +2164,19 @@ In order, each step with its own log line:
     anything from: the Command Prompt that the kernel carries is opened
     instead, and the desktop has no icons.)
 
-The parts of a boot log that belong to the screen, to user space and to
-the desktop, on a system whose settings were never changed:
+The parts of a boot log that belong to the screen, to the page tables, to
+user space and to the desktop, on a system whose settings were never
+changed:
 
 ```
 [ INFO ] No settings are stored yet; the size of the screen is up to the system
 [  OK  ] Configured GOP framebuffer (1280x800, 32 bpp BGRX, 30 modes offered)
 [ INFO ] Screen size 1280x800: the largest size offered up to 1280x800 (the firmware passes on no EDID of the screen)
 [ INFO ] 30 screen sizes can be chosen in Settings for the next start, from 640x480 to 2560x1600
+...
+[ INFO ] Framebuffer is mapped write-combining
+[  OK  ] Verified page tables (addresses that are mapped anew lead to their new memory)
+[  OK  ] Initialized kernel heap (1024 KiB at 0xffff800000000000)
 ...
 [  OK  ] Made the segments of the programs usable (ring 3 code and data in the GDT; the TSS names the kernel stack of the running task)
 [  OK  ] Opened the system call gate (interrupt 0x80, the only one a program may raise; contract version 1)
@@ -2819,6 +2910,45 @@ and a system that starts with no program open) was planned in
   server, a time server, a web server and an echo, each of which a
   scenario can switch off or change.
 
+Phase 7 (a system for a real computer) is planned in `PLAN-PHASE-7.md`.
+Its first wave prepares the source for the rest and shows nothing new;
+what was decided in it:
+
+* **Programs are kept, not only built again.** Up to 0.6 a program and the
+  kernel had to be built from the same contract, version for version. From
+  0.7 on the contract only grows, and a program runs on every later system
+  (see "The promise" under [User space](#user-space)). What keeps a
+  promise like that is not care but files that nobody edits: one that says
+  what each version holds, and programs as they were released. The calls
+  of version 1 look away from what they do not know; a new call refuses
+  it, so that it can be given a meaning later.
+* **The numbers of the next version were given out all at once**, 97 for
+  calls and 18 for errors, before the first of them was built, so that no
+  two parts of the work take the same one. Until a call is built, the
+  kernel answers it like a number that names nothing.
+* **One more of something is a file and a line.** The desktop, the boot
+  sequence, the system calls, the commands of the prompt, the pages of
+  Settings, the settings in the registry and the runner of the scenarios
+  were one long file each. They are divided so that whoever adds a call, a
+  page or a sign touches a list and nothing that somebody else is changing
+  (see [Adding to the system](#adding-to-the-system)). The lists are
+  written out in the source, not collected by the build: what the system
+  has can be read in one place.
+* **What cannot be seen is tested on purpose.** Two mistakes about memory
+  were in the kernel that no scenario could show: a page was given back
+  before the CPU had forgotten where it was, and the compiler was allowed
+  to move memory accesses across the instructions that mask interrupts and
+  load page tables. The first was hidden by the task switches, each of
+  which made the CPU forget everything, and the second depends on what the
+  compiler does with the code of the day. So the boot tests the first with
+  addresses mapped twice, a mode of `faults.app` tests it for the memory of
+  a program, and a test reads the source for the second.
+* **A scenario does not name numbers it is not about.** The free space of a
+  volume and the size of a file change with every program that grows.
+  Where a scenario only wants to see a number there, it writes `{n}`; where
+  it compares two, it gives the number a name (see
+  [TESTING.md](TESTING.md)).
+
 ## Dependencies
 
 The kernel has three dependencies outside this repository:
@@ -3015,7 +3145,7 @@ How far each part could be run:
 See [TESTING.md](TESTING.md) for the test layers and the manual checklist.
 In short:
 
-* `cargo test`: 639 tests of the hardware-independent crates, of the SDK
+* `cargo test`: 709 tests of the hardware-independent crates, of the SDK
   and of the build tool on the build machine (and 8 of the tool in
   `DuffOS Apps`), among them the FAT32 driver against an
   independent implementation, with power loss and disk failures at every
@@ -3048,7 +3178,7 @@ In short:
   against a made-up network in every state; and the network of the
   scenarios itself, which a guest made of `smoltcp` asks for an address,
   names, the time and files, on a clock the test moves.
-* `cargo xtask test`: 144 scripted sessions that boot the real images in
+* `cargo xtask test`: 147 scripted sessions that boot the real images in
   QEMU and drive the system with keyboard and mouse, covering every
   milestone from the first log line to shutdown, panics, bad input, full,
   failing, silent and damaged disks, unusual machines, the live system
@@ -3127,10 +3257,15 @@ In short:
   afterwards; the address given back and renewed, set by hand and back;
   the sign of the taskbar in each of its states and the click on it; the
   page of Settings with the keyboard; and the box of the Task Manager.
-  Ninety of the older ones run with a test build that opens the two
+  Three came with phase 7: programs of 0.6.0, as they were released,
+  started and used on the system of today; and a machine with four disks,
+  of which two hold DuffOS, and then the second of them alone in a machine.
+  A hundred and nine of all run with a test build that opens the two
   windows of the old start, so that they test what they tested. Several
   machines run at once, each in a folder of its own: six on the
-  computer this was built on, where all 144 take about 12 minutes.
+  computer phases 1 to 6 were built on, where the 144 of that time took
+  about 12 minutes. A scenario that needs something the QEMU at hand does
+  not have is skipped, and the reason is printed.
 * `scripts/check-images.sh`: Linux reads the disk image and the ISO image
   with its own partition table, ISO 9660 and FAT code and compares what it
   finds with what was put in (the files of `rootfs/`, every program as
@@ -3277,9 +3412,10 @@ Not tested at all: a physical machine. See [Real hardware](#real-hardware).
   others, and no finer permissions: any program may read every file and
   change everything outside `/System` and `/Apps`. The id a program
   names is its own word; nothing keeps two files from naming the same
-  one. The system calls are a contract between this kernel and this SDK,
-  with one version number, not a stable interface for programs built
-  elsewhere.
+  one. The system calls are a stable interface from version 0.7 on (see
+  "The promise" under [User space](#user-space)); that covers a program
+  that was built, not the functions of the SDK, which may change for
+  whoever builds one again.
 * **Installing**: a package is not compressed and not signed. Its sums
   show that it arrived as it was made, not who made it. There are no
   dependencies between packages, no updates from a network (nothing
