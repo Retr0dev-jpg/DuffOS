@@ -156,12 +156,64 @@ pub struct VolumeInfo {
     pub cluster_bytes: u32,
 }
 
+/// The file systems there are.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VolumeKind {
+    Fat32,
+    /// DuffFS, the file system of DuffOS, with a journal and permissions.
+    Duff,
+}
+
+/// How a mounted volume is doing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Health {
+    /// Why nothing can be changed on the volume, if that is so.
+    pub read_only: Option<&'static str>,
+    /// Whether the volume says on the disk that it needs a check, or that it
+    /// is being changed, which is the same to whoever finds it that way.
+    pub marked: bool,
+    /// Whether something was changed that may not be on the medium yet,
+    /// because the disk was not told to empty its cache since.
+    pub unsynced: bool,
+}
+
+/// Whose a file or a folder is, and who may do what with it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Access {
+    /// The number of the user it belongs to; 0 is the system.
+    pub owner: u32,
+    /// The bits below, added up.
+    pub mode: u16,
+}
+
+impl Access {
+    pub const OWNER_READS: u16 = 1;
+    pub const OWNER_WRITES: u16 = 2;
+    pub const OTHERS_READ: u16 = 4;
+    pub const OTHERS_WRITE: u16 = 8;
+}
+
+/// What one user may do with a file or a folder.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Rights {
+    pub read: bool,
+    pub write: bool,
+}
+
+/// The answer of a file system to what it does not do.
+const NOT_OFFERED: FsError = FsError::Unsupported("its file system does not do this");
+
 /// The operations DuffOS needs from a file system.
 ///
 /// Paths are absolute and use `/` as separator; `.` and `..` components are
 /// resolved lexically. Names are matched without regard to case. There are no
 /// file handles: every call names the file it works on, which keeps the
 /// interface (and the driver) small.
+///
+/// The second half of the trait is what several parts of the system have
+/// agreed to need. Those operations have a default that answers
+/// [`FsError::Unsupported`], so that a file system says itself what it does
+/// not do; the comment of each says which step of `PLAN-PHASE-7.md` fills it.
 pub trait FileSystem {
     /// Lists a folder. The entries `.` and `..` are not included.
     fn list(&mut self, path: &str) -> Result<Vec<Metadata>, FsError>;
@@ -196,6 +248,113 @@ pub trait FileSystem {
 
     /// Reports label, size and free space.
     fn info(&mut self) -> Result<VolumeInfo, FsError>;
+
+    /// Which file system it is.
+    fn kind(&self) -> VolumeKind;
+
+    /// How the volume is doing, as far as is known without looking.
+    fn health(&self) -> Health;
+
+    /// Changes bytes inside a file, in place: the file keeps its length and
+    /// its place on the disk, and nothing but the sectors with those bytes is
+    /// written. Of each sector either the old bytes are there after a power
+    /// cut or the new ones.
+    ///
+    /// For what is written while little can be relied on: the boot record,
+    /// and [`Self::write_at`]. FAT32: step 1.2, DuffFS: 2.11.
+    fn overwrite(&mut self, path: &str, offset: u64, data: &[u8]) -> Result<(), FsError> {
+        let _ = (path, offset, data);
+        Err(NOT_OFFERED)
+    }
+
+    /// Creates a file of `bytes` zeros that lies on the disk in one piece.
+    /// Fails with [`FsError::NoSpace`] if there is no piece as long as that.
+    ///
+    /// For the report of a panic, which goes to sectors that were looked up
+    /// before. FAT32: step 1.2, DuffFS: 2.11.
+    fn create_contiguous(&mut self, path: &str, bytes: u32) -> Result<(), FsError> {
+        let _ = (path, bytes);
+        Err(NOT_OFFERED)
+    }
+
+    /// Where the contents of a file are: first sector and number of sectors
+    /// of each piece, in the order of the file, counted in units of 512 bytes
+    /// from the beginning of the device the volume is on.
+    ///
+    /// It holds until the file is written to in any other way than
+    /// [`Self::overwrite`]. FAT32: step 1.2, DuffFS: 2.11.
+    fn runs(&mut self, path: &str) -> Result<Vec<(u64, u32)>, FsError> {
+        let _ = path;
+        Err(NOT_OFFERED)
+    }
+
+    /// As [`Self::rename`], but a file that has the name `to` is replaced,
+    /// and there is no moment at which neither its old nor its new contents
+    /// are there. FAT32: step 2.7, DuffFS: 2.11.
+    fn replace(&mut self, from: &str, to: &str) -> Result<(), FsError> {
+        let _ = (from, to);
+        Err(NOT_OFFERED)
+    }
+
+    /// As [`Self::sync`], and the volume is marked as clean until the next
+    /// change: for sticks, which are pulled out without a word. FAT32: step
+    /// 2.7, DuffFS: 2.11.
+    fn settle(&mut self) -> Result<(), FsError> {
+        Err(NOT_OFFERED)
+    }
+
+    /// The path of something that is there, as it is spelled on the volume:
+    /// with the case it was given, and with the long name where the path has
+    /// the short one. The rules for what a program may reach go by this
+    /// path. Step 5.9, for both file systems.
+    fn real_name(&mut self, path: &str) -> Result<String, FsError> {
+        let _ = path;
+        Err(NOT_OFFERED)
+    }
+
+    /// Whose a file or a folder is, and who may do what with it. Step 2.20:
+    /// DuffFS keeps it, FAT32 answers by a fixed rule.
+    fn access(&mut self, path: &str) -> Result<Access, FsError> {
+        let _ = path;
+        Err(NOT_OFFERED)
+    }
+
+    /// Changes what [`Self::access`] says. DuffFS: step 2.20. FAT32 has no
+    /// place to keep it and stays with this answer.
+    fn set_access(&mut self, path: &str, access: Access) -> Result<(), FsError> {
+        let _ = (path, access);
+        Err(NOT_OFFERED)
+    }
+
+    /// What the user with the number `user` may do with a file or a folder.
+    /// Reading takes the right to read every folder on the way to it. Step
+    /// 2.20, for both file systems.
+    fn rights(&mut self, path: &str, user: u32) -> Result<Rights, FsError> {
+        let _ = (path, user);
+        Err(NOT_OFFERED)
+    }
+
+    /// Writes over what is in a file at `offset`, and behind its end where
+    /// `data` goes further than that; what lies between the old end and
+    /// `offset` is filled with zeros. Step 9.24, for both file systems.
+    fn write_at(&mut self, path: &str, offset: u64, data: &[u8]) -> Result<(), FsError> {
+        let _ = (path, offset, data);
+        Err(NOT_OFFERED)
+    }
+
+    /// Gives a file another length: what is behind it goes, what is missing
+    /// is filled with zeros. Step 9.24, for both file systems.
+    fn set_len(&mut self, path: &str, size: u64) -> Result<(), FsError> {
+        let _ = (path, size);
+        Err(NOT_OFFERED)
+    }
+
+    /// Sets the time of the last change of a file or a folder. Step 9.24, for
+    /// both file systems.
+    fn set_modified(&mut self, path: &str, time: Timestamp) -> Result<(), FsError> {
+        let _ = (path, time);
+        Err(NOT_OFFERED)
+    }
 }
 
 /// Puts a folder listing into the order in which DuffOS shows it: folders

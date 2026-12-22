@@ -13,7 +13,7 @@ use std::rc::Rc;
 
 use duffos_fs::block::{BlockDevice, BlockError, MemoryDisk, Partition, SECTOR_SIZE, Whole};
 use duffos_fs::fat32::Fat32;
-use duffos_fs::{FileSystem, FsError, Timestamp, WriteMode, path};
+use duffos_fs::{FileSystem, FsError, Health, Timestamp, VolumeKind, WriteMode, path};
 
 // --- Common helpers -------------------------------------------------------
 
@@ -1194,7 +1194,63 @@ fn rejects_volumes_it_cannot_use() {
     assert!(matches!(unsupported(truncated), FsError::Corrupt(_)));
 }
 
+#[test]
+fn operations_the_driver_does_not_offer_say_so() {
+    let mut volume = mount(format_small(4096));
+    volume.write("/a", b"text", WriteMode::Replace).unwrap();
+    let before = volume.health();
+    let refused = [
+        volume.replace("/a", "/b"),
+        volume.settle(),
+        volume.real_name("/A").map(drop),
+        volume.access("/a").map(drop),
+        volume.rights("/a", 1).map(drop),
+        volume.write_at("/a", 1, b"x"),
+        volume.set_len("/a", 1),
+        volume.set_modified("/a", CLOCK),
+    ];
+    for result in refused {
+        assert!(matches!(result, Err(FsError::Unsupported(_))), "{result:?}");
+    }
+    assert_eq!(volume.health(), before);
+    assert_eq!(read_all(&mut volume, "/a"), b"text");
+}
+
 // --- Unclean shutdown -------------------------------------------------------------
+
+#[test]
+fn a_volume_says_how_it_is_doing() {
+    let mut volume = mount(format_small(4096));
+    assert_eq!(volume.kind(), VolumeKind::Fat32);
+    let health = |marked, unsynced| Health { read_only: None, marked, unsynced };
+    assert_eq!(volume.health(), health(false, false));
+    // Looking at a volume leaves it as it is.
+    volume.list("/").unwrap();
+    volume.info().unwrap();
+    assert_eq!(volume.health(), health(false, false));
+    volume.write("/a.txt", b"a", WriteMode::Replace).unwrap();
+    assert_eq!(volume.health(), health(true, true));
+    volume.sync().unwrap();
+    assert_eq!(volume.health(), health(true, false));
+    volume.remove("/a.txt").unwrap();
+    assert_eq!(volume.health(), health(true, true));
+    volume.unmount().unwrap();
+    assert_eq!(volume.health(), health(false, false));
+
+    // The mark that a session before this one has left.
+    volume.write("/b.txt", b"b", WriteMode::Replace).unwrap();
+    let image = volume.into_device().into_vec();
+    let (disk, writes_left) = FailingDisk::new(image, u64::MAX, false, BlockError::Timeout);
+    let mut volume = Fat32::mount(disk, clock).unwrap();
+    assert_eq!(volume.health(), health(true, false));
+
+    // What the disk did not confirm is not taken for done.
+    volume.write("/c.txt", b"c", WriteMode::Replace).unwrap();
+    writes_left.set(0);
+    assert!(volume.write("/d.txt", b"d", WriteMode::Replace).is_err());
+    assert!(volume.sync().is_err());
+    assert_eq!(volume.health(), health(true, true));
+}
 
 #[test]
 fn the_dirty_flag_follows_the_session() {

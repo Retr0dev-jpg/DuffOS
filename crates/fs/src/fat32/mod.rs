@@ -51,16 +51,18 @@ use table::{FatTable, Link};
 
 use crate::block::{BlockDevice, BlockError, SECTOR_SIZE};
 use crate::path;
-use crate::{FileSystem, FsError, Metadata, Timestamp, VolumeInfo, WriteMode};
+use crate::{FileSystem, FsError, Health, Metadata, Timestamp, VolumeInfo, VolumeKind, WriteMode};
 
 /// Supplies the current time for the time stamps of new and changed files.
 pub type Clock = fn() -> Timestamp;
 
 /// The device a volume is on, with a note of whether it has failed a
-/// request since the volume was last known to be sound.
+/// request since the volume was last known to be sound, and one of whether
+/// it was written to since its cache was last emptied.
 struct Watched<D> {
     inner: D,
     failed: bool,
+    unsynced: bool,
 }
 
 impl<D: BlockDevice> BlockDevice for Watched<D> {
@@ -79,6 +81,8 @@ impl<D: BlockDevice> BlockDevice for Watched<D> {
     }
 
     fn write(&mut self, lba: u64, data: &[u8]) -> Result<(), BlockError> {
+        // A write that failed may have been carried out in part.
+        self.unsynced = true;
         let result = self.inner.write(lba, data);
         self.failed |= result.is_err();
         result
@@ -87,6 +91,7 @@ impl<D: BlockDevice> BlockDevice for Watched<D> {
     fn flush(&mut self) -> Result<(), BlockError> {
         let result = self.inner.flush();
         self.failed |= result.is_err();
+        self.unsynced &= result.is_err();
         result
     }
 }
@@ -188,6 +193,7 @@ impl<D: BlockDevice> Fat32<D> {
             device: Watched {
                 inner: device,
                 failed: false,
+                unsynced: false,
             },
             geometry,
             clock,
@@ -983,5 +989,17 @@ impl<D: BlockDevice> FileSystem for Fat32<D> {
             free_bytes: free as u64 * cluster_bytes,
             cluster_bytes: cluster_bytes as u32,
         })
+    }
+
+    fn kind(&self) -> VolumeKind {
+        VolumeKind::Fat32
+    }
+
+    fn health(&self) -> Health {
+        Health {
+            read_only: None,
+            marked: self.flag_set,
+            unsynced: self.device.unsynced,
+        }
     }
 }
