@@ -1,0 +1,17 @@
+[package]
+name = "duffos-random"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "Random numbers nobody can guess: what they are made from is collected and valued here, and the generator that hands them out."
+
+[dependencies]
+# SHA-256, which is there already for the sums in a package and tested there
+# against the examples of the standard.
+duffos-pack = { path = "../pack" }
+# The generator: ChaCha20 as a row of random numbers. A cipher is not written
+# here, because a mistake in one shows nowhere. Pinned to one version, like
+# whatever others rely on to stay secret. No default features (they bring the
+# cipher as such); `zeroize` wipes the key and what was made with it from
+# memory once a number is handed out.
+chacha20 = { version = "=0.10.2", default-features = false, features = ["rng", "zeroize"] }

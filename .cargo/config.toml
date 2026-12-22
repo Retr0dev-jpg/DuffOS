@@ -1,2 +1,13 @@
 [alias]
 xtask = "run --quiet --package xtask --"
+
+# The kernel. Its target has no vector registers: the code of the kernel does
+# not touch them, because they belong to the programs.
+[target.x86_64-unknown-uefi]
+rustflags = [
+    # The crate behind the random numbers (crates/random) has forms of its
+    # cipher for these registers. By itself it leaves them out here, because
+    # it is told that this target has none; this says so once more, and does
+    # not depend on what another crate answers.
+    "--cfg", "chacha20_backend=\"soft\"",
+]

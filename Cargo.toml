@@ -1,9 +1,9 @@
 [workspace]
 resolver = "3"
-members = ["kernel", "crates/abi", "crates/exe", "crates/kcore", "crates/fs", "crates/gfx", "crates/registry", "crates/pack", "crates/shell", "crates/explorer", "crates/text", "crates/desk", "crates/net", "sdk", "xtask"]
+members = ["kernel", "crates/abi", "crates/exe", "crates/kcore", "crates/fs", "crates/gfx", "crates/registry", "crates/pack", "crates/shell", "crates/explorer", "crates/text", "crates/desk", "crates/net", "crates/random", "sdk", "xtask"]
 # The kernel only builds for the UEFI target, so a plain `cargo build` / `cargo test`
 # covers the host-side crates and the build tool. Use `cargo xtask build` for the kernel.
-default-members = ["crates/abi", "crates/exe", "crates/kcore", "crates/fs", "crates/gfx", "crates/registry", "crates/pack", "crates/shell", "crates/explorer", "crates/text", "crates/desk", "crates/net", "sdk", "xtask"]
+default-members = ["crates/abi", "crates/exe", "crates/kcore", "crates/fs", "crates/gfx", "crates/registry", "crates/pack", "crates/shell", "crates/explorer", "crates/text", "crates/desk", "crates/net", "crates/random", "sdk", "xtask"]
 
 [workspace.package]
 version = "0.6.0"
