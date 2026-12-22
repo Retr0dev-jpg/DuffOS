@@ -1,0 +1,16 @@
+# Phase 7, step 4.3: a lock of the kernel that is taken twice is a message and
+# not a machine that stands still without a word. Here a spin lock, which a
+# processor holds.
+option features test-mirror,crash-test,start-windows
+wait-serial "[  OK  ] Set up the record of processor 0 (the task register says which processor it is; room for 64)" 120
+wait-serial "[  OK  ] Verified locks (each knows its holder; a task waits for a mutex that another one holds)" 30
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "crash lock"
+wait-serial "*** DuffOS kernel panic ***" 20
+wait-serial "Reason:   deadlock: lock 'crash-test spin lock' acquired while already held" 10
+wait-serial "Location: kernel/src/user/crash_test.rs:" 10
+wait-serial "Task:     Command Prompt" 10
+wait-serial "The system is halted. Power the machine off or reset it." 10
+reject-serial "panic while handling a panic"
+quit

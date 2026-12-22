@@ -275,7 +275,10 @@ pub const NUMBERS: &[Number] = numbers! {
     ],
 
     // The core of the kernel.
-    2 => [event::POSTED, test::STRESS],
+    2 => [
+        event::POSTED,
+        test::STRESS, test::PANIC_PLAIN, test::PANIC_SPIN_LOCK_TWICE, test::PANIC_MUTEX_TWICE, test::PANIC_LOCK_ORDER,
+    ],
     // Security and users.
     2 => [test::GUARD_QUESTIONS],
     // Power.

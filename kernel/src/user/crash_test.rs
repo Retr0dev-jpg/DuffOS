@@ -3,8 +3,9 @@
 //!
 //! The Command Prompt of a test build has a command `crash` for each of
 //! these. What they show is what the kernel does when its own code fails:
-//! the panic screen, the guard page under a stack, the end of memory, the
-//! ways of turning the machine off one after the other. A program cannot
+//! the panic screen, the guard page under a stack, the end of memory, a lock
+//! that is taken twice or out of order, the ways of turning the machine off
+//! one after the other. A program cannot
 //! do any of that to the kernel by itself, which is the point of running
 //! it in ring 3; so the kernel does it to itself, when asked.
 
@@ -19,6 +20,7 @@ use super::Process;
 use super::access::{copy_out, path_in};
 use super::syscall::failed;
 use crate::mm::{heap, phys};
+use crate::sync::{Mutex, SpinLock};
 use crate::{fs, power};
 
 /// Megabytes taken by [`test::TAKE_MEMORY`] so far.
@@ -29,7 +31,13 @@ pub fn call(process: &Process, what: u64, a: u64, b: u64) -> Result<u64, Error> 
         return Err(Error::NotAllowed);
     }
     match what {
-        test::PANIC => panic!("crash requested at the command prompt"),
+        test::PANIC => match a {
+            test::PANIC_PLAIN => panic!("crash requested at the command prompt"),
+            test::PANIC_SPIN_LOCK_TWICE => Ok(take_spin_lock_twice()),
+            test::PANIC_MUTEX_TWICE => Ok(take_mutex_twice()),
+            test::PANIC_LOCK_ORDER => Ok(take_locks_in_both_orders()),
+            _ => Err(Error::BadArgument),
+        },
         test::FAULT => {
             // SAFETY: not safe at all, on purpose: the address is not
             // mapped, so the write raises a page fault inside the kernel.
@@ -68,6 +76,37 @@ pub fn call(process: &Process, what: u64, a: u64, b: u64) -> Result<u64, Error> 
         }
         _ => Err(Error::BadArgument),
     }
+}
+
+/// Wants a spin lock that this processor holds.
+fn take_spin_lock_twice() -> u64 {
+    static LOCK: SpinLock<u64> = SpinLock::new("crash-test spin lock", 0);
+    let first = LOCK.lock();
+    let second = LOCK.lock();
+    *first + *second
+}
+
+/// Wants a mutex that this task holds.
+fn take_mutex_twice() -> u64 {
+    static LOCK: Mutex<u64> = Mutex::new("crash-test mutex", 0);
+    let first = LOCK.lock();
+    let second = LOCK.lock();
+    *first + *second
+}
+
+/// Takes two locks in one order and then in the other. With one task that is
+/// no harm; with two at the same time each could hold what the other wants.
+fn take_locks_in_both_orders() -> u64 {
+    static OUTER: Mutex<u64> = Mutex::new("crash-test outer", 0);
+    static INNER: Mutex<u64> = Mutex::new("crash-test inner", 0);
+    let sum = {
+        let outer = OUTER.lock();
+        let inner = INNER.lock();
+        *outer + *inner
+    };
+    let inner = INNER.lock();
+    let outer = OUTER.lock();
+    sum + *outer + *inner
 }
 
 /// Calls itself until the stack of the task is used up.

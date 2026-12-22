@@ -192,8 +192,18 @@ pub mod power {
 
 /// What [`crate::call::TEST_KERNEL`] can do.
 pub mod test {
-    /// `()`: a panic in the kernel's own code.
+    /// `(which)`: a panic in the kernel's own code: a plain one, or one over
+    /// a mistake with its locks.
     pub const PANIC: u64 = 1;
+    /// For [`PANIC`]: for no reason but the request.
+    pub const PANIC_PLAIN: u64 = 0;
+    /// For [`PANIC`]: a processor takes a spin lock that it holds.
+    pub const PANIC_SPIN_LOCK_TWICE: u64 = 1;
+    /// For [`PANIC`]: a task takes a mutex that it holds.
+    pub const PANIC_MUTEX_TWICE: u64 = 2;
+    /// For [`PANIC`]: two locks are taken in one order and then in the other,
+    /// which only a build notices that watches the order.
+    pub const PANIC_LOCK_ORDER: u64 = 3;
     /// `()`: the kernel writes to memory that is not there.
     pub const FAULT: u64 = 2;
     /// `()`: the kernel uses up its stack.

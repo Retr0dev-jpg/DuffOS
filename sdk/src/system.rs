@@ -307,7 +307,25 @@ pub mod test {
 
     /// A panic in the kernel's own code. Does not come back where it works.
     pub fn panic() -> Result<(), Error> {
-        ask(test::PANIC, 0, 0).map(|_| ())
+        ask(test::PANIC, test::PANIC_PLAIN, 0).map(|_| ())
+    }
+
+    /// The kernel takes a spin lock while it holds that very lock, and would
+    /// wait for itself. Does not come back where the kernel notices.
+    pub fn take_spin_lock_twice() -> Result<(), Error> {
+        ask(test::PANIC, test::PANIC_SPIN_LOCK_TWICE, 0).map(|_| ())
+    }
+
+    /// The same with a mutex, which a task holds and not a processor.
+    pub fn take_mutex_twice() -> Result<(), Error> {
+        ask(test::PANIC, test::PANIC_MUTEX_TWICE, 0).map(|_| ())
+    }
+
+    /// The kernel takes two locks in one order, and then in the other. Nobody
+    /// waits for anybody, so only a kernel that watches the order in which
+    /// locks are taken stops; any other comes back.
+    pub fn take_locks_in_both_orders() -> Result<(), Error> {
+        ask(test::PANIC, test::PANIC_LOCK_ORDER, 0).map(|_| ())
     }
 
     /// The kernel writes to memory that is not there.

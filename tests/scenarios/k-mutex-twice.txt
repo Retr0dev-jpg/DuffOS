@@ -1,0 +1,13 @@
+# Phase 7, step 4.3: the same as k-lock-twice with a mutex, which a task holds
+# and which other tasks wait for.
+option features test-mirror,crash-test,start-windows
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "crash mutex"
+wait-serial "*** DuffOS kernel panic ***" 20
+wait-serial "Reason:   deadlock: lock 'crash-test mutex' acquired by the task that already holds it" 10
+wait-serial "Location: kernel/src/user/crash_test.rs:" 10
+wait-serial "Task:     Command Prompt" 10
+wait-serial "The system is halted. Power the machine off or reset it." 10
+reject-serial "panic while handling a panic"
+quit

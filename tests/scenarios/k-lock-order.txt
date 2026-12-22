@@ -1,0 +1,15 @@
+# Phase 7, step 4.3: two locks that are taken in one order and later in the
+# other stop a build that watches the order, though nothing hangs: only two
+# processors at once could.
+option features test-mirror,crash-test,start-windows
+wait-serial "[ INFO ] This build watches the order in which locks are taken" 120
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "crash lock order"
+wait-serial "*** DuffOS kernel panic ***" 20
+wait-serial "Reason:   lock order: 'crash-test outer' is acquired while 'crash-test inner' is held, but 'crash-test inner' comes after 'crash-test outer'" 10
+wait-serial "Location: kernel/src/user/crash_test.rs:" 10
+wait-serial "Task:     Command Prompt" 10
+wait-serial "The system is halted. Power the machine off or reset it." 10
+reject-serial "panic while handling a panic"
+quit
