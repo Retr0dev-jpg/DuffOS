@@ -1,7 +1,8 @@
 //! Storage stack of DuffOS above the disk driver.
 //!
 //! * [`block`]: the block device interface a disk driver implements,
-//! * [`gpt`]: the GUID partition table,
+//! * [`gpt`] and [`mbr`]: the partition tables of today and of older disks,
+//! * [`probe`]: what is on a partition,
 //! * [`fat32`]: the FAT32 file system driver (read and write, long names),
 //! * [`path`]: path syntax (`/` separated, `.` and `..`),
 //! * [`crc`]: the checksum of what is on a disk.
@@ -19,7 +20,9 @@ mod bytes;
 pub mod crc;
 pub mod fat32;
 pub mod gpt;
+pub mod mbr;
 pub mod path;
+pub mod probe;
 
 use alloc::string::String;
 use alloc::vec::Vec;

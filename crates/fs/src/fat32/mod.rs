@@ -31,7 +31,7 @@
 //! chain walks are bounded by the number of clusters on the volume, and
 //! damaged structures produce [`FsError::Corrupt`] instead of a panic.
 
-mod bpb;
+pub(crate) mod bpb;
 mod check;
 mod dir;
 mod name;

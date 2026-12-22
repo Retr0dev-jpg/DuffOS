@@ -18,6 +18,8 @@ const MAX_CLUSTERS: u64 = 0x0FFF_FFF5;
 /// converted once, when its boot sector is read.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Geometry {
+    /// The size of the sectors the volume itself counts in.
+    pub sector_bytes: u32,
     pub sectors_per_cluster: u32,
     /// First sector of the first FAT.
     pub fat_start: u64,
@@ -140,6 +142,7 @@ pub fn parse(sector: &[u8; SECTOR_SIZE], device_sectors: u64) -> Result<Geometry
     let mut label = [0u8; 11];
     label.copy_from_slice(&sector[71..82]);
     Ok(Geometry {
+        sector_bytes,
         sectors_per_cluster,
         fat_start: reserved_sectors,
         fat_sectors,
@@ -272,6 +275,7 @@ pub(crate) mod tests {
             let mut sector = boot_sector(200_000, 2);
             sector[11..13].copy_from_slice(&(sector_bytes as u16).to_le_bytes());
             let geometry = parse(&sector, 200_000 * units).unwrap();
+            assert_eq!(geometry.sector_bytes, sector_bytes);
             assert_eq!(geometry.sectors_per_cluster as u64, 2 * units);
             assert_eq!(geometry.cluster_bytes() as u32, 2 * sector_bytes);
             assert_eq!(geometry.fat_start, plain.fat_start * units);
