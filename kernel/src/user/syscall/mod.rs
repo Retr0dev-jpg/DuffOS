@@ -76,12 +76,12 @@ pub fn handle(frame: &mut InterruptFrame) {
     cpu::disable_interrupts();
     match outcome {
         Outcome::Answer(value) => frame.rax = value,
-        Outcome::Exit(code) => super::finish(process, Ended::Exited(code)),
+        Outcome::Exit(code) => super::ending::finish(process, Ended::Exited(code)),
     }
     // The border: this is where a program is ended that somebody wants
     // ended. It was woken for it if it waited inside the call.
     if process.is_killed() {
-        super::finish(process, Ended::Killed);
+        super::ending::finish(process, Ended::Killed);
     }
 }
 

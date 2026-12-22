@@ -32,7 +32,8 @@ use core::fmt;
 use duffos_abi::layout::STACK_TOP;
 use duffos_abi::{ABI_VERSION, Error, call};
 
-use super::{Child, Ended, Options, StartError};
+use super::start::{Options, start_image};
+use super::{Child, Ended, StartError};
 use crate::mm::{paging, phys};
 use crate::{task, time};
 
@@ -307,7 +308,7 @@ pub fn self_test() -> Result<SelfTest, SelfTestError> {
             quiet: true,
             place: crate::apps::Place::default(),
         };
-        super::start_image(&file, PATH, mode, duffos_fs::path::ROOT, options).map_err(SelfTestError::Start)
+        start_image(&file, PATH, mode, duffos_fs::path::ROOT, options).map_err(SelfTestError::Start)
     };
     let never = || false;
     let wait = |child: &Child| child.wait_freed(TIMEOUT_MS, &never);

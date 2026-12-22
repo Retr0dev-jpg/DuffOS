@@ -7,8 +7,9 @@ use duffos_abi::{DateTime, Error, MemoryInfo, call};
 
 use super::Outcome;
 use crate::mm::memmap::PAGE_SIZE;
+use crate::user::Process;
 use crate::user::access::{check, copy_in, copy_out, length};
-use crate::user::{OUTPUT_BYTES, Pipe, Process, WAIT_STEP_MS};
+use crate::user::process::{OUTPUT_BYTES, Pipe, WAIT_STEP_MS};
 use crate::{task, time};
 
 pub(super) fn call(process: &Arc<Process>, number: u64, a: [u64; 6]) -> Outcome {
