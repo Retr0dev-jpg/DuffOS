@@ -109,15 +109,22 @@ impl adapter::Model for Model {
 }
 
 /// Waits until `done` says so, `timeout_ms` at the longest.
+///
+/// The clock is looked at before the adapter is: if another task had the
+/// processor until the time was over, there is one more look at the adapter,
+/// which had all that time.
 fn wait(timeout_ms: u64, done: impl Fn() -> bool) -> bool {
     let deadline = Deadline::after_ms(timeout_ms);
-    while !done() {
-        if deadline.expired() {
+    loop {
+        let last = deadline.expired();
+        if done() {
+            return true;
+        }
+        if last {
             return false;
         }
         time::delay_us(100);
     }
-    true
 }
 
 impl Igb {
@@ -282,10 +289,12 @@ impl<'a> Phy<'a> {
         let deadline = Deadline::after_ms(PHY_TIMEOUT_MS);
         loop {
             time::delay_us(50);
+            // As in `wait`: the clock first.
+            let last = deadline.expired();
             match PhyAnswer::of(self.regs.read32(reg::MDIC)) {
                 PhyAnswer::Done(value) => return Some(value),
                 PhyAnswer::Nobody => return None,
-                PhyAnswer::Pending if deadline.expired() => return None,
+                PhyAnswer::Pending if last => return None,
                 PhyAnswer::Pending => {}
             }
         }

@@ -83,7 +83,8 @@ pub mod reg {
 
     /// Reads and writes a register of the chip that drives the cable.
     pub const MDIC: usize = 0x0020;
-    /// What that chip does to save power, from the 82580 on.
+    /// What that chip does to save power, from the 82580 on. In the I225 it
+    /// also says when the chip is ready after a reset.
     pub const PHPM: usize = 0x0E14;
     /// Says when the firmware has set up the chip that drives the cable.
     pub const EEMNGCTL: usize = 0x1010;
@@ -237,7 +238,7 @@ impl Family {
     /// What has to be other than the reset leaves it.
     pub const fn after_reset(self) -> &'static [Change] {
         match self {
-            Family::G82576 | Family::I225 => &[LEAVE_IPV6_ALONE, ONE_QUEUE],
+            Family::G82576 => &[LEAVE_IPV6_ALONE, ONE_QUEUE],
             _ => &[LEAVE_IPV6_ALONE, ONE_QUEUE, STAY_ON_THE_LINE],
         }
     }
@@ -479,9 +480,9 @@ mod tests {
         let divided = FAMILIES.map(|family| family.before_reset().len());
         assert_eq!(divided, [0, 0, 2, 0, 2]);
         assert_eq!(DIVISION_OF_THE_FACTORY.map(|change| change.of(0x1234_5678)), [0x0000_00A2, 0x0400_0014]);
-        // Only those that have the bit are told not to hang up.
+        // All that have the bit are told not to hang up: the 82576 has none.
         let told = FAMILIES.map(|family| family.after_reset().contains(&STAY_ON_THE_LINE));
-        assert_eq!(told, [false, true, true, true, false]);
+        assert_eq!(told, [false, true, true, true, true]);
         assert_eq!(STAY_ON_THE_LINE.of(0x0000_0125), 0x0000_0105);
         assert_eq!(LEAVE_IPV6_ALONE.of(0x0000_00C0), 0x0001_00C0);
     }
