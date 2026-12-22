@@ -18,7 +18,7 @@
 
 use std::fs;
 use std::io::{Cursor, Read, Seek, SeekFrom, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use duffos_desk::standard;
 
@@ -241,23 +241,33 @@ pub struct Contents<'a> {
     pub rootfs: &'a Path,
     /// The programs, each with its place on the volume.
     pub programs: &'a [Program],
+    /// What a scenario puts there besides (`option add-file`).
+    pub added: &'a [AddedFile],
 }
 
-/// Puts a program on the volume, making the folders on its way.
-fn copy_program<T: fatfs::ReadWriteSeek>(program: &Program, root: fatfs::Dir<'_, T>) -> Result<()> {
-    let Some((name, folders)) = program.volume_path.split_last() else {
-        return Err(format!("the program {} has no place on the volume", program.package).into());
+/// A file of this computer that goes on the volume as it is.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AddedFile {
+    pub file: PathBuf,
+    /// Where it goes on the volume, as folders and a file name.
+    pub volume_path: Vec<String>,
+}
+
+/// Puts a file of this computer on the volume, making the folders on its
+/// way. A file that is there already is replaced.
+fn copy_file<T: fatfs::ReadWriteSeek>(source: &Path, volume_path: &[String], root: fatfs::Dir<'_, T>) -> Result<()> {
+    let Some((name, folders)) = volume_path.split_last() else {
+        return Err(format!("{} has no place on the volume", source.display()).into());
     };
-    let mut folder = root;
-    for name in folders {
-        // Opens the folder if it is there already.
-        folder = folder.create_dir(name)?;
-    }
-    let mut file = folder.create_file(name)?;
-    file.truncate()?;
-    file.write_all(&fs::read(&program.file)?)?;
-    file.flush()?;
-    Ok(())
+    let contents = fs::read(source).map_err(|e| format!("cannot read {}: {e}", source.display()))?;
+    let put = || -> Result<()> {
+        let mut file = folder_at(root, &folders.join("/"))?.create_file(name)?;
+        file.truncate()?;
+        file.write_all(&contents)?;
+        file.flush()?;
+        Ok(())
+    };
+    put().map_err(|e| format!("cannot put {} on the volume as /{}: {e}", source.display(), volume_path.join("/")).into())
 }
 
 /// The folder at `path` (a path of the volume, with `/` between the names),
@@ -295,10 +305,14 @@ fn data_volume(contents: &Contents<'_>, sectors: u64) -> Result<Vec<u8>> {
         desktop_icons(fs.root_dir())?;
         copy_tree(contents.rootfs, &fs.root_dir())?;
         for program in contents.programs {
-            copy_program(program, fs.root_dir())?;
+            copy_file(&program.file, &program.volume_path, fs.root_dir())?;
         }
         // Where what the user deletes waits: the Recycle Bin.
         folder_at(fs.root_dir(), standard::BIN)?;
+        // Last, because it may take the place of what is there.
+        for added in contents.added {
+            copy_file(&added.file, &added.volume_path, fs.root_dir())?;
+        }
         fs.unmount()?;
     }
     let mut volume = volume.into_inner();
@@ -456,5 +470,46 @@ mod tests {
             bytes,
             [0x28, 0x73, 0x2A, 0xC1, 0x1F, 0xF8, 0xD2, 0x11, 0xBA, 0x4B, 0x00, 0xA0, 0xC9, 0x3E, 0xC9, 0x3B]
         );
+    }
+
+    #[test]
+    fn a_file_that_is_added_is_on_the_volume_whatever_was_there() {
+        let rootfs = Path::new(env!("CARGO_MANIFEST_DIR")).join("../rootfs");
+        let numbers = rootfs.join("samples/numbers.txt");
+        let added = |file: &Path, path: &str| AddedFile {
+            file: file.to_path_buf(),
+            volume_path: crate::programs::names_in(path).unwrap(),
+        };
+        let volume_with = |added: &[AddedFile]| {
+            data_volume(&Contents { rootfs: &rootfs, programs: &[], added }, LIVE_DATA_SECTORS)
+        };
+        // Into folders that are not there, in place of a file, and in place
+        // of a longer one under a name in other letters.
+        let long = rootfs.join("Home/Documents/Welcome.txt");
+        let volume = volume_with(&[
+            added(&numbers, "/Old Programs/2026/a file with a long name.txt"),
+            added(&long, "/samples/hello.txt"),
+            added(&numbers, "/HOME/documents/welcome.TXT"),
+        ])
+        .unwrap();
+        let mut volume = Cursor::new(volume);
+        let fs = fatfs::FileSystem::new(&mut volume, fatfs::FsOptions::new()).unwrap();
+        for (path, source) in [
+            ("Old Programs/2026/a file with a long name.txt", &numbers),
+            ("samples/hello.txt", &long),
+            ("Home/Documents/Welcome.txt", &numbers),
+            // What was not named is as it was.
+            ("samples/numbers.txt", &numbers),
+        ] {
+            let mut contents = Vec::new();
+            fs.root_dir().open_file(path).unwrap().read_to_end(&mut contents).unwrap();
+            assert_eq!(contents, std::fs::read(source).unwrap(), "{path}");
+        }
+
+        // A file this computer does not have, and one below a file.
+        let error = volume_with(&[added(&rootfs.join("nothing"), "/nothing")]).unwrap_err().to_string();
+        assert!(error.starts_with("cannot read "), "{error}");
+        let error = volume_with(&[added(&numbers, "/samples/hello.txt/more")]).unwrap_err().to_string();
+        assert!(error.starts_with("cannot put ") && error.contains(" as /samples/hello.txt/more: "), "{error}");
     }
 }

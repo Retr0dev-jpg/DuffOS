@@ -70,21 +70,24 @@ impl Built {
         }
     }
 
-    fn contents(&self) -> image::Contents<'_> {
+    fn contents<'a>(&'a self, added: &'a [image::AddedFile]) -> image::Contents<'a> {
         image::Contents {
             rootfs: &self.rootfs,
             programs: &self.programs,
+            added,
         }
     }
 
-    /// Writes the disk image of the system with the kernel of `features`.
-    pub fn disk_image(&self, features: Option<&str>, out: &Path) -> Result<()> {
-        image::build_image(self.kernel(features)?, &self.contents(), out)
+    /// Writes the disk image of the system with the kernel of `features`
+    /// and the files a scenario adds.
+    pub fn disk_image(&self, features: Option<&str>, added: &[image::AddedFile], out: &Path) -> Result<()> {
+        image::build_image(self.kernel(features)?, &self.contents(added), out)
     }
 
-    /// Writes the ISO image of the system with the kernel of `features`.
-    pub fn iso_image(&self, features: Option<&str>, out: &Path) -> Result<()> {
-        let boot_volume = image::build_live_boot_volume(self.kernel(features)?, &self.contents())?;
+    /// Writes the ISO image of the system with the kernel of `features`
+    /// and the files a scenario adds.
+    pub fn iso_image(&self, features: Option<&str>, added: &[image::AddedFile], out: &Path) -> Result<()> {
+        let boot_volume = image::build_live_boot_volume(self.kernel(features)?, &self.contents(added))?;
         iso::build_iso(&boot_volume, out)
     }
 }

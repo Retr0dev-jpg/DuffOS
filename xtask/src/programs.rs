@@ -76,6 +76,19 @@ struct Listed {
     volume_path: Vec<String>,
 }
 
+/// Takes the path of a file on the volume apart: the folders and the name of
+/// the file. The error says what a path has to be.
+pub fn names_in(path: &str) -> std::result::Result<Vec<String>, &'static str> {
+    let names: Vec<String> = path.split('/').filter(|name| !name.is_empty()).map(String::from).collect();
+    if !path.starts_with('/') || names.is_empty() || path.ends_with('/') {
+        return Err("the path on the volume begins with \"/\" and ends with the name of a file");
+    }
+    if names.iter().any(|name| name == "." || name == ".." || name.contains('\\')) {
+        return Err("the path on the volume names folders and a file, nothing else");
+    }
+    Ok(names)
+}
+
 /// Reads the list of the programs: on each line the name of a package and,
 /// if its program is part of the image, the path of its file on the
 /// volume. Lines that are empty or begin with `#` say nothing.
@@ -89,13 +102,7 @@ fn parse_list(text: &str) -> Result<Vec<Listed>> {
         let wrong = |what: &str| format!("{LIST_FILE}, line {}: {what}", index + 1);
         let (package, path) = line.split_once(char::is_whitespace).unwrap_or((line, ""));
         let path = path.trim();
-        let volume_path: Vec<String> = path.split('/').filter(|name| !name.is_empty()).map(String::from).collect();
-        if !path.is_empty() && (!path.starts_with('/') || volume_path.is_empty() || path.ends_with('/')) {
-            return Err(wrong("the path on the volume begins with \"/\" and ends with the name of a file").into());
-        }
-        if volume_path.iter().any(|name| name == "." || name == ".." || name.contains('\\')) {
-            return Err(wrong("the path on the volume names folders and a file, nothing else").into());
-        }
+        let volume_path = if path.is_empty() { Vec::new() } else { names_in(path).map_err(wrong)? };
         if listed.iter().any(|other| other.package == package) {
             return Err(wrong("this package is listed twice").into());
         }

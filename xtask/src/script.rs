@@ -36,6 +36,12 @@
 //!                               like after the image has been written to it
 //! option zero-sector <n>        fill sector <n> of the disk image with zeros before
 //!                               the machine starts, to damage what is stored there
+//! option add-file <host> <guest>  put a file of this computer on the volume of the
+//!                               system before the machine starts, as <guest>: a path
+//!                               from the root, whose folders are made and where a file
+//!                               that is there is replaced. <host> is a path from the
+//!                               folder of the repository. The file is on the disk
+//!                               image and in the ISO image, whichever the machine has
 //! option network <kind>         what the machine has for a network: none (default: no
 //!                               adapter at all), lab (the runner's own network, see
 //!                               `lab.rs`), silent (an adapter with a cable in it and
@@ -124,7 +130,9 @@ use std::path::{Path, PathBuf};
 use std::process::Child;
 use std::time::{Duration, Instant};
 
+use crate::image::AddedFile;
 use crate::lab::{self, Lab, Order};
+use crate::programs::names_in;
 use crate::qemu::{self, DiskFault, Network, Qmp, QemuConfig};
 use crate::scenarios::Built;
 use crate::{Output, Paths, Result, image};
@@ -141,6 +149,9 @@ pub struct ScriptOptions {
     pub disk_mib: Option<u64>,
     /// Sectors of the disk image to fill with zeros before the start.
     pub zero_sectors: Vec<u64>,
+    /// Files put on the volume, by their paths from the root of the
+    /// repository.
+    pub added_files: Vec<AddedFile>,
     /// What the machine has for a network.
     pub network: NetworkKind,
     /// What the lab is told before the machine starts.
@@ -279,6 +290,7 @@ fn parse(text: &str) -> Result<(ScriptOptions, Vec<Command>)> {
         keep_image: false,
         disk_mib: None,
         zero_sectors: Vec::new(),
+        added_files: Vec::new(),
         network: NetworkKind::None,
         lab_orders: Vec::new(),
     };
@@ -330,6 +342,11 @@ fn parse(text: &str) -> Result<(ScriptOptions, Vec<Command>)> {
                 }
                 Some("zero-sector") => options.zero_sectors.push(value(1)?.parse()?),
                 Some("disk-size") => options.disk_mib = Some(value(1)?.parse()?),
+                Some("add-file") => {
+                    let file = PathBuf::from(value(1)?);
+                    let volume_path = names_in(value(2)?).map_err(|e| format!("line {line_number}: {e}"))?;
+                    options.added_files.push(AddedFile { file, volume_path });
+                }
                 Some("network") => {
                     options.network = NetworkKind::parse(value(1)?)
                         .ok_or_else(|| format!("line {line_number}: unknown network {:?}", tokens[1]))?;
@@ -357,6 +374,9 @@ fn parse(text: &str) -> Result<(ScriptOptions, Vec<Command>)> {
     }
     if !options.lab_orders.is_empty() && options.network != NetworkKind::Lab {
         return Err("option lab needs option network lab".into());
+    }
+    if options.keep_image && !options.added_files.is_empty() {
+        return Err("option add-file needs a new disk image, not the one option keep-image keeps".into());
     }
     // What a step needs is looked at before anything is built or started.
     for command in &commands {
@@ -804,11 +824,15 @@ pub fn run_in(paths: &Paths, script: &Path, folder: &Path, built: &Built, output
         .map_err(|e| format!("cannot read script {}: {e}", script.display()))?;
     let (mut options, commands) = parse(&text)?;
 
+    // From here on by their whole paths.
+    for added in &mut options.added_files {
+        added.file = paths.root.join(&added.file);
+    }
     let image = folder.join("duffos.img");
     let media = options.config.media;
     if media.has_disk_image() {
         if !(options.keep_image && image.is_file()) {
-            built.disk_image(options.features.as_deref(), &image)?;
+            built.disk_image(options.features.as_deref(), &options.added_files, &image)?;
             output.line(&format!("Disk image: {}", image.display()));
         }
         for &sector in &options.zero_sectors {
@@ -822,7 +846,7 @@ pub fn run_in(paths: &Paths, script: &Path, folder: &Path, built: &Built, output
     }
     if media.has_iso() {
         let iso = folder.join("duffos.iso");
-        built.iso_image(options.features.as_deref(), &iso)?;
+        built.iso_image(options.features.as_deref(), &options.added_files, &iso)?;
         output.line(&format!("ISO image: {}", iso.display()));
     }
     let serial_log = folder.join("serial.log");
@@ -917,6 +941,22 @@ mod tests {
         let (options, _) = parse("option disk-size 1024\n").unwrap();
         assert_eq!(options.disk_mib, Some(1024));
         assert!(parse("option disk-size large\n").is_err());
+
+        let (options, _) =
+            parse("option add-file tests/old.app /Old/old.app\noption add-file \"a b.txt\" \"/Home/a b.txt\"\n").unwrap();
+        let added = |file: &str, names: [&str; 2]| AddedFile { file: file.into(), volume_path: names.map(String::from).into() };
+        assert_eq!(options.added_files, [added("tests/old.app", ["Old", "old.app"]), added("a b.txt", ["Home", "a b.txt"])]);
+        for wrong in [
+            "option add-file\n",
+            "option add-file tests/old.app\n",
+            "option add-file tests/old.app Old/old.app\n",
+            "option add-file tests/old.app /Old/\n",
+            "option add-file tests/old.app /Old/../old.app\n",
+            // The image that is kept is the one the scenario before left.
+            "option keep-image\noption add-file tests/old.app /Old/old.app\n",
+        ] {
+            assert!(parse(wrong).is_err(), "{wrong:?}");
+        }
 
         assert_eq!(options.config.media, qemu::Media::Disk);
         let (options, _) = parse("option media iso+disk\n").unwrap();
