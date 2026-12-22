@@ -73,10 +73,13 @@ pub fn rasterize_weight(ch: char, weight: Weight) -> CellBitmap {
 /// [`HEIGHTS`], and `height / 2` columns: `cell` has a byte for each pixel.
 pub fn rasterize_at(ch: char, weight: Weight, height: usize, cell: &mut [u8]) {
     // The two characters of Latin-1 that the font leaves out look like
-    // others: they only say where a line may be broken, and where not.
+    // others: they only say where a line may be broken, and where not. A
+    // control character has no picture in any font, so no file is asked for
+    // one.
     let ch = match ch {
         '\u{A0}' => ' ',
         '\u{AD}' => '-',
+        other if other.is_control() => '?',
         other => other,
     };
     cell.fill(0);
@@ -499,9 +502,13 @@ mod tests {
         }
         let asked = || ASKED.with_borrow_mut(core::mem::take);
         on_missing(|height| ASKED.with_borrow_mut(|asked| asked.push(height)));
-        // Nothing that is built in or drawn needs a file.
-        for ch in ['a', 'è', '—', '€', '\u{A0}'] {
+        // Nothing that is built in or drawn needs a file, and neither does
+        // what no font has a picture for.
+        for ch in ['a', 'è', '—', '€', '\u{A0}', '\u{AD}'] {
             rasterize(ch);
+        }
+        for ch in ['\0', '\t', '\u{1B}', '\u{7F}', '\u{85}'] {
+            assert_eq!(rasterize(ch), rasterize('?'));
         }
         assert!(asked().is_empty());
 
