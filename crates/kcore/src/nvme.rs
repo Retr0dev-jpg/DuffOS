@@ -105,7 +105,7 @@ impl fmt::Display for Version {
 /// What a controller can do, as its first register says.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Capabilities {
-    /// Most entries a queue for reads and writes can have.
+    /// Most entries a queue for reads and writes can have, at least two.
     pub entries: u32,
     /// The longest time the controller may take to become ready, or to stop.
     pub ready_timeout_ms: u64,
@@ -126,7 +126,9 @@ impl Capabilities {
         // says zero gets a step all the same.
         let steps = (register >> 24 & 0xFF).max(1);
         Self {
-            entries: (register & 0xFFFF) as u32 + 1,
+            // The register has the number of the last entry. It must not be
+            // zero: with a single entry a full queue looks like an empty one.
+            entries: (register & 0xFFFF).max(1) as u32 + 1,
             ready_timeout_ms: steps * 500,
             stride: 4 << (register >> 32 & 0xF),
             nvm: register & 1 << 37 != 0,
@@ -531,7 +533,8 @@ pub fn namespaces(page: &[u8; IDENTIFY_BYTES]) -> impl Iterator<Item = u32> {
 /// The size of a namespace.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct NamespaceInfo {
-    /// How many blocks it has.
+    /// How many blocks it has. Their bytes can be counted with 64 bits,
+    /// whatever the controller says.
     pub blocks: u64,
     /// Bytes in a block: 512, 1024, 2048 or 4096.
     pub block_bytes: u32,
@@ -584,7 +587,10 @@ pub fn parse_namespace(page: &[u8; IDENTIFY_BYTES]) -> Result<NamespaceInfo, Nam
     if !(512..=4096).contains(&block_bytes) {
         return Err(NamespaceError::SectorSize(block_bytes));
     }
-    Ok(NamespaceInfo { blocks, block_bytes })
+    Ok(NamespaceInfo {
+        blocks: blocks.min(u64::MAX / block_bytes as u64),
+        block_bytes,
+    })
 }
 
 #[cfg(test)]
@@ -652,7 +658,7 @@ mod tests {
         );
         // The least and the most a controller can say.
         let least = Capabilities::parse(0);
-        assert_eq!((least.entries, least.ready_timeout_ms, least.stride), (1, 500, 4));
+        assert_eq!((least.entries, least.ready_timeout_ms, least.stride), (2, 500, 4));
         assert_eq!((least.nvm, least.min_page), (false, 4096));
         let most = Capabilities::parse(u64::MAX);
         assert_eq!((most.entries, most.ready_timeout_ms, most.stride), (65_536, 127_500, 4 << 15));
@@ -956,6 +962,8 @@ mod tests {
         assert_eq!(namespace(32_263, 1, 0), Err(NamespaceError::Metadata));
         assert_eq!(namespace(32_263, 1, 1), Err(NamespaceError::Protection));
         assert_eq!(namespace(1 << 40, 0, 0), size(1 << 40, 512));
+        // No disk has that many, but whoever counts the bytes needs a number.
+        assert_eq!(namespace(u64::MAX, 4, 0), size((1 << 52) - 1, 4096));
         // A number nobody uses is answered with zeros.
         assert_eq!(parse_namespace(&page(&[])), Err(NamespaceError::Empty));
         // Metadata lies behind each block or in a buffer of its own (bit 4):
@@ -1011,10 +1019,13 @@ mod tests {
             assert!(info.model.as_str().bytes().all(|byte| byte == b' ' || byte.is_ascii_graphic()));
             if let Ok(size) = parse_namespace(&page) {
                 assert!(size.blocks > 0 && [512, 1024, 2048, 4096].contains(&size.block_bytes));
+                assert!(size.blocks.checked_mul(size.block_bytes as u64).is_some());
             }
             assert!(namespaces(&page).count() <= 1024);
             let capabilities = Capabilities::parse(noise(&mut state));
             assert!(capabilities.ready_timeout_ms >= 500 && capabilities.min_page >= 4096);
+            // What the driver makes its queues with.
+            Ring::new(capabilities.entries.min(16) as u16);
             let entry = [noise(&mut state).to_le_bytes(), noise(&mut state).to_le_bytes()].concat();
             if let Err(error) = Answer::parse(&entry.try_into().unwrap()).outcome {
                 assert!(error.to_string().contains("error "));

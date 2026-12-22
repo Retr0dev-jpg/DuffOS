@@ -285,7 +285,8 @@ pub fn parse_inquiry(data: &[u8]) -> Option<Inquiry> {
 /// The size of a medium.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Capacity {
-    /// Number of sectors.
+    /// Number of sectors. Their bytes can be counted with 64 bits, whatever
+    /// the device says.
     pub sectors: u64,
     /// Size of a sector in bytes.
     pub sector_bytes: u32,
@@ -310,9 +311,10 @@ pub fn parse_capacity_16(data: &[u8]) -> Option<Capacity> {
         return None;
     }
     let last = u64::from_be_bytes([data[0], data[1], data[2], data[3], data[4], data[5], data[6], data[7]]);
+    let sector_bytes = u32::from_be_bytes([data[8], data[9], data[10], data[11]]);
     Some(Capacity {
-        sectors: last.saturating_add(1),
-        sector_bytes: u32::from_be_bytes([data[8], data[9], data[10], data[11]]),
+        sectors: last.saturating_add(1).min(u64::MAX / sector_bytes.max(1) as u64),
+        sector_bytes,
     })
 }
 
@@ -531,7 +533,16 @@ mod tests {
         assert_eq!(parse_capacity_16(&data), Some(Capacity { sectors: 0x2_0000_0000, sector_bytes: 512 }));
         assert_eq!(parse_capacity_16(&data[..12]).map(|capacity| capacity.sector_bytes), Some(512));
         assert_eq!(parse_capacity_16(&data[..11]), None);
-        assert_eq!(parse_capacity_16(&[0xFF; 12]).map(|capacity| capacity.sectors), Some(u64::MAX));
+
+        // Whoever multiplies the two numbers of a device that is lying or
+        // broken must get a number.
+        for sector_bytes in [0, 1, 512, 4096, u32::MAX] {
+            let mut most = [0xFF; CAPACITY_16_BYTES];
+            most[8..12].copy_from_slice(&u32::to_be_bytes(sector_bytes));
+            let capacity = parse_capacity_16(&most).unwrap();
+            assert_eq!(capacity.sector_bytes, sector_bytes);
+            assert!(capacity.sectors > 0 && capacity.sectors.checked_mul(sector_bytes as u64).is_some());
+        }
     }
 
     #[test]
