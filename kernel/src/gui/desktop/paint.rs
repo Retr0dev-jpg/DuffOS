@@ -301,26 +301,7 @@ impl Desktop {
             }
         }
 
-        let sign = self.sign_rect();
-        if self.hover == Hit::Network {
-            painter.round(sign, theme::RADIUS_CONTROL, theme::HOVER_CHROME);
-        }
-        let (picture, color) = self.network.picture();
-        painter.icon(
-            picture,
-            icons::LARGE,
-            sign.x + (sign.w - icons::LARGE as i32) / 2,
-            sign.y + (sign.h - icons::LARGE as i32) / 2,
-            color,
-        );
-
-        let clock = self.clock_rect();
-        let (date, time) = self.clock_text();
-        let mut x = clock.x + 12;
-        if self.settings.show_date {
-            x = painter.text(x, text_y(clock), &date, theme::TEXT_MUTED) + 14;
-        }
-        painter.bold(x, text_y(clock), &time, theme::TEXT);
+        self.paint_tray(painter);
     }
 
     /// Paints one damaged rectangle into the back buffer.

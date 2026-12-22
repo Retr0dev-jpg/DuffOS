@@ -58,8 +58,8 @@ pub(super) enum Hit {
     TaskButton(u32),
     /// The taskbar where it is empty, and the clock.
     Taskbar,
-    /// The sign of the network in the taskbar.
-    Network,
+    /// A sign in the taskbar: its place, counted from the clock.
+    Sign(usize),
     Title(u32),
     TitleButton(u32, FrameButton),
     Edge(u32, Edges),
@@ -102,7 +102,7 @@ impl Desktop {
     pub(super) fn task_button(&self, position: usize) -> Rect {
         let launcher = self.launcher();
         let start = launcher.right() + 12;
-        let room = (self.sign_rect().x - 8 - start).max(0);
+        let room = (self.tray_rect().x - 8 - start).max(0);
         let count = self.entries.len().max(1) as i32;
         let gap = 6;
         let width = ((room - gap * (count - 1)) / count).clamp(28, TASK_BUTTON_WIDTH);
@@ -164,8 +164,8 @@ impl Desktop {
             if self.launcher().contains(x, y) {
                 return Hit::Launcher;
             }
-            if self.sign_rect().contains(x, y) {
-                return Hit::Network;
+            if let Some(sign) = self.sign_at(x, y) {
+                return Hit::Sign(sign);
             }
             for (position, entry) in self.entries.iter().enumerate() {
                 if self.task_button(position).contains(x, y) {
@@ -226,7 +226,7 @@ impl Desktop {
     pub(super) fn hit_rect(&self, hit: Hit) -> Rect {
         match hit {
             Hit::Launcher => self.launcher(),
-            Hit::Network => self.sign_rect(),
+            Hit::Sign(sign) => self.sign_rect(sign),
             Hit::TaskButton(key) => self
                 .entry_position(key)
                 .map(|position| self.task_button(position))

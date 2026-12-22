@@ -500,7 +500,7 @@ impl Net {
             changed
         };
         if changed {
-            crate::gui::desktop::network_changed();
+            crate::gui::desktop::signs_changed();
         }
     }
 }

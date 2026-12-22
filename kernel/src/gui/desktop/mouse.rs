@@ -165,12 +165,10 @@ impl Desktop {
                 }
                 _ => None,
             };
-            // The pointer has come to the sign of the network, or has
-            // left it.
-            self.sign_rest = (hit == Hit::Network).then(time::ticks);
-            if hit != Hit::Network {
-                self.drop_hint();
-            }
+            // The pointer has come to a sign, or has left one: that one
+            // says no more.
+            self.sign_rest = matches!(hit, Hit::Sign(_)).then(time::ticks);
+            self.drop_hint();
         }
 
         let shape = match (self.drag, hit) {
@@ -302,8 +300,12 @@ impl Desktop {
     fn on_press(&mut self, button: MouseButton) {
         let (x, y) = self.pointer;
         let mut hit = self.hit(x, y);
-        // The background is the background, whether a program has it or not.
-        mirror!("press {button:?} at {x} {y}: {:?}", if hit == Hit::Client(BACKDROP_ID) { Hit::Background } else { hit });
+        match hit {
+            Hit::Sign(sign) => mirror!("press {button:?} at {x} {y}: {}", self.signs[sign].name()),
+            // The background is the background, whether a program has it or not.
+            Hit::Client(BACKDROP_ID) => mirror!("press {button:?} at {x} {y}: {:?}", Hit::Background),
+            _ => mirror!("press {button:?} at {x} {y}: {hit:?}"),
+        }
         // Another button while something is carried by the left one: it
         // does nothing.
         if self.drag == Drag::Carry {
@@ -417,7 +419,7 @@ impl Desktop {
         match (hit, button) {
             (Hit::Notice, _) => self.drop_notice(),
             (Hit::Launcher, MouseButton::Left | MouseButton::Right) => self.toggle_launcher(),
-            (Hit::Network, MouseButton::Left) => self.open_network_settings(),
+            (Hit::Sign(sign), MouseButton::Left) => self.click_sign(sign),
             (Hit::TaskButton(key), MouseButton::Left | MouseButton::Right) => {
                 let Some(entry) = self.entry_position(key).map(|position| &self.entries[position]) else {
                     return;
@@ -438,7 +440,7 @@ impl Desktop {
                     (false, _) => self.frame_menu(key, x, self.taskbar().y - 6, true),
                 }
             }
-            (Hit::Taskbar | Hit::Network, MouseButton::Right) => {
+            (Hit::Taskbar | Hit::Sign(_), MouseButton::Right) => {
                 let items = vec![
                     MenuItem::new(DO_TASK_MANAGER, "Task Manager").icon(Icon::Activity),
                     MenuItem::separator(),

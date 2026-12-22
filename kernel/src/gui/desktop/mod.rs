@@ -78,6 +78,7 @@ mod windows;
 
 pub use notices::notice;
 
+use alloc::boxed::Box;
 use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
@@ -93,7 +94,7 @@ use self::menus::MenuOwner;
 use self::mouse::{Click, Drag, Shown};
 use self::notices::Notice;
 use self::paint::Pointer;
-use self::tray::{Hint, Sign};
+use self::tray::{Hint, TraySign};
 use self::windows::{Managed, TaskEntry};
 use super::canvas::Rect;
 use super::carry;
@@ -144,8 +145,8 @@ const SUBMENU_DELAY_TICKS: u64 = time::TICK_HZ / 4;
 /// The sign for a place that takes nothing of what is carried: a circle
 /// with a line across.
 const NO_ENTRY: &str = "tint ring 32 32 22 6, line 17 17 47 47 6";
-/// How long the pointer rests on the sign before the sign says how the
-/// network stands.
+/// How long the pointer rests on a sign of the taskbar before the sign says
+/// how things stand.
 const HINT_DELAY_TICKS: u64 = time::TICK_HZ * 2 / 5;
 
 /// Slot number of the desktop's task plus one; zero while it does not run.
@@ -162,8 +163,8 @@ static WINDOWS: AtomicUsize = AtomicUsize::new(0);
 static WINDOWS_OPENED: AtomicUsize = AtomicUsize::new(0);
 /// A setting has changed: the desktop has to read the settings again.
 static SETTINGS_CHANGED: AtomicBool = AtomicBool::new(false);
-/// The state of the network or its address has changed.
-static NETWORK_CHANGED: AtomicBool = AtomicBool::new(false);
+/// Something has changed that a sign in the taskbar stands for.
+static SIGNS_CHANGED: AtomicBool = AtomicBool::new(false);
 /// Number of buttons the windows have on the taskbar.
 static TASK_BUTTONS: AtomicUsize = AtomicUsize::new(0);
 /// What the rest of the system asks of the desktop.
@@ -239,10 +240,11 @@ pub fn settings_changed() {
     wake_desktop();
 }
 
-/// Tells the desktop that the network stands differently: its sign in the
-/// taskbar is drawn anew. Called by the network's task; does not wait.
-pub fn network_changed() {
-    NETWORK_CHANGED.store(true, Ordering::Release);
+/// Tells the desktop that something stands differently that has a sign in
+/// the taskbar: the sign is drawn anew. Called by the network's task; does
+/// not wait.
+pub fn signs_changed() {
+    SIGNS_CHANGED.store(true, Ordering::Release);
     wake_desktop();
 }
 
@@ -353,11 +355,12 @@ pub struct Desktop {
     carried: Option<Shown>,
     /// The sign for a place that takes nothing.
     no_entry: Icon,
-    /// The sign of the network, as it was last read.
-    network: Sign,
-    /// The tick at which the pointer came to rest on that sign.
+    /// The signs in the taskbar, from the clock to the left, as they were
+    /// last read.
+    signs: Vec<Box<dyn TraySign>>,
+    /// The tick at which the pointer came to rest on one of them.
     sign_rest: Option<u64>,
-    /// What the sign says, while it says it.
+    /// What a sign says, while it says it.
     hint: Option<Hint>,
 }
 
@@ -403,7 +406,7 @@ impl Desktop {
             // The cross that closes a window stands in if the drawing
             // cannot be kept.
             no_entry: Icon::from_description(NO_ENTRY).unwrap_or(Icon::Close),
-            network: Sign::read(),
+            signs: tray::signs(),
             sign_rest: None,
             hint: None,
         })
@@ -475,7 +478,7 @@ impl Desktop {
                 // Not the minute after the one that showed: the clock was
                 // set from the network, or goes by the computer's again.
                 let jumped = clock.minute != (self.clock.minute + 1) % 60;
-                // The sign of the network stands where the clock begins.
+                // The signs stand where the clock begins.
                 self.add_damage(self.tray_rect());
                 self.clock = clock;
                 self.add_damage(self.tray_rect());
@@ -498,14 +501,17 @@ impl Desktop {
             self.submenu_follows();
         }
 
-        // The pointer has rested on the sign of the network: the sign
-        // says how the network stands.
+        // The pointer has rested on a sign: the sign says how things
+        // stand.
         if let Some(since) = self.sign_rest
             && now.saturating_sub(since) >= HINT_DELAY_TICKS
         {
             self.sign_rest = None;
-            if self.menu.is_none() && self.drag == Drag::None && self.hover == Hit::Network {
-                self.show_hint();
+            if self.menu.is_none()
+                && self.drag == Drag::None
+                && let Hit::Sign(sign) = self.hover
+            {
+                self.show_hint(sign);
             }
         }
 
@@ -604,8 +610,8 @@ impl Desktop {
             if SETTINGS_CHANGED.swap(false, Ordering::AcqRel) {
                 self.apply_settings();
             }
-            if NETWORK_CHANGED.swap(false, Ordering::AcqRel) {
-                self.read_network();
+            if SIGNS_CHANGED.swap(false, Ordering::AcqRel) {
+                self.read_signs();
             }
             self.hear_answer();
             self.tick();
