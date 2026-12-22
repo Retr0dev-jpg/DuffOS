@@ -213,13 +213,31 @@ enum Outcome {
     Skipped,
 }
 
+/// The chains with a scenario whose name contains one of `filters` (all of
+/// them without a filter), as far as the last such scenario. The ones before
+/// it come along whatever they are called: it goes on with what they leave
+/// on the disks, and would find somebody else's disks without them.
+fn chosen(chains: Vec<Vec<Scenario>>, filters: &[String]) -> Vec<Vec<Scenario>> {
+    let asked_for = |scenario: &Scenario| {
+        filters.is_empty() || filters.iter().any(|filter| scenario.name.contains(filter.as_str()))
+    };
+    let mut chosen = Vec::new();
+    for mut chain in chains {
+        if let Some(last) = chain.iter().rposition(asked_for) {
+            chain.truncate(last + 1);
+            chosen.push(chain);
+        }
+    }
+    chosen
+}
+
 fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 /// Runs the scenarios whose name contains one of `filters` (all of them
-/// without a filter), `jobs` machines at once; with `part`, only that part
-/// of them. `for_all` is what the command line says about every machine. The
+/// without a filter), and those before them whose disks they go on with,
+/// `jobs` machines at once; with `part`, only that part of them. `for_all` is what the command line says about every machine. The
 /// serial log of each is kept as `build/logs/<name>.log`. A scenario that
 /// asks for an accelerator QEMU cannot use on this computer (the Windows
 /// hypervisor on another system, or where it is switched off), or that needs
@@ -232,17 +250,17 @@ pub fn run(paths: &Paths, filters: &[String], jobs: usize, part: Option<Part>, f
         let path = entry?.path();
         let name = path.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
         let is_script = path.extension().is_some_and(|extension| extension == "txt");
-        if is_script && (filters.is_empty() || filters.iter().any(|filter| name.contains(filter.as_str()))) {
+        if is_script {
             let options = script::options(&path)?;
             scenarios.push(Scenario { name, path, options });
         }
     }
     scenarios.sort_by(|a, b| a.name.cmp(&b.name));
-    if scenarios.is_empty() {
+    let mut chains = chosen(chains(scenarios), filters);
+    if chains.is_empty() {
         return Err(format!("no scenario in {} matches", directory.display()).into());
     }
-    let matching = scenarios.len();
-    let mut chains = chains(scenarios);
+    let matching: usize = chains.iter().map(Vec::len).sum();
     if let Some(part) = part {
         chains = chains
             .into_iter()
@@ -496,6 +514,23 @@ mod tests {
         let made = chains(vec![scenario("a-2", true), scenario("b", false)]);
         assert_eq!(names(&made), [vec!["a-2"], vec!["b"]]);
         assert!(chains(Vec::new()).is_empty());
+    }
+
+    #[test]
+    fn a_scenario_brings_those_along_whose_disks_it_goes_on_with() {
+        let run = |filters: &[&str]| {
+            let all = [("disk", false), ("disk-2", true), ("disk-3", true), ("k-old", false), ("m2", false)];
+            let scenarios = all.map(|(name, keeps_image)| scenario(name, keeps_image));
+            let filters: Vec<String> = filters.iter().map(|filter| filter.to_string()).collect();
+            let chosen = chosen(chains(scenarios.into()), &filters);
+            chosen.into_iter().flatten().map(|scenario| scenario.name).collect::<Vec<_>>()
+        };
+        assert_eq!(run(&[]), ["disk", "disk-2", "disk-3", "k-old", "m2"]);
+        assert_eq!(run(&["disk-2"]), ["disk", "disk-2"]);
+        // "k-" is in "disk-2" as well.
+        assert_eq!(run(&["k-"]), ["disk", "disk-2", "disk-3", "k-old"]);
+        assert_eq!(run(&["old", "m2"]), ["k-old", "m2"]);
+        assert!(run(&["none"]).is_empty());
     }
 
     /// The scenarios as they are: each can be read, each is in exactly one

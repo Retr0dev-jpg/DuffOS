@@ -108,8 +108,9 @@ COMMANDS:
     run                  Build everything and boot it in QEMU
     script <file>        Run a scripted, headless QEMU session (see xtask/src/script)
     test [filter...]     Run the test scenarios in tests/scenarios whose name contains
-                         one of the filters (all of them without one), several
-                         machines at once; serial logs go to build/logs
+                         one of the filters (all of them without one), and those
+                         before them whose disks they go on with, several machines
+                         at once; serial logs go to build/logs
     vmware               Build everything and write a VMware virtual machine (build/vmware/DuffOS.vmx)
                          with a SATA disk, a PS/2 keyboard and mouse, and a network
                          adapter on VMware's NAT network
