@@ -1,51 +1,71 @@
 //! The settings of the system, as the registry holds them.
 //!
-//! The kernel acts on six values of the branch `system`: the size of the
-//! screen for the next start, two things about the taskbar, two about the
-//! desktop and one about the menus. This module is where they are named, read into the one
-//! structure the kernel works with ([`Settings`]), and turned back into
-//! values when a setting changes. The kernel uses it to build its view of
-//! the branch, and the Settings program to show that view and to change
-//! it: both read the same values in the same way.
+//! The kernel acts on some values of the branch `system`. They are in
+//! groups, each in a file of its own: the screen, the taskbar, the desktop,
+//! the menus and the keyboard, and what things look like. This module is
+//! where they are named, read into the one structure the kernel works with
+//! ([`Settings`]), and turned back into values when a setting changes. The
+//! kernel uses it to build its view of the branch, and the Settings program
+//! to show that view and to change it: both read the same values in the
+//! same way.
 //!
 //! A value that is not what its key is for (a colour that does not exist, a
 //! text where yes or no belongs) stays in the registry as it is, and what
 //! holds when nothing is set is used in its place; [`read`] says which
 //! values those were.
+//!
+//! A new key is a [`Setting`] in the file of its group, with the field of
+//! [`Settings`] it is kept in; the test of the group lists the names. A new
+//! group is a file and a line in [`GROUPS`]. (The settings of the network
+//! are not among these: they are in [`crate::network`].)
 
-use alloc::format;
+mod appearance;
+mod desktop;
+mod display;
+mod keyboard;
+mod taskbar;
+
 use alloc::vec::Vec;
 use core::fmt;
 
-use duffos_kcore::display::Size;
 pub use duffos_kcore::settings::{AUTOMATIC, Backdrop, Settings};
 
 use crate::Value;
 
-/// What the size of the screen is called inside the branch `system`.
-macro_rules! screen_size_in_branch {
-    () => {
-        "display/screen size"
-    };
+// The keys, for those who read or write a single one.
+pub use appearance::*;
+pub use desktop::*;
+pub use display::*;
+pub use keyboard::*;
+pub use taskbar::*;
+
+/// One value of the branch, and how it goes into the settings and comes out
+/// of them.
+struct Setting {
+    key: &'static str,
+    /// What the key is for, in words: the log says it about a value that is
+    /// something else.
+    wanted: &'static str,
+    /// Puts what a value says into the settings. `None`, and nothing done,
+    /// if it is not what the key is for.
+    take: fn(&Value, &mut Settings) -> Option<()>,
+    /// The value that stands for what the settings have.
+    give: fn(&Settings) -> Value,
 }
 
-/// The size of the screen for the next start: `1920x1080`, or `automatic`.
-pub const SCREEN_SIZE: &str = concat!("system/", screen_size_in_branch!());
-/// The same key as the file of the branch has it, from below the branch
-/// on. The kernel looks for it there at boot, while only the firmware can
-/// read files and the registry is not there yet.
-pub const SCREEN_SIZE_IN_FILE: &str = screen_size_in_branch!();
-/// One button on the taskbar for all windows of a program: yes or no.
-pub const GROUP_WINDOWS: &str = "system/taskbar/group windows";
-/// The date beside the clock on the taskbar: yes or no.
-pub const SHOW_DATE: &str = "system/taskbar/date";
-/// The icons on the desktop: yes or no.
-pub const DESKTOP_ICONS: &str = "system/desktop/icons";
-/// The colour of the desktop, by its name.
-pub const BACKDROP: &str = "system/desktop/colour";
-/// The keys that do the same as an item of a menu, named beside it: yes or
-/// no. One value for the menus of the system and of every program.
-pub const SHORTCUT_HINTS: &str = "system/keyboard/shortcut hints";
+/// Every setting. The log names the values that cannot be used in this
+/// order, and changes are written in it.
+const GROUPS: [&[Setting]; 5] = [
+    display::SETTINGS,
+    taskbar::SETTINGS,
+    desktop::SETTINGS,
+    keyboard::SETTINGS,
+    appearance::SETTINGS,
+];
+
+fn all() -> impl Iterator<Item = &'static Setting> {
+    GROUPS.into_iter().flatten()
+}
 
 /// A value of the system's branch that is not what its key is for.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -68,38 +88,11 @@ impl fmt::Display for Unusable {
 pub fn read(mut lookup: impl FnMut(&str) -> Option<Value>) -> (Settings, Vec<Unusable>) {
     let mut settings = Settings::DEFAULT;
     let mut unusable = Vec::new();
-    let mut pass_over = |key, value, wanted| unusable.push(Unusable { key, value, wanted });
-
-    if let Some(value) = lookup(SCREEN_SIZE) {
-        let size = value.as_text().and_then(|text| {
-            if text.eq_ignore_ascii_case(AUTOMATIC) {
-                Some(None)
-            } else {
-                Size::parse(text).map(Some)
-            }
-        });
-        match size {
-            Some(size) => settings.screen = size,
-            None => pass_over(SCREEN_SIZE, value, "a size of the screen"),
-        }
-    }
-    for (key, flag) in [
-        (GROUP_WINDOWS, &mut settings.group_windows),
-        (SHOW_DATE, &mut settings.show_date),
-        (DESKTOP_ICONS, &mut settings.desktop_icons),
-        (SHORTCUT_HINTS, &mut settings.shortcut_hints),
-    ] {
-        if let Some(value) = lookup(key) {
-            match value.as_yes_no() {
-                Some(yes) => *flag = yes,
-                None => pass_over(key, value, "yes or no"),
-            }
-        }
-    }
-    if let Some(value) = lookup(BACKDROP) {
-        match value.as_text().and_then(Backdrop::parse) {
-            Some(backdrop) => settings.backdrop = backdrop,
-            None => pass_over(BACKDROP, value, "a colour of the desktop"),
+    for &Setting { key, wanted, take, .. } in all() {
+        if let Some(value) = lookup(key)
+            && take(&value, &mut settings).is_none()
+        {
+            unusable.push(Unusable { key, value, wanted });
         }
     }
     (settings, unusable)
@@ -109,46 +102,19 @@ pub fn read(mut lookup: impl FnMut(&str) -> Option<Value>) -> (Settings, Vec<Unu
 /// `after`: one for each setting that differs, and none for the others,
 /// which stay as they are in the registry (set or not).
 pub fn changes(before: &Settings, after: &Settings) -> Vec<(&'static str, Value)> {
-    let mut changes = Vec::new();
-    if before.screen != after.screen {
-        let value = match after.screen {
-            Some(size) => Value::Text(format!("{size}")),
-            None => Value::from(AUTOMATIC),
-        };
-        changes.push((SCREEN_SIZE, value));
-    }
-    for (key, before, after) in [
-        (GROUP_WINDOWS, before.group_windows, after.group_windows),
-        (SHOW_DATE, before.show_date, after.show_date),
-        (DESKTOP_ICONS, before.desktop_icons, after.desktop_icons),
-        (SHORTCUT_HINTS, before.shortcut_hints, after.shortcut_hints),
-    ] {
-        if before != after {
-            changes.push((key, Value::YesNo(after)));
-        }
-    }
-    if before.backdrop != after.backdrop {
-        changes.push((BACKDROP, Value::from(after.backdrop.name())));
-    }
-    changes
+    all()
+        .map(|setting| (setting.key, (setting.give)(before), (setting.give)(after)))
+        .filter(|(_, before, after)| before != after)
+        .map(|(key, _, after)| (key, after))
+        .collect()
 }
 
 /// Every value of the settings, as it is while nothing is stored at its
 /// key: what the Registry Editor shows for such a key.
 pub fn defaults() -> Vec<(&'static str, Value)> {
-    let default = Settings::DEFAULT;
-    let screen = match default.screen {
-        Some(size) => Value::Text(format!("{size}")),
-        None => Value::from(AUTOMATIC),
-    };
-    alloc::vec![
-        (SCREEN_SIZE, screen),
-        (GROUP_WINDOWS, Value::YesNo(default.group_windows)),
-        (SHOW_DATE, Value::YesNo(default.show_date)),
-        (DESKTOP_ICONS, Value::YesNo(default.desktop_icons)),
-        (BACKDROP, Value::from(default.backdrop.name())),
-        (SHORTCUT_HINTS, Value::YesNo(default.shortcut_hints)),
-    ]
+    all()
+        .map(|setting| (setting.key, (setting.give)(&Settings::DEFAULT)))
+        .collect()
 }
 
 #[cfg(test)]
@@ -156,7 +122,55 @@ mod tests {
     use alloc::collections::BTreeMap;
     use alloc::string::{String, ToString};
 
+    use duffos_kcore::display::Size;
+
     use super::*;
+
+    /// What the test of a group says about each of its settings, in their
+    /// order.
+    pub(super) struct Example {
+        /// The key, written out: it is in the registry of everybody who has
+        /// changed the setting, and never becomes another one.
+        pub key: &'static str,
+        /// A value other than the one that holds when nothing is set, and
+        /// what it does to the settings.
+        pub value: &'static str,
+        pub does: fn(&mut Settings),
+        /// A value that is not what the key is for.
+        pub wrong: &'static str,
+        /// What the log says about that one.
+        pub told: &'static str,
+    }
+
+    /// Tries every setting of a group alone.
+    pub(super) fn check(group: &[Setting], examples: &[Example]) {
+        let keys: Vec<&str> = group.iter().map(|setting| setting.key).collect();
+        let named: Vec<&str> = examples.iter().map(|example| example.key).collect();
+        assert_eq!(keys, named);
+
+        for &Example { key, value, does, wrong, told } in examples {
+            let only = |text: &str| {
+                let value = Value::parse(text).unwrap();
+                read(|asked| (asked == key).then(|| value.clone()))
+            };
+            let mut settings = Settings::DEFAULT;
+            does(&mut settings);
+            assert_ne!(settings, Settings::DEFAULT, "{key}");
+
+            // It is read from its key, and written back to it alone.
+            assert_eq!(only(value), (settings, Vec::new()), "{key}");
+            let written = changes(&Settings::DEFAULT, &settings);
+            assert_eq!(written, [(key, Value::parse(value).unwrap())]);
+            let before = defaults().into_iter().find(|(name, _)| *name == key);
+            assert_eq!(changes(&settings, &Settings::DEFAULT), [before.unwrap()]);
+
+            // What is wrong is passed over and named.
+            let (settings, unusable) = only(wrong);
+            assert_eq!(settings, Settings::DEFAULT, "{key}");
+            let unusable: Vec<String> = unusable.iter().map(ToString::to_string).collect();
+            assert_eq!(unusable, [told]);
+        }
+    }
 
     fn stored(values: &[(&str, Value)]) -> BTreeMap<String, Value> {
         values
@@ -168,51 +182,25 @@ mod tests {
     #[test]
     fn the_defaults_read_back_as_what_holds_when_nothing_is_set() {
         let values = stored(&defaults());
-        assert_eq!(values.len(), 6);
+        // No two settings have the same key.
+        assert_eq!(values.len(), all().count());
         let (settings, unusable) = read(|key| values.get(key).cloned());
         assert_eq!(settings, Settings::DEFAULT);
         assert!(unusable.is_empty());
     }
 
     #[test]
-    fn the_key_in_the_file_is_the_key_without_its_branch() {
-        assert_eq!(SCREEN_SIZE, format!("system/{SCREEN_SIZE_IN_FILE}"));
+    fn every_key_is_one_of_the_branch() {
+        for Setting { key, .. } in all() {
+            assert_eq!(crate::key::normalize(key).as_deref(), Ok(*key));
+            assert!(key.starts_with("system/"), "{key}");
+        }
     }
 
     #[test]
     fn nothing_stored_gives_what_holds_when_nothing_is_set() {
         let (settings, unusable) = read(|_| None);
         assert_eq!(settings, Settings::DEFAULT);
-        assert!(unusable.is_empty());
-    }
-
-    #[test]
-    fn every_setting_is_read_from_its_key() {
-        let values = stored(&[
-            (SCREEN_SIZE, Value::from("1920x1080")),
-            (GROUP_WINDOWS, Value::YesNo(false)),
-            (SHOW_DATE, Value::YesNo(false)),
-            (DESKTOP_ICONS, Value::YesNo(false)),
-            (BACKDROP, Value::from("sage")),
-            (SHORTCUT_HINTS, Value::YesNo(false)),
-        ]);
-        let (settings, unusable) = read(|key| values.get(key).cloned());
-        assert_eq!(
-            settings,
-            Settings {
-                screen: Some(Size::new(1920, 1080)),
-                group_windows: false,
-                show_date: false,
-                desktop_icons: false,
-                backdrop: Backdrop::Sage,
-                shortcut_hints: false,
-            }
-        );
-        assert!(unusable.is_empty());
-
-        let values = stored(&[(SCREEN_SIZE, Value::from("Automatic"))]);
-        let (settings, unusable) = read(|key| values.get(key).cloned());
-        assert_eq!(settings.screen, None);
         assert!(unusable.is_empty());
     }
 
@@ -297,10 +285,10 @@ mod tests {
         let after = Settings {
             screen: Some(Size::new(800, 600)),
             group_windows: false,
-            show_date: true,
             desktop_icons: false,
             backdrop: Backdrop::Lilac,
             shortcut_hints: false,
+            ..before
         };
         let mut values = BTreeMap::new();
         for (key, value) in changes(&before, &after) {
