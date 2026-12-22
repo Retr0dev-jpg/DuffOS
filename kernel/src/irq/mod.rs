@@ -148,6 +148,10 @@ fn vector(slot: usize) -> u8 {
     FIRST_VECTOR + slot as u8
 }
 
+/// Where messages go in a build for the test of what happens if none arrives:
+/// no computer that is tested has a processor with this number.
+const NOBODY: u8 = 0xFE;
+
 /// The number of the first processor for messages and I/O APICs. There is room
 /// for eight bits in both, and 255 means everybody.
 fn target() -> Option<u8> {
@@ -223,6 +227,7 @@ fn attach_message(
     });
     // The handler is there before the first message can be sent.
     let place = TABLE.lock().add(user).ok()?;
+    let target = if cfg!(feature = "lose-messages") { NOBODY } else { target };
     let message = message(target, vector(place.slot));
     let mode = if kinds.msi_x && device.enable_msi_x(message) {
         Mode::MsiX

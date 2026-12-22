@@ -50,6 +50,10 @@ force-x2apic = []
 # Test builds only: has the 82574L network adapter interrupt by the messages of
 # its table (MSI-X), which its driver leaves alone otherwise.
 force-msi-x = []
+# Test builds only: has every device that interrupts by message send its messages
+# to a processor that does not exist. That is what it looks like if the chipset
+# or the firmware keeps them from arriving.
+lose-messages = []
 # Test builds only: uses no more than 640x480 pixels of the screen, to try the
 # desktop on the smallest screen it is meant for.
 small-screen = []
