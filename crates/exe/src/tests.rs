@@ -81,7 +81,13 @@ fn file_with(entry: u64, parts: &[Part], body: &[u8]) -> Vec<u8> {
 /// for more than the file holds, and the note. `change` may spoil the
 /// program headers before the file is written.
 fn program_with(change: impl FnOnce(&mut Vec<Part>, &mut u64)) -> Vec<u8> {
-    let note = note_bytes(NOTE_NAME, NOTE_TYPE, b"abi = 1\nid = test\nname = Test Program\nversion = 1.2\n");
+    program_of(1, change)
+}
+
+/// The same, built against another version of the contract.
+fn program_of(version: u32, change: impl FnOnce(&mut Vec<Part>, &mut u64)) -> Vec<u8> {
+    let text = format!("abi = {version}\nid = test\nname = Test Program\nversion = 1.2\n");
+    let note = note_bytes(NOTE_NAME, NOTE_TYPE, text.as_bytes());
     let mut body = vec![0xCCu8; 0x300];
     body.extend_from_slice(&note);
     let at = BODY_AT as u64;
@@ -509,6 +515,36 @@ fn programs_of_every_version_the_system_keeps_are_taken() {
         ExeError::WrongContract { found: 0 }.to_string(),
         format!("it was made for version 0 of the system calls, and this system keeps those from {ABI_OLDEST} on")
     );
+}
+
+#[test]
+fn a_program_of_a_later_system_is_told_as_that_whatever_it_is_made_of() {
+    // What it needs, or where it wants to lie, a later system may well
+    // have: it is the version that says what is wrong here.
+    type Change = fn(&mut Vec<Part>);
+    type Told = fn(&ExeError) -> bool;
+    fn needs(parts: &mut Vec<Part>, kind: u32) {
+        parts.insert(0, Part { kind, ..parts[1] });
+    }
+    let changes: [(Change, Told); 6] = [
+        (|parts| needs(parts, elf::PT_TLS), |error| matches!(error, ExeError::Needs(_))),
+        (|parts| needs(parts, elf::PT_DYNAMIC), |error| matches!(error, ExeError::Needs(_))),
+        (|parts| parts[1].address = HEAP_BASE, |error| matches!(error, ExeError::OutsideUserSpace { .. })),
+        (|parts| parts[2].flags = W | X, |error| matches!(error, ExeError::WritableAndExecutable { .. })),
+        (|parts| parts[2].memory_size = 2 * MAX_IMAGE_BYTES, |error| *error == ExeError::TooLarge),
+        (|parts| parts[0].flags = R, |error| matches!(error, ExeError::BadEntry { .. })),
+    ];
+    for (index, (change, told)) in changes.into_iter().enumerate() {
+        let error_with = |version: u32| error_of(&program_of(version, |parts, _| change(parts)));
+        let later = ABI_VERSION + 1;
+        assert_eq!(error_with(later), ExeError::WrongContract { found: later }, "change {index}");
+        // One that was made for this system, or for none there ever was, is
+        // told what is the matter with it.
+        for version in [ABI_VERSION, ABI_OLDEST, 0] {
+            let error = error_with(version);
+            assert!(told(&error), "change {index}, version {version}: {error:?}");
+        }
+    }
 }
 
 #[test]

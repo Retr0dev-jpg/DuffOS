@@ -195,12 +195,40 @@ pub fn has_signature(start: &[u8]) -> bool {
 /// Reads an executable. See the top of this file for what is checked.
 pub fn parse(file: &[u8]) -> Result<Image<'_>, ExeError> {
     let header = elf::Header::read(file)?;
+    image_of(file, &header).map_err(|error| later_contract(file, &header).unwrap_or(error))
+}
+
+/// Whether the system keeps the version of the contract that a program was
+/// built against, by what the program says about itself.
+pub fn check_contract(manifest: &Manifest<'_>) -> Result<(), ExeError> {
+    match manifest.number("abi") {
+        Some(version) if (ABI_OLDEST..=ABI_VERSION).contains(&version) => Ok(()),
+        Some(found) => Err(ExeError::WrongContract { found }),
+        None => Err(ExeError::BadNote("it does not name the version of the system calls")),
+    }
+}
+
+/// What is wrong with a program this system cannot make sense of, if it was
+/// built against a later version of the contract: that, and not the first
+/// thing that looks odd from here. A later system may load parts of another
+/// kind, or at other places, than this one knows of.
+fn later_contract(file: &[u8], header: &elf::Header) -> Option<ExeError> {
+    let manifest = (0..header.program_headers)
+        .filter_map(|index| elf::ProgramHeader::read(file, header, index).ok())
+        .filter(|entry| entry.kind == elf::PT_NOTE)
+        .find_map(|entry| entry.find_note(file).ok().flatten())?;
+    let error = check_contract(&manifest).err()?;
+    matches!(error, ExeError::WrongContract { found } if found > ABI_VERSION).then_some(error)
+}
+
+/// The image an executable describes, whose file header has been read.
+fn image_of<'a>(file: &'a [u8], header: &elf::Header) -> Result<Image<'a>, ExeError> {
     let mut segments = [Segment::default(); MAX_SEGMENTS];
     let mut count = 0;
     let mut manifest = None;
     let mut relocated_only = None;
     for index in 0..header.program_headers {
-        let entry = elf::ProgramHeader::read(file, &header, index)?;
+        let entry = elf::ProgramHeader::read(file, header, index)?;
         match entry.kind {
             elf::PT_LOAD if entry.memory_size == 0 => {}
             elf::PT_LOAD => {
@@ -261,11 +289,7 @@ pub fn parse(file: &[u8]) -> Result<Image<'_>, ExeError> {
         }
     }
     let manifest = manifest.ok_or(ExeError::NoNote)?;
-    match manifest.number("abi") {
-        Some(version) if (ABI_OLDEST..=ABI_VERSION).contains(&version) => {}
-        Some(found) => return Err(ExeError::WrongContract { found }),
-        None => return Err(ExeError::BadNote("it does not name the version of the system calls")),
-    }
+    check_contract(&manifest)?;
     Ok(Image {
         entry: header.entry,
         segments,

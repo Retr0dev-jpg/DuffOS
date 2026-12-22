@@ -338,6 +338,9 @@ fn check_program(head: &Head, read: &mut impl FnMut(u64, &mut [u8]) -> bool) -> 
         NoteError::Unreadable => Refusal::Package(PackError::Unreadable),
         NoteError::NotAProgram(error) => Refusal::Program(format!("{} is not a DuffOS program ({error})", file.name)),
     })?;
+    // The system would not start it, and the version that is installed now
+    // would be gone.
+    duffos_exe::check_contract(&note).map_err(|error| Refusal::Program(format!("{error}")))?;
     let description = &head.description;
     let said = |key: &str| note.get(key).map(str::trim).unwrap_or("");
     let differs = |what: &str, program: &str, package: &str| {

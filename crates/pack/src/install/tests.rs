@@ -276,12 +276,14 @@ impl System for Fake {
 
 /// A program's file whose note says this about it.
 fn program(id: &str, name: &str, version: &str, window: bool) -> Vec<u8> {
-    let mut note = format!("abi = 1\nid = {id}\nname = {name}\nversion = {version}\n");
-    if window {
-        note.push_str("window = 300x200\n");
-    }
+    let window = if window { "window = 300x200\n" } else { "" };
+    program_with_note(&format!("abi = 1\nid = {id}\nname = {name}\nversion = {version}\n{window}"))
+}
+
+/// A program's file with this note.
+fn program_with_note(note: &str) -> Vec<u8> {
     let mut file = vec![0u8; duffos_exe::BUILT_HEADER_BYTES + 64];
-    let len = duffos_exe::build(&[0xc3], &note, &mut file).expect("a program for the test");
+    let len = duffos_exe::build(&[0xc3], note, &mut file).expect("a program for the test");
     file.truncate(len);
     file
 }
@@ -522,6 +524,18 @@ fn a_program_that_is_not_what_the_package_says_is_refused() {
         said,
         "the program in it cannot be used: it says that its id is \"other\", and the package says \"clock\""
     );
+    // A program this system would not start: made for a later one, or
+    // without a word on what it was made for. Installed over the version
+    // that is there, it would leave the user with none that runs.
+    let old = with_clock_1();
+    for (abi, why) in [
+        ("abi = 4000000000\n", "it was made for a newer DuffOS (system calls of version 4000000000; this system has "),
+        ("", "its DuffOS note is damaged ("),
+    ] {
+        let program = program_with_note(&format!("{abi}id = clock\nname = Clock\nversion = 1.0.0\nwindow = 300x200\n"));
+        let said = refused(&old, &with_program(&program, "clock"), |refusal| matches!(refusal, Refusal::Program(_)));
+        assert!(said.starts_with(&format!("the program in it cannot be used: {why}")), "{said}");
+    }
     // A program without a window.
     let said = refused(&fake, &with_program(&program("clock", "Clock", "1.0.0", false), "clock"), |refusal| {
         matches!(refusal, Refusal::Program(_))
