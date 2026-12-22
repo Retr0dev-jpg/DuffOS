@@ -714,12 +714,22 @@ impl Drop for FrameList {
 /// Maps `pages` new zero-filled pages at `virt`, where nothing is mapped: no
 /// processor has anything to forget. On failure nothing is mapped.
 ///
-/// Everything that can fail comes first: the tables that are missing, and the
-/// frames. If the pages were entered as the frames come, a failure in the
+/// Everything that can fail comes first: the frames, and the tables that are
+/// missing. If the pages were entered as the frames come, a failure in the
 /// middle would mean to take pages away again and to have every processor
 /// forget them, and that is not allowed in here: the heap grows with its lock
 /// held.
 pub fn map_kernel_pages(virt: u64, pages: usize) -> Result<(), MapError> {
+    // Whoever asks for more than there is gets nothing, and at once: to take
+    // all frames just to find that out would leave none to anybody else in
+    // the meantime.
+    if pages > phys::frame_counts().0 {
+        return Err(MapError::OutOfMemory);
+    }
+    // The frames before the tables. A table that was made stays, and it is
+    // the size of the wish that says how many are needed: a wish that cannot
+    // be granted must not leave tables behind for all of it.
+    let mut frames = FrameList::allocate(pages).ok_or(MapError::OutOfMemory)?;
     let address = |index: usize| virt + index as u64 * PAGE_SIZE;
     {
         let mut guard = TABLES.lock();
@@ -729,7 +739,6 @@ pub fn map_kernel_pages(virt: u64, pages: usize) -> Result<(), MapError> {
             tables.entry(address(index), 1)?;
         }
     }
-    let mut frames = FrameList::allocate(pages).ok_or(MapError::OutOfMemory)?;
     for start in (0..pages).step_by(BATCH) {
         let mut guard = TABLES.lock();
         let tables = active_tables(&mut guard)?;
@@ -784,7 +793,8 @@ pub(super) fn exchange_pages(first: u64, second: u64) {
 
 /// Proves that the CPU forgets the pages that are taken away. Nothing else
 /// would show it if it did not: what an old translation leads to is memory
-/// too, only somebody else's by then.
+/// too, only somebody else's by then. And that a request which cannot be
+/// granted takes nothing.
 ///
 /// Uses the addresses of the first task stacks, so it has to run before there
 /// are any.
@@ -795,6 +805,12 @@ pub fn self_test() -> Result<(), &'static str> {
         if !leads_to_new_frames(pages).map_err(|_| "there is no memory for the test")? {
             return Err("the CPU still finds memory that was taken away");
         }
+    }
+    // One page more than there is: that is refused, and nothing is gone after
+    // it, no table that was made for it either.
+    let (free, _) = phys::frame_counts();
+    if map_kernel_pages(STACKS_BASE, free + 1) != Err(MapError::OutOfMemory) || phys::frame_counts().0 != free {
+        return Err("a request for more memory than there is costs memory");
     }
     Ok(())
 }
