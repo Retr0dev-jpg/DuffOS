@@ -859,20 +859,15 @@ impl Host {
         }
         let mut handled = 0;
         while handled < EVENTS_PER_PASS {
-            let place = self.events.consumer.index() * TRB_BYTES;
-            let mut bytes = [0u8; TRB_BYTES];
-            self.events.memory.read(place, &mut bytes);
-            if !self.events.consumer.take(Trb::from_bytes(&bytes).cycle()) {
+            let EventRing { memory, consumer, .. } = &mut self.events;
+            let next = consumer.next_event(|index| {
+                let mut bytes = [0u8; TRB_BYTES];
+                memory.read(index * TRB_BYTES, &mut bytes);
+                Trb::from_bytes(&bytes)
+            });
+            let Some(trb) = next else {
                 break;
-            }
-            // The controller may have written this event while it was being
-            // copied: the cycle bit is then the new one, and the pointer in
-            // front of it still that of an old event. The rest only counts
-            // when it is read after the cycle bit has said that the event is
-            // there. Without that the end of a transfer was now and then
-            // missed, and its disk "did not respond".
-            self.events.memory.read(place, &mut bytes);
-            let trb = Trb::from_bytes(&bytes);
+            };
             handled += 1;
             match Event::decode(&trb) {
                 Event::Command { pointer, code, slot } => self.command_done = Some((pointer, code, slot)),

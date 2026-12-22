@@ -427,18 +427,26 @@ impl Consumer {
         self.dequeue
     }
 
-    /// Given the cycle bit of the TRB at [`Self::index`], says whether that
-    /// TRB is a new event, and moves on to the next one if it is.
-    pub fn take(&mut self, trb_cycle: bool) -> bool {
-        if trb_cycle != self.cycle {
-            return false;
+    /// The next event, if the controller has written one, and moves on
+    /// behind it. `read` copies the TRB at an index out of the ring.
+    ///
+    /// The controller writes the cycle bit last, but it may be writing while
+    /// the TRB is being copied: the copy then has the new bit, and in front
+    /// of it the pointer of an old event. What counts is therefore read once
+    /// more, after the bit has said that the event is there. (Without that
+    /// the end of a transfer was now and then taken for an old one, and a
+    /// USB disk "did not respond".)
+    pub fn next_event(&mut self, mut read: impl FnMut(usize) -> Trb) -> Option<Trb> {
+        let index = self.dequeue;
+        if read(index).cycle() != self.cycle {
+            return None;
         }
         self.dequeue += 1;
         if self.dequeue == self.size {
             self.dequeue = 0;
             self.cycle = !self.cycle;
         }
-        true
+        Some(read(index))
     }
 }
 
@@ -952,19 +960,41 @@ mod tests {
 
     #[test]
     fn consumer_follows_the_cycle_bit() {
+        // The memory of the ring, and what the controller writes into it.
+        let mut memory = [Trb::default(); 3];
+        let event = |number: u64, cycle| Trb {
+            parameter: number,
+            ..Trb::default().with_cycle(cycle)
+        };
         let mut ring = Consumer::new(3);
         // Nothing written yet: the memory is zero.
-        assert!(!ring.take(false));
+        assert_eq!(ring.next_event(|index| memory[index]), None);
         assert_eq!(ring.index(), 0);
-        assert!(ring.take(true));
-        assert!(ring.take(true));
-        assert_eq!(ring.index(), 2);
-        assert!(ring.take(true));
+        for index in 0..3 {
+            memory[index] = event(index as u64, true);
+            assert_eq!(ring.next_event(|index| memory[index]), Some(event(index as u64, true)));
+        }
         // Back at the start, where the old events still have the old bit.
         assert_eq!(ring.index(), 0);
-        assert!(!ring.take(true));
-        assert!(ring.take(false));
+        assert_eq!(ring.next_event(|index| memory[index]), None);
+        memory[0] = event(3, false);
+        assert_eq!(ring.next_event(|index| memory[index]), Some(event(3, false)));
         assert_eq!(ring.index(), 1);
+    }
+
+    #[test]
+    fn an_event_that_is_written_while_it_is_copied_comes_out_whole() {
+        let written = Trb {
+            parameter: 0x2000,
+            status: (completion::SUCCESS as u32) << 24,
+            control: (trb_type::TRANSFER_EVENT as u32) << TYPE_SHIFT | CYCLE,
+        };
+        // The first copy began before the controller wrote and ended after
+        // it: the pointer is still the old one, the cycle bit is new.
+        let torn = Trb { parameter: 0x1000, ..written };
+        let mut copies = [torn, written].into_iter();
+        let event = Consumer::new(1).next_event(|_| copies.next().unwrap());
+        assert_eq!(event, Some(written));
     }
 
     #[test]
