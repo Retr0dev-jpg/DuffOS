@@ -16,7 +16,9 @@ wait-serial "[ INFO ] Network link is up (1000 Mb/s, full duplex)" 20
 wait-serial "[  OK  ] Got an address from DHCP (10.77.0.50/24 from 10.77.0.1" 20
 wait-serial "shell? /> " 120
 line "curl -o /big.bin http://10.77.0.1/big.bin"
-wait-serial "shell? /> " 60
+# With four processors that are emulated this takes a minute on a busy
+# computer, with the 82574L as well; with one it takes three seconds.
+wait-serial "shell? /> " 180
 cable out
 wait-serial "[ INFO ] Network cable is out (gave up 10.77.0.50; no connection was open)" 20
 cable in
