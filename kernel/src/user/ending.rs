@@ -59,7 +59,7 @@ pub(super) fn finish(process: Arc<Process>, ended: Ended) -> ! {
         );
     }
     *process.ended.lock() = Some(ended);
-    let own = BY_TASK.lock()[task::current().index()].take();
+    let own = BY_TASK[task::current().index()].lock().take();
     drop(own);
     process.wake_watcher();
     drop(process);
@@ -71,7 +71,8 @@ pub(super) fn finish(process: Arc<Process>, ended: Ended) -> ! {
 /// Called on the way back from an interrupt into a program: ends the
 /// program if somebody wants it ended.
 pub fn at_border() {
-    let killed = BY_TASK.lock()[task::current().index()]
+    let killed = BY_TASK[task::current().index()]
+        .lock()
         .as_ref()
         .filter(|process| process.is_killed())
         .cloned();

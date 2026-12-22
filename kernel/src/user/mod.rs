@@ -77,7 +77,10 @@ const MAX_PROGRAM_BYTES: u64 = 1024 * 1024 * 1024;
 /// The programs that run or have ended and are not cleaned up after yet.
 static PROCESSES: Mutex<Vec<Arc<Process>>> = Mutex::new("programs-outside", Vec::new());
 /// For each slot of the scheduler's table: the program whose task it holds.
-static BY_TASK: SpinLock<[Option<Arc<Process>>; MAX_TASKS]> = SpinLock::new("program-of-task", [const { None }; MAX_TASKS]);
+/// Every way back into a program asks, so each has a lock of its own: a
+/// processor only asks for the task it runs, and need not wait for the others.
+static BY_TASK: [SpinLock<Option<Arc<Process>>>; MAX_TASKS] =
+    [const { SpinLock::new("program-of-task", None) }; MAX_TASKS];
 /// Programs can be started.
 static OPEN: AtomicBool = AtomicBool::new(false);
 /// The system is shutting down: no program is started any more.
@@ -158,7 +161,7 @@ pub fn carried_copy_bytes() -> usize {
 
 /// The program whose task is running, if it is one.
 pub(super) fn current() -> Option<Arc<Process>> {
-    BY_TASK.lock()[task::current().index()].clone()
+    BY_TASK[task::current().index()].lock().clone()
 }
 
 /// What the Task Manager shows of a program.

@@ -318,7 +318,7 @@ fn start_loaded(
 fn attach(process: Arc<Process>) {
     let slot = task::current().index();
     process.task.store(slot + 1, Ordering::Release);
-    let previous = BY_TASK.lock()[slot].replace(process.clone());
+    let previous = BY_TASK[slot].lock().replace(process.clone());
     // Freed, if it is the last hold, with the lock released.
     drop(previous);
     // Whoever started the program writes its lines to the log first, so
