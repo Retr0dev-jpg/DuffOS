@@ -83,6 +83,19 @@ impl DmaBuffer {
         fence(Ordering::SeqCst);
     }
 
+    /// Writes a word of 32 bits at `offset`, which is a multiple of four, in
+    /// one piece: a device that reads it at this moment finds either what was
+    /// there or `word`, and everything written before.
+    #[track_caller]
+    pub fn write_word(&mut self, offset: usize, word: u32) {
+        self.check(offset, size_of::<u32>());
+        assert!(offset.is_multiple_of(size_of::<u32>()), "a word of a DMA buffer is not where one can be");
+        // SAFETY: as in `write`; the buffer begins at a page, so the word is
+        // aligned. The access is volatile, for the compiler to leave it whole.
+        unsafe { self.pointer().add(offset).cast::<u32>().write_volatile(word.to_le()) };
+        fence(Ordering::SeqCst);
+    }
+
     /// Fills `len` bytes at `offset` with zeros.
     #[track_caller]
     pub fn clear(&mut self, offset: usize, len: usize) {

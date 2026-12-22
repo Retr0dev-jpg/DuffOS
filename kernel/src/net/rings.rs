@@ -53,6 +53,16 @@ fn descriptor(ring: &mut DmaBuffer, index: usize) -> Descriptor {
     descriptor
 }
 
+/// Writes a descriptor into its place. The first word goes in last, and in
+/// one piece: some adapters look for work in the ring by themselves, and take
+/// a descriptor as soon as a bit in that word says that it is theirs.
+fn put<D: Descriptors>(ring: &mut DmaBuffer, index: usize, descriptor: Descriptor) {
+    let [a, b, c, d, rest @ ..] = adapter::placed::<D>(descriptor, index, RING);
+    let at = descriptor_at(index);
+    ring.write(at + DESCRIPTOR_BYTES - rest.len(), &rest);
+    ring.write_word(at, u32::from_le_bytes([a, b, c, d]));
+}
+
 impl<D: Descriptors> Rings<D> {
     /// Two rings in which nothing has happened yet: every receive descriptor
     /// names its buffer, and every transmit descriptor is free.
@@ -64,8 +74,8 @@ impl<D: Descriptors> Rings<D> {
         let tx_buffers = memory(RING * BUFFER_BYTES)?;
         for index in 0..RING {
             let buffer = rx_buffers.phys() + buffer_at(index) as u64;
-            rx_ring.write(descriptor_at(index), &D::empty(buffer));
-            tx_ring.write(descriptor_at(index), &D::idle());
+            put::<D>(&mut rx_ring, index, D::empty(buffer));
+            put::<D>(&mut tx_ring, index, D::idle());
         }
         Ok(Self {
             rx_ring,
@@ -102,7 +112,7 @@ impl<D: Descriptors> Rings<D> {
                 self.rx_buffers.read(buffer_at(index), &mut frame[..received.length]);
             }
             let buffer = self.rx_buffers.phys() + buffer_at(index) as u64;
-            self.rx_ring.write(descriptor_at(index), &D::empty(buffer));
+            put::<D>(&mut self.rx_ring, index, D::empty(buffer));
             give_back(index);
             self.rx_next = (index + 1) % RING;
             if usable {
@@ -135,7 +145,7 @@ impl<D: Descriptors> Rings<D> {
             self.tx_buffers.clear(buffer_at(index) + frame.len(), length - frame.len());
         }
         let buffer = self.tx_buffers.phys() + buffer_at(index) as u64;
-        self.tx_ring.write(descriptor_at(index), &D::frame(buffer, length));
+        put::<D>(&mut self.tx_ring, index, D::frame(buffer, length));
         self.tx_next = (index + 1) % RING;
         self.counters.sent_frames += 1;
         self.counters.sent_bytes += frame.len() as u64;
@@ -147,7 +157,7 @@ impl<D: Descriptors> Rings<D> {
         Peek {
             address: self.rx_ring.phys() + (descriptor_at(self.rx_next) + D::MARK_OFFSET) as u64,
             mask: D::MARK,
-            wanted: D::MARK,
+            wanted: D::DONE,
         }
     }
 

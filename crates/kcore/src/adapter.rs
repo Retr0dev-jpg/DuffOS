@@ -106,8 +106,11 @@ pub trait Descriptors {
     /// Where in a receive descriptor the byte is that says whether the
     /// adapter has put a frame into its buffer.
     const MARK_OFFSET: usize;
-    /// The bits of that byte which are set once it has.
+    /// The bits of that byte which say it.
     const MARK: u8;
+    /// What those bits are once it has: set, unless the form says that the
+    /// descriptor is the adapter's for as long as they are.
+    const DONE: u8 = Self::MARK;
 
     /// A receive descriptor that names its buffer and holds nothing yet.
     fn empty(buffer: u64) -> Descriptor;
@@ -120,6 +123,16 @@ pub trait Descriptors {
     /// Whether the frame of a transmit descriptor is out, so that the
     /// descriptor and its buffer can be used again.
     fn is_sent(descriptor: &Descriptor) -> bool;
+    /// The same descriptor as the last one of its ring. An adapter that is
+    /// told how long its rings are needs no sign there.
+    fn last(descriptor: Descriptor) -> Descriptor {
+        descriptor
+    }
+}
+
+/// A descriptor as it is written into place `index` of a ring of `count`.
+pub fn placed<D: Descriptors>(descriptor: Descriptor, index: usize, count: usize) -> Descriptor {
+    if index + 1 == count { D::last(descriptor) } else { descriptor }
 }
 
 /// What the adapter has put into a receive buffer; `None` while there is

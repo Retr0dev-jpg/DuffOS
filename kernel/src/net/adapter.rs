@@ -141,11 +141,16 @@ pub trait Adapter: Send {
 }
 
 /// For a driver: lets the adapter at `device` answer and use the bus, and
-/// maps its registers, which are the first `bytes` bytes behind BAR 0.
+/// maps its registers: the first `bytes` bytes of the first block that it has
+/// in memory. Some have the same registers in front of it as input and output
+/// ports, which are not used.
 pub fn registers(device: &Device, bytes: usize) -> Result<MmioRegion, StartError> {
-    let Some(Bar::Memory { address, size, .. }) = device.bar(0) else {
-        return Err(StartError::NoRegisters);
-    };
+    // A device has six of them at the most.
+    let in_memory = (0..6).find_map(|index| match device.bar(index) {
+        Some(Bar::Memory { address, size, .. }) => Some((address, size)),
+        _ => None,
+    });
+    let (address, size) = in_memory.ok_or(StartError::NoRegisters)?;
     if (size as usize) < bytes {
         return Err(StartError::NoRegisters);
     }
@@ -156,8 +161,8 @@ pub fn registers(device: &Device, bytes: usize) -> Result<MmioRegion, StartError
         return Err(StartError::Command);
     }
     // SAFETY: a driver asks for the registers of a device it has found in the
-    // table of its models, and BAR 0 of every one of them is its block of
-    // registers. Nobody else touches the device.
+    // table of its models, and the first block in memory of every one of them
+    // is its registers. Nobody else touches the device.
     unsafe { MmioRegion::map(address, bytes) }.map_err(|_| StartError::Map)
 }
 
