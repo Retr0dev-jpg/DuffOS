@@ -1,14 +1,14 @@
 //! Calls 128 to 143: what came to the calls every program needs once their
-//! group was full. Random numbers.
+//! group was full. Random numbers and universal time.
 
 use alloc::sync::Arc;
 
 use duffos_abi::{Error, call, random as limits};
 
 use super::Outcome;
-use crate::random;
 use crate::user::Process;
 use crate::user::access::{check, copy_out, length, unused};
+use crate::{net, random};
 
 /// How long a program waits for random numbers, if there is not enough yet to
 /// make them from.
@@ -17,6 +17,8 @@ const RANDOM_WAIT_MS: u64 = 3_000;
 pub(super) fn call(process: &Arc<Process>, number: u64, a: [u64; 6]) -> Outcome {
     let result = match number {
         call::RANDOM => unused(&a[2..]).and_then(|()| random_numbers(process, a[0], a[1])),
+        // The clock is there or it is not; the program can do nothing about it.
+        call::CLOCK_UTC => unused(&a).and_then(|()| net::clock::utc().ok_or(Error::NotOffered)),
         _ => Err(Error::BadCall),
     };
     result.into()

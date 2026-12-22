@@ -47,7 +47,8 @@ pub enum Error {
     TooManyThreads = 17,
     /// It is there, but older than the version that was asked for.
     WrongVersion = 18,
-    /// The firmware, or the way this system was started, has no such thing.
+    /// The computer, its firmware, or the way this system was started has no
+    /// such thing.
     NotOffered = 19,
     /// The firmware did not do it; [`crate::call::ERROR_DETAIL`] says what it
     /// answered.

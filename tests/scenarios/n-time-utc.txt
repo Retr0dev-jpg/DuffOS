@@ -1,0 +1,32 @@
+# Universal time for programs. The clock of the machine says 10:54 on 1 July
+# 2026, the lab's time server says it is 09:00 in universal time. With the time
+# from the network a program is told 09:00, whatever the taskbar shows. Without
+# it there is only the clock of the computer: where a zone is set, the clock
+# less the zone (08:5x with +02:00); where none is, nobody can tell, and the
+# clock is taken for universal time (10:5x).
+option features test-mirror,start-windows
+option network lab
+option lab time 2026-07-01 09:00:00
+option qemu -rtc base=2026-07-01T10:54:00
+wait-serial " UTC; zone +02:00 by the clock of the computer)" 120
+wait-serial "shell? /> " 120
+wait-log "desktop| clock shows 1 Jul 2026 11:0" 20
+line "samples/knock.app time"
+wait-serial "shell| knock: it is 2026-07-01 09:0" 30
+wait-serial " in universal time, 178289" 5
+wait-serial "shell? /> " 20
+line "reg set system/network/time from the network = no"
+wait-serial "[ INFO ] The time from the network is switched off; the clock of the computer is used again" 20
+wait-serial "desktop| clock shows 1 Jul 2026 10:5" 20
+line "samples/knock.app time"
+wait-serial "shell| knock: it is 2026-07-01 10:5" 30
+wait-serial "shell? /> " 20
+line "reg set system/network/time zone = +02:00"
+wait-serial "shell? /> " 20
+line "samples/knock.app time"
+wait-serial "shell| knock: it is 2026-07-01 08:5" 30
+wait-serial "shell? /> " 20
+reject-serial "[ WARN ]"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+quit

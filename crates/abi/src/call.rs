@@ -346,7 +346,10 @@ pub const SOCKET_CLOSE: u64 = 119;
 /// nothing: what could be guessed is not handed out as if it could not.
 pub const RANDOM: u64 = 128;
 /// `()`: the seconds since the beginning of 1970 in universal time, whatever
-/// zone the clock of the computer is set to.
+/// zone the clock of the computer is set to. That is what a time server has
+/// said, if one has; otherwise the clock of the computer without the zone that
+/// is set, and where none is set, what this clock shows is taken for universal
+/// time. Answers [`crate::Error::NotOffered`] if the clock cannot be read.
 pub const CLOCK_UTC: u64 = 129;
 /// `(bytes buffer)`: how much the system has to do: its processors, its
 /// memory and its swap. Writes as much of the record as the buffer holds and

@@ -34,8 +34,8 @@ use super::names::v4_of;
 use super::{ClockNow, Net, micros, millis};
 use crate::drivers::rtc::{self, DateTime, RtcError};
 use crate::klog::{log_info, log_ok, log_warn};
-use crate::random;
 use crate::sync::SpinLock;
+use crate::{random, registry};
 
 /// How long one request waits for its answer, in microseconds.
 const ANSWER_US: u64 = 2_000_000;
@@ -79,6 +79,26 @@ pub fn now() -> Result<DateTime, RtcError> {
         }
     }
     rtc::now()
+}
+
+/// The time in universal time, in seconds since the start of 1970: from the
+/// network if a time server has answered, else from the clock of the computer
+/// without the zone that is set. Where none is set nobody can tell how far
+/// this clock is from universal time, and it is taken for it. `None` if the
+/// clock cannot be read.
+pub fn utc() -> Option<u64> {
+    let correction = *CORRECTION.lock();
+    let seconds = match correction {
+        Some(correction) => {
+            let passed = millis().saturating_sub(correction.at_ms) as i64;
+            (correction.utc_ms + passed).div_euclid(1000)
+        }
+        None => {
+            let (settings, _) = duffos_registry::network::read(|key| registry::read(key).ok().flatten());
+            seconds_of(rtc::now().ok()?)? - settings.zone.unwrap_or(Zone::UTC).seconds()
+        }
+    };
+    u64::try_from(seconds).ok()
 }
 
 /// What the clock of the computer shows, in seconds since the start of 1970,
