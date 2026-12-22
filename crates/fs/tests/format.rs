@@ -45,9 +45,17 @@ impl SparseDisk {
     }
 
     fn get(&self, at: u64, buffer: &mut [u8]) {
-        for (index, byte) in buffer.iter_mut().enumerate() {
-            let place = at + index as u64;
-            *byte = self.pages.get(&(place / 4096)).map_or(0, |page| page[(place % 4096) as usize]);
+        let mut done = 0;
+        while done < buffer.len() {
+            let place = at + done as u64;
+            let within = (place % 4096) as usize;
+            let length = (buffer.len() - done).min(4096 - within);
+            let part = &mut buffer[done..done + length];
+            match self.pages.get(&(place / 4096)) {
+                Some(page) => part.copy_from_slice(&page[within..within + length]),
+                None => part.fill(0),
+            }
+            done += length;
         }
     }
 
@@ -204,12 +212,9 @@ fn a_new_volume_of_any_size_is_used_by_both_implementations() {
         assert_eq!(read_all(&mut volume, "/a.txt"), b"written by the driver", "{case}");
         assert_eq!(read_all(&mut volume, "/b.txt"), b"written by fatfs", "{case}");
         assert!(read_all(&mut volume, "/A folder/some contents.bin") == contents, "{case}");
-        // Looking at every cluster of the largest takes too long here.
-        if bytes < 100 * GIB {
-            let report = volume.check().unwrap();
-            assert_eq!((report.files, report.folders, report.damage), (3, 1, None), "{case}");
-            assert_eq!((report.reclaimed_clusters, report.mirrored_sectors), (0, 0), "{case}");
-        }
+        let report = volume.check().unwrap();
+        assert_eq!((report.files, report.folders, report.damage), (3, 1, None), "{case}");
+        assert_eq!((report.reclaimed_clusters, report.mirrored_sectors), (0, 0), "{case}");
     }
 }
 
