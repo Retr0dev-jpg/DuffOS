@@ -1,25 +1,26 @@
-# Two network adapters with a driver, on the bus one after the other. Both
-# are started, and the first with a cable in it is used; the log says why the
-# other is not. First the cable is out of the one the bus names first, so that
-# the second is used, though the start has to wait for the first one a while.
-# Then both have a cable: the first is used, and is on every start after that.
-# Then neither has one: the first again, and the log says that the cable is
-# out, without waiting for it a second time. The network starts when it is in.
+# Two network adapters, each with a driver of its own, on the bus one after
+# the other. Both are started, and the first with a cable in it is used; the
+# log says why the other is not. First the cable is out of the one the bus
+# names first, so that the second is used, though the start has to wait for
+# the first one a while. Then both have a cable: the first is used, and is on
+# every start after that. Then neither has one: the first again, and the log
+# says that the cable is out, without waiting for it a second time. The
+# network starts when it is in.
 option features test-mirror,start-windows
 option network lab
-option adapter e1000e
+option adapter igb
 # QEMU gives the adapter of "option qemu" the first place on the bus.
 option qemu -netdev user,id=net1,restrict=on -device e1000,netdev=net1,id=nic1,mac=52:54:00:12:34:57,romfile=
 monitor "set_link nic1 off"
 wait-serial "[  OK  ] Found network adapter at 00:02.0 (Intel 82540EM Gigabit Ethernet [8086:100e], MAC 52:54:00:12:34:57)" 120
-wait-serial "[  OK  ] Found network adapter at 00:03.0 (Intel 82574L Gigabit Ethernet [8086:10d3], MAC 52:54:00:12:34:56)" 20
+wait-serial "[  OK  ] Found network adapter at 00:03.0 (Intel 82576 Gigabit Ethernet [8086:10c9], MAC 52:54:00:12:34:56)" 20
 wait-serial "[ INFO ] Network adapter at 00:02.0 (Intel 82540EM Gigabit Ethernet [8086:100e]) is not used: DuffOS uses one adapter, the first with a cable in it" 20
 wait-serial "[  OK  ] Started network adapter (" 20
 wait-serial "[ INFO ] Network link is up (1000 Mb/s, full duplex)" 20
 wait-serial "[  OK  ] Got an address from DHCP (10.77.0.50/24 from 10.77.0.1" 20
 wait-serial "shell? /> " 120
 line "ipconfig"
-wait-serial "shell| Adapter           Intel 82574L Gigabit Ethernet (PCI 00:03.0)" 20
+wait-serial "shell| Adapter           Intel 82576 Gigabit Ethernet (PCI 00:03.0)" 20
 wait-serial "shell? /> " 10
 # The cable of the other one is of no interest any more.
 monitor "set_link nic1 on"
@@ -32,7 +33,7 @@ wait-serial "[  OK  ] Stopped network adapter at 00:03.0" 60
 
 wait-serial "[  OK  ] Found network adapter at 00:02.0 (" 120
 wait-serial "[  OK  ] Found network adapter at 00:03.0 (" 20
-wait-serial "[ INFO ] Network adapter at 00:03.0 (Intel 82574L Gigabit Ethernet [8086:10d3]) is not used: DuffOS uses one adapter, the first with a cable in it" 20
+wait-serial "[ INFO ] Network adapter at 00:03.0 (Intel 82576 Gigabit Ethernet [8086:10c9]) is not used: DuffOS uses one adapter, the first with a cable in it" 20
 wait-serial "[  OK  ] Got an address from DHCP (10.0.2.15/24 from 10.0.2.2" 20
 wait-serial "shell? /> " 120
 monitor "set_link nic1 off"
@@ -42,7 +43,7 @@ line "reboot"
 wait-serial "[  OK  ] Stopped network adapter at 00:02.0" 60
 
 wait-serial "[  OK  ] Found network adapter at 00:03.0 (" 120
-wait-serial "[ INFO ] Network adapter at 00:03.0 (Intel 82574L Gigabit Ethernet [8086:10d3]) is not used: DuffOS uses one adapter, the first if none has a cable in it" 20
+wait-serial "[ INFO ] Network adapter at 00:03.0 (Intel 82576 Gigabit Ethernet [8086:10c9]) is not used: DuffOS uses one adapter, the first if none has a cable in it" 20
 wait-serial "[  OK  ] Started network (" 20
 wait-serial "[ INFO ] Network cable is not connected; the network starts when it is" 2
 wait-serial "shell? /> " 120

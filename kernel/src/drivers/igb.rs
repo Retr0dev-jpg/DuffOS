@@ -20,8 +20,8 @@
 //! looks at the receive ring when the timer says a frame has come (see
 //! [`crate::net`]). These adapters are on PCI Express and can interrupt by
 //! message. Once a driver can get a vector for that, it is attached when the
-//! adapter runs, that is after [`Igb::start`], and the causes that are
-//! wanted are let through there; `silence` stays what ends it.
+//! adapter runs, that is after [`Igb::run`], and the causes that are wanted
+//! are let through there; `silence` stays what ends it.
 
 use alloc::boxed::Box;
 
@@ -93,13 +93,18 @@ impl adapter::Model for Model {
     fn start(&'static self, device: &Device) -> Result<Box<dyn Adapter>, StartError> {
         let regs = adapter::registers(device, reg::END)?;
         let place = Place::Pci(device.location);
-        match Igb::start(regs.clone(), self, place) {
-            Ok(adapter) => Ok(Box::new(adapter)),
-            Err(error) => {
-                adapter::tell_registers(place, &regs, &reg::TOLD);
-                Err(error)
-            }
+        let tell = || adapter::tell_registers(place, &regs, &reg::TOLD);
+        let mut adapter = Igb::prepare(regs.clone(), self, place).inspect_err(|_| tell())?;
+        if !adapter.run() {
+            // The registers are told before the reset, which brings back what
+            // they hold without a driver. And the adapter has the addresses
+            // of the rings, so it has to stand still before their memory is
+            // given back.
+            tell();
+            adapter.stop();
+            return Err(StartError::Rings);
         }
+        Ok(Box::new(adapter))
     }
 }
 
@@ -117,9 +122,8 @@ fn wait(timeout_ms: u64, done: impl Fn() -> bool) -> bool {
 
 impl Igb {
     /// Takes over the adapter with these registers, which is `model`: resets
-    /// it, reads its address, sees to the cable, gives it its rings, and lets
-    /// it receive and send.
-    fn start(regs: MmioRegion, model: &'static Model, place: Place) -> Result<Self, StartError> {
+    /// it, reads its address, and sees to the cable. It has no rings yet.
+    fn prepare(regs: MmioRegion, model: &'static Model, place: Place) -> Result<Self, StartError> {
         let family = model.family;
         // The firmware has left the address there, too.
         let left = mac_in_registers(&regs);
@@ -141,26 +145,19 @@ impl Igb {
         let has_link = || regs.read32(reg::STATUS) & status::LINK_UP != 0;
         if !wait(LINK_SEEN_MS, has_link) && !Phy::of(&regs, family).wake() {
             log_warn!(
-                "Network adapter at {place} — the part of it that drives the cable does not answer; the cable may not be noticed"
+                "Network adapter at {place} — the part of it that drives the cable could not be woken; the cable may not be noticed"
             );
         }
 
         let rings = Rings::new()?;
-        let mut adapter = Self {
+        Ok(Self {
             regs,
             model,
             place,
             mac,
             rings,
             stopped: false,
-        };
-        if !adapter.run() {
-            // It has the addresses of the rings, so it has to stand still
-            // before their memory is given back.
-            adapter.stop();
-            return Err(StartError::Rings);
-        }
-        Ok(adapter)
+        })
     }
 
     /// Gives the adapter its rings, and lets it receive and send. `false` if
