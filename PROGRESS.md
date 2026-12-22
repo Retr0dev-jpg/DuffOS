@@ -4416,3 +4416,236 @@ That run was quicker than those of the night: the median scenario took
 0.96 times as long as in the run of 0.6.0 with one machine (1.09 to 1.20
 in the night). Whether the computer was still in ECO mode was not
 asked.
+
+# Phase 7 progress: a system for a real computer
+
+The plan is `PLAN-PHASE-7.md`: the user's list of twelve items, from the
+installer to the programs, as steps in nine areas and twelve waves (0 to
+11). This section is the working log. The work stands on a branch of its
+own in both repositories; nothing of it is on `main`, and nothing is
+tagged.
+
+## Where the work stands (phase 7)
+
+| Wave of the plan | State |
+|---|---|
+| 0. The promise about old programs, the memory of programs that end, the large files divided, the numbers of the new system calls, the runner | done on 22 December 2026; what ran is in "Final checks (phase 7, wave 0)" |
+| 1. Interrupts by MSI, floating point, real network adapters, a dark theme | begun |
+| 2 to 11 | not begun |
+
+Wave 0 shows the user nothing new, and that was its aim: the same system,
+with the same words in its log (one line more), in a source that can be
+changed at many places at once. Three things in it are new all the same:
+programs of 0.6.0 go on running, a program for a newer system is told as
+that, and a fault is gone by which a USB disk failed now and then, with
+the same one in the driver of the network.
+
+The version is still 0.6.0. It becomes 0.7.0 at the end of the phase.
+
+## What was built (phase 7, wave 0)
+
+* **The promise** (step 4.17): *a program that ran on DuffOS 0.7 runs on
+  every later one*, as the file it is. It stands at the top of
+  `crates/abi/src/lib.rs`, with what it asks of a change.
+  `crates/abi/src/contract.rs` has tables of everything the contract
+  holds: 72 calls, 45 errors, 78 other numbers, 7 limits and 15 structures
+  with each field, all with the version they came with.
+  `crates/abi/tests/contract-1.txt` says the same as a text that is never
+  edited, and a test holds the two against each other. The loader takes
+  programs from `ABI_OLDEST` to `ABI_VERSION`, both 1 today, where it took
+  exactly one version; a program for a later one is refused with the words
+  *it was made for a newer DuffOS*, and the Installer refuses its package
+  before it writes anything. The same kind of test keeps the events, keys,
+  icons and menus of `crates/gfx`.
+* **Three programs of 0.6.0** (`hello`, `faults`, `notepad`, 429 KiB
+  together) lie in `tests/frozen` as they were released, with their sums.
+  The scenario `k-old-programs` starts them on the system of today.
+* **The numbers of the next version**: 97 calls (128 to 298), 18 errors,
+  three kinds of window events and a few more, given out together. They
+  are *planned*: nobody else takes them, and the kernel answers `BadCall`
+  until one is built. `ABI_VERSION` stays 1.
+* **The memory of programs that end** (step 4.1). Pages are taken away in
+  the right order: the entry is cleared, the CPU forgets it, the memory is
+  freed. The compiler may no longer move reads and writes across `cli`,
+  `sti`, `hlt`, `wrmsr`, `out` and the loads of CR0, CR3 and CR4. A task
+  that is no program keeps the address space it finds, so the CPU forgets
+  all translations far less often. A wait counts with a sign, and does not
+  end early where the counter of a processor is a little behind. The boot
+  tests the page tables, with one line more in the log:
+  `[  OK  ] Verified page tables (addresses that are mapped anew lead to
+  their new memory)`.
+* **Large files divided**, lines moved and nothing else:
+
+  | Before | Lines | Now |
+  |---|---|---|
+  | `kernel/src/gui/desktop.rs` | 3396 | nine files in `gui/desktop/` |
+  | `kernel/src/main.rs` | 1389 | the list of the phases (103 lines), and seven files in `start/` |
+  | `kernel/src/user/syscall.rs` | 1069 | nine files in `user/syscall/`, one for each group of sixteen numbers, and `user/access.rs` |
+  | `kernel/src/user/mod.rs` | 1151 | `mod.rs`, `process.rs`, `start.rs`, `ending.rs` |
+  | `crates/abi/src/lib.rs` | 1464 | eleven files, by area |
+  | `crates/shell/src/commands.rs` | 605 | a file for each command (18 for 20 commands), and a table from which `help` is made |
+  | `crates/registry/src/system.rs` | 314 | a file for each group of settings, and a table in each |
+  | `xtask/src/script.rs`, `qemu.rs` | 1022, 551 | a file for each area of what a scenario can say, and of the machine |
+  | `settings/src/main.rs` in `DuffOS Apps` | 1589 | `main.rs` (246), `page.rs`, `frame.rs`, `switch.rs`, and a file for each page |
+
+  How one more of each is added stands in the README, under "Adding to
+  the system".
+* **Two small things that came with the desktop**: the signs of the
+  taskbar are a list of which the network is the first (`TraySign`), and a
+  notice can have a title of its own (`desktop::notify`). Both look as
+  before.
+* **The runner**: `{n}` for a number whatever it is, and `{n:<name>}` for
+  one that has to be the same again; further disks (`option target-disk`),
+  a start from one of them (`option media target`), and `host-on` to look
+  at any of them afterwards; `option add-file`; `option needs`, which skips
+  a scenario with the reason where QEMU lacks something; `option disk-bus
+  virtio`; `--smp <n>` for all machines; a scenario that is chosen by name
+  brings along the ones whose disks it goes on with. TESTING.md describes
+  all of it.
+* **Three scenarios**, 147 in all: `k-old-programs`, `i1-target-disk`,
+  `i1-target-disk-2`. Changed on purpose: `p4-faults` has a mode more (a
+  program reads memory it has given back) and therefore counts 22
+  programs; `p4-damaged` starts a program for a newer system; the disk
+  without a driver in `m3-no-sata-disk` is on virtio, because NVMe is to
+  get a driver; `m7-x2apic` says what it needs. In 20 scenarios a number
+  that only depends on how large the programs are is `{n}` now.
+* **Tests of the build machine**: 709, where 0.6.0 and the shorter runs had
+  639.
+
+## Decisions that depart from the plan (phase 7, wave 0)
+
+* **A group of system calls of which nothing is built has no empty file.**
+  `dispatch` answers it with `not_built()`; whoever builds its first call
+  makes the file and changes that one line.
+* **There is no number for the last call.** It would have been a number of
+  the contract that changes with every version, and nothing uses it.
+* **Nothing is prepared that nobody calls yet.** The desktop has no function
+  for volume keys, and a notice has no kind and no name of its program:
+  steps 3.9 and 8.12 add them together with what uses them.
+* **The runner can remember a number** (`{n:<name>}`), which was not
+  planned. `m7-disk-full` is about all the room being free *again*: with
+  `{n}` alone it would have proved nothing.
+* **The Installer refuses a program for a newer system too**, and the
+  version is told before anything else that looks odd about the file. Both
+  have to be in the older of two systems to be of use, so they could not
+  have been added later.
+* **The contract covers more than calls and structures**: errors, flags,
+  limits, the numbers of keys and icons. A program has them built in just
+  the same.
+* **The idle task's `sti` and `hlt` are one function** that is marked
+  unsafe, as everything else is that switches interrupts on.
+
+## Found on the way (phase 7, wave 0)
+
+* **A USB disk "did not respond" although it did.** The driver copied an
+  event of the controller and then looked, in its copy, at the bit that
+  says that the event is there. If the controller wrote the event during
+  the copy, the bit was new and the rest was old; the event was dropped,
+  and the transfer ran into its time limit. The fault is as old as the USB
+  driver. It never showed until a change elsewhere moved the timing: then
+  `m9-usb-disk` and `m9-usb2-disk` failed in every second run (5 of 8, and
+  9 of 18 on the merged source). Now the event is read again once the bit
+  has been seen; 16 of 16 runs passed. The rule is in `crates/kcore`, with
+  a test that hands it just such a copy.
+* **The network adapter's driver read its descriptors the same way**: a
+  frame could have been handed on with no bytes in it. This was found by
+  reading and never seen to happen. It has the same rule and a test. Every
+  driver whose device writes "done" beside other values needs it.
+* **The scenarios could not see a translation that was not forgotten.**
+  With the flush taken out, `m2-kernel-core` and `p4-twins` passed. That is
+  why the boot has a test of its own now, and `faults.app` the mode
+  `given-back`: four mistakes that were put in on purpose were each
+  noticed by one of the two.
+* **How often the CPU forgets everything** (loads of CR3, one run each,
+  before and after): 241 and 68 in `m4-reboot`, 678 and 290 in
+  `p3-task-manager`, 1745 and 722 in `p4-faults`, 901 and 473 in
+  `p4-twins`. What that is worth in time was not measured.
+* **What the compiler was allowed to do**: with the old options, `cli; *p =
+  1; sti; *p = 2` lost the first write. No run ever showed harm from it.
+  A test (`xtask/tests/barriers.rs`) reads the source of the kernel now.
+* **A call answered in the file of another group is never reached**, and
+  nothing said so: after the division a call could have been lost without
+  a warning. The test of the contract reads `dispatch` and looks for each
+  call in the file of its group.
+* **The size of the kernel jumps by up to 100 KB when code only goes from
+  one file to another**, because the compiler divides the kernel into 16
+  units by its modules. With one unit (`codegen-units = 1`) it is 86 to 118
+  KB smaller and stays where it is. Not changed: it concerns the whole
+  system, and the scenarios about too little memory have to be measured
+  again afterwards. To be decided before that is done for the release.
+* **The programs are 85.6 KB larger together**, most of it Settings
+  (394,920 bytes before, 469,400 now): what its pages share is made once
+  for each of them, and the names of functions are longer. The free space
+  on the volume went from 81.0 to 80.9 MiB and on the live system from 35.7
+  to 35.6, which is what ten scenarios had written out.
+* **QEMU on Linux locks a disk image**, so two scenarios that open one twice
+  could not start there. The runner switches the locks off, except on
+  Windows, which has none. Two machines that are started by hand in one
+  folder are therefore no longer stopped by QEMU.
+* **A number in a text that is looked for could be matched in part**: "1.0
+  MiB free" was found in "81.0 MiB free", and "81." at the very end of the
+  log was taken for all of 81.0. The review of `{n}` found both before a
+  scenario depended on it; a number is always the whole number now.
+
+## Final checks (phase 7, wave 0)
+
+All on 22 December 2026, on the merged source, under Linux (Ubuntu 24.04,
+four processors, QEMU 8.2.2 without an accelerator, Rust 1.98.1):
+
+| What | How it went |
+|---|---|
+| `cargo test` in `DuffOS` | 709 pass; 5 ignored, the examples in the documentation of the SDK, which are written to be read and not run |
+| `cargo test` in `DuffOS Apps` | 8 pass |
+| The lints as the CI runs them: Clippy seven times with `-D warnings` | pass |
+| All 147 scenarios, `cargo xtask test`, three machines at once | 24 min 42 s: 140 passed, 5 failed, 2 skipped |
+
+The five that failed are `m7-memory-51m`, `-52m`, `-53m`, `-64m` and
+`-73m`. They stand at amounts of memory that were measured with another
+build of the firmware, and failed here before the first change of this
+phase as well; they are measured again at the release, on the machine that
+makes it. The two that were skipped are `m4-whpx`, which needs Windows, and
+`m7-x2apic`, for which this QEMU is too old. With QEMU 10.1.0 the second
+one ran by itself and passed.
+
+Run along the way, on the parts: 18 scenarios with four processors each,
+all passed, although the system still uses the first one only; the
+contract with its version raised to 2 for a trial and taken back, with the
+old programs running on that system; the 294 pictures of 57 scenarios from
+before and after the division of the desktop compared, with no difference
+but times, measured values and addresses; 43 pictures of Settings, equal
+but for the clock.
+
+**The performance was not measured**, neither before nor after. It will be
+at the end of the phase, on the user's own computer; this machine has no
+accelerator, and its times say nothing.
+
+## Missing / open (phase 7, wave 0)
+
+* **Under Windows nothing of this phase has run**: not with QEMU 11.1, not
+  in the CI, and nothing in VMware.
+* **Real hardware**: the test of the page tables will say something at the
+  first start on a real computer, where a processor keeps translations
+  otherwise than an emulator does. Five-level paging was only compiled, as
+  before.
+* **When the version of the contract is raised**, the test names every
+  planned call that nobody answers. It does not do that for errors, window
+  events and the values of `WINDOW_SET`, `POWER_REQUEST` and
+  `TEST_KERNEL`: those rows of `contract.rs` have to be gone through by
+  hand, and what is not built moves on to version 3.
+* **Not held by any file that is never edited**: the lines of a program's
+  note, how the registry writes its values, the format of a package.
+* The refusal of a package for a newer system is tried by the tests of the
+  build machine only, not in the window of the Installer.
+* The programs of 0.6.0 that are kept make no use of the network.
+* `p5-desktop-places` and its `-2` failed once, before these steps, because
+  two lines of two programs came in the other order; `wait-aside` would
+  settle it. The picture `p3-settings-desktop` can show the colour of
+  before, because the Desktop looks at the registry only every 300
+  milliseconds; no scenario fails by it. Both were left.
+* The check whether a program is one of the system stands in the kernel in
+  two places word for word (`user/net.rs`, `user/tasks.rs`); step 5.8
+  makes it one.
+* `scripts/apps-commit.txt` names the programs' commit of this wave. It has
+  to be set again before a version is tagged, as always.
+* The pictures of the README are those of 0.6: nothing that is seen has
+  changed.
