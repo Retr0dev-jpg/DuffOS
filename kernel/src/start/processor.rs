@@ -7,12 +7,12 @@ use core::fmt::Write;
 use duffos_kcore::acpi::{AddressSpace, GenericAddress};
 
 use super::{Handoff, boot_halt};
-use crate::arch::{apic, cpu, cpuinfo, gdt, interrupts, ioapic, pic};
+use crate::arch::{apic, cpu, cpuinfo, gdt, interrupts, ioapic, percpu, pic};
 use crate::boot::RsdpLocation;
 use crate::drivers::{pci, rtc};
 use crate::klog::{log_fail, log_info, log_ok, log_warn};
 use crate::util::FixedString;
-use crate::{acpi, task, time};
+use crate::{acpi, sync, task, time};
 
 /// Identifies the CPU and gives it the kernel's own descriptor tables and
 /// exception handlers.
@@ -49,6 +49,17 @@ pub fn set_up_cpu() {
         log_fail!("GDT and TSS — the CPU does not report the kernel's tables as loaded");
         boot_halt("its own segment tables");
     }
+    match percpu::index() {
+        0 => log_ok!(
+            "Set up the record of processor 0 (the task register says which processor it is; room for {})",
+            percpu::MAX_CPUS
+        ),
+        other => {
+            log_fail!("Record of the processor — the first processor takes itself for number {other}");
+            boot_halt("knowing which processor it runs on");
+        }
+    }
+    sync::start_watch();
 
     interrupts::init();
     if interrupts::is_loaded() {
@@ -259,6 +270,16 @@ pub fn start_scheduler() {
             log_fail!("Task switching — {error}");
             boot_halt("working task switches");
         }
+    }
+    match sync::self_test() {
+        Ok(()) => log_ok!("Verified locks (each knows its holder; a task waits for a mutex that another one holds)"),
+        Err(error) => {
+            log_fail!("Locks — {error}");
+            boot_halt("working locks");
+        }
+    }
+    if let Some((locks, pairs)) = sync::watched() {
+        log_info!("This build watches the order in which locks are taken ({locks} known so far, {pairs} pairs of them in order)");
     }
 }
 

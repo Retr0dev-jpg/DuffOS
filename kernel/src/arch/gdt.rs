@@ -9,6 +9,19 @@
 //! kernel stack of the task that the program is, which the scheduler puts
 //! there at every task switch ([`set_kernel_stack`]).
 //!
+//! All processors share one descriptor table, but each has a TSS of its own
+//! in it: they run different programs, and two of them can be in trouble at
+//! the same time. Which TSS a processor has loaded is also how it knows its
+//! number ([`super::percpu`]). The descriptors of the TSSs begin at a place in
+//! the table where that number can be read off the selector without a
+//! subtraction, and where a task register that was never loaded, which holds
+//! 0, means processor 0.
+//!
+//! The descriptor table and the TSSs each have pages of their own, with
+//! nothing else in them. The CPU reads both while a program runs, so an
+//! address space that leaves the rest of the kernel out has to map them, and
+//! what lay beside them would be mapped with them.
+//!
 //! The order of the segments (kernel code, kernel data, user data, user
 //! code) is the one the `syscall` and `sysret` instructions expect, so that
 //! they could be used one day without moving a selector.
@@ -16,6 +29,8 @@
 use core::arch::asm;
 use core::mem::size_of;
 
+use super::percpu::{self, MAX_CPUS};
+use crate::mm::memmap::PAGE_SIZE;
 use crate::sync::HardwareCell;
 
 /// Selector of the kernel code segment.
@@ -27,8 +42,12 @@ pub const KERNEL_DATA_SELECTOR: u16 = 0x10;
 pub const USER_DATA_SELECTOR: u16 = 0x18 | 3;
 /// Selector of the code segment of the programs, as a program holds it.
 pub const USER_CODE_SELECTOR: u16 = 0x20 | 3;
-/// Selector of the task state segment.
-const TSS_SELECTOR: u16 = 0x28;
+/// Bytes of the descriptor of a task state segment, which takes two slots of
+/// the table.
+const TSS_DESCRIPTOR_BYTES: usize = 16;
+/// Selector of the task state segment of processor 0; those of the others
+/// follow it.
+const FIRST_TSS_SELECTOR: usize = MAX_CPUS * TSS_DESCRIPTOR_BYTES;
 
 /// Interrupt Stack Table slot used by the double fault handler.
 pub const IST_DOUBLE_FAULT: u8 = 1;
@@ -37,10 +56,13 @@ pub const IST_NMI: u8 = 2;
 /// Interrupt Stack Table slot used by the machine check handler.
 pub const IST_MACHINE_CHECK: u8 = 3;
 
+/// Emergency stacks of a processor, one for each of the slots above.
+pub const EMERGENCY_STACK_COUNT: usize = 3;
 /// Size of each emergency stack. The panic screen is rendered on these.
 const IST_STACK_SIZE: usize = 32 * 1024;
 
 /// 64-bit Task State Segment (Intel SDM vol. 3, figure 8-11).
+#[derive(Clone, Copy)]
 #[repr(C, packed)]
 struct TaskStateSegment {
     reserved0: u32,
@@ -62,16 +84,30 @@ pub struct DescriptorTablePointer {
     pub base: u64,
 }
 
-struct Tables {
-    /// Null, kernel code, kernel data, user data, user code, TSS (two
-    /// slots).
-    gdt: [u64; 7],
-    tss: TaskStateSegment,
-}
+/// Slots of the descriptor table: the segments at its start, and the
+/// descriptors of the TSSs.
+const GDT_SLOTS: usize = (FIRST_TSS_SELECTOR + MAX_CPUS * TSS_DESCRIPTOR_BYTES) / size_of::<u64>();
 
-static TABLES: HardwareCell<Tables> = HardwareCell::new(Tables {
-    gdt: [0; 7],
-    tss: TaskStateSegment {
+/// The descriptor table, alone in its page.
+#[repr(C, align(4096))]
+struct DescriptorTable([u64; GDT_SLOTS]);
+
+/// The TSS of one processor. The CPU wants the part it reads in one page:
+/// with 128 bytes for each, none lies across the border between two.
+#[derive(Clone, Copy)]
+#[repr(C, align(128))]
+struct TaskState(TaskStateSegment);
+
+/// The TSSs of all processors, alone in their pages.
+#[repr(C, align(4096))]
+struct TaskStates([TaskState; MAX_CPUS]);
+
+const _: () = assert!(size_of::<DescriptorTable>().is_multiple_of(PAGE_SIZE as usize));
+const _: () = assert!(size_of::<TaskStates>().is_multiple_of(PAGE_SIZE as usize));
+
+static GDT: HardwareCell<DescriptorTable> = HardwareCell::new(DescriptorTable([0; GDT_SLOTS]));
+static TSS: HardwareCell<TaskStates> = HardwareCell::new(TaskStates(
+    [TaskState(TaskStateSegment {
         reserved0: 0,
         privilege_stacks: [0; 3],
         reserved1: 0,
@@ -79,10 +115,12 @@ static TABLES: HardwareCell<Tables> = HardwareCell::new(Tables {
         reserved2: 0,
         reserved3: 0,
         io_map_base: 0,
-    },
-});
+    }); MAX_CPUS],
+));
 
-static EMERGENCY_STACKS: [HardwareCell<EmergencyStack>; 3] = [
+/// The emergency stacks of processor 0, which needs them before there is an
+/// allocator to ask.
+static EMERGENCY_STACKS: [HardwareCell<EmergencyStack>; EMERGENCY_STACK_COUNT] = [
     HardwareCell::new(EmergencyStack([0; IST_STACK_SIZE])),
     HardwareCell::new(EmergencyStack([0; IST_STACK_SIZE])),
     HardwareCell::new(EmergencyStack([0; IST_STACK_SIZE])),
@@ -97,48 +135,93 @@ const USER_DATA_DESCRIPTOR: u64 = 0x00CF_F200_0000_FFFF;
 /// 64-bit ring 3 code segment: present, executable, readable, long mode.
 const USER_CODE_DESCRIPTOR: u64 = 0x00AF_FA00_0000_FFFF;
 
-/// Builds the GDT and TSS, loads them and reloads every segment register.
+/// The number of the processor whose task register holds `selector`.
+#[inline]
+pub fn cpu_of_task_register(selector: u32) -> usize {
+    selector as usize / TSS_DESCRIPTOR_BYTES % MAX_CPUS
+}
+
+/// The selector of the TSS of a processor.
+const fn tss_selector(cpu: usize) -> usize {
+    FIRST_TSS_SELECTOR + cpu * TSS_DESCRIPTOR_BYTES
+}
+
+/// Builds the GDT and the TSS of processor 0, loads them and reloads every
+/// segment register.
 ///
 /// Must be called once, during single-threaded boot with interrupts masked.
 pub fn init() {
-    let tables = TABLES.get();
     // SAFETY: early boot is single-threaded with interrupts masked, so this
-    // is the only code touching the tables. They are `static`, so the
-    // addresses given to the CPU stay valid forever.
+    // is the only code touching the table, and no CPU uses it yet.
+    let table = unsafe { &mut (*GDT.get()).0 };
+    for (selector, descriptor) in [
+        (KERNEL_CODE_SELECTOR, KERNEL_CODE_DESCRIPTOR),
+        (KERNEL_DATA_SELECTOR, KERNEL_DATA_DESCRIPTOR),
+        (USER_DATA_SELECTOR, USER_DATA_DESCRIPTOR),
+        (USER_CODE_SELECTOR, USER_CODE_DESCRIPTOR),
+    ] {
+        table[selector as usize / size_of::<u64>()] = descriptor;
+    }
+    // Stacks grow down: what the CPU is told is the address one past the end.
+    let stacks = EMERGENCY_STACKS.each_ref().map(|stack| stack.get() as u64 + IST_STACK_SIZE as u64);
+    // SAFETY: as above; processor 0 is the one that runs this, and the stacks
+    // are its own.
     unsafe {
-        for (slot, stack) in EMERGENCY_STACKS.iter().enumerate() {
-            // Stacks grow down: the entry is the address one past the end.
-            let top = stack.get() as u64 + IST_STACK_SIZE as u64;
-            (*tables).tss.interrupt_stacks[slot] = top;
+        prepare(0, stacks);
+        load(0);
+    }
+}
+
+/// Fills in the TSS of a processor and its descriptor. `stacks` are the tops
+/// of its emergency stacks.
+///
+/// # Safety
+///
+/// The processor must not use its TSS yet, nobody else may work on the tables
+/// at the same time, and the stacks must stay where they are for good.
+unsafe fn prepare(cpu: usize, stacks: [u64; EMERGENCY_STACK_COUNT]) {
+    // SAFETY: nobody else reads or writes this TSS and the two slots of its
+    // descriptor, as the caller has made sure. Both are `static`, so the
+    // address that the CPU is told stays valid for good.
+    unsafe {
+        let tss = &raw mut (*TSS.get()).0[cpu].0;
+        for (slot, top) in stacks.into_iter().enumerate() {
+            (*tss).interrupt_stacks[slot] = top;
         }
         // No I/O permission bitmap: point past the end of the segment.
-        (*tables).tss.io_map_base = size_of::<TaskStateSegment>() as u16;
+        (*tss).io_map_base = size_of::<TaskStateSegment>() as u16;
 
-        let tss_base = &raw const (*tables).tss as u64;
-        let tss_limit = (size_of::<TaskStateSegment>() - 1) as u64;
+        let base = tss as u64;
+        let limit = (size_of::<TaskStateSegment>() - 1) as u64;
         // System descriptor type 0x9: available 64-bit TSS, present, DPL 0.
-        let tss_low = (tss_limit & 0xFFFF)
-            | (tss_base & 0xFF_FFFF) << 16
+        let low = (limit & 0xFFFF)
+            | (base & 0xFF_FFFF) << 16
             | 0x89 << 40
-            | (tss_limit >> 16 & 0xF) << 48
-            | (tss_base >> 24 & 0xFF) << 56;
-        let tss_high = tss_base >> 32;
-        (*tables).gdt = [
-            0,
-            KERNEL_CODE_DESCRIPTOR,
-            KERNEL_DATA_DESCRIPTOR,
-            USER_DATA_DESCRIPTOR,
-            USER_CODE_DESCRIPTOR,
-            tss_low,
-            tss_high,
-        ];
+            | (limit >> 16 & 0xF) << 48
+            | (base >> 24 & 0xFF) << 56;
+        let slot = tss_selector(cpu) / size_of::<u64>();
+        (*GDT.get()).0[slot] = low;
+        (*GDT.get()).0[slot + 1] = base >> 32;
+    }
+}
 
-        let pointer = DescriptorTablePointer {
-            limit: (size_of::<[u64; 7]>() - 1) as u16,
-            base: &raw const (*tables).gdt as u64,
-        };
-        // Load the table, then reload CS with a far return and the data
-        // segment registers with plain moves, and finally the task register.
+/// Makes this processor use the descriptor table and the TSS of the processor
+/// with the number `cpu`, which it is from here on.
+///
+/// # Safety
+///
+/// Interrupts must be masked, [`prepare`] must have been called for `cpu`, and
+/// no other processor may have loaded its TSS.
+unsafe fn load(cpu: usize) {
+    let pointer = DescriptorTablePointer {
+        limit: (GDT_SLOTS * size_of::<u64>() - 1) as u16,
+        base: GDT.get() as u64,
+    };
+    // SAFETY: the table has the segments that are loaded here and the TSS, as
+    // the caller has made sure, and it is `static`. Load the table, then
+    // reload CS with a far return and the data segment registers with plain
+    // moves, and finally the task register.
+    unsafe {
         asm!(
             "lgdt [{pointer}]",
             "push {code}",
@@ -155,7 +238,7 @@ pub fn init() {
             pointer = in(reg) &pointer,
             code = in(reg) KERNEL_CODE_SELECTOR as u64,
             data = in(reg) KERNEL_DATA_SELECTOR as u64,
-            tss = in(reg) TSS_SELECTOR as u64,
+            tss = in(reg) tss_selector(cpu) as u64,
             scratch = out(reg) _,
             options(preserves_flags),
         );
@@ -166,12 +249,13 @@ pub fn init() {
 /// kernel stack of the task that the program is. `top` is the address after
 /// its last byte.
 ///
-/// Called by the scheduler at every task switch, with interrupts masked.
+/// Called by the scheduler at every task switch, with interrupts masked. This
+/// is the only place that knows where the CPU looks for it.
 pub fn set_kernel_stack(top: u64) {
-    // SAFETY: there is one CPU and interrupts are masked, so nothing reads
-    // or writes the field at the same time; the CPU itself only reads it
+    // SAFETY: a processor only writes to its own TSS, and with interrupts
+    // masked it does one thing at a time. The CPU itself only reads the field
     // when an interrupt takes it out of ring 3, which cannot happen here.
-    unsafe { (*TABLES.get()).tss.privilege_stacks[0] = top };
+    unsafe { (*TSS.get()).0[percpu::index()].0.privilege_stacks[0] = top };
 }
 
 /// Reads back from the CPU what it makes of the two segments of the
@@ -202,9 +286,6 @@ pub fn user_segments_usable() -> bool {
     code && long && data
 }
 
-/// Number of emergency stacks reachable through the Interrupt Stack Table.
-pub const EMERGENCY_STACK_COUNT: usize = EMERGENCY_STACKS.len();
-
 /// Reads the descriptor table and task registers back from the CPU and
 /// checks that they hold what [`init`] loaded.
 pub fn is_loaded() -> bool {
@@ -224,15 +305,19 @@ pub fn is_loaded() -> bool {
         );
     }
     let base = pointer.base;
-    // SAFETY: only the address of the static is taken.
-    let expected = unsafe { &raw const (*TABLES.get()).gdt } as u64;
-    base == expected && code == KERNEL_CODE_SELECTOR && task == TSS_SELECTOR
+    base == GDT.get() as u64 && code == KERNEL_CODE_SELECTOR && task as usize == tss_selector(0)
 }
 
-/// Returns whether `address` lies on one of the emergency stacks.
+/// Returns whether `address` lies on one of the emergency stacks of any
+/// processor.
 pub fn is_emergency_stack(address: u64) -> bool {
-    EMERGENCY_STACKS.iter().any(|stack| {
-        let base = stack.get() as u64;
-        (base..=base + IST_STACK_SIZE as u64).contains(&address)
+    (0..MAX_CPUS).any(|cpu| {
+        // SAFETY: the stacks in a TSS are written once, before its processor
+        // uses it, and only read afterwards. Those of a processor that was
+        // never prepared are zero.
+        let stacks = unsafe { (*TSS.get()).0[cpu].0.interrupt_stacks };
+        stacks
+            .into_iter()
+            .any(|top| top != 0 && (top - IST_STACK_SIZE as u64..=top).contains(&address))
     })
 }

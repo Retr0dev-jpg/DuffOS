@@ -1,0 +1,439 @@
+//! Synchronization primitives.
+//!
+//! A [`SpinLock`] is for short work on shared data. It masks interrupts while
+//! it is held, so that neither an interrupt handler nor another task of this
+//! processor can come to the same data in the middle of it; another processor
+//! that wants the lock goes round in a circle until it is free, which is soon.
+//!
+//! Work that takes long, above all disk access, is serialized by a [`Mutex`]
+//! instead, which leaves interrupts enabled: a task that finds it taken lets
+//! the other tasks run until it is free.
+//!
+//! # Who holds it
+//!
+//! Every lock knows its holder: a spin lock the processor, a mutex the task.
+//! Whoever wants a lock that it holds already would wait for itself, and is
+//! stopped with a kernel panic that names the lock instead of hanging without
+//! a word. DuffOS runs on one processor so far, so nobody ever has to wait for
+//! a spin lock, and one that is taken can only have been taken by the same
+//! code.
+//!
+//! # The order
+//!
+//! Whoever holds one lock and wants another can only be sure to get it if
+//! everybody takes the two in the same order. This is the order; [`RULES`] has
+//! it as the builds for tests check it.
+//!
+//! * Every mutex comes before every spin lock. With a spin lock held interrupts
+//!   are masked, and nobody waits for a mutex then: the one who holds it may
+//!   need this very processor.
+//! * The programs, from many to one: the list of those with a window
+//!   (`programs`), the list of all (`programs-outside`), the ones a program
+//!   started (`program-children`), its memory (`program-memory`), the pixels of
+//!   its window (`window-surface`).
+//! * What is stored, from what it means to where it lies: the writing of the
+//!   registry (`registry-file`) before what is in it (`registry`); a file system
+//!   (`root-volume`) before the disks (`disks`), and the memory of a program
+//!   before them too.
+//! * USB: the devices (`usb-ports`) before the disks, since a stick that is
+//!   plugged in becomes one; the disks before what moves the data of a stick
+//!   (`usb-control`, then `usb-commands`, then the spin lock `usb`).
+//! * Among the spin locks: a driver, the queue it hands its input to, the
+//!   scheduler (`usb`, `input-queue`, `scheduler`). And the console on the
+//!   screen, the log, the heap, the page tables, the frames (`boot-console`,
+//!   `klog-ring`, `kernel-heap`, `page-tables`, `frame-allocator`). Memory may be
+//!   wanted with nearly any other lock held, so what comes after the heap comes
+//!   after everything.
+//!
+//! Many locks stand in no line of it: nothing else is taken while they are held,
+//! or only memory. The builds for tests (`test-mirror`) learn the place of each
+//! the first time it is taken with another one held, and whoever comes from the
+//! other side later is stopped ([`watch`]). All test scenarios but a few run
+//! with such a build, which finds the deadlocks that one processor could never
+//! show. A lock that is held while others are taken belongs in here all the
+//! same: then its place is known before anybody gets it wrong.
+//!
+//! # Waiting with interrupts masked
+//!
+//! When there are several processors, one may ask another for something with
+//! an interrupt and wait for the answer. A loop that waits with interrupts
+//! masked keeps the answer back for as long as it lasts, so it has to be
+//! short, or to end by itself.
+
+#[cfg(feature = "test-mirror")]
+mod watch;
+#[cfg(not(feature = "test-mirror"))]
+#[path = "unwatched.rs"]
+mod watch;
+mod selftest;
+
+use core::cell::UnsafeCell;
+use core::marker::PhantomData;
+use core::mem::MaybeUninit;
+use core::ops::{Deref, DerefMut};
+use core::sync::atomic::{AtomicU8, AtomicU32, Ordering};
+
+use crate::arch::cpu::{self, IrqGuard};
+use crate::arch::percpu::{self, PerCpu};
+use crate::task;
+use crate::time::Deadline;
+
+pub use selftest::self_test;
+#[cfg(feature = "test-mirror")]
+pub use watch::Held;
+use watch::Watch;
+pub use watch::{check_nothing_held, start_watch, watched};
+
+/// The order of the locks, as the head of this file explains it: in each line,
+/// the lock that is taken first stands first. The names are those the locks are
+/// made with.
+#[cfg(feature = "test-mirror")]
+const RULES: [&[&str]; 7] = [
+    &["programs", "programs-outside", "program-children", "program-memory", "window-surface"],
+    &["program-memory", "disks"],
+    &["registry-file", "registry"],
+    &["registry-file", "root-volume", "disks"],
+    &["usb-ports", "disks", "usb-control", "usb-commands", "usb"],
+    &["usb", "input-queue", "scheduler"],
+    &["boot-console", "klog-ring", "kernel-heap", "page-tables", "frame-allocator"],
+];
+
+/// How long a processor waits for a spin lock before it gives up hope. What
+/// is done under one takes a thousandth of that at most.
+const PATIENCE_MS: u64 = 10_000;
+
+/// What the field for the holder of a lock says while nobody holds it.
+/// Otherwise it has the number of the processor or of the task plus one.
+const FREE: u32 = 0;
+
+/// Number of [`SpinLock`]s that are held on this processor. The scheduler uses
+/// it to catch a task switch inside a critical section. Interrupts must be
+/// masked.
+pub fn spin_locks_held() -> usize {
+    percpu::this().spin_locks.load(Ordering::Relaxed)
+}
+
+/// Interrupt-masking mutual exclusion lock for short critical sections.
+///
+/// Code holding the lock must not block or switch tasks.
+pub struct SpinLock<T> {
+    name: &'static str,
+    /// Number of the processor that holds the lock, plus one.
+    holder: AtomicU32,
+    watch: Watch,
+    value: UnsafeCell<T>,
+}
+
+// SAFETY: access to the inner value is serialized by `holder`, and interrupts
+// are masked meanwhile, so sharing the lock between contexts is sound for
+// `Send` data.
+unsafe impl<T: Send> Sync for SpinLock<T> {}
+// SAFETY: the lock owns its value.
+unsafe impl<T: Send> Send for SpinLock<T> {}
+
+impl<T> SpinLock<T> {
+    /// Creates an unlocked lock. `name` is used in reports, and is its place in
+    /// the order of the locks.
+    pub const fn new(name: &'static str, value: T) -> Self {
+        Self {
+            name,
+            holder: AtomicU32::new(FREE),
+            watch: Watch::new(),
+            value: UnsafeCell::new(value),
+        }
+    }
+
+    /// Acquires the lock, masking interrupts until the guard is dropped.
+    ///
+    /// # Panics
+    ///
+    /// Panics if this processor holds the lock already, and if another one
+    /// does not let go of it for [`PATIENCE_MS`]. Builds for tests also panic
+    /// if the lock comes before one that is held.
+    #[track_caller]
+    pub fn lock(&self) -> SpinGuard<'_, T> {
+        let irq = IrqGuard::new();
+        let number = percpu::index();
+        let me = number as u32 + 1;
+        if self.holder.compare_exchange(FREE, me, Ordering::Acquire, Ordering::Relaxed).is_err() {
+            wait_for_spin_lock(self.name, &self.holder, me, &self.watch);
+        }
+        let cpu = percpu::of(number);
+        self.watch.spin_lock_wanted(self.name, cpu);
+        self.taken(cpu, irq)
+    }
+
+    /// Acquires the lock if it is free.
+    pub fn try_lock(&self) -> Option<SpinGuard<'_, T>> {
+        let irq = IrqGuard::new();
+        let number = percpu::index();
+        self.holder
+            .compare_exchange(FREE, number as u32 + 1, Ordering::Acquire, Ordering::Relaxed)
+            .ok()?;
+        Some(self.taken(percpu::of(number), irq))
+    }
+
+    /// Keeps the books about the lock, which `cpu` holds by now.
+    fn taken(&self, cpu: &'static PerCpu, irq: IrqGuard) -> SpinGuard<'_, T> {
+        // Only this processor writes to its record, so adding one need not be
+        // one step for the others.
+        cpu.spin_locks.store(cpu.spin_locks.load(Ordering::Relaxed) + 1, Ordering::Relaxed);
+        self.watch.spin_lock_taken(self.name, cpu);
+        SpinGuard { lock: self, cpu, _irq: irq }
+    }
+}
+
+/// Waits until the spin lock with the holder `holder` is free, and makes it
+/// that of `me`. Outside of [`SpinLock::lock`], which stands in place wherever
+/// it is used, and rarely needs this.
+#[cold]
+#[inline(never)]
+#[track_caller]
+fn wait_for_spin_lock(name: &'static str, holder: &AtomicU32, me: u32, watch: &Watch) {
+    let patience = Deadline::after_ms(PATIENCE_MS);
+    if holder.load(Ordering::Relaxed) != me {
+        // Before the wait: after it nobody would be left to say it.
+        watch.spin_lock_wanted(name, percpu::this());
+    }
+    while let Err(other) = holder.compare_exchange(FREE, me, Ordering::Acquire, Ordering::Relaxed) {
+        if other == me {
+            panic!("deadlock: lock '{name}' acquired while already held");
+        }
+        while holder.load(Ordering::Relaxed) != FREE {
+            if patience.expired() {
+                panic!(
+                    "deadlock: lock '{name}' has been held by processor {} for {} seconds",
+                    other - 1,
+                    PATIENCE_MS / 1000
+                );
+            }
+            cpu::pause();
+        }
+    }
+}
+
+/// Guard returned by [`SpinLock::lock`].
+pub struct SpinGuard<'a, T> {
+    lock: &'a SpinLock<T>,
+    /// The processor that holds the lock. It stays the same one: with
+    /// interrupts masked the task cannot be moved.
+    cpu: &'static PerCpu,
+    // Dropped after `Drop::drop` released the lock, restoring the interrupt
+    // flag last.
+    _irq: IrqGuard,
+}
+
+impl<T> Deref for SpinGuard<'_, T> {
+    type Target = T;
+
+    fn deref(&self) -> &T {
+        // SAFETY: the guard proves exclusive access.
+        unsafe { &*self.lock.value.get() }
+    }
+}
+
+impl<T> DerefMut for SpinGuard<'_, T> {
+    fn deref_mut(&mut self) -> &mut T {
+        // SAFETY: the guard proves exclusive access.
+        unsafe { &mut *self.lock.value.get() }
+    }
+}
+
+impl<T> Drop for SpinGuard<'_, T> {
+    fn drop(&mut self) {
+        self.lock.watch.spin_lock_released(self.cpu);
+        self.cpu.spin_locks.store(self.cpu.spin_locks.load(Ordering::Relaxed) - 1, Ordering::Relaxed);
+        self.lock.holder.store(FREE, Ordering::Release);
+    }
+}
+
+/// Mutual exclusion lock for long critical sections, such as disk access.
+///
+/// Interrupts stay enabled while the lock is held, so the timer keeps ticking
+/// during slow operations. In exchange the lock must never be taken by an
+/// interrupt handler, nor while a [`SpinLock`] is held.
+pub struct Mutex<T> {
+    name: &'static str,
+    /// Number of the task that holds the lock, plus one.
+    holder: AtomicU32,
+    watch: Watch,
+    value: UnsafeCell<T>,
+}
+
+// SAFETY: `holder` gives one task at a time access to the value.
+unsafe impl<T: Send> Sync for Mutex<T> {}
+// SAFETY: the lock owns its value.
+unsafe impl<T: Send> Send for Mutex<T> {}
+
+impl<T> Mutex<T> {
+    /// Creates an unlocked lock. `name` is used in reports, and is its place in
+    /// the order of the locks.
+    pub const fn new(name: &'static str, value: T) -> Self {
+        Self {
+            name,
+            holder: AtomicU32::new(FREE),
+            watch: Watch::new(),
+            value: UnsafeCell::new(value),
+        }
+    }
+
+    /// Acquires the lock, waiting for the current holder if there is one.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the calling task holds the lock already, or if the lock is
+    /// held and interrupts are masked: in both cases the holder could never
+    /// run again to release it. Builds for tests also panic if the lock comes
+    /// before one that is held, and if a spin lock is.
+    #[track_caller]
+    pub fn lock(&self) -> MutexGuard<'_, T> {
+        let me = this_task();
+        while let Err(holder) = self.holder.compare_exchange(FREE, me, Ordering::Acquire, Ordering::Relaxed) {
+            if holder == me {
+                panic!("deadlock: lock '{}' acquired by the task that already holds it", self.name);
+            }
+            // Before the wait: after it nobody would be left to say it.
+            self.watch.mutex_wanted(self.name);
+            if !cpu::interrupts_enabled() {
+                panic!("deadlock: lock '{}' is held and interrupts are masked", self.name);
+            }
+            // Let the holder get on with its work.
+            task::yield_now();
+        }
+        self.watch.mutex_wanted(self.name);
+        self.taken()
+    }
+
+    /// Acquires the lock like [`Self::lock`], but gives up if the holder
+    /// has not released it after `timeout_ms` milliseconds. For the shutdown
+    /// sequence, which must get on even if a task hangs while holding a lock.
+    pub fn lock_timeout(&self, timeout_ms: u64) -> Option<MutexGuard<'_, T>> {
+        let me = this_task();
+        let deadline = Deadline::after_ms(timeout_ms);
+        while self.holder.compare_exchange(FREE, me, Ordering::Acquire, Ordering::Relaxed).is_err() {
+            if deadline.expired() || !cpu::interrupts_enabled() {
+                return None;
+            }
+            task::yield_now();
+        }
+        Some(self.taken())
+    }
+
+    /// Keeps the books about the lock, which the calling task holds by now.
+    fn taken(&self) -> MutexGuard<'_, T> {
+        self.watch.mutex_taken(self.name);
+        MutexGuard { lock: self, _not_send: PhantomData }
+    }
+}
+
+/// The task that is running, as the holder of a mutex.
+fn this_task() -> u32 {
+    task::current().index() as u32 + 1
+}
+
+/// Guard returned by [`Mutex::lock`].
+pub struct MutexGuard<'a, T> {
+    lock: &'a Mutex<T>,
+    /// The lock is that of the task that took it, which has to release it.
+    _not_send: PhantomData<*const ()>,
+}
+
+impl<T> Deref for MutexGuard<'_, T> {
+    type Target = T;
+
+    fn deref(&self) -> &T {
+        // SAFETY: the guard proves exclusive access.
+        unsafe { &*self.lock.value.get() }
+    }
+}
+
+impl<T> DerefMut for MutexGuard<'_, T> {
+    fn deref_mut(&mut self) -> &mut T {
+        // SAFETY: the guard proves exclusive access.
+        unsafe { &mut *self.lock.value.get() }
+    }
+}
+
+impl<T> Drop for MutexGuard<'_, T> {
+    fn drop(&mut self) {
+        self.lock.watch.mutex_released();
+        self.lock.holder.store(FREE, Ordering::Release);
+    }
+}
+
+const CELL_EMPTY: u8 = 0;
+const CELL_WRITING: u8 = 1;
+const CELL_READY: u8 = 2;
+
+/// A value that is written once during boot and read-only afterwards.
+pub struct InitCell<T> {
+    state: AtomicU8,
+    value: UnsafeCell<MaybeUninit<T>>,
+}
+
+// SAFETY: the value is written exactly once, guarded by `state`, and only
+// shared references are handed out afterwards.
+unsafe impl<T: Send + Sync> Sync for InitCell<T> {}
+
+impl<T> InitCell<T> {
+    /// Creates an empty cell.
+    pub const fn new() -> Self {
+        Self {
+            state: AtomicU8::new(CELL_EMPTY),
+            value: UnsafeCell::new(MaybeUninit::uninit()),
+        }
+    }
+
+    /// Stores the value. Returns it back if the cell was already initialized.
+    pub fn set(&self, value: T) -> Result<(), T> {
+        if self
+            .state
+            .compare_exchange(CELL_EMPTY, CELL_WRITING, Ordering::AcqRel, Ordering::Acquire)
+            .is_err()
+        {
+            return Err(value);
+        }
+        // SAFETY: the state transition above gives this call exclusive access
+        // and no reader sees the value before the state becomes READY.
+        unsafe { (*self.value.get()).write(value) };
+        self.state.store(CELL_READY, Ordering::Release);
+        Ok(())
+    }
+
+    /// Returns the value if it has been set.
+    pub fn get(&self) -> Option<&T> {
+        if self.state.load(Ordering::Acquire) == CELL_READY {
+            // SAFETY: READY means the value is initialized and never changes.
+            Some(unsafe { (*self.value.get()).assume_init_ref() })
+        } else {
+            None
+        }
+    }
+}
+
+/// Storage for data structures that are handed to the CPU itself (descriptor
+/// tables, interrupt stacks).
+///
+/// The contents are written before the hardware is told about them, by one
+/// processor with interrupts masked, and afterwards mostly the hardware reads
+/// them; what is written later belongs to one processor, which does it alone.
+/// The cell only gives out a raw pointer; every dereference documents why it
+/// is sound.
+#[repr(transparent)]
+pub struct HardwareCell<T>(UnsafeCell<T>);
+
+// SAFETY: see the type documentation; all access goes through raw pointers
+// whose users uphold the single-writer rule.
+unsafe impl<T> Sync for HardwareCell<T> {}
+
+impl<T> HardwareCell<T> {
+    /// Wraps a value.
+    pub const fn new(value: T) -> Self {
+        Self(UnsafeCell::new(value))
+    }
+
+    /// Raw pointer to the contents.
+    pub const fn get(&self) -> *mut T {
+        self.0.get()
+    }
+}

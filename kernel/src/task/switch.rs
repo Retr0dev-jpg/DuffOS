@@ -2,18 +2,77 @@
 //! task begins, and how one that is a program leaves the kernel.
 
 use core::arch::global_asm;
-use core::sync::atomic::Ordering;
+use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
-use super::{RESCHEDULE, SCHEDULER, exit};
-use crate::arch::cpu::{self, IrqGuard};
+use super::{MAX_TASKS, SCHEDULER, exit};
+use crate::arch::cpu;
 use crate::arch::gdt;
+use crate::arch::percpu;
 use crate::sync;
+use crate::time::Deadline;
+
+/// How long the stack of a task may still be in use after the task was found
+/// ready to run. It takes the processor that leaves it a few instructions.
+const PATIENCE_MS: u64 = 10_000;
+
+/// What the switch itself reads and writes of a task, without the lock of the
+/// scheduler: that one is not held across a switch. So it stands apart from
+/// the rest of the task, in a table with the same slots.
+pub(super) struct Context {
+    /// The stack pointer the task was switched away with.
+    rsp: AtomicU64,
+    /// A processor is on the stack of the task. The one that switches to the
+    /// task sets it, and the switch away from it clears it as soon as it has
+    /// left the stack, when the stack pointer above is good again. Until then
+    /// nobody may run the task, whatever its state says, or free its stack.
+    on_cpu: AtomicBool,
+    /// Top of the kernel stack; zero for the boot task, which is never a
+    /// program.
+    kernel_stack: AtomicU64,
+    /// Physical address of the top-level page table of a program; zero for a
+    /// task that goes on with whichever is loaded.
+    root: AtomicU64,
+}
+
+pub(super) static CONTEXTS: [Context; MAX_TASKS] = [const { Context::new() }; MAX_TASKS];
+
+impl Context {
+    const fn new() -> Self {
+        Self {
+            rsp: AtomicU64::new(0),
+            on_cpu: AtomicBool::new(false),
+            kernel_stack: AtomicU64::new(0),
+            root: AtomicU64::new(0),
+        }
+    }
+
+    /// The slot gets a new task, which has not run yet. With the lock of the
+    /// scheduler held, and before the task is in its table.
+    pub(super) fn prepare(&self, rsp: u64, kernel_stack: u64, root: u64) {
+        self.rsp.store(rsp, Ordering::Relaxed);
+        self.kernel_stack.store(kernel_stack, Ordering::Relaxed);
+        self.root.store(root, Ordering::Relaxed);
+    }
+
+    /// The code that runs becomes the task of this slot, on the stack it has.
+    pub(super) fn adopt(&self) {
+        self.on_cpu.store(true, Ordering::Relaxed);
+    }
+
+    /// Whether a processor is on the stack of the task.
+    pub(super) fn is_on_cpu(&self) -> bool {
+        self.on_cpu.load(Ordering::Acquire)
+    }
+}
 
 // The task switch. System V calling convention: the first argument (RDI) is
 // where to store the stack pointer of the task that is leaving, the second
-// (RSI) is the stack pointer of the task that takes over. Everything a task
-// needs to continue is on its stack: the registers the callee must preserve,
-// and the return address of the call that switched away from it.
+// (RSI) is the stack pointer of the task that takes over, the third (RDX) is
+// where it says that a processor is on the stack of the task that is leaving.
+// Everything a task needs to continue is on its stack: the registers the
+// callee must preserve, and the return address of the call that switched away
+// from it. That the old stack is free is said after the last use of it: a
+// processor makes its writes seen by the others in the order they are in.
 global_asm!(
     r#"
     .text
@@ -28,6 +87,7 @@ global_asm!(
         push r15
         mov [rdi], rsp
         mov rsp, rsi
+        mov byte ptr [rdx], 0
         pop r15
         pop r14
         pop r13
@@ -40,7 +100,7 @@ global_asm!(
 
 unsafe extern "sysv64" {
     /// See the assembly above.
-    fn duffos_switch_context(save_rsp: *mut u64, load_rsp: u64);
+    fn duffos_switch_context(save_rsp: *mut u64, load_rsp: u64, on_cpu: *mut bool);
 }
 
 // The way out of the kernel for a task that is a program. System V calling
@@ -87,26 +147,17 @@ unsafe extern "sysv64" {
     fn duffos_enter_user(rip: u64, rsp: u64, argument: u64) -> !;
 }
 
-/// What a task switch needs to know.
+/// What the scheduler has decided: the slot of the task that leaves, and that
+/// of the one that takes over.
 pub(super) struct Switch {
-    /// Where to save the stack pointer of the task that leaves.
-    pub(super) save: *mut u64,
-    /// The stack pointer of the task that takes over,
-    pub(super) load: u64,
-    /// its top-level page table (zero: whichever is loaded),
-    pub(super) root: u64,
-    /// and the top of its kernel stack (zero for the boot task, which is
-    /// never a program).
-    pub(super) kernel_stack: u64,
+    pub(super) previous: usize,
+    pub(super) next: usize,
 }
 
-/// Gives the CPU to the next task that can run, if there is one. The caller
-/// has already recorded in the current task's state whether it can go on.
-pub(super) fn reschedule() {
-    let _irq = IrqGuard::new();
-    RESCHEDULE.store(false, Ordering::Relaxed);
-    let switch = SCHEDULER.lock().choose();
-    let Some(Switch { save, load, root, kernel_stack }) = switch else {
+/// Carries out what the scheduler has decided, if that is another task. The
+/// caller has masked interrupts before it asked, and has let go of the lock.
+pub(super) fn switch_to(switch: Option<Switch>) {
+    let Some(Switch { previous, next }) = switch else {
         return;
     };
     // A lock that masks interrupts is never held across a switch: the next
@@ -115,13 +166,23 @@ pub(super) fn reschedule() {
         sync::spin_locks_held() == 0,
         "task switch while a spin lock is held"
     );
-    // SAFETY: `save` points into the boxed task that is running right now,
-    // which stays allocated at least until it has been switched away from
-    // (`join` only frees tasks that have finished, and a finished task has
-    // been switched away from for good). `load` is the stack pointer that an
-    // earlier switch saved, or the frame `spawn` prepared. Interrupts are
-    // masked, so nothing can run between the lock being released and the
-    // switch.
+    let (previous, next) = (&CONTEXTS[previous], &CONTEXTS[next]);
+    // Another processor may have decided to leave the next task a moment ago,
+    // and still be on its stack. It has decided before this one, with the
+    // same lock held, so whom it waits for itself is one of an earlier
+    // decision still, and no circle can come of it.
+    if next.is_on_cpu() {
+        wait_until_left(next);
+    }
+    next.on_cpu.store(true, Ordering::Relaxed);
+    let root = next.root.load(Ordering::Relaxed);
+    // SAFETY: the stack pointer of the next task is the one that an earlier
+    // switch saved, or that of the frame that was prepared for a new one;
+    // nobody has been on that stack since, as was just made sure of, and it
+    // is freed only after the task has finished and has left it. That the
+    // stack of this task is free is said only once it has been left.
+    // Interrupts are masked, so nothing else can run here between the
+    // decision and the switch.
     //
     // The address space changes first, if the next task is a program and
     // its own is not loaded already. Every top-level table maps the kernel
@@ -136,11 +197,20 @@ pub(super) fn reschedule() {
         }
         // An interrupt that arrives while the next task is in ring 3 must
         // land on that task's kernel stack.
-        gdt::set_kernel_stack(kernel_stack);
-        duffos_switch_context(save, load);
+        gdt::set_kernel_stack(next.kernel_stack.load(Ordering::Relaxed));
+        duffos_switch_context(previous.rsp.as_ptr(), next.rsp.load(Ordering::Relaxed), previous.on_cpu.as_ptr());
     }
-    // Some other task switched back to this one; `_irq` restores the
-    // interrupt state this task had when it gave up the CPU.
+    // Some other task switched back to this one, maybe on another processor.
+}
+
+/// Waits until the processor that is on the stack of a task has left it.
+#[cold]
+fn wait_until_left(context: &Context) {
+    let patience = Deadline::after_ms(PATIENCE_MS);
+    while context.is_on_cpu() {
+        assert!(!patience.expired(), "a processor does not leave the stack of a task that is not its own any more");
+        cpu::pause();
+    }
 }
 
 /// Bits of CR3 that hold the address of the top-level page table.
@@ -152,7 +222,7 @@ pub(super) extern "sysv64" fn task_start() -> ! {
     // The switch that got here was made with interrupts masked.
     let (entry, user) = SCHEDULER
         .lock()
-        .current_task()
+        .current_task(percpu::this())
         .map_or((None, None), |task| (task.entry.take(), task.user));
     // SAFETY: the interrupt tables were set up long before the first task
     // was created, and no lock is held here.

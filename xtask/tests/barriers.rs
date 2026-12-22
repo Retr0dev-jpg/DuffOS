@@ -35,7 +35,7 @@ const BARRIERS: [(&str, &str); 14] = [
 
 /// The only functions of the kernel that may say `nomem`: all they do is to
 /// read a register. A new one belongs here only if that is true of it too.
-const READS: [(&str, &str); 11] = [
+const READS: [(&str, &str); 12] = [
     ("arch/cpu.rs", "rflags"),
     ("arch/cpu.rs", "rdtsc"),
     ("arch/cpu.rs", "cpuid"),
@@ -44,6 +44,7 @@ const READS: [(&str, &str); 11] = [
     ("arch/cpu.rs", "read_cr2"),
     ("arch/cpu.rs", "read_cr3"),
     ("arch/cpu.rs", "read_cr4"),
+    ("arch/percpu.rs", "index"),
     ("arch/port.rs", "inb"),
     ("arch/port.rs", "inw"),
     ("arch/port.rs", "inl"),

@@ -25,7 +25,7 @@ use crate::gui::{console, desktop};
 use crate::klog::{log_fail, log_info, log_ok, log_warn};
 use crate::task::{self, TaskId};
 use crate::time::{self, Deadline};
-use crate::{apps, fs, input, registry, user};
+use crate::{apps, fs, input, registry, sync, user};
 
 /// How long the desktop may take to end.
 const DESKTOP_STOP_TIMEOUT_MS: u64 = 3_000;
@@ -346,6 +346,9 @@ fn stop_interrupts() {
     // from this task, and this task does not give it up any more.
     cpu::disable_interrupts();
     log_ok!("Stopped scheduler ({} task switches since boot)", task::switch_count());
+    if let Some((locks, pairs)) = sync::watched() {
+        log_info!("All locks were taken in one order ({locks} of them, {pairs} pairs one inside the other)");
+    }
     time::stop();
     log_ok!("Stopped system timer after {} ms of uptime", time::uptime_ms());
     let lines = ioapic::mask_all();

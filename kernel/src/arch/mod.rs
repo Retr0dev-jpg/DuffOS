@@ -10,6 +10,7 @@ pub mod cpuinfo;
 pub mod gdt;
 pub mod interrupts;
 pub mod ioapic;
+pub mod percpu;
 pub mod pic;
 pub mod pit;
 pub mod port;
