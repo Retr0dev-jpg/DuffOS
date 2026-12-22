@@ -2,7 +2,7 @@
 //!
 //! The kernel starts only files that carry it. Its contents are a few
 //! lines of text, `key = value`: the version of the system calls the
-//! program was built for, and what the program says about itself. The
+//! program is built against, and what the program says about itself. The
 //! macro [`crate::program`] builds one while the program is compiled, and
 //! the linker puts it where the loader looks for it.
 

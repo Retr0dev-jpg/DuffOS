@@ -4,7 +4,10 @@
 //! address inside the part of the address space that belongs to programs
 //! ([`duffos_abi::layout`]). A note inside it says that it is a DuffOS
 //! program: a few lines of text, `key = value`, among them the version of
-//! the contract the program was built for.
+//! the contract the program was built against. The versions from
+//! [`duffos_abi::ABI_OLDEST`] to [`duffos_abi::ABI_VERSION`] are taken: what
+//! an older one says still holds, and a newer one may ask for something that
+//! is not there yet.
 //!
 //! [`parse`] reads such a file and returns what the loader needs: where
 //! execution starts, and which parts of the file go where in memory with
@@ -31,6 +34,7 @@
 use core::fmt;
 
 use duffos_abi::layout::{HEAP_BASE, PAGE_SIZE, USER_BASE};
+use duffos_abi::{ABI_OLDEST, ABI_VERSION};
 
 mod elf;
 mod manifest;
@@ -109,7 +113,8 @@ impl Image<'_> {
 }
 
 /// Why a file is not a program that can be started. The text is what the
-/// log and the user get to read after "it is not a DuffOS program: ".
+/// log and the user get to read after "it is not a DuffOS program: "; that of
+/// [`ExeError::WrongContract`] stands alone, for such a file is one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ExeError {
     /// The file does not start with the signature of an ELF file.
@@ -141,7 +146,8 @@ pub enum ExeError {
     NoNote,
     /// The note is there and cannot be read.
     BadNote(&'static str),
-    /// The program was built for another version of the contract.
+    /// The program was built against a version of the contract that this
+    /// system does not have yet, or no longer keeps.
     WrongContract { found: u32 },
 }
 
@@ -168,10 +174,13 @@ impl fmt::Display for ExeError {
             }
             ExeError::NoNote => f.write_str("it is an executable for x86_64, but it carries no DuffOS note"),
             ExeError::BadNote(what) => write!(f, "its DuffOS note is damaged ({what})"),
+            ExeError::WrongContract { found } if *found > ABI_VERSION => write!(
+                f,
+                "it was made for a newer DuffOS (system calls of version {found}; this system has {ABI_VERSION})"
+            ),
             ExeError::WrongContract { found } => write!(
                 f,
-                "it was built for version {found} of the system calls, and this system has version {}",
-                duffos_abi::ABI_VERSION
+                "it was made for version {found} of the system calls, and this system keeps those from {ABI_OLDEST} on"
             ),
         }
     }
@@ -253,7 +262,7 @@ pub fn parse(file: &[u8]) -> Result<Image<'_>, ExeError> {
     }
     let manifest = manifest.ok_or(ExeError::NoNote)?;
     match manifest.number("abi") {
-        Some(version) if version == duffos_abi::ABI_VERSION => {}
+        Some(version) if (ABI_OLDEST..=ABI_VERSION).contains(&version) => {}
         Some(found) => return Err(ExeError::WrongContract { found }),
         None => return Err(ExeError::BadNote("it does not name the version of the system calls")),
     }

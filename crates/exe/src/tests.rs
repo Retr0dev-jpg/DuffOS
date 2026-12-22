@@ -482,11 +482,33 @@ fn a_damaged_note_is_refused() {
         let note = note_bytes(NOTE_NAME, NOTE_TYPE, text.as_bytes());
         assert!(matches!(error_of(&program_with_note(&note)), ExeError::BadNote(_)), "{text:?}");
     }
-    // Another version of the contract.
-    for (text, found) in [("abi = 0\n", 0), ("abi = 2\n", 2), ("abi = 4000000000\n", 4_000_000_000)] {
-        let note = note_bytes(NOTE_NAME, NOTE_TYPE, text.as_bytes());
-        assert_eq!(error_of(&program_with_note(&note)), ExeError::WrongContract { found });
+}
+
+#[test]
+fn programs_of_every_version_the_system_keeps_are_taken() {
+    let of_version = |version: u32| {
+        let text = format!("abi = {version}\nname = Of Its Time\n");
+        program_with_note(&note_bytes(NOTE_NAME, NOTE_TYPE, text.as_bytes()))
+    };
+    for version in ABI_OLDEST..=ABI_VERSION {
+        assert_eq!(parse(&of_version(version)).unwrap().manifest.number("abi"), Some(version));
     }
+    // The first one was version 1, and whatever ran then is to run now.
+    assert_eq!(ABI_OLDEST, 1);
+
+    // One that asks for something this system cannot have yet, and one that
+    // never was.
+    for found in [ABI_VERSION + 1, 4_000_000_000, 0] {
+        assert_eq!(error_of(&of_version(found)), ExeError::WrongContract { found });
+    }
+    assert_eq!(
+        ExeError::WrongContract { found: 4711 }.to_string(),
+        format!("it was made for a newer DuffOS (system calls of version 4711; this system has {ABI_VERSION})")
+    );
+    assert_eq!(
+        ExeError::WrongContract { found: 0 }.to_string(),
+        format!("it was made for version 0 of the system calls, and this system keeps those from {ABI_OLDEST} on")
+    );
 }
 
 #[test]
@@ -551,7 +573,7 @@ fn check_image(file: &[u8], image: &Image<'_>) {
     }
     assert!(starts_in_code);
     assert!(image.pages() * PAGE_SIZE <= MAX_IMAGE_BYTES);
-    assert_eq!(image.manifest.number("abi"), Some(duffos_abi::ABI_VERSION));
+    assert!(image.manifest.number("abi").is_some_and(|version| (ABI_OLDEST..=ABI_VERSION).contains(&version)));
 }
 
 #[test]

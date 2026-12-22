@@ -4,9 +4,10 @@
 extern crate std;
 
 use alloc::vec::Vec;
+use std::format;
 use std::string::String;
 
-use duffos_abi::{DateTime, DirEntry, ENTRY_FOLDER};
+use duffos_abi::{ABI_VERSION, DateTime, DirEntry, ENTRY_FOLDER};
 
 use crate::drag::{self, Carried, Effect, Start};
 use crate::env::{Arguments, join_arguments};
@@ -25,9 +26,9 @@ fn u32_at(bytes: &[u8], at: usize) -> u32 {
 #[test]
 fn the_note_says_what_the_program_is() {
     let text = NOTE.text();
-    assert_eq!(text, "abi = 1\nid = hello\nname = Hello\nversion = 0.4.0\n");
+    // The version the program is built against comes first.
+    assert_eq!(text, format!("abi = {ABI_VERSION}\nid = hello\nname = Hello\nversion = 0.4.0\n"));
     assert_eq!(text.len(), text_len(ENTRIES));
-    assert_eq!(duffos_abi::ABI_VERSION, 1, "the text above names the version");
 }
 
 #[test]
@@ -67,10 +68,10 @@ fn notes_of_every_length_are_filled_up_to_four_bytes() {
     static NOTE_B: Note<{ padded_len(B) }> = Note::new(B);
     static NOTE_C: Note<{ padded_len(C) }> = Note::new(C);
     static NOTE_D: Note<{ padded_len(D) }> = Note::new(D);
-    assert_eq!(NOTE_A.text(), "abi = 1\nid = a\n");
-    assert_eq!(NOTE_B.text(), "abi = 1\nid = ab\n");
-    assert_eq!(NOTE_C.text(), "abi = 1\nid = abc\n");
-    assert_eq!(NOTE_D.text(), "abi = 1\nid = abcd\nopens = txt, log\n");
+    assert_eq!(NOTE_A.text(), format!("abi = {ABI_VERSION}\nid = a\n"));
+    assert_eq!(NOTE_B.text(), format!("abi = {ABI_VERSION}\nid = ab\n"));
+    assert_eq!(NOTE_C.text(), format!("abi = {ABI_VERSION}\nid = abc\n"));
+    assert_eq!(NOTE_D.text(), format!("abi = {ABI_VERSION}\nid = abcd\nopens = txt, log\n"));
     for bytes in [NOTE_A.as_bytes(), NOTE_B.as_bytes(), NOTE_C.as_bytes(), NOTE_D.as_bytes()] {
         assert_eq!(bytes.len() % 4, 0);
     }

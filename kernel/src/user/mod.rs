@@ -509,7 +509,7 @@ pub enum StartError {
     Empty,
     /// The file is larger than an executable can be.
     TooLarge,
-    /// The file is not an executable for DuffOS.
+    /// The file is not an executable for DuffOS, or not for this version.
     NotAProgram(ExeError),
     /// There is no memory for it.
     Memory(UserMapError),
@@ -540,6 +540,8 @@ impl fmt::Display for StartError {
                 "it is not a DuffOS program: the file is larger than {} MiB",
                 loader::MAX_FILE_BYTES >> 20
             ),
+            // It is a DuffOS program, and one for another DuffOS than this.
+            StartError::NotAProgram(error @ ExeError::WrongContract { .. }) => write!(f, "{error}"),
             StartError::NotAProgram(error) => write!(f, "it is not a DuffOS program: {error}"),
             StartError::Memory(error) => write!(f, "{error}"),
             StartError::Task(error) => write!(f, "{error}"),

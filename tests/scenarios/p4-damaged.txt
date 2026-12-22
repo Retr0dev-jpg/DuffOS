@@ -13,6 +13,7 @@ wait-serial "shell| faults: wrote ./cut.app (" 30
 wait-serial "shell| faults: wrote ./outside.app (" 20
 wait-serial "shell| faults: wrote ./both.app (" 20
 wait-serial "shell| faults: wrote ./nonote.app (" 20
+wait-serial "shell| faults: wrote ./newer.app (" 20
 wait-serial "shell? /tmp> " 20
 
 line "cut.app"
@@ -31,6 +32,13 @@ line "nonote.app"
 wait-serial "shell| nonote.app: it is not a DuffOS program: it is an executable for x86_64, but it carries no DuffOS note" 20
 wait-serial "shell? /tmp> " 20
 expect-serial "[ WARN ] Starting /tmp/nonote.app — it is not a DuffOS program: it is an executable for x86_64, but it carries no DuffOS note"
+# One that is not damaged at all, and was built against system calls this
+# system does not have yet: that is what the words say, and not that it is
+# no program.
+line "newer.app"
+wait-serial "shell| newer.app: it was made for a newer DuffOS (system calls of version 9; this system has " 20
+wait-serial "shell? /tmp> " 20
+expect-serial "[ WARN ] Starting /tmp/newer.app — it was made for a newer DuffOS (system calls of version 9; this system has "
 
 # A text file with the ending of a program is none either, and the sound
 # program beside all of them still is one.
