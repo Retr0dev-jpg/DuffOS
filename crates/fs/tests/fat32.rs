@@ -2052,6 +2052,13 @@ fn exercise(volume: &mut Fat32<MemoryDisk>) -> bool {
     note(volume.write("/hello.txt", b"new", WriteMode::Replace));
     note(volume.create_dir("/fuzzdir"));
     note(volume.create_dir("/dir/sub/fuzzdir with a long name"));
+    for path in ["/hello.txt", "/big.bin", "/dir/sub/deep.txt"] {
+        note(volume.runs(path).map(|_| ()));
+        note(volume.overwrite(path, 0, b"over"));
+        note(volume.overwrite(path, 1000, &[2u8; 900]));
+    }
+    note(volume.create_contiguous("/dir/one piece with a long name.raw", 20_000));
+    note(volume.create_contiguous("/too much", u32::MAX));
     note(volume.remove("/big.bin"));
     note(volume.remove("/dir/sub/deep.txt"));
     note(volume.remove("/dir/sub"));

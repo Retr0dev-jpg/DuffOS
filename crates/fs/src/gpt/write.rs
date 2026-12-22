@@ -238,9 +238,12 @@ impl Table {
     /// Writes the table to the disk, one copy after the other, and makes sure
     /// that each is on the medium before the next is begun.
     ///
-    /// After a power cut the disk has the table it had before or this one. A
-    /// new table replaces whatever was in the first sector too; the first
-    /// sector of a disk that has a table already is left alone.
+    /// After a power cut the disk has the table it had before or this one.
+    /// Only for a new table that takes the place of a damaged one, of which
+    /// nothing but the backup copy was in order, this does not hold: then
+    /// there may be none. A new table replaces whatever was in the first
+    /// sector too; the first sector of a disk that has a table already is
+    /// left alone.
     pub fn write<D: BlockDevice>(&self, device: &mut D) -> Result<(), BlockError> {
         let units = units_in(self.copy.sector_bytes);
         if device.sector_count() / units != self.disk_sectors {
@@ -759,6 +762,98 @@ mod tests {
         table.usable.0 = 10;
         table.write(&mut disk).unwrap();
         assert!(matches!(Table::read(&mut disk), Err(GptError::Corrupt(_))));
+    }
+
+    #[test]
+    fn a_table_with_any_numbers_does_no_harm() {
+        // Tables whose checksums are right and whose numbers are not: the
+        // places in the headers, the sizes, and where the partitions are.
+        let mut seed = 0x2545_F491_4F6C_DD1Du64;
+        let mut random = |below: u64| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            (seed >> 16) % below
+        };
+        let mut taken_as_they_are = 0;
+        for round in 0..6000 {
+            let sector_bytes = if round % 2 == 0 { 512 } else { 4096 };
+            let units = units_in(sector_bytes);
+            let mut disk = disk(1, sector_bytes);
+            let sectors = disk.sector_count() / units;
+            let number = |random: &mut dyn FnMut(u64) -> u64| match random(8) {
+                0 => 0,
+                1 => u64::MAX - random(3),
+                2 => u64::MAX / units - random(2),
+                3 => sectors - random(40).min(sectors),
+                4 => random(40),
+                _ => random(sectors),
+            };
+            let mut table = Table::new(&disk, DISK).unwrap();
+            for id in 1..=random(4) as u8 {
+                let first = 64 + id as u64 * 256;
+                table.add(&part(id, first, first + 8 * (1 + random(30)))).unwrap();
+            }
+            for _ in 0..random(3) {
+                let entry = random(5) as usize * 128;
+                let field = if random(2) == 0 { field::FIRST } else { field::LAST };
+                put_u64(&mut table.copy.entries, entry + field, number(&mut random));
+            }
+            table.write(&mut disk).unwrap();
+            // The headers, each signed again.
+            for place in [units, (sectors - 1) * units] {
+                let mut header = vec![0; sector_bytes as usize];
+                disk.read(place, &mut header).unwrap();
+                for _ in 0..random(3) {
+                    let field = [field::OTHER_HEADER, field::FIRST_USABLE, field::LAST_USABLE, field::ENTRIES];
+                    put_u64(&mut header, field[random(4) as usize], number(&mut random));
+                }
+                if random(4) == 0 {
+                    // Fewer entries than there were, none, or longer ones.
+                    let (count, size) = [(1, 128), (0, 128), (64, 256), (4, 136)][random(4) as usize];
+                    put_u32(&mut header, field::ENTRY_COUNT, count);
+                    put_u32(&mut header, field::ENTRY_SIZE, size);
+                    let start = u64_at(&header, field::ENTRIES).saturating_mul(sector_bytes as u64) as usize;
+                    let array = disk.as_slice().get(start..).and_then(|rest| rest.get(..(count * size) as usize));
+                    let sum = array.map_or(0, crc32);
+                    put_u32(&mut header, field::ENTRIES_CHECKSUM, sum);
+                }
+                let checksum = header_checksum(&header[..MIN_HEADER_SIZE]);
+                put_u32(&mut header, field::HEADER_CHECKSUM.start, checksum);
+                disk.write(place, &header).unwrap();
+            }
+
+            let seen = gpt::read(&mut disk);
+            let Ok(mut table) = Table::read(&mut disk) else {
+                continue;
+            };
+            taken_as_they_are += 1;
+            assert_eq!(table.partitions(), seen.unwrap().partitions);
+            // Everything that is said to be free can be used, and what is
+            // written then reads back without having touched a partition.
+            let own: Vec<_> = table.partitions().iter().map(|partition| (partition.first_lba, partition.last_lba)).collect();
+            for (index, &(first, last)) in own.iter().enumerate() {
+                let length = ((last - first + 1) * 512) as usize;
+                disk.as_mut_slice()[first as usize * 512..][..length].fill(0xA0 + index as u8);
+            }
+            for (id, (first, count)) in (100..).zip(table.free_runs()) {
+                match table.add(&part(id, first, first + count)) {
+                    Ok(_) => {}
+                    Err(error) => assert_eq!(error, TableError::Full, "{first} and {count} sectors"),
+                }
+            }
+            let expected = table.partitions().to_vec();
+            let overlapping = own.iter().enumerate().any(|(index, a)| own[..index].iter().any(|b| a.0 <= b.1 && b.0 <= a.1));
+            table.write(&mut disk).unwrap();
+            for backup in [false, true] {
+                assert_eq!(gpt::read(&mut without_copy(&disk, backup)).unwrap().partitions, expected);
+            }
+            for (index, &(first, last)) in own.iter().enumerate().filter(|_| !overlapping) {
+                let bytes = &disk.as_slice()[first as usize * 512..(last as usize + 1) * 512];
+                assert!(bytes.iter().all(|&byte| byte == 0xA0 + index as u8), "a partition was written over");
+            }
+        }
+        assert!(taken_as_they_are > 500, "{taken_as_they_are}");
     }
 
     #[test]
