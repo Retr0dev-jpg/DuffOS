@@ -154,12 +154,14 @@ line "reg set system/taskbar/group windows = no"
 wait-log "[  OK  ] Changed registry (system/taskbar/group windows = no; saved to /System/Registry/system.txt)" 10
 wait-serial "regedit| system/taskbar: 2 values; chosen system/taskbar/group windows = no (Yes or no); keyboard on Values" 10
 line "reg rm system/taskbar/group windows"
+wait-serial "shell! reg rm system/taskbar/group windows" 10
 wait-log "[  OK  ] Changed registry (system/taskbar/group windows removed; saved to /System/Registry/system.txt)" 10
-wait-serial "regedit| system/taskbar: 2 values; chosen system/taskbar/group windows = yes (Yes or no, default); keyboard on Values" 10
+wait-aside "regedit| system/taskbar: 2 values; chosen system/taskbar/group windows = yes (Yes or no, default); keyboard on Values" 10
 
-# The programs hear of a change at once, the taskbar when it is on the disk.
-# It is made anew then, which closes the Menu.
-sleep 500
+# A program that watches the registry hears of a change at once, the desktop
+# when it is on the disk. The desktop closes the Menu then, so it is opened
+# only after that: when the command is over.
+wait-serial "shell? /> " 10
 key ctrl-esc
 key up
 key ret
