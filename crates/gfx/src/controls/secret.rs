@@ -195,7 +195,9 @@ impl Secret {
 
     fn paste(&mut self) -> Edited {
         match edit::clipboard_text() {
-            Some(text) => self.type_in(&text),
+            // The clipboard keeps what it holds; the copy that was made for
+            // the field is wiped.
+            Some(text) => self.type_in(&Zeroizing::new(text)),
             None => Edited::No,
         }
     }

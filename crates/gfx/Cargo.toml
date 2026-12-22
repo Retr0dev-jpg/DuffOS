@@ -23,6 +23,6 @@ duffos-abi = { path = "../abi" }
 # The text a text field holds.
 duffos-text = { path = "../text" }
 # Wipes a password from memory in a way the compiler does not leave out
-# because nobody reads it any more. Pinned like whatever keeps secrets; no
-# default features, as the one there is is not needed.
-zeroize = { version = "=1.9.2", default-features = false }
+# because nobody reads it any more. Pinned like whatever keeps secrets.
+# "alloc" is for the text that comes from the clipboard.
+zeroize = { version = "=1.9.2", default-features = false, features = ["alloc"] }
