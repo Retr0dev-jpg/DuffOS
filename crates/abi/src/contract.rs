@@ -1,0 +1,249 @@
+//! What the contract holds, and since which of its versions.
+//!
+//! The other modules of this crate say what a call does and what a number
+//! means. Here the same things stand in tables: every call, every error,
+//! every number, every limit and every structure, each with the version of
+//! the contract ([`crate::ABI_VERSION`]) it came with. The values are taken
+//! from where they are defined, so a table cannot say anything else than the
+//! kernel and the SDK are built from.
+//!
+//! The tables are there for the test `tests/frozen.rs`, which keeps the
+//! promise that is made at the top of this crate. For each version there is a
+//! text file beside that test, `tests/contract-<version>.txt`: everything a
+//! program that was built against this version may count on. The test holds
+//! the tables against every one of those files. A file is written once, when
+//! its version is released, and never edited afterwards: where the test says
+//! that a file and a table differ, it is the table that is wrong.
+//!
+//! # Adding something
+//!
+//! A new call, number, limit or structure gets its place in the table here in
+//! the same change that adds it, under the number of the next version,
+//! [`crate::ABI_VERSION`] + 1 (`2 => [THREAD_START],` in a row of its own);
+//! the test names what was forgotten. It is no part of the promise, and may
+//! still change, until that version is released. Then
+//! [`crate::ABI_VERSION`] is raised, and the test writes the file of the new
+//! version, to be looked through and put beside the older ones.
+
+use core::mem::{offset_of, size_of};
+
+use crate::{
+    DateTime, DirEntry, Endpoint, Error, ExitInfo, MemoryInfo, NeighbourRecord, NetInfo, PingReply, SocketRecord,
+    StartInfo, SystemInfo, TaskList, TaskRecord, VolumeInfo, WindowInfo, call, clipboard, drag, ended, layout, log, net,
+    note, power, task, test, window,
+};
+
+/// A system call.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Call {
+    /// What a program puts into `rax`.
+    pub number: u64,
+    /// Its name in [`crate::call`], where its arguments are described.
+    pub name: &'static str,
+    /// The first version of the contract that has it.
+    pub since: u32,
+}
+
+/// Why a call can fail.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Failure {
+    /// The number the kernel answers with its sign turned.
+    pub code: u32,
+    /// Its name in [`crate::Error`].
+    pub name: &'static str,
+    /// The first version of the contract that has it.
+    pub since: u32,
+}
+
+/// Any other number with a meaning: a flag, a kind, an address; or, in
+/// [`LIMITS`], how much of something there is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Number {
+    pub value: u64,
+    /// Its name in this crate, with the modules it is in.
+    pub name: &'static str,
+    /// The first version of the contract that has it.
+    pub since: u32,
+}
+
+/// A structure that crosses the border between a program and the kernel.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Record {
+    pub name: &'static str,
+    /// How long it is.
+    pub bytes: usize,
+    /// Its fields, in the order they lie in.
+    pub fields: &'static [Field],
+    /// The first version of the contract that has it.
+    pub since: u32,
+}
+
+/// A field of a [`Record`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Field {
+    pub name: &'static str,
+    /// The type it has in Rust.
+    pub kind: &'static str,
+    /// Where it begins in the structure.
+    pub offset: usize,
+    /// How long it is.
+    pub bytes: usize,
+}
+
+/// Makes the table of the calls from their names, by versions.
+macro_rules! calls {
+    ($($since:literal => [$($name:ident),* $(,)?]),* $(,)?) => {
+        &[$($(Call { number: call::$name, name: stringify!($name), since: $since }),*),*]
+    };
+}
+
+/// Makes the table of the errors from their names, by versions.
+macro_rules! failures {
+    ($($since:literal => [$($name:ident),* $(,)?]),* $(,)?) => {
+        &[$($(Failure { code: Error::$name as u32, name: stringify!($name), since: $since }),*),*]
+    };
+}
+
+/// Makes a table of numbers from their names, by versions.
+macro_rules! numbers {
+    ($($since:literal => [$($name:path),* $(,)?]),* $(,)?) => {
+        &[$($(Number { value: $name as u64, name: stringify!($name), since: $since }),*),*]
+    };
+}
+
+/// Makes the table of the structures. Every field is named with its type,
+/// and what is named has to be what is there: a field that is missing, or
+/// that has another type, does not compile.
+macro_rules! records {
+    ($($since:literal => $record:ident { $($field:ident: $kind:ty),* $(,)? }),* $(,)?) => {
+        &[$({
+            const _: fn(&$record) = |record| {
+                let $record { $($field),* } = record;
+                $(let _: &$kind = $field;)*
+            };
+            Record {
+                name: stringify!($record),
+                bytes: size_of::<$record>(),
+                fields: &[$(Field {
+                    name: stringify!($field),
+                    kind: stringify!($kind),
+                    offset: offset_of!($record, $field),
+                    bytes: size_of::<$kind>(),
+                }),*],
+                since: $since,
+            }
+        }),*]
+    };
+}
+
+/// Every system call, in the order of the numbers within each version.
+pub const CALLS: &[Call] = calls! {
+    1 => [
+        EXIT, WRITE, UPTIME, CLOCK, SLEEP, YIELD, MEMORY_MAP, MEMORY_UNMAP, MEMORY_INFO,
+        FS_LIST, FS_METADATA, FS_INFO, FS_READ, FS_WRITE, FS_CREATE_DIR, FS_REMOVE, FS_RENAME, ERROR_DETAIL, FOLDER,
+        SET_FOLDER, FS_GENERATION,
+        SPAWN, WAIT, OUTPUT_READ, KILL,
+        REGISTRY_READ, REGISTRY_WRITE, REGISTRY_REMOVE, REGISTRY_LIST, REGISTRY_WATCH,
+        WINDOW_INFO, WINDOW_SET_TITLE, WINDOW_SET, WINDOW_EVENT, WINDOW_DRAW, WINDOW_MENU, WINDOW_INTERRUPT,
+        WINDOW_DRAW_PART,
+        CLIPBOARD_KIND, CLIPBOARD_READ, CLIPBOARD_WRITE,
+        DRAG_BEGIN, DRAG_KIND, DRAG_READ,
+        SYSTEM_INFO, LOG_READ, POWER_REQUEST, POWER_STATE, SCREEN_SIZES, SCREEN_CHOICE, TASK_LIST, PROGRAM_END,
+        WINDOW_RAISE, PROGRAM_ICON, LOG_WRITE, WINDOW_ASKED,
+        TEST_LINE, TEST_KERNEL,
+        NET_INFO, NET_CONTROL, NET_RESOLVE, NET_PING, NET_NEIGHBOURS, NET_SOCKETS,
+        SOCKET_OPEN, SOCKET_BIND, SOCKET_CONNECT, SOCKET_LISTEN, SOCKET_ACCEPT, SOCKET_SEND, SOCKET_RECEIVE,
+        SOCKET_CLOSE,
+    ],
+};
+
+/// Every error a call can answer.
+pub const FAILURES: &[Failure] = failures! {
+    1 => [
+        BadCall, BadAddress, BadText, BadArgument, NoMemory, NotAllowed, Interrupted, TimedOut, Ended, NoSuchProgram,
+        NotAProgram, TooManyPrograms, NoWindow, TooManyWindows,
+        NotFound, NotAFolder, IsAFolder, AlreadyExists, FolderNotEmpty, InvalidName, NameTooLong, RootFolder, IntoItself,
+        NoSpace, FileTooLarge, Corrupt, Unsupported, NotMounted, DiskOutOfRange, DiskDeviceError, DiskTimeout,
+        DiskRemoved,
+        BadKey, BadValue, BranchFull,
+        NoNetwork, NameNotKnown, NoNameServer, Refused, ConnectionClosed, PortInUse, TooManySockets, NoSuchSocket,
+        NotConnected,
+        Unknown,
+    ],
+};
+
+/// Every number that keeps its value for good. Where the stack of a program
+/// ends and where the memory lies that it asks for are not among them: the
+/// kernel chooses those places, and may choose others.
+pub const NUMBERS: &[Number] = numbers! {
+    1 => [
+        crate::SYSCALL_VECTOR,
+        layout::PAGE_SIZE, layout::USER_BASE, layout::USER_END, layout::IMAGE_BASE,
+        note::TYPE,
+        crate::START_SYSTEM, crate::START_TEST, crate::START_CRASH_TEST,
+        crate::WRITE_REPLACE, crate::WRITE_APPEND, crate::ENTRY_FOLDER,
+        crate::SPAWN_CAPTURE, crate::SPAWN_DETACHED, crate::FOREVER,
+        ended::EXITED, ended::FAULTED, ended::KILLED, crate::EXIT_PANIC,
+        window::UNSAVED, window::CURSOR, window::CLOSE, window::SIZE, window::DROP,
+        window::CLOSE_REQUEST, window::CLOSE_PROMPTING, window::CLOSE_DECLINED,
+        clipboard::EMPTY, clipboard::TEXT, clipboard::FILES_COPIED, clipboard::FILES_CUT,
+        drag::NONE, drag::TEXT, drag::FILES, drag::NOTHING, drag::MOVE, drag::COPY, drag::USE,
+        task::RUNNING, task::ENDED, task::IDLE, task::ENDING, task::UNSAVED,
+        log::INFO, log::OK, log::WARN,
+        power::RESTART, power::POWER_OFF,
+        net::RENEW, net::RELEASE, net::TCP, net::UDP, net::PING, net::PING_BYTES,
+        net::state::IDLE, net::state::LISTENING, net::state::CONNECTING, net::state::CONNECTED, net::state::CLOSING,
+        net::state::BOUND,
+        net::LINK_UP, net::FULL_DUPLEX, net::HAS_ADDRESS, net::HAS_GATEWAY, net::HAS_DHCP_SERVER, net::AUTOMATIC,
+        net::RELEASED,
+        net::CLOCK_OFF, net::CLOCK_WAITING, net::CLOCK_SET,
+        test::PANIC, test::FAULT, test::STACK, test::TAKE_MEMORY, test::SKIP_POWER_METHODS, test::LEAVE_ACPI,
+        test::WRITE_TEST_PROGRAM, test::MEMORY,
+    ],
+};
+
+/// Every limit: how much of something a program can count on. One may be
+/// raised, and is never lowered.
+pub const LIMITS: &[Number] = numbers! {
+    1 => [
+        layout::STACK_BYTES,
+        clipboard::MAX_BYTES, drag::MAX_BYTES, drag::MAX_LABEL,
+        net::MAX_SOCKETS, net::MAX_DATAGRAM, net::MAX_ADDRESSES,
+    ],
+};
+
+/// Every structure that crosses the border ([`crate::Plain`]).
+pub const RECORDS: &[Record] = records! {
+    1 => StartInfo {
+        abi: u32, program: u32, flags: u64, arguments: u64, arguments_len: u64, path: u64, path_len: u64,
+    },
+    1 => DateTime { year: u16, month: u8, day: u8, hour: u8, minute: u8, second: u8, valid: u8 },
+    1 => MemoryInfo { used: u64, limit: u64 },
+    1 => DirEntry { size: u64, modified: DateTime, flags: u32, name_len: u32 },
+    1 => VolumeInfo { total_bytes: u64, free_bytes: u64, cluster_bytes: u32, label_len: u32, label: [u8; 32] },
+    1 => ExitInfo { kind: u32, code: i32, reason_len: u32, reserved: u32, reason: [u8; 160] },
+    1 => WindowInfo { id: u32, width: u32, height: u32, background: u32, layout: u64 },
+    1 => SystemInfo {
+        memory_bytes: u64, memory_free_bytes: u64, screen_width: u32, screen_height: u32, native_width: u32,
+        native_height: u32, version_len: u32, processor_len: u32, version: [u8; 32], processor: [u8; 64],
+    },
+    1 => TaskList { now: u64, max_tasks: u32, count: u32 },
+    1 => TaskRecord {
+        cpu_time: u64, memory_bytes: u64, slot: u32, program: u32, window: u32, unanswered_ms: u32, flags: u32,
+        icon: u32, name_len: u32, name: [u8; 92],
+    },
+    1 => NetInfo {
+        sent_frames: u64, sent_bytes: u64, received_frames: u64, received_bytes: u64, dropped: u64, state: u32,
+        source: u32, speed: u32, lease: u32, lease_left: u32, clock: u32, clock_seconds_ago: u32,
+        clock_zone_minutes: i32, adapter_len: u32, place_len: u32, name_len: u32, dns_count: u32, address: [u8; 4],
+        gateway: [u8; 4], dhcp_server: [u8; 4], clock_server: [u8; 4], dns: [[u8; 4]; 3], mac: [u8; 6], prefix: u8,
+        flags: u8, adapter: [u8; 48], place: [u8; 12], name: [u8; 64],
+    },
+    1 => Endpoint { address: [u8; 4], port: u16, reserved: u16 },
+    1 => PingReply { micros: u32, ttl: u32, bytes: u32, from: [u8; 4] },
+    1 => NeighbourRecord { address: [u8; 4], mac: [u8; 6], reserved: [u8; 2], age_seconds: u32 },
+    1 => SocketRecord {
+        program: u32, local_port: u16, remote_port: u16, local: [u8; 4], remote: [u8; 4], kind: u8, state: u8,
+        name_len: u8, reserved: u8, name: [u8; 28],
+    },
+};

@@ -22,12 +22,56 @@
 //! [`layout::USER_BASE`] to [`layout::USER_END`]; everything else belongs to
 //! the kernel and cannot be reached from a program. An executable is linked
 //! to run at [`layout::IMAGE_BASE`].
+//!
+//! # The promise
+//!
+//! *A program that ran on DuffOS 0.7 runs on every later one*, as the file it
+//! is, without being built again. What that asks of whoever changes this
+//! crate:
+//!
+//! * A number is never given a second meaning: not that of a call, of an
+//!   error, of a flag or of anything else that is named here. What an
+//!   argument means, and how a structure is laid out, never changes.
+//!   Something that has to be different is a new call, with a new number,
+//!   and the old one stays beside it.
+//! * The structures that are here are frozen. One that may have to grow says
+//!   how: the program names how much room it has, the kernel fills no more
+//!   than that and answers how long the whole is.
+//! * What a call does not look at has to be zero, so that it can be given a
+//!   meaning later. The SDK passes zeros; a new call answers
+//!   [`Error::BadArgument`] to anything else. (The calls of version 1 look
+//!   the other way, and stay so.)
+//! * A limit may be raised and is never lowered.
+//! * What is added is added with the version it came with: a line in the
+//!   tables of [`contract`], which say what the contract holds and since
+//!   when. A test holds them against a text file for each version, and those
+//!   files are never edited.
+//!
+//! The note of an executable names the version the program was built against,
+//! and the kernel starts the programs of [`ABI_OLDEST`] to [`ABI_VERSION`].
+//! Programs as they were released with earlier versions of the system lie in
+//! `tests/frozen`, and a scenario starts them on every new one.
+//!
+//! The promise is about what this crate says, and about the events, menus
+//! and icons that cross the border as the `duffos-gfx` crate writes them. How
+//! things look, the words of the log and what the registry holds are not
+//! part of it.
 
 #![no_std]
 
-/// The version of this contract. An executable names the version it was
-/// built for, and the kernel starts only those it knows.
+pub mod contract;
+
+/// The version of this contract. It goes up by one with every release of the
+/// system that adds something to it; an executable names the version it was
+/// built against. Between two releases, what is added waits in the tables of
+/// [`contract`] under the number of the next version, and this number is
+/// raised once, when the release is made.
 pub const ABI_VERSION: u32 = 1;
+
+/// The oldest version of this contract that the kernel still keeps: it starts
+/// programs that were built against this one and every later one, up to its
+/// own ([`ABI_VERSION`]).
+pub const ABI_OLDEST: u32 = 1;
 
 /// The interrupt a program raises to call the kernel.
 pub const SYSCALL_VECTOR: u8 = 0x80;
@@ -54,7 +98,7 @@ pub mod layout {
 
 /// The note inside an executable that says that it is a DuffOS program.
 /// Its contents are text, `key = value` on each line; the key `abi` names
-/// the [`ABI_VERSION`] the program was built for.
+/// the [`ABI_VERSION`] the program was built against.
 pub mod note {
     /// The name of the note, with the zero byte that ends it.
     pub const NAME: &[u8] = b"DuffOS\0";

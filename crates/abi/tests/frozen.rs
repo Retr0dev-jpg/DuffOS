@@ -1,0 +1,316 @@
+//! Keeps the promise the contract makes: *a program that ran on DuffOS 0.7
+//! runs on every later one*.
+//!
+//! For every version of the contract there is a text file here,
+//! `contract-<version>.txt`: what a program that was built against this
+//! version may count on. The tables of the crate ([`duffos_abi::contract`])
+//! are held against all of them, and the crate against its tables, so that
+//! nothing changes its meaning, and nothing is added without saying since
+//! when.
+//!
+//! When a test here says that a file and the contract differ, the contract
+//! has broken the promise and is what has to be put right. The files are
+//! never edited.
+
+use std::collections::BTreeSet;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use duffos_abi::contract::{CALLS, FAILURES, LIMITS, NUMBERS, Number, RECORDS};
+use duffos_abi::{ABI_OLDEST, ABI_VERSION, Error, note};
+
+/// What stands at the top of a file for people who open it.
+const HEADING: &str = "\
+# What a program that was built against version {version} of the contract may count
+# on, for as long as there is DuffOS. crates/abi/tests/frozen.rs holds the
+# contract against this file. It was written when the version was released
+# and is never edited: if it and the contract differ, the contract is wrong.
+#
+#   note <name>                               the name of the note of a program
+#   call <number> <name>
+#   error <code> <name>
+#   number <value> <name>
+#   limit <value> <name>                      may be raised, never lowered
+#   record <bytes> <name>                     a structure, and its fields:
+#   field <offset> <bytes> <record>.<name> <type>
+";
+
+/// Everything the contract holds since `version` or longer, one thing on
+/// each line.
+fn contract_of(version: u32) -> Vec<String> {
+    // How the compiler puts blanks into a name or a type is its own matter.
+    let plain = |text: &str| text.replace(char::is_whitespace, "").trim_start_matches("crate::").to_string();
+
+    let mut lines = vec![format!("note {}", note::NAME.escape_ascii())];
+    lines.extend(CALLS.iter().filter(|call| call.since <= version).map(|call| format!("call {} {}", call.number, call.name)));
+    lines.extend(
+        FAILURES.iter().filter(|error| error.since <= version).map(|error| format!("error {} {}", error.code, error.name)),
+    );
+    lines.extend(
+        NUMBERS
+            .iter()
+            .filter(|number| number.since <= version)
+            .map(|number| format!("number {:#x} {}", number.value, plain(number.name))),
+    );
+    lines.extend(
+        LIMITS
+            .iter()
+            .filter(|limit| limit.since <= version)
+            .map(|limit| format!("limit {} {}", limit.value, plain(limit.name))),
+    );
+    for record in RECORDS.iter().filter(|record| record.since <= version) {
+        lines.push(format!("record {} {}", record.bytes, record.name));
+        lines.extend(record.fields.iter().map(|field| {
+            format!("field {} {} {}.{} {}", field.offset, field.bytes, record.name, field.name, plain(field.kind))
+        }));
+    }
+    lines
+}
+
+/// The value and the name in the line of a limit.
+fn limit(line: &str) -> Option<(u64, &str)> {
+    let (value, name) = line.strip_prefix("limit ")?.split_once(' ')?;
+    Some((value.parse().ok()?, name))
+}
+
+/// In what the contract, line by line as [`contract_of`] gives it, differs
+/// from what the file of a version says.
+fn broken(frozen: &str, now: &[String]) -> Vec<String> {
+    let frozen: BTreeSet<&str> =
+        frozen.lines().map(str::trim_end).filter(|line| !line.is_empty() && !line.starts_with('#')).collect();
+    let now: BTreeSet<&str> = now.iter().map(String::as_str).collect();
+    // A limit that is higher than it was is as good as the old one.
+    let kept = |line: &str| {
+        now.contains(line)
+            || limit(line).is_some_and(|(least, name)| {
+                now.iter().filter_map(|line| limit(line)).any(|(value, other)| other == name && value >= least)
+            })
+    };
+    let known = |line: &str| {
+        frozen.contains(line)
+            || limit(line).is_some_and(|(_, name)| frozen.iter().filter_map(|line| limit(line)).any(|(_, other)| other == name))
+    };
+    let gone = frozen.iter().filter(|line| !kept(line)).map(|line| format!("the contract no longer says \"{line}\""));
+    let new = now.iter().filter(|line| !known(line)).map(|line| format!("the file does not know \"{line}\""));
+    gone.chain(new).collect()
+}
+
+/// The file of a version.
+fn file_of(version: u32) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests").join(format!("contract-{version}.txt"))
+}
+
+#[test]
+fn every_version_of_the_contract_is_kept() {
+    const { assert!(1 <= ABI_OLDEST && ABI_OLDEST <= ABI_VERSION) };
+    for version in ABI_OLDEST..=ABI_VERSION {
+        let file = file_of(version);
+        let now = contract_of(version);
+        let Ok(frozen) = fs::read_to_string(&file) else {
+            // A version that has just been released: its file is written
+            // where the build leaves its things, for somebody to look at.
+            let written = Path::new(env!("CARGO_TARGET_TMPDIR")).join(file.file_name().unwrap());
+            let heading = HEADING.replace("{version}", &version.to_string());
+            fs::write(&written, format!("{heading}\n{}\n", now.join("\n"))).unwrap();
+            panic!(
+                "there is no {}. If version {version} of the contract is being released, look through {} and put it there.",
+                file.display(),
+                written.display()
+            );
+        };
+        let broken = broken(&frozen, &now);
+        assert!(
+            broken.is_empty(),
+            "programs that were built against version {version} of the contract would break ({}):\n{}",
+            file.display(),
+            broken.join("\n")
+        );
+    }
+    let next = file_of(ABI_VERSION + 1);
+    assert!(!next.exists(), "there is a {}, and the contract is at version {ABI_VERSION}", next.display());
+}
+
+#[test]
+fn whatever_changes_is_noticed() {
+    let now = contract_of(ABI_VERSION);
+    let frozen = now.join("\n");
+    assert_eq!(broken(&frozen, &now), Vec::<String>::new());
+    assert_eq!(broken(&format!("# words\n\n{frozen}\n"), &now), Vec::<String>::new());
+
+    // One line of each kind says something else than it did.
+    for (was, is) in [
+        ("note DuffOS\\x00", "note Duff\\x00"),
+        ("call 19 FS_READ", "call 19 FS_WRITE"),
+        ("error 8 TimedOut", "error 9 TimedOut"),
+        ("number 0x2 window::CURSOR", "number 0x3 window::CURSOR"),
+        ("record 48 StartInfo", "record 56 StartInfo"),
+        ("field 4 4 ExitInfo.code i32", "field 4 4 ExitInfo.code u32"),
+        ("field 8 8 StartInfo.flags u64", "field 12 8 StartInfo.flags u64"),
+    ] {
+        assert!(now.iter().any(|line| line == was), "{was:?} is no line of the contract");
+        let changed: Vec<String> = now.iter().map(|line| if line == was { is.to_string() } else { line.clone() }).collect();
+        assert_eq!(
+            broken(&frozen, &changed),
+            [format!("the contract no longer says \"{was}\""), format!("the file does not know \"{is}\"")]
+        );
+        // And one that is taken away, or was never told.
+        let fewer: Vec<String> = now.iter().filter(|line| *line != was).cloned().collect();
+        assert_eq!(broken(&frozen, &fewer), [format!("the contract no longer says \"{was}\"")]);
+        assert_eq!(broken(&fewer.join("\n"), &now), [format!("the file does not know \"{was}\"")]);
+    }
+
+    // A limit may be raised and not lowered.
+    const LIMIT: usize = duffos_abi::net::MAX_SOCKETS;
+    let was = format!("limit {LIMIT} net::MAX_SOCKETS");
+    let with = |value: usize| -> Vec<String> {
+        let other = format!("limit {value} net::MAX_SOCKETS");
+        now.iter().map(|line| if *line == was { other.clone() } else { line.clone() }).collect()
+    };
+    assert_eq!(broken(&frozen, &with(LIMIT * 2)), Vec::<String>::new());
+    assert_eq!(broken(&frozen, &with(LIMIT - 1)), [format!("the contract no longer says \"{was}\"")]);
+}
+
+#[test]
+fn no_number_has_two_meanings_and_no_name_two_numbers() {
+    fn all_differ<T: Ord + std::fmt::Debug>(what: &str, values: impl Iterator<Item = T>) {
+        let mut seen = BTreeSet::new();
+        for value in values {
+            let words = format!("{value:?}");
+            assert!(seen.insert(value), "two {what}: {words}");
+        }
+    }
+    all_differ("calls with one number", CALLS.iter().map(|call| call.number));
+    all_differ("calls with one name", CALLS.iter().map(|call| call.name));
+    all_differ("errors with one code", FAILURES.iter().map(|error| error.code));
+    all_differ("errors with one name", FAILURES.iter().map(|error| error.name));
+    all_differ("numbers with one name", NUMBERS.iter().chain(LIMITS).map(|number| number.name));
+    all_differ("structures with one name", RECORDS.iter().map(|record| record.name));
+}
+
+#[test]
+fn what_is_added_names_this_version_or_the_next() {
+    let since = CALLS
+        .iter()
+        .map(|call| (call.name, call.since))
+        .chain(FAILURES.iter().map(|error| (error.name, error.since)))
+        .chain(NUMBERS.iter().chain(LIMITS).map(|number| (number.name, number.since)))
+        .chain(RECORDS.iter().map(|record| (record.name, record.since)));
+    for (name, since) in since {
+        assert!(
+            (1..=ABI_VERSION + 1).contains(&since),
+            "{name} is there since version {since}, and the contract is at version {ABI_VERSION}"
+        );
+    }
+}
+
+#[test]
+fn the_fields_of_a_structure_follow_each_other_without_gaps() {
+    for record in RECORDS {
+        let mut end = 0;
+        for field in record.fields {
+            assert_eq!(field.offset, end, "{}.{}", record.name, field.name);
+            end += field.bytes;
+        }
+        assert_eq!(end, record.bytes, "{}", record.name);
+    }
+}
+
+/// Addresses the kernel chooses and tells the program: it may choose others.
+const CHOSEN_BY_THE_KERNEL: [&str; 2] = ["layout::HEAP_BASE", "layout::STACK_TOP"];
+/// Versions of the contract itself, and the name of the note, which has a
+/// line of its own in the files.
+const APART: [&str; 3] = ["ABI_VERSION", "ABI_OLDEST", "note::NAME"];
+
+/// The names of what a source file of the contract defines, with the modules
+/// they are in: its constants, without those that belong to a type, and the
+/// structures that cross the border.
+fn defined_in(source: &str, module: Option<&str>) -> (Vec<String>, Vec<String>) {
+    let (mut constants, mut records) = (Vec::new(), Vec::new());
+    // The blocks around a line: modules by their names, others without one.
+    let mut around: Vec<Option<&str>> = Vec::new();
+    for line in source.lines().take_while(|line| *line != "#[cfg(test)]").map(str::trim) {
+        if line.starts_with("//") {
+            continue;
+        }
+        if line.starts_with('}') {
+            around.pop();
+        }
+        if let Some(name) = line.strip_prefix("unsafe impl Plain for ") {
+            records.push(name.trim_end_matches(['{', '}', ' ']).to_string());
+        } else if let Some(name) = line.strip_prefix("pub const ").and_then(|rest| rest.split_once(": ")).map(|(name, _)| name)
+            && !name.contains('(')
+            && let Some(modules) = around.iter().copied().collect::<Option<Vec<&str>>>()
+        {
+            constants.push(module.into_iter().chain(modules).chain([name]).collect::<Vec<&str>>().join("::"));
+        }
+        if line.ends_with('{') {
+            around.push(line.strip_prefix("pub mod ").map(|rest| rest.trim_end_matches(" {")));
+        }
+    }
+    assert!(around.is_empty(), "the blocks of a file of the contract were not told apart");
+    (constants, records)
+}
+
+#[test]
+fn everything_the_contract_defines_is_in_its_tables() {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let (mut constants, mut records) = (Vec::new(), Vec::new());
+    for entry in fs::read_dir(folder).unwrap() {
+        let path = entry.unwrap().path();
+        let module = path.file_stem().unwrap().to_str().unwrap().to_string();
+        if module == "contract" {
+            continue;
+        }
+        let source = fs::read_to_string(&path).unwrap();
+        let found = defined_in(&source, (module != "lib").then_some(module.as_str()));
+        constants.extend(found.0);
+        records.extend(found.1);
+    }
+    assert!(constants.len() > 150 && records.len() >= 15, "{} constants, {} structures", constants.len(), records.len());
+
+    let missing = "is not in the tables of crates/abi/src/contract.rs, which say since when it is there";
+    for name in &constants {
+        let known = match name.strip_prefix("call::") {
+            Some(name) => CALLS.iter().any(|call| call.name == name),
+            None => {
+                let plain = |number: &Number| number.name.replace(char::is_whitespace, "").trim_start_matches("crate::") == name;
+                NUMBERS.iter().chain(LIMITS).any(plain)
+                    || CHOSEN_BY_THE_KERNEL.contains(&name.as_str())
+                    || APART.contains(&name.as_str())
+            }
+        };
+        assert!(known, "{name} {missing}");
+    }
+    for name in &records {
+        assert!(RECORDS.iter().any(|record| record.name == name), "{name} {missing}");
+    }
+}
+
+#[test]
+fn every_error_is_in_the_table_and_read_from_its_code() {
+    // The errors as they are written down: a name, its code, a comma.
+    let source = include_str!("../src/lib.rs");
+    let (_, errors) = source.split_once("pub enum Error {").unwrap();
+    let (errors, _) = errors.split_once("\n}").unwrap();
+    let mut count = 0;
+    for name in errors.lines().filter_map(|line| line.trim().split_once(" = ")).map(|(name, _)| name) {
+        if name.chars().all(char::is_alphanumeric) {
+            count += 1;
+            assert!(FAILURES.iter().any(|error| error.name == name), "Error::{name} is not in the tables of the contract");
+        }
+    }
+    assert_eq!(count, FAILURES.len());
+    for error in FAILURES {
+        assert_eq!(format!("{:?}", Error::from_code(error.code)), error.name, "code {}", error.code);
+    }
+}
+
+#[test]
+fn the_kernel_answers_every_call_that_was_released() {
+    let kernel = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../kernel/src/user/syscall.rs");
+    let source = fs::read_to_string(&kernel).unwrap();
+    for call in CALLS.iter().filter(|call| call.since <= ABI_VERSION) {
+        let arm = format!("call::{} =>", call.name);
+        assert!(source.contains(&arm), "{} has no \"{arm}\": programs that make this call would break", kernel.display());
+    }
+}

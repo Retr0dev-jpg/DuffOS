@@ -1,0 +1,340 @@
+# What a program that was built against version 1 of the contract may count
+# on, for as long as there is DuffOS. crates/abi/tests/frozen.rs holds the
+# contract against this file. It was written when the version was released
+# and is never edited: if it and the contract differ, the contract is wrong.
+#
+# Version 1 is the contract of DuffOS 0.6.0.
+#
+#   note <name>                               the name of the note of a program
+#   call <number> <name>
+#   error <code> <name>
+#   number <value> <name>
+#   limit <value> <name>                      may be raised, never lowered
+#   record <bytes> <name>                     a structure, and its fields:
+#   field <offset> <bytes> <record>.<name> <type>
+
+note DuffOS\x00
+call 0 EXIT
+call 1 WRITE
+call 2 UPTIME
+call 3 CLOCK
+call 4 SLEEP
+call 5 YIELD
+call 6 MEMORY_MAP
+call 7 MEMORY_UNMAP
+call 8 MEMORY_INFO
+call 16 FS_LIST
+call 17 FS_METADATA
+call 18 FS_INFO
+call 19 FS_READ
+call 20 FS_WRITE
+call 21 FS_CREATE_DIR
+call 22 FS_REMOVE
+call 23 FS_RENAME
+call 24 ERROR_DETAIL
+call 25 FOLDER
+call 26 SET_FOLDER
+call 27 FS_GENERATION
+call 32 SPAWN
+call 33 WAIT
+call 34 OUTPUT_READ
+call 35 KILL
+call 48 REGISTRY_READ
+call 49 REGISTRY_WRITE
+call 50 REGISTRY_REMOVE
+call 51 REGISTRY_LIST
+call 52 REGISTRY_WATCH
+call 64 WINDOW_INFO
+call 65 WINDOW_SET_TITLE
+call 66 WINDOW_SET
+call 67 WINDOW_EVENT
+call 68 WINDOW_DRAW
+call 69 WINDOW_MENU
+call 70 WINDOW_INTERRUPT
+call 71 WINDOW_DRAW_PART
+call 72 CLIPBOARD_KIND
+call 73 CLIPBOARD_READ
+call 74 CLIPBOARD_WRITE
+call 75 DRAG_BEGIN
+call 76 DRAG_KIND
+call 77 DRAG_READ
+call 80 SYSTEM_INFO
+call 81 LOG_READ
+call 82 POWER_REQUEST
+call 83 POWER_STATE
+call 84 SCREEN_SIZES
+call 85 SCREEN_CHOICE
+call 86 TASK_LIST
+call 87 PROGRAM_END
+call 88 WINDOW_RAISE
+call 89 PROGRAM_ICON
+call 90 LOG_WRITE
+call 91 WINDOW_ASKED
+call 96 TEST_LINE
+call 97 TEST_KERNEL
+call 104 NET_INFO
+call 105 NET_CONTROL
+call 106 NET_RESOLVE
+call 107 NET_PING
+call 108 NET_NEIGHBOURS
+call 109 NET_SOCKETS
+call 112 SOCKET_OPEN
+call 113 SOCKET_BIND
+call 114 SOCKET_CONNECT
+call 115 SOCKET_LISTEN
+call 116 SOCKET_ACCEPT
+call 117 SOCKET_SEND
+call 118 SOCKET_RECEIVE
+call 119 SOCKET_CLOSE
+error 1 BadCall
+error 2 BadAddress
+error 3 BadText
+error 4 BadArgument
+error 5 NoMemory
+error 6 NotAllowed
+error 7 Interrupted
+error 8 TimedOut
+error 9 Ended
+error 10 NoSuchProgram
+error 11 NotAProgram
+error 12 TooManyPrograms
+error 13 NoWindow
+error 14 TooManyWindows
+error 32 NotFound
+error 33 NotAFolder
+error 34 IsAFolder
+error 35 AlreadyExists
+error 36 FolderNotEmpty
+error 37 InvalidName
+error 38 NameTooLong
+error 39 RootFolder
+error 40 IntoItself
+error 41 NoSpace
+error 42 FileTooLarge
+error 43 Corrupt
+error 44 Unsupported
+error 45 NotMounted
+error 46 DiskOutOfRange
+error 47 DiskDeviceError
+error 48 DiskTimeout
+error 49 DiskRemoved
+error 64 BadKey
+error 65 BadValue
+error 66 BranchFull
+error 80 NoNetwork
+error 81 NameNotKnown
+error 82 NoNameServer
+error 83 Refused
+error 84 ConnectionClosed
+error 85 PortInUse
+error 86 TooManySockets
+error 87 NoSuchSocket
+error 88 NotConnected
+error 65535 Unknown
+number 0x80 SYSCALL_VECTOR
+number 0x1000 layout::PAGE_SIZE
+number 0x400000000000 layout::USER_BASE
+number 0x800000000000 layout::USER_END
+number 0x400000400000 layout::IMAGE_BASE
+number 0x1 note::TYPE
+number 0x1 START_SYSTEM
+number 0x2 START_TEST
+number 0x4 START_CRASH_TEST
+number 0x0 WRITE_REPLACE
+number 0x1 WRITE_APPEND
+number 0x1 ENTRY_FOLDER
+number 0x1 SPAWN_CAPTURE
+number 0x2 SPAWN_DETACHED
+number 0xffffffffffffffff FOREVER
+number 0x0 ended::EXITED
+number 0x1 ended::FAULTED
+number 0x2 ended::KILLED
+number 0x65 EXIT_PANIC
+number 0x1 window::UNSAVED
+number 0x2 window::CURSOR
+number 0x3 window::CLOSE
+number 0x4 window::SIZE
+number 0x5 window::DROP
+number 0x1 window::CLOSE_REQUEST
+number 0x2 window::CLOSE_PROMPTING
+number 0x3 window::CLOSE_DECLINED
+number 0x0 clipboard::EMPTY
+number 0x1 clipboard::TEXT
+number 0x2 clipboard::FILES_COPIED
+number 0x3 clipboard::FILES_CUT
+number 0x0 drag::NONE
+number 0x1 drag::TEXT
+number 0x2 drag::FILES
+number 0x0 drag::NOTHING
+number 0x1 drag::MOVE
+number 0x2 drag::COPY
+number 0x3 drag::USE
+number 0x1 task::RUNNING
+number 0x2 task::ENDED
+number 0x4 task::IDLE
+number 0x8 task::ENDING
+number 0x10 task::UNSAVED
+number 0x0 log::INFO
+number 0x1 log::OK
+number 0x2 log::WARN
+number 0x1 power::RESTART
+number 0x2 power::POWER_OFF
+number 0x1 net::RENEW
+number 0x2 net::RELEASE
+number 0x1 net::TCP
+number 0x2 net::UDP
+number 0x3 net::PING
+number 0x20 net::PING_BYTES
+number 0x0 net::state::IDLE
+number 0x1 net::state::LISTENING
+number 0x2 net::state::CONNECTING
+number 0x3 net::state::CONNECTED
+number 0x4 net::state::CLOSING
+number 0x5 net::state::BOUND
+number 0x1 net::LINK_UP
+number 0x2 net::FULL_DUPLEX
+number 0x4 net::HAS_ADDRESS
+number 0x8 net::HAS_GATEWAY
+number 0x10 net::HAS_DHCP_SERVER
+number 0x20 net::AUTOMATIC
+number 0x40 net::RELEASED
+number 0x0 net::CLOCK_OFF
+number 0x1 net::CLOCK_WAITING
+number 0x2 net::CLOCK_SET
+number 0x1 test::PANIC
+number 0x2 test::FAULT
+number 0x3 test::STACK
+number 0x4 test::TAKE_MEMORY
+number 0x5 test::SKIP_POWER_METHODS
+number 0x6 test::LEAVE_ACPI
+number 0x7 test::WRITE_TEST_PROGRAM
+number 0x8 test::MEMORY
+limit 262144 layout::STACK_BYTES
+limit 1048576 clipboard::MAX_BYTES
+limit 65536 drag::MAX_BYTES
+limit 96 drag::MAX_LABEL
+limit 8 net::MAX_SOCKETS
+limit 1472 net::MAX_DATAGRAM
+limit 4 net::MAX_ADDRESSES
+record 48 StartInfo
+field 0 4 StartInfo.abi u32
+field 4 4 StartInfo.program u32
+field 8 8 StartInfo.flags u64
+field 16 8 StartInfo.arguments u64
+field 24 8 StartInfo.arguments_len u64
+field 32 8 StartInfo.path u64
+field 40 8 StartInfo.path_len u64
+record 8 DateTime
+field 0 2 DateTime.year u16
+field 2 1 DateTime.month u8
+field 3 1 DateTime.day u8
+field 4 1 DateTime.hour u8
+field 5 1 DateTime.minute u8
+field 6 1 DateTime.second u8
+field 7 1 DateTime.valid u8
+record 16 MemoryInfo
+field 0 8 MemoryInfo.used u64
+field 8 8 MemoryInfo.limit u64
+record 24 DirEntry
+field 0 8 DirEntry.size u64
+field 8 8 DirEntry.modified DateTime
+field 16 4 DirEntry.flags u32
+field 20 4 DirEntry.name_len u32
+record 56 VolumeInfo
+field 0 8 VolumeInfo.total_bytes u64
+field 8 8 VolumeInfo.free_bytes u64
+field 16 4 VolumeInfo.cluster_bytes u32
+field 20 4 VolumeInfo.label_len u32
+field 24 32 VolumeInfo.label [u8;32]
+record 176 ExitInfo
+field 0 4 ExitInfo.kind u32
+field 4 4 ExitInfo.code i32
+field 8 4 ExitInfo.reason_len u32
+field 12 4 ExitInfo.reserved u32
+field 16 160 ExitInfo.reason [u8;160]
+record 24 WindowInfo
+field 0 4 WindowInfo.id u32
+field 4 4 WindowInfo.width u32
+field 8 4 WindowInfo.height u32
+field 12 4 WindowInfo.background u32
+field 16 8 WindowInfo.layout u64
+record 136 SystemInfo
+field 0 8 SystemInfo.memory_bytes u64
+field 8 8 SystemInfo.memory_free_bytes u64
+field 16 4 SystemInfo.screen_width u32
+field 20 4 SystemInfo.screen_height u32
+field 24 4 SystemInfo.native_width u32
+field 28 4 SystemInfo.native_height u32
+field 32 4 SystemInfo.version_len u32
+field 36 4 SystemInfo.processor_len u32
+field 40 32 SystemInfo.version [u8;32]
+field 72 64 SystemInfo.processor [u8;64]
+record 16 TaskList
+field 0 8 TaskList.now u64
+field 8 4 TaskList.max_tasks u32
+field 12 4 TaskList.count u32
+record 136 TaskRecord
+field 0 8 TaskRecord.cpu_time u64
+field 8 8 TaskRecord.memory_bytes u64
+field 16 4 TaskRecord.slot u32
+field 20 4 TaskRecord.program u32
+field 24 4 TaskRecord.window u32
+field 28 4 TaskRecord.unanswered_ms u32
+field 32 4 TaskRecord.flags u32
+field 36 4 TaskRecord.icon u32
+field 40 4 TaskRecord.name_len u32
+field 44 92 TaskRecord.name [u8;92]
+record 248 NetInfo
+field 0 8 NetInfo.sent_frames u64
+field 8 8 NetInfo.sent_bytes u64
+field 16 8 NetInfo.received_frames u64
+field 24 8 NetInfo.received_bytes u64
+field 32 8 NetInfo.dropped u64
+field 40 4 NetInfo.state u32
+field 44 4 NetInfo.source u32
+field 48 4 NetInfo.speed u32
+field 52 4 NetInfo.lease u32
+field 56 4 NetInfo.lease_left u32
+field 60 4 NetInfo.clock u32
+field 64 4 NetInfo.clock_seconds_ago u32
+field 68 4 NetInfo.clock_zone_minutes i32
+field 72 4 NetInfo.adapter_len u32
+field 76 4 NetInfo.place_len u32
+field 80 4 NetInfo.name_len u32
+field 84 4 NetInfo.dns_count u32
+field 88 4 NetInfo.address [u8;4]
+field 92 4 NetInfo.gateway [u8;4]
+field 96 4 NetInfo.dhcp_server [u8;4]
+field 100 4 NetInfo.clock_server [u8;4]
+field 104 12 NetInfo.dns [[u8;4];3]
+field 116 6 NetInfo.mac [u8;6]
+field 122 1 NetInfo.prefix u8
+field 123 1 NetInfo.flags u8
+field 124 48 NetInfo.adapter [u8;48]
+field 172 12 NetInfo.place [u8;12]
+field 184 64 NetInfo.name [u8;64]
+record 8 Endpoint
+field 0 4 Endpoint.address [u8;4]
+field 4 2 Endpoint.port u16
+field 6 2 Endpoint.reserved u16
+record 16 PingReply
+field 0 4 PingReply.micros u32
+field 4 4 PingReply.ttl u32
+field 8 4 PingReply.bytes u32
+field 12 4 PingReply.from [u8;4]
+record 16 NeighbourRecord
+field 0 4 NeighbourRecord.address [u8;4]
+field 4 6 NeighbourRecord.mac [u8;6]
+field 10 2 NeighbourRecord.reserved [u8;2]
+field 12 4 NeighbourRecord.age_seconds u32
+record 48 SocketRecord
+field 0 4 SocketRecord.program u32
+field 4 2 SocketRecord.local_port u16
+field 6 2 SocketRecord.remote_port u16
+field 8 4 SocketRecord.local [u8;4]
+field 12 4 SocketRecord.remote [u8;4]
+field 16 1 SocketRecord.kind u8
+field 17 1 SocketRecord.state u8
+field 18 1 SocketRecord.name_len u8
+field 19 1 SocketRecord.reserved u8
+field 20 28 SocketRecord.name [u8;28]
