@@ -32,6 +32,7 @@ extern crate alloc;
 
 pub mod canvas;
 pub mod color;
+mod extra;
 pub mod font;
 pub mod grid;
 pub mod icons;

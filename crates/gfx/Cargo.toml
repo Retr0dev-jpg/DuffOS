@@ -6,8 +6,15 @@ publish.workspace = true
 description = "Drawing for DuffOS: colours, the canvas, the font, the painter, the look and the icons, as the desktop and the programs share them."
 
 [dependencies]
-# Pre-rasterized monospace bitmap font.
-noto-sans-mono-bitmap = { version = "0.4", default-features = false, features = ["regular", "bold", "size_16", "unicode-basic-latin"] }
+# Pre-rasterized monospace bitmap font. What is named here is built into the
+# kernel and into every program with a window.
+noto-sans-mono-bitmap = { version = "0.4", default-features = false, features = [
+    "regular",
+    "bold",
+    "size_16",
+    "unicode-basic-latin",
+    "unicode-latin-1-supplement",
+] }
 # The names of the colours of the desktop.
 duffos-kcore = { path = "../kcore" }
 # The numbers of what happens to a window, which are given out there.

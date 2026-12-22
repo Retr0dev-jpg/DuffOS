@@ -333,14 +333,14 @@ const LINE: i64 = 6;
 
 /// A point of a pixel that is being sampled, in fine units.
 #[derive(Clone, Copy)]
-struct At {
+pub(crate) struct At {
     x: i64,
     y: i64,
 }
 
 impl At {
     /// Inside the circle around `(cx, cy)`.
-    fn disc(self, cx: i64, cy: i64, radius: i64) -> bool {
+    pub(crate) fn disc(self, cx: i64, cy: i64, radius: i64) -> bool {
         let (dx, dy) = (self.x - cx * FINE, self.y - cy * FINE);
         dx * dx + dy * dy <= radius * radius * FINE * FINE
     }
@@ -357,7 +357,7 @@ impl At {
 
     /// On the line from `(x0, y0)` to `(x1, y1)` that is `width` wide and
     /// has round ends.
-    fn line(self, x0: i64, y0: i64, x1: i64, y1: i64, width: i64) -> bool {
+    pub(crate) fn line(self, x0: i64, y0: i64, x1: i64, y1: i64, width: i64) -> bool {
         let (ax, ay) = (x0 * FINE, y0 * FINE);
         let (dx, dy) = (x1 * FINE - ax, y1 * FINE - ay);
         let (px, py) = (self.x - ax, self.y - ay);
@@ -377,7 +377,7 @@ impl At {
     }
 
     /// Inside the rectangle with rounded corners.
-    fn block(self, x: i64, y: i64, w: i64, h: i64, radius: i64) -> bool {
+    pub(crate) fn block(self, x: i64, y: i64, w: i64, h: i64, radius: i64) -> bool {
         let (left, top, right, bottom) = (x * FINE, y * FINE, (x + w) * FINE, (y + h) * FINE);
         if self.x < left || self.x > right || self.y < top || self.y > bottom {
             return false;
@@ -396,7 +396,7 @@ impl At {
 
     /// On the outline of the rectangle with rounded corners, `width` wide,
     /// lying just inside it.
-    fn outline(self, x: i64, y: i64, w: i64, h: i64, radius: i64, width: i64) -> bool {
+    pub(crate) fn outline(self, x: i64, y: i64, w: i64, h: i64, radius: i64, width: i64) -> bool {
         self.block(x, y, w, h, radius)
             && !self.block(
                 x + width,
@@ -753,6 +753,25 @@ impl Icon {
     }
 }
 
+/// How much of a pixel lies inside a shape, from 0 to 255: the one in column
+/// `px` and row `py` of a picture whose `size` rows are the 64 steps of the
+/// design grid. `covers` says whether a point does.
+pub(crate) fn coverage(size: usize, px: usize, py: usize, covers: impl Fn(At) -> bool) -> u8 {
+    let (px, py) = (px as i64, py as i64);
+    let mut inside = 0u32;
+    for sample in 0..16i64 {
+        // The centres of sixteen equal parts of the pixel, in eighths of a
+        // pixel, brought to the design grid.
+        let scale = |eighths: i64| eighths * 2 * GRID * FINE / size as i64;
+        let at = At {
+            x: scale(8 * px + 2 * (sample % 4) + 1),
+            y: scale(8 * py + 2 * (sample / 4) + 1),
+        };
+        inside += covers(at) as u32;
+    }
+    (inside * 255 / 16) as u8
+}
+
 /// Turns layers into coverage values for a square of `size` pixels:
 /// `paints` says what each layer is painted with, `covers` whether a point
 /// belongs to a layer.
@@ -760,20 +779,8 @@ fn rasterize(size: usize, paints: &[Paint], covers: impl Fn(usize, At) -> bool) 
     let mut layers = Vec::new();
     for (index, &paint) in paints.iter().enumerate() {
         let mut mask = alloc::vec![0u8; size * size];
-        for (pixel, coverage) in mask.iter_mut().enumerate() {
-            let (px, py) = ((pixel % size) as i64, (pixel / size) as i64);
-            let mut inside = 0u32;
-            for sample in 0..16i64 {
-                // The centres of sixteen equal parts of the pixel, in
-                // eighths of a pixel, brought to the design grid.
-                let scale = |eighths: i64| eighths * 2 * GRID * FINE / size as i64;
-                let at = At {
-                    x: scale(8 * px + 2 * (sample % 4) + 1),
-                    y: scale(8 * py + 2 * (sample / 4) + 1),
-                };
-                inside += covers(index, at) as u32;
-            }
-            *coverage = (inside * 255 / 16) as u8;
+        for (pixel, value) in mask.iter_mut().enumerate() {
+            *value = coverage(size, pixel % size, pixel / size, |at| covers(index, at));
         }
         layers.push((paint, mask));
     }
