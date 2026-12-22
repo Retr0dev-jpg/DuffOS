@@ -1,0 +1,295 @@
+//! The start of the desktop and of what it is worked with: the keyboard and
+//! the mouse, the windows, the taskbar and the program that draws the icons.
+
+use alloc::format;
+use alloc::string::String;
+use alloc::vec::Vec;
+
+use duffos_registry::programs;
+
+use crate::apps::{self, Place};
+use crate::drivers::ps2::{self, DeviceError, Ps2Error};
+use crate::drivers::{framebuffer, usb};
+use crate::gui::desktop::{self, Desktop};
+use crate::gui::{console, icons};
+use crate::klog::{log_fail, log_info, log_ok, log_warn};
+use crate::task::{self, TaskId};
+use crate::time::{self, Deadline};
+use crate::{acpi, fs, input, settings};
+
+/// Starts the keyboard and mouse drivers and the input subsystem that
+/// collects what they report.
+pub fn start_input() {
+    let fadt = acpi::get().and_then(|acpi| acpi.fadt.as_ref());
+    if fadt.and_then(|fadt| fadt.has_8042) == Some(false) {
+        log_info!("ACPI reports no PS/2 controller; looking for one anyway");
+    }
+    // The USB devices come first: a PS/2 keyboard or mouse that is not
+    // there is no failure when a USB one does the work.
+    let (usb_keyboards, usb_mice) = usb::start_input();
+    let mut keyboard_runs = usb_keyboards > 0;
+    let mut mouse_runs = usb_mice > 0;
+    match ps2::init_controller() {
+        Ok(controller) => {
+            log_ok!(
+                "Initialized PS/2 controller ({}, self-test passed)",
+                if controller.two_ports { "two ports" } else { "one port" }
+            );
+            let keyboard = match ps2::setup_keyboard(&controller) {
+                Ok(()) => true,
+                Err(DeviceError::NoDevice) if usb_keyboards > 0 => {
+                    log_info!("No PS/2 keyboard is connected; the keyboard is a USB device");
+                    false
+                }
+                Err(error) => {
+                    log_fail!("PS/2 keyboard — {error}");
+                    false
+                }
+            };
+            let mouse = match ps2::setup_mouse(&controller) {
+                Ok(info) => Some(info),
+                Err(DeviceError::NoDevice | DeviceError::NoPort) if usb_mice > 0 => {
+                    log_info!("No PS/2 mouse is connected; the mouse is a USB device");
+                    None
+                }
+                Err(error) => {
+                    log_fail!("PS/2 mouse — {error}");
+                    None
+                }
+            };
+            let started = ps2::start(keyboard, mouse);
+            match started.keyboard {
+                Some(Ok(line)) => {
+                    keyboard_runs = true;
+                    log_ok!("Started PS/2 keyboard driver (scan code set 2, US layout, IRQ 1 on interrupt line {line})");
+                }
+                Some(Err(error)) => log_fail!("PS/2 keyboard — {error}"),
+                None => {}
+            }
+            match (started.mouse, mouse) {
+                (Some(Ok(line)), Some(info)) => {
+                    mouse_runs = true;
+                    log_ok!(
+                        "Started PS/2 mouse driver ({}, IRQ 12 on interrupt line {line})",
+                        if info.has_wheel { "with wheel" } else { "without wheel" }
+                    );
+                }
+                (Some(Err(error)), _) => log_fail!("PS/2 mouse — {error}"),
+                _ => {}
+            }
+        }
+        Err(Ps2Error::NotPresent) if usb_keyboards > 0 => {
+            log_info!("No PS/2 controller found; keyboard and mouse have to be USB devices");
+        }
+        Err(error) => log_fail!("PS/2 controller — {error}"),
+    }
+
+    input::start();
+    log_ok!(
+        "Started input subsystem (keyboard: {}, mouse: {}, queue for {} events)",
+        if keyboard_runs { "yes" } else { "no" },
+        if mouse_runs { "yes" } else { "no" },
+        input::CAPACITY
+    );
+    if !keyboard_runs {
+        log_warn!("Input — there is no keyboard; the command prompt cannot be typed into");
+    }
+}
+
+/// Distance between the edges of the screen and the windows that the start
+/// places.
+const WINDOW_MARGIN: usize = 24;
+/// The two windows that a test build opens at the start overlap, and are at
+/// least this many pixels apart in both directions, so that both title bars
+/// show.
+const OVERLAP_STEP: usize = 2 * WINDOW_MARGIN;
+/// How long the desktop may take to put its first picture on the screen.
+const DESKTOP_START_TIMEOUT_MS: u64 = 3000;
+/// The folder the file explorer of a test build shows at the start.
+const FIRST_FOLDER: &str = "/Home";
+
+/// What is open when the desktop shows.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum AtStart {
+    /// Nothing: the user opens what they want, from the Menu or an icon.
+    Nothing,
+    /// The Command Prompt that the kernel carries. Without a volume there
+    /// is no file to start a program from, and no other way to look around.
+    CarriedPrompt,
+    /// A File Explorer and a Command Prompt, as up to DuffOS 0.4: only in a
+    /// test build with the feature `start-windows`, for the scenarios that
+    /// were written while the system started that way.
+    TwoWindows,
+}
+
+impl AtStart {
+    /// What this kernel opens.
+    fn choose() -> AtStart {
+        if cfg!(feature = "start-windows") {
+            AtStart::TwoWindows
+        } else if fs::is_mounted() {
+            AtStart::Nothing
+        } else {
+            AtStart::CarriedPrompt
+        }
+    }
+}
+
+/// How many windows are open, in words for the log.
+fn windows_in_words(windows: usize) -> String {
+    match windows {
+        0 => String::from("no window is open"),
+        1 => String::from("1 window"),
+        more => format!("{more} windows"),
+    }
+}
+
+/// Starts the desktop with its taskbar. No program is open when it shows,
+/// unless there is no volume (then the Command Prompt that the kernel
+/// carries is) or this is a test build that opens two. Returns the task of
+/// the desktop, if it runs.
+pub fn start_desktop() -> Option<TaskId> {
+    let Some(fb) = framebuffer::info() else {
+        log_fail!("Desktop — there is no framebuffer to draw on");
+        return None;
+    };
+    let Some(desktop) = Desktop::new(fb) else {
+        log_fail!(
+            "Desktop — not enough memory for a copy of the screen ({} KiB)",
+            fb.width * fb.height * 4 / 1024
+        );
+        return None;
+    };
+    let pictures = icons::init();
+    log_ok!(
+        "Drew the icons of the desktop ({pictures} pictures of {} and {} pixels)",
+        icons::SMALL,
+        icons::LARGE
+    );
+    log_ok!("Started clipboard (empty)");
+    // What the programs are called is in their files, and which programs
+    // there are is in the registry.
+    apps::refresh();
+    let listed = apps::listed();
+    let names: Vec<&str> = listed.iter().map(|listed| listed.program.title()).collect();
+    log_ok!(
+        "Started program manager ({}; up to {} windows)",
+        names.join(", "),
+        apps::MAX_WINDOWS
+    );
+
+    // Where the windows go that the start opens, if it opens any: the file
+    // explorer in the top-left corner of the screen and the command prompt
+    // in the bottom-right one, both small enough to leave a step between
+    // them, so that the title bar of the window behind shows.
+    let (work_width, work_height) = desktop::work_area(fb.width, fb.height);
+    let (frame_width, frame_height) = desktop::frame_size(0, 0);
+    // The largest client area a window can have.
+    let room = (
+        work_width.saturating_sub(2 * WINDOW_MARGIN + frame_width + OVERLAP_STEP),
+        work_height.saturating_sub(2 * WINDOW_MARGIN + frame_height + OVERLAP_STEP),
+    );
+    let (columns, rows) = duffos_gfx::grid::grid_size(room.0, room.1);
+    let (columns, rows) = (columns.min(apps::PROMPT_COLUMNS), rows.min(apps::PROMPT_ROWS));
+    let prompt_size = duffos_gfx::grid::client_size(columns, rows);
+    let prompt_frame = desktop::frame_size(prompt_size.0, prompt_size.1);
+    let prompt_at = (
+        work_width.saturating_sub(WINDOW_MARGIN + prompt_frame.0) as i32,
+        work_height.saturating_sub(WINDOW_MARGIN + prompt_frame.1) as i32,
+    );
+    let explorer_at = (WINDOW_MARGIN as i32, WINDOW_MARGIN as i32);
+
+    // The File Explorer has the size it asks for, as far as there is room.
+    let explorer_place = Place {
+        size: None,
+        at: Some(explorer_at),
+        room: Some(room),
+    };
+    let prompt_place = Place {
+        size: Some(prompt_size),
+        at: Some(prompt_at),
+        room: None,
+    };
+    // A program that cannot be started has said so in the log.
+    let at_start = AtStart::choose();
+    match at_start {
+        AtStart::Nothing => {
+            log_info!("No program is opened at the start; the Menu and the icons of the desktop open them");
+        }
+        AtStart::CarriedPrompt => {
+            log_info!(
+                "There is no volume to start a program from; the Command Prompt that the kernel carries is opened"
+            );
+        }
+        AtStart::TwoWindows => {
+            log_info!(
+                "This is a test build that opens a File Explorer and a Command Prompt at the start (feature start-windows)"
+            );
+            let _ = apps::launch_own_at(programs::EXPLORER, Some(String::from(FIRST_FOLDER)), explorer_place);
+        }
+    }
+    // The window that is added last is in front and has the keyboard: the
+    // command prompt, so that typing works from the start.
+    if at_start != AtStart::Nothing && apps::launch_own_at(programs::PROMPT, None, prompt_place).is_ok() {
+        log_info!("The command prompt shows {columns}x{rows} characters");
+    }
+
+    // The log must be off the screen before the desktop draws on it. From
+    // here on the log goes to the serial port and to `dmesg` only.
+    console::release_screen();
+    match task::spawn("desktop", move || desktop.run()) {
+        Ok(task) => {
+            let deadline = Deadline::after_ms(DESKTOP_START_TIMEOUT_MS);
+            while !desktop::is_showing() && !deadline.expired() {
+                task::sleep_ms(time::MS_PER_TICK);
+            }
+            if desktop::is_showing() {
+                let windows = desktop::window_count();
+                let in_words = windows_in_words(windows);
+                if windows == 0 {
+                    log_ok!("Started window manager ({in_words}; {work_width}x{work_height} pixels for windows)");
+                } else {
+                    log_ok!("Started window manager ({in_words} on {work_width}x{work_height} pixels)");
+                }
+                let buttons = desktop::task_button_count();
+                let current = settings::get();
+                let buttons_in_words = if windows == 0 {
+                    String::from("no button for a window yet")
+                } else {
+                    format!(
+                        "{buttons} {} for {in_words}",
+                        if buttons == 1 { "button" } else { "buttons" }
+                    )
+                };
+                log_ok!(
+                    "Started taskbar (list of programs, {buttons_in_words}, {}, sign of the network, clock)",
+                    if current.group_windows {
+                        "one button for all windows of a program"
+                    } else {
+                        "one button for each window"
+                    }
+                );
+                // The icons on the background are the work of a program of
+                // the system, the Desktop. It is a file on the volume like
+                // the others; what goes wrong with it is in the log.
+                if fs::is_mounted() {
+                    apps::start_backdrop();
+                } else {
+                    log_info!("There is no volume to start the Desktop from; the desktop has no icons");
+                }
+                if !current.desktop_icons {
+                    log_info!("The icons of the desktop are switched off in Settings");
+                }
+                log_ok!("Started desktop ({}x{}, {in_words})", fb.width, fb.height);
+            } else {
+                log_fail!("Desktop — nothing was drawn within {DESKTOP_START_TIMEOUT_MS} ms");
+            }
+            Some(task)
+        }
+        Err(error) => {
+            console::take_screen();
+            log_fail!("Desktop — {error}");
+            None
+        }
+    }
+}

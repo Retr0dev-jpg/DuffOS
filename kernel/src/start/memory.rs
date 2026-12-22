@@ -1,0 +1,117 @@
+//! The start of the memory manager.
+
+use super::{Handoff, boot_halt};
+use crate::drivers::framebuffer;
+use crate::klog::{log_fail, log_info, log_ok, log_warn};
+use crate::mm::memmap::PAGE_SIZE;
+use crate::mm::{self, heap, paging, phys};
+use crate::util::Mib;
+
+/// Starts the memory manager: frame allocator, page tables and heap.
+pub fn set_up_memory(handoff: &Handoff) {
+    let map = handoff.memory_map;
+    log_info!(
+        "Physical memory: {} in {} regions, highest RAM address {:#x}",
+        Mib(map.ram_bytes()),
+        map.regions().len(),
+        map.highest_ram_address()
+    );
+
+    let kernel_image = handoff.image.and_then(|info| match mm::image::init(info) {
+        Ok(image) => {
+            log_ok!("Read kernel image headers ({} sections)", image.sections().len());
+            for section in image.sections() {
+                log_info!(
+                    "Kernel section {:<8} at {:#x} ({} KiB, {}{})",
+                    section.name(),
+                    section.start,
+                    section.size.div_ceil(1024),
+                    if section.writable { "writable" } else { "read-only" },
+                    if section.executable { ", executable" } else { "" }
+                );
+            }
+            Some(image)
+        }
+        Err(error) => {
+            log_warn!("Kernel image headers — {error}; the image stays writable and executable");
+            None
+        }
+    });
+
+    match phys::init(map) {
+        Ok(report) => log_ok!(
+            "Started physical memory manager ({} free in {} frames, {} KiB bitmap at {:#x})",
+            Mib(report.free_frames as u64 * PAGE_SIZE),
+            report.free_frames,
+            report.bitmap_bytes.div_ceil(1024),
+            report.bitmap_address
+        ),
+        Err(error) => {
+            log_fail!("Physical memory manager — {error}");
+            boot_halt("a frame allocator");
+        }
+    }
+
+    match paging::build(map, kernel_image, framebuffer::info()) {
+        Ok(report) => log_ok!(
+            "Built kernel page tables ({}-level, identity map of {} GiB, {} image sections protected)",
+            report.levels,
+            report.identity_limit >> 30,
+            report.protected_sections
+        ),
+        Err(error) => {
+            log_fail!("Kernel page tables — {error}");
+            boot_halt("its own page tables");
+        }
+    }
+    match paging::activate() {
+        Ok(state) => {
+            log_ok!(
+                "Switched to kernel page tables (root at {:#x}, write protection on, no-execute {})",
+                state.root,
+                if state.no_execute { "on" } else { "not supported by this CPU" }
+            );
+            if framebuffer::info().is_some() {
+                log_info!(
+                    "Framebuffer is mapped {}",
+                    if state.write_combining { "write-combining" } else { "with default caching (CPU has no PAT)" }
+                );
+            }
+        }
+        Err(error) => {
+            log_fail!("Switch to kernel page tables — {error}");
+            boot_halt("its own page tables");
+        }
+    }
+    match paging::self_test() {
+        Ok(()) => log_ok!("Verified page tables (addresses that are mapped anew lead to their new memory)"),
+        Err(reason) => {
+            log_fail!("Kernel page tables self-test — {reason}");
+            boot_halt("working page tables");
+        }
+    }
+
+    match heap::init() {
+        Ok(bytes) => log_ok!("Initialized kernel heap ({} KiB at {:#x})", bytes / 1024, paging::HEAP_BASE),
+        Err(error) => {
+            log_fail!("Kernel heap — {error}");
+            boot_halt("a heap");
+        }
+    }
+    match heap::self_test() {
+        Ok(mapped) => log_ok!(
+            "Verified kernel heap (allocate, grow to {} KiB, release)",
+            mapped / 1024
+        ),
+        Err(reason) => {
+            log_fail!("Kernel heap self-test — {reason}");
+            boot_halt("a working heap");
+        }
+    }
+    let (free, tracked) = phys::frame_counts();
+    log_info!(
+        "Memory after kernel setup: {} free of {} managed",
+        Mib(free as u64 * PAGE_SIZE),
+        Mib(tracked as u64 * PAGE_SIZE)
+    );
+}

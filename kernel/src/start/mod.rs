@@ -1,0 +1,34 @@
+//! The phases of the start, a file for each part of the system. `kernel_main`
+//! calls them in their order. A phase does its steps one after the other and
+//! logs the real outcome of each once it has finished: whatever has to start
+//! with the system adds its step to the phase it belongs to, or is a phase
+//! of its own.
+
+use crate::arch::cpu;
+use crate::boot::{ImageInfo, LiveImage, RsdpLocation};
+use crate::drivers::serial;
+use crate::klog::log_fail;
+use crate::mm::memmap::PhysicalMemoryMap;
+
+pub mod desktop;
+pub mod firmware;
+pub mod memory;
+pub mod processor;
+pub mod storage;
+pub mod user;
+
+/// What the firmware phase passes on to the rest of the boot sequence.
+pub struct Handoff {
+    pub image: Option<ImageInfo>,
+    pub rsdp: Option<RsdpLocation>,
+    /// The disk image of a live medium, if the kernel was started from one.
+    pub live_image: Option<LiveImage>,
+    pub memory_map: &'static PhysicalMemoryMap,
+}
+
+/// Stops the boot after a step has failed that the kernel cannot do without.
+fn boot_halt(missing: &str) -> ! {
+    log_fail!("Boot — cannot continue without {missing}; system halted");
+    serial::flush();
+    cpu::halt_forever()
+}

@@ -1,0 +1,76 @@
+//! The start of user space, where the programs run.
+
+use crate::arch::interrupts;
+use crate::klog::{log_fail, log_info, log_ok, log_warn};
+use crate::user;
+use crate::util::Mib;
+
+/// Prepares the system for programs that are not part of the kernel, and
+/// proves with a test program that they run and can be contained.
+pub fn start_user_space() {
+    let space = match user::init() {
+        Ok(space) => space,
+        Err(error) => {
+            log_fail!("User space — {error}; programs cannot be started");
+            return;
+        }
+    };
+    log_ok!(
+        "Made the segments of the programs usable (ring 3 code and data in the GDT; the TSS names the kernel stack of the running task)"
+    );
+    log_ok!(
+        "Opened the system call gate (interrupt {:#x}, the only one a program may raise; contract version {})",
+        interrupts::SYSCALL_VECTOR,
+        duffos_abi::ABI_VERSION
+    );
+    let support = |on: bool| if on { "on" } else { "not supported by this CPU" };
+    log_ok!(
+        "Shielded the kernel from programs (floating-point and vector instructions trap; execution prevention {}, access prevention {})",
+        support(space.protection.smep),
+        support(space.protection.smap)
+    );
+    log_ok!(
+        "Started user space (an address space for each program, {}-level tables; up to {} programs, {} each at most, {} kept back for the kernel)",
+        space.levels,
+        user::MAX_PROGRAMS,
+        Mib(space.program_limit),
+        Mib(space.reserved)
+    );
+    log_ok!("Started program loader (ELF64 for x86_64 with a DuffOS note, linked to a fixed address)");
+    match user::carried_copy_bytes() {
+        0 => log_warn!(
+            "This kernel carries no copy of the Command Prompt: if the volume cannot be read, no program can be started"
+        ),
+        bytes => log_info!(
+            "The kernel carries a copy of the Command Prompt ({} KiB), for when its file on the volume cannot be read",
+            bytes.div_ceil(1024)
+        ),
+    }
+    match user::self_test() {
+        Ok(test) => {
+            log_ok!(
+                "Verified user space ({} test programs in {} ms: system calls from ring 3, bad pointers and unknown calls refused, two copies with memory of their own, a write to kernel memory contained, an endless loop ended from outside)",
+                test.programs,
+                test.elapsed_ms
+            );
+            log_info!(
+                "A system call takes about {} ns ({} clock cycles, the average of {} calls)",
+                test.nanoseconds_per_call,
+                test.cycles_per_call,
+                test.timed_calls
+            );
+            if test.frames_lost == 0 {
+                log_info!("The test programs gave back every frame they had");
+            } else {
+                log_warn!(
+                    "User space — {} frames did not come back after the test programs had ended",
+                    test.frames_lost
+                );
+            }
+        }
+        Err(error) => {
+            user::close();
+            log_fail!("User space self-test — {error}; programs cannot be started");
+        }
+    }
+}

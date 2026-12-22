@@ -1,0 +1,323 @@
+//! The start of the disks: their drivers, the search for the volume of the
+//! system, mounting it as `/`, and the folders that have to be on it.
+
+use alloc::boxed::Box;
+use alloc::format;
+use alloc::vec::Vec;
+
+use duffos_fs::block::{Partition, SECTOR_SIZE};
+use duffos_fs::fat32::Fat32;
+use duffos_fs::gpt::{self, GptError, GptPartition, Guid};
+use duffos_fs::{FileSystem, FsError};
+
+use crate::boot::LiveImage;
+use crate::drivers::ahci::{self, PortOutcome};
+use crate::drivers::ramdisk::RamDisk;
+use crate::drivers::{disk, pci, usb};
+use crate::fs;
+use crate::klog::{log_fail, log_info, log_ok, log_warn};
+use crate::util::Mib;
+
+/// Starts the storage driver: takes over the AHCI controllers and registers
+/// the disks behind them, then the disks on the USB ports. The disk image of
+/// a live medium becomes a disk of its own, ahead of all others, so that its
+/// file system is the one that gets mounted.
+pub fn start_storage_driver(live_image: Option<LiveImage>) {
+    let mut ram_disk = false;
+    if let Some(image) = live_image {
+        // SAFETY: the firmware set the pieces of the image aside for the
+        // kernel (memory of the type "loader data"), so the frame allocator
+        // never hands them out and nothing else refers to them; all RAM is
+        // identity mapped writable.
+        match unsafe { RamDisk::new(image.chunk_addresses(), image.chunk_bytes, image.bytes) } {
+            Some(disk) => {
+                let number = disk::register("RAM disk".into(), Box::new(disk));
+                ram_disk = true;
+                log_ok!(
+                    "Registered live image as disk {number} (RAM disk, {}, {} sectors)",
+                    Mib(image.bytes),
+                    image.bytes / SECTOR_SIZE as u64
+                );
+                log_info!(
+                    "Disk {number} exists in memory only: what is written to it is lost when the computer is switched off or restarted"
+                );
+            }
+            None => log_fail!("RAM disk — the live image in memory is not a whole number of sectors"),
+        }
+    }
+
+    let mut controllers = 0;
+    let mut disks = 0;
+    for device in pci::devices().iter().filter(|device| device.is_ahci()) {
+        controllers += 1;
+        let host = match ahci::init(device) {
+            Ok(host) => host,
+            Err(error) => {
+                log_fail!("AHCI controller at {} — {error}", device.location);
+                continue;
+            }
+        };
+        log_ok!(
+            "Initialized AHCI controller at {} (AHCI {}, {} ports, {} command slots, {}-bit addresses{})",
+            device.location,
+            host.version,
+            host.port_count,
+            host.command_slots,
+            if host.wide_addresses { 64 } else { 32 },
+            if host.taken_from_firmware { ", taken over from the firmware" } else { "" }
+        );
+        let mut empty = 0;
+        for (port, outcome) in host.ports {
+            match outcome {
+                PortOutcome::Empty => empty += 1,
+                PortOutcome::Other(kind) => log_info!("AHCI port {port}: {kind}, not used"),
+                PortOutcome::Failed(error) => log_fail!("AHCI port {port} — {error}"),
+                PortOutcome::Disk(found) => {
+                    let identity = *found.identity();
+                    let name = format!("{} on AHCI port {port}", identity.model);
+                    let number = disk::register(name, Box::new(found));
+                    disks += 1;
+                    log_ok!(
+                        "Detected SATA disk on AHCI port {port} as disk {number} ({}, {}, {} sectors)",
+                        identity.model,
+                        Mib(identity.sectors * SECTOR_SIZE as u64),
+                        identity.sectors
+                    );
+                    log_info!(
+                        "Disk {number}: serial number {}, firmware {}, write cache {}",
+                        identity.serial,
+                        identity.firmware,
+                        if identity.write_cache_enabled { "on" } else { "off" }
+                    );
+                }
+            }
+        }
+        if empty > 0 {
+            log_info!("AHCI controller at {}: {empty} ports without a device", device.location);
+        }
+    }
+    // USB disks come after the SATA disks, in the order of their ports.
+    let usb_disks = usb::register_disks();
+    let count = |disks: usize| if disks == 1 { "disk" } else { "disks" };
+    match (disks, usb_disks) {
+        (0, 0) => {
+            // What could have held a disk decides what is said to be missing.
+            let (missing, hint) = match (controllers, usb::has_controller()) {
+                (0, false) => ("AHCI controller", "; the disk must be attached to a SATA controller"),
+                (_, false) => ("SATA disk", ""),
+                (0, true) => (
+                    "AHCI controller and no USB disk",
+                    "; the disk must be attached to a SATA controller or to a USB port",
+                ),
+                (_, true) => ("SATA disk and no USB disk", ""),
+            };
+            if ram_disk {
+                // A system started from a live medium needs no disk of its own.
+                log_info!("No {missing} found; the RAM disk is the only disk");
+            } else {
+                log_fail!("Storage driver — no {missing} found{hint}");
+            }
+        }
+        (_, 0) => log_ok!("Started storage driver (AHCI, {disks} {})", count(disks)),
+        (0, _) => log_ok!("Started storage driver (USB, {usb_disks} {})", count(usb_disks)),
+        _ => log_ok!(
+            "Started storage driver (AHCI, {disks} {}; USB, {usb_disks} {})",
+            count(disks),
+            count(usb_disks)
+        ),
+    }
+}
+
+/// GPT name of the partition that holds the root file system. The image
+/// builder (`xtask`) gives the partition this name.
+const ROOT_PARTITION_NAME: &str = "DuffOS";
+
+/// Reads the partition table of every disk and returns the disk number and
+/// the table entry of the root partition.
+fn find_root_partition() -> Option<(usize, GptPartition)> {
+    let mut root = None;
+    for number in 0..disk::count() {
+        let Some(mut device) = disk::open(number) else {
+            continue;
+        };
+        let table = match gpt::read(&mut device) {
+            Ok(table) => table,
+            Err(GptError::NoTable) => {
+                log_info!("Disk {number} has no GUID partition table and is not used");
+                continue;
+            }
+            Err(error) => {
+                log_fail!("Partition table of disk {number} — {error}");
+                continue;
+            }
+        };
+        if table.from_backup {
+            log_warn!("Partition table of disk {number} — the primary copy is damaged; using the backup copy");
+        }
+        log_ok!(
+            "Read partition table of disk {number} (GPT, {} {})",
+            table.partitions.len(),
+            if table.partitions.len() == 1 { "partition" } else { "partitions" }
+        );
+        for partition in table.partitions {
+            log_info!(
+                "Disk {number} partition {}: {} \"{}\", {}, first sector {}",
+                partition.number,
+                partition.type_name(),
+                partition.name,
+                Mib(partition.sectors() * SECTOR_SIZE as u64),
+                partition.first_lba
+            );
+            if partition.type_guid != Guid::BASIC_DATA || partition.name != ROOT_PARTITION_NAME {
+                continue;
+            }
+            match root.as_ref().map(|(first, _)| *first) {
+                None => root = Some((number, partition)),
+                Some(first) => log_info!(
+                    "Disk {number} partition {} is not used: disk {first} already provides the root file system",
+                    partition.number
+                ),
+            }
+        }
+    }
+    root
+}
+
+/// Mounts the root file system and starts the file system service.
+pub fn mount_root_file_system() {
+    let Some((number, partition)) = find_root_partition() else {
+        log_fail!("Root file system — no basic data partition named \"{ROOT_PARTITION_NAME}\" found");
+        return;
+    };
+    let device =
+        disk::open(number).and_then(|disk| Partition::new(disk, partition.first_lba, partition.sectors()).ok());
+    let Some(device) = device else {
+        log_fail!("Root file system — partition {} of disk {number} cannot be opened", partition.number);
+        return;
+    };
+    let mut volume = match Fat32::mount(device, fs::clock) {
+        Ok(volume) => volume,
+        Err(error) => {
+            log_fail!("Root file system (disk {number}, partition {}) — {error}", partition.number);
+            return;
+        }
+    };
+
+    if volume.was_dirty() {
+        log_warn!("Root file system — it was not unmounted cleanly; checking it");
+        match volume.check() {
+            Ok(report) => match report.damage {
+                None => log_ok!(
+                    "Checked root file system ({} files, {} folders; freed {} lost clusters, cleared {} stray name entries, removed {} names left by renaming, repaired {} FAT sectors)",
+                    report.files,
+                    report.folders,
+                    report.reclaimed_clusters,
+                    report.orphaned_slots,
+                    report.second_names,
+                    report.mirrored_sectors
+                ),
+                Some(damage) => log_warn!(
+                    "Root file system check — {damage}; nothing was repaired and the volume stays marked for checking"
+                ),
+            },
+            Err(error) => log_fail!("Root file system check — {error}"),
+        }
+    }
+    match volume.info() {
+        Ok(info) => log_ok!(
+            "Mounted FAT32 volume \"{}\" as / (disk {number}, partition {}; {} total, {} free, {}-byte clusters)",
+            info.label,
+            partition.number,
+            Mib(info.total_bytes),
+            Mib(info.free_bytes),
+            info.cluster_bytes
+        ),
+        Err(error) => log_warn!("Root file system — mounted, but its free space is unknown ({error})"),
+    }
+
+    if !fs::set_root(volume) {
+        log_fail!("File system service — a root file system is already mounted");
+        return;
+    }
+    match fs::list("/") {
+        Ok(entries) => {
+            log_ok!("Started file system service (/ has {} entries)", entries.len());
+            prepare_home_folders();
+            prepare_desktop_folders();
+        }
+        Err(error) => log_fail!("File system service — cannot list /: {error}"),
+    }
+}
+
+/// The folders that the File Explorer has places for and that Notepad
+/// saves to first.
+const HOME_FOLDERS: [&str; 3] = ["/Home", "/Home/Documents", "/Home/Pictures"];
+
+/// Makes sure the folders are there that the file explorer has places for
+/// and that Notepad saves to first.
+fn prepare_home_folders() {
+    let folders = HOME_FOLDERS;
+    let mut made = 0;
+    for folder in folders {
+        let result = match fs::metadata(folder) {
+            Ok(found) if found.is_dir => Ok(()),
+            Ok(_) => Err(FsError::NotAFolder),
+            Err(FsError::NotFound) => fs::create_dir(folder).map(|()| made += 1),
+            Err(error) => Err(error),
+        };
+        if let Err(error) = result {
+            log_warn!("Home folders — {folder}: {error}");
+            return;
+        }
+    }
+    log_ok!("Home folders are in place ({}; {made} of them new)", folders.join(", "));
+}
+
+/// Makes sure the folders are there that hold the icons of the desktop
+/// and what was deleted. A volume that was made by the build tool has both.
+/// One that an older DuffOS has used has neither: it gets them here, and its
+/// desktop the icons of a new one, which the log says.
+fn prepare_desktop_folders() {
+    use duffos_desk::standard;
+    use duffos_fs::WriteMode;
+
+    match fs::metadata(standard::BIN) {
+        Ok(found) if found.is_dir => {}
+        Ok(_) => log_warn!("Recycle Bin — {} is a file and not a folder", standard::BIN),
+        Err(FsError::NotFound) => match fs::create_dir(standard::BIN) {
+            Ok(()) => log_ok!("Made the folder of the Recycle Bin ({})", standard::BIN),
+            Err(error) => log_warn!("Recycle Bin — {}: {error}", standard::BIN),
+        },
+        Err(error) => log_warn!("Recycle Bin — {}: {error}", standard::BIN),
+    }
+    match fs::metadata(standard::FOLDER) {
+        Ok(found) if found.is_dir => return,
+        Ok(_) => {
+            log_warn!("Desktop — {} is a file and not a folder; the desktop has no icons", standard::FOLDER);
+            return;
+        }
+        Err(FsError::NotFound) => {}
+        Err(error) => {
+            log_warn!("Desktop — {}: {error}", standard::FOLDER);
+            return;
+        }
+    }
+    if let Err(error) = fs::create_dir(standard::FOLDER) {
+        log_warn!("Desktop — {}: {error}", standard::FOLDER);
+        return;
+    }
+    let mut made = Vec::new();
+    for icon in standard::SEVEN {
+        let path = format!("{}/{}", standard::FOLDER, icon.file_name());
+        match fs::write(&path, icon.shortcut().text().as_bytes(), WriteMode::Replace) {
+            Ok(()) => made.push(icon.label),
+            Err(error) => log_warn!("Desktop — {path}: {error}"),
+        }
+    }
+    log_ok!(
+        "Made the folder of the desktop ({}, with the {} icons of a new desktop: {})",
+        standard::FOLDER,
+        made.len(),
+        made.join(", ")
+    );
+}
