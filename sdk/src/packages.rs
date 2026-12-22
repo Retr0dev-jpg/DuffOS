@@ -73,6 +73,10 @@ impl System for Here {
         fs::rename(from, to).map_err(|error| format!("{from} cannot be moved to {to}: {}", fs::describe(error)))
     }
 
+    fn sync(&mut self) -> Result<(), Failure> {
+        fs::sync("/").map_err(|error| format!("The disk cannot write down what was changed: {}", fs::describe(error)))
+    }
+
     fn room(&mut self) -> Result<Room, Failure> {
         let volume = fs::volume().map_err(|error| format!("The volume does not say how much room it has: {}", fs::describe(error)))?;
         Ok(Room {

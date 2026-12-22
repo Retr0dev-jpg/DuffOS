@@ -81,6 +81,10 @@ impl System for Kernel {
         fs::rename(from, to).map_err(|error| format!("{from} to {to}: {error}"))
     }
 
+    fn sync(&mut self) -> Result<(), Failure> {
+        fs::sync().map_err(|error| failed("/", error))
+    }
+
     fn room(&mut self) -> Result<Room, Failure> {
         let info = fs::info().map_err(|error| failed("/", error))?;
         Ok(Room {

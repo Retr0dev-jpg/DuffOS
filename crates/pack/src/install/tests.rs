@@ -35,6 +35,8 @@ struct Fake {
     fail_change: Option<usize>,
     /// Changes made so far.
     changes: usize,
+    /// What they were, with the waits for the medium among them.
+    made: Vec<String>,
 }
 
 const CUT: &str = "the power is off";
@@ -54,6 +56,7 @@ impl Fake {
             cut: None,
             fail_change: None,
             changes: 0,
+            made: Vec::new(),
         };
         for folder in ["/Apps", "/System", "/Home", "/samples"] {
             fake.nodes.insert(folder.to_lowercase(), (folder[1..].to_string(), Node::Folder));
@@ -71,10 +74,11 @@ impl Fake {
     }
 
     /// One more change, unless it is the one that fails.
-    fn change(&mut self) -> Result<(), Failure> {
+    fn change(&mut self, what: &str) -> Result<(), Failure> {
         self.step()?;
         let index = self.changes;
         self.changes += 1;
+        self.made.push(what.to_string());
         if self.fail_change == Some(index) {
             return Err("the volume is full".to_string());
         }
@@ -158,7 +162,7 @@ impl System for Fake {
     }
 
     fn create_dir(&mut self, path: &str) -> Result<(), Failure> {
-        self.change()?;
+        self.change(&format!("make {path}"))?;
         if self.node(path).is_some() || !self.parent_is_folder(path) {
             return Err(format!("{path} cannot be made"));
         }
@@ -167,7 +171,7 @@ impl System for Fake {
     }
 
     fn write(&mut self, path: &str, data: &[u8], append: bool) -> Result<(), Failure> {
-        self.change()?;
+        self.change(&format!("write {path}"))?;
         if !self.parent_is_folder(path) || self.node(path) == Some(&Node::Folder) {
             return Err(format!("{path} cannot be written"));
         }
@@ -191,7 +195,7 @@ impl System for Fake {
     }
 
     fn remove(&mut self, path: &str) -> Result<(), Failure> {
-        self.change()?;
+        self.change(&format!("remove {path}"))?;
         let inside = format!("{}/", path.to_lowercase());
         if self.node(path).is_none() || self.nodes.keys().any(|other| other.starts_with(&inside)) {
             return Err(format!("{path} cannot be removed"));
@@ -203,7 +207,7 @@ impl System for Fake {
     }
 
     fn rename(&mut self, from: &str, to: &str) -> Result<(), Failure> {
-        self.change()?;
+        self.change(&format!("rename {from}"))?;
         if self.node(from).is_none() || self.node(to).is_some() || !self.parent_is_folder(to) {
             return Err(format!("{from} cannot be moved to {to}"));
         }
@@ -222,6 +226,10 @@ impl System for Fake {
         Ok(())
     }
 
+    fn sync(&mut self) -> Result<(), Failure> {
+        self.change("sync")
+    }
+
     fn room(&mut self) -> Result<Room, Failure> {
         self.step()?;
         Ok(Room {
@@ -236,13 +244,13 @@ impl System for Fake {
     }
 
     fn set(&mut self, key: &str, value: &str) -> Result<(), Failure> {
-        self.change()?;
+        self.change(&format!("set {key}"))?;
         self.registry.insert(key.to_lowercase(), (key.to_string(), value.to_string()));
         Ok(())
     }
 
     fn unset(&mut self, key: &str) -> Result<(), Failure> {
-        self.change()?;
+        self.change(&format!("unset {key}"))?;
         self.registry.remove(&key.to_lowercase());
         Ok(())
     }
@@ -666,6 +674,36 @@ fn putting_right_can_be_cut_off_too() {
 }
 
 #[test]
+fn the_medium_has_what_the_next_step_relies_on() {
+    // Where the journal is written and where it is removed, among the changes
+    // from the one with the number `from` on.
+    let journal = |fake: &Fake, from: usize| {
+        let at = |what: String| fake.made.iter().skip(from).position(|made| *made == what).map(|index| from + index);
+        (at(format!("write {JOURNAL}")), at(format!("remove {JOURNAL}")))
+    };
+    let mut fake = with_clock_1();
+    let from = fake.changes;
+    put_on(&mut fake, &clock_2()).unwrap();
+    let (Some(written), Some(removed)) = journal(&fake, from) else {
+        panic!("an installation has a journal: {:?}", fake.made);
+    };
+    // The journal is there for good before anything is touched, everything
+    // is there for good before the journal goes, and that it is gone is for
+    // good before the old version goes.
+    assert_eq!(fake.made[written + 1], "sync");
+    assert_eq!(fake.made[removed - 1], "sync");
+    assert_eq!(fake.made[removed + 1], "sync");
+    assert_eq!(fake.made[removed + 2], format!("remove {OLD}/Clock/clock.app"));
+
+    // Undoing one is no different.
+    let mut fake = with_clock_1();
+    fake.fail_change = Some(removed - 2);
+    put_on(&mut fake, &clock_2()).unwrap_err();
+    let (_, removed) = journal(&fake, from);
+    assert_eq!(fake.made[removed.unwrap() - 1], "sync");
+}
+
+#[test]
 fn a_step_that_fails_is_undone_at_once() {
     for (before, package) in [(Fake::new(), clock_1()), (with_clock_1(), clock_2())] {
         let mut after = before.clone();
@@ -683,8 +721,9 @@ fn a_step_that_fails_is_undone_at_once() {
                     assert_eq!(fake.node(JOURNAL), None);
                     undone += 1;
                 }
-                // What fails after the journal is gone is the removal of
-                // the old version, which the next start makes up for.
+                // What fails after the journal is gone is the wait for the
+                // medium or the removal of the old version, which the next
+                // start makes up for.
                 Ok(()) => {
                     recover(&mut fake).unwrap();
                     assert!(whole(&fake, &before, &after, &format!("change {failing} failed")));

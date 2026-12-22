@@ -35,6 +35,12 @@
 //! back as it was, the old version included. The system calls it when it
 //! starts, [`install`] calls it itself when a step fails.
 //!
+//! A disk may keep what it is told to write in a cache and carry it out in
+//! another order, so at three places the installer waits until everything is
+//! on the medium ([`System::sync`]): once the journal is written, before it is
+//! removed, and before the old version, which nobody could bring back then,
+//! is removed.
+//!
 //! What is written here does not know how files and the registry are
 //! reached: it is told through [`System`]. The Installer reaches them with
 //! the calls of a program, the kernel with its own functions, and the
@@ -115,6 +121,9 @@ pub trait System {
     fn remove(&mut self, path: &str) -> Result<(), Failure>;
     /// Moves a file or folder to another name, in another folder too.
     fn rename(&mut self, from: &str, to: &str) -> Result<(), Failure>;
+    /// Waits until every change made so far is where a power cut does not
+    /// take it away again.
+    fn sync(&mut self) -> Result<(), Failure>;
     /// How much room the volume has.
     fn room(&mut self) -> Result<Room, Failure>;
     /// The text a key of the registry holds, if it holds a text.
@@ -640,6 +649,7 @@ fn run(
         &plan.folder,
         &plan.program,
     )?;
+    system.sync()?;
     system.remove(JOURNAL)
 }
 
@@ -673,7 +683,8 @@ pub fn install(
             folder: plan.folder.clone(),
             old: plan.replaces.clone(),
         };
-        system.write(JOURNAL, journal.text().as_bytes(), false)
+        system.write(JOURNAL, journal.text().as_bytes(), false)?;
+        system.sync()
     })();
     if let Err(why) = prepared {
         // A journal that was written in part says nothing, and goes.
@@ -684,9 +695,10 @@ pub fn install(
     }
     match run(system, head, plan, &mut read, &mut progress) {
         Ok(()) => {
-            // The old version is of no use any more. If it cannot be
-            // removed now, the next start removes it.
-            let _ = clear(system, OLD);
+            // The old version is of no use any more, once nothing can bring
+            // the journal back. If it cannot be removed now, the next start
+            // removes it.
+            let _ = system.sync().and_then(|()| clear(system, OLD));
             Ok(())
         }
         Err(why) => match recover(system) {
@@ -799,6 +811,7 @@ pub fn recover(system: &mut impl System) -> Result<Recovered, Failure> {
             }
         }
     };
+    system.sync()?;
     system.remove(JOURNAL)?;
     clear(system, OLD)?;
     Ok(found)
