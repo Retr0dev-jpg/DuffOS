@@ -31,6 +31,11 @@
 //! If it is taken, the line is left to the one who has it, who looks again after
 //! letting go of it.
 //!
+//! A program can have more lines written than can be shown. So that nobody else
+//! is kept busy with them, only a few lines are left to others: a task that
+//! writes many waits for its turn after all, and whoever shows lines hands over
+//! to it as soon as its own are done. The rules are in [`duffos_kcore::turns`].
+//!
 //! So a line may not have been shown yet when [`log`] returns. Before the
 //! processor is stopped, or something is done that could stop it, everything has
 //! to be ([`finish`], which `serial::flush` begins with). A panic does not wait
@@ -43,12 +48,14 @@ use alloc::string::String;
 use core::fmt::{self, Write};
 
 use duffos_kcore::logring::{LogRing, Place};
+use duffos_kcore::turns::{Step, Turns};
 
 use crate::arch::cpu;
 use crate::drivers::serial::{self, Port};
 use crate::gui::console::Console;
-use crate::sync::{Mutex, SpinLock};
+use crate::sync::{Mutex, MutexGuard, SpinLock};
 use crate::task::{self, TaskError};
+use crate::time::{self, Deadline};
 use crate::util::FixedString;
 
 /// Size of the kernel log ring buffer in bytes.
@@ -95,8 +102,11 @@ struct Log {
     /// Before the first line that is not on the serial port and the console
     /// yet. Moved on by the one who shows it, after that.
     shown: Place,
-    /// Test builds only: lines for the serial port alone that wait for their
-    /// turn, each with the number of the log line that comes after it.
+    /// How many have been shown, and whose turn it is to show more. The lines
+    /// below count as well.
+    turns: Turns,
+    /// Test builds only: lines for the serial port alone that have not been
+    /// shown yet, each with the number of the log line that comes after it.
     #[cfg(feature = "test-mirror")]
     asides: VecDeque<(u64, String)>,
 }
@@ -106,6 +116,7 @@ static LOG: SpinLock<Log> = SpinLock::new(
     Log {
         ring: LogRing::new(),
         shown: Place::START,
+        turns: Turns::new(),
         #[cfg(feature = "test-mirror")]
         asides: VecDeque::new(),
     },
@@ -127,20 +138,17 @@ enum Next {
 }
 
 impl Log {
-    /// Whether everything has been shown.
-    fn is_shown(&self) -> bool {
-        #[cfg(feature = "test-mirror")]
-        if !self.asides.is_empty() {
-            return false;
-        }
-        self.shown == self.ring.end()
-    }
-
-    /// What has to be shown next, if anything. A line of the log is copied into
+    /// What has to be shown next by somebody who wants the lines up to the one
+    /// with the number `mine` to be shown. `None` if nothing is left, or if the
+    /// rest is for somebody else to show. A line of the log is copied into
     /// `buffer`; one of the tests is taken out.
-    fn next(&mut self, buffer: &mut [u8; MAX_LINE]) -> Option<Next> {
+    fn next(&mut self, mine: u64, buffer: &mut [u8; MAX_LINE]) -> Option<Next> {
+        if !self.turns.goes_on(mine) {
+            return None;
+        }
         #[cfg(feature = "test-mirror")]
         if self.asides.front().is_some_and(|&(before, _)| before <= self.shown.line()) {
+            self.turns.showed(1);
             return self.asides.pop_front().map(|(_, text)| Next::Aside(text));
         }
         let line = self.ring.read(self.shown, buffer)?;
@@ -167,11 +175,12 @@ static PRINTER: Mutex<Printer> = Mutex::new(
 );
 
 impl Printer {
-    /// Shows everything that has not been shown yet.
-    fn show_all(&mut self) {
+    /// Shows the lines up to the one with the number `mine`, and goes on with
+    /// those after it until nothing is left or somebody waits to do that.
+    fn show(&mut self, mine: u64) {
         let mut buffer = [0u8; MAX_LINE];
         loop {
-            let next = LOG.lock().next(&mut buffer);
+            let next = LOG.lock().next(mine, &mut buffer);
             match next {
                 Some(Next::Line { length, missed, next }) => {
                     if missed != 0 {
@@ -180,7 +189,9 @@ impl Printer {
                     let text = as_text(&buffer[..length]);
                     self.port.write_line(text);
                     self.console.write_line(text);
-                    LOG.lock().shown = next;
+                    let mut log = LOG.lock();
+                    log.shown = next;
+                    log.turns.showed(missed + 1);
                 }
                 #[cfg(feature = "test-mirror")]
                 Some(Next::Aside(text)) => self.port.write_line(&text),
@@ -198,48 +209,75 @@ fn missed_note(missed: u64) -> FixedString<80> {
     note
 }
 
-/// Shows what has not been shown yet, unless somebody else is doing it. Then
-/// that one does it: comes back at once.
-fn show() {
+/// Has everything shown that has not been shown yet: by the caller, or by
+/// somebody else who is doing it or waits for its turn. `mine` is the number of
+/// the last line that is the caller's own. If too many lines are left already,
+/// the caller waits for its turn to show them up to that one.
+fn show(mine: u64) {
+    let can_wait = cpu::interrupts_enabled() && task::can_wait();
     loop {
-        let Some(mut printer) = PRINTER.try_lock() else {
-            return;
+        let step = LOG.lock().turns.step(mine, can_wait);
+        let mut printer = match step {
+            Step::Nothing => return,
+            Step::TakeIfFree => {
+                let Some(printer) = PRINTER.try_lock() else {
+                    return;
+                };
+                LOG.lock().turns.begin();
+                printer
+            }
+            Step::Wait => wait_for_printer(),
         };
-        printer.show_all();
-        drop(printer);
-        // A line may have come between the last look and the release. Whoever
-        // wrote it has found the right taken and gone on.
-        if LOG.lock().is_shown() {
-            return;
-        }
+        printer.show(mine);
+        // Once more after the release. A line may have come between the last
+        // look and that, and whoever wrote it has found the right taken and gone
+        // on.
     }
 }
 
-/// Shows every line that is in the log by now. If somebody else is in the
-/// middle of one, waits for that one to come to its end, which takes interrupts:
-/// with them masked nobody else can go on, and only what is free to be shown is.
+/// Waits for the right to show lines. Whoever has it lets go of it as soon as
+/// its own lines are shown, and may leave others to the caller, who has to have
+/// them shown, or call [`show`] afterwards.
+fn wait_for_printer() -> MutexGuard<'static, Printer> {
+    LOG.lock().turns.wait();
+    let printer = PRINTER.lock();
+    LOG.lock().turns.waited();
+    printer
+}
+
+/// Shows every line that is in the log by now. If somebody else is showing
+/// some, waits for its turn, which takes interrupts: with them masked nobody
+/// else can go on, and only what is free to be shown is.
 pub fn finish() {
-    if cpu::interrupts_enabled() {
-        PRINTER.lock().show_all();
+    let mine = LOG.lock().turns.written();
+    let printer = if cpu::interrupts_enabled() {
+        Some(wait_for_printer())
+    } else {
+        PRINTER.try_lock()
+    };
+    if let Some(mut printer) = printer {
+        printer.show(mine);
     }
-    show();
+    show(mine);
 }
 
 /// Masks interrupts for good, for the end of a shutdown, at a moment when nobody
 /// is in the middle of a line. Whoever was would never come to its end, and
 /// nothing could be shown any more.
 pub fn mask_interrupts_between_lines() {
-    let printer = PRINTER.lock();
+    let printer = wait_for_printer();
     cpu::disable_interrupts();
+    // Nothing may be left to those who wait: they never get their turn.
+    LOG.lock().turns.nobody_waits();
     drop(printer);
-    show();
+    show(0);
 }
 
 /// Lets `f` work with the console, while no line is being shown.
 pub fn with_console<R>(f: impl FnOnce(&mut Console) -> R) -> R {
-    let result = f(&mut PRINTER.lock().console);
+    let result = f(&mut wait_for_printer().console);
     // Lines that came meanwhile were left to this task.
-    show();
+    show(0);
     result
 }
 
@@ -252,7 +290,7 @@ pub fn show_rest_in_emergency() {
     let Some(log) = LOG.try_lock() else {
         return;
     };
-    if log.is_shown() {
+    if log.turns.left() == 0 {
         return;
     }
     serial::emergency_write("\n");
@@ -289,8 +327,12 @@ pub fn log(level: Level, message: fmt::Arguments<'_>) {
     let _ = line.write_fmt(message);
     line.replace_control_characters();
 
-    LOG.lock().ring.push_line(line.as_str().as_bytes());
-    show();
+    let mine = {
+        let mut log = LOG.lock();
+        log.ring.push_line(line.as_str().as_bytes());
+        log.turns.wrote()
+    };
+    show(mine);
 }
 
 /// The text of a line that was copied out of the ring. Lines are stored from
@@ -309,7 +351,8 @@ fn for_lines(mut at: Place, end: Place, mut f: impl FnMut(&str)) {
     let mut buffer = [0u8; MAX_LINE];
     while at.line() < end.line() {
         let line = LOG.lock().ring.read(at, &mut buffer);
-        let Some(line) = line else {
+        // If all lines up to the end are gone by now, this is one after it.
+        let Some(line) = line.filter(|line| line.next.line() <= end.line()) else {
             return;
         };
         f(as_text(&buffer[..line.length]));
@@ -350,20 +393,13 @@ pub fn dropped_lines() -> u64 {
 /// what is in the log by now and before what comes later.
 #[cfg(feature = "test-mirror")]
 pub fn show_aside(text: String) {
-    /// Lines that may wait before whoever adds one waits as well. They take
-    /// memory of the heap, which a program that writes many of them must not
-    /// use up while the serial port is slow.
-    const MAX_WAITING: usize = 64;
-    while LOG.lock().asides.len() >= MAX_WAITING && cpu::interrupts_enabled() && task::can_wait() {
-        show();
-        task::yield_now();
-    }
-    {
+    let mine = {
         let mut log = LOG.lock();
         let before = log.ring.end().line();
         log.asides.push_back((before, text));
-    }
-    show();
+        log.turns.wrote()
+    };
+    show(mine);
 }
 
 /// Test builds only: a panic while a line is half on the serial port and another
@@ -388,8 +424,10 @@ pub enum SelfTestError {
     Waited,
     /// The line was not in the log when the task had written it.
     NotLogged,
-    /// The line was shown although somebody else had the right to do it, or was
-    /// not shown afterwards.
+    /// The task that shows lines went on with that of another one, although
+    /// somebody waited to do so.
+    NotLeft,
+    /// The line was not shown when it was to be.
     NotShown,
     /// There is no task that could write a line.
     Spawn(TaskError),
@@ -400,36 +438,48 @@ impl fmt::Display for SelfTestError {
         match self {
             SelfTestError::Waited => f.write_str("a task that writes a line waits for the one that shows lines"),
             SelfTestError::NotLogged => f.write_str("a line that was written is not in the log"),
-            SelfTestError::NotShown => f.write_str("a line that was left to somebody else is not shown when it should be"),
+            SelfTestError::NotLeft => f.write_str("a task goes on showing the lines of others while somebody waits to do it"),
+            SelfTestError::NotShown => f.write_str("a line that was left to somebody else is not shown"),
             SelfTestError::Spawn(error) => write!(f, "cannot create a task: {error}"),
         }
     }
 }
 
 /// Proves that a task which logs while another one shows lines goes on without
-/// waiting, and that its line is not lost. Must be called when no other task
-/// logs.
+/// waiting, that its line is not lost, and that it is left to somebody who waits
+/// for its turn to show lines.
 pub fn self_test() -> Result<(), SelfTestError> {
-    let printer = PRINTER.lock();
-    let before = LOG.lock().ring.end();
+    let mut printer = PRINTER.lock();
+    let before = LOG.lock().turns.written();
     let writer = task::spawn("self-test 5", || {
         log_info!("This line was written by a task while another one had the serial port and the screen");
+        // It has gone on, and waits here.
+        finish();
     })
     .map_err(SelfTestError::Spawn)?;
-    let over = task::join(writer, SELF_TEST_TIMEOUT_MS);
-    let (after, shown) = {
-        let log = LOG.lock();
-        (log.ring.end(), log.shown)
-    };
+    let deadline = Deadline::after_ms(SELF_TEST_TIMEOUT_MS);
+    while !LOG.lock().turns.is_awaited() && !deadline.expired() {
+        task::sleep_ms(time::MS_PER_TICK);
+    }
+    let seen = LOG.lock().turns;
+    // The line is not one of this task's, and there is somebody who waits.
+    printer.show(before);
+    let left_alone = LOG.lock().turns.shown() == before;
+    // Now it is taken for its own.
+    printer.show(seen.written());
+    let shown = LOG.lock().turns.shown() >= seen.written();
     drop(printer);
-    show();
-    if !over {
+    show(0);
+    if !seen.is_awaited() || !task::join(writer, SELF_TEST_TIMEOUT_MS) {
         return Err(SelfTestError::Waited);
     }
-    if after.line() != before.line() + 1 {
+    if seen.written() == before {
         return Err(SelfTestError::NotLogged);
     }
-    if shown != before || LOG.lock().shown != after {
+    if !left_alone {
+        return Err(SelfTestError::NotLeft);
+    }
+    if !shown {
         return Err(SelfTestError::NotShown);
     }
     Ok(())

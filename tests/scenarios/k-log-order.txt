@@ -1,8 +1,9 @@
 # Phase 7, step 4.2: a line of the log is shown by whoever shows lines at that
-# moment, and nobody waits for it. At the start a task writes a line while
-# another one has the serial port and the screen; at the end the kernel panics
-# while a line is half on the serial port and another one waits behind it. No
-# line gets lost, and none is cut in half for good.
+# moment, and nobody waits for it unless too many are left. At the start a task
+# writes a line while another one has the serial port and the screen, and goes on;
+# then it asks for the right to show lines, and the other one leaves them to it. At
+# the end the kernel panics while a line is half on the serial port and another one
+# waits behind it. No line gets lost, and none is cut in half for good.
 option features test-mirror,crash-test,start-windows
 wait-serial "[ INFO ] This line was written by a task while another one had the serial port and the screen" 120
 wait-serial "[  OK  ] Verified the log (a task that writes a line waits for nobody; whoever shows lines shows that one too)" 10

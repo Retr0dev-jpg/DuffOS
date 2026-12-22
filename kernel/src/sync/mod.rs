@@ -45,10 +45,12 @@
 //!   `page-tables`, `frame-allocator`). Memory may be wanted with nearly any
 //!   other lock held, so what comes after the heap comes after everything.
 //!
-//! A line for the log may be written with any lock held, too. The right to show
-//! lines (`log-printer`) is a mutex that nobody waits for with something in its
-//! hands: who finds it taken goes on, and leaves the line to the one who has it
-//! ([`crate::klog`]).
+//! A line for the log may be written with any lock held, too, so the right to
+//! show lines (`log-printer`) comes after every other mutex. Mostly nobody waits
+//! for it: who finds it taken goes on, and leaves the line to the one who has
+//! it. Only a task that writes more than can be shown does, and it may have
+//! other mutexes in its hands then. Whoever has the right wants none of them, and
+//! takes no more than a few spin locks for a moment ([`crate::klog`]).
 //!
 //! Many locks stand in no line of it: nothing else is taken while they are held,
 //! or only memory. The builds for tests (`test-mirror`) learn the place of each
