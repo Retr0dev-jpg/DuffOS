@@ -9,6 +9,7 @@
 
 use core::fmt;
 
+use crate::label::Label;
 use crate::usb::Setup;
 
 /// Interface subclass of devices that take SCSI commands as they are.
@@ -233,63 +234,6 @@ pub fn parse_status(bytes: &[u8], tag: u32) -> Result<Status, StatusError> {
     Ok(Status { status, residue: word(8) })
 }
 
-/// A text field of the INQUIRY data, without its padding.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub struct ScsiText<const N: usize> {
-    bytes: [u8; N],
-    len: usize,
-}
-
-impl<const N: usize> ScsiText<N> {
-    fn decode(field: &[u8]) -> Self {
-        let mut bytes = [b' '; N];
-        for (byte, &raw) in bytes.iter_mut().zip(field) {
-            *byte = if raw.is_ascii_graphic() || raw == b' ' {
-                raw
-            } else if raw == 0 {
-                // Some devices pad with zeros instead of spaces.
-                b' '
-            } else {
-                b'?'
-            };
-        }
-        let start = bytes.iter().position(|&byte| byte != b' ').unwrap_or(N);
-        let end = bytes.iter().rposition(|&byte| byte != b' ').map_or(start, |index| index + 1);
-        bytes.copy_within(start..end, 0);
-        Self {
-            bytes,
-            len: end - start,
-        }
-    }
-
-    pub fn as_str(&self) -> &str {
-        // Only printable ASCII was stored.
-        core::str::from_utf8(&self.bytes[..self.len]).unwrap_or("")
-    }
-}
-
-impl<const N: usize> Default for ScsiText<N> {
-    /// The empty text.
-    fn default() -> Self {
-        Self {
-            bytes: [b' '; N],
-            len: 0,
-        }
-    }
-}
-
-impl<const N: usize> fmt::Display for ScsiText<N> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.as_str())
-    }
-}
-
-impl<const N: usize> fmt::Debug for ScsiText<N> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{:?}", self.as_str())
-    }
-}
-
 /// Peripheral device type of a disk, as INQUIRY reports it.
 pub const DEVICE_TYPE_DISK: u8 = 0x00;
 
@@ -300,9 +244,9 @@ pub struct Inquiry {
     pub device_type: u8,
     /// Whether the medium can be taken out, which sticks claim too.
     pub removable: bool,
-    pub vendor: ScsiText<8>,
-    pub product: ScsiText<16>,
-    pub revision: ScsiText<4>,
+    pub vendor: Label<8>,
+    pub product: Label<16>,
+    pub revision: Label<4>,
 }
 
 impl Inquiry {
@@ -332,9 +276,9 @@ pub fn parse_inquiry(data: &[u8]) -> Option<Inquiry> {
     Some(Inquiry {
         device_type: data[0] & 0x1F,
         removable: data[1] & 0x80 != 0,
-        vendor: ScsiText::decode(&data[8..16]),
-        product: ScsiText::decode(&data[16..32]),
-        revision: ScsiText::decode(&data[32..36]),
+        vendor: Label::decode(data[8..16].iter().copied()),
+        product: Label::decode(data[16..32].iter().copied()),
+        revision: Label::decode(data[32..36].iter().copied()),
     })
 }
 

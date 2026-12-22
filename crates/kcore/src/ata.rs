@@ -3,6 +3,8 @@
 
 use core::fmt;
 
+use crate::label::Label;
+
 /// ATA command codes.
 pub mod command {
     pub const READ_DMA_EXT: u8 = 0x25;
@@ -42,50 +44,6 @@ pub fn command_fis(command: u8, lba: u64, count: u16) -> [u8; COMMAND_FIS_BYTES]
     fis
 }
 
-/// A text field of the IDENTIFY data, without its padding.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub struct AtaText<const N: usize> {
-    bytes: [u8; N],
-    len: usize,
-}
-
-impl<const N: usize> AtaText<N> {
-    /// Decodes the field stored in `words` (two characters per 16-bit word,
-    /// the first one in the high byte).
-    fn decode(words: &[u8]) -> Self {
-        let mut bytes = [b' '; N];
-        for (index, byte) in bytes.iter_mut().enumerate() {
-            // Swapping the bytes of each little-endian word.
-            let raw = words[index ^ 1];
-            *byte = if raw.is_ascii_graphic() || raw == b' ' { raw } else { b'?' };
-        }
-        let start = bytes.iter().position(|&byte| byte != b' ').unwrap_or(N);
-        let end = bytes.iter().rposition(|&byte| byte != b' ').map_or(start, |index| index + 1);
-        bytes.copy_within(start..end, 0);
-        Self {
-            bytes,
-            len: end - start,
-        }
-    }
-
-    pub fn as_str(&self) -> &str {
-        // Only printable ASCII was stored.
-        core::str::from_utf8(&self.bytes[..self.len]).unwrap_or("")
-    }
-}
-
-impl<const N: usize> fmt::Display for AtaText<N> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.as_str())
-    }
-}
-
-impl<const N: usize> fmt::Debug for AtaText<N> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{:?}", self.as_str())
-    }
-}
-
 /// How a disk is told to write its cache to the medium.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FlushCommand {
@@ -98,9 +56,9 @@ pub enum FlushCommand {
 /// What IDENTIFY DEVICE says about a disk.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Identity {
-    pub model: AtaText<40>,
-    pub serial: AtaText<20>,
-    pub firmware: AtaText<8>,
+    pub model: Label<40>,
+    pub serial: Label<20>,
+    pub firmware: Label<8>,
     /// Number of addressable sectors.
     pub sectors: u64,
     pub flush: FlushCommand,
@@ -135,7 +93,8 @@ impl fmt::Display for IdentifyError {
 /// Interprets the data block returned by IDENTIFY DEVICE.
 pub fn parse_identify(data: &[u8; IDENTIFY_BYTES]) -> Result<Identity, IdentifyError> {
     let word = |index: usize| u16::from_le_bytes([data[index * 2], data[index * 2 + 1]]);
-    let text = |first: usize, last: usize| &data[first * 2..(last + 1) * 2];
+    // Each word holds two characters, the first one in its high byte.
+    let text = |first: usize, last: usize| (first..=last).flat_map(|index| [data[index * 2 + 1], data[index * 2]]);
 
     // Bit 15 of word 0 is clear for ATA devices. Word 49 bit 9: LBA.
     if word(0) & 0x8000 != 0 || word(49) & (1 << 9) == 0 {
@@ -170,9 +129,9 @@ pub fn parse_identify(data: &[u8; IDENTIFY_BYTES]) -> Result<Identity, IdentifyE
         FlushCommand::None
     };
     Ok(Identity {
-        model: AtaText::decode(text(27, 46)),
-        serial: AtaText::decode(text(10, 19)),
-        firmware: AtaText::decode(text(23, 26)),
+        model: Label::decode(text(27, 46)),
+        serial: Label::decode(text(10, 19)),
+        firmware: Label::decode(text(23, 26)),
         sectors: sectors.min(LBA48_LIMIT),
         flush,
         write_cache_enabled: word(85) & (1 << 5) != 0,

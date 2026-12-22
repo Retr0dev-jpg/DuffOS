@@ -24,9 +24,10 @@
 use core::fmt;
 
 use duffos_fs::block::{BlockDevice, BlockError, SECTOR_SIZE, check_range};
+use duffos_kcore::label::Label;
 use duffos_kcore::scsi::{
     self, CAPACITY_10_BYTES, CAPACITY_16_BYTES, CBW_BYTES, CSW_BYTES, Capacity, Command, CommandStatus,
-    DEVICE_TYPE_DISK, INQUIRY_BYTES, SENSE_BYTES, ScsiText, Sense, StatusError, sense_key,
+    DEVICE_TYPE_DISK, INQUIRY_BYTES, SENSE_BYTES, Sense, StatusError, sense_key,
 };
 
 use crate::drivers::disk::Disk;
@@ -171,9 +172,9 @@ impl fmt::Display for StorageError {
 /// What a disk said about itself.
 #[derive(Debug, Clone, Copy)]
 pub struct Info {
-    pub vendor: ScsiText<8>,
-    pub product: ScsiText<16>,
-    pub revision: ScsiText<4>,
+    pub vendor: Label<8>,
+    pub product: Label<16>,
+    pub revision: Label<4>,
     /// Whether the device says its medium can be taken out; sticks do.
     pub removable: bool,
     /// Number of logical units of the device.
@@ -222,9 +223,9 @@ pub fn probe(id: DeviceId, port: PortName, interface: Interface) -> Result<UsbDi
         interface,
         tag: 0,
         info: Info {
-            vendor: ScsiText::default(),
-            product: ScsiText::default(),
-            revision: ScsiText::default(),
+            vendor: Label::default(),
+            product: Label::default(),
+            revision: Label::default(),
             removable: false,
             units: 1,
             sectors: 0,

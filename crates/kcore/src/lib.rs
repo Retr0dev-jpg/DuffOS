@@ -18,6 +18,7 @@ pub mod fpu;
 pub mod heap;
 pub mod hid;
 pub mod keyboard;
+pub mod label;
 pub mod lockorder;
 pub mod logring;
 pub mod mouse;
