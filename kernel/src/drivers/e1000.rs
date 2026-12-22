@@ -248,7 +248,7 @@ impl Adapter for E1000 {
     fn receive(&mut self, frame: &mut [u8]) -> Option<usize> {
         loop {
             let index = self.rx_next;
-            let received = chip::rx_result(&Self::descriptor(&mut self.rx_ring, index))?;
+            let received = chip::rx_take(|| Self::descriptor(&mut self.rx_ring, index))?;
             let usable = received.whole && !received.damaged && received.length <= frame.len().min(BUFFER_BYTES);
             if usable {
                 self.rx_buffers.read(buffer_at(index), &mut frame[..received.length]);

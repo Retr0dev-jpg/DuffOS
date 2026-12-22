@@ -250,8 +250,20 @@ pub struct Received {
     pub damaged: bool,
 }
 
+/// What the adapter has put into a receive buffer; `None` while there is
+/// nothing. `read` copies the descriptor of that buffer out of the ring.
+///
+/// The adapter may be writing the descriptor while it is being copied: the
+/// copy can then say that a frame is there, and give the length from before.
+/// What counts is therefore read once more, after the status has said that
+/// the frame is there.
+pub fn rx_take(mut read: impl FnMut() -> [u8; DESCRIPTOR_BYTES]) -> Option<Received> {
+    rx_result(&read())?;
+    rx_result(&read())
+}
+
 /// Reads a receive descriptor; `None` while the adapter has not filled it.
-pub fn rx_result(descriptor: &[u8; DESCRIPTOR_BYTES]) -> Option<Received> {
+fn rx_result(descriptor: &[u8; DESCRIPTOR_BYTES]) -> Option<Received> {
     let status = descriptor[RX_STATUS_OFFSET];
     if status & RX_DONE == 0 {
         return None;
@@ -368,6 +380,22 @@ mod tests {
                 damaged: true
             })
         );
+    }
+
+    #[test]
+    fn a_descriptor_that_is_written_while_it_is_copied_is_read_whole() {
+        let empty = rx_descriptor(0x1000);
+        assert_eq!(rx_take(|| empty), None);
+
+        let mut written = empty;
+        written[8..10].copy_from_slice(&342u16.to_le_bytes());
+        written[RX_STATUS_OFFSET] = RX_DONE | RX_END_OF_PACKET;
+        // The first copy began before the adapter wrote and ended after it.
+        let mut torn = empty;
+        torn[RX_STATUS_OFFSET] = written[RX_STATUS_OFFSET];
+        let mut copies = [torn, written].into_iter();
+        let received = rx_take(|| copies.next().unwrap());
+        assert_eq!(received.map(|received| received.length), Some(342));
     }
 
     #[test]
