@@ -80,6 +80,8 @@ reject-serial "window| 4 is told"
 line "reg set system/desktop/colour = Sand"
 wait-serial "window| 0 is told of change 7 in how things are to look: dark, Rose, 100 %, it" 10
 wait-log "icons| the registry says: icons shown, colour 35302a" 10
+wait-pixel 900 20 35302a
+wait-pixel 20 750 35302a
 sleep 400
 shot d8-appearance
 line "reg set system/language = en"
