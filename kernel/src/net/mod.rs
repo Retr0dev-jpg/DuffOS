@@ -2,6 +2,7 @@
 //! keeps both going.
 //!
 //! * [`adapter`] finds the adapter and says what the stack needs of one,
+//! * [`rings`] hands frames between an adapter and its driver,
 //! * `port` hands frames between the adapter and the stack,
 //! * `address` gets the computer its address (DHCP, or set by hand) and
 //!   follows the cable,
@@ -33,6 +34,7 @@ pub mod address;
 pub mod clock;
 pub mod names;
 mod port;
+pub mod rings;
 pub mod sockets;
 
 use alloc::string::String;

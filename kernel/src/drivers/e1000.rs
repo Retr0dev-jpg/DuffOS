@@ -11,33 +11,25 @@
 //! and the task looks at the ring when the timer says a frame has come (see
 //! [`crate::net`]).
 //!
-//! Frames are handed over in two rings of 64 descriptors, each with a
-//! buffer of 2048 bytes of its own, so that a frame is always whole in one
-//! buffer. The registers, the bits and the descriptors are in
-//! `duffos_kcore::e1000`, where they are tested.
+//! Frames are handed over in two rings ([`crate::net::rings`]). The
+//! registers, the bits and the descriptors are in `duffos_kcore::e1000`,
+//! where they are tested.
 
 use alloc::boxed::Box;
-use alloc::string::String;
-use core::fmt::Write;
 
-use duffos_kcore::e1000::{self as chip, Change, Eeprom, Family, Model, cause, ctrl, rctl, reg, tctl};
-use duffos_kcore::pci::{self as layout, Bar};
+use duffos_kcore::e1000::{self as chip, Eeprom, Family, Legacy, Model, cause, ctrl, rctl, reg, tctl};
 use duffos_net::{Counters, Link, Mac};
 
 use super::pci::{self, Device};
 use crate::irq::{self, Kinds, Mode};
-use crate::klog::{log_info, log_warn};
-use crate::mm::dma::DmaBuffer;
+use crate::klog::log_warn;
 use crate::mm::mmio::MmioRegion;
 use crate::net;
 use crate::net::adapter::{self, Adapter, Peek, Place, StartError};
+use crate::net::rings::{RING, RING_BYTES, Rings};
 use crate::sync::{Signal, SpinLock};
 use crate::time::{self, Deadline};
 
-/// Descriptors in each ring.
-const RING: usize = 64;
-/// The size of the buffer of one descriptor.
-const BUFFER_BYTES: usize = 2048;
 /// How long the adapter is given to come out of a reset.
 const RESET_TIMEOUT_MS: u64 = 100;
 /// How long a word of the EEPROM may take to be read.
@@ -79,15 +71,7 @@ pub struct E1000 {
     model: &'static Model,
     place: Place,
     mac: Mac,
-    rx_ring: DmaBuffer,
-    rx_buffers: DmaBuffer,
-    /// The descriptor the adapter fills next.
-    rx_next: usize,
-    tx_ring: DmaBuffer,
-    tx_buffers: DmaBuffer,
-    /// The descriptor the next frame goes into.
-    tx_next: usize,
-    counters: Counters,
+    rings: Rings<Legacy>,
     stopped: bool,
 }
 
@@ -115,61 +99,19 @@ impl adapter::Model for Model {
     }
 
     fn start(&'static self, device: &Device) -> Result<Box<dyn Adapter>, StartError> {
-        let regs = E1000::registers(device)?;
+        let regs = adapter::registers(device, reg::END)?;
         let place = Place::Pci(device.location);
         match E1000::start(regs.clone(), self, place) {
             Ok(adapter) => Ok(Box::new(adapter)),
             Err(error) => {
-                let mut told = String::new();
-                for (name, register) in reg::TOLD {
-                    let _ = write!(told, ", {name} {:08x}", regs.read32(register));
-                }
-                log_info!("Registers of the network adapter at {place}: {}", told.trim_start_matches(", "));
+                adapter::tell_registers(place, &regs, &reg::TOLD);
                 Err(error)
             }
         }
     }
 }
 
-/// Changes registers the way a family wants it.
-fn change(regs: &MmioRegion, changes: &[Change]) {
-    for change in changes {
-        regs.write32(change.register, change.of(regs.read32(change.register)));
-    }
-}
-
-/// The offset of a descriptor in its ring.
-const fn descriptor_at(index: usize) -> usize {
-    index * chip::DESCRIPTOR_BYTES
-}
-
-/// The offset of a buffer among the buffers of a ring.
-const fn buffer_at(index: usize) -> usize {
-    index * BUFFER_BYTES
-}
-
 impl E1000 {
-    /// Lets the adapter at `device` answer and use the bus, and maps its
-    /// registers.
-    fn registers(device: &Device) -> Result<MmioRegion, StartError> {
-        let Some(Bar::Memory { address, size, .. }) = device.bar(0) else {
-            return Err(StartError::NoRegisters);
-        };
-        if (size as usize) < reg::END {
-            return Err(StartError::NoRegisters);
-        }
-        let wanted = layout::COMMAND_MEMORY | layout::COMMAND_BUS_MASTER;
-        // The adapter is never to raise its interrupt line.
-        let command = device.update_command(wanted | layout::COMMAND_INTERRUPT_DISABLE, 0);
-        if command & wanted != wanted {
-            return Err(StartError::Command);
-        }
-        // SAFETY: BAR 0 of an adapter of this family is its block of
-        // registers, and `model` has found the device in the table of the
-        // family; this driver is the only one that touches it.
-        unsafe { MmioRegion::map(address, reg::END) }.map_err(|_| StartError::Map)
-    }
-
     /// Takes over the adapter with these registers, which is `model`: resets
     /// it, reads its address, gives it its rings, and lets it receive and
     /// send.
@@ -180,7 +122,7 @@ impl E1000 {
         if !Self::reset(&regs, family) {
             return Err(StartError::ResetTimeout);
         }
-        change(&regs, family.faults());
+        adapter::change(&regs, family.faults());
 
         let mac = Self::mac_in_registers(&regs)
             .or_else(|| Self::mac_in_eeprom(&regs, family.eeprom()?))
@@ -193,27 +135,19 @@ impl E1000 {
             regs.write32(reg::MTA + entry * 4, 0);
         }
 
-        let mut rx_ring = DmaBuffer::new(RING * chip::DESCRIPTOR_BYTES).ok_or(StartError::NoMemory)?;
-        let rx_buffers = DmaBuffer::new(RING * BUFFER_BYTES).ok_or(StartError::NoMemory)?;
-        let mut tx_ring = DmaBuffer::new(RING * chip::DESCRIPTOR_BYTES).ok_or(StartError::NoMemory)?;
-        let tx_buffers = DmaBuffer::new(RING * BUFFER_BYTES).ok_or(StartError::NoMemory)?;
-        for index in 0..RING {
-            let buffer = rx_buffers.phys() + buffer_at(index) as u64;
-            rx_ring.write(descriptor_at(index), &chip::rx_descriptor(buffer));
-            tx_ring.write(descriptor_at(index), &chip::tx_idle_descriptor());
-        }
-
-        regs.write32(reg::RDBAL, rx_ring.phys() as u32);
-        regs.write32(reg::RDBAH, (rx_ring.phys() >> 32) as u32);
-        regs.write32(reg::RDLEN, (RING * chip::DESCRIPTOR_BYTES) as u32);
+        let rings = Rings::new()?;
+        let (receive, transmit) = (rings.receive_address(), rings.transmit_address());
+        regs.write32(reg::RDBAL, receive as u32);
+        regs.write32(reg::RDBAH, (receive >> 32) as u32);
+        regs.write32(reg::RDLEN, RING_BYTES as u32);
         regs.write32(reg::RDH, 0);
         regs.write32(reg::RDT, 0);
-        regs.write32(reg::TDBAL, tx_ring.phys() as u32);
-        regs.write32(reg::TDBAH, (tx_ring.phys() >> 32) as u32);
-        regs.write32(reg::TDLEN, (RING * chip::DESCRIPTOR_BYTES) as u32);
+        regs.write32(reg::TDBAL, transmit as u32);
+        regs.write32(reg::TDBAH, (transmit >> 32) as u32);
+        regs.write32(reg::TDLEN, RING_BYTES as u32);
         regs.write32(reg::TDH, 0);
         regs.write32(reg::TDT, 0);
-        change(&regs, family.rings());
+        adapter::change(&regs, family.rings());
         if let Some(gaps) = family.gaps() {
             regs.write32(reg::TIPG, gaps);
         }
@@ -233,13 +167,7 @@ impl E1000 {
             model,
             place,
             mac,
-            rx_ring,
-            rx_buffers,
-            rx_next: 0,
-            tx_ring,
-            tx_buffers,
-            tx_next: 0,
-            counters: Counters::default(),
+            rings,
             stopped: false,
         })
     }
@@ -252,7 +180,7 @@ impl E1000 {
         regs.write32(reg::IMC, u32::MAX);
         regs.write32(reg::RCTL, 0);
         regs.write32(reg::TCTL, 0);
-        change(regs, family.faults());
+        adapter::change(regs, family.faults());
         let (before_ms, after_ms) = family.reset_pauses_ms();
         time::delay_us(before_ms * 1000);
         regs.write32(reg::CTRL, regs.read32(reg::CTRL) | ctrl::RST);
@@ -293,12 +221,6 @@ impl E1000 {
         }
         Some(Mac(chip::mac_from_eeprom(words))).filter(|mac| mac.is_unicast())
     }
-
-    fn descriptor(ring: &mut DmaBuffer, index: usize) -> [u8; chip::DESCRIPTOR_BYTES] {
-        let mut descriptor = [0u8; chip::DESCRIPTOR_BYTES];
-        ring.read(descriptor_at(index), &mut descriptor);
-        descriptor
-    }
 }
 
 impl Adapter for E1000 {
@@ -324,63 +246,29 @@ impl Adapter for E1000 {
     }
 
     fn receive(&mut self, frame: &mut [u8]) -> Option<usize> {
-        loop {
-            let index = self.rx_next;
-            let received = chip::rx_take(|| Self::descriptor(&mut self.rx_ring, index))?;
-            let usable = received.whole && !received.damaged && received.length <= frame.len().min(BUFFER_BYTES);
-            if usable {
-                self.rx_buffers.read(buffer_at(index), &mut frame[..received.length]);
-            }
-            // The descriptor is empty again, and the adapter's to fill.
-            let buffer = self.rx_buffers.phys() + buffer_at(index) as u64;
-            self.rx_ring.write(descriptor_at(index), &chip::rx_descriptor(buffer));
-            self.regs.write32(reg::RDT, index as u32);
-            self.rx_next = (index + 1) % RING;
-            if usable {
-                self.counters.received_frames += 1;
-                self.counters.received_bytes += received.length as u64;
-                return Some(received.length);
-            }
-            self.counters.dropped += 1;
-        }
+        self.rings.receive(frame, |index| self.regs.write32(reg::RDT, index as u32))
     }
 
     fn can_transmit(&mut self) -> bool {
-        chip::tx_is_done(&Self::descriptor(&mut self.tx_ring, self.tx_next))
+        self.rings.can_transmit()
     }
 
     fn transmit(&mut self, frame: &[u8]) -> bool {
-        if frame.len() > chip::MAX_FRAME || !self.can_transmit() {
-            self.counters.dropped += 1;
+        let Some(after) = self.rings.transmit(frame) else {
             return false;
-        }
-        let index = self.tx_next;
-        let length = frame.len().max(chip::MIN_FRAME);
-        self.tx_buffers.write(buffer_at(index), frame);
-        if frame.len() < length {
-            self.tx_buffers.clear(buffer_at(index) + frame.len(), length - frame.len());
-        }
-        let buffer = self.tx_buffers.phys() + buffer_at(index) as u64;
-        self.tx_ring.write(descriptor_at(index), &chip::tx_descriptor(buffer, length));
-        self.tx_next = (index + 1) % RING;
-        self.regs.write32(reg::TDT, self.tx_next as u32);
-        self.counters.sent_frames += 1;
-        self.counters.sent_bytes += frame.len() as u64;
+        };
+        self.regs.write32(reg::TDT, after as u32);
         true
     }
 
     fn counters(&mut self) -> Counters {
         // What the adapter had no room for while nobody looked.
-        self.counters.dropped += self.regs.read32(reg::MPC) as u64;
-        self.counters
+        self.rings.counters.dropped += self.regs.read32(reg::MPC) as u64;
+        self.rings.counters
     }
 
     fn peek(&self) -> Peek {
-        Peek {
-            address: self.rx_ring.phys() + (descriptor_at(self.rx_next) + chip::RX_STATUS_OFFSET) as u64,
-            mask: chip::RX_DONE,
-            wanted: chip::RX_DONE,
-        }
+        self.rings.peek()
     }
 
     fn interrupts(&mut self) -> Mode {
@@ -436,12 +324,7 @@ impl Adapter for E1000 {
         }
         *INTERRUPTING.lock() = None;
         if !Self::reset(&self.regs, self.model.family) {
-            // It may still write to its rings: they are never handed out
-            // again.
-            self.rx_ring.abandon();
-            self.rx_buffers.abandon();
-            self.tx_ring.abandon();
-            self.tx_buffers.abandon();
+            self.rings.abandon();
             return false;
         }
         self.stopped = true;

@@ -14,6 +14,8 @@
 //! marked as tried. What is said about them here is from documents and from
 //! what other systems do with them, and was never run on one.
 
+use crate::adapter::{self, Change, DESCRIPTOR_BYTES, Descriptor, Descriptors, Received};
+
 /// The vendor all of them have.
 pub const VENDOR_INTEL: u16 = 0x8086;
 
@@ -46,34 +48,16 @@ pub enum Family {
 }
 
 /// One kind of adapter the driver knows.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Model {
-    pub device_id: u16,
-    /// What the adapter is called.
-    pub name: &'static str,
-    pub family: Family,
-    /// Somebody has run the driver with one, be it one that a virtual
-    /// machine makes up. The log says so of a model it is not true of.
-    pub tried: bool,
-}
+pub type Model = adapter::Model<Family>;
 
 /// A model that was run.
 const fn tried(device_id: u16, name: &'static str, family: Family) -> Model {
-    Model {
-        device_id,
-        name,
-        family,
-        tried: true,
-    }
+    Model::tried(device_id, name, family)
 }
 
-/// A model that is written from documents. Whoever has run one makes it a
-/// `tried` in the table.
+/// A model that is written from documents.
 const fn untried(device_id: u16, name: &'static str, family: Family) -> Model {
-    Model {
-        tried: false,
-        ..tried(device_id, name, family)
-    }
+    Model::untried(device_id, name, family)
 }
 
 /// The two names an I219 has: for the computers of a company, whose
@@ -180,7 +164,7 @@ pub fn model(vendor_id: u16, device_id: u16) -> Option<&'static Model> {
     if vendor_id != VENDOR_INTEL {
         return None;
     }
-    MODELS.iter().find(|model| model.device_id == device_id)
+    Model::find(MODELS, device_id)
 }
 
 /// The registers, by their place in the block that BAR 0 names.
@@ -351,25 +335,6 @@ pub mod tctl {
     }
 }
 
-/// Bits of a register that have to be other than the reset leaves them.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Change {
-    pub register: usize,
-    clear: u32,
-    set: u32,
-}
-
-impl Change {
-    const fn set(register: usize, set: u32) -> Self {
-        Self { register, clear: 0, set }
-    }
-
-    /// What the register has to hold, by what it holds.
-    pub const fn of(self, value: u32) -> u32 {
-        value & !self.clear | self.set
-    }
-}
-
 /// An adapter that reads the headers of IPv6 in what it receives can be
 /// stopped from receiving by a malformed one, which anybody on the cable
 /// can send. The system reads them itself.
@@ -384,11 +349,7 @@ const NO_HANG_AT_RESET: Change = Change::set(reg::FEXTNVM11, 1 << 13);
 /// can stop sending. They may ask the memory for two things at a time and
 /// not for three, and have to fetch in larger pieces.
 const FETCH_LARGER: Change = Change::set(reg::IOSFPC, 1 << 16);
-const ASK_FOR_TWO: Change = Change {
-    register: reg::TARC0,
-    clear: 3 << 28,
-    set: 2 << 28,
-};
+const ASK_FOR_TWO: Change = Change::field(reg::TARC0, 3 << 28, 2 << 28);
 /// Since Tiger Lake the clock of the part that writes frames to the memory
 /// is stopped too early unless this bit is set, and frames get lost.
 const KEEP_THE_CLOCK: Change = Change::set(reg::FFLT_DBG, 1 << 12);
@@ -535,96 +496,66 @@ impl Eeprom {
     }
 }
 
-/// The size of a descriptor of either ring, in bytes.
-pub const DESCRIPTOR_BYTES: usize = 16;
 /// A ring's length in bytes has to be a multiple of this.
 pub const RING_STEP_BYTES: usize = 128;
-/// The least an Ethernet frame can be without its checksum; a shorter one
-/// is filled up with zeros.
-pub const MIN_FRAME: usize = 60;
-/// The most an Ethernet frame can be without its checksum.
-pub const MAX_FRAME: usize = 1514;
 
-/// Where in a receive descriptor its status byte is.
-pub const RX_STATUS_OFFSET: usize = 12;
-/// The adapter has put a frame into the descriptor's buffer.
-pub const RX_DONE: u8 = 1 << 0;
-/// The frame ends in this buffer.
-pub const RX_END_OF_PACKET: u8 = 1 << 1;
+/// The form of descriptors that the whole family takes: the one its first
+/// models had, which Intel calls "legacy".
+pub struct Legacy;
 
-/// A receive descriptor that names its buffer and holds nothing yet.
-pub fn rx_descriptor(buffer: u64) -> [u8; DESCRIPTOR_BYTES] {
-    let mut descriptor = [0u8; DESCRIPTOR_BYTES];
-    descriptor[..8].copy_from_slice(&buffer.to_le_bytes());
-    descriptor
-}
-
-/// What the adapter wrote into a receive descriptor.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Received {
-    /// How many bytes it put into the buffer.
-    pub length: usize,
-    /// The whole frame is in this one buffer.
-    pub whole: bool,
-    /// The adapter found the frame damaged.
-    pub damaged: bool,
-}
-
-/// What the adapter has put into a receive buffer; `None` while there is
-/// nothing. `read` copies the descriptor of that buffer out of the ring.
-///
-/// The adapter may be writing the descriptor while it is being copied: the
-/// copy can then say that a frame is there, and give the length from before.
-/// What counts is therefore read once more, after the status has said that
-/// the frame is there.
-pub fn rx_take(mut read: impl FnMut() -> [u8; DESCRIPTOR_BYTES]) -> Option<Received> {
-    rx_result(&read())?;
-    rx_result(&read())
-}
-
-/// Reads a receive descriptor; `None` while the adapter has not filled it.
-fn rx_result(descriptor: &[u8; DESCRIPTOR_BYTES]) -> Option<Received> {
-    let status = descriptor[RX_STATUS_OFFSET];
-    if status & RX_DONE == 0 {
-        return None;
-    }
-    Some(Received {
-        length: u16::from_le_bytes([descriptor[8], descriptor[9]]) as usize,
-        whole: status & RX_END_OF_PACKET != 0,
-        damaged: descriptor[13] != 0,
-    })
-}
-
-/// Where in a transmit descriptor its status byte is.
-pub const TX_STATUS_OFFSET: usize = 12;
-/// The adapter has sent the frame of this descriptor.
-pub const TX_DONE: u8 = 1 << 0;
+/// Where the status byte is, in the descriptors of both rings.
+const STATUS_OFFSET: usize = 12;
+/// Receive: the adapter has put a frame into the buffer, and the frame ends
+/// in this buffer.
+const RX_DONE: u8 = 1 << 0;
+const RX_END_OF_PACKET: u8 = 1 << 1;
+/// Transmit: the adapter has sent the frame.
+const TX_DONE: u8 = 1 << 0;
 /// Commands of a transmit descriptor: the frame ends here, add the
 /// checksum of the frame, and say when it is sent.
 const TX_END_OF_PACKET: u8 = 1 << 0;
 const TX_INSERT_CHECKSUM: u8 = 1 << 1;
 const TX_REPORT_STATUS: u8 = 1 << 3;
 
-/// A transmit descriptor for one whole frame of `length` bytes in `buffer`.
-pub fn tx_descriptor(buffer: u64, length: usize) -> [u8; DESCRIPTOR_BYTES] {
-    let mut descriptor = [0u8; DESCRIPTOR_BYTES];
-    descriptor[..8].copy_from_slice(&buffer.to_le_bytes());
-    descriptor[8..10].copy_from_slice(&(length as u16).to_le_bytes());
-    descriptor[11] = TX_END_OF_PACKET | TX_INSERT_CHECKSUM | TX_REPORT_STATUS;
-    descriptor
-}
+impl Descriptors for Legacy {
+    const MARK_OFFSET: usize = STATUS_OFFSET;
+    const MARK: u8 = RX_DONE;
 
-/// A transmit descriptor that was never used: it counts as sent.
-pub fn tx_idle_descriptor() -> [u8; DESCRIPTOR_BYTES] {
-    let mut descriptor = [0u8; DESCRIPTOR_BYTES];
-    descriptor[TX_STATUS_OFFSET] = TX_DONE;
-    descriptor
-}
+    fn empty(buffer: u64) -> Descriptor {
+        let mut descriptor = [0u8; DESCRIPTOR_BYTES];
+        descriptor[..8].copy_from_slice(&buffer.to_le_bytes());
+        descriptor
+    }
 
-/// Whether the frame of a transmit descriptor is out, so that the
-/// descriptor and its buffer can be used again.
-pub fn tx_is_done(descriptor: &[u8; DESCRIPTOR_BYTES]) -> bool {
-    descriptor[TX_STATUS_OFFSET] & TX_DONE != 0
+    fn received(descriptor: &Descriptor) -> Option<Received> {
+        let status = descriptor[STATUS_OFFSET];
+        if status & RX_DONE == 0 {
+            return None;
+        }
+        Some(Received {
+            length: u16::from_le_bytes([descriptor[8], descriptor[9]]) as usize,
+            whole: status & RX_END_OF_PACKET != 0,
+            damaged: descriptor[13] != 0,
+        })
+    }
+
+    fn frame(buffer: u64, length: usize) -> Descriptor {
+        let mut descriptor = [0u8; DESCRIPTOR_BYTES];
+        descriptor[..8].copy_from_slice(&buffer.to_le_bytes());
+        descriptor[8..10].copy_from_slice(&(length as u16).to_le_bytes());
+        descriptor[11] = TX_END_OF_PACKET | TX_INSERT_CHECKSUM | TX_REPORT_STATUS;
+        descriptor
+    }
+
+    fn idle() -> Descriptor {
+        let mut descriptor = [0u8; DESCRIPTOR_BYTES];
+        descriptor[STATUS_OFFSET] = TX_DONE;
+        descriptor
+    }
+
+    fn is_sent(descriptor: &Descriptor) -> bool {
+        descriptor[STATUS_OFFSET] & TX_DONE != 0
+    }
 }
 
 #[cfg(test)]
@@ -767,24 +698,24 @@ mod tests {
 
     #[test]
     fn receive_descriptors() {
-        let mut descriptor = rx_descriptor(0x0000_0001_2345_6000);
+        let mut descriptor = Legacy::empty(0x0000_0001_2345_6000);
         assert_eq!(descriptor[..8], [0x00, 0x60, 0x45, 0x23, 0x01, 0, 0, 0]);
-        assert_eq!(rx_result(&descriptor), None);
+        assert_eq!(Legacy::received(&descriptor), None);
         // The adapter writes the length, and "done" with "end of packet".
         descriptor[8..10].copy_from_slice(&342u16.to_le_bytes());
-        descriptor[RX_STATUS_OFFSET] = RX_DONE | RX_END_OF_PACKET;
+        descriptor[STATUS_OFFSET] = RX_DONE | RX_END_OF_PACKET;
         assert_eq!(
-            rx_result(&descriptor),
+            Legacy::received(&descriptor),
             Some(Received {
                 length: 342,
                 whole: true,
                 damaged: false
             })
         );
-        descriptor[RX_STATUS_OFFSET] = RX_DONE;
+        descriptor[STATUS_OFFSET] = RX_DONE;
         descriptor[13] = 1;
         assert_eq!(
-            rx_result(&descriptor),
+            Legacy::received(&descriptor),
             Some(Received {
                 length: 342,
                 whole: false,
@@ -794,29 +725,13 @@ mod tests {
     }
 
     #[test]
-    fn a_descriptor_that_is_written_while_it_is_copied_is_read_whole() {
-        let empty = rx_descriptor(0x1000);
-        assert_eq!(rx_take(|| empty), None);
-
-        let mut written = empty;
-        written[8..10].copy_from_slice(&342u16.to_le_bytes());
-        written[RX_STATUS_OFFSET] = RX_DONE | RX_END_OF_PACKET;
-        // The first copy began before the adapter wrote and ended after it.
-        let mut torn = empty;
-        torn[RX_STATUS_OFFSET] = written[RX_STATUS_OFFSET];
-        let mut copies = [torn, written].into_iter();
-        let received = rx_take(|| copies.next().unwrap());
-        assert_eq!(received.map(|received| received.length), Some(342));
-    }
-
-    #[test]
     fn transmit_descriptors() {
-        let descriptor = tx_descriptor(0x7654_3000, 60);
+        let descriptor = Legacy::frame(0x7654_3000, 60);
         assert_eq!(descriptor[..8], [0x00, 0x30, 0x54, 0x76, 0, 0, 0, 0]);
         assert_eq!(descriptor[8..10], [60, 0]);
         assert_eq!(descriptor[11], 0x0B, "end of packet, checksum, report");
-        assert!(!tx_is_done(&descriptor));
-        assert!(tx_is_done(&tx_idle_descriptor()));
+        assert!(!Legacy::is_sent(&descriptor));
+        assert!(Legacy::is_sent(&Legacy::idle()));
     }
 
     #[test]
@@ -824,6 +739,6 @@ mod tests {
         assert_eq!((64 * DESCRIPTOR_BYTES) % RING_STEP_BYTES, 0);
         assert_eq!(reg::MTA + Family::Express.groups() * 4, reg::RAL0);
         const { assert!(reg::RAH0 + 4 <= reg::END) };
-        const { assert!(MAX_FRAME <= 2048) };
+        const { assert!(adapter::MAX_FRAME <= 2048) };
     }
 }

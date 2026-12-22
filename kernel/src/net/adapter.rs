@@ -9,9 +9,11 @@
 use alloc::boxed::Box;
 use alloc::string::String;
 use alloc::vec::Vec;
-use core::fmt;
+use core::fmt::{self, Write};
 
+use duffos_kcore::adapter::Change;
 use duffos_kcore::network::{CLASS_NETWORK, is_wifi, wifi_maker};
+use duffos_kcore::pci::{self as layout, Bar};
 use duffos_net::status::NO_WIFI;
 use duffos_net::{Counters, Link, Mac};
 
@@ -19,6 +21,7 @@ use crate::drivers::e1000;
 use crate::drivers::pci::{self, Device, Location};
 use crate::irq::Mode;
 use crate::klog::{log_fail, log_info, log_ok, log_warn};
+use crate::mm::mmio::MmioRegion;
 
 /// A driver: says whether it knows a device, by the numbers of the device.
 type Driver = fn(&Device) -> Option<&'static dyn Model>;
@@ -132,6 +135,44 @@ pub trait Adapter: Send {
     }
     /// Stops the adapter for good. `false` if it would not stop.
     fn stop(&mut self) -> bool;
+}
+
+/// For a driver: lets the adapter at `device` answer and use the bus, and
+/// maps its registers, which are the first `bytes` bytes behind BAR 0.
+pub fn registers(device: &Device, bytes: usize) -> Result<MmioRegion, StartError> {
+    let Some(Bar::Memory { address, size, .. }) = device.bar(0) else {
+        return Err(StartError::NoRegisters);
+    };
+    if (size as usize) < bytes {
+        return Err(StartError::NoRegisters);
+    }
+    let wanted = layout::COMMAND_MEMORY | layout::COMMAND_BUS_MASTER;
+    // The adapter is never to raise its interrupt line.
+    let command = device.update_command(wanted | layout::COMMAND_INTERRUPT_DISABLE, 0);
+    if command & wanted != wanted {
+        return Err(StartError::Command);
+    }
+    // SAFETY: a driver asks for the registers of a device it has found in the
+    // table of its models, and BAR 0 of every one of them is its block of
+    // registers. Nobody else touches the device.
+    unsafe { MmioRegion::map(address, bytes) }.map_err(|_| StartError::Map)
+}
+
+/// For a driver: changes registers the way its kind of adapter wants it.
+pub fn change(regs: &MmioRegion, changes: &[Change]) {
+    for change in changes {
+        regs.write32(change.register, change.of(regs.read32(change.register)));
+    }
+}
+
+/// For a driver whose adapter could not be started: leaves the registers that
+/// show how far it came in the log, with their names.
+pub fn tell_registers(place: Place, regs: &MmioRegion, told: &[(&str, usize)]) {
+    let mut words = String::new();
+    for (name, register) in told {
+        let _ = write!(words, ", {name} {:08x}", regs.read32(*register));
+    }
+    log_info!("Registers of the network adapter at {place}: {}", words.trim_start_matches(", "));
 }
 
 /// What the search for an adapter came to.
