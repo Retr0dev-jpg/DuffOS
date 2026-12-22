@@ -11,6 +11,7 @@ use core::fmt;
 use core::sync::atomic::{AtomicU64, Ordering};
 
 use duffos_kcore::acpi::Fadt;
+use duffos_kcore::deadline::Span;
 
 use crate::acpi::registers;
 use crate::arch::interrupts::{self, InterruptFrame, TIMER_VECTOR};
@@ -215,10 +216,7 @@ pub fn uptime_ms() -> u64 {
 /// A point in the future, measured with the time-stamp counter. Works with
 /// interrupts masked, which makes it suitable for hardware timeouts.
 #[derive(Clone, Copy)]
-pub struct Deadline {
-    start: u64,
-    length: u64,
-}
+pub struct Deadline(Span);
 
 impl Deadline {
     /// A deadline `microseconds` from now.
@@ -229,10 +227,7 @@ impl Deadline {
             0 => 5_000_000_000,
             hz => hz,
         };
-        Self {
-            start: cpu::rdtsc(),
-            length: (microseconds as u128 * hz as u128 / 1_000_000) as u64,
-        }
+        Self(Span::new(cpu::rdtsc(), microseconds, hz))
     }
 
     /// A deadline `milliseconds` from now.
@@ -242,7 +237,7 @@ impl Deadline {
 
     /// Whether the deadline has passed.
     pub fn expired(&self) -> bool {
-        cpu::rdtsc().wrapping_sub(self.start) >= self.length
+        self.0.is_over(cpu::rdtsc())
     }
 }
 

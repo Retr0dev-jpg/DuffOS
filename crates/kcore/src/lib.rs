@@ -10,6 +10,7 @@
 pub mod acpi;
 pub mod ata;
 pub mod bitmap;
+pub mod deadline;
 pub mod display;
 pub mod drag;
 pub mod e1000;
