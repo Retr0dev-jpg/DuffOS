@@ -5,6 +5,7 @@
 //! * [`gpt`] and [`mbr`]: the partition tables of today and of older disks,
 //! * [`probe`]: what is on a partition,
 //! * [`fat32`]: the FAT32 file system driver (read and write, long names),
+//! * [`upkeep`]: when a mounted volume is looked after without being asked,
 //! * [`path`]: path syntax (`/` separated, `.` and `..`),
 //! * [`crc`]: the checksum of what is on a disk.
 //!
@@ -25,6 +26,7 @@ pub mod gpt;
 pub mod mbr;
 pub mod path;
 pub mod probe;
+pub mod upkeep;
 
 use alloc::string::String;
 use alloc::vec::Vec;

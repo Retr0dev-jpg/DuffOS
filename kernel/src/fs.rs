@@ -6,23 +6,49 @@
 //!
 //! Calls are serialized by a lock that leaves interrupts enabled, so a slow
 //! disk does not stop the clock.
+//!
+//! A change is with the disk when the call for it returns, and may still be
+//! in the disk's cache. The task `kernel` calls [`tick`], which syncs the volume
+//! soon after a change and marks it as clean once nothing was changed for a
+//! while ([`duffos_fs::upkeep`] says when).
 
+use alloc::format;
 use alloc::vec::Vec;
 use core::sync::atomic::{AtomicU64, Ordering};
 
-use duffos_fs::block::Partition;
+use duffos_fs::block::{BlockError, Partition};
 use duffos_fs::fat32::Fat32;
+use duffos_fs::upkeep::{self, Due, Room, Upkeep};
 use duffos_fs::{FileSystem, FsError, Metadata, Timestamp, VolumeInfo, WriteMode};
 
 use crate::drivers::disk::{DiskRef, InUse};
+use crate::gui::desktop::{self, Notification};
+use crate::klog::{log_info, log_warn};
 use crate::sync::Mutex;
+use crate::task::{self, TaskId};
+use crate::time;
 
 /// The root volume: FAT32 on a partition of one of the disks.
 pub type RootVolume = Fat32<Partition<DiskRef>>;
 
-/// The root volume, and what keeps its sectors from being used by anybody
-/// else.
-static ROOT: Mutex<Option<(RootVolume, InUse)>> = Mutex::new("root-volume", None);
+/// How long [`tick`] stays away from a volume that is in use at the moment,
+/// in milliseconds.
+const BUSY_MS: u64 = 250;
+
+/// The root volume and what goes with it.
+pub struct Root {
+    pub volume: RootVolume,
+    /// Keeps the sectors of the volume from being used by anybody else.
+    _in_use: InUse,
+    upkeep: Upkeep,
+    room: Room,
+    /// How often [`tick`] has synced the volume.
+    pub syncs: u32,
+    /// How often it has marked it as clean as well.
+    pub settles: u32,
+}
+
+static ROOT: Mutex<Option<Root>> = Mutex::new("root-volume", None);
 /// Counts the calls that may have changed something on the volume.
 static GENERATION: AtomicU64 = AtomicU64::new(0);
 
@@ -49,7 +75,21 @@ pub fn set_root(volume: RootVolume, in_use: InUse) -> bool {
     if root.is_some() {
         return false;
     }
-    *root = Some((volume, in_use));
+    // What a check at the start has put right goes to the medium like any
+    // change, and the volume is clean from then on.
+    let mut upkeep = Upkeep::new();
+    let health = volume.health();
+    if health.marked || health.unsynced {
+        upkeep.changed(time::uptime_ms());
+    }
+    *root = Some(Root {
+        volume,
+        _in_use: in_use,
+        upkeep,
+        room: Room::new(),
+        syncs: 0,
+        settles: 0,
+    });
     true
 }
 
@@ -63,10 +103,10 @@ pub struct StillInUse;
 ///
 /// A call that is under way is waited for, but not for longer than
 /// `timeout_ms` milliseconds.
-pub fn take_root(timeout_ms: u64) -> Result<Option<(RootVolume, InUse)>, StillInUse> {
-    let volume = ROOT.lock_timeout(timeout_ms).ok_or(StillInUse)?.take();
+pub fn take_root(timeout_ms: u64) -> Result<Option<Root>, StillInUse> {
+    let root = ROOT.lock_timeout(timeout_ms).ok_or(StillInUse)?.take();
     GENERATION.fetch_add(1, Ordering::Relaxed);
-    Ok(volume)
+    Ok(root)
 }
 
 /// Whether there is a root volume.
@@ -82,15 +122,109 @@ pub fn generation() -> u64 {
 
 fn read_only<R>(f: impl FnOnce(&mut RootVolume) -> Result<R, FsError>) -> Result<R, FsError> {
     let mut root = ROOT.lock();
-    let (volume, _) = root.as_mut().ok_or(FsError::NotMounted)?;
-    f(volume)
+    let root = root.as_mut().ok_or(FsError::NotMounted)?;
+    f(&mut root.volume)
 }
 
 fn modifying<R>(f: impl FnOnce(&mut RootVolume) -> Result<R, FsError>) -> Result<R, FsError> {
-    let result = read_only(f);
-    // A failed operation counts too: it may have been carried out in part.
+    // A failed operation counts too, here and below: it may have been carried
+    // out in part.
+    let mut wake = false;
+    let result = match ROOT.lock().as_mut() {
+        Some(root) => {
+            let result = f(&mut root.volume);
+            wake = root.volume.health().unsynced && root.upkeep.changed(time::uptime_ms());
+            result
+        }
+        None => Err(FsError::NotMounted),
+    };
     GENERATION.fetch_add(1, Ordering::Relaxed);
+    if wake {
+        task::wake(TaskId::KERNEL);
+    }
     result
+}
+
+/// Syncs the volume, with `settle` also marks it as clean, and keeps the
+/// books about it. The first failure in a row is logged, and that there are
+/// no more of them.
+fn write_out(root: &mut Root, settle: bool) -> Result<(), FsError> {
+    let result = if settle { root.volume.settle() } else { root.volume.sync() };
+    match result {
+        Ok(()) => {
+            let had_failed = if settle { root.upkeep.settled() } else { root.upkeep.synced() };
+            if had_failed {
+                log_info!("Root file system — its disk has all changes now");
+            }
+        }
+        // That the disk was removed, and what it means, the log says already.
+        Err(FsError::Disk(BlockError::Removed)) => root.upkeep.abandoned(),
+        Err(error) => {
+            if root.upkeep.failed(time::uptime_ms()) {
+                log_warn!(
+                    "Root file system — {error}: the last changes may not be on its disk for good; trying again every {} s",
+                    upkeep::RETRY_AFTER_MS / 1000
+                );
+            }
+        }
+    }
+    result
+}
+
+/// Looks after the root volume: does what is due for it, and returns how many
+/// milliseconds there are until something may be due again, if there is
+/// anything to come.
+///
+/// The task `kernel` calls this, which has other things to do: a volume that
+/// is in use is not waited for. Whoever changes something while nothing was
+/// to come wakes that task.
+pub fn tick() -> Option<u64> {
+    let mut nearly_full = None;
+    let next = {
+        let Some(mut root) = ROOT.try_lock() else {
+            return Some(BUSY_MS);
+        };
+        let root = root.as_mut()?;
+        let settle = match root.upkeep.due(time::uptime_ms()) {
+            Due::Nothing => return None,
+            Due::In(wait) => return Some(wait),
+            Due::Sync => false,
+            Due::Settle => true,
+        };
+        if write_out(root, settle).is_ok() {
+            root.syncs += 1;
+            root.settles += u32::from(settle && !root.volume.is_marked_dirty());
+            if let Ok(info) = root.volume.info()
+                && root.room.is_news(info.free_bytes, info.total_bytes)
+            {
+                nearly_full = Some(info.free_bytes);
+            }
+        }
+        match root.upkeep.due(time::uptime_ms()) {
+            Due::Nothing => None,
+            Due::In(wait) => Some(wait),
+            Due::Sync | Due::Settle => Some(0),
+        }
+    };
+    if let Some(free_bytes) = nearly_full {
+        tell_that_it_is_full(free_bytes);
+    }
+    next
+}
+
+/// Tells the user that there is little room left on the root volume.
+fn tell_that_it_is_full(free_bytes: u64) {
+    const KB: u64 = 1024;
+    const MB: u64 = 1024 * KB;
+    let free = match free_bytes {
+        0 => None,
+        bytes if bytes < MB => Some(format!("{} KB are free. ", bytes.div_ceil(KB))),
+        bytes => Some(format!("{}.{} MB are free. ", bytes / MB, bytes % MB * 10 / MB)),
+    };
+    desktop::notify(Notification {
+        title: if free.is_some() { "The disk is nearly full" } else { "The disk is full" },
+        text: &format!("{}Emptying the Recycle Bin makes room.", free.unwrap_or_default()),
+    });
 }
 
 /// Lists a folder.

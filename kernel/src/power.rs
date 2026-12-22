@@ -285,8 +285,15 @@ fn stop_storage(action: Action) {
             log_fail!("Unmounting / — a program that did not stop is still using the file system");
         }
         Ok(None) => log_info!("No file system is mounted"),
-        Ok(Some((mut volume, _in_use))) => {
+        Ok(Some(mut root)) => {
             log_ok!("Stopped file system service");
+            log_ok!(
+                "Stopped background sync of / ({} {} since boot, {} of them marked it clean)",
+                root.syncs,
+                if root.syncs == 1 { "sync" } else { "syncs" },
+                root.settles
+            );
+            let volume = &mut root.volume;
             match volume.sync() {
                 Ok(()) => log_ok!("Wrote cached file system data of / to its disk"),
                 Err(error) => log_fail!("Writing cached file system data of / — {error}"),

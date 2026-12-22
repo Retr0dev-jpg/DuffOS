@@ -9,7 +9,7 @@ use duffos_fs::block::{BlockDevice, Partition, SECTOR_SIZE};
 use duffos_fs::disk::Place;
 use duffos_fs::fat32::Fat32;
 use duffos_fs::gpt::{self, GptError, GptPartition, Guid};
-use duffos_fs::{FileSystem, FsError};
+use duffos_fs::{FileSystem, FsError, upkeep};
 
 use crate::boot::LiveImage;
 use crate::drivers::ahci::{self, PortOutcome};
@@ -260,6 +260,11 @@ pub fn mount_root_file_system() {
     match fs::list("/") {
         Ok(entries) => {
             log_ok!("Started file system service (/ has {} entries)", entries.len());
+            log_ok!(
+                "Started background sync of / ({} s after a change; marked clean after {} s without one)",
+                upkeep::SYNC_AFTER_MS / 1000,
+                upkeep::SETTLE_AFTER_MS / 1000
+            );
             prepare_home_folders();
             prepare_desktop_folders();
         }

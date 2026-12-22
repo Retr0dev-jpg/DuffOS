@@ -80,8 +80,8 @@ fn kernel_main() -> ! {
 }
 
 /// What this task does once the boot sequence is over: it cleans up after
-/// the programs that end, and waits for somebody to ask for the system to be
-/// shut down.
+/// the programs that end, looks after the root volume, and waits for somebody
+/// to ask for the system to be shut down.
 fn look_after_the_system(desktop_task: Option<TaskId>) -> ! {
     loop {
         apps::reap();
@@ -95,10 +95,11 @@ fn look_after_the_system(desktop_task: Option<TaskId>) -> ! {
             // Only comes back if the user called the shutdown off.
             power::shut_down(action, desktop_task);
         }
-        if ending {
-            task::wait_timeout(apps::END_POLL_MS);
-        } else {
-            task::wait();
+        // What was changed goes to the medium soon, whoever changed it.
+        let volume = fs::tick();
+        match ending.then_some(apps::END_POLL_MS).into_iter().chain(volume).min() {
+            Some(milliseconds) => task::wait_timeout(milliseconds),
+            None => task::wait(),
         }
     }
 }

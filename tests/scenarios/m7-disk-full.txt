@@ -43,6 +43,10 @@ wait-serial "shell|   14080000  d" 20
 wait-serial "shell|   56320000  e" 20
 wait-serial "  f" 20
 wait-serial "shell? /tmp> " 20
+# The user hears of it as well: that it is full, or nearly, depends on
+# whether the system looked while the file was written or after it.
+wait-log "desktop| notice: The disk is " 20
+expect-serial "Emptying the Recycle Bin makes room."
 sleep 300
 shot m7-disk-full
 

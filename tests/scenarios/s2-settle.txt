@@ -1,0 +1,18 @@
+# Settling, part 1 of 2: half a minute after the last change the volume is
+# marked as clean, and the machine is then switched off without a shutdown.
+# Part 2 starts it again: nothing has to be checked, and the file is there.
+option features test-mirror,start-windows
+wait-serial "[  OK  ] Started background sync of / (2 s after a change; marked clean after 30 s without one)" 120
+wait-serial "shell? /> " 120
+line "echo nobody shut this down > /tmp/settled.txt"
+wait-serial "shell? /> " 20
+sleep 38000
+# What is only looked at leaves the volume as it is.
+line "cat /tmp/settled.txt"
+wait-serial "shell| nobody shut this down" 20
+wait-serial "shell? /> " 20
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"
+quit
+host-file "/tmp/settled.txt" "nobody shut this down"

@@ -1,0 +1,24 @@
+# Settling, part 2 of 2: the start after the machine was switched off while
+# nothing was being changed. The volume needs no check. Here a change is
+# followed by the shutdown at once, before the volume is settled again: the
+# shutdown marks it as clean, as always.
+option keep-image
+option features test-mirror,start-windows
+wait-serial "[  OK  ] Mounted FAT32 volume \"DUFFOS\" as / (" 120
+wait-serial "shell? /> " 120
+line "cat /tmp/settled.txt"
+wait-serial "shell| nobody shut this down" 20
+wait-serial "shell? /> " 20
+line "rm /tmp/settled.txt"
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-serial "[  OK  ] Stopped file system service" 60
+wait-serial "[  OK  ] Stopped background sync of / ({n} syncs since boot, 0 of them marked it clean)" 20
+wait-serial "[  OK  ] Wrote cached file system data of / to its disk" 20
+wait-serial "[  OK  ] Unmounted / (volume marked clean)" 20
+wait-exit 60
+reject-serial "not unmounted cleanly"
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"
+host-missing "/tmp/settled.txt"
