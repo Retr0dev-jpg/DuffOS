@@ -234,6 +234,8 @@ pub mod reg {
     pub const TARC0: usize = 0x3840;
     /// Frames the adapter had no room for; reading clears the count.
     pub const MPC: usize = 0x4010;
+    /// What the adapter looks for inside the frames it receives.
+    pub const RFCTL: usize = 0x5008;
     /// The table of group addresses to take: see [`super::Family::groups`].
     pub const MTA: usize = 0x5200;
     /// The adapter's own address: its first four bytes, and its last two
@@ -368,6 +370,13 @@ impl Change {
     }
 }
 
+/// An adapter that reads the headers of IPv6 in what it receives can be
+/// stopped from receiving by a malformed one, which anybody on the cable
+/// can send. The system reads them itself.
+const LEAVE_IPV6_ALONE: Change = Change::set(reg::RFCTL, 3 << 16);
+/// The adapter in a chipset looks for NFS in what it receives, which can
+/// spoil a descriptor. Nobody here has asked for it.
+const LEAVE_NFS_ALONE: Change = Change::set(reg::RFCTL, 3 << 6);
 /// Without this bit an I219 stops for good, with everything between it and
 /// the memory, at the next reset after it was used.
 const NO_HANG_AT_RESET: Change = Change::set(reg::FEXTNVM11, 1 << 13);
@@ -445,10 +454,12 @@ impl Family {
     /// reset, and after it, before the rings are set up.
     pub const fn faults(self) -> &'static [Change] {
         match self {
-            Family::Pci | Family::Express | Family::Chipset => &[],
-            Family::Skylake => &[NO_HANG_AT_RESET, FETCH_LARGER, ASK_FOR_TWO],
-            Family::CannonLake => &[NO_HANG_AT_RESET],
-            Family::TigerLake => &[NO_HANG_AT_RESET, KEEP_THE_CLOCK],
+            Family::Pci => &[],
+            Family::Express => &[LEAVE_IPV6_ALONE],
+            Family::Chipset => &[LEAVE_NFS_ALONE],
+            Family::Skylake => &[NO_HANG_AT_RESET, LEAVE_NFS_ALONE, FETCH_LARGER, ASK_FOR_TWO],
+            Family::CannonLake => &[NO_HANG_AT_RESET, LEAVE_NFS_ALONE],
+            Family::TigerLake => &[NO_HANG_AT_RESET, LEAVE_NFS_ALONE, KEEP_THE_CLOCK],
         }
     }
 
@@ -683,7 +694,7 @@ mod tests {
         assert_eq!(all.map(Family::eeprom)[..3], [Some(Eeprom::Classic), Some(Eeprom::Compact), None]);
         assert_eq!(all.map(Family::groups), [128, 128, 32, 32, 32, 32]);
         assert_eq!(all.map(|family| family.gaps().is_some()), [true, false, false, false, false, false]);
-        assert_eq!(all.map(|family| family.faults().len()), [0, 0, 0, 3, 1, 2]);
+        assert_eq!(all.map(|family| family.faults().len()), [0, 1, 1, 4, 2, 3]);
         for family in all {
             for change in family.faults().iter().chain(family.rings()) {
                 assert!(change.register.is_multiple_of(4) && change.register + 4 <= reg::END);
@@ -692,6 +703,11 @@ mod tests {
             // other adapter does.
             let is_i219 = matches!(family, Family::Skylake | Family::CannonLake | Family::TigerLake);
             assert_eq!(family.faults().contains(&NO_HANG_AT_RESET), is_i219);
+            // An adapter on PCI Express does not look into frames. The bit
+            // for descriptors of another kind stays off.
+            let looks = family.faults().iter().filter(|change| change.register == reg::RFCTL);
+            let left_out = looks.fold(0, |value, change| change.of(value));
+            assert_eq!(left_out, if family.is_in_chipset() { 0xC0 } else if family == Family::Express { 0x3_0000 } else { 0 });
         }
     }
 
