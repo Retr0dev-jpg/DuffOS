@@ -82,12 +82,13 @@ pub struct About {
 pub enum Place {
     /// It is in memory: the image a live medium brings along.
     Memory,
-    /// On a port of a SATA controller.
+    /// On a port of a SATA controller. The first one is number zero.
     Sata { pci: PciPath, port: u16 },
     /// It is a part of an NVMe controller.
     Nvme { pci: PciPath, namespace: u32 },
     /// Behind a USB controller. The ports begin with that of the controller;
-    /// each hub on the way adds one of its own.
+    /// each hub on the way adds one of its own. All of them are counted from
+    /// one, as USB does; the firmware counts them from zero.
     Usb { pci: PciPath, ports: Vec<u8> },
     /// In an optical drive, for which DuffOS has no driver.
     Cd,

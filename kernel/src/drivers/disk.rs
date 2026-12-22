@@ -143,16 +143,21 @@ impl fmt::Display for StopError {
 ///
 /// Requests that are under way are waited for, but for all disks together
 /// not for longer than `timeout_ms` milliseconds. A disk that is still busy
-/// then is left as it is, and the result is `false`.
+/// then is left as it is, and the result is `false`. What the disks need to
+/// stop does not count: one that takes long to write its cache out must not
+/// cost the next one the time to finish its request.
 pub fn stop_all(
     power_off: bool,
     timeout_ms: u64,
     mut report: impl FnMut(usize, &str, u64, Result<&'static str, StopError>),
 ) -> bool {
-    let end = time::uptime_ms() + timeout_ms;
+    let mut left = timeout_ms;
     let mut all = true;
     for DiskRef { slot } in (0..count()).filter_map(open) {
-        let result = match take(slot.number, end.saturating_sub(time::uptime_ms())) {
+        let start = time::uptime_ms();
+        let taken = take(slot.number, left);
+        left = left.saturating_sub(time::uptime_ms() - start);
+        let result = match taken {
             Ok(None) => continue,
             // It cannot be told to do anything any more.
             Ok(Some(_)) if slot.is_gone() => Err(StopError::Disk(BlockError::Removed)),
@@ -241,20 +246,21 @@ impl Slot {
     }
 
     /// Passes a request on to the disk, after those that came before it.
-    fn request(&self, f: impl FnOnce(&mut dyn Disk) -> Result<(), BlockError>) -> Result<(), BlockError> {
+    /// `None` if somebody has taken the disk out.
+    fn request(&self, f: impl FnOnce(&mut dyn Disk) -> Result<(), BlockError>) -> Option<Result<(), BlockError>> {
         // Nobody has to wait for a disk that is not there.
         if self.is_gone() {
-            return Err(BlockError::Removed);
+            return Some(Err(BlockError::Removed));
         }
         let mut disk = self.disk.lock();
-        match disk.as_mut() {
-            // It went while this request waited for its turn.
-            _ if self.is_gone() => Err(BlockError::Removed),
-            None => Err(BlockError::DeviceError),
-            // If it goes in the middle of the request, that is the reason why
-            // the request fails, whatever the driver took it for.
-            Some(disk) => f(disk.as_mut()).map_err(|error| if self.is_gone() { BlockError::Removed } else { error }),
+        // It may have gone while this request waited for its turn.
+        if self.is_gone() {
+            return Some(Err(BlockError::Removed));
         }
+        // If it goes in the middle of the request, that is the reason why the
+        // request fails, whatever the driver took it for.
+        let result = f(disk.as_mut()?.as_mut());
+        Some(result.map_err(|error| if self.is_gone() { BlockError::Removed } else { error }))
     }
 }
 
@@ -285,14 +291,17 @@ impl DiskRef {
     }
 
     /// Passes a request on to the disk. One that fails is counted, and the
-    /// first few of each disk are logged.
+    /// first few of each disk are logged. A request that comes after the disk
+    /// was stopped fails without that: it says nothing about the disk.
     fn request(
         &self,
         request: Request,
         f: impl FnOnce(&mut dyn Disk) -> Result<(), BlockError>,
     ) -> Result<(), BlockError> {
-        let Err(error) = self.slot.request(f) else {
-            return Ok(());
+        let error = match self.slot.request(f) {
+            Some(Ok(())) => return Ok(()),
+            Some(Err(error)) => error,
+            None => return Err(BlockError::DeviceError),
         };
         // The disk has been let go of by now: writing the log takes time,
         // and nobody should have to wait for a disk because of it.
