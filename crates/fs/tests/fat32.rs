@@ -1927,9 +1927,9 @@ fn power_loss_while_replacing_leaves_the_old_or_the_new_contents() {
     ];
 
     // With a clock that runs, `to` is the older of the two files except in
-    // the second step, and stays. With one that stands still nobody can say
-    // which of the two names is the one to keep.
-    for (clock, runs) in [(running_clock as fn() -> Timestamp, true), (clock, false)] {
+    // the second step. With one that stands still both are as old. It is the
+    // name to keep in any case.
+    for clock in [running_clock as fn() -> Timestamp, clock] {
         let mut volume = Fat32::mount(MemoryDisk::from_vec(format_small(4096)), clock).unwrap();
         volume.create_dir("/drafts").unwrap();
         for (path, contents) in files {
@@ -1954,7 +1954,7 @@ fn power_loss_while_replacing_leaves_the_old_or_the_new_contents() {
         let disk = volume.into_device();
         check(disk.as_slice(), Strictness::Clean);
 
-        let (mut second_names, mut under_the_first) = (0, 0);
+        let mut second_names = 0;
         for budget in 0..disk.writes {
             let (disk, _) = FailingDisk::new(base.clone(), budget, false, BlockError::Timeout);
             let mut volume = Fat32::mount(disk, clock).unwrap();
@@ -1965,22 +1965,15 @@ fn power_loss_while_replacing_leaves_the_old_or_the_new_contents() {
             second_names += report.second_names;
             let tree = driver_tree(&mut volume);
             let before = &trees[completed];
-            let (from, to) = REPLACE_STEPS.get(completed).copied().unwrap_or_default();
+            let (from, _) = REPLACE_STEPS.get(completed).copied().unwrap_or_default();
             // Contents that take no room have no name to lose.
             let twice = before.get(from).is_some_and(|(_, node)| *node == Node::File(Vec::new())) && tree.contains_key(from);
             let done = trees.get(completed + 1).is_some_and(|after| tree == *after);
-            if !done && tree != *before && !twice {
-                let mut only_first = before.clone();
-                only_first.remove(to);
-                assert!(tree == only_first, "budget {budget}: neither of the two after step {completed}");
-                assert!(!runs || completed == 1, "budget {budget}: {to} is gone though {from} was made later");
-                under_the_first += 1;
-            }
+            assert!(done || tree == *before || twice, "budget {budget}: neither before step {completed} nor after it");
             volume.write("/after the crash.txt", b"still works", WriteMode::Replace).unwrap();
             check(&unmount(volume), Strictness::Clean);
         }
         assert!(second_names >= REPLACE_STEPS.len() as u32 - 1, "only {second_names} second names");
-        assert!(under_the_first > 0, "the case with the wrong clock was not met");
     }
 }
 

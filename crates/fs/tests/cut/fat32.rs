@@ -83,18 +83,15 @@ fn may_be_in_the_middle(step: &Step, before: &Tree, after: &Tree, found: &Tree) 
                 })
         }
         // What was moved has both names until the check, which takes one away.
-        // After a renaming that leaves what was before or what was to be, but
-        // for a file without contents: nothing shows that its two names are
-        // one, and it keeps both. Where a file was replaced, the name that goes
-        // can be `to` as well, if the file there was made later than the other.
+        // That leaves what was before or what was to be, but for a file without
+        // contents: nothing shows that its two names are one, and it keeps
+        // both.
         Step::Rename(from, to) | Step::Replace(from, to) => {
             let new = file(before, from);
             same_but_for(before, found, &[from, to])
-                && match (file(found, from), file(found, to)) {
-                    (Some(first), None) => Some(first) == new && matches!(step, Step::Replace(..)),
-                    (Some(first), Some(second)) => new == Some(&[]) && first.is_empty() && second.is_empty(),
-                    _ => false,
-                }
+                && new == Some(&[])
+                && file(found, from) == new
+                && file(found, to) == new
         }
         // These happen or they do not.
         Step::CreateDir(_) | Step::Remove(_) | Step::Sync | Step::Settle => false,

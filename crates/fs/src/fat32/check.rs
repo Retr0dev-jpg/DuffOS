@@ -235,10 +235,10 @@ impl<D: BlockDevice> Fat32<D> {
                                 return Err(FsError::Corrupt("folder is in two folders, neither its parent"));
                             }
                         } else if !entry.is_dir() && here.made < first.made {
-                            // What was put in the place of another file was
-                            // made after it. The name to stay is the one the
-                            // contents were to have. After a renaming both
-                            // are as old, and either will do.
+                            // The name to stay is the one the contents were to
+                            // have. What is put in the place of another file
+                            // was made after that, or the entry says so. After
+                            // a renaming both are as old, and either will do.
                             extra = first.place;
                             seen.insert(entry.first_cluster, here);
                         }

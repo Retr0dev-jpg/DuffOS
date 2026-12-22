@@ -306,7 +306,7 @@ pub trait FileSystem {
     /// There is no moment at which neither the old nor the new contents are
     /// there. On FAT32 a power cut can come between the last two steps: the
     /// new contents have both names then, until the check of the volume takes
-    /// away `from`, or `to` if it was made later. DuffFS: step 2.11.
+    /// away `from`. DuffFS: step 2.11.
     fn replace(&mut self, from: &str, to: &str) -> Result<(), FsError> {
         let _ = (from, to);
         Err(NOT_OFFERED)

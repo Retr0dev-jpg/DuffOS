@@ -653,8 +653,9 @@ impl<D: BlockDevice> Fat32<D> {
 
     /// Makes the entry of a file lead to the contents of another one, whose
     /// entry `carried` is, with one write of one sector. The entry keeps its
-    /// name and says as before when it was made: of the two names the
-    /// contents have now, that tells [`Self::check`] which one is to stay.
+    /// name, and was made before the other one, or says so from now on: of the
+    /// two names the contents have, that tells [`Self::check`] which one is to
+    /// stay.
     fn take_over(
         &mut self,
         directory: &mut Directory,

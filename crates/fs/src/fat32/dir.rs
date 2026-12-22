@@ -316,18 +316,51 @@ pub const CARRIED_FIELDS: core::ops::Range<usize> = 13..SLOT_SIZE;
 
 /// Makes the short entry of a file lead to the contents of another one:
 /// first cluster, size, attributes, and the times that belong to them. The
-/// entry keeps its name and the time it was made.
+/// entry keeps its name, and the time it was made if that comes before the
+/// one that `from` gives ([`made`]). If it does not, because both were made in
+/// the same second or a clock was wrong, it was made a moment before the other
+/// one from now on.
 pub fn take_contents(slot: &mut [u8], from: &[u8; SLOT_SIZE]) {
     slot[11] = from[11];
     slot[18..].copy_from_slice(&from[18..]);
+    if made(slot) >= made(from) {
+        slot[13..18].copy_from_slice(&a_moment_before(made(from)).to_le_bytes()[..5]);
+    }
 }
 
 /// When a short entry says it was made, as a number that is larger for a
-/// later time. Not checked: whatever is there can be compared.
+/// later time, and zero if it does not say. Not checked: whatever is there
+/// can be compared.
 pub fn made(slot: &[u8]) -> u64 {
-    u64::from(u16::from_le_bytes([slot[16], slot[17]])) << 24
-        | u64::from(u16::from_le_bytes([slot[14], slot[15]])) << 8
-        | u64::from(slot[13])
+    // In the order of the entry: hundredths, time of day and date, each with
+    // its low byte first.
+    u64::from_le_bytes([slot[13], slot[14], slot[15], slot[16], slot[17], 0, 0, 0])
+}
+
+/// The latest time that comes before this one, both as [`made`] gives them,
+/// but for the last days of long months. Nothing comes before zero.
+fn a_moment_before(mut time: u64) -> u64 {
+    // The parts of a time from the smallest to the largest: the lowest of its
+    // bits, how many it has, and its first and its last value.
+    const PARTS: [(u32, u32, u64, u64); 7] = [
+        // Hundredths of the two seconds that the next part counts.
+        (0, 8, 0, 199),
+        (8, 5, 0, 29),
+        (13, 6, 0, 59),
+        (19, 5, 0, 23),
+        // Every month has this many days.
+        (24, 5, 1, 28),
+        (29, 4, 1, 12),
+        (33, 7, 0, 127),
+    ];
+    for (place, bits, first, last) in PARTS {
+        let mask = ((1 << bits) - 1) << place;
+        if (time & mask) >> place > first {
+            return time - (1 << place);
+        }
+        time = time & !mask | last << place;
+    }
+    0
 }
 
 /// Makes a short entry lead to another first cluster.
@@ -384,6 +417,57 @@ mod tests {
             ..TIME
         });
         assert_eq!(decode_time(date, 0).unwrap().year, 1980);
+    }
+
+    #[test]
+    fn a_moment_before_is_earlier_and_a_time() {
+        let entry = |time| encode_short(b"A          ", 0, ATTR_ARCHIVE, 5, 9, time);
+        let as_time = |time: u64| decode_time((time >> 24) as u16, (time >> 8) as u16);
+        assert_eq!(a_moment_before(made(&entry(TIME))), made(&entry(TIME)) - 1);
+        // Across the end of everything at once.
+        let new_year = Timestamp {
+            year: 2027,
+            month: 1,
+            day: 1,
+            hour: 0,
+            minute: 0,
+            second: 0,
+        };
+        let before = a_moment_before(made(&entry(new_year)));
+        let last = Timestamp {
+            year: 2026,
+            month: 12,
+            day: 28,
+            hour: 23,
+            minute: 59,
+            second: 58,
+        };
+        assert_eq!((as_time(before), before & 0xFF), (Some(last), 199));
+        // Many in a row, over a day and more.
+        let mut time = made(&entry(TIME));
+        for _ in 0..10_000_000 {
+            let before = a_moment_before(time);
+            assert!(before < time && as_time(before).is_some(), "{before:#x} before {time:#x}");
+            time = before;
+        }
+        // The first time there is, and none at all.
+        assert_eq!(a_moment_before(made(&entry(Timestamp::EPOCH))), 0);
+        assert_eq!(a_moment_before(0), 0);
+        assert!(a_moment_before(u64::MAX >> 24) < u64::MAX >> 24);
+    }
+
+    #[test]
+    fn an_entry_that_takes_contents_over_is_the_older_one() {
+        let entry = |name: &[u8; 11], first_cluster, time| encode_short(name, 0, ATTR_ARCHIVE, first_cluster, 9, time);
+        let later = Timestamp { second: 59, ..TIME };
+        for (old, new) in [(TIME, later), (TIME, TIME), (later, TIME)] {
+            let (before, from) = (entry(b"OLD        ", 5, old), entry(b"NEW        ", 0x0007_0008, new));
+            let mut after = before;
+            take_contents(&mut after, &from);
+            assert!(made(&after) < made(&from));
+            assert_eq!(made(&after) == made(&before), old < new, "it is only changed where it has to be");
+            assert_eq!((&after[..11], &after[18..]), (&before[..11], &from[18..]));
+        }
     }
 
     #[test]
