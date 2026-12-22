@@ -16,7 +16,8 @@ use duffos_abi::{Error, test};
 use duffos_fs::WriteMode;
 
 use super::Process;
-use super::syscall::{copy_out, failed, path_in};
+use super::access::{copy_out, path_in};
+use super::syscall::failed;
 use crate::mm::{heap, phys};
 use crate::{fs, power};
 

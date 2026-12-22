@@ -1,0 +1,140 @@
+//! The system calls: what a program can ask the kernel for.
+//!
+//! A program raises interrupt 0x80 with the number of the call in `rax` and
+//! its arguments in `rdi`, `rsi`, `rdx`, `r10`, `r8` and `r9`; the answer
+//! comes back in `rax`. The numbers, the structures and the error codes are
+//! in the `duffos-abi` crate, which the programs are built from as well.
+//!
+//! A call runs on the kernel stack of the program's task, with interrupts
+//! on, like any other code of the kernel: it can wait, and the timer can
+//! give the CPU to another task in the middle of it.
+//!
+//! Nothing a program passes is trusted. A number that names no call is an
+//! error. A pointer is never used as one: the bytes behind it are copied
+//! out of or into the program's memory by way of its page tables
+//! ([`super::access`]), which fails, without a fault, where the program
+//! itself could not read or write. Text is checked to be UTF-8 after it was
+//! copied, so the program cannot change it in between.
+//!
+//! # Where a call is answered
+//!
+//! The numbers come in groups of sixteen, and each group has a file here with
+//! a function `call`, which looks at the number and at the arguments. A group
+//! that is given out in `duffos-abi` and of which nothing is built yet stands
+//! in [`dispatch`] with [`not_built`]. Whoever builds the first call of it
+//! makes the file, with everything the call does or with one line that leads
+//! to where it is done, and changes that one line of [`dispatch`].
+
+mod basic;
+mod files;
+mod network;
+mod programs;
+mod registry;
+mod sockets;
+mod system;
+mod window;
+
+use alloc::sync::Arc;
+
+use duffos_abi::Error;
+
+pub(super) use files::{failed, file_error};
+
+use super::{Ended, Process};
+use crate::arch::cpu;
+use crate::arch::interrupts::InterruptFrame;
+
+/// What a call comes to.
+enum Outcome {
+    /// The value for `rax`.
+    Answer(u64),
+    /// The program has asked to be ended, with this code.
+    Exit(i32),
+}
+
+impl From<Result<u64, Error>> for Outcome {
+    fn from(result: Result<u64, Error>) -> Self {
+        Outcome::Answer(match result {
+            Ok(value) => value,
+            Err(error) => error.to_answer(),
+        })
+    }
+}
+
+/// Called for interrupt 0x80 from ring 3, with interrupts masked.
+pub fn handle(frame: &mut InterruptFrame) {
+    let Some(process) = super::current() else {
+        frame.rax = Error::BadCall.to_answer();
+        return;
+    };
+    // SAFETY: the interrupt came from ring 3, so no lock of the kernel is
+    // held, and the CPU has put this code on the kernel stack of the task.
+    // An interrupt that arrives now returns to this place.
+    unsafe { cpu::enable_interrupts() };
+    let outcome = dispatch(&process, frame);
+    // The way back to ring 3 is not to be interrupted half way.
+    cpu::disable_interrupts();
+    match outcome {
+        Outcome::Answer(value) => frame.rax = value,
+        Outcome::Exit(code) => super::finish(process, Ended::Exited(code)),
+    }
+    // The border: this is where a program is ended that somebody wants
+    // ended. It was woken for it if it waited inside the call.
+    if process.is_killed() {
+        super::finish(process, Ended::Killed);
+    }
+}
+
+/// Hands a call to the group its number belongs to. The numbers are given out
+/// in `duffos-abi`, for all groups at once.
+fn dispatch(process: &Arc<Process>, frame: &InterruptFrame) -> Outcome {
+    let number = frame.rax;
+    let a = [frame.rdi, frame.rsi, frame.rdx, frame.r10, frame.r8, frame.r9];
+    match number >> 4 {
+        // 0: the end, the output, the time, memory.
+        0 => basic::call(process, number, a),
+        // 16: files and folders.
+        1 => files::call(process, number, a),
+        // 32: programs that a program starts.
+        2 => programs::call(process, number, a),
+        // 48: the registry.
+        3 => registry::call(process, number, a),
+        // 64: the window, the clipboard, dragging.
+        4 => window::call(process, number, a),
+        // 80: the system, its log, its tasks, its power.
+        5 => system::call(process, number, a),
+        // 96: test builds, the state of the network.
+        6 => network::call(process, number, a),
+        // 112: sockets.
+        7 => sockets::call(process, number, a),
+        // 128: random numbers, universal time, libraries, more about programs.
+        8 => not_built(),
+        // 144: threads.
+        9 => not_built(),
+        // 160: volumes, more about files.
+        10 => not_built(),
+        // 176: handles, pipes.
+        11 => not_built(),
+        // 192: more windows, notifications, the look of things, screens.
+        12 => not_built(),
+        // 208: disks, starting the system, the variables of the firmware.
+        13 => not_built(),
+        // 224: users, their rights, the lock of the disk.
+        14 => not_built(),
+        // 240: power, batteries.
+        15 => not_built(),
+        // 256: the network with addresses of both kinds, the firewall.
+        16 => not_built(),
+        // 272: sound.
+        17 => not_built(),
+        // 288: devices on the USB, Bluetooth.
+        18 => not_built(),
+        _ => Err(Error::BadCall).into(),
+    }
+}
+
+/// The answer of a group whose numbers are given out and of which nothing is
+/// built yet: to the program, there is no such call.
+fn not_built() -> Outcome {
+    Err(Error::BadCall).into()
+}

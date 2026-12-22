@@ -11,7 +11,7 @@ use duffos_abi::{Error, TaskList, TaskRecord, task as flag};
 use duffos_gfx::icons::Icon;
 
 use super::Process;
-use super::syscall::copy_out;
+use super::access::copy_out;
 use crate::apps;
 use crate::gui::desktop::{self, Command};
 use crate::task::{self, Activity, MAX_TASKS, TaskId, TaskInfo};

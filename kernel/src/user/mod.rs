@@ -29,6 +29,7 @@
 //! over, then frees the address space with every frame in it. What the
 //! program had is back in full, whatever the program was doing.
 
+mod access;
 #[cfg(feature = "crash-test")]
 mod crash_test;
 pub mod loader;

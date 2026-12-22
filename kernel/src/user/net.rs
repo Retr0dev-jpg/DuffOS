@@ -14,7 +14,7 @@ use duffos_abi::{Endpoint, Error, NeighbourRecord, NetInfo, PingReply, Plain, So
 use duffos_net::Ipv4;
 
 use super::Process;
-use super::syscall::{check, copy_out, text_in};
+use super::access::{check, copy_out, text_in};
 use crate::net::{self, ClockNow, address, names, sockets};
 
 /// The most bytes one call hands to a connection or takes from one. A
