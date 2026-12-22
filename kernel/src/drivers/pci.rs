@@ -209,14 +209,17 @@ impl Device {
         let slot = reg::BAR0 + msix.bar * 4;
         // The last BAR has none after it that could be its upper half.
         let upper = if msix.bar < 5 { self.location.read32(slot + 4) } else { 0 };
-        let Some(address) = layout::bar_address(self.location.read32(slot), upper) else {
+        let bar = layout::bar_address(self.location.read32(slot), upper);
+        // What the device says about the table is not checked any further, but
+        // it must not bring the kernel down.
+        let Some(address) = bar.and_then(|bar| bar.checked_add(msix.table as u64)) else {
             return false;
         };
         let bytes = msix.entries as usize * layout::MSI_X_ENTRY_BYTES;
         // SAFETY: the capability says that the table of the device is there.
         // Its driver may have mapped the same registers; it leaves the table
         // to this function, and mapping them twice changes nothing.
-        let Ok(table) = (unsafe { MmioRegion::map(address + msix.table as u64, bytes) }) else {
+        let Ok(table) = (unsafe { MmioRegion::map(address, bytes) }) else {
             return false;
         };
         // SAFETY: turns the messages of the device on with all of them masked;

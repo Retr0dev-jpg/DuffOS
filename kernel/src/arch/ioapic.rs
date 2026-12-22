@@ -7,7 +7,7 @@
 
 use core::fmt;
 
-use duffos_kcore::acpi::{InterruptOverride, IoApicEntry, MAX_IO_APICS, MAX_OVERRIDES};
+use duffos_kcore::acpi::{InterruptOverride, IoApicEntry, MAX_IO_APICS, MAX_OVERRIDES, Wiring};
 
 use crate::mm::paging;
 use crate::sync::SpinLock;
@@ -171,34 +171,11 @@ pub fn set_overrides(overrides: &[InterruptOverride]) {
     state.override_count = count;
 }
 
-/// Where an interrupt line ends, and what it does to interrupt.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Wiring {
-    /// The input it ends at, as a global system interrupt.
-    pub gsi: u32,
-    /// It interrupts as long as it is in this state, not at the change to it.
-    pub level: bool,
-    pub active_low: bool,
-}
-
-/// The wiring of interrupt `number`, which ACPI and the devices of the old PC
-/// know by its number there. The lines of such a device usually are what
-/// `level` and `active_low` say; an override of the MADT for this number has
-/// the last word on both, and on where the line ends.
+/// The wiring of interrupt `number`, whose line usually is what `level` and
+/// `active_low` say, as the MADT has it ([`Wiring::of`]).
 pub fn wiring(number: u32, level: bool, active_low: bool) -> Wiring {
     let state = STATE.lock();
-    match state.overrides[..state.override_count].iter().find(|entry| entry.source as u32 == number) {
-        Some(entry) => Wiring {
-            gsi: entry.gsi,
-            level: entry.level_triggered_or(level),
-            active_low: entry.active_low_or(active_low),
-        },
-        None => Wiring {
-            gsi: number,
-            level,
-            active_low,
-        },
-    }
+    Wiring::of(number, level, active_low, &state.overrides[..state.override_count])
 }
 
 impl State {

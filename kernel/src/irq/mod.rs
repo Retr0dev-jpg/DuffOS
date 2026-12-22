@@ -25,6 +25,9 @@
 //! [`crate::task::wake`]). The interrupt is acknowledged after that. A line stays
 //! as it is until the device has been heard, and would interrupt again at once
 //! if it were acknowledged before.
+//!
+//! Who has which vector, and when a line has to be given up, is worked out in
+//! [`duffos_kcore::vectors`], where it is tested.
 
 mod selftest;
 
@@ -35,8 +38,9 @@ use core::ops::RangeInclusive;
 use core::sync::atomic::{AtomicU64, Ordering};
 
 use duffos_kcore::pci::message;
+use duffos_kcore::vectors::{NoPlace, Place, Removed, SHARERS, Table, UNCLAIMED_LIMIT};
 
-use crate::arch::ioapic::{self, IoApicError, Wiring};
+use crate::arch::ioapic::{self, IoApicError};
 use crate::arch::{cpu, percpu};
 use crate::drivers::pci;
 use crate::klog::{log_info, log_ok, log_warn};
@@ -51,12 +55,6 @@ pub const VECTORS: RangeInclusive<u8> = FIRST_VECTOR..=FIRST_VECTOR + SLOTS as u
 const FIRST_VECTOR: u8 = 0x50;
 /// How many there are.
 const SLOTS: usize = 48;
-/// How many devices can share a line.
-const SHARERS: usize = 4;
-/// So many interrupts in a row that no device on the line says were its own,
-/// and the line is masked. Nothing would ever quieten it, and the processor
-/// would do nothing else any more.
-const UNCLAIMED_LIMIT: u32 = 1000;
 
 /// What is called when an interrupt arrives, with the number the driver gave
 /// along with it, for one that drives several devices. Runs with interrupts
@@ -119,6 +117,15 @@ impl fmt::Display for IrqError {
     }
 }
 
+impl From<NoPlace> for IrqError {
+    fn from(error: NoPlace) -> Self {
+        match error {
+            NoPlace::NoSlot => IrqError::NoVector,
+            NoPlace::TooManySharers => IrqError::TooManySharers,
+        }
+    }
+}
+
 /// Somebody who is called when an interrupt arrives.
 struct User {
     /// What the device is, for the log.
@@ -127,74 +134,14 @@ struct User {
     context: usize,
     /// For a PCI device: how it was before it interrupted.
     before: Option<pci::Saved>,
-    /// How many interrupts were its own.
-    count: u64,
-}
-
-/// One vector.
-struct Slot {
-    /// The line it is for; `None` for a message, or if it is free.
-    line: Option<Wiring>,
-    users: [Option<Box<User>>; SHARERS],
-    /// Interrupts in a row that nobody has claimed.
-    unclaimed: u32,
-    /// How many processors are at one of its handlers.
-    running: u32,
 }
 
 /// All vectors, by their distance from the first. The lock is not held while a
 /// handler runs.
-static TABLE: SpinLock<[Slot; SLOTS]> = SpinLock::new("interrupts", [const { Slot::FREE }; SLOTS]);
+static TABLE: SpinLock<Table<Box<User>, SLOTS>> = SpinLock::new("interrupts", Table::new());
 /// The lines that were masked because of [`UNCLAIMED_LIMIT`], one bit for each
 /// vector. Read by drivers that wait, all the time.
 static GIVEN_UP: AtomicU64 = AtomicU64::new(0);
-
-/// A place in the table: the vector and the user.
-#[derive(Clone, Copy)]
-struct Place {
-    slot: usize,
-    user: usize,
-}
-
-impl Slot {
-    const FREE: Slot = Slot {
-        line: None,
-        users: [const { None }; SHARERS],
-        unclaimed: 0,
-        running: 0,
-    };
-
-    fn is_free(&self) -> bool {
-        self.users.iter().all(Option::is_none)
-    }
-
-    /// Adds a user and returns its place among them.
-    fn add(&mut self, user: Box<User>) -> Option<usize> {
-        let free = self.users.iter().position(Option::is_none)?;
-        self.users[free] = Some(user);
-        Some(free)
-    }
-
-    /// Books an interrupt whose handlers have said whether it was theirs.
-    /// Returns the line if it has to be given up.
-    fn book(&mut self, claimed: &[bool; SHARERS]) -> Option<u32> {
-        self.running -= 1;
-        for (user, &claimed) in self.users.iter_mut().zip(claimed) {
-            if let Some(user) = user {
-                user.count += claimed as u64;
-            }
-        }
-        if claimed.contains(&true) {
-            self.unclaimed = 0;
-            return None;
-        }
-        self.unclaimed = self.unclaimed.saturating_add(1);
-        // A message, or a line that interrupts by changing, comes once and
-        // does no harm: the driver has looked at the device before it arrived.
-        let line = self.line.filter(|line| line.level)?;
-        (self.unclaimed == UNCLAIMED_LIMIT).then_some(line.gsi)
-    }
-}
 
 /// The vector of a slot.
 fn vector(slot: usize) -> u8 {
@@ -273,17 +220,9 @@ fn attach_message(
         handler,
         context,
         before: Some(device.save()),
-        count: 0,
     });
     // The handler is there before the first message can be sent.
-    let place = {
-        let mut table = TABLE.lock();
-        let slot = table.iter().position(Slot::is_free)?;
-        Place {
-            slot,
-            user: table[slot].add(user)?,
-        }
-    };
+    let place = TABLE.lock().add(user).ok()?;
     let message = message(target, vector(place.slot));
     let mode = if kinds.msi_x && device.enable_msi_x(message) {
         Mode::MsiX
@@ -320,22 +259,17 @@ pub fn attach_line(
         handler,
         context,
         before: None,
-        count: 0,
     });
-    let (place, first) = {
+    let (place, known) = {
         let mut table = TABLE.lock();
-        let shared = table.iter().position(|slot| slot.line.is_some_and(|line| line.gsi == wiring.gsi));
-        let slot = shared.or_else(|| table.iter().position(Slot::is_free)).ok_or(IrqError::NoVector)?;
-        let user = table[slot].add(user).ok_or(IrqError::TooManySharers)?;
-        let first = *table[slot].line.get_or_insert(wiring);
-        if shared.is_none() && let Err(error) = ioapic::route(&wiring, vector(slot), target) {
-            table[slot].users[user] = None;
-            table[slot].line = None;
+        let (place, known) = table.add_to_line(wiring, user)?;
+        if known.is_none() && let Err(error) = ioapic::route(&wiring, vector(place.slot), target) {
+            table.remove(place);
             return Err(IrqError::Route(error));
         }
-        (Place { slot, user }, first)
+        (place, known)
     };
-    if first != wiring {
+    if known.is_some_and(|known| known != wiring) {
         log_warn!(
             "Interrupt line {} — the {what} is wired to it in another way than the device that has it already; it stays as it is",
             wiring.gsi
@@ -362,24 +296,22 @@ pub fn detach(irq: Irq) {
 fn release(place: Place) -> Option<Released> {
     // First the device or the line, then the handler, so that nothing arrives
     // that nobody expects.
-    let before = TABLE.lock()[place.slot].users[place.user].as_mut()?.before.take();
+    let before = TABLE.lock().user_mut(place)?.before.take();
     if let Some(before) = &before {
         before.restore();
     }
-    let user = {
+    let Removed { user, count, .. } = {
         let mut table = TABLE.lock();
-        let slot = &mut table[place.slot];
-        if slot.users.iter().flatten().count() == 1 && let Some(line) = slot.line.take() {
+        let removed = table.remove(place)?;
+        if let Some(line) = removed.line {
             ioapic::mask(line.gsi);
         }
-        let user = slot.users[place.user].take();
-        if slot.is_free() {
-            slot.unclaimed = 0;
+        if removed.last {
             GIVEN_UP.fetch_and(!(1 << place.slot), Ordering::Relaxed);
         }
-        user?
+        removed
     };
-    while TABLE.lock()[place.slot].running != 0 {
+    while TABLE.lock().is_running(place.slot) {
         if !cpu::interrupts_enabled() {
             tlb::serve();
         }
@@ -388,7 +320,7 @@ fn release(place: Place) -> Option<Released> {
     Some(Released {
         what: user.what,
         location: before.map(|before| before.location()),
-        count: user.count,
+        count,
     })
 }
 
@@ -421,26 +353,22 @@ pub fn release_all() -> Vec<Released> {
 /// Returns whether there was one. The caller acknowledges it afterwards.
 pub fn dispatch(vector: u8) -> bool {
     let slot = (vector - FIRST_VECTOR) as usize;
-    let handlers = {
-        let mut table = TABLE.lock();
-        let slot = &mut table[slot];
-        slot.running += 1;
-        slot.users.each_ref().map(|user| user.as_ref().map(|user| (user.handler, user.context)))
-    };
+    let handlers = TABLE.lock().begin(slot).map(|user| user.map(|user| (user.handler, user.context)));
     // Several may have interrupted at once, and a line says so only once.
     let claimed = handlers.map(|entry| entry.is_some_and(|(handler, context)| handler(context)));
     let given_up = {
         let mut table = TABLE.lock();
-        let line = table[slot].book(&claimed);
-        if let Some(gsi) = line {
-            ioapic::mask(gsi);
+        let line = table.end(slot, &claimed);
+        if let Some(line) = line {
+            ioapic::mask(line.gsi);
             GIVEN_UP.fetch_or(1 << slot, Ordering::Relaxed);
         }
         line
     };
-    if let Some(gsi) = given_up {
+    if let Some(line) = given_up {
         log_warn!(
-            "Interrupt line {gsi} — no device on it says that it interrupted, {UNCLAIMED_LIMIT} times in a row; it is masked, and the devices are looked at instead"
+            "Interrupt line {} — no device on it says that it interrupted, {UNCLAIMED_LIMIT} times in a row; it is masked, and the devices are looked at instead",
+            line.gsi
         );
     }
     handlers.iter().any(Option::is_some)

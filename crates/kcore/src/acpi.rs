@@ -190,6 +190,37 @@ impl InterruptOverride {
     }
 }
 
+/// Where an interrupt line ends, and what it does to interrupt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Wiring {
+    /// The input of an I/O APIC where it ends, as a global system interrupt.
+    pub gsi: u32,
+    /// It interrupts as long as it is in this state, not at the change to it.
+    pub level: bool,
+    pub active_low: bool,
+}
+
+impl Wiring {
+    /// The line of interrupt `number`, which ACPI and the devices of the old PC
+    /// know by its number there. The lines of such a device usually are what
+    /// `level` and `active_low` say; the one of `overrides` for this number has
+    /// the last word on both, and on where the line ends.
+    pub fn of(number: u32, level: bool, active_low: bool, overrides: &[InterruptOverride]) -> Self {
+        match overrides.iter().find(|entry| entry.source as u32 == number) {
+            Some(entry) => Self {
+                gsi: entry.gsi,
+                level: entry.level_triggered_or(level),
+                active_low: entry.active_low_or(active_low),
+            },
+            None => Self {
+                gsi: number,
+                level,
+                active_low,
+            },
+        }
+    }
+}
+
 /// The parts of the Multiple APIC Description Table the kernel uses.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Madt {
@@ -666,6 +697,24 @@ mod tests {
             assert_eq!((line(0b1100).active_low_or(usual), line(0b1100).level_triggered_or(usual)), (usual, true));
             assert_eq!((line(0b0111).active_low_or(usual), line(0b0111).level_triggered_or(usual)), (true, false));
         }
+    }
+
+    #[test]
+    fn a_line_is_wired_as_the_overrides_say() {
+        let overrides = [
+            InterruptOverride { source: 0, gsi: 2, flags: 0b0000 },
+            InterruptOverride { source: 9, gsi: 20, flags: 0b0100 },
+        ];
+        let wiring = |gsi, level, active_low| Wiring { gsi, level, active_low };
+        // The timer of the old PC ends elsewhere; the rest is left open.
+        assert_eq!(Wiring::of(0, false, false, &overrides), wiring(2, false, false));
+        // The interrupt of ACPI usually is there as long as its line is low. This
+        // table says that the change is what counts, and nothing about which.
+        assert_eq!(Wiring::of(9, true, true, &overrides), wiring(20, false, true));
+        // There is none for these two. The table has only eight bits for the
+        // number, and those of the second are the ones of the timer.
+        assert_eq!(Wiring::of(1, false, false, &overrides), wiring(1, false, false));
+        assert_eq!(Wiring::of(0x100, true, true, &overrides), wiring(0x100, true, true));
     }
 
     #[test]

@@ -4,7 +4,7 @@ use alloc::boxed::Box;
 use core::fmt;
 use core::sync::atomic::{AtomicU32, Ordering};
 
-use super::{Place, Slot, TABLE, User, release, target, vector};
+use super::{TABLE, User, release, target, vector};
 use crate::arch::apic;
 use crate::sync::Signal;
 use crate::task::{self, TaskError};
@@ -64,22 +64,23 @@ fn on_interrupt(context: usize) -> bool {
 /// the task is told otherwise for later. The interrupt is one the processor
 /// sends itself, as a device would.
 pub fn self_test() -> Result<(), SelfTestError> {
-    let (slot, places) = {
-        let mut table = TABLE.lock();
-        let slot = table.iter().position(Slot::is_free).ok_or(SelfTestError::NoVector)?;
-        let mut add = |context| {
-            let user = Box::new(User {
-                what: "self-test",
-                handler: on_interrupt,
-                context,
-                before: None,
-                count: 0,
-            });
-            table[slot].add(user).map(|user| Place { slot, user }).ok_or(SelfTestError::NoVector)
-        };
-        (slot, [add(0)?, add(1)?])
+    let user = |context| {
+        Box::new(User {
+            what: "self-test",
+            handler: on_interrupt,
+            context,
+            before: None,
+        })
     };
-    let result = interrupt_and_wait(vector(slot));
+    let users = [user(0), user(1)];
+    let places = {
+        let mut table = TABLE.lock();
+        let [first, second] = users;
+        let first = table.add(first).map_err(|_| SelfTestError::NoVector)?;
+        let second = table.share(first.slot, second).map_err(|_| SelfTestError::NoVector)?;
+        [first, second]
+    };
+    let result = interrupt_and_wait(vector(places[0].slot));
     for place in places {
         release(place);
     }

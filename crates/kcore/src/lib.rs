@@ -25,4 +25,5 @@ pub mod pieces;
 pub mod scsi;
 pub mod settings;
 pub mod usb;
+pub mod vectors;
 pub mod xhci;
