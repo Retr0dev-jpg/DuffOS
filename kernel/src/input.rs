@@ -88,7 +88,7 @@ pub fn set_consumer(consumer: Option<TaskId>) {
 /// Adds an event. Called by the drivers, usually from an interrupt handler.
 pub fn push(event: Event) {
     // When somebody presses a key is nothing a computer could know.
-    random::stir();
+    random::stir(random::Event::Input);
     let consumer = {
         let mut queue = QUEUE.lock();
         if !queue.accepting {

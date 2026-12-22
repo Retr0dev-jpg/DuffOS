@@ -175,7 +175,7 @@ pub fn calibrate(fadt: Option<&Fadt>) -> Result<Calibration, TimeError> {
 
 fn on_tick(_frame: &mut InterruptFrame) {
     let now = TICKS.fetch_add(1, Ordering::Relaxed) + 1;
-    crate::random::stir();
+    crate::random::stir(crate::random::Event::Tick);
     // The USB controllers are not asked to interrupt; they are looked at
     // here. That comes first, because the scheduler may leave this handler
     // for another task.

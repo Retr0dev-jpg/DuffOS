@@ -271,6 +271,12 @@ pub fn write(path: &str, data: &[u8], mode: WriteMode) -> Result<(), FsError> {
     modifying(|root| root.write(path, data, mode))
 }
 
+/// Has the disk write down what it was given so far. What was written before
+/// is still there after this, even if the power goes.
+pub fn sync() -> Result<(), FsError> {
+    read_only(|root| root.sync())
+}
+
 /// Creates an empty folder.
 pub fn create_dir(path: &str) -> Result<(), FsError> {
     modifying(|root| root.create_dir(path))

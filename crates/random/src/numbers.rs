@@ -2,7 +2,7 @@
 
 use crate::generator::Generator;
 use crate::pool::{Pool, SEED_BYTES, Source};
-use crate::timing::Timing;
+use crate::timing::{STAMPS_PER_BIT, Timing};
 
 /// After so many bytes the generator goes on from a new seed.
 pub const RENEW_AFTER_BYTES: u64 = 1024 * 1024;
@@ -11,6 +11,24 @@ pub const RENEW_AFTER_MS: u64 = 5 * 60 * 1000;
 
 /// So many time stamps go into the pool in one piece.
 const STAMPS_AT_ONCE: usize = 64;
+
+/// What happens in a computer by itself, at moments that tell something. The
+/// stamps of each kind are looked at by themselves: a clock that ticks evenly
+/// and a mouse that moves evenly look like nothing regular when they are mixed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Event {
+    /// The clock of the system has made a step.
+    Tick,
+    /// A key was pressed, or the mouse was moved.
+    Input,
+    /// A frame came from the network.
+    Frame,
+}
+
+impl Event {
+    /// All of them, each at the place that its number says.
+    pub const ALL: [Event; 3] = [Event::Tick, Event::Input, Event::Frame];
+}
 
 /// What the generator was started from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -37,9 +55,14 @@ enum Seeded {
 /// before the pool is ready.
 pub struct Numbers {
     pool: Pool,
-    timing: Timing,
+    /// What the moments of each kind of [`Event`] looked like so far.
+    events: [Timing; Event::ALL.len()],
+    /// Stamps that told something since the last whole bit.
+    telling: u32,
     generator: Generator,
     seeded: Seeded,
+    /// Something is in the pool that the next number is to be made from.
+    renew: bool,
     /// Bytes handed out since the last seed.
     given: u64,
     /// When the last seed was taken, in milliseconds.
@@ -56,9 +79,11 @@ impl Numbers {
     pub const fn new() -> Self {
         Self {
             pool: Pool::new(),
-            timing: Timing::new(),
+            events: [const { Timing::new() }; Event::ALL.len()],
+            telling: 0,
             generator: Generator::new([0; SEED_BYTES]),
             seeded: Seeded::Never,
+            renew: false,
             given: 0,
             seeded_ms: 0,
         }
@@ -69,18 +94,27 @@ impl Numbers {
         self.pool.add(source, bytes, bits);
     }
 
-    /// Stirs in the moments at which something happened, counted with what
-    /// [`Timing`] says they are worth.
-    pub fn add_stamps(&mut self, stamps: &[u64]) {
-        for piece in stamps.chunks(STAMPS_AT_ONCE) {
-            let mut bytes = [0; 8 * STAMPS_AT_ONCE];
-            let mut bits = 0;
-            for (room, stamp) in bytes.as_chunks_mut::<8>().0.iter_mut().zip(piece) {
-                *room = stamp.to_le_bytes();
-                bits += self.timing.look(*stamp);
-            }
-            self.pool.add(Source::Timing, &bytes[..8 * piece.len()], bits);
-        }
+    /// Has the generator go on from a new seed as soon as the pool is ready,
+    /// however long ago the last one was. For what comes late and is worth
+    /// much, such as the seed of the last run, which is read when there is a
+    /// volume: what is handed out from now on is to depend on it.
+    pub fn renew(&mut self) {
+        self.renew = true;
+    }
+
+    /// Stirs in the moments at which `event` happened, counted with what
+    /// [`Timing`] says about them.
+    pub fn add_stamps(&mut self, event: Event, stamps: &[u64]) {
+        // The place of an event in the list is its number.
+        look_at(&mut self.pool, &mut self.telling, &mut self.events[event as usize], stamps);
+    }
+
+    /// Stirs in the moments at which something answered that was asked over
+    /// and over, with nothing in between. Each row is looked at by itself: the
+    /// pause between two of them would look like something that happened. So
+    /// the longer a row, the more it is worth.
+    pub fn add_row(&mut self, stamps: &[u64]) {
+        look_at(&mut self.pool, &mut self.telling, &mut Timing::new(), stamps);
     }
 
     /// Whether nobody can guess what [`Numbers::fill`] gives. Once that is so
@@ -93,6 +127,7 @@ impl Numbers {
     /// asked at any moment, this is the moment to ask it.
     pub fn wants_a_seed(&self, now_ms: u64) -> bool {
         self.seeded != Seeded::Ready
+            || self.renew
             || self.given >= RENEW_AFTER_BYTES
             || now_ms.saturating_sub(self.seeded_ms) >= RENEW_AFTER_MS
     }
@@ -113,6 +148,7 @@ impl Numbers {
         let seed = self.pool.draw();
         self.generator.reseed(&seed);
         self.seeded = seeded;
+        self.renew = false;
         self.given = 0;
         self.seeded_ms = now_ms;
     }
@@ -135,6 +171,20 @@ impl Numbers {
     }
 }
 
+/// Stirs time stamps into the pool, counted with what `timing` says about them.
+/// `telling` is how many told something and did not make up a whole bit yet.
+fn look_at(pool: &mut Pool, telling: &mut u32, timing: &mut Timing, stamps: &[u64]) {
+    for piece in stamps.chunks(STAMPS_AT_ONCE) {
+        let mut bytes = [0; 8 * STAMPS_AT_ONCE];
+        for (room, stamp) in bytes.as_chunks_mut::<8>().0.iter_mut().zip(piece) {
+            *room = stamp.to_le_bytes();
+            *telling += timing.look(*stamp) as u32;
+        }
+        pool.add(Source::Timing, &bytes[..8 * piece.len()], *telling / STAMPS_PER_BIT);
+        *telling %= STAMPS_PER_BIT;
+    }
+}
+
 /// Brings a random number below `limit`. `None` for the few that would make
 /// the lower ones more likely: 2^64 is not a multiple of every limit, and what
 /// is left over is not used. Less than half of all numbers are left over,
@@ -151,6 +201,7 @@ fn fold(number: u64, limit: u64) -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::pool::READY_BITS;
     use crate::timing::tests::uneven_time;
 
     fn collected(bits: u32) -> Numbers {
@@ -241,30 +292,122 @@ mod tests {
     }
 
     #[test]
-    fn time_stamps_make_it_ready_if_they_tell_something() {
-        let mut stamp = 1_000_000;
-        let mut uneven = |index| {
-            stamp += uneven_time(index);
-            stamp
+    fn what_comes_late_counts_for_the_next_number() {
+        // The order in which the kernel does it: a number for the next start,
+        // then the seed of the last run. Both were ready before.
+        let next = |old: &[u8; 32], renew: bool| {
+            let mut numbers = collected(256);
+            some(&mut numbers, 100);
+            numbers.add(Source::SeedFile, old, 256);
+            if renew {
+                numbers.renew();
+                assert!(numbers.wants_a_seed(100));
+            }
+            let next = some(&mut numbers, 100);
+            assert!(!numbers.wants_a_seed(100));
+            next
         };
-        let stamps: Vec<u64> = (0..1024).map(&mut uneven).collect();
+        assert_eq!(next(&[1; 32], false), next(&[2; 32], false));
+        assert_ne!(next(&[1; 32], true), next(&[2; 32], true));
+
+        // A pool that is not ready is not used for it, but once it is.
+        let mut numbers = collected(256);
+        some(&mut numbers, 100);
+        numbers.add(Source::SeedFile, &[1; 32], 0);
+        numbers.renew();
+        some(&mut numbers, 100);
+        assert!(numbers.wants_a_seed(100));
+        numbers.add(Source::Timing, &[1; 64], 256);
+        some(&mut numbers, 100);
+        assert!(!numbers.wants_a_seed(100));
+    }
+
+    /// Stamps with nothing regular about them, `count` of them.
+    fn uneven_stamps(count: u64) -> Vec<u64> {
+        let mut stamp = 1_000_000;
+        (0..count)
+            .map(|index| {
+                stamp += uneven_time(index);
+                stamp
+            })
+            .collect()
+    }
+
+    #[test]
+    fn time_stamps_make_it_ready_if_they_tell_something() {
+        let stamps = uneven_stamps(1400);
         let mut numbers = Numbers::new();
-        numbers.add_stamps(&stamps);
+        numbers.add_stamps(Event::Input, &stamps[..1024]);
         assert!(!numbers.is_ready());
         assert!(numbers.pool.bits() > 200, "{}", numbers.pool.bits());
         // In whatever pieces they come, they are worth the same.
         let mut in_pieces = Numbers::new();
-        for piece in stamps.chunks(7) {
-            in_pieces.add_stamps(piece);
+        for piece in stamps[..1024].chunks(7) {
+            in_pieces.add_stamps(Event::Input, piece);
         }
         assert_eq!(in_pieces.pool.bits(), numbers.pool.bits());
-        numbers.add_stamps(&(1024..1400).map(&mut uneven).collect::<Vec<u64>>());
+        numbers.add_stamps(Event::Input, &stamps[1024..]);
         assert!(numbers.is_ready());
 
         let mut even = Numbers::new();
-        even.add_stamps(&(1..10_000).map(|index| index * 2_000).collect::<Vec<u64>>());
-        even.add_stamps(&[]);
+        even.add_stamps(Event::Tick, &(1..10_000).map(|index| index * 2_000).collect::<Vec<u64>>());
+        even.add_stamps(Event::Tick, &[]);
         assert_eq!(even.pool.bits(), 0);
+    }
+
+    #[test]
+    fn events_that_are_regular_by_themselves_are_worth_nothing_together() {
+        // A clock, the mouse and the network, each perfectly even, and in
+        // between rows of a board that answers evenly: no machine is further
+        // from random than one like this, and nothing about it may count.
+        let mut numbers = Numbers::new();
+        let mut all_together = Timing::new();
+        let mut telling = 0;
+        for step in 1..5_000u64 {
+            let now = step * 1_000_000;
+            for (event, late) in [(Event::Tick, 0), (Event::Input, 300), (Event::Frame, 7_000)] {
+                numbers.add_stamps(event, &[now + late]);
+                telling += all_together.look(now + late * (step % 7)) as u32;
+            }
+            let row: Vec<u64> = (0..64).map(|index| now + 20_000 + index * 230).collect();
+            numbers.add_row(&row);
+        }
+        assert_eq!(numbers.pool.bits(), 0);
+        // Looked at as one row, they would have been taken for uneven.
+        assert!(telling / STAMPS_PER_BIT > READY_BITS, "{telling}");
+    }
+
+    #[test]
+    fn a_row_is_looked_at_by_itself() {
+        // A board that answers in a pattern, and pauses of any length between
+        // the rows. However many there are, they tell nothing.
+        let mut stamp = 1_000_000;
+        let mut numbers = Numbers::new();
+        for row in 0..256 {
+            stamp += uneven_time(row) * 50;
+            let stamps: Vec<u64> = (0..256)
+                .map(|index| {
+                    stamp += [3_000, 3_090, 3_010][index % 3];
+                    stamp
+                })
+                .collect();
+            numbers.add_row(&stamps);
+        }
+        assert_eq!(numbers.pool.bits(), 0);
+
+        // One that does not is worth a bit for four stamps, but for the first.
+        let mut numbers = Numbers::new();
+        for row in uneven_stamps(1024).chunks(256) {
+            numbers.add_row(row);
+        }
+        assert!((200..=224).contains(&numbers.pool.bits()), "{}", numbers.pool.bits());
+    }
+
+    #[test]
+    fn every_event_has_its_place() {
+        for (index, event) in Event::ALL.into_iter().enumerate() {
+            assert_eq!(event as usize, index);
+        }
     }
 
     #[test]

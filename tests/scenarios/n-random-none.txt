@@ -14,6 +14,17 @@ wait-serial "shell? /> " 300
 line "samples/knock.app random"
 wait-serial "shell| knock: no random numbers: it took too long" 100
 wait-serial "shell? /> " 60
+# Nor does it become enough by waiting: the clock of the system and the board
+# are as even as before, however often they are looked at.
+line "samples/knock.app random"
+wait-serial "shell| knock: no random numbers: it took too long" 100
+wait-serial "shell? /> " 60
+line "samples/knock.app random"
+wait-serial "shell| knock: no random numbers: it took too long" 100
+wait-serial "shell? /> " 60
+line "samples/knock.app random"
+wait-serial "shell| knock: no random numbers: it took too long" 100
+wait-serial "shell? /> " 60
 reject-serial "knock: random numbers: "
 line "shutdown"
 wait-serial "[  OK  ] Stopped random numbers" 60

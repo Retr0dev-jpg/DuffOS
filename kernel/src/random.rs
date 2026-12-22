@@ -30,6 +30,7 @@ use alloc::vec::Vec;
 use core::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 
 use duffos_fs::{FsError, WriteMode};
+pub use duffos_random::Event;
 use duffos_random::{Numbers, SEED_BYTES, Seed, Source, next_seed, repeats};
 
 use crate::arch::random::Generator;
@@ -47,27 +48,29 @@ const SEED_FOLDER: &str = "/System";
 
 /// What the sources are worth, in bits. `RDSEED`, the firmware and a seed of
 /// the last run are taken at their word: they give as much as a seed holds.
-/// `RDRAND` is a generator itself, whose own seed has 128 bits. Timing is
-/// looked at stamp by stamp ([`duffos_random::Timing`]), and what everybody can
-/// find out is worth nothing.
+/// `RDRAND` is a generator itself, whose own seed has 128 bits: timing has to
+/// bring the rest, or `RDRAND` a second answer ([`is_ready`]). Timing is looked
+/// at stamp by stamp ([`duffos_random::Timing`]), and what everybody can find
+/// out is worth nothing.
 const WORTH_RDSEED: u32 = 256;
 const WORTH_RDRAND: u32 = 128;
 const WORTH_FIRMWARE: u32 = 256;
 const WORTH_SEED_FILE: u32 = 256;
 const WORTH_NOTHING: u32 = 0;
 
-/// How many time stamps are taken in a row, with nothing locked.
-const ROW: usize = 64;
+/// How many of the last moments of each kind of event are kept.
+const KEPT: usize = 64;
+/// How many time stamps of the board are taken in a row, with nothing locked.
+/// Each row is looked at by itself, and its first stamps are not counted.
+const ROW: usize = 256;
 /// How many rows are taken at the start in any case.
-const ROWS_AT_START: usize = 16;
+const ROWS_AT_START: usize = 4;
 /// How many are taken at most, one after the other, until there is enough. A
-/// board that answers nearly evenly is worth a bit in twenty stamps, not in
-/// four, so this has room for a good deal less than that. A longer look takes
-/// nothing away from the count: a machine that repeats itself gets nothing
-/// for it however long it is looked at. A stamp takes about a microsecond.
-const MOST_ROWS: usize = 256;
-/// How many are taken in each step of a wait.
-const ROWS_IN_A_STEP: usize = 4;
+/// board that answers nearly evenly is worth a bit in thirty stamps, not in
+/// four, so this has room for a good deal less than that. A longer look makes
+/// nothing of a machine that repeats itself. A stamp takes about a
+/// microsecond, so this ends after some 30 ms.
+const MOST_ROWS: usize = 128;
 /// A step of a wait, in milliseconds.
 const STEP_MS: u64 = 20;
 
@@ -75,8 +78,8 @@ const STEP_MS: u64 = 20;
 /// make some numbers, which is a few microseconds.
 struct Collected {
     numbers: Numbers,
-    /// How many of the moments in [`STAMPS`] were taken out.
-    taken: usize,
+    /// How many of the moments in each of the [`MOMENTS`] were taken out.
+    taken: [usize; Event::ALL.len()],
     /// The generator of the processor, if it has one that works.
     processor: Option<Generator>,
     /// The firmware has given numbers.
@@ -87,18 +90,29 @@ static COLLECTED: SpinLock<Collected> = SpinLock::new(
     "random",
     Collected {
         numbers: Numbers::new(),
-        taken: 0,
+        taken: [0; Event::ALL.len()],
         processor: None,
         firmware: false,
     },
 );
 
-/// The last moments that [`stir`] was told of. Interrupt handlers write here,
-/// so there is no lock. What nobody has taken out is written over by what is
-/// newer: more than these is not needed at once.
-static STAMPS: [AtomicU64; ROW] = [const { AtomicU64::new(0) }; ROW];
-/// How many there were since the start.
-static STIRRED: AtomicUsize = AtomicUsize::new(0);
+/// The last moments at which one kind of event happened. Interrupt handlers
+/// write here, so there is no lock. What nobody has taken out is written over
+/// by what is newer: more than these is not needed at once, once there is
+/// enough.
+struct Moments {
+    stamps: [AtomicU64; KEPT],
+    /// How many there were since the start.
+    count: AtomicUsize,
+}
+
+/// What [`stir`] was told of, for each kind of event at the place of its number.
+static MOMENTS: [Moments; Event::ALL.len()] = [const {
+    Moments {
+        stamps: [const { AtomicU64::new(0) }; KEPT],
+        count: AtomicUsize::new(0),
+    }
+}; Event::ALL.len()];
 /// The volume holds a seed for the next start.
 static KEEPS_SEED: AtomicBool = AtomicBool::new(false);
 /// The log was told that not enough was collected.
@@ -106,9 +120,18 @@ static TOLD_SHORT: AtomicBool = AtomicBool::new(false);
 
 /// Notes that something happened now which nobody outside can know the exact
 /// moment of. May be called from an interrupt handler.
-pub fn stir() {
-    let index = STIRRED.fetch_add(1, Ordering::Relaxed) % ROW;
-    STAMPS[index].store(cpu::rdtsc(), Ordering::Relaxed);
+pub fn stir(event: Event) {
+    let moments = &MOMENTS[event as usize];
+    let index = moments.count.fetch_add(1, Ordering::Relaxed) % KEPT;
+    moments.stamps[index].store(cpu::rdtsc(), Ordering::Relaxed);
+    // While something is missing, nothing is written over that was not looked
+    // at: somebody may be moving the mouse for just that.
+    if index == KEPT - 1
+        && TOLD_SHORT.load(Ordering::Relaxed)
+        && let Some(mut collected) = COLLECTED.try_lock()
+    {
+        collected.take_stamps();
+    }
 }
 
 /// The bytes of eight numbers.
@@ -123,15 +146,17 @@ fn bytes_of(numbers: &[u64; 8]) -> [u8; 64] {
 impl Collected {
     /// Takes the moments out that came since the last time.
     fn take_stamps(&mut self) {
-        let end = STIRRED.load(Ordering::Relaxed);
-        let count = end.wrapping_sub(self.taken).min(ROW);
-        let mut stamps = [0; ROW];
-        for (index, stamp) in stamps[..count].iter_mut().enumerate() {
-            let place = end.wrapping_sub(count).wrapping_add(index) % ROW;
-            *stamp = STAMPS[place].load(Ordering::Relaxed);
+        for ((event, moments), taken) in Event::ALL.into_iter().zip(&MOMENTS).zip(&mut self.taken) {
+            let end = moments.count.load(Ordering::Relaxed);
+            let count = end.wrapping_sub(*taken).min(KEPT);
+            let mut stamps = [0; KEPT];
+            for (index, stamp) in stamps[..count].iter_mut().enumerate() {
+                let place = end.wrapping_sub(count).wrapping_add(index) % KEPT;
+                *stamp = moments.stamps[place].load(Ordering::Relaxed);
+            }
+            self.numbers.add_stamps(event, &stamps[..count]);
+            *taken = end;
         }
-        self.numbers.add_stamps(&stamps[..count]);
-        self.taken = end;
     }
 
     /// Asks a generator of the processor. `false` if it gave nothing that can
@@ -192,7 +217,7 @@ fn time_the_board(rows: usize) {
             pit::read_port_b();
             *stamp = cpu::rdtsc();
         }
-        COLLECTED.lock().numbers.add_stamps(&stamps);
+        COLLECTED.lock().numbers.add_row(&stamps);
     }
 }
 
@@ -207,10 +232,17 @@ fn time_the_board_until_ready() {
     }
 }
 
-/// Whether nobody can guess the numbers any more.
+/// Whether nobody can guess the numbers any more. If something is missing yet
+/// and the processor has a generator, it is asked for it: a computer that has
+/// `RDRAND` is not left without numbers because its board answers evenly.
 fn is_ready() -> bool {
     let mut collected = COLLECTED.lock();
     collected.take_stamps();
+    if !collected.numbers.is_ready()
+        && let Some(generator) = collected.processor
+    {
+        collected.ask(generator);
+    }
     collected.numbers.is_ready()
 }
 
@@ -296,12 +328,16 @@ fn read_seed() -> Result<Option<Seed>, FsError> {
     Ok((count == SEED_BYTES && seed != [0; SEED_BYTES]).then_some(seed))
 }
 
+/// Puts a seed in the place of the one that is there. Once this has answered,
+/// the new one is on the disk and not only on its way there: if the power goes
+/// then, the next start does not begin with the old one.
 fn write_seed(seed: &Seed) -> Result<(), FsError> {
     match fs::create_dir(SEED_FOLDER) {
         Ok(()) | Err(FsError::AlreadyExists) => {}
         Err(error) => return Err(error),
     }
-    fs::write(SEED_FILE, seed, WriteMode::Replace)
+    fs::write(SEED_FILE, seed, WriteMode::Replace)?;
+    fs::sync()
 }
 
 /// Stirs in the seed that the last run has left on the volume, and puts
@@ -329,20 +365,25 @@ pub fn load_seed() {
             return;
         }
     };
-    let mut seed = [0; SEED_BYTES];
-    fill(&mut seed);
-    if let Some(old) = &old {
-        seed = next_seed(old, &seed);
-    } else if !is_ready() {
+    if old.is_none() && !is_ready() {
         // Nothing worth keeping yet; the shutdown may have something.
         KEEPS_SEED.store(true, Ordering::Relaxed);
         log_info!("There is no random seed of an earlier run; the shutdown leaves one if enough was collected by then");
         return;
     }
+    let mut seed = [0; SEED_BYTES];
+    fill(&mut seed);
+    if let Some(old) = &old {
+        seed = next_seed(old, &seed);
+    }
     let written = write_seed(&seed);
     if let Some(old) = &old {
         let worth = if written.is_ok() { WORTH_SEED_FILE } else { WORTH_NOTHING };
-        COLLECTED.lock().numbers.add(Source::SeedFile, old, worth);
+        let mut collected = COLLECTED.lock();
+        collected.numbers.add(Source::SeedFile, old, worth);
+        // What is handed out from now on is made from it, also if timing had
+        // been taken for enough before.
+        collected.numbers.renew();
     }
     match (written, old) {
         (Ok(()), Some(_)) => {
@@ -390,7 +431,7 @@ pub fn wait_until_ready(timeout_ms: u64, stop: &dyn Fn() -> bool) -> bool {
         if stop() || time::uptime_ms() >= end {
             return false;
         }
-        time_the_board(ROWS_IN_A_STEP);
+        time_the_board(1);
         task::wait_timeout(STEP_MS);
     }
     tell_if_ready();

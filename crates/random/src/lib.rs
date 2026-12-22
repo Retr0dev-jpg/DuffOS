@@ -11,7 +11,7 @@
 //!
 //! * [`Pool`] stirs together whatever comes, and keeps count of how much of it
 //!   could not have been known. It gives a *seed*: 32 bytes.
-//! * [`Timing`] says how much the moment of an event is worth.
+//! * [`Timing`] says whether the moment of an event could have been told before.
 //! * [`Generator`] makes any amount of random numbers from a seed.
 //! * [`Numbers`] is the two together: when the generator gets a seed, and when
 //!   the next one.
@@ -36,6 +36,6 @@ mod pool;
 mod timing;
 
 pub use generator::Generator;
-pub use numbers::{Numbers, RENEW_AFTER_BYTES, RENEW_AFTER_MS};
+pub use numbers::{Event, Numbers, RENEW_AFTER_BYTES, RENEW_AFTER_MS};
 pub use pool::{Pool, READY_BITS, SEED_BYTES, Seed, Source, next_seed, repeats};
 pub use timing::Timing;

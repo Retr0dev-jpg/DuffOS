@@ -11,8 +11,9 @@ use crate::pool::Seed;
 ///
 /// Every answer begins with a new key for the next one, which is kept and not
 /// handed out ("fast key erasure"). So whoever gets to read the memory of the
-/// kernel one day finds the key of what will come next, and nothing that leads
-/// back to a number that was handed out before.
+/// kernel one day finds the key of what will come next, and nothing in here
+/// that leads back to a number that was handed out before. (What the functions
+/// leave on a stack is only gone once others have used the same place.)
 pub struct Generator {
     key: Seed,
 }
