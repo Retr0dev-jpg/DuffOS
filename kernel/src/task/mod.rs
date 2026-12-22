@@ -30,19 +30,26 @@
 //! masked. The kernel is built without floating-point or vector
 //! instructions, so the registers that the calling convention makes the
 //! callee preserve are the whole state of a task.
+//!
+//! The switch itself is in `switch.rs`, what proves at boot that it works in
+//! `selftest.rs`.
+
+mod selftest;
+mod switch;
 
 use alloc::boxed::Box;
-use core::arch::global_asm;
 use core::fmt;
 use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use crate::arch::cpu::{self, IrqGuard};
-use crate::arch::gdt;
 use crate::mm::paging::MapError;
 use crate::mm::stacks::{self, KernelStack};
-use crate::sync::{self, SpinLock};
+use crate::sync::SpinLock;
 use crate::time;
 use crate::util::FixedString;
+
+pub use selftest::self_test;
+use switch::{Switch, reschedule, task_start};
 
 /// Most tasks that can exist at the same time.
 pub const MAX_TASKS: usize = 24;
@@ -159,84 +166,6 @@ static CURRENT: AtomicUsize = AtomicUsize::new(0);
 /// Counts all task switches.
 static SWITCHES: AtomicUsize = AtomicUsize::new(0);
 
-// The task switch. System V calling convention: the first argument (RDI) is
-// where to store the stack pointer of the task that is leaving, the second
-// (RSI) is the stack pointer of the task that takes over. Everything a task
-// needs to continue is on its stack: the registers the callee must preserve,
-// and the return address of the call that switched away from it.
-global_asm!(
-    r#"
-    .text
-    .p2align 4
-    .global duffos_switch_context
-    duffos_switch_context:
-        push rbp
-        push rbx
-        push r12
-        push r13
-        push r14
-        push r15
-        mov [rdi], rsp
-        mov rsp, rsi
-        pop r15
-        pop r14
-        pop r13
-        pop r12
-        pop rbx
-        pop rbp
-        ret
-    "#
-);
-
-unsafe extern "sysv64" {
-    /// See the assembly above.
-    fn duffos_switch_context(save_rsp: *mut u64, load_rsp: u64);
-}
-
-// The way out of the kernel for a task that is a program. System V calling
-// convention: the address of the first instruction (RDI), the stack pointer
-// (RSI) and the value for the program's first argument register (RDX). The
-// frame is the one an interrupt from ring 3 would have left, so `iretq`
-// "returns" to a place the CPU has never been: ring 3, with interrupts on.
-// Every register the program could read is set, so that nothing of the
-// kernel's leaks out.
-global_asm!(
-    r#"
-    .text
-    .p2align 4
-    .global duffos_enter_user
-    duffos_enter_user:
-        push {user_data}
-        push rsi
-        push 0x202
-        push {user_code}
-        push rdi
-        mov rdi, rdx
-        xor eax, eax
-        xor ebx, ebx
-        xor ecx, ecx
-        xor edx, edx
-        xor esi, esi
-        xor ebp, ebp
-        xor r8d, r8d
-        xor r9d, r9d
-        xor r10d, r10d
-        xor r11d, r11d
-        xor r12d, r12d
-        xor r13d, r13d
-        xor r14d, r14d
-        xor r15d, r15d
-        iretq
-    "#,
-    user_data = const gdt::USER_DATA_SELECTOR,
-    user_code = const gdt::USER_CODE_SELECTOR,
-);
-
-unsafe extern "sysv64" {
-    /// See the assembly above.
-    fn duffos_enter_user(rip: u64, rsp: u64, argument: u64) -> !;
-}
-
 /// Why a task could not be created.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TaskError {
@@ -318,91 +247,6 @@ impl Scheduler {
         SWITCHES.fetch_add(1, Ordering::Relaxed);
         Some(switch)
     }
-}
-
-/// What a task switch needs to know.
-struct Switch {
-    /// Where to save the stack pointer of the task that leaves.
-    save: *mut u64,
-    /// The stack pointer of the task that takes over,
-    load: u64,
-    /// its top-level page table (zero: whichever is loaded),
-    root: u64,
-    /// and the top of its kernel stack (zero for the boot task, which is
-    /// never a program).
-    kernel_stack: u64,
-}
-
-/// Gives the CPU to the next task that can run, if there is one. The caller
-/// has already recorded in the current task's state whether it can go on.
-fn reschedule() {
-    let _irq = IrqGuard::new();
-    RESCHEDULE.store(false, Ordering::Relaxed);
-    let switch = SCHEDULER.lock().choose();
-    let Some(Switch { save, load, root, kernel_stack }) = switch else {
-        return;
-    };
-    // A lock that masks interrupts is never held across a switch: the next
-    // task would find it taken with nobody running who could release it.
-    assert!(
-        sync::spin_locks_held() == 0,
-        "task switch while a spin lock is held"
-    );
-    // SAFETY: `save` points into the boxed task that is running right now,
-    // which stays allocated at least until it has been switched away from
-    // (`join` only frees tasks that have finished, and a finished task has
-    // been switched away from for good). `load` is the stack pointer that an
-    // earlier switch saved, or the frame `spawn` prepared. Interrupts are
-    // masked, so nothing can run between the lock being released and the
-    // switch.
-    //
-    // The address space changes first, if the next task is a program and
-    // its own is not loaded already. Every top-level table maps the kernel
-    // alike, this stack included, so the code goes on undisturbed; `root` is
-    // that of a program that is alive (its address space is freed only after
-    // its task has been joined). A task without one goes on with the table
-    // that is loaded, which cannot go away under it: whoever frees it puts
-    // the kernel's own in its place first (`paging::leave_user_root`).
-    unsafe {
-        if root != 0 && cpu::read_cr3() & CR3_ADDRESS != root {
-            cpu::write_cr3(root);
-        }
-        // An interrupt that arrives while the next task is in ring 3 must
-        // land on that task's kernel stack.
-        gdt::set_kernel_stack(kernel_stack);
-        duffos_switch_context(save, load);
-    }
-    // Some other task switched back to this one; `_irq` restores the
-    // interrupt state this task had when it gave up the CPU.
-}
-
-/// Bits of CR3 that hold the address of the top-level page table.
-const CR3_ADDRESS: u64 = 0x000F_FFFF_FFFF_F000;
-
-/// First code of every new task: runs its entry function, then ends it. A
-/// task that is a program leaves for ring 3 instead of ending.
-extern "sysv64" fn task_start() -> ! {
-    // The switch that got here was made with interrupts masked.
-    let (entry, user) = SCHEDULER
-        .lock()
-        .current_task()
-        .map_or((None, None), |task| (task.entry.take(), task.user));
-    // SAFETY: the interrupt tables were set up long before the first task
-    // was created, and no lock is held here.
-    unsafe { cpu::enable_interrupts() };
-    if let Some(entry) = entry {
-        entry();
-    }
-    if let Some(user) = user {
-        // SAFETY: the task was created with the address space of a program,
-        // which the switch to it has loaded; the loader has put code at
-        // `rip` and a stack at `rsp`, both in the program's own part. If
-        // they are wrong after all, the program faults in ring 3 and is
-        // ended like any other that does. Nothing on this stack is needed
-        // again: the next entry into the kernel starts at its top.
-        unsafe { duffos_enter_user(user.rip, user.rsp, user.argument) }
-    }
-    exit()
 }
 
 fn idle() {
@@ -755,94 +599,4 @@ pub fn current_name() -> Option<TaskName> {
     // Until the scheduler is started, all that runs is the boot code, which
     // then becomes the kernel task.
     Some(scheduler.current_task().map_or(TaskName::from("kernel"), |task| task.name))
-}
-
-
-/// Result of [`self_test`].
-pub struct SelfTest {
-    /// Task switches the test caused.
-    pub switches: usize,
-    /// Milliseconds the test took.
-    pub elapsed_ms: u64,
-}
-
-/// Why [`self_test`] failed.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SelfTestError {
-    Spawn(TaskError),
-    /// Tasks that take turns voluntarily did not all get to run.
-    Cooperation,
-    /// A task that never gives up the CPU was not interrupted by the timer.
-    Preemption,
-    /// A task did not end.
-    Join,
-}
-
-impl fmt::Display for SelfTestError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            SelfTestError::Spawn(error) => write!(f, "cannot create a task: {error}"),
-            SelfTestError::Cooperation => f.write_str("tasks that yield to each other lost steps"),
-            SelfTestError::Preemption => f.write_str("the timer does not take the CPU from a busy task"),
-            SelfTestError::Join => f.write_str("a finished task was not cleaned up"),
-        }
-    }
-}
-
-/// Proves that tasks can be created, switched and ended before the desktop
-/// depends on it: two tasks take turns, then the timer has to take the CPU
-/// away from a task that never gives it up.
-pub fn self_test() -> Result<SelfTest, SelfTestError> {
-    const ROUNDS: usize = 100;
-    static STEPS: AtomicUsize = AtomicUsize::new(0);
-    static STOP: AtomicBool = AtomicBool::new(false);
-    static SPINS: AtomicUsize = AtomicUsize::new(0);
-
-    let started = time::ticks();
-    let switches_before = switch_count();
-
-    STEPS.store(0, Ordering::SeqCst);
-    let worker = || {
-        for _ in 0..ROUNDS {
-            STEPS.fetch_add(1, Ordering::SeqCst);
-            yield_now();
-        }
-    };
-    let first = spawn("self-test 1", worker).map_err(SelfTestError::Spawn)?;
-    let second = spawn("self-test 2", worker).map_err(SelfTestError::Spawn)?;
-    if !join(first, 2000) || !join(second, 2000) {
-        return Err(SelfTestError::Join);
-    }
-    if STEPS.load(Ordering::SeqCst) != 2 * ROUNDS {
-        return Err(SelfTestError::Cooperation);
-    }
-
-    // A task that only stops when it is told to, or after half a second.
-    STOP.store(false, Ordering::SeqCst);
-    SPINS.store(0, Ordering::SeqCst);
-    let spinner = spawn("self-test 3", || {
-        let give_up = time::Deadline::after_ms(500);
-        while !STOP.load(Ordering::SeqCst) && !give_up.expired() {
-            SPINS.fetch_add(1, Ordering::Relaxed);
-            core::hint::spin_loop();
-        }
-    })
-    .map_err(SelfTestError::Spawn)?;
-    let asleep = time::ticks();
-    sleep_ms(3 * time::MS_PER_TICK);
-    let slept = time::ticks() - asleep;
-    STOP.store(true, Ordering::SeqCst);
-    if !join(spinner, 2000) {
-        return Err(SelfTestError::Join);
-    }
-    // Without preemption the sleeper only continues once the spinner has
-    // given up by itself, far too late; and the spinner must have run.
-    if slept > 20 || SPINS.load(Ordering::SeqCst) == 0 {
-        return Err(SelfTestError::Preemption);
-    }
-
-    Ok(SelfTest {
-        switches: switch_count() - switches_before,
-        elapsed_ms: (time::ticks() - started) * time::MS_PER_TICK,
-    })
 }
