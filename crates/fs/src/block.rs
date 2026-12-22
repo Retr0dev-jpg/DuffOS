@@ -39,6 +39,8 @@ pub enum BlockError {
     Timeout,
     /// The device was taken away while the system ran.
     Removed,
+    /// Neither the device nor its driver can do this, now or later.
+    Unsupported,
 }
 
 impl fmt::Display for BlockError {
@@ -48,6 +50,7 @@ impl fmt::Display for BlockError {
             BlockError::DeviceError => "device reported an error",
             BlockError::Timeout => "device did not respond",
             BlockError::Removed => "device is no longer connected",
+            BlockError::Unsupported => "device cannot do this",
         })
     }
 }

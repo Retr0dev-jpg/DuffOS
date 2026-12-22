@@ -62,6 +62,7 @@ pub(in crate::user) fn file_error(error: FsError) -> (Error, &'static str) {
         FsError::Disk(BlockError::DeviceError) => (Error::DiskDeviceError, ""),
         FsError::Disk(BlockError::Timeout) => (Error::DiskTimeout, ""),
         FsError::Disk(BlockError::Removed) => (Error::DiskRemoved, ""),
+        FsError::Disk(BlockError::Unsupported) => (Error::Unsupported, "its disk does not do this"),
         FsError::NotMounted => (Error::NotMounted, ""),
     }
 }

@@ -1,6 +1,7 @@
 //! Storage stack of DuffOS above the disk driver.
 //!
 //! * [`block`]: the block device interface a disk driver implements,
+//! * [`disk`]: what makes a block device a disk, and what is known about it,
 //! * [`gpt`] and [`mbr`]: the partition tables of today and of older disks,
 //! * [`probe`]: what is on a partition,
 //! * [`fat32`]: the FAT32 file system driver (read and write, long names),
@@ -18,6 +19,7 @@ extern crate alloc;
 pub mod block;
 mod bytes;
 pub mod crc;
+pub mod disk;
 pub mod fat32;
 pub mod gpt;
 pub mod mbr;
