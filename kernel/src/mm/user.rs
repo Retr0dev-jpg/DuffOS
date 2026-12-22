@@ -17,6 +17,11 @@
 //! An address space is used by one task at a time: by the task that starts
 //! the program until the program runs, then by the program's own task in
 //! its system calls, and at last by the task that cleans up after it.
+//!
+//! Used is not the same as loaded. The CPU goes on with the address space of
+//! a program while tasks of the kernel run, which need none of their own, so
+//! it may still have the one of a program that has ended. Dropping an
+//! [`AddressSpace`] therefore begins with leaving it.
 
 use core::sync::atomic::{AtomicUsize, Ordering};
 
@@ -27,6 +32,7 @@ use super::paging::{
 };
 use super::phys;
 use crate::arch::cpu;
+use crate::task;
 
 /// Frames that programs leave free whatever they ask for, so that the
 /// kernel can still grow its heap and its tables. Set by [`init`].
@@ -175,10 +181,6 @@ impl AddressSpace {
         self.pages + self.table_frames
     }
 
-    fn is_active(&self) -> bool {
-        cpu::read_cr3() & ENTRY_ADDRESS == self.root
-    }
-
     /// Whether `address` is the start of a page in the part of a program.
     fn is_user_page(address: u64) -> bool {
         (USER_BASE..USER_END).contains(&address) && address.is_multiple_of(PAGE_SIZE)
@@ -274,9 +276,11 @@ impl AddressSpace {
         }
         // SAFETY: as above.
         unsafe { entry.write(0) };
-        if self.is_active() {
-            cpu::invalidate_page(address);
-        }
+        // The frame goes back only when the CPU has forgotten the page. If
+        // another address space is loaded there is nothing to forget: that
+        // happened when this one was left. It is done all the same, because
+        // a task switch could make the answer to that question wrong.
+        cpu::invalidate_page(address);
         phys::free_frames(value & ENTRY_ADDRESS, 1);
         self.pages -= 1;
         true
@@ -408,9 +412,12 @@ impl AddressSpace {
 
 impl Drop for AddressSpace {
     fn drop(&mut self) {
-        // The CPU must not be using the tables that are about to go. The
-        // task that cleans up after a program is never the program's own.
-        assert!(!self.is_active(), "an address space was dropped while it was in use");
+        // The task that cleans up after a program is never the program's
+        // own, and it has waited for that one to be over. A task that still
+        // ran with these tables would load them again after they are gone.
+        assert!(!task::any_runs_with(self.root), "an address space was dropped while it was in use");
+        // From here on nobody loads them. The CPU may have them still.
+        paging::leave_user_root(self.root);
         paging::release_user_root(self.root);
         let mut freed = 0;
         for index in USER_ENTRIES {

@@ -22,6 +22,11 @@
 //! with each entry, which the kernel's tables never use (they refuse
 //! addresses in that range).
 //!
+//! Because the kernel is the same everywhere, its own tasks run in whatever
+//! address space they find loaded. So the tables of a program may be loaded
+//! while a task runs that has nothing to do with it, and they have to be
+//! left ([`leave_user_root`]) before they are freed.
+//!
 //! An entry that the kernel adds to its own top-level table later (device
 //! registers far up in the address space, for instance) is written into the
 //! tables of all programs at the same moment, under the same lock. Tables
@@ -39,6 +44,16 @@
 //!
 //! The code works with both 4-level and 5-level paging: the firmware decides
 //! which one is active (CR4.LA57) and it cannot be changed while in long mode.
+//!
+//! # What the CPU remembers
+//!
+//! The CPU keeps the translations it has looked up and does not notice when
+//! an entry changes. A page is therefore taken away in three steps, always
+//! in this order: its entry is cleared, the CPU is made to forget the page,
+//! and only then does its frame go back to the allocator. The other way
+//! round somebody else could own the frame while an old translation still
+//! leads into it. A page that was not mapped before needs no such care: the
+//! CPU does not remember that there was nothing.
 
 use core::fmt;
 use core::sync::atomic::{AtomicU64, Ordering};
@@ -46,7 +61,7 @@ use core::sync::atomic::{AtomicU64, Ordering};
 use super::image::KernelImage;
 use super::memmap::{PAGE_SIZE, PhysicalMemoryMap, RegionKind};
 use super::phys;
-use crate::arch::cpu;
+use crate::arch::cpu::{self, IrqGuard};
 use crate::drivers::framebuffer::FramebufferInfo;
 use crate::sync::SpinLock;
 
@@ -84,6 +99,12 @@ const MSR_PAT: u32 = 0x277;
 /// PAT with entry 1 changed from write-through to write-combining; all other
 /// entries keep their power-on values.
 const PAT_WITH_WRITE_COMBINING: u64 = 0x0007_0406_0007_0106;
+
+/// Most pages the CPU is made to forget one by one. For more of them it is
+/// cheaper to have it forget everything.
+const MAX_SINGLE_FLUSHES: usize = 32;
+/// Most pages that are taken away in one go, with interrupts masked.
+const UNMAP_BATCH: usize = 64;
 
 const GIB: u64 = 1024 * 1024 * 1024;
 
@@ -256,6 +277,27 @@ impl PageTables {
         Ok(unsafe { (table as *mut u64).add(table_index(address, level)) })
     }
 
+    /// Returns a pointer to the entry of the 4 KiB page at `address`. Unlike
+    /// [`Self::entry`] it changes nothing and needs no memory: `None` means
+    /// that a table on the way is missing, or that a 2 MiB page is there.
+    fn find(&self, address: u64) -> Option<*mut u64> {
+        if !is_canonical(address, self.levels) || (USER_BASE..USER_END).contains(&address) {
+            return None;
+        }
+        let mut table = self.root;
+        for level in (2..=self.levels).rev() {
+            // SAFETY: `table` is the identity-mapped address of a page table
+            // frame owned by these page tables; the index is below 512.
+            let entry = unsafe { (table as *const u64).add(table_index(address, level)).read() };
+            if entry & ENTRY_PRESENT == 0 || entry & ENTRY_LARGE != 0 {
+                return None;
+            }
+            table = entry & ENTRY_ADDRESS;
+        }
+        // SAFETY: as above.
+        Some(unsafe { (table as *mut u64).add(table_index(address, 1)) })
+    }
+
     /// The table of the kernel whose entries 128 to 255 are left to the
     /// programs: the top-level table with four levels; with five, the one
     /// below its first entry (zero if there is none).
@@ -295,15 +337,21 @@ impl PageTables {
         }
     }
 
-    /// Maps one 4 KiB page.
-    fn map_page(&mut self, virt: u64, phys: u64, protection: Protection) -> Result<(), MapError> {
+    /// Maps one 4 KiB page. Returns whether the page was mapped before, be it
+    /// as a part of a 2 MiB page that was split for it: then the CPU may
+    /// remember the old mapping and has to be made to forget it. The other
+    /// pages of one that was split lead where they led before, so what the
+    /// CPU remembers of them stays true.
+    fn map_page(&mut self, virt: u64, phys: u64, protection: Protection) -> Result<bool, MapError> {
         if !virt.is_multiple_of(PAGE_SIZE) || !phys.is_multiple_of(PAGE_SIZE) {
             return Err(MapError::BadAddress);
         }
         let entry = self.entry(virt, 1)?;
         // SAFETY: `entry` points into a live page table.
+        let before = unsafe { entry.read() };
+        // SAFETY: as above.
         unsafe { entry.write(phys | self.leaf_bits(protection)) };
-        Ok(())
+        Ok(before & ENTRY_PRESENT != 0)
     }
 
     /// Maps one 2 MiB page.
@@ -318,9 +366,10 @@ impl PageTables {
     }
 
     /// Removes the 4 KiB mapping of `virt` and returns the physical address
-    /// it pointed to, if it was mapped.
+    /// it pointed to, if it was mapped. The frame there must not be freed
+    /// before the CPU has forgotten the page.
     fn unmap_page(&mut self, virt: u64) -> Option<u64> {
-        let entry = self.entry(virt, 1).ok()?;
+        let entry = self.find(virt)?;
         // SAFETY: `entry` points into a live page table.
         let value = unsafe { entry.read() };
         if value & ENTRY_PRESENT == 0 {
@@ -333,15 +382,17 @@ impl PageTables {
 
     /// Identity-maps every 4 KiB page that overlaps `[start, end)` with the
     /// given protection, replacing whatever mapped those pages before.
-    fn identity_map_range(&mut self, start: u64, end: u64, protection: Protection) -> Result<(), MapError> {
+    /// Returns whether anything did.
+    fn identity_map_range(&mut self, start: u64, end: u64, protection: Protection) -> Result<bool, MapError> {
+        let mut replaced = false;
         let mut page = start / PAGE_SIZE * PAGE_SIZE;
         while page < end {
             if page != 0 {
-                self.map_page(page, page, protection)?;
+                replaced |= self.map_page(page, page, protection)?;
             }
             page = page.checked_add(PAGE_SIZE).ok_or(MapError::BadAddress)?;
         }
-        Ok(())
+        Ok(replaced)
     }
 }
 
@@ -490,12 +541,6 @@ pub fn activate() -> Result<ActiveState, MapError> {
     })
 }
 
-/// Physical address of the kernel's own top-level table: the address space
-/// of every task that is not a program. Zero until [`activate`] has run.
-pub fn kernel_root() -> u64 {
-    KERNEL_ROOT.load(Ordering::Acquire)
-}
-
 /// What the tables of a program need to know about the kernel's.
 #[derive(Clone, Copy, Debug)]
 pub struct UserLayout {
@@ -571,6 +616,30 @@ pub(super) fn release_user_root(root: u64) {
     }
 }
 
+/// Loads the kernel's own top-level table if that of the program at `root`
+/// is the one the CPU uses, which is about to be freed. That the program's
+/// task is over does not mean that it is not: a task of the kernel keeps the
+/// address space it finds.
+///
+/// No task may run with the tables at `root` any more, or the next switch to
+/// it would load them again.
+pub(super) fn leave_user_root(root: u64) {
+    // Nothing may switch the address space between the look and the change.
+    let _irq = IrqGuard::new();
+    if cpu::read_cr3() & ENTRY_ADDRESS == root {
+        // SAFETY: a program's tables can only be loaded after `activate` has
+        // set `KERNEL_ROOT`, and the kernel's own tables map the kernel the
+        // way every program's do, this stack included.
+        unsafe { cpu::write_cr3(KERNEL_ROOT.load(Ordering::Acquire)) };
+    }
+}
+
+/// Whether the CPU uses the kernel's own top-level table. When no program has
+/// an address space it has to.
+pub fn kernel_tables_loaded() -> bool {
+    cpu::read_cr3() & ENTRY_ADDRESS == KERNEL_ROOT.load(Ordering::Acquire)
+}
+
 /// Number of address spaces of programs that exist right now.
 pub fn user_space_count() -> usize {
     TABLES
@@ -581,8 +650,24 @@ pub fn user_space_count() -> usize {
 
 /// Reloads CR3, dropping every cached translation.
 fn flush_tlb() {
+    // A task switch between the two would bring back an address space that
+    // may no longer exist by the time this task goes on.
+    let _irq = IrqGuard::new();
     // SAFETY: rewriting the current value keeps the same address space.
     unsafe { cpu::write_cr3(cpu::read_cr3()) };
+}
+
+/// Makes the CPU forget how the `pages` pages of the kernel from `virt` on
+/// were mapped. Their entries have been changed before. The kernel is mapped
+/// alike in every address space, so it does not matter which one is loaded.
+fn forget_kernel_pages(virt: u64, pages: usize) {
+    if pages > MAX_SINGLE_FLUSHES {
+        flush_tlb();
+        return;
+    }
+    for index in 0..pages as u64 {
+        cpu::invalidate_page(virt + index * PAGE_SIZE);
+    }
 }
 
 /// Returns the kernel tables once they are the active address space.
@@ -597,11 +682,18 @@ pub fn map_mmio(phys: u64, size: u64) -> Result<u64, MapError> {
     if phys < PAGE_SIZE {
         return Err(MapError::BadAddress);
     }
-    let mut guard = TABLES.lock();
-    let tables = active_tables(&mut guard)?;
-    tables.identity_map_range(phys, end, Protection::MMIO)?;
-    flush_tlb();
-    Ok(phys)
+    let result = {
+        let mut guard = TABLES.lock();
+        active_tables(&mut guard)?.identity_map_range(phys, end, Protection::MMIO)
+    };
+    // Registers inside the map of physical memory were mapped as ordinary
+    // memory until now; those above it were not mapped at all. After a
+    // failure it is not known how far the change came.
+    if !matches!(result, Ok(false)) {
+        let first = phys / PAGE_SIZE;
+        forget_kernel_pages(first * PAGE_SIZE, (end.div_ceil(PAGE_SIZE) - first) as usize);
+    }
+    result.map(|_| phys)
 }
 
 /// Returns whether `[address, address + size)` lies inside the identity map,
@@ -611,8 +703,8 @@ pub fn is_identity_mapped(address: u64, size: u64) -> bool {
     address >= PAGE_SIZE && address.checked_add(size).is_some_and(|end| end <= limit)
 }
 
-/// Maps `pages` new zero-filled pages at `virt`. On failure nothing stays
-/// mapped.
+/// Maps `pages` new zero-filled pages at `virt`, where nothing is mapped: the
+/// CPU has nothing to forget. On failure nothing stays mapped.
 pub fn map_kernel_pages(virt: u64, pages: usize) -> Result<(), MapError> {
     let mut guard = TABLES.lock();
     let tables = active_tables(&mut guard)?;
@@ -626,12 +718,10 @@ pub fn map_kernel_pages(virt: u64, pages: usize) -> Result<(), MapError> {
                 })
             });
         if let Err(error) = result {
-            for undo in 0..index {
-                if let Some(frame) = tables.unmap_page(virt + undo as u64 * PAGE_SIZE) {
-                    phys::free_frames(frame, 1);
-                }
-            }
-            flush_tlb();
+            // The pages before this one go the way of all pages that are
+            // taken away.
+            drop(guard);
+            unmap_kernel_pages(virt, index);
             return Err(error);
         }
     }
@@ -640,16 +730,86 @@ pub fn map_kernel_pages(virt: u64, pages: usize) -> Result<(), MapError> {
 
 /// Unmaps `pages` pages at `virt` and frees their frames.
 pub fn unmap_kernel_pages(virt: u64, pages: usize) {
-    let mut guard = TABLES.lock();
-    let Ok(tables) = active_tables(&mut guard) else {
-        return;
-    };
-    for index in 0..pages {
-        if let Some(frame) = tables.unmap_page(virt + index as u64 * PAGE_SIZE) {
+    let mut done = 0;
+    while done < pages {
+        let start = virt + done as u64 * PAGE_SIZE;
+        let count = (pages - done).min(UNMAP_BATCH);
+        let mut frames = [0; UNMAP_BATCH];
+        let mut found = 0;
+        {
+            let mut guard = TABLES.lock();
+            let Ok(tables) = active_tables(&mut guard) else {
+                return;
+            };
+            for index in 0..count as u64 {
+                if let Some(frame) = tables.unmap_page(start + index * PAGE_SIZE) {
+                    frames[found] = frame;
+                    found += 1;
+                }
+            }
+        }
+        if found != 0 {
+            forget_kernel_pages(start, count);
+        }
+        for &frame in &frames[..found] {
             phys::free_frames(frame, 1);
         }
+        done += count;
     }
-    flush_tlb();
+}
+
+/// Proves that the CPU forgets the pages that are taken away. Nothing else
+/// would show it if it did not: what an old translation leads to is memory
+/// too, only somebody else's by then.
+///
+/// Uses the addresses of the first task stacks, so it has to run before there
+/// are any.
+pub fn self_test() -> Result<(), &'static str> {
+    // As many pages as are forgotten one by one, then so many that both ways
+    // of forgetting and more than one batch are needed.
+    for pages in [MAX_SINGLE_FLUSHES, UNMAP_BATCH + 1] {
+        if !leads_to_new_frames(pages).map_err(|_| "there is no memory for the test")? {
+            return Err("the CPU still finds memory that was taken away");
+        }
+    }
+    Ok(())
+}
+
+/// Maps the same `pages` addresses twice, to other frames the second time.
+/// Returns whether all of them lead to the new frames then.
+fn leads_to_new_frames(pages: usize) -> Result<bool, MapError> {
+    let addresses = || (0..pages as u64).map(|index| STACKS_BASE + index * PAGE_SIZE);
+    map_kernel_pages(STACKS_BASE, pages)?;
+    for address in addresses() {
+        // SAFETY: the page was just mapped, and nobody else knows about it.
+        // The access makes the CPU look its translation up and keep it.
+        unsafe { (address as *mut u64).write_volatile(0) };
+    }
+    unmap_kernel_pages(STACKS_BASE, pages);
+    // One of the frames that came back is held on to, or the second round
+    // would get the same ones in the same order.
+    let held = phys::alloc_frame().ok_or(MapError::OutOfMemory)?;
+    let mapped = map_kernel_pages(STACKS_BASE, pages);
+    phys::free_frames(held, 1);
+    mapped?;
+    let mut right = true;
+    for address in addresses() {
+        // The page tables say which frame it is, whatever the CPU remembers.
+        let Some(frame) = translate(address) else {
+            right = false;
+            break;
+        };
+        // SAFETY: the frame belongs to the page that was just mapped. It is
+        // written by way of the map of physical memory and read by way of
+        // the page. If the CPU remembers the frame from the first round, the
+        // read finds that one, which may be anybody's but is not written to.
+        right &= unsafe {
+            (frame as *mut u64).write_volatile(address);
+            (address as *const u64).read_volatile() == address
+        };
+    }
+    unmap_kernel_pages(STACKS_BASE, pages);
+    Ok(right)
 }
 
 /// Translates a virtual address using the page tables that are active right

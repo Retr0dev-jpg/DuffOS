@@ -130,6 +130,14 @@ wait-serial "desktop| window 3 closed" 10
 wait-serial "desktop| focus 2" 10
 line "echo the desktop answers"
 wait-serial "shell| the desktop answers" 20
+wait-serial "shell? /samples> " 20
+
+# Memory that a program has given back is gone at once, although the
+# processor has just used it and still remembered where it was.
+line "faults.app given-back"
+wait-serial "shell| faults.app: the system ended it: it tried to read from 0x5000000" 30
+wait-serial ", which is memory it does not have (page fault at instruction 0x4000004" 20
+wait-serial "shell? /samples> " 20
 reject-serial "I READ"
 reject-serial "I WROTE"
 reject-serial "I DIVIDED"
@@ -139,7 +147,7 @@ reject-serial "I RAN"
 reject-serial "NEVER FILLED"
 reject-serial "THE SYSTEM GAVE"
 line "shutdown"
-wait-serial "[  OK  ] Stopped user space (21 programs were started since boot, 0 still ran and were ended)" 30
+wait-serial "[  OK  ] Stopped user space (22 programs were started since boot, 0 still ran and were ended)" 30
 wait-exit 60
 reject-serial "kernel panic"
 reject-serial "[FAILED]"

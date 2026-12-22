@@ -476,6 +476,13 @@ fn set_up_memory(handoff: &Handoff) {
             boot_halt("its own page tables");
         }
     }
+    match paging::self_test() {
+        Ok(()) => log_ok!("Verified page tables (addresses that are mapped anew lead to their new memory)"),
+        Err(reason) => {
+            log_fail!("Kernel page tables self-test — {reason}");
+            boot_halt("working page tables");
+        }
+    }
 
     match heap::init() {
         Ok(bytes) => log_ok!("Initialized kernel heap ({} KiB at {:#x})", bytes / 1024, paging::HEAP_BASE),

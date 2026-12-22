@@ -1044,8 +1044,8 @@ pub fn reap() {
             core::mem::forget(process);
             continue;
         }
-        // The task is over and no CPU register points into the address
-        // space any more: it can go, with everything in it.
+        // The task is over, so nothing uses the address space any more: it
+        // can go, with everything in it.
         let memory = process.memory.lock().take();
         let frames = memory.as_ref().map_or(0, |memory| memory.space.frames());
         drop(memory);

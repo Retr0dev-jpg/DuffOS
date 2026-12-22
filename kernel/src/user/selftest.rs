@@ -33,7 +33,7 @@ use duffos_abi::layout::STACK_TOP;
 use duffos_abi::{ABI_VERSION, Error, call};
 
 use super::{Child, Ended, Options, StartError};
-use crate::mm::phys;
+use crate::mm::{paging, phys};
 use crate::{task, time};
 
 /// System calls the timing run makes.
@@ -372,6 +372,16 @@ pub fn self_test() -> Result<SelfTest, SelfTestError> {
         other => return Err(step_failed("timing system calls", other)),
     };
     drop(timed);
+
+    // The kernel's tasks run in the address space they find, which was that
+    // of a test program all this time. The last one has gone, and the CPU
+    // must not go on with page tables that are free memory now.
+    if !paging::kernel_tables_loaded() {
+        return Err(SelfTestError::Step {
+            step: "leaving the address space of a program that has ended",
+            found: String::from("the CPU still uses its page tables"),
+        });
+    }
 
     let (free_after, _) = phys::frame_counts();
     Ok(SelfTest {

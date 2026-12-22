@@ -13,6 +13,12 @@
 //! the address space of the task that takes over and to tell the CPU where
 //! that task's kernel stack is.
 //!
+//! The other tasks have no address space of their own and need none: every
+//! one maps the kernel alike, so they run in the one they find. A change of
+//! address space makes the CPU forget how all memory is mapped, and this way
+//! that happens only when a program takes over from another program, not
+//! each time the kernel does something in between or the CPU has a rest.
+//!
 //! Scheduling is round robin: every timer tick, and whenever an interrupt
 //! wakes a task up, the next task that is ready gets the CPU. A task that
 //! has nothing to do calls [`wait`] and is not considered again until
@@ -32,7 +38,7 @@ use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use crate::arch::cpu::{self, IrqGuard};
 use crate::arch::gdt;
-use crate::mm::paging::{self, MapError};
+use crate::mm::paging::MapError;
 use crate::mm::stacks::{self, KernelStack};
 use crate::sync::{self, SpinLock};
 use crate::time;
@@ -108,8 +114,8 @@ struct Task {
     stack: Option<KernelStack>,
     /// Taken by the task when it runs for the first time.
     entry: Option<Entry>,
-    /// Physical address of the top-level page table the task runs with;
-    /// zero for the kernel's own, which all tasks have that are no programs.
+    /// Physical address of the top-level page table of a program; zero for
+    /// all other tasks, which run with the one they find loaded.
     root: u64,
     /// For a program: where it starts in ring 3 once `entry` has returned.
     user: Option<UserEntry>,
@@ -320,7 +326,7 @@ struct Switch {
     save: *mut u64,
     /// The stack pointer of the task that takes over,
     load: u64,
-    /// its top-level page table (zero: the kernel's own),
+    /// its top-level page table (zero: whichever is loaded),
     root: u64,
     /// and the top of its kernel stack (zero for the boot task, which is
     /// never a program).
@@ -350,12 +356,14 @@ fn reschedule() {
     // masked, so nothing can run between the lock being released and the
     // switch.
     //
-    // The address space changes first. Every top-level table maps the
-    // kernel alike, this stack included, so the code goes on undisturbed;
-    // `root` is the kernel's own table or that of a program that is alive
-    // (its address space is freed only after its task has been joined).
+    // The address space changes first, if the next task is a program and
+    // its own is not loaded already. Every top-level table maps the kernel
+    // alike, this stack included, so the code goes on undisturbed; `root` is
+    // that of a program that is alive (its address space is freed only after
+    // its task has been joined). A task without one goes on with the table
+    // that is loaded, which cannot go away under it: whoever frees it puts
+    // the kernel's own in its place first (`paging::leave_user_root`).
     unsafe {
-        let root = if root == 0 { paging::kernel_root() } else { root };
         if root != 0 && cpu::read_cr3() & CR3_ADDRESS != root {
             cpu::write_cr3(root);
         }
@@ -589,6 +597,12 @@ pub fn wake(id: TaskId) {
         State::Ready | State::Running => task.wake_pending = true,
         State::Finished => {}
     }
+}
+
+/// Whether there is a task, running or not, that has the top-level page table
+/// at `root` for its own.
+pub fn any_runs_with(root: u64) -> bool {
+    SCHEDULER.lock().tasks.iter().flatten().any(|task| task.root == root)
 }
 
 /// Ends the calling task. Its stack is freed by [`join`].
