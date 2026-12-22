@@ -47,7 +47,9 @@
 //!
 //! The kernel is built without floating-point or vector instructions, so the
 //! registers that the calling convention makes the callee preserve are the
-//! whole state of a task.
+//! whole state of a task that is not a program. Programs may have numbers in
+//! the others, too, and those change hands at the same moment
+//! ([`crate::arch::fpu`]).
 //!
 //! The switch itself is in `switch.rs`, what proves at boot that it works in
 //! `selftest.rs`.
@@ -60,6 +62,7 @@ use core::fmt;
 use core::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::arch::cpu::{self, IrqGuard};
+use crate::arch::fpu::Area;
 use crate::arch::percpu::{self, PerCpu};
 use crate::mm::paging::MapError;
 use crate::mm::stacks::{self, KernelStack};
@@ -146,6 +149,8 @@ struct Task {
     /// The address space of a program; `None` for all other tasks, which run
     /// with the one they find loaded.
     space: Option<SpaceId>,
+    /// For a program: where its vector registers are while it does not run.
+    registers: Option<Area>,
     /// For a program: where it starts in ring 3 once `entry` has returned.
     user: Option<UserEntry>,
     /// A wake-up arrived while the task was not waiting. Its next wait
@@ -182,6 +187,8 @@ pub enum TaskError {
     TooManyTasks,
     /// No memory for the stack.
     Stack(MapError),
+    /// No memory for the vector registers of a program.
+    Registers,
 }
 
 impl fmt::Display for TaskError {
@@ -189,6 +196,7 @@ impl fmt::Display for TaskError {
         match self {
             TaskError::TooManyTasks => write!(f, "all {MAX_TASKS} task slots are in use"),
             TaskError::Stack(error) => write!(f, "no stack ({error})"),
+            TaskError::Registers => f.write_str("no memory for its vector registers"),
         }
     }
 }
@@ -204,7 +212,8 @@ impl Scheduler {
     fn add(&mut self, task: Box<Task>, rsp: u64) -> Result<usize, Box<Task>> {
         match self.tasks.iter().position(Option::is_none) {
             Some(slot) => {
-                CONTEXTS[slot].prepare(rsp, task.stack.map_or(0, |stack| stack.top), task.space);
+                let kernel_stack = task.stack.map_or(0, |stack| stack.top);
+                CONTEXTS[slot].prepare(rsp, kernel_stack, task.space, task.registers.as_ref());
                 self.tasks[slot] = Some(task);
                 Ok(slot)
             }
@@ -286,6 +295,7 @@ pub fn init() -> Result<(), TaskError> {
         stack: None,
         entry: None,
         space: None,
+        registers: None,
         user: None,
         wake_pending: false,
         release_pending: false,
@@ -332,6 +342,11 @@ pub fn spawn_program(
 }
 
 fn create(name: &str, space: Option<SpaceId>, user: Option<UserEntry>, entry: Entry) -> Result<TaskId, TaskError> {
+    // The kernel's own tasks have no use for those registers.
+    let registers = match user {
+        Some(_) => Some(Area::new().ok_or(TaskError::Registers)?),
+        None => None,
+    };
     let stack = stacks::allocate(STACK_PAGES).map_err(TaskError::Stack)?;
     // The first switch to the task pops six registers and returns, so the
     // stack starts out as if `task_start` had called the switch function:
@@ -360,6 +375,7 @@ fn create(name: &str, space: Option<SpaceId>, user: Option<UserEntry>, entry: En
         stack: Some(stack),
         entry: Some(entry),
         space,
+        registers,
         user,
         wake_pending: false,
         release_pending: false,

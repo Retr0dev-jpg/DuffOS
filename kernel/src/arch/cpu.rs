@@ -323,10 +323,6 @@ pub fn invalidate_page(address: u64) {
     unsafe { asm!("invlpg [{}]", in(reg) address, options(nostack, preserves_flags)) }
 }
 
-/// CR0: the CPU has a floating-point unit of its own to watch over.
-const CR0_MONITOR_COPROCESSOR: u64 = 1 << 1;
-/// CR0: the next floating-point or vector instruction raises an exception.
-const CR0_TASK_SWITCHED: u64 = 1 << 3;
 /// CR4: the kernel never runs code from pages a program can reach.
 const CR4_SMEP: u64 = 1 << 20;
 /// CR4: the kernel never reads or writes pages a program can reach.
@@ -341,17 +337,11 @@ pub struct ProgramProtection {
     pub smap: bool,
 }
 
-/// Prepares the CPU for code that is not the kernel's.
-///
-/// Floating-point and vector instructions are made to trap. Neither the
-/// kernel nor the programs use them, and no task switch saves their
-/// registers: a program that used them anyway would spoil the registers of
-/// another one, so it is ended at its first such instruction.
-///
-/// Where the CPU can do it, the kernel is also kept from running or touching
-/// anything in the memory of a program by mistake. The kernel reaches the
-/// memory of a program through its own map of physical memory, never through
-/// the program's addresses, so this costs nothing.
+/// Prepares the CPU for code that is not the kernel's: where the CPU can do
+/// it, the kernel is kept from running or touching anything in the memory of a
+/// program by mistake. The kernel reaches the memory of a program through its
+/// own map of physical memory, never through the program's addresses, so this
+/// costs nothing.
 pub fn protect_from_programs() -> ProgramProtection {
     let features = if cpuid(0, 0).eax >= 7 { cpuid(7, 0).ebx } else { 0 };
     let protection = ProgramProtection {
@@ -367,20 +357,7 @@ pub fn protect_from_programs() -> ProgramProtection {
     }
     // SAFETY: the two bits of CR4 are only set where CPUID reports the
     // feature, and no kernel mapping carries the user bit, so neither can
-    // make a kernel access fail. The kernel is built without floating-point
-    // and vector instructions, so making them trap changes nothing for it.
-    unsafe {
-        write_cr4(cr4);
-        write_cr0(read_cr0() | CR0_MONITOR_COPROCESSOR | CR0_TASK_SWITCHED);
-    }
+    // make a kernel access fail.
+    unsafe { write_cr4(cr4) };
     protection
-}
-
-/// Lets floating-point and vector instructions through again. For the last
-/// moments of a shutdown, when the firmware is asked to turn the machine off
-/// or to reset it: firmware code is free to use those instructions.
-pub fn allow_vector_instructions() {
-    // SAFETY: no program runs any more when this is called, so there are no
-    // registers left that could be spoiled.
-    unsafe { asm!("clts", options(nostack, preserves_flags)) }
 }

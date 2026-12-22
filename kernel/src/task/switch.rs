@@ -6,6 +6,7 @@ use core::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 
 use super::{MAX_TASKS, SCHEDULER, exit};
 use crate::arch::cpu;
+use crate::arch::fpu::{self, Area, Registers};
 use crate::arch::gdt;
 use crate::arch::percpu;
 use crate::mm::tlb::{self, SpaceId};
@@ -33,6 +34,8 @@ pub(super) struct Context {
     /// The address space of a program, as the number of its [`SpaceId`]; zero
     /// for a task that goes on with whichever is loaded.
     space: AtomicUsize,
+    /// The vector registers of a program.
+    registers: Registers,
 }
 
 pub(super) static CONTEXTS: [Context; MAX_TASKS] = [const { Context::new() }; MAX_TASKS];
@@ -44,15 +47,17 @@ impl Context {
             on_cpu: AtomicBool::new(false),
             kernel_stack: AtomicU64::new(0),
             space: AtomicUsize::new(0),
+            registers: Registers::new(),
         }
     }
 
     /// The slot gets a new task, which has not run yet. With the lock of the
     /// scheduler held, and before the task is in its table.
-    pub(super) fn prepare(&self, rsp: u64, kernel_stack: u64, space: Option<SpaceId>) {
+    pub(super) fn prepare(&self, rsp: u64, kernel_stack: u64, space: Option<SpaceId>, registers: Option<&Area>) {
         self.rsp.store(rsp, Ordering::Relaxed);
         self.kernel_stack.store(kernel_stack, Ordering::Relaxed);
         self.space.store(space.map_or(0, SpaceId::to_number), Ordering::Relaxed);
+        self.registers.prepare(registers);
     }
 
     /// The code that runs becomes the task of this slot, on the stack it has.
@@ -70,10 +75,11 @@ impl Context {
 // where to store the stack pointer of the task that is leaving, the second
 // (RSI) is the stack pointer of the task that takes over, the third (RDX) is
 // where it says that a processor is on the stack of the task that is leaving.
-// Everything a task needs to continue is on its stack: the registers the
-// callee must preserve, and the return address of the call that switched away
-// from it. That the old stack is free is said after the last use of it: a
-// processor makes its writes seen by the others in the order they are in.
+// Everything the kernel's side of a task needs to continue is on its stack: the
+// registers the callee must preserve, and the return address of the call that
+// switched away from it. That the old stack is free is said after the last use
+// of it: a processor makes its writes seen by the others in the order they are
+// in.
 global_asm!(
     r#"
     .text
@@ -176,6 +182,9 @@ pub(super) fn switch_to(switch: Option<Switch>) {
         wait_until_left(next);
     }
     next.on_cpu.store(true, Ordering::Relaxed);
+    // While this processor is still on the stack of the previous task, which
+    // nobody else can take over until its registers are where they belong.
+    fpu::switch(percpu::this(), &previous.registers, &next.registers);
     let space = SpaceId::from_number(next.space.load(Ordering::Relaxed));
     // SAFETY: the stack pointer of the next task is the one that an earlier
     // switch saved, or that of the frame that was prepared for a new one;

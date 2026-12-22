@@ -52,6 +52,15 @@ pub struct PerCpu {
     /// The address space of a program that is loaded, as the number of a
     /// [`SpaceId`](crate::mm::tlb::SpaceId); zero for the kernel's own tables.
     pub space: AtomicUsize,
+    /// Where the vector registers of the program that runs are saved when it
+    /// leaves; zero if the task that runs is not a program. This and the two
+    /// that follow are for [`super::fpu`] alone.
+    pub registers_of_running: AtomicU64,
+    /// Where those are saved that are in the registers now, or were the last
+    /// ones there; zero if they are nobody's.
+    pub registers_loaded: AtomicU64,
+    /// Somebody who is not a program uses the registers.
+    pub registers_lent: AtomicBool,
     /// What the interrupt controllers call this processor.
     pub apic_id: AtomicU32,
     /// Number of spin locks that are held here.
@@ -69,6 +78,9 @@ impl PerCpu {
             switched_at: AtomicU64::new(0),
             reschedule: AtomicBool::new(false),
             space: AtomicUsize::new(0),
+            registers_of_running: AtomicU64::new(0),
+            registers_loaded: AtomicU64::new(0),
+            registers_lent: AtomicBool::new(false),
             apic_id: AtomicU32::new(0),
             spin_locks: AtomicUsize::new(0),
             #[cfg(feature = "test-mirror")]

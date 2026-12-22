@@ -25,9 +25,15 @@ pub fn start_user_space() {
     );
     let support = |on: bool| if on { "on" } else { "not supported by this CPU" };
     log_ok!(
-        "Shielded the kernel from programs (floating-point and vector instructions trap; execution prevention {}, access prevention {})",
+        "Shielded the kernel from programs (execution prevention {}, access prevention {})",
         support(space.protection.smep),
         support(space.protection.smap)
+    );
+    log_ok!(
+        "Enabled the floating-point and vector registers for programs ({}; {} bytes for each thread, saved with {})",
+        space.registers,
+        space.registers.bytes,
+        space.registers.instruction()
     );
     log_ok!(
         "Started user space (an address space for each program, {}-level tables; up to {} programs, {} each at most, {} kept back for the kernel)",

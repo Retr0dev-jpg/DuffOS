@@ -116,16 +116,20 @@ fn describe_fault(frame: &InterruptFrame, address: u64) -> Reason {
         0 => {
             let _ = write!(reason, "it divided by zero, or the result of a division did not fit (instruction at {rip:#x})");
         }
-        6 => {
+        // The seventh, which reports a vector instruction that is not allowed,
+        // is switched off; if it came, it would mean the same.
+        6 | 7 => {
             let _ = write!(
                 reason,
                 "it ran an instruction that does not exist or that programs may not use (invalid opcode at {rip:#x})"
             );
         }
-        7 | 16 | 19 => {
+        // From the x87 unit and from SSE and AVX. Both only come if a program
+        // has changed what a new one finds in the control registers.
+        16 | 19 => {
             let _ = write!(
                 reason,
-                "it used a floating-point or vector instruction, which programs may not (instruction at {rip:#x})"
+                "it did a floating-point calculation that it had asked to be stopped for (instruction at {rip:#x})"
             );
         }
         13 => {

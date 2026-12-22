@@ -12,13 +12,16 @@
 //!
 //! * `c`: a round of checks. It writes a line, passes a pointer into the
 //!   kernel and a number that names no call (both must be refused, not
-//!   fatal), looks whether a call leaves its registers alone, keeps its own
-//!   number at a fixed address across three sleeps, and asks for memory and
-//!   gives it back. Two copies run at once: each must find its own number.
-//!   It ends with code 0, or with the number of the check that failed.
+//!   fatal), looks whether a call leaves its registers alone and whether the
+//!   ones for vectors are clean, keeps its own number at a fixed address and in
+//!   two of those registers across three sleeps, and asks for memory and gives
+//!   it back. Two copies run at once: each must find its own number. It ends
+//!   with code 0, or with the number of the check that failed.
 //! * `k`: writes into the kernel's memory. The CPU refuses, and the kernel
 //!   ends the program.
-//! * `l`: never ends. The kernel ends it from outside.
+//! * `l`: never ends, unless the number changes that it has in one of the
+//!   registers for vectors. The kernel uses them itself in between, and ends the
+//!   program from outside.
 //! * `t`: makes [`TIMED_CALLS`] of the cheapest call and ends with the
 //!   number of clock cycles one took.
 
@@ -34,6 +37,7 @@ use duffos_abi::{ABI_VERSION, Error, call};
 
 use super::start::{Options, start_image};
 use super::{Child, Ended, StartError};
+use crate::arch::fpu;
 use crate::mm::{paging, phys};
 use crate::{task, time};
 
@@ -48,8 +52,9 @@ const OWN_SLOT: u64 = STACK_TOP - 0x8000;
 const PATH: &str = "/(the kernel's own test program)";
 /// How long each program of the test may take.
 const TIMEOUT_MS: u64 = 5_000;
-/// How long the program that never ends is left to run.
-const LOOP_MS: u64 = 30;
+/// How long the program that never ends is left to run, before and after the
+/// kernel uses the registers it has its number in.
+const LOOP_MS: u64 = 10;
 
 // The test program. It must not depend on where it is loaded: it is copied
 // out of the kernel's image. The local labels start at 2, because the
@@ -122,12 +127,25 @@ global_asm!(
         cmp rsi, rax
         jne 8f
 
-        // Check 5: the number of this program stays where it was put,
-        // while the other copy puts its own at the same address.
+        // Check 5: nobody has left anything in the registers for vectors,
+        // and SSE calculates as it usually does.
         mov r14d, 5
+        movq rax, xmm6
+        test rax, rax
+        jnz 8f
+        stmxcsr [rsp - 8]
+        cmp dword ptr [rsp - 8], 0x1F80
+        jne 8f
+
+        // Check 6: the number of this program stays where it was put,
+        // while the other copy puts its own at the same address and in the
+        // same registers, one of SSE and one of x87.
+        mov r14d, 6
         mov r12d, [r15 + 4]
         mov rbx, {own_slot}
         mov [rbx], r12
+        movq xmm6, r12
+        fild qword ptr [rbx]
         mov r13d, 3
     6:
         mov edi, 10
@@ -135,11 +153,17 @@ global_asm!(
         int 0x80
         cmp [rbx], r12
         jne 8f
+        movq rax, xmm6
+        cmp rax, r12
+        jne 8f
         dec r13d
         jnz 6b
+        fistp qword ptr [rsp - 8]
+        cmp [rsp - 8], r12
+        jne 8f
 
-        // Check 6: two pages on request; the last byte can be written.
-        mov r14d, 6
+        // Check 7: two pages on request; the last byte can be written.
+        mov r14d, 7
         mov edi, 8192
         mov eax, {memory_map}
         int 0x80
@@ -148,8 +172,8 @@ global_asm!(
         mov r12, rax
         mov byte ptr [r12 + 8191], 1
 
-        // Check 7: and they can be given back.
-        mov r14d, 7
+        // Check 8: and they can be given back.
+        mov r14d, 8
         mov rdi, r12
         mov esi, 8192
         mov eax, {memory_unmap}
@@ -171,7 +195,14 @@ global_asm!(
         jmp 8b
 
     4:
-        jmp 4b
+        mov r12d, [r15 + 4]
+        movq xmm6, r12
+        mov r14d, 9
+    12:
+        movq rax, xmm6
+        cmp rax, r12
+        je 12b
+        jmp 8b
 
     5:
         rdtsc
@@ -353,8 +384,13 @@ pub fn self_test() -> Result<SelfTest, SelfTestError> {
     }
     drop(writer);
 
-    // A program that never ends is ended from outside.
+    // A program that never ends is ended from outside. No other program runs
+    // meanwhile, so its numbers are still in the vector registers each time it
+    // goes on, and are loaded again only if `lend` has taken note that they are
+    // not.
     let endless = run(b"l\0", false)?;
+    task::sleep_ms(LOOP_MS);
+    fpu::lend(fpu::spoil);
     task::sleep_ms(LOOP_MS);
     if let Some(how) = endless.ended() {
         return Err(step_failed("a program that never ends", Ok(how)));

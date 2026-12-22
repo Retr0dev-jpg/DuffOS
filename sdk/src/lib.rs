@@ -24,8 +24,8 @@
 //! }
 //! ```
 //!
-//! A program has one thread, no floating-point registers and no vector
-//! registers, and it is linked to the address every program runs at; the
+//! A program has one thread. It is built without floating-point and vector
+//! instructions, and it is linked to the address every program runs at; the
 //! file `.cargo/config.toml` of `DuffOS Apps` holds the options that make
 //! the compiler and the linker do so.
 //!

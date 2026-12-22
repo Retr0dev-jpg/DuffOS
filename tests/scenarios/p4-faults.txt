@@ -38,8 +38,7 @@ wait-serial ", which holds no code (page fault at instruction 0x4000004" 20
 wait-serial "shell? /samples> " 20
 
 # What the processor itself refuses: a division by zero, instructions and
-# parts of the machine that are the kernel's, registers programs do not
-# have.
+# parts of the machine that are the kernel's.
 line "faults.app divide"
 wait-serial "shell| faults.app: the system ended it: it divided by zero, or the result of a division did not fit (instruction at 0x4000004" 30
 wait-serial "shell? /samples> " 20
@@ -49,8 +48,20 @@ wait-serial "shell? /samples> " 20
 line "faults.app port"
 wait-serial "shell| faults.app: the system ended it: it used an instruction or a part of the machine that is the kernel's alone (general protection fault at instruction 0x4000004" 30
 wait-serial "shell? /samples> " 20
+# The vector registers are every program's to use, and what it has put there
+# stays, whoever else runs in between.
 line "faults.app vector"
-wait-serial "shell| faults.app: the system ended it: it used a floating-point or vector instruction, which programs may not (instruction at 0x4000004" 30
+wait-serial "shell| faults: this program keeps numbers in the vector registers while another one does the same." 30
+wait-serial "shell| faults: nobody has left anything in the registers for vectors." 20
+wait-serial "), and another program puts others there." 20
+wait-serial " times, and mine were all there." 60
+wait-serial "shell| faults: so were those of the other one." 20
+wait-serial "shell? /samples> " 20
+# A calculation that a program has asked to be stopped for ends it. (The mode
+# "sse" does the same with another unit. It is for real computers: QEMU
+# without a virtual machine never reports a mistake in SSE.)
+line "faults.app x87"
+wait-serial "shell| faults.app: the system ended it: it did a floating-point calculation that it had asked to be stopped for (instruction at 0x4000004" 30
 wait-serial "shell? /samples> " 20
 line "echo the prompt still answers"
 wait-serial "shell| the prompt still answers" 20
@@ -104,7 +115,7 @@ sleep 1500
 key ctrl-c
 wait-serial "shell| ^C" 20
 wait-serial "shell? /samples> " 20
-wait-log "[  OK  ] Stopped Faults (program 25; it was ended from outside; " 20
+wait-log "[  OK  ] Stopped Faults (program 27; it was ended from outside; " 20
 # ... and by the Task Manager, which lists it between the programs with a
 # window, the Desktop behind them, and the tasks of the system.
 line "faults.app loop"
@@ -117,7 +128,7 @@ key down
 key down
 wait-serial "; on Faults (no window); keyboard on List" 10
 key delete
-wait-serial "[ INFO ] Ending Faults (program 26) at the request of the user" 20
+wait-serial "[ INFO ] Ending Faults (program 28) at the request of the user" 20
 wait-serial "shell| faults.app: was ended from outside" 20
 wait-serial "taskmgr| programs: Home - File Explorer (window 1), Command Prompt (window 2), Task Manager (window 3), Desktop (no window); system: kernel, idle, desktop; on " 20
 sleep 300
@@ -142,12 +153,13 @@ reject-serial "I READ"
 reject-serial "I WROTE"
 reject-serial "I DIVIDED"
 reject-serial "I HALTED"
-reject-serial "I USED"
+reject-serial "SOMEBODY"
+reject-serial "THE OTHER ONE"
 reject-serial "I RAN"
 reject-serial "NEVER FILLED"
 reject-serial "THE SYSTEM GAVE"
 line "shutdown"
-wait-serial "[  OK  ] Stopped user space (22 programs were started since boot, 0 still ran and were ended)" 30
+wait-serial "[  OK  ] Stopped user space (24 programs were started since boot, 0 still ran and were ended)" 30
 wait-exit 60
 reject-serial "kernel panic"
 reject-serial "[FAILED]"

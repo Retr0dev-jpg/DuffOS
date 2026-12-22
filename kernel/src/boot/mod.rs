@@ -30,7 +30,7 @@ use uefi::proto::media::fs::SimpleFileSystem;
 use uefi::proto::unsafe_protocol;
 use uefi::table::cfg::ConfigTableEntry;
 
-use crate::arch::cpu;
+use crate::arch::{cpu, fpu};
 use crate::display::SizeList;
 use crate::drivers::framebuffer::{FramebufferInfo, PixelLayout};
 use crate::mm::memmap::PAGE_SIZE;
@@ -827,9 +827,8 @@ pub fn firmware_reset(kind: FirmwareReset) -> bool {
     // services run at their physical addresses, which are mapped (code
     // executable, data writable). The arguments ask for a plain reset
     // without additional data. Firmware code may use the vector registers,
-    // which trap while programs can run; nothing runs beside this any more.
-    crate::arch::cpu::allow_vector_instructions();
-    unsafe { reset_system(kind, Status::SUCCESS, 0, core::ptr::null()) };
+    // so they are lent to it.
+    fpu::lend(|| unsafe { reset_system(kind, Status::SUCCESS, 0, core::ptr::null()) });
     true
 }
 

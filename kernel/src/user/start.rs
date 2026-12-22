@@ -97,7 +97,7 @@ impl StartError {
             StartError::Window(WindowError::NoMemory) => Error::NoMemory,
             StartError::Window(WindowError::ShuttingDown | WindowError::NotTheDesktop) => Error::NotAllowed,
             StartError::Window(_) => Error::TooManyWindows,
-            StartError::Memory(_) => Error::NoMemory,
+            StartError::Memory(_) | StartError::Task(TaskError::Registers) => Error::NoMemory,
             StartError::Task(_) | StartError::TooManyPrograms => Error::TooManyPrograms,
             StartError::ArgumentsTooLong => Error::BadArgument,
             StartError::ShuttingDown | StartError::Unavailable => Error::NotAllowed,
