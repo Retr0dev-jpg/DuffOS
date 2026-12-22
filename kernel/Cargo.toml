@@ -56,6 +56,10 @@ force-msi-x = []
 # to a processor that does not exist. That is what it looks like if the chipset
 # or the firmware keeps them from arriving.
 lose-messages = []
+# Test builds only: takes an 82574L, a network adapter that QEMU has, for the
+# adapter of a chipset with an I219, which no emulator has, to run what the
+# driver does for those alone.
+force-pch = []
 # Test builds only: uses no more than 640x480 pixels of the screen, to try the
 # desktop on the smallest screen it is meant for.
 small-screen = []

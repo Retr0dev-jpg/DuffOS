@@ -1,6 +1,7 @@
 //! Driver for the Intel e1000 family of Ethernet adapters: the 82540EM
 //! (QEMU's `e1000`), the 82545EM (VMware's `e1000`) and the 82574L
-//! (`e1000e` in both).
+//! (`e1000e` in both), their relatives on PCI Express, and the adapters in
+//! Intel's chipsets, with an 82577 to 82579 or an I217 to I219 beside them.
 //!
 //! The adapters on PCI Express interrupt by message (MSI): when a frame has
 //! come in, and when the cable has changed. That wakes the network's task,
@@ -19,7 +20,7 @@ use alloc::boxed::Box;
 use alloc::string::String;
 use core::fmt::Write;
 
-use duffos_kcore::e1000::{self as chip, Model, cause, ctrl, rctl, reg, tctl};
+use duffos_kcore::e1000::{self as chip, Change, Eeprom, Family, Model, cause, ctrl, rctl, reg, tctl};
 use duffos_kcore::pci::{self as layout, Bar};
 use duffos_net::{Counters, Link, Mac};
 
@@ -92,7 +93,16 @@ pub struct E1000 {
 
 /// The model of the adapter at `device`, if this driver knows it.
 pub fn model(device: &Device) -> Option<&'static dyn adapter::Model> {
-    chip::model(device.vendor_id, device.device_id).map(|model| model as &dyn adapter::Model)
+    // No emulator has an adapter of a chipset. A test build takes the
+    // 82574L, their nearest relative, for one, so that what is done for them
+    // alone is done at all; the 82574L has the registers and heeds none of
+    // the bits that are there for faults of the others.
+    const TAKEN_FOR: u16 = 0x15B8;
+    let device_id = match device.device_id {
+        0x10D3 if cfg!(feature = "force-pch") => TAKEN_FOR,
+        device_id => device_id,
+    };
+    chip::model(device.vendor_id, device_id).map(|model| model as &dyn adapter::Model)
 }
 
 impl adapter::Model for Model {
@@ -118,6 +128,13 @@ impl adapter::Model for Model {
                 Err(error)
             }
         }
+    }
+}
+
+/// Changes registers the way a family wants it.
+fn change(regs: &MmioRegion, changes: &[Change]) {
+    for change in changes {
+        regs.write32(change.register, change.of(regs.read32(change.register)));
     }
 }
 
@@ -157,29 +174,22 @@ impl E1000 {
     /// it, reads its address, gives it its rings, and lets it receive and
     /// send.
     fn start(regs: MmioRegion, model: &'static Model, place: Place) -> Result<Self, StartError> {
-        // No interrupts, before and after the reset, which lets them all
-        // through again.
-        regs.write32(reg::IMC, u32::MAX);
-        regs.write32(reg::RCTL, 0);
-        regs.write32(reg::TCTL, 0);
-        regs.write32(reg::CTRL, regs.read32(reg::CTRL) | ctrl::RST);
-        // The manual asks for a pause before the register is read again.
-        time::delay_us(2000);
-        let deadline = Deadline::after_ms(RESET_TIMEOUT_MS);
-        while regs.read32(reg::CTRL) & ctrl::RST != 0 {
-            if deadline.expired() {
-                return Err(StartError::ResetTimeout);
-            }
-            time::delay_us(100);
+        let family = model.family;
+        // The firmware has left the address there, too.
+        let left = Self::mac_in_registers(&regs);
+        if !Self::reset(&regs, family) {
+            return Err(StartError::ResetTimeout);
         }
-        regs.write32(reg::IMC, u32::MAX);
-        let _ = regs.read32(reg::ICR);
+        change(&regs, family.faults());
 
-        let mac = Self::read_mac(&regs, model).ok_or(StartError::NoAddress)?;
+        let mac = Self::mac_in_registers(&regs)
+            .or_else(|| Self::mac_in_eeprom(&regs, family.eeprom()?))
+            .or(left)
+            .ok_or(StartError::NoAddress)?;
         let (low, high) = chip::mac_to_registers(mac.0);
         regs.write32(reg::RAL0, low);
         regs.write32(reg::RAH0, high);
-        for entry in 0..reg::MTA_ENTRIES {
+        for entry in 0..family.groups() {
             regs.write32(reg::MTA + entry * 4, 0);
         }
 
@@ -197,26 +207,25 @@ impl E1000 {
         regs.write32(reg::RDBAH, (rx_ring.phys() >> 32) as u32);
         regs.write32(reg::RDLEN, (RING * chip::DESCRIPTOR_BYTES) as u32);
         regs.write32(reg::RDH, 0);
-        // Every descriptor but the last is the adapter's to fill.
-        regs.write32(reg::RDT, (RING - 1) as u32);
+        regs.write32(reg::RDT, 0);
         regs.write32(reg::TDBAL, tx_ring.phys() as u32);
         regs.write32(reg::TDBAH, (tx_ring.phys() >> 32) as u32);
         regs.write32(reg::TDLEN, (RING * chip::DESCRIPTOR_BYTES) as u32);
         regs.write32(reg::TDH, 0);
         regs.write32(reg::TDT, 0);
-        regs.write32(reg::TIPG, chip::TIPG_COPPER);
+        change(&regs, family.rings());
+        if let Some(gaps) = family.gaps() {
+            regs.write32(reg::TIPG, gaps);
+        }
 
-        // The link: up, at the speed the other end offers.
-        let control = regs.read32(reg::CTRL);
-        regs.write32(
-            reg::CTRL,
-            (control | ctrl::SLU | ctrl::ASDE) & !(ctrl::LRST | ctrl::ILOS | ctrl::PHY_RST | ctrl::VME),
-        );
+        // The link: up, at the speed the other end offers. The chip that
+        // drives the cable is left as the firmware has set it up.
+        regs.write32(reg::CTRL, family.control(regs.read32(reg::CTRL)));
         regs.write32(reg::RCTL, rctl::EN | rctl::BAM | rctl::SECRC);
-        regs.write32(
-            reg::TCTL,
-            tctl::EN | tctl::PSP | tctl::COLLISION_THRESHOLD | tctl::COLLISION_DISTANCE,
-        );
+        // Every descriptor but the last is the adapter's to fill. It is told
+        // so once it receives, which is the order that every model takes.
+        regs.write32(reg::RDT, (RING - 1) as u32);
+        regs.write32(reg::TCTL, tctl::on(regs.read32(reg::TCTL)));
         let _ = regs.read32(reg::MPC);
 
         Ok(Self {
@@ -235,19 +244,45 @@ impl E1000 {
         })
     }
 
-    /// The address of the adapter: what the reset has loaded into its
-    /// address registers, or else the first three words of its EEPROM.
-    fn read_mac(regs: &MmioRegion, model: &Model) -> Option<Mac> {
-        let loaded = chip::mac_from_registers(regs.read32(reg::RAL0), regs.read32(reg::RAH0)).map(Mac);
-        if let Some(mac) = loaded.filter(|mac| mac.is_unicast()) {
-            return Some(mac);
+    /// Silences the adapter and resets it. `false` if it did not come out of
+    /// its reset; then it may still use the memory it was given.
+    fn reset(regs: &MmioRegion, family: Family) -> bool {
+        // No interrupts, before and after the reset, which lets them all
+        // through again.
+        regs.write32(reg::IMC, u32::MAX);
+        regs.write32(reg::RCTL, 0);
+        regs.write32(reg::TCTL, 0);
+        change(regs, family.faults());
+        let (before_ms, after_ms) = family.reset_pauses_ms();
+        time::delay_us(before_ms * 1000);
+        regs.write32(reg::CTRL, regs.read32(reg::CTRL) | ctrl::RST);
+        // No register is read before this pause is over.
+        time::delay_us(after_ms * 1000);
+        let deadline = Deadline::after_ms(RESET_TIMEOUT_MS);
+        while regs.read32(reg::CTRL) & ctrl::RST != 0 {
+            if deadline.expired() {
+                return false;
+            }
+            time::delay_us(100);
         }
+        regs.write32(reg::IMC, u32::MAX);
+        let _ = regs.read32(reg::ICR);
+        true
+    }
+
+    /// The address in the address registers, where a reset loads it.
+    fn mac_in_registers(regs: &MmioRegion) -> Option<Mac> {
+        chip::mac_from_registers(regs.read32(reg::RAL0), regs.read32(reg::RAH0)).map(Mac).filter(|mac| mac.is_unicast())
+    }
+
+    /// The address in the first three words of the EEPROM.
+    fn mac_in_eeprom(regs: &MmioRegion, eeprom: Eeprom) -> Option<Mac> {
         let mut words = [0u16; 3];
         for (index, word) in words.iter_mut().enumerate() {
-            regs.write32(reg::EERD, model.eeprom.read_command(index as u8));
+            regs.write32(reg::EERD, eeprom.read_command(index as u8));
             let deadline = Deadline::after_ms(EEPROM_TIMEOUT_MS);
             *word = loop {
-                if let Some(word) = model.eeprom.read_result(regs.read32(reg::EERD)) {
+                if let Some(word) = eeprom.read_result(regs.read32(reg::EERD)) {
                     break word;
                 }
                 if deadline.expired() {
@@ -400,25 +435,15 @@ impl Adapter for E1000 {
             return true;
         }
         *INTERRUPTING.lock() = None;
-        self.regs.write32(reg::IMC, u32::MAX);
-        self.regs.write32(reg::RCTL, 0);
-        self.regs.write32(reg::TCTL, 0);
-        self.regs.write32(reg::CTRL, self.regs.read32(reg::CTRL) | ctrl::RST);
-        time::delay_us(2000);
-        let deadline = Deadline::after_ms(RESET_TIMEOUT_MS);
-        while self.regs.read32(reg::CTRL) & ctrl::RST != 0 {
-            if deadline.expired() {
-                // It may still write to its rings: they are never handed
-                // out again.
-                self.rx_ring.abandon();
-                self.rx_buffers.abandon();
-                self.tx_ring.abandon();
-                self.tx_buffers.abandon();
-                return false;
-            }
-            time::delay_us(100);
+        if !Self::reset(&self.regs, self.model.family) {
+            // It may still write to its rings: they are never handed out
+            // again.
+            self.rx_ring.abandon();
+            self.rx_buffers.abandon();
+            self.tx_ring.abandon();
+            self.tx_buffers.abandon();
+            return false;
         }
-        self.regs.write32(reg::IMC, u32::MAX);
         self.stopped = true;
         true
     }
