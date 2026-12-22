@@ -2,12 +2,12 @@
 //!
 //! The kernel acts on some values of the branch `system`. They are in
 //! groups, each in a file of its own: the screen, the taskbar, the desktop,
-//! the menus and the keyboard, and what things look like. This module is
-//! where they are named, read into the one structure the kernel works with
-//! ([`Settings`]), and turned back into values when a setting changes. The
-//! kernel uses it to build its view of the branch, and the Settings program
-//! to show that view and to change it: both read the same values in the
-//! same way.
+//! the menus and the keyboard, what things look like, and the language. This
+//! module is where they are named, read into the one structure the kernel
+//! works with ([`Settings`]), and turned back into values when a setting
+//! changes. The kernel uses it to build its view of the branch, and the
+//! Settings program to show that view and to change it: both read the same
+//! values in the same way.
 //!
 //! A value that is not what its key is for (a colour that does not exist, a
 //! text where yes or no belongs) stays in the registry as it is, and what
@@ -23,12 +23,13 @@ mod appearance;
 mod desktop;
 mod display;
 mod keyboard;
+mod language;
 mod taskbar;
 
 use alloc::vec::Vec;
 use core::fmt;
 
-pub use duffos_kcore::settings::{AUTOMATIC, Backdrop, Settings};
+pub use duffos_kcore::settings::{AUTOMATIC, Accent, Backdrop, Language, Scale, Settings, Theme};
 
 use crate::Value;
 
@@ -37,6 +38,7 @@ pub use appearance::*;
 pub use desktop::*;
 pub use display::*;
 pub use keyboard::*;
+pub use language::*;
 pub use taskbar::*;
 
 /// One value of the branch, and how it goes into the settings and comes out
@@ -55,12 +57,13 @@ struct Setting {
 
 /// Every setting. The log names the values that cannot be used in this
 /// order, and changes are written in it.
-const GROUPS: [&[Setting]; 5] = [
+const GROUPS: [&[Setting]; 6] = [
     display::SETTINGS,
     taskbar::SETTINGS,
     desktop::SETTINGS,
     keyboard::SETTINGS,
     appearance::SETTINGS,
+    language::SETTINGS,
 ];
 
 fn all() -> impl Iterator<Item = &'static Setting> {
@@ -288,6 +291,10 @@ mod tests {
             desktop_icons: false,
             backdrop: Backdrop::Lilac,
             shortcut_hints: false,
+            scale: Scale::from_percent(125),
+            theme: Theme::Dark,
+            accent: Accent::Graphite,
+            language: Language::parse("pt-br").unwrap(),
             ..before
         };
         let mut values = BTreeMap::new();

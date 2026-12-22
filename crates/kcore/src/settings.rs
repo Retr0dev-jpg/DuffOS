@@ -4,7 +4,13 @@
 //! the registry (`duffos-registry`): each of them is a value under the
 //! branch `system`. This module is what the desktop, the taskbar and the
 //! boot code work with once the values were read: one structure, and the
-//! names of the colours.
+//! names of the colours, of the themes and of the languages.
+//!
+//! How things are to look (how large, light or dark, with which accent, in
+//! which language) is told to every program as well. What crosses the border
+//! for that are plain numbers (`Appearance` in `duffos-abi`); the types here
+//! turn themselves into those numbers and back, so that the kernel and the
+//! programs mean the same by them.
 
 use crate::display::Size;
 
@@ -39,12 +45,191 @@ impl Backdrop {
     }
 }
 
+/// Whether the surfaces are light and the text is dark, or the other way
+/// round.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Theme {
+    #[default]
+    Light,
+    Dark,
+}
+
+impl Theme {
+    pub const ALL: [Theme; 2] = [Theme::Light, Theme::Dark];
+
+    /// What the theme is called in the registry.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Theme::Light => "light",
+            Theme::Dark => "dark",
+        }
+    }
+
+    /// The theme with this name, written with large or small letters.
+    pub fn parse(text: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|theme| theme.name().eq_ignore_ascii_case(text))
+    }
+}
+
+/// The one colour that stands out: what is selected, what has the keyboard.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Accent {
+    #[default]
+    Blue,
+    Teal,
+    Green,
+    Violet,
+    Rose,
+    Amber,
+    Graphite,
+}
+
+impl Accent {
+    /// Every accent. A program is told the place in this list, so an accent
+    /// that is added later goes to its end.
+    pub const ALL: [Accent; 7] = [
+        Accent::Blue,
+        Accent::Teal,
+        Accent::Green,
+        Accent::Violet,
+        Accent::Rose,
+        Accent::Amber,
+        Accent::Graphite,
+    ];
+
+    /// What the accent is called, in the registry and on the screen.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Accent::Blue => "Blue",
+            Accent::Teal => "Teal",
+            Accent::Green => "Green",
+            Accent::Violet => "Violet",
+            Accent::Rose => "Rose",
+            Accent::Amber => "Amber",
+            Accent::Graphite => "Graphite",
+        }
+    }
+
+    /// The accent with this name, written with large or small letters.
+    pub fn parse(text: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|accent| accent.name().eq_ignore_ascii_case(text))
+    }
+
+    /// The place of the accent in [`Self::ALL`].
+    pub const fn place(self) -> u32 {
+        self as u32
+    }
+
+    /// The accent at a place of [`Self::ALL`].
+    pub fn at(place: u32) -> Option<Self> {
+        Self::ALL.get(place as usize).copied()
+    }
+}
+
+/// How large everything on the screen is to be drawn. Kept in quarters,
+/// which is what every size there is comes out even in, and what the
+/// characters of the font exist for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Scale(u8);
+
+impl Scale {
+    /// The sizes there are: 100, 125, 150 and 200 percent.
+    pub const ALL: [Scale; 4] = [Scale(4), Scale(5), Scale(6), Scale(8)];
+
+    /// The size in quarters: 4 for 100 percent.
+    pub const fn quarters(self) -> u32 {
+        self.0 as u32
+    }
+
+    /// The size of so many quarters.
+    pub fn from_quarters(quarters: u32) -> Option<Self> {
+        Self::ALL.into_iter().find(|scale| scale.quarters() == quarters)
+    }
+
+    /// The size in percent.
+    pub const fn percent(self) -> u32 {
+        self.quarters() * 25
+    }
+
+    /// The size of so many percent.
+    pub fn from_percent(percent: i64) -> Option<Self> {
+        Self::ALL.into_iter().find(|scale| i64::from(scale.percent()) == percent)
+    }
+}
+
+/// 100 percent: a pixel of a program is one of the screen.
+impl Default for Scale {
+    fn default() -> Self {
+        Self::ALL[0]
+    }
+}
+
+/// The bytes a language takes in what programs are told, zeros included.
+pub const LANGUAGE_BYTES: usize = 16;
+
+/// The language people are spoken to in, by its tag: `en`, `it`, `pt-br`.
+/// The tag is a name of small letters, digits and `-`, because it names
+/// files as well.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Language([u8; LANGUAGE_BYTES]);
+
+impl Language {
+    /// The language the texts of the system are written in.
+    pub const ENGLISH: Language = {
+        let mut bytes = [0; LANGUAGE_BYTES];
+        (bytes[0], bytes[1]) = (b'e', b'n');
+        Language(bytes)
+    };
+
+    /// The language with this tag, written with large or small letters.
+    /// `None` if the text cannot be a tag; whether there are texts in the
+    /// language is not known here.
+    pub fn parse(tag: &str) -> Option<Self> {
+        let mut bytes = [0; LANGUAGE_BYTES];
+        // The last byte stays zero, so that the tag ends for those too who
+        // read it up to the first zero.
+        let place = bytes[..LANGUAGE_BYTES - 1].get_mut(..tag.len())?;
+        place.copy_from_slice(tag.as_bytes());
+        place.make_ascii_lowercase();
+        let of_letters = |part: &[u8]| !part.is_empty() && part.iter().all(u8::is_ascii_alphanumeric);
+        let is_tag = tag.len() >= 2 && place[0].is_ascii_alphabetic() && place.split(|&byte| byte == b'-').all(of_letters);
+        is_tag.then_some(Self(bytes))
+    }
+
+    /// The tag of the language.
+    pub fn tag(&self) -> &str {
+        let end = self.0.iter().position(|&byte| byte == 0).unwrap_or(LANGUAGE_BYTES);
+        // Letters, digits and dashes, or it would not have become one.
+        core::str::from_utf8(&self.0[..end]).unwrap_or("en")
+    }
+
+    /// The tag as bytes, filled up with zeros.
+    pub const fn to_bytes(self) -> [u8; LANGUAGE_BYTES] {
+        self.0
+    }
+
+    /// The language [`Self::to_bytes`] made these bytes of.
+    pub fn from_bytes(bytes: &[u8; LANGUAGE_BYTES]) -> Option<Self> {
+        let end = bytes.iter().position(|&byte| byte == 0)?;
+        Self::parse(core::str::from_utf8(&bytes[..end]).ok()?)
+    }
+}
+
+impl Default for Language {
+    fn default() -> Self {
+        Self::ENGLISH
+    }
+}
+
 /// Everything the user can set.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Settings {
     /// The size of the screen to ask the firmware for at the next start;
     /// `None` leaves the choice to the system.
     pub screen: Option<Size>,
+    /// How large everything is to be drawn; `None` leaves the choice to the
+    /// system.
+    pub scale: Option<Scale>,
     /// One button on the taskbar for all windows of a program.
     pub group_windows: bool,
     /// The date beside the clock on the taskbar.
@@ -58,17 +243,28 @@ pub struct Settings {
     /// program; a program that names such keys anywhere else follows it
     /// too.
     pub shortcut_hints: bool,
+    /// Light or dark.
+    pub theme: Theme,
+    /// The colour that stands out.
+    pub accent: Accent,
+    /// The language people are spoken to in. What has no texts in it speaks
+    /// English.
+    pub language: Language,
 }
 
 impl Settings {
     /// The settings of a system on which nothing was ever set.
     pub const DEFAULT: Settings = Settings {
         screen: None,
+        scale: None,
         group_windows: true,
         show_date: true,
         desktop_icons: true,
         backdrop: Backdrop::Mist,
         shortcut_hints: true,
+        theme: Theme::Light,
+        accent: Accent::Blue,
+        language: Language::ENGLISH,
     };
 }
 
@@ -79,7 +275,7 @@ impl Default for Settings {
 }
 
 /// What the registry says where the system is to choose the size of the
-/// screen.
+/// screen, or how large everything on it is drawn.
 pub const AUTOMATIC: &str = "automatic";
 
 #[cfg(test)]
@@ -94,6 +290,10 @@ mod tests {
         assert!(defaults.shortcut_hints);
         assert_eq!(defaults.backdrop, Backdrop::Mist);
         assert_eq!(Backdrop::default(), Backdrop::Mist);
+        assert_eq!((defaults.theme, defaults.accent), (Theme::default(), Accent::default()));
+        assert_eq!(defaults.scale.unwrap_or_default().percent(), 100);
+        assert_eq!(defaults.language, Language::default());
+        assert_eq!(defaults.language.tag(), "en");
     }
 
     #[test]
@@ -106,5 +306,77 @@ mod tests {
         for nothing in ["", "black", "Mist ", " Sage", "Mist\n"] {
             assert_eq!(Backdrop::parse(nothing), None, "{nothing:?}");
         }
+    }
+
+    #[test]
+    fn a_theme_and_an_accent_are_found_by_their_names() {
+        for theme in Theme::ALL {
+            assert_eq!(Theme::parse(theme.name()), Some(theme));
+            assert_eq!(Theme::parse(&theme.name().to_ascii_uppercase()), Some(theme));
+        }
+        for accent in Accent::ALL {
+            assert_eq!(Accent::parse(accent.name()), Some(accent));
+            assert_eq!(Accent::parse(&accent.name().to_ascii_lowercase()), Some(accent));
+        }
+        assert_eq!(Theme::parse("black"), None);
+        assert_eq!(Accent::parse("Red"), None);
+        assert_eq!(Accent::parse(""), None);
+    }
+
+    #[test]
+    fn a_program_that_is_told_a_number_finds_the_same_accent() {
+        // The numbers are part of the contract with programs that were
+        // built long ago: they never change.
+        let names = ["Blue", "Teal", "Green", "Violet", "Rose", "Amber", "Graphite"];
+        for (place, name) in (0..).zip(names) {
+            let accent = Accent::parse(name).unwrap();
+            assert_eq!(accent.place(), place);
+            assert_eq!(Accent::at(place), Some(accent));
+        }
+        assert_eq!(Accent::at(Accent::ALL.len() as u32), None);
+        assert_eq!(Accent::at(u32::MAX), None);
+    }
+
+    #[test]
+    fn a_scale_is_the_same_in_quarters_and_in_percent() {
+        let there_are = [(4, 100), (5, 125), (6, 150), (8, 200)];
+        for (scale, (quarters, percent)) in Scale::ALL.into_iter().zip(there_are) {
+            assert_eq!((scale.quarters(), scale.percent()), (quarters, percent));
+            assert_eq!(Scale::from_quarters(quarters), Some(scale));
+            assert_eq!(Scale::from_percent(percent.into()), Some(scale));
+        }
+        for nothing in [0, 7, 100, u32::MAX] {
+            assert_eq!(Scale::from_quarters(nothing), None);
+        }
+        for nothing in [0, 4, 175, -100, i64::MAX] {
+            assert_eq!(Scale::from_percent(nothing), None);
+        }
+    }
+
+    #[test]
+    fn a_language_is_a_tag_that_can_name_a_file() {
+        for (written, tag) in [("en", "en"), ("it", "it"), ("IT", "it"), ("pt-BR", "pt-br"), ("de-1996", "de-1996")] {
+            let language = Language::parse(written).unwrap();
+            assert_eq!(language.tag(), tag);
+            assert_eq!(Language::from_bytes(&language.to_bytes()), Some(language));
+        }
+        // As long as fits in front of a zero, and one letter more.
+        let longest = "a23456789012345";
+        assert_eq!(Language::parse(longest).unwrap().tag(), longest);
+        assert_eq!(Language::parse(longest).unwrap().to_bytes()[LANGUAGE_BYTES - 1], 0);
+        assert_eq!(Language::parse("a234567890123456"), None);
+        for nothing in ["", "e", "../it", "it/", "it ", "it-", "-it", "pt--br", "1a", "it\0", "português"] {
+            assert_eq!(Language::parse(nothing), None, "{nothing:?}");
+        }
+    }
+
+    #[test]
+    fn bytes_that_are_no_tag_are_no_language() {
+        let mut bytes = Language::ENGLISH.to_bytes();
+        assert_eq!(&bytes[..3], b"en\0");
+        assert_eq!(Language::from_bytes(&[0; LANGUAGE_BYTES]), None);
+        assert_eq!(Language::from_bytes(&[b'a'; LANGUAGE_BYTES]), None);
+        bytes[1] = 0xFF;
+        assert_eq!(Language::from_bytes(&bytes), None);
     }
 }

@@ -25,12 +25,17 @@ key up
 key ret
 wait-serial "desktop| menu chose Registry Editor" 10
 wait-serial "Started registry editor (window 3)" 10
-# The first folder that has values: the desktop's two, both defaults.
-wait-serial "regedit| system/desktop: 2 values; chosen system/desktop/colour = Mist (Text, default); keyboard on Folders" 20
+# The first folder that has values: the branch of the system itself, with
+# its language. The others are the folders in it, all with their defaults.
+wait-serial "regedit| system: 1 value; chosen system/language = en (Text, default); keyboard on Folders" 20
+key down
+wait-serial "regedit| system/appearance: 2 values; chosen system/appearance/accent = Blue (Text, default); keyboard on Folders" 10
+key down
+wait-serial "regedit| system/desktop: 2 values; chosen system/desktop/colour = Mist (Text, default); keyboard on Folders" 10
 
 # Down to the taskbar, over to its values, and the date switched off.
 key down
-wait-serial "regedit| system/display: 1 value; chosen system/display/screen size = automatic (Text, default); keyboard on Folders" 10
+wait-serial "regedit| system/display: 2 values; chosen system/display/scale = automatic (Text, default); keyboard on Folders" 10
 key down
 key down
 wait-serial "regedit| system/network: 5 values; chosen system/network/address = automatic (Text, default); keyboard on Folders" 10
