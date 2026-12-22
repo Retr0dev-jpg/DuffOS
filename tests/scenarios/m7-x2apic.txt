@@ -6,8 +6,11 @@
 # before it sets the APIC up. Everything that depends on the local APIC has
 # to work as before: the timer and its calibration, task switching, and the
 # interrupts of the keyboard and the mouse.
+#
+# Under emulation QEMU has that mode since 9.0. An older one cannot run this.
 option features test-mirror,force-x2apic,start-windows
 option no-reboot
+option needs x2apic
 wait-serial "[  OK  ] Enabled local APIC (ID 0, version 0x14, x2APIC mode)" 120
 wait-serial "[  OK  ] Calibrated local APIC timer against PIT" 20
 wait-serial "[  OK  ] Verified timer interrupts (3 ticks arrived, 10 ms each)" 20
