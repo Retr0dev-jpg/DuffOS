@@ -1,0 +1,47 @@
+# A machine with four disks: the one it starts from, one that carries the
+# same system, as a computer has it when DuffOS is on two of its disks, one
+# that an older system has divided (an MBR), and an empty one on USB.
+#
+# The disks are numbered SATA first, in the order of their ports, then USB.
+# The first with a partition named "DuffOS" is the root, and nothing is
+# written to the others: this computer looks at both systems afterwards.
+option features test-mirror,start-windows
+option target-disk 160 system
+option target-disk 48 mbr
+option target-disk 64 empty usb
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+expect-serial "Detected SATA disk on AHCI port 0 as disk 0 (QEMU HARDDISK, 128.0 MiB, 262144 sectors)"
+expect-serial "Detected SATA disk on AHCI port 2 as disk 1 (QEMU HARDDISK, 160.0 MiB, 327680 sectors)"
+expect-serial "Detected SATA disk on AHCI port 3 as disk 2 (QEMU HARDDISK, 48.0 MiB, 98304 sectors)"
+expect-serial "Detected USB disk on port 1 as disk 3 (QEMU QEMU HARDDISK, 64.0 MiB, 131072 sectors)"
+expect-serial "[  OK  ] Started storage driver (AHCI, 3 disks; USB, 1 disk)"
+expect-serial "[  OK  ] Read partition table of disk 1 (GPT, 2 partitions)"
+expect-serial "[ INFO ] Disk 1 partition 2 is not used: disk 0 already provides the root file system"
+expect-serial "[ INFO ] Disk 2 has no GUID partition table and is not used"
+expect-serial "[ INFO ] Disk 3 has no GUID partition table and is not used"
+expect-serial "[  OK  ] Mounted FAT32 volume \"DUFFOS\" as / (disk 0, partition 2; 84.6 MiB total, {n} MiB free, 512-byte clusters)"
+
+line "echo on the first disk > tmp/where.txt"
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-exit 60
+expect-serial "[  OK  ] Unmounted / (volume marked clean)"
+expect-serial "[  OK  ] Stopped storage driver (4 disks)"
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"
+
+# The disk image, whose volume is what is looked at when nothing is said.
+host-file "/tmp/where.txt" "on the first disk"
+host-on image "EFI System"
+host-ls "/EFI/BOOT"
+host-missing "/tmp"
+# The other system is as it was.
+host-on target
+host-file "/samples/hello.txt" "Hello from DuffOS!"
+host-missing "/tmp/where.txt"
+host-on target "EFI System"
+host-ls "/EFI/BOOT"
+host-on image
+host-file "/tmp/where.txt" "on the first disk"
