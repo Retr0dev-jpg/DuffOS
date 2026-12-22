@@ -24,6 +24,11 @@
 //! in [`dispatch`] with [`not_built`]. Whoever builds the first call of it
 //! makes the file, with everything the call does or with one line that leads
 //! to where it is done, and changes that one line of [`dispatch`].
+//!
+//! A call answered in the file of another group would never be reached, and
+//! the compiler does not see that. The test of the contract
+//! (`crates/abi/tests/frozen.rs`) does: it reads the lines of [`dispatch`] and
+//! looks for each call, written as `call::NAME =>`, in the file of its group.
 
 mod basic;
 mod files;

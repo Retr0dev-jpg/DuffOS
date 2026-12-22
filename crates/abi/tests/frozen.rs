@@ -12,11 +12,11 @@
 //! has broken the promise and is what has to be put right. The files are
 //! never edited.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use duffos_abi::contract::{CALLS, FAILURES, LIMITS, NO_CALLS, NUMBERS, RECORDS};
+use duffos_abi::contract::{CALLS, Call, FAILURES, LIMITS, NO_CALLS, NUMBERS, RECORDS};
 use duffos_abi::{ABI_OLDEST, ABI_VERSION, Error, note};
 
 /// What stands at the top of a file for people who open it.
@@ -446,16 +446,112 @@ fn every_error_is_in_the_table_and_read_from_its_code() {
     }
 }
 
+/// The file each group of sixteen numbers is answered in, as `dispatch` in
+/// `kernel/src/user/syscall/mod.rs` says it, line by line:
+/// `1 => files::call(...)` is `files`, and `9 => not_built()` is none yet.
+fn groups_of(dispatch: &str) -> BTreeMap<u64, Option<&str>> {
+    let lines = dispatch.lines().filter_map(|line| line.trim().split_once(" => "));
+    lines
+        .filter_map(|(group, answer)| Some((group.parse().ok()?, answer.split_once("::call(").map(|(file, _)| file))))
+        .collect()
+}
+
+/// The calls that do not reach the place where the kernel answers them. A
+/// call is answered where a source file has `call::NAME =>`, and that has to
+/// be the file of its group, or one in a folder of that name: `dispatch`
+/// looks at the number and goes nowhere else. For a call that is planned it
+/// is no fault that there is no answer, but one that nobody can get is.
+/// `files` are the source files, by their paths from `kernel/src/user/syscall`
+/// on.
+fn out_of_reach(calls: &[Call], groups: &BTreeMap<u64, Option<&str>>, files: &[(PathBuf, String)]) -> Vec<String> {
+    let mut found = Vec::new();
+    for call in calls {
+        let Some(file) = groups.get(&(call.number / 16)) else {
+            found.push(format!("{} ({}): dispatch does not know its group", call.name, call.number));
+            continue;
+        };
+        let arm = format!("call::{} =>", call.name);
+        let places: Vec<&Path> =
+            files.iter().filter(|(_, source)| source.contains(&arm)).map(|(path, _)| path.as_path()).collect();
+        let reached = |path: &&Path| file.is_some_and(|file| path.with_extension("").starts_with(file));
+        if places.iter().any(reached) {
+            continue;
+        }
+        if let Some(place) = places.first() {
+            let place = place.display();
+            found.push(format!("{} ({}): dispatch does not go to {place}, where \"{arm}\" is", call.name, call.number));
+        } else if call.since <= ABI_VERSION {
+            found.push(format!("{} ({}): nothing has \"{arm}\"", call.name, call.number));
+        }
+    }
+    found
+}
+
 #[test]
 fn the_kernel_answers_every_call_that_was_released() {
-    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../kernel/src/user");
-    let sources = sources(&folder);
-    for call in CALLS.iter().filter(|call| call.since <= ABI_VERSION) {
-        let arm = format!("call::{} =>", call.name);
-        assert!(
-            sources.iter().any(|(_, source)| source.contains(&arm)),
-            "nothing in {} has \"{arm}\": programs that make this call would break",
-            folder.display()
-        );
+    let user = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../kernel/src/user");
+    let folder = user.join("syscall");
+    let mut files = sources(&user);
+    for (path, _) in &mut files {
+        // What is beside the folder keeps its whole path, which is that of no
+        // group.
+        if let Ok(inside) = path.strip_prefix(&folder) {
+            *path = inside.to_path_buf();
+        }
     }
+    let dispatch = fs::read_to_string(folder.join("mod.rs")).unwrap();
+    let found = out_of_reach(CALLS, &groups_of(&dispatch), &files);
+    assert!(found.is_empty(), "these calls get no answer from the kernel:\n{}", found.join("\n"));
+}
+
+#[test]
+fn an_answer_that_no_call_reaches_is_noticed() {
+    let dispatch = "\
+    match number >> 4 {
+        // 0: the end, the output.
+        0 => basic::call(process, number, a),
+        // 16: files.
+        1 => files::call(process, number, a),
+        // 32: threads.
+        2 => not_built(),
+        _ => Err(Error::BadCall).into(),
+    }
+";
+    let groups = groups_of(dispatch);
+    assert_eq!(groups, BTreeMap::from([(0, Some("basic")), (1, Some("files")), (2, None)]));
+
+    let call = |number, name, since| Call { number, name, since };
+    let released = [call(0, "EXIT", ABI_VERSION), call(16, "FS_READ", ABI_VERSION), call(17, "FS_LIST", ABI_VERSION)];
+    let planned = [call(32, "THREAD_START", ABI_VERSION + 1)];
+    let files = |sources: &[(&str, &str)]| -> Vec<(PathBuf, String)> {
+        sources.iter().map(|(path, source)| (PathBuf::from(path), source.to_string())).collect()
+    };
+    let basic = ("basic.rs", "call::EXIT => return Outcome::Exit(a[0] as i32),");
+    let right = files(&[basic, ("files.rs", "call::FS_READ => read(),"), ("files/list.rs", "call::FS_LIST => list(),")]);
+    assert_eq!(out_of_reach(&released, &groups, &right), Vec::<String>::new());
+    assert_eq!(out_of_reach(&planned, &groups, &right), Vec::<String>::new());
+
+    // In the file of another group, in none of them, and nowhere.
+    let wrong = files(&[
+        (basic.0, "call::EXIT => return Outcome::Exit(a[0] as i32),\ncall::FS_READ => read(),"),
+        ("/kernel/src/user/files.rs", "call::FS_LIST => list(),"),
+    ]);
+    assert_eq!(
+        out_of_reach(&released, &groups, &wrong),
+        [
+            "FS_READ (16): dispatch does not go to basic.rs, where \"call::FS_READ =>\" is",
+            "FS_LIST (17): dispatch does not go to /kernel/src/user/files.rs, where \"call::FS_LIST =>\" is",
+        ]
+    );
+    assert_eq!(out_of_reach(&released, &groups, &files(&[basic])).len(), 2);
+
+    // One that was built, with a file, and `dispatch` was not told.
+    let forgotten = files(&[("threads.rs", "call::THREAD_START => start(),")]);
+    assert_eq!(
+        out_of_reach(&planned, &groups, &forgotten),
+        ["THREAD_START (32): dispatch does not go to threads.rs, where \"call::THREAD_START =>\" is"]
+    );
+    // A number in a group that is not there.
+    let beyond = [call(48, "REGISTRY_READ", ABI_VERSION + 1)];
+    assert_eq!(out_of_reach(&beyond, &groups, &right), ["REGISTRY_READ (48): dispatch does not know its group"]);
 }
