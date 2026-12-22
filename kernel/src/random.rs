@@ -58,10 +58,14 @@ const WORTH_NOTHING: u32 = 0;
 
 /// How many time stamps are taken in a row, with nothing locked.
 const ROW: usize = 64;
-/// How many rows are taken at the start in any case, and at most if they turn
-/// out to be worth little.
+/// How many rows are taken at the start in any case.
 const ROWS_AT_START: usize = 16;
-const MOST_ROWS_AT_START: usize = 64;
+/// How many are taken at most, one after the other, until there is enough. A
+/// board that answers nearly evenly is worth a bit in twenty stamps, not in
+/// four, so this has room for a good deal less than that. A longer look takes
+/// nothing away from the count: a machine that repeats itself gets nothing
+/// for it however long it is looked at. A stamp takes about a microsecond.
+const MOST_ROWS: usize = 256;
 /// How many are taken in each step of a wait.
 const ROWS_IN_A_STEP: usize = 4;
 /// A step of a wait, in milliseconds.
@@ -192,6 +196,17 @@ fn time_the_board(rows: usize) {
     }
 }
 
+/// Goes on taking them until there is enough, or until it has gone on for long
+/// enough.
+fn time_the_board_until_ready() {
+    for _ in 0..MOST_ROWS {
+        if is_ready() {
+            break;
+        }
+        time_the_board(1);
+    }
+}
+
 /// Whether nobody can guess the numbers any more.
 fn is_ready() -> bool {
     let mut collected = COLLECTED.lock();
@@ -234,12 +249,7 @@ pub fn start() {
         add_from_machine(&[year_low, year_high, now.month, now.day, now.hour, now.minute, now.second]);
     }
     time_the_board(ROWS_AT_START);
-    for _ in ROWS_AT_START..MOST_ROWS_AT_START {
-        if is_ready() {
-            break;
-        }
-        time_the_board(1);
-    }
+    time_the_board_until_ready();
 
     let (processor, firmware) = {
         let collected = COLLECTED.lock();
@@ -351,7 +361,11 @@ pub fn load_seed() {
 /// Leaves a seed for the next start, where one is kept. For the shutdown,
 /// while the volume is still there.
 pub fn stop() {
-    if KEEPS_SEED.load(Ordering::Relaxed) && is_ready() {
+    let keeps_seed = KEEPS_SEED.load(Ordering::Relaxed);
+    if keeps_seed {
+        time_the_board_until_ready();
+    }
+    if keeps_seed && is_ready() {
         let mut seed = [0; SEED_BYTES];
         fill(&mut seed);
         match write_seed(&seed) {
