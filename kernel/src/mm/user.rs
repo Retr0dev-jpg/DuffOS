@@ -278,8 +278,8 @@ impl AddressSpace {
         unsafe { entry.write(0) };
         // The frame goes back only when the CPU has forgotten the page. If
         // another address space is loaded there is nothing to forget: that
-        // happened when this one was left. It is done all the same, because
-        // a task switch could make the answer to that question wrong.
+        // happened when this one was left. The instruction does no harm
+        // then, so nobody has to ask which one it is.
         cpu::invalidate_page(address);
         phys::free_frames(value & ENTRY_ADDRESS, 1);
         self.pages -= 1;

@@ -816,6 +816,10 @@ fn leads_to_new_frames(pages: usize) -> Result<bool, MapError> {
 /// now. Takes no lock, so the panic handler can use it to check whether an
 /// address is safe to read.
 pub fn translate(address: u64) -> Option<u64> {
+    // They may be the tables of a program that the calling task has nothing
+    // to do with. If another task ran before the last of them has been read,
+    // the program could be over by then and its tables freed.
+    let _irq = IrqGuard::new();
     let levels: u8 = if cpu::read_cr4() & CR4_LA57 != 0 { 5 } else { 4 };
     if !is_canonical(address, levels) {
         return None;
@@ -824,7 +828,8 @@ pub fn translate(address: u64) -> Option<u64> {
     let mut level = levels;
     loop {
         // SAFETY: page table frames are RAM and all RAM is identity mapped,
-        // both under the firmware's tables and under the kernel's.
+        // both under the firmware's tables and under the kernel's. The ones
+        // that CR3 leads to are not freed while interrupts are masked.
         let entry = unsafe { (table as *const u64).add(table_index(address, level)).read() };
         if entry & ENTRY_PRESENT == 0 {
             return None;
