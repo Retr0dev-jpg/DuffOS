@@ -23,6 +23,7 @@ use core::cell::{Cell, RefCell};
 use duffos_abi::{self as abi, Error, FOREVER, WindowInfo, call};
 use duffos_gfx::canvas::{Canvas, Rect};
 use duffos_gfx::color::{self, PixelLayout};
+use duffos_gfx::controls::{self, Clipboard};
 use duffos_gfx::font;
 use duffos_gfx::menu::{self, MenuItem};
 use duffos_gfx::painter::Painter;
@@ -30,7 +31,7 @@ use duffos_gfx::window::RECORD_BYTES;
 pub use duffos_gfx::window::{Cursor, MouseButton, WindowEvent};
 
 use crate::drag::Effect;
-use crate::{appearance, fs, sys};
+use crate::{appearance, clipboard, fs, sys};
 
 /// A picture of a part of the client area that is larger than this many
 /// pixels is given back when it has been shown; a smaller one is kept for
@@ -120,6 +121,11 @@ impl Window {
         let info = info().ok()?;
         color::set_layout(PixelLayout::unpack(info.layout));
         font::on_missing(read_font);
+        controls::use_clipboard(Clipboard {
+            text: clipboard::text,
+            set_text: clipboard::set_text,
+            has_text: clipboard::has_text,
+        });
         appearance::refresh();
         let (width, height) = (info.width as usize, info.height as usize);
         Some(Rc::new(Self {

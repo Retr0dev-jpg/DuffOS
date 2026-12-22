@@ -130,6 +130,25 @@ pub enum Icon {
     NetworkNone,
     /// The Registry Editor: rows of names and values.
     Registry,
+    /// Somebody who uses the computer, and everybody who does.
+    User,
+    Users,
+    /// What is locked.
+    Lock,
+    /// A question about what somebody, or a program, may do.
+    Shield,
+    /// A password.
+    Key,
+    /// The pictures a user can have: a head in one of eight colours. See
+    /// [`PEOPLE`].
+    PersonBlue,
+    PersonTeal,
+    PersonGreen,
+    PersonViolet,
+    PersonRose,
+    PersonAmber,
+    PersonGraphite,
+    PersonRed,
     /// A picture that a program described ([`Drawing`]), by its place
     /// among the drawings that were read here. It means something only
     /// where it was read: in the kernel, or in one program.
@@ -186,8 +205,21 @@ impl Icon {
     }
 }
 
+/// The pictures a user can choose from, in the order they are offered. Which
+/// one a user has is kept as its place here, so new ones go to the end.
+pub const PEOPLE: [Icon; 8] = [
+    Icon::PersonBlue,
+    Icon::PersonTeal,
+    Icon::PersonGreen,
+    Icon::PersonViolet,
+    Icon::PersonRose,
+    Icon::PersonAmber,
+    Icon::PersonGraphite,
+    Icon::PersonRed,
+];
+
 /// Every icon that has a name, in the order of their numbers.
-const ALL: [Icon; 49] = [
+const ALL: [Icon; 62] = [
     Icon::Folder,
     Icon::File,
     Icon::TextFile,
@@ -237,6 +269,19 @@ const ALL: [Icon; 49] = [
     Icon::NetworkWaiting,
     Icon::NetworkNone,
     Icon::Registry,
+    Icon::User,
+    Icon::Users,
+    Icon::Lock,
+    Icon::Shield,
+    Icon::Key,
+    Icon::PersonBlue,
+    Icon::PersonTeal,
+    Icon::PersonGreen,
+    Icon::PersonViolet,
+    Icon::PersonRose,
+    Icon::PersonAmber,
+    Icon::PersonGraphite,
+    Icon::PersonRed,
 ];
 
 /// The names of the icons, in the same order.
@@ -290,6 +335,19 @@ const NAMES: [&str; ALL.len()] = [
     "network-waiting",
     "network-none",
     "registry",
+    "user",
+    "users",
+    "lock",
+    "shield",
+    "key",
+    "person-blue",
+    "person-teal",
+    "person-green",
+    "person-violet",
+    "person-rose",
+    "person-amber",
+    "person-graphite",
+    "person-red",
 ];
 
 /// Side of a small icon in pixels: rows of lists and menus, buttons.
@@ -323,6 +381,15 @@ const GLASS: Color = Color::hex(0xBFDCF5);
 const STEEL: Color = Color::hex(0x5B7083);
 const GREEN: Color = Color::hex(0x2E8B6A);
 const RED: Color = Color::hex(0xD6494A);
+// What stands behind the heads of the users: dark enough for white on it.
+const PERSON_BLUE: Color = Color::hex(0x2C6CB0);
+const PERSON_TEAL: Color = Color::hex(0x1C7477);
+const PERSON_GREEN: Color = Color::hex(0x2B7A4B);
+const PERSON_VIOLET: Color = Color::hex(0x6A50B0);
+const PERSON_ROSE: Color = Color::hex(0xAD3B62);
+const PERSON_AMBER: Color = Color::hex(0x9A5B10);
+const PERSON_GRAPHITE: Color = Color::hex(0x4C5D69);
+const PERSON_RED: Color = Color::hex(0xB23A33);
 
 /// Steps of the design grid per pixel of a 16-pixel icon.
 const GRID: i64 = 4;
@@ -445,6 +512,24 @@ impl At {
     fn network_right(self) -> bool {
         self.line(51, 32, 51, 42, 5) || self.block(39, 42, 22, 17, 4)
     }
+
+    /// Somebody in lines, with the middle at `cx`: a head, and shoulders
+    /// that are cut off straight.
+    fn person_outline(self, cx: i64, head: i64, shoulders: i64) -> bool {
+        self.ring(cx, 21, head, LINE)
+            || (self.ring(cx, 56, shoulders, LINE) && self.y <= 56 * FINE)
+            || self.line(cx - shoulders, 56, cx + shoulders, 56, LINE)
+    }
+
+    /// A shield, made smaller by `inset` on every side: straight above, and
+    /// below it two arcs that meet in a point.
+    fn shield(self, inset: i64) -> bool {
+        if self.y <= 26 * FINE {
+            self.block(10 + inset, 5 + inset, 44 - 2 * inset, 30, 4)
+        } else {
+            self.disc(14, 26, 40 - inset) && self.disc(50, 26, 40 - inset)
+        }
+    }
 }
 
 impl Icon {
@@ -475,6 +560,15 @@ impl Icon {
             Icon::Desktop => &[Fixed(SLATE), Fixed(GLASS), Fixed(PAPER)],
             Icon::NetworkNoCable => &[Tint, Fixed(RED)],
             Icon::NetworkWaiting => &[Tint, Fixed(WARNING)],
+            Icon::Shield => &[Fixed(BLUE), Fixed(GLASS)],
+            Icon::PersonBlue => &[Fixed(PERSON_BLUE), Fixed(PAPER)],
+            Icon::PersonTeal => &[Fixed(PERSON_TEAL), Fixed(PAPER)],
+            Icon::PersonGreen => &[Fixed(PERSON_GREEN), Fixed(PAPER)],
+            Icon::PersonViolet => &[Fixed(PERSON_VIOLET), Fixed(PAPER)],
+            Icon::PersonRose => &[Fixed(PERSON_ROSE), Fixed(PAPER)],
+            Icon::PersonAmber => &[Fixed(PERSON_AMBER), Fixed(PAPER)],
+            Icon::PersonGraphite => &[Fixed(PERSON_GRAPHITE), Fixed(PAPER)],
+            Icon::PersonRed => &[Fixed(PERSON_RED), Fixed(PAPER)],
             // A drawing has layers of its own.
             Icon::Drawn(_) => &[],
             _ => &[Tint],
@@ -635,6 +729,53 @@ impl Icon {
             }
 
             (Icon::Drawn(_), _) => false,
+
+            // A head, and shoulders below it.
+            (Icon::User, _) => at.person_outline(32, 11, 20),
+            // The same smaller, and what shows of somebody behind it.
+            (Icon::Users, _) => {
+                at.person_outline(23, 9, 17)
+                    || (at.person_outline(43, 9, 17) && !at.disc(23, 21, 15) && at.x >= 47 * FINE)
+                    || (at.ring(43, 21, 9, LINE) && !at.disc(23, 21, 15))
+            }
+            // The body with the hole for the key, and the bow above it.
+            (Icon::Lock, _) => {
+                (at.block(12, 28, 40, 30, 5)
+                    && !at.disc(32, 41, 4)
+                    && !at.line(32, 41, 32, 49, 4))
+                    || (at.ring(32, 21, 12, LINE) && at.y <= 21 * FINE)
+                    || at.line(20, 21, 20, 30, LINE)
+                    || at.line(44, 21, 44, 30, LINE)
+            }
+            // The shield, and its right half in a lighter colour.
+            (Icon::Shield, 0) => at.shield(0),
+            (Icon::Shield, _) => at.shield(5) && at.x >= 32 * FINE,
+            // The bow of a key, its stem, and two teeth.
+            (Icon::Key, _) => {
+                at.ring(18, 32, 11, 7)
+                    || at.line(29, 32, 58, 32, LINE)
+                    || at.line(46, 32, 46, 43, LINE)
+                    || at.line(57, 32, 57, 41, LINE)
+            }
+            // A head and shoulders in white, in a disc that cuts them off
+            // and keeps a rim around them.
+            (
+                Icon::PersonBlue
+                | Icon::PersonTeal
+                | Icon::PersonGreen
+                | Icon::PersonViolet
+                | Icon::PersonRose
+                | Icon::PersonAmber
+                | Icon::PersonGraphite
+                | Icon::PersonRed,
+                layer,
+            ) => {
+                if layer == 0 {
+                    at.disc(32, 32, 30)
+                } else {
+                    at.disc(32, 25, 10) || (at.disc(32, 59, 20) && at.disc(32, 32, 26))
+                }
+            }
 
             (Icon::Taskbar, _) => at.outline(6, 10, 52, 44, 6, 5) || at.block(6, 40, 52, 14, 0),
             (Icon::Check, _) => at.line(14, 33, 26, 45, LINE) || at.line(26, 45, 50, 19, LINE),

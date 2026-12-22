@@ -1,0 +1,447 @@
+//! The panel that tells or asks the user something.
+
+use alloc::string::String;
+use alloc::vec::Vec;
+
+use duffos_gfx::controls::button_rects;
+
+use super::{
+    CELL, Edited, Handled, Look, MENU_ANSWER, PANEL_INSET, PANEL_MARGIN, Panel, TICK_BOX, TICK_LINE, TextField, Touch, button,
+    run_panel, tick_box, wrap,
+};
+use crate::gui::canvas::{Canvas, Rect};
+use crate::gui::font::{self, CELL_H, Weight};
+use crate::gui::icons::{self, Icon};
+use crate::gui::keyboard::{Key, KeyEvent};
+use crate::gui::menu::MenuItem;
+use crate::gui::painter::Painter;
+use crate::gui::theme;
+use crate::gui::window::{Cursor, MouseButton, Window, WindowEvent};
+use crate::test_line;
+
+/// Width of a dialog, where the window is wide enough for it.
+pub(super) const DIALOG_WIDTH: i32 = 420;
+/// Height of a line of the text of a dialog.
+pub(super) const DIALOG_LINE: i32 = 20;
+
+/// A panel that tells or asks the user something, with one to three
+/// buttons to answer with, a text field if the answer is a text, and a
+/// box to tick if there is something to say yes or no to besides.
+pub struct Dialog {
+    title: String,
+    text: String,
+    icon: Icon,
+    buttons: Vec<&'static str>,
+    field: Option<TextField>,
+    /// What the box says; no box without words.
+    tick: Option<String>,
+    ticked: bool,
+    /// The pointer is over the box.
+    tick_hovered: bool,
+    /// What the dialog lists instead of a text: names and what they stand
+    /// for.
+    facts: Vec<(String, String)>,
+    stays: bool,
+    rect: Rect,
+    lines: Vec<String>,
+    /// Where the keyboard is: the number of a button, or the number behind
+    /// the last button for the text field, and the one behind that for the
+    /// box.
+    focus: usize,
+    hovered: Option<usize>,
+    pressed: Option<usize>,
+    chosen: usize,
+}
+
+impl Dialog {
+    fn new(title: &str, text: &str, buttons: &[&'static str]) -> Self {
+        Self {
+            title: String::from(title),
+            text: String::from(text),
+            icon: Icon::Info,
+            buttons: buttons.to_vec(),
+            field: None,
+            tick: None,
+            ticked: false,
+            tick_hovered: false,
+            facts: Vec::new(),
+            stays: false,
+            rect: Rect::new(0, 0, 0, 0),
+            lines: Vec::new(),
+            focus: 0,
+            hovered: None,
+            pressed: None,
+            chosen: buttons.len().saturating_sub(1),
+        }
+    }
+
+    /// Something the user has to know, with an "OK" button.
+    pub fn message(title: &str, text: &str) -> Self {
+        Self::new(title, text, &["OK"])
+    }
+
+    /// A question. The first button is the one that Enter chooses, the last
+    /// one is the one that changes nothing; it is also what Escape chooses.
+    pub fn confirm(title: &str, text: &str, buttons: &[&'static str]) -> Self {
+        Self::new(title, text, buttons)
+    }
+
+    /// A question that is answered with a line of text. `action` is the
+    /// word on the button that takes the text; the other one is "Cancel".
+    pub fn prompt(title: &str, text: &str, value: &str, action: &'static str) -> Self {
+        let mut dialog = Self::new(title, text, &[action, "Cancel"]);
+        let mut field = TextField::new("");
+        field.set_text(value);
+        field.select_all();
+        field.set_focused(true);
+        dialog.field = Some(field);
+        dialog.focus = dialog.buttons.len();
+        dialog
+    }
+
+    /// A list of facts about something, each with its name in front, and
+    /// an "OK" button.
+    pub fn facts(title: &str, facts: &[(&str, String)]) -> Self {
+        let text: Vec<String> = facts.iter().map(|(name, fact)| alloc::format!("{name}: {fact}")).collect();
+        let mut dialog = Self::new(title, &text.join("
+"), &["OK"]);
+        dialog.facts = facts.iter().map(|(name, fact)| (String::from(*name), fact.clone())).collect();
+        dialog
+    }
+
+    /// Shows the sign for something that went wrong or cannot be undone.
+    pub fn warning(mut self) -> Self {
+        self.icon = Icon::Warning;
+        self
+    }
+
+    /// For the dialog that asks what to do with unsaved work before the
+    /// window closes: it stays when the window is asked to close again.
+    pub fn for_closing(mut self) -> Self {
+        self.stays = true;
+        self
+    }
+
+    /// In a prompt: selects the first `count` characters of the text
+    /// instead of all of it.
+    pub fn select_first(mut self, count: usize) -> Self {
+        if let Some(field) = &mut self.field {
+            field.select_first(count);
+        }
+        self
+    }
+
+    /// Adds a box to tick below the text, with these words next to it,
+    /// ticked or not to begin with. [`Self::ticked`] says how the user
+    /// left it.
+    pub fn tick(mut self, words: &str, ticked: bool) -> Self {
+        self.tick = Some(String::from(words));
+        self.ticked = ticked;
+        self
+    }
+
+    /// Whether the box is ticked.
+    pub fn ticked(&self) -> bool {
+        self.tick.is_some() && self.ticked
+    }
+
+    /// Shows the dialog in the window until the user has answered. Returns
+    /// the number of the button that was chosen, counted from 0.
+    pub fn run(&mut self, window: &Window, behind: &mut dyn FnMut(&mut Canvas<'_>)) -> usize {
+        let mark = |ticked: bool| if ticked { 'x' } else { ' ' };
+        test_line!(
+            "dialog",
+            "{}: {} [{}]{}",
+            self.title,
+            self.text.replace('\n', " "),
+            self.buttons.join(" | "),
+            self.tick.as_deref().map(|words| alloc::format!(" ({}) {words}", mark(self.ticked))).unwrap_or_default()
+        );
+        let stays = self.stays;
+        run_panel(window, behind, self, stays);
+        match &self.tick {
+            Some(_) => test_line!("dialog", "answer: {}, box ({})", self.buttons[self.chosen], mark(self.ticked)),
+            None => test_line!("dialog", "answer: {}", self.buttons[self.chosen]),
+        }
+        self.chosen
+    }
+
+    /// What the text field of a prompt holds.
+    pub fn value(&self) -> String {
+        self.field.as_ref().map(TextField::text).unwrap_or_default()
+    }
+
+    fn labels(&self) -> Vec<&str> {
+        self.buttons.to_vec()
+    }
+
+    fn button_rect(&self, index: usize) -> Rect {
+        let y = self.rect.bottom() - PANEL_INSET + 2 - theme::CONTROL_HEIGHT;
+        button_rects(&self.labels(), self.rect.right() - PANEL_INSET, y)[index]
+    }
+
+    fn button_at(&self, x: i32, y: i32) -> Option<usize> {
+        (0..self.buttons.len()).find(|&index| self.button_rect(index).contains(x, y))
+    }
+
+    fn text_left(&self) -> i32 {
+        self.rect.x + PANEL_INSET + icons::LARGE as i32 + 12
+    }
+
+    fn text_top(&self) -> i32 {
+        self.rect.y + PANEL_INSET + CELL_H as i32 + 10
+    }
+
+    fn set_focus(&mut self, focus: usize) {
+        self.focus = focus;
+        if let Some(field) = &mut self.field {
+            field.set_focused(focus == self.buttons.len());
+        }
+    }
+
+    /// Moves the keyboard to the next thing, or to the one before.
+    fn step_focus(&mut self, forward: bool) {
+        let count = self.buttons.len() + usize::from(self.field.is_some()) + usize::from(self.tick.is_some());
+        let focus = if forward { (self.focus + 1) % count } else { (self.focus + count - 1) % count };
+        self.set_focus(focus);
+    }
+
+    fn on_field(&self) -> bool {
+        self.field.is_some() && self.focus == self.buttons.len()
+    }
+
+    /// The number the box has for the keyboard: the last one.
+    fn tick_stop(&self) -> usize {
+        self.buttons.len() + usize::from(self.field.is_some())
+    }
+
+    fn on_tick(&self) -> bool {
+        self.tick.is_some() && self.focus == self.tick_stop()
+    }
+
+    /// Where the box and its words are: below the text, and below the text
+    /// field if there is one.
+    fn tick_rect(&self) -> Rect {
+        let words = self.tick.as_deref().map_or(0, font::text_width);
+        let width = (TICK_BOX + 8 + words).min(self.rect.w - 2 * PANEL_INSET);
+        let mut top = self.text_top() + self.lines.len() as i32 * DIALOG_LINE + 8;
+        if self.field.is_some() {
+            top += theme::CONTROL_HEIGHT + 8;
+        }
+        Rect::new(self.rect.x + PANEL_INSET, top, width, TICK_LINE)
+    }
+
+    fn over_tick(&self, x: i32, y: i32) -> bool {
+        self.tick.is_some() && self.tick_rect().contains(x, y)
+    }
+
+    fn flip_tick(&mut self) {
+        self.ticked = !self.ticked;
+        test_line!("dialog", "box ({})", if self.ticked { 'x' } else { ' ' });
+    }
+
+    fn key(&mut self, key: KeyEvent) -> Handled {
+        match key.key {
+            Key::Escape => {
+                self.cancel();
+                return Handled::Done;
+            }
+            Key::Enter => {
+                // On the text field and on the box, Enter is the first
+                // button.
+                self.chosen = if self.on_field() || self.on_tick() { 0 } else { self.focus };
+                return Handled::Done;
+            }
+            Key::Tab => self.step_focus(!key.modifiers.shift),
+            Key::Character(' ') if self.on_tick() => self.flip_tick(),
+            _ if self.on_tick() => return Handled::Ignored,
+            Key::Left | Key::Up if !self.on_field() => self.set_focus(self.focus.saturating_sub(1)),
+            Key::Right | Key::Down if !self.on_field() => self.set_focus((self.focus + 1).min(self.buttons.len() - 1)),
+            Key::Character(' ') if !self.on_field() => {
+                self.chosen = self.focus;
+                return Handled::Done;
+            }
+            _ => match &mut self.field {
+                Some(field) if field.is_focused() => {
+                    if field.key(&key) == Edited::No {
+                        return Handled::Ignored;
+                    }
+                }
+                _ => return Handled::Ignored,
+            },
+        }
+        Handled::Changed
+    }
+}
+
+impl Panel for Dialog {
+    fn place(&mut self, client: Rect) {
+        let width = (client.w - 2 * PANEL_MARGIN).clamp(200, DIALOG_WIDTH);
+        let columns = (width - 2 * PANEL_INSET - icons::LARGE as i32 - 12) / CELL;
+        self.lines = if self.facts.is_empty() {
+            wrap(&self.text, columns.max(1) as usize)
+        } else {
+            // One line each; what does not fit is cut.
+            self.facts.iter().map(|(_, fact)| fact.clone()).collect()
+        };
+        let mut height = PANEL_INSET + CELL_H as i32 + 10 + self.lines.len() as i32 * DIALOG_LINE;
+        if self.field.is_some() {
+            height += 8 + theme::CONTROL_HEIGHT;
+        }
+        if self.tick.is_some() {
+            height += 8 + TICK_LINE;
+        }
+        height += 18 + theme::CONTROL_HEIGHT + PANEL_INSET - 2;
+        self.rect = Rect::new(
+            client.x + (client.w - width) / 2,
+            (client.y + (client.h - height) / 2).max(client.y + 4),
+            width,
+            height,
+        );
+        let top = self.text_top() + self.lines.len() as i32 * DIALOG_LINE + 8;
+        let (left, right) = (self.rect.x + PANEL_INSET, self.rect.right() - PANEL_INSET);
+        if let Some(field) = &mut self.field {
+            field.place(Rect::new(left, top, right - left, theme::CONTROL_HEIGHT));
+        }
+    }
+
+    fn rect(&self) -> Rect {
+        self.rect
+    }
+
+    fn paint(&self, painter: &mut Painter<'_, '_>) {
+        let left = self.rect.x + PANEL_INSET;
+        painter.text_fitted(
+            left,
+            self.rect.y + PANEL_INSET,
+            &self.title,
+            self.rect.w - 2 * PANEL_INSET,
+            theme::TEXT,
+            Weight::Bold,
+        );
+        painter.icon(self.icon, icons::LARGE, left, self.text_top(), theme::ACCENT);
+        // The names of facts are as wide as the longest of them.
+        let names = self.facts.iter().map(|(name, _)| font::text_width(name) + 2 * CELL).max().unwrap_or(0);
+        for (index, line) in self.lines.iter().enumerate() {
+            let y = self.text_top() + index as i32 * DIALOG_LINE + (DIALOG_LINE - CELL_H as i32) / 2;
+            if let Some((name, _)) = self.facts.get(index) {
+                painter.text(self.text_left(), y, name, theme::TEXT_MUTED);
+            }
+            let x = self.text_left() + names;
+            painter.text_fitted(x, y, line, self.rect.right() - PANEL_INSET - x, theme::TEXT, Weight::Regular);
+        }
+        if let Some(field) = &self.field {
+            field.paint(painter);
+        }
+        if let Some(words) = &self.tick {
+            let right = self.rect.right() - PANEL_INSET;
+            tick_box(painter, self.tick_rect(), right, words, self.ticked, self.tick_hovered, self.on_tick());
+        }
+        for (index, label) in self.buttons.iter().enumerate() {
+            let look = if index == 0 { Look::Primary } else { Look::Plain };
+            let touch = Touch::new(self.hovered == Some(index), self.pressed == Some(index))
+                .focused(self.focus == index && self.buttons.len() > 1);
+            button(painter, self.button_rect(index), label, look, touch);
+        }
+    }
+
+    fn handle(&mut self, window: &Window, event: WindowEvent) -> Handled {
+        match event {
+            WindowEvent::Key(key) if key.pressed => return self.key(key),
+            WindowEvent::MouseMove { x, y } => {
+                let over_field = self.field.as_ref().is_some_and(|field| field.contains(x, y));
+                window.set_cursor(if over_field { Cursor::Text } else { Cursor::Arrow });
+                if let Some(field) = self.field.as_mut().filter(|field| field.is_selecting()) {
+                    field.drag(x);
+                    return Handled::Changed;
+                }
+                let hovered = self.button_at(x, y);
+                let over_tick = self.over_tick(x, y);
+                if hovered == self.hovered && over_tick == self.tick_hovered {
+                    return Handled::Ignored;
+                }
+                self.hovered = hovered;
+                self.tick_hovered = over_tick;
+            }
+            WindowEvent::MouseLeave => {
+                let over_button = self.hovered.take().is_some();
+                let over_tick = core::mem::take(&mut self.tick_hovered);
+                if !over_button && !over_tick {
+                    return Handled::Ignored;
+                }
+            }
+            WindowEvent::MouseDown {
+                x,
+                y,
+                button,
+                clicks,
+                modifiers,
+            } => {
+                let in_field = self.field.as_ref().is_some_and(|field| field.contains(x, y));
+                if in_field {
+                    self.set_focus(self.buttons.len());
+                    if let Some(field) = &mut self.field {
+                        match button {
+                            MouseButton::Left => field.press(x, clicks, modifiers.shift),
+                            MouseButton::Right => window.popup_menu(x, y, field.menu_items()),
+                            MouseButton::Middle => {}
+                        }
+                    }
+                } else if button == MouseButton::Left && self.over_tick(x, y) {
+                    self.set_focus(self.tick_stop());
+                    self.flip_tick();
+                } else if button == MouseButton::Left {
+                    match self.button_at(x, y) {
+                        Some(index) => {
+                            self.pressed = Some(index);
+                            self.hovered = Some(index);
+                            self.set_focus(index);
+                        }
+                        None => return Handled::Ignored,
+                    }
+                } else if button == MouseButton::Right {
+                    // Beside the text field, the menu holds the answers.
+                    let answers = self.buttons.iter().enumerate();
+                    let items = answers.map(|(index, label)| MenuItem::new(MENU_ANSWER + index as u16, label)).collect();
+                    window.popup_menu(x, y, items);
+                    return Handled::Ignored;
+                } else {
+                    return Handled::Ignored;
+                }
+            }
+            WindowEvent::MouseUp {
+                x,
+                y,
+                button: MouseButton::Left,
+            } => {
+                if let Some(field) = &mut self.field {
+                    field.release();
+                }
+                match self.pressed.take() {
+                    Some(index) if self.button_at(x, y) == Some(index) => {
+                        self.chosen = index;
+                        return Handled::Done;
+                    }
+                    Some(_) => {}
+                    None => return Handled::Ignored,
+                }
+            }
+            WindowEvent::Menu(Some(id)) => {
+                let answer = id.checked_sub(MENU_ANSWER).map(usize::from);
+                if let Some(index) = answer.filter(|&index| index < self.buttons.len()) {
+                    self.chosen = index;
+                    return Handled::Done;
+                }
+                if let Some(field) = &mut self.field {
+                    field.menu(id);
+                }
+            }
+            _ => return Handled::Ignored,
+        }
+        Handled::Changed
+    }
+
+    fn cancel(&mut self) {
+        self.chosen = self.buttons.len() - 1;
+    }
+}

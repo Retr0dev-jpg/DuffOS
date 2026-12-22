@@ -1,0 +1,319 @@
+extern crate std;
+
+use alloc::string::String;
+use alloc::vec::Vec;
+use std::sync::Mutex;
+
+use duffos_kcore::keyboard::{Key, KeyEvent, Modifiers};
+
+use super::secret::Secret;
+use super::*;
+use crate::canvas::Canvas;
+use crate::font::{CELL_H, CELL_W};
+use crate::menu::MenuItem;
+
+const PLAIN: Modifiers = Modifiers { shift: false, ctrl: false, alt: false };
+const SHIFT: Modifiers = Modifiers { shift: true, ..PLAIN };
+const CTRL: Modifiers = Modifiers { ctrl: true, ..PLAIN };
+
+fn key(key: Key, modifiers: Modifiers) -> KeyEvent {
+    let character = match key {
+        Key::Character(ch) => Some(ch),
+        _ => None,
+    };
+    KeyEvent { key, pressed: true, modifiers, character }
+}
+
+/// Types a text, character by character.
+fn type_text(field: &mut TextField, text: &str) {
+    for ch in text.chars() {
+        assert_eq!(field.key(&key(Key::Character(ch), PLAIN)), Edited::Text);
+    }
+}
+
+/// The clipboard of the tests. There is one for all of them, as there is in
+/// a program, so a test that needs it holds `TURN` meanwhile.
+static HELD: Mutex<Option<String>> = Mutex::new(None);
+static TURN: Mutex<()> = Mutex::new(());
+/// The clipboard takes no more than this many bytes.
+const HOLDS: usize = 40;
+
+fn with_clipboard(holding: Option<&str>, test: impl FnOnce()) {
+    use_clipboard(Clipboard {
+        text: || HELD.lock().unwrap().clone(),
+        set_text: |text| {
+            let fits = text.len() <= HOLDS;
+            if fits {
+                *HELD.lock().unwrap() = Some(String::from(text));
+            }
+            fits
+        },
+        has_text: || HELD.lock().unwrap().as_ref().is_some_and(|text| !text.is_empty()),
+    });
+    let _turn = TURN.lock().unwrap_or_else(|broken| broken.into_inner());
+    *HELD.lock().unwrap() = holding.map(String::from);
+    test();
+}
+
+/// Draws on a sheet of 200 by 100 pixels that is one colour, and gives back
+/// its pixels.
+fn drawn(paint: impl FnOnce(&mut Painter<'_, '_>)) -> Vec<u32> {
+    let mut pixels = alloc::vec![theme::CHROME.to_native(); 200 * 100];
+    paint(&mut Painter::new(&mut Canvas::from_slice(&mut pixels, 200, 100, 200)));
+    pixels
+}
+
+fn at(pixels: &[u32], x: i32, y: i32) -> u32 {
+    pixels[y as usize * 200 + x as usize]
+}
+
+#[test]
+fn a_button_shows_what_is_done_with_it() {
+    let rect = Rect::new(20, 20, 100, theme::CONTROL_HEIGHT);
+    let touches = [
+        Touch::default(),
+        Touch::new(true, false),
+        Touch::new(true, true),
+        Touch::default().disabled(true),
+        Touch::default().focused(true),
+    ];
+    for look in [Look::Plain, Look::Primary, Look::Quiet] {
+        let faces = touches.map(|touch| drawn(|painter| button(painter, rect, "Set", look, touch)));
+        for (index, face) in faces.iter().enumerate() {
+            assert!(!faces[..index].contains(face), "{look:?} {:?}", touches[index]);
+        }
+        // A button that cannot be used does not follow the pointer.
+        let over = Touch::new(true, true).disabled(true);
+        assert_eq!(drawn(|painter| button(painter, rect, "Set", look, over)), faces[3]);
+    }
+    // A press that has left the button is none.
+    assert_eq!(Touch::new(false, true), Touch::default());
+}
+
+#[test]
+fn the_buttons_of_a_panel_end_at_its_right_edge() {
+    let rects = button_rects(&["Save", "Do not save", "Cancel"], 300, 50);
+    assert_eq!(rects.len(), 3);
+    assert_eq!(rects[2].right(), 300);
+    for pair in rects.windows(2) {
+        assert_eq!(pair[0].right() + 8, pair[1].x);
+    }
+    assert_eq!(rects[1].w, button_width("Do not save"));
+    // A short word does not make a small button.
+    assert_eq!(button_width("OK"), 84);
+}
+
+#[test]
+fn a_panel_darkens_what_is_behind_it() {
+    let panel = Rect::new(60, 30, 80, 40);
+    let pixels = drawn(|painter| panel_over(painter, Rect::new(0, 0, 200, 100), panel));
+    let luma = |pixel: u32| (pixel & 0xFF) + (pixel >> 8 & 0xFF) + (pixel >> 16 & 0xFF);
+    assert!(luma(at(&pixels, 2, 2)) < luma(theme::CHROME.to_native()));
+    assert_eq!(at(&pixels, 100, 50), theme::SURFACE.to_native());
+    assert_eq!(at(&pixels, 100, 30), theme::BORDER.to_native());
+}
+
+#[test]
+fn a_scroll_bar_follows_its_handle() {
+    let mut bar = Scrollbar::new(true);
+    bar.set(Rect::new(0, 0, 12, 100), 10, 10, 0);
+    assert!(!bar.needed() && !bar.contains(5, 5));
+    bar.set(Rect::new(0, 0, 12, 100), 40, 10, 0);
+    assert!(bar.needed() && bar.contains(5, 5));
+    // Below the handle: a page down. On it: it is held, and nothing moves.
+    assert_eq!(bar.press(5, 90), Some(10));
+    assert!(!bar.dragging());
+    assert_eq!(bar.press(5, 10), None);
+    assert!(bar.dragging());
+    assert_eq!(bar.drag(5, 10), None);
+    assert_eq!(bar.drag(5, 1000), Some(30));
+    bar.release();
+    assert_eq!(bar.drag(5, 50), None);
+    // Past the end there is nothing to see.
+    bar.set(Rect::new(0, 0, 12, 100), 40, 10, 99);
+    assert_eq!(bar.press(5, 2), Some(20));
+}
+
+#[test]
+fn text_is_broken_at_blanks() {
+    assert_eq!(wrap("one two  three", 9), ["one two", "three"]);
+    assert_eq!(wrap("one\n\ntwo", 20), ["one", "", "two"]);
+    assert_eq!(wrap("abcdefghijkl mn", 8), ["abcdefgh", "ijkl mn"]);
+}
+
+#[test]
+fn a_field_takes_what_is_typed() {
+    let mut field = TextField::new("Name");
+    field.place(Rect::new(0, 0, 8 * 2 + 5 * CELL_W as i32, theme::CONTROL_HEIGHT));
+    assert!(field.is_empty() && field.secret().is_none());
+    type_text(&mut field, "one two");
+    assert_eq!(field.text(), "one two");
+    assert_eq!(field.key(&key(Key::Backspace, CTRL)), Edited::Text);
+    assert_eq!(field.text(), "one ");
+    assert_eq!(field.key(&key(Key::Character('z'), CTRL)), Edited::Text);
+    assert_eq!(field.text(), "one two");
+    // Enter and Tab are for whoever shows the field.
+    assert_eq!(field.key(&key(Key::Enter, PLAIN)), Edited::No);
+    assert_eq!(field.key(&key(Key::Tab, PLAIN)), Edited::No);
+    // The field shows the end of the text, and two clicks take the word
+    // under the pointer there.
+    field.key(&key(Key::End, PLAIN));
+    field.press(20, 2, false);
+    field.release();
+    type_text(&mut field, "3");
+    assert_eq!(field.text(), "one 3");
+}
+
+#[test]
+fn a_field_copies_and_pastes() {
+    with_clipboard(Some("two\nthree"), || {
+        let mut field = TextField::new("");
+        type_text(&mut field, "one ");
+        assert_eq!(field.key(&key(Key::Character('v'), CTRL)), Edited::Text);
+        assert_eq!(field.text(), "one two three");
+        field.select_first(3);
+        assert_eq!(field.menu(MENU_CUT), Edited::Text);
+        assert_eq!(field.text(), " two three");
+        assert_eq!(HELD.lock().unwrap().as_deref(), Some("one"));
+        // What the clipboard does not take stays where it is.
+        field.set_text(&"x".repeat(HOLDS + 1));
+        field.select_all();
+        assert!(matches!(field.menu(MENU_CUT), Edited::Refused(_)));
+        assert_eq!(field.text().len(), HOLDS + 1);
+    });
+}
+
+fn masked(text: &str) -> TextField {
+    let mut field = TextField::new("Password").masked(true);
+    field.place(Rect::new(0, 0, 160, theme::CONTROL_HEIGHT));
+    type_text(&mut field, text);
+    field
+}
+
+#[test]
+fn a_masked_field_can_be_edited() {
+    let mut field = masked("pässword");
+    assert_eq!(field.secret(), Some("pässword"));
+    for (pressed, modifiers, edited, left) in [
+        (Key::Backspace, PLAIN, Edited::Text, "pässwor"),
+        (Key::Home, PLAIN, Edited::Caret, "pässwor"),
+        (Key::Backspace, PLAIN, Edited::No, "pässwor"),
+        (Key::Right, PLAIN, Edited::Caret, "pässwor"),
+        (Key::Delete, PLAIN, Edited::Text, "psswor"),
+        (Key::Character('é'), PLAIN, Edited::Text, "pésswor"),
+        (Key::Right, SHIFT, Edited::Caret, "pésswor"),
+        (Key::Right, SHIFT, Edited::Caret, "pésswor"),
+        (Key::Character('-'), PLAIN, Edited::Text, "pé-wor"),
+        (Key::Character('z'), CTRL, Edited::No, "pé-wor"),
+        (Key::Delete, CTRL, Edited::Text, "pé-"),
+        (Key::Delete, PLAIN, Edited::No, "pé-"),
+        (Key::Left, PLAIN, Edited::Caret, "pé-"),
+        (Key::Backspace, CTRL, Edited::Text, "-"),
+        (Key::Character('a'), CTRL, Edited::Caret, "-"),
+        (Key::Enter, PLAIN, Edited::No, "-"),
+        (Key::Character('x'), PLAIN, Edited::Text, "x"),
+    ] {
+        assert_eq!(field.key(&key(pressed, modifiers)), edited, "{pressed:?}");
+        assert_eq!(field.secret(), Some(left), "{pressed:?}");
+    }
+    // The mouse takes a part of it, and two clicks take all of it: where a
+    // word ends is not told.
+    let mut field = masked("one two");
+    field.press(8 + 3 * CELL_W as i32, 1, false);
+    field.drag(8);
+    type_text(&mut field, "1");
+    assert_eq!(field.secret(), Some("1 two"));
+    field.press(8, 2, false);
+    type_text(&mut field, "2");
+    assert_eq!(field.secret(), Some("2"));
+    field.set_text("");
+    assert!(field.is_empty());
+}
+
+#[test]
+fn nothing_gets_out_of_a_masked_field() {
+    with_clipboard(Some("before"), || {
+        let mut field = masked("secret");
+        field.select_all();
+        for (pressed, modifiers) in [
+            (Key::Character('c'), CTRL),
+            (Key::Character('x'), CTRL),
+            (Key::Insert, CTRL),
+            (Key::Delete, SHIFT),
+        ] {
+            assert_eq!(field.key(&key(pressed, modifiers)), Edited::No, "{pressed:?}");
+        }
+        for id in [MENU_CUT, MENU_COPY, MENU_UNDO, MENU_REDO] {
+            assert_eq!(field.menu(id), Edited::No);
+        }
+        assert_eq!(field.secret(), Some("secret"));
+        assert_eq!(HELD.lock().unwrap().as_deref(), Some("before"));
+        assert_eq!(field.text(), "");
+        // The menu says so: only pasting and selecting are offered.
+        let offered: Vec<u16> = field.menu_items().iter().filter(|item| item.selectable()).map(|item: &MenuItem| item.id).collect();
+        assert_eq!(offered, [MENU_PASTE, MENU_SELECT_ALL]);
+
+        // A password can come from the clipboard, without the line break
+        // that was copied with it.
+        *HELD.lock().unwrap() = Some(String::from("from elsewhere\r\n"));
+        assert_eq!(field.menu(MENU_PASTE), Edited::Text);
+        assert_eq!(field.secret(), Some("from elsewhere"));
+    });
+}
+
+#[test]
+fn a_masked_field_takes_so_much_and_no_more() {
+    let mut field = masked("");
+    field.set_text(&"é".repeat(MAX_SECRET_BYTES / 2));
+    assert_eq!(field.secret().map(str::len), Some(MAX_SECRET_BYTES));
+    assert!(matches!(field.key(&key(Key::Character('x'), PLAIN)), Edited::Refused(_)));
+    assert_eq!(field.secret().map(str::len), Some(MAX_SECRET_BYTES));
+    // In place of a character there is room for one that is as long.
+    field.key(&key(Key::Left, SHIFT));
+    assert_eq!(field.key(&key(Key::Character('ü'), PLAIN)), Edited::Text);
+    assert!(field.secret().is_some_and(|text| text.ends_with("éü")));
+    field.key(&key(Key::Backspace, PLAIN));
+    type_text(&mut field, "xy");
+    assert!(matches!(field.key(&key(Key::Character('z'), PLAIN)), Edited::Refused(_)));
+}
+
+#[test]
+fn what_is_taken_out_of_a_secret_is_wiped() {
+    let mut secret = Secret::new();
+    assert!(secret.insert("abcdef"));
+    secret.move_to(2, false);
+    secret.move_to(5, true);
+    assert_eq!(secret.key(&key(Key::Backspace, PLAIN)), Edited::Text);
+    assert_eq!(secret.kept()[..8], *b"abf\0\0\0\0\0");
+    assert!(secret.insert("XY"));
+    assert_eq!(secret.kept()[..8], *b"abXYf\0\0\0");
+    secret.clear();
+    assert!(secret.kept().iter().all(|&byte| byte == 0));
+}
+
+#[test]
+fn a_masked_field_shows_a_dot_for_each_character() {
+    let place = Rect::new(10, 10, 100, theme::CONTROL_HEIGHT);
+    let shown = |text: &str| {
+        let mut field = TextField::new("").masked(true);
+        field.place(place);
+        field.set_text(text);
+        drawn(|painter| field.paint(painter))
+    };
+    // Other characters, the same picture.
+    assert_eq!(shown("iiii"), shown("W€é—"));
+    let pixels = shown("four");
+    let ink = theme::TEXT.to_native();
+    let middle = place.y + theme::CONTROL_HEIGHT / 2;
+    let cells = (0..10).filter(|cell| at(&pixels, place.x + 8 + cell * CELL_W as i32 + 3, middle) == ink);
+    assert_eq!(cells.count(), 4);
+    // The dots stay inside the line of text, and long ones inside the field.
+    let top = place.y + (theme::CONTROL_HEIGHT - CELL_H as i32) / 2;
+    let long = shown(&"x".repeat(100));
+    for (index, &pixel) in long.iter().enumerate() {
+        let (x, y) = (index as i32 % 200, index as i32 / 200);
+        if pixel == ink {
+            assert!(x >= place.x + 8 && x < place.right() - 8 && y >= top && y < top + CELL_H as i32, "{x} {y}");
+        }
+    }
+}

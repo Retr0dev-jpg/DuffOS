@@ -20,6 +20,8 @@
 //! * [`theme`]: the colours and measures of DuffOS.
 //! * [`icons`]: the pictures, described by shapes and turned into pixels
 //!   when they are first needed.
+//! * [`controls`]: buttons, switches, text fields, scroll bars, and what a
+//!   panel is made of.
 //! * [`window`]: what happens to a window, as its program is told, and how
 //!   that crosses the border between the kernel and a program.
 //! * [`menu`]: the items of a menu, which a program hands to the desktop.
@@ -33,6 +35,7 @@ extern crate alloc;
 
 pub mod canvas;
 pub mod color;
+pub mod controls;
 mod extra;
 pub mod font;
 pub mod grid;

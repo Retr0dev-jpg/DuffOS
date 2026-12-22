@@ -1,0 +1,136 @@
+//! The parts the windows of the programs are built from: buttons, scroll
+//! bars, text fields, and the panels that ask the user something in the
+//! middle of a window.
+//!
+//! Nothing here keeps the program waiting on its own: a button or a scroll
+//! bar is drawn and asked where it is, and the program decides what a click
+//! means. The exception are the panels ([`Dialog`], [`Chooser`] and
+//! [`pick_file`]), which take over the window until the user has answered.
+//!
+//! The controls themselves are in `duffos-gfx`, because the kernel draws
+//! panels with them too; what is here needs a window or the files.
+
+mod chooser;
+mod dialog;
+mod picker;
+
+pub use chooser::{Choice, Chooser};
+pub use dialog::Dialog;
+pub use duffos_gfx::controls::{
+    Edited, Look, MENU_COPY, MENU_CUT, MENU_PASTE, MENU_REDO, MENU_SELECT_ALL, MENU_UNDO, SWITCH_SIZE, Scrollbar, TICK_BOX,
+    TICK_LINE, TextField, Touch, button, button_width, cells_of, edit_key, edit_menu, edit_menu_items, icon_button,
+    icon_text_button, switch, tick_box, wrap,
+};
+pub use picker::{looks_like_text, pick_file};
+
+use duffos_fs::FsError;
+use duffos_gfx::controls::panel_over;
+
+use super::canvas::{Canvas, Rect};
+use super::font::CELL_W;
+use super::painter::Painter;
+use super::window::{Cursor, Window, WindowEvent};
+
+/// Width of a character in pixels.
+const CELL: i32 = CELL_W as i32;
+/// The first of the items that stand for the buttons of a panel, in the
+/// menu the right button opens beside its text field.
+const MENU_ANSWER: u16 = 0xFE00;
+
+// --- Plain words ---------------------------------------------------------------
+
+/// Says in plain words why something could not be done with a file or a
+/// folder.
+pub fn explain(error: FsError) -> &'static str {
+    match error {
+        FsError::NotFound => "It is not there any more.",
+        FsError::NotAFolder => "That is a file, not a folder.",
+        FsError::IsAFolder => "That is a folder, not a file.",
+        FsError::AlreadyExists => "There is already something with this name.",
+        FsError::FolderNotEmpty => "The folder is not empty.",
+        FsError::InvalidName => "A name cannot be empty and cannot contain any of  \\ / : * ? \" < > |",
+        FsError::NameTooLong => "The name is too long.",
+        FsError::RootFolder => "That cannot be done with the disk as a whole.",
+        FsError::IntoItself => "A folder cannot be put into itself.",
+        FsError::NoSpace => "There is no room left on the disk.",
+        FsError::FileTooLarge => "The file would be larger than this disk can store.",
+        FsError::BeyondEnd => "The file is shorter than that.",
+        FsError::Corrupt(_) => "The disk holds something that makes no sense. It may be damaged.",
+        FsError::Unsupported(_) => "The disk is of a kind that cannot be used.",
+        FsError::Disk(_) => "The disk did not answer. It may have been taken out.",
+        FsError::NotMounted => "There is no disk to keep files on.",
+    }
+}
+
+// --- Panels ------------------------------------------------------------------
+
+/// Blank space between a panel and the edge of the window, at least.
+const PANEL_MARGIN: i32 = 12;
+/// Blank space between the edge of a panel and what is on it.
+const PANEL_INSET: i32 = 18;
+/// What an event did to a panel.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Handled {
+    /// Nothing that shows.
+    Ignored,
+    /// It looks different now.
+    Changed,
+    /// The user has answered.
+    Done,
+}
+
+/// Something that takes over a window until the user has answered.
+trait Panel {
+    /// Finds its place in a client area.
+    fn place(&mut self, client: Rect);
+    fn rect(&self) -> Rect;
+    fn paint(&self, painter: &mut Painter<'_, '_>);
+    fn handle(&mut self, window: &Window, event: WindowEvent) -> Handled;
+    /// Makes the answer the one that changes nothing.
+    fn cancel(&mut self);
+}
+
+/// Shows a panel in the middle of a window and lets the user deal with it.
+/// `behind` draws what the window shows otherwise. With `stays`, a request
+/// to close the window leaves the panel where it is: for the panel that
+/// asks what to do about exactly that.
+fn run_panel(window: &Window, behind: &mut dyn FnMut(&mut Canvas<'_>), panel: &mut dyn Panel, stays: bool) {
+    window.set_cursor(Cursor::Arrow);
+    let mut redraw = true;
+    loop {
+        if redraw {
+            let (width, height) = window.size();
+            panel.place(Rect::new(0, 0, width as i32, height as i32));
+            // In one go, so that the screen never shows the window without
+            // the panel in between.
+            window.draw(|canvas| {
+                behind(canvas);
+                let bounds = canvas.bounds();
+                let mut painter = Painter::new(canvas);
+                panel_over(&mut painter, bounds, panel.rect());
+                panel.paint(&mut painter);
+                bounds
+            });
+        }
+        let handled = match window.next_event() {
+            WindowEvent::CloseRequest if stays => {
+                window.close_prompting();
+                Handled::Ignored
+            }
+            // These are for the program: it finds them when it asks for
+            // its next event.
+            event @ (WindowEvent::Close | WindowEvent::CloseRequest) => {
+                window.unread(event);
+                panel.cancel();
+                Handled::Done
+            }
+            WindowEvent::Resized => Handled::Changed,
+            event => panel.handle(window, event),
+        };
+        match handled {
+            Handled::Done => return,
+            Handled::Changed => redraw = true,
+            Handled::Ignored => redraw = false,
+        }
+    }
+}
