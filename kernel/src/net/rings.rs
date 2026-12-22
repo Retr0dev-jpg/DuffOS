@@ -114,9 +114,10 @@ impl<D: Descriptors> Rings<D> {
         }
     }
 
-    /// Whether there is a free descriptor for a frame.
+    /// Whether there is room for a frame. One descriptor always stays free,
+    /// so that the adapter does not take a full ring for an empty one.
     pub fn can_transmit(&mut self) -> bool {
-        D::is_sent(&descriptor(&mut self.tx_ring, self.tx_next))
+        adapter::has_room::<D>(RING, self.tx_next, |index| descriptor(&mut self.tx_ring, index))
     }
 
     /// Puts a frame into the transmit ring. Returns the number of the first

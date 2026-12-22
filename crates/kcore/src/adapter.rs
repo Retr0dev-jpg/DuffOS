@@ -134,9 +134,23 @@ pub fn take<D: Descriptors>(mut read: impl FnMut() -> Descriptor) -> Option<Rece
     D::received(&read())
 }
 
+/// Whether a transmit ring of `count` descriptors has room for one more frame,
+/// which would go into descriptor `next`. `read` copies the descriptor with a
+/// number out of the ring.
+///
+/// One descriptor is always left free. An adapter knows where it is in the
+/// ring and up to where it may send, and takes it that nothing waits when the
+/// two are the same. If every descriptor held a frame they would be the same
+/// as well: the adapter would send none of them, and no descriptor would ever
+/// be free again.
+pub fn has_room<D: Descriptors>(count: usize, next: usize, mut read: impl FnMut(usize) -> Descriptor) -> bool {
+    D::is_sent(&read(next)) && D::is_sent(&read((next + 1) % count))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{e1000::Legacy, igb::Advanced};
 
     /// A form of descriptors that no adapter has: the mark in byte 0, the
     /// length in byte 1.
@@ -184,6 +198,36 @@ mod tests {
         let mut copies = [torn, written].into_iter();
         let received = take::<Simple>(|| copies.next().unwrap());
         assert_eq!(received.map(|received| received.length), Some(234));
+    }
+
+    /// A driver that is faster than the cable: it hands over all the frames
+    /// there is room for each time before one of them goes out.
+    fn a_full_ring_goes_on<D: Descriptors>() {
+        const COUNT: usize = 8;
+        let mut ring = [D::idle(); COUNT];
+        // Where the adapter is, and up to where it may send: what `TDH` and
+        // `TDT` hold.
+        let (mut head, mut tail) = (0, 0);
+        let mut waiting = 0;
+        for _ in 0..3 * COUNT {
+            while has_room::<D>(COUNT, tail, |index| ring[index]) {
+                ring[tail] = D::frame(0x1000, 60);
+                tail = (tail + 1) % COUNT;
+                waiting += 1;
+            }
+            assert_eq!(waiting, COUNT - 1);
+            assert_ne!(head, tail, "the adapter takes the ring for an empty one");
+            // One frame is out; the adapter says so in its descriptor.
+            ring[head] = D::idle();
+            head = (head + 1) % COUNT;
+            waiting -= 1;
+        }
+    }
+
+    #[test]
+    fn a_full_ring_is_never_taken_for_an_empty_one() {
+        a_full_ring_goes_on::<Legacy>();
+        a_full_ring_goes_on::<Advanced>();
     }
 
     #[test]
