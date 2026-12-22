@@ -74,7 +74,7 @@ impl Support {
             leaves_x87_address: leaves_x87_address(&cpuid),
         };
         let features = cpuid(1, 0).ecx;
-        if features & 1 << 26 == 0 || highest.eax < 0xD {
+        if features & 1 << 26 == 0 || highest.eax < 0xD || refuses_xsave(&cpuid) {
             return legacy;
         }
         let answer = cpuid(0xD, 0);
@@ -135,6 +135,17 @@ impl fmt::Display for Support {
         }
         Ok(())
     }
+}
+
+/// Whether this is a processor that says it has `xsave` and never comes to the
+/// end of the instruction that switches it on. QEMU makes one, when it does all
+/// the work itself, out of every model that has none of the later instructions
+/// of the kind, like `xsaveopt`. Real processors without them are all right.
+fn refuses_xsave(cpuid: &impl Fn(u32, u32) -> Answer) -> bool {
+    const MACHINE: u32 = 0x4000_0000;
+    let maker = cpuid(MACHINE, 0);
+    let name = [maker.ebx, maker.ecx, maker.edx].map(u32::to_le_bytes);
+    name == [*b"TCGT", *b"CGTC", *b"GTCG"] && cpuid(0xD, 1).eax == 0
 }
 
 /// Whether the processor is one of those of [`Support::leaves_x87_address`].
@@ -295,6 +306,26 @@ mod tests {
         let support = large().with((0xD, 1), 0b1110, 0, 0).support();
         assert!(support.has_xsave() && !support.xsaveopt);
         assert_eq!(support.instruction(), "xsave");
+    }
+
+    #[test]
+    fn an_emulator_that_does_not_let_xsave_be_switched_on() {
+        let machine = |processor: Processor, name: &[u8; 12]| {
+            let word = |at: usize| u32::from_le_bytes(name[at..at + 4].try_into().unwrap());
+            let mut processor = processor.with((0x4000_0000, 0), 0x4000_0001, word(0), word(4));
+            processor.0.last_mut().unwrap().1.edx = word(8);
+            processor.support()
+        };
+        let without = || large().with((0xD, 1), 0, 0, 0);
+        let support = machine(without(), b"TCGTCGTCGTCG");
+        assert_eq!((support.bytes, support.instruction()), (512, "fxsave"));
+        // One of the later instructions is enough for it.
+        assert_eq!(machine(large(), b"TCGTCGTCGTCG").instruction(), "xsaveopt");
+        let support = machine(large().with((0xD, 1), 0b100, 0, 0), b"TCGTCGTCGTCG");
+        assert_eq!(support.instruction(), "xsave");
+        // Nobody else is like that.
+        assert_eq!(machine(without(), b"KVMKVMKVM\0\0\0").instruction(), "xsave");
+        assert_eq!(without().support().instruction(), "xsave");
     }
 
     #[test]

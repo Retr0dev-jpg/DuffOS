@@ -1,6 +1,11 @@
-# The same as k-registers on a processor that has AVX and no xsaveopt.
+# The same as k-registers on a processor of AMD from 2011, which has AVX and no
+# xsaveopt. The kernel runs fninit before it loads registers there, so that no
+# program sees where another one has calculated. QEMU always says zero for that
+# address: this shows that fninit does no harm, and not that it is needed. (The
+# real processor does not have xgetbv1. For what QEMU does without that, see
+# k-registers-refused.)
 option features test-mirror,crash-test,start-windows
-option cpu max,xsaveopt=off
+option cpu Opteron_G4,+xgetbv1
 wait-serial "[  OK  ] Shielded the kernel from programs (execution prevention " 120
 wait-serial "[  OK  ] Enabled the floating-point and vector registers for programs (x87, SSE, AVX; 832 bytes for each thread, saved with xsave)" 10
 wait-serial "[  OK  ] Verified user space (" 30
