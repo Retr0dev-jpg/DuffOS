@@ -7,11 +7,22 @@
 use duffos_kcore::acpi::{AddressSpace, GenericAddress};
 
 use crate::arch::port;
-use crate::mm::paging;
+use crate::mm::mmio::{MmioRegion, Register};
 
-/// Maps a memory-space register and returns a pointer to it.
-fn memory_register(register: &GenericAddress, bytes: u64) -> Option<u64> {
-    paging::map_mmio(register.address, bytes).ok()
+/// Maps a memory-space register as wide as `T`: a block with nothing in it
+/// but that register.
+fn memory_register<T: Register>(register: &GenericAddress) -> Option<MmioRegion> {
+    // SAFETY: the firmware declared this address to be such a register. The
+    // functions here are what drives it, with values ACPI defines for it.
+    unsafe { MmioRegion::map(register.address, size_of::<T>()) }.ok()
+}
+
+/// Writes a memory-space register. Returns whether the access was possible.
+fn write_memory<T: Register>(register: &GenericAddress, value: T) -> bool {
+    memory_register::<T>(register).is_some_and(|block| {
+        block.write(0, value);
+        true
+    })
 }
 
 /// The I/O port of an I/O-space register that is `bytes` wide.
@@ -26,12 +37,7 @@ pub fn read16(register: &GenericAddress) -> Option<u16> {
         // SAFETY: firmware declared this port to be a 16-bit ACPI register;
         // reading it has no side effects beyond what ACPI defines.
         AddressSpace::Io => Some(unsafe { port::inw(io_port(register, 2)?) }),
-        AddressSpace::Memory => {
-            let address = memory_register(register, 2)?;
-            // SAFETY: the register was just mapped; it is a device register,
-            // hence the volatile access.
-            Some(unsafe { core::ptr::read_volatile(address as *const u16) })
-        }
+        AddressSpace::Memory => Some(memory_register::<u16>(register)?.read(0)),
         _ => None,
     }
 }
@@ -48,14 +54,7 @@ pub fn write16(register: &GenericAddress, value: u16) -> bool {
             }
             None => false,
         },
-        AddressSpace::Memory => match memory_register(register, 2) {
-            Some(address) => {
-                // SAFETY: as in `read16`.
-                unsafe { core::ptr::write_volatile(address as *mut u16, value) };
-                true
-            }
-            None => false,
-        },
+        AddressSpace::Memory => write_memory(register, value),
         _ => false,
     }
 }
@@ -65,11 +64,7 @@ pub fn read32(register: &GenericAddress) -> Option<u32> {
     match register.space {
         // SAFETY: as in `read16`, for a 32-bit register.
         AddressSpace::Io => Some(unsafe { port::inl(io_port(register, 4)?) }),
-        AddressSpace::Memory => {
-            let address = memory_register(register, 4)?;
-            // SAFETY: as in `read16`.
-            Some(unsafe { core::ptr::read_volatile(address as *const u32) })
-        }
+        AddressSpace::Memory => Some(memory_register::<u32>(register)?.read(0)),
         _ => None,
     }
 }
@@ -85,14 +80,7 @@ pub fn write8(register: &GenericAddress, value: u8) -> bool {
             }
             None => false,
         },
-        AddressSpace::Memory => match memory_register(register, 1) {
-            Some(address) => {
-                // SAFETY: as in `read16`.
-                unsafe { core::ptr::write_volatile(address as *mut u8, value) };
-                true
-            }
-            None => false,
-        },
+        AddressSpace::Memory => write_memory(register, value),
         _ => false,
     }
 }

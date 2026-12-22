@@ -4,6 +4,21 @@ use core::ptr::{read_volatile, write_volatile};
 
 use super::paging::{self, MapError};
 
+/// What a register of a device can be read and written as: a number of 8,
+/// 16 or 32 bits.
+///
+/// # Safety
+///
+/// Every pattern of bits has to be a value of the type, for nobody knows
+/// what a device puts into a register.
+pub unsafe trait Register: Copy {}
+// SAFETY: every pattern of bits is a number.
+unsafe impl Register for u8 {}
+// SAFETY: as above.
+unsafe impl Register for u16 {}
+// SAFETY: as above.
+unsafe impl Register for u32 {}
+
 /// A block of device registers mapped into the kernel's address space.
 ///
 /// Every access is bounds-checked and volatile. The mapping is never removed:
@@ -38,27 +53,42 @@ impl MmioRegion {
     }
 
     #[track_caller]
-    fn register(&self, offset: usize) -> *mut u32 {
+    fn register<T: Register>(&self, offset: usize) -> *mut T {
+        let bytes = size_of::<T>();
         assert!(
-            offset.is_multiple_of(4) && offset.checked_add(4).is_some_and(|end| end <= self.len),
+            offset.is_multiple_of(bytes) && offset.checked_add(bytes).is_some_and(|end| end <= self.len),
             "device register {offset:#x} is outside of its mapped block"
         );
-        (self.base + offset as u64) as *mut u32
+        (self.base + offset as u64) as *mut T
     }
 
-    /// Reads the 32-bit register at `offset`.
+    /// Reads the register at `offset`, which is as wide as `T`: a device
+    /// is to be asked for a register in one access of its own width.
+    #[track_caller]
+    pub fn read<T: Register>(&self, offset: usize) -> T {
+        // SAFETY: the register lies inside the block that `map` made
+        // accessible and is aligned, and whatever it holds is a `T` (see
+        // `Register`); device memory has no Rust aliasing rules.
+        unsafe { read_volatile(self.register(offset)) }
+    }
+
+    /// Writes the register at `offset`, which is as wide as `T`.
+    #[track_caller]
+    pub fn write<T: Register>(&self, offset: usize, value: T) {
+        // SAFETY: as in `read`. What the write does to the device is the
+        // responsibility `map` put on its caller.
+        unsafe { write_volatile(self.register(offset), value) }
+    }
+
+    /// Reads the 32-bit register at `offset`: the width nearly all have.
     #[track_caller]
     pub fn read32(&self, offset: usize) -> u32 {
-        // SAFETY: the register lies inside the block that `map` made
-        // accessible and is aligned; device memory has no Rust aliasing rules.
-        unsafe { read_volatile(self.register(offset)) }
+        self.read(offset)
     }
 
     /// Writes the 32-bit register at `offset`.
     #[track_caller]
     pub fn write32(&self, offset: usize, value: u32) {
-        // SAFETY: as in `read32`. What the write does to the device is the
-        // responsibility `map` put on its caller.
-        unsafe { write_volatile(self.register(offset), value) }
+        self.write(offset, value)
     }
 }
