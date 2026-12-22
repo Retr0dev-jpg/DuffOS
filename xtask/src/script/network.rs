@@ -195,11 +195,9 @@ fn wait_lab(runner: &mut Runner, words: &Words) -> Result<()> {
 fn expect_lab(runner: &mut Runner, words: &Words) -> Result<()> {
     let text = words.text(0)?;
     let said = lab_of(runner)?.said();
-    if Expected::new(text).is_in(&said, &runner.numbers) {
-        Ok(())
-    } else {
-        Err(format!("the lab has not said {text:?}").into())
-    }
+    let found = Expected::new(text).find(&said, &runner.numbers);
+    runner.numbers.extend(found.ok_or_else(|| format!("the lab has not said {text:?}"))?.numbers);
+    Ok(())
 }
 
 fn reject_lab(runner: &mut Runner, words: &Words) -> Result<()> {

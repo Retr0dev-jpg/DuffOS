@@ -112,17 +112,25 @@ impl Expected {
     pub fn find(&self, log: &str, known: &Numbers) -> Option<Found> {
         let mut from = 0;
         loop {
-            // The next place where the first piece could be.
+            // The next place where the first piece could be, and how much of
+            // the log the search goes past if the others do not follow it:
+            // no number is looked at from its middle.
             let rest = log.get(from..)?;
-            let start = from
-                + match self.0.first()? {
-                    Piece::Text(text) => rest.find(text.as_str())?,
-                    Piece::Number(_) => rest.find(|ch: char| ch.is_ascii_digit())?,
-                };
+            let (at, passed) = match self.0.first()? {
+                Piece::Text(text) => {
+                    let at = rest.find(text.as_str())?;
+                    (at, rest[at..].chars().next().map_or(1, char::len_utf8))
+                }
+                Piece::Number(_) => {
+                    let at = rest.find(|ch: char| ch.is_ascii_digit())?;
+                    (at, number_at(&rest[at..])?.len())
+                }
+            };
+            let start = from + at;
             if let Some((end, numbers)) = self.fits(log, start, known) {
                 return Some(Found { place: start..end, numbers });
             }
-            from = start + log[start..].chars().next()?.len_utf8();
+            from = start + passed;
         }
     }
 
@@ -156,10 +164,11 @@ impl Expected {
         Some((at, numbers))
     }
 
-    /// Whether the text ends with a number, of which the last digits may
-    /// still be on their way.
-    fn ends_with_number(&self) -> bool {
-        matches!(self.0.last(), Some(Piece::Number(_)))
+    /// Whether the text ends with a number of which more may be on its way,
+    /// `after` being what the log has behind it so far: nothing, or a point
+    /// or a comma that another digit may follow.
+    fn may_go_on(&self, after: &str) -> bool {
+        matches!(self.0.last(), Some(Piece::Number(_))) && matches!(after, "" | "." | ",")
     }
 }
 
@@ -239,9 +248,11 @@ fn wait(runner: &mut Runner, words: &Words, look: Look) -> Result<()> {
         let gone = runner.vm.has_exited();
         let log = runner.log.text();
         let from = if look == Look::Anywhere { 0 } else { runner.log.cursor };
-        let found = log.get(from..).and_then(|rest| expected.find(rest, &runner.numbers));
-        // A number at the very end of the log may go on.
-        let found = found.filter(|found| gone || !expected.ends_with_number() || from + found.place.end < log.len());
+        let rest = log.get(from..).unwrap_or_default();
+        let found = expected.find(rest, &runner.numbers);
+        // A number at the very end of the log is waited for until all of it
+        // is there.
+        let found = found.filter(|found| gone || !expected.may_go_on(&rest[found.place.end..]));
         if let Some(found) = found {
             runner.numbers.extend(found.numbers);
             if look == Look::Next {
@@ -373,6 +384,11 @@ mod tests {
         // "81" and ".0" are not two texts here.
         assert_eq!(found("{n}.0 MiB", "81.0 MiB"), None);
         assert_eq!(found("{n}1 items", "11 items"), None);
+        // Nor does a text begin in the middle of a number.
+        let known = Numbers::from([("free".into(), "1.0".into())]);
+        assert!(!Expected::new("{n:free} MiB free").is_in("81.0 MiB free", &known));
+        assert!(!Expected::new("{n:all} of {n:all}").is_in("15 of 5", &Numbers::new()));
+        assert!(Expected::new("{n:all} of {n:all}").is_in("15 of 5, 5 of 5", &Numbers::new()));
     }
 
     #[test]
@@ -380,6 +396,18 @@ mod tests {
         assert_eq!(found("aa{n}", "aaa5"), Some("aa5"));
         assert_eq!(found("disk {n} is used", "disk 0 is not used, disk 1 is used"), Some("disk 1 is used"));
         assert_eq!(found("— {n} KiB", "— none — é — 64 KiB"), Some("— 64 KiB"));
+    }
+
+    #[test]
+    fn a_number_at_the_end_is_waited_for_until_it_is_complete() {
+        let free = Expected::new("free: {n}");
+        for (so_far, more) in [("free: 8", true), ("free: 81.", true), ("free: 57,", true), ("free: 81.0\n", false)] {
+            let end = free.find(so_far, &Numbers::new()).unwrap().place.end;
+            assert_eq!(free.may_go_on(&so_far[end..]), more, "{so_far:?}");
+        }
+        assert!(!free.may_go_on(". And"));
+        // What follows a number in the text says that it is complete.
+        assert!(!Expected::new("{n} MiB").may_go_on(""));
     }
 
     #[test]

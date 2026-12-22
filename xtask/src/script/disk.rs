@@ -302,11 +302,9 @@ fn host_file(runner: &mut Runner, words: &Words) -> Result<()> {
     let (path, text) = (words.text(0)?, words.text(1)?);
     let (disk, partition) = looked_at(runner)?;
     let contents = disks::read_guest_file(disk, partition, path)?;
-    if Expected::new(text).is_in(&String::from_utf8_lossy(&contents), &runner.numbers) {
-        Ok(())
-    } else {
-        Err(format!("guest file {path} does not contain {text:?}").into())
-    }
+    let found = Expected::new(text).find(&String::from_utf8_lossy(&contents), &runner.numbers);
+    runner.numbers.extend(found.ok_or_else(|| format!("guest file {path} does not contain {text:?}"))?.numbers);
+    Ok(())
 }
 
 fn host_missing(runner: &mut Runner, words: &Words) -> Result<()> {
