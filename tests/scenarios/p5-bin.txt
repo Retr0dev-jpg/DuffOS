@@ -167,8 +167,8 @@ key s
 wait-serial "explorer| shows: System" 10
 key ret
 key ret
-wait-serial "explorer| /System: 4 items" 10
-wait-serial "explorer| shows: Apps, Recycle, Registry, mine.txt" 10
+wait-serial "explorer| /System: 5 items" 10
+wait-serial "explorer| shows: Apps, Fonts, Recycle, Registry, mine.txt" 10
 key end
 wait-serial "selected mine.txt," 10
 key shift-f10
@@ -180,11 +180,12 @@ wait-serial "dialog| Delete this file?: Do you want to delete mine.txt? It canno
 key ret
 wait-serial "dialog| answer: Delete" 10
 wait-serial "explorer| deleted /System/mine.txt" 10
-wait-serial "explorer| /System: 3 items" 10
+wait-serial "explorer| /System: 4 items" 10
 
 # The bin, which is this folder: its list says what each thing is called,
 # and where it was. Two letters lie side by side.
 key home
+key down
 key down
 wait-serial "selected Recycle," 10
 key ret

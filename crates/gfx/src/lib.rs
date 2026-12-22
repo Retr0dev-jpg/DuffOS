@@ -12,7 +12,8 @@
 //!   it is told what the kernel found.
 //! * [`canvas`]: rectangles, text, pictures and rounded shapes on a buffer
 //!   of pixels, clipped to its bounds.
-//! * [`font`]: the one font, in two weights.
+//! * [`font`]: the one font, in two weights, and the files with the letters
+//!   that are not built in.
 //! * [`grid`]: the measures of a grid of characters, as a terminal shows.
 //! * [`painter`]: the canvas in the terms of the look: surfaces, lines,
 //!   shadows, text in the colours of [`theme`].

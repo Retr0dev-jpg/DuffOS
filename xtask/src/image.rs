@@ -23,7 +23,7 @@ use std::path::{Path, PathBuf};
 use duffos_desk::standard;
 
 use crate::programs::Program;
-use crate::{Result, fatfix};
+use crate::{Result, fatfix, fonts};
 
 /// Bytes per sector.
 pub const SECTOR: u64 = 512;
@@ -237,7 +237,8 @@ fn boot_volume(kernel_efi: &Path, sectors: u64, extra: Option<(&str, &str, &[u8]
 /// What goes on the volume the kernel mounts as `/`.
 pub struct Contents<'a> {
     /// The `rootfs` directory of the repository: the files of the system
-    /// that are not programs.
+    /// that are not programs. (The font files are made: see
+    /// [`crate::fonts`].)
     pub rootfs: &'a Path,
     /// The programs, each with its place on the volume.
     pub programs: &'a [Program],
@@ -253,21 +254,27 @@ pub struct AddedFile {
     pub volume_path: Vec<String>,
 }
 
+/// Writes a file of the volume (`path`, with `/` between the names), making
+/// the folders on its way.
+fn put_file<T: fatfs::ReadWriteSeek>(contents: &[u8], path: &str, root: fatfs::Dir<'_, T>) -> Result<()> {
+    let (folders, name) = path.rsplit_once('/').unwrap_or(("", path));
+    let mut file = folder_at(root, folders)?.create_file(name)?;
+    file.truncate()?;
+    file.write_all(contents)?;
+    file.flush()?;
+    Ok(())
+}
+
 /// Puts a file of this computer on the volume, making the folders on its
 /// way. A file that is there already is replaced.
 fn copy_file<T: fatfs::ReadWriteSeek>(source: &Path, volume_path: &[String], root: fatfs::Dir<'_, T>) -> Result<()> {
-    let Some((name, folders)) = volume_path.split_last() else {
+    if volume_path.is_empty() {
         return Err(format!("{} has no place on the volume", source.display()).into());
-    };
+    }
+    let path = volume_path.join("/");
     let contents = fs::read(source).map_err(|e| format!("cannot read {}: {e}", source.display()))?;
-    let put = || -> Result<()> {
-        let mut file = folder_at(root, &folders.join("/"))?.create_file(name)?;
-        file.truncate()?;
-        file.write_all(&contents)?;
-        file.flush()?;
-        Ok(())
-    };
-    put().map_err(|e| format!("cannot put {} on the volume as /{}: {e}", source.display(), volume_path.join("/")).into())
+    put_file(&contents, &path, root)
+        .map_err(|e| format!("cannot put {} on the volume as /{path}: {e}", source.display()).into())
 }
 
 /// The folder at `path` (a path of the volume, with `/` between the names),
@@ -304,6 +311,9 @@ fn data_volume(contents: &Contents<'_>, sectors: u64) -> Result<Vec<u8>> {
         // folders of the user, as its name does.
         desktop_icons(fs.root_dir())?;
         copy_tree(contents.rootfs, &fs.root_dir())?;
+        for (path, font) in fonts::files() {
+            put_file(&font, &path, fs.root_dir())?;
+        }
         for program in contents.programs {
             copy_file(&program.file, &program.volume_path, fs.root_dir())?;
         }

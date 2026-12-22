@@ -17,6 +17,7 @@
 mod disks;
 mod dist;
 mod fatfix;
+mod fonts;
 mod image;
 mod iso;
 mod lab;

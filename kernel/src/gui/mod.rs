@@ -7,6 +7,7 @@ pub use duffos_gfx::{canvas, font, icons, painter, theme};
 pub mod carry;
 pub mod console;
 pub mod desktop;
+pub mod fonts;
 pub mod menu;
 pub mod preview;
 #[cfg(feature = "test-mirror")]

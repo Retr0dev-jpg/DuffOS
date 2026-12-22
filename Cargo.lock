@@ -691,6 +691,7 @@ dependencies = [
  "duffos-pack",
  "duffos-registry",
  "fatfs",
+ "noto-sans-mono-bitmap",
  "smoltcp",
 ]
 

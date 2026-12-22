@@ -1,0 +1,58 @@
+# Phase 7, step 8.4: a font file that is none, and one that is not there.
+# The letters it was needed for are question marks, the log says why, once,
+# and everything else goes on: a text is not lost because it is not shown.
+option features test-mirror,start-windows
+option add-file tests/files/western.txt /System/Fonts/noto-sans-mono-16.font
+option add-file tests/files/central.txt "/Home/Documents/Zażółć.txt"
+wait-serial "shell? /> " 120
+wait-log "Started desktop (" 20
+key alt-tab
+wait-serial "desktop| focus 1" 10
+key home
+key down
+key ret
+wait-serial "font| /System/Fonts/noto-sans-mono-16.font cannot be used" 20
+sleep 300
+key end
+key ret
+wait-serial "notepad| opened /Home/Documents/Zażółć.txt (6 lines)" 20
+wait-serial "font| /System/Fonts/noto-sans-mono-16.font cannot be used" 10
+wait-log "[ WARN ] Font file /System/Fonts/noto-sans-mono-16.font — it is not a font file, or not whole; characters that are not built in are shown as " 10
+sleep 500
+shot d8-font-damaged
+# What is saved is what was there, and not what is seen.
+type "x"
+key backspace
+key ctrl-s
+wait-serial "notepad| saved /Home/Documents/Zażółć.txt" 10
+
+key alt-f4
+wait-serial "desktop| focus 1" 10
+key alt-tab
+wait-serial "desktop| focus 2" 10
+line "rm System/Fonts/noto-sans-mono-16.font"
+wait-serial "shell? /> " 10
+line "reboot"
+wait-serial "is starting" 90
+wait-serial "shell? /> " 120
+key alt-tab
+wait-serial "desktop| focus 1" 10
+key home
+key down
+key ret
+wait-serial "font| /System/Fonts/noto-sans-mono-16.font cannot be used" 20
+sleep 300
+key end
+key ret
+wait-serial "[ WARN ] Font file /System/Fonts/noto-sans-mono-16.font — " 20
+wait-log "notepad| opened /Home/Documents/Zażółć.txt (6 lines)" 10
+key alt-f4
+wait-serial "desktop| focus 1" 10
+key alt-tab
+wait-serial "desktop| focus 2" 10
+line "shutdown"
+wait-exit 90
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-file "/Home/Documents/Zażółć.txt" "Polski: Zażółć gęślą jaźń."
+host-file "/Home/Documents/Zażółć.txt" "Čeština: Příliš žluťoučký kůň úpěl ďábelské ódy."

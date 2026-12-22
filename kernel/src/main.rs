@@ -96,6 +96,7 @@ fn look_after_the_system(desktop_task: Option<TaskId>) -> ! {
         user::reap();
         // The registry may name other programs for the Menu than before.
         apps::refresh();
+        gui::fonts::read_wanted();
         // A program that the user wants ended and that does not end by
         // itself is ended by force after a while.
         let ending = apps::end_overdue();

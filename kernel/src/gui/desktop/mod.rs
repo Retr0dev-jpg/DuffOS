@@ -98,6 +98,7 @@ use self::tray::{Hint, TraySign};
 use self::windows::{Managed, TaskEntry};
 use super::canvas::Rect;
 use super::carry;
+use super::fonts;
 use super::icons::Icon;
 use super::menu::{Menu, MenuItem};
 use super::preview::Preview;
@@ -165,6 +166,8 @@ static WINDOWS_OPENED: AtomicUsize = AtomicUsize::new(0);
 static SETTINGS_CHANGED: AtomicBool = AtomicBool::new(false);
 /// Something has changed that a sign in the taskbar stands for.
 static SIGNS_CHANGED: AtomicBool = AtomicBool::new(false);
+/// What is on the screen can be drawn better than it was.
+static PAINT_AGAIN: AtomicBool = AtomicBool::new(false);
 /// Number of buttons the windows have on the taskbar.
 static TASK_BUTTONS: AtomicUsize = AtomicUsize::new(0);
 /// What the rest of the system asks of the desktop.
@@ -245,6 +248,13 @@ pub fn settings_changed() {
 /// not wait.
 pub fn signs_changed() {
     SIGNS_CHANGED.store(true, Ordering::Release);
+    wake_desktop();
+}
+
+/// Has the desktop paint the whole screen again: letters that were not at
+/// hand are now. Called by [`fonts::read_wanted`].
+pub fn paint_again() {
+    PAINT_AGAIN.store(true, Ordering::Release);
     wake_desktop();
 }
 
@@ -596,6 +606,7 @@ impl Desktop {
     pub fn run(mut self) {
         DESKTOP_TASK.store(task::current().index() + 1, Ordering::Release);
         input::set_consumer(Some(task::current()));
+        fonts::set_up();
         self.add_damage(self.screen());
         let mut last_poll = time::ticks();
         // A time server answered before the desktop was there: the clock
@@ -625,6 +636,9 @@ impl Desktop {
             if SIGNS_CHANGED.swap(false, Ordering::AcqRel) {
                 self.read_signs();
             }
+            if PAINT_AGAIN.swap(false, Ordering::AcqRel) {
+                self.add_damage(self.screen());
+            }
             self.hear_answer();
             self.tick();
             self.update_focus();
@@ -636,6 +650,11 @@ impl Desktop {
                 super::timing::FRAMES.add(super::timing::now().wrapping_sub(began));
             }
             SHOWING.store(true, Ordering::Release);
+            // A letter was drawn whose font file is still on the disk:
+            // the task that looks after the system reads it.
+            if fonts::are_wanted() {
+                task::wake(TaskId::KERNEL);
+            }
 
             let now = time::ticks();
             if now.saturating_sub(last_poll) * time::MS_PER_TICK >= IDLE_WAKEUP_MS {

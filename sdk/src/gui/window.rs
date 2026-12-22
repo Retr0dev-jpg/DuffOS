@@ -23,13 +23,14 @@ use core::cell::{Cell, RefCell};
 use duffos_abi::{self as abi, Error, FOREVER, WindowInfo, call};
 use duffos_gfx::canvas::{Canvas, Rect};
 use duffos_gfx::color::{self, PixelLayout};
+use duffos_gfx::font;
 use duffos_gfx::menu::{self, MenuItem};
 use duffos_gfx::painter::Painter;
 use duffos_gfx::window::RECORD_BYTES;
 pub use duffos_gfx::window::{Cursor, MouseButton, WindowEvent};
 
 use crate::drag::Effect;
-use crate::{appearance, sys};
+use crate::{appearance, fs, sys};
 
 /// A picture of a part of the client area that is larger than this many
 /// pixels is given back when it has been shown; a smaller one is kept for
@@ -98,12 +99,27 @@ fn tell(number: u64, arguments: [u64; 6]) {
     let _ = unsafe { sys::ask(number, arguments) };
 }
 
+/// Reads the font file of a height. The drawing asks for it when the first
+/// character is drawn that is not built into the program.
+fn read_font(height: usize) {
+    let path = font::file_of(height);
+    let file = match fs::metadata(&path) {
+        Ok(found) if found.size <= font::MAX_FILE_BYTES as u64 => fs::read(&path).ok(),
+        _ => None,
+    };
+    match font::give(height, file) {
+        Some(face) => crate::test_line!("font", "read {path} ({} characters)", face.characters()),
+        None => crate::test_line!("font", "{path} cannot be used"),
+    }
+}
+
 impl Window {
     /// The window the system made for this program when it started.
     /// `None` if the program has none: its note names no window.
     pub fn open() -> Option<Rc<Self>> {
         let info = info().ok()?;
         color::set_layout(PixelLayout::unpack(info.layout));
+        font::on_missing(read_font);
         appearance::refresh();
         let (width, height) = (info.width as usize, info.height as usize);
         Some(Rc::new(Self {

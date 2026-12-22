@@ -7,7 +7,8 @@ description = "Drawing for DuffOS: colours, the canvas, the font, the painter, t
 
 [dependencies]
 # Pre-rasterized monospace bitmap font. What is named here is built into the
-# kernel and into every program with a window.
+# kernel and into every program with a window; the other characters and
+# heights are in the font files, which `xtask` writes.
 noto-sans-mono-bitmap = { version = "0.4", default-features = false, features = [
     "regular",
     "bold",

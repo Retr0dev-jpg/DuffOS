@@ -16,6 +16,20 @@ duffos-fs = { path = "../crates/fs" }
 # their files say; and the pictures, to read the one a program asks for.
 duffos-registry = { path = "../crates/registry" }
 duffos-gfx = { path = "../crates/gfx" }
+# The font at every height and with every character it has, for the font
+# files of the volume. The same version the kernel is built with.
+noto-sans-mono-bitmap = { version = "0.4", default-features = false, features = [
+    "regular",
+    "bold",
+    "size_16",
+    "size_20",
+    "size_24",
+    "size_32",
+    "unicode-basic-latin",
+    "unicode-latin-1-supplement",
+    "unicode-latin-extended-a",
+    "unicode-specials",
+] }
 # Makes the package of a program that goes on the volume as one.
 duffos-pack = { path = "../crates/pack", features = ["std"] }
 # The icons of a new desktop, which go on the volume as files.

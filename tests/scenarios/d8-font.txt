@@ -1,0 +1,54 @@
+# Phase 7, step 8.4: the letters of Europe. What Western Europe writes
+# with, and the euro sign, dashes, quotation marks and a few more, is
+# built into every program with a window and into the kernel: no file is
+# read for it. The letters of Central Europe, Turkish and the like come out
+# of the font file of the volume, which is read by whoever draws one of
+# them, when it draws the first: a program for its window, the kernel for
+# the title of a window.
+option features test-mirror,start-windows
+option add-file tests/files/western.txt /western.txt
+option add-file tests/files/central.txt "/Home/Documents/Zażółć gęślą jaźń.txt"
+wait-serial "shell? /> " 120
+wait-log "Started desktop (" 20
+line "cat western.txt"
+wait-serial "shell| Italiano: Perché no? È già così: più in là c’è la città." 20
+wait-serial "shell| Signs: 25,00 € – “già” … ‘così’ • a → b — ½ ² ° © § ± µ × ÿ." 10
+wait-serial "shell? /> " 10
+sleep 500
+shot d8-font-01-western
+line "ls System/Fonts"
+wait-serial "noto-sans-mono-16.font" 10
+wait-serial "noto-sans-mono-20.font" 10
+wait-serial "noto-sans-mono-24.font" 10
+wait-serial "noto-sans-mono-32.font" 10
+wait-serial "OFL.txt" 10
+wait-serial "shell? /> " 10
+reject-serial "font|"
+reject-serial "font file"
+
+# The File Explorer shows a name that needs the file.
+key alt-tab
+wait-serial "desktop| focus 1" 10
+key home
+key down
+key ret
+wait-serial "font| read /System/Fonts/noto-sans-mono-16.font (318 characters)" 20
+sleep 500
+shot d8-font-02-name
+reject-serial "Read font file"
+# So does the title of the window it opens in, which the kernel draws.
+key end
+key ret
+wait-serial "font| read /System/Fonts/noto-sans-mono-16.font (318 characters)" 20
+wait-log "[  OK  ] Read font file /System/Fonts/noto-sans-mono-16.font (318 characters, 70 KiB)" 20
+sleep 800
+shot d8-font-03-window
+key alt-f4
+wait-serial "desktop| focus 1" 10
+key alt-tab
+wait-serial "desktop| focus 2" 10
+line "shutdown"
+wait-exit 90
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"
