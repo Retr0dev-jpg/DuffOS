@@ -249,7 +249,7 @@ pub trait FileSystem {
     /// Writes everything that is still cached to the disk.
     fn sync(&mut self) -> Result<(), FsError>;
 
-    /// Syncs and marks the volume as cleanly unmounted.
+    /// Does what [`Self::settle`] does, as the last call there is.
     fn unmount(&mut self) -> Result<(), FsError>;
 
     /// Reports label, size and free space.
@@ -297,17 +297,23 @@ pub trait FileSystem {
         Err(NOT_OFFERED)
     }
 
-    /// As [`Self::rename`], but a file that has the name `to` is replaced,
-    /// and there is no moment at which neither its old nor its new contents
-    /// are there. FAT32: step 2.7, DuffFS: 2.11.
+    /// As [`Self::rename`], but a file that has the name `to` is replaced by
+    /// the file at `from`; the name keeps the spelling it has. Fails with
+    /// [`FsError::AlreadyExists`] if either of the two is a folder.
+    ///
+    /// There is no moment at which neither the old nor the new contents are
+    /// there. On FAT32 a power cut can come between the last two steps: the
+    /// new contents have both names then, until the check of the volume takes
+    /// away `from`, or `to` if it was made later. DuffFS: step 2.11.
     fn replace(&mut self, from: &str, to: &str) -> Result<(), FsError> {
         let _ = (from, to);
         Err(NOT_OFFERED)
     }
 
     /// As [`Self::sync`], and the volume is marked as clean until the next
-    /// change: for sticks, which are pulled out without a word. FAT32: step
-    /// 2.7, DuffFS: 2.11.
+    /// change: for sticks, which are pulled out without a word, and for a
+    /// computer that is switched off while nobody uses it. A volume that has
+    /// to be checked keeps its mark. DuffFS: step 2.11.
     fn settle(&mut self) -> Result<(), FsError> {
         Err(NOT_OFFERED)
     }

@@ -7,7 +7,8 @@
 //! * clusters beyond the end of a file whose size was not updated any more,
 //! * the long-name part of a folder entry whose main part was never written,
 //! * a second name for a file or a folder, where it was being renamed or
-//!   moved: the new name is written before the old one is taken away.
+//!   moved, or put in the place of another file: the new name leads to it
+//!   before the old one is taken away.
 //!
 //! The check walks every folder, verifies that this is indeed all that is
 //! wrong, and then removes the leftovers. It deliberately repairs nothing
@@ -71,6 +72,8 @@ struct Seen {
     place: Place,
     size: u32,
     is_dir: bool,
+    /// When the entry was made ([`dir::made`]).
+    made: u64,
 }
 
 /// A set of cluster numbers, one bit each.
@@ -205,6 +208,12 @@ impl<D: BlockDevice> Fat32<D> {
                 if entry.is_dir() {
                     self.folder_cluster(entry)?;
                 }
+                let here = Seen {
+                    place,
+                    size: entry.size,
+                    is_dir: entry.is_dir(),
+                    made: dir::made(&directory.raw[entry.short_slot * SLOT_SIZE..][..SLOT_SIZE]),
+                };
                 if entry.first_cluster != 0 {
                     if let Some(first) = seen.get(&entry.first_cluster) {
                         // A second name for the same contents is what an
@@ -220,23 +229,22 @@ impl<D: BlockDevice> Fat32<D> {
                             let parent = self.parent_of(entry.first_cluster)?;
                             if parent == folder {
                                 extra = first.place;
-                                let size = entry.size;
-                                seen.insert(entry.first_cluster, Seen { place, size, is_dir: true });
+                                seen.insert(entry.first_cluster, here);
                             } else if parent != first.place.folder {
                                 return Err(FsError::Corrupt("folder is in two folders, neither its parent"));
                             }
+                        } else if !entry.is_dir() && here.made < first.made {
+                            // What was put in the place of another file was
+                            // made after it. The name to stay is the one the
+                            // contents were to have. After a renaming both
+                            // are as old, and either will do.
+                            extra = first.place;
+                            seen.insert(entry.first_cluster, here);
                         }
                         leftovers.second_names.push(extra);
                         continue;
                     }
-                    seen.insert(
-                        entry.first_cluster,
-                        Seen {
-                            place,
-                            size: entry.size,
-                            is_dir: entry.is_dir(),
-                        },
-                    );
+                    seen.insert(entry.first_cluster, here);
                 }
                 if entry.is_dir() {
                     let cluster = self.folder_cluster(entry)?;

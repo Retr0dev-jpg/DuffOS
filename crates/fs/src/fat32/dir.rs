@@ -314,6 +314,22 @@ pub const DOT_DOT: [u8; 11] = *b"..         ";
 /// name: the times, the first cluster and the size.
 pub const CARRIED_FIELDS: core::ops::Range<usize> = 13..SLOT_SIZE;
 
+/// Makes the short entry of a file lead to the contents of another one:
+/// first cluster, size, attributes, and the times that belong to them. The
+/// entry keeps its name and the time it was made.
+pub fn take_contents(slot: &mut [u8], from: &[u8; SLOT_SIZE]) {
+    slot[11] = from[11];
+    slot[18..].copy_from_slice(&from[18..]);
+}
+
+/// When a short entry says it was made, as a number that is larger for a
+/// later time. Not checked: whatever is there can be compared.
+pub fn made(slot: &[u8]) -> u64 {
+    u64::from(u16::from_le_bytes([slot[16], slot[17]])) << 24
+        | u64::from(u16::from_le_bytes([slot[14], slot[15]])) << 8
+        | u64::from(slot[13])
+}
+
 /// Makes a short entry lead to another first cluster.
 pub fn set_first_cluster(slot: &mut [u8], first_cluster: u32) {
     slot[20..22].copy_from_slice(&((first_cluster >> 16) as u16).to_le_bytes());

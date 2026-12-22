@@ -801,13 +801,20 @@ fn driver_operation(volume: &mut impl FileSystem, model: &mut Tree, rng: &mut Rn
         92..=95 => {
             let (to_folder, to_name, to_key) = random_target(model, rng);
             let to_path = format!("{}/{to_name}", stored_path(model, &to_folder));
-            let result = volume.rename(&path, &to_path);
+            let replacing = rng.chance(50);
+            let result = if replacing { volume.replace(&path, &to_path) } else { volume.rename(&path, &to_path) };
             match existing {
                 None => assert_eq!(result, Err(FsError::NotFound), "{path} to {to_path}"),
                 // The thing itself: at most its spelling changes.
                 Some(_) if to_key == key => {
                     result.unwrap();
                     model.get_mut(&key).unwrap().0 = to_name.into();
+                }
+                Some(Node::File(contents)) if replacing && matches!(model.get(&to_key), Some((_, Node::File(_)))) => {
+                    result.unwrap();
+                    model.remove(&key);
+                    // The name stays as it is spelled.
+                    model.get_mut(&to_key).unwrap().1 = Node::File(contents);
                 }
                 Some(_) if model.contains_key(&to_key) => {
                     assert_eq!(result, Err(FsError::AlreadyExists), "{path} to {to_path}")
@@ -1221,6 +1228,17 @@ fn refused_operations_change_nothing() {
     assert_eq!(volume.remove("/docs"), Err(FsError::FolderNotEmpty));
     assert_eq!(volume.remove("/file.txt/x"), Err(FsError::NotAFolder));
 
+    assert_eq!(volume.replace("/", "/file.txt"), Err(FsError::RootFolder));
+    assert_eq!(volume.replace("/file.txt", "/"), Err(FsError::RootFolder));
+    assert_eq!(volume.replace("/missing", "/file.txt"), Err(FsError::NotFound));
+    assert_eq!(volume.replace("/file.txt", "/missing/file.txt"), Err(FsError::NotFound));
+    assert_eq!(volume.replace("/file.txt", "/a:b"), Err(FsError::InvalidName));
+    assert_eq!(volume.replace("/file.txt", "/docs"), Err(FsError::AlreadyExists));
+    assert_eq!(volume.replace("/docs", "/file.txt"), Err(FsError::AlreadyExists));
+    assert_eq!(volume.replace("/docs", "/docs/in itself"), Err(FsError::IntoItself));
+    // The file in its own place.
+    assert_eq!(volume.replace("/FILE.txt", "/file.txt"), Ok(()));
+
     // Paths are resolved lexically.
     assert_eq!(volume.metadata("/docs/../file.txt").unwrap().name, "file.txt");
     assert_eq!(volume.metadata("//docs//./note.txt").unwrap().size, 4);
@@ -1377,8 +1395,6 @@ fn operations_the_driver_does_not_offer_say_so() {
     volume.write("/a", b"text", WriteMode::Replace).unwrap();
     let before = volume.health();
     let refused = [
-        volume.replace("/a", "/b"),
-        volume.settle(),
         volume.real_name("/A").map(drop),
         volume.access("/a").map(drop),
         volume.rights("/a", 1).map(drop),
@@ -1410,6 +1426,10 @@ fn a_volume_says_how_it_is_doing() {
     volume.sync().unwrap();
     assert_eq!(volume.health(), health(true, false));
     volume.remove("/a.txt").unwrap();
+    assert_eq!(volume.health(), health(true, true));
+    volume.settle().unwrap();
+    assert_eq!(volume.health(), health(false, false));
+    volume.write("/a.txt", b"a", WriteMode::Replace).unwrap();
     assert_eq!(volume.health(), health(true, true));
     volume.unmount().unwrap();
     assert_eq!(volume.health(), health(false, false));
@@ -1455,6 +1475,144 @@ fn the_dirty_flag_follows_the_session() {
     let image = unmount(volume);
     check(&image, Strictness::Clean);
     assert!(!mount(image).was_dirty());
+}
+
+#[test]
+fn a_settled_volume_can_be_switched_off() {
+    let mut volume = mount(format_small(4096));
+    volume.write("/a.txt", &[1u8; 5000], WriteMode::Replace).unwrap();
+    volume.settle().unwrap();
+    check(volume.into_device().as_slice(), Strictness::Clean);
+
+    // The same after every change, however often. What is only looked at
+    // needs no settling, and settling again writes nothing.
+    let mut volume = mount(format_small(4096));
+    for round in 0..4 {
+        volume.write("/a.txt", &[round; 3000], WriteMode::Append).unwrap();
+        volume.settle().unwrap();
+        assert!(!volume.is_marked_dirty());
+        assert_eq!(volume.metadata("/a.txt").unwrap().size, 3000 * (round as u64 + 1));
+    }
+    let disk = volume.into_device();
+    check(disk.as_slice(), Strictness::Clean);
+    let writes = disk.writes;
+    let mut volume = Fat32::mount(disk, clock).unwrap();
+    assert!(!volume.was_dirty());
+    volume.settle().unwrap();
+    assert_eq!(volume.into_device().writes, writes);
+
+    // A volume that has to be checked is not settled by this.
+    let mut volume = mount(format_small(4096));
+    volume.write("/a.txt", b"a", WriteMode::Replace).unwrap();
+    let mut volume = Fat32::mount(volume.into_device(), clock).unwrap();
+    assert!(volume.was_dirty());
+    volume.write("/b.txt", b"b", WriteMode::Replace).unwrap();
+    assert_eq!(volume.settle(), Ok(()));
+    assert!(volume.is_marked_dirty());
+    volume.check().unwrap();
+    volume.settle().unwrap();
+    check(volume.into_device().as_slice(), Strictness::Clean);
+}
+
+/// A disk that keeps what it is told to write in a cache and writes nothing
+/// to the medium until it is told to empty that.
+struct CachingDisk {
+    cached: MemoryDisk,
+    medium: Vec<u8>,
+}
+
+impl BlockDevice for CachingDisk {
+    fn sector_count(&self) -> u64 {
+        self.cached.sector_count()
+    }
+
+    fn read(&mut self, lba: u64, buffer: &mut [u8]) -> Result<(), BlockError> {
+        self.cached.read(lba, buffer)
+    }
+
+    fn write(&mut self, lba: u64, data: &[u8]) -> Result<(), BlockError> {
+        self.cached.write(lba, data)
+    }
+
+    fn flush(&mut self) -> Result<(), BlockError> {
+        self.medium.copy_from_slice(self.cached.as_slice());
+        Ok(())
+    }
+}
+
+#[test]
+fn the_mark_is_on_the_medium_before_the_first_change() {
+    let base = format_small(4096);
+    let mut marked = base.clone();
+    marked[0x41] |= 1;
+    // What a power cut leaves of these disks is their medium.
+    let after = |steps: fn(&mut Fat32<CachingDisk>)| {
+        let disk = CachingDisk {
+            cached: MemoryDisk::from_vec(base.clone()),
+            medium: base.clone(),
+        };
+        let mut volume = Fat32::mount(disk, clock).unwrap();
+        steps(&mut volume);
+        volume.into_device().medium
+    };
+
+    let medium = after(|volume| volume.write("/a.txt", b"a", WriteMode::Replace).unwrap());
+    assert!(medium == marked, "the mark and nothing else");
+    let medium = after(|volume| {
+        volume.write("/a.txt", b"a", WriteMode::Replace).unwrap();
+        volume.create_dir("/b").unwrap();
+        volume.sync().unwrap();
+        volume.remove("/a.txt").unwrap();
+    });
+    let mut volume = mount(medium);
+    assert!(volume.was_dirty());
+    assert_eq!(read_all(&mut volume, "/a.txt"), b"a");
+    // After the volume was settled it is the same again.
+    let medium = after(|volume| {
+        volume.write("/a.txt", b"a", WriteMode::Replace).unwrap();
+        volume.settle().unwrap();
+        volume.remove("/a.txt").unwrap();
+    });
+    let mut volume = mount(medium);
+    assert!(volume.was_dirty());
+    assert_eq!(read_all(&mut volume, "/a.txt"), b"a");
+}
+
+/// A disk that cannot empty its cache, and says so.
+struct NeverFlushes(MemoryDisk);
+
+impl BlockDevice for NeverFlushes {
+    fn sector_count(&self) -> u64 {
+        self.0.sector_count()
+    }
+
+    fn read(&mut self, lba: u64, buffer: &mut [u8]) -> Result<(), BlockError> {
+        self.0.read(lba, buffer)
+    }
+
+    fn write(&mut self, lba: u64, data: &[u8]) -> Result<(), BlockError> {
+        self.0.write(lba, data)
+    }
+
+    fn flush(&mut self) -> Result<(), BlockError> {
+        Err(BlockError::DeviceError)
+    }
+}
+
+#[test]
+fn a_disk_that_cannot_empty_its_cache_can_be_used() {
+    let mut volume = Fat32::mount(NeverFlushes(MemoryDisk::from_vec(format_small(4096))), clock).unwrap();
+    volume.write("/a.txt", b"a", WriteMode::Replace).unwrap();
+    assert_eq!(read_all(&mut volume, "/a.txt"), b"a");
+    let refused = Err(FsError::Disk(BlockError::DeviceError));
+    assert_eq!(volume.sync(), refused);
+    assert_eq!(volume.settle(), refused);
+    assert_eq!(volume.unmount(), refused);
+    // Nobody knows what it made of the changes, and the volume says so.
+    let mut volume = mount(volume.into_device().0.into_vec());
+    assert!(volume.was_dirty());
+    assert_eq!(volume.check().unwrap().damage, None);
+    assert_eq!(read_all(&mut volume, "/a.txt"), b"a");
 }
 
 #[test]
@@ -1793,7 +1951,167 @@ fn power_loss_during_a_rename_leaves_one_of_the_two_names() {
     assert!(second_names >= RENAME_STEPS.len() as u32, "only {second_names} second names");
 }
 
-/// The volume of the test above after all its renamings, unmounted.
+/// A clock that is a minute further every time somebody looks at it.
+fn running_clock() -> Timestamp {
+    thread_local!(static MINUTES: Cell<u32> = const { Cell::new(0) });
+    let minutes = MINUTES.get();
+    MINUTES.set(minutes + 1);
+    Timestamp {
+        hour: (minutes / 60 % 24) as u8,
+        minute: (minutes % 60) as u8,
+        day: (minutes / (24 * 60) % 28) as u8 + 1,
+        month: (minutes / (28 * 24 * 60) % 12) as u8 + 1,
+        ..CLOCK
+    }
+}
+
+/// Files that are put in the place of others: from, to.
+const REPLACE_STEPS: &[(&str, &str)] = &[
+    // In the same folder, the new file behind the old one and before it.
+    ("/settings.new", "/settings.txt"),
+    ("/a", "/settings.txt"),
+    // Between folders, both ways.
+    ("/drafts/a letter with a long name.txt", "/letter with a name that is long as well.txt"),
+    ("/letter with a name that is long as well.txt", "/drafts/old letter.txt"),
+    // One that has contents by one that has none, and the other way round.
+    ("/empty", "/full"),
+    ("/drafts/full too", "/empty too"),
+];
+
+#[test]
+fn power_loss_while_replacing_leaves_the_old_or_the_new_contents() {
+    let mut rng = Rng(0x5EED_0013);
+    let data = rng.bytes(40_000);
+    let files: [(&str, &[u8]); 10] = [
+        ("/a", &data[..700]),
+        ("/settings.txt", &data[1000..9000]),
+        ("/settings.new", &data[2000..13_000]),
+        ("/drafts/old letter.txt", &data[3000..4000]),
+        ("/letter with a name that is long as well.txt", &data[..20_000]),
+        ("/drafts/a letter with a long name.txt", &data[5000..5010]),
+        ("/full", &data[..5000]),
+        ("/empty", b""),
+        ("/empty too", b""),
+        ("/drafts/full too", &data[..5000]),
+    ];
+
+    // With a clock that runs, `to` is the older of the two files except in
+    // the second step, and stays. With one that stands still nobody can say
+    // which of the two names is the one to keep.
+    for (clock, runs) in [(running_clock as fn() -> Timestamp, true), (clock, false)] {
+        let mut volume = Fat32::mount(MemoryDisk::from_vec(format_small(4096)), clock).unwrap();
+        volume.create_dir("/drafts").unwrap();
+        for (path, contents) in files {
+            volume.write(path, contents, WriteMode::Replace).unwrap();
+        }
+        volume.unmount().unwrap();
+        let base = volume.into_device().into_vec();
+        check(&base, Strictness::Clean);
+
+        let mut volume = Fat32::mount(MemoryDisk::from_vec(base.clone()), clock).unwrap();
+        let mut trees = vec![driver_tree(&mut volume)];
+        for (from, to) in REPLACE_STEPS {
+            volume.replace(from, to).unwrap();
+            let mut expected = trees.last().unwrap().clone();
+            let (_, contents) = expected.remove(*from).unwrap();
+            expected.get_mut(*to).unwrap().1 = contents;
+            let tree = driver_tree(&mut volume);
+            assert!(tree == expected, "{from} to {to}: {:?}", tree.keys().collect::<Vec<_>>());
+            trees.push(tree);
+        }
+        volume.unmount().unwrap();
+        let disk = volume.into_device();
+        check(disk.as_slice(), Strictness::Clean);
+
+        let (mut second_names, mut under_the_first) = (0, 0);
+        for budget in 0..disk.writes {
+            let (disk, _) = FailingDisk::new(base.clone(), budget, false, BlockError::Timeout);
+            let mut volume = Fat32::mount(disk, clock).unwrap();
+            let completed = REPLACE_STEPS.iter().take_while(|(from, to)| volume.replace(from, to).is_ok()).count();
+            let mut volume = mount(volume.into_device().inner.into_vec());
+            let report = volume.check().unwrap();
+            assert_eq!(report.damage, None, "budget {budget}");
+            second_names += report.second_names;
+            let tree = driver_tree(&mut volume);
+            let before = &trees[completed];
+            let (from, to) = REPLACE_STEPS.get(completed).copied().unwrap_or_default();
+            // Contents that take no room have no name to lose.
+            let twice = before.get(from).is_some_and(|(_, node)| *node == Node::File(Vec::new())) && tree.contains_key(from);
+            let done = trees.get(completed + 1).is_some_and(|after| tree == *after);
+            if !done && tree != *before && !twice {
+                let mut only_first = before.clone();
+                only_first.remove(to);
+                assert!(tree == only_first, "budget {budget}: neither of the two after step {completed}");
+                assert!(!runs || completed == 1, "budget {budget}: {to} is gone though {from} was made later");
+                under_the_first += 1;
+            }
+            volume.write("/after the crash.txt", b"still works", WriteMode::Replace).unwrap();
+            check(&unmount(volume), Strictness::Clean);
+        }
+        assert!(second_names >= REPLACE_STEPS.len() as u32 - 1, "only {second_names} second names");
+        assert!(under_the_first > 0, "the case with the wrong clock was not met");
+    }
+}
+
+#[test]
+fn a_replaced_file_keeps_its_name_and_gets_the_rest() {
+    let mut volume = Fat32::mount(MemoryDisk::from_vec(format_small(4096)), running_clock).unwrap();
+    let replace = WriteMode::Replace;
+    volume.write("/Letter to the bank.txt", &[1u8; 9000], replace).unwrap();
+    volume.write("/letter.new", &[2u8; 700], replace).unwrap();
+    let new = volume.metadata("/letter.new").unwrap();
+    let free = volume.info().unwrap().free_bytes;
+    volume.replace("/LETTER.NEW", "/letter TO the BANK.txt").unwrap();
+    let after = volume.metadata("/letter to the bank.txt").unwrap();
+    assert_eq!((after.name.as_str(), after.size, after.modified), ("Letter to the bank.txt", 700, new.modified));
+    assert_eq!(read_all(&mut volume, "/letter to the bank.txt"), [2u8; 700]);
+    assert_eq!(volume.metadata("/letter.new"), Err(FsError::NotFound));
+    assert_eq!(volume.info().unwrap().free_bytes, free + 9 * 1024, "the old contents are gone");
+    // Without a file in its way this is a renaming, for a folder too.
+    volume.replace("/letter to the bank.txt", "/Letter.txt").unwrap();
+    assert_eq!(volume.metadata("/letter.txt").unwrap().name, "Letter.txt");
+    volume.create_dir("/Letters").unwrap();
+    volume.replace("/Letters", "/Post").unwrap();
+    assert!(volume.metadata("/post").unwrap().is_dir);
+    check(&unmount(volume), Strictness::Clean);
+}
+
+#[test]
+fn replacing_goes_on_after_the_disk_failed_in_the_middle() {
+    let mut volume = mount(format_small(4096));
+    volume.write("/old", &[1u8; 9000], WriteMode::Replace).unwrap();
+    volume.write("/new", &[2u8; 9000], WriteMode::Replace).unwrap();
+    let base = unmount(volume);
+    let mut twice = 0;
+    for position in 0..40 {
+        let countdown = Rc::new(Cell::new(None));
+        let disk = GlitchDisk {
+            inner: MemoryDisk::from_vec(base.clone()),
+            countdown: countdown.clone(),
+            error: BlockError::DeviceError,
+        };
+        let mut volume = Fat32::mount(disk, clock).unwrap();
+        countdown.set(Some(position));
+        let first = volume.replace("/new", "/old");
+        countdown.set(None);
+        if first.is_err() {
+            twice += 1;
+            match volume.replace("/new", "/old") {
+                Ok(()) => {}
+                // It was over but for the clusters of the old contents.
+                Err(error) => assert_eq!(error, FsError::NotFound, "position {position}"),
+            }
+        }
+        assert_eq!(read_all(&mut volume, "/old"), [2u8; 9000], "position {position}");
+        assert_eq!(volume.metadata("/new"), Err(FsError::NotFound), "position {position}");
+        volume.check().unwrap();
+        volume.unmount().unwrap();
+        check(volume.into_device().inner.as_slice(), Strictness::Clean);
+    }
+    assert!(twice > 5, "only {twice} failures");
+}
+
+/// The volume of the test about renamings after all of them, unmounted.
 fn volume_image_after(base: &[u8]) -> Vec<u8> {
     let mut volume = mount(base.to_vec());
     for (from, to) in RENAME_STEPS {
@@ -2059,6 +2377,9 @@ fn exercise(volume: &mut Fat32<MemoryDisk>) -> bool {
     }
     note(volume.create_contiguous("/dir/one piece with a long name.raw", 20_000));
     note(volume.create_contiguous("/too much", u32::MAX));
+    note(volume.replace("/fuzz.txt", "/hello.txt"));
+    note(volume.settle());
+    note(volume.replace("/dir/fuzz with a long name.txt", "/big.bin"));
     note(volume.remove("/big.bin"));
     note(volume.remove("/dir/sub/deep.txt"));
     note(volume.remove("/dir/sub"));

@@ -20,11 +20,20 @@
 //! * a file's size is updated last, after its data and its chain.
 //!
 //! The volume is marked dirty before the first change and marked clean again
-//! by [`FileSystem::unmount`], so an interrupted session can be recognized.
-//! [`Fat32::check`] then verifies the volume and gives leaked clusters back.
-//! A session in which the disk failed a request counts as interrupted too:
-//! the operation that was cut short may have leaked clusters, so the volume
-//! keeps its mark and is checked the next time it is mounted.
+//! by [`FileSystem::settle`] and [`FileSystem::unmount`], so an interrupted
+//! session can be recognized. [`Fat32::check`] then verifies the volume and
+//! gives leaked clusters back. A session in which the disk failed a request
+//! counts as interrupted too: the operation that was cut short may have
+//! leaked clusters, so the volume keeps its mark and is checked the next time
+//! it is mounted.
+//!
+//! All this is about the order in which the disk is told. One with a write
+//! cache may carry the writes out in another order, and what a power cut
+//! leaves of them is then a matter of luck, until [`FileSystem::sync`] has
+//! emptied the cache. A cache that is emptied after every write would make a
+//! disk crawl, so the driver does it in one place only: between the mark and
+//! the first change. Whatever the disk made of the changes, the volume says
+//! that it was being changed.
 //!
 //! # Robustness
 //!
@@ -642,6 +651,21 @@ impl<D: BlockDevice> Fat32<D> {
         Ok(end - 1)
     }
 
+    /// Makes the entry of a file lead to the contents of another one, whose
+    /// entry `carried` is, with one write of one sector. The entry keeps its
+    /// name and says as before when it was made: of the two names the
+    /// contents have now, that tells [`Self::check`] which one is to stay.
+    fn take_over(
+        &mut self,
+        directory: &mut Directory,
+        entry: &DirEntry,
+        carried: &[u8; SLOT_SIZE],
+    ) -> Result<(), FsError> {
+        let short = &mut directory.raw[entry.short_slot * SLOT_SIZE..(entry.short_slot + 1) * SLOT_SIZE];
+        dir::take_contents(short, carried);
+        self.store_dir(directory, entry.short_slot..entry.short_slot + 1)
+    }
+
     /// Takes an entry out of a loaded folder and writes that to the disk.
     /// What the entry led to is not touched.
     fn erase_entry(&mut self, directory: &mut Directory, entry: &DirEntry) -> Result<(), FsError> {
@@ -672,6 +696,11 @@ impl<D: BlockDevice> Fat32<D> {
         sector[bpb::STATE_OFFSET] |= bpb::STATE_DIRTY;
         self.device.write(0, &sector)?;
         self.flag_set = true;
+        // The mark has to be on the medium before anything it stands for. A
+        // disk that cannot do that still gets the change: to refuse it would
+        // help nobody, and what `Watched` notes about the failure keeps the
+        // volume marked until it was checked.
+        let _ = self.device.flush();
         Ok(())
     }
 
@@ -997,6 +1026,45 @@ impl<D: BlockDevice> FileSystem for Fat32<D> {
         self.finish()
     }
 
+    fn replace(&mut self, from: &str, to: &str) -> Result<(), FsError> {
+        let from = path::normalize(path::ROOT, from);
+        let to = path::normalize(path::ROOT, to);
+        if from == path::ROOT || to == path::ROOT {
+            return Err(FsError::RootFolder);
+        }
+        let (mut source, _, existing) = self.locate(&from)?;
+        let entry = existing.ok_or(FsError::NotFound)?;
+        let (mut target, _, taken) = self.locate(&to)?;
+        let same_folder = source.clusters[0] == target.clusters[0];
+        let old = match taken {
+            Some(found) if !(same_folder && found.short_slot == entry.short_slot) => found,
+            // The name is free, or it is the file's own in another spelling.
+            _ => return self.rename(&from, &to),
+        };
+        if entry.is_dir() || old.is_dir() {
+            return Err(FsError::AlreadyExists);
+        }
+        self.mark_dirty()?;
+
+        // The new contents get their second name first, by the write that
+        // takes the old ones their only name. Then the first name goes, and
+        // last the clusters of the old contents, which nothing leads to by
+        // now. In between, the check finds two names (see `check`).
+        let mut carried = [0u8; SLOT_SIZE];
+        carried.copy_from_slice(&source.raw[entry.short_slot * SLOT_SIZE..(entry.short_slot + 1) * SLOT_SIZE]);
+        if same_folder {
+            self.take_over(&mut source, &old, &carried)?;
+        } else {
+            self.take_over(&mut target, &old, &carried)?;
+        }
+        self.erase_entry(&mut source, &entry)?;
+        // The two already share their contents if this was tried before and
+        // the disk failed in the middle.
+        let freed = if old.first_cluster == entry.first_cluster { Ok(0) } else { self.free_chain(old.first_cluster) };
+        self.finish()?;
+        freed.map(|_| ())
+    }
+
     fn sync(&mut self) -> Result<(), FsError> {
         self.fat.flush(&mut self.device)?;
         if self.info_stale {
@@ -1014,6 +1082,10 @@ impl<D: BlockDevice> FileSystem for Fat32<D> {
     }
 
     fn unmount(&mut self) -> Result<(), FsError> {
+        self.settle()
+    }
+
+    fn settle(&mut self) -> Result<(), FsError> {
         self.sync()?;
         // A volume that was found dirty keeps its mark unless a check has
         // shown it to be sound: it still needs to be looked at. So does one
