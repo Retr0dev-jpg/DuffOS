@@ -11,6 +11,7 @@ Commands:
   mkdir <folder>...    create folders
   rm [-r] <path>...    remove files and empty folders; -r removes folders
                        together with everything inside them
+  sync                 wait until all changes are safe on the disk
   echo [text]          print text
   notepad [file]       open Notepad, with the file if one is named
   clear                clear the window

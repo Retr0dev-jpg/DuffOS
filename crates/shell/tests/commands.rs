@@ -3,7 +3,7 @@
 use std::io::Cursor;
 use std::sync::OnceLock;
 
-use duffos_fs::block::{MemoryDisk, SECTOR_SIZE};
+use duffos_fs::block::{BlockError, MemoryDisk, SECTOR_SIZE};
 use duffos_fs::fat32::Fat32;
 use duffos_fs::{FileSystem, FsError, Metadata, Timestamp, WriteMode};
 use duffos_registry::{Registry, Value};
@@ -68,6 +68,8 @@ struct TestEnv {
     registry: Registry,
     /// Whether what the registry is told stays off the disk.
     registry_unsaved: bool,
+    /// How often everything was to be on the disk for good.
+    syncs: usize,
 }
 
 /// One answer of a program that the tests make up.
@@ -106,6 +108,7 @@ impl TestEnv {
             asked_to_end: 0,
             registry: Registry::new(),
             registry_unsaved: false,
+            syncs: 0,
         }
     }
 
@@ -218,6 +221,14 @@ impl Env for TestEnv {
         self.volume.remove(path)
     }
 
+    fn sync(&mut self) -> Result<(), FsError> {
+        self.syncs += 1;
+        match self.writes_left {
+            Some(0) => Err(FsError::Disk(BlockError::DeviceError)),
+            _ => self.volume.sync(),
+        }
+    }
+
     fn start_program(&mut self, path: &str, arguments: &[String], folder: &str) -> Result<(), String> {
         assert!(self.running.is_none(), "a program was started while another one ran");
         // Like the system, the tests take a file for a program only if it
@@ -308,8 +319,8 @@ fn help_lists_every_command() {
     let (mut env, mut shell) = (TestEnv::new(), Shell::new());
     let help = env.run(&mut shell, "help");
     for name in [
-        "help", "ls", "cd", "pwd", "cat", "mkdir", "rm", "echo", "notepad", "clear", "dmesg", "reg", "ipconfig", "ping",
-        "nslookup", "arp", "netstat", "curl", "reboot", "shutdown",
+        "help", "ls", "cd", "pwd", "cat", "mkdir", "rm", "sync", "echo", "notepad", "clear", "dmesg", "reg", "ipconfig",
+        "ping", "nslookup", "arp", "netstat", "curl", "reboot", "shutdown",
     ] {
         assert!(
             help.lines().any(|line| line.starts_with(&format!("  {name} "))),
@@ -803,6 +814,21 @@ fn dmesg_prints_the_kernel_log() {
 }
 
 #[test]
+fn sync_waits_for_the_disk() {
+    let (mut env, mut shell) = (TestEnv::new(), Shell::new());
+    env.quiet(&mut shell, "echo a line > a.txt");
+    assert!(env.volume.health().unsynced);
+    env.quiet(&mut shell, "sync");
+    assert_eq!(env.syncs, 1);
+    assert!(!env.volume.health().unsynced);
+    assert_eq!(env.run(&mut shell, "sync now"), "sync: unexpected argument \"now\" (usage: sync)\n");
+    assert_eq!(env.syncs, 1);
+    env.writes_left = Some(0);
+    assert_eq!(env.run(&mut shell, "sync"), "sync: disk error (device reported an error)\n");
+    env.check();
+}
+
+#[test]
 fn clear_empties_the_terminal() {
     let (mut env, mut shell) = (TestEnv::new(), Shell::new());
     env.quiet(&mut shell, "clear");
@@ -1025,6 +1051,9 @@ impl Env for SlowToEnd<'_> {
     }
     fn remove(&mut self, path: &str) -> Result<(), FsError> {
         self.0.remove(path)
+    }
+    fn sync(&mut self) -> Result<(), FsError> {
+        self.0.sync()
     }
     fn start_program(&mut self, path: &str, arguments: &[String], folder: &str) -> Result<(), String> {
         self.0.start_program(path, arguments, folder)

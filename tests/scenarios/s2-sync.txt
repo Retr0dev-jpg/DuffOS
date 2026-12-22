@@ -1,0 +1,51 @@
+# What has to outlast a power cut, part 1 of 3: a program puts a file in the
+# place of another one and waits until the disk has it, and is refused where
+# the files are the system's; "sync" does the waiting at the Command Prompt;
+# a value of the registry is on the disk when the prompt comes back. Then
+# the machine is switched off. Part 2 looks at what is there.
+option features test-mirror,start-windows
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "/samples/faults.app replace"
+wait-serial "shell| faults: this program puts files in the place of others, its own and the system's." 30
+wait-serial "shell| faults: writing two files: done" 10
+wait-serial "shell| faults: putting the new one in the place of the old one: done" 10
+wait-serial "shell| faults: waiting until the disk has it: done" 10
+wait-serial "shell| faults: there is \"the new text\" now" 10
+wait-serial "shell| faults: the new one once more: refused (no such file or folder)" 10
+wait-serial "shell| faults: putting it where nothing is: done" 10
+wait-serial "shell| faults: putting it in the place of a folder: refused (already exists)" 10
+wait-serial "shell| faults: putting it in the place of the system's: refused (" 10
+wait-serial "shell| faults: putting the system's in its place: refused (" 10
+wait-serial "shell| faults: putting it among the programs: refused (" 10
+wait-serial "shell| faults: removing it: done" 10
+wait-serial "shell| faults: every answer was the expected one, and I am still here." 10
+wait-serial "shell? /> " 10
+
+line "sync now"
+wait-serial "shell| sync: unexpected argument \"now\" (usage: sync)" 10
+wait-serial "shell? /> " 10
+line "echo this one is safe > /tmp/safe.txt"
+wait-serial "shell? /> " 10
+line "sync"
+wait-serial "shell? /> " 10
+
+# The file of a branch is replaced when it is there already.
+line "reg set apps/notes/title = first"
+wait-serial "shell? /> " 10
+line "reg set apps/notes/title = second"
+wait-serial "shell? /> " 10
+line "reg set system/desktop/colour = Sage"
+wait-log "[  OK  ] Changed registry (system/desktop/colour = Sage; saved to /System/Registry/system.txt)" 10
+wait-serial "shell? /> " 10
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"
+quit
+host-file "/tmp/safe.txt" "this one is safe"
+host-missing "/tmp/faults-old.txt"
+host-missing "/tmp/faults-new.txt"
+host-file "/System/Registry/apps/notes.txt" "title = second"
+host-missing "/System/Registry/apps/notes.new"
+host-file "/System/Registry/system.txt" "desktop/colour = Sage"
+host-missing "/System/Registry/system.new"

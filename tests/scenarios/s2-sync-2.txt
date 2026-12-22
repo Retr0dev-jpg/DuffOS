@@ -1,0 +1,22 @@
+# What has to outlast a power cut, part 2 of 3: the start after the machine
+# was switched off right after the last change. The volume is checked, there
+# is nothing to put right, and everything is there. Nothing is changed this
+# time, and the machine is switched off again after a while: the volume was
+# found to be sound and says so by then.
+option keep-image
+option features test-mirror,start-windows
+wait-serial "[ WARN ] Root file system — it was not unmounted cleanly; checking it" 120
+wait-serial "[  OK  ] Checked root file system ({n} files, {n} folders; freed 0 lost clusters, cleared 0 stray name entries, removed 0 names left by renaming, repaired 0 FAT sectors)" 60
+wait-serial "[  OK  ] Started registry (/System/Registry: 2 branches, 2 values)" 60
+wait-serial "shell? /> " 120
+line "cat /tmp/safe.txt"
+wait-serial "shell| this one is safe" 10
+wait-serial "shell? /> " 10
+line "reg"
+wait-serial "shell| apps/notes/title = second" 10
+wait-serial "shell| system/desktop/colour = Sage" 10
+wait-serial "shell? /> " 10
+sleep 38000
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+quit

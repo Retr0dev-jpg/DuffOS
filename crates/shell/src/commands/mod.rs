@@ -47,6 +47,7 @@ commands! {
     cat: CAT;
     mkdir: MKDIR;
     rm: RM;
+    sync: SYNC;
     echo: ECHO;
     notepad: NOTEPAD;
     clear: CLEAR;

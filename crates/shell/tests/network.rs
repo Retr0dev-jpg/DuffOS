@@ -189,6 +189,10 @@ impl Env for Lab {
         Err(FsError::NotFound)
     }
 
+    fn sync(&mut self) -> Result<(), FsError> {
+        Ok(())
+    }
+
     fn open_notepad(&mut self, _: Option<&str>) -> Result<(), String> {
         Ok(())
     }

@@ -1,0 +1,16 @@
+# What has to outlast a power cut, part 3 of 3: the start after a session that
+# checked the volume, changed nothing and never ended. There is nothing to
+# check any more.
+option keep-image
+option features test-mirror,start-windows
+wait-serial "[  OK  ] Mounted FAT32 volume \"DUFFOS\" as / (" 120
+wait-serial "shell? /> " 120
+line "cat /tmp/safe.txt"
+wait-serial "shell| this one is safe" 10
+wait-serial "shell? /> " 10
+line "shutdown"
+wait-exit 60
+reject-serial "not unmounted cleanly"
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"

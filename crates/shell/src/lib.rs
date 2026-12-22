@@ -70,6 +70,9 @@ pub trait Env {
     /// Removes a file or an empty folder.
     fn remove(&mut self, path: &str) -> Result<(), FsError>;
 
+    /// Waits until every change made so far is on the disk for good.
+    fn sync(&mut self) -> Result<(), FsError>;
+
     /// Opens Notepad in a window of its own: with the file at `path`, or
     /// empty. The error is a sentence that says why it could not be opened.
     fn open_notepad(&mut self, path: Option<&str>) -> Result<(), String>;
