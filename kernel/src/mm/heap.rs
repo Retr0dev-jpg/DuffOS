@@ -3,9 +3,16 @@
 //! The heap is a virtual region starting at [`paging::HEAP_BASE`]. It starts
 //! small and grows by mapping more pages whenever an allocation does not fit.
 //! Free space is tracked by the free-list allocator from `duffos-kcore`.
+//!
+//! To grow means to clear at least a megabyte, which takes long. So it is done
+//! without the lock of the heap: whoever finds no room lets go of it, sets
+//! addresses aside that nobody else gets, maps memory there, and takes the lock
+//! again to add it. Two tasks may find no room at the same moment, and both
+//! grow the heap. That costs memory, which the next ones use, and nothing else.
 
 use core::alloc::{GlobalAlloc, Layout};
 use core::ptr::NonNull;
+use core::sync::atomic::{AtomicU64, Ordering};
 
 use duffos_kcore::heap::FreeList;
 
@@ -20,50 +27,61 @@ const GROW_BYTES: u64 = 1024 * 1024;
 /// Upper bound of the heap region.
 const MAX_BYTES: u64 = 64 * 1024 * 1024 * 1024;
 
-struct Heap {
-    list: FreeList,
-    /// First address above the mapped part of the heap; zero before `init`.
-    end: u64,
+static HEAP: SpinLock<FreeList> = SpinLock::new("kernel-heap", FreeList::new());
+
+/// First address of the heap region that is not set aside yet; zero before
+/// [`init`].
+static END: AtomicU64 = AtomicU64::new(0);
+
+/// Memory that was mapped for the heap and that nobody uses yet.
+struct Region {
+    start: u64,
+    bytes: u64,
 }
 
-impl Heap {
-    /// Maps at least `bytes` more memory at the end of the heap.
-    fn grow(&mut self, bytes: u64) -> Result<(), MapError> {
-        if self.end == 0 {
-            return Err(MapError::NotReady);
-        }
+impl Region {
+    /// Maps at least `bytes` of new memory in the heap region. Must not be
+    /// called with the lock of the heap held.
+    fn map(bytes: u64) -> Result<Self, MapError> {
         let bytes = bytes.checked_next_multiple_of(PAGE_SIZE).ok_or(MapError::BadAddress)?;
-        if self.end - paging::HEAP_BASE + bytes > MAX_BYTES {
-            return Err(MapError::OutOfMemory);
+        let limit = paging::HEAP_BASE + MAX_BYTES;
+        let start = END
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |end| {
+                if end == 0 {
+                    return None;
+                }
+                end.checked_add(bytes).filter(|&end| end <= limit)
+            })
+            .map_err(|end| if end == 0 { MapError::NotReady } else { MapError::OutOfMemory })?;
+        if let Err(error) = paging::map_kernel_pages(start, (bytes / PAGE_SIZE) as usize) {
+            // The addresses are free again, unless somebody has set aside the
+            // ones after them by now. Then they stay unused for good, and there
+            // are enough others.
+            let _ = END.compare_exchange(start + bytes, start, Ordering::AcqRel, Ordering::Relaxed);
+            return Err(error);
         }
-        paging::map_kernel_pages(self.end, (bytes / PAGE_SIZE) as usize)?;
-        // SAFETY: the range was just mapped to fresh frames and belongs to
-        // the heap exclusively; it directly follows the previous end.
-        unsafe { self.list.add_region(self.end as usize, bytes as usize) };
-        self.end += bytes;
-        Ok(())
+        Ok(Self { start, bytes })
+    }
+
+    /// Hands the memory to the heap.
+    fn add_to(self, heap: &mut FreeList) {
+        // SAFETY: the range was just mapped to fresh frames, at addresses that
+        // were set aside for this region alone.
+        unsafe { heap.add_region(self.start as usize, self.bytes as usize) };
     }
 }
-
-static HEAP: SpinLock<Heap> = SpinLock::new(
-    "kernel-heap",
-    Heap {
-        list: FreeList::new(),
-        end: 0,
-    },
-);
 
 /// Creates the heap. Returns the number of bytes initially mapped.
 pub fn init() -> Result<u64, MapError> {
-    let mut heap = HEAP.lock();
-    if heap.end != 0 {
-        return Err(MapError::NotReady);
-    }
-    heap.end = paging::HEAP_BASE;
-    match heap.grow(INITIAL_BYTES) {
-        Ok(()) => Ok(INITIAL_BYTES),
+    END.compare_exchange(0, paging::HEAP_BASE, Ordering::AcqRel, Ordering::Relaxed)
+        .map_err(|_| MapError::NotReady)?;
+    match Region::map(INITIAL_BYTES) {
+        Ok(region) => {
+            region.add_to(&mut HEAP.lock());
+            Ok(INITIAL_BYTES)
+        }
         Err(error) => {
-            heap.end = 0;
+            END.store(0, Ordering::Release);
             Err(error)
         }
     }
@@ -72,7 +90,7 @@ pub fn init() -> Result<u64, MapError> {
 /// Returns `(mapped, free)` heap bytes.
 pub fn usage() -> (usize, usize) {
     let heap = HEAP.lock();
-    (heap.list.total_bytes(), heap.list.free_bytes())
+    (heap.total_bytes(), heap.free_bytes())
 }
 
 /// Exercises the heap: a small allocation, an allocation larger than the
@@ -118,25 +136,31 @@ struct KernelAllocator;
 // is serialized by the heap lock.
 unsafe impl GlobalAlloc for KernelAllocator {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        let mut heap = HEAP.lock();
-        if let Some(block) = heap.list.alloc(layout.size(), layout.align()) {
-            return block.as_ptr();
+        let take = |heap: &mut FreeList| heap.alloc(layout.size(), layout.align());
+        let pointer = |block: Option<NonNull<u8>>| block.map_or(core::ptr::null_mut(), NonNull::as_ptr);
+        let block = take(&mut HEAP.lock());
+        if block.is_some() {
+            return pointer(block);
         }
         // Not enough contiguous space: grow, preferably by a generous step,
         // otherwise by the bare minimum.
         let needed = (layout.size() as u64).saturating_add(layout.align() as u64);
-        if heap.grow(needed.max(GROW_BYTES)).is_err() && heap.grow(needed).is_err() {
-            return core::ptr::null_mut();
+        let region = Region::map(needed.max(GROW_BYTES)).or_else(|_| Region::map(needed));
+        let mut heap = HEAP.lock();
+        if let Ok(region) = region {
+            // Added and used in one hold of the lock, so that nobody comes in
+            // between: there is room now.
+            region.add_to(&mut heap);
         }
-        heap.list
-            .alloc(layout.size(), layout.align())
-            .map_or(core::ptr::null_mut(), NonNull::as_ptr)
+        // If there was no memory to grow with, it may be because somebody else
+        // has just grown the heap with the last of it.
+        pointer(take(&mut heap))
     }
 
     unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
         if let Some(block) = NonNull::new(ptr) {
             // SAFETY: `ptr` came from `alloc` with the same layout.
-            unsafe { HEAP.lock().list.dealloc(block, layout.size(), layout.align()) };
+            unsafe { HEAP.lock().dealloc(block, layout.size(), layout.align()) };
         }
     }
 }

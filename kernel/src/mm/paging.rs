@@ -717,8 +717,12 @@ impl Drop for FrameList {
 /// Everything that can fail comes first: the frames, and the tables that are
 /// missing. If the pages were entered as the frames come, a failure in the
 /// middle would mean to take pages away again and to have every processor
-/// forget them, and that is not allowed in here: the heap grows with its lock
-/// held.
+/// forget them, and that is not allowed in here: somebody who holds a spin lock
+/// may want memory, and the heap then grows in the middle of that.
+///
+/// The pages are cleared with no lock held and interrupts as they are for the
+/// caller. That takes the longest by far. The lock of the page tables is taken
+/// for a few steps at a time, and never for all of a large piece.
 pub fn map_kernel_pages(virt: u64, pages: usize) -> Result<(), MapError> {
     // Whoever asks for more than there is gets nothing, and at once: to take
     // all frames just to find that out would leave none to anybody else in
@@ -731,13 +735,10 @@ pub fn map_kernel_pages(virt: u64, pages: usize) -> Result<(), MapError> {
     // be granted must not leave tables behind for all of it.
     let mut frames = FrameList::allocate(pages).ok_or(MapError::OutOfMemory)?;
     let address = |index: usize| virt + index as u64 * PAGE_SIZE;
-    {
+    // One table of the lowest level is enough for 2 MiB.
+    for index in (0..pages).filter(|&index| index == 0 || address(index).is_multiple_of(LARGE_PAGE_SIZE)) {
         let mut guard = TABLES.lock();
-        let tables = active_tables(&mut guard)?;
-        // One table of the lowest level is enough for 2 MiB.
-        for index in (0..pages).filter(|&index| index == 0 || address(index).is_multiple_of(LARGE_PAGE_SIZE)) {
-            tables.entry(address(index), 1)?;
-        }
+        active_tables(&mut guard)?.entry(address(index), 1)?;
     }
     for start in (0..pages).step_by(BATCH) {
         let mut guard = TABLES.lock();
