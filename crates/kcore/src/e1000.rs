@@ -27,6 +27,9 @@ pub struct Model {
     /// What the adapter is called.
     pub name: &'static str,
     pub eeprom: Eeprom,
+    /// Somebody has run the driver with one, be it one that a virtual
+    /// machine makes up. The log says so of a model it is not true of.
+    pub tried: bool,
 }
 
 /// The adapters the driver knows.
@@ -35,16 +38,19 @@ pub const MODELS: [Model; 3] = [
         device_id: 0x100E,
         name: "Intel 82540EM Gigabit Ethernet",
         eeprom: Eeprom::Classic,
+        tried: true,
     },
     Model {
         device_id: 0x100F,
         name: "Intel 82545EM Gigabit Ethernet",
         eeprom: Eeprom::Classic,
+        tried: true,
     },
     Model {
         device_id: 0x10D3,
         name: "Intel 82574L Gigabit Ethernet",
         eeprom: Eeprom::Compact,
+        tried: true,
     },
 ];
 
@@ -108,6 +114,18 @@ pub mod reg {
     pub const RAH0: usize = 0x5404;
     /// The registers end before this.
     pub const END: usize = 0x5800;
+
+    /// What the log says of an adapter that could not be started: the
+    /// registers that show how far it came, with their names.
+    pub const TOLD: [(&str, usize); 7] = [
+        ("CTRL", CTRL),
+        ("STATUS", STATUS),
+        ("RCTL", RCTL),
+        ("TCTL", TCTL),
+        ("RAL0", RAL0),
+        ("RAH0", RAH0),
+        ("EERD", EERD),
+    ];
 }
 
 /// Bits of `CTRL`.

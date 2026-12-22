@@ -1,39 +1,113 @@
-//! What the network needs from an adapter, and which adapters there are.
+//! What the network needs from an adapter, which adapters there are, and
+//! which of them is used.
 //!
-//! The stack does not know the e1000: it sees an [`Adapter`]. Another
-//! driver that is to stand beside it implements the trait and gets a line
-//! in [`probe`].
+//! The stack does not know the e1000: it sees an [`Adapter`]. A driver that
+//! is to stand beside it has a type with that trait and one with the trait
+//! [`Model`] for the kinds of adapter it knows, and gets a line in
+//! [`DRIVERS`].
 
 use alloc::boxed::Box;
 use alloc::string::String;
-use core::fmt::Write;
+use alloc::vec::Vec;
+use core::fmt;
 
-use duffos_kcore::e1000;
 use duffos_net::{Counters, Link, Mac};
 
-use crate::drivers::e1000::E1000;
+use crate::drivers::e1000;
 use crate::drivers::pci::{self, Device, Location};
 use crate::irq::Mode;
-use crate::klog::{log_fail, log_info, log_ok};
+use crate::klog::{log_fail, log_info, log_ok, log_warn};
 
 /// The class and subclass of an Ethernet controller.
 const CLASS_NETWORK: u8 = 0x02;
 
-/// A byte of memory that says whether a frame waits in an adapter: one of
-/// the bits of `mask` is set in it then. The timer looks at it a hundred
-/// times a second, without a lock and without touching the adapter.
+/// A driver: says whether it knows a device, by the numbers of the device.
+type Driver = fn(&Device) -> Option<&'static dyn Model>;
+
+/// The drivers there are.
+const DRIVERS: [Driver; 1] = [e1000::model];
+
+/// A kind of adapter that a driver knows.
+pub trait Model: Sync {
+    /// What the adapter is: "Intel 82540EM Gigabit Ethernet".
+    fn name(&self) -> &'static str;
+    /// Whether somebody has run the driver with such an adapter, be it one
+    /// that a virtual machine makes up. What was only written from
+    /// documents says so in the log, and is not taken for more by whoever
+    /// sees it fail.
+    fn tried(&self) -> bool;
+    /// Takes over the adapter at `device`, which is of this kind: afterwards
+    /// it receives and sends. A driver that cannot do that leaves a line in
+    /// the log about the registers it found.
+    fn start(&'static self, device: &Device) -> Result<Box<dyn Adapter>, StartError>;
+}
+
+/// Why an adapter could not be started.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StartError {
+    /// The adapter does not have its registers where the driver expects them.
+    NoRegisters,
+    /// The registers could not be mapped.
+    Map,
+    /// The adapter would not let its memory be reached or its bus be used.
+    Command,
+    /// The adapter did not come out of its reset.
+    ResetTimeout,
+    /// No address of the adapter could be read.
+    NoAddress,
+    /// No memory for the rings and their buffers.
+    NoMemory,
+}
+
+impl fmt::Display for StartError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            StartError::NoRegisters => "it has no block of registers in memory where one belongs",
+            StartError::Map => "its registers could not be mapped",
+            StartError::Command => "it does not take the command to answer in memory and to use the bus",
+            StartError::ResetTimeout => "it did not come out of its reset",
+            StartError::NoAddress => "it has no address (MAC) that can be used",
+            StartError::NoMemory => "there is no memory for its rings below 4 GiB",
+        })
+    }
+}
+
+/// Where an adapter is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Place {
+    /// On the PCI bus, soldered to the board or in a slot of it.
+    Pci(Location),
+}
+
+impl fmt::Display for Place {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Place::Pci(location) => location.fmt(f),
+        }
+    }
+}
+
+/// A byte of memory that says whether a frame waits in an adapter: the bits
+/// of `mask` are those of `wanted` in it then. Most adapters set a bit when
+/// they have put a frame down; others clear the one that says that the
+/// place is theirs. The timer looks at the byte a hundred times a second,
+/// without a lock and without touching the adapter.
+///
+/// Only the address changes while an adapter runs: `mask` and `wanted` are
+/// the same for each of its frames.
 #[derive(Clone, Copy)]
 pub struct Peek {
     pub address: u64,
     pub mask: u8,
+    pub wanted: u8,
 }
 
 /// A network adapter that runs.
 pub trait Adapter: Send {
-    /// What the adapter is: "Intel 82540EM Gigabit Ethernet".
+    /// What the adapter is, as its [`Model`] calls it.
     fn name(&self) -> &'static str;
-    /// Where it is on the PCI bus.
-    fn location(&self) -> Location;
+    /// Where it is.
+    fn place(&self) -> Place;
     /// Its address on the cable.
     fn mac(&self) -> Mac;
     /// How many descriptors its receive and its transmit ring have.
@@ -61,52 +135,96 @@ pub trait Adapter: Send {
     fn stop(&mut self) -> bool;
 }
 
-/// The name of a device for the log: what it is, and its numbers.
-fn numbers(device: &Device) -> String {
-    let mut text = String::new();
-    let _ = write!(text, "[{:04x}:{:04x}]", device.vendor_id, device.device_id);
-    text
+/// What the search for an adapter came to.
+pub struct Found {
+    /// The adapter that is used.
+    pub adapter: Option<Box<dyn Adapter>>,
+    /// The start has waited for a cable already, and no adapter has one.
+    pub without_cable: bool,
 }
 
-/// Looks for a network adapter and starts the first one the system knows.
-/// Says in the log what it found; `None` if the network cannot be used.
-pub fn probe() -> Option<Box<dyn Adapter>> {
-    let mut started: Option<Box<dyn Adapter>> = None;
+/// An adapter that was started, and its numbers for the log.
+struct Started {
+    adapter: Box<dyn Adapter>,
+    numbers: String,
+}
+
+/// Looks for network adapters, starts those that a driver knows, and
+/// chooses one of them. Says in the log what it found.
+///
+/// With several, the first on the bus that has a cable in it is chosen:
+/// always the same one as long as nobody moves the cable, however long each
+/// takes to agree with the other end. That can take a wait; a computer with
+/// one adapter does not wait here.
+pub fn probe() -> Found {
+    let mut started: Vec<Started> = Vec::new();
     let mut seen = 0;
     for device in pci::devices().iter().filter(|device| device.class == CLASS_NETWORK) {
-        let location = device.location;
+        let place = Place::Pci(device.location);
+        let numbers = alloc::format!("[{:04x}:{:04x}]", device.vendor_id, device.device_id);
         seen += 1;
-        let Some(model) = e1000::model(device.vendor_id, device.device_id) else {
+        let Some(model) = DRIVERS.iter().find_map(|knows| knows(device)) else {
             log_info!(
-                "Network adapter at {location} is not one DuffOS knows ({} {}); it is not used",
-                device.class_name(),
-                numbers(device)
+                "Network adapter at {place} is not one DuffOS knows ({} {numbers}); it is not used",
+                device.class_name()
             );
             continue;
         };
-        if started.is_some() {
-            log_info!(
-                "Network adapter at {location} ({} {}) is not used: DuffOS uses one adapter, the first it finds",
-                model.name,
-                numbers(device)
-            );
-            continue;
-        }
-        match E1000::start(device, model) {
+        match model.start(device) {
             Ok(adapter) => {
                 log_ok!(
-                    "Found network adapter at {location} ({} {}, MAC {})",
-                    model.name,
-                    numbers(device),
+                    "Found network adapter at {place} ({} {numbers}, MAC {})",
+                    model.name(),
                     adapter.mac()
                 );
-                started = Some(Box::new(adapter));
+                started.push(Started { adapter, numbers });
             }
-            Err(error) => log_fail!("Network adapter at {location} ({}) — {error}", model.name),
+            Err(error) => log_fail!("Network adapter at {place} ({}) — {error}", model.name()),
+        }
+        if !model.tried() {
+            log_info!(
+                "The driver for the {} has not been tried on a real machine yet; if it does not work, this log says how far it came",
+                model.name()
+            );
         }
     }
     if seen == 0 {
         log_info!("No network adapter found; the network is not used");
     }
-    started
+    let (chosen, with_cable) = match started.len() {
+        0 | 1 => (0, true),
+        _ => {
+            // The first one is all there is to wait for: if it has a cable,
+            // it is used whatever the others have.
+            super::wait_until(super::LINK_WAIT_MS, || started[0].adapter.link().up);
+            let with_cable = started.iter_mut().position(|other| other.adapter.link().up);
+            (with_cable.unwrap_or(0), with_cable.is_some())
+        }
+    };
+    let mut adapter = None;
+    for (index, mut other) in started.into_iter().enumerate() {
+        if index == chosen {
+            adapter = Some(other.adapter);
+            continue;
+        }
+        let place = other.adapter.place();
+        log_info!(
+            "Network adapter at {place} ({} {}) is not used: DuffOS uses one adapter, the first {}",
+            other.adapter.name(),
+            other.numbers,
+            if with_cable { "with a cable in it" } else { "if none has a cable in it" }
+        );
+        if !other.adapter.stop() {
+            warn_of_reset(place);
+        }
+    }
+    Found {
+        adapter,
+        without_cable: !with_cable,
+    }
+}
+
+/// An adapter would not stop: it is still in the reset it was put into.
+pub fn warn_of_reset(place: Place) {
+    log_warn!("Network adapter at {place} — it did not come out of its reset; it is left as it is");
 }

@@ -100,7 +100,7 @@ pub(super) fn info(process: &Process, buffer: u64) -> Result<u64, Error> {
     if now.released {
         info.flags |= abi::RELEASED;
     }
-    let place = now.location.map(|location| alloc::format!("{location}")).unwrap_or_default();
+    let place = now.place.map(|place| alloc::format!("{place}")).unwrap_or_default();
     info.set_texts(now.adapter, &place, now.name.as_str());
     copy_out(process, buffer, duffos_abi::bytes_of(&info))?;
     Ok(0)

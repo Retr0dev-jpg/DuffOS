@@ -37,7 +37,7 @@ pub mod sockets;
 
 use alloc::string::String;
 use alloc::vec::Vec;
-use core::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU16, AtomicU64, Ordering};
 
 use duffos_net::status::Clock as ClockStatus;
 use duffos_net::time::Zone;
@@ -48,9 +48,9 @@ use smoltcp::socket::{dhcpv4, dns};
 use smoltcp::time::Instant;
 use smoltcp::wire::{EthernetAddress, HardwareAddress};
 
+use self::adapter::{Peek, Place};
 use self::port::Port;
 use crate::arch::cpu;
-use crate::drivers::pci::Location;
 use crate::irq::Mode;
 use crate::klog::{log_fail, log_info, log_ok, log_warn};
 use crate::random;
@@ -155,7 +155,7 @@ pub struct Snapshot {
     pub state: State,
     pub source: Source,
     pub adapter: &'static str,
-    pub location: Option<Location>,
+    pub place: Option<Place>,
     pub mac: Mac,
     pub link: Link,
     pub address: Option<Ipv4>,
@@ -180,7 +180,7 @@ impl Snapshot {
         state: State::NoAdapter,
         source: Source::Nobody,
         adapter: "",
-        location: None,
+        place: None,
         mac: Mac([0; 6]),
         link: Link {
             up: false,
@@ -218,8 +218,8 @@ impl Snapshot {
     pub fn status(&self) -> Status {
         use core::fmt::Write;
         let mut place = String::new();
-        if let Some(location) = self.location {
-            let _ = write!(place, "{location}");
+        if let Some(at) = self.place {
+            let _ = write!(place, "{at}");
         }
         Status {
             state: self.state,
@@ -257,7 +257,11 @@ static SNAPSHOT: SpinLock<Snapshot> = SpinLock::new("network-state", Snapshot::N
 static TASK: SpinLock<Option<TaskId>> = SpinLock::new("network-task", None);
 /// Where the timer sees that a frame waits; zero while there is no adapter.
 static PEEK_ADDRESS: AtomicU64 = AtomicU64::new(0);
-static PEEK_MASK: AtomicU8 = AtomicU8::new(0);
+/// What it looks for there: `mask` and `wanted` of the [`Peek`], a byte
+/// each. Written before the address, and the same for every frame of an
+/// adapter, so that the timer never holds one against what belongs to the
+/// other.
+static PEEK_BITS: AtomicU16 = AtomicU16::new(0);
 /// The adapter interrupts, so the timer need not look.
 static INTERRUPTS: AtomicBool = AtomicBool::new(false);
 /// The settings of the network in the registry have changed.
@@ -308,7 +312,7 @@ pub fn is_available() -> bool {
 /// Called by the system tick, a hundred times a second, in interrupt
 /// context: wakes the task if the adapter has taken a frame.
 pub fn on_tick() {
-    let address = PEEK_ADDRESS.load(Ordering::Relaxed);
+    let address = PEEK_ADDRESS.load(Ordering::Acquire);
     if address == 0 || INTERRUPTS.load(Ordering::Relaxed) {
         return;
     }
@@ -317,7 +321,8 @@ pub fn on_tick() {
     // is published. The adapter may write it at any time, so it is read as
     // device memory; nothing is concluded from it but "look now".
     let mark = unsafe { core::ptr::read_volatile(address as *const u8) };
-    if mark & PEEK_MASK.load(Ordering::Relaxed) != 0 {
+    let [mask, wanted] = PEEK_BITS.load(Ordering::Relaxed).to_le_bytes();
+    if mark & mask == wanted {
         kick();
     }
 }
@@ -459,16 +464,16 @@ impl Net {
     /// Leaves a copy of the state for [`info`], and tells the timer where
     /// the adapter marks the next frame.
     fn publish(&mut self) {
-        let peek = self.port.adapter.peek();
-        PEEK_MASK.store(peek.mask, Ordering::Relaxed);
-        PEEK_ADDRESS.store(peek.address, Ordering::Relaxed);
+        let Peek { address, mask, wanted } = self.port.adapter.peek();
+        PEEK_BITS.store(u16::from_le_bytes([mask, wanted]), Ordering::Relaxed);
+        PEEK_ADDRESS.store(address, Ordering::Release);
 
         let mut name = FixedString::new();
         name.push_str(&self.settings.computer_name);
         let mut snapshot = Snapshot {
             state: self.state(),
             adapter: self.port.adapter.name(),
-            location: Some(self.port.adapter.location()),
+            place: Some(self.port.adapter.place()),
             mac: self.port.adapter.mac(),
             link: self.link,
             counters: self.counters,
@@ -533,7 +538,7 @@ fn run() {
 }
 
 /// Waits until `done` says so, `timeout_ms` at the longest.
-fn wait_until(timeout_ms: u64, done: impl Fn() -> bool) -> bool {
+fn wait_until(timeout_ms: u64, mut done: impl FnMut() -> bool) -> bool {
     let end = millis() + timeout_ms;
     loop {
         if done() {
@@ -551,7 +556,8 @@ fn wait_until(timeout_ms: u64, done: impl Fn() -> bool) -> bool {
 /// so in one line.
 pub fn start() {
     BASE_TSC.store(cpu::rdtsc(), Ordering::Relaxed);
-    let Some(mut adapter) = adapter::probe() else {
+    let found = adapter::probe();
+    let Some(mut adapter) = found.adapter else {
         return;
     };
     let (receive, transmit) = adapter.rings();
@@ -575,7 +581,11 @@ pub fn start() {
         Err(error) => {
             log_fail!("Network — the task of the network could not be started ({error})");
             PEEK_ADDRESS.store(0, Ordering::Relaxed);
-            *NET.lock() = None;
+            // The adapter runs. It has to stand still before its memory is
+            // given back.
+            if let Some(mut net) = NET.lock().take() {
+                net.port.adapter.stop();
+            }
             *SNAPSHOT.lock() = Snapshot::NONE;
             return;
         }
@@ -587,8 +597,10 @@ pub fn start() {
     ANNOUNCED.store(true, Ordering::Release);
 
     // The rest comes by itself. The start waits a little for it, so that
-    // the log on the screen says how it went.
-    if !wait_until(LINK_WAIT_MS, || info().link.up) {
+    // the log on the screen says how it went. Where there were several
+    // adapters it has waited for a cable before, to choose one of them.
+    let link_wait_ms = if found.without_cable { 0 } else { LINK_WAIT_MS };
+    if !wait_until(link_wait_ms, || info().link.up) {
         log_info!("Network cable is not connected; the network starts when it is");
         return;
     }
@@ -622,7 +634,7 @@ pub fn stop() {
     net.port.now_us = now_us;
     let _ = net.iface.poll(instant(now_us), &mut net.port, &mut net.sockets);
     let counters = net.port.adapter.counters();
-    let location = net.port.adapter.location();
+    let place = net.port.adapter.place();
     let stopped = net.port.adapter.stop();
     *SNAPSHOT.lock() = Snapshot::NONE;
     clock::forget();
@@ -641,9 +653,9 @@ pub fn stop() {
         log_warn!("Network — its task did not end in {STOP_WAIT_MS} ms; the adapter is stopped under it ({sockets})");
     }
     if stopped {
-        log_ok!("Stopped network adapter at {location}");
+        log_ok!("Stopped network adapter at {place}");
     } else {
-        log_warn!("Network adapter at {location} — it did not come out of its reset; it is left as it is");
+        adapter::warn_of_reset(place);
     }
     // The memory of the rings is not given back: whatever the adapter
     // still does, it does to memory nobody else uses.

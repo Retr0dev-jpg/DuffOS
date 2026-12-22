@@ -15,19 +15,21 @@
 //! buffer. The registers, the bits and the descriptors are in
 //! `duffos_kcore::e1000`, where they are tested.
 
-use core::fmt;
+use alloc::boxed::Box;
+use alloc::string::String;
+use core::fmt::Write;
 
 use duffos_kcore::e1000::{self as chip, Model, cause, ctrl, rctl, reg, tctl};
 use duffos_kcore::pci::{self as layout, Bar};
 use duffos_net::{Counters, Link, Mac};
 
-use super::pci::{self, Device, Location};
+use super::pci::{self, Device};
 use crate::irq::{self, Kinds, Mode};
-use crate::klog::log_warn;
+use crate::klog::{log_info, log_warn};
 use crate::mm::dma::DmaBuffer;
 use crate::mm::mmio::MmioRegion;
 use crate::net;
-use crate::net::adapter::{Adapter, Peek};
+use crate::net::adapter::{self, Adapter, Peek, Place, StartError};
 use crate::sync::{Signal, SpinLock};
 use crate::time::{self, Deadline};
 
@@ -41,36 +43,6 @@ const RESET_TIMEOUT_MS: u64 = 100;
 const EEPROM_TIMEOUT_MS: u64 = 20;
 /// How long the first interrupt may take, which the adapter is asked for.
 const INTERRUPT_TIMEOUT_MS: u64 = 100;
-
-/// Why an adapter could not be started.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum E1000Error {
-    /// BAR 0 is not a block of registers in memory.
-    NoRegisters,
-    /// The registers could not be mapped.
-    Map,
-    /// The adapter would not let its memory be reached or its bus be used.
-    Command,
-    /// The adapter did not come out of its reset.
-    ResetTimeout,
-    /// No address of the adapter could be read.
-    NoAddress,
-    /// No memory for the rings and their buffers.
-    NoMemory,
-}
-
-impl fmt::Display for E1000Error {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            E1000Error::NoRegisters => "its first BAR is not a block of registers in memory",
-            E1000Error::Map => "its registers could not be mapped",
-            E1000Error::Command => "it does not take the command to answer in memory and to use the bus",
-            E1000Error::ResetTimeout => "it did not come out of its reset",
-            E1000Error::NoAddress => "it has no address (MAC) that can be used",
-            E1000Error::NoMemory => "there is no memory for its rings below 4 GiB",
-        })
-    }
-}
 
 /// The registers of the adapter that interrupts, for the handler. There is one
 /// at most: DuffOS uses one adapter.
@@ -104,7 +76,7 @@ fn on_interrupt(_context: usize) -> bool {
 pub struct E1000 {
     regs: MmioRegion,
     model: &'static Model,
-    location: Location,
+    place: Place,
     mac: Mac,
     rx_ring: DmaBuffer,
     rx_buffers: DmaBuffer,
@@ -118,6 +90,37 @@ pub struct E1000 {
     stopped: bool,
 }
 
+/// The model of the adapter at `device`, if this driver knows it.
+pub fn model(device: &Device) -> Option<&'static dyn adapter::Model> {
+    chip::model(device.vendor_id, device.device_id).map(|model| model as &dyn adapter::Model)
+}
+
+impl adapter::Model for Model {
+    fn name(&self) -> &'static str {
+        self.name
+    }
+
+    fn tried(&self) -> bool {
+        self.tried
+    }
+
+    fn start(&'static self, device: &Device) -> Result<Box<dyn Adapter>, StartError> {
+        let regs = E1000::registers(device)?;
+        let place = Place::Pci(device.location);
+        match E1000::start(regs.clone(), self, place) {
+            Ok(adapter) => Ok(Box::new(adapter)),
+            Err(error) => {
+                let mut told = String::new();
+                for (name, register) in reg::TOLD {
+                    let _ = write!(told, ", {name} {:08x}", regs.read32(register));
+                }
+                log_info!("Registers of the network adapter at {place}: {}", told.trim_start_matches(", "));
+                Err(error)
+            }
+        }
+    }
+}
+
 /// The offset of a descriptor in its ring.
 const fn descriptor_at(index: usize) -> usize {
     index * chip::DESCRIPTOR_BYTES
@@ -129,26 +132,31 @@ const fn buffer_at(index: usize) -> usize {
 }
 
 impl E1000 {
-    /// Takes over the adapter at `device`, which is `model`: resets it,
-    /// reads its address, gives it its rings, and lets it receive and send.
-    pub fn start(device: &Device, model: &'static Model) -> Result<Self, E1000Error> {
+    /// Lets the adapter at `device` answer and use the bus, and maps its
+    /// registers.
+    fn registers(device: &Device) -> Result<MmioRegion, StartError> {
         let Some(Bar::Memory { address, size, .. }) = device.bar(0) else {
-            return Err(E1000Error::NoRegisters);
+            return Err(StartError::NoRegisters);
         };
         if (size as usize) < reg::END {
-            return Err(E1000Error::NoRegisters);
+            return Err(StartError::NoRegisters);
         }
         let wanted = layout::COMMAND_MEMORY | layout::COMMAND_BUS_MASTER;
         // The adapter is never to raise its interrupt line.
         let command = device.update_command(wanted | layout::COMMAND_INTERRUPT_DISABLE, 0);
         if command & wanted != wanted {
-            return Err(E1000Error::Command);
+            return Err(StartError::Command);
         }
         // SAFETY: BAR 0 of an adapter of this family is its block of
-        // registers, as checked against the table of known devices by the
-        // caller; this driver is the only one that touches it.
-        let regs = unsafe { MmioRegion::map(address, reg::END) }.map_err(|_| E1000Error::Map)?;
+        // registers, and `model` has found the device in the table of the
+        // family; this driver is the only one that touches it.
+        unsafe { MmioRegion::map(address, reg::END) }.map_err(|_| StartError::Map)
+    }
 
+    /// Takes over the adapter with these registers, which is `model`: resets
+    /// it, reads its address, gives it its rings, and lets it receive and
+    /// send.
+    fn start(regs: MmioRegion, model: &'static Model, place: Place) -> Result<Self, StartError> {
         // No interrupts, before and after the reset, which lets them all
         // through again.
         regs.write32(reg::IMC, u32::MAX);
@@ -160,14 +168,14 @@ impl E1000 {
         let deadline = Deadline::after_ms(RESET_TIMEOUT_MS);
         while regs.read32(reg::CTRL) & ctrl::RST != 0 {
             if deadline.expired() {
-                return Err(E1000Error::ResetTimeout);
+                return Err(StartError::ResetTimeout);
             }
             time::delay_us(100);
         }
         regs.write32(reg::IMC, u32::MAX);
         let _ = regs.read32(reg::ICR);
 
-        let mac = Self::read_mac(&regs, model).ok_or(E1000Error::NoAddress)?;
+        let mac = Self::read_mac(&regs, model).ok_or(StartError::NoAddress)?;
         let (low, high) = chip::mac_to_registers(mac.0);
         regs.write32(reg::RAL0, low);
         regs.write32(reg::RAH0, high);
@@ -175,10 +183,10 @@ impl E1000 {
             regs.write32(reg::MTA + entry * 4, 0);
         }
 
-        let mut rx_ring = DmaBuffer::new(RING * chip::DESCRIPTOR_BYTES).ok_or(E1000Error::NoMemory)?;
-        let rx_buffers = DmaBuffer::new(RING * BUFFER_BYTES).ok_or(E1000Error::NoMemory)?;
-        let mut tx_ring = DmaBuffer::new(RING * chip::DESCRIPTOR_BYTES).ok_or(E1000Error::NoMemory)?;
-        let tx_buffers = DmaBuffer::new(RING * BUFFER_BYTES).ok_or(E1000Error::NoMemory)?;
+        let mut rx_ring = DmaBuffer::new(RING * chip::DESCRIPTOR_BYTES).ok_or(StartError::NoMemory)?;
+        let rx_buffers = DmaBuffer::new(RING * BUFFER_BYTES).ok_or(StartError::NoMemory)?;
+        let mut tx_ring = DmaBuffer::new(RING * chip::DESCRIPTOR_BYTES).ok_or(StartError::NoMemory)?;
+        let tx_buffers = DmaBuffer::new(RING * BUFFER_BYTES).ok_or(StartError::NoMemory)?;
         for index in 0..RING {
             let buffer = rx_buffers.phys() + buffer_at(index) as u64;
             rx_ring.write(descriptor_at(index), &chip::rx_descriptor(buffer));
@@ -214,7 +222,7 @@ impl E1000 {
         Ok(Self {
             regs,
             model,
-            location: device.location,
+            place,
             mac,
             rx_ring,
             rx_buffers,
@@ -263,8 +271,8 @@ impl Adapter for E1000 {
         self.model.name
     }
 
-    fn location(&self) -> Location {
-        self.location
+    fn place(&self) -> Place {
+        self.place
     }
 
     fn mac(&self) -> Mac {
@@ -336,11 +344,13 @@ impl Adapter for E1000 {
         Peek {
             address: self.rx_ring.phys() + (descriptor_at(self.rx_next) + chip::RX_STATUS_OFFSET) as u64,
             mask: chip::RX_DONE,
+            wanted: chip::RX_DONE,
         }
     }
 
     fn interrupts(&mut self) -> Mode {
-        let Some(device) = pci::device_at(self.location) else {
+        let Place::Pci(location) = self.place;
+        let Some(device) = pci::device_at(location) else {
             return Mode::Polled;
         };
         // An adapter from before PCI Express may say that it can interrupt by
@@ -379,7 +389,7 @@ impl Adapter for E1000 {
         irq::detach(irq);
         log_warn!(
             "Network adapter at {} — an interrupt by {mode} that it was asked for did not arrive; it is looked at {} times a second instead",
-            self.location,
+            self.place,
             time::TICK_HZ
         );
         Mode::Polled
