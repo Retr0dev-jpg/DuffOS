@@ -37,6 +37,6 @@ pub(super) fn call(process: &Arc<Process>, number: u64, a: [u64; 6]) -> Outcome 
 fn test_line(process: &Process, line: u64, line_len: u64) -> Result<u64, Error> {
     let line = text_in(process, line, line_len)?;
     let line: String = line.chars().filter(|character| !character.is_control()).collect();
-    crate::drivers::serial::write_line(&line);
+    crate::klog::show_aside(line);
     Ok(0)
 }

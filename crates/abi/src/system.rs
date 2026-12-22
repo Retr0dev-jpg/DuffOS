@@ -192,8 +192,8 @@ pub mod power {
 
 /// What [`crate::call::TEST_KERNEL`] can do.
 pub mod test {
-    /// `(which)`: a panic in the kernel's own code: a plain one, or one over
-    /// a mistake with its locks.
+    /// `(which)`: a panic in the kernel's own code: a plain one, one over a
+    /// mistake with its locks, or one that finds the log at work.
     pub const PANIC: u64 = 1;
     /// For [`PANIC`]: for no reason but the request.
     pub const PANIC_PLAIN: u64 = 0;
@@ -204,6 +204,9 @@ pub mod test {
     /// For [`PANIC`]: two locks are taken in one order and then in the other,
     /// which only a build notices that watches the order.
     pub const PANIC_LOCK_ORDER: u64 = 3;
+    /// For [`PANIC`]: a line of the log is half on the serial port, and another
+    /// one waits behind it.
+    pub const PANIC_IN_A_LINE: u64 = 4;
     /// `()`: the kernel writes to memory that is not there.
     pub const FAULT: u64 = 2;
     /// `()`: the kernel uses up its stack.

@@ -328,6 +328,12 @@ pub mod test {
         ask(test::PANIC, test::PANIC_LOCK_ORDER, 0).map(|_| ())
     }
 
+    /// A panic at a moment when a line of the kernel's log is half on the serial
+    /// port and another one waits behind it. Does not come back where it works.
+    pub fn panic_in_a_line() -> Result<(), Error> {
+        ask(test::PANIC, test::PANIC_IN_A_LINE, 0).map(|_| ())
+    }
+
     /// The kernel writes to memory that is not there.
     pub fn fault() -> Result<(), Error> {
         ask(test::FAULT, 0, 0).map(|_| ())

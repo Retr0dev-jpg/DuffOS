@@ -1,0 +1,24 @@
+# Phase 7, step 4.2: a line of the log is shown by whoever shows lines at that
+# moment, and nobody waits for it. At the start a task writes a line while
+# another one has the serial port and the screen; at the end the kernel panics
+# while a line is half on the serial port and another one waits behind it. No
+# line gets lost, and none is cut in half for good.
+option features test-mirror,crash-test,start-windows
+wait-serial "[ INFO ] This line was written by a task while another one had the serial port and the screen" 120
+wait-serial "[  OK  ] Verified the log (a task that writes a line waits for nobody; whoever shows lines shows that one too)" 10
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+# Several programs write at the same time: what they say comes line by line.
+line "/samples/hello.app --twins"
+wait-serial "shell| Two copies, one address, two numbers: each program has memory of its own." 60
+wait-serial "shell? /> " 20
+line "crash log"
+wait-serial "[ INFO ] This line was on its way to the serial port when the kernel panicked" 20
+wait-serial "[ INFO ] This one was waiting behind it" 10
+wait-serial "*** DuffOS kernel panic ***" 10
+wait-serial "Reason:   crash requested in the middle of a line of the log" 10
+wait-serial "Location: kernel/src/klog.rs:" 10
+wait-serial "Task:     Command Prompt" 10
+wait-serial "The system is halted. Power the machine off or reset it." 10
+reject-serial "panic while handling a panic"
+quit

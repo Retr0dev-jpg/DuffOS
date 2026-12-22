@@ -96,8 +96,8 @@ fn log_read(process: &Process, buffer: u64, buffer_len: u64) -> Result<u64, Erro
     if !process.is_system() {
         return Err(Error::NotAllowed);
     }
-    // Room for the whole log is reserved first: while the log is being
-    // read it is locked, and that is no time to ask for memory.
+    // Room for the whole log is reserved first: whoever has no memory for it
+    // is told so before anything is copied.
     let mut text = String::new();
     text.try_reserve_exact(klog::RING_BYTES + klog::line_count() + 96)
         .map_err(|_| Error::NoMemory)?;
@@ -106,7 +106,7 @@ fn log_read(process: &Process, buffer: u64, buffer_len: u64) -> Result<u64, Erro
         text.push_str(&format!("[ INFO ] The log is full: its {dropped} oldest lines are gone\n"));
     }
     let room = text.capacity();
-    klog::for_each_line(0, |line| {
+    klog::for_each_line(|line| {
         // Lines that were written since the room was measured are left
         // for the next time.
         if text.len() + line.len() < room {

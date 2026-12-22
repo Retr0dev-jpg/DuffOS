@@ -41,10 +41,14 @@
 //! * Among the spin locks: a driver, the queue it hands its input to, the
 //!   scheduler (`usb`, `input-queue`, `scheduler`). Who gets which interrupt,
 //!   before the controller that is told so (`interrupts`, `io-apic`). And the
-//!   console on the screen, the log, the heap, the page tables, the frames
-//!   (`boot-console`, `klog-ring`, `kernel-heap`, `page-tables`,
-//!   `frame-allocator`). Memory may be wanted with nearly any other lock held,
-//!   so what comes after the heap comes after everything.
+//!   log, the heap, the page tables, the frames (`klog-ring`, `kernel-heap`,
+//!   `page-tables`, `frame-allocator`). Memory may be wanted with nearly any
+//!   other lock held, so what comes after the heap comes after everything.
+//!
+//! A line for the log may be written with any lock held, too. The right to show
+//! lines (`log-printer`) is a mutex that nobody waits for with something in its
+//! hands: who finds it taken goes on, and leaves the line to the one who has it
+//! ([`crate::klog`]).
 //!
 //! Many locks stand in no line of it: nothing else is taken while they are held,
 //! or only memory. The builds for tests (`test-mirror`) learn the place of each
@@ -101,7 +105,7 @@ const RULES: [&[&str]; 8] = [
     &["usb-ports", "disks", "usb-control", "usb-commands", "usb"],
     &["usb", "input-queue", "scheduler"],
     &["interrupts", "io-apic"],
-    &["boot-console", "klog-ring", "kernel-heap", "page-tables", "frame-allocator"],
+    &["klog-ring", "kernel-heap", "page-tables", "frame-allocator"],
 ];
 
 /// How long a processor waits for a spin lock before it gives up hope. What
@@ -264,7 +268,7 @@ impl<T> Drop for SpinGuard<'_, T> {
 /// Mutual exclusion lock for long critical sections, such as disk access.
 ///
 /// Interrupts stay enabled while the lock is held, so the timer keeps ticking
-/// during slow operations. In exchange the lock must never be taken by an
+/// during slow operations. In exchange nobody may wait for the lock in an
 /// interrupt handler, nor while a [`SpinLock`] is held.
 pub struct Mutex<T> {
     name: &'static str,
@@ -316,6 +320,16 @@ impl<T> Mutex<T> {
         }
         self.watch.mutex_wanted(self.name);
         self.taken()
+    }
+
+    /// Acquires the lock if it is free. Never waits, so an interrupt handler
+    /// may do it, and code that holds a [`SpinLock`]; both have to let go of it
+    /// again before they are done, like of everything else.
+    pub fn try_lock(&self) -> Option<MutexGuard<'_, T>> {
+        self.holder
+            .compare_exchange(FREE, this_task(), Ordering::Acquire, Ordering::Relaxed)
+            .ok()?;
+        Some(self.taken())
     }
 
     /// Acquires the lock like [`Self::lock`], but gives up if the holder

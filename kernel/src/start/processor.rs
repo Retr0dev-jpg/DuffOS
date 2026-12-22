@@ -13,7 +13,7 @@ use crate::drivers::{pci, rtc};
 use crate::klog::{log_fail, log_info, log_ok, log_warn};
 use crate::mm::tlb;
 use crate::util::FixedString;
-use crate::{acpi, irq, sync, task, time};
+use crate::{acpi, irq, klog, sync, task, time};
 
 /// Identifies the CPU and gives it the kernel's own descriptor tables and
 /// exception handlers.
@@ -277,6 +277,13 @@ pub fn start_scheduler() {
         Err(error) => {
             log_fail!("Locks — {error}");
             boot_halt("working locks");
+        }
+    }
+    match klog::self_test() {
+        Ok(()) => log_ok!("Verified the log (a task that writes a line waits for nobody; whoever shows lines shows that one too)"),
+        Err(error) => {
+            log_fail!("Log — {error}");
+            boot_halt("a log that shows every line");
         }
     }
     tlb::init();

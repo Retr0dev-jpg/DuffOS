@@ -3,10 +3,13 @@
 //! The console shows the kernel log while the system boots and again while it
 //! shuts down. It keeps no text of its own: when it takes over the screen it
 //! redraws itself from the kernel log ring buffer.
+//!
+//! The log has the console in its hands, and draws a line with it when it shows
+//! the line elsewhere too ([`klog`]). Drawing one takes long when everything
+//! above has to move up, so it is not done under a lock that masks interrupts.
 
 use crate::drivers::framebuffer::{Color, FramebufferInfo};
 use crate::klog::{self, Level};
-use crate::sync::SpinLock;
 
 use super::canvas::Canvas;
 use super::font::{CELL_H, CELL_W, TextStyle};
@@ -90,7 +93,7 @@ impl BootConsole {
         let offset = MARGIN * fb.stride + MARGIN;
         // SAFETY: the framebuffer is `stride * height` pixels of memory that
         // only the console draws to while it is active, and the text area lies
-        // inside it. The console lock serializes all access.
+        // inside it. The log has the console to itself while it draws.
         unsafe { Canvas::from_raw((fb.base as *mut u32).add(offset), width, height, fb.stride) }
     }
 
@@ -143,52 +146,61 @@ impl BootConsole {
         row
     }
 
-    /// Clears the screen and draws the most recent log lines.
+    /// Clears the screen and draws the most recent log lines. Those that have
+    /// not been shown yet follow when the log goes on showing them.
     fn redraw_from_log(&mut self) {
         self.clear();
-        let skip = klog::line_count().saturating_sub(self.rows);
-        klog::for_each_line(skip, |line| self.draw_line(line));
+        klog::for_last_shown(self.rows, |line| self.draw_line(line));
     }
 }
 
-static CONSOLE: SpinLock<Option<BootConsole>> = SpinLock::new("boot-console", None);
+/// The console in the hands of the log, which shows one line at a time. Empty
+/// until there is a screen.
+pub struct Console(Option<BootConsole>);
+
+impl Console {
+    pub const fn new() -> Self {
+        Self(None)
+    }
+
+    /// Draws a new log line if the console currently owns the screen.
+    pub fn write_line(&mut self, line: &str) {
+        if let Some(console) = self.0.as_mut()
+            && console.active {
+                console.draw_line(line);
+            }
+    }
+}
 
 /// Starts the console on the given framebuffer, shows the log so far and
 /// returns the size of the text grid as `(columns, rows)`.
 pub fn init(fb: FramebufferInfo) -> (usize, usize) {
-    let mut guard = CONSOLE.lock();
-    let mut console = BootConsole::new(fb);
-    console.active = true;
-    console.redraw_from_log();
-    let size = (console.cols, console.rows);
-    *guard = Some(console);
-    size
-}
-
-/// Draws a new log line if the console currently owns the screen.
-pub fn write_line(line: &str) {
-    if let Some(console) = CONSOLE.lock().as_mut()
-        && console.active {
-            console.draw_line(line);
-        }
+    klog::with_console(|place| {
+        let console = place.0.insert(BootConsole::new(fb));
+        console.active = true;
+        console.redraw_from_log();
+        (console.cols, console.rows)
+    })
 }
 
 /// Hands the screen to the desktop: the console stops drawing.
 pub fn release_screen() {
-    if let Some(console) = CONSOLE.lock().as_mut() {
-        console.active = false;
-    }
+    klog::with_console(|place| {
+        if let Some(console) = place.0.as_mut() {
+            console.active = false;
+        }
+    });
 }
 
 /// Takes the screen back and redraws the most recent log lines. Returns
 /// `false` if there is no console because there is no screen.
 pub fn take_screen() -> bool {
-    match CONSOLE.lock().as_mut() {
+    klog::with_console(|place| match place.0.as_mut() {
         Some(console) => {
             console.active = true;
             console.redraw_from_log();
             true
         }
         None => false,
-    }
+    })
 }

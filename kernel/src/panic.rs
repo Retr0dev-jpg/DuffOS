@@ -6,7 +6,7 @@
 //! the location, the register state and the return addresses found on the
 //! stack. The same text is sent to the serial port.
 //!
-//! The panic path takes no locks and allocates nothing: the code that
+//! The panic path waits for no lock and allocates nothing: the code that
 //! panicked may be holding any lock, and the heap may be the thing that is
 //! broken. It writes to the UART and to the framebuffer directly.
 
@@ -22,6 +22,7 @@ use crate::drivers::framebuffer::{self, Color, FramebufferInfo};
 use crate::drivers::serial;
 use crate::gui::canvas::{Canvas, Rect};
 use crate::gui::font::{CELL_H, CELL_W, TextStyle};
+use crate::klog;
 use crate::mm::{image, paging, stacks};
 use crate::task;
 use crate::util::FixedString;
@@ -177,8 +178,10 @@ impl Screen {
 }
 
 impl Report {
-    /// Clears the screen and prints the title.
+    /// Clears the screen and prints the title. What the log has not shown yet
+    /// comes before it on the serial port: it may say how it came to this.
     fn begin() -> Self {
+        klog::show_rest_in_emergency();
         serial::emergency_write("\n");
         let screen = framebuffer::info().map(|fb| {
             let mut canvas = Screen::canvas(&fb);

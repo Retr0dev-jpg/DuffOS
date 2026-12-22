@@ -28,7 +28,7 @@ use crate::klog::{log_fail, log_info, log_ok, log_warn};
 use crate::mm::tlb;
 use crate::task::{self, TaskId};
 use crate::time::{self, Deadline};
-use crate::{apps, fs, input, irq, registry, sync, user};
+use crate::{apps, fs, input, irq, klog, registry, sync, user};
 
 /// How long the desktop may take to end.
 const DESKTOP_STOP_TIMEOUT_MS: u64 = 3_000;
@@ -347,7 +347,7 @@ fn stop_usb() {
 fn stop_interrupts() {
     // With interrupts masked the timer can no longer take the CPU away
     // from this task, and this task does not give it up any more.
-    cpu::disable_interrupts();
+    klog::mask_interrupts_between_lines();
     log_ok!("Stopped scheduler ({} task switches since boot)", task::switch_count());
     if let Some((locks, pairs)) = sync::watched() {
         log_info!("All locks were taken in one order ({locks} of them, {pairs} pairs one inside the other)");

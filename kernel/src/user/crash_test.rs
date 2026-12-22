@@ -21,7 +21,7 @@ use super::access::{copy_out, path_in};
 use super::syscall::failed;
 use crate::mm::{heap, phys};
 use crate::sync::{Mutex, SpinLock};
-use crate::{fs, power};
+use crate::{fs, klog, power};
 
 /// Megabytes taken by [`test::TAKE_MEMORY`] so far.
 static TAKEN: AtomicU64 = AtomicU64::new(0);
@@ -36,6 +36,7 @@ pub fn call(process: &Process, what: u64, a: u64, b: u64) -> Result<u64, Error> 
             test::PANIC_SPIN_LOCK_TWICE => Ok(take_spin_lock_twice()),
             test::PANIC_MUTEX_TWICE => Ok(take_mutex_twice()),
             test::PANIC_LOCK_ORDER => Ok(take_locks_in_both_orders()),
+            test::PANIC_IN_A_LINE => klog::panic_in_a_line(),
             _ => Err(Error::BadArgument),
         },
         test::FAULT => {

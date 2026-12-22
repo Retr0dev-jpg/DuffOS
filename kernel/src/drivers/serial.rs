@@ -3,11 +3,15 @@
 //! Output is polled: the driver waits for the transmit register to empty
 //! before each byte. Every wait is bounded so that a missing or stuck UART can
 //! never hang the kernel.
+//!
+//! One at a time writes to the port: the kernel log, which has it as a [`Port`]
+//! and gives everybody their turn. There is no lock here, because a line takes
+//! long, and interrupts are not to be masked meanwhile.
 
 use core::sync::atomic::{AtomicBool, Ordering};
 
 use crate::arch::port::{inb, outb};
-use crate::sync::SpinLock;
+use crate::klog;
 
 /// I/O base address of COM1.
 const COM1_BASE: u16 = 0x3F8;
@@ -114,12 +118,12 @@ impl Uart {
     }
 }
 
-static COM1: SpinLock<Uart> = SpinLock::new("serial-com1", Uart { base: COM1_BASE });
+const COM1: Uart = Uart { base: COM1_BASE };
 
-/// Initializes COM1. Until this succeeds all output functions are no-ops.
+/// Initializes COM1. Until this succeeds all output functions are no-ops. Must
+/// be called once, before anything is logged.
 pub fn init() -> Result<(), SerialError> {
-    let uart = COM1.lock();
-    uart.init()?;
+    COM1.init()?;
     PRESENT.store(true, Ordering::Release);
     Ok(())
 }
@@ -129,31 +133,39 @@ pub fn is_present() -> bool {
     PRESENT.load(Ordering::Acquire)
 }
 
-/// Writes one line followed by CR LF.
-pub fn write_line(line: &str) {
-    if !is_present() {
-        return;
+/// The port in the hands of the one who writes to it.
+pub struct Port(());
+
+impl Port {
+    /// There is one port, so whoever asks for this has to be the only one.
+    pub const fn new() -> Self {
+        Self(())
     }
-    let uart = COM1.lock();
-    uart.write_str(line);
-    uart.write_str("\n");
+
+    /// Writes one line followed by CR LF.
+    pub fn write_line(&mut self, line: &str) {
+        if is_present() {
+            COM1.write_str(line);
+            COM1.write_str("\n");
+        }
+    }
 }
 
-/// Blocks until every queued byte has left the UART (bounded).
+/// Blocks until everything that was logged has left the UART (bounded).
 pub fn flush() {
+    klog::finish();
     if is_present() {
-        COM1.lock().wait_idle();
+        COM1.wait_idle();
     }
 }
 
-/// Writes text without taking the lock.
+/// Writes text whoever has the port.
 ///
-/// Only for the panic path, where the lock holder may be the code that
-/// panicked and interrupts are already masked for good.
+/// Only for the panic path, where that may be the code that panicked, and
+/// interrupts are already masked for good.
 pub fn emergency_write(text: &str) {
     if is_present() {
-        let uart = Uart { base: COM1_BASE };
-        uart.write_str(text);
-        uart.wait_idle();
+        COM1.write_str(text);
+        COM1.wait_idle();
     }
 }

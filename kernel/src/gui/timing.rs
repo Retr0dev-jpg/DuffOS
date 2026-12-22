@@ -25,7 +25,7 @@ use alloc::string::String;
 use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use crate::arch::cpu;
-use crate::drivers::serial;
+use crate::klog;
 use crate::time;
 
 /// Classes of length: four for each doubling of the microseconds.
@@ -175,7 +175,7 @@ impl WindowTiming {
             REACTIONS.add(at.wrapping_sub(asked));
         }
         if !self.shown.swap(true, Ordering::AcqRel) {
-            serial::write_line(&format!(
+            klog::show_aside(format!(
                 "desktop| timing: window {id} showed its first picture {} ms after {}",
                 microseconds(at.wrapping_sub(self.began)) / 1000,
                 if self.asked_for { "its program was asked for" } else { "it was made" }
@@ -198,7 +198,7 @@ impl WindowTiming {
 
 /// Tells the tests what was measured since the start.
 pub fn report() {
-    serial::write_line(&format!(
+    klog::show_aside(format!(
         "desktop| timing: {}; {}, {} KiB in all; {}",
         REACTIONS.describe("reactions to input"),
         HAND_OVERS.describe("pictures handed over"),

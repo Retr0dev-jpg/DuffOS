@@ -56,7 +56,7 @@
 #[cfg(feature = "test-mirror")]
 macro_rules! mirror {
     ($($arg:tt)*) => {
-        crate::drivers::serial::write_line(&alloc::format!("desktop| {}", format_args!($($arg)*)))
+        crate::klog::show_aside(alloc::format!("desktop| {}", format_args!($($arg)*)))
     };
 }
 #[cfg(not(feature = "test-mirror"))]
