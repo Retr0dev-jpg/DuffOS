@@ -1,0 +1,100 @@
+//! The window of a program, the clipboard, and what is carried from one window
+//! to another.
+
+use crate::Plain;
+
+/// The window of a program, as [`crate::call::WINDOW_INFO`] writes it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(C)]
+pub struct WindowInfo {
+    /// The number of the window, as the log names it.
+    pub id: u32,
+    /// Width and height of the client area, in pixels.
+    pub width: u32,
+    pub height: u32,
+    /// The pixel the client area is filled with where the program has not
+    /// drawn yet.
+    pub background: u32,
+    /// How a pixel is laid out: from the lowest byte up, where red begins
+    /// and how many bits it has, then the same for green and for blue.
+    pub layout: u64,
+}
+
+// SAFETY: integers and arrays of them, one behind the other; the test
+// `plain_structures_have_no_gaps` adds them up.
+unsafe impl Plain for WindowInfo {}
+
+/// What [`crate::call::WINDOW_SET`] can tell the system.
+pub mod window {
+    /// Whether the program holds work that would be lost if it ended:
+    /// value 1 or 0. The system asks the user before it ends such a program.
+    pub const UNSAVED: u64 = 1;
+    /// The shape of the pointer over the client area: 0 the arrow, 1 the
+    /// bar that marks a place in text.
+    pub const CURSOR: u64 = 2;
+    /// What the program does about closing its window; the value is one of
+    /// the three below.
+    pub const CLOSE: u64 = 3;
+    /// Another size for the client area of the window: the width in the
+    /// upper half of the value, the height in the lower. The system gives
+    /// what fits on the screen and is no smaller than the window may be,
+    /// and tells the program with the event that says its window has
+    /// another size. A window that fills the screen keeps doing so, and
+    /// has the size when it stops.
+    pub const SIZE: u64 = 4;
+    /// What letting go would do with what is carried over the window, at
+    /// the place the pointer was last reported at: one of
+    /// [`super::drag::NOTHING`], [`super::drag::MOVE`],
+    /// [`super::drag::COPY`], [`super::drag::USE`]. The answer of a window
+    /// is [`super::drag::NOTHING`] from the moment the pointer comes over
+    /// it until the program says otherwise.
+    pub const DROP: u64 = 5;
+
+    /// The program wants to be asked to close, the way the close button of
+    /// the window asks it.
+    pub const CLOSE_REQUEST: u64 = 1;
+    /// The program is asking the user what to do with unsaved work.
+    pub const CLOSE_PROMPTING: u64 = 2;
+    /// The user decided to keep the window open.
+    pub const CLOSE_DECLINED: u64 = 3;
+}
+
+/// What the clipboard can hold.
+pub mod clipboard {
+    pub const EMPTY: u64 = 0;
+    pub const TEXT: u64 = 1;
+    /// Files and folders that were copied: pasting copies them.
+    pub const FILES_COPIED: u64 = 2;
+    /// Files and folders that were cut: pasting moves them.
+    pub const FILES_CUT: u64 = 3;
+
+    /// The most the clipboard takes, in bytes.
+    pub const MAX_BYTES: usize = 1 << 20;
+}
+
+/// What is carried from one window to another with the mouse, and what a
+/// window says letting go over it would do.
+pub mod drag {
+    /// Nothing is carried, as far as the program that asks may know.
+    pub const NONE: u64 = 0;
+    /// Text is carried.
+    pub const TEXT: u64 = 1;
+    /// Files and folders are carried: their paths, each ended by a zero
+    /// byte.
+    pub const FILES: u64 = 2;
+
+    /// The window takes nothing at this place.
+    pub const NOTHING: u64 = 0;
+    /// Letting go moves the things here.
+    pub const MOVE: u64 = 1;
+    /// Letting go copies them here.
+    pub const COPY: u64 = 2;
+    /// Letting go has the window do something with them that leaves them
+    /// where they are: open them, write down their names.
+    pub const USE: u64 = 3;
+
+    /// The most that is carried, in bytes.
+    pub const MAX_BYTES: usize = 64 * 1024;
+    /// The longest label the system shows beside the pointer, in bytes.
+    pub const MAX_LABEL: usize = 96;
+}

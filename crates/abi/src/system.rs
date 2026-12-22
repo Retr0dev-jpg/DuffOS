@@ -1,0 +1,213 @@
+//! The system as a whole: what it is, what runs in it, its log, and how it is
+//! restarted, turned off and tested.
+
+use crate::Plain;
+
+/// What the system is, as [`crate::call::SYSTEM_INFO`] writes it.
+#[derive(Clone, Copy, Debug)]
+#[repr(C)]
+pub struct SystemInfo {
+    /// The memory the system keeps track of, and what of it is free, in
+    /// bytes.
+    pub memory_bytes: u64,
+    pub memory_free_bytes: u64,
+    /// Width and height of the screen as it is now, in pixels.
+    pub screen_width: u32,
+    pub screen_height: u32,
+    /// The size the display says is its own; zero if it says none.
+    pub native_width: u32,
+    pub native_height: u32,
+    /// Lengths of the two texts that follow, in bytes.
+    pub version_len: u32,
+    pub processor_len: u32,
+    /// The version of the system, such as `0.4.0`.
+    pub version: [u8; 32],
+    /// What the processor calls itself.
+    pub processor: [u8; 64],
+}
+
+// SAFETY: integers and arrays of them, one behind the other; the test
+// `plain_structures_have_no_gaps` adds them up.
+unsafe impl Plain for SystemInfo {}
+
+impl SystemInfo {
+    /// A record with nothing in it, for the kernel to fill.
+    pub const fn empty() -> Self {
+        Self {
+            memory_bytes: 0,
+            memory_free_bytes: 0,
+            screen_width: 0,
+            screen_height: 0,
+            native_width: 0,
+            native_height: 0,
+            version_len: 0,
+            processor_len: 0,
+            version: [0; 32],
+            processor: [0; 64],
+        }
+    }
+
+    /// The version of the system as text.
+    pub fn version(&self) -> &str {
+        let len = (self.version_len as usize).min(self.version.len());
+        core::str::from_utf8(&self.version[..len]).unwrap_or("")
+    }
+
+    /// The name of the processor as text.
+    pub fn processor(&self) -> &str {
+        let len = (self.processor_len as usize).min(self.processor.len());
+        core::str::from_utf8(&self.processor[..len]).unwrap_or("")
+    }
+
+    /// Puts a text into one of the two fields for texts, cut where the
+    /// field ends (between two characters), and returns its length there.
+    pub fn put_text(field: &mut [u8], text: &str) -> u32 {
+        let mut len = text.len().min(field.len());
+        while !text.is_char_boundary(len) {
+            len -= 1;
+        }
+        field[..len].copy_from_slice(&text.as_bytes()[..len]);
+        len as u32
+    }
+}
+
+/// What stands at the beginning of what [`crate::call::TASK_LIST`] writes.
+#[derive(Clone, Copy, Debug)]
+#[repr(C)]
+pub struct TaskList {
+    /// The moment of the look, on the clock that the processor time of the
+    /// tasks is counted with. Two looks some time apart tell how the
+    /// processor was shared out in between.
+    pub now: u64,
+    /// How many tasks the system can have at the same time.
+    pub max_tasks: u32,
+    /// How many records follow.
+    pub count: u32,
+}
+
+// SAFETY: as above.
+unsafe impl Plain for TaskList {}
+
+/// A program or a task of the kernel, as [`crate::call::TASK_LIST`] tells of it.
+#[derive(Clone, Copy, Debug)]
+#[repr(C)]
+pub struct TaskRecord {
+    /// How long it has had the processor since it began, on the clock of
+    /// [`TaskList::now`].
+    pub cpu_time: u64,
+    /// The memory of a program, in bytes: what it was loaded into and what
+    /// it has asked for since. Zero for a task of the kernel.
+    pub memory_bytes: u64,
+    /// Its place in the scheduler's list. Another task can have the place
+    /// once this one is over.
+    pub slot: u32,
+    /// The number of a program; zero for a task of the kernel.
+    pub program: u32,
+    /// The number of the program's window; zero if it has none.
+    pub window: u32,
+    /// How long the program has left what happened to its window waiting,
+    /// in milliseconds.
+    pub unanswered_ms: u32,
+    /// What it is and what it is doing: the flags of [`task`].
+    pub flags: u32,
+    /// The picture that stands for it, by its number; 255 for a picture
+    /// of the program's own, which [`crate::call::PROGRAM_ICON`] describes.
+    pub icon: u32,
+    /// Length of the name that follows, in bytes.
+    pub name_len: u32,
+    /// What the user sees it called: the title of its window, the name of
+    /// the program, or the name of the task.
+    pub name: [u8; TaskRecord::NAME_BYTES],
+}
+
+// SAFETY: as above.
+unsafe impl Plain for TaskRecord {}
+
+impl TaskRecord {
+    /// The longest name a record holds, in bytes; a longer one is cut.
+    pub const NAME_BYTES: usize = 92;
+
+    /// A record with nothing in it, for the kernel to fill.
+    pub const fn empty() -> Self {
+        Self {
+            cpu_time: 0,
+            memory_bytes: 0,
+            slot: 0,
+            program: 0,
+            window: 0,
+            unanswered_ms: 0,
+            flags: 0,
+            icon: 0,
+            name_len: 0,
+            name: [0; Self::NAME_BYTES],
+        }
+    }
+
+    /// The name as text.
+    pub fn name(&self) -> &str {
+        let len = (self.name_len as usize).min(self.name.len());
+        core::str::from_utf8(&self.name[..len]).unwrap_or("")
+    }
+
+    /// Puts a name into the record, cut where the field ends.
+    pub fn set_name(&mut self, name: &str) {
+        self.name_len = SystemInfo::put_text(&mut self.name, name);
+    }
+}
+
+/// What a [`TaskRecord`] says in its flags. A task that is neither
+/// [`task::RUNNING`] nor [`task::ENDED`] waits for something to happen.
+pub mod task {
+    /// On the processor, or waiting for its turn on it.
+    pub const RUNNING: u32 = 1 << 0;
+    /// Over, and not cleaned up after yet.
+    pub const ENDED: u32 = 1 << 1;
+    /// The task that runs when no other can.
+    pub const IDLE: u32 = 1 << 2;
+    /// A program that was told to end and has not ended yet.
+    pub const ENDING: u32 = 1 << 3;
+    /// A program that holds work that is not saved.
+    pub const UNSAVED: u32 = 1 << 4;
+}
+
+/// What a line of [`crate::call::LOG_WRITE`] is.
+pub mod log {
+    /// Something worth knowing.
+    pub const INFO: u64 = 0;
+    /// Something was done.
+    pub const OK: u64 = 1;
+    /// Something needs attention.
+    pub const WARN: u64 = 2;
+}
+
+/// What [`crate::call::POWER_REQUEST`] can ask for.
+pub mod power {
+    pub const RESTART: u64 = 1;
+    pub const POWER_OFF: u64 = 2;
+}
+
+/// What [`crate::call::TEST_KERNEL`] can do.
+pub mod test {
+    /// `()`: a panic in the kernel's own code.
+    pub const PANIC: u64 = 1;
+    /// `()`: the kernel writes to memory that is not there.
+    pub const FAULT: u64 = 2;
+    /// `()`: the kernel uses up its stack.
+    pub const STACK: u64 = 3;
+    /// `(megabytes)`: the kernel takes this many megabytes of its memory
+    /// and never gives them back. Answers how many megabytes it has taken
+    /// that way. More than there is ends in a panic of the kernel.
+    pub const TAKE_MEMORY: u64 = 4;
+    /// `(count)`: the next shutdown passes over the first `count` ways of
+    /// turning the machine off or restarting it.
+    pub const SKIP_POWER_METHODS: u64 = 5;
+    /// `()`: takes power management away from the kernel again. Answers 1
+    /// if that could be done, 0 if not.
+    pub const LEAVE_ACPI: u64 = 6;
+    /// `(text path)`: writes the program the kernel tests user space with
+    /// when it starts to a file. Answers the length of the file.
+    pub const WRITE_TEST_PROGRAM: u64 = 7;
+    /// `(*mut [u64; 2])`: how many page frames are free, and how many bytes
+    /// of the kernel's own heap are in use.
+    pub const MEMORY: u64 = 8;
+}

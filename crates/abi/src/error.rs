@@ -1,0 +1,248 @@
+//! Why a system call did not do what it was asked, and how the kernel says so.
+
+/// Why a system call did not do what it was asked.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u32)]
+pub enum Error {
+    /// There is no call with this number.
+    BadCall = 1,
+    /// A pointer or a length does not lie in memory the program may use
+    /// that way.
+    BadAddress = 2,
+    /// A text is not valid UTF-8.
+    BadText = 3,
+    /// An argument has a value the call cannot work with.
+    BadArgument = 4,
+    /// There is no memory left, or the program has all it may have.
+    NoMemory = 5,
+    /// The program may not do this.
+    NotAllowed = 6,
+    /// The program is being ended; the call was cut short.
+    Interrupted = 7,
+    /// The time limit ran out.
+    TimedOut = 8,
+    /// It is over: the program that was asked about has ended and there is
+    /// nothing more to read.
+    Ended = 9,
+    /// There is no such program, or it is not one this program started.
+    NoSuchProgram = 10,
+    /// The file is not a program the system can start.
+    NotAProgram = 11,
+    /// No more programs can be started right now.
+    TooManyPrograms = 12,
+    /// The program has no window.
+    NoWindow = 13,
+    /// No more windows can be opened right now.
+    TooManyWindows = 14,
+
+    // Files. The first fifteen mirror the errors of the file system.
+    NotFound = 32,
+    NotAFolder = 33,
+    IsAFolder = 34,
+    AlreadyExists = 35,
+    FolderNotEmpty = 36,
+    InvalidName = 37,
+    NameTooLong = 38,
+    RootFolder = 39,
+    IntoItself = 40,
+    NoSpace = 41,
+    FileTooLarge = 42,
+    /// The volume is damaged; [`crate::call::ERROR_DETAIL`] says how.
+    Corrupt = 43,
+    /// The volume is of a kind the system cannot use;
+    /// [`crate::call::ERROR_DETAIL`] says why.
+    Unsupported = 44,
+    NotMounted = 45,
+    DiskOutOfRange = 46,
+    DiskDeviceError = 47,
+    DiskTimeout = 48,
+    DiskRemoved = 49,
+
+    // The registry.
+    /// The text is not a key of the registry.
+    BadKey = 64,
+    /// The text is not a value the registry can hold.
+    BadValue = 65,
+    /// The branch of the registry holds as many values as a branch can.
+    BranchFull = 66,
+
+    // The network.
+    /// There is no adapter, no cable, or no address yet.
+    NoNetwork = 80,
+    /// The name servers know no machine of that name.
+    NameNotKnown = 81,
+    /// No name server is known to ask.
+    NoNameServer = 82,
+    /// The other machine does not take connections on that port.
+    Refused = 83,
+    /// The connection is over: the other side has ended it, or it broke.
+    ConnectionClosed = 84,
+    /// Another socket has the port.
+    PortInUse = 85,
+    /// The program has as many sockets as a program can have, or the
+    /// system as many as it can.
+    TooManySockets = 86,
+    /// The program has no socket of that number.
+    NoSuchSocket = 87,
+    /// The socket is not connected, or not in the state the call needs.
+    NotConnected = 88,
+
+    /// A code this version of the contract does not know.
+    Unknown = 0xFFFF,
+}
+
+impl Error {
+    /// The error with the given code.
+    pub const fn from_code(code: u32) -> Self {
+        match code {
+            1 => Error::BadCall,
+            2 => Error::BadAddress,
+            3 => Error::BadText,
+            4 => Error::BadArgument,
+            5 => Error::NoMemory,
+            6 => Error::NotAllowed,
+            7 => Error::Interrupted,
+            8 => Error::TimedOut,
+            9 => Error::Ended,
+            10 => Error::NoSuchProgram,
+            11 => Error::NotAProgram,
+            12 => Error::TooManyPrograms,
+            13 => Error::NoWindow,
+            14 => Error::TooManyWindows,
+            32 => Error::NotFound,
+            33 => Error::NotAFolder,
+            34 => Error::IsAFolder,
+            35 => Error::AlreadyExists,
+            36 => Error::FolderNotEmpty,
+            37 => Error::InvalidName,
+            38 => Error::NameTooLong,
+            39 => Error::RootFolder,
+            40 => Error::IntoItself,
+            41 => Error::NoSpace,
+            42 => Error::FileTooLarge,
+            43 => Error::Corrupt,
+            44 => Error::Unsupported,
+            45 => Error::NotMounted,
+            46 => Error::DiskOutOfRange,
+            47 => Error::DiskDeviceError,
+            48 => Error::DiskTimeout,
+            49 => Error::DiskRemoved,
+            64 => Error::BadKey,
+            65 => Error::BadValue,
+            66 => Error::BranchFull,
+            80 => Error::NoNetwork,
+            81 => Error::NameNotKnown,
+            82 => Error::NoNameServer,
+            83 => Error::Refused,
+            84 => Error::ConnectionClosed,
+            85 => Error::PortInUse,
+            86 => Error::TooManySockets,
+            87 => Error::NoSuchSocket,
+            88 => Error::NotConnected,
+            _ => Error::Unknown,
+        }
+    }
+
+    /// What the register holds that answers a failed call.
+    pub const fn to_answer(self) -> u64 {
+        (-(self as u32 as i64)) as u64
+    }
+
+    /// The error in a few words, for a message to the user.
+    pub const fn message(self) -> &'static str {
+        match self {
+            Error::BadCall => "the system has no such call",
+            Error::BadAddress => "the memory named is not the program's to use",
+            Error::BadText => "the text is not valid UTF-8",
+            Error::BadArgument => "a value makes no sense here",
+            Error::NoMemory => "not enough memory",
+            Error::NotAllowed => "not allowed",
+            Error::Interrupted => "the program is being ended",
+            Error::TimedOut => "it took too long",
+            Error::Ended => "it has ended",
+            Error::NoSuchProgram => "no such program",
+            Error::NotAProgram => "not a program the system can start",
+            Error::TooManyPrograms => "too many programs are running",
+            Error::NoWindow => "the program has no window",
+            Error::TooManyWindows => "too many windows are open",
+            Error::NotFound => "no such file or folder",
+            Error::NotAFolder => "not a folder",
+            Error::IsAFolder => "is a folder",
+            Error::AlreadyExists => "already exists",
+            Error::FolderNotEmpty => "folder is not empty",
+            Error::InvalidName => "invalid name",
+            Error::NameTooLong => "name is too long",
+            Error::RootFolder => "not possible for the root folder",
+            Error::IntoItself => "a folder cannot be moved into itself",
+            Error::NoSpace => "no space left",
+            Error::FileTooLarge => "file would be larger than 4 GiB",
+            Error::Corrupt => "file system is damaged",
+            Error::Unsupported => "unsupported volume",
+            Error::NotMounted => "no file system is mounted",
+            Error::DiskOutOfRange => "disk error (access outside of the device)",
+            Error::DiskDeviceError => "disk error (device reported an error)",
+            Error::DiskTimeout => "disk error (device did not respond)",
+            Error::DiskRemoved => "disk error (device is no longer connected)",
+            Error::BadKey => "not a key of the registry",
+            Error::BadValue => "not a value the registry can hold",
+            Error::BranchFull => "the branch of the registry is full",
+            Error::NoNetwork => "the network is not connected",
+            Error::NameNotKnown => "no computer of that name is known",
+            Error::NoNameServer => "no name server is known to ask",
+            Error::Refused => "the other computer refused the connection",
+            Error::ConnectionClosed => "the connection is closed",
+            Error::PortInUse => "the port is in use",
+            Error::TooManySockets => "too many connections are open",
+            Error::NoSuchSocket => "no such connection",
+            Error::NotConnected => "not connected",
+            Error::Unknown => "an error this program does not know",
+        }
+    }
+}
+
+impl core::fmt::Display for Error {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str(self.message())
+    }
+}
+
+/// Reads the answer of a system call: the result, or the error.
+pub const fn decode(answer: u64) -> Result<u64, Error> {
+    let signed = answer as i64;
+    if signed >= 0 {
+        Ok(answer)
+    } else if signed >= -0xFFFF {
+        Err(Error::from_code((-signed) as u32))
+    } else {
+        Err(Error::Unknown)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::layout;
+
+    #[test]
+    fn answers_carry_results_and_errors() {
+        assert_eq!(decode(0), Ok(0));
+        assert_eq!(decode(4096), Ok(4096));
+        assert_eq!(decode(Error::BadAddress.to_answer()), Err(Error::BadAddress));
+        assert_eq!(decode(Error::DiskRemoved.to_answer()), Err(Error::DiskRemoved));
+        // The highest address a program can be handed is far from negative.
+        assert_eq!(decode(layout::USER_END - 1), Ok(layout::USER_END - 1));
+        assert_eq!(decode(u64::MAX - 0x1_0000), Err(Error::Unknown));
+    }
+
+    #[test]
+    fn every_error_has_its_own_code_and_words() {
+        for code in 0..256u32 {
+            let error = Error::from_code(code);
+            if error != Error::Unknown {
+                assert_eq!(error as u32, code);
+                assert!(!error.message().is_empty());
+            }
+        }
+        assert_eq!(Error::from_code(0), Error::Unknown);
+    }
+}
