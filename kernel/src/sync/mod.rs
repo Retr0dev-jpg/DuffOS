@@ -55,10 +55,11 @@
 //!
 //! # Waiting with interrupts masked
 //!
-//! When there are several processors, one may ask another for something with
-//! an interrupt and wait for the answer. A loop that waits with interrupts
-//! masked keeps the answer back for as long as it lasts, so it has to be
-//! short, or to end by itself.
+//! One processor may ask another with an interrupt to forget pages that were
+//! taken away, and wait for the answer ([`crate::mm::tlb`]). A loop that waits
+//! with interrupts masked keeps the answer back, and what it waits for may
+//! need it. So such a loop calls [`tlb::serve`] in every round, or is over
+//! after a moment whatever happens.
 
 #[cfg(feature = "test-mirror")]
 mod watch;
@@ -75,6 +76,7 @@ use core::sync::atomic::{AtomicU8, AtomicU32, Ordering};
 
 use crate::arch::cpu::{self, IrqGuard};
 use crate::arch::percpu::{self, PerCpu};
+use crate::mm::tlb;
 use crate::task;
 use crate::time::Deadline;
 
@@ -207,6 +209,8 @@ fn wait_for_spin_lock(name: &'static str, holder: &AtomicU32, me: u32, watch: &W
                     PATIENCE_MS / 1000
                 );
             }
+            // The one who holds the lock may want something of this processor.
+            tlb::serve();
             cpu::pause();
         }
     }

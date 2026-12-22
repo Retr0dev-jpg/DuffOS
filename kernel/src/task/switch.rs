@@ -2,12 +2,13 @@
 //! task begins, and how one that is a program leaves the kernel.
 
 use core::arch::global_asm;
-use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 
 use super::{MAX_TASKS, SCHEDULER, exit};
 use crate::arch::cpu;
 use crate::arch::gdt;
 use crate::arch::percpu;
+use crate::mm::tlb::{self, SpaceId};
 use crate::sync;
 use crate::time::Deadline;
 
@@ -29,9 +30,9 @@ pub(super) struct Context {
     /// Top of the kernel stack; zero for the boot task, which is never a
     /// program.
     kernel_stack: AtomicU64,
-    /// Physical address of the top-level page table of a program; zero for a
-    /// task that goes on with whichever is loaded.
-    root: AtomicU64,
+    /// The address space of a program, as the number of its [`SpaceId`]; zero
+    /// for a task that goes on with whichever is loaded.
+    space: AtomicUsize,
 }
 
 pub(super) static CONTEXTS: [Context; MAX_TASKS] = [const { Context::new() }; MAX_TASKS];
@@ -42,16 +43,16 @@ impl Context {
             rsp: AtomicU64::new(0),
             on_cpu: AtomicBool::new(false),
             kernel_stack: AtomicU64::new(0),
-            root: AtomicU64::new(0),
+            space: AtomicUsize::new(0),
         }
     }
 
     /// The slot gets a new task, which has not run yet. With the lock of the
     /// scheduler held, and before the task is in its table.
-    pub(super) fn prepare(&self, rsp: u64, kernel_stack: u64, root: u64) {
+    pub(super) fn prepare(&self, rsp: u64, kernel_stack: u64, space: Option<SpaceId>) {
         self.rsp.store(rsp, Ordering::Relaxed);
         self.kernel_stack.store(kernel_stack, Ordering::Relaxed);
-        self.root.store(root, Ordering::Relaxed);
+        self.space.store(space.map_or(0, SpaceId::to_number), Ordering::Relaxed);
     }
 
     /// The code that runs becomes the task of this slot, on the stack it has.
@@ -175,7 +176,7 @@ pub(super) fn switch_to(switch: Option<Switch>) {
         wait_until_left(next);
     }
     next.on_cpu.store(true, Ordering::Relaxed);
-    let root = next.root.load(Ordering::Relaxed);
+    let space = SpaceId::from_number(next.space.load(Ordering::Relaxed));
     // SAFETY: the stack pointer of the next task is the one that an earlier
     // switch saved, or that of the frame that was prepared for a new one;
     // nobody has been on that stack since, as was just made sure of, and it
@@ -186,14 +187,14 @@ pub(super) fn switch_to(switch: Option<Switch>) {
     //
     // The address space changes first, if the next task is a program and
     // its own is not loaded already. Every top-level table maps the kernel
-    // alike, this stack included, so the code goes on undisturbed; `root` is
+    // alike, this stack included, so the code goes on undisturbed; `space` is
     // that of a program that is alive (its address space is freed only after
     // its task has been joined). A task without one goes on with the table
-    // that is loaded, which cannot go away under it: whoever frees it puts
-    // the kernel's own in its place first (`paging::leave_user_root`).
+    // that is loaded, which cannot go away under it: whoever frees it has the
+    // kernel's own put in its place first (`tlb::leave`).
     unsafe {
-        if root != 0 && cpu::read_cr3() & CR3_ADDRESS != root {
-            cpu::write_cr3(root);
+        if space.is_some() {
+            tlb::enter(space);
         }
         // An interrupt that arrives while the next task is in ring 3 must
         // land on that task's kernel stack.
@@ -209,12 +210,11 @@ fn wait_until_left(context: &Context) {
     let patience = Deadline::after_ms(PATIENCE_MS);
     while context.is_on_cpu() {
         assert!(!patience.expired(), "a processor does not leave the stack of a task that is not its own any more");
+        // That one may be waiting for this one in turn.
+        tlb::serve();
         cpu::pause();
     }
 }
-
-/// Bits of CR3 that hold the address of the top-level page table.
-const CR3_ADDRESS: u64 = 0x000F_FFFF_FFFF_F000;
 
 /// First code of every new task: runs its entry function, then ends it. A
 /// task that is a program leaves for ring 3 instead of ending.

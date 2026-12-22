@@ -261,7 +261,7 @@ fn start_loaded(
     } else {
         None
     };
-    let root = loaded.space.root();
+    let space = loaded.space.id();
     let (image_pages, parts) = (loaded.space.pages(), loaded.parts);
     let process = Arc::new(Process {
         id,
@@ -293,7 +293,7 @@ fn start_loaded(
     }
     let spawned = {
         let process = process.clone();
-        task::spawn_program(&process.name.clone(), root, loaded.entry, move || attach(process))
+        task::spawn_program(&process.name.clone(), space, loaded.entry, move || attach(process))
     };
     if let Err(error) = spawned {
         PROCESSES.lock().retain(|other| other.id != id);

@@ -23,7 +23,7 @@
 //! nobody it could be mistaken for.
 
 use core::arch::asm;
-use core::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 
 use super::cpu;
 use super::gdt;
@@ -48,6 +48,11 @@ pub struct PerCpu {
     /// Another task should get this processor as soon as the interrupt that
     /// noticed it has been handled.
     pub reschedule: AtomicBool,
+    /// The address space of a program that is loaded, as the number of a
+    /// [`SpaceId`](crate::mm::tlb::SpaceId); zero for the kernel's own tables.
+    pub space: AtomicUsize,
+    /// What the interrupt controllers call this processor.
+    pub apic_id: AtomicU32,
     /// Number of spin locks that are held here.
     pub spin_locks: AtomicUsize,
     /// Test builds only: which ones they are, by the numbers of their names.
@@ -62,6 +67,8 @@ impl PerCpu {
             idle: AtomicUsize::new(0),
             switched_at: AtomicU64::new(0),
             reschedule: AtomicBool::new(false),
+            space: AtomicUsize::new(0),
+            apic_id: AtomicU32::new(0),
             spin_locks: AtomicUsize::new(0),
             #[cfg(feature = "test-mirror")]
             held: Held::new(),
@@ -74,9 +81,14 @@ static CPUS: [PerCpu; MAX_CPUS] = [const { PerCpu::new() }; MAX_CPUS];
 /// The processors that run, one bit for each.
 static RUNNING: AtomicU64 = AtomicU64::new(1);
 
+/// The processors that run, one bit for each.
+pub fn running_set() -> u64 {
+    RUNNING.load(Ordering::Acquire)
+}
+
 /// The records of the processors that run.
 pub fn running() -> impl Iterator<Item = &'static PerCpu> {
-    let set = RUNNING.load(Ordering::Acquire);
+    let set = running_set();
     (0..MAX_CPUS).filter(move |cpu| set & 1 << cpu != 0).map(of)
 }
 

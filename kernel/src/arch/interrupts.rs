@@ -26,6 +26,9 @@ pub const IRQ_BASE_VECTOR: u8 = 0x20;
 pub const TIMER_VECTOR: u8 = 0x40;
 /// Vector of the local APIC error interrupt.
 pub const APIC_ERROR_VECTOR: u8 = 0x41;
+/// Vector with which one processor asks others to forget changed pages. The
+/// vectors from 0x42 to 0x45 are kept for what processors tell each other.
+pub const FLUSH_VECTOR: u8 = 0x43;
 /// Vector the local APIC uses for spurious interrupts.
 pub const SPURIOUS_VECTOR: u8 = 0xFF;
 /// Vector of the system calls: the only one a program may raise itself.

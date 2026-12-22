@@ -11,6 +11,7 @@ use crate::arch::{apic, cpu, cpuinfo, gdt, interrupts, ioapic, percpu, pic};
 use crate::boot::RsdpLocation;
 use crate::drivers::{pci, rtc};
 use crate::klog::{log_fail, log_info, log_ok, log_warn};
+use crate::mm::tlb;
 use crate::util::FixedString;
 use crate::{acpi, sync, task, time};
 
@@ -276,6 +277,14 @@ pub fn start_scheduler() {
         Err(error) => {
             log_fail!("Locks — {error}");
             boot_halt("working locks");
+        }
+    }
+    tlb::init();
+    match tlb::self_test() {
+        Ok(()) => log_ok!("Verified interrupts between processors (this one asked itself to forget 2 pages that had changed)"),
+        Err(error) => {
+            log_fail!("Interrupts between processors — {error}");
+            boot_halt("processors that forget pages which were taken away");
         }
     }
     if let Some((locks, pairs)) = sync::watched() {

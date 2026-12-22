@@ -59,6 +59,7 @@ use crate::arch::cpu::{self, IrqGuard};
 use crate::arch::percpu::{self, PerCpu};
 use crate::mm::paging::MapError;
 use crate::mm::stacks::{self, KernelStack};
+use crate::mm::tlb::SpaceId;
 use crate::sync::{self, SpinLock};
 use crate::time;
 use crate::util::FixedString;
@@ -136,9 +137,9 @@ struct Task {
     stack: Option<KernelStack>,
     /// Taken by the task when it runs for the first time.
     entry: Option<Entry>,
-    /// Physical address of the top-level page table of a program; zero for
-    /// all other tasks, which run with the one they find loaded.
-    root: u64,
+    /// The address space of a program; `None` for all other tasks, which run
+    /// with the one they find loaded.
+    space: Option<SpaceId>,
     /// For a program: where it starts in ring 3 once `entry` has returned.
     user: Option<UserEntry>,
     /// A wake-up arrived while the task was not waiting. Its next wait
@@ -195,7 +196,7 @@ impl Scheduler {
     fn add(&mut self, task: Box<Task>, rsp: u64) -> Result<usize, Box<Task>> {
         match self.tasks.iter().position(Option::is_none) {
             Some(slot) => {
-                CONTEXTS[slot].prepare(rsp, task.stack.map_or(0, |stack| stack.top), task.root);
+                CONTEXTS[slot].prepare(rsp, task.stack.map_or(0, |stack| stack.top), task.space);
                 self.tasks[slot] = Some(task);
                 Ok(slot)
             }
@@ -276,7 +277,7 @@ pub fn init() -> Result<(), TaskError> {
         idle: false,
         stack: None,
         entry: None,
-        root: 0,
+        space: None,
         user: None,
         wake_pending: false,
         wake_at: None,
@@ -304,24 +305,24 @@ pub fn init() -> Result<(), TaskError> {
 
 /// Creates a task that runs `entry` and makes it ready.
 pub fn spawn(name: &str, entry: impl FnOnce() + Send + 'static) -> Result<TaskId, TaskError> {
-    create(name, 0, None, Box::new(entry))
+    create(name, None, None, Box::new(entry))
 }
 
-/// Creates the task of a program. It runs with the address space whose
-/// top-level page table is at `root`: first `setup`, in the kernel, and when
-/// that has returned, the program itself, from `user` on, in ring 3.
+/// Creates the task of a program. It runs with the address space `space`:
+/// first `setup`, in the kernel, and when that has returned, the program
+/// itself, from `user` on, in ring 3.
 ///
 /// The address space must stay alive until the task has been joined.
 pub fn spawn_program(
     name: &str,
-    root: u64,
+    space: SpaceId,
     user: UserEntry,
     setup: impl FnOnce() + Send + 'static,
 ) -> Result<TaskId, TaskError> {
-    create(name, root, Some(user), Box::new(setup))
+    create(name, Some(space), Some(user), Box::new(setup))
 }
 
-fn create(name: &str, root: u64, user: Option<UserEntry>, entry: Entry) -> Result<TaskId, TaskError> {
+fn create(name: &str, space: Option<SpaceId>, user: Option<UserEntry>, entry: Entry) -> Result<TaskId, TaskError> {
     let stack = stacks::allocate(STACK_PAGES).map_err(TaskError::Stack)?;
     // The first switch to the task pops six registers and returns, so the
     // stack starts out as if `task_start` had called the switch function:
@@ -349,7 +350,7 @@ fn create(name: &str, root: u64, user: Option<UserEntry>, entry: Entry) -> Resul
         idle: false,
         stack: Some(stack),
         entry: Some(entry),
-        root,
+        space,
         user,
         wake_pending: false,
         wake_at: None,
@@ -463,10 +464,9 @@ pub fn wake(id: TaskId) {
     }
 }
 
-/// Whether there is a task, running or not, that has the top-level page table
-/// at `root` for its own.
-pub fn any_runs_with(root: u64) -> bool {
-    SCHEDULER.lock().tasks.iter().flatten().any(|task| task.root == root)
+/// Whether there is a task, running or not, whose own address space this is.
+pub fn any_runs_with(space: SpaceId) -> bool {
+    SCHEDULER.lock().tasks.iter().flatten().any(|task| task.space == Some(space))
 }
 
 /// Ends the calling task. Its stack is freed by [`join`].

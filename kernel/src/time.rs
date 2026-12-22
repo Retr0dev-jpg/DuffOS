@@ -16,6 +16,7 @@ use duffos_kcore::deadline::Span;
 use crate::acpi::registers;
 use crate::arch::interrupts::{self, InterruptFrame, TIMER_VECTOR};
 use crate::arch::{apic, cpu, pit};
+use crate::mm::tlb;
 
 /// Frequency of the system tick.
 pub const TICK_HZ: u64 = 100;
@@ -245,6 +246,9 @@ impl Deadline {
 pub fn delay_us(microseconds: u64) {
     let deadline = Deadline::after_us(microseconds);
     while !deadline.expired() {
+        if !cpu::interrupts_enabled() {
+            tlb::serve();
+        }
         cpu::pause();
     }
 }

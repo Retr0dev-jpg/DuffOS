@@ -1,0 +1,16 @@
+# Phase 7, step 4.4: a page that is taken away is forgotten by every processor
+# that knew it before its frame goes to somebody else. The processor that is
+# there asks itself with the interrupt that is meant for the others, programs
+# come and go without a frame getting lost, and the end of the log says how
+# many pages were taken away and in how many steps.
+option features test-mirror,crash-test,start-windows
+wait-serial "[  OK  ] Verified interrupts between processors (this one asked itself to forget 2 pages that had changed)" 120
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "crash programs 10 /samples/hello.app"
+wait-serial "/samples/hello.app was started 10 times: 10 ended with code 0, 0 in another way, 0 did not start." 60
+wait-serial "(0 lost). The kernel's heap grew by 0 KiB." 20
+line "shutdown"
+wait-serial "[  OK  ] Stopped scheduler" 60
+wait-serial "[ INFO ] {n} pages were taken away in {n} batches, and forgotten by every processor that knew them" 10
+wait-exit 60

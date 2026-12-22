@@ -230,6 +230,17 @@ pub unsafe fn wrmsr(msr: u32, value: u64) {
     }
 }
 
+/// Has everything written to memory so far be there for the other processors
+/// before the next instruction. An ordinary write to a device does that by
+/// itself; the write of a model-specific register that sends an interrupt does
+/// not, and the one who gets the interrupt would not find what it is about.
+#[inline]
+pub fn fence_before_msr() {
+    // SAFETY: the two instructions only wait. They are about memory, hence no
+    // `nomem`.
+    unsafe { asm!("mfence", "lfence", options(nostack, preserves_flags)) }
+}
+
 /// Reads CR0.
 #[inline]
 pub fn read_cr0() -> u64 {

@@ -3,6 +3,7 @@
 //! * [`memmap`]: the firmware's physical memory map,
 //! * [`phys`]: the physical frame allocator,
 //! * [`paging`]: the kernel page tables,
+//! * [`tlb`]: making the processors forget pages that were taken away,
 //! * [`user`]: the address space of a program,
 //! * [`heap`]: the kernel heap behind `alloc`,
 //! * [`stacks`]: guarded kernel stacks for tasks,
@@ -18,4 +19,5 @@ pub mod mmio;
 pub mod paging;
 pub mod phys;
 pub mod stacks;
+pub mod tlb;
 pub mod user;

@@ -6,9 +6,11 @@
 use core::fmt;
 use core::sync::atomic::{AtomicU8, AtomicU64, Ordering};
 
-use super::cpu;
+use super::cpu::{self, IrqGuard};
 use super::interrupts::{self, APIC_ERROR_VECTOR, InterruptFrame, SPURIOUS_VECTOR, TIMER_VECTOR};
+use super::percpu;
 use crate::mm::paging;
+use crate::time::Deadline;
 
 const MSR_APIC_BASE: u32 = 0x1B;
 const APIC_BASE_X2APIC: u64 = 1 << 10;
@@ -24,6 +26,10 @@ const REG_TASK_PRIORITY: u32 = 0x080;
 const REG_EOI: u32 = 0x0B0;
 const REG_SPURIOUS: u32 = 0x0F0;
 const REG_ERROR_STATUS: u32 = 0x280;
+/// Interrupt command register: its lower half sends, its upper half says to
+/// whom. In x2APIC mode it is a single register of 64 bits.
+const REG_COMMAND: u32 = 0x300;
+const REG_COMMAND_TARGET: u32 = 0x310;
 const REG_LVT_TIMER: u32 = 0x320;
 const REG_LVT_LINT0: u32 = 0x350;
 const REG_LVT_LINT1: u32 = 0x360;
@@ -33,6 +39,13 @@ const REG_TIMER_CURRENT: u32 = 0x390;
 const REG_TIMER_DIVIDE: u32 = 0x3E0;
 
 const SPURIOUS_APIC_ENABLE: u32 = 1 << 8;
+/// The interrupt sent before this one has not left yet (xAPIC mode only).
+const COMMAND_PENDING: u32 = 1 << 12;
+/// Has to be set for every kind of interrupt but one that DuffOS does not send.
+const COMMAND_ASSERT: u32 = 1 << 14;
+/// How long an interrupt may take to leave. It takes a few cycles; an APIC that
+/// does not get rid of it any more must not stop the system.
+const SEND_TIMEOUT_US: u64 = 1_000;
 const LVT_MASKED: u32 = 1 << 16;
 const LVT_DELIVERY_NMI: u32 = 0b100 << 8;
 const LVT_TIMER_PERIODIC: u32 = 1 << 17;
@@ -147,9 +160,10 @@ pub fn init() -> Result<ApicReport, ApicError> {
     // Clear any interrupt the firmware left in service.
     write(REG_EOI, 0);
 
-    let raw_id = read(REG_ID);
+    let id = id();
+    percpu::this().apic_id.store(id, Ordering::Relaxed);
     Ok(ApicReport {
-        id: if x2apic { raw_id } else { raw_id >> 24 },
+        id,
         version: read(REG_VERSION) as u8,
         x2apic,
     })
@@ -159,6 +173,27 @@ pub fn init() -> Result<ApicReport, ApicError> {
 pub fn id() -> u32 {
     let raw = read(REG_ID);
     if MODE.load(Ordering::Relaxed) == MODE_X2APIC { raw } else { raw >> 24 }
+}
+
+/// Sends the interrupt `vector` to the processor with the APIC ID `target`,
+/// which may be this one. What was written to memory before is there for it.
+pub fn send(target: u32, vector: u8) {
+    let command = COMMAND_ASSERT | vector as u32;
+    // An interrupt handler must not send one of its own between the halves.
+    let _irq = IrqGuard::new();
+    if MODE.load(Ordering::Relaxed) == MODE_X2APIC {
+        cpu::fence_before_msr();
+        // SAFETY: the register exists in x2APIC mode, and the interrupt is an
+        // ordinary one, for which every vector has a gate.
+        unsafe { cpu::wrmsr(MSR_X2APIC_BASE + REG_COMMAND / 16, (target as u64) << 32 | command as u64) };
+        return;
+    }
+    let deadline = Deadline::after_us(SEND_TIMEOUT_US);
+    while read(REG_COMMAND) & COMMAND_PENDING != 0 && !deadline.expired() {
+        cpu::pause();
+    }
+    write(REG_COMMAND_TARGET, target << 24);
+    write(REG_COMMAND, command);
 }
 
 /// Signals the end of the interrupt currently being serviced.

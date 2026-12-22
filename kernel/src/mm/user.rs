@@ -18,20 +18,21 @@
 //! the program until the program runs, then by the program's own task in
 //! its system calls, and at last by the task that cleans up after it.
 //!
-//! Used is not the same as loaded. The CPU goes on with the address space of
-//! a program while tasks of the kernel run, which need none of their own, so
-//! it may still have the one of a program that has ended. Dropping an
-//! [`AddressSpace`] therefore begins with leaving it.
+//! Used is not the same as loaded. A processor goes on with the address space
+//! of a program while tasks of the kernel run, which need none of their own,
+//! so it may still have the one of a program that has ended. Which processors
+//! have it is kept for each ([`tlb`]). They are asked whenever pages are taken
+//! away, and dropping an [`AddressSpace`] begins with having them leave it.
 
 use core::sync::atomic::{AtomicUsize, Ordering};
 
 use super::memmap::PAGE_SIZE;
 use super::paging::{
-    self, ENTRY_ADDRESS, ENTRY_LARGE, ENTRY_NO_EXECUTE, ENTRY_PRESENT, ENTRY_USER, ENTRY_WRITABLE, MapError,
+    self, BATCH, ENTRY_ADDRESS, ENTRY_LARGE, ENTRY_NO_EXECUTE, ENTRY_PRESENT, ENTRY_USER, ENTRY_WRITABLE, MapError,
     USER_BASE, USER_END, USER_ENTRIES, table_index,
 };
 use super::phys;
-use crate::arch::cpu;
+use super::tlb::{self, SpaceId};
 use crate::task;
 
 /// Frames that programs leave free whatever they ask for, so that the
@@ -107,6 +108,8 @@ impl core::fmt::Display for UserMapError {
 
 /// The page tables and the memory of one program.
 pub struct AddressSpace {
+    /// The name by which processors load it and are asked about it.
+    id: SpaceId,
     /// Physical address of the top-level table.
     root: u64,
     /// The table whose entries [`USER_ENTRIES`] are the program's: the
@@ -144,14 +147,18 @@ impl AddressSpace {
         } else {
             root
         };
-        if let Err(error) = paging::adopt_user_root(root, low) {
-            phys::free_frames(root, 1);
-            if low != root {
-                phys::free_frames(low, 1);
+        let id = match paging::adopt_user_root(root, low) {
+            Ok(id) => id,
+            Err(error) => {
+                phys::free_frames(root, 1);
+                if low != root {
+                    phys::free_frames(low, 1);
+                }
+                return Err(UserMapError::Tables(error));
             }
-            return Err(UserMapError::Tables(error));
-        }
+        };
         Ok(Self {
+            id,
             root,
             low,
             no_execute: layout.no_execute,
@@ -161,9 +168,9 @@ impl AddressSpace {
         })
     }
 
-    /// Physical address of the top-level table, for CR3.
-    pub fn root(&self) -> u64 {
-        self.root
+    /// The name by which a processor loads it.
+    pub fn id(&self) -> SpaceId {
+        self.id
     }
 
     /// Pages mapped for the program.
@@ -237,8 +244,8 @@ impl AddressSpace {
         if !access.executable && self.no_execute {
             bits |= ENTRY_NO_EXECUTE;
         }
-        // SAFETY: as above. The page was not mapped before, so the CPU
-        // remembers nothing about it that would have to be forgotten.
+        // SAFETY: as above. The page was not mapped before, so no processor
+        // remembers anything about it that would have to be forgotten.
         unsafe { entry.write(frame | bits) };
         self.pages += 1;
         Ok(frame)
@@ -260,38 +267,52 @@ impl AddressSpace {
         Ok(())
     }
 
-    /// Takes the page at `address` away and frees its frame. Returns whether
-    /// there was one.
-    pub fn unmap(&mut self, address: u64) -> bool {
+    /// Clears the entry of the page at `address`. Returns the frame that was
+    /// there, which must not be freed before the processors have forgotten the
+    /// page.
+    fn clear(&mut self, address: u64) -> Option<u64> {
         if !Self::is_user_page(address) {
-            return false;
+            return None;
         }
-        let Ok(Some(entry)) = self.leaf(address, false) else {
-            return false;
-        };
+        let entry = self.leaf(address, false).ok()??;
         // SAFETY: `entry` points into a page table of this address space.
         let value = unsafe { entry.read() };
         if value & ENTRY_PRESENT == 0 {
-            return false;
+            return None;
         }
         // SAFETY: as above.
         unsafe { entry.write(0) };
-        // The frame goes back only when the CPU has forgotten the page. If
-        // another address space is loaded there is nothing to forget: that
-        // happened when this one was left. The instruction does no harm
-        // then, so nobody has to ask which one it is.
-        cpu::invalidate_page(address);
-        phys::free_frames(value & ENTRY_ADDRESS, 1);
         self.pages -= 1;
-        true
+        Some(value & ENTRY_ADDRESS)
     }
 
     /// Takes away the pages that are mapped among the `count` pages from
-    /// `address` on. Returns how many there were.
+    /// `address` on, and frees their frames. Returns how many there were.
+    ///
+    /// Many of them go in one step: a processor that has to be asked costs the
+    /// same for one page as for all.
     pub fn unmap_range(&mut self, address: u64, count: usize) -> usize {
-        (0..count as u64)
-            .filter(|index| self.unmap(address.wrapping_add(index * PAGE_SIZE)))
-            .count()
+        let mut taken = 0;
+        for done in (0..count).step_by(BATCH) {
+            let start = address.wrapping_add(done as u64 * PAGE_SIZE);
+            let pages = (count - done).min(BATCH);
+            let mut frames = [0; BATCH];
+            let mut found = 0;
+            for index in 0..pages as u64 {
+                if let Some(frame) = self.clear(start.wrapping_add(index * PAGE_SIZE)) {
+                    frames[found] = frame;
+                    found += 1;
+                }
+            }
+            if found != 0 {
+                tlb::flush_space(self.id, start, pages);
+            }
+            for &frame in &frames[..found] {
+                phys::free_frames(frame, 1);
+            }
+            taken += found;
+        }
+        taken
     }
 
     /// Looks `address` up the way the CPU would for code in ring 3: returns
@@ -415,10 +436,10 @@ impl Drop for AddressSpace {
         // The task that cleans up after a program is never the program's
         // own, and it has waited for that one to be over. A task that still
         // ran with these tables would load them again after they are gone.
-        assert!(!task::any_runs_with(self.root), "an address space was dropped while it was in use");
-        // From here on nobody loads them. The CPU may have them still.
-        paging::leave_user_root(self.root);
-        paging::release_user_root(self.root);
+        assert!(!task::any_runs_with(self.id), "an address space was dropped while it was in use");
+        // From here on nobody loads them. A processor may have them still.
+        tlb::leave(self.id);
+        paging::release_user_root(self.id);
         let mut freed = 0;
         for index in USER_ENTRIES {
             // SAFETY: `low` is a page table frame of this address space.

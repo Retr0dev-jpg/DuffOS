@@ -23,6 +23,7 @@ use crate::drivers::{disk, ps2, serial, usb};
 use crate::clipboard::{self, Content};
 use crate::gui::{console, desktop};
 use crate::klog::{log_fail, log_info, log_ok, log_warn};
+use crate::mm::tlb;
 use crate::task::{self, TaskId};
 use crate::time::{self, Deadline};
 use crate::{apps, fs, input, registry, sync, user};
@@ -349,6 +350,8 @@ fn stop_interrupts() {
     if let Some((locks, pairs)) = sync::watched() {
         log_info!("All locks were taken in one order ({locks} of them, {pairs} pairs one inside the other)");
     }
+    let (batches, pages) = tlb::statistics();
+    log_info!("{pages} pages were taken away in {batches} batches, and forgotten by every processor that knew them");
     time::stop();
     log_ok!("Stopped system timer after {} ms of uptime", time::uptime_ms());
     let lines = ioapic::mask_all();
