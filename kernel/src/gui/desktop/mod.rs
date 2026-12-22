@@ -76,7 +76,7 @@ mod paint;
 mod tray;
 mod windows;
 
-pub use notices::notice;
+pub use notices::{Notification, notice, notify};
 
 use alloc::boxed::Box;
 use alloc::string::String;

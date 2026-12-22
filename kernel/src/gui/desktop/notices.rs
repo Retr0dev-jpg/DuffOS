@@ -1,6 +1,7 @@
 //! Notices: what the desktop tells the user when no window is there to tell
 //! it, in a panel above the taskbar.
 
+use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 
@@ -17,9 +18,23 @@ const NOTICE_TICKS: u64 = 8 * time::TICK_HZ;
 /// Characters in a line of a notice.
 const NOTICE_COLUMNS: usize = 44;
 
+/// Something that happened, for the user to know.
+pub struct Notification<'a> {
+    /// What happened, in a few words and without a full stop.
+    pub title: &'a str,
+    /// What there is to say about it, in whole sentences.
+    pub text: &'a str,
+}
+
 /// Tells the user something in a small panel above the taskbar.
 pub fn notice(text: &str) {
     post(Command::Notice(String::from(text)));
+}
+
+/// Tells the user that something happened: a notice with the title and, as
+/// the next sentence, the text. Any task may call this.
+pub fn notify(notification: Notification<'_>) {
+    notice(&format!("{}. {}", notification.title, notification.text));
 }
 
 /// Something the desktop tells the user in a panel of its own.

@@ -38,7 +38,7 @@ use duffos_abi::EXIT_PANIC;
 use duffos_fs::Timestamp;
 use duffos_registry::programs;
 
-use crate::gui::desktop::{self, Command};
+use crate::gui::desktop::{self, Command, Notification};
 use crate::gui::icons::Icon;
 use crate::gui::theme;
 use crate::drivers::framebuffer;
@@ -645,10 +645,11 @@ fn restart_backdrop() {
              has no icons until the next start",
             MAX_RESTARTS + 1
         );
-        desktop::notice(
-            "The Desktop keeps ending and is not started again. The desktop has no icons until the next start of \
-             the system; the Menu and the windows work as before.",
-        );
+        desktop::notify(Notification {
+            title: "The Desktop keeps ending and is not started again",
+            text: "The desktop has no icons until the next start of the system; the Menu and the windows work as \
+                   before.",
+        });
     }
 }
 
@@ -749,10 +750,10 @@ pub fn reap() {
                 )),
                 // The code of a program that gave up: it found a mistake of
                 // its own, or asked for memory and got none.
-                Some(Ended::Exited(EXIT_PANIC)) => desktop::notice(&alloc::format!(
-                    "{} closed itself, because it could not go on. That happens when memory runs out, or when the program has a mistake.",
-                    program.identity.title
-                )),
+                Some(Ended::Exited(EXIT_PANIC)) => desktop::notify(Notification {
+                    title: &alloc::format!("{} closed itself, because it could not go on", program.identity.title),
+                    text: "That happens when memory runs out, or when the program has a mistake.",
+                }),
                 _ => {}
             }
         }
