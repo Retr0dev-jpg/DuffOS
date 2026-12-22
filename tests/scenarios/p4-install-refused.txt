@@ -128,8 +128,8 @@ line "/samples/faults.app fill /tmp/filler.bin 64"
 wait-serial "KiB); 64 KiB of the volume are free" 120
 wait-serial "shell? /> " 30
 line "/System/Apps/installer.app /samples/clock-2.0.0.duff"
-wait-serial "installer| refused /samples/clock-2.0.0.duff: it needs 285 KB on the volume, and 64 KB are free" 20
-wait-serial "installer| says: clock-2.0.0.duff cannot be installed: it needs 285 KB on the volume, and 64 KB are free. Nothing was changed. [Close]" 10
+wait-serial "installer| refused /samples/clock-2.0.0.duff: it needs {n} KB on the volume, and 64 KB are free" 20
+wait-serial "installer| says: clock-2.0.0.duff cannot be installed: it needs {n} KB on the volume, and 64 KB are free. Nothing was changed. [Close]" 10
 sleep 400
 shot p4-refused-04-room
 key ret

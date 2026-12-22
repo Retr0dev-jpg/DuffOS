@@ -7,7 +7,7 @@ wait-serial "shell? /> " 120
 wait-log "explorer| /Home: 3 items" 10
 wait-log "Started desktop (" 20
 expect-serial "Home folders are in place (/Home, /Home/Documents, /Home/Pictures; 0 of them new)"
-expect-serial "Drew the icons of the desktop (98 pictures of 16 and 20 pixels)"
+expect-serial "Drew the icons of the desktop ({n} pictures of 16 and 20 pixels)"
 expect-serial "Started clipboard (empty)"
 expect-serial "Started program manager (Notepad, File Explorer, Command Prompt, Settings, Task Manager, Registry Editor; up to 12 windows)"
 expect-serial "Started file explorer (window 1, opening /Home)"

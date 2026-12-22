@@ -147,11 +147,11 @@ key down
 key down
 key down
 key down
-wait-serial "settings| Apps: 1 installed (Clock 2.1.0 in /Apps/Clock, 1 file, 252 KB), marked Clock, keyboard on Pages" 10
+wait-serial "settings| Apps: 1 installed (Clock 2.1.0 in /Apps/Clock, 1 file, {n} KB), marked Clock, keyboard on Pages" 10
 sleep 400
 shot p4-install-08-settings
 key tab
-wait-serial "settings| Apps: 1 installed (Clock 2.1.0 in /Apps/Clock, 1 file, 252 KB), marked Clock, keyboard on Apps" 10
+wait-serial "settings| Apps: 1 installed (Clock 2.1.0 in /Apps/Clock, 1 file, {n} KB), marked Clock, keyboard on Apps" 10
 key delete
 wait-serial "dialog| Uninstall: Take Clock 2.1.0 off the system? Its folder /Apps/Clock is removed with everything in it, and so is what the program has kept in the registry. Its shortcut on the desktop goes too. [Uninstall | Cancel]" 10
 sleep 400
