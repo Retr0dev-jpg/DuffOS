@@ -52,7 +52,8 @@ static CURRENT: SpinLock<View> = SpinLock::new(
     },
 );
 /// What the log was last told about values that cannot be used, so that it
-/// is told once and not after every change.
+/// is told once and not after every change. Whoever builds the view again
+/// holds this lock meanwhile.
 static TOLD: Mutex<String> = Mutex::new("settings-told", String::new());
 
 /// The settings as they are now.
@@ -83,6 +84,10 @@ fn look_of(settings: &Settings, changes: u32) -> Appearance {
 /// registry service after it was read and after every change to the
 /// system's branch.
 pub fn refresh() {
+    // From the first value read to the view that is made of them: of two
+    // changes at the same time, the view with the older values could else be
+    // the one that stays.
+    let mut told = TOLD.lock();
     let (settings, unusable) = system::read(|key| registry::read(key).ok().flatten());
     let changed = {
         let mut current = CURRENT.lock();
@@ -94,15 +99,13 @@ pub fn refresh() {
         changed
     };
     let unusable = unusable.iter().map(ToString::to_string).collect::<Vec<_>>().join("; ");
-    {
-        let mut told = TOLD.lock();
-        if *told != unusable {
-            if !unusable.is_empty() {
-                log_warn!("Settings — {unusable}; what holds when nothing is set is in use instead");
-            }
-            *told = unusable;
+    if *told != unusable {
+        if !unusable.is_empty() {
+            log_warn!("Settings — {unusable}; what holds when nothing is set is in use instead");
         }
+        *told = unusable;
     }
+    drop(told);
     if changed {
         desktop::settings_changed();
     }
