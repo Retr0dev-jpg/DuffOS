@@ -1,0 +1,41 @@
+# The same as k-registers on a processor that has xsave and no AVX.
+option features test-mirror,crash-test,start-windows
+option cpu max,avx=off
+wait-serial "[  OK  ] Shielded the kernel from programs (execution prevention " 120
+wait-serial "[  OK  ] Enabled the floating-point and vector registers for programs (x87, SSE; 576 bytes for each thread, saved with xsaveopt)" 10
+wait-serial "[  OK  ] Verified user space (" 30
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+# The kernel lends the registers in the middle of a call of the program that has
+# its numbers in them.
+line "crash registers"
+wait-serial "shell| The kernel has used the vector registers in the middle of a call, and mine are what they were." 20
+wait-serial "shell? /> " 20
+# Twice, so that the second one would find what the first one has left.
+line "/samples/faults.app vector"
+wait-serial "shell| faults: nobody has left anything in the registers for vectors." 30
+wait-serial "shell| faults: I put 336 bytes of numbers into them (x87 and SSE), and another program puts others there." 20
+wait-serial " times, and mine were all there." 60
+wait-serial "shell| faults: so were those of the other one." 20
+wait-serial "shell? /> " 20
+line "/samples/faults.app vector"
+wait-serial "shell| faults: nobody has left anything in the registers for vectors." 30
+wait-serial "shell| faults: so were those of the other one." 60
+wait-serial "shell? /> " 20
+# A calculation that a program has asked to be stopped for ends it, and leaves
+# nothing behind for the next one.
+line "/samples/faults.app x87"
+wait-serial "shell| /samples/faults.app: the system ended it: it did a floating-point calculation that it had asked to be stopped for (instruction at 0x4000004" 30
+wait-serial "shell? /> " 20
+line "/samples/faults.app vector"
+wait-serial "shell| faults: nobody has left anything in the registers for vectors." 30
+wait-serial "shell| faults: so were those of the other one." 60
+wait-serial "shell? /> " 20
+reject-serial "SOMEBODY"
+reject-serial "THE OTHER ONE"
+reject-serial "ALTHOUGH I HAD ASKED"
+line "shutdown"
+wait-exit 60
+expect-serial "Powering off: entering ACPI sleep state S5"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

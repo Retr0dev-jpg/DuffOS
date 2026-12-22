@@ -334,6 +334,12 @@ pub mod test {
         ask(test::PANIC, test::PANIC_IN_A_LINE, 0).map(|_| ())
     }
 
+    /// The kernel uses the vector registers itself, the way firmware does that
+    /// it calls, and leaves other numbers in them. The caller is not to notice.
+    pub fn lend_registers() -> Result<(), Error> {
+        ask(test::LEND_REGISTERS, 0, 0).map(|_| ())
+    }
+
     /// The kernel writes to memory that is not there.
     pub fn fault() -> Result<(), Error> {
         ask(test::FAULT, 0, 0).map(|_| ())

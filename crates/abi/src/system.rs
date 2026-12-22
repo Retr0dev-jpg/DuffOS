@@ -242,4 +242,7 @@ pub mod test {
     /// `(which)`: shows one of the questions of the panel in which the system
     /// asks for passwords and rights.
     pub const GUARD_QUESTIONS: u64 = 13;
+    /// `()`: the kernel leaves other numbers in the vector registers, the way
+    /// firmware does that it calls, before it comes back.
+    pub const LEND_REGISTERS: u64 = 14;
 }

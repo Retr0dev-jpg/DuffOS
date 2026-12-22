@@ -278,7 +278,7 @@ pub const NUMBERS: &[Number] = numbers! {
     2 => [
         event::POSTED,
         test::STRESS, test::PANIC_PLAIN, test::PANIC_SPIN_LOCK_TWICE, test::PANIC_MUTEX_TWICE, test::PANIC_LOCK_ORDER,
-        test::PANIC_IN_A_LINE,
+        test::PANIC_IN_A_LINE, test::LEND_REGISTERS,
     ],
     // Security and users.
     2 => [test::GUARD_QUESTIONS],

@@ -7,7 +7,9 @@
 //! that is taken twice or out of order, the ways of turning the machine off
 //! one after the other. A program cannot
 //! do any of that to the kernel by itself, which is the point of running
-//! it in ring 3; so the kernel does it to itself, when asked.
+//! it in ring 3; so the kernel does it to itself, when asked. One of them does
+//! no harm and is there to show that: the kernel uses the vector registers of
+//! the program that asks.
 
 use alloc::boxed::Box;
 use alloc::vec;
@@ -19,6 +21,7 @@ use duffos_fs::WriteMode;
 use super::Process;
 use super::access::{copy_out, path_in};
 use super::syscall::failed;
+use crate::arch::fpu;
 use crate::mm::{heap, phys};
 use crate::sync::{Mutex, SpinLock};
 use crate::{fs, klog, power};
@@ -73,6 +76,10 @@ pub fn call(process: &Process, what: u64, a: u64, b: u64) -> Result<u64, Error> 
             record[..8].copy_from_slice(&(free_frames as u64).to_le_bytes());
             record[8..].copy_from_slice(&(heap_bytes as u64).to_le_bytes());
             copy_out(process, a, &record)?;
+            Ok(0)
+        }
+        test::LEND_REGISTERS => {
+            fpu::lend(fpu::spoil);
             Ok(0)
         }
         _ => Err(Error::BadArgument),
