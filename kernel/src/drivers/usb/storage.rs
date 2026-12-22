@@ -195,8 +195,8 @@ pub struct UsbDisk {
     /// Holds the command wrapper and the status wrapper.
     wrappers: DmaBuffer,
     data: DmaBuffer,
-    /// Set when an endpoint could not be stopped after a failed transfer:
-    /// the controller may still write to the buffers.
+    /// Set when a transfer failed and the controller was not made to give it
+    /// up: it may still write to the buffers.
     stuck: bool,
     /// Failed commands that were explained in the log.
     explained: u32,
@@ -290,7 +290,8 @@ impl UsbDisk {
 
     fn bulk(&mut self, pipe: Pipe, buffer: u64, length: usize, timeout_ms: u64) -> Result<usize, UsbError> {
         let result = xhci::transfer(self.id, pipe.index, buffer, length, timeout_ms);
-        self.stuck |= result == Err(UsbError::Endpoint);
+        // Not after the other errors: they come once the endpoint has stopped.
+        self.stuck |= matches!(result, Err(UsbError::Endpoint | UsbError::Removed | UsbError::Controller));
         result
     }
 
