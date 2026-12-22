@@ -37,6 +37,7 @@ mod programs;
 mod registry;
 mod sockets;
 mod system;
+mod volumes;
 mod window;
 
 use alloc::sync::Arc;
@@ -117,7 +118,7 @@ fn dispatch(process: &Arc<Process>, frame: &InterruptFrame) -> Outcome {
         // 144: threads.
         9 => not_built(),
         // 160: volumes, more about files.
-        10 => not_built(),
+        10 => volumes::call(process, number, a),
         // 176: handles, pipes.
         11 => not_built(),
         // 192: more windows, notifications, the look of things, screens.

@@ -12,8 +12,9 @@
 //!   if the volume has one and no registry yet.
 //! * [`write`] and [`remove`] change a value. The change counts at once;
 //!   then the text of the branch is written beside its file and takes the
-//!   file's place, so that the file is whole at every moment. An error from
-//!   the disk leaves the change in use and says so.
+//!   file's place in one step, so that the file is whole at every moment, and
+//!   the volume is synced, so that a power cut does not take the change back.
+//!   An error from the disk leaves the change in use and says so.
 //! * Whoever depends on a value asks [`read`] for it, or waits for a change
 //!   with [`wait_for_change`]. The kernel's own view of the system's branch
 //!   is [`crate::settings`], which is told after every change to it.
@@ -157,20 +158,20 @@ fn save(branch: &str) -> Result<(), FsError> {
     };
     let path = file_of(branch);
     if values == 0 {
-        return remove_if_there(&path);
+        remove_if_there(&path)?;
+        return fs::sync();
     }
     make_folder(SYSTEM_FOLDER)?;
     make_folder(FOLDER)?;
     if branch.starts_with(key::APPS) {
         make_folder(&format!("{FOLDER}/{}", key::APPS))?;
     }
-    // Beside the file first, whole; then in its place. Every step is on
-    // the disk before the next one starts, so whenever the power goes there
-    // is the old text, or the new one, or both.
+    // Beside the file first, whole; then in its place. Whenever the power
+    // goes there is the old text, or the new one, or both.
     let unfinished = unfinished_of(branch);
     fs::write(&unfinished, text.as_bytes(), WriteMode::Replace)?;
-    remove_if_there(&path)?;
-    fs::rename(&unfinished, &path)
+    fs::replace(&unfinished, &path)?;
+    fs::sync()
 }
 
 /// After a change to `branch`: counts it, writes the branch, says what

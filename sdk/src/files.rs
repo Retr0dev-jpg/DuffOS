@@ -146,3 +146,9 @@ pub fn remove(path: &str) -> Result<(), FsError> {
 pub fn rename(from: &str, to: &str) -> Result<(), FsError> {
     fs::rename(from, to).map_err(error)
 }
+
+/// Waits until every change made so far on the volume that holds `path` is on
+/// the medium.
+pub fn sync(path: &str) -> Result<(), FsError> {
+    fs::sync(path).map_err(error)
+}

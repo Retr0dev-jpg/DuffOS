@@ -76,7 +76,7 @@ pub(in crate::user) fn failed(process: &Process, error: FsError) -> Error {
 }
 
 /// Fails unless the program may change the file or folder at `path`.
-fn may_change(process: &Process, path: &str) -> Result<(), Error> {
+pub(super) fn may_change(process: &Process, path: &str) -> Result<(), Error> {
     let top = path::components(path).next();
     let protected = top.is_some_and(|top| PROTECTED_FOLDERS.iter().any(|folder| top.eq_ignore_ascii_case(folder)));
     if protected && !process.is_system() { Err(Error::NotAllowed) } else { Ok(()) }

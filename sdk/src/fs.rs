@@ -160,8 +160,9 @@ fn write_with(path: &str, data: &[u8], mode: u64) -> Result<(), Error> {
     unsafe { sys::ask(call::FS_WRITE, [path_at, path_len, data_at, data_len, mode, 0]) }.map(|_| ())
 }
 
-/// Writes a file: makes it, or replaces all it holds. The data is on the
-/// disk when the call returns.
+/// Writes a file: makes it, or replaces all it holds. The system has the
+/// data when the call returns; it is on the disk within some seconds, or at
+/// once with [`sync`].
 pub fn write(path: &str, data: &[u8]) -> Result<(), Error> {
     write_with(path, data, WRITE_REPLACE)
 }
@@ -171,6 +172,7 @@ pub fn append(path: &str, data: &[u8]) -> Result<(), Error> {
     write_with(path, data, WRITE_APPEND)
 }
 
+/// The calls that take one path and have nothing to answer.
 fn change(number: u64, path: &str) -> Result<(), Error> {
     let (path_at, path_len) = sys::span(path.as_bytes());
     // SAFETY: the kernel only reads the path.
@@ -193,6 +195,29 @@ pub fn rename(from: &str, to: &str) -> Result<(), Error> {
     let (to_at, to_len) = sys::span(to.as_bytes());
     // SAFETY: the kernel only reads the two paths.
     unsafe { sys::ask(call::FS_RENAME, [from_at, from_len, to_at, to_len, 0, 0]) }.map(|_| ())
+}
+
+/// Puts the file at `from` in the place of the file at `to`, in one step: at
+/// every moment there is a file at `to`, with all of the old contents or all
+/// of the new ones. Without a file at `to` this is [`rename`].
+///
+/// A program that writes a file anew writes the new contents beside it, with
+/// [`write`], and then calls this: a disk that is full or a power cut in the
+/// middle leaves the old file whole. The new contents outlast a power cut
+/// from the next [`sync`] on.
+pub fn replace(from: &str, to: &str) -> Result<(), Error> {
+    let (from_at, from_len) = sys::span(from.as_bytes());
+    let (to_at, to_len) = sys::span(to.as_bytes());
+    // SAFETY: the kernel only reads the two paths.
+    unsafe { sys::ask(call::FS_REPLACE, [from_at, from_len, to_at, to_len, 0, 0]) }.map(|_| ())
+}
+
+/// Waits until every change made so far on the volume that holds `path` is on
+/// the medium, where a power cut does not take it away again. The system does
+/// this by itself some seconds after a change; a program calls it before it
+/// tells the user that something is safe. It can take a moment.
+pub fn sync(path: &str) -> Result<(), Error> {
+    change(call::FS_SYNC, path)
 }
 
 /// A number that changes whenever what is on the volume may have changed,

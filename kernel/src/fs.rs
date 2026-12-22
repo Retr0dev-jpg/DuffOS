@@ -8,9 +8,10 @@
 //! disk does not stop the clock.
 //!
 //! A change is with the disk when the call for it returns, and may still be
-//! in the disk's cache. The task `kernel` calls [`tick`], which syncs the volume
-//! soon after a change and marks it as clean once nothing was changed for a
-//! while ([`duffos_fs::upkeep`] says when).
+//! in the disk's cache. [`sync`] is for whoever needs it on the medium. For
+//! all others the task `kernel` calls [`tick`], which syncs the volume soon
+//! after a change and marks it as clean once nothing was changed for a while
+//! ([`duffos_fs::upkeep`] says when).
 
 use alloc::format;
 use alloc::vec::Vec;
@@ -171,6 +172,12 @@ fn write_out(root: &mut Root, settle: bool) -> Result<(), FsError> {
     result
 }
 
+/// Puts every change made so far on the medium, where a power cut does not
+/// take it away again.
+pub fn sync() -> Result<(), FsError> {
+    write_out(ROOT.lock().as_mut().ok_or(FsError::NotMounted)?, false)
+}
+
 /// Looks after the root volume: does what is due for it, and returns how many
 /// milliseconds there are until something may be due again, if there is
 /// anything to come.
@@ -265,4 +272,9 @@ pub fn remove(path: &str) -> Result<(), FsError> {
 /// Gives a file or a folder another name, another folder, or both.
 pub fn rename(from: &str, to: &str) -> Result<(), FsError> {
     modifying(|root| root.rename(from, to))
+}
+
+/// Puts a file in the place of another one, if there is one at `to`.
+pub fn replace(from: &str, to: &str) -> Result<(), FsError> {
+    modifying(|root| root.replace(from, to))
 }
