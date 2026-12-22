@@ -28,6 +28,7 @@ mod mm;
 mod net;
 mod panic;
 mod power;
+mod random;
 mod registry;
 mod settings;
 mod start;
@@ -57,11 +58,18 @@ fn kernel_main() -> ! {
     start::memory::set_up_memory(&handoff);
     start::processor::set_up_platform(&handoff);
     start::processor::start_scheduler();
+    // Before the first program, and before anything that needs a number
+    // nobody can guess.
+    random::start();
     start::user::start_user_space();
     start::processor::enumerate_pci();
     usb::start();
     start::storage::start_storage_driver(handoff.live_image);
     start::storage::mount_root_file_system();
+    if handoff.live_image.is_none() {
+        // What is written to a live medium is gone at the next start.
+        random::load_seed();
+    }
     registry::load();
     installer::recover();
     // After the registry, which holds the settings of the network; before

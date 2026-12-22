@@ -23,6 +23,13 @@ pub(super) fn length(value: u64) -> Result<usize, Error> {
     usize::try_from(value).map_err(|_| Error::BadAddress)
 }
 
+/// Fails unless the arguments a call does not look at are zero. The calls
+/// since the second version of the contract ask for that, so that what is
+/// zero today can be given a meaning later.
+pub(super) fn unused(arguments: &[u64]) -> Result<(), Error> {
+    if arguments.iter().all(|argument| *argument == 0) { Ok(()) } else { Err(Error::BadArgument) }
+}
+
 /// Fails unless the program may read (or, with `write`, read and write)
 /// all of the memory it named.
 pub(super) fn check(process: &Process, address: u64, length: usize, write: bool) -> Result<(), Error> {

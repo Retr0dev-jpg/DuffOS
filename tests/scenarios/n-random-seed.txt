@@ -1,0 +1,68 @@
+# Random numbers on a computer whose processor has no generator (and whose
+# firmware has none either): they are made from timing, and from a seed that
+# each run leaves for the next. The first start writes the file, the shutdown
+# writes it anew, and the second start reads it and puts another in its place
+# at once: a seed is used once. No program is given what is in it, by its own
+# name or by the short one it has on FAT32, not even one of the system, and
+# none can rename it.
+option features test-mirror,start-windows
+option cpu qemu64
+wait-serial "[  OK  ] Started random numbers (seeded by timing; this processor has no generator of its own)" 90
+wait-serial "[  OK  ] Wrote a random seed for the next start (/System/random seed)" 30
+wait-serial "shell? /> " 120
+line "samples/knock.app random"
+wait-serial "shell| knock: random numbers: " 30
+wait-serial "shell| knock: random numbers: " 20
+wait-serial "shell? /> " 20
+reject-serial "THE SAME NUMBERS"
+line "cat \"/System/random seed\""
+wait-serial "shell| cat: /System/random seed: unsupported volume (no program may read this file)" 20
+wait-serial "shell? /> " 20
+line "cat /system/RANDOM~1"
+wait-serial "shell| cat: /system/RANDOM~1: unsupported volume (no program may read this file)" 20
+wait-serial "shell? /> " 20
+# Nor can the File Explorer give it another name, under which it could be read.
+mouse-to 425 357
+mouse-click
+wait-serial "desktop| focus 1" 10
+sleep 500
+key backspace
+wait-serial "explorer| /: " 10
+type "system"
+key ret
+key ret
+wait-serial "explorer| /System: " 10
+type "random"
+key ret
+wait-serial "selected random seed" 10
+key f2
+wait-serial "dialog| Rename" 10
+key ctrl-a
+type "words"
+key ret
+wait-serial "dialog| The name was not changed: random seed could not be renamed." 10
+key ret
+wait-serial "dialog| answer: OK" 10
+mouse-to 1100 600
+mouse-click
+wait-serial "desktop| focus 2" 10
+line "reboot"
+wait-serial "[  OK  ] Stopped random numbers (a seed for the next start is in /System/random seed)" 30
+wait-serial "[  OK  ] Unmounted / (volume marked clean)" 20
+
+wait-serial "[  OK  ] Started random numbers (seeded by timing; this processor has no generator of its own)" 90
+wait-serial "[  OK  ] Read the random seed of the last run (/System/random seed; a new one has taken its place)" 30
+wait-serial "shell? /> " 120
+line "samples/knock.app random"
+wait-serial "shell| knock: random numbers: " 30
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-serial "[  OK  ] Stopped random numbers (a seed for the next start is in /System/random seed)" 30
+wait-exit 60
+reject-serial "[ WARN ]"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+reject-serial "explorer| renamed"
+host-ls "/System"
+host-file "/System/random seed" ""
+host-missing "/System/words"

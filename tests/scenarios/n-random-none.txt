@@ -1,0 +1,25 @@
+# Random numbers on a computer that has nothing to make them from: neither the
+# processor nor the firmware has a generator, there is no seed yet, and time
+# goes by in the same steps every time (the machine counts it in
+# instructions). The system finds that out by itself and says so. A program
+# that asks for some waits, and is told that there are none: what could be
+# guessed is never handed out as if it could not. Nor is it kept as a seed.
+option features test-mirror,start-windows
+option cpu qemu64
+option qemu -icount shift=0,sleep=off
+wait-serial "[  OK  ] Started random numbers (seeded by timing; this processor has no generator of its own)" 200
+wait-serial "[ WARN ] Random numbers — this computer repeats itself, and not enough was collected yet; programs that ask for some have to wait" 10
+wait-serial "[ INFO ] There is no random seed of an earlier run; the shutdown leaves one if enough was collected by then" 100
+wait-serial "shell? /> " 300
+line "samples/knock.app random"
+wait-serial "shell| knock: no random numbers: it took too long" 100
+wait-serial "shell? /> " 60
+reject-serial "knock: random numbers: "
+line "shutdown"
+wait-serial "[  OK  ] Stopped random numbers" 60
+wait-exit 100
+reject-serial "a seed for the next start"
+reject-serial "Enough has been collected"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-missing "/System/random seed"

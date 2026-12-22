@@ -339,8 +339,11 @@ pub const SOCKET_CLOSE: u64 = 119;
 // and more about programs.
 
 /// `(bytes buffer)`: fills the buffer with random numbers that nobody can
-/// guess, 4096 bytes at most. Soon after the start of the system it can wait
-/// until there is enough to make them from.
+/// guess, [`crate::random::MAX_BYTES`] at most; more is answered with
+/// [`crate::Error::BadArgument`]. Soon after the start of the system it can
+/// wait until there is enough to make them from, for three seconds at most.
+/// If there still is not, it answers [`crate::Error::TimedOut`] and writes
+/// nothing: what could be guessed is not handed out as if it could not.
 pub const RANDOM: u64 = 128;
 /// `()`: the seconds since the beginning of 1970 in universal time, whatever
 /// zone the clock of the computer is set to.

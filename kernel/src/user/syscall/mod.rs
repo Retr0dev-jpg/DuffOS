@@ -32,6 +32,7 @@
 
 mod basic;
 mod files;
+mod general;
 mod network;
 mod programs;
 mod registry;
@@ -114,7 +115,7 @@ fn dispatch(process: &Arc<Process>, frame: &InterruptFrame) -> Outcome {
         // 112: sockets.
         7 => sockets::call(process, number, a),
         // 128: random numbers, universal time, libraries, more about programs.
-        8 => not_built(),
+        8 => general::call(process, number, a),
         // 144: threads.
         9 => not_built(),
         // 160: volumes, more about files.

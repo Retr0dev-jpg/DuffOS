@@ -53,6 +53,7 @@ pub mod note;
 pub mod packages;
 pub mod process;
 pub mod programs;
+pub mod random;
 pub mod registry;
 #[cfg(target_os = "none")]
 pub mod rt;

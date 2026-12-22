@@ -8,9 +8,9 @@ use duffos_fs::block::BlockError;
 use duffos_fs::{FsError, Metadata, WriteMode, path};
 
 use super::Outcome;
-use crate::fs;
 use crate::user::Process;
 use crate::user::access::{bytes_in, check, copy_out, length, path_in};
+use crate::{fs, random};
 
 /// The most a single call writes to a file. Larger files are written in
 /// pieces, the later ones added to the end.
@@ -80,6 +80,25 @@ pub(super) fn may_change(process: &Process, path: &str) -> Result<(), Error> {
     let top = path::components(path).next();
     let protected = top.is_some_and(|top| PROTECTED_FOLDERS.iter().any(|folder| top.eq_ignore_ascii_case(folder)));
     if protected && !process.is_system() { Err(Error::NotAllowed) } else { Ok(()) }
+}
+
+/// Fails if `path` is what the random numbers of the next start are made
+/// from. No program may read that, nor give it another name, under which it
+/// could be read.
+fn not_the_seed(path: &str) -> Result<(), Error> {
+    let mut parts = path::components(path);
+    let in_its_folder = parts.next().is_some_and(|top| top.eq_ignore_ascii_case(PROTECTED_FOLDERS[0]))
+        && parts.next().is_some()
+        && parts.next().is_none();
+    if !in_its_folder {
+        return Ok(());
+    }
+    // A file on FAT32 has a short name beside its own, and either leads to
+    // it, so the volume is asked what the file is called.
+    let found = fs::metadata(path).is_ok_and(|found| {
+        path::file_name(random::SEED_FILE).is_some_and(|name| found.name.eq_ignore_ascii_case(name))
+    });
+    if found { Err(Error::NotAllowed) } else { Ok(()) }
 }
 
 /// Adds the record of one file or folder to `bytes`.
@@ -154,6 +173,7 @@ fn fs_info(process: &Process, address: u64) -> Result<u64, Error> {
 
 fn fs_read(process: &Process, path: u64, path_len: u64, offset: u64, buffer: u64, buffer_len: u64) -> Result<u64, Error> {
     let path = path_in(process, path, path_len)?;
+    not_the_seed(&path)?;
     let wanted = length(buffer_len)?;
     check(process, buffer, wanted, true)?;
     let mut piece = Vec::new();
@@ -202,6 +222,7 @@ fn fs_rename(process: &Process, from: u64, from_len: u64, to: u64, to_len: u64) 
     let to = path_in(process, to, to_len)?;
     may_change(process, &from)?;
     may_change(process, &to)?;
+    not_the_seed(&from)?;
     fs::rename(&from, &to).map_err(|error| failed(process, error))?;
     Ok(0)
 }

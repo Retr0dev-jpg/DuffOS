@@ -8,6 +8,7 @@
 use duffos_kcore::keyboard::KeyEvent;
 use duffos_kcore::mouse::MousePacket;
 
+use crate::random;
 use crate::sync::SpinLock;
 use crate::task::{self, TaskId};
 
@@ -86,6 +87,8 @@ pub fn set_consumer(consumer: Option<TaskId>) {
 
 /// Adds an event. Called by the drivers, usually from an interrupt handler.
 pub fn push(event: Event) {
+    // When somebody presses a key is nothing a computer could know.
+    random::stir();
     let consumer = {
         let mut queue = QUEUE.lock();
         if !queue.accepting {

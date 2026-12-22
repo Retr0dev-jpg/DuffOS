@@ -190,6 +190,12 @@ pub mod power {
     pub const SLEEP: u64 = 3;
 }
 
+/// Random numbers.
+pub mod random {
+    /// The most bytes one [`crate::call::RANDOM`] gives.
+    pub const MAX_BYTES: usize = 4096;
+}
+
 /// What [`crate::call::TEST_KERNEL`] can do.
 pub mod test {
     /// `(which)`: a panic in the kernel's own code: a plain one, one over a

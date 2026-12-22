@@ -227,6 +227,7 @@ impl Device for Port {
             return None;
         }
         let length = self.adapter.receive(&mut self.incoming[..])?;
+        crate::random::stir();
         self.received = true;
         self.seen.look(&self.incoming[..length], self.now_us);
         Some((

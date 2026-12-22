@@ -30,8 +30,7 @@ use smoltcp::wire::{Icmpv4Packet, Icmpv4Repr, IpAddress, IpEndpoint};
 
 use super::names::v4_of;
 use super::{Net, add_waiter, kick, micros, millis, with};
-use crate::arch::cpu;
-use crate::task;
+use crate::{random, task};
 
 /// How many sockets all programs together can have.
 const MAX_ALL: usize = 24;
@@ -168,7 +167,6 @@ fn port_taken(sockets: &SocketSet<'static>, port: u16, connections: bool, datagr
 
 impl Table {
     pub(super) fn new() -> Self {
-        let seed = cpu::rdtsc();
         Self {
             entries: Vec::new(),
             pings: Vec::new(),
@@ -176,8 +174,8 @@ impl Table {
             next_id: 1,
             // Not the same ports after every start: the other side may
             // remember a connection from before.
-            next_port: FIRST_PORT + (seed % (u16::MAX - FIRST_PORT) as u64) as u16,
-            next_ident: (seed >> 20) as u16,
+            next_port: FIRST_PORT + random::below((u16::MAX - FIRST_PORT) as u64) as u16,
+            next_ident: random::u64() as u16,
         }
     }
 

@@ -11,7 +11,7 @@ use crate::drivers::{framebuffer, serial};
 use crate::gui::console;
 use crate::klog::{log_fail, log_info, log_ok, log_warn};
 use crate::util::{FixedString, Mib};
-use crate::{VERSION, display, mm};
+use crate::{VERSION, display, mm, random};
 
 /// Collects everything that only UEFI boot services can provide, then leaves
 /// the firmware behind.
@@ -103,6 +103,12 @@ pub fn take_over_from_firmware() -> Handoff {
             if rsdp.acpi2 { "2.0+" } else { "1.0" }
         ),
         None => log_warn!("ACPI root pointer — not present in the UEFI configuration table"),
+    }
+
+    // The firmware can have a generator of random numbers of its own, for one
+    // from the chip that holds the keys of the computer.
+    if let Some(numbers) = boot::random_numbers() {
+        random::add_from_firmware(&numbers);
     }
 
     // A live medium (the ISO) is one DuffOS has no driver for, but the

@@ -21,6 +21,14 @@ const SPEAKER_OUTPUT: u8 = 1 << 5;
 /// Channel 2, access low byte then high byte, mode 0 (one-shot), binary.
 const COMMAND_CHANNEL2_ONE_SHOT: u8 = 0b1011_0000;
 
+/// Reads port B and throws away what it says. The board answers when it gets
+/// to it, by a clock that is not the processor's: the random numbers are made
+/// from the moments at which it does.
+pub fn read_port_b() {
+    // SAFETY: reading port B has no side effects.
+    unsafe { inb(SPEAKER_CONTROL) };
+}
+
 /// A one-shot countdown on PIT channel 2.
 pub struct OneShot {
     count: u16,

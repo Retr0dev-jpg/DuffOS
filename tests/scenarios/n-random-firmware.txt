@@ -1,0 +1,23 @@
+# Random numbers on a computer whose processor has no generator and whose
+# firmware has one: here a device of the virtual machine that the firmware has
+# a driver for, on a real computer often the chip that holds its keys. The
+# kernel asks for some while the firmware still runs. That is enough, and no
+# seed is kept on the volume.
+option features test-mirror,start-windows
+option cpu qemu64
+option qemu -device virtio-rng-pci
+wait-serial "[  OK  ] Started random numbers (seeded by the firmware and timing; this processor has no generator of its own)" 90
+wait-serial "shell? /> " 120
+line "samples/knock.app random"
+wait-serial "shell| knock: random numbers: " 30
+wait-serial "shell| knock: random numbers: " 20
+wait-serial "shell? /> " 20
+reject-serial "THE SAME NUMBERS"
+line "shutdown"
+wait-serial "[  OK  ] Stopped random numbers" 30
+wait-exit 60
+reject-serial "random seed"
+reject-serial "[ WARN ]"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-missing "/System/random seed"

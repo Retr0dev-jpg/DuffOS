@@ -194,6 +194,7 @@ dependencies = [
  "duffos-kcore",
  "duffos-net",
  "duffos-pack",
+ "duffos-random",
  "duffos-registry",
  "smoltcp",
  "uefi",

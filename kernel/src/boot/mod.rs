@@ -8,6 +8,7 @@
 //! * the address of the ACPI root pointer from the configuration table,
 //! * where its own image was loaded,
 //! * the live image, if the volume it was started from carries one,
+//! * random numbers, if the firmware has a generator,
 //! * the final memory map.
 //!
 //! It then calls `ExitBootServices`. From that point on the firmware is only
@@ -27,6 +28,7 @@ use uefi::proto::device_path::DevicePath;
 use uefi::proto::loaded_image::LoadedImage;
 use uefi::proto::media::file::{File, FileAttribute, FileMode, RegularFile};
 use uefi::proto::media::fs::SimpleFileSystem;
+use uefi::proto::rng::Rng;
 use uefi::proto::unsafe_protocol;
 use uefi::table::cfg::ConfigTableEntry;
 
@@ -780,6 +782,27 @@ pub fn find_rsdp() -> Option<RsdpLocation> {
                     acpi2: false,
                 })
             })
+    })
+}
+
+/// Asks the firmware for random numbers. `None` if it has no generator, or
+/// none that answers.
+pub fn random_numbers() -> Option<[u8; 64]> {
+    let agent = boot::image_handle();
+    let generators = boot::locate_handle_buffer(SearchType::ByProtocol(&Rng::GUID)).ok()?;
+    generators.iter().find_map(|&handle| {
+        let params = OpenProtocolParams {
+            handle,
+            agent,
+            controller: None,
+        };
+        // SAFETY: GetProtocol leaves the generator with the firmware's own
+        // drivers, and the protocol is only used within this function.
+        let mut generator =
+            unsafe { boot::open_protocol::<Rng>(params, OpenProtocolAttributes::GetProtocol) }.ok()?;
+        let mut numbers = [0; 64];
+        generator.get_mut()?.get_rng(None, &mut numbers).ok()?;
+        Some(numbers)
     })
 }
 

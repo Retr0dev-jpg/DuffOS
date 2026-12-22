@@ -175,6 +175,8 @@ pub fn shut_down(action: Action, desktop_task: Option<TaskId>) {
     stop_programs(desktop_task);
     // After the programs, whose sockets it closes; before the disks.
     crate::net::stop();
+    // While there is a volume to leave a seed on.
+    crate::random::stop();
     stop_input();
     stop_storage(action);
     stop_usb();

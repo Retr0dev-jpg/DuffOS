@@ -19,6 +19,8 @@ duffos-pack = { path = "../crates/pack" }
 duffos-desk = { path = "../crates/desk" }
 # Addresses, the state of the network, dates, SNTP.
 duffos-net = { path = "../crates/net" }
+# Random numbers: how they are made from what the kernel collects.
+duffos-random = { path = "../crates/random" }
 # The TCP/IP stack. Pinned to one version: the kernel reads frames with it,
 # and a change in it is a change to look at. No default features (they
 # bring `std`); the list is what DuffOS uses and nothing with floating point.

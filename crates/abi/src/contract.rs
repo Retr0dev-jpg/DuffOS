@@ -37,7 +37,7 @@ use core::mem::{offset_of, size_of};
 use crate::{
     DateTime, DirEntry, Endpoint, Error, ExitInfo, MemoryInfo, NeighbourRecord, NetInfo, PingReply, SocketRecord,
     StartInfo, SystemInfo, TaskList, TaskRecord, VolumeInfo, WindowInfo, call, clipboard, drag, ended, event, layout, log,
-    net, note, power, task, test, window,
+    net, note, power, random, task, test, window,
 };
 
 /// A system call.
@@ -298,6 +298,9 @@ pub const LIMITS: &[Number] = numbers! {
         clipboard::MAX_BYTES, drag::MAX_BYTES, drag::MAX_LABEL,
         net::MAX_SOCKETS, net::MAX_DATAGRAM, net::MAX_ADDRESSES,
     ],
+
+    // Random numbers.
+    2 => [random::MAX_BYTES],
 };
 
 /// Every structure that crosses the border ([`crate::Plain`]).

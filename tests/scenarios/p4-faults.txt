@@ -96,6 +96,8 @@ wait-serial "shell| faults: the clock, written into the kernel: refused (the mem
 wait-serial "shell| faults: a file read into the kernel: refused (the memory named is not the program's to use)" 20
 wait-serial "shell| faults: a file read over my own code: refused (the memory named is not the program's to use)" 20
 wait-serial "shell| faults: a file named by memory of the kernel: refused (the memory named is not the program's to use)" 20
+wait-serial "shell| faults: random numbers written into the kernel: refused (the memory named is not the program's to use)" 20
+wait-serial "shell| faults: more random numbers than one call gives: refused (a value makes no sense here)" 20
 wait-serial "shell| faults: a file named by bytes that are no text: refused (the text is not valid UTF-8)" 20
 wait-serial "shell| faults: every one was refused, and I am still here." 20
 wait-serial "shell? /samples> " 20

@@ -51,9 +51,9 @@ use smoltcp::wire::{EthernetAddress, HardwareAddress};
 use self::port::Port;
 use crate::arch::cpu;
 use crate::drivers::pci::Location;
-use crate::drivers::rtc;
 use crate::irq::Mode;
 use crate::klog::{log_fail, log_info, log_ok, log_warn};
+use crate::random;
 use crate::sync::{Mutex, SpinLock};
 use crate::task::{self, MAX_TASKS, TaskId};
 use crate::time;
@@ -381,12 +381,8 @@ impl Net {
         let mut config = Config::new(HardwareAddress::Ethernet(EthernetAddress(mac.0)));
         // Port numbers and the numbers of DHCP exchanges are drawn from
         // this: different on every machine and at every start.
-        let clock = rtc::now().map_or(0, |now| {
-            (now.second as u64) | (now.minute as u64) << 8 | (now.hour as u64) << 16 | (now.day as u64) << 24
-        });
-        config.random_seed = cpu::rdtsc() ^ clock.rotate_left(32) ^ u64::from_le_bytes([
-            mac.0[0], mac.0[1], mac.0[2], mac.0[3], mac.0[4], mac.0[5], 0x5A, 0xA5,
-        ]);
+        random::add_from_machine(&mac.0);
+        config.random_seed = random::u64();
         let iface = Interface::new(config, &mut port, instant(micros()));
         let mut sockets = SocketSet::new(Vec::new());
         let queries: Vec<Option<dns::DnsQuery>> = (0..NAME_QUERIES).map(|_| None).collect();

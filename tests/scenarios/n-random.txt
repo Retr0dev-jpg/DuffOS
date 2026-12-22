@@ -1,0 +1,28 @@
+# Random numbers on a computer whose processor makes them itself (RDSEED).
+# They are there before the first program is started, the log says what they
+# were made from, and a program gets others each time it asks. Such a
+# computer needs no seed of an earlier run and gets no file for one.
+option features test-mirror,start-windows
+# The firmware of some virtual machines passes on what the processor gives, and
+# is named between the two then.
+wait-serial "[  OK  ] Started random numbers (seeded by the processor (RDSEED)" 90
+wait-serial "timing)" 5
+wait-serial "[  OK  ] Started user space (" 30
+wait-serial "shell? /> " 120
+line "samples/knock.app random"
+wait-serial "shell| knock: random numbers: " 30
+wait-serial "shell| knock: random numbers: " 20
+wait-serial "shell? /> " 20
+reject-serial "knock.app: ended with code"
+reject-serial "THE SAME NUMBERS"
+reject-serial "random seed"
+line "shutdown"
+wait-serial "[  OK  ] Stopped user space (" 30
+wait-serial "[  OK  ] Stopped random numbers" 20
+wait-serial "[  OK  ] Unmounted / (volume marked clean)" 20
+wait-exit 60
+reject-serial "a seed for the next start"
+reject-serial "[ WARN ]"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-missing "/System/random seed"

@@ -32,9 +32,9 @@ use smoltcp::wire::{DnsQueryType, IpAddress};
 
 use super::names::v4_of;
 use super::{ClockNow, Net, micros, millis};
-use crate::arch::cpu;
 use crate::drivers::rtc::{self, DateTime, RtcError};
 use crate::klog::{log_info, log_ok, log_warn};
+use crate::random;
 use crate::sync::SpinLock;
 
 /// How long one request waits for its answer, in microseconds.
@@ -79,6 +79,20 @@ pub fn now() -> Result<DateTime, RtcError> {
         }
     }
     rtc::now()
+}
+
+/// What the clock of the computer shows, in seconds since the start of 1970,
+/// taken for a time without a zone.
+fn seconds_of(now: DateTime) -> Option<i64> {
+    Date {
+        year: now.year,
+        month: now.month,
+        day: now.day,
+        hour: now.hour,
+        minute: now.minute,
+        second: now.second,
+    }
+    .to_seconds()
 }
 
 /// Goes back to the clock of the computer. `true` if the time had been
@@ -154,12 +168,6 @@ impl Sync {
     }
 }
 
-/// A number no answer can guess: the request carries it, and the answer
-/// must bring it back.
-fn mark() -> u64 {
-    cpu::rdtsc().rotate_left(17) ^ micros().wrapping_mul(0x9E37_79B9_7F4A_7C15)
-}
-
 impl Net {
     /// Takes back whatever the asking has under way.
     fn clock_abandon(&mut self) {
@@ -194,7 +202,9 @@ impl Net {
         let port = self.table.take_port(&self.sockets);
         let buffer = || udp::PacketBuffer::new(vec![udp::PacketMetadata::EMPTY; 2], vec![0u8; 256]);
         let mut socket = udp::Socket::new(buffer(), buffer());
-        let mark = mark();
+        // A number that no answer can guess: the request carries it, and the
+        // answer must bring it back.
+        let mark = random::u64();
         let to = (IpAddress::Ipv4(Ipv4Addr::from(server.0)), sntp::PORT);
         if socket.bind(port).is_err() || socket.send_slice(&sntp::request(mark), to).is_err() {
             return self.clock_failed(now_ms, &format!("{name} cannot be asked"));
@@ -216,17 +226,7 @@ impl Net {
         let way_back_ms = (now_us.saturating_sub(sent_us) / 2000) as i64;
         let utc_ms = answer.seconds * 1000 + answer.millis as i64 + way_back_ms;
         let utc = utc_ms.div_euclid(1000);
-        let computer = rtc::now().ok().and_then(|now| {
-            Date {
-                year: now.year,
-                month: now.month,
-                day: now.day,
-                hour: now.hour,
-                minute: now.minute,
-                second: now.second,
-            }
-            .to_seconds()
-        });
+        let computer = rtc::now().ok().and_then(seconds_of);
         let (zone, how) = match (self.settings.zone, computer) {
             (Some(zone), _) => (zone, format!("zone {zone} as set")),
             (None, Some(computer)) => match Zone::between(computer, utc) {

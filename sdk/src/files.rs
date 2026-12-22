@@ -120,7 +120,11 @@ pub fn info() -> Result<VolumeInfo, FsError> {
 /// Reads from a file starting at `offset`; returns the number of bytes
 /// read.
 pub fn read_at(path: &str, offset: u64, buffer: &mut [u8]) -> Result<usize, FsError> {
-    fs::read_at(path, offset, buffer).map_err(error)
+    fs::read_at(path, offset, buffer).map_err(|refused| match refused {
+        // What a program may not change it may still read, with one exception.
+        Error::NotAllowed => FsError::Unsupported("no program may read this file"),
+        other => error(other),
+    })
 }
 
 /// Writes `data` to a file, creating it if necessary.
