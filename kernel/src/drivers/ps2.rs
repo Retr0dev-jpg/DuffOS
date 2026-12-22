@@ -20,9 +20,9 @@ use core::fmt;
 use duffos_kcore::keyboard::Keyboard;
 use duffos_kcore::mouse::MouseDecoder;
 
-use crate::arch::interrupts::{self, IRQ_BASE_VECTOR, InterruptFrame};
-use crate::arch::{cpu, ioapic, port};
+use crate::arch::{cpu, port};
 use crate::input::{self, Event};
+use crate::irq::{self, Irq, IrqError, Mode};
 use crate::sync::SpinLock;
 use crate::time::{self, Deadline};
 
@@ -30,8 +30,8 @@ const DATA_PORT: u16 = 0x60;
 /// Status register when read, command register when written.
 const COMMAND_PORT: u16 = 0x64;
 
-const KEYBOARD_IRQ: u8 = 1;
-const MOUSE_IRQ: u8 = 12;
+const KEYBOARD_IRQ: u32 = 1;
+const MOUSE_IRQ: u32 = 12;
 
 /// A byte from a device is waiting in the data port.
 const STATUS_OUTPUT_FULL: u8 = 1 << 0;
@@ -138,7 +138,7 @@ pub enum DeviceError {
     /// The controller stopped accepting bytes.
     Controller(Ps2Error),
     /// The interrupt line could not be routed.
-    Interrupt(ioapic::IoApicError),
+    Interrupt(IrqError),
 }
 
 impl fmt::Display for DeviceError {
@@ -182,10 +182,10 @@ pub struct MouseInfo {
 
 /// What [`start`] did.
 pub struct Started {
-    /// The interrupt line of the keyboard, as a global system interrupt.
-    pub keyboard: Option<Result<u32, DeviceError>>,
-    /// The interrupt line of the mouse.
-    pub mouse: Option<Result<u32, DeviceError>>,
+    /// How the keyboard interrupts.
+    pub keyboard: Option<Result<Mode, DeviceError>>,
+    /// How the mouse does.
+    pub mouse: Option<Result<Mode, DeviceError>>,
 }
 
 /// What [`stop`] did.
@@ -216,6 +216,9 @@ struct State {
     config: u8,
     keyboard: Option<Keyboard>,
     mouse: Option<MouseDecoder>,
+    /// The interrupts of both.
+    keyboard_irq: Option<Irq>,
+    mouse_irq: Option<Irq>,
     /// Tick at which the last byte from the mouse arrived.
     last_mouse_byte: u64,
     led_update: LedUpdate,
@@ -234,6 +237,8 @@ static STATE: SpinLock<State> = SpinLock::new(
         config: 0,
         keyboard: None,
         mouse: None,
+        keyboard_irq: None,
+        mouse_irq: None,
         last_mouse_byte: 0,
         led_update: LedUpdate::Idle,
         led_update_started: 0,
@@ -506,19 +511,21 @@ fn configure_mouse() -> Result<MouseInfo, DeviceError> {
 }
 
 /// Routes an interrupt line of the controller to the driver's handler and
-/// tells the device on `port` to start reporting. Returns the global system
-/// interrupt the line is wired to.
-fn start_device(port: DevicePort, irq: u8) -> Result<u32, DeviceError> {
-    let vector = IRQ_BASE_VECTOR + irq;
-    interrupts::register_handler(vector, on_interrupt);
-    let result = ioapic::route_isa_irq(irq, vector)
-        .map_err(DeviceError::Interrupt)
-        .and_then(|line| device_command(port, DEV_ENABLE).map(|()| line));
-    if result.is_err() {
-        ioapic::mask_isa_irq(irq);
-        interrupts::unregister_handler(vector);
+/// tells the device on `port` to start reporting.
+fn start_device(port: DevicePort) -> Result<Irq, DeviceError> {
+    let (what, number) = match port {
+        DevicePort::First => ("PS/2 keyboard", KEYBOARD_IRQ),
+        DevicePort::Second => ("PS/2 mouse", MOUSE_IRQ),
+    };
+    // The lines of the old PC interrupt by going up.
+    let irq = irq::attach_line(what, number, false, false, on_interrupt, 0).map_err(DeviceError::Interrupt)?;
+    match device_command(port, DEV_ENABLE) {
+        Ok(()) => Ok(irq),
+        Err(error) => {
+            irq::detach(irq);
+            Err(error)
+        }
     }
-    result
 }
 
 /// Lets the devices that were set up successfully report, and turns their
@@ -526,19 +533,24 @@ fn start_device(port: DevicePort, irq: u8) -> Result<u32, DeviceError> {
 pub fn start(keyboard: bool, mouse: Option<MouseInfo>) -> Started {
     // The controller does not raise interrupts yet, so the acknowledgements
     // of the devices can still be read by polling.
+    let keyboard = keyboard.then(|| start_device(DevicePort::First));
+    let mouse_irq = mouse.map(|_| start_device(DevicePort::Second));
+    let mode = |started: &Result<Irq, DeviceError>| started.as_ref().map(Irq::mode).map_err(|error| *error);
     let mut started = Started {
-        keyboard: keyboard.then(|| start_device(DevicePort::First, KEYBOARD_IRQ)),
-        mouse: mouse.map(|_| start_device(DevicePort::Second, MOUSE_IRQ)),
+        keyboard: keyboard.as_ref().map(mode),
+        mouse: mouse_irq.as_ref().map(mode),
     };
     let config = {
         let mut state = STATE.lock();
         let mut config = state.config;
-        if matches!(started.keyboard, Some(Ok(_))) {
+        if let Some(Ok(irq)) = keyboard {
             state.keyboard = Some(Keyboard::new());
+            state.keyboard_irq = Some(irq);
             config |= CONFIG_FIRST_IRQ;
         }
-        if let (Some(Ok(_)), Some(info)) = (&started.mouse, mouse) {
+        if let (Some(Ok(irq)), Some(info)) = (mouse_irq, mouse) {
             state.mouse = Some(MouseDecoder::new(info.has_wheel));
+            state.mouse_irq = Some(irq);
             config |= CONFIG_SECOND_IRQ;
         }
         config
@@ -625,7 +637,9 @@ fn mouse_byte(state: &mut State, byte: u8, status: u8, now: u64) -> Option<Event
 /// This is the interrupt handler's work. The desktop also calls it a few
 /// times per second: should an interrupt ever get lost, the byte that caused
 /// it would otherwise sit in the controller and hold back all later ones.
-pub fn poll() {
+///
+/// Returns whether anything was waiting.
+pub fn poll() -> bool {
     let mut events = [None; MAX_BYTES_PER_PASS];
     let mut count = 0;
     {
@@ -654,32 +668,33 @@ pub fn poll() {
     for event in events.into_iter().take(count).flatten() {
         input::push(event);
     }
+    count > 0
 }
 
-fn on_interrupt(_frame: &mut InterruptFrame) {
-    poll();
+fn on_interrupt(_context: usize) -> bool {
+    poll()
 }
 
 /// Stops the keyboard and mouse drivers: their interrupt lines are masked
 /// and the controller is told not to raise interrupts any more. Returns
 /// `None` if there is no controller.
 pub fn stop() -> Option<Stopped> {
-    let (config, keyboard, mouse) = {
+    let (config, keyboard, mouse, interrupts) = {
         let mut state = STATE.lock();
         if !state.initialized {
             return None;
         }
         state.led_update = LedUpdate::Idle;
         state.config &= !(CONFIG_FIRST_IRQ | CONFIG_SECOND_IRQ);
-        (state.config, state.keyboard.take().is_some(), state.mouse.take().is_some())
+        (
+            state.config,
+            state.keyboard.take().is_some(),
+            state.mouse.take().is_some(),
+            [state.keyboard_irq.take(), state.mouse_irq.take()],
+        )
     };
-    if keyboard {
-        ioapic::mask_isa_irq(KEYBOARD_IRQ);
-        interrupts::unregister_handler(IRQ_BASE_VECTOR + KEYBOARD_IRQ);
-    }
-    if mouse {
-        ioapic::mask_isa_irq(MOUSE_IRQ);
-        interrupts::unregister_handler(IRQ_BASE_VECTOR + MOUSE_IRQ);
+    for irq in interrupts.into_iter().flatten() {
+        irq::detach(irq);
     }
     let controller_quiet = write_config(config).is_ok();
     discard_pending();

@@ -1,14 +1,14 @@
 //! I/O APIC: routes device interrupt lines to the local APIC.
 //!
-//! Only the 16 legacy ISA interrupt lines are routed (keyboard, mouse);
-//! storage is polled. The ACPI MADT says where each I/O APIC is and which
-//! ISA lines are wired differently from the default.
+//! The ACPI MADT says where each I/O APIC is, which numbers its inputs have
+//! among those of all (their global system interrupt, GSI), and which of the
+//! 16 interrupts of the old PC are wired differently from the default. Who gets
+//! which vector is the business of [`crate::irq`], the only caller.
 
 use core::fmt;
 
 use duffos_kcore::acpi::{InterruptOverride, IoApicEntry, MAX_IO_APICS, MAX_OVERRIDES};
 
-use super::apic;
 use crate::mm::paging;
 use crate::sync::SpinLock;
 
@@ -62,9 +62,18 @@ impl IoApic {
     /// written first so the line is never unmasked with a stale destination.
     fn set_redirection(&self, line: u32, low: u32, destination: u32) {
         let register = REG_REDIRECTION + line * 2;
-        self.write(register, REDIRECTION_MASKED);
+        self.write(register, low | REDIRECTION_MASKED);
         self.write(register + 1, destination << 24);
         self.write(register, low);
+    }
+
+    /// Masks a line and leaves the rest of its entry alone. If one of its
+    /// interrupts is being handled, the I/O APIC waits for the end of it and
+    /// knows it by the vector; and a line that is told to interrupt by changing
+    /// may keep an interrupt in mind that the device has taken back.
+    fn mask(&self, line: u32) {
+        let register = REG_REDIRECTION + line * 2;
+        self.write(register, self.read(register) | REDIRECTION_MASKED);
     }
 }
 
@@ -162,30 +171,37 @@ pub fn set_overrides(overrides: &[InterruptOverride]) {
     state.override_count = count;
 }
 
-/// Wiring of an ISA interrupt line after applying the overrides.
-struct Wiring {
-    gsi: u32,
-    active_low: bool,
-    level: bool,
+/// Where an interrupt line ends, and what it does to interrupt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Wiring {
+    /// The input it ends at, as a global system interrupt.
+    pub gsi: u32,
+    /// It interrupts as long as it is in this state, not at the change to it.
+    pub level: bool,
+    pub active_low: bool,
+}
+
+/// The wiring of interrupt `number`, which ACPI and the devices of the old PC
+/// know by its number there. The lines of such a device usually are what
+/// `level` and `active_low` say; an override of the MADT for this number has
+/// the last word on both, and on where the line ends.
+pub fn wiring(number: u32, level: bool, active_low: bool) -> Wiring {
+    let state = STATE.lock();
+    match state.overrides[..state.override_count].iter().find(|entry| entry.source as u32 == number) {
+        Some(entry) => Wiring {
+            gsi: entry.gsi,
+            level: entry.level_triggered_or(level),
+            active_low: entry.active_low_or(active_low),
+        },
+        None => Wiring {
+            gsi: number,
+            level,
+            active_low,
+        },
+    }
 }
 
 impl State {
-    fn wiring(&self, irq: u8) -> Wiring {
-        match self.overrides[..self.override_count].iter().find(|entry| entry.source == irq) {
-            Some(entry) => Wiring {
-                gsi: entry.gsi,
-                active_low: entry.active_low(),
-                level: entry.level_triggered(),
-            },
-            // ISA default: identity mapped, edge triggered, active high.
-            None => Wiring {
-                gsi: irq as u32,
-                active_low: false,
-                level: false,
-            },
-        }
-    }
-
     /// The controller and line number that handle a global system interrupt.
     fn locate(&self, gsi: u32) -> Option<(IoApic, u32)> {
         self.io_apics.iter().flatten().find_map(|io_apic| {
@@ -195,11 +211,10 @@ impl State {
     }
 }
 
-/// Routes ISA interrupt line `irq` to `vector` on the boot CPU and unmasks
-/// it. Returns the global system interrupt number the line is wired to.
-pub fn route_isa_irq(irq: u8, vector: u8) -> Result<u32, IoApicError> {
+/// Routes an interrupt line to `vector` on the processor whose local APIC has
+/// the number `target`, and unmasks it.
+pub fn route(wiring: &Wiring, vector: u8, target: u8) -> Result<(), IoApicError> {
     let state = STATE.lock();
-    let wiring = state.wiring(irq);
     let (io_apic, line) = state.locate(wiring.gsi).ok_or(IoApicError::NoRoute)?;
     let mut low = vector as u32;
     if wiring.active_low {
@@ -208,16 +223,15 @@ pub fn route_isa_irq(irq: u8, vector: u8) -> Result<u32, IoApicError> {
     if wiring.level {
         low |= REDIRECTION_LEVEL;
     }
-    io_apic.set_redirection(line, low, apic::id());
-    Ok(wiring.gsi)
+    io_apic.set_redirection(line, low, target as u32);
+    Ok(())
 }
 
-/// Masks ISA interrupt line `irq` again.
-pub fn mask_isa_irq(irq: u8) {
+/// Masks the interrupt line that ends at `gsi` again.
+pub fn mask(gsi: u32) {
     let state = STATE.lock();
-    let wiring = state.wiring(irq);
-    if let Some((io_apic, line)) = state.locate(wiring.gsi) {
-        io_apic.set_redirection(line, REDIRECTION_MASKED, 0);
+    if let Some((io_apic, line)) = state.locate(gsi) {
+        io_apic.mask(line);
     }
 }
 

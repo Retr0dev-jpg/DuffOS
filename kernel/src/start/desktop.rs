@@ -59,18 +59,18 @@ pub fn start_input() {
             };
             let started = ps2::start(keyboard, mouse);
             match started.keyboard {
-                Some(Ok(line)) => {
+                Some(Ok(mode)) => {
                     keyboard_runs = true;
-                    log_ok!("Started PS/2 keyboard driver (scan code set 2, US layout, IRQ 1 on interrupt line {line})");
+                    log_ok!("Started PS/2 keyboard driver (scan code set 2, US layout, IRQ 1 on interrupt {mode})");
                 }
                 Some(Err(error)) => log_fail!("PS/2 keyboard — {error}"),
                 None => {}
             }
             match (started.mouse, mouse) {
-                (Some(Ok(line)), Some(info)) => {
+                (Some(Ok(mode)), Some(info)) => {
                     mouse_runs = true;
                     log_ok!(
-                        "Started PS/2 mouse driver ({}, IRQ 12 on interrupt line {line})",
+                        "Started PS/2 mouse driver ({}, IRQ 12 on interrupt {mode})",
                         if info.has_wheel { "with wheel" } else { "without wheel" }
                     );
                 }

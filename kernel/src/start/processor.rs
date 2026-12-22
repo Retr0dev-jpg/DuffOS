@@ -13,7 +13,7 @@ use crate::drivers::{pci, rtc};
 use crate::klog::{log_fail, log_info, log_ok, log_warn};
 use crate::mm::tlb;
 use crate::util::FixedString;
-use crate::{acpi, sync, task, time};
+use crate::{acpi, irq, sync, task, time};
 
 /// Identifies the CPU and gives it the kernel's own descriptor tables and
 /// exception handlers.
@@ -285,6 +285,16 @@ pub fn start_scheduler() {
         Err(error) => {
             log_fail!("Interrupts between processors — {error}");
             boot_halt("processors that forget pages which were taken away");
+        }
+    }
+    match irq::self_test() {
+        Ok(()) => log_ok!(
+            "Verified interrupts of devices (one for two of them reached both, and a task that waited for it went on; {} vectors)",
+            irq::VECTORS.len()
+        ),
+        Err(error) => {
+            log_fail!("Interrupts of devices — {error}");
+            boot_halt("interrupts of devices");
         }
     }
     if let Some((locks, pairs)) = sync::watched() {

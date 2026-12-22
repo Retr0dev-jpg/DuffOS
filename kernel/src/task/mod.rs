@@ -25,6 +25,10 @@
 //! [`wake`] is called for it. When no task is ready, the idle task halts the
 //! CPU until the next interrupt.
 //!
+//! A driver that waits for its device uses [`hold`] and [`release`] instead, by
+//! way of [`crate::sync::Signal`]: it does so inside a task that others wake up
+//! for reasons of their own, and that has to hear of them afterwards.
+//!
 //! The tasks are kept in one table for all processors, behind a lock that
 //! masks interrupts, and a task switch always happens with interrupts
 //! masked. Which task a processor runs, and which one it runs when there is
@@ -106,6 +110,8 @@ enum State {
     Running,
     /// Waiting for [`wake`] or for its timeout.
     Blocked,
+    /// Waiting for [`release`] or for its timeout, whoever wakes it.
+    Held,
     /// Returned from its entry function; waiting for [`join`].
     Finished,
 }
@@ -146,6 +152,8 @@ struct Task {
     /// returns at once, so a wake-up between "nothing to do" and "wait" is
     /// not lost.
     wake_pending: bool,
+    /// The same for a [`release`] that arrived while the task was not held.
+    release_pending: bool,
     /// The tick at which a wait with a timeout ends.
     wake_at: Option<u64>,
     /// How long the task has had the CPU, in cycles of the time-stamp
@@ -280,6 +288,7 @@ pub fn init() -> Result<(), TaskError> {
         space: None,
         user: None,
         wake_pending: false,
+        release_pending: false,
         wake_at: None,
         cpu_time: 0,
     });
@@ -353,6 +362,7 @@ fn create(name: &str, space: Option<SpaceId>, user: Option<UserEntry>, entry: En
         space,
         user,
         wake_pending: false,
+        release_pending: false,
         wake_at: None,
         cpu_time: 0,
     });
@@ -381,9 +391,32 @@ pub fn yield_now() {
     reschedule();
 }
 
+/// Whether the calling task can wait for something, because there is another
+/// one that runs meanwhile.
+pub fn can_wait() -> bool {
+    let _irq = IrqGuard::new();
+    has_scheduler(percpu::this())
+}
+
 /// Blocks the calling task until `deadline` (a tick count) if there is one,
 /// or until it is woken up.
 fn block(deadline: Option<u64>) {
+    stop_running(State::Blocked, deadline);
+}
+
+/// Holds the calling task until [`release`] is called for it, or until the
+/// tick `until`. A release that came since the task was last held makes the call
+/// return at once, so the caller checks what it waits for in a loop.
+///
+/// Unlike [`wait`] this leaves wake-ups alone: they do not end it, and the next
+/// [`wait`] finds them.
+pub fn hold(until: u64) {
+    stop_running(State::Held, Some(until));
+}
+
+/// Takes the calling task off its processor in `state`, which says what makes
+/// it ready again, until `deadline` (a tick count) if there is one.
+fn stop_running(state: State, deadline: Option<u64>) {
     let _irq = IrqGuard::new();
     let cpu = percpu::this();
     let switch = {
@@ -395,11 +428,11 @@ fn block(deadline: Option<u64>) {
         let Some(task) = scheduler.current_task(cpu) else {
             return;
         };
-        if task.wake_pending {
-            task.wake_pending = false;
+        let pending = if state == State::Held { &mut task.release_pending } else { &mut task.wake_pending };
+        if core::mem::take(pending) {
             return;
         }
-        task.state = State::Blocked;
+        task.state = state;
         task.wake_at = deadline;
         scheduler.choose(cpu)
     };
@@ -459,7 +492,25 @@ pub fn wake(id: TaskId) {
             task.wake_at = None;
             percpu::this().reschedule.store(true, Ordering::Relaxed);
         }
-        State::Ready | State::Running => task.wake_pending = true,
+        State::Ready | State::Running | State::Held => task.wake_pending = true,
+        State::Finished => {}
+    }
+}
+
+/// Makes a task ready that is held ([`hold`]). May be called from interrupt
+/// handlers.
+pub fn release(id: TaskId) {
+    let mut scheduler = SCHEDULER.lock();
+    let Some(task) = scheduler.tasks.get_mut(id.0).and_then(|slot| slot.as_deref_mut()) else {
+        return;
+    };
+    match task.state {
+        State::Held => {
+            task.state = State::Ready;
+            task.wake_at = None;
+            percpu::this().reschedule.store(true, Ordering::Relaxed);
+        }
+        State::Ready | State::Running | State::Blocked => task.release_pending = true,
         State::Finished => {}
     }
 }
@@ -493,7 +544,7 @@ pub fn exit_waking(waiter: Option<TaskId>) -> ! {
                     task.state = State::Ready;
                     task.wake_at = None;
                 }
-                State::Ready | State::Running => task.wake_pending = true,
+                State::Ready | State::Running | State::Held => task.wake_pending = true,
                 State::Finished => {}
             }
         }
@@ -586,7 +637,7 @@ pub fn snapshot() -> ([Option<TaskInfo>; MAX_TASKS], u64) {
             name: task.name,
             activity: match task.state {
                 State::Ready | State::Running => Activity::Running,
-                State::Blocked => Activity::Waiting,
+                State::Blocked | State::Held => Activity::Waiting,
                 State::Finished => Activity::Ended,
             },
             cpu_time: task.cpu_time.wrapping_add(running),
@@ -605,7 +656,7 @@ pub fn on_tick(now: u64) {
         return;
     }
     for task in scheduler.tasks.iter_mut().flatten() {
-        if task.state == State::Blocked && task.wake_at.is_some_and(|at| at <= now) {
+        if matches!(task.state, State::Blocked | State::Held) && task.wake_at.is_some_and(|at| at <= now) {
             task.state = State::Ready;
             task.wake_at = None;
         }

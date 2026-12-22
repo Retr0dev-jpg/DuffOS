@@ -18,16 +18,19 @@ use core::mem::size_of;
 use core::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
 use super::gdt::{self, DescriptorTablePointer, KERNEL_CODE_SELECTOR};
+use crate::irq;
 use crate::sync::HardwareCell;
 
-/// First vector used for the 16 legacy ISA interrupt lines.
+/// First of the 16 vectors that the interrupt controllers of the old PC would
+/// use. They are masked, but may still raise a false interrupt.
 pub const IRQ_BASE_VECTOR: u8 = 0x20;
 /// Vector of the local APIC timer.
 pub const TIMER_VECTOR: u8 = 0x40;
 /// Vector of the local APIC error interrupt.
 pub const APIC_ERROR_VECTOR: u8 = 0x41;
 /// Vector with which one processor asks others to forget changed pages. The
-/// vectors from 0x42 to 0x45 are kept for what processors tell each other.
+/// vectors from 0x42 to 0x45 are kept for what processors tell each other, and
+/// those of [`irq::VECTORS`] are for devices.
 pub const FLUSH_VECTOR: u8 = 0x43;
 /// Vector the local APIC uses for spurious interrupts.
 pub const SPURIOUS_VECTOR: u8 = 0xFF;
@@ -196,7 +199,9 @@ impl GateDescriptor {
 
 static IDT: HardwareCell<[GateDescriptor; 256]> = HardwareCell::new([GateDescriptor::MISSING; 256]);
 
-/// Signature of a device interrupt handler.
+/// Signature of a handler of the processor's own interrupts: the timer, errors
+/// of its APIC, and what processors tell each other. Those of devices are in
+/// [`crate::irq`].
 pub type Handler = fn(&mut InterruptFrame);
 
 /// Registered handlers for vectors 32..=255, stored as function addresses
@@ -248,14 +253,14 @@ pub fn is_loaded() -> bool {
     base == IDT.get() as u64
 }
 
-/// Installs the handler for a device interrupt vector (32..=254).
+/// Installs the handler for an interrupt vector (32..=254).
 pub fn register_handler(vector: u8, handler: Handler) {
     if vector >= 32 && vector != SPURIOUS_VECTOR && vector != SYSCALL_VECTOR {
         HANDLERS[vector as usize].store(handler as usize, Ordering::Release);
     }
 }
 
-/// Removes the handler of a device interrupt vector.
+/// Removes the handler of an interrupt vector.
 pub fn unregister_handler(vector: u8) {
     HANDLERS[vector as usize].store(0, Ordering::Release);
 }
@@ -315,20 +320,31 @@ extern "sysv64" fn interrupt_dispatch(frame: &mut InterruptFrame) {
         return;
     }
 
-    // Acknowledge first. The handler runs with interrupts masked, so this
-    // cannot cause nesting, and it lets the timer handler switch tasks
-    // without leaving the interrupt marked as in service.
-    super::apic::end_of_interrupt();
+    let number = (vector & 0xFF) as u8;
+    if irq::VECTORS.contains(&number) {
+        // A device. Its handlers come first here, see there.
+        let handled = irq::dispatch(number);
+        super::apic::end_of_interrupt();
+        if !handled {
+            UNHANDLED.fetch_add(1, Ordering::Relaxed);
+            return;
+        }
+    } else {
+        // Acknowledge first. The handler runs with interrupts masked, so this
+        // cannot cause nesting, and it lets the timer handler switch tasks
+        // without leaving the interrupt marked as in service.
+        super::apic::end_of_interrupt();
 
-    let handler = HANDLERS[(vector & 0xFF) as usize].load(Ordering::Acquire);
-    if handler == 0 {
-        UNHANDLED.fetch_add(1, Ordering::Relaxed);
-        return;
+        let handler = HANDLERS[number as usize].load(Ordering::Acquire);
+        if handler == 0 {
+            UNHANDLED.fetch_add(1, Ordering::Relaxed);
+            return;
+        }
+        // SAFETY: the only non-zero values ever stored are `Handler` function
+        // pointers, in `register_handler`.
+        let handler: Handler = unsafe { core::mem::transmute(handler) };
+        handler(frame);
     }
-    // SAFETY: the only non-zero values ever stored are `Handler` function
-    // pointers, in `register_handler`.
-    let handler: Handler = unsafe { core::mem::transmute(handler) };
-    handler(frame);
     // The handler may have made a task ready, or the time of the running
     // task may be up. Everything about this interrupt is done at this point,
     // so the switch can happen right here: the interrupted task continues

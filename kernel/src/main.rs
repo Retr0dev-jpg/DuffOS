@@ -22,6 +22,7 @@ mod fs;
 mod gui;
 mod input;
 mod installer;
+mod irq;
 mod klog;
 mod mm;
 mod net;

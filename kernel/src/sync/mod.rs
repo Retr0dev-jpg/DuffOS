@@ -39,11 +39,12 @@
 //!   plugged in becomes one; the disks before what moves the data of a stick
 //!   (`usb-control`, then `usb-commands`, then the spin lock `usb`).
 //! * Among the spin locks: a driver, the queue it hands its input to, the
-//!   scheduler (`usb`, `input-queue`, `scheduler`). And the console on the
-//!   screen, the log, the heap, the page tables, the frames (`boot-console`,
-//!   `klog-ring`, `kernel-heap`, `page-tables`, `frame-allocator`). Memory may be
-//!   wanted with nearly any other lock held, so what comes after the heap comes
-//!   after everything.
+//!   scheduler (`usb`, `input-queue`, `scheduler`). Who gets which interrupt,
+//!   before the controller that is told so (`interrupts`, `io-apic`). And the
+//!   console on the screen, the log, the heap, the page tables, the frames
+//!   (`boot-console`, `klog-ring`, `kernel-heap`, `page-tables`,
+//!   `frame-allocator`). Memory may be wanted with nearly any other lock held,
+//!   so what comes after the heap comes after everything.
 //!
 //! Many locks stand in no line of it: nothing else is taken while they are held,
 //! or only memory. The builds for tests (`test-mirror`) learn the place of each
@@ -67,6 +68,7 @@ mod watch;
 #[path = "unwatched.rs"]
 mod watch;
 mod selftest;
+mod signal;
 
 use core::cell::UnsafeCell;
 use core::marker::PhantomData;
@@ -81,6 +83,7 @@ use crate::task;
 use crate::time::Deadline;
 
 pub use selftest::self_test;
+pub use signal::Signal;
 #[cfg(feature = "test-mirror")]
 pub use watch::Held;
 use watch::Watch;
@@ -90,13 +93,14 @@ pub use watch::{check_nothing_held, start_watch, watched};
 /// the lock that is taken first stands first. The names are those the locks are
 /// made with.
 #[cfg(feature = "test-mirror")]
-const RULES: [&[&str]; 7] = [
+const RULES: [&[&str]; 8] = [
     &["programs", "programs-outside", "program-children", "program-memory", "window-surface"],
     &["program-memory", "disks"],
     &["registry-file", "registry"],
     &["registry-file", "root-volume", "disks"],
     &["usb-ports", "disks", "usb-control", "usb-commands", "usb"],
     &["usb", "input-queue", "scheduler"],
+    &["interrupts", "io-apic"],
     &["boot-console", "klog-ring", "kernel-heap", "page-tables", "frame-allocator"],
 ];
 
