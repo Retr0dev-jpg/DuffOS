@@ -10,11 +10,16 @@ use crate::arch::port;
 use crate::mm::mmio::{MmioRegion, Register};
 
 /// Maps a memory-space register as wide as `T`: a block with nothing in it
-/// but that register.
+/// but that register. No device has one across the boundary of its width: a
+/// table that says so is wrong, and the access is not possible.
 fn memory_register<T: Register>(register: &GenericAddress) -> Option<MmioRegion> {
+    let bytes = size_of::<T>();
+    if !register.address.is_multiple_of(bytes as u64) {
+        return None;
+    }
     // SAFETY: the firmware declared this address to be such a register. The
     // functions here are what drives it, with values ACPI defines for it.
-    unsafe { MmioRegion::map(register.address, size_of::<T>()) }.ok()
+    unsafe { MmioRegion::map(register.address, bytes) }.ok()
 }
 
 /// Writes a memory-space register. Returns whether the access was possible.

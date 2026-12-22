@@ -56,10 +56,17 @@ impl MmioRegion {
     fn register<T: Register>(&self, offset: usize) -> *mut T {
         let bytes = size_of::<T>();
         assert!(
-            offset.is_multiple_of(bytes) && offset.checked_add(bytes).is_some_and(|end| end <= self.len),
+            offset.checked_add(bytes).is_some_and(|end| end <= self.len),
             "device register {offset:#x} is outside of its mapped block"
         );
-        (self.base + offset as u64) as *mut T
+        // It is the address that has to be aligned, and not the offset: a
+        // block begins where its owner says.
+        let address = self.base + offset as u64;
+        assert!(
+            address.is_multiple_of(bytes as u64),
+            "device register at {address:#x} is not where one of {bytes} bytes can be"
+        );
+        address as *mut T
     }
 
     /// Reads the register at `offset`, which is as wide as `T`: a device

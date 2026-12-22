@@ -153,10 +153,10 @@ struct Started {
 /// Looks for network adapters, starts those that a driver knows, and
 /// chooses one of them. Says in the log what it found.
 ///
-/// With several, the first on the bus that has a cable in it is chosen:
-/// always the same one as long as nobody moves the cable, however long each
-/// takes to agree with the other end. That can take a wait; a computer with
-/// one adapter does not wait here.
+/// With several, the first on the bus that has a cable in it is chosen. The
+/// first of all is given the time an adapter needs to agree with the other
+/// end, so that it is the same one at every start as long as nobody moves a
+/// cable. A computer with one adapter does not wait here.
 pub fn probe() -> Found {
     let mut started: Vec<Started> = Vec::new();
     let mut seen = 0;

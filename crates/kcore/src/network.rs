@@ -7,7 +7,8 @@ pub const CLASS_NETWORK: u8 = 0x02;
 /// The subclass of network controllers that are none of the kinds the
 /// classes of PCI have a number for: Ethernet, token ring and others of
 /// their time. Wi-Fi came too late to get one, so its adapters are here,
-/// and in a computer nothing else is.
+/// and in a PC nothing else is. (A few adapters for the networks between
+/// servers are, too; they are taken for Wi-Fi.)
 const SUBCLASS_OTHER: u8 = 0x80;
 
 /// Whether a device of this class is an adapter for Wi-Fi.
