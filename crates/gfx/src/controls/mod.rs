@@ -85,14 +85,14 @@ fn button_face(painter: &mut Painter<'_, '_>, rect: Rect, look: Look, touch: Tou
             let fill = if !active {
                 theme::BORDER
             } else if touch.pressed {
-                theme::ACCENT.blend(theme::TEXT, 70)
+                theme::ACCENT.blend(theme::SHADE, 70)
             } else if touch.hovered {
                 theme::ACCENT.blend(theme::SURFACE, 40)
             } else {
                 theme::ACCENT
             };
             painter.round(rect, theme::RADIUS_CONTROL, fill);
-            theme::ON_ACCENT
+            if active { theme::ON_ACCENT } else { theme::ON_DISABLED }
         }
         Look::Plain => {
             let fill = if active && touch.pressed {
@@ -115,7 +115,7 @@ fn button_face(painter: &mut Painter<'_, '_>, rect: Rect, look: Look, touch: Tou
         }
     };
     if touch.focused && active {
-        painter.stroke(rect.inset(-2), theme::RADIUS_CONTROL + 2, theme::ACCENT);
+        painter.stroke(rect.inset(-2), theme::RADIUS_CONTROL + 2, theme::ACCENT_MARK);
     }
     content
 }
@@ -162,9 +162,9 @@ pub fn switch(painter: &mut Painter<'_, '_>, rect: Rect, on: bool, touch: Touch)
     painter.round(rect, rect.h / 2, track);
     let side = rect.h - 6;
     let x = if on { rect.right() - 3 - side } else { rect.x + 3 };
-    painter.round(Rect::new(x, rect.y + 3, side, side), side / 2, theme::SURFACE);
+    painter.round(Rect::new(x, rect.y + 3, side, side), side / 2, theme::KNOB);
     if touch.focused {
-        painter.stroke(rect.inset(-3), rect.h / 2 + 3, theme::ACCENT);
+        painter.stroke(rect.inset(-3), rect.h / 2 + 3, theme::ACCENT_MARK);
     }
 }
 
@@ -210,7 +210,7 @@ pub fn tick_box(painter: &mut Painter<'_, '_>, area: Rect, right: i32, words: &s
         painter.icon_centred(Icon::Check, icons::SMALL, tick, theme::ON_ACCENT);
     }
     if focused {
-        painter.stroke(tick.inset(-2), 6, theme::ACCENT);
+        painter.stroke(tick.inset(-2), 6, theme::ACCENT_MARK);
     }
     let x = tick.right() + 8;
     painter.text_fitted(x, text_y(area), words, right - x, theme::TEXT, Weight::Regular);
@@ -218,13 +218,14 @@ pub fn tick_box(painter: &mut Painter<'_, '_>, area: Rect, right: i32, words: &s
 
 // --- Panels ------------------------------------------------------------------
 
-/// How dark it gets behind a panel.
+/// How dark it gets behind a panel, in the light theme and in the dark one.
 const DIM: u8 = 56;
+const DIM_DARK: u8 = 120;
 
 /// Draws a panel that stands in front of everything in `area`, which gets
 /// darker around it: what it asks is to be answered first.
 pub fn panel_over(painter: &mut Painter<'_, '_>, area: Rect, panel: Rect) {
-    painter.tint(area, theme::TEXT, DIM);
+    painter.tint(area, theme::SHADE, if theme::is_dark() { DIM_DARK } else { DIM });
     painter.shadow(panel, theme::RADIUS_PANEL, theme::SHADOW_FOCUSED);
     painter.panel(panel, theme::RADIUS_PANEL, theme::SURFACE, theme::BORDER);
 }

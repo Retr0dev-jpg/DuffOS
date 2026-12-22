@@ -13,7 +13,12 @@ use crate::user::access::record_out;
 
 pub(super) fn call(process: &Arc<Process>, number: u64, a: [u64; 6]) -> Outcome {
     let result = match number {
-        call::APPEARANCE => record_out(process, &settings::appearance(), a[0], a[1]),
+        call::APPEARANCE => {
+            if let Some(window) = process.window() {
+                window.draws_by_theme();
+            }
+            record_out(process, &settings::appearance(), a[0], a[1])
+        }
         _ => Err(Error::BadCall),
     };
     result.into()

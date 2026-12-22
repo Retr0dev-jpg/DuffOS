@@ -75,10 +75,11 @@ wait-serial "desktop| focus 2" 10
 reject-serial "window| 4 is told"
 
 # The colour of the desktop concerns one program: the one that draws the
-# background hears of it, and the others do not.
+# background hears of it, and the others do not. In the dark theme "Sand" is
+# a dark brown.
 line "reg set system/desktop/colour = Sand"
 wait-serial "window| 0 is told of change 7 in how things are to look: dark, Rose, 100 %, it" 10
-wait-log "icons| the registry says: icons shown, colour ebe3d2" 10
+wait-log "icons| the registry says: icons shown, colour 35302a" 10
 sleep 400
 shot d8-appearance
 line "reg set system/language = en"

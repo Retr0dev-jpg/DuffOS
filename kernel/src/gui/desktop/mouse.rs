@@ -874,7 +874,7 @@ impl Desktop {
         );
         let sign_x = rect.right() - 10 - small;
         match self.carry.effect() {
-            Effect::Copy => painter.icon(Icon::Plus, icons::SMALL, sign_x, icon_y, theme::ACCENT),
+            Effect::Copy => painter.icon(Icon::Plus, icons::SMALL, sign_x, icon_y, theme::ACCENT_MARK),
             Effect::Nothing => painter.icon(self.no_entry, icons::SMALL, sign_x, icon_y, theme::DANGER),
             Effect::Move | Effect::Use => {}
         }

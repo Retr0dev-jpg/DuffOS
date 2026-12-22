@@ -6,7 +6,9 @@
 //! is how a program comes by the few it shows. An icon is a stack of layers;
 //! a layer is a shape in one colour, either a colour of its own or the one
 //! the caller asks for, so the same picture can be drawn in the colour of
-//! the text around it.
+//! the text around it. Colours of their own stay what they are in either
+//! theme, but for the dark ones, which would not be seen in the dark theme:
+//! those are roles of [`crate::theme`].
 //!
 //! There are no floating-point numbers here, so shapes are measured in whole
 //! numbers: an icon is designed on a grid of 64 by 64 steps (a quarter of a
@@ -52,6 +54,7 @@ use core::fmt;
 use crate::canvas::Canvas;
 use crate::color::{Blender, Color};
 use crate::once::InitCell;
+use crate::theme;
 
 /// The pictures there are.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -374,11 +377,11 @@ const AMBER: Color = Color::hex(0xF5C552);
 const PAPER: Color = Color::hex(0xFFFFFF);
 const PAPER_EDGE: Color = Color::hex(0x7C8C98);
 const INK: Color = Color::hex(0x8FA1AD);
-const BLUE: Color = Color::hex(0x2C6CB0);
-const SLATE: Color = Color::hex(0x2F3E4B);
+const BLUE: Color = theme::ICON_BLUE;
+const SLATE: Color = theme::ICON_SLATE;
 const WARNING: Color = Color::hex(0xD98B1F);
 const GLASS: Color = Color::hex(0xBFDCF5);
-const STEEL: Color = Color::hex(0x5B7083);
+const STEEL: Color = theme::ICON_STEEL;
 const GREEN: Color = Color::hex(0x2E8B6A);
 const RED: Color = Color::hex(0xD6494A);
 // What stands behind the heads of the users: dark enough for white on it.

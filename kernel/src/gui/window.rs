@@ -17,11 +17,14 @@ use core::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering};
 
 pub use duffos_gfx::window::{Cursor, MouseButton, WindowEvent};
 use duffos_kcore::drag::Effect;
+use duffos_kcore::settings::{Accent, Theme};
 
 use super::canvas::{Canvas, Rect};
 use super::desktop;
 use super::icons::Icon;
 use super::menu::MenuItem;
+use super::theme;
+use crate::drivers::framebuffer::Color;
 use crate::settings;
 use crate::sync::{Mutex, SpinLock};
 use crate::task::{self, TaskId};
@@ -153,6 +156,15 @@ const CLOSE_PROMPTING: u8 = 2;
 /// The user decided to keep the window open.
 const CLOSE_DECLINED: u8 = 3;
 
+/// The program has not said yet which colours it draws with.
+const COLOURS_UNKNOWN: u8 = 0;
+/// It draws with those of the theme: it has asked how things are to look.
+const COLOURS_OF_THEME: u8 = 1;
+/// It wanted to know about its window and has not asked for the theme: it was
+/// built before there was more than one. What it draws is made for a light
+/// ground, so its window has one in every theme.
+const COLOURS_LIGHT: u8 = 2;
+
 /// Whether an event is one of those that a full queue does not lose, and
 /// that are not given up for another one there.
 fn never_lost(event: &WindowEvent) -> bool {
@@ -208,7 +220,7 @@ pub struct Window {
     id: u32,
     icon: Icon,
     /// Colour of the client area where the program has not drawn yet.
-    background: u32,
+    background: Color,
     /// The smallest client area the program can work with.
     min_size: (usize, usize),
     title: Mutex<String>,
@@ -229,6 +241,8 @@ pub struct Window {
     /// The change of how things are to look ([`settings::appearance`]) that
     /// the program knows: it asks when it starts, and is told of later ones.
     look: AtomicU32,
+    /// Which colours the program draws with, one of the `COLOURS_`.
+    colours: AtomicU8,
     /// Test builds: how quickly the program shows what it draws.
     #[cfg(feature = "test-mirror")]
     timing: super::timing::WindowTiming,
@@ -236,14 +250,14 @@ pub struct Window {
 
 impl Window {
     /// Creates a window whose client area is `width` by `height` pixels,
-    /// filled with `background` (a native pixel value). Returns `None` if
-    /// there is not enough memory for the pixels.
+    /// filled with `background`. Returns `None` if there is not enough memory
+    /// for the pixels.
     pub fn new(
         title: &str,
         icon: Icon,
         size: (usize, usize),
         min_size: (usize, usize),
-        background: u32,
+        background: Color,
     ) -> Option<Arc<Self>> {
         // The number is taken only when the window is made.
         Self::make(|| NEXT_ID.fetch_add(1, Ordering::Relaxed), title, icon, size, min_size, background)
@@ -252,7 +266,7 @@ impl Window {
     /// Creates the window that is the background of the screen: `size` is
     /// the part of the screen that windows can use. It has the number
     /// [`BACKDROP_ID`] and never another size than this.
-    pub fn new_backdrop(title: &str, icon: Icon, size: (usize, usize), background: u32) -> Option<Arc<Self>> {
+    pub fn new_backdrop(title: &str, icon: Icon, size: (usize, usize), background: Color) -> Option<Arc<Self>> {
         Self::make(|| BACKDROP_ID, title, icon, size, size, background)
     }
 
@@ -262,11 +276,11 @@ impl Window {
         icon: Icon,
         (width, height): (usize, usize),
         min_size: (usize, usize),
-        background: u32,
+        background: Color,
     ) -> Option<Arc<Self>> {
         let mut pixels = Vec::new();
         pixels.try_reserve_exact(width.checked_mul(height)?).ok()?;
-        pixels.resize(width * height, background);
+        pixels.resize(width * height, background.to_native());
         Some(Arc::new(Self {
             id: id(),
             icon,
@@ -299,6 +313,7 @@ impl Window {
             drop_answer: AtomicU8::new(0),
             asked: Mutex::new("window-asked", None),
             look: AtomicU32::new(settings::appearance().changes),
+            colours: AtomicU8::new(COLOURS_UNKNOWN),
             #[cfg(feature = "test-mirror")]
             timing: super::timing::WindowTiming::new(),
         }))
@@ -343,10 +358,39 @@ impl Window {
         self.icon
     }
 
+    /// The program has asked how things are to look.
+    pub fn draws_by_theme(&self) {
+        self.colours.store(COLOURS_OF_THEME, Ordering::Release);
+    }
+
+    /// The program begins to draw. Unless it has asked how things are to look
+    /// by now, it will do so on a light ground: it gets one.
+    pub fn draws(&self) {
+        let first = self
+            .colours
+            .compare_exchange(COLOURS_UNKNOWN, COLOURS_LIGHT, Ordering::AcqRel, Ordering::Acquire)
+            .is_ok();
+        if first {
+            let background = self.background();
+            let mut surface = self.surface.lock();
+            surface.pixels.fill(background);
+            surface.dirty = Rect::new(0, 0, surface.width as i32, surface.height as i32);
+        }
+    }
+
     /// The pixel the client area is filled with where the program has not
-    /// drawn yet.
+    /// drawn yet. The settings say what it is, and not the palette the desktop
+    /// draws with, which is a moment behind them: a program that has just
+    /// asked how things are to look is told a background that goes with that.
     pub fn background(&self) -> u32 {
-        self.background
+        let (theme, accent) = match self.colours.load(Ordering::Acquire) {
+            COLOURS_LIGHT => (Theme::Light, Accent::default()),
+            _ => {
+                let settings = settings::get();
+                (settings.theme, settings.accent)
+            }
+        };
+        theme::shown_in(self.background, theme, accent).to_native()
     }
 
     /// The smallest client area the program can work with.
@@ -449,7 +493,7 @@ impl Window {
             if pixels.try_reserve_exact(count).is_err() {
                 return false;
             }
-            pixels.resize(count, self.background);
+            pixels.resize(count, self.background());
             let kept_width = surface.width.min(width);
             for row in 0..surface.height.min(height) {
                 pixels[row * width..row * width + kept_width]

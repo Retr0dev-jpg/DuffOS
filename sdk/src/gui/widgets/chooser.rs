@@ -302,7 +302,7 @@ impl Panel for Chooser {
         }
 
         // The list.
-        let line = if self.focus == ChooserPart::List { theme::ACCENT } else { theme::BORDER };
+        let line = if self.focus == ChooserPart::List { theme::ACCENT_MARK } else { theme::BORDER };
         painter.panel(self.list, theme::RADIUS_CONTROL, theme::SURFACE, line);
         for row in 0..self.rows() {
             let index = self.top + row;

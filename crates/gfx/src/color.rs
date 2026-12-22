@@ -3,8 +3,13 @@
 //! The screen has 32 bits per pixel; where red, green and blue lie in them
 //! is the firmware's choice ([`PixelLayout`]). Everything that is drawn is
 //! drawn in that layout from the start, so that showing it is a plain copy.
+//!
+//! Most colours are roles ([`crate::theme`]): which red, green and blue they
+//! are is known when they become a pixel, or are mixed with another colour.
 
 use core::sync::atomic::{AtomicU64, Ordering};
+
+use crate::theme::{self, Role};
 
 /// Position and width of the colour channels inside a 32-bit pixel.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -111,6 +116,7 @@ impl PixelLayout {
             r: take(pixel, self.red_shift, self.red_bits),
             g: take(pixel, self.green_shift, self.green_bits),
             b: take(pixel, self.blue_shift, self.blue_bits),
+            role: PLAIN,
         }
     }
 
@@ -125,6 +131,7 @@ impl PixelLayout {
             };
             scaled.checked_shl(shift as u32).unwrap_or(0)
         }
+        let color = color.now();
         place(color.r, self.red_shift, self.red_bits)
             | place(color.g, self.green_shift, self.green_bits)
             | place(color.b, self.blue_shift, self.blue_bits)
@@ -158,12 +165,20 @@ pub fn layout() -> PixelLayout {
     PixelLayout::unpack(LAYOUT.load(Ordering::Relaxed))
 }
 
-/// A colour in 8-bit-per-channel RGB, independent of the framebuffer format.
+/// The role of a colour that has none.
+const PLAIN: u8 = 0;
+
+/// A colour in 8-bit-per-channel RGB, independent of the framebuffer format;
+/// or a role of the look, which is one colour or another as the user has
+/// chosen.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Color {
-    pub r: u8,
-    pub g: u8,
-    pub b: u8,
+    /// The colour. For a role, the one it has in the light theme.
+    r: u8,
+    g: u8,
+    b: u8,
+    /// The place of the role in a palette, counted from 1, or [`PLAIN`].
+    role: u8,
 }
 
 impl Color {
@@ -173,7 +188,33 @@ impl Color {
             r: (value >> 16) as u8,
             g: (value >> 8) as u8,
             b: value as u8,
+            role: PLAIN,
         }
+    }
+
+    /// The colour of a role, `light` being what it is in the light theme.
+    pub(crate) const fn of(role: Role, light: u32) -> Self {
+        Self { role: role as u8 + 1, ..Self::hex(light) }
+    }
+
+    /// The place of the role in a palette, if the colour is one.
+    pub(crate) fn place(self) -> Option<usize> {
+        usize::from(self.role).checked_sub(1)
+    }
+
+    /// What the colour is at this moment: for a role, what the palette in use
+    /// says, and from then on no role any more.
+    pub fn now(self) -> Color {
+        match self.place() {
+            Some(place) => Color::hex(theme::in_use(place)),
+            None => self,
+        }
+    }
+
+    /// Red, green and blue, as they are at this moment.
+    pub fn rgb(self) -> (u8, u8, u8) {
+        let Color { r, g, b, .. } = self.now();
+        (r, g, b)
     }
 
     /// Linear blend from `self` (at `alpha == 0`) to `other` (at `alpha == 255`).
@@ -184,10 +225,12 @@ impl Color {
             let alpha = alpha as u32;
             ((from * (255 - alpha) + to * alpha + 127) / 255) as u8
         }
+        let (from, to) = (self.now(), other.now());
         Color {
-            r: mix(self.r, other.r, alpha),
-            g: mix(self.g, other.g, alpha),
-            b: mix(self.b, other.b, alpha),
+            r: mix(from.r, to.r, alpha),
+            g: mix(from.g, to.g, alpha),
+            b: mix(from.b, to.b, alpha),
+            role: PLAIN,
         }
     }
 

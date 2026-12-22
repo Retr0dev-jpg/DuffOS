@@ -212,7 +212,7 @@ impl Preview {
                 painter.round(area, theme::RADIUS_CONTROL, theme::HOVER);
             }
             if self.cursor == Some(index) {
-                painter.stroke(area, theme::RADIUS_CONTROL, theme::ACCENT);
+                painter.stroke(area, theme::RADIUS_CONTROL, theme::ACCENT_MARK);
             }
 
             let color = if card.minimized { theme::TEXT_MUTED } else { theme::TEXT };
@@ -222,7 +222,7 @@ impl Preview {
             let text_x = title.x + PAD + side + 6;
             painter.text_fitted(text_x, text_y(title), &card.title, close.x - 4 - text_x, color, Weight::Regular);
             if self.hovered == Some(Spot::Close(index)) {
-                painter.round(close, theme::RADIUS_CONTROL, theme::DANGER);
+                painter.round(close, theme::RADIUS_CONTROL, theme::DANGER_GROUND);
                 painter.icon_centred(Icon::Close, icons::SMALL, close, theme::ON_ACCENT);
             } else {
                 painter.icon_centred(Icon::Close, icons::SMALL, close, theme::TEXT_MUTED);

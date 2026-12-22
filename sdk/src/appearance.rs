@@ -7,6 +7,9 @@
 //! again, as if the window had another size. Whoever keeps something that was
 //! made with the old look compares [`changes`]. A program without a window
 //! asks when it wants to know ([`refresh`]).
+//!
+//! The colours of `gui::theme` follow the theme and the accent: what is drawn
+//! after [`refresh`] has the new ones.
 
 use core::fmt;
 use core::sync::atomic::{AtomicU32, Ordering};
@@ -76,6 +79,11 @@ pub fn refresh() {
     }
     for (word, bytes) in ANSWER.iter().zip(duffos_abi::bytes_of(&record).as_chunks::<4>().0) {
         word.store(u32::from_ne_bytes(*bytes), Ordering::Release);
+    }
+    #[cfg(feature = "gui")]
+    {
+        let look = look();
+        duffos_gfx::theme::use_palette(look.theme, look.accent);
     }
 }
 

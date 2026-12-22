@@ -1,0 +1,141 @@
+# The dark theme, and the accents. Both are changed while windows are open,
+# and everything that is on the screen follows at once: the windows, their
+# frames, the taskbar, the icons, the background, and what a program made
+# with the old colours and kept, like the letters of the Command Prompt.
+# Going back to the light theme gives the picture there was before. The
+# menus, a menu that opens beside another one, the small pictures of windows
+# and a notice are looked at in the dark. A program of 0.6.0, which knows of
+# one theme only, is as light as it was. After a restart the system comes up
+# dark.
+option features test-mirror,crash-test,start-windows
+option add-file tests/frozen/0.6.0/notepad.app /old/notepad.app
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+wait-log "Started desktop (1280x800, 2 windows)" 20
+reject-serial "Things are drawn in the"
+line "clear"
+wait-serial "shell? /> " 10
+sleep 400
+shot d8-theme-01-light
+
+line "reg set system/appearance/theme = dark"
+wait-log "[  OK  ] Changed registry (system/appearance/theme = dark; saved to /System/Registry/system.txt)" 10
+wait-log "window| 0 is told of change 1 in how things are to look: dark, Blue, 100 %, en" 10
+wait-log "window| 1 is told of change 1 in how things are to look: dark, Blue, 100 %, en" 10
+wait-log "window| 2 is told of change 1 in how things are to look: dark, Blue, 100 %, en" 10
+wait-serial "shell? /> " 10
+sleep 400
+shot d8-theme-02-dark
+
+line "reg set system/appearance/accent = Rose"
+wait-log "window| 2 is told of change 2 in how things are to look: dark, Rose, 100 %, en" 10
+sleep 400
+shot d8-theme-03-rose
+line "reg set system/appearance/accent = Teal"
+wait-log "window| 2 is told of change 3 in how things are to look: dark, Teal, 100 %, en" 10
+line "reg set system/appearance/theme = light"
+wait-log "window| 2 is told of change 4 in how things are to look: light, Teal, 100 %, en" 10
+sleep 400
+shot d8-theme-04-light-teal
+
+# Back to how it was. The picture is that of the beginning.
+line "reg rm system/appearance/theme"
+line "reg rm system/appearance/accent"
+wait-log "window| 2 is told of change 5 in how things are to look: light, Blue, 100 %, en" 10
+line "clear"
+wait-serial "shell? /> " 10
+sleep 400
+shot d8-theme-05-light-again
+
+line "reg set system/appearance/theme = dark"
+wait-log "window| 2 is told of change 6 in how things are to look: dark, Blue, 100 %, en" 10
+
+# The Menu, and the menu of the desktop with the one that opens beside it.
+key ctrl-esc
+wait-serial "desktop| menu at 8 498: Notepad | File Explorer | Command Prompt | Settings | Task Manager | Registry Editor | Restart | Shut down" 10
+key down
+key down
+sleep 400
+shot d8-theme-06-menu
+key esc
+wait-serial "desktop| menu closed" 10
+mouse-to 832 148
+mouse-right-click
+wait-serial "desktop| menu at 832 148: View | Sort by | Refresh | New | Paste | Paste shortcut | Open the folder Desktop | Settings" 10
+key down
+key down
+key down
+key down
+key right
+wait-serial "desktop| menu of New at" 10
+sleep 400
+shot d8-theme-07-menu-beside
+key esc
+key esc
+wait-serial "desktop| menu closed" 10
+
+# Two windows of one program: their small pictures above the taskbar, and
+# the cross on one of them.
+key ctrl-esc
+key down
+key down
+key ret
+wait-serial "Started file explorer (window 3)" 10
+wait-serial "desktop| taskbar: File Explorer x2 | Command Prompt" 10
+wait-log "desktop| focus 3" 10
+mouse-to 211 779
+mouse-click
+wait-serial "desktop| preview of File Explorer: Home - File Explorer | Home - File Explorer" 10
+mouse-to 420 593
+sleep 700
+shot d8-theme-08-preview
+mouse-click
+wait-serial "desktop| preview closed" 10
+wait-serial "Stopped file explorer (window 3)" 10
+
+# The Notepad of 0.6.0, started in the dark.
+mouse-to 900 500
+mouse-click
+wait-serial "desktop| focus 2" 10
+line "/old/notepad.app /Home/Documents/Welcome.txt"
+wait-serial "notepad| opened /Home/Documents/Welcome.txt" 20
+wait-log "desktop| focus 4" 10
+sleep 400
+shot d8-theme-09-old-program
+key alt-f4
+wait-serial "Stopped notepad (window 4)" 10
+wait-serial "desktop| focus 2" 10
+
+# A program that gives up: the notice.
+line "crash program panic"
+wait-serial "desktop| notice: Command Prompt closed itself, because it could not go on." 10
+wait-serial "desktop| window 2 closed" 10
+sleep 400
+shot d8-theme-10-notice
+
+# After a restart nothing was ever light.
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "Started command prompt (window 5)" 20
+wait-serial "shell? /> " 20
+line "reg set system/appearance/accent = Violet"
+wait-serial "of change 7 in how things are to look: dark, Violet, 100 %, en" 10
+line "reboot"
+wait-serial "is starting" 90
+wait-serial "shell? /> " 120
+wait-serial "[  OK  ] Started desktop (1280x800, 2 windows)" 20
+expect-serial "[ INFO ] Things are drawn in the dark theme, with Violet as the accent colour"
+sleep 1000
+shot d8-theme-11-restarted
+line "shutdown"
+wait-serial "[  OK  ] Stopped registry (nothing was changed since boot)" 60
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"
+host-file "/System/Registry/system.txt" "appearance/theme = dark"
+host-file "/System/Registry/system.txt" "appearance/accent = Violet"

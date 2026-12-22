@@ -501,7 +501,10 @@ pub const WINDOW_EVENT_ANY: u64 = 194;
 pub const WINDOW_POST: u64 = 195;
 /// `(*mut Appearance, its length)`: how the user wants things to look: how
 /// large, light or dark, with which colour, in which language. Writes as much
-/// of the record as there is room for and answers how long the whole is.
+/// of the record as there is room for and answers how long the whole is. A
+/// program with a window asks this before [`WINDOW_INFO`]: to one that does
+/// not, the system gives a light window in every theme, because it was built
+/// when there was no other.
 pub const APPEARANCE: u64 = 196;
 /// `(text, kind, text argument)`: tells the user something in a corner of the
 /// screen: a line that is its title, and below it more. The argument is what

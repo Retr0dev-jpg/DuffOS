@@ -277,6 +277,13 @@ pub fn start_desktop() -> Option<TaskId> {
                 } else {
                     log_info!("There is no volume to start the Desktop from; the desktop has no icons");
                 }
+                if (current.theme, current.accent) != Default::default() {
+                    log_info!(
+                        "Things are drawn in the {} theme, with {} as the accent colour",
+                        current.theme.name(),
+                        current.accent.name()
+                    );
+                }
                 if !current.desktop_icons {
                     log_info!("The icons of the desktop are switched off in Settings");
                 }

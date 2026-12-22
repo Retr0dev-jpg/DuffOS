@@ -180,7 +180,7 @@ impl Desktop {
             let mut glyph = text;
             if lit {
                 let fill = match (button, held) {
-                    (FrameButton::Close, _) => theme::DANGER,
+                    (FrameButton::Close, _) => theme::DANGER_GROUND,
                     (_, true) => theme::PRESSED,
                     (_, false) => theme::HOVER_CHROME,
                 };
@@ -274,7 +274,7 @@ impl Desktop {
                 painter.round(
                     Rect::new(area.x + (area.w - mark) / 2, area.bottom() - 3, mark, 3),
                     1,
-                    theme::ACCENT,
+                    theme::ACCENT_MARK,
                 );
             } else if showing {
                 painter.round(area, theme::RADIUS_CONTROL, theme::PRESSED);

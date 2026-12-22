@@ -545,7 +545,7 @@ pub fn open_window(
         (None, None) => size,
     };
     let window =
-        Window::new(&program.title, program.icon, size, min_size, theme::SURFACE.to_native()).ok_or(WindowError::NoMemory)?;
+        Window::new(&program.title, program.icon, size, min_size, theme::SURFACE).ok_or(WindowError::NoMemory)?;
     programs.push(Program {
         identity: Arc::new(program),
         runner: Runner::Starting,
@@ -582,7 +582,7 @@ pub fn open_backdrop(mut program: Identity) -> Result<Arc<Window>, WindowError> 
     // Without a screen there is no desktop to draw on.
     let fb = framebuffer::info().ok_or(WindowError::NoMemory)?;
     let size = desktop::work_area(fb.width, fb.height);
-    let background = theme::backdrop(settings::get().backdrop).to_native();
+    let background = theme::backdrop(settings::get().backdrop);
     let window = Window::new_backdrop(&program.title, program.icon, size, background).ok_or(WindowError::NoMemory)?;
     program.name = String::from(BACKDROP_NAME);
     programs.push(Program {

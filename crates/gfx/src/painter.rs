@@ -87,14 +87,14 @@ impl<'c, 'a> Painter<'c, 'a> {
 
     /// The soft shadow that something of the shape of `rect`, with corners
     /// rounded by `radius`, throws on what is below it. To be drawn before
-    /// the thing itself.
+    /// the thing itself. `strength` is that of the light theme.
     pub fn shadow(&mut self, rect: Rect, radius: i32, strength: u8) {
         let rect = self.local(rect);
         self.canvas.draw_shadow(
             rect.translate(0, theme::SHADOW_OFFSET),
             radius,
             theme::SHADOW_SPREAD,
-            strength,
+            theme::shadow(strength),
             // Its corners must have the shadow under them.
             rect.inset(radius.max(1)),
         );

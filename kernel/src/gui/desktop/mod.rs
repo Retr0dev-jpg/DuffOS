@@ -381,6 +381,7 @@ impl Desktop {
         let mut back = Vec::new();
         back.try_reserve_exact(fb.width.checked_mul(fb.height)?).ok()?;
         let settings = settings::get();
+        theme::use_palette(settings.theme, settings.accent);
         back.resize(fb.width * fb.height, theme::backdrop(settings.backdrop).to_native());
         Some(Self {
             fb,
@@ -582,6 +583,7 @@ impl Desktop {
         self.close_menu(None);
         self.dismiss_preview();
         let before = core::mem::replace(&mut self.settings, settings::get());
+        theme::use_palette(self.settings.theme, self.settings.accent);
         self.rebuild_entries();
         self.drop_hint();
         self.sign_rest = None;

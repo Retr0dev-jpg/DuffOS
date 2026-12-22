@@ -69,7 +69,7 @@ impl Surface {
 pub struct Window {
     id: u32,
     /// Colour of the client area where the program has not drawn yet.
-    background: u32,
+    background: Cell<u32>,
     surface: RefCell<Surface>,
     /// The pixels of the part that [`Window::draw_part`] last showed.
     part: RefCell<Vec<u32>>,
@@ -118,6 +118,9 @@ impl Window {
     /// The window the system made for this program when it started.
     /// `None` if the program has none: its note names no window.
     pub fn open() -> Option<Rc<Self>> {
+        // Before anything about the window is asked: a program that does not
+        // want to know how things are to look gets a light one.
+        appearance::refresh();
         let info = info().ok()?;
         color::set_layout(PixelLayout::unpack(info.layout));
         font::on_missing(read_font);
@@ -126,11 +129,10 @@ impl Window {
             set_text: clipboard::set_text,
             has_text: clipboard::has_text,
         });
-        appearance::refresh();
         let (width, height) = (info.width as usize, info.height as usize);
         Some(Rc::new(Self {
             id: info.id,
-            background: info.background,
+            background: Cell::new(info.background),
             // The copy is made when the program first draws into it: a
             // program that only ever draws parts never has one.
             surface: RefCell::new(Surface {
@@ -226,7 +228,7 @@ impl Window {
     pub fn draw(&self, paint: impl FnOnce(&mut Canvas<'_>) -> Rect) {
         let (width, height) = self.size();
         let mut surface = self.surface.borrow_mut();
-        surface.fit(width, height, self.background);
+        surface.fit(width, height, self.background.get());
         let changed = {
             let (width, height) = (surface.width, surface.height);
             let mut canvas = Canvas::from_slice(&mut surface.pixels, width, height, width);
@@ -258,7 +260,7 @@ impl Window {
         let (part_width, part_height) = (rect.w as usize, rect.h as usize);
         let mut pixels = self.part.borrow_mut();
         pixels.clear();
-        pixels.resize(part_width * part_height, self.background);
+        pixels.resize(part_width * part_height, self.background.get());
         {
             let mut canvas = Canvas::from_slice(&mut pixels, part_width, part_height, part_width);
             let mut painter = Painter::with_origin(&mut canvas, rect.x, rect.y);
@@ -313,6 +315,9 @@ impl Window {
                     // all there is to do.
                     Some(WindowEvent::Appearance) => {
                         appearance::refresh();
+                        if let Ok(info) = info() {
+                            self.background.set(info.background);
+                        }
                         crate::test_line!(
                             "window",
                             "{} is told of change {} in how things are to look: {}",

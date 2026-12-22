@@ -289,7 +289,7 @@ impl TextField {
     }
 
     pub fn paint(&self, painter: &mut Painter<'_, '_>) {
-        let line = if self.focused { theme::ACCENT } else { theme::BORDER };
+        let line = if self.focused { theme::ACCENT_MARK } else { theme::BORDER };
         painter.panel(self.rect, theme::RADIUS_CONTROL, theme::SURFACE, line);
         if let Some(icon) = self.icon {
             painter.icon(

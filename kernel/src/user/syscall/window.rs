@@ -55,6 +55,7 @@ fn window(process: &Process) -> Result<&Arc<Window>, Error> {
 
 fn window_info(process: &Process, address: u64) -> Result<u64, Error> {
     let window = window(process)?;
+    window.draws();
     let (width, height) = window.size();
     let info = WindowInfo {
         id: window.id(),
