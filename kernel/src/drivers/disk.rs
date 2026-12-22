@@ -10,7 +10,7 @@
 //! to the same disk, and never for another disk, which may be a slow stick or
 //! one that does not answer any more. The list itself has a lock as well,
 //! which is only held to look a disk up or to add one. What is known about a
-//! disk can be asked without either.
+//! disk is kept beside it, so that asking for it does not wait for the disk.
 //!
 //! A disk can go while the system runs. Whoever notices says so with
 //! [`mark_gone`], and every request to it fails from then on. It stays in the
