@@ -499,9 +499,9 @@ pub const WINDOW_EVENT_ANY: u64 = 194;
 /// of the window named: that is how a thread tells the one that looks after
 /// the window that it is done.
 pub const WINDOW_POST: u64 = 195;
-/// `(bytes buffer)`: how the user wants things to look: how large, light or
-/// dark, with which colour, in which language. Writes as much of the record
-/// as the buffer holds and answers how long the whole is.
+/// `(*mut Appearance, its length)`: how the user wants things to look: how
+/// large, light or dark, with which colour, in which language. Writes as much
+/// of the record as there is room for and answers how long the whole is.
 pub const APPEARANCE: u64 = 196;
 /// `(text, kind, text argument)`: tells the user something in a corner of the
 /// screen: a line that is its title, and below it more. The argument is what

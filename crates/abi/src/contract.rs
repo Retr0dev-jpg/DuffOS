@@ -35,9 +35,9 @@
 use core::mem::{offset_of, size_of};
 
 use crate::{
-    DateTime, DirEntry, Endpoint, Error, ExitInfo, MemoryInfo, NeighbourRecord, NetInfo, PingReply, SocketRecord,
-    StartInfo, SystemInfo, TaskList, TaskRecord, VolumeInfo, WindowInfo, call, clipboard, drag, ended, event, layout, log,
-    net, note, power, random, task, test, window,
+    Appearance, DateTime, DirEntry, Endpoint, Error, ExitInfo, MemoryInfo, NeighbourRecord, NetInfo, PingReply,
+    SocketRecord, StartInfo, SystemInfo, TaskList, TaskRecord, VolumeInfo, WindowInfo, call, clipboard, drag, ended, event,
+    layout, log, net, note, power, random, task, test, window,
 };
 
 /// A system call.
@@ -339,4 +339,6 @@ pub const RECORDS: &[Record] = records! {
         program: u32, local_port: u16, remote_port: u16, local: [u8; 4], remote: [u8; 4], kind: u8, state: u8,
         name_len: u8, reserved: u8, name: [u8; 28],
     },
+    // The desktop.
+    2 => Appearance { changes: u32, scale: u32, dark: u32, accent: u32, language: [u8; 16] },
 };

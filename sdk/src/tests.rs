@@ -7,8 +7,9 @@ use alloc::vec::Vec;
 use std::format;
 use std::string::String;
 
-use duffos_abi::{ABI_VERSION, DateTime, DirEntry, ENTRY_FOLDER};
+use duffos_abi::{ABI_VERSION, Appearance, DateTime, DirEntry, ENTRY_FOLDER};
 
+use crate::appearance::{Accent, Language, Look, Scale, Theme};
 use crate::drag::{self, Carried, Effect, Start};
 use crate::env::{Arguments, join_arguments};
 use crate::fs::parse_entries;
@@ -286,4 +287,33 @@ fn a_thing_goes_with_the_pointer_after_six_pixels() {
     start.moved(12, 12);
     start.release();
     assert!(!start.moved(200, 200));
+}
+
+#[test]
+fn a_program_reads_how_things_are_to_look() {
+    let mut language = [0; 16];
+    language[..2].copy_from_slice(b"it");
+    let record = Appearance { changes: 3, scale: 6, dark: 1, accent: 1, language };
+    let look = Look::of(&record);
+    assert_eq!(
+        look,
+        Look {
+            theme: Theme::Dark,
+            accent: Accent::Teal,
+            scale: Scale::from_percent(150).unwrap(),
+            language: Language::parse("it").unwrap(),
+        }
+    );
+    assert_eq!(format!("{look}"), "dark, Teal, 150 %, it");
+}
+
+#[test]
+fn what_was_not_told_or_is_not_known_is_as_if_nothing_was_chosen() {
+    // The bytes behind the end of what an older system wrote stay zero, and
+    // so does everything if it does not know the call.
+    assert_eq!(Look::of(&Appearance::default()), Look::default());
+    assert_eq!(format!("{}", Look::default()), "light, Blue, 100 %, en");
+    // What a later system may have more of.
+    let later = Appearance { changes: 1, scale: 7, dark: 0, accent: 40, language: [b'x'; 16] };
+    assert_eq!(Look::of(&later), Look::default());
 }

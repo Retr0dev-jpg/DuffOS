@@ -10,3 +10,5 @@ description = "Drawing for DuffOS: colours, the canvas, the font, the painter, t
 noto-sans-mono-bitmap = { version = "0.4", default-features = false, features = ["regular", "bold", "size_16", "unicode-basic-latin"] }
 # The names of the colours of the desktop.
 duffos-kcore = { path = "../kcore" }
+# The numbers of what happens to a window, which are given out there.
+duffos-abi = { path = "../abi" }

@@ -1,0 +1,127 @@
+# How things are to look is chosen once for all programs: the theme, the
+# accent, the size of everything and the language are values of the registry.
+# A program without a window asks for them; one with a window is told when
+# one of them changes, also the one that draws the background. A program of
+# 0.6.0, which knows nothing of all this, goes on as it was. What was chosen
+# is there after a restart.
+option features test-mirror,start-windows
+option add-file tests/frozen/0.6.0/notepad.app /old/notepad.app
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+wait-log "Started desktop (1280x800, 2 windows)" 20
+line "/samples/hello.app --look"
+wait-serial "shell| The user wants things light, with Blue as the colour that stands out, at 100 percent, in the language en." 30
+wait-serial "shell? /> " 20
+
+# The old program is one of the Menu, and gets a window behind the one of
+# the prompt.
+line "reg set system/programs/old = /old/notepad.app"
+wait-log "[  OK  ] Changed the programs of the Menu (" 10
+wait-serial "shell? /> " 20
+key ctrl-esc
+wait-serial ": Notepad | File Explorer | Command Prompt | Notepad | Settings | " 10
+key down
+key down
+key down
+key down
+key ret
+wait-log "Started notepad (window 3)" 10
+wait-log "desktop| focus 3" 10
+key alt-tab
+wait-serial "desktop| focus 2" 10
+reject-serial "in how things are to look"
+
+# Another theme: every program of today is told.
+line "reg set system/appearance/theme = dark"
+wait-log "[  OK  ] Changed registry (system/appearance/theme = dark; saved to /System/Registry/system.txt)" 10
+wait-log "window| 0 is told of change 1 in how things are to look: dark, Blue, 100 %, en" 10
+wait-log "window| 1 is told of change 1 in how things are to look: dark, Blue, 100 %, en" 10
+wait-log "window| 2 is told of change 1 in how things are to look: dark, Blue, 100 %, en" 10
+
+# The other three, each by itself.
+line "reg set system/appearance/accent = teal"
+wait-log "window| 1 is told of change 2 in how things are to look: dark, Teal, 100 %, en" 10
+line "reg set system/display/scale = 150"
+wait-log "window| 1 is told of change 3 in how things are to look: dark, Teal, 150 %, en" 10
+line "reg set system/language = IT"
+wait-log "window| 0 is told of change 4 in how things are to look: dark, Teal, 150 %, it" 10
+wait-log "window| 1 is told of change 4 in how things are to look: dark, Teal, 150 %, it" 10
+wait-log "window| 2 is told of change 4 in how things are to look: dark, Teal, 150 %, it" 10
+line "/samples/hello.app --look"
+wait-serial "shell| The user wants things dark, with Teal as the colour that stands out, at 150 percent, in the language it." 30
+wait-serial "shell? /> " 20
+
+# "automatic" is 100 percent on this screen, so 100 chosen after it changes
+# nothing: the next change is number 6.
+line "reg set system/display/scale = automatic"
+wait-log "window| 1 is told of change 5 in how things are to look: dark, Teal, 100 %, it" 10
+line "reg set system/display/scale = 100"
+wait-log "[  OK  ] Changed registry (system/display/scale = 100; saved to /System/Registry/system.txt)" 10
+
+# What is none of the values there are is named, and what holds when nothing
+# is set takes its place.
+line "reg set system/appearance/accent = Red"
+wait-log "[ WARN ] Settings — system/appearance/accent = Red is not an accent colour; what holds when nothing is set is in use instead" 10
+wait-log "window| 1 is told of change 6 in how things are to look: dark, Blue, 100 %, it" 10
+line "reg set system/appearance/accent = Rose"
+wait-log "window| 1 is told of change 7 in how things are to look: dark, Rose, 100 %, it" 10
+
+# A program that starts now has asked, and is not told what it knows.
+line "notepad"
+wait-serial "Started notepad (window 4)" 10
+wait-log "desktop| focus 4" 10
+key alt-tab
+wait-serial "desktop| focus 2" 10
+reject-serial "window| 4 is told"
+
+# The colour of the desktop concerns one program: the one that draws the
+# background hears of it, and the others do not.
+line "reg set system/desktop/colour = Sand"
+wait-serial "window| 0 is told of change 7 in how things are to look: dark, Rose, 100 %, it" 10
+wait-log "icons| the registry says: icons shown, colour ebe3d2" 10
+sleep 400
+shot d8-appearance
+line "reg set system/language = en"
+wait-log "window| 4 is told of change 8 in how things are to look: dark, Rose, 100 %, en" 10
+wait-log "window| 1 is told of change 8 in how things are to look: dark, Rose, 100 %, en" 10
+reject-serial "window| 4 is told of change 7"
+
+# The old program was sent all of this as well. It passes over what it does
+# not know, and works.
+key alt-tab
+wait-serial "desktop| focus 4" 10
+key alt-f4
+wait-serial "desktop| window 4 closed" 10
+wait-log "Stopped notepad (window 4)" 10
+key alt-tab
+wait-serial "desktop| focus 3" 10
+type "Still here."
+key ctrl-s
+wait-serial "picker| Save as in " 10
+type "/Home/old"
+key ret
+wait-serial "notepad| saved /Home/old.txt" 10
+reject-serial "window| 3 is told"
+
+# After a restart it is as it was chosen, from the start of every program on.
+key alt-tab
+wait-serial "desktop| focus 2" 10
+line "reboot"
+wait-serial "is starting" 90
+wait-serial "[  OK  ] Started registry (/System/Registry: 1 branch, 6 values)" 60
+wait-serial "shell? /> " 120
+wait-serial "[  OK  ] Started desktop (1280x800, 2 windows)" 20
+line "/samples/hello.app --look"
+wait-serial "shell| The user wants things dark, with Rose as the colour that stands out, at 100 percent, in the language en." 30
+wait-serial "shell? /> " 20
+line "reg rm system/appearance/theme"
+wait-serial "window| 1 is told of change 2 in how things are to look: light, Rose, 100 %, en" 10
+line "shutdown"
+wait-serial "[  OK  ] Stopped registry (1 change since boot)" 60
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-file "/System/Registry/system.txt" "appearance/accent = Rose"
+host-file "/System/Registry/system.txt" "display/scale = 100"
+host-file "/System/Registry/system.txt" "language = en"
+host-file "/Home/old.txt" "Still here."

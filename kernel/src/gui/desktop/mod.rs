@@ -102,7 +102,7 @@ use super::icons::Icon;
 use super::menu::{Menu, MenuItem};
 use super::preview::Preview;
 use super::theme;
-use super::window::Window;
+use super::window::{Window, WindowEvent};
 use crate::apps::Identity;
 use crate::drivers::framebuffer::FramebufferInfo;
 use crate::drivers::ps2;
@@ -571,13 +571,25 @@ impl Desktop {
     fn apply_settings(&mut self) {
         self.close_menu(None);
         self.dismiss_preview();
-        self.settings = settings::get();
+        let before = core::mem::replace(&mut self.settings, settings::get());
         self.rebuild_entries();
         self.drop_hint();
         self.sign_rest = None;
         self.hover = Hit::Background;
         self.add_damage(self.screen());
         self.refresh_hover();
+        // Programs draw themselves: each is told if things are to look
+        // otherwise. The one that draws the background shows two settings
+        // more, and does not have to find out by itself.
+        for managed in &self.windows {
+            managed.window.follow_look();
+        }
+        let of_background = |settings: &Settings| (settings.backdrop, settings.desktop_icons);
+        if of_background(&before) != of_background(&self.settings)
+            && let Some(background) = self.windows.iter().find(|managed| managed.backdrop)
+        {
+            background.window.send(WindowEvent::Appearance);
+        }
     }
 
     /// Runs the desktop until [`request_stop`] is called.

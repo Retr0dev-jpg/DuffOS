@@ -6,6 +6,7 @@
 //! is written as six numbers to cross the border between them
 //! ([`WindowEvent::to_record`], [`WindowEvent::from_record`]).
 
+use duffos_abi::event;
 use duffos_kcore::keyboard::{Key, KeyEvent, Modifiers};
 
 /// A button of the mouse.
@@ -93,6 +94,12 @@ pub enum WindowEvent {
     /// the front, and what was to be opened is asked for
     /// (`Window::asked` of the SDK).
     Again,
+    /// The user has changed how things are to look. The SDK takes this one
+    /// itself: it asks what is chosen now, and hands the program
+    /// [`WindowEvent::Resized`], to which every program answers by drawing
+    /// everything again (and by giving up a drag or a name that is being
+    /// typed, where it does that when its window has another size).
+    Appearance,
 }
 
 /// The shape of the pointer over a client area.
@@ -147,7 +154,8 @@ const KIND_DRAG_LEAVE: u32 = 13;
 const KIND_DROP: u32 = 14;
 const KIND_DRAG_END: u32 = 15;
 const KIND_AGAIN: u32 = 16;
-// The numbers after these are given out in the crate `duffos-abi` (`event`).
+// The numbers after these are given out in the crate `duffos-abi`.
+const KIND_APPEARANCE: u32 = event::APPEARANCE;
 
 // A key is written as its group in the highest byte and a number in the
 // rest: a character, a function key, or one of the named keys.
@@ -334,6 +342,7 @@ impl WindowEvent {
             ],
             WindowEvent::DragEnd { taken } => [KIND_DRAG_END, taken as u32, 0, 0, 0, 0],
             WindowEvent::Again => [KIND_AGAIN, 0, 0, 0, 0, 0],
+            WindowEvent::Appearance => [KIND_APPEARANCE, 0, 0, 0, 0, 0],
         }
     }
 
@@ -395,6 +404,7 @@ impl WindowEvent {
             },
             KIND_DRAG_END => WindowEvent::DragEnd { taken: first != 0 },
             KIND_AGAIN => WindowEvent::Again,
+            KIND_APPEARANCE => WindowEvent::Appearance,
             _ => return None,
         })
     }
@@ -522,6 +532,7 @@ mod tests {
             WindowEvent::DragEnd { taken: true },
             WindowEvent::DragEnd { taken: false },
             WindowEvent::Again,
+            WindowEvent::Appearance,
         ];
         for named in NAMED_KEYS {
             events.push(key(named, None, true, none));
@@ -535,7 +546,7 @@ mod tests {
     #[test]
     fn numbers_that_stand_for_nothing_are_no_event() {
         assert_eq!(WindowEvent::from_record(&[0, 0, 0, 0, 0, 0]), None);
-        assert_eq!(WindowEvent::from_record(&[17, 0, 0, 0, 0, 0]), None);
+        assert_eq!(WindowEvent::from_record(&[18, 0, 0, 0, 0, 0]), None);
         assert_eq!(WindowEvent::from_record(&[u32::MAX; 6]), None);
         // A key of no group, a named key behind the last one, a character
         // that is none, a function key that does not fit.
@@ -587,7 +598,7 @@ mod tests {
     }
 
     #[test]
-    fn the_events_of_a_drag_are_the_kinds_after_the_older_ones() {
+    fn later_events_are_the_kinds_after_the_older_ones() {
         // A program built before there was dragging passes over kinds it
         // does not know: these must stay the numbers behind the last one
         // it knows.
@@ -615,6 +626,7 @@ mod tests {
             WindowEvent::DragEnd { taken: false }.to_record(),
             [15, 0, 0, 0, 0, 0]
         );
+        assert_eq!(WindowEvent::Appearance.to_record(), [17, 0, 0, 0, 0, 0]);
     }
 
     #[test]

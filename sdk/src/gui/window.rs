@@ -29,7 +29,7 @@ use duffos_gfx::window::RECORD_BYTES;
 pub use duffos_gfx::window::{Cursor, MouseButton, WindowEvent};
 
 use crate::drag::Effect;
-use crate::sys;
+use crate::{appearance, sys};
 
 /// A picture of a part of the client area that is larger than this many
 /// pixels is given back when it has been shown; a smaller one is kept for
@@ -104,6 +104,7 @@ impl Window {
     pub fn open() -> Option<Rc<Self>> {
         let info = info().ok()?;
         color::set_layout(PixelLayout::unpack(info.layout));
+        appearance::refresh();
         let (width, height) = (info.width as usize, info.height as usize);
         Some(Rc::new(Self {
             id: info.id,
@@ -285,6 +286,20 @@ impl Window {
             // is that of `record`.
             match unsafe { sys::ask(call::WINDOW_EVENT, [at, milliseconds, 0, 0, 0, 0]) } {
                 Ok(_) => match WindowEvent::from_bytes(&record) {
+                    // Things are to look otherwise. A program that hears
+                    // of another size draws everything again, and that is
+                    // all there is to do.
+                    Some(WindowEvent::Appearance) => {
+                        appearance::refresh();
+                        crate::test_line!(
+                            "window",
+                            "{} is told of change {} in how things are to look: {}",
+                            self.id,
+                            appearance::changes(),
+                            appearance::look()
+                        );
+                        return Some(WindowEvent::Resized);
+                    }
                     Some(event) => return Some(event),
                     // An event of a kind this program does not know: the
                     // next one, then.

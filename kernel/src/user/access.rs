@@ -10,7 +10,7 @@
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use duffos_abi::Error;
+use duffos_abi::{Error, Plain};
 use duffos_fs::path;
 
 use super::Process;
@@ -73,6 +73,16 @@ pub(super) fn text_out(process: &Process, text: &str, buffer: u64, buffer_len: u
         copy_out(process, buffer, text.as_bytes())?;
     }
     Ok(text.len() as u64)
+}
+
+/// Hands a record to the program that may grow in a later version of the
+/// contract: as much of it as the program has room for, which is all it knew
+/// of when it was built. Answers how long the whole record is.
+pub(super) fn record_out<T: Plain>(process: &Process, record: &T, buffer: u64, buffer_len: u64) -> Result<u64, Error> {
+    let bytes = duffos_abi::bytes_of(record);
+    let room = length(buffer_len)?.min(bytes.len());
+    copy_out(process, buffer, &bytes[..room])?;
+    Ok(bytes.len() as u64)
 }
 
 /// Copies a path out of the program's memory and brings it into the form

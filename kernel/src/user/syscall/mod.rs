@@ -31,6 +31,7 @@
 //! looks for each call, written as `call::NAME =>`, in the file of its group.
 
 mod basic;
+mod desktop;
 mod files;
 mod general;
 mod network;
@@ -123,7 +124,7 @@ fn dispatch(process: &Arc<Process>, frame: &InterruptFrame) -> Outcome {
         // 176: handles, pipes.
         11 => not_built(),
         // 192: more windows, notifications, the look of things, screens.
-        12 => not_built(),
+        12 => desktop::call(process, number, a),
         // 208: disks, starting the system, the variables of the firmware.
         13 => not_built(),
         // 224: users, their rights, the lock of the disk.

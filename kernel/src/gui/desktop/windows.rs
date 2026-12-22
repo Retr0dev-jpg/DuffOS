@@ -354,6 +354,8 @@ impl Desktop {
             let client_height = (h - 2 * BORDER - TITLE_HEIGHT).max(1) as usize;
             window.resize(client_width, client_height);
         }
+        // Things may be to look otherwise since the window was made.
+        window.follow_look();
         // The number first, then the title: the program runs meanwhile, and
         // a title it sets between the two is then seen as a change at the
         // next frame. The other way round it would be missed for good.
@@ -387,6 +389,7 @@ impl Desktop {
             return;
         }
         let frame = self.work();
+        window.follow_look();
         let title_version = window.title_version();
         let title = window.title();
         mirror!("window {} opened: {} as the background, {}x{}", window.id(), title, frame.w, frame.h);

@@ -22,6 +22,7 @@ use super::canvas::{Canvas, Rect};
 use super::desktop;
 use super::icons::Icon;
 use super::menu::MenuItem;
+use crate::settings;
 use crate::sync::{Mutex, SpinLock};
 use crate::task::{self, TaskId};
 use crate::time;
@@ -165,6 +166,7 @@ fn never_lost(event: &WindowEvent) -> bool {
             | WindowEvent::Drop { .. }
             | WindowEvent::DragEnd { .. }
             | WindowEvent::Again
+            | WindowEvent::Appearance
     )
 }
 
@@ -224,6 +226,9 @@ pub struct Window {
     /// What the program was to open when it was started again while this
     /// window was there, until the program has asked for it.
     asked: Mutex<Option<String>>,
+    /// The change of how things are to look ([`settings::appearance`]) that
+    /// the program knows: it asks when it starts, and is told of later ones.
+    look: AtomicU32,
     /// Test builds: how quickly the program shows what it draws.
     #[cfg(feature = "test-mirror")]
     timing: super::timing::WindowTiming,
@@ -293,6 +298,7 @@ impl Window {
             cursor: AtomicU8::new(0),
             drop_answer: AtomicU8::new(0),
             asked: Mutex::new("window-asked", None),
+            look: AtomicU32::new(settings::appearance().changes),
             #[cfg(feature = "test-mirror")]
             timing: super::timing::WindowTiming::new(),
         }))
@@ -320,6 +326,15 @@ impl Window {
     /// The program has what was kept for it.
     pub fn asked_taken(&self) {
         *self.asked.lock() = None;
+    }
+
+    /// Tells the program that things are to look otherwise, unless it was
+    /// told already, or was started after the last change.
+    pub(super) fn follow_look(&self) {
+        let changes = settings::appearance().changes;
+        if self.look.swap(changes, Ordering::AcqRel) != changes {
+            self.send(WindowEvent::Appearance);
+        }
     }
 
     /// The picture that stands for the window in its title bar and on the
@@ -517,7 +532,7 @@ impl Window {
         let owner = {
             let mut inbox = self.inbox.lock();
             // Only the newest position of the pointer matters, and one note
-            // about a new size is as good as several.
+            // about a new size, or another look, is as good as several.
             match event {
                 WindowEvent::MouseMove { .. } => {
                     if let Some(last @ WindowEvent::MouseMove { .. }) = inbox.events.back_mut() {
@@ -533,16 +548,16 @@ impl Window {
                         return;
                     }
                 }
-                WindowEvent::Resized if inbox.events.contains(&WindowEvent::Resized) => return,
+                WindowEvent::Resized | WindowEvent::Appearance if inbox.events.contains(&event) => return,
                 _ => {}
             }
             if inbox.events.len() >= MAX_EVENTS {
                 // The program is not keeping up, and what it was sent is
                 // lost. A few things it must not miss, though: the requests
-                // to end, a new size, how a drag went on that it was told
-                // the beginning of, and Ctrl+C, which is the way to stop
-                // whatever keeps it busy. Those take the place of the newest
-                // event that can be done without.
+                // to end, a new size, another look, how a drag went on that
+                // it was told the beginning of, and Ctrl+C, which is the way
+                // to stop whatever keeps it busy. Those take the place of
+                // the newest event that can be done without.
                 let urgent = match &event {
                     WindowEvent::Key(key) => key.is_ctrl('c'),
                     other => never_lost(other),
@@ -637,11 +652,13 @@ impl Window {
             .iter()
             .rposition(|event| matches!(event, WindowEvent::Key(key) if key.is_ctrl('c')));
         if let Some(index) = ctrl_c {
-            // A new size is not something typed: the note about it stays.
-            let resized = inbox.events.iter().take(index + 1).any(|event| *event == WindowEvent::Resized);
+            // A new size is not something typed, and neither is another
+            // look: the notes about them stay.
+            let notes = [WindowEvent::Resized, WindowEvent::Appearance]
+                .map(|note| inbox.events.iter().take(index + 1).any(|event| *event == note).then_some(note));
             inbox.events.drain(..=index);
-            if resized {
-                inbox.events.push_front(WindowEvent::Resized);
+            for note in notes.into_iter().flatten() {
+                inbox.events.push_front(note);
             }
         }
         ctrl_c.is_some()

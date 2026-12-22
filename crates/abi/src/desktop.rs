@@ -1,5 +1,5 @@
-//! The window of a program, the clipboard, and what is carried from one window
-//! to another.
+//! The window of a program, how things are to look, the clipboard, and what is
+//! carried from one window to another.
 
 use crate::Plain;
 
@@ -23,6 +23,30 @@ pub struct WindowInfo {
 // SAFETY: integers and arrays of them, one behind the other; the test
 // `plain_structures_have_no_gaps` adds them up.
 unsafe impl Plain for WindowInfo {}
+
+/// How the user wants things to look, as [`crate::call::APPEARANCE`] writes
+/// it. More may follow behind these fields one day: a program is given as much
+/// of it as it has room for.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(C)]
+pub struct Appearance {
+    /// Another number after every change of anything below.
+    pub changes: u32,
+    /// How large everything is to be drawn, in quarters: 4 is a pixel of the
+    /// screen for one of the program, 5, 6 and 8 are more.
+    pub scale: u32,
+    /// 1 for light text on dark surfaces, 0 for dark text on light ones.
+    pub dark: u32,
+    /// The colour that stands out: 0 blue, 1 teal, 2 green, 3 violet, 4 rose,
+    /// 5 amber, 6 graphite.
+    pub accent: u32,
+    /// The tag of the language, such as `en`, in small letters, and zeros
+    /// behind it: one at least.
+    pub language: [u8; 16],
+}
+
+// SAFETY: as above.
+unsafe impl Plain for Appearance {}
 
 /// What [`crate::call::WINDOW_SET`] can tell the system.
 pub mod window {
@@ -74,7 +98,7 @@ pub mod window {
 /// passes over an event with a number it does not know.
 pub mod event {
     /// The user has changed how things are to look, which
-    /// [`crate::call::APPEARANCE`] tells.
+    /// [`crate::call::APPEARANCE`] tells: the program draws everything again.
     pub const APPEARANCE: u32 = 17;
     /// A thread of the program has something to say to the one that looks
     /// after the window: the value it passed to
