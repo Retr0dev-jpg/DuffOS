@@ -1,0 +1,26 @@
+# Phase 7, step 3.1: the same as b-irq-msi with the table of messages that newer
+# devices have (MSI-X). A build for this test makes the driver of the 82574L use
+# that of its adapter.
+option features test-mirror,start-windows,force-msi-x
+option network lab
+option adapter e1000e
+wait-serial "[  OK  ] Routed the interrupt of the network adapter at 00:02.0 (MSI-X, vector 0x" 120
+wait-serial "[  OK  ] Started network adapter (64 receive and 64 transmit descriptors, interrupts by MSI-X)" 10
+wait-serial "[  OK  ] Got an address from DHCP (10.77.0.50/24 from 10.77.0.1, lease 2 h; gateway 10.77.0.1; DNS 10.77.0.1)" 20
+wait-serial "shell? /> " 120
+wait-log "Started desktop (" 20
+
+line "ping -n 4 10.77.0.1"
+wait-serial "shell| Sent 4, answered 4, lost 0 (0%)." 30
+wait-serial "shell? /> " 10
+
+line "shutdown"
+wait-serial "[  OK  ] Stopped network adapter at 00:02.0" 60
+wait-serial "[  OK  ] Released the interrupts of 1 device (00:02.0 {n})" 60
+wait-serial "[  OK  ] Masked all interrupt lines (" 10
+wait-exit 60
+reject-serial "(00:02.0 0)"
+reject-serial "(00:02.0 1)"
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"

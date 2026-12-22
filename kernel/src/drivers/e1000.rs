@@ -2,12 +2,13 @@
 //! (QEMU's `e1000`), the 82545EM (VMware's `e1000`) and the 82574L
 //! (`e1000e` in both).
 //!
-//! The adapter is not asked to interrupt. The kernel cannot tell which
-//! input of the I/O APIC a PCI device's interrupt pin ends at: that is in
-//! the ACPI method `_PRT`, which takes an interpreter of AML to run, and
-//! the kernel has none; it has no MSI either. So every interrupt of the
-//! adapter is masked, and the network's task looks at the receive ring
-//! when the timer says a frame has come (see [`crate::net`]).
+//! The adapters on PCI Express interrupt by message (MSI): when a frame has
+//! come in, and when the cable has changed. That wakes the network's task,
+//! and the task looks at the receive ring. The older ones only have an
+//! interrupt line, and the kernel cannot tell yet which input of the I/O APIC
+//! it ends at ([`crate::irq`]). All interrupts of such an adapter stay masked,
+//! and the task looks at the ring when the timer says a frame has come (see
+//! [`crate::net`]).
 //!
 //! Frames are handed over in two rings of 64 descriptors, each with a
 //! buffer of 2048 bytes of its own, so that a frame is always whole in one
@@ -16,14 +17,18 @@
 
 use core::fmt;
 
-use duffos_kcore::e1000::{self as chip, Model, ctrl, rctl, reg, tctl};
+use duffos_kcore::e1000::{self as chip, Model, cause, ctrl, rctl, reg, tctl};
 use duffos_kcore::pci::{self as layout, Bar};
 use duffos_net::{Counters, Link, Mac};
 
-use super::pci::{Device, Location};
+use super::pci::{self, Device, Location};
+use crate::irq::{self, Kinds, Mode};
+use crate::klog::log_warn;
 use crate::mm::dma::DmaBuffer;
 use crate::mm::mmio::MmioRegion;
+use crate::net;
 use crate::net::adapter::{Adapter, Peek};
+use crate::sync::{Signal, SpinLock};
 use crate::time::{self, Deadline};
 
 /// Descriptors in each ring.
@@ -34,6 +39,8 @@ const BUFFER_BYTES: usize = 2048;
 const RESET_TIMEOUT_MS: u64 = 100;
 /// How long a word of the EEPROM may take to be read.
 const EEPROM_TIMEOUT_MS: u64 = 20;
+/// How long the first interrupt may take, which the adapter is asked for.
+const INTERRUPT_TIMEOUT_MS: u64 = 100;
 
 /// Why an adapter could not be started.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -63,6 +70,34 @@ impl fmt::Display for E1000Error {
             E1000Error::NoMemory => "there is no memory for its rings below 4 GiB",
         })
     }
+}
+
+/// The registers of the adapter that interrupts, for the handler. There is one
+/// at most: DuffOS uses one adapter.
+static INTERRUPTING: SpinLock<Option<MmioRegion>> = SpinLock::new("network-interrupt", None);
+/// It has interrupted.
+static INTERRUPTED: Signal = Signal::new();
+
+/// Takes the causes from the adapter and has the network's task look.
+fn on_interrupt(_context: usize) -> bool {
+    let causes = match INTERRUPTING.lock().as_ref() {
+        // Until the causes are taken back there is no further message. Reading
+        // them does that, but not in every state of every model; writing them
+        // does. A frame that comes in between has not been missed: the task
+        // looks after this.
+        Some(regs) => {
+            let causes = regs.read32(reg::ICR);
+            regs.write32(reg::ICR, causes);
+            causes
+        }
+        None => 0,
+    };
+    if causes == 0 {
+        return false;
+    }
+    INTERRUPTED.raise();
+    net::kick();
+    true
 }
 
 /// One adapter that runs.
@@ -304,10 +339,57 @@ impl Adapter for E1000 {
         }
     }
 
+    fn interrupts(&mut self) -> Mode {
+        let Some(device) = pci::device_at(self.location) else {
+            return Mode::Polled;
+        };
+        // An adapter from before PCI Express may say that it can interrupt by
+        // message as well. The drivers of other systems leave that alone.
+        let by_message = device.is_express();
+        let kinds = Kinds {
+            // The 82574L has a table of messages, too, and nothing to gain
+            // from it: one message is enough here, and with the table it
+            // counts its causes in another way.
+            msi_x: by_message && cfg!(feature = "force-msi-x"),
+            msi: by_message,
+        };
+        *INTERRUPTING.lock() = Some(self.regs.clone());
+        let irq = irq::attach("network adapter", device, kinds, on_interrupt, 0);
+        let mode = irq.mode();
+        if mode == Mode::Polled {
+            *INTERRUPTING.lock() = None;
+            return mode;
+        }
+        let mut wanted = cause::WANTED;
+        if mode == Mode::MsiX {
+            self.regs.write32(reg::IVAR, chip::IVAR_ALL_FIRST);
+            wanted |= cause::BY_TABLE;
+        }
+        self.regs.write32(reg::ITR, chip::INTERRUPT_GAP);
+        self.regs.write32(reg::IMS, wanted);
+        // That it can send messages does not mean that they arrive: that is up
+        // to the chipset and what the firmware has made of it. So it is asked
+        // for one. The task looks at the cable then, which does no harm.
+        self.regs.write32(reg::ICS, cause::LINK);
+        if INTERRUPTED.wait(INTERRUPT_TIMEOUT_MS) {
+            return mode;
+        }
+        self.regs.write32(reg::IMC, u32::MAX);
+        *INTERRUPTING.lock() = None;
+        irq::detach(irq);
+        log_warn!(
+            "Network adapter at {} — an interrupt by {mode} that it was asked for did not arrive; it is looked at {} times a second instead",
+            self.location,
+            time::TICK_HZ
+        );
+        Mode::Polled
+    }
+
     fn stop(&mut self) -> bool {
         if self.stopped {
             return true;
         }
+        *INTERRUPTING.lock() = None;
         self.regs.write32(reg::IMC, u32::MAX);
         self.regs.write32(reg::RCTL, 0);
         self.regs.write32(reg::TCTL, 0);

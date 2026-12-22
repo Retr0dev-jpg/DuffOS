@@ -69,8 +69,11 @@ pub fn self_test() -> Result<(), SelfTestError> {
         let slot = table.iter().position(Slot::is_free).ok_or(SelfTestError::NoVector)?;
         let mut add = |context| {
             let user = Box::new(User {
+                what: "self-test",
                 handler: on_interrupt,
                 context,
+                before: None,
+                count: 0,
             });
             table[slot].add(user).map(|user| Place { slot, user }).ok_or(SelfTestError::NoVector)
         };

@@ -1,0 +1,35 @@
+# Phase 7, step 3.1: a device on the PCI bus interrupts by message (MSI). It is
+# the network adapter Intel 82574L (QEMU's "e1000e"): it is asked for one
+# interrupt at the start, and only if that arrives nobody looks at it any more
+# without being told. The keyboard and the mouse interrupt by the lines of the
+# old PC, which get their vectors from the same place. At the end the device
+# gives its interrupt back, and more than the first has come.
+option features test-mirror,start-windows
+option network lab
+option adapter e1000e
+wait-serial "[  OK  ] Verified interrupts of devices (one for two of them reached both, and a task that waited for it went on; 48 vectors)" 120
+wait-serial "[  OK  ] Found network adapter at 00:02.0 (Intel 82574L Gigabit Ethernet [8086:10d3], MAC 52:54:00:12:34:56)" 60
+wait-serial "[  OK  ] Routed the interrupt of the network adapter at 00:02.0 (MSI, vector 0x" 10
+wait-serial "[  OK  ] Started network adapter (64 receive and 64 transmit descriptors, interrupts by MSI)" 10
+wait-serial "[  OK  ] Got an address from DHCP (10.77.0.50/24 from 10.77.0.1, lease 2 h; gateway 10.77.0.1; DNS 10.77.0.1)" 20
+wait-serial "US layout, IRQ 1 on interrupt line {n})" 60
+wait-serial "with wheel, IRQ 12 on interrupt line {n})" 20
+wait-serial "shell? /> " 120
+wait-log "Started desktop (" 20
+
+line "ping -n 4 10.77.0.1"
+wait-serial "shell| Sent 4, answered 4, lost 0 (0%)." 30
+wait-serial "shell? /> " 10
+
+line "shutdown"
+wait-serial "[  OK  ] Stopped network adapter at 00:02.0" 60
+wait-serial "[  OK  ] Stopped system timer after " 60
+wait-serial "[  OK  ] Released the interrupts of 1 device (00:02.0 {n})" 10
+wait-serial "[  OK  ] Masked all interrupt lines (" 10
+wait-exit 60
+reject-serial "(00:02.0 0)"
+reject-serial "(00:02.0 1)"
+reject-serial "is looked at 100 times a second"
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"

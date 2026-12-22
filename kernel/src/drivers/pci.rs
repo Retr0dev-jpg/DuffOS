@@ -1,9 +1,12 @@
-//! PCI bus: configuration space access and device enumeration.
+//! PCI bus: configuration space access, device enumeration, and what all
+//! devices have in common: how they interrupt by message, and how their
+//! configuration is kept and put back. [`crate::irq`] uses both.
 //!
 //! DuffOS uses configuration mechanism #1 (I/O ports 0xCF8 and 0xCFC). Every
 //! PC chipset and every hypervisor provides it, and it needs no ACPI table.
 //! It reaches the first 256 bytes of each function's configuration space,
-//! which is all DuffOS reads.
+//! which is all DuffOS reads. Where in them what is, is worked out in
+//! [`duffos_kcore::pci`], where it is tested with recorded devices.
 //!
 //! All 256 buses are scanned by brute force instead of following bridges:
 //! that takes a few milliseconds and cannot miss a bus the firmware numbered
@@ -12,9 +15,10 @@
 use alloc::vec::Vec;
 use core::fmt;
 
-use duffos_kcore::pci::{self as layout, Bar, reg};
+use duffos_kcore::pci::{self as layout, Bar, Kept, Message, Msi, MsiX, reg};
 
 use crate::arch::port::{inl, outl};
+use crate::mm::mmio::MmioRegion;
 use crate::sync::{InitCell, SpinLock};
 
 const CONFIG_ADDRESS: u16 = 0xCF8;
@@ -172,6 +176,150 @@ impl Device {
         unsafe { self.location.write32(reg::COMMAND, original_command as u32) };
         layout::decode_bar(value, mask, upper)
     }
+
+    /// Whether this is a device of PCI Express, and not of the older bus.
+    pub fn is_express(&self) -> bool {
+        layout::capabilities(self.reader()).any(|entry| entry.id == layout::capability::EXPRESS)
+    }
+
+    /// Reads the configuration space for the functions of `duffos_kcore::pci`.
+    fn reader(&self) -> impl Fn(u8) -> u32 + Copy {
+        let location = self.location;
+        move |offset| location.read32(offset)
+    }
+
+    /// Changes some bits of a register of a capability.
+    ///
+    /// # Safety
+    ///
+    /// As for [`Location::write32`]; and the register must have no bit that a
+    /// one does something to by being written back as it was read.
+    unsafe fn change(&self, offset: u8, set: u32, clear: u32) {
+        // SAFETY: the caller's responsibility.
+        unsafe { self.location.write32(offset, (self.location.read32(offset) | set) & !clear) };
+    }
+
+    /// Has the device interrupt with `message` by way of its table (MSI-X):
+    /// with the first entry, and none of the others. Returns whether it does;
+    /// if not, nothing has changed. Its registers must be reachable already.
+    pub fn enable_msi_x(&self, message: Message) -> bool {
+        let Some(msix) = MsiX::find(self.reader()) else {
+            return false;
+        };
+        let slot = reg::BAR0 + msix.bar * 4;
+        // The last BAR has none after it that could be its upper half.
+        let upper = if msix.bar < 5 { self.location.read32(slot + 4) } else { 0 };
+        let Some(address) = layout::bar_address(self.location.read32(slot), upper) else {
+            return false;
+        };
+        let bytes = msix.entries as usize * layout::MSI_X_ENTRY_BYTES;
+        // SAFETY: the capability says that the table of the device is there.
+        // Its driver may have mapped the same registers; it leaves the table
+        // to this function, and mapping them twice changes nothing.
+        let Ok(table) = (unsafe { MmioRegion::map(address + msix.table as u64, bytes) }) else {
+            return false;
+        };
+        // SAFETY: turns the messages of the device on with all of them masked;
+        // the other bits of the register can only be read.
+        unsafe { self.change(msix.offset, layout::MSI_X_ENABLE | layout::MSI_X_MASK_ALL, 0) };
+        for entry in 0..msix.entries as usize {
+            let last = entry * layout::MSI_X_ENTRY_BYTES + 12;
+            table.write32(last, table.read32(last) | layout::MSI_X_ENTRY_MASKED);
+        }
+        table.write32(0, message.address as u32);
+        table.write32(4, (message.address >> 32) as u32);
+        table.write32(8, message.data);
+        table.write32(12, table.read32(12) & !layout::MSI_X_ENTRY_MASKED);
+        // Reading brings what was written on its way to its end; and a table
+        // that did not take the message is none.
+        if (table.read32(0), table.read32(8)) != (message.address as u32, message.data) {
+            self.silence_messages();
+            return false;
+        }
+        // SAFETY: as above. What is sent from here on is `message`.
+        unsafe { self.change(msix.offset, 0, layout::MSI_X_MASK_ALL) };
+        self.update_command(layout::COMMAND_INTERRUPT_DISABLE, 0);
+        true
+    }
+
+    /// Has the device interrupt with `message` (MSI). Returns whether it does.
+    pub fn enable_msi(&self, message: Message) -> bool {
+        let Some(msi) = Msi::find(self.reader()) else {
+            return false;
+        };
+        let upper = (message.address >> 32) as u32;
+        if upper != 0 && !msi.wide {
+            return false;
+        }
+        // SAFETY: the registers of the capability, with a message that is an
+        // interrupt for this computer; the device sends it only from the last
+        // write on. One message out of the many it could send.
+        unsafe {
+            self.change(msi.offset, 0, layout::MSI_ENABLE | layout::MSI_COUNT);
+            self.location.write32(msi.address_offset(), message.address as u32);
+            if let Some(offset) = msi.upper_address_offset() {
+                self.location.write32(offset, upper);
+            }
+            self.location.write32(msi.data_offset(), message.data);
+            if let Some(offset) = msi.mask_offset() {
+                self.change(offset, 0, 1);
+            }
+            self.change(msi.offset, layout::MSI_ENABLE, 0);
+        }
+        self.update_command(layout::COMMAND_INTERRUPT_DISABLE, 0);
+        self.location.read32(msi.offset) & layout::MSI_ENABLE != 0
+    }
+
+    /// Has the device not interrupt by message.
+    pub fn silence_messages(&self) {
+        if let Some(msix) = MsiX::find(self.reader()) {
+            // SAFETY: turns the messages of the device off.
+            unsafe { self.change(msix.offset, 0, layout::MSI_X_ENABLE | layout::MSI_X_MASK_ALL) };
+        }
+        if let Some(msi) = Msi::find(self.reader()) {
+            // SAFETY: likewise.
+            unsafe { self.change(msi.offset, 0, layout::MSI_ENABLE) };
+        }
+    }
+
+    /// Reads all that has been set in the configuration space of the device,
+    /// so that it can be put back later.
+    pub fn save(&self) -> Saved {
+        let registers = layout::kept(self.reader()).map(|kept| (kept, self.location.read32(kept.offset))).collect();
+        Saved {
+            device: *self,
+            registers,
+        }
+    }
+}
+
+/// How the configuration space of a device was at one moment.
+pub struct Saved {
+    device: Device,
+    registers: Vec<(Kept, u32)>,
+}
+
+impl Saved {
+    /// Where the device is.
+    pub fn location(&self) -> Location {
+        self.device.location
+    }
+
+    /// Puts the configuration space back to how it was. The device must not be
+    /// at work. What is the same still is not written.
+    pub fn restore(&self) {
+        // A message that is half the old one and half the new would go
+        // somewhere.
+        self.device.silence_messages();
+        let location = self.device.location;
+        for &(kept, value) in &self.registers {
+            if (location.read32(kept.offset) ^ value) & kept.bits != 0 {
+                // SAFETY: the register held this value before, and the bits
+                // that would do something are written as zeros.
+                unsafe { location.write32(kept.offset, value & kept.bits) };
+            }
+        }
+    }
 }
 
 /// Why the bus could not be enumerated.
@@ -261,4 +409,9 @@ pub fn enumerate() -> Result<&'static [Device], PciError> {
 /// The devices found by [`enumerate`]; empty before it has run.
 pub fn devices() -> &'static [Device] {
     DEVICES.get().map_or(&[], Vec::as_slice)
+}
+
+/// The device at `location`, if [`enumerate`] has found one there.
+pub fn device_at(location: Location) -> Option<&'static Device> {
+    devices().iter().find(|device| device.location == location)
 }

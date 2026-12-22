@@ -11,6 +11,8 @@
 //! where that does not work; each attempt is logged before it is made,
 //! because a successful one leaves nobody to log it afterwards.
 
+use alloc::string::String;
+use core::fmt::Write;
 use core::sync::atomic::{AtomicU8, Ordering};
 
 use duffos_fs::FileSystem;
@@ -26,7 +28,7 @@ use crate::klog::{log_fail, log_info, log_ok, log_warn};
 use crate::mm::tlb;
 use crate::task::{self, TaskId};
 use crate::time::{self, Deadline};
-use crate::{apps, fs, input, registry, sync, user};
+use crate::{apps, fs, input, irq, registry, sync, user};
 
 /// How long the desktop may take to end.
 const DESKTOP_STOP_TIMEOUT_MS: u64 = 3_000;
@@ -354,6 +356,18 @@ fn stop_interrupts() {
     log_info!("{pages} pages were taken away in {batches} batches, and forgotten by every processor that knew them");
     time::stop();
     log_ok!("Stopped system timer after {} ms of uptime", time::uptime_ms());
+    let released = irq::release_all();
+    if !released.is_empty() {
+        let mut list = String::new();
+        for device in &released {
+            let _ = write!(list, "{}{device}", if list.is_empty() { "" } else { ", " });
+        }
+        log_ok!(
+            "Released the interrupts of {} {} ({list})",
+            released.len(),
+            if released.len() == 1 { "device" } else { "devices" }
+        );
+    }
     let lines = ioapic::mask_all();
     log_ok!("Masked all interrupt lines ({lines} I/O APIC inputs)");
 

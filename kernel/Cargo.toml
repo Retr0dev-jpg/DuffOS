@@ -47,6 +47,9 @@ crash-test = []
 # Test builds only: switches the local APIC to x2APIC mode if the processor
 # has it, the way some firmware hands it over, to run that way of access.
 force-x2apic = []
+# Test builds only: has the 82574L network adapter interrupt by the messages of
+# its table (MSI-X), which its driver leaves alone otherwise.
+force-msi-x = []
 # Test builds only: uses no more than 640x480 pixels of the screen, to try the
 # desktop on the smallest screen it is meant for.
 small-screen = []

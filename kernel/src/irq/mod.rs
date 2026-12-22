@@ -1,15 +1,24 @@
 //! Interrupts of devices: who gets which vector, and who is called when it
 //! arrives.
 //!
-//! A driver asks for the interrupt of its device with [`attach_line`]: a line is
-//! a wire to an input of an I/O APIC. The devices of the old PC have one with a
-//! number that everybody knows. Where the line of a PCI device ends is only in
-//! the ACPI method `_PRT`, which takes an interpreter to run, and the kernel has
-//! none; so for them there is no such way yet.
+//! A driver asks for the interrupt of its device with [`attach`] and is told
+//! by which [`Mode`] it comes:
 //!
-//! The vectors 0x50 to 0x7F are given out here and nowhere else. Devices on the
-//! same line share one, and each is asked whether it was the one. All of them
-//! go to the first processor.
+//! * **By message** (MSI-X, or MSI where the device has only that). The device
+//!   writes a number to an address, which the chipset turns into an interrupt
+//!   of the processor. It says who it was, needs no wire, and always arrives
+//!   behind the data that it is about.
+//! * **By a line**, a wire to an input of an I/O APIC ([`attach_line`]). The
+//!   devices of the old PC have one with a number that everybody knows. Where
+//!   the line of a PCI device ends is only in the ACPI method `_PRT`, which
+//!   takes an interpreter to run, and the kernel has none; so for them there is
+//!   no such way yet.
+//! * **Not at all** ([`Mode::Polled`]). That is no failure: the driver looks at
+//!   its device now and then, or all the time while it waits for it.
+//!
+//! The vectors 0x50 to 0x7F are given out here and nowhere else. A message has
+//! one for itself; devices on the same line share one, and each is asked
+//! whether it was the one. All of them go to the first processor.
 //!
 //! A handler runs with interrupts masked and is to be done soon: it takes from
 //! the device why it interrupted, and tells a task ([`crate::sync::Signal`],
@@ -20,15 +29,20 @@
 mod selftest;
 
 use alloc::boxed::Box;
+use alloc::vec::Vec;
 use core::fmt;
 use core::ops::RangeInclusive;
 use core::sync::atomic::{AtomicU64, Ordering};
 
+use duffos_kcore::pci::message;
+
 use crate::arch::ioapic::{self, IoApicError, Wiring};
 use crate::arch::{cpu, percpu};
-use crate::klog::log_warn;
+use crate::drivers::pci;
+use crate::klog::{log_info, log_ok, log_warn};
 use crate::mm::tlb;
 use crate::sync::SpinLock;
+use crate::time;
 
 pub use selftest::self_test;
 
@@ -52,6 +66,10 @@ pub type IrqHandler = fn(context: usize) -> bool;
 /// How a device interrupts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
+    /// By message, with a table of messages.
+    MsiX,
+    /// By message.
+    Msi,
     /// By a line that ends at this input (a global system interrupt).
     Line(u32),
     /// It does not: somebody has to look.
@@ -61,10 +79,20 @@ pub enum Mode {
 impl fmt::Display for Mode {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Mode::MsiX => f.write_str("MSI-X"),
+            Mode::Msi => f.write_str("MSI"),
             Mode::Line(gsi) => write!(f, "line {gsi}"),
             Mode::Polled => f.write_str("no interrupt"),
         }
     }
+}
+
+/// The ways of interrupting that a driver can use, of those its device has.
+/// Some devices need to be told more before they send the messages of a table.
+#[derive(Debug, Clone, Copy)]
+pub struct Kinds {
+    pub msi_x: bool,
+    pub msi: bool,
 }
 
 /// Why a line could not be attached to.
@@ -93,13 +121,19 @@ impl fmt::Display for IrqError {
 
 /// Somebody who is called when an interrupt arrives.
 struct User {
+    /// What the device is, for the log.
+    what: &'static str,
     handler: IrqHandler,
     context: usize,
+    /// For a PCI device: how it was before it interrupted.
+    before: Option<pci::Saved>,
+    /// How many interrupts were its own.
+    count: u64,
 }
 
 /// One vector.
 struct Slot {
-    /// The line it is for; `None` if it is free.
+    /// The line it is for; `None` for a message, or if it is free.
     line: Option<Wiring>,
     users: [Option<Box<User>>; SHARERS],
     /// Interrupts in a row that nobody has claimed.
@@ -145,13 +179,18 @@ impl Slot {
     /// Returns the line if it has to be given up.
     fn book(&mut self, claimed: &[bool; SHARERS]) -> Option<u32> {
         self.running -= 1;
+        for (user, &claimed) in self.users.iter_mut().zip(claimed) {
+            if let Some(user) = user {
+                user.count += claimed as u64;
+            }
+        }
         if claimed.contains(&true) {
             self.unclaimed = 0;
             return None;
         }
         self.unclaimed = self.unclaimed.saturating_add(1);
-        // A line that interrupts by changing does so once, which does no harm:
-        // the driver has looked at the device before it arrived.
+        // A message, or a line that interrupts by changing, comes once and
+        // does no harm: the driver has looked at the device before it arrived.
         let line = self.line.filter(|line| line.level)?;
         (self.unclaimed == UNCLAIMED_LIMIT).then_some(line.gsi)
     }
@@ -162,8 +201,8 @@ fn vector(slot: usize) -> u8 {
     FIRST_VECTOR + slot as u8
 }
 
-/// The number of the first processor for I/O APICs. There is room for eight bits
-/// in them, and 255 means everybody.
+/// The number of the first processor for messages and I/O APICs. There is room
+/// for eight bits in both, and 255 means everybody.
 fn target() -> Option<u8> {
     let id = percpu::of(0).apic_id.load(Ordering::Relaxed);
     u8::try_from(id).ok().filter(|&id| id != u8::MAX)
@@ -173,16 +212,91 @@ fn target() -> Option<u8> {
 #[must_use = "the driver has to know whether the device interrupts"]
 pub struct Irq {
     mode: Mode,
-    place: Place,
+    /// `None` if there is none.
+    place: Option<Place>,
 }
 
 impl Irq {
+    const NONE: Irq = Irq {
+        mode: Mode::Polled,
+        place: None,
+    };
+
     /// How the device interrupts. A line may turn out not to work, so this can
     /// change to [`Mode::Polled`].
     pub fn mode(&self) -> Mode {
-        let given_up = GIVEN_UP.load(Ordering::Relaxed) & 1 << self.place.slot != 0;
-        if given_up { Mode::Polled } else { self.mode }
+        let given_up = |place: Place| GIVEN_UP.load(Ordering::Relaxed) & 1 << place.slot != 0;
+        if self.place.is_some_and(given_up) { Mode::Polled } else { self.mode }
     }
+}
+
+/// Has `device` interrupt by the best of the ways in `kinds` that it knows,
+/// with `handler` called each time. Never fails: the worst that comes out is
+/// [`Mode::Polled`]. The log says which it is; `what` is the kind of the device
+/// there.
+///
+/// The device must not interrupt yet, its registers must be reachable, and it
+/// must be allowed to use the bus: a message is a write to memory.
+pub fn attach(what: &'static str, device: &pci::Device, kinds: Kinds, handler: IrqHandler, context: usize) -> Irq {
+    let location = device.location;
+    let irq = attach_message(what, device, kinds, handler, context).unwrap_or(Irq::NONE);
+    match irq.place {
+        Some(place) => log_ok!(
+            "Routed the interrupt of the {what} at {location} ({}, vector {:#04x})",
+            irq.mode,
+            vector(place.slot)
+        ),
+        None => log_info!(
+            "The {what} at {location} has no interrupt the system can route; it is looked at {} times a second",
+            time::TICK_HZ
+        ),
+    }
+    irq
+}
+
+fn attach_message(
+    what: &'static str,
+    device: &pci::Device,
+    kinds: Kinds,
+    handler: IrqHandler,
+    context: usize,
+) -> Option<Irq> {
+    if !kinds.msi_x && !kinds.msi {
+        return None;
+    }
+    let target = target()?;
+    // The firmware may have used messages, to a place that is not there any
+    // more.
+    device.silence_messages();
+    let user = Box::new(User {
+        what,
+        handler,
+        context,
+        before: Some(device.save()),
+        count: 0,
+    });
+    // The handler is there before the first message can be sent.
+    let place = {
+        let mut table = TABLE.lock();
+        let slot = table.iter().position(Slot::is_free)?;
+        Place {
+            slot,
+            user: table[slot].add(user)?,
+        }
+    };
+    let message = message(target, vector(place.slot));
+    let mode = if kinds.msi_x && device.enable_msi_x(message) {
+        Mode::MsiX
+    } else if kinds.msi && device.enable_msi(message) {
+        Mode::Msi
+    } else {
+        release(place);
+        return None;
+    };
+    Some(Irq {
+        mode,
+        place: Some(place),
+    })
 }
 
 /// Routes an interrupt line that is not that of a PCI device, with `handler`
@@ -201,7 +315,13 @@ pub fn attach_line(
 ) -> Result<Irq, IrqError> {
     let target = target().ok_or(IrqError::Unreachable)?;
     let wiring = ioapic::wiring(number, level, active_low);
-    let user = Box::new(User { handler, context });
+    let user = Box::new(User {
+        what,
+        handler,
+        context,
+        before: None,
+        count: 0,
+    });
     let (place, first) = {
         let mut table = TABLE.lock();
         let shared = table.iter().position(|slot| slot.line.is_some_and(|line| line.gsi == wiring.gsi));
@@ -223,39 +343,78 @@ pub fn attach_line(
     }
     Ok(Irq {
         mode: Mode::Line(wiring.gsi),
-        place,
+        place: Some(place),
     })
 }
 
 /// Gives the interrupt of a device back: its handler is not called any more,
-/// and is not running on another processor either. The device must have been told
-/// to stop interrupting. Not to be called by a handler.
+/// and is not running on another processor either. A PCI device is configured as
+/// it was before. The device must have been told to stop interrupting. Not to be
+/// called by a handler.
 pub fn detach(irq: Irq) {
-    release(irq.place);
+    if let Some(place) = irq.place {
+        release(place);
+    }
 }
 
-/// Takes a user out of the table.
-fn release(place: Place) {
-    {
+/// Takes a user out of the table. Returns what it was and how many interrupts it
+/// had.
+fn release(place: Place) -> Option<Released> {
+    // First the device or the line, then the handler, so that nothing arrives
+    // that nobody expects.
+    let before = TABLE.lock()[place.slot].users[place.user].as_mut()?.before.take();
+    if let Some(before) = &before {
+        before.restore();
+    }
+    let user = {
         let mut table = TABLE.lock();
         let slot = &mut table[place.slot];
         if slot.users.iter().flatten().count() == 1 && let Some(line) = slot.line.take() {
-            // First the line, then the handler, so that nothing arrives that
-            // nobody expects.
             ioapic::mask(line.gsi);
         }
-        slot.users[place.user] = None;
+        let user = slot.users[place.user].take();
         if slot.is_free() {
             slot.unclaimed = 0;
             GIVEN_UP.fetch_and(!(1 << place.slot), Ordering::Relaxed);
         }
-    }
+        user?
+    };
     while TABLE.lock()[place.slot].running != 0 {
         if !cpu::interrupts_enabled() {
             tlb::serve();
         }
         cpu::pause();
     }
+    Some(Released {
+        what: user.what,
+        location: before.map(|before| before.location()),
+        count: user.count,
+    })
+}
+
+/// A device that interrupts no more, for the log. It is written as where it is
+/// and how often it did.
+pub struct Released {
+    what: &'static str,
+    location: Option<pci::Location>,
+    count: u64,
+}
+
+impl fmt::Display for Released {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.location {
+            Some(location) => write!(f, "{location} {}", self.count),
+            None => write!(f, "{} {}", self.what, self.count),
+        }
+    }
+}
+
+/// Gives back the interrupts of all devices that still have one, for the
+/// shutdown: their drivers have stopped them, and only their configuration is
+/// left to undo.
+pub fn release_all() -> Vec<Released> {
+    let places = (0..SLOTS).flat_map(|slot| (0..SHARERS).map(move |user| Place { slot, user }));
+    places.filter_map(release).collect()
 }
 
 /// An interrupt has arrived on `vector`, one of [`VECTORS`]: calls the handlers.

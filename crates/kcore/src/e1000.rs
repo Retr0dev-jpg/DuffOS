@@ -66,8 +66,16 @@ pub mod reg {
     pub const EERD: usize = 0x0014;
     /// The causes of an interrupt; reading clears them.
     pub const ICR: usize = 0x00C0;
+    /// The time between two interrupts, in steps of 256 ns.
+    pub const ITR: usize = 0x00C4;
+    /// Interrupts for the causes that are written here, as if they had come up.
+    pub const ICS: usize = 0x00C8;
+    /// Which causes may interrupt: a one written here lets that cause through.
+    pub const IMS: usize = 0x00D0;
     /// Which causes may interrupt: a one written here masks that cause.
     pub const IMC: usize = 0x00D8;
+    /// 82574L: which entry of its table of messages (MSI-X) belongs to what.
+    pub const IVAR: usize = 0x00E4;
     /// Receive control.
     pub const RCTL: usize = 0x0100;
     /// Transmit control.
@@ -129,6 +137,33 @@ pub mod status {
     pub const SPEED_SHIFT: u32 = 6;
     pub const SPEED_MASK: u32 = 3;
 }
+
+/// The causes of an interrupt: the bits of `ICR`, `ICS`, `IMS` and `IMC`.
+pub mod cause {
+    /// The link has come up or gone down.
+    pub const LINK: u32 = 1 << 2;
+    /// The descriptors for frames that come in are running short.
+    pub const RECEIVE_LOW: u32 = 1 << 4;
+    /// A frame found no descriptor.
+    pub const RECEIVE_OVERRUN: u32 = 1 << 6;
+    /// Frames have come in.
+    pub const RECEIVED: u32 = 1 << 7;
+    /// What the driver is to hear of. That a frame has been sent is not among
+    /// it: the ring is looked at when there is something else to send.
+    pub const WANTED: u32 = LINK | RECEIVE_LOW | RECEIVE_OVERRUN | RECEIVED;
+    /// 82574L with a table of messages: that of the receive ring and that of
+    /// all other causes. The causes above count there only by way of these.
+    pub const BY_TABLE: u32 = 1 << 20 | 1 << 24;
+}
+
+/// What `ITR` is set to: 50 microseconds between two interrupts. Under a
+/// stream of frames one interrupt then speaks for many.
+pub const INTERRUPT_GAP: u32 = 50_000 / 256;
+
+/// What `IVAR` is set to: the first entry of the table for the receive ring
+/// (bits 0 to 3), the transmit ring (8 to 11) and all else (16 to 19). The
+/// highest bit of each says that the rest of them counts.
+pub const IVAR_ALL_FIRST: u32 = 1 << 3 | 1 << 11 | 1 << 19;
 
 /// Bits of `RCTL`.
 pub mod rctl {

@@ -13,6 +13,7 @@ use duffos_net::{Counters, Link, Mac};
 
 use crate::drivers::e1000::E1000;
 use crate::drivers::pci::{self, Device, Location};
+use crate::irq::Mode;
 use crate::klog::{log_fail, log_info, log_ok};
 
 /// The class and subclass of an Ethernet controller.
@@ -50,6 +51,12 @@ pub trait Adapter: Send {
     fn counters(&mut self) -> Counters;
     /// Where the timer can see that a frame waits.
     fn peek(&self) -> Peek;
+    /// Has the adapter interrupt from here on when a frame has come in or the
+    /// cable has changed: its handler wakes the network's task
+    /// ([`super::kick`]). Returns how it does; if not at all, the timer looks.
+    fn interrupts(&mut self) -> Mode {
+        Mode::Polled
+    }
     /// Stops the adapter for good. `false` if it would not stop.
     fn stop(&mut self) -> bool;
 }

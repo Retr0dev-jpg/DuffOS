@@ -15,8 +15,9 @@
 //! the same lock to put bytes into a socket or take them out, wakes the
 //! task, and waits for it.
 //!
-//! **The adapter is polled.** It never interrupts (see the driver for
-//! why). Instead the timer, a hundred times a second, looks at one byte of
+//! **What wakes the task.** An adapter that can interrupts when a frame has
+//! come in ([`adapter::Adapter::interrupts`]). For one that cannot (see its
+//! driver for why) the timer, a hundred times a second, looks at one byte of
 //! memory: the place where the adapter marks the next frame as received.
 //! If it is marked, the task is woken. The task also wakes by itself when
 //! the stack has something due, and a few times a second to look at the
@@ -51,6 +52,7 @@ use self::port::Port;
 use crate::arch::cpu;
 use crate::drivers::pci::Location;
 use crate::drivers::rtc;
+use crate::irq::Mode;
 use crate::klog::{log_fail, log_info, log_ok, log_warn};
 use crate::sync::{Mutex, SpinLock};
 use crate::task::{self, MAX_TASKS, TaskId};
@@ -256,6 +258,8 @@ static TASK: SpinLock<Option<TaskId>> = SpinLock::new("network-task", None);
 /// Where the timer sees that a frame waits; zero while there is no adapter.
 static PEEK_ADDRESS: AtomicU64 = AtomicU64::new(0);
 static PEEK_MASK: AtomicU8 = AtomicU8::new(0);
+/// The adapter interrupts, so the timer need not look.
+static INTERRUPTS: AtomicBool = AtomicBool::new(false);
 /// The settings of the network in the registry have changed.
 static SETTINGS_CHANGED: AtomicBool = AtomicBool::new(false);
 /// When they last did, in milliseconds since the network was started.
@@ -305,7 +309,7 @@ pub fn is_available() -> bool {
 /// context: wakes the task if the adapter has taken a frame.
 pub fn on_tick() {
     let address = PEEK_ADDRESS.load(Ordering::Relaxed);
-    if address == 0 {
+    if address == 0 || INTERRUPTS.load(Ordering::Relaxed) {
         return;
     }
     // SAFETY: the address is a byte of a ring of the adapter, in memory
@@ -551,10 +555,12 @@ fn wait_until(timeout_ms: u64, done: impl Fn() -> bool) -> bool {
 /// so in one line.
 pub fn start() {
     BASE_TSC.store(cpu::rdtsc(), Ordering::Relaxed);
-    let Some(adapter) = adapter::probe() else {
+    let Some(mut adapter) = adapter::probe() else {
         return;
     };
     let (receive, transmit) = adapter.rings();
+    let mode = adapter.interrupts();
+    INTERRUPTS.store(mode != Mode::Polled, Ordering::Relaxed);
     let mut net = Net::new(adapter);
     // The settings are read here, so that the line about the start can say
     // what was read; the cable is looked at by the task.
@@ -563,10 +569,11 @@ pub fn start() {
     let by_hand = matches!(net.settings.address, Address::Manual(_));
     net.publish();
     *NET.lock() = Some(net);
-    log_ok!(
-        "Started network adapter ({receive} receive and {transmit} transmit descriptors, polled {} times a second; no interrupt line)",
-        time::TICK_HZ
-    );
+    let woken = match mode {
+        Mode::Polled => alloc::format!("polled {} times a second; no interrupt line", time::TICK_HZ),
+        mode => alloc::format!("interrupts by {mode}"),
+    };
+    log_ok!("Started network adapter ({receive} receive and {transmit} transmit descriptors, {woken})");
     match task::spawn("network", run) {
         Ok(task) => *TASK.lock() = Some(task),
         Err(error) => {
