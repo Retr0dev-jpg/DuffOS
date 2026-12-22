@@ -25,6 +25,7 @@ use super::icons::Icon;
 use super::menu::MenuItem;
 use super::theme;
 use crate::drivers::framebuffer::Color;
+use crate::klog::test_line;
 use crate::settings;
 use crate::sync::{Mutex, SpinLock};
 use crate::task::{self, TaskId};
@@ -375,6 +376,8 @@ impl Window {
             let mut surface = self.surface.lock();
             surface.pixels.fill(background);
             surface.dirty = Rect::new(0, 0, surface.width as i32, surface.height as i32);
+            drop(surface);
+            test_line!("window", "{} has a light ground: its program knows of no themes", self.id);
         }
     }
 

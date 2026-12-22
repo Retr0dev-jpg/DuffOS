@@ -44,15 +44,27 @@ struct Surface {
     pixels: Vec<u32>,
     width: usize,
     height: usize,
+    /// The colour of what the program has not drawn on.
+    background: u32,
 }
 
 impl Surface {
     /// Gives the copy the size the client area has now. What it showed
     /// stays in the top-left corner; new room has the colour of the
     /// background until the program has drawn there.
-    fn fit(&mut self, width: usize, height: usize, background: u32) {
+    ///
+    /// With another background nothing of it stays: things are to look
+    /// otherwise, the program draws all of it again, and what it leaves out
+    /// is to have the new colour and not the one before. Returns whether
+    /// that is so: the system still shows the old picture then.
+    fn fit(&mut self, width: usize, height: usize, background: u32) -> bool {
+        let afresh = self.background != background;
+        if afresh {
+            self.pixels.fill(background);
+            self.background = background;
+        }
         if (self.width, self.height) == (width, height) {
-            return;
+            return afresh;
         }
         let mut pixels = alloc::vec![background; width * height];
         let kept = self.width.min(width);
@@ -62,6 +74,7 @@ impl Surface {
         self.pixels = pixels;
         self.width = width;
         self.height = height;
+        afresh
     }
 }
 
@@ -139,6 +152,7 @@ impl Window {
                 pixels: Vec::new(),
                 width: 0,
                 height: 0,
+                background: info.background,
             }),
             part: RefCell::new(Vec::new()),
             size: Cell::new((width, height)),
@@ -228,12 +242,13 @@ impl Window {
     pub fn draw(&self, paint: impl FnOnce(&mut Canvas<'_>) -> Rect) {
         let (width, height) = self.size();
         let mut surface = self.surface.borrow_mut();
-        surface.fit(width, height, self.background.get());
+        let afresh = surface.fit(width, height, self.background.get());
         let changed = {
             let (width, height) = (surface.width, surface.height);
             let mut canvas = Canvas::from_slice(&mut surface.pixels, width, height, width);
             let bounds = canvas.bounds();
-            paint(&mut canvas).intersect(&bounds)
+            let changed = paint(&mut canvas).intersect(&bounds);
+            if afresh { bounds } else { changed }
         };
         if changed.is_empty() {
             return;

@@ -12,6 +12,8 @@ wait-log "Started desktop (1280x800, 2 windows)" 20
 line "reg set system/appearance/accent = Teal"
 line "reg set system/appearance/theme = dark"
 wait-log "window| 2 is told of change 2 in how things are to look: dark, Teal, 100 %, en" 10
+wait-pixel 900 20 22303a
+wait-pixel 400 400 1e252b
 
 # The Command Prompt, with a part of its text marked by the mouse.
 line "help"

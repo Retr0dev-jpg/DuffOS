@@ -5,8 +5,12 @@
 # Going back to the light theme gives the picture there was before. The
 # menus, a menu that opens beside another one, the small pictures of windows
 # and a notice are looked at in the dark. A program of 0.6.0, which knows of
-# one theme only, is as light as it was. After a restart the system comes up
-# dark.
+# one theme only, is as light as it was; the Command Prompt that waits for
+# it follows. After a restart the system comes up dark.
+#
+# Four places are looked at after each change: the background (900 20), the
+# taskbar (950 790), the File Explorer (400 400, and 160 124 for what is
+# chosen in it) and the Command Prompt (1000 600).
 option features test-mirror,crash-test,start-windows
 option add-file tests/frozen/0.6.0/notepad.app /old/notepad.app
 wait-serial "shell? /> " 120
@@ -24,17 +28,28 @@ wait-log "window| 0 is told of change 1 in how things are to look: dark, Blue, 1
 wait-log "window| 1 is told of change 1 in how things are to look: dark, Blue, 100 %, en" 10
 wait-log "window| 2 is told of change 1 in how things are to look: dark, Blue, 100 %, en" 10
 wait-serial "shell? /> " 10
-sleep 400
+wait-pixel 900 20 22303a
+wait-pixel 950 790 29323a
+wait-pixel 400 400 1e252b
+wait-pixel 160 124 294460
+wait-pixel 1000 600 1e252b
 shot d8-theme-02-dark
 
 line "reg set system/appearance/accent = Rose"
 wait-log "window| 2 is told of change 2 in how things are to look: dark, Rose, 100 %, en" 10
+wait-pixel 160 124 563345
+wait-serial "shell? /> " 10
 sleep 400
 shot d8-theme-03-rose
 line "reg set system/appearance/accent = Teal"
 wait-log "window| 2 is told of change 3 in how things are to look: dark, Teal, 100 %, en" 10
 line "reg set system/appearance/theme = light"
 wait-log "window| 2 is told of change 4 in how things are to look: light, Teal, 100 %, en" 10
+wait-pixel 900 20 d7e4e9
+wait-pixel 950 790 ecf2f4
+wait-pixel 400 400 ffffff
+wait-pixel 160 124 cfe2e2
+wait-pixel 1000 600 ffffff
 sleep 400
 shot d8-theme-04-light-teal
 
@@ -44,11 +59,18 @@ line "reg rm system/appearance/accent"
 wait-log "window| 2 is told of change 5 in how things are to look: light, Blue, 100 %, en" 10
 line "clear"
 wait-serial "shell? /> " 10
+wait-pixel 900 20 d7e4e9
+wait-pixel 950 790 ecf2f4
+wait-pixel 400 400 ffffff
+wait-pixel 160 124 d2e3f5
+wait-pixel 1000 600 ffffff
 sleep 400
 shot d8-theme-05-light-again
 
 line "reg set system/appearance/theme = dark"
 wait-log "window| 2 is told of change 6 in how things are to look: dark, Blue, 100 %, en" 10
+wait-pixel 900 20 22303a
+wait-pixel 400 400 1e252b
 
 # The Menu, and the menu of the desktop with the one that opens beside it.
 key ctrl-esc
@@ -93,15 +115,40 @@ mouse-click
 wait-serial "desktop| preview closed" 10
 wait-serial "Stopped file explorer (window 3)" 10
 
-# The Notepad of 0.6.0, started in the dark.
+# The Notepad of 0.6.0, started in the dark: the system's frame is dark, and
+# what the program draws is light, on a light ground.
 mouse-to 900 500
 mouse-click
 wait-serial "desktop| focus 2" 10
 line "/old/notepad.app /Home/Documents/Welcome.txt"
 wait-serial "notepad| opened /Home/Documents/Welcome.txt" 20
 wait-log "desktop| focus 4" 10
-sleep 400
+expect-serial "window| 4 has a light ground: its program knows of no themes"
+wait-pixel 500 95 29323a
+wait-pixel 500 500 ffffff
 shot d8-theme-09-old-program
+
+# The Command Prompt waits for that program and does not ask what happens to
+# its own window meanwhile. It follows all the same (1200 700) when the theme
+# is changed at a second one. The old program stays as it is.
+key ctrl-esc
+key down
+key down
+key down
+key ret
+wait-serial "Started command prompt (window 5)" 20
+wait-serial "shell? /> " 20
+line "reg set system/appearance/theme = light"
+wait-pixel 1200 700 ffffff
+wait-pixel 900 20 d7e4e9
+line "reg set system/appearance/theme = dark"
+wait-pixel 1200 700 1e252b
+wait-pixel 900 20 22303a
+wait-serial "shell? /> " 10
+key alt-f4
+wait-serial "desktop| window 5 closed" 10
+wait-serial "desktop| focus 4" 10
+wait-pixel 500 500 ffffff
 key alt-f4
 wait-serial "Stopped notepad (window 4)" 10
 wait-serial "desktop| focus 2" 10
@@ -120,15 +167,16 @@ key down
 key down
 key down
 key ret
-wait-serial "Started command prompt (window 5)" 20
+wait-serial "Started command prompt (window 6)" 20
 wait-serial "shell? /> " 20
 line "reg set system/appearance/accent = Violet"
-wait-serial "of change 7 in how things are to look: dark, Violet, 100 %, en" 10
+wait-serial "of change 9 in how things are to look: dark, Violet, 100 %, en" 10
 line "reboot"
 wait-serial "is starting" 90
 wait-serial "shell? /> " 120
 wait-serial "[  OK  ] Started desktop (1280x800, 2 windows)" 20
 expect-serial "[ INFO ] Things are drawn in the dark theme, with Violet as the accent colour"
+wait-pixel 900 20 22303a
 sleep 1000
 shot d8-theme-11-restarted
 line "shutdown"
@@ -137,5 +185,8 @@ wait-exit 60
 reject-serial "[FAILED]"
 reject-serial "[ WARN ]"
 reject-serial "kernel panic"
+reject-serial "window| 0 has a light ground"
+reject-serial "window| 2 has a light ground"
+reject-serial "window| 3 has a light ground"
 host-file "/System/Registry/system.txt" "appearance/theme = dark"
 host-file "/System/Registry/system.txt" "appearance/accent = Violet"
