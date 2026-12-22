@@ -1,4 +1,9 @@
-//! PCI configuration space: register layout, class names and BAR decoding.
+//! PCI configuration space: register layout, class names, BAR decoding, the
+//! list of what a device can do besides (its capabilities), and which of its
+//! registers have to be kept to put it back into the state it was in.
+//!
+//! What reads the configuration space is a closure here, which takes the
+//! offset of a 32-bit register: the tests read recorded devices with it.
 
 /// Offsets of the configuration registers DuffOS uses.
 pub mod reg {
@@ -9,10 +14,15 @@ pub mod reg {
     pub const PROG_IF: u8 = 0x09;
     pub const SUBCLASS: u8 = 0x0A;
     pub const CLASS: u8 = 0x0B;
+    /// The register with [`HEADER_TYPE`] in it. Its lower half is the size of
+    /// a line of the caches and the latency timer.
+    pub const CACHE_LINE_SIZE: u8 = 0x0C;
     pub const HEADER_TYPE: u8 = 0x0E;
     pub const BAR0: u8 = 0x10;
     /// Only in the header of a PCI-to-PCI bridge.
     pub const SECONDARY_BUS: u8 = 0x19;
+    /// Where the list of capabilities begins.
+    pub const CAPABILITIES: u8 = 0x34;
     pub const INTERRUPT_LINE: u8 = 0x3C;
     pub const INTERRUPT_PIN: u8 = 0x3D;
 }
@@ -30,6 +40,10 @@ pub const COMMAND_INTERRUPT_DISABLE: u16 = 1 << 10;
 pub const HEADER_MULTIFUNCTION: u8 = 0x80;
 /// Header layout of a PCI-to-PCI bridge (after masking the bit above).
 pub const HEADER_BRIDGE: u8 = 0x01;
+
+/// Status register, as the upper half of the register at [`reg::COMMAND`]:
+/// the device has a list of capabilities.
+const STATUS_CAPABILITIES: u32 = 1 << (16 + 4);
 
 /// Class code of mass storage controllers.
 pub const CLASS_STORAGE: u8 = 0x01;
@@ -151,6 +165,306 @@ pub fn decode_bar(value: u32, mask: u32, upper: Option<(u32, u32)>) -> Option<Ba
     })
 }
 
+/// The address of a memory BAR as it stands, without measuring the region,
+/// for which the device would have to be deaf for a moment. `upper` is what
+/// the following BAR slot holds; it counts for a 64-bit BAR only. `None` for
+/// a BAR that is one for ports, or has no address.
+pub fn bar_address(value: u32, upper: u32) -> Option<u64> {
+    let upper = if bar_is_wide(value) { upper } else { 0 };
+    let address = (upper as u64) << 32 | (value & !0xF) as u64;
+    (value & 0x1 == 0 && address != 0).then_some(address)
+}
+
+/// What an entry of the list of capabilities is, by its first byte.
+pub mod capability {
+    /// Interrupts by message.
+    pub const MSI: u8 = 0x05;
+    /// The device is one of PCI Express.
+    pub const EXPRESS: u8 = 0x10;
+    /// Interrupts by message, with a table of them in the memory of the device.
+    pub const MSI_X: u8 = 0x11;
+}
+
+/// One entry of the list of capabilities.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Capability {
+    pub id: u8,
+    /// Where it begins; a multiple of 4.
+    pub offset: u8,
+}
+
+/// The header takes the space before this; no capability can be in it.
+const FIRST_CAPABILITY: u8 = 0x40;
+/// Each entry takes 4 bytes at least, so there cannot be more. A list with
+/// more goes round in a circle.
+const MAX_CAPABILITIES: usize = (0x100 - FIRST_CAPABILITY as usize) / 4;
+/// What is read where nobody answers.
+const NOTHING: u8 = 0xFF;
+
+/// The capabilities of the device, in the order of its list. A device that is
+/// not there any more has none.
+pub fn capabilities(read: impl Fn(u8) -> u32) -> impl Iterator<Item = Capability> {
+    let has_list = read(reg::COMMAND) & STATUS_CAPABILITIES != 0 && matches!(header_type(&read), 0 | HEADER_BRIDGE);
+    let mut next = if has_list { read(reg::CAPABILITIES) as u8 } else { 0 };
+    let mut left = MAX_CAPABILITIES;
+    core::iter::from_fn(move || {
+        // The two low bits are kept for something else and mean nothing yet.
+        let offset = next & !0x3;
+        if offset < FIRST_CAPABILITY || left == 0 {
+            return None;
+        }
+        left -= 1;
+        let entry = read(offset);
+        let id = entry as u8;
+        next = (entry >> 8) as u8;
+        (id != NOTHING).then_some(Capability { id, offset })
+    })
+}
+
+fn header_type(read: impl Fn(u8) -> u32) -> u8 {
+    (read(reg::CACHE_LINE_SIZE) >> 16) as u8 & !HEADER_MULTIFUNCTION
+}
+
+/// What a device writes, and where, when it interrupts by message. To the
+/// chipset it is a write to memory like any other; the address makes it an
+/// interrupt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Message {
+    pub address: u64,
+    pub data: u32,
+}
+
+/// The message that raises `vector` on the processor whose local APIC has the
+/// number `apic_id`, once for each time it is sent (Intel SDM, volume 3,
+/// "Message Signalled Interrupts").
+pub fn message(apic_id: u8, vector: u8) -> Message {
+    Message {
+        address: 0xFEE0_0000 | (apic_id as u64) << 12,
+        data: vector as u32,
+    }
+}
+
+/// The capability to interrupt by message (MSI): where its registers are. The
+/// address of the message follows the first register.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Msi {
+    /// Where its first register is; the others are all in the configuration
+    /// space as well.
+    pub offset: u8,
+    /// It takes an address above 4 GiB: there is a register for the upper half.
+    pub wide: bool,
+    /// Each message can be masked: there is a register for that.
+    pub maskable: bool,
+}
+
+/// First register of [`Msi`]: the device interrupts by message.
+pub const MSI_ENABLE: u32 = 1 << 16;
+/// First register of [`Msi`]: how many different messages the device may send,
+/// as a power of two.
+pub const MSI_COUNT: u32 = 0b111 << 20;
+/// First register of [`MsiX`]: the device interrupts by the messages of its
+/// table.
+pub const MSI_X_ENABLE: u32 = 1 << 31;
+/// First register of [`MsiX`]: no message is sent, whatever the table says.
+pub const MSI_X_MASK_ALL: u32 = 1 << 30;
+
+impl Msi {
+    /// The capability of the device to interrupt by message, if it has it.
+    pub fn find(read: impl Fn(u8) -> u32) -> Option<Self> {
+        let offset = capabilities(&read).find(|entry| entry.id == capability::MSI)?.offset;
+        Self::decode(offset, read(offset))
+    }
+
+    fn decode(offset: u8, first: u32) -> Option<Self> {
+        let msi = Self {
+            offset,
+            wide: first & 1 << (16 + 7) != 0,
+            maskable: first & 1 << (16 + 8) != 0,
+        };
+        // What would run over the end is none.
+        (offset as usize + msi.bytes() <= 0x100).then_some(msi)
+    }
+
+    /// How much space it takes. Behind the register that masks messages is one
+    /// for those that wait for it.
+    fn bytes(&self) -> usize {
+        12 + if self.wide { 4 } else { 0 } + if self.maskable { 8 } else { 0 }
+    }
+
+    /// The register for the address of the message.
+    pub fn address_offset(&self) -> u8 {
+        self.offset + 4
+    }
+
+    /// The register for the upper half of the address.
+    pub fn upper_address_offset(&self) -> Option<u8> {
+        self.wide.then(|| self.offset + 8)
+    }
+
+    /// The register for the data of the message, in its lower half.
+    pub fn data_offset(&self) -> u8 {
+        self.offset + if self.wide { 12 } else { 8 }
+    }
+
+    /// The register that masks messages, one bit for each.
+    pub fn mask_offset(&self) -> Option<u8> {
+        self.maskable.then(|| self.data_offset() + 4)
+    }
+}
+
+/// The capability to interrupt by message with a table (MSI-X): where the
+/// table is, which has an entry for each of the messages of the device.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MsiX {
+    pub offset: u8,
+    /// How many entries the table has.
+    pub entries: u16,
+    /// The BAR whose memory the table is in, and where in it.
+    pub bar: u8,
+    pub table: u32,
+}
+
+/// Size of an entry of the table: the address of the message in two
+/// registers, its data, and a register with [`MSI_X_ENTRY_MASKED`].
+pub const MSI_X_ENTRY_BYTES: usize = 16;
+/// Last register of an entry: this message is not sent.
+pub const MSI_X_ENTRY_MASKED: u32 = 1 << 0;
+
+impl MsiX {
+    /// The capability of the device to interrupt by message with a table, if
+    /// it has it.
+    pub fn find(read: impl Fn(u8) -> u32) -> Option<Self> {
+        let offset = capabilities(&read).find(|entry| entry.id == capability::MSI_X)?.offset;
+        let place = read(offset.checked_add(4)?);
+        let bar = (place & 0x7) as u8;
+        // There are six BARs.
+        (bar < 6).then_some(Self {
+            offset,
+            entries: (read(offset) >> 16) as u16 % 0x800 + 1,
+            bar,
+            table: place & !0x7,
+        })
+    }
+}
+
+/// A register of the configuration space that somebody has set and that is
+/// gone when the device is reset or sleeps without power.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Kept {
+    pub offset: u8,
+    /// The bits of it that were set. The others are written as zeros: they
+    /// cannot be written, or a one would do something, such as take back a
+    /// mark that the device has made.
+    pub bits: u32,
+}
+
+const fn kept_at(offset: u8, bits: u32) -> Kept {
+    Kept { offset, bits }
+}
+
+/// The header of a device: the BARs, the address of the ROM, and the place for
+/// a note about the interrupt line.
+const KEPT_OF_DEVICE: [Kept; 9] = [
+    kept_at(reg::CACHE_LINE_SIZE, 0xFFFF),
+    kept_at(0x10, u32::MAX),
+    kept_at(0x14, u32::MAX),
+    kept_at(0x18, u32::MAX),
+    kept_at(0x1C, u32::MAX),
+    kept_at(0x20, u32::MAX),
+    kept_at(0x24, u32::MAX),
+    kept_at(0x30, u32::MAX),
+    kept_at(reg::INTERRUPT_LINE, 0xFF),
+];
+
+/// The header of a bridge: two BARs, the numbers of its buses, what it lets
+/// through (ports, memory, memory that may be read ahead), the address of its
+/// ROM, and its control register without the mark of a transfer that nobody
+/// came back for (bit 10).
+const KEPT_OF_BRIDGE: [Kept; 12] = [
+    kept_at(reg::CACHE_LINE_SIZE, 0xFFFF),
+    kept_at(0x10, u32::MAX),
+    kept_at(0x14, u32::MAX),
+    kept_at(0x18, u32::MAX),
+    kept_at(0x1C, 0xFFFF),
+    kept_at(0x20, u32::MAX),
+    kept_at(0x24, u32::MAX),
+    kept_at(0x28, u32::MAX),
+    kept_at(0x2C, u32::MAX),
+    kept_at(0x30, u32::MAX),
+    kept_at(0x38, u32::MAX),
+    kept_at(reg::INTERRUPT_LINE, 0xFBFF_00FF),
+];
+
+/// The registers that a device needs to be as it was, in the order in which
+/// they are written back: what it interrupts with only comes on when the
+/// message is right, and it answers on the bus again and uses it when all the
+/// rest is in place.
+///
+/// Not among them: the state of its power, which is changed by whoever sends
+/// it to sleep, and what is above the first 256 bytes, which DuffOS does not
+/// reach. The table of [`MsiX`] is not in the configuration space at all.
+pub fn kept(read: impl Fn(u8) -> u32 + Copy) -> impl Iterator<Item = Kept> {
+    let header: &[Kept] = match header_type(read) {
+        0 => &KEPT_OF_DEVICE,
+        HEADER_BRIDGE => &KEPT_OF_BRIDGE,
+        _ => &[],
+    };
+    header
+        .iter()
+        .copied()
+        .chain(capabilities(read).flat_map(move |entry| kept_of(entry, read(entry.offset))).flatten())
+        .chain([kept_at(reg::COMMAND, 0xFFFF)])
+}
+
+/// The registers to be kept of a capability. `first` is its first register.
+fn kept_of(entry: Capability, first: u32) -> [Option<Kept>; 6] {
+    let kept = |distance: u8, bits: u32| entry.offset.checked_add(distance).map(|offset| kept_at(offset, bits));
+    let control = kept(0, 0xFFFF_0000);
+    match entry.id {
+        capability::MSI => {
+            let Some(msi) = Msi::decode(entry.offset, first) else {
+                return [None; 6];
+            };
+            let whole = |offset: u8| kept_at(offset, u32::MAX);
+            [
+                Some(whole(msi.address_offset())),
+                msi.upper_address_offset().map(whole),
+                Some(whole(msi.data_offset())),
+                msi.mask_offset().map(whole),
+                control,
+                None,
+            ]
+        }
+        capability::MSI_X => [control, None, None, None, None, None],
+        capability::EXPRESS => {
+            // Which registers there are depends on what the device is to the
+            // bus and on the version of the capability: where one is missing,
+            // another capability may begin (PCI Express Base Specification,
+            // section 7.5.3).
+            let version = first >> 16 & 0xF;
+            let kind = first >> 20 & 0xF;
+            let has_slot = first & 1 << 24 != 0;
+            // End points, ports, and bridges to the older PCI; not what is
+            // part of the chipset and has no link.
+            let has_link = matches!(kind, 0 | 1 | 4..=8);
+            let is_port_down = matches!(kind, 4 | 6 | 8);
+            let is_root = matches!(kind, 4 | 10);
+            // The control registers are lower halves. Above each are the
+            // marks of the device, which a one takes back.
+            let when = |there: bool, distance: u8| if there { kept(distance, 0xFFFF) } else { None };
+            [
+                when(true, 0x08),
+                when(has_link, 0x10),
+                when(is_port_down && has_slot, 0x18),
+                when(is_root, 0x1C),
+                when(version >= 2, 0x28),
+                when(version >= 2 && has_link, 0x30),
+            ]
+        }
+        _ => [None; 6],
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -225,6 +539,307 @@ mod tests {
         assert_eq!(decode_bar(0x0000_C041, 0xFFFF_FFE1, None), Some(Bar::Io { port: 0xC040, size: 32 }));
         // Only 16 bits implemented.
         assert_eq!(decode_bar(0x0000_C041, 0x0000_FFE1, None), Some(Bar::Io { port: 0xC040, size: 32 }));
+    }
+
+    /// The first 256 bytes of the configuration space of devices of QEMU 8.2.2,
+    /// after its firmware has set them up.
+    mod recorded {
+        pub type Space = [u32; 64];
+
+        const fn space(parts: &[(usize, &[u32])]) -> Space {
+            let mut space = [0; 64];
+            let mut part = 0;
+            while part < parts.len() {
+                let (offset, words) = parts[part];
+                let mut index = 0;
+                while index < words.len() {
+                    space[offset / 4 + index] = words[index];
+                    index += 1;
+                }
+                part += 1;
+            }
+            space
+        }
+
+        /// USB controller: MSI-X, PCI Express.
+        pub const QEMU_XHCI: Space = space(&[
+            (0x00, &[0x000D_1B36, 0x0010_0007, 0x0C03_3001, 0, 0x2004_C004, 0xC0, 0, 0]),
+            (0x20, &[0, 0, 0, 0x1100_1AF4, 0, 0x90, 0, 0x010A, 0, 0, 0, 0, 0, 0, 0, 0, 0x30]),
+            (0x90, &[0x000F_A011, 0x3000, 0x3800, 0]),
+            (0xA0, &[0x0092_0010, 0x8000, 0, 0x0411, 0x0011_0000, 0, 0, 0, 0, 0x0030_0000]),
+        ]);
+        /// The same with MSI: 64-bit address, no masks.
+        pub const NEC_XHCI: Space = space(&[
+            (0x00, &[0x0194_1033, 0x0010_0007, 0x0C03_3003, 0, 0x2004_8004, 0xC0, 0, 0]),
+            (0x20, &[0, 0, 0, 0x1100_1AF4, 0, 0xA0, 0, 0x010A, 0, 0, 0, 0, 0, 0, 0, 0, 0x30]),
+            (0x70, &[0x0088_0005]),
+            (0xA0, &[0x0092_7010, 0x8000, 0, 0x0411, 0x0011_0000, 0, 0, 0, 0, 0x0030_0000]),
+        ]);
+        /// Network adapter 82574L: power management, MSI, PCI Express, MSI-X.
+        pub const E1000E: Space = space(&[
+            (0x00, &[0x10D3_8086, 0x0010_0007, 0x0200_0000, 0, 0x8030_0000, 0x802E_0000, 0x60C1, 0x8032_0000]),
+            (0x20, &[0, 0, 0, 0x8086, 0xFFF8_0000, 0xC8, 0, 0x010B]),
+            (0xA0, &[0x0004_0011, 0x0003, 0x2003]),
+            (0xC8, &[0x0022_D001, 0, 0x0080_E005, 0, 0, 0, 0x0091_A010, 0x8000, 0, 0x0411, 0x0011_0000]),
+        ]);
+        /// Network adapter 82540EM, from before the list of capabilities.
+        pub const E1000: Space = space(&[
+            (0x00, &[0x100E_8086, 0x0007, 0x0200_0003, 0, 0x802C_0000, 0x6041]),
+            (0x20, &[0, 0, 0, 0x1100_1AF4, 0xFFF8_0000, 0, 0, 0x010B]),
+        ]);
+        /// SATA controller of the chipset: MSI, a capability of SATA.
+        pub const ICH9_AHCI: Space = space(&[
+            (0x00, &[0x2922_8086, 0x0010_0007, 0x0106_0102, 0x0080_0000]),
+            (0x20, &[0x6081, 0x8032_4000, 0, 0x1100_1AF4, 0, 0x80, 0, 0x010A]),
+            (0x80, &[0x0080_A805]),
+            (0xA8, &[0x0010_0012, 0x48]),
+        ]);
+        /// NVMe disk: MSI-X with more entries, power management, PCI Express.
+        pub const NVME: Space = space(&[
+            (0x00, &[0x0010_1B36, 0x0010_0007, 0x0108_0202, 0, 0x2004_4004, 0xC0]),
+            (0x20, &[0, 0, 0, 0x1100_1AF4, 0, 0x40, 0, 0x010A, 0x0040_8011, 0x2000, 0x3000]),
+            (0x60, &[0x0003_0001, 0x08]),
+            (0x80, &[0x0092_6010, 0x1000_8000, 0, 0x0411, 0x0011_0000, 0, 0, 0, 0, 0x0030_0000]),
+        ]);
+        /// A port of the chipset, which is a bridge to a bus of its own.
+        pub const ROOT_PORT: Space = space(&[
+            (0x00, &[0x000C_1B36, 0x0010_0007, 0x0604_0000, 0x0001_0000, 0x8032_5000, 0, 0x0001_0100, 0xF0]),
+            (0x20, &[0x8010_8000, 0x1FF1_0001, 0xC0, 0xC0, 0, 0x54, 0, 0x010A, 0x000D, 0x1B36, 0x4011, 0]),
+            (0x50, &[0x0800, 0x0142_4810, 0x8000, 0, 0x0030_0604, 0x0204_0000, 0x0002_007B, 0x07C0]),
+            (0x78, &[0x0030_0020, 0, 0x1E, 0x04]),
+        ]);
+    }
+    use recorded::Space;
+
+    fn reader(space: &Space) -> impl Fn(u8) -> u32 + Copy + '_ {
+        |offset| {
+            assert!(offset.is_multiple_of(4), "register {offset:#x} does not begin at a multiple of 4");
+            space[offset as usize / 4]
+        }
+    }
+
+    fn listed(space: &Space) -> Vec<(u8, u8)> {
+        capabilities(reader(space)).map(|entry| (entry.id, entry.offset)).collect()
+    }
+
+    #[test]
+    fn follows_the_list_of_capabilities() {
+        assert_eq!(listed(&recorded::QEMU_XHCI), [(capability::MSI_X, 0x90), (capability::EXPRESS, 0xA0)]);
+        assert_eq!(listed(&recorded::NEC_XHCI), [(capability::EXPRESS, 0xA0), (capability::MSI, 0x70)]);
+        assert_eq!(
+            listed(&recorded::E1000E),
+            [(1, 0xC8), (capability::MSI, 0xD0), (capability::EXPRESS, 0xE0), (capability::MSI_X, 0xA0)]
+        );
+        assert_eq!(listed(&recorded::E1000), []);
+        assert_eq!(listed(&recorded::ICH9_AHCI), [(capability::MSI, 0x80), (0x12, 0xA8)]);
+        assert_eq!(listed(&recorded::NVME), [(capability::MSI_X, 0x40), (capability::EXPRESS, 0x80), (1, 0x60)]);
+        assert_eq!(
+            listed(&recorded::ROOT_PORT),
+            [(capability::EXPRESS, 0x54), (capability::MSI_X, 0x48), (0x0D, 0x40)]
+        );
+    }
+
+    #[test]
+    fn a_damaged_list_of_capabilities_ends() {
+        // An entry that names itself as the next, and one that names an earlier.
+        let mut circle = recorded::NVME;
+        circle[0x40 / 4] = 0x0040_4011;
+        assert_eq!(listed(&circle).len(), 48);
+        circle[0x40 / 4] = 0x0040_8011;
+        circle[0x80 / 4] = 0x0092_4010;
+        assert_eq!(listed(&circle).len(), 48);
+        // One that leads into the header.
+        let mut outside = recorded::NVME;
+        outside[0x40 / 4] = 0x0040_3C11;
+        assert_eq!(listed(&outside), [(capability::MSI_X, 0x40)]);
+        // The two low bits of a place do not count.
+        let mut odd = recorded::NVME;
+        odd[0x34 / 4] = 0x43;
+        assert_eq!(listed(&odd), listed(&recorded::NVME));
+        // A device that is gone answers with ones everywhere.
+        assert_eq!(listed(&[u32::MAX; 64]), []);
+        // One that says it has no list, though there is something in its place.
+        let mut none = recorded::NVME;
+        none[0x04 / 4] = 0x0007;
+        assert_eq!(listed(&none), []);
+        // A header that has something else in this place.
+        let mut card_bus = recorded::NVME;
+        card_bus[0x0C / 4] = 0x0002_0000;
+        assert_eq!(listed(&card_bus), []);
+    }
+
+    #[test]
+    fn finds_what_a_device_interrupts_with() {
+        assert_eq!(Msi::find(reader(&recorded::QEMU_XHCI)), None);
+        assert_eq!(
+            MsiX::find(reader(&recorded::QEMU_XHCI)),
+            Some(MsiX { offset: 0x90, entries: 16, bar: 0, table: 0x3000 })
+        );
+        let msi = Msi::find(reader(&recorded::NEC_XHCI)).unwrap();
+        assert_eq!(msi, Msi { offset: 0x70, wide: true, maskable: false });
+        assert_eq!((msi.address_offset(), msi.upper_address_offset(), msi.data_offset()), (0x74, Some(0x78), 0x7C));
+        assert_eq!(msi.mask_offset(), None);
+        assert_eq!(MsiX::find(reader(&recorded::NEC_XHCI)), None);
+        assert_eq!(Msi::find(reader(&recorded::E1000E)), Some(Msi { offset: 0xD0, wide: true, maskable: false }));
+        assert_eq!(
+            MsiX::find(reader(&recorded::E1000E)),
+            Some(MsiX { offset: 0xA0, entries: 5, bar: 3, table: 0 })
+        );
+        assert_eq!(
+            MsiX::find(reader(&recorded::NVME)),
+            Some(MsiX { offset: 0x40, entries: 65, bar: 0, table: 0x2000 })
+        );
+        assert_eq!(Msi::find(reader(&recorded::E1000)), None);
+        assert_eq!(MsiX::find(reader(&recorded::E1000)), None);
+    }
+
+    #[test]
+    fn the_registers_of_msi_move_with_what_it_can_do() {
+        let msi = |control: u32| Msi::decode(0x50, control << 16 | 0x05).unwrap();
+        let places = |msi: Msi| (msi.upper_address_offset(), msi.data_offset(), msi.mask_offset());
+        assert_eq!(places(msi(0x0000)), (None, 0x58, None));
+        assert_eq!(places(msi(0x0080)), (Some(0x58), 0x5C, None));
+        assert_eq!(places(msi(0x0100)), (None, 0x58, Some(0x5C)));
+        assert_eq!(places(msi(0x0180)), (Some(0x58), 0x5C, Some(0x60)));
+        // At the end of the configuration space there is not room for all.
+        assert!(Msi::decode(0xF4, 0x0000_0005).is_some());
+        assert!(Msi::decode(0xF4, 0x0080_0005).is_none());
+        assert!(Msi::decode(0xF0, 0x0100_0005).is_none());
+        assert!(Msi::decode(0xE8, 0x0180_0005).is_some());
+        assert!(Msi::decode(0xEC, 0x0180_0005).is_none());
+    }
+
+    #[test]
+    fn a_table_of_messages_that_cannot_be_is_none() {
+        // BAR 6 does not exist.
+        let mut space = recorded::NVME;
+        space[0x44 / 4] = 0x2006;
+        assert_eq!(MsiX::find(reader(&space)), None);
+        // The entry begins in the last register.
+        let mut space = recorded::NVME;
+        space[0x34 / 4] = 0xFC;
+        space[0xFC / 4] = 0x0040_0011;
+        assert_eq!(MsiX::find(reader(&space)), None);
+        // The most entries there can be, and the two bits above the count.
+        let mut space = recorded::NVME;
+        space[0x40 / 4] = 0xC7FF_8011;
+        assert_eq!(MsiX::find(reader(&space)).unwrap().entries, 2048);
+    }
+
+    #[test]
+    fn a_message_names_the_processor_and_the_vector() {
+        assert_eq!(message(0, 0x50), Message { address: 0xFEE0_0000, data: 0x50 });
+        assert_eq!(message(0xFE, 0x7F), Message { address: 0xFEEF_E000, data: 0x7F });
+    }
+
+    #[test]
+    fn reads_the_address_of_a_bar_without_measuring_it() {
+        assert_eq!(bar_address(0x8032_0000, 0x1234), Some(0x8032_0000));
+        assert_eq!(bar_address(0x2004_C004, 0xC0), Some(0xC0_2004_C000));
+        // Below 4 GiB only the lower half says something, above only the upper.
+        assert_eq!(bar_address(0x0000_000C, 0x8), Some(0x8_0000_0000));
+        assert_eq!(bar_address(0x0000_6041, 0), None);
+        assert_eq!(bar_address(0, 0), None);
+    }
+
+    fn kept_of_space(space: &Space) -> Vec<(u8, u32)> {
+        kept(reader(space)).map(|kept| (kept.offset, kept.bits)).collect()
+    }
+
+    #[test]
+    fn keeps_what_a_device_needs_to_be_as_it_was() {
+        const ALL: u32 = u32::MAX;
+        const HEADER: [(u8, u32); 9] = [
+            (0x0C, 0xFFFF),
+            (0x10, ALL),
+            (0x14, ALL),
+            (0x18, ALL),
+            (0x1C, ALL),
+            (0x20, ALL),
+            (0x24, ALL),
+            (0x30, ALL),
+            (0x3C, 0xFF),
+        ];
+        const COMMAND: [(u8, u32); 1] = [(0x04, 0xFFFF)];
+        assert_eq!(kept_of_space(&recorded::E1000), [&HEADER[..], &COMMAND].concat());
+        // MSI: the message before what turns it on. PCI Express: part of the
+        // chipset, without a link. MSI-X: its one register.
+        assert_eq!(
+            kept_of_space(&recorded::NEC_XHCI),
+            [
+                &HEADER[..],
+                &[(0xA8, 0xFFFF), (0xC8, 0xFFFF)],
+                &[(0x74, ALL), (0x78, ALL), (0x7C, ALL), (0x70, 0xFFFF_0000)],
+                &COMMAND
+            ]
+            .concat()
+        );
+        assert_eq!(
+            kept_of_space(&recorded::NVME),
+            [&HEADER[..], &[(0x40, 0xFFFF_0000), (0x88, 0xFFFF), (0xA8, 0xFFFF)], &COMMAND].concat()
+        );
+        // A capability of the first version: where the second control registers
+        // would be is somebody else's place.
+        assert_eq!(
+            kept_of_space(&recorded::E1000E),
+            [
+                &HEADER[..],
+                &[(0xD4, ALL), (0xD8, ALL), (0xDC, ALL), (0xD0, 0xFFFF_0000)],
+                &[(0xE8, 0xFFFF)],
+                &[(0xA0, 0xFFFF_0000)],
+                &COMMAND
+            ]
+            .concat()
+        );
+    }
+
+    #[test]
+    fn keeps_what_a_bridge_lets_through() {
+        const ALL: u32 = u32::MAX;
+        assert_eq!(
+            kept_of_space(&recorded::ROOT_PORT),
+            [
+                (0x0C, 0xFFFF),
+                (0x10, ALL),
+                (0x14, ALL),
+                (0x18, ALL),
+                (0x1C, 0xFFFF),
+                (0x20, ALL),
+                (0x24, ALL),
+                (0x28, ALL),
+                (0x2C, ALL),
+                (0x30, ALL),
+                (0x38, ALL),
+                (0x3C, 0xFBFF_00FF),
+                // PCI Express: device, link, slot, root, and the second ones.
+                (0x5C, 0xFFFF),
+                (0x64, 0xFFFF),
+                (0x6C, 0xFFFF),
+                (0x70, 0xFFFF),
+                (0x7C, 0xFFFF),
+                (0x84, 0xFFFF),
+                (0x48, 0xFFFF_0000),
+                (0x04, 0xFFFF),
+            ]
+        );
+    }
+
+    #[test]
+    fn what_is_kept_is_inside_the_configuration_space() {
+        // Every kind of PCI Express at every place, and MSI likewise: nothing
+        // is asked for that begins beyond the end, and nothing panics.
+        for id in [capability::MSI, capability::EXPRESS, capability::MSI_X] {
+            for offset in (0x40..=0xFC).step_by(4) {
+                for control in 0..=u16::MAX {
+                    let first = (control as u32) << 16 | id as u32;
+                    for kept in kept_of(Capability { id, offset }, first).into_iter().flatten() {
+                        assert!(kept.offset >= offset && kept.offset.is_multiple_of(4));
+                    }
+                }
+            }
+        }
+        // A device that is gone.
+        assert_eq!(kept_of_space(&[u32::MAX; 64]), [(0x04, 0xFFFF)]);
     }
 
     #[test]

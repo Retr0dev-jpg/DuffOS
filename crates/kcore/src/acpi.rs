@@ -177,6 +177,17 @@ impl InterruptOverride {
     pub fn level_triggered(&self) -> bool {
         (self.flags >> 2) & 0b11 == 0b11
     }
+
+    /// Whether the line is active low, for a device whose lines are what
+    /// `usual` says where the override leaves it open.
+    pub fn active_low_or(&self, usual: bool) -> bool {
+        if self.flags & 0b11 == 0 { usual } else { self.active_low() }
+    }
+
+    /// Whether the line is level triggered, likewise.
+    pub fn level_triggered_or(&self, usual: bool) -> bool {
+        if (self.flags >> 2) & 0b11 == 0 { usual } else { self.level_triggered() }
+    }
 }
 
 /// The parts of the Multiple APIC Description Table the kernel uses.
@@ -641,6 +652,20 @@ mod tests {
         assert!(sci.active_low());
         assert!(sci.level_triggered());
         assert!(madt.override_for(1).is_none());
+    }
+
+    #[test]
+    fn an_override_may_leave_open_what_the_line_is_like() {
+        // Polarity in the lower two bits (0 open, 1 high, 3 low), trigger in
+        // the two above (0 open, 1 edge, 3 level).
+        let line = |flags| InterruptOverride { source: 9, gsi: 9, flags };
+        for usual in [false, true] {
+            assert_eq!(line(0b0000).active_low_or(usual), usual);
+            assert_eq!(line(0b0000).level_triggered_or(usual), usual);
+            assert_eq!((line(0b0001).active_low_or(usual), line(0b0001).level_triggered_or(usual)), (false, usual));
+            assert_eq!((line(0b1100).active_low_or(usual), line(0b1100).level_triggered_or(usual)), (usual, true));
+            assert_eq!((line(0b0111).active_low_or(usual), line(0b0111).level_triggered_or(usual)), (true, false));
+        }
     }
 
     #[test]
