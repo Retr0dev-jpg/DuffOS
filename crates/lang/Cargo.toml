@@ -1,0 +1,8 @@
+[package]
+name = "duffos-lang"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "The words DuffOS speaks to people in: English in the sources, other languages from files, and how a language writes dates and numbers."
+
+[dependencies]

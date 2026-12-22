@@ -1,0 +1,27 @@
+# Italian: what the language is called, and how it writes dates and numbers.
+# The texts themselves are in the other files of this folder.
+
+name = Italiano
+
+# January to December, and Monday to Sunday.
+months = gennaio febbraio marzo aprile maggio giugno luglio agosto settembre ottobre novembre dicembre
+short months = gen feb mar apr mag giu lug ago set ott nov dic
+days = lunedì martedì mercoledì giovedì venerdì sabato domenica
+short days = lun mar mer gio ven sab dom
+
+# The short date and the one without a year have the short name of the month.
+date = {day} {month} {year}
+short date = {day} {month} {year}
+date without year = {day} {month}
+date with weekday = {weekday} {day} {month} {year}
+today = Oggi
+yesterday = Ieri
+
+decimal = ","
+thousands = "."
+
+# The day a week begins with: 1 for Monday to 7 for Sunday.
+first day = 1
+
+# The keyboard that goes with the language.
+layout = it

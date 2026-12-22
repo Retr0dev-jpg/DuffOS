@@ -1,0 +1,50 @@
+//! Where the files of a language are on the volume.
+//!
+//! ```text
+//! /System/Languages/it/language.txt    what the language is called, and how it
+//!                                      writes dates and numbers
+//! /System/Languages/it/common.txt      texts that more than one program shows
+//! /System/Languages/it/system.txt      the texts of the desktop
+//! /System/Languages/it/explorer.txt    the texts of the program with this id
+//! ```
+//!
+//! The common texts are for everybody: the kernel has them and those of the
+//! desktop, a program has them and its own. `language.txt` is described at
+//! [`Locale::parse`](crate::Locale::parse), the others at
+//! [`parse`](crate::parse).
+//!
+//! In the repositories a language is the folder `languages/<tag>`, and a
+//! text is translated in the repository whose sources it is in; the programs
+//! have what the system has as well. Where both have a file of the same name,
+//! the one on the volume is both, that of the programs last.
+
+use alloc::format;
+use alloc::string::String;
+
+/// The folder on the volume with a folder for each language.
+pub const FOLDER: &str = "/System/Languages";
+/// The ending of the files.
+pub const ENDING: &str = ".txt";
+/// The file that describes the language, without its ending.
+pub const LANGUAGE: &str = "language";
+/// The file with the texts everybody reads.
+pub const COMMON: &str = "common";
+/// The file with the texts of the desktop, which the kernel reads.
+pub const SYSTEM: &str = "system";
+
+/// The path of a file of the language with this tag: `name` is one of the
+/// names above or the id of a program.
+pub fn path(tag: &str, name: &str) -> String {
+    format!("{FOLDER}/{tag}/{name}{ENDING}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_file_is_named_by_its_language_and_its_program() {
+        assert_eq!(path("it", LANGUAGE), "/System/Languages/it/language.txt");
+        assert_eq!(path("pt-br", "explorer"), "/System/Languages/pt-br/explorer.txt");
+    }
+}

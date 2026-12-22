@@ -1,0 +1,178 @@
+//! The words people are spoken to in.
+//!
+//! The English text in the source is the text, and also what its
+//! translation is found by. A language is a folder with text files; adding
+//! one needs no code, and what a language has no words for is shown in
+//! English.
+//!
+//! ```
+//! use duffos_lang::{t, tf, tr};
+//!
+//! // A text that is shown as it stands.
+//! assert_eq!(tr("Close"), "Close");
+//!
+//! // A text with values: each `{name}` in it is given by its name, so that
+//! // a language can put them in another order.
+//! let shown = tf!("{name} cannot be opened: {error}.", name = "notes.txt", error = tr("no such file or folder"));
+//! assert_eq!(shown, "notes.txt cannot be opened: no such file or folder.");
+//!
+//! // Texts in a table are marked where they stand, and translated where
+//! // they are shown.
+//! const LABELS: [&str; 2] = [t!("Open"), t!("Delete")];
+//! assert_eq!(LABELS.map(tr), ["Open", "Delete"]);
+//! ```
+//!
+//! * **One English word, two meanings.** What follows the last `|` of a text
+//!   tells it apart from another one and is never shown: `tr("Open|state")`
+//!   shows `Open`, and is translated by a line of its own. Whoever needs the
+//!   English of a marked text, for the log, takes it with [`english`].
+//! * **Log and test lines stay English** in every language, and so do names
+//!   of files, commands and keys of the registry: they never go through here.
+//! * **One and many** are two texts, each with its translation:
+//!   `if files == 1 { tr("1 file").into() } else { tf!("{count} files", count = files) }`.
+//!
+//! Whoever speaks to people carries a copy of this crate and sets the language
+//! of that copy ([`set`]), from the files that [`files`] names. How a language
+//! writes a date or a number is its [`Locale`].
+
+#![cfg_attr(not(test), no_std)]
+
+extern crate alloc;
+
+mod catalogue;
+mod current;
+pub mod files;
+mod fill;
+mod lines;
+mod locale;
+
+pub use catalogue::{Catalogue, parse};
+pub use current::{locale, set};
+pub use fill::{fill, fits};
+pub use lines::{BadLine, Problem};
+pub use locale::{ENGLISH, Locale, Moment};
+
+/// What separates a text from the word that tells it apart.
+const APART: char = '|';
+
+/// Marks a text for the translators and is the text itself, for tables of
+/// constants. Whoever shows it hands it to [`tr`], which finds it in the
+/// language in use.
+#[macro_export]
+macro_rules! t {
+    ($text:literal) => {
+        $text
+    };
+}
+
+/// A text with values, in the language in use: a `String` in which each
+/// `{name}` of the text has become the value of that name. `{{` stands for a
+/// brace.
+///
+/// A value is shown as its `Display` shows it: how many digits it has, or
+/// whether it is a word that has to be translated itself, is for the caller
+/// to settle. A `{name}` without a value and a value nobody asks for do not
+/// compile:
+///
+/// ```compile_fail
+/// duffos_lang::tf!("{name} is full.", nam = "Disk");
+/// ```
+/// ```compile_fail
+/// duffos_lang::tf!("The disk is full.", name = "Disk");
+/// ```
+#[macro_export]
+macro_rules! tf {
+    ($text:literal $(, $name:ident = $value:expr)+ $(,)?) => {{
+        const _: () = assert!(
+            $crate::fits($text, &[$(::core::stringify!($name)),+]),
+            "every name in braces in the text needs a value, and every value a name in the text"
+        );
+        $crate::fill($crate::tr($text), &[$((::core::stringify!($name), &$value)),+])
+    }};
+}
+
+/// The text in the language in use: its translation, or the English text
+/// where there is none. While no language is set this costs hardly more than
+/// the text itself.
+pub fn tr(text: &'static str) -> &'static str {
+    match current::catalogue().and_then(|texts| texts.get(text)) {
+        Some(translated) => translated,
+        None => english(text),
+    }
+}
+
+/// The same for a text that is not in the source but comes from elsewhere,
+/// as the name of a program does. A name nobody has translated stays as it
+/// is, whatever is in it.
+pub fn tr_name(text: &str) -> &str {
+    current::catalogue().and_then(|texts| texts.get(text)).unwrap_or(text)
+}
+
+/// The English of a text as it is in the source: without what tells it apart
+/// from another one.
+pub fn english(text: &str) -> &str {
+    text.rsplit_once(APART).map_or(text, |(shown, _)| shown)
+}
+
+#[cfg(test)]
+mod tests {
+    use alloc::boxed::Box;
+
+    use super::*;
+
+    const ITALIAN: &str = include_str!("../../../languages/it/language.txt");
+
+    #[test]
+    fn what_tells_a_text_apart_is_not_shown() {
+        assert_eq!(english("Open"), "Open");
+        assert_eq!(english("Open|state"), "Open");
+        // Only what follows the last one.
+        assert_eq!(english("yes|no|question"), "yes|no");
+        assert_eq!(english(""), "");
+    }
+
+    /// Everything that sets the language, in one test: the language is one
+    /// for the whole program, and tests run side by side.
+    #[test]
+    fn a_language_is_set_and_taken_back() {
+        const STATE: &str = t!("Open|state");
+        let elsewhere = alloc::string::String::from("Clock");
+
+        // The very text of the source, not a copy.
+        let text = "Cancel";
+        assert!(core::ptr::eq(tr(text), text));
+        assert_eq!(tr(STATE), "Open");
+        assert_eq!(tr_name("a|b"), "a|b");
+        assert_eq!(locale().name(), "English");
+        let removed = || tf!("{count} files removed from {folder}.", count = 3, folder = "/tmp");
+        assert_eq!(removed(), "3 files removed from /tmp.");
+
+        let (texts, bad) = parse(
+            r#"
+            "Cancel" = "Annulla"
+            "Open" = "Apri"
+            "Open|state" = "Aperto"
+            "Clock" = "Orologio"
+            "{count} files removed from {folder}." = "Da {folder} sono stati tolti {count} file."
+            "#,
+        );
+        assert_eq!(bad, []);
+        let (italian, bad) = Locale::parse(ITALIAN);
+        assert_eq!(bad, []);
+        set(Some(Box::leak(Box::new(Catalogue::new(texts)))), Box::leak(Box::new(italian)));
+
+        assert_eq!(tr(text), "Annulla");
+        assert_eq!((tr("Open"), tr(STATE)), ("Apri", "Aperto"));
+        assert_eq!(removed(), "Da /tmp sono stati tolti 3 file.");
+        assert_eq!(tr_name(&elsewhere), "Orologio");
+        assert_eq!(locale().name(), "Italiano");
+        // What the language has no words for.
+        assert_eq!(tr("Delete"), "Delete");
+        assert_eq!(tr("Close|gap"), "Close");
+        assert_eq!(tr_name("Peek"), "Peek");
+
+        set(None, &ENGLISH);
+        assert!(core::ptr::eq(tr(text), text));
+        assert_eq!(locale().name(), "English");
+    }
+}
