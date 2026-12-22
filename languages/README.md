@@ -1,0 +1,48 @@
+# The languages of DuffOS
+
+DuffOS is written in English: the text in the source is the text, and also what
+its translation is found by. Every other language is a folder here, named by its
+tag (`it`, `pt-br`), and a folder of the same name in the repository of the
+programs, for the texts that are only in their sources. Adding one needs no
+code.
+
+Nothing reads these files yet: the desktop and the programs still show their
+English texts, whatever `system/language` says.
+
+| File | What is in it |
+|---|---|
+| `language.txt` | What the language is called, and how it writes dates and numbers. It is only here, and the Italian one is the example: what each line means is said there. |
+| `common.txt` | Texts that more than one program shows, or that the desktop and a program show |
+| `system.txt` | Texts only the desktop shows, and names of programs |
+| `<id>.txt` | Texts only the program with this id shows |
+
+But for `language.txt`, a line is a text and its translation:
+
+```
+# The buttons of a question.
+"Cancel" = "Annulla"
+"{name} cannot be opened: {error}." = "{name} non si può aprire: {error}."
+"Open|state" = "Aperto"
+```
+
+* The files are UTF-8. Lines that are empty or begin with `#` say nothing, and
+  the order of the lines does not matter.
+* In quotes, `\"` is a quote, `\\` a backslash, `\n` a line break, `\t` a tab.
+* `{name}` stands for something that is only known when the text is shown. The
+  translation has the same ones, in the order the language wants.
+* What follows a `|` at the end of the English text is not shown. It tells one
+  word with two meanings apart: `"Open"` on a button is something to do,
+  `"Open|state"` is how something is. The translation does not have it.
+* The name of a program may be translated, and need not be.
+* The font has the letters of the languages of Europe that are written in Latin
+  letters.
+
+```
+cargo xtask words
+```
+
+says for each language which texts have no translation, with the lines to be
+filled in and the place each text comes from; and what in the files is wrong or
+no longer needed. `cargo test` fails as long as there is something to do. To
+begin with a new language, copy `it/language.txt` into a new folder, change what
+it says, and run the command.

@@ -5,4 +5,9 @@ edition.workspace = true
 publish.workspace = true
 description = "The words DuffOS speaks to people in: English in the sources, other languages from files, and how a language writes dates and numbers."
 
+[features]
+# For the tools on the build machine: the check that every text has its
+# translation (`host`).
+std = []
+
 [dependencies]

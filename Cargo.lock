@@ -693,6 +693,7 @@ dependencies = [
  "duffos-exe",
  "duffos-fs",
  "duffos-gfx",
+ "duffos-lang",
  "duffos-net",
  "duffos-pack",
  "duffos-registry",

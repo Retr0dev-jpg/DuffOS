@@ -97,8 +97,8 @@ pub static ENGLISH: Locale = Locale {
 };
 
 /// The names of a `language.txt`, which has a line for each.
-#[cfg(test)]
-const NAMES: [&str; 15] = [
+#[cfg(any(test, feature = "std"))]
+pub(crate) const NAMES: [&str; 15] = [
     "name",
     "months",
     "short months",

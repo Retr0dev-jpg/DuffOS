@@ -10,6 +10,7 @@
 //!                              several machines at once
 //! cargo xtask vmware           build everything and write a VMware virtual machine
 //! cargo xtask dist             build everything and collect the files of a release
+//! cargo xtask words            say which texts have no translation
 //! ```
 //!
 //! Run `cargo xtask help` for all options.
@@ -26,6 +27,7 @@ mod qemu;
 mod scenarios;
 mod script;
 mod vmware;
+mod words;
 
 use std::env;
 use std::fs;
@@ -117,6 +119,9 @@ COMMANDS:
                          adapter on VMware's NAT network
     dist                 Build everything and collect the files of a release in build/dist:
                          the ISO image, a folder for VMware and a folder for QEMU
+    words                Say which texts of the system and its programs have no translation
+                         in one of the languages in the folders `languages`, and what
+                         is wrong in the files there. Builds nothing
     help                 Show this text
 
 OPTIONS for run:
@@ -155,7 +160,7 @@ OPTIONS for vmware:
 OPTIONS for build, image, iso, run and vmware:
     --features <list>    Cargo features for the kernel (for example crash-test)
 
-OPTIONS for every command that builds:
+OPTIONS for every command that builds, and for words:
     --apps <folder>      Where the programs are built from. An image holds the
                          system and its programs, which are a Cargo workspace of
                          their own: by default the folder `DuffOS Apps` next to
@@ -413,6 +418,10 @@ fn run() -> Result<()> {
             }
             let dist = dist::write_dist(&paths)?;
             println!("Release files: {}", dist.display());
+        }
+        "words" => {
+            reject_leftovers(&args)?;
+            words::run(&paths)?;
         }
         other => return Err(format!("unknown command {other:?} (see `cargo xtask help`)").into()),
     }

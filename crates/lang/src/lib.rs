@@ -34,8 +34,12 @@
 //! Whoever speaks to people carries a copy of this crate and sets the language
 //! of that copy ([`set`]), from the files that [`files`] names. How a language
 //! writes a date or a number is its [`Locale`].
+//!
+//! `cargo xtask words`, in the repository of the system and in the one of the
+//! programs, reads the marked texts out of the sources and says which of
+//! them has no translation (`host`, which is not part of the system).
 
-#![cfg_attr(not(test), no_std)]
+#![cfg_attr(not(any(test, feature = "std")), no_std)]
 
 extern crate alloc;
 
@@ -43,6 +47,8 @@ mod catalogue;
 mod current;
 pub mod files;
 mod fill;
+#[cfg(any(test, feature = "std"))]
+pub mod host;
 mod lines;
 mod locale;
 
