@@ -1,23 +1,39 @@
 //! The disks of the system.
 //!
 //! A storage driver registers every disk it finds here. The rest of the
-//! kernel refers to a disk by its number, through a [`DiskRef`], and does not
+//! kernel refers to a disk by its number, or by a [`DiskRef`], and does not
 //! need to know which driver is behind it. Keeping the disks in one place
 //! also lets the shutdown sequence stop all of them, whether or not a file
 //! system was mounted on them.
+//!
+//! Every disk has a lock of its own: a request waits for the other requests
+//! to the same disk, and never for another disk, which may be a slow stick or
+//! one that does not answer any more. The list itself has a lock as well,
+//! which is only held to look a disk up or to add one. What is known about a
+//! disk can be asked without either.
+//!
+//! A disk can go while the system runs. Whoever notices says so with
+//! [`mark_gone`], and every request to it fails from then on. It stays in the
+//! list, so that its number is never given to another disk: whoever still
+//! has the number must not find a different disk under it.
 //!
 //! It is also the place where failed requests are noticed: the caller gets
 //! the error, and the log gets a line about it.
 
 use alloc::boxed::Box;
 use alloc::string::String;
+use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::fmt;
+use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use duffos_fs::block::{BlockDevice, BlockError, SECTOR_SIZE};
+use duffos_fs::disk::{About, Disk, PciBridge, PciPath, Place, SectorsInUse};
 
+use crate::drivers::pci;
 use crate::klog::{log_info, log_warn};
 use crate::sync::Mutex;
+use crate::time;
 
 /// How many failed requests of one disk are written to the log. A disk
 /// that has broken down fails every request, and the lines that came before
@@ -25,83 +41,164 @@ use crate::sync::Mutex;
 /// counted, and the count is reported when the disk is stopped.
 const LOGGED_FAILURES: u64 = 4;
 
-/// A disk as the kernel uses it: a block device that can also be stopped.
-pub trait Disk: BlockDevice + Send {
-    /// Makes the disk safe to reset or to switch off: its write cache is
-    /// committed and, with `power_off`, it is told that the power is about
-    /// to go away. The disk is not used again afterwards.
-    ///
-    /// Returns what was done, in a few words, for the shutdown log.
-    fn stop(&mut self, power_off: bool) -> Result<&'static str, BlockError>;
-}
-
-struct Entry {
+/// A disk in the list.
+struct Slot {
+    number: usize,
+    /// Describes the disk in the log.
     name: String,
-    disk: Box<dyn Disk>,
+    place: Place,
+    about: About,
+    sectors: u64,
+    /// Set when the disk is not there any more.
+    gone: AtomicBool,
     /// Requests the disk did not carry out.
-    failures: u64,
+    failures: AtomicU64,
+    in_use: Mutex<SectorsInUse>,
+    /// The disk itself, until somebody takes it out to stop it.
+    disk: Mutex<Option<Box<dyn Disk>>>,
 }
 
-/// Disk access can take long, so the list is guarded by a [`Mutex`], which
-/// also serializes the requests to the disks.
-static DISKS: Mutex<Vec<Entry>> = Mutex::new("disks", Vec::new());
+/// All disks there ever were, by number. The lock is let go of before a disk
+/// is asked for anything.
+static DISKS: Mutex<Vec<Arc<Slot>>> = Mutex::new("disks", Vec::new());
 
-/// Adds a disk and returns its number. `name` describes it in the log.
-pub fn register(name: String, disk: Box<dyn Disk>) -> usize {
+/// Adds a disk to the list. `name` describes it in the log, `place` is where
+/// it is connected.
+pub fn register(name: String, place: Place, disk: Box<dyn Disk>) -> DiskRef {
+    let (about, sectors) = (disk.about(), disk.sector_count());
     let mut disks = DISKS.lock();
-    disks.push(Entry {
+    let slot = Arc::new(Slot {
+        number: disks.len(),
         name,
-        disk,
-        failures: 0,
+        place,
+        about,
+        sectors,
+        gone: AtomicBool::new(false),
+        failures: AtomicU64::new(0),
+        in_use: Mutex::new("disk-sectors", SectorsInUse::new(sectors)),
+        disk: Mutex::new("disk", Some(disk)),
     });
-    disks.len() - 1
+    disks.push(slot.clone());
+    DiskRef { slot }
 }
 
-/// Number of registered disks.
+/// How many disks were registered. Their numbers are those below.
 pub fn count() -> usize {
     DISKS.lock().len()
 }
 
-/// Gives access to disk `index`, if it exists.
-pub fn open(index: usize) -> Option<DiskRef> {
-    let disks = DISKS.lock();
-    let entry = disks.get(index)?;
-    Some(DiskRef {
-        index,
-        sectors: entry.disk.sector_count(),
-    })
+/// Gives access to disk `number`, if there is or was one.
+pub fn open(number: usize) -> Option<DiskRef> {
+    let slot = DISKS.lock().get(number)?.clone();
+    Some(DiskRef { slot })
 }
 
-/// Stops every disk and removes it from the list. `report` is called with
+/// Says that a disk is not there any more. Every request to it fails with
+/// [`BlockError::Removed`] from now on, also one that is under way.
+///
+/// This does not wait for the disk, so the task that looks after the USB ports
+/// can call it while a request hangs because of the very stick that is gone.
+pub fn mark_gone(number: usize) {
+    if let Some(disk) = open(number) {
+        disk.slot.gone.store(true, Ordering::Release);
+    }
+}
+
+/// Takes a disk out of the list, to be stopped and dropped by the caller.
+/// `None` if that was done before, or if there never was such a disk. Its
+/// number stays taken; requests to it fail with [`BlockError::DeviceError`],
+/// or with [`BlockError::Removed`] if it was said to be gone.
+///
+/// A request that is under way is waited for, but not for longer than
+/// `timeout_ms` milliseconds.
+pub fn take(number: usize, timeout_ms: u64) -> Result<Option<Box<dyn Disk>>, StopError> {
+    let Some(disk) = open(number) else {
+        return Ok(None);
+    };
+    let mut disk = disk.slot.disk.lock_timeout(timeout_ms).ok_or(StopError::Busy)?;
+    Ok(disk.take())
+}
+
+/// Why a disk could not be stopped.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StopError {
+    /// A request to it is under way and does not end.
+    Busy,
+    /// The disk did not do what it was told.
+    Disk(BlockError),
+}
+
+impl fmt::Display for StopError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            StopError::Busy => f.write_str("a task that did not stop is still using it"),
+            StopError::Disk(error) => write!(f, "{error}"),
+        }
+    }
+}
+
+/// Stops every disk and takes it out of the list. `report` is called with
 /// the number and the name of each disk, with how many of its requests
 /// failed while it was in use, and with how stopping it went.
 ///
-/// A request that is under way is waited for, but not for longer than
-/// `timeout_ms` milliseconds; if it has not finished by then, nothing is
-/// stopped and the result is `false`.
+/// Requests that are under way are waited for, but for all disks together
+/// not for longer than `timeout_ms` milliseconds. A disk that is still busy
+/// then is left as it is, and the result is `false`.
 pub fn stop_all(
     power_off: bool,
     timeout_ms: u64,
-    mut report: impl FnMut(usize, &str, u64, Result<&'static str, BlockError>),
+    mut report: impl FnMut(usize, &str, u64, Result<&'static str, StopError>),
 ) -> bool {
-    let Some(mut disks) = DISKS.lock_timeout(timeout_ms) else {
-        return false;
-    };
-    for (index, entry) in disks.iter_mut().enumerate() {
-        let result = entry.disk.stop(power_off);
-        report(index, &entry.name, entry.failures, result);
+    let end = time::uptime_ms() + timeout_ms;
+    let mut all = true;
+    for DiskRef { slot } in (0..count()).filter_map(open) {
+        let result = match take(slot.number, end.saturating_sub(time::uptime_ms())) {
+            Ok(None) => continue,
+            // It cannot be told to do anything any more.
+            Ok(Some(_)) if slot.is_gone() => Err(StopError::Disk(BlockError::Removed)),
+            Ok(Some(mut disk)) => disk.stop(power_off).map_err(StopError::Disk),
+            Err(error) => {
+                all = false;
+                Err(error)
+            }
+        };
+        report(slot.number, &slot.name, slot.failures.load(Ordering::Relaxed), result);
     }
-    disks.clear();
-    true
+    all
+}
+
+/// The way to a device on the PCI bus, for the [`Place`] of a disk.
+pub fn pci_path(location: pci::Location) -> PciPath {
+    let bridges: Vec<PciBridge> = pci::devices()
+        .iter()
+        .filter_map(|device| {
+            Some(PciBridge {
+                bus: device.location.bus,
+                device: device.location.device,
+                function: device.location.function,
+                secondary: device.secondary_bus?,
+            })
+        })
+        .collect();
+    PciPath::find(location.bus, location.device, location.function, &bridges)
+}
+
+/// Sectors of a disk that belong to somebody, see [`DiskRef::set_in_use`].
+/// Dropping it gives them back.
+pub struct InUse {
+    slot: Arc<Slot>,
+    first: u64,
+}
+
+impl Drop for InUse {
+    fn drop(&mut self) {
+        self.slot.in_use.lock().remove(self.first);
+    }
 }
 
 /// A registered disk, usable as a block device.
-///
-/// Requests fail with [`BlockError::DeviceError`] once the disks have been
-/// stopped.
 pub struct DiskRef {
-    index: usize,
-    sectors: u64,
+    slot: Arc<Slot>,
 }
 
 /// A number of sectors with the right form of the word, for the log.
@@ -138,7 +235,55 @@ impl fmt::Display for Request {
     }
 }
 
+impl Slot {
+    fn is_gone(&self) -> bool {
+        self.gone.load(Ordering::Acquire)
+    }
+
+    /// Passes a request on to the disk, after those that came before it.
+    fn request(&self, f: impl FnOnce(&mut dyn Disk) -> Result<(), BlockError>) -> Result<(), BlockError> {
+        // Nobody has to wait for a disk that is not there.
+        if self.is_gone() {
+            return Err(BlockError::Removed);
+        }
+        let mut disk = self.disk.lock();
+        match disk.as_mut() {
+            // It went while this request waited for its turn.
+            _ if self.is_gone() => Err(BlockError::Removed),
+            None => Err(BlockError::DeviceError),
+            // If it goes in the middle of the request, that is the reason why
+            // the request fails, whatever the driver took it for.
+            Some(disk) => f(disk.as_mut()).map_err(|error| if self.is_gone() { BlockError::Removed } else { error }),
+        }
+    }
+}
+
 impl DiskRef {
+    /// The number of the disk.
+    pub fn number(&self) -> usize {
+        self.slot.number
+    }
+
+    /// Where the disk is connected.
+    pub fn place(&self) -> &Place {
+        &self.slot.place
+    }
+
+    /// What the disk said about itself when it was registered.
+    pub fn about(&self) -> &About {
+        &self.slot.about
+    }
+
+    /// Takes `sectors` sectors from `first` on for a volume, or for whoever
+    /// writes to them by itself, for as long as the result is kept. `None` if
+    /// some of them are in use already, or are not on the disk.
+    pub fn set_in_use(&self, first: u64, sectors: u64) -> Option<InUse> {
+        self.slot.in_use.lock().add(first, sectors).then(|| InUse {
+            slot: self.slot.clone(),
+            first,
+        })
+    }
+
     /// Passes a request on to the disk. One that fails is counted, and the
     /// first few of each disk are logged.
     fn request(
@@ -146,24 +291,17 @@ impl DiskRef {
         request: Request,
         f: impl FnOnce(&mut dyn Disk) -> Result<(), BlockError>,
     ) -> Result<(), BlockError> {
-        let (error, failures) = {
-            let mut disks = DISKS.lock();
-            let entry = disks.get_mut(self.index).ok_or(BlockError::DeviceError)?;
-            match f(entry.disk.as_mut()) {
-                Ok(()) => return Ok(()),
-                Err(error) => {
-                    entry.failures += 1;
-                    (error, entry.failures)
-                }
-            }
+        let Err(error) = self.slot.request(f) else {
+            return Ok(());
         };
-        // The disks have been let go of by now: writing the log takes time,
+        // The disk has been let go of by now: writing the log takes time,
         // and nobody should have to wait for a disk because of it.
+        let failures = self.slot.failures.fetch_add(1, Ordering::Relaxed) + 1;
         if failures <= LOGGED_FAILURES {
-            log_warn!("Disk {} — {request}: {error}", self.index);
+            log_warn!("Disk {} — {request}: {error}", self.number());
         }
         if failures == LOGGED_FAILURES {
-            log_info!("Disk {}: from now on its failed requests are counted, not logged", self.index);
+            log_info!("Disk {}: from now on its failed requests are counted, not logged", self.number());
         }
         Err(error)
     }
@@ -171,7 +309,7 @@ impl DiskRef {
 
 impl BlockDevice for DiskRef {
     fn sector_count(&self) -> u64 {
-        self.sectors
+        self.slot.sectors
     }
 
     fn read(&mut self, lba: u64, buffer: &mut [u8]) -> Result<(), BlockError> {

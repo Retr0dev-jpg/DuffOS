@@ -17,15 +17,16 @@
 //! Register and structure layouts follow the AHCI specification, revision
 //! 1.3.1. Nothing here is specific to one controller model.
 
+use alloc::string::ToString;
 use alloc::vec::Vec;
 use core::fmt;
 
 use duffos_fs::block::{BlockDevice, BlockError, SECTOR_SIZE, check_range};
+use duffos_fs::disk::{About, Disk};
 use duffos_kcore::ata::{self, COMMAND_FIS_BYTES, FlushCommand, IDENTIFY_BYTES, Identity, IdentifyError, command};
 use duffos_kcore::pci::{Bar, COMMAND_BUS_MASTER, COMMAND_INTERRUPT_DISABLE, COMMAND_MEMORY};
 
 use crate::arch::cpu;
-use crate::drivers::disk::Disk;
 use crate::drivers::pci;
 use crate::mm::dma::DmaBuffer;
 use crate::mm::mmio::MmioRegion;
@@ -499,6 +500,14 @@ impl AhciDisk {
 }
 
 impl Disk for AhciDisk {
+    fn about(&self) -> About {
+        About {
+            model: self.identity.model.to_string(),
+            serial: self.identity.serial.to_string(),
+            removable: false,
+        }
+    }
+
     fn stop(&mut self, power_off: bool) -> Result<&'static str, BlockError> {
         let flushed = self.flush();
         // A disk that is told beforehand parks its heads in an orderly way

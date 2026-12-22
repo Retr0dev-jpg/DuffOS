@@ -10,9 +10,8 @@
 //! and is gone when the computer is switched off or restarted.
 
 use duffos_fs::block::{BlockDevice, BlockError, SECTOR_SIZE, check_range};
+use duffos_fs::disk::{About, Disk};
 use duffos_kcore::pieces::{Part, parts};
-
-use super::disk::Disk;
 
 /// Memory used as a disk. The memory is in pieces of equal size, which need
 /// not be next to each other.
@@ -96,6 +95,13 @@ impl BlockDevice for RamDisk {
 }
 
 impl Disk for RamDisk {
+    fn about(&self) -> About {
+        About {
+            model: "RAM disk".into(),
+            ..About::default()
+        }
+    }
+
     fn stop(&mut self, _power_off: bool) -> Result<&'static str, BlockError> {
         Ok("its contents are not kept")
     }

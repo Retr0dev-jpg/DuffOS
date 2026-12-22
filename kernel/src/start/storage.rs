@@ -6,6 +6,7 @@ use alloc::format;
 use alloc::vec::Vec;
 
 use duffos_fs::block::{BlockDevice, Partition, SECTOR_SIZE};
+use duffos_fs::disk::Place;
 use duffos_fs::fat32::Fat32;
 use duffos_fs::gpt::{self, GptError, GptPartition, Guid};
 use duffos_fs::{FileSystem, FsError};
@@ -23,7 +24,6 @@ use crate::util::Mib;
 /// a live medium becomes a disk of its own, ahead of all others, so that its
 /// file system is the one that gets mounted.
 pub fn start_storage_driver(live_image: Option<LiveImage>) {
-    let mut ram_disk = false;
     if let Some(image) = live_image {
         // SAFETY: the firmware set the pieces of the image aside for the
         // kernel (memory of the type "loader data"), so the frame allocator
@@ -31,8 +31,7 @@ pub fn start_storage_driver(live_image: Option<LiveImage>) {
         // identity mapped writable.
         match unsafe { RamDisk::new(image.chunk_addresses(), image.chunk_bytes, image.bytes) } {
             Some(disk) => {
-                let number = disk::register("RAM disk".into(), Box::new(disk));
-                ram_disk = true;
+                let number = disk::register("RAM disk".into(), Place::Memory, Box::new(disk)).number();
                 log_ok!(
                     "Registered live image as disk {number} (RAM disk, {}, {} sectors)",
                     Mib(image.bytes),
@@ -47,7 +46,6 @@ pub fn start_storage_driver(live_image: Option<LiveImage>) {
     }
 
     let mut controllers = 0;
-    let mut disks = 0;
     for device in pci::devices().iter().filter(|device| device.is_ahci()) {
         controllers += 1;
         let host = match ahci::init(device) {
@@ -75,17 +73,21 @@ pub fn start_storage_driver(live_image: Option<LiveImage>) {
                 PortOutcome::Disk(found) => {
                     let identity = *found.identity();
                     let name = format!("{} on AHCI port {port}", identity.model);
-                    let number = disk::register(name, Box::new(found));
-                    disks += 1;
+                    let place = Place::Sata {
+                        pci: disk::pci_path(device.location),
+                        port: port.into(),
+                    };
+                    let disk = disk::register(name, place, Box::new(found));
+                    let number = disk.number();
                     log_ok!(
                         "Detected SATA disk on AHCI port {port} as disk {number} ({}, {}, {} sectors)",
-                        identity.model,
-                        Mib(identity.sectors * SECTOR_SIZE as u64),
-                        identity.sectors
+                        disk.about().model,
+                        Mib(disk.sector_count() * SECTOR_SIZE as u64),
+                        disk.sector_count()
                     );
                     log_info!(
                         "Disk {number}: serial number {}, firmware {}, write cache {}",
-                        identity.serial,
+                        disk.about().serial,
                         identity.firmware,
                         if identity.write_cache_enabled { "on" } else { "off" }
                     );
@@ -97,9 +99,15 @@ pub fn start_storage_driver(live_image: Option<LiveImage>) {
         }
     }
     // USB disks come after the SATA disks, in the order of their ports.
-    let usb_disks = usb::register_disks();
+    usb::register_disks();
+    let found = |here: fn(&Place) -> bool| {
+        (0..disk::count()).filter_map(disk::open).filter(|disk| here(disk.place())).count()
+    };
+    let ram_disks = found(|place| matches!(place, Place::Memory));
+    let sata_disks = found(|place| matches!(place, Place::Sata { .. }));
+    let usb_disks = found(|place| matches!(place, Place::Usb { .. }));
     let count = |disks: usize| if disks == 1 { "disk" } else { "disks" };
-    match (disks, usb_disks) {
+    match (sata_disks, usb_disks) {
         (0, 0) => {
             // What could have held a disk decides what is said to be missing.
             let (missing, hint) = match (controllers, usb::has_controller()) {
@@ -111,18 +119,18 @@ pub fn start_storage_driver(live_image: Option<LiveImage>) {
                 ),
                 (_, true) => ("SATA disk and no USB disk", ""),
             };
-            if ram_disk {
+            if ram_disks > 0 {
                 // A system started from a live medium needs no disk of its own.
                 log_info!("No {missing} found; the RAM disk is the only disk");
             } else {
                 log_fail!("Storage driver — no {missing} found{hint}");
             }
         }
-        (_, 0) => log_ok!("Started storage driver (AHCI, {disks} {})", count(disks)),
+        (_, 0) => log_ok!("Started storage driver (AHCI, {sata_disks} {})", count(sata_disks)),
         (0, _) => log_ok!("Started storage driver (USB, {usb_disks} {})", count(usb_disks)),
         _ => log_ok!(
-            "Started storage driver (AHCI, {disks} {}; USB, {usb_disks} {})",
-            count(disks),
+            "Started storage driver (AHCI, {sata_disks} {}; USB, {usb_disks} {})",
+            count(sata_disks),
             count(usb_disks)
         ),
     }
@@ -195,9 +203,13 @@ pub fn mount_root_file_system() {
         log_fail!("Root file system — no basic data partition named \"{ROOT_PARTITION_NAME}\" found");
         return;
     };
-    let device =
-        disk::open(number).and_then(|disk| Partition::new(disk, partition.first_lba, partition.sectors()).ok());
-    let Some(device) = device else {
+    // The sectors belong to the volume for as long as it is mounted.
+    let (first, sectors) = (partition.first_lba, partition.sectors());
+    let device = disk::open(number).and_then(|disk| {
+        let in_use = disk.set_in_use(first, sectors)?;
+        Some((Partition::new(disk, first, sectors).ok()?, in_use))
+    });
+    let Some((device, in_use)) = device else {
         log_fail!("Root file system — partition {} of disk {number} cannot be opened", partition.number);
         return;
     };
@@ -241,7 +253,7 @@ pub fn mount_root_file_system() {
         Err(error) => log_warn!("Root file system — mounted, but its free space is unknown ({error})"),
     }
 
-    if !fs::set_root(volume) {
+    if !fs::set_root(volume, in_use) {
         log_fail!("File system service — a root file system is already mounted");
         return;
     }

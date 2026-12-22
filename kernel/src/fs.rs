@@ -14,13 +14,15 @@ use duffos_fs::block::Partition;
 use duffos_fs::fat32::Fat32;
 use duffos_fs::{FileSystem, FsError, Metadata, Timestamp, VolumeInfo, WriteMode};
 
-use crate::drivers::disk::DiskRef;
+use crate::drivers::disk::{DiskRef, InUse};
 use crate::sync::Mutex;
 
 /// The root volume: FAT32 on a partition of one of the disks.
 pub type RootVolume = Fat32<Partition<DiskRef>>;
 
-static ROOT: Mutex<Option<RootVolume>> = Mutex::new("root-volume", None);
+/// The root volume, and what keeps its sectors from being used by anybody
+/// else.
+static ROOT: Mutex<Option<(RootVolume, InUse)>> = Mutex::new("root-volume", None);
 /// Counts the calls that may have changed something on the volume.
 static GENERATION: AtomicU64 = AtomicU64::new(0);
 
@@ -40,14 +42,14 @@ pub fn clock() -> Timestamp {
     }
 }
 
-/// Makes `volume` the root file system. Returns `false`, and leaves things
-/// as they are, if there already is one.
-pub fn set_root(volume: RootVolume) -> bool {
+/// Makes `volume`, whose sectors are `in_use`, the root file system. Returns
+/// `false`, and leaves things as they are, if there already is one.
+pub fn set_root(volume: RootVolume, in_use: InUse) -> bool {
     let mut root = ROOT.lock();
     if root.is_some() {
         return false;
     }
-    *root = Some(volume);
+    *root = Some((volume, in_use));
     true
 }
 
@@ -56,11 +58,12 @@ pub fn set_root(volume: RootVolume) -> bool {
 pub struct StillInUse;
 
 /// Takes the root volume out of service, for unmounting at shutdown.
-/// Afterwards every call fails with [`FsError::NotMounted`].
+/// Afterwards every call fails with [`FsError::NotMounted`]. Its sectors stay
+/// in use until what comes with it is dropped.
 ///
 /// A call that is under way is waited for, but not for longer than
 /// `timeout_ms` milliseconds.
-pub fn take_root(timeout_ms: u64) -> Result<Option<RootVolume>, StillInUse> {
+pub fn take_root(timeout_ms: u64) -> Result<Option<(RootVolume, InUse)>, StillInUse> {
     let volume = ROOT.lock_timeout(timeout_ms).ok_or(StillInUse)?.take();
     GENERATION.fetch_add(1, Ordering::Relaxed);
     Ok(volume)
@@ -78,7 +81,9 @@ pub fn generation() -> u64 {
 }
 
 fn read_only<R>(f: impl FnOnce(&mut RootVolume) -> Result<R, FsError>) -> Result<R, FsError> {
-    f(ROOT.lock().as_mut().ok_or(FsError::NotMounted)?)
+    let mut root = ROOT.lock();
+    let (volume, _) = root.as_mut().ok_or(FsError::NotMounted)?;
+    f(volume)
 }
 
 fn modifying<R>(f: impl FnOnce(&mut RootVolume) -> Result<R, FsError>) -> Result<R, FsError> {

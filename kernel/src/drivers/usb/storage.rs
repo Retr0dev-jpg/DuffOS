@@ -6,8 +6,8 @@
 //! the device ends it with a status on the bulk IN endpoint. The driver
 //! does what DuffOS needs to read and write sectors, and no more:
 //!
-//! * One command at a time, waited for. The list of disks serializes the
-//!   requests.
+//! * One command at a time, waited for. Every disk in the list of disks has
+//!   a lock, which serializes the requests to it.
 //! * Data passes through a 64 KiB buffer of the driver, as in the AHCI
 //!   driver, so a command moves at most 128 sectors. The buffer does not
 //!   cross a 64 KiB boundary, which lets one transfer request describe it.
@@ -21,16 +21,18 @@
 //! working on. A command the device says has failed is followed by the
 //! question why.
 
+use alloc::format;
+use alloc::string::String;
 use core::fmt;
 
 use duffos_fs::block::{BlockDevice, BlockError, SECTOR_SIZE, check_range};
+use duffos_fs::disk::{About, Disk};
 use duffos_kcore::label::Label;
 use duffos_kcore::scsi::{
     self, CAPACITY_10_BYTES, CAPACITY_16_BYTES, CBW_BYTES, CSW_BYTES, Capacity, Command, CommandStatus,
     DEVICE_TYPE_DISK, INQUIRY_BYTES, SENSE_BYTES, Sense, StatusError, sense_key,
 };
 
-use crate::drivers::disk::Disk;
 use crate::klog::log_info;
 use crate::mm::dma::DmaBuffer;
 use crate::task;
@@ -434,6 +436,15 @@ impl UsbDisk {
 }
 
 impl Disk for UsbDisk {
+    fn about(&self) -> About {
+        About {
+            model: format!("{} {}", self.info.vendor, self.info.product),
+            // What the disk answers to INQUIRY has none in it.
+            serial: String::new(),
+            removable: self.info.removable,
+        }
+    }
+
     fn stop(&mut self, power_off: bool) -> Result<&'static str, BlockError> {
         self.flush()?;
         if power_off {

@@ -32,7 +32,8 @@ use alloc::vec::Vec;
 use core::fmt::{self, Write};
 use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
-use duffos_fs::block::SECTOR_SIZE;
+use duffos_fs::block::{BlockDevice, SECTOR_SIZE};
+use duffos_fs::disk::Place;
 use duffos_kcore::usb::{
     self as layout, DescriptorError, Endpoint, Function, Setup, Speed, TransferType, UsbString, descriptor,
 };
@@ -551,11 +552,14 @@ fn start_input_of(name: PortName, device: &Attached) -> (usize, usize) {
 fn detach(name: PortName, device: Attached) {
     xhci::mark_removed(device.id);
     hid::remove(device.id);
+    let disks = device.functions.iter().filter_map(|function| match function {
+        Bound::Storage { disk, .. } => *disk,
+        Bound::Input(_) => None,
+    });
+    disks.clone().for_each(disk::mark_gone);
     log_info!("USB device on port {name} was removed: {}, {}", device.label(), device.functions_text());
-    for function in &device.functions {
-        if let Bound::Storage { disk: Some(number), .. } = function {
-            log_warn!("Disk {number} — its USB device was removed; what was not written to it yet is lost");
-        }
+    for number in disks {
+        log_warn!("Disk {number} — its USB device was removed; what was not written to it yet is lost");
     }
     if let Err(error) = xhci::close_device(device.id)
         && error != UsbError::Controller
@@ -750,10 +754,18 @@ pub fn has_controller() -> bool {
     ACTIVE.load(Ordering::Relaxed)
 }
 
+/// Where a disk on a port of a controller is connected.
+fn place_of(name: PortName) -> Place {
+    let location = poll(|usb| usb.hosts.get(name.host as usize).map(|host| host.location()));
+    location.map_or(Place::Unknown, |location| Place::Usb {
+        pci: disk::pci_path(location),
+        ports: Vec::from([name.port]),
+    })
+}
+
 /// Starts the driver for every USB storage device that was found and
-/// registers its disk. Returns the number of disks.
-pub fn register_disks() -> usize {
-    let mut disks = 0;
+/// registers its disk.
+pub fn register_disks() {
     let mut records = PORTS.lock();
     for record in records.iter_mut() {
         let name = record.name;
@@ -778,25 +790,23 @@ pub fn register_disks() -> usize {
             };
             let info = *found.info();
             let title = format!("{} {} on USB port {name}", info.vendor, info.product);
-            let number = disk::register(title, Box::new(found));
+            let registered = disk::register(title, place_of(name), Box::new(found));
+            let number = registered.number();
             *disk = Some(number);
-            disks += 1;
             log_ok!(
-                "Detected USB disk on port {name} as disk {number} ({} {}, {}, {} sectors)",
-                info.vendor,
-                info.product,
-                Mib(info.sectors * SECTOR_SIZE as u64),
-                info.sectors
+                "Detected USB disk on port {name} as disk {number} ({}, {}, {} sectors)",
+                registered.about().model,
+                Mib(registered.sector_count() * SECTOR_SIZE as u64),
+                registered.sector_count()
             );
             log_info!(
                 "Disk {number}: revision {}, {}{}",
                 info.revision,
-                if info.removable { "removable medium" } else { "fixed medium" },
+                if registered.about().removable { "removable medium" } else { "fixed medium" },
                 if info.units > 1 { "; only the first of its logical units is used" } else { "" }
             );
         }
     }
-    disks
 }
 
 /// Starts the drivers for the USB keyboards and mice that were found, and
