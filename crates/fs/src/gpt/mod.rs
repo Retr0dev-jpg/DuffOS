@@ -7,6 +7,13 @@
 //! A table counts in sectors of the disk it was made on, and its header is
 //! in the second of them. Everything that leaves this module is in units of
 //! 512 bytes, as every address in this crate is.
+//!
+//! [`read`] is for whoever wants to know what is on a disk. [`Table`] is for
+//! making a table and for changing one.
+
+mod write;
+
+pub use write::{Table, TableError};
 
 use alloc::string::String;
 use alloc::vec;
@@ -143,6 +150,33 @@ fn guid_at(bytes: &[u8], offset: usize) -> Guid {
     Guid(raw)
 }
 
+/// Where a header and an entry have what this module reads and writes.
+mod field {
+    use core::ops::Range;
+
+    pub const SIGNATURE: &[u8] = b"EFI PART";
+    pub const HEADER_SIZE: usize = 12;
+    pub const HEADER_CHECKSUM: Range<usize> = 16..20;
+    /// The sector the header itself is in, and the one of the other copy.
+    pub const THIS_HEADER: usize = 24;
+    pub const OTHER_HEADER: usize = 32;
+    /// The sectors that partitions may lie in, the last one included.
+    pub const FIRST_USABLE: usize = 40;
+    pub const LAST_USABLE: usize = 48;
+    pub const DISK_GUID: usize = 56;
+    pub const ENTRIES: usize = 72;
+    pub const ENTRY_COUNT: usize = 80;
+    pub const ENTRY_SIZE: usize = 84;
+    pub const ENTRIES_CHECKSUM: usize = 88;
+
+    pub const TYPE_GUID: usize = 0;
+    pub const UNIQUE_GUID: usize = 16;
+    pub const FIRST: usize = 32;
+    pub const LAST: usize = 40;
+    /// In UTF-16, filled up with zeros.
+    pub const NAME: Range<usize> = 56..128;
+}
+
 /// Smallest header the specification allows.
 const MIN_HEADER_SIZE: usize = 92;
 /// Smallest partition entry the specification allows.
@@ -155,18 +189,22 @@ const MAX_ENTRY_ARRAY_BYTES: usize = 1024 * 1024;
 /// header full of zeros.
 fn header_checksum(header: &[u8]) -> u32 {
     let mut crc = Crc32::new();
-    crc.add(&header[..16]);
-    crc.add(&[0; 4]);
-    crc.add(&header[20..]);
+    crc.add(&header[..field::HEADER_CHECKSUM.start]);
+    crc.add(&[0; field::HEADER_CHECKSUM.end - field::HEADER_CHECKSUM.start]);
+    crc.add(&header[field::HEADER_CHECKSUM.end..]);
     crc.value()
 }
 
 /// One of the two copies of a table, found to be in order.
+#[derive(Debug, Clone)]
 struct TableCopy {
     /// The size of the sectors the table counts in.
     sector_bytes: u32,
     /// The whole sector that holds the header.
     header: Vec<u8>,
+    /// The array of entries, as long as the header says.
+    entries: Vec<u8>,
+    /// What the used entries say.
     partitions: Vec<GptPartition>,
 }
 
@@ -177,22 +215,22 @@ impl TableCopy {
         let units = units_in(sector_bytes);
         let mut header = vec![0u8; sector_bytes as usize];
         device.read(header_lba * units, &mut header)?;
-        if &header[0..8] != b"EFI PART" {
+        if !header.starts_with(field::SIGNATURE) {
             return Err(GptError::NoTable);
         }
-        let header_size = u32_at(&header, 12) as usize;
+        let header_size = u32_at(&header, field::HEADER_SIZE) as usize;
         if !(MIN_HEADER_SIZE..=header.len()).contains(&header_size) {
             return Err(GptError::Corrupt("header size"));
         }
-        if header_checksum(&header[..header_size]) != u32_at(&header, 16) {
+        if header_checksum(&header[..header_size]) != u32_at(&header, field::HEADER_CHECKSUM.start) {
             return Err(GptError::Corrupt("header checksum"));
         }
-        if u64_at(&header, 24) != header_lba {
+        if u64_at(&header, field::THIS_HEADER) != header_lba {
             return Err(GptError::Corrupt("header location"));
         }
 
-        let entry_count = u32_at(&header, 80) as usize;
-        let entry_size = u32_at(&header, 84) as usize;
+        let entry_count = u32_at(&header, field::ENTRY_COUNT) as usize;
+        let entry_size = u32_at(&header, field::ENTRY_SIZE) as usize;
         if entry_size < MIN_ENTRY_SIZE || !entry_size.is_multiple_of(8) {
             return Err(GptError::Corrupt("entry size"));
         }
@@ -200,37 +238,38 @@ impl TableCopy {
             .checked_mul(entry_size)
             .filter(|&bytes| bytes <= MAX_ENTRY_ARRAY_BYTES)
             .ok_or(GptError::Corrupt("entry count"))?;
-        let entries_lba = u64_at(&header, 72).checked_mul(units).ok_or(GptError::Corrupt("entry array location"))?;
+        let outside = GptError::Corrupt("entry array location");
+        let entries_lba = u64_at(&header, field::ENTRIES).checked_mul(units).ok_or(outside)?;
         let mut entries = vec![0u8; array_bytes.next_multiple_of(header.len())];
         match device.read(entries_lba, &mut entries) {
             Ok(()) => {}
-            Err(BlockError::OutOfRange) => return Err(GptError::Corrupt("entry array location")),
+            Err(BlockError::OutOfRange) => return Err(outside),
             Err(error) => return Err(error.into()),
         }
         entries.truncate(array_bytes);
-        if crc32(&entries) != u32_at(&header, 88) {
+        if crc32(&entries) != u32_at(&header, field::ENTRIES_CHECKSUM) {
             return Err(GptError::Corrupt("entry array checksum"));
         }
 
         let disk_sectors = device.sector_count() / units;
         let mut partitions = Vec::new();
         for (index, entry) in entries.chunks_exact(entry_size).enumerate() {
-            let type_guid = guid_at(entry, 0);
+            let type_guid = guid_at(entry, field::TYPE_GUID);
             if type_guid == Guid::UNUSED {
                 continue;
             }
-            let (first, last) = (u64_at(entry, 32), u64_at(entry, 40));
+            let (first, last) = (u64_at(entry, field::FIRST), u64_at(entry, field::LAST));
             if first > last || last >= disk_sectors {
                 return Err(GptError::Corrupt("partition outside of the disk"));
             }
-            let name = entry[56..128]
+            let name = entry[field::NAME]
                 .as_chunks::<2>().0.iter()
                 .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
                 .take_while(|&unit| unit != 0);
             partitions.push(GptPartition {
                 number: index as u32 + 1,
                 type_guid,
-                unique_guid: guid_at(entry, 16),
+                unique_guid: guid_at(entry, field::UNIQUE_GUID),
                 first_lba: first * units,
                 last_lba: (last + 1) * units - 1,
                 name: char::decode_utf16(name)
@@ -241,6 +280,7 @@ impl TableCopy {
         Ok(Self {
             sector_bytes,
             header,
+            entries,
             partitions,
         })
     }
@@ -289,7 +329,7 @@ impl TableCopy {
 pub fn read<D: BlockDevice>(device: &mut D) -> Result<Gpt, GptError> {
     let (copy, from_backup) = TableCopy::find_any(device)?;
     Ok(Gpt {
-        disk_guid: guid_at(&copy.header, 56),
+        disk_guid: guid_at(&copy.header, field::DISK_GUID),
         partitions: copy.partitions,
         from_backup,
         sector_bytes: copy.sector_bytes,

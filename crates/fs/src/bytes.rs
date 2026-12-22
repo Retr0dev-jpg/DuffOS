@@ -14,3 +14,11 @@ pub fn u64_at(bytes: &[u8], offset: usize) -> u64 {
     raw.copy_from_slice(&bytes[offset..offset + 8]);
     u64::from_le_bytes(raw)
 }
+
+pub fn put_u32(bytes: &mut [u8], offset: usize, value: u32) {
+    bytes[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+}
+
+pub fn put_u64(bytes: &mut [u8], offset: usize, value: u64) {
+    bytes[offset..offset + 8].copy_from_slice(&value.to_le_bytes());
+}
