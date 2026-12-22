@@ -68,6 +68,10 @@ impl<D: BlockDevice> BlockDevice for Watched<D> {
         self.inner.sector_count()
     }
 
+    fn native_sector_bytes(&self) -> u32 {
+        self.inner.native_sector_bytes()
+    }
+
     fn read(&mut self, lba: u64, buffer: &mut [u8]) -> Result<(), BlockError> {
         let result = self.inner.read(lba, buffer);
         self.failed |= result.is_err();

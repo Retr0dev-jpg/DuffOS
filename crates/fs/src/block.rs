@@ -1,11 +1,31 @@
-//! Block devices: storage addressed in 512-byte sectors.
+//! Block devices: storage addressed in units of 512 bytes.
+//!
+//! Disks have sectors of their own size: 512 bytes, or 4096 on many of
+//! today's. Nothing above the drivers has to know: every address and every
+//! length is counted in units of 512 bytes, and [`Whole`] stands between
+//! that and a disk whose sectors are larger.
 
+use alloc::boxed::Box;
 use alloc::vec;
 use alloc::vec::Vec;
 use core::fmt;
 
-/// Bytes per sector. DuffOS only supports disks with 512-byte logical sectors.
+/// Bytes in a unit of every address and length: a "sector" wherever nothing
+/// else is said, whatever the sectors of the disk itself are.
 pub const SECTOR_SIZE: usize = 512;
+/// The largest sector of a disk that can be used.
+pub const LARGEST_SECTOR: u32 = 4096;
+
+/// Whether a disk, a partition table or a volume can have sectors of this
+/// many bytes: 512, 1024, 2048 or 4096.
+pub const fn is_sector_size(bytes: u32) -> bool {
+    bytes.is_power_of_two() && bytes >= SECTOR_SIZE as u32 && bytes <= LARGEST_SECTOR
+}
+
+/// How many units of 512 bytes a sector of `bytes` bytes has.
+pub(crate) const fn units_in(bytes: u32) -> u64 {
+    bytes as u64 / SECTOR_SIZE as u64
+}
 
 /// Errors of a block device.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -32,10 +52,19 @@ impl fmt::Display for BlockError {
     }
 }
 
-/// A device that stores sectors.
+/// A device that stores sectors. All numbers are in units of 512 bytes.
 pub trait BlockDevice {
     /// Number of sectors on the device.
     fn sector_count(&self) -> u64;
+
+    /// The size of the sectors the disk really has, the smallest piece it can
+    /// write: 512, 1024, 2048 or 4096 bytes (see [`is_sector_size`]; a disk
+    /// with others is not used). A request that begins and ends with such a
+    /// piece costs the disk one access; for one that does not, [`Whole`]
+    /// reads and writes the pieces at its ends.
+    fn native_sector_bytes(&self) -> u32 {
+        SECTOR_SIZE as u32
+    }
 
     /// Reads `buffer.len() / 512` sectors starting at `lba`.
     fn read(&mut self, lba: u64, buffer: &mut [u8]) -> Result<(), BlockError>;
@@ -64,6 +93,10 @@ impl<T: BlockDevice + ?Sized> BlockDevice for &mut T {
         (**self).sector_count()
     }
 
+    fn native_sector_bytes(&self) -> u32 {
+        (**self).native_sector_bytes()
+    }
+
     fn read(&mut self, lba: u64, buffer: &mut [u8]) -> Result<(), BlockError> {
         (**self).read(lba, buffer)
     }
@@ -74,6 +107,128 @@ impl<T: BlockDevice + ?Sized> BlockDevice for &mut T {
 
     fn flush(&mut self) -> Result<(), BlockError> {
         (**self).flush()
+    }
+}
+
+/// So that a volume can be on whatever holds it: a partition, a device that
+/// decrypts, a disk in memory.
+impl<T: BlockDevice + ?Sized> BlockDevice for Box<T> {
+    fn sector_count(&self) -> u64 {
+        (**self).sector_count()
+    }
+
+    fn native_sector_bytes(&self) -> u32 {
+        (**self).native_sector_bytes()
+    }
+
+    fn read(&mut self, lba: u64, buffer: &mut [u8]) -> Result<(), BlockError> {
+        (**self).read(lba, buffer)
+    }
+
+    fn write(&mut self, lba: u64, data: &[u8]) -> Result<(), BlockError> {
+        (**self).write(lba, data)
+    }
+
+    fn flush(&mut self) -> Result<(), BlockError> {
+        (**self).flush()
+    }
+}
+
+/// Lets a disk that only takes whole sectors of its own size be used in
+/// units of 512 bytes.
+///
+/// A write that begins or ends inside a sector of the disk reads that sector,
+/// changes it and writes it back at once. Nothing is held back, so the disk
+/// gets the writes in the order the file system made them; and since a disk
+/// writes a sector of its own as a whole or not at all, a power cut leaves
+/// what was beside the change as it was.
+///
+/// The memory for one sector is taken when the disk is wrapped, and none
+/// after that.
+pub struct Whole<D> {
+    inner: D,
+    /// One sector of the disk, for the ends of requests.
+    piece: Vec<u8>,
+}
+
+impl<D: BlockDevice> Whole<D> {
+    /// Wraps a disk. `None` if its sectors are of a size no disk that can be
+    /// used has.
+    pub fn new(inner: D) -> Option<Self> {
+        let bytes = inner.native_sector_bytes();
+        is_sector_size(bytes).then(|| Self {
+            piece: vec![0; bytes as usize],
+            inner,
+        })
+    }
+
+    /// Gives the disk back.
+    pub fn into_inner(self) -> D {
+        self.inner
+    }
+
+    /// The next part of a request that has `left` bytes to go from `lba` on:
+    /// where it begins inside a sector of the disk, and how many bytes it
+    /// has. Either it is a number of whole sectors of the disk, or it lies
+    /// inside a single one.
+    fn next_part(&self, lba: u64, left: usize) -> (usize, usize) {
+        let piece = self.piece.len();
+        let within = (lba % (piece / SECTOR_SIZE) as u64) as usize * SECTOR_SIZE;
+        match within {
+            0 if left >= piece => (0, left / piece * piece),
+            _ => (within, left.min(piece - within)),
+        }
+    }
+}
+
+impl<D: BlockDevice> BlockDevice for Whole<D> {
+    fn sector_count(&self) -> u64 {
+        let units = (self.piece.len() / SECTOR_SIZE) as u64;
+        self.inner.sector_count() / units * units
+    }
+
+    fn native_sector_bytes(&self) -> u32 {
+        self.inner.native_sector_bytes()
+    }
+
+    fn read(&mut self, mut lba: u64, mut buffer: &mut [u8]) -> Result<(), BlockError> {
+        check_range(self.sector_count(), lba, buffer.len())?;
+        while !buffer.is_empty() {
+            let (within, length) = self.next_part(lba, buffer.len());
+            let (part, rest) = buffer.split_at_mut(length);
+            if length.is_multiple_of(self.piece.len()) {
+                self.inner.read(lba, part)?;
+            } else {
+                self.inner.read(lba - (within / SECTOR_SIZE) as u64, &mut self.piece)?;
+                part.copy_from_slice(&self.piece[within..within + length]);
+            }
+            lba += (length / SECTOR_SIZE) as u64;
+            buffer = rest;
+        }
+        Ok(())
+    }
+
+    fn write(&mut self, mut lba: u64, mut data: &[u8]) -> Result<(), BlockError> {
+        check_range(self.sector_count(), lba, data.len())?;
+        while !data.is_empty() {
+            let (within, length) = self.next_part(lba, data.len());
+            let (part, rest) = data.split_at(length);
+            if length.is_multiple_of(self.piece.len()) {
+                self.inner.write(lba, part)?;
+            } else {
+                let sector = lba - (within / SECTOR_SIZE) as u64;
+                self.inner.read(sector, &mut self.piece)?;
+                self.piece[within..within + length].copy_from_slice(part);
+                self.inner.write(sector, &self.piece)?;
+            }
+            lba += (length / SECTOR_SIZE) as u64;
+            data = rest;
+        }
+        Ok(())
+    }
+
+    fn flush(&mut self) -> Result<(), BlockError> {
+        self.inner.flush()
     }
 }
 
@@ -108,6 +263,10 @@ impl<D: BlockDevice> BlockDevice for Partition<D> {
         self.sectors
     }
 
+    fn native_sector_bytes(&self) -> u32 {
+        self.device.native_sector_bytes()
+    }
+
     fn read(&mut self, lba: u64, buffer: &mut [u8]) -> Result<(), BlockError> {
         check_range(self.sectors, lba, buffer.len())?;
         self.device.read(self.start + lba, buffer)
@@ -127,6 +286,8 @@ impl<D: BlockDevice> BlockDevice for Partition<D> {
 #[derive(Clone)]
 pub struct MemoryDisk {
     data: Vec<u8>,
+    /// Bytes in a sector of the disk.
+    native: u32,
     /// Number of write requests served so far.
     pub writes: u64,
     /// When set, every request fails with this error.
@@ -143,9 +304,26 @@ impl MemoryDisk {
     pub fn from_vec(data: Vec<u8>) -> Self {
         Self {
             data,
+            native: SECTOR_SIZE as u32,
             writes: 0,
             fail_with: None,
         }
+    }
+
+    /// Gives the disk sectors of `bytes` bytes. From then on it refuses, as
+    /// a real one does, whatever does not begin and end with one.
+    pub fn with_sectors_of(self, bytes: u32) -> Self {
+        Self { native: bytes, ..self }
+    }
+
+    fn check(&self, lba: u64, bytes: usize) -> Result<(), BlockError> {
+        if let Some(error) = self.fail_with {
+            return Err(error);
+        }
+        check_range(self.sector_count(), lba, bytes)?;
+        let native = self.native as u64;
+        let whole = (lba * SECTOR_SIZE as u64).is_multiple_of(native) && (bytes as u64).is_multiple_of(native);
+        if whole { Ok(()) } else { Err(BlockError::OutOfRange) }
     }
 
     /// Returns the image.
@@ -169,21 +347,19 @@ impl BlockDevice for MemoryDisk {
         (self.data.len() / SECTOR_SIZE) as u64
     }
 
+    fn native_sector_bytes(&self) -> u32 {
+        self.native
+    }
+
     fn read(&mut self, lba: u64, buffer: &mut [u8]) -> Result<(), BlockError> {
-        if let Some(error) = self.fail_with {
-            return Err(error);
-        }
-        check_range(self.sector_count(), lba, buffer.len())?;
+        self.check(lba, buffer.len())?;
         let start = lba as usize * SECTOR_SIZE;
         buffer.copy_from_slice(&self.data[start..start + buffer.len()]);
         Ok(())
     }
 
     fn write(&mut self, lba: u64, data: &[u8]) -> Result<(), BlockError> {
-        if let Some(error) = self.fail_with {
-            return Err(error);
-        }
-        check_range(self.sector_count(), lba, data.len())?;
+        self.check(lba, data.len())?;
         let start = lba as usize * SECTOR_SIZE;
         self.data[start..start + data.len()].copy_from_slice(data);
         self.writes += 1;
@@ -241,5 +417,82 @@ mod tests {
         assert_eq!(disk.as_slice()[11 * 512], 0xCD);
         assert!(Partition::new(&mut disk, 10, 7).is_err());
         assert!(Partition::new(&mut disk, u64::MAX, 2).is_err());
+    }
+
+    #[test]
+    fn sizes_a_sector_can_have() {
+        for bytes in [512, 1024, 2048, 4096] {
+            assert!(is_sector_size(bytes), "{bytes}");
+        }
+        for bytes in [0, 1, 256, 520, 528, 4224, 8192, 1 << 31, u32::MAX] {
+            assert!(!is_sector_size(bytes), "{bytes}");
+            assert!(Whole::new(MemoryDisk::new(64).with_sectors_of(bytes)).is_none(), "{bytes}");
+        }
+    }
+
+    #[test]
+    fn a_disk_with_large_sectors_takes_requests_of_every_length() {
+        const SECTORS: usize = 40;
+        let old: Vec<u8> = (0..SECTORS * SECTOR_SIZE).map(|i| (i / SECTOR_SIZE) as u8).collect();
+        for native in [512, 1024, 2048, 4096] {
+            let units = units_in(native) as usize;
+            for first in 0..=SECTORS {
+                for count in 0..=SECTORS - first {
+                    // The disk itself refuses what is not whole sectors of
+                    // its own, so what gets through was asked for rightly.
+                    let disk = MemoryDisk::from_vec(old.clone()).with_sectors_of(native);
+                    let mut whole = Whole::new(disk).unwrap();
+                    assert_eq!((whole.sector_count(), whole.native_sector_bytes()), (SECTORS as u64, native));
+                    let range = first * SECTOR_SIZE..(first + count) * SECTOR_SIZE;
+
+                    let mut buffer = vec![0xEE; range.len()];
+                    whole.read(first as u64, &mut buffer).unwrap();
+                    assert_eq!(buffer, old[range.clone()], "{native}: {count} from {first}");
+
+                    let new = vec![0x99; range.len()];
+                    whole.write(first as u64, &new).unwrap();
+                    let mut expected = old.clone();
+                    expected[range].copy_from_slice(&new);
+                    let disk = whole.into_inner();
+                    assert!(disk.as_slice() == expected, "{native}: {count} at {first} changed more than it should");
+                    // The sectors in the middle go in one request; only the
+                    // two ends need one of their own.
+                    let ends = usize::from(first % units != 0) + usize::from((first + count) % units != 0);
+                    assert!(disk.writes <= 1 + ends as u64, "{native}: {count} at {first} took {} writes", disk.writes);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn large_sectors_bound_the_disk_and_pass_errors_on() {
+        // The last sector is there in part only, so it does not count.
+        let mut whole = Whole::new(MemoryDisk::new(21).with_sectors_of(4096)).unwrap();
+        assert_eq!(whole.sector_count(), 16);
+        assert_eq!(whole.write(16, &[0; 512]), Err(BlockError::OutOfRange));
+        assert_eq!(whole.read(0, &mut [0; 100]), Err(BlockError::OutOfRange));
+        assert_eq!(whole.flush(), Ok(()));
+        whole.inner.fail_with = Some(BlockError::Timeout);
+        assert_eq!(whole.read(1, &mut [0; 512]), Err(BlockError::Timeout));
+        assert_eq!(whole.write(1, &[0; 512]), Err(BlockError::Timeout));
+        assert_eq!(whole.flush(), Err(BlockError::Timeout));
+    }
+
+    #[test]
+    fn a_boxed_device_and_a_partition_know_the_sectors_of_the_disk() {
+        let disk = MemoryDisk::new(32).with_sectors_of(4096);
+        let whole: Box<dyn BlockDevice> = Box::new(Whole::new(disk).unwrap());
+        // A partition may begin anywhere: what it is on sorts it out.
+        let mut partition = Partition::new(whole, 3, 20).unwrap();
+        assert_eq!(partition.native_sector_bytes(), 4096);
+        partition.write(1, &[7; 512]).unwrap();
+        let mut back = [0; 1536];
+        partition.read(0, &mut back).unwrap();
+        assert!(back[..512].iter().all(|&byte| byte == 0));
+        assert!(back[512..1024].iter().all(|&byte| byte == 7));
+        assert!(back[1024..].iter().all(|&byte| byte == 0));
+        assert_eq!(partition.flush(), Ok(()));
+        let native_of = |device: &mut dyn BlockDevice| device.native_sector_bytes();
+        assert_eq!(native_of(&mut &mut partition), 4096);
     }
 }

@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, HashSet};
 use std::io::{Cursor, Read, Seek, SeekFrom, Write};
 use std::rc::Rc;
 
-use duffos_fs::block::{BlockDevice, BlockError, MemoryDisk, Partition, SECTOR_SIZE};
+use duffos_fs::block::{BlockDevice, BlockError, MemoryDisk, Partition, SECTOR_SIZE, Whole};
 use duffos_fs::fat32::Fat32;
 use duffos_fs::{FileSystem, FsError, Timestamp, WriteMode, path};
 
@@ -175,10 +175,17 @@ impl fatfs::TimeProvider for OtherClock {
 static OTHER_CLOCK: OtherClock = OtherClock;
 
 fn format_with_fatfs(sectors: usize) -> Vec<u8> {
-    let mut image = vec![0u8; sectors * SECTOR_SIZE];
+    format_with_fatfs_and(sectors, SECTOR_SIZE)
+}
+
+/// A volume of `sectors` sectors of `sector_bytes` bytes, and with clusters
+/// of one sector.
+fn format_with_fatfs_and(sectors: usize, sector_bytes: usize) -> Vec<u8> {
+    let mut image = vec![0u8; sectors * sector_bytes];
     let options = fatfs::FormatVolumeOptions::new()
         .fat_type(fatfs::FatType::Fat32)
-        .bytes_per_cluster(512)
+        .bytes_per_sector(sector_bytes as u16)
+        .bytes_per_cluster(sector_bytes as u32)
         .volume_label(*b"TESTVOLUME ");
     fatfs::format_volume(Cursor::new(&mut image[..]), options).unwrap();
     image
@@ -222,21 +229,26 @@ fn fatfs_tree(fs: &Other<'_>) -> Tree {
 // --- A small FAT32 formatter ------------------------------------------------
 
 /// Formats a small FAT32 volume by hand, with 512-byte clusters.
+fn format_small(sectors: usize) -> Vec<u8> {
+    format_small_with(sectors, SECTOR_SIZE)
+}
+
+/// The same with sectors, and clusters, of `sector_bytes` bytes.
 ///
 /// `fatfs` cannot be used for this: by the official rule a volume with fewer
 /// than 65525 clusters is FAT16, whatever its layout says. The driver goes by
 /// the layout, like Windows and Linux do, so these volumes are FAT32 to it.
 /// Being small, they make it cheap to try thousands of variants.
-fn format_small(sectors: usize) -> Vec<u8> {
+fn format_small_with(sectors: usize, sector_bytes: usize) -> Vec<u8> {
     let reserved = 32;
-    let fat_sectors = sectors / 128 + 1;
+    let fat_sectors = sectors / (sector_bytes / 4) + 1;
     let clusters = sectors - reserved - 2 * fat_sectors;
-    let mut image = vec![0u8; sectors * SECTOR_SIZE];
+    let mut image = vec![0u8; sectors * sector_bytes];
 
     let boot = &mut image[..SECTOR_SIZE];
     boot[0..3].copy_from_slice(&[0xEB, 0x58, 0x90]);
     boot[3..11].copy_from_slice(b"DUFFTEST");
-    boot[11..13].copy_from_slice(&512u16.to_le_bytes());
+    boot[11..13].copy_from_slice(&(sector_bytes as u16).to_le_bytes());
     boot[13] = 1; // sectors per cluster
     boot[14..16].copy_from_slice(&(reserved as u16).to_le_bytes());
     boot[16] = 2; // FAT copies
@@ -251,7 +263,7 @@ fn format_small(sectors: usize) -> Vec<u8> {
     boot[510] = 0x55;
     boot[511] = 0xAA;
 
-    let info = &mut image[SECTOR_SIZE..2 * SECTOR_SIZE];
+    let info = &mut image[sector_bytes..sector_bytes + SECTOR_SIZE];
     info[0..4].copy_from_slice(&0x4161_5252u32.to_le_bytes());
     info[484..488].copy_from_slice(&0x6141_7272u32.to_le_bytes());
     info[488..492].copy_from_slice(&(clusters as u32 - 1).to_le_bytes());
@@ -259,7 +271,7 @@ fn format_small(sectors: usize) -> Vec<u8> {
     info[508..512].copy_from_slice(&0xAA55_0000u32.to_le_bytes());
 
     for copy in 0..2 {
-        let fat = (reserved + copy * fat_sectors) * SECTOR_SIZE;
+        let fat = (reserved + copy * fat_sectors) * sector_bytes;
         image[fat..fat + 4].copy_from_slice(&0x0FFF_FFF8u32.to_le_bytes());
         image[fat + 4..fat + 8].copy_from_slice(&0x0FFF_FFFFu32.to_le_bytes());
         // The root folder occupies cluster 2.
@@ -334,13 +346,13 @@ fn check(image: &[u8], strictness: Strictness) -> Checked {
     let clean = strictness == Strictness::Clean;
 
     assert_eq!(&image[510..512], &[0x55, 0xAA], "boot sector signature");
-    assert_eq!(u16_at(11), SECTOR_SIZE);
-    let cluster_bytes = image[13] as usize * SECTOR_SIZE;
+    let sector_bytes = u16_at(11);
+    let cluster_bytes = image[13] as usize * sector_bytes;
     let fat_copies = image[16] as usize;
-    let fat_bytes = u32_at(36) as usize * SECTOR_SIZE;
-    let fat_offset = u16_at(14) * SECTOR_SIZE;
+    let fat_bytes = u32_at(36) as usize * sector_bytes;
+    let fat_offset = u16_at(14) * sector_bytes;
     let data_offset = fat_offset + fat_copies * fat_bytes;
-    let cluster_count = ((u32_at(32) as usize * SECTOR_SIZE - data_offset) / cluster_bytes) as u32;
+    let cluster_count = ((u32_at(32) as usize * sector_bytes - data_offset) / cluster_bytes) as u32;
     let root_cluster = u32_at(44);
 
     if clean {
@@ -468,7 +480,7 @@ fn check(image: &[u8], strictness: Strictness) -> Checked {
     }
     if clean {
         assert_eq!(checked.lost_clusters, 0, "clusters are allocated but belong to nothing");
-        let info = u16_at(48) * SECTOR_SIZE;
+        let info = u16_at(48) * sector_bytes;
         if u32_at(info) == 0x4161_5252 && u32_at(info + 484) == 0x6141_7272 {
             let hint = u32_at(info + 488);
             assert!(
@@ -916,6 +928,66 @@ fn random_operations_agree_with_fatfs() {
     let checked = check(&image, Strictness::Clean);
     assert_eq!((checked.files, checked.folders), (0, 0));
     assert_eq!(checked.free_clusters + checked.folder_clusters.len() as u32, cluster_count);
+}
+
+// --- Disks and volumes with larger sectors --------------------------------------
+
+#[test]
+fn fatfs_and_the_driver_agree_on_volumes_with_larger_sectors() {
+    let mut rng = Rng(0x5EED_0010);
+    for sector_bytes in [1024, 2048, 4096] {
+        let mut model = Tree::new();
+        // Just enough sectors for FAT32, which is 264 MiB for the largest.
+        let mut image = format_with_fatfs_and(66 * 1024, sector_bytes);
+        with_fatfs(&mut image, |fs| {
+            for _ in 0..30 {
+                fatfs_operation(fs, &mut model, &mut rng);
+            }
+        });
+        let disk = MemoryDisk::from_vec(image).with_sectors_of(sector_bytes as u32);
+        let mut volume = Fat32::mount(Whole::new(disk).unwrap(), clock).unwrap();
+        assert_eq!(volume.info().unwrap().cluster_bytes as usize, sector_bytes);
+        assert_eq!(driver_tree(&mut volume), model, "{sector_bytes}");
+        for _ in 0..200 {
+            driver_operation(&mut volume, &mut model, &mut rng);
+        }
+        let free = volume.info().unwrap().free_bytes / sector_bytes as u64;
+        volume.unmount().unwrap();
+        let mut image = volume.into_device().into_inner().into_vec();
+        assert_eq!(check(&image, Strictness::Clean).free_clusters as u64, free, "{sector_bytes}");
+        with_fatfs(&mut image, |fs| {
+            assert_eq!(fatfs_tree(fs), model, "{sector_bytes}");
+            assert_eq!(fs.stats().unwrap().free_clusters() as u64, free, "{sector_bytes}");
+        });
+    }
+}
+
+#[test]
+fn any_volume_works_on_any_disk() {
+    let mut rng = Rng(0x5EED_0011);
+    // Also a volume that counts in smaller sectors than the disk has, as one
+    // does that was made through an adapter, and one that counts in larger.
+    for sector_bytes in [512, 1024, 2048, 4096] {
+        for native in [512, 1024, 2048, 4096] {
+            let case = format!("sectors of {sector_bytes} on a disk with {native}");
+            let mut model = Tree::new();
+            let mut image = format_small_with(4096, sector_bytes);
+            for _ in 0..3 {
+                let disk = MemoryDisk::from_vec(image).with_sectors_of(native);
+                let mut volume = Fat32::mount(Whole::new(disk).unwrap(), clock).unwrap();
+                assert_eq!(driver_tree(&mut volume), model, "{case}");
+                for _ in 0..150 {
+                    driver_operation(&mut volume, &mut model, &mut rng);
+                }
+                assert_eq!(driver_tree(&mut volume), model, "{case}");
+                assert_eq!(volume.check().unwrap().damage, None, "{case}");
+                volume.unmount().unwrap();
+                image = volume.into_device().into_inner().into_vec();
+                let checked = check(&image, Strictness::Clean);
+                assert_eq!(checked.files + checked.folders, model.len(), "{case}");
+            }
+        }
+    }
 }
 
 // --- Refusals -----------------------------------------------------------------

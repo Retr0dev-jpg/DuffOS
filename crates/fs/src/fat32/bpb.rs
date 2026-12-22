@@ -1,7 +1,8 @@
 //! The FAT32 boot sector ("BIOS parameter block") and the FSInfo sector.
 
 use crate::FsError;
-use crate::block::SECTOR_SIZE;
+use crate::block::{SECTOR_SIZE, is_sector_size, units_in};
+use crate::bytes::{u16_at, u32_at};
 
 /// Offset of the volume state byte in the boot sector. Bit 0 set means the
 /// volume was not cleanly unmounted. Windows, Linux and DuffOS all use it.
@@ -12,7 +13,9 @@ pub const STATE_DIRTY: u8 = 0x01;
 /// Largest number of data clusters a FAT32 volume can have.
 const MAX_CLUSTERS: u64 = 0x0FFF_FFF5;
 
-/// Where everything is on a FAT32 volume.
+/// Where everything is on a FAT32 volume. The sectors here are the units of
+/// 512 bytes that the whole crate counts in; a volume with larger ones is
+/// converted once, when its boot sector is read.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Geometry {
     pub sectors_per_cluster: u32,
@@ -56,44 +59,44 @@ impl Geometry {
     }
 }
 
-fn u16_at(bytes: &[u8], offset: usize) -> u16 {
-    u16::from_le_bytes([bytes[offset], bytes[offset + 1]])
-}
-
-fn u32_at(bytes: &[u8], offset: usize) -> u32 {
-    u32::from_le_bytes([bytes[offset], bytes[offset + 1], bytes[offset + 2], bytes[offset + 3]])
-}
-
 /// Validates a boot sector and derives the volume geometry from it.
 /// `device_sectors` is the size of the partition that holds the volume.
+///
+/// Everything a boot sector says is in its first 512 bytes, however large
+/// the sectors of the volume are.
 pub fn parse(sector: &[u8; SECTOR_SIZE], device_sectors: u64) -> Result<Geometry, FsError> {
     if sector[510] != 0x55 || sector[511] != 0xAA {
         return Err(FsError::Unsupported("no boot sector signature"));
     }
-    if u16_at(sector, 11) as usize != SECTOR_SIZE {
-        return Err(FsError::Unsupported("sector size is not 512 bytes"));
+    let sector_bytes = u16_at(sector, 11) as u32;
+    if !is_sector_size(sector_bytes) {
+        return Err(FsError::Unsupported("invalid sector size"));
     }
+    // From here on everything that counts sectors is made to count units.
+    let units = units_in(sector_bytes);
     let sectors_per_cluster = sector[13] as u32;
     if !sectors_per_cluster.is_power_of_two() || sectors_per_cluster > 128 {
         return Err(FsError::Unsupported("invalid cluster size"));
     }
-    let reserved_sectors = u16_at(sector, 14) as u64;
+    let sectors_per_cluster = sectors_per_cluster * units as u32;
+    let reserved_sectors = u16_at(sector, 14) as u64 * units;
     let fat_count = sector[16] as u32;
     if reserved_sectors == 0 || fat_count == 0 || fat_count > 4 {
         return Err(FsError::Unsupported("invalid FAT layout"));
     }
     // FAT12 and FAT16 have a fixed root directory and a 16-bit FAT size.
-    let fat_sectors = u32_at(sector, 36) as u64;
+    let fat_sectors = u32_at(sector, 36) as u64 * units;
     if u16_at(sector, 17) != 0 || u16_at(sector, 22) != 0 || fat_sectors == 0 {
         return Err(FsError::Unsupported("not a FAT32 volume"));
     }
     if u16_at(sector, 42) != 0 {
         return Err(FsError::Unsupported("unknown FAT32 version"));
     }
-    let total_sectors = match u16_at(sector, 19) {
-        0 => u32_at(sector, 32) as u64,
-        small => small as u64,
-    };
+    let total_sectors = units
+        * match u16_at(sector, 19) {
+            0 => u32_at(sector, 32) as u64,
+            small => small as u64,
+        };
     if total_sectors > device_sectors {
         return Err(FsError::Corrupt("volume is larger than its partition"));
     }
@@ -130,7 +133,7 @@ pub fn parse(sector: &[u8; SECTOR_SIZE], device_sectors: u64) -> Result<Geometry
 
     let fs_info_sector = match u16_at(sector, 48) as u64 {
         0 | 0xFFFF => None,
-        info if info < reserved_sectors => Some(info),
+        info if info * units < reserved_sectors => Some(info * units),
         _ => None,
     };
 
@@ -230,6 +233,17 @@ pub(crate) mod tests {
         sector
     }
 
+    /// An FSInfo sector that says nothing but that it is one.
+    pub(crate) fn fs_info() -> [u8; SECTOR_SIZE] {
+        let mut sector = [0u8; SECTOR_SIZE];
+        sector[0..4].copy_from_slice(&FS_INFO_LEAD_SIGNATURE.to_le_bytes());
+        sector[484..488].copy_from_slice(&FS_INFO_STRUCT_SIGNATURE.to_le_bytes());
+        sector[508..512].copy_from_slice(&FS_INFO_TRAIL_SIGNATURE.to_le_bytes());
+        sector[488..492].copy_from_slice(&FS_INFO_UNKNOWN.to_le_bytes());
+        sector[492..496].copy_from_slice(&FS_INFO_UNKNOWN.to_le_bytes());
+        sector
+    }
+
     #[test]
     fn derives_geometry() {
         let sector = boot_sector(200_000, 2);
@@ -248,6 +262,30 @@ pub(crate) mod tests {
         assert_eq!(geometry.cluster_offset(2), geometry.data_start * 512);
         assert_eq!(geometry.cluster_offset(3), (geometry.data_start + 2) * 512);
         assert_eq!(geometry.cluster_limit(), geometry.cluster_count + 2);
+    }
+
+    #[test]
+    fn larger_sectors_become_units_of_512_bytes() {
+        for (sector_bytes, units) in [(1024u32, 2u64), (2048, 4), (4096, 8)] {
+            // The same numbers as before, which now count larger sectors.
+            let plain = parse(&boot_sector(200_000, 2), 200_000).unwrap();
+            let mut sector = boot_sector(200_000, 2);
+            sector[11..13].copy_from_slice(&(sector_bytes as u16).to_le_bytes());
+            let geometry = parse(&sector, 200_000 * units).unwrap();
+            assert_eq!(geometry.sectors_per_cluster as u64, 2 * units);
+            assert_eq!(geometry.cluster_bytes() as u32, 2 * sector_bytes);
+            assert_eq!(geometry.fat_start, plain.fat_start * units);
+            assert_eq!(geometry.fat_sectors, plain.fat_sectors * units);
+            assert_eq!(geometry.data_start, plain.data_start * units);
+            assert_eq!(geometry.cluster_count, plain.cluster_count);
+            assert_eq!(geometry.total_sectors, 200_000 * units);
+            assert_eq!(geometry.fs_info_sector, Some(units));
+            // One unit less, and the volume does not fit.
+            assert!(matches!(parse(&sector, 200_000 * units - 1), Err(FsError::Corrupt(_))));
+            // The FSInfo sector has to lie in front of the FAT.
+            sector[48..50].copy_from_slice(&32u16.to_le_bytes());
+            assert_eq!(parse(&sector, 200_000 * units).unwrap().fs_info_sector, None);
+        }
     }
 
     #[test]
@@ -271,7 +309,10 @@ pub(crate) mod tests {
             parse(&sector, 200_000).unwrap_err()
         };
         assert!(matches!(reject(&|s| s[510] = 0), FsError::Unsupported(_)));
-        assert!(matches!(reject(&|s| s[12] = 8), FsError::Unsupported(_)), "2048-byte sectors");
+        assert!(matches!(reject(&|s| s[12] = 0), FsError::Unsupported(_)), "sectors of 0 bytes");
+        assert!(matches!(reject(&|s| s[12] = 1), FsError::Unsupported(_)), "sectors of 256 bytes");
+        assert!(matches!(reject(&|s| s[12] = 6), FsError::Unsupported(_)), "sectors of 1536 bytes");
+        assert!(matches!(reject(&|s| s[12] = 32), FsError::Unsupported(_)), "sectors of 8192 bytes");
         assert!(matches!(reject(&|s| s[13] = 3), FsError::Unsupported(_)));
         assert!(matches!(reject(&|s| s[13] = 0), FsError::Unsupported(_)));
         assert!(matches!(reject(&|s| s[14] = 0), FsError::Unsupported(_)));
@@ -297,11 +338,7 @@ pub(crate) mod tests {
         assert_eq!(parse_fs_info(&sector, &geometry), None);
         assert!(!update_fs_info(&mut sector, Some(1), 2));
 
-        sector[0..4].copy_from_slice(&FS_INFO_LEAD_SIGNATURE.to_le_bytes());
-        sector[484..488].copy_from_slice(&FS_INFO_STRUCT_SIGNATURE.to_le_bytes());
-        sector[508..512].copy_from_slice(&FS_INFO_TRAIL_SIGNATURE.to_le_bytes());
-        sector[488..492].copy_from_slice(&FS_INFO_UNKNOWN.to_le_bytes());
-        sector[492..496].copy_from_slice(&FS_INFO_UNKNOWN.to_le_bytes());
+        sector = fs_info();
         assert_eq!(
             parse_fs_info(&sector, &geometry),
             Some(FsInfo {

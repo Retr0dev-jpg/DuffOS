@@ -10,6 +10,7 @@ use alloc::vec::Vec;
 
 use super::name;
 use crate::Timestamp;
+use crate::bytes::u16_at;
 
 /// Size of one directory slot.
 pub const SLOT_SIZE: usize = 32;
@@ -87,10 +88,6 @@ pub struct Scan {
     /// Long-name slots that belong to no entry, as an interrupted write or a
     /// system without long-name support leaves them behind.
     pub orphans: Vec<usize>,
-}
-
-fn u16_at(bytes: &[u8], offset: usize) -> u16 {
-    u16::from_le_bytes([bytes[offset], bytes[offset + 1]])
 }
 
 /// Decodes a FAT date and time pair; `None` if it is not a real date.

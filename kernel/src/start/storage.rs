@@ -5,7 +5,7 @@ use alloc::boxed::Box;
 use alloc::format;
 use alloc::vec::Vec;
 
-use duffos_fs::block::{Partition, SECTOR_SIZE};
+use duffos_fs::block::{BlockDevice, Partition, SECTOR_SIZE};
 use duffos_fs::fat32::Fat32;
 use duffos_fs::gpt::{self, GptError, GptPartition, Guid};
 use duffos_fs::{FileSystem, FsError};
@@ -153,6 +153,12 @@ fn find_root_partition() -> Option<(usize, GptPartition)> {
         };
         if table.from_backup {
             log_warn!("Partition table of disk {number} — the primary copy is damaged; using the backup copy");
+        }
+        if table.sector_bytes != device.native_sector_bytes() {
+            log_info!(
+                "Partition table of disk {number} — it was written for {}-byte sectors; it is read that way",
+                table.sector_bytes
+            );
         }
         log_ok!(
             "Read partition table of disk {number} (GPT, {} {})",

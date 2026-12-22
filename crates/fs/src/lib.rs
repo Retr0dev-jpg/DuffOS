@@ -3,7 +3,8 @@
 //! * [`block`]: the block device interface a disk driver implements,
 //! * [`gpt`]: the GUID partition table,
 //! * [`fat32`]: the FAT32 file system driver (read and write, long names),
-//! * [`path`]: path syntax (`/` separated, `.` and `..`).
+//! * [`path`]: path syntax (`/` separated, `.` and `..`),
+//! * [`crc`]: the checksum of what is on a disk.
 //!
 //! The crate knows nothing about the kernel: it only needs an allocator. That
 //! lets `cargo test` run it on the host, where the FAT32 driver is checked
@@ -14,6 +15,8 @@
 extern crate alloc;
 
 pub mod block;
+mod bytes;
+pub mod crc;
 pub mod fat32;
 pub mod gpt;
 pub mod path;
