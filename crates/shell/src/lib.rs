@@ -3,9 +3,9 @@
 //!
 //! * [`parse`] takes a command line apart,
 //! * [`editor`] is the line editor with its history,
-//! * [`net`] holds the commands for the network,
-//! * [`Shell`] runs the built-in commands, and the programs that are named
-//!   by the path of their file.
+//! * [`net`] holds what the commands for the network share,
+//! * [`Shell`] runs the built-in commands, each of them a file under
+//!   `commands/`, and the programs that are named by the path of their file.
 //!
 //! The shell reaches the rest of the system only through the [`Env`] trait.
 //! In the kernel that is the terminal window and the file system service; in
@@ -312,7 +312,7 @@ impl Shell {
             }
         }
         let outcome = match (command, program) {
-            (Some(command), _) => command.run(self, &words[1..], &mut output),
+            (Some(command), _) => (command.run)(self, &words[1..], &mut output),
             (None, Some(path)) => {
                 run_program(&words[0], &path, &words[1..], &self.cwd, &mut output);
                 Outcome::Continue

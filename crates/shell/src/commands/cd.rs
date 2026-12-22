@@ -1,0 +1,48 @@
+//! `cd` and `pwd`: the current folder.
+
+use alloc::format;
+use alloc::string::String;
+
+use duffos_fs::{FsError, path};
+
+use super::{Command, no_arguments, stored_path};
+use crate::output::Output;
+use crate::{Outcome, Shell};
+
+pub(super) const CD: Command = Command {
+    name: "cd",
+    arguments: "[path]",
+    summary: "change the current folder (\"cd\" alone goes to \"/\")",
+    run: cd,
+};
+
+pub(super) const PWD: Command = Command {
+    name: "pwd",
+    arguments: "",
+    summary: "print the current folder",
+    run: pwd,
+};
+
+fn cd(shell: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Outcome {
+    let target = match arguments {
+        [] => path::ROOT,
+        [path] => path.as_str(),
+        _ => {
+            output.usage_error("too many arguments");
+            return Outcome::Continue;
+        }
+    };
+    match shell.resolve(target).and_then(|path| stored_path(output.env(), &path)) {
+        Ok((stored, true)) => shell.cwd = stored,
+        Ok((_, false)) => output.error(target, FsError::NotAFolder),
+        Err(error) => output.error(target, error),
+    }
+    Outcome::Continue
+}
+
+fn pwd(shell: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Outcome {
+    if no_arguments(arguments, output) {
+        output.text(&format!("{}\n", shell.cwd));
+    }
+    Outcome::Continue
+}
