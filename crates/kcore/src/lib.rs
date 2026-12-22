@@ -17,6 +17,7 @@ pub mod e1000;
 pub mod heap;
 pub mod hid;
 pub mod keyboard;
+pub mod lockorder;
 pub mod logring;
 pub mod mouse;
 pub mod pci;
