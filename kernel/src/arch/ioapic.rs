@@ -23,6 +23,9 @@ const REG_VERSION: u32 = 0x01;
 const REG_REDIRECTION: u32 = 0x10;
 
 const REDIRECTION_ACTIVE_LOW: u32 = 1 << 13;
+/// Set by the I/O APIC, for lines that interrupt by their level: a processor has
+/// been told of the interrupt and has not acknowledged it yet.
+const REDIRECTION_UNDER_WAY: u32 = 1 << 14;
 const REDIRECTION_LEVEL: u32 = 1 << 15;
 const REDIRECTION_MASKED: u32 = 1 << 16;
 
@@ -210,6 +213,18 @@ pub fn mask(gsi: u32) {
     if let Some((io_apic, line)) = state.locate(gsi) {
         io_apic.mask(line);
     }
+}
+
+/// Whether the last interrupt of a line that interrupts by its level is not over
+/// yet. It is when a processor acknowledges it, which the I/O APIC knows by the
+/// vector: with another one in its place it would wait for good, and the line
+/// would be silent.
+pub fn is_under_way(wiring: &Wiring) -> bool {
+    let state = STATE.lock();
+    wiring.level
+        && state.locate(wiring.gsi).is_some_and(|(io_apic, line)| {
+            io_apic.read(REG_REDIRECTION + line * 2) & REDIRECTION_UNDER_WAY != 0
+        })
 }
 
 /// Masks every line of every I/O APIC (used during shutdown). Returns the

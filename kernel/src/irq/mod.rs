@@ -46,7 +46,7 @@ use crate::drivers::pci;
 use crate::klog::{log_info, log_ok, log_warn};
 use crate::mm::tlb;
 use crate::sync::SpinLock;
-use crate::time;
+use crate::time::{self, Deadline};
 
 pub use selftest::self_test;
 
@@ -55,6 +55,9 @@ pub const VECTORS: RangeInclusive<u8> = FIRST_VECTOR..=FIRST_VECTOR + SLOTS as u
 const FIRST_VECTOR: u8 = 0x50;
 /// How many there are.
 const SLOTS: usize = 48;
+/// How long the first processor may take to get to an interrupt that was on its
+/// way when its line was masked. It does so as soon as it lets interrupts in.
+const UNDER_WAY_MS: u64 = 10;
 
 /// What is called when an interrupt arrives, with the number the driver gave
 /// along with it, for one that drives several devices. Runs with interrupts
@@ -306,7 +309,7 @@ fn release(place: Place) -> Option<Released> {
     if let Some(before) = &before {
         before.restore();
     }
-    let Removed { user, count, .. } = {
+    let Removed { user, count, line, .. } = {
         let mut table = TABLE.lock();
         let removed = table.remove(place)?;
         if let Some(line) = removed.line {
@@ -317,7 +320,12 @@ fn release(place: Place) -> Option<Released> {
         }
         removed
     };
-    while TABLE.lock().is_running(place.slot) {
+    // One more may be on its way to the first processor, which has interrupts
+    // masked. If that is this one, or if it takes too long, it is not waited for.
+    let patience = Deadline::after_ms(UNDER_WAY_MS);
+    let under_way =
+        || line.is_some_and(|line| cpu::interrupts_enabled() && ioapic::is_under_way(&line) && !patience.expired());
+    while TABLE.lock().is_running(place.slot) || under_way() {
         if !cpu::interrupts_enabled() {
             tlb::serve();
         }
@@ -370,8 +378,7 @@ pub fn dispatch(vector: u8) -> bool {
             GIVEN_UP.fetch_or(1 << slot, Ordering::Relaxed);
         }
         // With the lock still held: to another processor the interrupt is over
-        // when it is acknowledged, not before. The I/O APIC waits for that, and
-        // knows it by the vector, which may be somebody else's afterwards.
+        // when it is acknowledged, not before ([`ioapic::is_under_way`]).
         apic::end_of_interrupt();
         line
     };
