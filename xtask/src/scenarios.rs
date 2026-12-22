@@ -15,6 +15,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
+use crate::qemu::Need;
+use crate::script::{ForAll, ScriptOptions};
 use crate::{Output, Paths, Result, image, iso, programs, qemu, script};
 
 /// At most this many machines run at once unless `--jobs` says more.
@@ -164,13 +166,16 @@ pub fn parse_jobs(text: &str) -> Result<usize> {
 struct Scenario {
     name: String,
     path: PathBuf,
-    /// The kernel's features, as the scenario names them.
-    features: Option<String>,
-    /// The accelerator it asks for.
-    accel: String,
+    /// What it asks for before it starts.
+    options: ScriptOptions,
+}
+
+impl Scenario {
     /// Whether it goes on with the disk image the scenario before it left
     /// (`option keep-image`).
-    keeps_image: bool,
+    fn keeps_image(&self) -> bool {
+        self.options.disk.keep_image
+    }
 }
 
 /// The scenarios in runs that are not taken apart: a scenario that keeps
@@ -180,7 +185,7 @@ fn chains(scenarios: Vec<Scenario>) -> Vec<Vec<Scenario>> {
     let mut chains: Vec<Vec<Scenario>> = Vec::new();
     for scenario in scenarios {
         match chains.last_mut() {
-            Some(chain) if scenario.keeps_image => chain.push(scenario),
+            Some(chain) if scenario.keeps_image() => chain.push(scenario),
             _ => chains.push(vec![scenario]),
         }
     }
@@ -214,11 +219,12 @@ fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 
 /// Runs the scenarios whose name contains one of `filters` (all of them
 /// without a filter), `jobs` machines at once; with `part`, only that part
-/// of them. The serial log of each is kept as `build/logs/<name>.log`. A
-/// scenario that asks for an accelerator QEMU cannot use on this computer
-/// (the Windows hypervisor on another system, or where it is switched off)
-/// is skipped, and the reason is printed.
-pub fn run(paths: &Paths, filters: &[String], jobs: usize, part: Option<Part>) -> Result<()> {
+/// of them. `for_all` is what the command line says about every machine. The
+/// serial log of each is kept as `build/logs/<name>.log`. A scenario that
+/// asks for an accelerator QEMU cannot use on this computer (the Windows
+/// hypervisor on another system, or where it is switched off), or that needs
+/// something this QEMU does not give, is skipped, and the reason is printed.
+pub fn run(paths: &Paths, filters: &[String], jobs: usize, part: Option<Part>, for_all: &ForAll) -> Result<()> {
     let started = Instant::now();
     let directory = paths.root.join("tests").join("scenarios");
     let mut scenarios = Vec::new();
@@ -228,13 +234,7 @@ pub fn run(paths: &Paths, filters: &[String], jobs: usize, part: Option<Part>) -
         let is_script = path.extension().is_some_and(|extension| extension == "txt");
         if is_script && (filters.is_empty() || filters.iter().any(|filter| name.contains(filter.as_str()))) {
             let options = script::options(&path)?;
-            scenarios.push(Scenario {
-                name,
-                path,
-                features: options.features,
-                accel: options.config.accel,
-                keeps_image: options.keep_image,
-            });
+            scenarios.push(Scenario { name, path, options });
         }
     }
     scenarios.sort_by(|a, b| a.name.cmp(&b.name));
@@ -257,17 +257,21 @@ pub fn run(paths: &Paths, filters: &[String], jobs: usize, part: Option<Part>) -
         }
     }
 
-    // What stands in the way of each accelerator a scenario asks for. Plain
-    // emulation ("tcg") is part of every QEMU and is not looked into.
-    let mut problems: Vec<(String, Option<String>)> = vec![("tcg".into(), None)];
-    for scenario in chains.iter().flatten() {
-        if !problems.iter().any(|(known, _)| *known == scenario.accel) {
-            let problem = qemu::accelerator_problem(&scenario.accel)?;
-            problems.push((scenario.accel.clone(), problem));
+    if let Some(processors) = for_all.processors {
+        println!("Processors: {processors}, but for the scenarios that say themselves how many they want");
+    }
+
+    // Whether QEMU gives what the scenarios ask for. It is asked once for
+    // each thing.
+    let mut answers: Vec<Answer> = Vec::new();
+    for (accel, need) in chains.iter().flatten().flat_map(|scenario| scenario.options.asked_of_qemu()) {
+        if !answers.iter().any(|known| known.is_about(accel, need)) {
+            let obstacle = qemu::obstacle(accel, need)?;
+            answers.push(Answer { accel: accel.into(), need, obstacle });
         }
     }
 
-    let built = Built::build(paths, chains.iter().flatten().map(|scenario| scenario.features.as_deref()))?;
+    let built = Built::build(paths, chains.iter().flatten().map(|scenario| scenario.options.features.as_deref()))?;
 
     let count: usize = chains.iter().map(Vec::len).sum();
     let machines = jobs.min(chains.len());
@@ -290,7 +294,8 @@ pub fn run(paths: &Paths, filters: &[String], jobs: usize, part: Option<Part>) -
     let each = Machine {
         paths,
         built: &built,
-        problems: &problems,
+        answers: &answers,
+        for_all,
         logs: &logs,
         kept: machines > 1,
     };
@@ -331,12 +336,38 @@ pub fn run(paths: &Paths, filters: &[String], jobs: usize, part: Option<Part>) -
     }
 }
 
+/// What QEMU said about something the scenarios ask of it.
+struct Answer {
+    /// The accelerator it was asked with.
+    accel: String,
+    need: Option<&'static Need>,
+    /// What stands in the way of it on this computer, if anything.
+    obstacle: Option<String>,
+}
+
+impl Answer {
+    fn is_about(&self, accel: &str, need: Option<&Need>) -> bool {
+        self.accel == accel && self.need == need
+    }
+}
+
+/// Why a scenario cannot run on this computer, if it cannot: what stands in
+/// the way of the first thing it asks for that QEMU does not give.
+fn reason_to_skip<'a>(options: &ScriptOptions, answers: &'a [Answer]) -> Option<&'a str> {
+    options.asked_of_qemu().find_map(|(accel, need)| {
+        let answer = answers.iter().find(|answer| answer.is_about(accel, need))?;
+        answer.obstacle.as_deref()
+    })
+}
+
 /// What every machine needs to run a scenario.
 struct Machine<'a> {
     paths: &'a Paths,
     built: &'a Built,
-    /// What stands in the way of each accelerator, if anything.
-    problems: &'a [(String, Option<String>)],
+    /// What QEMU said about what the scenarios ask of it.
+    answers: &'a [Answer],
+    /// What the command line says about every machine.
+    for_all: &'a ForAll,
     logs: &'a Path,
     /// Whether the lines of a scenario are kept until it has ended,
     /// because several run at once.
@@ -348,23 +379,15 @@ impl Machine<'_> {
     /// prints what it did.
     fn run(&self, scenario: &Scenario, folder: &Path) -> Outcome {
         let name = &scenario.name;
-        let problem = self
-            .problems
-            .iter()
-            .find(|(accel, _)| *accel == scenario.accel)
-            .and_then(|(_, problem)| problem.as_deref());
-        if let Some(problem) = problem {
-            print_block(&format!(
-                "=== {name}: skipped (QEMU cannot use the accelerator {} here: {problem})\n",
-                scenario.accel
-            ));
+        if let Some(reason) = reason_to_skip(&scenario.options, self.answers) {
+            print_block(&format!("=== {name}: skipped ({reason})\n"));
             return Outcome::Skipped;
         }
         let output = if self.kept { Output::kept() } else { Output::live() };
         if !self.kept {
             println!("=== {name}");
         }
-        let result = script::run_in(self.paths, &scenario.path, folder, self.built, &output);
+        let result = script::run_in(self.paths, &scenario.path, folder, self.built, self.for_all, &output);
         let _ = fs::copy(folder.join("serial.log"), self.logs.join(format!("{name}.log")));
         let (outcome, last) = match result {
             Ok(()) => (Outcome::Passed, format!("=== {name}: passed")),
@@ -403,13 +426,9 @@ mod tests {
     use super::*;
 
     fn scenario(name: &str, keeps_image: bool) -> Scenario {
-        Scenario {
-            name: name.into(),
-            path: PathBuf::new(),
-            features: None,
-            accel: "tcg".into(),
-            keeps_image,
-        }
+        let mut options = ScriptOptions::default();
+        options.disk.keep_image = keeps_image;
+        Scenario { name: name.into(), path: PathBuf::new(), options }
     }
 
     fn names(chains: &[Vec<Scenario>]) -> Vec<Vec<&str>> {
@@ -471,20 +490,14 @@ mod tests {
             if path.extension().is_some_and(|extension| extension == "txt") {
                 let options = script::options(&path).unwrap();
                 let name = path.file_stem().unwrap().to_string_lossy().into_owned();
-                scenarios.push(Scenario {
-                    name,
-                    path,
-                    features: options.features,
-                    accel: options.config.accel,
-                    keeps_image: options.keep_image,
-                });
+                scenarios.push(Scenario { name, path, options });
             }
         }
         scenarios.sort_by(|a, b| a.name.cmp(&b.name));
         let all: Vec<String> = scenarios.iter().map(|scenario| scenario.name.clone()).collect();
         let keeping: Vec<String> = scenarios
             .iter()
-            .filter(|scenario| scenario.keeps_image)
+            .filter(|scenario| scenario.keeps_image())
             .map(|scenario| scenario.name.clone())
             .collect();
         assert!(all.len() > 100, "{} scenarios", all.len());
@@ -533,6 +546,30 @@ mod tests {
         assert_eq!(parse_jobs("12").unwrap(), 12);
         for wrong in ["0", "-1", "three", ""] {
             assert!(parse_jobs(wrong).is_err(), "{wrong:?}");
+        }
+    }
+
+    #[test]
+    fn a_scenario_is_skipped_for_the_first_thing_qemu_does_not_give() {
+        let asked = |script: &str| script::options_of(script).unwrap();
+        let x2apic = qemu::NEEDS.iter().find(|need| need.name == "x2apic");
+        assert!(x2apic.is_some());
+        let answer = |accel: &str, need: Option<&'static Need>, obstacle: Option<&str>| {
+            Answer { accel: accel.into(), need, obstacle: obstacle.map(String::from) }
+        };
+        let answers = [
+            answer("tcg", None, None),
+            answer("tcg", x2apic, Some("too old")),
+            answer("whpx", None, Some("no hypervisor")),
+            answer("whpx", x2apic, Some("no hypervisor either")),
+        ];
+        for (script, reason) in [
+            ("sleep 5\n", None),
+            ("option needs x2apic\n", Some("too old")),
+            ("option accel whpx\n", Some("no hypervisor")),
+            ("option needs x2apic\noption accel whpx\n", Some("no hypervisor")),
+        ] {
+            assert_eq!(reason_to_skip(&asked(script), &answers), reason, "{script:?}");
         }
     }
 

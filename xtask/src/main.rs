@@ -14,6 +14,7 @@
 //!
 //! Run `cargo xtask help` for all options.
 
+mod disks;
 mod dist;
 mod fatfix;
 mod image;
@@ -30,6 +31,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 use std::sync::{Arc, Mutex};
+
+use qemu::disk::{Bus, Media};
+use qemu::network::Network;
 
 /// Error type used throughout the tool: any error, shown to the user as text.
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
@@ -102,7 +106,7 @@ COMMANDS:
     iso                  Build everything and the ISO image (build/duffos.iso), a live
                          medium: started from it, DuffOS keeps its files in memory
     run                  Build everything and boot it in QEMU
-    script <file>        Run a scripted, headless QEMU session (see xtask/src/script.rs)
+    script <file>        Run a scripted, headless QEMU session (see xtask/src/script)
     test [filter...]     Run the test scenarios in tests/scenarios whose name contains
                          one of the filters (all of them without one), several
                          machines at once; serial logs go to build/logs
@@ -121,6 +125,7 @@ OPTIONS for run:
     --accel <name>       QEMU accelerator: tcg (default) or whpx
     --cpu <model>        QEMU CPU model (default: max with tcg, qemu64 with whpx)
     --memory <MiB>       Guest RAM in MiB (default: 512)
+    --smp <n>            How many processors the machine has (default: 1)
     --no-reboot          Exit QEMU instead of rebooting the guest
     --no-network         Leave out the network adapter. With it (an Intel 82574L,
                          QEMU's e1000e) the machine is on QEMU's own network and
@@ -135,6 +140,10 @@ OPTIONS for test:
                          the order of their names, beginning with the k-th. A
                          scenario that keeps the image of the one before it stays
                          with that one. The CI runs each part in a job of its own
+
+OPTIONS for test and script:
+    --smp <n>            Give every machine n processors whose scenario does not say
+                         itself how many it has (`option qemu -smp ...`)
 
 OPTIONS for vmware:
     --usb                Write another machine (build/vmware-usb/DuffOS.vmx): no SATA disk,
@@ -266,6 +275,17 @@ fn take_flag(args: &mut Vec<String>, name: &str) -> bool {
     }
 }
 
+/// Removes `--smp <n>` from the argument list and returns the number.
+fn take_processors(args: &mut Vec<String>) -> Result<Option<u32>> {
+    let Some(value) = take_option(args, "--smp")? else {
+        return Ok(None);
+    };
+    match value.parse() {
+        Ok(processors) if processors > 0 => Ok(Some(processors)),
+        _ => Err(format!("--smp takes how many processors a machine has, 1 or more, not {value:?}").into()),
+    }
+}
+
 fn reject_leftovers(args: &[String]) -> Result<()> {
     match args.first() {
         Some(arg) => Err(format!("unexpected argument {arg:?} (see `cargo xtask help`)").into()),
@@ -301,44 +321,43 @@ fn run() -> Result<()> {
             make_iso(&paths, features.as_deref())?;
         }
         "run" => {
-            let mut config = qemu::QemuConfig {
-                headless: take_flag(&mut args, "--headless"),
-                no_reboot: take_flag(&mut args, "--no-reboot"),
-                ..qemu::QemuConfig::default()
-            };
+            let mut config = qemu::QemuConfig::default();
+            config.console.headless = take_flag(&mut args, "--headless");
+            config.console.no_reboot = take_flag(&mut args, "--no-reboot");
             if let Some(accel) = take_option(&mut args, "--accel")? {
-                config.accel = accel;
+                config.machine.accel = accel;
             }
             if let Some(cpu) = take_option(&mut args, "--cpu")? {
-                config.cpu = Some(cpu);
+                config.machine.cpu = Some(cpu);
             }
             if let Some(memory) = take_option(&mut args, "--memory")? {
-                config.memory_mib = memory.parse()?;
+                config.machine.memory_mib = memory.parse()?;
             }
+            config.machine.processors = take_processors(&mut args)?;
             if take_flag(&mut args, "--iso") {
-                config.media = qemu::Media::Iso;
+                config.disks.media = Media::Iso;
             }
             if !take_flag(&mut args, "--no-network") {
                 // The adapter of most machines of today, on the network
                 // QEMU makes out of the host's.
-                config.network = qemu::Network::User { closed: false };
-                config.adapter = "e1000e".into();
+                config.network.network = Network::User { closed: false };
+                config.network.adapter = "e1000e".into();
             }
             if take_flag(&mut args, "--usb") {
                 // What most computers look like: no PS/2 ports, and here no
                 // SATA disk either.
-                config.disk_bus = "usb".into();
-                config.usb = Some(vec!["keyboard".into(), "mouse".into()]);
+                config.disks.bus = Bus::Usb;
+                config.usb.devices = Some(vec!["keyboard".into(), "mouse".into()]);
                 config.extra_args.extend(["-machine".into(), "i8042=off".into()]);
             }
             reject_leftovers(&args)?;
-            if config.media == qemu::Media::Iso {
+            if config.disks.media == Media::Iso {
                 make_iso(&paths, features.as_deref())?;
             } else {
                 make_image(&paths, features.as_deref())?;
             }
             let _ = fs::remove_file(paths.build.join("serial.log"));
-            if config.headless {
+            if config.console.headless {
                 println!("Serial log: {}", paths.build.join("serial.log").display());
                 println!("Running headless; press Ctrl+C to stop.");
             }
@@ -357,6 +376,7 @@ fn run() -> Result<()> {
             println!("Open it in VMware Workstation or Player (File > Open) and power it on.");
         }
         "script" => {
+            let for_all = script::ForAll { processors: take_processors(&mut args)? };
             if args.is_empty() {
                 return Err("script needs a file argument".into());
             }
@@ -365,7 +385,7 @@ fn run() -> Result<()> {
             if features.is_some() {
                 return Err("use `option features <list>` inside the script".into());
             }
-            script::run_script(&paths, &file)?;
+            script::run_script(&paths, &file, &for_all)?;
         }
         "test" => {
             if features.is_some() {
@@ -378,10 +398,11 @@ fn run() -> Result<()> {
             let part = take_option(&mut args, "--part")?
                 .map(|value| scenarios::Part::parse(&value))
                 .transpose()?;
+            let for_all = script::ForAll { processors: take_processors(&mut args)? };
             if let Some(option) = args.iter().find(|arg| arg.starts_with('-')) {
                 return Err(format!("unexpected argument {option:?} (see `cargo xtask help`)").into());
             }
-            scenarios::run(&paths, &args, jobs, part)?;
+            scenarios::run(&paths, &args, jobs, part, &for_all)?;
         }
         "dist" => {
             reject_leftovers(&args)?;
@@ -402,6 +423,24 @@ fn main() -> ExitCode {
         Err(error) => {
             eprintln!("error: {error}");
             ExitCode::FAILURE
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_processors_are_a_number_from_one_on() {
+        let take = |args: &[&str]| {
+            let mut args: Vec<String> = args.iter().map(|arg| arg.to_string()).collect();
+            take_processors(&mut args).map(|processors| (processors, args)).map_err(|error| error.to_string())
+        };
+        assert_eq!(take(&["m2"]).unwrap(), (None, vec!["m2".into()]));
+        assert_eq!(take(&["m2", "--smp", "4", "m3"]).unwrap(), (Some(4), vec!["m2".into(), "m3".into()]));
+        for wrong in [&["--smp"][..], &["--smp", "0"], &["--smp", "-1"], &["--smp", "all"]] {
+            assert!(take(wrong).is_err(), "{wrong:?}");
         }
     }
 }

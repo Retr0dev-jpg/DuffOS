@@ -17,7 +17,7 @@
 //! firmware read that file into memory and uses it as a disk.
 
 use std::fs;
-use std::io::{Cursor, Read, Seek, SeekFrom, Write};
+use std::io::{Cursor, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
 use duffos_desk::standard;
@@ -412,49 +412,10 @@ pub fn build_live_boot_volume(kernel_efi: &Path, contents: &Contents<'_>) -> Res
     boot_volume(kernel_efi, LIVE_BOOT_SECTORS, Some(("DUFFOS", "LIVE.IMG", &live_image)))
 }
 
-/// Loads the data partition of an existing image into memory so that host
-/// tools can inspect what the guest wrote.
-pub fn load_data_partition(image: &Path) -> Result<Cursor<Vec<u8>>> {
-    let mut file = fs::File::open(image)?;
-    file.seek(SeekFrom::Start(DATA_START * SECTOR))?;
-    let mut bytes = vec![0u8; (DATA_SECTORS * SECTOR) as usize];
-    file.read_exact(&mut bytes)?;
-    Ok(Cursor::new(bytes))
-}
-
-/// Reads one file from the data partition of an image.
-pub fn read_guest_file(image: &Path, path: &str) -> Result<Vec<u8>> {
-    let mut volume = load_data_partition(image)?;
-    let fs = fatfs::FileSystem::new(&mut volume, fatfs::FsOptions::new())?;
-    let mut file = fs.root_dir().open_file(path.trim_start_matches('/'))?;
-    let mut contents = Vec::new();
-    file.read_to_end(&mut contents)?;
-    Ok(contents)
-}
-
-/// Lists a directory of the data partition as `(name, is_dir, size)`.
-pub fn list_guest_dir(image: &Path, path: &str) -> Result<Vec<(String, bool, u64)>> {
-    let mut volume = load_data_partition(image)?;
-    let fs = fatfs::FileSystem::new(&mut volume, fatfs::FsOptions::new())?;
-    let trimmed = path.trim_matches('/');
-    let dir = if trimmed.is_empty() {
-        fs.root_dir()
-    } else {
-        fs.root_dir().open_dir(trimmed)?
-    };
-    let mut entries = Vec::new();
-    for entry in dir.iter() {
-        let entry = entry?;
-        let name = entry.file_name();
-        if name != "." && name != ".." {
-            entries.push((name, entry.is_dir(), entry.len()));
-        }
-    }
-    Ok(entries)
-}
-
 #[cfg(test)]
 mod tests {
+    use std::io::Read;
+
     use super::*;
 
     #[test]

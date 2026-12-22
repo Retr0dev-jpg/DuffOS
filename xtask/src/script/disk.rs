@@ -1,0 +1,428 @@
+//! What the machine starts from, its disks, what is done to them before it
+//! starts, and what they hold after it has ended:
+//!
+//! ```text
+//! option media <what>           what the machine starts from: disk (default, the disk
+//!                               image), iso (the ISO image in a CD drive, no disk),
+//!                               iso+disk (the ISO in a CD drive, started first, and
+//!                               the disk image), iso-as-disk (the ISO image as the
+//!                               contents of a disk, as on a USB stick) or target (the
+//!                               first disk of `option target-disk`, without the disk
+//!                               image)
+//! option disk-bus <bus>         attach the disk by sata (default), by usb (a USB disk
+//!                               that works at the speed of USB 3), by usb2 (a USB
+//!                               disk on a controller without USB 3 ports), by nvme or
+//!                               by virtio (DuffOS has no driver for these two)
+//! option disk-fault <kind> <n>  make every read (kind "read") or write ("write")
+//!                               that touches sector <n> fail: of the disk, or of
+//!                               the ISO image where there is no disk image; sectors
+//!                               are counted in units of 512 bytes
+//! option disk-size <MiB>        make the disk larger than the disk image, which then
+//!                               fills only its start: what a disk or a stick is
+//!                               like after the image has been written to it
+//! option zero-sector <n>        fill sector <n> of the disk image with zeros before
+//!                               the machine starts, to damage what is stored there
+//! option add-file <host> <guest>  put a file of this computer on the volume of the
+//!                               system before the machine starts, as <guest>: a path
+//!                               from the root, whose folders are made and where a file
+//!                               that is there is replaced. <host> is a path from the
+//!                               folder of the repository. The file is on the disk
+//!                               image and in the ISO image, whichever the machine has
+//! option target-disk <MiB> [<contents>] [<bus>]  give the machine a further disk of
+//!                               that size, beside the one it starts from. It is empty
+//!                               (every sector full of zeros, the default), has the
+//!                               partition table of an older computer (mbr), or holds
+//!                               the system, as if the disk image had been written to it
+//!                               (system). <bus> is one of `option disk-bus`. The first
+//!                               is called target, the others target2, target3 ..., and
+//!                               the firmware tries them in this order after the disk
+//!                               and the CD drive. The SATA ports from the third on are
+//!                               theirs
+//! option keep-image             start from the disk image, and with the further disks,
+//!                               that the scenario before this one left, instead of new
+//!                               ones; `cargo xtask test` runs the two one after the
+//!                               other on one machine
+//!
+//! host-on <disk> [<partition>]  which disk and which of its partitions the steps below
+//!                               look at from here on: image (the disk image) or the
+//!                               name of a further disk, and the name in the partition
+//!                               table, which is "DuffOS" if none is said. At the start
+//!                               it is the volume of the disk image, or of the first
+//!                               further disk where there is no disk image
+//! host-ls "<dir>"               list a folder of the partition (after exit)
+//! host-file "<path>" "<text>"   fail unless the guest file contains <text>
+//! host-missing "<path>"         fail if the guest path exists
+//! ```
+
+use std::path::{Path, PathBuf};
+
+use crate::disks::{self, Contents};
+use crate::image::AddedFile;
+use crate::programs::names_in;
+use crate::qemu::disk::{Bus, DiskFault, Media, Target};
+use crate::scenarios::Built;
+use crate::{Output, Paths, Result};
+
+use super::expect::Expected;
+use super::{Area, Runner, ScriptOptions, Words};
+
+pub(super) const AREA: Area = Area {
+    options: &[
+        ("media", media),
+        ("disk-bus", disk_bus),
+        ("disk-fault", disk_fault),
+        ("disk-size", disk_size),
+        ("zero-sector", zero_sector),
+        ("add-file", add_file),
+        ("target-disk", target_disk),
+        ("keep-image", keep_image),
+    ],
+    steps: &[
+        ("host-on", host_on),
+        ("host-ls", host_ls),
+        ("host-file", host_file),
+        ("host-missing", host_missing),
+    ],
+    check_options,
+    check_step,
+};
+
+/// What `host-on` calls the disk image.
+const IMAGE: &str = "image";
+/// The partition the system has its volume in, by the name in the table.
+const SYSTEM_PARTITION: &str = "DuffOS";
+
+/// What is done to the disks of a machine before it starts.
+#[derive(Debug, Default)]
+pub struct DiskOptions {
+    pub keep_image: bool,
+    /// The size the disk image file is grown to, in MiB.
+    grown_to_mib: Option<u64>,
+    /// Sectors of the disk image to fill with zeros.
+    zero_sectors: Vec<u64>,
+    /// Files put on the volume, by their paths from the root of the
+    /// repository.
+    added_files: Vec<AddedFile>,
+    /// The size in MiB and the contents of each further disk, in the order
+    /// of `Disks::targets`.
+    targets: Vec<(u32, Contents)>,
+}
+
+fn media(options: &mut ScriptOptions, words: &Words) -> Result<()> {
+    let name = words.text(0)?;
+    options.config.disks.media = Media::parse(name).ok_or_else(|| format!("unknown media {name:?}"))?;
+    Ok(())
+}
+
+fn disk_bus(options: &mut ScriptOptions, words: &Words) -> Result<()> {
+    let name = words.text(0)?;
+    options.config.disks.bus = Bus::parse(name).ok_or_else(|| format!("unknown disk bus {name:?}"))?;
+    Ok(())
+}
+
+fn disk_fault(options: &mut ScriptOptions, words: &Words) -> Result<()> {
+    let write = match words.text(0)? {
+        "read" => false,
+        "write" => true,
+        other => return Err(format!("unknown kind of disk fault {other:?}").into()),
+    };
+    options.config.disks.fault = Some(DiskFault { write, sector: words.number(1)? });
+    Ok(())
+}
+
+fn disk_size(options: &mut ScriptOptions, words: &Words) -> Result<()> {
+    options.disk.grown_to_mib = Some(words.number(0)?);
+    Ok(())
+}
+
+fn zero_sector(options: &mut ScriptOptions, words: &Words) -> Result<()> {
+    options.disk.zero_sectors.push(words.number(0)?);
+    Ok(())
+}
+
+fn add_file(options: &mut ScriptOptions, words: &Words) -> Result<()> {
+    let file = PathBuf::from(words.text(0)?);
+    let volume_path = names_in(words.text(1)?)?;
+    options.disk.added_files.push(AddedFile { file, volume_path });
+    Ok(())
+}
+
+fn target_disk(options: &mut ScriptOptions, words: &Words) -> Result<()> {
+    let mib = words.number(0)?;
+    if mib == 0 {
+        return Err("a disk of 0 MiB is none".into());
+    }
+    let (mut contents, mut bus) = (Contents::Empty, Bus::Sata);
+    for word in &words.words[1..] {
+        if let Some(named) = Contents::parse(word) {
+            contents = named;
+        } else if let Some(named) = Bus::parse(word) {
+            bus = named;
+        } else {
+            return Err(format!("{word:?} is neither what a disk holds nor how it is attached").into());
+        }
+    }
+    let targets = &mut options.config.disks.targets;
+    targets.push(Target { name: Target::name_of(targets.len()), bus });
+    options.disk.targets.push((mib, contents));
+    Ok(())
+}
+
+fn keep_image(options: &mut ScriptOptions, _: &Words) -> Result<()> {
+    options.disk.keep_image = true;
+    Ok(())
+}
+
+fn check_options(options: &ScriptOptions) -> Result<()> {
+    let ScriptOptions { disk, config, .. } = options;
+    let media = config.disks.media;
+    if disk.keep_image && !disk.added_files.is_empty() {
+        return Err("option add-file needs a new disk image, not the one option keep-image keeps".into());
+    }
+    if !media.has_disk_image() && (disk.grown_to_mib.is_some() || !disk.zero_sectors.is_empty()) {
+        return Err("disk-size and zero-sector need the disk image (media disk or iso+disk)".into());
+    }
+    if disk.keep_image && !media.has_disk_image() && disk.targets.is_empty() {
+        return Err("keep-image needs a disk: the disk image (media disk or iso+disk) or option target-disk".into());
+    }
+    if media == Media::Target && disk.targets.is_empty() {
+        return Err("option media target needs option target-disk".into());
+    }
+    Ok(())
+}
+
+fn check_step(options: &ScriptOptions, words: &Words) -> Result<()> {
+    if words.name == "host-on" {
+        let (name, disks) = (words.text(0)?, disks_of(options));
+        if !disks.iter().any(|disk| disk == name) {
+            return Err(format!("the machine has no disk {name:?}, only: {}", disks.join(", ")).into());
+        }
+    }
+    Ok(())
+}
+
+/// The disks of a machine by the names `host-on` takes: the disk image if
+/// it has one, and the further ones.
+fn disks_of(options: &ScriptOptions) -> Vec<String> {
+    let image = options.config.disks.media.has_disk_image().then(|| IMAGE.to_string());
+    image.into_iter().chain(options.config.disks.targets.iter().map(|target| target.name.clone())).collect()
+}
+
+/// Makes the disks and the ISO image of a machine in its folder, or keeps
+/// what the one before it left there.
+pub(super) fn prepare(
+    options: &ScriptOptions,
+    paths: &Paths,
+    folder: &Path,
+    built: &Built,
+    output: &Output,
+) -> Result<FromTheHost> {
+    let DiskOptions { keep_image, grown_to_mib, zero_sectors, added_files, targets } = &options.disk;
+    let features = options.features.as_deref();
+    // From here on by their whole paths.
+    let in_repository = |added: &AddedFile| AddedFile { file: paths.root.join(&added.file), ..added.clone() };
+    let added_files: Vec<AddedFile> = added_files.iter().map(in_repository).collect();
+    let media = options.config.disks.media;
+    let mut files = Vec::new();
+    if media.has_disk_image() {
+        let image = folder.join("duffos.img");
+        if !(*keep_image && image.is_file()) {
+            built.disk_image(features, &added_files, &image)?;
+            output.line(&format!("Disk image: {}", image.display()));
+        }
+        for &sector in zero_sectors {
+            disks::zero_sector(&image, sector)?;
+        }
+        if let Some(mib) = *grown_to_mib {
+            disks::grow(&image, mib)?;
+        }
+        files.push(image);
+    }
+    for (target, &(mib, contents)) in options.config.disks.targets.iter().zip(targets) {
+        let file = folder.join(target.file());
+        if !(*keep_image && file.is_file()) {
+            disks::make(&file, mib, contents, |file| built.disk_image(features, &added_files, file))?;
+            output.line(&format!("Further disk: {}", file.display()));
+        }
+        files.push(file);
+    }
+    if media.has_iso() {
+        let iso = folder.join("duffos.iso");
+        built.iso_image(features, &added_files, &iso)?;
+        output.line(&format!("ISO image: {}", iso.display()));
+    }
+    Ok(FromTheHost {
+        disks: disks_of(options).into_iter().zip(files).collect(),
+        at: 0,
+        partition: SYSTEM_PARTITION.into(),
+    })
+}
+
+/// The disks of the machine as this computer sees them, and which partition
+/// of which one the steps look at.
+pub(super) struct FromTheHost {
+    /// The disks by their names, and their files.
+    disks: Vec<(String, PathBuf)>,
+    /// The index of the one that is looked at.
+    at: usize,
+    partition: String,
+}
+
+/// The file and the partition that a step looks at. The machine must have
+/// ended: until then its volume is not on the disk as a whole.
+pub(super) fn looked_at(runner: &mut Runner) -> Result<(&Path, &str)> {
+    let FromTheHost { disks, at, partition } = &runner.disks;
+    let Some((_, file)) = disks.get(*at) else {
+        return Err("host-* commands look at a disk, which this machine does not have".into());
+    };
+    if !runner.vm.has_exited() {
+        return Err("host-* commands need QEMU to have exited (use wait-exit or quit first)".into());
+    }
+    Ok((file, partition))
+}
+
+fn host_on(runner: &mut Runner, words: &Words) -> Result<()> {
+    let name = words.text(0)?;
+    let at = runner.disks.disks.iter().position(|(disk, _)| disk == name);
+    runner.disks.at = at.ok_or_else(|| format!("the machine has no disk {name:?}"))?;
+    runner.disks.partition = words.words.get(1).map_or(SYSTEM_PARTITION, String::as_str).into();
+    Ok(())
+}
+
+fn host_ls(runner: &mut Runner, words: &Words) -> Result<()> {
+    let (disk, partition) = looked_at(runner)?;
+    for (name, is_dir, size) in disks::list_guest_dir(disk, partition, words.text(0)?)? {
+        let kind = if is_dir { "<DIR>".to_string() } else { size.to_string() };
+        runner.say(&format!("  {kind:>10}  {name}"));
+    }
+    Ok(())
+}
+
+fn host_file(runner: &mut Runner, words: &Words) -> Result<()> {
+    let (path, text) = (words.text(0)?, words.text(1)?);
+    let (disk, partition) = looked_at(runner)?;
+    let contents = disks::read_guest_file(disk, partition, path)?;
+    if Expected::new(text).is_in(&String::from_utf8_lossy(&contents), &runner.numbers) {
+        Ok(())
+    } else {
+        Err(format!("guest file {path} does not contain {text:?}").into())
+    }
+}
+
+fn host_missing(runner: &mut Runner, words: &Words) -> Result<()> {
+    let path = words.text(0)?;
+    let (disk, partition) = looked_at(runner)?;
+    if disks::has_guest_path(disk, partition, path)? {
+        return Err(format!("guest path {path} still exists").into());
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::parse;
+    use super::*;
+
+    fn options(script: &str) -> ScriptOptions {
+        parse(script).unwrap_or_else(|error| panic!("{script:?}: {error}")).0
+    }
+
+    #[test]
+    fn what_is_done_to_the_disk_image() {
+        assert_eq!(options("option zero-sector 83968\noption zero-sector 83976\n").disk.zero_sectors, [83968, 83976]);
+        assert_eq!(options("option disk-size 1024\n").disk.grown_to_mib, Some(1024));
+        let fault = options("option disk-fault write 100000\n").config.disks.fault;
+        assert_eq!(fault, Some(DiskFault { write: true, sector: 100_000 }));
+
+        let added = options("option add-file tests/old.app /Old/old.app\noption add-file \"a b.txt\" \"/Home/a b.txt\"\n");
+        let file = |file: &str, names: [&str; 2]| AddedFile { file: file.into(), volume_path: names.map(String::from).into() };
+        assert_eq!(
+            added.disk.added_files,
+            [file("tests/old.app", ["Old", "old.app"]), file("a b.txt", ["Home", "a b.txt"])]
+        );
+        for wrong in [
+            "option zero-sector first\n",
+            "option disk-size large\n",
+            "option disk-fault spin 5\n",
+            "option disk-fault read\n",
+            "option add-file\n",
+            "option add-file tests/old.app\n",
+            "option add-file tests/old.app Old/old.app\n",
+            "option add-file tests/old.app /Old/\n",
+            "option add-file tests/old.app /Old/../old.app\n",
+            // The image that is kept is the one the scenario before left.
+            "option keep-image\noption add-file tests/old.app /Old/old.app\n",
+        ] {
+            assert!(parse(wrong).is_err(), "{wrong:?}");
+        }
+    }
+
+    #[test]
+    fn what_a_machine_starts_from() {
+        let disks = |script: &str| options(script).config.disks;
+        assert_eq!(disks("sleep 5\n"), Default::default());
+        assert_eq!(disks("option media iso+disk\n").media, Media::IsoAndDisk);
+        assert_eq!(disks("option disk-bus virtio\n").bus, Bus::Virtio);
+        for (name, disk_image, iso) in [
+            ("disk", true, false),
+            ("iso", false, true),
+            ("iso+disk", true, true),
+            ("iso-as-disk", false, true),
+            ("target", false, false),
+        ] {
+            let media = disks(&format!("option target-disk 64\noption media {name}\n")).media;
+            assert_eq!((media.has_disk_image(), media.has_iso()), (disk_image, iso), "{name}");
+        }
+        for wrong in [
+            "option media floppy\n",
+            "option media\n",
+            "option disk-bus ide\n",
+            // There is no disk image to do this to.
+            "option media iso\noption keep-image\n",
+            "option media iso\noption disk-size 1024\n",
+            "option media iso-as-disk\noption zero-sector 5\n",
+            "option media target\n",
+        ] {
+            assert!(parse(wrong).is_err(), "{wrong:?}");
+        }
+        // A disk that the scenario before left need not be the image.
+        assert!(options("option media target\noption target-disk 64\noption keep-image\n").disk.keep_image);
+    }
+
+    #[test]
+    fn further_disks_have_a_size_contents_and_a_bus() {
+        let script = "option target-disk 160 system\noption target-disk 48 usb mbr\noption target-disk 64\n";
+        let options = options(script);
+        let target = |name: &str, bus: Bus| Target { name: name.into(), bus };
+        assert_eq!(
+            options.config.disks.targets,
+            [target("target", Bus::Sata), target("target2", Bus::Usb), target("target3", Bus::Sata)]
+        );
+        assert_eq!(options.disk.targets, [(160, Contents::System), (48, Contents::Mbr), (64, Contents::Empty)]);
+        for wrong in [
+            "option target-disk\n",
+            "option target-disk system\n",
+            "option target-disk 0\n",
+            "option target-disk 64 full\n",
+        ] {
+            assert!(parse(wrong).is_err(), "{wrong:?}");
+        }
+    }
+
+    #[test]
+    fn the_host_looks_at_a_disk_the_machine_has() {
+        assert_eq!(disks_of(&options("sleep 5\n")), ["image"]);
+        assert_eq!(disks_of(&options("option target-disk 64\noption target-disk 64\n")), ["image", "target", "target2"]);
+        assert_eq!(disks_of(&options("option media iso\noption target-disk 64\n")), ["target"]);
+        assert!(disks_of(&options("option media iso\n")).is_empty());
+        assert!(parse("option target-disk 64\nhost-on target \"EFI System\"\nhost-on image\n").is_ok());
+        for wrong in [
+            "host-on\n",
+            "host-on target\n",
+            "option target-disk 64\nhost-on target2\n",
+            "option media iso\nhost-on image\n",
+        ] {
+            assert!(parse(wrong).is_err(), "{wrong:?}");
+        }
+    }
+}

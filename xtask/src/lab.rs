@@ -26,7 +26,7 @@
 //! What happens there, the lab says in lines that begin with what said it
 //! (`DHCP:`, `DNS:`, `time:`, `web:`, `echo:`, `connect`). A scenario waits
 //! for them with `wait-lab` and changes the lab with `lab ...`; the steps
-//! are described in `script.rs`.
+//! are described in `script/network.rs`.
 
 use std::collections::VecDeque;
 use std::io::{ErrorKind, Read, Write};
@@ -1044,18 +1044,19 @@ impl Lab {
         said
     }
 
-    /// Waits until the lab has said `text` after what the wait before
-    /// this one found.
-    pub fn wait(&mut self, text: &str, timeout: Duration) -> Result<()> {
+    /// Waits until `look` finds what it looks for in what the lab has said
+    /// after what the wait before this one found: it is given that, and
+    /// returns where in it its text ends. Returns whether it did in time.
+    pub fn wait(&mut self, timeout: Duration, mut look: impl FnMut(&str) -> Option<usize>) -> bool {
         let deadline = Instant::now() + timeout;
         loop {
             let said = self.said();
-            if let Some(position) = said.get(self.cursor..).and_then(|rest| rest.find(text)) {
-                self.cursor += position + text.len();
-                return Ok(());
+            if let Some(end) = said.get(self.cursor..).and_then(&mut look) {
+                self.cursor += end;
+                return true;
             }
             if Instant::now() >= deadline {
-                return Err(format!("timed out waiting for the lab to say {text:?}").into());
+                return false;
             }
             std::thread::sleep(Duration::from_millis(50));
         }

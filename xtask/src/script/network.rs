@@ -1,0 +1,280 @@
+//! The network of the machine, and the lab at the other end of its cable
+//! (see `lab.rs`):
+//!
+//! ```text
+//! option network <kind>         what the machine has for a network: none (default: no
+//!                               adapter at all), lab (the runner's own network, see
+//!                               `lab.rs`), silent (an adapter with a cable in it and
+//!                               nobody on the other end) or user (QEMU's own network,
+//!                               closed: it gives an address and its gateway answers
+//!                               a ping, and it reaches neither this computer nor the
+//!                               internet)
+//! option adapter <model>        the network adapter, by QEMU's name: e1000 (default),
+//!                               e1000e, e1000-82545em, or rtl8139 and virtio-net-pci,
+//!                               which DuffOS has no driver for
+//! option lab <words>            tell the lab something before the machine starts: the
+//!                               words of a step `lab` below (not `connect`)
+//!
+//! cable out | cable in          pull the network cable, put it back
+//! lab dhcp off | on             the lab's DHCP server stops answering, answers again
+//! lab lease <seconds>           the length of the leases it gives from now on
+//! lab name <name> <address>     a name its name server knows from now on
+//! lab file <path> "<text>"      a file of its web server
+//! lab bytes <path> <count>      a file of that many bytes, whose content the runner
+//!                               knows (see `host-bytes`)
+//! lab chunks <path> "<text>"    a file the web server sends in pieces
+//! lab time <date> <time>        what its time server says the time (UTC) is from now
+//!                               on, as 2026-07-01 08:30:00; without this it says the
+//!                               time of this computer
+//! lab time off | on             the time server stops answering, answers again
+//! lab connect <port> "<text>"   the lab connects to a port of the machine, sends the
+//!                               text as a line, and says what came back
+//! wait-lab "<text>" [secs]      wait until what the lab says after the text of the
+//!                               previous wait-lab contains <text>
+//! expect-lab "<text>"           fail unless the lab has said <text>
+//! reject-lab "<text>"           fail if the lab has said <text>
+//! host-bytes "<path>" <count>   fail unless the guest file is the <count> bytes of a
+//!                               file of `lab bytes` (after exit)
+//! ```
+
+use crate::lab::{self, Lab, Order};
+use crate::qemu::network::{ADAPTER_ID, ADAPTERS, Network};
+use crate::{Output, Result, disks};
+
+use super::disk::looked_at;
+use super::expect::Expected;
+use super::{Area, Runner, ScriptOptions, Words};
+
+pub(super) const AREA: Area = Area {
+    options: &[("network", network), ("adapter", adapter), ("lab", lab_order)],
+    steps: &[
+        ("cable", cable),
+        ("lab", lab_step),
+        ("wait-lab", wait_lab),
+        ("expect-lab", expect_lab),
+        ("reject-lab", reject_lab),
+        ("host-bytes", host_bytes),
+    ],
+    check_options,
+    check_step,
+};
+
+/// What a script says about the network of its machine, beside the adapter.
+#[derive(Debug, Default)]
+pub struct NetworkOptions {
+    kind: NetworkKind,
+    /// What the lab is told before the machine starts.
+    lab_orders: Vec<Order>,
+}
+
+/// The network of a scenario's machine.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum NetworkKind {
+    /// No adapter.
+    #[default]
+    None,
+    /// The runner's own network.
+    Lab,
+    /// The lab, which answers nothing: a cable with nobody at its end.
+    Silent,
+    /// QEMU's own network, closed.
+    User,
+}
+
+impl NetworkKind {
+    fn parse(name: &str) -> Option<Self> {
+        match name {
+            "none" => Some(NetworkKind::None),
+            "lab" => Some(NetworkKind::Lab),
+            "silent" => Some(NetworkKind::Silent),
+            "user" => Some(NetworkKind::User),
+            _ => None,
+        }
+    }
+}
+
+fn network(options: &mut ScriptOptions, words: &Words) -> Result<()> {
+    let name = words.text(0)?;
+    options.network.kind = NetworkKind::parse(name).ok_or_else(|| format!("unknown network {name:?}"))?;
+    Ok(())
+}
+
+fn adapter(options: &mut ScriptOptions, words: &Words) -> Result<()> {
+    let model = words.text(0)?;
+    if !ADAPTERS.contains(&model) {
+        return Err(format!("unknown network adapter {model:?}").into());
+    }
+    options.config.network.adapter = model.into();
+    Ok(())
+}
+
+fn lab_order(options: &mut ScriptOptions, words: &Words) -> Result<()> {
+    match Order::parse(&words.words)? {
+        Order::Connect(..) => Err("there is nothing to connect to before the start".into()),
+        order => {
+            options.network.lab_orders.push(order);
+            Ok(())
+        }
+    }
+}
+
+fn check_options(options: &ScriptOptions) -> Result<()> {
+    if !options.network.lab_orders.is_empty() && options.network.kind != NetworkKind::Lab {
+        return Err("option lab needs option network lab".into());
+    }
+    Ok(())
+}
+
+fn check_step(options: &ScriptOptions, words: &Words) -> Result<()> {
+    match (words.name.as_str(), options.network.kind) {
+        ("cable", NetworkKind::None) => Err("cable needs a network (option network)".into()),
+        ("cable", _) => Ok(()),
+        ("lab", NetworkKind::Lab) => Order::parse(&words.words).map(drop),
+        (_, NetworkKind::Lab) => Ok(()),
+        (name, _) => Err(format!("{name} needs option network lab").into()),
+    }
+}
+
+/// Connects the machine to what the script asks for, and starts the lab if
+/// that is it.
+pub(super) fn prepare(options: &mut ScriptOptions, output: &Output) -> Result<Option<Lab>> {
+    let kind = options.network.kind;
+    let mut lab = None;
+    options.config.network.network = match kind {
+        NetworkKind::None => Network::None,
+        NetworkKind::User => Network::User { closed: true },
+        NetworkKind::Lab | NetworkKind::Silent => {
+            let orders = std::mem::take(&mut options.network.lab_orders);
+            let started = lab.insert(Lab::start(orders, kind == NetworkKind::Silent, output.clone())?);
+            Network::Lab { port: started.port() }
+        }
+    };
+    Ok(lab)
+}
+
+/// The lab this machine is in.
+fn lab_of(runner: &mut Runner) -> Result<&mut Lab> {
+    runner.lab.as_mut().ok_or_else(|| "this machine is not in the lab (option network lab)".into())
+}
+
+fn cable(runner: &mut Runner, words: &Words) -> Result<()> {
+    let state = match words.text(0)? {
+        "out" => "off",
+        "in" => "on",
+        other => return Err(format!("the cable is out or in, not {other:?}").into()),
+    };
+    runner.monitor_quietly(&format!("set_link {ADAPTER_ID} {state}"))
+}
+
+fn lab_step(runner: &mut Runner, words: &Words) -> Result<()> {
+    let order = Order::parse(&words.words)?;
+    lab_of(runner)?.order(order);
+    Ok(())
+}
+
+fn wait_lab(runner: &mut Runner, words: &Words) -> Result<()> {
+    let (text, timeout) = (words.text(0)?, words.seconds(1, 30)?);
+    let expected = Expected::new(text);
+    let known = runner.numbers.clone();
+    let mut numbers = None;
+    let found = lab_of(runner)?.wait(timeout, |said| {
+        let found = expected.find(said, &known)?;
+        numbers = Some(found.numbers);
+        Some(found.place.end)
+    });
+    runner.numbers.extend(numbers.into_iter().flatten());
+    match found {
+        true => Ok(()),
+        false if runner.vm.has_exited() => {
+            Err(format!("timed out waiting for the lab to say {text:?} (QEMU has exited)").into())
+        }
+        false => Err(format!("timed out waiting for the lab to say {text:?}").into()),
+    }
+}
+
+fn expect_lab(runner: &mut Runner, words: &Words) -> Result<()> {
+    let text = words.text(0)?;
+    let said = lab_of(runner)?.said();
+    if Expected::new(text).is_in(&said, &runner.numbers) {
+        Ok(())
+    } else {
+        Err(format!("the lab has not said {text:?}").into())
+    }
+}
+
+fn reject_lab(runner: &mut Runner, words: &Words) -> Result<()> {
+    let text = words.text(0)?;
+    let said = lab_of(runner)?.said();
+    if Expected::new(text).is_in(&said, &runner.numbers) {
+        Err(format!("the lab has said {text:?}").into())
+    } else {
+        Ok(())
+    }
+}
+
+fn host_bytes(runner: &mut Runner, words: &Words) -> Result<()> {
+    let (path, count): (&str, usize) = (words.text(0)?, words.number(1)?);
+    let (disk, partition) = looked_at(runner)?;
+    let contents = disks::read_guest_file(disk, partition, path)?;
+    let wanted = lab::known_bytes(count);
+    if contents != wanted {
+        let same = contents.iter().zip(&wanted).take_while(|(a, b)| a == b).count();
+        return Err(format!(
+            "guest file {path} has {} bytes, of which the first {same} are those of the lab's file of {count} bytes",
+            contents.len()
+        )
+        .into());
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::parse;
+    use super::*;
+
+    #[test]
+    fn a_machine_has_no_network_unless_the_script_asks_for_one() {
+        let (options, _) = parse("sleep 5\n").unwrap();
+        assert_eq!(options.network.kind, NetworkKind::None);
+        assert_eq!(options.config.network.adapter, "e1000");
+        assert!(options.network.lab_orders.is_empty());
+
+        let (options, commands) = parse(
+            "option network lab\noption adapter e1000e\noption lab lease 20\noption lab dhcp off\n\
+             cable out\nlab dhcp on\nwait-lab \"DHCP: gave\" 20\nexpect-lab \"x\"\nhost-bytes \"/big.bin\" 4096\n",
+        )
+        .unwrap();
+        assert_eq!(options.network.kind, NetworkKind::Lab);
+        assert_eq!(options.config.network.adapter, "e1000e");
+        assert_eq!(options.network.lab_orders, [Order::Lease(20), Order::Dhcp(false)]);
+        assert_eq!(commands.len(), 5);
+        for (kind, name) in [(NetworkKind::Silent, "silent"), (NetworkKind::User, "user"), (NetworkKind::None, "none")] {
+            assert_eq!(parse(&format!("option network {name}\n")).unwrap().0.network.kind, kind);
+        }
+
+        // What is wrong is said before anything is built or started.
+        for wrong in [
+            "option network wifi\n",
+            "option network\n",
+            "option adapter ne2000\n",
+            // The lab's steps on a machine that is not in the lab.
+            "option lab lease 20\n",
+            "option network user\noption lab lease 20\n",
+            "lab dhcp off\n",
+            "option network silent\nwait-lab \"x\"\n",
+            "option network user\nexpect-lab \"x\"\n",
+            "cable out\n",
+            // Steps of the lab that are none.
+            "option network lab\nlab dance\n",
+            "option network lab\noption lab lease none\n",
+            "option network lab\noption lab connect 80 \"hello\"\n",
+        ] {
+            assert!(parse(wrong).is_err(), "{wrong:?}");
+        }
+        // A cable can be pulled wherever there is an adapter.
+        for network in ["lab", "silent", "user"] {
+            assert!(parse(&format!("option network {network}\ncable out\ncable in\n")).is_ok());
+        }
+    }
+}

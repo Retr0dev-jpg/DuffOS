@@ -1,0 +1,401 @@
+//! What the system says and shows: waiting for a text, looking for one,
+//! screenshots, and the end of the machine.
+//!
+//! ```text
+//! wait-serial "<text>" [secs]   wait until new serial output contains <text>
+//! wait-aside "<text>" [secs]    the same, but the next wait-serial looks from where
+//!                               this one began: for the line of another program,
+//!                               whose order with the lines waited for next is not
+//!                               fixed (put it right after the key that causes both)
+//! wait-log "<text>" [secs]      wait until the serial log contains <text> anywhere
+//! expect-serial "<text>"        fail unless the serial log contains <text>
+//! reject-serial "<text>"        fail if the serial log contains <text>
+//! sleep <ms>
+//! shot <name>                   screenshot to build/shots/<name>.png
+//! monitor "<command>"           raw QEMU monitor command
+//! wait-exit [secs]              wait for QEMU to exit by itself
+//! quit                          stop QEMU now
+//! ```
+//!
+//! In each <text> that is looked for, here and in the steps of the other
+//! areas, `{n}` stands for a number, whatever it is: digits, with a point or
+//! a comma between two of them ("8", "81.0", "57,654"), and always all of
+//! them. A number that depends on how large the programs are, or on how many
+//! there are, is written this way; one that the scenario is about is
+//! written out.
+//!
+//! `{n:<name>}` is a number as well, and remembered: the same name stands
+//! for the same number from then on. "{n:free} MiB free" before and after
+//! something says that it takes no room, whatever room there is.
+
+use std::collections::HashMap;
+use std::fs;
+use std::ops::Range;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use crate::Result;
+
+use super::{Area, Runner, Words, pause};
+
+pub(super) const AREA: Area = Area {
+    options: &[],
+    steps: &[
+        ("wait-serial", |runner, words| wait(runner, words, Look::Next)),
+        ("wait-aside", |runner, words| wait(runner, words, Look::Aside)),
+        ("wait-log", |runner, words| wait(runner, words, Look::Anywhere)),
+        ("expect-serial", expect_serial),
+        ("reject-serial", reject_serial),
+        ("sleep", sleep),
+        ("shot", shot),
+        ("monitor", monitor),
+        ("wait-exit", wait_exit),
+        ("quit", quit),
+    ],
+    check_options: |_| Ok(()),
+    check_step: |_, _| Ok(()),
+};
+
+/// The numbers that `{n:<name>}` stood for, by their names.
+pub type Numbers = HashMap<String, String>;
+
+/// A text that a scenario looks for.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Expected(Vec<Piece>);
+
+#[derive(Debug, PartialEq, Eq)]
+enum Piece {
+    Text(String),
+    /// `{n}`, or `{n:<name>}` with its name.
+    Number(Option<String>),
+}
+
+/// Where an expected text is, and the numbers that got a name there.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Found {
+    pub place: Range<usize>,
+    pub numbers: Numbers,
+}
+
+impl Expected {
+    /// Reads the text as a script writes it.
+    pub fn new(text: &str) -> Self {
+        let mut pieces = Vec::new();
+        let mut plain = String::new();
+        let mut rest = text;
+        while let Some(at) = rest.find('{') {
+            let (before, from_brace) = rest.split_at(at);
+            plain.push_str(before);
+            match number_piece(from_brace) {
+                Some((name, length)) => {
+                    if !plain.is_empty() {
+                        pieces.push(Piece::Text(std::mem::take(&mut plain)));
+                    }
+                    pieces.push(Piece::Number(name));
+                    rest = &from_brace[length..];
+                }
+                None => {
+                    plain.push('{');
+                    rest = &from_brace[1..];
+                }
+            }
+        }
+        plain.push_str(rest);
+        if !plain.is_empty() || pieces.is_empty() {
+            pieces.push(Piece::Text(plain));
+        }
+        Self(pieces)
+    }
+
+    /// Looks for the text in `log` and returns the first place where it is.
+    /// The numbers in `known` have to be the ones that stand there.
+    pub fn find(&self, log: &str, known: &Numbers) -> Option<Found> {
+        let mut from = 0;
+        loop {
+            // The next place where the first piece could be.
+            let rest = log.get(from..)?;
+            let start = from
+                + match self.0.first()? {
+                    Piece::Text(text) => rest.find(text.as_str())?,
+                    Piece::Number(_) => rest.find(|ch: char| ch.is_ascii_digit())?,
+                };
+            if let Some((end, numbers)) = self.fits(log, start, known) {
+                return Some(Found { place: start..end, numbers });
+            }
+            from = start + log[start..].chars().next()?.len_utf8();
+        }
+    }
+
+    /// Whether the text is in `log`.
+    pub fn is_in(&self, log: &str, known: &Numbers) -> bool {
+        self.find(log, known).is_some()
+    }
+
+    /// Whether the text stands in `log` at `start`: where it ends there, and
+    /// the numbers that get a name.
+    fn fits(&self, log: &str, start: usize, known: &Numbers) -> Option<(usize, Numbers)> {
+        let mut numbers = Numbers::new();
+        let mut at = start;
+        for piece in &self.0 {
+            let rest = &log[at..];
+            at += match piece {
+                Piece::Text(text) => rest.starts_with(text.as_str()).then_some(text.len())?,
+                Piece::Number(name) => {
+                    let number = number_at(rest)?;
+                    if let Some(name) = name {
+                        let wanted = known.get(name).or_else(|| numbers.get(name));
+                        if wanted.is_some_and(|wanted| wanted != number) {
+                            return None;
+                        }
+                        numbers.insert(name.clone(), number.to_string());
+                    }
+                    number.len()
+                }
+            };
+        }
+        Some((at, numbers))
+    }
+
+    /// Whether the text ends with a number, of which the last digits may
+    /// still be on their way.
+    fn ends_with_number(&self) -> bool {
+        matches!(self.0.last(), Some(Piece::Number(_)))
+    }
+}
+
+/// Reads `{n}` or `{n:<name>}` at the start of `text`: the name, and how
+/// long it is.
+fn number_piece(text: &str) -> Option<(Option<String>, usize)> {
+    let inside = text.strip_prefix("{n")?;
+    if inside.starts_with('}') {
+        return Some((None, "{n}".len()));
+    }
+    let name = inside.strip_prefix(':')?;
+    let name = &name[..name.find('}')?];
+    let good = !name.is_empty() && name.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '-');
+    good.then(|| (Some(name.to_string()), "{n:}".len() + name.len()))
+}
+
+/// The number `text` begins with: digits, with a point or a comma between
+/// two of them.
+fn number_at(text: &str) -> Option<&str> {
+    let bytes = text.as_bytes();
+    let is_digit = |index: usize| bytes.get(index).is_some_and(u8::is_ascii_digit);
+    let mut end = 0;
+    while is_digit(end) || (end > 0 && matches!(bytes.get(end), Some(b'.' | b',')) && is_digit(end + 1)) {
+        end += 1;
+    }
+    (end > 0).then(|| &text[..end])
+}
+
+/// Where a wait for a text on the serial port looks.
+#[derive(Clone, Copy, PartialEq)]
+enum Look {
+    /// After the text of the previous wait, which checks the order of
+    /// events; the next wait then looks after this text (`wait-serial`).
+    Next,
+    /// There too, but the next wait looks from where this one began
+    /// (`wait-aside`): for the line of another program, which may come
+    /// before or after the lines waited for next.
+    Aside,
+    /// Anywhere in the log (`wait-log`): for the output of two tasks, whose
+    /// order is not fixed.
+    Anywhere,
+}
+
+/// The serial log of the machine.
+pub(super) struct SerialLog {
+    file: PathBuf,
+    /// Serial output up to this byte offset has been consumed by
+    /// `wait-serial`.
+    cursor: usize,
+}
+
+impl SerialLog {
+    /// The log of the machine that is to start in `folder`; what the one
+    /// before it said there is gone.
+    pub(super) fn new(folder: &Path) -> Self {
+        let file = folder.join("serial.log");
+        let _ = fs::remove_file(&file);
+        Self { file, cursor: 0 }
+    }
+
+    /// The serial log so far. DuffOS ends its lines with CR LF; here they
+    /// end with a plain line feed, so that a script can write `\n` to check
+    /// that one line directly follows another.
+    fn text(&self) -> String {
+        String::from_utf8_lossy(&fs::read(&self.file).unwrap_or_default()).replace("\r\n", "\n")
+    }
+}
+
+/// Waits for a text on the serial port, where `look` says.
+fn wait(runner: &mut Runner, words: &Words, look: Look) -> Result<()> {
+    let text = words.text(0)?;
+    let expected = Expected::new(text);
+    let deadline = Instant::now() + words.seconds(1, 90)?;
+    loop {
+        // Asked before the log is read, so that nothing QEMU said until its
+        // end is missed.
+        let gone = runner.vm.has_exited();
+        let log = runner.log.text();
+        let from = if look == Look::Anywhere { 0 } else { runner.log.cursor };
+        let found = log.get(from..).and_then(|rest| expected.find(rest, &runner.numbers));
+        // A number at the very end of the log may go on.
+        let found = found.filter(|found| gone || !expected.ends_with_number() || from + found.place.end < log.len());
+        if let Some(found) = found {
+            runner.numbers.extend(found.numbers);
+            if look == Look::Next {
+                runner.log.cursor += found.place.end;
+            }
+            return Ok(());
+        }
+        if gone {
+            return Err(format!("QEMU exited while waiting for serial text {text:?}").into());
+        }
+        if Instant::now() >= deadline {
+            return Err(format!("timed out waiting for serial text {text:?}").into());
+        }
+        pause(50);
+    }
+}
+
+fn expect_serial(runner: &mut Runner, words: &Words) -> Result<()> {
+    let text = words.text(0)?;
+    match Expected::new(text).find(&runner.log.text(), &runner.numbers) {
+        Some(found) => {
+            runner.numbers.extend(found.numbers);
+            Ok(())
+        }
+        None => Err(format!("serial log does not contain {text:?}").into()),
+    }
+}
+
+fn reject_serial(runner: &mut Runner, words: &Words) -> Result<()> {
+    let text = words.text(0)?;
+    if Expected::new(text).is_in(&runner.log.text(), &runner.numbers) {
+        return Err(format!("serial log contains {text:?}").into());
+    }
+    Ok(())
+}
+
+fn sleep(_: &mut Runner, words: &Words) -> Result<()> {
+    pause(words.number(0)?);
+    Ok(())
+}
+
+fn shot(runner: &mut Runner, words: &Words) -> Result<()> {
+    // QEMU may run in the folder of one of several machines; the
+    // screenshots of all of them go to one folder.
+    let file = format!("{}.png", words.text(0)?);
+    runner.qmp.screenshot(&runner.shots.join(&file).display().to_string())?;
+    runner.say(&format!("screenshot saved to build/shots/{file}"));
+    Ok(())
+}
+
+fn monitor(runner: &mut Runner, words: &Words) -> Result<()> {
+    let output = runner.qmp.hmp(words.text(0)?)?;
+    runner.say(&format!("monitor: {}", output.trim()));
+    Ok(())
+}
+
+fn wait_exit(runner: &mut Runner, words: &Words) -> Result<()> {
+    let deadline = Instant::now() + words.seconds(0, 60)?;
+    while !runner.vm.has_exited() {
+        if Instant::now() >= deadline {
+            return Err("timed out waiting for QEMU to exit".into());
+        }
+        pause(50);
+    }
+    Ok(())
+}
+
+fn quit(runner: &mut Runner, _: &Words) -> Result<()> {
+    runner.qmp.quit();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !runner.vm.has_exited() && Instant::now() < deadline {
+        pause(50);
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What of `log` the text `expected` stands for.
+    fn found<'a>(expected: &str, log: &'a str) -> Option<&'a str> {
+        Expected::new(expected).find(log, &Numbers::new()).map(|found| &log[found.place])
+    }
+
+    #[test]
+    fn a_text_without_a_number_is_found_as_it_is() {
+        assert_eq!(found("free", "all of it is free, and free it stays"), Some("free"));
+        let place = Expected::new("free").find("it is free, free", &Numbers::new()).unwrap().place;
+        assert_eq!(place, 6..10);
+        assert_eq!(found("full", "all of it is free"), None);
+        assert_eq!(found("", "anything"), Some(""));
+        // Braces that are no number are themselves.
+        for text in ["-_=+[]{};:", "{", "{n", "{ n}", "{m}", "{n:}", "{n:a b}", "{{n:x"] {
+            assert_eq!(Expected::new(text), Expected(vec![Piece::Text(text.into())]), "{text}");
+            assert_eq!(found(text, &format!("before {text} after")), Some(text));
+        }
+    }
+
+    #[test]
+    fn a_number_is_any_number() {
+        for number in ["8", "0", "81.0", "57,654", "1,024.5", "2.0.0"] {
+            let log = format!("Mounted; 84.6 MiB total, {number} MiB free, clusters");
+            assert_eq!(found("total, {n} MiB free", &log), Some(format!("total, {number} MiB free").as_str()));
+        }
+        assert_eq!(found("{n} items", "/Home: 3 things, 12 items"), Some("12 items"));
+        assert_eq!(found("/Home: {n}", "/Home: none, /Home: 12, 13"), Some("/Home: 12"));
+        assert_eq!(found("({n} files, {n} folders;", "(37 files, 12 folders; freed 0)"), Some("(37 files, 12 folders;"));
+        for (expected, log) in [
+            ("{n} items", "no items"),
+            ("{n} items", " items"),
+            ("{n} files, {n} folders", "37 files, some folders"),
+            // Neither a point nor a comma is a number, nor begins one.
+            ("total, {n} MiB", "total, . MiB"),
+            ("total,{n} MiB", "total,.5 MiB"),
+        ] {
+            assert_eq!(found(expected, log), None, "{expected} in {log}");
+        }
+    }
+
+    #[test]
+    fn a_number_is_always_the_whole_one() {
+        assert_eq!(found("{n} MiB", "81.0 MiB"), Some("81.0 MiB"));
+        assert_eq!(found("disk {n}", "disk 128 of 200"), Some("disk 128"));
+        // The point that ends a sentence is not in it, nor is the comma
+        // before a blank.
+        assert_eq!(found("ports: {n}.", "ports: 5."), Some("ports: 5."));
+        assert_eq!(found("{n}, {n}", "5, 6"), Some("5, 6"));
+        // "81" and ".0" are not two texts here.
+        assert_eq!(found("{n}.0 MiB", "81.0 MiB"), None);
+        assert_eq!(found("{n}1 items", "11 items"), None);
+    }
+
+    #[test]
+    fn the_search_goes_on_behind_a_place_that_does_not_fit() {
+        assert_eq!(found("aa{n}", "aaa5"), Some("aa5"));
+        assert_eq!(found("disk {n} is used", "disk 0 is not used, disk 1 is used"), Some("disk 1 is used"));
+        assert_eq!(found("— {n} KiB", "— none — é — 64 KiB"), Some("— 64 KiB"));
+    }
+
+    #[test]
+    fn a_number_with_a_name_is_the_same_everywhere() {
+        let mut known = Numbers::new();
+        let free = Expected::new("{n:free} MiB free");
+        let found = free.find("84.6 MiB total, 81.0 MiB free", &known).unwrap();
+        assert_eq!(found.numbers, Numbers::from([("free".into(), "81.0".into())]));
+        known.extend(found.numbers);
+        assert!(free.is_in("80.9 MiB free, later 81.0 MiB free", &known));
+        assert!(!free.is_in("80.9 MiB free", &known));
+        // Another name is another number, and `{n}` has none.
+        assert!(Expected::new("{n:left} MiB free, {n}").is_in("80.9 MiB free, 7", &known));
+        // Twice in one text.
+        let twice = Expected::new("read {n:all} of {n:all}");
+        assert!(twice.is_in("read 5 of 6, read 6 of 6", &Numbers::new()));
+        assert!(!twice.is_in("read 5 of 6", &Numbers::new()));
+    }
+}

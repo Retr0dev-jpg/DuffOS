@@ -1,207 +1,152 @@
-//! Launching QEMU with OVMF firmware and talking to its QMP control socket.
+//! Launching QEMU with OVMF firmware.
+//!
+//! [`QemuConfig`] says what the machine is like. It has a part for each
+//! area: the machine itself and its console are in this file, the disks,
+//! the USB ports and the network in one of their own below `qemu/`. Each
+//! part knows QEMU's options for what is in it, and
+//! [`QemuConfig::arguments`] puts them together. So something new goes into
+//! the file of its area; a new area is a file, a field of [`QemuConfig`] and
+//! a line in `arguments`.
 
 use std::env;
 use std::fs;
-use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
-use std::net::{TcpListener, TcpStream};
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 use crate::Result;
 
+pub mod disk;
+pub mod network;
+mod qmp;
+pub mod usb;
+
+pub use qmp::Qmp;
+
 /// How to start the virtual machine.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct QemuConfig {
-    /// No window; serial output goes to `build/serial.log` only.
-    pub headless: bool,
+    pub machine: Machine,
+    pub disks: disk::Disks,
+    pub usb: usb::Usb,
+    pub network: network::Networking,
+    pub console: Console,
+    /// Further arguments, passed to QEMU as they are.
+    pub extra_args: Vec<String>,
+}
+
+/// The processor and the memory of a machine.
+#[derive(Clone, Debug)]
+pub struct Machine {
     /// Accelerator: `tcg` (pure emulation, works everywhere) or `whpx`.
     pub accel: String,
     /// CPU model; `None` picks one that suits the accelerator.
     pub cpu: Option<String>,
+    /// How many processors it has; `None` leaves it to QEMU, which gives it
+    /// one unless the further arguments say otherwise.
+    pub processors: Option<u32>,
     /// Guest RAM in MiB.
     pub memory_mib: u32,
+}
+
+impl Default for Machine {
+    fn default() -> Self {
+        Self {
+            accel: PLAIN_EMULATION.into(),
+            cpu: None,
+            processors: None,
+            memory_mib: 512,
+        }
+    }
+}
+
+impl Machine {
+    fn arguments(&self) -> Vec<String> {
+        // Under emulation the most complete CPU model is used. Under WHPX the
+        // firmware shipped with QEMU crashes on the `max` and `host` models (it
+        // reads a model-specific register that Hyper-V does not provide), so a
+        // plain model is the default there.
+        let default_cpu = if self.accel == PLAIN_EMULATION { "max" } else { "qemu64" };
+        let cpu = self.cpu.as_deref().unwrap_or(default_cpu);
+        let mut arguments: Vec<String> =
+            ["-machine", "q35", "-accel", &self.accel, "-cpu", cpu].map(String::from).into();
+        if let Some(processors) = self.processors {
+            arguments.extend([PROCESSORS.into(), processors.to_string()]);
+        }
+        arguments.extend(["-m".into(), format!("{}M", self.memory_mib)]);
+        // The clock of a PC shows the time of the place it stands in, which is
+        // also the time the files of the disk image are stamped with.
+        arguments.extend(["-rtc", "base=localtime"].map(String::from));
+        arguments
+    }
+}
+
+/// How the host sees the machine and steers it.
+#[derive(Clone, Debug, Default)]
+pub struct Console {
+    /// No window; serial output goes to `build/serial.log` only.
+    pub headless: bool,
     /// The port of this computer that QEMU connects its control socket
     /// (QMP) to, if automation is wanted: the runner listens there.
     pub qmp_port: Option<u16>,
     /// Exit instead of rebooting when the guest resets.
     pub no_reboot: bool,
-    /// What the machine starts from.
-    pub media: Media,
-    /// How the disk is attached: `sata` (the AHCI controller of the
-    /// chipset), `usb` (a USB disk on the USB controller, which talks to
-    /// it at the speed of USB 3), `usb2` (the same on a USB controller
-    /// that has no USB 3 ports), or `nvme` to test how DuffOS copes with a
-    /// disk it has no driver for.
-    pub disk_bus: String,
-    /// The devices on the ports of the USB controller, by the names of
-    /// [`USB_DEVICES`]. `None` for a machine without a USB controller,
-    /// which it has anyway if its disk is a USB disk.
-    pub usb: Option<Vec<String>>,
-    /// A sector of the disk that fails, to test how DuffOS copes with it.
-    pub disk_fault: Option<DiskFault>,
-    /// What the network adapter is connected to, if the machine has one.
-    pub network: Network,
-    /// The model of the network adapter, by a name of [`ADAPTERS`].
-    pub adapter: String,
-    /// Further arguments, passed to QEMU as they are.
-    pub extra_args: Vec<String>,
 }
 
-/// The network of a virtual machine.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Network {
-    /// The machine has no network adapter.
-    None,
-    /// QEMU's own network: a DHCP server gives 10.0.2.15, the gateway is
-    /// 10.0.2.2 and answers a ping. `closed` keeps the machine from the
-    /// host and from the internet; otherwise it reaches both through the
-    /// host's network.
-    User { closed: bool },
-    /// The other end of the cable is a program that listens on this port
-    /// of the host and takes the frames: the lab of the scenarios.
-    Lab { port: u16 },
-}
-
-/// The network adapters a machine can have, by the name QEMU has for
-/// them. DuffOS has a driver for the first three.
-pub const ADAPTERS: &[&str] = &["e1000", "e1000e", "e1000-82545em", "rtl8139", "virtio-net-pci"];
-/// The names QEMU knows the adapter and its network by: `set_link` takes
-/// the first.
-pub const ADAPTER_ID: &str = "nic0";
-const NETWORK_ID: &str = "net0";
-/// The address of the adapter: the one QEMU gives its first adapter, said
-/// here so that the logs of every run name the same.
-pub const ADAPTER_MAC: &str = "52:54:00:12:34:56";
-
-/// QEMU's options for the network of a machine.
-pub fn network_arguments(network: Network, adapter: &str) -> Result<Vec<String>> {
-    let backend = match network {
-        Network::None => return Ok(vec!["-net".into(), "none".into()]),
-        Network::User { closed } => format!("user,id={NETWORK_ID}{}", if closed { ",restrict=on" } else { "" }),
-        Network::Lab { port } => format!("socket,id={NETWORK_ID},connect=127.0.0.1:{port}"),
-    };
-    if !ADAPTERS.contains(&adapter) {
-        return Err(format!("unknown network adapter {adapter:?} (use one of: {})", ADAPTERS.join(", ")).into());
-    }
-    // "romfile=": the firmware gets no driver for the adapter. It has
-    // nothing to start from there, and QEMU then needs no file with such a
-    // driver, which not every package of QEMU brings along.
-    Ok(vec![
-        "-netdev".into(),
-        backend,
-        "-device".into(),
-        format!("{adapter},netdev={NETWORK_ID},id={ADAPTER_ID},mac={ADAPTER_MAC},romfile="),
-    ])
-}
-
-/// What a virtual machine starts from.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Media {
-    /// The disk image.
-    Disk,
-    /// The ISO image in a CD drive; there is no disk.
-    Iso,
-    /// The ISO image in a CD drive, which the firmware starts from, and the
-    /// disk image as well.
-    IsoAndDisk,
-    /// The ISO image as the contents of a disk, the way it is on a USB
-    /// stick it was written to. The file itself is not written to.
-    IsoAsDisk,
-}
-
-impl Media {
-    /// The name a script uses for it.
-    pub fn parse(name: &str) -> Option<Self> {
-        match name {
-            "disk" => Some(Media::Disk),
-            "iso" => Some(Media::Iso),
-            "iso+disk" => Some(Media::IsoAndDisk),
-            "iso-as-disk" => Some(Media::IsoAsDisk),
-            _ => None,
+impl Console {
+    fn arguments(&self) -> Vec<String> {
+        let mut arguments: Vec<String> = if self.headless {
+            ["-display", "none", "-serial", "file:serial.log"].map(String::from).into()
+        } else {
+            // Serial output is shown in the launching terminal and logged.
+            ["-chardev", "stdio,id=serial0,logfile=serial.log", "-serial", "chardev:serial0"].map(String::from).into()
+        };
+        if let Some(port) = self.qmp_port {
+            // QEMU connects to the runner, which listens on a port the system
+            // chose for it, so that several machines can run at once.
+            arguments.extend(["-qmp".into(), format!("tcp:127.0.0.1:{port}")]);
         }
-    }
-
-    /// Whether the machine has the disk image.
-    pub fn has_disk_image(self) -> bool {
-        matches!(self, Media::Disk | Media::IsoAndDisk)
-    }
-
-    /// Whether the machine has the ISO image, in whichever form.
-    pub fn has_iso(self) -> bool {
-        self != Media::Disk
-    }
-}
-
-/// One sector of the disk image that the virtual disk reports an error for
-/// whenever a request touches it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct DiskFault {
-    /// Whether writing fails; otherwise reading does.
-    pub write: bool,
-    /// The sector, counted from the start of the disk.
-    pub sector: u64,
-}
-
-impl Default for QemuConfig {
-    fn default() -> Self {
-        Self {
-            headless: false,
-            accel: "tcg".into(),
-            cpu: None,
-            memory_mib: 512,
-            qmp_port: None,
-            no_reboot: false,
-            media: Media::Disk,
-            disk_bus: "sata".into(),
-            usb: None,
-            disk_fault: None,
-            network: Network::None,
-            adapter: ADAPTERS[0].into(),
-            extra_args: Vec::new(),
+        if self.no_reboot {
+            arguments.push("-no-reboot".into());
         }
+        arguments
     }
 }
 
-/// The name QEMU knows the USB controller by. Its ports are the bus
-/// `xhci.0`.
-const USB_CONTROLLER: &str = "xhci";
-/// What a script calls the disk when it is a USB disk.
-pub const USB_DISK: &str = "disk";
-/// The controller has four sockets. When the last one is about to be
-/// taken, QEMU plugs a hub into it by itself and puts the device behind
-/// that, which is not what a script that lists devices asks for.
-pub const USB_SOCKETS: usize = 4;
+/// The accelerator that is none: part of every QEMU.
+pub const PLAIN_EMULATION: &str = "tcg";
+/// QEMU's option for the number of processors.
+const PROCESSORS: &str = "-smp";
+/// The variables of the firmware, in the folder of the machine.
+const VARIABLES: &str = "ovmf-vars.fd";
 
-/// The USB devices a machine can have, by the name scripts use, and the
-/// QEMU device each one stands for.
-pub const USB_DEVICES: &[(&str, &str)] = &[
-    // Full speed, which is the most that keyboards and mice usually do.
-    ("keyboard", "usb-kbd,usb_version=1"),
-    ("mouse", "usb-mouse,usb_version=1"),
-    // The same at high speed.
-    ("fast-keyboard", "usb-kbd"),
-    ("fast-mouse", "usb-mouse"),
-    // A pointing device that reports positions and has no boot protocol.
-    ("tablet", "usb-tablet"),
-    // A device that says it is a mouse with the boot protocol and refuses
-    // the request to use it.
-    ("pen-tablet", "usb-wacom-tablet"),
-    ("hub", "usb-hub"),
-    // A device of a kind DuffOS has no driver for.
-    ("network", "usb-net"),
-];
+impl QemuConfig {
+    /// Whether the further arguments say how many processors the machine
+    /// has, and perhaps how they are arranged.
+    pub fn names_its_processors(&self) -> bool {
+        self.machine.processors.is_some() || self.extra_args.iter().any(|argument| argument == PROCESSORS)
+    }
 
-/// The name QEMU knows a USB device by, from the name a script uses.
-pub fn usb_device_id(name: &str) -> String {
-    format!("usb-{name}")
-}
-
-/// The description of a USB device for QEMU's `-device` option or its
-/// `device_add` command, from the name a script uses.
-pub fn usb_device(name: &str) -> Option<String> {
-    let (_, device) = USB_DEVICES.iter().find(|(known, _)| *known == name)?;
-    Some(format!("{device},id={},bus={USB_CONTROLLER}.0", usb_device_id(name)))
+    /// All of QEMU's options. `firmware` is the file with the code of the
+    /// firmware; the other files are in the folder of the machine.
+    fn arguments(&self, firmware: &Path) -> Result<Vec<String>> {
+        let mut arguments = self.machine.arguments();
+        arguments.extend([
+            "-drive".into(),
+            format!("if=pflash,unit=0,readonly=on,{}", disk::raw_file(&firmware.display().to_string())),
+            "-drive".into(),
+            format!("if=pflash,unit=1,{}", disk::raw_file(VARIABLES)),
+        ]);
+        let (usb_disks, old_usb) = self.disks.on_usb();
+        arguments.extend(self.usb.controller(usb_disks, old_usb)?);
+        arguments.extend(self.disks.arguments()?);
+        arguments.extend(self.usb.arguments()?);
+        arguments.extend(self.extra_args.iter().cloned());
+        arguments.extend(self.network.arguments()?);
+        arguments.extend(self.console.arguments());
+        Ok(arguments)
+    }
 }
 
 fn executable_name() -> &'static str {
@@ -262,19 +207,55 @@ pub fn find_firmware(qemu: &Path) -> Result<(PathBuf, PathBuf)> {
         .ok_or_else(|| "OVMF firmware not found: set OVMF_CODE and OVMF_VARS".into())
 }
 
-/// Finds out whether QEMU can use the accelerator `accel` on this computer.
-/// Returns `None` if it can, and what QEMU said about it otherwise.
+/// Something a scenario can need of QEMU that not every QEMU gives.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Need {
+    /// The name a script uses for it.
+    pub name: &'static str,
+    /// What it is, for the line that says why the scenario is skipped.
+    pub what: &'static str,
+    /// A QEMU that can give it starts with these arguments, and one that
+    /// cannot says so and ends.
+    arguments: &'static [&'static str],
+}
+
+/// What a scenario can need (`option needs`).
+pub const NEEDS: &[Need] = &[
+    // Emulation has it since QEMU 9.0; the older ones leave it out of the
+    // model `max` and go on, unless they are told to enforce it.
+    Need { name: "x2apic", what: "a processor with an x2APIC", arguments: &["-cpu", "max,x2apic=on,enforce"] },
+];
+
+/// What stands in the way of a machine with the accelerator `accel` and, if
+/// one is named, with `need` on this computer. Returns `None` if nothing
+/// does, and otherwise a sentence with what QEMU said about it.
+pub fn obstacle(accel: &str, need: Option<&Need>) -> Result<Option<String>> {
+    if accel == PLAIN_EMULATION && need.is_none() {
+        // Part of every QEMU, and not looked into.
+        return Ok(None);
+    }
+    let arguments = need.map_or(&[][..], |need| need.arguments);
+    Ok(refusal(accel, arguments)?.map(|reason| match need {
+        None => format!("QEMU cannot use the accelerator {accel} here: {reason}"),
+        Some(need) => format!("QEMU cannot give it {} here, with the accelerator {accel}: {reason}", need.what),
+    }))
+}
+
+/// Finds out whether QEMU starts with the accelerator `accel` and with
+/// `arguments` on this computer. Returns `None` if it does, and what QEMU
+/// said about it otherwise.
 ///
 /// QEMU is started with a machine that stays stopped and is told to quit at
-/// once, which it only does without an error if it could set the accelerator
-/// up. WHPX, for one, needs the Windows Hypervisor Platform: a feature of
+/// once, which it only does without an error if it could set all of it up.
+/// WHPX, for one, needs the Windows Hypervisor Platform: a feature of
 /// Windows that may be switched off, and that most virtual machines do not
 /// pass on.
-pub fn accelerator_problem(accel: &str) -> Result<Option<String>> {
+fn refusal(accel: &str, arguments: &[&str]) -> Result<Option<String>> {
     let qemu = find_qemu()?;
     let mut child = Command::new(&qemu)
         .args(["-machine", "q35", "-accel", accel, "-S", "-display", "none", "-serial", "none"])
         .args(["-net", "none", "-monitor", "stdio"])
+        .args(arguments)
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
@@ -306,14 +287,16 @@ pub fn accelerator_problem(accel: &str) -> Result<Option<String>> {
     if let Some(mut stderr) = child.stderr.take() {
         let _ = stderr.read_to_string(&mut said);
     }
-    // The last line is the one that says why QEMU stopped. It starts with
-    // the name QEMU was called by.
-    let own_name = format!("{}: ", qemu.display());
-    let reason = said.lines().map(str::trim).rfind(|line| !line.is_empty());
-    Ok(Some(match reason {
-        Some(line) => line.strip_prefix(own_name.as_str()).unwrap_or(line).to_string(),
-        None => format!("QEMU exited with {status}"),
-    }))
+    Ok(Some(reason_in(&said, &qemu).unwrap_or_else(|| format!("QEMU exited with {status}"))))
+}
+
+/// Why QEMU stopped: the last line of what it said. The line starts with the
+/// name QEMU was called by or with the last part of it, which is left out.
+fn reason_in(said: &str, qemu: &Path) -> Option<String> {
+    let line = said.lines().map(str::trim).rfind(|line| !line.is_empty())?;
+    let own_name = qemu.file_name()?.to_string_lossy();
+    let without = line.split_once(": ").filter(|(name, _)| name.ends_with(&*own_name));
+    Some(without.map_or(line, |(_, reason)| reason).to_string())
 }
 
 /// Starts QEMU on the images in `folder` (`build/`, or the folder of one of
@@ -323,229 +306,78 @@ pub fn accelerator_problem(accel: &str) -> Result<Option<String>> {
 pub fn spawn(folder: &Path, config: &QemuConfig) -> Result<Child> {
     let qemu = find_qemu()?;
     let (code, vars_template) = find_firmware(&qemu)?;
+    let arguments = config.arguments(&code)?;
     // A fresh variable store for every run keeps boots reproducible.
-    fs::copy(&vars_template, folder.join("ovmf-vars.fd"))?;
+    fs::copy(&vars_template, folder.join(VARIABLES))?;
+    config.disks.write_fault_rules(folder)?;
 
     let mut command = Command::new(&qemu);
-    command.current_dir(folder);
-    // Under emulation the most complete CPU model is used. Under WHPX the
-    // firmware shipped with QEMU crashes on the `max` and `host` models (it
-    // reads a model-specific register that Hyper-V does not provide), so a
-    // plain model is the default there.
-    let default_cpu = if config.accel == "tcg" { "max" } else { "qemu64" };
-    let cpu = config.cpu.as_deref().unwrap_or(default_cpu);
-    command.args(["-machine", "q35", "-accel", &config.accel, "-cpu", cpu]);
-    command.args(["-m", &format!("{}M", config.memory_mib)]);
-    // The clock of a PC shows the time of the place it stands in, which is
-    // also the time the files of the disk image are stamped with.
-    command.args(["-rtc", "base=localtime"]);
-    command.arg("-drive").arg(format!(
-        "if=pflash,format=raw,unit=0,readonly=on,file={}",
-        code.display().to_string().replace(',', ",,")
-    ));
-    command.args(["-drive", "if=pflash,format=raw,unit=1,file=ovmf-vars.fd"]);
-    // QEMU's "blkdebug" driver sits between a virtual drive and its image
-    // file and fails the requests its rules describe. The fault is on the
-    // medium the system has its files on.
-    let with_fault = |file: &str| -> Result<String> {
-        let Some(fault) = config.disk_fault else {
-            return Ok(file.to_string());
-        };
-        let kind = if fault.write { "write" } else { "read" };
-        let rules = [
-            "[inject-error]".to_string(),
-            format!("event = {:?}", format!("{kind}_aio")),
-            format!("iotype = {kind:?}"),
-            "errno = \"5\"".to_string(),
-            format!("sector = {:?}", fault.sector.to_string()),
-            String::new(),
-        ];
-        fs::write(folder.join("blkdebug.conf"), rules.join("\n"))?;
-        Ok(format!("blkdebug:blkdebug.conf:{file}"))
-    };
-    let (cd_file, disk_file) = match config.media {
-        Media::Disk => (None, Some(with_fault("duffos.img")?)),
-        Media::Iso => (Some(with_fault("duffos.iso")?), None),
-        Media::IsoAndDisk => (Some("duffos.iso".to_string()), Some(with_fault("duffos.img")?)),
-        Media::IsoAsDisk => (None, Some(with_fault("duffos.iso")?)),
-    };
-    // With a CD drive and a disk, the firmware is told which comes first.
-    let (cd_order, disk_order) = match config.media {
-        Media::IsoAndDisk => (",bootindex=0", ",bootindex=1"),
-        _ => ("", ""),
-    };
-    if let Some(file) = cd_file {
-        // The CD drive is on the second port of the chipset's AHCI controller.
-        command.arg("-drive").arg(format!("id=cd0,if=none,format=raw,media=cdrom,readonly=on,file={file}"));
-        command.arg("-device").arg(format!("ide-cd,drive=cd0,bus=ide.1{cd_order}"));
-    }
-    let usb_disk = disk_file.is_some() && matches!(config.disk_bus.as_str(), "usb" | "usb2");
-    if config.usb.is_some() || usb_disk {
-        let devices = config.usb.as_ref().map_or(0, Vec::len) + usb_disk as usize;
-        if devices >= USB_SOCKETS {
-            return Err(format!(
-                "the USB controller takes {} devices and no more: QEMU would put a hub in between",
-                USB_SOCKETS - 1
-            )
-            .into());
-        }
-        // "p3" is the number of USB 3 ports.
-        let ports = if usb_disk && config.disk_bus == "usb2" { ",p3=0" } else { "" };
-        command.arg("-device").arg(format!("qemu-xhci,id={USB_CONTROLLER}{ports}"));
-    }
-    if let Some(file) = disk_file {
-        // What is written to the ISO image as a disk goes to a temporary file.
-        let snapshot = if config.media == Media::IsoAsDisk { ",snapshot=on" } else { "" };
-        command.arg("-drive").arg(format!("id=disk0,if=none,format=raw{snapshot},file={file}"));
-        match config.disk_bus.as_str() {
-            // The disk hangs off the AHCI controller built into the Q35 chipset.
-            "sata" => command.arg("-device").arg(format!("ide-hd,drive=disk0,bus=ide.0{disk_order}")),
-            "nvme" => command.arg("-device").arg(format!("nvme,drive=disk0,serial=duffos0{disk_order}")),
-            "usb" | "usb2" => {
-                let id = usb_device_id(USB_DISK);
-                command
-                    .arg("-device")
-                    .arg(format!("usb-storage,id={id},drive=disk0,bus={USB_CONTROLLER}.0{disk_order}"))
-            }
-            other => return Err(format!("unknown disk bus {other:?} (use sata, usb, usb2 or nvme)").into()),
-        };
-    }
-    for name in config.usb.iter().flatten() {
-        let device = usb_device(name).ok_or_else(|| format!("unknown USB device {name:?}"))?;
-        command.arg("-device").arg(device);
-    }
-    command.args(&config.extra_args);
-    command.args(network_arguments(config.network, &config.adapter)?);
-    if config.headless {
-        command.args(["-display", "none", "-serial", "file:serial.log"]);
+    command.current_dir(folder).args(arguments);
+    if config.console.headless {
         command.stdin(Stdio::null());
-    } else {
-        // Serial output is shown in the launching terminal and logged.
-        command.args(["-chardev", "stdio,id=serial0,logfile=serial.log", "-serial", "chardev:serial0"]);
-    }
-    if let Some(port) = config.qmp_port {
-        // QEMU connects to the runner, which listens on a port the system
-        // chose for it, so that several machines can run at once.
-        command.args(["-qmp", &format!("tcp:127.0.0.1:{port}")]);
-    }
-    if config.no_reboot {
-        command.arg("-no-reboot");
     }
     Ok(command.spawn()?)
 }
 
-/// A connection to QEMU's machine protocol (QMP).
-pub struct Qmp {
-    reader: BufReader<TcpStream>,
-    writer: TcpStream,
-}
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-fn json_string(text: &str) -> String {
-    let mut out = String::with_capacity(text.len() + 2);
-    out.push('"');
-    for ch in text.chars() {
-        match ch {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            ch if (ch as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", ch as u32)),
-            ch => out.push(ch),
-        }
-    }
-    out.push('"');
-    out
-}
-
-impl Qmp {
-    /// Waits until QEMU connects to `listener`, which it does at its start
-    /// when `QemuConfig::qmp_port` names the listener's port, and greets
-    /// it. `gone` says whether QEMU has ended, as it does when it cannot
-    /// start.
-    pub fn accept(listener: &TcpListener, timeout: Duration, mut gone: impl FnMut() -> bool) -> Result<Self> {
-        listener.set_nonblocking(true)?;
-        let deadline = Instant::now() + timeout;
-        let stream = loop {
-            match listener.accept() {
-                Ok((stream, _)) => break stream,
-                Err(error) if error.kind() == ErrorKind::WouldBlock => {
-                    if gone() {
-                        return Err("QEMU ended before it connected to QMP".into());
-                    }
-                    if Instant::now() >= deadline {
-                        return Err(format!("QEMU did not connect to QMP within {} s", timeout.as_secs()).into());
-                    }
-                    std::thread::sleep(Duration::from_millis(20));
-                }
-                Err(error) => return Err(format!("cannot wait for QEMU to connect to QMP: {error}").into()),
-            }
+    #[test]
+    fn the_machine_of_a_scenario_as_qemu_is_told() {
+        let config = QemuConfig {
+            machine: Machine { processors: Some(4), ..Machine::default() },
+            usb: usb::Usb { devices: Some(vec!["mouse".into()]) },
+            console: Console { headless: true, qmp_port: Some(40000), no_reboot: true },
+            extra_args: vec!["-machine".into(), "i8042=off".into()],
+            ..QemuConfig::default()
         };
-        // The listener does not wait; the connection has to.
-        stream.set_nonblocking(false)?;
-        stream.set_read_timeout(Some(Duration::from_secs(30)))?;
-        let mut qmp = Self {
-            reader: BufReader::new(stream.try_clone()?),
-            writer: stream,
+        let lock = if cfg!(unix) { ",file.locking=off" } else { "" };
+        let wanted = format!(
+            "-machine q35 -accel tcg -cpu max -smp 4 -m 512M -rtc base=localtime \
+             -drive if=pflash,unit=0,readonly=on,format=raw{lock},file=code.fd \
+             -drive if=pflash,unit=1,format=raw{lock},file=ovmf-vars.fd \
+             -device qemu-xhci,id=xhci \
+             -drive id=disk0,if=none,format=raw{lock},file=duffos.img -device ide-hd,drive=disk0,bus=ide.0 \
+             -device usb-mouse,usb_version=1,id=usb-mouse,bus=xhci.0 \
+             -machine i8042=off -net none \
+             -display none -serial file:serial.log -qmp tcp:127.0.0.1:40000 -no-reboot"
+        );
+        assert_eq!(config.arguments(Path::new("code.fd")).unwrap().join(" "), wanted);
+    }
+
+    #[test]
+    fn a_machine_has_the_cpu_model_that_suits_its_accelerator() {
+        let cpu = |accel: &str, cpu: Option<&str>| {
+            Machine { accel: accel.into(), cpu: cpu.map(String::from), ..Machine::default() }.arguments()[5].clone()
         };
-        // Greeting, then capability negotiation.
-        let mut greeting = String::new();
-        qmp.reader.read_line(&mut greeting)?;
-        qmp.execute_raw(r#"{"execute":"qmp_capabilities"}"#)?;
-        Ok(qmp)
+        assert_eq!(cpu("tcg", None), "max");
+        assert_eq!(cpu("whpx", None), "qemu64");
+        assert_eq!(cpu("tcg", Some("Nehalem")), "Nehalem");
     }
 
-    /// Sends one JSON command and returns the raw response line.
-    fn execute_raw(&mut self, json: &str) -> Result<String> {
-        self.writer.write_all(json.as_bytes())?;
-        self.writer.write_all(b"\n")?;
-        loop {
-            let mut line = String::new();
-            if self.reader.read_line(&mut line)? == 0 {
-                return Err("QMP connection closed".into());
-            }
-            // Asynchronous events are interleaved with responses; skip them.
-            if line.contains("\"event\"") {
-                continue;
-            }
-            if line.contains("\"error\"") {
-                return Err(format!("QMP error for {json}: {}", line.trim()).into());
-            }
-            return Ok(line);
-        }
+    #[test]
+    fn a_machine_names_its_processors_or_not() {
+        let mut config = QemuConfig::default();
+        assert!(!config.names_its_processors());
+        config.extra_args = ["-smp", "2,sockets=2"].map(String::from).into();
+        assert!(config.names_its_processors());
+        assert!(!config.machine.arguments().contains(&PROCESSORS.to_string()));
+        let config = QemuConfig { machine: Machine { processors: Some(1), ..Machine::default() }, ..config };
+        assert!(config.names_its_processors());
     }
 
-    /// Runs a human monitor command (the syntax of the interactive monitor).
-    pub fn hmp(&mut self, command: &str) -> Result<String> {
-        let json = format!(
-            r#"{{"execute":"human-monitor-command","arguments":{{"command-line":{}}}}}"#,
-            json_string(command)
-        );
-        let response = self.execute_raw(&json)?;
-        // HMP reports its own errors as plain text in the return value.
-        Ok(response)
+    #[test]
+    fn the_last_line_says_why_qemu_stopped() {
+        let reason = |said: &str| reason_in(said, Path::new("/usr/bin/qemu"));
+        assert_eq!(reason("qemu: warning: old\nqemu: no: hypervisor\n\n").as_deref(), Some("no: hypervisor"));
+        assert_eq!(reason("/usr/bin/qemu: -accel whpx: invalid").as_deref(), Some("-accel whpx: invalid"));
+        assert_eq!(reason("something: else").as_deref(), Some("something: else"));
+        assert_eq!(reason("\n"), None);
     }
 
-    /// Presses a key and leaves it down, or lets it go: for a key that is
-    /// held while something else happens, which `sendkey` of the monitor
-    /// cannot do. `key` is one of QEMU's names for a key ("ctrl", "shift").
-    pub fn key_event(&mut self, key: &str, down: bool) -> Result<()> {
-        let json = format!(
-            r#"{{"execute":"input-send-event","arguments":{{"events":[{{"type":"key","data":{{"down":{down},"key":{{"type":"qcode","data":{}}}}}}}]}}}}"#,
-            json_string(key)
-        );
-        self.execute_raw(&json).map(drop)
-    }
-
-    /// Saves a PNG screenshot of the guest display.
-    pub fn screenshot(&mut self, file: &str) -> Result<()> {
-        let json = format!(
-            r#"{{"execute":"screendump","arguments":{{"filename":{},"format":"png"}}}}"#,
-            json_string(file)
-        );
-        self.execute_raw(&json).map(drop)
-    }
-
-    /// Asks QEMU to exit.
-    pub fn quit(&mut self) {
-        let _ = self.execute_raw(r#"{"execute":"quit"}"#);
+    #[test]
+    fn plain_emulation_is_not_looked_into() {
+        assert_eq!(obstacle(PLAIN_EMULATION, None).unwrap(), None);
     }
 }

@@ -1,0 +1,417 @@
+//! The disks of a virtual machine: what it starts from, how the disk is
+//! attached, a sector that fails, and the further disks beside it.
+
+use std::fs;
+use std::path::Path;
+
+use crate::Result;
+
+use super::usb;
+
+/// The disks of a machine.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Disks {
+    /// What the machine starts from.
+    pub media: Media,
+    /// How the disk it starts from is attached.
+    pub bus: Bus,
+    /// A sector of that disk that fails, to test how DuffOS copes with it.
+    pub fault: Option<DiskFault>,
+    /// The disks beside it, in the order of their numbers.
+    pub targets: Vec<Target>,
+}
+
+impl Default for Disks {
+    fn default() -> Self {
+        Self {
+            media: Media::Disk,
+            bus: Bus::Sata,
+            fault: None,
+            targets: Vec::new(),
+        }
+    }
+}
+
+/// What a virtual machine starts from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Media {
+    /// The disk image.
+    Disk,
+    /// The ISO image in a CD drive; there is no disk.
+    Iso,
+    /// The ISO image in a CD drive, which the firmware starts from, and the
+    /// disk image as well.
+    IsoAndDisk,
+    /// The ISO image as the contents of a disk, the way it is on a USB
+    /// stick it was written to. The file itself is not written to.
+    IsoAsDisk,
+    /// The first of the further disks ([`Disks::targets`]), without the
+    /// disk image: a computer DuffOS was installed on.
+    Target,
+}
+
+impl Media {
+    /// The name a script uses for it.
+    pub fn parse(name: &str) -> Option<Self> {
+        match name {
+            "disk" => Some(Media::Disk),
+            "iso" => Some(Media::Iso),
+            "iso+disk" => Some(Media::IsoAndDisk),
+            "iso-as-disk" => Some(Media::IsoAsDisk),
+            "target" => Some(Media::Target),
+            _ => None,
+        }
+    }
+
+    /// Whether the machine has the disk image.
+    pub fn has_disk_image(self) -> bool {
+        matches!(self, Media::Disk | Media::IsoAndDisk)
+    }
+
+    /// Whether the machine has the ISO image, in whichever form.
+    pub fn has_iso(self) -> bool {
+        matches!(self, Media::Iso | Media::IsoAndDisk | Media::IsoAsDisk)
+    }
+}
+
+/// How a disk is attached to the machine.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Bus {
+    /// To the AHCI controller of the chipset.
+    Sata,
+    /// To the USB controller, which talks to it at the speed of USB 3.
+    Usb,
+    /// The same on a USB controller that has no USB 3 ports.
+    Usb2,
+    /// To an NVMe controller of its own.
+    Nvme,
+    /// To a virtio controller of its own, which DuffOS has no driver for:
+    /// to test how it copes with a disk like that.
+    Virtio,
+}
+
+impl Bus {
+    /// The name a script uses for it.
+    pub fn parse(name: &str) -> Option<Self> {
+        match name {
+            "sata" => Some(Bus::Sata),
+            "usb" => Some(Bus::Usb),
+            "usb2" => Some(Bus::Usb2),
+            "nvme" => Some(Bus::Nvme),
+            "virtio" => Some(Bus::Virtio),
+            _ => None,
+        }
+    }
+
+    fn is_usb(self) -> bool {
+        matches!(self, Bus::Usb | Bus::Usb2)
+    }
+}
+
+/// One sector of the disk image that the virtual disk reports an error for
+/// whenever a request touches it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DiskFault {
+    /// Whether writing fails; otherwise reading does.
+    pub write: bool,
+    /// The sector, counted from the start of the disk.
+    pub sector: u64,
+}
+
+/// A further disk of a machine. Its file is `<name>.img`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Target {
+    pub name: String,
+    pub bus: Bus,
+}
+
+impl Target {
+    /// The name of the further disk with this index, counted from 0:
+    /// `target`, `target2`, `target3` ...
+    pub fn name_of(index: usize) -> String {
+        match index {
+            0 => "target".into(),
+            more => format!("target{}", more + 1),
+        }
+    }
+
+    /// The file it is kept in, in the folder of the machine.
+    pub fn file(&self) -> String {
+        format!("{}.img", self.name)
+    }
+}
+
+/// The file with the rules of QEMU's "blkdebug" driver, in the folder of
+/// the machine.
+const FAULT_RULES: &str = "blkdebug.conf";
+/// The name QEMU knows the drive of the first disk by, which the command
+/// `block_set_io_throttle` of its monitor takes.
+const FIRST_DRIVE: &str = "disk0";
+/// The first port of the chipset's AHCI controller that a further disk can
+/// have: the disk image is on port 0, the CD drive on port 1.
+const FIRST_FREE_PORT: usize = 2;
+/// How many ports that controller has.
+const SATA_PORTS: usize = 6;
+
+/// The part of a `-drive` option that names the file of a drive, whose
+/// bytes are the bytes of the drive.
+///
+/// QEMU locks such a file on every system but Windows, so that no two
+/// machines write to it. The scenarios that show one image to the system
+/// twice, as a disk and as a stick, could not start then. No two machines
+/// share a file here in any case: each has a folder of its own.
+pub(super) fn raw_file(file: &str) -> String {
+    let unlocked = if cfg!(unix) { ",file.locking=off" } else { "" };
+    format!("format=raw{unlocked},file={}", file.replace(',', ",,"))
+}
+
+/// The same for a file behind the "blkdebug" driver, which sits between a
+/// virtual drive and its file and fails the requests its rules describe.
+fn faulty_file(file: &str) -> String {
+    let unlocked = if cfg!(unix) { ",file.image.locking=off" } else { "" };
+    format!("format=raw{unlocked},file=blkdebug:{FAULT_RULES}:{file}")
+}
+
+impl Disks {
+    /// How many of the disks are on the ports of the USB controller, and
+    /// whether that is to be one without USB 3 ports.
+    pub(super) fn on_usb(&self) -> (usize, bool) {
+        let first = self.first_disk().map(|_| self.bus);
+        let buses: Vec<Bus> = first.into_iter().chain(self.targets.iter().map(|target| target.bus)).collect();
+        (buses.iter().filter(|bus| bus.is_usb()).count(), buses.contains(&Bus::Usb2))
+    }
+
+    /// The file of the disk that hangs where a computer has its first one,
+    /// if the machine has such a disk.
+    fn first_disk(&self) -> Option<&'static str> {
+        match self.media {
+            Media::Disk | Media::IsoAndDisk => Some("duffos.img"),
+            Media::IsoAsDisk => Some("duffos.iso"),
+            Media::Iso | Media::Target => None,
+        }
+    }
+
+    /// Writes the rules for the sector that fails, if there is one, to the
+    /// folder the machine runs in.
+    pub(super) fn write_fault_rules(&self, folder: &Path) -> Result<()> {
+        let Some(fault) = self.fault else {
+            return Ok(());
+        };
+        let kind = if fault.write { "write" } else { "read" };
+        let rules = [
+            "[inject-error]".to_string(),
+            format!("event = {:?}", format!("{kind}_aio")),
+            format!("iotype = {kind:?}"),
+            "errno = \"5\"".to_string(),
+            format!("sector = {:?}", fault.sector.to_string()),
+            String::new(),
+        ];
+        fs::write(folder.join(FAULT_RULES), rules.join("\n"))?;
+        Ok(())
+    }
+
+    /// QEMU's options for the disks and the CD drive.
+    pub(super) fn arguments(&self) -> Result<Vec<String>> {
+        let cd = matches!(self.media, Media::Iso | Media::IsoAndDisk).then_some("duffos.iso");
+        let first = self.first_disk();
+        // The fault is on the medium the system has its files on.
+        let faulty = self.fault.and_then(|_| match self.media {
+            Media::Target => self.targets.first().map(Target::file),
+            _ => first.or(cd).map(String::from),
+        });
+        let contents = |file: &str| match &faulty {
+            Some(faulty) if faulty == file => faulty_file(file),
+            _ => raw_file(file),
+        };
+
+        // The firmware is told what to start from where there is a choice:
+        // the CD drive before the disk, the disk before the further ones.
+        let drives = usize::from(cd.is_some()) + usize::from(first.is_some()) + self.targets.len();
+        let mut place = 0..;
+        let mut boot_order = || match place.next() {
+            Some(index) if drives > 1 => format!(",bootindex={index}"),
+            _ => String::new(),
+        };
+
+        let mut arguments = Vec::new();
+        let mut add = |drive: String, device: String| {
+            arguments.extend(["-drive".into(), drive, "-device".into(), device]);
+        };
+        if let Some(file) = cd {
+            add(
+                format!("id=cd0,if=none,media=cdrom,readonly=on,{}", contents(file)),
+                format!("ide-cd,drive=cd0,bus=ide.1{}", boot_order()),
+            );
+        }
+        if let Some(file) = first {
+            // What is written to the ISO image as a disk goes to a
+            // temporary file.
+            let snapshot = if self.media == Media::IsoAsDisk { ",snapshot=on" } else { "" };
+            add(
+                format!("id={FIRST_DRIVE},if=none{snapshot},{}", contents(file)),
+                format!("{}{}", device(FIRST_DRIVE, usb::DISK, self.bus, 0), boot_order()),
+            );
+        }
+        let mut port = FIRST_FREE_PORT;
+        for target in &self.targets {
+            if target.bus == Bus::Sata && port >= SATA_PORTS {
+                return Err(format!("no SATA port is left for the disk {}", target.name).into());
+            }
+            add(
+                format!("id={},if=none,{}", target.name, contents(&target.file())),
+                format!("{}{}", device(&target.name, &target.name, target.bus, port), boot_order()),
+            );
+            port += usize::from(target.bus == Bus::Sata);
+        }
+        Ok(arguments)
+    }
+}
+
+/// The description of a disk for QEMU's `-device` option: `drive` is the
+/// name of its `-drive`, `name` the one a script knows it by, and `port`
+/// the port of the AHCI controller it has on SATA.
+fn device(drive: &str, name: &str, bus: Bus, port: usize) -> String {
+    match bus {
+        // The disk hangs off the AHCI controller built into the Q35 chipset.
+        Bus::Sata => format!("ide-hd,drive={drive},bus=ide.{port}"),
+        Bus::Nvme => format!("nvme,drive={drive},serial={drive}"),
+        Bus::Virtio => format!("virtio-blk-pci,drive={drive}"),
+        Bus::Usb | Bus::Usb2 => {
+            format!("usb-storage,id={},drive={drive},bus={}.0", usb::device_id(name), usb::CONTROLLER)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The options as they are where QEMU locks no files.
+    fn arguments(disks: &Disks) -> Vec<String> {
+        let unlocked = |option: String| option.replace(",file.locking=off", "").replace(",file.image.locking=off", "");
+        disks.arguments().unwrap().into_iter().map(unlocked).collect()
+    }
+
+    fn target(index: usize, bus: Bus) -> Target {
+        Target { name: Target::name_of(index), bus }
+    }
+
+    #[test]
+    fn a_machine_starts_from_what_it_is_told_to() {
+        let with = |media: Media| arguments(&Disks { media, ..Disks::default() });
+        let disk = "id=disk0,if=none,format=raw,file=duffos.img";
+        let cd = "id=cd0,if=none,media=cdrom,readonly=on,format=raw,file=duffos.iso";
+        assert_eq!(with(Media::Disk), ["-drive", disk, "-device", "ide-hd,drive=disk0,bus=ide.0"]);
+        assert_eq!(with(Media::Iso), ["-drive", cd, "-device", "ide-cd,drive=cd0,bus=ide.1"]);
+        assert_eq!(
+            with(Media::IsoAndDisk),
+            [
+                "-drive",
+                cd,
+                "-device",
+                "ide-cd,drive=cd0,bus=ide.1,bootindex=0",
+                "-drive",
+                disk,
+                "-device",
+                "ide-hd,drive=disk0,bus=ide.0,bootindex=1"
+            ]
+        );
+        assert_eq!(
+            with(Media::IsoAsDisk),
+            [
+                "-drive",
+                "id=disk0,if=none,snapshot=on,format=raw,file=duffos.iso",
+                "-device",
+                "ide-hd,drive=disk0,bus=ide.0"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_disk_hangs_on_the_bus_it_is_put_on() {
+        for (name, device) in [
+            ("sata", "ide-hd,drive=disk0,bus=ide.0"),
+            ("usb", "usb-storage,id=usb-disk,drive=disk0,bus=xhci.0"),
+            ("usb2", "usb-storage,id=usb-disk,drive=disk0,bus=xhci.0"),
+            ("nvme", "nvme,drive=disk0,serial=disk0"),
+            ("virtio", "virtio-blk-pci,drive=disk0"),
+        ] {
+            let bus = Bus::parse(name).unwrap();
+            let disks = Disks { bus, ..Disks::default() };
+            assert_eq!(arguments(&disks)[3], device);
+            assert_eq!(disks.on_usb(), (usize::from(name.starts_with("usb")), name == "usb2"));
+        }
+        assert_eq!(Bus::parse("ide"), None);
+        // The bus of a disk that is not there does not count.
+        let disks = Disks { media: Media::Iso, bus: Bus::Usb2, ..Disks::default() };
+        assert_eq!(disks.on_usb(), (0, false));
+    }
+
+    #[test]
+    fn further_disks_come_after_the_one_the_machine_starts_from() {
+        let targets = vec![target(0, Bus::Sata), target(1, Bus::Usb), target(2, Bus::Sata)];
+        let disks = Disks { targets: targets.clone(), ..Disks::default() };
+        assert_eq!(
+            arguments(&disks)[2..],
+            [
+                "-device",
+                "ide-hd,drive=disk0,bus=ide.0,bootindex=0",
+                "-drive",
+                "id=target,if=none,format=raw,file=target.img",
+                "-device",
+                "ide-hd,drive=target,bus=ide.2,bootindex=1",
+                "-drive",
+                "id=target2,if=none,format=raw,file=target2.img",
+                "-device",
+                "usb-storage,id=usb-target2,drive=target2,bus=xhci.0,bootindex=2",
+                "-drive",
+                "id=target3,if=none,format=raw,file=target3.img",
+                "-device",
+                "ide-hd,drive=target3,bus=ide.3,bootindex=3"
+            ]
+        );
+        assert_eq!(disks.on_usb(), (1, false));
+
+        // A computer the system was installed on has that disk alone.
+        let alone = Disks { media: Media::Target, targets: vec![target(0, Bus::Sata)], ..Disks::default() };
+        assert_eq!(
+            arguments(&alone),
+            [
+                "-drive",
+                "id=target,if=none,format=raw,file=target.img",
+                "-device",
+                "ide-hd,drive=target,bus=ide.2"
+            ]
+        );
+        // The controller has six ports, of which four are for further disks.
+        let four = Disks { targets: (0..4).map(|index| target(index, Bus::Sata)).collect(), ..Disks::default() };
+        assert!(four.arguments().is_ok());
+        let five = Disks { targets: (0..5).map(|index| target(index, Bus::Sata)).collect(), ..Disks::default() };
+        assert!(five.arguments().unwrap_err().to_string().contains("target5"));
+    }
+
+    #[test]
+    fn a_sector_fails_on_the_medium_with_the_files_of_the_system() {
+        let fault = Some(DiskFault { write: false, sector: 100_000 });
+        for (media, faulty) in [
+            (Media::Disk, "duffos.img"),
+            (Media::Iso, "duffos.iso"),
+            (Media::IsoAndDisk, "duffos.img"),
+            (Media::IsoAsDisk, "duffos.iso"),
+            (Media::Target, "target.img"),
+        ] {
+            let targets = vec![target(0, Bus::Sata), target(1, Bus::Sata)];
+            let arguments = arguments(&Disks { media, fault, targets, ..Disks::default() });
+            let behind: Vec<&String> = arguments.iter().filter(|argument| argument.contains("blkdebug")).collect();
+            assert_eq!(behind.len(), 1, "{media:?}: {arguments:?}");
+            assert!(behind[0].ends_with(&format!(",format=raw,file=blkdebug:blkdebug.conf:{faulty}")), "{behind:?}");
+        }
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn no_image_is_locked() {
+        assert_eq!(raw_file("a,b.img"), "format=raw,file.locking=off,file=a,,b.img");
+        assert_eq!(faulty_file("a.img"), "format=raw,file.image.locking=off,file=blkdebug:blkdebug.conf:a.img");
+    }
+}

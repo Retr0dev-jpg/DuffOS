@@ -1,0 +1,400 @@
+//! Scripted QEMU sessions: boot DuffOS headless, drive it with keyboard and
+//! mouse input, take screenshots and check the serial log and the disk image.
+//!
+//! A script is a text file with one command per line; `#` starts a comment.
+//! A line `option <name> ...` says something about the machine before it
+//! starts. Every other line is a step, and the steps are done in their
+//! order. Double quotes keep words together; `\"`, `\\` and `\n` stand for a
+//! quote, a backslash and the end of a line inside them.
+//!
+//! The options and the steps are described at the top of the file they are
+//! in, one for each area:
+//!
+//! | File | Options | Steps |
+//! |---|---|---|
+//! | [`options`] | the processor, the memory, the kernel's features, what the scenario needs of QEMU | |
+//! | [`disk`] | what the machine starts from, its disks, what is done to them beforehand | looking at the disks from the host |
+//! | [`input`] | the USB ports | keyboard, mouse, plugging and unplugging |
+//! | [`network`] | the network | the cable, the lab |
+//! | [`expect`] | | what the system says and shows, waiting, the end |
+//!
+//! An area adds an option or a step in its file: a function, and a line in
+//! the table `AREA` at its top. A new area is a file and a line in [`AREAS`].
+
+use std::fs;
+use std::net::{Ipv4Addr, TcpListener};
+use std::path::{Path, PathBuf};
+use std::process::Child;
+use std::str::FromStr;
+use std::time::{Duration, Instant};
+
+use crate::lab::Lab;
+use crate::qemu::{self, Qmp};
+use crate::scenarios::Built;
+use crate::{Output, Paths, Result};
+
+mod disk;
+mod expect;
+mod input;
+mod network;
+mod options;
+
+pub use options::{ForAll, ScriptOptions};
+
+/// What one area adds to the scripts.
+struct Area {
+    /// The options by their names. An option is asked for in the order of
+    /// the script, before anything is built.
+    options: &'static [(&'static str, SetOption)],
+    /// The steps by their names.
+    steps: &'static [(&'static str, Step)],
+    /// Whether the options of the whole script go together.
+    check_options: fn(&ScriptOptions) -> Result<()>,
+    /// Whether a step of this area can be done on the machine the options
+    /// describe. It is asked before anything is built or started, so that a
+    /// mistake is not found after a minute of waiting.
+    check_step: fn(&ScriptOptions, &Words) -> Result<()>,
+}
+
+type SetOption = fn(&mut ScriptOptions, &Words) -> Result<()>;
+type Step = fn(&mut Runner, &Words) -> Result<()>;
+
+/// The areas. No name of an option or of a step comes twice in them.
+const AREAS: &[&Area] = &[&options::AREA, &disk::AREA, &input::AREA, &network::AREA, &expect::AREA];
+
+/// The words of one option or step.
+struct Words {
+    /// The first one, which says what it is.
+    name: String,
+    /// The others.
+    words: Vec<String>,
+}
+
+impl Words {
+    /// The word behind the name with this index, counted from 0.
+    fn text(&self, index: usize) -> Result<&str> {
+        self.words
+            .get(index)
+            .map(String::as_str)
+            .ok_or_else(|| format!("{}: missing argument {}", self.name, index + 1).into())
+    }
+
+    /// The same as a number.
+    fn number<T: FromStr>(&self, index: usize) -> Result<T> {
+        let text = self.text(index)?;
+        text.parse().map_err(|_| format!("{}: {text:?} is not a number it takes", self.name).into())
+    }
+
+    /// The same as a time in seconds, or `default` if there is no such word.
+    fn seconds(&self, index: usize, default: u64) -> Result<Duration> {
+        let seconds = if index < self.words.len() { self.number(index)? } else { default };
+        Ok(Duration::from_secs(seconds))
+    }
+}
+
+/// A step of a script, and the line it is on.
+struct Command {
+    line_number: usize,
+    step: Step,
+    words: Words,
+}
+
+/// Splits a line into words; double quotes group words and `\"`, `\\` and
+/// `\n` are recognized inside them.
+fn tokenize(line: &str) -> Result<Vec<String>> {
+    let mut tokens = Vec::new();
+    let mut chars = line.chars().peekable();
+    while let Some(&ch) = chars.peek() {
+        if ch.is_whitespace() {
+            chars.next();
+        } else if ch == '#' {
+            break;
+        } else if ch == '"' {
+            chars.next();
+            let mut token = String::new();
+            loop {
+                match chars.next() {
+                    None => return Err("unterminated string".into()),
+                    Some('"') => break,
+                    Some('\\') => match chars.next() {
+                        Some('n') => token.push('\n'),
+                        Some(other) => token.push(other),
+                        None => return Err("unterminated escape".into()),
+                    },
+                    Some(other) => token.push(other),
+                }
+            }
+            tokens.push(token);
+        } else {
+            let mut token = String::new();
+            while let Some(&ch) = chars.peek() {
+                if ch.is_whitespace() {
+                    break;
+                }
+                token.push(ch);
+                chars.next();
+            }
+            tokens.push(token);
+        }
+    }
+    Ok(tokens)
+}
+
+/// Reads a script: its options, and its steps. What is wrong with it is
+/// said here, with the number of the line, before anything is built.
+fn parse(text: &str) -> Result<(ScriptOptions, Vec<Command>)> {
+    let mut options = ScriptOptions::default();
+    let mut commands = Vec::new();
+    for (index, line) in text.lines().enumerate() {
+        let line_number = index + 1;
+        let on_line = |error| -> Box<dyn std::error::Error> { format!("line {line_number}: {error}").into() };
+        let mut words = tokenize(line).map_err(on_line)?;
+        if words.is_empty() {
+            continue;
+        }
+        let name = words.remove(0);
+        if name == "option" {
+            if words.is_empty() {
+                return Err(on_line("which option?".into()));
+            }
+            let words = Words { name: words.remove(0), words };
+            let known = AREAS.iter().flat_map(|area| area.options).find(|(name, _)| *name == words.name);
+            let Some((_, set)) = known else {
+                return Err(on_line(format!("unknown option {:?}", words.name).into()));
+            };
+            set(&mut options, &words).map_err(on_line)?;
+        } else {
+            let known = AREAS.iter().flat_map(|area| area.steps).find(|(step, _)| *step == name);
+            let Some(&(_, step)) = known else {
+                return Err(on_line(format!("unknown command {name:?}").into()));
+            };
+            commands.push(Command { line_number, step, words: Words { name, words } });
+        }
+    }
+    for area in AREAS {
+        (area.check_options)(&options)?;
+        for command in &commands {
+            if area.steps.iter().any(|(name, _)| *name == command.words.name) {
+                (area.check_step)(&options, &command.words).map_err(|e| format!("line {}: {e}", command.line_number))?;
+            }
+        }
+    }
+    Ok((options, commands))
+}
+
+/// Kills the virtual machine when the script ends, however it ends.
+struct Vm {
+    child: Child,
+}
+
+impl Vm {
+    fn has_exited(&mut self) -> bool {
+        matches!(self.child.try_wait(), Ok(Some(_)))
+    }
+}
+
+impl Drop for Vm {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+/// A script while its machine runs.
+struct Runner {
+    vm: Vm,
+    qmp: Qmp,
+    /// Where the lines of the scenario go.
+    output: Output,
+    /// The folder of the screenshots, `build/shots`.
+    shots: PathBuf,
+    started: Instant,
+    /// What the system says on the serial port.
+    log: expect::SerialLog,
+    /// The numbers the texts have given names.
+    numbers: expect::Numbers,
+    /// The guest's screen and pointer.
+    pointer: input::Pointer,
+    /// The disks, for the host to look at.
+    disks: disk::FromTheHost,
+    /// The other end of the network cable, if the runner plays it.
+    lab: Option<Lab>,
+}
+
+impl Runner {
+    fn say(&self, text: &str) {
+        self.output.line(&format!("[{:7.2}s] {text}", self.started.elapsed().as_secs_f64()));
+    }
+
+    /// Runs a monitor command that says nothing unless something is wrong.
+    fn monitor_quietly(&mut self, command: &str) -> Result<()> {
+        let output = self.qmp.hmp(command)?;
+        if output.contains(r#""return": """#) {
+            Ok(())
+        } else {
+            Err(format!("QEMU did not do {command:?}: {}", output.trim()).into())
+        }
+    }
+}
+
+fn pause(milliseconds: u64) {
+    std::thread::sleep(Duration::from_millis(milliseconds));
+}
+
+/// What a script asks for before its machine starts: its options, read the
+/// way the script is run, so that a script that cannot be read is said
+/// before anything starts.
+pub fn options(script: &Path) -> Result<ScriptOptions> {
+    let text = read(script)?;
+    Ok(parse(&text).map_err(|e| format!("{}: {e}", script.display()))?.0)
+}
+
+/// The options of a script that is given as its text.
+#[cfg(test)]
+pub fn options_of(text: &str) -> Result<ScriptOptions> {
+    Ok(parse(text)?.0)
+}
+
+fn read(script: &Path) -> Result<String> {
+    fs::read_to_string(script).map_err(|e| format!("cannot read script {}: {e}", script.display()).into())
+}
+
+/// Runs a script file on its own, as `cargo xtask script` does: builds what
+/// it needs and starts the machine in `build/`, and shows every step as it
+/// happens. Returns an error describing the first failed step.
+pub fn run_script(paths: &Paths, script: &Path, for_all: &ForAll) -> Result<()> {
+    let options = options(script)?;
+    for (accel, need) in options.asked_of_qemu() {
+        if let Some(reason) = qemu::obstacle(accel, need)? {
+            return Err(reason.into());
+        }
+    }
+    let built = Built::build(paths, [options.features.as_deref()])?;
+    run_in(paths, script, &paths.build, &built, for_all, &Output::live())
+}
+
+/// Runs a script file in the machine whose folder is `folder` (`build/`,
+/// or `build/machines/<number>` when several run at once), with the disk
+/// image and the ISO image made from what `built` holds; the steps go to
+/// `output`. Returns an error describing the first failed step.
+pub fn run_in(
+    paths: &Paths,
+    script: &Path,
+    folder: &Path,
+    built: &Built,
+    for_all: &ForAll,
+    output: &Output,
+) -> Result<()> {
+    let (mut options, commands) = parse(&read(script)?)?;
+    for_all.apply_to(&mut options);
+    let disks = disk::prepare(&options, paths, folder, built, output)?;
+    let shots = paths.build.join("shots");
+    fs::create_dir_all(&shots)?;
+    let log = expect::SerialLog::new(folder);
+    // The lab listens before QEMU is there to connect to it.
+    let lab = network::prepare(&mut options, output)?;
+    // So does the runner, on a port the system chooses: QEMU connects to
+    // it as it starts.
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
+    options.config.console.qmp_port = Some(listener.local_addr()?.port());
+    let child = qemu::spawn(folder, &options.config)?;
+    let mut vm = Vm { child };
+    let qmp = Qmp::accept(&listener, Duration::from_secs(20), || vm.has_exited())?;
+    let mut runner = Runner {
+        vm,
+        qmp,
+        output: output.clone(),
+        shots,
+        started: Instant::now(),
+        log,
+        numbers: expect::Numbers::default(),
+        pointer: input::Pointer::new(&options),
+        disks,
+        lab,
+    };
+
+    for Command { line_number, step, words } in &commands {
+        runner.say(&format!("{} {}", words.name, words.words.join(" ")));
+        if let Err(error) = step(&mut runner, words) {
+            return Err(format!("{}:{line_number}: {} failed: {error}", script.display(), words.name).into());
+        }
+    }
+    runner.say("script finished");
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tokenizer_handles_quotes_and_comments() {
+        assert_eq!(tokenize(r#"line "ls /docs" # list"#).unwrap(), ["line", "ls /docs"]);
+        assert_eq!(tokenize(r#"type "say \"hi\"""#).unwrap(), ["type", "say \"hi\""]);
+        assert_eq!(tokenize("   ").unwrap(), Vec::<String>::new());
+        assert!(tokenize(r#"type "open"#).is_err());
+    }
+
+    #[test]
+    fn options_are_separated_from_steps() {
+        let (options, commands) = parse("option cpu qemu64\n\noption no-reboot\nsleep 5 # a while\n").unwrap();
+        assert_eq!(options.config.machine.cpu.as_deref(), Some("qemu64"));
+        assert!(options.config.console.no_reboot);
+        assert!(options.config.console.headless);
+        assert_eq!(commands.len(), 1);
+        assert_eq!((commands[0].line_number, commands[0].words.name.as_str()), (4, "sleep"));
+        assert_eq!(commands[0].words.words, ["5"]);
+    }
+
+    #[test]
+    fn what_is_wrong_with_a_script_is_said_with_its_line() {
+        for (script, wanted) in [
+            ("option bogus\n", "line 1: unknown option \"bogus\""),
+            ("option\n", "line 1: which option?"),
+            ("sleep 5\ndance\n", "line 2: unknown command \"dance\""),
+            ("\noption cpu\n", "line 2: cpu: missing argument 1"),
+            ("option memory much\n", "line 1: memory: \"much\" is not a number it takes"),
+            ("type \"open\n", "line 1: unterminated string"),
+            ("sleep 5\ncable out\n", "line 2: cable needs a network (option network)"),
+        ] {
+            assert_eq!(parse(script).map(drop).unwrap_err().to_string(), wanted);
+        }
+    }
+
+    /// The file of each area, for what it says about its options and steps.
+    const FILES: [&str; 5] = [
+        include_str!("options.rs"),
+        include_str!("disk.rs"),
+        include_str!("input.rs"),
+        include_str!("network.rs"),
+        include_str!("expect.rs"),
+    ];
+
+    #[test]
+    fn every_option_and_step_is_described_and_there_once() {
+        assert_eq!(AREAS.len(), FILES.len());
+        for (area, file) in AREAS.iter().zip(FILES) {
+            let described: Vec<&str> = file.lines().map_while(|line| line.strip_prefix("//!")).collect();
+            let says = |start: &str| {
+                described.iter().flat_map(|line| line.split('|')).any(|part| {
+                    part.trim_start().strip_prefix(start).is_some_and(|rest| rest.is_empty() || rest.starts_with(' '))
+                })
+            };
+            for (name, _) in area.options {
+                assert!(says(&format!("option {name}")), "option {name} is not described at the top of its file");
+            }
+            for (name, _) in area.steps {
+                assert!(says(name), "{name} is not described at the top of its file");
+            }
+        }
+        for names in [
+            AREAS.iter().flat_map(|area| area.options).map(|(name, _)| *name).collect::<Vec<_>>(),
+            AREAS.iter().flat_map(|area| area.steps).map(|(name, _)| *name).collect(),
+        ] {
+            let mut once = names.clone();
+            once.sort_unstable();
+            once.dedup();
+            assert_eq!(once.len(), names.len(), "a name comes twice in {names:?}");
+        }
+    }
+}

@@ -1,0 +1,162 @@
+//! What a script says about its machine before it starts, and the options
+//! about the machine itself and its kernel:
+//!
+//! ```text
+//! option cpu <model>            CPU model (default: max, or qemu64 with whpx)
+//! option accel <name>           accelerator: tcg (default) or whpx. A scenario whose
+//!                               accelerator QEMU cannot use here is skipped
+//! option memory <MiB>           guest RAM (default: 512)
+//! option features <list>        kernel cargo features
+//! option no-reboot              make QEMU exit when the guest resets
+//! option needs <what>           say that the scenario needs something that not every
+//!                               QEMU gives: where it is missing, the scenario is
+//!                               skipped, and the reason is printed. Known are the
+//!                               names of `qemu::NEEDS`: x2apic, a processor whose
+//!                               local APIC has the x2APIC mode
+//! option qemu <arguments>       further QEMU arguments, passed on as they are.
+//!                               `-smp <n>` among them gives the machine that many
+//!                               processors, whatever `cargo xtask test --smp` says
+//! ```
+
+use crate::Result;
+use crate::qemu::{self, Need, QemuConfig};
+
+use super::disk::DiskOptions;
+use super::network::NetworkOptions;
+use super::{Area, Words};
+
+pub(super) const AREA: Area = Area {
+    options: &[
+        ("cpu", cpu),
+        ("accel", accel),
+        ("memory", memory),
+        ("features", features),
+        ("no-reboot", no_reboot),
+        ("needs", needs),
+        ("qemu", qemu_arguments),
+    ],
+    steps: &[],
+    check_options: |_| Ok(()),
+    check_step: |_, _| Ok(()),
+};
+
+/// Options a script can set before the virtual machine starts.
+pub struct ScriptOptions {
+    /// The machine, as QEMU is told.
+    pub config: QemuConfig,
+    /// The features of its kernel.
+    pub features: Option<String>,
+    /// What the scenario needs of QEMU.
+    needs: Vec<&'static Need>,
+    /// What is done to its disks before it starts.
+    pub disk: DiskOptions,
+    /// What the other end of its network cable is.
+    pub network: NetworkOptions,
+}
+
+impl Default for ScriptOptions {
+    fn default() -> Self {
+        let mut config = QemuConfig::default();
+        config.console.headless = true;
+        Self {
+            config,
+            features: None,
+            needs: Vec::new(),
+            disk: DiskOptions::default(),
+            network: NetworkOptions::default(),
+        }
+    }
+}
+
+impl ScriptOptions {
+    /// What [`qemu::obstacle`] has to be asked before the scenario can run:
+    /// the accelerator alone, and with each thing the scenario needs.
+    pub fn asked_of_qemu(&self) -> impl Iterator<Item = (&str, Option<&'static Need>)> {
+        let accel = self.config.machine.accel.as_str();
+        std::iter::once((accel, None)).chain(self.needs.iter().map(move |need| (accel, Some(*need))))
+    }
+}
+
+/// What the command line says about the machines of all scripts, whatever
+/// is in them.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ForAll {
+    /// How many processors a machine has whose script does not say it.
+    pub processors: Option<u32>,
+}
+
+impl ForAll {
+    pub(super) fn apply_to(&self, options: &mut ScriptOptions) {
+        if !options.config.names_its_processors() {
+            options.config.machine.processors = self.processors;
+        }
+    }
+}
+
+fn cpu(options: &mut ScriptOptions, words: &Words) -> Result<()> {
+    options.config.machine.cpu = Some(words.text(0)?.into());
+    Ok(())
+}
+
+fn accel(options: &mut ScriptOptions, words: &Words) -> Result<()> {
+    options.config.machine.accel = words.text(0)?.into();
+    Ok(())
+}
+
+fn memory(options: &mut ScriptOptions, words: &Words) -> Result<()> {
+    options.config.machine.memory_mib = words.number(0)?;
+    Ok(())
+}
+
+fn features(options: &mut ScriptOptions, words: &Words) -> Result<()> {
+    options.features = Some(words.text(0)?.into());
+    Ok(())
+}
+
+fn no_reboot(options: &mut ScriptOptions, _: &Words) -> Result<()> {
+    options.config.console.no_reboot = true;
+    Ok(())
+}
+
+fn needs(options: &mut ScriptOptions, words: &Words) -> Result<()> {
+    let name = words.text(0)?;
+    let need = qemu::NEEDS.iter().find(|need| need.name == name);
+    options.needs.push(need.ok_or_else(|| format!("nothing a scenario can need is called {name:?}"))?);
+    Ok(())
+}
+
+fn qemu_arguments(options: &mut ScriptOptions, words: &Words) -> Result<()> {
+    options.config.extra_args.extend(words.words.iter().cloned());
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::parse;
+    use super::*;
+
+    #[test]
+    fn a_scenario_says_what_it_needs_of_qemu() {
+        let (options, _) = parse("option accel whpx\noption needs x2apic\n").unwrap();
+        let asked: Vec<(&str, Option<&str>)> =
+            options.asked_of_qemu().map(|(accel, need)| (accel, need.map(|need| need.name))).collect();
+        assert_eq!(asked, [("whpx", None), ("whpx", Some("x2apic"))]);
+        let (options, _) = parse("sleep 5\n").unwrap();
+        assert_eq!(options.asked_of_qemu().collect::<Vec<_>>(), [("tcg", None)]);
+        assert!(parse("option needs luck\n").is_err());
+        assert!(parse("option needs\n").is_err());
+    }
+
+    #[test]
+    fn the_processors_of_all_are_not_for_a_machine_that_names_its_own() {
+        let processors = |script: &str, for_all: Option<u32>| {
+            let (mut options, _) = parse(script).unwrap();
+            ForAll { processors: for_all }.apply_to(&mut options);
+            options.config.machine.processors
+        };
+        assert_eq!(processors("sleep 5\n", None), None);
+        assert_eq!(processors("sleep 5\n", Some(4)), Some(4));
+        assert_eq!(processors("option cpu qemu64\noption qemu -vga std\n", Some(4)), Some(4));
+        assert_eq!(processors("option qemu -smp 2,sockets=2\n", Some(4)), None);
+    }
+}

@@ -1,0 +1,336 @@
+//! The keyboard, the mouse and the USB ports they are on:
+//!
+//! ```text
+//! option usb [<device>...]      give the machine a USB controller (xHCI) with these
+//!                               devices: keyboard, mouse (full speed), fast-keyboard,
+//!                               fast-mouse (high speed), tablet, pen-tablet, hub,
+//!                               network. A machine with a USB disk has the controller
+//!                               anyway. It takes three devices, the disks included.
+//!                               Keys and mouse input go to a USB keyboard and a USB
+//!                               mouse when there are any, and else to the PS/2 ones
+//!                               (`option qemu -machine i8042=off` makes a machine
+//!                               without those)
+//!
+//! key <name>                    press a key, QEMU names: ret, esc, up, ctrl-c ...
+//! key-down <name>               press one key and leave it down (ctrl, shift, alt),
+//!                               for a click or a drag with a key held
+//! key-up <name>                 let that key go
+//! type "<text>"                 type text on a US keyboard
+//! line "<text>"                 type text and press Enter
+//! mouse-move <dx> <dy>          relative mouse movement
+//! mouse-to <x> <y>              move the pointer to a point of the screen. The
+//!                               runner keeps track of where the pointer is: it
+//!                               starts in the middle of the screen, which is
+//!                               1280x800 pixels (640x480 with the kernel feature
+//!                               small-screen)
+//! screen <width> <height>       say that the system has started with a screen of
+//!                               this size, as it does after another size was
+//!                               chosen in Settings: the pointer is in the middle
+//!                               of that screen then
+//! mouse-down | mouse-up | mouse-click      the left button
+//! mouse-double-click            two clicks of the left button in a row
+//! mouse-right-click             a click of the right button
+//! mouse-drag-to <x> <y>         hold the left button, move to the point, release
+//! mouse-wheel <dz>              turn the wheel by one notch: down (towards the end
+//!                               of what is shown) if <dz> is negative, up otherwise
+//! usb-plug <device>             plug a USB device in while the machine runs (the
+//!                               devices of `option usb`; not the last free socket of
+//!                               four, where QEMU would add a hub by itself)
+//! usb-unplug <device>           pull a USB device out: one of those, `disk`, the
+//!                               disk of `option disk-bus usb`, or a further disk that
+//!                               is on USB, by its name
+//! ```
+
+use crate::Result;
+use crate::qemu::usb;
+
+use super::{Area, Runner, ScriptOptions, Words, pause};
+
+pub(super) const AREA: Area = Area {
+    options: &[("usb", usb_devices)],
+    steps: &[
+        ("key", |runner, words| send_key(runner, words.text(0)?)),
+        ("key-down", |runner, words| hold_key(runner, words, true)),
+        ("key-up", |runner, words| hold_key(runner, words, false)),
+        ("type", |runner, words| type_text(runner, words.text(0)?)),
+        ("line", line),
+        ("mouse-move", mouse_move),
+        ("mouse-to", mouse_to),
+        ("screen", screen),
+        ("mouse-down", |runner, _| button(runner, 1, 60)),
+        ("mouse-up", |runner, _| button(runner, 0, 60)),
+        ("mouse-click", mouse_click),
+        ("mouse-double-click", mouse_double_click),
+        ("mouse-right-click", mouse_right_click),
+        ("mouse-drag-to", mouse_drag_to),
+        ("mouse-wheel", mouse_wheel),
+        ("usb-plug", usb_plug),
+        ("usb-unplug", usb_unplug),
+    ],
+    check_options: |_| Ok(()),
+    check_step,
+};
+
+const KEY_HOLD_MS: u64 = 30;
+const KEY_GAP_MS: u64 = 45;
+
+fn usb_devices(options: &mut ScriptOptions, words: &Words) -> Result<()> {
+    let devices = options.config.usb.devices.get_or_insert_with(Vec::new);
+    for name in &words.words {
+        if usb::device(name).is_none() {
+            return Err(format!("unknown USB device {name:?}").into());
+        }
+        if devices.contains(name) {
+            return Err(format!("there is a USB device {name:?} already").into());
+        }
+        devices.push(name.clone());
+    }
+    Ok(())
+}
+
+fn check_step(options: &ScriptOptions, words: &Words) -> Result<()> {
+    let known = match words.name.as_str() {
+        "usb-plug" => usb::device(words.text(0)?).is_some(),
+        "usb-unplug" => {
+            let name = words.text(0)?;
+            let disk = options.config.disks.targets.iter().any(|target| target.name == name);
+            name == usb::DISK || disk || usb::device(name).is_some()
+        }
+        _ => true,
+    };
+    if known { Ok(()) } else { Err(format!("unknown USB device {:?}", words.text(0)?).into()) }
+}
+
+/// The guest's screen, and where its pointer is as far as the movements
+/// sent tell.
+pub(super) struct Pointer {
+    /// Size of the screen in pixels.
+    screen: (i32, i32),
+    at: (i32, i32),
+}
+
+impl Pointer {
+    /// What the kernel uses of the screen QEMU gives it, with the pointer
+    /// in the middle.
+    pub(super) fn new(options: &ScriptOptions) -> Self {
+        let small = options.features.as_deref().is_some_and(|features| features.contains("small-screen"));
+        Self::on_screen(if small { (640, 480) } else { (1280, 800) })
+    }
+
+    fn on_screen(screen: (i32, i32)) -> Self {
+        Self { screen, at: (screen.0 / 2, screen.1 / 2) }
+    }
+}
+
+/// Maps a character to the QEMU `sendkey` name that types it on a US layout.
+fn key_for(ch: char) -> Option<String> {
+    let name = match ch {
+        'a'..='z' | '0'..='9' => return Some(ch.to_string()),
+        'A'..='Z' => return Some(format!("shift-{}", ch.to_ascii_lowercase())),
+        ' ' => "spc",
+        '\n' => "ret",
+        '\t' => "tab",
+        '-' => "minus",
+        '_' => "shift-minus",
+        '=' => "equal",
+        '+' => "shift-equal",
+        '[' => "bracket_left",
+        '{' => "shift-bracket_left",
+        ']' => "bracket_right",
+        '}' => "shift-bracket_right",
+        ';' => "semicolon",
+        ':' => "shift-semicolon",
+        '\'' => "apostrophe",
+        '"' => "shift-apostrophe",
+        '`' => "grave_accent",
+        '~' => "shift-grave_accent",
+        '\\' => "backslash",
+        '|' => "shift-backslash",
+        ',' => "comma",
+        '<' => "shift-comma",
+        '.' => "dot",
+        '>' => "shift-dot",
+        '/' => "slash",
+        '?' => "shift-slash",
+        '!' => "shift-1",
+        '@' => "shift-2",
+        '#' => "shift-3",
+        '$' => "shift-4",
+        '%' => "shift-5",
+        '^' => "shift-6",
+        '&' => "shift-7",
+        '*' => "shift-8",
+        '(' => "shift-9",
+        ')' => "shift-0",
+        _ => return None,
+    };
+    Some(name.to_string())
+}
+
+fn send_key(runner: &mut Runner, key: &str) -> Result<()> {
+    runner.qmp.hmp(&format!("sendkey {key} {KEY_HOLD_MS}"))?;
+    pause(KEY_HOLD_MS + KEY_GAP_MS);
+    Ok(())
+}
+
+fn hold_key(runner: &mut Runner, words: &Words, down: bool) -> Result<()> {
+    runner.qmp.key_event(words.text(0)?, down)?;
+    pause(KEY_GAP_MS);
+    Ok(())
+}
+
+fn type_text(runner: &mut Runner, text: &str) -> Result<()> {
+    for ch in text.chars() {
+        let key = key_for(ch).ok_or_else(|| format!("cannot type character {ch:?}"))?;
+        send_key(runner, &key)?;
+    }
+    Ok(())
+}
+
+fn line(runner: &mut Runner, words: &Words) -> Result<()> {
+    type_text(runner, words.text(0)?)?;
+    send_key(runner, "ret")
+}
+
+/// Moves the guest's pointer and keeps track of where it is. The guest does
+/// not let it leave the screen.
+fn move_by(runner: &mut Runner, dx: i32, dy: i32) -> Result<()> {
+    runner.qmp.hmp(&format!("mouse_move {dx} {dy}"))?;
+    let Pointer { screen, at } = &mut runner.pointer;
+    at.0 = (at.0 + dx).clamp(0, screen.0 - 1);
+    at.1 = (at.1 + dy).clamp(0, screen.1 - 1);
+    Ok(())
+}
+
+/// Moves the guest's pointer to a point of the screen, in steps, the way a
+/// hand does.
+fn move_to(runner: &mut Runner, x: i32, y: i32) -> Result<()> {
+    const STEP: i32 = 120;
+    let (width, height) = runner.pointer.screen;
+    if x < 0 || y < 0 || x >= width || y >= height {
+        return Err(format!("({x}, {y}) is not on the screen of {width}x{height} pixels").into());
+    }
+    while runner.pointer.at != (x, y) {
+        let dx = (x - runner.pointer.at.0).clamp(-STEP, STEP);
+        let dy = (y - runner.pointer.at.1).clamp(-STEP, STEP);
+        move_by(runner, dx, dy)?;
+        pause(25);
+    }
+    pause(60);
+    Ok(())
+}
+
+/// Presses the buttons in `state` and lets the others go, then waits.
+fn button(runner: &mut Runner, state: u8, wait_ms: u64) -> Result<()> {
+    runner.qmp.hmp(&format!("mouse_button {state}"))?;
+    pause(wait_ms);
+    Ok(())
+}
+
+fn mouse_move(runner: &mut Runner, words: &Words) -> Result<()> {
+    move_by(runner, words.number(0)?, words.number(1)?)?;
+    pause(60);
+    Ok(())
+}
+
+fn mouse_to(runner: &mut Runner, words: &Words) -> Result<()> {
+    move_to(runner, words.number(0)?, words.number(1)?)
+}
+
+fn screen(runner: &mut Runner, words: &Words) -> Result<()> {
+    let (width, height): (i32, i32) = (words.number(0)?, words.number(1)?);
+    if width < 1 || height < 1 {
+        return Err(format!("{width}x{height} is not the size of a screen").into());
+    }
+    runner.pointer = Pointer::on_screen((width, height));
+    Ok(())
+}
+
+fn mouse_click(runner: &mut Runner, _: &Words) -> Result<()> {
+    button(runner, 1, 80)?;
+    button(runner, 0, 80)
+}
+
+fn mouse_double_click(runner: &mut Runner, _: &Words) -> Result<()> {
+    for _ in 0..2 {
+        button(runner, 1, 50)?;
+        button(runner, 0, 50)?;
+    }
+    Ok(())
+}
+
+fn mouse_right_click(runner: &mut Runner, _: &Words) -> Result<()> {
+    button(runner, 2, 80)?;
+    button(runner, 0, 80)
+}
+
+fn mouse_drag_to(runner: &mut Runner, words: &Words) -> Result<()> {
+    let (x, y) = (words.number(0)?, words.number(1)?);
+    button(runner, 1, 80)?;
+    move_to(runner, x, y)?;
+    pause(80);
+    button(runner, 0, 80)
+}
+
+fn mouse_wheel(runner: &mut Runner, words: &Words) -> Result<()> {
+    let dz: i32 = words.number(0)?;
+    runner.qmp.hmp(&format!("mouse_move 0 0 {dz}"))?;
+    pause(60);
+    Ok(())
+}
+
+fn usb_plug(runner: &mut Runner, words: &Words) -> Result<()> {
+    let name = words.text(0)?;
+    let device = usb::device(name).ok_or_else(|| format!("unknown USB device {name:?}"))?;
+    runner.monitor_quietly(&format!("device_add {device}"))
+}
+
+fn usb_unplug(runner: &mut Runner, words: &Words) -> Result<()> {
+    runner.monitor_quietly(&format!("device_del {}", usb::device_id(words.text(0)?)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::parse;
+    use super::*;
+
+    #[test]
+    fn every_printable_ascii_character_can_be_typed() {
+        for byte in 0x20u8..0x7F {
+            assert!(key_for(byte as char).is_some(), "no key for {:?}", byte as char);
+        }
+    }
+
+    #[test]
+    fn usb_devices_are_known_by_name() {
+        let devices = |script: &str| parse(script).unwrap().0.config.usb.devices;
+        assert_eq!(devices("sleep 5\n"), None);
+        // A controller without devices.
+        assert_eq!(devices("option usb\n"), Some(Vec::new()));
+        let two_lines = "option usb keyboard mouse\noption usb hub\nusb-unplug mouse\n";
+        assert_eq!(devices(two_lines).unwrap(), ["keyboard", "mouse", "hub"]);
+        assert_eq!(parse(two_lines).unwrap().1.len(), 1);
+        for wrong in [
+            "option usb joystick\n",
+            "option usb mouse mouse\n",
+            "usb-plug joystick\n",
+            "usb-plug disk\n",
+            "usb-plug\n",
+            "usb-unplug target\n",
+        ] {
+            assert!(parse(wrong).is_err(), "{wrong:?}");
+        }
+        assert!(parse("option disk-bus usb\nusb-unplug disk\n").is_ok());
+        assert!(parse("option target-disk 64 usb\nusb-unplug target\n").is_ok());
+    }
+
+    #[test]
+    fn the_pointer_starts_in_the_middle_of_the_screen() {
+        let pointer = |script: &str| {
+            let Pointer { screen, at } = Pointer::new(&parse(script).unwrap().0);
+            (screen, at)
+        };
+        assert_eq!(pointer("sleep 5\n"), ((1280, 800), (640, 400)));
+        assert_eq!(pointer("option features test-mirror,small-screen\n"), ((640, 480), (320, 240)));
+    }
+}
