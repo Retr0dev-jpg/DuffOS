@@ -1,17 +1,17 @@
 # Phase 6: adapters DuffOS has no driver for. The machine has a virtio
-# adapter and a Realtek RTL8139, each with a cable in it. The log names each
-# in one line and says it is not used; nothing warns, and the system starts
-# as it does without an adapter: the commands say that there is none.
+# adapter and an AMD PCnet, each with a cable in it. The log names each in
+# one line and says it is not used; nothing warns, and the system starts as
+# it does without an adapter: the commands say that there is none.
 option features test-mirror,start-windows
 option network silent
-option adapter rtl8139
+option adapter pcnet
 option qemu -netdev user,id=net1,restrict=on -device virtio-net-pci,netdev=net1,romfile=
 # QEMU gives the adapter of "option qemu" the first place on the bus.
 wait-serial "[ INFO ] Network adapter at 00:02.0 is not one DuffOS knows (" 120
 wait-serial "[1af4:10" 5
 wait-serial "]); it is not used" 5
 wait-serial "[ INFO ] Network adapter at 00:03.0 is not one DuffOS knows (" 20
-wait-serial "[10ec:8139]); it is not used" 5
+wait-serial "[1022:2000]); it is not used" 5
 wait-serial "shell? /> " 120
 wait-log "explorer| /Home: 3 items" 20
 wait-log "Started desktop (" 20

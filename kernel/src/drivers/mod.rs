@@ -10,7 +10,8 @@
 //! * [`ps2`]: the PS/2 controller with keyboard and mouse,
 //! * [`usb`]: USB host controllers (xHCI) with keyboards, mice and disks,
 //! * [`e1000`]: the Ethernet adapters of Intel's e1000 family,
-//! * [`igb`]: those that came after it: 82576, I210, I225 and others.
+//! * [`igb`]: those that came after it: 82576, I210, I225 and others,
+//! * [`realtek`]: those of Realtek: 8139C+, 8136, 8111/8168.
 
 pub mod ahci;
 pub mod disk;
@@ -20,6 +21,7 @@ pub mod igb;
 pub mod pci;
 pub mod ps2;
 pub mod ramdisk;
+pub mod realtek;
 pub mod rtc;
 pub mod serial;
 pub mod usb;

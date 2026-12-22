@@ -10,7 +10,7 @@
 //!                               a ping, and it reaches neither this computer nor the
 //!                               internet)
 //! option adapter <model>        the network adapter, by QEMU's name: e1000 (default),
-//!                               e1000e, e1000-82545em, igb, or rtl8139 and
+//!                               e1000e, e1000-82545em, igb, rtl8139, or pcnet and
 //!                               virtio-net-pci, which DuffOS has no driver for
 //! option lab <words>            tell the lab something before the machine starts: the
 //!                               words of a step `lab` below (not `connect`)

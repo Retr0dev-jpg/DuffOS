@@ -18,7 +18,7 @@ use duffos_net::status::NO_WIFI;
 use duffos_net::{Counters, Link, Mac};
 
 use crate::drivers::pci::{self, Device, Location};
-use crate::drivers::{e1000, igb};
+use crate::drivers::{e1000, igb, realtek};
 use crate::irq::Mode;
 use crate::klog::{log_fail, log_info, log_ok, log_warn};
 use crate::mm::mmio::MmioRegion;
@@ -27,7 +27,7 @@ use crate::mm::mmio::MmioRegion;
 type Driver = fn(&Device) -> Option<&'static dyn Model>;
 
 /// The drivers there are.
-const DRIVERS: [Driver; 2] = [e1000::model, igb::model];
+const DRIVERS: [Driver; 3] = [e1000::model, igb::model, realtek::model];
 
 /// A kind of adapter that a driver knows.
 pub trait Model: Sync {
@@ -219,6 +219,10 @@ pub fn probe() -> Found {
                 wifi_unused = true;
                 let maker = wifi_maker(device.vendor_id).map_or_else(String::new, |maker| alloc::format!("{maker} "));
                 log_info!("Wi-Fi adapter at {place} ({maker}{numbers}) is not used: {NO_WIFI}");
+            } else if realtek::is_too_old(device) {
+                log_info!(
+                    "Network adapter at {place} ({numbers}) is not used: it is an RTL8139 without the C+ mode, which DuffOS has no driver for"
+                );
             } else {
                 log_info!(
                     "Network adapter at {place} is not one DuffOS knows ({} {numbers}); it is not used",

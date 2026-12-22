@@ -163,7 +163,7 @@ pub fn has_room<D: Descriptors>(count: usize, next: usize, mut read: impl FnMut(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{e1000::Legacy, igb::Advanced};
+    use crate::{e1000::Legacy, igb::Advanced, realtek::Cplus};
 
     /// A form of descriptors that no adapter has: the mark in byte 0, the
     /// length in byte 1.
@@ -241,6 +241,7 @@ mod tests {
     fn a_full_ring_is_never_taken_for_an_empty_one() {
         a_full_ring_goes_on::<Legacy>();
         a_full_ring_goes_on::<Advanced>();
+        a_full_ring_goes_on::<Cplus>();
     }
 
     #[test]

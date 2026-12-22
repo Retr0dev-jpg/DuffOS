@@ -1,0 +1,55 @@
+# An adapter of Realtek's beside one of Intel's, the Realtek first on the bus.
+# At first neither has a cable: the first one is used, and the network starts
+# when its cable is in. After a restart only the other one has a cable: the
+# Realtek is started, found without a link, and stopped again before it had
+# anything to do, and it does not disturb the other one, not even when it has
+# a cable again. After another restart both have one, and the first is used.
+option features test-mirror,start-windows
+option network lab
+option adapter e1000
+# QEMU gives the adapter of "option qemu" the first place on the bus.
+option qemu -netdev user,id=net1,restrict=on -device rtl8139,netdev=net1,id=nic1,mac=52:54:00:12:34:57,romfile=
+monitor "set_link nic1 off"
+cable out
+wait-serial "[  OK  ] Found network adapter at 00:02.0 (Realtek RTL8139C+ Fast Ethernet [10ec:8139], MAC 52:54:00:12:34:57)" 120
+wait-serial "[  OK  ] Found network adapter at 00:03.0 (Intel 82540EM Gigabit Ethernet [8086:100e], MAC 52:54:00:12:34:56)" 20
+wait-serial "[ INFO ] Network adapter at 00:03.0 (Intel 82540EM Gigabit Ethernet [8086:100e]) is not used: DuffOS uses one adapter, the first if none has a cable in it" 20
+wait-serial "[  OK  ] Started network adapter (" 20
+wait-serial "[ INFO ] Network cable is not connected; the network starts when it is" 5
+wait-serial "shell? /> " 120
+monitor "set_link nic1 on"
+wait-serial "[ INFO ] Network link is up (100 Mb/s, full duplex)" 20
+wait-serial "[  OK  ] Got an address from DHCP (10.0.2.15/24 from 10.0.2.2" 30
+line "ping -n 2 10.0.2.2"
+wait-serial "shell| Sent 2, answered 2, lost 0 (0%)." 20
+wait-serial "shell? /> " 10
+monitor "set_link nic1 off"
+wait-serial "[ INFO ] Network cable is out (gave up 10.0.2.15; no connection was open)" 20
+cable in
+line "reboot"
+wait-serial "[  OK  ] Stopped network adapter at 00:02.0" 60
+
+wait-serial "[  OK  ] Found network adapter at 00:02.0 (Realtek " 120
+wait-serial "[  OK  ] Found network adapter at 00:03.0 (Intel " 20
+wait-serial "[ INFO ] Network adapter at 00:02.0 (Realtek RTL8139C+ Fast Ethernet [10ec:8139]) is not used: DuffOS uses one adapter, the first with a cable in it" 20
+wait-serial "[ INFO ] Network link is up (1000 Mb/s, full duplex)" 20
+wait-serial "[  OK  ] Got an address from DHCP (10.77.0.50/24 from 10.77.0.1" 20
+wait-serial "shell? /> " 120
+monitor "set_link nic1 on"
+line "ping -n 2 10.77.0.1"
+wait-serial "shell| Sent 2, answered 2, lost 0 (0%)." 20
+wait-serial "shell? /> " 10
+line "reboot"
+wait-serial "[  OK  ] Stopped network adapter at 00:03.0" 60
+
+wait-serial "[  OK  ] Found network adapter at 00:02.0 (Realtek " 120
+wait-serial "[ INFO ] Network adapter at 00:03.0 (Intel 82540EM Gigabit Ethernet [8086:100e]) is not used: DuffOS uses one adapter, the first with a cable in it" 20
+wait-serial "[ INFO ] Network link is up (100 Mb/s, full duplex)" 20
+wait-serial "[  OK  ] Got an address from DHCP (10.0.2.15/24 from 10.0.2.2" 20
+wait-serial "shell? /> " 120
+line "shutdown"
+wait-serial "[  OK  ] Stopped network adapter at 00:02.0" 60
+wait-exit 60
+reject-serial "[ WARN ] Network"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

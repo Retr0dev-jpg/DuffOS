@@ -152,6 +152,12 @@ impl<D: Descriptors> Rings<D> {
         Some(self.tx_next)
     }
 
+    /// Whether the last frame that was handed to the adapter is not out yet.
+    pub fn is_sending(&mut self) -> bool {
+        let last = (self.tx_next + RING - 1) % RING;
+        !D::is_sent(&descriptor(&mut self.tx_ring, last))
+    }
+
     /// Where the timer can see that a frame waits.
     pub fn peek(&self) -> Peek {
         Peek {
