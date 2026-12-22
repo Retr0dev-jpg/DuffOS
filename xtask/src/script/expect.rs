@@ -12,6 +12,9 @@
 //! reject-serial "<text>"        fail if the serial log contains <text>
 //! sleep <ms>
 //! shot <name>                   screenshot to build/shots/<name>.png
+//! wait-pixel <x> <y> <rrggbb> [secs]
+//!                               wait until the pixel there has this colour: for what
+//!                               is drawn and said nowhere
 //! monitor "<command>"           raw QEMU monitor command
 //! wait-exit [secs]              wait for QEMU to exit by itself
 //! quit                          stop QEMU now
@@ -48,6 +51,7 @@ pub(super) const AREA: Area = Area {
         ("reject-serial", reject_serial),
         ("sleep", sleep),
         ("shot", shot),
+        ("wait-pixel", wait_pixel),
         ("monitor", monitor),
         ("wait-exit", wait_exit),
         ("quit", quit),
@@ -303,6 +307,50 @@ fn shot(runner: &mut Runner, words: &Words) -> Result<()> {
     Ok(())
 }
 
+fn wait_pixel(runner: &mut Runner, words: &Words) -> Result<()> {
+    let (x, y): (usize, usize) = (words.number(0)?, words.number(1)?);
+    let wanted = words.text(2)?;
+    let deadline = Instant::now() + words.seconds(3, 10)?;
+    let file = runner.log.file.with_file_name("screen.ppm");
+    loop {
+        runner.qmp.pixels(&file.display().to_string())?;
+        let picture = fs::read(&file)?;
+        let shown = pixel_of(&picture, x, y).ok_or_else(|| format!("the screen has no pixel at {x} {y}"))?;
+        if shown == wanted {
+            return Ok(());
+        }
+        if Instant::now() >= deadline {
+            return Err(format!("the pixel at {x} {y} is {shown}, not {wanted}").into());
+        }
+        pause(50);
+    }
+}
+
+/// The colour of a pixel of a picture in the format PPM (`P6`, one byte for
+/// each of red, green and blue), as `rrggbb`. `None` if there is no such
+/// pixel, or if that is no such picture.
+fn pixel_of(picture: &[u8], x: usize, y: usize) -> Option<String> {
+    // Four words, and one blank behind the last of them.
+    let mut rest = picture;
+    let mut word = || {
+        let start = rest.iter().position(|byte| !byte.is_ascii_whitespace())?;
+        let end = start + rest[start..].iter().position(u8::is_ascii_whitespace)?;
+        let word = std::str::from_utf8(&rest[start..end]).ok()?;
+        rest = &rest[end + 1..];
+        Some(word)
+    };
+    let (kind, width, height, most) = (word()?, word()?, word()?, word()?);
+    let (width, height): (usize, usize) = (width.parse().ok()?, height.parse().ok()?);
+    if (kind, most) != ("P6", "255") || x >= width || y >= height {
+        return None;
+    }
+    let at = (y * width + x) * 3;
+    let [red, green, blue] = *rest.get(at..at + 3)? else {
+        return None;
+    };
+    Some(format!("{red:02x}{green:02x}{blue:02x}"))
+}
+
 fn monitor(runner: &mut Runner, words: &Words) -> Result<()> {
     let output = runner.qmp.hmp(words.text(0)?)?;
     runner.say(&format!("monitor: {}", output.trim()));
@@ -336,6 +384,25 @@ mod tests {
     /// What of `log` the text `expected` stands for.
     fn found<'a>(expected: &str, log: &'a str) -> Option<&'a str> {
         Expected::new(expected).find(log, &Numbers::new()).map(|found| &log[found.place])
+    }
+
+    #[test]
+    fn a_pixel_is_found_in_a_picture() {
+        // Three wide, two high; one of the bytes is a line feed.
+        let mut picture = b"P6\n3 2\n255\n".to_vec();
+        picture.extend([0, 1, 2, 10, 32, 5, 6, 7, 8, 0xD7, 0xE4, 0xE9, 12, 13, 14, 15, 16, 255]);
+        assert_eq!(pixel_of(&picture, 0, 0).as_deref(), Some("000102"));
+        assert_eq!(pixel_of(&picture, 1, 0).as_deref(), Some("0a2005"));
+        assert_eq!(pixel_of(&picture, 0, 1).as_deref(), Some("d7e4e9"));
+        assert_eq!(pixel_of(&picture, 2, 1).as_deref(), Some("0f10ff"));
+        for (x, y) in [(3, 0), (0, 2), (3, 2)] {
+            assert_eq!(pixel_of(&picture, x, y), None);
+        }
+        // Cut off, another format, nothing.
+        assert_eq!(pixel_of(&picture[..picture.len() - 1], 2, 1), None);
+        assert_eq!(pixel_of(b"P5\n3 2\n255\n0123456789", 0, 0), None);
+        assert_eq!(pixel_of(b"P6\n3", 0, 0), None);
+        assert_eq!(pixel_of(b"", 0, 0), None);
     }
 
     #[test]

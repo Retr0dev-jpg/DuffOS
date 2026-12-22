@@ -109,8 +109,18 @@ impl Qmp {
 
     /// Saves a PNG screenshot of the guest display.
     pub fn screenshot(&mut self, file: &str) -> Result<()> {
+        self.screendump(file, "png")
+    }
+
+    /// Saves what the guest display shows as a PPM file: its pixels as they
+    /// are, for whoever looks at them with a program.
+    pub fn pixels(&mut self, file: &str) -> Result<()> {
+        self.screendump(file, "ppm")
+    }
+
+    fn screendump(&mut self, file: &str, format: &str) -> Result<()> {
         let json = format!(
-            r#"{{"execute":"screendump","arguments":{{"filename":{},"format":"png"}}}}"#,
+            r#"{{"execute":"screendump","arguments":{{"filename":{},"format":"{format}"}}}}"#,
             json_string(file)
         );
         self.execute_raw(&json).map(drop)
