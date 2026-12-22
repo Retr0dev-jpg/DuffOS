@@ -1,0 +1,33 @@
+# The folders of the system, by whatever name. "System" and "Apps" at the top of
+# the volume are only for programs of the system to change. On FAT32 a folder
+# that DuffOS has made has a short name beside its own, and either leads to it:
+# a program that may not write into /Apps may not write into /APPS~1 either. A
+# folder that belongs to nobody can be written to by both names.
+option features test-mirror,start-windows
+wait-serial "shell? /> " 120
+line "mkdir /Apps"
+wait-serial "shell? /> " 20
+line "samples/faults.app damaged /Apps"
+wait-serial "shell| faults: /Apps/newer.app: not allowed" 30
+wait-serial "shell? /> " 20
+line "samples/faults.app damaged /APPS~1"
+wait-serial "shell| faults: /APPS~1/newer.app: not allowed" 30
+wait-serial "shell? /> " 20
+line "samples/faults.app damaged /words/../apps~1/."
+wait-serial "shell| faults: /words/../apps~1/./newer.app: not allowed" 30
+wait-serial "shell? /> " 20
+reject-serial "faults: wrote"
+line "mkdir /Words"
+wait-serial "shell? /> " 20
+line "samples/faults.app damaged /WORDS~1"
+wait-serial "shell| faults: wrote /WORDS~1/newer.app (" 30
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-serial "[  OK  ] Unmounted / (volume marked clean)" 30
+wait-exit 60
+reject-serial "[ WARN ]"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-missing "/Apps/cut.app"
+host-missing "/Apps/newer.app"
+host-file "/Words/newer.app" ""

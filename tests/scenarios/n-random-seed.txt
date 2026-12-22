@@ -4,7 +4,8 @@
 # writes it anew, and the second start reads it and puts another in its place
 # at once: a seed is used once. No program is given what is in it, by its own
 # name or by the short one it has on FAT32, not even one of the system, and
-# none can rename it.
+# none can rename it. One that is there may be deleted, and none can put a file
+# of its own in its place, which would count as something nobody knows.
 option features test-mirror,start-windows
 option cpu qemu64
 wait-serial "[  OK  ] Started random numbers (seeded by timing; this processor has no generator of its own)" 90
@@ -43,6 +44,48 @@ key ret
 wait-serial "dialog| The name was not changed: random seed could not be renamed." 10
 key ret
 wait-serial "dialog| answer: OK" 10
+# Nor the folder it is in.
+key backspace
+wait-serial "explorer| /: " 10
+type "system"
+key ret
+wait-serial "selected System" 10
+key f2
+wait-serial "dialog| Rename" 10
+key ctrl-a
+type "words"
+key ret
+wait-serial "dialog| The name was not changed: System could not be renamed." 10
+key ret
+wait-serial "dialog| answer: OK" 10
+mouse-to 1100 600
+mouse-click
+wait-serial "desktop| focus 2" 10
+# With the file out of the way, no other can take its name either.
+line "rm \"/System/random seed\""
+wait-serial "shell? /> " 20
+line "mkdir /System/planted"
+wait-serial "shell? /> " 20
+mouse-to 425 357
+mouse-click
+wait-serial "desktop| focus 1" 10
+sleep 500
+# It still shows what it had searched for, the folder of the system.
+key down
+wait-serial "selected System" 10
+key ret
+wait-serial "explorer| /System: " 10
+type "planted"
+key ret
+wait-serial "selected planted" 10
+key f2
+wait-serial "dialog| Rename" 10
+key ctrl-a
+type "random seed"
+key ret
+wait-serial "dialog| The name was not changed: planted could not be renamed." 10
+key ret
+wait-serial "dialog| answer: OK" 10
 mouse-to 1100 600
 mouse-click
 wait-serial "desktop| focus 2" 10
@@ -66,3 +109,4 @@ reject-serial "explorer| renamed"
 host-ls "/System"
 host-file "/System/random seed" ""
 host-missing "/System/words"
+host-missing "/words"
