@@ -1,0 +1,359 @@
+//! The menus: those of the desktop itself (the list of programs, the menus
+//! of a window's frame and of a button on the taskbar), and those that
+//! programs show for their windows.
+
+use alloc::boxed::Box;
+use alloc::format;
+use alloc::sync::Arc;
+use alloc::vec;
+use alloc::vec::Vec;
+
+use duffos_registry::programs;
+
+use super::geometry::Hit;
+use super::windows::Managed;
+use super::{Desktop, notice};
+use crate::apps::{self, Identity};
+use crate::gui::icons::Icon;
+use crate::gui::menu::{Menu, MenuItem};
+use crate::gui::window::WindowEvent;
+use crate::power::{self, Action};
+
+// What the menus of the desktop itself can do.
+const DO_RESTART: u16 = 4;
+const DO_SHUT_DOWN: u16 = 5;
+pub(super) const DO_SHOW_DESKTOP: u16 = 6;
+pub(super) const DO_TASK_MANAGER: u16 = 8;
+const DO_RESTORE: u16 = 10;
+const DO_MINIMIZE: u16 = 11;
+const DO_MAXIMIZE: u16 = 12;
+const DO_CLOSE: u16 = 13;
+const DO_NEW_WINDOW: u16 = 14;
+const DO_CLOSE_ALL: u16 = 15;
+/// Start a program of the list of programs: this for the first one of the
+/// list as it was when the menu opened, the next number for the next.
+const DO_PROGRAM: u16 = 100;
+
+/// Whom the open menu belongs to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum MenuOwner {
+    /// A program: it is told what was chosen.
+    Window(u32),
+    /// The desktop: the list of programs, or what a right click on the
+    /// background or the taskbar shows.
+    System,
+    /// The desktop, for one window: what a right click on its title bar or
+    /// its button on the taskbar shows.
+    Frame(u32),
+    /// The desktop, for all windows of a program: what a right click on
+    /// their button on the taskbar shows.
+    Group(Arc<Identity>),
+}
+
+impl Desktop {
+    pub(super) fn open_menu(&mut self, owner: MenuOwner, mut items: Vec<MenuItem>, x: i32, y: i32, above: bool) {
+        self.close_menu(None);
+        self.close_preview();
+        if items.is_empty() {
+            return;
+        }
+        // The keys that do the same as an item are named beside it only
+        // if the settings say so: in the menus of the desktop and in those
+        // of every program, which all come through here.
+        if !self.settings.shortcut_hints {
+            for item in &mut items {
+                item.shortcut.clear();
+                for child in &mut item.children {
+                    child.shortcut.clear();
+                }
+            }
+        }
+        let bounds = if above { self.work() } else { self.screen() };
+        let menu = Menu::new(items, x, y, above, bounds);
+        self.add_damage(menu.outer());
+        // The button that opens the list of programs shows that it is open.
+        self.add_damage(self.launcher());
+        if cfg!(feature = "test-mirror") {
+            let labels: Vec<&str> = menu
+                .items
+                .iter()
+                .filter(|item| !item.separator)
+                .map(|item| item.label.as_str())
+                .collect();
+            mirror!("menu at {} {}: {}", menu.rect.x, menu.rect.y, labels.join(" | "));
+        }
+        self.menu = Some((owner, menu));
+        self.refresh_hover();
+    }
+
+    /// Opens the menu of item number `index` of the open menu beside it,
+    /// in place of the menu of another item. `by_key` says that a key
+    /// asked for it: the first of its items is marked then.
+    pub(super) fn open_submenu(&mut self, index: usize, by_key: bool) {
+        let bounds = self.screen();
+        let Some((_, menu)) = self.menu.as_mut() else {
+            return;
+        };
+        if menu.sub.as_ref().is_some_and(|(parent, _)| *parent == index) {
+            return;
+        }
+        let Some(mut sub) = menu.items.get(index).filter(|item| item.enabled).and_then(|_| menu.beside(index, bounds))
+        else {
+            return;
+        };
+        if by_key {
+            sub.mark_first();
+        }
+        if cfg!(feature = "test-mirror") {
+            let labels: Vec<&str> =
+                sub.items.iter().filter(|item| !item.separator).map(|item| item.label.as_str()).collect();
+            mirror!("menu of {} at {} {}: {}", menu.items[index].label, sub.rect.x, sub.rect.y, labels.join(" | "));
+        }
+        let before = menu.outer();
+        menu.hovered = Some(index);
+        menu.sub = Some((index, Box::new(sub)));
+        let after = menu.outer();
+        self.add_damage(before);
+        self.add_damage(after);
+        self.refresh_hover();
+    }
+
+    /// Takes the menu of an item off the screen; the menu the item is in
+    /// stays.
+    pub(super) fn close_submenu(&mut self) {
+        let Some((_, menu)) = self.menu.as_mut() else {
+            return;
+        };
+        let Some((parent, sub)) = menu.sub.take() else {
+            return;
+        };
+        mirror!("menu of {} closed", menu.items[parent].label);
+        let rect = sub.outer().union(&menu.rect);
+        self.add_damage(rect);
+        if matches!(self.hover, Hit::Submenu(_)) {
+            self.hover = Hit::Background;
+        }
+        self.refresh_hover();
+    }
+
+    /// The pointer has rested on an item of the menu: the menu of that
+    /// item opens, and the menu of another item goes away.
+    pub(super) fn submenu_follows(&mut self) {
+        let Some((_, menu)) = self.menu.as_ref() else {
+            return;
+        };
+        let wanted = menu.hovered.filter(|&index| menu.items.get(index).is_some_and(|item| item.opens() && item.enabled));
+        match wanted {
+            Some(index) => self.open_submenu(index, false),
+            None => self.close_submenu(),
+        }
+    }
+
+    /// Takes the menu off the screen. `chosen` is the item the user picked,
+    /// if any.
+    pub(super) fn close_menu(&mut self, chosen: Option<usize>) {
+        self.end_menu(chosen, false);
+    }
+
+    /// Takes the menu off the screen, with the menu of an item that is
+    /// open beside it. `chosen` is the item the user picked, if any: an
+    /// item of the menu of an item if `inner` says so.
+    pub(super) fn end_menu(&mut self, chosen: Option<usize>, inner: bool) {
+        let Some((owner, menu)) = self.menu.take() else {
+            return;
+        };
+        self.menu_rest = None;
+        self.add_damage(menu.outer());
+        self.add_damage(self.launcher());
+        if matches!(self.hover, Hit::Menu(_) | Hit::Submenu(_)) {
+            self.hover = Hit::Background;
+        }
+        let item = match (&menu.sub, inner) {
+            (Some((parent, sub)), true) => {
+                let item = chosen.and_then(|index| sub.items.get(index));
+                if let Some(item) = item {
+                    mirror!("menu chose {} > {}", menu.items[*parent].label, item.label);
+                }
+                item
+            }
+            _ => {
+                // An item with a menu of its own is not chosen itself.
+                let item = chosen.and_then(|index| menu.items.get(index)).filter(|item| !item.opens());
+                if let Some(item) = item {
+                    mirror!("menu chose {}", item.label);
+                }
+                item
+            }
+        };
+        if item.is_none() {
+            mirror!("menu closed");
+        }
+        let id = item.map(|item| item.id);
+        match owner {
+            MenuOwner::Window(window) => {
+                if let Some(index) = self.index_of(window) {
+                    self.windows[index].window.send(WindowEvent::Menu(id));
+                }
+            }
+            MenuOwner::System => {
+                if let Some(id) = id {
+                    self.system_action(id);
+                }
+            }
+            MenuOwner::Frame(window) => {
+                if let Some(id) = id {
+                    self.frame_action(window, id);
+                }
+            }
+            MenuOwner::Group(program) => {
+                if let Some(id) = id {
+                    self.group_action(program, id);
+                }
+            }
+        }
+    }
+
+    /// Carries out an item of the desktop's own menus.
+    pub(super) fn system_action(&mut self, action: u16) {
+        match action {
+            DO_TASK_MANAGER => {
+                if let Err(error) = apps::launch_own(programs::TASK_MANAGER, None) {
+                    notice(&format!("The Task Manager cannot be opened: {error}."));
+                }
+            }
+            DO_RESTART => {
+                power::request(Action::Reboot);
+            }
+            DO_SHUT_DOWN => {
+                power::request(Action::PowerOff);
+            }
+            DO_SHOW_DESKTOP => self.show_desktop(),
+            // One of the list of programs, as it was when the menu opened.
+            program if program >= DO_PROGRAM => {
+                if let Some(program) = self.listed.get(usize::from(program - DO_PROGRAM)) {
+                    Self::start_program(program);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Carries out an item of the menu of a window's frame.
+    fn frame_action(&mut self, id: u32, action: u16) {
+        let Some(index) = self.index_of(id) else {
+            return;
+        };
+        match action {
+            DO_RESTORE => {
+                if self.windows[index].minimized {
+                    self.activate(id);
+                } else if self.windows[index].maximized {
+                    self.toggle_maximize(id);
+                }
+            }
+            DO_MINIMIZE => self.minimize(id),
+            DO_MAXIMIZE => {
+                let maximized = self.windows[index].maximized;
+                self.activate(id);
+                if !maximized {
+                    self.toggle_maximize(id);
+                }
+            }
+            DO_CLOSE => self.close_window(id),
+            _ => {}
+        }
+    }
+
+    /// The list of programs: the programs one works with (those of the
+    /// system, then those the registry names), the tools of the system,
+    /// and what turns the computer off. The programs are the ones the
+    /// program manager lists at this moment, each called what its file
+    /// calls it.
+    fn launcher_items(&mut self) -> Vec<MenuItem> {
+        let is_tool = |id: &str| programs::of_the_system(id).is_some_and(|own| own.tool);
+        let (tools, others): (Vec<_>, Vec<_>) = apps::listed().into_iter().partition(|listed| is_tool(&listed.id));
+        self.listed.clear();
+        let mut items = Vec::new();
+        for group in [others, tools] {
+            for listed in group {
+                let action = DO_PROGRAM + self.listed.len() as u16;
+                let mut item = MenuItem::new(action, listed.program.title()).icon(listed.program.icon());
+                if listed.id == programs::TASK_MANAGER {
+                    item = item.shortcut("Ctrl+Shift+Esc");
+                }
+                items.push(item);
+                self.listed.push(listed.program);
+            }
+            items.push(MenuItem::separator());
+        }
+        items.push(MenuItem::new(DO_RESTART, "Restart").icon(Icon::Restart));
+        items.push(MenuItem::new(DO_SHUT_DOWN, "Shut down").icon(Icon::Power));
+        items
+    }
+
+    pub(super) fn toggle_launcher(&mut self) {
+        if matches!(self.menu, Some((MenuOwner::System, _))) {
+            self.close_menu(None);
+            return;
+        }
+        let launcher = self.launcher();
+        let items = self.launcher_items();
+        self.open_menu(MenuOwner::System, items, launcher.x, self.taskbar().y - 6, true);
+    }
+
+    pub(super) fn frame_menu(&mut self, id: u32, x: i32, y: i32, above: bool) {
+        let Some(index) = self.index_of(id) else {
+            return;
+        };
+        let (minimized, maximized) = (self.windows[index].minimized, self.windows[index].maximized);
+        let items = vec![
+            MenuItem::new(DO_RESTORE, "Restore").enabled(minimized || maximized),
+            MenuItem::new(DO_MINIMIZE, "Minimize").enabled(!minimized),
+            MenuItem::new(DO_MAXIMIZE, "Maximize").enabled(minimized || !maximized),
+            MenuItem::separator(),
+            MenuItem::new(DO_CLOSE, "Close").shortcut("Alt+F4").icon(Icon::Close),
+        ];
+        self.open_menu(MenuOwner::Frame(id), items, x, y, above);
+    }
+
+    /// The menu of a button that stands for several windows.
+    pub(super) fn group_menu(&mut self, program: Arc<Identity>, x: i32) {
+        let mut items = Vec::new();
+        // Not for a program that has one window at most.
+        if !program.single() {
+            items.push(MenuItem::new(DO_NEW_WINDOW, "New window").icon(program.icon()));
+            items.push(MenuItem::separator());
+        }
+        items.push(MenuItem::new(DO_CLOSE_ALL, "Close all windows").icon(Icon::Close));
+        self.open_menu(MenuOwner::Group(program), items, x, self.taskbar().y - 6, true);
+    }
+
+    /// Starts a program because the user asked for it on the desktop.
+    fn start_program(program: &Identity) {
+        if let Err(error) = apps::launch(program, None) {
+            notice(&format!("{} cannot be opened: {error}.", program.title()));
+        }
+    }
+
+    /// Carries out an item of the menu of a button for several windows.
+    fn group_action(&mut self, program: Arc<Identity>, action: u16) {
+        match action {
+            DO_NEW_WINDOW => Self::start_program(&program),
+            DO_CLOSE_ALL => {
+                // In the order in which they were opened. A program that
+                // has something to ask first does so in its window.
+                let mut ids: Vec<u32> = self
+                    .windows
+                    .iter()
+                    .filter(|managed| managed.program == program)
+                    .map(Managed::id)
+                    .collect();
+                ids.sort_unstable();
+                for id in ids {
+                    self.close_window(id);
+                }
+            }
+            _ => {}
+        }
+    }
+}

@@ -1,0 +1,162 @@
+//! The keyboard: the keys that belong to the desktop, and whom all others
+//! go to: the open menu, the pictures of the windows, or the window that has
+//! the focus.
+
+use duffos_kcore::keyboard::{Key, KeyEvent};
+
+use super::Desktop;
+use super::menus::DO_TASK_MANAGER;
+use crate::gui::window::WindowEvent;
+
+impl Desktop {
+    pub(super) fn on_key(&mut self, event: KeyEvent) {
+        let before = core::mem::replace(&mut self.modifiers, event.modifiers);
+        // Letting go of Alt ends a round of Alt+Tab.
+        if !event.modifiers.alt {
+            self.switching = None;
+        }
+        // What letting go of something that is carried does may hang on
+        // Ctrl, Shift and Alt: the window under the pointer is told.
+        if before != event.modifiers && self.carry.is_carrying() {
+            let steps = self.carry.keys();
+            self.take_steps(steps);
+        }
+        if !event.pressed {
+            return;
+        }
+        // Escape, with whatever else is held: what is carried is carried
+        // no further, and nothing else comes of the key.
+        if event.key == Key::Escape && self.carry.is_carrying() {
+            self.call_off_carry("Escape");
+            return;
+        }
+        let modifiers = event.modifiers;
+        // The keys that belong to the desktop, whatever is on the screen.
+        match event.key {
+            Key::Tab if modifiers.alt => {
+                self.close_menu(None);
+                self.close_preview();
+                self.end_hold("another window was asked for");
+                self.switch_window(!modifiers.shift);
+                return;
+            }
+            Key::Function(4) if modifiers.alt => {
+                self.close_menu(None);
+                self.close_preview();
+                // The background is not a window that can be closed.
+                if let Some(id) = self.focus
+                    && Some(id) != self.backdrop()
+                {
+                    self.close_window(id);
+                }
+                return;
+            }
+            Key::Character('d') if modifiers.ctrl && modifiers.alt => {
+                self.close_menu(None);
+                self.close_preview();
+                self.end_hold("the desktop was asked for");
+                self.show_desktop();
+                return;
+            }
+            Key::System => {
+                self.toggle_launcher();
+                return;
+            }
+            Key::Escape if modifiers.ctrl && modifiers.shift => {
+                self.close_menu(None);
+                self.close_preview();
+                self.system_action(DO_TASK_MANAGER);
+                return;
+            }
+            Key::Escape if modifiers.ctrl => {
+                self.toggle_launcher();
+                return;
+            }
+            _ => {}
+        }
+        if self.menu.is_some() {
+            self.menu_key(event.key);
+            return;
+        }
+        if self.preview.as_ref().is_some_and(|preview| preview.pinned) {
+            self.preview_key(event.key);
+            return;
+        }
+        if let Some(index) = self.focus.and_then(|id| self.index_of(id)) {
+            self.windows[index].window.send(WindowEvent::Key(event));
+        }
+    }
+
+    /// A key while a menu is open: the menu takes it, or the menu of one
+    /// of its items if that is open. The arrow to the right and Enter open
+    /// the menu of the item the mark is on, the arrow to the left and
+    /// Escape put it away again.
+    fn menu_key(&mut self, key: Key) {
+        let Some((_, menu)) = self.menu.as_mut() else {
+            return;
+        };
+        let inner = menu.sub.is_some();
+        // The item the mark is on, if it has a menu of its own to open.
+        let opens = menu
+            .hovered
+            .filter(|&index| !inner && menu.items.get(index).is_some_and(|item| item.opens() && item.enabled));
+        match key {
+            Key::Escape | Key::Left if inner => {
+                self.menu_rest = None;
+                self.close_submenu();
+            }
+            Key::Escape => self.close_menu(None),
+            Key::Up | Key::Down => {
+                let menu = menu.innermost();
+                menu.step(key == Key::Down);
+                let rect = menu.rect;
+                self.add_damage(rect);
+            }
+            Key::Right | Key::Enter if opens.is_some() => {
+                self.menu_rest = None;
+                if let Some(index) = opens {
+                    self.open_submenu(index, true);
+                }
+            }
+            Key::Enter => {
+                if let Some(index) = menu.innermost().hovered {
+                    self.end_menu(Some(index), inner);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// A key while the windows of a button show because of a click: they
+    /// take it.
+    fn preview_key(&mut self, key: Key) {
+        let chosen = self
+            .preview
+            .as_ref()
+            .and_then(|preview| preview.cursor.and_then(|at| preview.cards.get(at)))
+            .map(|card| card.window.id());
+        match key {
+            Key::Escape => self.dismiss_preview(),
+            Key::Left | Key::Up | Key::Right | Key::Down | Key::Tab => {
+                if let Some(preview) = self.preview.as_mut() {
+                    preview.step(matches!(key, Key::Right | Key::Down | Key::Tab));
+                    let rect = preview.rect;
+                    self.add_damage(rect);
+                }
+            }
+            Key::Enter => {
+                if let Some(id) = chosen {
+                    self.dismiss_preview();
+                    self.activate(id);
+                }
+            }
+            Key::Delete => {
+                if let Some(id) = chosen {
+                    self.dismiss_preview();
+                    self.close_window(id);
+                }
+            }
+            _ => {}
+        }
+    }
+}

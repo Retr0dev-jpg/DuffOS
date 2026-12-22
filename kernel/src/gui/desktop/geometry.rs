@@ -1,0 +1,278 @@
+//! Where everything on the desktop is, what a point of the screen belongs
+//! to, and which parts of the screen have to be painted again.
+
+use super::paint::POINTER_REACH;
+use super::windows::Managed;
+use super::{Desktop, TASK_BUTTON_HEIGHT, TASKBAR_HEIGHT};
+use crate::gui::canvas::Rect;
+use crate::gui::preview::Spot;
+
+/// Width of a window's button on the taskbar, if there is room.
+const TASK_BUTTON_WIDTH: i32 = 190;
+/// Width of the button that opens the list of programs.
+const LAUNCHER_WIDTH: i32 = 96;
+/// How far outside of a window's frame the pointer still takes its edge.
+const GRIP_OUTSIDE: i32 = 5;
+/// How far inside.
+const GRIP_INSIDE: i32 = 3;
+/// How close to a corner the pointer takes both edges.
+const GRIP_CORNER: i32 = 16;
+
+/// More damaged rectangles than this are merged into one.
+const MAX_DAMAGE_RECTS: usize = 8;
+
+/// The buttons in a title bar, from the right.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum FrameButton {
+    Close,
+    Maximize,
+    Minimize,
+}
+
+pub(super) const FRAME_BUTTONS: [FrameButton; 3] = [FrameButton::Close, FrameButton::Maximize, FrameButton::Minimize];
+
+/// The edges of a window the pointer holds while it changes its size.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub(super) struct Edges {
+    pub(super) left: bool,
+    pub(super) right: bool,
+    pub(super) top: bool,
+    pub(super) bottom: bool,
+}
+
+impl Edges {
+    fn any(self) -> bool {
+        self.left || self.right || self.top || self.bottom
+    }
+}
+
+/// What a point of the screen belongs to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Hit {
+    /// The desktop itself, where no program has it. (Where one has, the
+    /// background is the client area of that program's window.)
+    Background,
+    Launcher,
+    /// A button on the taskbar: that of a window, or that of all windows
+    /// of a program, which goes by the first of them.
+    TaskButton(u32),
+    /// The taskbar where it is empty, and the clock.
+    Taskbar,
+    /// The sign of the network in the taskbar.
+    Network,
+    Title(u32),
+    TitleButton(u32, FrameButton),
+    Edge(u32, Edges),
+    Client(u32),
+    /// The open menu: one of its items, or the space between them.
+    Menu(Option<usize>),
+    /// The menu of an item of the open menu, open beside it: one of its
+    /// items, or the space between them.
+    Submenu(Option<usize>),
+    /// The windows a button of the taskbar has brought up: one of them, or
+    /// the space around them.
+    Preview(Option<Spot>),
+    Notice,
+}
+
+impl Desktop {
+    // --- Geometry -----------------------------------------------------------
+
+    pub(super) fn screen(&self) -> Rect {
+        Rect::new(0, 0, self.fb.width as i32, self.fb.height as i32)
+    }
+
+    /// The part of the screen that windows can use.
+    pub(super) fn work(&self) -> Rect {
+        let screen = self.screen();
+        Rect::new(0, 0, screen.w, (screen.h - TASKBAR_HEIGHT).max(0))
+    }
+
+    pub(super) fn taskbar(&self) -> Rect {
+        let screen = self.screen();
+        Rect::new(0, screen.h - TASKBAR_HEIGHT, screen.w, TASKBAR_HEIGHT)
+    }
+
+    pub(super) fn launcher(&self) -> Rect {
+        let bar = self.taskbar();
+        Rect::new(8, bar.y + (TASKBAR_HEIGHT - TASK_BUTTON_HEIGHT) / 2 + 1, LAUNCHER_WIDTH, TASK_BUTTON_HEIGHT)
+    }
+
+    /// The button on the taskbar that is number `position` from the left.
+    pub(super) fn task_button(&self, position: usize) -> Rect {
+        let launcher = self.launcher();
+        let start = launcher.right() + 12;
+        let room = (self.sign_rect().x - 8 - start).max(0);
+        let count = self.entries.len().max(1) as i32;
+        let gap = 6;
+        let width = ((room - gap * (count - 1)) / count).clamp(28, TASK_BUTTON_WIDTH);
+        Rect::new(start + position as i32 * (width + gap), launcher.y, width, TASK_BUTTON_HEIGHT)
+    }
+
+    /// The place on the taskbar of the button that goes by `key`.
+    pub(super) fn entry_position(&self, key: u32) -> Option<usize> {
+        self.entries.iter().position(|entry| entry.key() == key)
+    }
+
+    pub(super) fn index_of(&self, id: u32) -> Option<usize> {
+        self.windows.iter().position(|managed| managed.id() == id)
+    }
+
+    /// The number of the window that is the background, if a program has
+    /// the background.
+    pub(super) fn backdrop(&self) -> Option<u32> {
+        self.windows.first().filter(|managed| managed.backdrop).map(Managed::id)
+    }
+
+    /// How many windows there are, the background not counted.
+    pub(super) fn count_windows(&self) -> usize {
+        self.windows.iter().filter(|managed| !managed.backdrop).count()
+    }
+
+    pub(super) fn pointer_rect(&self) -> Rect {
+        Rect::new(
+            self.pointer.0 - POINTER_REACH,
+            self.pointer.1 - POINTER_REACH,
+            2 * POINTER_REACH,
+            2 * POINTER_REACH,
+        )
+    }
+
+    /// Finds out what a point of the screen belongs to.
+    pub(super) fn hit(&self, x: i32, y: i32) -> Hit {
+        if let Some((_, menu)) = &self.menu {
+            // The menu of an item lies over the edge of the menu the item
+            // is in.
+            if let Some((_, sub)) = &menu.sub
+                && sub.rect.contains(x, y)
+            {
+                return Hit::Submenu(sub.item_at(x, y));
+            }
+            if menu.rect.contains(x, y) {
+                return Hit::Menu(menu.item_at(x, y));
+            }
+        }
+        if let Some(preview) = &self.preview
+            && preview.rect.contains(x, y)
+        {
+            return Hit::Preview(preview.spot_at(x, y));
+        }
+        if self.notice.as_ref().is_some_and(|notice| notice.rect.contains(x, y)) {
+            return Hit::Notice;
+        }
+        if self.taskbar().contains(x, y) {
+            if self.launcher().contains(x, y) {
+                return Hit::Launcher;
+            }
+            if self.sign_rect().contains(x, y) {
+                return Hit::Network;
+            }
+            for (position, entry) in self.entries.iter().enumerate() {
+                if self.task_button(position).contains(x, y) {
+                    return Hit::TaskButton(entry.key());
+                }
+            }
+            return Hit::Taskbar;
+        }
+        for managed in self.windows.iter().rev().filter(|managed| !managed.minimized) {
+            let (id, frame) = (managed.id(), managed.frame);
+            // The background has no frame to take hold of: all of it
+            // belongs to its program.
+            if managed.backdrop {
+                if frame.contains(x, y) {
+                    return Hit::Client(id);
+                }
+                continue;
+            }
+            let reach = if managed.maximized { frame } else { frame.inset(-GRIP_OUTSIDE) };
+            if !reach.contains(x, y) {
+                continue;
+            }
+            if !managed.maximized {
+                let mut edges = Edges {
+                    left: x < frame.x + GRIP_INSIDE,
+                    right: x >= frame.right() - GRIP_INSIDE,
+                    top: y < frame.y + GRIP_INSIDE,
+                    bottom: y >= frame.bottom() - GRIP_INSIDE,
+                };
+                if edges.any() {
+                    // Near a corner the pointer takes both edges.
+                    if edges.top || edges.bottom {
+                        edges.left |= x < frame.x + GRIP_CORNER;
+                        edges.right |= x >= frame.right() - GRIP_CORNER;
+                    }
+                    if edges.left || edges.right {
+                        edges.top |= y < frame.y + GRIP_CORNER;
+                        edges.bottom |= y >= frame.bottom() - GRIP_CORNER;
+                    }
+                    return Hit::Edge(id, edges);
+                }
+            }
+            for button in FRAME_BUTTONS {
+                if managed.button(button).contains(x, y) {
+                    return Hit::TitleButton(id, button);
+                }
+            }
+            if managed.client().contains(x, y) {
+                return Hit::Client(id);
+            }
+            return Hit::Title(id);
+        }
+        Hit::Background
+    }
+
+    /// The part of the screen that shows what the pointer being over `hit`
+    /// looks like.
+    pub(super) fn hit_rect(&self, hit: Hit) -> Rect {
+        match hit {
+            Hit::Launcher => self.launcher(),
+            Hit::Network => self.sign_rect(),
+            Hit::TaskButton(key) => self
+                .entry_position(key)
+                .map(|position| self.task_button(position))
+                .unwrap_or_default(),
+            Hit::Preview(_) => self.preview.as_ref().map(|preview| preview.rect).unwrap_or_default(),
+            Hit::TitleButton(id, button) => self
+                .index_of(id)
+                .map(|index| self.windows[index].button(button))
+                .unwrap_or_default(),
+            Hit::Menu(_) => self.menu.as_ref().map(|(_, menu)| menu.rect).unwrap_or_default(),
+            Hit::Submenu(_) => self
+                .menu
+                .as_ref()
+                .and_then(|(_, menu)| menu.sub.as_ref())
+                .map(|(_, sub)| sub.rect)
+                .unwrap_or_default(),
+            _ => Rect::default(),
+        }
+    }
+
+    // --- Damage -------------------------------------------------------------
+
+    /// Takes note that a part of the screen has to be painted again.
+    pub(super) fn add_damage(&mut self, rect: Rect) {
+        let mut rect = rect.intersect(&self.screen());
+        if rect.is_empty() {
+            return;
+        }
+        // Rectangles that overlap are painted as one. Merging can make the
+        // result overlap others, so look again until nothing changes.
+        while let Some(index) = self.damage.iter().position(|other| !other.intersect(&rect).is_empty()) {
+            rect = rect.union(&self.damage.swap_remove(index));
+        }
+        self.damage.push(rect);
+        if self.damage.len() > MAX_DAMAGE_RECTS {
+            let all = self.damage.iter().fold(Rect::default(), |all, rect| all.union(rect));
+            self.damage.clear();
+            self.damage.push(all);
+        }
+    }
+
+    pub(super) fn damage_taskbar(&mut self) {
+        self.add_damage(self.taskbar());
+    }
+
+    pub(super) fn damage_window(&mut self, index: usize) {
+        self.add_damage(self.windows[index].outer());
+    }
+}
