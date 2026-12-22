@@ -11,7 +11,8 @@
 //! in the disk's cache. [`sync`] is for whoever needs it on the medium. For
 //! all others the task `kernel` calls [`tick`], which syncs the volume soon
 //! after a change and marks it as clean once nothing was changed for a while
-//! ([`duffos_fs::upkeep`] says when).
+//! ([`duffos_fs::upkeep`] says when). Where the changes do not end, one of
+//! them does the syncing now and then.
 
 use alloc::format;
 use alloc::vec::Vec;
@@ -43,9 +44,9 @@ pub struct Root {
     _in_use: InUse,
     upkeep: Upkeep,
     room: Room,
-    /// How often [`tick`] has synced the volume.
+    /// How often the volume was synced without anybody asking for it.
     pub syncs: u32,
-    /// How often it has marked it as clean as well.
+    /// How often [`tick`] has marked it as clean as well.
     pub settles: u32,
 }
 
@@ -133,8 +134,21 @@ fn modifying<R>(f: impl FnOnce(&mut RootVolume) -> Result<R, FsError>) -> Result
     let mut wake = false;
     let result = match ROOT.lock().as_mut() {
         Some(root) => {
+            let was_marked = root.volume.health().marked;
             let result = f(&mut root.volume);
-            wake = root.volume.health().unsynced && root.upkeep.changed(time::uptime_ms());
+            let health = root.volume.health();
+            // One that failed may have got no further than the mark, which
+            // is on the medium at once and has to go again.
+            if health.unsynced || health.marked != was_marked {
+                let now = time::uptime_ms();
+                wake = root.upkeep.changed(now);
+                // Between changes that follow one another closely `tick` may
+                // never find the volume free. The one that has waited for
+                // too long is synced along with this one then.
+                if root.upkeep.due(now) == Due::Sync {
+                    root.syncs += u32::from(write_out(root, false).is_ok());
+                }
+            }
             result
         }
         None => Err(FsError::NotMounted),
@@ -187,7 +201,7 @@ pub fn sync() -> Result<(), FsError> {
 /// to come wakes that task.
 pub fn tick() -> Option<u64> {
     let mut nearly_full = None;
-    let next = {
+    {
         let Some(mut root) = ROOT.try_lock() else {
             return Some(BUSY_MS);
         };
@@ -207,16 +221,14 @@ pub fn tick() -> Option<u64> {
                 nearly_full = Some(info.free_bytes);
             }
         }
-        match root.upkeep.due(time::uptime_ms()) {
-            Due::Nothing => None,
-            Due::In(wait) => Some(wait),
-            Due::Sync | Due::Settle => Some(0),
-        }
-    };
+    }
     if let Some(free_bytes) = nearly_full {
         tell_that_it_is_full(free_bytes);
     }
-    next
+    // The disk may have taken its time, and whoever woke the task meanwhile
+    // for one of its other things was heard by the driver, if by anybody. So
+    // the task looks at everything once more before it waits.
+    Some(0)
 }
 
 /// Tells the user that there is little room left on the root volume.
