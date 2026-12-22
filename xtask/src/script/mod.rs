@@ -171,6 +171,7 @@ fn parse(text: &str) -> Result<(ScriptOptions, Vec<Command>)> {
             commands.push(Command { line_number, step, words: Words { name, words } });
         }
     }
+    options.config.check()?;
     for area in AREAS {
         (area.check_options)(&options)?;
         for command in &commands {
@@ -356,6 +357,13 @@ mod tests {
             ("option memory much\n", "line 1: memory: \"much\" is not a number it takes"),
             ("type \"open\n", "line 1: unterminated string"),
             ("sleep 5\ncable out\n", "line 2: cable needs a network (option network)"),
+            ("option media iso\nquit\nhost-ls /\n", "line 3: host-ls looks at a disk, which this machine does not have"),
+            // More devices than the machine has ports for.
+            (
+                "option disk-bus usb\noption target-disk 64 usb\noption usb keyboard mouse\n",
+                "the USB controller takes 3 devices and no more: QEMU would put a hub in between",
+            ),
+            (&"option target-disk 64\n".repeat(5), "no SATA port is left for the disk target5"),
         ] {
             assert_eq!(parse(script).map(drop).unwrap_err().to_string(), wanted);
         }

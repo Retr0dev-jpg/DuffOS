@@ -307,8 +307,9 @@ pub fn run(paths: &Paths, filters: &[String], jobs: usize, part: Option<Part>, f
                     let Some(chain) = locked(queue).pop_front() else {
                         break;
                     };
-                    for scenario in &chain {
-                        let outcome = each.run(scenario, folder);
+                    let reasons = reasons_to_skip(&chain, each.answers);
+                    for (scenario, reason) in chain.iter().zip(reasons) {
+                        let outcome = each.run(scenario, reason.as_deref(), folder);
                         locked(results).push((scenario.name.clone(), outcome));
                     }
                 }
@@ -360,6 +361,24 @@ fn reason_to_skip<'a>(options: &ScriptOptions, answers: &'a [Answer]) -> Option<
     })
 }
 
+/// The same for each scenario of a chain. One that goes on with the disks of
+/// the scenario before it cannot run either if that one was skipped: what
+/// lies in the folder of the machine then is somebody else's.
+fn reasons_to_skip(chain: &[Scenario], answers: &[Answer]) -> Vec<Option<String>> {
+    let mut before: Option<&str> = None;
+    let mut reasons = Vec::new();
+    for scenario in chain {
+        let reason = match (reason_to_skip(&scenario.options, answers), before) {
+            (Some(reason), _) => Some(reason.to_string()),
+            (None, Some(before)) => Some(format!("it goes on with the disks of {before}, which was skipped")),
+            (None, None) => None,
+        };
+        before = reason.is_some().then_some(scenario.name.as_str());
+        reasons.push(reason);
+    }
+    reasons
+}
+
 /// What every machine needs to run a scenario.
 struct Machine<'a> {
     paths: &'a Paths,
@@ -375,11 +394,11 @@ struct Machine<'a> {
 }
 
 impl Machine<'_> {
-    /// Runs one scenario in the machine whose folder is `folder`, and
-    /// prints what it did.
-    fn run(&self, scenario: &Scenario, folder: &Path) -> Outcome {
+    /// Runs one scenario in the machine whose folder is `folder`, unless
+    /// there is a reason to skip it, and prints what it did.
+    fn run(&self, scenario: &Scenario, skip: Option<&str>, folder: &Path) -> Outcome {
         let name = &scenario.name;
-        if let Some(reason) = reason_to_skip(&scenario.options, self.answers) {
+        if let Some(reason) = skip {
             print_block(&format!("=== {name}: skipped ({reason})\n"));
             return Outcome::Skipped;
         }
@@ -571,6 +590,27 @@ mod tests {
         ] {
             assert_eq!(reason_to_skip(&asked(script), &answers), reason, "{script:?}");
         }
+        // What goes on with the disks of a skipped one is skipped too.
+        let chain = |scripts: &[&str]| -> Vec<Option<String>> {
+            let scenarios = ["a", "a-2", "a-3"].iter().zip(scripts);
+            let chain: Vec<Scenario> = scenarios
+                .map(|(name, script)| Scenario { name: (*name).into(), path: PathBuf::new(), options: asked(script) })
+                .collect();
+            reasons_to_skip(&chain, &answers)
+        };
+        assert_eq!(
+            chain(&["option needs x2apic\n", "option keep-image\n", "option keep-image\n"]),
+            [
+                Some("too old".to_string()),
+                Some("it goes on with the disks of a, which was skipped".into()),
+                Some("it goes on with the disks of a-2, which was skipped".into())
+            ]
+        );
+        assert_eq!(
+            chain(&["sleep 5\n", "option keep-image\noption needs x2apic\n"]),
+            [None, Some("too old".to_string())]
+        );
+        assert_eq!(chain(&["sleep 5\n", "option keep-image\n"]), [None, None]);
     }
 
     #[test]

@@ -14,9 +14,10 @@
 //!                               disk on a controller without USB 3 ports), by nvme or
 //!                               by virtio (DuffOS has no driver for these two)
 //! option disk-fault <kind> <n>  make every read (kind "read") or write ("write")
-//!                               that touches sector <n> fail: of the disk, or of
-//!                               the ISO image where there is no disk image; sectors
-//!                               are counted in units of 512 bytes
+//!                               that touches sector <n> fail: of the disk image, of
+//!                               the first further disk with `option media target`, or
+//!                               else of the ISO image; sectors are counted in units of
+//!                               512 bytes
 //! option disk-size <MiB>        make the disk larger than the disk image, which then
 //!                               fills only its start: what a disk or a stick is
 //!                               like after the image has been written to it
@@ -27,7 +28,8 @@
 //!                               from the root, whose folders are made and where a file
 //!                               that is there is replaced. <host> is a path from the
 //!                               folder of the repository. The file is on the disk
-//!                               image and in the ISO image, whichever the machine has
+//!                               image, in the ISO image and on the further disks that
+//!                               hold the system, whichever the machine has
 //! option target-disk <MiB> [<contents>] [<bus>]  give the machine a further disk of
 //!                               that size, beside the one it starts from. It is empty
 //!                               (every sector full of zeros, the default), has the
@@ -192,8 +194,12 @@ fn check_options(options: &ScriptOptions) -> Result<()> {
 }
 
 fn check_step(options: &ScriptOptions, words: &Words) -> Result<()> {
+    let disks = disks_of(options);
+    if disks.is_empty() {
+        return Err(format!("{} looks at a disk, which this machine does not have", words.name).into());
+    }
     if words.name == "host-on" {
-        let (name, disks) = (words.text(0)?, disks_of(options));
+        let name = words.text(0)?;
         if !disks.iter().any(|disk| disk == name) {
             return Err(format!("the machine has no disk {name:?}, only: {}", disks.join(", ")).into());
         }

@@ -128,6 +128,13 @@ impl QemuConfig {
         self.machine.processors.is_some() || self.extra_args.iter().any(|argument| argument == PROCESSORS)
     }
 
+    /// Whether there can be such a machine: one with more devices than it
+    /// has ports for is refused. It is asked before anything is built, and
+    /// again when the machine starts.
+    pub fn check(&self) -> Result<()> {
+        self.arguments(Path::new("")).map(drop)
+    }
+
     /// All of QEMU's options. `firmware` is the file with the code of the
     /// firmware; the other files are in the folder of the machine.
     fn arguments(&self, firmware: &Path) -> Result<Vec<String>> {
