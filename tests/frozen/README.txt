@@ -5,9 +5,13 @@ promise at the top of crates/abi/src/lib.rs).
 
 They are never built again and never replaced. When one of them does not run
 any more, the system has broken the promise, and the system is what has to be
-put right. The file SHA256SUMS says what they are:
+put right. The file SHA256SUMS says what they are, and a test of xtask holds
+them against it; by hand:
 
     cd tests/frozen && sha256sum --check SHA256SUMS
+
+(The same sources built in another folder give files with other sums: the
+names of the functions in a program hold a sum over the place of the sources.)
 
 0.6.0   hello.app, faults.app and notepad.app, against version 1 of the
         contract. Built with Rust 1.98.1 from the programs' commit 42ace44

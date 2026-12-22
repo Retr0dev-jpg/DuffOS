@@ -18,7 +18,9 @@ fn the_programs_of_earlier_releases_are_still_taken() {
             let image = duffos_exe::parse(&bytes).unwrap_or_else(|error| panic!("{}: {error}", file.display()));
             let abi = image.manifest.number("abi").unwrap();
             assert!((ABI_OLDEST..=ABI_VERSION).contains(&abi), "{}", file.display());
-            // It is the program of that release, and not one built since.
+            // It says itself that it is of that release. That it is the very
+            // file that was released is for the sums beside it to say, which
+            // a test of xtask looks at.
             assert_eq!(image.manifest.get("version"), Some(version.as_str()), "{}", file.display());
             programs.push((version.clone(), image.manifest.get("id").unwrap().to_string(), abi));
         }

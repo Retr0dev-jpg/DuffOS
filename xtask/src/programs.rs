@@ -297,6 +297,32 @@ pub fn build(paths: &Paths) -> Result<Vec<Program>> {
 mod tests {
     use super::*;
 
+    /// The programs of earlier releases stay the files they were: one that
+    /// was built again would show that the system runs its programs of
+    /// today, which nobody doubts.
+    #[test]
+    fn the_programs_of_earlier_releases_are_the_files_that_were_released() {
+        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/frozen");
+        let list = fs::read_to_string(folder.join("SHA256SUMS")).unwrap();
+        let mut listed = Vec::new();
+        for line in list.lines() {
+            let (sum, name) = line.split_once("  ").unwrap();
+            let found: String =
+                duffos_pack::Sha256::of(&fs::read(folder.join(name)).unwrap()).iter().map(|byte| format!("{byte:02x}")).collect();
+            assert_eq!(found, sum, "tests/frozen/{name} is not the file it was; take the old one back");
+            listed.push(name.to_string());
+        }
+        // And none is there that the list does not name.
+        let mut there = Vec::new();
+        for release in fs::read_dir(&folder).unwrap().map(|entry| entry.unwrap()).filter(|entry| entry.path().is_dir()) {
+            for file in fs::read_dir(release.path()).unwrap().map(|entry| entry.unwrap()) {
+                there.push(format!("{}/{}", release.file_name().display(), file.file_name().display()));
+            }
+        }
+        there.sort();
+        assert_eq!(there, listed);
+    }
+
     #[test]
     fn the_list_names_packages_and_their_places() {
         let listed = parse_list(

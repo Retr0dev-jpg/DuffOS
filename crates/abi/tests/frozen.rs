@@ -16,7 +16,7 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use duffos_abi::contract::{CALLS, FAILURES, LIMITS, NO_CALLS, NUMBERS, Number, RECORDS};
+use duffos_abi::contract::{CALLS, FAILURES, LIMITS, NO_CALLS, NUMBERS, RECORDS};
 use duffos_abi::{ABI_OLDEST, ABI_VERSION, Error, note};
 
 /// What stands at the top of a file for people who open it.
@@ -36,12 +36,15 @@ const HEADING: &str = "\
 #   field <offset> <bytes> <record>.<name> <type>
 ";
 
+/// A name or a type as the tables have it from the compiler, without the
+/// blanks: where it puts those is its own matter.
+fn plain(text: &str) -> String {
+    text.replace(char::is_whitespace, "").trim_start_matches("crate::").to_string()
+}
+
 /// Everything the contract holds since `version` or longer, one thing on
 /// each line.
 fn contract_of(version: u32) -> Vec<String> {
-    // How the compiler puts blanks into a name or a type is its own matter.
-    let plain = |text: &str| text.replace(char::is_whitespace, "").trim_start_matches("crate::").to_string();
-
     let mut lines = vec![format!("note {}", note::NAME.escape_ascii())];
     lines.extend(CALLS.iter().filter(|call| call.since <= version).map(|call| format!("call {} {}", call.number, call.name)));
     lines.extend(NO_CALLS.iter().map(|number| format!("no-call {number}")));
@@ -190,6 +193,44 @@ fn no_number_has_two_meanings_and_no_name_two_numbers() {
     all_differ("structures with one name", RECORDS.iter().map(|record| record.name));
 }
 
+/// How the names of numbers begin that a program puts into the same place, so
+/// that each of them has to differ from the others. A name belongs to the
+/// longest one it begins with.
+const FAMILIES: [&str; 13] = [
+    "START_", "WRITE_", "SPAWN_", "ended::", "window::", "window::CLOSE_", "clipboard::", "task::", "log::", "power::",
+    "net::state::", "net::CLOCK_", "test::",
+];
+
+/// Two numbers of one family with the same value.
+fn alike<'a>(numbers: &[(&'a str, u64)]) -> Vec<(&'a str, &'a str)> {
+    let family = |name: &str| FAMILIES.iter().filter(|start| name.starts_with(**start)).max_by_key(|start| start.len());
+    let mut found = Vec::new();
+    for (index, (name, value)) in numbers.iter().enumerate() {
+        let Some(family_of_it) = family(name) else {
+            continue;
+        };
+        for (other, _) in numbers[..index].iter().filter(|(other, same)| same == value && family(other) == Some(family_of_it)) {
+            found.push((*other, *name));
+        }
+    }
+    found
+}
+
+#[test]
+fn numbers_that_stand_in_one_place_differ() {
+    let numbers: Vec<(String, u64)> = NUMBERS.iter().map(|number| (plain(number.name), number.value)).collect();
+    let numbers: Vec<(&str, u64)> = numbers.iter().map(|(name, value)| (name.as_str(), *value)).collect();
+    assert_eq!(alike(&numbers), []);
+    for start in FAMILIES {
+        assert!(numbers.iter().any(|(name, _)| name.starts_with(start)), "nothing begins with {start} any more");
+    }
+    // What two people add without knowing of each other is found, and what
+    // stands in different places may be the same.
+    let mut more = numbers.clone();
+    more.extend([("window::SCALE", 6), ("window::AWAKE", 6), ("window::CLOSE_LATER", 5), ("power::SLEEP", 2)]);
+    assert_eq!(alike(&more), [("window::SCALE", "window::AWAKE"), ("power::POWER_OFF", "power::SLEEP")]);
+}
+
 #[test]
 fn what_is_added_names_this_version_or_the_next() {
     let since = CALLS
@@ -224,34 +265,110 @@ const CHOSEN_BY_THE_KERNEL: [&str; 2] = ["layout::HEAP_BASE", "layout::STACK_TOP
 /// line of its own in the files.
 const APART: [&str; 3] = ["ABI_VERSION", "ABI_OLDEST", "note::NAME"];
 
-/// The names of what a source file of the contract defines, with the modules
+/// The names of what source files of the contract define, with the modules
 /// they are in: its constants, without those that belong to a type, and the
-/// structures that cross the border.
-fn defined_in(source: &str, module: Option<&str>) -> (Vec<String>, Vec<String>) {
+/// structures that cross the border. A file is named by its path from
+/// `src` on.
+fn defined_in(files: &[(PathBuf, String)]) -> (Vec<String>, Vec<String>) {
+    // What is in a file of its own that is not public itself is shown by the
+    // module around it (`mod files; pub use files::*;`), under its name there.
+    let public: BTreeSet<&str> = files
+        .iter()
+        .flat_map(|(_, source)| source.lines())
+        .filter_map(|line| line.trim().strip_prefix("pub mod ")?.strip_suffix(';'))
+        .collect();
     let (mut constants, mut records) = (Vec::new(), Vec::new());
-    // The blocks around a line: modules by their names, others without one.
-    let mut around: Vec<Option<&str>> = Vec::new();
-    for line in source.lines().take_while(|line| *line != "#[cfg(test)]").map(str::trim) {
-        if line.starts_with("//") {
-            continue;
+    for (path, source) in files {
+        let path = path.with_extension("");
+        let module = path.iter().map(|name| name.to_str().unwrap()).filter(|name| public.contains(name));
+        // The blocks around a line: modules by their names, others without one.
+        let mut around: Vec<Option<&str>> = module.map(Some).collect();
+        let outside = around.len();
+        for line in source.lines().take_while(|line| *line != "#[cfg(test)]").map(str::trim) {
+            if line.starts_with("//") {
+                continue;
+            }
+            if line.starts_with('}') {
+                around.pop();
+            }
+            if let Some(name) = line.strip_prefix("unsafe impl Plain for ") {
+                records.push(name.trim_end_matches(['{', '}', ' ']).to_string());
+            } else if let Some((name, _)) = line.strip_prefix("pub const ").and_then(|rest| rest.split_once(':'))
+                // Not a function, which has more words in front of its first colon.
+                && name.chars().all(|character| character.is_alphanumeric() || character == '_')
+                && let Some(modules) = around.iter().copied().collect::<Option<Vec<&str>>>()
+            {
+                constants.push(modules.into_iter().chain([name]).collect::<Vec<&str>>().join("::"));
+            }
+            if line.ends_with('{') {
+                around.push(line.strip_prefix("pub mod ").map(|rest| rest.trim_end_matches(" {")));
+            }
         }
-        if line.starts_with('}') {
-            around.pop();
-        }
-        if let Some(name) = line.strip_prefix("unsafe impl Plain for ") {
-            records.push(name.trim_end_matches(['{', '}', ' ']).to_string());
-        } else if let Some(name) = line.strip_prefix("pub const ").and_then(|rest| rest.split_once(": ")).map(|(name, _)| name)
-            && !name.contains('(')
-            && let Some(modules) = around.iter().copied().collect::<Option<Vec<&str>>>()
-        {
-            constants.push(module.into_iter().chain(modules).chain([name]).collect::<Vec<&str>>().join("::"));
-        }
-        if line.ends_with('{') {
-            around.push(line.strip_prefix("pub mod ").map(|rest| rest.trim_end_matches(" {")));
-        }
+        assert_eq!(around.len(), outside, "the blocks of {} were not told apart", path.display());
     }
-    assert!(around.is_empty(), "the blocks of a file of the contract were not told apart");
     (constants, records)
+}
+
+#[test]
+fn what_is_defined_is_found_in_whichever_file_it_is() {
+    let lib = "\
+pub mod call;
+pub mod net;
+mod files;
+mod records;
+
+pub use files::*;
+
+/// A time limit that never runs out.
+pub const FOREVER: u64 = u64::MAX;
+
+/// What [`call::WINDOW_SET`] can tell the system.
+pub mod window {
+    pub const CURSOR: u64 = 2;
+}
+";
+    let files = "\
+#[repr(C)]
+pub struct DirEntry {
+    pub size: u64,
+}
+pub const ENTRY_FOLDER: u32 = 1 << 0;
+impl DirEntry {
+    pub const HEADER: usize = 24;
+    pub const fn record_len(name_len: usize) -> usize {
+        name_len
+    }
+}
+pub const fn from_bytes<T: Plain>(bytes: &[u8]) -> Option<T> {
+    None
+}
+// SAFETY: as above.
+unsafe impl Plain for DirEntry {}
+
+#[cfg(test)]
+mod tests {
+    pub const NOT_THIS_ONE: u32 = 1;
+}
+";
+    let (constants, records) = defined_in(
+        &[
+            ("lib.rs", lib),
+            ("call.rs", "/// `(code)`\npub const EXIT: u64 = 0;\npub const A_LONG_NAME:\n    u64 = 1;\n"),
+            ("files.rs", files),
+            ("net/mod.rs", "pub mod state;\npub const TCP: u64 = 1;\n"),
+            ("net/state.rs", "pub const IDLE: u8 = 0;\n"),
+            ("records/net.rs", "unsafe impl Plain for Endpoint {\n}\n"),
+        ]
+        .map(|(path, source)| (PathBuf::from(path), source.to_string())),
+    );
+    assert_eq!(
+        constants,
+        [
+            "FOREVER", "window::CURSOR", "call::EXIT", "call::A_LONG_NAME", "ENTRY_FOLDER", "net::TCP",
+            "net::state::IDLE",
+        ]
+    );
+    assert_eq!(records, ["DirEntry", "Endpoint"]);
 }
 
 /// Every source file at and below a folder: its path and what is in it.
@@ -269,22 +386,21 @@ fn sources(folder: &Path) -> Vec<(PathBuf, String)> {
     found
 }
 
-/// The source files of the contract, without the one with its tables.
+/// The source files of the contract, by their paths from `src` on, without
+/// the one with its tables.
 fn sources_of_the_contract() -> Vec<(PathBuf, String)> {
-    let mut sources = sources(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src"));
-    sources.retain(|(path, _)| !path.ends_with("contract.rs"));
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut sources = sources(&folder);
+    for (path, _) in &mut sources {
+        *path = path.strip_prefix(&folder).unwrap().to_path_buf();
+    }
+    sources.retain(|(path, _)| path != Path::new("contract.rs"));
     sources
 }
 
 #[test]
 fn everything_the_contract_defines_is_in_its_tables() {
-    let (mut constants, mut records) = (Vec::new(), Vec::new());
-    for (path, source) in sources_of_the_contract() {
-        let module = path.file_stem().unwrap().to_str().unwrap();
-        let found = defined_in(&source, (module != "lib").then_some(module));
-        constants.extend(found.0);
-        records.extend(found.1);
-    }
+    let (constants, records) = defined_in(&sources_of_the_contract());
     assert!(constants.len() > 150 && records.len() >= 15, "{} constants, {} structures", constants.len(), records.len());
 
     let missing = "is not in the tables of crates/abi/src/contract.rs, which say since when it is there";
@@ -292,8 +408,7 @@ fn everything_the_contract_defines_is_in_its_tables() {
         let known = match name.strip_prefix("call::") {
             Some(name) => CALLS.iter().any(|call| call.name == name),
             None => {
-                let plain = |number: &Number| number.name.replace(char::is_whitespace, "").trim_start_matches("crate::") == name;
-                NUMBERS.iter().chain(LIMITS).any(plain)
+                NUMBERS.iter().chain(LIMITS).any(|number| plain(number.name) == *name)
                     || CHOSEN_BY_THE_KERNEL.contains(&name.as_str())
                     || APART.contains(&name.as_str())
             }
