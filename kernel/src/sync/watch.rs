@@ -26,7 +26,9 @@ use crate::task::MAX_TASKS;
 /// Words of a set.
 const WORDS: usize = MAX_NAMES / 64;
 
-/// Locks that are held, by the numbers of their names.
+/// Locks that are held, by the numbers of their names. Atomic only because
+/// other processors could look: the one who writes is always the same, so a
+/// change need not be one step for them.
 pub struct Held([AtomicU64; WORDS]);
 
 impl Held {
@@ -35,23 +37,22 @@ impl Held {
     }
 
     fn get(&self) -> Set {
-        self.0
-            .iter()
-            .rev()
-            .fold(0, |set, word| set << 64 | word.load(Ordering::Relaxed) as Set)
+        as_set(&self.0)
     }
 
-    fn add(&self, set: Set) {
-        for (index, word) in self.0.iter().enumerate() {
-            word.fetch_or((set >> (64 * index)) as u64, Ordering::Relaxed);
-        }
+    fn insert(&self, number: usize) {
+        let word = &self.0[number / 64];
+        word.store(word.load(Ordering::Relaxed) | 1 << (number % 64), Ordering::Relaxed);
     }
 
-    fn remove(&self, set: Set) {
-        for (index, word) in self.0.iter().enumerate() {
-            word.fetch_and(!((set >> (64 * index)) as u64), Ordering::Relaxed);
-        }
+    fn remove(&self, number: usize) {
+        let word = &self.0[number / 64];
+        word.store(word.load(Ordering::Relaxed) & !(1 << (number % 64)), Ordering::Relaxed);
     }
+}
+
+fn as_set(words: &[AtomicU64; WORDS]) -> Set {
+    words.iter().rev().fold(0, |set, word| set << 64 | word.load(Ordering::Relaxed) as Set)
 }
 
 /// The mutexes that each task holds. The spin locks of a processor are in its
@@ -91,42 +92,43 @@ pub struct Watch {
     /// time.
     number: AtomicU8,
     /// The locks that may be held when it is taken, as far as that has come
-    /// up.
-    right_with: Held,
+    /// up. A set like that of those which are held, but everybody adds to it.
+    right_with: [AtomicU64; WORDS],
 }
 
 impl Watch {
     pub const fn new() -> Self {
         Self {
             number: AtomicU8::new(0),
-            right_with: Held::new(),
+            right_with: [const { AtomicU64::new(0) }; WORDS],
         }
     }
 
-    /// The set with this lock alone.
+    /// The number of its name.
     #[track_caller]
-    fn own(&self, name: &'static str) -> Set {
-        let number = match self.number.load(Ordering::Relaxed) {
+    fn number(&self, name: &'static str) -> usize {
+        match self.number.load(Ordering::Relaxed) {
             0 => {
                 let number = stop_unless_right(with_order(|order| order.number(name)));
                 self.number.store(number as u8 + 1, Ordering::Relaxed);
                 number
             }
             known => known as usize - 1,
-        };
-        1 << number
+        }
     }
 
     /// Stops the system if whoever holds the locks in `held` may not take this
     /// one.
     #[track_caller]
     fn wanted(&self, name: &'static str, held: Set) {
-        if held & !self.right_with.get() == 0 {
+        if held & !as_set(&self.right_with) == 0 {
             return;
         }
-        let own = self.own(name);
-        stop_unless_right(with_order(|order| order.take(held, own.trailing_zeros() as usize)));
-        self.right_with.add(held);
+        let number = self.number(name);
+        stop_unless_right(with_order(|order| order.take(held, number)));
+        for (index, word) in self.right_with.iter().enumerate() {
+            word.fetch_or((held >> (64 * index)) as u64, Ordering::Relaxed);
+        }
     }
 
     /// The spin lock is about to be waited for on the processor `cpu`, or was
@@ -140,12 +142,12 @@ impl Watch {
     /// The spin lock is held on the processor `cpu` from here on.
     #[track_caller]
     pub fn spin_lock_taken(&self, name: &'static str, cpu: &PerCpu) {
-        cpu.held.add(self.own(name));
+        cpu.held.insert(self.number(name));
     }
 
     /// The spin lock is not held on the processor `cpu` any more.
     pub fn spin_lock_released(&self, cpu: &PerCpu) {
-        cpu.held.remove(1 << (self.number.load(Ordering::Relaxed) - 1));
+        cpu.held.remove(self.number.load(Ordering::Relaxed) as usize - 1);
     }
 
     /// The mutex is about to be waited for by the running task, or was free and
@@ -165,15 +167,15 @@ impl Watch {
     /// The mutex is held by the running task from here on.
     #[track_caller]
     pub fn mutex_taken(&self, name: &'static str) {
-        let own = self.own(name);
+        let number = self.number(name);
         let _irq = IrqGuard::new();
-        BY_TASK[percpu::this().current.load(Ordering::Relaxed)].add(own);
+        BY_TASK[percpu::this().current.load(Ordering::Relaxed)].insert(number);
     }
 
     /// The mutex is not held by the running task any more.
     pub fn mutex_released(&self) {
         let _irq = IrqGuard::new();
-        BY_TASK[percpu::this().current.load(Ordering::Relaxed)].remove(1 << (self.number.load(Ordering::Relaxed) - 1));
+        BY_TASK[percpu::this().current.load(Ordering::Relaxed)].remove(self.number.load(Ordering::Relaxed) as usize - 1);
     }
 }
 
