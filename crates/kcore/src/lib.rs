@@ -22,6 +22,7 @@ pub mod label;
 pub mod lockorder;
 pub mod logring;
 pub mod mouse;
+pub mod nvme;
 pub mod pci;
 pub mod pieces;
 pub mod scsi;
