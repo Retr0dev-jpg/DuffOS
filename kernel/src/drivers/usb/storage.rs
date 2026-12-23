@@ -21,8 +21,10 @@
 //! working on. A command the device says has failed is followed by the
 //! question why.
 
+use alloc::boxed::Box;
 use alloc::format;
-use alloc::string::String;
+use alloc::string::{String, ToString};
+use alloc::vec;
 use core::fmt;
 
 use duffos_fs::block::{BlockDevice, BlockError, SECTOR_SIZE, check_range};
@@ -32,14 +34,19 @@ use duffos_kcore::scsi::{
     self, CAPACITY_10_BYTES, CAPACITY_16_BYTES, CBW_BYTES, CSW_BYTES, Capacity, Command, CommandStatus,
     DEVICE_TYPE_DISK, INQUIRY_BYTES, SENSE_BYTES, Sense, StatusError, sense_key,
 };
+use duffos_kcore::usb::configuration::Group;
+use duffos_kcore::usb::{Kind, TransferType};
 
-use crate::klog::log_info;
+use crate::drivers::disk;
+use crate::klog::{log_info, log_ok, log_warn};
 use crate::mm::dma::DmaBuffer;
 use crate::task;
 use crate::time::Deadline;
+use crate::util::Mib;
 
-use super::PortName;
-use super::xhci::{self, DeviceId, UsbError};
+use super::class::{Claim, ClassDriver, DeviceInfo, Function, Stage, StartError};
+use super::topology::Place;
+use super::xhci::{self, DeviceId, EndpointSpec, UsbError};
 
 /// Size of the buffer the data of commands passes through.
 const DATA_BYTES: usize = 64 * 1024;
@@ -67,21 +74,103 @@ const DEVICE_TYPE_SIMPLE_DISK: u8 = 0x0E;
 
 /// A bulk endpoint, as the controller driver names it.
 #[derive(Debug, Clone, Copy)]
-pub struct Pipe {
-    pub index: u8,
+struct Pipe {
+    index: u8,
 }
 
 /// A mass-storage interface of a device.
 #[derive(Debug, Clone, Copy)]
-pub struct Interface {
-    pub number: u8,
-    pub bulk_in: Pipe,
-    pub bulk_out: Pipe,
+struct Interface {
+    number: u8,
+    bulk_in: Pipe,
+    bulk_out: Pipe,
+}
+
+/// The driver for disks and sticks.
+pub struct Driver;
+
+impl ClassDriver for Driver {
+    fn claim(&self, device: &DeviceInfo, group: &Group) -> Option<Claim> {
+        if group.code.kind() != Kind::Storage {
+            return None;
+        }
+        let number = group.only_interface()?;
+        let interface = device.interface(number)?;
+        let bulk_in = EndpointSpec::bulk(device.speed, &interface.find_endpoint(TransferType::Bulk, true)?);
+        let bulk_out = EndpointSpec::bulk(device.speed, &interface.find_endpoint(TransferType::Bulk, false)?);
+        Some(Claim {
+            interfaces: vec![number],
+            endpoints: vec![bulk_in, bulk_out],
+            function: Box::new(Storage {
+                interface: Interface {
+                    number,
+                    bulk_in: Pipe { index: bulk_in.index() },
+                    bulk_out: Pipe { index: bulk_out.index() },
+                },
+                disk: None,
+            }),
+        })
+    }
+}
+
+/// A mass-storage interface, and the disk that it is.
+struct Storage {
+    interface: Interface,
+    /// The number of the disk, once it is in the list of the disks. The list has
+    /// the [`UsbDisk`] itself.
+    disk: Option<usize>,
+}
+
+impl Function for Storage {
+    fn description(&self) -> &'static str {
+        "mass storage"
+    }
+
+    fn name(&self) -> &'static str {
+        "storage device"
+    }
+
+    fn stage(&self) -> Stage {
+        Stage::Storage
+    }
+
+    fn start(&mut self, device: &DeviceInfo) -> Result<(), StartError> {
+        if device.came_late {
+            return Err(StartError::NotUsed("disks are only looked for when the system starts".into()));
+        }
+        let place = device.place;
+        let found = probe(device.id, place, self.interface)?;
+        let info = found.info;
+        let title = format!("{} {} on USB port {place}", info.vendor, info.product);
+        let registered = disk::register(title, place.for_disk(), Box::new(found));
+        let number = registered.number();
+        self.disk = Some(number);
+        log_ok!(
+            "Detected USB disk on port {place} as disk {number} ({}, {}, {} sectors)",
+            registered.about().model,
+            Mib(registered.sector_count() * SECTOR_SIZE as u64),
+            registered.sector_count()
+        );
+        log_info!(
+            "Disk {number}: revision {}, {}{}",
+            info.revision,
+            if info.removable { "removable medium" } else { "fixed medium" },
+            if info.units > 1 { "; only the first of its logical units is used" } else { "" }
+        );
+        Ok(())
+    }
+
+    fn removed(&mut self, _device: &DeviceInfo) {
+        if let Some(number) = self.disk {
+            disk::mark_gone(number);
+            log_warn!("Disk {number} — its USB device was removed; what was not written to it yet is lost");
+        }
+    }
 }
 
 /// Why a command did not do what it was meant to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Failure {
+enum Failure {
     /// A transfer of the command failed.
     Usb(UsbError),
     /// What the device sent as the status of the command is none.
@@ -129,7 +218,7 @@ impl Failure {
 
 /// Why a storage device cannot be used as a disk.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum StorageError {
+enum StorageError {
     OutOfMemory,
     /// The device did not say what it is.
     Inquiry(Failure),
@@ -147,11 +236,15 @@ pub enum StorageError {
     NoCapacity,
 }
 
-impl StorageError {
-    /// Whether something went wrong, as opposed to a device that works
-    /// and that DuffOS has no use for.
-    pub fn is_failure(&self) -> bool {
-        !matches!(self, StorageError::NotADisk(_) | StorageError::NoMedium | StorageError::SectorSize(_))
+impl From<StorageError> for StartError {
+    fn from(error: StorageError) -> Self {
+        match error {
+            // The device works, it only is not what DuffOS can use.
+            StorageError::NotADisk(_) | StorageError::NoMedium | StorageError::SectorSize(_) => {
+                StartError::NotUsed(error.to_string())
+            }
+            _ => StartError::Failed(error.to_string()),
+        }
     }
 }
 
@@ -173,21 +266,21 @@ impl fmt::Display for StorageError {
 
 /// What a disk said about itself.
 #[derive(Debug, Clone, Copy)]
-pub struct Info {
-    pub vendor: Label<8>,
-    pub product: Label<16>,
-    pub revision: Label<4>,
+struct Info {
+    vendor: Label<8>,
+    product: Label<16>,
+    revision: Label<4>,
     /// Whether the device says its medium can be taken out; sticks do.
-    pub removable: bool,
+    removable: bool,
     /// Number of logical units of the device.
-    pub units: usize,
-    pub sectors: u64,
+    units: usize,
+    sectors: u64,
 }
 
 /// A disk or stick on a USB port.
-pub struct UsbDisk {
+struct UsbDisk {
     id: DeviceId,
-    port: PortName,
+    place: Place,
     interface: Interface,
     /// Number of the last command, which its status has to repeat.
     tag: u32,
@@ -211,17 +304,16 @@ impl Drop for UsbDisk {
     }
 }
 
-/// Starts to use a mass-storage interface of the device `id` on the port
-/// `port`: asks the device what it is, waits for it to be ready and asks
-/// for its size.
-pub fn probe(id: DeviceId, port: PortName, interface: Interface) -> Result<UsbDisk, StorageError> {
+/// Starts to use a mass-storage interface of the device `id` at `place`: asks
+/// the device what it is, waits for it to be ready and asks for its size.
+fn probe(id: DeviceId, place: Place, interface: Interface) -> Result<UsbDisk, StorageError> {
     let (Some(wrappers), Some(data)) = (DmaBuffer::new(WRAPPER_BYTES), DmaBuffer::aligned(DATA_BYTES, DATA_BYTES))
     else {
         return Err(StorageError::OutOfMemory);
     };
     let mut disk = UsbDisk {
         id,
-        port,
+        place,
         interface,
         tag: 0,
         info: Info {
@@ -283,11 +375,6 @@ pub fn probe(id: DeviceId, port: PortName, interface: Interface) -> Result<UsbDi
 }
 
 impl UsbDisk {
-    /// What the disk said about itself.
-    pub fn info(&self) -> &Info {
-        &self.info
-    }
-
     fn bulk(&mut self, pipe: Pipe, buffer: u64, length: usize, timeout_ms: u64) -> Result<usize, UsbError> {
         let result = xhci::transfer(self.id, pipe.index, buffer, length, timeout_ms);
         // Not after the other errors: they come once the endpoint has stopped.
@@ -421,7 +508,7 @@ impl UsbDisk {
     fn failed(&mut self, failure: Failure) -> BlockError {
         if failure != Failure::Usb(UsbError::Removed) && self.explained < LOGGED_FAILURES {
             self.explained += 1;
-            log_info!("USB disk on port {}: {failure}", self.port);
+            log_info!("USB disk on port {}: {failure}", self.place);
         }
         failure.block_error()
     }

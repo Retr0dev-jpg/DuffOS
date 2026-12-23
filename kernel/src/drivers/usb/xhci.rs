@@ -33,11 +33,12 @@ use alloc::vec::Vec;
 use core::fmt;
 
 use duffos_kcore::pci::{Bar, COMMAND_BUS_MASTER, COMMAND_INTERRUPT_DISABLE, COMMAND_MEMORY};
-use duffos_kcore::usb::Setup;
+use duffos_kcore::usb::path::Path;
+use duffos_kcore::usb::{self, Setup, Speed};
 use duffos_kcore::xhci::{
     self as layout, BcdVersion, CAPABILITY_WORDS, CONTEXT_WORDS, CONTROL_ENDPOINT, Capabilities, Consumer,
     EndpointKind, EndpointSetup, Event, PortStatus, Producer, Protocol, TRB_BYTES, Trb, completion, endpoint_state,
-    extended,
+    extended, interrupt_interval,
 };
 
 use crate::arch::cpu;
@@ -49,6 +50,8 @@ use crate::mm::mmio::MmioRegion;
 use crate::mm::paging::MapError;
 use crate::sync::{Mutex, Signal};
 use crate::time::{self, Deadline};
+
+use super::topology::Place;
 
 // --- Operational registers ----------------------------------------------------
 
@@ -120,7 +123,7 @@ const EVENTS_PER_PASS: usize = 64;
 /// a larger one when it is asked for more, see [`make_room`].
 const CONTROL_DATA_BYTES: usize = 4096;
 /// Longest report an interrupt endpoint is asked for.
-pub const MAX_REPORT_BYTES: usize = 64;
+const MAX_REPORT_BYTES: usize = 64;
 /// The page size the driver works with, and its bit in the PAGESIZE register.
 const PAGE_BYTES: usize = 4096;
 const PAGESIZE_4K: u32 = 1 << 0;
@@ -347,13 +350,21 @@ struct Transfer {
     transferred: u32,
 }
 
+/// What is done with a report of an interrupt endpoint: the device, the index
+/// of the endpoint, and the report. Returns whether the USB task has to do
+/// something about the device.
+///
+/// This runs while the controllers are locked and interrupts are masked, so it
+/// has to be short, and must not ask a controller for anything.
+pub type OnReport = fn(DeviceId, u8, &[u8]) -> bool;
+
 /// The buffer of an interrupt endpoint whose reports are passed on as they
 /// come in.
 struct ReportBuffer {
     memory: DmaBuffer,
     length: usize,
-    /// Whether reports are wanted at the moment.
-    listening: bool,
+    /// Who gets the reports, if somebody wants them at the moment.
+    listener: Option<OnReport>,
     /// The completion code of a transfer that failed, until the endpoint
     /// is put back into use.
     failed: Option<u8>,
@@ -384,7 +395,7 @@ impl Endpoint {
             bytes => Some(ReportBuffer {
                 memory: DmaBuffer::new(bytes)?,
                 length: bytes.min(MAX_REPORT_BYTES),
-                listening: false,
+                listener: None,
                 failed: None,
             }),
         };
@@ -430,7 +441,7 @@ impl Endpoint {
 /// What the driver keeps about a device slot.
 struct Slot {
     serial: u32,
-    port: u8,
+    path: Path,
     /// The speed of the device, as its port numbers it.
     speed_id: u8,
     context_bytes: usize,
@@ -464,7 +475,7 @@ impl Slot {
     fn prepare_input(&mut self, drop: u32, add: u32, highest_endpoint: u8) {
         self.input.clear(0, layout::input_context_bytes(self.context_bytes));
         self.write_input(0, &layout::input_control(drop, add));
-        let slot = layout::slot_context(self.speed_id, highest_endpoint, self.port);
+        let slot = layout::slot_context(self.speed_id, highest_endpoint, &self.path);
         self.write_input(layout::input_slot_offset(self.context_bytes), &slot);
     }
 
@@ -516,6 +527,32 @@ pub struct EndpointSpec {
 }
 
 impl EndpointSpec {
+    /// A bulk endpoint of a device that is connected at `speed`.
+    pub fn bulk(speed: Speed, endpoint: &usb::Endpoint) -> Self {
+        Self {
+            address: endpoint.address,
+            kind: if endpoint.is_in() { EndpointKind::BulkIn } else { EndpointKind::BulkOut },
+            max_packet: endpoint.packet_size(),
+            max_burst: endpoint.burst(speed),
+            interval: 0,
+            report_bytes: 0,
+        }
+    }
+
+    /// An interrupt endpoint of a device that is connected at `speed`, which
+    /// sends reports of up to `report_bytes` bytes. Longer ones than
+    /// [`MAX_REPORT_BYTES`] are cut off.
+    pub fn reports(speed: Speed, endpoint: &usb::Endpoint, report_bytes: usize) -> Self {
+        Self {
+            address: endpoint.address,
+            kind: EndpointKind::InterruptIn,
+            max_packet: endpoint.packet_size(),
+            max_burst: endpoint.burst(speed),
+            interval: interrupt_interval(speed, endpoint.interval),
+            report_bytes: report_bytes.clamp(1, MAX_REPORT_BYTES),
+        }
+    }
+
     /// The index of the endpoint in the device context, which is also how
     /// the driver names it.
     pub fn index(&self) -> u8 {
@@ -952,7 +989,7 @@ impl Host {
     /// back from it, then does what [`Host::process_events`] does. Returns
     /// whether it had, and whether something came up that the USB task has to
     /// look at.
-    pub fn on_interrupt(&mut self, on_report: &mut dyn FnMut(DeviceId, u8, &[u8])) -> (bool, bool) {
+    pub fn on_interrupt(&mut self) -> (bool, bool) {
         let status = self.operational.read32(OP_USBSTS);
         let mine = status != u32::MAX && status & STS_EVENT != 0;
         if mine {
@@ -968,7 +1005,7 @@ impl Host {
         if self.is_broken(status) {
             return (mine, true);
         }
-        let (_, attention) = self.take_events(on_report);
+        let (_, attention) = self.take_events();
         // Also if somebody else had taken them all: the controller waits for
         // this before it interrupts again.
         self.tell_position();
@@ -976,15 +1013,15 @@ impl Host {
     }
 
     /// Reads what the controller wrote to its event ring since the last
-    /// time and acts on it. Reports of interrupt endpoints go to
-    /// `on_report`, with the device and the index of the endpoint.
+    /// time and acts on it. Reports of interrupt endpoints go to who listens
+    /// to them ([`listen`]).
     ///
     /// Returns whether something came up that the USB task has to look at.
-    pub fn process_events(&mut self, on_report: &mut dyn FnMut(DeviceId, u8, &[u8])) -> bool {
+    pub fn process_events(&mut self) -> bool {
         if !self.usable() {
             return false;
         }
-        let (handled, attention) = self.take_events(on_report);
+        let (handled, attention) = self.take_events();
         if handled > 0 {
             self.tell_position();
         }
@@ -1001,7 +1038,7 @@ impl Host {
 
     /// Takes events out of the ring and acts on them. Returns how many there
     /// were, and whether the USB task has to look at something.
-    fn take_events(&mut self, on_report: &mut dyn FnMut(DeviceId, u8, &[u8])) -> (usize, bool) {
+    fn take_events(&mut self) -> (usize, bool) {
         let mut attention = false;
         let mut handled = 0;
         while handled < EVENTS_PER_PASS {
@@ -1031,7 +1068,7 @@ impl Host {
                     code,
                     residual,
                     pointer,
-                } => attention |= self.transfer_event(slot, endpoint, code, residual, pointer, on_report),
+                } => attention |= self.transfer_event(slot, endpoint, code, residual, pointer),
                 Event::Other { .. } => {}
             }
         }
@@ -1039,15 +1076,7 @@ impl Host {
         (handled, attention)
     }
 
-    fn transfer_event(
-        &mut self,
-        slot_number: u8,
-        index: u8,
-        code: u8,
-        residual: u32,
-        pointer: u64,
-        on_report: &mut dyn FnMut(DeviceId, u8, &[u8]),
-    ) -> bool {
+    fn transfer_event(&mut self, slot_number: u8, index: u8, code: u8, residual: u32, pointer: u64) -> bool {
         // An endpoint that was stopped reports the transfer it was stopped
         // in; the driver has given that one up already.
         if matches!(code, completion::STOPPED | completion::STOPPED_LENGTH_INVALID | completion::STOPPED_SHORT_PACKET) {
@@ -1095,18 +1124,18 @@ impl Host {
         };
         match result {
             Ok(bytes) => {
-                if !report.listening || removed {
+                let Some(on_report) = report.listener.filter(|_| !removed) else {
                     return false;
-                }
+                };
                 let mut data = [0u8; MAX_REPORT_BYTES];
                 let length = bytes.min(report.length);
                 report.memory.read(0, &mut data[..length]);
-                on_report(id, index, &data[..length]);
+                let attention = on_report(id, index, &data[..length]);
                 // And the next one, please.
                 if endpoint.queue_report() {
                     self.doorbells.write32(slot_number as usize * 4, index as u32);
                 }
-                false
+                attention
             }
             Err(_) => {
                 report.failed = Some(code);
@@ -1127,7 +1156,7 @@ static PORT_CHANGED: Signal = Signal::new();
 static CONTROL_TRANSFERS: Mutex<()> = Mutex::new("usb-control", ());
 
 fn with_host<R>(host: u8, f: impl FnOnce(&mut Host) -> Result<R, UsbError>) -> Result<R, UsbError> {
-    super::poll(|usb| match usb.hosts.get_mut(host as usize) {
+    super::poll(|hosts| match hosts.get_mut(host as usize) {
         Some(host) if host.usable() => f(host),
         _ => Err(UsbError::Controller),
     })
@@ -1387,8 +1416,8 @@ pub fn transfer(id: DeviceId, index: u8, buffer: u64, length: usize, timeout_ms:
     }
 }
 
-/// Starts to pass on the reports of an interrupt endpoint.
-pub fn listen(id: DeviceId, index: u8) -> Result<(), UsbError> {
+/// Starts to pass on the reports of an interrupt endpoint to `on_report`.
+pub fn listen(id: DeviceId, index: u8, on_report: OnReport) -> Result<(), UsbError> {
     with_host(id.host, |host| {
         let endpoint = host.slot(id)?.endpoint(index)?;
         if endpoint.broken {
@@ -1397,7 +1426,7 @@ pub fn listen(id: DeviceId, index: u8) -> Result<(), UsbError> {
         let Some(report) = endpoint.report.as_mut() else {
             return Err(UsbError::Misuse);
         };
-        report.listening = true;
+        report.listener = Some(on_report);
         if endpoint.transfer.is_none() && endpoint.queue_report() {
             host.ring_doorbell(id.slot, index);
         }
@@ -1409,7 +1438,7 @@ pub fn listen(id: DeviceId, index: u8) -> Result<(), UsbError> {
 pub fn stop_listening(id: DeviceId, index: u8) {
     let _ = with_host(id.host, |host| {
         if let Some(report) = host.slot(id)?.endpoint(index)?.report.as_mut() {
-            report.listening = false;
+            report.listener = None;
         }
         Ok(())
     });
@@ -1424,13 +1453,14 @@ pub fn report_failure(id: DeviceId, index: u8) -> Result<Option<u8>, UsbError> {
     })
 }
 
-/// Gives the device on a port a slot and an address, and sets up its
+/// Gives the device at a place a slot and an address, and sets up its
 /// control endpoint. The port must have been reset and be enabled; `status`
 /// is its status after the reset.
-pub fn open_device(host: u8, port: u8, status: PortStatus) -> Result<DeviceId, UsbError> {
+pub fn open_device(place: &Place, status: PortStatus) -> Result<DeviceId, UsbError> {
+    let host = place.host;
     let speed = status.speed().ok_or(UsbError::Misuse)?;
     let (slot_type, context_bytes, slots_enabled) = with_host(host, |host| {
-        let slot_type = host.port_protocol(port).map_or(0, |protocol| protocol.slot_type);
+        let slot_type = host.port_protocol(place.path.root_port()).map_or(0, |protocol| protocol.slot_type);
         Ok((slot_type, host.capabilities.context_bytes, host.slots_enabled))
     })?;
     let number = command(host, Trb::enable_slot(slot_type))?;
@@ -1456,7 +1486,7 @@ pub fn open_device(host: u8, port: u8, status: PortStatus) -> Result<DeviceId, U
     };
     let mut slot = Slot {
         serial: 0,
-        port,
+        path: place.path,
         speed_id: status.speed_id(),
         context_bytes,
         output,
@@ -1530,7 +1560,16 @@ pub fn set_control_packet(id: DeviceId, max_packet: u16) -> Result<(), UsbError>
 /// Adds endpoints to a device. The device has to be given the matching
 /// configuration by the caller.
 pub fn add_endpoints(id: DeviceId, specs: &[EndpointSpec]) -> Result<(), UsbError> {
-    // Memory first, without the lock.
+    // A device has no more than thirty, each at an address of its own. That is
+    // looked at before any memory is taken for them. Bit 0 stands for the slot.
+    let mut add = 1u32;
+    for index in specs.iter().map(EndpointSpec::index) {
+        if index <= CONTROL_ENDPOINT || add & 1 << index != 0 {
+            return Err(UsbError::Misuse);
+        }
+        add |= 1 << index;
+    }
+    // Memory next, without the lock.
     let mut endpoints = Vec::with_capacity(specs.len());
     for spec in specs {
         endpoints.push(Endpoint::new(spec.index(), spec.report_bytes).ok_or(UsbError::OutOfMemory)?);
@@ -1540,15 +1579,10 @@ pub fn add_endpoints(id: DeviceId, specs: &[EndpointSpec]) -> Result<(), UsbErro
         if slot.removed {
             return Err(UsbError::Removed);
         }
-        let mut add = 1;
-        let mut highest = slot.highest_endpoint;
-        for endpoint in &endpoints {
-            if endpoint.index <= CONTROL_ENDPOINT || slot.endpoints.iter().any(|known| known.index == endpoint.index) {
-                return Err(UsbError::Misuse);
-            }
-            add |= 1 << endpoint.index;
-            highest = highest.max(endpoint.index);
+        if slot.endpoints.iter().any(|known| add & 1 << known.index != 0) {
+            return Err(UsbError::Misuse);
         }
+        let highest = endpoints.iter().map(|endpoint| endpoint.index).fold(slot.highest_endpoint, u8::max);
         slot.prepare_input(0, add, highest);
         for (spec, endpoint) in specs.iter().zip(&endpoints) {
             let setup = EndpointSetup {
@@ -1587,8 +1621,8 @@ pub fn mark_removed(id: DeviceId) {
 pub fn close_device(id: DeviceId) -> Result<(), UsbError> {
     mark_removed(id);
     let disabled = command(id.host, Trb::disable_slot(id.slot));
-    let slot = super::poll(|usb| {
-        let host = usb.hosts.get_mut(id.host as usize)?;
+    let slot = super::poll(|hosts| {
+        let host = hosts.get_mut(id.host as usize)?;
         if host.slots.get(id.slot as usize)?.as_ref()?.serial != id.serial {
             return None;
         }
@@ -1609,8 +1643,8 @@ pub fn close_device(id: DeviceId) -> Result<(), UsbError> {
 
 /// Stops a controller. Its devices cannot be reached afterwards.
 pub fn stop(host: u8) -> Result<(), XhciError> {
-    let operational = super::poll(|usb| {
-        usb.hosts.get_mut(host as usize).map(|host| {
+    let operational = super::poll(|hosts| {
+        hosts.get_mut(host as usize).map(|host| {
             host.stopped = true;
             host.forbid_interrupts();
             host.wake_waiting();

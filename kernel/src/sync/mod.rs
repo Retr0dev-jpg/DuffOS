@@ -43,8 +43,9 @@
 //!   since a stick that is plugged in becomes one, and before a disk; a disk
 //!   before what moves the data of a stick (`usb-control`, then `usb-commands`,
 //!   then the spin lock `usb`).
-//! * Among the spin locks: a driver, the queue it hands its input to, the
-//!   scheduler (`usb` or `ps2`, `input-queue`, `scheduler`). Who gets which interrupt,
+//! * Among the spin locks: a driver, what it keeps about keyboards and mice, the
+//!   queue it hands their input to, the scheduler (`usb`, `usb-input`,
+//!   `input-queue`, `scheduler`; `ps2` hands to the queue as well). Who gets which interrupt,
 //!   before the controller that is told so (`interrupts`, `io-apic`). And the
 //!   log, the heap, the page tables, the frames (`klog-ring`, `kernel-heap`,
 //!   `page-tables`, `frame-allocator`). Memory may be wanted with nearly any
@@ -114,7 +115,7 @@ const RULES: [&[&str]; 11] = [
     &["registry-file", "root-volume", "disk", "nvme"],
     &["usb-ports", "disks"],
     &["usb-ports", "disk", "usb-control", "usb-commands", "usb"],
-    &["usb", "input-queue", "scheduler"],
+    &["usb", "usb-input", "input-queue", "scheduler"],
     &["ps2", "input-queue"],
     &["interrupts", "io-apic"],
     &["klog-ring", "kernel-heap", "page-tables", "frame-allocator"],

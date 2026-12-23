@@ -9,6 +9,7 @@
 
 use core::fmt;
 
+use crate::usb::path::Path;
 use crate::usb::{Setup, Speed};
 
 /// Size of a transfer request block.
@@ -519,14 +520,14 @@ pub fn input_control(drop: u32, add: u32) -> [u32; CONTEXT_WORDS] {
     words
 }
 
-/// The slot context of a device on a port of the controller itself.
+/// The slot context of a device.
 ///
 /// `port_speed` is the speed as the port register gives it, `entries` the
-/// highest endpoint index in use, `root_port` the number of the port.
-pub fn slot_context(port_speed: u8, entries: u8, root_port: u8) -> [u32; CONTEXT_WORDS] {
+/// highest endpoint index in use, `path` where the device is connected.
+pub fn slot_context(port_speed: u8, entries: u8, path: &Path) -> [u32; CONTEXT_WORDS] {
     let mut words = [0; CONTEXT_WORDS];
-    words[0] = (port_speed as u32 & 0xF) << 20 | (entries as u32 & 0x1F) << 27;
-    words[1] = (root_port as u32) << 16;
+    words[0] = path.route_string() | (port_speed as u32 & 0xF) << 20 | (entries as u32 & 0x1F) << 27;
+    words[1] = (path.root_port() as u32) << 16;
     words
 }
 
@@ -1024,8 +1025,12 @@ mod tests {
         assert_eq!(input_control(0, 0b1011), [0, 0b1011, 0, 0, 0, 0, 0, 0]);
 
         // A high-speed device on port 5 with endpoints up to index 3.
-        let slot = slot_context(3, 3, 5);
+        let slot = slot_context(3, 3, &Path::root(5));
         assert_eq!(slot[0], 3 << 20 | 3 << 27);
+        assert_eq!(slot[1], 5 << 16);
+        let behind_two_hubs = Path::root(5).child(2).and_then(|path| path.child(1)).unwrap();
+        let slot = slot_context(3, 3, &behind_two_hubs);
+        assert_eq!(slot[0], 0x12 | 3 << 20 | 3 << 27);
         assert_eq!(slot[1], 5 << 16);
         assert_eq!(slot_state(2 << 27 | 9), 2);
 
