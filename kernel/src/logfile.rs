@@ -167,10 +167,10 @@ impl LogFile {
         match self.write(0) {
             None => Some(BUSY_MS),
             // Somebody may have woken this task while the disk was at work, and
-            // the driver has heard it. The task looks at its other work once
-            // more before it waits.
-            Some(true) => Some(0),
-            Some(false) => None,
+            // the driver has heard it. And a write that has failed can leave
+            // the volume with something to look after. So the task looks at its
+            // other work once more before it waits.
+            Some(_) => Some(0),
         }
     }
 
