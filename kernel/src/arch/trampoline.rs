@@ -50,11 +50,9 @@ global_asm!(
         mov eax, cr0
         or eax, 1
         mov cr0, eax
-        // The next part reads its data without a segment that begins here. This
-        // one still finds the block through the one of its code.
-        mov bx, 0x10
-        mov ds, bx
-        jmp fword ptr cs:[0xF28]
+        // Nothing comes between the two: the processor makers ask for a jump right
+        // after the change of the mode.
+        jmp fword ptr [0xF28]
 
     .p2align 8
     .global duffos_trampoline_32
@@ -66,8 +64,9 @@ global_asm!(
         cli
         cld
         // Who comes from the part above has the table already. Firmware that wakes
-        // the computer begins here, with one of its own.
-        lgdt [ebx + 0xF20]
+        // the computer begins here, with one of its own. The segment of the code
+        // begins at zero either way; that of the data may still begin at the page.
+        lgdt cs:[ebx + 0xF20]
         mov ax, 0x10
         mov ds, ax
         mov ss, ax
