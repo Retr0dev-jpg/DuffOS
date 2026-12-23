@@ -256,9 +256,9 @@ with the number of the area behind the letter:
 | `s2-nvme`, `-2`, `s2-nvme-two` | an NVMe disk as the only one of the computer: files written and read, the power cut, the check at the next start; two of them, copies of each other, and one with several namespaces: one with blocks of 4096 bytes is used, those DuffOS cannot use are named |
 | `s2-nvme-small`, `-polled`, `-write-error`, `-timeout` | one that takes 8 KiB in a request; one whose interrupts do not arrive; a block that cannot be written; a disk that stops answering, whose controller is reset |
 | `s2-4k`, `-2`, `-3` | the computer starts from an NVMe disk with sectors of 4096 bytes: a program installed, files that begin and end in the middle of a sector, the power cut while one is written; the check, the disk filled and emptied, a panic whose report goes there; everything in its place at the end |
-| `s2-4k-usb`, `s2-4k-repair` | the same on USB; and such a disk that has lost the first copy of its partition table, of the boot sector and of the file allocation table, which are put right from the second |
+| `s2-4k-usb`, `s2-4k-repair` | the start from a USB disk with such sectors: files written, read again after a restart, removed; and an NVMe disk with them that has lost the first copy of its partition table, of the boot sector and of the file allocation table, which are put right from the second |
 | `s2-4k-adapter`, `-2` | two disks that were made on another connector: one for sectors of 512 bytes that has 4096 now, and one the other way round; files on the first one, then the system started from the second |
-| `s2-usb-attention` | a USB disk that refuses the next command because it has something to say, again and again while files are written and removed: what reaches the disk is what was to be written |
+| `s2-usb-attention` | a USB disk that refuses the next command because it has something to say, twelve times while a file of 8 MiB is removed: what reaches the disk is what was to be written, so the check of the next start finds both file allocation tables alike |
 | `m9-usb-refused-request` | a device that says it is a mouse and refuses the request that every mouse must take (the request stalls); a USB disk plugged in while the system runs, which is named and not used |
 | `m9-usb-disk-read-error`, `-write-error`, `-timeout`, `-removed` | a USB disk with sectors that cannot be read or written; one that stops answering, and works again after the driver has reset it; one that is pulled out while it holds the root file system |
 | `p4-hello`, `p4-prompt-runs-programs` | a program built against the SDK prints from ring 3, reads the file named as its argument and ends with its code; the prompt starts a program by the path of its file, shows what it writes, sends it to a file, says how it ended, ends it with Ctrl+C; the Task Manager lists a program without a window and ends it; a program that still runs at shutdown is ended |
@@ -1694,8 +1694,9 @@ it gets, and then go on without it.
   specifications. The touchpad set up as one: DuffOS does not do that yet.
 - Streams over USB at the speed of USB 3, on a real controller, and on one
   that has no room for them: QEMU never refuses and never comes too late.
-- Five of the seven layouts of the keyboard on a machine: the Italian one and
-  US International were typed there, the others on the build machine only.
+- Four of the seven layouts of the keyboard on a machine, those of the United
+  Kingdom, Germany, France and Spain: their keys were typed on the build
+  machine only.
 - A server of the internet over HTTPS, from DuffOS. That a certificate was
   taken back is not looked at by anybody.
 - That typing stays quick beside programs that compute, on several processors:

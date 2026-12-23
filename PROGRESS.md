@@ -4433,7 +4433,7 @@ tagged.
 | 0. The promise about old programs, the memory of programs that end, the large files divided, the numbers of the new system calls, the runner | done on 22 December 2026; what ran is in "Final checks (phase 7, wave 0)" |
 | 1. Interrupts by MSI, floating point, real network adapters, a dark theme | done on 23 December 2026; what ran is in "Final checks (phase 7, wave 1)" |
 | 2. Several processors, NVMe, USB hubs, a damaged FAT32 that mounts, notifications, snapping | done on 23 December 2026; what ran is in "Final checks (phase 7, wave 2)" |
-| 3, the first part. Levels of tasks and programs, the report of a panic on the disk, the variables of the firmware, disks with sectors of 4096 bytes, mice and tablets that describe themselves, seven layouts of the keyboard, new pages of Settings, Italian in all programs but two, HTTPS | done on 23 December 2026; what ran is in "Final checks (phase 7, wave 3, first part)" |
+| 3, the first part. Levels of tasks and programs, the report of a panic on the disk, the variables of the firmware, disks with sectors of 4096 bytes, mice and tablets that describe themselves, seven layouts of the keyboard, new pages of Settings, Italian in all programs of the system but two, HTTPS | done on 23 December 2026; what ran is in "Final checks (phase 7, wave 3, first part)" |
 | 3, the rest. Threads, several windows of one program, programs that may use a whole disk, safe mode, DuffFS with its check, a shell with scripts; crates for printing, sound files and PDF | written or being built (4.10 to 4.13, 1.7, 1.9, 2.11, 2.13, 3.15, 9.14, 9.16, 9.26, 9.27, 9.29, 9.30); nothing of it is in the tree yet |
 | 4 to 9 | not begun, but for the crates that are written ahead of them. The waves are others than in `PLAN-PHASE-7.md`: see "The order from here on" |
 
@@ -4467,10 +4467,11 @@ two parts. The first one shows at every moment: a key, a menu and the pointer
 answer at once, whatever else the computer calculates. A mouse has all its
 buttons, a tablet moves the pointer, and the keyboard can have one of seven
 layouts. The language, the dark theme, the layouts and the clock have their
-places in Settings, and all programs but the Command Prompt and the Task
-Manager speak Italian. `curl` and the programs that ask for it fetch over an
-encrypted connection. When the kernel fails, the next start says so and has
-the report. **Nobody has run any of it on a real computer**, as before.
+places in Settings, and all programs of the system but the Command Prompt and
+the Task Manager speak Italian. `curl` and the programs that ask for it fetch
+over an encrypted connection. When the kernel fails, the next start says so
+and has the report. **Nobody has run any of it on a real computer**, as
+before.
 
 The version is still 0.6.0. It becomes 0.7.0 at the end of the phase.
 
@@ -4489,18 +4490,22 @@ On 23 December 2026 the user decided two things about the rest of the plan:
   crates are written ahead that nothing uses.
 
 So the waves from here on are not those of the table in `PLAN-PHASE-7.md`,
-which stays as it was written; the steps and their numbers are the same. The
-last wave, which that table calls 11, is 9:
+which stays as the record of the first order and says that this one holds; the
+steps and their numbers are the same. The last wave, which that table calls
+11, is 9:
 
 | Wave | Steps | What is there after it |
 |---|---|---|
 | 3, the rest | 4.10 to 4.13; 1.7, 1.9; 2.11, 2.13; 9.26, 9.27; the crates of 3.15, 9.14, 9.16, 9.29 and 9.30 | threads, several windows of a program, safe mode, scripts at the prompt |
 | 4 | 4.14, 4.15, 5.13, 5.15; 1.10, 1.12, 1.13, 1.21; 3.5, 6.6 to 6.11; 8.7e, 9.13, 9.18, 9.20, 9.31, the rest of 3.15 | the installer, also beside another system; Secure Boot; programs at random places and Meltdown closed; the power button and the battery; pictures, PDF, archives and the calculator; all programs in Italian |
 | 5 | 5.5 to 5.8; 1.14, 1.15, 2.10, 2.12, 2.23; 2.14 to 2.16; 9.3 to 9.6, 9.15 | users and a lock; recovery; volumes that are repaired; DuffFS as the root, by choice; sound and a player |
-| 6 | 5.9 to 5.12; 2.20, 2.22, 2.24, 5.17, 5.18; 3.14, 3.16, 3.17; 4.18, 4.19; 9.7, 9.9 | permissions; owners and rights of files; an encrypted disk; signed packages; printing; sound over USB |
+| 6 | 5.9 to 5.12; 2.20, 2.22, 2.24, 5.17, 5.18; 3.14, 3.16, 3.17; 4.18, 4.19; 9.7, 9.9 | permissions; owners and rights of files; an encrypted disk; signed packages; what programs have in common once in memory; printing; sound over USB |
 | 7 | 1.16 to 1.20; 2.17 to 2.19, 9.21, 9.23; 3.18 and the rest of 3.19 and 3.20; 9.8, 9.24, 9.25, 9.28 | the first start; updates and a catalogue; disks that come and go; backup; a camera and Bluetooth |
 | 8 | 9.32 to 9.34; 6.12 to 6.16, 9.10; 3.11, 3.13, 3.21, 7.14; 4.16, 8.10, 8.20 | the first programs in C; sleep; the touchpads of laptops; swap; less painting |
 | 9 | 9.37, the whole suite with one and with four processors, the documents, the list for the first start on a real computer | 0.7.0 |
+
+Reading exFAT, which the older table has in its wave 10 and which never had a
+number, has no place in this one yet.
 
 ## What was built (phase 7, wave 0)
 
@@ -5594,7 +5599,7 @@ in tests on the build machine, and nowhere else.
 | `fetch` | 7.7 | HTTP with redirects, parts of files, limits of time and length | `curl.app`, the Command Prompt, `knock.app` |
 | `tls` | 7.8, 7.9 | encrypted connections | `curl.app`, `knock.app` |
 | `aml` | 6.1, 6.2, 6.3 | runs the programs that the firmware brings in its ACPI tables, and understands what they answer about interrupts, batteries, lids, temperatures and touchpads | **nothing yet** |
-| `setup` | 1.11 | installs DuffOS onto a disk, beside another system or over it, and repairs an installation; the partition table is written last, so that a power cut leaves the old state or the new one | **nothing yet** |
+| `setup` | 1.11 | installs DuffOS onto a disk, beside another system or over it, and repairs an installation; the partition table is written last, so that after a power cut DuffOS is there as a whole or not at all, and the systems beside it are as they were | **nothing yet** |
 | `catalogue` | 1.19, the crate only | reads a signed list of programs and says what has to be installed, in which order; nobody can sign one before 5.12, so no list can be read at all | **nothing yet** |
 | `backup` | 9.22 | backs up files to another volume in pieces that are kept once, thins old backups out, puts files back | **nothing yet** |
 | `bluetooth` | 3.19, 3.20, the crate only | starts an adapter, searches, pairs and reads keyboards and mice of the classic kind | **nothing yet** |
@@ -5787,15 +5792,16 @@ The 34 long tests were run while their steps were made, and not again on the
 merged source.
 
 Run along the way, on the parts: USB devices that lie, played to QEMU from
-outside, with one processor and with four; a SATA controller with sectors of
-4096 bytes, one that hangs after a panic and 17 ways for it to misbehave, made
-for it; `crates/tls` against OpenSSL and against seven servers of the
-internet, from the build machine; `crates/fetch` against the servers of
-Python, Node and PHP; the arithmetic of `calc` against Python and `bc`, a
-million times and more; ZIP, tar, gzip and the pictures against the programs
-of this computer; the interpreter for ACPI against `acpiexec`, 200,000
-accesses one by one; and 86 and then some 130 checks taken out of `bluetooth`,
-one after the other, to see which no test notices.
+outside, with one processor and with four; a SATA disk with sectors of 4096
+bytes, made up for it; 17 controllers of NVMe and SATA disks met by a kernel
+that panics, eight with which the report has to be saved, and was, and nine
+that are silent, gone or refuse to write; `crates/tls` against OpenSSL and
+against seven servers of the internet, from the build machine; `crates/fetch`
+against the servers of Python, Node and PHP; the arithmetic of `calc` against
+Python and `bc`, a million times and more; ZIP, tar, gzip and the pictures
+against the programs of this computer; the interpreter for ACPI against
+`acpiexec`, 200,000 accesses one by one; and 86 and then some 130 checks taken
+out of `bluetooth`, one after the other, to see which no test notices.
 
 How large it is now:
 
@@ -5873,9 +5879,9 @@ begin.
   nothing** (areas 6 and 9), "forward" at the side of a mouse has nowhere to
   go in the File Explorer, touchpads are not set up as such (3.11), and the
   speed and the hand of the mouse have no place in Settings.
-* **Nobody proposes the layout that goes with a language** when that is
-  chosen, and System+Space reaches two layouts only, however many are in the
-  list.
+* **System+Space reaches two layouts only**, however many are in the list. The
+  page Language of Settings asks whether to take the keyboard that goes with a
+  language; one that is set with `reg` brings none.
 * **The Command Prompt and the Task Manager speak English** (8.7e, and what is
   left of 8.7c), but for the menu of a program there and what goes wrong with
   the registry at the prompt.
@@ -5892,8 +5898,9 @@ begin.
   (2.0.0 and 2.1.0). Those that are given to others want new numbers.
 * **What the workflows in `.github` need** is not in them, and the CI cannot
   build the programs until it is. Beside what is written down after wave 2: a
-  call of Clippy for the SDK with `web`; and for the releases of the programs
-  a DuffOS as new as this one. The user decides about those files.
+  call of Clippy for the SDK with `web`, and the test feature `stream-test` in
+  the one for the kernel; and for the releases of the programs a DuffOS as new
+  as this one. The user decides about those files.
 * **`codegen-units`** is still not decided, and the scenarios about too little
   memory wait for it.
 * The pictures of the README are still those of 0.6. The one of a panic lacks

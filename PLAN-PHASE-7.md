@@ -341,6 +341,14 @@ there yet. The programs' repository goes along with every wave, and
 `scripts/apps-commit.txt` names the commit that belongs to the system. **If
 the work has to end early, it ends after a whole wave.**
 
+**This table was overtaken on 23 December 2026, during wave 3.** Some points
+of the list rest for now, and what is done in part is finished before anything
+new is begun. The waves that hold from then on, with the steps that rest, are
+in `PROGRESS.md`, under "The order from here on (phase 7)". The steps and their
+numbers are the same; the last wave is the ninth there, so where this file
+says "wave 11", that one is meant. The table stays as the record of the first
+order.
+
 | Wave | Steps | What there is at the end |
 |---|---|---|
 | 0 | 4.17, 4.1, 8.1, 2.1, the large files divided, the numbers of all new system calls, the runner prepared | the same system as before |
@@ -356,8 +364,8 @@ the work has to end early, it ends after a whole wave.**
 | 10 | 9.17 to 9.23, 9.29, 9.30, 9.31; 7.14; reading exFAT; then what was left over, and 1.21, 9.34, 3.21 in this order | PDF, calculator, archives, disks, backup, network adapters on USB |
 | 11 | 9.37; all scenarios with one and with four processors, on DuffFS, and on other models of processor; the documents; one list for the first start on a real computer; the release | 0.7.0 |
 
-After wave 7 all of the first part of the list is there, and most of the
-second.
+By this table all of the first part of the list was to be there after wave 7,
+and most of the second.
 
 What holds for every wave:
 

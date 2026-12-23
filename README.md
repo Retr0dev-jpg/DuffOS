@@ -40,9 +40,9 @@ installed from packages.
   folder, shortcuts among them; a menu of the right mouse button on
   everything; one clipboard for all programs, and files that are dragged
   from one window to another.
-* Languages: English and Italian: the desktop and every program but the
-  Command Prompt and the Task Manager, which still speak English. The log is
-  English everywhere.
+* Languages: English and Italian: the desktop and every program of the system
+  but the Command Prompt and the Task Manager, which still speak English. The
+  log is English everywhere.
 * Programs: files that end with `.app`, written in Rust against the SDK
   of this repository and kept in a folder of their own, `DuffOS Apps`.
   They run in ring 3 and reach the kernel through system calls only. A
@@ -1462,14 +1462,15 @@ Registry Editor, the Installer and Message; Clock and Hello; `curl`; and what
 every program takes from the system's library, such as the window that
 chooses a file and the reasons why something did not work.
 
-Still in English are the Command Prompt with its commands and the Task
-Manager, whose menu alone is translated. Names stay as they are wherever they
-are part of a path: the folder *Documents* is called that on the disk in every
-language, and only the place at the left of the File Explorer that leads to it
-says *Documenti*; a new folder, and what is added to the name of a copy, are
-named in the language in use. The keys of the registry stay English, and so
-does the log, whatever is chosen, so that one that is sent to somebody can be
-read. A text that has no translation is shown in English.
+Still in English are the Command Prompt with its commands, the Task Manager,
+whose menu alone is translated, and the samples other than Hello. Names stay
+as they are wherever they are part of a path: the folder *Documents* is called
+that on the disk in every language, and only the place at the left of the File
+Explorer that leads to it says *Documenti*; a new folder, and what is added to
+the name of a copy, are named in the language in use. The keys of the registry
+stay English, and so does the log, whatever is chosen, so that one that is
+sent to somebody can be read. A text that has no translation is shown in
+English.
 
 The texts are files on the volume, in a folder for each language
 (`/System/Languages/it`). They come from the folders `languages/` of the two
@@ -1666,11 +1667,11 @@ What to know before relying on it:
 
 * The protocol is the work of the project rustls, and the cryptography that of
   the project RustCrypto. It is right in its tests and in those of DuffOS, but
-  **most of it was never audited**: the two ciphers were, in 2020 and in older
-  versions; what checks RSA was, and has changed a lot since; the elliptic
-  curves never were, and neither was the piece of DuffOS that joins the two
-  projects. The library that rustls usually works with is C and assembly and
-  cannot be built for DuffOS.
+  **most of it was never audited**: the two ciphers were, in 2020, and what is
+  under the curve X25519, each in an older version; what checks RSA was, and
+  has changed a lot since; the curves P-256 and P-384 never were, and neither
+  was the piece of DuffOS that joins the two projects. The library that rustls
+  usually works with is C and assembly and cannot be built for DuffOS.
 * A certificate that was taken back before its time is not noticed.
 * The list of those who are trusted is as old as the program. Nothing brings a
   newer one but a newer version.
@@ -3787,9 +3788,10 @@ and a system that starts with no program open) was planned in
   server, a time server, a web server and an echo, each of which a
   scenario can switch off or change.
 
-Phase 7 (a system for a real computer) is planned in `PLAN-PHASE-7.md`.
-What was done first prepares the source for the rest and shows nothing new;
-what was decided in it:
+Phase 7 (a system for a real computer) is planned in `PLAN-PHASE-7.md`; the
+order of its steps was changed during the third wave, and `PROGRESS.md` has
+the one that holds ("The order from here on"). What was done first prepares
+the source for the rest and shows nothing new; what was decided in it:
 
 * **Programs are kept, not only built again.** Up to 0.6 a program and the
   kernel had to be built from the same contract, version for version. From
