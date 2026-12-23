@@ -1,0 +1,29 @@
+# Phase 7, step 2.6: a disk with sectors of 4096 bytes, part 3 of 3. The report of the
+# panic has reached it, and nothing else has been written over. The computer is switched
+# off as it should be.
+option keep-image
+option features test-mirror,crash-test,start-windows
+option disk-bus nvme
+option sector-size 4096
+wait-serial "[ WARN ] The last start ended with a fault of the system: crash requested at the command prompt; the report is /System/Logs/failure.txt" 120
+wait-serial "[  OK  ] Made room on the disk for the report of a panic (/System/Logs/failure.raw, 64 KiB from sector {n} of disk 0)" 10
+wait-serial "shell? /> " 120
+line "cat /System/Logs/failure.txt"
+wait-serial "shell| Reason:   crash requested at the command prompt" 20
+wait-serial "shell| The last lines of the log:" 10
+wait-serial "shell? /> " 20
+line "cat /tmp/a"
+wait-serial "shell| line 1000: the quick brown fox jumps over the lazy dog\nshell? /> " 60
+line "shutdown"
+wait-serial "[  OK  ] Unmounted / (volume marked clean)" 60
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-table image "2 partitions" "largest free piece: {n} MiB"
+host-ls "/Apps/Clock"
+host-file "/tmp/note.txt" "written before the power failed"
+host-file "/tmp/again.txt" "it fits again"
+host-file "/tmp/b" "line 1000: the quick brown fox jumps over the lazy dog"
+host-file "/Home/Desktop/Clock.link" "program = clock"
+host-on image "EFI System"
+host-ls "/EFI/BOOT"

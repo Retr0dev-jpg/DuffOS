@@ -1,0 +1,60 @@
+# Phase 7, step 2.6: disks that were made on another connector, part 1 of 2. Many
+# adapters from SATA to USB show the disk with sectors of 4096 bytes, and others those
+# of 512 bytes a disk with larger ones does not have. So its table and its volumes
+# count in other sectors than the disk does now.
+#
+# The system is on the first one: its volume has sectors and clusters of 512 bytes, and
+# the disk takes nothing but whole pieces of 4096.
+option features test-mirror,start-windows
+option target-disk 160 installed usb 512-on-4096
+option target-disk 600 installed usb 4096-on-512
+option boot-options root=D0FF05DA-5C02-4D1F-8103-445546464F53
+wait-serial "[  OK  ] Detected USB disk on port 1 as disk 1 (QEMU QEMU HARDDISK, 160.0 MiB, 327680 sectors; written in pieces of 4096 bytes)" 120
+wait-serial "[  OK  ] Detected USB disk on port 2 as disk 2 (QEMU QEMU HARDDISK, 600.0 MiB, 1228800 sectors)" 10
+wait-serial "[ INFO ] Partition table of disk 1 — it was written for 512-byte sectors; it is read that way" 10
+wait-serial "[  OK  ] Read partition table of disk 1 (GPT, 2 partitions)" 10
+wait-serial "[ INFO ] Partition table of disk 2 — it was written for 4096-byte sectors; it is read that way" 10
+wait-serial "[ INFO ] Disk 2 partition 2: basic data partition \"DuffOS\", 264.0 MiB, first sector 542720" 10
+wait-serial "[  OK  ] This start was told to use the volume on disk 1" 10
+wait-serial "[  OK  ] Mounted FAT32 volume \"DUFFOS\" as / (disk 1, partition 2; 84.6 MiB total, {n} MiB free, 512-byte clusters)" 10
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+
+# Files that share sectors of the disk with each other: writing one must leave the
+# others as they are.
+line "cd tmp"
+wait-serial "shell? /tmp> " 20
+line "echo one > one.txt"
+wait-serial "shell? /tmp> " 20
+line "cat ../samples/numbers.txt > a"
+wait-serial "shell? /tmp> " 60
+line "echo two > two.txt"
+wait-serial "shell? /tmp> " 20
+line "cat a a a a > b"
+wait-serial "shell? /tmp> " 60
+line "echo one more >> one.txt"
+wait-serial "shell? /tmp> " 20
+line "rm a"
+wait-serial "shell? /tmp> " 20
+line "echo three > three.txt"
+wait-serial "shell? /tmp> " 20
+line "cat one.txt two.txt three.txt"
+wait-serial "shell| one\nshell| one more\nshell| two\nshell| three\nshell? /tmp> " 20
+line "cat b"
+wait-serial "shell| line 0001: the quick brown fox jumps over the lazy dog" 30
+wait-serial "shell| line 1000: the quick brown fox jumps over the lazy dog\nshell? /tmp> " 120
+line "shutdown"
+wait-exit 60
+expect-serial "[  OK  ] Unmounted / (volume marked clean)"
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"
+host-same
+host-table target "2 partitions"
+host-on target
+host-same "EFI System"
+host-file "/tmp/one.txt" "one\none more\n"
+host-file "/tmp/three.txt" "three\n"
+host-file "/tmp/b" "line 1000: the quick brown fox jumps over the lazy dog"
+host-on target2
+host-same

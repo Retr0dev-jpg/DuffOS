@@ -1,0 +1,29 @@
+# Phase 7, step 2.6: disks that were made on another connector, part 2 of 2. This time
+# the system is on the second one, whose volume counts in sectors of 4096 bytes on a
+# disk that has some of 512.
+option keep-image
+option features test-mirror,start-windows
+option target-disk 160 installed usb 512-on-4096
+option target-disk 600 installed usb 4096-on-512
+option boot-options root=D0FF05DA-5C02-4D1F-8203-445546464F53
+wait-serial "[  OK  ] This start was told to use the volume on disk 2" 120
+wait-serial "[  OK  ] Mounted FAT32 volume \"DUFFOS\" as / (disk 2, partition 2; {n} MiB total, {n} MiB free, 4096-byte clusters)" 10
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "ls /tmp"
+wait-serial "shell? /> " 20
+line "echo on the second disk > /tmp/note.txt"
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-exit 60
+expect-serial "[  OK  ] Unmounted / (volume marked clean)"
+reject-serial "it was not unmounted cleanly"
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"
+host-table target2 "2 partitions"
+host-on target
+host-file "/tmp/one.txt" "one more"
+host-missing "/tmp/note.txt"
+host-on target2
+host-file "/tmp/note.txt" "on the second disk"

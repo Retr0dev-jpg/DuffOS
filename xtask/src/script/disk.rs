@@ -22,10 +22,9 @@
 //!                               512 bytes (default) or of 4096. The image is larger
 //!                               then: 530 MiB, with 264 MiB for each of its two
 //!                               partitions, because FAT32 needs that. QEMU has no
-//!                               such disks on SATA, and its firmware finds nothing on
-//!                               one on USB. `cargo xtask test --sector-size <bytes>`
-//!                               says it for every scenario that does not say itself
-//!                               how its disk is attached
+//!                               such disks on SATA. `cargo xtask test --sector-size
+//!                               <bytes>` says it for every scenario that does not say
+//!                               itself how its disk is attached
 //! option disk-fault <kind> <n>  make every read (kind "read") or write ("write")
 //!                               that touches sector <n> fail: of the disk image, of
 //!                               the first further disk with `option media target`, or
@@ -46,8 +45,8 @@
 //!                               folder of the repository. The file is on the disk
 //!                               image, in the ISO image and on the further disks that
 //!                               hold the system, whichever the machine has
-//! option target-disk <MiB> [<contents>] [<bus>] [4096]  give the machine a further disk
-//!                               of that size, beside the one it starts from. It is empty
+//! option target-disk <MiB> [<contents>] [<bus>] [<sectors>]  give the machine a further
+//!                               disk of that size, beside the one it starts from. It is empty
 //!                               (every sector full of zeros, the default), has the
 //!                               partition table of an older computer (mbr), or holds
 //!                               the system, as if the disk image had been written to it
@@ -62,9 +61,12 @@
 //!                               that plays Windows, see tests/stand-in), "Microsoft
 //!                               reserved partition" (16 MiB) and "Basic data
 //!                               partition" (32 MiB, known bytes in place of NTFS).
-//!                               <bus> is one of `option disk-bus`, and 4096 gives the
-//!                               disk sectors of that size, as `option sector-size`
-//!                               does for the other one (not with windows). The first
+//!                               <bus> is one of `option disk-bus`. <sectors> is 512
+//!                               (default) or 4096, as for `option sector-size`, or
+//!                               says two: 512-on-4096 is a disk with sectors of 4096
+//!                               bytes that was made as if they had 512, on another
+//!                               connector, and 4096-on-512 the other way round. (The
+//!                               one with windows is made for 512.) The first
 //!                               is called target, the others target2, target3 ..., and
 //!                               the firmware tries them in this order after the disk
 //!                               and the CD drive, unless it has an order of its own
@@ -154,20 +156,28 @@ pub struct DiskOptions {
     added_files: Vec<AddedFile>,
     /// What the kernel is told in the file for that (`option boot-options`).
     pub boot_options: Option<String>,
-    /// The size in MiB and the contents of each further disk, in the order
-    /// of `Disks::targets`.
-    pub targets: Vec<(u32, Contents)>,
+    /// How each further disk is made, in the order of `Disks::targets`.
+    pub targets: Vec<Further>,
+}
+
+/// How a further disk is made.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Further {
+    mib: u32,
+    contents: Contents,
+    /// Bytes in the sectors that everything on it counts in.
+    sector_bytes: u32,
 }
 
 impl DiskOptions {
     /// Whether one of the further disks holds the system.
     pub fn has_further_system(&self) -> bool {
-        self.targets.iter().any(|(_, contents)| contents.is_duffos())
+        self.targets.iter().any(|further| further.contents.is_duffos())
     }
 
     /// Whether one of them needs the program that plays another system.
     pub fn needs_stand_in(&self) -> bool {
-        self.targets.iter().any(|&(_, contents)| contents == Contents::Windows)
+        self.targets.iter().any(|further| further.contents == Contents::Windows)
     }
 }
 
@@ -191,6 +201,13 @@ pub fn sector_bytes_of(text: &str) -> Result<u32> {
         "4096" => Ok(4096),
         _ => Err(format!("a disk has sectors of 512 or 4096 bytes, not of {text:?}").into()),
     }
+}
+
+/// Reads what a further disk is made for and what sectors it has: both are the
+/// same, as `4096`, or not, as `512-on-4096`.
+fn sectors_of(word: &str) -> Option<(u32, u32)> {
+    let (made_for, disk) = word.split_once("-on-").unwrap_or((word, word));
+    Some((sector_bytes_of(made_for).ok()?, sector_bytes_of(disk).ok()?))
 }
 
 fn sector_size(options: &mut ScriptOptions, words: &Words) -> Result<()> {
@@ -234,21 +251,22 @@ fn target_disk(options: &mut ScriptOptions, words: &Words) -> Result<()> {
     if mib == 0 {
         return Err("a disk of 0 MiB is none".into());
     }
-    let (mut contents, mut bus, mut sector_bytes) = (Contents::Empty, Bus::Sata, USUAL_SECTOR_BYTES);
+    let mut further = Further { mib, contents: Contents::Empty, sector_bytes: USUAL_SECTOR_BYTES };
+    let (mut bus, mut sector_bytes) = (Bus::Sata, USUAL_SECTOR_BYTES);
     for word in &words.words[1..] {
         if let Some(named) = Contents::parse(word) {
-            contents = named;
+            further.contents = named;
         } else if let Some(named) = Bus::parse(word) {
             bus = named;
-        } else if let Ok(named) = sector_bytes_of(word) {
-            sector_bytes = named;
+        } else if let Some((made_for, disk)) = sectors_of(word) {
+            (further.sector_bytes, sector_bytes) = (made_for, disk);
         } else {
             return Err(format!("{word:?} is neither what a disk holds nor how it is attached nor its sectors").into());
         }
     }
     let targets = &mut options.config.disks.targets;
     targets.push(Target { name: Target::name_of(targets.len()), bus, sector_bytes });
-    options.disk.targets.push((mib, contents));
+    options.disk.targets.push(further);
     Ok(())
 }
 
@@ -272,11 +290,9 @@ fn check_options(options: &ScriptOptions) -> Result<()> {
     if !media.has_disk_image() && config.disks.sector_bytes != USUAL_SECTOR_BYTES {
         return Err("sector-size is about the disk image (media disk or iso+disk)".into());
     }
-    let made_for_windows = |(target, (_, contents)): (&Target, &(u32, Contents))| {
-        *contents == Contents::Windows && target.sector_bytes != USUAL_SECTOR_BYTES
-    };
-    if config.disks.targets.iter().zip(&disk.targets).any(made_for_windows) {
-        return Err("a disk with another system (windows) has sectors of 512 bytes".into());
+    let is_large = |further: &Further| further.sector_bytes != USUAL_SECTOR_BYTES;
+    if disk.targets.iter().any(|further| further.contents == Contents::Windows && is_large(further)) {
+        return Err("a disk with another system (windows) is made for sectors of 512 bytes".into());
     }
     if media == Media::Target && disk.targets.is_empty() {
         return Err("option media target needs option target-disk".into());
@@ -344,9 +360,10 @@ pub(super) fn prepare(
         files.push(image);
     }
     let sources = FromTheBuild { built, features, added_files: &added_files };
-    for (index, (target, &(mib, contents))) in options.config.disks.targets.iter().zip(targets).enumerate() {
+    for (index, (target, &further)) in options.config.disks.targets.iter().zip(targets).enumerate() {
+        let Further { mib, contents, sector_bytes } = further;
         let file = folder.join(target.file());
-        let make = || disks::make(&file, index, mib, contents, target.sector_bytes, &sources);
+        let make = || disks::make(&file, index, mib, contents, sector_bytes, &sources);
         let told = boot_options.filter(|_| contents.is_duffos());
         let change = || told.map_or(Ok(Vec::new()), |text| disks::write_boot_options(&file, text));
         if make_ready(&file, *keep_image, make, change)? {
@@ -576,7 +593,11 @@ mod tests {
             options.config.disks.targets,
             [target("target", Bus::Sata), target("target2", Bus::Usb), target("target3", Bus::Sata)]
         );
-        assert_eq!(options.disk.targets, [(160, Contents::System), (48, Contents::Mbr), (64, Contents::Empty)]);
+        let further = |mib: u32, contents: Contents| Further { mib, contents, sector_bytes: 512 };
+        assert_eq!(
+            options.disk.targets,
+            [further(160, Contents::System), further(48, Contents::Mbr), further(64, Contents::Empty)]
+        );
         for wrong in [
             "option target-disk\n",
             "option target-disk system\n",
@@ -592,10 +613,18 @@ mod tests {
         let disks = |script: &str| options(script).config.disks;
         assert_eq!(disks("sleep 5\n").sector_bytes, 512);
         assert_eq!(disks("option disk-bus nvme\noption sector-size 4096\n").sector_bytes, 4096);
-        // Each further disk says it for itself.
-        let further = disks("option target-disk 600 installed usb 4096\noption target-disk 64\n");
-        let sizes: Vec<u32> = further.targets.iter().map(|target| target.sector_bytes).collect();
-        assert_eq!((further.sector_bytes, sizes), (512, vec![4096, 512]));
+        // Each further disk says it for itself, and can be made for others than it has.
+        let further = options(
+            "option target-disk 600 installed usb 4096\noption target-disk 64\n\
+             option target-disk 160 installed usb 512-on-4096\noption target-disk 600 installed 4096-on-512\n",
+        );
+        let made_for: Vec<u32> = further.disk.targets.iter().map(|target| target.sector_bytes).collect();
+        let has: Vec<u32> = further.config.disks.targets.iter().map(|target| target.sector_bytes).collect();
+        assert_eq!((further.config.disks.sector_bytes, made_for, has), (
+            512,
+            vec![4096, 512, 512, 4096],
+            vec![4096, 512, 4096, 512]
+        ));
         for wrong in [
             "option sector-size\n",
             "option disk-bus nvme\noption sector-size 2048\n",
@@ -603,6 +632,8 @@ mod tests {
             "option sector-size 4096\n",
             "option target-disk 600 installed 4096\n",
             "option target-disk 600 windows nvme 4096\n",
+            "option target-disk 600 usb 4096-on-\n",
+            "option target-disk 600 usb 4096-on-1024\n",
             "option media iso-as-disk\noption disk-bus usb\noption sector-size 4096\n",
         ] {
             assert!(parse(wrong).is_err(), "{wrong:?}");

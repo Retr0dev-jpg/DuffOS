@@ -1,0 +1,83 @@
+# Phase 7, step 2.6: a disk with sectors of 4096 bytes, part 2 of 3. The start after the
+# power went away: the volume is checked and in order, and everything that had been
+# written is there, the program too. Then the disk is filled until there is no room
+# left, and gets its room back. The next start has nothing to check. At its end the
+# kernel panics, and writes the report to the disk past the file system.
+option keep-image
+option features test-mirror,crash-test,start-windows
+option disk-bus nvme
+option sector-size 4096
+wait-serial "[ WARN ] Root file system — it was not unmounted cleanly; checking it" 120
+wait-serial "[  OK  ] Checked root file system ({n} files, {n} folders; freed {n} lost clusters, cleared 0 stray name entries, removed 0 names left by renaming, repaired 0 FAT sectors)" 60
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "cd tmp"
+wait-serial "shell? /tmp> " 20
+line "cat note.txt"
+wait-serial "shell| written before the power failed\nshell| and one line more" 20
+wait-serial "shell? /tmp> " 20
+# The large one has only got as far as it had when the power went away.
+line "ls"
+wait-serial "  d\n" 20
+wait-serial "shell|         50  note.txt" 20
+wait-serial "shell? /tmp> " 20
+reject-serial "   14080000  d"
+line "rm d"
+wait-serial "shell? /tmp> " 20
+line "cat a"
+wait-serial "shell| line 0001: the quick brown fox jumps over the lazy dog" 30
+wait-serial "shell| line 1000: the quick brown fox jumps over the lazy dog\nshell? /tmp> " 60
+line "/Apps/Clock/clock.app"
+wait-serial "clock| Clock 2.0.0 shows hours and minutes, and counts 24 of them" 30
+wait-idle
+shot s2-4k-2-clock
+key esc
+wait-serial "shell? /tmp> " 20
+
+# 264 MiB, less what the system takes: 14 MB, 56 MB and three times that, and then
+# there is no room for another 56 MB.
+line "cat c c c c > d"
+wait-serial "shell? /tmp> " 300
+line "cat d d d d > e"
+wait-serial "shell? /tmp> " 600
+line "cat e e e > f"
+wait-serial "shell? /tmp> " 900
+reject-serial "no space left"
+line "cat e > g"
+wait-serial "shell| cat: g: no space left" 600
+wait-serial "shell? /tmp> " 20
+line "mkdir folder"
+wait-serial "shell| mkdir: folder: no space left" 30
+wait-serial "shell? /tmp> " 20
+line "ls"
+wait-serial "shell|   14080000  d" 20
+wait-serial "shell|   56320000  e" 20
+wait-serial "shell|  168960000  f" 20
+wait-serial "shell? /tmp> " 20
+line "rm d e f g"
+wait-serial "shell? /tmp> " 300
+line "echo it fits again > again.txt"
+wait-serial "shell? /tmp> " 30
+
+line "reboot"
+wait-serial "[  OK  ] Unmounted / (volume marked clean)" 60
+wait-serial "[  OK  ] Stopped disk 0 (QEMU NVMe Ctrl on controller 00:02.0; write cache flushed, shut down)" 10
+wait-serial "[ INFO ] Restarting: writing 0x0f to the ACPI reset register" 30
+wait-serial "[  OK  ] Mounted FAT32 volume \"DUFFOS\" as / (disk 0, partition 2; " 120
+wait-serial "[  OK  ] Made room on the disk for the report of a panic (/System/Logs/failure.raw, 64 KiB from sector {n} of disk 0)" 10
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "ls /tmp"
+wait-serial "shell|     220000  a" 20
+wait-serial "shell|         14  again.txt" 20
+wait-serial "shell? /> " 20
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+line "crash"
+wait-serial "Reason:   crash requested at the command prompt" 20
+wait-serial "The report was saved; the next start puts it into /System/Logs/failure.txt." 60
+wait-serial "The system is halted. Power the machine off or reset it." 10
+reject-serial "while handling a panic"
+quit
+host-file "/System/Logs/failure.raw" "Reason:   crash requested at the command prompt"
+host-missing "/tmp/f"

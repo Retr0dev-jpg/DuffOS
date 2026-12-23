@@ -17,7 +17,7 @@ pub struct Disks {
     pub media: Media,
     /// How the disk it starts from is attached.
     pub bus: Bus,
-    /// Bytes in the sectors of that disk. The disk image is made for such ones.
+    /// Bytes in the sectors of that disk.
     pub sector_bytes: u32,
     /// A sector of that disk that fails, to test how DuffOS copes with it.
     pub fault: Option<DiskFault>,
@@ -151,7 +151,7 @@ pub enum FaultPlace {
 pub struct Target {
     pub name: String,
     pub bus: Bus,
-    /// Bytes in its sectors, for which it is also made.
+    /// Bytes in its sectors.
     pub sector_bytes: u32,
 }
 
@@ -290,13 +290,20 @@ impl Disks {
         };
 
         let mut arguments = Vec::new();
-        let mut add = |drive: String, device: String| {
-            arguments.extend(["-drive".into(), drive, "-device".into(), device]);
+        // What the firmware is told is about the last of the devices, which has the
+        // drive.
+        let mut add = |drive: String, devices: Vec<String>, boot_order: String| {
+            arguments.extend(["-drive".into(), drive]);
+            arguments.extend(devices.into_iter().flat_map(|device| ["-device".into(), device]));
+            if let Some(disk) = arguments.last_mut() {
+                disk.push_str(&boot_order);
+            }
         };
         if let Some(file) = cd {
             add(
                 format!("id=cd0,if=none,media=cdrom,readonly=on,{}", contents(file)),
-                format!("ide-cd,drive=cd0,bus=ide.1{}", boot_order()),
+                vec!["ide-cd,drive=cd0,bus=ide.1".into()],
+                boot_order(),
             );
         }
         if let Some(file) = first {
@@ -305,7 +312,8 @@ impl Disks {
             let snapshot = if self.media == Media::IsoAsDisk { ",snapshot=on" } else { "" };
             add(
                 format!("id={FIRST_DRIVE},if=none{snapshot},{}", contents(file)),
-                format!("{}{}", device(FIRST_DRIVE, usb::DISK, self.bus, 0, self.sector_bytes)?, boot_order()),
+                devices(FIRST_DRIVE, usb::DISK, self.bus, 0, self.sector_bytes)?,
+                boot_order(),
             );
         }
         let mut port = FIRST_FREE_PORT;
@@ -315,11 +323,8 @@ impl Disks {
             }
             add(
                 format!("id={},if=none,{}", target.name, contents(&target.file())),
-                format!(
-                    "{}{}",
-                    device(&target.name, &target.name, target.bus, port, target.sector_bytes)?,
-                    boot_order()
-                ),
+                devices(&target.name, &target.name, target.bus, port, target.sector_bytes)?,
+                boot_order(),
             );
             port += usize::from(target.bus == Bus::Sata);
         }
@@ -330,26 +335,33 @@ impl Disks {
 /// The description of a disk for QEMU's `-device` option: `drive` is the
 /// name of its `-drive`, `name` the one a script knows it by, `port` the port of
 /// the AHCI controller it has on SATA, and `sector_bytes` how long its sectors are.
-fn device(drive: &str, name: &str, bus: Bus, port: usize, sector_bytes: u32) -> Result<String> {
+/// It can take two devices, of which the last one is the disk.
+fn devices(drive: &str, name: &str, bus: Bus, port: usize, sector_bytes: u32) -> Result<Vec<String>> {
+    // The ones it takes requests in, and the ones on the medium.
     let sectors = match sector_bytes {
         USUAL_SECTOR_BYTES => String::new(),
-        // QEMU refuses to start with such a disk.
-        _ if bus == Bus::Sata => {
-            return Err(format!("QEMU has no SATA disk with sectors of {sector_bytes} bytes, only nvme, usb and virtio").into());
-        }
-        // The ones it takes requests in, and the ones on the medium.
         _ => format!(",logical_block_size={sector_bytes},physical_block_size={sector_bytes}"),
     };
-    let device = match bus {
-        // The disk hangs off the AHCI controller built into the Q35 chipset.
-        Bus::Sata => format!("ide-hd,drive={drive},bus=ide.{port}"),
-        Bus::Nvme => format!("nvme,drive={drive},serial={drive}"),
-        Bus::Virtio => format!("virtio-blk-pci,drive={drive}"),
-        Bus::Usb | Bus::Usb2 | Bus::UsbPort(_) => {
-            format!("usb-storage,id={},drive={drive},{}", usb::device_id(name), usb::on_port(bus.usb_port()))
+    Ok(match bus {
+        // QEMU refuses to start with such a disk.
+        Bus::Sata if !sectors.is_empty() => {
+            return Err(format!("QEMU has no SATA disk with sectors of {sector_bytes} bytes, only nvme, usb and virtio").into());
         }
-    };
-    Ok(device + &sectors)
+        // The disk hangs off the AHCI controller built into the Q35 chipset.
+        Bus::Sata => vec![format!("ide-hd,drive={drive},bus=ide.{port}")],
+        Bus::Nvme => vec![format!("nvme,drive={drive},serial={drive}{sectors}")],
+        Bus::Virtio => vec![format!("virtio-blk-pci,drive={drive}{sectors}")],
+        Bus::Usb | Bus::Usb2 | Bus::UsbPort(_) => {
+            let (id, port) = (usb::device_id(name), usb::on_port(bus.usb_port()));
+            if sectors.is_empty() {
+                vec![format!("usb-storage,id={id},drive={drive},{port}")]
+            } else {
+                // That one takes such sizes and does nothing about them before QEMU
+                // 9.0. This is the same device, with the disk behind it said by itself.
+                vec![format!("usb-bot,id={id},{port}"), format!("scsi-hd,bus={id}.0,drive={drive}{sectors}")]
+            }
+        }
+    })
 }
 
 #[cfg(test)]
@@ -371,18 +383,23 @@ mod tests {
         let large = |bus: &str| {
             let bus = Bus::parse(bus).unwrap();
             let disks = Disks { bus, sector_bytes: 4096, ..Disks::default() };
-            disks.arguments(false).map(|arguments| arguments[3].clone()).map_err(|error| error.to_string())
+            disks.arguments(false).map(|arguments| arguments[2..].join(" ")).map_err(|error| error.to_string())
         };
         let sizes = "logical_block_size=4096,physical_block_size=4096";
-        assert_eq!(large("nvme").unwrap(), format!("nvme,drive=disk0,serial=disk0,{sizes}"));
-        assert_eq!(large("usb").unwrap(), format!("usb-storage,id=usb-disk,drive=disk0,bus=xhci.0,{sizes}"));
+        assert_eq!(large("nvme").unwrap(), format!("-device nvme,drive=disk0,serial=disk0,{sizes}"));
+        assert_eq!(
+            large("usb@2").unwrap(),
+            format!("-device usb-bot,id=usb-disk,bus=xhci.0,port=2 -device scsi-hd,bus=usb-disk.0,drive=disk0,{sizes}")
+        );
         assert!(large("sata").unwrap_err().starts_with("QEMU has no SATA disk with sectors of 4096 bytes"));
         // Each disk has its own.
-        let further = Target { sector_bytes: 4096, ..target(0, Bus::Nvme) };
+        let further = Target { sector_bytes: 4096, ..target(0, Bus::Usb) };
         let disks = Disks { targets: vec![further], ..Disks::default() };
         let arguments = arguments(&disks);
         assert_eq!(arguments[3], "ide-hd,drive=disk0,bus=ide.0,bootindex=0");
-        assert_eq!(arguments[7], format!("nvme,drive=target,serial=target,{sizes},bootindex=1"));
+        // What the firmware is told belongs to the disk, not to what it is behind.
+        assert_eq!(arguments[7], "usb-bot,id=usb-target,bus=xhci.0");
+        assert_eq!(arguments[9], format!("scsi-hd,bus=usb-target.0,drive=target,{sizes},bootindex=1"));
     }
 
     #[test]

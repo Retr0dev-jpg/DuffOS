@@ -1,0 +1,65 @@
+# Phase 7, step 2.6: the disk of the computer only reads and writes whole sectors of
+# 4096 bytes, part 1 of 3. Its partition table counts in those, and so does the volume
+# on it, which has clusters of that size. The firmware starts from it; a program is
+# installed, files are written that begin and end anywhere in such a sector, and then
+# the power goes away while a large one is being written.
+#
+# (QEMU has no SATA disk with such sectors. s2-4k-usb is about one on USB.)
+option features test-mirror,crash-test,start-windows
+option disk-bus nvme
+option sector-size 4096
+wait-serial "[  OK  ] Initialized NVMe controller at 00:02.0 (NVMe 1.4, 1 namespace, up to 128 KiB in one request)" 120
+wait-serial "[  OK  ] Detected NVMe disk on controller 00:02.0 as disk 0 (QEMU NVMe Ctrl, 530.0 MiB, 1085440 sectors; written in pieces of 4096 bytes)" 10
+wait-serial "[  OK  ] Started storage driver (NVMe, 1 disk)" 10
+wait-serial "[  OK  ] Read partition table of disk 0 (GPT, 2 partitions)" 10
+wait-serial "[ INFO ] Disk 0 partition 1: EFI system partition \"EFI System\", 264.0 MiB, first sector 2048" 10
+wait-serial "[ INFO ] Disk 0 partition 2: basic data partition \"DuffOS\", 264.0 MiB, first sector 542720" 10
+wait-serial "[  OK  ] The system was started from disk 0; its volume is used" 10
+wait-serial "[  OK  ] Mounted FAT32 volume \"DUFFOS\" as / (disk 0, partition 2; {n} MiB total, {n} MiB free, 4096-byte clusters)" 10
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+expect-serial "[ INFO ] Started from partition 1 of an NVMe disk, namespace 1"
+reject-serial "it is read that way"
+
+line "/System/Apps/installer.app /samples/clock-2.0.0.duff"
+wait-serial "installer| asks: Install Clock 2.0.0? Packages are not signed: nothing says who made this one. [Install | Cancel]" 30
+key ret
+wait-serial "installer| installed clock 2.0.0 in /Apps/Clock" 30
+wait-serial "installer| says: Clock 2.0.0 is installed. It is in the Menu and on the desktop now. [Close]" 10
+key ret
+wait-serial "shell? /> " 20
+
+line "cd tmp"
+wait-serial "shell? /tmp> " 20
+line "echo written before the power failed > note.txt"
+wait-serial "shell? /tmp> " 20
+line "echo and one line more >> note.txt"
+wait-serial "shell? /tmp> " 20
+line "cat note.txt"
+wait-serial "shell| written before the power failed\nshell| and one line more" 20
+wait-serial "shell? /tmp> " 20
+line "cat ../samples/numbers.txt ../samples/numbers.txt ../samples/numbers.txt ../samples/numbers.txt > a"
+wait-serial "shell? /tmp> " 60
+line "cat a a a a > b"
+wait-serial "shell? /tmp> " 60
+line "cat b b b b > c"
+wait-serial "shell? /tmp> " 60
+line "ls"
+wait-serial "shell|     220000  a" 20
+wait-serial "shell|     880000  b" 20
+wait-serial "shell|    3520000  c" 20
+wait-serial "shell|         50  note.txt" 20
+wait-serial "shell? /tmp> " 20
+line "sync"
+wait-serial "shell? /tmp> " 20
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"
+
+# In the middle of it.
+line "cat c c c c > d"
+sleep 700
+quit
+reject-serial "[FAILED]"
+host-file "/tmp/note.txt" "and one line more"
+host-table image "2 partitions" "2 \"DuffOS\" (basic data partition, 264.0 MiB from sector 542720 on)"

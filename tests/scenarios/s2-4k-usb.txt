@@ -1,0 +1,52 @@
+# Phase 7, step 2.6: the computer starts from a USB disk with sectors of 4096 bytes, as
+# many external disks above 2 TB have them. Files are written there, read again after a
+# restart, and removed.
+option features test-mirror,start-windows
+option disk-bus usb
+option sector-size 4096
+wait-serial "[  OK  ] Detected USB disk on port 1 as disk 0 (QEMU QEMU HARDDISK, 530.0 MiB, 1085440 sectors; written in pieces of 4096 bytes)" 120
+wait-serial "[  OK  ] Started storage driver (USB, 1 disk)" 10
+wait-serial "[  OK  ] Read partition table of disk 0 (GPT, 2 partitions)" 10
+wait-serial "[  OK  ] The system was started from disk 0; its volume is used" 10
+wait-serial "[  OK  ] Mounted FAT32 volume \"DUFFOS\" as / (disk 0, partition 2; {n} MiB total, {n} MiB free, 4096-byte clusters)" 10
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+expect-serial "[ INFO ] Started from partition 1 of a USB disk on port 1"
+reject-serial "it is read that way"
+
+line "cd tmp"
+wait-serial "shell? /tmp> " 20
+line "echo written to a USB disk > note.txt"
+wait-serial "shell? /tmp> " 20
+line "echo in pieces of 4096 bytes >> note.txt"
+wait-serial "shell? /tmp> " 20
+line "cat ../samples/numbers.txt ../samples/numbers.txt ../samples/numbers.txt ../samples/numbers.txt > a"
+wait-serial "shell? /tmp> " 60
+line "cat a a a a > b"
+wait-serial "shell? /tmp> " 60
+line "cat b b b b > c"
+wait-serial "shell? /tmp> " 120
+
+line "reboot"
+wait-serial "[  OK  ] Unmounted / (volume marked clean)" 60
+wait-serial "[  OK  ] Stopped disk 0 (QEMU QEMU HARDDISK on USB port 1; write cache flushed)" 20
+wait-serial "[  OK  ] Mounted FAT32 volume \"DUFFOS\" as / (disk 0, partition 2; " 120
+wait-serial "shell? /> " 120
+line "cat tmp/note.txt"
+wait-serial "shell| written to a USB disk\nshell| in pieces of 4096 bytes" 20
+wait-serial "shell? /> " 20
+line "cat tmp/a"
+wait-serial "shell| line 1000: the quick brown fox jumps over the lazy dog\nshell? /> " 120
+line "rm tmp/a tmp/c"
+wait-serial "shell? /> " 60
+line "shutdown"
+wait-exit 60
+expect-serial "[  OK  ] Stopped disk 0 (QEMU QEMU HARDDISK on USB port 1; write cache flushed, stopped)"
+reject-serial "it was not unmounted cleanly"
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"
+host-table image "2 partitions" "2 \"DuffOS\" (basic data partition, 264.0 MiB from sector 542720 on)"
+host-file "/tmp/note.txt" "in pieces of 4096 bytes"
+host-file "/tmp/b" "line 1000: the quick brown fox jumps over the lazy dog"
+host-missing "/tmp/c"
