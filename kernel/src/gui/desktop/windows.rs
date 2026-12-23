@@ -9,9 +9,10 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::sync::atomic::Ordering;
 
+use duffos_kcore::places::Place;
 use duffos_lang::tr;
 
-use super::geometry::{FRAME_BUTTONS, FrameButton, Hit};
+use super::geometry::{Edges, FRAME_BUTTONS, FrameButton, Hit};
 use super::menus::MenuOwner;
 use super::mouse::Drag;
 use super::{BORDER, Desktop, TASK_BUTTONS, TITLE_BUTTON, TITLE_HEIGHT, WINDOWS, WINDOWS_OPENED, frame_size};
@@ -61,9 +62,11 @@ pub(super) struct Managed {
     pub(super) title_version: u32,
     /// The whole window, frame included.
     pub(super) frame: Rect,
-    /// The frame to go back to when the window stops filling the screen.
+    /// The place on the screen the window was put in, if it was: all of the
+    /// screen, a half or a quarter. The frame follows from it.
+    pub(super) place: Option<Place>,
+    /// The frame the window goes back to when it leaves that place.
     pub(super) restore: Rect,
-    pub(super) maximized: bool,
     pub(super) minimized: bool,
     /// The window is the background of the screen: it has no frame, and
     /// its place is behind all others.
@@ -100,7 +103,7 @@ impl Managed {
 
     /// Everything the window puts on the screen, its shadow included.
     pub(super) fn outer(&self) -> Rect {
-        if self.maximized || self.backdrop {
+        if self.place == Some(Place::Full) || self.backdrop {
             self.frame
         } else {
             self.frame.inset(-(theme::SHADOW_SPREAD + theme::SHADOW_OFFSET))
@@ -112,6 +115,20 @@ impl Managed {
         let (width, height) = self.window.min_size();
         let (width, height) = frame_size(width, height);
         (width as i32, height as i32)
+    }
+
+    /// The edges the pointer can take hold of to change the size. A place
+    /// puts some of them at the edge of what windows can use (`work`): there
+    /// is nowhere to pull those to, and a pointer that is thrown to the top
+    /// of the screen is to find the title there.
+    pub(super) fn handles(&self, work: Rect) -> Edges {
+        let loose = self.place.is_none();
+        Edges {
+            left: loose || self.frame.x > work.x,
+            right: loose || self.frame.right() < work.right(),
+            top: loose || self.frame.y > work.y,
+            bottom: loose || self.frame.bottom() < work.bottom(),
+        }
     }
 }
 
@@ -299,37 +316,6 @@ impl Desktop {
         true
     }
 
-    /// Makes a window fill the screen, or gives it back the size it had.
-    pub(super) fn toggle_maximize(&mut self, id: u32) {
-        let Some(index) = self.index_of(id) else {
-            return;
-        };
-        self.damage_window(index);
-        if self.windows[index].maximized {
-            let restore = self.windows[index].restore;
-            self.windows[index].maximized = false;
-            if !self.set_frame(index, restore) {
-                self.windows[index].maximized = true;
-            }
-        } else {
-            let before = self.windows[index].frame;
-            if self.set_frame(index, self.work()) {
-                self.windows[index].restore = before;
-                self.windows[index].maximized = true;
-            }
-        }
-        self.damage_window(index);
-        let managed = &self.windows[index];
-        mirror!(
-            "window {id} frame {} {} {} {}{}",
-            managed.frame.x,
-            managed.frame.y,
-            managed.frame.w,
-            managed.frame.h,
-            if managed.maximized { " maximized" } else { "" }
-        );
-    }
-
     /// Puts a new window on the screen.
     pub(super) fn add_window(&mut self, window: Arc<Window>, at: Option<(i32, i32)>, program: Arc<Identity>) {
         let work = self.work();
@@ -370,8 +356,8 @@ impl Desktop {
             window,
             program,
             frame,
+            place: None,
             restore: frame,
-            maximized: false,
             minimized: false,
             backdrop: false,
         });
@@ -403,8 +389,8 @@ impl Desktop {
                 window,
                 program,
                 frame,
+                place: None,
                 restore: frame,
-                maximized: false,
                 minimized: false,
                 backdrop: true,
             },
@@ -462,7 +448,8 @@ impl Desktop {
     /// screen has room for, no smaller than the window may be. The window
     /// stays where it is if it fits there, and is moved up and to the left
     /// by as much as it takes if it stood inside the screen before. One
-    /// that fills the screen goes on doing so, and has the size afterwards.
+    /// that has a place, all of the screen or a part of it, stays in it, and
+    /// has the size afterwards.
     pub(super) fn resize_window(&mut self, id: u32, size: (usize, usize)) {
         let Some(index) = self.index_of(id) else {
             return;
@@ -476,16 +463,16 @@ impl Desktop {
         let width = (width as i32).min(work.w - 2 * ASKED_MARGIN).max(min_width);
         let height = (height as i32).min(work.h - 2 * ASKED_MARGIN).max(min_height);
         let managed = &self.windows[index];
-        let old = if managed.maximized { managed.restore } else { managed.frame };
+        let old = if managed.place.is_some() { managed.restore } else { managed.frame };
         let x = if old.right() <= work.right() { old.x.min(work.right() - width).max(work.x) } else { old.x };
         let y = if old.bottom() <= work.bottom() { old.y.min(work.bottom() - height).max(work.y) } else { old.y };
         let frame = Rect::new(x, y, width, height);
-        if self.windows[index].maximized {
+        if self.windows[index].place.is_some() {
             self.windows[index].restore = frame;
             return;
         }
         if frame != old && self.set_frame(index, frame) {
-            mirror!("window {id} frame {} {} {} {}", frame.x, frame.y, frame.w, frame.h);
+            self.tell_frame(index);
         }
     }
 

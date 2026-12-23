@@ -2,11 +2,11 @@
 //!
 //! The kernel acts on some values of the branch `system`. They are in
 //! groups, each in a file of its own: the screen, the taskbar, the desktop,
-//! the menus and the keyboard, what things look like, the language, and the
-//! processors. This module is where they are named, read into the one
-//! structure the kernel works with ([`Settings`]), and turned back into values
-//! when a setting changes. The kernel uses it to build its view of the branch,
-//! and the Settings program to show that view and to change it: both read the
+//! the menus and the keyboard, the windows, what things look like, the
+//! language, and the processors. This module is where they are named, read into
+//! the one structure the kernel works with ([`Settings`]), and turned back into
+//! values when a setting changes. The kernel uses it to build its view of the
+//! branch, and the Settings program to show that view and to change it: both read the
 //! same values in the same way.
 //!
 //! A value that is not what its key is for (a colour that does not exist, a
@@ -26,6 +26,7 @@ mod keyboard;
 mod language;
 mod processors;
 mod taskbar;
+mod windows;
 
 use alloc::vec::Vec;
 use core::fmt;
@@ -42,6 +43,7 @@ pub use keyboard::*;
 pub use language::*;
 pub use processors::*;
 pub use taskbar::*;
+pub use windows::*;
 
 /// One value of the branch, and how it goes into the settings and comes out
 /// of them.
@@ -59,11 +61,12 @@ struct Setting {
 
 /// Every setting. The log names the values that cannot be used in this
 /// order, and changes are written in it.
-const GROUPS: [&[Setting]; 7] = [
+const GROUPS: [&[Setting]; 8] = [
     display::SETTINGS,
     taskbar::SETTINGS,
     desktop::SETTINGS,
     keyboard::SETTINGS,
+    windows::SETTINGS,
     appearance::SETTINGS,
     language::SETTINGS,
     processors::SETTINGS,
@@ -294,6 +297,7 @@ mod tests {
             desktop_icons: false,
             backdrop: Backdrop::Lilac,
             shortcut_hints: false,
+            snap_windows: false,
             scale: Scale::from_percent(125),
             theme: Theme::Dark,
             accent: Accent::Graphite,

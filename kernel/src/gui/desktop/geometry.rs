@@ -50,6 +50,16 @@ impl Edges {
     fn any(self) -> bool {
         self.left || self.right || self.top || self.bottom
     }
+
+    /// Those of the edges that are among the `others` as well.
+    fn among(self, others: Edges) -> Self {
+        Self {
+            left: self.left && others.left,
+            right: self.right && others.right,
+            top: self.top && others.top,
+            bottom: self.bottom && others.bottom,
+        }
+    }
 }
 
 /// What a point of the screen belongs to.
@@ -191,29 +201,32 @@ impl Desktop {
                 }
                 continue;
             }
-            let reach = if managed.maximized { frame } else { frame.inset(-GRIP_OUTSIDE) };
-            if !reach.contains(x, y) {
+            if !frame.inset(-GRIP_OUTSIDE).contains(x, y) {
                 continue;
             }
-            if !managed.maximized {
-                let mut edges = Edges {
-                    left: x < frame.x + GRIP_INSIDE,
-                    right: x >= frame.right() - GRIP_INSIDE,
-                    top: y < frame.y + GRIP_INSIDE,
-                    bottom: y >= frame.bottom() - GRIP_INSIDE,
-                };
-                if edges.any() {
-                    // Near a corner the pointer takes both edges.
-                    if edges.top || edges.bottom {
-                        edges.left |= x < frame.x + GRIP_CORNER;
-                        edges.right |= x >= frame.right() - GRIP_CORNER;
-                    }
-                    if edges.left || edges.right {
-                        edges.top |= y < frame.y + GRIP_CORNER;
-                        edges.bottom |= y >= frame.bottom() - GRIP_CORNER;
-                    }
-                    return Hit::Edge(id, edges);
+            let handles = managed.handles(self.work());
+            let mut edges = Edges {
+                left: x < frame.x + GRIP_INSIDE,
+                right: x >= frame.right() - GRIP_INSIDE,
+                top: y < frame.y + GRIP_INSIDE,
+                bottom: y >= frame.bottom() - GRIP_INSIDE,
+            }
+            .among(handles);
+            if edges.any() {
+                // Near a corner the pointer takes both edges.
+                if edges.top || edges.bottom {
+                    edges.left |= x < frame.x + GRIP_CORNER;
+                    edges.right |= x >= frame.right() - GRIP_CORNER;
                 }
+                if edges.left || edges.right {
+                    edges.top |= y < frame.y + GRIP_CORNER;
+                    edges.bottom |= y >= frame.bottom() - GRIP_CORNER;
+                }
+                return Hit::Edge(id, edges.among(handles));
+            }
+            // Beside the window, at an edge that is no handle.
+            if !frame.contains(x, y) {
+                continue;
             }
             for button in FRAME_BUTTONS {
                 if managed.button(button).contains(x, y) {

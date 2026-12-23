@@ -63,8 +63,8 @@ pub mod window {
     /// upper half of the value, the height in the lower. The system gives
     /// what fits on the screen and is no smaller than the window may be,
     /// and tells the program with the event that says its window has
-    /// another size. A window that fills the screen keeps doing so, and
-    /// has the size when it stops.
+    /// another size. A window that fills the screen or a part of it keeps
+    /// doing so, and has the size when it stops.
     pub const SIZE: u64 = 4;
     /// What letting go would do with what is carried over the window, at
     /// the place the pointer was last reported at: one of

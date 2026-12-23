@@ -2,11 +2,33 @@
 //! go to: the open menu, the pictures of the windows, or the window that has
 //! the focus.
 
-use duffos_kcore::keyboard::{Key, KeyEvent};
+use duffos_kcore::keyboard::{Key, KeyEvent, Modifiers};
 
 use super::Desktop;
 use super::menus::DO_TASK_MANAGER;
 use crate::gui::window::WindowEvent;
+
+/// The system key: with another key it is a combination of the desktop, and
+/// pressed alone it opens the Menu. Which of the two it was is known when it
+/// is let go.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum SystemKey {
+    #[default]
+    Up,
+    /// It is held down, and nothing else was pressed meanwhile.
+    Alone,
+    /// Another key or a button of the mouse was pressed meanwhile.
+    Used,
+}
+
+impl SystemKey {
+    /// Something else was pressed.
+    pub(super) fn used(&mut self) {
+        if *self == SystemKey::Alone {
+            *self = SystemKey::Used;
+        }
+    }
+}
 
 impl Desktop {
     pub(super) fn on_key(&mut self, event: KeyEvent) {
@@ -21,13 +43,34 @@ impl Desktop {
             let steps = self.carry.keys();
             self.take_steps(steps);
         }
+        if event.key == Key::System {
+            match (event.pressed, self.system_key) {
+                // Held down, it repeats: that is not another press.
+                (true, SystemKey::Up) => self.system_key = SystemKey::Alone,
+                (true, _) => {}
+                (false, before) => {
+                    self.system_key = SystemKey::Up;
+                    if before == SystemKey::Alone {
+                        self.toggle_launcher();
+                    }
+                }
+            }
+            return;
+        }
         if !event.pressed {
             return;
         }
+        self.system_key.used();
         // Escape, with whatever else is held: what is carried is carried
         // no further, and nothing else comes of the key.
         if event.key == Key::Escape && self.carry.is_carrying() {
             self.call_off_carry("Escape");
+            return;
+        }
+        // With the system key held every key belongs to the desktop: what
+        // stands on it is not typed.
+        if self.system_key != SystemKey::Up {
+            self.system_combination(event);
             return;
         }
         let modifiers = event.modifiers;
@@ -58,10 +101,6 @@ impl Desktop {
                 self.show_desktop();
                 return;
             }
-            Key::System => {
-                self.toggle_launcher();
-                return;
-            }
             Key::Escape if modifiers.ctrl && modifiers.shift => {
                 self.close_menu(None);
                 self.close_preview();
@@ -84,6 +123,30 @@ impl Desktop {
         }
         if let Some(index) = self.focus.and_then(|id| self.index_of(id)) {
             self.windows[index].window.send(WindowEvent::Key(event));
+        }
+    }
+
+    /// A key while the system key is held: the arrows put the window that
+    /// has the keyboard into a place on the screen, D shows the desktop.
+    fn system_combination(&mut self, event: KeyEvent) {
+        // With Shift, Ctrl or Alt as well it is another combination.
+        if event.modifiers != Modifiers::default() {
+            return;
+        }
+        match event.key {
+            Key::Left | Key::Right | Key::Up | Key::Down => {
+                self.close_menu(None);
+                self.close_preview();
+                self.end_hold("the window was sent to another place");
+                self.place_by_key(event.key);
+            }
+            Key::Character('d') => {
+                self.close_menu(None);
+                self.close_preview();
+                self.end_hold("the desktop was asked for");
+                self.show_desktop();
+            }
+            _ => {}
         }
     }
 

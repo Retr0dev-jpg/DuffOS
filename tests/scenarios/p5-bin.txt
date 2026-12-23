@@ -180,7 +180,7 @@ wait-serial "dialog| Delete this file?: Do you want to delete mine.txt? It canno
 key ret
 wait-serial "dialog| answer: Delete" 10
 wait-serial "explorer| deleted /System/mine.txt" 10
-wait-serial "explorer| /System: 5 items" 10
+wait-serial "explorer| /System: 6 items" 10
 
 # The bin, which is this folder: its list says what each thing is called,
 # and where it was. Two letters lie side by side.

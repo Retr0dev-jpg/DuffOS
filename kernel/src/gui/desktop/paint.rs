@@ -4,6 +4,7 @@
 use alloc::format;
 use alloc::vec::Vec;
 
+use duffos_kcore::places::Place;
 use duffos_lang::tr;
 
 use super::geometry::{Edges, FRAME_BUTTONS, FrameButton, Hit, LAUNCHER_TEXT};
@@ -148,8 +149,11 @@ impl Pointer {
 impl Desktop {
     fn paint_window(&self, painter: &mut Painter<'_, '_>, managed: &Managed, focused: bool) {
         let frame = managed.frame;
-        let radius = if managed.maximized { 0 } else { theme::RADIUS_PANEL };
-        if !managed.maximized {
+        let full = managed.place == Some(Place::Full);
+        // A window in a place has the screen and its neighbours at its
+        // edges: round corners would leave gaps there.
+        let radius = if managed.place.is_some() { 0 } else { theme::RADIUS_PANEL };
+        if !full {
             painter.shadow(
                 frame,
                 radius,
@@ -195,7 +199,7 @@ impl Desktop {
             }
             let icon = match button {
                 FrameButton::Close => Icon::Close,
-                FrameButton::Maximize if managed.maximized => Icon::Restore,
+                FrameButton::Maximize if full => Icon::Restore,
                 FrameButton::Maximize => Icon::Maximize,
                 FrameButton::Minimize => Icon::Minimize,
             };
@@ -320,6 +324,7 @@ impl Desktop {
             let mut painter = Painter::with_origin(&mut canvas, rect.x, rect.y);
 
             for managed in self.windows.iter().filter(|managed| !managed.minimized) {
+                self.paint_outline(&mut painter, managed.id());
                 if managed.outer().intersect(&rect).is_empty() {
                     continue;
                 }

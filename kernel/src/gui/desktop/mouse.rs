@@ -30,6 +30,9 @@ const KEEP_VISIBLE: i32 = 80;
 /// and this many pixels apart.
 const DOUBLE_CLICK_TICKS: u64 = 50;
 const DOUBLE_CLICK_DISTANCE: i32 = 4;
+/// A title is dragged, and not only clicked on, once the pointer is more than
+/// this many pixels away from where it was pressed.
+const MOVE_DISTANCE: i32 = 4;
 
 /// Height of the panel that shows beside the pointer what is carried.
 const CARRIED_HEIGHT: i32 = 28;
@@ -42,8 +45,21 @@ const CARRIED_OFFSET: (i32, i32) = (14, 20);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Drag {
     None,
-    /// Moving a window: where in its frame the pointer holds it.
-    Move { id: u32, grab: (i32, i32) },
+    /// Moving a window by its title.
+    Move {
+        id: u32,
+        /// Where in its frame the pointer holds it.
+        grab: (i32, i32),
+        /// Where the pointer was when it began.
+        from: (i32, i32),
+        /// Where the corner of the window was then, or is to go back to if
+        /// the window had a place.
+        back: (i32, i32),
+        /// The pointer has gone far enough for this to be no click: a window
+        /// that has a place leaves it, and at the edges of the screen places
+        /// are given.
+        moved: bool,
+    },
     /// Changing the size of a window.
     Resize {
         id: u32,
@@ -206,8 +222,16 @@ impl Desktop {
         self.add_damage(self.pointer_rect());
 
         match self.drag {
-            Drag::Move { id, grab } => {
-                if let Some(index) = self.index_of(id) {
+            Drag::Move { id, grab, from, back, moved } => {
+                let moved = moved || (x - from.0).abs().max((y - from.1).abs()) > MOVE_DISTANCE;
+                if let Some(index) = self.index_of(id)
+                    && (moved || self.windows[index].place.is_none())
+                {
+                    let Some(grab) = self.come_loose(index, grab) else {
+                        self.drag = Drag::None;
+                        return;
+                    };
+                    self.drag = Drag::Move { id, grab, from, back, moved };
                     let frame = self.windows[index].frame;
                     let work = self.work();
                     // The title bar must stay where the pointer can reach it.
@@ -238,7 +262,11 @@ impl Desktop {
                     if edges.bottom {
                         bottom = (bottom + dy).max(top + min_h).min(work.bottom());
                     }
-                    self.set_frame(index, Rect::new(left, top, right - left, bottom - top));
+                    let frame = Rect::new(left, top, right - left, bottom - top);
+                    // With another size it is no longer what its place is.
+                    if frame != self.windows[index].frame {
+                        self.give_place(index, None, frame);
+                    }
                 }
             }
             Drag::Client(id) => {
@@ -299,6 +327,7 @@ impl Desktop {
     }
 
     fn on_press(&mut self, button: MouseButton) {
+        self.system_key.used();
         let (x, y) = self.pointer;
         let mut hit = self.hit(x, y);
         match hit {
@@ -480,13 +509,16 @@ impl Desktop {
                 if self.count_click(hit) == 2 {
                     self.last_click = None;
                     self.toggle_maximize(id);
-                } else if let Some(index) = self.index_of(id)
-                    && !self.windows[index].maximized
-                {
-                    let frame = self.windows[index].frame;
+                } else if let Some(index) = self.index_of(id) {
+                    let managed = &self.windows[index];
+                    let frame = managed.frame;
+                    let loose = if managed.place.is_some() { managed.restore } else { frame };
                     self.drag = Drag::Move {
                         id,
                         grab: (x - frame.x, y - frame.y),
+                        from: (x, y),
+                        back: (loose.x, loose.y),
+                        moved: false,
                     };
                 }
             }
@@ -543,11 +575,11 @@ impl Desktop {
                     }
                 }
             }
-            Drag::Move { id, .. } | Drag::Resize { id, .. } if button == MouseButton::Left => {
+            Drag::Move { id, back, .. } if button == MouseButton::Left => self.let_go_of_window(id, back),
+            Drag::Resize { id, .. } if button == MouseButton::Left => {
                 self.drag = Drag::None;
                 if let Some(index) = self.index_of(id) {
-                    let frame = self.windows[index].frame;
-                    mirror!("window {id} frame {} {} {} {}", frame.x, frame.y, frame.w, frame.h);
+                    self.tell_frame(index);
                 }
             }
             _ => {}

@@ -151,6 +151,8 @@ wait-serial "regedit| apps: 0 values; nothing chosen; said: Deleted apps/regedit
 key up
 wait-serial "regedit| types: 0 values; nothing chosen; keyboard on Folders" 10
 key up
+wait-serial "regedit| system/windows: 1 value; chosen system/windows/snap = yes (Yes or no, default); keyboard on Folders" 10
+key up
 wait-serial "regedit| system/taskbar: 2 values; chosen system/taskbar/date = yes (Yes or no, default); keyboard on Folders" 10
 key right
 key down

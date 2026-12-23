@@ -9,6 +9,11 @@
 //! which is the one that has the focus, except for the few that belong to
 //! the desktop itself (Alt+Tab, Alt+F4, the system key).
 //!
+//! A window can be put into a place: all of the screen, a half or a
+//! quarter. It is dragged there by its title, to the edge of the screen, or
+//! sent there with the system key and an arrow, and gets back the size it
+//! had when it is dragged away again.
+//!
 //! The taskbar has a button for each window, or, if the settings say so,
 //! one for all windows of a program; such a button brings up small pictures
 //! of its windows to choose from ([`super::preview`]).
@@ -42,6 +47,7 @@
 //!   and what has to be painted again,
 //! * `windows`: the windows, their order, their places, and their buttons on
 //!   the taskbar,
+//! * `snap`: the places a window can be put in,
 //! * `menus`, `notices` and `tray`: the menus, what the desktop tells the
 //!   user, and the right end of the taskbar,
 //! * `keys` and `mouse`: what the keyboard and the mouse do, carrying
@@ -73,6 +79,7 @@ mod menus;
 mod mouse;
 mod notices;
 mod paint;
+mod snap;
 mod tray;
 mod windows;
 
@@ -90,10 +97,12 @@ use duffos_kcore::keyboard::Modifiers;
 use duffos_kcore::mouse::Buttons;
 
 use self::geometry::Hit;
+use self::keys::SystemKey;
 use self::menus::MenuOwner;
 use self::mouse::{Click, Drag, Shown};
 use self::notices::Notice;
 use self::paint::Pointer;
+use self::snap::Snapping;
 use self::tray::{Hint, TraySign};
 use self::windows::{Managed, TaskEntry};
 use super::canvas::Rect;
@@ -322,7 +331,10 @@ pub struct Desktop {
     buttons: Buttons,
     /// The modifier keys as of the last key event.
     modifiers: Modifiers,
+    system_key: SystemKey,
     drag: Drag,
+    /// The outline of the place a window is dragged to.
+    snapping: Snapping,
     /// What the pointer is over.
     hover: Hit,
     /// The window whose client area the pointer was last reported to.
@@ -394,7 +406,9 @@ impl Desktop {
             pointer_shape: Pointer::Arrow,
             buttons: Buttons::default(),
             modifiers: Modifiers::default(),
+            system_key: SystemKey::default(),
             drag: Drag::None,
+            snapping: Snapping::default(),
             hover: Hit::Background,
             inside: None,
             last_click: None,
@@ -502,6 +516,8 @@ impl Desktop {
         if self.notice.as_ref().is_some_and(|notice| now >= notice.until) {
             self.drop_notice();
         }
+
+        self.follow_edge();
 
         // The pointer has rested on an item of a menu: the menu of that
         // item opens, or the one of another item goes away.
@@ -671,12 +687,14 @@ impl Desktop {
             // The pointer has come to rest on a button, or has left what
             // the button brought up: what follows from that is due soon.
             // So is what resting on the taskbar with something carried
-            // brings, and the menu of an item the pointer rests on.
+            // brings, the menu of an item the pointer rests on, and the
+            // outline at an edge of the screen.
             let soon = self.resting.is_some()
                 || self.left_preview.is_some()
                 || self.carry.is_carrying()
                 || self.menu_rest.is_some()
-                || self.sign_rest.is_some();
+                || self.sign_rest.is_some()
+                || self.snapping.is_waiting();
             task::wait_timeout(if soon { HOVER_WAKEUP_MS } else { IDLE_WAKEUP_MS });
         }
 

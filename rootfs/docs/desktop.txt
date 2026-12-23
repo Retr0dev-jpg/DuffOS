@@ -13,6 +13,17 @@ Windows
   double-click the title bar   fill the screen, or go back to the size before
   the three buttons            put away (minimize), fill the screen, close
   click anywhere on a window   bring it to the front
+  drag the title bar to an     give the window a place on the screen: at
+  edge of the screen           the left or the right edge that half of
+                               it, near a corner a quarter, at the top
+                               all of it
+
+  While the title bar is held at an edge, an outline shows where the
+  window will go; let go to have it there, or move away from the edge to
+  leave it as it is. A window that has a place gets back the size it had
+  before when its title bar is dragged away. The command
+  "reg set system/windows/snap = no" switches this off for the mouse. The
+  keys for it always work: see "Keyboard" below.
 
 A window that holds work you have not saved asks before it closes.
 
@@ -279,6 +290,16 @@ Keyboard
   Ctrl+Alt+D              the desktop: the windows are put away and the
                           keyboard goes to the icons; once more, and
                           the windows are back
+  the system key          it is between Ctrl and Alt; pressed alone, it
+                          opens the Menu
+  system key and Left     the window in front takes the left half of the
+  or Right                screen, or the right one; once more, and it
+                          takes the other
+  system key and Up       all of the screen; from a half, the upper
+                          quarter first
+  system key and Down     from a half the lower quarter; then the size
+                          from before, then the window is put away
+  system key and D        the desktop, like Ctrl+Alt+D
   Ctrl+Esc                open the Menu
   Ctrl+Shift+Esc          open the Task Manager
   Ctrl+C, Ctrl+X, Ctrl+V  copy, cut, paste; what is copied in one program

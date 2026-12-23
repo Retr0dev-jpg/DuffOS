@@ -7,6 +7,7 @@ use alloc::sync::Arc;
 use alloc::vec;
 use alloc::vec::Vec;
 
+use duffos_kcore::places::Place;
 use duffos_lang::{shown, tf, tr};
 use duffos_registry::programs;
 
@@ -247,16 +248,16 @@ impl Desktop {
             DO_RESTORE => {
                 if self.windows[index].minimized {
                     self.activate(id);
-                } else if self.windows[index].maximized {
-                    self.toggle_maximize(id);
+                } else if self.windows[index].place.is_some() {
+                    self.put(id, None);
                 }
             }
             DO_MINIMIZE => self.minimize(id),
             DO_MAXIMIZE => {
-                let maximized = self.windows[index].maximized;
+                let full = self.windows[index].place == Some(Place::Full);
                 self.activate(id);
-                if !maximized {
-                    self.toggle_maximize(id);
+                if !full {
+                    self.put(id, Some(Place::Full));
                 }
             }
             DO_CLOSE => self.close_window(id),
@@ -305,11 +306,11 @@ impl Desktop {
         let Some(index) = self.index_of(id) else {
             return;
         };
-        let (minimized, maximized) = (self.windows[index].minimized, self.windows[index].maximized);
+        let (minimized, place) = (self.windows[index].minimized, self.windows[index].place);
         let items = vec![
-            MenuItem::new(DO_RESTORE, tr("Restore")).enabled(minimized || maximized),
+            MenuItem::new(DO_RESTORE, tr("Restore")).enabled(minimized || place.is_some()),
             MenuItem::new(DO_MINIMIZE, tr("Minimize")).enabled(!minimized),
-            MenuItem::new(DO_MAXIMIZE, tr("Maximize")).enabled(minimized || !maximized),
+            MenuItem::new(DO_MAXIMIZE, tr("Maximize")).enabled(minimized || place != Some(Place::Full)),
             MenuItem::separator(),
             MenuItem::new(DO_CLOSE, tr("Close")).shortcut("Alt+F4").icon(Icon::Close),
         ];

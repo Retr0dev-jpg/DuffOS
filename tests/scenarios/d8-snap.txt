@@ -1,0 +1,176 @@
+# Windows are put into places: the whole screen, a half of it, a quarter.
+# With the mouse a window is dragged to an edge or a corner by its title; an
+# outline shows where it will go, and letting go puts it there. Dragged away
+# again it has the size it had before. The system key with the arrows does
+# the same without the mouse, and with D it shows the desktop. The Menu
+# opens when the system key is let go and nothing else was pressed.
+option features test-mirror,start-windows
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+wait-log "Started desktop (1280x800, 2 windows)" 20
+expect-serial "File Explorer at 24 24 722 504"
+expect-serial "desktop| window 2 opened: Command Prompt at 598 282 658 450"
+
+# To the left edge: the outline of the left half. Up along the edge it is
+# the quarter there, and away from the edge there is none.
+mouse-to 800 298
+mouse-down
+mouse-to 0 400
+wait-serial "desktop| outline at 0 0 640 756 left" 10
+sleep 300
+shot d8-snap-1-outline
+mouse-to 0 100
+wait-serial "desktop| outline at 0 0 640 378 top left" 10
+mouse-to 300 200
+wait-serial "desktop| outline closed" 10
+reject-serial "desktop| window 2 frame"
+mouse-to 0 400
+wait-serial "desktop| outline at 0 0 640 756 left" 10
+mouse-up
+wait-serial "desktop| window 2 frame 0 0 640 756 left\ndesktop| outline closed" 10
+line "ls /"
+wait-serial "shell? /> " 10
+
+# The other window into the lower corner on the right, over the taskbar.
+key alt-tab
+wait-serial "desktop| focus 1" 10
+mouse-to 250 40
+mouse-down
+mouse-to 1279 790
+wait-serial "desktop| outline at 640 378 640 378 bottom right" 10
+mouse-up
+wait-serial "desktop| window 1 frame 640 378 640 378 bottom right" 10
+sleep 500
+shot d8-snap-2-half-and-quarter
+
+# A click on the title changes nothing. Dragged by it the window has the size
+# from before again, and the pointer holds it at the same part of its title.
+mouse-to 200 16
+mouse-click
+wait-serial "desktop| focus 2" 10
+sleep 700
+mouse-drag-to 500 300
+wait-serial "desktop| window 2 frame 293 284 658 450" 10
+reject-serial "desktop| window 2 frame 598 282"
+
+# The top edge is the whole screen, from where it comes loose in the same way.
+mouse-drag-to 640 0
+wait-serial "desktop| outline at 0 0 1280 756 maximized" 10
+wait-serial "desktop| window 2 frame 0 0 1280 756 maximized" 10
+sleep 500
+shot d8-snap-3-maximized
+mouse-to 640 10
+mouse-drag-to 640 200
+wait-serial "desktop| window 2 frame 345 190 658 450" 10
+
+# The edge between two places can be pulled; the window keeps the size it is
+# given and has no place any more. The edges at the end of the screen cannot:
+# the title is there, up to the last pixel.
+key meta_l-left
+wait-serial "desktop| window 2 frame 0 0 640 756 left" 10
+mouse-to 639 300
+mouse-drag-to 739 300
+wait-serial "desktop| window 2 frame 0 0 740 756\n" 10
+key meta_l-left
+wait-serial "desktop| window 2 frame 0 0 640 756 left" 10
+mouse-to 300 0
+mouse-click
+wait-serial "desktop| press Left at 300 0: Title(2)" 10
+
+# The arrows: a half, the other half, the quarter above, the whole screen,
+# where it ends; and down again, until the window is off the screen.
+key meta_l-right
+wait-serial "desktop| window 2 frame 640 0 640 756 right" 10
+key meta_l-right
+wait-serial "desktop| window 2 frame 0 0 640 756 left" 10
+key meta_l-left
+wait-serial "desktop| window 2 frame 640 0 640 756 right" 10
+key meta_l-up
+wait-serial "desktop| window 2 frame 640 0 640 378 top right" 10
+key meta_l-left
+wait-serial "desktop| window 2 frame 0 0 640 378 top left" 10
+key meta_l-up
+wait-serial "desktop| window 2 frame 0 0 1280 756 maximized" 10
+key meta_l-up
+key meta_l-down
+wait-serial "desktop| window 2 frame 0 0 740 756\n" 10
+key meta_l-right
+wait-serial "desktop| window 2 frame 640 0 640 756 right" 10
+key meta_r-down
+wait-serial "desktop| window 2 frame 640 378 640 378 bottom right" 10
+key meta_r-down
+wait-serial "desktop| window 2 frame 0 0 740 756\n" 10
+key meta_r-down
+wait-serial "desktop| window 2 minimized\ndesktop| focus 1" 10
+# The next one is for the window that is in front now. It was put into its
+# corner with the mouse, and goes back to where it was before that.
+key meta_r-down
+wait-serial "desktop| window 1 frame 24 24 722 504" 10
+
+# System+D takes all windows off the screen and brings them back.
+key meta_l-d
+wait-serial "desktop| desktop: 1 window put away" 10
+key meta_l-d
+wait-serial "desktop| desktop: 1 window comes back" 10
+key alt-tab
+wait-serial "desktop| focus 2" 10
+key meta_l-up
+wait-serial "desktop| window 2 frame 0 0 1280 756 maximized" 10
+
+# What stands on a key is not typed while the system key is held, and a
+# click meanwhile is something else that was pressed as well. The Menu has
+# not opened once so far; the key alone opens it, and with the Menu open a
+# window can still be sent away. (The keys of a combination are let go a
+# moment after the runner goes on.)
+key meta_l-x
+sleep 200
+key-down meta_l
+mouse-click
+key-up meta_l
+line "echo no x"
+wait-serial "shell! echo no x\nshell| no x\nshell? /> " 20
+reject-serial "desktop| menu"
+key meta_l
+wait-serial "desktop| menu at" 10
+key meta_l-left
+wait-serial "desktop| menu closed\ndesktop| window 2 frame 0 0 640 756 left" 10
+sleep 200
+key meta_l
+wait-serial "desktop| menu at" 10
+key esc
+wait-serial "desktop| menu closed" 10
+
+# The menu of the title puts the window back as well.
+mouse-to 300 16
+mouse-right-click
+wait-serial "desktop| menu at" 10
+sleep 300
+shot d8-snap-4-title-menu
+key down
+key ret
+wait-serial "desktop| menu chose Restore" 10
+wait-serial "desktop| window 2 frame 0 0 740 756\n" 10
+
+# Switched off, an edge is an edge; the keys work as before.
+line "reg set system/windows/snap = no"
+wait-log "[  OK  ] Changed registry (system/windows/snap = no; saved to /System/Registry/system.txt)" 10
+wait-serial "shell? /> " 10
+mouse-to 300 16
+mouse-down
+mouse-to 0 300
+sleep 400
+mouse-up
+wait-serial "desktop| window 2 frame -300 284 740 756\n" 10
+key meta_l-right
+wait-serial "desktop| window 2 frame 640 0 640 756 right" 10
+mouse-to 800 16
+mouse-drag-to 640 0
+wait-serial "desktop| window 2 frame {n} 0 740 756\n" 10
+line "reg set system/windows/snap = left"
+wait-log "[ WARN ] Settings — system/windows/snap = left is not yes or no; what holds when nothing is set is in use instead" 10
+
+line "shutdown"
+wait-serial "[  OK  ] Stopped desktop" 60
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

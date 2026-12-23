@@ -243,6 +243,10 @@ pub struct Settings {
     /// program; a program that names such keys anywhere else follows it
     /// too.
     pub shortcut_hints: bool,
+    /// A window that is dragged to an edge of the screen takes that half of
+    /// it, a quarter or all of it. (The keys for these places do so in any
+    /// case: nobody presses them by mistake.)
+    pub snap_windows: bool,
     /// Light or dark.
     pub theme: Theme,
     /// The colour that stands out.
@@ -265,6 +269,7 @@ impl Settings {
         desktop_icons: true,
         backdrop: Backdrop::Mist,
         shortcut_hints: true,
+        snap_windows: true,
         theme: Theme::Light,
         accent: Accent::Blue,
         language: Language::ENGLISH,
@@ -291,7 +296,7 @@ mod tests {
         let defaults = Settings::default();
         assert_eq!(defaults, Settings::DEFAULT);
         assert!(defaults.screen.is_none() && defaults.group_windows && defaults.desktop_icons && defaults.show_date);
-        assert!(defaults.shortcut_hints);
+        assert!(defaults.shortcut_hints && defaults.snap_windows);
         assert_eq!(defaults.backdrop, Backdrop::Mist);
         assert_eq!(Backdrop::default(), Backdrop::Mist);
         assert_eq!((defaults.theme, defaults.accent), (Theme::default(), Accent::default()));
