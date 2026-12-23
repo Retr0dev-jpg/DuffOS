@@ -369,22 +369,32 @@ impl<const TASKS: usize, const CPUS: usize> Sched<TASKS, CPUS> {
     }
 
     /// The processor looks whether it has to go on with another task. The present one
-    /// makes room for a more urgent one at once, and for the others when its turn is over.
+    /// makes room for a more urgent one at once, and for the others when its turn is over;
+    /// but for nobody whom a processor takes that has nothing to do.
     pub fn look(&mut self, at: At) -> Option<Change> {
         self.has_looked(at.cpu);
         self.charge(at);
         let previous = self.cpus[at.cpu].current;
         if let Some(slot) = previous {
-            let over = core::mem::take(&mut self.cpus[at.cpu].over);
+            let is_over = core::mem::take(&mut self.cpus[at.cpu].over) || self.tasks[slot].left <= 0;
             let is_used = self.in_use & 1 << at.cpu != 0;
-            if is_used && over || self.tasks[slot].left <= 0 {
-                self.stand_in_line(at, slot, self.tasks[slot].runs_at());
-            } else if !is_used || self.first(at.cpu).is_some_and(|(rank, _)| rank > self.rank_on(at.cpu)) {
+            let first = self.first_that_is_left(at.cpu);
+            if !is_used && self.tasks[slot].left > 0
+                || !is_over && first.is_some_and(|rank| rank > self.rank_on(at.cpu))
+            {
                 let task = &mut self.tasks[slot];
                 let place = if task.woken { Place::Woken } else { Place::Begun };
                 task.state = State::Ready;
                 self.queues.push(slot, task.runs_at(), place, at.now);
+            } else if !is_used || is_over && first.is_some() {
+                self.stand_in_line(at, slot, self.tasks[slot].runs_at());
             } else {
+                if is_over {
+                    self.begin_turn(slot);
+                    let task = &mut self.tasks[slot];
+                    (task.woken, task.untouchable) = (false, false);
+                    self.settle(at);
+                }
                 return None;
             }
         }
@@ -746,6 +756,22 @@ impl<const TASKS: usize, const CPUS: usize> Sched<TASKS, CPUS> {
         Some((self.rank_in_line(slot), slot))
     }
 
+    /// The rank of the first in line for the processor `cpu`, without those whom other
+    /// processors take that have nothing to do and have been told so.
+    fn first_that_is_left(&self, cpu: usize) -> Option<Rank> {
+        let mut free = numbers(self.in_use & self.looks & !(1 << cpu))
+            .filter(|&other| self.cpus[other].current.is_none())
+            .fold(0u64, |set, other| set | 1 << other);
+        for slot in self.queues.all() {
+            if let Some(other) = numbers(free).find(|&other| self.fits(slot, other)) {
+                free &= !(1 << other);
+            } else if self.fits(slot, cpu) {
+                return Some(self.rank_in_line(slot));
+            }
+        }
+        None
+    }
+
     /// The rank of a task that stands in line.
     fn rank_in_line(&self, slot: usize) -> Rank {
         self.queues.line_of(slot).map_or(Rank::Idle, |(level, place)| Rank::Of(level, place == Place::Woken))
@@ -771,7 +797,7 @@ impl<const TASKS: usize, const CPUS: usize> Sched<TASKS, CPUS> {
         for slot in self.queues.all() {
             let task = &self.tasks[slot];
             let rank = self.rank_in_line(slot);
-            let mut found: Option<(bool, Rank, usize)> = None;
+            let mut found: Option<((bool, bool, Rank), usize)> = None;
             // First the one it ran on last, then this one, which needs no interrupt, and
             // then any.
             let set = self.in_use & !busy_with_one;
@@ -782,13 +808,16 @@ impl<const TASKS: usize, const CPUS: usize> Sched<TASKS, CPUS> {
                 if runs >= rank || task.soon && runs != Rank::Idle && !is_told {
                     continue;
                 }
-                // Best one that looks anyway, then the one with the least urgent task.
-                if found.is_none_or(|(told, least, _)| (!is_told, runs) < (!told, least)) {
-                    found = Some((is_told, runs, cpu));
+                // Best one that has nothing to do: nobody has to make room there, and to move
+                // the one that would have to costs more than to wake a processor. Then one that
+                // looks anyway, then the one with the least urgent task.
+                let cost = (runs != Rank::Idle, !is_told, runs);
+                if found.is_none_or(|(least, _)| cost < least) {
+                    found = Some((cost, cpu));
                 }
             }
             match found {
-                Some((_, _, cpu)) => {
+                Some((_, cpu)) => {
                     busy_with_one |= 1 << cpu;
                     looks |= 1 << cpu;
                 }

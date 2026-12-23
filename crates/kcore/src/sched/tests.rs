@@ -311,6 +311,24 @@ fn a_processor_with_nothing_to_do_takes_anybody_at_once() {
 }
 
 #[test]
+fn nobody_makes_room_while_a_processor_has_nothing_to_do() {
+    let mut machine = Machine::<4, 2>::new();
+    machine.add(0, Level::System);
+    let waits_on = machine.runs().iter().position(|task| *task == Some(0)).unwrap();
+    machine.wait(waits_on);
+    machine.add(1, Level::Normal);
+    let busy = machine.runs().iter().position(|task| *task == Some(1)).unwrap();
+    // The clock ticks for the processor that computes, which looks for another task after
+    // that anyway, and in the same interrupt somebody is woken.
+    machine.now += TURN / 4;
+    machine.sched.tick(machine.at(busy));
+    machine.sched.wake(machine.at(busy), 0, Need::Now);
+    machine.obey();
+    assert_eq!(machine.runs()[busy], Some(1));
+    assert_eq!(machine.runs()[1 - busy], Some(0));
+}
+
+#[test]
 fn whoever_lets_the_others_go_first_does_so_whatever_its_level() {
     let mut machine = Machine::<8, 1>::new();
     machine.add(0, Level::System);
