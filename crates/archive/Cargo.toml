@@ -1,0 +1,25 @@
+[package]
+name = "duffos-archive"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "Archives, read and written: ZIP, tar and gzip. Nothing an archive says about itself is trusted."
+
+[dependencies]
+# The checksum of ZIP and gzip, which is there already for what is on a disk,
+# and the time of a file.
+duffos-fs = { path = "../fs" }
+# What the name of a file may be, as the File Explorer and the other programs
+# have it.
+duffos-explorer = { path = "../explorer" }
+# Dates as seconds since 1970 and back: tar and gzip write them so.
+duffos-net = { path = "../net" }
+# Packing and unpacking what is called deflate, on which ZIP and gzip rest.
+# The library that comes with Rust uses the same crate. It is safe Rust, and
+# has been fed with damaged data for years. Pinned to one version. No default
+# features; `with-alloc` keeps its large tables on the heap.
+miniz_oxide = { version = "=0.8.9", default-features = false, features = ["with-alloc"] }
+
+[dev-dependencies]
+# Formats the volume the tests unpack onto.
+fatfs = "0.3"
