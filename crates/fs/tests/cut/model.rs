@@ -21,12 +21,14 @@ const TOO_MANY: usize = 5000;
 
 fn try_read_all(volume: &mut (impl FileSystem + ?Sized), path: &str) -> Result<Vec<u8>, FsError> {
     let size = volume.metadata(path)?.size as usize;
-    let mut data = vec![0u8; size];
+    // It grows with what is read: a damaged volume may give a file any size.
+    let mut data = Vec::new();
     let mut done = 0;
     while done < size {
         // An odd chunk size: reads must not depend on alignment.
         let chunk = (size - done).min(7001);
-        let read = volume.read_at(path, done as u64, &mut data[done..done + chunk])?;
+        data.resize(done + chunk, 0);
+        let read = volume.read_at(path, done as u64, &mut data[done..])?;
         assert_eq!(read, chunk, "short read of {path} at {done}");
         done += read;
     }
