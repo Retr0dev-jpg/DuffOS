@@ -31,6 +31,7 @@ pub mod network;
 pub mod nvme;
 pub mod pci;
 pub mod pieces;
+pub mod places;
 pub mod realtek;
 pub mod rect;
 pub mod scsi;
