@@ -1,0 +1,861 @@
+//! DuffFS, the file system of DuffOS: with a journal, with checksums over
+//! everything that says where something is, and with owners and rights.
+//!
+//! The format is in `docs/DUFFFS.md`, which is meant to be enough for writing
+//! another driver. What matters for using this one:
+//!
+//! * **Every operation is one change.** It happens or it does not: when it
+//!   returns with an error the volume is as it was, and after a power cut the
+//!   volume is as it was after one of the operations. All of them up to the
+//!   last [`FileSystem::sync`] are there. One exception is
+//!   [`FileSystem::overwrite`], which changes sectors where they are.
+//! * **No operation waits for the disk.** The disk may carry out what it is
+//!   told in any order; [`FileSystem::sync`] is one flush.
+//! * **What is changed goes into the log first** ([`journal`]) and to its place
+//!   when the log is emptied: when it is three quarters full, after 16 MiB of
+//!   contents, and by [`FileSystem::settle`].
+//! * **Damage is noticed, not repaired.** A block whose sum is wrong ends the
+//!   operation with [`FsError::Corrupt`]. The volume notes on the disk that it
+//!   needs a check, and nothing can be changed on it until it had one: on a
+//!   volume whose maps cannot be trusted a change can destroy a file that has
+//!   nothing to do with it.
+//!
+//! The parts: [`layout`] where everything is, [`store`] the blocks in memory
+//! and those of a change, [`journal`], [`maps`] what is free, [`node`] files
+//! and their extents, [`folder`], and [`format`](mod@format) for a new volume.
+
+mod folder;
+mod format;
+mod journal;
+mod layout;
+mod maps;
+mod node;
+mod store;
+#[cfg(test)]
+mod tests;
+
+pub use format::{Format, FormatError, format};
+
+use alloc::string::String;
+use alloc::vec;
+use alloc::vec::Vec;
+
+use folder::{Child, Place};
+use journal::Journal;
+use layout::{
+    ATTIC, BLOCK_BYTES, BLOCK_SECTORS, IN_REPAIR, LOG_BLOCKS, NEEDS_CHECK, ROOT, SUPERBLOCK, Superblock, VolumeId, empty_block,
+};
+use maps::Space;
+use node::{Contents, Kind, MAX_NAME_BYTES, Node};
+use store::{Change, Piece, REQUEST_BYTES, Store};
+
+use crate::block::{BlockDevice, SECTOR_SIZE};
+use crate::crc::{Crc32, crc32};
+use crate::fat32::Clock;
+use crate::name::validate;
+use crate::path;
+use crate::probe::{self, Content};
+use crate::{Access, FileSystem, FsError, Health, Metadata, Rights, VolumeInfo, VolumeKind, WriteMode};
+
+/// The most bytes one piece of a record is about.
+const PIECE_BYTES: u64 = 1 << 30;
+
+/// The rules of the journal that a test can switch off, to show that the
+/// tests notice.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Rule {
+    /// A record has the sums of the contents that were written for it.
+    SumsOfContents,
+    /// A record only counts if the sums of its blocks are right.
+    SumsOfImages,
+    /// Blocks that were set free wait until the log was emptied.
+    Waiting,
+    /// A session begins with a new epoch.
+    NewEpoch,
+    /// Contents that the log has sums of are not changed in place.
+    InPlace,
+}
+
+/// Whether a test has switched this rule off.
+#[cfg(not(test))]
+const fn broken(_: Rule) -> bool {
+    false
+}
+
+#[cfg(test)]
+fn broken(rule: Rule) -> bool {
+    tests::BROKEN.get() == Some(rule)
+}
+
+/// A mounted DuffFS volume.
+pub struct Duff<D: BlockDevice> {
+    store: Store<D>,
+    journal: Journal,
+    space: Space,
+    clock: Clock,
+    label: String,
+    /// What every change is refused with, if the volume can only be read.
+    read_only: Option<FsError>,
+    /// Whether nothing at all may be written, not even what the journal has.
+    frozen: bool,
+    replayed: u32,
+    superblock_restored: bool,
+    /// Whether there may be something in the attic.
+    attic_waits: bool,
+    /// Where the contents of the file are that was used last.
+    last_file: Option<(u32, Contents)>,
+}
+
+impl<D: BlockDevice> Duff<D> {
+    /// Mounts the DuffFS volume on `device`.
+    ///
+    /// The changes that a power cut has left in the journal are completed, and
+    /// a damaged superblock is put in order from its copy. If the disk cannot
+    /// be written to, the volume can be read all the same.
+    pub fn mount(mut device: D, clock: Clock) -> Result<Self, FsError> {
+        let (superblock, from_copy) = read_superblock(&mut device)?;
+        let mut store = Store::new(device, VolumeId(superblock.id), superblock.layout);
+        let opened = journal::open(&mut store)?;
+        let mut volume = Self {
+            store,
+            journal: opened.journal,
+            space: Space::default(),
+            clock,
+            label: superblock.label.clone(),
+            read_only: None,
+            frozen: false,
+            replayed: opened.replayed,
+            superblock_restored: false,
+            attic_waits: true,
+            last_file: None,
+        };
+        if superblock.only_to_read {
+            volume.freeze(FsError::Unsupported("made by a newer version of DuffOS, it can only be read"));
+        } else if opened.unreadable {
+            volume.freeze(FsError::Corrupt("a part of the journal cannot be read"));
+        }
+        if volume.needs_check() {
+            volume.read_only.get_or_insert(FsError::Corrupt("the volume needs a check"));
+        }
+
+        let sound = volume.look_around();
+        match sound {
+            // A disk that cannot read what is there needs a copy and no writes.
+            Err(FsError::Disk(_)) => volume.freeze(FsError::Corrupt("a part of the volume cannot be read")),
+            _ => drop(volume.noted(sound)),
+        }
+        if !volume.frozen {
+            if from_copy {
+                let block = superblock.encode(SUPERBLOCK);
+                volume.superblock_restored = volume.store.write_blocks(SUPERBLOCK, &block[..]).is_ok();
+            }
+            // Where this fails the blocks stay in memory, and every change
+            // begins with another attempt.
+            if volume.journal.has_work() {
+                let _ = volume.empty_log();
+            }
+            if volume.read_only.is_none() {
+                let emptied = volume.empty_attic();
+                let _ = volume.noted(emptied);
+            }
+        }
+        Ok(volume)
+    }
+
+    /// Reads what has to be right for anything to work.
+    fn look_around(&mut self) -> Result<(), FsError> {
+        let none = Change::default();
+        let maps = self.count_free();
+        self.node(&none, ROOT)?;
+        self.node(&none, ATTIC)?;
+        maps
+    }
+
+    /// How many changes were completed from the journal when the volume was
+    /// mounted: more than none if it was not unmounted before.
+    pub fn replayed(&self) -> u32 {
+        self.replayed
+    }
+
+    /// Whether damage was found, now or at an earlier time, and not repaired.
+    pub fn needs_check(&self) -> bool {
+        self.journal.flags & (NEEDS_CHECK | IN_REPAIR) != 0
+    }
+
+    /// Whether the superblock was damaged and was put in order from its copy.
+    pub fn superblock_restored(&self) -> bool {
+        self.superblock_restored
+    }
+
+    /// Gives the device back without unmounting.
+    pub fn into_device(self) -> D {
+        self.store.into_device()
+    }
+
+    /// Nothing is written to the volume any more.
+    fn freeze(&mut self, why: FsError) {
+        self.read_only.get_or_insert(why);
+        self.frozen = true;
+    }
+
+    /// Passes a result on. If it says that something is damaged, the volume can
+    /// only be read from now on, and says on the disk that it needs a check.
+    fn noted<T>(&mut self, result: Result<T, FsError>) -> Result<T, FsError> {
+        if let Err(damage @ FsError::Corrupt(_)) = result {
+            self.read_only.get_or_insert(damage);
+            if !self.needs_check() && !self.frozen {
+                self.journal.mark_damaged();
+                // If the disk refuses, `settle` tries again.
+                let _ = self.empty_log();
+            }
+        }
+        result
+    }
+
+    // --- Paths --------------------------------------------------------------
+
+    /// Follows a normalized absolute path. Also says where the last component
+    /// is entered, for all but the root.
+    fn resolve(&mut self, normalized: &str) -> Result<(Node, Option<Place>), FsError> {
+        let none = Change::default();
+        let mut node = self.node(&none, ROOT)?;
+        let mut place = None;
+        for component in path::components(normalized) {
+            if !node.is_folder() {
+                return Err(FsError::NotAFolder);
+            }
+            let (found, next) = self.find(&none, &node, component)?.ok_or(FsError::NotFound)?;
+            (node, place) = (next, Some(found));
+        }
+        Ok((node, place))
+    }
+
+    fn resolve_file(&mut self, path: &str) -> Result<Node, FsError> {
+        let (node, _) = self.resolve(&path::normalize(path::ROOT, path))?;
+        if node.is_folder() { Err(FsError::IsAFolder) } else { Ok(node) }
+    }
+
+    fn resolve_folder(&mut self, normalized: &str) -> Result<Node, FsError> {
+        let (node, _) = self.resolve(normalized)?;
+        if node.is_folder() { Ok(node) } else { Err(FsError::NotAFolder) }
+    }
+
+    /// The folder that the last component of a path is in, and what that
+    /// component leads to.
+    fn locate<'p>(&mut self, normalized: &'p str) -> Result<(Node, &'p str, Option<Child>), FsError> {
+        let name = path::file_name(normalized).ok_or(FsError::RootFolder)?;
+        let folder = self.resolve_folder(path::parent(normalized))?;
+        let found = self.find(&Change::default(), &folder, name)?;
+        Ok((folder, name, found))
+    }
+
+    // --- Contents -----------------------------------------------------------
+
+    /// Where the contents of a file are. They are remembered, for a file is
+    /// read and written in many pieces.
+    fn take_contents(&mut self, node: &Node) -> Result<Contents, FsError> {
+        match self.last_file.take() {
+            Some((number, contents)) if number == node.number => Ok(contents),
+            _ => self.contents(&Change::default(), node),
+        }
+    }
+
+    /// Adds `data` at the end of the contents of a file that is being changed.
+    fn add_data(
+        &mut self,
+        change: &mut Change,
+        node: &mut Node,
+        contents: &mut Contents,
+        data: &[u8],
+    ) -> Result<(), FsError> {
+        let old = node.size;
+        node.size += data.len() as u64;
+        let needed = node.size.div_ceil(BLOCK_BYTES as u64) - contents.blocks() as u64;
+        // There is no volume with as many blocks.
+        let needed = u32::try_from(needed).map_err(|_| FsError::NoSpace)?;
+        let mut from = contents.runs.len();
+        for (start, blocks) in self.allocate(change, contents.goal(), needed)? {
+            from = from.min(contents.push(start, blocks));
+        }
+        let mut left = data;
+        for (place, bytes) in contents.places(old, data.len() as u64) {
+            let (part, rest) = left.split_at(bytes as usize);
+            for (index, part) in part.chunks(PIECE_BYTES as usize).enumerate() {
+                let place = place + index as u64 * PIECE_BYTES;
+                self.write_new(place, part)?;
+                change.pieces.push(Piece { place, bytes: part.len() as u32, sum: crc32(part) });
+            }
+            left = rest;
+        }
+        change.contents += data.len() as u64;
+        self.store_contents(change, node, contents, from)
+    }
+
+    /// Writes contents to where nothing counts yet: to free blocks, or behind
+    /// the end of a file. Whole blocks are written, with zeros at the end; what
+    /// counts already in front of `data`, in the same sector of the disk, is
+    /// written again as it is.
+    fn write_new(&mut self, mut place: u64, mut data: &[u8]) -> Result<(), FsError> {
+        while !data.is_empty() {
+            let in_front = (place % self.store.unit() as u64) as usize;
+            let in_block = (place % BLOCK_BYTES as u64) as usize;
+            let whole = data.len() / BLOCK_BYTES * BLOCK_BYTES;
+            let written = if in_block == 0 && whole > 0 && (whole == data.len() || data.len() > REQUEST_BYTES) {
+                self.store.write_sectors(place / SECTOR_SIZE as u64, &data[..whole])?;
+                whole
+            } else {
+                let written = data.len().min(REQUEST_BYTES - in_block);
+                // From the beginning of the sector to the end of the block.
+                let length = (in_block + written).next_multiple_of(BLOCK_BYTES) - in_block + in_front;
+                let mut around = vec![0u8; length];
+                if in_front > 0 {
+                    self.store.read_bytes(place - in_front as u64, &mut around[..in_front])?;
+                }
+                around[in_front..in_front + written].copy_from_slice(&data[..written]);
+                self.store.write_sectors((place - in_front as u64) / SECTOR_SIZE as u64, &around)?;
+                written
+            };
+            place += written as u64;
+            data = &data[written..];
+        }
+        Ok(())
+    }
+
+    // --- Changes ------------------------------------------------------------
+
+    fn now(&self) -> i64 {
+        layout::seconds((self.clock)())
+    }
+
+    /// A node that was not in use, for something new in `folder`. It gets the
+    /// rights of the folder.
+    fn new_node(&mut self, change: &mut Change, kind: Kind, folder: &Node, name: &str) -> Result<Node, FsError> {
+        let number = self.take_node(change)?;
+        let mut node = Node::new(number, kind, folder.number, name, folder.access, self.now());
+        node.generation = self.journal.moment();
+        Ok(node)
+    }
+
+    /// Whatever is left in the attic is not worth an error of the operation
+    /// that put it there: the file is gone, and its blocks follow later.
+    fn finish_removal(&mut self) {
+        if self.attic_waits {
+            let emptied = self.empty_attic();
+            let _ = self.noted(emptied);
+        }
+    }
+
+    fn do_write(&mut self, path: &str, data: &[u8], mode: WriteMode) -> Result<(), FsError> {
+        let normalized = path::normalize(path::ROOT, path);
+        if normalized == path::ROOT {
+            return Err(FsError::IsAFolder);
+        }
+        let (folder, name, found) = self.locate(&normalized)?;
+        match &found {
+            Some((_, node)) if node.is_folder() => return Err(FsError::IsAFolder),
+            Some(_) => {}
+            None => check_name(name)?,
+        }
+        self.begin()?;
+
+        let mut change = Change::default();
+        let (mut node, mut contents) = match found {
+            None => {
+                let node = self.new_node(&mut change, Kind::File, &folder, name)?;
+                self.enter(&mut change, folder.number, &node)?;
+                (node, Contents::default())
+            }
+            Some((_, node)) if mode == WriteMode::Append => {
+                let contents = self.take_contents(&node)?;
+                (node, contents)
+            }
+            Some((place, mut old)) => {
+                if self.clear(&mut change, &mut old)? {
+                    (old, Contents::default())
+                } else {
+                    // The old contents go by way of the attic, and take their
+                    // node along. Another one gets the name.
+                    let mut node = self.new_node(&mut change, Kind::File, &folder, &old.name)?;
+                    (node.access, node.made) = (old.access, old.made);
+                    self.change_entry(&mut change, place, &node)?;
+                    self.release(&mut change, &old)?;
+                    (node, Contents::default())
+                }
+            }
+        };
+        node.changed = self.now();
+        self.add_data(&mut change, &mut node, &mut contents, data)?;
+        self.commit(change, Some(node.number))?;
+        self.last_file = Some((node.number, contents));
+        self.finish_removal();
+        Ok(())
+    }
+
+    fn do_create_dir(&mut self, path: &str) -> Result<(), FsError> {
+        let normalized = path::normalize(path::ROOT, path);
+        if normalized == path::ROOT {
+            return Err(FsError::AlreadyExists);
+        }
+        let (folder, name, found) = self.locate(&normalized)?;
+        if found.is_some() {
+            return Err(FsError::AlreadyExists);
+        }
+        check_name(name)?;
+        self.begin()?;
+
+        let mut change = Change::default();
+        let node = self.new_node(&mut change, Kind::Folder, &folder, name)?;
+        self.store_node(&mut change, &node)?;
+        self.enter(&mut change, folder.number, &node)?;
+        self.commit(change, None)
+    }
+
+    fn do_remove(&mut self, path: &str) -> Result<(), FsError> {
+        let normalized = path::normalize(path::ROOT, path);
+        let (_, _, found) = self.locate(&normalized)?;
+        let (place, node) = found.ok_or(FsError::NotFound)?;
+        if node.is_folder() && self.first_in(node.number)?.is_some() {
+            return Err(FsError::FolderNotEmpty);
+        }
+        self.begin()?;
+
+        let mut change = Change::default();
+        self.leave(&mut change, place)?;
+        self.release(&mut change, &node)?;
+        self.commit(change, None)?;
+        self.finish_removal();
+        Ok(())
+    }
+
+    /// `replacing` says whether a file that is at `to` may go for it.
+    fn do_rename(&mut self, from: &str, to: &str, replacing: bool) -> Result<(), FsError> {
+        let from = path::normalize(path::ROOT, from);
+        let to = path::normalize(path::ROOT, to);
+        if from == path::ROOT || to == path::ROOT {
+            return Err(FsError::RootFolder);
+        }
+        let (source, _, found) = self.locate(&from)?;
+        let (place, mut node) = found.ok_or(FsError::NotFound)?;
+        let (target, name, taken) = self.locate(&to)?;
+        check_name(name)?;
+        let old = match taken {
+            // Its own name in another spelling is not taken.
+            Some((_, found)) if found.number == node.number => {
+                if found.name == name {
+                    return Ok(());
+                }
+                None
+            }
+            Some((_, found)) if !replacing || found.is_folder() || node.is_folder() => {
+                return Err(FsError::AlreadyExists);
+            }
+            taken => taken,
+        };
+        if node.is_folder() && self.is_inside(&target, node.number, &to)? {
+            return Err(FsError::IntoItself);
+        }
+        self.begin()?;
+
+        let mut change = Change::default();
+        node.parent = target.number;
+        match old {
+            Some((old_place, old)) => {
+                // The name stays as it is, and so does all that belongs to it
+                // rather than to the contents.
+                node.name.clone_from(&old.name);
+                (node.access, node.made) = (old.access, old.made);
+                self.leave(&mut change, place)?;
+                self.change_entry(&mut change, old_place, &node)?;
+                self.store_node(&mut change, &node)?;
+                self.release(&mut change, &old)?;
+            }
+            None => {
+                node.name = name.into();
+                self.store_node(&mut change, &node)?;
+                if source.number == target.number {
+                    self.change_entry(&mut change, place, &node)?;
+                } else {
+                    self.leave(&mut change, place)?;
+                    self.enter(&mut change, target.number, &node)?;
+                }
+            }
+        }
+        self.commit(change, None)?;
+        self.finish_removal();
+        Ok(())
+    }
+
+    /// Whether the folder that `path` is in is the one with the number `outer`
+    /// or somewhere in it.
+    fn is_inside(&mut self, folder: &Node, outer: u32, path: &str) -> Result<bool, FsError> {
+        let none = Change::default();
+        let mut node = folder.clone();
+        // One step up for each component leads to the root.
+        for _ in path::components(path) {
+            if node.number == outer {
+                return Ok(true);
+            }
+            node = self.node(&none, node.parent)?;
+        }
+        Ok(false)
+    }
+
+    fn do_create_contiguous(&mut self, path: &str, bytes: u32) -> Result<(), FsError> {
+        let normalized = path::normalize(path::ROOT, path);
+        if normalized == path::ROOT {
+            return Err(FsError::AlreadyExists);
+        }
+        let (folder, name, found) = self.locate(&normalized)?;
+        if found.is_some() {
+            return Err(FsError::AlreadyExists);
+        }
+        check_name(name)?;
+        self.begin()?;
+
+        let mut change = Change::default();
+        let mut node = self.new_node(&mut change, Kind::File, &folder, name)?;
+        self.enter(&mut change, folder.number, &node)?;
+        let mut contents = Contents::default();
+        node.size = bytes as u64;
+        if bytes > 0 {
+            let blocks = bytes.div_ceil(BLOCK_BYTES as u32);
+            let (start, _) = self.allocate_in_one_piece(&mut change, blocks)?;
+            contents.push(start, blocks);
+            let zeros = vec![0u8; REQUEST_BYTES];
+            let mut sum = Crc32::new();
+            for first in (0..blocks).step_by(REQUEST_BYTES / BLOCK_BYTES) {
+                let length = (bytes - first * BLOCK_BYTES as u32).min(REQUEST_BYTES as u32) as usize;
+                self.store.write_blocks(start + first, &zeros[..length.next_multiple_of(BLOCK_BYTES)])?;
+                sum.add(&zeros[..length]);
+            }
+            change.pieces.push(Piece { place: start as u64 * BLOCK_BYTES as u64, bytes, sum: sum.value() });
+            change.contents = bytes as u64;
+        }
+        self.store_contents(&mut change, &mut node, &mut contents, 0)?;
+        self.commit(change, Some(node.number))
+    }
+
+    fn do_overwrite(&mut self, path: &str, offset: u64, data: &[u8]) -> Result<(), FsError> {
+        let node = self.resolve_file(path)?;
+        if offset.checked_add(data.len() as u64).is_none_or(|end| end > node.size) {
+            return Err(FsError::BeyondEnd);
+        }
+        if data.is_empty() {
+            return Ok(());
+        }
+        if let Some(refusal) = self.read_only {
+            return Err(refusal);
+        }
+        self.forget_sums(node.number)?;
+        let contents = self.take_contents(&node)?;
+        let sector = SECTOR_SIZE as u64;
+        let mut left = data;
+        for (place, bytes) in contents.places(offset, data.len() as u64) {
+            let (part, rest) = left.split_at(bytes as usize);
+            let (start, end) = (place / sector * sector, (place + bytes).next_multiple_of(sector));
+            let mut around = vec![0u8; (end - start) as usize];
+            // The first and the last sector may have bytes that stay.
+            if start != place {
+                self.store.read_bytes(start, &mut around[..SECTOR_SIZE])?;
+            }
+            if end != place + bytes {
+                let last = around.len() - SECTOR_SIZE;
+                self.store.read_bytes(end - sector, &mut around[last..])?;
+            }
+            around[(place - start) as usize..][..part.len()].copy_from_slice(part);
+            self.store.write_sectors(start / sector, &around)?;
+            left = rest;
+        }
+        self.last_file = Some((node.number, contents));
+        Ok(())
+    }
+
+    /// Makes sure that the log has no sum of the contents of a file, which are
+    /// about to be changed where they are.
+    fn forget_sums(&mut self, node: u32) -> Result<(), FsError> {
+        if self.journal.may_know(node) && !broken(Rule::InPlace) { self.empty_log() } else { Ok(()) }
+    }
+
+    fn do_runs(&mut self, path: &str) -> Result<Vec<(u64, u32)>, FsError> {
+        /// Blocks of one run, so that the number of sectors has 32 bits.
+        const MOST: u64 = 1 << 28;
+        let node = self.resolve_file(path)?;
+        // Whoever asks where a file is may write there, past this driver.
+        self.forget_sums(node.number)?;
+        let contents = self.take_contents(&node)?;
+        let mut runs = Vec::new();
+        for (place, bytes) in contents.places(0, node.size) {
+            let mut lba = place / SECTOR_SIZE as u64;
+            let mut left = bytes.div_ceil(SECTOR_SIZE as u64);
+            while left > 0 {
+                let sectors = left.min(MOST * BLOCK_SECTORS);
+                runs.push((lba, sectors as u32));
+                lba += sectors;
+                left -= sectors;
+            }
+        }
+        self.last_file = Some((node.number, contents));
+        Ok(runs)
+    }
+
+    fn do_read_at(&mut self, path: &str, offset: u64, buffer: &mut [u8]) -> Result<usize, FsError> {
+        let node = self.resolve_file(path)?;
+        if offset >= node.size || buffer.is_empty() {
+            return Ok(0);
+        }
+        let length = (buffer.len() as u64).min(node.size - offset);
+        let contents = self.take_contents(&node)?;
+        let mut left = &mut buffer[..length as usize];
+        for (place, bytes) in contents.places(offset, length) {
+            let (part, rest) = left.split_at_mut(bytes as usize);
+            self.store.read_bytes(place, part)?;
+            left = rest;
+        }
+        self.last_file = Some((node.number, contents));
+        Ok(length as usize)
+    }
+
+    fn do_real_name(&mut self, path: &str) -> Result<String, FsError> {
+        let none = Change::default();
+        let mut real = String::new();
+        let mut node = self.node(&none, ROOT)?;
+        for component in path::components(&path::normalize(path::ROOT, path)) {
+            if !node.is_folder() {
+                return Err(FsError::NotAFolder);
+            }
+            (_, node) = self.find(&none, &node, component)?.ok_or(FsError::NotFound)?;
+            real.push(path::SEPARATOR);
+            real.push_str(&node.name);
+        }
+        Ok(if real.is_empty() { path::ROOT.into() } else { real })
+    }
+
+    fn do_set_access(&mut self, path: &str, access: Access) -> Result<(), FsError> {
+        let (mut node, _) = self.resolve(&path::normalize(path::ROOT, path))?;
+        self.begin()?;
+        let mut change = Change::default();
+        let all = Access::OWNER_READS | Access::OWNER_WRITES | Access::OTHERS_READ | Access::OTHERS_WRITE;
+        node.access = Access { mode: access.mode & all, ..access };
+        self.store_node(&mut change, &node)?;
+        self.commit(change, None)
+    }
+
+    fn do_rights(&mut self, path: &str, user: u32) -> Result<Rights, FsError> {
+        let of = |access: Access| match user {
+            0 => Rights { read: true, write: true },
+            user if user == access.owner => Rights {
+                read: access.mode & Access::OWNER_READS != 0,
+                write: access.mode & Access::OWNER_WRITES != 0,
+            },
+            _ => Rights {
+                read: access.mode & Access::OTHERS_READ != 0,
+                write: access.mode & Access::OTHERS_WRITE != 0,
+            },
+        };
+        let none = Change::default();
+        let mut node = self.node(&none, ROOT)?;
+        let mut on_the_way = true;
+        for component in path::components(&path::normalize(path::ROOT, path)) {
+            if !node.is_folder() {
+                return Err(FsError::NotAFolder);
+            }
+            on_the_way &= of(node.access).read;
+            (_, node) = self.find(&none, &node, component)?.ok_or(FsError::NotFound)?;
+        }
+        let rights = of(node.access);
+        Ok(Rights { read: on_the_way && rights.read, write: on_the_way && rights.write })
+    }
+
+    fn do_settle(&mut self) -> Result<(), FsError> {
+        if self.frozen {
+            return Ok(());
+        }
+        self.finish_removal();
+        if self.journal.has_work() {
+            return self.empty_log();
+        }
+        if self.store.is_unsynced() {
+            self.flush()?;
+        }
+        Ok(())
+    }
+}
+
+/// Reads the superblock, or its copy where the first one is damaged; says
+/// whether it is the copy.
+fn read_superblock<D: BlockDevice>(device: &mut D) -> Result<(Superblock, bool), FsError> {
+    let room = device.sector_count() / BLOCK_SECTORS;
+    // The least a volume has: its fixed blocks, the log, one block of each map
+    // and of nodes, and the block of the attic.
+    if room < LOG_BLOCKS.start as u64 {
+        return Err(FsError::Unsupported("too small for a DuffFS volume"));
+    }
+    let mut block = empty_block();
+    device.read(0, &mut block[..])?;
+    match Superblock::parse(&block, SUPERBLOCK, room) {
+        Err(FsError::Corrupt(_)) => {}
+        result => return result.map(|superblock| (superblock, false)),
+    }
+    // Something else may have been put here since.
+    let last = u32::try_from(room - 1).map_err(|_| FsError::Unsupported("no DuffFS volume"))?;
+    if probe::look(device)? != Content::Duff {
+        return Err(FsError::Unsupported("no DuffFS volume"));
+    }
+    device.read(last as u64 * BLOCK_SECTORS, &mut block[..])?;
+    let copy = Superblock::parse(&block, last, room)?;
+    if copy.layout.blocks - 1 != last {
+        return Err(FsError::Corrupt("superblock"));
+    }
+    Ok((copy, true))
+}
+
+/// Checks a name for something new.
+fn check_name(name: &str) -> Result<(), FsError> {
+    validate(name)?;
+    if name.len() > MAX_NAME_BYTES { Err(FsError::NameTooLong) } else { Ok(()) }
+}
+
+fn describe(node: &Node) -> Metadata {
+    Metadata {
+        name: node.name.clone(),
+        is_dir: node.is_folder(),
+        size: if node.is_folder() { 0 } else { node.size },
+        modified: layout::timestamp(node.changed),
+    }
+}
+
+impl<D: BlockDevice> FileSystem for Duff<D> {
+    fn list(&mut self, path: &str) -> Result<Vec<Metadata>, FsError> {
+        let folder = self.resolve_folder(&path::normalize(path::ROOT, path));
+        let children = folder.and_then(|folder| self.children(&folder));
+        Ok(self.noted(children)?.iter().map(describe).collect())
+    }
+
+    fn metadata(&mut self, path: &str) -> Result<Metadata, FsError> {
+        let found = self.resolve(&path::normalize(path::ROOT, path));
+        let (node, place) = self.noted(found)?;
+        Ok(match place {
+            Some(_) => describe(&node),
+            None => Metadata { name: path::ROOT.into(), modified: None, ..describe(&node) },
+        })
+    }
+
+    fn read_at(&mut self, path: &str, offset: u64, buffer: &mut [u8]) -> Result<usize, FsError> {
+        let result = self.do_read_at(path, offset, buffer);
+        self.noted(result)
+    }
+
+    /// Either all of `data` is written or nothing is, also when the volume is
+    /// full. To replace a file takes room for the old and the new contents at
+    /// the same time.
+    fn write(&mut self, path: &str, data: &[u8], mode: WriteMode) -> Result<(), FsError> {
+        let result = self.do_write(path, data, mode);
+        self.noted(result)
+    }
+
+    fn create_dir(&mut self, path: &str) -> Result<(), FsError> {
+        let result = self.do_create_dir(path);
+        self.noted(result)
+    }
+
+    fn remove(&mut self, path: &str) -> Result<(), FsError> {
+        let result = self.do_remove(path);
+        self.noted(result)
+    }
+
+    fn rename(&mut self, from: &str, to: &str) -> Result<(), FsError> {
+        let result = self.do_rename(from, to, false);
+        self.noted(result)
+    }
+
+    fn replace(&mut self, from: &str, to: &str) -> Result<(), FsError> {
+        let result = self.do_rename(from, to, true);
+        self.noted(result)
+    }
+
+    fn sync(&mut self) -> Result<(), FsError> {
+        if self.frozen {
+            return Ok(());
+        }
+        if self.log_is_in_doubt() {
+            return self.empty_log();
+        }
+        if self.store.is_unsynced() {
+            self.flush()?;
+        }
+        Ok(())
+    }
+
+    fn unmount(&mut self) -> Result<(), FsError> {
+        self.settle()
+    }
+
+    /// The log is empty afterwards, so that there is nothing to complete when
+    /// the volume is mounted.
+    fn settle(&mut self) -> Result<(), FsError> {
+        self.do_settle()
+    }
+
+    fn info(&mut self) -> Result<VolumeInfo, FsError> {
+        let data = self.store.layout.data_blocks();
+        Ok(VolumeInfo {
+            label: self.label.clone(),
+            total_bytes: data.len() as u64 * BLOCK_BYTES as u64,
+            free_bytes: self.space.free_blocks() as u64 * BLOCK_BYTES as u64,
+            cluster_bytes: BLOCK_BYTES as u32,
+        })
+    }
+
+    fn kind(&self) -> VolumeKind {
+        VolumeKind::Duff
+    }
+
+    fn health(&self) -> Health {
+        // Changes are refused with the error of the disk while it does not take
+        // what a power cut has left in the journal.
+        let stuck = self.journal.is_stuck().then_some("its disk cannot be written to");
+        Health {
+            read_only: match self.read_only {
+                Some(FsError::Corrupt(why) | FsError::Unsupported(why)) => Some(why),
+                _ => stuck,
+            },
+            marked: self.needs_check(),
+            unsynced: self.store.is_unsynced(),
+        }
+    }
+
+    fn overwrite(&mut self, path: &str, offset: u64, data: &[u8]) -> Result<(), FsError> {
+        let result = self.do_overwrite(path, offset, data);
+        self.noted(result)
+    }
+
+    fn create_contiguous(&mut self, path: &str, bytes: u32) -> Result<(), FsError> {
+        let result = self.do_create_contiguous(path, bytes);
+        self.noted(result)
+    }
+
+    fn runs(&mut self, path: &str) -> Result<Vec<(u64, u32)>, FsError> {
+        let result = self.do_runs(path);
+        self.noted(result)
+    }
+
+    fn real_name(&mut self, path: &str) -> Result<String, FsError> {
+        let result = self.do_real_name(path);
+        self.noted(result)
+    }
+
+    fn access(&mut self, path: &str) -> Result<Access, FsError> {
+        let found = self.resolve(&path::normalize(path::ROOT, path));
+        self.noted(found).map(|(node, _)| node.access)
+    }
+
+    fn set_access(&mut self, path: &str, access: Access) -> Result<(), FsError> {
+        let result = self.do_set_access(path, access);
+        self.noted(result)
+    }
+
+    fn rights(&mut self, path: &str, user: u32) -> Result<Rights, FsError> {
+        let result = self.do_rights(path, user);
+        self.noted(result)
+    }
+}

@@ -5,6 +5,7 @@
 //! * [`gpt`] and [`mbr`]: the partition tables of today and of older disks,
 //! * [`probe`]: what is on a partition,
 //! * [`fat32`]: the FAT32 file system driver (read and write, long names),
+//! * [`duff`]: DuffFS, the file system of DuffOS, with a journal,
 //! * [`upkeep`]: when a mounted volume is looked after without being asked,
 //! * [`path`]: path syntax (`/` separated, `.` and `..`),
 //! * [`name`]: what a name may be, and when two are the same,
@@ -19,11 +20,16 @@
 #![cfg_attr(not(test), no_std)]
 
 extern crate alloc;
+// The tests of power cuts are taken in from `tests/cut`, where this crate goes
+// by its name.
+#[cfg(test)]
+extern crate self as duffos_fs;
 
 pub mod block;
 mod bytes;
 pub mod crc;
 pub mod disk;
+pub mod duff;
 pub mod fat32;
 pub mod gpt;
 pub mod mbr;
@@ -291,7 +297,7 @@ pub trait FileSystem {
     /// `data` does.
     ///
     /// For what is written while little can be relied on: the boot record,
-    /// and [`Self::write_at`]. DuffFS: step 2.11.
+    /// and [`Self::write_at`].
     fn overwrite(&mut self, path: &str, offset: u64, data: &[u8]) -> Result<(), FsError> {
         let _ = (path, offset, data);
         Err(NOT_OFFERED)
@@ -302,7 +308,7 @@ pub trait FileSystem {
     /// [`FsError::NoSpace`] if there is no free piece as long as that.
     ///
     /// For the report of a panic, which goes to sectors that were looked up
-    /// before. DuffFS: step 2.11.
+    /// before.
     fn create_contiguous(&mut self, path: &str, bytes: u32) -> Result<(), FsError> {
         let _ = (path, bytes);
         Err(NOT_OFFERED)
@@ -313,7 +319,7 @@ pub trait FileSystem {
     /// from the beginning of the device the volume is on.
     ///
     /// It holds until the file is written to in any other way than
-    /// [`Self::overwrite`], renamed over or removed. DuffFS: step 2.11.
+    /// [`Self::overwrite`], renamed over or removed.
     fn runs(&mut self, path: &str) -> Result<Vec<(u64, u32)>, FsError> {
         let _ = path;
         Err(NOT_OFFERED)
@@ -326,7 +332,7 @@ pub trait FileSystem {
     /// There is no moment at which neither the old nor the new contents are
     /// there. On FAT32 a power cut can come between the last two steps: the
     /// new contents have both names then, until the check of the volume takes
-    /// away `from`. DuffFS: step 2.11.
+    /// away `from`.
     fn replace(&mut self, from: &str, to: &str) -> Result<(), FsError> {
         let _ = (from, to);
         Err(NOT_OFFERED)
@@ -335,7 +341,7 @@ pub trait FileSystem {
     /// As [`Self::sync`], and the volume is marked as clean until the next
     /// change: for sticks, which are pulled out without a word, and for a
     /// computer that is switched off while nobody uses it. A volume that has
-    /// to be checked keeps its mark. DuffFS: step 2.11.
+    /// to be checked keeps its mark.
     fn settle(&mut self) -> Result<(), FsError> {
         Err(NOT_OFFERED)
     }
@@ -343,29 +349,29 @@ pub trait FileSystem {
     /// The path of something that is there, as it is spelled on the volume:
     /// with the case it was given, and with the long name where the path has
     /// the short one. The rules for what a program may reach go by this
-    /// path. Step 5.9, for both file systems.
+    /// path. FAT32: step 5.9.
     fn real_name(&mut self, path: &str) -> Result<String, FsError> {
         let _ = path;
         Err(NOT_OFFERED)
     }
 
-    /// Whose a file or a folder is, and who may do what with it. Step 2.20:
-    /// DuffFS keeps it, FAT32 answers by a fixed rule.
+    /// Whose a file or a folder is, and who may do what with it. FAT32 has no
+    /// place to keep it; step 2.20 gives it a fixed rule to answer by.
     fn access(&mut self, path: &str) -> Result<Access, FsError> {
         let _ = path;
         Err(NOT_OFFERED)
     }
 
-    /// Changes what [`Self::access`] says. DuffFS: step 2.20. FAT32 has no
-    /// place to keep it and stays with this answer.
+    /// Changes what [`Self::access`] says. FAT32 has no place to keep it and
+    /// stays with this answer.
     fn set_access(&mut self, path: &str, access: Access) -> Result<(), FsError> {
         let _ = (path, access);
         Err(NOT_OFFERED)
     }
 
     /// What the user with the number `user` may do with a file or a folder.
-    /// Reading takes the right to read every folder on the way to it. Step
-    /// 2.20, for both file systems.
+    /// Reading takes the right to read every folder on the way to it. FAT32:
+    /// step 2.20.
     fn rights(&mut self, path: &str, user: u32) -> Result<Rights, FsError> {
         let _ = (path, user);
         Err(NOT_OFFERED)
