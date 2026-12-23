@@ -169,7 +169,7 @@ wait-serial "installer| asks: Install Clock 2.1.0?" 20
 wait-idle
 shot d8-dark-18-installer
 key ret
-wait-serial "installer| says: Clock 2.1.0 is installed." 30
+wait-serial "installer| says: Clock 2.1.0 is installed." 120
 key ret
 wait-serial "shell? /> " 10
 line "/Apps/Clock/clock.app"

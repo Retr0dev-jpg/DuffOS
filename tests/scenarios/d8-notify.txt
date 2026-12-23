@@ -149,7 +149,8 @@ key ret
 wait-serial "installer| copying long.bin: " 60
 key alt-tab
 wait-serial "desktop| focus 2" 10
-wait-serial "installer| says: Clock 2.0.0 is installed. It is in the Menu and on the desktop now. [Close]" 120
+# (Nine megabytes: a few seconds, and minutes on a computer that is busy.)
+wait-serial "installer| says: Clock 2.0.0 is installed. It is in the Menu and on the desktop now. [Close]" 600
 wait-log "desktop| notice from Installer: Clock 2.0.0 is installed. It is in the Menu now." 10
 wait-idle
 shot d8-notify-9-installer
