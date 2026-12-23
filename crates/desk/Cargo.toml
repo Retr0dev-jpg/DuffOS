@@ -6,6 +6,7 @@ publish.workspace = true
 description = "What the DuffOS desktop is made of: shortcuts as files and the grid its icons stand in, without any drawing."
 
 [dependencies]
+duffos-lang = { path = "../lang" }
 # The ids of programs, the ending of a shortcut's name, the keys of the places.
 duffos-registry = { path = "../registry" }
 # The volume as the bin reaches it, and removing a folder with what it holds.

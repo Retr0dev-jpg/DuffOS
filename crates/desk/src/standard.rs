@@ -11,6 +11,7 @@ use alloc::vec::Vec;
 
 use duffos_explorer::Files;
 use duffos_fs::FsError;
+use duffos_lang::t;
 use duffos_registry::programs;
 
 use crate::shortcut::{self, Shortcut};
@@ -34,7 +35,8 @@ pub enum Stands {
 /// One of the icons of a new desktop.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Standard {
-    /// What the icon is called.
+    /// What the icon is called: its file has this name in every language, and
+    /// [`shortcut::shown_label`] is what the user reads.
     pub label: &'static str,
     pub stands: Stands,
 }
@@ -43,31 +45,31 @@ pub struct Standard {
 /// cells: the six of DuffOS 0.4 and the bin.
 pub const SEVEN: [Standard; 7] = [
     Standard {
-        label: "Computer",
+        label: t!("Computer"),
         stands: Stands::Folder("/", "monitor"),
     },
     Standard {
-        label: "Home",
+        label: t!("Home"),
         stands: Stands::Folder("/Home", "home-folder"),
     },
     Standard {
-        label: "Documents",
+        label: t!("Documents"),
         stands: Stands::Folder("/Home/Documents", "documents-folder"),
     },
     Standard {
-        label: "Notepad",
+        label: t!("Notepad"),
         stands: Stands::Program(programs::NOTEPAD),
     },
     Standard {
-        label: "Command Prompt",
+        label: t!("Command Prompt"),
         stands: Stands::Program(programs::PROMPT),
     },
     Standard {
-        label: "Settings",
+        label: t!("Settings"),
         stands: Stands::Program(programs::SETTINGS),
     },
     Standard {
-        label: "Recycle Bin",
+        label: t!("Recycle Bin"),
         stands: Stands::Folder(BIN, "bin"),
     },
 ];
@@ -92,6 +94,13 @@ impl Standard {
 /// volume.
 pub fn rank(file_name: &str) -> Option<usize> {
     SEVEN.iter().position(|standard| standard.file_name().eq_ignore_ascii_case(file_name))
+}
+
+/// What the system calls the folder at `path`, if one of the standard icons
+/// stands for it.
+pub fn name_of_folder(path: &str) -> Option<&'static str> {
+    let stands = |standard: &&Standard| matches!(standard.stands, Stands::Folder(folder, _) if folder.eq_ignore_ascii_case(path));
+    SEVEN.iter().find(stands).map(|standard| standard.label)
 }
 
 /// Puts the names of the things on the desktop in the order in which
@@ -219,6 +228,10 @@ mod tests {
                 }
             }
         }
+        // Which of them stands for a folder, however its path is written.
+        assert_eq!(name_of_folder("/"), Some("Computer"));
+        assert_eq!(name_of_folder("/system/recycle"), Some("Recycle Bin"));
+        assert_eq!(name_of_folder("/Home/Desktop"), None);
         assert_eq!(SEVEN[6].shortcut().text(), "DuffOS shortcut 1\ntarget = /System/Recycle\nicon = bin\n");
         assert_eq!(SEVEN[3].shortcut().text(), "DuffOS shortcut 1\nprogram = notepad\n");
     }

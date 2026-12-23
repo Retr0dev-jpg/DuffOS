@@ -19,6 +19,9 @@
 "Cancel" = "Annulla"
 "Open" = "Apri"
 "Save" = "Salva"
+"Close" = "Chiudi"
+"Delete" = "Elimina"
+"Keep" = "Conserva"
 "Undo" = "Annulla"
 "Redo" = "Ripeti"
 "Cut" = "Taglia"
@@ -215,6 +218,20 @@
 "A shortcut to {to} is on the desktop now, called {called}." = "Ora sul desktop c'è un collegamento a {to}, con il nome {called}."
 "The shortcut was not made" = "Il collegamento non è stato creato"
 "A shortcut to {to} could not be put on the desktop. {why}" = "Il collegamento a {to} non si è potuto mettere sul desktop. {why}"
+
+# The names of its own icons: those of programs are above. An icon has them as
+# long as nobody gives it another name. "Computer" is above too.
+"Home" = "Home"
+"Documents" = "Documenti"
+"Recycle Bin" = "Cestino"
+# Why a shortcut leads nowhere: each of them stands behind a colon.
+"it does not begin with the line \"{line}\"" = "non comincia con la riga \"{line}\""
+"it is longer than {most} bytes" = "supera i {most} byte"
+"it names neither a program nor a target" = "non indica né un programma né una destinazione"
+"it names more than one thing to open" = "indica più di una cosa da aprire"
+"what it names as a program cannot be the id of a program" = "quello che indica come programma non può essere l'id di un programma"
+"its target is not a path that begins with /" = "la sua destinazione non è un percorso che comincia con /"
+"its picture is described twice, or at too great a length" = "la sua immagine è descritta due volte, o in modo troppo lungo"
 
 # --- An address of the network that was typed -------------------------------------
 # Each of them stands behind a colon, or as a sentence of its own.

@@ -11,7 +11,7 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use duffos_lang::{tf, tr};
+use duffos_lang::{t, tf, tr};
 
 use crate::ops::Measure;
 use crate::words;
@@ -214,7 +214,7 @@ pub fn nowhere_question(title: &str, missing: &str) -> Words {
 }
 
 /// The answers to [`nowhere_question`]: the first deletes.
-pub const NOWHERE_ANSWERS: [&str; 2] = ["Delete", "Keep"];
+pub const NOWHERE_ANSWERS: [&str; 2] = [t!("Delete"), t!("Keep")];
 
 /// What the status line says when a shortcut was put on the desktop: `to`
 /// is what it leads to, `called` what its icon is called there, which is

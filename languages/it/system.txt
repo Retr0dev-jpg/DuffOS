@@ -9,7 +9,6 @@
 "Restore" = "Ripristina"
 "Minimize" = "Riduci a icona"
 "Maximize" = "Ingrandisci"
-"Close" = "Chiudi"
 "New window" = "Nuova finestra"
 "Close all windows" = "Chiudi tutte le finestre"
 

@@ -37,6 +37,7 @@ use core::fmt;
 
 use duffos_explorer::{Files, names};
 use duffos_fs::{FsError, WriteMode, path};
+use duffos_lang::{Plain, Say, Speaker, say, tr_name};
 use duffos_registry::programs;
 
 /// What the name of a shortcut ends with, behind its last dot.
@@ -91,17 +92,23 @@ pub enum Trouble {
     BadIcon,
 }
 
+impl Say for Trouble {
+    fn say(&self, to: &mut Speaker<'_>) -> fmt::Result {
+        match self {
+            Trouble::NotAShortcut => say!(to, "it does not begin with the line \"{line}\"", line = Plain(SIGNATURE)),
+            Trouble::TooLong => say!(to, "it is longer than {most} bytes", most = Plain(MAX_BYTES)),
+            Trouble::PointsNowhere => say!(to, "it names neither a program nor a target"),
+            Trouble::PointsTwice => say!(to, "it names more than one thing to open"),
+            Trouble::BadProgram => say!(to, "what it names as a program cannot be the id of a program"),
+            Trouble::BadTarget => say!(to, "its target is not a path that begins with /"),
+            Trouble::BadIcon => say!(to, "its picture is described twice, or at too great a length"),
+        }
+    }
+}
+
 impl fmt::Display for Trouble {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Trouble::NotAShortcut => write!(f, "it does not begin with the line \"{SIGNATURE}\""),
-            Trouble::TooLong => write!(f, "it is longer than {MAX_BYTES} bytes"),
-            Trouble::PointsNowhere => f.write_str("it names neither a program nor a target"),
-            Trouble::PointsTwice => f.write_str("it names more than one thing to open"),
-            Trouble::BadProgram => f.write_str("what it names as a program cannot be the id of a program"),
-            Trouble::BadTarget => f.write_str("its target is not a path that begins with /"),
-            Trouble::BadIcon => f.write_str("its picture is described twice, or at too great a length"),
-        }
+        self.say(&mut Speaker::english(f))
     }
 }
 
@@ -122,6 +129,21 @@ pub fn label(name: &str) -> &str {
     match name.rsplit_once('.') {
         Some((before, ending)) if !before.is_empty() && ending.eq_ignore_ascii_case(ENDING) => before,
         _ => name,
+    }
+}
+
+/// What the user reads as the name of a shortcut. `label` is what it is
+/// called ([`label`]), and `thing` what the system calls the thing it leads to.
+/// A shortcut that has the name of its thing, or that name and a number because
+/// another one had it before, shows the name in the language in use, as the
+/// Menu does. One the user has called something else is called that.
+pub fn shown_label(label: &str, thing: &str) -> String {
+    let number = |rest: &str| {
+        rest.strip_prefix(' ').is_some_and(|digits| !digits.is_empty() && digits.bytes().all(|byte| byte.is_ascii_digit()))
+    };
+    match label.strip_prefix(thing) {
+        Some(rest) if rest.is_empty() || number(rest) => format!("{}{rest}", tr_name(thing)),
+        _ => String::from(label),
     }
 }
 
@@ -492,6 +514,39 @@ mod tests {
         assert!(!is_named_one(".link"));
         assert_eq!(file_name("Recycle Bin"), "Recycle Bin.link");
         assert_eq!(label(&file_name("Clock")), "Clock");
+    }
+
+    /// The language is one for the whole program, and tests run side by side:
+    /// no other one here asks for a translation.
+    #[test]
+    fn a_shortcut_is_shown_by_the_name_its_thing_has_in_the_language() {
+        assert_eq!(shown_label("Notepad", "Notepad"), "Notepad");
+        assert_eq!(shown_label("Notes", "Notepad"), "Notes");
+        let texts = [("Notepad", "Blocco note"), ("Recycle Bin", "Cestino"), ("Open", "Apri")];
+        let texts = texts.map(|(english, italian)| (String::from(english), String::from(italian)));
+        let texts: &'static duffos_lang::Catalogue = Box::leak(Box::new(duffos_lang::Catalogue::new(texts.into())));
+        duffos_lang::set(Some(texts), &duffos_lang::ENGLISH);
+        for (label, thing, shown) in [
+            ("Notepad", "Notepad", "Blocco note"),
+            ("Recycle Bin", "Recycle Bin", "Cestino"),
+            // The name was taken.
+            ("Notepad 2", "Notepad", "Blocco note 2"),
+            ("Notepad 14", "Notepad", "Blocco note 14"),
+            // A name that somebody has given, also where it is a word the
+            // language has, or the name of another thing.
+            ("Open", "Notepad", "Open"),
+            ("Recycle Bin", "Notepad", "Recycle Bin"),
+            ("notepad", "Notepad", "notepad"),
+            ("Notepad of mine", "Notepad", "Notepad of mine"),
+            ("Notepad 2nd", "Notepad", "Notepad 2nd"),
+            ("Notepad ", "Notepad", "Notepad "),
+            ("Notepad2", "Notepad", "Notepad2"),
+            // One nobody has translated.
+            ("Curves 2", "Curves", "Curves 2"),
+        ] {
+            assert_eq!(shown_label(label, thing), shown, "{label:?}, which leads to {thing:?}");
+        }
+        duffos_lang::set(None, &duffos_lang::ENGLISH);
     }
 
     #[test]

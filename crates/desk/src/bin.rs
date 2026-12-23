@@ -48,6 +48,7 @@ use alloc::vec::Vec;
 use duffos_explorer::ops::{self, Halt};
 use duffos_explorer::{Files, names};
 use duffos_fs::{FsError, Metadata, Timestamp, WriteMode, path};
+use duffos_lang::tr;
 
 use crate::standard;
 
@@ -588,7 +589,7 @@ pub fn empty(files: &mut dyn Files, go_on: &mut dyn FnMut() -> bool) -> Emptied 
     let things = match list(files) {
         Ok(things) => things,
         Err(error) => {
-            emptied.halt = Some((String::from("Recycle Bin"), Halt::Error(error)));
+            emptied.halt = Some((String::from(tr("Recycle Bin")), Halt::Error(error)));
             return emptied;
         }
     };
