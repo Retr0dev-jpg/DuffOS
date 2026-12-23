@@ -50,7 +50,7 @@ pub const DEVICES: &[(&str, &str)] = &[
     // The same at high speed.
     ("fast-keyboard", "usb-kbd"),
     ("fast-mouse", "usb-mouse"),
-    // A pointing device that reports positions and has no boot protocol.
+    // A mouse that says where the pointer is and has no boot protocol.
     ("tablet", "usb-tablet"),
     // A device that says it is a mouse with the boot protocol and refuses
     // the request to use it.

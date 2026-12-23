@@ -170,6 +170,28 @@ impl Qmp {
         self.execute_raw(&json).map(drop)
     }
 
+    /// Presses a button of the mouse and leaves it down, or lets it go, by the
+    /// name QEMU has for it: for those that the monitor does not know.
+    pub fn button_event(&mut self, button: &str, down: bool) -> Result<()> {
+        let json = format!(
+            r#"{{"execute":"input-send-event","arguments":{{"events":[{{"type":"btn","data":{{"down":{down},"button":{}}}}}]}}}}"#,
+            json_string(button)
+        );
+        self.execute_raw(&json).map(drop)
+    }
+
+    /// Has the tablet of the machine say that the pointer is at a pixel of a
+    /// screen of this size.
+    pub fn pointer_event(&mut self, at: (i32, i32), screen: (i32, i32)) -> Result<()> {
+        // A tablet of QEMU counts to 32767 over the whole screen, and this is
+        // how QEMU turns the pointer of its own window into that.
+        let share = |at: i32, length: i32| at * 0x7FFF / length;
+        let (x, y) = (share(at.0, screen.0), share(at.1, screen.1));
+        let axis = |name: &str, value: i32| format!(r#"{{"type":"abs","data":{{"axis":"{name}","value":{value}}}}}"#);
+        let json = format!(r#"{{"execute":"input-send-event","arguments":{{"events":[{},{}]}}}}"#, axis("x", x), axis("y", y));
+        self.execute_raw(&json).map(drop)
+    }
+
     /// Saves a PNG screenshot of the guest display: of the first screen, or
     /// of the one named.
     pub fn screenshot(&mut self, file: &str, screen: Option<&Screen>) -> Result<()> {

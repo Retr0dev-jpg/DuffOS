@@ -47,6 +47,13 @@
 //! mouse-drag-to <x> <y>         hold the left button, move to the point, release
 //! mouse-wheel <dz>              turn the wheel by one notch: down (towards the end
 //!                               of what is shown) if <dz> is negative, up otherwise
+//! mouse-side-click <button>     a click of a button at the side of the mouse: back or
+//!                               forward. Only a USB mouse has them
+//! tablet-to <x> <y>             has the tablet of `option usb tablet` say that the
+//!                               pointer is at this point of the screen: it is there
+//!                               at once. The clicks and the wheel of the steps for
+//!                               the mouse are those of the tablet, if there is one,
+//!                               and `mouse-to` goes on from there with the mouse
 //! usb-plug <device>             plug a USB device in while the machine runs (the
 //!                               devices of `option usb`, with or without a port; not
 //!                               the last free socket of four, where QEMU would add a
@@ -81,6 +88,8 @@ pub(super) const AREA: Area = Area {
         ("mouse-right-click", mouse_right_click),
         ("mouse-drag-to", mouse_drag_to),
         ("mouse-wheel", mouse_wheel),
+        ("mouse-side-click", mouse_side_click),
+        ("tablet-to", tablet_to),
         ("usb-plug", usb_plug),
         ("usb-unplug", usb_unplug),
     ],
@@ -119,6 +128,11 @@ fn usb_interrupts(options: &mut ScriptOptions, words: &Words) -> Result<()> {
 fn check_step(options: &ScriptOptions, words: &Words) -> Result<()> {
     let known = match words.name.as_str() {
         "screen" | "resized" => return size_of_screen(words).map(drop),
+        "mouse-side-click" => return side_button(words).map(drop),
+        "tablet-to" => {
+            let there_is_one = options.config.usb.devices.iter().flatten().any(|name| name.starts_with("tablet"));
+            return if there_is_one { Ok(()) } else { Err("there is no tablet: `option usb tablet`".into()) };
+        }
         "usb-plug" => usb::device(words.text(0)?).is_some(),
         "usb-unplug" => {
             let name = words.text(0)?;
@@ -251,14 +265,20 @@ fn move_by(runner: &mut Runner, dx: i32, dy: i32) -> Result<()> {
     Ok(())
 }
 
-/// Moves the guest's pointer to a point of the screen, in steps, the way a
-/// hand does.
-fn move_to(runner: &mut Runner, x: i32, y: i32) -> Result<()> {
-    const STEP: i32 = 120;
+/// Makes sure that a point is on the guest's screen.
+fn check_point(runner: &Runner, x: i32, y: i32) -> Result<()> {
     let (width, height) = runner.pointer.screen;
     if x < 0 || y < 0 || x >= width || y >= height {
         return Err(format!("({x}, {y}) is not on the screen of {width}x{height} pixels").into());
     }
+    Ok(())
+}
+
+/// Moves the guest's pointer to a point of the screen, in steps, the way a
+/// hand does.
+fn move_to(runner: &mut Runner, x: i32, y: i32) -> Result<()> {
+    const STEP: i32 = 120;
+    check_point(runner, x, y)?;
     while runner.pointer.at != (x, y) {
         let dx = (x - runner.pointer.at.0).clamp(-STEP, STEP);
         let dy = (y - runner.pointer.at.1).clamp(-STEP, STEP);
@@ -333,6 +353,33 @@ fn mouse_drag_to(runner: &mut Runner, words: &Words) -> Result<()> {
 fn mouse_wheel(runner: &mut Runner, words: &Words) -> Result<()> {
     let dz: i32 = words.number(0)?;
     runner.qmp.hmp(&format!("mouse_move 0 0 {dz}"))?;
+    pause(60);
+    Ok(())
+}
+
+/// The name QEMU has for a button at the side of the mouse.
+fn side_button(words: &Words) -> Result<&'static str> {
+    match words.text(0)? {
+        "back" => Ok("side"),
+        "forward" => Ok("extra"),
+        other => Err(format!("there is no button {other:?} at the side of a mouse").into()),
+    }
+}
+
+fn mouse_side_click(runner: &mut Runner, words: &Words) -> Result<()> {
+    let button = side_button(words)?;
+    for down in [true, false] {
+        runner.qmp.button_event(button, down)?;
+        pause(80);
+    }
+    Ok(())
+}
+
+fn tablet_to(runner: &mut Runner, words: &Words) -> Result<()> {
+    let (x, y) = (words.number(0)?, words.number(1)?);
+    check_point(runner, x, y)?;
+    runner.qmp.pointer_event((x, y), runner.pointer.screen)?;
+    runner.pointer.at = (x, y);
     pause(60);
     Ok(())
 }
@@ -415,6 +462,20 @@ mod tests {
         assert_eq!(middle.moved(-100, 20).at, (300, 320));
         assert_eq!(middle.moved(-500, 0).at, (0, 300));
         assert_eq!(middle.moved(400, 300).at, (799, 599));
+    }
+
+    #[test]
+    fn a_tablet_has_to_be_there() {
+        for right in [
+            "option usb tablet\ntablet-to 10 20\n",
+            "option usb hub@1 tablet@1.2\ntablet-to 10 20\n",
+            "option usb mouse\nmouse-side-click back\nmouse-side-click forward\n",
+        ] {
+            assert!(parse(right).is_ok(), "{right:?}");
+        }
+        for wrong in ["tablet-to 10 20\n", "option usb mouse\ntablet-to 10 20\n", "mouse-side-click left\n", "mouse-side-click\n"] {
+            assert!(parse(wrong).is_err(), "{wrong:?}");
+        }
     }
 
     #[test]
