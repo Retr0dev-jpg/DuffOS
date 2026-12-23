@@ -33,6 +33,10 @@ struct Ending {
 
 /// Looks for the end of an archive, from the last byte on: a comment of any
 /// length may follow it, and other things that do not belong there.
+///
+/// The last one counts, and an archive in which that was cut off is damaged. If
+/// one in front of it were taken then, an archive could be made in which other
+/// programs find other files than this one.
 fn find_end(bytes: &mut dyn Bytes) -> Result<Ending, ArchiveError> {
     let size = bytes.size();
     let tail_bytes = size.min((END_BYTES + MAX_COMMENT_BYTES) as u64) as usize;
@@ -40,15 +44,15 @@ fn find_end(bytes: &mut dyn Bytes) -> Result<Ending, ArchiveError> {
     let tail_from = size - tail_bytes as u64;
     read_exactly(bytes, tail_from, &mut tail)?;
 
-    for at in (0..(tail_bytes + 1).saturating_sub(END_BYTES)).rev() {
-        let end = &tail[at..];
-        if u32_at(end, 0) != END || END_BYTES + usize::from(u16_at(end, 20)) > end.len() {
+    for at in (0..tail_bytes).rev() {
+        let rest = &tail[at..];
+        if !rest.starts_with(&END.to_le_bytes()) {
             continue;
         }
-        let place = tail_from + at as u64;
-        let end: [u8; END_BYTES] = core::array::from_fn(|index| end[index]);
-        if let Some(ending) = read_end(bytes, &end, place)? {
-            return Ok(ending);
+        let end = rest.first_chunk().ok_or(ArchiveError::ENDS)?;
+        if let Some(ending) = read_end(bytes, end, tail_from + at as u64)? {
+            let comment_bytes = usize::from(u16_at(end, 20));
+            return if END_BYTES + comment_bytes > rest.len() { Err(ArchiveError::ENDS) } else { Ok(ending) };
         }
     }
     let mut start = [0; 4];

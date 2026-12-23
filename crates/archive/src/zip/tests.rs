@@ -598,6 +598,21 @@ fn the_end_is_found_and_not_believed() {
     assert_eq!(entries(&archive(&[Raw { part: 2, ..files[0].clone() }])), Err(ArchiveError::SeveralParts));
 }
 
+/// The last end counts, also if it was cut off. Another one in front of it can
+/// name other files than the ones that other programs find, among them the one
+/// that has looked for viruses.
+#[test]
+fn an_end_that_was_cut_off_does_not_uncover_another_one() {
+    let hidden = archive(&[Raw::stored("hidden", b"hello")]);
+    let (body, directory) = without_end(&[Raw::stored("shown", b"hello")]);
+    let directory_bytes = body.len() as u32 - directory;
+    let seen = [hidden, body, end(1, directory_bytes, directory, b"comment")].concat();
+    assert_eq!(entries(&seen).unwrap()[0].name, "shown");
+    for cut in 1..END_BYTES + 7 - 4 {
+        assert_eq!(entries(&seen[..seen.len() - cut]), Err(ArchiveError::ENDS), "{cut}");
+    }
+}
+
 #[test]
 fn the_end_with_64_bits_is_not_believed_either() {
     let (body, directory) = without_end(&[Raw::stored("a", b"hello")]);
