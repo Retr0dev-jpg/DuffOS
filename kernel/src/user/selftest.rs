@@ -93,9 +93,14 @@ global_asm!(
         cmp rax, {bad_address}
         jne 8f
 
-        // Check 3: a number that names no call is refused.
+        // Check 3: a number that names no call is refused, and so is one that
+        // does if there is something in the upper half of the register.
         mov r14d, 3
         mov eax, 4095
+        int 0x80
+        cmp rax, {bad_call}
+        jne 8f
+        mov rax, {yield_now} + (1 << 32)
         int 0x80
         cmp rax, {bad_call}
         jne 8f

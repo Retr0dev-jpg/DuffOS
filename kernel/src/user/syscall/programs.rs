@@ -8,6 +8,7 @@ use duffos_abi::{Error, ExitInfo, call, ended};
 
 use super::Outcome;
 use crate::apps::WindowError;
+use crate::arch::cpu;
 use crate::user::access::{bytes_in, check, copy_out, length, path_in};
 use crate::user::{self, Child, Ended, Process, loader};
 
@@ -69,13 +70,10 @@ fn spawn(process: &Process, path: u64, path_len: u64, arguments: u64, arguments_
 /// The program with the number `id`, if this program started it and has
 /// not let go of it.
 fn child_of(process: &Process, id: u64) -> Result<Arc<Process>, Error> {
-    process
-        .children
-        .lock()
-        .iter()
-        .find(|child| child.id() as u64 == id)
-        .map(Child::process)
-        .ok_or(Error::NoSuchProgram)
+    let children = process.children.lock();
+    let child = children.iter().find(|child| child.id() as u64 == id).ok_or(Error::NoSuchProgram)?;
+    cpu::speculation_barrier();
+    Ok(child.process())
 }
 
 fn wait(process: &Process, id: u64, milliseconds: u64, info: u64) -> Result<u64, Error> {

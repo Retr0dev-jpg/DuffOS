@@ -7,3 +7,4 @@ description = "Reads the executable file of a DuffOS program and says what the l
 
 [dependencies]
 duffos-abi = { path = "../abi" }
+duffos-kcore = { path = "../kcore" }

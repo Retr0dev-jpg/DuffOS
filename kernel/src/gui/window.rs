@@ -24,6 +24,7 @@ use super::desktop;
 use super::icons::Icon;
 use super::menu::MenuItem;
 use super::theme;
+use crate::arch::cpu;
 use crate::drivers::framebuffer::Color;
 use crate::klog::test_line;
 use crate::settings;
@@ -72,6 +73,8 @@ impl Surface {
         if rect.is_empty() {
             return true;
         }
+        // The program has named the place that is written to.
+        cpu::speculation_barrier();
         let (left, width) = (rect.x as usize, rect.w as usize);
         for row in rect.y as usize..(rect.y + rect.h) as usize {
             let pixels = &mut self.pixels[row * self.width + left..row * self.width + left + width];

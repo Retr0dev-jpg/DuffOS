@@ -207,6 +207,20 @@ pub const CALLS: &[Call] = calls! {
     ],
 };
 
+/// The highest number that has been given out for a system call, planned ones
+/// among them. The kernel need not look at a higher one.
+pub const LAST_CALL: u64 = {
+    let mut last = 0;
+    let mut index = 0;
+    while index < CALLS.len() {
+        if CALLS[index].number > last {
+            last = CALLS[index].number;
+        }
+        index += 1;
+    }
+    last
+};
+
 /// Numbers that are no call and never become one. The `faults.app` of 0.6.0
 /// (`tests/frozen`) asks for them and expects [`Error::BadCall`]; every other
 /// number that is free can be given to a new call.

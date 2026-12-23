@@ -2,9 +2,11 @@
 //!
 //! Everything is read byte by byte from the slice that holds the file: no
 //! structure is laid over memory, and no offset from the file is used before
-//! it was checked against the length of the slice.
+//! it was checked against the length of the slice. The kernel reads the files of
+//! programs with this, so it also waits for the answer of that check ([`barrier`]).
 
 use duffos_abi::layout::{IMAGE_BASE, PAGE_SIZE};
+use duffos_kcore::speculation::barrier;
 
 use crate::manifest::Manifest;
 use crate::{BUILT_HEADER_BYTES, ExeError, MAX_NOTE_BYTES, NOTE_NAME, NOTE_TYPE, Segment};
@@ -136,10 +138,9 @@ impl ProgramHeader {
     /// that the whole table lies inside the file.
     pub fn read(file: &[u8], header: &Header, index: usize) -> Result<Self, ExeError> {
         let at = Self::place(header, index);
-        match file.get(at..at + PROGRAM_HEADER_BYTES) {
-            Some(bytes) => Ok(Self::parse(bytes)),
-            None => Err(ExeError::Truncated("its program headers end")),
-        }
+        let bytes = file.get(at..at + PROGRAM_HEADER_BYTES).ok_or(ExeError::Truncated("its program headers end"))?;
+        barrier();
+        Ok(Self::parse(bytes))
     }
 
     /// Where the header with the given index starts in the file.
@@ -174,7 +175,9 @@ impl ProgramHeader {
         let start = usize::try_from(self.offset).map_err(|_| ExeError::Truncated(what))?;
         let size = usize::try_from(self.file_size).map_err(|_| ExeError::Truncated(what))?;
         let end = start.checked_add(size).ok_or(ExeError::Truncated(what))?;
-        file.get(start..end).ok_or(ExeError::Truncated(what))
+        let bytes = file.get(start..end).ok_or(ExeError::Truncated(what))?;
+        barrier();
+        Ok(bytes)
     }
 
     /// The addresses this header names: the first, and the one after the
@@ -233,6 +236,7 @@ pub fn note_in(notes: &[u8]) -> Result<Option<(usize, usize)>, ExeError> {
         if contents_end > note.len() {
             return Err(ExeError::BadNote("it ends after the part of the file that holds it"));
         }
+        barrier();
         if &note[12..name_end] == NOTE_NAME && kind == NOTE_TYPE {
             return Ok(Some((at + contents_start, at + contents_end)));
         }

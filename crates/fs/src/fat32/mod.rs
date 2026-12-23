@@ -59,6 +59,7 @@ use core::ops::Range;
 
 use bpb::Geometry;
 use dir::{DirEntry, SLOT_SIZE};
+use duffos_kcore::speculation::barrier;
 use table::{FatTable, Link};
 
 use crate::block::{BlockDevice, BlockError, SECTOR_SIZE};
@@ -956,6 +957,8 @@ impl<D: BlockDevice> FileSystem for Fat32<D> {
         if offset >= size || buffer.is_empty() {
             return Ok(0);
         }
+        // A program has chosen the offset, and it decides which cluster is looked up.
+        barrier();
         let len = (buffer.len() as u64).min(size - offset) as usize;
         let mut done = 0;
         for (disk, length) in self.file_extents(&entry, offset, len)? {

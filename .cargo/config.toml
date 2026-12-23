@@ -10,4 +10,10 @@ rustflags = [
     # it is told that this target has none; this says so once more, and does
     # not depend on what another crate answers.
     "--cfg", "chacha20_backend=\"soft\"",
+    # No tables of jumps for a `match` with many cases. A program says with a
+    # number what it wants of the kernel, and a processor that guesses would
+    # look up in the table where to go on before it knows whether the number is
+    # in it at all (kernel/src/arch/speculation.rs). Comparisons lead nowhere
+    # that is not in the code.
+    "-C", "jump-tables=no",
 ]

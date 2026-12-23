@@ -16,6 +16,18 @@
 //! itself could not read or write. Text is checked to be UTF-8 after it was
 //! copied, so the program cannot change it in between.
 //!
+//! Nor is it enough to check a number: the processor goes on before the answer
+//! is there, with the wrong number if it guesses wrong, and leaves traces of what
+//! it has read. So between the check of a number that a program has chosen and its
+//! first use as a place in memory there is a
+//! [`speculation_barrier`](cpu::speculation_barrier). That is so for the number of
+//! the call here, for every copy out of and into the memory of a program
+//! ([`crate::mm::user`]), for the programs it has started and its sockets, for the
+//! place in a file (`duffos-fs`), for the parts of an executable (`duffos-exe`) and
+//! for the place of a picture in a window. Whatever is found by comparing names, is
+//! only counted, or is the length of a copy that has its own end needs none. A new
+//! call that takes a number of something looks at this once more.
+//!
 //! # Where a call is answered
 //!
 //! The numbers come in groups of sixteen, and each group has a file here with
@@ -45,6 +57,7 @@ mod window;
 use alloc::sync::Arc;
 
 use duffos_abi::Error;
+use duffos_abi::contract::LAST_CALL;
 
 pub(super) use files::{failed, file_error};
 
@@ -96,7 +109,16 @@ pub fn handle(frame: &mut InterruptFrame) {
 /// Hands a call to the group its number belongs to. The numbers are given out
 /// in `duffos-abi`, for all groups at once.
 fn dispatch(process: &Arc<Process>, frame: &InterruptFrame) -> Outcome {
-    let number = frame.rax;
+    // The number is the lower half of the register. The upper half is meant for
+    // the calls about a window (64 to 79, and those from 192 on that are about
+    // one): there it will say which of its windows a program means. A program has
+    // one so far, so nothing but zero is right in any call.
+    let (number, window) = (frame.rax & 0xFFFF_FFFF, frame.rax >> 32);
+    if number > LAST_CALL || window != 0 {
+        return Err(Error::BadCall).into();
+    }
+    // From here on the number decides which code runs.
+    cpu::speculation_barrier();
     let a = [frame.rdi, frame.rsi, frame.rdx, frame.r10, frame.r8, frame.r9];
     match number >> 4 {
         // 0: the end, the output, the time, memory.

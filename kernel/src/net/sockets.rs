@@ -30,6 +30,7 @@ use smoltcp::wire::{Icmpv4Packet, Icmpv4Repr, IpAddress, IpEndpoint};
 
 use super::names::v4_of;
 use super::{Net, add_waiter, kick, micros, millis, with};
+use crate::arch::cpu;
 use crate::{random, task};
 
 /// How many sockets all programs together can have.
@@ -192,10 +193,17 @@ impl Table {
     }
 
     fn entry(&mut self, program: u32, id: u32) -> Result<&mut Entry, Error> {
-        self.entries
-            .iter_mut()
-            .find(|entry| entry.id == id && entry.program == program)
-            .ok_or(Error::NoSuchSocket)
+        let place = self.place(program, id)?;
+        Ok(&mut self.entries[place])
+    }
+
+    /// Where the socket of a program is in the table. The number comes from the
+    /// program, and what it leads to can be somebody else's.
+    fn place(&self, program: u32, id: u32) -> Result<usize, Error> {
+        let found = self.entries.iter().position(|entry| entry.id == id && entry.program == program);
+        let place = found.ok_or(Error::NoSuchSocket)?;
+        cpu::speculation_barrier();
+        Ok(place)
     }
 
     /// Cuts every connection, of the programs and of those that were
@@ -613,13 +621,8 @@ pub fn receive(
 /// before still goes out.
 pub fn close(program: u32, id: u32) -> Result<(), Error> {
     with(|net| {
-        let index = net
-            .table
-            .entries
-            .iter()
-            .position(|entry| entry.id == id && entry.program == program)
-            .ok_or(Error::NoSuchSocket)?;
-        let entry = net.table.entries.remove(index);
+        let place = net.table.place(program, id)?;
+        let entry = net.table.entries.remove(place);
         let now = millis();
         let how = match entry.kind {
             Kind::Tcp => {

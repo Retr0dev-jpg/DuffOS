@@ -33,6 +33,7 @@ use super::paging::{
 };
 use super::phys;
 use super::tlb::{self, SpaceId};
+use crate::arch::cpu;
 use crate::task;
 
 /// Frames that programs leave free whatever they ask for, so that the
@@ -375,6 +376,8 @@ impl AddressSpace {
         let mut done = 0;
         let length = buffer.len();
         self.pieces(address, length, false, |physical, piece| {
+            // The address is the program's, and may have been found wrong.
+            cpu::speculation_barrier();
             // SAFETY: `physical` is inside a frame that is mapped for the
             // program and that all of RAM's own map reaches; the piece ends
             // at the end of that frame at the latest, and `buffer` has room
@@ -401,6 +404,7 @@ impl AddressSpace {
     fn store(&self, address: u64, data: &[u8], as_program: bool) -> bool {
         let mut done = 0;
         self.pieces(address, data.len(), as_program, |physical, piece| {
+            cpu::speculation_barrier();
             // SAFETY: as in `read`, in the other direction. Nothing else
             // runs in this address space while one task works with it.
             unsafe { core::ptr::copy_nonoverlapping(data.as_ptr().add(done), physical as *mut u8, piece) };

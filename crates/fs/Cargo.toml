@@ -5,6 +5,7 @@ edition.workspace = true
 publish.workspace = true
 
 [dependencies]
+duffos-kcore = { path = "../kcore" }
 
 [dev-dependencies]
 # Independent FAT implementation, used only to cross-check the driver in tests.

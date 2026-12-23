@@ -153,6 +153,7 @@ name = "duffos-exe"
 version = "0.6.0"
 dependencies = [
  "duffos-abi",
+ "duffos-kcore",
 ]
 
 [[package]]
@@ -167,6 +168,7 @@ dependencies = [
 name = "duffos-fs"
 version = "0.6.0"
 dependencies = [
+ "duffos-kcore",
  "fatfs",
 ]
 
