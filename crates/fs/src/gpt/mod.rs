@@ -19,6 +19,7 @@ use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
 use core::fmt;
+use core::str::FromStr;
 
 use crate::block::{BlockDevice, BlockError, LARGEST_SECTOR, SECTOR_SIZE, units_in};
 use crate::bytes::{u32_at, u64_at};
@@ -63,6 +64,37 @@ impl fmt::Display for Guid {
         )
     }
 }
+
+/// The usual text form, as [`fmt::Display`] writes it; small letters will do.
+impl FromStr for Guid {
+    type Err = NotAGuid;
+
+    fn from_str(text: &str) -> Result<Self, NotAGuid> {
+        // Which byte each two digits are. The first three groups are numbers,
+        // and those have their lowest byte first on a disk.
+        const ORDER: [usize; 16] = [3, 2, 1, 0, 5, 4, 7, 6, 8, 9, 10, 11, 12, 13, 14, 15];
+        const DASHES: [usize; 4] = [8, 13, 18, 23];
+        let text = text.as_bytes();
+        if text.len() != 36 || DASHES.iter().any(|&dash| text[dash] != b'-') {
+            return Err(NotAGuid);
+        }
+        let mut digits = (0..text.len())
+            .filter(|at| !DASHES.contains(at))
+            .map(|at| (text[at] as char).to_digit(16).map(|digit| digit as u8));
+        let mut guid = [0; 16];
+        for byte in ORDER {
+            let (Some(Some(high)), Some(Some(low))) = (digits.next(), digits.next()) else {
+                return Err(NotAGuid);
+            };
+            guid[byte] = high << 4 | low;
+        }
+        Ok(Self(guid))
+    }
+}
+
+/// What was to be read is not the text form of a GUID.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NotAGuid;
 
 impl fmt::Debug for Guid {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -405,6 +437,28 @@ mod tests {
         assert_eq!(Guid::EFI_SYSTEM.to_string(), "C12A7328-F81F-11D2-BA4B-00A0C93EC93B");
         assert_eq!(Guid::BASIC_DATA.to_string(), "EBD0A0A2-B9E5-4433-87C0-68B6B72699C7");
         assert_eq!(Guid::DUFFOS_DATA.to_string(), "D0FF0500-5C21-4D1F-8021-445546464F53");
+    }
+
+    #[test]
+    fn guid_from_text() {
+        let text = "C12A7328-F81F-11D2-BA4B-00A0C93EC93B";
+        assert_eq!(text.parse(), Ok(Guid::EFI_SYSTEM));
+        assert_eq!(text.to_lowercase().parse(), Ok(Guid::EFI_SYSTEM));
+        let counting = Guid(core::array::from_fn(|index| index as u8 * 17));
+        assert_eq!(counting.to_string().parse(), Ok(counting));
+        for wrong in [
+            "",
+            "C12A7328",
+            "C12A7328-F81F-11D2-BA4B-00A0C93EC93",
+            "C12A7328-F81F-11D2-BA4B-00A0C93EC93B0",
+            "C12A7328F-81F-11D2-BA4B-00A0C93EC93B",
+            "C12A7328-F81F-11D2-BA4B-00A0C93EC93G",
+            "+12A7328-F81F-11D2-BA4B-00A0C93EC93B",
+            "{12A7328-F81F-11D2-BA4B-00A0C93EC93}",
+            "C12A7328-F81F-11D2-BA4B-00A0C93EC9è",
+        ] {
+            assert_eq!(wrong.parse::<Guid>(), Err(NotAGuid), "{wrong:?}");
+        }
     }
 
     #[test]
