@@ -13,26 +13,29 @@ tested on the build machine:
 cargo test
 ```
 
-709 tests. The programs themselves have nothing the build machine could
-run; the tool of their folder has 8 tests of its own (`cargo test` in
-`DuffOS Apps`).
+1006 tests. (Five more are named as ignored: examples in the documentation
+of the SDK, which are written to be read and not run.) The programs
+themselves have nothing the build machine could run; the tool of their
+folder has 9 tests of its own (`cargo test` in `DuffOS Apps`).
 
 | Crate | What its tests cover |
 |-------|----------------------|
-| `duffos-kcore` | ACPI table parsing (including damaged tables), ATA identify data, keyboard scan codes, mouse packets, PCI class names, the heap allocator (against a model, with random operations), the log ring buffer, the arithmetic of a disk that is kept in pieces; the size a screen names in its EDID (also damaged, cut-off and interlaced ones) and which of the sizes on offer is taken; the settings text read and written, with lines that say nothing; for USB: requests and descriptors (including damaged and cut-off ones), the registers, rings and structures of an xHCI controller, the reports of keyboards and mice and the repeating of held keys, the SCSI commands and the wrappers of the bulk-only transport; the rules of a drag from one window to another: nothing happens while nothing is carried, and one drag at a time; the pointer over a window and off it again; an answer that counts only while the pointer is over its window; the button let go with an answer and without; the window the drag began in, which is given the drop whatever it said; Ctrl pressed and let go on the way; Escape; the window it began in closing, and the window under the pointer closing; who may read what was let go; and the taskbar: a button that brings its window after the pointer has rested on it, a pointer that only passes, a button of several windows that shows them and a picture that brings one, a window that closes meanwhile, and the button let go on the taskbar; for the network adapters of the e1000 family: the three models by their numbers, the link as the status register tells it, the address in its registers and in the EEPROM, the two ways an EEPROM is read, and the descriptors of both rings; an event of the USB controller and a descriptor of the network adapter that are written while the driver looks at them, read whole all the same; and a wait with an end, over when its time has passed and not before, also with a counter that is a little behind or starts again from zero |
-| `duffos-fs` | GPT parsing, FAT32 name handling, the FAT cache; the driver against an independent implementation (`fatfs`) and an independent consistency checker: random operations (renaming and moving among them), a full volume, power loss after every single write, also of a rename, a disk request failing at every single point, 4000 damaged volumes |
+| `duffos-kcore` | ACPI table parsing (including damaged tables), ATA identify data, keyboard scan codes, mouse packets, PCI class names, the heap allocator (against a model, with random operations), the log ring buffer, the arithmetic of a disk that is kept in pieces; the size a screen names in its EDID (also damaged, cut-off and interlaced ones) and which of the sizes on offer is taken; the settings text read and written, with lines that say nothing; for USB: requests and descriptors (including damaged and cut-off ones), the registers, rings and structures of an xHCI controller, the reports of keyboards and mice and the repeating of held keys, the SCSI commands and the wrappers of the bulk-only transport; the rules of a drag from one window to another: nothing happens while nothing is carried, and one drag at a time; the pointer over a window and off it again; an answer that counts only while the pointer is over its window; the button let go with an answer and without; the window the drag began in, which is given the drop whatever it said; Ctrl pressed and let go on the way; Escape; the window it began in closing, and the window under the pointer closing; who may read what was let go; and the taskbar: a button that brings its window after the pointer has rested on it, a pointer that only passes, a button of several windows that shows them and a picture that brings one, a window that closes meanwhile, and the button let go on the taskbar; for the network adapters of the e1000 family: the models by their numbers, the link as the status register tells it, the address in its registers and in the EEPROM, the two ways an EEPROM is read, and the descriptors of both rings; for those of the igb family and for Realtek's the same, no model in two tables, and only those marked as tried that somebody has run; the steps of the Realtek driver against a made-up chip in 19 versions, whatever state it was left in, with no wait that has no end; an event of the USB controller and a descriptor of the network adapter that are written while the driver looks at them, read whole all the same; and a wait with an end, over when its time has passed and not before, also with a counter that is a little behind or starts again from zero; which vector a device gets, by message or on a line it shares, and when a line that nobody claims is given up; the capabilities of a PCI device, also a damaged list of them, and what is put into it to have it interrupt; the order of locks: two that are taken from both sides, and a circle over several; whose turn it is to show the lines of the log, and that nobody is kept busy with the lines of others; a reader of the log that goes on where it was, or was overtaken; which registers for vectors a processor has, how they are saved, and an emulator that says it has a way and does not let it be switched on; the commands, queues and answers of an NVMe disk; what a disk calls itself, made fit to be shown |
+| `duffos-fs` | GPT parsing, FAT32 name handling, the FAT cache; the driver against an independent implementation (`fatfs`) and an independent consistency checker: random operations (renaming and moving among them), a full volume, power loss after every single write, also of a rename, a disk request failing at every single point, 4000 damaged volumes; the same with sectors of 512 to 4096 bytes; a power cut at every moment of a long session (`tests/cut/`), against a model of what must be there: on a disk that does what it is told in that order, and on one that carries its writes out in any order until it is told to empty its cache, where the volume then says that it was being changed. Two of these tests are about the tests: a flush that is forgotten and a write that comes too late, both made on purpose, have to be noticed. When a volume is written out and marked as clean, and when it is nearly full; partition tables written, with the bytes `sgdisk` writes, on disks that are divided already, that have grown, and cut off half way; FAT32 file systems made in many sizes (`tests/format.rs`), used by both implementations, and cut off half way; the old partition tables (MBR); the marks by which volumes of other systems are known; which sectors of a disk belong to somebody |
 | `duffos-shell` | the command parser, the table of the commands (no name twice, each found by its name and by no other), the line editor, the scroll-back buffer with its selection and with a window that changes its size, every command on a real FAT32 volume in memory, odd input; the six commands of the network against a made-up network (`tests/network.rs`): every state the network can be in, `ipconfig` with an address from DHCP and by hand, renewing and giving back, `ping` with its count, its sums, Ctrl+C and a network that goes away under it, `nslookup`, `arp`, `netstat`, and `curl` with a body that has a length, comes in chunks or ends with the connection, to the screen and into a file, with every answer that is not the page, HTTPS, a server that falls silent and Ctrl+C |
 | `duffos-text` | the document behind Notepad and every text field: typing, deleting, the caret by characters, words, lines and pages, selecting, cutting and pasting, undo and redo, finding, tabs, both kinds of line ends |
 | `duffos-explorer` | on a real FAT32 volume in memory: what a window shows of a folder, the three orders, searching, the selection and the way back while folders change or vanish; sizes, dates and kinds in words; names that can and cannot be used, names for new things and for copies; copying, moving and removing whole folders, a folder that cannot go into itself, a copy that is called off half way and taken away again; several things chosen at once, as the list and the desktop both do it: one alone, one more or one less, a run from the last one, the mark moved without choosing, all and none, what stays chosen when the things change, and the words for it; the words for several things: how they are named in a question, what was deleted, copied and pasted, with one, two and many; the Recycle Bin as a place with a name of its own, the name of a thing that comes back beside a namesake, and the words about the bin; what is said of a shortcut that was put on the desktop, under its own name or under another, and of one that could not be made; what letting go of given paths over a given folder would do, a move, a copy or nothing, held against what pasting makes of the same paths, and the words for what was let go |
 | `duffos-desk` | what the desktop is made of: the text of a shortcut read, written and read back, with lines that end either way and words of a later version passed over, and every text that is none refused with what is wrong with it; the cells of the grid for the sizes of screen there are, a point to its cell and back, the first and the nearest free cell, a step with an arrow key; where several icons that are dragged or stepped together come to stand, the ones that are in the way and the edge of the screen included; which icon keeps which cell: places kept, a place whose icon is gone, a smaller screen that forgets none, more icons than cells, never two icons in one cell; the seven icons of a new desktop; on a real FAT32 volume in memory, a shortcut put into a folder under its name or, where that is taken, under the next free one, the shortcuts of a folder read with the texts that are none passed over, the shortcuts to one program taken out of a folder and the others left, and which of the seven a desktop lacks, by where its shortcuts lead and not by their names, with those put back and the folder made if it is gone; the Recycle Bin, on such a volume too: a record written and read back, and every text that is none; what never goes to the bin; a file and a folder put in, two things of one name, a number that is not given twice; a thing brought back to where it was, to a folder that is gone, and beside a namesake; removed for good; the bin emptied, and emptied half; the three rules of tidying; a delete, a bringing back and a removing cut off after every single write, each leaving the thing in one place, listed or gone; two programs that delete at one moment; a bin that is tidied under a delete; a volume without room |
-| `duffos-net` | addresses read as people write them and written back, masks and networks, the names of computers, an address by hand that has to make sense with its mask and its gateway; dates: every day of four centuries to seconds and back, dates there are not, zones in writing and the zone a clock stands for; the SNTP packet: the question, an answer read, the count that begins again in 2036, and what is no answer; HTTP as far as `curl` goes: addresses taken apart, the request, the head of an answer also in pieces, a body with a length, until the connection closes and in chunks, and chunks that cannot be read; amounts, spans of time and counts in words; how the network stands as the numbers that cross the border, and the line of the sign on the taskbar |
+| `duffos-net` | addresses read as people write them and written back, masks and networks, the names of computers, an address by hand that has to make sense with its mask and its gateway; dates: every day of four centuries to seconds and back, dates there are not, zones in writing and the zone a clock stands for; the SNTP packet: the question, an answer read, the count that begins again in 2036, and what is no answer; HTTP as far as `curl` goes: addresses taken apart, the request, the head of an answer also in pieces, a body with a length, until the connection closes and in chunks, and chunks that cannot be read; amounts, spans of time and counts in words; how the network stands as the numbers that cross the border, and the line of the sign on the taskbar, also for an adapter for Wi-Fi |
+| `duffos-random` | the cipher against the published values of ChaCha20 (RFC 8439); no answer and no key that comes twice; when enough was collected and what each source is worth, a generator that says the same again among them; the moments of events, which tell nothing if they repeat or follow a pattern; numbers below a limit, each as likely as the others |
+| `duffos-lang` | the files of a language read line by line, where a wrong line costs only itself; a text found among many; values in the places the translation gives them, and one that is not read as a text; one word with two meanings; dates, days and numbers as English and as Italian writes them; the texts a source marks, found with their lines, and what only looks like a mark; what a new language has to fill in |
 | `duffos-abi` | the numbers of the system calls and the error codes, each with its own number and words; the layout of every structure that crosses the border between a program and the kernel, and each of them as bytes; the promise that a program goes on running (`tests/frozen.rs`): everything the contract holds against the text file of each version, `tests/contract-<version>.txt`, which is never edited; no number with two meanings; nothing defined that is in no table; and, read in the source of the kernel, every released call answered in the file of its group |
 | `duffos-exe` | a well-formed executable; every way a header or a part can be wrong (parts that overlap, lie outside the memory of a program, are writable and executable at once); a file cut at every length; the note that makes a file a DuffOS program, laid out the way the loader reads it, and read by parts without loading the file; programs of every version of the contract the system keeps, and one of a later version told as that, whatever it is made of; the programs of 0.6.0 in `tests/frozen` |
-| `duffos-gfx` | what a window and its program tell each other: every event to the six numbers that cross the border and back, the items of a menu to bytes and back, and what is cut short or stands for nothing refused; the pictures: every one has a name and shows something at every size; a drawing read from its description, and one that is none refused with the place of the trouble; the grid of characters of a window; events, keys, icons, menus and pointers with the numbers they had in 0.6.0 (`tests/frozen.rs`) |
-| `duffos-registry` | keys brought into one form; values of every kind written and read back; the text of a branch read and written back, with lines that say nothing counted and passed over, damaged texts, and a text that says whether it was written to its end; who may write where; changes counted for those who wait; the search the firmware uses, with the text coming in pieces and cut at every place; the settings of the system read from their keys, group by group: each key by its name, what a value does, the value written back, and what the log says about a wrong one; the programs of the system and the ones a key adds; the kinds of files, with and without what the registry says about them; the settings of the network: what holds when nothing is set, every key read, an address by hand that needs nothing but itself, what cannot be used named, and what is written read back |
+| `duffos-gfx` | what a window and its program tell each other: every event to the six numbers that cross the border and back, the items of a menu to bytes and back, and what is cut short or stands for nothing refused; the pictures: every one has a name and shows something at every size; a drawing read from its description, and one that is none refused with the place of the trouble; the grid of characters of a window; events, keys, icons, menus and pointers with the numbers they had in 0.6.0 (`tests/frozen.rs`); the two themes: the light one with the 29 colours there always were, whatever is written on something with the contrast it needs to be read, in both themes and with each accent, and everything that is drawn following the palette and coming back (`tests/palette.rs`); the characters that are built in, those drawn by hand, a font file read, asked for once, and refused where it is not whole; the parts windows are built from: buttons, the handle of a scroll bar, a field, and one that shows a dot for each character, out of which nothing can be copied and whose letters are wiped |
+| `duffos-registry` | keys brought into one form; values of every kind written and read back; the text of a branch read and written back, with lines that say nothing counted and passed over, damaged texts, and a text that says whether it was written to its end; who may write where; changes counted for those who wait; the search the firmware uses, with the text coming in pieces and cut at every place; the settings of the system, the look and the language among them, read from their keys, group by group: each key by its name, what a value does, the value written back, and what the log says about a wrong one; the programs of the system and the ones a key adds; the kinds of files, with and without what the registry says about them; the settings of the network: what holds when nothing is set, every key read, an address by hand that needs nothing but itself, what cannot be used named, and what is written read back |
 | `duffos-pack` | SHA-256 against the published examples and in pieces of every length; a package built and read back; every way a package can be wrong (a sum, a name that leads out of the folder, a head that is cut, a description that disagrees with the program, a program made for a newer DuffOS); installing, updating, uninstalling and undoing on a volume and a registry in memory, with the installation cut off after every single step and the undoing cut off as well; the room a package needs; packing a program from its file and its folder `files`; the option that has the compiler leave the place of the sources out of a program |
 | `duffos-sdk` | the parts of the SDK that are not system calls: the arguments of a program taken apart, a listing of the registry and of a folder read from the bytes the kernel hands over, the note `program!` builds; what is carried with the mouse as the bytes that cross the border and back, the numbers of the four answers to a drop, a label cut at a whole character, and the six pixels a pointer goes before a thing goes with it |
-| `xtask` | where each program goes on the volume, the note of a program of the system held against the system's list, a package made for a path that ends with `.duff`; the scenario parser, with every option and step there once and described at the top of its file; `{n}` and `{n:<name>}` in the texts that are looked for; the machine of a scenario as QEMU is told, with its processors, its disks and its network; what a scenario needs of QEMU; every scenario of the repository read and divided into six parts, each in one part and those of `option keep-image` with the one before them; `--part` and `--jobs` as they are written, the number of machines for a number of processors, their folders, the name of a kernel for a set of features, the lines of a scenario kept until it ends, and the scenarios a chosen one brings along; the source of the kernel read for assembly that lets the compiler move accesses to memory across it (`tests/barriers.rs`); the released programs in `tests/frozen` against their sums; the disk image layout, the correction of the folders `fatfs` writes, every structure of the ISO image that a firmware or another system reads, the texts of the release packages; the network of the scenarios (`lab.rs`): its steps read, frames taken apart at their lengths, the name server and the web server by their answers, and a guest made of `smoltcp` on a clock of its own that gets an address, has its lease renewed, loses it and gives it back, asks for names, the time and files, is connected to, and gets no answer at all from a lab that is mute |
+| `xtask` | where each program goes on the volume, the note of a program of the system held against the system's list, a package made for a path that ends with `.duff`; the scenario parser, with every option and step there once and described at the top of its file; `{n}` and `{n:<name>}` in the texts that are looked for; the machine of a scenario as QEMU is told, with its processors, its disks and its network; what a scenario needs of QEMU; every scenario of the repository read and divided into six parts, each in one part and those of `option keep-image` with the one before them; `--part` and `--jobs` as they are written, the number of machines for a number of processors, their folders, the name of a kernel for a set of features, the lines of a scenario kept until it ends, and the scenarios a chosen one brings along; the source of the kernel read for assembly that lets the compiler move accesses to memory across it (`tests/barriers.rs`); the font files, with every character of the font, and what is drawn from one of them; every text of the system and of the programs with its translation in each language there is, and every character of a translation in the font; the released programs in `tests/frozen` against their sums; the disk image layout, the correction of the folders `fatfs` writes, every structure of the ISO image that a firmware or another system reads, the texts of the release packages; the network of the scenarios (`lab.rs`): its steps read, frames taken apart at their lengths, the name server and the web server by their answers, and a guest made of `smoltcp` on a clock of its own that gets an address, has its lease renewed, loses it and gives it back, asks for names, the time and files, is connected to, and gets no answer at all from a lab that is mute |
 
 ## 2. Scenarios in QEMU
 
@@ -42,10 +45,10 @@ serial log, the screen (screenshots) and, after the machine is off, the
 contents of the disk image.
 
 ```
-cargo xtask test            # all scenarios, about 12 minutes with six machines at once
+cargo xtask test            # all scenarios; how long that takes is said below
 cargo xtask test m6         # those whose name contains "m6"
 cargo xtask test m4-reboot m8-iso                   # several parts of names
-cargo xtask test --jobs 1   # one machine at a time, about an hour for all
+cargo xtask test --jobs 1   # one machine at a time, well over an hour for all
 cargo xtask test --smp 4    # every machine with four processors, unless its scenario says how many
 cargo xtask test --part 2/6 # every sixth scenario, from the second: what a job of the CI runs
 cargo xtask script tests/scenarios/m4-shell.txt     # a single one, with its steps shown
@@ -63,30 +66,29 @@ of the files in `xtask/src/script/`, one file for each area:
 | `disk.rs` | what the machine starts from, its disks, files put on the volume beforehand; looking at the disks after the machine is off |
 | `input.rs` | the USB ports; the keyboard, the mouse, plugging in and pulling out |
 | `network.rs` | the network adapter and its cable; the lab |
-| `expect.rs` | waiting for a text, looking for one, screenshots, the end of the machine |
+| `expect.rs` | waiting for a text, looking for one, waiting until a point of the screen has a colour, screenshots, the end of the machine |
 
 A new option or step is a function in the file of its area, a line in its
 table `AREA`, and its description at the top; a test of `xtask` asks for
 the description.
 
 **Several machines at once.** `cargo xtask test` runs a quarter as many
-machines at once as the computer has processors, at most six; `--jobs`
-says another number. First it builds, one thing after the other, the
-programs and a kernel for each set of features the chosen scenarios ask
-for, and keeps each kernel as `build/kernels/<features>.efi` with its
-link map beside it. Nothing is built while machines run, so Cargo never
-runs twice at once. Then whichever machine is free takes the next
-scenario in the order of the names. Each machine has a folder of its own,
-`build/machines/<number>/`, with its disk image, its ISO image, the
-variables of its firmware and its serial log; when only one machine runs,
-that folder is `build/` itself, as before, so that what a scenario left on
-`build/duffos.img` can be looked at afterwards (section 3). The seven
-scenarios that go on with the disks of the one before them (`option
-keep-image`: the `-2` ones and `m4-power-loss-3`) run right after it, on
-the same machine. With several machines the lines of a scenario are printed
-together when it has ended, the lab's among them; with one, as they come.
-Each machine talks to its QEMU over a connection on a port the system
-chooses, and so does its lab.
+machines at once as the computer has processors, at most six; `--jobs` says
+another number. First it builds, one thing after the other, the programs and
+a kernel for each set of features the chosen scenarios ask for, and keeps
+each kernel as `build/kernels/<features>.efi` with its link map beside it.
+Nothing is built while machines run, so Cargo never runs twice at once. Then
+whichever machine is free takes the next scenario in the order of the names.
+Each machine has a folder of its own, `build/machines/<number>/`, with its
+disk image, its ISO image, the variables of its firmware and its serial log;
+when only one machine runs, that folder is `build/` itself, as before, so
+that what a scenario left on `build/duffos.img` can be looked at afterwards
+(section 3). The ten scenarios that go on with the disks of the one before
+them (`option keep-image`: most of the `-2` ones, `m4-power-loss-3` and
+`s2-sync-3`) run right after it, on the same machine. With several machines
+the lines of a scenario are printed together when it has ended, the lab's
+among them; with one, as they come. Each machine talks to its QEMU over a
+connection on a port the system chooses, and so does its lab.
 
 Six at once is what this computer (24 processors) was measured with. The
 same machine, started 1, 4, 6, 8 and 12 times at once, reached its desktop
@@ -96,25 +98,48 @@ scenario took 1.1 to 1.2 times as long as with one machine: most of a
 scenario is waiting for the runner's own pace, which six machines do not
 slow down. The short ones that compute most, the starts from the ISO image
 among them, took up to three times as long, and passed. (On a machine with
-four processors, under Linux and without an accelerator, all 147 with three
-at once took 24 minutes and 42 seconds.)
+four processors, under Linux and without an accelerator, all 186 with three
+at once took 30 minutes and 42 seconds. Such a machine is busy then, and a
+scenario that computes much can come close to the time it may take:
+`m7-disk-full` once needed more than the 600 seconds it has for one copy,
+and passes when there is less to do.)
 
 Scenarios build the kernel with test-only features. They are never part of
 a normal build:
 
 | Feature | What it adds |
 |---------|--------------|
-| `test-mirror` | copies to the serial port what the desktop and the programs do: which window is in front, where a window is after it was moved or resized, every menu with its items and what was chosen, every question a window asks and the answer, what the Command Prompt prints, what a File Explorer shows, where the caret of a Notepad is, what goes to the clipboard, what the Installer found in a package. The programs are built once, without features: a test kernel tells a program at its start that it is one, and answers a call (`TEST_LINE`) that every other kernel refuses. It also measures how quickly windows react (`desktop| timing: ...`) |
-| `crash-test` | the shell command `crash`. The prompt is a program and can do none of this itself: it asks the kernel (`TEST_KERNEL`), which only this build does. `crash` brings the kernel down in several ways, makes the shutdown code skip its first methods, makes a Command Prompt stop answering (`crash stall`), makes it do what a program may not do or give up (`crash program`, `crash program panic`), writes the kernel's test program to a file (`crash test-program <path>`) and counts page frames around fifty runs of a program (`crash programs`) |
+| `test-mirror` | copies to the serial port what the desktop and the programs do: which window is in front, where a window is after it was moved or resized, every menu with its items and what was chosen, every question a window asks and the answer, what the Command Prompt prints, what a File Explorer shows, where the caret of a Notepad is, what goes to the clipboard, what the Installer found in a package. The programs are built once, without features: a test kernel tells a program at its start that it is one, and answers a call (`TEST_LINE`) that every other kernel refuses. It also measures how quickly windows react (`desktop| timing: ...`). And it watches the order in which the locks of the kernel are taken: two that are taken in one order here and in the other there stop it, although one processor could never hang on them; at the shutdown it says how many there were |
+| `crash-test` | the shell command `crash`. The prompt is a program and can do none of this itself: it asks the kernel (`TEST_KERNEL`), which only this build does. `crash` brings the kernel down in several ways, makes the shutdown code skip its first methods, makes a Command Prompt stop answering (`crash stall`), makes it do what a program may not do or give up (`crash program`, `crash program panic`), takes a lock of the kernel twice or two in both orders (`crash lock`, `crash mutex`, `crash lock order`), panics in the middle of a line of the log (`crash log`), has the kernel use the registers for vectors in the middle of a call (`crash registers`), writes the kernel's test program to a file (`crash test-program <path>`) and counts page frames around fifty runs of a program (`crash programs`) |
 | `small-screen` | uses at most 640x480 pixels of the screen |
 | `force-x2apic` | switches the local APIC to x2APIC mode before setting it up, as some firmware does and that of QEMU and VMware does not |
-| `start-windows` | opens a File Explorer and a Command Prompt at the start, as the system did by itself up to 0.4. The scenarios that were written against those two windows carry it, so that they still test what they tested (109 of the 147); the scenarios of phase 5 (`p5-*`) do not, and start with no window, as the system of a user does. In such a build the Desktop is started after the two, as program 9 |
+| `force-msi-x` | has the network adapter 82574L interrupt by the messages of its table (MSI-X), which its driver leaves alone otherwise |
+| `lose-messages` | sends the messages by which devices interrupt to a processor that does not exist, which is what it looks like if a chipset or a firmware keeps them from arriving |
+| `force-pch` | takes the 82574L of QEMU for the adapter in a chipset with an I219, which no emulator has, to run what the driver does for those alone |
+| `force-i210` | takes the 82576 of QEMU for an I210, for the same reason |
+| `start-windows` | opens a File Explorer and a Command Prompt at the start, as the system did by itself up to 0.4. The scenarios that were written against those two windows carry it, and so do most of the new ones, which need a prompt to type into (148 of the 186); the scenarios of phase 5 (`p5-*`) do not, and start with no window, as the system of a user does. In such a build the Desktop is started after the two, as program 9 |
 
 In a build with `crash-test` the Desktop has one key more: F12, pressed
 while the keyboard is with the desktop, makes it write where no program
 has memory. `p5-desktop-fault` uses it.
 
-What the scenarios cover (`tests/scenarios/`):
+What the scenarios cover (`tests/scenarios/`). The first part of a name
+says where a scenario belongs. Up to 0.6 that was the phase it came with:
+`m2` to `m9` for the milestones of the first one, `p2` to `p6` for the
+others. Since phase 7 it is an area of the plan (`PLAN-PHASE-7.md`), some
+with the number of the area behind the letter:
+
+| Letter | Area |
+|--------|------|
+| `i` | installing, starting, updating (1) |
+| `s` | disks and files (2) |
+| `b` | buses, input, devices (3) |
+| `k` | the kernel (4) |
+| `u` | security (5) |
+| `e` | energy (6); none yet |
+| `n` | the network (7) |
+| `d` | the desktop (8) |
+| `a` | sound and programs (9); none yet |
 
 | Scenarios | Subject |
 |-----------|---------|
@@ -141,7 +166,7 @@ What the scenarios cover (`tests/scenarios/`):
 | `m6-fallback-*` | every way of powering off and restarting, including a machine that cannot be turned off |
 | `m6-panic`, `m6-page-fault`, `m6-stack-overflow`, `m7-out-of-memory` | the panic screen and its serial copy |
 | `m7-bad-input`, `m7-keys`, `m7-mouse` | malformed commands; keys that mean nothing to the program that gets them, the keys that belong to the desktop, overlong lines, typing while a command prints; the mouse buttons alone and together, the wheel, a window dragged and the File Explorer used while the Command Prompt prints |
-| `m7-disk-full`, `m7-disk-read-error`, `m7-disk-write-error`, `m7-disk-timeout` | a full disk; sectors that cannot be read or written; a disk that stops answering |
+| `m7-disk-full`, `m7-disk-read-error`, `m7-disk-write-error`, `m7-disk-timeout` | a full disk, with the notice of the desktop that says so and what helps; sectors that cannot be read or written; a disk that stops answering |
 | `m7-damaged-boot-sector`, `m7-damaged-fat` | a volume whose boot sector or file allocation table is destroyed |
 | `m7-no-display`, `m7-no-keyboard-controller` | machines without a screen or without PS/2 ports |
 | `m7-memory-51m`, `-52m`, `-53m`, `-64m`, `-73m`, `-80m`, `-6g` | too little memory for the kernel (51.625 MiB: the amounts at which its heap cannot grow lie half a megabyte apart, and move with the size of the kernel); for the first task (52.19 MiB, between two amounts a quarter of a megabyte apart); for any program and for the desktop; enough for the desktop and for no program, the one that draws the icons included, so that the desktop is plain and a notice says why; enough for the icons and one program at work, and not for a second; enough for the icons and two programs at work; and more than 4 GiB. Each stops, or goes on, with a line that says what is missing |
@@ -159,7 +184,7 @@ What the scenarios cover (`tests/scenarios/`):
 | `m9-usb-disk-read-error`, `-write-error`, `-timeout`, `-removed` | a USB disk with sectors that cannot be read or written; one that stops answering, and works again after the driver has reset it; one that is pulled out while it holds the root file system |
 | `p4-hello`, `p4-prompt-runs-programs` | a program built against the SDK prints from ring 3, reads the file named as its argument and ends with its code; the prompt starts a program by the path of its file, shows what it writes, sends it to a file, says how it ended, ends it with Ctrl+C; the Task Manager lists a program without a window and ends it; a program that still runs at shutdown is ended |
 | `p4-twins` | two copies of one program run at once and keep different numbers at the same address; a program starts another one, reads what it writes and waits for it; fifty starts leave no page frame behind |
-| `p4-faults` | every mode of `faults.app`: the memory of the kernel read, written and run, a null pointer, its own code written to, its own data run, a division by zero, a privileged instruction, a port, a vector register, a stack that runs out, a panic, more memory than a program may have, memory that it has given back, bad pointers and unknown numbers handed to system calls, a loop that never ends, keys of the registry that are not its own. Each ends that program with its line in the log, and the prompt answers afterwards |
+| `p4-faults` | every mode of `faults.app`: the memory of the kernel read, written and run, a null pointer, its own code written to, its own data run, a division by zero, a privileged instruction, a port, a calculation of the x87 unit it had asked to be stopped for, a stack that runs out, a panic, more memory than a program may have, memory that it has given back, bad pointers and unknown numbers handed to system calls, a loop that never ends, keys of the registry that are not its own. Each ends that program with its line in the log, and the prompt answers afterwards. The vector registers are every program's to use: two programs keep numbers in them at the same time, and each finds its own |
 | `p4-damaged`, `p4-not-a-program` | program files that are cut in half, would load code into the memory of the kernel, ask for memory that is writable and executable, or have no note; one that was built for a newer DuffOS, which is told apart from the damaged ones; a text with the ending of a program. None is started, and the prompt and the log say why |
 | `k-old-programs` | three programs of 0.6.0, as they were released (`tests/frozen`), put on the volume and started on the system of today: `hello.app` with its files, its code, two copies at once and the registry; `faults.app`, whose errors have the numbers and whose ends have the reasons they had; `notepad.app` with a file, the mouse, a menu, the clipboard, its window at full size, the panel that chooses a file and the question at the shutdown. Where it fails, the system has broken the promise about its contract, and the system is what has to be put right |
 | `p4-registry-prompt`, `p4-registry-programs` | `reg` stores, lists and removes values; every change is in the file of its branch at once and there again after a restart; a branch that holds nothing has no file. A program keeps values under `apps/<its id>`, waits for a part of the registry to change, and can change nothing that is not its own |
@@ -192,8 +217,8 @@ What the scenarios cover (`tests/scenarios/`):
 | `p5-drag-programs` | onto other programs: onto the Command Prompt, where the path is written behind `cat ` that was typed, one with a blank in quotes, and Enter shows the file; onto Notepad, which opens the file, and asks first when there are changes that are not saved, with each of its three answers; two files together and a folder, which Notepad does not take; onto Settings, which takes nothing and goes on working; the disk image afterwards |
 | `p5-drag-windows` | windows reached on the way: with a file carried, the pointer rests on the taskbar button of a window that is covered, and of one that is minimized, and the window comes to the front and takes the file; a button that stands for two windows shows their pictures, and resting on one brings that window; pictures of the panel beside the pointer with each of its signs, for a move, a copy and nothing; Alt+Tab on the way, which calls the drag off, and a click afterwards that selects a row |
 | `p6-net-boot` | the network at the start and at the shutdown, on a machine with an 82540EM in the lab: the adapter found with its address on the cable, started, the stack with the name of the computer, the link, the address from the DHCP server, the clock set from the time server, each a line of the log in this order before the desktop; the lab saw the name `duffos`; the taskbar's clock begins with the time of the network; `ipconfig /all`; at the shutdown the two lines of the network after the programs and before the input; no warning |
-| `p6-net-e1000e`, `p6-net-82545em` | the same start with the other two adapters, an 82574L and an 82545EM, and a ping that the gateway answers |
-| `p6-net-unknown-adapter` | a virtio adapter and a Realtek RTL8139: each named in one line of information with its numbers and "it is not used"; the system starts as without an adapter, the commands say that there is none, and nothing warns |
+| `p6-net-e1000e`, `p6-net-82545em` | the same start with the other two adapters, an 82574L, which interrupts by message, and an 82545EM, and a ping that the gateway answers |
+| `p6-net-unknown-adapter` | a virtio adapter and an AMD PCnet: each named in one line of information with its numbers and "it is not used"; the system starts as without an adapter, the commands say that there is none, and nothing warns |
 | `p6-net-cable` | the cable pulled: the address given up, `ipconfig` and `ping` say that there is no cable; put back: the DHCP server asked anew, the address again; pulled under a connection that `knock` holds: the connection ended and the program told |
 | `p6-net-dhcp` | a DHCP server that is silent at the start: the system starts, says that no address has come, and warns after ten seconds; the address once the server answers; a lease of twenty seconds renewed after half of it, with the line of the log and the request in the notes of the lab; the server silent until the lease has run out, the warning, and the address again |
 | `p6-net-user` | QEMU's own network with the adapter `cargo xtask run` and the QEMU package use: 10.0.2.15 from 10.0.2.2; closed as it is here, QEMU names neither a gateway nor a name server ("no gateway; no DNS server" in the log, `none` twice in `ipconfig`), the log warns once that there is no name server to ask for the time, and `nslookup` says the same; 10.0.2.2 answers four pings all the same and is in the list of `arp` |
@@ -206,8 +231,34 @@ What the scenarios cover (`tests/scenarios/`):
 | `p6-net-taskbar` | the sign beside the clock on a machine of the lab: what it says with the pointer on it when connected, with the cable out, while a DHCP server that is silent is asked, and after the address was given back; a click opens Settings on the page "Network"; with Settings on another page, a click brings that page and no second Settings |
 | `p6-net-settings` | the page "Network" with the keyboard, whose Tab goes from the top down: what it shows; Renew, and its sentence in the place of the lease; the switch off, which opens the four fields with what the computer has; an address that is none and one that stands for the whole network, each refused with its sentence; a good one, in use at once (the log, the lab, which is now asked from the new address, `ipconfig` and a ping); the switch on again; a name of the computer that cannot be one, and one that can, which the DHCP server hears; the time from the network off and on; the registry with what was set |
 | `p6-clock` | Clock 2.1.0 installed and started from the Menu: the page Clock with the seconds, H, the dial switched on; an alarm made with the keyboard (a minute later than offered, a name, Snooze 10 min), opened again and left with Escape; a timer set from 5 minutes to 3 seconds with the arrow keys, which rings and is answered with OK; the stopwatch with three laps, stopped and set back; every window put away, and the alarm rings: the window of Clock comes to the front by itself ("focus 3 Clock"); Snooze; the alarm that rang once is off; the registry keeps `hours`, `dial` and the alarm |
-| `p6-registry-editor` | the Registry Editor with the keyboard: in the Menu below the Task Manager; with nothing stored, the settings of the system show with their defaults; the date of the taskbar switched off and saved (the log says so), then deleted after a question, and its default shows again; words looked for in the whole registry, and the time zone found that way changed; in the branch `apps`, a line without "=" refused, a number made, a number that is no number refused, Escape, a right one saved, and the value deleted with its folder; what `reg set` and `reg rm` at the Command Prompt change shows in the window by itself |
+| `p6-registry-editor` | the Registry Editor with the keyboard: in the Menu below the Task Manager; with nothing stored, the settings of the system show with their defaults, the language first and then the look; the date of the taskbar switched off and saved (the log says so), then deleted after a question, and its default shows again; words looked for in the whole registry, and the time zone found that way changed; in the branch `apps`, a line without "=" refused, a number made, a number that is no number refused, Escape, a right one saved, and the value deleted with its folder; what `reg set` and `reg rm` at the Command Prompt change shows in the window by itself |
 | `p6-net-task-manager` | the box of the network in the Task Manager: connected; counting while `curl` fetches 2.5 MB; "no cable" with the cable out and "connected" again; the task `network` in the list; the file compared byte for byte on the disk after the shutdown |
+| `s2-sync`, `-2`, `-3` | what outlasts a power cut: a file that a program puts in the place of another one and waits for (`faults.app replace`), and is refused where the files are the system's; `sync` at the prompt; a value of the registry; the machine switched off right after the last of them. Then a start that checks the volume, finds nothing to put right and changes nothing, switched off again; then one that has nothing to check |
+| `s2-settle`, `-2` | half a minute after the last change the volume is marked as clean, and the machine switched off without a shutdown: the next start checks nothing. A change right before a shutdown is marked as clean by that |
+| `s2-usb-disk-removed-busy` | the USB disk with the root file system pulled out in the middle of a request that hangs: it ends at once and with the right reason, whatever wants the disk afterwards fails without waiting, and the system can still be shut down |
+| `b-irq-msi`, `b-irq-msi-x` | the 82574L interrupts by message, once in each of the two ways: asked for one interrupt at the start, looked at no more after that; an address, a ping; at the end the interrupt is given back, and the log says how many came |
+| `b-irq-none` | an adapter with nothing but an interrupt line (82540EM): the log says that it is looked at instead, and the network runs |
+| `b-irq-lost` | the messages of the adapter do not arrive (`lose-messages`): a warning that says so, the adapter looked at, and the network running |
+| `k-forget-pages` | the interrupt with which one processor asks another to forget a page, tried by the only one on itself; programs that come and go without a frame getting lost; how many pages were taken away, in the log of the shutdown |
+| `k-lock-twice`, `k-mutex-twice`, `k-lock-order` | a lock of the kernel taken twice, of both kinds, and two taken in both orders: each a panic that names the lock and the place, and no machine that stands still |
+| `k-log-order` | the test of the log at the start; several programs that write at once, line by line; a panic while one line is half on the serial port and another one waits behind it: both are there before the report |
+| `k-registers`, `-fxsave`, `-no-avx`, `-xsave`, `-refused` | the registers for floating-point numbers and vectors on five kinds of processors (all that QEMU has; only the oldest way of saving them; without AVX; with `xsave` and not `xsaveopt`; one that says it has `xsave` and never gets it switched on): a new program finds them clean, keeps what it puts there while others run and while the kernel uses them, and is ended by the calculation it had asked to be stopped for |
+| `u-protected-folders` | the folders of the system by their short names of FAT32: `/APPS~1` is as closed to a program as `/Apps`, also by a roundabout path; a folder that is nobody's is open by both names |
+| `n-net-igb`, `n-net-rtl8139` | an Intel 82576 and a Realtek RTL8139C+: found, with an address; 2.5 MB over HTTP, compared on the disk afterwards, so that both rings are gone round many times; the cable pulled and put back; a restart with the cable out, which is noticed when it is in |
+| `n-net-chipset`, `n-net-igb-i210` | what the drivers do for the adapter of a chipset and for an I210 alone, on the adapter of QEMU that comes closest (`force-pch`, `force-i210`): none of it is in the way of one that works, and the log says that this one was never tried on a real machine |
+| `n-net-two-adapters`, `n-net-rtl8139-beside-intel` | two adapters with two drivers: the first with a cable is used, whichever of them has it, and the log says why the other is not; without a cable in either the first one, and the network starts when it is in |
+| `n-net-adapter-fails` | an adapter whose address cannot be used, in its registers and in its EEPROM, and one beside it that is fine: a line with what stands in the registers of the first, and the second used without a wait |
+| `n-net-wifi` | a machine with an adapter of the class of those for Wi-Fi (QEMU's switch "rocker") and no other: named in the log, and the sign of the taskbar, Settings and `ipconfig` say that DuffOS has no driver for Wi-Fi |
+| `n-random` | random numbers of a processor that has a generator, there before the first program; others each time; no file for a seed |
+| `n-random-firmware` | a processor without a generator, and a firmware that has one |
+| `n-random-seed` | a computer that has neither: the seed that one run leaves for the next, used once and replaced at once; no program can read it, by its own name or by the short one, nor rename it or the folder it is in, nor put a file in its place; it can be deleted |
+| `n-random-none` | a machine on which nothing is uneven: the system says that it has nothing to make random numbers from, and a program that asks is told so and gets none |
+| `n-time-utc` | universal time for programs: from the time server, whatever the taskbar shows; without it from the clock of the computer and the zone, where one is set |
+| `d8-appearance` | the theme, the accent, the scale and the language as values of the registry: a program without a window asks for them, those with one are told, also the one that draws the background; a value that is none is named in the log; a program of 0.6.0 goes on as it was; all of it there after a restart |
+| `d8-theme` | the two themes and three of the accents while windows are open: the background, the taskbar, a File Explorer and a Command Prompt looked at after each change, by the colour of a point; the menus, the small pictures and a notice in the dark; back to the light picture there was before; a program of 0.6.0, which stays light, and the prompt that waits for it, which does not; a restart that comes up dark |
+| `d8-theme-programs` | every program in the dark theme, 24 pictures: they are to be looked at |
+| `d8-font` | the letters of Western Europe, which are built in; those of Central Europe, for which the font file is read when the first of them is drawn, by a program for its window and by the kernel for a title |
+| `d8-font-damaged` | a font file that is none, and one that is not there: question marks, one line in the log, and a text that is saved as it was |
 
 **Numbers that a scenario is not about.** The free space of a volume, the
 size of a program and the number of icons change with every program that
@@ -257,9 +308,10 @@ machine has no network adapter unless its scenario asks for one with
 | `user` | QEMU's own network, closed (`restrict=on`): QEMU gives 10.0.2.15 and answers a ping at 10.0.2.2, names no gateway and no name server, and nothing leaves the build machine |
 
 `option adapter` chooses the adapter by QEMU's name: `e1000` (when
-nothing is said), `e1000e`, `e1000-82545em`, or `rtl8139` and
-`virtio-net-pci`, for which DuffOS has no driver. The address of the
-adapter on the cable is always 52:54:00:12:34:56.
+nothing is said), `e1000e`, `e1000-82545em`, `igb`, `rtl8139`, or `pcnet`
+and `virtio-net-pci`, for which DuffOS has no driver. The address of the
+adapter on the cable is always 52:54:00:12:34:56. A second adapter comes
+from a line `option qemu`, and has the first place on the bus then.
 
 What the lab is, to the machine:
 
@@ -292,10 +344,18 @@ the machine that makes it. `m7-x2apic` needs QEMU 9.0 or newer; with an
 older one it is skipped. The CI therefore runs all of them in that QEMU
 build, and on Linux only eight that do not depend on such things.
 
-On 22 December 2026 all 147 ran under Linux, with the QEMU 8.2.2 and the
-firmware of Ubuntu 24.04 and without an accelerator: 140 passed, the five
-memory scenarios just named failed, and `m4-whpx` and `m7-x2apic` were
-skipped.
+On 22 December 2026 all 147 of that time ran under Linux, with the QEMU
+8.2.2 and the firmware of Ubuntu 24.04 and without an accelerator: 140
+passed, the five memory scenarios just named failed, and `m4-whpx` and
+`m7-x2apic` were skipped. On 23 December 2026 all 186 ran there: 177
+passed, the same two were skipped, and seven failed. Five were the memory
+scenarios; the other two, `m7-disk-timeout` and `m9-usb-disk-timeout`, had
+found a fault, and passed when it was corrected (see `PROGRESS.md`).
+
+One scenario depends on the hour: `p6-clock` sets an alarm a minute or two
+ahead, and fails if that is in the next hour: not to be run in the last two
+minutes of one. It has also opened the Menu a moment too early on a busy
+machine.
 
 The `m9-usb-*` scenarios name the ports their devices are found on, which
 follows from how QEMU's `qemu-xhci` controller is built: four sockets, each
@@ -318,20 +378,22 @@ cargo xtask image && cargo xtask iso && sudo scripts/check-images.sh
 It needs Linux and root, because it attaches the images as loop devices and
 mounts them (read-only). Linux has to find the partition table of the disk
 image and both partitions; mount both file systems; find the kernel on the
-first and, on the second, exactly the files of `rootfs/`, the programs,
-and what the build tool adds for a new desktop (the folder `/Home/Desktop`
-with its seven shortcuts, which the script writes out for itself, and the
-empty folder `/System/Recycle`); find the partition
-table of the ISO image; mount it as ISO 9660 and see its three files; find
-the boot volume at the place the partition table names and identical to the
-file `EFIBOOT.IMG`; mount the boot volume and find the kernel and
-`LIVE.IMG` on it; and find in `LIVE.IMG` a partition named `DuffOS` with
-the same files as the second partition of the disk image. Where
-`fsck.vfat` is installed, it checks each of
-the four FAT file systems first, and anything it would repair counts as a
-failure. It has one remark on these volumes, which is not a fault: the
-count of free clusters is not filled in. The field is optional and `fatfs`
-leaves it open; DuffOS fills it in when it unmounts a volume.
+first and, on the second, exactly the files of `rootfs/`, the programs, and
+what the build tool adds for a new desktop (the folder `/Home/Desktop` with
+its seven shortcuts, which the script writes out for itself, and the empty
+folder `/System/Recycle`). **The script does not know the four font files
+yet** that the build tool puts into `/System/Fonts` since phase 7: it will
+say that the files of the volume are not the expected ones until it does.
+Linux also has to find the partition table of the ISO image; mount it as ISO
+9660 and see its three files; find the boot volume at the place the
+partition table names and identical to the file `EFIBOOT.IMG`; mount the
+boot volume and find the kernel and `LIVE.IMG` on it; and find in `LIVE.IMG`
+a partition named `DuffOS` with the same files as the second partition of
+the disk image. Where `fsck.vfat` is installed, it checks each of the four
+FAT file systems first, and anything it would repair counts as a failure. It
+has one remark on these volumes, which is not a fault: the count of free
+clusters is not filled in. The field is optional and `fatfs` leaves it open;
+DuffOS fills it in when it unmounts a volume.
 
 The same script looks at what DuffOS writes:
 
@@ -511,6 +573,11 @@ Command prompt
 - [ ] The window can be made larger and smaller; the text is wrapped again.
 - [ ] `notepad` opens an empty Notepad, `notepad /readme.txt` one with
       that file.
+- [ ] `echo kept > /tmp/kept.txt`, `sync`, and then the machine switched off
+      at once, not shut down: the next start says that the volume was not
+      unmounted cleanly and checks it, and the file is there. The same with
+      half a minute of doing nothing in place of `sync`: the next start
+      checks nothing.
 
 Notepad
 
@@ -669,6 +736,12 @@ Settings
 - [ ] After a restart everything is as it was set.
 - [ ] `reg system` at the Command Prompt lists what was set, and `reg set
       system/desktop/colour = Sand` changes the desktop at once.
+- [ ] `reg set system/appearance/theme = dark` turns everything dark while
+      it is open: the desktop, the taskbar, every window and what is in it;
+      nothing light is left, and everything can be read. `reg set
+      system/appearance/accent = Teal` changes the colour of what is chosen
+      and of the button that is meant. `reg rm` with either key brings back
+      what was there.
 
 Programs
 
@@ -840,11 +913,12 @@ server: VMware's NAT, which `cargo xtask vmware` sets, or QEMU's own
 network, which `cargo xtask run` sets)
 
 - [ ] The boot log has `Found network adapter at ... (Intel 82574L Gigabit
-      Ethernet ..., MAC ...)`, `Started network adapter`, `Started network
-      (smoltcp 0.14.0; computer name duffos; address from DHCP)`, `Network
-      link is up`, `Got an address from DHCP (...)` and `Set the clock from
-      the network (...)`, in this order, before the desktop. None of them
-      is a `[ WARN ]` or a `[FAILED]`.
+      Ethernet ..., MAC ...)`, `Routed the interrupt of the network adapter
+      at ... (MSI, ...)`, `Started network adapter (... interrupts by MSI)`,
+      `Started network (smoltcp 0.14.0; computer name duffos; address from
+      DHCP)`, `Network link is up`, `Got an address from DHCP (...)` and
+      `Set the clock from the network (...)`, in this order, before the
+      desktop. None of them is a `[ WARN ]` or a `[FAILED]`.
 - [ ] The sign beside the clock shows a cable that is in; with the pointer
       on it, "Connected:" and the address the log named.
 - [ ] `ipconfig /all` shows the adapter, its MAC address, the address, the
@@ -872,6 +946,9 @@ network, which `cargo xtask run` sets)
       one; `ipconfig /renew`: the address again.
 - [ ] The Task Manager shows the network in its fourth box; the amounts
       grow while `curl` fetches something.
+- [ ] `/samples/knock.app random` shows two rows of numbers, and others the
+      next time; `/samples/knock.app time` says what time it is in universal
+      time.
 - [ ] Shut down: the log has `Stopped network (...)` and `Stopped network
       adapter at ...` after the programs and before the input.
 - [ ] A machine without a network adapter (taken out in its settings):
@@ -900,6 +977,10 @@ and the keyboard, with a test build (`test-mirror,start-windows`):
   the time from `pool.ntp.org`, `nslookup` and two pings with
   `example.com`, two pings to 10.0.2.2, `curl` with the page, into a
   file and with `https`.
+
+That was with DuffOS 0.6.0, whose adapter did not interrupt. The items about
+interrupts, random numbers and universal time are of phase 7, and nobody has
+gone through them in VMware.
 
 What the scenarios do on the network of the lab (the cable, the switch,
 the address by hand, the page of Settings, the Task Manager) was not
@@ -1072,6 +1153,36 @@ Use
       the mouse works again. The same with the keyboard.
 - [ ] `dmesg > /tmp/boot.log` keeps the log on the stick, where another
       computer can read it (the second partition of the stick, FAT32).
+- [ ] `/samples/faults.app vector` and `x87` say what they say in QEMU, and
+      `/samples/faults.app sse` is ended because it "did a floating-point
+      calculation that it had asked to be stopped for": this last one only a
+      real processor can show. The line `Enabled the floating-point and
+      vector registers for programs (...)` of the boot log says what the
+      processor has; one with AVX-512 has never been seen.
+- [ ] The line `Started random numbers (seeded by ...)` of the boot log:
+      which generators the computer has.
+
+Network (with a cable in an adapter of the computer; every adapter of a real
+computer is one that nobody has tried, so all of this is worth a note)
+
+- [ ] `Found network adapter at ... (...)` with the right name and an address
+      (MAC) that is the one other systems show; after it the line that says
+      that the driver has not been tried on a real machine.
+- [ ] `Started network adapter`, and how it interrupts: by MSI, or looked at
+      100 times a second. A `[ WARN ]` that an interrupt did not arrive is
+      worth a note, and the network has to run all the same.
+- [ ] `Network link is up` with the speed of the cable, and an address from
+      the DHCP server. The cable out and in: both noticed.
+- [ ] `ipconfig /all` (link, speed, dropped frames), `ping` with the gateway,
+      `curl http://example.com/`, and a file of a few megabytes from a
+      server that speaks plain HTTP.
+- [ ] A restart from Windows or Linux into DuffOS, and back: the adapter
+      works on both sides.
+- [ ] **A Realtek RTL8125 first**, if there is one: its driver has the least
+      behind it, and is taken out again if it does not work. The number of
+      the chip that the log has for a Realtek adapter says which one it is.
+- [ ] An adapter that cannot be started has a `[FAILED]` line and one before
+      it with what stands in its registers: both, please.
 
 Shutdown
 
@@ -1079,6 +1190,9 @@ Shutdown
       `Restarting`, the computer starts again, and `/tmp/pc.txt` is there.
 - [ ] `shutdown`: the computer turns off. The next start does not say
       that the volume was not unmounted cleanly.
+- [ ] After `echo test > /tmp/cut.txt` and `sync`, the power taken away: the
+      next start checks the volume, and the file is there. No real disk or
+      stick has ever been asked whether it keeps what it says it has.
 
 When something fails, the lines that matter are those that start with
 `[FAILED]` or `[ WARN ]`, the line of the controller (it says which
@@ -1170,9 +1284,29 @@ it gets, and then go on without it.
   while a package is installed by something else writing at the same
   time.
 - The network on anything but the adapters of the virtual machines. The
-  driver has met QEMU's `e1000`, `e1000-82545em` and `e1000e` and, by
-  hand, VMware's `e1000e`; no adapter made of metal, and none of the
-  Intel adapters on the boards of current PCs, which it does not try.
+  drivers have met QEMU's `e1000`, `e1000-82545em`, `e1000e`, `igb` and
+  `rtl8139` and, by hand and before phase 7, VMware's `e1000e`; no adapter
+  made of metal. The other 105 of the 110 numbers in their tables stand
+  there from documents: 80 of the driver `e1000`, 21 of `igb`, 4 of
+  `realtek`. What `force-pch` and `force-i210` show is that the steps for a
+  chipset and for an I210 are in nobody's way, not that they are right.
+- Interrupts by message on a real board, where the chipset and the firmware
+  have a say, and in VMware. Only one adapter uses them, in QEMU.
+- Every kind of a mistake in SSE: QEMU without a virtual machine underneath
+  never reports one (exception 19), so the scenarios use the x87 unit, and
+  `faults.app sse` waits for a real processor. AVX-512 is in no emulator at
+  hand.
+- A power cut with a real disk. The scenarios switch a virtual machine off,
+  whose disk is a file of another system that goes on running; the host
+  tests have a disk that writes in any order until it is told to empty its
+  cache. Neither says what a real one does that is not true to its word.
+- Disks with sectors other than 512 bytes, NVMe disks, writing a partition
+  table and making a FAT32 file system, but for the host tests: the kernel
+  does none of it yet.
+- Random numbers of a real firmware, which often come from a chip that takes
+  its time; a processor whose generator has nothing to give for a while.
+- The larger sizes of the font on a screen: the files are there and read by
+  a test, and nothing draws with them yet.
 - The network of the scenarios is the build tool's own (the lab), and it
   is as patient as a program on the same computer: no frame is lost on
   the way, none comes twice or out of order, and the other end never
@@ -1197,15 +1331,20 @@ it gets, and then go on without it.
   mouse: `p6-net-settings` clicks the page in the list and goes on with
   the keyboard. The click on the sign of the taskbar is in two
   scenarios.
-- What came with phase 7 anywhere but under Linux with QEMU 8.2.2:
-  `k-old-programs`, `i1-target-disk` and `i1-target-disk-2` have not run
-  under Windows, with QEMU 11.1 or in the CI, and nothing of phase 7 has
-  been started in VMware. The Windows job of the CI runs every file in
-  `tests/scenarios`, so it will run them.
+- What came with phase 7 anywhere but under Linux with QEMU 8.2.2 (and a few
+  scenarios with 10.1.0): its 42 scenarios have not run under Windows, with
+  QEMU 11.1 or in the CI, and nothing of phase 7 has been started in VMware.
+  The Windows job of the CI runs every file in `tests/scenarios`, so it will
+  run them. The kernels with the test features `force-msi-x`,
+  `lose-messages`, `force-pch` and `force-i210` are built by the scenarios
+  that need them, and the Clippy of the CI does not name them yet.
 - The refusal of a package whose program was made for a newer DuffOS, by
   the Installer in its window: it is covered by the host tests of
   `duffos-pack`. That such a program is not started is in `p4-damaged`.
 - More than one processor at work. DuffOS uses the first one and leaves the
-  others halted; with `--smp 4` eighteen scenarios were run, and passed.
+  others halted; many scenarios were run with `--smp 4` along the way, which
+  shows no more than that the others are in nobody's way. (While the locks
+  were written, a second processor was started in a copy that is not in this
+  repository, and they held.)
 - Real hardware. DuffOS has only run in QEMU and in VMware Workstation.
   Section 6 is the list for the first try.
