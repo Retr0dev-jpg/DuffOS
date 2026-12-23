@@ -4,7 +4,7 @@
 option features test-mirror,start-windows,small-screen
 wait-serial "shell? /> " 120
 wait-log "explorer| /Home: 3 items" 20
-wait-serial "Started desktop (640x480, 2 windows)" 20
+wait-log "Started desktop (640x480, 2 windows)" 20
 line "reg set system/language = it"
 wait-log "[  OK  ] Changed the language of the desktop (Italiano, {n} texts for the desktop)" 10
 wait-serial "shell? /> " 20
