@@ -233,9 +233,10 @@ impl Field {
     /// Whether its numbers can be below zero. The language says that they can if
     /// the range begins there. A movement can in any case: some makers have
     /// copied a range from zero to ten for it, and a mouse that only goes to the
-    /// right and down is not what they have built.
+    /// right and down is not what they have built. (The numbers of an array are
+    /// places in a list, whatever else is said about them.)
     pub(crate) fn is_signed(&self) -> bool {
-        self.logical.0 < 0 || self.flags.is_relative()
+        self.logical.0 < 0 || (self.flags.is_relative() && self.flags.is_variable())
     }
 
     /// How long the way from the lowest to the highest value is, in hundredths

@@ -40,7 +40,8 @@ pub struct PadSettings {
     /// What happens when it is pressed: 0 the whole pad gives way like a button, 1
     /// it only feels how hard, 2 nothing, and it has buttons beside it.
     pub kind: Option<Place>,
-    /// 3 for a touchpad, 0 for the mouse it plays until it is told otherwise.
+    /// 3 for a touchpad, 2 for a touch screen, 0 for the mouse it plays until it is
+    /// told otherwise.
     pub input_mode: Option<Place>,
     /// Whether it reports fingers.
     pub surface_switch: Option<Place>,

@@ -386,6 +386,14 @@ fn keys_for_the_volume_with_a_bit_for_each() {
     assert_eq!(pressed(&mut keys, &[0b111]), [Control::Mute, Control::VolumeDown]);
     assert_eq!(pressed(&mut keys, &[0b1111_1000]), []);
     assert_eq!(pressed(&mut keys, &[]), []);
+
+    // A list of numbers of one byte. The maker calls it relative, as if a key was
+    // a movement; 0xE9 is 233 all the same and not minus 23.
+    let descriptor = [
+        0x05, 0x0C, 0x09, 0x01, 0xA1, 0x01, 0x15, 0x00, 0x26, 0xFF, 0x00, 0x19, 0x00, 0x2A, 0xFF, 0x00, 0x75, 0x08, 0x95, 0x01, 0x81, 0x04, 0xC0,
+    ];
+    let mut keys = controls(&descriptor);
+    assert_eq!(pressed(&mut keys, &[0xE9]), [Control::VolumeUp]);
 }
 
 #[test]
