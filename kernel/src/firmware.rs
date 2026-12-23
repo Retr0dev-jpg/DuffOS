@@ -389,7 +389,7 @@ pub fn start() {
         }
         // Nothing is asked for here: the firmware shows what it is worth when somebody
         // needs it.
-        Err(FsError::NotFound) => log_ok!("The variables of the firmware can be read and written"),
+        Err(FsError::NotFound) => log_ok!("Started access to the variables of the firmware (none is read before a program asks)"),
         Err(error) => log_warn!("Variables of the firmware — {MARK}: {error}"),
     }
 }
@@ -647,7 +647,7 @@ pub fn stop() {
     };
     asking.end();
     let (reads, writes) = (asking.reads, asking.writes);
-    log_ok!("Stopped using the variables of the firmware (read {reads} times, changed {writes} times)");
+    log_ok!("Stopped access to the variables of the firmware (read {reads} times, changed {writes} times)");
 }
 
 /// What the firmware can be asked to do with the machine.

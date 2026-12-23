@@ -7,7 +7,7 @@ option disk-bus sata
 option target-disk 256 windows
 option features test-mirror,crash-test,start-windows
 wait-serial "[  OK  ] Built page tables for the services of the firmware ({n} tables; {n} KiB of code, {n} KiB of data, {n} KiB of device memory)" 120
-wait-serial "[  OK  ] The variables of the firmware can be read and written" 60
+wait-serial "[  OK  ] Started access to the variables of the firmware (none is read before a program asks)" 60
 wait-serial "shell? /> " 120
 wait-log "explorer| /Home: 3 items" 20
 line "crash firmware"
@@ -30,7 +30,7 @@ line "crash firmware"
 wait-serial "shell| This start: Boot0001. Asked for the next: Boot0002." 20
 wait-serial "shell| Boot0004 DuffOS (\\EFI\\BOOT\\BOOTX64.EFI)" 10
 line "reboot"
-wait-serial "[  OK  ] Stopped using the variables of the firmware (read {n} times, changed 3 times)" 60
+wait-serial "[  OK  ] Stopped access to the variables of the firmware (read {n} times, changed 3 times)" 60
 wait-serial "[  OK  ] Unmounted / (volume marked clean)" 60
 wait-serial "Stand-in system started" 60
 wait-serial "This was start 1 with these variables of the firmware" 20

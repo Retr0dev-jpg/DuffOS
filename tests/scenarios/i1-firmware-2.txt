@@ -6,7 +6,7 @@ option target-disk 256 windows
 option keep-image
 option keep-firmware
 option features test-mirror,crash-test,start-windows
-wait-serial "[  OK  ] The variables of the firmware can be read and written" 120
+wait-serial "[  OK  ] Started access to the variables of the firmware (none is read before a program asks)" 120
 wait-serial "shell? /> " 120
 wait-log "explorer| /Home: 3 items" 20
 line "crash firmware"

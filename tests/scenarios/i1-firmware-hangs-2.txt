@@ -9,7 +9,7 @@ line "crash firmware next 0001"
 wait-serial "shell| This computer keeps its variables to itself; nothing was changed." 20
 line "shutdown"
 wait-exit 60
-expect-serial "[  OK  ] Stopped using the variables of the firmware (read 0 times, changed 0 times)"
+expect-serial "[  OK  ] Stopped access to the variables of the firmware (read 0 times, changed 0 times)"
 expect-serial "[  OK  ] Unmounted / (volume marked clean)"
 reject-serial "[FAILED]"
 reject-serial "kernel panic"
