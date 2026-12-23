@@ -6,7 +6,7 @@ use duffos_audio::convert::{Layout, Sample};
 use duffos_media::{Frame, Info, MediaError, Tags, open};
 
 use crate::device::Device;
-use crate::{Random, heard, names, rest, sample};
+use crate::{Random, difference, heard, names, rest, sample};
 
 const WAV: u64 = 1000;
 const FLAC: u64 = 6000;
@@ -72,6 +72,41 @@ fn every_sample_is_heard_as_it_was_made() {
     }
 }
 
+/// Those that are not as they were made, and where it is written what is to be heard.
+const LOSSY: [(&str, &str, u32, u8, &str); 13] = [
+    ("stereo.mp3", "stereo.mp3", 44_100, 2, "MP3"),
+    ("vbr.mp3", "vbr.mp3", 48_000, 2, "MP3"),
+    ("mono.mp3", "mono.mp3", 22_050, 1, "MP3"),
+    ("low.mp3", "low.mp3", 8000, 1, "MP3"),
+    ("plain.mp3", "plain.mp3", 32_000, 2, "MP3"),
+    ("tags.mp3", "tags.mp3", 44_100, 1, "MP3"),
+    ("tags-last.mp3", "mono.mp3", 22_050, 1, "MP3"),
+    ("stereo.ogg", "stereo.ogg", 44_100, 2, "Ogg Vorbis"),
+    ("mono.ogg", "mono.ogg", 22_050, 1, "Ogg Vorbis"),
+    ("six.ogg", "six.ogg", 48_000, 6, "Ogg Vorbis"),
+    ("other.ogg", "other.ogg", 48_000, 2, "Ogg Vorbis"),
+    ("tags.ogg", "tags.ogg", 44_100, 1, "Ogg Vorbis"),
+    ("made.ogg", "made.ogg", 44_100, 2, "Ogg Vorbis"),
+];
+
+#[test]
+fn what_was_made_smaller_is_heard_as_another_program_plays_it() {
+    for (name, expected, rate, channels, format) in LOSSY {
+        let (info, frames) = heard(&sample(name)).unwrap_or_else(|error| panic!("{name}: {error}"));
+        let expected = heard(&sample(&format!("heard/{expected}.flac"))).unwrap().1;
+        let tags = if name.starts_with("tags") { tags() } else { Tags::default() };
+        assert_eq!(info, Info { rate, channels, bits: 16, frames: Some(frames.len() as u64), format, tags }, "{name}");
+        // ffmpeg has left out the last packet of one of them.
+        let (frames, more) = frames.split_at(expected.len());
+        assert!(more.is_empty() || name == "tags.ogg" && more.len() == 128, "{name}");
+        let difference = difference(frames, &expected);
+        println!("{name}: {} moments, a difference of {difference}", frames.len());
+        // The decoder for the last two multiplies with 32,767 instead of 32,768.
+        let most = if matches!(name, "other.ogg" | "made.ogg") { 2 } else { 1 };
+        assert!(difference <= most, "{name}: {difference}");
+    }
+}
+
 #[test]
 fn kinds_that_are_not_read_have_a_name() {
     for (name, why) in [
@@ -88,6 +123,9 @@ fn kinds_that_are_not_read_have_a_name() {
         (b"\x30\x26\xB2\x75\x8E\x66\xCF\x11\xA6\xD9", "WMA"),
         (b"MThd\0\0\0\x06\0\x01", "MIDI"),
     ];
+    for (name, kind) in [("refused.mp2", "MP2"), ("refused.ogg", "Opus")] {
+        assert_eq!(heard(&sample(name)).err(), Some(MediaError::NotSupported(kind)));
+    }
     for (bytes, name) in kinds {
         assert_eq!(heard(bytes).err(), Some(MediaError::NotSupported(name)));
     }
@@ -100,16 +138,21 @@ fn kinds_that_are_not_read_have_a_name() {
 #[test]
 fn the_cover_is_found() {
     let picture = sample("cover.png");
-    let mut source = open(Box::new(sample("tags.flac"))).unwrap();
-    assert_eq!(source.cover(picture.len()), Ok(Some(picture.clone())));
-    assert_eq!(source.cover(picture.len() - 1), Ok(None));
-    // It does not move the sound.
-    let mut frames = Vec::new();
-    source.read(&mut frames).unwrap();
-    assert_eq!(source.cover(1 << 20), Ok(Some(picture)));
-    frames.extend(rest(&mut *source).unwrap());
-    assert!(frames == expected(FLAC, 2, 16));
-    assert_eq!(open(Box::new(sample("16.flac"))).unwrap().cover(1 << 20), Ok(None));
+    for name in ["tags.flac", "tags.mp3", "tags.ogg"] {
+        let whole = heard(&sample(name)).unwrap().1;
+        let mut source = open(Box::new(sample(name))).unwrap();
+        assert_eq!(source.cover(picture.len()), Ok(Some(picture.clone())), "{name}");
+        assert_eq!(source.cover(picture.len() - 1), Ok(None));
+        // It does not move the sound.
+        let mut frames = Vec::new();
+        source.read(&mut frames).unwrap();
+        assert_eq!(source.cover(1 << 20), Ok(Some(picture.clone())));
+        frames.extend(rest(&mut *source).unwrap());
+        assert!(frames == whole, "{name}");
+    }
+    for name in ["16.flac", "mono.mp3", "mono.ogg", "16.wav"] {
+        assert_eq!(open(Box::new(sample(name))).unwrap().cover(1 << 20), Ok(None));
+    }
 }
 
 #[test]

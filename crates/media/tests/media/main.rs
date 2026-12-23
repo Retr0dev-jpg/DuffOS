@@ -5,8 +5,10 @@ mod damage;
 mod device;
 mod flac;
 mod memory;
+mod mp3;
 mod programs;
 mod samples;
+mod vorbis;
 mod wav;
 
 use std::fs;
@@ -25,7 +27,7 @@ pub fn names() -> Vec<String> {
     let mut names: Vec<String> = fs::read_dir(folder)
         .unwrap()
         .map(|entry| entry.unwrap().file_name().into_string().unwrap())
-        .filter(|name| [".wav", ".flac"].iter().any(|end| name.ends_with(end)) && !name.starts_with("refused"))
+        .filter(|name| [".wav", ".flac", ".mp3", ".ogg"].iter().any(|end| name.ends_with(end)) && !name.starts_with("refused"))
         .collect();
     names.sort();
     assert!(names.len() > 15, "{}", names.len());
@@ -44,6 +46,13 @@ pub fn heard(bytes: &[u8]) -> Result<(duffos_media::Info, Vec<Frame>), MediaErro
     let mut source = open(Box::new(bytes.to_vec()))?;
     let frames = rest(&mut *source)?;
     Ok((source.info().clone(), frames))
+}
+
+/// The largest difference between two sounds that have to be as long as each other. Where
+/// numbers with a point are calculated, the last bit may be another one.
+pub fn difference(one: &[Frame], two: &[Frame]) -> u16 {
+    assert_eq!(one.len(), two.len());
+    one.as_flattened().iter().zip(two.as_flattened()).map(|(one, two)| one.abs_diff(*two)).max().unwrap_or(0)
 }
 
 /// Numbers that look like chance and are the same every time (xorshift).

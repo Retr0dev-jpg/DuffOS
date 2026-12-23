@@ -147,7 +147,7 @@ fn read_form(chunk: &[u8]) -> Result<Described, MediaError> {
         _ => return Err(MediaError::NotSupported(t!("a WAV with samples of an unusual length"))),
     };
     let few = u8::try_from(channels).ok();
-    let layout = few.and_then(|channels| Layout::new(sample, channels)).ok_or(MediaError::NotSupported(t!("more than eight channels")))?;
+    let layout = few.and_then(|channels| Layout::new(sample, channels)).ok_or(MediaError::MANY_CHANNELS)?;
     Ok(Described { form: Form { layout, is_double }, rate, channels: channels as u8, bits: bits as u8 })
 }
 

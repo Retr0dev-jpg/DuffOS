@@ -558,6 +558,8 @@ version = "0.6.0"
 dependencies = [
  "duffos-audio",
  "duffos-lang",
+ "libm",
+ "nanomp3-core",
 ]
 
 [[package]]
@@ -991,6 +993,12 @@ checksum = "1fa76a2c86f704bdb222d66965fb3d63269ce38518b83cb0575fca855ebb6316"
 dependencies = [
  "adler2",
 ]
+
+[[package]]
+name = "nanomp3-core"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "63fa2238e662d3d3c1a71168b3278f23422cf9bf76f6943ee6b1c2581d74eb5c"
 
 [[package]]
 name = "noto-sans-mono-bitmap"

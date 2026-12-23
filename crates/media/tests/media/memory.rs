@@ -4,10 +4,11 @@
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 use std::ptr;
+use std::time::Instant;
 
 use duffos_media::{Bytes, MediaError, Stop, open};
 
-use crate::{Random, flac, names, sample};
+use crate::{Random, flac, names, sample, vorbis};
 
 thread_local! {
     /// What is in use, and the most that was, both since the last beginning. Each test has
@@ -102,23 +103,32 @@ fn with(there: usize, bytes: &'static [u8]) -> (Result<usize, MediaError>, usize
 
 /// What is promised: the piece of the file that is in memory, and 16 KiB for this and that.
 const PROMISED: usize = (64 + 16) * 1024;
+/// What the books of codes of a Vorbis take, as encoders write them.
+const FOR_BOOKS: usize = 192 * 1024;
+/// For MP3 as much again: some 22 KiB for the decoder, and where some of the frames are.
+const FOR_MP3: usize = 64 * 1024;
 
 #[test]
 fn a_sound_takes_what_is_promised() {
     for name in names() {
         let (played, most) = most(Lent::new(sample(&name)).0);
-        // Of FLAC a frame is in memory as well, as numbers of eight bytes.
-        let samples = match name.as_str() {
-            "eight.flac" => 8 * 2500,
-            "six.flac" => 6 * 1000,
-            "left.flac" => 2 * 576,
-            "mono.flac" => 1152,
-            "middle.flac" => 2 * 6000,
-            _ if name.ends_with(".flac") => 2 * 4608,
+        // Of FLAC a frame is in memory as well, as numbers of eight bytes. Of Vorbis there
+        // are three halves of a block for each channel, with four bytes for a number, and
+        // the books of codes.
+        let more = match name.as_str() {
+            "eight.flac" => 8 * 8 * 2500,
+            "six.flac" => 8 * 6 * 1000,
+            "left.flac" => 8 * 2 * 576,
+            "mono.flac" => 8 * 1152,
+            "middle.flac" => 8 * 2 * 6000,
+            _ if name.ends_with(".flac") => 8 * 2 * 4608,
+            _ if name.ends_with(".mp3") => FOR_MP3,
+            "six.ogg" => 4 * 3 * 6 * 1024 + FOR_BOOKS,
+            _ if name.ends_with(".ogg") => 4 * 3 * 2 * 1024 + FOR_BOOKS,
             _ => 0,
         };
         println!("{name}: {most} bytes");
-        assert!(played.is_ok() && most <= PROMISED + 8 * samples, "{name}: {most}");
+        assert!(played.is_ok() && most <= PROMISED + more, "{name}: {most}");
     }
 }
 
@@ -155,6 +165,23 @@ fn the_largest_frames_have_a_limit() {
     for end in [100, 100_000, 1_000_000, 2_000_000] {
         let (played, most_bytes) = most(&largest[..end]);
         assert!(played.is_err() && most_bytes <= LIMIT, "{end}: {played:?}, {most_bytes}");
+    }
+}
+
+/// The largest books of codes, and larger ones, which are refused before they take
+/// anything.
+#[test]
+fn the_books_of_vorbis_have_a_limit() {
+    const LIMIT: usize = 4 * 1024 * 1024;
+    let begin = Instant::now();
+    let (played, most_bytes) = most(Lent::new(vorbis::largest(16, 1)).0);
+    println!("{played:?}, {most_bytes} bytes, {:?}", begin.elapsed());
+    assert_eq!(played, Ok(3 * 4096));
+    assert!(most_bytes <= LIMIT, "{most_bytes}");
+    for (bits, values) in [(16, 4), (17, 1), (16, 8)] {
+        let (played, most_bytes) = most(Lent::new(vorbis::largest(bits, values)).0);
+        println!("{played:?}, {most_bytes} bytes");
+        assert!(played.is_err() && most_bytes <= LIMIT, "{bits}, {values}: {played:?}, {most_bytes}");
     }
 }
 

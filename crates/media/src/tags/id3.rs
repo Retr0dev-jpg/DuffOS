@@ -1,5 +1,5 @@
 //! ID3, the tags of MP3, which some programs write into other files as well: a block in
-//! front of the sound (versions 2.2, 2.3 and 2.4).
+//! front of the sound (versions 2.2, 2.3 and 2.4), or 128 bytes behind it (version 1).
 //!
 //! The three versions of the block differ in small things that matter: how the length of
 //! an entry is written, and whether the zeros that keep it from looking like music are
@@ -29,6 +29,34 @@ pub fn skip(input: &mut Input, notes: &mut Notes) -> Result<u64, MediaError> {
         }
     }
     Ok(at)
+}
+
+/// The 128 bytes at the end of a file, which is what there was at first.
+#[cfg(feature = "float")]
+const LAST_BYTES: u64 = 128;
+
+/// Reads them, if they are there. Each text has thirty bytes, so what stands in front of
+/// the sound is better.
+#[cfg(feature = "float")]
+pub fn last(input: &mut Input, notes: &mut Notes) -> Result<(), MediaError> {
+    let Some(at) = input.size().checked_sub(LAST_BYTES) else {
+        return Ok(());
+    };
+    let bytes = input.look(at, LAST_BYTES as usize)?;
+    if bytes.len() < LAST_BYTES as usize || !bytes.starts_with(b"TAG") {
+        return Ok(());
+    }
+    let mut tags = super::Tags::default();
+    let mut add = |field, text: &[u8]| tags.add(field, &western(text.split(|&byte| byte == 0).next().unwrap_or_default()));
+    add(Field::Title, &bytes[3..33]);
+    add(Field::Artist, &bytes[33..63]);
+    add(Field::Album, &bytes[63..93]);
+    // A remark of thirty bytes, of which the last two may be a zero and a number.
+    if bytes[125] == 0 && bytes[126] != 0 {
+        tags.track = Some(bytes[126].into());
+    }
+    notes.tags.fill(tags);
+    Ok(())
 }
 
 /// Reads the block at `at`, if there is one, and says where it ends.

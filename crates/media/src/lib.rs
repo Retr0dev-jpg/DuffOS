@@ -1,4 +1,4 @@
-//! Sound in files: WAV and FLAC.
+//! Sound in files: WAV, FLAC, MP3 and Ogg Vorbis.
 //!
 //! [`open`] finds out what a file is and gives a [`Source`], which hands out the
 //! sound piece by piece, in the form the system plays it in, and can jump to any
@@ -20,6 +20,9 @@
 //! The rate stays that of the file: `duffos_audio::resample` makes the 48,000 of the
 //! system out of it.
 //!
+//! MP3 and Ogg Vorbis are made for numbers with a point. Without the feature `float` they
+//! are kinds that are not read, and everything else is there.
+//!
 //! A file comes from anywhere, and what it says about itself may be a mistake or a trap:
 //!
 //! * It is never in memory as a whole. Of what is there, a piece of 64 KiB is fetched at
@@ -40,7 +43,13 @@ extern crate alloc;
 mod checksum;
 mod flac;
 mod input;
+#[cfg(feature = "float")]
+mod mp3;
+#[cfg(feature = "float")]
+mod ogg;
 mod tags;
+#[cfg(feature = "float")]
+mod vorbis;
 mod wav;
 
 use alloc::boxed::Box;
@@ -96,7 +105,8 @@ pub struct Info {
     pub channels: u8,
     /// How many bits a sample has in the file. 16 come out in every case.
     pub bits: u8,
-    /// How long it is. Unknown for some files that nobody has finished writing.
+    /// How long it is, and that much is heard, with silence where something is missing.
+    /// Unknown for some files that nobody has finished writing.
     pub frames: Option<u64>,
     /// What people call this kind of file.
     pub format: &'static str,
@@ -129,6 +139,10 @@ pub trait Source: Send {
 
 /// Finds out what a file is, by what is in it and not by its name, and begins to read
 /// it.
+///
+/// This takes a look at the front and the end of the file. Few MP3 do not say how long they
+/// are; these are read from the front to the end, because nothing but counting the frames
+/// can tell.
 pub fn open(bytes: Box<dyn Bytes>) -> Result<Box<dyn Source>, MediaError> {
     let mut input = Input::new(bytes);
     // Some programs put the tags of MP3 in front of other kinds as well.
@@ -139,12 +153,24 @@ pub fn open(bytes: Box<dyn Bytes>) -> Result<Box<dyn Source>, MediaError> {
     let there = input.look(start, head.len())?;
     head[..there.len()].copy_from_slice(there);
     if head.starts_with(b"RIFF") && head[8..12] == *b"WAVE" {
-        return Ok(Box::new(wav::Wav::open(input, start, notes)?));
+        return Ok(put(wav::Wav::open(input, start, notes)?)?);
     }
     if head.starts_with(b"fLaC") {
-        return Ok(Box::new(flac::Flac::open(input, start, notes)?));
+        return Ok(put(flac::Flac::open(input, start, notes)?)?);
     }
-    Err(other_kind(&head).map_or(MediaError::Unknown, MediaError::NotSupported))
+    #[cfg(feature = "float")]
+    if head.starts_with(b"OggS") {
+        return Ok(put(ogg::Ogg::open(input, start, notes)?)?);
+    }
+    if let Some(name) = other_kind(&head) {
+        return Err(MediaError::NotSupported(name));
+    }
+    // This one has no sign in front, so it comes last.
+    #[cfg(feature = "float")]
+    if let Some(mp3) = mp3::Mp3::open(input, start, notes)? {
+        return Ok(put(mp3)?);
+    }
+    Err(MediaError::Unknown)
 }
 
 /// The name of a kind of sound that cannot be read here, so that nobody is told that a
@@ -171,8 +197,21 @@ fn other_kind(head: &[u8; 16]) -> Option<&'static str> {
     if let Some((_, name)) = kinds.iter().find(|(signature, _)| head.starts_with(signature)) {
         return Some(name);
     }
-    // The packets AAC is sent in: twelve bits that are set and a layer that is none.
-    if head[0] == 0xFF && head[1] & 0xF6 == 0xF0 { Some("AAC") } else { None }
+    // The packets AAC is sent in: twelve bits that are set and a layer that is none. Then
+    // what was there before MP3, the second layer of three.
+    if head[0] == 0xFF && head[1] & 0xF6 == 0xF0 {
+        return Some("AAC");
+    }
+    if head[0] == 0xFF && head[1] & 0xE6 == 0xE4 && head[2] < 0xF0 {
+        return Some("MP2");
+    }
+    if cfg!(feature = "float") {
+        return None;
+    }
+    if head[0] == 0xFF && head[1] & 0xE6 == 0xE2 {
+        return Some("MP3");
+    }
+    head.starts_with(b"OggS").then_some("Ogg Vorbis")
 }
 
 /// Why a sound cannot be played. The text reads on after "sunrise.flac cannot be
@@ -195,6 +234,16 @@ pub enum MediaError {
 
 impl MediaError {
     const NO_FORM: Self = MediaError::Damaged(t!("it does not say how its samples are written"));
+    const MANY_CHANNELS: Self = MediaError::NotSupported(t!("more than eight channels"));
+}
+
+/// What can be wrong with the packets in front of a Vorbis.
+#[cfg(feature = "float")]
+impl MediaError {
+    const ENDS: Self = MediaError::Damaged(t!("its beginning is not complete"));
+    const CONTRADICTS: Self = MediaError::Damaged(t!("its beginning contradicts itself"));
+    const TABLES: Self = MediaError::Damaged(t!("its tables are larger than any that make sense"));
+    const OLD_FLOOR: Self = MediaError::NotSupported(t!("an Ogg Vorbis from before the year 2001"));
 }
 
 impl From<Stop> for MediaError {
@@ -235,9 +284,16 @@ fn make_room<T>(list: &mut Vec<T>, count: usize) -> Result<(), MediaError> {
         list.try_reserve(count).and_then(|()| spare.try_reserve_exact(SPARE_BYTES)).map_err(|_| MediaError::NoMemory)?;
         // Memory that nobody touches need not be asked for at all, as far as the compiler
         // is concerned.
-        black_box(spare.as_ptr());
+        black_box((list.as_ptr(), spare.as_ptr()));
     }
     Ok(())
+}
+
+/// Puts something into a box. A box cannot be asked whether there is the memory for one, but
+/// a list can.
+fn put<T>(value: T) -> Result<Box<T>, MediaError> {
+    make_room(&mut Vec::<T>::new(), 1)?;
+    Ok(Box::new(value))
 }
 
 /// Adds `count` times the same to `list`.
@@ -245,4 +301,17 @@ fn grow<T: Clone>(list: &mut Vec<T>, count: usize, value: T) -> Result<(), Media
     make_room(list, count)?;
     list.resize(list.len() + count, value);
     Ok(())
+}
+
+#[cfg(all(test, not(feature = "float")))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn without_numbers_with_a_point_some_kinds_are_not_read() {
+        let files: [(&[u8], &str); 2] = [(b"\xFF\xFB\x90\0\0\0\0\0", "MP3"), (b"OggS\0\x02\0\0", "Ogg Vorbis")];
+        for (bytes, name) in files {
+            assert_eq!(open(Box::new(bytes.to_vec())).err(), Some(MediaError::NotSupported(name)));
+        }
+    }
 }
