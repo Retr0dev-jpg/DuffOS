@@ -21,9 +21,9 @@ Windows
   While the title bar is held at an edge, an outline shows where the
   window will go; let go to have it there, or move away from the edge to
   leave it as it is. A window that has a place gets back the size it had
-  before when its title bar is dragged away. The command
-  "reg set system/windows/snap = no" switches this off for the mouse. The
-  keys for it always work: see "Keyboard" below.
+  before when its title bar is dragged away. Settings switches this off
+  for the mouse, on the page "Taskbar". The keys for it always work: see
+  "Keyboard" below.
 
 A window that holds work you have not saved asks before it closes.
 
@@ -266,10 +266,13 @@ Settings
                           desktop; "Put the standard icons back", for
                           those of the seven that are gone
   Taskbar                 one button per program, or one per window; the
-                          date beside the clock
+                          date beside the clock; windows that snap to
+                          the edges of the screen
   Keyboard                the shortcuts beside the items of a menu,
                           like Ctrl+V beside Paste: shown or not, in
-                          the menus of every program
+                          the menus of every program; the layouts, of
+                          which the one at the top is in use, and a
+                          field to try them in
   Network                 how the network stands, an address by hand,
                           the name of the computer, the time (see
                           network.txt)
@@ -277,7 +280,16 @@ Settings
                           "Uninstall" takes one off the system, "Put on
                           the desktop" makes a shortcut to it (see
                           programs.txt)
-  About                   the system and the computer it runs on
+  About                   the system and the computer it runs on; how
+                          many of its processors are used after a
+                          restart
+  Appearance              light or dark, and the colour that stands out
+  Language                the language of the system and its programs
+  Notifications           "Do not disturb": what the system and the
+                          programs tell is only in the list above the
+                          clock
+  Date and time           the time from the network, or a date and a
+                          time you set; the time zone
 
   What is set here is kept in the registry, under "system/"; the command
   "reg" of the Command Prompt shows and changes the same values (see

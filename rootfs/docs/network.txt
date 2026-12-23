@@ -35,6 +35,8 @@ Where it shows
                             "Network"
   Settings, page Network    how the network stands, "Renew", the address
                             by hand, the name of the computer, the time
+  Settings, page Date       the time zone, and the clock by hand where
+  and time                  the time does not come from the network
   Task Manager              the box at the top: how the network stands,
                             how much was sent and received
   Command Prompt            ipconfig, ping, nslookup, arp, netstat and
