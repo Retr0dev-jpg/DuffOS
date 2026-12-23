@@ -22,6 +22,8 @@ pub enum SelfTestError {
     Interrupts,
     /// A task that waited for a mutex did not get it.
     Waiting,
+    /// A mutex went to a task that waited for it although no other task could run.
+    HandedOver,
     /// There is no task that could wait.
     Spawn(TaskError),
 }
@@ -33,13 +35,19 @@ impl fmt::Display for SelfTestError {
             SelfTestError::GivenTwice => f.write_str("a lock that is held was given away a second time"),
             SelfTestError::Interrupts => f.write_str("a spin lock does not mask interrupts while it is held, and only then"),
             SelfTestError::Waiting => f.write_str("a task that waited for a mutex did not get it"),
+            SelfTestError::HandedOver => f.write_str("a mutex was handed to a task while interrupts were masked"),
             SelfTestError::Spawn(error) => write!(f, "cannot create a task: {error}"),
         }
     }
 }
 
-/// Proves that a lock knows who holds it and lets nobody else in, and that a
-/// task which finds a mutex taken gets it once it is free.
+/// How often the task that waits is woken while the mutex is taken. It wants to be
+/// the next after fewer times.
+const WAKES: usize = 5;
+
+/// Proves that a lock knows who holds it and lets nobody else in, that a task
+/// which finds a mutex taken gets it once it is free, and that it is not handed to
+/// that task while no other one than this can run.
 pub fn self_test() -> Result<(), SelfTestError> {
     static SPIN_LOCK: SpinLock<u32> = SpinLock::new("self-test spin lock", 0);
     static MUTEX: Mutex<u32> = Mutex::new("self-test mutex", 0);
@@ -77,7 +85,18 @@ pub fn self_test() -> Result<(), SelfTestError> {
     if *guard != 0 {
         return Err(SelfTestError::GivenTwice);
     }
-    drop(guard);
+    for _ in 0..WAKES {
+        task::release(other);
+        task::yield_now();
+    }
+    {
+        // As at the end of a shutdown, when the others never run again.
+        let _irq = IrqGuard::new();
+        drop(guard);
+        if MUTEX.try_lock().is_none() {
+            return Err(SelfTestError::HandedOver);
+        }
+    }
     task::yield_now();
     if !task::join(other, JOIN_TIMEOUT_MS) || *MUTEX.lock() != 1 {
         return Err(SelfTestError::Waiting);
