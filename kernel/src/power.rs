@@ -248,6 +248,9 @@ fn stop_programs(desktop_task: Option<TaskId>) {
             );
         }
     }
+    // Whoever was asked what to do with their work may have changed the layout of
+    // the keyboard to type the name of a file.
+    crate::settings::keep_layout();
     registry::stop();
     // From here on the log is on the screen again, including the lines
     // above, which the console takes from the log buffer.

@@ -59,8 +59,30 @@ key o
 key ret
 wait-serial "shell! echo ò\nshell| ò\nshell? /> " 20
 keyboard us-intl
+
+# While the system waits for an answer about work that is not saved, the layout is
+# changed, as somebody does who is about to type the name of a file. That is on the
+# disk as well when the computer is off.
+line "reg set system/keyboard/other layouts = it"
+wait-aside "desktop| layout sign: Keyboard: US International" 20
+wait-serial "shell? /> " 20
+line "notepad"
+wait-serial "desktop| focus 3" 20
+wait-idle
+type "x"
+key alt-tab
+wait-serial "desktop| focus 2" 10
 line "shutdown"
+wait-serial "holds unsaved work" 20
+wait-serial "dialog| Unsaved changes" 10
+key meta_l-spc
+wait-serial "desktop| layout sign: Keyboard: Italian" 10
+key right
+key ret
+wait-serial "dialog| answer: Don't save" 10
+wait-log "[  OK  ] Changed registry (system/keyboard/layout = it, system/keyboard/other layouts = [us-intl]; saved to /System/Registry/system.txt)" 60
 wait-exit 60
+host-file "/System/Registry/system.txt" "keyboard/layout = it"
 reject-serial "[ WARN ]"
 reject-serial "[FAILED]"
 reject-serial "kernel panic"
