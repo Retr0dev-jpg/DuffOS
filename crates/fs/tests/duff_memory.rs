@@ -173,4 +173,24 @@ fn memory_stays_within_its_limits() {
     let (_, after) = measure("settle", || volume.settle().unwrap());
     assert!(left - after < 5000 || after == 0, "{after} KiB more after settling");
     assert!(NOW.get() < 40 * MIB as isize);
+
+    // A check keeps a few numbers of each file. One of a volume with damage
+    // looks at every node there can be, four million, and keeps nothing of those
+    // that are not in use.
+    let (most, _) = measure("check a volume with 60,000 files", || {
+        assert_eq!(volume.check(false, &mut |_| {}).unwrap().damage, None);
+    });
+    assert!(most < 4000, "{most} KiB for a check");
+    volume.unmount().unwrap();
+    let mut disk = volume.into_device();
+    // The first block of the block map.
+    disk.0.put(8195 * 4096, &[0; 4096]);
+    let mut volume = Duff::mount(disk, clock).unwrap();
+    let (most, _) = measure("repair it", || {
+        let report = volume.check(true, &mut |_| {}).unwrap();
+        assert_eq!((report.damage, report.files, report.folders), (Some("block map"), 60_001, 41));
+    });
+    assert!(most < 8000, "{most} KiB for a repair");
+    assert_eq!(volume.list("/many").unwrap().len(), 20_000);
+    volume.write("/later", b"it works", WriteMode::Replace).unwrap();
 }
