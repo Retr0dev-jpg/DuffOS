@@ -233,7 +233,7 @@ impl<D: BlockDevice> Fat32<D> {
     fn read_table(&mut self, active: Option<u32>) {
         self.geometry.active_fat = active;
         self.fat = FatTable::new(&self.geometry);
-        self.chain_cache = None;
+        self.chains.clear();
     }
 
     /// Puts the FAT that is read in the place of the others.
