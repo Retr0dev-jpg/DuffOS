@@ -11,6 +11,7 @@ use std::io::{Cursor, Read, Seek, SeekFrom, Write};
 use std::ops::Range;
 use std::path::Path;
 
+use duffos_boot::volume;
 use duffos_fs::block::{BlockDevice, BlockError, SECTOR_SIZE, check_range};
 use duffos_fs::gpt::{self, GptPartition, Guid, Table};
 
@@ -27,9 +28,6 @@ pub use table::describe;
 const MIB: u64 = 1024 * 1024;
 /// The partition the system has its volume in, by the name in the table.
 pub const SYSTEM_PARTITION: &str = "DuffOS";
-/// Where the kernel looks on the volume it was started from for what a person
-/// tells it.
-const BOOT_OPTIONS: &str = "DUFFOS/OPTIONS.TXT";
 
 /// What a further disk holds before the machine starts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -207,7 +205,7 @@ pub fn write_boot_options(image: &Path, text: &str) -> Result<Vec<Range<u64>>> {
 
 /// The same on the volume itself, before it goes on a medium.
 pub fn put_boot_options(volume: &mut [u8], text: &str) -> Result<()> {
-    image::add_to_volume(volume, BOOT_OPTIONS, format!("{text}\r\n").as_bytes())
+    image::add_to_volume(volume, volume::OPTIONS, format!("{text}\r\n").as_bytes())
 }
 
 /// The file of a disk, for the code that reads partition tables.

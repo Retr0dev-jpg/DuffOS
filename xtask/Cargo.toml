@@ -15,6 +15,8 @@ duffos-fs = { path = "../crates/fs" }
 # The layouts of the keyboard: a scenario is typed on one, and a language names
 # one.
 duffos-kcore = { path = "../crates/kcore" }
+# Where the files are that a start needs.
+duffos-boot = { path = "../crates/boot" }
 # What the system itself says about its own programs, to hold against what
 # their files say; and the pictures, to read the one a program asks for.
 duffos-registry = { path = "../crates/registry" }

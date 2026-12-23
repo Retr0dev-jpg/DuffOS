@@ -1789,6 +1789,7 @@ dependencies = [
 name = "xtask"
 version = "0.6.0"
 dependencies = [
+ "duffos-boot",
  "duffos-desk",
  "duffos-exe",
  "duffos-fetch",
