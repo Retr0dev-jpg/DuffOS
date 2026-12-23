@@ -2,8 +2,11 @@
 //!
 //! The driver does what DuffOS needs to read and write sectors, and no more:
 //!
-//! * One command at a time per port, always in command slot 0, completed by
-//!   polling. No interrupts and no native command queuing are used.
+//! * One command at a time per port, always in command slot 0. No native command
+//!   queuing is used.
+//! * The controller interrupts when a port has done its command, and the task
+//!   that waits sleeps until then ([`crate::drivers::waiting`]). A controller that
+//!   cannot send messages is asked again and again instead.
 //! * Data passes through a 64 KiB bounce buffer owned by the driver, because
 //!   the buffers of its callers live in the kernel heap, which is not
 //!   physically contiguous.
@@ -18,6 +21,7 @@
 //! 1.3.1. Nothing here is specific to one controller model.
 
 use alloc::string::ToString;
+use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::fmt;
 
@@ -27,16 +31,20 @@ use duffos_kcore::ata::{self, COMMAND_FIS_BYTES, FlushCommand, IDENTIFY_BYTES, I
 use duffos_kcore::pci::{Bar, COMMAND_BUS_MASTER, COMMAND_INTERRUPT_DISABLE, COMMAND_MEMORY};
 
 use crate::arch::cpu;
-use crate::drivers::pci;
+use crate::drivers::{pci, waiting};
+use crate::irq::Kinds;
 use crate::mm::dma::DmaBuffer;
 use crate::mm::mmio::MmioRegion;
 use crate::mm::paging::MapError;
+use crate::sync::{Signal, SpinLock};
 use crate::time::{self, Deadline};
 
 // --- Host registers ---------------------------------------------------------
 
 const HOST_CAP: usize = 0x00;
 const HOST_GHC: usize = 0x04;
+/// Which ports have interrupted: a bit for each. Writing a one takes it back.
+const HOST_IS: usize = 0x08;
 const HOST_PI: usize = 0x0C;
 const HOST_VS: usize = 0x10;
 const HOST_CAP2: usize = 0x24;
@@ -68,7 +76,9 @@ const PORT_CLB: usize = 0x00;
 const PORT_CLBU: usize = 0x04;
 const PORT_FB: usize = 0x08;
 const PORT_FBU: usize = 0x0C;
+/// Why the port has interrupted. Writing a one takes the bit back.
 const PORT_IS: usize = 0x10;
+/// Which of these reasons make it interrupt.
 const PORT_IE: usize = 0x14;
 const PORT_CMD: usize = 0x18;
 const PORT_TFD: usize = 0x20;
@@ -95,6 +105,10 @@ const TFD_ERR: u32 = 1 << 0;
 const TFD_DRQ: u32 = 1 << 3;
 const TFD_BSY: u32 = 1 << 7;
 
+/// IS: the device has said how its command ended.
+const IS_REGISTERS: u32 = 1 << 0;
+/// IS: the same for a command that moves its data without DMA, as IDENTIFY does.
+const IS_PIO: u32 = 1 << 1;
 /// IS: the bits that report a failed command (interface fatal error, host
 /// bus data error, host bus fatal error, task file error).
 const IS_ERRORS: u32 = 1 << 27 | 1 << 28 | 1 << 29 | 1 << 30;
@@ -131,6 +145,80 @@ const READY_TIMEOUT_MS: u64 = 5_000;
 const IO_TIMEOUT_MS: u64 = 10_000;
 /// Flushing a cache or stopping a spindle may take a disk a long time.
 const FLUSH_TIMEOUT_MS: u64 = 30_000;
+
+/// What the log calls a controller.
+const WHAT: &str = "AHCI controller";
+/// Of the two ways to send messages, this kind of controller has the older one.
+const KINDS: Kinds = Kinds { msi_x: false, msi: true };
+
+/// The controllers that interrupt, for the handler. The place in the list is the
+/// number that goes with it.
+static INTERRUPTING: SpinLock<Vec<Arc<Interrupting>>> = SpinLock::new("ahci-interrupt", Vec::new());
+
+/// A controller that interrupts, and its ports with a disk.
+struct Interrupting {
+    regs: MmioRegion,
+    ports: Vec<Arc<Events>>,
+    /// Raised by every interrupt, whatever it was about.
+    arrived: Signal,
+}
+
+/// Takes from every port that has interrupted why it has, and has the task that
+/// waits for it look. A message is the controller's own, so it is claimed also if
+/// that task was faster and nothing is left.
+fn on_interrupt(context: usize) -> bool {
+    let controller = INTERRUPTING.lock().get(context).cloned();
+    if let Some(Interrupting { regs, ports, arrived }) = controller.as_deref() {
+        arrived.raise();
+        let interrupted = regs.read32(HOST_IS);
+        for port in ports.iter().filter(|port| interrupted & port.bit != 0) {
+            port.collect();
+            port.happened.raise();
+        }
+    }
+    controller.is_some()
+}
+
+/// What has happened on a port, for the interrupt handler and for the task that
+/// waits for the port.
+struct Events {
+    host: MmioRegion,
+    regs: MmioRegion,
+    /// The bit of the port in the registers of the controller.
+    bit: u32,
+    /// Everything the port has reported since the last command was given, as in
+    /// its register.
+    seen: SpinLock<u32>,
+    /// Raised by the interrupt.
+    happened: Signal,
+}
+
+impl Events {
+    /// Takes what the port has to report out of its register, and returns all of
+    /// it since the last [`Self::forget`].
+    ///
+    /// The handler does this, and whoever waits does it as well, so that nothing
+    /// is lost with an interrupt that does not arrive. The controller sends the
+    /// next one only when both registers are clear, first that of the port.
+    fn collect(&self) -> u32 {
+        let mut seen = self.seen.lock();
+        let new = self.regs.read32(PORT_IS);
+        if new != 0 {
+            self.regs.write32(PORT_IS, new);
+            self.host.write32(HOST_IS, self.bit);
+            *seen |= new;
+        }
+        *seen
+    }
+
+    /// Nothing that was reported until now is about the next command.
+    fn forget(&self) {
+        let mut seen = self.seen.lock();
+        self.regs.write32(PORT_IS, u32::MAX);
+        self.host.write32(HOST_IS, self.bit);
+        *seen = 0;
+    }
+}
 
 /// Waits until `done` returns true, for at most `timeout_ms`.
 fn wait_until(timeout_ms: u64, mut done: impl FnMut() -> bool) -> bool {
@@ -221,6 +309,7 @@ impl fmt::Display for Version {
 
 /// An initialized controller and what its ports hold.
 pub struct Host {
+    regs: MmioRegion,
     pub version: Version,
     /// Number of ports the controller implements.
     pub port_count: u32,
@@ -256,7 +345,7 @@ pub fn init(device: &pci::Device) -> Result<Host, AhciError> {
         return Err(AhciError::RegisterBlockTooSmall(size));
     }
     // The device must answer at its registers and may transfer data by
-    // itself. The driver polls, so the interrupt line stays quiet.
+    // itself. If it interrupts, then by message.
     device.update_command(COMMAND_MEMORY | COMMAND_BUS_MASTER | COMMAND_INTERRUPT_DISABLE, 0);
     let mapped = size.min((PORT_BASE + MAX_PORTS as usize * PORT_SIZE) as u64) as usize;
     // SAFETY: BAR 5 of an AHCI controller locates its register block, and
@@ -273,7 +362,7 @@ pub fn init(device: &pci::Device) -> Result<Host, AhciError> {
     for port in (0..MAX_PORTS).filter(|port| implemented & (1 << port) != 0) {
         // A port beyond the end of the register block cannot be driven.
         if let Some(port_regs) = regs.subregion(PORT_BASE + port as usize * PORT_SIZE, PORT_SIZE) {
-            ports.push((port, AhciDisk::probe(port_regs)));
+            ports.push((port, AhciDisk::probe(&regs, port, port_regs)));
         }
     }
     Ok(Host {
@@ -283,7 +372,51 @@ pub fn init(device: &pci::Device) -> Result<Host, AhciError> {
         wide_addresses: capabilities & CAP_S64A != 0,
         taken_from_firmware,
         ports,
+        regs,
     })
+}
+
+impl Host {
+    /// Has the controller interrupt from now on, if it has a disk and if that
+    /// works. The interrupts of all ports are one.
+    pub fn let_interrupt(&mut self, device: &pci::Device) {
+        let mut disks: Vec<&mut AhciDisk> = self
+            .ports
+            .iter_mut()
+            .filter_map(|(_, outcome)| if let PortOutcome::Disk(disk) = outcome { Some(disk) } else { None })
+            .collect();
+        if disks.is_empty() {
+            return;
+        }
+        let controller = Arc::new(Interrupting {
+            regs: self.regs.clone(),
+            ports: disks.iter().map(|disk| disk.port.events.clone()).collect(),
+            arrived: Signal::new(),
+        });
+        let context = {
+            let mut list = INTERRUPTING.lock();
+            list.push(controller.clone());
+            list.len() - 1
+        };
+        let Some(irq) = waiting::attach(WHAT, device, KINDS, on_interrupt, context) else {
+            return;
+        };
+        for disk in &mut disks {
+            disk.port.events.forget();
+            disk.port.regs.write32(PORT_IE, IS_REGISTERS | IS_PIO | IS_ERRORS);
+            disk.port.interrupts = true;
+        }
+        self.regs.write32(HOST_GHC, self.regs.read32(HOST_GHC) | GHC_IE);
+        // A command that changes nothing. The disk has answered it before, and
+        // whatever it says this time, it interrupts.
+        let _ = disks[0].port.identify();
+        if waiting::has_arrived(WHAT, device, irq, &controller.arrived).is_none() {
+            self.regs.write32(HOST_GHC, self.regs.read32(HOST_GHC) & !GHC_IE);
+            for disk in disks {
+                disk.port.interrupts = false;
+            }
+        }
+    }
 }
 
 /// Stops command processing and FIS reception on a port.
@@ -313,6 +446,9 @@ enum Transfer {
 /// A started port: its registers and the memory it shares with the driver.
 struct Port {
     regs: MmioRegion,
+    events: Arc<Events>,
+    /// The controller interrupts when the port has done a command.
+    interrupts: bool,
     structures: DmaBuffer,
     bounce: DmaBuffer,
 }
@@ -329,7 +465,7 @@ impl Drop for Port {
 
 impl Port {
     /// Points a stopped port at memory of the driver and starts it.
-    fn start(regs: MmioRegion) -> Result<Self, PortError> {
+    fn start(regs: MmioRegion, events: Events) -> Result<Self, PortError> {
         let (Some(structures), Some(bounce)) = (DmaBuffer::new(STRUCTURES_BYTES), DmaBuffer::new(BOUNCE_BYTES))
         else {
             return Err(PortError::OutOfMemory);
@@ -337,6 +473,8 @@ impl Port {
         // From here on, dropping the port stops it before the memory is freed.
         let port = Self {
             regs,
+            events: Arc::new(events),
+            interrupts: false,
             structures,
             bounce,
         };
@@ -348,8 +486,7 @@ impl Port {
         regs.write32(PORT_FB, received_fis as u32);
         regs.write32(PORT_FBU, (received_fis >> 32) as u32);
         regs.write32(PORT_SERR, u32::MAX);
-        regs.write32(PORT_IS, u32::MAX);
-        regs.write32(PORT_IE, 0);
+        port.events.forget();
         regs.write32(PORT_CMD, regs.read32(PORT_CMD) | CMD_FRE | CMD_POD | CMD_SUD);
         if !wait_until(READY_TIMEOUT_MS, || regs.read32(PORT_TFD) & (TFD_BSY | TFD_DRQ) == 0) {
             return Err(PortError::NotReady);
@@ -399,22 +536,25 @@ impl Port {
         header[12..16].copy_from_slice(&((table >> 32) as u32).to_le_bytes());
         self.structures.write(COMMAND_LIST_OFFSET, &header);
 
-        self.regs.write32(PORT_IS, u32::MAX);
+        self.events.forget();
         self.regs.write32(PORT_CI, 1);
 
         let deadline = Deadline::after_ms(timeout_ms);
         let outcome = loop {
-            // A failed command stays set in CI, so errors are looked at first.
-            if self.regs.read32(PORT_IS) & IS_ERRORS != 0 {
+            // The clock is looked at first: if other tasks had the processor until
+            // the time was over, there is one more look at what has happened.
+            let late = deadline.expired();
+            // A failed command stays set in CI, so errors are looked at before it.
+            if self.events.collect() & IS_ERRORS != 0 {
                 break Err(BlockError::DeviceError);
             }
             if self.regs.read32(PORT_CI) & 1 == 0 {
                 break if self.regs.read32(PORT_TFD) & TFD_ERR != 0 { Err(BlockError::DeviceError) } else { Ok(()) };
             }
-            if deadline.expired() {
+            if late {
                 break Err(BlockError::Timeout);
             }
-            cpu::pause();
+            waiting::rest(&self.events.happened, self.interrupts);
         };
         match outcome {
             Ok(()) => {}
@@ -427,6 +567,12 @@ impl Port {
         outcome
     }
 
+    /// Asks the device what it is. The answer is in the bounce buffer then.
+    fn identify(&mut self) -> Result<(), BlockError> {
+        let fis = ata::command_fis(command::IDENTIFY_DEVICE, 0, 0);
+        self.execute(&fis, Transfer::FromDevice(IDENTIFY_BYTES), IO_TIMEOUT_MS)
+    }
+
     /// Brings the port back to a state in which it accepts commands, after
     /// one failed or did not finish (AHCI 1.3.1, section 6.2.2.1). With
     /// `reset_link` the link to the device is reset in any case, which
@@ -436,7 +582,7 @@ impl Port {
         regs.write32(PORT_CMD, regs.read32(PORT_CMD) & !CMD_ST);
         wait_until(ENGINE_TIMEOUT_MS, || regs.read32(PORT_CMD) & CMD_CR == 0);
         regs.write32(PORT_SERR, u32::MAX);
-        regs.write32(PORT_IS, u32::MAX);
+        self.events.forget();
         if reset_link || regs.read32(PORT_TFD) & (TFD_BSY | TFD_DRQ) != 0 {
             // A busy device does not take commands, and only a reset of
             // the link gets it out of that state.
@@ -459,8 +605,11 @@ pub struct AhciDisk {
 }
 
 impl AhciDisk {
-    /// Takes over one port and starts the disk on it, if there is one.
-    fn probe(regs: MmioRegion) -> PortOutcome {
+    /// Takes over one port of the controller with the registers `host` and starts
+    /// the disk on it, if there is one.
+    fn probe(host: &MmioRegion, number: u8, regs: MmioRegion) -> PortOutcome {
+        // Whatever the firmware wanted to hear of, nobody listens to it now.
+        regs.write32(PORT_IE, 0);
         // Every port is stopped first, with or without a device: the firmware
         // may have left it running on memory that is no longer the firmware's.
         if !stop_engine(&regs) {
@@ -469,7 +618,14 @@ impl AhciDisk {
         if regs.read32(PORT_SSTS) & SSTS_DET != SSTS_DET_READY {
             return PortOutcome::Empty;
         }
-        let mut port = match Port::start(regs) {
+        let events = Events {
+            host: host.clone(),
+            regs: regs.clone(),
+            bit: 1 << number,
+            seen: SpinLock::new("ahci-port", 0),
+            happened: Signal::new(),
+        };
+        let mut port = match Port::start(regs, events) {
             Ok(port) => port,
             Err(error) => return PortOutcome::Failed(error),
         };
@@ -481,8 +637,7 @@ impl AhciDisk {
             _ => {}
         }
 
-        let fis = ata::command_fis(command::IDENTIFY_DEVICE, 0, 0);
-        if let Err(error) = port.execute(&fis, Transfer::FromDevice(IDENTIFY_BYTES), IO_TIMEOUT_MS) {
+        if let Err(error) = port.identify() {
             return PortOutcome::Failed(PortError::Identify(error));
         }
         let mut data = [0u8; IDENTIFY_BYTES];
@@ -519,6 +674,7 @@ impl Disk for AhciDisk {
             Ok(())
         };
         let stopped = stop_engine(&self.port.regs);
+        self.port.regs.write32(PORT_IE, 0);
         flushed?;
         parked?;
         if !stopped {

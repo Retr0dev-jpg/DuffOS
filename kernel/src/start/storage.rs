@@ -114,7 +114,7 @@ fn register_live_image(image: LiveImage) {
 
 /// Takes over an AHCI controller and registers the disks on its ports.
 fn start_ahci_controller(device: &pci::Device) {
-    let host = match ahci::init(device) {
+    let mut host = match ahci::init(device) {
         Ok(host) => host,
         Err(error) => {
             log_fail!("AHCI controller at {} — {error}", device.location);
@@ -130,6 +130,7 @@ fn start_ahci_controller(device: &pci::Device) {
         if host.wide_addresses { 64 } else { 32 },
         if host.taken_from_firmware { ", taken over from the firmware" } else { "" }
     );
+    host.let_interrupt(device);
     let mut empty = 0;
     for (port, outcome) in host.ports {
         match outcome {
