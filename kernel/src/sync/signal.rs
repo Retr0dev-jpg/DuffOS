@@ -5,7 +5,14 @@ use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use crate::arch::cpu;
 use crate::mm::tlb;
 use crate::task::{self, TaskId};
-use crate::time;
+use crate::time::{self, Deadline};
+
+/// How long whoever waits keeps the processor before it lets the others have
+/// it. A fast device answers sooner than that. And a task that has given its
+/// turn away stands in line behind every program that is busy, up to a
+/// hundredth of a second for each: with three of them a disk that needs three
+/// answers for a read was sixty times as slow without this.
+const PATIENCE_US: u64 = 100;
 
 /// Says that something has happened, for example that a device has done what it
 /// was asked for. A handler raises it, and the one task that waits goes on.
@@ -51,7 +58,8 @@ impl Signal {
 
     /// Waits until it has happened, `at_most_ms` milliseconds at the longest,
     /// and returns whether it has. If it had happened before, since the last
-    /// time it was waited for, it returns at once.
+    /// time it was waited for, it returns at once. The other tasks run
+    /// meanwhile, unless it happens within the first moment.
     ///
     /// Where nobody can wait, because interrupts are masked or there is no
     /// scheduler yet, it returns after a moment, so that the loop around it
@@ -65,6 +73,13 @@ impl Signal {
             }
             cpu::pause();
             return self.take();
+        }
+        let soon = Deadline::after_us(PATIENCE_US);
+        while !soon.expired() {
+            if self.take() {
+                return true;
+            }
+            cpu::pause();
         }
         let end = time::ticks().saturating_add(at_most_ms.div_ceil(time::MS_PER_TICK).max(1));
         self.waiter.store(task::current().index() + 1, Ordering::SeqCst);
