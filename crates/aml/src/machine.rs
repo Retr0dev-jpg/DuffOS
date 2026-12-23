@@ -251,7 +251,8 @@ impl Machine {
     pub fn status(&mut self, host: &mut dyn Host, node: NodeId) -> u32 {
         match self.evaluate_at(host, node, "_STA", &[]) {
             Ok(None) => 0xf,
-            Ok(Some(value)) => value.integer().unwrap_or(0) as u32,
+            // Some answer with a text or a buffer, and mean the number in it.
+            Ok(Some(value)) => self.rules().integer(&value, true).unwrap_or(0) as u32,
             Err(_) => 0,
         }
     }

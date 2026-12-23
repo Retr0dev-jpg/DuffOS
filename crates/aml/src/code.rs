@@ -325,7 +325,7 @@ pub(crate) fn simple<'a>(reader: &mut Reader<'a>) -> Result<Option<Simple<'a>>, 
 
 /// Finds the end of something without running it. `arguments` says how many a
 /// method of this name takes, 0 for everything that is no method. Nothing if
-/// it cannot be told, or if there is more than `depth` inside of each other.
+/// there is no end, or if there is more than `depth` inside of each other.
 pub(crate) fn skip(table: &[u8], from: u32, end: u32, depth: usize, arguments: impl Fn(&Path) -> u8) -> Option<u32> {
     let mut reader = Reader::new(table, from, end);
     // What is still to be passed over, the next at the end.
@@ -361,7 +361,9 @@ pub(crate) fn skip(table: &[u8], from: u32, end: u32, depth: usize, arguments: i
                 } else if simple(&mut reader).ok()?.is_none() {
                     match reader.opcode().ok()? {
                         DEBUG => {}
-                        code => left.push(operation(code)?.takes),
+                        // What nobody knows is passed over here too, and what
+                        // stands behind it is taken instead.
+                        code => left.push(operation(code).map_or(&[Take::Term], |op| op.takes)),
                     }
                 }
             }
@@ -460,6 +462,8 @@ mod tests {
         assert_eq!(end(b"\x70\x01\x88BAR_\x01\x00\xa3"), Some(9));
         assert_eq!(end(b"\x70\x01\x5b\x31"), Some(4));
         assert_eq!(end(&[0x70, 0x01]), None);
+        // A byte that nobody knows is no value: the next thing is.
+        assert_eq!(end(&[0x70, 0x02, 0x01, 0x60, 0xa3]), Some(4));
         assert_eq!(end(&[0x03]), None);
         assert_eq!(end(&[0x92; 21]), None);
     }

@@ -42,6 +42,9 @@ fn large_values_cost_steps_as_well() {
     let limits = Limits { steps: 100_000, ..Limits::default() };
     assert!(limited(limits, &program(100).each_ref().map(Vec::as_slice)).run("MAIN", &[]).is_ok());
     assert_eq!(limited(limits, &program(100_000).each_ref().map(Vec::as_slice)).why("MAIN"), Why::TooManySteps);
+    // A package is large with the elements it has, not with those it gives.
+    let rounds = repeat(&op(op::LLESS, &[&op(op::INCREMENT, &[&local(2)]), &int(200)]), &[&part(op::VAR_PACKAGE, &[&int(5000)])]);
+    assert_eq!(limited(limits, &[&store(ZERO, &local(2)), &rounds]).why("MAIN"), Why::TooManySteps);
 }
 
 #[test]
@@ -160,6 +163,23 @@ fn an_evaluation_ends_with_its_time() {
     let mut bench = limited(limits, &[&repeat(ONE, &[])]);
     bench.host.each_look = 10_000_000;
     assert_eq!(bench.why("MAIN"), Why::TooLong);
+}
+
+#[test]
+fn the_clock_is_looked_at_however_the_steps_go_on() {
+    // What is passed over after a fault counts many steps at once. Here these
+    // are 4096 and a few in each round, so that the clock was hardly ever
+    // looked at when somebody did that only at every full thousand.
+    for more in 0..64 {
+        let fails = store(&op(op::ADD, &[&name("NOPE"), &buffer(&vec![0; 16_320 + more]), NOWHERE]), &local(0));
+        let mut bench = Bench::new(&[]);
+        bench.host.each_look = 10_000_000;
+        let loaded = bench.load(&[&repeat(ONE, &[&fails])]);
+        assert!(loaded.more_faults < 10, "{more}: {}", loaded.more_faults);
+        let mut bench = Bench::with(2, Limits { time_ms: 1, ..Limits::default() }, &[]);
+        bench.host.each_look = 10_000_000;
+        assert_eq!(bench.load(&[&repeat(ONE, &[&fails])]).faults.last().unwrap().why, Why::TooLong);
+    }
 }
 
 #[test]

@@ -141,28 +141,25 @@ impl Run<'_> {
         let frame = self.frames.last().ok_or(Why::Gone)?;
         let scope = frame.scope;
         let made_here = if frame.method.is_some() { frame.made.len() } else { 0 };
-        match self.machine.tree.insert(scope, path, object.clone()) {
-            Ok(id) => {
-                self.has_made(id);
-                Ok(id)
-            }
-            // In a loop a method comes by the same description twice. The
-            // object is its own, so it can have it anew.
-            Err(Why::Exists(path)) if made_here > 0 => {
-                self.weigh(made_here * size_of::<NodeId>())?;
-                let old = self.machine.tree.standing_at(scope, &path);
-                let own = self.frames.last().and_then(|frame| frame.made.iter().position(|&made| Some(made) == old));
-                let (Some(old), Some(own)) = (old, own) else { return Err(Why::Exists(path)) };
+        // In a loop a method comes by the same description twice. The object
+        // is its own, so it can have it anew.
+        let mut again = None;
+        if made_here > 0
+            && let Some(old) = self.machine.tree.standing_at(scope, path)
+        {
+            self.weigh(made_here * size_of::<NodeId>())?;
+            again = self.frame()?.made.iter().position(|&made| made == old);
+            if again.is_some() {
                 self.remark(format_args!("{path} is made a second time by the same method, and is made anew"));
                 self.machine.tree.remove(old);
-                let id = self.machine.tree.insert(scope, &path, object)?;
-                if let Some(made) = self.frame()?.made.get_mut(own) {
-                    *made = id;
-                }
-                Ok(id)
             }
-            Err(why) => Err(why),
         }
+        let id = self.machine.tree.insert(scope, path, object)?;
+        match again {
+            Some(at) => self.frame()?.made[at] = id,
+            None => self.has_made(id),
+        }
+        Ok(id)
     }
 
     /// Adds an object with others in it, and goes into it.

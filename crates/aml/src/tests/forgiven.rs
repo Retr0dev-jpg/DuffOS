@@ -90,6 +90,11 @@ fn a_byte_that_begins_nothing_is_passed_over() {
     assert_eq!(remarks, ["the opcode 0x02 is not known and was passed over (\\MAIN, TEST at 0x2f)", "the opcode 0x5b7f is not known and was passed over (\\MAIN, TEST at 0x30)"]);
     // In the middle of something nobody can say what was meant.
     assert_eq!(forgiven(&[&give(&one_more(&[0x02]))]).0, Err(Why::UnknownOpcode(2)));
+    // Of a table only that is lost and not all that follows.
+    let mut bench = Bench::new(&[]);
+    let loaded = bench.load(&[&def_name("LOST", &one_more(&all(&[&[0x02], &int(5)]))), &def_name("LAST", &int(4))]);
+    assert_eq!((loaded.objects, loaded.faults.len()), (1, 1));
+    assert_eq!(bench.get("LAST"), number(4));
 }
 
 #[test]

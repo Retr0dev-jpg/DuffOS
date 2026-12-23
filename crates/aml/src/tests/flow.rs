@@ -283,6 +283,12 @@ fn the_questions_about_devices_are_answered() {
     // Whose `_STA` fails is left alone, whose has none is there.
     let states: Vec<u32> = devices.iter().map(|&device| machine.status(host, device)).collect();
     assert_eq!(states, [0xf, 0xb, 0, 0xf, 0xf]);
+    // Not everybody answers with a number.
+    for (state, bits) in [(text("0x0B"), 0xb), (text("11"), 0xb), (buffer(&[0xf, 0]), 0xf), (package(&[]), 0)] {
+        let mut bench = Bench::new(&[&device("DEVI", &[&method("_STA", 0, &[&give(&state)])])]);
+        let device = bench.machine.find("DEVI").unwrap();
+        assert_eq!(bench.machine.status(&mut bench.host, device), bits);
+    }
     assert_eq!(machine.event_methods(), [(0x02, crate::Trigger::Edge), (0x1d, crate::Trigger::Level)]);
     assert_eq!(machine.evaluate_at(host, devices[0], "_BST", &[]), Ok(None));
     assert_eq!(machine.evaluate_at(host, devices[0], "_UID", &[]), Ok(Some(number(1))));

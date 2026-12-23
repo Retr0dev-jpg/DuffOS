@@ -136,7 +136,9 @@ impl Run<'_> {
             op::INCREMENT | op::DECREMENT => {
                 let thing = self.pop();
                 let place = self.place_of(thing)?;
-                let number = self.integer(Operand::At(place.clone()))?;
+                // There can be a whole value in it that nobody else has.
+                self.weigh(place.bytes())?;
+                let number = self.integer(Operand::At(place.copy()?))?;
                 let number = if op.code == op::INCREMENT { number.wrapping_add(1) } else { number.wrapping_sub(1) };
                 let number = rules.cut(number);
                 self.store(Value::Integer(number), Operand::At(place), Way::Converted)?;

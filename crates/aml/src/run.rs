@@ -186,6 +186,8 @@ pub(crate) struct Run<'a> {
     /// The memory of everything above.
     bytes: usize,
     steps: u32,
+    /// How many of them there were when somebody last looked at the clock.
+    looked: u32,
     began: u64,
     /// What came out at the end.
     result: Option<Value>,
@@ -196,7 +198,7 @@ pub(crate) struct Run<'a> {
 impl<'a> Run<'a> {
     pub fn new(machine: &'a mut Machine, host: &'a mut dyn Host) -> Run<'a> {
         let began = host.now_100ns();
-        Run { machine, host, frames: Vec::new(), work: Vec::new(), operands: Vec::new(), bytes: 0, steps: 0, began, result: None, made: Vec::new() }
+        Run { machine, host, frames: Vec::new(), work: Vec::new(), operands: Vec::new(), bytes: 0, steps: 0, looked: 0, began, result: None, made: Vec::new() }
     }
 
     // The two things that can be asked for.
@@ -243,7 +245,11 @@ impl<'a> Run<'a> {
         if let Some(&Object::Method { body, .. }) = self.machine.tree.object(id) {
             let mut slots: [Slot; SLOTS] = Default::default();
             for (slot, argument) in slots[FIRST_ARGUMENT..].iter_mut().zip(arguments) {
-                *slot = Slot::Holds(self.copy(argument)?);
+                *slot = Slot::Holds(match argument {
+                    // Whoever asks may not know how wide numbers are here.
+                    &Value::Integer(number) => Value::Integer(self.machine.rules().cut(number)),
+                    other => self.copy(other)?,
+                });
             }
             self.start(id, body, slots)?;
             self.go()?;
@@ -269,12 +275,12 @@ impl<'a> Run<'a> {
 
     /// Counts steps, and looks at the clock now and then.
     pub fn step(&mut self, count: usize) -> Result<(), Why> {
-        let before = self.steps;
         self.steps = self.steps.saturating_add(u32::try_from(count).unwrap_or(u32::MAX));
         if self.steps > self.machine.limits.steps {
             return Err(Why::TooManySteps);
         }
-        if before >> 10 != self.steps >> 10 {
+        if self.steps - self.looked >= 1024 {
+            self.looked = self.steps;
             self.time_left()?;
         }
         Ok(())
@@ -783,7 +789,9 @@ impl<'a> Run<'a> {
             }
         }
         let package = Value::Package(elements);
-        self.machine.rules().fits(package.bytes())?;
+        // One that says it has thousands of elements and gives none of them
+        // is as much work as one that has them.
+        self.weigh(self.machine.rules().fits(package.bytes())?)?;
         if package.nesting() > NESTING {
             return Err(Why::TooDeep);
         }
@@ -942,7 +950,7 @@ impl<'a> Run<'a> {
         frame.at = next;
         frame.end = end;
         // In a loop this happens again and again, so it counts as well. If it
-        // was too much, the next step says so.
+        // was too much, or took too long, the next step says so.
         self.steps = self.steps.saturating_add(passed / 4);
     }
 

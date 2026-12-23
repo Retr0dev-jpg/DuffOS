@@ -47,6 +47,10 @@ fn numbers_are_as_wide_as_the_first_table_says() {
     assert_eq!(worth_narrow(&whole), bytes(&[0x34, 0x12, 0, 0]));
     let truth = op(op::LEQUAL, &[ONE, ONE]);
     assert_eq!(worth_narrow(&truth), number(0xffff_ffff));
+    // Also those that come from outside.
+    let add = method("MAIN", 1, &[&give(&op(op::LEQUAL, &[&arg(0), ONE]))]);
+    let mut bench = Bench::with(1, Limits::default(), &[&add]);
+    assert_eq!(bench.run("MAIN", &[number(0x1_0000_0001)]), Ok(number(0xffff_ffff)));
     let size = op(op::SIZE_OF, &[&int(5)]);
     assert_eq!((worth(&size), worth_narrow(&size)), (number(8), number(4)));
 }
