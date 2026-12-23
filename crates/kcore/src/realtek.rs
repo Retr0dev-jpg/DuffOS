@@ -87,9 +87,9 @@ pub enum Generation {
     /// themselves unless they are told not to.
     Middle,
     /// From the 8168G on, and every 8125. What comes in passes a gate, which
-    /// a system that ended may have left closed; the firmware may have the
-    /// adapter for itself, to be woken over the network; and many registers
-    /// are reached through a window.
+    /// a system that ended may have left closed; the memory for frames may be
+    /// divided for the firmware; and many registers are reached through a
+    /// window.
     Late,
 }
 
@@ -115,6 +115,24 @@ impl Version {
             0x2C0..=0x2CF | 0x440..=0x44F | 0x480..=0x48F => Generation::Middle,
             0x4C0.. => Generation::Late,
             _ => Generation::Early,
+        }
+    }
+
+    /// Whether the firmware can have the adapter for itself: all of the late
+    /// generation, and of the middle one the second 8168E, the 8168F, the 8402
+    /// and the 8411.
+    pub const fn firmware_can_have_it(self) -> bool {
+        matches!(self.0, 0x2C8..=0x2CF | 0x440..=0x447 | 0x480..=0x48F | 0x4C0..)
+    }
+
+    /// Whether the clock of the chip that drives the cable may be stopped to
+    /// save power: from the 8168D and the 8105E on. Not in the 8168DP and the
+    /// 8411, by what other systems do.
+    pub const fn cable_clock_can_stop(self) -> bool {
+        match self.0 {
+            0x280..=0x287 | 0x408..=0x40F => true,
+            0x488..=0x48F => false,
+            _ => !matches!(self.generation(), Generation::Early),
         }
     }
 }
@@ -165,8 +183,8 @@ pub mod reg {
     /// and to those of the chip that drives the cable.
     pub const OCPDR: usize = 0xB0;
     pub const GPHY_OCP: usize = 0xB8;
-    /// Who has the adapter, and whether it is at rest (8 bits), in the later
-    /// versions.
+    /// Who has the adapter (8 bits), and in the later versions whether it is at
+    /// rest.
     pub const MCU: usize = 0xD3;
     /// "Look into the transmit ring" (8 bits), in the 8139.
     pub const TPPOLL_8139: usize = 0xD9;
@@ -176,6 +194,11 @@ pub mod reg {
     pub const CPCR: usize = 0xE0;
     /// The receive ring (low and high half).
     pub const RDSAR: usize = 0xE4;
+    /// Of the frames that are sent (8 bits): in the 8139C+ how much of one has
+    /// to be there before it begins, counted in 32 bytes, and on PCI Express
+    /// how long one can be, counted in 128 bytes. Other systems leave it alone
+    /// in the 8125.
+    pub const SENT_LENGTH: usize = 0xEC;
     /// The gate for what comes in, from the 8168E on.
     pub const MISC: usize = 0xF0;
     /// The registers end before this, in all but the 8125.
@@ -223,6 +246,10 @@ pub const COUNTER_MISSED: usize = 28;
 /// The longest frame that is received, with its checksum. It has to be less
 /// than a buffer of the ring.
 pub const LONGEST: u16 = 1536;
+
+/// What `SENT_LENGTH` is set to: 512 bytes in the 8139C+, and 2048 in the
+/// others. It is one number for all of them, as in OpenBSD.
+pub const SENT_LENGTH: u8 = 16;
 
 /// Bits of `TCR`.
 pub mod tcr {
@@ -570,6 +597,29 @@ mod tests {
         // Bits 24 and 25 are the pause between two frames, and stand in the
         // middle of the number.
         assert_eq!(Version::of(0x2F90_0000).to_string(), "2c9");
+        for (number, clock_can_stop, firmware) in [
+            // The 8168B, C and DP and the 8102E; the 8168D and the 8105E.
+            (0x380, false, false),
+            (0x3C0, false, false),
+            (0x28A, false, false),
+            (0x348, false, false),
+            (0x280, true, false),
+            (0x409, true, false),
+            // The first 8168E and the second, the 8168F, the 8411.
+            (0x2C1, true, false),
+            (0x2C8, true, true),
+            (0x481, true, true),
+            (0x488, false, true),
+            // The 8402 and the 8106E.
+            (0x440, true, true),
+            (0x448, true, false),
+            (0x541, true, true),
+            (0x641, true, true),
+        ] {
+            let version = Version(number);
+            assert_eq!(version.cable_clock_can_stop(), clock_can_stop, "{number:03x}");
+            assert_eq!(version.firmware_can_have_it(), firmware, "{number:03x}");
+        }
         for (number, generation) in [
             (0x340, Generation::Early),
             (0x380, Generation::Early),

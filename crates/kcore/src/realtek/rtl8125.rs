@@ -14,6 +14,7 @@
 //! place to look.
 
 use super::Version;
+use crate::adapter::MIN_FRAME;
 
 /// Kinds of 8125 that are told different things.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -41,6 +42,25 @@ impl Kind {
         match self {
             Self::Second => 0xA80,
             Self::First | Self::Later => 0xB00,
+        }
+    }
+
+    /// The least bytes a frame is sent with; a shorter one is filled up.
+    ///
+    /// Linux works around a fault of the first two kinds: a short datagram of
+    /// UDP to port 319 or 320 can keep them from sending. These ports belong to
+    /// a protocol that sets clocks, which the adapter knows, and there have to
+    /// be so many bytes after the header of IP that a message of it could be
+    /// there. Any program can send such a datagram. No frame is shorter here,
+    /// whatever is in it, which spares the driver from looking.
+    pub const fn shortest_frame(self) -> usize {
+        /// The header of Ethernet, and the longer one of IPv4's and IPv6's.
+        const HEADERS: usize = 14 + 40;
+        /// What there has to be after them.
+        const MESSAGE: usize = 47;
+        match self {
+            Self::First | Self::Second => HEADERS + MESSAGE,
+            Self::Later => MIN_FRAME,
         }
     }
 

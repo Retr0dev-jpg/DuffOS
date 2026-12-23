@@ -34,6 +34,9 @@ pub struct Rings<D> {
     /// What went through the rings. A driver adds what its adapter had no
     /// room for.
     pub counters: Counters,
+    /// The least bytes a frame is sent with; a shorter one is filled up with
+    /// zeros. A driver changes it if its adapter needs more than the cable.
+    pub shortest: usize,
     form: PhantomData<D>,
 }
 
@@ -85,6 +88,7 @@ impl<D: Descriptors> Rings<D> {
             tx_buffers,
             tx_next: 0,
             counters: Counters::default(),
+            shortest: MIN_FRAME,
             form: PhantomData,
         })
     }
@@ -139,7 +143,7 @@ impl<D: Descriptors> Rings<D> {
             return None;
         }
         let index = self.tx_next;
-        let length = frame.len().max(MIN_FRAME);
+        let length = frame.len().max(self.shortest);
         self.tx_buffers.write(buffer_at(index), frame);
         if frame.len() < length {
             self.tx_buffers.clear(buffer_at(index) + frame.len(), length - frame.len());

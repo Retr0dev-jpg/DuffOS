@@ -23,12 +23,16 @@
 //! is a frame, stops all the same. So as long as a frame waits it is told
 //! again whenever somebody looks for frames that came in.
 //!
-//! **Interrupts** are all masked, by [`Chip::reset`], and the network's task
+//! **An adapter that ran out of descriptors** may receive nothing more until it
+//! is told that this was seen. So it is told whenever the receive ring is
+//! empty, whatever became of the frames in it: a burst of damaged ones, or of
+//! ones that are too long, fills the ring as well as any other.
+//!
+//! **Interrupts** are all masked, by [`Chip::take_over`], and the network's task
 //! looks at the receive ring when the timer says a frame has come (see
 //! [`crate::net`]).
 
 use alloc::boxed::Box;
-use core::mem;
 
 use duffos_kcore::realtek::chip::{Chip, Registers};
 use duffos_kcore::realtek::{self as layout, COUNTER_MISSED, COUNTERS_BYTES, Cplus, Missed, Model, reg};
@@ -82,9 +86,6 @@ struct Realtek {
     /// Where the adapter writes its counters, and what they have said.
     tally: DmaBuffer,
     missed: Missed,
-    /// Frames were taken out of the receive ring since the adapter was told
-    /// to forget what has happened.
-    has_received: bool,
     stopped: bool,
 }
 
@@ -151,15 +152,16 @@ impl Realtek {
                 "Network adapter at {place} — the part of it that drives the cable could not be woken; the cable may not be noticed"
             );
         }
+        let mut rings = Rings::new()?;
+        rings.shortest = chip.shortest_frame();
         Ok(Self {
             chip,
             model,
             place,
             mac,
-            rings: Rings::new()?,
+            rings,
             tally: DmaBuffer::new(COUNTERS_BYTES).ok_or(StartError::NoMemory)?,
             missed: Missed::default(),
-            has_received: false,
             stopped: false,
         })
     }
@@ -199,14 +201,11 @@ impl Adapter for Realtek {
         // The adapter sees by itself which descriptors are empty again.
         let received = self.rings.receive(frame, |_| {});
         if received.is_some() {
-            self.has_received = true;
             return received;
         }
         // Every descriptor is the adapter's now. If it had run out of them,
         // this is when it can go on.
-        if mem::take(&mut self.has_received) {
-            self.chip.forget();
-        }
+        self.chip.forget();
         if self.rings.is_sending() {
             self.chip.look_for_frames();
         }
@@ -246,7 +245,7 @@ impl Adapter for Realtek {
         if self.stopped {
             return true;
         }
-        if !self.chip.reset() {
+        if !self.chip.stop() {
             self.rings.abandon();
             self.tally.abandon();
             return false;

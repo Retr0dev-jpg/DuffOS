@@ -9,9 +9,10 @@
 
 use super::rtl8125::{self, Kind, Setting};
 use super::{
-    COUNT, Cable, Family, GATE_CLOSED, Generation, KEEP_CLOCK, LOCKED, LONGEST, LOOK, SLEEP_ON_BUS, STOP_CLOCK,
-    UNLOCKED, Version, cpcr, cr, link, link_8139, mcu, rcr, reg, tcr,
+    COUNT, Cable, Family, GATE_CLOSED, Generation, KEEP_CLOCK, LOCKED, LONGEST, LOOK, SENT_LENGTH, SLEEP_ON_BUS,
+    STOP_CLOCK, UNLOCKED, Version, cpcr, cr, link, link_8139, mcu, rcr, reg, tcr,
 };
+use crate::adapter::MIN_FRAME;
 
 /// How the registers of an adapter are reached, and how time passes.
 pub trait Registers {
@@ -65,6 +66,8 @@ const DIVIDE_ANEW: Setting = Setting(DIVISION, 0, 1 << 15);
 pub struct Chip<R> {
     regs: R,
     family: Family,
+    /// Which chip it is. The 8139C+ is one of a kind.
+    version: Option<Version>,
     generation: Generation,
     /// Which 8125 it is, if it is one.
     kind: Option<Kind>,
@@ -72,25 +75,24 @@ pub struct Chip<R> {
 
 impl<R: Registers> Chip<R> {
     pub fn new(regs: R, family: Family) -> Self {
-        let mut chip = Self {
+        let version = (family != Family::Cplus8139).then(|| Version::of(regs.read32(reg::TCR)));
+        Self {
             regs,
             family,
-            generation: Generation::Early,
-            kind: None,
-        };
-        if let Some(version) = chip.version() {
-            chip.generation = version.generation();
-            chip.kind = (family == Family::Multi8125).then(|| Kind::of(version));
+            version,
+            generation: version.map_or(Generation::Early, Version::generation),
+            kind: version.filter(|_| family == Family::Multi8125).map(Kind::of),
         }
-        chip
     }
 
-    /// Which chip it is. The 8139C+ is one of a kind.
+    /// Which chip it is, unless it is an 8139C+.
     pub fn version(&self) -> Option<Version> {
-        match self.family {
-            Family::Cplus8139 => None,
-            _ => Some(Version::of(self.regs.read32(reg::TCR))),
-        }
+        self.version
+    }
+
+    /// The least bytes a frame is sent with; a shorter one is filled up.
+    pub fn shortest_frame(&self) -> usize {
+        self.kind.map_or(MIN_FRAME, Kind::shortest_frame)
     }
 
     /// What stands where the adapter has its address, the best place first:
@@ -120,10 +122,23 @@ impl<R: Registers> Chip<R> {
         self.reset()
     }
 
-    /// Stops the adapter and resets it: afterwards it interrupts for nothing
-    /// and does not touch the memory. `false` if it does not come out of its
-    /// reset; then it may still use the memory it was given.
-    pub fn reset(&self) -> bool {
+    /// Lets go of the adapter: afterwards it interrupts for nothing and does
+    /// not touch the memory. `false` if it does not come out of its reset;
+    /// then it may still use the memory it was given.
+    ///
+    /// The gate for what comes in is left open. A reset does not open it, and
+    /// whoever has the adapter next may not know of it.
+    pub fn stop(&self) -> bool {
+        let is_out = self.reset();
+        if is_out {
+            self.open_gate();
+        }
+        is_out
+    }
+
+    /// Stops the adapter and resets it. `false` if it does not come out of its
+    /// reset.
+    fn reset(&self) -> bool {
         let regs = &self.regs;
         self.silence();
         regs.write32(reg::RCR, regs.read32(reg::RCR) & !rcr::ACCEPT);
@@ -184,6 +199,13 @@ impl<R: Registers> Chip<R> {
         }
     }
 
+    /// Lets in what comes in, if the adapter has a gate for it.
+    fn open_gate(&self) {
+        if self.generation != Generation::Early {
+            self.regs.write32(reg::MISC, self.regs.read32(reg::MISC) & !GATE_CLOSED);
+        }
+    }
+
     /// The firmware has the adapter while the computer is off, to be woken
     /// over the network, and not every one lets go of it by itself.
     fn take_from_firmware(&self) {
@@ -216,7 +238,7 @@ impl<R: Registers> Chip<R> {
         /// them from working.
         const LEFT_OVER: u32 = 14;
         let regs = &self.regs;
-        if self.generation != Generation::Early {
+        if self.version.is_some_and(Version::cable_clock_can_stop) {
             regs.write8(reg::PMCH, regs.read8(reg::PMCH) | KEEP_CLOCK);
         }
         if self.family != Family::Cplus8139 && self.generation != Generation::Late {
@@ -263,12 +285,17 @@ impl<R: Registers> Chip<R> {
                 self.set_up_8125(kind);
             }
             regs.write16(reg::RMS, LONGEST);
+            if self.kind.is_none() {
+                regs.write8(reg::SENT_LENGTH, SENT_LENGTH);
+            }
             for (ring, address) in [(reg::TNPDS, transmit), (reg::RDSAR, receive)] {
                 self.write_address(ring, address);
             }
         });
-        if self.generation != Generation::Early {
-            regs.write32(reg::MISC, regs.read32(reg::MISC) & !GATE_CLOSED);
+        self.open_gate();
+        // The late ones were told before the reset, and are not hurt by it.
+        if self.version.is_some_and(Version::firmware_can_have_it) {
+            regs.write8(reg::MCU, regs.read8(reg::MCU) & !mcu::FIRMWARE);
         }
         // These two are only taken by an adapter that sends and receives.
         regs.write8(reg::CR, cr::TRANSMIT | cr::RECEIVE);
@@ -439,7 +466,7 @@ mod tests {
     use std::collections::BTreeMap;
 
     /// Chips that differ in what has to be done, by Realtek's number.
-    const CHIPS: [(Family, u32); 18] = [
+    const CHIPS: [(Family, u32); 19] = [
         (Family::Cplus8139, 0x748),
         (Family::Fast8136, 0x340),
         (Family::Fast8136, 0x409),
@@ -448,6 +475,7 @@ mod tests {
         (Family::Gigabit8168, 0x281),
         (Family::Gigabit8168, 0x2C1),
         (Family::Gigabit8168, 0x2C8),
+        (Family::Fast8136, 0x440),
         (Family::Fast8136, 0x448),
         (Family::Gigabit8168, 0x488),
         (Family::Gigabit8168, 0x4C0),
@@ -565,6 +593,11 @@ mod tests {
             }
         }
 
+        /// Whether the firmware can have the adapter for itself.
+        fn has_firmware(&self) -> bool {
+            self.generation() == Generation::Late || [0x2C8, 0x440, 0x488].contains(&self.number)
+        }
+
         /// Every register is touched in its own width, only where the chip
         /// has it, and not in the middle of a reset.
         fn check(&self, register: usize, width: usize) {
@@ -589,9 +622,11 @@ mod tests {
                 0x62 | 0x66 | 0x68 if is_8139 => (2, true),
                 reg::TPPOLL | reg::PHY_STATUS => (1, !is_8139),
                 reg::PHYAR => (4, !is_8139 && generation != Generation::Late),
-                reg::CONFIG2 | reg::CONFIG5 | reg::PMCH => (1, generation != Generation::Early),
+                reg::CONFIG2 | reg::CONFIG5 => (1, generation != Generation::Early),
+                reg::PMCH => (1, generation != Generation::Early || [0x281, 0x409].contains(&self.number)),
                 reg::MISC => (4, generation != Generation::Early),
-                reg::MCU => (1, generation == Generation::Late),
+                reg::SENT_LENGTH => (1, !self.is_8125()),
+                reg::MCU => (1, self.has_firmware()),
                 reg::OCPDR | reg::GPHY_OCP => (4, generation == Generation::Late),
                 _ => panic!("nobody knows of a register at {register:#x}"),
             };
@@ -738,14 +773,14 @@ mod tests {
         /// Whether a frame for this computer gets into its memory.
         fn receives(&self) -> bool {
             let has_gate = self.generation() != Generation::Early;
-            let has_firmware = self.generation() == Generation::Late;
+            let has_window = self.generation() == Generation::Late;
             self.bytes[reg::CR] & cr::RECEIVE != 0
                 && self.get(reg::RCR, 4) & rcr::ACCEPT == 0b1010
                 && (self.is_8125() || self.get(reg::CPCR, 2) & 0b11 == 0b11)
                 && self.get(reg::RDSAR, 4) as u64 == RECEIVE
                 && !(has_gate && self.get(reg::MISC, 4) & GATE_CLOSED != 0)
-                && !(has_firmware && self.bytes[reg::MCU] & mcu::FIRMWARE != 0)
-                && !(has_firmware && self.inner[&DIVISION] & FIRMWARE_HAS_IT != 0)
+                && !(self.has_firmware() && self.bytes[reg::MCU] & mcu::FIRMWARE != 0)
+                && !(has_window && self.inner[&DIVISION] & FIRMWARE_HAS_IT != 0)
         }
 
         fn sends(&self) -> bool {
@@ -828,9 +863,14 @@ mod tests {
                 // No long addresses and no marks taken out of the frames.
                 assert_eq!(fake.get(reg::CPCR, 2) & 0x70, 0, "{number:03x}");
                 if fake.generation() != Generation::Early {
-                    let held = [reg::CONFIG2, reg::CONFIG5, reg::PMCH].map(|register| fake.bytes[register]);
-                    assert_eq!(held, [0x3D, 0x42, KEEP_CLOCK], "{number:03x}");
+                    let held = [reg::CONFIG2, reg::CONFIG5].map(|register| fake.bytes[register]);
+                    assert_eq!(held, [0x3D, 0x42], "{number:03x}");
                 }
+                // The 8139C+, the 8101E, the 8168B and C, and the 8411.
+                let clock_runs = [0x748, 0x340, 0x380, 0x3C0, 0x488].contains(&number);
+                assert_eq!(fake.bytes[reg::PMCH], if clock_runs { 0 } else { KEEP_CLOCK }, "{number:03x}");
+                let sent_length = if family == Family::Multi8125 { 0 } else { 16 };
+                assert_eq!(fake.bytes[reg::SENT_LENGTH], sent_length, "{number:03x}");
                 assert_eq!(fake.phy[Cable::OFFERS as usize], 0x0DE1, "{number:03x}");
                 let offers = [Cable::OFFERS_1000, Cable::OFFERS_2500].map(|register| fake.phy[register as usize]);
                 let expected = match family {
@@ -851,9 +891,11 @@ mod tests {
             // All of it takes a moment, for the computer waits.
             assert!(milliseconds(&chip) < 20, "{number:03x}: {} ms", milliseconds(&chip));
 
-            assert!(chip.reset(), "{number:03x}");
+            assert!(chip.stop(), "{number:03x}");
             let fake = chip.regs.borrow();
             assert!(!fake.receives() && !fake.sends() && !fake.interrupts(), "{number:03x}");
+            // The next system may not know that there is a gate.
+            assert!(fake.generation() == Generation::Early || fake.get(reg::MISC, 4) == 1, "{number:03x}");
         }
     }
 
@@ -946,6 +988,17 @@ mod tests {
             assert_eq!(fake.inner[&0xEB54], 0x5AA4);
             assert_eq!([fake.inner[&0xE614] & 0x0700, fake.inner[&0xE63E] & 0x0C30], own, "{number:03x}");
             assert_eq!(fake.inner[&0xC0AA], 0x07D0);
+        }
+    }
+
+    #[test]
+    fn no_datagram_is_too_short_for_an_8125() {
+        for (family, number) in CHIPS {
+            // By IPv4 and by IPv6, whose headers have 20 and 40 bytes: the
+            // first two kinds want 47 bytes after that.
+            let enough = if [0x609, 0x641].contains(&number) { 14 + 40 + 47 } else { 60 };
+            let shortest = chip(family, number, Fault::None).shortest_frame();
+            assert_eq!(shortest, enough, "{number:03x}");
         }
     }
 
