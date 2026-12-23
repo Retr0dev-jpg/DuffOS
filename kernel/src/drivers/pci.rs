@@ -1,6 +1,7 @@
 //! PCI bus: configuration space access, device enumeration, and what all
 //! devices have in common: how they interrupt by message, and how their
-//! configuration is kept and put back. [`crate::irq`] uses both.
+//! configuration is kept and put back, which [`crate::irq`] uses, and how they
+//! are woken.
 //!
 //! DuffOS uses configuration mechanism #1 (I/O ports 0xCF8 and 0xCFC). Every
 //! PC chipset and every hypervisor provides it, and it needs no ACPI table.
@@ -22,6 +23,7 @@ use duffos_kcore::pci::{self as layout, Bar, Kept, Message, Msi, MsiX, reg};
 use crate::arch::port::{inl, outl};
 use crate::mm::mmio::MmioRegion;
 use crate::sync::{InitCell, SpinLock};
+use crate::time;
 
 const CONFIG_ADDRESS: u16 = 0xCF8;
 const CONFIG_DATA: u16 = 0xCFC;
@@ -189,6 +191,43 @@ impl Device {
         // SAFETY: restores the command register to what it was.
         unsafe { self.location.write32(reg::COMMAND, original_command as u32) };
         layout::decode_bar(value, mask, upper)
+    }
+
+    /// In which state the power of the device is: from 0, in which it works, to
+    /// 3, in which it sleeps and does not answer where its registers are. They
+    /// are known as D0 to D3.
+    pub fn power_state(&self) -> u8 {
+        let control = layout::power_control(self.reader());
+        control.map_or(0, |offset| (self.location.read32(offset) & layout::POWER_STATE) as u8)
+    }
+
+    fn set_power_state(&self, state: u8) {
+        if let Some(offset) = layout::power_control(self.reader()) {
+            let control = layout::in_power_state(self.location.read32(offset), state);
+            // SAFETY: the register is that of the capability, and the value
+            // changes nothing but the state.
+            unsafe { self.location.write32(offset, control) };
+        }
+    }
+
+    /// Sends the device to sleep. It must have nothing to do.
+    pub fn sleep(&self) {
+        self.set_power_state(3);
+    }
+
+    /// Wakes the device, and puts back what it has forgotten of its
+    /// configuration. Returns whether it is awake.
+    pub fn wake(&self) -> bool {
+        // This can be read in every state.
+        let before = self.save();
+        self.set_power_state(0);
+        // Until this is over the device is not to be touched.
+        time::delay_us(layout::WAKING_MS * 1000);
+        let is_awake = self.power_state() == 0;
+        if is_awake {
+            before.restore();
+        }
+        is_awake
     }
 
     /// Reads the configuration space for the functions of `duffos_kcore::pci`.

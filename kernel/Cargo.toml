@@ -65,6 +65,9 @@ force-pch = []
 # Test builds only: takes an 82576, a network adapter that QEMU has, for an
 # I210, which no emulator has, to run what the driver does for that one alone.
 force-i210 = []
+# Test builds only: sends every network adapter that a driver knows to sleep
+# before the driver gets it, the way some firmware hands it over.
+sleeping-adapter = []
 # Test builds only: uses no more than 640x480 pixels of the screen, to try the
 # desktop on the smallest screen it is meant for.
 small-screen = []

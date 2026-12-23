@@ -51,6 +51,8 @@ pub enum StartError {
     NoRegisters,
     /// The registers could not be mapped.
     Map,
+    /// The adapter sleeps and could not be woken.
+    Asleep,
     /// The adapter would not let its memory be reached or its bus be used.
     Command,
     /// The adapter did not come out of its reset.
@@ -68,6 +70,7 @@ impl fmt::Display for StartError {
         f.write_str(match self {
             StartError::NoRegisters => "it has no block of registers in memory where one belongs",
             StartError::Map => "its registers could not be mapped",
+            StartError::Asleep => "it sleeps (power state D3) and does not wake",
             StartError::Command => "it does not take the command to answer in memory and to use the bus",
             StartError::ResetTimeout => "it did not come out of its reset",
             StartError::NoAddress => "it has no address (MAC) that can be used",
@@ -140,11 +143,24 @@ pub trait Adapter: Send {
     fn stop(&mut self) -> bool;
 }
 
-/// For a driver: lets the adapter at `device` answer and use the bus, and
-/// maps its registers: the first `bytes` bytes of the first block that it has
-/// in memory. Some have the same registers in front of it as input and output
-/// ports, which are not used.
+/// For a driver: wakes the adapter at `device` if it sleeps, lets it answer and
+/// use the bus, and maps its registers: the first `bytes` bytes of the first
+/// block that it has in memory. Some have the same registers in front of it as
+/// input and output ports, which are not used.
+///
+/// The firmware leaves an adapter asleep that it has not used, and so may a
+/// system before this one that was to be woken over the network.
 pub fn registers(device: &Device, bytes: usize) -> Result<MmioRegion, StartError> {
+    if cfg!(feature = "sleeping-adapter") {
+        device.sleep();
+    }
+    let state = device.power_state();
+    if state != 0 {
+        if !device.wake() {
+            return Err(StartError::Asleep);
+        }
+        log_info!("Woke the network adapter at {} (it was left in power state D{state})", device.location);
+    }
     // A device has six of them at the most.
     let in_memory = (0..6).find_map(|index| match device.bar(index) {
         Some(Bar::Memory { address, size, .. }) => Some((address, size)),

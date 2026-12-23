@@ -179,6 +179,8 @@ pub fn bar_address(value: u32, upper: u32) -> Option<u64> {
 
 /// What an entry of the list of capabilities is, by its first byte.
 pub mod capability {
+    /// The states of power.
+    pub const POWER: u8 = 0x01;
     /// Interrupts by message.
     pub const MSI: u8 = 0x05;
     /// The device is one of PCI Express.
@@ -347,6 +349,26 @@ impl MsiX {
             table: place & !0x7,
         })
     }
+}
+
+/// In the register that [`power_control`] finds: the state of the power of the
+/// device, from 0 (it works) to 3 (it sleeps: nothing but its configuration space
+/// answers, and it may have forgotten what was set there when it wakes).
+pub const POWER_STATE: u32 = 0b11;
+/// How long it takes a device to wake.
+pub const WAKING_MS: u64 = 10;
+
+/// The register for the state of the power of the device, if it has any other
+/// than on.
+pub fn power_control(read: impl Fn(u8) -> u32) -> Option<u8> {
+    capabilities(read).find(|entry| entry.id == capability::POWER)?.offset.checked_add(4)
+}
+
+/// What is written there for `state`, by what stands there.
+pub const fn in_power_state(control: u32, state: u8) -> u32 {
+    // The lower half without its highest bit: that is the mark that the device
+    // has woken the computer, and a one would take it back.
+    control & 0x7FFF & !POWER_STATE | state as u32 & POWER_STATE
 }
 
 /// A register of the configuration space that somebody has set and that is
@@ -709,6 +731,21 @@ mod tests {
         assert!(Msi::decode(0xF0, 0x0100_0005).is_none());
         assert!(Msi::decode(0xE8, 0x0180_0005).is_some());
         assert!(Msi::decode(0xEC, 0x0180_0005).is_none());
+    }
+
+    #[test]
+    fn a_device_is_woken_and_nothing_else_about_its_power_changes() {
+        assert_eq!(power_control(reader(&recorded::E1000E)), Some(0xCC));
+        assert_eq!(power_control(reader(&recorded::NVME)), Some(0x64));
+        assert_eq!(power_control(reader(&recorded::E1000)), None);
+        // The entry begins in the last register.
+        let mut space = recorded::NVME;
+        space[0x34 / 4] = 0xFC;
+        space[0xFC / 4] = 0x0003_0001;
+        assert_eq!(power_control(reader(&space)), None);
+        // Asleep; may wake the computer, and has done it.
+        assert_eq!(in_power_state(0x1234_810B, 0), 0x0108);
+        assert_eq!(in_power_state(0x1234_8108, 3), 0x010B);
     }
 
     #[test]
