@@ -168,7 +168,6 @@ mod tests {
 
         fn write(&self, register: usize, value: u32) {
             let mut fake = self.borrow_mut();
-            // The reset of the chip for the cable takes its bit back.
             assert!(fake.registers.contains_key(&register), "{register:#x}");
             fake.registers.insert(register, value);
         }
@@ -191,6 +190,7 @@ mod tests {
             let mut fake = self.borrow_mut();
             let held = [reg::CTRL, reg::CTRL_EXT, reg::WUC, reg::EEARBC].map(|register| fake.registers[&register]);
             assert_eq!(held, [0x8010_0241, 0x0014_1000, 0, 0x203F_00A0]);
+            // Waking takes back the bit that resets the chip for the cable.
             fake.registers.insert(reg::CTRL, 0x0010_0241);
             fake.naps += 1;
         }
