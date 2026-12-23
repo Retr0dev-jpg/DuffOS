@@ -12,8 +12,9 @@ use core::cmp::Reverse;
 
 use super::super::Duff;
 use super::super::folder::{entries, hash, most_blocks};
-use super::super::layout::{ATTIC, BLOCK_BYTES, Block, FIRST_FREE_NODE, Layout, MAP_BITS, MAP_HEAD, NODES_IN_BLOCK};
-use super::super::layout::{ROOT, empty_block};
+use super::super::layout::{
+    ATTIC, BLOCK_BYTES, Block, FIRST_FREE_NODE, Layout, MAP_BITS, MAP_HEAD, NODES_IN_BLOCK, ROOT, empty_block,
+};
 use super::super::maps::{NODES, by_map_block, fill, find};
 use super::super::node::{ALL_RIGHTS, Contents, Found, MAX_NAME_BYTES, Node};
 use super::super::store::{Change, Part};
@@ -24,6 +25,7 @@ use crate::name::{names_equal, validate};
 
 /// The folder in the root folder for what has lost its own.
 const RECOVERED: &str = "Recovered";
+
 /// A set of blocks of the volume, with the bits as they are in the block map.
 #[derive(Default)]
 pub struct Blocks(pub BTreeMap<u32, Box<Block>>);

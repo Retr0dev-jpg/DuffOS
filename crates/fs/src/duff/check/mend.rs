@@ -8,8 +8,9 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use super::super::folder::{PLACES, entries, entry, put_entry};
-use super::super::layout::{ATTIC, BLOCK_BYTES, Block, FIRST_FREE_NODE, IN_REPAIR, MAP_BITS, MAP_HEAD, ROOT};
-use super::super::layout::empty_block;
+use super::super::layout::{
+    ATTIC, BLOCK_BYTES, Block, FIRST_FREE_NODE, IN_REPAIR, MAP_BITS, MAP_HEAD, ROOT, empty_block,
+};
 use super::super::maps::{BLOCKS, NODES, fill};
 use super::super::node::{ALL_RIGHTS, Contents, Found, Kind, Node};
 use super::super::store::{Change, Part, map_block};
@@ -23,6 +24,7 @@ use crate::{Access, FsError};
 /// How many blocks a repair writes with one record, if that is not as many as
 /// the log has room for. The tests with power cuts need repairs of many records.
 const MOST_IMAGES: Option<usize> = if cfg!(test) { Some(6) } else { None };
+
 /// The blocks that a repair writes with the next record.
 struct Work {
     change: Change,
@@ -39,8 +41,6 @@ fn empty_folder_block(folder: u32) -> Box<Block> {
 }
 
 impl<D: BlockDevice> Duff<D> {
-    // --- Putting it in order ------------------------------------------------
-
     /// Writes everything that is not as it has to be, or finds out what that
     /// would be.
     ///
