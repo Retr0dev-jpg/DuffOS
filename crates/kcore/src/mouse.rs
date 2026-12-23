@@ -3,6 +3,9 @@
 //! A standard PS/2 mouse reports in packets of three bytes; a wheel mouse
 //! ("IntelliMouse") that has been switched to its extended mode adds a
 //! fourth byte with the wheel movement.
+//!
+//! Reports that nobody has looked at yet can be added up
+//! ([`MousePacket::add`]), whatever mouse they come from.
 
 /// The buttons that are held down.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -23,6 +26,24 @@ pub struct MousePacket {
     /// which scrolls down.
     pub wheel: i8,
     pub buttons: Buttons,
+}
+
+impl MousePacket {
+    /// Adds the report that came `next` to this one, if the two together say
+    /// the same as one after the other: both are plain movement. `before` is
+    /// what was held down before this report. Returns whether they were added.
+    ///
+    /// Where the pointer is when a button goes down or is let go is what
+    /// counts for the button. A report that says so stays by itself: what
+    /// comes after it would move the pointer first.
+    pub fn add(&mut self, next: &MousePacket, before: Buttons) -> bool {
+        if self.buttons != before || next.buttons != before || self.wheel != 0 || next.wheel != 0 {
+            return false;
+        }
+        self.dx = self.dx.saturating_add(next.dx);
+        self.dy = self.dy.saturating_add(next.dy);
+        true
+    }
 }
 
 const BYTE0_LEFT: u8 = 1 << 0;
@@ -144,6 +165,42 @@ mod tests {
         assert_eq!((packets[2].dx, packets[2].dy, packets[2].wheel), (1, -1, 0));
         // Only the low four bits count; the upper ones can hold extra buttons.
         assert_eq!(packets[3].wheel, -8);
+    }
+
+    #[test]
+    fn movement_is_added_up() {
+        let held = Buttons { left: true, ..Buttons::default() };
+        for buttons in [Buttons::default(), held] {
+            let step = |dx, dy| MousePacket { dx, dy, wheel: 0, buttons };
+            let mut sum = step(3, -4);
+            assert!(sum.add(&step(10, 1), buttons) && sum.add(&step(-1, 0), buttons));
+            assert_eq!(sum, step(12, -3));
+            // A pointer that has gone further than the numbers reach stops at
+            // the edge of the screen in any case.
+            assert!(sum.add(&step(i16::MAX, i16::MIN), buttons));
+            assert_eq!(sum, step(i16::MAX, i16::MIN));
+        }
+    }
+
+    #[test]
+    fn a_button_counts_where_the_pointer_was() {
+        let (up, down) = (Buttons::default(), Buttons { left: true, ..Buttons::default() });
+        let step = |dx, buttons| MousePacket { dx, dy: 0, wheel: 0, buttons };
+        // The button goes down, and the mouse moves on with it held; and the
+        // same as it is let go.
+        for (before, after) in [(up, down), (down, up)] {
+            let mut report = step(0, after);
+            assert!(!report.add(&step(100, after), before));
+            assert_eq!(report, step(0, after));
+            // Before the button changes the mouse has moved.
+            let mut report = step(5, before);
+            assert!(!report.add(&step(0, after), before));
+            assert_eq!(report, step(5, before));
+        }
+        // Turns of the wheel are for what lies under the pointer.
+        let turned = MousePacket { wheel: 1, ..step(0, up) };
+        assert!(!step(1, up).add(&turned, up));
+        assert!(!{ turned }.add(&step(1, up), up));
     }
 
     #[test]

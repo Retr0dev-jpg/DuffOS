@@ -6,7 +6,7 @@
 //! the events come from (PS/2 today), nothing behind this queue has to know.
 
 use duffos_kcore::keyboard::KeyEvent;
-use duffos_kcore::mouse::MousePacket;
+use duffos_kcore::mouse::{Buttons, MousePacket};
 
 use crate::random;
 use crate::sync::SpinLock;
@@ -30,6 +30,10 @@ struct Queue {
     /// Index of the oldest event.
     head: usize,
     len: usize,
+    /// The buttons of the mouse as of its newest report in the queue, or the
+    /// last one taken out, and as of the one before that.
+    buttons: Buttons,
+    buttons_before: Buttons,
     /// The task to wake when an event arrives.
     consumer: Option<TaskId>,
     /// Whether events are taken at all; see [`start`] and [`stop`].
@@ -43,6 +47,8 @@ static QUEUE: SpinLock<Queue> = SpinLock::new(
         events: [None; CAPACITY],
         head: 0,
         len: 0,
+        buttons: Buttons { left: false, right: false, middle: false },
+        buttons_before: Buttons { left: false, right: false, middle: false },
         consumer: None,
         accepting: false,
         dropped: 0,
@@ -64,6 +70,8 @@ pub fn start() {
     let mut queue = QUEUE.lock();
     queue.head = 0;
     queue.len = 0;
+    queue.buttons = Buttons::default();
+    queue.buttons_before = Buttons::default();
     queue.accepting = true;
 }
 
@@ -96,14 +104,9 @@ pub fn push(event: Event) {
         }
         // Movement that nobody has looked at yet is added up instead of
         // queued, so that a fast mouse cannot fill the queue.
+        let before = queue.buttons_before;
         let merged = match (queue.newest(), &event) {
-            (Some(Event::Mouse(last)), Event::Mouse(new))
-                if last.buttons == new.buttons && last.wheel == 0 && new.wheel == 0 =>
-            {
-                last.dx = last.dx.saturating_add(new.dx);
-                last.dy = last.dy.saturating_add(new.dy);
-                true
-            }
+            (Some(Event::Mouse(last)), Event::Mouse(new)) => last.add(new, before),
             _ => false,
         };
         if !merged {
@@ -114,6 +117,10 @@ pub fn push(event: Event) {
             let slot = (queue.head + queue.len) % CAPACITY;
             queue.events[slot] = Some(event);
             queue.len += 1;
+            if let Event::Mouse(packet) = event {
+                queue.buttons_before = queue.buttons;
+                queue.buttons = packet.buttons;
+            }
         }
         queue.consumer
     };
