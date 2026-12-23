@@ -88,9 +88,9 @@ arp, netstat, and curl for a page that is served over plain HTTP (DuffOS
 has no HTTPS). QEMU's network answers a ping only from its own gateway,
 10.0.2.2, unless this computer lets programs send pings.
 
-DuffOS knows the Intel adapters QEMU calls e1000, e1000e and
-e1000-82545em. With another one, or with "-net none" in place of the two
-options, it starts without a network and says so.
+DuffOS knows the adapters QEMU calls e1000, e1000e, e1000-82545em, igb and
+rtl8139. With another one, or with "-net none" in place of the two options,
+it starts without a network and says so.
 
 The boot log is also sent to the first serial port. The scripts collect it
 in serial.log, next to these files.

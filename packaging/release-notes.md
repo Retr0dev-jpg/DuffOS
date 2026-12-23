@@ -20,8 +20,8 @@ The two archives each have a `README.txt` with the details.
 ## What it needs
 
 * A 64-bit x86 machine with UEFI firmware. Secure Boot has to be off.
-* A keyboard and a mouse: PS/2 devices, or USB devices on an xHCI (USB 3) controller, plugged in without a hub. The packaged VMware machine has no USB controller, which makes them PS/2 devices there.
+* A keyboard and a mouse: PS/2 devices, or USB devices on an xHCI (USB 3) controller, also behind a hub. The packaged VMware machine has no USB controller, which makes them PS/2 devices there.
 * For the disk image, a disk on a SATA (AHCI) controller, an NVMe disk, or a USB disk or stick.
-* For the network, an Intel Ethernet adapter of the e1000 family (82540EM, 82545EM, 82574L) and a cable. Both packaged machines have one, on the network QEMU or VMware makes out of the host's. Without such an adapter DuffOS starts without a network and says so.
+* For the network, a cable and an Ethernet adapter of Intel's or of Realtek's. Both packaged machines have one, on the network QEMU or VMware makes out of the host's. The drivers for the adapters on the boards of PCs were written from documents and have never been run; the boot log says so of such an adapter. Without one that DuffOS knows it starts without a network and says so.
 
 These files were built and tested by the CI of this repository for the tagged commit. They run in QEMU and in VMware Workstation. DuffOS has the drivers a PC needs to be started from a USB stick and used with a USB keyboard and mouse, but it has never been run on one. The README of the repository says what was tested and how, and what to do for a first try on a PC.

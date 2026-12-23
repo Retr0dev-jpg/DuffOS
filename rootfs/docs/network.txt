@@ -1,11 +1,13 @@
 The network
 ===========
 
-DuffOS reaches a network over a cable. It uses one network adapter, of
-the Intel e1000 family, which is the adapter QEMU and VMware give a
-machine. A computer with another adapter, or with none, works as before,
-without a network: the log says so in one line, and so does everything
-below.
+DuffOS reaches a network over a cable, through one network adapter of
+Intel's or of Realtek's. It has drivers for the adapters QEMU and VMware
+give a machine, and for those most computers have. Nobody has tried these
+yet; the log says so when it finds one. Of several adapters the first with
+a cable in it is used. A computer with another adapter, with one for Wi-Fi
+only, or with none, works as before, without a network: the log says so in
+one line, and so does everything below.
 
 What happens by itself
 
