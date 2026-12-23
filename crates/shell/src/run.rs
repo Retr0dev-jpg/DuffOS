@@ -21,7 +21,7 @@ use crate::io::{Io, Source, Target};
 use crate::lex::Word;
 use crate::output::{FAILED, Output, WRONG_CALL};
 use crate::script::{self, is_script};
-use crate::stack::Stack;
+use crate::stack::{Stack, TOO_DEEP};
 use crate::syntax::{self, Join, Kind, Move, Node, Simple, SyntaxError, What};
 use crate::vars::Variable;
 use crate::{Env, Outcome, ProgramEnd, ProgramRead, Shell, names_a_program};
@@ -167,7 +167,7 @@ impl Run<'_> {
     /// too deep.
     pub fn deeper<T>(&mut self, io: &Io, work: impl FnOnce(&mut Self) -> Result<T, Leave>) -> Result<T, Leave> {
         if self.state.stack.is_full() {
-            self.fail(io, "too many commands are started by each other: does one start itself?");
+            self.fail(io, TOO_DEEP);
             // With `Failed` a script that starts itself twice would try all
             // ways to come down here again.
             return Err(Leave::Stopped);

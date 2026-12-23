@@ -9,7 +9,7 @@ use alloc::format;
 use alloc::string::String;
 use core::fmt;
 
-use crate::stack::Stack;
+use crate::stack::{Stack, TOO_DEEP};
 use crate::vars::{TooLong, Variables};
 
 /// Why a term has no value.
@@ -32,7 +32,7 @@ impl fmt::Display for SumError {
             SumError::NoNumber(text) => write!(f, "\"{text}\" is no number"),
             SumError::Unexpected(text) => write!(f, "\"{text}\" is not expected here"),
             SumError::Unfinished => f.write_str("the term is not finished"),
-            SumError::TooDeep => f.write_str("too many things stand inside of each other"),
+            SumError::TooDeep => f.write_str(TOO_DEEP),
             SumError::NoRoom(error) => error.fmt(f),
         }
     }

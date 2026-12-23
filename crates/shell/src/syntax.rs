@@ -18,7 +18,7 @@ use core::cell::OnceCell;
 use core::fmt;
 
 use crate::lex::{Awaited, MoveSign, Token, Word, is_name};
-use crate::stack::Stack;
+use crate::stack::{Stack, TOO_DEEP};
 
 /// A command, or what is made of several.
 #[derive(Debug, PartialEq)]
@@ -178,7 +178,7 @@ impl fmt::Display for What {
             What::NoBody => f.write_str("the commands of a function stand between { and }"),
             What::Stream(number) => write!(f, "only 0, 1 and 2 can stand in front of < and >, not {number}"),
             What::Background => f.write_str("nothing can run in the background yet"),
-            What::TooDeep => f.write_str("too many things stand inside of each other"),
+            What::TooDeep => f.write_str(TOO_DEEP),
         }
     }
 }

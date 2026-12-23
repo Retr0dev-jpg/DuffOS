@@ -653,7 +653,7 @@ fn nothing_goes_past_the_end_of_the_stack() {
         }
         for line in deep(10_000) {
             let shown = env.run(&mut Shell::new(), &line);
-            assert!(shown.ends_with("too many things stand inside of each other\n"), "{line:.20}: {shown:.200}");
+            assert!(shown.ends_with("too many things stand inside of each other: does something start itself?\n"), "{line:.20}: {shown:.200}");
         }
         for line in starting_itself {
             let mut shell = Shell::new();

@@ -16,6 +16,9 @@ use core::ptr;
 /// for what the system does for that.
 const MAX_BYTES: usize = 168 * 1024;
 
+/// What is said when nothing more is to be started inside of what runs.
+pub(crate) const TOO_DEEP: &str = "too many things stand inside of each other: does something start itself?";
+
 /// Where the stack stood when a line of the prompt began.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Stack(usize);
