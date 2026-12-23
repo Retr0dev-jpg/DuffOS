@@ -167,6 +167,18 @@ shot d8-reg-it-17-delete-of-program
 key esc
 wait-serial "dialog| answer: Annulla" 10
 
+# After something was wrong, a folder with no values says so, and not in red.
+key left
+wait-serial "keyboard on Folders" 10
+key up
+wait-serial "regedit| apps: 0 values; nothing chosen; keyboard on Folders" 10
+wait-idle
+shot d8-reg-it-18-no-values-again
+key down
+wait-serial "regedit| apps/prova: 3 values; " 10
+key right
+wait-serial "keyboard on Values" 10
+
 # The same in the dark.
 key alt-tab
 wait-serial "desktop| focus 1" 10
@@ -176,11 +188,11 @@ key alt-tab
 wait-serial "desktop| focus 2" 10
 key home
 wait-idle
-shot d8-reg-it-18-dark
+shot d8-reg-it-19-dark
 key delete
 wait-serial "dialog| Eliminare il valore?: " 10
 wait-idle
-shot d8-reg-it-19-dark-delete
+shot d8-reg-it-20-dark-delete
 key esc
 wait-serial "dialog| answer: Annulla" 10
 key left
@@ -193,7 +205,7 @@ key down
 key down
 wait-serial "regedit| system/network: 5 values; " 10
 wait-idle
-shot d8-reg-it-20-dark-defaults
+shot d8-reg-it-21-dark-defaults
 
 # English again: the hint of the search with the rest.
 key alt-tab
@@ -204,7 +216,7 @@ wait-serial "shell? /> " 20
 key alt-tab
 wait-serial "desktop| focus 2" 10
 wait-idle
-shot d8-reg-it-21-english
+shot d8-reg-it-22-english
 reject-serial "[FAILED]"
 reject-serial "kernel panic"
 quit
