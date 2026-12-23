@@ -1,0 +1,74 @@
+# Something is held over the icon of a folder while another program writes to
+# the volume. The desktop reads its folder again meanwhile, as it does whenever
+# the volume has changed, and the icon has to stay marked all the same: it is
+# the only thing that says where the file will go. The pointer does not move
+# until it lets go.
+option features test-mirror
+wait-serial "Started desktop (1280x800, no window is open)" 120
+wait-serial "icons| /Home/Desktop: 7 icons (Computer, Home, Documents, Notepad, Command Prompt, Settings, Recycle Bin)" 20
+wait-log "desktop| focus desktop" 10
+sleep 300
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "Started command prompt (window 1)" 10
+wait-serial "shell? /> " 20
+line "mkdir /Home/Desktop/Box"
+wait-serial "shell? /> " 20
+wait-log "icons| they stand at: Computer 0.0, Home 0.1, Documents 0.2, Notepad 0.3, Command Prompt 0.4, Settings 0.5, Recycle Bin 0.6, Box 0.7" 10
+line "mkdir /Home/Work"
+wait-serial "shell? /> " 20
+line "echo three > /Home/Work/c.txt"
+wait-serial "shell? /> " 20
+line "cd tmp"
+wait-serial "shell? /tmp> " 20
+line "cat ../samples/numbers.txt ../samples/numbers.txt ../samples/numbers.txt ../samples/numbers.txt > a"
+wait-serial "shell? /tmp> " 60
+line "cat a a a a > b"
+wait-serial "shell? /tmp> " 60
+line "cat b b b b > c"
+wait-serial "shell? /tmp> " 120
+
+# The File Explorer, from the icon "Home", with the folder that has the file.
+mouse-to 1100 740
+mouse-down
+mouse-up
+wait-serial "desktop| focus desktop" 10
+key h
+wait-serial "desktop| icon Home selected" 10
+key ret
+wait-serial "Started file explorer (window 2, opening /Home)" 10
+wait-log "File Explorer at 102 78 722 504" 10
+wait-serial "explorer| /Home: 4 items" 10
+key end
+wait-serial "selected Work," 10
+key ret
+wait-serial "explorer| shows: c.txt" 10
+
+# The prompt copies for a while: 28 MB in pieces.
+key alt-tab
+wait-serial "desktop| focus 1" 10
+line "cat c c c c c c c c > d"
+key alt-tab
+wait-serial "desktop| focus 2" 10
+
+mouse-to 400 196
+mouse-down
+wait-serial "selected c.txt," 10
+mouse-to 1024 500
+wait-serial "desktop| carrying from window 2: c.txt" 10
+mouse-to 1216 676
+wait-serial "icons| letting go here: move into /Home/Desktop/Box, on Box" 10
+# Read again, twice, while the pointer rests there.
+wait-serial "icons| /Home/Desktop: 8 icons (" 10
+wait-serial "icons| /Home/Desktop: 8 icons (" 10
+reject-serial "shell| cat:"
+wait-pixel 1180 645 9bbad5
+shot p5-drag-busy-disk
+mouse-up
+wait-serial "icons| moved c.txt into /Home/Desktop/Box" 10
+wait-serial "shell? /tmp> " 120
+quit
