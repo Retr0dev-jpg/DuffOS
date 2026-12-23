@@ -1,0 +1,44 @@
+//! Sound, without the hardware that makes it heard.
+//!
+//! Inside the system a sound has one form: 48,000 times a second a number for
+//! the left and one for the right ear, 16 bits each ([`Frame`], [`RATE`]).
+//! Everything else is brought into this form once, where it comes in, or out
+//! of it, where a device wants something else:
+//!
+//! * [`mix`] adds up what several programs play, each as loud as it should be.
+//! * [`level`] turns a volume of 0 to 100 percent into a factor.
+//! * [`resample`] makes 48,000 frames a second out of 44,100, and the like.
+//! * [`convert`] reads and writes other kinds of numbers and of channels.
+//! * [`tone`] makes the sounds of the system out of notes.
+//!
+//! The mixer runs in the kernel, which does not touch the registers for
+//! floating point. So all of this is made with integers, for the programs as
+//! well. A factor is a number of 32768ths ([`mix::Gain`]). What has to be
+//! computed with a sine or a logarithm is in tables; the tests make the same
+//! tables with floating point and compare them.
+
+#![cfg_attr(not(test), no_std)]
+#![forbid(unsafe_code)]
+
+extern crate alloc;
+
+pub mod convert;
+pub mod level;
+pub mod mix;
+pub mod resample;
+pub mod tone;
+
+/// What is heard at one moment: left and right.
+pub type Frame = [i16; 2];
+
+/// How many frames the system plays in a second.
+pub const RATE: u32 = 48_000;
+
+/// Nothing to be heard.
+pub const SILENCE: Frame = [0, 0];
+
+/// A number that became larger than a sample can be stays at the end of the
+/// range. Were its upper bits cut off, a loud moment would become a crack.
+pub(crate) fn saturated(value: i64) -> i16 {
+    value.clamp(i16::MIN.into(), i16::MAX.into()) as i16
+}

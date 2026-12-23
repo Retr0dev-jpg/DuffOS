@@ -150,6 +150,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "duffos-audio"
+version = "0.6.0"
+
+[[package]]
 name = "duffos-desk"
 version = "0.6.0"
 dependencies = [

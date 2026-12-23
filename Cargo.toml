@@ -1,10 +1,10 @@
 [workspace]
 resolver = "3"
-members = ["kernel", "crates/abi", "crates/exe", "crates/kcore", "crates/fs", "crates/gfx", "crates/registry", "crates/pack", "crates/shell", "crates/explorer", "crates/text", "crates/desk", "crates/net", "crates/random", "crates/lang", "crates/boot", "crates/hid", "sdk", "xtask", "tests/stand-in"]
+members = ["kernel", "crates/abi", "crates/exe", "crates/kcore", "crates/fs", "crates/gfx", "crates/registry", "crates/pack", "crates/shell", "crates/explorer", "crates/text", "crates/desk", "crates/net", "crates/random", "crates/lang", "crates/boot", "crates/hid", "crates/audio", "sdk", "xtask", "tests/stand-in"]
 # The kernel only builds for the UEFI target, so a plain `cargo build` / `cargo test`
 # covers the host-side crates and the build tool. Use `cargo xtask build` for the kernel.
 # The stand-in for another system in the scenarios is for UEFI too; the build tool builds it.
-default-members = ["crates/abi", "crates/exe", "crates/kcore", "crates/fs", "crates/gfx", "crates/registry", "crates/pack", "crates/shell", "crates/explorer", "crates/text", "crates/desk", "crates/net", "crates/random", "crates/lang", "crates/boot", "crates/hid", "sdk", "xtask"]
+default-members = ["crates/abi", "crates/exe", "crates/kcore", "crates/fs", "crates/gfx", "crates/registry", "crates/pack", "crates/shell", "crates/explorer", "crates/text", "crates/desk", "crates/net", "crates/random", "crates/lang", "crates/boot", "crates/hid", "crates/audio", "sdk", "xtask"]
 
 [workspace.package]
 version = "0.6.0"
