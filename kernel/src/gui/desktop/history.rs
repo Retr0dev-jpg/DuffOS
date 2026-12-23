@@ -254,6 +254,8 @@ impl Desktop {
             scrollbar: Scrollbar::new(true),
             cursor: None,
         });
+        // The clock is drawn as pressed while the list is open.
+        self.add_damage(self.clock_rect());
         // Takes the notices off the screen, and lays out the list.
         self.update_notices();
         if by_key && let Some(history) = self.history.as_mut() {
@@ -266,6 +268,7 @@ impl Desktop {
             return;
         };
         self.add_damage(history.outer());
+        self.add_damage(self.clock_rect());
         if self.drag == Drag::Scrollbar {
             self.drag = Drag::None;
         }

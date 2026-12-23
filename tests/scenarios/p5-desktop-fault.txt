@@ -47,9 +47,11 @@ key alt-f4
 wait-log "Stopped task manager (window 2)" 10
 
 # A fault: the system ends the Desktop, says why, and starts it again.
-mouse-to 900 620
+# (The clicks on the background are beside the notices, which stand above each
+# other at the lower right.)
+mouse-to 700 620
 mouse-click
-wait-serial "desktop| press Left at 900 620: Background" 10
+wait-serial "desktop| press Left at 700 620: Background" 10
 wait-log "desktop| focus desktop" 10
 key f12
 wait-serial "[ WARN ] Ended Desktop (program 10) — it tried to write to 0x10, which is a null pointer (page fault at instruction 0x" 20
@@ -64,7 +66,7 @@ shot p5-desktop-fault-again
 
 # And once more: the third time it is started again.
 mouse-click
-wait-serial "desktop| press Left at 900 620: Background" 10
+wait-serial "desktop| press Left at 700 620: Background" 10
 key f12
 wait-serial "[  OK  ] Stopped Desktop (program 11; the system ended it; " 20
 wait-serial "[ INFO ] The Desktop has ended, and the system goes on: it is started again" 10
@@ -73,7 +75,7 @@ wait-serial "icons| /Home/Desktop: 7 icons" 20
 
 # The fourth time within a minute it is not.
 mouse-click
-wait-serial "desktop| press Left at 900 620: Background" 10
+wait-serial "desktop| press Left at 700 620: Background" 10
 key f12
 wait-serial "[  OK  ] Stopped Desktop (program 12; the system ended it; " 20
 wait-serial "[FAILED] Desktop icons — the Desktop has ended 4 times within a minute; it is not started again, and the desktop has no icons until the next start" 10
@@ -83,9 +85,9 @@ shot p5-desktop-fault-left-alone
 
 # Everything else goes on. The background is the system's again: its menu
 # is the one of the taskbar.
-mouse-to 900 620
+mouse-to 700 620
 mouse-right-click
-wait-serial "desktop| menu at 900 620: Task Manager | Show the desktop" 10
+wait-serial "desktop| menu at 700 620: Task Manager | Show the desktop" 10
 key esc
 # The prompt still has its line and takes another.
 key alt-tab

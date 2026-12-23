@@ -39,7 +39,42 @@ The taskbar
   several windows         their button shows how many there are, and
                           a click on it a small picture of each: click
                           the one you want, or the cross to close it
-  the clock               date and time
+  the clock               date and time; click it for the list of the
+                          notifications
+  the bell                there only while there are notifications that
+                          left the screen and that you have not seen in
+                          the list
+
+Notifications
+
+  What the system or a program has to tell you comes up in a panel at
+  the lower right, with the picture and the name of the program: an
+  alarm, a program that was installed while you worked in another
+  window, a disk that is nearly full. Up to three stand above each
+  other. Each goes after eight seconds, but not while the pointer is on
+  one of them; one about something that is wrong stays until you answer
+  it.
+
+  click a notification         the window of the program comes to the
+                               front, or the program is started again
+  its cross                    put it away
+  click the clock, or the      the list of the last fifty, the newest at
+  system key and N             the top, under the day
+
+  In the list
+
+  click one, or Enter          as on the screen
+  its cross, or Delete         throw it away
+  the arrow keys, Tab, the     go through it
+  wheel
+  Clear                        throw all of them away
+  Do not disturb               nothing comes up on the screen any more;
+                               the bell and the list tell you
+  Escape, or a click           close the list
+  anywhere else
+
+  The list is empty again after a restart. "Do not disturb" is kept, in
+  the registry: "reg set system/notifications/show = no" does the same.
 
 The icons on the desktop
 
@@ -300,6 +335,7 @@ Keyboard
   system key and Down     from a half the lower quarter; then the size
                           from before, then the window is put away
   system key and D        the desktop, like Ctrl+Alt+D
+  system key and N        the list of the notifications
   Ctrl+Esc                open the Menu
   Ctrl+Shift+Esc          open the Task Manager
   Ctrl+C, Ctrl+X, Ctrl+V  copy, cut, paste; what is copied in one program
