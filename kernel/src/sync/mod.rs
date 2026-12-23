@@ -121,7 +121,7 @@ pub use watch::{check_nothing_held, start_watch, stop_watch, watched};
 /// the lock that is taken first stands first. The names are those the locks are
 /// made with.
 #[cfg(feature = "test-mirror")]
-const RULES: [&[&str]; 12] = [
+const RULES: [&[&str]; 13] = [
     &["programs", "programs-outside", "program-children", "program-memory", "window-surface"],
     &["program-memory", "disk"],
     &["registry-file", "registry"],
