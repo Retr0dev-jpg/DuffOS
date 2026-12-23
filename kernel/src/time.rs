@@ -9,20 +9,22 @@
 //!
 //! Every processor has a timer and a time-stamp counter. The timer of the first
 //! one is the clock of the system; those of the others only end the turns of their
-//! tasks. The counters are compared when the processors start, and [`stamp`] says
-//! the same on all of them.
+//! tasks. What it loses is made up for ([`duffos_kcore::ticks`]). The counters are
+//! compared when the processors start, and [`stamp`] says the same on all of them.
 
 use core::fmt;
 use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
 use duffos_kcore::acpi::Fadt;
 use duffos_kcore::deadline::Span;
+use duffos_kcore::ticks::Ticks;
 
 use crate::acpi::registers;
 use crate::arch::cpu::IrqGuard;
 use crate::arch::interrupts::{self, InterruptFrame, TIMER_VECTOR};
 use crate::arch::{apic, cpu, percpu, pit};
 use crate::mm::tlb;
+use crate::sync::SpinLock;
 
 /// Frequency of the system tick.
 pub const TICK_HZ: u64 = 100;
@@ -40,6 +42,8 @@ const MAX_POLLS: u32 = 5_000_000;
 const MIN_TSC_HZ: u64 = 100_000_000;
 
 static TICKS: AtomicU64 = AtomicU64::new(0);
+/// Says how many ticks go by with an interrupt. There once the timer runs.
+static COUNT: SpinLock<Option<Ticks>> = SpinLock::new("ticks", None);
 static TSC_HZ: AtomicU64 = AtomicU64::new(0);
 /// What the timer of the local APIC counts down from in a tick.
 static TICK_COUNT: AtomicU32 = AtomicU32::new(0);
@@ -215,7 +219,8 @@ fn on_tick(_frame: &mut InterruptFrame) {
         crate::task::on_slice_over();
         return;
     }
-    let now = TICKS.fetch_add(1, Ordering::Relaxed) + 1;
+    let passed = COUNT.lock().as_mut().map_or(1, |count| count.interrupt(stamp()));
+    let now = TICKS.fetch_add(passed, Ordering::Relaxed) + passed;
     crate::random::stir(crate::random::Event::Tick);
     // The USB controllers are not asked to interrupt; they are looked at
     // here. That comes first, because the scheduler may leave this handler
@@ -232,6 +237,7 @@ fn on_tick(_frame: &mut InterruptFrame) {
 pub fn start(calibration: &Calibration) {
     TSC_HZ.store(calibration.tsc_hz, Ordering::Release);
     TICK_COUNT.store((calibration.apic_timer_hz / TICK_HZ) as u32, Ordering::Release);
+    *COUNT.lock() = Some(Ticks::new(calibration.tsc_hz / TICK_HZ, stamp()));
     interrupts::register_handler(TIMER_VECTOR, on_tick);
     start_on_this_cpu();
 }

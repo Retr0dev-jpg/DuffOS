@@ -1,0 +1,133 @@
+//! How many ticks have passed when the timer of the clock interrupts.
+//!
+//! The clock of the system goes by the interrupts of a timer. One of them is lost
+//! whenever the processor cannot take it before the next one comes: a timer has
+//! room for one that waits, not for two. A processor of its own takes each of
+//! them in time. That of a virtual machine stands still whenever the computer it
+//! runs on has something else to do, and a clock that only counts loses a tenth
+//! of its time on a busy one. Whoever clicks twice in the space of a second has
+//! then clicked twice in half a second, which means something else.
+//!
+//! So the ticks that no interrupt has come for are made up for, by the
+//! time-stamp counter.
+
+/// Ticks that are made up for at once, at most. A machine whose counter has gone
+/// further than that between two interrupts has not lost them: it stood still as a
+/// whole, like a virtual machine on a computer that was asleep, and nobody in it
+/// has waited for so long.
+const MOST_AT_ONCE: i64 = 1000;
+
+/// What the clock knows from one interrupt to the next.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Ticks {
+    /// Steps of the counter in a tick.
+    length: u64,
+    /// What the counter said at the last interrupt.
+    seen: u64,
+    /// Steps of the counter that have passed and are in no tick yet. Negative if
+    /// more ticks were counted than have passed, which is what an interrupt that
+    /// comes too early leaves, and a timer that is a little too fast. No more than
+    /// one tick of that is remembered: who gives out many of them would not notice
+    /// when as many are lost.
+    left: i64,
+}
+
+impl Ticks {
+    /// Begins now, when the counter, which makes `length` steps in a tick, says
+    /// `now`.
+    pub fn new(length: u64, now: u64) -> Self {
+        Self {
+            length: length.clamp(1, (i64::MAX / (2 * MOST_AT_ONCE)) as u64),
+            seen: now,
+            left: 0,
+        }
+    }
+
+    /// The timer interrupts while the counter says `now`. Returns how many ticks
+    /// the clock goes on: one at least, and those that no interrupt has come for.
+    pub fn interrupt(&mut self, now: u64) -> u64 {
+        let length = self.length as i64;
+        // A counter that goes back counts as one that has stood still.
+        let passed = (now.wrapping_sub(self.seen) as i64).max(0);
+        self.seen = now;
+        if passed > MOST_AT_ONCE * length {
+            self.left = 0;
+            return 1;
+        }
+        self.left += passed - length;
+        let lost = (self.left / length).max(0);
+        self.left = (self.left - lost * length).max(-length);
+        1 + lost as u64
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const LENGTH: u64 = 20_000_000;
+
+    /// The ticks counted at interrupts that come at these moments, which are
+    /// hundredths of a tick.
+    fn counted(moments: impl IntoIterator<Item = u64>) -> Vec<u64> {
+        let mut ticks = Ticks::new(LENGTH, 5_000);
+        moments.into_iter().map(|moment| ticks.interrupt(5_000 + moment * (LENGTH / 100))).collect()
+    }
+
+    #[test]
+    fn a_timer_that_is_on_time_counts_one_each() {
+        assert_eq!(counted([100, 200, 300, 400]), [1, 1, 1, 1]);
+    }
+
+    #[test]
+    fn one_that_comes_late_is_no_tick_more() {
+        assert_eq!(counted([190, 200, 300, 499, 500]), [1, 1, 1, 1, 1]);
+        // The very first one may come soon after the beginning.
+        assert_eq!(counted([10, 110, 210, 310]), [1, 1, 1, 1]);
+    }
+
+    #[test]
+    fn those_that_were_lost_are_made_up_for() {
+        assert_eq!(counted([100, 500, 600]), [1, 4, 1]);
+        // The third one waited until the fifth was nearly due.
+        assert_eq!(counted([100, 200, 490, 500, 600]), [1, 1, 2, 1, 1]);
+        assert_eq!(counted([100, 100 + 100 * 1000, 100 + 100 * 1001]), [1, 1000, 1]);
+    }
+
+    #[test]
+    fn a_timer_that_is_too_fast_does_not_hide_a_loss() {
+        // Ten seconds of a timer that is one in a hundred too fast, then half a
+        // second without one.
+        let moments = (1..=1000).map(|number| number * 99);
+        let ticks = counted(moments.chain([99_000 + 5_000]));
+        assert!(ticks[..1000].iter().all(|&count| count == 1));
+        assert_eq!(ticks[1000], 49);
+    }
+
+    #[test]
+    fn a_timer_that_is_too_slow_is_put_right() {
+        let ticks = counted((1..=1000).map(|number| number * 101));
+        assert_eq!(ticks.iter().sum::<u64>(), 1010);
+        assert!(ticks.iter().all(|&count| count <= 2));
+    }
+
+    #[test]
+    fn a_machine_that_stood_still_does_not_make_up_for_it() {
+        assert_eq!(counted([100, 100 + 100 * 1001, 200 + 100 * 1001]), [1, 1, 1]);
+    }
+
+    #[test]
+    fn a_counter_that_goes_back_does_no_harm() {
+        let mut ticks = Ticks::new(LENGTH, 10 * LENGTH);
+        assert_eq!(ticks.interrupt(11 * LENGTH), 1);
+        assert_eq!(ticks.interrupt(3 * LENGTH), 1);
+        assert_eq!(ticks.interrupt(4 * LENGTH), 1);
+        assert_eq!(ticks.interrupt(7 * LENGTH), 2);
+        // One that has not been measured, and one that goes all the way round.
+        let mut ticks = Ticks::new(0, u64::MAX);
+        assert_eq!(ticks.interrupt(0), 1);
+        let mut ticks = Ticks::new(u64::MAX, 0);
+        assert_eq!(ticks.interrupt(i64::MAX as u64), 1);
+        assert_eq!(ticks.interrupt(u64::MAX), 1);
+    }
+}
