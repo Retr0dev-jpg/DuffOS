@@ -76,13 +76,16 @@ fn a_server_that_has_signed_for_itself_can_be_added() {
     trust.add(homemade).unwrap();
     trust.add(selfmade).unwrap();
     let trust = Arc::new(trust);
-    let connect = |name| {
+    let connect_to = |name, host| {
         let mut line = Line::open(showing(name, BOTH), Answer::Echo);
-        Session::connect(&mut line, "files.lab", &trust, NOW, 1000)
+        Session::connect(&mut line, host, &trust, NOW, 1000)
     };
+    let connect = |name| connect_to(name, "files.lab");
     connect("homemade").unwrap();
     // One that may sign for others is none for a server, whoever trusts it.
     assert_eq!(connect("selfmade").unwrap_err(), TlsError::Certificate(CertificateError::ForSigning));
+    // Whoever has the key of that server cannot be another one with it.
+    assert_eq!(connect_to("neighbour", "www.example.org").unwrap_err(), TlsError::Certificate(CertificateError::NotTrusted));
     // The two have one key, but not one name.
     assert_eq!(connect("good").unwrap_err(), TlsError::Certificate(CertificateError::NotTrusted));
 }

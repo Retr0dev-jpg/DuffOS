@@ -28,6 +28,8 @@ use crate::error::{CertificateError, Seconds};
 use crate::provider::{LEAST_RSA_BITS, provider, rsa_bits};
 use crate::{Once, Random};
 
+mod form;
+
 /// The day the list of those who are trusted was made: 10 November 2026, that
 /// of `webpki-roots` 1.0.12. A clock that says an earlier day is wrong, because
 /// this program did not exist then.
@@ -36,14 +38,20 @@ pub const LIST_MADE: Seconds = 1_794_268_800;
 /// Those whose word is taken for who a server is, and the means to check it.
 #[derive(Clone, Debug)]
 pub struct Trust {
+    /// Whoever signs for others.
     roots: RootCertStore,
+    /// Servers that have signed for themselves. Each is believed about itself,
+    /// and not about anybody else: whoever has the key of a device at home is
+    /// not to be able to be a bank with it. `rustls-webpki` does not look at
+    /// that, it takes everybody in `roots` for one who may sign.
+    servers: Vec<CertificateDer<'static>>,
     pub(crate) provider: Arc<CryptoProvider>,
 }
 
 impl Trust {
     /// Nobody is trusted.
     pub fn nobody<R: Random>() -> Self {
-        Self { roots: RootCertStore::empty(), provider: Arc::new(provider::<R>()) }
+        Self { roots: RootCertStore::empty(), servers: Vec::new(), provider: Arc::new(provider::<R>()) }
     }
 
     /// Those whom Mozilla trusts, whose list Firefox comes with: about 120 who
@@ -55,15 +63,28 @@ impl Trust {
         trust
     }
 
-    /// Trusts one more: the certificate of whoever signs for the servers of a
-    /// company, in the form DER.
+    /// Trusts one more, in the form DER: the certificate of whoever signs for
+    /// the servers of a company, or that of one server that has signed it
+    /// itself. The second is trusted for that server alone.
     pub fn add(&mut self, certificate: &[u8]) -> Result<(), CertificateError> {
-        let certificate = CertificateDer::from(certificate);
+        let certificate = CertificateDer::from(certificate).into_owned();
         if let Some(bits) = short_key(&certificate) {
             return Err(CertificateError::ShortKey { bits });
         }
-        self.roots.add(certificate.into_owned()).map_err(|_| CertificateError::Unreadable)
+        if form::may_sign(&certificate) {
+            return self.roots.add(certificate).map_err(|_| CertificateError::Unreadable);
+        }
+        ParsedCertificate::try_from(&certificate).map_err(|_| CertificateError::Unreadable)?;
+        self.servers.push(certificate);
+        Ok(())
     }
+}
+
+/// Nobody but whoever this certificate belongs to.
+fn only(certificate: &CertificateDer<'_>) -> Result<RootCertStore, Error> {
+    let mut one = RootCertStore::empty();
+    one.add(certificate.clone().into_owned())?;
+    Ok(one)
 }
 
 /// How many bits the key of a certificate has, if they are too few.
@@ -139,6 +160,12 @@ impl Verifier {
         let own = ParsedCertificate::try_from(leaf).map_err(|_| CertificateError::Unreadable)?;
         let algorithms = self.trust.provider.signature_verification_algorithms.all;
         let looked_at = verify_server_cert_signed_by_trust_anchor(&own, &self.trust.roots, others, now, algorithms)
+            .or_else(|error| {
+                if !self.trust.servers.contains(leaf) {
+                    return Err(error);
+                }
+                verify_server_cert_signed_by_trust_anchor(&own, &only(leaf)?, &[], now, algorithms)
+            })
             .and_then(|()| verify_server_name(&own, name));
         match looked_at {
             Ok(()) => short_key(leaf).map_or(Ok(()), |bits| Err(CertificateError::ShortKey { bits })),
@@ -167,11 +194,11 @@ impl Verifier {
     fn is_unfit_alone(&self, own: &ParsedCertificate<'_>, leaf: &CertificateDer<'_>, now: UnixTime) -> bool {
         // As if it were known and had signed itself, so that nobody else is
         // looked at.
-        let mut alone = RootCertStore::empty();
         let algorithms = self.trust.provider.signature_verification_algorithms.all;
-        alone.add(leaf.clone().into_owned()).is_ok()
-            && verify_server_cert_signed_by_trust_anchor(own, &alone, &[], now, algorithms)
+        only(leaf).is_ok_and(|alone| {
+            verify_server_cert_signed_by_trust_anchor(own, &alone, &[], now, algorithms)
                 .is_err_and(|error| what_is_wrong(error, &self.host) == CertificateError::Unfit)
+        })
     }
 }
 

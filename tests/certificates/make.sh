@@ -124,6 +124,10 @@ sign unknown p256 stranger server "$lab"
 sign selfmade p256 selfmade selfmade "$lab"
 # The same as it should be: one that signs for nobody but this server.
 sign homemade p256 homemade server "$lab"
+# That server signs for somebody else. Whoever trusts it does so for its own
+# names, and not for all of the web.
+cp p256.key homemade.key
+sign neighbour p384 homemade server "DNS:www.example.org"
 # The server of a certificate signs for somebody else, which it may not.
 cp p256.key good.key
 sign cheat p384 good server "$lab"
