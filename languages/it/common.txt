@@ -427,6 +427,7 @@
 "{server}: {trouble}" = "{server}: {trouble}"
 "stopped" = "interrotto"
 "the file cannot be written ({why})" = "il file non si può scrivere ({why})"
+"something else has changed {part}" = "qualcos'altro ha modificato {part}"
 
 # Why nothing can be fetched while the computer is on no network.
 "This computer has no network adapter that DuffOS knows" = "Questo computer non ha una scheda di rete che DuffOS conosca"

@@ -15,12 +15,17 @@
 //! and if it has another one by now, all of it comes anew. A server that gives
 //! no tag cannot be asked so; then nothing is kept of a file that is not
 //! whole.
+//!
+//! Nothing keeps other programs away from the part: somebody may remove it, or
+//! fetch into the same file at the same time. What comes of that is not taken
+//! for the file, and not for a beginning of it either: before the part gets
+//! its name, or is kept, it has to be as long as what was written to it.
 
 use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
-use duffos_lang::{Said, said};
+use duffos_lang::{Plain, Said, said};
 use duffos_net::http::{Url, tag_ok};
 
 use crate::error::short;
@@ -47,7 +52,7 @@ pub trait Store {
     fn read(&mut self, path: &str) -> Result<Vec<u8>, Said>;
     /// Makes a file, or replaces all it holds.
     fn write(&mut self, path: &str, bytes: &[u8]) -> Result<(), Said>;
-    /// Adds to the end of a file.
+    /// Adds to the end of a file, which may be made if it is not there.
     fn append(&mut self, path: &str, bytes: &[u8]) -> Result<(), Said>;
     /// Puts the file at `from` in the place of the one at `to`, if there is
     /// one.
@@ -122,6 +127,7 @@ pub fn to_file(
         part: format!("{path}{PART}"),
         note: format!("{path}{NOTE}"),
         gathered: Vec::new(),
+        written: None,
         made: false,
         can_go_on: false,
     };
@@ -132,20 +138,27 @@ pub fn to_file(
     let fetched = fetch(wire, &mut sink, &wanted);
     // Also what came before something went wrong.
     let written = sink.write_gathered();
+    let changed = sink.was_changed();
     let ToFile { store, part, note, made, can_go_on, .. } = sink;
     let whole = fetched.and_then(|done| {
         written.map_err(FetchError::Taker)?;
+        if changed {
+            let why = said!("something else has changed {part}", part = Plain(&part));
+            return Err(FetchError::Taker(not_written(why)));
+        }
         store.replace(&part, path).map_err(|why| FetchError::Taker(not_written(why)))?;
         Ok(done)
     });
     // A note about a file that is whole is of no use, and neither is a part
     // that cannot be gone on with, or that is too long to ever become a file.
-    // If one of them cannot be removed, nothing is lost.
+    // If one of them cannot be removed, nothing is lost. A part that somebody
+    // else has changed may be theirs, and stays, but nobody goes on with it.
     let too_long = matches!(&whole, Err(FetchError::Server { trouble: Trouble::TooLong(_), .. }));
-    if whole.is_err() && made && (too_long || !can_go_on) {
+    let useless = whole.is_err() && made && (too_long || !can_go_on);
+    if useless && !changed {
         let _ = store.remove(&part);
     }
-    if whole.is_ok() || (made && too_long) {
+    if whole.is_ok() || useless || changed {
         let _ = store.remove(&note);
     }
     whole
@@ -165,6 +178,10 @@ struct ToFile<'a> {
     note: String,
     /// What is not written yet.
     gathered: Vec<u8>,
+    /// How many bytes the file has after what this attempt has written, at the
+    /// least and at the most: a disk that is full takes a part of a piece.
+    /// `None`: it has written nothing yet.
+    written: Option<(u64, u64)>,
     /// Whether this attempt has made the file.
     made: bool,
     /// Whether another attempt can go on where this one ends.
@@ -179,7 +196,26 @@ impl ToFile<'_> {
         if gathered.is_empty() {
             return Ok(());
         }
-        self.store.append(&self.part, &gathered).map_err(not_written)
+        let (before, _) = self.written.unwrap_or_default();
+        let after = before + gathered.len() as u64;
+        self.written = Some((before, after));
+        self.store.append(&self.part, &gathered).map_err(not_written)?;
+        self.written = Some((after, after));
+        Ok(())
+    }
+
+    /// Whether somebody else has done something with the file that this attempt
+    /// writes to. Where the disk does not say how long the file is, that is not
+    /// known.
+    fn was_changed(&mut self) -> bool {
+        let Some((least, most)) = self.written else {
+            return false;
+        };
+        match self.store.size(&self.part) {
+            Ok(Some(bytes)) => !(least..=most).contains(&bytes),
+            Ok(None) => true,
+            Err(_) => false,
+        }
     }
 
     /// Makes both files anew.
@@ -190,6 +226,7 @@ impl ToFile<'_> {
         }
         self.store.write(&self.part, &[])?;
         self.made = true;
+        self.written = Some((0, 0));
         if let Some(tag) = about.tag {
             let mut note = format!("address = {}\ntag = {tag}\n", self.address);
             if let Some(total) = about.total {
@@ -204,7 +241,11 @@ impl ToFile<'_> {
 
 impl Sink for ToFile<'_> {
     fn start(&mut self, about: &About<'_>) -> Result<(), Stop> {
-        if about.from == 0 { self.begin(about).map_err(|why| Stop::Because(not_written(why))) } else { Ok(()) }
+        if about.from == 0 {
+            return self.begin(about).map_err(|why| Stop::Because(not_written(why)));
+        }
+        self.written = Some((about.from, about.from));
+        Ok(())
     }
 
     fn data(&mut self, bytes: &[u8]) -> Result<(), Stop> {

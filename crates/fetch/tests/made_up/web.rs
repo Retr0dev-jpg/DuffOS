@@ -200,7 +200,9 @@ impl Wire for Web {
     }
 }
 
-/// The files of a disk that is made up.
+/// The files of a disk that is made up. As on the volume of DuffOS, adding to a
+/// file makes one that is not there, and a disk that is full has taken what
+/// fitted.
 #[derive(Default)]
 pub struct Disk {
     pub files: BTreeMap<String, Vec<u8>>,
@@ -210,7 +212,12 @@ pub struct Disk {
     pub locked: Option<String>,
     /// How often something was added to a file.
     pub appended: usize,
+    /// What somebody else does to the files, and after how many times that
+    /// something was added to one.
+    pub meddler: Option<(usize, Meddler)>,
 }
+
+pub type Meddler = fn(&mut BTreeMap<String, Vec<u8>>);
 
 impl Disk {
     pub fn text(&self, path: &str) -> Option<&str> {
@@ -221,9 +228,11 @@ impl Disk {
         self.files.keys().map(String::as_str).collect()
     }
 
-    fn has_room(&self, more: usize) -> Result<(), Said> {
+    fn add(&mut self, path: &str, bytes: &[u8]) -> Result<(), Said> {
         let used: usize = self.files.values().map(Vec::len).sum();
-        if self.room.is_some_and(|room| used + more > room) { Err(said!("no space left")) } else { Ok(()) }
+        let fits = self.room.map_or(bytes.len(), |room| room.saturating_sub(used).min(bytes.len()));
+        self.files.entry(path.into()).or_default().extend_from_slice(&bytes[..fits]);
+        if fits < bytes.len() { Err(said!("no space left")) } else { Ok(()) }
     }
 }
 
@@ -240,15 +249,16 @@ impl Store for Disk {
     }
 
     fn write(&mut self, path: &str, bytes: &[u8]) -> Result<(), Said> {
-        self.has_room(bytes.len())?;
-        self.files.insert(path.into(), bytes.into());
-        Ok(())
+        self.files.insert(path.into(), Vec::new());
+        self.add(path, bytes)
     }
 
     fn append(&mut self, path: &str, bytes: &[u8]) -> Result<(), Said> {
-        self.has_room(bytes.len())?;
         self.appended += 1;
-        self.files.get_mut(path).ok_or_else(|| said!("no such file or folder"))?.extend_from_slice(bytes);
+        self.add(path, bytes)?;
+        if let Some((_, meddle)) = self.meddler.take_if(|(after, _)| *after == self.appended) {
+            meddle(&mut self.files);
+        }
         Ok(())
     }
 

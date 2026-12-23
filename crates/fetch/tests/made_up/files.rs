@@ -2,7 +2,7 @@
 
 use duffos_fetch::{Done, FetchError, Trouble, Wanted, begun, to_file};
 
-use crate::web::{Answer, Asked, Disk, End, Web, ok, row, with_ranges};
+use crate::web::{Answer, Asked, Disk, End, Meddler, Web, ok, row, with_ranges};
 
 const ADDRESS: &str = "http://files.lab/a.bin";
 
@@ -205,10 +205,13 @@ fn a_disk_that_does_not_take_it() {
     let mut disk = Disk { room: Some(299_999), ..Disk::default() };
     assert_eq!(get(&mut serve(), &mut disk, false).unwrap_err().to_string(), full);
     assert!(!disk.files.contains_key("a.bin"));
-    // Full from the beginning.
-    let mut disk = Disk { room: Some(0), ..Disk::default() };
-    assert_eq!(get(&mut serve(), &mut disk, false).unwrap_err().to_string(), full);
-    assert!(!disk.files.contains_key("a.bin"));
+    // Full from the beginning, or in the middle of the note: nothing can be gone
+    // on with, and nothing is left lying about.
+    for room in [0, 20] {
+        let mut disk = Disk { room: Some(room), ..Disk::default() };
+        assert_eq!(get(&mut serve(), &mut disk, false).unwrap_err().to_string(), full);
+        assert_eq!(disk.names(), [""; 0]);
+    }
 
     // The name belongs to something that stays.
     let mut disk = Disk { locked: Some("a.bin".into()), ..Disk::default() };
@@ -218,6 +221,40 @@ fn a_disk_that_does_not_take_it() {
     let mut web = serve();
     let error = to_file(&mut web, &mut disk, &Wanted::new(ADDRESS, "tests"), "folder", false, &mut |_, _| true).unwrap_err();
     assert_eq!((error.to_string().as_str(), web.opened), ("the file cannot be written (is a folder)", 0));
+}
+
+#[test]
+fn a_part_that_somebody_else_changes_does_not_become_the_file() {
+    let taken_away: Meddler = |files| drop(files.remove("a.bin.part"));
+    let begun_anew: Meddler = |files| drop(files.insert("a.bin.part".into(), row(1000)));
+    let added_to: Meddler = |files| files.get_mut("a.bin.part").unwrap().extend_from_slice(b"more");
+    let error = "the file cannot be written (something else has changed a.bin.part)";
+    for (meddle, is_there) in [(taken_away, false), (begun_anew, true), (added_to, true)] {
+        // On the way, and between the last byte and the new name.
+        for after in [1, 3, 5] {
+            let mut disk = Disk { meddler: Some((after, meddle)), ..Disk::default() };
+            disk.files.insert("a.bin".into(), b"old".to_vec());
+            let result = get(&mut cutting(row(300_000), "\"1\"", 300_000), &mut disk, false);
+            assert_eq!(result.unwrap_err().to_string(), error, "after {after}");
+            assert_eq!(disk.text("a.bin"), Some("old"));
+            // Nobody goes on with that, and it is not this one's to remove.
+            assert_eq!(begun(&mut disk, "a.bin"), None);
+            assert_eq!(disk.files.contains_key("a.bin.part"), after < 5 || is_there);
+        }
+        // What went wrong before is what is said, but the part is no beginning
+        // of the thing any more.
+        let mut disk = Disk { meddler: Some((1, meddle)), ..Disk::default() };
+        let result = get(&mut cutting(row(300_000), "\"1\"", 200_000), &mut disk, false);
+        assert_eq!(result.unwrap_err().to_string(), "files.lab: the server closed the connection before the answer was whole");
+        assert_eq!(begun(&mut disk, "a.bin"), None);
+    }
+
+    // The same when it was gone on with.
+    let mut disk = Disk::default();
+    get(&mut cutting(row(300_000), "\"1\"", 100_000), &mut disk, false).unwrap_err();
+    disk.meddler = Some((disk.appended + 1, taken_away));
+    assert_eq!(get(&mut cutting(row(300_000), "\"1\"", 300_000), &mut disk, true).unwrap_err().to_string(), error);
+    assert!(!disk.files.contains_key("a.bin"));
 }
 
 #[test]
