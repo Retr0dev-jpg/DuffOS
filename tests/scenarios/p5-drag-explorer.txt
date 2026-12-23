@@ -23,31 +23,57 @@ key ret
 wait-serial "Started command prompt (window 1)" 10
 wait-serial "shell? /> " 20
 line "mkdir /Home/Work"
+wait-serial "shell? /> " 20
 line "echo one > /Home/Work/a.txt"
+wait-serial "shell? /> " 20
 line "echo two > /Home/Work/b.txt"
+wait-serial "shell? /> " 20
 line "echo three > /Home/Work/c.txt"
+wait-serial "shell? /> " 20
 line "echo four > /Home/Work/d.txt"
+wait-serial "shell? /> " 20
 line "mkdir /Home/Work/sub"
+wait-serial "shell? /> " 20
 line "echo deep > /Home/Work/sub/deep.txt"
+wait-serial "shell? /> " 20
 line "mkdir /Home/Other"
+wait-serial "shell? /> " 20
 line "mkdir /Home/Many"
+wait-serial "shell? /> " 20
 line "mkdir /Home/Many/box"
+wait-serial "shell? /> " 20
 line "echo 1 > /Home/Many/f01.txt"
+wait-serial "shell? /> " 20
 line "echo 2 > /Home/Many/f02.txt"
+wait-serial "shell? /> " 20
 line "echo 3 > /Home/Many/f03.txt"
+wait-serial "shell? /> " 20
 line "echo 4 > /Home/Many/f04.txt"
+wait-serial "shell? /> " 20
 line "echo 5 > /Home/Many/f05.txt"
+wait-serial "shell? /> " 20
 line "echo 6 > /Home/Many/f06.txt"
+wait-serial "shell? /> " 20
 line "echo 7 > /Home/Many/f07.txt"
+wait-serial "shell? /> " 20
 line "echo 8 > /Home/Many/f08.txt"
+wait-serial "shell? /> " 20
 line "echo 9 > /Home/Many/f09.txt"
+wait-serial "shell? /> " 20
 line "echo 10 > /Home/Many/f10.txt"
+wait-serial "shell? /> " 20
 line "echo 11 > /Home/Many/f11.txt"
+wait-serial "shell? /> " 20
 line "echo 12 > /Home/Many/f12.txt"
+wait-serial "shell? /> " 20
 line "echo 13 > /Home/Many/f13.txt"
+wait-serial "shell? /> " 20
 line "echo 14 > /Home/Many/f14.txt"
+wait-serial "shell? /> " 20
 line "echo 15 > /Home/Many/f15.txt"
+wait-serial "shell? /> " 20
 line "echo 16 > /Home/Many/f16.txt"
+wait-serial "shell? /> " 20
 line "echo ready"
 wait-serial "shell| ready" 60
 key alt-f4

@@ -32,7 +32,11 @@ wait-serial "taskmgr| programs: Command Prompt (window 1), Task Manager (window 
 key down
 key down
 wait-serial "; on Desktop (no window); keyboard on List" 10
-wait-idle
+# (The Task Manager measures once a second. The first time it finds itself, being
+# started; the pixel is a quarter along the bar of the processor, which is empty
+# there when the machine is at rest, and before the first time as well.)
+sleep 1200
+wait-pixel 155 180 bac7ce 20
 shot p5-desktop-fault-task-manager
 key delete
 wait-serial "[ INFO ] Ending desktop icons (window 0) at the request of the user" 10

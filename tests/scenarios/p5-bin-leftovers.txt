@@ -27,43 +27,70 @@ wait-serial "shell? /System/Recycle> " 20
 # 1: a thing was being deleted, and the cut came when only its folder was
 # made.
 line "mkdir 1"
+wait-serial "shell? /System/Recycle> " 20
 # 2: the cut came when the record was written as well, and the thing was
 # still at its place. A thing that was brought back, and the cut came before
 # its record went, leaves the same.
 line "mkdir 2"
+wait-serial "shell? /System/Recycle> " 20
 line "echo DuffOS recycle 1 > 2.txt"
+wait-serial "shell? /System/Recycle> " 20
 line "echo from = /Home/Documents/back.txt >> 2.txt"
+wait-serial "shell? /System/Recycle> " 20
 line "echo when = 2026-12-08 10:00:00 >> 2.txt"
+wait-serial "shell? /System/Recycle> " 20
 # 3: a thing was deleted for good, and the cut came before its record went.
 line "echo DuffOS recycle 1 > 3.txt"
+wait-serial "shell? /System/Recycle> " 20
 line "echo from = /Home/Documents/gone.txt >> 3.txt"
+wait-serial "shell? /System/Recycle> " 20
 line "echo when = 2026-12-08 10:00:01 >> 3.txt"
+wait-serial "shell? /System/Recycle> " 20
 # 4: a thing whose record is gone,
 line "mkdir 4"
+wait-serial "shell? /System/Recycle> " 20
 line "echo kept > 4/stray.txt"
+wait-serial "shell? /System/Recycle> " 20
 # 5: and one whose record was not written to its end.
 line "mkdir 5"
+wait-serial "shell? /System/Recycle> " 20
 line "echo half > 5/half.txt"
+wait-serial "shell? /System/Recycle> " 20
 line "echo DuffOS recycle 1 > 5.txt"
+wait-serial "shell? /System/Recycle> " 20
 line "echo from = /Home/Docu >> 5.txt"
+wait-serial "shell? /System/Recycle> " 20
 # 6: a thing that is in the bin as it should be.
 line "mkdir 6"
+wait-serial "shell? /System/Recycle> " 20
 line "echo whole > 6/whole.txt"
+wait-serial "shell? /System/Recycle> " 20
 line "echo DuffOS recycle 1 > 6.txt"
+wait-serial "shell? /System/Recycle> " 20
 line "echo from = /Home/Documents/whole.txt >> 6.txt"
+wait-serial "shell? /System/Recycle> " 20
 line "echo when = 2026-12-08 10:00:02 >> 6.txt"
+wait-serial "shell? /System/Recycle> " 20
 # 7: a folder that was being deleted for good, and the cut came when a part
 # of what it held was gone.
 line "mkdir 7"
+wait-serial "shell? /System/Recycle> " 20
 line "mkdir 7/Box"
+wait-serial "shell? /System/Recycle> " 20
 line "echo left > 7/Box/left.txt"
+wait-serial "shell? /System/Recycle> " 20
 line "echo DuffOS recycle 1 > 7.txt"
+wait-serial "shell? /System/Recycle> " 20
 line "echo from = /Home/Work/Box >> 7.txt"
+wait-serial "shell? /System/Recycle> " 20
 line "echo when = 2026-12-08 10:00:03 >> 7.txt"
+wait-serial "shell? /System/Recycle> " 20
 # What is nobody's: a file that is no record, and a folder whose name is no
 # number of the bin.
 line "echo mine > notes.md"
+wait-serial "shell? /System/Recycle> " 20
 line "mkdir 08"
+wait-serial "shell? /System/Recycle> " 20
 line "echo ready"
 wait-serial "shell| ready" 60
 line "reboot"

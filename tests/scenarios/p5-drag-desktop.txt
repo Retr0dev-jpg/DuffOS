@@ -24,12 +24,19 @@ key ret
 wait-serial "Started command prompt (window 1)" 10
 wait-serial "shell? /> " 20
 line "mkdir /Home/Work"
+wait-serial "shell? /> " 20
 line "echo one > /Home/Work/a.txt"
+wait-serial "shell? /> " 20
 line "echo two > /Home/Work/b.txt"
+wait-serial "shell? /> " 20
 line "echo three > /Home/Work/c.txt"
+wait-serial "shell? /> " 20
 line "echo four > /Home/Work/d.txt"
+wait-serial "shell? /> " 20
 line "echo five > /Home/Work/e.txt"
+wait-serial "shell? /> " 20
 line "mkdir /Home/Desktop/Box"
+wait-serial "shell? /> " 20
 line "echo ready"
 wait-serial "shell| ready" 30
 wait-log "icons| they stand at: Computer 0.0, Home 0.1, Documents 0.2, Notepad 0.3, Command Prompt 0.4, Settings 0.5, Recycle Bin 0.6, Box 0.7" 10

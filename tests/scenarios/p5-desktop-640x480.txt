@@ -45,23 +45,41 @@ shot p5-640x480-prompt
 # More files than this desktop has cells: 24 cells, and 18 files beside
 # the seven icons. The last of them has no cell.
 line "cd /Home/Desktop"
+wait-serial "shell? /Home/Desktop> " 20
 line "echo x > f01.txt"
+wait-serial "shell? /Home/Desktop> " 20
 line "echo x > f02.txt"
+wait-serial "shell? /Home/Desktop> " 20
 line "echo x > f03.txt"
+wait-serial "shell? /Home/Desktop> " 20
 line "echo x > f04.txt"
+wait-serial "shell? /Home/Desktop> " 20
 line "echo x > f05.txt"
+wait-serial "shell? /Home/Desktop> " 20
 line "echo x > f06.txt"
+wait-serial "shell? /Home/Desktop> " 20
 line "echo x > f07.txt"
+wait-serial "shell? /Home/Desktop> " 20
 line "echo x > f08.txt"
+wait-serial "shell? /Home/Desktop> " 20
 line "echo x > f09.txt"
+wait-serial "shell? /Home/Desktop> " 20
 line "echo x > f10.txt"
+wait-serial "shell? /Home/Desktop> " 20
 line "echo x > f11.txt"
+wait-serial "shell? /Home/Desktop> " 20
 line "echo x > f12.txt"
+wait-serial "shell? /Home/Desktop> " 20
 line "echo x > f13.txt"
+wait-serial "shell? /Home/Desktop> " 20
 line "echo x > f14.txt"
+wait-serial "shell? /Home/Desktop> " 20
 line "echo x > f15.txt"
+wait-serial "shell? /Home/Desktop> " 20
 line "echo x > f16.txt"
+wait-serial "shell? /Home/Desktop> " 20
 line "echo x > f17.txt"
+wait-serial "shell? /Home/Desktop> " 20
 line "echo x > f18.txt"
 wait-serial "f17.txt, f18.txt); no cell is left for 1 of them" 30
 line "cd /"

@@ -25,6 +25,9 @@
 //! key-up <name>                 let that key go
 //! type "<text>"                 type text on a US keyboard
 //! line "<text>"                 type text and press Enter
+//!                               (a window keeps 64 keys for a program that is busy and
+//!                               loses the rest: between commands at the prompt, wait
+//!                               for the prompt)
 //! mouse-move <dx> <dy>          relative mouse movement
 //! mouse-to <x> <y>              move the pointer to a point of the screen. The
 //!                               runner keeps track of where the pointer is: it

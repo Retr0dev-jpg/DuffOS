@@ -17,11 +17,16 @@ shot d8-notify-640x480-1
 # Twice more, each time as soon as the program may. What is no problem finds a place
 # beside the problems of before or it does not; the third text, which is long, does
 # not beside two of them, and goes into the list. Only the problems are left then.
-sleep 10500
+# (A program may tell five things within ten seconds of the machine, whose clock runs
+# behind on a computer that is busy. Eight of them are over when the last one that is
+# no problem goes.)
+wait-serial "desktop| notice 4: its time is over" 60
+sleep 5000
 line "/samples/faults.app notify"
 wait-serial "shell| faults: what was too much was refused, and nothing else." 30
 wait-log "desktop| notices on the screen: 5 at 194 292 430 128 | 9 at 194 174 430 108 | 10 at 194 36 430 128" 10
-sleep 10500
+wait-serial "desktop| notice 9: its time is over" 60
+sleep 5000
 line "/samples/faults.app notify"
 wait-aside "desktop| notice from Faults: The second of five. " 30
 wait-aside "desktop| notice from Faults for the list only: The third of five. " 10

@@ -9,25 +9,45 @@ wait-log "explorer| /Home: 3 items" 10
 # Many files, to have something to scroll.
 line "mkdir /Home/Documents/Many"
 line "cd /Home/Documents/Many"
+wait-serial "shell? /Home/Documents/Many> " 20
 line "echo x > f01.txt"
+wait-serial "shell? /Home/Documents/Many> " 20
 line "echo x > f02.txt"
+wait-serial "shell? /Home/Documents/Many> " 20
 line "echo x > f03.txt"
+wait-serial "shell? /Home/Documents/Many> " 20
 line "echo x > f04.txt"
+wait-serial "shell? /Home/Documents/Many> " 20
 line "echo x > f05.txt"
+wait-serial "shell? /Home/Documents/Many> " 20
 line "echo x > f06.txt"
+wait-serial "shell? /Home/Documents/Many> " 20
 line "echo x > f07.txt"
+wait-serial "shell? /Home/Documents/Many> " 20
 line "echo x > f08.txt"
+wait-serial "shell? /Home/Documents/Many> " 20
 line "echo x > f09.txt"
+wait-serial "shell? /Home/Documents/Many> " 20
 line "echo x > f10.txt"
+wait-serial "shell? /Home/Documents/Many> " 20
 line "echo x > f11.txt"
+wait-serial "shell? /Home/Documents/Many> " 20
 line "echo x > f12.txt"
+wait-serial "shell? /Home/Documents/Many> " 20
 line "echo x > f13.txt"
+wait-serial "shell? /Home/Documents/Many> " 20
 line "echo x > f14.txt"
+wait-serial "shell? /Home/Documents/Many> " 20
 line "echo x > f15.txt"
+wait-serial "shell? /Home/Documents/Many> " 20
 line "echo x > f16.txt"
+wait-serial "shell? /Home/Documents/Many> " 20
 line "echo x > f17.txt"
+wait-serial "shell? /Home/Documents/Many> " 20
 line "echo x > f18.txt"
+wait-serial "shell? /Home/Documents/Many> " 20
 line "echo x > f19.txt"
+wait-serial "shell? /Home/Documents/Many> " 20
 line "echo x > f20.txt"
 wait-serial "shell? /Home/Documents/Many> " 20
 

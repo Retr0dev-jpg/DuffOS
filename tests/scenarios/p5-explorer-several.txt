@@ -21,14 +21,23 @@ key ret
 wait-serial "Started command prompt (window 1)" 10
 wait-serial "shell? /> " 20
 line "mkdir /Home/Work"
+wait-serial "shell? /> " 20
 line "echo one > /Home/Work/a.txt"
+wait-serial "shell? /> " 20
 line "echo two > /Home/Work/b.txt"
+wait-serial "shell? /> " 20
 line "echo three > /Home/Work/c.txt"
+wait-serial "shell? /> " 20
 line "echo four > /Home/Work/d.txt"
+wait-serial "shell? /> " 20
 line "echo five > /Home/Work/e.txt"
+wait-serial "shell? /> " 20
 line "mkdir /Home/Work/sub"
+wait-serial "shell? /> " 20
 line "echo deep > /Home/Work/sub/deep.txt"
+wait-serial "shell? /> " 20
 line "mkdir /Home/Other"
+wait-serial "shell? /> " 20
 line "echo ready"
 wait-serial "shell| ready" 30
 key alt-f4

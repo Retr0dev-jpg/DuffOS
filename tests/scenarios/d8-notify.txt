@@ -51,7 +51,7 @@ wait-serial "desktop| notice 4: put away" 10
 wait-serial "desktop| notices on the screen: 3 at 834 552 430 188 | 5 at 834 414 430 128" 10
 # Away from them the time goes on, and the problem stays.
 mouse-to 500 600
-wait-serial "desktop| notice 3: its time is over" 15
+wait-serial "desktop| notice 3: its time is over" 60
 wait-serial "desktop| notices on the screen: 5 at 834 612 430 128" 10
 wait-serial "desktop| bell sign: 2 new notifications" 10
 sleep 9000
@@ -199,7 +199,7 @@ key ret
 wait-serial "clock| page Timer; timer runs from 00:03; keyboard on TimerGo" 10
 key ctrl-1
 wait-serial "clock| page Clock;" 10
-wait-serial "clock| rings: the timer is over; the window comes to the front" 15
+wait-serial "clock| rings: the timer is over; the window comes to the front" 30
 wait-serial "desktop| notice from Clock: Il timer è scaduto. Era impostato su 00:03." 10
 wait-idle
 shot d8-notify-10-timer
@@ -209,7 +209,7 @@ wait-serial "clock| is asked for the page Timer" 10
 key shift-tab
 key ret
 wait-serial "clock| the timer runs again" 10
-wait-serial "clock| rings: the timer is over; the window comes to the front" 15
+wait-serial "clock| rings: the timer is over; the window comes to the front" 30
 wait-serial "desktop| notice from Clock: Il timer è scaduto. Era impostato su 00:03." 10
 # With Clock closed over it, the click starts it again, on that page.
 key alt-f4

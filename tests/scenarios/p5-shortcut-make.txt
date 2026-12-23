@@ -21,7 +21,9 @@ key ret
 wait-serial "Started command prompt (window 1)" 10
 wait-serial "shell? /> " 20
 line "mkdir /Home/Work"
+wait-serial "shell? /> " 20
 line "echo in it > /Home/Work/paper.txt"
+wait-serial "shell? /> " 20
 line "/System/Apps/installer.app /samples/clock-2.0.0.duff"
 wait-serial "[Install | Cancel] (x) Put a shortcut on the desktop" 20
 key shift-tab

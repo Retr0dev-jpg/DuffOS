@@ -24,21 +24,32 @@ line "cd /Home/Desktop"
 wait-serial "shell? /Home/Desktop> " 20
 # To a program.
 line "echo DuffOS shortcut 1 > Editor.link"
+wait-serial "shell? /Home/Desktop> " 20
 line "echo program = notepad >> Editor.link"
+wait-serial "shell? /Home/Desktop> " 20
 # To a folder.
 line "echo DuffOS shortcut 1 > Photos.link"
+wait-serial "shell? /Home/Desktop> " 20
 line "echo target = /Home/Pictures >> Photos.link"
+wait-serial "shell? /Home/Desktop> " 20
 # To a text.
 line "echo DuffOS shortcut 1 > Welcome.link"
+wait-serial "shell? /Home/Desktop> " 20
 line "echo target = /Home/Documents/Welcome.txt >> Welcome.link"
+wait-serial "shell? /Home/Desktop> " 20
 # To a file that is not there.
 line "echo DuffOS shortcut 1 > Gone.link"
+wait-serial "shell? /Home/Desktop> " 20
 line "echo target = /Home/Documents/later.txt >> Gone.link"
+wait-serial "shell? /Home/Desktop> " 20
 # One that does not say where it leads.
 line "echo DuffOS shortcut 1 > Empty.link"
+wait-serial "shell? /Home/Desktop> " 20
 # A text that is called a shortcut, and a shortcut that is called a text.
 line "echo program = notepad > Fake.link"
+wait-serial "shell? /Home/Desktop> " 20
 line "echo DuffOS shortcut 1 > Hidden.txt"
+wait-serial "shell? /Home/Desktop> " 20
 line "echo program = settings >> Hidden.txt"
 wait-serial "icons| /Home/Desktop: 14 icons (Computer, Home, Documents, Notepad, Command Prompt, Settings, Recycle Bin, Editor, Empty, Fake, Gone, Hidden.txt, Photos, Welcome)" 30
 wait-serial "icons| shortcuts that lead nowhere: Empty, Fake, Gone" 10

@@ -28,28 +28,51 @@ key ret
 wait-serial "Started command prompt (window 1)" 10
 wait-serial "shell? /> " 20
 line "mkdir /Home/Work"
+wait-serial "shell? /> " 20
 line "echo one > /Home/Work/letter.txt"
+wait-serial "shell? /> " 20
 line "mkdir /Home/Work/Box"
+wait-serial "shell? /> " 20
 line "echo inside > /Home/Work/Box/in.txt"
+wait-serial "shell? /> " 20
 line "mkdir /Home/Work/Box/deeper"
+wait-serial "shell? /> " 20
 line "echo deep > /Home/Work/Box/deeper/deep.txt"
+wait-serial "shell? /> " 20
 line "echo two > /Home/Documents/letter.txt"
+wait-serial "shell? /> " 20
 line "mkdir /Home/Gone"
+wait-serial "shell? /> " 20
 line "echo three > /Home/Gone/lost.txt"
+wait-serial "shell? /> " 20
 line "echo DuffOS shortcut 1 > /Home/Gone/old.link"
+wait-serial "shell? /> " 20
 line "echo target = /Home/Gone/never.txt >> /Home/Gone/old.link"
+wait-serial "shell? /> " 20
 line "echo four > /Home/Work/twin.txt"
+wait-serial "shell? /> " 20
 line "echo five > /Home/Work/final.txt"
+wait-serial "shell? /> " 20
 line "echo six > /Home/Work/shift.txt"
+wait-serial "shell? /> " 20
 line "echo seven > /Home/Work/stays.txt"
+wait-serial "shell? /> " 20
 line "echo desk > /Home/Desktop/quick.txt"
+wait-serial "shell? /> " 20
 line "echo a > /Home/Desktop/xa.txt"
+wait-serial "shell? /> " 20
 line "echo b > /Home/Desktop/xb.txt"
+wait-serial "shell? /> " 20
 line "echo c > /Home/Desktop/xc.txt"
+wait-serial "shell? /> " 20
 line "echo last > /Home/Desktop/zlast.txt"
+wait-serial "shell? /> " 20
 line "echo DuffOS shortcut 1 > /Home/Desktop/dead.link"
+wait-serial "shell? /> " 20
 line "echo target = /Home/nothing.txt >> /Home/Desktop/dead.link"
+wait-serial "shell? /> " 20
 line "echo sys > /System/mine.txt"
+wait-serial "shell? /> " 20
 line "echo ready"
 wait-serial "shell| ready" 60
 wait-log "icons| /Home/Desktop: 13 icons (" 20

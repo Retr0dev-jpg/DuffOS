@@ -10,6 +10,7 @@ wait-serial "shell? /> " 120
 wait-log "explorer| /Home: 3 items" 20
 wait-log "Started desktop (1280x800, 2 windows)" 20
 line "reg set system/appearance/accent = Teal"
+wait-serial "shell? /> " 20
 line "reg set system/appearance/theme = dark"
 wait-log "window| 2 is told of change 2 in how things are to look: dark, Teal, 100 %, en" 10
 wait-pixel 900 20 22303a
@@ -143,7 +144,11 @@ wait-serial "Started task manager (window 5)" 20
 key tab
 key tab
 wait-serial "keyboard on EndTask" 10
-wait-idle
+# (The Task Manager measures once a second. The first time it finds itself, being
+# started; the pixel is a quarter along the bar of the processor, which is empty
+# there when the machine is at rest, and before the first time as well.)
+sleep 1500
+wait-pixel 185 210 46545f 20
 shot d8-dark-16-task-manager
 key alt-f4
 wait-serial "desktop| window 5 closed" 10

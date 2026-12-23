@@ -23,10 +23,15 @@ wait-serial "Started command prompt (window 1)" 10
 wait-log "Command Prompt at 72 48 658 450" 10
 wait-serial "shell? /> " 20
 line "mkdir /Home/Work"
+wait-serial "shell? /> " 20
 line "echo one > /Home/Work/a.txt"
+wait-serial "shell? /> " 20
 line "echo two > /Home/Work/b.txt"
+wait-serial "shell? /> " 20
 line "echo spaced > \"/Home/Work/my note.txt\""
+wait-serial "shell? /> " 20
 line "mkdir /Home/Work/sub"
+wait-serial "shell? /> " 20
 line "echo ready"
 wait-serial "shell| ready" 30
 wait-serial "shell? /> " 10

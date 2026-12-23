@@ -26,7 +26,11 @@ wait-serial "keyboard on Network(Automatic)" 10
 key ctrl-shift-esc
 wait-serial "Started task manager (window 4)" 20
 wait-serial "taskmgr| network: no adapter" 20
-wait-idle
+# (The Task Manager measures once a second. The first time it finds itself, being
+# started; the pixel is a quarter along the bar of the processor, which is empty
+# there when the machine is at rest, and before the first time as well.)
+sleep 1200
+wait-pixel 155 180 bac7ce 20
 shot p6-net-no-adapter-task-manager
 reject-serial "[FAILED]"
 reject-serial "[ WARN ]"
