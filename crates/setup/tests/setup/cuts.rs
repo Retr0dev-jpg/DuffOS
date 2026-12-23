@@ -351,7 +351,7 @@ fn a_disk_that_fails_beside_windows() {
 }
 
 #[test]
-#[ignore = "a minute; run it after a change to the order of the writes"]
+#[ignore = "minutes; run it after a change to the order of the writes"]
 fn a_disk_that_fails_beside_windows_at_every_write() {
     failures_beside(1);
 }
@@ -373,7 +373,7 @@ fn a_disk_that_fails_while_it_is_erased() {
 }
 
 #[test]
-#[ignore = "a minute; run it after a change to the order of the writes"]
+#[ignore = "minutes; run it after a change to the order of the writes"]
 fn a_disk_that_fails_while_it_is_erased_at_every_write() {
     failures_while_erasing(1);
 }
@@ -422,7 +422,7 @@ fn a_power_cut_while_an_older_duffos_is_replaced() {
 }
 
 #[test]
-#[ignore = "a minute; run it after a change to the order of the writes"]
+#[ignore = "minutes; run it after a change to the order of the writes"]
 fn many_power_cuts_while_an_older_duffos_is_replaced() {
     cut_repair(SLOW);
 }
