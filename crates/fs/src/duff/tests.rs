@@ -696,4 +696,18 @@ fn the_largest_volume_can_be_used_to_its_end() {
     assert!(read_all(&mut volume, "/last") == data && read_all(&mut volume, "/beginning") == data);
     volume.remove("/last").unwrap();
     assert_eq!(volume.space.free_blocks(), free - 19);
+
+    // A file that says it has every block there is, some of them twice. It
+    // cannot get longer: that would be more than can be numbered.
+    let mut change = Change::default();
+    let (mut node, _) = volume.resolve("/first").unwrap();
+    let mut contents = Default::default();
+    let data = volume.store.layout.data_blocks();
+    volume.store_contents(&mut change, &mut node, &mut contents, 0).unwrap();
+    contents.push(data.start, data.len() as u32);
+    contents.push(data.start, blocks - data.len() as u32);
+    node.size = blocks as u64 * BLOCK_BYTES as u64;
+    volume.store_contents(&mut change, &mut node, &mut contents, 0).unwrap();
+    volume.commit(change, None).unwrap();
+    assert_eq!(volume.write("/first", b"x", WriteMode::Append), Err(crate::FsError::NoSpace));
 }

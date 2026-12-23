@@ -278,9 +278,10 @@ impl<D: BlockDevice> Duff<D> {
     ) -> Result<(), FsError> {
         let old = node.size;
         node.size += data.len() as u64;
-        let needed = node.size.div_ceil(BLOCK_BYTES as u64) - contents.blocks() as u64;
-        // There is no volume with as many blocks.
-        let needed = u32::try_from(needed).map_err(|_| FsError::NoSpace)?;
+        // More than there are at all would have more than can be numbered.
+        let all = u32::try_from(node.size.div_ceil(BLOCK_BYTES as u64)).ok();
+        let all = all.filter(|all| *all <= self.store.layout.blocks).ok_or(FsError::NoSpace)?;
+        let needed = all - contents.blocks();
         let mut from = contents.runs.len();
         for (start, blocks) in self.allocate(change, contents.goal(), needed)? {
             from = from.min(contents.push(start, blocks));
