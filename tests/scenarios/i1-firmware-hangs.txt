@@ -1,0 +1,11 @@
+# A firmware that never comes back from writing a variable, part 1 of 2: the computer
+# is switched off while it stands still.
+option features test-mirror,crash-test,start-windows
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "crash firmware hang"
+wait-serial "shell| The next variable that is written takes for ever." 20
+line "crash firmware next 0001"
+sleep 4000
+quit
+host-file "/System/firmware.txt" "SetVariable BootNext"

@@ -1,0 +1,20 @@
+# The variables of the firmware, part 3 of 3. The start is that of part 2 once more:
+# the entry whose file was not there is gone, and so is the wish that was taken back.
+# Then the computer is turned off by the firmware, which comes after its variables.
+option target-disk 256 windows
+option keep-image
+option keep-firmware
+option features test-mirror,crash-test,start-windows
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "crash firmware"
+wait-serial "shell| This start: Boot0004. Asked for the next: none.\nshell| Boot0004 DuffOS (\\EFI\\BOOT\\BOOTX64.EFI)\nshell| Boot0001 " 20
+line "crash skip 1"
+wait-serial "shell| The next shutdown passes over 1 method(s)." 20
+line "shutdown"
+wait-serial "[  OK  ] Stopped using the variables of the firmware (read {n} times, changed 0 times)" 60
+wait-serial "[ INFO ] Powering off: asking the UEFI firmware" 60
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "the machine is still running"
+reject-serial "kernel panic"

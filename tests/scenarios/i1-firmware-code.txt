@@ -1,0 +1,15 @@
+# The code of the firmware cannot be written to, not even while one of its services
+# runs with its own page tables.
+option features test-mirror,crash-test,start-windows
+wait-serial "[  OK  ] Built page tables for the services of the firmware (" 120
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "crash firmware write"
+wait-serial "Reason:   Page fault (#PF) - CPU exception 14, error code 0x3" 20
+wait-serial "          Tried to write to address 0x" 10
+wait-serial ": the page is protected" 10
+wait-serial "Firmware: a processor is inside its service GetVariable" 10
+wait-serial "The report was saved; the next start puts it into /System/Logs/failure.txt." 60
+wait-serial "The system is halted. Power the machine off or reset it." 10
+reject-serial "is both while a service runs"
+quit

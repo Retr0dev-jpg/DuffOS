@@ -1,0 +1,39 @@
+# The variables of the firmware while the system runs, part 1 of 3. There are two
+# disks, this system and another one. The Command Prompt lists what the firmware
+# starts, tries what no program may do, makes an entry for this system, and has the
+# next start take the other one, once.
+option target-disk 256 windows
+option features test-mirror,crash-test,start-windows
+wait-serial "[  OK  ] Built page tables for the services of the firmware ({n} tables; {n} KiB of code, {n} KiB of data, {n} KiB of device memory)" 120
+wait-serial "[  OK  ] The variables of the firmware can be read and written" 60
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "crash firmware"
+wait-serial "shell| This start: Boot0001. Asked for the next: none." 20
+wait-serial "shell| Boot0001 UEFI QEMU HARDDISK QM00001" 10
+wait-serial "shell| Boot0002 UEFI QEMU HARDDISK QM00005" 10
+line "crash firmware wrong"
+wait-serial "shell| 7 of 7 answers are right." 20
+line "crash firmware install D0FF05E5-5C01-4D1F-8002-445546464F53 2048 81920 /EFI/BOOT/BOOTX64.EFI"
+wait-serial "[ INFO ] Wrote the variable Boot0004 of the firmware ({n} bytes)" 20
+wait-serial "[ INFO ] Wrote the variable BootOrder of the firmware (10 bytes)" 20
+wait-serial "shell| The entry is Boot0004, and it is the first." 20
+line "crash firmware next 0002"
+wait-serial "[ INFO ] Wrote the variable BootNext of the firmware (2 bytes)" 20
+wait-serial "shell| The next start takes Boot0002." 20
+# What is there already is not written once more.
+line "crash firmware next 0002"
+wait-serial "shell| The next start takes Boot0002." 20
+line "crash firmware"
+wait-serial "shell| This start: Boot0001. Asked for the next: Boot0002." 20
+wait-serial "shell| Boot0004 DuffOS (\\EFI\\BOOT\\BOOTX64.EFI)" 10
+line "reboot"
+wait-serial "[  OK  ] Stopped using the variables of the firmware (read {n} times, changed 3 times)" 60
+wait-serial "[  OK  ] Unmounted / (volume marked clean)" 60
+wait-serial "Stand-in system started" 60
+wait-serial "This was start 1 with these variables of the firmware" 20
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"
+host-missing "/System/firmware.txt"

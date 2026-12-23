@@ -1,0 +1,19 @@
+# A firmware that crashes when a variable is written (played by a function of the
+# kernel in its place), part 1 of 2. The panic screen says inside which service, the
+# report is on the disk, and so is the file that says what the firmware was asked for.
+option features test-mirror,crash-test,start-windows
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "crash firmware spoil"
+wait-serial "shell| The next variable that is written is the end." 20
+line "crash firmware next 0001"
+wait-serial "*** DuffOS kernel panic ***" 20
+wait-serial "Reason:   Page fault (#PF) - CPU exception 14, error code 0x2" 10
+wait-serial "Firmware: a processor is inside its service SetVariable" 10
+wait-serial "The report was saved; the next start puts it into /System/Logs/failure.txt." 60
+wait-serial "The system is halted. Power the machine off or reset it." 10
+wait-idle
+shot i1-firmware-crash
+reject-serial "while handling a panic"
+quit
+host-file "/System/firmware.txt" "SetVariable BootNext"

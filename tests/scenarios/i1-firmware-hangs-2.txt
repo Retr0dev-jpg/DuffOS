@@ -1,0 +1,16 @@
+# A firmware that never comes back, part 2 of 2: there is no report of that, only the
+# file, and it is enough to leave the variables alone.
+option keep-image
+option features test-mirror,crash-test,start-windows
+wait-serial "[ WARN ] Variables of the firmware — the last start ended when the firmware was asked for this: SetVariable BootNext; they are not used until /System/firmware.txt is deleted" 120
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "crash firmware next 0001"
+wait-serial "shell| This computer keeps its variables to itself; nothing was changed." 20
+line "shutdown"
+wait-exit 60
+expect-serial "[  OK  ] Stopped using the variables of the firmware (read 0 times, changed 0 times)"
+expect-serial "[  OK  ] Unmounted / (volume marked clean)"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-file "/System/firmware.txt" "SetVariable BootNext"

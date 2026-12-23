@@ -1,0 +1,25 @@
+# The firmware has crashed, part 2 of 2. The start after that says so and leaves its
+# variables alone: a program hears that there are none. When the file is gone they are
+# used again.
+option keep-image
+option features test-mirror,crash-test,start-windows
+wait-serial "[ WARN ] The last start ended with a fault of the system: Page fault (#PF) - CPU exception 14, error code 0x2" 120
+wait-serial "[ WARN ] Variables of the firmware — the last start ended when the firmware was asked for this: SetVariable BootNext; they are not used until /System/firmware.txt is deleted" 20
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "crash firmware next 0001"
+wait-serial "shell| This computer keeps its variables to itself; nothing was changed." 20
+line "crash firmware"
+wait-serial "shell| crash firmware: this computer does not offer it (the last start ended when the firmware was asked for this: SetVariable BootNext)" 20
+line "del /System/firmware.txt"
+wait-serial "shell? /> " 20
+line "crash firmware next 0001"
+wait-serial "[ INFO ] /System/firmware.txt is gone: the firmware is asked for its variables again" 20
+wait-serial "[ INFO ] Wrote the variable BootNext of the firmware (2 bytes)" 20
+wait-serial "shell| The next start takes Boot0001." 20
+line "shutdown"
+wait-exit 60
+expect-serial "[  OK  ] Unmounted / (volume marked clean)"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-missing "/System/firmware.txt"
