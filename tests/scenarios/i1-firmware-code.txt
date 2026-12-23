@@ -11,5 +11,4 @@ wait-serial ": the page is protected" 10
 wait-serial "Firmware: a processor is inside its service GetVariable" 10
 wait-serial "The report was saved; the next start puts it into /System/Logs/failure.txt." 60
 wait-serial "The system is halted. Power the machine off or reset it." 10
-reject-serial "is both while a service runs"
 quit

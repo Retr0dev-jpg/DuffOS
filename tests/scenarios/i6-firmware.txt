@@ -1,8 +1,9 @@
 # The variables of a firmware that keeps them from the system: they are written by code
-# that runs in system management mode, as on real computers.
+# that runs in system management mode, as on real computers. Under emulation that
+# firmware takes its time with several processors, all of which it stops each time.
 option features test-mirror,crash-test,start-windows
 option secure-boot setup
-wait-serial "shell? /> " 120
+wait-serial "shell? /> " 240
 wait-log "explorer| /Home: 3 items" 20
 line "crash firmware wrong"
 wait-serial "shell| 7 of 7 answers are right." 20
@@ -10,7 +11,7 @@ line "crash firmware install D0FF05E5-5C01-4D1F-8002-445546464F53 2048 81920 /EF
 wait-serial "shell| The entry is Boot{n}, and it is the first." 20
 line "reboot"
 wait-serial "[  OK  ] Unmounted / (volume marked clean)" 60
-wait-serial " is starting" 60
+wait-serial " is starting" 240
 wait-serial "shell? /> " 120
 wait-log "explorer| /Home: 3 items" 20
 line "crash firmware"
