@@ -65,8 +65,18 @@ line "echo ciò che è rimasto > /tmp/città.txt"
 wait-serial "shell? /> " 20
 line "cat /tmp/città.txt"
 wait-serial "shell| ciò che è rimasto\nshell? /> " 20
+# A program of its own gets the same characters, those with AltGr as well.
+line "notepad /tmp/città.txt"
+wait-log "notepad| opened /tmp/città.txt" 20
+type "già @€ "
 wait-idle
 shot d8-layout-it
+key ctrl-s
+wait-log "notepad| saved /tmp/città.txt" 20
+key alt-f4
+wait-aside "desktop| focus 2" 20
+line "cat /tmp/città.txt"
+wait-serial "shell| già @€ ciò che è rimasto\nshell? /> " 20
 
 # There is one layout, so System+Space has nothing to change, types nothing, and
 # the taskbar has no sign.
@@ -94,6 +104,6 @@ line "echo è lui"
 wait-serial "shell! echo è lui\nshell| è lui\nshell? /> " 20
 line "shutdown"
 wait-exit 60
-host-file "/tmp/città.txt" "ciò che è rimasto"
+host-file "/tmp/città.txt" "già @€ ciò che è rimasto"
 reject-serial "[FAILED]"
 reject-serial "kernel panic"
