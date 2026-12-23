@@ -167,8 +167,8 @@ key s
 wait-serial "explorer| shows: System" 10
 key ret
 key ret
-wait-serial "explorer| /System: 6 items" 10
-wait-serial "explorer| shows: Apps, Fonts, Logs, Recycle, Registry, mine.txt" 10
+wait-serial "explorer| /System: 7 items" 10
+wait-serial "explorer| shows: Apps, Fonts, Languages, Logs, Recycle, Registry, mine.txt" 10
 key end
 wait-serial "selected mine.txt," 10
 key shift-f10

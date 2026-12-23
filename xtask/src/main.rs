@@ -22,6 +22,7 @@ mod fonts;
 mod image;
 mod iso;
 mod lab;
+mod languages;
 mod programs;
 mod qemu;
 mod scenarios;
@@ -249,6 +250,7 @@ pub fn make_image(paths: &Paths, features: Option<&str>) -> Result<PathBuf> {
     let contents = image::Contents {
         rootfs: &rootfs,
         programs: &programs,
+        languages: &languages::all(paths)?,
         added: &[],
     };
     image::build_image(&kernel, &contents, &image)?;
@@ -267,6 +269,7 @@ pub fn make_iso(paths: &Paths, features: Option<&str>) -> Result<PathBuf> {
     let contents = image::Contents {
         rootfs: &rootfs,
         programs: &programs,
+        languages: &languages::all(paths)?,
         added: &[],
     };
     let boot_volume = image::build_live_boot_volume(&kernel, &contents)?;

@@ -22,6 +22,7 @@ use std::path::{Path, PathBuf};
 
 use duffos_desk::standard;
 
+use crate::languages::LanguageFile;
 use crate::programs::Program;
 use crate::{Result, fatfix, fonts};
 
@@ -242,6 +243,8 @@ pub struct Contents<'a> {
     pub rootfs: &'a Path,
     /// The programs, each with its place on the volume.
     pub programs: &'a [Program],
+    /// The texts of the languages other than English.
+    pub languages: &'a [LanguageFile],
     /// What a scenario puts there besides (`option add-file`).
     pub added: &'a [AddedFile],
 }
@@ -326,6 +329,9 @@ fn data_volume(contents: &Contents<'_>, sectors: u64) -> Result<Vec<u8>> {
         copy_tree(contents.rootfs, &fs.root_dir())?;
         for (path, font) in fonts::files() {
             put_file(&font, &path, fs.root_dir())?;
+        }
+        for (path, text) in contents.languages {
+            put_file(text.as_bytes(), path, fs.root_dir())?;
         }
         for program in contents.programs {
             copy_file(&program.file, &program.volume_path, fs.root_dir())?;
@@ -465,7 +471,7 @@ mod tests {
             volume_path: crate::programs::names_in(path).unwrap(),
         };
         let volume_with = |added: &[AddedFile]| {
-            data_volume(&Contents { rootfs: &rootfs, programs: &[], added }, LIVE_DATA_SECTORS)
+            data_volume(&Contents { rootfs: &rootfs, programs: &[], languages: &[], added }, LIVE_DATA_SECTORS)
         };
         // Into folders that are not there, in place of a file, and in place
         // of a longer one under a name in other letters.

@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 
 use crate::qemu::Need;
 use crate::script::{ForAll, ScriptOptions};
-use crate::{Output, Paths, Result, disks, image, iso, programs, qemu, script};
+use crate::{Output, Paths, Result, disks, image, iso, languages, programs, qemu, script};
 
 /// At most this many machines run at once unless `--jobs` says more.
 const MOST_JOBS: usize = 6;
@@ -35,6 +35,7 @@ const PLAIN: &str = "plain";
 pub struct Built {
     rootfs: PathBuf,
     programs: Vec<programs::Program>,
+    languages: Vec<languages::LanguageFile>,
     /// The name of each set of features, and its kernel.
     kernels: Vec<(String, PathBuf)>,
     /// The program that plays another system, if one of the scenarios has a
@@ -68,6 +69,7 @@ impl Built {
         Ok(Self {
             rootfs: paths.root.join("rootfs"),
             programs,
+            languages: languages::all(paths)?,
             kernels,
             stand_in,
         })
@@ -85,6 +87,7 @@ impl Built {
         image::Contents {
             rootfs: &self.rootfs,
             programs: &self.programs,
+            languages: &self.languages,
             added,
         }
     }
