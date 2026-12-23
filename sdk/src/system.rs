@@ -370,6 +370,24 @@ pub mod test {
         ask(test::REPORT_PLACE, test::REPORT_PLACE_WRONG, 0).map(|_| ())
     }
 
+    /// The next variable of the firmware that is written makes it crash, or stand
+    /// still for ever.
+    pub fn crash_the_firmware(hangs: bool) -> Result<(), Error> {
+        ask(test::FIRMWARE, if hangs { test::FIRMWARE_HANGS } else { test::FIRMWARE_CRASHES }, 0).map(|_| ())
+    }
+
+    /// Something writes to the code of the firmware while one of its services runs.
+    /// Does not come back where the firmware has said what its code is.
+    pub fn write_to_the_firmware() -> Result<(), Error> {
+        ask(test::FIRMWARE, test::FIRMWARE_WRITTEN_TO, 0).map(|_| ())
+    }
+
+    /// The kernel runs code of the firmware as if it was its own. Does not come back
+    /// where that code can only run in its own address space.
+    pub fn run_the_firmware() -> Result<(), Error> {
+        ask(test::FIRMWARE, test::FIRMWARE_OUTSIDE, 0).map(|_| ())
+    }
+
     /// The kernel uses the vector registers itself, the way firmware does that
     /// it calls, and leaves other numbers in them. The caller is not to notice.
     pub fn lend_registers() -> Result<(), Error> {

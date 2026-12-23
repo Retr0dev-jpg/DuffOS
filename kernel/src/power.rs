@@ -20,7 +20,6 @@ use duffos_kcore::acpi::{Fadt, SleepType};
 
 use crate::acpi::{self, registers};
 use crate::arch::{apic, cpu, interrupts, ioapic, percpu, port, smp};
-use crate::boot::{self, FirmwareReset};
 use crate::drivers::{disk, ps2, serial, usb};
 use crate::clipboard::{self, Content};
 use crate::gui::{console, desktop};
@@ -29,7 +28,7 @@ use crate::logfile::LogFile;
 use crate::mm::tlb;
 use crate::task::{self, TaskId};
 use crate::time::{self, Deadline};
-use crate::{apps, crash, fs, input, irq, klog, registry, sync, user};
+use crate::{apps, crash, firmware, fs, input, irq, klog, registry, sync, user};
 
 /// How long the desktop may take to end.
 const DESKTOP_STOP_TIMEOUT_MS: u64 = 3_000;
@@ -291,6 +290,7 @@ fn stop_input() {
 
 /// Unmounts the file system and stops the disks.
 fn stop_storage(action: Action) {
+    firmware::stop();
     match fs::take_root(BUSY_TIMEOUT_MS) {
         Err(fs::StillInUse) => {
             log_fail!("Unmounting / — a program that did not stop is still using the file system");
@@ -510,7 +510,7 @@ fn power_off() -> ! {
     if !passed_over("UEFI power-off") {
         log_info!("Powering off: asking the UEFI firmware");
         serial::flush();
-        if boot::firmware_reset(FirmwareReset::PowerOff) {
+        if firmware::reset(firmware::Reset::PowerOff) {
             wait_for_effect();
             log_fail!("UEFI power-off — the machine is still running");
         } else {
@@ -553,7 +553,7 @@ fn reboot() -> ! {
     if !passed_over("UEFI reset") {
         log_info!("Restarting: asking the UEFI firmware");
         serial::flush();
-        if boot::firmware_reset(FirmwareReset::Restart) {
+        if firmware::reset(firmware::Reset::Restart) {
             wait_for_effect();
             log_fail!("UEFI reset — the machine is still running");
         } else {

@@ -27,7 +27,7 @@ use crate::arch::fpu;
 use crate::gui::timing;
 use crate::mm::{heap, phys};
 use crate::sync::{Mutex, SpinLock};
-use crate::{crash, fs, klog, power, task};
+use crate::{crash, firmware, fs, klog, power, task};
 
 /// Megabytes taken by [`test::TAKE_MEMORY`] so far.
 static TAKEN: AtomicU64 = AtomicU64::new(0);
@@ -102,6 +102,16 @@ pub fn call(process: &Process, what: u64, a: u64, b: u64) -> Result<u64, Error> 
                 _ => return Err(Error::BadArgument),
             };
             if done { Ok(0) } else { Err(Error::NotOffered) }
+        }
+        test::FIRMWARE => {
+            let done = match a {
+                test::FIRMWARE_CRASHES => firmware::test_hooks::spoil_next_write(false),
+                test::FIRMWARE_HANGS => firmware::test_hooks::spoil_next_write(true),
+                test::FIRMWARE_WRITTEN_TO => firmware::test_hooks::write_to_its_code(),
+                test::FIRMWARE_OUTSIDE => firmware::test_hooks::run_it_outside(),
+                _ => return Err(Error::BadArgument),
+            };
+            done.map(|()| 0).ok_or(Error::NotOffered)
         }
         test::STRESS => {
             let small = |number: u64| u16::try_from(number).map(u64::from).map_err(|_| Error::BadArgument);

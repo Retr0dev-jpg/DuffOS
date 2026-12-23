@@ -59,7 +59,8 @@ pub const FS_RENAME: u64 = 23;
 /// damaged, and [`SPAWN`] says in a sentence why the program was not
 /// started. Answers their length. What goes with an error of a file is
 /// English, and the program finds its translation; the sentence of [`SPAWN`]
-/// is in the language of the user already.
+/// and what goes with an error of the firmware are in the language of the user
+/// already.
 pub const ERROR_DETAIL: u64 = 24;
 /// `(bytes buffer)`: the folder of the program, from which paths are
 /// read that do not begin at the root. Answers the length of its path;
@@ -562,10 +563,17 @@ pub const BOOT_INFO: u64 = 216;
 /// volume.
 pub const BOOT_NEXT: u64 = 217;
 /// `(text name, bytes buffer)`: reads a variable of the firmware, one of
-/// those about starting. Answers how long its value is.
+/// those about starting. Answers how long its value is; if that is more than the
+/// buffer holds, nothing useful was written. [`super::Error::NotFound`] if there is
+/// no such variable now, [`super::Error::NotAllowed`] if it is none of those,
+/// [`super::Error::NotOffered`] if the firmware does not let anybody at them while
+/// the system runs.
 pub const FIRMWARE_READ: u64 = 218;
 /// `(text name, bytes data)`: writes a variable of the firmware, one of those
-/// that say what is started; without any bytes, takes it away.
+/// that say what is started; without any bytes, takes it away. What does not look
+/// like what belongs there is [`super::Error::BadArgument`].
+/// [`super::Error::FirmwareError`] if the firmware does not take it;
+/// [`ERROR_DETAIL`] has the reason then, in the language of the user.
 pub const FIRMWARE_WRITE: u64 = 219;
 
 // Users, their rights, and the lock of the disk. Programs of the system only,

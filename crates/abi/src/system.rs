@@ -289,4 +289,15 @@ pub mod test {
     /// For [`REPORT_PLACE`]: the note is in order, and names the beginning of the
     /// disk.
     pub const REPORT_PLACE_WRONG: u64 = 1;
+    /// `(which)`: a mistake in the firmware or about it. Answers
+    /// [`crate::Error::NotOffered`] if it has none of its services left.
+    pub const FIRMWARE: u64 = 16;
+    /// For [`FIRMWARE`]: it crashes when the next variable is written.
+    pub const FIRMWARE_CRASHES: u64 = 0;
+    /// For [`FIRMWARE`]: it stands still then.
+    pub const FIRMWARE_HANGS: u64 = 1;
+    /// For [`FIRMWARE`]: something writes to its code while one of its services runs.
+    pub const FIRMWARE_WRITTEN_TO: u64 = 2;
+    /// For [`FIRMWARE`]: its code runs while the kernel has its own page tables.
+    pub const FIRMWARE_OUTSIDE: u64 = 3;
 }

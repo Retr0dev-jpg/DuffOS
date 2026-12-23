@@ -4,7 +4,7 @@
 //! have been exited. Every later consumer (frame allocator, paging) reads this
 //! copy and never touches firmware data structures.
 
-use uefi::mem::memory_map::{MemoryMap, MemoryMapOwned, MemoryType};
+use uefi::mem::memory_map::{MemoryAttribute, MemoryMap, MemoryMapOwned, MemoryType};
 
 use crate::sync::InitCell;
 
@@ -23,9 +23,9 @@ pub enum RegionKind {
     BootServices,
     /// The kernel image and data allocated by it before exiting boot services.
     Loader,
-    /// UEFI runtime services code; must stay mapped and executable.
+    /// UEFI runtime services code; must stay as it is ([`super::firmware`]).
     RuntimeCode,
-    /// UEFI runtime services data; must stay mapped.
+    /// UEFI runtime services data; must stay as it is, too.
     RuntimeData,
     /// ACPI tables.
     AcpiReclaimable,
@@ -69,6 +69,11 @@ pub struct Region {
     /// Length in 4 KiB pages.
     pub pages: u64,
     pub kind: RegionKind,
+    /// The firmware uses it for the services that it offers while the system runs:
+    /// memory of its own, and the registers of a device now and then.
+    pub runtime: bool,
+    /// It can be cached like any memory. The registers of a device cannot.
+    pub cached: bool,
 }
 
 impl Region {
@@ -152,6 +157,8 @@ pub fn init(firmware_map: &MemoryMapOwned) -> Option<&'static PhysicalMemoryMap>
             start: 0,
             pages: 0,
             kind: RegionKind::Reserved,
+            runtime: false,
+            cached: false,
         }; MAX_REGIONS],
         len: 0,
         reported: 0,
@@ -163,6 +170,8 @@ pub fn init(firmware_map: &MemoryMapOwned) -> Option<&'static PhysicalMemoryMap>
                 start: descriptor.phys_start,
                 pages: descriptor.page_count,
                 kind: RegionKind::from_uefi(descriptor.ty),
+                runtime: descriptor.att.contains(MemoryAttribute::RUNTIME),
+                cached: descriptor.att.contains(MemoryAttribute::WRITE_BACK),
             };
             map.len += 1;
         }

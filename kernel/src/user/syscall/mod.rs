@@ -51,6 +51,7 @@ mod network;
 mod programs;
 mod registry;
 mod sockets;
+mod starting;
 mod system;
 mod threads;
 mod volumes;
@@ -150,7 +151,7 @@ fn dispatch(process: &Arc<Process>, frame: &InterruptFrame) -> Outcome {
         // 192: more windows, notifications, the look of things, screens.
         12 => desktop::call(process, number, a),
         // 208: disks, starting the system, the variables of the firmware.
-        13 => not_built(),
+        13 => starting::call(process, number, a),
         // 224: users, their rights, the lock of the disk.
         14 => not_built(),
         // 240: power, batteries.

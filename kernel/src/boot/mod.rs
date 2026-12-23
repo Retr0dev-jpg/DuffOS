@@ -22,7 +22,6 @@ use duffos_kcore::display::{self, Choice, EdidError, Size};
 use duffos_registry::system::{PROCESSORS_IN_FILE, parse_processors};
 use duffos_registry::{TextSearch, old_settings};
 use uefi::boot::{self, AllocateType, OpenProtocolAttributes, OpenProtocolParams, SearchType};
-use uefi::runtime::ResetType;
 use uefi::{CStr16, Handle, Identify, Status, cstr16};
 use uefi::mem::memory_map::{MemoryMap, MemoryMapOwned, MemoryType};
 use uefi::proto::console::gop::{EdidDiscovered, GraphicsOutput, Mode, PixelFormat};
@@ -34,7 +33,7 @@ use uefi::proto::rng::Rng;
 use uefi::proto::unsafe_protocol;
 use uefi::table::cfg::ConfigTableEntry;
 
-use crate::arch::{cpu, fpu};
+use crate::arch::cpu;
 use crate::display::SizeList;
 use crate::drivers::framebuffer::{FramebufferInfo, PixelLayout};
 use crate::mm::memmap::PAGE_SIZE;
@@ -818,55 +817,6 @@ pub fn random_numbers() -> Option<[u8; 64]> {
         generator.get_mut()?.get_rng(None, &mut numbers).ok()?;
         Some(numbers)
     })
-}
-
-/// What the firmware can be asked to do with the machine after boot.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum FirmwareReset {
-    PowerOff,
-    Restart,
-}
-
-/// Asks the firmware to turn the machine off or to restart it, with the
-/// UEFI runtime service `ResetSystem`.
-///
-/// Returns `false` if the firmware offers no runtime services. Returns
-/// `true` if the service was called and came back without having done
-/// anything, which the specification rules out but firmware does anyway.
-///
-/// Interrupts must be masked: the firmware knows nothing about the kernel's
-/// interrupt handlers and tasks.
-pub fn firmware_reset(kind: FirmwareReset) -> bool {
-    /// `ResetSystem` as the specification declares it, except that this
-    /// type admits that the call can return.
-    type ResetSystem = unsafe extern "efiapi" fn(ResetType, Status, usize, *const u8);
-
-    let Some(system_table) = uefi::table::system_table_raw() else {
-        return false;
-    };
-    // SAFETY: the firmware keeps the system table in memory of the type
-    // "runtime services data", which stays valid after `ExitBootServices`
-    // and which the kernel's page tables map at its physical address.
-    let runtime_services = unsafe { system_table.as_ref().runtime_services };
-    if runtime_services.is_null() {
-        return false;
-    }
-    // SAFETY: as above, for the table of runtime services.
-    let reset_system = unsafe { (*runtime_services).reset_system };
-    // SAFETY: both types describe the same function; they differ only in
-    // whether the compiler assumes that it returns.
-    let reset_system: ResetSystem = unsafe { core::mem::transmute(reset_system) };
-    let kind = match kind {
-        FirmwareReset::PowerOff => ResetType::SHUTDOWN,
-        FirmwareReset::Restart => ResetType::COLD,
-    };
-    // SAFETY: the kernel never called `SetVirtualAddressMap`, so the runtime
-    // services run at their physical addresses, which are mapped (code
-    // executable, data writable). The arguments ask for a plain reset
-    // without additional data. Firmware code may use the vector registers,
-    // so they are lent to it.
-    fpu::lend(|| unsafe { reset_system(kind, Status::SUCCESS, 0, core::ptr::null()) });
-    true
 }
 
 /// Leaves UEFI boot services and returns the final memory map.

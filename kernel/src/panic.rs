@@ -33,7 +33,7 @@ use crate::sync::{self, HardwareCell};
 use crate::task;
 use crate::time::Deadline;
 use crate::util::FixedString;
-use crate::{crash, klog};
+use crate::{crash, firmware, klog};
 
 /// The number of the processor that is handling a panic, plus one; zero while
 /// none is. There is one panic screen: a second panic, on whichever processor,
@@ -402,7 +402,8 @@ fn print_call_trace(report: &mut Report, stack_pointer: u64) {
     }
 }
 
-/// Names the processor and the task that was running on it.
+/// Names the processor and the task that was running on it, and what the firmware was
+/// asked for if it was.
 fn print_task(report: &mut Report) {
     let count = percpu::running_count();
     if count > 1 {
@@ -413,6 +414,9 @@ fn print_task(report: &mut Report) {
         .as_ref()
         .map_or("unknown (the scheduler was in the middle of its work)", |name| name.as_str());
     let _ = writeln!(report, "Task:     {name}");
+    if let Some(service) = firmware::inside() {
+        let _ = writeln!(report, "Firmware: a processor is inside its service {service}");
+    }
 }
 
 /// Saves the report, says what has become of it, and halts.
@@ -466,6 +470,8 @@ fn enter(what: &str) {
         // Somebody else was first. That one waits for this one to stop.
         Err(_) => stop(),
     }
+    // Whoever is inside the firmware has page tables that are only good for that.
+    firmware::leave_its_tables();
     // It would only say what is wrong with the locks from here on.
     sync::stop_watch();
     for cpu in others_than(own) {

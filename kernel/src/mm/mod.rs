@@ -5,6 +5,7 @@
 //! * [`paging`]: the kernel page tables,
 //! * [`tlb`]: making the processors forget pages that were taken away,
 //! * [`user`]: the address space of a program,
+//! * [`firmware`]: the address space of the firmware,
 //! * [`heap`]: the kernel heap behind `alloc`,
 //! * [`stacks`]: guarded kernel stacks for tasks,
 //! * [`image`]: the layout of the kernel's own executable image,
@@ -12,6 +13,7 @@
 //! * [`dma`]: memory that devices read and write by themselves.
 
 pub mod dma;
+pub mod firmware;
 pub mod heap;
 pub mod image;
 pub mod memmap;

@@ -1,13 +1,15 @@
-//! The start of the memory manager.
+//! The start of the memory manager, and what the firmware keeps of the memory.
 
 use super::{Handoff, boot_halt};
 use crate::drivers::framebuffer;
+use crate::firmware;
 use crate::klog::{log_fail, log_info, log_ok, log_warn};
 use crate::mm::memmap::PAGE_SIZE;
 use crate::mm::{self, heap, paging, phys};
 use crate::util::Mib;
 
-/// Starts the memory manager: frame allocator, page tables and heap.
+/// Starts the memory manager: frame allocator, page tables and heap, and page tables
+/// for the firmware.
 pub fn set_up_memory(handoff: &Handoff) {
     let map = handoff.memory_map;
     log_info!(
@@ -108,6 +110,7 @@ pub fn set_up_memory(handoff: &Handoff) {
             boot_halt("a working heap");
         }
     }
+    firmware::prepare(map);
     let (free, tracked) = phys::frame_counts();
     log_info!(
         "Memory after kernel setup: {} free of {} managed",

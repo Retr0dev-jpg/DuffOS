@@ -6,9 +6,9 @@ publish.workspace = true
 description = "What a DuffOS program is built against: the entry point, memory, and the system calls as Rust functions."
 
 [features]
-# For a program with a window: drawing, the controls, the clipboard, and
-# the file calls in the terms of the file system crate.
-gui = ["dep:duffos-gfx", "dep:duffos-fs", "dep:duffos-text"]
+# For a program with a window: drawing, the controls, the clipboard, the file
+# calls in the terms of the file system crate, and what the computer starts.
+gui = ["dep:duffos-gfx", "dep:duffos-fs", "dep:duffos-text", "dep:duffos-boot"]
 # For a program that calculates with floating-point numbers and is built for
 # the target that has registers for them: what that target would take from its C
 # library, and the functions of mathematics.
@@ -19,6 +19,8 @@ duffos-abi = { path = "../crates/abi" }
 duffos-gfx = { path = "../crates/gfx", optional = true }
 duffos-fs = { path = "../crates/fs", optional = true }
 duffos-text = { path = "../crates/text", optional = true }
+# What the firmware has in its list of systems.
+duffos-boot = { path = "../crates/boot", optional = true }
 # For the allocator: the one the kernel's heap uses, tested there.
 duffos-kcore = { path = "../crates/kcore" }
 # The texts in the language of the user.

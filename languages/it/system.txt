@@ -92,3 +92,12 @@
 "it did a floating-point calculation that it had asked to be stopped for (instruction at {at})" = "ha fatto un calcolo in virgola mobile per cui aveva chiesto di essere fermato (istruzione a {at})"
 "it used an instruction or a part of the machine that is the kernel's alone (general protection fault at instruction {at})" = "ha usato un'istruzione o una parte della macchina riservata al kernel (general protection fault all'istruzione {at})"
 "{exception} at instruction {at}" = "{exception} all'istruzione {at}"
+
+# --- Why a variable of the firmware could not be used ----------------------------
+# In brackets behind "this computer does not offer it" or "the firmware reported an error".
+
+"the firmware does not let its variables be used while the system runs" = "il firmware non lascia usare le sue variabili mentre il sistema è in funzione"
+"the last start ended when the firmware was asked for this: {what}" = "l'ultimo avvio è finito mentre si chiedeva questo al firmware: {what}"
+"the memory of the firmware is almost full" = "la memoria del firmware è quasi piena"
+"the firmware has something in it that is too long" = "il firmware contiene un valore troppo lungo"
+"{service} answers {status}" = "{service} risponde {status}"

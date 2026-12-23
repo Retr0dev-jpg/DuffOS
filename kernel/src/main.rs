@@ -19,6 +19,7 @@ mod clipboard;
 mod crash;
 mod display;
 mod drivers;
+mod firmware;
 mod fs;
 mod gui;
 mod input;
@@ -78,6 +79,7 @@ fn kernel_main() -> ! {
         // What is written to a live medium is gone at the next start.
         random::load_seed();
     }
+    firmware::start();
     registry::load();
     installer::recover();
     // After the registry, which holds the settings of the network; before
@@ -117,7 +119,8 @@ fn look_after_the_system(desktop_task: Option<TaskId>, log_file: &mut Option<Log
         // What was changed goes to the medium soon, whoever changed it.
         let volume = fs::tick();
         let log = log_file.as_mut().and_then(LogFile::tick);
-        match ending.then_some(apps::END_POLL_MS).into_iter().chain(volume).chain(log).min() {
+        let firmware = firmware::tick();
+        match ending.then_some(apps::END_POLL_MS).into_iter().chain(volume).chain(log).chain(firmware).min() {
             Some(milliseconds) => task::wait_timeout(milliseconds),
             None => task::wait(),
         }

@@ -292,6 +292,7 @@ pub const NUMBERS: &[Number] = numbers! {
     2 => [
         test::PANIC_IN_A_REQUEST, test::PANIC_WHILE_WRITING,
         test::REPORT_PLACE, test::REPORT_PLACE_DAMAGED, test::REPORT_PLACE_WRONG,
+        test::FIRMWARE, test::FIRMWARE_CRASHES, test::FIRMWARE_HANGS, test::FIRMWARE_WRITTEN_TO, test::FIRMWARE_OUTSIDE,
     ],
     // The core of the kernel.
     2 => [

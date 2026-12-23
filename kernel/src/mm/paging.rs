@@ -35,6 +35,9 @@
 //! No kernel mapping carries the user bit on any level, and a mapping of a
 //! program carries it on every level.
 //!
+//! The firmware has an address space of its own as well, for the moments in which
+//! the kernel asks it for something: [`super::firmware`].
+//!
 //! The kernel image itself lives in the identity map, wherever the firmware
 //! loaded it. Its sections are remapped with 4 KiB pages so that code is not
 //! writable and data is not executable.
@@ -63,7 +66,7 @@ use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use duffos_lang::{Say, Speaker, say};
 
 use super::image::KernelImage;
-use super::memmap::{PAGE_SIZE, PhysicalMemoryMap, RegionKind};
+use super::memmap::{PAGE_SIZE, PhysicalMemoryMap, Region, RegionKind};
 use super::phys;
 use super::tlb::{self, SpaceId};
 use crate::arch::cpu::{self, IrqGuard};
@@ -82,8 +85,8 @@ pub(super) const ENTRY_PRESENT: u64 = 1 << 0;
 pub(super) const ENTRY_WRITABLE: u64 = 1 << 1;
 /// Code in ring 3 may use the mapping.
 pub(super) const ENTRY_USER: u64 = 1 << 2;
-const ENTRY_WRITE_THROUGH: u64 = 1 << 3;
-const ENTRY_CACHE_DISABLE: u64 = 1 << 4;
+pub(super) const ENTRY_WRITE_THROUGH: u64 = 1 << 3;
+pub(super) const ENTRY_CACHE_DISABLE: u64 = 1 << 4;
 pub(super) const ENTRY_LARGE: u64 = 1 << 7;
 pub(super) const ENTRY_NO_EXECUTE: u64 = 1 << 63;
 /// Bits 12..51: the physical address stored in an entry.
@@ -138,9 +141,8 @@ impl Protection {
     pub const READ_ONLY: Self = Self { writable: false, executable: false, cache: CacheMode::WriteBack };
     /// Executable, read-only code.
     pub const CODE: Self = Self { writable: false, executable: true, cache: CacheMode::WriteBack };
-    /// Firmware runtime code. Firmware images mix code and data, so this is
-    /// the one place where a mapping is both writable and executable.
-    pub const FIRMWARE_CODE: Self = Self { writable: true, executable: true, cache: CacheMode::WriteBack };
+    /// Everything at once, for a kernel image that nobody can tell the parts of.
+    const CODE_AND_DATA: Self = Self { writable: true, executable: true, cache: CacheMode::WriteBack };
     /// Memory-mapped device registers.
     pub const MMIO: Self = Self { writable: true, executable: false, cache: CacheMode::Uncached };
     /// The framebuffer.
@@ -210,7 +212,7 @@ pub(super) fn table_index(address: u64, level: u8) -> usize {
 }
 
 /// Returns whether `address` is canonical for the given number of levels.
-fn is_canonical(address: u64, levels: u8) -> bool {
+pub(super) fn is_canonical(address: u64, levels: u8) -> bool {
     let bits = 12 + 9 * levels as u32; // 48 or 57
     let upper = (address as i64) >> (bits - 1);
     upper == 0 || upper == -1
@@ -527,13 +529,15 @@ pub fn build(
         // Without section information the image cannot be told apart from
         // data, so everything loaded by the firmware loader stays executable.
         for region in map.regions().iter().filter(|r| r.kind == RegionKind::Loader) {
-            tables.identity_map_range(region.start, region.end(), Protection::FIRMWARE_CODE)?;
+            tables.identity_map_range(region.start, region.end(), Protection::CODE_AND_DATA)?;
         }
     }
 
-    // UEFI runtime services stay callable (used as a fallback for power-off).
-    for region in map.regions().iter().filter(|r| r.kind == RegionKind::RuntimeCode) {
-        tables.identity_map_range(region.start, region.end(), Protection::FIRMWARE_CODE)?;
+    // What belongs to the services of the firmware is not the kernel's to change or
+    // to run. The firmware has tables of its own for that (`mm/firmware.rs`).
+    let is_theirs = |region: &&Region| matches!(region.kind, RegionKind::RuntimeCode | RegionKind::RuntimeData);
+    for region in map.regions().iter().filter(is_theirs) {
+        tables.identity_map_range(region.start, region.end(), Protection::READ_ONLY)?;
     }
 
     if let Some(fb) = framebuffer {
@@ -622,7 +626,8 @@ pub fn copy_kernel_root(frame: u64) {
     }
 }
 
-/// What the tables of a program need to know about the kernel's.
+/// What other tables need to know about the kernel's: those of a program, and those
+/// of the firmware.
 #[derive(Clone, Copy, Debug)]
 pub struct UserLayout {
     /// 4 or 5.
