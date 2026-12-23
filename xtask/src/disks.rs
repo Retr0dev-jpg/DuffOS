@@ -406,7 +406,7 @@ mod tests {
     impl Sources for Small {
         fn system(&self, file: &Path) -> Result<()> {
             let rootfs = Path::new(env!("CARGO_MANIFEST_DIR")).join("../rootfs");
-            image::build_image(&kernel(), &image::Contents { rootfs: &rootfs, programs: &[], added: &[] }, file)
+            image::build_image(&kernel(), &image::Contents { rootfs: &rootfs, programs: &[], languages: &[], added: &[] }, file)
         }
 
         fn stand_in(&self) -> Result<Vec<u8>> {

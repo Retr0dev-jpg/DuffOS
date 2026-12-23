@@ -20,6 +20,8 @@
 "{count} KB are free." = "Sono liberi {count} KB."
 "{count} MB are free." = "Sono liberi {count} MB."
 "Emptying the Recycle Bin makes room." = "Per fare spazio puoi svuotare il Cestino."
+"The disk was damaged and has been repaired" = "Il disco era danneggiato ed è stato riparato"
+"Your files are still there. If this happens again, copy them to another disk." = "I tuoi file ci sono ancora. Se succede di nuovo, copiali su un altro disco."
 
 "{name} cannot be opened: {error}." = "{name} non si può aprire: {error}."
 "The Task Manager cannot be opened: {error}." = "Gestione attività non si può aprire: {error}."

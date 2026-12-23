@@ -5,14 +5,17 @@ use alloc::boxed::Box;
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
+use core::sync::atomic::{AtomicBool, Ordering};
 
 use duffos_boot::origin::{Candidate, Doubt, Origin, Root, Why, choose_root};
+use duffos_desk::notices::Kind;
 use duffos_fs::block::{BlockDevice, Partition, SECTOR_SIZE};
 use duffos_fs::disk::Place;
 use duffos_fs::fat32::{Fat32, Rescue};
 use duffos_fs::gpt::{self, GptError, GptPartition, Guid};
 use duffos_fs::{FileSystem, FsError, upkeep};
 use duffos_kcore::nvme::MOST_NAMESPACES;
+use duffos_lang::tr;
 
 use crate::boot::{LiveImage, origin};
 use crate::drivers::ahci::{self, PortOutcome};
@@ -373,6 +376,22 @@ fn report_root(root: &Root, disk: usize, started_from: &Origin, origin_disk: Opt
     }
 }
 
+/// Whether the root volume, or the partition table in front of it, was damaged
+/// and is in order again.
+static REPAIRED: AtomicBool = AtomicBool::new(false);
+
+/// Tells the user that the disk was repaired, if it was. The language they have
+/// chosen stands on that very disk: so this is said once it is known, and not
+/// where the repair is made.
+pub fn tell_of_the_repair() {
+    if REPAIRED.swap(false, Ordering::Relaxed) {
+        desktop::notify_as(Kind::Warning, Notification {
+            title: tr("The disk was damaged and has been repaired"),
+            text: tr("Your files are still there. If this happens again, copy them to another disk."),
+        });
+    }
+}
+
 /// Says in the log what was damaged on the root file system and taken from its
 /// second copy. The result is whether everything is in order again.
 fn report_rescue(rescue: &Rescue) -> bool {
@@ -477,13 +496,7 @@ pub fn mount_root_file_system() -> Option<LogFile> {
         repaired = true;
         sound &= restore_partition_table(number);
     }
-    if repaired && sound && disk_works {
-        // It is shown when the desktop is there.
-        desktop::notify(Notification {
-            title: "The disk was damaged and has been repaired",
-            text: "Your files are still there. If this happens again, copy them to another disk.",
-        });
-    }
+    REPAIRED.store(repaired && sound && disk_works, Ordering::Relaxed);
     match volume.info() {
         Ok(info) => log_ok!(
             "Mounted FAT32 volume \"{}\" as / (disk {number}, partition {}; {} total, {} free, {}-byte clusters)",

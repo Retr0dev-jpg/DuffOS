@@ -155,6 +155,7 @@ pub fn start_desktop() -> Option<TaskId> {
     };
     // Before anything is made that has words in it.
     lang::start();
+    super::storage::tell_of_the_repair();
     let Some(desktop) = Desktop::new(fb) else {
         log_fail!(
             "Desktop — not enough memory for a copy of the screen ({} KiB)",

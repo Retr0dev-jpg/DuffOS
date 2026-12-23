@@ -7,15 +7,20 @@
 # so it must not look at this one: it starts from another view of the same
 # image, on a controller that DuffOS has no driver for. What is written to that
 # one is thrown away. Then the machine is switched off without a shutdown.
+#
+# The user has chosen Italian. That stands on the disk that is repaired, so the
+# notice about it can only be in Italian if it is made after the language is
+# known.
 option features test-mirror,start-windows
 option zero-sector 1
+option add-file tests/files/registry-it.txt /System/Registry/system.txt
 option qemu -drive id=second,if=none,format=raw,snapshot=on,file=duffos.img -device virtio-blk-pci,drive=second,bootindex=0
 wait-serial "[ WARN ] Partition table of disk 0 — the primary copy is damaged; using the backup copy" 120
 wait-serial "[  OK  ] Read partition table of disk 0 (GPT, 2 partitions)" 10
 wait-serial "[  OK  ] Repaired partition table of disk 0 (the primary copy was written again from the backup copy)" 20
 wait-serial "[  OK  ] Mounted FAT32 volume \"DUFFOS\" as / (disk 0, partition 2; 84.6 MiB total, {n} MiB free, 512-byte clusters)" 10
 wait-serial "shell? /> " 120
-wait-log "notice: The disk was damaged and has been repaired. Your files are still there. If this happens again, copy them to another disk." 20
+wait-log "notice: Il disco era danneggiato ed è stato riparato. I tuoi file ci sono ancora. Se succede di nuovo, copiali su un altro disco." 20
 expect-serial "[  OK  ] Started storage driver (AHCI, 1 disk)"
 wait-log "explorer| /Home: 3 items" 20
 line "cat samples/hello.txt"
