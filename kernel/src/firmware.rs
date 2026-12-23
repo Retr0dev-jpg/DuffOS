@@ -132,15 +132,17 @@ static INSIDE: AtomicU8 = AtomicU8::new(0);
 struct Asking {
     /// The last start has left the file behind: what is in its first line.
     spoiled: Option<String>,
-    /// The file is on the disk, and when something was asked for last.
-    marked: Option<u64>,
+    /// What the file on the disk says, if it is there.
+    marked: Option<String>,
+    /// When something was asked for last.
+    last: u64,
     /// How often variables were read and written.
     reads: u32,
     writes: u32,
 }
 
 static ASKING: Mutex<Asking> =
-    Mutex::new("firmware", Asking { spoiled: None, marked: None, reads: 0, writes: 0 });
+    Mutex::new("firmware", Asking { spoiled: None, marked: None, last: 0, reads: 0, writes: 0 });
 
 /// The shutdown is past the point up to which the firmware may be asked for its
 /// variables.
@@ -255,7 +257,7 @@ pub fn prepare(map: &PhysicalMemoryMap) {
     match layout.bytes(Access::CodeAndData) {
         0 => {}
         bytes => log_info!(
-            "The firmware does not say what of its memory is code and what is data: {} KiB of it are both while a service runs",
+            "The firmware does not say whether {} KiB of its memory are code or data: they can be both while one of its services runs",
             bytes / 1024
         ),
     }
@@ -434,7 +436,8 @@ pub fn leave_its_tables() {
 
 impl Asking {
     /// Makes sure that the firmware may be asked, and writes down what is about to
-    /// happen.
+    /// happen: which variable is written, or that some are read. (To write the file for
+    /// each of those would cost more than it tells.)
     fn begin(&mut self, service: Service, name: &str) -> Result<(), Failure> {
         if STOPPED.load(Ordering::Relaxed) {
             return Err(Failure::NotOffered);
@@ -446,13 +449,16 @@ impl Asking {
             log_info!("{MARK} is gone: the firmware is asked for its variables again");
             self.spoiled = None;
         }
-        if self.marked.is_none() {
+        let what = match service {
+            Service::SetVariable => format!("{} {name}", service.name()),
+            _ => String::from(service.name()),
+        };
+        if self.marked.as_ref() != Some(&what) {
             let text = format!(
-                "{} {name}\n\n\
+                "{what}\n\n\
                  DuffOS asks the firmware of this computer for this at the moment. If the file is still\n\
                  there after a start, the last one did not get over it, and DuffOS leaves the variables of\n\
-                 the firmware alone. Delete the file to try it again.\n",
-                service.name()
+                 the firmware alone. Delete the file to try it again.\n"
             );
             let written = fs::quietly(BUSY_MS, |volume| volume.write(MARK, text.as_bytes(), WriteMode::Replace));
             match written {
@@ -460,8 +466,9 @@ impl Asking {
                 Some(Err(error)) => log_warn!("Variables of the firmware — {MARK}: {error}"),
                 None => log_warn!("Variables of the firmware — {MARK}: the file system is in use"),
             }
+            self.marked = Some(what);
         }
-        self.marked = Some(time::uptime_ms());
+        self.last = time::uptime_ms();
         // It takes the file away later on.
         task::wake(TaskId::KERNEL);
         Ok(())
@@ -469,7 +476,7 @@ impl Asking {
 
     /// The firmware has come back, and goes on being asked for a while perhaps.
     fn came_back(&mut self) {
-        self.marked = Some(time::uptime_ms());
+        self.last = time::uptime_ms();
     }
 
     /// Takes the file away.
@@ -619,7 +626,8 @@ pub fn tick() -> Option<u64> {
     let Some(mut asking) = ASKING.try_lock() else {
         return Some(QUIET_MS);
     };
-    let since = time::uptime_ms().saturating_sub(asking.marked?);
+    asking.marked.as_ref()?;
+    let since = time::uptime_ms().saturating_sub(asking.last);
     if since < QUIET_MS {
         return Some(QUIET_MS - since);
     }
