@@ -237,7 +237,12 @@ pub fn make<F: FileSystem + ?Sized>(volume: &mut F, path: &str, key: Key) -> Res
     // the others change it must not say so any more, or the next start would
     // find the beginning of one.
     let (first, others) = bytes.split_at(SECTOR_SIZE);
-    volume.overwrite(path, 0, first)?;
+    match volume.overwrite(path, 0, first) {
+        // To write a part of a large sector the disk has to read the rest of it. If it
+        // cannot, it is told to write all of it, which needs nothing from before.
+        Err(FsError::Disk(BlockError::DeviceError)) => volume.overwrite(path, 0, &bytes[..PIECE_BYTES])?,
+        done => done?,
+    }
     volume.sync()?;
     volume.overwrite(path, SECTOR_SIZE as u64, others)?;
     volume.sync()?;

@@ -4,7 +4,7 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use duffos_fs::block::{BlockDevice, BlockError, SECTOR_SIZE};
+use duffos_fs::block::{BlockDevice, BlockError, SECTOR_SIZE, Whole};
 use duffos_fs::fat32::Fat32;
 use duffos_fs::report::{self, Found, Key, Names, NotWritten, Place, Report, Room, Writer};
 use duffos_fs::{FileSystem, FsError, Timestamp, WriteMode};
@@ -149,11 +149,15 @@ fn a_file_that_is_no_good_is_made_once_more() {
 /// a power cut in the middle of a write leaves on some.
 struct WithBadSector {
     disk: CutDisk,
+    /// Where it begins.
     bad: Rc<Cell<Option<u64>>>,
+    /// Bytes in the sectors of the disk.
+    sector_bytes: u32,
 }
 
 impl WithBadSector {
     fn has(&self, lba: u64, bytes: usize) -> bool {
+        assert!(bytes.is_multiple_of(self.sector_bytes as usize));
         self.bad.get().is_some_and(|bad| (lba..lba + (bytes / SECTOR_SIZE) as u64).contains(&bad))
     }
 }
@@ -161,6 +165,10 @@ impl WithBadSector {
 impl BlockDevice for WithBadSector {
     fn sector_count(&self) -> u64 {
         self.disk.sector_count()
+    }
+
+    fn native_sector_bytes(&self) -> u32 {
+        self.sector_bytes
     }
 
     fn read(&mut self, lba: u64, buffer: &mut [u8]) -> Result<(), BlockError> {
@@ -206,7 +214,7 @@ fn a_sector_that_cannot_be_read_costs_what_is_behind_it() {
     ] {
         let disk = CutDisk::new(left.clone());
         let bad_now = Rc::new(Cell::new(Some(place.first + bad)));
-        let odd = WithBadSector { disk: disk.clone(), bad: bad_now.clone() };
+        let odd = WithBadSector { disk: disk.clone(), bad: bad_now.clone(), sector_bytes: 512 };
         let (mut volume, _) = Fat32::open(odd, || Timestamp::EPOCH).unwrap();
         let (found, next) = next_start(&mut volume, 7).unwrap();
         assert_eq!(found, expected, "sector {bad}");
@@ -219,6 +227,43 @@ fn a_sector_that_cannot_be_read_costs_what_is_behind_it() {
         volume.settle().unwrap();
         let (_, disk) = with_volume(&disk.contents(), |volume| driver_tree(volume));
         check(&disk.contents().image(), Strictness::Clean);
+    }
+}
+
+/// The same with a disk that only takes whole pieces of 4096 bytes. To write a part of
+/// one it has to be read, and this one cannot be.
+#[test]
+fn a_large_sector_that_cannot_be_read_is_written_over() {
+    // A disk that has whole sectors only.
+    let mut image = volume_with_a_history();
+    image.resize(image.len().next_multiple_of(4096), 0);
+    // The file is to begin where a sector of the disk does. Another one in front of it
+    // moves it there, once that has filled the gaps between the older ones.
+    let (contents, place) = (0..100)
+        .map(|sectors| {
+            let ((_, place), disk) = with_volume(&Contents::new(image.clone()), |volume| {
+                volume.write("/before.bin", &vec![1; sectors * SECTOR_SIZE], WriteMode::Replace).unwrap();
+                next_start(volume, 1).unwrap()
+            });
+            (disk.contents(), place)
+        })
+        .find(|(_, place)| place.first.is_multiple_of(8))
+        .unwrap();
+    let text = long_text(9, 30_000);
+    let disk = CutDisk::new(contents);
+    panic(disk.clone(), place, &text).unwrap();
+    let reported = disk.contents();
+    for bad in [0, 8, 48, 120] {
+        let disk = CutDisk::new(reported.clone());
+        let bad_now = Rc::new(Cell::new(Some(place.first + bad)));
+        let odd = WithBadSector { disk: disk.clone(), bad: bad_now.clone(), sector_bytes: 4096 };
+        let (mut volume, _) = Fat32::open(Whole::new(odd).unwrap(), || Timestamp::EPOCH).unwrap();
+        let (found, next) = next_start(&mut volume, 7).unwrap();
+        assert_eq!(found.is_some(), bad > 0, "sector {bad}");
+        assert!(found.is_none_or(|found| text.starts_with(&found.text)), "sector {bad}");
+        assert_eq!(bad_now.get(), None, "sector {bad}");
+        assert_eq!(report::look(&mut volume, RAW), Ok(Found::Ready(next)));
+        assert_eq!(next, Place { key: key(7), ..place });
     }
 }
 
