@@ -657,6 +657,27 @@ fn a_disk_that_stumbles_may_lose_its_power_as_well() {
 }
 
 #[test]
+fn the_mark_is_on_the_disk_when_the_volume_says_so() {
+    // The disk may take the mark away, say that it failed, and not take it back
+    // either. It is put back as soon as the disk works again.
+    let sound = Volume::sound();
+    let mut marked = 0;
+    for first in 0..24 {
+        let disk = CutDisk::new(Contents::new(sound.image.clone()));
+        let stumbling = Stumbling { inner: disk.clone(), fails: [first, first + 1], told: 0, refused: None };
+        let mut volume = Fat32::mount(stumbling, clock).unwrap();
+        let _ = volume.write("/new", b"new", WriteMode::Replace);
+        for _ in 0..3 {
+            let _ = volume.settle();
+        }
+        let on_the_disk = disk.contents().sector(0)[0x41] & 1 == 1;
+        assert_eq!(volume.is_marked_dirty(), on_the_disk, "without {first} and the next");
+        marked += usize::from(on_the_disk);
+    }
+    assert!(marked > 5, "{marked}");
+}
+
+#[test]
 fn a_fat_that_cannot_be_written_is_tried_twice() {
     let sound = Volume::sound();
     let tree = sound.tree();
