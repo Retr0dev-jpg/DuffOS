@@ -25,7 +25,11 @@
 //!                               over. For the moment before a picture, in the place
 //!                               of a pause that is too short when the computer has
 //!                               much to do. Not while a program runs that never
-//!                               rests, and not with an accelerator
+//!                               rests, and not with an accelerator. A machine rests
+//!                               as well while a program waits for a time: what is
+//!                               done a little later, or every half second, is waited
+//!                               for with its line. That something does not come after
+//!                               a time only a `sleep` of that length can show
 //! monitor "<command>"           raw QEMU monitor command
 //! wait-exit [secs]              wait for QEMU to exit by itself
 //! quit                          stop QEMU now
@@ -273,6 +277,12 @@ impl SerialLog {
         }
     }
 
+    /// Whether what ends at this byte of the log was there before the script
+    /// last did something to the machine.
+    fn is_old(&self, end: usize) -> bool {
+        end <= self.before_action
+    }
+
     /// The serial log so far. DuffOS ends its lines with CR LF; here they
     /// end with a plain line feed, so that a script can write `\n` to check
     /// that one line directly follows another.
@@ -299,7 +309,7 @@ fn wait(runner: &mut Runner, words: &Words, look: Look) -> Result<()> {
         let found = found.filter(|found| gone || !expected.may_go_on(&rest[found.place.end..]));
         if let Some(found) = found {
             runner.log.waited = true;
-            if from + found.place.end <= runner.log.before_action {
+            if runner.log.is_old(from + found.place.end) {
                 runner.say("this was in the log before what the script did last: nothing was waited for");
             }
             runner.numbers.extend(found.numbers);
@@ -400,6 +410,9 @@ fn wait_idle(runner: &mut Runner, words: &Words) -> Result<()> {
         before = now;
         pause(BETWEEN_LOOKS_MS);
     }
+    // What stands in the log by now tells of what was done before, and
+    // nothing of what comes next.
+    runner.log.waited = true;
     Ok(())
 }
 
@@ -487,6 +500,34 @@ mod tests {
     fn only_an_emulated_machine_is_waited_for_until_it_rests() {
         assert!(parse("wait-idle\nwait-idle 60\n").is_ok());
         assert!(parse("option accel whpx\nwait-idle\n").is_err());
+    }
+
+    #[test]
+    fn text_from_before_the_last_action_is_old() {
+        let folder = std::env::temp_dir().join(format!("duffos-serial-log-{}", std::process::id()));
+        fs::create_dir_all(&folder).unwrap();
+        let mut log = SerialLog::new(&folder);
+        let said = |text: &str| fs::write(folder.join("serial.log"), text).unwrap();
+        // Nothing was done yet, so nothing is old.
+        said("start\r\n");
+        assert!(!log.is_old(1));
+        // The first key, and what it sets going; the end of a line counts
+        // as one character.
+        log.action();
+        said("start\r\nmenu\r\n");
+        assert!(log.is_old("start\n".len()));
+        assert!(!log.is_old("start\nmenu".len()));
+        // A second key without a wait between the two: what the first one
+        // sets going can still be waited for.
+        log.action();
+        assert!(!log.is_old("start\nmenu".len()));
+        // After a wait the next key makes everything old that is there.
+        log.waited = true;
+        log.action();
+        said("start\r\nmenu\r\nclosed\r\n");
+        assert!(log.is_old("start\nmenu\n".len()));
+        assert!(!log.is_old("start\nmenu\nclosed".len()));
+        fs::remove_dir_all(&folder).unwrap();
     }
 
     #[test]

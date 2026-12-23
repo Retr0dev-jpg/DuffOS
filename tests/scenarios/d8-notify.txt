@@ -41,7 +41,8 @@ shot d8-notify-1-three
 # With the pointer on one the time stands still for all of them. The cross puts
 # one away; the one above comes down.
 mouse-to 1247 445
-wait-idle
+# (A second longer than they are there without it.)
+sleep 9000
 shot d8-notify-2-held
 reject-serial "its time is over"
 mouse-click

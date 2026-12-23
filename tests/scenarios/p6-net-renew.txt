@@ -90,8 +90,9 @@ wait-serial "shell| Address           10.77.0.50" 20
 wait-serial "shell? /> " 10
 line "reg set system/network/address = automatic"
 wait-serial "shell? /> " 10
-# (The network reads the settings before the renewal below is asked for.)
-wait-idle
+# (The network reads the settings before the renewal below is asked for. No line
+# says that it has, and the machine rests until then.)
+sleep 500
 
 # A server that does not answer the renewal: the address is kept for
 # twelve seconds and then lost.

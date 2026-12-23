@@ -87,6 +87,7 @@ wait-serial "desktop| icon Computer selected" 10
 key ret
 wait-serial "desktop| icon Computer opened" 10
 wait-serial "Started file explorer (window 2, opening /)" 10
+wait-aside "desktop| taskbar: Command Prompt | File Explorer" 10
 wait-log "explorer| Computer: 1 disk" 10
 wait-idle
 shot p5-640x480-explorer
