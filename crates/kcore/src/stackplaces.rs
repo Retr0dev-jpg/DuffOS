@@ -8,6 +8,8 @@
 
 use core::ops::Range;
 
+use crate::speculation;
+
 /// The largest stack there can be.
 pub const MOST_STACK_BYTES: u64 = 3 << 20;
 /// How far the places are apart.
@@ -62,7 +64,10 @@ impl StackPlaces {
     /// Whose stack is full if somebody has run into nothing at `address`.
     pub fn who_is_full(&self, address: u64) -> Option<u32> {
         let below = self.below.checked_sub(PLACE_BYTES)?.checked_sub(address.checked_add(1)?)?;
-        let (thread, bytes) = (*self.taken.get((below / PLACE_BYTES) as usize)?)?;
+        let taken = self.taken.get((below / PLACE_BYTES) as usize)?;
+        // The program has chosen the address, and with it the place.
+        speculation::barrier();
+        let (thread, bytes) = (*taken)?;
         (below % PLACE_BYTES >= bytes).then_some(thread)
     }
 }

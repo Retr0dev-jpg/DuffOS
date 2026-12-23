@@ -64,10 +64,11 @@ const READS: [(&str, &str); 12] = [
 /// Where a number that a program has chosen becomes a place in memory, and the
 /// processor has to wait for the check of it. No test that runs can show that it
 /// does: an emulator does not guess.
-const WAITS: [(&str, &str); 13] = [
+const WAITS: [(&str, &str); 14] = [
     ("kernel/src/user/syscall/mod.rs", "dispatch"),
     ("kernel/src/user/syscall/programs.rs", "child_of"),
     ("crates/kcore/src/threads.rs", "place"),
+    ("crates/kcore/src/stackplaces.rs", "who_is_full"),
     ("kernel/src/mm/user.rs", "read"),
     ("kernel/src/mm/user.rs", "read_number"),
     ("kernel/src/mm/user.rs", "store"),
