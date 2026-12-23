@@ -116,6 +116,10 @@ pub mod stream {
     pub const CTL_ON_PIECE: u32 = 1 << 2;
     pub const CTL_ON_GAP: u32 = 1 << 3;
     pub const CTL_ON_ERROR: u32 = 1 << 4;
+    /// `CTL`: a stream that can do both plays and does not record. After its
+    /// reset this has to be said before anything else. The others have a fixed
+    /// direction and do not look at it.
+    pub const CTL_PLAYS: u32 = 1 << 19;
 
     /// `STS`: what of it has happened. Writing a one takes it back.
     pub const STS_PIECE: u8 = 1 << 2;
@@ -134,7 +138,7 @@ pub mod stream {
 pub struct Controller {
     pub inputs: u8,
     pub outputs: u8,
-    /// Streams that can be used in either direction.
+    /// Streams that can be used in either direction: [`stream::CTL_PLAYS`].
     pub either: u8,
     /// Whether it reaches memory above 4 GiB.
     pub is_wide: bool,

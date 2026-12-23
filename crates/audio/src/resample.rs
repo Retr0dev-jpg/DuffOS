@@ -17,10 +17,11 @@
 //! spread over so many more frames that eight of the *new* ones lie on each
 //! side.
 //!
-//! Sixteen frames are few. Tones up to a third of the slower rate (14.7 kHz of
-//! 44.1) are right: what is wrong with them is 80 dB below them, a few dB more
-//! or less by the rates. Above that they become quieter: by 0.6 dB at 0.4 of the
-//! rate (17.6 kHz), and by 3 at 0.45. Few people hear anything there.
+//! Sixteen frames are few. Tones up to 0.3 of the slower rate (13.2 kHz of 44.1)
+//! are right: what is wrong with them is 80 dB below them, a few dB more or less
+//! by the rates, and still 65 dB at a third (14.7 kHz). Above that they become
+//! quieter: by 0.6 dB at 0.4 of the rate (17.6 kHz), and by 3 at 0.45. Few people
+//! hear anything there.
 
 use alloc::vec;
 use alloc::vec::Vec;
