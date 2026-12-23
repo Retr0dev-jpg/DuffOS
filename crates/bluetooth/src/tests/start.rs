@@ -69,7 +69,11 @@ fn an_adapter_that_waits_for_its_program() {
         let mut make = Make::modern();
         make.maker = 2;
         make.knows_only = Some((vec![RESET, VERSION], manner));
-        assert_eq!(start(make).1, News::NeedsFirmware { maker: Some(2) });
+        let (world, news) = start(make);
+        assert_eq!(news, News::NeedsFirmware { maker: Some(2) });
+        // That it says nothing can have another reason, so that is tried again.
+        let starts = world.adapter.heard.iter().filter(|&&opcode| opcode == RESET).count();
+        assert_eq!(starts, if manner == Manner::Silent { 3 } else { 1 });
     }
     // It does not even say who made it.
     let mut make = Make::modern();
@@ -146,7 +150,7 @@ fn switched_off() {
     world.run(1000);
     world.order(Order::Off);
     world.wait_for(200, |news| *news == News::Stopped);
-    assert_eq!(world.adapter.heard.last(), Some(&RESET));
+    assert!(world.adapter.heard.ends_with(&[0x0402, RESET]), "what runs is ended first");
     let heard = world.adapter.heard.len();
     world.run(20_000);
     assert_eq!(world.adapter.heard.len(), heard);

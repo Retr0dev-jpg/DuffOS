@@ -238,6 +238,7 @@ fn a_device_that_does_not_like_what_is_wanted() {
     talk.0.open(Service::Control);
     talk.heard();
     talk.say(&[0x03, 1, 8, 0, 0x71, 0, 0x40, 0, 0, 0, 0, 0]);
+    assert_eq!(talk.say(&[0x05, 2, 6, 0, 0x41, 0, 0, 0, 1, 0]), (vec![], vec![]), "about another channel");
     // It is still thinking, and then it has more to say than fits into one answer:
     // it is asked for the rest.
     assert_eq!(talk.say(&[0x05, 2, 6, 0, 0x40, 0, 0, 0, 4, 0]), (vec![], vec![]));

@@ -325,6 +325,10 @@ fn as_many_as_the_radio_has_room_for() {
         assert_eq!(world.host.is_connected(address_of(device)), index < 7);
     }
     assert!(devices[..7].iter().all(|device| world.report(device, &AN_A)));
+    world.news.clear();
+    let address = address_of(&mouse());
+    world.order(Order::Pair { address, chance: 0 });
+    assert_eq!(world.news, [News::NotPaired { address, why: Why::TooMany }]);
 }
 
 #[test]
