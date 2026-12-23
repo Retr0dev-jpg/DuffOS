@@ -22,8 +22,6 @@ use crate::{fs, settings};
 
 /// A file longer than this is none with texts, and is not read.
 const MAX_FILE_BYTES: u64 = 256 * 1024;
-/// How many of the lines that cannot be used are named in the log.
-const NAMED_LINES: usize = 5;
 
 /// The language that was chosen when the files were read last, whether they
 /// were there or not. English is in use until then.
@@ -61,11 +59,11 @@ fn speak(language: Language) -> String {
         log_warn!("Language — {}/{tag} is not there; English is used", files::FOLDER);
         return english();
     };
-    for (path, line) in loaded.bad.iter().take(NAMED_LINES) {
+    for (path, line) in &loaded.bad {
         log_warn!("Language — {path}, {line}; the line is not used");
     }
-    if loaded.bad.len() > NAMED_LINES {
-        log_warn!("Language — {} more lines are not used either", loaded.bad.len() - NAMED_LINES);
+    if loaded.bad_lines > loaded.bad.len() {
+        log_warn!("Language — {} more lines are not used either", loaded.bad_lines - loaded.bad.len());
     }
     let words = format!("{}, {} texts for the desktop", loaded.name(), loaded.texts());
     loaded.use_from_now_on();

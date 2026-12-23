@@ -73,13 +73,19 @@ pub(crate) fn line(line: &str) -> Result<(String, String), Problem> {
 /// [`Catalogue::new`] together, its own last.
 pub fn parse(text: &str) -> (Vec<(String, String)>, Vec<BadLine>) {
     let (mut texts, mut bad) = (Vec::new(), Vec::new());
+    read(text, &mut texts, &mut |line| bad.push(line));
+    (texts, bad)
+}
+
+/// The same, with the texts put behind those that are in `texts`, and `bad`
+/// told of each line that is passed over.
+pub(crate) fn read(text: &str, texts: &mut Vec<(String, String)>, bad: &mut dyn FnMut(BadLine)) {
     for (number, said) in said(text) {
         match line(said) {
             Ok(pair) => texts.push(pair),
-            Err(problem) => bad.push(BadLine { line: number, problem }),
+            Err(problem) => bad(BadLine { line: number, problem }),
         }
     }
-    (texts, bad)
 }
 
 #[cfg(test)]

@@ -163,13 +163,20 @@ impl Locale {
     /// layout = it
     /// ```
     pub fn parse(text: &str) -> (Self, Vec<BadLine>) {
-        let (mut locale, mut bad) = (ENGLISH.clone(), Vec::new());
+        let mut bad = Vec::new();
+        let locale = Self::read(text, &mut |line| bad.push(line));
+        (locale, bad)
+    }
+
+    /// The same, with `bad` told of each line that is passed over.
+    pub(crate) fn read(text: &str, bad: &mut dyn FnMut(BadLine)) -> Self {
+        let mut locale = ENGLISH.clone();
         for (line, said) in said(text) {
             if let Err(problem) = locale.take(said) {
-                bad.push(BadLine { line, problem });
+                bad(BadLine { line, problem });
             }
         }
-        (locale, bad)
+        locale
     }
 
     /// Takes over what one line says.

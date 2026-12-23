@@ -4,16 +4,23 @@ use alloc::boxed::Box;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use crate::{BadLine, Catalogue, Locale, files, parse, set};
+use crate::{BadLine, Catalogue, Locale, catalogue, files, set};
+
+/// How many of the lines that say nothing are kept, for the log to name. A
+/// file that is something else altogether has a hundred thousand of them, and
+/// nobody reads so many; a computer with little memory could not even hold them.
+const KEPT_LINES: usize = 5;
 
 /// A language as its files have it.
 #[derive(Debug)]
 pub struct Loaded {
     texts: Catalogue,
     locale: Locale,
-    /// The lines that say nothing, each with the path of its file. The others
-    /// around them count.
+    /// The first lines that say nothing, each with the path of its file. The
+    /// others around them count.
     pub bad: Vec<(String, BadLine)>,
+    /// How many such lines there are in all.
+    pub bad_lines: usize,
 }
 
 impl Loaded {
@@ -23,18 +30,22 @@ impl Loaded {
     /// is not there has none. A language is there if the file that describes it
     /// is.
     pub fn read(tag: &str, files: &[String], mut read: impl FnMut(&str) -> Option<String>) -> Option<Self> {
+        let (mut bad, mut bad_lines) = (Vec::new(), 0);
+        let mut passed_over = |path: &str, line| {
+            bad_lines += 1;
+            if bad.len() < KEPT_LINES {
+                bad.push((String::from(path), line));
+            }
+        };
         let described = files::path(tag, files::LANGUAGE);
-        let (locale, bad) = Locale::parse(&read(&described)?);
-        let mut bad: Vec<_> = bad.into_iter().map(|line| (described.clone(), line)).collect();
+        let locale = Locale::read(&read(&described)?, &mut |line| passed_over(&described, line));
         let mut texts = Vec::new();
         for path in files {
             if let Some(text) = read(path) {
-                let (more, wrong) = parse(&text);
-                texts.extend(more);
-                bad.extend(wrong.into_iter().map(|line| (path.clone(), line)));
+                catalogue::read(&text, &mut texts, &mut |line| passed_over(path, line));
             }
         }
-        Some(Self { texts: Catalogue::new(texts), locale, bad })
+        Some(Self { texts: Catalogue::new(texts), locale, bad, bad_lines })
     }
 
     /// What the language calls itself.
@@ -75,9 +86,22 @@ mod tests {
         assert_eq!((loaded.name(), loaded.texts()), ("Italiano", 2));
         assert_eq!((loaded.texts.get("Open"), loaded.texts.get("Close")), (Some("Avvia"), Some("Chiudi")));
         let bad: Vec<_> = loaded.bad.iter().map(|(path, line)| format!("{path}, {line}")).collect();
-        assert_eq!(bad.len(), 2, "{bad:?}");
+        assert_eq!((bad.len(), loaded.bad_lines), (2, 2), "{bad:?}");
         assert!(bad[0].starts_with("/System/Languages/it/language.txt, line 3: "), "{bad:?}");
         assert!(bad[1].starts_with("/mine/it.txt, line 2: "), "{bad:?}");
         assert!(Loaded::read("fr", &files("fr"), read).is_none(), "nothing describes it");
+    }
+
+    #[test]
+    fn of_files_that_are_something_else_a_few_lines_are_kept() {
+        let read = |path: &str| {
+            Some(if path == "/last" { String::from("\"Close\" = \"Chiudi\"") } else { "what is this\n".repeat(20_000) })
+        };
+        let loaded = Loaded::read("it", &[files::path("it", files::COMMON), String::from("/last")], read).expect("it is there");
+        assert_eq!(loaded.bad_lines, 40_000);
+        let lines: Vec<_> = loaded.bad.iter().map(|(path, bad)| (path.as_str(), bad.line)).collect();
+        assert_eq!(lines, [1, 2, 3, 4, 5].map(|line| ("/System/Languages/it/language.txt", line)));
+        // What says something is found among all that.
+        assert_eq!((loaded.texts(), loaded.texts.get("Close")), (1, Some("Chiudi")));
     }
 }
