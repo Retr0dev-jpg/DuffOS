@@ -92,6 +92,9 @@ pub enum NvmeError {
     /// The controller did not become ready in the time it said it needs, in
     /// seconds.
     DoesNotStart(u64),
+    /// Instead of becoming ready it said that it has broken down, or it is not
+    /// there any more.
+    BreaksDown,
     /// A command to set it up went wrong; first what it was to do.
     Command(&'static str, CommandError),
 }
@@ -107,6 +110,7 @@ impl fmt::Display for NvmeError {
             NvmeError::OutOfMemory => f.write_str("no memory below 4 GiB for its queues and buffers"),
             NvmeError::DoesNotStop => f.write_str("it did not stop when it was told to"),
             NvmeError::DoesNotStart(seconds) => write!(f, "it did not become ready within {seconds} seconds"),
+            NvmeError::BreaksDown => f.write_str("it broke down when it was started"),
             NvmeError::Command(what, error) => write!(f, "{what} failed: {error}"),
         }
     }
@@ -367,10 +371,12 @@ impl Engine {
         self.regs.write32(register::CONFIGURATION, configuration::RUN);
         let timeout_ms = self.capabilities.ready_timeout_ms;
         let up = |status| status & (status::READY | status::FATAL) != 0;
-        if !self.wait_for_status(timeout_ms, up) || self.regs.read32(register::STATUS) & status::FATAL != 0 {
-            return Err(NvmeError::DoesNotStart(timeout_ms.div_ceil(1000)));
+        let in_time = self.wait_for_status(timeout_ms, up);
+        // One that has gone answers with nothing but ones, this bit among them.
+        if self.regs.read32(register::STATUS) & status::FATAL != 0 {
+            return Err(NvmeError::BreaksDown);
         }
-        Ok(())
+        if in_time { Ok(()) } else { Err(NvmeError::DoesNotStart(timeout_ms.div_ceil(1000))) }
     }
 
     /// Makes the pair of queues for reads and writes.
@@ -409,9 +415,18 @@ impl Engine {
         done
     }
 
-    /// Gives the controller a command by one of the two pairs of queues, and waits
-    /// for the answer.
+    /// Has the controller carry a command out that goes to one of the two pairs of
+    /// queues. One that fails is given once more if the controller says that it may
+    /// do better then.
     fn execute(&mut self, queues: u16, command: &Command, timeout_ms: u64) -> Result<(), CommandError> {
+        match self.attempt(queues, command, timeout_ms) {
+            Err(CommandError::Failed(Failure { again: true, .. })) => self.attempt(queues, command, timeout_ms),
+            outcome => outcome,
+        }
+    }
+
+    /// Gives the controller a command and waits for the answer.
+    fn attempt(&mut self, queues: u16, command: &Command, timeout_ms: u64) -> Result<(), CommandError> {
         let Self { regs, capabilities, admin, blocks, .. } = self;
         let queues = if queues == ADMIN { admin } else { blocks };
         // The highest number has a meaning of its own in later versions.
@@ -614,11 +629,7 @@ impl Controller {
         if self.given_up || self.engine.power != Power::On {
             return Err(BlockError::DeviceError);
         }
-        let mut result = self.engine.execute(BLOCKS, command, timeout_ms);
-        if let Err(CommandError::Failed(Failure { again: true, .. })) = result {
-            result = self.engine.execute(BLOCKS, command, timeout_ms);
-        }
-        match result {
+        match self.engine.execute(BLOCKS, command, timeout_ms) {
             Ok(()) => {
                 self.silent = false;
                 Ok(())
