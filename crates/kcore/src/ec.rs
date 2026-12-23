@@ -1,0 +1,527 @@
+//! The protocol of the embedded controller (chapter 12 of the ACPI
+//! specification, 6.5).
+//!
+//! Most laptops have a small computer on the board that looks after the battery,
+//! the fans, the keys for the brightness and the lid. It has 256 bytes that can be
+//! read and written, one at a time, by way of two registers: one for commands,
+//! which shows a status when it is read, and one for data. And it can say that
+//! something has happened; the system asks what, and gets a number.
+//!
+//! A [`Transaction`] knows what has to be done one after the other. It does
+//! nothing itself: whoever has the registers carries out each [`Step`] and
+//! tells it what came of it. [`pause`] says how to wait for the controller, which
+//! takes its time, and [`Silence`] when to stop asking one that does not answer.
+
+/// Bits of the status.
+pub mod status {
+    /// There is a byte in the data register for the system.
+    pub const OUTPUT_FULL: u8 = 1 << 0;
+    /// The controller has not taken the last command or byte yet.
+    pub const INPUT_FULL: u8 = 1 << 1;
+    /// It does nothing but answer, for as long as the system wants it to.
+    pub const BURST: u8 = 1 << 4;
+    /// Something has happened: a [`query`](super::Transaction::query) says what.
+    pub const EVENT: u8 = 1 << 5;
+}
+
+/// The commands. Two more, for the burst mode, are not used here: it is for whoever
+/// reads many bytes in a row, and some controllers get it wrong.
+const READ: u8 = 0x80;
+const WRITE: u8 = 0x81;
+const QUERY: u8 = 0x84;
+
+/// What has to be done next.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Step {
+    /// The status has to be read until all bits of `set` are 1 in it and all of
+    /// `clear` are 0. The answer is that status.
+    ReadStatusUntil { set: u8, clear: u8 },
+    /// The byte goes to the register for commands. There is no answer.
+    WriteCommand(u8),
+    /// The byte goes to the register for data. There is no answer.
+    WriteData(u8),
+    /// The answer is what stands in the data register.
+    ReadData,
+    /// All is done. This is what was read, or 0 after a write.
+    Done(u8),
+}
+
+/// Before each command and each byte: the controller has taken the last one.
+const READY: Step = Step::ReadStatusUntil { set: 0, clear: status::INPUT_FULL };
+/// Before an answer is read: it is there.
+const ANSWERED: Step = Step::ReadStatusUntil { set: status::OUTPUT_FULL, clear: 0 };
+
+/// How many bytes that nobody has asked for are taken out of the data register
+/// before a command. More come only from something that is no controller.
+const MOST_LEFT_OVER: u8 = 8;
+
+/// Where a transaction is: what the step was that is being carried out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum State {
+    New,
+    /// Waits until a command can be given.
+    WaitsToBegin,
+    /// Reads a byte that somebody has left there.
+    ThrowsAway,
+    HasSent,
+    /// Waits until the last thing that was sent has been taken.
+    WaitsToGoOn,
+    WaitsForAnswer,
+    ReadsAnswer,
+    Finished(u8),
+}
+
+/// One byte that is read or written, or one question what has happened.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Transaction {
+    command: u8,
+    /// What goes to the data register after the command: so many of these bytes.
+    data: [u8; 2],
+    count: u8,
+    /// How many of them have gone there.
+    sent: u8,
+    state: State,
+    /// How many bytes have been thrown away, see [`MOST_LEFT_OVER`].
+    left_over: u8,
+}
+
+impl Transaction {
+    const fn new(command: u8, data: [u8; 2], count: u8) -> Self {
+        Self { command, data, count, sent: 0, state: State::New, left_over: 0 }
+    }
+
+    /// Reads the byte at `address`.
+    pub const fn read(address: u8) -> Self {
+        Self::new(READ, [address, 0], 1)
+    }
+
+    /// Writes the byte at `address`.
+    pub const fn write(address: u8, value: u8) -> Self {
+        Self::new(WRITE, [address, value], 2)
+    }
+
+    /// Asks what has happened. The answer is the number of the method that knows
+    /// what to do (`_Q1D` for 0x1d), or 0 if there is nothing more. To be asked
+    /// again for as long as the status has [`status::EVENT`].
+    pub const fn query() -> Self {
+        Self::new(QUERY, [0; 2], 0)
+    }
+
+    /// The next step. `answer` is what came of the last one: the status after
+    /// [`Step::ReadStatusUntil`], the byte after [`Step::ReadData`]. The others
+    /// have none, and neither has the first call.
+    ///
+    /// A step that comes to no end, because the controller is silent, ends the
+    /// transaction. Nothing has to be done for that: what it may have left behind the
+    /// next one clears away.
+    pub fn next(&mut self, answer: Option<u8>) -> Step {
+        let (state, step) = match self.state {
+            State::New | State::ThrowsAway => (State::WaitsToBegin, READY),
+            State::WaitsToBegin => {
+                // The answer to a question that was given up came after all, or
+                // the firmware has left something. It would be taken for the
+                // answer to this one, and every later one would be a byte late.
+                let left = answer.is_some_and(|status| status & status::OUTPUT_FULL != 0);
+                if left && self.left_over < MOST_LEFT_OVER {
+                    self.left_over += 1;
+                    (State::ThrowsAway, Step::ReadData)
+                } else {
+                    (State::HasSent, Step::WriteCommand(self.command))
+                }
+            }
+            State::HasSent if self.sent == self.count && self.command != WRITE => (State::WaitsForAnswer, ANSWERED),
+            State::HasSent => (State::WaitsToGoOn, READY),
+            State::WaitsToGoOn => match self.data.get(self.sent as usize).filter(|_| self.sent < self.count) {
+                Some(&byte) => {
+                    self.sent += 1;
+                    (State::HasSent, Step::WriteData(byte))
+                }
+                None => (State::Finished(0), Step::Done(0)),
+            },
+            State::WaitsForAnswer => (State::ReadsAnswer, Step::ReadData),
+            State::ReadsAnswer => {
+                let byte = answer.unwrap_or(0);
+                (State::Finished(byte), Step::Done(byte))
+            }
+            State::Finished(byte) => (State::Finished(byte), Step::Done(byte)),
+        };
+        self.state = state;
+        step
+    }
+}
+
+/// How to wait before the status is looked at once more.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Pause {
+    /// A moment, without letting anybody else work.
+    StallUs(u32),
+    /// Others can work meanwhile.
+    SleepMs(u32),
+}
+
+/// How long a controller has for one transaction, all its steps together.
+pub const LONGEST_US: u64 = 500_000;
+/// How much of that nobody sleeps for.
+const QUICK_US: u64 = 200;
+
+/// How to wait in a transaction that began `since_us` ago. `None` if that is
+/// too long: the controller does not answer.
+///
+/// Most answer at once, within some ten microseconds. One that is busy, or slow,
+/// takes milliseconds, and nobody should wait for that in a loop.
+pub const fn pause(since_us: u64) -> Option<Pause> {
+    match since_us {
+        0..QUICK_US => Some(Pause::StallUs(10)),
+        QUICK_US..LONGEST_US => Some(Pause::SleepMs(1)),
+        _ => None,
+    }
+}
+
+/// Counts how often in a row a controller has not answered. One that never does
+/// would otherwise make everything slow that asks it, for as long as the computer
+/// runs: reading a battery alone takes some twenty questions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Silence {
+    in_a_row: u8,
+}
+
+impl Silence {
+    /// After so many it is given up.
+    const MOST: u8 = 3;
+
+    pub const fn new() -> Self {
+        Self { in_a_row: 0 }
+    }
+
+    /// It has answered.
+    pub fn answered(&mut self) {
+        if !self.is_given_up() {
+            self.in_a_row = 0;
+        }
+    }
+
+    /// It has not. `true` for the one after which it is given up, so that it
+    /// can be said once.
+    pub fn did_not_answer(&mut self) -> bool {
+        let before = self.is_given_up();
+        self.in_a_row = self.in_a_row.saturating_add(1);
+        self.is_given_up() && !before
+    }
+
+    /// It is not to be asked any more.
+    pub const fn is_given_up(&self) -> bool {
+        self.in_a_row >= Self::MOST
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::VecDeque;
+
+    /// What a controller is doing while it lets others wait.
+    #[derive(Clone, Copy)]
+    enum Work {
+        /// Takes what lies in its input register.
+        Taking,
+        Answering(u8),
+    }
+
+    /// A controller, and the time that goes by.
+    struct Controller {
+        bytes: [u8; 256],
+        events: VecDeque<u8>,
+        status: u8,
+        /// The data register is two: what goes in, and what comes out.
+        input: u8,
+        output: u8,
+        /// What it has taken of the transaction that is under way.
+        taken: Vec<u8>,
+        work: Option<(u64, Work)>,
+        /// How long it takes for each piece of work.
+        takes_us: u64,
+        /// It stops for ever after so many of them.
+        works_for: u32,
+        /// This event happens while the next byte is being read.
+        in_the_middle: Option<u8>,
+        now_us: u64,
+        /// How often somebody has looked at the status, and slept in between.
+        looks: u32,
+        sleeps: u32,
+    }
+
+    fn in_memory(address: u8) -> u8 {
+        address ^ 0x5a
+    }
+
+    impl Controller {
+        fn new(takes_us: u64) -> Self {
+            Self {
+                bytes: core::array::from_fn(|address| in_memory(address as u8)),
+                events: VecDeque::new(),
+                status: 0,
+                input: 0,
+                output: 0,
+                taken: Vec::new(),
+                work: None,
+                takes_us,
+                works_for: u32::MAX,
+                in_the_middle: None,
+                now_us: 0,
+                looks: 0,
+                sleeps: 0,
+            }
+        }
+
+        fn happens(&mut self, event: u8) {
+            self.events.push_back(event);
+            self.status |= status::EVENT;
+        }
+
+        fn begin(&mut self, work: Work) {
+            self.work = Some((self.now_us + self.takes_us, work));
+        }
+
+        /// Does what there has been time for.
+        fn go_on(&mut self) {
+            while let Some((until, work)) = self.work
+                && self.now_us >= until
+                && self.works_for > 0
+            {
+                self.works_for -= 1;
+                self.work = None;
+                match work {
+                    Work::Answering(byte) => {
+                        self.output = byte;
+                        self.status |= status::OUTPUT_FULL;
+                    }
+                    Work::Taking => {
+                        self.status &= !status::INPUT_FULL;
+                        self.taken.push(self.input);
+                        self.think();
+                    }
+                }
+            }
+        }
+
+        fn think(&mut self) {
+            match self.taken[..] {
+                [QUERY] => {
+                    let event = self.events.pop_front().unwrap_or(0);
+                    if self.events.is_empty() {
+                        self.status &= !status::EVENT;
+                    }
+                    self.begin(Work::Answering(event));
+                }
+                [READ, address] => {
+                    if let Some(event) = self.in_the_middle.take() {
+                        self.happens(event);
+                    }
+                    self.begin(Work::Answering(self.bytes[address as usize]));
+                }
+                [WRITE, address, value] => self.bytes[address as usize] = value,
+                // Not all of it is there yet.
+                _ => return,
+            }
+            self.taken.clear();
+        }
+
+        fn write(&mut self, byte: u8, is_command: bool) {
+            assert_eq!(self.status & status::INPUT_FULL, 0, "it has not taken the last one yet");
+            if is_command {
+                self.taken.clear();
+            }
+            self.input = byte;
+            self.status |= status::INPUT_FULL;
+            self.begin(Work::Taking);
+        }
+
+        fn read(&mut self) -> u8 {
+            self.status &= !status::OUTPUT_FULL;
+            self.output
+        }
+
+        /// Carries out a transaction, as the kernel does. `None`: no answer.
+        fn run(&mut self, mut transaction: Transaction) -> Option<u8> {
+            let began = self.now_us;
+            let mut answer = None;
+            loop {
+                let step = transaction.next(answer.take());
+                match step {
+                    Step::Done(value) => return Some(value),
+                    Step::WriteCommand(command) => self.write(command, true),
+                    Step::WriteData(byte) => self.write(byte, false),
+                    Step::ReadData => answer = Some(self.read()),
+                    Step::ReadStatusUntil { set, clear } => loop {
+                        self.go_on();
+                        self.looks += 1;
+                        if self.status & set == set && self.status & clear == 0 {
+                            answer = Some(self.status);
+                            break;
+                        }
+                        self.now_us += match pause(self.now_us - began)? {
+                            Pause::StallUs(us) => u64::from(us),
+                            Pause::SleepMs(ms) => {
+                                self.sleeps += 1;
+                                1000 * u64::from(ms)
+                            }
+                        };
+                    },
+                }
+            }
+        }
+    }
+
+    /// All steps of a transaction whose answers are these.
+    fn steps(mut transaction: Transaction, answers: &[Option<u8>]) -> Vec<Step> {
+        let mut steps = vec![transaction.next(None)];
+        steps.extend(answers.iter().map(|&answer| transaction.next(answer)));
+        steps
+    }
+
+    #[test]
+    fn the_steps_of_each_transaction() {
+        let ready = Some(0);
+        let full = Some(status::OUTPUT_FULL);
+        let read = steps(Transaction::read(0x23), &[ready, None, ready, None, full, Some(0x77), None]);
+        let done = Step::Done(0x77);
+        assert_eq!(
+            read,
+            [READY, Step::WriteCommand(0x80), READY, Step::WriteData(0x23), ANSWERED, Step::ReadData, done, done]
+        );
+        let write = steps(Transaction::write(0x23, 0x99), &[ready, None, ready, None, ready, None, ready]);
+        assert_eq!(
+            write,
+            [
+                READY,
+                Step::WriteCommand(0x81),
+                READY,
+                Step::WriteData(0x23),
+                READY,
+                Step::WriteData(0x99),
+                READY,
+                Step::Done(0)
+            ]
+        );
+        let query = steps(Transaction::query(), &[ready, None, full, Some(0x1d)]);
+        assert_eq!(query, [READY, Step::WriteCommand(0x84), ANSWERED, Step::ReadData, Step::Done(0x1d)]);
+    }
+
+    #[test]
+    fn a_quick_controller_is_not_slept_for() {
+        let mut controller = Controller::new(20);
+        assert_eq!(controller.run(Transaction::read(7)), Some(in_memory(7)));
+        assert_eq!(controller.run(Transaction::write(7, 0xee)), Some(0));
+        assert_eq!(controller.run(Transaction::read(7)), Some(0xee));
+        assert_eq!(controller.run(Transaction::read(8)), Some(in_memory(8)));
+        assert_eq!(controller.sleeps, 0);
+        assert!(controller.now_us < 400, "{}", controller.now_us);
+    }
+
+    #[test]
+    fn a_slow_one_gets_its_time_and_leaves_it_to_others() {
+        let mut controller = Controller::new(30_000);
+        assert_eq!(controller.run(Transaction::write(200, 1)), Some(0));
+        assert_eq!(controller.run(Transaction::read(200)), Some(1));
+        assert!(controller.sleeps >= 170, "{}", controller.sleeps);
+        // Nobody has looked at it in a loop for all that time.
+        assert!(controller.looks < 300, "{}", controller.looks);
+        // One that is slower still is not waited for.
+        assert_eq!(Controller::new(200_000).run(Transaction::read(1)), None);
+    }
+
+    #[test]
+    fn one_that_is_not_there_is_given_up() {
+        // Nobody drives the lines, so all bits are 1.
+        let mut nobody = Controller::new(1);
+        (nobody.status, nobody.works_for) = (0xff, 0);
+        let mut silence = Silence::new();
+        for (count, given_up) in [(1, false), (2, false), (3, true)] {
+            assert!(!silence.is_given_up());
+            assert_eq!(nobody.run(Transaction::read(1)), None);
+            assert_eq!(silence.did_not_answer(), given_up, "{count}");
+        }
+        assert!(silence.is_given_up());
+        assert_eq!(nobody.now_us / 1000, 3 * LONGEST_US / 1000);
+        // That is said once, and nothing changes it.
+        assert!(!silence.did_not_answer());
+        silence.answered();
+        assert!(silence.is_given_up());
+    }
+
+    #[test]
+    fn a_question_without_an_answer_now_and_then_is_no_silence() {
+        let mut silence = Silence::new();
+        for _ in 0..100 {
+            assert!(!silence.did_not_answer() && !silence.did_not_answer());
+            silence.answered();
+        }
+        assert!(!silence.is_given_up());
+    }
+
+    #[test]
+    fn something_happens_in_the_middle_of_a_read() {
+        let mut controller = Controller::new(500);
+        controller.in_the_middle = Some(0x1d);
+        assert_eq!(controller.run(Transaction::read(0x40)), Some(in_memory(0x40)));
+        controller.happens(0x2a);
+        let mut events = Vec::new();
+        while controller.status & status::EVENT != 0 {
+            events.push(controller.run(Transaction::query()).unwrap());
+        }
+        assert_eq!(events, [0x1d, 0x2a]);
+        // Whoever asks although nothing has happened hears so.
+        assert_eq!(controller.run(Transaction::query()), Some(0));
+        assert_eq!(controller.run(Transaction::read(0x41)), Some(in_memory(0x41)));
+    }
+
+    #[test]
+    fn what_nobody_has_asked_for_is_no_answer() {
+        let mut controller = Controller::new(50);
+        // Something the firmware has left there.
+        (controller.output, controller.status) = (0xaa, status::OUTPUT_FULL);
+        assert_eq!(controller.run(Transaction::read(3)), Some(in_memory(3)));
+        // The controller stops with the answer nearly ready, and comes back later.
+        controller.works_for = 2;
+        assert_eq!(controller.run(Transaction::read(4)), None);
+        controller.works_for = u32::MAX;
+        assert_eq!(controller.run(Transaction::read(5)), Some(in_memory(5)));
+        // One that always has another byte does not hold up the system for ever.
+        let mut transaction = Transaction::read(1);
+        let mut answer = None;
+        let steps = (0..100).map(|_| {
+            let step = transaction.next(answer);
+            answer = matches!(step, Step::ReadStatusUntil { .. } | Step::ReadData).then_some(status::OUTPUT_FULL);
+            step
+        });
+        assert_eq!(steps.take_while(|step| *step != Step::WriteCommand(READ)).count(), 1 + 2 * MOST_LEFT_OVER as usize);
+    }
+
+    #[test]
+    fn many_transactions_of_all_kinds() {
+        let mut controller = Controller::new(0);
+        let mut wanted = controller.bytes;
+        let mut happened = VecDeque::new();
+        let mut number = 1u64;
+        for _ in 0..20_000 {
+            number = number.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+            let [address, value, kind, how_long, ..] = (number >> 20).to_le_bytes();
+            controller.takes_us = [0, 10, 95, 3_000][how_long as usize % 4];
+            match kind % 8 {
+                0 => {
+                    let event = value.max(1);
+                    controller.happens(event);
+                    happened.push_back(event);
+                }
+                1 => assert_eq!(controller.run(Transaction::query()), Some(happened.pop_front().unwrap_or(0))),
+                2..5 => {
+                    assert_eq!(controller.run(Transaction::write(address, value)), Some(0));
+                    wanted[address as usize] = value;
+                }
+                _ => assert_eq!(controller.run(Transaction::read(address)), Some(wanted[address as usize])),
+            }
+            assert_eq!(controller.status & status::EVENT != 0, !happened.is_empty());
+        }
+        assert_eq!(controller.bytes, wanted);
+    }
+}
