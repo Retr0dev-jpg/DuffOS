@@ -14,7 +14,8 @@
 //!
 //! * The copy of the boot sector: nothing else has left its mark on the
 //!   partition, the FSInfo sector is there, and the FATs begin where the copy
-//!   says they do.
+//!   says they do. If that cannot be seen from them, the whole volume was
+//!   walked through as with the FAT below.
 //! * A FAT other than the first: the whole volume was walked through with it,
 //!   and nothing was found that speaks against it. That is more than a check
 //!   asks for ([`Walk::is_beyond_doubt`]).
@@ -141,9 +142,6 @@ impl<D: BlockDevice> Fat32<D> {
         // The first write to the disk is the boot sector.
         volume.flag_set = false;
         let fats = volume.find_fats(&copy);
-        if matches!(fats, Fats::Elsewhere | Fats::Unknown) {
-            return Ok(Err(volume.into_device()));
-        }
         volume.lost_boot_sector = Some(copy);
         let readable = fats == Fats::Alike
             && match volume.read_label() {
@@ -151,16 +149,22 @@ impl<D: BlockDevice> Fat32<D> {
                 Err(FsError::Corrupt(_)) => false,
                 Err(error) => return Err(error),
             };
-        let rescue = if readable {
-            let put_back = volume.write_state().and_then(|()| Ok(volume.device.flush()?));
-            Rescue { boot_sector: true, fat: false, not_put_back: put_back.err() }
-        } else {
-            let Ok((_, rescue)) = volume.use_other_table(0) else {
+        if !readable {
+            if fats != Fats::Elsewhere && let Ok((_, rescue)) = volume.use_other_table(0) {
+                volume.read_label()?;
+                return Ok(Ok((volume, Some(Rescue { boot_sector: true, ..rescue }))));
+            }
+            // There may be one FAT only, or it is the second one that is
+            // damaged. Then the folders have to show that everything is where
+            // the copy says it is.
+            let walk = volume.walk()?;
+            if volume.device.failed || walk.report.entries() == 0 || !walk.is_beyond_doubt() {
                 return Ok(Err(volume.into_device()));
-            };
+            }
             volume.read_label()?;
-            Rescue { boot_sector: true, ..rescue }
-        };
+        }
+        let put_back = volume.write_state().and_then(|()| Ok(volume.device.flush()?));
+        let rescue = Rescue { boot_sector: true, fat: false, not_put_back: put_back.err() };
         Ok(Ok((volume, Some(rescue))))
     }
 

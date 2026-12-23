@@ -133,6 +133,7 @@ fn damaged(sound: &Volume) -> Vec<(&'static str, Volume, Rescue)> {
         ("ones for a FAT", all_of_fat(0xFF), FAT),
         ("neither boot sector nor FAT", all_of_fat(0).with_sector(0, &[0; SECTOR_SIZE]), BOTH),
         ("noise for both", all_of_fat(0).with_noise(0).with_noise(fat), BOTH),
+        ("neither boot sector nor second FAT", sound.with_noise(0).with_noise(fat + sound.fat_sectors), BOOT),
         // The rest shows only when everything is looked at.
         ("a hole in the FAT", marked.with(|image| image[fat * SECTOR_SIZE..][100..].iter_mut().take(200).for_each(|byte| *byte = 0)), FAT),
         ("noise where nothing is", marked.with_noise(fat + sound.fat_sectors - 1), FAT),
@@ -160,6 +161,39 @@ fn a_volume_comes_back_from_its_second_copies() {
         let (volume, rescue) = Fat32::open(MemoryDisk::from_vec(image), clock).unwrap();
         assert!(rescue.is_none() && !volume.was_dirty(), "{what}");
     }
+}
+
+#[test]
+fn the_boot_sector_comes_back_where_the_second_fat_does_not_help() {
+    let sound = Volume::sound();
+    let tree = sound.tree();
+    let no_boot = sound.with_sector(0, &[0; SECTOR_SIZE]);
+    let second = sound.fat + sound.fat_sectors;
+    for (what, volume) in [
+        ("its beginning is lost", no_boot.with_noise(second)),
+        // The first sectors of the two are not the same then.
+        ("it is damaged further on", no_boot.with_noise(second + 1).with(|image| image[second * SECTOR_SIZE + 9] ^= 1)),
+        ("it is lost", no_boot.with(|image| image[second * SECTOR_SIZE..][..sound.fat_sectors * SECTOR_SIZE].fill(0))),
+    ] {
+        let (opening, checking, image) = put_right(volume.image);
+        assert_eq!((opening, checking), (Some(BOOT), None), "{what}");
+        check(&image, Strictness::Clean);
+        assert!(driver_tree(&mut mount(image)) == tree, "{what}");
+    }
+
+    // A volume that has one FAT from the beginning: the second one is a part of
+    // the reserved sectors here, in front of it.
+    let single = sound.with(|image| {
+        for boot in [0, 6 * SECTOR_SIZE] {
+            image[boot + 14..boot + 16].copy_from_slice(&(second as u16).to_le_bytes());
+            image[boot + 16] = 1;
+        }
+    });
+    let image = single.with_sector(0, &[0; SECTOR_SIZE]).image;
+    let (opening, checking, image) = put_right(image);
+    assert_eq!((opening, checking), (Some(BOOT), None));
+    assert!(image[..SECTOR_SIZE] == single.image[..SECTOR_SIZE]);
+    assert!(driver_tree(&mut mount(image)) == tree);
 }
 
 #[test]
