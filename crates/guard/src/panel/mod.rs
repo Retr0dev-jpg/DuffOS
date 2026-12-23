@@ -34,9 +34,10 @@ use crate::users::{User, Users};
 pub use arrange::{Item, Tone, What};
 
 /// How long a question is on the screen before it can be answered, in
-/// milliseconds: whoever was typing when it came has answered nothing. Where
-/// one key would be the answer, the time begins again with each key that comes
-/// too early, so nobody types on into it.
+/// milliseconds: whoever was typing when it came has answered nothing. The time
+/// begins again with each key that comes too early and could be an answer, so
+/// nobody types on into it, and a key that is held does nothing until it was
+/// let go.
 const TOO_EARLY_MS: u64 = 500;
 /// A password with fewer characters is accepted, with a word about it.
 const SHORT: usize = 8;
@@ -516,11 +517,8 @@ impl Panel {
         let in_field = matches!(self.focus, Some(Part::Field(_)));
         if self.is_early() {
             // What goes into the field answers nothing by itself.
-            if !in_field {
+            if !in_field || matches!(key.key, Key::Enter | Key::Escape | Key::Tab | Key::Up | Key::Down) {
                 self.since_ms = now_ms;
-                return Step::Nothing;
-            }
-            if matches!(key.key, Key::Enter | Key::Escape | Key::Tab | Key::Up | Key::Down) {
                 return Step::Nothing;
             }
         }
@@ -614,7 +612,7 @@ impl Panel {
             }
             Part::Button(button) => match button {
                 Button::Ok => return self.answer_new(),
-                Button::Allow if self.question.people().is_empty() => Answer::Yes,
+                Button::Allow if matches!(self.question, Question::Permission { .. }) => Answer::Yes,
                 Button::SignIn | Button::Unlock | Button::Allow => return self.answer_password(),
                 Button::Cancel | Button::Refuse | Button::Password => Answer::No,
                 Button::ChangeUser => Answer::OtherUser,
@@ -627,6 +625,12 @@ impl Panel {
     }
 
     fn answer_password(&mut self) -> Step {
+        // Without anybody whose password it could be there is no answer. No list
+        // of users is like that.
+        let asks_a_user = !matches!(self.question, Question::Disk { .. } | Question::RecoveryKey);
+        if asks_a_user && self.person().is_none() {
+            return Step::Nothing;
+        }
         let text = match self.fields.first() {
             // An Enter too many is not a wrong password.
             Some(field) if field.is_empty() => {

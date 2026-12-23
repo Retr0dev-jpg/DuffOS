@@ -6,6 +6,7 @@ use std::vec::Vec;
 use duffos_kcore::keyboard::Modifiers;
 
 use super::*;
+use crate::testing::Chance;
 use crate::users::{Kind, New, Password};
 
 const SCREEN: Rect = Rect { x: 0, y: 0, w: 800, h: 600 };
@@ -295,7 +296,7 @@ fn whoever_is_typing_when_a_question_comes_answers_nothing() {
     assert_eq!(panel.key(&event(Key::Escape, false), 1100), Step::Nothing);
     assert_eq!(panel.key(&event(Key::Character('x'), false), 1200), Step::Redraw);
     assert_eq!(panel.key(&event(Key::Enter, false), 1300), Step::Nothing);
-    assert_eq!(panel.key(&event(Key::Enter, false), 1500), password(1, "x"));
+    assert_eq!(panel.key(&event(Key::Enter, false), 1800), password(1, "x"));
 
     // Nobody types into anything else at the sign-in.
     let mut panel = Panel::new(Question::SignIn { users: vec![person(2, "Bruno", false)], chosen: 0 }, SCREEN, 1000);
@@ -541,4 +542,111 @@ fn no_password_gets_into_a_line_for_the_log() {
     let Step::Answered(Answer::NewPassword { new, .. }) = press(&mut panel, Key::Enter) else { panic!() };
     assert_eq!((new.text(), format!("{new:?}")), ("topsecret", "Secret(..)".into()));
     assert!(!format!("{:?}", panel.layout()).contains("topsecret"));
+}
+
+/// Without anybody who could allow it, nobody does. There is no such list, but a
+/// panel that says yes by itself would be the worst answer to one.
+#[test]
+fn nobody_to_ask_is_no_yes() {
+    let nobody = Question::Elevate { program: "Settings".into(), reason: String::new(), who: Vec::new(), own: false };
+    for question in [nobody, Question::SignIn { users: Vec::new(), chosen: 0 }] {
+        let mut panel = asked(question);
+        for button in [Button::Allow, Button::SignIn] {
+            if panel.layout().iter().any(|item| item.part == Some(Part::Button(button))) {
+                assert!(!matches!(click(&mut panel, Part::Button(button)), Step::Answered(_)), "{button:?}");
+            }
+        }
+    }
+}
+
+/// Somebody holds the key down that has opened the question. As long as he does,
+/// it answers nothing: a new user would have no password by it.
+#[test]
+fn a_key_that_is_held_answers_nothing() {
+    let mut panel = Panel::new(Question::NewPassword { whose: Whose::User("Bruno".into()), old: false }, SCREEN, 1000);
+    for at in (1000..4000).step_by(33) {
+        assert_eq!(panel.key(&event(Key::Enter, false), at), Step::Nothing, "{at}");
+    }
+    assert_eq!(panel.focus, Some(Part::Field(0)));
+}
+
+/// Everything that can happen, in an order that chance makes: keys, the mouse and
+/// what the kernel says. The keyboard is always somewhere, what is held is there,
+/// and only what is on the panel is answered.
+#[test]
+fn whatever_happens_there_is_an_order_in_it() {
+    let users = |count: usize| (0..count).map(|index| person(index as u16 + 1, "Anna", index % 3 != 1)).collect::<Vec<_>>();
+    let questions = |chance: &mut Chance| match chance.below(9) {
+        0 => Question::SignIn { users: users(1 + chance.below(16)), chosen: chance.below(20) },
+        1 => Question::Unlock { user: users(2).remove(chance.below(2)) },
+        2 => Question::Elevate { program: "a".into(), reason: "b".into(), who: users(1 + chance.below(16)), own: false },
+        3 => elevate(users(2).split_off(chance.below(2)).into_iter().take(1).collect()),
+        4 => permission(),
+        5 => Question::NewPassword { whose: Whose::User("Anna".into()), old: chance.below(2) == 0 },
+        6 => Question::Disk { label: "DuffOS".into() },
+        7 => Question::RecoveryKey,
+        _ => Question::users_damaged(),
+    };
+    const KEYS: [Key; 14] = [
+        Key::Enter, Key::Escape, Key::Tab, Key::Up, Key::Down, Key::Left, Key::Right, Key::Home, Key::End, Key::Backspace,
+        Key::Delete, Key::Character(' '), Key::Character('a'), Key::Character('\u{e9}'),
+    ];
+    let mut chance = Chance::new(97);
+    let mut answers = 0;
+    for _ in 0..400 {
+        let question = questions(&mut chance);
+        let mut now = chance.below(5000) as u64;
+        let mut panel = Panel::new(question, SCREEN, now);
+        for _ in 0..80 {
+            now += chance.below(400) as u64;
+            let at = match chance.below(3) {
+                0 => (chance.below(900) as i32 - 50, chance.below(700) as i32 - 50),
+                _ => {
+                    let area = panel.layout()[chance.below(panel.layout().len())].area;
+                    (area.x + chance.below(area.w.max(1) as usize) as i32, area.y + chance.below(area.h.max(1) as usize) as i32)
+                }
+            };
+            let step = match chance.below(16) {
+                0..=6 => panel.key(&event(*chance.one_of(&KEYS), chance.below(4) == 0), now),
+                7 | 8 => panel.mouse(at, Press::Move, now),
+                9 | 10 => panel.mouse(at, Press::Down { clicks: 1 + chance.below(3) as u8 }, now),
+                11 | 12 => panel.mouse(at, Press::Up, now),
+                13 => {
+                    panel.set_caps_lock(chance.below(2) == 0);
+                    panel.set_layout(if chance.below(2) == 0 { "IT" } else { "" });
+                    panel.tick(now)
+                }
+                14 => panel.busy(chance.below(3) == 0),
+                _ => match chance.below(3) {
+                    0 => panel.wrong(now + chance.below(3000) as u64),
+                    1 => panel.fit(Rect::new(0, 0, 640 + chance.below(600) as i32, 480 + chance.below(400) as i32)),
+                    _ => panel.say_unsaved("Notepad"),
+                },
+            };
+            let focus = panel.focus.unwrap();
+            assert!(panel.stops().contains(&focus), "{focus:?} in {:?}", panel.question);
+            for (index, field) in panel.fields.iter().enumerate() {
+                assert_eq!(field.is_focused(), focus == Part::Field(index));
+            }
+            let has = |button| panel.layout().iter().any(|item| item.part == Some(Part::Button(button)));
+            let Step::Answered(answer) = step else { continue };
+            answers += 1;
+            let can_answer = !panel.busy && panel.wait_left() == 0;
+            assert!(match &answer {
+                Answer::Password { user, text } => {
+                    let person = panel.person();
+                    let has_password = person.is_none_or(|person| person.has_password);
+                    can_answer && *user == person.map_or(0, |person| person.number) && text.text().is_empty() != has_password
+                }
+                Answer::NewPassword { old, .. } => can_answer && old.is_some() == (panel.fields.len() == 3),
+                Answer::Yes => matches!(panel.question, Question::Permission { .. }),
+                Answer::No => !panel.question.is_full() || has(Button::Password),
+                Answer::Restart => has(Button::Restart),
+                Answer::ShutDown => has(Button::ShutDown),
+                Answer::UseRecoveryKey => has(Button::RecoveryKey),
+                Answer::OtherUser => has(Button::ChangeUser),
+            }, "{answer:?} to {:?}", panel.question);
+        }
+    }
+    assert!(answers > 1000, "{answers}");
 }
