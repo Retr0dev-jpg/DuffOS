@@ -2,9 +2,12 @@
 //! comes out has to be what went in. That these files are right is what ffmpeg says
 //! (programs.rs).
 
+use std::sync::atomic::Ordering;
+
 use duffos_audio::convert::{Layout, Sample};
 use duffos_media::Frame;
 
+use crate::device::Device;
 use crate::{Random, heard, open, rest};
 
 /// Writes bits, the highest one of each number first.
@@ -375,9 +378,15 @@ fn jumps_in_long_files() {
             number += 1;
         }
         let expected: Vec<Frame> = samples[0].iter().zip(&samples[1]).map(|(&left, &right)| [left as i16, right as i16]).collect();
-        let mut source = open(Box::new(bytes)).unwrap();
+        let size = bytes.len() as u64;
+        let device = Device::new(&bytes);
+        let counters = device.counters.clone();
+        let mut source = open(Box::new(device)).unwrap();
         assert_eq!(source.info().frames, Some(400_000));
+        counters.requests.store(0, Ordering::Relaxed);
         assert!(rest(&mut *source).unwrap() == expected);
+        // The file is fetched in large pieces, however short the frames are.
+        assert!(counters.requests.load(Ordering::Relaxed) <= size / (32 * 1024) + 1);
         for _ in 0..200 {
             let place = random.below(400_000);
             assert_eq!(source.seek(place as u64), Ok(place as u64));

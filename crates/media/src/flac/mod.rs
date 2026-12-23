@@ -20,10 +20,10 @@ use alloc::vec::Vec;
 use duffos_audio::SILENCE;
 use duffos_audio::convert::{Layout, Sample};
 
-use crate::input::{Input, PIECE};
+use crate::input::{Input, PIECE, WINDOW};
 use crate::tags::{Cover, Notes, Pull, Stretch, comments};
 use crate::{Frame, Info, MediaError, Source, grow, make_room};
-use frame::{Fault, HEAD_BYTES, Head, MOST_BYTES};
+use frame::{Fault, HEAD_BYTES, Head, LEAST_BYTES, MOST_BYTES, MOST_COUNT};
 
 /// So many blocks in front of the sound are looked at.
 const MOST_BLOCKS: usize = 1000;
@@ -155,7 +155,7 @@ impl Flac {
         // against, and only what it leaves out is taken from the beginning of the file.
         let mut samples = Vec::new();
         let mut error = MediaError::Empty;
-        let end = at.saturating_add(SEARCH_BYTES);
+        let (begin, end) = (at, at.saturating_add(SEARCH_BYTES));
         for _ in 0..TRIES {
             let Some((place, head)) = next_head(&mut input, None, at, end)? else {
                 break;
@@ -169,7 +169,11 @@ impl Flac {
             let Some(found) = read_frame(&mut input, &form, place, &head, &mut samples)? else {
                 continue;
             };
-            form.begin = found.start;
+            // If it is not the first one, the file was cut out of a longer one, and the sound
+            // begins here. But if what lies in front of it may have been those that are
+            // missing, they were damaged, and are silent as any other.
+            let missing = (place - begin) / LEAST_BYTES * if head.is_sample { MOST_COUNT } else { head.count.into() };
+            form.begin = if missing < found.start { found.start } else { 0 };
 
             let cover = notes.cover().cloned();
             let info = Info { rate: form.rate, channels: form.channels, bits: form.bits, frames: None, format: "FLAC", tags: notes.tags };
@@ -256,10 +260,10 @@ impl Flac {
 fn next_head(input: &mut Input, form: Option<&Form>, from: u64, end: u64) -> Result<Option<(u64, Head)>, MediaError> {
     let mut at = from;
     while at < end {
-        let bytes = input.look(at, PIECE)?;
-        let is_last = bytes.len() < PIECE;
-        // A head must not be cut off by the end of the piece.
-        let places = if is_last { bytes.len() } else { PIECE - HEAD_BYTES };
+        let bytes = input.look(at, WINDOW)?;
+        let is_last = bytes.len() < WINDOW;
+        // A head must not be cut off by the end of what is looked at.
+        let places = if is_last { bytes.len() } else { WINDOW - HEAD_BYTES };
         let places = places.min(usize::try_from(end - at).unwrap_or(usize::MAX));
         let starts = bytes[..places].iter().enumerate().filter(|&(_, &byte)| byte == 0xFF);
         let mut heads = starts.filter_map(|(place, _)| Some((at + place as u64, Head::read(&bytes[place..])?)));
@@ -276,7 +280,7 @@ fn next_head(input: &mut Input, form: Option<&Form>, from: u64, end: u64) -> Res
 
 /// Reads the frame at `at` into `samples`, if it is whole.
 fn read_frame(input: &mut Input, form: &Form, at: u64, head: &Head, samples: &mut Vec<i64>) -> Result<Option<Found>, MediaError> {
-    let mut wanted = PIECE;
+    let mut wanted = WINDOW;
     loop {
         let bytes = input.look(at, wanted)?;
         match frame::read(bytes, head, form.bits, samples) {
@@ -299,6 +303,12 @@ impl Source for Flac {
     }
 
     fn read(&mut self, frames: &mut Vec<Frame>) -> Result<bool, MediaError> {
+        // A file may be made so that its frames do not fit together. What was said to be the
+        // length is what comes out.
+        let end = self.info.frames.unwrap_or(u64::MAX);
+        if self.next >= end {
+            return Ok(false);
+        }
         if self.next < self.silent_until {
             let count = (self.silent_until - self.next).min(BLOCK_FRAMES as u64);
             grow(frames, count as usize, SILENCE)?;
@@ -313,21 +323,26 @@ impl Source for Flac {
             }
             Search::Nothing => {
                 self.at = self.input.size();
-                return Ok(false);
+                let Some(end) = self.info.frames else {
+                    return Ok(false);
+                };
+                self.silent_until = end;
+                return Ok(true);
             }
         };
         if found.start > self.next {
             // It is read once more behind the silence.
             self.at = found.at;
-            self.silent_until = found.start;
+            self.silent_until = found.start.min(end);
             return Ok(true);
         }
         let count = (found.end - found.start) as usize;
         // What was heard already, or lies in front of the place that was asked for.
         let from = (self.next - found.start).min(count as u64) as usize;
-        self.hand_out(count, from, count, frames)?;
+        let to = (end - found.start).min(count as u64) as usize;
+        self.hand_out(count, from, to, frames)?;
         self.at = found.at + found.bytes as u64;
-        self.next = self.next.max(found.end);
+        self.next += (to - from) as u64;
         Ok(true)
     }
 

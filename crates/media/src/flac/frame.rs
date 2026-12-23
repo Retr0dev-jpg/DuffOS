@@ -13,9 +13,14 @@ use crate::{MediaError, make_room};
 
 /// The most bytes the head of a frame has.
 pub const HEAD_BYTES: usize = 16;
+/// The most samples of a channel in a frame.
+pub const MOST_COUNT: u64 = 65_535;
 /// The largest frame there can be: as many samples as there may be, of eight channels,
 /// with 32 bits, as they are, and some bytes in front of and behind each channel.
-pub const MOST_BYTES: usize = 65_535 * 8 * 4 + 1024;
+pub const MOST_BYTES: usize = MOST_COUNT as usize * 8 * 4 + 1024;
+/// The shortest one: a head of six bytes, one sample for all of a channel, and the
+/// checksum.
+pub const LEAST_BYTES: u64 = 10;
 
 /// Why a frame cannot be read.
 #[derive(Debug)]
@@ -107,7 +112,7 @@ impl Head {
             code => 256 << (code - 8),
         };
         // There is one number that is not allowed, so that it always fits into two bytes.
-        if count > 0xFFFF {
+        if u64::from(count) > MOST_COUNT {
             return None;
         }
         let rate = match lengths & 15 {

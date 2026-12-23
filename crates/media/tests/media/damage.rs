@@ -10,8 +10,8 @@ use duffos_media::{Frame, MediaError, open};
 use crate::device::Device;
 use crate::{Random, flac, heard, names, rest, sample, vorbis};
 
-/// Reads a damaged file, and jumps in it. Of a sound that has no end only the beginning
-/// is heard.
+/// Reads a damaged file, and jumps in it. It has to be as long as it says, also from the
+/// place on to which the jump leads. Of a sound that has no end only the beginning is heard.
 fn try_out(bytes: &[u8], random: &mut Random) -> Result<Vec<Frame>, MediaError> {
     const MOST: usize = 1 << 20;
     let mut source = open(Box::new(bytes.to_vec()))?;
@@ -21,10 +21,15 @@ fn try_out(bytes: &[u8], random: &mut Random) -> Result<Vec<Frame>, MediaError> 
         times += 1;
         assert!(times < 100_000, "it does not end");
     }
+    let is_whole = frames.len() < MOST;
+    if is_whole && let Some(length) = source.info().frames {
+        assert_eq!(frames.len() as u64, length);
+    }
     let place = random.below(frames.len() + 1);
     source.seek(place as u64)?;
     let mut again = Vec::new();
-    while again.is_empty() && source.read(&mut again)? {}
+    while (is_whole || again.is_empty()) && source.read(&mut again)? {}
+    assert!(!is_whole || again.len() == frames.len() - place);
     source.cover(1 << 20)?;
     Ok(frames)
 }
@@ -128,11 +133,11 @@ fn a_damaged_frame_of_flac_is_silent() {
     for _ in 0..300 {
         let made = flac::make(&mut random, true);
         let expected = made.expected();
-        // The first one says how all are, and the last one where the end is.
+        // One is needed that says how all are, and the last one says where the end is.
         if made.frames.len() < 4 {
             continue;
         }
-        let frame = 1 + random.below(made.frames.len() - 3);
+        let frame = random.below(made.frames.len() - 2);
         let [(at, from), (end, to)] = [made.frames[frame], made.frames[frame + 1]];
         let mut bytes = made.bytes.clone();
         bytes[at + random.below(end - at)] ^= 1 << random.below(8);
@@ -162,6 +167,50 @@ fn a_flac_without_its_beginning_starts_at_nothing() {
     assert!(frames == made.expected()[from..]);
 }
 
+/// The numbers of the frames go up and down: two files one behind the other are like that.
+/// What was said to be the length is what comes out, or a player would be behind the end.
+#[test]
+fn a_flac_whose_frames_do_not_fit_together_is_as_long_as_it_says() {
+    let mut random = Random::new(11);
+    let mut shorter = 0;
+    for _ in 0..200 {
+        let made = flac::make(&mut random, true);
+        let count = made.frames.len() - 1;
+        let bytes = (0..2 + random.below(6)).fold(made.bytes[..42].to_vec(), |mut bytes, _| {
+            let from = random.below(count);
+            let to = from + 1 + random.below(count - from);
+            bytes.extend(&made.bytes[made.frames[from].0..made.frames[to].0]);
+            bytes
+        });
+        let frames = try_out(&bytes, &mut random).unwrap();
+        shorter += usize::from(frames.len() < made.samples[0].len());
+    }
+    assert!(shorter > 20, "{shorter}");
+}
+
+/// Another program writes the file anew while it plays. Where the sound was, there is
+/// nothing any more, in the middle of a frame as well.
+#[test]
+fn a_file_that_becomes_shorter_does_not_end_the_program() {
+    let mut random = Random::new(12);
+    for name in names() {
+        let bytes = sample(&name);
+        for _ in 0..200 {
+            // Little is in memory when it is opened.
+            let device = Device { at_once: 500, ..Device::new(&bytes) };
+            let counters = device.counters.clone();
+            let mut source = open(Box::new(device)).unwrap();
+            let length = source.info().frames.unwrap();
+            source.seek(0).unwrap();
+            counters.cut_at.store(1 + random.below(bytes.len()) as u64, Ordering::Relaxed);
+            for place in [0, random.below(length as usize + 1) as u64] {
+                source.seek(place).unwrap();
+                assert!(rest(&mut *source).unwrap().len() as u64 <= length - place, "{name}");
+            }
+        }
+    }
+}
+
 /// Puts rubbish in front of the sound and behind it, and looks at how long a call takes and
 /// how much it reads.
 fn check_busy(name: &str, begin: usize, rubbish: &[(&str, Vec<u8>)]) {
@@ -173,10 +222,12 @@ fn check_busy(name: &str, begin: usize, rubbish: &[(&str, Vec<u8>)]) {
             let counters = device.counters.clone();
             let start = Instant::now();
             let source = open(Box::new(device));
-            let fetched = counters.fetched.swap(0, Ordering::Relaxed);
-            println!("{name}, {kind} at {at}: opened in {:?}, {fetched} bytes were fetched", start.elapsed());
-            // Without a number in front all frames may have to be counted.
+            let (fetched, requests) = (counters.fetched.swap(0, Ordering::Relaxed), counters.requests.load(Ordering::Relaxed));
+            println!("{name}, {kind} at {at}: opened in {:?}, {fetched} bytes were fetched with {requests} requests", start.elapsed());
+            // Without a number in front all frames may have to be counted, but not with a
+            // request for each of them.
             assert!(fetched < 2 * bytes.len() as u64 + (4 << 20));
+            assert!(requests < bytes.len() as u64 / (32 * 1024) + 200);
             let Ok(mut source) = source else {
                 continue;
             };
@@ -223,7 +274,9 @@ fn no_call_is_busy_without_an_end() {
 
     // The longest frames there are, of which each one is said to be in all others.
     let heads = ("heads of frames", [0xFF, 0xFB, 0xE8, 0].repeat(1_000_000));
-    check_busy("plain.mp3", 0, &[heads.clone(), nothing.clone(), half.clone()]);
+    let frame = |end: usize| [[0xFF, 0xFB, 0x18, 0xC4].as_slice(), &[0; 140], &[0; 1][..end]].concat();
+    let apart = ("frames that lie apart", [frame(0), frame(1)].concat().repeat(20_000));
+    check_busy("plain.mp3", 0, &[heads.clone(), nothing.clone(), half.clone(), apart]);
     check_busy("stereo.mp3", 417, &[heads, nothing.clone(), half]);
 
     // As long as a page can be, too.
