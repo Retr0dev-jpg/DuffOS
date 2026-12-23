@@ -582,6 +582,35 @@ fn inputs_without_a_name() {
     assert_eq!(input(16, 8), [(9, 16), (8, 16)]);
 }
 
+/// The other way into a mixer is closed, wherever it stands in the list: here
+/// the first one, with a converter that plays something else behind it.
+#[test]
+fn only_one_way_into_a_mixer() {
+    let mut codec = made(&[(2, DAC, &[]), (3, MIXER, &[4, 2]), (4, SELECTOR, &[5]), (5, DAC, &[]), (9, PIN, &[3])]);
+    *codec.answers.get_mut(&(3, 0xF_0009)).unwrap() |= 0b1010;
+    codec.answers.insert((3, 0xF_000D), 0x8000_0000);
+    let graph = read(&mut codec).unwrap();
+    let route = &routes(&graph).outputs[0];
+    assert_eq!(in_words(&graph, route), "Speaker 09 from 02 by 09:0 03:1, no level");
+    codec.awake.extend([1]);
+    codec.pins.insert(9, 0x40);
+    assert_eq!(codec.heard(9), [(5, 0), (2, 0)]);
+    codec.tell_all(commands(&graph, route, Use::On));
+    assert_eq!(codec.heard(9), [(2, 0)]);
+}
+
+/// With 40 dB an amplifier is the volume, with a little less it is not.
+#[test]
+fn amplifiers_that_do_too_little() {
+    let has_level = |steps: u32| {
+        let mut codec = made(&[(2, DAC, &[]), (9, PIN, &[2])]);
+        codec.answers.insert((2, 0xF_0009), 0xD);
+        codec.answers.insert((2, 0xF_0012), 0x8001_0000 | steps << 8 | steps);
+        routes(&read(&mut codec).unwrap()).outputs[0].level.is_some()
+    };
+    assert_eq!([79, 80].map(has_level), [false, true]);
+}
+
 /// A modem in front of the part for sound, and another part for sound behind.
 #[test]
 fn the_first_part_for_sound() {
