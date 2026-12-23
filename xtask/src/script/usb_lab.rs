@@ -42,8 +42,11 @@
 //! reject-usb "<text>"           fail if the USB lab has said <text>
 //! ```
 //!
-//! A step for the keyboard or the touchpad is over when the machine has got all
-//! its reports. If it does not ask for them within ten seconds, the step fails.
+//! A step for the keyboard or the touchpad is over when QEMU has got all its
+//! reports. If the machine does not ask for any within ten seconds, the step
+//! fails. A slow system may still be busy with them, and those it has not
+//! fetched are gone when the device is: before `usb-lab unplug`, wait for what
+//! comes of the last one.
 //!
 //! The lab says, with the name of the device in front: `plugged in`, `unplugged`,
 //! `configuration <n>` and `its reports are wanted`, which the firmware makes it

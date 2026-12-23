@@ -432,8 +432,8 @@ impl Lab {
         self.port
     }
 
-    /// Does a step, and waits until the machine has got all the reports that come
-    /// of it. Plugging something in is done at once: whether the machine then
+    /// Does a step, and waits until QEMU has got all the reports that come of it;
+    /// it keeps them until its machine fetches them. Plugging something in is done at once: whether the machine then
     /// wants reports is what the scenario may be about.
     pub fn order(&self, words: &[String], timeout: Duration) -> Result<()> {
         let to_the_end = matches!(Order::of(words)?, Order::Device(_));
