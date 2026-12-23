@@ -4,10 +4,11 @@
 //! What is told stays on the screen for a few seconds, with the name and the
 //! picture of the program, and then in a list above the clock until the user
 //! clears it. A click on it brings the window of the program to the front; if
-//! the program has ended meanwhile, it is started again. Somebody who does not
-//! want to be disturbed finds it in the list only. So it is for what the user
-//! would want to know at that moment or later, and for nothing else: a program
-//! that tells too much at once is refused.
+//! the program has ended meanwhile, it is started again. What a program without
+//! a window has told is only put away by a click. Somebody who does not want to
+//! be disturbed finds it in the list only. So it is for what the user would want
+//! to know at that moment or later, and for nothing else: a program that tells
+//! too much at once is refused.
 
 use alloc::string::String;
 
