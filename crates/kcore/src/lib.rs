@@ -33,6 +33,7 @@ pub mod pieces;
 pub mod realtek;
 pub mod scsi;
 pub mod settings;
+pub mod speculation;
 pub mod ticks;
 pub mod turns;
 pub mod usb;
