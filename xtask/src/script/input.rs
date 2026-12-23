@@ -220,7 +220,7 @@ fn name_of(usage: u8) -> Option<String> {
 
 /// What `sendkey` of QEMU needs, once or twice, to have the guest type a character
 /// with this layout.
-fn keys_for(layout: &Layout, ch: char) -> Option<Vec<String>> {
+pub(super) fn keys_for(layout: &Layout, ch: char) -> Option<Vec<String>> {
     match ch {
         '\n' => return Some(vec!["ret".into()]),
         '\t' => return Some(vec!["tab".into()]),

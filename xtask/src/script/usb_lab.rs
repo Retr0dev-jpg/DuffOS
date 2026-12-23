@@ -26,7 +26,8 @@
 //!                               audionext, audioprev. Several joined with "-" go down
 //!                               in the same moment
 //! usb-lab key <name> down | up  press them and leave them down, or let them go
-//! usb-lab type "<text>"         type text on it, as on a US keyboard
+//! usb-lab type "<text>"         type text on it, on a keyboard with the layout of the
+//!                               step `keyboard`
 //! usb-lab touch <x>,<y> [to <x>,<y>] in <ms> [pressed]
 //!                               put a finger on the touchpad at this point, in
 //!                               millimetres from its upper left corner (40.5,30), and
@@ -57,6 +58,8 @@
 //! those of the keyboard; and what the touchpad is told to be.
 
 use std::time::Duration;
+
+use duffos_kcore::keyboard::layout::Layout;
 
 use crate::usblab::{Lab, Wanted};
 use crate::{Output, Result};
@@ -89,7 +92,12 @@ fn check_step(options: &ScriptOptions, words: &Words) -> Result<()> {
     if words.name != "usb-lab" {
         return Ok(());
     }
-    steps_of(words)?.iter().try_for_each(|step| wanted.check(step))
+    match words.words.as_slice() {
+        // Which characters there are depends on the layout, and that on the
+        // steps before this one.
+        [first, _] if first == "type" => wanted.check(&["key".into(), "a".into()]),
+        words => wanted.check(words),
+    }
 }
 
 /// Starts the lab if the script asks for one.
@@ -103,14 +111,19 @@ pub(super) fn prepare(options: &mut ScriptOptions, output: &Output) -> Result<Op
 }
 
 /// What the lab has to do for a step: a text is typed one key after the other.
-fn steps_of(words: &Words) -> Result<Vec<Vec<String>>> {
-    match words.words.as_slice() {
-        [first, text] if first == "type" => text
-            .chars()
-            .map(|ch| Ok(vec!["key".into(), input::key_for(ch).ok_or_else(|| format!("cannot type character {ch:?}"))?]))
-            .collect(),
-        words => Ok(vec![words.to_vec()]),
+fn steps_of(words: &Words, layout: &Layout) -> Result<Vec<Vec<String>>> {
+    let [first, text] = words.words.as_slice() else {
+        return Ok(vec![words.words.clone()]);
+    };
+    if first != "type" {
+        return Ok(vec![words.words.clone()]);
     }
+    let mut steps = Vec::new();
+    for ch in text.chars() {
+        let keys = input::keys_for(layout, ch).ok_or_else(|| format!("no key has {ch:?} in the {} layout", layout.name))?;
+        steps.extend(keys.into_iter().map(|key| vec!["key".into(), key]));
+    }
+    Ok(steps)
 }
 
 /// The lab of this machine.
@@ -120,8 +133,9 @@ fn lab_of(runner: &mut Runner) -> Result<&mut Lab> {
 
 fn step(runner: &mut Runner, words: &Words) -> Result<()> {
     let timeout = TAKES_AT_MOST.saturating_mul(runner.patience);
+    let steps = steps_of(words, runner.keyboard)?;
     let lab = lab_of(runner)?;
-    steps_of(words)?.iter().try_for_each(|step| lab.order(step, timeout))
+    steps.iter().try_for_each(|step| lab.order(step, timeout))
 }
 
 fn wait_usb(runner: &mut Runner, words: &Words) -> Result<()> {
@@ -164,7 +178,9 @@ fn reject_usb(runner: &mut Runner, words: &Words) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::parse;
+    use duffos_kcore::keyboard::layout::ALL;
+
+    use super::super::{input, parse};
 
     #[test]
     fn a_machine_has_the_device_its_script_names() {
@@ -193,6 +209,18 @@ mod tests {
     }
 
     #[test]
+    fn the_keyboard_has_the_keys_of_every_layout() {
+        let keyboard = parse("option usb-lab nkro-keyboard\n").unwrap().0.usb_lab.unwrap();
+        for layout in &ALL {
+            for character in (' '..='~').chain('\u{A0}'..='\u{17F}').chain(['\n', '\t', '€']) {
+                for key in input::keys_for(layout, character).into_iter().flatten() {
+                    assert!(keyboard.check(&["key".into(), key.clone()]).is_ok(), "{}: {character:?} is {key}", layout.name);
+                }
+            }
+        }
+    }
+
+    #[test]
     fn what_the_device_cannot_do_is_said_before_the_start() {
         for wrong in [
             "option usb-lab\n",
@@ -209,7 +237,6 @@ mod tests {
             "option usb-lab touchpad\nusb-lab key a\n",
             "option usb-lab touchpad\nusb-lab\n",
             "option usb-lab nkro-keyboard\nusb-lab tap\n",
-            "option usb-lab nkro-keyboard\nusb-lab type \"è\"\n",
             "option usb-lab nkro-keyboard\nusb-lab type\n",
             "option usb-lab nkro-keyboard\nusb-lab plug length-zero\n",
             "option usb-lab nkro-keyboard\nusb-lab unplug now\n",
