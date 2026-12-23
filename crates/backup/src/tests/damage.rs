@@ -302,6 +302,12 @@ fn a_list_that_cannot_be_read_everywhere_costs_what_stands_there() {
         volume.holes.clear();
         assert_is_tidy(&mut volume, &[done.name]);
     }
+    // Bad sectors all over it cost what stands in them, however many there are.
+    let mut volume = Memory::new(state.clone());
+    volume.holes = (0..40).map(|number| (path.clone(), number * 10_000 + 5000..number * 10_000 + 5512, broken)).collect();
+    let snapshot = open(&mut volume).read(second).unwrap();
+    assert!(all - snapshot.things.len() as u64 <= 40 * ((2 * 4096) / 130 + 1));
+    assert_eq!(snapshot.things.last(), open(&mut Memory::new(state.clone())).read(second).unwrap().things.last());
     // A disk that is not there any more is another thing.
     let mut volume = Memory::new(state);
     volume.holes = vec![(path.clone(), 150_000..150_512, FsError::Disk(BlockError::Removed))];

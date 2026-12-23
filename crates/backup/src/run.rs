@@ -450,7 +450,8 @@ impl<'s, 'a> Run<'s, 'a> {
             self.has_list = true;
             self.store.volume.write(&path, piece, mode).map_err(|error| BackupError::store(&path, error))?;
         }
-        self.lines.text.clear();
+        // With its memory: the list can be as long as everything else that is kept there.
+        self.lines.text = Vec::new();
         Ok(())
     }
 

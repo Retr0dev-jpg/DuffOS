@@ -17,8 +17,9 @@ use crate::pieces::STEP_BYTES;
 const LARGE: usize = STEP_BYTES / 4;
 /// and around a place that cannot be read.
 const SMALL: usize = 4096;
-/// After so many small pieces in a row that cannot be read nobody waits for the rest.
-const MOST_UNREAD: usize = LARGE / SMALL;
+/// After so many small pieces in a row that cannot be read nobody waits for the rest: a
+/// disk can take seconds to say that it cannot do it.
+const MOST_UNREAD: usize = 16;
 
 /// How the file of a list ends.
 const ENDING: &str = ".txt";
