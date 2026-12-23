@@ -166,8 +166,8 @@ wait-serial "shell? /> " 10
 # user; its window is still in English, and so is what it tells the tests. (In
 # English it rings in p6-clock.)
 line "reg set system/language = it"
-wait-serial "[  OK  ] Changed the language of the desktop (Italiano" 30
 wait-serial "shell? /> " 10
+wait-log "[  OK  ] Changed the language of the desktop (Italiano" 30
 line "/Apps/Clock/clock.app Timer"
 wait-log "Started clock (window 4, opening Timer)" 20
 wait-serial "clock| page Timer; timer set to 05:00; keyboard on Pages" 10

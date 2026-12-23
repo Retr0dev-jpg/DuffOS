@@ -38,8 +38,13 @@ key ctrl-esc
 wait-serial "desktop| menu at 8 498: " 10
 wait-serial "[  OK  ] Changed registry (system/taskbar/date = no; saved to /System/Registry/system.txt)" 30
 sleep 500
-key esc
-wait-serial "desktop| menu closed" 10
+key down
+key ret
+wait-serial "desktop| menu chose Notepad" 10
+wait-log "desktop| window 4 opened: " 20
+key alt-f4
+wait-serial "desktop| window 4 closed" 10
+wait-serial "desktop| focus 2" 10
 
 # One program more: the Menu goes, because what is chosen in it goes by its place.
 line "ping -n 9 10.0.2.2"
