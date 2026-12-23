@@ -555,6 +555,24 @@ fn a_jpeg_that_cannot_be_read_says_why() {
 }
 
 #[test]
+fn a_jpeg_with_an_unusual_grid_is_not_called_damaged() {
+    let bytes = sample("420.jpg");
+    let frame = bytes.windows(2).position(|two| two == [0xFF, 0xC0]).unwrap();
+    let with = |changes: &[(usize, u8)]| {
+        let mut bytes = bytes.clone();
+        changes.iter().for_each(|&(at, value)| bytes[at] = value);
+        decode(&bytes, LIMIT)
+    };
+    // One colour is finer across and another one is finer down.
+    let (first, second) = (frame + 11, frame + 14);
+    assert_eq!((bytes[first], bytes[second]), (0x22, 0x11));
+    assert_eq!(with(&[(first, 0x41), (second, 0x14)]), Err(PictureError::NotSupported("a JPEG with an unusual grid")));
+    // Divisors without a number there is.
+    let divisors = bytes.windows(2).position(|two| two == [0xFF, 0xDB]).unwrap() + 4;
+    assert_eq!(with(&[(divisors, 9)]), Err(PictureError::Damaged("the data contradicts itself")));
+}
+
+#[test]
 fn a_jpeg_may_leave_out_the_tables_everybody_knows() {
     // The pictures of a camera come one after the other, and their codes are always
     // the same ones, so most cameras do not send them along.

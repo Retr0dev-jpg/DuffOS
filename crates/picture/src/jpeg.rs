@@ -182,11 +182,30 @@ impl Head {
         Ok(Self { size, turn, progressive: marker == 0xC2, colors })
     }
 
+    /// How many samples a colour has at the most, across and down.
+    fn finest(&self) -> (u64, u64) {
+        let most = |of: fn(&(u64, u64)) -> u64| self.colors.iter().map(of).max().unwrap_or(1);
+        (most(|color| color.0), most(|color| color.1))
+    }
+
+    /// What is wrong if the decoder gives up. It reads every picture whose colours
+    /// have either all the samples there are or a single one, which is what cameras
+    /// and programs write. Of the other grids, such as one colour that is finer
+    /// across and another one that is finer down, it refuses many, and then nobody
+    /// should be told that the file is damaged.
+    fn refusal(&self) -> PictureError {
+        let finest = self.finest();
+        if self.colors.contains(&finest) && self.colors.iter().all(|&color| color == finest || color == (1, 1)) {
+            PictureError::CONTRADICTS
+        } else {
+            PictureError::NotSupported(t!("a JPEG with an unusual grid"))
+        }
+    }
+
     /// What the decoder needs beside the picture. While a picture comes in several
     /// scans, all that was read of it is in memory.
     fn work_bytes(&self, several_scans: bool) -> u64 {
-        let most = |of: fn(&(u64, u64)) -> u64| self.colors.iter().map(of).max().unwrap_or(1);
-        let (across, down) = (most(|color| color.0), most(|color| color.1));
+        let (across, down) = self.finest();
         let units = u64::from(self.size.width).div_ceil(8 * across) * u64::from(self.size.height).div_ceil(8 * down);
         let samples: u64 = self.colors.iter().map(|(across, down)| 64 * across * down * units).sum();
         let bytes = match (self.progressive, several_scans) {
@@ -301,17 +320,16 @@ pub fn decode(bytes: &[u8], limit: Size) -> Result<Picture, PictureError> {
         .set_max_height(head.size.height as usize)
         .jpeg_set_out_colorspace(ColorSpace::RGBA);
     let mut decoder = JpegDecoder::new_with_options(Chain::new(&shown), options);
-    let contradicts = |_| PictureError::CONTRADICTS;
-    decoder.decode_headers().map_err(contradicts)?;
+    decoder.decode_headers().map_err(|_| head.refusal())?;
     // Of three colours that are red, green and blue already it makes nothing else.
     if decoder.input_colorspace() == Some(ColorSpace::RGB) {
         decoder.set_options(options.jpeg_set_out_colorspace(ColorSpace::RGB));
         let from = pixels.len();
-        decoder.decode_into(&mut memory::as_bytes(&mut pixels)[from..]).map_err(contradicts)?;
+        decoder.decode_into(&mut memory::as_bytes(&mut pixels)[from..]).map_err(|_| head.refusal())?;
         drop(decoder);
         memory::settle::<3>(&mut pixels, |[red, green, blue]| memory::opaque(red, green, blue));
     } else {
-        decoder.decode_into(memory::as_bytes(&mut pixels)).map_err(contradicts)?;
+        decoder.decode_into(memory::as_bytes(&mut pixels)).map_err(|_| head.refusal())?;
         drop(decoder);
         memory::settle::<4>(&mut pixels, |[red, green, blue, _]| memory::opaque(red, green, blue));
     }

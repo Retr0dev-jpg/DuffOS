@@ -7,6 +7,7 @@
 # height, and for one that moves the times. The pixels are in the file with .raw behind
 # its name, red, green, blue and what covers the ground, one picture after the other.
 import math, os, random, shutil, struct, subprocess, sys, zlib
+from io import BytesIO
 try:
     from PIL import Image, ImageOps
 except ImportError:
@@ -223,6 +224,148 @@ def jpg(name):
     return rgba(seen.convert('RGB')), seen.size
 
 
+class Bits:
+    """Packed bits as they stand in a scan, with codes that are all equally long."""
+    def __init__(self):
+        self.value, self.count, self.out = 0, 0, bytearray()
+
+    def put(self, value, count):
+        self.value, self.count = self.value << count | value, self.count + count
+        while self.count >= 8:
+            self.count -= 8
+            byte = self.value >> self.count
+            self.out += b'\xFF\0' if byte == 255 else bytes([byte])
+            self.value &= (1 << self.count) - 1
+
+    def coarse(self, bits):
+        """How many bits the difference to the last mean value has."""
+        self.put(bits, 4)
+
+    def fine(self, code):
+        """How many values are zero, and how many bits the next one has."""
+        self.put(FINE.index(code), 8)
+
+    def number(self, value, count):
+        self.put(value if value > 0 else value + (1 << count) - 1, count)
+
+    def fill(self):
+        self.put((1 << -self.count % 8) - 1, -self.count % 8)
+
+
+FINE = [code for code in range(256) if code & 15 <= 10][:176]
+
+
+def passes():
+    """A JPEG with an encoder of its own, for no program here chooses at random how a
+    picture is spread over its passes: which colours, which waves and which of their
+    bits come in each. Its waves are at random as well."""
+    segment = lambda marker, data: struct.pack('>BBH', 255, marker, len(data) + 2) + data
+    progressive = pick.random() < .6
+    count = pick.choice([1, 3, 3, 3, 4])
+    width, height = pick.randint(1, pick.choice([9, 70])), pick.randint(1, 70)
+    finest = pick.choice([(1, 1), (2, 1), (1, 2), (2, 2)] + [(4, 1), (1, 4), (4, 2), (2, 4)] * (count < 4))
+    grid = [finest] + [(1, 1)] * (count - 1)
+    if count == 4:
+        grid[3] = finest
+    units = -(-width // (8 * finest[0])), -(-height // (8 * finest[1]))
+
+    def block():
+        waves = [pick.randint(-60, 60)] + 63 * [0]
+        for _ in range(pick.choice([0, 2, 10])):
+            most = pick.choice([1, 3, 20])
+            waves[pick.randint(1, pick.choice([8, 63]))] = pick.randint(-most, most)
+        return waves
+    blocks = [{(x, y): block() for y in range(units[1] * down) for x in range(units[0] * across)} for across, down in grid]
+
+    every = list(range(count))
+    # A pass: its colours, the first and the last of its waves, how many of the
+    # lowest bits were left out before it and how many still are.
+    if not progressive:
+        scans = pick.choice([[(every, 0, 63, 0, 0)], [([color], 0, 63, 0, 0) for color in every]])
+    else:
+        left = pick.randint(0, 2)
+        scans = pick.choice([[(every, 0, 0, 0, left)], [([color], 0, 0, 0, left) for color in every]])
+        rows = [[(colors, 0, 0, bit, bit - 1) for bit in range(left, 0, -1) for colors in pick.choice([[every], [[color] for color in every]])]]
+        for color in every:
+            first, row = 1, []
+            for end in sorted(pick.sample(range(2, 64), pick.randint(0, 3))) + [64]:
+                left = pick.randint(0, 2)
+                row += [([color], first, end - 1, 0, left)] + [([color], first, end - 1, bit, bit - 1) for bit in range(left, 0, -1)]
+                first = end
+            rows.append(row)
+        while any(rows):
+            scans.append(pick.choice([row for row in rows if row]).pop(0))
+
+    file = b'\xFF\xD8'
+    if count == 4:
+        file += segment(0xEE, b'Adobe\0\x64\0\0\0\0' + bytes([pick.choice([0, 2])]))
+    for table in range(2):
+        file += segment(0xDB, bytes([table]) + bytes(pick.randint(1, 12) for _ in range(64)))
+    colors = b''.join(bytes([color + 1, across << 4 | down, min(color, 1)]) for color, (across, down) in enumerate(grid))
+    file += segment(0xC2 if progressive else 0xC0, struct.pack('>BHHB', 8, height, width, count) + colors)
+    file += segment(0xC4, b'\0' + bytes(3 * [0] + [12] + 12 * [0]) + bytes(range(12)))
+    file += segment(0xC4, b'\x10' + bytes(7 * [0] + [len(FINE)] + 8 * [0]) + bytes(FINE))
+    restart = pick.randint(1, 9) if pick.random() < .3 else 0
+    if restart:
+        file += segment(0xDD, struct.pack('>H', restart))
+
+    for colors, first, last, before, left in scans:
+        file += segment(0xDA, bytes([len(colors)]) + b''.join(bytes([color + 1, 0]) for color in colors) + bytes([first, last, before << 4 | left]))
+        if len(colors) == 1:
+            # The blocks that are only there to fill up are left out.
+            (color,), (across, down) = colors, grid[colors[0]]
+            columns, rows = [-(-(-(-side * samples // most)) // 8) for side, samples, most in zip((width, height), (across, down), finest)]
+            groups = [[(color, blocks[color][x, y])] for y in range(rows) for x in range(columns)]
+        else:
+            groups = [[(color, blocks[color][x * grid[color][0] + dx, y * grid[color][1] + dy]) for color in colors
+                       for dy in range(grid[color][1]) for dx in range(grid[color][0])] for y in range(units[1]) for x in range(units[0])]
+        bits, means = Bits(), [0] * 4
+        for number, group in enumerate(groups):
+            if restart and number and number % restart == 0:
+                bits.fill()
+                bits.out += bytes([255, 0xD0 + (number // restart - 1) % 8])
+                means = [0] * 4
+            for color, waves in group:
+                if first == 0 and before:
+                    bits.put(waves[0] >> left & 1, 1)
+                elif first == 0:
+                    mean = waves[0] >> left
+                    length = abs(mean - means[color]).bit_length()
+                    bits.coarse(length)
+                    bits.number(mean - means[color], length)
+                    means[color] = mean
+                values = [abs(wave) >> left for wave in waves]
+                # The last one that was nothing so far.
+                newest = max((at for at in range(max(first, 1), last + 1) if values[at] and not (before and values[at] > 1)), default=0)
+                zeros, corrections = 0, []
+                for at in range(max(first, 1), last + 1):
+                    if not values[at]:
+                        zeros += 1
+                        continue
+                    while zeros > 15 and at <= newest:
+                        bits.fine(0xF0)
+                        zeros -= 16
+                        while corrections:
+                            bits.put(corrections.pop(0), 1)
+                    if before and values[at] > 1:
+                        corrections.append(values[at] & 1)
+                        continue
+                    length = values[at].bit_length()
+                    bits.fine(zeros << 4 | length)
+                    bits.number(values[at] if waves[at] > 0 else -values[at], length)
+                    zeros = 0
+                    while corrections:
+                        bits.put(corrections.pop(0), 1)
+                if zeros or corrections:
+                    bits.fine(0)
+                    for correction in corrections:
+                        bits.put(correction, 1)
+        bits.fill()
+        file += bits.out
+    file += b'\xFF\xD9'
+    return file, rgba(Image.open(BytesIO(file)).convert('RGB')), (width, height)
+
+
 # ---------------------------------------------------------------- GIF
 def gif(name):
     path = os.path.join(folder, name)
@@ -282,9 +425,12 @@ def moving(name):
 if kind == 'moving' and not shutil.which('convert'):
     sys.exit('ImageMagick is not here')
 for number in range(count):
-    name = f'{number}.{"gif" if kind == "moving" else kind}'
+    name = f'{number}.{dict(moving="gif", passes="jpg").get(kind, kind)}'
     if kind == 'png':
         data, pixels, size = png()
+        write(name, data, pixels, size)
+    elif kind == 'passes':
+        data, pixels, size = passes()
         write(name, data, pixels, size)
     elif kind == 'moving':
         made = moving(name)

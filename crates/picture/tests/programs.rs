@@ -130,6 +130,11 @@ fn jpeg() {
 }
 
 #[test]
+fn a_jpeg_in_passes_of_every_kind() {
+    compare("passes", 1, 200);
+}
+
+#[test]
 fn gif() {
     compare("gif", 1, 400);
 }
@@ -144,7 +149,7 @@ fn a_gif_that_moves() {
 #[ignore = "takes about ten minutes"]
 fn many_of_each_kind() {
     for seed in 2..12 {
-        for (kind, count) in [("png", 5000), ("bmp", 400), ("jpg", 400), ("gif", 1000), ("moving", 100)] {
+        for (kind, count) in [("png", 5000), ("bmp", 400), ("jpg", 400), ("passes", 400), ("gif", 1000), ("moving", 100)] {
             compare(kind, seed, count);
         }
     }
