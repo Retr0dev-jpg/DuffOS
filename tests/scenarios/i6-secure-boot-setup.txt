@@ -1,0 +1,9 @@
+# A firmware with Secure Boot that has no keys yet, which is how many
+# computers can be set in their setup: it starts what is not signed.
+option secure-boot setup
+option media target
+option target-disk 160 windows
+wait-serial "Stand-in system started" 60
+wait-serial "Secure Boot: off, in setup mode" 20
+wait-exit 60
+host-same

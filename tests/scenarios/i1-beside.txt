@@ -1,0 +1,32 @@
+# DuffOS on one disk, and on another one a system that divides a disk the way
+# Windows does: an EFI partition with its boot program, a reserved one, its
+# volume, and free room behind it. (What plays Windows is tests/stand-in, and
+# the volume has known bytes in place of NTFS.)
+#
+# DuffOS says what it finds there and touches none of it: every sector is what
+# it was. The scenarios behind this one start the other system.
+option features test-mirror,start-windows
+option target-disk 256 windows
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+expect-serial "Detected SATA disk on AHCI port 2 as disk 1 (QEMU HARDDISK, 256.0 MiB, 524288 sectors)"
+expect-serial "[  OK  ] Read partition table of disk 1 (GPT, 3 partitions)"
+expect-serial "[  OK  ] Mounted FAT32 volume \"DUFFOS\" as / (disk 0, partition 2; 84.6 MiB total, {n} MiB free, 512-byte clusters)"
+
+line "echo beside another system > tmp/where.txt"
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-exit 60
+expect-serial "[  OK  ] Unmounted / (volume marked clean)"
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"
+host-file "/tmp/where.txt" "beside another system"
+
+host-table image "2 partitions" "2 \"DuffOS\" (basic data partition, 86.0 MiB from sector 83968 on)"
+host-table target "3 partitions" "3 \"Basic data partition\" (basic data partition, 32.0 MiB from sector 239616 on)" "largest free piece: 107.0 MiB"
+host-same "EFI System"
+host-on target
+host-same
+host-same "EFI system partition"
+host-same "Basic data partition"

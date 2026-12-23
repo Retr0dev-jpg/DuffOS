@@ -1,0 +1,9 @@
+# The disk with the other system alone in a machine: it starts, from the
+# place where a firmware looks that knows nothing of the disk.
+option media target
+option target-disk 256 windows
+option keep-image
+wait-serial "Stand-in system started" 60
+wait-serial "This was start 1 with these variables of the firmware" 20
+wait-exit 60
+host-same

@@ -1,0 +1,10 @@
+# The same computer, switched on again: its firmware remembers what the other
+# system has put into it.
+option media target
+option target-disk 256 windows
+option keep-image
+option keep-firmware
+wait-serial "Stand-in system started" 60
+wait-serial "This was start 2 with these variables of the firmware" 20
+wait-exit 60
+host-same
