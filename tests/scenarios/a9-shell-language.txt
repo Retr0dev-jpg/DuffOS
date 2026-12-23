@@ -101,6 +101,17 @@ wait-serial "shell? /tmp/work> " 20
 line "x=0123456789; while true; do x=$x$x; done"
 wait-serial "shell| the text is too long (more than 1 MiB)" 20
 wait-serial "shell? /tmp/work> " 20
+# Neither does one that wants all the memory there is: the system would end
+# the program, and the window with it.
+line "b=:; for i in 1 2 3 4 5 6 7 8 9 0 1 2; do b=\"$b;$b\"; done; f() { eval \"$b;f\"; }; f; echo not here"
+wait-serial "shell| this takes more memory than there is for it" 60
+wait-serial "shell? /tmp/work> " 20
+line "i=0; while true; do i=$((i + 1)); eval \"f$i() { $b; }\"; done; echo not here"
+wait-serial "shell| this takes more memory than there is for it" 60
+wait-serial "shell? /tmp/work> " 20
+line "unset -f f1; unset b; echo there is room again"
+wait-serial "shell| there is room again" 20
+wait-serial "shell? /tmp/work> " 20
 line "help"
 wait-serial "shell| For scripts, and for lines with more than one command (see /docs/shell.txt):" 20
 wait-serial "trap <commands> EXIT run commands when the script ends (-: not any more)" 20

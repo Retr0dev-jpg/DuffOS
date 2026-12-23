@@ -1,0 +1,61 @@
+# Area 9, the shell: signs that mean something on a command line can stand in
+# the name of a file. One that is let go on the window of the prompt is
+# written so that it stays one word and means itself.
+option features test-mirror
+wait-aside "Started desktop (1280x800, no window is open)" 120
+wait-log "desktop| focus desktop" 20
+key ctrl-esc
+wait-serial "desktop| menu at" 20
+key down
+key down
+key down
+key ret
+wait-serial "Started command prompt (window 1)" 20
+wait-log "Command Prompt at 72 48 658 450" 20
+wait-serial "shell? /> " 20
+line "mkdir /Home/Work; echo wrong > /Home/Work/cost; echo right > '/Home/Work/cost $5 & (more).txt'"
+wait-serial "shell? /> " 20
+line "rm /Home/Work/cost; ls /Home/Work"
+wait-serial "cost $5 & (more).txt" 20
+wait-serial "shell? /> " 20
+
+# The File Explorer, moved so that its list begins at 675 339.
+key ctrl-esc
+wait-serial "desktop| menu at" 20
+key down
+key down
+key ret
+wait-serial "Started file explorer (window 2" 20
+wait-log "File Explorer at 102 78 722 504" 20
+wait-serial "explorer| /Home: 4 items" 20
+wait-log "desktop| focus 2 " 20
+key end
+wait-serial "selected Work," 20
+key ret
+wait-serial "explorer| /Home/Work: 1 item" 20
+mouse-to 450 94
+mouse-down
+mouse-to 866 250
+mouse-up
+wait-serial "desktop| window 2 frame 518 234 722 504" 20
+
+mouse-to 300 300
+mouse-click
+wait-serial "desktop| focus 1 " 20
+type "cat "
+mouse-to 900 352
+mouse-down
+wait-serial "selected cost $5 & (more).txt," 20
+mouse-to 300 300
+wait-serial "desktop| carried over window 1: use" 20
+mouse-up
+wait-serial "shell# let go here: \"/Home/Work/cost \\$5 & (more).txt\"" 20
+wait-idle 20
+shot a9-shell-drop
+key ret
+wait-serial "shell| right" 20
+wait-serial "shell? /> " 20
+reject-serial "shell| wrong"
+reject-serial "kernel panic"
+reject-serial "[FAILED]"
+quit
