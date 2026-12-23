@@ -1,0 +1,21 @@
+# The report of a panic, part 3 of 7. The report of the page fault is there, and that
+# of the panic before it has another name now. Then the kernel uses up its stack: what
+# is left to save the report on is the emergency stack.
+option keep-image
+option features test-mirror,crash-test,start-windows
+wait-serial "[ WARN ] The last start ended with a fault of the system: Page fault (#PF) - CPU exception 14, error code 0x2; the report is /System/Logs/failure.txt" 120
+wait-serial "shell? /> " 120
+wait-log "notice: DuffOS stopped with an error the last time." 20
+wait-log "explorer| /Home: 3 items" 20
+line "cat /System/Logs/failure.txt"
+wait-serial "shell|           Tried to write to address 0x7fffdeadb000: the page is not mapped" 20
+wait-serial "shell? /> " 20
+line "crash stack"
+wait-serial "Reason:   Double fault (#DF) - CPU exception 8, error code 0x0" 20
+wait-serial "The stack pointer ran into a guard page: kernel stack overflow." 10
+wait-serial "The report was saved; the next start puts it into /System/Logs/failure.txt." 60
+wait-serial "The system is halted. Power the machine off or reset it." 10
+reject-serial "while handling a panic"
+quit
+host-file "/System/Logs/failure.txt" "Page fault (#PF)"
+host-file "/System/Logs/failure-1.txt" "Reason:   crash requested at the command prompt"

@@ -1,0 +1,18 @@
+# A panic while the disk does not answer any more: QEMU is told to let only 64 bytes per
+# second through. The kernel gives the disk its time, says that nothing was saved, and
+# why, and halts. It does not wait for good, and does not panic once more.
+option features test-mirror,crash-test,start-windows
+wait-serial "[  OK  ] Made room on the disk for the report of a panic (" 120
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+# The volume is at peace, so that nothing else is waiting for the disk.
+sleep 5000
+monitor "block_set_io_throttle disk0 0 64 0 0 0 0"
+line "crash"
+wait-serial "Reason:   crash requested at the command prompt" 20
+wait-serial "The report is being saved on the disk ..." 10
+wait-serial "The report could not be saved: " 90
+wait-serial "The system is halted. Power the machine off or reset it." 10
+reject-serial "The report was saved"
+reject-serial "while handling a panic"
+quit

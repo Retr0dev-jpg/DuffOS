@@ -1,0 +1,32 @@
+# The report of a panic, part 7 of 7. Nothing was saved the last time, so there is
+# nothing to say. Then the note of the place for the report is wrong and has all the
+# marks of a right one: it names the beginning of the disk, where the partition table
+# is. The kernel reads what is there before it writes, and leaves it alone. Another
+# start finds everything in its place.
+option keep-image
+option features test-mirror,crash-test,start-windows
+wait-serial "[  OK  ] Started log on disk (/System/Logs/log.txt)" 120
+wait-serial "[  OK  ] Made room on the disk for the report of a panic (" 10
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+reject-serial "The last start ended with a fault"
+reject-serial "notice: DuffOS stopped"
+line "crash report misplaced"
+wait-serial "shell| The note names the beginning of the disk now." 20
+wait-serial "shell? /> " 20
+line "crash"
+wait-serial "Reason:   crash requested at the command prompt" 20
+wait-serial "The report could not be saved: something else is in its place on the disk." 60
+wait-serial "The system is halted. Power the machine off or reset it." 10
+reject-serial "The report was saved"
+reject-serial "while handling a panic"
+monitor "system_reset"
+wait-serial "[  OK  ] Read partition table of disk 0 (GPT, 2 partitions)" 120
+wait-serial "[  OK  ] Made room on the disk for the report of a panic (" 60
+wait-serial "shell? /> " 120
+line "shutdown"
+wait-exit 60
+expect-serial "[  OK  ] Stopped keeping room for the report of a panic"
+expect-serial "[  OK  ] Unmounted / (volume marked clean)"
+reject-serial "[FAILED]"
+host-table image "2 partitions"

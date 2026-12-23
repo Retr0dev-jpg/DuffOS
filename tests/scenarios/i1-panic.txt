@@ -1,0 +1,24 @@
+# The report of a panic, part 1 of 7. The first start makes a file for it. The
+# Command Prompt has the kernel panic; the screen says that the report was saved,
+# and the machine is switched off. The parts after this one go on with its disk.
+#
+# The same seven are to be run on an NVMe disk and with several processors
+# (`--disk-bus nvme`, `--smp 4`).
+option features test-mirror,crash-test,start-windows
+wait-serial "[  OK  ] Started log on disk (/System/Logs/log.txt)" 120
+wait-serial "[  OK  ] Made room on the disk for the report of a panic (/System/Logs/failure.raw, 64 KiB from sector {n} of disk 0)" 10
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+reject-serial "notice: DuffOS stopped"
+line "crash"
+wait-serial "*** DuffOS kernel panic ***" 20
+wait-serial "Reason:   crash requested at the command prompt" 10
+wait-serial "The report is being saved on the disk ..." 10
+wait-serial "The report was saved; the next start puts it into /System/Logs/failure.txt." 60
+wait-serial "The system is halted. Power the machine off or reset it." 10
+wait-idle
+shot i1-panic
+reject-serial "while handling a panic"
+quit
+host-file "/System/Logs/failure.raw" "Reason:   crash requested at the command prompt"
+host-missing "/System/Logs/failure.txt"

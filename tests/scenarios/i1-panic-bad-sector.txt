@@ -1,0 +1,17 @@
+# The file for the report of a panic would lie on a sector that cannot be written: it
+# is the first thing that takes the free room of a new volume behind the beginning of
+# the log. The start says that no report will be saved, and goes on. The kernel does not
+# try it when it panics.
+option features test-mirror,crash-test,start-windows
+option disk-fault write free+100
+wait-serial "[  OK  ] Started log on disk (/System/Logs/log.txt)" 120
+wait-serial "[ WARN ] Disk 0 — could not write {n} sectors starting at sector {n}: device reported an error" 10
+wait-serial "[ WARN ] Report of a panic — /System/Logs/failure.raw: disk error (device reported an error); it will not be saved" 10
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "crash"
+wait-serial "Reason:   crash requested at the command prompt" 20
+wait-serial "The report could not be saved: there is no file for it on the disk." 10
+wait-serial "The system is halted. Power the machine off or reset it." 10
+reject-serial "while handling a panic"
+quit

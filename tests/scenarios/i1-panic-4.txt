@@ -1,0 +1,16 @@
+# The report of a panic, part 4 of 7. After the stack overflow the kernel panics in the
+# middle of a request to the disk: the lock of the disk is held by the very task that
+# panics, and nobody will ever let go of it.
+option keep-image
+option features test-mirror,crash-test,start-windows
+wait-serial "[ WARN ] The last start ended with a fault of the system: Double fault (#DF) - CPU exception 8, error code 0x0; the report is /System/Logs/failure.txt" 120
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "crash disk"
+wait-serial "Reason:   crash requested in the middle of a request to disk 0" 20
+wait-serial "The report was saved; the next start puts it into /System/Logs/failure.txt." 60
+wait-serial "The system is halted. Power the machine off or reset it." 10
+reject-serial "while handling a panic"
+quit
+host-file "/System/Logs/failure.txt" "kernel stack overflow"
+host-file "/System/Logs/failure-1.txt" "Page fault (#PF)"

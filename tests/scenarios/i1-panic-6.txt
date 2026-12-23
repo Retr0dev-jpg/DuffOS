@@ -1,0 +1,27 @@
+# The report of a panic, part 6 of 7. The volume was in the middle of a change: it is
+# checked, and the report is there as well. Then something has written over what the
+# kernel has noted about the place for the report: it notices, and writes nowhere.
+option keep-image
+option features test-mirror,crash-test,start-windows
+wait-serial "[ WARN ] Root file system — it was not unmounted cleanly; checking it" 120
+wait-serial "[  OK  ] Checked root file system (" 20
+wait-serial "[ WARN ] The last start ended with a fault of the system: crash requested while another task writes to the disk; the report is /System/Logs/failure.txt" 20
+wait-serial "shell? /> " 120
+wait-log "notice: DuffOS stopped with an error the last time." 20
+wait-log "explorer| /Home: 3 items" 20
+line "cat /tmp/before.txt"
+wait-serial "shell| this stays" 20
+wait-serial "shell? /> " 20
+line "crash report damaged"
+wait-serial "shell| One bit of the note is another one now." 20
+wait-serial "shell? /> " 20
+line "crash"
+wait-serial "Reason:   crash requested at the command prompt" 20
+wait-serial "The report could not be saved: the note of where it goes is damaged." 20
+wait-serial "The system is halted. Power the machine off or reset it." 10
+wait-idle
+shot i1-panic-6
+reject-serial "The report was saved"
+reject-serial "The report is being saved"
+reject-serial "while handling a panic"
+quit

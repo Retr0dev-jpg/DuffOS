@@ -1,0 +1,16 @@
+# A panic of a system that runs from a USB disk. The driver cannot work without the
+# rest of the kernel, so nothing is saved. The start says that, and so does the panic
+# screen; there is no file that nobody would ever write to.
+option features test-mirror,crash-test,start-windows
+option disk-bus usb
+wait-serial "[  OK  ] Started log on disk (/System/Logs/log.txt)" 120
+wait-serial "[ INFO ] The report of a panic will not be saved: that is not possible on a USB disk" 10
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "crash"
+wait-serial "Reason:   crash requested at the command prompt" 20
+wait-serial "The report could not be saved: that is not possible on a USB disk." 10
+wait-serial "The system is halted. Power the machine off or reset it." 10
+reject-serial "while handling a panic"
+quit
+host-missing "/System/Logs/failure.raw"

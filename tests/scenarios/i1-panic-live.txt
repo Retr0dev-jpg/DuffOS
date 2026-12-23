@@ -1,0 +1,13 @@
+# A panic of a system that runs from a live medium: its disk is in memory, and gone
+# with the power.
+option features test-mirror,crash-test,start-windows
+option media iso
+wait-serial "[ INFO ] The report of a panic will not be saved: / is in memory only" 120
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "crash"
+wait-serial "Reason:   crash requested at the command prompt" 20
+wait-serial "The report could not be saved: the system runs from memory." 10
+wait-serial "The system is halted. Power the machine off or reset it." 10
+reject-serial "while handling a panic"
+quit

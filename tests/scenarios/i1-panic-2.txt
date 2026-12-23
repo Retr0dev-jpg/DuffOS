@@ -1,0 +1,38 @@
+# The report of a panic, part 2 of 7. The start after it finds the report, makes a
+# file of it that people can read, and says so in the log and on the desktop. The
+# start after that one has nothing to say. Then there is a page fault in the kernel.
+option keep-image
+option features test-mirror,crash-test,start-windows
+wait-serial "[  OK  ] Started log on disk (/System/Logs/log.txt)" 120
+wait-serial "[ WARN ] The last start ended with a fault of the system: crash requested at the command prompt; the report is /System/Logs/failure.txt" 10
+wait-serial "[  OK  ] Made room on the disk for the report of a panic (/System/Logs/failure.raw, 64 KiB from sector {n} of disk 0)" 10
+wait-serial "shell? /> " 120
+wait-log "notice: DuffOS stopped with an error the last time. What is known about it is in the file /System/Logs/failure.txt." 20
+wait-log "explorer| /Home: 3 items" 20
+wait-idle
+shot i1-panic-2
+line "cat /System/Logs/failure.txt"
+wait-serial "shell| DuffOS {n} stopped with an error.\nshell| It was started at {n}-{n}-{n} {n}:{n} and had run for {n} seconds." 20
+wait-serial "shell| Reason:   crash requested at the command prompt" 10
+wait-serial "shell| Location: kernel/src/user/crash_test.rs:" 10
+wait-serial "shell| Task:     Command Prompt" 10
+wait-serial "shell| Possible call trace (return addresses found on the stack):" 10
+wait-serial "shell| The last lines of the log:" 10
+wait-serial "shell| [  OK  ] Started desktop (1280x800, " 10
+wait-serial "shell? /> " 20
+line "reboot"
+wait-serial "[  OK  ] Stopped keeping room for the report of a panic" 60
+wait-serial " is starting" 60
+wait-serial "[  OK  ] Started log on disk (/System/Logs/log.txt)" 120
+wait-serial "[  OK  ] Made room on the disk for the report of a panic (" 10
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "crash fault"
+wait-serial "Reason:   Page fault (#PF) - CPU exception 14, error code 0x2" 20
+wait-serial "The report was saved; the next start puts it into /System/Logs/failure.txt." 60
+wait-serial "The system is halted. Power the machine off or reset it." 10
+reject-serial "while handling a panic"
+quit
+host-file "/System/Logs/failure.txt" "Reason:   crash requested at the command prompt"
+host-missing "/System/Logs/failure-1.txt"
+host-missing "/System/Logs/failure.new"

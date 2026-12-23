@@ -1,0 +1,17 @@
+# The report of a panic, part 5 of 7. Now another task writes a file at the moment of
+# the panic, on another processor if there is one: it holds the file system, the disk
+# and what is behind that, and the disk is at work for it.
+option keep-image
+option features test-mirror,crash-test,start-windows
+wait-serial "[ WARN ] The last start ended with a fault of the system: crash requested in the middle of a request to disk 0; the report is /System/Logs/failure.txt" 120
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "echo this stays > /tmp/before.txt"
+wait-serial "shell? /> " 20
+line "crash writing"
+wait-serial "Reason:   crash requested while another task writes to the disk" 30
+wait-serial "The report was saved; the next start puts it into /System/Logs/failure.txt." 60
+wait-serial "The system is halted. Power the machine off or reset it." 10
+reject-serial "while handling a panic"
+quit
+host-file "/System/Logs/failure.txt" "crash requested in the middle of a request"
