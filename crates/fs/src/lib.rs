@@ -7,6 +7,7 @@
 //! * [`fat32`]: the FAT32 file system driver (read and write, long names),
 //! * [`upkeep`]: when a mounted volume is looked after without being asked,
 //! * [`path`]: path syntax (`/` separated, `.` and `..`),
+//! * [`name`]: what a name may be, and when two are the same,
 //! * [`crc`]: the checksum of what is on a disk,
 //! * [`report`]: a file that is written without a file system, after a panic,
 //! * [`words`]: the reasons that stand in an error.
@@ -26,6 +27,7 @@ pub mod disk;
 pub mod fat32;
 pub mod gpt;
 pub mod mbr;
+pub mod name;
 pub mod path;
 pub mod probe;
 pub mod report;

@@ -6,7 +6,7 @@
 
 use alloc::string::String;
 
-use crate::fat32::name::names_equal;
+use crate::name::names_equal;
 
 /// The path separator.
 pub const SEPARATOR: char = '/';
