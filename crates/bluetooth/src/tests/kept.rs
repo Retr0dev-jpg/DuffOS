@@ -104,7 +104,7 @@ fn records_without_an_end() {
         }
     };
     assert_eq!((step, number), (Some(Step::Done(None)), 28));
-    // Lists in lists in lists, 16,000 deep.
+    // Lists in lists in lists, 15,000 deep.
     let mut deep = vec![0x36, 0x3E, 0x00];
     deep.extend([0x35; 15_000]);
     assert_eq!(read(&deep), None);
