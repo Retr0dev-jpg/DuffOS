@@ -60,6 +60,8 @@ pub const IST_MACHINE_CHECK: u8 = 3;
 pub const EMERGENCY_STACK_COUNT: usize = 3;
 /// Size of each emergency stack. The panic screen is rendered on these.
 const IST_STACK_SIZE: usize = 32 * 1024;
+/// The same in pages.
+pub const EMERGENCY_STACK_PAGES: usize = IST_STACK_SIZE / PAGE_SIZE as usize;
 
 /// 64-bit Task State Segment (Intel SDM vol. 3, figure 8-11).
 #[derive(Clone, Copy)]
@@ -179,10 +181,9 @@ pub fn init() {
 ///
 /// The processor must not use its TSS yet, nobody else may work on the tables
 /// at the same time, and the stacks must stay where they are for good.
-unsafe fn prepare(cpu: usize, stacks: [u64; EMERGENCY_STACK_COUNT]) {
-    // SAFETY: nobody else reads or writes this TSS and the two slots of its
-    // descriptor, as the caller has made sure. Both are `static`, so the
-    // address that the CPU is told stays valid for good.
+pub unsafe fn prepare(cpu: usize, stacks: [u64; EMERGENCY_STACK_COUNT]) {
+    // SAFETY: nobody else reads or writes this TSS, as the caller has made sure.
+    // It is `static`, so the address that the CPU is told stays valid for good.
     unsafe {
         let tss = &raw mut (*TSS.get()).0[cpu].0;
         for (slot, top) in stacks.into_iter().enumerate() {
@@ -190,8 +191,23 @@ unsafe fn prepare(cpu: usize, stacks: [u64; EMERGENCY_STACK_COUNT]) {
         }
         // No I/O permission bitmap: point past the end of the segment.
         (*tss).io_map_base = size_of::<TaskStateSegment>() as u16;
+        prepare_again(cpu);
+    }
+}
 
-        let base = tss as u64;
+/// Writes the descriptor of the TSS of a processor, which has been filled in. A
+/// processor marks a descriptor as busy when it loads it, and loads none that is
+/// marked. One that is started a second time needs a fresh one.
+///
+/// # Safety
+///
+/// The processor must not run, and nobody else may work on the tables at the same
+/// time.
+pub unsafe fn prepare_again(cpu: usize) {
+    // SAFETY: nobody else uses the two slots of this descriptor, as the caller has
+    // made sure.
+    unsafe {
+        let base = &raw const (*TSS.get()).0[cpu].0 as u64;
         let limit = (size_of::<TaskStateSegment>() - 1) as u64;
         // System descriptor type 0x9: available 64-bit TSS, present, DPL 0.
         let low = (limit & 0xFFFF)
@@ -210,9 +226,10 @@ unsafe fn prepare(cpu: usize, stacks: [u64; EMERGENCY_STACK_COUNT]) {
 ///
 /// # Safety
 ///
-/// Interrupts must be masked, [`prepare`] must have been called for `cpu`, and
-/// no other processor may have loaded its TSS.
-unsafe fn load(cpu: usize) {
+/// Interrupts must be masked, [`prepare`] must have been called for `cpu`, or
+/// [`prepare_again`] since it was last loaded, and no other processor may have
+/// loaded its TSS.
+pub unsafe fn load(cpu: usize) {
     let pointer = DescriptorTablePointer {
         limit: (GDT_SLOTS * size_of::<u64>() - 1) as u16,
         base: GDT.get() as u64,

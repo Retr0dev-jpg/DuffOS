@@ -28,10 +28,16 @@ pub const IRQ_BASE_VECTOR: u8 = 0x20;
 pub const TIMER_VECTOR: u8 = 0x40;
 /// Vector of the local APIC error interrupt.
 pub const APIC_ERROR_VECTOR: u8 = 0x41;
-/// Vector with which one processor asks others to forget changed pages. The
-/// vectors from 0x42 to 0x45 are kept for what processors tell each other, and
+/// Vector with which one processor tells another that there is a task for it.
+/// The vectors from 0x42 to 0x45 are for what processors tell each other, and
 /// those of [`irq::VECTORS`] are for devices.
+pub const RESCHEDULE_VECTOR: u8 = 0x42;
+/// Vector with which one processor asks others to forget changed pages.
 pub const FLUSH_VECTOR: u8 = 0x43;
+/// Vector with which one processor tells another to halt.
+pub const PARK_VECTOR: u8 = 0x44;
+/// Vector with which one processor has others call a function.
+pub const CALL_VECTOR: u8 = 0x45;
 /// Vector the local APIC uses for spurious interrupts.
 pub const SPURIOUS_VECTOR: u8 = 0xFF;
 /// Vector of the system calls: the only one a program may raise itself.
@@ -235,11 +241,17 @@ pub fn init() {
         // loaded yet, so nothing reads it concurrently.
         unsafe { (*idt)[vector as usize] = gate };
     }
+    load();
+}
+
+/// Makes this processor use the table. All of them share one.
+pub fn load() {
     let pointer = DescriptorTablePointer {
         limit: (size_of::<[GateDescriptor; 256]>() - 1) as u16,
-        base: idt as u64,
+        base: IDT.get() as u64,
     };
-    // SAFETY: the IDT is a fully initialized static, valid forever.
+    // SAFETY: the IDT is `static`, and was filled in by `init` before any other
+    // processor was started.
     unsafe { asm!("lidt [{}]", in(reg) &pointer, options(readonly, nostack, preserves_flags)) };
 }
 
@@ -296,6 +308,11 @@ extern "sysv64" fn interrupt_dispatch(frame: &mut InterruptFrame) {
         // that say the machine itself is in trouble stop the system wherever
         // they arrive.
         let machine = matches!(vector, vector::NMI | vector::DOUBLE_FAULT | vector::MACHINE_CHECK);
+        if vector == vector::NMI {
+            // Another processor may be showing the panic screen, and this is how
+            // it stops the others.
+            crate::panic::stop_for_another();
+        }
         if from_program && !machine {
             crate::user::fault(frame);
         }

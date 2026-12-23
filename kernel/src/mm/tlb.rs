@@ -35,8 +35,10 @@
 //! want the lock would wait for all processors. Builds for tests make sure of
 //! it.
 //!
-//! DuffOS runs on one processor so far, so there is never anybody else to ask.
-//! At boot that one asks itself, with the interrupt ([`self_test`]).
+//! At boot, before the others are started, the first processor asks itself, with
+//! the interrupt ([`self_test`]). One that starts later is asked from the moment
+//! on in which it says so ([`start_answering`]), and until it halts
+//! ([`stop_answering`]).
 
 use core::fmt;
 use core::sync::atomic::{AtomicU64, AtomicUsize, Ordering, fence};
@@ -237,7 +239,7 @@ pub fn serve() {
 
 /// Has every processor do its part of `work` that `concerned` names. Comes
 /// back when all have.
-fn ask(work: Work, concerned: impl FnOnce() -> u64) {
+fn ask(work: Work, concerned: impl Fn() -> u64) {
     if cfg!(feature = "test-mirror") {
         let _irq = IrqGuard::new();
         assert!(sync::spin_locks_held() == 0, "a page is taken away while a spin lock is held");
@@ -247,14 +249,19 @@ fn ask(work: Work, concerned: impl FnOnce() -> u64) {
     // The entries that were changed have to be seen by all before the look at
     // who has them loaded. A processor may otherwise do the look first.
     fence(Ordering::SeqCst);
-    let concerned = concerned();
     let own = 1 << percpu::index();
-    if concerned & own != 0 {
+    let set = concerned();
+    if set & own != 0 {
         work.carry_out();
     }
-    let others = concerned & !own;
+    if set & !own == 0 {
+        return;
+    }
+    let _asking = ASKING.lock();
+    // One of them may have halted meanwhile, and would never answer. It does that
+    // with this lock held ([`stop_answering`]).
+    let others = concerned() & !own;
     if others != 0 {
-        let _asking = ASKING.lock();
         post(work, others);
         let patience = Deadline::after_ms(PATIENCE_MS);
         while REQUEST.waiting.load(Ordering::Acquire) != 0 {
@@ -266,6 +273,29 @@ fn ask(work: Work, concerned: impl FnOnce() -> u64) {
             cpu::pause();
         }
     }
+}
+
+/// This processor starts to answer requests, and forgets what it may remember
+/// from before that. Interrupts must be masked, and stay so for no longer than
+/// they are elsewhere.
+pub fn start_answering() {
+    percpu::set_running(percpu::index(), true);
+    // Pages that were taken away before are gone from the tables by now. Those
+    // that are taken away from here on are asked for.
+    // SAFETY: the same tables again.
+    unsafe { cpu::write_cr3(cpu::read_cr3()) };
+}
+
+/// This processor is about to halt for good: it answers what was asked of it, and
+/// is asked nothing any more. It has the kernel's own tables afterwards. Interrupts
+/// must be masked.
+pub fn stop_answering() {
+    // SAFETY: the kernel's own tables are always there.
+    unsafe { enter(None) };
+    // Whoever has a request out holds the lock, and while this processor waits for
+    // it, it answers.
+    let _asking = ASKING.lock();
+    percpu::set_running(percpu::index(), false);
 }
 
 /// Makes every processor forget how the `pages` pages of the kernel from

@@ -8,16 +8,17 @@
 //!
 //! The panic path waits for no lock and allocates nothing: the code that
 //! panicked may be holding any lock, and the heap may be the thing that is
-//! broken. It writes to the UART and to the framebuffer directly.
+//! broken. It writes to the UART and to the framebuffer directly. The other
+//! processors are stopped before that, wherever they are ([`enter`]).
 
 use core::arch::asm;
 use core::fmt::{self, Write};
 use core::panic::PanicInfo;
-use core::sync::atomic::{AtomicBool, Ordering};
+use core::sync::atomic::{AtomicU32, Ordering};
 
-use crate::arch::cpu;
-use crate::arch::gdt;
 use crate::arch::interrupts::{self, InterruptFrame, vector};
+use crate::arch::percpu::{self, State};
+use crate::arch::{apic, cpu, gdt};
 use crate::drivers::framebuffer::{self, Color, FramebufferInfo};
 use crate::drivers::serial;
 use crate::gui::canvas::{Canvas, Rect};
@@ -25,10 +26,17 @@ use crate::gui::font::{CELL_H, CELL_W, TextStyle};
 use crate::klog;
 use crate::mm::{image, paging, stacks};
 use crate::task;
+use crate::time::Deadline;
 use crate::util::FixedString;
 
-/// Set once a panic is being handled; a second panic halts immediately.
-static PANICKING: AtomicBool = AtomicBool::new(false);
+/// The number of the processor that is handling a panic, plus one; zero while
+/// none is. There is one panic screen: a second panic, on whichever processor,
+/// shows nothing.
+static PANICKING: AtomicU32 = AtomicU32::new(0);
+
+/// How long the other processors are waited for to stop. They stop within
+/// microseconds, unless one is broken.
+const STOP_TIMEOUT_MS: u64 = 100;
 
 const BACKGROUND: Color = Color::hex(0x101018);
 const TEXT: Color = Color::hex(0xE0E0E0);
@@ -356,8 +364,12 @@ fn print_call_trace(report: &mut Report, stack_pointer: u64) {
     }
 }
 
-/// Names the task that was running.
+/// Names the processor and the task that was running on it.
 fn print_task(report: &mut Report) {
+    let count = percpu::running_count();
+    if count > 1 {
+        let _ = writeln!(report, "Processor: {} of {count} (numbered from 0)", percpu::index());
+    }
     let name = task::current_name();
     let name = name
         .as_ref()
@@ -371,20 +383,58 @@ fn finish(report: &mut Report) -> ! {
     cpu::halt_forever();
 }
 
-/// Marks the start of panic handling. Returns `false` if a panic is already
-/// in progress, in which case the caller must halt without doing anything.
-fn enter() -> bool {
+/// Marks the start of panic handling and stops the other processors: what the
+/// report is about must not change under it, and neither the screen nor the serial
+/// port is for two. Whoever is stopped may hold a lock, so from here on nobody waits
+/// for one. That is what [`klog::show_rest_in_emergency`] and
+/// [`task::current_name`] go by.
+///
+/// `what` this is; if this processor is in the middle of a panic already it only
+/// says so, and halts.
+fn enter(what: &str) {
     cpu::disable_interrupts();
-    !PANICKING.swap(true, Ordering::SeqCst)
+    let own = percpu::index() as u32 + 1;
+    match PANICKING.compare_exchange(0, own, Ordering::SeqCst, Ordering::SeqCst) {
+        Ok(_) => {}
+        Err(first) if first == own => {
+            serial::emergency_write("\n*** ");
+            serial::emergency_write(what);
+            serial::emergency_write(" while handling a panic; halting ***\n");
+            cpu::halt_forever();
+        }
+        // Somebody else was first. That one waits for this one to stop.
+        Err(_) => stop(),
+    }
+    let others = || percpu::running().filter(|(number, _)| *number as u32 + 1 != own).map(|(_, cpu)| cpu);
+    for cpu in others() {
+        apic::send_nmi(cpu.apic_id.load(Ordering::Relaxed));
+    }
+    let deadline = Deadline::after_ms(STOP_TIMEOUT_MS);
+    while others().any(|cpu| cpu.state() != State::Parked) && !deadline.expired() {
+        cpu::pause();
+    }
+}
+
+/// Stops this processor for good if another one is handling a panic. Called when an
+/// interrupt arrives that cannot be masked, and by a processor that has just
+/// started. Interrupts must be masked.
+pub fn stop_for_another() {
+    let first = PANICKING.load(Ordering::SeqCst);
+    if first != 0 && first != percpu::index() as u32 + 1 {
+        stop();
+    }
+}
+
+/// Stops this processor where it is, for the one that is handling a panic.
+fn stop() -> ! {
+    percpu::this().set_state(State::Parked);
+    cpu::halt_forever()
 }
 
 #[panic_handler]
 fn panic(info: &PanicInfo<'_>) -> ! {
     let state = CpuState::capture();
-    if !enter() {
-        serial::emergency_write("\n*** panic while handling a panic; halting ***\n");
-        cpu::halt_forever();
-    }
+    enter("panic");
     let mut report = Report::begin();
     let _ = writeln!(report, "Reason:   {}", info.message());
     match info.location() {
@@ -437,10 +487,7 @@ fn describe_page_fault(report: &mut Report, error_code: u64) {
 
 /// Shows the panic screen for an unrecoverable CPU exception.
 pub fn fatal_exception(frame: &InterruptFrame) -> ! {
-    if !enter() {
-        serial::emergency_write("\n*** exception while handling a panic; halting ***\n");
-        cpu::halt_forever();
-    }
+    enter("exception");
     let mut report = Report::begin();
     let _ = writeln!(
         report,

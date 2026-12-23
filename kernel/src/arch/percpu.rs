@@ -18,13 +18,14 @@
 //! interrupts masked. Builds for tests make sure of it wherever somebody wants
 //! the record of the processor ([`this`]).
 //!
-//! DuffOS runs on one processor so far, which has the number 0. Before it has
-//! loaded its tables the task register holds what the firmware put there. That
-//! is 0 or some other number, but the same each time it is asked, and there is
-//! nobody it could be mistaken for.
+//! The processor that starts the system has the number 0. Before it has loaded
+//! its tables the task register holds what the firmware put there. That is 0 or
+//! some other number, but the same each time it is asked, and there is nobody it
+//! could be mistaken for. The others are started long after that ([`super::smp`]),
+//! and the first thing each of them does is to load its own.
 
 use core::arch::asm;
-use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicI64, AtomicU8, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 
 use super::cpu;
 use super::gdt;
@@ -34,11 +35,34 @@ use crate::sync::Held;
 /// Most processors there can be: a set of them fits into one word.
 pub const MAX_CPUS: usize = 64;
 
+/// What a processor is doing, as the others see it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum State {
+    /// There is no processor with this number, or it does not work.
+    Absent,
+    /// It is halted, or was never started, and can be started.
+    Parked,
+    /// It was told to start and has not been heard of yet.
+    Starting,
+    /// It has everything it needs and compares its time-stamp counter with that
+    /// of the first one.
+    Arrived,
+    /// It found out that it cannot do what the first one can, and has halted.
+    Unlike,
+    /// It runs tasks.
+    Running,
+    /// It was told to stop, and will as soon as it is through with its task.
+    Parking,
+}
+
 /// The record of one processor. Two of them never share a line of the caches:
 /// what one processor writes all the time would keep its neighbour waiting.
 /// Processors fetch lines in pairs, hence 128 bytes and not 64.
 #[repr(align(128))]
 pub struct PerCpu {
+    /// A [`State`].
+    state: AtomicU8,
     /// Slot of the task that runs.
     pub current: AtomicUsize,
     /// Slot of the task that runs when no other can, plus one; zero until
@@ -63,6 +87,9 @@ pub struct PerCpu {
     pub registers_lent: AtomicBool,
     /// What the interrupt controllers call this processor.
     pub apic_id: AtomicU32,
+    /// How far its time-stamp counter is ahead of that of processor 0. For
+    /// [`crate::time::stamp`] alone.
+    pub counter_ahead: AtomicI64,
     /// Number of spin locks that are held here.
     pub spin_locks: AtomicUsize,
     /// Test builds only: which ones they are, by the numbers of their names.
@@ -73,6 +100,7 @@ pub struct PerCpu {
 impl PerCpu {
     const fn new() -> Self {
         Self {
+            state: AtomicU8::new(State::Absent as u8),
             current: AtomicUsize::new(0),
             idle: AtomicUsize::new(0),
             switched_at: AtomicU64::new(0),
@@ -82,10 +110,39 @@ impl PerCpu {
             registers_loaded: AtomicU64::new(0),
             registers_lent: AtomicBool::new(false),
             apic_id: AtomicU32::new(0),
+            counter_ahead: AtomicI64::new(0),
             spin_locks: AtomicUsize::new(0),
             #[cfg(feature = "test-mirror")]
             held: Held::new(),
         }
+    }
+
+    /// What the processor is doing.
+    pub fn state(&self) -> State {
+        const ALL: [State; 7] = [
+            State::Absent,
+            State::Parked,
+            State::Starting,
+            State::Arrived,
+            State::Unlike,
+            State::Running,
+            State::Parking,
+        ];
+        ALL[self.state.load(Ordering::SeqCst) as usize]
+    }
+
+    /// Says what it is doing from here on.
+    pub fn set_state(&self, state: State) {
+        self.state.store(state as u8, Ordering::SeqCst);
+    }
+
+    /// Whether the processor has nothing to do: it runs its idle task, and
+    /// nobody has asked it yet to look for another one. The answer is good for
+    /// as long as the lock of the scheduler is held.
+    pub fn is_free(&self) -> bool {
+        self.idle.load(Ordering::Relaxed) == self.current.load(Ordering::Relaxed) + 1
+            && !self.reschedule.load(Ordering::Relaxed)
+            && self.state() != State::Parking
     }
 }
 
@@ -96,13 +153,28 @@ static RUNNING: AtomicU64 = AtomicU64::new(1);
 
 /// The processors that run, one bit for each.
 pub fn running_set() -> u64 {
-    RUNNING.load(Ordering::Acquire)
+    RUNNING.load(Ordering::SeqCst)
 }
 
-/// The records of the processors that run.
-pub fn running() -> impl Iterator<Item = &'static PerCpu> {
+/// How many processors run.
+pub fn running_count() -> usize {
+    running_set().count_ones() as usize
+}
+
+/// The numbers and the records of the processors that run.
+pub fn running() -> impl Iterator<Item = (usize, &'static PerCpu)> {
     let set = running_set();
-    (0..MAX_CPUS).filter(move |cpu| set & 1 << cpu != 0).map(of)
+    (0..MAX_CPUS).filter(move |cpu| set & 1 << cpu != 0).map(|cpu| (cpu, of(cpu)))
+}
+
+/// The processor with the number `index` belongs to those that run, or does not
+/// any more. For [`super::smp`] alone, which knows what goes with it.
+pub fn set_running(index: usize, runs: bool) {
+    if runs {
+        RUNNING.fetch_or(1 << index, Ordering::SeqCst);
+    } else {
+        RUNNING.fetch_and(!(1 << index), Ordering::SeqCst);
+    }
 }
 
 /// The number of this processor. Interrupts must be masked, or the answer may

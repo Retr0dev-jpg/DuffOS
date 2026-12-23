@@ -39,7 +39,8 @@ pub fn take_over_from_firmware() -> Handoff {
 
     // The size of the screen can only be asked for now, so the firmware has
     // to read what the user chose: the kernel has no file system yet.
-    let chosen = match boot::stored_screen_size() {
+    let mut processors = 0;
+    let chosen = match boot::stored_screen_size(&mut processors) {
         StoredScreen::Size(size, stored_in) => {
             log_ok!("Read the screen size chosen in Settings ({size}, from {})", stored_in.path());
             Some(size)
@@ -169,6 +170,7 @@ pub fn take_over_from_firmware() -> Handoff {
         rsdp,
         live_image,
         memory_map,
+        processors,
     }
 }
 

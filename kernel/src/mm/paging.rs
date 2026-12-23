@@ -58,7 +58,7 @@
 //! nothing.
 
 use core::fmt;
-use core::sync::atomic::{AtomicU64, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use super::image::KernelImage;
 use super::memmap::{PAGE_SIZE, PhysicalMemoryMap, RegionKind};
@@ -95,6 +95,7 @@ pub const USER_END: u64 = duffos_abi::layout::USER_END;
 pub const MAX_USER_SPACES: usize = crate::task::MAX_TASKS;
 
 const CR0_WRITE_PROTECT: u64 = 1 << 16;
+const CR4_PAGE_GLOBAL: u64 = 1 << 7;
 const CR4_LA57: u64 = 1 << 12;
 const MSR_EFER: u32 = 0xC000_0080;
 const EFER_NXE: u64 = 1 << 11;
@@ -437,6 +438,11 @@ static TABLES: SpinLock<Option<PageTables>> = SpinLock::new("page-tables", None)
 static IDENTITY_LIMIT: AtomicU64 = AtomicU64::new(0);
 /// Physical address of the kernel's own top-level table, once it is active.
 static KERNEL_ROOT: AtomicU64 = AtomicU64::new(0);
+/// What the tables expect of a processor: that it knows the no-execute bit, and
+/// that it has a Page Attribute Table. For those that come later, which must not
+/// wait for a lock on their way.
+static USES_NO_EXECUTE: AtomicBool = AtomicBool::new(false);
+static USES_PAT: AtomicBool = AtomicBool::new(false);
 
 /// Facts about the new address space, for the boot log.
 #[derive(Debug, Clone, Copy)]
@@ -549,30 +555,63 @@ pub struct ActiveState {
 pub fn activate() -> Result<ActiveState, MapError> {
     let mut guard = TABLES.lock();
     let tables = guard.as_mut().ok_or(MapError::NotReady)?;
-    // SAFETY: the MSRs exist (`build` checked CPUID). The new tables
-    // identity-map all memory the kernel is using right now - its image, the
-    // current stack, the descriptor tables and the framebuffer - so execution
-    // continues seamlessly after CR3 is loaded. NXE must be on before a table
-    // with no-execute bits becomes active, and the PAT must be programmed
-    // before a mapping refers to its write-combining entry.
-    unsafe {
-        if tables.write_combining {
-            cpu::wrmsr(MSR_PAT, PAT_WITH_WRITE_COMBINING);
-        }
-        if tables.no_execute {
-            cpu::wrmsr(MSR_EFER, cpu::rdmsr(MSR_EFER) | EFER_NXE);
-        }
-        cpu::write_cr0(cpu::read_cr0() | CR0_WRITE_PROTECT);
-        cpu::write_cr3(tables.root);
-    }
+    USES_NO_EXECUTE.store(tables.no_execute, Ordering::Relaxed);
+    USES_PAT.store(tables.write_combining, Ordering::Relaxed);
+    KERNEL_ROOT.store(tables.root, Ordering::Release);
+    // SAFETY: the new tables identity-map all memory the kernel is using right
+    // now - its image, the current stack, the descriptor tables and the
+    // framebuffer - so execution continues seamlessly.
+    unsafe { activate_on_this_cpu() };
     tables.active = true;
     IDENTITY_LIMIT.store(tables.identity_limit, Ordering::Release);
-    KERNEL_ROOT.store(tables.root, Ordering::Release);
     Ok(ActiveState {
         root: tables.root,
         no_execute: tables.no_execute,
         write_combining: tables.write_combining,
     })
+}
+
+/// Makes this processor use the kernel's tables, with everything they expect of
+/// it.
+///
+/// # Safety
+///
+/// [`activate`] is the caller, or has been called. The code that runs and its
+/// stack must be mapped by the kernel's tables where they are now.
+pub unsafe fn activate_on_this_cpu() {
+    // SAFETY: the MSRs exist: `build` has checked CPUID on the first processor,
+    // and the others of a machine are of the same kind. NXE must be on before a
+    // table with no-execute bits becomes active, and the PAT must be programmed
+    // before a mapping refers to its write-combining entry. No table of the kernel
+    // makes a page a global one. Those of the firmware may have, and what the
+    // processor remembers of them would stay when the new tables are loaded; that
+    // the bit goes off makes it forget them.
+    unsafe {
+        if USES_PAT.load(Ordering::Relaxed) {
+            cpu::wrmsr(MSR_PAT, PAT_WITH_WRITE_COMBINING);
+        }
+        cpu::wrmsr(MSR_EFER, cpu::rdmsr(MSR_EFER) | no_execute_in_efer());
+        cpu::write_cr0(cpu::read_cr0() | CR0_WRITE_PROTECT);
+        cpu::write_cr3(kernel_root());
+        cpu::write_cr4(cpu::read_cr4() & !CR4_PAGE_GLOBAL);
+    }
+}
+
+/// The bit of the register EFER that makes the no-execute bit of the tables
+/// count; zero if this machine does not have it.
+pub fn no_execute_in_efer() -> u64 {
+    if USES_NO_EXECUTE.load(Ordering::Relaxed) { EFER_NXE } else { 0 }
+}
+
+/// Writes a copy of the kernel's top-level table into the frame at `frame`,
+/// which the caller has just allocated.
+pub fn copy_kernel_root(frame: u64) {
+    let guard = TABLES.lock();
+    if let Some(tables) = guard.as_ref() {
+        // SAFETY: both are frames, identity mapped like all RAM; the lock keeps
+        // the table from being changed meanwhile.
+        unsafe { core::ptr::copy_nonoverlapping(tables.root as *const u64, frame as *mut u64, 512) };
+    }
 }
 
 /// What the tables of a program need to know about the kernel's.
@@ -652,7 +691,7 @@ pub(super) fn release_user_root(space: SpaceId) {
 
 /// Physical address of the kernel's own top-level table. It maps the kernel the
 /// way those of the programs do, and nothing else.
-pub(super) fn kernel_root() -> u64 {
+pub fn kernel_root() -> u64 {
     KERNEL_ROOT.load(Ordering::Acquire)
 }
 
@@ -694,6 +733,20 @@ pub fn map_mmio(phys: u64, size: u64) -> Result<u64, MapError> {
         tlb::flush_kernel(first * PAGE_SIZE, (end.div_ceil(PAGE_SIZE) - first) as usize);
     }
     result.map(|_| phys)
+}
+
+/// Gives `pages` pages of the map of physical memory, from the address `phys` on,
+/// another protection. No spin lock may be held: all processors have to forget the
+/// old one.
+pub fn protect(phys: u64, pages: usize, protection: Protection) -> Result<(), MapError> {
+    let end = phys + pages as u64 * PAGE_SIZE;
+    let result = {
+        let mut guard = TABLES.lock();
+        active_tables(&mut guard)?.identity_map_range(phys, end, protection)
+    };
+    // Whatever became of it: some of the pages may have been changed.
+    tlb::flush_kernel(phys, pages);
+    result.map(|_| ())
 }
 
 /// Returns whether `[address, address + size)` lies inside the identity map,
@@ -814,8 +867,8 @@ pub fn unmap_kernel_pages(virt: u64, pages: usize) {
 }
 
 /// Lets two mapped pages of the kernel change places without telling any
-/// processor. For the self-test of [`tlb`], which does that then.
-pub(super) fn exchange_pages(first: u64, second: u64) {
+/// processor. For self-tests, which do that then.
+pub fn exchange_pages(first: u64, second: u64) {
     let guard = TABLES.lock();
     let found = guard.as_ref().and_then(|tables| tables.find(first).zip(tables.find(second)));
     if let Some((first, second)) = found {

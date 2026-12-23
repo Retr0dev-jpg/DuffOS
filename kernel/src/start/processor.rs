@@ -2,12 +2,15 @@
 //! exceptions, the ACPI tables, the interrupt controllers, the timer and the
 //! clock, the scheduler, and what is on the PCI bus.
 
+use alloc::string::String;
 use core::fmt::Write;
+use core::sync::atomic::Ordering;
 
 use duffos_kcore::acpi::{AddressSpace, GenericAddress};
+use duffos_registry::system::PROCESSORS;
 
 use super::{Handoff, boot_halt};
-use crate::arch::{apic, cpu, cpuinfo, gdt, interrupts, ioapic, percpu, pic};
+use crate::arch::{apic, cpu, cpuinfo, gdt, interrupts, ioapic, percpu, pic, smp};
 use crate::boot::RsdpLocation;
 use crate::drivers::{pci, rtc};
 use crate::klog::{log_fail, log_info, log_ok, log_warn};
@@ -181,9 +184,6 @@ pub fn set_up_platform(handoff: &Handoff) {
         }
     }
     if let Some(madt) = madt {
-        if madt.enabled_cpus > 1 {
-            log_info!("{} processors present; DuffOS runs on the boot processor only", madt.enabled_cpus);
-        }
         for entry in madt.io_apics() {
             match ioapic::register(entry) {
                 Ok(report) => log_ok!(
@@ -306,6 +306,80 @@ pub fn start_scheduler() {
     }
     if let Some((locks, pairs)) = sync::watched() {
         log_info!("This build watches the order in which locks are taken ({locks} known so far, {pairs} pairs of them in order)");
+    }
+}
+
+/// Starts the processors besides the one that has done everything so far, and has
+/// all of them show that they work together.
+pub fn start_further_processors(handoff: &Handoff) {
+    let Some(madt) = acpi::get().and_then(|acpi| acpi.madt.as_ref()) else {
+        // The log has said that the table is not there.
+        return;
+    };
+    let present = madt.enabled_cpus;
+    if present <= 1 {
+        return;
+    }
+    let most = match handoff.processors {
+        0 => usize::MAX,
+        allowed => allowed as usize,
+    };
+    if most < present {
+        log_info!("{present} processors present; the registry ({PROCESSORS}) allows {most}");
+    } else if present > percpu::MAX_CPUS {
+        log_info!("{present} processors present; DuffOS runs on {} at most", percpu::MAX_CPUS);
+    }
+    for id in smp::find(madt.cpus(), most) {
+        log_warn!("Processor with APIC ID {id} — the interrupt controllers are in a mode that does not reach it; DuffOS runs without it");
+    }
+
+    let began = time::stamp();
+    let outcomes = match smp::start_all() {
+        Ok(outcomes) => outcomes,
+        Err(error) => {
+            log_warn!("Further processors — {error}; DuffOS runs on one");
+            return;
+        }
+    };
+    let elapsed_ms = time::microseconds(time::stamp().saturating_sub(began)) / 1000;
+    for outcome in &outcomes {
+        if let Err(trouble) = outcome.result {
+            log_warn!("Processor with APIC ID {} — {trouble}; DuffOS runs without it", outcome.apic_id);
+        }
+    }
+    let started = percpu::running_count() - 1;
+    if started == 0 {
+        return;
+    }
+    let mut ids = String::new();
+    for (_, cpu) in percpu::running() {
+        let _ = write!(ids, "{}{}", if ids.is_empty() { "" } else { ", " }, cpu.apic_id.load(Ordering::Relaxed));
+    }
+    log_ok!(
+        "Started {started} further {} ({} in use, APIC IDs {ids}; {elapsed_ms} ms)",
+        if started == 1 { "processor" } else { "processors" },
+        started + 1
+    );
+    for outcome in &outcomes {
+        if let Ok(ahead) = outcome.result
+            && ahead != 0
+        {
+            log_warn!(
+                "Time-stamp counters — processor {} is {} us {}; times measured on it are corrected",
+                outcome.cpu,
+                time::microseconds(ahead.unsigned_abs()),
+                if ahead > 0 { "ahead" } else { "behind" }
+            );
+        }
+    }
+    match smp::self_test() {
+        Ok(additions) => log_ok!(
+            "Verified the processors (a task on each, {additions} locked additions each, a changed page seen by all)"
+        ),
+        Err(error) => {
+            log_fail!("Processors — {error}");
+            boot_halt("processors that work together");
+        }
     }
 }
 

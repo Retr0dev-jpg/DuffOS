@@ -125,6 +125,21 @@ impl PhysicalMemoryMap {
             .max()
             .unwrap_or(0)
     }
+
+    /// The highest page of free RAM that a processor can begin in, which it does
+    /// in the mode of the old PC: that reaches the first megabyte, of which the
+    /// upper part is not RAM.
+    fn low_page(&self) -> Option<u64> {
+        const LOWEST: u64 = PAGE_SIZE;
+        const END: u64 = 0x9_F000;
+        self.regions()
+            .iter()
+            .filter(|region| region.kind == RegionKind::Usable)
+            .map(|region| (region.start.max(LOWEST), region.end().min(END)))
+            .filter(|&(start, end)| start < end)
+            .map(|(_, end)| end - PAGE_SIZE)
+            .max()
+    }
 }
 
 static MAP: InitCell<PhysicalMemoryMap> = InitCell::new();
@@ -154,4 +169,12 @@ pub fn init(firmware_map: &MemoryMapOwned) -> Option<&'static PhysicalMemoryMap>
     }
     MAP.set(map).ok()?;
     MAP.get()
+}
+
+/// The page of the first megabyte that is kept for processors to begin in, the
+/// others at the start and all of them after a sleep. `None` if this machine has
+/// none to spare. The frame allocator leaves the first megabyte alone, so the
+/// page is nobody else's.
+pub fn low_page() -> Option<u64> {
+    MAP.get()?.low_page()
 }

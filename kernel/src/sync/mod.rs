@@ -322,8 +322,7 @@ impl<T> Mutex<T> {
             if !cpu::interrupts_enabled() {
                 panic!("deadlock: lock '{}' is held and interrupts are masked", self.name);
             }
-            // Let the holder get on with its work.
-            task::yield_now();
+            self.let_holder_work();
         }
         self.watch.mutex_wanted(self.name);
         self.taken()
@@ -349,9 +348,29 @@ impl<T> Mutex<T> {
             if deadline.expired() || !cpu::interrupts_enabled() {
                 return None;
             }
-            task::yield_now();
+            self.let_holder_work();
         }
         Some(self.taken())
+    }
+
+    /// Lets the holder get on with its work, for a caller that waits for the
+    /// mutex.
+    fn let_holder_work(&self) {
+        /// How often the holder is looked at before the turn is given up. That is
+        /// a few microseconds, and more than most mutexes are held for.
+        const LOOKS: usize = 64;
+        if percpu::running_count() > 1 {
+            // It may be running this very moment, elsewhere. To ask the scheduler
+            // again and again, with nobody else in line, would keep the lock of
+            // that one busy, which the holder may need.
+            for _ in 0..LOOKS {
+                if self.holder.load(Ordering::Relaxed) == FREE {
+                    return;
+                }
+                cpu::pause();
+            }
+        }
+        task::yield_now();
     }
 
     /// Keeps the books about the lock, which the calling task holds by now.

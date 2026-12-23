@@ -52,7 +52,6 @@ use smoltcp::wire::{EthernetAddress, HardwareAddress};
 
 use self::adapter::{Peek, Place};
 use self::port::Port;
-use crate::arch::cpu;
 use crate::irq::Mode;
 use crate::klog::{log_fail, log_info, log_ok, log_warn};
 use crate::random;
@@ -284,18 +283,24 @@ static STOPPING: AtomicBool = AtomicBool::new(false);
 static ANNOUNCED: AtomicBool = AtomicBool::new(false);
 /// What the time-stamp counter said when the network was started.
 static BASE_TSC: AtomicU64 = AtomicU64::new(0);
+/// The latest answer of [`micros`].
+static LATEST_US: AtomicU64 = AtomicU64::new(0);
 /// The tasks that wait for something to happen to a socket.
 static WAITERS: SpinLock<[Option<TaskId>; MAX_TASKS]> = SpinLock::new("network-waiters", [None; MAX_TASKS]);
 
 /// Microseconds since the network was started. The stack counts its time
-/// with this; a tick of the timer would be a hundred times too coarse.
+/// with this; a tick of the timer would be a hundred times too coarse. It never
+/// goes back, wherever the stack is asked next: the counters of two processors
+/// are known to be together only as closely as a message goes from one to the
+/// other.
 pub fn micros() -> u64 {
     let hz = time::tsc_hz();
     if hz == 0 {
         return time::uptime_ms() * 1000;
     }
-    let passed = cpu::rdtsc().wrapping_sub(BASE_TSC.load(Ordering::Relaxed));
-    (passed as u128 * 1_000_000 / hz as u128) as u64
+    let passed = time::stamp().saturating_sub(BASE_TSC.load(Ordering::Relaxed));
+    let now = (passed as u128 * 1_000_000 / hz as u128) as u64;
+    now.max(LATEST_US.fetch_max(now, Ordering::Relaxed))
 }
 
 /// Milliseconds since the network was started.
@@ -565,7 +570,7 @@ fn wait_until(timeout_ms: u64, mut done: impl FnMut() -> bool) -> bool {
 /// adapter that the system knows goes on without a network; the log says
 /// so in one line.
 pub fn start() {
-    BASE_TSC.store(cpu::rdtsc(), Ordering::Relaxed);
+    BASE_TSC.store(time::stamp(), Ordering::Relaxed);
     let found = adapter::probe();
     let Some(mut adapter) = found.adapter else {
         // Nothing else is ever said about the network of this computer.

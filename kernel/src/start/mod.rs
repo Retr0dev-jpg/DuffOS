@@ -4,7 +4,7 @@
 //! with the system adds its step to the phase it belongs to, or is a phase
 //! of its own.
 
-use crate::arch::cpu;
+use crate::arch::{cpu, percpu, smp};
 use crate::boot::{ImageInfo, LiveImage, RsdpLocation};
 use crate::drivers::serial;
 use crate::klog::log_fail;
@@ -24,11 +24,16 @@ pub struct Handoff {
     /// The disk image of a live medium, if the kernel was started from one.
     pub live_image: Option<LiveImage>,
     pub memory_map: &'static PhysicalMemoryMap,
+    /// How many processors the registry says are to be used; 0 for all.
+    pub processors: u32,
 }
 
 /// Stops the boot after a step has failed that the kernel cannot do without.
 fn boot_halt(missing: &str) -> ! {
     log_fail!("Boot — cannot continue without {missing}; system halted");
+    if percpu::running_count() > 1 {
+        smp::park_others();
+    }
     serial::flush();
     cpu::halt_forever()
 }

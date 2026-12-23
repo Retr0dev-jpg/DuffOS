@@ -94,7 +94,8 @@ unsafe impl Plain for TaskList {}
 #[repr(C)]
 pub struct TaskRecord {
     /// How long it has had the processor since it began, on the clock of
-    /// [`TaskList::now`].
+    /// [`TaskList::now`]. Several processors together count as one: a task
+    /// that keeps one of four busy has it for a quarter of the time.
     pub cpu_time: u64,
     /// The memory of a program, in bytes: what it was loaded into and what
     /// it has asked for since. Zero for a task of the kernel.

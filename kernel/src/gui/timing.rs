@@ -24,9 +24,8 @@ use alloc::format;
 use alloc::string::String;
 use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
-use crate::arch::cpu;
 use crate::klog;
-use crate::time;
+use crate::time::{self, microseconds};
 
 /// Classes of length: four for each doubling of the microseconds.
 const CLASSES: usize = 4 * 32;
@@ -124,11 +123,7 @@ static ASKED_FOR: AtomicU64 = AtomicU64::new(0);
 
 /// The clock: cycles of the time-stamp counter.
 pub fn now() -> u64 {
-    cpu::rdtsc()
-}
-
-fn microseconds(cycles: u64) -> u64 {
-    (cycles as u128 * 1_000_000 / time::tsc_hz().max(1) as u128) as u64
+    time::stamp()
 }
 
 /// The program manager begins (`true`) or has done (`false`) starting a
@@ -172,12 +167,12 @@ impl WindowTiming {
     fn shown(&self, id: u32, at: u64) {
         let asked = self.asked.swap(0, Ordering::AcqRel);
         if asked != 0 {
-            REACTIONS.add(at.wrapping_sub(asked));
+            REACTIONS.add(at.saturating_sub(asked));
         }
         if !self.shown.swap(true, Ordering::AcqRel) {
             klog::show_aside(format!(
                 "desktop| timing: window {id} showed its first picture {} ms after {}",
-                microseconds(at.wrapping_sub(self.began)) / 1000,
+                microseconds(at.saturating_sub(self.began)) / 1000,
                 if self.asked_for { "its program was asked for" } else { "it was made" }
             ));
         }
@@ -190,7 +185,7 @@ impl WindowTiming {
             return;
         }
         let at = now();
-        HAND_OVERS.add(at.wrapping_sub(began));
+        HAND_OVERS.add(at.saturating_sub(began));
         PIXELS.fetch_add(pixels, Ordering::Relaxed);
         self.shown(id, at);
     }

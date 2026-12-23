@@ -16,3 +16,5 @@ pub mod pic;
 pub mod pit;
 pub mod port;
 pub mod random;
+pub mod smp;
+pub mod trampoline;

@@ -1,7 +1,9 @@
-//! Local APIC: interrupt acknowledgement and the system timer.
+//! Local APIC: interrupt acknowledgement, the system timer, and what processors
+//! send each other.
 //!
 //! Both access methods are supported: the classic memory-mapped xAPIC and,
 //! when the firmware has already switched the CPU to it, x2APIC through MSRs.
+//! All processors use the one that the first of them was found in.
 
 use core::fmt;
 use core::sync::atomic::{AtomicU8, AtomicU64, Ordering};
@@ -43,6 +45,10 @@ const SPURIOUS_APIC_ENABLE: u32 = 1 << 8;
 const COMMAND_PENDING: u32 = 1 << 12;
 /// Has to be set for every kind of interrupt but one that DuffOS does not send.
 const COMMAND_ASSERT: u32 = 1 << 14;
+/// The kinds of interrupts that have no vector of their own.
+const COMMAND_NMI: u32 = 0b100 << 8;
+const COMMAND_INIT: u32 = 0b101 << 8;
+const COMMAND_STARTUP: u32 = 0b110 << 8;
 /// How long an interrupt may take to leave. It takes a few cycles; an APIC that
 /// does not get rid of it any more must not stop the system.
 const SEND_TIMEOUT_US: u64 = 1_000;
@@ -58,9 +64,16 @@ const MODE_DISABLED: u8 = 0;
 const MODE_XAPIC: u8 = 1;
 const MODE_X2APIC: u8 = 2;
 
+/// The highest APIC ID that can be reached in xAPIC mode. The one after it means
+/// all processors.
+const LAST_XAPIC_ID: u32 = 254;
+
 static MODE: AtomicU8 = AtomicU8::new(MODE_DISABLED);
 /// Address of the xAPIC register page.
 static MMIO_BASE: AtomicU64 = AtomicU64::new(0);
+/// What the first processor has in the register that says where its APIC is and in
+/// which mode, without the bit that says that it is the first one.
+static BASE_MSR: AtomicU64 = AtomicU64::new(0);
 /// Number of APIC error interrupts and the most recent error status.
 static ERROR_COUNT: AtomicU64 = AtomicU64::new(0);
 static LAST_ERROR: AtomicU64 = AtomicU64::new(0);
@@ -141,6 +154,7 @@ pub fn init() -> Result<ApicReport, ApicError> {
     }
     let base = base_msr & APIC_BASE_ADDRESS;
     let x2apic = base_msr & APIC_BASE_X2APIC != 0;
+    BASE_MSR.store(base_msr & (APIC_BASE_ADDRESS | APIC_BASE_ENABLE | APIC_BASE_X2APIC), Ordering::Release);
     if x2apic {
         MODE.store(MODE_X2APIC, Ordering::Release);
     } else {
@@ -150,6 +164,17 @@ pub fn init() -> Result<ApicReport, ApicError> {
     }
 
     interrupts::register_handler(APIC_ERROR_VECTOR, on_error);
+    set_up();
+    Ok(ApicReport {
+        id: id(),
+        version: read(REG_VERSION) as u8,
+        x2apic,
+    })
+}
+
+/// Masks the sources of interrupts inside the local APIC of this processor, but
+/// for errors and the NMI line, and lets those from outside in.
+fn set_up() {
     write(REG_TASK_PRIORITY, 0);
     write(REG_LVT_TIMER, LVT_MASKED);
     write(REG_LVT_LINT0, LVT_MASKED);
@@ -159,14 +184,38 @@ pub fn init() -> Result<ApicReport, ApicError> {
     write(REG_SPURIOUS, SPURIOUS_APIC_ENABLE | SPURIOUS_VECTOR as u32);
     // Clear any interrupt the firmware left in service.
     write(REG_EOI, 0);
+    percpu::this().apic_id.store(id(), Ordering::Relaxed);
+}
 
-    let id = id();
-    percpu::this().apic_id.store(id, Ordering::Relaxed);
-    Ok(ApicReport {
-        id,
-        version: read(REG_VERSION) as u8,
-        x2apic,
-    })
+/// Enables the local APIC of a further processor, in the mode of the first one.
+/// Interrupts must be masked.
+pub fn init_this_cpu() {
+    const MODE_BITS: u64 = APIC_BASE_ENABLE | APIC_BASE_X2APIC;
+    let wanted = BASE_MSR.load(Ordering::Acquire);
+    // SAFETY: the first processor has this register, and the others are of the
+    // same kind.
+    let found = unsafe { cpu::rdmsr(MSR_APIC_BASE) };
+    let rest = found & !(MODE_BITS | APIC_BASE_ADDRESS) | wanted & APIC_BASE_ADDRESS;
+    let write_mode = |mode: u64| {
+        // SAFETY: the address is the one that the first processor has its own
+        // APIC at, and the steps below are the ones that are allowed.
+        unsafe { cpu::wrmsr(MSR_APIC_BASE, rest | mode) }
+    };
+    if found & MODE_BITS != wanted & MODE_BITS {
+        // The way back from x2APIC mode leads through "off", and the way there
+        // through xAPIC mode.
+        if found & APIC_BASE_X2APIC != 0 {
+            write_mode(0);
+        }
+        write_mode(APIC_BASE_ENABLE);
+    }
+    write_mode(wanted & MODE_BITS);
+    set_up();
+}
+
+/// Whether an interrupt can be sent to the processor with this APIC ID.
+pub fn can_reach(target: u32) -> bool {
+    MODE.load(Ordering::Relaxed) == MODE_X2APIC || target <= LAST_XAPIC_ID
 }
 
 /// APIC ID of the CPU the kernel runs on.
@@ -178,13 +227,37 @@ pub fn id() -> u32 {
 /// Sends the interrupt `vector` to the processor with the APIC ID `target`,
 /// which may be this one. What was written to memory before is there for it.
 pub fn send(target: u32, vector: u8) {
-    let command = COMMAND_ASSERT | vector as u32;
+    // An ordinary interrupt, for which every vector has a gate.
+    command(target, vector as u32);
+}
+
+/// Puts a processor back to where it was when it was switched on, whatever it is
+/// doing: it waits for [`send_startup`] then.
+pub fn send_init(target: u32) {
+    command(target, COMMAND_INIT);
+}
+
+/// Has a processor that waits for it begin in the page with the number `page`, in
+/// 16-bit mode.
+pub fn send_startup(target: u32, page: u8) {
+    command(target, COMMAND_STARTUP | page as u32);
+}
+
+/// Interrupts a processor that has its interrupts masked.
+pub fn send_nmi(target: u32) {
+    command(target, COMMAND_NMI);
+}
+
+/// Sends an interrupt of the kind and with the vector that `command` says.
+fn command(target: u32, command: u32) {
+    let command = COMMAND_ASSERT | command;
     // An interrupt handler must not send one of its own between the halves.
     let _irq = IrqGuard::new();
     if MODE.load(Ordering::Relaxed) == MODE_X2APIC {
         cpu::fence_before_msr();
-        // SAFETY: the register exists in x2APIC mode, and the interrupt is an
-        // ordinary one, for which every vector has a gate.
+        // SAFETY: the register exists in x2APIC mode. What the functions above
+        // send does no harm to memory by itself: where a processor begins that is
+        // started is up to its caller.
         unsafe { cpu::wrmsr(MSR_X2APIC_BASE + REG_COMMAND / 16, (target as u64) << 32 | command as u64) };
         return;
     }

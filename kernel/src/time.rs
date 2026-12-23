@@ -6,16 +6,22 @@
 //! on machines whose PIT does not respond. The same measurement gives the
 //! frequency of the CPU's time-stamp counter, which is used for short delays
 //! and timeouts that must work with interrupts masked.
+//!
+//! Every processor has a timer and a time-stamp counter. The timer of the first
+//! one is the clock of the system; those of the others only end the turns of their
+//! tasks. The counters are compared when the processors start, and [`stamp`] says
+//! the same on all of them.
 
 use core::fmt;
-use core::sync::atomic::{AtomicU64, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
 use duffos_kcore::acpi::Fadt;
 use duffos_kcore::deadline::Span;
 
 use crate::acpi::registers;
+use crate::arch::cpu::IrqGuard;
 use crate::arch::interrupts::{self, InterruptFrame, TIMER_VECTOR};
-use crate::arch::{apic, cpu, pit};
+use crate::arch::{apic, cpu, percpu, pit};
 use crate::mm::tlb;
 
 /// Frequency of the system tick.
@@ -35,6 +41,10 @@ const MIN_TSC_HZ: u64 = 100_000_000;
 
 static TICKS: AtomicU64 = AtomicU64::new(0);
 static TSC_HZ: AtomicU64 = AtomicU64::new(0);
+/// What the timer of the local APIC counts down from in a tick.
+static TICK_COUNT: AtomicU32 = AtomicU32::new(0);
+/// The time-stamp counter of some processor is apart from that of the first one.
+static COUNTERS_DIFFER: AtomicBool = AtomicBool::new(false);
 
 /// Result of the timer calibration.
 #[derive(Debug, Clone, Copy)]
@@ -173,7 +183,38 @@ pub fn calibrate(fadt: Option<&Fadt>) -> Result<Calibration, TimeError> {
     Err(if measured { TimeError::Implausible } else { TimeError::NoReferenceClock })
 }
 
+/// What the time-stamp counter of the first processor says now, on whichever
+/// processor this is asked. For everything that is measured from here to there:
+/// a task can go on elsewhere in the middle of it.
+///
+/// On nearly every machine all counters say the same, and then this is what the
+/// one of this processor says.
+#[inline]
+pub fn stamp() -> u64 {
+    if !COUNTERS_DIFFER.load(Ordering::Relaxed) {
+        return cpu::rdtsc();
+    }
+    let _irq = IrqGuard::new();
+    cpu::rdtsc().wrapping_sub(percpu::this().counter_ahead.load(Ordering::Relaxed) as u64)
+}
+
+/// The time-stamp counter of the processor with the number `cpu` is ahead of that
+/// of the first one by `ahead`, or behind it if that is negative. Said before the
+/// processor runs anything.
+pub fn correct_counter(cpu: usize, ahead: i64) {
+    percpu::of(cpu).counter_ahead.store(ahead, Ordering::Relaxed);
+    if ahead != 0 {
+        COUNTERS_DIFFER.store(true, Ordering::Release);
+    }
+}
+
 fn on_tick(_frame: &mut InterruptFrame) {
+    if percpu::index() != 0 {
+        // The time of the running task is up. The clock, and everything that
+        // goes by it, is the affair of the first processor.
+        crate::task::on_slice_over();
+        return;
+    }
     let now = TICKS.fetch_add(1, Ordering::Relaxed) + 1;
     crate::random::stir(crate::random::Event::Tick);
     // The USB controllers are not asked to interrupt; they are looked at
@@ -190,11 +231,19 @@ fn on_tick(_frame: &mut InterruptFrame) {
 /// unmasks them.
 pub fn start(calibration: &Calibration) {
     TSC_HZ.store(calibration.tsc_hz, Ordering::Release);
+    TICK_COUNT.store((calibration.apic_timer_hz / TICK_HZ) as u32, Ordering::Release);
     interrupts::register_handler(TIMER_VECTOR, on_tick);
-    apic::timer_start_periodic((calibration.apic_timer_hz / TICK_HZ) as u32);
+    start_on_this_cpu();
 }
 
-/// Stops the system tick (used during shutdown).
+/// Starts the timer of this processor, which ends the turns of its tasks. The
+/// timers of all processors run at the pace that was measured on the first one.
+pub fn start_on_this_cpu() {
+    apic::timer_start_periodic(TICK_COUNT.load(Ordering::Acquire));
+}
+
+/// Stops the system tick (used during shutdown). The other processors must have
+/// been halted before.
 pub fn stop() {
     apic::timer_stop();
     interrupts::unregister_handler(TIMER_VECTOR);
@@ -208,6 +257,11 @@ pub fn ticks() -> u64 {
 /// Increments of the time-stamp counter in a second, as measured at boot.
 pub fn tsc_hz() -> u64 {
     TSC_HZ.load(Ordering::Acquire)
+}
+
+/// So many increments of it in microseconds.
+pub fn microseconds(increments: u64) -> u64 {
+    (increments as u128 * 1_000_000 / tsc_hz().max(1) as u128) as u64
 }
 
 /// Milliseconds since the timer was started, with tick resolution.
@@ -229,7 +283,7 @@ impl Deadline {
             0 => 5_000_000_000,
             hz => hz,
         };
-        Self(Span::new(cpu::rdtsc(), microseconds, hz))
+        Self(Span::new(stamp(), microseconds, hz))
     }
 
     /// A deadline `milliseconds` from now.
@@ -239,7 +293,7 @@ impl Deadline {
 
     /// Whether the deadline has passed.
     pub fn expired(&self) -> bool {
-        self.0.is_over(cpu::rdtsc())
+        self.0.is_over(stamp())
     }
 }
 

@@ -128,6 +128,21 @@ pub fn init() -> Support {
     support
 }
 
+/// Lets programs use the registers on this processor, which is a further one.
+/// Returns whether it can be used: it must have what the first one has, or a
+/// program that goes on here would find instructions missing, or its registers.
+pub fn join_this_cpu() -> bool {
+    let Some(&support) = SUPPORT.get() else {
+        // There are no programs on this computer.
+        return true;
+    };
+    let alike = detect() == support;
+    if alike {
+        init_this_cpu(support);
+    }
+    alike
+}
+
 /// Lets programs use the registers on this processor.
 fn init_this_cpu(support: Support) {
     let _irq = IrqGuard::new();
@@ -151,6 +166,8 @@ fn init_this_cpu(support: Support) {
         }
         load(support, CLEAN.bytes().as_ptr() as u64);
     }
+    // A processor that is started again has nothing left of what it had.
+    percpu::this().registers_loaded.store(0, Ordering::Relaxed);
 }
 
 /// Writes XCR0, which says which parts of the registers are in use.

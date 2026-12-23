@@ -62,6 +62,9 @@ fn kernel_main() -> ! {
     // nobody can guess.
     random::start();
     start::user::start_user_space();
+    // After everything that is tested alone, and before anything that takes
+    // long.
+    start::processor::start_further_processors(&handoff);
     start::processor::enumerate_pci();
     usb::start();
     start::storage::start_storage_driver(handoff.live_image);

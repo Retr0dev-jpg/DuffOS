@@ -4,11 +4,12 @@
 use core::arch::global_asm;
 use core::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 
-use super::{MAX_TASKS, SCHEDULER, exit};
+use super::{SCHEDULER, TASK_SLOTS, exit};
 use crate::arch::cpu;
 use crate::arch::fpu::{self, Area, Registers};
 use crate::arch::gdt;
 use crate::arch::percpu;
+use crate::arch::smp;
 use crate::mm::tlb::{self, SpaceId};
 use crate::sync;
 use crate::time::Deadline;
@@ -38,7 +39,7 @@ pub(super) struct Context {
     registers: Registers,
 }
 
-pub(super) static CONTEXTS: [Context; MAX_TASKS] = [const { Context::new() }; MAX_TASKS];
+pub(super) static CONTEXTS: [Context; TASK_SLOTS] = [const { Context::new() }; TASK_SLOTS];
 
 impl Context {
     const fn new() -> Self {
@@ -154,19 +155,26 @@ unsafe extern "sysv64" {
     fn duffos_enter_user(rip: u64, rsp: u64, argument: u64) -> !;
 }
 
-/// What the scheduler has decided: the slot of the task that leaves, and that
-/// of the one that takes over.
+/// What the scheduler has decided.
 pub(super) struct Switch {
+    /// The slot of the task that leaves.
     pub(super) previous: usize,
+    /// That of the one that takes over.
     pub(super) next: usize,
+    /// The processor that is to go on with the one that leaves, if there is one
+    /// that has nothing to do.
+    pub(super) told: Option<usize>,
 }
 
 /// Carries out what the scheduler has decided, if that is another task. The
 /// caller has masked interrupts before it asked, and has let go of the lock.
 pub(super) fn switch_to(switch: Option<Switch>) {
-    let Some(Switch { previous, next }) = switch else {
+    let Some(Switch { previous, next, told }) = switch else {
         return;
     };
+    // It cannot begin before this one has left the stack. That is a few
+    // instructions from here, and the interrupt takes longer.
+    told.into_iter().for_each(smp::have_it_look);
     // A lock that masks interrupts is never held across a switch: the next
     // task would find it taken with nobody running who could release it.
     assert!(

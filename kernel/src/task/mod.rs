@@ -23,7 +23,8 @@
 //! wakes a task up, the next task that is ready gets the CPU. A task that
 //! has nothing to do calls [`wait`] and is not considered again until
 //! [`wake`] is called for it. When no task is ready, the idle task halts the
-//! CPU until the next interrupt.
+//! CPU until the next interrupt. Each processor has an idle task of its own.
+//! Those have places of their own in the table, after all others.
 //!
 //! A driver that waits for its device uses [`hold`] and [`release`] instead, by
 //! way of [`crate::sync::Signal`]: it does so inside a task that others wake up
@@ -33,8 +34,7 @@
 //! masks interrupts, and a task switch always happens with interrupts
 //! masked. Which task a processor runs, and which one it runs when there is
 //! nothing to do, stands in the record of that processor
-//! ([`crate::arch::percpu`]). DuffOS runs on one so far; the rules that two of
-//! them need are kept all the same:
+//! ([`crate::arch::percpu`]). The rules that two of them need:
 //!
 //! * What becomes of the task that gives up its processor, and which one comes
 //!   after it, is decided with the lock held once. If it were let go of in
@@ -44,6 +44,14 @@
 //!   that has just decided to leave it still stands on it. So a processor
 //!   waits until that one has gone, which the switch itself says
 //!   ([`switch::Context`]).
+//!
+//! All tasks that can run stand in one line for all processors. A task that
+//! becomes ready is offered to one that has nothing to do, first of all to the
+//! one it ran on last, whose caches may still have what it needs
+//! ([`Scheduler::offer`]). If all are busy, the one that made it ready changes to
+//! the next task in line. A few tasks are tied to a processor: the idle tasks, and
+//! the one that boots the system and turns the computer off, because firmware
+//! expects to be asked from the first processor.
 //!
 //! The kernel is built without floating-point or vector instructions, so the
 //! registers that the calling convention makes the callee preserve are the
@@ -63,7 +71,8 @@ use core::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::arch::cpu::{self, IrqGuard};
 use crate::arch::fpu::Area;
-use crate::arch::percpu::{self, PerCpu};
+use crate::arch::percpu::{self, MAX_CPUS, PerCpu};
+use crate::arch::smp;
 use crate::mm::paging::MapError;
 use crate::mm::stacks::{self, KernelStack};
 use crate::mm::tlb::SpaceId;
@@ -74,10 +83,13 @@ use crate::util::FixedString;
 pub use selftest::self_test;
 use switch::{CONTEXTS, Switch, switch_to, task_start};
 
-/// Most tasks that can exist at the same time.
+/// Most tasks that can exist at the same time, without the idle tasks.
 pub const MAX_TASKS: usize = 24;
+/// Places in the table: those tasks, and after them the idle task of every
+/// processor, in the order of their numbers.
+pub const TASK_SLOTS: usize = MAX_TASKS + MAX_CPUS;
 /// Size of a task stack in pages (128 KiB).
-const STACK_PAGES: usize = 32;
+pub const STACK_PAGES: usize = 32;
 
 /// Names a task. The number is the task's slot in the scheduler's table; a
 /// slot is used again after its task has ended and been joined.
@@ -140,8 +152,10 @@ pub struct UserEntry {
 struct Task {
     name: TaskName,
     state: State,
-    /// It runs when its processor has nothing else to do.
-    idle: bool,
+    /// The processor it runs on, or ran on last.
+    cpu: usize,
+    /// It runs on that one only.
+    pinned: bool,
     /// `None` for the boot task, which keeps the stack it booted on.
     stack: Option<KernelStack>,
     /// Taken by the task when it runs for the first time.
@@ -166,14 +180,50 @@ struct Task {
     cpu_time: u64,
 }
 
+impl Task {
+    /// The end of a wait in the state `waiting` came while the task did not wait
+    /// like that.
+    fn expect(&mut self, waiting: State) {
+        match self.state {
+            State::Finished => {}
+            _ if waiting == State::Held => self.release_pending = true,
+            _ => self.wake_pending = true,
+        }
+    }
+
+    fn new(name: &str, state: State) -> Self {
+        Self {
+            name: TaskName::from(name),
+            state,
+            cpu: 0,
+            pinned: false,
+            stack: None,
+            entry: None,
+            space: None,
+            registers: None,
+            user: None,
+            wake_pending: false,
+            release_pending: false,
+            wake_at: None,
+            cpu_time: 0,
+        }
+    }
+}
+
 struct Scheduler {
-    tasks: [Option<Box<Task>>; MAX_TASKS],
+    /// The first [`MAX_TASKS`] stand in line. The idle tasks behind them only have
+    /// their books here.
+    tasks: [Option<Box<Task>>; TASK_SLOTS],
+    /// The slot of the task whose turn began last, on whichever processor. The
+    /// search for the next one goes on behind it.
+    turn: usize,
 }
 
 static SCHEDULER: SpinLock<Scheduler> = SpinLock::new(
     "scheduler",
     Scheduler {
-        tasks: [const { None }; MAX_TASKS],
+        tasks: [const { None }; TASK_SLOTS],
+        turn: 0,
     },
 );
 
@@ -210,15 +260,33 @@ impl Scheduler {
     /// Puts a task into a free slot. `rsp` is the stack pointer the first
     /// switch to it takes over.
     fn add(&mut self, task: Box<Task>, rsp: u64) -> Result<usize, Box<Task>> {
-        match self.tasks.iter().position(Option::is_none) {
+        match self.tasks[..MAX_TASKS].iter().position(Option::is_none) {
             Some(slot) => {
-                let kernel_stack = task.stack.map_or(0, |stack| stack.top);
-                CONTEXTS[slot].prepare(rsp, kernel_stack, task.space, task.registers.as_ref());
-                self.tasks[slot] = Some(task);
+                self.put(slot, task, rsp);
                 Ok(slot)
             }
             None => Err(task),
         }
+    }
+
+    /// Puts a task into the slot `slot`, which is free.
+    fn put(&mut self, slot: usize, task: Box<Task>, rsp: u64) {
+        let kernel_stack = task.stack.map_or(0, |stack| stack.top);
+        CONTEXTS[slot].prepare(rsp, kernel_stack, task.space, task.registers.as_ref());
+        self.tasks[slot] = Some(task);
+    }
+
+    /// The next task in line for the processor `number`, on which the one in the
+    /// slot `current` runs.
+    fn next_in_line(&self, number: usize, current: usize) -> Option<usize> {
+        (1..=MAX_TASKS)
+            .map(|offset| (self.turn + offset) % MAX_TASKS)
+            .filter(|&slot| slot != current)
+            .find(|&slot| {
+                self.tasks[slot]
+                    .as_deref()
+                    .is_some_and(|task| task.state == State::Ready && (!task.pinned || task.cpu == number))
+            })
     }
 
     /// Decides which task the processor `cpu`, which is the one that asks,
@@ -227,39 +295,91 @@ impl Scheduler {
     /// state before, under the same hold of the lock.
     fn choose(&mut self, cpu: &PerCpu) -> Option<Switch> {
         cpu.reschedule.store(false, Ordering::Relaxed);
+        let number = percpu::index();
         let current = cpu.current.load(Ordering::Relaxed);
-        // The first task after the current one that can run; the current one
-        // itself comes last. The idle task only runs if nothing else can.
-        let mut next = cpu.idle.load(Ordering::Relaxed).checked_sub(1)?;
-        for offset in 1..=MAX_TASKS {
-            let slot = (current + offset) % MAX_TASKS;
-            let runnable = match self.tasks[slot].as_deref() {
-                Some(task) if task.idle => false,
-                Some(task) => task.state == State::Ready || (slot == current && task.state == State::Running),
-                None => false,
-            };
-            if runnable {
-                next = slot;
-                break;
+        let idle = cpu.idle.load(Ordering::Relaxed).checked_sub(1)?;
+        // The current one goes on if nobody else is in line. The idle task only
+        // runs if nothing else can, or if the processor is to halt.
+        let goes_on = self.tasks[current].as_deref().is_some_and(|task| task.state == State::Running);
+        let next = if cpu.state() == percpu::State::Parking {
+            idle
+        } else {
+            match self.next_in_line(number, current) {
+                Some(next) => next,
+                None if goes_on => current,
+                None => idle,
             }
+        };
+        if next < MAX_TASKS {
+            self.turn = next;
         }
         if next == current {
             return None;
         }
 
-        let now = cpu::rdtsc();
-        let ran = now.wrapping_sub(cpu.switched_at.load(Ordering::Relaxed));
+        let now = time::stamp();
+        let ran = now.saturating_sub(cpu.switched_at.load(Ordering::Relaxed));
         cpu.switched_at.store(now, Ordering::Relaxed);
         let previous = self.tasks[current].as_deref_mut()?;
         previous.cpu_time = previous.cpu_time.wrapping_add(ran);
-        if previous.state == State::Running {
+        if goes_on {
             previous.state = State::Ready;
         }
-        self.tasks[next].as_deref_mut()?.state = State::Running;
+        let has_to_wait_here = previous.pinned;
+        let task = self.tasks[next].as_deref_mut()?;
+        task.state = State::Running;
+        task.cpu = number;
         cpu.current.store(next, Ordering::Relaxed);
         SWITCHES.fetch_add(1, Ordering::Relaxed);
-        Some(Switch { previous: current, next })
+        // The one that had to make room may have a place elsewhere.
+        let told = if goes_on && !has_to_wait_here {
+            self.free_processor(current).and_then(have_it_choose)
+        } else {
+            None
+        };
+        Some(Switch { previous: current, next, told })
     }
+
+    /// A processor that has nothing to do, for the task in the slot `slot`: best the
+    /// one it ran on last, then this one, then any.
+    fn free_processor(&self, slot: usize) -> Option<usize> {
+        let last = self.tasks[slot].as_deref()?.cpu;
+        let set = percpu::running_set();
+        [last, percpu::index()]
+            .into_iter()
+            .chain(0..MAX_CPUS)
+            .find(|&number| set & 1 << number != 0 && percpu::of(number).is_free())
+    }
+
+    /// Finds a processor for the task in the slot `slot`, which has become ready,
+    /// and has it look for a task: one that has nothing to do, or else this one.
+    /// Returns the processor that has to be told with an interrupt, if there is one:
+    /// the caller does it once it has let go of the lock ([`smp::have_it_look`]).
+    fn offer(&self, slot: usize) -> Option<usize> {
+        let task = self.tasks[slot].as_deref()?;
+        let number = if task.pinned {
+            task.cpu
+        } else {
+            self.free_processor(slot).unwrap_or(percpu::index())
+        };
+        have_it_choose(number)
+    }
+
+    /// The task in the slot `slot` has waited, and is ready from here on. Returns
+    /// what [`Self::offer`] does.
+    fn make_ready(&mut self, slot: usize) -> Option<usize> {
+        let task = self.tasks[slot].as_deref_mut()?;
+        task.state = State::Ready;
+        task.wake_at = None;
+        self.offer(slot)
+    }
+}
+
+/// The processor `number` is to choose a task as soon as it can. Returns it if it is
+/// another one than this, which has to be told.
+fn have_it_choose(number: usize) -> Option<usize> {
+    percpu::of(number).reschedule.store(true, Ordering::Relaxed);
+    (number != percpu::index()).then_some(number)
 }
 
 /// Gives the CPU to the next task that can run, if there is one.
@@ -269,13 +389,18 @@ fn reschedule() {
     switch_to(switch);
 }
 
-fn idle() {
+fn idle() -> ! {
     loop {
         // An interrupt that makes a task ready switches to it on its way out.
         // From the look on interrupts are masked until the CPU halts, so
         // that none can ask for another task in between and be slept through.
         cpu::disable_interrupts();
-        if percpu::this().reschedule.load(Ordering::Relaxed) {
+        let cpu = percpu::this();
+        if cpu.state() == percpu::State::Parking {
+            leave_processor(cpu);
+            smp::park();
+        }
+        if cpu.reschedule.load(Ordering::Relaxed) {
             reschedule();
         } else {
             // SAFETY: the scheduler runs, so the interrupt tables are in
@@ -285,46 +410,77 @@ fn idle() {
     }
 }
 
-/// Turns the running code into the first task and creates the idle task.
-/// Must be called once, with interrupts and the system timer already running.
-pub fn init() -> Result<(), TaskError> {
-    let kernel = Box::new(Task {
-        name: TaskName::from("kernel"),
-        state: State::Running,
-        idle: false,
-        stack: None,
-        entry: None,
-        space: None,
-        registers: None,
-        user: None,
-        wake_pending: false,
-        release_pending: false,
-        wake_at: None,
-        cpu_time: 0,
-    });
-    {
-        let mut scheduler = SCHEDULER.lock();
-        if scheduler.tasks[TaskId::KERNEL.0].is_none() {
-            scheduler.tasks[TaskId::KERNEL.0] = Some(kernel);
-        }
-        CONTEXTS[TaskId::KERNEL.0].adopt();
-        let cpu = percpu::this();
-        cpu.current.store(TaskId::KERNEL.0, Ordering::Relaxed);
-        cpu.switched_at.store(cpu::rdtsc(), Ordering::Relaxed);
-    }
-    let idle = spawn("idle", idle)?;
+/// The idle task of the processor `cpu`, which is this one, stops. How long it has
+/// had nothing to do goes into the books, as with a switch.
+fn leave_processor(cpu: &PerCpu) {
     let mut scheduler = SCHEDULER.lock();
-    if let Some(task) = scheduler.tasks[idle.0].as_deref_mut() {
-        task.idle = true;
+    let now = time::stamp();
+    let ran = now.saturating_sub(cpu.switched_at.swap(now, Ordering::Relaxed));
+    if let Some(task) = scheduler.current_task(cpu) {
+        task.cpu_time = task.cpu_time.wrapping_add(ran);
     }
+}
+
+/// Turns the running code into the first task and creates the idle task of the
+/// first processor. Must be called once, with interrupts and the system timer
+/// already running.
+pub fn init() -> Result<(), TaskError> {
+    let mut kernel = Box::new(Task::new("kernel", State::Running));
+    kernel.pinned = true;
+    let (mut idle, frame) = prepare("idle", None, None, Box::new(|| { idle(); }))?;
+    idle.pinned = true;
+    let mut scheduler = SCHEDULER.lock();
+    scheduler.tasks[TaskId::KERNEL.0] = Some(kernel);
+    CONTEXTS[TaskId::KERNEL.0].adopt();
+    scheduler.put(MAX_TASKS, idle, frame);
+    let cpu = percpu::this();
+    cpu.set_state(percpu::State::Running);
+    cpu.current.store(TaskId::KERNEL.0, Ordering::Relaxed);
+    cpu.switched_at.store(time::stamp(), Ordering::Relaxed);
     // From here on there is somebody to give the CPU to.
-    percpu::this().idle.store(idle.0 + 1, Ordering::Relaxed);
+    cpu.idle.store(MAX_TASKS + 1, Ordering::Relaxed);
     Ok(())
+}
+
+/// Writes the books for the idle task of a processor that is about to start for
+/// the first time. It begins as that task, on the stack `stack`.
+pub fn add_idle_task(number: usize, stack: KernelStack) {
+    let slot = MAX_TASKS + number;
+    let mut task = Box::new(Task::new("idle", State::Running));
+    task.cpu = number;
+    task.pinned = true;
+    task.stack = Some(stack);
+    let mut scheduler = SCHEDULER.lock();
+    // The stack pointer comes with the first switch away from it.
+    scheduler.put(slot, task, 0);
+    CONTEXTS[slot].adopt();
+    let cpu = percpu::of(number);
+    cpu.current.store(slot, Ordering::Relaxed);
+    cpu.idle.store(slot + 1, Ordering::Relaxed);
+}
+
+/// The code of a processor that has just started becomes its idle task, on the stack
+/// that it is on. Interrupts must be masked.
+pub fn run_idle_task() -> ! {
+    let cpu = percpu::this();
+    cpu.switched_at.store(time::stamp(), Ordering::Relaxed);
+    // There may be somebody in line already.
+    cpu.reschedule.store(true, Ordering::Relaxed);
+    idle()
 }
 
 /// Creates a task that runs `entry` and makes it ready.
 pub fn spawn(name: &str, entry: impl FnOnce() + Send + 'static) -> Result<TaskId, TaskError> {
     create(name, None, None, Box::new(entry))
+}
+
+/// Creates a task like [`spawn`] that runs on the processor with the number
+/// `number` alone, which must be one of those that run.
+pub fn spawn_on(number: usize, name: &str, entry: impl FnOnce() + Send + 'static) -> Result<TaskId, TaskError> {
+    let (mut task, frame) = prepare(name, None, None, Box::new(entry))?;
+    task.cpu = number;
+    task.pinned = true;
+    enter(task, frame)
 }
 
 /// Creates the task of a program. It runs with the address space `space`:
@@ -342,6 +498,40 @@ pub fn spawn_program(
 }
 
 fn create(name: &str, space: Option<SpaceId>, user: Option<UserEntry>, entry: Entry) -> Result<TaskId, TaskError> {
+    let (task, frame) = prepare(name, space, user, entry)?;
+    enter(task, frame)
+}
+
+/// Puts a task that was made by [`prepare`] into the table, where it stands in line
+/// from then on.
+fn enter(task: Box<Task>, frame: u64) -> Result<TaskId, TaskError> {
+    let _irq = IrqGuard::new();
+    let (added, told) = {
+        let mut scheduler = SCHEDULER.lock();
+        let added = scheduler.add(task, frame);
+        let told = added.as_ref().ok().and_then(|&slot| scheduler.offer(slot));
+        (added, told)
+    };
+    match added {
+        Ok(slot) => {
+            told.into_iter().for_each(smp::have_it_look);
+            Ok(TaskId(slot))
+        }
+        Err(task) => {
+            // Dropped outside of the scheduler lock.
+            let stack = task.stack;
+            drop(task);
+            if let Some(stack) = stack {
+                stack.free();
+            }
+            Err(TaskError::TooManyTasks)
+        }
+    }
+}
+
+/// Makes a task that is ready and in no slot yet. Returns it and the stack pointer
+/// that the first switch to it takes over.
+fn prepare(name: &str, space: Option<SpaceId>, user: Option<UserEntry>, entry: Entry) -> Result<(Box<Task>, u64), TaskError> {
     // The kernel's own tasks have no use for those registers.
     let registers = match user {
         Some(_) => Some(Area::new().ok_or(TaskError::Registers)?),
@@ -368,30 +558,13 @@ fn create(name: &str, space: Option<SpaceId>, user: Option<UserEntry>, entry: En
         frame.add(6).write(task_start as *const () as u64);
         frame.add(7).write(0);
     }
-    let task = Box::new(Task {
-        name: TaskName::from(name),
-        state: State::Ready,
-        idle: false,
-        stack: Some(stack),
-        entry: Some(entry),
-        space,
-        registers,
-        user,
-        wake_pending: false,
-        release_pending: false,
-        wake_at: None,
-        cpu_time: 0,
-    });
-    let added = SCHEDULER.lock().add(task, frame as u64);
-    match added {
-        Ok(slot) => Ok(TaskId(slot)),
-        Err(task) => {
-            // Dropped outside of the scheduler lock.
-            drop(task);
-            stack.free();
-            Err(TaskError::TooManyTasks)
-        }
-    }
+    let mut task = Box::new(Task::new(name, State::Ready));
+    task.stack = Some(stack);
+    task.entry = Some(entry);
+    task.space = space;
+    task.registers = registers;
+    task.user = user;
+    Ok((task, frame as u64))
 }
 
 /// The task that is running.
@@ -498,37 +671,34 @@ pub fn sleep_ms(milliseconds: u64) {
 
 /// Makes a waiting task ready. May be called from interrupt handlers.
 pub fn wake(id: TaskId) {
-    let mut scheduler = SCHEDULER.lock();
-    let Some(task) = scheduler.tasks.get_mut(id.0).and_then(|slot| slot.as_deref_mut()) else {
-        return;
-    };
-    match task.state {
-        State::Blocked => {
-            task.state = State::Ready;
-            task.wake_at = None;
-            percpu::this().reschedule.store(true, Ordering::Relaxed);
-        }
-        State::Ready | State::Running | State::Held => task.wake_pending = true,
-        State::Finished => {}
-    }
+    end_wait(id, State::Blocked);
 }
 
 /// Makes a task ready that is held ([`hold`]). May be called from interrupt
 /// handlers.
 pub fn release(id: TaskId) {
-    let mut scheduler = SCHEDULER.lock();
-    let Some(task) = scheduler.tasks.get_mut(id.0).and_then(|slot| slot.as_deref_mut()) else {
-        return;
-    };
-    match task.state {
-        State::Held => {
-            task.state = State::Ready;
-            task.wake_at = None;
-            percpu::this().reschedule.store(true, Ordering::Relaxed);
+    end_wait(id, State::Held);
+}
+
+/// Makes a task ready that waits in the state `waiting`. If it does not, its next
+/// wait of that kind will not begin.
+fn end_wait(id: TaskId, waiting: State) {
+    // Whom this makes ready is told of it at once, and not after another turn of
+    // the task that does it.
+    let _irq = IrqGuard::new();
+    let told = {
+        let mut scheduler = SCHEDULER.lock();
+        let Some(task) = scheduler.tasks.get_mut(id.0).and_then(|slot| slot.as_deref_mut()) else {
+            return;
+        };
+        if task.state == waiting {
+            scheduler.make_ready(id.0)
+        } else {
+            task.expect(waiting);
+            None
         }
-        State::Ready | State::Running | State::Blocked => task.release_pending = true,
-        State::Finished => {}
-    }
+    };
+    told.into_iter().for_each(smp::have_it_look);
 }
 
 /// Whether there is a task, running or not, whose own address space this is.
@@ -548,24 +718,32 @@ pub fn exit_waking(waiter: Option<TaskId>) -> ! {
     cpu::disable_interrupts();
     sync::check_nothing_held();
     let cpu = percpu::this();
-    let switch = {
+    let (switch, told) = {
         let mut scheduler = SCHEDULER.lock();
         if let Some(task) = scheduler.current_task(cpu) {
             task.state = State::Finished;
         }
-        let waiter = waiter.and_then(|id| scheduler.tasks.get_mut(id.0)).and_then(|slot| slot.as_deref_mut());
-        if let Some(task) = waiter {
-            match task.state {
-                State::Blocked => {
-                    task.state = State::Ready;
-                    task.wake_at = None;
-                }
-                State::Ready | State::Running | State::Held => task.wake_pending = true,
-                State::Finished => {}
+        let waiter = waiter.map(TaskId::index).filter(|&slot| {
+            let Some(task) = scheduler.tasks.get_mut(slot).and_then(|slot| slot.as_deref_mut()) else {
+                return false;
+            };
+            let waits = task.state == State::Blocked;
+            if waits {
+                task.state = State::Ready;
+                task.wake_at = None;
+            } else {
+                task.expect(State::Blocked);
             }
-        }
-        scheduler.choose(cpu)
+            waits
+        });
+        let switch = scheduler.choose(cpu);
+        // It may be the very one that comes next here.
+        let told = waiter
+            .filter(|&slot| scheduler.tasks[slot].as_deref().is_some_and(|task| task.state == State::Ready))
+            .and_then(|slot| scheduler.offer(slot));
+        (switch, told)
     };
+    told.into_iter().for_each(smp::have_it_look);
     switch_to(switch);
     // Only reached if there is no scheduler to take the CPU away.
     cpu::halt_forever()
@@ -624,31 +802,36 @@ pub struct TaskInfo {
     pub id: TaskId,
     pub name: TaskName,
     pub activity: Activity,
-    /// How long the task has had the CPU since it was created, in cycles of
+    /// How long the task has had a CPU since it was created, in cycles of
     /// the time-stamp counter.
     pub cpu_time: u64,
-    /// The task that runs when no other can.
-    pub idle: bool,
 }
 
-/// All tasks as they are right now, by their slots, and the time-stamp
-/// counter of that moment. Two of these, taken some time apart, tell how
-/// the CPU was shared out in between.
-pub fn snapshot() -> ([Option<TaskInfo>; MAX_TASKS], u64) {
+/// All tasks as they were at one moment. Two of these, taken some time apart,
+/// tell how the processors were shared out in between.
+pub struct Snapshot {
+    /// The tasks by their slots, without the idle ones.
+    pub tasks: [Option<TaskInfo>; MAX_TASKS],
+    /// How long all processors together have had nothing to do.
+    pub idle_time: u64,
+    /// The time-stamp counter of that moment.
+    pub now: u64,
+}
+
+/// All tasks as they are right now.
+pub fn snapshot() -> Snapshot {
     let scheduler = SCHEDULER.lock();
-    let now = cpu::rdtsc();
-    let mut tasks = [None; MAX_TASKS];
-    for (slot, task) in scheduler.tasks.iter().enumerate() {
-        let Some(task) = task.as_deref() else {
-            continue;
-        };
-        // The task on a CPU has run since the last switch there as well. That
-        // one was timed by the counter of its own processor, which may be a
-        // little ahead of the one here: then it has not run yet.
-        let running = percpu::running()
-            .find(|cpu| cpu.current.load(Ordering::Relaxed) == slot)
-            .map_or(0, |cpu| now.saturating_sub(cpu.switched_at.load(Ordering::Relaxed)));
-        tasks[slot] = Some(TaskInfo {
+    let now = time::stamp();
+    // The task on a CPU has run since the last switch there as well.
+    let mut running = [0; TASK_SLOTS];
+    for (_, cpu) in percpu::running() {
+        running[cpu.current.load(Ordering::Relaxed)] = now.saturating_sub(cpu.switched_at.load(Ordering::Relaxed));
+    }
+    let cpu_time = |slot: usize| {
+        scheduler.tasks[slot].as_deref().map_or(0, |task| task.cpu_time.wrapping_add(running[slot]))
+    };
+    let tasks = core::array::from_fn(|slot| {
+        scheduler.tasks[slot].as_deref().map(|task| TaskInfo {
             id: TaskId(slot),
             name: task.name,
             activity: match task.state {
@@ -656,28 +839,45 @@ pub fn snapshot() -> ([Option<TaskInfo>; MAX_TASKS], u64) {
                 State::Blocked | State::Held => Activity::Waiting,
                 State::Finished => Activity::Ended,
             },
-            cpu_time: task.cpu_time.wrapping_add(running),
-            idle: task.idle,
-        });
+            cpu_time: cpu_time(slot),
+        })
+    });
+    Snapshot {
+        tasks,
+        idle_time: (MAX_TASKS..TASK_SLOTS).map(cpu_time).sum(),
+        now,
     }
-    (tasks, now)
 }
 
-/// Called by the timer interrupt: ends the waits whose time is up and asks
-/// for the next task to get its turn.
+/// Called by the timer interrupt of the first processor: ends the waits whose time
+/// is up and asks for the next task to get its turn.
 pub fn on_tick(now: u64) {
     let cpu = percpu::this();
-    let mut scheduler = SCHEDULER.lock();
-    if !has_scheduler(cpu) {
-        return;
-    }
-    for task in scheduler.tasks.iter_mut().flatten() {
-        if matches!(task.state, State::Blocked | State::Held) && task.wake_at.is_some_and(|at| at <= now) {
-            task.state = State::Ready;
-            task.wake_at = None;
+    let mut told: u64 = 0;
+    {
+        let mut scheduler = SCHEDULER.lock();
+        if !has_scheduler(cpu) {
+            return;
         }
+        for slot in 0..MAX_TASKS {
+            let is_over = scheduler.tasks[slot].as_deref().is_some_and(|task| {
+                matches!(task.state, State::Blocked | State::Held) && task.wake_at.is_some_and(|at| at <= now)
+            });
+            if is_over && let Some(number) = scheduler.make_ready(slot) {
+                told |= 1 << number;
+            }
+        }
+        // After that: up to here this processor may have been one that has nothing
+        // to do.
+        cpu.reschedule.store(true, Ordering::Relaxed);
     }
-    cpu.reschedule.store(true, Ordering::Relaxed);
+    (0..MAX_CPUS).filter(|number| told & 1 << number != 0).for_each(smp::have_it_look);
+}
+
+/// Called by the timer interrupt of the other processors: the running task has had
+/// its turn.
+pub fn on_slice_over() {
+    percpu::this().reschedule.store(true, Ordering::Relaxed);
 }
 
 /// Called at the end of every device interrupt: switches to another task if

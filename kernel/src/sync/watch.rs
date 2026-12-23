@@ -21,7 +21,7 @@ use duffos_kcore::lockorder::{LockOrder, MAX_NAMES, Mistake, Set};
 use super::{HardwareCell, RULES};
 use crate::arch::cpu::{self, IrqGuard};
 use crate::arch::percpu::{self, PerCpu};
-use crate::task::MAX_TASKS;
+use crate::task::TASK_SLOTS;
 
 /// Words of a set.
 const WORDS: usize = MAX_NAMES / 64;
@@ -57,7 +57,7 @@ fn as_set(words: &[AtomicU64; WORDS]) -> Set {
 
 /// The mutexes that each task holds. The spin locks of a processor are in its
 /// record.
-static BY_TASK: [Held; MAX_TASKS] = [const { Held::new() }; MAX_TASKS];
+static BY_TASK: [Held; TASK_SLOTS] = [const { Held::new() }; TASK_SLOTS];
 
 /// What is known about the order. Not behind a [`super::SpinLock`], which
 /// would have to be watched itself.

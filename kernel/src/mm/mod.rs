@@ -21,3 +21,5 @@ pub mod phys;
 pub mod stacks;
 pub mod tlb;
 pub mod user;
+
+pub use memmap::low_page;

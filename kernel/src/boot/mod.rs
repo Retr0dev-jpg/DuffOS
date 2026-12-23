@@ -18,6 +18,7 @@ use core::fmt;
 use core::ptr::NonNull;
 
 use duffos_kcore::display::{self, Choice, EdidError, Size};
+use duffos_registry::system::{PROCESSORS_IN_FILE, parse_processors};
 use duffos_registry::{TextSearch, old_settings};
 use uefi::boot::{self, AllocateType, OpenProtocolAttributes, OpenProtocolParams, SearchType};
 use uefi::runtime::ResetType;
@@ -400,9 +401,9 @@ fn path_of_disk(path: &DevicePath) -> &[u8] {
     path.as_bytes().get(..total - last).unwrap_or(&[])
 }
 
-/// Lets `search` see a text file on a volume, which the firmware reads piece
+/// Lets `searches` see a text file on a volume, which the firmware reads piece
 /// by piece. `Ok(false)` if the volume has no such file.
-fn search_file(volume: Handle, path: &CStr16, search: &mut TextSearch<'_>) -> Result<bool, Status> {
+fn search_file(volume: Handle, path: &CStr16, searches: &mut [TextSearch<'_>]) -> Result<bool, Status> {
     let params = OpenProtocolParams {
         handle: volume,
         agent: boot::image_handle(),
@@ -429,7 +430,7 @@ fn search_file(volume: Handle, path: &CStr16, search: &mut TextSearch<'_>) -> Re
         match file.read(&mut piece) {
             Ok(0) => break,
             Ok(read) => {
-                search.push(&piece[..read]);
+                searches.iter_mut().for_each(|search| search.push(&piece[..read]));
                 left = left.saturating_sub(read);
             }
             Err(error) => return Err(error.status()),
@@ -452,7 +453,11 @@ fn search_file(volume: Handle, path: &CStr16, search: &mut TextSearch<'_>) -> Re
 /// leaves the new text beside the place of the file for one start. That
 /// start does not find the size here and leaves it to the system; the
 /// registry service puts the text in its place a moment later.
-pub fn stored_screen_size() -> StoredScreen {
+///
+/// How many processors are to be used stands in the same file and is wanted
+/// before there is a disk as well: that goes into `processors`, which stays what
+/// it is if nothing is set.
+pub fn stored_screen_size(processors: &mut u32) -> StoredScreen {
     let agent = boot::image_handle();
     let get = |handle| OpenProtocolParams {
         handle,
@@ -490,12 +495,16 @@ pub fn stored_screen_size() -> StoredScreen {
             continue;
         }
         for stored_in in StoredIn::ALL {
-            let mut search = TextSearch::new(stored_in.key());
-            match search_file(volume, stored_in.firmware_path(), &mut search) {
+            let mut searches = [TextSearch::new(stored_in.key()), TextSearch::new(PROCESSORS_IN_FILE)];
+            match search_file(volume, stored_in.firmware_path(), &mut searches) {
                 // A value that is no size leaves the choice to the system,
                 // like no value at all; the settings say later in the boot
                 // what is wrong with it.
                 Ok(true) => {
+                    let [search, for_processors] = &mut searches;
+                    if let Some(count) = for_processors.finish().and_then(parse_processors) {
+                        *processors = count;
+                    }
                     return match search.finish().and_then(Size::parse) {
                         Some(size) => StoredScreen::Size(size, stored_in),
                         None => StoredScreen::Automatic,

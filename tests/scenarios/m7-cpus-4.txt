@@ -1,17 +1,21 @@
-# Milestone 7: a machine with four processors. DuffOS uses the one it was
-# started on and leaves the others alone; the log must say so.
+# Milestone 7, and phase 7, step 4.5: a machine with four processors. DuffOS
+# starts the other three, has all of them show that they work together, and halts
+# them again before it restarts the computer.
 option features test-mirror,start-windows
 option no-reboot
 option qemu -smp 4
 wait-serial "shell? /> " 120
 wait-log "explorer| /Home: 3 items" 20
 expect-serial "[  OK  ] Parsed ACPI MADT (processors: 4,"
-expect-serial "[ INFO ] 4 processors present; DuffOS runs on the boot processor only"
+expect-serial "[  OK  ] Started 3 further processors (4 in use, APIC IDs 0, 1, 2, 3; {n} ms)"
+expect-serial "[  OK  ] Verified the processors (a task on each, 1000 locked additions each, a changed page seen by all)"
+reject-serial "Time-stamp counters"
 line "cat samples/hello.txt"
 wait-serial "shell| Hello from DuffOS!" 20
 wait-serial "shell? /> " 20
 line "reboot"
 wait-exit 60
+expect-serial "[  OK  ] Stopped 3 further processors"
 expect-serial "[ INFO ] Restarting: writing 0x0f to the ACPI reset register"
 reject-serial "[FAILED]"
 reject-serial "kernel panic"

@@ -13,31 +13,37 @@ use duffos_gfx::icons::Icon;
 use super::Process;
 use super::access::copy_out;
 use crate::apps;
+use crate::arch::percpu;
 use crate::gui::desktop::{self, Command};
-use crate::task::{self, Activity, MAX_TASKS, TaskId, TaskInfo};
+use crate::task::{self, Activity, MAX_TASKS, Snapshot, TaskId};
 
 fn system_only(process: &Process) -> Result<(), Error> {
     if process.is_system() { Ok(()) } else { Err(Error::NotAllowed) }
 }
 
+/// The time that a task has had a processor, as a program is told it: as a part of
+/// what all processors together have. So what all tasks have had in a while comes
+/// to that while, however many processors there are, and a task that keeps one of
+/// four busy has had a quarter of it.
+fn share(cpu_time: u64) -> u64 {
+    cpu_time / percpu::running_count() as u64
+}
+
 /// What the scheduler says about a task, as a record that has no program
 /// in it yet.
-fn record(tasks: &[Option<TaskInfo>; MAX_TASKS], task: TaskId, name: &str, icon: Icon) -> TaskRecord {
+fn record(now: &Snapshot, task: TaskId, name: &str, icon: Icon) -> TaskRecord {
     let mut record = TaskRecord::empty();
     record.slot = task.index() as u32;
     record.icon = icon.number() as u32;
     record.set_name(name);
-    match tasks.get(task.index()).copied().flatten() {
+    match now.tasks.get(task.index()).copied().flatten() {
         Some(info) => {
-            record.cpu_time = info.cpu_time;
+            record.cpu_time = share(info.cpu_time);
             record.flags = match info.activity {
                 Activity::Running => flag::RUNNING,
                 Activity::Waiting => 0,
                 Activity::Ended => flag::ENDED,
             };
-            if info.idle {
-                record.flags |= flag::IDLE;
-            }
         }
         // Started a moment ago: the scheduler's list was read before.
         None => record.flags = flag::RUNNING,
@@ -45,23 +51,36 @@ fn record(tasks: &[Option<TaskInfo>; MAX_TASKS], task: TaskId, name: &str, icon:
     record
 }
 
+/// The tasks that run when no other can, one for each processor, as one record: how
+/// long the computer has had nothing to do.
+fn idle(now: &Snapshot) -> TaskRecord {
+    let mut record = TaskRecord::empty();
+    // The first place that no other task can have.
+    record.slot = MAX_TASKS as u32;
+    record.icon = Icon::Computer.number() as u32;
+    record.set_name("idle");
+    record.cpu_time = share(now.idle_time);
+    record.flags = flag::RUNNING | flag::IDLE;
+    record
+}
+
 /// Everything that runs: the programs with a window in the order they were
 /// started in, those without one, and the tasks of the kernel.
 pub(super) fn list(process: &Process, buffer: u64, buffer_len: u64) -> Result<u64, Error> {
     system_only(process)?;
-    let (tasks, now) = task::snapshot();
+    let now = task::snapshot();
     let with_window = apps::programs();
     let without = super::programs();
     let mut records = Vec::new();
     records
-        .try_reserve_exact(with_window.len() + without.len() + MAX_TASKS)
+        .try_reserve_exact(with_window.len() + without.len() + MAX_TASKS + 1)
         .map_err(|_| Error::NoMemory)?;
     for program in &with_window {
         // One that was started this moment has no task yet.
         let Some(task) = program.task else {
             continue;
         };
-        let mut record = record(&tasks, task, &program.title, program.icon);
+        let mut record = record(&now, task, &program.title, program.icon);
         record.program = program.program;
         record.window = program.window;
         record.memory_bytes = program.memory_bytes;
@@ -78,7 +97,7 @@ pub(super) fn list(process: &Process, buffer: u64, buffer_len: u64) -> Result<u6
         let Some(task) = program.task else {
             continue;
         };
-        let mut record = record(&tasks, task, &program.name, Icon::Terminal);
+        let mut record = record(&now, task, &program.name, Icon::Terminal);
         record.program = program.id;
         record.memory_bytes = program.memory_bytes;
         if program.ending {
@@ -89,12 +108,15 @@ pub(super) fn list(process: &Process, buffer: u64, buffer_len: u64) -> Result<u6
     let of_a_program = |task: TaskId| {
         with_window.iter().any(|program| program.task == Some(task)) || without.iter().any(|program| program.task == Some(task))
     };
-    for info in tasks.iter().flatten().filter(|info| !of_a_program(info.id)) {
-        records.push(record(&tasks, info.id, info.name.as_str(), Icon::Computer));
+    for info in now.tasks.iter().flatten().filter(|info| !of_a_program(info.id)) {
+        records.push(record(&now, info.id, info.name.as_str(), Icon::Computer));
+        if info.id == TaskId::KERNEL {
+            records.push(idle(&now));
+        }
     }
 
     let header = TaskList {
-        now,
+        now: now.now,
         max_tasks: MAX_TASKS as u32,
         count: records.len() as u32,
     };

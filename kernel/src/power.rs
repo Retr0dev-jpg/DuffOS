@@ -19,7 +19,7 @@ use duffos_fs::FileSystem;
 use duffos_kcore::acpi::{Fadt, SleepType};
 
 use crate::acpi::{self, registers};
-use crate::arch::{apic, cpu, interrupts, ioapic, port};
+use crate::arch::{apic, cpu, interrupts, ioapic, percpu, port, smp};
 use crate::boot::{self, FirmwareReset};
 use crate::drivers::{disk, ps2, serial, usb};
 use crate::clipboard::{self, Content};
@@ -180,6 +180,7 @@ pub fn shut_down(action: Action, desktop_task: Option<TaskId>) {
     stop_input();
     stop_storage(action);
     stop_usb();
+    stop_processors();
     stop_interrupts();
     serial::flush();
     match action {
@@ -348,6 +349,21 @@ fn stop_usb() {
             Ok(()) => log_ok!("Stopped USB controller at {location}"),
             Err(error) => log_fail!("Stopping USB controller at {location} — {error}"),
         }
+    }
+}
+
+/// Halts the other processors. What still runs on them goes on on the first one,
+/// which this task is tied to.
+fn stop_processors() {
+    if percpu::running_count() == 1 {
+        return;
+    }
+    let (halted, late) = smp::park_others();
+    for number in late {
+        log_fail!("Stopping processor {number} — it does not take the interrupt that tells it to halt");
+    }
+    if halted != 0 {
+        log_ok!("Stopped {halted} further {}", if halted == 1 { "processor" } else { "processors" });
     }
 }
 
