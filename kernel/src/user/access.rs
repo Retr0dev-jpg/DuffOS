@@ -75,6 +75,21 @@ pub(super) fn text_out(process: &Process, text: &str, buffer: u64, buffer_len: u
     Ok(text.len() as u64)
 }
 
+/// Writes records into a program's buffer if it holds them all; answers
+/// the bytes they take either way.
+pub(super) fn records_out<T: Plain>(process: &Process, records: &[T], buffer: u64, buffer_len: u64) -> Result<u64, Error> {
+    let needed = size_of_val(records);
+    if needed as u64 <= buffer_len {
+        let mut bytes = Vec::new();
+        bytes.try_reserve_exact(needed).map_err(|_| Error::NoMemory)?;
+        for record in records {
+            bytes.extend_from_slice(duffos_abi::bytes_of(record));
+        }
+        copy_out(process, buffer, &bytes)?;
+    }
+    Ok(needed as u64)
+}
+
 /// Hands a record to the program that may grow in a later version of the
 /// contract: as much of it as the program has room for, which is all it knew
 /// of when it was built. Answers how long the whole record is.

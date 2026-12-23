@@ -196,10 +196,10 @@ fn no_number_has_two_meanings_and_no_name_two_numbers() {
 /// How the names of numbers begin that a program puts into the same place, so
 /// that each of them has to differ from the others. A name belongs to the
 /// longest one it begins with.
-const FAMILIES: [&str; 18] = [
+const FAMILIES: [&str; 22] = [
     "START_", "WRITE_", "SPAWN_", "ended::", "window::", "window::CLOSE_", "event::", "clipboard::", "task::", "log::",
     "power::", "net::state::", "net::CLOCK_", "test::", "test::PANIC_", "test::REPORT_PLACE_", "test::FIRMWARE_",
-    "notify::",
+    "notify::", "disk::", "disk::BUS_", "boot::", "boot::SECURE_BOOT_",
 ];
 
 /// Two numbers of one family with the same value.

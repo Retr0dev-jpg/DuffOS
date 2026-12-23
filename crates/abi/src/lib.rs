@@ -70,6 +70,7 @@
 pub mod call;
 pub mod contract;
 mod desktop;
+mod disks;
 mod error;
 mod files;
 mod network;
@@ -79,6 +80,7 @@ mod system;
 mod time;
 
 pub use desktop::*;
+pub use disks::*;
 pub use error::*;
 pub use files::*;
 pub use network::*;
@@ -139,6 +141,23 @@ mod tests {
         assert_eq!(size_of::<PingReply>(), 3 * 4 + 4);
         assert_eq!(size_of::<NeighbourRecord>(), 4 + 6 + 2 + 4);
         assert_eq!(size_of::<SocketRecord>(), 4 + 2 * 2 + 2 * 4 + 4 + SocketRecord::NAME_BYTES);
+        assert_eq!(size_of::<DiskRecord>(), 8 + 6 * 4 + 64 + 32);
+        assert_eq!(size_of::<BootInfo>(), 4 * 4 + 2 * 8 + 16 + 2 * 4 + 16 + 24);
+    }
+
+    #[test]
+    fn texts_are_cut_where_their_field_ends() {
+        let mut disk = DiskRecord::empty();
+        assert_eq!((disk.name(), disk.serial()), ("", ""));
+        disk.set_texts("QEMU HARDDISK", &"0123456789".repeat(4));
+        assert_eq!((disk.name(), disk.serial()), ("QEMU HARDDISK", "01234567890123456789012345678901"));
+        let mut info = BootInfo::empty();
+        assert_eq!(info.refused(), "");
+        // As long as a version can be, and longer.
+        for (version, kept) in [("0.8.0-beta", 10), ("123456789012345678901234", 24), ("1234567890123456789012345", 24)] {
+            info.set_refused(version);
+            assert_eq!(info.refused(), &version[..kept]);
+        }
     }
 
     #[test]

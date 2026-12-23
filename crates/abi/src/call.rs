@@ -541,29 +541,36 @@ pub const SCREEN_SET: u64 = 200;
 // Disks as such, how the system is started, and the variables of the
 // firmware: what it takes to install the system. Programs of the system only.
 
-/// `(bytes buffer)`: the disks, a record for each. Answers how many bytes
-/// they take; if that is more than the buffer holds, nothing useful was
+/// `(bytes buffer)`: the disks that are there, a [`super::DiskRecord`] for each. Answers
+/// how many bytes they take; if that is more than the buffer holds, nothing was
 /// written.
 pub const DISK_LIST: u64 = 208;
-/// `(disk, first sector, bytes buffer)`: reads whole sectors of a disk, a
-/// megabyte at most.
+/// `(disk, first sector, bytes buffer)`: reads whole sectors of a disk,
+/// [`super::disk::MAX_BYTES`] at most. [`super::Error::NoSuchDevice`] if there never was
+/// a disk with this number, [`super::Error::DiskRemoved`] if it is not there any more.
+/// What a file system has not written yet is not on the disk, so what is read of a
+/// volume that is mounted need not fit together.
 pub const DISK_READ: u64 = 209;
-/// `(disk, first sector, sectors)`: takes a part of a disk to write to.
-/// Answers the number of the claim, which ends with the program.
+/// `(disk, first sector, sectors)`: takes a part of a disk to write to. It begins and
+/// ends with a sector of the disk's own ([`super::DiskRecord::sector_bytes`]). Answers
+/// the number of the claim, which ends with the program.
 /// [`super::Error::InUse`] if a volume that is mounted lies there, or if
-/// somebody else has some of it.
+/// somebody else has some of it; [`super::Error::TooManyOpen`] if the program has
+/// [`super::disk::MAX_CLAIMS`] already.
 pub const DISK_CLAIM: u64 = 210;
-/// `(claim)`: gives a part of a disk back.
+/// `(claim)`: gives a part of a disk back. What was written there is on the medium
+/// only if [`DISK_FLUSH`] has said so.
 pub const DISK_RELEASE: u64 = 211;
-/// `(claim, first sector, bytes data)`: writes whole sectors, a megabyte at
-/// most. The sector is counted from the start of the disk. Outside of the
-/// claim nothing can be written ([`super::Error::NotAllowed`]).
+/// `(claim, first sector, bytes data)`: writes whole sectors,
+/// [`super::disk::MAX_BYTES`] at most. The sector is counted from the start of the disk.
+/// Outside of the claim nothing is written ([`super::Error::NotAllowed`]). If it fails in
+/// the middle, any part of the sectors may be written.
 pub const DISK_WRITE: u64 = 212;
 /// `(claim)`: comes back when what was written is on the medium itself.
 pub const DISK_FLUSH: u64 = 213;
-/// `(bytes buffer)`: how this system was started: from which disk, by whom,
-/// and whether the firmware looked at signatures. Answers how many bytes the
-/// record takes.
+/// `(address of a BootInfo, its length)`: how this system was started: from which
+/// disk, by whom, and whether the firmware looked at signatures. Writes as much of the
+/// record as there is room for and answers how long the whole is.
 pub const BOOT_INFO: u64 = 216;
 /// `(what)`: what the next start does: 0 nothing special, 1 safe mode, 2
 /// recovery, 3 it shows the choices, 4 it starts the version before this one,

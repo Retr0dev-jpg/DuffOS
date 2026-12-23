@@ -91,9 +91,9 @@ pub enum Error {
     /// The volume is encrypted, and its password was not given yet.
     VolumeLocked = 53,
     /// The program has no handle with this number, or the handle stands for
-    /// something that cannot do this.
+    /// something that cannot do this. A claim of a part of a disk is a handle, too.
     BadHandle = 54,
-    /// The program has as many handles as a program can have.
+    /// The program has as many handles of this kind as a program can have.
     TooManyOpen = 55,
     /// The end of the pipe that is read from is closed: nobody would ever
     /// read what is written.

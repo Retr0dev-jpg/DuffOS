@@ -35,9 +35,10 @@
 use core::mem::{offset_of, size_of};
 
 use crate::{
-    Appearance, DateTime, DirEntry, Endpoint, Error, ExitInfo, MemoryInfo, NeighbourRecord, NetInfo, PingReply,
-    SocketRecord, StartInfo, SystemInfo, SystemState, TaskList, TaskRecord, VolumeInfo, WindowInfo, call, clipboard, drag,
-    ended, event, layout, level, log, net, note, notify, power, random, task, test, window,
+    Appearance, BootInfo, DateTime, DirEntry, DiskRecord, Endpoint, Error, ExitInfo, MemoryInfo, NeighbourRecord,
+    NetInfo, PingReply, SocketRecord, StartInfo, SystemInfo, SystemState, TaskList, TaskRecord, VolumeInfo, WindowInfo,
+    boot, call, clipboard, disk, drag, ended, event, layout, level, log, net, note, notify, power, random, task, test,
+    window,
 };
 
 /// A system call.
@@ -290,7 +291,10 @@ pub const NUMBERS: &[Number] = numbers! {
 
     // Installing and starting the system.
     2 => [
-        test::PANIC_IN_A_REQUEST, test::PANIC_WHILE_WRITING, test::PANIC_IN_THE_SCHEDULER,
+        boot::LIVE, boot::MANAGER, boot::RECOVERY, boot::SAFE, boot::SECURE_BOOT_NOT_OFFERED, boot::SECURE_BOOT_OFF,
+        boot::SECURE_BOOT_ON, boot::SECURE_BOOT_SETUP, boot::TRIAL, boot::WENT_BACK, disk::BUS_MEMORY, disk::BUS_NVME,
+        disk::BUS_SATA, disk::BUS_USB, disk::HOLDS_ROOT, disk::NONE, disk::REMOVABLE, disk::STARTED_FROM,
+        test::PANIC_IN_A_REQUEST, test::PANIC_IN_THE_SCHEDULER, test::PANIC_WHILE_WRITING,
         test::REPORT_PLACE, test::REPORT_PLACE_DAMAGED, test::REPORT_PLACE_WRONG,
         test::FIRMWARE, test::FIRMWARE_CRASHES, test::FIRMWARE_HANGS, test::FIRMWARE_WRITTEN_TO, test::FIRMWARE_OUTSIDE,
     ],
@@ -322,6 +326,8 @@ pub const LIMITS: &[Number] = numbers! {
         net::MAX_SOCKETS, net::MAX_DATAGRAM, net::MAX_ADDRESSES,
     ],
 
+    // Installing and starting the system.
+    2 => [disk::MAX_BYTES, disk::MAX_CLAIMS],
     // Random numbers.
     2 => [random::MAX_BYTES],
     // The desktop.
@@ -364,6 +370,15 @@ pub const RECORDS: &[Record] = records! {
     },
     // The core of the kernel.
     2 => SystemState { processors: u32, processors_in_use: u32 },
+    // Installing and starting the system.
+    2 => DiskRecord {
+        sectors: u64, number: u32, flags: u32, bus: u32, sector_bytes: u32, name_len: u32, serial_len: u32, name: [u8; 64],
+        serial: [u8; 32],
+    },
+    2 => BootInfo {
+        flags: u32, secure_boot: u32, boot_disk: u32, boot_partition: u32, boot_first: u64, boot_sectors: u64,
+        boot_guid: [u8; 16], root_disk: u32, root_partition: u32, root_guid: [u8; 16], refused: [u8; 24],
+    },
     // The desktop.
     2 => Appearance { changes: u32, scale: u32, dark: u32, accent: u32, language: [u8; 16] },
 };

@@ -41,6 +41,7 @@ mod access;
 mod stress_test;
 #[cfg(feature = "crash-test")]
 mod crash_test;
+mod disks;
 mod ending;
 mod fault;
 mod level;

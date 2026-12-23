@@ -8,7 +8,7 @@ use alloc::vec::Vec;
 use core::sync::atomic::Ordering;
 
 use super::fault::Fault;
-use super::{BY_TASK, Ended, PROCESSES, Process, STOPPING, current, net};
+use super::{BY_TASK, Ended, PROCESSES, Process, STOPPING, current, disks, net};
 use crate::arch::cpu;
 use crate::arch::interrupts::InterruptFrame;
 use crate::klog::{log_fail, log_info, log_ok, log_warn};
@@ -54,6 +54,8 @@ pub(super) fn finish(process: Arc<Process>, ended: Ended) -> ! {
             process.id
         );
     }
+    // The parts of disks it could write to are free for others.
+    disks::closed(&process);
     *process.ended.lock() = Some(ended);
     let own = BY_TASK[task::current().index()].lock().take();
     drop(own);
