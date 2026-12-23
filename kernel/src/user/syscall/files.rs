@@ -261,6 +261,7 @@ fn fs_write(process: &Process, path: u64, path_len: u64, data: u64, data_len: u6
     };
     may_change(process, &path)?;
     not_the_seed(process, &path)?;
+    let _turn = process.turn_at_long_data()?;
     let data = bytes_in(process, data, data_len, MAX_WRITE_BYTES)?;
     fs::write(&path, &data, mode).map_err(|error| failed(process, error))?;
     Ok(0)

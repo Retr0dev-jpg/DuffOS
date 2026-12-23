@@ -209,6 +209,7 @@ fn clipboard_read(process: &Process, buffer: u64, buffer_len: u64) -> Result<u64
 
 fn clipboard_write(process: &Process, kind: u64, data: u64, data_len: u64) -> Result<u64, Error> {
     use duffos_abi::clipboard::{EMPTY, FILES_COPIED, FILES_CUT, MAX_BYTES, TEXT};
+    let _turn = process.turn_at_long_data()?;
     match kind {
         EMPTY => {
             clipboard::take();

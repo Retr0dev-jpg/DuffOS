@@ -49,6 +49,7 @@ fn spawn(process: &Process, path: u64, path_len: u64, arguments: u64, arguments_
         process.set_detail(format_args!("{}", shown(&error)));
         error.to_abi()
     };
+    let _turn = process.turn_at_long_data()?;
     if flags & SPAWN_DETACHED != 0 {
         return match user::start(&path, &arguments, false, &process.folder()) {
             // Letting go of the hold on it is all it takes.

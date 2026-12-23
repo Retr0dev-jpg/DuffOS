@@ -298,6 +298,7 @@ fn start_loaded(
         watchers: WaitList::new(),
         children: Mutex::new("program-children", Children::default()),
         folder: Mutex::new("program-folder", String::from(folder)),
+        long_data: Mutex::new("program-long-data", ()),
         window,
     });
 

@@ -21,7 +21,7 @@ use super::{current_thread, level, reap};
 use crate::gui::window::Window;
 use crate::mm::memmap::PAGE_SIZE;
 use crate::mm::user::{Access, AddressSpace};
-use crate::sync::{Mutex, SpinLock, WaitList};
+use crate::sync::{Mutex, MutexGuard, SpinLock, WaitList};
 use crate::task::{self, TaskId};
 use crate::time;
 
@@ -141,7 +141,9 @@ impl Memory {
         }
         let pages = self.pages_for(bytes)?;
         self.blocks.try_reserve(1).map_err(|_| Error::NoMemory)?;
-        self.free.try_reserve(1).map_err(|_| Error::NoMemory)?;
+        // Room for all blocks to come back, this one as well: when they do, it is too late to say
+        // that there is no memory for the list.
+        self.free.try_reserve(self.blocks.len() + 1).map_err(|_| Error::NoMemory)?;
         // A block that came back and is large enough, or new addresses.
         let reused = self.free.iter().position(|&(_, size)| size >= pages);
         let address = match reused {
@@ -243,6 +245,9 @@ pub struct Process {
     /// Its current folder, a normalized absolute path: where the paths it
     /// passes are read from that do not begin at the root.
     pub(super) folder: Mutex<String>,
+    /// Whose turn it is to have the kernel keep something long; see
+    /// [`Process::turn_at_long_data`].
+    pub(super) long_data: Mutex<()>,
     /// Its window, if its note asked for one.
     pub(super) window: Option<Arc<Window>>,
 }
@@ -337,6 +342,18 @@ impl Process {
     /// Whether somebody wants the program ended.
     pub fn is_killed(&self) -> bool {
         self.kill.load(Ordering::Acquire)
+    }
+
+    /// Waits until no other thread of the program has the kernel keep something long for it: what
+    /// goes into a file, or the file of a program that is started. That is many megabytes. If
+    /// each thread could ask for as much at the same time, one program would get all the memory
+    /// of the computer that way, and for good: the heap of the kernel does not shrink.
+    ///
+    /// The turn lasts as long as the answer is kept. It comes before every other lock, and is
+    /// refused to a program that has been ended meanwhile.
+    pub(super) fn turn_at_long_data(&self) -> Result<MutexGuard<'_, ()>, Error> {
+        let turn = self.long_data.lock();
+        if self.is_killed() { Err(Error::Interrupted) } else { Ok(turn) }
     }
 
     /// Wakes all threads of the program.
