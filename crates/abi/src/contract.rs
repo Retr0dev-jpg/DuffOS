@@ -37,7 +37,7 @@ use core::mem::{offset_of, size_of};
 use crate::{
     Appearance, DateTime, DirEntry, Endpoint, Error, ExitInfo, MemoryInfo, NeighbourRecord, NetInfo, PingReply,
     SocketRecord, StartInfo, SystemInfo, TaskList, TaskRecord, VolumeInfo, WindowInfo, call, clipboard, drag, ended, event,
-    layout, log, net, note, notify, power, random, task, test, window,
+    layout, level, log, net, note, notify, power, random, task, test, window,
 };
 
 /// A system call.
@@ -293,6 +293,7 @@ pub const NUMBERS: &[Number] = numbers! {
         event::POSTED,
         test::STRESS, test::PANIC_PLAIN, test::PANIC_SPIN_LOCK_TWICE, test::PANIC_MUTEX_TWICE, test::PANIC_LOCK_ORDER,
         test::PANIC_IN_A_LINE, test::LEND_REGISTERS,
+        test::WAYS_TO_THE_SCREEN, task::LOW_PRIORITY, level::BACKGROUND, level::NORMAL, level::FRONT, level::SYSTEM, level::URGENT,
     ],
     // Security and users.
     2 => [test::GUARD_QUESTIONS],

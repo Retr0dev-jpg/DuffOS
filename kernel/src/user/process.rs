@@ -12,6 +12,7 @@ use duffos_abi::Error;
 use duffos_abi::layout::{HEAP_BASE, STACK_BYTES, STACK_TOP};
 
 use super::fault::Fault;
+use super::level::{self, ProgramLevel};
 use super::reap;
 use crate::gui::window::Window;
 use crate::mm::memmap::PAGE_SIZE;
@@ -168,6 +169,8 @@ pub struct Process {
     pub(super) task: AtomicUsize,
     /// `None` once the memory has been freed.
     pub(super) memory: Mutex<Option<Memory>>,
+    /// How urgent it is.
+    pub(super) level: ProgramLevel,
     /// Somebody wants the program ended.
     pub(super) kill: AtomicBool,
     pub(super) ended: SpinLock<Option<Ended>>,
@@ -284,15 +287,24 @@ impl Process {
         self.kill.load(Ordering::Acquire)
     }
 
-    fn wake(&self) {
+    pub(super) fn wake(&self) {
         if let Some(task) = self.task() {
             task::wake(task);
         }
     }
 
+    /// Wakes the program because there is room again for what it writes. Neither side
+    /// makes room for the other: with a change of the tasks after each line, both would do
+    /// little else.
+    fn wake_writer(&self) {
+        if let Some(task) = self.task() {
+            task::wake_soon(task);
+        }
+    }
+
     pub(super) fn wake_watcher(&self) {
         if let Some(slot) = self.watcher.load(Ordering::Acquire).checked_sub(1) {
-            task::wake(TaskId::from_index(slot));
+            task::wake_soon(TaskId::from_index(slot));
         }
     }
 
@@ -300,6 +312,8 @@ impl Process {
     /// the border to the kernel.
     pub fn kill(&self) {
         self.kill.store(true, Ordering::Release);
+        // It is not to wait in line for that.
+        level::follow(self);
         // If it waits inside a system call, it has to look.
         self.wake();
     }
@@ -337,7 +351,7 @@ impl Process {
             };
             if count > 0 {
                 // There is room again, if the program waits for it.
-                self.wake();
+                self.wake_writer();
                 Some(Ok(count))
             } else if over {
                 Some(Err(Error::Ended))
@@ -412,7 +426,7 @@ impl Drop for Child {
         if let Some(pipe) = &self.process.output {
             pipe.abandoned.store(true, Ordering::Release);
             // If the program waits for room in the pipe, it need not.
-            self.process.wake();
+            self.process.wake_writer();
         }
         self.process.watcher.store(0, Ordering::Release);
         self.process.owner.store(0, Ordering::Release);

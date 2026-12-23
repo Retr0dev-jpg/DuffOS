@@ -29,7 +29,7 @@ use smoltcp::time::Duration;
 use smoltcp::wire::{Icmpv4Packet, Icmpv4Repr, IpAddress, IpEndpoint};
 
 use super::names::v4_of;
-use super::{Net, add_waiter, kick, micros, millis, with};
+use super::{Net, add_waiter, kick, kick_soon, micros, millis, with};
 use crate::arch::cpu;
 use crate::{random, task};
 
@@ -317,7 +317,7 @@ fn wait_for<T>(
             None => return Err(Error::NoNetwork),
             Some(Err(error)) => return Err(error),
             Some(Ok(Some(value))) => {
-                kick();
+                kick_soon();
                 return Ok(value);
             }
             Some(Ok(None)) => {}

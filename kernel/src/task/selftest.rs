@@ -1,10 +1,12 @@
-//! The self-test of the scheduler, run once at boot.
+//! The self-tests of the scheduler, run once at boot, when there is one processor
+//! still.
 
 use core::fmt;
 use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
-use super::{TaskError, join, sleep_ms, spawn, switch_count, yield_now};
-use crate::time;
+use super::{Level, SCHEDULER, TaskError, join, sleep_ms, spawn, spawn_at, switch_count, wait, wake, yield_now};
+use crate::sync::Mutex;
+use crate::time::{self, Deadline};
 
 /// Result of [`self_test`].
 pub struct SelfTest {
@@ -93,4 +95,136 @@ pub fn self_test() -> Result<SelfTest, SelfTestError> {
         switches: switch_count() - switches_before,
         elapsed_ms: (time::ticks() - started) * time::MS_PER_TICK,
     })
+}
+
+/// Why [`self_test_levels`] failed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LevelsError {
+    Spawn(TaskError),
+    /// A task that goes before another one had to wait for it.
+    AtOnce,
+    /// A task that has a mutex did not get the level of the one that waits for it.
+    Lent,
+    /// A task in the background had no turn while another one was busy.
+    Starved,
+    /// A task did not end.
+    Join,
+}
+
+impl fmt::Display for LevelsError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            LevelsError::Spawn(error) => write!(f, "cannot create a task: {error}"),
+            LevelsError::AtOnce => f.write_str("a task that was woken waited for one of a lower level"),
+            LevelsError::Lent => f.write_str("a task in the background does not let go of what the system waits for"),
+            LevelsError::Starved => f.write_str("a task in the background never had its turn"),
+            LevelsError::Join => f.write_str("a finished task was not cleaned up"),
+        }
+    }
+}
+
+/// How long everything in the test of the levels gets. It takes a few ticks.
+const LEVELS_TIMEOUT_MS: u64 = 2_000;
+
+/// Proves that a task which is woken runs at once if it goes before the one that wakes
+/// it, that whoever has a mutex is as urgent as the one that waits for it, and that
+/// nobody waits for ever, however low its level is.
+///
+/// None of it goes by the time that something takes: what is wrong would not happen at
+/// all.
+pub fn self_test_levels() -> Result<(), LevelsError> {
+    let turn = time::tsc_hz() / time::TICK_HZ;
+    let set_patience = |patience| SCHEDULER.lock().line.set_times(turn, patience);
+    // Or the level that is not lent would not be missed.
+    let patience = set_patience(u64::MAX);
+    let result = test_waking().and_then(|()| {
+        STOP.store(false, Ordering::SeqCst);
+        test_lending_and_patience(|| {
+            set_patience(2 * turn);
+        })
+    });
+    STOP.store(true, Ordering::SeqCst);
+    set_patience(patience);
+    result
+}
+
+/// The tasks that compute without a pause are to end.
+static STOP: AtomicBool = AtomicBool::new(false);
+
+fn test_waking() -> Result<(), LevelsError> {
+    static WOKEN: AtomicBool = AtomicBool::new(false);
+    static IN_ORDER: AtomicBool = AtomicBool::new(false);
+
+    WOKEN.store(false, Ordering::SeqCst);
+    IN_ORDER.store(false, Ordering::SeqCst);
+    let urgent = spawn_at("self-test 7", Level::System, || {
+        wait();
+        WOKEN.store(true, Ordering::SeqCst);
+    })
+    .map_err(LevelsError::Spawn)?;
+    // It waits by the time that a task of a lower level runs.
+    let program = spawn("self-test 8", move || {
+        let before = WOKEN.load(Ordering::SeqCst);
+        wake(urgent);
+        IN_ORDER.store(!before && WOKEN.load(Ordering::SeqCst), Ordering::SeqCst);
+    })
+    .map_err(LevelsError::Spawn)?;
+    if !join(program, LEVELS_TIMEOUT_MS) || !join(urgent, LEVELS_TIMEOUT_MS) {
+        return Err(LevelsError::Join);
+    }
+    if IN_ORDER.load(Ordering::SeqCst) { Ok(()) } else { Err(LevelsError::AtOnce) }
+}
+
+fn test_lending_and_patience(lose_patience: impl FnOnce()) -> Result<(), LevelsError> {
+    static MUTEX: Mutex<bool> = Mutex::new("self-test levels", false);
+    static HELD: AtomicBool = AtomicBool::new(false);
+    static ASKED: AtomicBool = AtomicBool::new(false);
+    static HAD_A_TURN: AtomicBool = AtomicBool::new(false);
+
+    let comes = |what: &AtomicBool| {
+        let deadline = Deadline::after_ms(LEVELS_TIMEOUT_MS);
+        while !what.load(Ordering::SeqCst) && !deadline.expired() {
+            sleep_ms(time::MS_PER_TICK);
+        }
+        what.load(Ordering::SeqCst)
+    };
+    HELD.store(false, Ordering::SeqCst);
+    ASKED.store(false, Ordering::SeqCst);
+    HAD_A_TURN.store(false, Ordering::SeqCst);
+    let background = spawn_at("self-test 9", Level::Background, || {
+        {
+            let mut guard = MUTEX.lock();
+            HELD.store(true, Ordering::SeqCst);
+            while !ASKED.load(Ordering::SeqCst) {
+                sleep_ms(time::MS_PER_TICK);
+            }
+            *guard = true;
+        }
+        // Its own level again, and the other one is busy.
+        HAD_A_TURN.store(true, Ordering::SeqCst);
+    })
+    .map_err(LevelsError::Spawn)?;
+    if !comes(&HELD) {
+        return Err(LevelsError::Join);
+    }
+    let program = spawn("self-test 10", || {
+        let give_up = Deadline::after_ms(3 * LEVELS_TIMEOUT_MS);
+        while !STOP.load(Ordering::SeqCst) && !give_up.expired() {
+            core::hint::spin_loop();
+        }
+    })
+    .map_err(LevelsError::Spawn)?;
+    ASKED.store(true, Ordering::SeqCst);
+    let lent = MUTEX.lock_timeout(LEVELS_TIMEOUT_MS).is_some_and(|guard| *guard);
+    lose_patience();
+    let had_a_turn = comes(&HAD_A_TURN);
+    STOP.store(true, Ordering::SeqCst);
+    if !join(program, 2 * LEVELS_TIMEOUT_MS) || !join(background, LEVELS_TIMEOUT_MS) {
+        return Err(LevelsError::Join);
+    }
+    match (lent, had_a_turn) {
+        (false, _) => Err(LevelsError::Lent),
+        (_, false) => Err(LevelsError::Starved),
+        _ => Ok(()),
+    }
 }

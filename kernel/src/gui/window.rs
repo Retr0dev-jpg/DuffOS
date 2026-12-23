@@ -258,7 +258,7 @@ pub struct Window {
     colours: AtomicU8,
     /// Test builds: how quickly the program shows what it draws.
     #[cfg(feature = "test-mirror")]
-    timing: super::timing::WindowTiming,
+    pub(super) timing: super::timing::WindowTiming,
 }
 
 impl Window {
@@ -567,7 +567,7 @@ impl Window {
     /// The program tells that the user decided to keep the window open.
     pub fn close_declined(&self) {
         self.close.store(CLOSE_DECLINED, Ordering::Release);
-        task::wake(TaskId::KERNEL);
+        task::wake_soon(TaskId::KERNEL);
     }
 
     /// What became of the last [`Self::request_close`]. A program that
@@ -588,10 +588,10 @@ impl Window {
     /// Queues an event for the program and wakes it. Called by the desktop.
     pub fn send(&self, event: WindowEvent) {
         #[cfg(feature = "test-mirror")]
-        if matches!(event, WindowEvent::MouseDown { .. } | WindowEvent::Wheel { .. })
-            || matches!(event, WindowEvent::Key(key) if key.pressed)
-        {
-            self.timing.asked();
+        match event {
+            WindowEvent::MouseDown { .. } | WindowEvent::Wheel { .. } => self.timing.asked(super::timing::Input::Click),
+            WindowEvent::Key(key) if key.pressed => self.timing.asked(super::timing::Input::Key),
+            _ => {}
         }
         let owner = {
             let mut inbox = self.inbox.lock();

@@ -43,6 +43,7 @@ mod stress_test;
 mod crash_test;
 mod ending;
 mod fault;
+mod level;
 pub mod loader;
 mod net;
 mod process;
@@ -69,6 +70,7 @@ use crate::sync::{Mutex, SpinLock};
 use crate::task::{self, MAX_TASKS, TaskId};
 
 pub use ending::{at_border, end_program, fault, reap, stop_all};
+pub use level::set_front;
 pub use process::{Child, Ended, Process};
 pub use selftest::self_test;
 #[cfg(feature = "crash-test")]

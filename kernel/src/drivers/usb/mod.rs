@@ -34,7 +34,7 @@ use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use crate::drivers::pci;
 use crate::klog::{log_fail, log_info, log_ok, log_warn};
 use crate::sync::SpinLock;
-use crate::task::{self, TaskError, TaskId};
+use crate::task::{self, Level, TaskError, TaskId};
 use crate::time;
 
 use self::class::Stage;
@@ -235,7 +235,7 @@ pub fn start_input() -> (usize, usize) {
 }
 
 fn start_task() -> Result<(), TaskError> {
-    let task = task::spawn("usb", task_main)?;
+    let task = task::spawn_at("usb", Level::System, task_main)?;
     *TASK.lock() = Some(task);
     Ok(())
 }

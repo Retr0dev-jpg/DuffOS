@@ -9,7 +9,7 @@ use crate::arch::cpu;
 use crate::arch::fpu::{self, Area, Registers};
 use crate::arch::gdt;
 use crate::arch::percpu;
-use crate::arch::{smp, speculation};
+use crate::arch::speculation;
 use crate::mm::tlb::{self, SpaceId};
 use crate::sync;
 use crate::time::Deadline;
@@ -161,20 +161,14 @@ pub(super) struct Switch {
     pub(super) previous: usize,
     /// That of the one that takes over.
     pub(super) next: usize,
-    /// The processor that is to go on with the one that leaves, if there is one
-    /// that has nothing to do.
-    pub(super) told: Option<usize>,
 }
 
 /// Carries out what the scheduler has decided, if that is another task. The
 /// caller has masked interrupts before it asked, and has let go of the lock.
 pub(super) fn switch_to(switch: Option<Switch>) {
-    let Some(Switch { previous, next, told }) = switch else {
+    let Some(Switch { previous, next }) = switch else {
         return;
     };
-    // It cannot begin before this one has left the stack. That is a few
-    // instructions from here, and the interrupt takes longer.
-    told.into_iter().for_each(smp::have_it_look);
     // A lock that masks interrupts is never held across a switch: the next
     // task would find it taken with nobody running who could release it.
     assert!(

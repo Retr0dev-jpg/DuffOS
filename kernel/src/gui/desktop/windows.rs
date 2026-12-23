@@ -21,6 +21,7 @@ use crate::gui::canvas::Rect;
 use crate::gui::preview::Preview;
 use crate::gui::theme;
 use crate::gui::window::{Window, WindowEvent};
+use crate::user;
 
 /// How much of the screen stays free on either side of a window that is
 /// given the size its program asks for.
@@ -176,6 +177,7 @@ impl Desktop {
             }
         }
         self.focus = focus;
+        user::set_front(focus);
         self.damage_taskbar();
         match focus.and_then(|id| self.index_of(id)) {
             Some(index) if self.windows[index].backdrop => mirror!("focus desktop"),

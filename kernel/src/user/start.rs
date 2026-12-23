@@ -14,6 +14,7 @@ use duffos_exe::ExeError;
 use duffos_fs::FsError;
 use duffos_lang::{Plain, Say, Speaker, say};
 
+use super::level::{self, ProgramLevel};
 use super::process::{Memory, OUTPUT_BYTES, Pipe};
 use super::{BY_TASK, Child, LIMIT_PAGES, MAX_PROGRAMS, OPEN, PROCESSES, Process, STOPPING, loader, rescue, syscall};
 use crate::apps::{self, Place, WindowError};
@@ -243,8 +244,11 @@ pub(super) fn start_image(file: &[u8], path: &str, arguments: &[u8], folder: &st
         _ => {}
     }
     if let Ok(child) = &started {
-        // Everything about the start has been said: the program may run.
-        child.process.released.store(true, Ordering::Release);
+        // Everything about the start has been said: the program may run. First this, then
+        // the look for its task. That one does it the other way round, and all in one
+        // order that both see, so at least one of them notices the other.
+        child.process.released.store(true, Ordering::SeqCst);
+        child.process.wake();
     }
     started
 }
@@ -280,6 +284,7 @@ fn start_loaded(
         system,
         quiet: options.quiet,
         task: AtomicUsize::new(0),
+        level: ProgramLevel::for_child_of(super::current().as_deref()),
         memory: Mutex::new("program-memory", Some(Memory::new(loaded.space))),
         kill: AtomicBool::new(false),
         ended: SpinLock::new("program-end", None),
@@ -303,7 +308,8 @@ fn start_loaded(
     }
     let spawned = {
         let process = process.clone();
-        task::spawn_program(&process.name.clone(), space, loaded.entry, move || attach(process))
+        let level = level::wanted(&process);
+        task::spawn_program(&process.name.clone(), level, space, loaded.entry, move || attach(process))
     };
     if let Err(error) = spawned {
         PROCESSES.lock().retain(|other| other.id != id);
@@ -327,15 +333,16 @@ fn start_loaded(
 /// itself known as the task of that program.
 fn attach(process: Arc<Process>) {
     let slot = task::current().index();
-    process.task.store(slot + 1, Ordering::Release);
+    process.task.store(slot + 1, Ordering::SeqCst);
     let previous = BY_TASK[slot].lock().replace(process.clone());
     // Freed, if it is the last hold, with the lock released.
     drop(previous);
+    // Its window may have come to the front before there was a task to tell.
+    level::follow(&process);
     // Whoever started the program writes its lines to the log first, so
-    // that what the program says never comes before them. That takes a
-    // moment at most.
-    while !process.released.load(Ordering::Acquire) {
-        task::yield_now();
+    // that what the program says never comes before them.
+    while !process.released.load(Ordering::SeqCst) {
+        task::wait();
     }
 }
 

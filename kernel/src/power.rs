@@ -136,7 +136,7 @@ pub fn request(action: Action) -> bool {
     let first = REQUEST
         .compare_exchange(REQUEST_NONE, value, Ordering::AcqRel, Ordering::Acquire)
         .is_ok();
-    task::wake(TaskId::KERNEL);
+    task::wake_soon(TaskId::KERNEL);
     first
 }
 

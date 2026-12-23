@@ -3,6 +3,8 @@
 use core::fmt;
 use core::sync::atomic::Ordering;
 
+use duffos_kcore::sched::MISSES;
+
 use super::{FREE, Mutex, SpinLock, spin_locks_held};
 use crate::arch::cpu::{self, IrqGuard};
 use crate::arch::percpu;
@@ -24,6 +26,8 @@ pub enum SelfTestError {
     Waiting,
     /// A mutex went to a task that waited for it although no other task could run.
     HandedOver,
+    /// A task that had missed a mutex a few times was passed over once more.
+    PassedOver,
     /// There is no task that could wait.
     Spawn(TaskError),
 }
@@ -36,18 +40,15 @@ impl fmt::Display for SelfTestError {
             SelfTestError::Interrupts => f.write_str("a spin lock does not mask interrupts while it is held, and only then"),
             SelfTestError::Waiting => f.write_str("a task that waited for a mutex did not get it"),
             SelfTestError::HandedOver => f.write_str("a mutex was handed to a task while interrupts were masked"),
+            SelfTestError::PassedOver => f.write_str("a task that has missed a mutex a few times is not the next to get it"),
             SelfTestError::Spawn(error) => write!(f, "cannot create a task: {error}"),
         }
     }
 }
 
-/// How often the task that waits is woken while the mutex is taken. It wants to be
-/// the next after fewer times.
-const WAKES: usize = 5;
-
 /// Proves that a lock knows who holds it and lets nobody else in, that a task
-/// which finds a mutex taken gets it once it is free, and that it is not handed to
-/// that task while no other one than this can run.
+/// which finds a mutex taken gets it, also if somebody else is always faster than it,
+/// and that it is not handed to that task while no other one than this can run.
 pub fn self_test() -> Result<(), SelfTestError> {
     static SPIN_LOCK: SpinLock<u32> = SpinLock::new("self-test spin lock", 0);
     static MUTEX: Mutex<u32> = Mutex::new("self-test mutex", 0);
@@ -75,7 +76,7 @@ pub fn self_test() -> Result<(), SelfTestError> {
         }
     }
 
-    let guard = MUTEX.lock();
+    let mut guard = MUTEX.lock();
     if MUTEX.holder.task() != Some(task::current().index()) {
         return Err(SelfTestError::Holder);
     }
@@ -85,19 +86,24 @@ pub fn self_test() -> Result<(), SelfTestError> {
     if *guard != 0 {
         return Err(SelfTestError::GivenTwice);
     }
-    for _ in 0..WAKES {
-        task::release(other);
+    // Each time it is woken, and this task, which goes before it, has the mutex again
+    // before it comes.
+    for _ in 0..MISSES {
+        drop(guard);
+        guard = MUTEX.try_lock().ok_or(SelfTestError::HandedOver)?;
         task::yield_now();
     }
     {
         // As at the end of a shutdown, when the others never run again.
         let _irq = IrqGuard::new();
         drop(guard);
-        if MUTEX.try_lock().is_none() {
-            return Err(SelfTestError::HandedOver);
-        }
+        guard = MUTEX.try_lock().ok_or(SelfTestError::HandedOver)?;
     }
     task::yield_now();
+    drop(guard);
+    if MUTEX.holder.task() != Some(other.index()) {
+        return Err(SelfTestError::PassedOver);
+    }
     if !task::join(other, JOIN_TIMEOUT_MS) || *MUTEX.lock() != 1 {
         return Err(SelfTestError::Waiting);
     }

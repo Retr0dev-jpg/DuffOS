@@ -23,6 +23,8 @@ use super::access::{copy_out, path_in};
 use super::syscall::failed;
 use super::{Process, stress_test};
 use crate::arch::fpu;
+#[cfg(feature = "test-mirror")]
+use crate::gui::timing;
 use crate::mm::{heap, phys};
 use crate::sync::{Mutex, SpinLock};
 use crate::{fs, klog, power};
@@ -81,6 +83,11 @@ pub fn call(process: &Process, what: u64, a: u64, b: u64) -> Result<u64, Error> 
         }
         test::LEND_REGISTERS => {
             fpu::lend(fpu::spoil);
+            Ok(0)
+        }
+        #[cfg(feature = "test-mirror")]
+        test::WAYS_TO_THE_SCREEN => {
+            timing::report_ways();
             Ok(0)
         }
         test::STRESS => {

@@ -382,7 +382,7 @@ extern "sysv64" fn interrupt_dispatch(frame: &mut InterruptFrame) {
     // task may be up. Everything about this interrupt is done at this point,
     // so the switch can happen right here: the interrupted task continues
     // from this line when it gets the CPU back.
-    crate::task::after_interrupt();
+    crate::task::make_room();
     // On the way back into a program: this is where a program is ended that
     // somebody wants ended. It holds nothing of the kernel's at this moment.
     if from_program {

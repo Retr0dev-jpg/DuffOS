@@ -3,6 +3,7 @@
 use alloc::string::String;
 
 use duffos_abi::{Error, ExitInfo, FOREVER, SPAWN_CAPTURE, SPAWN_DETACHED, call, ended};
+pub use duffos_kcore::sched::Level;
 use duffos_lang::tr;
 
 use crate::{env, sys};
@@ -133,4 +134,16 @@ impl Child {
 /// a program of the system may end any.
 pub fn kill(program: u32) -> Result<(), Error> {
     sys::ask_plain(call::KILL, [program as u64, 0, 0, 0, 0, 0]).map(|_| ())
+}
+
+/// Says how urgent this program is, beside the others. Returns what it was. One that
+/// computes for long while nobody waits for the result does well to choose
+/// [`Level::Background`]: it has all the time that the others leave, and is in nobody's
+/// way. More than [`Level::Normal`] is for programs of the system;
+/// [`Error::NotAllowed`] for any other.
+pub fn set_level(level: Level) -> Result<Level, Error> {
+    /// The thread that makes the call.
+    const THIS_ONE: u64 = 0;
+    let before = sys::ask_plain(call::THREAD_LEVEL, [THIS_ONE, level as u64, 0, 0, 0, 0])?;
+    Level::from_number(before).ok_or(Error::BadValue)
 }

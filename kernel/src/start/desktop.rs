@@ -13,7 +13,7 @@ use crate::drivers::{framebuffer, usb};
 use crate::gui::desktop::{self, Desktop};
 use crate::gui::{console, icons};
 use crate::klog::{log_fail, log_info, log_ok, log_warn};
-use crate::task::{self, TaskId};
+use crate::task::{self, Level, TaskId};
 use crate::time::{self, Deadline};
 use crate::{acpi, fs, input, lang, settings};
 
@@ -240,7 +240,7 @@ pub fn start_desktop() -> Option<TaskId> {
     // The log must be off the screen before the desktop draws on it. From
     // here on the log goes to the serial port and to `dmesg` only.
     console::release_screen();
-    match task::spawn("desktop", move || desktop.run()) {
+    match task::spawn_at("desktop", Level::System, move || desktop.run()) {
         Ok(task) => {
             let deadline = Deadline::after_ms(DESKTOP_START_TIMEOUT_MS);
             while !desktop::is_showing() && !deadline.expired() {

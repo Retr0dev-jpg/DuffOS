@@ -496,7 +496,7 @@ impl Desktop {
         let show = !self.settings.show_notices;
         self.settings.show_notices = show;
         ANSWER.store(if show { DISTURB } else { DO_NOT_DISTURB }, Ordering::Release);
-        task::wake(TaskId::KERNEL);
+        task::wake_soon(TaskId::KERNEL);
         mirror!("do not disturb: {}", if show { "off" } else { "on" });
     }
 

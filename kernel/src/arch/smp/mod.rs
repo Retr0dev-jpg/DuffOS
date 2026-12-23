@@ -350,7 +350,7 @@ fn on_look(_frame: &mut InterruptFrame) {}
 /// Its idle task halts this processor ([`park`]), and that is the one the
 /// scheduler chooses now.
 fn on_park(_frame: &mut InterruptFrame) {
-    percpu::this().reschedule.store(true, Ordering::Relaxed);
+    task::withdraw();
 }
 
 /// What [`on_each`] has called, as an address.

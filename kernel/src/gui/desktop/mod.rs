@@ -229,9 +229,13 @@ pub enum Command {
     Carry(u32),
 }
 
+fn desktop_task() -> Option<TaskId> {
+    DESKTOP_TASK.load(Ordering::Acquire).checked_sub(1).map(TaskId::from_index)
+}
+
 fn wake_desktop() {
-    if let Some(slot) = DESKTOP_TASK.load(Ordering::Acquire).checked_sub(1) {
-        task::wake(TaskId::from_index(slot));
+    if let Some(desktop) = desktop_task() {
+        task::wake(desktop);
     }
 }
 
@@ -243,9 +247,15 @@ pub fn post(command: Command) {
 
 /// Tells the desktop that a window has new contents. Called by
 /// [`Window::draw`].
+///
+/// A program draws many small parts one after the other, and all that come within a
+/// moment are to make one picture. So the program does not have to make room for the
+/// desktop. As soon as it waits for something, or at the next tick, they are shown.
 pub fn request_redraw() {
     REDRAW.store(true, Ordering::Release);
-    wake_desktop();
+    if let Some(desktop) = desktop_task() {
+        task::wake_soon(desktop);
+    }
 }
 
 /// Tells the desktop that a window has said what letting go over it would
@@ -481,6 +491,8 @@ impl Desktop {
                 Command::Raise(id) => self.activate(id),
                 Command::Menu { window, x, y, items } => {
                     if let Some(index) = self.index_of(window) {
+                        #[cfg(feature = "test-mirror")]
+                        self.windows[index].window.timing.answered();
                         let client = self.windows[index].client();
                         self.open_menu(MenuOwner::Window(window), items, client.x + x, client.y + y, false);
                     }
@@ -706,9 +718,15 @@ impl Desktop {
             while let Some(event) = input::pop() {
                 match event {
                     Event::Key(key) => self.on_key(key),
-                    Event::Mouse(packet) => self.on_mouse(packet),
+                    Event::Mouse(packet) => {
+                        #[cfg(feature = "test-mirror")]
+                        super::timing::pointer_moved();
+                        self.on_mouse(packet);
+                    }
                 }
             }
+            #[cfg(feature = "test-mirror")]
+            let on_the_way = super::timing::on_the_way();
             if REDRAW.swap(false, Ordering::AcqRel) {
                 self.collect_window_damage();
             }
@@ -734,11 +752,13 @@ impl Desktop {
             if let Some(began) = frame {
                 super::timing::FRAMES.add(super::timing::now().wrapping_sub(began));
             }
+            #[cfg(feature = "test-mirror")]
+            super::timing::arrived(on_the_way);
             SHOWING.store(true, Ordering::Release);
             // A letter was drawn whose font file is still on the disk:
             // the task that looks after the system reads it.
             if fonts::are_wanted() {
-                task::wake(TaskId::KERNEL);
+                task::wake_soon(TaskId::KERNEL);
             }
 
             let now = time::ticks();

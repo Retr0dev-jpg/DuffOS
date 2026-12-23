@@ -10,14 +10,14 @@ use alloc::vec::Vec;
 use duffos_abi::{Error, TaskList, TaskRecord, task as flag};
 use duffos_gfx::icons::Icon;
 
-use super::Process;
 use super::access::copy_out;
+use super::{Process, level};
 use crate::apps;
 use crate::arch::percpu;
 use crate::gui::desktop::{self, Command};
 use crate::task::{self, Activity, MAX_TASKS, Snapshot, TaskId};
 
-fn system_only(process: &Process) -> Result<(), Error> {
+pub(super) fn system_only(process: &Process) -> Result<(), Error> {
     if process.is_system() { Ok(()) } else { Err(Error::NotAllowed) }
 }
 
@@ -91,6 +91,9 @@ pub(super) fn list(process: &Process, buffer: u64, buffer_len: u64) -> Result<u6
         if program.unsaved {
             record.flags |= flag::UNSAVED;
         }
+        if level::is_low(program.program) {
+            record.flags |= flag::LOW_PRIORITY;
+        }
         records.push(record);
     }
     for program in &without {
@@ -102,6 +105,9 @@ pub(super) fn list(process: &Process, buffer: u64, buffer_len: u64) -> Result<u6
         record.memory_bytes = program.memory_bytes;
         if program.ending {
             record.flags |= flag::ENDING;
+        }
+        if level::is_low(program.id) {
+            record.flags |= flag::LOW_PRIORITY;
         }
         records.push(record);
     }

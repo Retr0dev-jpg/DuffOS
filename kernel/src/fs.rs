@@ -157,7 +157,7 @@ fn modifying<R>(f: impl FnOnce(&mut RootVolume) -> Result<R, FsError>) -> Result
     };
     GENERATION.fetch_add(1, Ordering::Relaxed);
     if wake {
-        task::wake(TaskId::KERNEL);
+        task::wake_soon(TaskId::KERNEL);
     }
     result
 }

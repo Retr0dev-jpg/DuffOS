@@ -1,6 +1,6 @@
 //! Test builds only: how quickly the windows react, measured where the
 //! system sees it, with the time-stamp counter of the processor as the
-//! clock. Three things are measured:
+//! clock. Four things are measured:
 //!
 //! * a reaction: from the moment the desktop hands a key, a press of a
 //!   mouse button or a turn of the wheel to a window, until the program of
@@ -8,10 +8,17 @@
 //! * a hand-over: the copy of what a program drew in its own memory into
 //!   the window that the desktop shows;
 //! * a frame: the desktop painting what has changed on the screen and
-//!   copying it there.
+//!   copying it there;
+//! * the way to the screen: from the moment a driver has reported a key, a click
+//!   or a movement of the mouse until the screen shows what came of it, which is
+//!   what the user waits for. All tasks on the way have to get a processor in time
+//!   for that. For a key and a click in a window that is the next picture of its
+//!   program, or the menu that it opens; for everything that the mouse does it is
+//!   the next frame.
 //!
 //! The first picture of every window is told to the tests as it comes, the
-//! rest when the desktop stops ([`report`]). A program does not draw after
+//! rest when the desktop stops ([`report`]), but for the way to the screen, which
+//! is told whenever a test wants to know it ([`report_ways`]). A program does not draw after
 //! everything that is typed (a key it has no use for, a click on nothing),
 //! and such a "reaction" ends with the next picture it shows for a reason
 //! of its own, the blinking of the caret for one. That is why the report
@@ -82,6 +89,13 @@ impl Stat {
         self.classes[class_of(microseconds(cycles)).0].fetch_add(1, Ordering::Relaxed);
     }
 
+    /// Forgets everything.
+    fn clear(&self) {
+        for number in [&self.count, &self.total, &self.most].into_iter().chain(&self.classes) {
+            number.store(0, Ordering::Relaxed);
+        }
+    }
+
     /// The length, in microseconds, within which `share` of every `of`
     /// times were over: the upper end of the class the last of them is in.
     fn within(&self, share: u64, of: u64) -> u64 {
@@ -121,6 +135,64 @@ pub static FRAMES: Stat = Stat::new();
 /// right now; zero if it is starting none.
 static ASKED_FOR: AtomicU64 = AtomicU64::new(0);
 
+/// What the user does.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Input {
+    Key,
+    /// A button of the mouse, or the wheel.
+    Click,
+    Movement,
+}
+
+const INPUTS: usize = 3;
+
+/// The way to the screen of each [`Input`].
+static WAYS: [Stat; INPUTS] = [const { Stat::new() }; INPUTS];
+/// When the event came that the desktop is looking at.
+static LOOKED_AT: AtomicU64 = AtomicU64::new(0);
+/// The windows show by now what came of an event, and the screen may not yet: when the
+/// first event of each kind came for which that is so. Zero if there is none.
+static ON_THE_WAY: [AtomicU64; INPUTS] = [const { AtomicU64::new(0) }; INPUTS];
+
+/// The desktop looks at an event that has come at `came`.
+pub fn looks_at(came: u64) {
+    LOOKED_AT.store(came, Ordering::Relaxed);
+}
+
+/// What the desktop has done for what has just been looked at will be on the screen with
+/// the next frame, or the picture of a window is that has answered an event of `at`.
+fn is_on_the_way(input: Input, at: u64) {
+    let _ = ON_THE_WAY[input as usize].compare_exchange(0, at, Ordering::AcqRel, Ordering::Relaxed);
+}
+
+/// The mouse has moved the pointer, or has done something to what the desktop itself shows.
+pub fn pointer_moved() {
+    is_on_the_way(Input::Movement, LOOKED_AT.load(Ordering::Relaxed));
+}
+
+/// What is on its way to the screen. Asked for before the desktop collects what it has to
+/// draw: what comes after that is there for the next frame.
+pub fn on_the_way() -> [u64; INPUTS] {
+    ON_THE_WAY.each_ref().map(|since| since.swap(0, Ordering::AcqRel))
+}
+
+/// What was on its way is on the screen.
+pub fn arrived(on_the_way: [u64; INPUTS]) {
+    let now = now();
+    for (way, since) in WAYS.iter().zip(on_the_way).filter(|(_, since)| *since != 0) {
+        way.add(now.saturating_sub(since));
+    }
+}
+
+/// Tells the tests how long the ways to the screen were since the last time, and begins
+/// anew.
+pub fn report_ways() {
+    for (way, what) in WAYS.iter().zip(["keys", "clicks", "movements"]) {
+        klog::show_aside(format!("desktop| to the screen: {}", way.describe(what)));
+        way.clear();
+    }
+}
+
 /// The clock: cycles of the time-stamp counter.
 pub fn now() -> u64 {
     time::stamp()
@@ -144,6 +216,9 @@ pub struct WindowTiming {
     /// When the user did something to the window that the program has not
     /// answered with a picture yet; zero if there is nothing of the kind.
     asked: AtomicU64,
+    /// When the event had come which that was, and whether it was a key.
+    came: AtomicU64,
+    was_key: AtomicBool,
 }
 
 impl WindowTiming {
@@ -154,13 +229,27 @@ impl WindowTiming {
             asked_for: asked_for != 0,
             shown: AtomicBool::new(false),
             asked: AtomicU64::new(0),
+            came: AtomicU64::new(0),
+            was_key: AtomicBool::new(false),
         }
     }
 
     /// The desktop hands the window something the user did.
-    pub fn asked(&self) {
+    pub fn asked(&self, input: Input) {
         // The first of several counts: the picture answers all of them.
-        let _ = self.asked.compare_exchange(0, now(), Ordering::AcqRel, Ordering::Relaxed);
+        if self.asked.compare_exchange(0, now(), Ordering::AcqRel, Ordering::Relaxed).is_ok() {
+            self.was_key.store(input == Input::Key, Ordering::Relaxed);
+            self.came.store(LOOKED_AT.load(Ordering::Relaxed), Ordering::Release);
+        }
+    }
+
+    /// The window shows what has come of the last thing that the user did to it, or the
+    /// desktop does for it, with a menu.
+    pub fn answered(&self) {
+        let came = self.came.swap(0, Ordering::AcqRel);
+        if came != 0 {
+            is_on_the_way(if self.was_key.load(Ordering::Relaxed) { Input::Key } else { Input::Click }, came);
+        }
     }
 
     /// The program of window `id` has shown a picture.
@@ -169,6 +258,7 @@ impl WindowTiming {
         if asked != 0 {
             REACTIONS.add(at.saturating_sub(asked));
         }
+        self.answered();
         if !self.shown.swap(true, Ordering::AcqRel) {
             klog::show_aside(format!(
                 "desktop| timing: window {id} showed its first picture {} ms after {}",

@@ -7,7 +7,9 @@
 //!
 //! Work that takes long, above all disk access, is serialized by a [`Mutex`]
 //! instead, which leaves interrupts enabled: a task that finds it taken lets
-//! the other tasks run until it is free ([`duffos_kcore::holder`]).
+//! the other tasks run until it is free ([`duffos_kcore::holder`]). Meanwhile
+//! whoever holds it is as urgent as the most urgent of those who wait
+//! ([`duffos_kcore::sched`]).
 //!
 //! # Who holds it
 //!
@@ -45,7 +47,9 @@
 //!   then the spin lock `usb`).
 //! * Among the spin locks: a driver, what it keeps about keyboards and mice, the
 //!   queue it hands their input to, the scheduler (`usb`, `usb-input`,
-//!   `input-queue`, `scheduler`; `ps2` hands to the queue as well). Who gets which interrupt,
+//!   `input-queue`, `scheduler`; `ps2` hands to the queue as well). Which program
+//!   a task is (`program-of-task`) before the scheduler, too: as long as nobody
+//!   changes that, the level of the program is given to the right task. Who gets which interrupt,
 //!   before the controller that is told so (`interrupts`, `io-apic`). And the
 //!   log, the heap, the page tables, the frames (`klog-ring`, `kernel-heap`,
 //!   `page-tables`, `frame-allocator`). Memory may be wanted with nearly any
@@ -88,12 +92,12 @@ use core::mem::MaybeUninit;
 use core::ops::{Deref, DerefMut};
 use core::sync::atomic::{AtomicU8, AtomicU32, Ordering};
 
-use duffos_kcore::holder::{self, Holder, Tasks};
+use duffos_kcore::holder::Holder;
 
 use crate::arch::cpu::{self, IrqGuard};
 use crate::arch::percpu::{self, PerCpu};
 use crate::mm::tlb;
-use crate::task::{self, MAX_TASKS, TaskId};
+use crate::task;
 use crate::time::{self, Deadline};
 
 pub use selftest::self_test;
@@ -107,7 +111,7 @@ pub use watch::{check_nothing_held, start_watch, watched};
 /// the lock that is taken first stands first. The names are those the locks are
 /// made with.
 #[cfg(feature = "test-mirror")]
-const RULES: [&[&str]; 11] = [
+const RULES: [&[&str]; 12] = [
     &["programs", "programs-outside", "program-children", "program-memory", "window-surface"],
     &["program-memory", "disk"],
     &["registry-file", "registry"],
@@ -117,6 +121,7 @@ const RULES: [&[&str]; 11] = [
     &["usb-ports", "disk", "usb-control", "usb-commands", "usb"],
     &["usb", "usb-input", "input-queue", "scheduler"],
     &["ps2", "input-queue"],
+    &["program-of-task", "scheduler"],
     &["interrupts", "io-apic"],
     &["klog-ring", "kernel-heap", "page-tables", "frame-allocator"],
 ];
@@ -328,7 +333,7 @@ impl<T> Mutex<T> {
             if !cpu::interrupts_enabled() {
                 panic!("deadlock: lock '{}' is held and interrupts are masked", self.name);
             }
-            self.holder.wait(me, &Waiting, || false);
+            self.wait(me, None);
         }
         self.watch.mutex_wanted(self.name);
         self.taken()
@@ -347,12 +352,40 @@ impl<T> Mutex<T> {
     pub fn lock_timeout(&self, timeout_ms: u64) -> Option<MutexGuard<'_, T>> {
         let me = task::current().index();
         if !self.holder.take(me) {
-            let deadline = Deadline::after_ms(timeout_ms);
-            if !cpu::interrupts_enabled() || !self.holder.wait(me, &Waiting, || deadline.expired()) {
+            let until = time::ticks().saturating_add(timeout_ms.div_ceil(time::MS_PER_TICK));
+            if !cpu::interrupts_enabled() || !self.wait(me, Some(until)) {
                 return None;
             }
         }
         Some(self.taken())
+    }
+
+    /// Waits until the calling task `me` has the lock, or until the tick `until` if
+    /// there is one. Returns whether it has it.
+    #[cold]
+    fn wait(&self, me: usize, until: Option<u64>) -> bool {
+        /// How often the task looks before it rests. That is a few microseconds, and
+        /// more than most mutexes are held for.
+        const LOOKS: usize = 64;
+        let mut misses = 0;
+        loop {
+            // If this processor is the only one, nobody lets go of it meanwhile.
+            let looks = if percpu::running_count() == 1 { 1 } else { LOOKS };
+            for _ in 0..looks {
+                if self.holder.take(me) {
+                    return true;
+                }
+                cpu::pause();
+            }
+            if until.is_some_and(|until| time::ticks() >= until) {
+                task::give_up(&self.holder);
+                return false;
+            }
+            if task::wait_for(&self.holder, misses, until) {
+                return true;
+            }
+            misses += 1;
+        }
     }
 
     /// Keeps the books about the lock, which the calling task holds by now.
@@ -361,38 +394,6 @@ impl<T> Mutex<T> {
         MutexGuard { lock: self, _not_send: PhantomData }
     }
 }
-
-/// The tasks of the kernel, as those that wait for a mutex.
-struct Waiting;
-
-impl Tasks for Waiting {
-    fn look(&self, is_taken: &dyn Fn() -> bool) {
-        /// How often the task looks before it rests. That is a few microseconds, and
-        /// more than most mutexes are held for.
-        const LOOKS: usize = 64;
-        if percpu::running_count() == 1 {
-            return;
-        }
-        for _ in 0..LOOKS {
-            if !is_taken() {
-                return;
-            }
-            cpu::pause();
-        }
-    }
-
-    fn rest(&self) {
-        // Until the next tick: nobody is known to have been forgotten, but it would
-        // not take much longer then.
-        task::hold(time::ticks() + 1);
-    }
-
-    fn tell(&self, task: usize) {
-        task::release(TaskId::from_index(task));
-    }
-}
-
-const _: () = assert!(MAX_TASKS <= holder::MAX_TASKS);
 
 /// Guard returned by [`Mutex::lock`].
 pub struct MutexGuard<'a, T> {
@@ -420,9 +421,11 @@ impl<T> DerefMut for MutexGuard<'_, T> {
 impl<T> Drop for MutexGuard<'_, T> {
     fn drop(&mut self) {
         self.lock.watch.mutex_released();
-        // At the end of a shutdown interrupts are masked for good, and whoever waits
-        // never runs again. The lock must be free then for the one who still does.
-        self.lock.holder.release(cpu::interrupts_enabled(), &Waiting);
+        if !self.lock.holder.let_go() {
+            // At the end of a shutdown interrupts are masked for good, and whoever waits
+            // never runs again. The lock must be free then for the one who still does.
+            task::let_go(&self.lock.holder, cpu::interrupts_enabled());
+        }
     }
 }
 

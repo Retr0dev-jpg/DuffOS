@@ -58,7 +58,7 @@ use crate::irq::Mode;
 use crate::klog::{log_fail, log_info, log_ok, log_warn};
 use crate::random;
 use crate::sync::{Mutex, SpinLock};
-use crate::task::{self, MAX_TASKS, TaskId};
+use crate::task::{self, Level, MAX_TASKS, TaskId};
 use crate::time;
 use crate::util::FixedString;
 
@@ -350,6 +350,16 @@ pub fn kick() {
     }
 }
 
+/// Wakes the network's task like [`kick`], for a program that has sent or received
+/// something and most likely goes on with more of it. The program need not make room for
+/// that: the task looks once it waits, or at the next tick.
+fn kick_soon() {
+    let task = *TASK.lock();
+    if let Some(task) = task {
+        task::wake_soon(task);
+    }
+}
+
 /// Called by the registry service after a change to the system's branch.
 pub fn settings_changed() {
     if is_available() {
@@ -545,8 +555,9 @@ fn run() {
             awake_until_us = now_us + LINGER_US;
         }
         if now_us < awake_until_us {
-            // Stays awake: whoever was woken runs now, and if nobody else
-            // can run, this returns at once and the next look follows.
+            // Stays awake: whoever was woken runs now, also those of a lower
+            // level, and if nobody else can run, this returns at once and the
+            // next look follows.
             task::yield_now();
         } else {
             task::wait_timeout(turn.sleep_ms.max(1));
@@ -595,7 +606,7 @@ pub fn start() {
         mode => alloc::format!("interrupts by {mode}"),
     };
     log_ok!("Started network adapter ({receive} receive and {transmit} transmit descriptors, {woken})");
-    match task::spawn("network", run) {
+    match task::spawn_at("network", Level::System, run) {
         Ok(task) => *TASK.lock() = Some(task),
         Err(error) => {
             log_fail!("Network — the task of the network could not be started ({error})");

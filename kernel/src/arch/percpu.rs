@@ -147,15 +147,6 @@ impl PerCpu {
     pub fn change_state(&self, from: State, to: State) -> bool {
         self.state.compare_exchange(from as u8, to as u8, Ordering::SeqCst, Ordering::SeqCst).is_ok()
     }
-
-    /// Whether the processor has nothing to do: it runs its idle task, and
-    /// nobody has asked it yet to look for another one. The answer is good for
-    /// as long as the lock of the scheduler is held.
-    pub fn is_free(&self) -> bool {
-        self.idle.load(Ordering::Relaxed) == self.current.load(Ordering::Relaxed) + 1
-            && !self.reschedule.load(Ordering::Relaxed)
-            && self.state() != State::Parking
-    }
 }
 
 static CPUS: [PerCpu; MAX_CPUS] = [const { PerCpu::new() }; MAX_CPUS];
@@ -175,8 +166,16 @@ pub fn running_count() -> usize {
 
 /// The numbers and the records of the processors that run.
 pub fn running() -> impl Iterator<Item = (usize, &'static PerCpu)> {
-    let set = running_set();
-    (0..MAX_CPUS).filter(move |cpu| set & 1 << cpu != 0).map(|cpu| (cpu, of(cpu)))
+    each(running_set())
+}
+
+/// The numbers and the records of the processors in `set`, one bit for each.
+pub fn each(mut set: u64) -> impl Iterator<Item = (usize, &'static PerCpu)> {
+    core::iter::from_fn(move || {
+        let number = (set != 0).then(|| set.trailing_zeros() as usize)?;
+        set &= set - 1;
+        Some((number, of(number)))
+    })
 }
 
 /// The processor with the number `index` belongs to those that run, or does not

@@ -3,7 +3,8 @@
 //!
 //! A few tasks do the same things over and over, all at the same time: they start
 //! tasks and wait for their end, take pages and give them back, take memory from the
-//! heap, and count behind a mutex and a spin lock. What each of them writes down it
+//! heap, and count behind a mutex and a spin lock. Each has another level every now and
+//! then, so that they wait for each other and lend their levels in every way. What each of them writes down it
 //! looks for again a moment later, when it has perhaps gone on on another processor.
 //! If something else is there, the kernel has a mistake, and stops with a panic that
 //! says what it was.
@@ -21,7 +22,7 @@ use crate::arch::{percpu, smp};
 use crate::mm::memmap::PAGE_SIZE;
 use crate::mm::stacks;
 use crate::sync::{Mutex, SpinLock};
-use crate::task;
+use crate::task::{self, Level};
 use crate::time::Deadline;
 
 /// Most tasks at work, each of which starts one more now and then. The table of the
@@ -134,6 +135,10 @@ fn worker(work: &Arc<Work>, number: u64, count: usize) {
     let mut round = 0;
     while round == 0 || !work.enough.load(Ordering::Relaxed) {
         round += 1;
+        if dice.below(4) == 0 {
+            task::set_level(task::current(), Level::ALL[dice.below(Level::ALL.len() as u64) as usize]);
+        }
+        task::check_books();
         let mark = number << 32 | round;
         // Pages: whoever had them before must not reach them any more, and this
         // must not reach the ones that somebody else has now.

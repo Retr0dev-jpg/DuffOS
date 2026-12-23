@@ -6,6 +6,7 @@ use alloc::vec::Vec;
 
 use duffos_abi::{Error, SystemInfo, TaskList, TaskRecord, call, log as level, power, task};
 pub use duffos_kcore::display::Size;
+use duffos_kcore::sched::Level;
 
 use crate::sys;
 
@@ -177,6 +178,8 @@ pub struct Task {
     pub ending: bool,
     /// A program that holds work that is not saved.
     pub unsaved: bool,
+    /// A program that has only what the others leave ([`Level::Background`]).
+    pub low_priority: bool,
     /// How long the program has left what happened to its window waiting,
     /// in milliseconds.
     pub unanswered_ms: u32,
@@ -239,6 +242,7 @@ pub fn tasks() -> Result<Tasks, Error> {
             idle: has(task::IDLE),
             ending: has(task::ENDING),
             unsaved: has(task::UNSAVED),
+            low_priority: has(task::LOW_PRIORITY),
             unanswered_ms: record.unanswered_ms,
             cpu_time: record.cpu_time,
             memory_bytes: record.memory_bytes,
@@ -282,6 +286,14 @@ pub fn program_icon(program: u32) -> Result<String, Error> {
 /// For programs of the system.
 pub fn end_program(program: u32) -> Result<(), Error> {
     sys::ask_plain(call::PROGRAM_END, [program as u64, 0, 0, 0, 0, 0]).map(|_| ())
+}
+
+/// Says how urgent the program with this number is, beside the others. Returns what
+/// it was. For programs of the system; a program can say it of itself
+/// ([`crate::process::set_level`]).
+pub fn set_program_level(program: u32, level: Level) -> Result<Level, Error> {
+    let before = sys::ask_plain(call::PROGRAM_LEVEL, [program as u64, level as u64, 0, 0, 0, 0])?;
+    Level::from_number(before).ok_or(Error::BadValue)
 }
 
 /// Brings the window with this number to the front. For programs of the
@@ -338,6 +350,12 @@ pub mod test {
     /// it calls, and leaves other numbers in them. The caller is not to notice.
     pub fn lend_registers() -> Result<(), Error> {
         ask(test::LEND_REGISTERS, 0, 0).map(|_| ())
+    }
+
+    /// Has the desktop tell the tests how long it took, since the last time, from what the
+    /// user did until the screen showed what came of it.
+    pub fn tell_ways_to_the_screen() -> Result<(), Error> {
+        ask(test::WAYS_TO_THE_SCREEN, 0, 0).map(|_| ())
     }
 
     /// The kernel writes to memory that is not there.

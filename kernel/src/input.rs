@@ -27,6 +27,9 @@ pub enum Event {
 
 struct Queue {
     events: [Option<Event>; CAPACITY],
+    /// Test builds only: when each of them came.
+    #[cfg(feature = "test-mirror")]
+    came: [u64; CAPACITY],
     /// Index of the oldest event.
     head: usize,
     len: usize,
@@ -45,6 +48,8 @@ static QUEUE: SpinLock<Queue> = SpinLock::new(
     "input-queue",
     Queue {
         events: [None; CAPACITY],
+        #[cfg(feature = "test-mirror")]
+        came: [0; CAPACITY],
         head: 0,
         len: 0,
         buttons: Buttons { left: false, right: false, middle: false },
@@ -116,6 +121,10 @@ pub fn push(event: Event) {
             }
             let slot = (queue.head + queue.len) % CAPACITY;
             queue.events[slot] = Some(event);
+            #[cfg(feature = "test-mirror")]
+            {
+                queue.came[slot] = crate::gui::timing::now();
+            }
             queue.len += 1;
             if let Event::Mouse(packet) = event {
                 queue.buttons_before = queue.buttons;
@@ -137,6 +146,8 @@ pub fn pop() -> Option<Event> {
     }
     let head = queue.head;
     let event = queue.events[head].take();
+    #[cfg(feature = "test-mirror")]
+    crate::gui::timing::looks_at(queue.came[head]);
     queue.head = (head + 1) % CAPACITY;
     queue.len -= 1;
     event

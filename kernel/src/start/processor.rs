@@ -258,7 +258,8 @@ pub fn start_scheduler() {
         boot_halt("a scheduler");
     }
     log_ok!(
-        "Started scheduler (round robin, {} ms time slice, up to {} tasks)",
+        "Started scheduler ({} levels, {} ms time slice, up to {} tasks)",
+        task::Level::ALL.len(),
         time::MS_PER_TICK,
         task::MAX_TASKS
     );
@@ -278,6 +279,15 @@ pub fn start_scheduler() {
         Err(error) => {
             log_fail!("Locks — {error}");
             boot_halt("working locks");
+        }
+    }
+    match task::self_test_levels() {
+        Ok(()) => log_ok!(
+            "Verified levels (a task that is woken goes before those of lower ones, and lends its own to whom it waits for; the lowest has its turn)"
+        ),
+        Err(error) => {
+            log_fail!("Levels of tasks — {error}");
+            boot_halt("a scheduler that keeps to the levels");
         }
     }
     match klog::self_test() {

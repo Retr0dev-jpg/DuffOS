@@ -379,7 +379,7 @@ static LIST_STALE: AtomicBool = AtomicBool::new(true);
 /// changed: the kernel's own task reads the list of programs again.
 pub fn registry_changed() {
     LIST_STALE.store(true, Ordering::Release);
-    task::wake(TaskId::KERNEL);
+    task::wake_soon(TaskId::KERNEL);
 }
 
 /// Makes the list of the programs again if the registry may name other
@@ -923,7 +923,7 @@ pub fn end_program(id: u32) -> bool {
         }
     }
     // The kernel's task keeps an eye on the program from here on.
-    task::wake(TaskId::KERNEL);
+    task::wake_soon(TaskId::KERNEL);
     true
 }
 

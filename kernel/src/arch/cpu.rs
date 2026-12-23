@@ -143,6 +143,10 @@ pub fn triple_fault() -> ! {
 
 /// Masks interrupts for its lifetime and restores the previous state on drop.
 ///
+/// If meanwhile a task was made ready that goes before the one that runs, that one makes
+/// room for it as soon as the guard is dropped, as it would if an interrupt had made it
+/// ready in the moment after that.
+///
 /// The guard must be dropped on the task that created it, in reverse order of
 /// creation.
 pub struct IrqGuard {
@@ -167,6 +171,7 @@ impl Drop for IrqGuard {
     #[inline]
     fn drop(&mut self) {
         if self.was_enabled {
+            crate::task::make_room();
             // SAFETY: interrupts were enabled when the guard was created, so
             // the IDT is valid and the creator expects them to be on again.
             unsafe { enable_interrupts() }

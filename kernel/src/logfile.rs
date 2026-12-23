@@ -65,7 +65,7 @@ pub fn expect_warning() {
 pub fn tell_of_warning() {
     let may_wake = || cpu::interrupts_enabled() || sync::spin_locks_held() == 0;
     if KEPT.load(Ordering::Relaxed) && may_wake() && WARNING.take() {
-        task::wake(TaskId::KERNEL);
+        task::wake_soon(TaskId::KERNEL);
     }
 }
 

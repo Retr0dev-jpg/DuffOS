@@ -170,6 +170,25 @@ pub mod task {
     pub const ENDING: u32 = 1 << 3;
     /// A program that holds work that is not saved.
     pub const UNSAVED: u32 = 1 << 4;
+    /// A program that has only what the others leave ([`super::level::BACKGROUND`]).
+    pub const LOW_PRIORITY: u32 = 1 << 5;
+}
+
+/// How urgent a program or a thread is, for [`crate::call::PROGRAM_LEVEL`] and
+/// [`crate::call::THREAD_LEVEL`]. Whoever is of a higher level goes first. The program
+/// whose window the user works in is one above its own as long as that is so.
+pub mod level {
+    /// Nobody waits for it: it has what the others leave.
+    pub const BACKGROUND: u64 = 0;
+    /// What a program is unless somebody says otherwise.
+    pub const NORMAL: u64 = 1;
+    /// The program that the user works with. From here on for the programs of the
+    /// system only.
+    pub const FRONT: u64 = 2;
+    /// The desktop and the drivers.
+    pub const SYSTEM: u64 = 3;
+    /// Sound.
+    pub const URGENT: u64 = 4;
 }
 
 /// What a line of [`crate::call::LOG_WRITE`] is.
@@ -254,4 +273,7 @@ pub mod test {
     /// `()`: the kernel leaves other numbers in the vector registers, the way
     /// firmware does that it calls, before it comes back.
     pub const LEND_REGISTERS: u64 = 14;
+    /// `()`: tells the tests how long it has taken, since the last time, from what the
+    /// user did until the screen showed what came of it.
+    pub const WAYS_TO_THE_SCREEN: u64 = 15;
 }
