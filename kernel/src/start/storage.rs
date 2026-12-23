@@ -378,6 +378,10 @@ fn report_root(root: &Root, disk: usize, started_from: &Origin, origin_disk: Opt
 fn report_rescue(rescue: &Rescue) -> bool {
     let done = match rescue.not_put_back {
         None => String::from("was used and put in its place"),
+        Some(error) if rescue.boot_sector && rescue.fat => {
+            // The boot sector may be in its place already.
+            format!("is used, but not all is in its place: {error}")
+        }
         Some(error) => format!("is used, but could not be put in its place: {error}"),
     };
     if rescue.boot_sector {
@@ -430,7 +434,10 @@ pub fn mount_root_file_system() -> Option<LogFile> {
         }
     };
 
-    let mut repaired = rescue.as_ref().is_some_and(report_rescue);
+    let mut repaired = rescue.is_some();
+    // Whether the disk has done what it was told, and whether nothing is damaged
+    // any more.
+    let mut disk_works = rescue.as_ref().is_none_or(report_rescue);
     let mut sound = true;
     if volume.was_dirty() {
         if rescue.is_none() {
@@ -439,7 +446,8 @@ pub fn mount_root_file_system() -> Option<LogFile> {
         match volume.check() {
             Ok(report) => {
                 if let Some(rescue) = &report.rescue {
-                    repaired |= report_rescue(rescue);
+                    repaired = true;
+                    disk_works &= report_rescue(rescue);
                 }
                 sound = report.damage.is_none();
                 match report.damage {
@@ -458,16 +466,18 @@ pub fn mount_root_file_system() -> Option<LogFile> {
                 }
             }
             Err(error) => {
-                sound = false;
+                disk_works = false;
                 log_fail!("Root file system check — {error}");
             }
         }
     }
-    // The table has led to a volume, so it is right.
-    if from_backup {
-        repaired |= restore_partition_table(number);
+    // The table has led to a volume, so it is right. A disk that fails is not
+    // written to more than it has to be.
+    if from_backup && disk_works {
+        repaired = true;
+        sound &= restore_partition_table(number);
     }
-    if repaired && sound {
+    if repaired && sound && disk_works {
         // It is shown when the desktop is there.
         desktop::notify(Notification {
             title: "The disk was damaged and has been repaired",

@@ -1,0 +1,30 @@
+# Phase 7, step 2.9: the partition table of the disk is damaged, part 1 of 2.
+# Its first sector (sector 1 of the disk) is filled with zeros before the machine
+# starts. The backup copy at the end of the disk leads to the volume, and then
+# the first one is written again from it.
+#
+# The firmware puts such a table in order by itself on every disk it looks at,
+# so it must not look at this one: it starts from another view of the same
+# image, on a controller that DuffOS has no driver for. What is written to that
+# one is thrown away. Then the machine is switched off without a shutdown.
+option features test-mirror,start-windows
+option zero-sector 1
+option qemu -drive id=second,if=none,format=raw,snapshot=on,file=duffos.img -device virtio-blk-pci,drive=second,bootindex=0
+wait-serial "[ WARN ] Partition table of disk 0 — the primary copy is damaged; using the backup copy" 120
+wait-serial "[  OK  ] Read partition table of disk 0 (GPT, 2 partitions)" 10
+wait-serial "[  OK  ] Repaired partition table of disk 0 (the primary copy was written again from the backup copy)" 20
+wait-serial "[  OK  ] Mounted FAT32 volume \"DUFFOS\" as / (disk 0, partition 2; 84.6 MiB total, {n} MiB free, 512-byte clusters)" 10
+wait-serial "shell? /> " 120
+expect-serial "notice: The disk was damaged and has been repaired. Your files are still there. If this happens again, copy them to another disk."
+expect-serial "[  OK  ] Started storage driver (AHCI, 1 disk)"
+wait-log "explorer| /Home: 3 items" 20
+line "cat samples/hello.txt"
+wait-serial "shell| Hello from DuffOS!" 20
+wait-serial "shell? /> " 20
+# The volume was in order.
+reject-serial "Checked root file system"
+reject-serial "Root file system —"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+quit
+host-file "/samples/hello.txt" "Hello from DuffOS!"

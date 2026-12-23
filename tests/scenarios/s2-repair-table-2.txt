@@ -1,0 +1,18 @@
+# The start after a damaged partition table was put in order, part 2 of 2: the
+# first copy is used again, and nobody is told anything. The firmware does not
+# look at the disk this time either.
+option keep-image
+option features test-mirror,start-windows
+option qemu -drive id=second,if=none,format=raw,snapshot=on,file=duffos.img -device virtio-blk-pci,drive=second,bootindex=0
+wait-serial "[  OK  ] Read partition table of disk 0 (GPT, 2 partitions)" 120
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "shutdown"
+wait-exit 60
+expect-serial "[  OK  ] Unmounted / (volume marked clean)"
+reject-serial "notice: "
+reject-serial "Partition table of disk 0 —"
+reject-serial "Repaired"
+reject-serial "damaged"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
