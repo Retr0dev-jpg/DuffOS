@@ -20,7 +20,8 @@
 //!
 //! Every sector has a checksum as well, and the first one is written last, after
 //! the disk has emptied its cache. So a report is there as a whole or not at
-//! all; if a sector of it is lost later on, the text up to it is still good.
+//! all; if a sector of it is lost later on, or cannot be read any more, the text up
+//! to it is still good.
 //!
 //! # The next start
 //!
@@ -138,6 +139,10 @@ pub enum Found {
 }
 
 /// Looks what there is at `path`. Changes nothing.
+///
+/// A sector that the disk cannot read is like one that is damaged: what is in front
+/// of it is still good, and [`make`] writes over it, after which most disks can read
+/// it again.
 pub fn look<F: FileSystem + ?Sized>(volume: &mut F, path: &str) -> Result<Found, FsError> {
     match volume.metadata(path) {
         Ok(found) if !found.is_dir && found.size == BYTES as u64 => {}
@@ -145,8 +150,11 @@ pub fn look<F: FileSystem + ?Sized>(volume: &mut F, path: &str) -> Result<Found,
         Err(error) => return Err(error),
     }
     let mut bytes = zeros(BYTES)?;
-    if volume.read_at(path, 0, &mut bytes)? != BYTES {
-        return Ok(Found::Nothing);
+    match volume.read_at(path, 0, &mut bytes) {
+        Ok(BYTES) => {}
+        Ok(_) => return Ok(Found::Nothing),
+        Err(FsError::Disk(BlockError::DeviceError)) => read_one_by_one(volume, path, &mut bytes)?,
+        Err(error) => return Err(error),
     }
     let sectors = bytes.as_chunks::<SECTOR_SIZE>().0;
     let Some((key, length)) = Head::read(&sectors[0], 0) else {
@@ -162,6 +170,19 @@ pub fn look<F: FileSystem + ?Sized>(volume: &mut F, path: &str) -> Result<Found,
         Some(first) => Found::Ready(Place { first, key }),
         None => Found::Nothing,
     })
+}
+
+/// Reads every sector of the file by itself. One that the disk cannot read is nothing
+/// but zeros, which are the beginning of none.
+fn read_one_by_one<F: FileSystem + ?Sized>(volume: &mut F, path: &str, bytes: &mut [u8]) -> Result<(), FsError> {
+    for (number, sector) in bytes.as_chunks_mut::<SECTOR_SIZE>().0.iter_mut().enumerate() {
+        match volume.read_at(path, (number * SECTOR_SIZE) as u64, sector) {
+            Ok(_) => {}
+            Err(FsError::Disk(BlockError::DeviceError)) => sector.fill(0),
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(())
 }
 
 /// Puts the text of a report together, up to the first sector that is not what it
@@ -327,12 +348,17 @@ impl Default for Room {
 
 /// Writes a report to the sectors of the file, without the file system and
 /// without memory from the heap.
+///
+/// The first failure is the last request: a disk that does not answer any more takes
+/// its time for each, and there would be one for every piece that is left.
 pub struct Writer<'a, D: BlockDevice> {
     device: D,
     place: Place,
     room: &'a mut Room,
     /// Bytes of text so far.
     length: usize,
+    /// Why there will be no report.
+    failed: Option<NotWritten>,
 }
 
 impl<'a, D: BlockDevice> Writer<'a, D> {
@@ -348,6 +374,7 @@ impl<'a, D: BlockDevice> Writer<'a, D> {
             place,
             room,
             length: 0,
+            failed: None,
         };
         for piece in 0..PIECES {
             if !writer.has(piece, 0)? {
@@ -374,8 +401,17 @@ impl<'a, D: BlockDevice> Writer<'a, D> {
         MAX_TEXT - self.length
     }
 
-    /// Adds as much of `text` as there is room for.
+    /// Adds as much of `text` as there is room for. Nothing more once that has failed.
     pub fn add(&mut self, text: &str) -> Result<(), NotWritten> {
+        if let Some(error) = self.failed {
+            return Err(error);
+        }
+        let added = self.put(text).map_err(NotWritten::Disk);
+        self.failed = added.err();
+        added
+    }
+
+    fn put(&mut self, text: &str) -> Result<(), BlockError> {
         let mut text = text.as_bytes();
         text = &text[..text.len().min(self.left())];
         while !text.is_empty() {
@@ -407,8 +443,12 @@ impl<'a, D: BlockDevice> Writer<'a, D> {
     }
 
     /// Writes what is left, and last of all the first piece, with which the report
-    /// is there. Then reads all of it once more.
+    /// is there. Then reads all of it once more. If something could not be added, that
+    /// is the answer, and there is no report.
     pub fn finish(mut self) -> Result<(), NotWritten> {
+        if let Some(error) = self.failed {
+            return Err(error);
+        }
         let last = self.length.saturating_sub(1) / (PIECE_SECTORS * TEXT_BYTES);
         if last > 0 && !self.length.is_multiple_of(PIECE_SECTORS * TEXT_BYTES) {
             self.write(last)?;
@@ -560,6 +600,41 @@ mod tests {
         let mut writer = Writer::begin(Liar(ready()), PLACE, &mut room).unwrap();
         writer.add("text").unwrap();
         assert_eq!(writer.finish(), Err(NotWritten::Different));
+    }
+
+    #[test]
+    fn a_disk_that_has_failed_is_asked_for_nothing_more() {
+        /// Does not write any more, and counts how often it was told to do something.
+        struct Silent<'a>(MemoryDisk, &'a core::cell::Cell<u32>);
+        impl BlockDevice for Silent<'_> {
+            fn sector_count(&self) -> u64 {
+                self.0.sector_count()
+            }
+            fn read(&mut self, lba: u64, buffer: &mut [u8]) -> Result<(), BlockError> {
+                self.0.read(lba, buffer)
+            }
+            fn write(&mut self, _lba: u64, _data: &[u8]) -> Result<(), BlockError> {
+                self.1.set(self.1.get() + 1);
+                Err(BlockError::Timeout)
+            }
+            fn flush(&mut self) -> Result<(), BlockError> {
+                self.1.set(self.1.get() + 1);
+                Err(BlockError::Timeout)
+            }
+        }
+        let asked = core::cell::Cell::new(0);
+        let mut room = Room::new();
+        let mut writer = Writer::begin(Silent(ready(), &asked), PLACE, &mut room).unwrap();
+        // The first piece waits until the end, so this does not reach the disk.
+        writer.add(&letters(PIECE_SECTORS * TEXT_BYTES)).unwrap();
+        assert_eq!(asked.get(), 0);
+        let failure = Err(NotWritten::Disk(BlockError::Timeout));
+        for _ in 0..200 {
+            let _ = writer.add(&letters(100));
+        }
+        assert_eq!(writer.add("more"), failure);
+        assert_eq!(writer.finish(), failure);
+        assert_eq!(asked.get(), 1);
     }
 
     #[test]

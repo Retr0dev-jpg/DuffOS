@@ -321,18 +321,13 @@ pub fn has_room() -> bool {
     Target::find().is_ok()
 }
 
-/// Writes text to the report, and remembers why it did not work.
-struct Pen<'a> {
-    writer: Writer<'a, &'a mut dyn Disk>,
-    failed: Option<NotWritten>,
-}
+/// Writes text to the report. Why that does not work any more the [`Writer`] says at
+/// the end.
+struct Pen<'a>(Writer<'a, &'a mut dyn Disk>);
 
 impl Write for Pen<'_> {
     fn write_str(&mut self, text: &str) -> fmt::Result {
-        self.writer.add(text).map_err(|error| {
-            self.failed = Some(error);
-            fmt::Error
-        })
+        self.0.add(text).map_err(|_| fmt::Error)
     }
 }
 
@@ -347,7 +342,7 @@ impl Pen<'_> {
         }
         writeln!(self, "\n{shown}")?;
         writeln!(self, "\nThe last lines of the log:")?;
-        let left = self.writer.left();
+        let left = self.0.left();
         if !klog::last_lines_in_emergency(left, |line| {
             let _ = writeln!(self, "{line}");
         }) {
@@ -367,13 +362,10 @@ pub fn save(shown: &str) -> Result<(), NotSaved> {
     // SAFETY: there is one panic, and it saves its report once.
     let room = unsafe { &mut *ROOM.get() };
     let written = target.disk.after_panic(|disk| {
-        let writer = Writer::begin(disk, target.place, room)?;
-        let mut pen = Pen { writer, failed: None };
+        let mut pen = Pen(Writer::begin(disk, target.place, room)?);
+        // What went wrong comes out at the end.
         let _ = pen.write_all(target.started, shown);
-        match pen.failed {
-            Some(error) => Err(error),
-            None => pen.writer.finish(),
-        }
+        pen.0.finish()
     });
     written.map_err(NotSaved::Disk)?.map_err(NotSaved::Report)
 }

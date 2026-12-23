@@ -1,8 +1,13 @@
 //! The report of a panic: written beside the file system, found by the next
 //! start, and lost at no moment at which the power goes.
 
+use std::cell::Cell;
+use std::rc::Rc;
+
+use duffos_fs::block::{BlockDevice, BlockError, SECTOR_SIZE};
+use duffos_fs::fat32::Fat32;
 use duffos_fs::report::{self, Found, Key, Names, NotWritten, Place, Report, Room, Writer};
-use duffos_fs::{FileSystem, FsError, WriteMode};
+use duffos_fs::{FileSystem, FsError, Timestamp, WriteMode};
 
 use super::cut::disk::{Contents, CutDisk, Order, each_cut};
 use super::cut::model::{Node, Tree, difference, driver_tree};
@@ -136,6 +141,83 @@ fn a_file_that_is_no_good_is_made_once_more() {
             let (_, place) = next_start(volume, 9).unwrap();
             assert_eq!(report::look(volume, RAW), Ok(Found::Ready(place)), "{what}");
         });
+        check(&disk.contents().image(), Strictness::Clean);
+    }
+}
+
+/// A disk with a sector that it cannot read, until somebody writes to it: that is what
+/// a power cut in the middle of a write leaves on some.
+struct WithBadSector {
+    disk: CutDisk,
+    bad: Rc<Cell<Option<u64>>>,
+}
+
+impl WithBadSector {
+    fn has(&self, lba: u64, bytes: usize) -> bool {
+        self.bad.get().is_some_and(|bad| (lba..lba + (bytes / SECTOR_SIZE) as u64).contains(&bad))
+    }
+}
+
+impl BlockDevice for WithBadSector {
+    fn sector_count(&self) -> u64 {
+        self.disk.sector_count()
+    }
+
+    fn read(&mut self, lba: u64, buffer: &mut [u8]) -> Result<(), BlockError> {
+        if self.has(lba, buffer.len()) {
+            return Err(BlockError::DeviceError);
+        }
+        self.disk.read(lba, buffer)
+    }
+
+    fn write(&mut self, lba: u64, data: &[u8]) -> Result<(), BlockError> {
+        if self.has(lba, data.len()) {
+            self.bad.set(None);
+        }
+        self.disk.write(lba, data)
+    }
+
+    fn flush(&mut self) -> Result<(), BlockError> {
+        self.disk.flush()
+    }
+}
+
+#[test]
+fn a_sector_that_cannot_be_read_costs_what_is_behind_it() {
+    /// Text that a sector has room for.
+    const PART: usize = report::MAX_TEXT / report::SECTORS;
+    let (contents, place) = ready();
+    let text = long_text(9, 5 * PART + 7);
+    let disk = CutDisk::new(contents.clone());
+    panic(disk.clone(), place, &text).unwrap();
+    let reported = disk.contents();
+    // Without the first sector nobody knows of a report; behind its last one there is
+    // nothing of it.
+    let part = |sectors: usize| Some(Report { text: text[..sectors * PART].into(), whole: false });
+    let all = Some(Report { text: text.clone(), whole: true });
+    for (left, bad, expected) in [
+        (&reported, 0, None),
+        (&reported, 1, part(1)),
+        (&reported, 5, part(5)),
+        (&reported, 6, all.clone()),
+        (&reported, 127, all),
+        (&contents, 0, None),
+        (&contents, 77, None),
+    ] {
+        let disk = CutDisk::new(left.clone());
+        let bad_now = Rc::new(Cell::new(Some(place.first + bad)));
+        let odd = WithBadSector { disk: disk.clone(), bad: bad_now.clone() };
+        let (mut volume, _) = Fat32::open(odd, || Timestamp::EPOCH).unwrap();
+        let (found, next) = next_start(&mut volume, 7).unwrap();
+        assert_eq!(found, expected, "sector {bad}");
+        // It was written over, and everything is ready again.
+        assert_eq!(bad_now.get(), None);
+        assert_eq!(report::look(&mut volume, RAW), Ok(Found::Ready(next)));
+        assert_eq!(next, Place { key: key(7), ..place });
+        // A request has failed, so the volume is checked at the next start, which finds
+        // nothing wrong.
+        volume.settle().unwrap();
+        let (_, disk) = with_volume(&disk.contents(), |volume| driver_tree(volume));
         check(&disk.contents().image(), Strictness::Clean);
     }
 }
