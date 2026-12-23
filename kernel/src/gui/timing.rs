@@ -90,6 +90,7 @@ impl Stat {
     }
 
     /// Forgets everything.
+    #[cfg(feature = "crash-test")]
     fn clear(&self) {
         for number in [&self.count, &self.total, &self.most].into_iter().chain(&self.classes) {
             number.store(0, Ordering::Relaxed);
@@ -185,7 +186,8 @@ pub fn arrived(on_the_way: [u64; INPUTS]) {
 }
 
 /// Tells the tests how long the ways to the screen were since the last time, and begins
-/// anew.
+/// anew. A command of the Command Prompt asks for it, which only some test builds have.
+#[cfg(feature = "crash-test")]
 pub fn report_ways() {
     for (way, what) in WAYS.iter().zip(["keys", "clicks", "movements"]) {
         klog::show_aside(format!("desktop| to the screen: {}", way.describe(what)));
