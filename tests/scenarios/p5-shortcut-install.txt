@@ -23,7 +23,7 @@ key ret
 wait-serial "Started command prompt (window 1)" 10
 wait-serial "shell? /> " 20
 line "/System/Apps/installer.app /samples/clock-2.0.0.duff"
-wait-serial "installer| /samples/clock-2.0.0.duff holds Clock 2.0.0 (clock), 2 files, for /Apps/Clock" 20
+wait-serial "installer| /samples/clock-2.0.0.duff holds Clock 2.0.0 (clock), 3 files, for /Apps/Clock" 20
 wait-serial "installer| asks: Install Clock 2.0.0? Packages are not signed: nothing says who made this one. [Install | Cancel] (x) Put a shortcut on the desktop" 10
 wait-idle
 shot p5-shortcut-install-01-box
@@ -66,7 +66,7 @@ wait-serial "shell? /> " 10
 
 # The newer version over it: no box, and the desktop stays as it is.
 line "/System/Apps/installer.app /samples/clock-2.1.0.duff"
-wait-serial "installer| /samples/clock-2.1.0.duff holds Clock 2.1.0 (clock), 1 file, for /Apps/Clock" 20
+wait-serial "installer| /samples/clock-2.1.0.duff holds Clock 2.1.0 (clock), 2 files, for /Apps/Clock" 20
 wait-serial "installer| asks: Replace Clock 2.0.0 with version 2.1.0? Packages are not signed: nothing says who made this one. [Replace | Cancel]" 10
 wait-idle
 shot p5-shortcut-install-04-replace
@@ -107,9 +107,9 @@ key down
 key down
 key down
 key down
-wait-serial "settings| Apps: 1 installed (Clock 2.1.0 in /Apps/Clock, 1 file, {n} KB), marked Clock, keyboard on Pages" 10
+wait-serial "settings| Apps: 1 installed (Clock 2.1.0 in /Apps/Clock, 2 files, {n} KB), marked Clock, keyboard on Pages" 10
 key tab
-wait-serial "settings| Apps: 1 installed (Clock 2.1.0 in /Apps/Clock, 1 file, {n} KB), marked Clock, keyboard on Apps" 10
+wait-serial "settings| Apps: 1 installed (Clock 2.1.0 in /Apps/Clock, 2 files, {n} KB), marked Clock, keyboard on Apps" 10
 wait-idle
 shot p5-shortcut-install-05-settings
 key delete

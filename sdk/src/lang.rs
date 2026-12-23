@@ -32,8 +32,6 @@ pub use duffos_lang::{
 
 use crate::{appearance, env, fs};
 
-/// The file of a language in the folder of a program begins with this.
-const OWN: &str = "languages/";
 /// A file longer than this is none with texts, and is not read.
 const MAX_FILE_BYTES: u64 = 256 * 1024;
 
@@ -71,7 +69,7 @@ pub(crate) fn follow(language: Language) {
     with_texts.extend(program().map(|id| files::path(tag, id)));
     if !env::is_system() {
         let folder = env::path().rsplit_once('/').map_or("", |(folder, _)| folder);
-        with_texts.push(alloc::format!("{folder}/{OWN}{tag}{}", files::ENDING));
+        with_texts.push(alloc::format!("{folder}/{}", files::own(tag)));
     }
     match if language == Language::ENGLISH { None } else { Loaded::read(tag, &with_texts, read) } {
         Some(loaded) => loaded.use_from_now_on(),

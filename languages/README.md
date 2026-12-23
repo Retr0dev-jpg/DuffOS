@@ -11,7 +11,10 @@ a file of the same name, the lines of both are in it. The language in use is the
 one that `system/language` in the registry names: `reg set system/language = it`
 at the prompt. The desktop reads `common.txt` and `system.txt`, a program
 `common.txt` and the file with its id. A program that is installed from a package
-brings its texts itself, as `languages/<tag>.txt` in its folder.
+brings its texts itself: the file with its id goes into the package when that is
+made, and is `languages/<tag>.txt` in the folder of the program once it is
+installed. It is not in `/System/Languages` then. The name of such a program is in
+`common.txt` all the same, for the Menu shows it.
 
 | File | What is in it |
 |---|---|

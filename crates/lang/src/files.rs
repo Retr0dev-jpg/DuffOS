@@ -17,6 +17,11 @@
 //! text is translated in the repository whose sources it is in; the programs
 //! have what the system has as well. Where both have a file of the same name,
 //! the one on the volume is both, that of the programs last.
+//!
+//! A program that is installed from a package brings its texts itself: the tool
+//! that makes the package puts the file of the program into it, and the program
+//! finds it in its own folder ([`own`]). So they are there wherever the package
+//! is installed, and are the texts of that very version.
 
 use alloc::format;
 use alloc::string::String;
@@ -38,6 +43,12 @@ pub fn path(tag: &str, name: &str) -> String {
     format!("{FOLDER}/{tag}/{name}{ENDING}")
 }
 
+/// Where a program that came as a package has its texts in the language with
+/// this tag: from its folder on, as in the package.
+pub fn own(tag: &str) -> String {
+    format!("languages/{tag}{ENDING}")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -46,5 +57,6 @@ mod tests {
     fn a_file_is_named_by_its_language_and_its_program() {
         assert_eq!(path("it", LANGUAGE), "/System/Languages/it/language.txt");
         assert_eq!(path("pt-br", "explorer"), "/System/Languages/pt-br/explorer.txt");
+        assert_eq!(own("it"), "languages/it.txt");
     }
 }

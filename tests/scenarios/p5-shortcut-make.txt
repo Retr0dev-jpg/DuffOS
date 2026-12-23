@@ -136,7 +136,7 @@ key down
 key down
 key down
 key down
-wait-serial "settings| Apps: 1 installed (Clock 2.0.0 in /Apps/Clock, 2 files, {n} KB), marked Clock, keyboard on Pages" 10
+wait-serial "settings| Apps: 1 installed (Clock 2.0.0 in /Apps/Clock, 3 files, {n} KB), marked Clock, keyboard on Pages" 10
 key tab
 key tab
 key tab

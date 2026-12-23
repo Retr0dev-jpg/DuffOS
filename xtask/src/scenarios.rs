@@ -68,8 +68,8 @@ impl Built {
         }
         Ok(Self {
             rootfs: paths.root.join("rootfs"),
+            languages: languages::all(paths, &programs)?,
             programs,
-            languages: languages::all(paths)?,
             kernels,
             stand_in,
         })

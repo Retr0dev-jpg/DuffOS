@@ -25,7 +25,7 @@ use duffos_exe::Manifest;
 use duffos_gfx::icons::{Drawing, Icon};
 use duffos_registry::programs as known;
 
-use crate::{Paths, Result};
+use crate::{Paths, Result, languages};
 
 /// The Rust target the programs are built for.
 const TARGET_PLAIN: &str = "x86_64-unknown-none";
@@ -63,6 +63,8 @@ pub struct Program {
     pub file: PathBuf,
     /// Where it goes on the volume, as folders and a file name.
     pub volume_path: Vec<String>,
+    /// The id of the program in a package, which brings its texts itself.
+    pub packed: Option<String>,
 }
 
 impl Program {
@@ -309,7 +311,8 @@ pub fn build(paths: &Paths) -> Result<Vec<Program>> {
             continue;
         }
         if volume_path.last().is_some_and(|name| is_package(name)) {
-            let made = duffos_pack::host::pack(&file, Some(&folder.join(&package).join(PACKED_FOLDER)))?;
+            let beside = folder.join(&package).join(PACKED_FOLDER);
+            let made = duffos_pack::host::pack(&file, Some(&beside), Some(&folder.join(languages::FOLDER)))?;
             let packed = output.join(format!("{package}.{}", duffos_pack::ENDING));
             fs::write(&packed, &made.bytes).map_err(|error| format!("cannot write {}: {error}", packed.display()))?;
             println!(
@@ -325,6 +328,7 @@ pub fn build(paths: &Paths) -> Result<Vec<Program>> {
                 package,
                 file: packed,
                 volume_path,
+                packed: Some(made.description.id),
             });
             continue;
         }
@@ -337,6 +341,7 @@ pub fn build(paths: &Paths) -> Result<Vec<Program>> {
             package,
             file,
             volume_path,
+            packed: None,
         });
     }
     for system in &known::SYSTEM {
@@ -530,6 +535,7 @@ mod tests {
             package: "prompt".into(),
             file: PathBuf::from("prompt"),
             volume_path: vec!["System".into(), "Apps".into(), "prompt.app".into()],
+            packed: None,
         };
         assert!(prompt.is_at(CARRIED_BY_THE_KERNEL));
         // Capital and small letters are the same on the volume, and so are

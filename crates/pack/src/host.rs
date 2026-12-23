@@ -10,10 +10,14 @@
 //!
 //! The files that go with a program lie in a folder, with folders of their
 //! own if they have some; [`pack`] takes them all, in the order of their
-//! names, so that the same files always make the same package.
+//! names, so that the same files always make the same package. Behind them
+//! come the texts of the program in other languages, from the folder where the
+//! repository has them for all its programs.
 
 use std::fs;
 use std::path::Path;
+
+use duffos_lang::files;
 
 use crate::{Description, MAX_FOLDERS, PROGRAM_ENDING, build};
 
@@ -84,9 +88,29 @@ fn gather(folder: &Path, inside: &str, depth: usize, found: &mut Vec<(String, Ve
     Ok(())
 }
 
+/// The texts of the program with this id in every language that `languages`
+/// has a folder for: each with the name that the program looks for it by.
+fn texts_of(id: &str, languages: &Path) -> Result<Vec<(String, Vec<u8>)>, String> {
+    let cannot = |error: std::io::Error| format!("cannot read {}: {error}", languages.display());
+    let mut texts = Vec::new();
+    for entry in fs::read_dir(languages).map_err(cannot)? {
+        let folder = entry.map_err(cannot)?.path();
+        let file = folder.join(format!("{id}{}", files::ENDING));
+        let Some(tag) = folder.file_name().and_then(|name| name.to_str()).filter(|_| file.is_file()) else {
+            continue;
+        };
+        let bytes = fs::read(&file).map_err(|error| format!("cannot read {}: {error}", file.display()))?;
+        texts.push((files::own(tag), bytes));
+    }
+    texts.sort();
+    Ok(texts)
+}
+
 /// Makes the package of the program in the file `program`, with the files
-/// in the folder `more` beside it if such a folder is named and is there.
-pub fn pack(program: &Path, more: Option<&Path>) -> Result<Made, String> {
+/// in the folder `more` beside it if such a folder is named and is there, and
+/// with the texts that the folder `languages` has for the program, which is
+/// where the repository keeps those of all its programs.
+pub fn pack(program: &Path, more: Option<&Path>, languages: Option<&Path>) -> Result<Made, String> {
     let code = fs::read(program).map_err(|error| format!("cannot read the program {}: {error}", program.display()))?;
     let description = describe(&code).map_err(|error| format!("{}: {error}", program.display()))?;
     let mut beside: Vec<(String, Vec<u8>)> = Vec::new();
@@ -98,6 +122,9 @@ pub fn pack(program: &Path, more: Option<&Path>) -> Result<Made, String> {
             "{} holds a file {name}, which is the name the program itself has in its package",
             more.unwrap_or(program).display()
         ));
+    }
+    if let Some(languages) = languages.filter(|folder| folder.is_dir()) {
+        beside.extend(texts_of(&description.id, languages)?);
     }
     let mut files: Vec<(&str, &[u8])> = vec![(description.program.as_str(), code.as_slice())];
     files.extend(beside.iter().map(|(name, bytes)| (name.as_str(), bytes.as_slice())));
@@ -236,7 +263,7 @@ mod tests {
         fs::write(more.join("docs").join("a.txt"), "a").unwrap();
         fs::write(more.join("docs").join("more").join("deep.txt"), "").unwrap();
 
-        let made = pack(&folder.join("clock"), Some(&more)).unwrap();
+        let made = pack(&folder.join("clock"), Some(&more), None).unwrap();
         assert_eq!(made.description.name, "Clock");
         assert_eq!(made.files, ["clock.app", "docs/a.txt", "docs/b.txt", "docs/more/deep.txt", "readme.txt"]);
         // It is a package the reader takes, with every file as it was.
@@ -255,25 +282,71 @@ mod tests {
             check_sum(file, read, &mut room).unwrap();
         }
         // The same files make the same package.
-        assert_eq!(pack(&folder.join("clock"), Some(&more)).unwrap(), made);
+        assert_eq!(pack(&folder.join("clock"), Some(&more), None).unwrap(), made);
         // Without a folder beside it, the program is alone in its package.
-        let alone = pack(&folder.join("clock"), None).unwrap();
+        let alone = pack(&folder.join("clock"), None, None).unwrap();
         assert_eq!(alone.files, ["clock.app"]);
-        assert_eq!(pack(&folder.join("clock"), Some(&folder.join("not-there"))).unwrap(), alone);
+        assert_eq!(pack(&folder.join("clock"), Some(&folder.join("not-there")), None).unwrap(), alone);
+        fs::remove_dir_all(&folder).unwrap();
+    }
+
+    /// The repository has the texts of all its programs in one folder, and a
+    /// package takes those of its program with it.
+    #[test]
+    fn the_texts_of_a_program_travel_with_it() {
+        let folder = scratch("texts");
+        fs::write(folder.join("clock"), program(NOTE)).unwrap();
+        let more = folder.join("files");
+        fs::create_dir_all(&more).unwrap();
+        fs::write(more.join("readme.txt"), "About the clock.\n").unwrap();
+        let languages = folder.join("languages");
+        for (tag, file, text) in [
+            ("pt-br", "clock.txt", "\"Stop\" = \"Parar\"\n"),
+            ("it", "clock.txt", "\"Stop\" = \"Ferma\"\n"),
+            // What belongs to others stays where it is.
+            ("it", "common.txt", "\"Clock\" = \"Orologio\"\n"),
+            ("de", "notepad.txt", "\"Open\" = \"Öffnen\"\n"),
+        ] {
+            fs::create_dir_all(languages.join(tag)).unwrap();
+            fs::write(languages.join(tag).join(file), text).unwrap();
+        }
+        fs::write(languages.join("README.md"), "Not a language.").unwrap();
+
+        let made = pack(&folder.join("clock"), Some(&more), Some(&languages)).unwrap();
+        assert_eq!(made.files, ["clock.app", "readme.txt", "languages/it.txt", "languages/pt-br.txt"]);
+        let read = |offset: u64, into: &mut [u8]| {
+            into.copy_from_slice(&made.bytes[offset as usize..offset as usize + into.len()]);
+            true
+        };
+        let head = read_head(made.bytes.len() as u64, read).unwrap();
+        let texts = head.texts("it").unwrap();
+        let mut bytes = vec![0; texts.size as usize];
+        read(texts.offset, &mut bytes);
+        assert_eq!(bytes, "\"Stop\" = \"Ferma\"\n".as_bytes());
+        assert!(head.texts("de").is_none());
+        // Whoever puts such a file beside the program as well has two of them.
+        fs::create_dir_all(more.join("languages")).unwrap();
+        fs::write(more.join("languages").join("it.txt"), "\"Stop\" = \"Basta\"\n").unwrap();
+        let error = pack(&folder.join("clock"), Some(&more), Some(&languages)).unwrap_err();
+        assert!(error.contains("languages/it.txt") && error.contains("twice"), "{error}");
+        // Without that folder, or without texts in it, there is none.
+        let alone = pack(&folder.join("clock"), None, None).unwrap();
+        assert_eq!(pack(&folder.join("clock"), None, Some(&folder.join("not-there"))).unwrap(), alone);
+        assert_eq!(pack(&folder.join("clock"), None, Some(&more)).unwrap(), alone);
         fs::remove_dir_all(&folder).unwrap();
     }
 
     #[test]
     fn what_cannot_be_a_package_is_refused_with_words() {
         let folder = scratch("refused");
-        let error = pack(&folder.join("missing"), None).unwrap_err();
+        let error = pack(&folder.join("missing"), None, None).unwrap_err();
         assert!(error.starts_with("cannot read the program "), "{error}");
         // A file beside the program that has the program's own name.
         fs::write(folder.join("clock"), program(NOTE)).unwrap();
         let more = folder.join("files");
         fs::create_dir_all(&more).unwrap();
         fs::write(more.join("Clock.app"), "another one").unwrap();
-        let error = pack(&folder.join("clock"), Some(&more)).unwrap_err();
+        let error = pack(&folder.join("clock"), Some(&more), None).unwrap_err();
         assert!(error.contains("holds a file Clock.app"), "{error}");
         fs::remove_file(more.join("Clock.app")).unwrap();
         // A name the volume could not take.
@@ -281,12 +354,12 @@ mod tests {
         fs::write(more.join("what is this?.txt"), "x").ok();
         fs::create_dir_all(more.join("1").join("2").join("3").join("4")).unwrap();
         fs::write(more.join("1").join("2").join("3").join("4").join("deep.txt"), "x").unwrap();
-        let error = pack(&folder.join("clock"), Some(&more)).unwrap_err();
+        let error = pack(&folder.join("clock"), Some(&more), None).unwrap_err();
         assert!(error.contains("more than 3 folders"), "{error}");
         fs::remove_dir_all(more.join("1")).unwrap();
         // A note that says too little for a package.
         fs::write(folder.join("nameless"), program("abi = 1\nid = clock\nversion = 1.0.0\nwindow = 1x1\n")).unwrap();
-        let error = pack(&folder.join("nameless"), None).unwrap_err();
+        let error = pack(&folder.join("nameless"), None, None).unwrap_err();
         assert!(error.contains("cannot be packed: "), "{error}");
         fs::remove_dir_all(&folder).unwrap();
     }

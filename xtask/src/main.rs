@@ -265,7 +265,7 @@ pub fn make_image(paths: &Paths, features: Option<&str>) -> Result<PathBuf> {
     let contents = image::Contents {
         rootfs: &rootfs,
         programs: &programs,
-        languages: &languages::all(paths)?,
+        languages: &languages::all(paths, &programs)?,
         added: &[],
     };
     image::build_image(&kernel, &contents, image::USUAL_SECTOR_BYTES, &image)?;
@@ -284,7 +284,7 @@ pub fn make_iso(paths: &Paths, features: Option<&str>) -> Result<PathBuf> {
     let contents = image::Contents {
         rootfs: &rootfs,
         programs: &programs,
-        languages: &languages::all(paths)?,
+        languages: &languages::all(paths, &programs)?,
         added: &[],
     };
     let boot_volume = image::build_live_boot_volume(&kernel, &contents)?;

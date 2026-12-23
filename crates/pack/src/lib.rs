@@ -48,7 +48,7 @@ use alloc::vec::Vec;
 use core::cmp::Ordering;
 use core::fmt;
 
-use duffos_lang::{Plain, Say, Speaker, Word, say, t};
+use duffos_lang::{Plain, Say, Speaker, Word, files, say, t};
 pub use sha256::{SUM_BYTES, Sha256, Sum};
 
 /// What a package starts with.
@@ -128,6 +128,13 @@ impl Head {
             .iter()
             .find(|file| file.name.eq_ignore_ascii_case(&self.description.program))
             .unwrap_or(&self.files[0])
+    }
+
+    /// The file with the texts of the program in the language with this tag,
+    /// if the package has one.
+    pub fn texts(&self, tag: &str) -> Option<&File> {
+        let wanted = files::own(tag);
+        self.files.iter().find(|file| file.name.eq_ignore_ascii_case(&wanted))
     }
 }
 

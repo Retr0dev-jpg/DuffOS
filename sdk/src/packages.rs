@@ -21,8 +21,9 @@ use duffos_abi::Error;
 use duffos_lang::{Plain, Said, said, t};
 use duffos_pack::install::{self, Entry, Failure, Room, System};
 pub use duffos_pack::install::{APPS, InstallError, Installed, Plan, Recovered, Refusal, Removed, UninstallError};
-pub use duffos_pack::{ENDING, Head, PackError, has_signature};
+pub use duffos_pack::{Description, ENDING, Head, PackError, has_signature};
 
+use crate::appearance::look;
 use crate::fs;
 use crate::registry::{self, Value};
 
@@ -149,6 +150,25 @@ pub fn check_file(here: &mut Here, path: &str) -> Result<(Head, Plan), Refusal> 
         return Err(Refusal::Package(PackError::NotAPackage(t!("it is a folder"))));
     }
     install::check(here, found.size, |offset, into| read_whole(path, offset, into))
+}
+
+/// The longest file of texts that is read out of a package.
+const MAX_TEXTS_BYTES: u64 = 256 * 1024;
+
+/// What the package in the file at `path` says of its program, in the language
+/// in use: the package brings the texts of the program, which nobody else
+/// knows before it is installed. As it stands in the package if it has no such
+/// text. `head` is what [`check_file`] returned.
+pub fn about_program(path: &str, head: &Head) -> String {
+    let about = &head.description.about;
+    let translated = || {
+        let file = head.texts(look().language.tag()).filter(|file| file.size <= MAX_TEXTS_BYTES)?;
+        let mut bytes = alloc::vec![0; file.size as usize];
+        let text = read_whole(path, file.offset, &mut bytes).then(|| core::str::from_utf8(&bytes).ok()).flatten()?;
+        let (texts, _) = duffos_lang::parse(text);
+        texts.into_iter().rev().find(|(english, _)| english == about).map(|(_, translated)| translated)
+    };
+    translated().unwrap_or_else(|| about.clone())
 }
 
 /// Installs the package in the file at `path`, which [`check_file`] found
