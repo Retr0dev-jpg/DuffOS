@@ -244,7 +244,7 @@ fn there_can_be_only_so_many_tables() {
 }
 
 /// Runs something with half the stack that a task of the kernel has.
-fn on_a_small_stack(run: impl FnOnce() + Send + 'static) {
+pub fn on_a_small_stack(run: impl FnOnce() + Send + 'static) {
     thread::Builder::new().stack_size(64 * 1024).spawn(run).unwrap().join().unwrap();
 }
 

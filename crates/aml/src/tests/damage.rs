@@ -3,6 +3,7 @@
 
 use super::asm::{self, Bytes, all, int, name, part};
 use super::laptop::LAPTOP;
+use super::limits::on_a_small_stack;
 use super::tables::{PC, Q35};
 use super::*;
 use crate::code::{Op, Take, op, operation};
@@ -485,11 +486,14 @@ impl Author {
     }
 }
 
+/// The programs run with little stack: nobody has to think of a way to nest
+/// things for it to be tried.
 fn many_programs(seed: u64, count: usize) {
+    const TOGETHER: usize = 1000;
     let mut author = Author::new(seed);
-    for at in 0..count {
-        let table = author.table();
-        try_out(1 + (at % 2) as u8, table);
+    for _ in 0..count / TOGETHER {
+        let tables: Vec<Bytes> = (0..TOGETHER).map(|_| author.table()).collect();
+        on_a_small_stack(|| tables.into_iter().enumerate().for_each(|(at, table)| try_out(1 + (at % 2) as u8, table)));
     }
 }
 

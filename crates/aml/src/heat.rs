@@ -92,7 +92,9 @@ impl Machine {
 
     /// At which temperatures a zone needs something. They can change, and then
     /// the firmware says so. A limit that is not above 0 degrees was never
-    /// filled in: taken seriously it would switch the computer off at once.
+    /// filled in: taken seriously it would switch the computer off at once. One
+    /// whose method fails is missing like one that is not there, so a zone
+    /// without a critical one should be asked again when it is measured.
     pub fn zone_limits(&mut self, host: &mut dyn Host, zone: NodeId) -> ZoneLimits {
         const ACTIVE: [&str; 10] = ["_AC0", "_AC1", "_AC2", "_AC3", "_AC4", "_AC5", "_AC6", "_AC7", "_AC8", "_AC9"];
         let mut limit = |name| {
