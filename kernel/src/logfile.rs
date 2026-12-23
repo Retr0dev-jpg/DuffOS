@@ -19,11 +19,11 @@
 //! On a live medium there is no file: its volume is in memory as well.
 
 use alloc::vec::Vec;
-use core::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use core::sync::atomic::{AtomicBool, Ordering};
 
 use duffos_fs::disk::Place as DiskPlace;
 use duffos_fs::{FileSystem, FsError, WriteMode};
-use duffos_kcore::logfile::{Schedule, Sheet};
+use duffos_kcore::logfile::{Schedule, Sheet, Word};
 use duffos_kcore::logring::Place;
 
 use crate::arch::cpu;
@@ -43,24 +43,19 @@ const FILES: [&str; 3] = ["/System/Logs/log.txt", "/System/Logs/log-1.txt", "/Sy
 const PIECE_BYTES: usize = 16 * 1024;
 /// Nothing is written while less than this is free on the volume.
 const ROOM_FOR_OTHERS: u64 = 1024 * 1024;
-/// How long the task stays away from a volume that is in use, in milliseconds.
+/// How long the task stays away from a volume that is in use, in milliseconds,
+/// and how long it waits for one that is in use again after that.
 const BUSY_MS: u64 = 250;
 
 /// Whether there is a file for the log, so that the task `kernel` wants to hear
 /// of warnings.
 static KEPT: AtomicBool = AtomicBool::new(false);
-/// What the task knows of warnings that came since it last wrote, one of the
-/// following.
-static WARNING: AtomicU8 = AtomicU8::new(NONE);
-const NONE: u8 = 0;
-/// There is one, and nobody has told the task.
-const UNTOLD: u8 = 1;
-/// It knows. Those that come until it writes need not be told.
-const TOLD: u8 = 2;
+/// What the task knows of warnings that are not in the file.
+static WARNING: Word = Word::new();
 
 /// Leaves word that there is a warning, once it is in the log.
 pub fn expect_warning() {
-    let _ = WARNING.compare_exchange(NONE, UNTOLD, Ordering::AcqRel, Ordering::Relaxed);
+    WARNING.leave();
 }
 
 /// Wakes the task that writes the file if there is a warning it does not know
@@ -68,11 +63,7 @@ pub fn expect_warning() {
 /// well. It is left to whoever logs the next line then, or to the task when it
 /// looks by itself.
 pub fn tell_of_warning() {
-    if WARNING.load(Ordering::Relaxed) == UNTOLD
-        && KEPT.load(Ordering::Relaxed)
-        && cpu::interrupts_enabled()
-        && WARNING.compare_exchange(UNTOLD, TOLD, Ordering::AcqRel, Ordering::Relaxed).is_ok()
-    {
+    if KEPT.load(Ordering::Relaxed) && cpu::interrupts_enabled() && WARNING.take() {
         task::wake(TaskId::KERNEL);
     }
 }
@@ -90,6 +81,8 @@ pub struct LogFile {
     piece: Vec<u8>,
     /// Whether the user was told that there is too little room on the volume.
     told_of_room: bool,
+    /// Whether the volume was in use when something was to be written last.
+    was_in_use: bool,
 }
 
 impl LogFile {
@@ -115,6 +108,7 @@ impl LogFile {
             failures,
             piece,
             told_of_room: false,
+            was_in_use: false,
         };
         let end = klog::end();
         let mut at = "";
@@ -146,7 +140,9 @@ impl LogFile {
     /// something is due again; `None` if nothing will be.
     ///
     /// Called by the task `kernel`, which has other things to do: a volume
-    /// that is in use is not waited for.
+    /// that is in use is not waited for, but for a moment if it was in use the
+    /// last time as well. A program that writes without a pause never leaves it
+    /// free, and a warning is not to wait until such a program is done.
     pub fn tick(&mut self) -> Option<u64> {
         if !KEPT.load(Ordering::Relaxed) || self.sheet.is_full() {
             return None;
@@ -157,15 +153,18 @@ impl LogFile {
             self.failures = failures;
             self.schedule.disk_failed(now);
         }
-        if klog::last_warning() > self.at.line() {
+        if WARNING.look(|| klog::last_warning() > self.at.line()) {
             self.schedule.warned(now);
         }
         match self.schedule.due_in(now) {
             0 => {}
             wait => return Some(wait),
         }
-        match self.write(0) {
-            None => Some(BUSY_MS),
+        match self.write(if self.was_in_use { BUSY_MS } else { 0 }) {
+            None => {
+                self.was_in_use = true;
+                Some(BUSY_MS)
+            }
             // Somebody may have woken this task while the disk was at work, and
             // the driver has heard it. And a write that has failed can leave
             // the volume with something to look after. So the task looks at its
@@ -192,7 +191,7 @@ impl LogFile {
     /// `false` if it has failed: then there is no log on disk any more.
     fn write(&mut self, timeout_ms: u64) -> Option<bool> {
         // In this order: a warning that is not among these lines is told anew.
-        WARNING.store(NONE, Ordering::Release);
+        WARNING.forget();
         let end = klog::end();
         if self.at.line() < end.line() && !self.sheet.is_full() {
             match fs::quietly(timeout_ms, |volume| self.write_to(volume, end))? {
@@ -206,6 +205,7 @@ impl LogFile {
                 }
             }
         }
+        self.was_in_use = false;
         self.schedule.done(time::uptime_ms());
         Some(true)
     }

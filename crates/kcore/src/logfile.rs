@@ -7,7 +7,10 @@
 //! they take.
 //!
 //! [`Schedule`] only counts. The clock, in milliseconds from any beginning,
-//! belongs to the caller.
+//! belongs to the caller. [`Word`] is between those who log a warning and the one
+//! who writes the file.
+
+use core::sync::atomic::{AtomicU8, Ordering};
 
 /// Without a warning the log is written this often.
 pub const EVERY_MS: u64 = 5 * 60 * 1000;
@@ -74,6 +77,64 @@ impl Schedule {
     }
 }
 
+/// What the one who writes the file knows of warnings.
+///
+/// Whoever logs a warning leaves word of it, and somebody tells the writer. That
+/// is done once, and not again until the file is written: a program can log one
+/// warning after another, and all that come until then are written along with the
+/// first. So the writer must never be taken to know of one when there is none left
+/// to write, or it would not hear of the next.
+#[derive(Debug, Default)]
+pub struct Word {
+    state: AtomicU8,
+}
+
+impl Word {
+    /// There is nothing to know.
+    const NONE: u8 = 0;
+    /// There is a warning, and nobody has told the writer.
+    const LEFT: u8 = 1;
+    /// The writer knows of one, and is going to write it.
+    const TOLD: u8 = 2;
+
+    /// There has been no warning yet.
+    pub const fn new() -> Self {
+        Self {
+            state: AtomicU8::new(Self::NONE),
+        }
+    }
+
+    /// There is a warning. To be said once it is in the log, not before.
+    pub fn leave(&self) {
+        let _ = self.state.compare_exchange(Self::NONE, Self::LEFT, Ordering::AcqRel, Ordering::Relaxed);
+    }
+
+    /// Whether the writer has to be told of a warning. Whoever hears "yes" has to
+    /// do it: the next one who asks hears "no".
+    pub fn take(&self) -> bool {
+        self.state.load(Ordering::Relaxed) == Self::LEFT
+            && self.state.compare_exchange(Self::LEFT, Self::TOLD, Ordering::AcqRel, Ordering::Relaxed).is_ok()
+    }
+
+    /// The writer looks whether there is a warning that is not in the file, which
+    /// `is_there` finds out from the log. If not, it wants to be told of the next.
+    pub fn look(&self, is_there: impl FnOnce() -> bool) -> bool {
+        // First this, then the look: what comes after the look is told.
+        self.forget();
+        let is_there = is_there();
+        if is_there {
+            self.state.store(Self::TOLD, Ordering::Release);
+        }
+        is_there
+    }
+
+    /// The writer is about to take the lines out of the log. A warning that is
+    /// not among them has to be told.
+    pub fn forget(&self) {
+        self.state.store(Self::NONE, Ordering::Release);
+    }
+}
+
 /// The largest the file gets.
 pub const MAX_BYTES: usize = 256 * 1024;
 /// The last line of a file that has got that large.
@@ -127,6 +188,9 @@ impl Sheet {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::{Condvar, Mutex};
+    use std::time::Duration;
+
     use super::*;
 
     const START: u64 = 7_000;
@@ -189,6 +253,83 @@ mod tests {
         let later = START + WARNING_MS + APART_MS;
         schedule.warned(later);
         assert_eq!(schedule.due_in(later), WARNING_MS);
+    }
+
+    #[test]
+    fn the_writer_is_told_once_of_many_warnings() {
+        let word = Word::new();
+        assert!(!word.take());
+        word.leave();
+        assert!(word.take());
+        for _ in 0..3 {
+            word.leave();
+            assert!(!word.take());
+            // It looks, and it is not time to write yet.
+            assert!(word.look(|| true));
+        }
+        word.forget();
+        // One that comes while the file is written, which is not in it.
+        word.leave();
+        assert!(word.take());
+    }
+
+    #[test]
+    fn a_warning_that_is_written_before_the_word_of_it_does_not_hide_the_next() {
+        // The writer has taken the lines, that of the warning too, by the time
+        // the one who logged it comes to say so.
+        let word = Word::new();
+        word.forget();
+        word.leave();
+        assert!(word.take());
+        // So it comes for nothing, and has to be told of the next one again.
+        assert!(!word.look(|| false));
+        word.leave();
+        assert!(word.take());
+        // The same if nobody could tell it, and it has looked by itself.
+        assert!(!word.look(|| false));
+        word.leave();
+        assert!(!word.look(|| false));
+        assert!(!word.take());
+        word.leave();
+        assert!(word.take());
+    }
+
+    #[test]
+    fn no_warning_is_lost_between_those_who_log_and_the_one_who_writes() {
+        const WARNINGS: u64 = 20_000;
+        // The log, as the number of the last warning, and the bell that wakes
+        // the writer: a wake-up that comes too early is kept.
+        let (log, word) = (Mutex::new(0u64), Word::new());
+        let (bell, rung) = (Mutex::new(false), Condvar::new());
+        std::thread::scope(|scope| {
+            for _ in 0..2 {
+                scope.spawn(|| {
+                    for _ in 0..WARNINGS / 2 {
+                        *log.lock().unwrap() += 1;
+                        word.leave();
+                        if word.take() {
+                            *bell.lock().unwrap() = true;
+                            rung.notify_one();
+                        }
+                    }
+                });
+            }
+            let mut written = 0;
+            loop {
+                if word.look(|| *log.lock().unwrap() > written) {
+                    word.forget();
+                    written = *log.lock().unwrap();
+                    continue;
+                }
+                if written == WARNINGS {
+                    return;
+                }
+                let (mut wakes, waited) =
+                    rung.wait_timeout_while(bell.lock().unwrap(), Duration::from_secs(20), |rung| !*rung).unwrap();
+                assert!(!waited.timed_out(), "nobody has told of a warning after number {written}");
+                *wakes = false;
+            }
+        });
     }
 
     #[test]
