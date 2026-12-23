@@ -486,6 +486,7 @@ What is there, and what becomes of it:
 | a block that two nodes have | see below |
 | a parent that is a free or damaged node | this node is a folder again, with its number, called `folder 17` (the number) and in `/Recovered`. Its owner and mode are those of the child with the lowest number |
 | a parent that is a file, no node at all, or in the attic itself | the child is moved to `/Recovered` |
+| node 2 as the parent, but no folder block of the attic leads to the node | the same. A removal writes both in one change, so nobody has removed it |
 | folders in a circle | the one with the lowest number is moved to `/Recovered`, with the others in it |
 | a name that cannot be | `folder 17` or `file 17` |
 | two of the same name in a folder | one keeps it: rather one that was not moved, that the folder leads to, that has the lower number. The others are called `plan 2.txt`, `plan 3.txt` and so on |

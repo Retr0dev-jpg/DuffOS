@@ -30,7 +30,7 @@ use std::rc::Rc;
 
 use duffos_fs::block::{BlockDevice, BlockError, MemoryDisk, SECTOR_SIZE};
 use duffos_fs::duff::{Duff, DuffReport, Format, format};
-use duffos_fs::{Access, FileSystem, FsError, Timestamp, WriteMode};
+use duffos_fs::{Access, FileSystem, FsError, Timestamp, WriteMode, path};
 
 use cut::Rng;
 use cut::model::{Node, Tree, difference, driver_tree, read_all};
@@ -601,24 +601,64 @@ fn folders_in_circles_come_back() {
     case.moves("/Home/Documents", "/Recovered/Documents");
     assert_eq!(counts(&case.repaired()), [0, 0, 1, 0]);
 
-    // Something in a file, in something that is in the attic, and in what is
-    // not on the volume at all.
-    for parent in [0, base.field(56), u32::MAX, base.numbers()["/hello.txt"]] {
-        let mut case = Case::new(&base);
-        case.change("/Home/a", into(parent));
-        case.moves("/Home/a", "/Recovered/a");
-        assert_eq!(counts(&case.repaired()), [0, 0, 1, 0], "{parent}");
+    // Something in a file, in what is not on the volume at all, and in the attic
+    // though the attic does not know of it. That one was not removed by anybody.
+    for parent in [0, 2, base.field(56), u32::MAX, base.numbers()["/hello.txt"]] {
+        for (path, place) in [("/Home/a", "/Recovered/a"), ("/big.bin", "/Recovered/big.bin")] {
+            let mut case = Case::new(&base);
+            case.change(path, into(parent));
+            case.moves(path, place);
+            assert_eq!(counts(&case.repaired()), [0, 0, 1, 0], "{path} in {parent}");
+        }
     }
-    let mut case = Case::new(&base);
-    case.change("/Home/a", into(2));
-    // What is in the attic goes for good, but not what somebody has put there
-    // together with it.
-    case.moves("/Home/a/b", "/Recovered/b");
-    case.moves("/Home/a/gaps", "/Recovered/gaps");
-    case.tree.remove("/home/a");
-    let (report, after) = repair_with_attic(&case.raw);
-    assert_eq!(counts(&report), [0, 0, 2, 0]);
-    assert!(driver_tree(&mut mount(&after)) == case.tree);
+}
+
+#[test]
+fn what_was_removed_does_not_come_back() {
+    let base = volume_with_everything();
+    // The power went after the change that has moved it into the attic. Once
+    // more with a disk that has lost the block of the folder it was in, and with
+    // a volume that is not to be changed before a repair.
+    for (is_lost, is_marked) in [(false, false), (true, false), (false, true), (true, true)] {
+        let mut case = Case::new(&base);
+        for path in ["/Home/a", "/hello.txt"] {
+            let number = case.numbers[path];
+            case.change(path, |node| put_u32(node, PARENT, 2));
+            let mut entry = [0; 8];
+            let (folder, attic) = (case.folder_block(path::parent(path)), extents_of(&case.raw, 2).0[0].0);
+            let mut taken = |block: &mut [u8]| {
+                let place = (16..BLOCK).step_by(8).find(|place| u32_at(block, place + 4) == number).unwrap();
+                entry.copy_from_slice(&block[place..place + 8]);
+                if !is_lost {
+                    block[place..place + 8].fill(0);
+                    put_u32(block, 12, u32_at(block, 12) - 1);
+                }
+            };
+            case.raw.change_block(folder, |block| taken(block));
+            case.raw.change_block(attic, |block| {
+                let place = (16..BLOCK).step_by(8).find(|place| u32_at(block, place + 4) == 0).unwrap();
+                block[place..place + 8].copy_from_slice(&entry);
+                put_u32(block, 12, u32_at(block, 12) + 1);
+            });
+        }
+        // Nothing is in a folder that is removed. If there is something
+        // nevertheless, it does not go with it. The start has removed the folder
+        // already if it may write.
+        if is_marked {
+            [1, 2].into_iter().for_each(|header| case.raw.change_block(header, |block| put_u32(block, 16, 1)));
+            case.moves("/Home/a/b", "/Recovered/b");
+            case.moves("/Home/a/gaps", "/Recovered/gaps");
+            case.tree.remove("/home/a");
+        } else {
+            let place = format!("/Recovered/folder {}", case.numbers["/Home/a"]);
+            case.moves("/Home/a", &place);
+        }
+        case.tree.remove("/hello.txt");
+        let (report, after) = repair_with_attic(&case.raw);
+        assert_eq!(counts(&report), [0, 0, 1 + u32::from(is_marked), 0], "{is_lost}, {is_marked}");
+        let tree = driver_tree(&mut mount(&after));
+        assert!(tree == case.tree, "{}", difference(&case.tree, &tree));
+    }
 }
 
 /// As [`repair`], for a volume with something in the attic: the repair looks at
@@ -953,6 +993,11 @@ fn nothing_is_lost_unsaid(base: &Raw, damaged: &Raw, after: &Raw, report: &DuffR
             elsewhere += u32::from(old[PARENT..PARENT + 4] != new[PARENT..PARENT + 4]);
             renamed += u32::from(name_of(damaged, *number) != name_of(after, *number));
         }
+        // Nothing was in the attic. So whatever can be read is still there, also
+        // if its node says that it is in the attic now.
+        if is_gone && old[KIND] <= 2 {
+            return Err(format!("node {number} could be read"));
+        }
         if !is_gone && old[KIND] == 1 {
             shorter += u32::from(new[SIZE..SIZE + 8] != old[SIZE..SIZE + 8]);
         }
@@ -960,13 +1005,25 @@ fn nothing_is_lost_unsaid(base: &Raw, damaged: &Raw, after: &Raw, report: &DuffR
     if elsewhere > report.recovered.count || renamed > report.renamed.count + report.recovered.count {
         return Err(format!("{elsewhere} are elsewhere, {renamed} have other names"));
     }
-    // One that is in the attic is gone, with its contents.
     if shorter > report.shortened.count {
         return Err(format!("{shorter} files are shorter"));
     }
     let map = base.field(44);
     if base.block(map) == damaged.block(map) {
-        let is_gone = |number: &u32| base.is_in_use(*number) && !damaged.is_whole(*number) && !after.is_in_use(*number);
+        // A node with a right sum that says it is free was removed, as far as
+        // anybody can tell, unless its folder still leads to it.
+        let knows = |folder: u32| {
+            let is_same = |(start, count): &(u32, u32)| {
+                (*start..start + count).all(|block| base.block(block) == damaged.block(block))
+            };
+            damaged.is_in_use(folder) && is_undisturbed(&folder) && extents_of(base, folder).0.iter().all(is_same)
+        };
+        let seems_free = |number: u32| damaged.is_whole(number) && damaged.node(number)[KIND] == 0;
+        let is_gone = |number: &u32| {
+            base.is_in_use(*number)
+                && !after.is_in_use(*number)
+                && (!seems_free(*number) || knows(u32_at(base.node(*number), PARENT)))
+        };
         let gone = (3..base.field(56)).filter(is_gone).count() as u32;
         if gone > report.lost.count {
             return Err(format!("{gone} are gone"));

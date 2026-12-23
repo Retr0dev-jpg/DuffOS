@@ -44,6 +44,8 @@ fn repaired(disk: &CutDisk) -> Result<(All, usize), String> {
     if volume.needs_check() || volume.health().read_only.is_some() {
         return Err("it is not in order after the repair".into());
     }
+    // What is in the attic is removed now, as at any start.
+    volume.settle().map_err(|error| format!("settle: {error}"))?;
     let all = all_of(&mut volume)?;
     in_order(&disk.contents())?;
     let again = volume.check(false, &mut |_| {}).map_err(|error| format!("check: {error}"))?;

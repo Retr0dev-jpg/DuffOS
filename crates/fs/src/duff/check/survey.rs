@@ -509,6 +509,10 @@ impl<D: BlockDevice> Duff<D> {
     /// or from the attic without another one between. A folder that is gone is
     /// made again where its number is free. Everything else goes to `/Recovered`
     /// itself.
+    ///
+    /// Something is in the attic only if the attic leads to it as well: a removal
+    /// writes both at once. A node that says so alone was not removed by
+    /// anybody, and what is in the attic is destroyed after the repair.
     pub(super) fn settle_parents(&mut self, survey: &mut Survey) -> Result<(), FsError> {
         #[derive(Clone, Copy, PartialEq, Eq)]
         enum Way {
@@ -520,6 +524,7 @@ impl<D: BlockDevice> Duff<D> {
             /// It is in the attic itself. There is nothing in what is there.
             Attic,
         }
+        let removed = self.numbers_in(ATTIC)?;
         let mut ways = vec![Way::Unknown; survey.things.len()];
         let mut again = BTreeSet::new();
         let mut moved = Vec::new();
@@ -543,15 +548,15 @@ impl<D: BlockDevice> Duff<D> {
                     }
                     Way::Unknown => {}
                 }
-                let parent = survey.things[at].parent;
-                if parent == ATTIC {
+                let Thing { number, parent, .. } = survey.things[at];
+                if parent == ATTIC && removed.binary_search(&number).is_ok() {
                     ways[at] = Way::Attic;
                     continue;
                 }
                 ways[at] = Way::Walked;
                 walked.push(at);
                 match survey.position(parent) {
-                    Some(folder) if survey.things[folder].is_folder => at = folder,
+                    Some(folder) if parent != ATTIC && survey.things[folder].is_folder => at = folder,
                     None if (FIRST_FREE_NODE..self.store.layout.nodes).contains(&parent) => {
                         again.insert(parent);
                         break;

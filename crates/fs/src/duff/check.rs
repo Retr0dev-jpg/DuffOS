@@ -13,7 +13,7 @@
 //! | a list of extents that is damaged, or leads out of the data | the file ends in front of the damage |
 //! | a block that belongs to two | it goes to the one that has more to say for it ([`Duff::divide`]), the other file ends in front of it |
 //! | a folder that is gone, with things in it | it is made again under its old number, as `/Recovered/folder 17`, and has everything that was in it |
-//! | folders in a circle, something in a file | it is moved to `/Recovered` |
+//! | folders in a circle, something in a file, or in the attic without the attic knowing of it | it is moved to `/Recovered` |
 //! | two things with one name, a name that cannot be | one of them gets another name |
 //!
 //! **Nothing is written before everything is decided.** A check goes through
