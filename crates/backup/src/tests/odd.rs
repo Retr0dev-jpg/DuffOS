@@ -1,11 +1,12 @@
 //! Sources that change while they are read, and volumes that are full, fail or go away.
 
 use duffos_fs::block::BlockError;
-use duffos_fs::{FileSystem, FsError, WriteMode};
+use duffos_fs::{FileSystem, FsError, Health, Metadata, VolumeInfo, VolumeKind, WriteMode};
 
 use super::memory::{Fails, State};
 use super::*;
 use crate::Kind;
+use crate::plan::plan_within;
 
 const BROKEN: FsError = FsError::Disk(BlockError::DeviceError);
 const LOCKED: FsError = FsError::NotAllowed("it is locked");
@@ -167,6 +168,66 @@ fn a_folder_that_cannot_be_listed_is_named() {
     assert_eq!(error, BackupError::Source("/Home/Texts".into(), REMOVED));
 }
 
+/// A damaged volume: each folder has a file and `folders` folders in it, and there is no
+/// end to that.
+struct Endless {
+    folders: usize,
+}
+
+impl FileSystem for Endless {
+    fn list(&mut self, _: &str) -> Result<Vec<Metadata>, FsError> {
+        let folder = |number: usize| Metadata { name: format!("f{number}"), is_dir: true, size: 0, modified: None };
+        let file = Metadata { name: "file".into(), is_dir: false, size: 1, modified: None };
+        Ok((0..self.folders).map(folder).chain([file]).collect())
+    }
+    fn metadata(&mut self, _: &str) -> Result<Metadata, FsError> {
+        Ok(Metadata { name: "Home".into(), is_dir: true, size: 0, modified: None })
+    }
+    fn read_at(&mut self, _: &str, _: u64, _: &mut [u8]) -> Result<usize, FsError> {
+        unreachable!()
+    }
+    fn write(&mut self, _: &str, _: &[u8], _: WriteMode) -> Result<(), FsError> {
+        unreachable!()
+    }
+    fn create_dir(&mut self, _: &str) -> Result<(), FsError> {
+        unreachable!()
+    }
+    fn remove(&mut self, _: &str) -> Result<(), FsError> {
+        unreachable!()
+    }
+    fn rename(&mut self, _: &str, _: &str) -> Result<(), FsError> {
+        unreachable!()
+    }
+    fn sync(&mut self) -> Result<(), FsError> {
+        unreachable!()
+    }
+    fn unmount(&mut self) -> Result<(), FsError> {
+        unreachable!()
+    }
+    fn info(&mut self) -> Result<VolumeInfo, FsError> {
+        unreachable!()
+    }
+    fn kind(&self) -> VolumeKind {
+        unreachable!()
+    }
+    fn health(&self) -> Health {
+        unreachable!()
+    }
+}
+
+#[test]
+fn folders_without_end_come_to_an_end() {
+    let what = What { paths: &home(), without: &[] };
+    // One in the other: until the path is too long.
+    let found = plan(&mut Endless { folders: 1 }, &what).unwrap();
+    assert!((1300..1400).contains(&found.folders), "{}", found.folders);
+    let unread: Vec<&crate::plan::Found> = found.found.iter().filter(|found| found.is.is_err()).collect();
+    assert!((1..=2).contains(&unread.len()) && unread.iter().all(|found| found.is == Err(FsError::NameTooLong)));
+    // Two in each: that is more than there is room for.
+    let result = plan_within(&mut Endless { folders: 2 }, &what, 20_000_000);
+    assert_eq!(result.unwrap_err(), BackupError::TooMany);
+}
+
 /// A volume with one backup, and a source with something new for the next.
 fn with_one() -> (Memory, Name, Memory) {
     let mut target = Memory::default();
@@ -298,6 +359,85 @@ fn what_an_earlier_backup_has_left_makes_room_if_there_is_none() {
         assert_gives_back(&mut target, older, &files());
         assert_gives_back(&mut target, done.name, &source);
         assert_is_tidy(&mut target, &[older, done.name]);
+    }
+}
+
+#[test]
+fn what_is_needed_does_not_go_to_make_room() {
+    // Two backups were cut off. What the second has done is of use for this one, and
+    // what the first has done is not. And there is a new file in front of all that.
+    let mut source = files();
+    let mut rng = Rng::new(41);
+    for number in 0..20 {
+        source.put(&format!("/Home/first {number}"), &rng.bytes(PIECE), NOW - DAY);
+    }
+    let mut other = Memory::default();
+    other.put("/Home/other", &rng.bytes(9 * PIECE), NOW - DAY);
+    other.put("/Home/other still", &rng.bytes(PIECE), NOW - DAY);
+    let mut target = Memory::default();
+    let stop_at = |path: &'static str| move |progress: Progress<'_>| progress.path != path;
+    let first = back_up_saying(&mut other, &mut target, NOW, &mut stop_at("/Home/other still"));
+    let second = back_up_saying(&mut source, &mut target, NOW + 60, &mut stop_at("/Home/note.txt"));
+    assert_eq!((first, second), (Err(BackupError::Stopped), Err(BackupError::Stopped)));
+    let lists = target.paths().iter().filter(|path| path.ends_with(".new")).count();
+    assert_eq!(lists, 2);
+    source.put("/Home/Long", &rng.bytes(12 * PIECE), NOW - DAY);
+    // It is nearly done when the room is used up.
+    target.room = u64::MAX;
+    target.room = target.room - target.info().unwrap().free_bytes + 10 * PIECE as u64;
+    source.read.clear();
+    let done = back_up(&mut source, &mut target, NOW + 120).unwrap();
+    // What the second backup had finished was not read again, and is there.
+    assert_eq!(source.read.keys().collect::<Vec<_>>(), ["/Home/Long", "/Home/note.txt"]);
+    assert_eq!((done.unchanged, done.files), (29, 31));
+    assert_gives_back(&mut target, done.name, &source);
+    assert_is_tidy(&mut target, &[done.name]);
+}
+
+#[test]
+fn a_finished_list_without_a_piece_is_no_backup() {
+    let mut source = files();
+    let mut target = Memory::default();
+    target.keeps_history = true;
+    back_up(&mut source, &mut target, NOW).unwrap();
+    // The moment before the list got its name.
+    let last = target.history.iter().rposition(|state| state.paths().iter().any(|path| path.ends_with(".new"))).unwrap();
+    let mut target = Memory::new(target.history[last].clone());
+    let whole = Memory::new(target.state.clone());
+    let piece = target.paths().into_iter().find(|path| path.contains("/objects/") && target.get(path).is_some()).unwrap();
+    target.state.delete(&piece);
+    let done = back_up(&mut source, &mut target, NOW + DAY).unwrap();
+    assert_gives_back(&mut target, done.name, &source);
+    assert_is_tidy(&mut target, &[done.name]);
+    // With all of its pieces it is one.
+    let mut target = whole;
+    let done = back_up(&mut source, &mut target, NOW + DAY).unwrap();
+    let names = open(&mut target).snapshots().unwrap();
+    assert_eq!((names.len(), names[1]), (2, done.name));
+    assert_is_tidy(&mut target, &names);
+}
+
+#[test]
+fn a_part_that_cannot_get_its_name_is_in_nobodys_way() {
+    // Whole, but never named, and there is no room for as much as a name.
+    let mut target = Memory::default();
+    target.keeps_history = true;
+    back_up(&mut files(), &mut target, NOW).unwrap();
+    let parts = |state: &State| state.paths().iter().filter(|path| path.ends_with(".part")).count();
+    let most = target.history.iter().max_by_key(|state| parts(state)).unwrap().clone();
+    assert!(parts(&most) > 10);
+    let mut number = 0;
+    loop {
+        let mut target = Memory::new(most.clone());
+        target.fails = Fails::Once(number, FsError::NoSpace);
+        let done = back_up(&mut files(), &mut target, NOW + DAY);
+        if number >= parts(&most) + 4 {
+            break;
+        }
+        // The folders are there already, and what has no name is written again.
+        assert!(done.is_ok(), "{number}");
+        assert_gives_back(&mut target, done.unwrap().name, &files());
+        number += 1;
     }
 }
 

@@ -132,7 +132,6 @@ impl<'s, 'a> Run<'s, 'a> {
         }
         finished.sort_unstable();
         finished.dedup();
-        let is_littered = is_littered || !unfinished.is_empty();
 
         let made = if seconds(now).is_some() { now } else { Timestamp::EPOCH };
         let mut name = Name { made, number: 1 };
@@ -248,8 +247,6 @@ impl<'s, 'a> Run<'s, 'a> {
                 let is_older = thing.modified.and_then(seconds).is_some_and(|modified| modified + OLDER_BY < made);
                 if thing.kind == Kind::File && thing.is_named(snapshot.piece_bytes) && is_older {
                     known.insert(thing.path.clone(), thing);
-                } else {
-                    known.remove(&thing.path);
                 }
             }
         }

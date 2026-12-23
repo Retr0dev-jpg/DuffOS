@@ -11,8 +11,11 @@ use crate::restore::ON_ITS_WAY;
 /// Bytes in the longest path. On a volume that is damaged a folder can be in itself,
 /// and then there is no end to it.
 const LONGEST_PATH: usize = 4096;
-/// The most files and folders of a backup. Each takes some hundred bytes of memory.
-const MOST_THINGS: usize = 4 * 1024 * 1024;
+/// So much memory a plan takes at most: enough for a million files and more. A volume
+/// that is damaged can seem to have any number of them.
+const MOST_MEMORY: usize = 512 * 1024 * 1024;
+/// Memory that a file or a folder takes, beside its path.
+pub(crate) const THING_MEMORY: usize = 256;
 
 /// Which files and folders are backed up.
 #[derive(Debug, Clone, Copy)]
@@ -64,6 +67,10 @@ fn is_left_out(path: &str, without: &[String]) -> bool {
 
 /// Looks up what there is to back up. Nothing is read but folders.
 pub fn plan(source: &mut dyn FileSystem, what: &What<'_>) -> Result<Plan, BackupError> {
+    plan_within(source, what, MOST_MEMORY)
+}
+
+pub(crate) fn plan_within(source: &mut dyn FileSystem, what: &What<'_>, mut memory: usize) -> Result<Plan, BackupError> {
     let mut plan = Plan { found: Vec::new(), files: 0, folders: 0, bytes: 0 };
     // What is still to be looked at, the next one last.
     let mut waiting: Vec<Found> = Vec::new();
@@ -89,9 +96,7 @@ pub fn plan(source: &mut dyn FileSystem, what: &What<'_>) -> Result<Plan, Backup
     }
     waiting.sort_unstable_by(|one, other| other.path.cmp(&one.path));
     while let Some(mut found) = waiting.pop() {
-        if plan.found.len() + waiting.len() > MOST_THINGS {
-            return Err(BackupError::TooMany);
-        }
+        memory = memory.checked_sub(found.path.len() + THING_MEMORY).ok_or(BackupError::TooMany)?;
         if found.path.len() > LONGEST_PATH {
             found.is = Err(FsError::NameTooLong);
         }

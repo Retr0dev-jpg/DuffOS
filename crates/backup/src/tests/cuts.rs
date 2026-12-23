@@ -231,11 +231,16 @@ fn on_fat32(first: &Memory, second: &Memory) -> (Contents, Name, Recorder) {
 
 /// Says how often the power was cut, how often the volume was damaged by that, and how
 /// often this has cost the older backup a file.
-fn assert_goes_on_after_each_cut(first: &Memory, second: &Memory) -> [usize; 3] {
+fn assert_goes_on_after_each_cut(first: &Memory, second: &Memory, next: &Memory) -> [usize; 3] {
     let (before, name, told) = on_fat32(first, second);
     let (mut cuts, mut damaged, mut hurt) = (0, 0, 0);
     each_cut(&before, &told.events, &WAYS, |_, lost, medium| {
         cuts += 1;
+        if lost == Lost::Nothing {
+            // Without the check a file that was being renamed still has two names, and to
+            // remove one of them would take the contents from both.
+            assert_goes_on(&mut disk::mount_blindly(medium.clone()), &[(name, first)], second, next);
+        }
         let (mut volume, is_sound) = disk::mount_any(medium);
         if !is_sound {
             // FAT32 only promises to be in order on a disk that keeps the order of what
@@ -246,7 +251,7 @@ fn assert_goes_on_after_each_cut(first: &Memory, second: &Memory) -> [usize; 3] 
             hurt += !gives_back_without(&mut volume, name, first).is_empty() as usize;
             return;
         }
-        assert_goes_on(&mut volume, &[(name, first)], second, second);
+        assert_goes_on(&mut volume, &[(name, first)], second, next);
         assert_eq!(read(&mut volume, "/letter.txt"), b"not ours");
         assert_eq!(volume.check().unwrap().damage, None);
     });
@@ -259,8 +264,34 @@ fn a_backup_on_fat32_can_be_cut_off_at_every_write() {
     let mut second = files();
     second.put("/Home/note.txt", b"other", NOW + 100);
     second.put("/Home/new.txt", &Rng::new(9).text(3000), NOW + 100);
-    let [cuts, damaged, hurt] = assert_goes_on_after_each_cut(&first, &second);
+    let [cuts, damaged, hurt] = assert_goes_on_after_each_cut(&first, &second, &first);
     assert!(cuts > 300 && damaged < cuts / 10 && hurt == 0, "{cuts} {damaged} {hurt}");
+}
+
+#[test]
+fn removing_on_fat32_can_be_cut_off_at_every_write() {
+    let mut second = files();
+    second.put("/Home/note.txt", b"other", NOW + 100);
+    second.put("/Home/new", &Rng::new(9).bytes(3000), NOW + 100);
+    let (_, first, told) = on_fat32(&files(), &second);
+    let before = told.contents;
+    let mut volume = disk::mount(Recorder { contents: before.clone(), events: Vec::new() });
+    let second = open(&mut volume).snapshots().unwrap()[1];
+    let removed = open(&mut volume).remove(&[second]).unwrap();
+    assert_eq!((removed.pieces, removed.names), (4, vec![second]));
+    volume.unmount().unwrap();
+    each_cut(&before, &volume.into_device().events, &WAYS, |_, lost, medium| {
+        let (mut volume, is_sound) = disk::mount_any(medium);
+        assert!(is_sound || matches!(lost, Lost::Some(_)));
+        assert_gives_back(&mut volume, first, &files());
+        // Whatever is listed is whole.
+        assert!(open(&mut volume).check(&mut |_| true).unwrap().is_good());
+        if is_sound {
+            open(&mut volume).remove(&[second]).unwrap();
+            let next = back_up(&mut files(), &mut volume, NOW + 2 * DAY).unwrap();
+            assert_is_tidy(&mut volume, &[first, next.name]);
+        }
+    });
 }
 
 /// The same with a hundred files and a list that is begun early.
@@ -268,6 +299,6 @@ fn a_backup_on_fat32_can_be_cut_off_at_every_write() {
 #[ignore = "takes two minutes"]
 fn a_long_backup_on_fat32_can_be_cut_off_at_every_write() {
     let first = many_files();
-    let [cuts, damaged, hurt] = assert_goes_on_after_each_cut(&first, &later(&first));
+    let [cuts, damaged, hurt] = assert_goes_on_after_each_cut(&first, &later(&first), &first);
     println!("{cuts} cuts, {damaged} volumes with damage, {hurt} of them without a file of the older backup");
 }

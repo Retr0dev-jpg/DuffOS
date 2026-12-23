@@ -65,10 +65,15 @@ pub fn empty() -> Contents {
     contents
 }
 
+/// Mounts the volume without looking at it.
+pub fn mount_blindly<D: BlockDevice>(device: D) -> Fat32<D> {
+    Fat32::mount(device, || moment(super::NOW)).unwrap()
+}
+
 /// Mounts the volume as the kernel does after a power cut: with a check. Says whether
 /// everything is in order with it.
 pub fn mount_any<D: BlockDevice>(device: D) -> (Fat32<D>, bool) {
-    let mut volume = Fat32::mount(device, || moment(super::NOW)).unwrap();
+    let mut volume = mount_blindly(device);
     let is_sound = volume.check().is_ok_and(|report| report.damage.is_none());
     (volume, is_sound)
 }

@@ -16,6 +16,7 @@ use duffos_pack::{SUM_BYTES, Sha256, Sum};
 
 use crate::keep::seconds;
 use crate::pieces::{MAX_PIECE_BYTES, PIECE_BYTES};
+use crate::plan::THING_MEMORY;
 
 /// What a list begins with; the version of the format follows.
 const FIRST_LINE: &str = "DuffOS backup ";
@@ -24,6 +25,10 @@ const FORMAT: u32 = 1;
 const PIECES_PER_LINE: usize = 64;
 /// The longest line. A path has 4096 bytes at most, each of which can become six.
 pub(crate) const MAX_LINE_BYTES: usize = 64 * 1024;
+
+/// So much memory a list takes at most when it is read, which is twice what one of a
+/// backup can take. Whoever makes one up cannot use up all there is.
+const MOST_MEMORY: usize = 1024 * 1024 * 1024;
 
 /// What a thing in a backup is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -236,6 +241,8 @@ pub(crate) struct Reading {
     first: bool,
     ended: bool,
     sum: Sha256,
+    /// How much memory `things` may still take.
+    pub memory: usize,
 }
 
 impl Reading {
@@ -254,6 +261,7 @@ impl Reading {
             first: true,
             ended: false,
             sum: Sha256::new(),
+            memory: MOST_MEMORY,
         }
     }
 
@@ -315,6 +323,13 @@ impl Reading {
             self.lost = self.lost.saturating_add(number - self.next);
         }
         self.next = number.saturating_add(1);
+        // A line is at least as long as what comes of it, but for a constant.
+        let Some(memory) = self.memory.checked_sub(line.len() + THING_MEMORY) else {
+            self.open = false;
+            self.lost = self.lost.saturating_add(1);
+            return;
+        };
+        self.memory = memory;
         let (word, rest) = content.split_once(' ').unwrap_or((content, ""));
         match word {
             "made" => self.head(rest),

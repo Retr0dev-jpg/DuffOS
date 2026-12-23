@@ -6,7 +6,7 @@ use duffos_fs::FsError;
 
 use super::memory::State;
 use super::*;
-use crate::lines::Reading;
+use crate::lines::{Lines, Reading};
 use crate::{Kind, Thing, Trouble};
 
 /// A volume with two backups, and what was backed up.
@@ -360,6 +360,41 @@ fn a_list_that_somebody_made_up_leads_nowhere() {
         let contents = store.contents(snapshot.get("b").unwrap());
         assert!(matches!(contents, Err(Trouble::Unnamed | Trouble::Damaged)), "{contents:?}");
     }
+}
+
+#[test]
+fn pieces_do_not_go_to_the_wrong_file() {
+    let file = |path: &str, pieces: u8| Thing {
+        kind: Kind::File,
+        path: path.into(),
+        bytes: pieces as u64 * PIECE as u64,
+        modified: None,
+        access: None,
+        pieces: (0..pieces).map(|piece| [piece; 32]).collect(),
+    };
+    // The first has as many pieces as there are in a line, so what goes on with the
+    // second would fit behind it.
+    let things = [file("/a", 64), file("/b", 65), file("/c", 1)];
+    let mut lines = Lines::new(moment(NOW), PIECE);
+    things.iter().for_each(|thing| lines.thing(thing));
+    lines.end();
+    let mut lines: Vec<&[u8]> = lines.text.split_inclusive(|&byte| byte == b'\n').collect();
+    assert_eq!(reading(&lines.concat(), 100).things, things);
+    lines.remove(3);
+    let read = reading(&lines.concat(), 100);
+    assert_eq!((read.things, read.lost), (vec![file("/a", 64), file("/c", 1)], 1));
+}
+
+#[test]
+fn a_list_cannot_take_all_the_memory() {
+    let lines: Vec<String> = (0..1000).map(|number| format!("folder - - /{number}")).collect();
+    let list = list_of(&lines);
+    let mut read = Reading::new();
+    read.memory = 100 * 300;
+    read.add(&list);
+    read.finish();
+    assert_eq!((read.things.len() as u64 + read.lost, read.whole), (1000, false));
+    assert!((100..115).contains(&read.things.len()), "{}", read.things.len());
 }
 
 #[test]

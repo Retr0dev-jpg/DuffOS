@@ -420,8 +420,9 @@ fn fat32_takes_what_it_can_keep_and_says_what_it_cannot() {
 #[test]
 fn short_names_of_fat32_do_not_come_between() {
     let mut source = Memory::default();
-    // FAT32 would call the first one `A LONG~1.TXT` beside its name.
-    source.put("/Home/a long name.txt", b"long", NOW - DAY);
+    // FAT32 would give the first one the name of the second beside its own, if it was
+    // there first.
+    source.put("/Home/A long name.txt", b"long", NOW - DAY);
     source.put("/Home/ALONGN~1.TXT", b"short", NOW - DAY);
     source.put("/Home/another long name.txt", b"other", NOW - DAY);
     let mut volume = Memory::default();
@@ -514,4 +515,37 @@ fn pieces_of_their_full_size_are_written_and_read_in_steps() {
     assert_eq!(plain, [SETTINGS[0].1.len(), 4 * MIB + 3, 11 * MIB, 16 * MIB]);
     let (restored, _) = restore_into(&mut volume, done.name, EVERYTHING, &mut source, Answer::Stop);
     assert_eq!((restored.same, restored.files), (4, 0));
+}
+
+#[test]
+fn a_folder_gets_its_time_and_its_rights_when_everything_in_it_has_them() {
+    let (mut volume, name) = made();
+    let mut there = Memory::default();
+    there.keeps_history = true;
+    restore_into(&mut volume, name, EVERYTHING, &mut there, Answer::Stop).1.unwrap();
+    let whole = files().tree("");
+    for state in there.history {
+        let now = Memory::new(state).tree("");
+        let is_done = |(path, _, time, access): &memory::Entry| {
+            now.iter().any(|there| there.0 == *path && (there.2, there.3) == (*time, *access))
+        };
+        for folder in whole.iter().filter(|(_, data, ..)| data.is_none()).filter(|folder| is_done(folder)) {
+            let inside = format!("{}/", folder.0);
+            assert!(whole.iter().filter(|(path, ..)| path.starts_with(&inside)).all(is_done), "{inside}");
+        }
+    }
+}
+
+#[test]
+fn a_backup_with_pieces_of_another_length_is_no_model_for_the_next() {
+    let (mut source, mut volume) = (files(), Memory::default());
+    let plan = plan(&mut source, &What { paths: &home(), without: &[] }).unwrap();
+    let mut store = open(&mut volume);
+    store.piece_bytes = 2 * PIECE;
+    let first = store.back_up(&mut source, &plan, SETTINGS, moment(NOW), &mut |_| true).unwrap();
+    let second = back_up(&mut source, &mut volume, NOW + DAY).unwrap();
+    assert_eq!(second.unchanged, 0);
+    assert_gives_back(&mut volume, first.name, &source);
+    assert_gives_back(&mut volume, second.name, &source);
+    assert_is_tidy(&mut volume, &[first.name, second.name]);
 }

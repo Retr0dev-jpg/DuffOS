@@ -5,9 +5,11 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::cell::Cell;
+use core::fmt;
 
 use duffos_archive::{Stop, gzip};
 use duffos_fs::{FileSystem, FsError, WriteMode, path};
+use duffos_lang::{Say, Speaker, say};
 use duffos_net::time::Zone;
 use duffos_pack::{Sha256, Sum};
 
@@ -39,6 +41,23 @@ pub enum Trouble {
     Unread(FsError),
     /// The list of the backup does not say which pieces the file has.
     Unnamed,
+}
+
+impl Say for Trouble {
+    fn say(&self, to: &mut Speaker<'_>) -> fmt::Result {
+        match self {
+            Trouble::Missing => say!(to, "a part of it is missing in the backup"),
+            Trouble::Damaged => say!(to, "a part of it is damaged in the backup"),
+            Trouble::Unread(error) => say!(to, "a part of it cannot be read: {error}", error = error),
+            Trouble::Unnamed => say!(to, "the list of the backup does not say what belongs to it"),
+        }
+    }
+}
+
+impl fmt::Display for Trouble {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.say(&mut Speaker::english(f))
+    }
 }
 
 /// How a piece is on the volume.
