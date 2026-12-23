@@ -376,6 +376,82 @@ fn a_sector_that_was_being_written_when_the_power_went_may_be_lost() {
     assert!(count > 400, "only {count} sectors were destroyed");
 }
 
+/// A disk with a sector that cannot be read until it is written again: what
+/// many disks make of one that was being written when the power went.
+#[derive(Clone)]
+struct Scarred {
+    disk: CutDisk,
+    scar: Rc<Cell<Option<u64>>>,
+}
+
+impl Scarred {
+    fn has_scar_in(&self, lba: u64, bytes: usize) -> bool {
+        self.scar.get().is_some_and(|scar| (lba..lba + (bytes / SECTOR_SIZE) as u64).contains(&scar))
+    }
+}
+
+impl BlockDevice for Scarred {
+    fn sector_count(&self) -> u64 {
+        self.disk.sector_count()
+    }
+
+    fn read(&mut self, lba: u64, buffer: &mut [u8]) -> Result<(), BlockError> {
+        if self.has_scar_in(lba, buffer.len()) { Err(BlockError::DeviceError) } else { self.disk.read(lba, buffer) }
+    }
+
+    fn write(&mut self, lba: u64, data: &[u8]) -> Result<(), BlockError> {
+        if self.has_scar_in(lba, data.len()) {
+            self.scar.set(None);
+        }
+        self.disk.write(lba, data)
+    }
+
+    fn flush(&mut self) -> Result<(), BlockError> {
+        self.disk.flush()
+    }
+}
+
+#[test]
+fn a_sector_that_cannot_be_read_after_a_power_cut() {
+    let image = volume_with_a_history();
+    let layout = Superblock::parse(image[..BLOCK_BYTES].try_into().unwrap(), 0, u64::MAX).unwrap().layout;
+    let (mut healed, mut only_read) = (0, 0);
+    for session in std::iter::once(session(story())).chain(more_sessions(400, 40)) {
+        session
+            .each_cut(Order::Kept, &mut |moment, left| {
+                let Some((lba, sectors)) = moment.being_written() else {
+                    return Ok(());
+                };
+                let step = session.step_of(moment.cut.told - 1);
+                let block = (lba / BLOCK_SECTORS) as u32;
+                let is_contents = block >= layout.data && left.sector(lba)[4] != b'D';
+                if matches!(step, Step::Append(..) | Step::Overwrite(..)) && is_contents {
+                    return Ok(());
+                }
+                let scar = lba + Rng::new(moment.cut.told as u64).below(sectors) as u64;
+                let disk = Scarred { disk: CutDisk::new(left), scar: Rc::new(Cell::new(Some(scar))) };
+                let mut volume = Duff::mount(disk.clone(), clock).map_err(|error| error.to_string())?;
+                let found = try_driver_tree(&mut volume).map_err(|error| error.to_string())?;
+                if !moment.since(is_safe).iter().chain(moment.after()).any(|tree| *tree == found) {
+                    return Err(difference(moment.before(), &found));
+                }
+                if volume.health().read_only.is_none() {
+                    healed += 1;
+                    return in_order(&disk.disk.contents());
+                }
+                // What the journal has is all there, but whether that is the
+                // whole of it nobody knows. Nothing was written.
+                only_read += 1;
+                if disk.disk.event_count() > 0 || disk.scar.get().is_none() || block >= layout.block_map && !is_contents {
+                    return Err(format!("block {block} cannot be read: {:?}", volume.health()));
+                }
+                Ok(())
+            })
+            .unwrap();
+    }
+    assert!(healed > 100 && only_read > 300, "{healed} healed, {only_read} only to be read");
+}
+
 /// Whether something is found to be wrong. What a driver leaves that was made
 /// wrong can be damaged in ways that the helpers of these tests do not expect:
 /// a panic of theirs counts as well.

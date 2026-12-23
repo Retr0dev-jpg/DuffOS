@@ -369,8 +369,13 @@ follow, one block each.
 
 If only one header was right and the walk ended at a record that fits but does not count, the volume
 may be damaged: it is treated as if flag 1 were set. (A header is only written when every record in
-the log has been on the disk for good. So a header that was lost while it was being written cannot
-be the reason.)
+the log has been on the disk for good, but for one that the disk said it could not write. So a
+header that was lost while it was being written is hardly ever the reason.)
+
+A part that the disk *cannot read* is something else than one that is damaged: it may be there the
+next time, and what it has may have been synced. If that is a header, a block of the log or contents
+a record has the sum of, the volume can be opened with what could be read, but nothing must be
+written to it. A home that cannot be read does not matter if the log has an image of it.
 
 4. If there was a record that counts, a writer now does what section 7.5 says about emptying the
    log. A reader that must not write, or cannot, keeps the images in memory and uses them in place
@@ -380,7 +385,8 @@ be the reason.)
 ### 7.4 A volume that must not be written to
 
 It is opened as above and nothing is written: no home, no header. That is so for unknown bits in the
-second word of features, and after flag 1 or 2 for everything but emptying the log.
+second word of features, if a part of the journal cannot be read, and after flag 1 or 2 for
+everything but emptying the log and putting back a superblock.
 
 ### 7.5 What a writer has to do
 

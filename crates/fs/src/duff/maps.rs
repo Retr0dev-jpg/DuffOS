@@ -19,7 +19,7 @@ use super::layout::{BLOCK_BYTES, Block, FIRST_FREE_NODE, MAP_BITS, MAP_HEAD, NOD
 use super::store::{Change, Part, REQUEST_BYTES, Store};
 use super::{Duff, Rule, broken};
 use crate::FsError;
-use crate::block::BlockDevice;
+use crate::block::{BlockDevice, BlockError};
 use crate::bytes::u64_at;
 
 /// The two maps.
@@ -192,7 +192,7 @@ impl<D: BlockDevice> Duff<D> {
             let mut number = start;
             while number < start + blocks {
                 let length = ((start + blocks - number) as usize * BLOCK_BYTES).min(REQUEST_BYTES);
-                self.store.read_blocks(number, &mut buffer[..length])?;
+                self.read_maps(number, &mut buffer[..length])?;
                 for block in buffer[..length].as_chunks::<BLOCK_BYTES>().0 {
                     counts.push(match self.store.count_in(which, number, block) {
                         Ok(free) => free,
@@ -208,6 +208,20 @@ impl<D: BlockDevice> Duff<D> {
             self.space.free[which] = counts;
         }
         damage
+    }
+
+    /// Reads blocks of a map. If the disk cannot, it may be for one that was
+    /// being written to its place when the power went. The journal has that one:
+    /// it is in memory, and written once more it can be read again.
+    fn read_maps(&mut self, first: u32, buffer: &mut [u8]) -> Result<(), BlockError> {
+        if self.store.read_blocks(first, buffer).is_err() {
+            for (number, block) in (first..).zip(buffer.chunks_mut(BLOCK_BYTES)) {
+                if self.store.away(number).is_none() {
+                    self.store.read_blocks(number, block)?;
+                }
+            }
+        }
+        Ok(())
     }
 
     /// Takes `want` free blocks, in as few runs as can be found soon. With
