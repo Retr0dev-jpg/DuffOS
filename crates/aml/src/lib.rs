@@ -12,7 +12,7 @@
 //!   know something evaluates a name of it.
 //! * [`Value`] is what comes out: a number, a text, a buffer, a package.
 //! * [`Host`] is the computer as the tables see it. The kernel has one with
-//!   real ports and real memory, the tests have [`testing::FakeHost`].
+//!   real ports and real memory, the tests have `testing::FakeHost`.
 //!
 //! # Nothing here trusts a table
 //!

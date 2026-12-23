@@ -25,7 +25,7 @@ pub enum Fault {
 }
 
 /// The computer, as far as the tables need it. The kernel has one kind, and
-/// the tests another ([`crate::testing::FakeHost`]).
+/// the tests another (`testing::FakeHost`).
 pub trait Host {
     /// Reads 1, 2, 4 or 8 bytes in one go.
     fn read(&mut self, space: Space, address: u64, bytes: u8) -> Result<u64, Fault>;
