@@ -32,8 +32,8 @@ use duffos_boot::runtime::{Access, Layout, Piece};
 use super::memmap::PAGE_SIZE;
 use super::paging::{
     self, ENTRY_ADDRESS, ENTRY_CACHE_DISABLE, ENTRY_LARGE, ENTRY_NO_EXECUTE, ENTRY_PRESENT, ENTRY_WRITABLE,
-    ENTRY_WRITE_THROUGH, LARGE_PAGE_SIZE, MapError, USER_BASE, USER_END, is_canonical, read_entry, table_index,
-    write_entry,
+    ENTRY_WRITE_THROUGH, HEAP_BASE, LARGE_PAGE_SIZE, MapError, STACKS_BASE, USER_BASE, USER_END, is_canonical,
+    read_entry, table_index, write_entry,
 };
 use super::phys;
 
@@ -52,7 +52,10 @@ struct Tables {
 /// long as the system runs.
 ///
 /// Only at the start, while no other processor runs: the kernel must not change the
-/// tables that are copied here.
+/// tables that are copied here. But not before the heap and the first stack have tables,
+/// which is [`MapError::NotReady`]: what the kernel enters into its top-level table later
+/// on is missing in the copy, and a call would end without a stack, and the computer
+/// with it.
 pub fn build(layout: &Layout) -> Result<(u64, usize), MapError> {
     let kernel = paging::user_layout()?;
     let mut tables = Tables {
@@ -63,7 +66,11 @@ pub fn build(layout: &Layout) -> Result<(u64, usize), MapError> {
     };
     tables.root = tables.new_table()?;
     paging::copy_kernel_root(tables.root);
-    let mapped = layout.pieces.iter().try_for_each(|piece| tables.map(piece));
+    let mapped = if [HEAP_BASE, STACKS_BASE].into_iter().all(|address| tables.leads_on(address)) {
+        layout.pieces.iter().try_for_each(|piece| tables.map(piece))
+    } else {
+        Err(MapError::NotReady)
+    };
     if let Err(error) = mapped {
         for &frame in &tables.own {
             phys::free_frames(frame, 1);
@@ -79,6 +86,14 @@ impl Tables {
         let frame = phys::alloc_zeroed_frame().ok_or(MapError::OutOfMemory)?;
         self.own.push(frame);
         Ok(frame)
+    }
+
+    /// Whether the top-level table has an entry for `address`.
+    fn leads_on(&self, address: u64) -> bool {
+        // SAFETY: the table is a frame, identity mapped like all memory, and the index is
+        // below 512.
+        let entry = unsafe { read_entry((self.root as *const u64).add(table_index(address, self.levels))) };
+        entry & ENTRY_PRESENT != 0
     }
 
     fn leaf_bits(&self, access: Access) -> u64 {

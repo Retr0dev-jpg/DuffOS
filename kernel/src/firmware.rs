@@ -137,8 +137,7 @@ static INSIDE: AtomicU8 = AtomicU8::new(0);
 struct Asking {
     /// The last start has left the file behind: what is in its first line.
     spoiled: Option<String>,
-    /// What the file on the disk says, if it is there or may be there. Nothing at all if
-    /// writing it has failed.
+    /// What the file on the disk says, if it is there or may be there.
     marked: Option<String>,
     /// When something was asked for last, or the file could not be taken away.
     last: u64,
@@ -477,13 +476,13 @@ impl Asking {
             // Without the file the firmware is asked all the same: it is there for the
             // case that this goes wrong, and it goes right nearly always.
             match fs::quietly(BUSY_MS, |volume| volume.write(MARK, text.as_bytes(), WriteMode::Replace)) {
-                Some(Ok(())) => self.marked = Some(what),
-                Some(Err(error)) => {
-                    log_warn!("Variables of the firmware — {MARK}: {error}");
-                    self.marked = Some(String::new());
-                }
+                Some(Ok(())) => {}
+                Some(Err(error)) => log_warn!("Variables of the firmware — {MARK}: {error}"),
                 None => log_warn!("Variables of the firmware — {MARK}: the file system is in use"),
             }
+            // Also if that has failed: a part of it may be there, and the next call for the
+            // same is not to wait for the disk again.
+            self.marked = Some(what);
         }
         self.last = time::uptime_ms();
         self.wait_ms = QUIET_MS;
