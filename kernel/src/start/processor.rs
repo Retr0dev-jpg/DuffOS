@@ -7,6 +7,7 @@ use core::fmt::Write;
 use core::sync::atomic::Ordering;
 
 use duffos_kcore::acpi::{AddressSpace, GenericAddress};
+use duffos_kcore::speculation::{Measures, Remedy};
 use duffos_registry::system::PROCESSORS;
 
 use super::{Handoff, boot_halt};
@@ -372,8 +373,12 @@ pub fn start_further_processors(handoff: &Handoff) {
             );
         }
     }
-    if speculation::others_have_started() {
-        log_ok!("Kept the threads of each core apart (STIBP: neither guesses by what the other one has done)");
+    match speculation::others_have_started() {
+        Remedy::NotNeeded => {}
+        Remedy::Offered => {
+            log_ok!("Kept the threads of each core apart (STIBP: neither guesses by what the other one has done)");
+        }
+        Remedy::Missing => log_info!("Left open to speculation: {}", Measures::THREADS),
     }
     match smp::self_test() {
         Ok(additions) => log_ok!(

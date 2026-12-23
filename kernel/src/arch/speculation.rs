@@ -16,12 +16,18 @@
 //! * the kernel is built without tables of jumps (`.cargo/config.toml`). The
 //!   compiler makes one of a `match` with many cases, and looks up in it where to
 //!   go on, after a check that a processor may guess about: a table for each
-//!   place where a program says what it wants.
+//!   place where a program says what it wants. What the kernel has of `core` is
+//!   compiled already and keeps its own, three where texts are put together: two of
+//!   them choose by two bits that are cut out of a number, the third by a character
+//!   of a text that is written with `{:?}`. Only test builds do that with a text of
+//!   a program.
 //!
 //! What is not done yet: the kernel is in the tables of every program, nothing
 //! empties the buffers on the way to a program, and where IBRS has to be set on
 //! every way in, it is not. All three belong to the way in and out of the kernel.
-//! The log names what the processor would need of them.
+//! Nor is anything done about the returns of the kernel where a program can teach
+//! the processor where they lead. The log names what the processor would need of
+//! them.
 
 use core::arch::asm;
 use core::sync::atomic::Ordering;
@@ -83,7 +89,9 @@ unsafe fn set(msr: u32, bits: u64) -> bool {
 }
 
 /// Tells this processor to do what it needs, and returns what is in force. Something
-/// it offers and then refuses, as virtual machines do, counts as missing.
+/// it offers and then refuses, as virtual machines do, counts as missing. (While the
+/// first processor is the only one, it only finds out what there is to keep the threads
+/// of its core apart: see [`others_have_started`].)
 ///
 /// For each processor when it starts, before it runs a program, and again after a
 /// sleep that has taken the power from it.
@@ -107,7 +115,9 @@ pub fn apply() -> Measures {
         // With one processor there is no other thread to keep it from, and it would
         // only cost time.
         let alone = percpu::index() == 0 && percpu::running_count() == 1;
-        now.stibp = now.stibp && !alone && set(SPEC_CTRL, STIBP);
+        if now.stibp == Remedy::Offered && !alone && !set(SPEC_CTRL, STIBP) {
+            now.stibp = Remedy::Missing;
+        }
         now.ibpb = now.ibpb && cpu::try_wrmsr(PRED_CMD, IBPB);
     }
     let mut forget = 0;
@@ -122,10 +132,11 @@ pub fn apply() -> Measures {
 }
 
 /// The others run now. Has every processor keep the threads of its core apart, if it
-/// needs that, and returns whether this one does.
-pub fn others_have_started() -> bool {
-    if !speculation::measures(&detect()).stibp {
-        return false;
+/// needs that and offers it, and returns what became of it on this one.
+pub fn others_have_started() -> Remedy {
+    let needs = speculation::measures(&detect()).stibp;
+    if needs != Remedy::Offered {
+        return needs;
     }
     smp::on_each(|| {
         apply();

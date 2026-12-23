@@ -4,9 +4,10 @@
 option features test-mirror,start-windows
 option cpu EPYC
 wait-serial "[  OK  ] Shielded the kernel from programs (execution prevention on, access prevention on, hiding of its tables not supported by this CPU)" 120
-wait-serial "[  OK  ] Guarded against speculation (Meltdown: not affected; bounds: lfence; branches: a filled return buffer; buffers: not affected)" 10
+wait-serial "[  OK  ] Guarded against speculation (Meltdown: not affected; branches: a filled return buffer; buffers: not affected)" 10
 wait-serial "[ INFO ] Left open to speculation: bounds (the processor needs to be told that `lfence` waits, and does not take it)" 10
 wait-serial "[ INFO ] Left open to speculation: branches in the kernel (the processor offers no IBRS; newer firmware may bring it)" 10
+wait-serial "[ INFO ] Left open to speculation: returns in the kernel (a program can teach this processor where they lead)" 10
 wait-serial "[ INFO ] Left open to speculation: branches of another program (the processor offers no IBPB; newer firmware may bring it)" 10
 wait-serial "shell? /> " 120
 wait-log "explorer| /Home: 3 items" 20

@@ -31,8 +31,9 @@
 //! ([`Measures::open`]), as is what the kernel does not do yet.
 //!
 //! Not looked at: reads that overtake a write to the same place ("variant 4"),
-//! because they show a program only what is its own; and the holes that new
-//! microcode closes by itself.
+//! because they show a program only what is its own; what the memory of devices
+//! leaves behind in the buffers ("MMIO stale data"), because no program is given
+//! any; and the holes that new microcode closes by itself.
 
 #[cfg(target_arch = "x86_64")]
 use core::arch::asm;
@@ -94,6 +95,9 @@ pub struct Bits {
     pub transactions: bool,
     /// It has none of the holes that AMD has named "TSA".
     pub no_tsa: bool,
+    /// What a program does has no say in where it guesses that functions of the
+    /// kernel return to (AMD's "SRSO").
+    pub no_srso: bool,
 }
 
 /// A processor.
@@ -118,7 +122,11 @@ mod capability {
     pub const NO_MDS: u64 = 1 << 5;
     /// Not with transactions either.
     pub const NO_TAA: u64 = 1 << 8;
-    /// Something can be seen in the registers, and `verw` empties them.
+    /// It does not guess in the kernel by the branches that a program has taken.
+    pub const NO_BHI: u64 = 1 << 20;
+    /// Nothing can be seen of what was in the registers of another one.
+    pub const NO_RFDS: u64 = 1 << 27;
+    /// It can, and `verw` empties them.
     pub const EMPTIES_REGISTERS: u64 = 1 << 28;
 }
 
@@ -128,6 +136,11 @@ const IN_ORDER: [u32; 5] = [0x1C, 0x26, 0x27, 0x35, 0x36];
 /// Those that keep nothing in their buffers and are too old to say so: the Atoms
 /// with the core Goldmont.
 const NOTHING_IN_BUFFERS: [u32; 3] = [0x5C, 0x5F, 0x7A];
+/// Those in which what was in the registers can be seen ("RFDS"): the Atoms with the
+/// cores Goldmont, Tremont and Gracemont, and the larger ones that have such cores
+/// beside others (Alder Lake, Raptor Lake). With the microcode that lets `verw`
+/// empty the registers they say so themselves.
+const REGISTERS_SEEN: [u32; 12] = [0x5C, 0x5F, 0x7A, 0x86, 0x96, 0x9C, 0xBE, 0x97, 0x9A, 0xB7, 0xBA, 0xBF];
 
 /// The first of the numbers of `cpuid` that AMD has added.
 const EXTENDED: u32 = 0x8000_0000;
@@ -186,6 +199,7 @@ impl Cpu {
                 empties_buffers: has(features.edx, 10) || has(amd_later.eax, 5),
                 transactions: has(features.ebx, 11),
                 no_tsa: has(amd_later.ecx, 1) && has(amd_later.ecx, 2),
+                no_srso: has(amd_later.eax, 29),
             },
         }
     }
@@ -256,9 +270,14 @@ pub struct Measures {
     /// Before another task runs, the buffer from which returns are guessed is filled
     /// with places where nothing is.
     pub fill_returns: bool,
-    /// The threads of a core are kept apart, as soon as more than one processor
-    /// runs.
-    pub stibp: bool,
+    /// What a program does decides where the processor guesses that functions of the
+    /// kernel return to, and the buffer above does not help: "Retbleed" on those of
+    /// AMD before Zen 3, "SRSO" up to Zen 4. Against that every return of the kernel
+    /// would have to be made in another way.
+    pub returns: bool,
+    /// The threads of a core have to be kept apart, as soon as more than one
+    /// processor runs.
+    pub stibp: Remedy,
     /// The buffers have to be emptied on the way to a program.
     pub buffers: Remedy,
 }
@@ -276,17 +295,21 @@ pub fn measures(cpu: &Cpu) -> Measures {
             history: Remedy::NotNeeded,
             ibpb: false,
             fill_returns: false,
-            stibp: false,
+            returns: false,
+            stibp: Remedy::NotNeeded,
             buffers: Remedy::NotNeeded,
         };
     }
     let ibrs_once = says(capability::IBRS_ONCE);
-    let something_in_buffers = if amd {
+    let is_one_of = |models: &[u32]| intel && family == 6 && models.contains(&model);
+    let in_buffers = if amd {
         family == 0x19 && !bits.no_tsa
     } else {
-        let not_by_itself = says(capability::NO_MDS) || intel && family == 6 && NOTHING_IN_BUFFERS.contains(&model);
-        !not_by_itself || bits.transactions && !says(capability::NO_TAA) || says(capability::EMPTIES_REGISTERS)
+        let not_by_itself = says(capability::NO_MDS) || is_one_of(&NOTHING_IN_BUFFERS);
+        !not_by_itself || bits.transactions && !says(capability::NO_TAA)
     };
+    let empties_registers = says(capability::EMPTIES_REGISTERS);
+    let in_registers = empties_registers || is_one_of(&REGISTERS_SEEN) && !says(capability::NO_RFDS);
     Measures {
         split_tables: !amd && !says(capability::NO_MELTDOWN),
         // Those of AMD of the families 15 and 17 have no such bit and wait anyway.
@@ -297,13 +320,18 @@ pub fn measures(cpu: &Cpu) -> Measures {
             Bits { ibrs: true, .. } => Branch::Ibrs,
             _ => Branch::Missing,
         },
-        history: Remedy::new(intel && ibrs_once, bits.own_history),
+        history: Remedy::new(!amd && ibrs_once && !says(capability::NO_BHI), bits.own_history),
         ibpb: bits.ibpb,
         fill_returns: true,
+        returns: amd && (matches!(family, 0x15..=0x18) || family == 0x19 && !bits.no_srso),
         // Those of Intel for which IBRS once is enough keep the threads apart
         // with it.
-        stibp: bits.stibp && bits.threads && !ibrs_once,
-        buffers: Remedy::new(something_in_buffers, bits.empties_buffers || says(capability::EMPTIES_REGISTERS)),
+        stibp: Remedy::new(bits.threads && !ibrs_once, bits.stibp),
+        // An older microcode may know how to empty the one and not the other.
+        buffers: Remedy::new(
+            in_buffers || in_registers,
+            (bits.empties_buffers || !in_buffers) && (empties_registers || !in_registers),
+        ),
     }
 }
 
@@ -317,7 +345,10 @@ impl fmt::Display for Measures {
         if !self.split_tables {
             f.write_str("Meltdown: not affected; ")?;
         }
-        f.write_str("bounds: lfence; branches: ")?;
+        if self.lfence != Lfence::Uncertain {
+            f.write_str("bounds: lfence; ")?;
+        }
+        f.write_str("branches: ")?;
         for (holds, name) in [
             (self.branch == Branch::IbrsOnce, "IBRS, "),
             (self.branch == Branch::AutomaticIbrs, "automatic IBRS, "),
@@ -332,6 +363,11 @@ impl fmt::Display for Measures {
 }
 
 impl Measures {
+    /// What is left open if two threads of a core run and nothing keeps them apart.
+    /// It is not among [`Self::open`]: that is asked while one processor runs.
+    pub const THREADS: &str =
+        "branches of the other thread of a core (the processor offers no STIBP; newer firmware may bring it)";
+
     /// What is left open, each with the reason, for the log.
     pub fn open(&self) -> impl Iterator<Item = &'static str> {
         let guesses = self.branch != Branch::NotNeeded;
@@ -347,6 +383,7 @@ impl Measures {
                 self.history == Remedy::Missing,
                 "branches in the kernel, guessed by those before them (the processor offers no BHI_DIS_S)",
             ),
+            (self.returns, "returns in the kernel (a program can teach this processor where they lead)"),
             (guesses && !self.ibpb, "branches of another program (the processor offers no IBPB; newer firmware may bring it)"),
             (self.buffers == Remedy::Offered, "buffers (they are not emptied on the way to a program)"),
             (
@@ -376,6 +413,7 @@ mod tests {
         empties_buffers: false,
         transactions: false,
         no_tsa: false,
+        no_srso: false,
     };
     /// A processor of Intel from before 2018 whose microcode is from after.
     const INTEL_UPDATED: Bits = Bits { ibrs: true, ibpb: true, stibp: true, threads: true, empties_buffers: true, ..NOTHING };
@@ -402,12 +440,18 @@ mod tests {
         history: Remedy::NotNeeded,
         ibpb: true,
         fill_returns: true,
-        stibp: true,
+        returns: false,
+        stibp: Remedy::Offered,
         buffers: Remedy::Offered,
     };
-    /// One that has nothing.
-    const OPEN_INTEL_OLD_MICROCODE: Measures =
-        Measures { branch: Branch::Missing, ibpb: false, stibp: false, buffers: Remedy::Missing, ..OPEN_INTEL };
+    /// One that has nothing, and one thread for each core.
+    const OPEN_INTEL_OLD_MICROCODE: Measures = Measures {
+        branch: Branch::Missing,
+        ibpb: false,
+        stibp: Remedy::NotNeeded,
+        buffers: Remedy::Missing,
+        ..OPEN_INTEL
+    };
     /// One of AMD that has nothing.
     const OPEN_AMD: Measures = Measures {
         split_tables: false,
@@ -422,12 +466,17 @@ mod tests {
         let table = [
             ("Nehalem", intel(0x1A, 0, NOTHING), OPEN_INTEL_OLD_MICROCODE),
             ("Haswell", intel(0x3C, 0, NOTHING), OPEN_INTEL_OLD_MICROCODE),
+            (
+                "Haswell with two threads for each core",
+                intel(0x3C, 0, Bits { threads: true, ..NOTHING }),
+                Measures { stibp: Remedy::Missing, ..OPEN_INTEL_OLD_MICROCODE },
+            ),
             ("Haswell with new microcode", intel(0x3C, 0, INTEL_UPDATED), OPEN_INTEL),
             ("Skylake with new microcode", intel(0x5E, 0, Bits { transactions: true, ..INTEL_UPDATED }), OPEN_INTEL),
             (
                 "Coffee Lake without a second thread",
                 intel(0x9E, 0, Bits { threads: false, ..INTEL_UPDATED }),
-                Measures { stibp: false, ..OPEN_INTEL },
+                Measures { stibp: Remedy::NotNeeded, ..OPEN_INTEL },
             ),
             (
                 // The first for which IBRS once is enough; it still has transactions.
@@ -437,7 +486,7 @@ mod tests {
                     split_tables: false,
                     branch: Branch::IbrsOnce,
                     history: Remedy::Missing,
-                    stibp: false,
+                    stibp: Remedy::NotNeeded,
                     ..OPEN_INTEL
                 },
             ),
@@ -448,7 +497,7 @@ mod tests {
                     split_tables: false,
                     branch: Branch::IbrsOnce,
                     history: Remedy::Missing,
-                    stibp: false,
+                    stibp: Remedy::NotNeeded,
                     buffers: Remedy::NotNeeded,
                     ..OPEN_INTEL
                 },
@@ -460,7 +509,7 @@ mod tests {
                     split_tables: false,
                     branch: Branch::IbrsOnce,
                     history: Remedy::Offered,
-                    stibp: false,
+                    stibp: Remedy::NotNeeded,
                     ..OPEN_INTEL
                 },
             ),
@@ -474,25 +523,54 @@ mod tests {
                     history: Remedy::NotNeeded,
                     ibpb: false,
                     fill_returns: false,
-                    stibp: false,
+                    returns: false,
+                    stibp: Remedy::NotNeeded,
                     buffers: Remedy::NotNeeded,
                 },
             ),
             (
-                "Atom (Goldmont)",
-                intel(0x5C, 0, Bits { threads: false, empties_buffers: false, ..INTEL_UPDATED }),
-                Measures { stibp: false, buffers: Remedy::NotNeeded, ..OPEN_INTEL },
+                "Alder Lake with old microcode",
+                intel(0x9A, ice_lake | NO_TAA, Bits { own_history: true, ..INTEL_UPDATED }),
+                Measures {
+                    split_tables: false,
+                    branch: Branch::IbrsOnce,
+                    history: Remedy::Offered,
+                    stibp: Remedy::NotNeeded,
+                    buffers: Remedy::Missing,
+                    ..OPEN_INTEL
+                },
             ),
-            ("Zen 1", amd(0x17, 0x01, Bits { ibpb: true, threads: true, ..NOTHING }), Measures { ibpb: true, ..OPEN_AMD }),
+            (
+                "Atom (Goldmont)",
+                intel(0x5C, EMPTIES_REGISTERS, Bits { threads: false, empties_buffers: false, ..INTEL_UPDATED }),
+                Measures { stibp: Remedy::NotNeeded, ..OPEN_INTEL },
+            ),
+            (
+                "Atom (Goldmont) with old microcode",
+                intel(0x5C, 0, Bits { threads: false, empties_buffers: false, ..INTEL_UPDATED }),
+                Measures { stibp: Remedy::NotNeeded, buffers: Remedy::Missing, ..OPEN_INTEL },
+            ),
+            (
+                "Zen 1",
+                amd(0x17, 0x01, Bits { ibpb: true, threads: true, ..NOTHING }),
+                Measures { ibpb: true, returns: true, stibp: Remedy::Missing, ..OPEN_AMD },
+            ),
             (
                 "Zen 2",
                 amd(0x17, 0x31, Bits { ibpb: true, stibp: true, threads: true, ..NOTHING }),
-                Measures { ibpb: true, stibp: true, ..OPEN_AMD },
+                Measures { ibpb: true, returns: true, stibp: Remedy::Offered, ..OPEN_AMD },
             ),
             (
                 "Zen 3",
                 amd(0x19, 0x21, Bits { ibrs: true, ibpb: true, stibp: true, threads: true, ..NOTHING }),
-                Measures { branch: Branch::Ibrs, ibpb: true, stibp: true, buffers: Remedy::Missing, ..OPEN_AMD },
+                Measures {
+                    branch: Branch::Ibrs,
+                    ibpb: true,
+                    returns: true,
+                    stibp: Remedy::Offered,
+                    buffers: Remedy::Missing,
+                    ..OPEN_AMD
+                },
             ),
             (
                 "Zen 4",
@@ -514,12 +592,38 @@ mod tests {
                     lfence: Lfence::Waits,
                     branch: Branch::AutomaticIbrs,
                     ibpb: true,
-                    stibp: true,
+                    returns: true,
+                    stibp: Remedy::Offered,
                     buffers: Remedy::Offered,
                     ..OPEN_AMD
                 },
             ),
-            ("QEMU, qemu64 and max", amd(0xF, 0x6B, NOTHING), Measures { lfence: Lfence::Waits, ..OPEN_AMD }),
+            (
+                "Zen 5",
+                amd(
+                    0x1A,
+                    0x44,
+                    Bits {
+                        ibrs: true,
+                        automatic_ibrs: true,
+                        ibpb: true,
+                        stibp: true,
+                        threads: true,
+                        lfence_waits: true,
+                        ..NOTHING
+                    },
+                ),
+                Measures {
+                    lfence: Lfence::Waits,
+                    branch: Branch::AutomaticIbrs,
+                    ibpb: true,
+                    stibp: Remedy::Offered,
+                    ..OPEN_AMD
+                },
+            ),
+            ("QEMU, qemu64", amd(0xF, 0x6B, NOTHING), Measures { lfence: Lfence::Waits, ..OPEN_AMD }),
+            // AMD has never made one of 64 bits with this number.
+            ("QEMU, max", amd(0x6, 0x06, NOTHING), OPEN_AMD),
             ("QEMU, phenom", amd(0x10, 0x02, NOTHING), OPEN_AMD),
         ];
         for (name, cpu, needs) in table {
@@ -540,6 +644,24 @@ mod tests {
         // The models of one maker are not those of another.
         assert!(measures(&Cpu { model: 0x1C, ..unknown }).split_tables);
         assert!(measures(&Cpu { family: 0xF, ..intel(0x1C, 0, NOTHING) }).split_tables);
+    }
+
+    #[test]
+    fn what_a_processor_says_of_itself_counts_more_than_its_model() {
+        let new = NO_MELTDOWN | IBRS_ONCE | NO_MDS | NO_TAA;
+        let needs = |capabilities| measures(&intel(0xB7, capabilities, INTEL_UPDATED));
+        assert_eq!(needs(new).history, Remedy::Missing);
+        assert_eq!(needs(new | NO_BHI).history, Remedy::NotNeeded);
+        // A Raptor Lake without the small cores.
+        assert_eq!(needs(new | NO_RFDS).buffers, Remedy::NotNeeded);
+        // To empty the buffers is not to empty the registers, nor the other way round.
+        assert_eq!(needs(new).buffers, Remedy::Missing);
+        assert_eq!(needs(new | EMPTIES_REGISTERS).buffers, Remedy::Offered);
+        let neither = Bits { empties_buffers: false, ..INTEL_UPDATED };
+        assert_eq!(measures(&intel(0xB7, EMPTIES_REGISTERS, neither)).buffers, Remedy::Missing);
+
+        let zen_3 = Bits { no_srso: true, no_tsa: true, ..NOTHING };
+        assert_eq!(measures(&amd(0x19, 0x21, zen_3)), OPEN_AMD);
     }
 
     #[test]
@@ -643,6 +765,7 @@ mod tests {
                 }
             )
         );
+        assert!(!measures(&cpu).open().any(|what| what.starts_with("bounds")));
         // One with a name of its own, built after the same plans.
         let mut hygon = zen_4;
         hygon.0[0].1 = [0xD, word(b"Hygo"), word(b"uine"), word(b"nGen")];
@@ -697,9 +820,15 @@ mod tests {
         assert_eq!(
             says(Measures { branch: Branch::AutomaticIbrs, history: Remedy::Missing, lfence: Lfence::Uncertain, ..new }),
             expect(
-                "Meltdown: not affected; bounds: lfence; branches: automatic IBRS, IBPB, a filled return buffer; \
-                 buffers: not affected",
+                "Meltdown: not affected; branches: automatic IBRS, IBPB, a filled return buffer; buffers: not affected",
                 "bounds; branches in the kernel, guessed by those before them"
+            )
+        );
+        assert_eq!(
+            says(Measures { ibpb: true, returns: true, ..OPEN_AMD }),
+            expect(
+                "Meltdown: not affected; bounds: lfence; branches: IBPB, a filled return buffer; buffers: not affected",
+                "branches in the kernel; returns in the kernel"
             )
         );
     }

@@ -22,5 +22,6 @@ wait-serial "shell? /> " 20
 line "shutdown"
 wait-exit 60
 expect-serial "Powering off: entering ACPI sleep state S5"
+reject-serial "branches of the other thread of a core"
 reject-serial "[FAILED]"
 reject-serial "kernel panic"
