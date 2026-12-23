@@ -70,9 +70,9 @@ sata0:0.fileName = "DuffOS.vmdk"
 /// The machine of `cargo xtask vmware --usb`: no SATA controller, and a
 /// USB 3 controller (xHCI) with the disk as a USB disk on its first port and
 /// VMware's USB keyboard. VMware puts three more devices on that controller
-/// by itself: a USB mouse that DuffOS cannot use (it has no boot protocol;
-/// the mouse of the machine remains a PS/2 device) and two hubs for devices
-/// of the host.
+/// by itself: a USB mouse without the boot protocol, which DuffOS uses by what
+/// it says about its reports (the mouse of the machine remains a PS/2 device
+/// besides), and two hubs for devices of the host.
 const VMX_USB: &str = r#"displayName = "DuffOS (USB)"
 usb_xhci.present = "TRUE"
 usb_xhci:0.present = "TRUE"
