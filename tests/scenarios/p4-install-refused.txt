@@ -66,7 +66,11 @@ wait-serial "shell? /> " 10
 line "/System/Apps/installer.app /tmp/nothing.duff"
 wait-serial "installer| refused /tmp/nothing.duff: /tmp/nothing.duff cannot be read: no such file or folder" 20
 wait-serial "installer| says: nothing.duff cannot be installed: /tmp/nothing.duff cannot be read: no such file or folder. Nothing was changed. [Close]" 10
+# The prompt can be back before the window of the Installer is gone, and a key
+# that is pressed in between goes to that window. A path in the lines above is
+# the same without its first "/"; what comes next is not.
 key ret
+wait-aside "desktop| focus 2" 10
 wait-serial "shell| /System/Apps/installer.app: ended with code 1" 10
 wait-serial "shell? /> " 10
 
@@ -132,6 +136,7 @@ wait-serial "installer| says: clock-2.0.0.duff cannot be installed: it needs {n}
 wait-idle
 shot p4-refused-04-room
 key ret
+wait-aside "desktop| focus 2" 10
 wait-serial "shell| /System/Apps/installer.app: ended with code 1" 10
 wait-serial "shell? /> " 10
 line "ls /Apps"
@@ -153,6 +158,7 @@ key ret
 wait-serial "installer| installed clock 2.0.0 in /Apps/Clock" 30
 wait-serial "installer| says: Clock 2.0.0 is installed. It is in the Menu and on the desktop now. [Close]" 10
 key ret
+wait-aside "desktop| focus 2" 10
 wait-serial "shell? /> " 10
 line "shutdown"
 wait-exit 60
