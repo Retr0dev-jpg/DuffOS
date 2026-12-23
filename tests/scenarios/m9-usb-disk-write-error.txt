@@ -1,6 +1,6 @@
 # Milestone 9: a USB disk with a sector that cannot be written. (QEMU
 # fails every write that touches sector 100000, which lies in the data area
-# of the DuffOS partition, where the third file made here would end up.)
+# of the DuffOS partition, where the file c made here would end up.)
 #
 # The command must say what happened and keep what was written before, the
 # log must name the disk and the place, the rest of the disk must stay
@@ -13,6 +13,11 @@ wait-serial "shell? /> " 120
 wait-log "explorer| /Home: 3 items" 20
 line "cd tmp"
 wait-serial "shell? /tmp> " 20
+# This one goes again before the restart. The next start finds room where it was
+# for what it writes itself, such as its log. It takes the first room there is,
+# and that would be around the bad sector.
+line "cat ../samples/numbers.txt > first"
+wait-serial "shell? /tmp> " 60
 line "cat ../samples/numbers.txt ../samples/numbers.txt ../samples/numbers.txt ../samples/numbers.txt > a"
 wait-serial "shell? /tmp> " 60
 line "cat a a a a > b"
@@ -42,6 +47,8 @@ shot m9-usb-disk-write-error
 
 # The shutdown counts the failure and leaves the volume marked; the next
 # start checks it and frees what the interrupted write left behind.
+line "rm first"
+wait-serial "shell? /tmp> " 20
 line "reboot"
 wait-serial "[ WARN ] Unmounted / — the volume stays marked for checking" 60
 wait-serial "[ WARN ] Disk 0 — 1 of its requests failed while the system ran" 20
