@@ -19,11 +19,14 @@ use crate::gui::icons::Icon;
 use crate::gui::window::{Waited, Window};
 use crate::user::Process;
 use crate::user::access::{bytes_in, check, copy_out, text_in};
+use crate::user::process::Memory;
 
 /// The longest title a window can be given, in characters.
 const MAX_TITLE_CHARS: usize = 200;
 /// The longest side a program can ask for its window, in pixels.
 const MAX_ASKED_SIDE: u64 = 1 << 14;
+/// No picture of a client area is wider or higher than this.
+const MAX_SIDE: u64 = 1 << 14;
 
 pub(super) fn call(process: &Arc<Process>, number: u64, a: [u64; 6]) -> Outcome {
     let result = match number {
@@ -122,8 +125,6 @@ fn window_event(process: &Process, record: u64, milliseconds: u64) -> Result<u64
 }
 
 fn window_draw(process: &Process, pixels: u64, [stride, x, y, width, height]: [u64; 5]) -> Result<u64, Error> {
-    /// No picture of a client area is wider or higher than this.
-    const MAX_SIDE: u64 = 1 << 14;
     let window = window(process)?;
     if [stride, x, y, width, height].iter().any(|&number| number > MAX_SIDE) || x + width > stride {
         return Err(Error::BadArgument);
@@ -134,15 +135,20 @@ fn window_draw(process: &Process, pixels: u64, [stride, x, y, width, height]: [u
     // ends, and nothing but the picture in its own window has suffered.
     let taken = process.with_memory(|memory| {
         Ok(window.take_over(rect, |row, column, bytes| {
-            memory.space.read(pixels + (row as u64 * stride + column as u64) * 4, bytes)
+            read_pixels(memory, pixels, row as u64 * stride + column as u64, bytes)
         }))
     })?;
     if taken { Ok(0) } else { Err(Error::BadAddress) }
 }
 
+/// Copies pixels of a picture that lies at `pixels` in the memory of the program, from the one
+/// with the number `first` on.
+fn read_pixels(memory: &Memory, pixels: u64, first: u64, bytes: &mut [u8]) -> bool {
+    // The address can be any number, and end right behind this picture.
+    pixels.checked_add(first * 4).is_some_and(|address| memory.space.read(address, bytes))
+}
+
 fn window_draw_part(process: &Process, pixels: u64, [x, y, width, height]: [u64; 4]) -> Result<u64, Error> {
-    /// No picture of a client area is wider or higher than this.
-    const MAX_SIDE: u64 = 1 << 14;
     let window = window(process)?;
     if [x, y, width, height].iter().any(|&number| number > MAX_SIDE) {
         return Err(Error::BadArgument);
@@ -154,8 +160,7 @@ fn window_draw_part(process: &Process, pixels: u64, [x, y, width, height]: [u64;
     // out, so `row` and `column` are never before `y` and `x`.
     let taken = process.with_memory(|memory| {
         Ok(window.take_over(rect, |row, column, bytes| {
-            let place = (row as u64 - y) * width + (column as u64 - x);
-            memory.space.read(pixels + place * 4, bytes)
+            read_pixels(memory, pixels, (row as u64 - y) * width + (column as u64 - x), bytes)
         }))
     })?;
     if taken { Ok(0) } else { Err(Error::BadAddress) }
@@ -166,8 +171,10 @@ fn window_menu(process: &Process, x: u64, y: u64, items: u64, items_len: u64) ->
     let bytes = bytes_in(process, items, items_len, menu::MAX_ENCODED_BYTES)?;
     let items = menu::decode(&bytes).ok_or(Error::BadArgument)?;
     // The point is a signed number of 32 bits in the low half of each
-    // register.
-    window.popup_menu(x as i32, y as i32, items);
+    // register. The desktop reckons with it, and further out than this is no
+    // screen.
+    let point = |value: u64| (value as i32).clamp(-(MAX_SIDE as i32), MAX_SIDE as i32);
+    window.popup_menu(point(x), point(y), items);
     Ok(0)
 }
 
