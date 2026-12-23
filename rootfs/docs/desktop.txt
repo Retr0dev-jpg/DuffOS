@@ -208,6 +208,11 @@ Shortcuts
   desktop when the program is uninstalled. Where a name is taken on the
   desktop, the new shortcut gets a number: "Notepad 2".
 
+  In another language the icon of a program, or of a folder that a new
+  desktop has an icon for, shows the name the Menu has: "Cestino" in
+  Italian. Its file is called "Recycle Bin.link" all the same. A name
+  you have given it yourself stays.
+
 Dragging
 
   Files and folders are dragged from one window to another: out of the

@@ -165,8 +165,8 @@ wait-serial "shell? /> " 10
 
 # Clock tells when a timer is over, though its window comes to the front, and is
 # asked for the page the notification is about. It does so in the language of the
-# user; its window is still in English, and so is what it tells the tests. (In
-# English it rings in p6-clock.)
+# user, whose texts came with the package; what it tells the tests stays English.
+# (In English it rings in p6-clock.)
 line "reg set system/language = it"
 wait-serial "shell? /> " 10
 wait-log "[  OK  ] Changed the language of the desktop (Italiano" 30

@@ -8,8 +8,9 @@ own in /Apps.
 Installing
 
   A program comes as a package: one file whose name ends with ".duff".
-  It holds the program, the files the program brings along, and a sum
-  for each of them, so that a damaged package is noticed.
+  It holds the program, the files the program brings along, its texts in
+  other languages among them, and a sum for each of them, so that a
+  damaged package is noticed.
 
   double-click a package    the Installer reads all of it and says what
                             it holds: the program and its version, the
