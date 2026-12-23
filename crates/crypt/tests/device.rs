@@ -303,8 +303,10 @@ fn a_disk_that_cannot_be_is_refused() {
     assert_eq!(open(&key(), 0..40960), Ok(()));
     assert_eq!(open(&key(), 36864..40960), Ok(()));
     let reversed = Range { start: 8192, end: 4096 };
-    for data in [0..0, 4096..4096, reversed, 0..512, 512..4608, 4096..8193, 0..45056, 40960..45056, 0..u64::MAX, 0..u64::MAX - 4095]
-    {
+    for data in [0..0, 4096..4096, reversed, 0..512, 512..4608, 512..8192, 4096..8193, 0..45056] {
+        assert_eq!(open(&key(), data.clone()), Err(BlockError::OutOfRange), "{data:?}");
+    }
+    for data in [40960..45056, 0..u64::MAX, 0..u64::MAX - 4095] {
         assert_eq!(open(&key(), data.clone()), Err(BlockError::OutOfRange), "{data:?}");
     }
     // The key nobody has filled in, and any other with two halves alike.

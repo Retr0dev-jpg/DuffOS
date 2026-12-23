@@ -541,6 +541,8 @@ fn names_that_are_too_long_end_with_a_whole_letter() {
     assert_eq!(area.label(), "è".repeat(32));
     area.set_label(&["a", &long].concat());
     assert_eq!(area.label(), ["a", &"è".repeat(31)].concat());
+    // Nor is half a letter on the disk.
+    assert_eq!(area.write()[126..128], [0xA8, 0]);
     area.set_label("short");
     assert_eq!(area.label(), "short");
     let full = "0123456789abcdef".repeat(4);
