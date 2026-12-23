@@ -47,6 +47,8 @@ pub mod boot;
 #[cfg(feature = "gui")]
 pub mod clipboard;
 pub mod cpu;
+#[cfg(feature = "gui")]
+pub mod disk;
 pub mod drag;
 pub mod env;
 #[cfg(feature = "gui")]

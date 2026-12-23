@@ -1,7 +1,8 @@
-//! What the computer starts: the list of systems that its firmware has, and which
-//! of them comes next. For programs of the system.
+//! How this system was started ([`info`]), and what the computer starts next: the list
+//! of systems that its firmware has, and which of them it takes. For programs of the
+//! system.
 //!
-//! The firmware keeps that in variables ([`duffos_boot::variables`] has those that
+//! The firmware keeps the list in variables ([`duffos_boot::variables`] has those that
 //! can be used, [`duffos_boot::entry`] what is in them). Not every computer lets
 //! them be used while a system runs, and one on which that went wrong is not asked
 //! again. A program that would like to have something there, but gets on without,
@@ -19,14 +20,107 @@ use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use core::fmt;
 
-use duffos_abi::{Error, call};
+use duffos_abi::{BootInfo, Error, boot as abi, call, disk};
 pub use duffos_boot::entry::{self, LoadOption, Variables};
 pub use duffos_boot::origin::HardDrive;
+pub use duffos_boot::secure::SecureBoot;
 use duffos_boot::variables::MAX_BYTES;
 use duffos_fs::gpt::Guid;
 use duffos_lang::{Plain, Say, Speaker, shown};
 
 use crate::{fs, sys};
+
+/// How this system was started.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Info {
+    /// The boot manager of DuffOS has started it. Without one there is no version to go
+    /// back to, and nobody to tell what the next start is to do.
+    pub manager: bool,
+    /// Only what is needed to put something right is running.
+    pub safe: bool,
+    /// It was started to be put right. That is always safe mode as well.
+    pub recovery: bool,
+    /// This is the first start of a new version.
+    pub trial: bool,
+    /// The version whose first start has failed, which is why this one runs.
+    pub refused: Option<String>,
+    /// The volume of the system is in memory: it was started from a live medium.
+    pub live: bool,
+    /// Whether the firmware only starts what is signed.
+    pub secure_boot: SecureBoot,
+    /// The number of the disk the firmware has started it from ([`crate::disk::list`]).
+    /// `None` if that is a CD, or a disk DuffOS has no driver for.
+    pub disk: Option<u32>,
+    /// The partition of that disk with the boot files.
+    pub partition: Option<BootPartition>,
+    /// The volume of the system. `None` if there is none that can be used.
+    pub root: Option<Root>,
+}
+
+/// The partition the firmware has started the system from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BootPartition {
+    /// Its number in the partition table, counted from one.
+    pub number: u32,
+    /// Where it is, in sectors of 512 bytes.
+    pub first: u64,
+    pub sectors: u64,
+    /// `None` on a disk that was divided in the older way (MBR).
+    pub guid: Option<Guid>,
+}
+
+/// Where the volume of the system is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Root {
+    /// The number of the disk.
+    pub disk: u32,
+    /// The number of the partition, counted from one, and its GUID.
+    pub partition: u32,
+    pub guid: Guid,
+}
+
+impl From<BootInfo> for Info {
+    fn from(record: BootInfo) -> Self {
+        let has = |flag: u32| record.flags & flag != 0;
+        let number = |disk: u32| (disk != disk::NONE).then_some(disk);
+        Self {
+            manager: has(abi::MANAGER),
+            safe: has(abi::SAFE),
+            recovery: has(abi::RECOVERY),
+            trial: has(abi::TRIAL),
+            refused: has(abi::WENT_BACK).then(|| record.refused().into()),
+            live: has(abi::LIVE),
+            secure_boot: match record.secure_boot {
+                abi::SECURE_BOOT_OFF => SecureBoot::Off,
+                abi::SECURE_BOOT_ON => SecureBoot::On,
+                abi::SECURE_BOOT_SETUP => SecureBoot::SetupMode,
+                _ => SecureBoot::NotOffered,
+            },
+            disk: number(record.boot_disk),
+            partition: (record.boot_partition != 0).then_some(BootPartition {
+                number: record.boot_partition,
+                first: record.boot_first,
+                sectors: record.boot_sectors,
+                guid: Some(Guid(record.boot_guid)).filter(|&guid| guid != Guid::UNUSED),
+            }),
+            root: number(record.root_disk).map(|disk| Root {
+                disk,
+                partition: record.root_partition,
+                guid: Guid(record.root_guid),
+            }),
+        }
+    }
+}
+
+/// How this system was started.
+pub fn info() -> Result<Info, Error> {
+    let mut record = BootInfo::empty();
+    let length = core::mem::size_of::<BootInfo>() as u64;
+    // SAFETY: the kernel writes at most `length` bytes to the address, which is that of a
+    // record of this function with that length.
+    unsafe { sys::ask(call::BOOT_INFO, [(&raw mut record) as u64, length, 0, 0, 0, 0]) }?;
+    Ok(record.into())
+}
 
 /// Why a variable could not be read or written: "the firmware reported an error
 /// (SetVariable answers OUT_OF_RESOURCES)". In English as it stands, and through
@@ -177,6 +271,30 @@ pub fn remove_entry(partition: Guid) -> Result<usize, entry::EntryError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_the_system_says_about_its_start() {
+        let mut record = BootInfo::empty();
+        let nothing = Info::from(record);
+        assert_eq!((nothing.disk, nothing.partition, nothing.root, nothing.refused), (None, None, None, None));
+        assert!(!nothing.safe && !nothing.manager && !nothing.live);
+        assert_eq!(nothing.secure_boot, SecureBoot::NotOffered);
+
+        record.flags = abi::MANAGER | abi::SAFE | abi::WENT_BACK;
+        record.secure_boot = abi::SECURE_BOOT_SETUP;
+        record.set_refused("0.8.0");
+        record.boot_disk = 1;
+        // A stick with a table of the older kind.
+        (record.boot_partition, record.boot_first, record.boot_sectors) = (1, 2048, 4096);
+        (record.root_disk, record.root_partition, record.root_guid) = (0, 2, [7; 16]);
+        let info = Info::from(record);
+        assert!(info.manager && info.safe && !info.recovery && !info.trial && !info.live);
+        assert_eq!(info.refused.as_deref(), Some("0.8.0"));
+        assert_eq!(info.secure_boot, SecureBoot::SetupMode);
+        assert_eq!(info.disk, Some(1));
+        assert_eq!(info.partition, Some(BootPartition { number: 1, first: 2048, sectors: 4096, guid: None }));
+        assert_eq!(info.root, Some(Root { disk: 0, partition: 2, guid: Guid([7; 16]) }));
+    }
 
     #[test]
     fn whoever_does_without_the_variables_hears_of_no_error() {

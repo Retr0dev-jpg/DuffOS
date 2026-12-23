@@ -1,0 +1,301 @@
+//! Disks as such, for programs of the system that install one, repair one or divide a
+//! disk. Everything else about files is in [`crate::fs`].
+//!
+//! [`list`] tells which disks there are, and an [`OpenDisk`] is one of them as a
+//! [`BlockDevice`], which is what `duffos-fs` works with. All of it can be read. To write
+//! to a part of it a program has to claim that part first ([`OpenDisk::claim`]), and does
+//! not get it if a volume that is mounted lies there or if another program has it. What
+//! is outside of the claims cannot be written to.
+//!
+//! ```ignore
+//! use duffos_fs::block::Partition;
+//!
+//! let mut disk = OpenDisk::new(&disk::list()?[1]);
+//! disk.claim(first, sectors)?;
+//! let partition = Partition::new(disk, first, sectors)?;
+//! ```
+//!
+//! Numbers of sectors are in units of 512 bytes, whatever the disk has.
+
+use alloc::string::String;
+use alloc::vec::Vec;
+use core::fmt;
+
+use duffos_abi::disk::{self as abi, MAX_BYTES};
+use duffos_abi::{DiskRecord, Error, call, from_bytes};
+pub use duffos_abi::disk::MAX_CLAIMS;
+use duffos_fs::block::{BlockDevice, BlockError, SECTOR_SIZE, check_range};
+
+use crate::sys;
+
+/// How a disk is connected.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Bus {
+    Sata,
+    Usb,
+    Nvme,
+    /// It is in memory: the image that a live medium has brought along.
+    Memory,
+    /// In a way this program does not know.
+    Other,
+}
+
+/// A disk of the computer.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Disk {
+    /// The number that the system knows it by, also in its log. No other disk gets it
+    /// before the next start.
+    pub number: u32,
+    /// What it calls itself.
+    pub name: String,
+    /// Empty if it does not say one.
+    pub serial: String,
+    pub bus: Bus,
+    /// Its size, in units of 512 bytes.
+    pub sectors: u64,
+    /// The size of its own sectors in bytes. A claim begins and ends with one.
+    pub sector_bytes: u32,
+    /// Meant to be taken out, as a stick is.
+    pub removable: bool,
+    /// The volume that this system runs from is on it.
+    pub holds_root: bool,
+    /// The firmware has started this system from it.
+    pub started_from: bool,
+}
+
+impl From<DiskRecord> for Disk {
+    fn from(record: DiskRecord) -> Self {
+        let has = |flag: u32| record.flags & flag != 0;
+        Self {
+            number: record.number,
+            name: record.name().into(),
+            serial: record.serial().into(),
+            bus: match record.bus {
+                abi::BUS_SATA => Bus::Sata,
+                abi::BUS_USB => Bus::Usb,
+                abi::BUS_NVME => Bus::Nvme,
+                abi::BUS_MEMORY => Bus::Memory,
+                _ => Bus::Other,
+            },
+            sectors: record.sectors,
+            sector_bytes: record.sector_bytes,
+            removable: has(abi::REMOVABLE),
+            holds_root: has(abi::HOLDS_ROOT),
+            started_from: has(abi::STARTED_FROM),
+        }
+    }
+}
+
+/// The disks that are there now, in the order of their numbers.
+pub fn list() -> Result<Vec<Disk>, Error> {
+    const RECORD: usize = core::mem::size_of::<DiskRecord>();
+    let mut buffer = alloc::vec![0u8; 8 * RECORD];
+    loop {
+        let (buffer_at, buffer_len) = sys::span_mut(&mut buffer);
+        // SAFETY: the kernel writes at most `buffer_len` bytes to the buffer, which is
+        // this function's.
+        let needed = unsafe { sys::ask(call::DISK_LIST, [buffer_at, buffer_len, 0, 0, 0, 0]) }? as usize;
+        if needed <= buffer.len() {
+            let records = buffer[..needed].as_chunks::<RECORD>().0;
+            return Ok(records.iter().filter_map(|record| from_bytes::<DiskRecord>(record)).map(Disk::from).collect());
+        }
+        buffer.resize(needed, 0);
+    }
+}
+
+/// A part of a disk that this program may write to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Claim {
+    number: u64,
+    first: u64,
+    sectors: u64,
+}
+
+/// The claim that the sector `lba` is in, and how many of `bytes` bytes from there on.
+fn claim_at(claims: &[Claim], lba: u64, bytes: usize) -> Option<(Claim, usize)> {
+    let claim = claims.iter().find(|claim| lba >= claim.first && lba - claim.first < claim.sectors)?;
+    let left = (claim.sectors - (lba - claim.first)).saturating_mul(SECTOR_SIZE as u64);
+    Some((*claim, usize::try_from(left).map_or(bytes, |left| left.min(bytes))))
+}
+
+/// Whether every sector of a piece is in a claim, of one or of several that follow each
+/// other.
+fn is_claimed(claims: &[Claim], mut lba: u64, mut bytes: usize) -> bool {
+    while bytes > 0 {
+        let Some((_, length)) = claim_at(claims, lba, bytes) else {
+            return false;
+        };
+        lba += (length / SECTOR_SIZE) as u64;
+        bytes -= length;
+    }
+    true
+}
+
+/// A disk that this program uses. What it has claimed goes back to the system when this
+/// is dropped, or when the program ends.
+pub struct OpenDisk {
+    number: u32,
+    sectors: u64,
+    sector_bytes: u32,
+    claims: Vec<Claim>,
+}
+
+impl OpenDisk {
+    /// For reading, at first.
+    pub fn new(disk: &Disk) -> Self {
+        Self {
+            number: disk.number,
+            sectors: disk.sectors,
+            sector_bytes: disk.sector_bytes,
+            claims: Vec::new(),
+        }
+    }
+
+    /// Takes a part of the disk to write to: `sectors` sectors from `first` on, which begin
+    /// and end with a sector of the disk's own. [`Error::InUse`] if a volume that is
+    /// mounted has some of them, or anybody who has claimed them; [`Error::TooManyOpen`]
+    /// if this program has [`MAX_CLAIMS`] parts of disks already.
+    pub fn claim(&mut self, first: u64, sectors: u64) -> Result<(), Error> {
+        let number = sys::ask_plain(call::DISK_CLAIM, [self.number as u64, first, sectors, 0, 0, 0])?;
+        self.claims.push(Claim { number, first, sectors });
+        Ok(())
+    }
+
+    /// Gives everything back that was claimed. What was written and is to outlast a power
+    /// cut needs a [`flush`](BlockDevice::flush) first.
+    pub fn release(&mut self) {
+        for claim in self.claims.drain(..) {
+            let _ = sys::ask_plain(call::DISK_RELEASE, [claim.number, 0, 0, 0, 0, 0]);
+        }
+    }
+}
+
+impl Drop for OpenDisk {
+    fn drop(&mut self) {
+        self.release();
+    }
+}
+
+impl fmt::Debug for OpenDisk {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "disk {} with {:?}", self.number, self.claims)
+    }
+}
+
+/// The error of a system call as a block device names it.
+fn device_error(error: Error) -> BlockError {
+    match error {
+        Error::DiskOutOfRange | Error::NotAllowed => BlockError::OutOfRange,
+        Error::DiskTimeout => BlockError::Timeout,
+        Error::DiskRemoved => BlockError::Removed,
+        Error::Unsupported => BlockError::Unsupported,
+        _ => BlockError::DeviceError,
+    }
+}
+
+impl BlockDevice for OpenDisk {
+    fn sector_count(&self) -> u64 {
+        self.sectors
+    }
+
+    fn native_sector_bytes(&self) -> u32 {
+        self.sector_bytes
+    }
+
+    fn read(&mut self, lba: u64, buffer: &mut [u8]) -> Result<(), BlockError> {
+        check_range(self.sectors, lba, buffer.len())?;
+        for (index, piece) in buffer.chunks_mut(MAX_BYTES).enumerate() {
+            let first = lba + (index * (MAX_BYTES / SECTOR_SIZE)) as u64;
+            let (piece_at, piece_len) = sys::span_mut(piece);
+            // SAFETY: the kernel writes `piece_len` bytes to the address, which are those of
+            // the piece.
+            unsafe { sys::ask(call::DISK_READ, [self.number as u64, first, piece_at, piece_len, 0, 0]) }
+                .map_err(device_error)?;
+        }
+        Ok(())
+    }
+
+    /// What does not lie in the claims altogether is [`BlockError::OutOfRange`], and none of
+    /// it is written.
+    fn write(&mut self, mut lba: u64, mut data: &[u8]) -> Result<(), BlockError> {
+        check_range(self.sectors, lba, data.len())?;
+        if !is_claimed(&self.claims, lba, data.len()) {
+            return Err(BlockError::OutOfRange);
+        }
+        while !data.is_empty() {
+            let (claim, length) = claim_at(&self.claims, lba, data.len().min(MAX_BYTES)).ok_or(BlockError::OutOfRange)?;
+            let (piece, rest) = data.split_at(length);
+            let (piece_at, piece_len) = sys::span(piece);
+            // SAFETY: the kernel only reads the piece.
+            unsafe { sys::ask(call::DISK_WRITE, [claim.number, lba, piece_at, piece_len, 0, 0]) }.map_err(device_error)?;
+            lba += (length / SECTOR_SIZE) as u64;
+            data = rest;
+        }
+        Ok(())
+    }
+
+    fn flush(&mut self) -> Result<(), BlockError> {
+        // The whole disk commits what it has. Without a claim nothing was written.
+        match self.claims.first() {
+            Some(claim) => sys::ask_plain(call::DISK_FLUSH, [claim.number, 0, 0, 0, 0, 0]).map(|_| ()).map_err(device_error),
+            None => Ok(()),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_disk_as_the_system_tells_of_it() {
+        let mut record = DiskRecord::empty();
+        record.set_texts("QEMU HARDDISK", "QM00001");
+        (record.number, record.bus, record.sectors, record.sector_bytes) = (3, abi::BUS_USB, 4096, 512);
+        record.flags = abi::REMOVABLE | abi::STARTED_FROM;
+        let disk = Disk::from(record);
+        assert_eq!((disk.name.as_str(), disk.serial.as_str()), ("QEMU HARDDISK", "QM00001"));
+        assert_eq!((disk.number, disk.bus, disk.sectors), (3, Bus::Usb, 4096));
+        assert!(disk.removable && disk.started_from && !disk.holds_root);
+        record.bus = 77;
+        assert_eq!(Disk::from(record).bus, Bus::Other);
+    }
+
+    #[test]
+    fn a_piece_is_written_if_all_of_it_is_claimed() {
+        let claim = |number, first, sectors| Claim { number, first, sectors };
+        // Two that follow each other, in the order they were not claimed in, and one apart.
+        let claims = [claim(1, 100, 50), claim(2, 50, 50), claim(3, 1000, 8)];
+        for (lba, sectors, whole) in [
+            (50, 100, true),
+            (50, 101, false),
+            (49, 1, false),
+            (149, 1, true),
+            (150, 1, false),
+            (1000, 8, true),
+            (999, 2, false),
+            (0, 0, true),
+        ] {
+            assert_eq!(is_claimed(&claims, lba, sectors * SECTOR_SIZE), whole, "{sectors} from {lba}");
+        }
+        assert!(!is_claimed(&[], 0, SECTOR_SIZE));
+        assert_eq!(claim_at(&claims, 90, 20 * SECTOR_SIZE), Some((claims[1], 10 * SECTOR_SIZE)));
+        assert_eq!(claim_at(&claims, 100, 20 * SECTOR_SIZE), Some((claims[0], 20 * SECTOR_SIZE)));
+        // As large as a disk can be.
+        let whole = [claim(1, 0, u64::MAX)];
+        assert_eq!(claim_at(&whole, 5, 1 << 20), Some((whole[0], 1 << 20)));
+    }
+
+    #[test]
+    fn errors_keep_their_meaning() {
+        for (error, block) in [
+            (Error::DiskRemoved, BlockError::Removed),
+            (Error::DiskTimeout, BlockError::Timeout),
+            (Error::DiskDeviceError, BlockError::DeviceError),
+            (Error::NotAllowed, BlockError::OutOfRange),
+            (Error::Interrupted, BlockError::DeviceError),
+        ] {
+            assert_eq!(device_error(error), block);
+        }
+    }
+}
