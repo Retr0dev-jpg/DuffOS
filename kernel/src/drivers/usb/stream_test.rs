@@ -11,6 +11,7 @@
 //! takes no device.
 
 use alloc::boxed::Box;
+use alloc::format;
 use alloc::vec;
 use alloc::vec::Vec;
 
@@ -20,7 +21,7 @@ use duffos_kcore::usb::{Setup, TransferType};
 use crate::klog::{log_fail, log_info, log_ok};
 use crate::mm::dma::DmaBuffer;
 use crate::sync::Signal;
-use crate::task;
+use crate::task::{self, TaskId};
 use crate::time;
 
 use super::class::{Claim, ClassDriver, DeviceInfo, Function, Stage, StartError};
@@ -67,7 +68,7 @@ impl ClassDriver for Driver {
         }
         let number = group.only_interface()?;
         let code = device.interface(number)?.header.code;
-        let (endpoints, function) = if (code.class, code.subclass) == AUDIO_STREAMING {
+        let (endpoints, test) = if (code.class, code.subclass) == AUDIO_STREAMING {
             (vec![], Test::Sound { interface: number })
         } else if (device.vendor, device.product) == NETWORK_ADAPTER && code.class == COMMUNICATION_DATA {
             let interface = device.interface(number)?;
@@ -84,7 +85,7 @@ impl ClassDriver for Driver {
         Some(Claim {
             interfaces: vec![number],
             endpoints,
-            function: Box::new(function),
+            function: Box::new(Tried { test, task: None }),
         })
     }
 }
@@ -96,9 +97,25 @@ enum Test {
     Network { answers: u8, requests: u8 },
 }
 
-impl Function for Test {
+/// A test, and the task that carries it out.
+struct Tried {
+    test: Test,
+    task: Option<TaskId>,
+}
+
+impl Drop for Tried {
+    fn drop(&mut self) {
+        // The device is gone by now, and the task has been told. A task that has
+        // ended keeps its stack until somebody has waited for it.
+        if let Some(task) = self.task {
+            task::join(task, PATIENCE_MS);
+        }
+    }
+}
+
+impl Function for Tried {
     fn description(&self) -> &'static str {
-        match self {
+        match self.test {
             Test::Sound { .. } => "sound test",
             Test::Network { .. } => "network test",
         }
@@ -110,7 +127,7 @@ impl Function for Test {
 
     fn start(&mut self, device: &DeviceInfo) -> Result<(), StartError> {
         let (id, place) = (device.id, device.place);
-        let started = match *self {
+        let started = match self.test {
             Test::Sound { interface } => {
                 let speaker = Speaker::find(device, interface).ok_or_else(|| {
                     StartError::Unusable("it has no setting in which it takes sound".into())
@@ -122,7 +139,8 @@ impl Function for Test {
                 task::spawn("usb-network-test", move || say_the_end(NETWORK, place, adapter.test(place)))
             }
         };
-        started.map(drop).map_err(|error| StartError::Failed(alloc::format!("{error}")))
+        self.task = Some(started.map_err(|error| StartError::Failed(format!("{error}")))?);
+        Ok(())
     }
 
     fn removed(&mut self, _device: &DeviceInfo) {}
