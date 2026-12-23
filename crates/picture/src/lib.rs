@@ -174,7 +174,7 @@ pub enum PictureError {
     Unknown,
     /// It is larger than the caller takes; this large.
     TooLarge(Size),
-    /// It contradicts itself; the words say where.
+    /// It was cut off, or something in it is wrong; the words say what.
     Damaged(&'static str),
     /// It is a kind of picture that is not read here; the words say which.
     NotSupported(&'static str),

@@ -16,6 +16,9 @@ thread_local! {
     static MOST: Cell<usize> = const { Cell::new(0) };
 }
 
+/// A program has 256 KiB for its stack.
+const STACK_BYTES: usize = 96 * 1024;
+
 struct Counter;
 
 #[global_allocator]
@@ -247,4 +250,17 @@ fn a_small_file_does_not_become_a_large_one() {
     let (picture, most) = most(|| decode(&long, size));
     assert!(picture == decode(&jpeg, size));
     assert!(most <= promised(size), "{most}");
+}
+
+#[test]
+fn a_small_stack_is_enough() {
+    for name in ["rgba16-interlaced.png", "palette8.png", "420.jpg", "ycck-steps.jpg", "apart.jpg", "turned-6.jpg", "moving.gif", "v5-32.bmp", "runs-4.bmp"] {
+        let read = move || {
+            let bytes = sample(name);
+            let size = probe(&bytes).unwrap().1;
+            decode(&bytes, size).unwrap().size() == size
+        };
+        let thread = std::thread::Builder::new().stack_size(STACK_BYTES).spawn(read).unwrap();
+        assert!(thread.join().unwrap(), "{name}");
+    }
 }
