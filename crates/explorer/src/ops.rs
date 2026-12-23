@@ -13,8 +13,9 @@ use duffos_fs::{FsError, WriteMode, path};
 
 use crate::{Files, inside, names};
 
-/// Files are copied in pieces of this many bytes.
-const PIECE: usize = 64 * 1024;
+/// Files are copied in pieces of this many bytes: every piece costs a few
+/// requests to the disk beside its own, to find where the file goes on.
+const PIECE: usize = 1024 * 1024;
 
 /// Why an operation did not finish.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

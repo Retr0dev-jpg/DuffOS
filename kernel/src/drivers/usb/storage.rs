@@ -8,9 +8,10 @@
 //!
 //! * One command at a time, waited for. Every disk in the list of disks has
 //!   a lock, which serializes the requests to it.
-//! * Data passes through a 64 KiB buffer of the driver, as in the AHCI
-//!   driver, so a command moves no more than that. The buffer does not
-//!   cross a 64 KiB boundary, which lets one transfer request describe it.
+//! * Data passes through a buffer of the driver, as in the AHCI driver. It has
+//!   1 MiB for a disk that is connected at the speed of USB 3, and 64 KiB for
+//!   others, and no command moves more. Some older sticks and adapters do not
+//!   take longer ones, and other systems do the same.
 //! * Only the first logical unit of a device is used.
 //!
 //! When something goes wrong, the driver follows the recovery the
@@ -34,7 +35,7 @@ use duffos_kcore::scsi::{
     DEVICE_TYPE_DISK, INQUIRY_BYTES, SENSE_BYTES, Sense, StatusError, sense_key,
 };
 use duffos_kcore::usb::configuration::Group;
-use duffos_kcore::usb::{Kind, TransferType};
+use duffos_kcore::usb::{Kind, Speed, TransferType};
 
 use crate::drivers::disk;
 use crate::klog::{log_info, log_ok, log_warn};
@@ -46,9 +47,11 @@ use super::class::{Claim, ClassDriver, DeviceInfo, Function, Stage, StartError};
 use super::topology::Place;
 use super::xhci::{self, DeviceId, EndpointSpec, UsbError};
 
-/// Size of the buffer the data of commands passes through, and so the most one
-/// command moves: a whole number of sectors, whichever size those of the disk have.
+/// Size of the buffer the data of commands passes through, and that of a fast
+/// disk: whole numbers of sectors, whichever size those of the disk have. At a
+/// multiple of the first it can be of any length ([`xhci::transfer`]).
 const DATA_BYTES: usize = 64 * 1024;
+const FAST_DATA_BYTES: usize = 1024 * 1024;
 /// Where in their buffer the command wrapper and the status wrapper lie, and what the
 /// device says about a command that failed. That does not go where data goes: a write
 /// may be sent again after it.
@@ -141,7 +144,7 @@ impl Function for Storage {
             return Err(StartError::NotUsed("disks are only looked for when the system starts".into()));
         }
         let place = device.place;
-        let found = probe(device.id, place, self.interface)?;
+        let found = probe(device.id, place, self.interface, device.speed)?;
         let info = found.info;
         let title = format!("{} {} on USB port {place}", info.vendor, info.product);
         let registered = disk::register(title, place.for_disk(), found)
@@ -300,9 +303,10 @@ impl Drop for UsbDisk {
 
 /// Starts to use a mass-storage interface of the device `id` at `place`: asks
 /// the device what it is, waits for it to be ready and asks for its size.
-fn probe(id: DeviceId, place: Place, interface: Interface) -> Result<UsbDisk, StorageError> {
-    let (Some(wrappers), Some(data)) = (DmaBuffer::new(WRAPPER_BYTES), DmaBuffer::aligned(DATA_BYTES, DATA_BYTES))
-    else {
+fn probe(id: DeviceId, place: Place, interface: Interface, speed: Speed) -> Result<UsbDisk, StorageError> {
+    let fast = (speed == Speed::Super).then(|| DmaBuffer::aligned(FAST_DATA_BYTES, DATA_BYTES)).flatten();
+    let data = fast.or_else(|| DmaBuffer::aligned(DATA_BYTES, DATA_BYTES));
+    let (Some(wrappers), Some(data)) = (DmaBuffer::new(WRAPPER_BYTES), data) else {
         return Err(StorageError::OutOfMemory);
     };
     let mut disk = UsbDisk {
@@ -553,7 +557,7 @@ impl BlockDevice for UsbDisk {
     fn read(&mut self, lba: u64, buffer: &mut [u8]) -> Result<(), BlockError> {
         let bytes = self.info.sectors.bytes;
         let mut first = self.info.sectors.first_of(lba, buffer.len())?;
-        for chunk in buffer.chunks_mut(DATA_BYTES) {
+        for chunk in buffer.chunks_mut(self.data.len()) {
             let sectors = (chunk.len() / bytes as usize) as u16;
             let command = Command::read(first, sectors, bytes);
             match self.command(&command, IO_TIMEOUT_MS) {
@@ -569,7 +573,7 @@ impl BlockDevice for UsbDisk {
     fn write(&mut self, lba: u64, data: &[u8]) -> Result<(), BlockError> {
         let bytes = self.info.sectors.bytes;
         let mut first = self.info.sectors.first_of(lba, data.len())?;
-        for chunk in data.chunks(DATA_BYTES) {
+        for chunk in data.chunks(self.data.len()) {
             let sectors = (chunk.len() / bytes as usize) as u16;
             self.data.write(0, chunk);
             let command = Command::write(first, sectors, bytes);

@@ -16,8 +16,10 @@ use crate::{fs, random};
 /// The most a single call writes to a file. Larger files are written in
 /// pieces, the later ones added to the end.
 const MAX_WRITE_BYTES: usize = 16 * 1024 * 1024;
-/// Files are read through a buffer of this size.
-const READ_BUFFER_BYTES: usize = 64 * 1024;
+/// Files are read through a buffer of this size, or of the second if there is no
+/// memory for that. Every piece costs a few requests to the disk beside its own.
+const READ_BUFFER_BYTES: usize = 1024 * 1024;
+const SMALL_READ_BUFFER_BYTES: usize = 64 * 1024;
 /// The folders at the top of the volume that only programs of the system
 /// may change anything in.
 const PROTECTED_FOLDERS: [&str; 2] = ["System", "Apps"];
@@ -225,10 +227,12 @@ fn fs_read(process: &Process, path: u64, path_len: u64, offset: u64, buffer: u64
     let wanted = length(buffer_len)?;
     check(process, buffer, wanted, true)?;
     let mut piece = Vec::new();
-    piece
-        .try_reserve_exact(wanted.min(READ_BUFFER_BYTES))
-        .map_err(|_| Error::NoMemory)?;
-    piece.resize(wanted.min(READ_BUFFER_BYTES), 0);
+    let mut fits = wanted.min(READ_BUFFER_BYTES);
+    if piece.try_reserve_exact(fits).is_err() {
+        fits = fits.min(SMALL_READ_BUFFER_BYTES);
+        piece.try_reserve_exact(fits).map_err(|_| Error::NoMemory)?;
+    }
+    piece.resize(fits, 0);
     let mut done = 0;
     while done < wanted {
         let ask = (wanted - done).min(piece.len());
