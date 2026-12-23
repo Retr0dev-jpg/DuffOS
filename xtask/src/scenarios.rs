@@ -278,6 +278,9 @@ pub fn run(paths: &Paths, filters: &[String], jobs: usize, part: Option<Part>, f
     if let Some(processors) = for_all.processors {
         println!("Processors: {processors}, but for the scenarios that say themselves how many they want");
     }
+    if let Some(bus) = for_all.disk_bus {
+        println!("The disk is attached by {bus:?}, but for the scenarios that say themselves how it is");
+    }
 
     // Whether QEMU gives what the scenarios ask for. It is asked once for
     // each thing.

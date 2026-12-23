@@ -151,6 +151,9 @@ OPTIONS for test:
 OPTIONS for test and script:
     --smp <n>            Give every machine n processors whose scenario does not say
                          itself how many it has (`option qemu -smp ...`)
+    --disk-bus <bus>     Attach the disk of every machine by sata, usb, usb2 or nvme whose
+                         scenario does not say itself how (`option disk-bus ...`), to
+                         run whole sessions on such a disk
 
 OPTIONS for vmware:
     --usb                Write another machine (build/vmware-usb/DuffOS.vmx): no SATA disk,
@@ -293,6 +296,22 @@ fn take_processors(args: &mut Vec<String>) -> Result<Option<u32>> {
     }
 }
 
+/// Removes `--disk-bus <bus>` from the argument list and returns the bus.
+fn take_disk_bus(args: &mut Vec<String>) -> Result<Option<Bus>> {
+    let Some(value) = take_option(args, "--disk-bus")? else {
+        return Ok(None);
+    };
+    Bus::parse(&value).map(Some).ok_or_else(|| format!("unknown disk bus {value:?}").into())
+}
+
+/// Removes from the argument list what it says about the machines of all scripts.
+fn take_for_all(args: &mut Vec<String>) -> Result<script::ForAll> {
+    Ok(script::ForAll {
+        processors: take_processors(args)?,
+        disk_bus: take_disk_bus(args)?,
+    })
+}
+
 fn reject_leftovers(args: &[String]) -> Result<()> {
     match args.first() {
         Some(arg) => Err(format!("unexpected argument {arg:?} (see `cargo xtask help`)").into()),
@@ -383,7 +402,7 @@ fn run() -> Result<()> {
             println!("Open it in VMware Workstation or Player (File > Open) and power it on.");
         }
         "script" => {
-            let for_all = script::ForAll { processors: take_processors(&mut args)? };
+            let for_all = take_for_all(&mut args)?;
             if args.is_empty() {
                 return Err("script needs a file argument".into());
             }
@@ -405,7 +424,7 @@ fn run() -> Result<()> {
             let part = take_option(&mut args, "--part")?
                 .map(|value| scenarios::Part::parse(&value))
                 .transpose()?;
-            let for_all = script::ForAll { processors: take_processors(&mut args)? };
+            let for_all = take_for_all(&mut args)?;
             if let Some(option) = args.iter().find(|arg| arg.starts_with('-')) {
                 return Err(format!("unexpected argument {option:?} (see `cargo xtask help`)").into());
             }
@@ -453,5 +472,16 @@ mod tests {
         for wrong in [&["--smp"][..], &["--smp", "0"], &["--smp", "-1"], &["--smp", "all"]] {
             assert!(take(wrong).is_err(), "{wrong:?}");
         }
+    }
+
+    #[test]
+    fn what_is_said_about_all_machines_is_taken_out_of_the_words() {
+        let words = |text: &str| text.split(' ').map(String::from).collect::<Vec<_>>();
+        let mut args = words("m4-shell --disk-bus nvme m7-disk --smp 2");
+        let for_all = take_for_all(&mut args).unwrap();
+        assert_eq!((for_all.processors, for_all.disk_bus), (Some(2), Some(Bus::Nvme)));
+        assert_eq!(args, words("m4-shell m7-disk"));
+        assert_eq!(take_for_all(&mut words("m4-shell")).unwrap(), script::ForAll::default());
+        assert!(take_for_all(&mut words("--disk-bus floppy")).is_err());
     }
 }

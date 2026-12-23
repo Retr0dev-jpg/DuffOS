@@ -11,8 +11,10 @@
 //!                               image)
 //! option disk-bus <bus>         attach the disk by sata (default), by usb (a USB disk
 //!                               that works at the speed of USB 3), by usb2 (a USB
-//!                               disk on a controller without USB 3 ports), by nvme or
-//!                               by virtio (DuffOS has no driver for these two)
+//!                               disk on a controller without USB 3 ports), by nvme (a
+//!                               controller of its own) or by virtio (DuffOS has no
+//!                               driver for that). `cargo xtask test --disk-bus <bus>`
+//!                               says it for every scenario that does not
 //! option disk-fault <kind> <n>  make every read (kind "read") or write ("write")
 //!                               that touches sector <n> fail: of the disk image, of
 //!                               the first further disk with `option media target`, or
@@ -98,6 +100,8 @@ const SYSTEM_PARTITION: &str = "DuffOS";
 #[derive(Debug, Default)]
 pub struct DiskOptions {
     pub keep_image: bool,
+    /// The script says how the disk is attached that the machine starts from.
+    pub names_its_bus: bool,
     /// The size the disk image file is grown to, in MiB.
     grown_to_mib: Option<u64>,
     /// Sectors of the disk image to fill with zeros.
@@ -119,6 +123,7 @@ fn media(options: &mut ScriptOptions, words: &Words) -> Result<()> {
 fn disk_bus(options: &mut ScriptOptions, words: &Words) -> Result<()> {
     let name = words.text(0)?;
     options.config.disks.bus = Bus::parse(name).ok_or_else(|| format!("unknown disk bus {name:?}"))?;
+    options.disk.names_its_bus = true;
     Ok(())
 }
 
@@ -223,7 +228,7 @@ pub(super) fn prepare(
     built: &Built,
     output: &Output,
 ) -> Result<FromTheHost> {
-    let DiskOptions { keep_image, grown_to_mib, zero_sectors, added_files, targets } = &options.disk;
+    let DiskOptions { keep_image, grown_to_mib, zero_sectors, added_files, targets, .. } = &options.disk;
     let features = options.features.as_deref();
     // From here on by their whole paths.
     let in_repository = |added: &AddedFile| AddedFile { file: paths.root.join(&added.file), ..added.clone() };

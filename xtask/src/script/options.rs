@@ -19,6 +19,7 @@
 //! ```
 
 use crate::Result;
+use crate::qemu::disk::Bus;
 use crate::qemu::{self, Need, QemuConfig};
 
 use super::disk::DiskOptions;
@@ -83,12 +84,20 @@ impl ScriptOptions {
 pub struct ForAll {
     /// How many processors a machine has whose script does not say it.
     pub processors: Option<u32>,
+    /// How the disk is attached that a machine starts from, if its script does
+    /// not say it.
+    pub disk_bus: Option<Bus>,
 }
 
 impl ForAll {
     pub(super) fn apply_to(&self, options: &mut ScriptOptions) {
         if !options.config.names_its_processors() {
             options.config.machine.processors = self.processors;
+        }
+        if let Some(bus) = self.disk_bus
+            && !options.disk.names_its_bus
+        {
+            options.config.disks.bus = bus;
         }
     }
 }
@@ -151,12 +160,25 @@ mod tests {
     fn the_processors_of_all_are_not_for_a_machine_that_names_its_own() {
         let processors = |script: &str, for_all: Option<u32>| {
             let (mut options, _) = parse(script).unwrap();
-            ForAll { processors: for_all }.apply_to(&mut options);
+            ForAll { processors: for_all, ..ForAll::default() }.apply_to(&mut options);
             options.config.machine.processors
         };
         assert_eq!(processors("sleep 5\n", None), None);
         assert_eq!(processors("sleep 5\n", Some(4)), Some(4));
         assert_eq!(processors("option cpu qemu64\noption qemu -vga std\n", Some(4)), Some(4));
         assert_eq!(processors("option qemu -smp 2,sockets=2\n", Some(4)), None);
+    }
+
+    #[test]
+    fn the_bus_of_all_is_not_for_a_disk_whose_script_names_one() {
+        let bus = |script: &str, disk_bus: Option<Bus>| {
+            let (mut options, _) = parse(script).unwrap();
+            ForAll { disk_bus, ..ForAll::default() }.apply_to(&mut options);
+            options.config.disks.bus
+        };
+        assert_eq!(bus("sleep 5\n", None), Bus::Sata);
+        assert_eq!(bus("sleep 5\n", Some(Bus::Nvme)), Bus::Nvme);
+        assert_eq!(bus("option disk-bus usb\n", Some(Bus::Nvme)), Bus::Usb);
+        assert_eq!(bus("option disk-bus sata\n", Some(Bus::Nvme)), Bus::Sata);
     }
 }
