@@ -1,0 +1,103 @@
+//! The choices of a start, where the kernel is started without the boot manager: from a
+//! stick, a CD, or a disk the image was written to.
+//!
+//! They are shown to somebody who has pressed F8, or who has written `choices` into the
+//! file with the options. Nobody waits for a key: the firmware keeps those that were
+//! pressed since the computer was switched on, and a start without one is not a moment
+//! longer. The list itself is in [`duffos_bootui`].
+
+use duffos_boot::options::Wish;
+use duffos_boot::variables::OS_INDICATION_SETTINGS;
+use duffos_bootui::choices::{Choice, NOT_TAKEN};
+use duffos_bootui::console::{self, FirmwareConsole};
+use duffos_bootui::menu::{self, Answer, Frame, PATIENCE_SECONDS};
+use duffos_bootui::words::Words;
+use duffos_kcore::settings::Language;
+use uefi::runtime::{self, ResetType, VariableAttributes, VariableVendor};
+use uefi::{CStr16, Status, cstr16};
+
+use super::origin::{Answers, SaidBy};
+use crate::klog::{log_info, log_warn};
+
+/// What the firmware can be asked to do at its next start, and what it was asked.
+const OFFERED: &CStr16 = cstr16!("OsIndicationsSupported");
+const ASKED: &CStr16 = cstr16!("OsIndications");
+
+/// Shows the choices if somebody has asked for them, and puts what was chosen in the
+/// place of what the kernel was told. Does not come back if that was to turn the computer
+/// off, or to go into its settings.
+///
+/// The boot manager has shown them already, with more to choose from.
+pub fn ask(said: &mut Answers, language: Language) {
+    let is_pressed = said.said_by != SaidBy::Starter && console::is_asked_for();
+    if !is_pressed && !said.wish.choices {
+        return;
+    }
+    let Some(mut console) = FirmwareConsole::open() else {
+        log_warn!("Choices of this start — the firmware has no console to show them on");
+        return;
+    };
+    let reason = if is_pressed { "F8 was pressed" } else { "the kernel was told to" };
+    log_info!("Showing the choices of this start ({reason})");
+
+    // The settings of the computer are left out where there is no way to them.
+    let choices: &[Choice] = if can_open_settings() {
+        &[Choice::Start, Choice::Safe, Choice::Firmware, Choice::TurnOff]
+    } else {
+        &[Choice::Start, Choice::Safe, Choice::TurnOff]
+    };
+    let words = Words::of(language.tag());
+    let mut entries = [Choice::Start.entry(words); 4];
+    for (entry, choice) in entries.iter_mut().zip(choices) {
+        *entry = choice.entry(words);
+    }
+    let mut frame = Frame {
+        title: concat!("DuffOS ", env!("CARGO_PKG_VERSION")),
+        notice: "",
+        words,
+    };
+    loop {
+        let Answer::Chosen(index) = menu::choose(&mut console, frame, &entries[..choices.len()]) else {
+            log_info!("Nobody has pressed a key for {PATIENCE_SECONDS} seconds; DuffOS starts");
+            said.wish.choices = false;
+            return;
+        };
+        log_info!("Chosen: {}", choices[index].name());
+        said.wish = match choices[index] {
+            Choice::Start => Wish::default(),
+            Choice::Safe => Wish { safe: true, ..Wish::default() },
+            Choice::Firmware => {
+                let status = open_settings();
+                log_warn!("Settings of the computer — the firmware does not take the wish to show them ({status:?})");
+                frame.notice = words.say(NOT_TAKEN);
+                continue;
+            }
+            Choice::TurnOff => runtime::reset(ResetType::SHUTDOWN, Status::SUCCESS, None),
+        };
+        said.said_by = SaidBy::Choice;
+        return;
+    }
+}
+
+/// Reads a variable of the firmware that is a row of wishes, one for each bit.
+fn wishes(name: &CStr16) -> Option<u64> {
+    let mut bytes = [0; 8];
+    let (read, _) = runtime::get_variable(name, &VariableVendor::GLOBAL_VARIABLE, &mut bytes).ok()?;
+    (read.len() == 8).then_some(u64::from_le_bytes(bytes))
+}
+
+/// Whether the firmware shows its settings if it is asked to.
+fn can_open_settings() -> bool {
+    wishes(OFFERED).is_some_and(|offered| offered & OS_INDICATION_SETTINGS != 0)
+}
+
+/// Starts the computer again and has the firmware show its settings. Only comes back if
+/// the firmware does not take the wish, and says why.
+fn open_settings() -> Status {
+    let wish = wishes(ASKED).unwrap_or(0) | OS_INDICATION_SETTINGS;
+    let kept = VariableAttributes::NON_VOLATILE | VariableAttributes::BOOTSERVICE_ACCESS | VariableAttributes::RUNTIME_ACCESS;
+    match runtime::set_variable(ASKED, &VariableVendor::GLOBAL_VARIABLE, kept, &wish.to_le_bytes()) {
+        Ok(()) => runtime::reset(ResetType::COLD, Status::SUCCESS, None),
+        Err(error) => error.status(),
+    }
+}

@@ -7,7 +7,8 @@
 //! * a linear framebuffer from the Graphics Output Protocol,
 //! * the address of the ACPI root pointer from the configuration table,
 //! * where its own image was loaded,
-//! * what it was started from and what it was told to do ([`origin`]),
+//! * what it was started from and what it was told to do ([`origin`]), also by
+//!   somebody who sits in front of the computer ([`choices`]),
 //! * the live image, if the volume it was started from carries one,
 //! * random numbers, if the firmware has a generator,
 //! * the final memory map.
@@ -18,8 +19,10 @@
 use core::fmt;
 use core::ptr::NonNull;
 
+use duffos_boot::options::Wish;
 use duffos_kcore::display::{self, Choice, EdidError, Size};
-use duffos_registry::system::{PROCESSORS_IN_FILE, parse_processors};
+use duffos_kcore::settings::Language;
+use duffos_registry::system::{LANGUAGE_IN_FILE, PROCESSORS_IN_FILE, parse_processors};
 use duffos_registry::{TextSearch, old_settings};
 use uefi::boot::{self, AllocateType, OpenProtocolAttributes, OpenProtocolParams, SearchType};
 use uefi::{CStr16, Handle, Identify, Status, cstr16};
@@ -38,9 +41,28 @@ use crate::display::SizeList;
 use crate::drivers::framebuffer::{FramebufferInfo, PixelLayout};
 use crate::mm::memmap::PAGE_SIZE;
 use crate::util::{FixedString, Mib};
+use crate::sync::InitCell;
 use crate::{registry, settings};
 
+pub mod choices;
 pub mod origin;
+
+/// What is wanted of this start. Known before anything that asks for it.
+static WISH: InitCell<Wish> = InitCell::new();
+
+/// Keeps what is wanted of this start, once that is settled.
+pub fn settle(wish: Wish) {
+    let _ = WISH.set(wish);
+}
+
+/// Whether this start is one in safe mode: only what is needed to put something right.
+///
+/// Every part of the system asks this before it starts something that can be done
+/// without, or takes something from the settings that could be what is wrong. A part that
+/// is left out says so in the log.
+pub fn safe_mode() -> bool {
+    WISH.get().is_some_and(|wish| wish.safe)
+}
 
 /// The largest size the kernel takes when neither the user nor the screen
 /// says which one to use.
@@ -273,6 +295,10 @@ fn describe(gop: &mut GraphicsOutput) -> Option<FramebufferInfo> {
     })
 }
 
+/// The largest size of the screen in safe mode, whatever the user has chosen and
+/// whatever the screen says: every screen shows it, and most graphics devices have it.
+pub const SAFE_LIMIT: Size = Size::new(1024, 768);
+
 /// Finds a graphics device, selects a video mode and returns its framebuffer.
 /// `chosen` is the size the user chose in Settings, if any.
 pub fn init_graphics(chosen: Option<Size>) -> Result<GraphicsReport, GraphicsError> {
@@ -302,8 +328,14 @@ pub fn init_graphics(chosen: Option<Size>) -> Result<GraphicsReport, GraphicsErr
         let screen = screen_info(handle);
         // A test build for the smallest screen takes that one, whatever
         // the user chose and whatever the screen is.
-        let (chosen, native) = if cfg!(feature = "small-screen") { (None, None) } else { (chosen, screen.native()) };
-        let choice = display::choose(sizes.as_slice(), chosen, native, DEFAULT_LIMIT);
+        let (chosen, native, limit) = if cfg!(feature = "small-screen") {
+            (None, None, DEFAULT_LIMIT)
+        } else if safe_mode() {
+            (None, None, SAFE_LIMIT)
+        } else {
+            (chosen, screen.native(), DEFAULT_LIMIT)
+        };
+        let choice = display::choose(sizes.as_slice(), chosen, native, limit);
         let wanted = choice.and_then(|choice| gop.modes().find(|mode| usable_size(mode) == Some(choice.size)));
         let mut set_mode_failed = false;
         if let Some(mode) = wanted
@@ -453,7 +485,16 @@ fn read_pieces(volume: Handle, path: &CStr16, limit: usize, take: &mut dyn FnMut
     Ok(true)
 }
 
-/// Looks up the screen size the user chose in Settings.
+/// The settings that are wanted before the kernel has a disk.
+pub struct Stored {
+    pub screen: StoredScreen,
+    /// How many processors are to be used; 0 for all there are.
+    pub processors: u32,
+    /// What the choices of a start are shown in.
+    pub language: Language,
+}
+
+/// Looks up the settings that are wanted this early.
 ///
 /// The size of the screen has to be asked for while boot services run, long
 /// before the kernel has a disk driver, a file system and memory of its own
@@ -468,10 +509,20 @@ fn read_pieces(volume: Handle, path: &CStr16, limit: usize, take: &mut dyn FnMut
 /// start does not find the size here and leaves it to the system; the
 /// registry service puts the text in its place a moment later.
 ///
-/// How many processors are to be used stands in the same file and is wanted
-/// before there is a disk as well: that goes into `processors`, which stays what
-/// it is if nothing is set.
-pub fn stored_screen_size(processors: &mut u32) -> StoredScreen {
+/// How many processors are to be used and the language stand in the same file.
+pub fn stored_settings() -> Stored {
+    let mut stored = Stored {
+        screen: StoredScreen::NoVolume,
+        processors: 0,
+        language: Language::ENGLISH,
+    };
+    stored.screen = stored_screen_size(&mut stored.processors, &mut stored.language);
+    stored
+}
+
+/// The screen size of [`stored_settings`]. The other two become what is stored, and
+/// stay what they are if nothing is.
+fn stored_screen_size(processors: &mut u32, language: &mut Language) -> StoredScreen {
     let agent = boot::image_handle();
     let get = |handle| OpenProtocolParams {
         handle,
@@ -505,7 +556,7 @@ pub fn stored_screen_size(processors: &mut u32) -> StoredScreen {
             continue;
         }
         for stored_in in StoredIn::ALL {
-            let mut searches = [TextSearch::new(stored_in.key()), TextSearch::new(PROCESSORS_IN_FILE)];
+            let mut searches = [stored_in.key(), PROCESSORS_IN_FILE, LANGUAGE_IN_FILE].map(TextSearch::new);
             // The registry reads no file that is larger than this; what
             // follows in one that is says nothing here either.
             let limit = duffos_registry::MAX_FILE_BYTES;
@@ -515,9 +566,12 @@ pub fn stored_screen_size(processors: &mut u32) -> StoredScreen {
                 // like no value at all; the settings say later in the boot
                 // what is wrong with it.
                 Ok(true) => {
-                    let [search, for_processors] = &mut searches;
+                    let [search, for_processors, for_language] = &mut searches;
                     if let Some(count) = for_processors.finish().and_then(parse_processors) {
                         *processors = count;
+                    }
+                    if let Some(tag) = for_language.finish().and_then(Language::parse) {
+                        *language = tag;
                     }
                     return match search.finish().and_then(Size::parse) {
                         Some(size) => StoredScreen::Size(size, stored_in),

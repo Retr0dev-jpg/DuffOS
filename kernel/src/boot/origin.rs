@@ -8,7 +8,9 @@
 //! volume of the system, is only known once the disks are there: whoever finds out
 //! notes it here.
 
-use duffos_boot::options::Options;
+use core::fmt;
+
+use duffos_boot::options::{Options, Wish};
 use duffos_boot::origin::Origin;
 use duffos_boot::secure::SecureBoot;
 use duffos_fs::gpt::Guid;
@@ -68,6 +70,33 @@ pub struct Answers {
     file: Option<Copied>,
     /// Whether it asks for signatures.
     pub secure_boot: SecureBoot,
+    /// What is wanted of this start, and who has said so. Both are others once somebody
+    /// has chosen something ([`super::choices`]).
+    pub wish: Wish,
+    pub said_by: SaidBy,
+}
+
+/// Who has told the kernel what to do.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SaidBy {
+    Nobody,
+    /// Whoever has started it, in the load options: the boot manager.
+    Starter,
+    /// Somebody who has written the file.
+    File,
+    /// Somebody who has chosen it from the list.
+    Choice,
+}
+
+impl fmt::Display for SaidBy {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            SaidBy::Nobody => "nobody",
+            SaidBy::Starter => "whoever has started the kernel",
+            SaidBy::File => OPTIONS_NAME,
+            SaidBy::Choice => "the choices of this start",
+        })
+    }
 }
 
 /// Asks the firmware what the kernel was started from and what it was told.
@@ -85,6 +114,8 @@ pub fn ask() -> (Answers, Option<Status>) {
         load_options: Copied::new(),
         file: None,
         secure_boot: secure_boot(),
+        wish: Wish::default(),
+        said_by: SaidBy::Nobody,
     };
     // SAFETY: GetProtocol on our own image handle; the protocol is only read,
     // and only within this function.
@@ -92,6 +123,10 @@ pub fn ask() -> (Answers, Option<Status>) {
         && let Some(options) = image.get().and_then(LoadedImage::load_options_as_bytes)
     {
         answers.load_options.push(options);
+    }
+    // What the firmware hands over can be something that is not for DuffOS.
+    if let Some(wish) = Wish::from_load_options(answers.load_options.as_slice()) {
+        (answers.wish, answers.said_by) = (wish, SaidBy::Starter);
     }
     let Some(volume) = boot_volume() else {
         return (answers, None);
@@ -106,6 +141,9 @@ pub fn ask() -> (Answers, Option<Status>) {
     let mut file = Copied::new();
     let failure = match read_pieces(volume, OPTIONS_PATH, COPIED_BYTES, &mut |piece| file.push(piece)) {
         Ok(true) => {
+            if answers.said_by == SaidBy::Nobody {
+                (answers.wish, answers.said_by) = (Wish::from_file(file.as_slice()), SaidBy::File);
+            }
             answers.file = Some(file);
             None
         }
@@ -134,9 +172,8 @@ pub struct Start {
     pub origin: Origin,
     /// What it was told to do.
     pub options: Options,
-    /// Whether it is what somebody has written into the file, and not what the
-    /// one who has started the kernel has said.
-    pub options_from_file: bool,
+    /// Who has said so.
+    pub said_by: SaidBy,
     /// Whether the firmware asks for signatures.
     pub secure_boot: SecureBoot,
 }
@@ -146,19 +183,14 @@ static START: InitCell<Start> = InitCell::new();
 /// Takes apart what the firmware has said and keeps it. Takes a heap. `None`
 /// if that was done before.
 pub fn understand(answers: &Answers) -> Option<&'static Start> {
-    let (options, options_from_file) = match Options::from_load_options(answers.load_options.as_slice()) {
-        Some(options) => (options, false),
-        // The firmware hands over something that is not for DuffOS, or
-        // nothing.
-        None => match &answers.file {
-            Some(file) => (Options::from_file(file.as_slice()), true),
-            None => (Options::default(), false),
-        },
-    };
+    let options = Options::from_load_options(answers.load_options.as_slice())
+        .or_else(|| answers.file.as_ref().map(|file| Options::from_file(file.as_slice())))
+        .unwrap_or_default()
+        .with(answers.wish);
     let start = Start {
         origin: Origin::parse(answers.path.as_slice()),
         options,
-        options_from_file,
+        said_by: answers.said_by,
         secure_boot: answers.secure_boot,
     };
     START.set(start).ok()?;

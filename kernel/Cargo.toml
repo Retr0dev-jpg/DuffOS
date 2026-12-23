@@ -21,6 +21,8 @@ duffos-registry = { path = "../crates/registry" }
 duffos-pack = { path = "../crates/pack" }
 # What the kernel was started from, and which volume is the root.
 duffos-boot = { path = "../crates/boot" }
+# The choices of a start, in the console of the firmware.
+duffos-bootui = { path = "../crates/bootui" }
 # The icons of a new desktop, for a volume that has none yet.
 duffos-desk = { path = "../crates/desk" }
 # Addresses, the state of the network, dates, SNTP.

@@ -40,7 +40,7 @@ const SYSTEM_FOLDER: &str = "/System";
 /// The folder the registry is kept in.
 pub const FOLDER: &str = "/System/Registry";
 /// The file of the system's own branch. The firmware reads it at boot, for
-/// the size of the screen: see [`crate::boot::stored_screen_size`].
+/// the size of the screen: see [`crate::boot::stored_settings`].
 pub const SYSTEM_FILE: &str = "/System/Registry/system.txt";
 /// The settings file of DuffOS 0.3. A volume has it until a system with a
 /// registry has started from it once.

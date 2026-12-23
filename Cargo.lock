@@ -541,6 +541,7 @@ version = "0.6.0"
 dependencies = [
  "duffos-abi",
  "duffos-boot",
+ "duffos-bootui",
  "duffos-desk",
  "duffos-exe",
  "duffos-fs",

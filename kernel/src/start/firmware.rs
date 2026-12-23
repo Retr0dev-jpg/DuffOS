@@ -8,8 +8,7 @@ use duffos_fs::disk::Place;
 use duffos_kcore::display::{Reason, Size};
 
 use super::{Handoff, boot_halt};
-use crate::boot::origin;
-use crate::boot::{self, LiveImageError, ScreenInfo, StoredScreen};
+use crate::boot::{self, choices, origin, LiveImageError, ScreenInfo, StoredScreen};
 use crate::drivers::{framebuffer, serial};
 use crate::gui::console;
 use crate::klog::{log_fail, log_info, log_ok, log_warn};
@@ -39,7 +38,7 @@ pub fn take_over_from_firmware() -> Handoff {
         Some(image) => log_info!("Kernel image loaded at {:#x} ({} KiB)", image.base, image.size / 1024),
         None => log_warn!("Kernel image location — Loaded Image Protocol unavailable"),
     }
-    let (said, unread) = origin::ask();
+    let (mut said, unread) = origin::ask();
     log_info!("Secure Boot is {}", said.secure_boot);
     if let Some(status) = unread {
         log_warn!("Options of this start — the firmware cannot read {} ({status:?})", origin::OPTIONS_NAME);
@@ -47,8 +46,8 @@ pub fn take_over_from_firmware() -> Handoff {
 
     // The size of the screen can only be asked for now, so the firmware has
     // to read what the user chose: the kernel has no file system yet.
-    let mut processors = 0;
-    let chosen = match boot::stored_screen_size(&mut processors) {
+    let stored = boot::stored_settings();
+    let chosen = match stored.screen {
         StoredScreen::Size(size, stored_in) => {
             log_ok!("Read the screen size chosen in Settings ({size}, from {})", stored_in.path());
             Some(size)
@@ -75,6 +74,12 @@ pub fn take_over_from_firmware() -> Handoff {
             None
         }
     };
+    // Before the size of the screen, which is another one in safe mode.
+    choices::ask(&mut said, stored.language);
+    boot::settle(said.wish);
+    if said.wish.safe {
+        log_info!("This start is one in safe mode: only what is needed to put something right");
+    }
     match boot::init_graphics(chosen) {
         Ok(report) => {
             let fb = report.framebuffer;
@@ -179,7 +184,7 @@ pub fn take_over_from_firmware() -> Handoff {
         said,
         live_image,
         memory_map,
-        processors,
+        processors: stored.processors,
     }
 }
 
@@ -204,7 +209,7 @@ pub fn report_origin(handoff: &Handoff) {
         log_info!(
             "Options of this start: {} (from {})",
             start.options.text(),
-            if start.options_from_file { origin::OPTIONS_NAME } else { "whoever has started the kernel" }
+            start.said_by
         );
     }
 }
@@ -228,7 +233,15 @@ fn report_screen_size(report: &boot::GraphicsReport, chosen: Option<Size>) {
     {
         log_warn!("Screen size — {chosen} was chosen in Settings, but the firmware does not offer it");
     }
+    if let Some(chosen) = chosen
+        && boot::safe_mode()
+    {
+        log_info!("The screen size chosen in Settings ({chosen}) is not used (safe mode)");
+    }
     match reason {
+        Some(Reason::Default) if boot::safe_mode() && !cfg!(feature = "small-screen") => {
+            log_info!("Screen size {current}: the largest size offered up to {} (safe mode)", boot::SAFE_LIMIT)
+        }
         Some(Reason::Chosen) => log_info!("Screen size {current}: chosen in Settings ({screen})"),
         Some(Reason::Native) => log_info!("Screen size {current}: {screen}"),
         Some(Reason::NearNative) => log_info!(
