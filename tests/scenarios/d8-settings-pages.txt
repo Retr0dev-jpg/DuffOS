@@ -1,0 +1,228 @@
+# The pages of Settings, all eleven, in the light theme and in the dark one.
+# The new ones stand below About: Appearance changes the theme and the accent
+# with a click or with the arrows, everywhere at once; Notifications has the
+# switch of the list above the clock; the taskbar has one for windows that snap
+# to the edges, and the keyboard its layouts. What is set elsewhere shows here
+# too. The pictures are to be looked at: no text is cut off, and in the dark
+# theme nothing is light. (Language and Date and time do more in
+# d8-settings-it and d8-settings-clock.)
+option features test-mirror,start-windows
+option network lab
+option lab name pool.ntp.org 10.77.0.1
+option lab time 2026-07-01 09:00:00
+option clock 2026-07-01 11:00:00
+wait-serial " UTC; zone +02:00 by the clock of the computer)" 120
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+wait-log "Started desktop (1280x800, 2 windows)" 20
+
+# Settings, from the list of programs: a program that the command prompt starts
+# would keep it waiting.
+mouse-to 45 779
+mouse-click
+wait-serial "desktop| menu at 8 498: Notepad | File Explorer | Command Prompt | Settings" 10
+mouse-to 90 610
+mouse-click
+wait-serial "Started settings (window 3)" 10
+wait-serial "settings| Display: screen size automatic, now 1280x800" 10
+mouse-to 157 344
+mouse-click
+wait-serial "settings| Appearance: theme light, accent Blue, keyboard on Pages" 10
+wait-idle
+shot d8-settings-01-appearance
+
+# An accent, with the mouse; another one, with the keyboard.
+mouse-to 420 359
+mouse-click
+wait-serial "settings| Appearance: theme light, accent Violet, keyboard on Accents" 10
+wait-log "[  OK  ] Changed registry (system/appearance/accent = Violet; saved to /System/Registry/system.txt)" 10
+wait-idle
+shot d8-settings-02-violet
+key right
+wait-serial "settings| Appearance: theme light, accent Rose, keyboard on Accents" 10
+mouse-to 282 359
+mouse-click
+wait-serial "settings| Appearance: theme light, accent Blue, keyboard on Accents" 10
+
+# Every page in the light theme. (Appearance is in the first picture.)
+mouse-to 157 106
+mouse-click
+wait-serial "settings| Display: screen size automatic, now 1280x800" 10
+wait-idle
+shot d8-settings-03-display
+mouse-to 157 140
+mouse-click
+wait-serial "settings| Desktop: icons yes, colour Mist, keyboard on Pages" 10
+wait-idle
+shot d8-settings-04-desktop
+mouse-to 157 174
+mouse-click
+wait-serial "settings| Taskbar: group windows yes, date yes, keyboard on Pages; windows snap yes" 10
+wait-idle
+shot d8-settings-05-taskbar
+mouse-to 157 208
+mouse-click
+wait-serial "settings| Keyboard: shortcuts in menus yes, keyboard on Pages; layouts us, marked us" 10
+wait-idle
+shot d8-settings-06-keyboard
+mouse-to 157 242
+mouse-click
+wait-serial "settings| Network: connected; " 10
+wait-idle
+shot d8-settings-07-network
+mouse-to 157 276
+mouse-click
+wait-serial "settings| Apps: nothing is installed, keyboard on Pages" 10
+wait-idle
+shot d8-settings-08-apps
+mouse-to 157 310
+mouse-click
+wait-serial "settings| About: DuffOS 0.6.0; screen 1280x800" 10
+wait-idle
+shot d8-settings-09-about
+mouse-to 157 378
+mouse-click
+wait-serial "settings| Language: en of en it, on en, keyboard on Pages" 10
+wait-idle
+shot d8-settings-10-language
+mouse-to 157 412
+mouse-click
+wait-serial "settings| Notifications: do not disturb no, keyboard on Pages" 10
+wait-idle
+shot d8-settings-11-notifications
+mouse-to 157 446
+mouse-click
+wait-serial "settings| Date and time: from the network yes, it is 2026-07-01 1" 10
+wait-idle
+shot d8-settings-12-date-time
+
+# "Do not disturb": the same switch as in the list above the clock. A notice
+# that comes meanwhile is only in that list.
+mouse-to 157 412
+mouse-click
+wait-serial "settings| Notifications: do not disturb no, keyboard on Pages" 10
+mouse-to 466 191
+mouse-click
+wait-serial "settings| Notifications: do not disturb yes, keyboard on Switch(DoNotDisturb)" 10
+wait-log "[  OK  ] Changed registry (system/notifications/show = no; saved to /System/Registry/system.txt)" 10
+key spc
+wait-serial "settings| Notifications: do not disturb no, keyboard on Switch(DoNotDisturb)" 10
+
+# Windows that do not snap.
+mouse-to 157 174
+mouse-click
+wait-serial "settings| Taskbar: group windows yes, date yes, keyboard on Pages; windows snap yes" 10
+mouse-to 466 341
+mouse-click
+wait-serial "settings| Taskbar: group windows yes, date yes, keyboard on Switch(SnapWindows); windows snap no" 10
+wait-log "[  OK  ] Changed registry (system/windows/snap = no; saved to /System/Registry/system.txt)" 10
+
+# The layouts of the keyboard: one is added, moved to the top, which puts it to
+# use, and taken away again.
+mouse-to 157 208
+mouse-click
+wait-serial "settings| Keyboard: shortcuts in menus yes, keyboard on Pages; layouts us, marked us" 10
+mouse-to 463 407
+mouse-click
+wait-serial "chooser| Keyboard: Which layout is to be added? System+Space goes from one to the next. [US International | UK | Italian | German | French | Spanish]" 10
+wait-idle
+shot d8-settings-13-add-layout
+key down
+key down
+key ret
+wait-serial "settings| Keyboard: shortcuts in menus yes, keyboard on Add; layouts us it, marked it" 10
+wait-log "[  OK  ] Changed registry (system/keyboard/other layouts = [it]; saved to /System/Registry/system.txt)" 10
+wait-idle
+shot d8-settings-14-two-layouts
+mouse-to 647 407
+mouse-click
+wait-serial "settings| Keyboard: shortcuts in menus yes, keyboard on Layouts; layouts it us, marked it" 10
+wait-log "[  OK  ] Changed registry (system/keyboard/layout = it; saved to /System/Registry/system.txt)" 10
+wait-log "[  OK  ] Changed registry (system/keyboard/other layouts = [us]; saved to /System/Registry/system.txt)" 10
+key delete
+wait-serial "settings| Keyboard: shortcuts in menus yes, keyboard on Layouts; layouts us, marked us" 10
+wait-log "[  OK  ] Changed registry (system/keyboard/layout = us; saved to /System/Registry/system.txt)" 10
+mouse-to 400 445
+mouse-click
+wait-serial "keyboard on Try; layouts us, marked us; tried \"\"" 10
+type "abc"
+wait-serial "keyboard on Try; layouts us, marked us; tried \"abc\"" 10
+wait-idle
+shot d8-settings-15-tried
+
+# The dark theme, with a click on the small dark window. Every page once more.
+mouse-to 157 344
+mouse-click
+wait-serial "settings| Appearance: theme light, accent Blue, keyboard on Pages" 10
+mouse-to 486 232
+mouse-click
+wait-serial "settings| Appearance: theme dark, accent Blue, keyboard on Themes" 10
+wait-log "[  OK  ] Changed registry (system/appearance/theme = dark; saved to /System/Registry/system.txt)" 10
+wait-pixel 900 20 22303a
+wait-idle
+shot d8-settings-16-dark-appearance
+mouse-to 157 106
+mouse-click
+wait-serial "settings| Display: screen size automatic, now 1280x800" 10
+wait-idle
+shot d8-settings-17-dark-display
+mouse-to 157 140
+mouse-click
+wait-serial "settings| Desktop: icons yes, colour Mist, keyboard on Pages" 10
+wait-idle
+shot d8-settings-18-dark-desktop
+mouse-to 157 174
+mouse-click
+wait-serial "settings| Taskbar: group windows yes, date yes, keyboard on Pages; windows snap no" 10
+wait-idle
+shot d8-settings-19-dark-taskbar
+mouse-to 157 208
+mouse-click
+wait-serial "settings| Keyboard: shortcuts in menus yes, keyboard on Pages; layouts us, marked us" 10
+wait-idle
+shot d8-settings-20-dark-keyboard
+mouse-to 157 242
+mouse-click
+wait-serial "settings| Network: connected; " 10
+wait-idle
+shot d8-settings-21-dark-network
+mouse-to 157 276
+mouse-click
+wait-serial "settings| Apps: nothing is installed, keyboard on Pages" 10
+wait-idle
+shot d8-settings-22-dark-apps
+mouse-to 157 310
+mouse-click
+wait-serial "settings| About: DuffOS 0.6.0; screen 1280x800" 10
+wait-idle
+shot d8-settings-23-dark-about
+mouse-to 157 378
+mouse-click
+wait-serial "settings| Language: en of en it, on en, keyboard on Pages" 10
+wait-idle
+shot d8-settings-24-dark-language
+mouse-to 157 412
+mouse-click
+wait-serial "settings| Notifications: do not disturb no, keyboard on Pages" 10
+wait-idle
+shot d8-settings-25-dark-notifications
+mouse-to 157 446
+mouse-click
+wait-serial "settings| Date and time: from the network yes, it is 2026-07-01 1" 10
+wait-idle
+shot d8-settings-26-dark-date-time
+
+# What is set elsewhere shows on the page at once, also in a window behind.
+mouse-to 157 344
+mouse-click
+wait-serial "settings| Appearance: theme dark, accent Blue, keyboard on Pages" 10
+key alt-tab
+wait-serial "desktop| focus 2" 10
+line "reg set system/appearance/accent = Green"
+wait-serial "settings| Appearance: theme dark, accent Green, keyboard on Pages" 10
+wait-idle
+shot d8-settings-27-dark-green
+reject-serial "[ WARN ]"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+quit

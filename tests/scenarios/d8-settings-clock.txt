@@ -1,0 +1,107 @@
+# The page "Date and time" of Settings. While the network says what time it is,
+# the page shows it, and a zone that is chosen shows on the clock of the desktop
+# at once. Without the time from the network the clock is set by hand: a date
+# there is not is said below the fields and changes nothing; the arrows go from
+# one number to the next; "Set" writes it into the clock of the computer, which
+# keeps it over a restart. A program that is not of the system may not do that
+# (p4-faults).
+option features test-mirror,start-windows
+option network lab
+option lab name pool.ntp.org 10.77.0.1
+option lab time 2026-07-01 09:00:00
+option clock 2026-07-01 10:53:00
+wait-serial " UTC; zone +02:00 by the clock of the computer)" 120
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+wait-log "desktop| clock shows 1 Jul 2026 1" 20
+line "/System/Apps/settings.app 'date and time'"
+wait-serial "Started settings (window 3, opening" 20
+wait-serial "settings| Date and time: from the network yes, it is 2026-07-01 1" 10
+wait-serial ", zone automatic, keyboard on Pages" 5
+
+# A zone, with the keyboard: Kathmandu is a quarter of an hour off all others
+# around it. Then "Automatic" again.
+key tab
+wait-serial "keyboard on FromNetwork" 10
+key tab
+wait-serial "keyboard on Zones" 10
+key end
+key pgup
+key pgup
+key up
+key up
+key ret
+wait-serial ", zone +05:45, keyboard on Zones" 10
+wait-log "[  OK  ] Changed registry (system/network/time zone = +05:45; saved to /System/Registry/system.txt)" 10
+wait-log "desktop| clock shows 1 Jul 2026 14:4" 20
+wait-idle
+shot d8-settings-clock-1-zone
+key home
+key ret
+wait-serial ", zone automatic, keyboard on Zones" 10
+wait-serial "desktop| clock shows 1 Jul 2026 1" 20
+
+# By hand.
+mouse-to 466 191
+mouse-click
+wait-serial "[ INFO ] The time from the network is switched off; the clock of the computer is used again" 20
+wait-serial "settings| Date and time: from the network no, the fields say 2026-07-01 1" 10
+wait-idle
+shot d8-settings-clock-2-by-hand
+# The 31st of February.
+key tab
+wait-serial "keyboard on Day" 10
+type "31"
+key tab
+wait-serial "keyboard on Month" 10
+type "2"
+wait-serial "the fields say no date, zone automatic, keyboard on Month" 10
+key ret
+wait-idle
+shot d8-settings-clock-3-no-date
+# The 29th, of 2028, which has one.
+key shift-tab
+wait-serial "keyboard on Day" 10
+key down
+key down
+key tab
+key tab
+wait-serial "keyboard on Year" 10
+type "2028x"
+wait-serial "the fields say 2028-02-29 1" 10
+key tab
+wait-serial "keyboard on Hour" 10
+type "23"
+key tab
+wait-serial "keyboard on Minute" 10
+type "30"
+wait-serial "the fields say 2028-02-29 23:30, zone automatic, keyboard on Minute" 10
+wait-idle
+shot d8-settings-clock-4-typed
+key tab
+wait-serial "keyboard on Set" 10
+key ret
+wait-serial "[  OK  ] Set the clock by hand (2028-02-29 23:30:00; it was 2026-07-01 1" 10
+wait-serial "settings| Date and time: from the network no, the fields say 2028-02-29 23:30, set, zone automatic, keyboard on Day" 10
+wait-log "desktop| clock shows 29 Feb 2028 23:30" 10
+wait-idle
+shot d8-settings-clock-5-set
+key alt-f4
+wait-log "[  OK  ] Stopped settings (window 3)" 10
+wait-serial "desktop| focus 2" 10
+line "reboot"
+wait-serial "is starting" 90
+wait-serial "shell? /> " 120
+wait-log "desktop| clock shows 29 Feb 2028 23:3" 20
+line "/System/Apps/settings.app 'date and time'"
+wait-serial "settings| Date and time: from the network no, the fields say 2028-02-29 23:3" 20
+
+# The network again: its time is back, and nothing of the fields is left.
+screen 1280 800
+mouse-to 466 191
+mouse-click
+wait-serial "[  OK  ] Set the clock from the network (10.77.0.1: 2026-07-01 09:" 20
+wait-serial "settings| Date and time: from the network yes, it is 2026-07-01" 10
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+quit

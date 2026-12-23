@@ -1,0 +1,38 @@
+# How many processors are used, chosen on the page "About" of Settings. It holds
+# from the next start on, and the page says so until then.
+option features test-mirror,start-windows
+option qemu -smp 4
+wait-serial "[  OK  ] Started 3 further processors (4 in use, APIC IDs 0, 1, 2, 3; {n} ms)" 120
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "/System/Apps/settings.app about"
+wait-serial "settings| About: DuffOS 0.6.0; screen 1280x800; processors 4, 4 in use, 4 after a restart, keyboard on Pages" 20
+key tab
+wait-serial "4 after a restart, keyboard on Processors" 10
+wait-idle
+shot d8-settings-processors-1-all
+key ret
+wait-serial "chooser| Processors: How many processors is DuffOS to use? That holds from its next start on. [All of them (4) | 1 | 2 | 3]" 10
+wait-idle
+shot d8-settings-processors-2-choose
+key down
+key down
+key ret
+wait-serial "settings| About: DuffOS 0.6.0; screen 1280x800; processors 4, 4 in use, 2 after a restart, keyboard on Processors" 10
+wait-log "[  OK  ] Changed registry (system/processors/use = 2; saved to /System/Registry/system.txt)" 10
+wait-idle
+shot d8-settings-processors-3-two
+key alt-f4
+wait-log "[  OK  ] Stopped settings (window 3)" 10
+wait-serial "desktop| focus 2" 10
+line "reboot"
+wait-serial "[ INFO ] 4 processors present; the registry (system/processors/use) allows 2" 120
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "/System/Apps/settings.app about"
+wait-serial "settings| About: DuffOS 0.6.0; screen 1280x800; processors 4, 2 in use, 2 after a restart, keyboard on Pages" 20
+wait-idle
+shot d8-settings-processors-4-restarted
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+quit

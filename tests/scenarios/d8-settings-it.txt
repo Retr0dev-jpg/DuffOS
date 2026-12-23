@@ -1,0 +1,200 @@
+# Settings in Italian. The language is chosen on the page of that name, and the
+# window speaks it at once: the question whether the keyboard is to go with it
+# is in Italian already. Every page is looked at in both themes: no text may be
+# cut off. What the log and the tests are told stays English, and so do the
+# names a page is asked for by. English again, and everything is as it was.
+option features test-mirror,start-windows
+option network lab
+option lab name pool.ntp.org 10.77.0.1
+option lab time 2026-07-01 09:00:00
+option clock 2026-07-01 11:00:00
+wait-serial " UTC; zone +02:00 by the clock of the computer)" 120
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+wait-log "Started desktop (1280x800, 2 windows)" 20
+line "/System/Apps/settings.app language"
+wait-serial "Started settings (window 3, opening" 20
+wait-serial "settings| Language: en of en it, on en, keyboard on Pages" 10
+key tab
+wait-serial "settings| Language: en of en it, on en, keyboard on Languages" 10
+key down
+wait-serial "settings| Language: en of en it, on it, keyboard on Languages" 10
+wait-idle
+shot d8-settings-it-01-before
+key ret
+wait-log "[  OK  ] Changed the language of the desktop (Italiano, {n} texts for the desktop)" 10
+wait-serial "dialog| Tastiera: Usare anche la tastiera di questa lingua (Italiano)? [Usala | Lascia quella attuale]" 10
+wait-idle
+shot d8-settings-it-02-question
+key ret
+wait-serial "dialog| answer: Usala" 10
+wait-serial "settings| Language: it of en it, on it, keyboard on Languages" 10
+wait-log "[  OK  ] Changed registry (system/keyboard/layout = it; saved to /System/Registry/system.txt)" 10
+wait-idle
+shot d8-settings-it-03-language
+
+mouse-to 157 106
+mouse-click
+wait-serial "settings| Display: screen size automatic, now 1280x800" 10
+wait-idle
+shot d8-settings-it-04-display
+mouse-to 157 140
+mouse-click
+wait-serial "settings| Desktop: icons yes, colour Mist, keyboard on Pages" 10
+wait-idle
+shot d8-settings-it-05-desktop
+mouse-to 157 174
+mouse-click
+wait-serial "settings| Taskbar: group windows yes, date yes, keyboard on Pages; windows snap yes" 10
+wait-idle
+shot d8-settings-it-06-taskbar
+mouse-to 157 208
+mouse-click
+wait-serial "settings| Keyboard: shortcuts in menus yes, keyboard on Pages; layouts it, marked it" 10
+mouse-to 463 407
+mouse-click
+wait-serial "chooser| Tastiera: Quale disposizione vuoi aggiungere? Sistema+Spazio passa da una all'altra. [Stati Uniti | Stati Uniti internazionale | Regno Unito | Tedesco | Francese | Spagnolo]" 10
+wait-idle
+shot d8-settings-it-07-add-layout
+key ret
+wait-serial "layouts it us, marked us" 10
+wait-idle
+shot d8-settings-it-08-keyboard
+mouse-to 157 242
+mouse-click
+wait-serial "settings| Network: connected; " 10
+wait-idle
+shot d8-settings-it-09-network
+key tab
+key ret
+wait-serial "fields open; name duffos; time from the network yes; said: Scrivi l'indirizzo e scegli Applica., keyboard on Network(Automatic)" 10
+wait-idle
+shot d8-settings-it-10-by-hand
+key tab
+type "10.77.0.300"
+key ret
+wait-serial "wrong: L'indirizzo non è valido: quattro numeri separati da punti, come 192.168.1.50., keyboard on Network(Address)" 10
+wait-idle
+shot d8-settings-it-11-no-address
+key ctrl-a
+type "10.77.0.60"
+key tab
+key tab
+type "10.1.0.1"
+key ret
+wait-serial "wrong: Il gateway non è nella rete dell'indirizzo., keyboard on Network(Gateway)" 10
+wait-idle
+shot d8-settings-it-12-gateway
+mouse-to 157 276
+mouse-click
+wait-serial "settings| Apps: nothing is installed, keyboard on Pages" 10
+wait-idle
+shot d8-settings-it-13-apps
+mouse-to 157 310
+mouse-click
+wait-serial "settings| About: DuffOS 0.6.0; screen 1280x800" 10
+wait-idle
+shot d8-settings-it-14-about
+mouse-to 157 344
+mouse-click
+wait-serial "settings| Appearance: theme light, accent Blue, keyboard on Pages" 10
+wait-idle
+shot d8-settings-it-15-appearance
+mouse-to 157 412
+mouse-click
+wait-serial "settings| Notifications: do not disturb no, keyboard on Pages" 10
+wait-idle
+shot d8-settings-it-16-notifications
+mouse-to 157 446
+mouse-click
+wait-serial "settings| Date and time: from the network yes, it is 2026-07-01 1" 10
+wait-idle
+shot d8-settings-it-17-date-time
+
+# The same pages in the dark theme.
+mouse-to 157 344
+mouse-click
+wait-serial "settings| Appearance: theme light, accent Blue, keyboard on Pages" 10
+mouse-to 486 232
+mouse-click
+wait-serial "settings| Appearance: theme dark, accent Blue, keyboard on Themes" 10
+wait-idle
+shot d8-settings-it-18-dark-appearance
+mouse-to 157 106
+mouse-click
+wait-serial "settings| Display: screen size automatic, now 1280x800" 10
+wait-idle
+shot d8-settings-it-19-dark-display
+mouse-to 157 140
+mouse-click
+wait-serial "settings| Desktop: icons yes, colour Mist, keyboard on Pages" 10
+wait-idle
+shot d8-settings-it-20-dark-desktop
+mouse-to 157 174
+mouse-click
+wait-serial "settings| Taskbar: group windows yes, date yes, keyboard on Pages; windows snap yes" 10
+wait-idle
+shot d8-settings-it-21-dark-taskbar
+mouse-to 157 208
+mouse-click
+wait-serial "settings| Keyboard: shortcuts in menus yes, keyboard on Pages; layouts it us, marked it" 10
+wait-idle
+shot d8-settings-it-22-dark-keyboard
+mouse-to 157 242
+mouse-click
+wait-serial "settings| Network: connected; " 10
+wait-idle
+shot d8-settings-it-23-dark-network
+mouse-to 157 276
+mouse-click
+wait-serial "settings| Apps: nothing is installed, keyboard on Pages" 10
+wait-idle
+shot d8-settings-it-24-dark-apps
+mouse-to 157 310
+mouse-click
+wait-serial "settings| About: DuffOS 0.6.0; screen 1280x800" 10
+wait-idle
+shot d8-settings-it-25-dark-about
+mouse-to 157 412
+mouse-click
+wait-serial "settings| Notifications: do not disturb no, keyboard on Pages" 10
+wait-idle
+shot d8-settings-it-26-dark-notifications
+mouse-to 157 446
+mouse-click
+wait-serial "settings| Date and time: from the network yes, it is 2026-07-01 1" 10
+wait-idle
+shot d8-settings-it-27-dark-date-time
+
+# Back to English. The keyboard is asked about once more, and stays.
+mouse-to 157 378
+mouse-click
+wait-serial "settings| Language: it of en it, on it, keyboard on Pages" 10
+wait-idle
+shot d8-settings-it-28-dark-language
+mouse-to 330 179
+mouse-click
+wait-log "[  OK  ] Changed the language of the desktop (English)" 10
+wait-serial "dialog| Keyboard: Use the US keyboard too? [Use it | Leave it as it is]" 10
+wait-idle
+shot d8-settings-it-29-english
+key esc
+wait-serial "dialog| answer: Leave it as it is" 10
+wait-serial "settings| Language: en of en it, on en, keyboard on Languages" 10
+mouse-to 157 208
+mouse-click
+wait-serial "settings| Keyboard: shortcuts in menus yes, keyboard on Pages; layouts it us, marked it" 10
+
+# A language that has no texts is said, and named by its tag.
+key alt-f4
+wait-log "[  OK  ] Stopped settings (window 3)" 10
+wait-serial "desktop| focus 2" 10
+line "reg set system/language = fr"
+wait-log "[ WARN ] Language — /System/Languages/fr is not there; English is used" 10
+line "/System/Apps/settings.app language"
+wait-serial "settings| Language: fr of en it, on en, keyboard on Pages" 10
+wait-idle
+shot d8-settings-it-30-no-texts
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+quit

@@ -1,0 +1,41 @@
+# The new pages of Settings on the smallest screen there is, in Italian: the
+# texts of that language are the longer ones. No text may be cut off that is
+# whole on a larger screen.
+option features test-mirror,start-windows,small-screen
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+wait-serial "Started desktop (640x480, 2 windows)" 20
+line "reg set system/language = it"
+wait-log "[  OK  ] Changed the language of the desktop (Italiano, {n} texts for the desktop)" 10
+wait-serial "shell? /> " 20
+line "/System/Apps/settings.app display"
+wait-serial "Started settings (window 3, opening" 20
+wait-serial "settings| Display: screen size automatic, now 640x480" 10
+wait-idle
+shot d8-settings-640-1-display
+key end
+wait-serial "settings| Date and time: from the network yes, it is " 10
+wait-idle
+shot d8-settings-640-2-date-time
+key up
+wait-serial "settings| Notifications: do not disturb no" 10
+wait-idle
+shot d8-settings-640-3-notifications
+key up
+wait-serial "settings| Language: it of en it" 10
+wait-idle
+shot d8-settings-640-4-language
+key up
+wait-serial "settings| Appearance: theme light" 10
+wait-idle
+shot d8-settings-640-5-appearance
+key home
+key down
+key down
+key down
+wait-serial "settings| Keyboard: shortcuts in menus yes" 10
+wait-idle
+shot d8-settings-640-6-keyboard
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+quit
