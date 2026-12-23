@@ -1,0 +1,6 @@
+[package]
+name = "duffos-hid"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "What keyboards, mice, tablets, touch screens and touchpads say about their reports, and what the reports say."

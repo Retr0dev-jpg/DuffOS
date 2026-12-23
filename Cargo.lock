@@ -198,6 +198,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "duffos-hid"
+version = "0.6.0"
+
+[[package]]
 name = "duffos-kcore"
 version = "0.6.0"
 
