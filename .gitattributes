@@ -5,3 +5,5 @@
 *.png binary
 # Programs as they were released (tests/frozen).
 *.app binary
+# Certificates and keys of the tests (tests/certificates).
+*.der binary
