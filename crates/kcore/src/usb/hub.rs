@@ -37,7 +37,8 @@ const SUPER_SPEED_HUB_DESCRIPTOR_BYTES: u16 = 12;
 /// The part of the descriptor that the driver needs.
 const HUB_DESCRIPTOR_HEADER_BYTES: usize = 7;
 
-/// Features of a port that are set.
+/// Features of a port that are set or cleared.
+const PORT_ENABLE: u16 = 1;
 const PORT_RESET: u16 = 4;
 const PORT_POWER: u16 = 8;
 const WARM_PORT_RESET: u16 = 28;
@@ -143,14 +144,24 @@ pub const fn get_port_status(port: u8) -> Setup {
     }
 }
 
-/// Tells a high-speed hub to forget a transaction with a slower device behind
-/// it that failed. The hub carries it out by itself and keeps the outcome for
+/// Tells a high-speed hub to forget the transactions with a slower device behind
+/// it that failed. The hub carries them out by itself and keeps the outcome for
 /// whoever asks for it, which would be the next transfer (USB 2.0, section
 /// 11.17.5). `address` is that of the device on the bus, `endpoint` the address
-/// of its endpoint, a bulk or the control endpoint.
-pub const fn clear_translator_buffer(address: u8, endpoint: u8, bulk: bool) -> Setup {
+/// of one of its bulk endpoints; `None` is the control endpoint. That one works
+/// in both directions, and the hub keeps something for each of them.
+pub fn clear_translator_buffer(address: u8, endpoint: Option<u8>) -> impl Iterator<Item = Setup> {
+    let (one, other) = match endpoint {
+        Some(endpoint) => (forget_transaction(address, endpoint, 2), None),
+        None => (forget_transaction(address, 0, 0), Some(forget_transaction(address, DIRECTION_IN, 0))),
+    };
+    core::iter::once(one).chain(other)
+}
+
+/// One request of [`clear_translator_buffer`]. `kind` is that of the endpoint, as
+/// its descriptor numbers it.
+const fn forget_transaction(address: u8, endpoint: u8, kind: u16) -> Setup {
     let number = (endpoint & 0x0F) as u16;
-    let kind = if bulk { 2 } else { 0 };
     let to_host = (endpoint >> 7) as u16;
     Setup {
         request_type: TYPE_CLASS | RECIPIENT_PORT,
@@ -428,8 +439,9 @@ enum State {
     InUse,
     /// The device was handed over and could not be set up.
     Failed,
-    /// Nothing is done about the device until it is unplugged.
-    LeftAlone,
+    /// Nothing is done about the device until it is unplugged. `told`: the hub
+    /// was told to pass nothing on to it.
+    LeftAlone { told: bool },
     /// Too much current was drawn. `None`: the port stays off.
     Off { until: Option<u64>, told: bool },
 }
@@ -476,9 +488,9 @@ impl PortMachine {
         }
     }
 
-    /// Whether the device on the port is between its reset and its address. No
-    /// second one on the bus may be so at the same time, for they would both
-    /// answer to the address zero.
+    /// Whether the port is being reset, or its device comes to itself after that.
+    /// From then on until it has its address, the device answers to the address
+    /// zero. No second one on the bus may do so at the same time.
     pub fn is_resetting(&self) -> bool {
         matches!(self.state, State::Resetting { .. } | State::Recovering { .. })
     }
@@ -500,6 +512,22 @@ impl PortMachine {
     /// Whoever was to set up the device could not do it.
     pub fn set_up_failed(&mut self) {
         self.state = State::Failed;
+    }
+
+    /// The device was set up, and there is no use for it.
+    pub fn leave_alone(&mut self) {
+        self.state = State::LeftAlone { told: false };
+    }
+
+    /// The request that [`Self::next`] has asked for did not get to the hub. A
+    /// reset that never came is tried again when its time is over, and a change
+    /// that was not acknowledged is reported again. The rest nobody would miss.
+    pub fn request_lost(&mut self) {
+        match &mut self.state {
+            State::PoweringUp { .. } => self.wants_power = true,
+            State::Off { told, .. } | State::LeftAlone { told } => *told = false,
+            _ => {}
+        }
     }
 
     /// What to do now. `port` is how the port is at this moment.
@@ -526,7 +554,7 @@ impl PortMachine {
         // with it by the time somebody asks.
         let switched_off = changed & OVER_CURRENT_CHANGE != 0 && !port.powered();
         if (port.over_current() || switched_off) && !matches!(self.state, State::Off { .. }) {
-            if matches!(self.state, State::InUse | State::LeftAlone) {
+            if matches!(self.state, State::InUse | State::LeftAlone { .. }) {
                 self.state = State::Empty;
                 self.noted = changed;
                 return HubStep::Detach;
@@ -621,11 +649,11 @@ impl PortMachine {
                 // could go on for ever otherwise.
                 State::Failed if port.present() => self.state = State::Settling { began: now, since: now },
                 State::Failed => self.state = State::Empty,
-                State::InUse | State::LeftAlone => {
+                State::InUse | State::LeftAlone { .. } => {
                     let broken = self.state == State::InUse
                         && (port.is_link_dead() || changed & ENABLE_CHANGE != 0 && !port.enabled());
                     if port.present() && !replugged && !broken {
-                        return HubStep::Nothing;
+                        return self.keep_quiet(port);
                     }
                     self.state = State::Empty;
                     return HubStep::Detach;
@@ -634,11 +662,30 @@ impl PortMachine {
         }
     }
 
+    /// Sees to it that a device that is left alone does not get anything any more.
+    /// It may still answer to the address zero, which the next device has after its
+    /// reset, or to one that the controller gives to another device by now; and a
+    /// USB 2 hub passes everything on to all of its ports. (A USB 3 hub only to
+    /// the one that is meant.)
+    fn keep_quiet(&mut self, port: HubPort) -> HubStep {
+        let State::LeftAlone { told } = self.state else {
+            return HubStep::Nothing;
+        };
+        // A reset that the port did not finish in time may still enable it later.
+        let must_be_told = port.enabled() && !port.super_speed;
+        self.state = State::LeftAlone { told: must_be_told };
+        if must_be_told && !told {
+            HubStep::Send(port_request(REQUEST_CLEAR_FEATURE, PORT_ENABLE, self.port))
+        } else {
+            HubStep::Nothing
+        }
+    }
+
     /// Resets the port, which begins the device anew, and its address with it. If
     /// that was done often enough, the device is left alone because of `fault`.
     fn try_reset(&mut self, fault: PortFault, port: HubPort, now: u64) -> HubStep {
         if self.resets >= MAX_RESETS {
-            self.state = State::LeftAlone;
+            self.leave_alone();
             return HubStep::GiveUp(fault);
         }
         self.resets += 1;
@@ -665,10 +712,12 @@ mod tests {
         assert_eq!(bytes(get_port_status(3)), [0xA3, 0, 0, 0, 3, 0, 4, 0]);
         assert_eq!(bytes(port_request(REQUEST_SET_FEATURE, PORT_RESET, 3)), [0x23, 3, 4, 0, 3, 0, 0, 0]);
         assert_eq!(bytes(port_request(REQUEST_CLEAR_FEATURE, 16, 1)), [0x23, 1, 16, 0, 1, 0, 0, 0]);
-        // Endpoint 2 IN of device 5, bulk; and the control endpoint of device 127.
-        assert_eq!(bytes(clear_translator_buffer(5, 0x82, true)), [0x23, 8, 0x52, 0x90, 1, 0, 0, 0]);
-        assert_eq!(bytes(clear_translator_buffer(127, 0, false)), [0x23, 8, 0xF0, 0x07, 1, 0, 0, 0]);
-        assert_eq!(bytes(clear_translator_buffer(1, 0x01, true)), [0x23, 8, 0x11, 0x10, 1, 0, 0, 0]);
+        // Endpoint 2 IN of device 5, endpoint 1 OUT of device 1, and the control
+        // endpoint of device 127 in both directions.
+        let sent = |address, endpoint| clear_translator_buffer(address, endpoint).map(bytes).collect::<Vec<_>>();
+        assert_eq!(sent(5, Some(0x82)), [[0x23, 8, 0x52, 0x90, 1, 0, 0, 0]]);
+        assert_eq!(sent(1, Some(0x01)), [[0x23, 8, 0x11, 0x10, 1, 0, 0, 0]]);
+        assert_eq!(sent(127, None), [[0x23, 8, 0xF0, 0x07, 1, 0, 0, 0], [0x23, 8, 0xF0, 0x87, 1, 0, 0, 0]]);
     }
 
     #[test]
@@ -847,6 +896,10 @@ mod tests {
                 (REQUEST_CLEAR_FEATURE, PORT_POWER) => {
                     self.powered = false;
                     self.update();
+                }
+                (REQUEST_CLEAR_FEATURE, PORT_ENABLE) => {
+                    assert!(!self.super_speed && self.enabled);
+                    self.enabled = false;
                 }
                 (REQUEST_SET_FEATURE, PORT_RESET) => {
                     assert!(self.powered);
@@ -1059,6 +1112,78 @@ mod tests {
     }
 
     #[test]
+    fn a_device_that_is_left_alone_answers_to_no_address() {
+        // One for which there is no use.
+        for super_speed in [false, true] {
+            let (mut machine, mut hub) = (PortMachine::new(7, 0), Hub::new(super_speed));
+            hub.plugged = true;
+            quiet_visit(&mut machine, &mut hub);
+            machine.leave_alone();
+            assert_eq!(quiet_visit(&mut machine, &mut hub), []);
+            // Only a USB 2 hub sends everything to everybody.
+            assert_eq!((hub.connected, hub.enabled), (true, super_speed));
+            hub.plug(false);
+            assert_eq!(quiet_visit(&mut machine, &mut hub), [HubStep::Detach]);
+            hub.plug(true);
+            assert!(matches!(quiet_visit(&mut machine, &mut hub)[..], [HubStep::Attach(_)]));
+        }
+
+        // One that could not be set up, also if the reset ends when nobody waits
+        // for it any more.
+        for stuck in [false, true] {
+            let (mut machine, mut hub) = (PortMachine::new(7, 0), Hub::new(false));
+            (hub.plugged, hub.stuck) = (true, stuck);
+            let told = visit(&mut machine, &mut hub, |_, machine| {
+                if machine.state == State::InUse {
+                    machine.set_up_failed();
+                }
+            });
+            assert!(matches!(told[..], [.., HubStep::GiveUp(_)]), "{told:?}");
+            hub.stuck = false;
+            hub.wait(1);
+            assert_eq!(hub.enabled, stuck);
+            assert_eq!(quiet_visit(&mut machine, &mut hub), []);
+            assert!(hub.connected && !hub.enabled);
+        }
+
+        // A hub that does not do it is not told again and again.
+        let mut machine = PortMachine::new(7, 0);
+        machine.leave_alone();
+        let port = HubPort::parse([0x03, 0x01, 0, 0], false);
+        assert!(matches!(machine.next(port, 0), HubStep::Send(_)));
+        assert_eq!(machine.next(port, 0), HubStep::Nothing);
+        assert_eq!(machine.next(port, 1_000), HubStep::Nothing);
+    }
+
+    #[test]
+    fn a_request_that_gets_lost_is_sent_again() {
+        /// What follows if the first request that is wanted does not arrive.
+        fn sent_again(machine: &mut PortMachine, port: HubPort) {
+            let mut now = 0;
+            let mut next = |machine: &mut PortMachine| loop {
+                match machine.next(port, now) {
+                    HubStep::Wait(ms) => now += ms,
+                    HubStep::SwitchedOff { .. } => {}
+                    step => return step,
+                }
+            };
+            let wanted = next(machine);
+            assert!(matches!(wanted, HubStep::Send(_)));
+            machine.request_lost();
+            assert_eq!(next(machine), wanted);
+            assert_eq!(next(machine), HubStep::Nothing);
+        }
+        // The power for a port, the end of it because of too much current, and
+        // that a device that is left alone is to get nothing any more.
+        sent_again(&mut PortMachine::new(7, 0), HubPort::parse([0, 0, 0, 0], false));
+        let mut machine = PortMachine::new(7, 0);
+        machine.wants_power = false;
+        sent_again(&mut machine, HubPort::parse([0x09, 0x01, 0, 0], false));
+        machine.leave_alone();
+        sent_again(&mut machine, HubPort::parse([0x03, 0x01, 0, 0], false));
+    }
+
+    #[test]
     fn too_much_current() {
         let (mut machine, mut hub) = (PortMachine::new(7, 0), Hub::new(false));
         hub.plugged = true;
@@ -1174,9 +1299,13 @@ mod tests {
                         6 => hub.changes |= [ENABLE_CHANGE, RESET_CHANGE, 0][chance(3) as usize],
                         _ => {}
                     }
-                    if machine.state == State::InUse && machine.resets > 0 && chance(6) == 0 {
+                    if machine.state == State::InUse && machine.resets > 0 {
                         // Only right after it was handed over.
-                        machine.set_up_failed();
+                        match chance(12) {
+                            0 | 1 => machine.set_up_failed(),
+                            2 => machine.leave_alone(),
+                            _ => {}
+                        }
                     }
                 });
                 for step in told {
@@ -1204,7 +1333,9 @@ mod tests {
             assert_eq!(hub.changes, 0, "{machine:?}, {hub:?}");
             match machine.state {
                 State::InUse => assert!(hub.connected && hub.enabled, "{hub:?}"),
-                State::LeftAlone => assert!(hub.plugged && hub.powered, "{hub:?}"),
+                State::LeftAlone { .. } => {
+                    assert!(hub.plugged && hub.powered && (!hub.enabled || hub.super_speed), "{hub:?}");
+                }
                 State::Empty => assert!(!hub.plugged && hub.powered, "{machine:?}, {hub:?}"),
                 State::Off { until: None, .. } => assert!(!hub.powered),
                 _ => panic!("{machine:?}, {hub:?}"),

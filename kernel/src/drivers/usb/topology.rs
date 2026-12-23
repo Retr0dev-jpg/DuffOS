@@ -625,7 +625,11 @@ fn scan_hub(place: Place, records: &mut Vec<Record>, starting: bool) {
                 };
                 match set_up(&connection, !starting) {
                     Ok(device) => {
-                        hub.set_up_done(port);
+                        if device.is_of_use() {
+                            hub.set_up_done(port);
+                        } else {
+                            hub.leave_alone(port);
+                        }
                         take_in(its_place, Ok(device), records, starting);
                     }
                     Err(error) => {

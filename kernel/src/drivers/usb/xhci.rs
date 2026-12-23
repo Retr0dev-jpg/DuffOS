@@ -1360,12 +1360,13 @@ fn forget_failed_transfer(id: DeviceId, index: u8) {
             return Ok(None);
         }
         let address = layout::device_address(slot.output_word(layout::SLOT_STATE_OFFSET));
-        let bulk = index != CONTROL_ENDPOINT;
-        let endpoint = if bulk { layout::endpoint_address(index) } else { 0 };
-        Ok(Some((hub, hub::clear_translator_buffer(address, endpoint, bulk))))
+        let endpoint = (index != CONTROL_ENDPOINT).then(|| layout::endpoint_address(index));
+        Ok(Some((hub, hub::clear_translator_buffer(address, endpoint))))
     });
-    if let Ok(Some((hub, setup))) = request {
-        let _ = control(hub, setup, &[], &mut []);
+    if let Ok(Some((hub, requests))) = request {
+        for setup in requests {
+            let _ = control(hub, setup, &[], &mut []);
+        }
     }
 }
 
