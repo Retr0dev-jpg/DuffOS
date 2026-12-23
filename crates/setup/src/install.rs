@@ -140,7 +140,8 @@ pub enum Why {
     Table,
     /// A file could not be read from the system that is copied.
     From(String, FsError),
-    /// A file could not be written to the disk.
+    /// A file could not be written to the disk, or the volume as a whole if the
+    /// path is `/`.
     To(String, FsError),
     /// The disk gives back something else than was written to this file.
     Differs(String),
@@ -177,6 +178,10 @@ impl Say for Why {
             Why::TableFull => say!(to, "The partition table of the disk has no room for another partition."),
             Why::Table => say!(to, "The partition table that the disk gives back is not the one that was written."),
             Why::From(path, error) => say!(to, "{path} cannot be read: {error}.", path = Plain(path), error = error),
+            // What was done concerned the volume and none of its files.
+            Why::To(path, error) if path == "/" => {
+                say!(to, "The volume of DuffOS cannot be written: {error}.", error = error)
+            }
             Why::To(path, error) => {
                 say!(to, "{path} cannot be written to the disk: {error}.", path = Plain(path), error = error)
             }

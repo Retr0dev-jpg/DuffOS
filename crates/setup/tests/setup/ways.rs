@@ -704,3 +704,22 @@ fn images_for_other_tools() {
         }
     }
 }
+
+/// Installs beside what is on a disk that other tools have made, and saves what
+/// comes out as `after.img` in the folder for the images.
+#[test]
+#[ignore = "for a person; DUFFOS_SETUP_DISK names a file with a disk, DUFFOS_SETUP_IMAGES a folder"]
+fn a_disk_that_other_tools_have_made() {
+    let path = |name: &str| std::path::PathBuf::from(std::env::var(name).unwrap_or_else(|_| panic!("{name} is not set")));
+    let before = Contents::load(&path("DUFFOS_SETUP_DISK")).unwrap();
+    let view = look_at(&before);
+    println!("{}", view.in_words());
+    let mut medium = Medium::new(VERSION);
+    let plan = beside(&view, &medium.load(false));
+    print!("{}", all_english(&plan.in_words()));
+    let mut firmware = Firmware::default();
+    let after = installed(&before, &plan, &mut medium, &mut firmware);
+    others_are_untouched(&before, &after, true);
+    assert_eq!(start(&after, Some(&firmware)), Ok(VERSION.into()));
+    after.save(&path("DUFFOS_SETUP_IMAGES").join("after.img")).unwrap();
+}

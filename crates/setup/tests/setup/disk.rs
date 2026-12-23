@@ -64,6 +64,19 @@ impl Contents {
             .collect()
     }
 
+    /// A disk with sectors of 512 bytes from a file.
+    pub fn load(path: &std::path::Path) -> io::Result<Self> {
+        let mut file = std::fs::File::open(path)?;
+        let mut contents = Self::new(file.metadata()?.len() / SECTOR_SIZE as u64, 512);
+        let mut piece = vec![0; 1 << 20];
+        for first in (0..contents.sectors).step_by(piece.len() / SECTOR_SIZE) {
+            let sectors = (contents.sectors - first).min((piece.len() / SECTOR_SIZE) as u64) as usize;
+            file.read_exact(&mut piece[..sectors * SECTOR_SIZE])?;
+            contents.write(first, &piece[..sectors * SECTOR_SIZE]).unwrap();
+        }
+        Ok(contents)
+    }
+
     /// Everything on it, for a tool outside of the tests.
     pub fn save(&self, path: &std::path::Path) -> io::Result<()> {
         let mut file = std::fs::File::create(path)?;
