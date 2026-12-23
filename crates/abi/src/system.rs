@@ -71,6 +71,22 @@ impl SystemInfo {
     }
 }
 
+/// How much the system has to do and what it does it with, as
+/// [`crate::call::SYSTEM_STATE`] writes it. More follows behind these fields
+/// one day: a program is given as much of it as it has room for.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(C)]
+pub struct SystemState {
+    /// How many processors the computer has.
+    pub processors: u32,
+    /// How many of them the system uses: fewer if the user wants it so, or if
+    /// one of them cannot be used.
+    pub processors_in_use: u32,
+}
+
+// SAFETY: as above.
+unsafe impl Plain for SystemState {}
+
 /// What stands at the beginning of what [`crate::call::TASK_LIST`] writes.
 #[derive(Clone, Copy, Debug)]
 #[repr(C)]

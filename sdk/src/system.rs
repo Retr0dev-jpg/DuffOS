@@ -4,7 +4,7 @@
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use duffos_abi::{Error, SystemInfo, TaskList, TaskRecord, call, log as level, power, task};
+use duffos_abi::{Error, SystemInfo, SystemState, TaskList, TaskRecord, call, log as level, power, task};
 pub use duffos_kcore::display::Size;
 use duffos_kcore::sched::Level;
 
@@ -76,6 +76,22 @@ pub fn screen_after_restart(chosen: Option<Size>) -> Option<Size> {
     let (width, height) = chosen.map_or((0, 0), |size| (size.width as u64, size.height as u64));
     let packed = sys::ask_plain(call::SCREEN_CHOICE, [width, height, 0, 0, 0, 0]).unwrap_or(0);
     pixels((packed >> 32) as u32, packed as u32)
+}
+
+/// How many processors the computer has, and how many of them the system uses.
+/// How many it may use is stored in the registry
+/// (`duffos_registry::system::PROCESSORS`) and counts from the next start on.
+pub fn processors() -> (usize, usize) {
+    let mut state = SystemState::default();
+    // SAFETY: the kernel writes at most as many bytes as it is told there is
+    // room for, to a record of this function.
+    let asked =
+        unsafe { sys::ask(call::SYSTEM_STATE, [(&raw mut state) as u64, size_of::<SystemState>() as u64, 0, 0, 0, 0]) };
+    match asked {
+        Ok(_) => (state.processors as usize, state.processors_in_use as usize),
+        // The call is new: a system without it runs on the one there is.
+        Err(_) => (1, 1),
+    }
 }
 
 /// The version of the system.

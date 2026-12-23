@@ -32,6 +32,15 @@ pub fn utc() -> Option<u64> {
     sys::ask_plain(call::CLOCK_UTC, [0; 6]).ok()
 }
 
+/// Sets the clock of the computer to a date and a time of day of the place it
+/// stands in. For programs of the system. [`Error::NotAllowed`] while the clock
+/// goes by the time from the network, [`Error::BadArgument`] for a date there is
+/// not or a year outside of 2000 to 2099.
+pub fn set(time: &DateTime) -> Result<(), Error> {
+    // SAFETY: the kernel only reads the `DateTime`, which is the caller's.
+    unsafe { sys::ask(call::CLOCK_SET, [core::ptr::from_ref(time) as u64, 0, 0, 0, 0, 0]) }.map(|_| ())
+}
+
 /// Gives the processor up for at least this long. Returns early, with
 /// [`Error::Interrupted`], if the program is being ended.
 pub fn sleep_ms(milliseconds: u64) -> Result<(), Error> {

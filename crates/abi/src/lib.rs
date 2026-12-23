@@ -131,6 +131,7 @@ mod tests {
         assert_eq!(size_of::<WindowInfo>(), 4 * 4 + 8);
         assert_eq!(size_of::<Appearance>(), 4 * 4 + 16);
         assert_eq!(size_of::<SystemInfo>(), 2 * 8 + 6 * 4 + 32 + 64);
+        assert_eq!(size_of::<SystemState>(), 2 * 4);
         assert_eq!(size_of::<TaskList>(), 8 + 2 * 4);
         assert_eq!(size_of::<TaskRecord>(), 2 * 8 + 7 * 4 + TaskRecord::NAME_BYTES);
         assert_eq!(size_of::<NetInfo>(), 5 * 8 + 12 * 4 + 4 * 4 + 3 * 4 + 6 + 2 + 48 + 12 + 64);

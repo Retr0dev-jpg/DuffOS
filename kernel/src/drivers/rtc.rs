@@ -1,10 +1,14 @@
 //! CMOS real-time clock: the wall-clock date and time.
 //!
-//! DuffOS uses the clock for one thing only: time stamps on files it creates
-//! or changes. The clock is read on demand; no interrupt is used.
+//! The clock is read on demand; no interrupt is used. It is written when the
+//! user sets it by hand, and never otherwise. What the registers mean is in
+//! `duffos_kcore::rtc`.
 
 use core::fmt;
 use core::sync::atomic::{AtomicU8, Ordering};
+
+pub use duffos_kcore::rtc::DateTime;
+use duffos_kcore::rtc::{Raw, decode, encode};
 
 use crate::arch::port::{inb, outb};
 use crate::sync::SpinLock;
@@ -22,35 +26,13 @@ const REG_STATUS_A: u8 = 0x0A;
 const REG_STATUS_B: u8 = 0x0B;
 
 const STATUS_A_UPDATE_IN_PROGRESS: u8 = 1 << 7;
-const STATUS_B_24_HOUR: u8 = 1 << 1;
-const STATUS_B_BINARY: u8 = 1 << 2;
-const HOURS_PM: u8 = 1 << 7;
+/// The clock stands still, and whoever set this bit may write to it.
+const STATUS_B_SET: u8 = 1 << 7;
 
 /// Serializes the index/data port pair.
 static CMOS_PORTS: SpinLock<()> = SpinLock::new("cmos-ports", ());
 /// CMOS index of the century byte, or 0 if the machine has none.
 static CENTURY_REGISTER: AtomicU8 = AtomicU8::new(0);
-
-/// A calendar date and time of day, as kept by the hardware clock.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct DateTime {
-    pub year: u16,
-    pub month: u8,
-    pub day: u8,
-    pub hour: u8,
-    pub minute: u8,
-    pub second: u8,
-}
-
-impl fmt::Display for DateTime {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            f,
-            "{:04}-{:02}-{:02} {:02}:{:02}:{:02}",
-            self.year, self.month, self.day, self.hour, self.minute, self.second
-        )
-    }
-}
 
 /// Why the clock could not be read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -70,8 +52,8 @@ impl fmt::Display for RtcError {
     }
 }
 
-fn read_register(index: u8) -> u8 {
-    let _guard = CMOS_PORTS.lock();
+/// Reads a register of the clock. The caller holds [`CMOS_PORTS`].
+fn get(index: u8) -> u8 {
     // SAFETY: standard CMOS index/data port pair. Bit 7 of the index port is
     // kept clear, which leaves non-maskable interrupts enabled.
     unsafe {
@@ -80,8 +62,19 @@ fn read_register(index: u8) -> u8 {
     }
 }
 
-/// Raw register contents: seconds, minutes, hours, day, month, year, century.
-type Raw = [u8; 7];
+/// Writes one. The caller holds [`CMOS_PORTS`].
+fn put(index: u8, value: u8) {
+    // SAFETY: as above; the callers write to the registers of the clock only.
+    unsafe {
+        outb(CMOS_INDEX, index & 0x7F);
+        outb(CMOS_DATA, value);
+    }
+}
+
+fn read_register(index: u8) -> u8 {
+    let _guard = CMOS_PORTS.lock();
+    get(index)
+}
 
 fn read_raw(century_register: u8) -> Raw {
     // Do not read while the clock is rolling over to the next second.
@@ -98,10 +91,6 @@ fn read_raw(century_register: u8) -> Raw {
         read_register(REG_YEAR),
         if century_register != 0 { read_register(century_register) } else { 0 },
     ]
-}
-
-fn from_bcd(value: u8) -> u8 {
-    (value >> 4) * 10 + (value & 0x0F)
 }
 
 /// Tells the driver where the century is kept and reads the clock for the
@@ -132,29 +121,30 @@ fn read(century_register: u8) -> Result<DateTime, RtcError> {
         return Err(RtcError::Unstable);
     }
 
-    let status_b = read_register(REG_STATUS_B);
-    let binary = status_b & STATUS_B_BINARY != 0;
-    let decode = |value: u8| if binary { value } else { from_bcd(value) };
+    decode(raw, read_register(REG_STATUS_B)).ok_or(RtcError::InvalidDate)
+}
 
-    let [second, minute, raw_hour, day, month, year, century] = raw;
-    let pm = raw_hour & HOURS_PM != 0;
-    let mut hour = decode(raw_hour & !HOURS_PM);
-    if status_b & STATUS_B_24_HOUR == 0 {
-        // 12-hour mode: 12 AM is midnight, 12 PM is noon.
-        hour = hour % 12 + if pm { 12 } else { 0 };
-    }
-    let century = decode(century);
-    let year = decode(year) as u16 + if (19..=29).contains(&century) { century as u16 * 100 } else { 2000 };
-
-    let time = DateTime {
-        year,
-        month: decode(month),
-        day: decode(day),
-        hour,
-        minute: decode(minute),
-        // A leap second would not fit into a FAT time stamp anyway.
-        second: decode(second).min(59),
+/// Sets the clock. `false`, and nothing done, if it cannot keep the year.
+pub fn set(time: &DateTime) -> bool {
+    let century_register = CENTURY_REGISTER.load(Ordering::Relaxed);
+    // From the moment the clock is halted until it goes on, nobody reads it: a
+    // reader takes the lock for each register, and one that has begun before
+    // finds other numbers the second time and begins anew.
+    let _guard = CMOS_PORTS.lock();
+    let status_b = get(REG_STATUS_B);
+    let Some([second, minute, hour, day, month, year, century]) = encode(time, status_b) else {
+        return false;
     };
-    let valid = (1..=12).contains(&time.month) && (1..=31).contains(&time.day) && time.hour < 24 && time.minute < 60;
-    if valid { Ok(time) } else { Err(RtcError::InvalidDate) }
+    put(REG_STATUS_B, status_b | STATUS_B_SET);
+    put(REG_SECONDS, second);
+    put(REG_MINUTES, minute);
+    put(REG_HOURS, hour);
+    put(REG_DAY, day);
+    put(REG_MONTH, month);
+    put(REG_YEAR, year);
+    if century_register != 0 {
+        put(century_register, century);
+    }
+    put(REG_STATUS_B, status_b & !STATUS_B_SET);
+    true
 }

@@ -36,6 +36,7 @@ pub mod pieces;
 pub mod places;
 pub mod realtek;
 pub mod rect;
+pub mod rtc;
 pub mod sched;
 pub mod scsi;
 pub mod settings;

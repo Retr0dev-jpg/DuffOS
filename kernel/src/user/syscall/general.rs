@@ -1,15 +1,19 @@
 //! Calls 128 to 143: what came to the calls every program needs once their
-//! group was full. Random numbers, universal time, and the level of a program.
+//! group was full. Random numbers, universal time and setting the clock, what the
+//! system does its work with, and the level of a program.
 
 use alloc::sync::Arc;
 
-use duffos_abi::{Error, call, random as limits};
+use duffos_abi::{DateTime, Error, SystemState, call, random as limits};
 
 use super::Outcome;
+use crate::arch::percpu;
+use crate::drivers::rtc;
+use crate::net::clock::{self, SetError};
 use crate::user::Process;
-use crate::user::access::{check, copy_out, length, unused};
+use crate::user::access::{check, copy_in, copy_out, length, record_out, unused};
 use crate::user::{level, tasks};
-use crate::{net, random};
+use crate::{acpi, random};
 
 /// How long a program waits for random numbers, if there is not enough yet to
 /// make them from.
@@ -19,12 +23,14 @@ pub(super) fn call(process: &Arc<Process>, number: u64, a: [u64; 6]) -> Outcome 
     let result = match number {
         call::RANDOM => unused(&a[2..]).and_then(|()| random_numbers(process, a[0], a[1])),
         // The clock is there or it is not; the program can do nothing about it.
-        call::CLOCK_UTC => unused(&a).and_then(|()| net::clock::utc().ok_or(Error::NotOffered)),
+        call::CLOCK_UTC => unused(&a).and_then(|()| clock::utc().ok_or(Error::NotOffered)),
+        call::SYSTEM_STATE => unused(&a[2..]).and_then(|()| record_out(process, &state(), a[0], a[1])),
         call::PROGRAM_LEVEL => unused(&a[2..]).and_then(|()| {
             tasks::system_only(process)?;
             let program = u32::try_from(a[0]).map_err(|_| Error::NotFound)?;
             level::set_of_program(program, level::named(a[1])?).map(|before| before as u64)
         }),
+        call::CLOCK_SET => unused(&a[1..]).and_then(|()| set_clock(process, a[0])),
         _ => Err(Error::BadCall),
     };
     result.into()
@@ -50,4 +56,39 @@ fn random_numbers(process: &Process, address: u64, bytes: u64) -> Result<u64, Er
         done += count;
     }
     Ok(0)
+}
+
+/// What the system does its work with.
+fn state() -> SystemState {
+    let in_use = percpu::running_count();
+    let present = acpi::get().and_then(|acpi| acpi.madt.as_ref()).map_or(1, |madt| madt.enabled_cpus);
+    SystemState {
+        // The table of the firmware may leave out the one that runs this.
+        processors: present.max(in_use) as u32,
+        processors_in_use: in_use as u32,
+    }
+}
+
+/// Sets the clock of the computer to what a program of the system has from the
+/// user.
+fn set_clock(process: &Process, address: u64) -> Result<u64, Error> {
+    if !process.is_system() {
+        return Err(Error::NotAllowed);
+    }
+    let mut bytes = [0; size_of::<DateTime>()];
+    copy_in(process, address, &mut bytes)?;
+    let wanted: DateTime = duffos_abi::from_bytes(&bytes).ok_or(Error::BadArgument)?;
+    let time = rtc::DateTime {
+        year: wanted.year,
+        month: wanted.month,
+        day: wanted.day,
+        hour: wanted.hour,
+        minute: wanted.minute,
+        second: wanted.second,
+    };
+    match clock::set(&time) {
+        Ok(()) => Ok(0),
+        Err(SetError::FromNetwork) => Err(Error::NotAllowed),
+        Err(SetError::NoSuchDate) => Err(Error::BadArgument),
+    }
 }

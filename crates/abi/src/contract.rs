@@ -36,8 +36,8 @@ use core::mem::{offset_of, size_of};
 
 use crate::{
     Appearance, DateTime, DirEntry, Endpoint, Error, ExitInfo, MemoryInfo, NeighbourRecord, NetInfo, PingReply,
-    SocketRecord, StartInfo, SystemInfo, TaskList, TaskRecord, VolumeInfo, WindowInfo, call, clipboard, drag, ended, event,
-    layout, level, log, net, note, notify, power, random, task, test, window,
+    SocketRecord, StartInfo, SystemInfo, SystemState, TaskList, TaskRecord, VolumeInfo, WindowInfo, call, clipboard, drag,
+    ended, event, layout, level, log, net, note, notify, power, random, task, test, window,
 };
 
 /// A system call.
@@ -192,7 +192,7 @@ pub const CALLS: &[Call] = calls! {
     2 => [POWER_INFO, BATTERY_INFO, POWER_CONTROL],
     // The network, random numbers and the time.
     2 => [
-        RANDOM, CLOCK_UTC,
+        RANDOM, CLOCK_UTC, CLOCK_SET,
         NET_INFO6, NET_RESOLVE_ALL, NET_PING_TO, NET_PEERS, FIREWALL_KEPT,
         SOCKET_CONNECT_TO, SOCKET_ACCEPT_FROM, SOCKET_SEND_TO, SOCKET_RECEIVE_FROM,
     ],
@@ -362,6 +362,8 @@ pub const RECORDS: &[Record] = records! {
         program: u32, local_port: u16, remote_port: u16, local: [u8; 4], remote: [u8; 4], kind: u8, state: u8,
         name_len: u8, reserved: u8, name: [u8; 28],
     },
+    // The core of the kernel.
+    2 => SystemState { processors: u32, processors_in_use: u32 },
     // The desktop.
     2 => Appearance { changes: u32, scale: u32, dark: u32, accent: u32, language: [u8; 16] },
 };

@@ -354,9 +354,9 @@ pub const RANDOM: u64 = 128;
 /// is set, and where none is set, what this clock shows is taken for universal
 /// time. Answers [`crate::Error::NotOffered`] if the clock cannot be read.
 pub const CLOCK_UTC: u64 = 129;
-/// `(bytes buffer)`: how much the system has to do: its processors, its
-/// memory and its swap. Writes as much of the record as the buffer holds and
-/// answers how long the whole is.
+/// `(bytes buffer)`: how much the system has to do: a
+/// [`crate::SystemState`]. Writes as much of the record as the buffer holds
+/// and answers how long the whole is.
 pub const SYSTEM_STATE: u64 = 130;
 /// `(text name, version)`: puts a library that programs share into the
 /// memory of this one, of the version named or a later one. Answers the
@@ -375,6 +375,13 @@ pub const PROGRAM_START: u64 = 133;
 /// the form `NAME=value`, each ended by a zero byte. Answers their length; if
 /// that is more than the buffer holds, nothing useful was written.
 pub const PROGRAM_ENVIRONMENT: u64 = 134;
+/// `(address of a DateTime)`: programs of the system only: sets the clock of
+/// the computer to this date and time of day, which are those of the place it
+/// stands in. The field `valid` says nothing here. Answers
+/// [`crate::Error::NotAllowed`] while the clock goes by the time from the
+/// network, and [`crate::Error::BadArgument`] for a date there is not or a year
+/// outside of 2000 to 2099.
+pub const CLOCK_SET: u64 = 135;
 
 // Threads: several tasks in the memory of one program. The one a program
 // starts with has the number 1.

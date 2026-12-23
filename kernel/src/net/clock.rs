@@ -7,10 +7,11 @@
 //! computer's clock is ahead of UTC or behind it, to the quarter of an
 //! hour, unless the registry names one.
 //!
-//! The clock of the computer is never written. The answer is kept in
+//! The clock of the computer is not written then. The answer is kept in
 //! memory, with the moment it came, and [`now`] counts on from it. Files
 //! are stamped with [`now`], programs get it when they ask for the time,
-//! and the taskbar shows it.
+//! and the taskbar shows it. Without the time from the network the user can
+//! set the clock of the computer by hand ([`set`]).
 //!
 //! The server is the one the registry names; else the first the DHCP
 //! server named; else `pool.ntp.org`. It is asked three times, two seconds
@@ -99,6 +100,31 @@ pub fn utc() -> Option<u64> {
         }
     };
     u64::try_from(seconds).ok()
+}
+
+/// Why the clock was not set.
+pub enum SetError {
+    /// It goes by the time from the network.
+    FromNetwork,
+    /// There is no such date, or the clock cannot keep the year.
+    NoSuchDate,
+}
+
+/// Sets the clock of the computer to what the user says it is where the
+/// computer stands.
+pub fn set(time: &DateTime) -> Result<(), SetError> {
+    if CORRECTION.lock().is_some() {
+        return Err(SetError::FromNetwork);
+    }
+    let before = rtc::now();
+    if seconds_of(*time).is_none() || !rtc::set(time) {
+        return Err(SetError::NoSuchDate);
+    }
+    match before {
+        Ok(before) => log_ok!("Set the clock by hand ({time}; it was {before})"),
+        Err(error) => log_ok!("Set the clock by hand ({time}; before, the {error})"),
+    }
+    Ok(())
 }
 
 /// What the clock of the computer shows, in seconds since the start of 1970,
@@ -280,6 +306,13 @@ impl Net {
             self.clock_abandon();
             self.time.failed = false;
             self.time.told = false;
+            // The zone that was chosen shows at once, and not only when the
+            // server has answered again.
+            if let Some(zone) = self.settings.zone
+                && let Some(correction) = CORRECTION.lock().as_mut()
+            {
+                correction.zone = zone;
+            }
             if !self.settings.time_from_network {
                 if forget() {
                     log_info!("The time from the network is switched off; the clock of the computer is used again");
