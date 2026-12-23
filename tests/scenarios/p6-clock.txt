@@ -142,6 +142,7 @@ key ret
 wait-serial "clock| page Timer; timer runs from 00:03; keyboard on TimerGo" 10
 wait-serial "clock| rings: the timer is over; the window comes to the front" 10
 wait-serial "clock| page Timer; ringing: the timer is over; keyboard on RingStop" 10
+wait-log "desktop| notice from Clock: The timer is over. It was set to 00:03." 10
 sleep 400
 shot p6-clock-timer-over
 key ret
@@ -183,6 +184,7 @@ wait-serial "clock| rings: alarm " 130
 wait-serial " Tea; the window comes to the front" 5
 wait-serial "desktop| focus 3 Clock" 10
 wait-serial "; ringing: alarm " 10
+wait-log "desktop| notice from Clock: Alarm {n}:{n}. Tea" 10
 sleep 600
 shot p6-clock-alarm
 key shift-tab

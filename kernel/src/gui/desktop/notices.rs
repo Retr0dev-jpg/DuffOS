@@ -31,7 +31,7 @@ use super::geometry::Hit;
 use super::{Command, Desktop, post};
 use crate::apps::{self, Identity};
 use crate::gui::canvas::Rect;
-use crate::gui::font;
+use crate::gui::font::{self, Weight};
 use crate::gui::icons::{self, Icon};
 use crate::gui::painter::Painter;
 use crate::gui::theme;
@@ -57,10 +57,16 @@ const CROSS_ROOM: i32 = 16;
 /// Side of the cross that puts a notice away, and its distance from the corner.
 pub(super) const CROSS: i32 = 22;
 const CROSS_INSET: i32 = 6;
+/// Room beside the name of a program for the sign that something needs
+/// attention.
+const SIGN_ROOM: i32 = 8 + icons::SMALL as i32;
 /// Distance of the notices from the edges of the part of the screen that
 /// windows can use, and from each other.
 const MARGIN: i32 = 16;
 const GAP: i32 = 10;
+/// What the system is called where the list names who tells something. The same
+/// in every language.
+pub(super) const SYSTEM: &str = "DuffOS";
 
 /// What was told, and who told how much of late. The lock is held for a moment
 /// each time, and no other lock is taken meanwhile.
@@ -227,7 +233,8 @@ pub(super) fn missed() -> usize {
 pub(super) struct Body {
     pub(super) icon: Icon,
     pub(super) kind: Kind,
-    /// The program it is from. The system does not name itself.
+    /// The program it is from. The system does not name itself. A program that
+    /// calls itself what the system is called goes by its file.
     pub(super) from: Option<String>,
     pub(super) title: Vec<String>,
     pub(super) text: Vec<String>,
@@ -249,7 +256,10 @@ impl Body {
         Self {
             icon: sender.map_or(sign, |sender| sender.program.icon()),
             kind: notice.kind,
-            from: sender.map(|sender| String::from(sender.program.shown_title())),
+            from: sender.map(|sender| {
+                let name = sender.program.shown_title();
+                String::from(if name.eq_ignore_ascii_case(SYSTEM) { sender.program.file() } else { name })
+            }),
             title: if words.title.is_empty() { Vec::new() } else { wrap(&words.title, columns) },
             text,
         }
@@ -328,9 +338,9 @@ impl Desktop {
                         None => String::new(),
                     };
                     let place = match welcome {
-                        Welcome::Show => "",
-                        Welcome::Keep => " for the list only",
                         Welcome::Seen => " for the open list",
+                        _ if notice.was_shown() => "",
+                        _ => " for the list only",
                     };
                     format!("notice{from}{place}: {}", notice.words.in_one_line())
                 }));
@@ -499,9 +509,12 @@ impl Desktop {
             let x = rect.x + 2 * PADDING + icons::LARGE as i32;
             let mut y = rect.y + PADDING + 2;
             if let Some(from) = &body.from {
-                let end = painter.text(x, y, from, theme::TEXT_MUTED);
                 // The picture is that of the program: that something needs
-                // attention stands beside its name.
+                // attention stands beside its name. A name can be as long as
+                // the program likes, the panel is not.
+                let signs = if body.kind == Kind::Info { 0 } else { SIGN_ROOM };
+                let room = toast.cross().x - x - signs;
+                let end = painter.text_fitted(x, y, from, room, theme::TEXT_MUTED, Weight::Regular);
                 if body.kind != Kind::Info {
                     painter.icon(Icon::Warning, icons::SMALL, end + 8, y, theme::TEXT);
                 }

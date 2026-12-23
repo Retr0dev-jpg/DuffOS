@@ -1,7 +1,8 @@
 # The notices on the smallest screen there is: three that are higher together than
 # the screen do not stand on it at the same time, and the list above the clock ends
-# below the upper edge of the screen. The system tells something as well, without
-# a name; a click on that puts it away.
+# below the upper edge of the screen. A problem that nobody has answered keeps its
+# place, whatever else is told. The system tells something as well, without a name; a
+# click on that puts it away.
 option features test-mirror,crash-test,start-windows,small-screen
 wait-serial "shell? /> " 120
 wait-log "Started desktop (640x480, 2 windows)" 20
@@ -12,6 +13,24 @@ wait-log "desktop| notices on the screen: 2 at 194 332 430 88 | 3 at 194 134 430
 wait-log "desktop| notices on the screen: 4 at 194 312 430 108 | 5 at 194 174 430 128" 10
 sleep 300
 shot d8-notify-640x480-1
+
+# Twice more, each time as soon as the program may. What is no problem finds a place
+# beside the problems of before or it does not; the third text, which is long, does
+# not beside two of them, and goes into the list. Only the problems are left then.
+sleep 10500
+line "/samples/faults.app notify"
+wait-serial "shell| faults: what was too much was refused, and nothing else." 30
+wait-log "desktop| notices on the screen: 5 at 194 292 430 128 | 9 at 194 174 430 108 | 10 at 194 36 430 128" 10
+sleep 10500
+line "/samples/faults.app notify"
+wait-serial "shell| faults: what was too much was refused, and nothing else." 30
+wait-log "desktop| notice from Faults: The second of five. " 10
+wait-log "desktop| notice from Faults for the list only: The third of five. " 10
+wait-log "desktop| notices on the screen: 5 at 194 292 430 128 | 10 at 194 154 430 128 | 14 at 194 36 430 108" 10
+wait-log "desktop| notices on the screen: 5 at 194 292 430 128 | 10 at 194 154 430 128 | 15 at 194 16 430 128" 10
+reject-serial "notice 5: "
+sleep 300
+shot d8-notify-640x480-1-problems
 key meta_l-n
 wait-serial "desktop| history at 292 8 340 420: " 10
 key up

@@ -162,7 +162,12 @@ wait-log "desktop| window 3 closed" 10
 wait-serial "shell? /> " 10
 
 # Clock tells when a timer is over, though its window comes to the front, and is
-# asked for the page the notification is about.
+# asked for the page the notification is about. It does so in the language of the
+# user; its window is still in English, and so is what it tells the tests. (In
+# English it rings in p6-clock.)
+line "reg set system/language = it"
+wait-serial "[  OK  ] Changed the language of the desktop (Italiano" 30
+wait-serial "shell? /> " 10
 line "/Apps/Clock/clock.app Timer"
 wait-log "Started clock (window 4, opening Timer)" 20
 wait-serial "clock| page Timer; timer set to 05:00; keyboard on Pages" 10
@@ -194,7 +199,7 @@ wait-serial "clock| page Timer; timer runs from 00:03; keyboard on TimerGo" 10
 key ctrl-1
 wait-serial "clock| page Clock;" 10
 wait-serial "clock| rings: the timer is over; the window comes to the front" 15
-wait-serial "desktop| notice from Clock: The timer is over. It was set to 00:03." 10
+wait-serial "desktop| notice from Clock: Il timer è scaduto. Era impostato su 00:03." 10
 sleep 300
 shot d8-notify-10-timer
 mouse-click
@@ -204,7 +209,7 @@ key shift-tab
 key ret
 wait-serial "clock| the timer runs again" 10
 wait-serial "clock| rings: the timer is over; the window comes to the front" 15
-wait-serial "desktop| notice from Clock: The timer is over. It was set to 00:03." 10
+wait-serial "desktop| notice from Clock: Il timer è scaduto. Era impostato su 00:03." 10
 # With Clock closed over it, the click starts it again, on that page.
 key alt-f4
 wait-serial "desktop| window 4 closed" 10

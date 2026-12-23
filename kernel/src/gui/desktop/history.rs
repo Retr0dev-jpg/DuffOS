@@ -16,7 +16,7 @@ use duffos_lang::{locale, tr};
 
 use super::geometry::Hit;
 use super::mouse::Drag;
-use super::notices::{Body, CROSS, Source, moment, paint_cross};
+use super::notices::{Body, CROSS, SYSTEM, Source, moment, paint_cross};
 use super::Desktop;
 use crate::gui::canvas::{Canvas, Rect};
 use crate::gui::font::{self, Weight};
@@ -212,9 +212,7 @@ impl History {
         // of the time.
         let when = rect.right() - 6 - font::text_width(&entry.when);
         let room = when - 8 - x - if body.kind == Kind::Info { 0 } else { icons::SMALL as i32 + 6 };
-        // The system has no program's name; what it is called is the same in
-        // every language.
-        let from = body.from.as_deref().unwrap_or("DuffOS");
+        let from = body.from.as_deref().unwrap_or(SYSTEM);
         let end = painter.text_fitted(x, y, from, room, theme::TEXT_MUTED, Weight::Regular);
         if body.kind != Kind::Info && body.from.is_some() {
             painter.icon(Icon::Warning, icons::SMALL, end + 6, y, theme::TEXT);

@@ -176,6 +176,11 @@ impl Identity {
         tr_name(&self.title)
     }
 
+    /// The path of the program's file.
+    pub fn file(&self) -> &str {
+        &self.file
+    }
+
     /// The picture that stands for the program.
     pub fn icon(&self) -> Icon {
         self.icon

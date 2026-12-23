@@ -6,6 +6,9 @@
 //! also has the clock and the mouse. Here is what follows from them. A notice
 //! is on the screen for a while ([`SHOWN_MS`]), or, if something is wrong,
 //! until the user answers it; at most [`SHOWN`] are there at the same time.
+//! A new one makes older ones go if it has to, but one about something that is
+//! wrong only goes for another such one: whatever matters less is in the list
+//! at once if there is no place beside it.
 //! All are kept, up to [`KEPT`], until the user clears the list or the system
 //! ends. One that has gone from the screen by itself has been missed, as far as
 //! anybody can know, and stays so until the user has looked at the list.
@@ -107,6 +110,8 @@ pub struct Notice<T> {
     pub words: Words,
     pub about: T,
     state: State,
+    /// It is on the screen, or has been.
+    was_shown: bool,
 }
 
 /// What is to become of new notices.
@@ -118,6 +123,16 @@ pub enum Welcome {
     Keep,
     /// The user has the list in front of him, and sees them there.
     Seen,
+}
+
+/// Whether there is a place on the screen for one more.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Place {
+    Free,
+    /// Not as long as the user has the pointer on one of those that are there.
+    Later,
+    /// Not beside what is wrong and was not answered yet.
+    Never,
 }
 
 /// The notices of the system.
@@ -164,6 +179,7 @@ impl<T> Notices<T> {
             words,
             about,
             state: State::Waiting,
+            was_shown: false,
         });
         self.last
     }
@@ -176,8 +192,9 @@ impl<T> Notices<T> {
     /// Deals with the notices that are new, and returns their numbers. If they
     /// are to be shown, there have to be a place and room: `height` says how
     /// much one takes of `room`. Older ones leave the screen for them, those
-    /// first that are no problem. While the user has the pointer on one (`held`)
-    /// none leaves, and what finds no place waits.
+    /// first that are no problem; a problem leaves it for another one only, and
+    /// what finds no place beside it goes into the list. While the user has the
+    /// pointer on one (`held`) none leaves, and what finds no place waits.
     pub fn take_in(
         &mut self,
         now: u64,
@@ -198,13 +215,16 @@ impl<T> Notices<T> {
                 Welcome::Keep => State::Missed,
                 Welcome::Seen => State::Seen,
                 Welcome::Show => {
-                    let wanted = height(&self.kept[index]);
-                    if !self.make_place(wanted, held, room, &height) {
-                        break;
+                    let (kind, wanted) = (self.kept[index].kind, height(&self.kept[index]));
+                    match self.make_place(kind, wanted, held, room, &height) {
+                        Place::Free => {
+                            self.shown += 1;
+                            self.kept[index].was_shown = true;
+                            State::OnScreen((kind != Kind::Problem).then_some(now + SHOWN_MS))
+                        }
+                        Place::Later => break,
+                        Place::Never => State::Missed,
                     }
-                    self.shown += 1;
-                    let until = (self.kept[index].kind != Kind::Problem).then_some(now + SHOWN_MS);
-                    State::OnScreen(until)
                 }
             };
             taken.push(self.kept[index].number);
@@ -212,29 +232,44 @@ impl<T> Notices<T> {
         taken
     }
 
-    /// Sees to it that one more notice, `wanted` high, has a place on the
-    /// screen. `false` if none may go now. A notice that is alone gets its
+    /// Sees to it that one more notice, of this kind and `wanted` high, has a
+    /// place on the screen, if it can have one. A notice that is alone gets its
     /// place however high it is.
-    fn make_place(&mut self, wanted: i32, held: bool, room: i32, height: &impl Fn(&Notice<T>) -> i32) -> bool {
-        loop {
-            let count = self.on_screen().count();
-            let taken: i32 = self.on_screen().map(height).sum();
-            if count == 0 || (count < SHOWN && taken + wanted <= room) {
-                return true;
-            }
+    fn make_place(
+        &mut self,
+        kind: Kind,
+        wanted: i32,
+        held: bool,
+        room: i32,
+        height: &impl Fn(&Notice<T>) -> i32,
+    ) -> Place {
+        // Whether there is a place beside those on the screen that `stays` says
+        // stay there.
+        let fits = |notices: &Self, stays: fn(&Notice<T>) -> bool| {
+            let heights = notices.on_screen().filter(|notice| stays(notice)).map(height);
+            let (count, taken) = heights.fold((0, 0), |(count, taken), one| (count + 1, taken + one));
+            count == 0 || (count < SHOWN && taken + wanted <= room)
+        };
+        let is_problem = |notice: &Notice<T>| notice.kind == Kind::Problem;
+        // Looked at first, so that nothing leaves the screen in vain.
+        if kind != Kind::Problem && !fits(self, is_problem) {
+            return Place::Never;
+        }
+        while !fits(self, |_| true) {
             if held {
-                return false;
+                return Place::Later;
             }
             let on_screen = |notice: &Notice<T>| notice.is_on_screen();
             let goes = self
                 .kept
                 .iter()
-                .position(|notice| on_screen(notice) && notice.kind != Kind::Problem)
+                .position(|notice| on_screen(notice) && !is_problem(notice))
                 .or_else(|| self.kept.iter().position(on_screen));
             if let Some(goes) = goes {
                 self.kept[goes].state = State::Missed;
             }
         }
+        Place::Free
     }
 
     /// Lets the time go on up to `now`, and returns the notices whose time on
@@ -315,6 +350,11 @@ impl<T> Notice<T> {
     /// Whether it is on the screen.
     pub fn is_on_screen(&self) -> bool {
         matches!(self.state, State::OnScreen(_))
+    }
+
+    /// Whether it is on the screen, or has been.
+    pub fn was_shown(&self) -> bool {
+        self.was_shown
     }
 }
 
@@ -472,6 +512,40 @@ mod tests {
         take_in(&mut notices, 20, Welcome::Show);
         assert_eq!(on_screen(&notices), others);
         assert_eq!(notices.shown(), 7);
+    }
+
+    #[test]
+    fn a_problem_makes_room_for_another_problem_only() {
+        let mut notices = Notices::new();
+        let room = |notices: &mut Notices<i32>, held| notices.take_in(0, Welcome::Show, held, 1000, |notice| notice.about);
+        let problems: Vec<u32> = (0..SHOWN).map(|_| add(&mut notices, Kind::Problem)).collect();
+        assert_eq!(room(&mut notices, false), problems);
+        // There is no place beside them: what matters less is in the list, and
+        // does not wait, whatever the pointer is on.
+        for held in [false, true] {
+            let news = add(&mut notices, Kind::Warning);
+            assert_eq!(room(&mut notices, held), [news]);
+            assert_eq!((on_screen(&notices), notices.is_waiting()), (problems.clone(), false));
+        }
+        assert_eq!((notices.missed(), notices.shown()), (2, SHOWN));
+
+        // One that is as high as it may be next to the problem has a place, and
+        // one that is higher drives nothing away in vain.
+        let mut notices = Notices::new();
+        let problem = notices.add(Kind::Problem, words("Wrong"), 400);
+        let low = notices.add(Kind::Info, words("Low"), 300);
+        assert_eq!(room(&mut notices, false), [problem, low]);
+        let too_high = notices.add(Kind::Info, words("High"), 601);
+        assert_eq!(room(&mut notices, false), [too_high]);
+        assert_eq!((on_screen(&notices), notices.missed()), (alloc::vec![problem, low], 1));
+        assert!(!notices.get(too_high).unwrap().was_shown() && notices.get(low).unwrap().was_shown());
+        let high = notices.add(Kind::Info, words("High"), 600);
+        assert_eq!(room(&mut notices, false), [high]);
+        assert_eq!((on_screen(&notices), notices.missed()), (alloc::vec![problem, high], 2));
+        // Another problem takes the place of both.
+        let worse = notices.add(Kind::Problem, words("Worse"), 700);
+        assert_eq!(room(&mut notices, false), [worse]);
+        assert_eq!(on_screen(&notices), [worse]);
     }
 
     #[test]

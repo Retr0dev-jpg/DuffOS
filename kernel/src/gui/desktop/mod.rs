@@ -542,7 +542,8 @@ impl Desktop {
                 let jumped = clock.minute != (self.clock.minute + 1) % 60;
                 // The signs stand where the clock begins.
                 self.add_damage(self.tray_rect());
-                let same_day = clock.day == self.clock.day;
+                let same_day =
+                    (clock.year, clock.month, clock.day) == (self.clock.year, self.clock.month, self.clock.day);
                 self.clock = clock;
                 self.add_damage(self.tray_rect());
                 if jumped {
