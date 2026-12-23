@@ -944,6 +944,59 @@ fn the_copy_of_the_superblock_is_used() {
 }
 
 #[test]
+fn one_of_the_two_journal_headers_is_enough() {
+    // The block of the header that counts, which has the higher epoch.
+    let newest = |image: &[u8]| {
+        let epoch = |block: usize| u64::from_le_bytes(image[block * BLOCK + 8..][..8].try_into().unwrap());
+        if epoch(1) > epoch(2) { 1 } else { 2 }
+    };
+    let damaged = |mut image: Vec<u8>, blocks: &[usize]| {
+        blocks.iter().for_each(|block| image[block * BLOCK + 9] ^= 0x20);
+        Duff::mount(MemoryDisk::from_vec(image), clock)
+    };
+    let replace = WriteMode::Replace;
+    let mut volume = mount(volume_with_everything());
+    volume.write("/settled", b"before the epoch", replace).unwrap();
+    volume.settle().unwrap();
+    volume.write("/synced", &[1; 10_000], replace).unwrap();
+    volume.write("/synced too", &[2; 10_000], replace).unwrap();
+    volume.sync().unwrap();
+    let tree = driver_tree(&mut volume);
+    let image = volume.into_device().into_vec();
+    let counts = newest(&image);
+    // Whichever of them is lost, everything is there.
+    for lost in [counts, 3 - counts] {
+        let mut volume = damaged(image.clone(), &[lost]).unwrap();
+        assert_eq!((volume.replayed(), volume.needs_check()), (2, false), "header {lost}");
+        assert!(driver_tree(&mut volume) == tree, "header {lost}");
+        volume.write("/later", b"x", replace).unwrap();
+        unmount(volume);
+    }
+    assert_eq!(damaged(image.clone(), &[1, 2]).err(), Some(FsError::Corrupt("both headers of the journal")));
+
+    // If a record is not all there either, two things were lost that have
+    // nothing to do with each other. It is not known what else is.
+    let mut volume = mount(image.clone());
+    let place = volume.runs("/synced too").unwrap()[0].0 as usize * SECTOR_SIZE;
+    let mut other = image.clone();
+    other[place] ^= 1;
+    assert_eq!(mount(other.clone()).replayed(), 1);
+    let mut volume = damaged(other, &[counts]).unwrap();
+    assert_eq!((volume.replayed(), volume.needs_check()), (1, true));
+    assert!(volume.write("/later", b"x", replace).is_err());
+    assert_eq!(read_all(&mut volume, "/synced"), [1; 10_000]);
+
+    // Without a record behind the header that is lost, the one before it
+    // leads to the same volume.
+    let mut volume = mount(image);
+    volume.settle().unwrap();
+    let image = volume.into_device().into_vec();
+    let mut volume = damaged(image.clone(), &[newest(&image)]).unwrap();
+    assert!(!volume.needs_check() && driver_tree(&mut volume) == tree);
+    unmount(volume);
+}
+
+#[test]
 fn a_volume_of_a_newer_version_is_not_changed() {
     let mut volume = mount(volume_with_everything());
     volume.write("/in the log", b"only there", WriteMode::Replace).unwrap();
