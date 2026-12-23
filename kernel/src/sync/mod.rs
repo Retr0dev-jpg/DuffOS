@@ -37,7 +37,8 @@
 //!   registry (`registry-file`) before what is in it (`registry`), and before
 //!   that, too, the telling of what has changed in it (`settings-told`); a file
 //!   system (`root-volume`) before a disk (`disk`), and the memory of a program
-//!   before that too. Two disks are never held at once.
+//!   before that too. Two disks are never held at once. A disk comes before the
+//!   controller that it shares with others (`nvme`).
 //! * USB: the devices (`usb-ports`) before the list of the disks (`disks`),
 //!   since a stick that is plugged in becomes one, and before a disk; a disk
 //!   before what moves the data of a stick (`usb-control`, then `usb-commands`,
@@ -110,7 +111,7 @@ const RULES: [&[&str]; 11] = [
     &["program-memory", "disk"],
     &["registry-file", "registry"],
     &["settings-told", "registry"],
-    &["registry-file", "root-volume", "disk"],
+    &["registry-file", "root-volume", "disk", "nvme"],
     &["usb-ports", "disks"],
     &["usb-ports", "disk", "usb-control", "usb-commands", "usb"],
     &["usb", "input-queue", "scheduler"],

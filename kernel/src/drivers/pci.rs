@@ -15,6 +15,8 @@
 use alloc::vec::Vec;
 use core::fmt;
 
+use duffos_kcore::e1000::VENDOR_INTEL;
+use duffos_kcore::nvme;
 use duffos_kcore::pci::{self as layout, Bar, Kept, Message, Msi, MsiX, reg};
 
 use crate::arch::port::{inl, outl};
@@ -117,6 +119,18 @@ impl Device {
     pub fn is_ahci(&self) -> bool {
         (self.class, self.subclass, self.prog_if)
             == (layout::CLASS_STORAGE, layout::SUBCLASS_SATA, layout::PROG_IF_AHCI)
+    }
+
+    /// Whether this is an NVMe controller, which is a disk as well.
+    pub fn is_nvme(&self) -> bool {
+        (self.class, self.subclass, self.prog_if) == nvme::PCI_CLASS
+    }
+
+    /// Whether this is a RAID controller of Intel. The chipsets hide the disks of
+    /// the computer behind one if the setup of the firmware says so, also where
+    /// there is a single disk, and DuffOS does not get to them then.
+    pub fn is_intel_raid(&self) -> bool {
+        (self.vendor_id, self.class, self.subclass) == (VENDOR_INTEL, layout::CLASS_STORAGE, layout::SUBCLASS_RAID)
     }
 
     /// Whether this is a USB host controller of any kind.

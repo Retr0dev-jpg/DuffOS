@@ -3,6 +3,7 @@
 
 use alloc::boxed::Box;
 use alloc::format;
+use alloc::string::String;
 use alloc::vec::Vec;
 
 use duffos_boot::origin::{Candidate, Doubt, Origin, Root, Why, choose_root};
@@ -11,131 +12,219 @@ use duffos_fs::disk::Place;
 use duffos_fs::fat32::Fat32;
 use duffos_fs::gpt::{self, GptError, GptPartition, Guid};
 use duffos_fs::{FileSystem, FsError, upkeep};
+use duffos_kcore::nvme::MOST_NAMESPACES;
 
 use crate::boot::{LiveImage, origin};
 use crate::drivers::ahci::{self, PortOutcome};
+use crate::drivers::disk::DiskRef;
 use crate::drivers::ramdisk::RamDisk;
-use crate::drivers::{disk, pci, usb};
+use crate::drivers::{disk, nvme, pci, usb};
 use crate::fs;
 use crate::klog::{log_fail, log_info, log_ok, log_warn};
 use crate::logfile::LogFile;
 use crate::util::Mib;
 
-/// Starts the storage driver: takes over the AHCI controllers and registers
-/// the disks behind them, then the disks on the USB ports. The disk image of
-/// a live medium becomes a disk of its own, ahead of all others, so that its
-/// file system is the one that gets mounted.
+/// Starts the storage drivers: takes over the AHCI controllers and registers
+/// the disks behind them, then the NVMe disks, then the disks on the USB ports.
+/// The disk image of a live medium becomes a disk of its own, ahead of all
+/// others, so that its file system is the one that gets mounted.
 pub fn start_storage_driver(live_image: Option<LiveImage>) {
     if let Some(image) = live_image {
-        // SAFETY: the firmware set the pieces of the image aside for the
-        // kernel (memory of the type "loader data"), so the frame allocator
-        // never hands them out and nothing else refers to them; all RAM is
-        // identity mapped writable.
-        match unsafe { RamDisk::new(image.chunk_addresses(), image.chunk_bytes, image.bytes) } {
-            Some(disk) => {
-                let number = disk::register("RAM disk".into(), Place::Memory, Box::new(disk)).number();
-                log_ok!(
-                    "Registered live image as disk {number} (RAM disk, {}, {} sectors)",
-                    Mib(image.bytes),
-                    image.bytes / SECTOR_SIZE as u64
-                );
-                log_info!(
-                    "Disk {number} exists in memory only: what is written to it is lost when the computer is switched off or restarted"
-                );
-            }
-            None => log_fail!("RAM disk — the live image in memory is not a whole number of sectors"),
-        }
+        register_live_image(image);
     }
-
-    let mut controllers = 0;
+    let mut ahci_controllers = 0;
     for device in pci::devices().iter().filter(|device| device.is_ahci()) {
-        controllers += 1;
-        let host = match ahci::init(device) {
-            Ok(host) => host,
-            Err(error) => {
-                log_fail!("AHCI controller at {} — {error}", device.location);
-                continue;
-            }
-        };
-        log_ok!(
-            "Initialized AHCI controller at {} (AHCI {}, {} ports, {} command slots, {}-bit addresses{})",
-            device.location,
-            host.version,
-            host.port_count,
-            host.command_slots,
-            if host.wide_addresses { 64 } else { 32 },
-            if host.taken_from_firmware { ", taken over from the firmware" } else { "" }
-        );
-        let mut empty = 0;
-        for (port, outcome) in host.ports {
-            match outcome {
-                PortOutcome::Empty => empty += 1,
-                PortOutcome::Other(kind) => log_info!("AHCI port {port}: {kind}, not used"),
-                PortOutcome::Failed(error) => log_fail!("AHCI port {port} — {error}"),
-                PortOutcome::Disk(found) => {
-                    let identity = *found.identity();
-                    let name = format!("{} on AHCI port {port}", identity.model);
-                    let place = Place::Sata {
-                        pci: disk::pci_path(device.location),
-                        port: port.into(),
-                    };
-                    let disk = disk::register(name, place, Box::new(found));
-                    let number = disk.number();
-                    log_ok!(
-                        "Detected SATA disk on AHCI port {port} as disk {number} ({}, {}, {} sectors)",
-                        disk.about().model,
-                        Mib(disk.sector_count() * SECTOR_SIZE as u64),
-                        disk.sector_count()
-                    );
-                    log_info!(
-                        "Disk {number}: serial number {}, firmware {}, write cache {}",
-                        disk.about().serial,
-                        identity.firmware,
-                        if identity.write_cache_enabled { "on" } else { "off" }
-                    );
-                }
-            }
-        }
-        if empty > 0 {
-            log_info!("AHCI controller at {}: {empty} ports without a device", device.location);
-        }
+        ahci_controllers += 1;
+        start_ahci_controller(device);
     }
-    // USB disks come after the SATA disks, in the order of their ports.
+    let mut nvme_controllers = 0;
+    for device in pci::devices().iter().filter(|device| device.is_nvme()) {
+        nvme_controllers += 1;
+        start_nvme_controller(device);
+    }
+    // USB disks come after the others, in the order of their ports.
     usb::register_disks();
     let found = |here: fn(&Place) -> bool| {
         (0..disk::count()).filter_map(disk::open).filter(|disk| here(disk.place())).count()
     };
     let ram_disks = found(|place| matches!(place, Place::Memory));
     let sata_disks = found(|place| matches!(place, Place::Sata { .. }));
+    let nvme_disks = found(|place| matches!(place, Place::Nvme { .. }));
     let usb_disks = found(|place| matches!(place, Place::Usb { .. }));
-    let count = |disks: usize| if disks == 1 { "disk" } else { "disks" };
-    match (sata_disks, usb_disks) {
-        (0, 0) => {
-            // What could have held a disk decides what is said to be missing.
-            let (missing, hint) = match (controllers, usb::has_controller()) {
-                (0, false) => ("AHCI controller", "; the disk must be attached to a SATA controller"),
-                (_, false) => ("SATA disk", ""),
-                (0, true) => (
-                    "AHCI controller and no USB disk",
-                    "; the disk must be attached to a SATA controller or to a USB port",
-                ),
-                (_, true) => ("SATA disk and no USB disk", ""),
-            };
-            if ram_disks > 0 {
-                // A system started from a live medium needs no disk of its own.
-                log_info!("No {missing} found; the RAM disk is the only disk");
-            } else {
-                log_fail!("Storage driver — no {missing} found{hint}");
+    let started: Vec<String> = [("AHCI", sata_disks), ("NVMe", nvme_disks), ("USB", usb_disks)]
+        .into_iter()
+        .filter(|&(_, disks)| disks > 0)
+        .map(|(driver, disks)| format!("{driver}, {disks} {}", if disks == 1 { "disk" } else { "disks" }))
+        .collect();
+    if !started.is_empty() {
+        log_ok!("Started storage driver ({})", started.join("; "));
+    } else {
+        // What could have held a disk decides what is said to be missing.
+        let (missing, hint) = match (ahci_controllers, nvme_controllers, usb::has_controller()) {
+            (0, 0, false) => ("AHCI controller", "; the disk must be attached to a SATA or an NVMe controller"),
+            (0, 0, true) => (
+                "AHCI controller and no USB disk",
+                "; the disk must be attached to a SATA or an NVMe controller or to a USB port",
+            ),
+            (_, 0, false) => ("SATA disk", ""),
+            (_, 0, true) => ("SATA disk and no USB disk", ""),
+            (0, _, false) => ("NVMe disk", ""),
+            (0, _, true) => ("NVMe disk and no USB disk", ""),
+            (_, _, false) => ("SATA disk and no NVMe disk", ""),
+            (_, _, true) => ("SATA disk, no NVMe disk and no USB disk", ""),
+        };
+        if ram_disks > 0 {
+            // A system started from a live medium needs no disk of its own.
+            log_info!("No {missing} found; the RAM disk is the only disk");
+        } else {
+            log_fail!("Storage driver — no {missing} found{hint}");
+        }
+    }
+    if sata_disks + nvme_disks == 0
+        && let Some(raid) = pci::devices().iter().find(|device| device.is_intel_raid())
+    {
+        log_info!(
+            "The disks may be behind the RAID controller at {}; set the storage mode to AHCI or NVMe in the setup of the computer",
+            raid.location
+        );
+    }
+}
+
+/// Makes a disk of the image that a live medium has brought into memory.
+fn register_live_image(image: LiveImage) {
+    // SAFETY: the firmware set the pieces of the image aside for the
+    // kernel (memory of the type "loader data"), so the frame allocator
+    // never hands them out and nothing else refers to them; all RAM is
+    // identity mapped writable.
+    match unsafe { RamDisk::new(image.chunk_addresses(), image.chunk_bytes, image.bytes) } {
+        Some(disk) => {
+            let number = disk::register("RAM disk".into(), Place::Memory, Box::new(disk)).number();
+            log_ok!(
+                "Registered live image as disk {number} (RAM disk, {}, {} sectors)",
+                Mib(image.bytes),
+                image.bytes / SECTOR_SIZE as u64
+            );
+            log_info!(
+                "Disk {number} exists in memory only: what is written to it is lost when the computer is switched off or restarted"
+            );
+        }
+        None => log_fail!("RAM disk — the live image in memory is not a whole number of sectors"),
+    }
+}
+
+/// Takes over an AHCI controller and registers the disks on its ports.
+fn start_ahci_controller(device: &pci::Device) {
+    let host = match ahci::init(device) {
+        Ok(host) => host,
+        Err(error) => {
+            log_fail!("AHCI controller at {} — {error}", device.location);
+            return;
+        }
+    };
+    log_ok!(
+        "Initialized AHCI controller at {} (AHCI {}, {} ports, {} command slots, {}-bit addresses{})",
+        device.location,
+        host.version,
+        host.port_count,
+        host.command_slots,
+        if host.wide_addresses { 64 } else { 32 },
+        if host.taken_from_firmware { ", taken over from the firmware" } else { "" }
+    );
+    let mut empty = 0;
+    for (port, outcome) in host.ports {
+        match outcome {
+            PortOutcome::Empty => empty += 1,
+            PortOutcome::Other(kind) => log_info!("AHCI port {port}: {kind}, not used"),
+            PortOutcome::Failed(error) => log_fail!("AHCI port {port} — {error}"),
+            PortOutcome::Disk(found) => {
+                let identity = *found.identity();
+                let name = format!("{} on AHCI port {port}", identity.model);
+                let place = Place::Sata {
+                    pci: disk::pci_path(device.location),
+                    port: port.into(),
+                };
+                let disk = disk::register(name, place, Box::new(found));
+                log_ok!("Detected SATA disk on AHCI port {port} as {}", describe(&disk));
+                log_info!(
+                    "Disk {}: serial number {}, firmware {}, write cache {}",
+                    disk.number(),
+                    disk.about().serial,
+                    identity.firmware,
+                    if identity.write_cache_enabled { "on" } else { "off" }
+                );
             }
         }
-        (_, 0) => log_ok!("Started storage driver (AHCI, {sata_disks} {})", count(sata_disks)),
-        (0, _) => log_ok!("Started storage driver (USB, {usb_disks} {})", count(usb_disks)),
-        _ => log_ok!(
-            "Started storage driver (AHCI, {sata_disks} {}; USB, {usb_disks} {})",
-            count(sata_disks),
-            count(usb_disks)
-        ),
     }
+    if empty > 0 {
+        log_info!("AHCI controller at {}: {empty} ports without a device", device.location);
+    }
+}
+
+/// Takes over an NVMe controller and registers its namespaces, each of which is
+/// a disk.
+fn start_nvme_controller(device: &pci::Device) {
+    let location = device.location;
+    let host = match nvme::init(device) {
+        Ok(host) => host,
+        Err(error) => {
+            log_fail!("NVMe controller at {location} — {error}");
+            return;
+        }
+    };
+    let several = host.namespaces.len() != 1;
+    log_ok!(
+        "Initialized NVMe controller at {location} (NVMe {}, {} {}, up to {} KiB in one request)",
+        host.version,
+        host.namespaces.len(),
+        if several { "namespaces" } else { "namespace" },
+        host.max_bytes() / 1024
+    );
+    if host.more {
+        log_info!("NVMe controller at {location}: only the first {MOST_NAMESPACES} of its namespaces are looked at");
+    }
+    for (number, found) in &host.namespaces {
+        if let Err(unused) = found {
+            log_info!("NVMe controller at {location}: namespace {number} is not used: {unused}");
+        }
+    }
+    let info = host.info;
+    let disks = match host.start() {
+        Ok(disks) => disks,
+        Err(error) => {
+            log_fail!("NVMe controller at {location} — {error}");
+            return;
+        }
+    };
+    for (namespace, found) in disks {
+        // Nearly every controller has one, and then its number says nothing.
+        let which = if several { format!(", namespace {namespace}") } else { String::new() };
+        let name = format!("{} on controller {location}{which}", info.model);
+        let place = Place::Nvme {
+            pci: disk::pci_path(location),
+            namespace,
+        };
+        let disk = disk::register(name, place, Box::new(found));
+        let comma = if several { "," } else { "" };
+        log_ok!("Detected NVMe disk on controller {location}{which}{comma} as {}", describe(&disk));
+        log_info!(
+            "Disk {}: serial number {}, firmware {}, {}",
+            disk.number(),
+            disk.about().serial,
+            info.firmware,
+            if info.write_cache { "write cache on" } else { "no write cache" }
+        );
+    }
+}
+
+/// The number of a disk, its model and its size, for the log.
+fn describe(disk: &DiskRef) -> String {
+    format!(
+        "disk {} ({}, {}, {} sectors)",
+        disk.number(),
+        disk.about().model,
+        Mib(disk.sector_count() * SECTOR_SIZE as u64),
+        disk.sector_count()
+    )
 }
 
 /// GPT name of the partition that holds the root file system. The image

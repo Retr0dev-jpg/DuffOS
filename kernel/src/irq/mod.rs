@@ -192,20 +192,36 @@ impl Irq {
 /// The device must not interrupt yet, its registers must be reachable, and it
 /// must be allowed to use the bus: a message is a write to memory.
 pub fn attach(what: &'static str, device: &pci::Device, kinds: Kinds, handler: IrqHandler, context: usize) -> Irq {
-    let location = device.location;
-    let irq = attach_message(what, device, kinds, handler, context).unwrap_or(Irq::NONE);
-    match irq.place {
-        Some(place) => log_ok!(
-            "Routed the interrupt of the {what} at {location} ({}, vector {:#04x})",
+    try_attach(what, device, kinds, handler, context).unwrap_or_else(|| {
+        log_info!(
+            "The {what} at {} has no interrupt the system can route; it is looked at {} times a second",
+            device.location,
+            time::TICK_HZ
+        );
+        Irq::NONE
+    })
+}
+
+/// The same for a device that nobody looks at now and then, but only whoever
+/// waits for it: `None` if it cannot interrupt, and what that means is for the
+/// caller to say in the log.
+pub fn try_attach(
+    what: &'static str,
+    device: &pci::Device,
+    kinds: Kinds,
+    handler: IrqHandler,
+    context: usize,
+) -> Option<Irq> {
+    let irq = attach_message(what, device, kinds, handler, context)?;
+    if let Some(place) = irq.place {
+        log_ok!(
+            "Routed the interrupt of the {what} at {} ({}, vector {:#04x})",
+            device.location,
             irq.mode,
             vector(place.slot)
-        ),
-        None => log_info!(
-            "The {what} at {location} has no interrupt the system can route; it is looked at {} times a second",
-            time::TICK_HZ
-        ),
+        );
     }
-    irq
+    Some(irq)
 }
 
 fn attach_message(

@@ -5,6 +5,8 @@
 //! * [`rtc`]: the CMOS real-time clock,
 //! * [`pci`]: PCI configuration access and device enumeration,
 //! * [`ahci`]: SATA disks behind an AHCI controller,
+//! * [`nvme`]: disks that are a controller themselves,
+//! * [`waiting`]: how the drivers of disks wait for their controllers,
 //! * [`ramdisk`]: the disk image of a live medium, kept in memory,
 //! * [`disk`]: the list of disks the storage drivers found,
 //! * [`ps2`]: the PS/2 controller with keyboard and mouse,
@@ -18,6 +20,7 @@ pub mod disk;
 pub mod e1000;
 pub mod framebuffer;
 pub mod igb;
+pub mod nvme;
 pub mod pci;
 pub mod ps2;
 pub mod ramdisk;
@@ -25,3 +28,4 @@ pub mod realtek;
 pub mod rtc;
 pub mod serial;
 pub mod usb;
+pub mod waiting;
