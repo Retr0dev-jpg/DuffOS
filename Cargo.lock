@@ -581,6 +581,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "duffos-print"
+version = "0.6.0"
+dependencies = [
+ "duffos-gfx",
+ "duffos-lang",
+ "noto-sans-mono-bitmap",
+]
+
+[[package]]
 name = "duffos-random"
 version = "0.6.0"
 dependencies = [

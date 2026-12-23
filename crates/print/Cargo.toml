@@ -1,0 +1,23 @@
+[package]
+name = "duffos-print"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "Pages for paper: what a program draws, in the languages printers read, and as PDF."
+
+[dependencies]
+# The canvas a page is drawn on, and the letters.
+duffos-gfx = { path = "../gfx" }
+# What people read about a printer, and the marks for the translators.
+duffos-lang = { path = "../lang" }
+
+[dev-dependencies]
+# The letters of 32 pixels, of which `xtask` makes the font file on the volume:
+# the tests print with the letters the system prints with.
+noto-sans-mono-bitmap = { version = "0.4", default-features = false, features = [
+    "regular",
+    "bold",
+    "size_32",
+    "unicode-basic-latin",
+    "unicode-latin-1-supplement",
+] }
