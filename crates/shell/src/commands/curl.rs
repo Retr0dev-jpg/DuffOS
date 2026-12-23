@@ -6,7 +6,7 @@ use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
 use duffos_fs::WriteMode;
-use duffos_net::http::{self, Body, Head, Url};
+use duffos_net::http::{self, Body, Head, Request, Scheme, Url};
 use duffos_net::words;
 
 use super::Command;
@@ -65,7 +65,7 @@ enum Stopped {
 /// body were handed on, and what stopped it if it was not whole.
 fn fetch(url: &Url, connection: &mut Connection<'_, '_>, target: &Target) -> (u64, Option<Stopped>) {
     let number = connection.number;
-    let request = http::request(url, &agent());
+    let request = Request { url, agent: &agent(), range: None }.to_string();
     let mut unsent = request.as_bytes();
     while !unsent.is_empty() {
         match connection.output.env().net_send(number, unsent, STEP_MS) {
@@ -201,6 +201,10 @@ fn curl(shell: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Out
         return Outcome::Continue;
     };
     let url = match Url::parse(address) {
+        Ok(url) if url.scheme == Scheme::Https => {
+            output.error(address, "DuffOS cannot do HTTPS yet; only addresses that begin with http:// can be fetched");
+            return Outcome::Continue;
+        }
         Ok(url) => url,
         Err(error) => {
             output.error(address, error);

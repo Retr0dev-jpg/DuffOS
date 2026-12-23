@@ -398,6 +398,18 @@
 "Apia, Nuku'alofa" = "Apia, Nuku'alofa"
 "Kiritimati" = "Kiritimati"
 
+# --- Fetching something from a server ---------------------------------------------
+
+"only addresses that begin with http:// can be fetched" = "si possono scaricare solo indirizzi che iniziano con http://"
+"the address names no server" = "l'indirizzo non indica nessun server"
+"the port in the address is not a number from 1 to 65535" = "la porta nell'indirizzo non è un numero da 1 a 65535"
+"the address has a sign in it that cannot be in an address" = "l'indirizzo contiene un segno che in un indirizzo non può esserci"
+"what the server sent is not the answer of a web server" = "quello che il server ha inviato non è la risposta di un server web"
+"the head of the answer is too long" = "l'intestazione della risposta è troppo lunga"
+"the answer of the server cannot be read" = "la risposta del server non si può leggere"
+"the server sent the answer packed, which nobody asked for" = "il server ha inviato la risposta compressa, cosa che nessuno ha chiesto"
+"the server closed the connection before the answer was whole" = "il server ha chiuso la connessione prima che la risposta fosse completa"
+
 # --- The file of a program --------------------------------------------------------
 
 "the file cannot be read" = "il file non si può leggere"
