@@ -96,11 +96,15 @@ fn a_program_gets_what_it_asks_for_and_what_it_was_given() {
 #[test]
 fn a_program_of_the_system_can_limit_itself() {
     let free = Rights { system: true, may: Asks::NONE, unasked: Asks::NONE };
-    for note in [None, Some("nothing"), Some("")] {
+    for note in [None, Some("nothing"), Some(""), Some(" , ")] {
         assert_eq!(Rights::of_system(note), free, "{note:?}");
     }
     let rights = Rights::of_system(Some("network"));
     assert_eq!(rights, Rights { system: false, may: Asks::of(&[Word::Network]), unasked: Asks::NONE });
+    // A word from a later version, or a wrong one, is no way to have no limit.
+    for note in ["microphone", "netwrok", "nothing at all"] {
+        assert_eq!(Rights::of_system(Some(note)), Rights { system: false, ..free }, "{note}");
+    }
 }
 
 #[test]

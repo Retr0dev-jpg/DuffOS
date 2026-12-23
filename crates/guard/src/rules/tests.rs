@@ -719,13 +719,24 @@ fn starting_another_program_takes_a_permission() {
     }
     // The two that do something for others, with files that the program could
     // read itself.
+    for other in ["/System/Apps/prompt.app", "/System/Apps", "/System/Apps/message.app/x", "/Apps/message.app"] {
+        assert!(!is_helper(other), "{other}");
+    }
     for helper in ["/System/Apps/message.app", "/system/apps/PRINT.APP"] {
+        assert!(is_helper(helper));
         assert_eq!(may("none", helper, &none), Verdict::Yes);
         assert_eq!(may("none", helper, &["/Users/anna/given.txt", "/tmp/x"]), Verdict::Yes);
         assert_eq!(may("none", helper, &["/Users/anna/given.txt", "/Users/anna/notes.txt"]), Verdict::No(NOT_ITS_FILE));
         assert_eq!(may("programs", helper, &["/System/random seed"]), Verdict::No(NOT_ITS_FILE));
         assert_eq!(may("documents", helper, &["/Users/anna/Documents/x"]), Verdict::Yes);
         assert_eq!(may("system", helper, &["/Users/anna/notes.txt"]), Verdict::Yes);
+        // One the user can still be asked about, he is asked about, unless
+        // another one is refused anyway.
+        let asks = Verdict::AskFirst(Asks::BEFORE_PERMISSIONS);
+        assert_eq!(may("new", helper, &["/tmp/x", "/Users/anna/notes.txt", "/tmp/x"]), asks);
+        for files in [["/Users/anna/notes.txt", "/Users/bruno/x"], ["/Users/bruno/x", "/Users/anna/notes.txt"]] {
+            assert_eq!(may("new", helper, &files), Verdict::No(NOT_ITS_FILE));
+        }
     }
     // A program somewhere nobody may look is started by nobody.
     for program in ["/System/random seed", "/System/Registry/x.app", "/Users/bruno/x.app"] {

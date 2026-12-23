@@ -246,10 +246,11 @@ impl Rights {
     /// that reads what strangers send. A note that says "nothing" does not
     /// mean that. The kit for programs writes it by itself where nobody has
     /// thought of a permission, and a program of the system that could do
-    /// nothing would be of no use.
+    /// nothing would be of no use. A word that nobody knows is another matter:
+    /// whoever wrote it wanted a limit, and gets one.
     pub fn of_system(asks: Option<&str>) -> Rights {
-        let asks = asks.map_or(Asks::NONE, Asks::read);
-        Rights { system: asks.is_empty(), may: asks, unasked: Asks::NONE }
+        let has_limit = asks.is_some_and(|asks| split(asks).next().is_some());
+        Rights { system: !has_limit, may: asks.map_or(Asks::NONE, Asks::read), unasked: Asks::NONE }
     }
 
     /// Those of any other program. `answer` is what the user has allowed it,

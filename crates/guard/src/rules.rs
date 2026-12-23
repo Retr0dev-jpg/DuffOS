@@ -73,7 +73,7 @@ const TEMPORARY: &str = "/tmp";
 /// Where the other volumes are.
 const VOLUMES: &str = "/Volumes";
 /// Programs of the system that do something for any other one: show it a
-/// message, print its file.
+/// message, print its file ([`is_helper`]).
 const HELPERS: [&str; 2] = ["/System/Apps/message.app", "/System/Apps/print.app"];
 
 // Why something is refused. It stands behind the error the program shows, and
@@ -345,21 +345,35 @@ pub fn rename<E>(
     Ok(if verdicts[0] == Verdict::Yes { verdicts[1] } else { verdicts[0] })
 }
 
+/// Whether the program at `path`, a disk path that was looked up, is one of the
+/// system that does something for any other one. It is the exception from
+/// [`Rights::under`]: whoever has started it, it keeps the rights of the system.
+pub fn is_helper(path: &str) -> bool {
+    HELPERS.iter().any(|helper| below(path, helper) == Some(""))
+}
+
 /// Whether the program may start the one at `program`. `files` are the files
 /// that the words behind it name ([`crate::grants::named`]); both are disk paths
 /// that were looked up.
 ///
 /// A program needs no permission to start itself, or one that lies in a folder
-/// of its own: it is held to what the first one may do. Nor for one of the two
-/// helpers. Those are held to nothing, so they are given no file that the
-/// program could not read itself.
+/// of its own or that the user has given it: it is held to what the first one may
+/// do ([`Rights::under`]). Nor for one of the two helpers. Those are held to
+/// nothing, so they are given no file that the program could not read itself.
 pub fn start<'f>(asker: &Asker<'_>, program: &str, files: impl IntoIterator<Item = &'f str>) -> Verdict {
     if matches!(zone(asker.view, program), Zone::Sealed | Zone::Secret | Zone::OtherHomes) {
         return file(asker, program, Need::Read);
     }
-    if !asker.rights.system && HELPERS.iter().any(|helper| below(program, helper) == Some("")) {
-        let may_read = |path| file(asker, path, Need::Read) == Verdict::Yes;
-        return if files.into_iter().all(may_read) { Verdict::Yes } else { Verdict::No(NOT_ITS_FILE) };
+    if !asker.rights.system && is_helper(program) {
+        let mut verdict = Verdict::Yes;
+        for path in files {
+            match file(asker, path, Need::Read) {
+                Verdict::Yes => {}
+                Verdict::No(_) => return Verdict::No(NOT_ITS_FILE),
+                ask => verdict = ask,
+            }
+        }
+        return verdict;
     }
     if asker.grants.iter().any(|grant| grant.covers(program, Need::Read)) {
         return Verdict::Yes;
