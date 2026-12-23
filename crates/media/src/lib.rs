@@ -27,7 +27,7 @@
 //!
 //! * It is never in memory as a whole. Of what is there, a piece of 64 KiB is fetched at
 //!   a time, and nothing the file claims makes that more than a sound of that kind can
-//!   need (`tests/memory.rs` counts it). If the computer does not have the memory, that
+//!   need (`tests/media/memory.rs` counts it). If the computer does not have the memory, that
 //!   is an error and not the end of the program.
 //! * A file that was cut off is played as far as it goes. A place that is damaged is
 //!   silent for as long as it would have been heard, and the sound goes on behind it.

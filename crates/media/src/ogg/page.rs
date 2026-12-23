@@ -2,7 +2,7 @@
 //! stream or of several stand one behind the other. A packet may go on on the next page.
 
 use crate::MediaError;
-use crate::input::{Input, PIECE};
+use crate::input::{Input, WINDOW};
 use crate::tags::Pull;
 
 /// How far a page is looked for in one go, and how often something may look like one.
@@ -139,14 +139,14 @@ pub fn find(input: &mut Input, stream: u32, at: u64) -> Result<Result<Page, Miss
         }
         let mut from = at + 1;
         at = loop {
-            let bytes = input.look(from, PIECE)?;
+            let bytes = input.look(from, WINDOW)?;
             if let Some(place) = bytes.windows(SIGN.len()).position(|four| four == SIGN) {
                 break from + place as u64;
             }
-            if bytes.len() < PIECE {
+            if bytes.len() < WINDOW {
                 return Ok(Err(Miss::End));
             }
-            from += (PIECE + 1 - SIGN.len()) as u64;
+            from += (WINDOW + 1 - SIGN.len()) as u64;
             if from >= end {
                 return Ok(Err(Miss::Later(from)));
             }

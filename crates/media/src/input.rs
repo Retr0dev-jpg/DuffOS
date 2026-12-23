@@ -7,6 +7,9 @@ use crate::{Bytes, MediaError, grow};
 
 /// So many bytes are fetched in one go.
 pub const PIECE: usize = 64 * 1024;
+/// So many are looked at by whoever goes on by a little each time and searches. If it were
+/// all of a piece, every step would fetch the few bytes that are missing at its end.
+pub const WINDOW: usize = PIECE / 2;
 
 pub struct Input {
     bytes: Box<dyn Bytes>,
@@ -144,7 +147,12 @@ mod tests {
         for at in (0..300_000).step_by(100) {
             check(&mut input, at, 100, 100);
         }
-        assert_eq!(times.load(Ordering::Relaxed), 5);
+        assert_eq!(times.swap(0, Ordering::Relaxed), 5);
+        // And so does searching it from one place to the next.
+        for at in (0..300_000).step_by(100) {
+            check(&mut input, at, WINDOW, WINDOW.min(300_000 - at as usize));
+        }
+        assert!(times.load(Ordering::Relaxed) <= 10);
     }
 
     #[test]

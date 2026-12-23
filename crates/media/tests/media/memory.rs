@@ -130,6 +130,10 @@ fn a_sound_takes_what_is_promised() {
         println!("{name}: {most} bytes");
         assert!(played.is_ok() && most <= PROMISED + more, "{name}: {most}");
     }
+    // A long one takes no more; the samples are shorter than the piece that is in memory.
+    let (played, most) = most(Lent::new(sample("stereo.mp3").repeat(100)).0);
+    println!("a long MP3: {most} bytes");
+    assert!(played.is_ok() && most > PROMISED && most <= PROMISED + FOR_MP3, "{most}");
 }
 
 /// The largest frames there can be, and a file that is only one long claim.

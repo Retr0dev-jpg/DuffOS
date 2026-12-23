@@ -9,8 +9,12 @@ use duffos_media::{Bytes, Stop};
 pub struct Counters {
     /// The bytes that were fetched so far.
     pub fetched: Arc<AtomicU64>,
+    /// How often it was asked for some.
+    pub requests: Arc<AtomicU64>,
     /// After so many requests one fails. None does at 0.
     pub fails_after: Arc<AtomicU64>,
+    /// Somebody has cut the file off here since it was opened. Nobody has at 0.
+    pub cut_at: Arc<AtomicU64>,
 }
 
 pub struct Device {
@@ -37,7 +41,12 @@ impl Bytes for Device {
         if self.counters.fails_after.load(Ordering::Relaxed) > 0 && self.counters.fails_after.fetch_sub(1, Ordering::Relaxed) == 1 {
             return Err(Stop);
         }
-        let count = buffer.len().min(self.at_once);
+        self.counters.requests.fetch_add(1, Ordering::Relaxed);
+        let left = match self.counters.cut_at.load(Ordering::Relaxed) {
+            0 => usize::MAX,
+            end => end.saturating_sub(at) as usize,
+        };
+        let count = buffer.len().min(self.at_once).min(left);
         let read = self.bytes.read_at(at, &mut buffer[..count])?;
         self.counters.fetched.fetch_add(read as u64, Ordering::Relaxed);
         Ok(read)

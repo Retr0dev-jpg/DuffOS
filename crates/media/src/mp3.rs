@@ -19,7 +19,7 @@ use alloc::vec::Vec;
 use duffos_audio::SILENCE;
 use nanomp3_core::{Channels, Decoder, MAX_SAMPLES_PER_FRAME};
 
-use crate::input::{Input, PIECE};
+use crate::input::{Input, WINDOW};
 use crate::tags::{Cover, Notes, Pull, id3};
 use crate::{Frame, Info, MediaError, Source, grow, make_room, put};
 
@@ -165,9 +165,9 @@ fn find(input: &mut Input, form: Option<Form>, at: u64) -> Result<Search, MediaE
     let end = at.saturating_add(SEARCH_BYTES);
     let mut at = at;
     while at < end {
-        let bytes = input.look(at, PIECE)?;
-        let is_last = bytes.len() < PIECE;
-        let places = if is_last { bytes.len() } else { PIECE - LONGEST - HEAD_BYTES };
+        let bytes = input.look(at, WINDOW)?;
+        let is_last = bytes.len() < WINDOW;
+        let places = if is_last { bytes.len() } else { WINDOW - LONGEST - HEAD_BYTES };
         for place in 0..places {
             if bytes[place] != 0xFF {
                 continue;
@@ -400,12 +400,19 @@ impl Source for Mp3 {
         };
         make_room(frames, self.form.samples() as usize)?;
         let bytes = self.input.look(at, head.bytes)?;
-        if at != self.at {
-            // What the frames before the rubbish have left is not what this one means.
+        if bytes.len() < head.bytes {
+            // The file has become shorter since it was opened. This is known now, so the
+            // next call finds its end in front of this frame.
+            return Ok(true);
+        }
+        let is_left_out = would_panic(bytes, &head);
+        if at != self.at || is_left_out {
+            // What the frames before the rubbish have left is not what this one means, and
+            // the ones behind a frame that is left out would take that for what it has left.
             *self.decoder = Decoder::new();
         }
         let samples = self.form.samples();
-        let decoded = if would_panic(bytes, &head) { None } else { self.decoder.decode(bytes, &mut self.decoded).1.ok() };
+        let decoded = if is_left_out { None } else { self.decoder.decode(bytes, &mut self.decoded).1.ok() };
         let is_mono = decoded.as_ref().is_some_and(|info| info.channels == Channels::Mono);
         if decoded.is_none() {
             // It is damaged, or the first one of a sound that was cut out of another. It is

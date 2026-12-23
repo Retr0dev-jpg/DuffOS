@@ -108,6 +108,34 @@ fn noise(random: &mut Random, form: Form, left_over: &mut usize) -> Vec<u8> {
     bits.bytes
 }
 
+/// The file is cut off while it plays, in the middle of a frame that was there when it was
+/// opened. What is missing is silent.
+#[test]
+fn a_file_may_become_shorter_while_it_plays() {
+    for name in ["low.mp3", "mono.mp3", "stereo.mp3"] {
+        let bytes = sample(name);
+        let one = places(&bytes);
+        let long = bytes[one[1]..].repeat(1 + 150_000 / bytes.len());
+        let places = places(&long);
+        // More than what is in memory when it is opened.
+        let frame = places.iter().position(|&at| at > 100_000).unwrap();
+        for more in 0..places[frame + 1] - places[frame] {
+            let device = Device { at_once: 1000, ..Device::new(&long) };
+            let counters = device.counters.clone();
+            let mut source = open(Box::new(device)).unwrap();
+            let length = source.info().frames.unwrap();
+            let samples = length / (places.len() as u64 - 1);
+            counters.cut_at.store((places[frame] + more) as u64, Ordering::Relaxed);
+            let place = samples * (frame as u64 - 20);
+            assert_eq!(source.seek(place), Ok(place));
+            let frames = rest(&mut *source).unwrap();
+            assert_eq!(frames.len() as u64, length - place, "{name}, {more}");
+            let (loud, silent) = frames.split_at(20 * samples as usize);
+            assert!(loud.iter().any(|&frame| frame != SILENCE) && silent.iter().all(|&frame| frame == SILENCE), "{name}, {more}");
+        }
+    }
+}
+
 /// Files of noise. Not one of them may end the program, and most frames have to be heard.
 fn check_noise(seed: u64, count: usize) {
     let mut random = Random::new(seed);
