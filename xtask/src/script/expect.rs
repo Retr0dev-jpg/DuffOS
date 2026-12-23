@@ -10,6 +10,11 @@
 //! wait-log "<text>" [secs]      wait until the serial log contains <text> anywhere
 //! expect-serial "<text>"        fail unless the serial log contains <text>
 //! reject-serial "<text>"        fail if the serial log contains <text>
+//! at-most <number> <limit> [<times> [<more>]]
+//!                               fail unless the first number is no larger than the
+//!                               second one, taken so many times and with so many more
+//!                               on top. Each is written out, or the name of one that
+//!                               `{n:<name>}` has remembered: "at-most busy quiet 2 5000"
 //! sleep <ms>
 //! shot <name> [<device> [<head>]]  screenshot to build/shots/<name>.png: of the screen,
 //!                               or of the one on the display adapter that `option
@@ -65,6 +70,7 @@ pub(super) const AREA: Area = Area {
         ("wait-log", |runner, words| wait(runner, words, Look::Anywhere)),
         ("expect-serial", expect_serial),
         ("reject-serial", reject_serial),
+        ("at-most", at_most),
         ("sleep", sleep),
         ("shot", shot),
         ("wait-pixel", wait_pixel),
@@ -76,6 +82,25 @@ pub(super) const AREA: Area = Area {
     check_options: |_| Ok(()),
     check_step,
 };
+
+/// The number that the step `at-most` looks at, and the most that it may be. The words
+/// name some of those in `known`.
+fn number_and_limit(words: &Words, known: &Numbers) -> Result<(f64, f64)> {
+    let number = |word: &str| -> Result<f64> {
+        let written = known.get(word).map_or(word, String::as_str);
+        let digits = written.replace(',', "");
+        digits.parse().map_err(|_| format!("{word:?} is neither a number nor the name of one that was seen").into())
+    };
+    let or = |index: usize, default: &'static str| words.words.get(index).map_or(default, String::as_str);
+    let limit = number(words.text(1)?)? * number(or(2, "1"))? + number(or(3, "0"))?;
+    Ok((number(words.text(0)?)?, limit))
+}
+
+fn at_most(runner: &mut Runner, words: &Words) -> Result<()> {
+    let (number, limit) = number_and_limit(words, &runner.numbers)?;
+    runner.say(&format!("{number}, which may be {limit} at most"));
+    if number <= limit { Ok(()) } else { Err(format!("{number} is more than {limit}").into()) }
+}
 
 fn check_step(options: &ScriptOptions, words: &Words) -> Result<()> {
     if words.name == "wait-idle" && options.config.machine.accel != PLAIN_EMULATION {
@@ -494,6 +519,22 @@ mod tests {
         assert_eq!(of("a"), None);
         assert_eq!(of("a two"), Some(Screen { device: "two".into(), head: 0 }));
         assert_eq!(of("a two 1"), Some(Screen { device: "two".into(), head: 1 }));
+    }
+
+    #[test]
+    fn a_number_can_be_compared_with_one_seen_before() {
+        let known = Numbers::from([("quiet".into(), "1,500".into()), ("busy".into(), "2000".into())]);
+        let compared = |words: &str| {
+            let words = words.split(' ').map(String::from).collect();
+            number_and_limit(&Words { name: "at-most".into(), words }, &known)
+        };
+        assert_eq!(compared("busy 3000").unwrap(), (2000.0, 3000.0));
+        assert_eq!(compared("busy quiet").unwrap(), (2000.0, 1500.0));
+        assert_eq!(compared("busy quiet 1.5").unwrap(), (2000.0, 2250.0));
+        assert_eq!(compared("busy quiet 2 400").unwrap(), (2000.0, 3400.0));
+        for wrong in ["busy", "nobody 5", "busy nobody", "busy quiet much"] {
+            assert!(compared(wrong).is_err(), "{wrong}");
+        }
     }
 
     #[test]

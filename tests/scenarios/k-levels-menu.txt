@@ -1,0 +1,125 @@
+# Phase 7, step 4.9: how urgent a program is, as the user and the program say it. In the
+# Task Manager a program gets a low priority, and from then on another one does its work
+# beside it as quickly as alone. A program can say the same of itself, but cannot go
+# before the system. A program that has a low priority passes it on to those it starts.
+option features test-mirror,crash-test,start-windows
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+
+# What a program may say about itself.
+line "/samples/faults.app level"
+wait-serial "shell| faults: my level is Background now and was Normal" 20
+wait-serial "shell| faults: my level is Normal now and was Background" 10
+wait-serial "shell| faults: the level of the program in front: refused (" 10
+wait-serial "shell| faults: the level of the desktop: refused (" 10
+wait-serial "shell| faults: the level of sound: refused (" 10
+wait-serial "shell| faults: a level that does not exist: refused (" 10
+wait-serial "shell| faults: the level of a thread that I do not have: refused (" 10
+wait-serial "shell| faults: the level of a program, as only the system may: refused (" 10
+wait-serial "shell| faults: every one was refused, and my level is what I chose." 10
+wait-serial "shell? /> " 20
+
+# How long some work takes alone, and beside a program that has said that nobody waits
+# for it.
+line "/samples/faults.app work"
+wait-serial "shell| faults: my work took {n:alone} ms." 60
+wait-serial "shell? /> " 20
+line "crash detached /samples/faults.app loop-low"
+wait-serial "[  OK  ] Started Faults (program {n:low}, /samples/faults.app; " 20
+wait-serial "shell? /> " 20
+line "/samples/faults.app work"
+wait-serial "shell| faults: my work took {n:beside} ms." 60
+at-most beside alone 1.5 200
+wait-serial "shell? /> " 20
+
+# The Task Manager says so, and ends it like every other one, although others have the
+# processor all the time.
+key ctrl-shift-esc
+wait-serial "Desktop (no window), Faults (no window, low priority); system: " 20
+mouse-to 180 315
+mouse-right-click
+wait-serial "desktop| menu at " 10
+sleep 300
+shot k-levels-menu-low
+key down
+key ret
+wait-serial "desktop| menu chose End task" 10
+wait-serial "[  OK  ] Stopped Faults (program {n:low}; it was ended from outside;" 10
+
+# One that says nothing about itself gets a low priority from the user ...
+mouse-to 900 500
+mouse-click
+wait-serial "desktop| focus 2" 10
+line "crash detached /samples/faults.app loop"
+wait-serial "[  OK  ] Started Faults (program {n}, /samples/faults.app; " 20
+wait-serial "shell? /> " 20
+key ctrl-shift-esc
+wait-serial "Desktop (no window), Faults (no window); system: " 20
+mouse-to 180 315
+mouse-right-click
+wait-serial "Switch to | End task | Low priority | Normal priority" 10
+sleep 300
+shot k-levels-menu-normal
+key down
+key down
+key ret
+wait-serial "desktop| menu chose Low priority" 10
+wait-serial "Faults (no window, low priority); system: " 10
+mouse-to 900 500
+mouse-click
+wait-serial "desktop| focus 2" 10
+line "/samples/faults.app work"
+wait-serial "shell| faults: my work took {n:lowered} ms." 60
+at-most lowered alone 1.5 200
+wait-serial "shell? /> " 20
+
+# ... and a normal one again, here in the other language.
+line "reg set system/language = it"
+wait-log "[  OK  ] Changed the language of the desktop (Italiano, " 20
+key ctrl-shift-esc
+wait-serial "desktop| focus 3" 10
+mouse-to 180 315
+mouse-right-click
+wait-serial "Passa a | Termina attività | Priorità bassa | Priorità normale" 10
+sleep 300
+shot k-levels-menu-it
+key up
+key ret
+wait-serial "desktop| menu chose Priorità normale" 10
+wait-serial "Faults (no window); system: " 10
+mouse-to 900 500
+mouse-click
+wait-serial "desktop| focus 2" 10
+line "reg set system/language = en"
+wait-log "[  OK  ] Changed the language of the desktop (English" 20
+
+# The Command Prompt itself gets a low priority, and with it what it starts from then on.
+key ctrl-shift-esc
+wait-serial "desktop| focus 3" 10
+mouse-to 180 237
+mouse-right-click
+wait-serial "Switch to | End task | Low priority | Normal priority" 10
+key down
+key down
+key down
+key ret
+wait-serial "desktop| menu chose Low priority" 10
+wait-serial "Command Prompt (window 2, low priority)" 10
+mouse-to 900 500
+mouse-click
+wait-serial "desktop| focus 2" 10
+line "crash detached /samples/faults.app loop"
+wait-serial "[  OK  ] Started Faults (program {n}, /samples/faults.app; " 20
+key ctrl-shift-esc
+wait-serial "Command Prompt (window 2, low priority), Task Manager (window 3), Desktop (no window), Faults (no window), Faults (no window, low priority); system: " 20
+
+key ctrl-esc
+key up
+key ret
+wait-serial "desktop| menu chose Shut down" 10
+wait-serial "[  OK  ] Stopped scheduler" 60
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+reject-serial "by force"
+reject-serial "NOT EVERY ONE"

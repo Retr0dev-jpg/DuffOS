@@ -1,0 +1,75 @@
+# Phase 7, step 4.9: a program that computes without a pause does not slow down what
+# the user does. The same is done twice, typing at the Command Prompt, moving the
+# pointer and opening the menu of a file, first while the computer has nothing else to
+# do and then beside three programs that never rest. The kernel measures the way from
+# the driver to the screen for each of them. On one processor, where they took turns with
+# the desktop before, a letter was ten times as slow to show beside them.
+option features test-mirror,crash-test,start-windows
+wait-serial "[  OK  ] Started scheduler (5 levels, 10 ms time slice, up to {n} tasks)" 120
+wait-serial "[  OK  ] Verified levels (a task that is woken goes before those of lower ones, and lends its own to whom it waits for; the lowest has its turn)" 20
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+wait-idle 60
+
+# From here on it is counted anew.
+line "crash keys"
+wait-serial "movements" 20
+wait-serial "shell? /> " 20
+type "the quick brown fox jumps over the lazy dog"
+mouse-to 180 250
+mouse-to 700 600
+mouse-to 180 250
+mouse-right-click
+wait-serial "desktop| menu at " 10
+key esc
+wait-serial "desktop| menu closed" 10
+mouse-to 900 500
+mouse-click
+wait-serial "desktop| focus 2" 10
+key esc
+line "crash keys"
+wait-serial "desktop| to the screen: {n} keys: half within {n:quiet} us, nine in ten within {n} us" 20
+wait-serial "desktop| to the screen: {n} clicks: half within {n:click} us" 10
+wait-serial "desktop| to the screen: {n} movements: half within {n:move} us" 10
+wait-serial "shell? /> " 20
+
+line "crash detached /samples/faults.app loop"
+wait-serial "[  OK  ] Started Faults (program {n}, /samples/faults.app; " 20
+line "crash detached /samples/faults.app loop"
+wait-serial "[  OK  ] Started Faults (program {n}, /samples/faults.app; " 20
+line "crash detached /samples/faults.app loop"
+wait-serial "[  OK  ] Started Faults (program {n}, /samples/faults.app; " 20
+wait-serial "shell? /> " 20
+line "crash keys"
+wait-serial "movements" 20
+wait-serial "shell? /> " 20
+type "the quick brown fox jumps over the lazy dog"
+mouse-to 180 250
+mouse-to 700 600
+mouse-to 180 250
+mouse-right-click
+wait-serial "desktop| menu at " 10
+key esc
+wait-serial "desktop| menu closed" 10
+mouse-to 900 500
+mouse-click
+wait-serial "desktop| focus 2" 10
+key esc
+line "crash keys"
+wait-serial "desktop| to the screen: {n} keys: half within {n:busy-quiet} us, nine in ten within {n} us" 20
+wait-serial "desktop| to the screen: {n} clicks: half within {n:busy-click} us" 10
+wait-serial "desktop| to the screen: {n} movements: half within {n:busy-move} us" 10
+# Less than one turn of one of the three more.
+at-most busy-quiet quiet 2 8000
+at-most busy-click click 2 8000
+at-most busy-move move 2 8000
+wait-serial "shell? /> " 20
+
+# They have not stood still meanwhile, and are ended by the shutdown without a delay.
+line "shutdown"
+wait-serial "[  OK  ] Stopped desktop" 60
+wait-serial "[  OK  ] Stopped scheduler" 30
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+reject-serial "by force"
