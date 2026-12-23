@@ -49,9 +49,12 @@ use super::xhci::{self, DeviceId, EndpointSpec, UsbError};
 /// Size of the buffer the data of commands passes through, and so the most one
 /// command moves: a whole number of sectors, whichever size those of the disk have.
 const DATA_BYTES: usize = 64 * 1024;
-/// Where in their buffer the command wrapper and the status wrapper lie.
+/// Where in their buffer the command wrapper and the status wrapper lie, and what the
+/// device says about a command that failed. That does not go where data goes: a write
+/// may be sent again after it.
 const COMMAND_OFFSET: usize = 0;
 const STATUS_OFFSET: usize = 64;
+const SENSE_OFFSET: usize = 128;
 const WRAPPER_BYTES: usize = 4096;
 
 /// Time a device gets to take a command.
@@ -276,7 +279,7 @@ struct UsbDisk {
     /// Number of the last command, which its status has to repeat.
     tag: u32,
     info: Info,
-    /// Holds the command wrapper and the status wrapper.
+    /// Holds the command wrapper, the status wrapper and the reason of a failure.
     wrappers: DmaBuffer,
     data: DmaBuffer,
     /// Set when a transfer failed and the controller was not made to give it
@@ -392,8 +395,8 @@ impl UsbDisk {
     }
 
     /// Carries out one command and returns the number of bytes of data
-    /// that were moved. Data comes from or goes to the data buffer.
-    fn execute(&mut self, command: &Command, timeout_ms: u64) -> Result<usize, Failure> {
+    /// that were moved. Data comes from or goes to the physical address `data`.
+    fn execute(&mut self, command: &Command, data: u64, timeout_ms: u64) -> Result<usize, Failure> {
         self.tag = self.tag.wrapping_add(1);
         let tag = self.tag;
         self.wrappers.write(COMMAND_OFFSET, &command.wrapper(tag, 0));
@@ -415,7 +418,7 @@ impl UsbDisk {
         let mut moved = 0;
         if command.data_bytes > 0 {
             let pipe = if command.to_host { to_host } else { to_device };
-            match self.bulk(pipe, self.data.phys(), command.data_bytes as usize, timeout_ms) {
+            match self.bulk(pipe, data, command.data_bytes as usize, timeout_ms) {
                 Ok(bytes) => moved = bytes,
                 // The device ends the data early; its status says why.
                 Err(UsbError::Stall) => {}
@@ -454,17 +457,19 @@ impl UsbDisk {
 
     /// Carries out a command. If the device says it failed, the device is
     /// asked why; if the reason is that something about the device changed
-    /// (it was reset, for one), the command is sent once more.
+    /// (it was reset, for one), the command is sent once more. Data comes from
+    /// or goes to the data buffer.
     fn command(&mut self, command: &Command, timeout_ms: u64) -> Result<usize, Failure> {
+        let (data, reason) = (self.data.phys(), self.wrappers.phys() + SENSE_OFFSET as u64);
         let mut retried = false;
         loop {
-            match self.execute(command, timeout_ms) {
+            match self.execute(command, data, timeout_ms) {
                 Err(Failure::Check) => {}
                 result => return result,
             }
-            let sense = self.execute(&Command::request_sense(), IO_TIMEOUT_MS).ok().and_then(|bytes| {
+            let sense = self.execute(&Command::request_sense(), reason, IO_TIMEOUT_MS).ok().and_then(|bytes| {
                 let mut raw = [0u8; SENSE_BYTES];
-                self.data.read(0, &mut raw);
+                self.wrappers.read(SENSE_OFFSET, &mut raw);
                 scsi::parse_sense(&raw[..bytes.min(SENSE_BYTES)])
             });
             match sense {

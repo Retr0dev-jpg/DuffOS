@@ -1,0 +1,65 @@
+# A USB disk that has something to say refuses the next command, whatever it is, and
+# gives the reason when it is asked for it: that is its "unit attention", which comes
+# after a reset, for one. The driver asks, and sends the command again. If that was a
+# write, what reaches the disk has to be what was to be written, and not the answer.
+#
+# QEMU has the disk say so when it is told how large it is, also if that is nothing new.
+# Here it is told again and again while a file of 8 MiB is removed. Nearly half of the
+# commands of that are writes to the second file allocation table, right behind the same
+# one to the first, and the disk is made to take its time for each.
+option features test-mirror,start-windows
+option disk-bus usb
+wait-serial "[  OK  ] Detected USB disk on port 1 as disk 0 (QEMU QEMU HARDDISK, 128.0 MiB, 262144 sectors)" 120
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "/samples/faults.app packages /tmp"
+wait-serial "shell| faults: wrote /tmp/long.duff (" 60
+wait-serial "shell? /> " 30
+line "sync"
+wait-serial "shell? /> " 20
+monitor "block_set_io_throttle disk0 0 0 0 0 0 40"
+line "rm /tmp/long.duff"
+monitor "block_resize disk0 128"
+sleep 230
+monitor "block_resize disk0 128"
+sleep 230
+monitor "block_resize disk0 128"
+sleep 230
+monitor "block_resize disk0 128"
+sleep 230
+monitor "block_resize disk0 128"
+sleep 230
+monitor "block_resize disk0 128"
+sleep 230
+monitor "block_resize disk0 128"
+sleep 230
+monitor "block_resize disk0 128"
+sleep 230
+monitor "block_resize disk0 128"
+sleep 230
+monitor "block_resize disk0 128"
+sleep 230
+monitor "block_resize disk0 128"
+sleep 230
+monitor "block_resize disk0 128"
+sleep 230
+monitor "block_set_io_throttle disk0 0 0 0 0 0 0"
+wait-serial "shell? /> " 60
+line "ls /tmp"
+wait-serial "shell? /> " 20
+reject-serial "disk error"
+line "sync"
+wait-serial "shell? /> " 20
+
+# The computer is switched off just like that, so the next start looks at all of the
+# volume. The two tables are the same, and nothing was lost.
+monitor "system_reset"
+wait-serial "[ WARN ] Root file system — it was not unmounted cleanly; checking it" 120
+wait-serial "[  OK  ] Checked root file system ({n} files, {n} folders; freed 0 lost clusters, cleared 0 stray name entries, removed 0 names left by renaming, repaired 0 FAT sectors)" 60
+wait-serial "shell? /> " 120
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "disk error"
+reject-serial "kernel panic"
+host-missing "/tmp/long.duff"
