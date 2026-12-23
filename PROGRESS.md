@@ -4431,8 +4431,8 @@ tagged.
 |---|---|
 | 0. The promise about old programs, the memory of programs that end, the large files divided, the numbers of the new system calls, the runner | done on 22 December 2026; what ran is in "Final checks (phase 7, wave 0)" |
 | 1. Interrupts by MSI, floating point, real network adapters, a dark theme | done on 23 December 2026; what ran is in "Final checks (phase 7, wave 1)" |
-| 2. Several processors, NVMe, USB hubs, a damaged FAT32 that mounts, notifications, snapping | begun |
-| 3 to 11 | not begun |
+| 2. Several processors, NVMe, USB hubs, a damaged FAT32 that mounts, notifications, snapping | done on 23 December 2026; what ran is in "Final checks (phase 7, wave 2)" |
+| 3 to 11 | wave 3 begun. Eight crates that later waves need were written ahead (`hid`, `audio`, `secrets`, `crypt`, `guard`, `archive`, `calc`, `picture`); nothing uses them yet |
 
 Wave 0 shows the user nothing new, and that was its aim: the same system,
 with the same words in its log (one line more), in a source that can be
@@ -4449,6 +4449,15 @@ yet. Most of it is below the surface: programs may use floating point, a
 power cut costs the last seconds and not a check of the whole volume, a
 device can interrupt by message, and the kernel is ready for the second
 processor that wave 2 starts.
+
+Wave 2 is one that shows. DuffOS works with all processors of a computer. It
+starts from an NVMe disk, and finds what is behind a USB hub. The disk it
+was started from is the one it uses, and a volume or a partition table whose
+first copy is damaged comes back from the second. The log of the last three
+starts is on the disk. Windows go into halves and quarters of the screen,
+programs and the system tell what has happened in notifications that can be
+looked up later, and the desktop speaks Italian. Again **nobody has run any
+of it on a real computer**.
 
 The version is still 0.6.0. It becomes 0.7.0 at the end of the phase.
 
@@ -5021,3 +5030,403 @@ took 346, because a lock now writes down who holds it.
   about too little memory have to be measured after it is answered.
 * The pictures of the README are still those of 0.6. The light theme looks the
   same; there is none of the dark one.
+
+## What was built (phase 7, wave 2)
+
+Nineteen steps of the plan on four branches, put together afterwards: 155
+commits in `DuffOS` and 14 in `DuffOS Apps`, without those of the documents.
+Every step was reviewed before that, and what the reviews found is below.
+
+**The kernel** (steps 4.5, 4.6, 4.8, 5.14)
+
+* **All processors of a computer work** (4.5). They are found in the ACPI
+  tables, started one after the other (`arch/trampoline.rs`, `arch/smp/`),
+  and tried at every start: each runs a task of its own, and each has to see
+  that a page was exchanged. One that does not answer within five seconds,
+  or whose vector registers are not those of the first, is left alone with a
+  line in the log, and the computer runs without it. There is one line of
+  tasks for all of them; the interrupts of devices and the clock stay with
+  the first. `system/processors/use` says how many are to be used. They are
+  halted before the shutdown, and stopped by a panic, which is reported once
+  and names the processor.
+* **Whoever waits for a mutex rests** instead of asking for its next turn
+  again and again, and gets the mutex handed over after it has missed it
+  three times (`crates/kcore/src/holder.rs`).
+* **Every scenario was run with four processors** (4.6), which found three
+  faults of the kernel and one of the Desktop. Two things came of it that
+  everybody notices: a large file is copied many times faster, and the clock
+  of the system no longer loses time on a busy computer
+  (`crates/kcore/src/ticks.rs`).
+* **Programs can calculate with floating-point numbers and vectors** (4.8).
+  A program says `float` in the list of programs and in its `Cargo.toml`,
+  and is then built for another Rust target. Curves, the new sample in
+  `/samples`, draws three waves that move and checks one of its sums with
+  every picture.
+* **Guards against processors that guess** (5.14): the kernel asks a
+  processor what it is, does what costs little or can be had once (`lfence`
+  where a program names a place, IBRS, IBPB, STIBP, a filled buffer for
+  returns, no tables of jumps), and **says in the log what stays open**.
+  Meltdown and the buffers of older processors are among that; they are for
+  step 5.15.
+
+**Starting** (1.1, 1.3, 1.4, 1.5)
+
+* **The volume on the disk the computer was started from is the root**
+  (1.4), whatever other disks have: a stick started on a computer with
+  DuffOS on its disk used that disk up to now. `root=` in
+  `\DUFFOS\OPTIONS.TXT` names another partition. The log says what the start
+  came from and how Secure Boot stands.
+* **`crates/boot`** (1.1) has what the boot manager, the installer and the
+  updates will need to decide: the root, the options, the record of the last
+  starts, when a start counts as good, the entries of the firmware. The
+  kernel uses the first two, and the words for the state of Secure Boot; the
+  rest has no user yet. A test plays the life of an installed system with
+  the power cut after everything the disk was told, more than 2,000 cuts.
+* **The log is on the disk** (1.5): `/System/Logs/log.txt`, and those of the
+  two starts before. A warning is there after half a second, other lines
+  within five minutes. A disk that has failed is left alone.
+* **The runner of the scenarios can be a computer with another system on
+  it** (1.3): a disk divided the way Windows does it, with a small program
+  that plays its start (`tests/stand-in`), a firmware that remembers, one
+  with Secure Boot, and checks that a disk was not touched, byte for byte.
+
+**Disks and files** (2.5, 2.9, 3.3)
+
+* **NVMe disks** (2.5, `drivers/nvme.rs`): each namespace with blocks of 512
+  bytes is a disk. One that stops answering is reset; if that does not help
+  it is not asked any more.
+* **What has a good second copy is put right** (2.9): the boot sector and
+  the first file allocation table of the volume, and the first partition
+  table of the disk. Everything is looked at before anything is written,
+  nothing is written after a read that failed, and a power cut in the middle
+  leaves the damage or its repair. The desktop says so when it has happened.
+  What has no good copy is refused, as before.
+* **SATA disks interrupt** (3.3), so that whoever waits for one sleeps, and
+  the others have the processor (`drivers/waiting.rs`, for NVMe too).
+
+**USB and the network** (3.2, 3.4, 3.6, 3.7)
+
+* **USB controllers interrupt** (3.2), by MSI-X or MSI. The system looked at
+  each of them 100 times a second.
+* **The USB driver is taken apart** (3.6): what is connected where, what a
+  class of device needs, and one file for each class. Whatever a device says
+  about itself is checked, every length of it.
+* **USB hubs** (3.7), five in a row, with whatever is behind them coming and
+  going at any time. DuffOS starts from a stick behind one.
+* **The adapters inside Intel's chipsets, those of the `igb` family and
+  Realtek's on PCI Express interrupt by message** (3.4). An adapter that was
+  left asleep is woken, the link of those that do not bear it is kept awake,
+  and two faults of real ones are seen to, of an I219 and of an I210. **Of
+  all that only what QEMU's 82576 and 82574L can show was ever run.**
+
+**The desktop** (8.6, 8.11, 8.12)
+
+* **Italian** (8.6): `reg set system/language = it`, at once and with
+  everything open. Translated are the desktop, the notifications, the errors
+  and what the library draws for the programs; the sentences of the programs
+  are still English, but for Hello and the notifications of Clock and the
+  Installer. The log is English in every language. A program that is not of
+  the system can bring its own texts (`languages/<tag>.txt` in its folder).
+* **Windows in halves and quarters of the screen** (8.11), with the mouse
+  and with the system key and the arrows. A window that fills the screen can
+  be dragged away from there. The Menu opens when the system key is let go
+  and nothing else was pressed.
+* **Notifications** (8.12): up to three panels, a list of the last fifty
+  above the clock, a bell while something was missed, and "Do not disturb".
+  A program tells with `notify::show`, five times in ten seconds at most.
+  The first ones are Clock, the Installer, the disk that is nearly full, and
+  the one that was repaired. The Menu stays open when a setting changes that
+  it does not show.
+
+**The runner** (8.13) waits for what a scenario needs instead of a time:
+until the machine rests (`wait-idle`), for a line that is still to come, for
+the prompt; the clock of the machine can be set. 109 scenarios were changed
+for that, among them those that wave 1 had written down as able to fail
+without a fault. TESTING.md has the rule for a new one.
+
+**The contract**: 79 calls are answered, two more than after wave 1
+(`NOTIFY` 197, `NOTIFY_WITHDRAW` 198). `ABI_VERSION` is still 1. **New keys
+of the registry**: `system/processors/use`, `system/windows/snap`,
+`system/notifications/show`; `system/language` was there and does something
+now. **Outside crates**: `libm` 0.2.16, in programs with `float` and nowhere
+else.
+
+**Scenarios**: 246, of which 60 are new; 125 older ones were changed, nearly
+all of them only in what they wait for. Two ask for the opposite of before
+because a step does: `m7-damaged-boot-sector` and `m7-damaged-fat` damage
+both copies now. One test feature of the kernel is new, `sleeping-adapter`.
+**Tests of the build machine**: 1312, 1006 before.
+
+## Decisions that depart from the plan (phase 7, wave 2)
+
+Each step has a list of its own in what was handed over with it; these are
+the ones that others will meet.
+
+* **A processor whose vector registers are not those of the first is not
+  used.** A program that has begun with AVX could not go on there. The plan
+  did not have the case.
+* **A processor writes its caches back before it is halted**, since a deep
+  sleep takes the power from it.
+* **The idle tasks of all processors are one line in the Task Manager**, and
+  a program that keeps one of four processors busy has 25 %, so that the
+  column adds up to 100 %.
+* **What is open to a processor's guesses is information in the log and no
+  warning.** It is so on most computers, and nobody can do anything about it
+  at that moment. DuffOS **must not be called safe against Spectre or
+  Meltdown**.
+* **The rule where the kernel waits for the processor is a list that a test
+  holds** (`WAITS` in `xtask/tests/barriers.rs`): whoever adds a place where
+  a program names an address enters it there.
+* **Programs with floating point are built for
+  `x86_64-unknown-linux-musl`**, because every ready-made target of Rust
+  that uses these registers has some system in its name. Nothing of Linux or
+  of a C library is in them; what the compiler expects of one is in the SDK.
+* **A record of the starts that cannot be written means that no new version
+  is started**: it would be tried again at every start. A choice that was
+  asked for comes before an update that waits.
+* **Of the options of a start only `root=` does anything.** The others are
+  read and named in the log.
+* **The log does not count as a change of the volume**: nothing reads its
+  folders again for it, and a volume that was clean is clean afterwards. It
+  has no lock, because it belongs to the task of the kernel.
+* **While a file allocation table is put right the boot sector says that one
+  alone counts.** Without that a power cut in the middle leaves two of which
+  nobody knows which is good. **The second table has to be without any
+  doubt**: an old one can look right and would give a file the contents of
+  another.
+* **A disk is looked at every 10 ms by whoever waits for it**, although it
+  interrupts: an interrupt that gets lost costs that much and never a
+  request. One is awaited at the start; if it does not come within 100 ms,
+  the device is asked again and again as before, with a warning. That trial
+  is the same for USB controllers, disks and network adapters.
+* **A device behind a hub that nobody uses is cut off from it**, or it would
+  go on listening to an address that the next one gets.
+* **A class of USB devices goes by what the interface says it is**, not by
+  the group it is offered in.
+* **An error has its words in one place for both languages** (`Say` in
+  `crates/lang`): the log takes them in English, a window in the language of
+  the user.
+* **The task of the kernel reads the files of a language, not the desktop**,
+  so that a slow disk does not hold up the pointer.
+* **The name of a program stands in what it tells the user**, and a program
+  cannot tell anything without a title: that form is the system's. Otherwise
+  a program could speak for the system.
+* **A problem that nobody has answered makes room for another problem
+  only.** What finds no place beside it is in the list at once. "Do not
+  disturb" holds back problems too.
+* **`system/windows/snap = no` is for the mouse alone**: the keys work in
+  any case. No setting of this wave has a page in Settings yet; that is step
+  8.8.
+
+## Found on the way (phase 7, wave 2)
+
+Faults that were there before this wave:
+
+* **The log was sometimes missing from the serial port, from its first line
+  to its last**, in about one start of a hundred on a busy computer, and a
+  scenario then waited in vain. The test of the port writes a byte that
+  comes back, and the firmware, which looks for keys there now and then,
+  took it. All four lines of work met it; it was shown with a pause between
+  the writing and the look, and interrupts are masked during the test now.
+* **Copying a large file took longer with every piece**, because the driver
+  walked through all of the file's clusters for each, and beyond 4096 of
+  them read the whole table from the disk, twice for every 4 KB. 56 MB with
+  four processors take 44 seconds, where 600 were not enough.
+* **The clock of the system lost time**: the uptime was the number of
+  interrupts of the timer, and a virtual machine loses those that come while
+  the computer has something else to do: 28 seconds in 31.4. Two clicks 0.9
+  seconds apart were a double click then.
+* **Keys could change places** (known since wave 1). They are handed on with
+  the lock of the driver held now.
+* **A button of the mouse went down where the drag ended.** Movement that
+  waits in the queue was added to the report of a button as well: 21 of 40
+  presses on a busy computer were in the wrong place, none of 40 now.
+* **A program could stop the kernel** with a note that asks for a window
+  larger than the screen: an edge that was pulled then asked for a number
+  between 0 and one below 0.
+* **The mark on a folder under something that is carried went away** when
+  another program wrote to the volume.
+* **The Menu closed when a setting was saved** (known since wave 1).
+* **A refusal was called "unsupported volume"** at the prompt, and in a
+  window "of a kind that cannot be used", and so was a want of memory. They
+  have words of their own now.
+* **Every check of a volume copied garbage in the first table over a good
+  second one**, if it was about clusters that belong to nothing.
+* **The network was slow with four processors in QEMU because of those that
+  DuffOS did not use** (open since wave 1): the firmware leaves them in a
+  loop, which QEMU's emulation turns without a rest. 2.5 MB take 3 to 5
+  seconds now, and 9 to 10 if the registry keeps the other three from being
+  used.
+
+Of the new code, found by its review or by the runs with four processors:
+
+* **A task got a mutex that it no longer waited for**, because it said twice
+  that it wants to be the next. The system stood still, or stopped with
+  "acquired by the task that already holds it". Two lines of work found it
+  at the same time.
+* **The end of the shutdown could be missing from the log**: the right to
+  print was handed to a task that never ran again. Every start tries that
+  rule now.
+* **A processor that answers in the moment in which it is given up** would
+  have made the next forgetting of a page wait ten seconds for it and end in
+  a panic. Forced, and put right. And **an entry of the tables that means
+  "all processors"** was taken for one.
+* **The jump that ends the change to protected mode was not the next
+  instruction**, which Intel's manual asks for. No emulator minds; a real
+  processor might have, now and then.
+* **A warning could wait for five minutes instead of half a second** for its
+  place in the file, if it came between two instructions of whoever writes.
+* **A damaged second table could free what only the first knew**, a table
+  that could not be written was given up after one attempt, and what failed
+  once was done later in the wrong order. Each has a test that fails without
+  the correction.
+* **A hub could stop the kernel** by refusing to answer often enough, and
+  one that reports the same change for ever kept DuffOS from starting. **One
+  device that does not work made all others on its hub unusable.** Hubs that
+  lie were played to QEMU for that, 92 checks, and more than a hundred hubs
+  that answer with anything at all.
+* **A program could speak for the system**: one whose name is DuffOS looked
+  like it in the list of the notifications, and one with a very long name
+  wrote over the edge of its panel.
+* **Italian stood in the log** in two places, and **a language file full of
+  nonsense took all the memory** of a small computer, which stopped the
+  kernel.
+* **`wait-idle` made two scenarios weaker**: it sees who works and not who
+  waits for a time, so what should not happen for nine seconds was looked at
+  after a fifth of one.
+
+Found when the branches were put together, which nobody could see alone:
+
+* **The notification about a repaired disk was in English on an Italian
+  system.** It was made while the volume was mounted, and which language the
+  user has chosen stands on that very volume. It is made when the language
+  is known now, and `s2-repair-table` runs in Italian.
+* **Two ways to remember the clusters of a file met**: when the second table
+  is read in place of the first, all that was remembered has to be
+  forgotten, and one branch knew of one file where the other kept two.
+* **A port behind a hub was written in two ways**, `5.2` in the line about
+  the start and `5-2` everywhere else. It is `5-2` now.
+* **Five scenarios made a sector fail that lay in another file** since the
+  system takes more room, and three waited 38 seconds of this computer for
+  something that comes after 30 of the machine's own clock. `option
+  disk-fault <kind> free+<n>` counts from the free room, and a test build
+  says when the volume is marked as clean.
+* Two commits (`81a7cd3`, `d228076`) lack the empty line behind their title,
+  so a short log shows a paragraph for each. They were not rewritten.
+
+## Final checks (phase 7, wave 2)
+
+All on 23 December 2026, on the merged source, under Linux (Ubuntu 24.04,
+four processors, QEMU 8.2.2 without an accelerator, Rust 1.98.1), on a
+computer that did other work at the same time:
+
+| What | How it went |
+|---|---|
+| `cargo test` in `DuffOS` | 1312 pass; 6 ignored, the examples in the documentation of the SDK, which are written to be read and not run |
+| `cargo test` in `DuffOS Apps` | 9 pass |
+| Clippy with `-D warnings`: the calls of the CI, and those that it lacks as yet (see "Missing / open") | pass |
+| All 246 scenarios with one processor in each machine, two machines at once | 51 min 56 s: 234 passed, 10 failed, 2 skipped |
+| All 246 with four processors (`--smp 4`), two machines at once | 66 min 53 s: 234 passed, 10 failed, 2 skipped |
+| The ten scenarios that had a fault of their own, five in each run, after their correction, with one processor and with four | pass |
+| 21 scenarios whose waits were changed after that, one processor | pass, 16 min 25 s |
+
+Five of the ten that failed are `m7-memory-51m`, `-52m`, `-53m`, `-64m` and
+`-73m`, both times, as before the first change of this phase (see wave 0);
+they are measured again at the end, on the user's own computer. The others
+were faults of the scenarios. With one processor: `m7-disk-read-error`,
+`m7-disk-write-error`, `m9-usb-disk-read-error`, `m9-usb-disk-write-error`
+and `s2-nvme-write-error`, whose bad sector lay in another file. With four:
+`i6-secure-boot-setup`, `i6-secure-boot-unsigned`, `i6-setup-mode`,
+`k-float` and `s2-sync-3`, whose times were too short on a busy computer.
+Skipped were `m4-whpx` and `m7-x2apic`, as in wave 1. **The whole set was
+not run again after the last corrections.**
+
+Run along the way, on the parts: `m7-x2apic`, the scenarios of the
+processors, of NVMe and of the hubs with QEMU 10.1.0; four processors that
+take turns in one thread; an NVMe and a SATA controller and more than a
+hundred USB hubs and devices that lie, made for it and played to QEMU from
+outside; a kernel that takes bits for given which QEMU does not have, to see
+that the guards are written; 150,000 volumes damaged at random, beside the
+3,000 of the tests; the pictures of the desktop before and after, compared
+by a program.
+
+How large it is now:
+
+| File | Bytes | After wave 1 |
+|---|---|---|
+| the kernel, plain | 2,118,656 | 1,756,672 |
+| `explorer` | 674,144 | 634,768 |
+| `desktop` | 587,200 | 550,680 |
+| `settings` | 565,800 | 516,280 |
+| `installer` | 442,184 | 381,400 |
+| `regedit` | 377,224 | 335,360 |
+| `notepad` | 343,880 | 299,712 |
+| `clock` | 339,256 | 295,032 |
+| `prompt` | 336,368 | 291,480 |
+| `taskmgr` | 276,792 | 229,720 |
+| `curves` | 199,448 | new |
+| `faults` | 180,336 | 129,728 |
+| `message` | 158,888 | 111,488 |
+| `peek` | 145,376 | 92,128 |
+| `hello` | 121,632 | 78,184 |
+| `knock` | 98,960 | 41,032 |
+| the stand-in for another system | 15,360 | new |
+
+(The kernel most scenarios run, with `start-windows` and `test-mirror`, has
+2,143,232.) What each program has grown by, 40 to 60 KB, is what an error
+says in two languages and how the files of a language are read. The root
+volume has 78.9 MiB free (79.8 after wave 1), the live system 33.6 (34.5). A
+program in Italian takes 256 KiB more memory than in English.
+
+**The performance was not measured**, and will be at the end of the phase on
+the user's own computer. What was counted and timed along the way, in QEMU,
+on a computer that did other things too: the guards against guessing cost a
+system call 22 ns, at two nanoseconds for each instruction (370 where it was
+348; how the compiler divides the kernel moves the same number by more than
+that, to 452 in a later build); and a program beside a slow disk that is
+read all the time gets done 93 % of what it does without it, where it was 52
+%, with one processor.
+
+## Missing / open (phase 7, wave 2)
+
+* **Nothing of this phase has run under Windows, in the CI or in VMware**,
+  and nothing on a real computer. TESTING.md has the list for the first one,
+  in section 6. What only a real one can say: processors that differ, whose
+  counters differ or that the firmware leaves in odd states; an NVMe disk; a
+  slow keyboard behind a fast hub and a disk behind a USB 3 hub; the
+  interrupts of every adapter but two; whether the guards against guessing
+  do anything.
+* **Whoever is woken by a device stands in line behind every busy program**,
+  10 ms for each. So a slow disk and several busy programs on one processor
+  are slower than before the disks interrupted (three programs: 20 seconds
+  where it was 4.5, for 1024 reads of 4 KiB). It takes the scheduler to mend
+  that, which is step 4.9.
+* **Open to guesses until step 5.15**: Meltdown on older processors of
+  Intel, the kernel's branches where IBRS has to be set on every way in, and
+  what stays in the buffers. Retbleed and its relatives on AMD up to Zen 4
+  stay open after it as well.
+* **A volume without a good second copy** is refused, or stays marked and
+  untouched, until the deep repair (2.10). **A disk with a sector that
+  cannot be written, in just the place where the log goes**, can have a
+  check and no log at every start.
+* **A panic is not in the file of the log**, nor is what comes after the
+  last write; step 1.6.
+* **Disks with blocks of 4096 bytes are still not used**, NVMe or not (2.6),
+  and a disk that is plugged in later is not either (2.17).
+* **The programs speak English**, and Settings has no page for the language,
+  the places of windows or the notifications (8.7, 8.8). Nothing tells about
+  an update or the battery yet.
+* **`crates/boot` has more than anybody uses**: there is no boot manager, no
+  record on any disk, and no safe mode. The kernel is not signed.
+* **What the workflows in `.github` need** is not in them, and the CI cannot
+  build the programs until it is: the Rust target
+  `x86_64-unknown-linux-musl` in every job that builds them, in both
+  repositories; two calls of Clippy for the programs with floating point and
+  one for the stand-in; the test features `force-msi-x`, `lose-messages`,
+  `force-pch`, `force-i210` and `sleeping-adapter`; and for the releases of
+  the programs a DuffOS that has `crates/lang`. The user decides about those
+  files.
+* **`codegen-units`** is still not decided, and the scenarios about too
+  little memory wait for it.
+* The pictures of the README are still those of 0.6: there is none of a
+  notification, of a window in its place, of Italian or of the dark theme.
