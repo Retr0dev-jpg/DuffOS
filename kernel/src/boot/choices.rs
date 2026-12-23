@@ -2,9 +2,14 @@
 //! stick, a CD, or a disk the image was written to.
 //!
 //! They are shown to somebody who has pressed F8, or who has written `choices` into the
-//! file with the options. Nobody waits for a key: the firmware keeps those that were
-//! pressed since the computer was switched on, and a start without one is not a moment
-//! longer. The list itself is in [`duffos_bootui`].
+//! file with the options. Nobody waits for a key: the kernel takes those that the
+//! firmware has kept, and a start without one is not a moment longer.
+//!
+//! Which ones it has kept is up to the firmware. EDK II, which most are made from, throws
+//! away what was pressed before it began to read the kernel. So F8 has to be held down,
+//! or pressed again and again, and that is what people are to be told.
+//!
+//! The list itself is in [`duffos_bootui`].
 
 use duffos_boot::options::Wish;
 use duffos_boot::variables::OS_INDICATION_SETTINGS;

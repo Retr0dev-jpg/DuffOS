@@ -35,8 +35,8 @@ fn next_key() -> Option<text::Key> {
     system::with_stdin(|keys| keys.read_key().ok().flatten())
 }
 
-/// Whether F8 was pressed since the computer was switched on. This waits for nothing, and
-/// all other keys that were pressed are forgotten.
+/// Whether F8 is among the keys that the firmware has kept. This waits for nothing, and
+/// all other keys are forgotten.
 pub fn is_asked_for() -> bool {
     /// More keys than the firmware keeps. One that never runs out of them does not work.
     const MOST_KEYS: usize = 256;
