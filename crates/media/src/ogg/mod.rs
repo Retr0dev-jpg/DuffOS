@@ -289,7 +289,10 @@ impl Ogg {
         if self.place.is_none() {
             self.place = self.place_on(parts.clone())?;
         }
-        if parts.page.is_last()
+        // Where the end was not found before, the last page says it. Behind one that is not
+        // the last one of the file, because two were put one behind the other, it is silent.
+        if self.info.frames.is_none()
+            && parts.page.is_last()
             && let Some(end) = parts.page.place
         {
             self.end = self.end.min(end);

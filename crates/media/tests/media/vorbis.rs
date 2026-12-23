@@ -639,6 +639,24 @@ fn a_sound_that_was_cut_out_begins_at_nothing() {
     }
 }
 
+/// Two files one behind the other that have the same number for their streams, so that
+/// nothing tells them apart from behind: what was said to be the length is what comes out,
+/// and it begins with the first one.
+#[test]
+fn two_files_with_one_number_are_as_long_as_they_say() {
+    let mut random = Random::new(24);
+    for _ in 0..100 {
+        let [first, second] = [0; 2].map(|_| make(&mut random, &[]));
+        let (info, frames) = heard(&[first.bytes(), second.bytes()].concat()).unwrap();
+        assert_eq!((info.frames, frames.len()), (Some(second.frames as u64), second.frames));
+        let whole = heard(&first.bytes()).unwrap().1;
+        let both = whole.len().min(frames.len());
+        assert!(frames[..both] == whole[..both]);
+        // The last packet of the first one may bring some more than belongs to it.
+        assert!(frames[both..].iter().skip(8192 / 4).all(|&frame| frame == SILENCE));
+    }
+}
+
 /// Other streams on pages between, as a film has them, and another sound behind the first.
 #[test]
 fn other_streams_are_passed_over() {
