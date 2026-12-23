@@ -8,6 +8,8 @@
 //!
 //! Offsets follow the ACPI specification, version 6.5, chapter 5.
 
+use crate::acpi_events::{GpeBlock, Pm1Block};
+
 /// Length of the header shared by all system description tables.
 pub const SDT_HEADER_LEN: usize = 36;
 /// Length of an ACPI 1.0 root pointer.
@@ -370,6 +372,15 @@ pub struct GenericAddress {
 }
 
 impl GenericAddress {
+    /// The register `bytes` behind this one in the same block, `bit_width` wide.
+    pub const fn behind(self, bytes: u8, bit_width: u8) -> Self {
+        Self {
+            space: self.space,
+            bit_width,
+            address: self.address.wrapping_add(bytes as u64),
+        }
+    }
+
     /// An I/O port register, as described by the legacy 32-bit FADT fields.
     fn io(port: u32, bit_width: u8) -> Option<Self> {
         (port != 0).then_some(Self {
@@ -410,6 +421,15 @@ pub struct Fadt {
     pub smi_command_port: u32,
     /// Value to write to the SMI command port to enable ACPI mode.
     pub acpi_enable: u8,
+    /// The interrupt that tells of events, the "system control interrupt": the
+    /// number of a line of the old PC. It is low as long as there is an event.
+    pub sci_interrupt: u16,
+    /// Physical address of the FACS, see [`parse_facs`].
+    pub facs_address: Option<u64>,
+    /// The events that every computer has, and their second block on machines
+    /// that split it.
+    pub pm1a_events: Option<Pm1Block>,
+    pub pm1b_events: Option<Pm1Block>,
     /// PM1a control register: sleep type and sleep enable bits.
     pub pm1a_control: Option<GenericAddress>,
     /// PM1b control register, on machines that split the PM1 block.
@@ -418,6 +438,16 @@ pub struct Fadt {
     pub pm_timer: Option<GenericAddress>,
     /// Whether the PM timer is 32 bits wide instead of 24.
     pub pm_timer_32bit: bool,
+    /// The events that the maker of the board has given a meaning to.
+    pub gpe0: Option<GpeBlock>,
+    pub gpe1: Option<GpeBlock>,
+    /// The power button and the sleep button are events of the PM1 block. If one
+    /// of them is not, it is a device in the DSDT, or there is none.
+    pub fixed_power_button: bool,
+    pub fixed_sleep_button: bool,
+    /// The computer saves as much when it is idle as in S3, says the firmware, and
+    /// is meant to be put to sleep that way.
+    pub low_power_idle: bool,
     /// Register that resets the machine, if the firmware supports it.
     pub reset_register: Option<GenericAddress>,
     /// Value to write to the reset register.
@@ -425,20 +455,31 @@ pub struct Fadt {
     /// Whether the firmware says an 8042 keyboard controller exists. `None`
     /// if the table is too old to say.
     pub has_8042: Option<bool>,
-    /// "Hardware-reduced ACPI": there are no PM1 registers at all.
+    /// "Hardware-reduced ACPI": there are no PM1 registers at all, no general
+    /// purpose events, no FACS and no interrupt for them.
     pub hardware_reduced: bool,
+    /// What such a computer has instead of the PM1 registers to go to sleep, one
+    /// byte each: where it is told to, and where it says that it woke up.
+    pub sleep_control: Option<GenericAddress>,
+    pub sleep_status: Option<GenericAddress>,
     /// CMOS index of the RTC century register, or 0.
     pub century_register: u8,
 }
 
+/// These two say that the button is NOT in the PM1 block.
+const FADT_FLAG_POWER_BUTTON: u32 = 1 << 4;
+const FADT_FLAG_SLEEP_BUTTON: u32 = 1 << 5;
 const FADT_FLAG_TIMER_32BIT: u32 = 1 << 8;
 const FADT_FLAG_RESET_SUPPORTED: u32 = 1 << 10;
 const FADT_FLAG_HARDWARE_REDUCED: u32 = 1 << 20;
+const FADT_FLAG_LOW_POWER_IDLE: u32 = 1 << 21;
 
 /// Parses a complete FADT (signature `FACP`), header included.
 ///
 /// The 64-bit "X" fields of ACPI 2.0+ take precedence over the legacy 32-bit
-/// fields when they are present and non-zero.
+/// fields when they are present and non-zero. The FACS is the exception: some
+/// firmware names two, and only looks at the one in the old field. Linux takes that
+/// one for the same reason.
 pub fn parse_fadt(table: &[u8]) -> Option<Fadt> {
     let revision = u8_at(table, 8)?;
     let flags = u32_at(table, 112).unwrap_or(0);
@@ -454,6 +495,30 @@ pub fn parse_fadt(table: &[u8]) -> Option<Fadt> {
     let pm1b_control = GenericAddress::parse(table, 184).or_else(|| legacy_register(68, pm1_control_width));
     let pm_timer = GenericAddress::parse(table, 208).or_else(|| legacy_register(76, 32));
 
+    let hardware_reduced = flags & FADT_FLAG_HARDWARE_REDUCED != 0;
+    let events = |wide: usize, legacy: usize| {
+        let block = GenericAddress::parse(table, wide).or_else(|| legacy_register(legacy, 32));
+        block.filter(|_| !hardware_reduced)
+    };
+    // The length in the table (offset 88) is not looked at. It is 4 on every
+    // machine; where the table says something else, the table is wrong.
+    let pm1a_events = events(148, 56).map(Pm1Block::at);
+    let pm1b_events = events(160, 60).map(Pm1Block::at);
+    // These two have a length of their own, half of it for the status registers. The
+    // first row of events begins at 0, and the second one somewhere behind its end.
+    let gpe = |wide, legacy, length, base| {
+        let bytes = u8_at(table, length).unwrap_or(0) / 2;
+        events(wide, legacy).filter(|_| bytes != 0).map(|registers| GpeBlock { registers, bytes, base })
+    };
+    let gpe0 = gpe(220, 80, 92, 0);
+    let gpe1 = gpe(232, 84, 93, u8_at(table, 94).unwrap_or(0) as u16)
+        .filter(|second| gpe0.is_none_or(|first| second.base >= first.events().end));
+    let facs_address = u32_at(table, 36)
+        .map(u64::from)
+        .filter(|&address| address != 0)
+        .or_else(|| u64_at(table, 132).filter(|&address| address != 0))
+        .filter(|_| !hardware_reduced);
+
     let reset_register = if flags & FADT_FLAG_RESET_SUPPORTED != 0 {
         GenericAddress::parse(table, 116)
     } else {
@@ -465,16 +530,125 @@ pub fn parse_fadt(table: &[u8]) -> Option<Fadt> {
         dsdt_address,
         smi_command_port: u32_at(table, 48)?,
         acpi_enable: u8_at(table, 52)?,
+        sci_interrupt: u16_at(table, 46)?,
+        facs_address,
+        pm1a_events,
+        pm1b_events,
         pm1a_control,
         pm1b_control,
         pm_timer,
         pm_timer_32bit: flags & FADT_FLAG_TIMER_32BIT != 0,
+        gpe0,
+        gpe1,
+        fixed_power_button: pm1a_events.is_some() && flags & FADT_FLAG_POWER_BUTTON == 0,
+        fixed_sleep_button: pm1a_events.is_some() && flags & FADT_FLAG_SLEEP_BUTTON == 0,
+        low_power_idle: flags & FADT_FLAG_LOW_POWER_IDLE != 0,
         reset_register,
         reset_value: u8_at(table, 128).unwrap_or(0),
         // IAPC_BOOT_ARCH exists since ACPI 2.0 (table revision 3).
         has_8042: if revision >= 3 { u16_at(table, 109).map(|arch| arch & 0b10 != 0) } else { None },
-        hardware_reduced: flags & FADT_FLAG_HARDWARE_REDUCED != 0,
+        hardware_reduced,
+        sleep_control: GenericAddress::parse(table, 244),
+        sleep_status: GenericAddress::parse(table, 256),
         century_register: u8_at(table, 108).unwrap_or(0),
+    })
+}
+
+// ---------------------------------------------------------------------------
+// FACS
+// ---------------------------------------------------------------------------
+
+/// Length of a FACS, as far as it means something: what has to be readable for
+/// [`parse_facs`].
+pub const FACS_LEN: usize = 64;
+/// Where the firmware goes when it wakes from S3: four bytes with the address of
+/// code in real mode. This place and the next two are offsets from the start.
+pub const FACS_WAKING_VECTOR: usize = 12;
+/// The lock that both take before they touch hardware that both use; four bytes,
+/// see [`lock_taken`].
+pub const FACS_GLOBAL_LOCK: usize = 16;
+/// The other way to wake: eight bytes with the address of code in protected mode.
+/// The firmware takes this one if it is not 0. See [`Facs::version`].
+pub const FACS_WIDE_WAKING_VECTOR: usize = 24;
+
+/// The Firmware ACPI Control Structure: a piece of memory that the firmware and
+/// the system both write to. It has neither the header of a table nor a
+/// checksum.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Facs {
+    /// From 1 on there is [`FACS_WIDE_WAKING_VECTOR`]. QEMU says 0, and its
+    /// firmware goes by it all the same.
+    pub version: u8,
+    /// Another number than before the sleep: the hardware has been changed.
+    pub hardware_signature: u32,
+}
+
+/// Parses a FACS. `bytes` are at least [`FACS_LEN`].
+pub fn parse_facs(bytes: &[u8]) -> Option<Facs> {
+    let bytes = bytes.get(..FACS_LEN)?;
+    if &bytes[..4] != b"FACS" || (u32_at(bytes, 4)? as usize) < FACS_LEN {
+        return None;
+    }
+    Some(Facs {
+        version: bytes[32],
+        hardware_signature: u32_at(bytes, 8)?,
+    })
+}
+
+const LOCK_PENDING: u32 = 1 << 0;
+const LOCK_OWNED: u32 = 1 << 1;
+
+/// What somebody who wants the lock in the FACS writes there in place of
+/// `lock`, in one step with looking that it still is the same. Whether the lock is
+/// taken then; if it is not, the firmware has it, and has been told that somebody
+/// waits. It interrupts when it gives the lock back (the event
+/// [`PM1_GLOBAL`](crate::acpi_events::PM1_GLOBAL)).
+pub const fn lock_taken(lock: u32) -> (u32, bool) {
+    let owned = lock & LOCK_OWNED != 0;
+    let waits = if owned { LOCK_PENDING } else { 0 };
+    ((lock & !LOCK_PENDING) | LOCK_OWNED | waits, !owned)
+}
+
+/// What the owner of the lock writes in place of `lock` to give it back, and
+/// whether the firmware waits for it and has to be told, with the bit `GBL_RLS` of
+/// the PM1 control register.
+pub const fn lock_given_back(lock: u32) -> (u32, bool) {
+    (lock & !(LOCK_OWNED | LOCK_PENDING), lock & LOCK_PENDING != 0)
+}
+
+// ---------------------------------------------------------------------------
+// ECDT
+// ---------------------------------------------------------------------------
+
+/// The Embedded Controller Boot Resources Table: where the embedded controller is,
+/// for whoever needs it before the DSDT has been read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Ecdt<'a> {
+    /// The register for commands and for the status.
+    pub control: GenericAddress,
+    /// The register for data.
+    pub data: GenericAddress,
+    /// What `_UID` of its device says.
+    pub uid: u32,
+    /// The general purpose event it raises.
+    pub event: u8,
+    /// Its device in the DSDT, as `\_SB.PCI0.LPCB.EC0`.
+    pub path: &'a str,
+}
+
+/// Parses a complete ECDT (signature `ECDT`), header included. `None` if a
+/// register or the name is missing: there are laptops with such a table, and
+/// nothing in it can be believed.
+pub fn parse_ecdt(table: &[u8]) -> Option<Ecdt<'_>> {
+    let name = table.get(65..)?;
+    let end = name.iter().position(|&byte| byte == 0).unwrap_or(name.len());
+    let path = core::str::from_utf8(&name[..end]).ok()?.trim();
+    Some(Ecdt {
+        control: GenericAddress::parse(table, 36)?,
+        data: GenericAddress::parse(table, 48)?,
+        uid: u32_at(table, 60)?,
+        event: u8_at(table, 64)?,
+        path: Some(path).filter(|path| !path.is_empty())?,
     })
 }
 
@@ -844,20 +1018,28 @@ mod tests {
         table[0..4].copy_from_slice(b"FACP");
         table[4..8].copy_from_slice(&276u32.to_le_bytes());
         table[8] = 6;
+        table[36..40].copy_from_slice(&0x1FFD_0040u32.to_le_bytes()); // FIRMWARE_CTRL
         table[40..44].copy_from_slice(&0x1FF7_0000u32.to_le_bytes()); // DSDT
+        table[46..48].copy_from_slice(&9u16.to_le_bytes()); // SCI_INT
         table[48..52].copy_from_slice(&0xB2u32.to_le_bytes()); // SMI_CMD
         table[52] = 0x02; // ACPI_ENABLE
+        table[56..60].copy_from_slice(&0x600u32.to_le_bytes()); // PM1a_EVT_BLK
         table[64..68].copy_from_slice(&0x604u32.to_le_bytes()); // PM1a_CNT_BLK
         table[76..80].copy_from_slice(&0x608u32.to_le_bytes()); // PM_TMR_BLK
+        table[80..84].copy_from_slice(&0x620u32.to_le_bytes()); // GPE0_BLK
+        table[88] = 4; // PM1_EVT_LEN
         table[89] = 2; // PM1_CNT_LEN
+        table[92] = 16; // GPE0_BLK_LEN
         table[108] = 0x32; // CENTURY
         table[109..111].copy_from_slice(&0x0002u16.to_le_bytes()); // 8042 present
         table[112..116].copy_from_slice(&(FADT_FLAG_TIMER_32BIT | FADT_FLAG_RESET_SUPPORTED).to_le_bytes());
         table[116..128].copy_from_slice(&gas(1, 8, 0xCF9));
         table[128] = 0x0F;
         table[140..148].copy_from_slice(&0x1FF7_0000u64.to_le_bytes()); // X_DSDT
+        table[148..160].copy_from_slice(&gas(1, 32, 0x600));
         table[172..184].copy_from_slice(&gas(1, 16, 0x604));
         table[208..220].copy_from_slice(&gas(1, 32, 0x608));
+        table[220..232].copy_from_slice(&gas(1, 128, 0x620));
         with_checksum(table, 9)
     }
 
@@ -882,6 +1064,14 @@ mod tests {
         assert_eq!(fadt.has_8042, Some(true));
         assert!(!fadt.hardware_reduced);
         assert_eq!(fadt.century_register, 0x32);
+
+        assert_eq!((fadt.sci_interrupt, fadt.facs_address), (9, Some(0x1FFD_0040)));
+        let events = Pm1Block { status: io(0x600, 16), enable: io(0x602, 16) };
+        assert_eq!((fadt.pm1a_events, fadt.pm1b_events), (Some(events), None));
+        assert_eq!(fadt.gpe0, Some(GpeBlock { registers: io(0x620, 128), bytes: 8, base: 0 }));
+        assert_eq!(fadt.gpe1, None);
+        assert!(fadt.fixed_power_button && fadt.fixed_sleep_button && !fadt.low_power_idle);
+        assert_eq!((fadt.sleep_control, fadt.sleep_status), (None, None));
     }
 
     #[test]
@@ -900,6 +1090,67 @@ mod tests {
         assert_eq!(fadt.pm_timer.unwrap().address, 0x608);
         assert_eq!(fadt.reset_register, None);
         assert_eq!(fadt.has_8042, None);
+        assert_eq!(fadt.facs_address, Some(0x1FFD_0040));
+        assert_eq!(fadt.pm1a_events.map(|block| block.enable.address), Some(0x602));
+        assert_eq!(fadt.gpe0.map(|block| (block.registers.address, block.events())), Some((0x620, 0..64)));
+    }
+
+    #[test]
+    fn fadt_with_two_rows_of_events() {
+        let mut table = sample_fadt();
+        table[84..88].copy_from_slice(&0x680u32.to_le_bytes()); // GPE1_BLK
+        table[93] = 8; // GPE1_BLK_LEN
+        table[94] = 0x80; // GPE1_BASE
+        let gpe1 = |table: &[u8]| parse_fadt(table).unwrap().gpe1;
+        let second = gpe1(&table).unwrap();
+        assert_eq!((second.registers.address, second.bytes, second.events()), (0x680, 4, 0x80..0xa0));
+        // One without a length does not exist, whatever its address is.
+        table[93] = 0;
+        assert_eq!(gpe1(&table), None);
+        // And two events with the same number would be one method for both.
+        (table[93], table[94]) = (8, 0x3f);
+        assert_eq!(gpe1(&table), None);
+        table[94] = 0x40;
+        assert_eq!(gpe1(&table).unwrap().base, 0x40);
+        // A second row can be all there is.
+        table[80..84].fill(0);
+        table[220..232].fill(0);
+        table[94] = 0x10;
+        let fadt = parse_fadt(&table).unwrap();
+        assert_eq!((fadt.gpe0, fadt.gpe1.unwrap().events()), (None, 0x10..0x30));
+    }
+
+    #[test]
+    fn fadt_buttons_may_be_devices_instead() {
+        let buttons = |flags: u32| {
+            let mut table = sample_fadt();
+            table[112..116].copy_from_slice(&flags.to_le_bytes());
+            let fadt = parse_fadt(&table).unwrap();
+            (fadt.fixed_power_button, fadt.fixed_sleep_button, fadt.low_power_idle)
+        };
+        assert_eq!(buttons(FADT_FLAG_POWER_BUTTON), (false, true, false));
+        // The flags of QEMU: the power button is there, and no sleep button.
+        assert_eq!(buttons(0x84A5), (true, false, false));
+        assert_eq!(buttons(FADT_FLAG_LOW_POWER_IDLE), (true, true, true));
+        // Without the registers there is nothing they could be in.
+        let mut table = sample_fadt();
+        table[56..60].fill(0);
+        table[148..160].fill(0);
+        let fadt = parse_fadt(&table).unwrap();
+        assert!(!fadt.fixed_power_button && !fadt.fixed_sleep_button);
+    }
+
+    #[test]
+    fn fadt_that_names_two_facs() {
+        let facs = |old: u32, new: u64| {
+            let mut table = sample_fadt();
+            table[36..40].copy_from_slice(&old.to_le_bytes());
+            table[132..140].copy_from_slice(&new.to_le_bytes());
+            parse_fadt(&table).unwrap().facs_address
+        };
+        assert_eq!(facs(0x1000, 0x2000), Some(0x1000));
+        assert_eq!(facs(0, 0x1_0000_2000), Some(0x1_0000_2000));
+        assert_eq!(facs(0, 0), None);
     }
 
     #[test]
@@ -917,16 +1168,101 @@ mod tests {
         let mut table = sample_fadt();
         table[112..116].copy_from_slice(&(FADT_FLAG_RESET_SUPPORTED | FADT_FLAG_HARDWARE_REDUCED).to_le_bytes());
         table[116..128].copy_from_slice(&gas(0, 8, 0xFED0_0000));
+        table[244..256].copy_from_slice(&gas(0, 8, 0xFED0_0010));
+        table[256..268].copy_from_slice(&gas(0, 8, 0xFED0_0011));
         let fadt = parse_fadt(&table).unwrap();
         assert!(fadt.hardware_reduced);
-        assert_eq!(
-            fadt.reset_register,
-            Some(GenericAddress {
-                space: AddressSpace::Memory,
-                bit_width: 8,
-                address: 0xFED0_0000
-            })
-        );
+        let memory = |address| GenericAddress {
+            space: AddressSpace::Memory,
+            bit_width: 8,
+            address,
+        };
+        assert_eq!(fadt.reset_register, Some(memory(0xFED0_0000)));
+        assert_eq!(fadt.sleep_control, Some(memory(0xFED0_0010)));
+        assert_eq!(fadt.sleep_status, Some(memory(0xFED0_0011)));
+        // What else the table says about events is a leftover.
+        assert_eq!((fadt.pm1a_events, fadt.gpe0, fadt.facs_address), (None, None, None));
+        assert!(!fadt.fixed_power_button && !fadt.fixed_sleep_button);
+    }
+
+    #[test]
+    fn tables_that_end_too_early() {
+        let mut fadt = sample_fadt();
+        fadt[84..88].copy_from_slice(&0x680u32.to_le_bytes());
+        (fadt[93], fadt[94]) = (8, 0x80);
+        let rows = |fadt: &Fadt| [fadt.gpe0, fadt.gpe1].map(|row| row.map(|row| (row.registers.address, row.events())));
+        let whole = rows(&parse_fadt(&fadt).unwrap());
+        assert_eq!(whole, [Some((0x620, 0..64)), Some((0x680, 0x80..0xa0))]);
+        for end in 0..fadt.len() {
+            let short = parse_fadt(&fadt[..end]);
+            // From the length of ACPI 1.0 on there is all of it, and before that
+            // a row is as in the whole table, or it is not there.
+            assert!(short.is_some() || end < 116, "{end}");
+            for (row, wanted) in short.iter().flat_map(rows).zip(&whole) {
+                assert!(row == *wanted || row.is_none() && end < 116, "{end}: {row:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn facs_of_different_versions() {
+        let mut bytes = [0; 64];
+        bytes[..4].copy_from_slice(b"FACS");
+        bytes[4] = 64;
+        bytes[8..12].copy_from_slice(&0x1234_5678u32.to_le_bytes());
+        assert_eq!(parse_facs(&bytes), Some(Facs { version: 0, hardware_signature: 0x1234_5678 }));
+        bytes[32] = 2;
+        assert_eq!(parse_facs(&bytes).unwrap().version, 2);
+        assert_eq!(parse_facs(&bytes[..63]), None);
+        bytes[4] = 36;
+        assert_eq!(parse_facs(&bytes), None);
+        (bytes[0], bytes[4]) = (b'X', 64);
+        assert_eq!(parse_facs(&bytes), None);
+    }
+
+    #[test]
+    fn the_lock_is_for_one_at_a_time() {
+        // Nobody has it, and nobody waits.
+        let (lock, taken) = lock_taken(0);
+        assert_eq!((lock, taken), (LOCK_OWNED, true));
+        // The other side wants it as well, twice, and leaves a note.
+        let (lock, taken) = lock_taken(lock);
+        assert_eq!((lock, taken), (LOCK_OWNED | LOCK_PENDING, false));
+        assert_eq!(lock_taken(lock), (LOCK_OWNED | LOCK_PENDING, false));
+        // Giving it back clears both, and the note says that somebody has to be told.
+        assert_eq!(lock_given_back(lock), (0, true));
+        assert_eq!(lock_given_back(LOCK_OWNED), (0, false));
+        // The other bits belong to nobody, and stay.
+        assert_eq!(lock_taken(0xFFFF_FFF0), (0xFFFF_FFF2, true));
+        assert_eq!(lock_given_back(0xFFFF_FFF3), (0xFFFF_FFF0, true));
+    }
+
+    #[test]
+    fn ecdt_names_the_controller() {
+        let ecdt = |control: [u8; 12], data: [u8; 12], path: &[u8]| {
+            let mut body = Vec::new();
+            body.extend_from_slice(&control);
+            body.extend_from_slice(&data);
+            body.extend_from_slice(&1u32.to_le_bytes());
+            body.push(0x17);
+            body.extend_from_slice(path);
+            sdt(b"ECDT", 1, &body)
+        };
+        let (control, data) = (gas(1, 8, 0x66), gas(1, 8, 0x62));
+        let port = |address| GenericAddress { space: AddressSpace::Io, bit_width: 8, address };
+        let path = "\\_SB.PCI0.LPCB.EC0";
+        let wanted = Ecdt { control: port(0x66), data: port(0x62), uid: 1, event: 0x17, path };
+        assert_eq!(parse_ecdt(&ecdt(control, data, b"\\_SB.PCI0.LPCB.EC0\0")), Some(wanted));
+        // The zero at the end is missing, or it is not the end.
+        assert_eq!(parse_ecdt(&ecdt(control, data, b"\\_SB.PCI0.LPCB.EC0")), Some(wanted));
+        assert_eq!(parse_ecdt(&ecdt(control, data, b"\\_SB.PCI0.LPCB.EC0\0\0rubbish")), Some(wanted));
+        // Tables that say nothing.
+        assert_eq!(parse_ecdt(&ecdt(control, data, b"\0")), None);
+        assert_eq!(parse_ecdt(&ecdt(control, data, b"")), None);
+        assert_eq!(parse_ecdt(&ecdt(control, data, b"\xff\xfe\0")), None);
+        assert_eq!(parse_ecdt(&ecdt(gas(1, 8, 0), data, b"\\EC0\0")), None);
+        assert_eq!(parse_ecdt(&ecdt(control, gas(1, 8, 0), b"\\EC0\0")), None);
+        assert_eq!(parse_ecdt(&ecdt(control, data, b"\\EC0\0")[..60]), None);
     }
 
     #[test]
