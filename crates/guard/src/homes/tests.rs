@@ -429,6 +429,17 @@ fn a_change_that_fails_was_not_made() {
     }
 }
 
+/// The kernel knows no more of the volume it is on than that it is one.
+#[test]
+fn any_file_system_will_do() {
+    let mut volume = volume(&WITHOUT);
+    let any: &mut dyn FileSystem = &mut volume;
+    let mut users = load(any).users.unwrap();
+    create(any, &mut users, new("Anna")).unwrap();
+    finish(any, &mut users, |_| {}).unwrap();
+    assert_eq!(files(&mut volume), moved(annas, &[]));
+}
+
 #[test]
 fn the_log_is_told_what_happened() {
     let mut volume = volume(&WITHOUT);

@@ -64,7 +64,8 @@ const PERSONAL: [&str; 2] = ["types.txt", "apps"];
 /// The folder of a home that the files of somebody who went are put into.
 const DOCUMENTS: &str = "Documents";
 
-/// What is needed of the volume the system is on. Paths are disk paths.
+/// What is needed of the volume the system is on. Paths are disk paths. Every file
+/// system is one, also where nobody says which it is (`dyn FileSystem`).
 pub trait Volume {
     fn list(&mut self, path: &str) -> Result<Vec<Metadata>, FsError>;
     fn metadata(&mut self, path: &str) -> Result<Metadata, FsError>;
@@ -84,7 +85,7 @@ pub trait Volume {
     fn sync(&mut self) -> Result<(), FsError>;
 }
 
-impl<T: FileSystem> Volume for T {
+impl<T: FileSystem + ?Sized> Volume for T {
     fn list(&mut self, path: &str) -> Result<Vec<Metadata>, FsError> {
         FileSystem::list(self, path)
     }
@@ -125,7 +126,7 @@ impl<T: FileSystem> Volume for T {
 // --- Small steps ---------------------------------------------------------------
 
 /// What is at a path, if anything is. In a file there is nothing.
-fn find(volume: &mut impl Volume, path: &str) -> Result<Option<Metadata>, FsError> {
+fn find(volume: &mut (impl Volume + ?Sized), path: &str) -> Result<Option<Metadata>, FsError> {
     match volume.metadata(path) {
         Ok(found) => Ok(Some(found)),
         Err(FsError::NotFound | FsError::NotAFolder) => Ok(None),
@@ -134,7 +135,7 @@ fn find(volume: &mut impl Volume, path: &str) -> Result<Option<Metadata>, FsErro
 }
 
 /// What is in a folder; nothing if it is not there.
-fn list(volume: &mut impl Volume, folder: &str) -> Result<Vec<Metadata>, FsError> {
+fn list(volume: &mut (impl Volume + ?Sized), folder: &str) -> Result<Vec<Metadata>, FsError> {
     match volume.list(folder) {
         Err(FsError::NotFound | FsError::NotAFolder) => Ok(Vec::new()),
         listed => listed,
@@ -142,7 +143,7 @@ fn list(volume: &mut impl Volume, folder: &str) -> Result<Vec<Metadata>, FsError
 }
 
 /// Makes sure that a folder is there, in one that is there.
-fn make_folder(volume: &mut impl Volume, path: &str) -> Result<(), FsError> {
+fn make_folder(volume: &mut (impl Volume + ?Sized), path: &str) -> Result<(), FsError> {
     match find(volume, path)? {
         Some(found) if found.is_dir => Ok(()),
         Some(_) => Err(FsError::NotAFolder),
@@ -150,7 +151,7 @@ fn make_folder(volume: &mut impl Volume, path: &str) -> Result<(), FsError> {
     }
 }
 
-fn remove_if_there(volume: &mut impl Volume, path: &str) -> Result<(), FsError> {
+fn remove_if_there(volume: &mut (impl Volume + ?Sized), path: &str) -> Result<(), FsError> {
     match volume.remove(path) {
         Err(FsError::NotFound) => Ok(()),
         removed => removed,
@@ -158,7 +159,7 @@ fn remove_if_there(volume: &mut impl Volume, path: &str) -> Result<(), FsError> 
 }
 
 /// Removes a folder if nothing is in it.
-fn remove_if_empty(volume: &mut impl Volume, folder: &str) -> Result<(), FsError> {
+fn remove_if_empty(volume: &mut (impl Volume + ?Sized), folder: &str) -> Result<(), FsError> {
     match remove_if_there(volume, folder) {
         Err(FsError::FolderNotEmpty) => Ok(()),
         removed => removed,
@@ -168,7 +169,7 @@ fn remove_if_empty(volume: &mut impl Volume, folder: &str) -> Result<(), FsError
 /// Removes a folder with everything in it, from the inside out. It goes down
 /// into the folders one by one, not by calling itself: nobody knows how deep
 /// they are.
-fn remove_tree(volume: &mut impl Volume, folder: &str) -> Result<(), FsError> {
+fn remove_tree(volume: &mut (impl Volume + ?Sized), folder: &str) -> Result<(), FsError> {
     let mut open = Vec::from([String::from(folder)]);
     while let Some(folder) = open.last().cloned() {
         let before = open.len();
@@ -191,7 +192,7 @@ fn remove_tree(volume: &mut impl Volume, folder: &str) -> Result<(), FsError> {
 /// Moves what is at `from` to `to`, if there is something at `from` and nothing
 /// in its way: that is how a move looks that is still to be made. An empty
 /// folder is not in the way.
-fn move_over(volume: &mut impl Volume, from: &str, to: &str) -> Result<bool, FsError> {
+fn move_over(volume: &mut (impl Volume + ?Sized), from: &str, to: &str) -> Result<bool, FsError> {
     if find(volume, from)?.is_none() {
         return Ok(false);
     }
@@ -229,7 +230,7 @@ impl fmt::Display for Unread {
 }
 
 /// The bytes of a copy.
-fn read_file(volume: &mut impl Volume, file: &str) -> Result<Vec<u8>, Unread> {
+fn read_file(volume: &mut (impl Volume + ?Sized), file: &str) -> Result<Vec<u8>, Unread> {
     let found = find(volume, file).map_err(Unread::Volume)?.ok_or(Unread::Missing)?;
     if found.is_dir || found.size > MAX_FILE_BYTES {
         return Err(Unread::Damage(Damage::NotWhole));
@@ -240,13 +241,13 @@ fn read_file(volume: &mut impl Volume, file: &str) -> Result<Vec<u8>, Unread> {
     Ok(bytes)
 }
 
-fn read_list(volume: &mut impl Volume, file: &str) -> Result<Users, Unread> {
+fn read_list(volume: &mut (impl Volume + ?Sized), file: &str) -> Result<Users, Unread> {
     Users::parse(&read_file(volume, file)?).map_err(Unread::Damage)
 }
 
 /// The numbers of the users for whom something is kept. A folder with another
 /// name is none of a user, and says nothing about whether there are any.
-fn kept_numbers(volume: &mut impl Volume) -> Result<BTreeSet<u16>, FsError> {
+fn kept_numbers(volume: &mut (impl Volume + ?Sized)) -> Result<BTreeSet<u16>, FsError> {
     let folders = list(volume, KEPT)?.into_iter().filter(|entry| entry.is_dir);
     Ok(folders.filter_map(|entry| number(&entry.name)).collect())
 }
@@ -255,14 +256,14 @@ fn kept_numbers(volume: &mut impl Volume) -> Result<BTreeSet<u16>, FsError> {
 /// users: what is kept for one, or homes where there is no `/Home`. A folder
 /// `/Users` beside `/Home` is one that somebody has made: that name had no
 /// meaning before there were users.
-fn has_traces(volume: &mut impl Volume) -> Result<bool, FsError> {
+fn has_traces(volume: &mut (impl Volume + ?Sized)) -> Result<bool, FsError> {
     Ok(!kept_numbers(volume)?.is_empty()
         || (find(volume, HOME)?.is_none() && list(volume, HOMES)?.iter().any(|entry| entry.is_dir)))
 }
 
 /// Whether the files are where they are on a computer without accounts: in
 /// `/Home`, and nobody has a home of his own.
-fn is_without_homes(volume: &mut impl Volume) -> Result<bool, FsError> {
+fn is_without_homes(volume: &mut (impl Volume + ?Sized)) -> Result<bool, FsError> {
     Ok(find(volume, HOME)?.is_some() && !list(volume, HOMES)?.iter().any(|entry| entry.is_dir))
 }
 
@@ -281,7 +282,7 @@ pub struct Loaded {
 }
 
 /// Reads the list of the users. The first copy is always the newer one.
-pub fn load(volume: &mut impl Volume) -> Loaded {
+pub fn load(volume: &mut (impl Volume + ?Sized)) -> Loaded {
     let first = read_list(volume, FILE);
     let second = read_list(volume, COPY);
     let nobody_knows = |trouble| Loaded { users: None, trouble: Some(trouble), save: false };
@@ -321,7 +322,7 @@ pub fn load(volume: &mut impl Volume) -> Loaded {
 
 /// Writes the list, both copies of it. Whenever the power goes, one of them is
 /// whole, and the first is as new as the second or newer.
-pub fn save(volume: &mut impl Volume, users: &Users) -> Result<(), FsError> {
+pub fn save(volume: &mut (impl Volume + ?Sized), users: &Users) -> Result<(), FsError> {
     let text = users.to_text();
     make_folder(volume, KEPT)?;
     for file in [FILE, COPY] {
@@ -357,7 +358,7 @@ impl From<FsError> for Failure {
 /// Changes the list of the users, in the memory and on the disk. If it cannot
 /// be written, it stays what it was.
 pub fn change<T>(
-    volume: &mut impl Volume,
+    volume: &mut (impl Volume + ?Sized),
     users: &mut Users,
     change: impl FnOnce(&mut Users) -> Result<T, UserError>,
 ) -> Result<T, Failure> {
@@ -375,7 +376,7 @@ pub fn change<T>(
 
 /// Adds a user and answers his number. [`finish`] is to be called next: it
 /// makes his folders, or makes those of the computer his.
-pub fn create(volume: &mut impl Volume, users: &mut Users, new: New) -> Result<u16, Failure> {
+pub fn create(volume: &mut (impl Volume + ?Sized), users: &mut Users, new: New) -> Result<u16, Failure> {
     // Somebody has made a file of that name while there were no accounts. No
     // user could have a home, and once the list says that there are users it
     // would be too late to say so.
@@ -404,7 +405,7 @@ pub enum Did {
 
 /// Makes the files of the computer those of its first user. Answers whether
 /// there was a home folder to move.
-fn move_to(volume: &mut impl Volume, user: &User) -> Result<bool, FsError> {
+fn move_to(volume: &mut (impl Volume + ?Sized), user: &User) -> Result<bool, FsError> {
     let kept = kept_of(user.number);
     let registry = path::join(&kept, KEPT_REGISTRY);
     for folder in [HOMES, KEPT, &kept, &registry] {
@@ -421,7 +422,7 @@ fn move_to(volume: &mut impl Volume, user: &User) -> Result<bool, FsError> {
 
 /// Makes the files of the last user those of the computer. Answers where his
 /// home folder is now.
-fn move_back(volume: &mut impl Volume, user: &User) -> Result<String, FsError> {
+fn move_back(volume: &mut (impl Volume + ?Sized), user: &User) -> Result<String, FsError> {
     let (home, kept) = (home_of(&user.folder), kept_of(user.number));
     move_over(volume, &home, HOME)?;
     move_over(volume, &path::join(&kept, KEPT_BIN), BIN)?;
@@ -435,7 +436,7 @@ fn move_back(volume: &mut impl Volume, user: &User) -> Result<String, FsError> {
 
 /// Puts the home folder of a user into the documents in another one, `home`,
 /// if it is still there. Answers where it is then.
-fn keep(volume: &mut impl Volume, user: &User, home: &str) -> Result<Option<String>, FsError> {
+fn keep(volume: &mut (impl Volume + ?Sized), user: &User, home: &str) -> Result<Option<String>, FsError> {
     let from = home_of(&user.folder);
     if find(volume, &from)?.is_none() {
         return Ok(None);
@@ -468,7 +469,7 @@ fn keep(volume: &mut impl Volume, user: &User, home: &str) -> Result<Option<Stri
 /// there; the list is as it says in the meantime. Somebody whose files cannot be
 /// cleared away is in nobody's way: everything else is done, and the error is
 /// told in the end.
-pub fn finish(volume: &mut impl Volume, users: &mut Users, mut done: impl FnMut(Did)) -> Result<(), FsError> {
+pub fn finish(volume: &mut (impl Volume + ?Sized), users: &mut Users, mut done: impl FnMut(Did)) -> Result<(), FsError> {
     if let Some(user) = users.moving.and_then(|number| users.get(number)).cloned() {
         let moved = move_to(volume, &user)?;
         users.moving = None;
@@ -505,7 +506,7 @@ pub fn finish(volume: &mut impl Volume, users: &mut Users, mut done: impl FnMut(
 
 /// Does what is still to be done for a user who goes, and takes him out of the
 /// list.
-fn clear_away(volume: &mut impl Volume, users: &mut Users, user: &User) -> Result<Did, FsError> {
+fn clear_away(volume: &mut (impl Volume + ?Sized), users: &mut Users, user: &User) -> Result<Did, FsError> {
     let name = user.name.clone();
     let did = match user.leaving {
         Some(Leaving::Home) => Did::WithoutAccounts { home: move_back(volume, user)?, name },
@@ -531,7 +532,7 @@ fn clear_away(volume: &mut impl Volume, users: &mut Users, user: &User) -> Resul
 /// First goes whatever is there of a user, and only when it is gone for good the
 /// list: without that it would mean that there are users, and nobody would get
 /// in.
-fn clear(volume: &mut impl Volume) -> Result<(), FsError> {
+fn clear(volume: &mut (impl Volume + ?Sized)) -> Result<(), FsError> {
     if find(volume, KEPT)?.is_none() {
         return Ok(());
     }
@@ -558,7 +559,7 @@ fn clear(volume: &mut impl Volume) -> Result<(), FsError> {
 /// another medium: it asks who the owner is, makes him an administrator
 /// ([`Users::set_kind`]), gives him a password ([`Users::set_password`]) and saves
 /// the list.
-pub fn rebuild(volume: &mut impl Volume) -> Result<Users, FsError> {
+pub fn rebuild(volume: &mut (impl Volume + ?Sized)) -> Result<Users, FsError> {
     let mut homes: BTreeSet<String> = list(volume, HOMES)?
         .into_iter()
         .filter(|entry| entry.is_dir)
