@@ -22,6 +22,7 @@
 //! or less by the rates. Above that they become quieter: by 0.6 dB at 0.4 of the
 //! rate (17.6 kHz), and by 3 at 0.45. Few people hear anything there.
 
+use alloc::vec;
 use alloc::vec::Vec;
 
 use crate::{Frame, SILENCE, saturated};
@@ -190,13 +191,7 @@ impl Resampler {
     /// are the beginning of another sound.
     pub fn finish(&mut self, out: &mut Vec<Frame>) {
         if self.from != self.to {
-            let silence = [SILENCE; 64];
-            let mut missing = self.side;
-            while missing > 0 {
-                let now = missing.min(silence.len());
-                self.push(&silence[..now], out);
-                missing -= now;
-            }
+            self.push(&vec![SILENCE; self.side], out);
             self.start();
         }
     }
