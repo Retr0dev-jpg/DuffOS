@@ -21,13 +21,13 @@ line "/tmp/test.app"
 wait-serial "[  OK  ] Started self-test (program 10, /tmp/test.app; " 20
 wait-serial "shell| ok" 20
 wait-serial "shell? /> " 20
-wait-log "[  OK  ] Stopped self-test (program 10; it ended with code 0; " 20
+wait-log "[  OK  ] Stopped self-test (program 10, 2 threads; it ended with code 0; " 20
 # By its name in its folder, with an argument, and into a file.
 line "cd tmp"
 wait-serial "shell? /tmp> " 20
 line "TEST.APP c > out.txt"
 wait-serial "shell? /tmp> " 20
-wait-log "[  OK  ] Stopped self-test (program 11; it ended with code 0; " 20
+wait-log "[  OK  ] Stopped self-test (program 11, 2 threads; it ended with code 0; " 20
 line "test.app >> out.txt"
 wait-serial "shell? /tmp> " 20
 line "cat out.txt"
