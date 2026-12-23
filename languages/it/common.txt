@@ -528,7 +528,7 @@
 
 "a key is needed" = "serve una chiave"
 "a name is missing between two \"/\" or at an end of the key" = "manca un nome tra due \"/\", oppure all'inizio o alla fine della chiave"
-"\"{found}\" cannot be part of a key (letters, digits, blanks and - _ . can)" = "\"{found}\" non può far parte di una chiave (lettere, cifre, spazi e - _ . sì)"
+"\"{found}\" cannot be part of a key (letters, digits, blanks and - _ . can)" = "\"{found}\" non può stare in una chiave (solo lettere, cifre, spazi e - _ .)"
 "a name in a key cannot begin or end with a dot" = "un nome in una chiave non può cominciare o finire con un punto"
 "a name in the key is longer than {most} characters" = "un nome nella chiave supera i {most} caratteri"
 "the key is longer than {most} characters" = "la chiave supera i {most} caratteri"
@@ -543,6 +543,6 @@
 "it contains a character that cannot be stored" = "contiene un carattere che non si può memorizzare"
 "the closing quote is missing" = "mancano le virgolette di chiusura"
 "the closing bracket is missing" = "manca la parentesi di chiusura"
-"in quotes, a backslash can only stand before \", \\, n or t" = "tra virgolette, una barra rovesciata può stare solo prima di \", \\, n o t"
+"in quotes, a backslash can only stand before \", \\, n or t" = "tra virgolette, \\ può stare solo prima di \", \\, n o t"
 "something follows the end of the value" = "dopo la fine del valore c'è altro"
-"an item of the list is empty, or needs quotes" = "una voce dell'elenco è vuota, o ha bisogno delle virgolette"
+"an item of the list is empty, or needs quotes" = "una voce dell'elenco è vuota, o vuole le virgolette"

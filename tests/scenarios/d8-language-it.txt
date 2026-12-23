@@ -8,8 +8,8 @@
 # so is a line of a file that says nothing; both leave everything working.
 # After a restart the system comes up in Italian.
 #
-# What the programs with a window say themselves is English as yet. The
-# pictures are there to be looked at: no text may be cut off.
+# What the programs with a window say themselves is looked at in scenarios of
+# their own. The pictures are there to be looked at: no text may be cut off.
 option features test-mirror,crash-test,start-windows
 option add-file tests/files/hello-it.txt /more/languages/it.txt
 wait-serial "[  OK  ] Started languages (English)" 120
@@ -87,7 +87,7 @@ wait-idle
 shot d8-it-06-no-name
 type "nota?"
 key ret
-wait-serial "dialog| The file was not saved: nota?.txt could not be saved. Un nome non può essere vuoto né contenere " 10
+wait-serial "dialog| Il file non è stato salvato: nota?.txt non si è potuto salvare. Un nome non può essere vuoto né contenere " 10
 wait-idle
 shot d8-it-07-wrong-name
 key ret

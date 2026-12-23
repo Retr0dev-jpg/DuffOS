@@ -1,0 +1,175 @@
+# Notepad in Italian. The menus and the text that has no file yet; the bar for
+# finding text; the windows to save and to open; a file that would be replaced,
+# changes that are not saved, a file that does not exist yet, and the files it
+# cannot open. The language is changed while a window has something said in it.
+# At the end the dark theme, and English again.
+#
+# The pictures are there to be looked at: no text may be cut off.
+option features test-mirror
+wait-serial "Started desktop (1280x800, no window is open)" 120
+wait-log "desktop| focus desktop" 10
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "Started command prompt (window 1)" 10
+wait-serial "shell? /> " 20
+# Something that is too large, for later.
+line "cat /System/Apps/settings.app /System/Apps/explorer.app /System/Apps/desktop.app > /tmp/grande.txt"
+wait-serial "shell? /> " 60
+line "notepad /Home/nuovo.txt"
+wait-serial "notepad| new file /Home/nuovo.txt" 20
+wait-serial "status \"This file does not exist yet. It is made when you save.\"" 10
+wait-log "desktop| focus 2" 10
+key alt-tab
+wait-serial "desktop| focus 1" 10
+line "reg set system/language = it"
+wait-log "[  OK  ] Changed the language of the desktop (Italiano, {n} texts for the desktop)" 10
+# What was said in English is gone, and the title is another.
+wait-log "notepad| title: nuovo.txt - Blocco note" 10
+wait-log "notepad| line 1 column 1 of 1 lines, selected \"\", status \"\"" 10
+wait-serial "shell? /> " 20
+key alt-tab
+wait-serial "desktop| focus 2" 10
+key alt-f4
+wait-serial "Stopped notepad (window 2)" 10
+wait-serial "desktop| focus 1" 10
+
+# A text without a file, and the two menus.
+line "notepad"
+wait-serial "notepad| title: Senza titolo - Blocco note" 20
+wait-log "desktop| focus 3" 10
+key alt-f
+wait-serial ": Nuovo | Apri... | Salva | Salva con nome... | Chiudi" 10
+wait-idle
+shot d8-np-it-01-file-menu
+key esc
+wait-serial "desktop| menu closed" 10
+type "Uno, due, tre."
+key ret
+type "Quattro."
+key alt-e
+wait-serial ": Annulla | Ripeti | Taglia | Copia | Incolla | Seleziona tutto | Trova... | Trova successivo | Trova precedente" 10
+wait-idle
+shot d8-np-it-02-edit-menu
+key esc
+wait-serial "desktop| menu closed" 10
+
+# Finding: the empty bar, and what is not there.
+key ctrl-f
+wait-idle
+shot d8-np-it-03-find
+type "cinque"
+wait-serial "status \"\\\"cinque\\\" non c'è nel testo.\"" 10
+wait-idle
+shot d8-np-it-04-not-found
+key esc
+
+# Changes that are not saved, and where they go.
+key alt-f4
+wait-serial "dialog| Modifiche non salvate: Vuoi salvare le modifiche a Senza titolo? [Salva | Non salvare | Annulla]" 10
+wait-idle
+shot d8-np-it-05-unsaved
+key esc
+wait-serial "dialog| answer: Annulla" 10
+key ctrl-s
+wait-serial "picker| Save as in /Home/Documents" 10
+wait-idle
+shot d8-np-it-06-save-as
+key ret
+wait-serial "notepad| saved /Home/Documents/Senza titolo.txt" 10
+wait-serial "status \"Salvato come Senza titolo.txt.\"" 10
+wait-idle
+shot d8-np-it-07-saved
+key ctrl-n
+wait-serial "notepad| title: Senza titolo - Blocco note" 10
+type "Altro."
+key ctrl-shift-s
+wait-serial "picker| Save as in /Home/Documents" 10
+key ret
+wait-serial "dialog| Sostituire il file?: Qui c'è già un file di nome Senza titolo.txt. Vuoi sostituirlo? [Sostituisci | Annulla]" 10
+wait-idle
+shot d8-np-it-08-replace
+key esc
+wait-serial "dialog| answer: Annulla" 10
+wait-serial "picker| Save as in /Home/Documents" 10
+key esc
+wait-serial "picker| chose nothing" 10
+key alt-f4
+wait-serial "dialog| Modifiche non salvate: " 10
+key right
+key ret
+wait-serial "dialog| answer: Non salvare" 10
+wait-serial "Stopped notepad (window 3)" 10
+wait-serial "desktop| focus 1" 10
+
+# A file that does not exist yet, and those that are not opened.
+line "notepad /Home/Documents/nuovo.txt"
+wait-serial "status \"Questo file non esiste ancora: verrà creato quando salvi.\"" 20
+wait-log "desktop| focus 4" 10
+wait-idle
+shot d8-np-it-09-new-file
+key alt-f4
+wait-serial "desktop| focus 1" 10
+line "notepad /tmp/grande.txt"
+wait-serial "dialog| Blocco note non può aprire questo file: grande.txt è troppo grande per Blocco note, che apre file fino a 1 MB. Questo ne ha " 20
+wait-log "desktop| focus 5" 10
+wait-idle
+shot d8-np-it-10-too-large
+key ret
+wait-serial "dialog| answer: OK" 10
+key alt-f4
+wait-serial "desktop| focus 1" 10
+line "notepad /Home/Pictures/Sunrise.bmp"
+wait-serial "dialog| Blocco note non può aprire questo file: Sunrise.bmp non contiene testo, e Blocco note non può mostrarlo. Blocco note apre solo file di testo semplice. [OK]" 20
+wait-log "desktop| focus 6" 10
+wait-idle
+shot d8-np-it-11-no-text
+key ret
+wait-serial "dialog| answer: OK" 10
+key alt-f4
+wait-serial "desktop| focus 1" 10
+
+# The same in the dark.
+line "reg set system/appearance/theme = dark"
+wait-serial "shell? /> " 20
+line "notepad \"/Home/Documents/Senza titolo.txt\""
+wait-serial "notepad| title: Senza titolo.txt - Blocco note" 20
+wait-log "desktop| focus 7" 10
+key alt-e
+wait-serial ": Annulla | Ripeti | Taglia | Copia | Incolla | Seleziona tutto | Trova... | Trova successivo | Trova precedente" 10
+wait-idle
+shot d8-np-it-12-dark-menu
+key esc
+wait-serial "desktop| menu closed" 10
+type "x"
+key ctrl-f
+wait-idle
+shot d8-np-it-13-dark-find
+key esc
+key alt-f4
+wait-serial "dialog| Modifiche non salvate: Vuoi salvare le modifiche a Senza titolo.txt? [Salva | Non salvare | Annulla]" 10
+wait-idle
+shot d8-np-it-14-dark-unsaved
+key esc
+wait-serial "dialog| answer: Annulla" 10
+
+# English again, while the bar for finding text is open.
+key ctrl-f
+key alt-tab
+wait-serial "desktop| focus 1" 10
+line "reg set system/language = en"
+wait-log "[  OK  ] Changed the language of the desktop (English" 10
+wait-log "notepad| title: *Senza titolo.txt - Notepad" 10
+wait-serial "shell? /> " 20
+key alt-tab
+wait-serial "desktop| focus 7" 10
+wait-idle
+shot d8-np-it-15-english
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+quit
+host-file "/Home/Documents/Senza titolo.txt" "Quattro."
+host-missing "/Home/Documents/Untitled.txt"

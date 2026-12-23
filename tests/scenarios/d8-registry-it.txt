@@ -1,0 +1,211 @@
+# The Registry Editor in Italian. The folders, the names and what the values
+# hold are the registry's own and the same in every language, "yes" and "no"
+# among them; everything around them is Italian: the headings, the kinds, what
+# a value is for, what was done, and why something could not be done. A value
+# is changed, deleted, looked for and made, with everything that is refused on
+# the way. At the end the dark theme, and English again.
+#
+# The pictures are there to be looked at: no text may be cut off.
+option features test-mirror
+wait-serial "Started desktop (1280x800, no window is open)" 120
+wait-log "desktop| focus desktop" 10
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "Started command prompt (window 1)" 10
+wait-serial "shell? /> " 20
+line "reg set types/xyz/name = Tabella"
+wait-serial "shell? /> " 20
+line "reg set apps/prova/lista = [uno, due]"
+wait-serial "shell? /> " 20
+line "reg set apps/prova/testo = ciao"
+wait-serial "shell? /> " 20
+line "reg set system/language = it"
+wait-log "[  OK  ] Changed the language of the desktop (Italiano, {n} texts for the desktop)" 10
+wait-serial "shell? /> " 20
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key up
+key up
+key up
+key ret
+wait-serial "desktop| menu chose Editor del Registro" 10
+wait-serial "Started registry editor (window 2)" 10
+wait-serial "regedit| system: 1 value; chosen system/language = it (Text); keyboard on Folders" 20
+wait-idle
+shot d8-reg-it-01-stored
+key down
+key down
+key down
+key down
+key down
+wait-serial "regedit| system/network: 5 values; chosen system/network/address = automatic (Text, default); keyboard on Folders" 10
+wait-idle
+shot d8-reg-it-02-defaults
+
+# A switch, saved and deleted again.
+key down
+wait-serial "regedit| system/notifications: 1 value; chosen system/notifications/show = yes (Yes or no, default); keyboard on Folders" 10
+key right
+key ret
+key spc
+wait-serial "keyboard on Value switched to no" 10
+wait-idle
+shot d8-reg-it-03-switch
+key ret
+wait-serial "said: Salvato in /System/Registry/system.txt.; keyboard on Value switched to no" 10
+key ret
+wait-serial "said: Nulla da salvare: il valore è quello di prima.; keyboard on Value switched to no" 10
+wait-idle
+shot d8-reg-it-04-nothing-to-save
+key shift-tab
+wait-serial "keyboard on Values" 10
+key delete
+wait-serial "dialog| Eliminare il valore?: Vuoi eliminare system/notifications/show? Il sistema tornerà a usare il valore predefinito. [Elimina | Annulla]" 10
+wait-idle
+shot d8-reg-it-05-delete
+key ret
+wait-serial "dialog| answer: Elimina" 10
+wait-serial "said: Eliminato system/notifications/show: torna il valore predefinito.; keyboard on Values" 10
+wait-idle
+shot d8-reg-it-06-deleted
+
+# Words that are looked for, and words that are nowhere.
+key ctrl-f
+wait-serial "keyboard on Search holding \"\"" 10
+wait-idle
+shot d8-reg-it-07-empty-search
+type "time"
+wait-serial "regedit| search \"time\": 3 found; " 10
+wait-idle
+shot d8-reg-it-08-search
+type "zz"
+wait-serial "regedit| search \"timezz\": 0 found; nothing chosen; " 10
+wait-idle
+shot d8-reg-it-09-not-found
+key esc
+wait-serial "keyboard on Search holding \"\"" 10
+
+# What the values of a kind of file and of a program are for.
+key tab
+key tab
+wait-serial "keyboard on Folders" 10
+key end
+wait-serial "regedit| apps/prova: 2 values; chosen apps/prova/lista = [uno, due] (List); keyboard on Folders" 10
+wait-idle
+shot d8-reg-it-10-program
+key up
+wait-serial "regedit| apps: 0 values; nothing chosen; keyboard on Folders" 10
+wait-idle
+shot d8-reg-it-11-no-values
+key up
+wait-serial "regedit| types/xyz: 1 value; chosen types/xyz/name = Tabella (Text); keyboard on Folders" 10
+wait-idle
+shot d8-reg-it-12-kind-of-file
+
+# A list and a number that are none.
+key end
+wait-serial "regedit| apps/prova: 2 values; " 10
+key right
+key ret
+wait-serial "keyboard on Value holding \"[uno, due]\"" 10
+type "uno"
+key ret
+wait-serial "wrong: Un elenco si scrive tra parentesi quadre: [uno, due, tre].; keyboard on Value holding \"uno\"" 10
+wait-idle
+shot d8-reg-it-13-no-list
+key esc
+key shift-tab
+key shift-tab
+key shift-tab
+key shift-tab
+wait-serial "keyboard on NewValue" 10
+key ret
+wait-serial "dialog| Nuovo valore: Un nuovo valore in apps/prova, scritto come nome = valore. Il valore è un testo, un numero, yes o no, oppure un elenco tra [ ]. [Crea | Annulla]" 10
+wait-idle
+shot d8-reg-it-14-new-value
+type "larghezza 24"
+key ret
+wait-serial "wrong: Un nuovo valore si scrive come nome = valore.; keyboard on NewValue" 10
+key ret
+wait-serial "dialog| Nuovo valore: " 10
+type "a//b = 24"
+key ret
+wait-serial "wrong: \"a//b\": manca un nome tra due \"/\", oppure all'inizio o alla fine della chiave." 10
+wait-idle
+shot d8-reg-it-15-no-name
+key ret
+wait-serial "dialog| Nuovo valore: " 10
+type "testo = 24"
+key ret
+wait-serial "wrong: apps/prova/testo c'è già: selezionalo per modificarlo.; keyboard on NewValue" 10
+key ret
+wait-serial "dialog| Nuovo valore: " 10
+type "larghezza = 24"
+key ret
+wait-serial "chosen apps/prova/larghezza = 24 (Number); said: Creato apps/prova/larghezza.; keyboard on NewValue" 10
+key tab
+key tab
+key tab
+key tab
+wait-serial "keyboard on Value holding \"24\"" 10
+type "larga"
+key ret
+wait-serial "wrong: Un numero è fatto di sole cifre, come 24.; keyboard on Value holding \"larga\"" 10
+wait-idle
+shot d8-reg-it-16-no-number
+key esc
+key shift-tab
+wait-serial "keyboard on Values" 10
+key delete
+wait-serial "dialog| Eliminare il valore?: Vuoi eliminare apps/prova/larghezza? Per i programmi che lo leggono sarà come se non fosse mai stato impostato. [Elimina | Annulla]" 10
+wait-idle
+shot d8-reg-it-17-delete-of-program
+key esc
+wait-serial "dialog| answer: Annulla" 10
+
+# The same in the dark.
+key alt-tab
+wait-serial "desktop| focus 1" 10
+line "reg set system/appearance/theme = dark"
+wait-serial "shell? /> " 20
+key alt-tab
+wait-serial "desktop| focus 2" 10
+key home
+wait-idle
+shot d8-reg-it-18-dark
+key delete
+wait-serial "dialog| Eliminare il valore?: " 10
+wait-idle
+shot d8-reg-it-19-dark-delete
+key esc
+wait-serial "dialog| answer: Annulla" 10
+key left
+key home
+wait-serial "regedit| system: 1 value; chosen system/language = it (Text); keyboard on Folders" 10
+key down
+key down
+key down
+key down
+key down
+wait-serial "regedit| system/network: 5 values; " 10
+wait-idle
+shot d8-reg-it-20-dark-defaults
+
+# English again: the hint of the search with the rest.
+key alt-tab
+wait-serial "desktop| focus 1" 10
+line "reg set system/language = en"
+wait-log "[  OK  ] Changed the language of the desktop (English" 10
+wait-serial "shell? /> " 20
+key alt-tab
+wait-serial "desktop| focus 2" 10
+wait-idle
+shot d8-reg-it-21-english
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+quit
+host-file "/System/Registry/apps/prova.txt" "larghezza = 24"

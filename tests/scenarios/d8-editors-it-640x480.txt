@@ -1,0 +1,145 @@
+# Notepad and the Registry Editor in Italian on the smallest screen, 640x480:
+# the menus, the bar for finding text, the questions, what stands in a line that
+# is narrower than usual, and the buttons beside the search. Some of it again in
+# the dark. The pictures are there to be looked at: no text may be cut off but
+# in the narrow table of the Registry Editor, where a long name and a long value
+# end in dots in English too.
+option features test-mirror,small-screen
+wait-serial "Started desktop (640x480, no window is open)" 120
+wait-log "desktop| focus desktop" 10
+screen 640 480
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "Started command prompt (window 1)" 10
+wait-serial "shell? /> " 20
+line "reg set system/language = it"
+wait-log "[  OK  ] Changed the language of the desktop (Italiano, {n} texts for the desktop)" 10
+wait-serial "shell? /> " 20
+line "notepad /Home/Documents/nuovo.txt"
+wait-serial "status \"Questo file non esiste ancora: verrà creato quando salvi.\"" 20
+wait-log "desktop| focus 2" 10
+wait-idle
+shot d8-ed-small-it-01-new-file
+key alt-e
+wait-serial ": Annulla | Ripeti | Taglia | Copia | Incolla | Seleziona tutto | Trova... | Trova successivo | Trova precedente" 10
+wait-idle
+shot d8-ed-small-it-02-edit-menu
+key esc
+wait-serial "desktop| menu closed" 10
+key ctrl-s
+wait-serial "notepad| saved /Home/Documents/nuovo.txt" 10
+type "Uno."
+key ctrl-f
+wait-idle
+shot d8-ed-small-it-03-find
+type "due"
+wait-serial "status \"\\\"due\\\" non c'è nel testo.\"" 10
+wait-idle
+shot d8-ed-small-it-04-not-found
+key esc
+key alt-f4
+wait-serial "dialog| Modifiche non salvate: Vuoi salvare le modifiche a nuovo.txt? [Salva | Non salvare | Annulla]" 10
+wait-idle
+shot d8-ed-small-it-05-unsaved
+key right
+key ret
+wait-serial "dialog| answer: Non salvare" 10
+wait-serial "Stopped notepad (window 2)" 10
+wait-serial "desktop| focus 1" 10
+line "notepad /Home/Pictures/Sunrise.bmp"
+wait-serial "dialog| Blocco note non può aprire questo file: " 20
+wait-log "desktop| focus 3" 10
+wait-idle
+shot d8-ed-small-it-06-no-text
+key ret
+wait-serial "dialog| answer: OK" 10
+key alt-f4
+wait-serial "desktop| focus 1" 10
+
+# The pointer stands where the Menu comes up, and would choose from it.
+mouse-to 600 20
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key up
+key up
+key up
+key ret
+wait-serial "desktop| menu chose Editor del Registro" 10
+wait-serial "Started registry editor (window 4)" 10
+wait-serial "regedit| system: 1 value; chosen system/language = it (Text); keyboard on Folders" 20
+key down
+key down
+key down
+key down
+key down
+wait-serial "regedit| system/network: 5 values; " 10
+wait-idle
+shot d8-ed-small-it-07-registry
+key down
+wait-serial "regedit| system/notifications: 1 value; " 10
+key right
+key ret
+key spc
+wait-serial "keyboard on Value switched to no" 10
+key ret
+wait-serial "said: Salvato in /System/Registry/system.txt.; " 10
+wait-idle
+shot d8-ed-small-it-08-switch
+key shift-tab
+key delete
+wait-serial "dialog| Eliminare il valore?: " 10
+wait-idle
+shot d8-ed-small-it-09-delete
+key ret
+wait-serial "said: Eliminato system/notifications/show: torna il valore predefinito.; " 10
+wait-idle
+shot d8-ed-small-it-10-deleted
+key shift-tab
+key shift-tab
+wait-serial "keyboard on NewValue" 10
+key ret
+wait-serial "dialog| Nuovo valore: " 10
+wait-idle
+shot d8-ed-small-it-11-new-value
+key esc
+wait-serial "dialog| answer: Annulla" 10
+key ctrl-f
+type "time"
+wait-serial "regedit| search \"time\": 3 found; " 10
+wait-idle
+shot d8-ed-small-it-12-search
+key esc
+
+# In the dark.
+key alt-tab
+wait-serial "desktop| focus 1" 10
+line "reg set system/appearance/theme = dark"
+wait-serial "shell? /> " 20
+key alt-tab
+wait-serial "desktop| focus 4" 10
+wait-idle
+shot d8-ed-small-it-13-dark-registry
+key alt-f4
+wait-serial "desktop| focus 1" 10
+line "notepad"
+wait-serial "notepad| title: Senza titolo - Blocco note" 20
+wait-log "desktop| focus 5" 10
+type "Uno."
+key alt-f
+wait-serial ": Nuovo | Apri... | Salva | Salva con nome... | Chiudi" 10
+wait-idle
+shot d8-ed-small-it-14-dark-menu
+key esc
+wait-serial "desktop| menu closed" 10
+key alt-f4
+wait-serial "dialog| Modifiche non salvate: " 10
+wait-idle
+shot d8-ed-small-it-15-dark-unsaved
+key esc
+wait-serial "dialog| answer: Annulla" 10
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
