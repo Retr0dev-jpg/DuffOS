@@ -1,0 +1,99 @@
+# The Italian layout of a PS/2 keyboard. It is set at the command prompt, counts
+# from the next key on, and is there again after the next start. Every character
+# that a command needs can be typed, those with AltGr too, and a file can have an
+# accented letter in its name.
+#
+# (The runner presses the keys on which an Italian keyboard has the characters.)
+option features test-mirror,start-windows
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+expect-serial "[  OK  ] Started PS/2 keyboard driver (scan code set 2, US layout, "
+reject-serial "Set keyboard layout"
+
+line "reg set system/keyboard/layout = it"
+wait-log "[  OK  ] Changed registry (system/keyboard/layout = it; saved to /System/Registry/system.txt)" 20
+wait-log "[  OK  ] Set keyboard layout (Italian)" 20
+wait-serial "shell? /> " 20
+keyboard it
+
+# The letters with an accent, and the signs that are elsewhere than on an
+# American keyboard: with Shift, with AltGr, and with both.
+line "echo 'perché è così: 10 € @ # [x] {y} ~ ` a_b-c'"
+wait-serial "shell! echo 'perché è così: 10 € @ # [x] {y} ~ ` a_b-c'\nshell| perché è così: 10 € @ # [x] {y} ~ ` a_b-c\nshell? /> " 20
+line "echo 'àòùéç°§ !£$%&/()=?^ <>|\\\"+*.,;:'"
+wait-serial "shell! echo 'àòùéç°§ !£$%&/()=?^ <>|\\\"+*.,;:'\nshell| àòùéç°§ !£$%&/()=?^ <>|\\\"+*.,;:\nshell? /> " 20
+line "echo abcdefghijklmnopqrstuvwxyz ABCDEFGHIJKLMNOPQRSTUVWXYZ 0123456789"
+wait-serial "shell! echo abcdefghijklmnopqrstuvwxyz ABCDEFGHIJKLMNOPQRSTUVWXYZ 0123456789\n" 20
+wait-serial "shell? /> " 20
+
+# Caps Lock makes the letters with an accent large, which no key has. The key at
+# the right of P has é with Shift.
+key caps_lock
+type "echo "
+key bracket_left
+key shift-bracket_left
+key semicolon
+key apostrophe
+key backslash
+key equal
+key 1
+key caps_lock
+key ret
+wait-serial "shell! ECHO ÈÉÒÀÙÌ1" 20
+wait-serial "shell? /> " 20
+# The number pad has a comma.
+type "echo "
+key kp_3
+key kp_decimal
+key kp_5
+key ret
+wait-serial "shell! echo 3,5\nshell| 3,5\nshell? /> " 20
+
+# AltGr with a key that has no third character types nothing, and makes no command
+# of it, as Ctrl does.
+type "echo x"
+key alt_r-c
+line "y"
+wait-serial "shell! echo xy\nshell| xy\nshell? /> " 20
+type "echo x"
+key ctrl-c
+wait-serial "shell! ^C" 20
+wait-serial "shell? /> " 20
+
+# A file whose name has an accent, and what is in it.
+line "echo ciò che è rimasto > /tmp/città.txt"
+wait-serial "shell? /> " 20
+line "cat /tmp/città.txt"
+wait-serial "shell| ciò che è rimasto\nshell? /> " 20
+wait-idle
+shot d8-layout-it
+
+# There is one layout, so System+Space has nothing to change, types nothing, and
+# the taskbar has no sign.
+key meta_l-spc
+line "echo still"
+wait-serial "shell! echo still\nshell| still\nshell? /> " 20
+reject-serial "layout sign"
+
+# A name that no layout has: the log says so, and the American one is in use.
+line "reg set system/keyboard/layout = klingon"
+wait-log "[  OK  ] Set keyboard layout (US)" 20
+wait-log "[ WARN ] Settings — system/keyboard/layout = klingon is not a keyboard layout; what holds when nothing is set is in use instead" 20
+wait-serial "shell? /> " 20
+keyboard us
+line "reg set system/keyboard/layout = IT"
+wait-serial "shell? /> " 20
+keyboard it
+
+# After another start it is the Italian one from the first key on.
+line "reboot"
+wait-serial "[ INFO ] Restarting: " 60
+wait-serial "shell? /> " 120
+wait-log "[  OK  ] Started PS/2 keyboard driver (scan code set 2, Italian layout, " 5
+line "echo è lui"
+wait-serial "shell! echo è lui\nshell| è lui\nshell? /> " 20
+line "shutdown"
+wait-exit 60
+host-file "/tmp/città.txt" "ciò che è rimasto"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

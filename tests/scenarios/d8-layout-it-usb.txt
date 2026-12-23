@@ -1,0 +1,66 @@
+# The Italian layout of a USB keyboard, on a machine without PS/2: for the keyboard
+# that is there when the layout is chosen, after the next start, and for one that
+# is plugged in while the system runs.
+option features test-mirror,start-windows
+option usb keyboard mouse
+option qemu -machine i8042=off
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "reg set system/keyboard/layout = it"
+wait-log "[  OK  ] Set keyboard layout (Italian)" 20
+wait-serial "shell? /> " 20
+keyboard it
+line "echo 'perché è così: 10 € @ # [x] {y} ~ ` a_b-c'"
+wait-serial "shell! echo 'perché è così: 10 € @ # [x] {y} ~ ` a_b-c'\nshell| perché è così: 10 € @ # [x] {y} ~ ` a_b-c\nshell? /> " 20
+line "echo 'àòùéç°§ !£$%&/()=?^ <>|\\\"+*.,;:'"
+wait-serial "shell! echo 'àòùéç°§ !£$%&/()=?^ <>|\\\"+*.,;:'\nshell| àòùéç°§ !£$%&/()=?^ <>|\\\"+*.,;:\nshell? /> " 20
+type "echo "
+key kp_3
+key kp_decimal
+key kp_5
+key ret
+wait-serial "shell! echo 3,5\nshell| 3,5\nshell? /> " 20
+
+# A key that is held repeats with what it types, with AltGr as well.
+type "echo "
+key-down alt_r
+key-down semicolon
+sleep 900
+key-up semicolon
+key-up alt_r
+key ret
+wait-serial "shell! echo @@@@" 20
+wait-serial "shell? /> " 20
+
+line "reboot"
+wait-serial "[ INFO ] Restarting: " 60
+wait-serial "[  OK  ] Set keyboard layout (Italian)" 120
+wait-serial "[  OK  ] Started USB keyboard driver for the device on port 5 (boot protocol, Italian layout)" 60
+wait-serial "shell? /> " 60
+line "echo è lui"
+wait-serial "shell! echo è lui\nshell| è lui\nshell? /> " 20
+
+usb-unplug keyboard
+wait-serial "[ INFO ] USB device on port 5 was removed: QEMU USB Keyboard [0627:0001], keyboard" 20
+usb-plug fast-keyboard
+wait-serial "Started USB keyboard driver for the device on port 5 (boot protocol, Italian layout)" 20
+line "echo 'è @ {casa}'"
+wait-serial "shell! echo 'è @ {casa}'\nshell| è @ {casa}\nshell? /> " 20
+
+# An accent that is held is one accent, although the key repeats.
+line "reg set system/keyboard/layout = us-intl"
+wait-log "[  OK  ] Set keyboard layout (US International)" 20
+wait-serial "shell? /> " 20
+type "echo "
+key-down grave_accent
+sleep 900
+key-up grave_accent
+key o
+key ret
+wait-serial "shell! echo ò\nshell| ò\nshell? /> " 20
+keyboard us-intl
+line "shutdown"
+wait-exit 60
+reject-serial "[ WARN ]"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

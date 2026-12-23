@@ -1,0 +1,100 @@
+# Two layouts, and the change from one to the other while the system runs: with
+# System+Space and with the sign in the taskbar that names the one in use. The
+# other one is US International, whose accents wait for their letter.
+option features test-mirror,start-windows
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+wait-log "Started desktop (" 20
+reject-serial "layout sign"
+
+# With a second layout the sign appears.
+line "reg set system/keyboard/other layouts = [us-intl, it]"
+wait-serial "desktop| layout sign: Keyboard: US\n" 20
+wait-log "Changed registry (system/keyboard/other layouts = [us-intl, it]; saved to /System/Registry/system.txt)" 20
+wait-serial "shell? /> " 20
+mouse-to 1067 779
+wait-serial "desktop| layout sign says: Keyboard: US\n" 10
+wait-idle
+shot d8-layout-change-1-us
+
+# The next one, in the middle of a line. It is stored as one change, with the
+# layout that it took the place of.
+type "echo 'e"
+key meta_l-spc
+wait-serial "desktop| layout sign: Keyboard: US International" 10
+wait-log "[  OK  ] Changed registry (system/keyboard/layout = us-intl, system/keyboard/other layouts = [us, it]; saved to /System/Registry/system.txt)" 20
+wait-log "[  OK  ] Set keyboard layout (US International)" 20
+
+# An accent and its letter, in front of a letter it cannot go onto, and alone, with
+# a blank. The key of the quotes has two of them.
+key apostrophe
+key e
+key shift-apostrophe
+key u
+key shift-6
+key shift-o
+key shift-grave_accent
+key n
+key grave_accent
+key a
+key apostrophe
+key c
+key grave_accent
+key x
+key apostrophe
+key spc
+key ret
+wait-serial "shell! echo 'eéüÔñàç`x'\nshell| eéüÔñàç`x\nshell? /> " 20
+# At the end of the line it is not lost either; a key that types nothing calls it
+# off.
+type "echo "
+key apostrophe
+key end
+key a
+key shift-grave_accent
+key ret
+wait-serial "shell! echo a~\nshell| a~\nshell? /> " 20
+# The letters of the third level.
+keyboard us-intl
+line "echo ñ ß € ¿ÆØÅ? é É ú"
+wait-serial "shell! echo ñ ß € ¿ÆØÅ? é É ú\nshell| ñ ß € ¿ÆØÅ? é É ú\nshell? /> " 20
+wait-idle
+shot d8-layout-change-2-intl
+
+# A click on the sign goes back. Two changes in a row are none, and both the sign
+# and the keys know it at once.
+mouse-to 1067 779
+mouse-click
+wait-serial "desktop| layout sign: Keyboard: US\n" 10
+wait-log "[  OK  ] Set keyboard layout (US)" 20
+keyboard us
+key meta_l-spc
+key meta_l-spc
+line "echo \"it's\""
+wait-serial "shell! echo \"it's\"\nshell| it's\nshell? /> " 20
+
+# One layout needs no brackets, and the sign speaks the language of the system.
+line "reg set system/keyboard/other layouts = it"
+wait-serial "shell? /> " 20
+line "reg set system/language = it"
+wait-serial "shell? /> " 20
+key meta_l-spc
+wait-serial "desktop| layout sign: Tastiera: Italiano" 10
+keyboard it
+line "echo città"
+wait-serial "shell! echo città\nshell| città\nshell? /> " 20
+wait-idle
+shot d8-layout-change-3-it
+
+# Without another layout there is no sign, and the key does nothing.
+line "reg rm system/keyboard/other layouts"
+wait-serial "desktop| layout sign: gone" 20
+wait-serial "shell? /> " 20
+key meta_l-spc
+line "echo è ancora qui"
+wait-serial "shell! echo è ancora qui\nshell| è ancora qui\nshell? /> " 20
+line "shutdown"
+wait-exit 60
+reject-serial "[ WARN ]"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
