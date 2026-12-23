@@ -9,11 +9,11 @@
 #
 # Their root file system has to hold what is in rootfs/ and the programs,
 # each at the place the list of the programs names and byte for byte as it
-# was built, and what the build tool adds for a new desktop: the folder
-# /Home/Desktop with its seven shortcuts, and the empty folder of the
-# Recycle Bin. Nothing else. The programs are looked for in
-# "../DuffOS Apps", or in the folder the variable DUFFOS_APPS names (sudo
-# does not pass it on by itself).
+# was built, and what the build tool adds: for a new desktop the folder
+# /Home/Desktop with its seven shortcuts and the empty folder of the
+# Recycle Bin, and the four files of the font. Nothing else. The programs
+# are looked for in "../DuffOS Apps", or in the folder the variable
+# DUFFOS_APPS names (sudo does not pass it on by itself).
 #
 # With "written", the root file system of the disk image after DuffOS has
 # written to it and has been shut down, by a scenario for example:
@@ -124,14 +124,37 @@ expected_desktop() {
     shortcut "Recycle Bin" "target = /System/Recycle" "icon = bin"
 }
 
+# Puts the files of the font into the folder "$expected", as they are on the
+# root file system that is mounted at $1. The build tool makes them from a
+# crate and leaves no copy anywhere, so there is nothing to hold them against
+# byte for byte. What is asked instead is that each is there, begins like a
+# font file of its height, and is as long as one with 318 characters in two
+# weights has to be: width x height bytes for each, behind a head of 56 bytes.
+# After that the files of the disk image are what the ISO image has to hold.
+expected_fonts() {
+    for size in "16 7" "20 9" "24 11" "32 14"; do
+        height=${size% *}
+        width=${size#* }
+        file=System/Fonts/noto-sans-mono-$height.font
+        [ -f "$1/$file" ] || fail "/$file is missing"
+        # The signature, version 1, the width, the height, two weights and
+        # five ranges of characters.
+        head=$(head -c 10 "$1/$file" | od -An -v -tu1 | tr -s ' \n' ' ')
+        [ "$head" = " 68 70 78 84 1 0 $width $height 2 5 " ] || fail "/$file does not begin like a font file of $height pixels ($head)"
+        bytes=$((56 + 2 * 318 * width * height))
+        [ "$(wc -c < "$1/$file")" = "$bytes" ] || fail "/$file is not $bytes bytes long"
+        cp "$1/$file" "$expected/$file"
+    done
+}
+
 # Puts into the folder "$expected" what the root file system of an image
-# has to hold: what is in rootfs/, the programs, and the new desktop. The
-# list of the programs (programs.txt in their folder) names, for each
-# package that is part of the image, the path of its file on the volume; a
-# path that ends with ".duff" stands for the package the build tool made of
-# the program. The files are the ones Cargo and the build tool left behind,
-# so this also says that each program is on the volume byte for byte as it
-# was built.
+# has to hold but for the font: what is in rootfs/, the programs, and the
+# new desktop. The list of the programs (programs.txt in their folder)
+# names, for each package that is part of the image, the path of its file on
+# the volume; a path that ends with ".duff" stands for the package the build
+# tool made of the program. The files are the ones Cargo and the build tool
+# left behind, so this also says that each program is on the volume byte for
+# byte as it was built.
 expected_volume() {
     [ -f "$apps/programs.txt" ] || fail "the list of the programs, $apps/programs.txt, is missing"
     cp -R rootfs/. "$expected"
@@ -214,7 +237,8 @@ cmp "$kernel" "$work/image-boot/EFI/BOOT/BOOTX64.EFI" || fail "the kernel on the
 echo "== $image: root file system"
 mount_as "$data" vfat image-root
 expected_volume
-same_files "$expected" "$work/image-root" "rootfs/ with the programs and the new desktop"
+expected_fonts "$work/image-root"
+same_files "$expected" "$work/image-root" "rootfs/ with the programs, the font and the new desktop"
 
 echo "== $iso: partition table"
 sfdisk -l "$iso"
@@ -250,6 +274,6 @@ set -- $(partition "$live" 1)
 sfdisk -d "$live" | grep -q 'name="DuffOS"' || fail "the partition of the live image is not named DuffOS"
 attach "$live" "$1" "$2"
 mount_as "$device" vfat iso-root
-same_files "$expected" "$work/iso-root" "rootfs/ with the programs and the new desktop"
+same_files "$expected" "$work/iso-root" "rootfs/ with the programs, the font and the new desktop"
 
 echo "check-images: all checks passed"
