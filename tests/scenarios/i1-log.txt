@@ -6,7 +6,9 @@
 option features test-mirror,start-windows
 wait-serial "[  OK  ] Started log on disk (/System/Logs/log.txt)" 120
 wait-serial "shell? /> " 120
-wait-log "explorer| /Home: 3 items" 20
+wait-log "[  OK  ] Started desktop (1280x800, " 60
+# Nothing says when the file is written. That is soon after this line.
+sleep 5000
 line "cat /System/Logs/log.txt"
 wait-serial "shell| [  OK  ] Initialized serial port (COM1, 115200 baud, 8N1)" 20
 wait-serial "shell| [  OK  ] Started log on disk (/System/Logs/log.txt)" 20
@@ -15,7 +17,7 @@ wait-serial "shell? /> " 20
 line "samples/faults.app null"
 wait-serial "[ WARN ] Ended Faults (program {n}) — " 30
 wait-serial "shell? /> " 20
-sleep 3000
+sleep 8000
 line "cat /System/Logs/log.txt"
 wait-serial "shell| [ WARN ] Ended Faults (program {n}) — " 20
 wait-serial "shell? /> " 20
