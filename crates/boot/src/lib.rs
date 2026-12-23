@@ -14,6 +14,9 @@
 //! * [`proof`]: when a start counts as good, and when a new version has had
 //!   its chance,
 //! * [`entry`]: the list of systems the firmware can start,
+//! * [`variables`]: which variables of the firmware a program may use for that,
+//! * [`runtime`]: what the memory of the firmware is used for when it is asked
+//!   while the system runs,
 //! * [`volume`]: where all that is on the EFI partition, and how it is written
 //!   so that a power cut leaves the old or the new.
 //!
@@ -32,5 +35,7 @@ pub mod origin;
 mod path;
 pub mod proof;
 pub mod record;
+pub mod runtime;
 pub mod secure;
+pub mod variables;
 pub mod volume;
