@@ -30,6 +30,11 @@ fn started(next: Next) -> Start {
     }
 }
 
+/// A question to which "nobody is there" is a normal start.
+fn asks(why: AskWhy, marked: Choice, seconds: u8) -> Next {
+    Next::Ask { why, marked, seconds, otherwise: Choice::Normal }
+}
+
 /// A record of these lines, with the right checksum.
 fn with_lines(lines: &str) -> [u8; RECORD_BYTES] {
     let mut text = format!("DuffOS boot record 1\n{lines}");
@@ -293,12 +298,19 @@ fn any_bytes_are_read_and_acted_on_without_a_panic() {
         let was_new = record.trying.clone();
         let start = match record.next(key, kernels) {
             Next::Start(start) => Some(start),
-            Next::Ask { seconds, marked, .. } => {
+            Next::Ask { seconds, marked, otherwise, .. } => {
                 assert!((1..=LONGEST_WAIT).contains(&seconds));
                 let offers = record.offers(kernels);
                 assert_eq!(offers.is_empty(), kernels.iter().all(|kernel| !record.can_read_root(kernel)));
+                for (index, (choice, version)) in offers.iter().enumerate().skip(3) {
+                    assert_eq!(*choice, Choice::Version(version.clone()));
+                    // None is there twice under another name.
+                    assert!(offers[..index].iter().all(|(other, same)| matches!(other, Choice::Safe | Choice::Recovery) || same != version));
+                }
                 if !offers.is_empty() {
-                    assert!(offers.iter().any(|(choice, _)| *choice == marked));
+                    for named in [marked, otherwise] {
+                        assert!(offers.iter().any(|(choice, _)| *choice == named), "{named:?} of {offers:?}");
+                    }
                 }
                 // Each one that is offered does what it says.
                 for (choice, version) in &offers {
@@ -310,12 +322,16 @@ fn any_bytes_are_read_and_acted_on_without_a_panic() {
         if let Some(start) = start {
             assert!(kernels.contains(&start.version) && record.can_read_root(&start.version));
             assert!(start.options.manager);
-            // Only an update is tried, and there is always a way back.
+            // Only an update is tried, and there is a way back if there is
+            // another kernel at all.
             if let Some(back) = &start.options.trial {
                 assert_eq!(was_new.as_deref(), Some(start.version.as_str()));
                 assert_eq!(record.tried.as_ref(), Some(&start.version));
                 assert_ne!(*back, start.version);
+                assert!(record.can_start(back, kernels) || record.startable(kernels) == [&start.version]);
             }
+            // What runs has not been left for something else.
+            assert!(start.options.refused.is_none_or(|refused| !is_same(&refused, &start.version)));
             record.started_well(&start.version, start.options.safe);
         }
         assert_eq!(Record::parse(&record.bytes()), Ok(record));
@@ -382,12 +398,77 @@ fn a_kernel_the_firmware_refuses() {
     let mut record = daily();
     assert_eq!(started(record.next(false, &all)).version, "0.7.0");
     let next = record.next(false, &all[..1]);
-    assert_eq!(next, Next::Ask { why: AskWhy::CannotStart("0.7.0".into()), marked: Choice::Normal, seconds: 10 });
+    assert_eq!(next, asks(AskWhy::CannotStart("0.7.0".into()), Choice::Normal, 10));
     assert_eq!(record.choose(&Choice::Normal, &all[..1]).unwrap().version, "0.6.0");
     // It is asked again as long as nobody has put that right: the record goes
     // on naming the version that should be used.
     assert_eq!(record.current(), Some("0.7.0"));
     assert!(!record.started_well("0.6.0", false));
+}
+
+#[test]
+fn what_has_worked_comes_before_what_has_not() {
+    let mut record = daily();
+    record.try_version("0.8.0");
+    let all = kernels(&["0.6.0", "0.7.0", "0.8.0"]);
+    started(record.next(false, &all));
+    // It has failed. Its kernel stays until there is another update.
+    started(record.next(false, &all));
+    record.started_well("0.7.0", false);
+    assert_eq!(record, daily());
+    // The kernel of 0.7.0 cannot be read any more, and nobody is there.
+    let left = kernels(&["0.6.0", "0.8.0"]);
+    let next = record.next(false, &left);
+    assert_eq!(next, asks(AskWhy::CannotStart("0.7.0".into()), Choice::Normal, 10));
+    assert_eq!(record.choose(&Choice::Normal, &left).unwrap().version, "0.6.0");
+    // An update that comes to such a computer goes back to a version it has,
+    // which can also be chosen in its place.
+    record.try_version("0.8.0");
+    let offers = record.offers(&left);
+    assert_eq!(offers[0], (Choice::Normal, "0.8.0".into()));
+    assert_eq!(offers[3..], [(Choice::Version("0.6.0".into()), "0.6.0".into())]);
+    // The same if the record does not name that one either.
+    for previous in [record.previous.clone(), None] {
+        let mut record = Record { previous, ..record.clone() };
+        let start = started(record.next(false, &left));
+        assert_eq!((start.version.as_str(), start.options.trial.as_deref()), ("0.8.0", Some("0.6.0")));
+        assert!(matches!(record.next(false, &left), Next::Ask { why: AskWhy::CannotStart(_), .. }));
+        let start = record.choose(&Choice::Normal, &left).unwrap();
+        assert_eq!((start.version.as_str(), start.options.refused.as_deref()), ("0.6.0", Some("0.8.0")));
+    }
+}
+
+#[test]
+fn the_only_kernel_there_is() {
+    let only = kernels(&["0.8.0"]);
+    let mut record = daily();
+    record.try_version("0.8.0");
+    assert_eq!(started(record.next(false, &only)).options.trial.as_deref(), Some("0.7.0"));
+    // It is started again although it has failed, but nobody is told that the
+    // computer has left it.
+    let mut again = record.clone();
+    assert!(matches!(again.next(false, &only), Next::Ask { why: AskWhy::CannotStart(_), .. }));
+    let start = again.choose(&Choice::Normal, &only).unwrap();
+    assert_eq!((start.version.as_str(), start.options), ("0.8.0", plain()));
+    // If it works, it is the one that is used.
+    assert!(record.started_well("0.8.0", false));
+    assert_eq!(started(record.next(false, &only)), Start { version: "0.8.0".into(), options: plain() });
+}
+
+#[test]
+fn a_record_that_cannot_be_written() {
+    // The medium is read only, so each start finds the same record: an update
+    // would be tried for ever. The boot manager goes on without it.
+    let all = kernels(&["0.6.0", "0.7.0", "0.8.0"]);
+    let mut on_the_disk = daily();
+    on_the_disk.try_version("0.8.0");
+    for _ in 0..3 {
+        let mut record = on_the_disk.clone();
+        assert!(started(record.next(false, &all)).options.trial.is_some());
+        let mut record = on_the_disk.clone();
+        let start = started(record.next(false, &all[..2]));
+        assert_eq!(start, Start { version: "0.7.0".into(), options: Options { refused: Some("0.8.0".into()), ..plain() } });
+    }
 }
 
 #[test]
@@ -439,6 +520,15 @@ fn for_one_start_only() {
         assert_ne!(started(record.next(false, &kernels)).version, "0.8.0");
         assert_eq!(started(record.next(false, &kernels)).version, "0.8.0", "{once:?}");
     }
+    // A check that was asked for is done whatever comes in between.
+    let mut record = daily();
+    record.ask_once(Some(Once::Check));
+    assert!(matches!(record.next(false, &kernels[..1]), Next::Ask { why: AskWhy::CannotStart(_), .. }));
+    for choice in [Choice::Normal, Choice::Safe, Choice::Version("0.6.0".into())] {
+        let mut record = record.clone();
+        assert!(record.choose(&choice, &kernels).unwrap().options.check, "{choice:?}");
+        assert!(!record.choose(&choice, &kernels).unwrap().options.check, "{choice:?}");
+    }
     // It can be taken back.
     let mut record = daily();
     record.ask_once(Some(Once::Safe));
@@ -449,7 +539,7 @@ fn for_one_start_only() {
 #[test]
 fn asked_for_before() {
     let kernels = kernels(&["0.7.0"]);
-    let asked = Next::Ask { why: AskWhy::AskedBefore, marked: Choice::Normal, seconds: 30 };
+    let asked = asks(AskWhy::AskedBefore, Choice::Normal, 30);
     let mut record = daily();
     record.ask_once(Some(Once::Choices));
     assert_eq!(record.next(false, &kernels), asked);
@@ -475,7 +565,7 @@ fn two_starts_that_did_not_get_there() {
     started(record.next(false, &kernels));
     let before = record.clone();
     let next = record.next(false, &kernels);
-    assert_eq!(next, Next::Ask { why: AskWhy::Unfinished(2), marked: Choice::Safe, seconds: 30 });
+    assert_eq!(next, asks(AskWhy::Unfinished(2), Choice::Safe, 30));
     assert_eq!(record, before);
 
     // Nobody is there: a normal start, which may be the good one.
@@ -521,11 +611,25 @@ fn asking_changes_nothing() {
     updating.try_version("0.8.0");
     let mut failed = updating.clone();
     started(failed.next(false, &kernels));
-    for record in [daily(), updating, failed, Record { unfinished: 7, ..daily() }, Record::lost()] {
+    let asked = [Once::Safe, Once::Recovery, Once::Choices, Once::Previous, Once::Check];
+    let asked = asked.map(|once| Record { once: Some(once), ..daily() });
+    let records = [daily(), updating, failed, Record { unfinished: 7, ..daily() }, Record::lost()];
+    for record in records.into_iter().chain(asked) {
         // With a key, and where the choices are shown at every start.
         let mut with_key = record.clone();
-        assert!(matches!(with_key.next(true, &kernels), Next::Ask { why: AskWhy::Key, seconds: 30, .. }));
+        let Next::Ask { why: AskWhy::Key, seconds: 30, otherwise, .. } = with_key.next(true, &kernels) else {
+            panic!("not asked");
+        };
         assert_eq!(with_key, record);
+        // Whoever does not answer gets the start there would have been.
+        let without = match record.clone().next(false, &kernels) {
+            Next::Start(start) => start,
+            Next::Ask { otherwise, .. } => record.clone().choose(&otherwise, &kernels).unwrap(),
+        };
+        assert_eq!(with_key.choose(&otherwise, &kernels), Some(without));
+        if record.once.is_some() {
+            continue;
+        }
         let mut always = Record { wait: 5, ..record.clone() };
         let same = always.clone();
         let Next::Ask { why, .. } = always.next(false, &kernels) else {
@@ -533,12 +637,6 @@ fn asking_changes_nothing() {
         };
         assert!(record.unfinished > 0 || record.current.is_none() || why == AskWhy::Always);
         assert_eq!(always, same);
-        // Whoever does not answer gets the start there would have been.
-        let without = match record.clone().next(false, &kernels) {
-            Next::Start(start) => start,
-            Next::Ask { .. } => record.clone().choose(&Choice::Normal, &kernels).unwrap(),
-        };
-        assert_eq!(with_key.choose(&Choice::Normal, &kernels), Some(without));
     }
 }
 
@@ -557,7 +655,8 @@ fn what_is_offered() {
     let lost = ["Normal 0.8.0", "Safe 0.8.0", "Recovery 0.8.0", "Version(\"0.7.0\") 0.7.0", "Version(\"0.6.0\") 0.6.0"];
     assert_eq!(shown(&Record::lost(), &all), lost);
     // The one that is used is not there.
-    assert_eq!(shown(&daily(), &all[..2]), ["Normal 0.8.0", "Safe 0.8.0", "Recovery 0.8.0", "Version(\"0.6.0\") 0.6.0"]);
+    let missing = ["Normal 0.6.0", "Safe 0.6.0", "Recovery 0.6.0", "Version(\"0.8.0\") 0.8.0"];
+    assert_eq!(shown(&daily(), &all[..2]), missing);
     assert_eq!(shown(&daily(), &[]), [""; 0]);
 }
 
@@ -566,7 +665,7 @@ fn a_lost_record_is_made_again() {
     let all = kernels(&["0.6.0", "0.10.0", "0.9.0"]);
     let mut record = Record::parse(&[0; RECORD_BYTES]).unwrap_or_else(|_| Record::lost());
     let next = record.next(false, &all);
-    assert_eq!(next, Next::Ask { why: AskWhy::NoRecord, marked: Choice::Normal, seconds: 10 });
+    assert_eq!(next, asks(AskWhy::NoRecord, Choice::Normal, 10));
     assert_eq!(record, Record::lost());
 
     // Without an answer it is the latest.
@@ -621,10 +720,50 @@ fn going_back_for_good() {
 }
 
 #[test]
+fn going_back_in_the_first_start_of_a_new_version() {
+    let kernels = kernels(&["0.6.0", "0.7.0", "0.8.0"]);
+    let mut record = daily();
+    record.try_version("0.8.0");
+    started(record.next(false, &kernels));
+    // It has not said yet that it works. The version before it is the one that
+    // is still named as the one that is used, not the one before that.
+    assert_eq!(record.version_before(&kernels), Some("0.7.0"));
+    let mut back = record.clone();
+    assert!(back.go_back(&kernels));
+    assert_eq!(back, daily());
+    // The same for one start.
+    let mut once = record.clone();
+    once.ask_once(Some(Once::Previous));
+    assert_eq!(started(once.next(false, &kernels)).version, "0.7.0");
+    // And if it has said so, it comes to the same.
+    assert!(record.started_well("0.8.0", false));
+    assert_eq!(record.version_before(&kernels), Some("0.7.0"));
+    assert!(record.go_back(&kernels));
+    assert_eq!(record.current(), Some("0.7.0"));
+
+    // Where it has failed, the choices have the one before the one that is used.
+    let mut failed = daily();
+    failed.try_version("0.8.0");
+    started(failed.next(false, &kernels));
+    failed.next(true, &kernels);
+    assert_eq!(failed.offers(&kernels).last(), Some(&(Choice::Version("0.6.0".into()), "0.6.0".into())));
+}
+
+#[test]
+fn the_version_before_makes_room() {
+    let mut record = daily();
+    assert!(record.forget_previous());
+    assert!(!record.needs("0.6.0"));
+    assert_eq!(record.version_before(&kernels(&["0.6.0", "0.7.0"])), None);
+    assert!(!record.forget_previous());
+}
+
+#[test]
 fn a_version_that_cannot_read_the_volume_is_not_started() {
     let kernels = kernels(&["0.6.0", "0.7.0", "0.8.0"]);
     let mut record = daily();
-    record.root_needs("0.7.0");
+    assert!(record.root_needs("0.7.0"));
+    assert!(!record.root_needs("0.7.0"));
     assert_eq!(record.version_before(&kernels), None);
     assert!(!record.go_back(&kernels));
     assert_eq!(record.offers(&kernels).len(), 3);
@@ -634,8 +773,8 @@ fn a_version_that_cannot_read_the_volume_is_not_started() {
     assert!(!record.try_version("0.6.9"));
     assert!(record.try_version("0.8.0"));
     // It never becomes less, and nonsense does not count.
-    record.root_needs("0.5.0");
-    record.root_needs("99/1");
+    assert!(!record.root_needs("0.5.0"));
+    assert!(!record.root_needs("99/1"));
     assert_eq!(record.oldest.as_deref(), Some("0.7.0"));
 
     // A new version that has changed the volume before it had proved itself,
@@ -643,11 +782,15 @@ fn a_version_that_cannot_read_the_volume_is_not_started() {
     started(record.next(false, &kernels));
     record.root_needs("0.8.0");
     let next = record.next(false, &kernels);
-    assert_eq!(next, Next::Ask { why: AskWhy::CannotStart("0.7.0".into()), marked: Choice::Normal, seconds: 10 });
+    assert_eq!(next, asks(AskWhy::CannotStart("0.7.0".into()), Choice::Normal, 10));
     assert_eq!(record.choose(&Choice::Normal, &kernels).unwrap().version, "0.8.0");
     // None can: then there is nothing to choose either.
     record.root_needs("0.9.0");
     assert_eq!(record.offers(&kernels), []);
+    // What was needed before a version was finished, the finished one can do.
+    let mut tester = Record::new("0.8.0-beta", ROOT).unwrap();
+    assert!(tester.root_needs("0.8.0-beta"));
+    assert!(tester.try_version("0.8.0"));
     // A record that names a version nobody has ever heard of.
     let mut odd = Record::parse(&with_lines("current = 0.7.0\noldest = 99999999999999999999.zz\n")).unwrap();
     assert!(matches!(odd.next(false, &kernels), Next::Ask { why: AskWhy::CannotStart(_), .. }));
@@ -695,4 +838,77 @@ fn what_the_running_system_says() {
     for (version, needed) in [("0.6.0", true), ("0.7.0", true), ("0.7.1", true), ("0.8.0", true), ("0.5.0", false), ("", false)] {
         assert_eq!(record.needs(version), needed, "{version}");
     }
+}
+
+/// Whether the made-up version of [`a_long_life`] gets to the desktop.
+fn works(version: &str) -> bool {
+    version.bytes().last().is_some_and(|digit| digit % 3 != 0)
+}
+
+#[test]
+fn a_long_life() {
+    // Updates that work and that do not, everything that can be asked for, keys
+    // and answers at random, and starts that are cut off, all mixed.
+    let mut dice = Dice(0x11FE);
+    let mut kernels = kernels(&["1.1"]);
+    let mut record = Record::new("1.1", ROOT).unwrap();
+    // The update that has been entered and not started yet, and the one whose
+    // first start did not say that it works.
+    let mut waiting: Option<String> = None;
+    let mut failed: Option<String> = None;
+    let (mut updates, mut trials, mut asked) = (0, 0, 0);
+    for turn in 0..50_000 {
+        let next = record.next(dice.below(8) == 0, &kernels);
+        let is_somebody_there = dice.below(2) == 0;
+        let start = match next {
+            Next::Start(start) => start,
+            Next::Ask { otherwise, .. } => {
+                asked += 1;
+                let mut offers = record.offers(&kernels);
+                let choice = if is_somebody_there { offers.swap_remove(dice.below(offers.len())).0 } else { otherwise };
+                record.choose(&choice, &kernels).unwrap()
+            }
+        };
+        record = Record::parse(&record.bytes()).unwrap();
+
+        // Of a first start that did not get there, the next one hears, and
+        // only that one.
+        assert_eq!(start.options.refused, failed.take(), "turn {turn}");
+        if start.options.trial.is_some() {
+            // Each update has one first start, however it ends.
+            assert_eq!(waiting.take().as_ref(), Some(&start.version), "turn {turn}");
+            assert!(start.options.trial.as_deref().is_some_and(works));
+            trials += 1;
+        } else {
+            // Any other start is one of a version that has worked before.
+            assert!(works(&start.version), "turn {turn}: {start:?}");
+        }
+        if !works(&start.version) || dice.below(6) == 0 {
+            // It stands still, or somebody has switched the computer off.
+            failed = start.options.trial.is_some().then_some(start.version);
+            continue;
+        }
+
+        record.started_well(&start.version, start.options.safe);
+        if start.options.trial.is_some() {
+            assert_eq!(record.current(), Some(start.version.as_str()));
+            assert_eq!(record.version_before(&kernels), start.options.trial.as_deref());
+        }
+        match dice.below(10) {
+            0..3 => {
+                updates += 1;
+                let version = format!("1.{}", updates + 1);
+                kernels.retain(|kernel| record.needs(kernel) || *kernel == start.version);
+                kernels.push(version.clone());
+                assert!(record.try_version(&version));
+                waiting = Some(version);
+            }
+            3 if record.go_back(&kernels) => waiting = None,
+            4 => record.ask_once(Some([Once::Safe, Once::Recovery, Once::Choices, Once::Previous, Once::Check][dice.below(5)])),
+            5 => record.set_wait(dice.below(3) as u8),
+            _ => {}
+        }
+        assert!(kernels.len() <= 6, "{kernels:?}");
+    }
+    assert!(updates > 5_000 && trials > 3_000 && asked > 5_000, "{updates} {trials} {asked}");
 }

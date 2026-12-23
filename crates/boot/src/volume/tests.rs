@@ -131,13 +131,25 @@ fn kernels_come_and_go() {
     volume.write(NEW_KERNEL, b"half", WriteMode::Replace).unwrap();
     let mut record = record();
     record.try_version("0.6.0");
-    assert_eq!(remove_other_kernels(&mut volume, &record), Ok(2));
+    assert_eq!(remove_other_kernels(&mut volume, &record, "0.7.0"), Ok(2));
     assert_eq!(names(&mut volume), ["kernel-0.1.0.efi", "kernel-0.6.0.efi", "kernel-0.7.0.efi", "notes.txt"]);
-    assert_eq!(remove_other_kernels(&mut volume, &record), Ok(0));
+    assert_eq!(remove_other_kernels(&mut volume, &record, "0.7.0"), Ok(0));
     for nonsense in ["", "..", "../../x", "0 7"] {
         assert_eq!(write_kernel(&mut volume, nonsense, b"x"), Err(KernelError::NoVersion));
     }
     assert_eq!(volume.check().unwrap().damage, None);
+}
+
+#[test]
+fn the_kernel_that_runs_stays() {
+    let mut volume = empty();
+    for version in ["0.6.0", "0.7.0", "0.8.0-b1"] {
+        write_kernel(&mut volume, version, b"kernel").unwrap();
+    }
+    // The firmware refuses that of 0.7.0, so another one was chosen that the
+    // record does not name.
+    assert_eq!(remove_other_kernels(&mut volume, &record(), "0.8.0-B1"), Ok(1));
+    assert_eq!(names(&mut volume), ["kernel-0.7.0.efi", "kernel-0.8.0-b1.efi"]);
 }
 
 #[test]

@@ -92,7 +92,11 @@ pub fn read_record(volume: &mut dyn FileSystem) -> Result<Record, NoRecord> {
 }
 
 /// Writes the boot record, in place: a power cut leaves the old one or the new
-/// one. Only where there is no file of the right length is it written like any
+/// one. It is on the medium afterwards and not in the cache of the disk; the
+/// boot manager, which writes with the file system of the firmware, has to see
+/// to that as well before it starts a kernel.
+///
+/// Only where there is no file of the right length is it written like any
 /// other file. If the power goes then, there is no record that can be used, as
 /// before; giving it its name when it is whole would not help, because after a
 /// power cut a volume may take back the change of a name.
@@ -194,14 +198,18 @@ fn write_and_compare(volume: &mut dyn FileSystem, contents: &[u8]) -> Result<(),
 
 /// Removes the kernels the record does not name, to make room for another, and
 /// what is left of one that was not finished. Says how many files there were.
-pub fn remove_other_kernels(volume: &mut dyn FileSystem, record: &Record) -> Result<usize, FsError> {
+///
+/// The kernel of `running`, the version that runs now, stays in any case. The
+/// record does not name it if it was started because the one that is used
+/// cannot be; it may then be the only one that works.
+pub fn remove_other_kernels(volume: &mut dyn FileSystem, record: &Record, running: &str) -> Result<usize, FsError> {
     let mut removed = 0;
     match volume.remove(NEW_KERNEL) {
         Ok(()) => removed += 1,
         Err(FsError::NotFound) => {}
         Err(error) => return Err(error),
     }
-    for version in kernels(volume)?.iter().filter(|version| !record.needs(version)) {
+    for version in kernels(volume)?.iter().filter(|version| !record.needs(version) && !version.eq_ignore_ascii_case(running)) {
         volume.remove(&kernel_path(version))?;
         removed += 1;
     }

@@ -11,7 +11,7 @@ use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap};
 use std::rc::Rc;
 
-use duffos_boot::record::{AskWhy, Choice, Next, Record, Start};
+use duffos_boot::record::{AskWhy, Next, Record, Start};
 use duffos_boot::volume;
 use duffos_fs::block::{BlockDevice, BlockError, SECTOR_SIZE, check_range};
 use duffos_fs::fat32::{Fat32, Format, format};
@@ -144,7 +144,7 @@ fn boot(disk: &Disk) -> (Option<AskWhy>, Option<Start>) {
     let mut record = before.clone().unwrap_or_else(Record::lost);
     let (why, start) = match record.next(false, &kernels) {
         Next::Start(start) => (None, Some(start)),
-        Next::Ask { why, .. } => (Some(why), record.choose(&Choice::Normal, &kernels)),
+        Next::Ask { why, otherwise, .. } => (Some(why), record.choose(&otherwise, &kernels)),
     };
     if start.is_some() && before.as_ref() != Some(&record) {
         // If it cannot be written, the kernel is started all the same.
@@ -197,7 +197,8 @@ fn install(disk: &Disk) {
 fn update(disk: &Disk, version: &str) {
     let mut volume = mount(disk);
     let mut record = volume::read_record(&mut volume).unwrap();
-    volume::remove_other_kernels(&mut volume, &record).unwrap();
+    let running = String::from(record.current().unwrap());
+    volume::remove_other_kernels(&mut volume, &record, &running).unwrap();
     volume::write_kernel(&mut volume, version, &kernel_of(version)).unwrap();
     assert!(record.try_version(version));
     volume::write_record(&mut volume, &record).unwrap();
@@ -255,6 +256,10 @@ fn the_power_goes_at_any_moment() {
     let mut outcomes = vec![None];
     for (_, act) in STORY {
         act(&disk);
+        // What it has written does not wait in the cache of the disk. After the
+        // boot manager comes a kernel that may stand still for ever, and then
+        // somebody pulls the plug.
+        assert!(matches!(disk.told.borrow().last(), Some(Event::Flush)));
         ends.push(disk.told.borrow().len());
         outcomes.push(outcome(&Disk::new(&empty, disk.changed.borrow().clone()), false));
     }
