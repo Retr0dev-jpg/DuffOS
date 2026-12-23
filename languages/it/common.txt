@@ -93,16 +93,18 @@
 "This name is taken" = "Questo nome è già in uso"
 # Behind the name of the thing: where it is, "in this folder".
 "There is already something called {name} {place}. Choose another name." = "C'è già qualcosa di nome {name} {place}. Scegli un altro nome."
-"A name is given to one thing at a time. Select one file or folder." = "Si rinomina un elemento alla volta. Seleziona un solo file o una sola cartella."
+"A name is given to one thing at a time. Select one file or folder." = "Si rinomina un elemento alla volta: selezionane uno solo."
 # The names of files: a copy beside the thing it is a copy of, and a thing that
 # comes back from the Recycle Bin beside one that has its name.
 "{name} - copy" = "{name} - copia"
 "{name} - restored" = "{name} - ripristinato"
 
+# In the status bar of the File Explorer, beside "12 elementi": one line, of 62
+# characters on a screen of 640x480. What has a name in it is cut if that is long.
 "Select a file or a folder first." = "Seleziona prima un file o una cartella."
 "That is a lot to open at once" = "Troppe cose da aprire insieme"
 "{count} things are selected. Select {most} or fewer to open them together." = "Sono selezionati {count} elementi. Per aprirli insieme selezionane al massimo {most}."
-"There is nothing to paste. Copy or cut a file or a folder first." = "Non c'è nulla da incollare. Copia o taglia prima un file o una cartella."
+"There is nothing to paste. Copy or cut a file or a folder first." = "Non c'è nulla da incollare. Copia o taglia prima qualcosa."
 "Copied {name}. Paste it where you want the copy." = "Copiato {name}. Incollalo dove vuoi la copia."
 "Copied {count} things. Paste them where you want the copies." = "Copiati {count} elementi. Incollali dove vuoi le copie."
 "{name} moves to where you paste it." = "{name} verrà spostato dove lo incolli."
@@ -322,8 +324,8 @@
 
 # --- A shortcut on the desktop ----------------------------------------------------
 
-"A shortcut to {to} is on the desktop now." = "Ora sul desktop c'è un collegamento a {to}."
-"A shortcut to {to} is on the desktop now, called {called}." = "Ora sul desktop c'è un collegamento a {to}, con il nome {called}."
+"A shortcut to {to} is on the desktop now." = "Sul desktop ora c'è un collegamento a {to}."
+"A shortcut to {to} is on the desktop now, called {called}." = "Sul desktop ora c'è {called}, un collegamento a {to}."
 "The shortcut was not made" = "Il collegamento non è stato creato"
 "A shortcut to {to} could not be put on the desktop. {why}" = "Il collegamento a {to} non si è potuto mettere sul desktop. {why}"
 

@@ -215,7 +215,7 @@ mouse-to 325 246
 mouse-click
 wait-serial "explorer| kind of dati.xyz: XYZ file, picture file" 10
 key ret
-wait-serial "chooser| Apri con: Per i file come dati.xyz (File XYZ) non è impostato nessun programma. Scegli con quale aprirlo. [Blocco note] ( ) Apri sempre i file .xyz con questo programma" 10
+wait-serial "chooser| Apri con: Per i file come dati.xyz (File XYZ) non è impostato nessun programma. Scegli con quale aprirlo. [Blocco note] ( ) Usalo sempre per i file .xyz" 10
 wait-idle
 shot d8-ex-it-21-no-program
 key esc
@@ -226,7 +226,7 @@ wait-serial ": Apri | Apri con... | " 10
 key down
 key down
 key ret
-wait-serial "chooser| Apri con: Scegli il programma con cui aprire lista.txt. [Blocco note] ( ) Apri sempre i file .txt con questo programma" 10
+wait-serial "chooser| Apri con: Scegli il programma con cui aprire lista.txt. [Blocco note] ( ) Usalo sempre per i file .txt" 10
 wait-idle
 shot d8-ex-it-22-open-with
 key ret
@@ -289,13 +289,36 @@ wait-idle
 shot d8-ex-it-28-text
 key ret
 wait-serial "dialog| answer: OK" 10
+# Two shortcuts to it: the second has a name of its own, and what the status bar
+# says of that is as long as it gets.
+key shift-f10
+wait-serial ": Apri | Apri con... | " 10
+key down
+key down
+key down
+key down
+key down
+key ret
+wait-serial "explorer| shortcut to /Home/Lavori/lista.txt on the desktop: lista.txt.link" 10
+wait-serial "status \"Sul desktop ora c'è un collegamento a lista.txt.\"" 10
+key shift-f10
+wait-serial ": Apri | Apri con... | " 10
+key down
+key down
+key down
+key down
+key down
+key ret
+wait-serial "status \"Sul desktop ora c'è lista.txt 2, un collegamento a lista.txt.\"" 10
+wait-idle
+shot d8-ex-it-29-shortcut-made
 mouse-to 325 168
 mouse-click
 wait-serial "selected Vecchi" 10
 key alt-ret
 wait-serial "dialog| Proprietà: Nome: Vecchi Tipo: Cartella Posizione: Computer > Home > Lavori Contiene: 2 file, 1 cartella Dimensione: " 10
 wait-idle
-shot d8-ex-it-29-folder
+shot d8-ex-it-30-folder
 key ret
 wait-serial "dialog| answer: OK" 10
 
@@ -307,7 +330,7 @@ wait-serial "explorer| /Home/Lavori/Vecchi: 3 items" 10
 key ctrl-v
 wait-serial "dialog| Non è stato spostato nulla: Vecchi non si è potuto spostare qui. " 10
 wait-idle
-shot d8-ex-it-30-into-itself
+shot d8-ex-it-31-into-itself
 key ret
 wait-serial "dialog| answer: OK" 10
 key backspace
@@ -323,7 +346,7 @@ mouse-to 345 300
 mouse-to 325 142
 wait-serial "explorer| dragging 2 things\n" 10
 wait-idle
-shot d8-ex-it-31-dragging
+shot d8-ex-it-32-dragging
 mouse-up
 wait-serial "status \"Spostati 2 elementi in Bozze.\"" 10
 wait-log "explorer| /Home/Lavori: 11 items" 10
@@ -339,7 +362,7 @@ key delete
 wait-serial "explorer| /Home/Lavori: 8 items" 10
 wait-log "status \"Spostati 3 elementi nel Cestino.\"" 10
 wait-idle
-shot d8-ex-it-32-binned
+shot d8-ex-it-33-binned
 key ctrl-shift-n
 wait-serial "dialog| Nuova cartella" 10
 type "Vecchi"
@@ -352,7 +375,7 @@ wait-serial "selected Bozze" 10
 key shift-delete
 wait-serial "dialog| Eliminare questa cartella?: Vuoi eliminare la cartella Bozze e tutto quello che contiene (2 file)? Non si potrà recuperare. [Elimina | Annulla]" 10
 wait-idle
-shot d8-ex-it-33-delete-folder
+shot d8-ex-it-34-delete-folder
 key ret
 wait-serial "dialog| answer: Elimina" 10
 wait-serial "status \"Eliminato Bozze.\"" 10
@@ -363,26 +386,26 @@ mouse-click
 wait-serial "explorer| title: Cestino - Esplora file" 10
 wait-serial "explorer| /System/Recycle: 3 items" 10
 wait-idle
-shot d8-ex-it-34-bin
+shot d8-ex-it-35-bin
 key ctrl-shift-n
 wait-serial "status \"Nel Cestino arriva solo quello che viene eliminato.\"" 10
 mouse-to 425 115
 mouse-right-click
 wait-serial ": Ordina per nome | Ordina per posizione d'origine | Ordina per dimensione | Ordina per data di eliminazione" 10
 wait-idle
-shot d8-ex-it-35-bin-sort
+shot d8-ex-it-36-bin-sort
 key esc
 wait-serial "desktop| menu closed" 10
 mouse-to 280 142
 mouse-right-click
 wait-serial ": Ripristina | Elimina definitivamente... | Proprietà" 10
 wait-idle
-shot d8-ex-it-36-bin-menu
+shot d8-ex-it-37-bin-menu
 key up
 key ret
 wait-serial "dialog| Proprietà: Nome: Vecchi Tipo: Cartella Era in: Computer > Home > Lavori Eliminato: " 10
 wait-idle
-shot d8-ex-it-37-in-bin
+shot d8-ex-it-38-in-bin
 key ret
 wait-serial "dialog| answer: OK" 10
 key shift-f10
@@ -391,7 +414,7 @@ key down
 key ret
 wait-serial "dialog| Questo nome è già in uso: C'è già qualcosa di nome Vecchi in Computer > Home > Lavori. Conservare entrambi? Quello che torna si chiamerà Vecchi - ripristinato. [Conserva entrambi | Annulla]" 10
 wait-idle
-shot d8-ex-it-38-restore-taken
+shot d8-ex-it-39-restore-taken
 key ret
 wait-serial "/Home/Lavori/Vecchi - ripristinato" 10
 wait-serial "status \"Ripristinato Vecchi - ripristinato.\"" 10
@@ -401,12 +424,12 @@ wait-serial "selected nothing" 10
 mouse-right-click
 wait-serial ": Svuota il Cestino... | Aggiorna | Proprietà" 10
 wait-idle
-shot d8-ex-it-39-bin-empty-menu
+shot d8-ex-it-40-bin-empty-menu
 key up
 key ret
 wait-serial "dialog| Proprietà: " 10
 wait-idle
-shot d8-ex-it-40-bin-properties
+shot d8-ex-it-41-bin-properties
 key ret
 wait-serial "dialog| answer: OK" 10
 mouse-right-click
@@ -415,13 +438,33 @@ key down
 key ret
 wait-serial "dialog| Svuotare il Cestino?: Vuoi eliminare definitivamente tutto quello che c'è nel Cestino? Sono 2 elementi (2 file, " 10
 wait-idle
-shot d8-ex-it-41-empty
+shot d8-ex-it-42-empty
 key ret
 wait-serial "dialog| answer: Svuota" 10
 wait-serial "explorer| emptied the Recycle Bin: 2 gone" 10
 wait-log "status \"Cestino svuotato: 2 elementi eliminati.\"" 10
 wait-idle
-shot d8-ex-it-42-emptied
+shot d8-ex-it-43-emptied
+
+# Where the shortcut of a program leads.
+mouse-to 103 124
+mouse-click
+wait-serial "explorer| /Home: 4 items" 10
+type "desk"
+wait-serial "explorer| /Home: 1 of 4 items" 10
+key ret
+key ret
+wait-serial "explorer| /Home/Desktop: 9 items" 10
+type "note"
+wait-serial "explorer| /Home/Desktop: 1 of 9 items" 10
+key ret
+wait-serial "selected Notepad.link" 10
+key alt-ret
+wait-serial "dialog| Proprietà: Nome: Notepad.link Tipo: Collegamento Porta a: Blocco note (\"notepad\") Posizione: Computer > Home > Desktop Dimensione: " 10
+wait-idle
+shot d8-ex-it-44-program-shortcut
+key ret
+wait-serial "dialog| answer: OK" 10
 
 # The disks.
 mouse-to 103 220
@@ -433,11 +476,11 @@ wait-serial "status \"Apri il disco per lavorare con quello che contiene.\"" 10
 key down
 wait-serial "selected DUFFOS" 10
 wait-idle
-shot d8-ex-it-43-disks
+shot d8-ex-it-45-disks
 key alt-ret
 wait-serial "dialog| Proprietà: Nome: DUFFOS Tipo: Disco Contiene: " 10
 wait-idle
-shot d8-ex-it-44-disk
+shot d8-ex-it-46-disk
 key ret
 wait-serial "dialog| answer: OK" 10
 
@@ -460,46 +503,46 @@ mouse-to 325 194
 mouse-click
 wait-serial "selected dati.xyz" 10
 wait-idle
-shot d8-ex-it-45-dark-list
+shot d8-ex-it-47-dark-list
 mouse-right-click
 wait-serial ": Apri | Apri con... | Taglia | Copia | Collegamento sul desktop | Rinomina... | Elimina | Proprietà" 10
 wait-idle
-shot d8-ex-it-46-dark-menu
+shot d8-ex-it-48-dark-menu
 key up
 key ret
 wait-serial "dialog| Proprietà: Nome: dati.xyz Tipo: File XYZ " 10
 wait-idle
-shot d8-ex-it-47-dark-properties
+shot d8-ex-it-49-dark-properties
 key ret
 wait-serial "dialog| answer: OK" 10
 key ret
 wait-serial "chooser| Apri con: " 10
 wait-idle
-shot d8-ex-it-48-dark-open-with
+shot d8-ex-it-50-dark-open-with
 key esc
 wait-serial "chooser| chose nothing" 10
 key f2
 wait-serial "dialog| Rinomina: " 10
 wait-idle
-shot d8-ex-it-49-dark-rename
+shot d8-ex-it-51-dark-rename
 key esc
 wait-serial "dialog| answer: Annulla" 10
 key shift-delete
 wait-serial "dialog| Eliminare questo file?: Vuoi eliminare dati.xyz? Non si potrà recuperare. [Elimina | Annulla]" 10
 wait-idle
-shot d8-ex-it-50-dark-delete
+shot d8-ex-it-52-dark-delete
 key esc
 wait-serial "dialog| answer: Annulla" 10
 mouse-to 103 252
 mouse-click
 wait-serial "explorer| /System/Recycle: 0 items" 10
 wait-idle
-shot d8-ex-it-51-dark-bin
+shot d8-ex-it-53-dark-bin
 mouse-to 103 220
 mouse-click
 wait-serial "explorer| Computer: 1 disk" 10
 wait-idle
-shot d8-ex-it-52-dark-disks
+shot d8-ex-it-54-dark-disks
 
 # English again, and at once: the title, the places and the hint of the search.
 mouse-to 1100 600
@@ -509,7 +552,7 @@ line "reg set system/language = en"
 wait-log "[  OK  ] Changed the language of the desktop (English" 10
 wait-log "explorer| title: Computer - File Explorer" 10
 wait-idle
-shot d8-ex-it-53-english
+shot d8-ex-it-55-english
 reject-serial "[FAILED]"
 reject-serial "kernel panic"
 quit

@@ -8,7 +8,7 @@ use std::path::Path;
 use duffos_explorer::ops::Measure;
 use duffos_explorer::{Place, names, several, title_of, words};
 use duffos_fs::Timestamp;
-use duffos_lang::{Loaded, files, shown, tr};
+use duffos_lang::{Loaded, Plain, files, said, shown, tr};
 
 /// Reads the file that is at `path` on the volume where the repository has it.
 fn read(path: &str) -> Option<String> {
@@ -56,8 +56,24 @@ fn the_explorer_speaks_italian() {
         "where the thing is, is a text of the program that says it",
     );
 
-    // What a status line says is English for the log.
+    // What a status line says is English for the log, a size in it as well.
     let done = several::binned(&["a.txt", "b.txt"]);
     assert_eq!(shown(&done).to_string(), "Spostati 2 elementi nel Cestino.");
     assert_eq!(done.to_string(), "Moved 2 things to the Recycle Bin.");
+    let sized = said!("{names} and {last}", names = Plain("a.txt"), last = words::Size(1_468_006));
+    assert_eq!(shown(&sized).to_string(), "a.txt e 1,4 MB");
+    assert_eq!(sized.to_string(), "a.txt and 1.4 MB");
+
+    // It has one line, and on a screen of 640x480 room for 62 characters
+    // beside "3 elementi".
+    for text in [
+        several::NOTHING_TO_PASTE,
+        several::NOTHING_CHOSEN,
+        several::ONE_NAME_AT_A_TIME,
+        several::BIN_IS_EMPTY,
+        several::RESTORE_IT_FIRST,
+        several::BIN_TAKES_DELETED,
+    ] {
+        assert!(tr(text).chars().count() <= 62, "{}", tr(text));
+    }
 }
