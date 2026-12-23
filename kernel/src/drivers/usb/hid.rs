@@ -50,13 +50,16 @@ pub struct Driver;
 
 impl ClassDriver for Driver {
     fn claim(&self, device: &DeviceInfo, group: &Group) -> Option<Claim> {
-        let kind = match group.code.kind() {
+        let number = group.only_interface()?;
+        let interface = device.interface(number)?;
+        // By what the interface says it is. A device can put a single one into
+        // a group, and say something else about that.
+        let kind = match interface.header.code.kind() {
             usb::Kind::Keyboard => Kind::Keyboard,
             usb::Kind::Mouse => Kind::Mouse,
             _ => return None,
         };
-        let number = group.only_interface()?;
-        let endpoint = device.interface(number)?.find_endpoint(TransferType::Interrupt, true)?;
+        let endpoint = interface.find_endpoint(TransferType::Interrupt, true)?;
         // One packet holds a whole report of the boot protocol.
         let endpoint = EndpointSpec::reports(device.speed, &endpoint, endpoint.packet_size() as usize);
         Some(Claim {
@@ -327,9 +330,16 @@ impl Interface {
         devices.iter_mut().find(|device| device.id == id && device.interface.number == self.number).map(f)
     }
 
-    /// Lets go of what is held down, and keeps nothing about the interface.
+    /// Lets go of what is held down, and keeps nothing about the interface. Both
+    /// in one go: a report that came in between would press a key that nobody
+    /// lets go of any more.
     fn forget(&self, id: DeviceId) {
-        self.with(id, Device::release_all);
-        DEVICES.lock().retain(|device| device.id != id || device.interface.number != self.number);
+        DEVICES.lock().retain_mut(|device| {
+            let forgotten = device.id == id && device.interface.number == self.number;
+            if forgotten {
+                device.release_all();
+            }
+            !forgotten
+        });
     }
 }

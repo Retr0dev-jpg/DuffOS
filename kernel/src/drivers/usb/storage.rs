@@ -91,11 +91,13 @@ pub struct Driver;
 
 impl ClassDriver for Driver {
     fn claim(&self, device: &DeviceInfo, group: &Group) -> Option<Claim> {
-        if group.code.kind() != Kind::Storage {
-            return None;
-        }
         let number = group.only_interface()?;
         let interface = device.interface(number)?;
+        // By what the interface says it is, and not a group of one that it is
+        // put into.
+        if interface.header.code.kind() != Kind::Storage {
+            return None;
+        }
         let bulk_in = EndpointSpec::bulk(device.speed, &interface.find_endpoint(TransferType::Bulk, true)?);
         let bulk_out = EndpointSpec::bulk(device.speed, &interface.find_endpoint(TransferType::Bulk, false)?);
         Some(Claim {
