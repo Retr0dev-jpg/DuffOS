@@ -1,0 +1,9 @@
+# MADE UP by the author of the tests: no codec has these numbers. The nodes are
+# arranged as in a modem on the same wire.
+# Node, verb, answer; whatever is not here answers zero.
+00 F0000 FFFF0007  codec
+00 F0002 00100001
+00 F0004 00010001
+01 F0005 00000102  group
+01 F0004 00020000
+01 F000A 000E0560

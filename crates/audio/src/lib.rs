@@ -11,6 +11,14 @@
 //! * [`convert`] reads and writes other kinds of numbers and of channels.
 //! * [`tone`] makes the sounds of the system out of notes.
 //!
+//! And there is what a driver for Intel HD Audio has to know, which is what
+//! makes the sound in most computers:
+//!
+//! * [`hda`] has the registers of the controller, and the words it and the
+//!   codecs behind it are spoken to with.
+//! * [`codec`] finds the way of a sound through a codec, to the loudspeaker or
+//!   from the microphone.
+//!
 //! The mixer runs in the kernel, which does not touch the registers for
 //! floating point. So all of this is made with integers, for the programs as
 //! well. A factor is a number of 32768ths ([`mix::Gain`]). What has to be
@@ -22,7 +30,9 @@
 
 extern crate alloc;
 
+pub mod codec;
 pub mod convert;
+pub mod hda;
 pub mod level;
 pub mod mix;
 pub mod resample;
