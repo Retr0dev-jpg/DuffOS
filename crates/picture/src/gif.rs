@@ -21,6 +21,9 @@ const HEAD_BYTES: usize = 13;
 /// much is what every program shows such pictures for, and pictures have been
 /// drawn to look right with it.
 const SHORTEST_MS: u32 = 100;
+/// What unpacking takes: for each of 4096 codes what it ends with, how long it is and
+/// a byte of the longest run there can be.
+const UNPACKING_BYTES: u64 = 32 * 1024;
 
 /// Where in the file a palette is, and how many colours it has.
 #[derive(Clone, Copy)]
@@ -334,6 +337,7 @@ impl<B: AsRef<[u8]>> Animation<B> {
         row.try_reserve_exact(frame.size.width as usize).map_err(|_| PictureError::NoMemory)?;
         row.resize(frame.size.width as usize, 0);
         let (mut filled, mut number) = (0, 0);
+        memory::room(UNPACKING_BYTES)?;
         let mut decoder = Decoder::new(BitOrder::Lsb, bits);
         let mut pieces = Pieces { bytes, at: frame.data + 1 };
         let mut data: &[u8] = &[];

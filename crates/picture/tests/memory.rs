@@ -5,6 +5,7 @@ use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 use std::fs;
 use std::path::PathBuf;
+use std::ptr;
 
 use duffos_fs::crc::Crc32;
 use duffos_picture::{Animation, PictureError, Size, decode, probe};
@@ -14,6 +15,8 @@ thread_local! {
     /// test has a thread of its own, so they do not count for each other.
     static USED: Cell<usize> = const { Cell::new(0) };
     static MOST: Cell<usize> = const { Cell::new(0) };
+    /// How much there is of it altogether.
+    static THERE: Cell<usize> = const { Cell::new(isize::MAX as usize) };
 }
 
 /// A program has 256 KiB for its stack.
@@ -28,6 +31,9 @@ static COUNTER: Counter = Counter;
 // counted beside it are numbers of the thread that need no memory of their own.
 unsafe impl GlobalAlloc for Counter {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        if USED.get().wrapping_add(layout.size()).cast_signed() > THERE.get().cast_signed() {
+            return ptr::null_mut();
+        }
         // SAFETY: the caller keeps to the rules for this very call.
         let memory = unsafe { System.alloc(layout) };
         if !memory.is_null() {
@@ -315,6 +321,31 @@ fn a_gif_whose_pictures_are_undone_takes_two_pictures() {
     });
     assert_eq!(count, 4);
     assert!(two <= promised(size) + 4 * size.pixels() as usize, "{two}");
+}
+
+#[test]
+fn a_computer_without_enough_memory_is_an_error() {
+    // Whoever asks in the ordinary way for what is not there ends the program, and
+    // with it this test. A thousand bytes for this and that are there.
+    for name in ["plain.png", "plain.gif", "plain.jpg", "plain-steps.jpg", "plain-turned.jpg", "rgba16-interlaced.png", "apart.jpg", "v3-24.bmp", "v3-8-runs.bmp"] {
+        let bytes = sample(name);
+        let size = probe(&bytes).unwrap().1;
+        let (picture, enough) = most(|| decode(&bytes, size));
+        let mut refused = 0;
+        for there in (0..150).map(|part| 1000 + enough * part / 100) {
+            THERE.set(there);
+            let (less, _) = most(|| decode(&bytes, size));
+            THERE.set(isize::MAX as usize);
+            if less.is_err() {
+                assert_eq!(less, Err(PictureError::NoMemory), "{name}, {there} bytes of {enough}");
+                refused += 1;
+            } else {
+                assert!(less == picture, "{name}");
+            }
+        }
+        // And in the end there is enough.
+        assert!((50..150).contains(&refused), "{name}: {refused}");
+    }
 }
 
 #[test]

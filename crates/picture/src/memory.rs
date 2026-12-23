@@ -5,6 +5,7 @@
 //! for in the other way, which can be answered with no.
 
 use alloc::vec::Vec;
+use core::hint::black_box;
 
 use crate::{PictureError, Size};
 
@@ -22,7 +23,12 @@ pub fn pixels(size: Size) -> Result<Vec<u32>, PictureError> {
 /// back at once.
 pub fn room(bytes: u64) -> Result<(), PictureError> {
     let count = usize::try_from(bytes).map_err(|_| PictureError::NoMemory)?;
-    Vec::<u8>::new().try_reserve_exact(count).map_err(|_| PictureError::NoMemory)
+    let mut room = Vec::<u8>::new();
+    room.try_reserve_exact(count).map_err(|_| PictureError::NoMemory)?;
+    // Memory that nobody touches need not be asked for at all, as far as the compiler
+    // is concerned, and then there would always be enough of it.
+    black_box(room.as_ptr());
+    Ok(())
 }
 
 /// The pixels as bytes, which is what decoders write. They write into the
