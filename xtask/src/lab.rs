@@ -1241,9 +1241,9 @@ mod tests {
         assert_eq!(order(&["file", "/a.txt", "hello"]).unwrap(), Order::File("/a.txt".into(), b"hello".to_vec()));
         assert_eq!(order(&["bytes", "/big", "4096"]).unwrap(), Order::Bytes("/big".into(), 4096));
         assert_eq!(order(&["chunks", "/c", "piece by piece"]).unwrap(), Order::Chunks("/c".into(), b"piece by piece".to_vec()));
-        // 2026-12-10 12:34:56 UTC.
         assert_eq!(order(&["page", "/a", "redirect", "../b"]).unwrap(), Order::Redirect("/a".into(), "../b".into()));
         assert_eq!(order(&["page", "/a", "cut", "100"]).unwrap(), Order::Cut("/a".into(), 100));
+        // 2026-12-10 12:34:56 UTC.
         assert_eq!(order(&["time", "2026-12-10", "12:34:56"]).unwrap(), Order::Time(1_796_906_096));
         assert_eq!(order(&["time", "off"]).unwrap(), Order::TimeServer(false));
         assert_eq!(order(&["connect", "5000", "hello there"]).unwrap(), Order::Connect(5000, "hello there".into()));
