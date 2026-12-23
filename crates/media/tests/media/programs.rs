@@ -106,7 +106,15 @@ fn compare_exact(seed: u64, count: usize) {
         let channel_count = channels.to_string();
         let bytes = folder.convert(&["-f", "s32le", "-ar", &rate, "-ac", &channel_count, "-i", "in.raw"], &options, name);
         let form = if sample == Sample::F32 { "f32le" } else { "s32le" };
-        let expected = mixed(&folder.convert(&["-i", name], &words(&["-f", form]), "out.raw"), sample, channels);
+        let mut theirs = folder.convert(&["-i", name], &words(&["-f", form]), "out.raw");
+        if theirs.is_empty() && name == "out.flac" {
+            // Once in a thousand times it does not find the frames it has written, if they are
+            // very large. Then what it was given has to come out.
+            let kept: i32 = if options.contains(&"s16".to_owned()) { !0xFFFF } else { !0 };
+            let given = fs::read(folder.path("in.raw")).unwrap();
+            theirs = given.as_chunks::<4>().0.iter().flat_map(|&sample| (i32::from_le_bytes(sample) & kept).to_le_bytes()).collect();
+        }
+        let expected = mixed(&theirs, sample, channels);
 
         let (info, frames) = heard(&bytes).unwrap_or_else(|error| panic!("{options:?}: {error}"));
         assert_eq!((info.frames, info.rate.to_string(), info.channels as usize), (Some(moments as u64), rate, channels), "{options:?}");
