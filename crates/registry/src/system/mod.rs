@@ -2,12 +2,12 @@
 //!
 //! The kernel acts on some values of the branch `system`. They are in
 //! groups, each in a file of its own: the screen, the taskbar, the desktop,
-//! the menus and the keyboard, the windows, the notices, what things look like,
-//! the language, and the processors. This module is where they are named, read into
-//! the one structure the kernel works with ([`Settings`]), and turned back into
-//! values when a setting changes. The kernel uses it to build its view of the
-//! branch, and the Settings program to show that view and to change it: both read the
-//! same values in the same way.
+//! the menus and the keyboard, the windows, the notices, what things look
+//! like, the language, and the processors. This module is where they are named,
+//! read into the one structure the kernel works with ([`Settings`]), and turned
+//! back into values when a setting changes. The kernel uses it to build its view
+//! of the branch, and the Settings program to show that view and to change it:
+//! both read the same values in the same way.
 //!
 //! A value that is not what its key is for (a colour that does not exist, a
 //! text where yes or no belongs) stays in the registry as it is, and what
