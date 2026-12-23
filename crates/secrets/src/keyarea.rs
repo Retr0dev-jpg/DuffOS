@@ -60,11 +60,15 @@
 //!
 //! # Changing it
 //!
-//! A change goes to the second copy, then the disk is flushed, then it goes to
-//! the first. At every moment one of the two is whole, with the passwords from
-//! before the change or with those after it. If the power goes in between, the
-//! two differ, and a password that was taken away still stands in one of them:
-//! [`KeyArea::has_to_be_written`] says so.
+//! A change goes to one copy, then the disk is flushed, then it goes to the
+//! other. The second copy comes first, unless it is the only good one or the
+//! newer one: then the first does. So at every moment one of the two is whole,
+//! with the passwords from before the change or with those after it, also when
+//! the power goes again while the area is put in order. [`KeyArea::write`] sees
+//! to it, because with neither of them the whole disk is lost.
+//!
+//! If the power goes in between, the two differ, and a password that was taken
+//! away still stands in one of them: [`KeyArea::has_to_be_written`] says so.
 //!
 //! The volume key stays the same all the time. Whoever has a copy of the area
 //! from before and knows a password from then can go on opening the disk with
@@ -206,8 +210,11 @@ pub struct KeyArea {
     /// Everything up to the sum, as it is on the disk. What this version does
     /// not know in it stays as it was.
     bytes: [u8; SUM],
-    /// The two copies on the disk were not both good and the same.
+    /// The two copies on the disk are not both good and the same.
     differs: bool,
+    /// The copy that is not to be written over before the other one is good:
+    /// the one this was read from. A number in [`COPIES`].
+    good: usize,
 }
 
 impl KeyArea {
@@ -224,6 +231,7 @@ impl KeyArea {
         let mut area = Self {
             bytes: [0; SUM],
             differs: true,
+            good: 0,
         };
         area.put(0, MARK);
         area.put(VERSION_AT, &VERSION.to_le_bytes());
@@ -245,10 +253,12 @@ impl KeyArea {
                 // The generation begins anew at zero after its largest value,
                 // so what counts is which of the two is a little ahead.
                 let ahead = second.number(GENERATION).wrapping_sub(first.number(GENERATION));
-                let newer = if (1..=u32::MAX / 2).contains(&ahead) { second } else { first };
-                Ok(Self { differs, ..newer })
+                let second_is_newer = (1..=u32::MAX / 2).contains(&ahead);
+                let (newer, good) = if second_is_newer { (second, 1) } else { (first, 0) };
+                Ok(Self { differs, good, ..newer })
             }
-            (Ok(good), Err(_)) | (Err(_), Ok(good)) => Ok(Self { differs: true, ..good }),
+            (Ok(first), Err(_)) => Ok(Self { differs: true, good: 0, ..first }),
+            (Err(_), Ok(second)) => Ok(Self { differs: true, good: 1, ..second }),
             // The one that says more about what is wrong.
             (Err(first), Err(second)) => Err(match (first, second) {
                 (KeyAreaError::Unknown, _) | (_, KeyAreaError::Unknown) => KeyAreaError::Unknown,
@@ -272,6 +282,7 @@ impl KeyArea {
         let area = Self {
             bytes: *bytes,
             differs: false,
+            good: 0,
         };
         // Whoever opens the disk uses this cipher on pieces of this size and
         // looks at neither again. If they were others, the disk would read as
@@ -289,16 +300,28 @@ impl KeyArea {
         }
     }
 
-    /// What has to be written to the disk after a change: to the second of
-    /// [`COPIES`], then, after a flush, to the first.
-    pub fn write(&mut self) -> [u8; AREA_BYTES] {
+    /// Writes the area to the disk, after a change or because it
+    /// [has to be written](Self::has_to_be_written).
+    ///
+    /// `put` is called for each copy with its place, in bytes from the start of
+    /// the partition, and has to write it there *and flush the disk* before it
+    /// answers. After an error nothing more is written: the other copy may be
+    /// the only good one. It can be tried again then. Which of the changes made
+    /// it to the disk, only reading the area again can tell.
+    pub fn write<E>(&mut self, mut put: impl FnMut(u64, &[u8; AREA_BYTES]) -> Result<(), E>) -> Result<(), E> {
         let generation = self.number(GENERATION).wrapping_add(1);
         self.put(GENERATION, &generation.to_le_bytes());
-        self.differs = false;
         let mut copy = [0; AREA_BYTES];
         copy[..SUM].copy_from_slice(&self.bytes);
         copy[SUM..END].copy_from_slice(&Sha256::of(&self.bytes));
-        copy
+
+        self.differs = true;
+        for number in [1 - self.good, self.good] {
+            put(COPIES[number], &copy)?;
+            self.good = number;
+        }
+        self.differs = false;
+        Ok(())
     }
 
     /// Whether the copies on the disk are not both good and the same: one is

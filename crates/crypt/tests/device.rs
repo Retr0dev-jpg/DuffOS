@@ -395,8 +395,11 @@ fn a_volume_is_locked_and_opened_with_the_password_and_with_the_recovery_key() {
     for (slot, secret) in [(password, &b"a good password"[..]), (recovery, &recovery_key)] {
         area.add(slot, secret, &key, &dice.bytes(56).try_into().unwrap(), LITTLE, &mut memory).unwrap();
     }
-    let copy = area.write();
-    COPIES.iter().rev().for_each(|place| disk.write(place / SECTOR_SIZE as u64, &copy).unwrap());
+    area.write(|place, copy| {
+        disk.write(place / SECTOR_SIZE as u64, copy)?;
+        disk.flush()
+    })
+    .unwrap();
 
     let layout = Format { label: "Secret", serial: 1, hidden_sectors: 0, cluster_bytes: None, made: MADE };
     let mut encrypted = Encrypted::open(&mut disk, &key, data.clone()).unwrap();

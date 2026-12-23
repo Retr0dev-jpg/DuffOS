@@ -281,6 +281,21 @@ fn open(area: &KeyArea, secret: &[u8], kind: Kind) -> Result<usize, KeyAreaError
     Ok(slot)
 }
 
+/// Writes the area to a disk that takes everything, and gives what went to both
+/// places.
+fn written(area: &mut KeyArea) -> [u8; AREA_BYTES] {
+    let mut copies = Vec::new();
+    let written = area.write(|_, copy| {
+        copies.push(*copy);
+        Ok::<(), ()>(())
+    });
+    assert_eq!(written, Ok(()));
+    assert!(!area.has_to_be_written());
+    assert_eq!(copies.len(), COPIES.len());
+    assert!(copies[0] == copies[1]);
+    copies[0]
+}
+
 /// Puts the sum right again after a change, as somebody would who means harm.
 fn with_sum(mut copy: [u8; AREA_BYTES]) -> [u8; AREA_BYTES] {
     let sum = Sha256::of(&copy[..2176]);
@@ -292,7 +307,7 @@ fn with_sum(mut copy: [u8; AREA_BYTES]) -> [u8; AREA_BYTES] {
 fn the_area_is_what_another_program_makes_by_its_description() {
     // The whole area as a script makes it with the reference implementation
     // of Argon2 and with libsodium, from the description of the format.
-    let copy = area().write();
+    let copy = written(&mut area());
     assert_eq!(Sha256::of(&copy)[..], bytes("79315281c99fa815941430426d5ff899368e10fece9167127e77919941f5d87e"));
     assert_eq!(copy[128..144], bytes("01010000400000000200000001000000"));
     // The key is nowhere in it.
@@ -303,7 +318,7 @@ fn the_area_is_what_another_program_makes_by_its_description() {
 #[test]
 fn what_is_written_is_read_again() {
     let mut area = area();
-    let copy = area.write();
+    let copy = written(&mut area);
     let read = KeyArea::read(&copy, &copy).unwrap();
     assert!(!read.has_to_be_written());
     assert_eq!(read.data(), DATA);
@@ -326,7 +341,7 @@ fn each_slot_opens_with_its_own_secret_and_no_other() {
         assert_eq!(add(&mut area, Slot { kind, user: number as u8, name: secret }, secret.as_bytes()), Ok(number));
     }
     assert_eq!(add(&mut area, ANNA, b"nine"), Err(KeyAreaError::Full));
-    let copy = area.write();
+    let copy = written(&mut area);
     let area = KeyArea::read(&copy, &copy).unwrap();
     for (number, secret) in secrets.iter().enumerate() {
         let (kind, other) = match number % 3 {
@@ -346,13 +361,13 @@ fn each_slot_opens_with_its_own_secret_and_no_other() {
 #[test]
 fn a_password_that_is_taken_away_opens_nothing_and_the_last_one_stays() {
     let mut area = area();
-    let old = area.write();
+    let old = written(&mut area);
     assert_eq!(add(&mut area, ANNA, b"new"), Ok(2));
     assert_eq!(area.remove(0), Ok(()));
     assert_eq!(open(&area, b"secret", Kind::Password), Err(KeyAreaError::WrongSecret));
     assert_eq!(open(&area, b"new", Kind::Password), Ok(2));
     // Nothing of the old slot is left.
-    let new = area.write();
+    let new = written(&mut area);
     assert!(new[128..384].iter().all(|byte| *byte == 0));
     assert_eq!([0, 3, SLOTS, usize::MAX].map(|number| area.remove(number)), [Err(KeyAreaError::NoSuchSlot); 4]);
     assert_eq!(area.remove(1), Ok(()));
@@ -374,13 +389,101 @@ fn a_password_that_is_taken_away_opens_nothing_and_the_last_one_stays() {
 }
 
 #[test]
+fn the_only_good_copy_is_written_last() {
+    /// The places in the order they are written in, if the disk takes so many.
+    fn order(area: &mut KeyArea, takes: usize) -> Vec<u64> {
+        let mut places = Vec::new();
+        let done = area.write(|place, _| {
+            places.push(place);
+            if places.len() > takes { Err(()) } else { Ok(()) }
+        });
+        assert_eq!(done.is_ok(), takes >= 2);
+        assert_eq!(area.has_to_be_written(), takes < 2);
+        places
+    }
+    let [first, second] = COPIES;
+    let mut area = area();
+    let old = written(&mut area);
+    let new = written(&mut area);
+    let bad = [0; AREA_BYTES];
+    for (copy_1, copy_2, expected) in [
+        (&new, &new, [second, first]),
+        (&new, &old, [second, first]),
+        (&new, &bad, [second, first]),
+        (&old, &new, [first, second]),
+        (&bad, &new, [first, second]),
+    ] {
+        let read = || KeyArea::read(copy_1, copy_2).unwrap();
+        let mut area = read();
+        assert_eq!(order(&mut area, 2), expected);
+        // Both are good now, and remain so in either order.
+        assert_eq!(order(&mut area, 2), expected);
+        // The disk refuses the first one: the good one is not touched, now or
+        // when it is tried again.
+        let mut area = read();
+        assert_eq!(order(&mut area, 0), expected[..1]);
+        assert_eq!(order(&mut area, 2), expected);
+        // It refuses the second one, which is damaged by that. The one that was
+        // written before is the good one now.
+        let mut area = read();
+        assert_eq!(order(&mut area, 1), expected);
+        assert_eq!(order(&mut area, 2), [expected[1], expected[0]]);
+    }
+    assert_eq!(order(&mut KeyArea::new([0; 16], DATA).unwrap(), 2), [second, first]);
+}
+
+#[test]
+fn the_disk_can_be_opened_however_often_the_power_goes() {
+    // A disk that has the two copies and nothing else. When the power goes, any
+    // of the eight sectors of the copy that is being written have arrived.
+    const SECTOR: usize = 512;
+    let mut dice = Rng(0xC07);
+    let mut disk = [written(&mut area()); 2];
+    let mut cuts = [0; 2];
+    for round in 1..=5000 {
+        let mut area = KeyArea::read(&disk[0], &disk[1]).unwrap();
+        // What a cut has left is put in order first, and that is cut as often.
+        if !area.has_to_be_written() {
+            area.set_label(&round.to_string());
+        }
+        // While the first copy is written, the second, or not at all.
+        let cut = dice.below(3);
+        let mut done = 0;
+        let _ = area.write(|place, copy| {
+            let old = &mut disk[COPIES.iter().position(|copy| *copy == place).unwrap()];
+            if done == cut {
+                cuts[done] += 1;
+                for (old, new) in old.chunks_mut(SECTOR).zip(copy.chunks(SECTOR)) {
+                    if dice.below(2) == 0 {
+                        old.copy_from_slice(new);
+                    }
+                }
+                return Err(());
+            }
+            *old = *copy;
+            done += 1;
+            Ok(())
+        });
+        let left = KeyArea::read(&disk[0], &disk[1]).unwrap_or_else(|error| panic!("round {round}: {error}"));
+        assert_eq!(left.slots().collect::<Vec<_>>(), [(0, ANNA), (1, RECOVERY)]);
+        if done > 0 {
+            // One copy with the change is there, so the change holds.
+            assert_eq!(left.label(), area.label(), "round {round}");
+        }
+    }
+    assert!(cuts.iter().all(|cuts| *cuts > 1000), "{cuts:?}");
+    let area = KeyArea::read(&disk[0], &disk[1]).unwrap();
+    assert_eq!(open(&area, b"secret", Kind::Password), Ok(0));
+}
+
+#[test]
 fn the_generations_go_round() {
-    let mut last = area().write();
+    let mut last = written(&mut area());
     last[12..16].fill(0xFF);
     let last = with_sum(last);
     let mut area = KeyArea::read(&last, &last).unwrap();
     area.set_label("later");
-    let next = area.write();
+    let next = written(&mut area);
     assert_eq!(next[12..16], [0; 4]);
     for (copy_1, copy_2) in [(last, next), (next, last)] {
         assert_eq!(KeyArea::read(&copy_1, &copy_2).unwrap().label(), "later");
@@ -390,9 +493,9 @@ fn the_generations_go_round() {
 #[test]
 fn every_wrong_bit_is_noticed_and_the_other_copy_takes_over() {
     let mut area = area();
-    let good = area.write();
+    let good = written(&mut area);
     area.set_label("newer");
-    let newer = area.write();
+    let newer = written(&mut area);
     for bit in 0..2208 * 8 {
         let mut damaged = newer;
         damaged[bit / 8] ^= 1 << (bit % 8);
@@ -415,7 +518,7 @@ fn every_wrong_bit_is_noticed_and_the_other_copy_takes_over() {
 
 #[test]
 fn a_piece_of_an_area_is_none() {
-    let good = area().write();
+    let good = written(&mut area());
     for length in 0..2208 {
         let expected = if length < 8 { KeyAreaError::NoKeyArea } else { KeyAreaError::Damaged };
         assert_eq!(KeyArea::read(&good[..length], &[0; AREA_BYTES]).unwrap_err(), expected, "{length} bytes");
@@ -427,7 +530,7 @@ fn a_piece_of_an_area_is_none() {
 
 #[test]
 fn what_this_version_does_not_know_is_not_opened_by_it() {
-    let good = area().write();
+    let good = written(&mut area());
     // The version, the cipher, the size of a piece.
     for (at, value) in [(8, 0u32), (8, 2), (32, 0), (32, 2), (36, 512), (36, 0), (36, 8192)] {
         let mut other = good;
@@ -444,7 +547,7 @@ fn what_this_version_does_not_know_is_not_opened_by_it() {
     let mut area = KeyArea::read(&with_sum(later), &[]).unwrap();
     assert_eq!(area.slots().count(), 2);
     assert_eq!(add(&mut area, ANNA, b"next"), Ok(3));
-    assert_eq!(area.write()[128 + 2 * 256], 3);
+    assert_eq!(written(&mut area)[128 + 2 * 256], 3);
     // It opens nothing here, so it does not count as the last one.
     assert_eq!([area.remove(0), area.remove(1)], [Ok(()); 2]);
     assert_eq!(area.remove(3), Err(KeyAreaError::LastSlot));
@@ -467,14 +570,14 @@ fn the_data_are_behind_the_area_and_in_whole_pieces() {
         DATA_START..u64::MAX,
     ];
     for data in good {
-        let copy = KeyArea::new([0; 16], data.clone()).unwrap().write();
+        let copy = written(&mut KeyArea::new([0; 16], data.clone()).unwrap());
         assert_eq!(KeyArea::read(&copy, &copy).unwrap().data(), data);
     }
     for data in bad {
         assert_eq!(KeyArea::new([0; 16], data.clone()).unwrap_err(), KeyAreaError::Range, "{data:?}");
     }
     // Nor does one that was read say so.
-    let good = area().write();
+    let good = written(&mut area());
     let long = |value: u64| value.to_le_bytes();
     for (begin, length) in [(0, piece), (DATA_START, 0), (DATA_START, u64::MAX), (last, piece), (DATA_START, 100)] {
         let mut other = good;
@@ -486,7 +589,7 @@ fn the_data_are_behind_the_area_and_in_whole_pieces() {
 
 #[test]
 fn a_slot_opens_only_where_it_was_made_and_as_it_was_made() {
-    let good = area().write();
+    let good = written(&mut area());
     let opens = |copy: [u8; AREA_BYTES]| {
         let area = KeyArea::read(&with_sum(copy), &[]).unwrap();
         // With the memory it had, so that nobody asks for more.
@@ -521,7 +624,7 @@ fn a_slot_opens_only_where_it_was_made_and_as_it_was_made() {
 fn a_slot_cannot_ask_for_everything_and_does_not_hide_the_others() {
     let mut area = area();
     add(&mut area, ANNA, b"third").unwrap();
-    let good = area.write();
+    let good = written(&mut area);
     // Memory, rounds, lanes of the first slot.
     for (at, value) in [(132, u32::MAX), (132, 0), (136, u32::MAX), (136, 0), (140, 0), (140, 2)] {
         let mut other = good;
@@ -542,14 +645,14 @@ fn names_that_are_too_long_end_with_a_whole_letter() {
     area.set_label(&["a", &long].concat());
     assert_eq!(area.label(), ["a", &"è".repeat(31)].concat());
     // Nor is half a letter on the disk.
-    assert_eq!(area.write()[126..128], [0xA8, 0]);
+    assert_eq!(written(&mut area)[126..128], [0xA8, 0]);
     area.set_label("short");
     assert_eq!(area.label(), "short");
     let full = "0123456789abcdef".repeat(4);
     let number = add(&mut area, Slot { name: &full, ..ANNA }, b"x").unwrap();
     assert_eq!(area.slots().find(|(slot, _)| *slot == number).unwrap().1.name, full);
     // One that is no text any more ends where it stops being one.
-    let mut copy = area.write();
+    let mut copy = written(&mut area);
     copy[64..70].copy_from_slice(b"ab\xFFcd\0");
     assert_eq!(KeyArea::read(&with_sum(copy), &[]).unwrap().label(), "ab");
 }
@@ -557,7 +660,7 @@ fn names_that_are_too_long_end_with_a_whole_letter() {
 #[test]
 fn an_area_of_dice_gives_errors_and_no_panic() {
     let mut dice = Rng(0x9E37_79B9_7F4A_7C15);
-    let good = area().write();
+    let good = written(&mut area());
     let mut read = 0;
     for _ in 0..3000 {
         let mut copy = good;
@@ -579,7 +682,7 @@ fn an_area_of_dice_gives_errors_and_no_panic() {
             let _ = area.remove(number);
         }
         assert!(area.slots().count() >= 1);
-        let copy = area.write();
+        let copy = written(&mut area);
         assert!(KeyArea::read(&copy, &copy).is_ok());
     }
     assert!(read > 1000, "only {read} could be read");
