@@ -66,6 +66,13 @@ of phase 6 stays as well: tests come when the code is written. While a step
 is written it is only compiled; its tests, the lints and its scenarios run
 when all of it is there.
 
+What the user has said about commits and pushes in this phase, on 22
+December 2026: the work, and its commits on the branch of this phase, were
+asked for together with the whole list. That branch may be pushed to GitHub,
+in both repositories, at the end of every wave, after the tests. Everything
+else still needs their word each time: the main branch, tags, releases and
+pull requests.
+
 **One rule changes, by the user's own list.** "Everything in English" was
 the rule for the text the system shows as well, and "no translation
 system" went with it. From this phase on:
@@ -188,7 +195,7 @@ machine; the kernel keeps the part that touches registers.
 
 | Step | What |
 |---|---|
-| 3.1 | `kernel/src/irq.rs`: interrupts of PCI devices by MSI-X, MSI or a line, and tasks that sleep until one comes |
+| 3.1 | `kernel/src/irq/`: interrupts of PCI devices by MSI-X, MSI or a line, and tasks that sleep until one comes |
 | 3.2, 3.3, 3.4 | USB, SATA and the network adapter by interrupt |
 | 3.5 | The interrupt lines of boards without MSI, read from ACPI |
 | 3.6 | The USB driver divided by what it does: the tree of devices, classes, storage, input |
@@ -376,9 +383,9 @@ stands once here and holds for all steps.
 
 **Processor and interrupts**
 
-- `irq.rs` is the only place that gives out interrupt vectors, from 0x50 to
-  0x7F. Whoever has none goes on by asking, as today: no driver fails for
-  want of an interrupt.
+- `kernel/src/irq/` is the only place that gives out interrupt vectors, from
+  0x50 to 0x7F. Whoever has none goes on by asking, as today: no driver
+  fails for want of an interrupt.
 - The page of code that starts a further processor is also the one that
   wakes the machine from deep sleep.
 - A panic stops the other processors first and writes to the disk then. A
@@ -436,8 +443,10 @@ stands once here and holds for all steps.
 - HTTPS, printing and cameras are work for programs, not for the kernel: a
   mistake in a decoder then ends a program and nothing else.
 - One format of sound crosses the border to the kernel. The SDK converts.
-- A driver that cannot be tried here is written from the maker's documents
-  and says so in the log and in the README.
+- A driver that cannot be tried here is written from the maker's documents,
+  or, where those cannot be had, from what other free systems do with the
+  device: facts are taken from them (numbers, meanings of bits, the order of
+  steps) and no code. It says so in the log and in the README.
 
 **The desktop**
 
@@ -553,8 +562,8 @@ No plan changes these, and each is said in the README when its time comes:
 4. Installing beside Windows needs free space on the disk, which Windows
    itself has to make. DuffOS does not shrink a volume of another system.
 5. Deep sleep is off until it has been tried on the machine in question.
-6. What concerns real hardware is written from documents and was tried
-   against QEMU only.
+6. What concerns real hardware is written from documents, or from what other
+   systems do, and was tried against QEMU only.
 
 ## At the end of every wave
 
