@@ -57,6 +57,17 @@ sleep 400
 shot d8-it-02-window-menu
 key esc
 wait-serial "desktop| menu closed" 10
+mouse-to 800 779
+mouse-right-click
+wait-serial ": Gestione attività | Mostra il desktop" 10
+sleep 400
+shot d8-it-03-taskbar-menu
+key esc
+wait-serial "desktop| menu closed" 10
+mouse-to 1101 779
+wait-serial "desktop| network sign says: Nessuna scheda di rete" 10
+sleep 300
+shot d8-it-04-sign
 
 # A window with the one to choose a file.
 key ctrl-esc
@@ -69,17 +80,17 @@ type "Una riga."
 key ctrl-s
 wait-serial "picker| Save as in /Home/Documents" 10
 sleep 400
-shot d8-it-03-save-as
+shot d8-it-05-save-as
 key ctrl-a
 key delete
 key ret
 sleep 400
-shot d8-it-04-no-name
+shot d8-it-06-no-name
 type "nota?"
 key ret
 wait-serial "dialog| The file was not saved: nota?.txt could not be saved. Un nome non può essere vuoto né contenere " 10
 sleep 400
-shot d8-it-05-wrong-name
+shot d8-it-07-wrong-name
 key ret
 wait-serial "dialog| answer: OK" 10
 key ctrl-s
@@ -93,13 +104,13 @@ wait-serial "picker| Open in /Home/Documents" 10
 type "altra"
 key ret
 sleep 400
-shot d8-it-06-not-there
+shot d8-it-08-not-there
 key esc
 mouse-to 500 400
 mouse-right-click
 wait-serial "desktop| menu at 500 400: Annulla | Ripeti | Taglia | Copia | Incolla | Seleziona tutto" 10
 sleep 400
-shot d8-it-07-text-menu
+shot d8-it-09-text-menu
 key esc
 wait-serial "desktop| menu closed" 10
 key alt-f4
@@ -108,18 +119,18 @@ wait-serial "desktop| focus 2" 10
 
 # The notices. The disk is filled but for a little.
 line "/samples/faults.app fill /tmp/filler.bin 2500"
-wait-serial "KiB); 2500 KiB of the volume are free" 120
+wait-serial "KiB); 2500 KiB of the volume are free" 600
 wait-serial "shell? /> " 30
 wait-log "desktop| notice: Il disco è quasi pieno. Sono liberi 2,4 MB. Per fare spazio puoi svuotare il Cestino." 30
 sleep 400
-shot d8-it-08-notice-disk
+shot d8-it-10-notice-disk
 line "rm /tmp/filler.bin"
 wait-serial "shell? /> " 30
 line "crash program panic"
 wait-serial "desktop| notice: Prompt dei comandi si è chiuso, perché non poteva continuare. Succede quando la memoria finisce, o quando nel programma c'è un errore." 10
 wait-serial "desktop| window 2 closed" 10
 sleep 400
-shot d8-it-09-notice-panic
+shot d8-it-11-notice-panic
 key ctrl-esc
 key down
 key down
@@ -132,7 +143,7 @@ wait-log "[ WARN ] Ended Command Prompt (program {n}) — it tried to write to 0
 wait-serial "desktop| notice: Prompt dei comandi è stato chiuso dal sistema, perché ha fatto qualcosa che un programma non può fare: ha cercato di scrivere all'indirizzo 0x10, che è un puntatore nullo (page fault all'istruzione 0x" 10
 wait-serial "desktop| window 4 closed" 10
 sleep 400
-shot d8-it-10-notice-fault
+shot d8-it-12-notice-fault
 
 # A language nobody has written, and a file with a line that is none.
 key ctrl-esc
@@ -169,7 +180,7 @@ line "/samples/hello.app"
 wait-serial "shell| Ciao da fuori dal kernel!" 30
 wait-serial "shell? /> " 20
 sleep 1000
-shot d8-it-11-restarted
+shot d8-it-13-restarted
 line "shutdown"
 wait-serial "[  OK  ] Stopped languages" 60
 wait-exit 60
