@@ -26,11 +26,22 @@ impl TaskSet {
         self.0 |= Self::bit(slot);
     }
 
+    /// Takes the task in the slot `slot` out of the set.
+    pub fn remove(&mut self, slot: usize) {
+        self.0 &= !Self::bit(slot);
+    }
+
     /// The set with the task in the slot `slot` as well.
     #[must_use]
     pub fn with(mut self, slot: usize) -> Self {
         self.insert(slot);
         self
+    }
+
+    /// Everybody who is in one of the two sets.
+    #[must_use]
+    pub fn and(self, other: Self) -> Self {
+        Self(self.0 | other.0)
     }
 
     pub fn contains(self, slot: usize) -> bool {
@@ -75,9 +86,13 @@ mod tests {
         set.insert(5);
         assert_eq!(set.len(), 2);
         assert!(set.contains(5) && set.contains(127) && !set.contains(6));
+        assert_eq!(set.and(TaskSet::EMPTY.with(5).with(6)).slots().collect::<Vec<_>>(), [5, 6, 127]);
         assert_eq!(set.with(64).slots().collect::<Vec<_>>(), [5, 64, 127]);
         // The set itself is as it was.
         assert_eq!(set.slots().collect::<Vec<_>>(), [5, 127]);
+        set.remove(5);
+        set.remove(6);
+        assert_eq!(set, TaskSet::EMPTY.with(127));
         assert_eq!(TaskSet::EMPTY.slots().next(), None);
     }
 
