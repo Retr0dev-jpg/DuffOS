@@ -71,13 +71,16 @@
 //! host-missing "<path>"         fail if the guest path exists
 //! host-same ["<partition>"]     fail unless the disk that is looked at, or that
 //!                               partition of it, is byte for byte what it was when it
-//!                               was made. What the options of a scenario do to a disk
-//!                               that is kept (zero-sector, boot-options) does not count
+//!                               was made. Of several scenarios that go on with one
+//!                               disk the first has made it; what the options of the
+//!                               others do to it (zero-sector, disk-size,
+//!                               boot-options) does not count
 //! host-table <disk> ["<text>" ...]  check the partition table of a disk, both copies
-//!                               of it, and fail unless each <text> is in what it says,
-//!                               as "3 partitions". All of it is printed: a line for
-//!                               each partition with its number, name, kind, size and
-//!                               first sector, and how large the largest free piece is
+//!                               of it and where its partitions lie, and fail unless
+//!                               each <text> is in what it says, as "3 partitions". All
+//!                               of it is printed: a line for each partition with its
+//!                               number, name, kind, size and first sector, and how
+//!                               large the largest free piece is
 //! ```
 
 use std::ops::Range;
@@ -138,7 +141,7 @@ pub struct DiskOptions {
     pub boot_options: Option<String>,
     /// The size in MiB and the contents of each further disk, in the order
     /// of `Disks::targets`.
-    targets: Vec<(u32, Contents)>,
+    pub targets: Vec<(u32, Contents)>,
 }
 
 impl DiskOptions {
@@ -281,7 +284,7 @@ pub(super) fn prepare(
         let change = || {
             let mut changed = Vec::new();
             if let Some(text) = boot_options {
-                changed.push(disks::write_boot_options(&image, text)?);
+                changed.extend(disks::write_boot_options(&image, text)?);
             }
             for &sector in zero_sectors {
                 changed.push(disks::zero_sector(&image, sector)?);
@@ -301,7 +304,7 @@ pub(super) fn prepare(
         let file = folder.join(target.file());
         let make = || disks::make(&file, index, mib, contents, &sources);
         let told = boot_options.filter(|_| contents.is_duffos());
-        let change = || told.map(|text| disks::write_boot_options(&file, text)).into_iter().collect();
+        let change = || told.map_or(Ok(Vec::new()), |text| disks::write_boot_options(&file, text));
         if make_ready(&file, *keep_image, make, change)? {
             output.line(&format!("Further disk: {}", file.display()));
         }

@@ -597,6 +597,13 @@ mod tests {
         for pair in made.iter().flat_map(|chain| chain.windows(2)) {
             let [before, after] = [&pair[0], &pair[1]].map(|scenario| &scenario.options.config.firmware);
             assert!(!after.keep_variables || after.secure_boot == before.secure_boot, "{}", pair[1].name);
+            // And whoever goes on with the disks names none that the one
+            // before it does not have: what lies in the folder of the machine
+            // under that name is somebody else's.
+            let [before, after] = [&pair[0], &pair[1]].map(|scenario| &scenario.options);
+            let has_image = |options: &ScriptOptions| options.config.disks.media.has_disk_image();
+            let known = before.disk.targets.starts_with(&after.disk.targets) && (has_image(before) || !has_image(after));
+            assert!(!after.disk.keep_image || known, "{} keeps a disk that {} has not", pair[1].name, pair[0].name);
         }
         let mut seen: Vec<(String, usize)> = Vec::new();
         for (index, chain) in made.iter().enumerate() {

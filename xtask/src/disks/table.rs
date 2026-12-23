@@ -45,7 +45,7 @@ fn checked(disk: &mut ImageFile) -> Result<(Gpt, Vec<(u64, u64)>)> {
     if table.from_backup {
         return Err("the primary copy of the partition table is damaged".into());
     }
-    let backup = gpt::read(&mut WithoutPrimary(disk))
+    let backup = gpt::read(&mut WithoutPrimary { disk, sector_bytes: table.sector_bytes })
         .map_err(|_| "the backup copy of the partition table is not in order, or not in the last sector")?;
     let units = u64::from(table.sector_bytes) / SECTOR_SIZE as u64;
     let (first, last) = (units, disk.sectors - units);
@@ -53,7 +53,7 @@ fn checked(disk: &mut ImageFile) -> Result<(Gpt, Vec<(u64, u64)>)> {
     if table.partitions != backup.partitions || primary.same_in_both != copy.same_in_both {
         return Err("the two copies of the partition table say different things".into());
     }
-    if (primary.other * units, copy.other * units) != (last, first) {
+    if (primary.other, copy.other) != (last / units, first / units) {
         return Err("the two copies of the partition table do not name each other".into());
     }
     let old = mbr::read(disk).map_err(|e| format!("the first sector: {e}"))?;
@@ -73,6 +73,11 @@ fn checked(disk: &mut ImageFile) -> Result<(Gpt, Vec<(u64, u64)>)> {
             return Err(format!("{:?} and {:?} have some of the same sectors", pair[0].2, pair[1].2).into());
         }
     }
+    let (from, to) = primary.usable;
+    let usable = from.saturating_mul(units)..to.saturating_add(1).saturating_mul(units);
+    if let Some(one) = table.partitions.iter().find(|one| one.first_lba < usable.start || one.last_lba >= usable.end) {
+        return Err(format!("{:?} is outside of the sectors that the table has for partitions", one.name).into());
+    }
     let taken = taken.into_iter().map(|(first, end, _)| (first, end)).collect();
     Ok((table, taken))
 }
@@ -86,6 +91,8 @@ struct Header {
     same_in_both: Vec<u8>,
     /// Where the other copy has its header, in sectors of the table.
     other: u64,
+    /// The first and the last sector that partitions may lie in.
+    usable: (u64, u64),
     /// Where this copy has its entries, and how many bytes they are.
     entries: u64,
     entry_bytes: u64,
@@ -100,6 +107,7 @@ impl Header {
         Ok(Self {
             same_in_both: [&bytes[8..16], &bytes[40..72], &bytes[80..92]].concat(),
             other: number(32),
+            usable: (number(40), number(48)),
             entries: number(72),
             entry_bytes: small(80) * small(84),
         })
@@ -108,20 +116,30 @@ impl Header {
 
 /// A disk whose first copy of the table cannot be read, so that whoever wants
 /// the table takes the backup.
-struct WithoutPrimary<'a>(&'a mut ImageFile);
+struct WithoutPrimary<'a> {
+    disk: &'a mut ImageFile,
+    /// The sectors the table counts in. The backup is in the last of them, and
+    /// is looked for with those of the disk alone if the primary copy cannot
+    /// be read.
+    sector_bytes: u32,
+}
 
 impl BlockDevice for WithoutPrimary<'_> {
     fn sector_count(&self) -> u64 {
-        self.0.sector_count()
+        self.disk.sector_count()
+    }
+
+    fn native_sector_bytes(&self) -> u32 {
+        self.sector_bytes
     }
 
     fn read(&mut self, lba: u64, buffer: &mut [u8]) -> std::result::Result<(), BlockError> {
         // The header is in the second sector of the disk, however long those
         // are. The backup is far behind it.
-        if lba < self.0.sectors / 2 {
+        if lba < self.disk.sectors / 2 {
             return Err(BlockError::DeviceError);
         }
-        self.0.read(lba, buffer)
+        self.disk.read(lba, buffer)
     }
 
     fn write(&mut self, _: u64, _: &[u8]) -> std::result::Result<(), BlockError> {
@@ -135,6 +153,9 @@ impl BlockDevice for WithoutPrimary<'_> {
 
 #[cfg(test)]
 mod tests {
+    use duffos_fs::crc::crc32;
+    use duffos_fs::gpt::{GptPartition, Guid, Table};
+
     use super::super::{Contents, make, tests::NothingBuilt, tests::Temporary, windows, zero_sector};
     use super::*;
 
@@ -180,6 +201,115 @@ mod tests {
             after("table-two", 0, LAST - 32, &backup),
             "the two copies of the partition table say different things"
         );
+    }
+
+    /// Changes the header and the entries of one copy of the table, whose
+    /// header is in `sector`, and makes its checksums right again.
+    fn change_copy(disk: &Path, sector: u64, change: impl Fn(&mut [u8], &mut [u8])) {
+        let mut disk = ImageFile::open_to_change(disk).unwrap();
+        let (mut header, mut entries) = ([0; SECTOR_SIZE], [0; 32 * SECTOR_SIZE]);
+        disk.read(sector, &mut header).unwrap();
+        let place = u64::from_le_bytes(header[72..80].try_into().unwrap());
+        disk.read(place, &mut entries).unwrap();
+        change(&mut header, &mut entries);
+        header[88..92].copy_from_slice(&crc32(&entries).to_le_bytes());
+        header[16..20].fill(0);
+        let checksum = crc32(&header[..92]);
+        header[16..20].copy_from_slice(&checksum.to_le_bytes());
+        disk.write(place, &entries).unwrap();
+        disk.write(sector, &header).unwrap();
+    }
+
+    #[test]
+    fn a_table_with_the_right_checksums_can_be_wrong() {
+        let disk = Temporary::new("table-wrong");
+        let disk = &disk.0;
+        let put = |bytes: &mut [u8], at: usize, value: u64| bytes[at..at + 8].copy_from_slice(&value.to_le_bytes());
+
+        // Each copy says where the other one is.
+        for sector in [1, LAST] {
+            for elsewhere in [LAST - 1, u64::MAX] {
+                windows::make(disk, 0, 150, b"").unwrap();
+                change_copy(disk, sector, |header, _| put(header, 32, elsewhere));
+                assert_eq!(error_of(disk), "the two copies of the partition table do not name each other");
+            }
+        }
+
+        let both = |change: &dyn Fn(&mut [u8], &mut [u8])| {
+            windows::make(disk, 0, 150, b"").unwrap();
+            for sector in [1, LAST] {
+                change_copy(disk, sector, change);
+            }
+            error_of(disk)
+        };
+        // The second partition begins with the last sector of the first one,
+        // and the first partition with the last sector of the table.
+        let error = both(&|_, entries| put(entries, 128 + 32, 206_847));
+        assert_eq!(error, "\"EFI system partition\" and \"Microsoft reserved partition\" have some of the same sectors");
+        let error = both(&|_, entries| put(entries, 32, 33));
+        assert_eq!(error, "\"the partition table\" and \"EFI system partition\" have some of the same sectors");
+        // Partitions may lie in fewer sectors than there are: the last one
+        // reaches as far as sector 305151, the first one begins with 2048.
+        for (at, value, name) in [(48, 305_150, "Basic data partition"), (40, 2049, "EFI system partition")] {
+            let error = both(&|header, _| put(header, at, value));
+            assert_eq!(error, format!("{name:?} is outside of the sectors that the table has for partitions"));
+        }
+
+        // The first sector has a table of the older kind, for another type of
+        // partition than the one that stands for the whole disk.
+        windows::make(disk, 0, 150, b"").unwrap();
+        ImageFile::open_to_change(disk).unwrap().write(0, &super::super::mbr(150 * 2048)).unwrap();
+        assert_eq!(error_of(disk), "the first sector does not say that the disk has a GUID partition table");
+    }
+
+    /// A disk that counts in sectors of 4096 bytes.
+    struct LargeSectors(ImageFile);
+
+    impl BlockDevice for LargeSectors {
+        fn sector_count(&self) -> u64 {
+            self.0.sector_count()
+        }
+
+        fn native_sector_bytes(&self) -> u32 {
+            4096
+        }
+
+        fn read(&mut self, lba: u64, buffer: &mut [u8]) -> std::result::Result<(), BlockError> {
+            self.0.read(lba, buffer)
+        }
+
+        fn write(&mut self, lba: u64, data: &[u8]) -> std::result::Result<(), BlockError> {
+            self.0.write(lba, data)
+        }
+
+        fn flush(&mut self) -> std::result::Result<(), BlockError> {
+            self.0.flush()
+        }
+    }
+
+    #[test]
+    fn a_table_can_count_in_larger_sectors() {
+        let disk = Temporary::new("table-large-sectors");
+        make(&disk.0, 0, 64, Contents::Empty, &NothingBuilt).unwrap();
+        let mut large = LargeSectors(ImageFile::open_to_change(&disk.0).unwrap());
+        let mut table = Table::new(&large, Guid([1; 16])).unwrap();
+        let volume = GptPartition {
+            number: 0,
+            type_guid: Guid::BASIC_DATA,
+            unique_guid: Guid([2; 16]),
+            first_lba: 2048,
+            last_lba: 2048 + 16 * 2048 - 1,
+            name: "Volume".into(),
+        };
+        table.add(&volume).unwrap();
+        table.write(&mut large).unwrap();
+        assert_eq!(
+            describe(&disk.0).unwrap(),
+            "1 partition\n1 \"Volume\" (basic data partition, 16.0 MiB from sector 2048 on)\nlargest free piece: 47.0 MiB"
+        );
+        // The last sector of the disk has the header of the backup copy.
+        ImageFile::open_to_change(&disk.0).unwrap().write(64 * 2048 - 8, &[0; SECTOR_SIZE]).unwrap();
+        assert!(error_of(&disk.0).starts_with("the backup copy "));
     }
 
     #[test]

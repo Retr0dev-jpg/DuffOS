@@ -65,7 +65,7 @@ pub fn make(file: &Path, index: usize, mib: u32, stand_in: &[u8]) -> Result<()> 
 
     let (efi, volume) = (&table.partitions()[0], &table.partitions()[2]);
     disk.write_changes(efi.first_lba, &boot_volume(efi.sectors(), stand_in)?)?;
-    disk.write_changes(volume.first_lba, &known_volume(volume))
+    disk.write_changes(volume.first_lba, &known_volume(volume)).map(drop)
 }
 
 /// The EFI partition: FAT32, with the boot program in both of its places.

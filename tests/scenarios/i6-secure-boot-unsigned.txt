@@ -5,6 +5,6 @@ option secure-boot
 wait-serial "BdsDxe: failed to load Boot" 60
 wait-serial ": Access Denied" 20
 quit
-reject-serial "Stand-in"
-reject-serial "[  OK  ]"
+reject-serial "BdsDxe: starting Boot"
+reject-serial "DuffOS"
 host-same

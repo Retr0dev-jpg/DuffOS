@@ -148,7 +148,7 @@ fn mbr(sectors: u64) -> [u8; SECTOR_SIZE] {
 }
 
 /// Fills one 512-byte sector of a disk with zeros. Returns which bytes of the
-/// disk those are, as the other functions do that change one.
+/// disk those are, as [`grow`] does.
 pub fn zero_sector(image: &Path, sector: u64) -> Result<Range<u64>> {
     let mut file = fs::OpenOptions::new().write(true).open(image)?;
     let sectors = file.metadata()?.len() / SECTOR_SIZE as u64;
@@ -177,16 +177,15 @@ pub fn grow(image: &Path, mib: u64) -> Result<Range<u64>> {
 
 /// Tells the kernel on a disk how it is to start: `text` goes into the file
 /// that a person can write for it on the volume the firmware starts from.
-pub fn write_boot_options(image: &Path, text: &str) -> Result<Range<u64>> {
+/// Returns which bytes of the disk are others now.
+pub fn write_boot_options(image: &Path, text: &str) -> Result<Vec<Range<u64>>> {
     let mut disk = ImageFile::open_to_change(image)?;
     let table = gpt::read(&mut disk).map_err(|e| format!("{}: {e}", image.display()))?;
     let efi = table.partitions.iter().find(|partition| partition.type_guid == Guid::EFI_SYSTEM);
     let efi = efi.ok_or_else(|| format!("{} has no EFI partition", image.display()))?;
     let mut volume = disk.contents(efi)?;
     put_boot_options(&mut volume, text)?;
-    disk.write_changes(efi.first_lba, &volume)?;
-    let start = efi.first_lba * SECTOR_SIZE as u64;
-    Ok(start..start + volume.len() as u64)
+    disk.write_changes(efi.first_lba, &volume)
 }
 
 /// The same on the volume itself, before it goes on a medium.
@@ -224,18 +223,32 @@ impl ImageFile {
 
     /// Writes `bytes` from the sector `lba` on, but leaves out what is there
     /// already. The zeros of a new file are not written then, so that a
-    /// large empty volume takes no room on this computer.
-    fn write_changes(&mut self, lba: u64, bytes: &[u8]) -> Result<()> {
+    /// large empty volume takes no room on this computer. Returns which bytes
+    /// of the disk are others now, in whole sectors.
+    fn write_changes(&mut self, lba: u64, bytes: &[u8]) -> Result<Vec<Range<u64>>> {
+        let mut changed: Vec<Range<u64>> = Vec::new();
         let mut there = vec![0; MIB as usize];
         for (index, piece) in (0..).zip(bytes.chunks(MIB as usize)) {
             let place = lba + index * (MIB / SECTOR_SIZE as u64);
             let there = &mut there[..piece.len()];
             self.read(place, there).map_err(|e| e.to_string())?;
-            if there != piece {
-                self.write(place, piece).map_err(|e| e.to_string())?;
+            if there == piece {
+                continue;
+            }
+            self.write(place, piece).map_err(|e| e.to_string())?;
+            for (sector, (old, new)) in (place..).zip(there.chunks(SECTOR_SIZE).zip(piece.chunks(SECTOR_SIZE))) {
+                if old == new {
+                    continue;
+                }
+                let start = sector * SECTOR_SIZE as u64;
+                let end = start + SECTOR_SIZE as u64;
+                match changed.last_mut() {
+                    Some(last) if last.end == start => last.end = end,
+                    _ => changed.push(start..end),
+                }
             }
         }
-        Ok(())
+        Ok(changed)
     }
 
     fn go_to(&mut self, lba: u64, bytes: usize) -> std::result::Result<(), BlockError> {
@@ -501,7 +514,8 @@ mod tests {
         make(image, 0, 128, Contents::System, &Small).unwrap();
         for text in ["safe root=D0FF05DA-5C02-4D1F-8103-445546464F53", "choices"] {
             let changed = write_boot_options(image, text).unwrap();
-            assert_eq!(changed, MIB..41 * MIB);
+            assert!(!changed.is_empty());
+            assert!(changed.iter().all(|bytes| bytes.start >= MIB && bytes.end <= 41 * MIB), "{changed:?}");
             let there = read_guest_file(image, "EFI System", "/DUFFOS/OPTIONS.TXT").unwrap();
             assert_eq!(String::from_utf8(there).unwrap(), format!("{text}\r\n"));
         }
@@ -512,5 +526,22 @@ mod tests {
 
         make(image, 0, 3, Contents::Mbr, &NothingBuilt).unwrap();
         assert!(write_boot_options(image, "safe").is_err());
+    }
+
+    #[test]
+    fn telling_the_kernel_something_hides_nothing_that_was_written_before() {
+        let disk = Temporary::new("told-later");
+        let (image, original) = (&disk.0, Original::of(&disk.0));
+        make(image, 0, 128, Contents::System, &Small).unwrap();
+        original.take(image).unwrap();
+        // The last sector of the EFI partition, which no file is in, was
+        // written to by the machine that had the disk before.
+        ImageFile::open_to_change(image).unwrap().write(41 * 2048 - 1, &[7; SECTOR_SIZE]).unwrap();
+        for bytes in write_boot_options(image, "safe").unwrap() {
+            original.follow(image, bytes).unwrap();
+        }
+        let error = original.compare(image, Some("EFI System")).unwrap_err().to_string();
+        assert!(error.ends_with("(sectors that differ: 1, the first is sector 83967 of the disk)"), "{error}");
+        assert!(original.compare(image, Some("DuffOS")).is_ok());
     }
 }

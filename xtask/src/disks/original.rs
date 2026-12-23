@@ -59,7 +59,8 @@ impl Original {
 
     /// Fails unless `disk`, or its partition with the name `partition`, is
     /// byte for byte what it was when the disk was made. A partition also has
-    /// to be where it was, and to be called the same in every way.
+    /// to be where it was, with the same number, type, identifier and name; its
+    /// attributes only count for the disk as a whole.
     pub fn compare(&self, disk: &Path, partition: Option<&str>) -> Result<()> {
         if !self.file.is_file() {
             return Err(format!("nothing says how {} was made", disk.display()).into());
