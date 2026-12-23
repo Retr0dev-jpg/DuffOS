@@ -1,0 +1,15 @@
+[package]
+name = "duffos-catalogue"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "The catalogue of the programs that can be had for DuffOS: reading it, what is newer than what is installed, and what a program needs, in the order of installing."
+
+[dependencies]
+# What an id, a name and a version are, which of two versions is the later one,
+# and the sum of a file.
+duffos-pack = { path = "../pack" }
+# The date of a catalogue.
+duffos-net = { path = "../net" }
+# The words of the errors.
+duffos-lang = { path = "../lang" }

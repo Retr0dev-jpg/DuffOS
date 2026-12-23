@@ -302,6 +302,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "duffos-catalogue"
+version = "0.6.0"
+dependencies = [
+ "duffos-lang",
+ "duffos-net",
+ "duffos-pack",
+]
+
+[[package]]
 name = "duffos-crypt"
 version = "0.6.0"
 dependencies = [
