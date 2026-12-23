@@ -5,6 +5,7 @@ use std::fs;
 use std::path::Path;
 
 use crate::disks::{self, SYSTEM_PARTITION};
+use crate::image::USUAL_SECTOR_BYTES;
 use crate::Result;
 
 use super::usb;
@@ -16,6 +17,8 @@ pub struct Disks {
     pub media: Media,
     /// How the disk it starts from is attached.
     pub bus: Bus,
+    /// Bytes in the sectors of that disk. The disk image is made for such ones.
+    pub sector_bytes: u32,
     /// A sector of that disk that fails, to test how DuffOS copes with it.
     pub fault: Option<DiskFault>,
     /// The disks beside it, in the order of their numbers.
@@ -27,6 +30,7 @@ impl Default for Disks {
         Self {
             media: Media::Disk,
             bus: Bus::Sata,
+            sector_bytes: USUAL_SECTOR_BYTES,
             fault: None,
             targets: Vec::new(),
         }
@@ -147,6 +151,8 @@ pub enum FaultPlace {
 pub struct Target {
     pub name: String,
     pub bus: Bus,
+    /// Bytes in its sectors, for which it is also made.
+    pub sector_bytes: u32,
 }
 
 impl Target {
@@ -299,7 +305,7 @@ impl Disks {
             let snapshot = if self.media == Media::IsoAsDisk { ",snapshot=on" } else { "" };
             add(
                 format!("id={FIRST_DRIVE},if=none{snapshot},{}", contents(file)),
-                format!("{}{}", device(FIRST_DRIVE, usb::DISK, self.bus, 0), boot_order()),
+                format!("{}{}", device(FIRST_DRIVE, usb::DISK, self.bus, 0, self.sector_bytes)?, boot_order()),
             );
         }
         let mut port = FIRST_FREE_PORT;
@@ -309,7 +315,11 @@ impl Disks {
             }
             add(
                 format!("id={},if=none,{}", target.name, contents(&target.file())),
-                format!("{}{}", device(&target.name, &target.name, target.bus, port), boot_order()),
+                format!(
+                    "{}{}",
+                    device(&target.name, &target.name, target.bus, port, target.sector_bytes)?,
+                    boot_order()
+                ),
             );
             port += usize::from(target.bus == Bus::Sata);
         }
@@ -318,10 +328,19 @@ impl Disks {
 }
 
 /// The description of a disk for QEMU's `-device` option: `drive` is the
-/// name of its `-drive`, `name` the one a script knows it by, and `port`
-/// the port of the AHCI controller it has on SATA.
-fn device(drive: &str, name: &str, bus: Bus, port: usize) -> String {
-    match bus {
+/// name of its `-drive`, `name` the one a script knows it by, `port` the port of
+/// the AHCI controller it has on SATA, and `sector_bytes` how long its sectors are.
+fn device(drive: &str, name: &str, bus: Bus, port: usize, sector_bytes: u32) -> Result<String> {
+    let sectors = match sector_bytes {
+        USUAL_SECTOR_BYTES => String::new(),
+        // QEMU refuses to start with such a disk.
+        _ if bus == Bus::Sata => {
+            return Err(format!("QEMU has no SATA disk with sectors of {sector_bytes} bytes, only nvme, usb and virtio").into());
+        }
+        // The ones it takes requests in, and the ones on the medium.
+        _ => format!(",logical_block_size={sector_bytes},physical_block_size={sector_bytes}"),
+    };
+    let device = match bus {
         // The disk hangs off the AHCI controller built into the Q35 chipset.
         Bus::Sata => format!("ide-hd,drive={drive},bus=ide.{port}"),
         Bus::Nvme => format!("nvme,drive={drive},serial={drive}"),
@@ -329,7 +348,8 @@ fn device(drive: &str, name: &str, bus: Bus, port: usize) -> String {
         Bus::Usb | Bus::Usb2 | Bus::UsbPort(_) => {
             format!("usb-storage,id={},drive={drive},{}", usb::device_id(name), usb::on_port(bus.usb_port()))
         }
-    }
+    };
+    Ok(device + &sectors)
 }
 
 #[cfg(test)]
@@ -343,7 +363,26 @@ mod tests {
     }
 
     fn target(index: usize, bus: Bus) -> Target {
-        Target { name: Target::name_of(index), bus }
+        Target { name: Target::name_of(index), bus, sector_bytes: 512 }
+    }
+
+    #[test]
+    fn a_disk_can_have_larger_sectors_where_qemu_has_such_ones() {
+        let large = |bus: &str| {
+            let bus = Bus::parse(bus).unwrap();
+            let disks = Disks { bus, sector_bytes: 4096, ..Disks::default() };
+            disks.arguments(false).map(|arguments| arguments[3].clone()).map_err(|error| error.to_string())
+        };
+        let sizes = "logical_block_size=4096,physical_block_size=4096";
+        assert_eq!(large("nvme").unwrap(), format!("nvme,drive=disk0,serial=disk0,{sizes}"));
+        assert_eq!(large("usb").unwrap(), format!("usb-storage,id=usb-disk,drive=disk0,bus=xhci.0,{sizes}"));
+        assert!(large("sata").unwrap_err().starts_with("QEMU has no SATA disk with sectors of 4096 bytes"));
+        // Each disk has its own.
+        let further = Target { sector_bytes: 4096, ..target(0, Bus::Nvme) };
+        let disks = Disks { targets: vec![further], ..Disks::default() };
+        let arguments = arguments(&disks);
+        assert_eq!(arguments[3], "ide-hd,drive=disk0,bus=ide.0,bootindex=0");
+        assert_eq!(arguments[7], format!("nvme,drive=target,serial=target,{sizes},bootindex=1"));
     }
 
     #[test]

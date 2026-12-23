@@ -168,7 +168,7 @@ mod tests {
         let disk = Temporary::new("original-mbr");
         let (disk, original) = (&disk.0, Original::of(&disk.0));
         // Nothing to take over yet, which is no mistake.
-        make(disk, 0, 3, Contents::Mbr, &NothingBuilt).unwrap();
+        make(disk, 0, 3, Contents::Mbr, 512, &NothingBuilt).unwrap();
         original.follow(disk, 0..512).unwrap();
         original.take(disk).unwrap();
         assert!(original.compare(disk, None).is_ok());

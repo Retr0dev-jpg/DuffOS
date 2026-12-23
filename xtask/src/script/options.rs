@@ -108,6 +108,9 @@ pub struct ForAll {
     pub disk_bus: Option<Bus>,
     /// How many times as long as a script says its steps wait.
     pub patience: Option<u32>,
+    /// How long the sectors of that disk are, unless its script says how it is
+    /// attached or it does not hold the disk image.
+    pub sector_bytes: Option<u32>,
 }
 
 impl ForAll {
@@ -119,6 +122,12 @@ impl ForAll {
             && !options.disk.names_its_bus
         {
             options.config.disks.bus = bus;
+        }
+        if let Some(bytes) = self.sector_bytes
+            && !options.disk.names_its_bus
+            && options.config.disks.media.has_disk_image()
+        {
+            options.config.disks.sector_bytes = bytes;
         }
     }
 }
@@ -203,6 +212,18 @@ mod tests {
         assert_eq!(processors("sleep 5\n", Some(4)), Some(4));
         assert_eq!(processors("option cpu qemu64\noption qemu -vga std\n", Some(4)), Some(4));
         assert_eq!(processors("option qemu -smp 2,sockets=2\n", Some(4)), None);
+    }
+
+    #[test]
+    fn the_sectors_of_all_are_not_for_a_disk_whose_script_names_a_bus() {
+        let size = |script: &str| {
+            let (mut options, _) = parse(script).unwrap();
+            ForAll { sector_bytes: Some(4096), ..ForAll::default() }.apply_to(&mut options);
+            options.config.disks.sector_bytes
+        };
+        assert_eq!(size("sleep 5\n"), 4096);
+        assert_eq!(size("option disk-bus sata\n"), 512);
+        assert_eq!(size("option media iso\n"), 512);
     }
 
     #[test]

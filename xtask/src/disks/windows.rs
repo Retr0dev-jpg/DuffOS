@@ -70,7 +70,7 @@ pub fn make(file: &Path, index: usize, mib: u32, stand_in: &[u8]) -> Result<()> 
 
 /// The EFI partition: FAT32, with the boot program in both of its places.
 fn boot_volume(sectors: u64, stand_in: &[u8]) -> Result<Vec<u8>> {
-    let mut volume = image::format_fat32(sectors, b"SYSTEM     ")?.into_inner();
+    let mut volume = image::format_fat32(sectors, image::USUAL_SECTOR_BYTES, b"SYSTEM     ")?.into_inner();
     for path in BOOT_PROGRAM {
         image::add_to_volume(&mut volume, path, stand_in)?;
     }

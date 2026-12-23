@@ -15,32 +15,77 @@
 //! parts: its boot volume holds the kernel and, as `\DUFFOS\LIVE.IMG`, a
 //! smaller GPT disk with the data partition alone. The kernel has the
 //! firmware read that file into memory and uses it as a disk.
+//!
+//! A scenario can ask for an image for a disk with sectors of 4096 bytes. Its
+//! partition table and its volumes count in those, and both volumes are larger
+//! ([`Layout`]). Here, as in the kernel, places are said in sectors of 512 bytes
+//! all the same.
 
 use std::fs;
 use std::io::{Cursor, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
 use duffos_desk::standard;
+use duffos_fs::fat32::efi_partition_bytes;
 
 use crate::languages::LanguageFile;
 use crate::programs::Program;
 use crate::{Result, fatfix, fonts};
 
-/// Bytes per sector.
+/// Bytes in a sector, wherever nothing else is said: the unit of every place here.
 pub const SECTOR: u64 = 512;
+/// Bytes in the sectors of nearly every disk, and of all images but those for the
+/// disks of a scenario that asks for larger ones.
+pub const USUAL_SECTOR_BYTES: u32 = SECTOR as u32;
 /// Sectors per mebibyte.
 const MIB: u64 = 1024 * 1024 / SECTOR;
 
-/// Total size of the disk image.
-pub const IMAGE_SECTORS: u64 = 128 * MIB;
 /// First sector of the EFI System Partition (1 MiB alignment).
-pub const ESP_START: u64 = MIB;
-/// Size of the EFI System Partition.
-pub const ESP_SECTORS: u64 = 40 * MIB;
-/// First sector of the DuffOS data partition.
-pub const DATA_START: u64 = ESP_START + ESP_SECTORS;
-/// Size of the data partition; the last mebibyte holds the backup GPT.
-pub const DATA_SECTORS: u64 = IMAGE_SECTORS - DATA_START - MIB;
+const ESP_START: u64 = MIB;
+
+/// How large the parts of a disk image are. The data partition is right behind the
+/// EFI System Partition, and the last mebibyte holds the backup GPT.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Layout {
+    /// Bytes in the sectors of the disk that the image is for.
+    sector_bytes: u32,
+    esp_sectors: u64,
+    data_sectors: u64,
+}
+
+impl Layout {
+    /// The disk image as it is everywhere: 128 MiB.
+    const USUAL: Self = Self {
+        sector_bytes: USUAL_SECTOR_BYTES,
+        esp_sectors: 40 * MIB,
+        data_sectors: 86 * MIB,
+    };
+
+    /// The one for a disk with sectors of 4096 bytes. FAT32 has 65,525 clusters or
+    /// more, and none of them is smaller than a sector.
+    const LARGE_SECTORS: Self = Self {
+        sector_bytes: 4096,
+        esp_sectors: efi_partition_bytes(4096) / SECTOR,
+        data_sectors: efi_partition_bytes(4096) / SECTOR,
+    };
+
+    /// The one for a disk with sectors of `sector_bytes` bytes.
+    fn of(sector_bytes: u32) -> Result<Self> {
+        [Self::USUAL, Self::LARGE_SECTORS]
+            .into_iter()
+            .find(|layout| layout.sector_bytes == sector_bytes)
+            .ok_or_else(|| format!("there is no disk image for sectors of {sector_bytes} bytes").into())
+    }
+
+    /// First sector of the DuffOS data partition.
+    const fn data_start(self) -> u64 {
+        ESP_START + self.esp_sectors
+    }
+
+    const fn image_sectors(self) -> u64 {
+        self.data_start() + self.data_sectors + MIB
+    }
+}
 
 /// Size of the data partition of the live image. It is held in memory, so it
 /// is only as large as FAT32 needs it to be, with some room for files.
@@ -55,15 +100,17 @@ pub const LIVE_BOOT_SECTORS: u64 = 48 * MIB;
 /// Number of GPT partition entries and their size, as used by every common tool.
 const GPT_ENTRY_COUNT: u64 = 128;
 const GPT_ENTRY_SIZE: u64 = 128;
-const GPT_ENTRY_SECTORS: u64 = GPT_ENTRY_COUNT * GPT_ENTRY_SIZE / SECTOR;
+const GPT_ENTRY_BYTES: u64 = GPT_ENTRY_COUNT * GPT_ENTRY_SIZE;
 
 // The layout is checked when the tool is compiled.
 const _: () = {
-    assert!(DATA_START.is_multiple_of(MIB));
-    assert!(DATA_START + DATA_SECTORS + 1 + GPT_ENTRY_SECTORS <= IMAGE_SECTORS);
-    // FAT32 needs at least 65525 clusters; both volumes use 512-byte clusters.
-    assert!(ESP_SECTORS > 70_000);
-    assert!(DATA_SECTORS > 70_000);
+    assert!(Layout::USUAL.image_sectors() == 128 * MIB);
+    // FAT32 needs at least 65525 clusters; the volumes use clusters of one sector.
+    assert!(Layout::USUAL.esp_sectors > 70_000);
+    assert!(Layout::USUAL.data_sectors > 70_000);
+    assert!(Layout::LARGE_SECTORS.data_start().is_multiple_of(MIB));
+    assert!(Layout::LARGE_SECTORS.esp_sectors / 8 > 67_000);
+    assert!(Layout::LARGE_SECTORS.data_sectors / 8 > 67_000);
     assert!(LIVE_DATA_SECTORS > 70_000);
     assert!(LIVE_BOOT_SECTORS > 70_000);
     // The boot volume of a live medium has room for the live image, a
@@ -118,14 +165,31 @@ struct Partition {
     name: &'static str,
 }
 
-fn gpt_entries(partitions: &[&Partition]) -> Vec<u8> {
-    let mut entries = vec![0u8; (GPT_ENTRY_COUNT * GPT_ENTRY_SIZE) as usize];
+/// A disk that gets a partition table.
+#[derive(Clone, Copy)]
+struct Disk {
+    guid: Guid,
+    /// Its size, and the places of its partitions, are in sectors of 512 bytes.
+    sectors: u64,
+    /// Bytes in the sectors it really has. Every number in the table counts those.
+    sector_bytes: u32,
+}
+
+impl Disk {
+    /// How many sectors of 512 bytes one of its own has.
+    fn units(self) -> u64 {
+        u64::from(self.sector_bytes) / SECTOR
+    }
+}
+
+fn gpt_entries(partitions: &[&Partition], units: u64) -> Vec<u8> {
+    let mut entries = vec![0u8; GPT_ENTRY_BYTES as usize];
     for (index, partition) in partitions.iter().enumerate() {
         let entry = &mut entries[index * GPT_ENTRY_SIZE as usize..][..GPT_ENTRY_SIZE as usize];
         entry[0..16].copy_from_slice(&partition.type_guid.to_disk());
         entry[16..32].copy_from_slice(&partition.unique_guid.to_disk());
-        entry[32..40].copy_from_slice(&partition.first_lba.to_le_bytes());
-        entry[40..48].copy_from_slice(&(partition.first_lba + partition.sectors - 1).to_le_bytes());
+        entry[32..40].copy_from_slice(&(partition.first_lba / units).to_le_bytes());
+        entry[40..48].copy_from_slice(&((partition.first_lba + partition.sectors) / units - 1).to_le_bytes());
         // Attributes (48..56) stay zero. The name is UTF-16LE, up to 36 units.
         for (i, unit) in partition.name.encode_utf16().take(36).enumerate() {
             entry[56 + i * 2..58 + i * 2].copy_from_slice(&unit.to_le_bytes());
@@ -134,24 +198,25 @@ fn gpt_entries(partitions: &[&Partition]) -> Vec<u8> {
     entries
 }
 
-/// One copy of the GPT header of a disk of `disk_sectors` sectors.
+/// One copy of the GPT header of a disk. The places are in sectors of the disk.
 fn gpt_header(
-    disk_sectors: u64,
-    disk_guid: Guid,
+    disk: Disk,
     current_lba: u64,
     backup_lba: u64,
     entries_lba: u64,
     entries_crc: u32,
 ) -> Vec<u8> {
     let mut header = vec![0u8; SECTOR as usize];
+    let entry_sectors = GPT_ENTRY_BYTES / u64::from(disk.sector_bytes);
+    let disk_sectors = disk.sectors / disk.units();
     header[0..8].copy_from_slice(b"EFI PART");
     header[8..12].copy_from_slice(&0x0001_0000u32.to_le_bytes()); // revision 1.0
     header[12..16].copy_from_slice(&92u32.to_le_bytes()); // header size
     header[24..32].copy_from_slice(&current_lba.to_le_bytes());
     header[32..40].copy_from_slice(&backup_lba.to_le_bytes());
-    header[40..48].copy_from_slice(&(2 + GPT_ENTRY_SECTORS).to_le_bytes()); // first usable
-    header[48..56].copy_from_slice(&(disk_sectors - 2 - GPT_ENTRY_SECTORS).to_le_bytes()); // last usable
-    header[56..72].copy_from_slice(&disk_guid.to_disk());
+    header[40..48].copy_from_slice(&(2 + entry_sectors).to_le_bytes()); // first usable
+    header[48..56].copy_from_slice(&(disk_sectors - 2 - entry_sectors).to_le_bytes()); // last usable
+    header[56..72].copy_from_slice(&disk.guid.to_disk());
     header[72..80].copy_from_slice(&entries_lba.to_le_bytes());
     header[80..84].copy_from_slice(&(GPT_ENTRY_COUNT as u32).to_le_bytes());
     header[84..88].copy_from_slice(&(GPT_ENTRY_SIZE as u32).to_le_bytes());
@@ -175,12 +240,13 @@ fn protective_mbr(disk_sectors: u64) -> Vec<u8> {
     mbr
 }
 
-/// Formats a FAT32 volume of `sectors` sectors in memory.
-pub(crate) fn format_fat32(sectors: u64, label: &[u8; 11]) -> Result<Cursor<Vec<u8>>> {
+/// Formats a FAT32 volume of `sectors` sectors in memory, for a disk whose own
+/// sectors have `sector_bytes` bytes.
+pub(crate) fn format_fat32(sectors: u64, sector_bytes: u32, label: &[u8; 11]) -> Result<Cursor<Vec<u8>>> {
     let mut volume = Cursor::new(vec![0u8; (sectors * SECTOR) as usize]);
     let options = fatfs::FormatVolumeOptions::new()
         .fat_type(fatfs::FatType::Fat32)
-        .bytes_per_sector(SECTOR as u16)
+        .bytes_per_sector(sector_bytes as u16)
         .volume_label(*label);
     fatfs::format_volume(&mut volume, options)?;
     volume.seek(SeekFrom::Start(0))?;
@@ -211,8 +277,13 @@ fn copy_tree<T: fatfs::ReadWriteSeek>(source: &Path, target: &fatfs::Dir<'_, T>)
 /// Formats the volume a machine starts from: FAT32 with the kernel at the
 /// path firmware looks for on removable media, and with `extra`, a file
 /// given as folder, name and contents, if there is one.
-fn boot_volume(kernel_efi: &Path, sectors: u64, extra: Option<(&str, &str, &[u8])>) -> Result<Vec<u8>> {
-    let mut volume = format_fat32(sectors, b"DUFFOS-EFI ")?;
+fn boot_volume(
+    kernel_efi: &Path,
+    sectors: u64,
+    sector_bytes: u32,
+    extra: Option<(&str, &str, &[u8])>,
+) -> Result<Vec<u8>> {
+    let mut volume = format_fat32(sectors, sector_bytes, b"DUFFOS-EFI ")?;
     {
         let fs = fatfs::FileSystem::new(&mut volume, fatfs::FsOptions::new())?;
         let boot = fs.root_dir().create_dir("EFI")?.create_dir("BOOT")?;
@@ -319,8 +390,8 @@ fn desktop_icons<T: fatfs::ReadWriteSeek>(root: fatfs::Dir<'_, T>) -> Result<()>
 }
 
 /// Formats the volume the kernel mounts as `/` and fills it.
-fn data_volume(contents: &Contents<'_>, sectors: u64) -> Result<Vec<u8>> {
-    let mut volume = format_fat32(sectors, b"DUFFOS     ")?;
+fn data_volume(contents: &Contents<'_>, sectors: u64, sector_bytes: u32) -> Result<Vec<u8>> {
+    let mut volume = format_fat32(sectors, sector_bytes, b"DUFFOS     ")?;
     {
         let fs = fatfs::FileSystem::new(&mut volume, fatfs::FsOptions::new())?;
         // First, so that the folder of the desktop stands before the other
@@ -349,51 +420,61 @@ fn data_volume(contents: &Contents<'_>, sectors: u64) -> Result<Vec<u8>> {
     Ok(volume)
 }
 
-/// Writes a GPT disk of `disk_sectors` sectors: both copies of the partition
-/// table, and each partition with its contents.
-fn write_disk<W: Write + Seek>(
-    out: &mut W,
-    disk_sectors: u64,
-    disk_guid: Guid,
-    partitions: &[(Partition, &[u8])],
-) -> Result<()> {
+/// Writes a GPT disk: both copies of the partition table, and each partition with
+/// its contents. What `out` holds already has to be zeros, as in a new file: those
+/// of the partitions are not written, so that a large volume takes no more room on
+/// this computer than what is on it.
+fn write_disk<W: Write + Seek>(out: &mut W, disk: Disk, partitions: &[(Partition, &[u8])]) -> Result<()> {
+    /// The pieces that are looked at, and left out if they are zeros.
+    const PIECE: usize = 64 * 1024;
+    let units = disk.units();
     let table: Vec<&Partition> = partitions.iter().map(|(partition, _)| partition).collect();
-    let entries = gpt_entries(&table);
+    let entries = gpt_entries(&table, units);
     let entries_crc = crc32(&entries);
-    let last_lba = disk_sectors - 1;
-    let backup_entries_lba = last_lba - GPT_ENTRY_SECTORS;
+    // These three are in sectors of the disk, as the table has them.
+    let last_lba = disk.sectors / units - 1;
+    let backup_entries_lba = last_lba - GPT_ENTRY_BYTES / u64::from(disk.sector_bytes);
+    let header = |current_lba, backup_lba, entries_lba| {
+        gpt_header(disk, current_lba, backup_lba, entries_lba, entries_crc)
+    };
 
     let mut write_at = |lba: u64, bytes: &[u8]| -> Result<()> {
-        out.seek(SeekFrom::Start(lba * SECTOR))?;
-        out.write_all(bytes)?;
+        for (index, piece) in (0..).zip(bytes.chunks(PIECE)) {
+            if piece.iter().any(|&byte| byte != 0) {
+                out.seek(SeekFrom::Start(lba * SECTOR + index * PIECE as u64))?;
+                out.write_all(piece)?;
+            }
+        }
         Ok(())
     };
-    write_at(0, &protective_mbr(disk_sectors))?;
-    write_at(1, &gpt_header(disk_sectors, disk_guid, 1, last_lba, 2, entries_crc))?;
-    write_at(2, &entries)?;
+    write_at(0, &protective_mbr(disk.sectors / units))?;
+    write_at(units, &header(1, last_lba, 2))?;
+    write_at(2 * units, &entries)?;
     for (partition, contents) in partitions {
         if contents.len() as u64 != partition.sectors * SECTOR {
             return Err(format!("the contents of partition {:?} do not have its size", partition.name).into());
         }
         write_at(partition.first_lba, contents)?;
     }
-    write_at(backup_entries_lba, &entries)?;
-    write_at(last_lba, &gpt_header(disk_sectors, disk_guid, last_lba, 1, backup_entries_lba, entries_crc))?;
+    write_at(backup_entries_lba * units, &entries)?;
+    write_at(last_lba * units, &header(last_lba, 1, backup_entries_lba))?;
     out.flush()?;
     Ok(())
 }
 
-/// Builds the complete disk image.
-pub fn build_image(kernel_efi: &Path, contents: &Contents<'_>, out: &Path) -> Result<()> {
-    let esp = boot_volume(kernel_efi, ESP_SECTORS, None)?;
-    let data = data_volume(contents, DATA_SECTORS)?;
+/// Builds the complete disk image, for a disk with sectors of `sector_bytes` bytes:
+/// 512, as nearly all disks have them, or 4096.
+pub fn build_image(kernel_efi: &Path, contents: &Contents<'_>, sector_bytes: u32, out: &Path) -> Result<()> {
+    let layout = Layout::of(sector_bytes)?;
+    let esp = boot_volume(kernel_efi, layout.esp_sectors, sector_bytes, None)?;
+    let data = data_volume(contents, layout.data_sectors, sector_bytes)?;
     let partitions = [
         (
             Partition {
                 type_guid: TYPE_ESP,
                 unique_guid: ESP_GUID,
                 first_lba: ESP_START,
-                sectors: ESP_SECTORS,
+                sectors: layout.esp_sectors,
                 name: "EFI System",
             },
             esp.as_slice(),
@@ -402,23 +483,23 @@ pub fn build_image(kernel_efi: &Path, contents: &Contents<'_>, out: &Path) -> Re
             Partition {
                 type_guid: TYPE_BASIC_DATA,
                 unique_guid: DATA_GUID,
-                first_lba: DATA_START,
-                sectors: DATA_SECTORS,
+                first_lba: layout.data_start(),
+                sectors: layout.data_sectors,
                 name: "DuffOS",
             },
             data.as_slice(),
         ),
     ];
     let mut image = fs::File::create(out)?;
-    image.set_len(IMAGE_SECTORS * SECTOR)?;
-    write_disk(&mut image, IMAGE_SECTORS, DISK_GUID, &partitions)
+    image.set_len(layout.image_sectors() * SECTOR)?;
+    write_disk(&mut image, Disk { guid: DISK_GUID, sectors: layout.image_sectors(), sector_bytes }, &partitions)
 }
 
 /// Builds the live image: a GPT disk, in memory, with the data partition
 /// alone. The kernel finds the root file system on it the way it does on
 /// the disk image.
 pub fn build_live_image(contents: &Contents<'_>) -> Result<Vec<u8>> {
-    let data = data_volume(contents, LIVE_DATA_SECTORS)?;
+    let data = data_volume(contents, LIVE_DATA_SECTORS, USUAL_SECTOR_BYTES)?;
     let partitions = [(
         Partition {
             type_guid: TYPE_BASIC_DATA,
@@ -430,7 +511,8 @@ pub fn build_live_image(contents: &Contents<'_>) -> Result<Vec<u8>> {
         data.as_slice(),
     )];
     let mut image = Cursor::new(vec![0u8; (LIVE_IMAGE_SECTORS * SECTOR) as usize]);
-    write_disk(&mut image, LIVE_IMAGE_SECTORS, LIVE_DISK_GUID, &partitions)?;
+    let disk = Disk { guid: LIVE_DISK_GUID, sectors: LIVE_IMAGE_SECTORS, sector_bytes: USUAL_SECTOR_BYTES };
+    write_disk(&mut image, disk, &partitions)?;
     Ok(image.into_inner())
 }
 
@@ -438,7 +520,7 @@ pub fn build_live_image(contents: &Contents<'_>) -> Result<Vec<u8>> {
 /// where the kernel looks for it.
 pub fn build_live_boot_volume(kernel_efi: &Path, contents: &Contents<'_>) -> Result<Vec<u8>> {
     let live_image = build_live_image(contents)?;
-    boot_volume(kernel_efi, LIVE_BOOT_SECTORS, Some(("DUFFOS", "LIVE.IMG", &live_image)))
+    boot_volume(kernel_efi, LIVE_BOOT_SECTORS, USUAL_SECTOR_BYTES, Some(("DUFFOS", "LIVE.IMG", &live_image)))
 }
 
 #[cfg(test)]
@@ -471,7 +553,7 @@ mod tests {
             volume_path: crate::programs::names_in(path).unwrap(),
         };
         let volume_with = |added: &[AddedFile]| {
-            data_volume(&Contents { rootfs: &rootfs, programs: &[], languages: &[], added }, LIVE_DATA_SECTORS)
+            data_volume(&Contents { rootfs: &rootfs, programs: &[], languages: &[], added }, LIVE_DATA_SECTORS, USUAL_SECTOR_BYTES)
         };
         // Into folders that are not there, in place of a file, and in place
         // of a longer one under a name in other letters.

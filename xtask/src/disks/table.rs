@@ -258,40 +258,16 @@ mod tests {
         // The first sector has a table of the older kind, for another type of
         // partition than the one that stands for the whole disk.
         windows::make(disk, 0, 150, b"").unwrap();
-        ImageFile::open_to_change(disk).unwrap().write(0, &super::super::mbr(150 * 2048)).unwrap();
+        ImageFile::open_to_change(disk).unwrap().write(0, &super::super::mbr(150 * 1024 * 1024, 512)).unwrap();
         assert_eq!(error_of(disk), "the first sector does not say that the disk has a GUID partition table");
-    }
-
-    /// A disk that counts in sectors of 4096 bytes.
-    struct LargeSectors(ImageFile);
-
-    impl BlockDevice for LargeSectors {
-        fn sector_count(&self) -> u64 {
-            self.0.sector_count()
-        }
-
-        fn native_sector_bytes(&self) -> u32 {
-            4096
-        }
-
-        fn read(&mut self, lba: u64, buffer: &mut [u8]) -> std::result::Result<(), BlockError> {
-            self.0.read(lba, buffer)
-        }
-
-        fn write(&mut self, lba: u64, data: &[u8]) -> std::result::Result<(), BlockError> {
-            self.0.write(lba, data)
-        }
-
-        fn flush(&mut self) -> std::result::Result<(), BlockError> {
-            self.0.flush()
-        }
     }
 
     #[test]
     fn a_table_can_count_in_larger_sectors() {
         let disk = Temporary::new("table-large-sectors");
-        make(&disk.0, 0, 64, Contents::Empty, &NothingBuilt).unwrap();
-        let mut large = LargeSectors(ImageFile::open_to_change(&disk.0).unwrap());
+        make(&disk.0, 0, 64, Contents::Empty, 4096, &NothingBuilt).unwrap();
+        let mut large = ImageFile::open_to_change(&disk.0).unwrap();
+        large.sector_bytes = 4096;
         let mut table = Table::new(&large, Guid([1; 16])).unwrap();
         let volume = GptPartition {
             number: 0,
@@ -315,7 +291,7 @@ mod tests {
     #[test]
     fn a_disk_without_a_table_has_none_to_describe() {
         let disk = Temporary::new("table-none");
-        make(&disk.0, 0, 3, Contents::Mbr, &NothingBuilt).unwrap();
+        make(&disk.0, 0, 3, Contents::Mbr, 512, &NothingBuilt).unwrap();
         assert_eq!(error_of(&disk.0), "no GUID partition table found");
         zero_sector(&disk.0, 0).unwrap();
         assert_eq!(error_of(&disk.0), "no GUID partition table found");

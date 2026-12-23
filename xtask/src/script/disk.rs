@@ -16,7 +16,16 @@
 //!                               usb@1.3 on the third one of the hub@1 of `option
 //!                               usb`), by nvme (a controller of its own) or by virtio
 //!                               (DuffOS has no driver for that). `cargo xtask test
-//!                               --disk-bus <bus>` says it for every scenario that does not
+//!                               --disk-bus <bus>` says it for every scenario that does
+//!                               not say it itself
+//! option sector-size <bytes>    give the disk image, and the disk it is on, sectors of
+//!                               512 bytes (default) or of 4096. The image is larger
+//!                               then: 530 MiB, with 264 MiB for each of its two
+//!                               partitions, because FAT32 needs that. QEMU has no
+//!                               such disks on SATA, and its firmware finds nothing on
+//!                               one on USB. `cargo xtask test --sector-size <bytes>`
+//!                               says it for every scenario that does not say itself
+//!                               how its disk is attached
 //! option disk-fault <kind> <n>  make every read (kind "read") or write ("write")
 //!                               that touches sector <n> fail: of the disk image, of
 //!                               the first further disk with `option media target`, or
@@ -37,8 +46,8 @@
 //!                               folder of the repository. The file is on the disk
 //!                               image, in the ISO image and on the further disks that
 //!                               hold the system, whichever the machine has
-//! option target-disk <MiB> [<contents>] [<bus>]  give the machine a further disk of
-//!                               that size, beside the one it starts from. It is empty
+//! option target-disk <MiB> [<contents>] [<bus>] [4096]  give the machine a further disk
+//!                               of that size, beside the one it starts from. It is empty
 //!                               (every sector full of zeros, the default), has the
 //!                               partition table of an older computer (mbr), or holds
 //!                               the system, as if the disk image had been written to it
@@ -53,7 +62,9 @@
 //!                               that plays Windows, see tests/stand-in), "Microsoft
 //!                               reserved partition" (16 MiB) and "Basic data
 //!                               partition" (32 MiB, known bytes in place of NTFS).
-//!                               <bus> is one of `option disk-bus`. The first
+//!                               <bus> is one of `option disk-bus`, and 4096 gives the
+//!                               disk sectors of that size, as `option sector-size`
+//!                               does for the other one (not with windows). The first
 //!                               is called target, the others target2, target3 ..., and
 //!                               the firmware tries them in this order after the disk
 //!                               and the CD drive, unless it has an order of its own
@@ -91,7 +102,7 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 use crate::disks::{self, Contents, Original, Sources};
-use crate::image::AddedFile;
+use crate::image::{AddedFile, USUAL_SECTOR_BYTES};
 use crate::programs::names_in;
 use crate::disks::SYSTEM_PARTITION;
 use crate::qemu::disk::{Bus, DiskFault, FaultPlace, Media, Target};
@@ -105,6 +116,7 @@ pub(super) const AREA: Area = Area {
     options: &[
         ("media", media),
         ("disk-bus", disk_bus),
+        ("sector-size", sector_size),
         ("disk-fault", disk_fault),
         ("disk-size", disk_size),
         ("zero-sector", zero_sector),
@@ -172,6 +184,20 @@ fn disk_bus(options: &mut ScriptOptions, words: &Words) -> Result<()> {
     Ok(())
 }
 
+/// Reads how many bytes the sectors of a disk have.
+pub fn sector_bytes_of(text: &str) -> Result<u32> {
+    match text {
+        "512" => Ok(USUAL_SECTOR_BYTES),
+        "4096" => Ok(4096),
+        _ => Err(format!("a disk has sectors of 512 or 4096 bytes, not of {text:?}").into()),
+    }
+}
+
+fn sector_size(options: &mut ScriptOptions, words: &Words) -> Result<()> {
+    options.config.disks.sector_bytes = sector_bytes_of(words.text(0)?)?;
+    Ok(())
+}
+
 fn disk_fault(options: &mut ScriptOptions, words: &Words) -> Result<()> {
     let write = match words.text(0)? {
         "read" => false,
@@ -208,18 +234,20 @@ fn target_disk(options: &mut ScriptOptions, words: &Words) -> Result<()> {
     if mib == 0 {
         return Err("a disk of 0 MiB is none".into());
     }
-    let (mut contents, mut bus) = (Contents::Empty, Bus::Sata);
+    let (mut contents, mut bus, mut sector_bytes) = (Contents::Empty, Bus::Sata, USUAL_SECTOR_BYTES);
     for word in &words.words[1..] {
         if let Some(named) = Contents::parse(word) {
             contents = named;
         } else if let Some(named) = Bus::parse(word) {
             bus = named;
+        } else if let Ok(named) = sector_bytes_of(word) {
+            sector_bytes = named;
         } else {
-            return Err(format!("{word:?} is neither what a disk holds nor how it is attached").into());
+            return Err(format!("{word:?} is neither what a disk holds nor how it is attached nor its sectors").into());
         }
     }
     let targets = &mut options.config.disks.targets;
-    targets.push(Target { name: Target::name_of(targets.len()), bus });
+    targets.push(Target { name: Target::name_of(targets.len()), bus, sector_bytes });
     options.disk.targets.push((mib, contents));
     Ok(())
 }
@@ -240,6 +268,15 @@ fn check_options(options: &ScriptOptions) -> Result<()> {
     }
     if disk.keep_image && !media.has_disk_image() && disk.targets.is_empty() {
         return Err("keep-image needs a disk: the disk image (media disk or iso+disk) or option target-disk".into());
+    }
+    if !media.has_disk_image() && config.disks.sector_bytes != USUAL_SECTOR_BYTES {
+        return Err("sector-size is about the disk image (media disk or iso+disk)".into());
+    }
+    let made_for_windows = |(target, (_, contents)): (&Target, &(u32, Contents))| {
+        *contents == Contents::Windows && target.sector_bytes != USUAL_SECTOR_BYTES
+    };
+    if config.disks.targets.iter().zip(&disk.targets).any(made_for_windows) {
+        return Err("a disk with another system (windows) has sectors of 512 bytes".into());
     }
     if media == Media::Target && disk.targets.is_empty() {
         return Err("option media target needs option target-disk".into());
@@ -287,7 +324,7 @@ pub(super) fn prepare(
     let mut files = Vec::new();
     if media.has_disk_image() {
         let image = folder.join("duffos.img");
-        let make = || built.disk_image(features, &added_files, &image);
+        let make = || built.disk_image(features, &added_files, options.config.disks.sector_bytes, &image);
         let change = || {
             let mut changed = Vec::new();
             if let Some(text) = boot_options {
@@ -309,7 +346,7 @@ pub(super) fn prepare(
     let sources = FromTheBuild { built, features, added_files: &added_files };
     for (index, (target, &(mib, contents))) in options.config.disks.targets.iter().zip(targets).enumerate() {
         let file = folder.join(target.file());
-        let make = || disks::make(&file, index, mib, contents, &sources);
+        let make = || disks::make(&file, index, mib, contents, target.sector_bytes, &sources);
         let told = boot_options.filter(|_| contents.is_duffos());
         let change = || told.map_or(Ok(Vec::new()), |text| disks::write_boot_options(&file, text));
         if make_ready(&file, *keep_image, make, change)? {
@@ -365,8 +402,8 @@ struct FromTheBuild<'a> {
 }
 
 impl Sources for FromTheBuild<'_> {
-    fn system(&self, file: &Path) -> Result<()> {
-        self.built.disk_image(self.features, self.added_files, file)
+    fn system(&self, file: &Path, sector_bytes: u32) -> Result<()> {
+        self.built.disk_image(self.features, self.added_files, sector_bytes, file)
     }
 
     fn stand_in(&self) -> Result<Vec<u8>> {
@@ -534,7 +571,7 @@ mod tests {
     fn further_disks_have_a_size_contents_and_a_bus() {
         let script = "option target-disk 160 system\noption target-disk 48 usb mbr\noption target-disk 64\n";
         let options = options(script);
-        let target = |name: &str, bus: Bus| Target { name: name.into(), bus };
+        let target = |name: &str, bus: Bus| Target { name: name.into(), bus, sector_bytes: 512 };
         assert_eq!(
             options.config.disks.targets,
             [target("target", Bus::Sata), target("target2", Bus::Usb), target("target3", Bus::Sata)]
@@ -545,6 +582,28 @@ mod tests {
             "option target-disk system\n",
             "option target-disk 0\n",
             "option target-disk 64 full\n",
+        ] {
+            assert!(parse(wrong).is_err(), "{wrong:?}");
+        }
+    }
+
+    #[test]
+    fn a_disk_can_have_sectors_of_4096_bytes() {
+        let disks = |script: &str| options(script).config.disks;
+        assert_eq!(disks("sleep 5\n").sector_bytes, 512);
+        assert_eq!(disks("option disk-bus nvme\noption sector-size 4096\n").sector_bytes, 4096);
+        // Each further disk says it for itself.
+        let further = disks("option target-disk 600 installed usb 4096\noption target-disk 64\n");
+        let sizes: Vec<u32> = further.targets.iter().map(|target| target.sector_bytes).collect();
+        assert_eq!((further.sector_bytes, sizes), (512, vec![4096, 512]));
+        for wrong in [
+            "option sector-size\n",
+            "option disk-bus nvme\noption sector-size 2048\n",
+            // On SATA, which is what a disk is on if nobody says something else.
+            "option sector-size 4096\n",
+            "option target-disk 600 installed 4096\n",
+            "option target-disk 600 windows nvme 4096\n",
+            "option media iso-as-disk\noption disk-bus usb\noption sector-size 4096\n",
         ] {
             assert!(parse(wrong).is_err(), "{wrong:?}");
         }

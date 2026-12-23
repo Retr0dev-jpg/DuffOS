@@ -93,9 +93,16 @@ impl Built {
     }
 
     /// Writes the disk image of the system with the kernel of `features`
-    /// and the files a scenario adds.
-    pub fn disk_image(&self, features: Option<&str>, added: &[image::AddedFile], out: &Path) -> Result<()> {
-        image::build_image(self.kernel(features)?, &self.contents(added), out)
+    /// and the files a scenario adds, for a disk with sectors of `sector_bytes`
+    /// bytes.
+    pub fn disk_image(
+        &self,
+        features: Option<&str>,
+        added: &[image::AddedFile],
+        sector_bytes: u32,
+        out: &Path,
+    ) -> Result<()> {
+        image::build_image(self.kernel(features)?, &self.contents(added), sector_bytes, out)
     }
 
     /// Writes the ISO image of the system with the kernel of `features`,
@@ -305,6 +312,9 @@ pub fn run(paths: &Paths, filters: &[String], jobs: usize, part: Option<Part>, f
 
     if let Some(processors) = for_all.processors {
         println!("Processors: {processors}, but for the scenarios that say themselves how many they want");
+    }
+    if let Some(bytes) = for_all.sector_bytes {
+        println!("The disk has sectors of {bytes} bytes, but for the scenarios that say themselves how it is attached");
     }
     if let Some(bus) = for_all.disk_bus {
         println!("The disk is attached by {bus:?}, but for the scenarios that say themselves how it is");

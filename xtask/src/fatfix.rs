@@ -213,7 +213,7 @@ mod tests {
     use std::io::{Cursor, Read, Write};
 
     use super::*;
-    use crate::image::format_fat32;
+    use crate::image::{USUAL_SECTOR_BYTES, format_fat32};
 
     /// Every file and folder of a volume as `fatfs` reads it: the path, and
     /// the contents of a file.
@@ -253,7 +253,7 @@ mod tests {
     /// in the root folder and deeper, empty, exactly full, and longer than
     /// one cluster.
     fn volume() -> Vec<u8> {
-        let mut volume = format_fat32(72_000, b"TIDY TEST  ").unwrap();
+        let mut volume = format_fat32(72_000, USUAL_SECTOR_BYTES, b"TIDY TEST  ").unwrap();
         {
             let fs = fatfs::FileSystem::new(&mut volume, fatfs::FsOptions::new()).unwrap();
             fill(&fs.root_dir());

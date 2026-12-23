@@ -41,6 +41,7 @@ mod input;
 mod network;
 mod options;
 
+pub use disk::sector_bytes_of;
 pub use options::{ForAll, ScriptOptions};
 
 /// What one area adds to the scripts.

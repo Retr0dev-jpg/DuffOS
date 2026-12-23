@@ -157,6 +157,9 @@ OPTIONS for test and script:
                          run whole sessions on such a disk
     --patience <n>       Wait n times as long as the scenarios say for what they wait for,
                          on a computer that is busy with other things
+    --sector-size <n>    Give the disk every machine starts from sectors of n bytes, 512
+                         or 4096, unless its scenario says itself how the disk is
+                         attached. QEMU has such disks on nvme, usb and virtio only
 
 OPTIONS for vmware:
     --usb                Write another machine (build/vmware-usb/DuffOS.vmx): no SATA disk,
@@ -255,7 +258,7 @@ pub fn make_image(paths: &Paths, features: Option<&str>) -> Result<PathBuf> {
         languages: &languages::all(paths)?,
         added: &[],
     };
-    image::build_image(&kernel, &contents, &image)?;
+    image::build_image(&kernel, &contents, image::USUAL_SECTOR_BYTES, &image)?;
     println!("Disk image: {}", image.display());
     Ok(image)
 }
@@ -333,12 +336,18 @@ fn take_disk_bus(args: &mut Vec<String>) -> Result<Option<Bus>> {
     Bus::parse(&value).map(Some).ok_or_else(|| format!("unknown disk bus {value:?}").into())
 }
 
+/// Removes `--sector-size <n>` from the argument list and returns the size.
+fn take_sector_size(args: &mut Vec<String>) -> Result<Option<u32>> {
+    take_option(args, "--sector-size")?.as_deref().map(script::sector_bytes_of).transpose()
+}
+
 /// Removes from the argument list what it says about the machines of all scripts.
 fn take_for_all(args: &mut Vec<String>) -> Result<script::ForAll> {
     Ok(script::ForAll {
         processors: take_processors(args)?,
         disk_bus: take_disk_bus(args)?,
         patience: take_patience(args)?,
+        sector_bytes: take_sector_size(args)?,
     })
 }
 
@@ -514,5 +523,8 @@ mod tests {
         assert_eq!(take_for_all(&mut words("m4-shell")).unwrap(), script::ForAll::default());
         assert!(take_for_all(&mut words("--disk-bus floppy")).is_err());
         assert!(take_for_all(&mut words("--patience 0")).is_err());
+        let large = take_for_all(&mut words("--sector-size 4096")).unwrap();
+        assert_eq!(large.sector_bytes, Some(4096));
+        assert!(take_for_all(&mut words("--sector-size 2048")).is_err());
     }
 }
