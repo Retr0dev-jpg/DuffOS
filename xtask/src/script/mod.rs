@@ -29,6 +29,8 @@ use std::process::Child;
 use std::str::FromStr;
 use std::time::{Duration, Instant};
 
+use duffos_kcore::keyboard::layout::{self, Layout};
+
 use crate::lab::Lab;
 use crate::qemu::{self, Qmp};
 use crate::scenarios::Built;
@@ -227,6 +229,8 @@ struct Runner {
     numbers: expect::Numbers,
     /// The guest's screen and pointer.
     pointer: input::Pointer,
+    /// The layout of the keyboard that is typed on.
+    keyboard: &'static Layout,
     /// The disks, for the host to look at.
     disks: disk::FromTheHost,
     /// The other end of the network cable, if the runner plays it.
@@ -329,6 +333,7 @@ pub fn run_in(
         log,
         numbers: expect::Numbers::default(),
         pointer: input::Pointer::new(&options),
+        keyboard: layout::in_use(),
         disks,
         lab,
         patience: for_all.patience.unwrap_or(1),

@@ -23,7 +23,12 @@
 //! key-down <name>               press one key and leave it down (ctrl, shift, alt),
 //!                               for a click or a drag with a key held
 //! key-up <name>                 let that key go
-//! type "<text>"                 type text on a US keyboard
+//! keyboard <layout>             type from here on as on a keyboard with this layout
+//!                               (us, it, de ...): `type` and `line` press the keys
+//!                               that have the characters there. What the guest
+//!                               makes of the keys is set there, with `reg set` or
+//!                               System+Space
+//! type "<text>"                 type text, on a US keyboard if nothing else was said
 //! line "<text>"                 type text and press Enter
 //!                               (a window keeps 64 keys for a program that is busy and
 //!                               loses the rest: between commands at the prompt, wait
@@ -64,6 +69,8 @@
 //!                               further disk that is on USB, by its name
 //! ```
 
+use duffos_kcore::keyboard::layout::{Layout, Stroke, by_id};
+
 use crate::Result;
 use crate::qemu::usb;
 
@@ -75,6 +82,7 @@ pub(super) const AREA: Area = Area {
         ("key", |runner, words| send_key(runner, words.text(0)?)),
         ("key-down", |runner, words| hold_key(runner, words, true)),
         ("key-up", |runner, words| hold_key(runner, words, false)),
+        ("keyboard", keyboard),
         ("type", |runner, words| type_text(runner, words.text(0)?)),
         ("line", line),
         ("mouse-move", mouse_move),
@@ -128,6 +136,7 @@ fn usb_interrupts(options: &mut ScriptOptions, words: &Words) -> Result<()> {
 fn check_step(options: &ScriptOptions, words: &Words) -> Result<()> {
     let known = match words.name.as_str() {
         "screen" | "resized" => return size_of_screen(words).map(drop),
+        "keyboard" => return layout_named(words).map(drop),
         "mouse-side-click" => return side_button(words).map(drop),
         "tablet-to" => {
             let there_is_one = options.config.usb.devices.iter().flatten().any(|name| name.starts_with("tablet"));
@@ -178,49 +187,48 @@ impl Pointer {
     }
 }
 
-/// Maps a character to the QEMU `sendkey` name that types it on a US layout.
-fn key_for(ch: char) -> Option<String> {
-    let name = match ch {
-        'a'..='z' | '0'..='9' => return Some(ch.to_string()),
-        'A'..='Z' => return Some(format!("shift-{}", ch.to_ascii_lowercase())),
-        ' ' => "spc",
-        '\n' => "ret",
-        '\t' => "tab",
-        '-' => "minus",
-        '_' => "shift-minus",
-        '=' => "equal",
-        '+' => "shift-equal",
-        '[' => "bracket_left",
-        '{' => "shift-bracket_left",
-        ']' => "bracket_right",
-        '}' => "shift-bracket_right",
-        ';' => "semicolon",
-        ':' => "shift-semicolon",
-        '\'' => "apostrophe",
-        '"' => "shift-apostrophe",
-        '`' => "grave_accent",
-        '~' => "shift-grave_accent",
-        '\\' => "backslash",
-        '|' => "shift-backslash",
-        ',' => "comma",
-        '<' => "shift-comma",
-        '.' => "dot",
-        '>' => "shift-dot",
-        '/' => "slash",
-        '?' => "shift-slash",
-        '!' => "shift-1",
-        '@' => "shift-2",
-        '#' => "shift-3",
-        '$' => "shift-4",
-        '%' => "shift-5",
-        '^' => "shift-6",
-        '&' => "shift-7",
-        '*' => "shift-8",
-        '(' => "shift-9",
-        ')' => "shift-0",
+/// What QEMU calls the key with a usage, the number a USB keyboard has for it.
+/// Its names are those of an American keyboard, whatever the guest makes of the
+/// key.
+fn name_of(usage: u8) -> Option<String> {
+    let name = match usage {
+        0x04..=0x1D => return Some(((b'a' + usage - 0x04) as char).to_string()),
+        0x1E..=0x26 => return Some(((b'1' + usage - 0x1E) as char).to_string()),
+        0x27 => "0",
+        0x2C => "spc",
+        0x2D => "minus",
+        0x2E => "equal",
+        0x2F => "bracket_left",
+        0x30 => "bracket_right",
+        0x31 => "backslash",
+        0x33 => "semicolon",
+        0x34 => "apostrophe",
+        0x35 => "grave_accent",
+        0x36 => "comma",
+        0x37 => "dot",
+        0x38 => "slash",
+        // The key that American keyboards do not have.
+        0x64 => "less",
         _ => return None,
     };
     Some(name.to_string())
+}
+
+/// What `sendkey` of QEMU needs, once or twice, to have the guest type a character
+/// with this layout.
+fn keys_for(layout: &Layout, ch: char) -> Option<Vec<String>> {
+    match ch {
+        '\n' => return Some(vec!["ret".into()]),
+        '\t' => return Some(vec!["tab".into()]),
+        _ => {}
+    }
+    let strokes = layout.key_for(ch)?;
+    let name = |stroke: Stroke| {
+        let held = [(stroke.shift, "shift-"), (stroke.alt_gr, "alt_r-")];
+        let held: String = held.into_iter().filter(|(held, _)| *held).map(|(_, name)| name).collect();
+        Some(held + &name_of(stroke.usage)?)
+    };
+    strokes.accent.into_iter().chain([strokes.key]).map(name).collect()
 }
 
 /// How long QEMU takes over `sendkey` with keys that are held together, as
@@ -247,9 +255,23 @@ fn hold_key(runner: &mut Runner, words: &Words, down: bool) -> Result<()> {
 
 fn type_text(runner: &mut Runner, text: &str) -> Result<()> {
     for ch in text.chars() {
-        let key = key_for(ch).ok_or_else(|| format!("cannot type character {ch:?}"))?;
-        send_key(runner, &key)?;
+        let layout = runner.keyboard;
+        let keys = keys_for(layout, ch).ok_or_else(|| format!("no key has {ch:?} in the {} layout", layout.name))?;
+        for key in keys {
+            send_key(runner, &key)?;
+        }
     }
+    Ok(())
+}
+
+/// The layout with this name.
+fn layout_named(words: &Words) -> Result<&'static Layout> {
+    let id = words.text(0)?;
+    by_id(id).ok_or_else(|| format!("there is no keyboard layout {id:?}").into())
+}
+
+fn keyboard(runner: &mut Runner, words: &Words) -> Result<()> {
+    runner.keyboard = layout_named(words)?;
     Ok(())
 }
 
@@ -402,15 +424,41 @@ mod tests {
     #[test]
     fn every_printable_ascii_character_can_be_typed() {
         for byte in 0x20u8..0x7F {
-            assert!(key_for(byte as char).is_some(), "no key for {:?}", byte as char);
+            assert!(keys_for(us(), byte as char).is_some(), "no key for {:?}", byte as char);
         }
+    }
+
+    fn us() -> &'static Layout {
+        by_id("us").unwrap()
+    }
+
+    #[test]
+    fn a_character_is_typed_with_the_keys_of_the_layout() {
+        for (layout, character, keys) in [
+            ("us", '"', &["shift-apostrophe"][..]),
+            ("us", '@', &["shift-2"]),
+            ("us", '\n', &["ret"]),
+            ("it", '@', &["alt_r-semicolon"]),
+            ("it", '{', &["shift-alt_r-bracket_left"]),
+            ("it", '<', &["less"]),
+            ("it", ' ', &["spc"]),
+            ("de", 'z', &["y"]),
+            ("es", 'É', &["apostrophe", "shift-e"]),
+            ("fr", '1', &["shift-1"]),
+            ("fr", '0', &["shift-0"]),
+        ] {
+            assert_eq!(keys_for(by_id(layout).unwrap(), character).unwrap(), keys, "{layout}: {character:?}");
+        }
+        assert_eq!(keys_for(us(), 'è'), None);
+        assert!(parse("keyboard it\ntype \"è\"\n").is_ok());
+        assert!(parse("keyboard klingon\n").is_err());
     }
 
     #[test]
     fn a_combination_of_keys_takes_longer_than_one_key() {
         assert_eq!(sendkey_ms("ret"), 60);
         assert_eq!(sendkey_ms("meta_l-x"), 120);
-        assert_eq!(sendkey_ms(&key_for('"').unwrap()), 120);
+        assert_eq!(sendkey_ms(&keys_for(us(), '"').unwrap()[0]), 120);
         assert_eq!(sendkey_ms("ctrl-shift-s"), 180);
     }
 
