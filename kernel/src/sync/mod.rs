@@ -6,17 +6,17 @@
 //! that wants the lock goes round in a circle until it is free, which is soon.
 //!
 //! Work that takes long, above all disk access, is serialized by a [`Mutex`]
-//! instead, which leaves interrupts enabled: a task that finds it taken lets
-//! the other tasks run until it is free.
+//! instead, which leaves interrupts enabled: a task that finds it taken looks at
+//! it for a few microseconds more, if the holder may be at work on another
+//! processor, and then lets the other tasks run until it is free.
 //!
 //! # Who holds it
 //!
 //! Every lock knows its holder: a spin lock the processor, a mutex the task.
 //! Whoever wants a lock that it holds already would wait for itself, and is
 //! stopped with a kernel panic that names the lock instead of hanging without
-//! a word. DuffOS runs on one processor so far, so nobody ever has to wait for
-//! a spin lock, and one that is taken can only have been taken by the same
-//! code.
+//! a word. So is a processor that waits for a spin lock for longer than anybody
+//! may hold one.
 //!
 //! # The order
 //!
@@ -31,6 +31,9 @@
 //!   (`programs`), the list of all (`programs-outside`), the ones a program
 //!   started (`program-children`), its memory (`program-memory`), the pixels of
 //!   its window (`window-surface`).
+//! * The processors as a whole (`processors`): who starts or halts them, or has
+//!   each of them do something, holds nothing else, since others may want it
+//!   before they come to that.
 //! * What is stored, from what it means to where it lies: the writing of the
 //!   registry (`registry-file`) before what is in it (`registry`), and before
 //!   that, too, the telling of what has changed in it (`settings-told`); a file

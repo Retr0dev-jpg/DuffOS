@@ -1,0 +1,15 @@
+# Phase 7, step 4.5: a computer that has room for four processors and holds two.
+# Its tables list all four, and say that two of them cannot be used. Nobody waits
+# for those.
+option features test-mirror,start-windows
+option qemu -smp 2,maxcpus=4
+wait-serial "[  OK  ] Parsed ACPI MADT (processors: 2," 120
+wait-serial "[  OK  ] Started 1 further processor (2 in use, APIC IDs 0, 1; {n} ms)" 20
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "shutdown"
+wait-serial "[  OK  ] Stopped 1 further processor" 60
+wait-exit 60
+reject-serial "DuffOS runs without it"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

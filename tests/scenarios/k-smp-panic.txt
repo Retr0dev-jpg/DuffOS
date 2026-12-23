@@ -1,0 +1,19 @@
+# Phase 7, step 4.5: the kernel panics on one of four processors, whichever runs
+# the Command Prompt. The others stop where they are, and there is one report, which
+# is whole and says on which processor it was.
+option features test-mirror,crash-test,start-windows
+option qemu -smp 4
+wait-serial "[  OK  ] Started 3 further processors" 120
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "crash"
+wait-serial "*** DuffOS kernel panic ***" 20
+wait-serial "Reason:   crash requested at the command prompt" 10
+wait-serial "Location: kernel/src/user/crash_test.rs:" 10
+wait-serial "Processor: {n} of 4 (numbered from 0)" 10
+wait-serial "Task:     Command Prompt" 10
+wait-serial "The system is halted. Power the machine off or reset it." 10
+sleep 500
+reject-serial "while handling a panic"
+shot k-smp-panic
+quit

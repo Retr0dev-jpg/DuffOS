@@ -1,0 +1,18 @@
+# Phase 7, step 4.5: two processors of an old kind, each in a socket of its own,
+# as on a server of the first years of 64 bits. They have no way to save registers
+# but the oldest one, and no protection of the kernel against programs.
+option features test-mirror,start-windows
+option cpu qemu64
+option qemu -smp 2,sockets=2
+wait-serial "[  OK  ] Started 1 further processor (2 in use, APIC IDs 0, 1; {n} ms)" 120
+wait-serial "[  OK  ] Verified the processors (a task on each, 1000 locked additions each, a changed page seen by all)" 20
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "cat samples/hello.txt"
+wait-serial "shell| Hello from DuffOS!" 20
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-serial "[  OK  ] Stopped 1 further processor" 60
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
