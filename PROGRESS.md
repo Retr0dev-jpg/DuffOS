@@ -4430,8 +4430,9 @@ tagged.
 | Wave of the plan | State |
 |---|---|
 | 0. The promise about old programs, the memory of programs that end, the large files divided, the numbers of the new system calls, the runner | done on 22 December 2026; what ran is in "Final checks (phase 7, wave 0)" |
-| 1. Interrupts by MSI, floating point, real network adapters, a dark theme | begun |
-| 2 to 11 | not begun |
+| 1. Interrupts by MSI, floating point, real network adapters, a dark theme | done on 23 December 2026; what ran is in "Final checks (phase 7, wave 1)" |
+| 2. Several processors, NVMe, USB hubs, a damaged FAT32 that mounts, notifications, snapping | begun |
+| 3 to 11 | not begun |
 
 Wave 0 shows the user nothing new, and that was its aim: the same system,
 with the same words in its log (one line more), in a source that can be
@@ -4439,6 +4440,15 @@ changed at many places at once. Three things in it are new all the same:
 programs of 0.6.0 go on running, a program for a newer system is told as
 that, and a fault is gone by which a USB disk failed now and then, with
 the same one in the driver of the network.
+
+Wave 1 is the first the user can see, a little: a dark theme and seven
+accents, set in the registry until Settings has a page for them; texts of
+Western and Central Europe shown as they are written; `sync`; and drivers
+for the network adapters of ordinary computers, of which nobody has run one
+yet. Most of it is below the surface: programs may use floating point, a
+power cut costs the last seconds and not a check of the whole volume, a
+device can interrupt by message, and the kernel is ready for the second
+processor that wave 2 starts.
 
 The version is still 0.6.0. It becomes 0.7.0 at the end of the phase.
 
@@ -4654,3 +4664,355 @@ accelerator, and its times say nothing.
   to be set again before a version is tagged, as always.
 * The pictures of the README are those of 0.6: nothing that is seen has
   changed.
+
+## What was built (phase 7, wave 1)
+
+Twenty-two steps of the plan, made by several hands at once on branches of
+their own and put together afterwards: 91 commits in `DuffOS`, 16 in
+`DuffOS Apps`.
+
+**The kernel** (steps 4.2, 4.3, 4.4, 4.7, 3.1)
+
+* **The ground for several processors, still with one** (4.3). Each
+  processor has a record (`arch/percpu.rs`, room for 64) and a TSS of its
+  own. A lock knows who holds it: taken twice by the same one it is a panic
+  with its name, held by another processor for ten seconds as well. The
+  scheduler is a folder (`task/`), and nobody switches to a task before the
+  one that leaves has left its stack. In test builds the order in which
+  locks are taken is watched, over any number of them
+  (`crates/kcore/src/lockorder.rs`), and ten lines in `sync/mod.rs` say what
+  it has to be.
+* **Pages that are taken away are forgotten by every processor that knew
+  them** (4.4, `mm/tlb.rs`): the entries are cleared, the processors asked
+  by an interrupt of their own (vector 0x43), and only then is the memory
+  freed. Up to 64 pages go in one step, where each went by itself.
+* **Nobody waits for the log** (4.2). A line is in the log once it is in the
+  ring. One task at a time shows lines on the serial port and the screen,
+  those of the others among them. The heap grows without its lock.
+* **Programs may use the floating-point and vector registers** (4.7,
+  `arch/fpu.rs`): x87, SSE, AVX and, where there is one, AVX-512. They are
+  saved at every switch between two programs, and lent to the firmware when
+  it is called. A program that asked to be stopped for a wrong calculation is
+  ended by it. The programs themselves are still built without; that is step
+  4.8.
+* **Interrupts of devices come from one place** (3.1, `irq/`): it gives out
+  the vectors 0x50 to 0x7F, by message (MSI, MSI-X) or on a line that several
+  devices share, and gives a line up that nobody claims. A driver waits with
+  a `Signal`. The keyboard and the mouse of the PS/2 kind and the Intel
+  82574L use it. That adapter is asked for one interrupt at the start; if it
+  does not arrive within 100 ms, it is looked at 100 times a second as
+  before.
+
+**Disks and files** (1.2, 2.2, 2.3, 2.4, 2.7, 2.8)
+
+* **What was changed is safe two seconds later, by itself** (2.7), and after
+  ten at the latest if changes do not end; after half a minute without one
+  the volume is marked as clean, so that a power cut costs no check.
+  `sync` at the prompt waits for it; so do the registry, the Installer and
+  Notepad before it says "Saved". A program can put a file in the place of
+  another one in one step (`fs::replace`). A notice says that the disk is
+  nearly full.
+* **A lock for each disk** (2.4), where there was one for all: a slow or
+  broken disk holds nobody up who wants another. A disk that is pulled out
+  ends its request at once.
+* **The file system code works with sectors of 512 to 4096 bytes** (2.2),
+  reads the older partition tables, and tells what is on a partition. It
+  **writes partition tables and makes FAT32 volumes** (1.2). Nothing in the
+  kernel uses either yet.
+* **What an NVMe disk is told and answers** is in `crates/kcore/src/nvme.rs`
+  (2.3), for the driver of wave 2.
+* **The power is cut at every moment** of a session in a test of
+  `crates/fs` (2.8), on a disk that keeps the order of what it is told and
+  on one that does not, for this file system and for the next one.
+
+**The network** (7.1 to 7.6)
+
+* **110 numbers of network adapters in three drivers**, where there were
+  three in one: `e1000` (83, those inside Intel's chipsets among them),
+  `igb` (22: 82576 to I226) and `realtek` (5: the 8139C+, the 8136, 8161
+  and 8168, and the 8125). **Five of them were ever run, all in an emulator.**
+  The log says so when it finds one of the others.
+* Of several adapters the first that has a cable is used. A computer with
+  Wi-Fi and nothing else is told that DuffOS has no driver for it, in the
+  log, in `ipconfig`, in Settings and by the sign of the taskbar.
+* **Random numbers** (7.2, `crates/random`): from the processor, the
+  firmware, and the moments at which things happen, mixed and drawn out with
+  ChaCha20. A computer without a generator keeps a seed for its next start in
+  `/System/random seed`, which no program can read. Programs get them with
+  `random::fill`, and universal time with `time::utc`.
+
+**The desktop** (5.4, 8.2, 8.4, 8.5, 8.9)
+
+* **A dark theme and seven accents** (8.9): `reg set system/appearance/theme
+  = dark`. 29 colours have a role and a value for each theme
+  (`crates/gfx/src/theme.rs`); programs draw with the role and follow at
+  once, while they are open. A program built before knows of no themes and
+  gets a light window. The page of Settings is step 8.8.
+* **What the user chooses about the look is told to every program** (8.2):
+  theme, accent, scale and language are values of the registry, one call
+  gives them all, and an event says that one has changed. The scale and the
+  language change nothing yet.
+* **Letters of Western Europe are built in, those of Central Europe,
+  Turkish and the Baltic languages come from a font file** (8.4) that is read
+  when the first of them is drawn. Four sizes of the font are on the volume;
+  the larger three wait for step 8.14. So is the text of its licence, the SIL
+  Open Font License, **which every copy of the font has to come with and which
+  the releases up to 0.6.0 did not have**.
+* **Buttons, fields and scroll bars are drawn by `crates/gfx`** (5.4), for the
+  kernel and the programs alike, and there is a text field that shows dots.
+  No program has a use for that one yet.
+* **`crates/lang` and `cargo xtask words`** (8.5): texts found by their
+  English, dates and numbers as a language writes them, and a test in both
+  repositories that fails for a marked text without its translation. No text
+  is marked yet, so nothing speaks Italian.
+
+**The contract**: 77 calls are answered, five more than after wave 0
+(`RANDOM` 128, `CLOCK_UTC` 129, `FS_SYNC` 160, `FS_REPLACE` 161 and
+`APPEARANCE` 196). They stand under version 2, and `ABI_VERSION` is still 1.
+**Outside crates**: `chacha20` 0.10.2 and `zeroize` 1.9.2, with `cpufeatures`
+and `rand_core` behind the first.
+
+**Scenarios**: 186, of which 39 are new and 6 were changed: `p4-faults` (a
+program that uses a vector register is no longer ended), `p5-bin` (one folder
+more in `/System`), `p6-registry-editor` (four values more, and it waits for
+the prompt), `p6-net-e1000e` (interrupts by MSI), `p6-net-unknown-adapter`
+(an adapter of AMD, since Realtek's is driven now) and `m7-disk-full` (the
+notice). The script can wait for the colour of a point (`wait-pixel`). Four
+test features of the kernel are new: `force-msi-x`, `lose-messages`,
+`force-pch` and `force-i210`. **Tests of the build machine**: 1006, 709
+before.
+
+## Decisions that depart from the plan (phase 7, wave 1)
+
+Each step has a list of its own in what was handed over with it; these are
+the ones that others will meet.
+
+* **The order of the locks is a graph and not a table of pairs**, and each
+  line of the rules is a chain. A circle over three locks is found as well.
+* **Room for the registers of a program is a whole page for each thread**, and
+  AVX-512 is used as a whole or not at all, and never without AVX. Whether the
+  registers of a program are still in a processor is asked of both, the task
+  and the processor: with one of them alone a program could have found the
+  numbers of another.
+* **MSI for adapters on PCI Express only.** Older ones may say that they have
+  it; drivers of other systems leave it alone there. MSI-X has no user in an
+  ordinary build before step 3.2.
+* **The new Intel adapters and Realtek's are looked at 100 times a second**,
+  as before, and do not interrupt. Where the interrupt goes is written down
+  at the head of each driver, and nothing of it was run.
+* **No interface has a function that nobody calls**: neither multicast nor
+  "is it gone" for network adapters, no sleep and no writing after a panic for
+  disks. The compiler would warn, and the CI takes a warning for an error.
+  The step that needs one adds it.
+* **Settings that would change nothing have no key**: of the twelve in the
+  plan four were made. The others come with the step that makes them work.
+* **An accent as a line is another colour than an accent as a ground**
+  (`ACCENT_MARK`), three dark colours of the icons are roles as well, and the
+  shadow is stronger in the dark. With the colours of the plan a line around a
+  field and the picture of the Command Prompt could not be seen.
+* **The kernel does not read a font file while it draws.** It notes what is
+  missing, a task reads it, and the desktop paints again: a title may show a
+  `?` for some milliseconds. A program reads the file on the spot.
+* **What a disk has to do is said in `crates/fs`** (`Disk`, `About`,
+  `Place`), not in the kernel, and `sync` has no volume to choose: there is
+  one. A task of its own for the disks comes with the second one.
+* **The Recycle Bin is not synced before it is emptied**: with this file
+  system nothing is gained by it that does not happen two seconds later.
+* **Realtek's steps are in `crates/kcore`**, against a made-up chip in 19
+  versions, since nearly nothing of them can be run here. **The 8125 is the
+  first to be tried on a real computer, and is taken out again if it does not
+  work there** and nobody finds out why.
+* **The check of the translations reads the sources itself** and is in
+  `crates/lang`, because the tool of the programs needs it too.
+
+## Found on the way (phase 7, wave 1)
+
+Faults that were there before this phase:
+
+* **A burst of frames ended the sending for good.** All 64 descriptors were
+  filled if frames came faster than they went out, and an Intel adapter takes
+  a full ring for an empty one: the computer sent nothing any more until its
+  next start. QEMU sends at once and never showed it. One descriptor stays
+  free now.
+* **A program could write into `/Apps` by calling it `/APPS~1`**, the short
+  name that FAT32 gives a folder made by DuffOS, and into `/System` in the
+  same way. The volume is asked what the folder is called now.
+* **A disk that failed one request in the middle of a renaming could cost the
+  file.** Its contents had two names then; a program that removed one of
+  them, as any would, freed the contents of the other. 2,000 random sessions
+  on a disk that fails now and then find nothing any more.
+* **After a power cut in a renaming the check kept the name it met first**,
+  which could be the wrong one.
+* **A USB disk that says it has 2^55 sectors stopped the kernel**, with an
+  overflow in the line that names it.
+* **A disk that was still busy at the shutdown kept all disks from being
+  stopped**, and their caches from being written. It is named and left now,
+  and the others are stopped.
+* **Masking a line of the I/O APIC forgot its vector**, which the controller
+  needs if the interrupt is still being handled. No line of today interrupts
+  in the way that shows it; a trial with one did.
+* **A request for more memory than there is took all there was first**, and
+  left tables behind for all of it: 230 frames on a machine with 512 MiB.
+* **Interrupts were masked for up to 14.5 ms**, while the console took the
+  screen back at the shutdown; the longest time measured now is 0.06 ms.
+  (Counted by QEMU, whose serial port never has to be waited for.)
+* **Two settings changed at the same moment**: the older of the two views
+  could stay until the next change.
+* **The File Explorer marked the wrong place** while a file was carried from
+  the row of a folder to the same folder at the left.
+* **The font was in every release without the text of its licence** (above).
+
+Of the new code, found by its review or on the merged source:
+
+* **A program that floods the log held others up**, 33.7 seconds in the worst
+  case: whoever showed lines had to show those of everybody. Nobody shows more
+  than 32 lines of others in one go now, and whoever writes more waits; 0.5
+  seconds with the same program.
+* **QEMU never comes back from switching `xsave` on** for a few models of
+  processors (`Opteron_G4`, `SandyBridge` without `xsaveopt`), and the start
+  stood still without a word. The kernel knows the case and saves the old way.
+* **A quiet computer had no random numbers**: QEMU answers so evenly there
+  that 4096 looks at the clock were not enough. And one that repeats itself
+  was taken for uncertain after a while, because the moments of different
+  kinds went through one count.
+* **An interrupt that was still on its way when its line was given back could
+  silence the line for good**, if it was asked for again. Seen in a trial with
+  two processors.
+* **Formatting could have left the old volume with a part of its tables
+  emptied**, on a disk that changes the order of its writes. The first test
+  had a disk that did not.
+* **The background followed a change of the theme more than a second late**
+  on a busy computer, and a Command Prompt that waited for a program stayed
+  light. The scenarios had only waited for the programs to be *told*, which is
+  why they can wait for a colour now.
+* **The call that puts a file in the place of another one did not ask whether
+  it is the file of the random numbers.** Two steps that were made side by
+  side; no one of them could see it alone. It asks what a renaming asks.
+* **Every piece that was read of a file asked the disk for its folder once
+  more**, to see whether it is that file, and **if the disk did not answer, a
+  protected name got through**. `m7-disk-timeout` and `m9-usb-disk-timeout`
+  found it in the final run. Only a name that can be a short one is asked
+  about now, and no answer means no.
+* **A word was missing in the Command Prompt after a change of the theme**:
+  the window emptied its picture after the prompt had drawn in it. No scenario
+  failed; it was seen in a picture of `d8-theme-programs`.
+
+Old, and still there:
+
+* **Keys can change places.** The driver of the PS/2 keyboard takes the bytes
+  with its lock held and hands the keys on after letting go of it; an
+  interrupt in between hands on the later ones first. `reg set` arrived as
+  `reg se t` in a scenario with four processors. Whoever types fast can meet
+  it.
+* **The Menu closes when a setting of the desktop is saved**: opened right
+  after a change and before the disk has it, it is gone again. Saving takes a
+  flush longer now, so this can be met more easily.
+* **2.5 MB over HTTP took between 7 and 81 seconds on a machine with four
+  emulated processors**, against a few with one. No frame is lost. Why was not
+  looked into.
+
+## Final checks (phase 7, wave 1)
+
+All on 23 December 2026, on the merged source, under Linux (Ubuntu 24.04,
+four processors, QEMU 8.2.2 without an accelerator, Rust 1.98.1):
+
+| What | How it went |
+|---|---|
+| `cargo test` in `DuffOS` | 1006 pass; 5 ignored, the examples in the documentation of the SDK, which are written to be read and not run |
+| `cargo test` in `DuffOS Apps` | 9 pass |
+| The lints as the CI runs them: Clippy seven times with `-D warnings` | pass |
+| All 186 scenarios, `cargo xtask test`, three machines at once | 30 min 42 s: 177 passed, 7 failed, 2 skipped |
+| `m7-disk-timeout`, `m9-usb-disk-timeout` and 28 others that touch it, after the correction of what they had found | pass |
+| 15 scenarios with windows, after the correction of what was seen in the pictures | pass |
+
+The seven that failed are those two and the five about too little memory,
+`m7-memory-51m`, `-52m`, `-53m`, `-64m` and `-73m`, which failed here before
+this phase as well (see wave 0); they are to be measured again on the user's
+own computer. Skipped were `m4-whpx`, which needs Windows, and `m7-x2apic`,
+for which this QEMU is too old. **The whole set was not run again after the
+last two corrections.**
+
+Run along the way, on the parts: `m7-x2apic`, the scenarios about interrupts
+and those about the registers with QEMU 10.1.0; many with four processors, of
+which the system uses one; the twelve scenarios of the network with an `igb`
+and with an RTL8139C+ in the place of their adapter; the orders of the locks
+from 103 scenarios put together, 150 pairs of 47 locks and no circle; 46
+scenarios in the dark theme and their 289 pictures searched for a light patch.
+**A second processor** was started in a copy that is not in this repository:
+the locks, the forgetting of pages, the log, the registers and the interrupts
+held with both at work. That was a trial and not step 4.5.
+
+How large it is now:
+
+| File | Bytes | After wave 0 |
+|---|---|---|
+| the kernel, plain (built before the last two corrections) | 1,754,112 | 1,556,992 |
+| `explorer` | 634,768 | |
+| `desktop` | 550,680 | |
+| `settings` | 516,280 | 469,400 |
+| `installer` | 381,400 | |
+| `regedit` | 335,360 | |
+| `notepad` | 299,712 | |
+| `clock` | 295,032 | |
+| `prompt` | 291,480 | |
+| `taskmgr` | 229,720 | |
+| `faults` | 129,728 | |
+| `message` | 111,488 | |
+| `peek` | 92,128 | |
+| `hello` | 78,184 | |
+| `knock` | 41,032 | |
+
+The root volume has 79.8 MiB free (80.9 after wave 0), the live system 34.5
+(35.6); the four font files are 0.6 of it.
+
+**The performance was not measured**, and will be at the end of the phase on
+the user's own computer. What was counted, at two nanoseconds for each
+instruction: a system call takes 426 ns after the steps 4.3 and 4.4 where it
+took 346, because a lock now writes down who holds it.
+
+## Missing / open (phase 7, wave 1)
+
+* **`scripts/check-images.sh` does not know the font files.** It compares the
+  files of the root volume with a list it makes from `rootfs/` and the
+  programs, and the build tool adds four in `/System/Fonts`. As it stands it
+  refuses images that are right, and with it the Linux job of the CI on `main`
+  and on pull requests. Found by reading, not run. To be corrected before
+  anything goes to `main`.
+* **Nothing of this phase has run under Windows, in the CI or in VMware**, and
+  nothing on a real computer. For VMware its two adapters first: the 82574L
+  interrupts now and takes longer to start, and the 82545EM never ran there.
+  For a real computer TESTING.md has a list, in section 6.
+* **105 of the 110 network adapters were never run by anybody**: see "Code
+  that has only met an emulator, or nothing at all" in the README. Known and
+  left out: an I218 or I219 in its deepest sleep because no cable was in,
+  adapters the firmware left without power, an I210 without a memory for its
+  settings, the sleep of the bus with older ones of Realtek's.
+* **Not run because no machine here can**: AVX-512; the exception for a
+  mistake in SSE (19), which QEMU never raises; a firmware whose random
+  numbers come from a TPM; a disk that loses its cache when the power goes,
+  which only the tests of the build machine imitate.
+* **Disks with sectors of 4096 bytes and NVMe disks are still refused** by the
+  kernel; the code for them waits for steps 2.5 and 2.6.
+* **An adapter is chosen once, at the start.** A cable that is put into
+  another one later is noticed at the next start.
+* **The font has no Greek, no Cyrillic, no Romanian letters with a comma
+  below**, and does not put an accent on the letter before it. Nothing can
+  type the letters it has beyond ASCII before step 8.3.
+* **The words for "not allowed"**: a file that a program may not touch is
+  called "of a kind that cannot be used", and "unsupported volume" at the
+  prompt. Older than this phase; the errors have no better one yet.
+* `languages/README.md` says that nothing reads its files yet. That goes with
+  step 8.6.
+* **Scenarios that can fail without a fault**: `m7-disk-full` came close to
+  its 600 seconds on a busy computer, and over them; `p6-clock` cannot pass
+  in the last two minutes of an hour, and opens the Menu too early now and
+  then; `p5-desktop-icons` waits in one line for something that is in the
+  log already; a few pictures are taken a fixed time after a line and can
+  miss the icons. All are written down and none was changed.
+* What the workflows in `.github` need is not in them: Clippy with the four
+  new test features, and for the releases of the programs a DuffOS that has
+  `crates/lang`. The user decides about those files.
+* **Wave 0's question about `codegen-units` is still open**; the scenarios
+  about too little memory have to be measured after it is answered.
+* The pictures of the README are still those of 0.6. The light theme looks the
+  same; there is none of the dark one.
