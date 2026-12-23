@@ -1,6 +1,8 @@
 //! The way to a server.
 
-use duffos_lang::Said;
+use core::fmt;
+
+use duffos_lang::{Said, Say, Speaker, Word, say};
 use duffos_net::State;
 
 /// What the fetching needs of the machine. Whether the connection is
@@ -42,4 +44,24 @@ pub enum WireError {
     /// The server cannot be reached, or the connection has broken. In words
     /// that stand behind the name of the server.
     Failed(Said),
+}
+
+/// The words stand behind the name of the server, except where the computer
+/// itself is not on a network.
+impl Say for WireError {
+    fn say(&self, to: &mut Speaker<'_>) -> fmt::Result {
+        match self {
+            WireError::Quiet => say!(to, "the server does not answer"),
+            WireError::Stopped => say!(to, "stopped"),
+            WireError::NoSecure => say!(to, "the connection to this address would not be encrypted"),
+            WireError::Offline(state) => Word(state.sentence()).say(to),
+            WireError::Failed(words) => words.say(to),
+        }
+    }
+}
+
+impl fmt::Display for WireError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.say(&mut Speaker::english(f))
+    }
 }

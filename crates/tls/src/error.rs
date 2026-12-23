@@ -59,6 +59,9 @@ pub enum CertificateError {
     WrongOrder,
     /// It is not for a server.
     WrongPurpose,
+    /// It is one of those who sign for others. Many a device at home makes such a
+    /// one for itself.
+    ForSigning,
     /// A signature is not one of the key it should be of.
     WrongSignature,
     /// It is no certificate at all, or a damaged one.
@@ -107,6 +110,9 @@ impl Say for CertificateError {
             }
             CertificateError::WrongOrder => say!(to, "the server sends its certificates in the wrong order"),
             CertificateError::WrongPurpose => say!(to, "the certificate is not meant for a server"),
+            CertificateError::ForSigning => {
+                say!(to, "the server shows a certificate for signing others, and none for a server")
+            }
             CertificateError::WrongSignature => say!(to, "the signature under the certificate is not right"),
             CertificateError::Unreadable => say!(to, "the certificate of the server cannot be read"),
             CertificateError::Unfit => say!(to, "the certificate of the server cannot be used for this"),
@@ -117,13 +123,7 @@ impl Say for CertificateError {
 impl Say for TlsError {
     fn say(&self, to: &mut Speaker<'_>) -> fmt::Result {
         match self {
-            TlsError::Wire(error) => match error {
-                WireError::Failed(words) => words.say(to),
-                WireError::Offline(state) => Word(state.sentence()).say(to),
-                WireError::Quiet => say!(to, "the server does not answer"),
-                WireError::Stopped => say!(to, "stopped"),
-                WireError::NoSecure => say!(to, "the connection to this address would not be encrypted"),
-            },
+            TlsError::Wire(error) => error.say(to),
             TlsError::Certificate(error) => error.say(to),
             TlsError::PassedOver(file) => say!(
                 to,

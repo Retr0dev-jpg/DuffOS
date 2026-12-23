@@ -61,6 +61,9 @@ CN = DuffOS lab $name
 basicConstraints = critical, CA:TRUE
 keyUsage = critical, keyCertSign, cRLSign
 subjectKeyIdentifier = hash
+[selfmade]
+basicConstraints = critical, CA:TRUE
+subjectAltName = $names
 [server]
 basicConstraints = critical, CA:FALSE
 keyUsage = critical, digitalSignature
@@ -116,6 +119,11 @@ sign client p256 middle client "$lab"
 # Whoever has signed it is known to nobody.
 sign stranger stranger stranger signer ""
 sign unknown p256 stranger server "$lab"
+# A server has made it for itself, as "openssl req -x509" and many a device do:
+# one that may sign others.
+sign selfmade p256 selfmade selfmade "$lab"
+# The same as it should be: one that signs for nobody but this server.
+sign homemade p256 homemade server "$lab"
 # The server of a certificate signs for somebody else, which it may not.
 cp p256.key good.key
 sign cheat p384 good server "$lab"

@@ -153,9 +153,25 @@ impl Verifier {
                 {
                     CertificateError::ShortKey { bits }
                 }
+                CertificateError::Unfit if self.is_unfit_alone(&own, leaf, now) => CertificateError::ForSigning,
                 error => error,
             }),
         }
+    }
+}
+
+impl Verifier {
+    /// Whether what rules a certificate out is in itself, and not in those on
+    /// the way up. `rustls` does not say what it is; with its dates in order
+    /// and a use that servers have, it is that it may sign for others.
+    fn is_unfit_alone(&self, own: &ParsedCertificate<'_>, leaf: &CertificateDer<'_>, now: UnixTime) -> bool {
+        // As if it were known and had signed itself, so that nobody else is
+        // looked at.
+        let mut alone = RootCertStore::empty();
+        let algorithms = self.trust.provider.signature_verification_algorithms.all;
+        alone.add(leaf.clone().into_owned()).is_ok()
+            && verify_server_cert_signed_by_trust_anchor(own, &alone, &[], now, algorithms)
+                .is_err_and(|error| what_is_wrong(error, &self.host) == CertificateError::Unfit)
     }
 }
 
@@ -181,7 +197,7 @@ impl ServerCertVerifier for Verifier {
             CertificateError::NotYet { .. } => Told::NotValidYet,
             CertificateError::WrongSignature => Told::BadSignature,
             CertificateError::WrongName { .. } | CertificateError::WrongOrder => Told::NotValidForName,
-            CertificateError::WrongPurpose => Told::InvalidPurpose,
+            CertificateError::WrongPurpose | CertificateError::ForSigning => Told::InvalidPurpose,
             CertificateError::Unreadable => Told::BadEncoding,
             CertificateError::ShortKey { .. } | CertificateError::Unfit => Told::ApplicationVerificationFailure,
         };

@@ -36,6 +36,8 @@ fn a_certificate_that_is_wrong_is_refused_in_words() {
         ("short", "the certificate rests on a key of 1536 bits, which is too short to be safe"),
         ("short-signer", "the certificate rests on a key of 1024 bits, which is too short to be safe"),
         ("wrongorder", "the server sends its certificates in the wrong order"),
+        ("homemade", "the certificate is not signed by anybody this computer trusts"),
+        ("selfmade", "the server shows a certificate for signing others, and none for a server"),
         ("client", "the certificate is not meant for a server"),
         // Signed by somebody who may not sign, and over a sum nobody takes any
         // more.
@@ -64,6 +66,25 @@ fn those_everybody_trusts_do_not_know_the_lab() {
     both.add(ROOT).unwrap();
     let mut line = Line::open(showing("good", BOTH), Answer::Echo);
     Session::connect(&mut line, "files.lab", &Arc::new(both), NOW, 1000).unwrap();
+}
+
+#[test]
+fn a_server_that_has_signed_for_itself_can_be_added() {
+    let homemade = include_bytes!("../../../../tests/certificates/homemade.der");
+    let selfmade = include_bytes!("../../../../tests/certificates/selfmade.der");
+    let mut trust = Trust::nobody::<Dice>();
+    trust.add(homemade).unwrap();
+    trust.add(selfmade).unwrap();
+    let trust = Arc::new(trust);
+    let connect = |name| {
+        let mut line = Line::open(showing(name, BOTH), Answer::Echo);
+        Session::connect(&mut line, "files.lab", &trust, NOW, 1000)
+    };
+    connect("homemade").unwrap();
+    // One that may sign for others is none for a server, whoever trusts it.
+    assert_eq!(connect("selfmade").unwrap_err(), TlsError::Certificate(CertificateError::ForSigning));
+    // The two have one key, but not one name.
+    assert_eq!(connect("good").unwrap_err(), TlsError::Certificate(CertificateError::NotTrusted));
 }
 
 #[test]

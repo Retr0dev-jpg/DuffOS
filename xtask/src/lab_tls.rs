@@ -52,6 +52,8 @@ pub const ALL: &[Shown] = &[
     Shown { name: "unknown", certificates: &[file!("unknown"), file!("stranger")], key: file!("p256.key") },
     // Whoever has signed it is not sent along.
     Shown { name: "alone", certificates: &[file!("good")], key: file!("p256.key") },
+    Shown { name: "selfmade", certificates: &[file!("selfmade")], key: file!("p256.key") },
+    Shown { name: "homemade", certificates: &[file!("homemade")], key: file!("p256.key") },
     Shown { name: "cheat", certificates: &[file!("cheat"), file!("good"), file!("middle")], key: file!("p384.key") },
     Shown { name: "short", certificates: &[file!("short")], key: file!("rsa1536.key") },
     Shown { name: "short-signer", certificates: &[file!("short-signer"), file!("weak-middle")], key: file!("p256.key") },
