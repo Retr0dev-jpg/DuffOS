@@ -314,14 +314,19 @@ pub fn delay_us(microseconds: u64) {
     }
 }
 
-/// Waits until `count` more ticks have been counted or `timeout_ms` has
-/// passed, and returns the number of ticks seen. Proves that timer interrupts
-/// are being delivered, so it deliberately does not halt the CPU.
-pub fn wait_for_ticks(count: u64, timeout_ms: u64) -> u64 {
-    let start = ticks();
+/// Waits until the timer has interrupted `count` times or `timeout_ms` has
+/// passed, and returns how often it did. Proves that timer interrupts are being
+/// delivered, so it deliberately does not halt the CPU. An interrupt that stands
+/// for several ticks, because some were lost, is one all the same.
+pub fn wait_for_interrupts(count: u64, timeout_ms: u64) -> u64 {
     let deadline = Deadline::after_ms(timeout_ms);
-    while ticks() - start < count && !deadline.expired() {
+    let (mut seen, mut last) = (0, ticks());
+    while seen < count && !deadline.expired() {
         cpu::pause();
+        let now = ticks();
+        if now != last {
+            (seen, last) = (seen + 1, now);
+        }
     }
-    ticks() - start
+    seen
 }

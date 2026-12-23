@@ -9,7 +9,9 @@
 //! then clicked twice in half a second, which means something else.
 //!
 //! So the ticks that no interrupt has come for are made up for, by the
-//! time-stamp counter.
+//! time-stamp counter. Some of those interrupts may come after all: a virtual
+//! machine can let its timers go faster for a while, until they have caught up.
+//! They have been counted by then, and are not counted again.
 
 /// Ticks that are made up for at once, at most. A machine whose counter has gone
 /// further than that between two interrupts has not lost them: it stood still as a
@@ -30,6 +32,9 @@ pub struct Ticks {
     /// one tick of that is remembered: who gives out many of them would not notice
     /// when as many are lost.
     left: i64,
+    /// Ticks that were made up for, less the interrupts that came after all. No
+    /// more than [`MOST_AT_ONCE`]: most of them never come.
+    ahead: i64,
 }
 
 impl Ticks {
@@ -40,11 +45,16 @@ impl Ticks {
             length: length.clamp(1, (i64::MAX / (2 * MOST_AT_ONCE)) as u64),
             seen: now,
             left: 0,
+            ahead: 0,
         }
     }
 
     /// The timer interrupts while the counter says `now`. Returns how many ticks
-    /// the clock goes on: one at least, and those that no interrupt has come for.
+    /// the clock goes on: one, and those that no interrupt has come for; or none, if
+    /// the tick of this one has been made up for.
+    ///
+    /// All in all that is never less than one for each interrupt, whatever the
+    /// counter says. An old processor may stop it to save energy.
     pub fn interrupt(&mut self, now: u64) -> u64 {
         let length = self.length as i64;
         // A counter that goes back counts as one that has stood still.
@@ -54,10 +64,14 @@ impl Ticks {
             self.left = 0;
             return 1;
         }
-        self.left += passed - length;
-        let lost = (self.left / length).max(0);
-        self.left = (self.left - lost * length).max(-length);
-        1 + lost as u64
+        self.left += passed;
+        let whole = (self.left / length).max(0);
+        // One that is due comes a little early now and then.
+        let nearly = self.left >= length - length / 4;
+        let ticks = if whole == 0 && (nearly || self.ahead == 0) { 1 } else { whole };
+        self.ahead = (self.ahead + ticks - 1).min(MOST_AT_ONCE);
+        self.left = (self.left - ticks * length).max(-length);
+        ticks as u64
     }
 }
 
@@ -112,8 +126,42 @@ mod tests {
     }
 
     #[test]
+    fn those_that_come_after_all_are_not_counted_twice() {
+        // Ten were made up for, and then five of them come, one right after the other.
+        let moments = [100, 1100, 1101, 1102, 1103, 1104, 1105, 1200, 1300];
+        assert_eq!(counted(moments), [1, 10, 0, 0, 0, 0, 0, 1, 1]);
+        // Or all of them, because the machine lets the timer go faster until it has
+        // caught up.
+        let caught_up = (1..=45).map(|number| 1100 + number * 80);
+        let ticks = counted([100, 1100].into_iter().chain(caught_up).chain([4800, 4900]));
+        assert_eq!(ticks.iter().sum::<u64>(), 49);
+    }
+
+    #[test]
     fn a_machine_that_stood_still_does_not_make_up_for_it() {
         assert_eq!(counted([100, 100 + 100 * 1001, 200 + 100 * 1001]), [1, 1, 1]);
+    }
+
+    #[test]
+    fn there_are_never_fewer_ticks_than_interrupts() {
+        // Ten ticks are made up for, and then the counter goes at half its speed.
+        let ticks = counted([100, 1100].into_iter().chain((1..=100).map(|number| 1100 + number * 50)));
+        for (number, _) in ticks.iter().enumerate() {
+            assert!(ticks[..=number].iter().sum::<u64>() > number as u64, "after {number} more");
+        }
+        assert_eq!(ticks.iter().sum::<u64>(), 102);
+        // Interrupts at all kinds of moments: the clock is as far as the time.
+        let (mut ticks, mut now, mut counted, mut number) = (Ticks::new(LENGTH, 0), 0, 0, 1u64);
+        for _ in 0..10_000 {
+            number = number.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+            now += LENGTH + (number >> 33) % (LENGTH * 3);
+            counted += ticks.interrupt(now);
+            assert!(counted.abs_diff(now / LENGTH) <= 1);
+            // And another one at once.
+            now += (number >> 20) % (LENGTH / 4);
+            counted += ticks.interrupt(now);
+            assert!(counted.abs_diff(now / LENGTH) <= 1);
+        }
     }
 
     #[test]

@@ -235,7 +235,7 @@ pub fn set_up_platform(handoff: &Handoff) {
     log_ok!("Enabled interrupts");
     let wanted = 3;
     let timeout_ms = 500;
-    let seen = time::wait_for_ticks(wanted, timeout_ms);
+    let seen = time::wait_for_interrupts(wanted, timeout_ms);
     if seen >= wanted {
         log_ok!("Verified timer interrupts ({seen} ticks arrived, {} ms each)", time::MS_PER_TICK);
     } else {
