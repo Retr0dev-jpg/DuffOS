@@ -1,0 +1,101 @@
+# Disks as such, for the programs that will install a system: the list, reading any
+# sector, and writing to what was claimed. Everything that is not given is asked for:
+# sectors and disks that there are not, memory of the kernel, the volume of the system,
+# what lies beside a claim, what somebody else has claimed.
+option features test-mirror,crash-test,start-windows
+option target-disk 64
+option target-disk 32 empty usb
+wait-serial "[  OK  ] The system was started from disk 0; its volume is used" 120
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+
+line "crash disks"
+wait-serial "shell| Disk 0: \"QEMU HARDDISK\" (\"QM00001\"), SATA, 262144 sectors, 512 bytes each on the disk, started from here, with the system" 20
+wait-serial "shell| Disk 1: \"QEMU HARDDISK\" (\"QM00005\"), SATA, 131072 sectors, 512 bytes each on the disk" 5
+wait-serial "shell| Disk 2: \"QEMU QEMU HARDDISK\" (" 5
+wait-serial "), USB, 65536 sectors, 512 bytes each on the disk" 5
+wait-serial "shell| Started from partition 1 of disk 0, sectors 2048 to {n}; the system is on partition 2 of disk 0 (D0FF05DA-5C02-4D1F-8003-445546464F53)." 5
+wait-serial "shell| Secure Boot: not offered; live: false; safe: false." 5
+wait-serial "shell? /> " 20
+
+line "crash disks refused 1"
+wait-serial "shell| {n:all} of {n:all} answers are right." 60
+wait-serial "shell? /> " 20
+line "crash disks refused 2"
+wait-serial "shell| {n:all} of {n:all} answers are right." 60
+wait-serial "shell? /> " 20
+
+# A program of somebody else gets nothing at all, not even the list.
+line "samples/faults.app disks"
+wait-serial "shell| faults: the list of disks: refused (not allowed)" 20
+wait-serial "shell| faults: every one was refused, and I am still here." 20
+wait-serial "shell? /> " 20
+
+# Written in pieces, and read again.
+line "crash disks write 1 2048 5000"
+wait-serial "shell| 5000 sectors from 2048 on disk 1 hold what was written." 60
+wait-serial "shell? /> " 20
+expect-serial "may write to sectors 2048 to 7047 of disk 1"
+expect-serial "has given back sectors 2048 to 7047 of disk 1 (2500 KiB written)"
+
+# Two programs: what one has claimed the other does not get, and gets it when the first
+# one has ended, which never gave it back.
+line "crash disks hold 1 10000 100"
+wait-serial "shell| They are this program's until it ends." 20
+wait-serial "shell? /> " 20
+line "crash detached /System/Apps/prompt.app"
+wait-aside "desktop| focus 3" 20
+wait-serial "shell? /> " 20
+wait-serial "shell? /> " 20
+line "crash disks write 1 10050 8"
+wait-serial "shell| crash disks: it is in use" 20
+wait-serial "shell? /> " 20
+line "crash disks write 1 10100 8"
+wait-serial "shell| 8 sectors from 10100 on disk 1 hold what was written." 20
+wait-serial "shell? /> " 20
+
+# The second one is ended in the middle of a request, from outside. What it had claimed
+# is free as well.
+line "crash disks busy 1 20000 2000"
+wait-serial "shell| Writing without an end." 20
+key ctrl-shift-esc
+wait-serial "taskmgr| programs: " 20
+key down
+key down
+wait-serial "; on Command Prompt (window 3); keyboard on List" 10
+key delete
+wait-serial "at the request of the user" 20
+wait-serial "has given back sectors 20000 to 21999 of disk 1 (" 20
+key alt-f4
+wait-serial "desktop| window 4 closed" 10
+wait-serial "desktop| focus 2" 10
+line "crash disks write 1 20000 2000"
+wait-serial "shell| 2000 sectors from 20000 on disk 1 hold what was written." 20
+wait-serial "shell? /> " 20
+# The first one ends by itself, and a third one gets what it had.
+line "crash detached /System/Apps/prompt.app"
+wait-aside "desktop| focus 5" 20
+wait-serial "shell? /> " 20
+key alt-tab
+wait-serial "desktop| focus 2" 10
+key alt-f4
+wait-serial "has given back sectors 10000 to 10099 of disk 1 (0 KiB written)" 20
+wait-serial "; it ended with code 0; " 20
+wait-serial "desktop| focus 5" 10
+line "crash disks write 1 10000 100"
+wait-serial "shell| 100 sectors from 10000 on disk 1 hold what was written." 20
+wait-serial "shell? /> " 20
+
+line "shutdown"
+wait-exit 60
+expect-serial "[  OK  ] Unmounted / (volume marked clean)"
+expect-serial "[  OK  ] Stopped disk 2 (QEMU QEMU HARDDISK on USB port 1"
+reject-serial "WRONG"
+reject-serial "GIVEN TO ME TWICE"
+reject-serial "of its requests failed"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+# What was refused was not written.
+host-on target2
+host-same
+host-table image "2 partitions"

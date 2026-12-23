@@ -1,0 +1,34 @@
+# Disks as such on disks whose own sectors have 4096 bytes: a part of them is claimed
+# from the beginning of a sector to the end of one, and nothing smaller.
+option features test-mirror,crash-test,start-windows
+option target-disk 64 empty nvme 4096
+option target-disk 64 empty usb 4096
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "crash disks"
+wait-serial "shell| Disk 1: \"QEMU NVMe Ctrl\" (" 20
+wait-serial "), NVMe, 131072 sectors, 4096 bytes each on the disk" 5
+wait-serial "shell| Disk 2: \"QEMU QEMU HARDDISK\" (" 5
+wait-serial "), USB, 131072 sectors, 4096 bytes each on the disk" 5
+wait-serial "shell? /> " 20
+line "crash disks refused 1"
+wait-serial "shell| {n:all} of {n:all} answers are right." 60
+wait-serial "shell? /> " 20
+line "crash disks refused 2"
+wait-serial "shell| {n:all} of {n:all} answers are right." 60
+wait-serial "shell? /> " 20
+line "crash disks write 1 1001 8"
+wait-serial "shell| crash disks: a value makes no sense here" 20
+wait-serial "shell? /> " 20
+line "crash disks write 1 1000 4000"
+wait-serial "shell| 4000 sectors from 1000 on disk 1 hold what was written." 60
+wait-serial "shell? /> " 20
+line "crash disks write 2 1000 4000"
+wait-serial "shell| 4000 sectors from 1000 on disk 2 hold what was written." 60
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-exit 60
+reject-serial "WRONG"
+reject-serial "of its requests failed"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

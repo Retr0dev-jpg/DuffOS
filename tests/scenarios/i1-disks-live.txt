@@ -1,0 +1,23 @@
+# What a program is told of the start from the live medium: the system is in memory, where
+# nobody can claim it, and the CD is no disk of DuffOS.
+option features test-mirror,crash-test,start-windows
+option media iso
+option target-disk 64
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "crash disks"
+wait-serial "shell| Disk 0: \"RAM disk\" (\"\"), memory, {n} sectors, 512 bytes each on the disk, with the system" 20
+wait-serial "shell| Disk 1: \"QEMU HARDDISK\" (\"QM00005\"), SATA, 131072 sectors, 512 bytes each on the disk" 5
+wait-serial "shell| Started from no disk with a driver; the system is on partition 1 of disk 0 (" 5
+wait-serial "shell| Secure Boot: not offered; live: true; safe: false." 5
+wait-serial "shell? /> " 20
+line "crash disks refused 1"
+wait-serial "shell| {n:all} of {n:all} answers are right." 60
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-exit 60
+reject-serial "WRONG"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-on target
+host-same
