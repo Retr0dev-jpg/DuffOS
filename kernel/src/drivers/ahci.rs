@@ -148,7 +148,8 @@ const FLUSH_TIMEOUT_MS: u64 = 30_000;
 
 /// What the log calls a controller.
 const WHAT: &str = "AHCI controller";
-/// Of the two ways to send messages, this kind of controller has the older one.
+/// Of the two ways to send messages, the older one: the controllers of computers
+/// have it. One that has only the other is asked again and again.
 const KINDS: Kinds = Kinds { msi_x: false, msi: true };
 
 /// The controllers that interrupt, for the handler. The place in the list is the
@@ -401,6 +402,11 @@ impl Host {
         let Some(irq) = waiting::attach(WHAT, device, KINDS, on_interrupt, context) else {
             return;
         };
+        // No port interrupts at this moment, but the firmware may have left behind
+        // that one has, perhaps one without a disk that nobody looks at. Some
+        // controllers send a message only when the first bit is set, and with such
+        // a bit there would never be a first one.
+        self.regs.write32(HOST_IS, u32::MAX);
         for disk in &mut disks {
             disk.port.events.forget();
             disk.port.regs.write32(PORT_IE, IS_REGISTERS | IS_PIO | IS_ERRORS);
