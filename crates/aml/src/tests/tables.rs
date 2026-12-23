@@ -251,8 +251,14 @@ fn every_device_of_qemu_says_what_it_takes_up() {
             let known = common.iter().map(|&(name, text)| (name, text.to_string())).chain(devices.iter().cloned()).find(|(name, _)| is(name));
             match known {
                 Some((_, known)) => assert_eq!(text, known, "{path}"),
-                // The others are one of eight like those named above.
-                None => assert!(path.contains("LNK") || path.contains("GSI"), "{path} {text}"),
+                // The others are links, one of up to eight like those above.
+                None => {
+                    let (kind, number) = path.strip_prefix("\\_SB.").unwrap().split_at(3);
+                    let number = usize::from(number.as_bytes()[0] - b'A');
+                    let line = if kind == "GSI" { 16 + number } else { [11, 11, 10, 10][number % 4] };
+                    assert!(matches!(kind, "GSI" | "LNK"), "{path}");
+                    assert_eq!(text, format!("irq {line} level"), "{path}");
+                }
             }
         }
         assert_eq!(found, count);
@@ -330,23 +336,25 @@ fn the_devices_of_qemu_have_their_parts() {
 
 #[test]
 fn every_device_of_qemu_says_whether_it_is_there() {
-    let (mut bench, _) = loaded(Q35);
-    let chip = Space::PciConfig { bus: 0, device: 0x1f, function: 0 };
-    bench.host.set(chip, 0x60, 4, 0x0a0a_0b0b);
-    bench.host.set(chip, 0x68, 4, 0x8a0a_0b0b);
-    // No processor is there as far as the ports know, and the timer is.
-    bench.host.set(Space::Io, 0xcdc, 1, 0);
-    bench.host.set(Space::Memory, 0xfed0_0000, 8, 0x0098_9680_8086_a201);
-    let Bench { machine, host } = &mut bench;
-    for device in machine.devices().collect::<Vec<_>>() {
-        let path = machine.path(device).to_string();
-        let status = match path.as_str() {
-            "\\_SB.LNKH" => 9,
-            "\\_SB.PCI0.GPE0" | "\\_SB.PCI0.PHPR" | "\\_SB.PCI0.FWCF" => 0xb,
-            _ if path.contains("LNK") => 0xb,
-            _ if path.contains("CPUS.C") => 0,
-            _ => 0xf,
-        };
-        assert_eq!(machine.status(host, device), status, "{path}");
+    for (table, slot, off, ports) in [(Q35, 0x1f, "\\_SB.LNKH", 0xcdc), (PC, 1, "\\_SB.LNKD", 0xaf04)] {
+        let (mut bench, _) = loaded(table);
+        let chip = Space::PciConfig { bus: 0, device: slot, function: 0 };
+        bench.host.set(chip, 0x60, 4, if slot == 1 { 0x8a0a_0b0b } else { 0x0a0a_0b0b });
+        bench.host.set(chip, 0x68, 4, 0x8a0a_0b0b);
+        // No processor is there as far as the ports know, and the timer is.
+        bench.host.set(Space::Io, ports, 1, 0);
+        bench.host.set(Space::Memory, 0xfed0_0000, 8, 0x0098_9680_8086_a201);
+        let Bench { machine, host } = &mut bench;
+        for device in machine.devices().collect::<Vec<_>>() {
+            let path = machine.path(device).to_string();
+            let status = match path.as_str() {
+                path if path == off => 9,
+                "\\_SB.PCI0.GPE0" | "\\_SB.PCI0.PHPR" | "\\_SB.PCI0.FWCF" => 0xb,
+                _ if path.contains("LNK") => 0xb,
+                _ if path.contains("CPUS.C") => 0,
+                _ => 0xf,
+            };
+            assert_eq!(machine.status(host, device), status, "{path}");
+        }
     }
 }
