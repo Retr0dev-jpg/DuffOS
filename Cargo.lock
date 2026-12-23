@@ -274,6 +274,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "duffos-stand-in"
+version = "0.6.0"
+dependencies = [
+ "uefi",
+]
+
+[[package]]
 name = "duffos-text"
 version = "0.6.0"
 
