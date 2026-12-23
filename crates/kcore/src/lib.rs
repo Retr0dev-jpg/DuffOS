@@ -32,6 +32,7 @@ pub mod nvme;
 pub mod pci;
 pub mod pieces;
 pub mod realtek;
+pub mod rect;
 pub mod scsi;
 pub mod settings;
 pub mod speculation;

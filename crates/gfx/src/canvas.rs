@@ -7,84 +7,10 @@
 
 use core::marker::PhantomData;
 
+pub use duffos_kcore::rect::Rect;
+
 use crate::color::Blender;
 use crate::font::{self, CELL_H, CELL_W, TextStyle, Weight};
-
-/// An axis-aligned rectangle in pixel coordinates.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Rect {
-    pub x: i32,
-    pub y: i32,
-    pub w: i32,
-    pub h: i32,
-}
-
-impl Rect {
-    /// Creates a rectangle from its top-left corner and size.
-    pub const fn new(x: i32, y: i32, w: i32, h: i32) -> Self {
-        Self { x, y, w, h }
-    }
-
-    /// X coordinate one past the right edge.
-    pub const fn right(&self) -> i32 {
-        self.x.saturating_add(self.w)
-    }
-
-    /// Y coordinate one past the bottom edge.
-    pub const fn bottom(&self) -> i32 {
-        self.y.saturating_add(self.h)
-    }
-
-    /// Returns whether the rectangle covers no pixels.
-    pub const fn is_empty(&self) -> bool {
-        self.w <= 0 || self.h <= 0
-    }
-
-    /// Returns whether the point lies inside the rectangle.
-    pub const fn contains(&self, x: i32, y: i32) -> bool {
-        x >= self.x && y >= self.y && x < self.right() && y < self.bottom()
-    }
-
-    /// The overlapping area of two rectangles (empty if they do not overlap).
-    pub fn intersect(&self, other: &Rect) -> Rect {
-        let x = self.x.max(other.x);
-        let y = self.y.max(other.y);
-        let right = self.right().min(other.right());
-        let bottom = self.bottom().min(other.bottom());
-        Rect::new(x, y, (right - x).max(0), (bottom - y).max(0))
-    }
-
-    /// The smallest rectangle containing both rectangles.
-    pub fn union(&self, other: &Rect) -> Rect {
-        if self.is_empty() {
-            return *other;
-        }
-        if other.is_empty() {
-            return *self;
-        }
-        let x = self.x.min(other.x);
-        let y = self.y.min(other.y);
-        let right = self.right().max(other.right());
-        let bottom = self.bottom().max(other.bottom());
-        Rect::new(x, y, right - x, bottom - y)
-    }
-
-    /// The rectangle moved by `(dx, dy)`.
-    pub const fn translate(&self, dx: i32, dy: i32) -> Rect {
-        Rect::new(
-            self.x.saturating_add(dx),
-            self.y.saturating_add(dy),
-            self.w,
-            self.h,
-        )
-    }
-
-    /// The rectangle made smaller by `by` pixels on every side (larger, if
-    /// `by` is negative).
-    pub const fn inset(&self, by: i32) -> Rect {
-        Rect::new(self.x + by, self.y + by, self.w - 2 * by, self.h - 2 * by)
-    }
-}
 
 /// A mutable view of a pixel buffer.
 pub struct Canvas<'a> {
