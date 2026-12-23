@@ -1,5 +1,5 @@
 # Milestone 7: a disk with a sector that cannot be written. (QEMU fails
-# every write that touches sector 100000, which lies in the data area of the
+# every write that touches one sector, which lies in the data area of the
 # DuffOS partition, where the file c made here would end up.)
 #
 # The command must say what happened and keep what was written before, the
@@ -7,7 +7,7 @@
 # usable, and the next start must check the volume and take back the
 # clusters that the interrupted write had already been given.
 option features test-mirror,start-windows
-option disk-fault write 100000
+option disk-fault write free+4000
 wait-serial "shell? /> " 120
 wait-log "explorer| /Home: 3 items" 20
 line "cd tmp"

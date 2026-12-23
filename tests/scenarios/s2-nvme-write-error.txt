@@ -1,5 +1,5 @@
 # Phase 7, step 2.5: an NVMe disk with a block that cannot be written. (QEMU
-# fails every write that touches sector 100000, which lies where the file c made
+# fails every write that touches one sector, which lies where the file c made
 # here ends up.) m7-disk-write-error is the same with a SATA disk and looks at
 # what is left behind; here it is about what the disk says.
 #
@@ -8,7 +8,7 @@
 # goes on working.
 option features test-mirror,start-windows
 option disk-bus nvme
-option disk-fault write 100000
+option disk-fault write free+4000
 wait-serial "shell? /> " 120
 wait-log "explorer| /Home: 3 items" 20
 line "cd tmp"

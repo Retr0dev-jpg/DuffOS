@@ -21,7 +21,10 @@
 //!                               that touches sector <n> fail: of the disk image, of
 //!                               the first further disk with `option media target`, or
 //!                               else of the ISO image; sectors are counted in units of
-//!                               512 bytes
+//!                               512 bytes, from the start of the disk, or with
+//!                               free+<n> from where the free room of the system's
+//!                               volume begins: what the script writes goes there, one
+//!                               file after the other
 //! option disk-size <MiB>        make the disk larger than the disk image, which then
 //!                               fills only its start: what a disk or a stick is
 //!                               like after the image has been written to it
@@ -90,7 +93,8 @@ use std::path::{Path, PathBuf};
 use crate::disks::{self, Contents, Original, Sources};
 use crate::image::AddedFile;
 use crate::programs::names_in;
-use crate::qemu::disk::{Bus, DiskFault, Media, Target};
+use crate::disks::SYSTEM_PARTITION;
+use crate::qemu::disk::{Bus, DiskFault, FaultPlace, Media, Target};
 use crate::scenarios::Built;
 use crate::{Output, Paths, Result};
 
@@ -122,8 +126,6 @@ pub(super) const AREA: Area = Area {
 
 /// What `host-on` calls the disk image.
 const IMAGE: &str = "image";
-/// The partition the system has its volume in, by the name in the table.
-const SYSTEM_PARTITION: &str = "DuffOS";
 
 /// What is done to the disks of a machine before it starts.
 #[derive(Debug, Default)]
@@ -176,7 +178,11 @@ fn disk_fault(options: &mut ScriptOptions, words: &Words) -> Result<()> {
         "write" => true,
         other => return Err(format!("unknown kind of disk fault {other:?}").into()),
     };
-    options.config.disks.fault = Some(DiskFault { write, sector: words.number(1)? });
+    let place = match words.text(1)?.strip_prefix("free+") {
+        Some(sectors) => FaultPlace::Free(sectors.parse().map_err(|_| format!("{sectors:?} is not a number of sectors"))?),
+        None => FaultPlace::Sector(words.number(1)?),
+    };
+    options.config.disks.fault = Some(DiskFault { write, place });
     Ok(())
 }
 
@@ -463,7 +469,9 @@ mod tests {
         assert_eq!(options("option zero-sector 83968\noption zero-sector 83976\n").disk.zero_sectors, [83968, 83976]);
         assert_eq!(options("option disk-size 1024\n").disk.grown_to_mib, Some(1024));
         let fault = options("option disk-fault write 100000\n").config.disks.fault;
-        assert_eq!(fault, Some(DiskFault { write: true, sector: 100_000 }));
+        assert_eq!(fault, Some(DiskFault { write: true, place: FaultPlace::Sector(100_000) }));
+        let fault = options("option disk-fault read free+4000\n").config.disks.fault;
+        assert_eq!(fault, Some(DiskFault { write: false, place: FaultPlace::Free(4000) }));
 
         let added = options("option add-file tests/old.app /Old/old.app\noption add-file \"a b.txt\" \"/Home/a b.txt\"\n");
         let file = |file: &str, names: [&str; 2]| AddedFile { file: file.into(), volume_path: names.map(String::from).into() };
@@ -476,6 +484,8 @@ mod tests {
             "option disk-size large\n",
             "option disk-fault spin 5\n",
             "option disk-fault read\n",
+            "option disk-fault read free+\n",
+            "option disk-fault read free+x\n",
             "option add-file\n",
             "option add-file tests/old.app\n",
             "option add-file tests/old.app Old/old.app\n",

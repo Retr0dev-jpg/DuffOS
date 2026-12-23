@@ -4,6 +4,7 @@
 use std::fs;
 use std::path::Path;
 
+use crate::disks::{self, SYSTEM_PARTITION};
 use crate::Result;
 
 use super::usb;
@@ -127,8 +128,18 @@ impl Bus {
 pub struct DiskFault {
     /// Whether writing fails; otherwise reading does.
     pub write: bool,
-    /// The sector, counted from the start of the disk.
-    pub sector: u64,
+    pub place: FaultPlace,
+}
+
+/// Which sector it is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FaultPlace {
+    /// Counted from the start of the disk.
+    Sector(u64),
+    /// Counted from where the free room of the system's volume begins, as it is
+    /// before the machine starts. What a scenario writes goes there one after
+    /// the other, however much the system itself takes by now.
+    Free(u64),
 }
 
 /// A further disk of a machine. Its file is `<name>.img`.
@@ -157,6 +168,8 @@ impl Target {
 /// The file with the rules of QEMU's "blkdebug" driver, in the folder of
 /// the machine.
 const FAULT_RULES: &str = "blkdebug.conf";
+/// The file in the CD drive.
+const CD: &str = "duffos.iso";
 /// The name QEMU knows the drive of the first disk by, which the command
 /// `block_set_io_throttle` of its monitor takes.
 const FIRST_DRIVE: &str = "disk0";
@@ -211,30 +224,46 @@ impl Disks {
         let Some(fault) = self.fault else {
             return Ok(());
         };
+        let sector = match fault.place {
+            FaultPlace::Sector(sector) => sector,
+            FaultPlace::Free(sectors) => match self.faulty_medium() {
+                Some(file) if file != CD => disks::first_free_sector(&folder.join(file), SYSTEM_PARTITION)? + sectors,
+                _ => return Err("the free room of a volume is only known of a disk".into()),
+            },
+        };
         let kind = if fault.write { "write" } else { "read" };
         let rules = [
             "[inject-error]".to_string(),
             format!("event = {:?}", format!("{kind}_aio")),
             format!("iotype = {kind:?}"),
             "errno = \"5\"".to_string(),
-            format!("sector = {:?}", fault.sector.to_string()),
+            format!("sector = {:?}", sector.to_string()),
             String::new(),
         ];
         fs::write(folder.join(FAULT_RULES), rules.join("\n"))?;
         Ok(())
     }
 
+    /// The file in the CD drive, if the machine has one.
+    fn cd(&self) -> Option<&'static str> {
+        matches!(self.media, Media::Iso | Media::IsoAndDisk).then_some(CD)
+    }
+
+    /// The file a sector fails of: the medium the system has its files on.
+    fn faulty_medium(&self) -> Option<String> {
+        match self.media {
+            Media::Target => self.targets.first().map(Target::file),
+            _ => self.first_disk().or(self.cd()).map(String::from),
+        }
+    }
+
     /// QEMU's options for the disks and the CD drive. `order_is_kept` says that
     /// the firmware has variables from an earlier start, and in them the order
     /// in which it starts things.
     pub(super) fn arguments(&self, order_is_kept: bool) -> Result<Vec<String>> {
-        let cd = matches!(self.media, Media::Iso | Media::IsoAndDisk).then_some("duffos.iso");
+        let cd = self.cd();
         let first = self.first_disk();
-        // The fault is on the medium the system has its files on.
-        let faulty = self.fault.and_then(|_| match self.media {
-            Media::Target => self.targets.first().map(Target::file),
-            _ => first.or(cd).map(String::from),
-        });
+        let faulty = self.fault.and_then(|_| self.faulty_medium());
         let contents = |file: &str| match &faulty {
             Some(faulty) if faulty == file => faulty_file(file),
             _ => raw_file(file),
@@ -431,7 +460,7 @@ mod tests {
 
     #[test]
     fn a_sector_fails_on_the_medium_with_the_files_of_the_system() {
-        let fault = Some(DiskFault { write: false, sector: 100_000 });
+        let fault = Some(DiskFault { write: false, place: FaultPlace::Sector(100_000) });
         for (media, faulty) in [
             (Media::Disk, "duffos.img"),
             (Media::Iso, "duffos.iso"),

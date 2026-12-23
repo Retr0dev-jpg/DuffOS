@@ -24,6 +24,8 @@ pub use original::Original;
 pub use table::describe;
 
 const MIB: u64 = 1024 * 1024;
+/// The partition the system has its volume in, by the name in the table.
+pub const SYSTEM_PARTITION: &str = "DuffOS";
 /// Where the kernel looks on the volume it was started from for what a person
 /// tells it.
 const BOOT_OPTIONS: &str = "DUFFOS/OPTIONS.TXT";
@@ -302,6 +304,19 @@ fn partition_bytes(partition: &GptPartition) -> Result<usize> {
     bytes.ok_or_else(|| format!("partition {:?} is too large to be loaded", partition.name).into())
 }
 
+/// The sector of a disk with which the free room of the volume in one of its
+/// partitions begins, if what is on the volume lies together at its start, as it
+/// does on an image that was just built. The clusters fill the end of the
+/// partition, so it is found from there.
+pub fn first_free_sector(image: &Path, partition: &str) -> Result<u64> {
+    let place = partition_named(image, partition)?;
+    let mut volume = load_partition(image, partition)?;
+    let fs = fatfs::FileSystem::new(&mut volume, fatfs::FsOptions::new())?;
+    let room = fs.stats()?;
+    let free = u64::from(room.free_clusters()) * u64::from(room.cluster_size()) / SECTOR_SIZE as u64;
+    Ok(place.first_lba + place.sectors() - free)
+}
+
 /// Reads one file from a partition of a disk.
 pub fn read_guest_file(image: &Path, partition: &str, path: &str) -> Result<Vec<u8>> {
     let mut volume = load_partition(image, partition)?;
@@ -447,6 +462,16 @@ mod tests {
         ] {
             assert_eq!(has_guest_path(image, "DuffOS", path).unwrap(), there, "{path}");
         }
+
+        // The free room begins behind everything that is there: the bytes from
+        // there on are the zeros the image was made of.
+        let free = first_free_sector(image, SYSTEM_PARTITION).unwrap();
+        let volume = partition_named(image, SYSTEM_PARTITION).unwrap();
+        let end = volume.first_lba + volume.sectors();
+        let bytes = fs::read(image).unwrap();
+        let (used, rest) = bytes[..end as usize * SECTOR_SIZE].split_at(free as usize * SECTOR_SIZE);
+        assert!(used[used.len() - 4096..].iter().any(|&byte| byte != 0));
+        assert!(rest.iter().all(|&byte| byte == 0));
 
         // A partition that is not there is no volume without files.
         let error = has_guest_path(image, "EFI System", "/samples").unwrap_err().to_string();
