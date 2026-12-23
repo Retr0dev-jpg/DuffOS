@@ -3,12 +3,11 @@
 use core::fmt;
 use core::sync::atomic::Ordering;
 
-use duffos_kcore::sched::MISSES;
-
 use super::{FREE, Mutex, SpinLock, spin_locks_held};
 use crate::arch::cpu::{self, IrqGuard};
 use crate::arch::percpu;
 use crate::task::{self, TaskError};
+use crate::time::Deadline;
 
 /// Time the task that waits for the mutex gets to be over.
 const JOIN_TIMEOUT_MS: u64 = 2_000;
@@ -87,22 +86,27 @@ pub fn self_test() -> Result<(), SelfTestError> {
         return Err(SelfTestError::GivenTwice);
     }
     // Each time it is woken, and this task, which goes before it, has the mutex again
-    // before it comes.
-    for _ in 0..MISSES {
+    // before it comes; until it has missed it a few times, and is the next to get it.
+    // How many times that takes is not said: the end of its turn may come between the
+    // two, and it has not missed it then.
+    let deadline = Deadline::after_ms(JOIN_TIMEOUT_MS);
+    loop {
         drop(guard);
-        guard = MUTEX.try_lock().ok_or(SelfTestError::HandedOver)?;
+        match MUTEX.try_lock() {
+            Some(again) if *again == 0 => guard = again,
+            _ => break,
+        }
+        if deadline.expired() {
+            return Err(SelfTestError::PassedOver);
+        }
         task::yield_now();
-    }
-    {
-        // As at the end of a shutdown, when the others never run again.
-        let _irq = IrqGuard::new();
-        drop(guard);
-        guard = MUTEX.try_lock().ok_or(SelfTestError::HandedOver)?;
-    }
-    task::yield_now();
-    drop(guard);
-    if MUTEX.holder.task() != Some(other.index()) {
-        return Err(SelfTestError::PassedOver);
+        {
+            // As at the end of a shutdown, when the others never run again.
+            let _irq = IrqGuard::new();
+            drop(guard);
+            guard = MUTEX.try_lock().ok_or(SelfTestError::HandedOver)?;
+        }
+        task::yield_now();
     }
     if !task::join(other, JOIN_TIMEOUT_MS) || *MUTEX.lock() != 1 {
         return Err(SelfTestError::Waiting);
