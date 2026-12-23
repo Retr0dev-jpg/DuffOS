@@ -5,7 +5,8 @@
 # the driver to the screen for each of them.
 #
 # And what the program in front computes itself is done nearly as soon beside the three as
-# alone: its level is one above theirs.
+# alone: its level is one above theirs. What one behind it computes is, once the three have
+# got a low priority from the user, and beside others that have said so of themselves.
 #
 # The computer has one processor whatever `--smp` says. There the desktop took turns with
 # the three before: a letter took 35 ms and not 1, a menu 150 and not 30. With several
@@ -144,7 +145,47 @@ wait-serial "shell| crash work: a tenth of my work took {n:busy-work} ms." 120
 at-most busy-work work 2.5
 wait-serial "shell? /> " 20
 
-# They have not stood still meanwhile, and are ended by the shutdown without a delay.
+# The three get a low priority, and three more programs give it to themselves. If only
+# one of the two were good for something, this would take four times as long as well.
+key ctrl-shift-esc
+wait-serial "Desktop (no window), Faults (no window), Faults (no window), Faults (no window); system: " 20
+mouse-to 180 315
+mouse-right-click
+wait-serial "Switch to | End task | Low priority | Normal priority" 10
+key down
+key down
+key ret
+wait-serial "Desktop (no window), Faults (no window, low priority), Faults (no window), Faults (no window); system: " 10
+mouse-to 180 341
+mouse-right-click
+wait-serial "Switch to | End task | Low priority | Normal priority" 10
+key down
+key down
+key ret
+wait-serial "Desktop (no window), Faults (no window, low priority), Faults (no window, low priority), Faults (no window); system: " 10
+mouse-to 180 367
+mouse-right-click
+wait-serial "Switch to | End task | Low priority | Normal priority" 10
+key down
+key down
+key ret
+wait-serial "Desktop (no window), Faults (no window, low priority), Faults (no window, low priority), Faults (no window, low priority); system: " 10
+mouse-to 900 500
+mouse-click
+wait-serial "desktop| focus 2" 10
+line "crash detached /samples/faults.app loop-low"
+wait-serial "[  OK  ] Started Faults (program {n}, /samples/faults.app; " 20
+line "crash detached /samples/faults.app loop-low"
+wait-serial "[  OK  ] Started Faults (program {n}, /samples/faults.app; " 20
+line "crash detached /samples/faults.app loop-low"
+wait-serial "[  OK  ] Started Faults (program {n}, /samples/faults.app; " 20
+wait-serial "shell? /> " 20
+line "/samples/faults.app work"
+wait-serial "shell| faults: a tenth of my work took {n:behind} ms." 120
+at-most behind work 2.5
+wait-serial "shell? /> " 20
+
+# The six have not stood still meanwhile, and are ended by the shutdown without a delay.
 line "shutdown"
 wait-serial "[  OK  ] Stopped desktop" 60
 wait-serial "[  OK  ] Stopped scheduler" 30
