@@ -550,6 +550,24 @@ fn a_jpeg_that_cannot_be_read_says_why() {
 }
 
 #[test]
+fn a_jpeg_may_leave_out_the_tables_everybody_knows() {
+    // The pictures of a camera come one after the other, and their codes are always
+    // the same ones, so most cameras do not send them along.
+    let bytes = sample("420.jpg");
+    let (mut without, mut at) = (bytes[..2].to_vec(), 2);
+    while bytes[at + 1] != 0xDA {
+        let end = at + 2 + usize::from(u16::from_be_bytes([bytes[at + 2], bytes[at + 3]]));
+        if bytes[at + 1] != 0xC4 {
+            without.extend(&bytes[at..end]);
+        }
+        at = end;
+    }
+    without.extend(&bytes[at..]);
+    assert!(without.len() + 400 < bytes.len());
+    assert!(decode(&without, LIMIT) == decode(&bytes, LIMIT));
+}
+
+#[test]
 fn a_jpeg_ends_where_it_says() {
     for name in ["420.jpg", "444-steps.jpg", "restart.jpg", "apart.jpg", "ycck-steps.jpg", "rgb.jpg"] {
         let bytes = sample(name);

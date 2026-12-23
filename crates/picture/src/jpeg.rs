@@ -187,9 +187,8 @@ fn parts(bytes: &[u8]) -> Result<(Vec<u8>, &[u8], usize), PictureError> {
         let segment = segments.next()?;
         let needed = match segment.marker {
             0xC0..=0xC2 | HUFFMAN_TABLES | DIVISORS | RESTART_INTERVAL | SCAN => true,
-            // Which colours the three or four are. The second name is that of
-            // the pictures in a film, which leave out tables everybody knows.
-            JFIF => segment.data.starts_with(b"JFIF\0") || segment.data.starts_with(b"AVI1\0"),
+            // Which colours the three or four are.
+            JFIF => segment.data.starts_with(b"JFIF\0"),
             ADOBE => segment.data.starts_with(b"Adobe"),
             _ => false,
         };
