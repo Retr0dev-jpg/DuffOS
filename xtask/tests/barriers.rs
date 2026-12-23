@@ -61,6 +61,23 @@ const READS: [(&str, &str); 12] = [
     ("arch/port.rs", "inl"),
 ];
 
+/// Where a number that a program has chosen becomes a place in memory, and the
+/// processor has to wait for the check of it. No test that runs can show that it
+/// does: an emulator does not guess.
+const WAITS: [(&str, &str); 11] = [
+    ("kernel/src/user/syscall/mod.rs", "dispatch"),
+    ("kernel/src/user/syscall/programs.rs", "child_of"),
+    ("kernel/src/mm/user.rs", "read"),
+    ("kernel/src/mm/user.rs", "store"),
+    ("kernel/src/net/sockets.rs", "place"),
+    ("kernel/src/gui/window.rs", "take_over"),
+    ("crates/fs/src/fat32/mod.rs", "read_at"),
+    ("crates/exe/src/elf.rs", "read"),
+    ("crates/exe/src/elf.rs", "bytes"),
+    ("crates/exe/src/elf.rs", "note_in"),
+    ("crates/gfx/src/menu.rs", "take"),
+];
+
 /// The options that let the compiler move or drop accesses to memory.
 const LOOSE: [&str; 3] = ["nomem", "readonly", "pure"];
 
@@ -229,6 +246,16 @@ fn only_reads_of_registers_say_that_they_have_nothing_to_do_with_memory() {
     }
     for entry in READS {
         assert!(loose.contains(&entry), "{} in {} does not say `nomem`; the list here is out of date", entry.1, entry.0);
+    }
+}
+
+#[test]
+fn the_kernel_waits_wherever_a_program_has_named_a_place() {
+    let project = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    for (file, function) in WAITS {
+        let code = only_code(&fs::read_to_string(project.join(file)).unwrap());
+        let waits = code.match_indices("barrier();").any(|(at, _)| last_function(&code[..at]).as_deref() == Some(function));
+        assert!(waits, "{function} in {file} does not wait between the check of a number and its first use");
     }
 }
 
