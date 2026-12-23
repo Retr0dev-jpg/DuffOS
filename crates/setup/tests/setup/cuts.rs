@@ -13,7 +13,7 @@
 use duffos_fs::block::BlockDevice;
 use duffos_fs::gpt::{self, Guid};
 use duffos_fs::probe::Content;
-use duffos_setup::{Closed, DiskView, Division, Failed, Kind, Left, Load, MIB, NoSource, Plan, Run, Way, Wish, plan};
+use duffos_setup::{Closed, DiskView, Division, Failed, Kind, Left, Load, MIB, NoSource, Plan, Run, Way, Why, Wish, plan};
 
 use super::disk::{Contents, Event, Fails, Lost, Recorder, each_cut};
 use super::repairs::{both, change, repair};
@@ -340,6 +340,8 @@ fn failures_beside(step: usize) {
     let left = every_failure(&session.before, &old_firmware, |disk, load| beside(&look_at(disk), load), step, |disk, failed| {
         others_are_untouched(&session.before, disk, true);
         assert_eq!(failed.left, Left::NothingLost);
+        // The first sector is not written to here, so it is not to blame.
+        assert!(!matches!(failed.why, Why::Disk { sector: 0, .. }), "{failed}");
         go_on(disk, &session, &old_firmware);
     });
     assert_eq!(left, [Left::NothingLost]);

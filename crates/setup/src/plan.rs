@@ -5,7 +5,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt;
 
-use duffos_boot::record::WAIT_BESIDE_OTHERS;
+use duffos_boot::record::{Record, WAIT_BESIDE_OTHERS};
 use duffos_fs::fat32::efi_partition_bytes;
 use duffos_fs::gpt::Guid;
 use duffos_fs::{FsError, VolumeKind};
@@ -204,6 +204,9 @@ pub struct Plan {
     new_efi: Option<NewEfi>,
     /// The one that is there is used although it is not marked as closed.
     pub(crate) opens_efi: bool,
+    /// Seconds the choices are shown already, where the boot record that is there
+    /// stays. Somebody may have changed them.
+    kept_wait: Option<u8>,
     /// The other systems that are there afterwards.
     pub(crate) neighbours: Vec<System>,
     /// Whether the clock of the computer has the local time.
@@ -277,6 +280,7 @@ pub fn plan(view: &DiskView, wish: &Wish<'_>, load: Option<&Load>, volumes: &dyn
         unused: 0,
         new_efi: None,
         opens_efi: false,
+        kept_wait: None,
         neighbours: Vec::new(),
         local_clock: wish.others.iter().any(DiskView::has_windows),
     };
@@ -415,7 +419,15 @@ impl Plan {
 
     /// Seconds the choices are shown at every start.
     pub(crate) fn wait(&self) -> u8 {
-        if self.neighbours.is_empty() && !self.has_stranger() { 0 } else { WAIT_BESIDE_OTHERS }
+        let usual = if self.neighbours.is_empty() && !self.has_stranger() { 0 } else { WAIT_BESIDE_OTHERS };
+        self.kept_wait.unwrap_or(usual)
+    }
+
+    /// Whether a boot record stays, for the system on the volume `root`: it also
+    /// says what was before, a version to go back to and whether starts have
+    /// failed.
+    pub(crate) fn keeps(&self, record: &Record, root: Guid) -> bool {
+        record.root() == Some(root) && record.current() == Some(self.version.as_str())
     }
 
     /// Whether the firmware finds a program on this disk that is not of DuffOS:
@@ -546,14 +558,16 @@ impl Plan {
             });
         }
         words.push(said!("The computer starts DuffOS first from then on."));
-        if let Some(others) = joined(self.neighbours.iter().map(|system| Said::of(system)).collect()) {
-            words.push(said!(
-                "At every start you have {seconds} seconds to choose another system ({others}).",
-                seconds = Plain(self.wait()),
-                others = others
-            ));
-        } else if self.wait() > 0 {
-            words.push(said!("At every start you have {seconds} seconds to choose another system.", seconds = Plain(self.wait())));
+        if self.wait() > 0 {
+            let seconds = Plain(self.wait());
+            words.push(match joined(self.neighbours.iter().map(|system| Said::of(system)).collect()) {
+                Some(others) => said!(
+                    "At every start you have {seconds} seconds to choose another system ({others}).",
+                    seconds = seconds,
+                    others = others
+                ),
+                None => said!("At every start you have {seconds} seconds to choose another system.", seconds = seconds),
+            });
         }
         if self.way != Way::Erase && self.view.systems().contains(&System::Windows) {
             // It keeps parts of the disk in its memory while it sleeps, and
@@ -649,6 +663,7 @@ fn repair(
         unused: 0,
         new_efi: None,
         opens_efi: false,
+        kept_wait: None,
         neighbours: systems_of(view.parts.iter().filter(|other| other.number != number)),
         local_clock: false,
     };
@@ -670,6 +685,10 @@ fn repair(
         }
     }
     plan.add_neighbours(wish.others);
+    if let Place::Part(number, _) = plan.efi {
+        let record = view.efi_parts().find(|(part, _)| part.number == number).and_then(|(_, efi)| efi.own.as_ref()?.record.as_ref());
+        plan.kept_wait = record.filter(|record| plan.keeps(record, id)).map(Record::wait);
+    }
     Ok(plan)
 }
 

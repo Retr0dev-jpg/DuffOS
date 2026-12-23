@@ -105,13 +105,17 @@ fn a_record_that_knows_more_is_kept() {
         let mut record = volume::read_record(efi).unwrap();
         assert!(text.contains("current = 0.7.0"));
         assert!(record.try_version("0.7.1"));
+        record.set_wait(12);
         volume::write_kernel(efi, "0.7.1", &kernel("0.7.1")).unwrap();
         volume::write_record(efi, &record).unwrap();
         efi.remove(volume::BOOT_MANAGER).unwrap();
     });
+    let words = all_english(&repair(&disk, 5, None).unwrap().in_words());
+    assert!(words.contains("At every start you have 12 seconds to choose another system (Windows)."), "{words}");
     let after = repaired_alone(&disk, &mut firmware);
     assert_eq!(start(&after, Some(&firmware)), Ok(VERSION.into()));
-    assert_eq!(look_at(&after).efi_record().trying(), Some("0.7.1"));
+    let view = look_at(&after);
+    assert_eq!((view.efi_record().trying(), view.efi_record().wait()), (Some("0.7.1"), 12));
     assert!(files_by_fatfs(&after, 1).contains_key("/efi/duffos/kernel-0.7.1.efi"));
 }
 

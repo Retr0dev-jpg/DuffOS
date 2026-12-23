@@ -337,7 +337,7 @@ impl Work<'_, '_> {
             disk.write(run.first, &swap::header(run.sectors))?;
         }
         if let Place::Part(_, run) = self.plan.efi {
-            record = self.use_efi(disk, run, &files, record)?;
+            record = self.use_efi(disk, run, &files, partitions.root, record)?;
         }
         // Until here nobody knows of anything that is new. From here on it is
         // all there.
@@ -523,7 +523,7 @@ impl Work<'_, '_> {
 
     /// Puts the boot files on an EFI partition that is there, and returns the
     /// record that is on it now.
-    fn use_efi(&mut self, disk: &mut Disk<'_>, run: Run, files: &BootFiles, new: Record) -> Result<Record, Why> {
+    fn use_efi(&mut self, disk: &mut Disk<'_>, run: Run, files: &BootFiles, root: Guid, new: Record) -> Result<Record, Why> {
         self.say(Step::Boot, 0, 0);
         let boot = |error| Why::Boot(BootError::File(error));
         let partition = InOrder(Partition::new(&mut *disk, run.first, run.sectors)?);
@@ -532,10 +532,7 @@ impl Work<'_, '_> {
         let is_own = self.plan.view.efi_parts().any(|(part, efi)| part.run == run && efi.own.is_some());
         let mend = is_own || self.plan.opens_efi;
         let mut volume = open_fat32(partition, self.tools.volumes.clock(), mend).map_err(boot)?;
-        // The record of the same system also says what was before: a version to
-        // go back to, and whether starts have failed.
-        let is_its = |old: &Record| old.root() == new.root() && old.current() == new.current();
-        let record = volume::read_record(&mut volume).ok().filter(is_its).unwrap_or(new);
+        let record = volume::read_record(&mut volume).ok().filter(|old| self.plan.keeps(old, root)).unwrap_or(new);
         let result = write_boot_files(&mut volume, files, &record);
         // Whatever happened, the partition is left closed if it can be.
         let closed = volume.unmount().map_err(boot);

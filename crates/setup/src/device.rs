@@ -96,11 +96,14 @@ pub struct Guarded<D> {
     allowed: Vec<Run>,
     pub written: bool,
     pub failed: Option<(u64, BlockError)>,
+    /// Where the last write went. A flush that fails does not say which of the
+    /// sectors before it did not get there.
+    last: u64,
 }
 
 impl<D: BlockDevice> Guarded<D> {
     pub fn new(disk: D, allowed: Vec<Run>) -> Self {
-        Self { disk, allowed, written: false, failed: None }
+        Self { disk, allowed, written: false, failed: None, last: 0 }
     }
 
     fn noted(&mut self, lba: u64, result: Result<(), BlockError>) -> Result<(), BlockError> {
@@ -128,6 +131,7 @@ impl<D: BlockDevice> BlockDevice for Guarded<D> {
     fn write(&mut self, lba: u64, data: &[u8]) -> Result<(), BlockError> {
         let result = if self.allowed.iter().any(|run| run.holds(lba, data.len())) {
             self.written = true;
+            self.last = lba;
             self.disk.write(lba, data)
         } else {
             Err(BlockError::OutOfRange)
@@ -137,7 +141,7 @@ impl<D: BlockDevice> BlockDevice for Guarded<D> {
 
     fn flush(&mut self) -> Result<(), BlockError> {
         let result = self.disk.flush();
-        self.noted(0, result)
+        self.noted(self.last, result)
     }
 }
 

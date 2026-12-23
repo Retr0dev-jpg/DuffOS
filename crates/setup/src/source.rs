@@ -185,6 +185,9 @@ pub(crate) enum CopyError {
 /// Everything that is copied, each folder before what is in it. The error has
 /// the path of what was not given out.
 pub(crate) fn items(source: &mut dyn Source, which: Which<'_>) -> Result<Vec<Item>, (String, FsError)> {
+    /// Bytes in the longest path. On a volume that is damaged a folder can be in
+    /// itself, and then there is no end to it.
+    const LONGEST_PATH: usize = 4096;
     let mut items: Vec<Item> = Vec::new();
     let mut folders = Vec::from([String::from("/")]);
     while let Some(folder) = folders.pop() {
@@ -196,6 +199,9 @@ pub(crate) fn items(source: &mut dyn Source, which: Which<'_>) -> Result<Vec<Ite
             let path = path::join(&folder, &entry.name);
             if !which.has(&path) {
                 continue;
+            }
+            if path.len() > LONGEST_PATH {
+                return Err((path, FsError::NameTooLong));
             }
             if entry.is_dir {
                 folders.push(path.clone());

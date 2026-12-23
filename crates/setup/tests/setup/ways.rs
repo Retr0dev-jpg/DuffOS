@@ -543,6 +543,28 @@ fn a_medium_that_cannot_be_read() {
     assert!(english(&why).starts_with("/System/Versions/0.9.0/kernel.efi cannot be read: "), "{why:?}");
 }
 
+/// A folder that is in itself, as a damaged volume can have it, is given up and
+/// not followed until there is no memory left.
+#[test]
+fn a_folder_without_an_end_is_an_error() {
+    struct Circle(Medium);
+    impl duffos_setup::Source for Circle {
+        fn list(&mut self, folder: &str) -> Result<Vec<Metadata>, FsError> {
+            if folder.ends_with("/again") {
+                return Ok(vec![Metadata { name: "again".into(), is_dir: true, size: 0, modified: None }]);
+            }
+            duffos_setup::Source::list(&mut self.0, folder)
+        }
+        fn read(&mut self, path: &str, at: u64, into: &mut [u8]) -> Result<usize, FsError> {
+            duffos_setup::Source::read(&mut self.0, path, at, into)
+        }
+    }
+    let mut medium = Medium::new(VERSION);
+    medium.empty.push("/System/Fonts/again".into());
+    let why = survey(&mut Circle(medium), VERSION, false).unwrap_err();
+    assert!(matches!(&why, duffos_setup::NoLoad::Unread(_, FsError::NameTooLong)), "{why:?}");
+}
+
 #[test]
 fn a_firmware_that_takes_no_entry_does_not_stop_anything() {
     let before = windows(64, 40, 512);
