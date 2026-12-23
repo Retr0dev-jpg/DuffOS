@@ -91,3 +91,10 @@ pub fn refresh() {
     desktop::settings_changed();
     desktop::signs_changed();
 }
+
+/// Goes back to English, for the shutdown: the desktop is gone, and what is on
+/// the screen from now on is the log.
+pub fn stop() {
+    duffos_lang::set(None, &ENGLISH);
+    log_ok!("Stopped languages");
+}

@@ -1,0 +1,3 @@
+# What a program has in its own folder, languages/it.txt, holds over what the
+# system has for it. For the scenario d8-language-it.
+"Hello from outside the kernel!" = "Ciao da un file accanto al programma: è più vicino."

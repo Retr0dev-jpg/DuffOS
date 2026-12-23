@@ -238,6 +238,7 @@ fn stop_programs(desktop_task: Option<TaskId>) {
                 if opened == 1 { "window was" } else { "windows were" }
             );
             log_ok!("Stopped desktop");
+            crate::lang::stop();
             #[cfg(feature = "test-mirror")]
             crate::gui::timing::report();
         } else {

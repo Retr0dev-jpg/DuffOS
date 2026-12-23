@@ -1,0 +1,178 @@
+# The desktop in Italian. The language is changed while windows are open, and
+# everything the desktop shows follows at once: the Menu, the titles, the menus
+# of the windows, the date, the notices with the reason in them. What the
+# library draws for the programs follows as well: the window to choose a file,
+# its remarks, the menu of a text field. A program without a window has its
+# texts too, and one that is not of the system can bring its own in its folder.
+# The log stays English. A language that is not there is named in the log, and
+# so is a line of a file that says nothing; both leave everything working.
+# After a restart the system comes up in Italian.
+#
+# What the programs with a window say themselves is English as yet. The
+# pictures are there to be looked at: no text may be cut off.
+option features test-mirror,crash-test,start-windows
+option add-file tests/files/hello-it.txt /more/languages/it.txt
+wait-serial "[  OK  ] Started languages (English)" 120
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+wait-log "Started desktop (1280x800, 2 windows)" 20
+line "cat /samples/hello.app > /more/hello.app"
+wait-serial "shell? /> " 20
+line "/more/hello.app"
+wait-serial "shell| Hello from outside the kernel!" 30
+wait-serial "shell? /> " 20
+
+line "reg set system/language = it"
+wait-log "[  OK  ] Changed the language of the desktop (Italiano, {n} texts for the desktop)" 10
+wait-log "window| 2 is told of change 1 in how things are to look: light, Blue, 100 %, it" 10
+wait-serial "shell? /> " 20
+line "/samples/hello.app"
+wait-serial "shell| Ciao da fuori dal kernel!" 30
+wait-serial "shell? /> " 20
+line "/more/hello.app"
+wait-serial "shell| Ciao da un file accanto al programma: è più vicino." 30
+wait-serial "shell? /> " 20
+# What the log and the tests are told does not change.
+line "cat /nothing"
+wait-serial "shell| cat: /nothing: no such file or folder" 10
+wait-serial "shell? /> " 20
+line "reg set apps//x = 1"
+wait-serial "shell| reg: apps//x: manca un nome tra due \"/\", oppure all'inizio o alla fine della chiave" 10
+wait-serial "shell? /> " 20
+
+# The Menu, and the menu of a window.
+key ctrl-esc
+wait-serial "desktop| menu at 8 498: Blocco note | Esplora file | Prompt dei comandi | Impostazioni | Gestione attività | Editor del Registro | Riavvia | Spegni" 10
+key down
+key down
+sleep 400
+shot d8-it-01-menu
+key esc
+wait-serial "desktop| menu closed" 10
+mouse-to 300 779
+mouse-right-click
+wait-serial ": Ripristina | Riduci a icona | Ingrandisci | Chiudi" 10
+key down
+sleep 400
+shot d8-it-02-window-menu
+key esc
+wait-serial "desktop| menu closed" 10
+
+# A window with the one to choose a file.
+key ctrl-esc
+key down
+key ret
+wait-serial "Started notepad (window 3)" 10
+wait-log "desktop| focus 3" 10
+sleep 500
+type "Una riga."
+key ctrl-s
+wait-serial "picker| Save as in /Home/Documents" 10
+sleep 400
+shot d8-it-03-save-as
+key ctrl-a
+key delete
+key ret
+sleep 400
+shot d8-it-04-no-name
+type "nota?"
+key ret
+wait-serial "dialog| The file was not saved: nota?.txt could not be saved. Un nome non può essere vuoto né contenere " 10
+sleep 400
+shot d8-it-05-wrong-name
+key ret
+wait-serial "dialog| answer: OK" 10
+key ctrl-s
+wait-serial "picker| Save as in /Home/Documents" 10
+key ctrl-a
+type "nota"
+key ret
+wait-serial "notepad| saved /Home/Documents/nota.txt" 10
+key ctrl-o
+wait-serial "picker| Open in /Home/Documents" 10
+type "altra"
+key ret
+sleep 400
+shot d8-it-06-not-there
+key esc
+mouse-to 500 400
+mouse-right-click
+wait-serial "desktop| menu at 500 400: Annulla | Ripeti | Taglia | Copia | Incolla | Seleziona tutto" 10
+sleep 400
+shot d8-it-07-text-menu
+key esc
+wait-serial "desktop| menu closed" 10
+key alt-f4
+wait-serial "Stopped notepad (window 3)" 10
+wait-serial "desktop| focus 2" 10
+
+# The notices. The disk is filled but for a little.
+line "/samples/faults.app fill /tmp/filler.bin 2500"
+wait-serial "KiB); 2500 KiB of the volume are free" 120
+wait-serial "shell? /> " 30
+wait-log "desktop| notice: Il disco è quasi pieno. Sono liberi 2,4 MB. Per fare spazio puoi svuotare il Cestino." 30
+sleep 400
+shot d8-it-08-notice-disk
+line "rm /tmp/filler.bin"
+wait-serial "shell? /> " 30
+line "crash program panic"
+wait-serial "desktop| notice: Prompt dei comandi si è chiuso, perché non poteva continuare. Succede quando la memoria finisce, o quando nel programma c'è un errore." 10
+wait-serial "desktop| window 2 closed" 10
+sleep 400
+shot d8-it-09-notice-panic
+key ctrl-esc
+key down
+key down
+key down
+key ret
+wait-serial "Started command prompt (window 4)" 20
+wait-serial "shell? /> " 20
+line "crash program"
+wait-log "[ WARN ] Ended Command Prompt (program {n}) — it tried to write to 0x10, which is a null pointer (page fault at instruction 0x" 20
+wait-serial "desktop| notice: Prompt dei comandi è stato chiuso dal sistema, perché ha fatto qualcosa che un programma non può fare: ha cercato di scrivere all'indirizzo 0x10, che è un puntatore nullo (page fault all'istruzione 0x" 10
+wait-serial "desktop| window 4 closed" 10
+sleep 400
+shot d8-it-10-notice-fault
+
+# A language nobody has written, and a file with a line that is none.
+key ctrl-esc
+key down
+key down
+key down
+key ret
+wait-serial "Started command prompt (window 5)" 20
+wait-serial "shell? /> " 20
+line "reg set system/language = fr"
+wait-log "[ WARN ] Language — /System/Languages/fr is not there; English is used" 10
+wait-log "[  OK  ] Changed the language of the desktop (English)" 10
+wait-serial "shell? /> " 20
+line "/more/hello.app"
+wait-serial "shell| Hello from outside the kernel!" 30
+wait-serial "shell? /> " 20
+key ctrl-esc
+wait-serial ": Notepad | File Explorer | Command Prompt | Settings | Task Manager | Registry Editor | Restart | Shut down" 10
+key esc
+wait-serial "desktop| menu closed" 10
+line "echo questa riga non dice nulla >> /System/Languages/it/system.txt"
+wait-serial "shell? /> " 20
+line "reg set system/language = it"
+wait-log "[ WARN ] Language — /System/Languages/it/system.txt, line " 10
+wait-log "[  OK  ] Changed the language of the desktop (Italiano, {n} texts for the desktop)" 10
+wait-serial "shell? /> " 20
+
+line "reboot"
+wait-serial "is starting" 90
+wait-serial "[  OK  ] Started languages (Italiano, {n} texts for the desktop)" 60
+wait-serial "shell? /> " 120
+wait-log "Started desktop (1280x800, 2 windows)" 20
+line "/samples/hello.app"
+wait-serial "shell| Ciao da fuori dal kernel!" 30
+wait-serial "shell? /> " 20
+sleep 1000
+shot d8-it-11-restarted
+line "shutdown"
+wait-serial "[  OK  ] Stopped languages" 60
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-file "/System/Languages/it/language.txt" "name = Italiano"

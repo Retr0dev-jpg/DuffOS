@@ -41,7 +41,7 @@ wait-serial "dialog| Rename" 10
 key ctrl-a
 type "words"
 key ret
-wait-serial "dialog| The name was not changed: random seed could not be renamed." 10
+wait-serial "dialog| The name was not changed: random seed could not be renamed. The system protects this and does not allow it. [OK]" 10
 key ret
 wait-serial "dialog| answer: OK" 10
 # Nor the folder it is in.
@@ -55,7 +55,7 @@ wait-serial "dialog| Rename" 10
 key ctrl-a
 type "words"
 key ret
-wait-serial "dialog| The name was not changed: System could not be renamed." 10
+wait-serial "dialog| The name was not changed: System could not be renamed. The system protects this and does not allow it. [OK]" 10
 key ret
 wait-serial "dialog| answer: OK" 10
 mouse-to 1100 600
@@ -83,7 +83,7 @@ wait-serial "dialog| Rename" 10
 key ctrl-a
 type "random seed"
 key ret
-wait-serial "dialog| The name was not changed: planted could not be renamed." 10
+wait-serial "dialog| The name was not changed: planted could not be renamed. The system protects this and does not allow it. [OK]" 10
 key ret
 wait-serial "dialog| answer: OK" 10
 mouse-to 1100 600
