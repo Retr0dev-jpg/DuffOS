@@ -23,6 +23,7 @@ use core::fmt;
 
 use duffos_lang::{Plain, Say, Speaker, say};
 
+use crate::id::clean;
 use crate::page::{Back, Colours, DPI, Paper};
 use crate::trouble::Trouble;
 use crate::{Language, PrintError};
@@ -203,8 +204,7 @@ pub struct Printer {
     pub name: String,
     pub model: String,
     pub state: PrinterState,
-    /// The words of the standard for what is the matter with it, as they came: for
-    /// the log.
+    /// The words of the standard for what is the matter with it: for the log.
     pub reasons: Vec<String>,
     pub accepts_jobs: bool,
     pub colour: bool,
@@ -241,8 +241,7 @@ impl Printer {
             Value::Boolean(is) => Some(*is),
             _ => None,
         };
-        let model = answer.text(OF_IT, "printer-make-and-model").unwrap_or_default();
-        let names = [answer.text(OF_IT, "printer-info").unwrap_or_default(), model, answer.text(OF_IT, "printer-name").unwrap_or_default()];
+        let names = ["printer-info", "printer-make-and-model", "printer-name"].map(|name| clean(answer.text(OF_IT, name).unwrap_or_default()));
         let papers = texts("media-supported");
         let most_copies = match answer.get(OF_IT, "copies-supported").and_then(|values| values.first()) {
             Some(Value::Range(_, most)) => u32::try_from(*most).unwrap_or(1).max(1),
@@ -250,10 +249,10 @@ impl Printer {
         };
         let resolutions = answer.get(OF_IT, "pwg-raster-document-resolution-supported").unwrap_or_default();
         Ok(Self {
-            name: names.into_iter().find(|name| !name.trim().is_empty()).unwrap_or_default().trim().into(),
-            model: model.into(),
+            name: names.iter().find(|name| !name.is_empty()).cloned().unwrap_or_default(),
+            model: names[1].clone(),
             state,
-            reasons: texts("printer-state-reasons").into_iter().filter(|reason| reason != "none").collect(),
+            reasons: reasons(answer, OF_IT, "printer-state-reasons"),
             accepts_jobs: is("printer-is-accepting-jobs").unwrap_or(true),
             colour: is("color-supported").unwrap_or(false),
             papers: Paper::ALL.into_iter().filter(|paper| papers.iter().any(|name| name == paper.standard_name())).collect(),
@@ -334,6 +333,12 @@ impl Printer {
     }
 }
 
+/// The words for why something is as it is, but for the one that says that there is no
+/// reason. They go into the log, and nothing a printer sends may end a line there.
+fn reasons(answer: &Message, kind: u8, name: &str) -> Vec<String> {
+    answer.texts(kind, name).filter(|&reason| reason != "none").map(clean).collect()
+}
+
 /// Of the resolutions a printer takes, the one a page needs least work for: its own, or
 /// else the next finer one, or else the finest. What no printer has is passed over: a
 /// page with a million dots to the inch would never end.
@@ -377,7 +382,7 @@ impl JobState {
 pub struct Job {
     pub number: i32,
     pub state: JobState,
-    /// The words of the standard for why it is so, as they came: for the log.
+    /// The words of the standard for why it is so: for the log.
     pub reasons: Vec<String>,
     /// The pages that are printed, if the printer counts them.
     pub pages: Option<u32>,
@@ -395,11 +400,10 @@ impl Job {
             Some(9) => JobState::Printed,
             _ => return Err(PrintError::CONTRADICTS),
         };
-        let reasons = answer.texts(group::JOB, "job-state-reasons").filter(|&reason| reason != "none");
         Ok(Self {
             number: answer.number(group::JOB, "job-id").ok_or(PrintError::CONTRADICTS)?,
             state,
-            reasons: reasons.map(String::from).collect(),
+            reasons: reasons(answer, group::JOB, "job-state-reasons"),
             pages: answer.number(group::JOB, "job-impressions-completed").and_then(|pages| u32::try_from(pages).ok()),
         })
     }

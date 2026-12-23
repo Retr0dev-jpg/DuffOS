@@ -223,6 +223,10 @@ fn a_printer_says_what_it_can_do() {
     assert_eq!(printer.papers, [Paper::A4, Paper::Letter]);
     assert_eq!((printer.colour, printer.both_sides, printer.most_copies, printer.accepts_jobs), (false, true, 99, true));
     assert_eq!(laser_with("printer-info", vec![text(kind::TEXT, " ")]).name, "HP LaserJet 400 M401dn");
+    // Nothing it sends can begin a new line in the log.
+    let odd = laser_with("printer-info", vec![text(kind::TEXT, "\r\nHall\n[ OK ] ")]);
+    assert_eq!(odd.name, "Hall[ OK ]");
+    assert_eq!(laser_with("printer-state-reasons", keywords(&["none", "a\nb"])).reasons, ["ab"]);
     // Whoever makes the copies divides by it, so it is never 0, whatever a printer says.
     let copies = |value: Value| laser_with("copies-supported", vec![value]).most_copies;
     assert_eq!([Value::Range(0, 0), Value::Range(1, -1), Value::Range(1, 1), Value::Integer(99)].map(copies), [1; 4]);

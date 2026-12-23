@@ -7,12 +7,12 @@
 //! MFG:HP;MDL:LaserJet 400 M401dn;CMD:PJL,PCL,PCLXL,POSTSCRIPT;CLS:PRINTER;SN:VNB3K00001;
 //! ```
 //!
-//! The languages it reads are in `CMD`. How they are called there was only laid down in
-//! 2010 (PWG 5107.2: a word such as `PCL` or `PS`, or else the name of a kind of file as
-//! on the network), and hardly anybody asks for it. So this goes by what printers write
-//! as well. If none of them is one that is written here, the printer is one of those
-//! that have a secret language, one for each family, and leave all the work to a driver
-//! of their maker.
+//! The languages it reads are in `CMD`. How they are called there was laid down only in
+//! 2010 (PWG 5107.2: by a word such as `PCL` or `PS`, or as on the network, by the name
+//! of a kind of file), and many printers are older or have names of their own. So this
+//! goes by what printers write as well. If none of them is one that is written here, the
+//! printer is one of those that have a secret language, one for each family, and leave
+//! all the work to a driver of their maker.
 
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -34,9 +34,9 @@ impl Identity {
     /// before it how long all of it is.
     pub fn from_usb(answer: &[u8]) -> Self {
         // Some count wrong, some begin with the lower byte, some leave the length out.
-        // It is there if one of the first two bytes at least is no character: a text of
-        // which both are would have more than 8000 bytes. The text ends where the answer
-        // ends, or with a zero.
+        // Two characters at the front are the text itself: as a length they would stand
+        // for more than 8000 bytes. One alone may well be half of a length. The text ends
+        // where the answer ends, or with a zero.
         let text = match answer {
             [b' '..=b'~', b' '..=b'~', ..] => answer,
             [_, _, text @ ..] => text,
@@ -95,7 +95,7 @@ impl Identity {
 }
 
 /// A text without signs that cannot be shown, and without blanks around it.
-fn clean(text: &str) -> String {
+pub(crate) fn clean(text: &str) -> String {
     text.chars().filter(|ch| !ch.is_control()).collect::<String>().trim().into()
 }
 
