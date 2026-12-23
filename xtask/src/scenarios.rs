@@ -593,6 +593,11 @@ mod tests {
         assert!(all.len() > 100, "{} scenarios", all.len());
         assert!(!keeping.is_empty());
         let made = chains(scenarios);
+        // Whoever goes on with the variables of a firmware has that firmware.
+        for pair in made.iter().flat_map(|chain| chain.windows(2)) {
+            let [before, after] = [&pair[0], &pair[1]].map(|scenario| &scenario.options.config.firmware);
+            assert!(!after.keep_variables || after.secure_boot == before.secure_boot, "{}", pair[1].name);
+        }
         let mut seen: Vec<(String, usize)> = Vec::new();
         for (index, chain) in made.iter().enumerate() {
             let parts: Vec<usize> = (1..=6).filter(|&number| Part { number, of: 6 }.holds(index)).collect();

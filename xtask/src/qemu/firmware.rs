@@ -162,7 +162,7 @@ fn missing(kind: SecureBoot) -> String {
         SecureBoot::TestKeys => "keys for tests",
         SecureBoot::SetupMode => "no keys",
     };
-    format!("no firmware with Secure Boot and {with} is installed here (the package ovmf of Debian and Ubuntu has it)")
+    format!("a firmware with Secure Boot and {with} is not installed here; the package ovmf of Debian and Ubuntu has it")
 }
 
 /// What is said if the firmware `kind` is not there, for a scenario that
@@ -189,7 +189,7 @@ mod tests {
             let guarded = "-machine smm=on -global driver=cfi.pflash01,property=secure,value=on";
             assert_eq!(arguments(Some(kind)), format!("{guarded} {drives}"));
             assert_eq!(kind.need().firmware, Some(kind));
-            assert!(missing(kind).starts_with("no firmware with Secure Boot and "));
+            assert!(missing(kind).starts_with("a firmware with Secure Boot and "));
         }
     }
 
