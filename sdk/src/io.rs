@@ -5,11 +5,17 @@ use core::fmt;
 
 use duffos_abi::{Error, call};
 
+use crate::sync::Mutex;
 use crate::sys;
+
+/// Held while something is written, so that what two threads write does not
+/// get mixed where the reader is slow and takes it in pieces.
+static WRITING: Mutex<()> = Mutex::new(());
 
 /// Writes bytes to the output. Returns how many were taken: all of them,
 /// unless the program is being ended.
 pub fn write(bytes: &[u8]) -> Result<usize, Error> {
+    let _writing = WRITING.lock();
     let (address, length) = sys::span(bytes);
     // SAFETY: the kernel only reads the bytes.
     unsafe { sys::ask(call::WRITE, [address, length, 0, 0, 0, 0]) }.map(|taken| taken as usize)
@@ -22,7 +28,8 @@ pub fn print(text: &str) {
 }
 
 /// Gathers formatted text and writes it in pieces as large as its buffer,
-/// so that a line is one call and not one for each of its parts.
+/// so that a line is one call and not one for each of its parts. A line that
+/// fits stays whole when several threads write.
 pub struct Output {
     buffer: [u8; Output::BYTES],
     used: usize,

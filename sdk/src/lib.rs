@@ -24,7 +24,9 @@
 //! }
 //! ```
 //!
-//! A program has one thread. It is built without floating-point and vector
+//! A program begins with one thread and can start more ([`thread`]); what is
+//! here can be used by all of them, but for windows, which belong to the thread
+//! that has opened them. It is built without floating-point and vector
 //! instructions, unless it asks for them (the feature `float`, see the module
 //! of that name), and it is linked to the address every program runs at; the
 //! file `.cargo/config.toml` of `DuffOS Apps` holds the options that make
@@ -73,8 +75,10 @@ pub mod registry;
 pub mod rt;
 #[cfg(any(test, all(feature = "float", target_env = "musl")))]
 mod support;
+pub mod sync;
 pub mod sys;
 pub mod system;
+pub mod thread;
 pub mod time;
 #[cfg(feature = "web")]
 pub mod web;

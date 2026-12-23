@@ -6,7 +6,7 @@ use duffos_abi::{Error, ExitInfo, FOREVER, SPAWN_CAPTURE, SPAWN_DETACHED, call, 
 pub use duffos_kcore::sched::Level;
 use duffos_lang::tr;
 
-use crate::{env, sys};
+use crate::{env, sys, thread};
 
 /// Ends the program with a code: zero says that all went well.
 pub fn exit(code: i32) -> ! {
@@ -141,9 +141,11 @@ pub fn kill(program: u32) -> Result<(), Error> {
 /// [`Level::Background`]: it has all the time that the others leave, and is in nobody's
 /// way. More than [`Level::Normal`] is for programs of the system;
 /// [`Error::NotAllowed`] for any other.
+///
+/// In a program with several threads this is about the one that makes the call, and about
+/// those that it starts from then on.
 pub fn set_level(level: Level) -> Result<Level, Error> {
     /// The thread that makes the call.
-    const THIS_ONE: u64 = 0;
-    let before = sys::ask_plain(call::THREAD_LEVEL, [THIS_ONE, level as u64, 0, 0, 0, 0])?;
-    Level::from_number(before).ok_or(Error::BadValue)
+    const THIS_ONE: u32 = 0;
+    thread::level_of(THIS_ONE, level)
 }

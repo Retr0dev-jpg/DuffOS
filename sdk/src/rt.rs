@@ -3,16 +3,16 @@
 //! happens when the program panics.
 
 use core::alloc::{GlobalAlloc, Layout};
-use core::cell::UnsafeCell;
 use core::fmt::Write;
 use core::panic::PanicInfo;
 use core::ptr::NonNull;
-use core::sync::atomic::{AtomicBool, Ordering};
+use core::sync::atomic::{AtomicU32, Ordering};
 
 use duffos_abi::{EXIT_PANIC, StartInfo};
 use duffos_kcore::heap::FreeList;
 
-use crate::{env, io, mem, process};
+use crate::sync::Mutex;
+use crate::{env, io, mem, process, thread, time};
 
 /// Where the kernel starts the program. It leaves the address of the start
 /// information in `rdi` and a stack pointer the calling convention can
@@ -53,29 +53,10 @@ const LARGE_BYTES: usize = 256 * 1024;
 /// The memory of `Box`, `Vec` and `String`: a list of free pieces inside
 /// memory the system handed out. What is freed stays with the program,
 /// for its next request; only large pieces go back to the system.
-struct Heap {
-    /// A program has one thread, so nothing ever waits here. The flag
-    /// makes a request that arrives while another is being served fail
-    /// instead of breaking the list.
-    busy: AtomicBool,
-    list: UnsafeCell<FreeList>,
-}
-
-// SAFETY: the list is only touched while `busy` is held.
-unsafe impl Sync for Heap {}
-
-impl Heap {
-    fn with<T>(&self, work: impl FnOnce(&mut FreeList) -> T) -> Option<T> {
-        if self.busy.swap(true, Ordering::Acquire) {
-            return None;
-        }
-        // SAFETY: `busy` was free and is now held, so this is the only
-        // reference to the list.
-        let result = work(unsafe { &mut *self.list.get() });
-        self.busy.store(false, Ordering::Release);
-        Some(result)
-    }
-}
+///
+/// The threads of the program share it, and wait for each other here.
+/// Nothing that happens with the lock held asks for memory itself.
+struct Heap(Mutex<FreeList>);
 
 /// Whether a request gets pages of its own.
 fn is_large(layout: Layout) -> bool {
@@ -90,25 +71,22 @@ unsafe impl GlobalAlloc for Heap {
         if is_large(layout) {
             return mem::map(layout.size()).map_or(core::ptr::null_mut(), NonNull::as_ptr);
         }
-        self.with(|list| {
-            if let Some(found) = list.alloc(layout.size(), layout.align()) {
-                return found.as_ptr();
-            }
-            // Enough for the request wherever it has to begin to be aligned.
-            let wanted = layout.size().saturating_add(layout.align()).max(GROW_BYTES);
-            let Some(bytes) = mem::whole_pages(wanted) else {
-                return core::ptr::null_mut();
-            };
-            let Ok(region) = mem::map(bytes) else {
-                return core::ptr::null_mut();
-            };
-            // SAFETY: the system handed these pages to this program just
-            // now; nothing else uses them, and they stay for as long as it
-            // runs.
-            unsafe { list.add_region(region.as_ptr() as usize, bytes) };
-            list.alloc(layout.size(), layout.align()).map_or(core::ptr::null_mut(), NonNull::as_ptr)
-        })
-        .unwrap_or(core::ptr::null_mut())
+        let mut list = self.0.lock();
+        if let Some(found) = list.alloc(layout.size(), layout.align()) {
+            return found.as_ptr();
+        }
+        // Enough for the request wherever it has to begin to be aligned.
+        let wanted = layout.size().saturating_add(layout.align()).max(GROW_BYTES);
+        let Some(bytes) = mem::whole_pages(wanted) else {
+            return core::ptr::null_mut();
+        };
+        let Ok(region) = mem::map(bytes) else {
+            return core::ptr::null_mut();
+        };
+        // SAFETY: the system handed these pages to this program just now;
+        // nothing else uses them, and they stay for as long as it runs.
+        unsafe { list.add_region(region.as_ptr() as usize, bytes) };
+        list.alloc(layout.size(), layout.align()).map_or(core::ptr::null_mut(), NonNull::as_ptr)
     }
 
     unsafe fn dealloc(&self, pointer: *mut u8, layout: Layout) {
@@ -123,30 +101,42 @@ unsafe impl GlobalAlloc for Heap {
         }
         // SAFETY: the piece came from the list with this size and
         // alignment, and its owner is done with it.
-        self.with(|list| unsafe { list.dealloc(pointer, layout.size(), layout.align()) });
+        unsafe { self.0.lock().dealloc(pointer, layout.size(), layout.align()) };
     }
 }
 
 #[global_allocator]
-static HEAP: Heap = Heap {
-    busy: AtomicBool::new(false),
-    list: UnsafeCell::new(FreeList::new()),
-};
+static HEAP: Heap = Heap(Mutex::new(FreeList::new()));
 
 /// A program that panics says where and why, and ends with the code
 /// [`EXIT_PANIC`]. Nothing here asks for memory: the panic may be about
 /// memory.
 #[panic_handler]
 fn panic(info: &PanicInfo<'_>) -> ! {
-    static PANICKING: AtomicBool = AtomicBool::new(false);
-    // A panic while the first one is being told ends the program at once.
-    if !PANICKING.swap(true, Ordering::AcqRel) {
-        let mut output = io::Output::new();
-        let _ = match info.location() {
-            Some(place) => writeln!(output, "The program panicked at {}:{}: {}", place.file(), place.line(), info.message()),
-            None => writeln!(output, "The program panicked: {}", info.message()),
-        };
-        output.flush();
+    /// The number of the thread that has panicked. There is no thread 0.
+    static PANICKED: AtomicU32 = AtomicU32::new(0);
+    let number = thread::number();
+    match PANICKED.compare_exchange(0, number, Ordering::AcqRel, Ordering::Acquire) {
+        Ok(_) => tell(number, info),
+        // A panic while the first one is being told ends the program at once.
+        Err(first) if first == number => {}
+        // Another thread was quicker. It ends the program when it has said why.
+        Err(_) => loop {
+            let _ = time::sleep_ms(1000);
+        },
     }
     process::exit(EXIT_PANIC)
+}
+
+fn tell(number: u32, info: &PanicInfo<'_>) {
+    let mut output = io::Output::new();
+    let _ = output.write_str("The program panicked");
+    if number != thread::FIRST {
+        let _ = write!(output, " in its thread {number}");
+    }
+    let _ = match info.location() {
+        Some(place) => writeln!(output, " at {}:{}: {}", place.file(), place.line(), info.message()),
+        None => writeln!(output, ": {}", info.message()),
+    };
+    output.flush();
 }

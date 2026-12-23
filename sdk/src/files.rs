@@ -8,29 +8,24 @@
 
 use alloc::string::String;
 use alloc::vec::Vec;
-use core::cell::RefCell;
 
 use duffos_abi::{DateTime, Error};
 use duffos_fs::block::BlockError;
 pub use duffos_fs::{FsError, Metadata, Timestamp, VolumeInfo, WriteMode, path};
 
+use crate::sync::Mutex;
 use crate::{fs, time};
 
 /// The words of the system about damaged and unusable volumes, and about what
 /// it does not allow, that this program has come across. An error of the file
 /// system carries its words as text that lives as long as the program; there
 /// are only so many different ones, and each is kept once.
-struct Details(RefCell<Vec<&'static str>>);
-
-// SAFETY: a program has one thread.
-unsafe impl Sync for Details {}
-
-static DETAILS: Details = Details(RefCell::new(Vec::new()));
+static DETAILS: Mutex<Vec<&'static str>> = Mutex::new(Vec::new());
 
 /// The words that go with the last error, as text that stays.
 fn detail() -> &'static str {
     let words = fs::error_detail();
-    let mut known = DETAILS.0.borrow_mut();
+    let mut known = DETAILS.lock();
     if let Some(same) = known.iter().find(|known| **known == words) {
         return same;
     }
