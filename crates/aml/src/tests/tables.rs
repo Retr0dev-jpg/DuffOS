@@ -3,13 +3,13 @@
 use super::asm::all;
 use super::*;
 use crate::testing::Access;
-use crate::{Space, Trigger, Uuid};
+use crate::{Line, PciRoot, Resource, Role, Space, Trigger, Uuid};
 
 pub const Q35: &[u8] = include_bytes!("../../tests/tables/q35-dsdt.aml");
 pub const PC: &[u8] = include_bytes!("../../tests/tables/pc-dsdt.aml");
 
 /// A machine that has read a whole table with its header.
-fn loaded(table: &'static [u8]) -> (Bench, Loaded) {
+pub fn loaded(table: &'static [u8]) -> (Bench, Loaded) {
     let mut bench = Bench { machine: Machine::new(table[8], Limits::default()), host: FakeHost::new() };
     let loaded = bench.machine.load(&mut bench.host, "DSDT", &table[36..]).unwrap();
     bench.balanced();
@@ -174,4 +174,179 @@ fn the_devices_of_qemu_are_got_ready() {
     bench.host.set(Space::Memory, 0xfed0_0000, 8, 0x0098_9680_8086_a201);
     assert_eq!(bench.machine.status(&mut bench.host, timer), 0xf);
     assert_eq!((bench.host.locked, bench.host.lock_taken), (4, false));
+}
+
+/// A resource in a few words, for the lists below.
+fn short(resource: &Resource) -> String {
+    let writable = |writable| if writable { "" } else { " fixed" };
+    match *resource {
+        Resource::Irq { gsi, level, active_low, shared, wakes } => {
+            assert!(!wakes && !active_low && level == shared);
+            format!("irq {gsi}{}", if level { " level" } else { "" })
+        }
+        Resource::Dma { channel, request: None } => format!("dma {channel}"),
+        Resource::Io { base, length } => format!("io {base:#x}+{length:#x}"),
+        Resource::Memory { base, length, writable: can } => format!("memory {base:#x}+{length:#x}{}", writable(can)),
+        Resource::Window { kind, base, length, translation: 0 } => format!("window {kind:?} {base:#x}+{length:#x}"),
+        Resource::Bus { first, count } => format!("bus {first}+{count}"),
+        _ => format!("{resource:?}"),
+    }
+}
+
+#[test]
+fn every_device_of_qemu_says_what_it_takes_up() {
+    let common = [
+        ("HPET", "memory 0xfed00000+0x400 fixed"),
+        ("PCI0.FWCF", "io 0x510+0xc"),
+        ("KBD", "io 0x60+0x1, io 0x64+0x1, irq 1"),
+        ("MOU", "irq 12"),
+        ("RTC", "io 0x70+0x8, irq 8"),
+    ];
+    // The memory above 4 GiB depends on how much there was when the table was
+    // read out.
+    let bridge = |above: &str| {
+        format!(
+            "bus 0+256, io 0xcf8+0x8, window Io 0x0+0xcf8, window Io 0xd00+0xf300, window Memory 0xa0000+0x20000, \
+             window Memory 0x20000000+0xdec00000, window Memory 0x100000000+{above}"
+        )
+    };
+    let q35 = [
+        ("PCI0", bridge("0x800000000")),
+        ("LNKA", "irq 11 level".into()),
+        ("LNKH", "irq 10 level".into()),
+        ("GSIA", "irq 16 level".into()),
+        ("GSID", "irq 19 level".into()),
+        ("GSIH", "irq 23 level".into()),
+        ("PCI0.PRES", "io 0xcd8+0xc".into()),
+        ("PCI0.GPE0", "io 0x20+0x10".into()),
+        ("PCI0.PHPR", "io 0xcc0+0x18".into()),
+    ];
+    let pc = [
+        ("PCI0", bridge("0x80000000")),
+        ("LNKA", "irq 11 level".into()),
+        ("LNKD", "irq 10 level".into()),
+        ("LNKS", "irq 9 level".into()),
+        ("PCI0.PRES", "io 0xaf00+0xc".into()),
+        ("PCI0.GPE0", "io 0xafe0+0x4".into()),
+        ("PCI0.PHPR", "io 0xae00+0x18".into()),
+        ("FDC0", "io 0x3f2+0x4, io 0x3f7+0x1, irq 6, dma 2".into()),
+    ];
+    for (table, devices, chip, count) in [(Q35, &q35[..], 0x1f, 25), (PC, &pc[..], 1, 15)] {
+        let (mut bench, _) = loaded(table);
+        let chip = Space::PciConfig { bus: 0, device: chip, function: 0 };
+        // As the firmware of QEMU sets them.
+        bench.host.set(chip, 0x60, 4, 0x0a0a_0b0b);
+        bench.host.set(chip, 0x68, 4, 0x0a0a_0b0b);
+        let Bench { machine, host } = &mut bench;
+        let mut found = 0;
+        for device in machine.devices().collect::<Vec<_>>() {
+            let resources = machine.resources(host, device).unwrap();
+            if resources.is_empty() {
+                continue;
+            }
+            found += 1;
+            let path = machine.path(device).to_string();
+            let text = resources.iter().map(short).collect::<Vec<_>>().join(", ");
+            let is = |name: &str| path == format!("\\_SB.{name}") || !name.contains('.') && path.ends_with(&format!(".{name}")) && path.contains("PCI0.S");
+            let known = common.iter().map(|&(name, text)| (name, text.to_string())).chain(devices.iter().cloned()).find(|(name, _)| is(name));
+            match known {
+                Some((_, known)) => assert_eq!(text, known, "{path}"),
+                // The others are one of eight like those named above.
+                None => assert!(path.contains("LNK") || path.contains("GSI"), "{path} {text}"),
+            }
+        }
+        assert_eq!(found, count);
+    }
+}
+
+#[test]
+fn every_pin_of_qemu_leads_to_a_line() {
+    // With I/O APICs: lines 20 to 23 in turn for the slots of cards, 16 to 19
+    // for what is on the board.
+    let (mut bench, _) = loaded(Q35);
+    assert!(bench.run("\\_PIC", &[number(1)]).is_ok());
+    let Bench { machine, host } = &mut bench;
+    let roots = machine.pci_roots(host);
+    assert_eq!(roots, [PciRoot { node: machine.find("\\_SB.PCI0").unwrap(), segment: 0, bus: 0 }]);
+    host.log.clear();
+    for device in 0..32 {
+        for pin in 1..=4 {
+            let turn = u32::from(device) + u32::from(pin) - 1;
+            let gsi = match device {
+                0..=24 => 20 + turn % 4,
+                30 => 20 + u32::from(pin) - 1,
+                _ => 16 + u32::from(pin) - 1,
+            };
+            let line = machine.pci_line(host, &roots[0], &[(device, 0)], pin).unwrap();
+            assert_eq!(line, Some(Line { gsi, level: true, active_low: false }), "{device} {pin}");
+        }
+    }
+    // Nothing had to be asked or set for that.
+    assert!(host.log.is_empty());
+    // Behind a bridge that the table does not know the pins are turned: the
+    // first of slot 5 is the second of the bridge.
+    let behind = machine.pci_line(host, &roots[0], &[(2, 0), (5, 0)], 1);
+    assert_eq!(behind, machine.pci_line(host, &roots[0], &[(2, 0)], 2));
+
+    // The old kind: four links, switched off here, which are set when they are
+    // needed for the first time.
+    let (mut bench, _) = loaded(PC);
+    let Bench { machine, host } = &mut bench;
+    let chip = Space::PciConfig { bus: 0, device: 1, function: 0 };
+    host.set(chip, 0x60, 4, 0x8080_8080);
+    let root = machine.pci_roots(host)[0];
+    let mut gsi = |device, pin| machine.pci_line(host, &root, &[(device, 0)], pin).unwrap().map(|line| line.gsi);
+    assert_eq!(gsi(1, 1), Some(9));
+    for device in 2..32 {
+        for pin in 1..=4 {
+            assert_eq!(gsi(device, pin), Some(10), "{device} {pin}");
+        }
+    }
+    assert_eq!(bench.host.get(chip, 0x60, 4), 0x0a0a_0a0a);
+}
+
+#[test]
+fn the_devices_of_qemu_have_their_parts() {
+    for table in [Q35, PC] {
+        let (mut bench, _) = loaded(table);
+        let Bench { machine, host } = &mut bench;
+        let types: Vec<Option<(u8, u8)>> = (0..=5).map(|state| machine.sleep_type(host, state).unwrap().map(|found| (found.a, found.b))).collect();
+        assert_eq!(types, [None, None, None, Some((1, 1)), Some((2, 2)), Some((0, 0))]);
+        // Nobody has a battery, a screen or a zone, and nothing is said that
+        // would not be understood.
+        let mut processors = 0;
+        for device in machine.devices().collect::<Vec<_>>() {
+            let role = machine.role(host, device);
+            processors += u32::from(role == Role::Processor);
+            assert!(matches!(role, Role::Processor | Role::Other), "{}", machine.path(device));
+            assert_eq!(machine.wake(host, device), Ok(None));
+        }
+        assert_eq!(processors, 4);
+        let processor = machine.find("\\_SB.CPUS.C000").unwrap();
+        assert_eq!(machine.tell_processor(host, processor, 0x1b), Ok(false));
+        assert_eq!(machine.idle_states(host, processor).unwrap().len(), 1);
+    }
+}
+
+#[test]
+fn every_device_of_qemu_says_whether_it_is_there() {
+    let (mut bench, _) = loaded(Q35);
+    let chip = Space::PciConfig { bus: 0, device: 0x1f, function: 0 };
+    bench.host.set(chip, 0x60, 4, 0x0a0a_0b0b);
+    bench.host.set(chip, 0x68, 4, 0x8a0a_0b0b);
+    // No processor is there as far as the ports know, and the timer is.
+    bench.host.set(Space::Io, 0xcdc, 1, 0);
+    bench.host.set(Space::Memory, 0xfed0_0000, 8, 0x0098_9680_8086_a201);
+    let Bench { machine, host } = &mut bench;
+    for device in machine.devices().collect::<Vec<_>>() {
+        let path = machine.path(device).to_string();
+        let status = match path.as_str() {
+            "\\_SB.LNKH" => 9,
+            "\\_SB.PCI0.GPE0" | "\\_SB.PCI0.PHPR" | "\\_SB.PCI0.FWCF" => 0xb,
+            _ if path.contains("LNK") => 0xb,
+            _ if path.contains("CPUS.C") => 0,
+            _ => 0xf,
+        };
+        assert_eq!(machine.status(host, device), status, "{path}");
+    }
 }

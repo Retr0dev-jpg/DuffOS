@@ -5,6 +5,7 @@ use super::asm::{self, Bytes, all, int, name, part};
 use super::tables::{PC, Q35};
 use super::*;
 use crate::code::{Op, Take, op, operation};
+use crate::{Battery, BatteryWatch, PCI_ROOT, Zone, meaning, together};
 
 /// Numbers that look like chance and are the same every time.
 struct Dice(u64);
@@ -69,12 +70,54 @@ fn try_out(revision: u8, table: Bytes) {
     bench.balanced();
     assert!(bench.machine.take_notifications().len() <= 256);
     assert!(bench.machine.take_remarks().len() <= 256);
-    let devices: Vec<_> = bench.machine.devices().collect();
-    for device in devices {
-        bench.machine.ids(&mut bench.host, device);
-        bench.machine.status(&mut bench.host, device);
-    }
+    ask_everything(&mut bench);
     bench.machine.event_methods();
+}
+
+/// Asks every device everything that can be asked. What comes out has to make
+/// sense, or be nothing.
+fn ask_everything(bench: &mut Bench) {
+    let Bench { machine, host } = bench;
+    for device in machine.devices().collect::<Vec<_>>() {
+        meaning(machine.role(host, device), 0x80);
+        let _ = machine.resources(host, device);
+        let _ = machine.wake(host, device);
+        let _ = machine.tell_processor(host, device, 0x1b);
+        let _ = machine.negotiate(host, device, &PCI_ROOT, 0x1f, &[0x1f]);
+        let _ = machine.dsm_functions(host, device, &PCI_ROOT, 1);
+        if let Ok(battery) = machine.battery(host, device) {
+            assert!(battery.percent.is_none_or(|percent| percent <= 100), "{battery:?}");
+            assert!(battery.remaining_mwh.zip(battery.full_mwh).is_none_or(|(remaining, full)| remaining <= full), "{battery:?}");
+            let total = together(&[battery.clone(), Battery::default(), battery]);
+            assert!(total.percent.is_none_or(|percent| percent <= 100) && total.minutes.is_none_or(|minutes| minutes <= 6000), "{total:?}");
+            BatteryWatch::default().step(&total);
+        }
+        if let Ok(Some(screen)) = machine.brightness(host, device) {
+            let levels = screen.levels();
+            assert!(levels.is_sorted() && levels.len() > 1);
+            for level in [0, 1, 50, 100, u32::MAX] {
+                assert!(levels.contains(&screen.nearest(level as u8)) && screen.percent(level) <= 100);
+                assert!(levels.contains(&screen.next(level, true)) && levels.contains(&screen.next(level, false)));
+            }
+        }
+        if let Ok(states) = machine.idle_states(host, device) {
+            assert!(states.iter().any(|state| state.depth == 1) && states.is_sorted_by_key(|state| state.latency_us), "{states:?}");
+        }
+        let mut zone = Zone::new(machine.zone_limits(host, device));
+        for temperature in [machine.temperature(host, device).ok().flatten(), Some(0), Some(u32::MAX), Some(3000)] {
+            zone.step(temperature);
+        }
+        assert!((2_000..=300_000).contains(&machine.zone_period_ms(host, device)));
+    }
+    for root in machine.pci_roots(host) {
+        for (way, pin) in [(&[(0, 0)][..], 1), (&[(1, 0)], 4), (&[(2, 0), (0, 0)], 2), (&[(28, 0), (31, 7), (5, 0)], 3)] {
+            let _ = machine.pci_line(host, &root, way, pin);
+        }
+    }
+    for state in 0..=6 {
+        assert!(machine.sleep_type(host, state).ok().flatten().is_none_or(|kind| kind.a < 8 && kind.b < 8));
+    }
+    bench.balanced();
 }
 
 /// The table without its header, damaged in some way.
@@ -158,6 +201,140 @@ fn every_byte_can_be_wrong_and_the_end_can_be_anywhere() {
         each_byte_changed(table, 1, &mut dice);
         cut_at_each_length(table, 1, &mut dice);
     }
+}
+
+/// Answers that are nearly right, made up in many ways.
+struct Liar {
+    dice: Dice,
+}
+
+impl Liar {
+    /// What stands where something else belongs.
+    fn odd(&mut self, left: usize) -> Bytes {
+        const NUMBERS: [u64; 16] = [0, 1, 2, 3, 4, 100, 101, 0x7f, 0xff, 2732, 3000, 0xffff, 0x1_0000, 0x7fff_ffff, 0xffff_ffff, u64::MAX];
+        match self.dice.below(8) {
+            0 => asm::text(self.dice.one_of(&["", "12", "LNKA", "\\_SB.PCI0", "PNP0C0A"])),
+            1 => name(self.dice.one_of(&["DEVI", "LNKA", "PWR0", "NOPE", "\\"])),
+            2 => {
+                let bytes: Bytes = (0..self.dice.below(24)).map(|_| self.dice.next() as u8).collect();
+                asm::buffer(&bytes)
+            }
+            3 => self.template(),
+            4 if left > 0 => {
+                let elements: Vec<Bytes> = (0..self.dice.below(5)).map(|_| self.odd(left - 1)).collect();
+                asm::package(&elements.iter().map(Vec::as_slice).collect::<Vec<_>>())
+            }
+            5 => int(self.dice.next()),
+            _ => int(*self.dice.one_of(&NUMBERS)),
+        }
+    }
+
+    /// Descriptors, of which one byte can be wrong.
+    fn template(&mut self) -> Bytes {
+        const GOOD: [&[u8]; 9] = [
+            &[0x23, 0x20, 0x0e, 0x18],
+            &[0x22, 0, 0],
+            &[0x47, 1, 0x62, 0, 0x62, 0, 1, 1],
+            &[0x89, 6, 0, 9, 1, 0, 0, 0, 0],
+            &[0x89, 14, 0, 13, 3, 5, 0, 0, 0, 10, 0, 0, 0, 20, 0, 0, 0],
+            &[0x86, 9, 0, 1, 0, 0, 0, 0xfe, 0, 0x10, 0, 0],
+            &[0x88, 13, 0, 2, 12, 0, 0, 0, 0, 0, 0xff, 0, 0, 0, 0, 1],
+            &[0x82, 12, 0, 0x7f, 1, 2, 1, 0x20, 0, 0, 0, 0, 0, 0, 0],
+            &[0x8c, 28, 0, 1, 0, 1, 0, 13, 0, 3, 0, 0, 0, 0, 0x17, 0, 0, 0x19, 0, 0x1f, 0, 0, 0, 3, 0, b'D', b'E', b'V', b'I', 0, 0],
+        ];
+        let mut bytes: Bytes = (0..=self.dice.below(3)).flat_map(|_| self.dice.one_of(&GOOD).to_vec()).collect();
+        bytes.extend([0x79, 0]);
+        if self.dice.one_in(3) {
+            let at = self.dice.below(bytes.len());
+            bytes[at] = self.dice.next() as u8;
+        }
+        asm::buffer(&bytes)
+    }
+
+    /// A package as it should be, but for an element now and then, and perhaps
+    /// its end.
+    fn list(&mut self, right: &[Bytes]) -> Bytes {
+        let count = if self.dice.one_in(6) { self.dice.below(right.len() + 1) } else { right.len() };
+        let elements: Vec<Bytes> = right[..count].iter().map(|right| if self.dice.one_in(8) { self.odd(2) } else { right.clone() }).collect();
+        asm::package(&elements.iter().map(Vec::as_slice).collect::<Vec<_>>())
+    }
+
+    fn table(&mut self) -> Bytes {
+        let numbers = |numbers: &[u64]| -> Vec<Bytes> { numbers.iter().map(|&number| int(number)).collect() };
+        let facts = [self.dice.below(3) as u64, 57_000, 51_300, 1, 11_520, 2_565, 200, 1, 1];
+        let words = ["TESTBAT", "4711", "LION", "DUFFOS"].map(asm::text);
+        let state = [self.dice.below(8) as u64, 8_500, self.dice.below(60_000) as u64, 11_100];
+        let idle = |liar: &mut Liar, depth: u64| [liar.template(), int(depth), int(depth * depth * 100), int(1)];
+        let states = [int(3), { let one = idle(self, 1); self.list(&one) }, { let two = idle(self, 2); self.list(&two) }, { let three = idle(self, 3); self.list(&three) }];
+        let routes: Vec<Bytes> = (0..8)
+            .map(|at| {
+                let source = if at % 3 == 0 { asm::ZERO.to_vec() } else { name("\\_SB.LNKA") };
+                self.list(&[int((at / 4) << 16 | 0xffff), int(at % 4), source, int(if at % 3 == 0 { 20 + at } else { 0 })])
+            })
+            .collect();
+        let objects: [(&str, Bytes); 26] = [
+            ("_ADR", int(self.dice.below(3) as u64 * 0x1_0000)),
+            ("_AC0", int(3500)),
+            ("_AC1", int(3300)),
+            ("_BBN", int(0)),
+            ("_BCL", self.list(&numbers(&[100, 50, 0, 25, 50, 75, 100]))),
+            ("_BIF", self.list(&[numbers(&facts), words.to_vec()].concat())),
+            ("_BIX", self.list(&[numbers(&[0]), numbers(&facts[..7]), numbers(&[123, 0, 0, 0, 0, 0, 1, 1]), words.to_vec()].concat())),
+            ("_BST", self.list(&numbers(&state))),
+            ("_CID", int(0x030a_d041)),
+            ("_CRS", self.template()),
+            ("_CRT", int(3732)),
+            ("_CST", self.list(&states)),
+            ("_HID", int(0x080a_d041)),
+            ("_HOT", int(3700)),
+            ("_PRS", self.template()),
+            ("_PRT", self.list(&routes)),
+            ("_PRW", self.list(&[int(0x1d), int(4), name("\\_SB.PWR0")])),
+            ("_PSV", int(3632)),
+            ("_SEG", int(0)),
+            ("_STA", int(0x1f)),
+            ("_TMP", int(3000 + self.dice.below(1000) as u64)),
+            ("_TZP", int(300)),
+            ("_S3_", self.list(&numbers(&[5, 5, 0, 0]))),
+            ("_S5_", self.list(&numbers(&[7, 7, 0, 0]))),
+            ("_DSM", asm::buffer(&[3])),
+            ("_OSC", asm::buffer(&[0, 0, 0, 0, 0x1f, 0, 0, 0, 0x1e, 0, 0, 0])),
+        ];
+        let mut some = |only: Option<&[&str]>| -> Bytes {
+            let mut inside = Bytes::new();
+            for (called, value) in &objects {
+                if only.is_none_or(|only| only.contains(called)) && !self.dice.one_in(6) {
+                    inside.extend(asm::def_name(called, &if self.dice.one_in(12) { self.odd(2) } else { value.clone() }));
+                }
+            }
+            inside
+        };
+        let link = [some(Some(&["_CRS", "_PRS", "_STA"])), asm::method("_SRS", 1, &[&asm::store(&asm::arg(0), &name("_CRS"))])].concat();
+        let (sleep, device) = (some(Some(&["_S3_", "_S5_"])), some(None));
+        let below = [device, asm::device("DEVI", &[&some(None)])].concat();
+        let power = part(op::POWER_RESOURCE, &[&name("PWR0"), &[0], &[0, 0]]);
+        all(&[&sleep, &asm::scope("\\_SB", &[&power, &asm::device("LNKA", &[&link]), &asm::device("PCI0", &[&below])])])
+    }
+}
+
+fn many_lies(seed: u64, count: usize) {
+    let mut liar = Liar { dice: Dice(seed) };
+    for at in 0..count {
+        let mut bench = Bench { machine: Machine::new(1 + (at % 2) as u8, Limits::default()), host: FakeHost::new() };
+        bench.load(&[&liar.table()]);
+        ask_everything(&mut bench);
+    }
+}
+
+#[test]
+fn answers_that_are_nearly_right_do_no_harm() {
+    many_lies(0x11ed_70b0_74e5_1de5, 10_000);
+}
+
+#[test]
+#[ignore = "takes about a minute"]
+fn a_great_many_answers_that_are_nearly_right_do_no_harm() {
+    many_lies(0x5111_1e5a_11da_7105, 1_000_000);
 }
 
 /// Programs made after the grammar of the language, with everything in them

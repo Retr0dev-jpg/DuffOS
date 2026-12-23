@@ -238,6 +238,12 @@ impl Machine {
         self.tree.find(ROOT, &Path::parse(path)?)
     }
 
+    /// The object that a name means in the mouth of another one: what is not
+    /// below that is looked for further up.
+    pub fn find_from(&self, node: NodeId, path: &Path) -> Option<NodeId> {
+        self.tree.find(node, path)
+    }
+
     /// What is directly below an object under this name.
     pub fn child(&self, node: NodeId, name: &str) -> Option<NodeId> {
         self.tree.child(node, Seg::parse(name)?)

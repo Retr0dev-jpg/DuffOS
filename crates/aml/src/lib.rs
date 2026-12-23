@@ -72,26 +72,57 @@
 //! What values become of each other is what Linux makes of them, too, also
 //! where the specification says less or something else.
 //!
-//! What is not here is an [`Error`] that says so when somebody uses it: regions
-//! on a serial bus, of single lines, on the SMBus and in the other spaces that
-//! [`Space`] does not have, and `Unload`.
+//! # What the answers mean
+//!
+//! Most answers have a form that the specification lays down, a buffer or a
+//! package with everything at its place, and there are functions of
+//! [`Machine`] that ask and read it:
+//!
+//! * what a device takes up: [`Machine::resources`];
+//! * the PCI bus and its interrupts: [`Machine::pci_roots`],
+//!   [`Machine::pci_node`], [`Machine::pci_line`];
+//! * who looks after what, and what a maker has added:
+//!   [`Machine::negotiate`], [`Machine::tell_processor`], [`Machine::dsm`];
+//! * batteries: [`Machine::battery`], [`together`], [`BatteryWatch`];
+//! * temperatures: [`Machine::temperature`], [`Zone`];
+//! * the brightness of the screen, rest and sleep: [`Machine::brightness`],
+//!   [`Machine::idle_states`], [`Machine::sleep_type`], [`Machine::wake`];
+//! * what the firmware means by a notification: [`Machine::role`],
+//!   [`meaning`].
+//!
+//! Firmware gets these forms wrong in many ways: packages that are too short,
+//! texts where a number belongs, numbers that stand for "I do not know". All
+//! of that ends as `None` for the one thing it is about. An [`Error`] is only
+//! for a method that failed, or an answer of an entirely different kind.
+//!
+//! # What is not here
+//!
+//! Regions on a serial bus, of single lines, on the SMBus and in the other
+//! spaces that [`Space`] does not have, and `Unload`: whoever uses one gets an
+//! [`Error`] that says so.
 
 #![cfg_attr(not(test), no_std)]
 #![forbid(unsafe_code)]
 
 extern crate alloc;
 
+mod ask;
+mod battery;
 mod code;
 mod define;
 mod error;
 mod field;
+mod heat;
 mod host;
 mod machine;
 mod name;
 mod namespace;
 mod operators;
+mod pci;
 mod places;
+mod power;
 mod regions;
+mod resource;
 mod run;
 mod start;
 mod tables;
@@ -101,10 +132,16 @@ pub mod testing;
 mod tests;
 mod value;
 
+pub use ask::PCI_ROOT;
+pub use battery::{Battery, BatteryWatch, Charge, LowBattery, Total, together};
 pub use error::{Error, Spot, Why};
+pub use heat::{Cooling, Zone, ZoneLimits, celsius};
 pub use host::{Fault, Host, Space};
 pub use machine::{Ids, Limits, Loaded, Machine, Trigger};
 pub use name::{Path, Seg, Start, Uuid, eisa_id, eisa_text};
 pub use namespace::{Kind, NodeId, ROOT};
+pub use pci::{Line, PciRoot};
+pub use power::{Brightness, Enter, Happened, IdleState, Role, SleepType, Wake, meaning};
+pub use resource::{Active, PinInterrupt, Pull, Resource, WindowKind, resources};
 pub use start::Started;
 pub use value::{Place, Unresolved, Value};
