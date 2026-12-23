@@ -64,6 +64,12 @@ impl TextField {
         self
     }
 
+    /// Says something else while the field is empty: the same in another
+    /// language. What is typed, what is chosen and what can be undone stay.
+    pub fn set_hint(&mut self, hint: &'static str) {
+        self.hint = hint;
+    }
+
     /// Whether the field is for a password: it shows a dot for each
     /// character, nothing can be copied out of it, and what it holds is
     /// wiped from memory when the field is emptied or done with. For a field

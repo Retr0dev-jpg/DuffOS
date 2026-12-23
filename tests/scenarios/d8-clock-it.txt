@@ -1,11 +1,12 @@
 # The Installer and Clock in Italian. Clock is a package, and brings its texts
 # with it: the system has the name of the program and nothing else. The Installer
 # says what the package is for in Italian before anything is installed. Every
-# question it has, a package that is refused, and what it says at the end; then
-# Clock page by page with everything it can show: the date, the switches, the
-# alarms with a refusal and with all six, what rings, the timer and the
-# stopwatch, and the line at the bottom when all of them have something to say.
-# Most of it in the dark too, and the language changed under the open window.
+# question it has, a package that is refused, how far the copying is, and what
+# it says at the end; then Clock page by page with everything it can show: the
+# date, the switches, the alarms with a refusal and with all six, what rings, the
+# timer and the stopwatch, and the line at the bottom when all of them have
+# something to say. Most of it in the dark too, and the language changed under the
+# open window.
 #
 # What the tests are told stays English, but for the question of the Installer,
 # which is told as it is asked. The pictures are there to be looked at: no text
@@ -318,7 +319,23 @@ wait-serial "clock| page Stopwatch; stopwatch stopped, 3 laps; keyboard on Watch
 wait-idle
 shot d8-clock-it-24-dark-laps
 
-# English under the open window, and Italian again.
+# English under the open window, while a name is typed, and Italian again. The
+# field says something else while it is empty; the caret stays where it was.
+key ctrl-2
+wait-serial "clock| page Alarms; alarms: 06:30 Lavoro (Monday to Friday, on), " 10
+key shift-tab
+key shift-tab
+wait-serial "keyboard on Alarm(5)" 10
+key ret
+wait-serial "clock| page Alarms; editing an alarm 23:30, name \"\", Once, snooze 5 min; keyboard on HourUp" 10
+key tab
+key tab
+key tab
+key tab
+wait-serial "keyboard on Name" 10
+type "ota"
+wait-serial "name \"ota\", " 10
+key home
 key alt-tab
 wait-serial "desktop| focus 1" 10
 line "reg set system/language = en"
@@ -326,7 +343,9 @@ wait-log "[  OK  ] Changed the language of the desktop (English" 10
 wait-serial "shell? /> " 20
 key alt-tab
 wait-serial "desktop| focus {n} Clock" 10
-key ctrl-2
+type "N"
+wait-serial "name \"Nota\", " 10
+key esc
 wait-serial "clock| page Alarms; alarms: 06:30 Lavoro (Monday to Friday, on), " 10
 wait-idle
 shot d8-clock-it-25-english
@@ -356,11 +375,21 @@ shot d8-clock-it-28-dark-refused
 key ret
 wait-aside "desktop| focus 1" 10
 wait-serial "shell? /> " 20
+# A package with a long file in it: how far the copying is.
+line "/System/Apps/installer.app /tmp/long.duff"
+wait-serial "installer| asks: Tornare da Orologio 2.1.0 alla versione 2.0.0? " 30
+key ret
+wait-serial "installer| copying long.bin: " 30
+shot d8-clock-it-29-dark-copying
+wait-serial "installer| says: Clock 2.0.0 is installed. It is in the Menu now. [Close]" 120
+key ret
+wait-aside "desktop| focus 1" 10
+wait-serial "shell? /> " 20
 # Settings has it in its list by the name the Menu has.
 line "/System/Apps/settings.app apps"
-wait-serial "settings| Apps: 1 installed (Clock 2.1.0 in /Apps/Clock, 2 files, {n} KB), marked Clock, keyboard on Pages" 20
+wait-serial "settings| Apps: 1 installed (Clock 2.0.0 in /Apps/Clock, 4 files, {n} MB), marked Clock, keyboard on Pages" 20
 wait-idle
-shot d8-clock-it-29-dark-settings
+shot d8-clock-it-30-dark-settings
 reject-serial "[FAILED]"
 reject-serial "kernel panic"
 quit

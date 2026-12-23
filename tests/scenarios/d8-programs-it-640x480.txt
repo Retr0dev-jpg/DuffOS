@@ -1,8 +1,9 @@
 # The Desktop, the Installer and Clock in Italian on the smallest screen,
 # 640x480: the names of the icons in two columns, the menu of the desktop when
-# not all of them have a cell, the Installer with its longest question, and
-# Clock, whose window is hardly larger than it has to be. The pictures are there
-# to be looked at: no text may be cut off.
+# not all of them have a cell, what the Desktop says in the window of Message,
+# the Installer with its longest question, and Clock, whose window is hardly
+# larger than it has to be. The pictures are there to be looked at: no text may
+# be cut off.
 option features test-mirror,small-screen
 option clock 2026-09-23 10:20:00
 wait-serial "Started desktop (640x480, no window is open)" 120
@@ -36,7 +37,7 @@ key esc
 wait-aside "desktop| focus 1" 10
 wait-serial "shell? /> " 20
 line "cd /Home/Desktop"
-line "echo x > f01.txt"
+line "echo x > a.xyz"
 line "echo x > f02.txt"
 line "echo x > f03.txt"
 line "echo x > f04.txt"
@@ -67,6 +68,21 @@ wait-idle
 shot d8-small-it-04-menu
 key esc
 wait-serial "desktop| menu closed" 10
+# The longest name in a line, inside the mark of an icon that is chosen.
+key i
+wait-serial "desktop| icon Settings selected" 10
+wait-idle
+shot d8-small-it-05-chosen
+# What the Desktop has to say, in the window of Message.
+key a
+wait-serial "desktop| icon a.xyz selected" 10
+key ret
+wait-serial "message| Nessun programma per questo file: a.xyz è di tipo " 10
+wait-idle
+shot d8-small-it-06-message
+key ret
+wait-serial "message| answer: OK" 10
+wait-serial "desktop| focus desktop" 10
 key o
 wait-serial "desktop| icon Clock selected" 10
 key ret
@@ -74,22 +90,22 @@ wait-serial "clock| page Clock; 24 hours, seconds yes, dial no; keyboard on Page
 key h
 wait-serial "clock| page Clock; 12 hours, seconds yes, dial no; keyboard on Pages" 10
 wait-idle
-shot d8-small-it-05-clock
+shot d8-small-it-07-clock
 key ctrl-2
 wait-serial "clock| page Alarms; alarms: none; keyboard on Pages" 10
 key tab
 key ret
 wait-serial "name \"\", Once, snooze 5 min; keyboard on HourUp" 10
 wait-idle
-shot d8-small-it-06-alarm
+shot d8-small-it-08-alarm
 key esc
 key ctrl-3
 wait-serial "clock| page Timer; timer set to 05:00; keyboard on Pages" 10
 wait-idle
-shot d8-small-it-07-timer
+shot d8-small-it-09-timer
 key ctrl-4
 wait-serial "clock| page Stopwatch; stopwatch at nought, 0 laps; keyboard on Pages" 10
 wait-idle
-shot d8-small-it-08-stopwatch
+shot d8-small-it-10-stopwatch
 reject-serial "[FAILED]"
 reject-serial "kernel panic"

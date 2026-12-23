@@ -162,6 +162,14 @@ fn a_field_takes_what_is_typed() {
     field.release();
     type_text(&mut field, "3");
     assert_eq!(field.text(), "one 3");
+    // What it says while it is empty changes with the language, and nothing
+    // else does: the caret stays where it is, and so does what can be undone.
+    field.key(&key(Key::Home, PLAIN));
+    field.set_hint("Nome");
+    type_text(&mut field, "x");
+    assert_eq!(field.text(), "xone 3");
+    field.key(&key(Key::Character('z'), CTRL));
+    assert_eq!(field.text(), "one 3");
 }
 
 #[test]

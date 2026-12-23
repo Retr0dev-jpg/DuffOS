@@ -18,14 +18,14 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 use duffos_abi::Error;
-use duffos_lang::{Plain, Said, said, t};
+use duffos_lang::{Catalogue, Plain, Said, said, t};
 use duffos_pack::install::{self, Entry, Failure, Room, System};
 pub use duffos_pack::install::{APPS, InstallError, Installed, Plan, Recovered, Refusal, Removed, UninstallError};
 pub use duffos_pack::{Description, ENDING, Head, PackError, has_signature};
 
 use crate::appearance::look;
-use crate::fs;
 use crate::registry::{self, Value};
+use crate::{fs, lang};
 
 /// The volume and the registry as a program reaches them.
 pub struct Here;
@@ -158,15 +158,18 @@ const MAX_TEXTS_BYTES: u64 = 256 * 1024;
 /// What the package in the file at `path` says of its program, in the language
 /// in use: the package brings the texts of the program, which nobody else
 /// knows before it is installed. As it stands in the package if it has no such
-/// text. `head` is what [`check_file`] returned.
+/// text, and in English: also where the user has chosen a language that the
+/// system does not have. `head` is what [`check_file`] returned.
 pub fn about_program(path: &str, head: &Head) -> String {
     let about = &head.description.about;
     let translated = || {
+        if *lang::locale() == lang::ENGLISH {
+            return None;
+        }
         let file = head.texts(look().language.tag()).filter(|file| file.size <= MAX_TEXTS_BYTES)?;
         let mut bytes = alloc::vec![0; file.size as usize];
         let text = read_whole(path, file.offset, &mut bytes).then(|| core::str::from_utf8(&bytes).ok()).flatten()?;
-        let (texts, _) = duffos_lang::parse(text);
-        texts.into_iter().rev().find(|(english, _)| english == about).map(|(_, translated)| translated)
+        Catalogue::new(duffos_lang::parse(text).0).get(about).map(String::from)
     };
     translated().unwrap_or_else(|| about.clone())
 }
