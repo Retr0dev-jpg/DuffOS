@@ -20,18 +20,21 @@ use duffos_kcore::usb::{ClassCode, Speed, UsbString};
 
 use crate::klog::{log_fail, log_info};
 
+use super::hub::{self, Hub};
 use super::topology::Place;
 use super::xhci::{DeviceId, EndpointSpec};
 use super::{hid, storage};
 
 /// The drivers, in the order in which they are asked.
-static CLASSES: &[&dyn ClassDriver] = &[&hid::Driver, &storage::Driver];
+static CLASSES: &[&dyn ClassDriver] = &[&hub::Driver, &hid::Driver, &storage::Driver];
 
 /// A device, as its drivers get to know it.
 pub struct DeviceInfo {
     /// What the controller driver knows it by.
     pub id: DeviceId,
     pub place: Place,
+    /// The hub it is connected to; `None` for a port of the controller.
+    pub hub: Option<DeviceId>,
     pub speed: Speed,
     pub vendor: u16,
     pub product: u16,
@@ -86,6 +89,8 @@ pub trait ClassDriver: Sync {
 /// once.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Stage {
+    /// At once: without a hub there is no way to what is behind it.
+    Bus,
     /// Together with the disks.
     Storage,
     /// Together with the keyboards and mice.
@@ -121,6 +126,12 @@ pub trait Function: Send {
     /// device needed it (see [`super::xhci::OnReport`]), and otherwise once a
     /// second; also for a function that was not started.
     fn service(&mut self, _device: &DeviceInfo) {}
+
+    /// The function as a hub, if it is one, for whoever looks after the devices
+    /// behind it.
+    fn as_hub(&mut self) -> Option<&mut Hub> {
+        None
+    }
 
     /// The device was unplugged. Who waits for it is told right after this, so
     /// nobody who may do so can be waited for here. Also called for a function

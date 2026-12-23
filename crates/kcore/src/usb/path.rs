@@ -47,6 +47,16 @@ impl Path {
         self.ports[0]
     }
 
+    /// How many hubs there are on the way.
+    pub fn hubs(&self) -> usize {
+        self.count as usize - 1
+    }
+
+    /// Whether the way to `other` is this one, or goes on where this one ends.
+    pub fn leads_to(&self, other: &Self) -> bool {
+        other.ports().starts_with(self.ports())
+    }
+
     /// The ports of the hubs in one number, four bits for each and the hub next
     /// to the controller in the lowest ones, by which USB 3 hubs and the
     /// controller find a device. A USB 2 hub may have more ports than four
@@ -93,6 +103,18 @@ mod tests {
         assert_eq!(deep, Path::root(5).child(2).unwrap().child(1).unwrap());
         assert_ne!(deep, path(&[5, 2]));
         assert_ne!(deep, path(&[5, 1, 2]));
+        assert_eq!((Path::root(5).hubs(), deep.hubs()), (0, 2));
+    }
+
+    #[test]
+    fn what_is_behind_a_hub() {
+        let hub = path(&[5, 2]);
+        for behind in [&[5, 2][..], &[5, 2, 1], &[5, 2, 1, 1]] {
+            assert!(hub.leads_to(&path(behind)), "{behind:?}");
+        }
+        for elsewhere in [&[5][..], &[5, 1], &[2, 5], &[5, 20]] {
+            assert!(!hub.leads_to(&path(elsewhere)), "{elsewhere:?}");
+        }
     }
 
     #[test]

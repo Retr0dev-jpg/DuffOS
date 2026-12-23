@@ -538,15 +538,64 @@ pub fn contexts_to_add(endpoints: impl IntoIterator<Item = u8>) -> Option<u32> {
     Some(contexts)
 }
 
-/// The slot context of a device.
-///
-/// `port_speed` is the speed as the port register gives it, `entries` the
-/// highest endpoint index in use, `path` where the device is connected.
-pub fn slot_context(port_speed: u8, entries: u8, path: &Path) -> [u32; CONTEXT_WORDS] {
+/// What the controller has to know of a hub to reach the devices behind it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HubSetup {
+    pub ports: u8,
+    /// The time a high-speed hub needs between two transactions with slower
+    /// devices, 0 to 3; zero for any other hub.
+    pub think_time: u8,
+}
+
+/// Who talks to a low- or full-speed device behind a high-speed hub: on the
+/// way to that hub everything goes at high speed, and the hub does the rest.
+/// There can be slower hubs in between.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Translator {
+    /// The slot of the high-speed hub.
+    pub slot: u8,
+    /// The port of that hub the device is behind.
+    pub port: u8,
+}
+
+/// What a slot context says about a device.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SlotSetup {
+    /// The speed, as the port register numbers it.
+    pub speed_id: u8,
+    /// The highest endpoint index in use.
+    pub entries: u8,
+    /// Where the device is connected.
+    pub path: Path,
+    pub translator: Option<Translator>,
+    /// `None` for a device that is no hub, and as long as nothing is known
+    /// about its ports.
+    pub hub: Option<HubSetup>,
+}
+
+/// Builds a slot context.
+pub fn slot_context(setup: &SlotSetup) -> [u32; CONTEXT_WORDS] {
     let mut words = [0; CONTEXT_WORDS];
-    words[0] = path.route_string() | (port_speed as u32 & 0xF) << 20 | (entries as u32 & 0x1F) << 27;
-    words[1] = (path.root_port() as u32) << 16;
+    words[0] = setup.path.route_string() | (setup.speed_id as u32 & 0xF) << 20 | (setup.entries as u32 & 0x1F) << 27;
+    words[1] = (setup.path.root_port() as u32) << 16;
+    if let Some(hub) = setup.hub {
+        words[0] |= 1 << 26;
+        words[1] |= (hub.ports as u32) << 24;
+        words[2] |= (hub.think_time as u32 & 0x3) << 16;
+    }
+    if let Some(translator) = setup.translator {
+        words[2] |= translator.slot as u32 | (translator.port as u32) << 8;
+    }
     words
+}
+
+/// Offset of the fourth word of a slot context, which the controller fills in.
+pub const SLOT_STATE_OFFSET: usize = 12;
+
+/// The address the controller has given a device, from the fourth word of its
+/// slot context.
+pub fn device_address(word3: u32) -> u8 {
+    word3 as u8
 }
 
 /// The state of a slot, from the fourth word of its context: 0 disabled,
@@ -847,6 +896,17 @@ impl PortStatus {
     }
 }
 
+/// The number of a speed for the slot context of a device that is not on a port
+/// of the controller, whose register would say it.
+pub fn speed_id(speed: Speed) -> u8 {
+    match speed {
+        Speed::Full => 1,
+        Speed::Low => 2,
+        Speed::High => 3,
+        Speed::Super => 4,
+    }
+}
+
 /// Link state of a USB 3 port: the link is dead until a warm reset.
 pub const LINK_INACTIVE: u8 = 6;
 /// Link state of a USB 3 port: the port sends a test pattern, which some
@@ -1042,15 +1102,8 @@ mod tests {
         }
         assert_eq!(input_control(0, 0b1011), [0, 0b1011, 0, 0, 0, 0, 0, 0]);
 
-        // A high-speed device on port 5 with endpoints up to index 3.
-        let slot = slot_context(3, 3, &Path::root(5));
-        assert_eq!(slot[0], 3 << 20 | 3 << 27);
-        assert_eq!(slot[1], 5 << 16);
-        let behind_two_hubs = Path::root(5).child(2).and_then(|path| path.child(1)).unwrap();
-        let slot = slot_context(3, 3, &behind_two_hubs);
-        assert_eq!(slot[0], 0x12 | 3 << 20 | 3 << 27);
-        assert_eq!(slot[1], 5 << 16);
         assert_eq!(slot_state(2 << 27 | 9), 2);
+        assert_eq!(device_address(2 << 27 | 9), 9);
 
         let control = endpoint_context(&EndpointSetup {
             kind: EndpointKind::Control,
@@ -1085,6 +1138,33 @@ mod tests {
         let bytes = context_bytes(&[0x0403_0201, 0, 0, 0, 0, 0, 0, 0x0D0C_0B0A]);
         assert_eq!(bytes[..4], [1, 2, 3, 4]);
         assert_eq!(bytes[28..], [0x0A, 0x0B, 0x0C, 0x0D]);
+    }
+
+    #[test]
+    fn what_the_controller_is_told_about_a_device() {
+        // A high-speed device on port 5 with endpoints up to index 3.
+        let device = SlotSetup {
+            speed_id: speed_id(Speed::High),
+            entries: 3,
+            path: Path::root(5),
+            translator: None,
+            hub: None,
+        };
+        assert_eq!(slot_context(&device), [3 << 20 | 3 << 27, 5 << 16, 0, 0, 0, 0, 0, 0]);
+        // A hub is that and more.
+        let hub = SlotSetup {
+            hub: Some(HubSetup { ports: 7, think_time: 2 }),
+            ..device
+        };
+        assert_eq!(slot_context(&hub)[..3], [3 << 20 | 1 << 26 | 3 << 27, 7 << 24 | 5 << 16, 2 << 16]);
+        // A low-speed device on port 1 of a hub on port 2 of that hub.
+        let slow = SlotSetup {
+            speed_id: speed_id(Speed::Low),
+            path: Path::root(5).child(2).and_then(|path| path.child(1)).unwrap(),
+            translator: Some(Translator { slot: 9, port: 2 }),
+            ..device
+        };
+        assert_eq!(slot_context(&slow)[..3], [0x12 | 2 << 20 | 3 << 27, 5 << 16, 2 << 8 | 9]);
     }
 
     #[test]
@@ -1196,6 +1276,9 @@ mod tests {
         assert_eq!(PortStatus(4 << 10).speed(), Some(Speed::Super));
         assert_eq!(PortStatus(5 << 10).speed(), Some(Speed::Super));
         assert_eq!(PortStatus(0).speed(), None);
+        for speed in [Speed::Low, Speed::Full, Speed::High, Speed::Super] {
+            assert_eq!(PortStatus((speed_id(speed) as u32) << 10).speed(), Some(speed));
+        }
         assert_eq!(PortStatus(6 << 5).link_state(), LINK_INACTIVE);
     }
 }

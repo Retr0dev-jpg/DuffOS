@@ -4,6 +4,7 @@
 //! * [`xhci`]: the host controller driver,
 //! * [`topology`]: what is connected where, and what happens when that changes,
 //! * [`class`]: the list of the drivers for devices, and what a driver is,
+//! * [`hub`]: hubs, and the ports they add,
 //! * [`hid`]: keyboards and mice in the boot protocol,
 //! * [`storage`]: disks and sticks (bulk-only transport, SCSI commands).
 //!
@@ -19,10 +20,12 @@
 
 mod class;
 mod hid;
+mod hub;
 mod storage;
 mod topology;
 mod xhci;
 
+use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt::Write;
@@ -191,8 +194,14 @@ pub fn start() {
     topology::wait_for_devices();
     let mut records = topology::PORTS.lock();
     topology::scan(&mut records, true);
+    topology::wait_for_hubs(&mut records);
     let (ports, connected, in_use) = topology::count(&records);
-    log_ok!("Enumerated USB devices ({connected} connected, {in_use} in use, {ports} ports)");
+    let hubs = match hub::count() {
+        0 => String::new(),
+        1 => ", 1 hub".into(),
+        count => format!(", {count} hubs"),
+    };
+    log_ok!("Enumerated USB devices ({connected} connected, {in_use} in use, {ports} ports{hubs})");
 }
 
 /// Whether a USB controller runs. Decides what the storage step says when
@@ -231,17 +240,23 @@ fn start_task() -> Result<(), TaskError> {
     Ok(())
 }
 
+/// Whether the USB task is to end. Whatever it does that takes long looks at
+/// this now and then.
+fn is_stopping() -> bool {
+    STOP.load(Ordering::Relaxed)
+}
+
 /// The USB task: looks after the ports and the devices while the system runs.
 fn task_main() {
     // Controllers whose breakdown has been reported, a bit for each.
     let mut reported = 0u32;
-    while !STOP.load(Ordering::Relaxed) {
+    while !is_stopping() {
         let mut records = topology::PORTS.lock();
         report_failed_controllers(&mut reported, &mut records);
         topology::scan(&mut records, false);
         topology::service(&mut records);
         drop(records);
-        if STOP.load(Ordering::Relaxed) {
+        if is_stopping() {
             break;
         }
         task::wait_timeout(SERVICE_PERIOD_MS);
@@ -279,6 +294,8 @@ pub fn stop_input() -> (usize, usize) {
 pub struct Stopped {
     /// Whether the USB task ended in time; `None` if it never ran.
     pub task: Option<bool>,
+    /// How many hubs were in use.
+    pub hubs: usize,
     /// The controllers, and whether each one stopped.
     pub controllers: Vec<(pci::Location, Result<(), XhciError>)>,
 }
@@ -292,6 +309,7 @@ pub fn stop() -> Stopped {
         task::wake(task);
         task::join(task, TASK_STOP_TIMEOUT_MS)
     });
+    let hubs = hub::stop_all();
     let hosts: Vec<(u8, pci::Location)> = poll(|hosts| {
         hosts
             .iter()
@@ -302,5 +320,5 @@ pub fn stop() -> Stopped {
     });
     let controllers = hosts.into_iter().map(|(host, location)| (location, xhci::stop(host))).collect();
     ACTIVE.store(false, Ordering::Relaxed);
-    Stopped { task, controllers }
+    Stopped { task, hubs, controllers }
 }

@@ -6,8 +6,11 @@
 //! That happens once while the system starts, and again whenever a port reports
 //! a change ([`scan`]). What there is on the ports is kept in [`PORTS`].
 //!
-//! Only the ports of the controllers themselves are looked at. A hub is
-//! reported and not used, and so is every device behind it.
+//! There are ports of the controllers and ports of hubs. The first are
+//! registers, and this file knows what to do with them; for the others there is
+//! [`super::hub`], which says when a device came or went. From there on it is
+//! the same for both. The controllers come first, then the hubs on their ports,
+//! then the hubs behind those. If a hub goes, everything behind it goes too.
 
 use alloc::boxed::Box;
 use alloc::string::String;
@@ -18,9 +21,10 @@ use core::sync::atomic::Ordering;
 
 use duffos_fs::disk;
 use duffos_kcore::usb::configuration::{self, CONFIGURATION_HEADER_BYTES, MAX_CONFIGURATION_BYTES};
-use duffos_kcore::usb::path::Path;
+use duffos_kcore::usb::hub::PortFault;
+use duffos_kcore::usb::path::{MAX_HUBS, Path};
 use duffos_kcore::usb::{self as layout, ClassCode, DescriptorError, Kind, Setup, Speed, UsbString, descriptor};
-use duffos_kcore::xhci::{LINK_COMPLIANCE, LINK_INACTIVE, PortStatus};
+use duffos_kcore::xhci::{LINK_COMPLIANCE, LINK_INACTIVE, PortStatus, speed_id};
 
 use crate::drivers::disk::pci_path;
 use crate::klog::{log_fail, log_info, log_ok, log_warn};
@@ -29,7 +33,8 @@ use crate::task;
 use crate::time::{self, Deadline};
 
 use super::class::{self, DeviceInfo, Function, Stage};
-use super::xhci::{self, DeviceId, EndpointSpec, UsbError};
+use super::hub::{self, Hub, News};
+use super::xhci::{self, Connection, DeviceId, EndpointSpec, UsbError};
 use super::{CONTROLLERS, poll};
 
 /// How long the driver waits at least for devices to show up after the
@@ -38,6 +43,11 @@ use super::{CONTROLLERS, poll};
 const SETTLE_MIN_MS: u64 = 150;
 const SETTLE_QUIET_MS: u64 = 100;
 const SETTLE_MAX_MS: u64 = 2_000;
+/// The same for the ports of hubs: how long nothing must have come up on them,
+/// and how much longer it may take for each hub in a row. A device has a tenth of
+/// a second to show up after its port got power (USB 2.0, section 7.1.7.3).
+const HUB_QUIET_MS: u64 = 200;
+const HUB_SETTLE_MAX_MS: u64 = 1_000;
 /// Time a new connection has to last before the device is talked to.
 const DEBOUNCE_MS: u64 = 100;
 /// Time a port gets to finish a reset.
@@ -99,9 +109,14 @@ fn port_write(place: Place, bits: u32) {
     });
 }
 
-/// Whether a device is connected to a port right now.
-pub fn port_connected(place: Place) -> bool {
-    port_status(place).is_some_and(|status| status.connected())
+/// Whether a device is connected to a port right now. `hub` is the hub the port
+/// belongs to; without one it is the port of the controller that leads to the
+/// place.
+pub fn port_connected(place: Place, hub: Option<DeviceId>) -> bool {
+    match (hub, place.path.ports()) {
+        (Some(hub), &[.., port]) => hub::still_connected(hub, port),
+        _ => port_status(place).is_some_and(|status| status.connected()),
+    }
 }
 
 /// Waits until the status of a port satisfies `done`.
@@ -211,7 +226,7 @@ fn reset_port(place: Place) -> Result<PortStatus, AttachError> {
         !status.resetting() && status.changes() & PortStatus::RESET_CHANGE != 0
     });
     let Some(status) = finished else {
-        return Err(if port_connected(place) { AttachError::PortReset } else { AttachError::Gone });
+        return Err(if port_connected(place, None) { AttachError::PortReset } else { AttachError::Gone });
     };
     port_write(place, status.changes());
     task::sleep_ms(RESET_RECOVERY_MS);
@@ -298,37 +313,64 @@ impl Attached {
         if self.is_of_use() {
             log_ok!("Detected USB device on port {place}: {label}, {speed}, {}", self.functions_text());
         } else if self.others.iter().any(|code| code.kind() == Kind::Hub) {
-            log_warn!(
-                "USB hub on port {place} ({label}, {speed}) — hubs are not supported; the devices behind it are not reached"
-            );
+            let reason = if hub::is_last_in_a_row(&place.path) {
+                "more than five hubs in a row"
+            } else {
+                "it has no way to report changes on its ports"
+            };
+            log_warn!("USB hub on port {place} ({label}, {speed}) — {reason}; the devices behind it are not reached");
         } else {
             let what = self.others.first().map_or("function without a driver", |code| code.description());
             log_info!("USB device on port {place} is not used: {label}, {speed}, {what}");
         }
     }
 
-    /// Takes a device that is gone out of use.
-    fn detach(mut self) {
+    /// Says in the log that the device is gone, and has its functions end.
+    fn say_removed(&mut self) {
         let place = self.info.place;
         log_info!("USB device on port {place} was removed: {}, {}", self.info.label(), self.functions_text());
         for function in &mut self.functions {
             function.removed(&self.info);
         }
-        // This also lets go of whoever still waits for the device. Not before:
-        // on another processor they may be quicker to say in the log what has
-        // failed than this one is to say why.
+    }
+
+    /// Gives what the controller keeps for the device back.
+    fn close(self) {
+        let place = self.info.place;
         if let Err(error) = xhci::close_device(self.info.id)
             && error != UsbError::Controller
         {
             log_warn!("USB port {place} — the controller did not let go of the removed device: {error}");
         }
     }
+
+    /// Its function as a hub, if it is one.
+    fn as_hub(&mut self) -> Option<&mut Hub> {
+        self.functions.iter_mut().find_map(|function| function.as_hub())
+    }
+}
+
+/// Takes devices that are gone out of use, all at once: a hub, and everything
+/// that was behind it.
+fn detach(records: impl Iterator<Item = Record>) {
+    let mut devices: Vec<Attached> = records.filter_map(|record| record.device).collect();
+    // In the order of their ports: a hub, and right after it what was behind it.
+    devices.sort_by(|one, other| one.info.place.path.ports().cmp(other.info.place.path.ports()));
+    devices.iter_mut().for_each(Attached::say_removed);
+    // Now whoever still waits for one of them is let go. Not before: on another
+    // processor they may be quicker to say in the log what has failed than this
+    // one is to say why.
+    devices.iter().for_each(|device| xhci::mark_removed(device.info.id));
+    // The other way round, so that no device is left behind a hub that the
+    // controller has forgotten.
+    devices.into_iter().rev().for_each(Attached::close);
 }
 
 /// Asks a device that has an address what it is, and sets up the
 /// interfaces DuffOS has a driver for.
-fn describe(id: DeviceId, place: Place, speed: Speed, came_late: bool) -> Result<Attached, AttachError> {
+fn describe(id: DeviceId, connection: &Connection, came_late: bool) -> Result<Attached, AttachError> {
     const DEVICE: &str = "device descriptor";
+    let &Connection { place, hub, speed, .. } = connection;
 
     let mut device = [0u8; layout::DEVICE_DESCRIPTOR_BYTES];
     if speed == Speed::Full {
@@ -362,6 +404,7 @@ fn describe(id: DeviceId, place: Place, speed: Speed, came_late: bool) -> Result
     let mut info = DeviceInfo {
         id,
         place,
+        hub,
         speed,
         vendor: device.vendor_id,
         product: device.product_id,
@@ -401,33 +444,32 @@ fn describe(id: DeviceId, place: Place, speed: Speed, came_late: bool) -> Result
     })
 }
 
-/// Sets up the device on a port.
+/// Gives a device whose port was just reset an address, and asks it what it is.
+fn set_up(connection: &Connection, came_late: bool) -> Result<Attached, AttachError> {
+    let id = xhci::open_device(connection).map_err(AttachError::Address)?;
+    task::sleep_ms(ADDRESS_RECOVERY_MS);
+    describe(id, connection, came_late).inspect_err(|_| {
+        let _ = xhci::close_device(id);
+    })
+}
+
+/// Sets up the device on a port of the controller.
 fn attach(place: Place, came_late: bool) -> Result<Attached, AttachError> {
     let mut last = AttachError::Gone;
     // Some devices get it right the second time only.
     for _ in 0..2 {
         let status = reset_port(place)?;
-        let speed = status.speed().ok_or(AttachError::Speed(status.speed_id()))?;
-        let id = match xhci::open_device(&place, status) {
-            Ok(id) => id,
-            Err(error) => {
-                last = AttachError::Address(error);
-                continue;
-            }
-        };
-        task::sleep_ms(ADDRESS_RECOVERY_MS);
-        match describe(id, place, speed, came_late) {
+        let speed_id = status.speed_id();
+        let speed = status.speed().ok_or(AttachError::Speed(speed_id))?;
+        match set_up(&Connection { place, hub: None, speed, speed_id }, came_late) {
             Ok(attached) => return Ok(attached),
-            Err(error) => {
-                let _ = xhci::close_device(id);
-                last = error;
-            }
+            Err(error) => last = error,
         }
         if matches!(last, AttachError::Request(_, UsbError::Controller) | AttachError::Address(UsbError::Controller)) {
             break;
         }
     }
-    Err(if port_connected(place) { last } else { AttachError::Gone })
+    Err(if port_connected(place, None) { last } else { AttachError::Gone })
 }
 
 /// What is known about a place with something on it.
@@ -436,6 +478,13 @@ pub struct Record {
     /// The device, if it is in use. `None` for one that is not, which is
     /// left alone until it is unplugged.
     device: Option<Attached>,
+}
+
+impl Record {
+    /// The hub at this place, if there is one in use.
+    fn as_hub(&mut self) -> Option<&mut Hub> {
+        self.device.as_mut()?.as_hub()
+    }
 }
 
 /// The places with a device. Only the task that sets devices up takes it:
@@ -461,14 +510,128 @@ pub fn count(records: &[Record]) -> (usize, usize, usize) {
     (ports, records.len(), records.iter().filter(|record| record.device.is_some()).count())
 }
 
-/// Looks at every port of every controller. `starting` says that the system
-/// starts; the functions of the devices are started later then, see
-/// [`start_functions`].
+/// Looks at every port of every controller, and at those of the hubs that have
+/// something to report. `starting` says that the system starts; the functions of
+/// the devices are started later then, see [`start_functions`].
 pub fn scan(records: &mut Vec<Record>, starting: bool) {
     for (host, ports) in running_hosts() {
         for port in 1..=ports {
             let path = Path::root(port);
             scan_port(Place { host, path }, records, starting);
+        }
+    }
+    // The hubs next to a controller first. Those behind them may be new.
+    for above in 0..MAX_HUBS {
+        for place in hubs_in_use(records).into_iter().filter(|place| place.path.hubs() == above) {
+            scan_hub(place, records, starting);
+        }
+    }
+}
+
+/// Where the hubs are that are in use.
+fn hubs_in_use(records: &mut [Record]) -> Vec<Place> {
+    records.iter_mut().filter_map(|record| record.as_hub().is_some().then_some(record.place)).collect()
+}
+
+/// While the system starts: goes on looking behind the hubs until nothing new
+/// has come up there for a moment. The disk with the system may be there, and
+/// the hub has only just got to know that it is wanted.
+pub fn wait_for_hubs(records: &mut Vec<Record>) {
+    let began = time::uptime_ms();
+    let mut quiet = Deadline::after_ms(HUB_QUIET_MS);
+    while let Some(above) = hubs_in_use(records).iter().map(|place| place.path.hubs()).max() {
+        let longest = SETTLE_MAX_MS + HUB_SETTLE_MAX_MS * (above as u64 + 1);
+        if quiet.expired() || time::uptime_ms() - began >= longest {
+            return;
+        }
+        if hub::has_news() {
+            scan(records, true);
+            quiet = Deadline::after_ms(HUB_QUIET_MS);
+        } else {
+            task::sleep_ms(time::MS_PER_TICK);
+        }
+    }
+}
+
+/// Takes a device at a place out of use, and everything that is behind it.
+fn detach_from(place: Place, records: &mut Vec<Record>) {
+    detach(records.extract_if(.., |record| record.place.host == place.host && place.path.leads_to(&record.place.path)));
+}
+
+/// Puts a device to use that was set up, or says why that did not work.
+fn take_in(place: Place, result: Result<Attached, AttachError>, records: &mut Vec<Record>, starting: bool) {
+    let device = match result {
+        Ok(mut device) => {
+            device.announce();
+            if !device.is_of_use() {
+                // Nothing to drive: the slot goes back to the controller.
+                let _ = xhci::close_device(device.info.id);
+                None
+            } else {
+                let Attached { info, functions, .. } = &mut device;
+                for function in functions.iter_mut().filter(|function| !starting || function.stage() == Stage::Bus) {
+                    class::start(function.as_mut(), info);
+                }
+                Some(device)
+            }
+        }
+        Err(AttachError::Gone) => return,
+        Err(error) => {
+            log_fail!("USB device on port {place} — {error}");
+            None
+        }
+    };
+    records.push(Record { place, device });
+}
+
+/// Looks at the ports of the hub at a place that have changed, and acts on it.
+fn scan_hub(place: Place, records: &mut Vec<Record>, starting: bool) {
+    /// The hub, as long as it is there.
+    fn at(place: Place, records: &mut [Record]) -> Option<&mut Hub> {
+        records.iter_mut().find(|record| record.place == place)?.as_hub()
+    }
+    if let Some(hub) = at(place, records) {
+        hub.begin_round();
+    }
+    // Why the device could not be set up that was tried last.
+    let mut last = AttachError::Gone;
+    while let Some(hub) = at(place, records)
+        && let Some((port, news)) = hub.next_news()
+    {
+        let id = hub.id();
+        let Some(path) = place.path.child(port) else {
+            // A hub that has nothing behind it is not in use.
+            return;
+        };
+        let its_place = Place { path, ..place };
+        match news {
+            News::Detach => detach_from(its_place, records),
+            News::Attach(speed) => {
+                let connection = Connection {
+                    place: its_place,
+                    hub: Some(id),
+                    speed,
+                    speed_id: speed_id(speed),
+                };
+                match set_up(&connection, !starting) {
+                    Ok(device) => {
+                        hub.set_up_done(port);
+                        take_in(its_place, Ok(device), records, starting);
+                    }
+                    Err(error) => {
+                        last = error;
+                        hub.set_up_failed(port);
+                    }
+                }
+            }
+            News::GiveUp(fault) => {
+                let error = match fault {
+                    PortFault::Reset => AttachError::PortReset,
+                    PortFault::NotEnabled => AttachError::PortNotEnabled,
+                    PortFault::Device => last,
+                };
+                take_in(its_place, Err(error), records, starting);
+            }
         }
     }
 }
@@ -483,15 +646,13 @@ fn scan_port(place: Place, records: &mut Vec<Record>, starting: bool) {
     if changes != 0 {
         port_write(place, changes);
     }
-    if let Some(position) = records.iter().position(|record| record.place == place) {
+    if records.iter().any(|record| record.place == place) {
         // Still the device that is known, unless the port says that
         // something was plugged or unplugged since.
         if status.connected() && changes & PortStatus::CONNECT_CHANGE == 0 {
             return;
         }
-        if let Some(device) = records.remove(position).device {
-            device.detach();
-        }
+        detach_from(place, records);
     }
     if !status.connected() {
         return;
@@ -499,32 +660,11 @@ fn scan_port(place: Place, records: &mut Vec<Record>, starting: bool) {
     if !starting {
         // A plug that is being pushed in makes and loses contact a few times.
         task::sleep_ms(DEBOUNCE_MS);
-        if !port_connected(place) {
+        if !port_connected(place, None) {
             return;
         }
     }
-    let device = match attach(place, !starting) {
-        Ok(mut device) => {
-            device.announce();
-            if !device.is_of_use() {
-                // Nothing to drive: the slot goes back to the controller.
-                let _ = xhci::close_device(device.info.id);
-                None
-            } else {
-                if !starting {
-                    let Attached { info, functions, .. } = &mut device;
-                    functions.iter_mut().for_each(|function| class::start(function.as_mut(), info));
-                }
-                Some(device)
-            }
-        }
-        Err(AttachError::Gone) => return,
-        Err(error) => {
-            log_fail!("USB device on port {place} — {error}");
-            None
-        }
-    };
-    records.push(Record { place, device });
+    take_in(place, attach(place, !starting), records, starting);
 }
 
 /// Starts those functions of the devices whose turn it is while the system
@@ -549,9 +689,5 @@ pub fn service(records: &mut [Record]) {
 
 /// Takes all devices of a controller that is of no more use out of use.
 pub fn detach_all(host: u8, records: &mut Vec<Record>) {
-    for record in records.extract_if(.., |record| record.place.host == host) {
-        if let Some(device) = record.device {
-            device.detach();
-        }
-    }
+    detach(records.extract_if(.., |record| record.place.host == host));
 }

@@ -294,7 +294,7 @@ impl Function for Interface {
         let Ok(Some(code)) = xhci::report_failure(id, self.endpoint) else {
             return;
         };
-        if !topology::port_connected(place) {
+        if !topology::port_connected(place, device.hub) {
             // Unplugged; the device is taken out of use by the port scan.
             return;
         }

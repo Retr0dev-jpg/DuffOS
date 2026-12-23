@@ -16,10 +16,14 @@
 //!   whoever waits looks as often as it can.
 //! * One command at a time, and one transfer at a time per endpoint. A
 //!   control or bulk transfer is started and waited for; an interrupt
-//!   endpoint that carries the reports of a keyboard or mouse is asked
-//!   again as soon as it has delivered one.
-//! * Only devices on the ports of the controller itself are reached. There
-//!   is no support for hubs, and none for isochronous endpoints or streams.
+//!   endpoint that carries the reports of a keyboard, a mouse or a hub is
+//!   asked again as soon as it has delivered one.
+//! * A device behind a hub is a device like any other: the controller finds the
+//!   way there by itself, once it knows where the device is and which of the
+//!   others are hubs. If a slow device is behind a fast hub, that hub talks to
+//!   it, and the driver has a little more to do when a transfer fails
+//!   ([`forget_failed_transfer`]).
+//! * There is no support for isochronous endpoints or streams.
 //!
 //! Everything the controller and the driver share lies in [`DmaBuffer`]s,
 //! and the registers are reached through [`MmioRegion`]s, so the only
@@ -34,11 +38,11 @@ use core::fmt;
 
 use duffos_kcore::pci::{Bar, COMMAND_BUS_MASTER, COMMAND_INTERRUPT_DISABLE, COMMAND_MEMORY};
 use duffos_kcore::usb::path::Path;
-use duffos_kcore::usb::{self, Setup, Speed};
+use duffos_kcore::usb::{self, Setup, Speed, hub};
 use duffos_kcore::xhci::{
     self as layout, BcdVersion, CAPABILITY_WORDS, CONTEXT_WORDS, CONTROL_ENDPOINT, Capabilities, Consumer,
-    EndpointKind, EndpointSetup, Event, PortStatus, Producer, Protocol, TRB_BYTES, Trb, completion, endpoint_state,
-    extended, interrupt_interval,
+    EndpointKind, EndpointSetup, Event, HubSetup, PortStatus, Producer, Protocol, SlotSetup, TRB_BYTES, Translator, Trb,
+    completion, endpoint_state, extended, interrupt_interval,
 };
 
 use crate::arch::cpu;
@@ -109,8 +113,8 @@ const ERDP_BUSY: u64 = 1 << 3;
 
 /// The driver maps no more of a register block than this.
 const MAX_REGISTER_BYTES: u64 = 1 << 20;
-/// Most device slots the driver switches on. Every device on a port of
-/// the controller takes one.
+/// Most device slots the driver switches on. Every device takes one, and so
+/// does every hub.
 const MAX_SLOTS: u8 = 64;
 /// TRBs in the command ring and in each transfer ring: one page.
 const RING_TRBS: usize = 256;
@@ -438,12 +442,33 @@ impl Endpoint {
     }
 }
 
+/// Where a device is connected, and how.
+#[derive(Debug, Clone, Copy)]
+pub struct Connection {
+    pub place: Place,
+    /// The hub it is connected to; `None` for a port of the controller.
+    pub hub: Option<DeviceId>,
+    pub speed: Speed,
+    /// The speed as the port of the controller numbers it, or would.
+    pub speed_id: u8,
+}
+
 /// What the driver keeps about a device slot.
 struct Slot {
     serial: u32,
     path: Path,
     /// The speed of the device, as its port numbers it.
     speed_id: u8,
+    speed: Speed,
+    /// For a slow device behind a fast hub: that hub, and the port of it that
+    /// leads to the device.
+    translator: Option<(DeviceId, u8)>,
+    /// What the controller has been told about a hub.
+    hub: Option<HubSetup>,
+    /// Whoever holds it carries out a control transfer on the device. There is
+    /// one for each device, so one that does not answer keeps nobody from
+    /// asking a hub what has changed there.
+    control_turn: Arc<Mutex<()>>,
     context_bytes: usize,
     /// The device context, which the controller writes.
     output: DmaBuffer,
@@ -475,7 +500,13 @@ impl Slot {
     fn prepare_input(&mut self, drop: u32, add: u32, highest_endpoint: u8) {
         self.input.clear(0, layout::input_context_bytes(self.context_bytes));
         self.write_input(0, &layout::input_control(drop, add));
-        let slot = layout::slot_context(self.speed_id, highest_endpoint, &self.path);
+        let slot = layout::slot_context(&SlotSetup {
+            speed_id: self.speed_id,
+            entries: highest_endpoint,
+            path: self.path,
+            translator: self.translator.map(|(hub, port)| Translator { slot: hub.slot, port }),
+            hub: self.hub,
+        });
         self.write_input(layout::input_slot_offset(self.context_bytes), &slot);
     }
 
@@ -484,11 +515,16 @@ impl Slot {
         self.write_input(offset, &layout::endpoint_context(setup));
     }
 
+    /// A word that the controller has written about the device.
+    fn output_word(&mut self, offset: usize) -> u32 {
+        let mut word = [0u8; 4];
+        self.output.read(offset, &mut word);
+        u32::from_le_bytes(word)
+    }
+
     /// The state of an endpoint as the controller sees it.
     fn endpoint_state(&mut self, index: u8) -> u8 {
-        let mut word = [0u8; 4];
-        self.output.read(layout::device_endpoint_offset(self.context_bytes, index), &mut word);
-        endpoint_state(u32::from_le_bytes(word))
+        endpoint_state(self.output_word(layout::device_endpoint_offset(self.context_bytes, index)))
     }
 
     /// Has everybody who waits for a transfer of the device look again.
@@ -1152,8 +1188,6 @@ static COMMAND_DONE: Signal = Signal::new();
 /// Raised when something has changed at a port. Only the task that sets devices
 /// up waits for that.
 static PORT_CHANGED: Signal = Signal::new();
-/// One control transfer at a time.
-static CONTROL_TRANSFERS: Mutex<()> = Mutex::new("usb-control", ());
 
 fn with_host<R>(host: u8, f: impl FnOnce(&mut Host) -> Result<R, UsbError>) -> Result<R, UsbError> {
     super::poll(|hosts| match hosts.get_mut(host as usize) {
@@ -1300,11 +1334,37 @@ pub fn restore_endpoint(id: DeviceId, index: u8) -> Result<(), UsbError> {
             return Err(UsbError::Endpoint);
         }
     };
-    if halted && index != CONTROL_ENDPOINT {
-        let address = layout::endpoint_address(index);
-        control(id, Setup::clear_endpoint_halt(address), &[], &mut [])?;
+    if index != CONTROL_ENDPOINT {
+        forget_failed_transfer(id, index);
+        if halted {
+            let address = layout::endpoint_address(index);
+            control(id, Setup::clear_endpoint_halt(address), &[], &mut [])?;
+        }
     }
     Ok(())
+}
+
+/// If a slow device is behind a fast hub, that hub carries out what the device is
+/// asked, and keeps the outcome until the controller fetches it. After a
+/// failure nobody does, and the next transfer would get it. So the hub is told
+/// to forget it (xHCI 1.2, section 4.6.8). It does not matter if there was
+/// nothing to forget, nor if the hub refuses.
+fn forget_failed_transfer(id: DeviceId, index: u8) {
+    let request = with_host(id.host, |host| {
+        let slot = host.slot(id)?;
+        let (hub, _) = slot.translator.ok_or(UsbError::Misuse)?;
+        if slot.endpoint(index)?.report.is_some() {
+            // The hub keeps nothing of interrupt endpoints.
+            return Err(UsbError::Misuse);
+        }
+        let address = layout::device_address(slot.output_word(layout::SLOT_STATE_OFFSET));
+        let bulk = index != CONTROL_ENDPOINT;
+        let endpoint = if bulk { layout::endpoint_address(index) } else { 0 };
+        Ok((hub, hub::clear_translator_buffer(address, endpoint, bulk)))
+    });
+    if let Ok((hub, setup)) = request {
+        let _ = control(hub, setup, &[], &mut []);
+    }
 }
 
 /// The controller's side of [`restore_endpoint`]. Returns whether the
@@ -1345,7 +1405,8 @@ fn try_restore_endpoint(id: DeviceId, index: u8) -> Result<bool, UsbError> {
 }
 
 /// Gives a device a buffer for control transfers that holds `length` bytes, if
-/// the one it has does not. Only for the holder of [`CONTROL_TRANSFERS`].
+/// the one it has does not. Only for whoever has the turn
+/// ([`Slot::control_turn`]).
 fn make_room(id: DeviceId, length: usize) -> Result<(), UsbError> {
     if with_host(id.host, |host| Ok(host.slot(id)?.control_data.len() >= length))? {
         return Ok(());
@@ -1369,7 +1430,21 @@ fn make_room(id: DeviceId, length: usize) -> Result<(), UsbError> {
 /// data stage. Data for the device is taken from `out`, data from the
 /// device is put into `input`.
 pub fn control(id: DeviceId, setup: Setup, out: &[u8], input: &mut [u8]) -> Result<usize, UsbError> {
-    let _one_at_a_time = CONTROL_TRANSFERS.lock();
+    let turn = with_host(id.host, |host| Ok(host.slot(id)?.control_turn.clone()))?;
+    let result = {
+        let _one_at_a_time = turn.lock();
+        control_in_turn(id, setup, out, input)
+    };
+    // Not while the turn is taken: this is a control transfer as well, though
+    // on another device. A stall is an answer, and nothing is left of it.
+    if !matches!(result, Ok(_) | Err(UsbError::Stall | UsbError::Removed | UsbError::Controller)) {
+        forget_failed_transfer(id, CONTROL_ENDPOINT);
+    }
+    result
+}
+
+/// Does the work of [`control`] for whoever has the turn.
+fn control_in_turn(id: DeviceId, setup: Setup, out: &[u8], input: &mut [u8]) -> Result<usize, UsbError> {
     if setup.length as usize > CONTROL_DATA_BYTES {
         make_room(id, setup.length as usize)?;
     }
@@ -1453,15 +1528,22 @@ pub fn report_failure(id: DeviceId, index: u8) -> Result<Option<u8>, UsbError> {
     })
 }
 
-/// Gives the device at a place a slot and an address, and sets up its
-/// control endpoint. The port must have been reset and be enabled; `status`
-/// is its status after the reset.
-pub fn open_device(place: &Place, status: PortStatus) -> Result<DeviceId, UsbError> {
+/// Gives a device a slot and an address, and sets up its control endpoint. The
+/// port it is on must have been reset and be enabled.
+pub fn open_device(connection: &Connection) -> Result<DeviceId, UsbError> {
+    let &Connection { place, hub, speed, speed_id } = connection;
     let host = place.host;
-    let speed = status.speed().ok_or(UsbError::Misuse)?;
-    let (slot_type, context_bytes, slots_enabled) = with_host(host, |host| {
+    let (slot_type, context_bytes, slots_enabled, translator) = with_host(host, |host| {
         let slot_type = host.port_protocol(place.path.root_port()).map_or(0, |protocol| protocol.slot_type);
-        Ok((slot_type, host.capabilities.context_bytes, host.slots_enabled))
+        let translator = match (hub, speed, place.path.ports()) {
+            (Some(hub), Speed::Low | Speed::Full, &[.., port]) => {
+                let slot = host.slot(hub)?;
+                // The nearest hub on the way that is fast does it.
+                if slot.speed == Speed::High { Some((hub, port)) } else { slot.translator }
+            }
+            _ => None,
+        };
+        Ok((slot_type, host.capabilities.context_bytes, host.slots_enabled, translator))
     })?;
     let number = command(host, Trb::enable_slot(slot_type))?;
     let disable = || {
@@ -1487,7 +1569,11 @@ pub fn open_device(place: &Place, status: PortStatus) -> Result<DeviceId, UsbErr
     let mut slot = Slot {
         serial: 0,
         path: place.path,
-        speed_id: status.speed_id(),
+        speed_id,
+        speed,
+        translator,
+        hub: None,
+        control_turn: Arc::new(Mutex::new("usb-control", ())),
         context_bytes,
         output,
         input,
@@ -1557,6 +1643,19 @@ pub fn set_control_packet(id: DeviceId, max_packet: u16) -> Result<(), UsbError>
     command(id.host, Trb::evaluate_context(id.slot, input)).map(|_| ())
 }
 
+/// Tells the controller that a device is a hub, so that it reaches the devices
+/// behind it. The hub must have its configuration.
+pub fn set_hub(id: DeviceId, setup: HubSetup) -> Result<(), UsbError> {
+    let input = with_host(id.host, |host| {
+        let slot = host.slot(id)?;
+        slot.hub = Some(setup);
+        let highest = slot.highest_endpoint;
+        slot.prepare_input(0, 0b1, highest);
+        Ok(slot.input.phys())
+    })?;
+    command(id.host, Trb::configure_endpoint(id.slot, input)).map(|_| ())
+}
+
 /// Adds endpoints to a device. The device has to be given the matching
 /// configuration by the caller.
 pub fn add_endpoints(id: DeviceId, specs: &[EndpointSpec]) -> Result<(), UsbError> {
@@ -1601,8 +1700,9 @@ pub fn add_endpoints(id: DeviceId, specs: &[EndpointSpec]) -> Result<(), UsbErro
 }
 
 /// Marks a device as gone: transfers on it end with [`UsbError::Removed`]
-/// from now on, the ones that are under way as well.
-fn mark_removed(id: DeviceId) {
+/// from now on, the ones that are under way as well. Whoever waits for one is
+/// told so.
+pub fn mark_removed(id: DeviceId) {
     let _ = with_host(id.host, |host| {
         let slot = host.slot(id)?;
         slot.removed = true;

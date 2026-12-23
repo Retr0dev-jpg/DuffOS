@@ -350,6 +350,11 @@ fn stop_usb() {
         ),
         None => {}
     }
+    match stopped.hubs {
+        0 => {}
+        1 => log_ok!("Stopped USB hub driver"),
+        count => log_ok!("Stopped USB hub driver ({count} devices)"),
+    }
     for (location, result) in stopped.controllers {
         match result {
             Ok(()) => log_ok!("Stopped USB controller at {location}"),
