@@ -18,7 +18,7 @@ static INFO: AtomicPtr<StartInfo> = AtomicPtr::new(core::ptr::null_mut());
 /// # Safety
 ///
 /// `info` is what the kernel left in `rdi` when it started the program.
-#[cfg(target_os = "none")]
+#[cfg(any(target_os = "none", all(feature = "float", target_env = "musl")))]
 pub(crate) unsafe fn set(info: *const StartInfo) {
     INFO.store(info.cast_mut(), Ordering::Release);
 }

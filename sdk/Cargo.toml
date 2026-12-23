@@ -9,6 +9,10 @@ description = "What a DuffOS program is built against: the entry point, memory, 
 # For a program with a window: drawing, the controls, the clipboard, and
 # the file calls in the terms of the file system crate.
 gui = ["dep:duffos-gfx", "dep:duffos-fs", "dep:duffos-text"]
+# For a program that calculates with floating-point numbers and is built for
+# the target that has registers for them: what that target would take from its C
+# library, and the functions of mathematics.
+float = ["dep:libm"]
 
 [dependencies]
 duffos-abi = { path = "../crates/abi" }
@@ -29,3 +33,9 @@ duffos-exe = { path = "../crates/exe" }
 # again: the Installer and Settings do it with this, the kernel undoes with
 # it what was cut off.
 duffos-pack = { path = "../crates/pack" }
+# Sine, square root, logarithm and the like: `core` has none of them. It is the
+# library of the Rust project, in Rust, and what its standard library calls on
+# systems that have none of their own; exact results in the last digits are not
+# something to write anew. No default features but `arch`: with it a square root
+# is the instruction of the processor and not a loop.
+libm = { version = "=0.2.16", default-features = false, features = ["arch"], optional = true }

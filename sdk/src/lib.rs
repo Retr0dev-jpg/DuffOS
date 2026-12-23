@@ -25,13 +25,17 @@
 //! ```
 //!
 //! A program has one thread. It is built without floating-point and vector
-//! instructions, and it is linked to the address every program runs at; the
+//! instructions, unless it asks for them (the feature `float`, see the module
+//! of that name), and it is linked to the address every program runs at; the
 //! file `.cargo/config.toml` of `DuffOS Apps` holds the options that make
 //! the compiler and the linker do so.
 //!
 //! The parts that only make sense inside DuffOS (the entry point, the
 //! allocator, what a panic does) are left out when the crate is built for
-//! the machine it is built on, where `cargo test` runs the rest.
+//! the machine it is built on, where `cargo test` runs the rest. What is built
+//! for DuffOS is known by its target: the one without an operating system, or,
+//! with the feature `float`, the one with the name of Linux and of its C
+//! library `musl`, which such a program does not get.
 
 #![no_std]
 
@@ -40,10 +44,13 @@ extern crate alloc;
 pub mod appearance;
 #[cfg(feature = "gui")]
 pub mod clipboard;
+pub mod cpu;
 pub mod drag;
 pub mod env;
 #[cfg(feature = "gui")]
 pub mod files;
+#[cfg(feature = "float")]
+pub mod float;
 pub mod fs;
 #[cfg(feature = "gui")]
 pub mod gui;
@@ -56,8 +63,10 @@ pub mod process;
 pub mod programs;
 pub mod random;
 pub mod registry;
-#[cfg(target_os = "none")]
+#[cfg(any(target_os = "none", all(feature = "float", target_env = "musl")))]
 pub mod rt;
+#[cfg(any(test, all(feature = "float", target_env = "musl")))]
+mod support;
 pub mod sys;
 pub mod system;
 pub mod time;
