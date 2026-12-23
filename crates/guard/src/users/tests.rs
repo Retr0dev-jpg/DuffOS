@@ -271,6 +271,10 @@ fn numbers_go_round_and_never_meet() {
     }
     assert_eq!(users.add(new("one more"), nothing_there), Err(UserError::TooManyUsers));
     assert_eq!(Users::parse(users.to_text().as_bytes()), Ok(users));
+    // Somebody who goes still has his.
+    let mut users = Users { last: 2, ..three() };
+    users.leave(3, Files::Delete).unwrap();
+    assert_eq!(users.add(new("a"), nothing_there), Ok(4));
 }
 
 #[test]

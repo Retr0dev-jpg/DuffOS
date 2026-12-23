@@ -41,11 +41,13 @@ struct Cut {
     once: bool,
     /// Files whose contents are in the cache of the disk only.
     cached: Vec<String>,
+    /// The volume does not find its way to the folder of the list.
+    lost: bool,
 }
 
 impl Cut {
     fn after(volume: TestVolume, left: usize) -> Self {
-        Self { volume, left, once: false, cached: Vec::new() }
+        Self { volume, left, once: false, cached: Vec::new(), lost: false }
     }
 
     fn step(&mut self) -> Result<(), FsError> {
@@ -75,6 +77,9 @@ impl Volume for Cut {
     }
 
     fn metadata(&mut self, path: &str) -> Result<Metadata, FsError> {
+        if self.lost && path.starts_with("/System/Users/") {
+            return Err(FsError::Corrupt("a test"));
+        }
         FileSystem::metadata(&mut self.volume, path)
     }
 
@@ -341,6 +346,59 @@ fn a_power_cut_between_two_sectors_does_no_harm_either() {
     }
 }
 
+/// And with a disk that has carried out only some of what it was told since the
+/// last flush. On FAT32 that can cost a file, but not the list: it is the one
+/// from before or the one from after, and nobody is locked out.
+fn lose_what_was_not_flushed(rounds: u64) {
+    for (number, case) in cases().iter().enumerate() {
+        let mut volume = (case.before)();
+        let users = start(&mut volume).unwrap();
+        FileSystem::sync(&mut volume).unwrap();
+        let before = volume.into_device();
+        let mut writes = 0;
+        loop {
+            let mut users = users.clone();
+            let mut disk = before.clone();
+            disk.writes_left = writes;
+            let mut cut = Cut::after(testing::mount(disk), usize::MAX);
+            let result = (case.change)(&mut cut, &mut users).and_then(|()| Ok(finish(&mut cut, &mut users, |_| {})?));
+            let left = cut.volume.into_device();
+            for round in 0..rounds {
+                let mut chance = Chance::new((writes as u64) << 32 | round);
+                let mut disk = left.clone();
+                disk.lose(|| chance.below(2) == 0);
+                disk.writes_left = usize::MAX;
+                let mut volume = testing::mount(disk);
+                let is_sound = volume.check().unwrap().damage.is_none();
+                let when = std::format!("case {number}, {writes} writes, round {round}");
+                let loaded = load(&mut volume);
+                let users = loaded.users.unwrap_or_else(|| panic!("{when}: {:?}", loaded.trouble));
+                let is = |who: &[&str]| names(&users) == who;
+                assert!(is(case.first.0) || is(case.last.0), "{when}: {users:?}");
+                if is_sound {
+                    assert_eq!(names(&start(&mut volume).unwrap()), names(&users), "{when}");
+                }
+            }
+            if result.is_ok() {
+                break;
+            }
+            writes += 1;
+        }
+    }
+}
+
+#[test]
+fn what_the_cache_of_a_disk_loses_is_not_the_list() {
+    lose_what_was_not_flushed(5);
+}
+
+/// The same for longer, about a minute.
+#[test]
+#[ignore = "takes a minute"]
+fn what_the_cache_of_a_disk_loses_is_not_the_list_either() {
+    lose_what_was_not_flushed(150);
+}
+
 /// A disk that is full, or that fails once: the list in the memory and the one
 /// on the disk still say the same, and it can be tried again.
 #[test]
@@ -381,8 +439,7 @@ fn the_log_is_told_what_happened() {
     said.clear();
     finish(&mut volume, &mut users, |did| said.push(did)).unwrap();
     assert_eq!(said, [], "new users are nothing to tell: whoever made them knows it");
-    // All at once. The last one comes last, or the others would have nobody to
-    // give their files to.
+    // Two at once.
     change(&mut volume, &mut users, |users| {
         users.leave(2, Files::KeepFor(1))?;
         users.leave(3, Files::Delete)
@@ -459,6 +516,26 @@ fn what_is_in_the_way_stays() {
     expected.insert("/Home/Documents/Files of Anna/empty/".into(), String::new());
     assert_eq!(files(&mut volume), expected);
     assert_eq!(start(&mut volume), Ok(Users { last: 0, ..Users::default() }));
+}
+
+/// What is there of somebody who is not in the list any more, as after a list was
+/// made again, does not lock the computer when the last user goes.
+#[test]
+fn nothing_of_a_user_is_left_behind_the_last_one() {
+    let mut volume = with_anna();
+    put(&mut volume, "/System/Users/9/Registry/user.txt");
+    let mut users = start(&mut volume).unwrap();
+    change(&mut volume, &mut users, |users| users.leave(1, Files::Delete)).unwrap();
+    for steps in 0.. {
+        let mut cut = Cut::after(testing::mount(volume_copy(&mut volume)), steps);
+        let is_done = start(&mut cut).is_ok();
+        let mut left = after_power_cut(cut.off());
+        assert_eq!(start(&mut left), Ok(Users::default()), "{steps}");
+        assert_eq!(files(&mut left), without_accounts(), "{steps}");
+        if is_done {
+            break;
+        }
+    }
 }
 
 #[test]
@@ -597,10 +674,35 @@ fn whoever_never_had_users_is_not_asked_for_one() {
         }
         assert_eq!(load(&mut volume), Loaded { users: Some(Users::default()), trouble: None, save: false }, "{more:?}");
     }
-    // What a user would have left behind says that there was one.
+    // What a user would have left behind says that there was one, and so does a
+    // list, however little of it is left.
+    for file in [FILE, COPY] {
+        let mut volume = volume(&WITHOUT);
+        put(&mut volume, file);
+        assert_eq!(load(&mut volume).users, None, "{file}");
+    }
     for traces in [&["/Users/anna/a.txt", "/docs/a.txt"][..], &["/Home/a.txt", "/System/Users/1/Registry/user.txt"]] {
         let loaded = load(&mut volume(traces));
         assert_eq!(loaded.users, None, "{traces:?}");
+    }
+}
+
+/// The volume cannot say whether there is a list. Whoever has his files in
+/// `/Home`, and nobody else has any, has no users; everything else is no yes.
+#[test]
+fn a_list_that_is_out_of_reach_locks_out_nobody_who_never_had_one() {
+    let mut with_a_home_too = with_both();
+    put(&mut with_a_home_too, "/Home/mine.txt");
+    for (volume, users) in [
+        (volume(&WITHOUT), Some(Users::default())),
+        (with_both(), None),
+        (with_a_home_too, None),
+        (volume(&["/docs/index.txt"]), None),
+    ] {
+        let mut lost = Cut { lost: true, ..Cut::after(volume, 0) };
+        let loaded = load(&mut lost);
+        assert_eq!((loaded.users, loaded.save), (users, false));
+        assert!(loaded.trouble.unwrap().contains("it cannot be read"));
     }
 }
 

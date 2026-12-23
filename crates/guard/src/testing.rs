@@ -25,6 +25,22 @@ pub struct TestDisk {
     pub changed: BTreeMap<u64, Vec<u8>>,
     /// So many writes are still carried out, and none after that.
     pub writes_left: usize,
+    /// What was in the sectors that were written since the last flush.
+    before: BTreeMap<u64, Option<Vec<u8>>>,
+}
+
+impl TestDisk {
+    /// Takes back some of the writes since the last flush, as `lost` says: a
+    /// disk carries them out in the order it likes, and tells nobody.
+    pub fn lose(&mut self, mut lost: impl FnMut() -> bool) {
+        for (lba, bytes) in core::mem::take(&mut self.before) {
+            match bytes {
+                _ if !lost() => {}
+                Some(bytes) => drop(self.changed.insert(lba, bytes)),
+                None => drop(self.changed.remove(&lba)),
+            }
+        }
+    }
 }
 
 impl BlockDevice for TestDisk {
@@ -42,11 +58,15 @@ impl BlockDevice for TestDisk {
 
     fn write(&mut self, lba: u64, data: &[u8]) -> Result<(), BlockError> {
         self.writes_left = self.writes_left.checked_sub(1).ok_or(BlockError::Timeout)?;
-        self.changed.extend((lba..).zip(data.chunks(SECTOR_SIZE).map(<[u8]>::to_vec)));
+        for (lba, sector) in (lba..).zip(data.chunks(SECTOR_SIZE)) {
+            let before = self.changed.insert(lba, sector.to_vec());
+            self.before.entry(lba).or_insert(before);
+        }
         Ok(())
     }
 
     fn flush(&mut self) -> Result<(), BlockError> {
+        self.before.clear();
         Ok(())
     }
 }
@@ -64,7 +84,7 @@ pub fn volume() -> TestVolume {
         fat32::format(&mut disk, &format, &mut |_, _| {}).unwrap();
         Arc::new(disk.into_vec())
     });
-    mount(TestDisk { empty: empty.clone(), changed: BTreeMap::new(), writes_left: usize::MAX })
+    mount(TestDisk { empty: empty.clone(), changed: BTreeMap::new(), writes_left: usize::MAX, before: BTreeMap::new() })
 }
 
 /// What the next start finds on the disk after the power went, once the volume

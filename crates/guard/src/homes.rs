@@ -28,9 +28,9 @@
 //! computer, and he needs the next one only if the one before does not help:
 //!
 //! 1. The second copy, without a word but for a line in the log ([`load`]).
-//! 2. If a file is gone and there is nothing on the disk that a user would have
-//!    left behind, then there never were any: the computer is used without
-//!    accounts, as it was.
+//! 2. If there is no list, or the volume cannot find its way to it, and there is
+//!    nothing on the disk that a user would have left behind, then there never
+//!    were any: the computer is used without accounts, as it was.
 //! 3. The installation medium. The panel says so. What starts from there makes
 //!    a new list of what is left of the old one and of the folders on the disk
 //!    ([`rebuild`]), and gives one administrator another password. Whoever can
@@ -259,6 +259,12 @@ fn has_traces(volume: &mut impl Volume) -> Result<bool, FsError> {
         || (find(volume, HOME)?.is_none() && list(volume, HOMES)?.iter().any(|entry| entry.is_dir)))
 }
 
+/// Whether the files are where they are on a computer without accounts: in
+/// `/Home`, and nobody has a home of his own.
+fn is_without_homes(volume: &mut impl Volume) -> Result<bool, FsError> {
+    Ok(find(volume, HOME)?.is_some() && !list(volume, HOMES)?.iter().any(|entry| entry.is_dir))
+}
+
 /// What [`load`] has found.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Loaded {
@@ -293,7 +299,20 @@ pub fn load(volume: &mut impl Volume) -> Loaded {
             Ok(true) => nobody_knows(format!("neither {FILE} nor its copy is there, and there are folders of users")),
             Err(error) => nobody_knows(format!("neither {FILE} nor its copy is there, and nobody knows whether there were users ({error})")),
         },
-        (Err(first), Err(second)) => nobody_knows(format!("{FILE}: {first}; {COPY}: {second}")),
+        (Err(first), Err(second)) => {
+            // The power went while the folder of the list was made or taken
+            // away, and the volume has it half. A list that can be read and is
+            // damaged is another matter: there was one.
+            let has_list = [first, second].iter().any(|unread| matches!(unread, Unread::Damage(_)));
+            let there_were_none = !has_list && is_without_homes(volume) == Ok(true);
+            let trouble = format!("{FILE}: {first}; {COPY}: {second}");
+            if there_were_none {
+                let trouble = format!("{trouble}; {HOME} is there and no home of a user, so there are none");
+                Loaded { users: Some(Users::default()), trouble: Some(trouble), save: false }
+            } else {
+                nobody_knows(trouble)
+            }
+        }
     }
 }
 
@@ -447,8 +466,6 @@ pub fn finish(volume: &mut impl Volume, users: &mut Users, mut done: impl FnMut(
             done(Did::Moved { name: user.name, home: home_of(&user.folder) });
         }
     }
-    // The one who takes the accounts with him comes last.
-    users.list.sort_by_key(|user| user.leaving == Some(Leaving::Home));
     while let Some(user) = users.list.iter().find(|user| user.leaving.is_some()).cloned() {
         let did = match user.leaving {
             Some(Leaving::Home) => Did::WithoutAccounts { home: move_back(volume, &user)?, name: user.name },
@@ -486,8 +503,9 @@ pub fn finish(volume: &mut impl Volume, users: &mut Users, mut done: impl FnMut(
 }
 
 /// Removes the folder with the list, once that says that there are no users.
-/// The list goes last: without it, whatever is there of a user would mean that
-/// there are some.
+/// First goes whatever is there of a user, and only when it is gone for good the
+/// list: without that it would mean that there are users, and nobody would get
+/// in.
 fn clear(volume: &mut impl Volume) -> Result<(), FsError> {
     if find(volume, KEPT)?.is_none() {
         return Ok(());
@@ -496,10 +514,10 @@ fn clear(volume: &mut impl Volume) -> Result<(), FsError> {
         remove_tree(volume, &kept_of(number))?;
     }
     remove_if_empty(volume, HOMES)?;
-    remove_if_there(volume, UNFINISHED)?;
-    remove_if_there(volume, COPY)?;
     volume.sync()?;
-    remove_if_there(volume, FILE)?;
+    for file in [UNFINISHED, COPY, FILE] {
+        remove_if_there(volume, file)?;
+    }
     remove_if_empty(volume, KEPT)?;
     volume.sync()
 }
