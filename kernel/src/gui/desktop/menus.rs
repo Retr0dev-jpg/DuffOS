@@ -40,8 +40,9 @@ const DO_PROGRAM: u16 = 100;
 pub(super) enum MenuOwner {
     /// A program: it is told what was chosen.
     Window(u32),
-    /// The desktop: the list of programs, or what a right click on the
-    /// background or the taskbar shows.
+    /// The desktop: the list of programs.
+    Programs,
+    /// The desktop: what a right click on the background or the taskbar shows.
     System,
     /// The desktop, for one window: what a right click on its title bar or
     /// its button on the taskbar shows.
@@ -57,17 +58,7 @@ impl Desktop {
         if items.is_empty() {
             return;
         }
-        // The keys that do the same as an item are named beside it only
-        // if the settings say so: in the menus of the desktop and in those
-        // of every program, which all come through here.
-        if !self.settings.shortcut_hints {
-            for item in &mut items {
-                item.shortcut.clear();
-                for child in &mut item.children {
-                    child.shortcut.clear();
-                }
-            }
-        }
+        self.leave_out_keys(&mut items);
         let bounds = if above { self.work() } else { self.screen() };
         let menu = Menu::new(items, x, y, above, bounds);
         self.add_damage(menu.outer());
@@ -86,12 +77,41 @@ impl Desktop {
         self.refresh_hover();
     }
 
+    /// The keys that do the same as an item are named beside it only if the
+    /// settings say so: in the menus of the desktop and in those of every
+    /// program, which are all shown here.
+    fn leave_out_keys(&self, items: &mut [MenuItem]) {
+        if self.settings.shortcut_hints {
+            return;
+        }
+        for item in items {
+            item.shortcut.clear();
+            for child in &mut item.children {
+                child.shortcut.clear();
+            }
+        }
+    }
+
     /// Puts away whatever has come up over the windows because the user asked
     /// for it: a menu, the pictures of the windows, the list of the notices.
     pub(super) fn close_panels(&mut self) {
         self.close_menu(None);
         self.close_preview();
         self.close_history();
+    }
+
+    /// The programs of the Menu are not the same as before. If it is open and
+    /// would show something else now, it goes: what stands in it is chosen by
+    /// its place.
+    pub(super) fn follow_programs(&mut self) {
+        if !matches!(self.menu, Some((MenuOwner::Programs, _))) {
+            return;
+        }
+        let mut items = self.launcher_items();
+        self.leave_out_keys(&mut items);
+        if self.menu.as_ref().is_some_and(|(_, menu)| menu.items != items) {
+            self.close_menu(None);
+        }
     }
 
     /// Opens the menu of item number `index` of the open menu beside it,
@@ -203,7 +223,7 @@ impl Desktop {
                     self.windows[index].window.send(WindowEvent::Menu(id));
                 }
             }
-            MenuOwner::System => {
+            MenuOwner::Programs | MenuOwner::System => {
                 if let Some(id) = id {
                     self.system_action(id);
                 }
@@ -300,13 +320,13 @@ impl Desktop {
     }
 
     pub(super) fn toggle_launcher(&mut self) {
-        if matches!(self.menu, Some((MenuOwner::System, _))) {
+        if matches!(self.menu, Some((MenuOwner::System | MenuOwner::Programs, _))) {
             self.close_menu(None);
             return;
         }
         let launcher = self.launcher();
         let items = self.launcher_items();
-        self.open_menu(MenuOwner::System, items, launcher.x, self.taskbar().y - 6, true);
+        self.open_menu(MenuOwner::Programs, items, launcher.x, self.taskbar().y - 6, true);
     }
 
     pub(super) fn frame_menu(&mut self, id: u32, x: i32, y: i32, above: bool) {

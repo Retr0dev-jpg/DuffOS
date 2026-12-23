@@ -113,7 +113,7 @@ use super::icons::Icon;
 use super::menu::{Menu, MenuItem};
 use super::preview::Preview;
 use super::theme;
-use super::window::{Window, WindowEvent};
+use super::window::{BACKDROP_ID, Window, WindowEvent};
 use crate::apps::Identity;
 use crate::drivers::framebuffer::FramebufferInfo;
 use crate::drivers::ps2;
@@ -174,6 +174,10 @@ static WINDOWS: AtomicUsize = AtomicUsize::new(0);
 static WINDOWS_OPENED: AtomicUsize = AtomicUsize::new(0);
 /// A setting has changed: the desktop has to read the settings again.
 static SETTINGS_CHANGED: AtomicBool = AtomicBool::new(false);
+/// The desktop speaks another language than before.
+static LANGUAGE_CHANGED: AtomicBool = AtomicBool::new(false);
+/// The Menu is to list other programs than before.
+static PROGRAMS_CHANGED: AtomicBool = AtomicBool::new(false);
 /// Something has changed that a sign in the taskbar stands for.
 static SIGNS_CHANGED: AtomicBool = AtomicBool::new(false);
 /// What is on the screen can be drawn better than it was.
@@ -254,6 +258,20 @@ pub fn carried_answered() {
 /// service.
 pub fn settings_changed() {
     SETTINGS_CHANGED.store(true, Ordering::Release);
+    wake_desktop();
+}
+
+/// Tells the desktop that its texts are in another language now. Called when
+/// they were read.
+pub fn language_changed() {
+    LANGUAGE_CHANGED.store(true, Ordering::Release);
+    settings_changed();
+}
+
+/// Tells the desktop that the programs of the Menu are not the same as before.
+/// Called by the program manager.
+pub fn programs_changed() {
+    PROGRAMS_CHANGED.store(true, Ordering::Release);
     wake_desktop();
 }
 
@@ -618,11 +636,24 @@ impl Desktop {
         }
     }
 
-    /// Reads the settings again and shows what they say.
+    /// Reads the settings again and shows what they say. An open menu stays,
+    /// unless it would have other items now or say them otherwise.
     fn apply_settings(&mut self) {
-        self.close_menu(None);
         self.dismiss_preview();
         let before = core::mem::replace(&mut self.settings, settings::get());
+        if LANGUAGE_CHANGED.swap(false, Ordering::AcqRel) || before.shortcut_hints != self.settings.shortcut_hints {
+            self.close_menu(None);
+        }
+        // The menu of the background says whether its icons show.
+        if before.desktop_icons != self.settings.desktop_icons
+            && matches!(self.menu, Some((MenuOwner::Window(BACKDROP_ID), _)))
+        {
+            self.close_menu(None);
+        }
+        // There may be no button any more for all windows of a program.
+        if before.group_windows != self.settings.group_windows && matches!(self.menu, Some((MenuOwner::Group(_), _))) {
+            self.close_menu(None);
+        }
         theme::use_palette(self.settings.theme, self.settings.accent);
         // The language may be another one, and with it the name of a program
         // that has given its window no other title.
@@ -632,7 +663,10 @@ impl Desktop {
         self.rebuild_entries();
         self.drop_hint();
         self.sign_rest = None;
-        self.hover = Hit::Background;
+        // The mark in an open menu stays where the user has put it.
+        if self.menu.is_none() {
+            self.hover = Hit::Background;
+        }
         self.add_damage(self.screen());
         self.update_notices();
         // Programs draw themselves: each is told if things are to look
@@ -679,6 +713,9 @@ impl Desktop {
             }
             if SETTINGS_CHANGED.swap(false, Ordering::AcqRel) {
                 self.apply_settings();
+            }
+            if PROGRAMS_CHANGED.swap(false, Ordering::AcqRel) {
+                self.follow_programs();
             }
             if SIGNS_CHANGED.swap(false, Ordering::AcqRel) {
                 self.read_signs();

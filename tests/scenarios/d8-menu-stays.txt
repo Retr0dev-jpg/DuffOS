@@ -1,0 +1,101 @@
+# The Menu is open while something changes: it stays if it would show the same
+# afterwards, with the mark where the user has put it, and it goes if it would
+# not. What changes the settings is typed while a ping runs: the prompt takes it
+# when that is over, and the Menu is open by then.
+option features test-mirror,start-windows
+option network user
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+wait-log "Started desktop (1280x800, 2 windows)" 20
+
+# The dark theme, which the Menu has at once.
+line "ping -n 9 10.0.2.2"
+wait-serial "shell| Reply from 10.0.2.2" 20
+line "reg set system/appearance/theme = dark"
+key ctrl-esc
+wait-serial "desktop| menu at 8 498: Notepad | File Explorer | Command Prompt | Settings | Task Manager | Registry Editor | Restart | Shut down" 10
+key down
+key down
+sleep 300
+shot d8-menu-1-before
+wait-serial "[  OK  ] Changed registry (system/appearance/theme = dark; saved to /System/Registry/system.txt)" 30
+sleep 500
+shot d8-menu-2-after
+reject-serial "desktop| menu closed"
+# The mark is still on the second.
+key ret
+wait-serial "desktop| menu chose File Explorer" 10
+wait-log "desktop| window 3 opened: " 20
+key alt-f4
+wait-serial "desktop| window 3 closed" 10
+wait-log "desktop| focus 2" 10
+
+# No date in the taskbar, which the Menu does not show: it stays as well.
+line "ping -n 9 10.0.2.2"
+wait-serial "shell| Reply from 10.0.2.2" 20
+line "reg set system/taskbar/date = no"
+key ctrl-esc
+wait-serial "desktop| menu at 8 498: " 10
+wait-serial "[  OK  ] Changed registry (system/taskbar/date = no; saved to /System/Registry/system.txt)" 30
+sleep 500
+key esc
+wait-serial "desktop| menu closed" 10
+
+# One program more: the Menu goes, because what is chosen in it goes by its place.
+line "ping -n 9 10.0.2.2"
+wait-serial "shell| Reply from 10.0.2.2" 20
+line "reg set system/programs/peek = /samples/peek.app"
+key ctrl-esc
+wait-serial "desktop| menu at " 10
+wait-serial "[  OK  ] Changed the programs of the Menu (Notepad, File Explorer, Command Prompt, Settings, Task Manager, Registry Editor, Peek)" 30
+wait-serial "desktop| menu closed" 10
+key ctrl-esc
+wait-serial ": Notepad | File Explorer | Command Prompt | Peek | Settings | Task Manager | Registry Editor | Restart | Shut down" 10
+key esc
+wait-serial "desktop| menu closed" 10
+
+# The keys beside the items.
+line "ping -n 9 10.0.2.2"
+wait-serial "shell| Reply from 10.0.2.2" 20
+line "reg set system/keyboard/shortcut hints = no"
+key ctrl-esc
+wait-serial "desktop| menu at " 10
+wait-serial "[  OK  ] Changed registry (system/keyboard/shortcut hints = no; saved to /System/Registry/system.txt)" 30
+wait-serial "desktop| menu closed" 10
+
+# Another language.
+wait-log "shell? /> " 10
+line "ping -n 9 10.0.2.2"
+wait-serial "shell| Reply from 10.0.2.2" 20
+line "reg set system/language = it"
+key ctrl-esc
+wait-serial "desktop| menu at " 10
+wait-serial "[  OK  ] Changed the language of the desktop (Italiano, {n} texts for the desktop)" 30
+wait-serial "desktop| menu closed" 10
+key ctrl-esc
+wait-serial ": Blocco note | Esplora file | Prompt dei comandi | Peek | Impostazioni | Gestione attività | Editor del Registro | Riavvia | Spegni" 10
+key esc
+wait-serial "desktop| menu closed" 10
+
+# The list of the notices speaks it too, in the dark.
+line "/samples/faults.app notify"
+wait-serial "shell| faults: what was too much was refused, and nothing else." 20
+wait-serial "shell? /> " 10
+sleep 300
+shot d8-menu-3-notices
+key meta_l-n
+wait-serial "desktop| history at " 10
+sleep 300
+shot d8-menu-4-list
+key up
+key up
+key ret
+wait-serial "desktop| notices: all thrown away" 10
+sleep 300
+shot d8-menu-5-nothing-new
+key esc
+wait-serial "desktop| history closed" 10
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

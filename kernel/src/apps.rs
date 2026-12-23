@@ -435,9 +435,12 @@ pub fn refresh() {
         let names: Vec<&str> = listed.iter().map(|listed| listed.program.title()).collect();
         log_ok!("Changed the programs of the Menu ({})", names.join(", "));
     }
-    let mut listing = LISTING.lock();
-    listing.named = Some(named);
-    listing.programs = listed;
+    {
+        let mut listing = LISTING.lock();
+        listing.named = Some(named);
+        listing.programs = listed;
+    }
+    desktop::programs_changed();
 }
 
 /// The programs the Menu lists: those of the system in their order, then

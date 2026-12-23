@@ -239,7 +239,7 @@ impl Desktop {
         painter.fill(Rect::new(bar.x, bar.y, bar.w, 1), theme::BORDER);
 
         let launcher = self.launcher();
-        let open = matches!(self.menu, Some((MenuOwner::System, _)));
+        let open = matches!(self.menu, Some((MenuOwner::System | MenuOwner::Programs, _)));
         if open {
             painter.round(launcher, theme::RADIUS_CONTROL, theme::PRESSED);
         } else if self.hover == Hit::Launcher {

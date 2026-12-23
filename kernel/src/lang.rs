@@ -86,7 +86,7 @@ pub fn refresh() {
         return;
     }
     log_ok!("Changed the language of the desktop ({})", speak(language));
-    desktop::settings_changed();
+    desktop::language_changed();
     desktop::signs_changed();
 }
 

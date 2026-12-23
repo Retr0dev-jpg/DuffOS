@@ -362,7 +362,7 @@ impl Desktop {
                 }
                 Hit::Menu(None) | Hit::Submenu(None) => return,
                 _ => {
-                    let was_launcher = matches!(self.menu, Some((MenuOwner::System, _)));
+                    let was_launcher = matches!(self.menu, Some((MenuOwner::System | MenuOwner::Programs, _)));
                     self.close_menu(None);
                     if was_launcher && hit == Hit::Launcher {
                         return;
