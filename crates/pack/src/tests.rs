@@ -333,9 +333,48 @@ fn versions_are_put_in_order() {
         ("1.0.0-a", "1.0.0-b", Less),
         ("1.0.a", "1.0.b", Less),
         ("10", "9", Greater),
+        ("1.10-beta", "1.9", Greater),
+        ("1.9-beta", "1.10", Less),
+        ("1.010", "1.10", Equal),
+        ("1.99999999999999999999", "1.100000000000000000000", Less),
+        ("1.beta", "1.1", Greater),
+        ("", "0", Greater),
     ] {
         assert_eq!(compare_versions(first, second), order, "{first} and {second}");
         assert_eq!(compare_versions(second, first), order.reverse(), "{second} and {first}");
+    }
+}
+
+#[test]
+fn versions_can_be_sorted() {
+    use core::cmp::Ordering::Greater;
+    // Names a sort could trip over: numbers, numbers with something behind
+    // them, and no numbers.
+    let mut all = Vec::new();
+    for first in ["", "0", "00", "1", "9", "10", "010", "1a", "9a", "10a", "a", "-", "+1"] {
+        for second in ["", ".0", ".9", ".10", ".9-b", ".b"] {
+            all.push(format!("{first}{second}"));
+        }
+    }
+    for a in &all {
+        for b in &all {
+            assert_eq!(compare_versions(a, b), compare_versions(b, a).reverse(), "{a:?} and {b:?}");
+            for c in &all {
+                if compare_versions(a, b) != Greater && compare_versions(b, c) != Greater {
+                    assert_ne!(compare_versions(a, c), Greater, "{a:?}, {b:?} and {c:?}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_version_is_a_word() {
+    for version in ["0.6.0", "1", "2.0-beta+7", "123456789012345678901234"] {
+        assert!(is_version(version), "{version}");
+    }
+    for version in ["", " ", ".", "..", "-", "1 0", "1/0", "1\\0", "1_0", "0.6.0\n", "è", "1234567890123456789012345"] {
+        assert!(!is_version(version), "{version:?}");
     }
 }
 

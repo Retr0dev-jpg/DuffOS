@@ -302,8 +302,7 @@ pub fn check_description(description: &Description) -> Result<(), PackError> {
     if let Err(why) = check_program_name(&description.name) {
         return wrong(why);
     }
-    let version = &description.version;
-    if version.len() > MAX_VERSION_BYTES || !version.chars().all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '.' | '-' | '+')) {
+    if !is_version(&description.version) {
         return wrong("the version is not made of letters, digits, \".\", \"-\" and \"+\"");
     }
     if description.about.len() > MAX_ABOUT_BYTES || description.about.chars().any(char::is_control) {
@@ -331,10 +330,22 @@ pub fn description_text(description: &Description) -> String {
     text
 }
 
+/// Whether something can be a version: letters, digits, `.`, `-` and `+`, and
+/// not too many of them. It can then be the name of a folder, which `..`
+/// cannot, a part of the name of a file, and a word among others.
+pub fn is_version(text: &str) -> bool {
+    text.len() <= MAX_VERSION_BYTES
+        && text.bytes().any(|byte| byte.is_ascii_alphanumeric())
+        && text.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'-' | b'+'))
+}
+
 /// Which of two versions is the later one. Their parts between dots are
-/// compared one after the other: as numbers where both are numbers, as
-/// text otherwise; a part that is missing counts as 0, so that `1.2` and
-/// `1.2.0` are the same version.
+/// compared one after the other: by the number a part begins with, and as text
+/// where that is the same; a part without a number comes after all that have
+/// one. A part that is missing counts as 0, so that `1.2` and `1.2.0` are the
+/// same version.
+///
+/// Whatever is compared, the answers go together: versions can be sorted.
 pub fn compare_versions(first: &str, second: &str) -> Ordering {
     let mut first = first.split('.');
     let mut second = second.split('.');
@@ -343,14 +354,21 @@ pub fn compare_versions(first: &str, second: &str) -> Ordering {
             (None, None) => return Ordering::Equal,
             (a, b) => (a.unwrap_or("0"), b.unwrap_or("0")),
         };
-        let order = match (a.parse::<u64>(), b.parse::<u64>()) {
-            (Ok(a), Ok(b)) => a.cmp(&b),
-            _ => a.cmp(b),
-        };
+        let order = compare_parts(a, b);
         if order != Ordering::Equal {
             return order;
         }
     }
+}
+
+fn compare_parts(first: &str, second: &str) -> Ordering {
+    // The number is compared as it is written, however long it is.
+    fn taken_apart(part: &str) -> (bool, usize, &str, &str) {
+        let end = part.bytes().position(|byte| !byte.is_ascii_digit()).unwrap_or(part.len());
+        let number = part[..end].trim_start_matches('0');
+        (end == 0, number.len(), number, &part[end..])
+    }
+    taken_apart(first).cmp(&taken_apart(second))
 }
 
 // --- Reading -------------------------------------------------------------------
