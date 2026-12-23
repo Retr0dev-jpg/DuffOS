@@ -1,0 +1,28 @@
+# The disk is so slow that the file system is in use for longer than anybody waits, at
+# the moment when the file that says what the firmware is asked for is to be taken away
+# (QEMU is told to let only 2200 bytes per second through). It is taken away later: if
+# it stayed, the next start would take it for a crash of the firmware.
+option features test-mirror,crash-test,start-windows
+wait-serial "[  OK  ] Started access to the variables of the firmware (" 120
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "cat docs/desktop.txt > /tmp/a"
+wait-serial "shell? /> " 20
+line "cd /tmp"
+wait-serial "shell? /tmp> " 20
+# The volume is at peace, so that nothing else is waiting for the disk.
+sleep 5000
+line "crash firmware next 0001"
+wait-serial "shell| The next start takes Boot0001." 20
+monitor "block_set_io_throttle disk0 0 0 2200 0 0 0"
+line "cat a>b"
+sleep 15000
+monitor "block_set_io_throttle disk0 0 0 0 0 0 0"
+wait-serial "shell? /tmp> " 60
+line "shutdown"
+wait-exit 60
+expect-serial "[  OK  ] Stopped access to the variables of the firmware (read 1 times, changed 1 times)"
+expect-serial "[  OK  ] Unmounted / (volume marked clean)"
+reject-serial "[ WARN ]"
+reject-serial "[FAILED]"
+host-missing "/System/firmware.txt"

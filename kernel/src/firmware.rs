@@ -59,8 +59,13 @@ use crate::{fs, time};
 const MARK: &str = "/System/firmware.txt";
 /// How long nothing is asked for before the file is taken away.
 const QUIET_MS: u64 = 2_000;
-/// How long the file system is waited for, for that file.
+/// How long the file system is waited for before a call and in the shutdown, for that
+/// file.
 const BUSY_MS: u64 = 5_000;
+/// How long the task `kernel` waits for it, which has other things to do.
+const TICK_BUSY_MS: u64 = 250;
+/// When it is tried again to take the file away after the disk has failed.
+const RETRY_MS: u64 = 60_000;
 /// What is left free in the memory of the firmware. There are computers that do not
 /// start any more once it is full, and what was written over takes room as well until
 /// the next start.
@@ -132,17 +137,26 @@ static INSIDE: AtomicU8 = AtomicU8::new(0);
 struct Asking {
     /// The last start has left the file behind: what is in its first line.
     spoiled: Option<String>,
-    /// What the file on the disk says, if it is there.
+    /// What the file on the disk says, if it is there or may be there. Nothing at all if
+    /// writing it has failed.
     marked: Option<String>,
-    /// When something was asked for last.
+    /// When something was asked for last, or the file could not be taken away.
     last: u64,
+    /// How long after that it is taken away.
+    wait_ms: u64,
     /// How often variables were read and written.
     reads: u32,
     writes: u32,
 }
 
-static ASKING: Mutex<Asking> =
-    Mutex::new("firmware", Asking { spoiled: None, marked: None, last: 0, reads: 0, writes: 0 });
+static ASKING: Mutex<Asking> = Mutex::new("firmware", Asking {
+    spoiled: None,
+    marked: None,
+    last: 0,
+    wait_ms: QUIET_MS,
+    reads: 0,
+    writes: 0,
+});
 
 /// The shutdown is past the point up to which the firmware may be asked for its
 /// variables.
@@ -460,15 +474,19 @@ impl Asking {
                  there after a start, the last one did not get over it, and DuffOS leaves the variables of\n\
                  the firmware alone. Delete the file to try it again.\n"
             );
-            let written = fs::quietly(BUSY_MS, |volume| volume.write(MARK, text.as_bytes(), WriteMode::Replace));
-            match written {
-                Some(Ok(())) => {}
-                Some(Err(error)) => log_warn!("Variables of the firmware — {MARK}: {error}"),
+            // Without the file the firmware is asked all the same: it is there for the
+            // case that this goes wrong, and it goes right nearly always.
+            match fs::quietly(BUSY_MS, |volume| volume.write(MARK, text.as_bytes(), WriteMode::Replace)) {
+                Some(Ok(())) => self.marked = Some(what),
+                Some(Err(error)) => {
+                    log_warn!("Variables of the firmware — {MARK}: {error}");
+                    self.marked = Some(String::new());
+                }
                 None => log_warn!("Variables of the firmware — {MARK}: the file system is in use"),
             }
-            self.marked = Some(what);
         }
         self.last = time::uptime_ms();
+        self.wait_ms = QUIET_MS;
         // It takes the file away later on.
         task::wake(TaskId::KERNEL);
         Ok(())
@@ -479,15 +497,43 @@ impl Asking {
         self.last = time::uptime_ms();
     }
 
-    /// Takes the file away.
-    fn end(&mut self) {
-        if self.marked.take().is_some() {
-            match fs::quietly(BUSY_MS, |volume| volume.remove(MARK)) {
-                Some(Ok(()) | Err(FsError::NotFound)) => {}
-                Some(Err(error)) => log_warn!("Variables of the firmware — {MARK}: {error}"),
-                None => log_warn!("Variables of the firmware — {MARK}: the file system is in use"),
-            }
+    /// Takes the file away, for which it waits for the file system for at most
+    /// `timeout_ms` milliseconds. One that stays there would make the next start believe
+    /// that the firmware has crashed, so whoever does not get that done tries again.
+    fn end(&mut self, timeout_ms: u64) -> Result<(), Stays> {
+        if self.marked.is_none() {
+            return Ok(());
         }
+        let result = match fs::quietly(timeout_ms, |volume| volume.remove(MARK)) {
+            Some(Ok(()) | Err(FsError::NotFound)) => {
+                self.marked = None;
+                return Ok(());
+            }
+            Some(Err(error)) => Stays::Failed(error),
+            None => Stays::InUse,
+        };
+        self.last = time::uptime_ms();
+        Err(result)
+    }
+}
+
+/// Why the file is still there.
+enum Stays {
+    /// The file system is in use.
+    InUse,
+    Failed(FsError),
+}
+
+impl Stays {
+    /// Says it, and what comes of it.
+    fn log(&self) {
+        let why = match self {
+            Stays::InUse => String::from("the file system is in use"),
+            Stays::Failed(error) => format!("{error}"),
+        };
+        log_warn!(
+            "Variables of the firmware — {MARK} cannot be taken away: {why}; if it is still there at the next start, they are not used"
+        );
     }
 }
 
@@ -628,11 +674,21 @@ pub fn tick() -> Option<u64> {
     };
     asking.marked.as_ref()?;
     let since = time::uptime_ms().saturating_sub(asking.last);
-    if since < QUIET_MS {
-        return Some(QUIET_MS - since);
+    if since < asking.wait_ms {
+        return Some(asking.wait_ms - since);
     }
-    asking.end();
-    None
+    match asking.end(TICK_BUSY_MS) {
+        Ok(()) => return None,
+        // It will not be in use for ever.
+        Err(Stays::InUse) => asking.wait_ms = QUIET_MS,
+        Err(failed) => {
+            if asking.wait_ms != RETRY_MS {
+                asking.wait_ms = RETRY_MS;
+                failed.log();
+            }
+        }
+    }
+    Some(asking.wait_ms)
 }
 
 /// Asks the firmware for no variable any more. Before the root file system goes.
@@ -645,7 +701,9 @@ pub fn stop() {
         log_fail!("Variables of the firmware — a task that did not stop is still using them");
         return;
     };
-    asking.end();
+    if let Err(stays) = asking.end(BUSY_MS) {
+        stays.log();
+    }
     let (reads, writes) = (asking.reads, asking.writes);
     log_ok!("Stopped access to the variables of the firmware (read {reads} times, changed {writes} times)");
 }
