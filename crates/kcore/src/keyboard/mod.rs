@@ -218,6 +218,12 @@ impl Iterator for Events {
     }
 }
 
+/// Whether a key is pressed for what it does together with Ctrl or Alt, and not to
+/// type something.
+fn is_command(event: &KeyEvent) -> bool {
+    event.modifiers.ctrl || event.modifiers.alt
+}
+
 /// Where the decoder is inside a multi-byte scan code.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Prefix {
@@ -252,8 +258,8 @@ pub struct Keyboard {
     locks_held: u8,
     /// An accent that waits for its letter.
     accent: Option<char>,
-    /// The key of the accent while it is held down, so that its automatic repeat
-    /// is not a second accent.
+    /// The key of the last accent while it is held down, so that its automatic
+    /// repeat is not another accent.
     accent_key: u8,
 }
 
@@ -403,11 +409,13 @@ impl Keyboard {
         if !layout.is_dead(level, character) || modifiers.ctrl || modifiers.alt {
             return self.text(key, pressed, character);
         }
-        if pressed && self.accent.is_none() {
-            // Nothing is typed until the next key says what becomes of it.
-            self.accent = Some(character);
+        if pressed {
             self.accent_key = usage;
-            return Events::one(self.event(key, pressed, None));
+            if self.accent.is_none() {
+                // Nothing is typed until the next key says what becomes of it.
+                self.accent = Some(character);
+                return Events::one(self.event(key, pressed, None));
+            }
         }
         self.text(key, pressed, character)
     }
@@ -424,7 +432,7 @@ impl Keyboard {
             return Events::one(event);
         };
         // With Ctrl or Alt it is a command, and the accent is off the table.
-        if event.modifiers.ctrl || event.modifiers.alt {
+        if is_command(&event) {
             return Events::one(event);
         }
         let composed = if character == ' ' { Some(accent) } else { compose(accent, character) };
@@ -467,8 +475,10 @@ impl Keyboard {
         match self.accent.take() {
             // The end of a line, a tab, and the key that takes back what was typed
             // last: what was typed last is the accent.
-            Some(accent) if matches!(key, Key::Enter | Key::Tab | Key::Backspace) => self.after_accent(accent, event),
-            // Any other key calls the accent off.
+            Some(accent) if matches!(key, Key::Enter | Key::Tab | Key::Backspace) && !is_command(&event) => {
+                self.after_accent(accent, event)
+            }
+            // Any other key calls the accent off, and so does a command: Alt+Tab.
             _ => Events::one(event),
         }
     }
@@ -923,6 +933,38 @@ mod tests {
         }
         assert_eq!(keyboard.key_by_usage(0x35, false).count(), 1);
         assert_eq!(typed_by_usage(&mut keyboard, &[0x12]), "ô");
+        // The same goes for the second of two: they are two signs, and nothing
+        // waits for the letter behind them.
+        assert_eq!(typed_by_usage(&mut keyboard, &[0x35]), "");
+        assert_eq!(keyboard.key_by_usage(0x35, true).count(), 2);
+        for _ in 0..3 {
+            assert_eq!(keyboard.key_by_usage(0x35, true), Events::NONE);
+        }
+        keyboard.key_by_usage(0x35, false);
+        assert_eq!(typed_by_usage(&mut keyboard, &[0x12]), "o");
+    }
+
+    #[test]
+    fn a_command_calls_an_accent_off() {
+        const LEFT_CTRL: u8 = 0xE0;
+        const LEFT_ALT: u8 = 0xE2;
+        const TAB: u8 = 0x2B;
+        // Alt+Tab, Ctrl+Backspace and the like: an accent that was typed with them
+        // would be a command itself, and go to the window that is left.
+        for (held, key) in [(LEFT_ALT, TAB), (LEFT_CTRL, TAB), (LEFT_CTRL, 0x2A), (LEFT_CTRL, ENTER), (LEFT_ALT, 0x3D)] {
+            let mut keyboard = layout_named("us-intl");
+            assert_eq!(typed_by_usage(&mut keyboard, &[QUOTE]), "");
+            keyboard.key_by_usage(held, true);
+            let event = one(keyboard.key_by_usage(key, true));
+            assert_eq!(event.character, None, "{held:#04x} {key:#04x}");
+            keyboard.key_by_usage(key, false);
+            keyboard.key_by_usage(held, false);
+            assert_eq!(typed_by_usage(&mut keyboard, &[0x08]), "e", "{held:#04x} {key:#04x}");
+        }
+        // Shift makes no command of them.
+        let mut keyboard = layout_named("us-intl");
+        typed_by_usage(&mut keyboard, &[QUOTE]);
+        assert_eq!(typed_with(&mut keyboard, &[LEFT_SHIFT], &[ENTER]), "'");
     }
 
     #[test]
