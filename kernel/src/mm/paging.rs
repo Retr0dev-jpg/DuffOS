@@ -96,8 +96,10 @@ pub(super) const ENTRY_ADDRESS: u64 = 0x000F_FFFF_FFFF_F000;
 pub const USER_BASE: u64 = duffos_abi::layout::USER_BASE;
 /// First address above the part of a program.
 pub const USER_END: u64 = duffos_abi::layout::USER_END;
-/// Most address spaces of programs that can exist at the same time.
-pub const MAX_USER_SPACES: usize = crate::task::MAX_TASKS;
+/// Most address spaces of programs that can exist at the same time: one for each program
+/// that can run, and some for those that are being started. Whether there is room for another
+/// program is only asked when it has been loaded, and several can be started at once.
+pub const MAX_USER_SPACES: usize = crate::user::MAX_PROGRAMS + 8;
 
 const CR0_WRITE_PROTECT: u64 = 1 << 16;
 const CR4_PAGE_GLOBAL: u64 = 1 << 7;

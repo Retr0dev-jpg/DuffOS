@@ -13,7 +13,9 @@
 //! error. A pointer is never used as one: the bytes behind it are copied
 //! out of or into the program's memory by way of its page tables
 //! ([`super::access`]), which fails, without a fault, where the program
-//! itself could not read or write. Text is checked to be UTF-8 after it was
+//! itself could not read or write. That can happen in the middle of a call as well:
+//! another thread of the program may have taken the memory away since the call looked at it.
+//! Text is checked to be UTF-8 after it was
 //! copied, so the program cannot change it in between.
 //!
 //! Nor is it enough to check a number: the processor goes on before the answer
@@ -22,7 +24,7 @@
 //! first use as a place in memory there is a
 //! [`speculation_barrier`](cpu::speculation_barrier). That is so for the number of
 //! the call here, for every copy out of and into the memory of a program
-//! ([`crate::mm::user`]), for the programs it has started and its sockets, for the
+//! ([`crate::mm::user`]), for the programs it has started, its threads and its sockets, for the
 //! place in a file (`duffos-fs`), for the parts of an executable (`duffos-exe`), for
 //! the texts of a menu (`duffos-gfx`) and for the place of a picture in a window.
 //! Whatever is found by comparing names, is only counted, or is the length of a copy
@@ -57,14 +59,14 @@ mod threads;
 mod volumes;
 mod window;
 
-use alloc::sync::Arc;
 
 use duffos_abi::Error;
 use duffos_abi::contract::LAST_CALL;
 
 pub(super) use files::{failed, file_error};
 
-use super::{Ended, Process};
+use super::ending::{Leaves, finish};
+use super::{Ended, Thread, current_thread};
 use crate::arch::cpu;
 use crate::arch::interrupts::InterruptFrame;
 
@@ -74,6 +76,8 @@ enum Outcome {
     Answer(u64),
     /// The program has asked to be ended, with this code.
     Exit(i32),
+    /// The thread has asked to be ended, with this value.
+    Leave(u32),
 }
 
 impl From<Result<u64, Error>> for Outcome {
@@ -87,7 +91,7 @@ impl From<Result<u64, Error>> for Outcome {
 
 /// Called for interrupt 0x80 from ring 3, with interrupts masked.
 pub fn handle(frame: &mut InterruptFrame) {
-    let Some(process) = super::current() else {
+    let Some(thread) = current_thread() else {
         frame.rax = Error::BadCall.to_answer();
         return;
     };
@@ -95,23 +99,25 @@ pub fn handle(frame: &mut InterruptFrame) {
     // held, and the CPU has put this code on the kernel stack of the task.
     // An interrupt that arrives now returns to this place.
     unsafe { cpu::enable_interrupts() };
-    let outcome = dispatch(&process, frame);
+    let outcome = dispatch(&thread, frame);
     // The way back to ring 3 is not to be interrupted half way.
     cpu::disable_interrupts();
     match outcome {
         Outcome::Answer(value) => frame.rax = value,
-        Outcome::Exit(code) => super::ending::finish(process, Ended::Exited(code)),
+        Outcome::Exit(code) => finish(thread, Leaves::WithAll(Ended::Exited(code))),
+        Outcome::Leave(value) => finish(thread, Leaves::Alone(value)),
     }
     // The border: this is where a program is ended that somebody wants
     // ended. It was woken for it if it waited inside the call.
-    if process.is_killed() {
-        super::ending::finish(process, Ended::Killed);
+    if thread.process.is_killed() {
+        finish(thread, Leaves::WithAll(Ended::Killed));
     }
 }
 
 /// Hands a call to the group its number belongs to. The numbers are given out
 /// in `duffos-abi`, for all groups at once.
-fn dispatch(process: &Arc<Process>, frame: &InterruptFrame) -> Outcome {
+fn dispatch(thread: &Thread, frame: &InterruptFrame) -> Outcome {
+    let process = &thread.process;
     // The number is the lower half of the register. The upper half is meant for
     // the calls about a window (64 to 79, and those from 192 on that are about
     // one): there it will say which of its windows a program means. A program has
@@ -143,7 +149,7 @@ fn dispatch(process: &Arc<Process>, frame: &InterruptFrame) -> Outcome {
         // 128: random numbers, universal time, libraries, more about programs.
         8 => general::call(process, number, a),
         // 144: threads.
-        9 => threads::call(process, number, a),
+        9 => threads::call(thread, number, a),
         // 160: volumes, more about files.
         10 => volumes::call(process, number, a),
         // 176: handles, pipes.

@@ -36,10 +36,11 @@ pub(super) fn call(process: &Arc<Process>, number: u64, a: [u64; 6]) -> Outcome 
 /// for room for the rest. Returns `false` if the program is being ended
 /// before all of it was taken.
 fn pipe_write(process: &Process, pipe: &Pipe, mut bytes: &[u8]) -> bool {
-    loop {
+    let all_taken = loop {
+        pipe.writers.enter();
         if pipe.abandoned.load(core::sync::atomic::Ordering::Acquire) {
             // Nobody reads any more.
-            return true;
+            break true;
         }
         let taken = {
             let mut data = pipe.data.lock();
@@ -50,16 +51,18 @@ fn pipe_write(process: &Process, pipe: &Pipe, mut bytes: &[u8]) -> bool {
         };
         bytes = &bytes[taken..];
         if taken > 0 {
-            process.wake_watcher();
+            process.watchers.wake_all_soon();
         }
         if bytes.is_empty() {
-            return true;
+            break true;
         }
         if process.is_killed() {
-            return false;
+            break false;
         }
         task::wait_timeout(WAIT_STEP_MS);
-    }
+    };
+    pipe.writers.leave();
+    all_taken
 }
 
 fn write(process: &Process, address: u64, length: u64) -> Result<u64, Error> {

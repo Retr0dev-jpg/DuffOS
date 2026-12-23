@@ -439,6 +439,8 @@ pub fn invalidate_page(address: u64) {
 /// CR4: a program cannot ask where the kernel has its tables (`sgdt`, `sidt`,
 /// `sldt`, `str`, `smsw`).
 const CR4_UMIP: u64 = 1 << 11;
+/// CR4: programs may change where FS and GS point without asking the kernel.
+const CR4_FSGSBASE: u64 = 1 << 16;
 /// CR4: the kernel never runs code from pages a program can reach.
 const CR4_SMEP: u64 = 1 << 20;
 /// CR4: the kernel never reads or writes pages a program can reach.
@@ -460,7 +462,9 @@ pub struct ProgramProtection {
 /// program by mistake. The kernel reaches the memory of a program through its
 /// own map of physical memory, never through the program's addresses, so this
 /// costs nothing. And a program is kept from asking the CPU where the tables of
-/// the kernel are, which would help it to find what it is not to know.
+/// the kernel are, which would help it to find what it is not to know, and from
+/// changing where FS and GS point, which it has to tell the kernel, so that each
+/// thread gets back what it had.
 pub fn protect_from_programs() -> ProgramProtection {
     let features = if cpuid(0, 0).eax >= 7 { cpuid(7, 0) } else { CpuidResult::default() };
     let protection = ProgramProtection {
@@ -468,7 +472,7 @@ pub fn protect_from_programs() -> ProgramProtection {
         smap: features.ebx & 1 << 20 != 0,
         umip: features.ecx & 1 << 2 != 0,
     };
-    let mut cr4 = read_cr4();
+    let mut cr4 = read_cr4() & !CR4_FSGSBASE;
     if protection.smep {
         cr4 |= CR4_SMEP;
     }
@@ -480,7 +484,8 @@ pub fn protect_from_programs() -> ProgramProtection {
     }
     // SAFETY: the three bits of CR4 are only set where CPUID reports the
     // feature, and no kernel mapping carries the user bit, so the first two
-    // cannot make a kernel access fail. The third is about programs alone.
+    // cannot make a kernel access fail. The third is about programs alone, and so is
+    // the one that is cleared: the kernel does not use the instructions it allows.
     unsafe { write_cr4(cr4) };
     protection
 }

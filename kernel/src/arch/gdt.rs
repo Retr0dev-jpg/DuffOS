@@ -251,10 +251,16 @@ pub unsafe fn load(cpu: usize) {
             "mov fs, {data:x}",
             "mov gs, {data:x}",
             "mov ss, {data:x}",
+            // The two that have a base of their own have the base zero now. The way out to a
+            // program empties a register whose segment is the kernel's, and what becomes of
+            // the base then is not the same everywhere; an empty one it leaves alone.
+            "mov fs, {none:x}",
+            "mov gs, {none:x}",
             "ltr {tss:x}",
             pointer = in(reg) &pointer,
             code = in(reg) KERNEL_CODE_SELECTOR as u64,
             data = in(reg) KERNEL_DATA_SELECTOR as u64,
+            none = in(reg) 0u64,
             tss = in(reg) tss_selector(cpu) as u64,
             scratch = out(reg) _,
             options(preserves_flags),

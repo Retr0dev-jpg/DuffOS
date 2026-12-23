@@ -16,6 +16,7 @@ use core::sync::atomic::{AtomicU64, Ordering};
 use super::memmap::PAGE_SIZE;
 use super::paging::{self, MapError};
 use crate::sync::SpinLock;
+use crate::task::MAX_TASKS;
 
 /// A mapped kernel stack: `[bottom, top)`.
 #[derive(Debug, Clone, Copy)]
@@ -44,8 +45,7 @@ static NEXT_SLOT: AtomicU64 = AtomicU64::new(paging::STACKS_BASE);
 
 /// Places of stacks that were freed: the address of the lowest page and the
 /// number of pages. As many as there can be tasks.
-static FREE_PLACES: SpinLock<[Option<(u64, usize)>; crate::task::MAX_TASKS]> =
-    SpinLock::new("stack-places", [None; crate::task::MAX_TASKS]);
+static FREE_PLACES: SpinLock<[Option<(u64, usize)>; MAX_TASKS]> = SpinLock::new("stack-places", [None; MAX_TASKS]);
 
 /// Allocates a stack of `pages` pages with a guard page below it.
 pub fn allocate(pages: usize) -> Result<KernelStack, MapError> {

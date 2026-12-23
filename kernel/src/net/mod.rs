@@ -58,8 +58,8 @@ use crate::boot;
 use crate::irq::Mode;
 use crate::klog::{log_fail, log_info, log_ok, log_warn};
 use crate::random;
-use crate::sync::{Mutex, SpinLock};
-use crate::task::{self, Level, MAX_TASKS, TaskId};
+use crate::sync::{Mutex, SpinLock, WaitList};
+use crate::task::{self, Level, TaskId};
 use crate::time;
 use crate::util::FixedString;
 
@@ -293,7 +293,7 @@ static BASE_TSC: AtomicU64 = AtomicU64::new(0);
 /// The latest answer of [`micros`].
 static LATEST_US: AtomicU64 = AtomicU64::new(0);
 /// The tasks that wait for something to happen to a socket.
-static WAITERS: SpinLock<[Option<TaskId>; MAX_TASKS]> = SpinLock::new("network-waiters", [None; MAX_TASKS]);
+static WAITERS: WaitList = WaitList::new();
 
 /// Microseconds since the network was started. The stack counts its time
 /// with this; a tick of the timer would be a hundred times too coarse. It never
@@ -371,26 +371,6 @@ pub fn settings_changed() {
         SETTINGS_CHANGED_MS.store(millis(), Ordering::Relaxed);
         SETTINGS_CHANGED.store(true, Ordering::Relaxed);
         kick();
-    }
-}
-
-/// Puts the calling task among those that are woken when something
-/// happens to a socket.
-fn add_waiter() {
-    let me = task::current();
-    let mut waiters = WAITERS.lock();
-    if waiters.contains(&Some(me)) {
-        return;
-    }
-    if let Some(free) = waiters.iter_mut().find(|slot| slot.is_none()) {
-        *free = Some(me);
-    }
-}
-
-fn wake_waiters() {
-    let waiters = core::mem::replace(&mut *WAITERS.lock(), [None; MAX_TASKS]);
-    for task in waiters.into_iter().flatten() {
-        task::wake(task);
     }
 }
 
@@ -553,7 +533,7 @@ fn run() {
             break;
         };
         if turn.changed {
-            wake_waiters();
+            WAITERS.wake_all();
         }
         let now_us = micros();
         if turn.busy {

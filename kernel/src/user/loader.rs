@@ -111,6 +111,8 @@ pub struct About {
 pub struct Loaded {
     pub space: AddressSpace,
     pub entry: UserEntry,
+    /// The first address above its stack.
+    pub stack_top: u64,
     /// What the program says about itself.
     pub about: About,
     /// How many parts of the file were loaded.
@@ -275,6 +277,7 @@ pub fn load(
             rsp: info_at,
             argument: info_at,
         },
+        stack_top: STACK_TOP,
         about: about(&image.manifest, path),
         parts: image.segments().len(),
         window,

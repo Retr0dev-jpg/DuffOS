@@ -289,13 +289,6 @@ impl Program {
         }
     }
 
-    fn task(&self) -> Option<TaskId> {
-        match &self.runner {
-            Runner::Starting => None,
-            Runner::Process(process) => process.task(),
-        }
-    }
-
     /// The number of the program; zero while it is being started.
     fn number(&self) -> u32 {
         match &self.runner {
@@ -319,8 +312,6 @@ pub struct ProgramInfo {
     pub program: u32,
     /// The memory the program has, in bytes.
     pub memory_bytes: u64,
-    /// The task of the program, once it runs.
-    pub task: Option<TaskId>,
     /// The number of the program's window.
     pub window: u32,
     /// What the title bar of the window says.
@@ -836,7 +827,6 @@ pub fn programs() -> Vec<ProgramInfo> {
                 icon: program.identity.icon,
                 program: program.number(),
                 memory_bytes: 0,
-                task: program.task(),
                 window: program.window.id(),
                 title: program.window.title(),
                 unsaved: program.window.has_unsaved(),

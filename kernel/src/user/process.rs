@@ -5,31 +5,35 @@ use alloc::collections::VecDeque;
 use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
-use core::fmt::{self, Write};
-use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use core::fmt;
+use core::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
 
 use duffos_abi::Error;
-use duffos_abi::layout::{HEAP_BASE, STACK_BYTES, STACK_TOP};
+use duffos_abi::layout::{HEAP_BASE, STACK_BYTES};
+use duffos_kcore::futex::Waiters;
+use duffos_kcore::stackplaces::StackPlaces;
+use duffos_kcore::tasks::TaskSet;
+use duffos_kcore::threads::{MOST_THREADS, Threads};
 
 use super::fault::Fault;
-use super::level::{self, ProgramLevel};
-use super::reap;
+use super::thread::{Detail, FIRST, Thread};
+use super::{current_thread, level, reap};
 use crate::gui::window::Window;
 use crate::mm::memmap::PAGE_SIZE;
 use crate::mm::user::{Access, AddressSpace};
-use crate::sync::{Mutex, SpinLock};
+use crate::sync::{Mutex, SpinLock, WaitList};
 use crate::task::{self, TaskId};
 use crate::time;
-use crate::util::FixedString;
 
-/// The longest words that are kept about the last error of a program.
-const DETAIL_BYTES: usize = 200;
 /// What a program has written and nobody has read yet is kept up to this
 /// size; a program that writes more waits for its reader.
 pub(super) const OUTPUT_BYTES: usize = 16 * 1024;
 /// How long a wait inside the kernel goes on before it looks again whether
 /// it is still wanted.
 pub(super) const WAIT_STEP_MS: u64 = 20;
+/// How far below the stack of the first thread an address may lie for the program to have
+/// run into it by using more stack than there is.
+const STACK_EDGE: u64 = 0x10_0000;
 
 /// How a program came to its end.
 #[derive(Clone, Copy, Debug)]
@@ -57,14 +61,20 @@ pub(super) struct Pipe {
     /// Room for [`OUTPUT_BYTES`] is set aside when the pipe is made, so
     /// that nothing is allocated while the lock is held.
     pub(super) data: SpinLock<VecDeque<u8>>,
+    /// The threads that wait for room.
+    pub(super) writers: WaitList,
     /// Nobody is going to read any more: what is written is thrown away.
     pub(super) abandoned: AtomicBool,
 }
 
-/// The memory of a program: its address space and the list of what it has
-/// asked for while it ran.
+/// The memory of a program: its address space, the list of what it has
+/// asked for while it ran, and the stacks of its threads.
 pub(super) struct Memory {
     pub space: AddressSpace,
+    /// The lowest address of the stack of the first thread. The stacks of the others are
+    /// below it, and below those ends the region for memory on request.
+    first_stack: u64,
+    stacks: StackPlaces,
     /// Next address in the region for memory on request that was never
     /// handed out.
     next: u64,
@@ -76,29 +86,60 @@ pub(super) struct Memory {
 }
 
 impl Memory {
-    pub(super) fn new(space: AddressSpace) -> Self {
+    /// The memory of a program that was just loaded, with a stack for its first thread that
+    /// ends at `stack_top`.
+    pub(super) fn new(space: AddressSpace, stack_top: u64) -> Self {
+        let first_stack = stack_top - STACK_BYTES;
         Self {
             space,
+            first_stack,
+            stacks: StackPlaces::new(first_stack),
             next: HEAP_BASE,
             blocks: Vec::new(),
             free: Vec::new(),
         }
     }
 
-    /// End of the region for memory on request: it stops a good way below
-    /// the stack, whose own guard page lies in between.
-    const HEAP_END: u64 = STACK_TOP - STACK_BYTES - 0x1000_0000;
+    /// How many pages `bytes` are, if the program may have as many more.
+    fn pages_for(&self, bytes: u64) -> Result<usize, Error> {
+        let pages = usize::try_from(bytes.div_ceil(PAGE_SIZE)).map_err(|_| Error::NoMemory)?;
+        if pages <= self.space.limit_pages().saturating_sub(self.space.pages()) { Ok(pages) } else { Err(Error::NoMemory) }
+    }
+
+    /// Makes a stack of `bytes`, whole pages, for the thread `thread`. Returns the first address
+    /// above it.
+    pub(super) fn map_stack(&mut self, thread: u32, bytes: u64) -> Result<u64, Error> {
+        let pages = self.pages_for(bytes)?;
+        let stack = self.stacks.take(thread, bytes).ok_or(Error::NoMemory)?;
+        if self.space.map_range(stack.start, pages, Access::DATA).is_err() {
+            self.stacks.give_back(thread);
+            return Err(Error::NoMemory);
+        }
+        Ok(stack.end)
+    }
+
+    /// Takes the stack away that [`Self::map_stack`] made for the thread `thread`, if it did.
+    pub(super) fn unmap_stack(&mut self, thread: u32) {
+        if let Some(stack) = self.stacks.give_back(thread) {
+            self.space.unmap_range(stack.start, ((stack.end - stack.start) / PAGE_SIZE) as usize);
+        }
+    }
+
+    /// The thread whose stack is full, if somebody has wanted something at `address` where the
+    /// program has no memory.
+    pub(super) fn whose_stack_is_full(&self, address: u64) -> Option<u32> {
+        if (self.first_stack - STACK_EDGE..self.first_stack).contains(&address) {
+            return Some(FIRST);
+        }
+        self.stacks.who_is_full(address)
+    }
 
     /// Hands out `bytes` of new memory, filled with zeros.
     pub(super) fn map(&mut self, bytes: u64) -> Result<u64, Error> {
         if bytes == 0 {
             return Err(Error::BadArgument);
         }
-        let pages = bytes.div_ceil(PAGE_SIZE);
-        if pages > (self.space.limit_pages() - self.space.pages().min(self.space.limit_pages())) as u64 {
-            return Err(Error::NoMemory);
-        }
-        let pages = pages as usize;
+        let pages = self.pages_for(bytes)?;
         self.blocks.try_reserve(1).map_err(|_| Error::NoMemory)?;
         self.free.try_reserve(1).map_err(|_| Error::NoMemory)?;
         // A block that came back and is large enough, or new addresses.
@@ -108,7 +149,7 @@ impl Memory {
             None => self.next,
         };
         let end = address + pages as u64 * PAGE_SIZE;
-        if end > Self::HEAP_END {
+        if end > self.first_stack - StackPlaces::ALL_BYTES {
             return Err(Error::NoMemory);
         }
         self.space.map_range(address, pages, Access::DATA).map_err(|_| Error::NoMemory)?;
@@ -148,6 +189,14 @@ impl Memory {
     }
 }
 
+/// The programs that a program has started and not let go of yet.
+#[derive(Default)]
+pub(super) struct Children {
+    pub(super) held: Vec<Child>,
+    /// How many more its threads are about to start.
+    pub(super) starting: usize,
+}
+
 /// A program that runs, or one that has ended and is still remembered by
 /// whoever started it.
 pub struct Process {
@@ -164,13 +213,18 @@ pub struct Process {
     pub(super) system: bool,
     /// Its start and its end are not written to the log.
     pub(super) quiet: bool,
-    /// Slot of its task in the scheduler's table, plus one; zero until the
-    /// task runs.
-    pub(super) task: AtomicUsize,
+    /// Its threads, and how it ends once one of them has done something that ends it. Taken
+    /// before the lock of the scheduler, never the other way round.
+    pub(super) threads: SpinLock<Threads<Ended>>,
+    /// Its threads that wait until others change a number in its memory.
+    pub(super) waiters: SpinLock<Waiters<MOST_THREADS>>,
+    /// How long those of its threads have had a processor whose tasks have been freed.
+    pub(super) spent: Arc<AtomicU64>,
     /// `None` once the memory has been freed.
     pub(super) memory: Mutex<Option<Memory>>,
-    /// How urgent it is.
-    pub(super) level: ProgramLevel,
+    /// How urgent it is, as the user has said, or whoever has started it: a
+    /// [`Level`](task::Level). What each thread has said stands with the threads.
+    pub(super) level: AtomicU8,
     /// Somebody wants the program ended.
     pub(super) kill: AtomicBool,
     pub(super) ended: SpinLock<Option<Ended>>,
@@ -182,17 +236,10 @@ pub struct Process {
     pub(super) released: AtomicBool,
     /// What it writes, if somebody reads it.
     pub(super) output: Option<Pipe>,
-    /// Slot of the task that waits for the program's output or end, plus
-    /// one.
-    pub(super) watcher: AtomicUsize,
-    /// Slot of the task that started the program and has not let go of it,
-    /// plus one.
-    pub(super) owner: AtomicUsize,
+    /// The tasks that wait for the program's output or end.
+    pub(super) watchers: WaitList,
     /// The programs it has started and not let go of yet.
-    pub(super) children: Mutex<Vec<Child>>,
-    /// The words that go with its last error, where the error has some:
-    /// what is damaged on a volume, why a program could not be started.
-    pub(super) detail: SpinLock<FixedString<DETAIL_BYTES>>,
+    pub(super) children: Mutex<Children>,
     /// Its current folder, a normalized absolute path: where the paths it
     /// passes are read from that do not begin at the root.
     pub(super) folder: Mutex<String>,
@@ -259,10 +306,9 @@ impl Process {
         *self.folder.lock() = folder;
     }
 
-    /// The task of the program, once it runs. Asked for in the one order that everybody
-    /// sees, for the start of a program counts on that (`start_image`).
-    pub fn task(&self) -> Option<TaskId> {
-        self.task.load(Ordering::SeqCst).checked_sub(1).map(TaskId::from_index)
+    /// The tasks of its threads, but for those that are over.
+    fn tasks(&self) -> TaskSet {
+        self.threads.lock().running().fold(TaskSet::EMPTY, |set, (slot, _)| set.with(slot))
     }
 
     /// How the program came to its end, if it has.
@@ -270,17 +316,22 @@ impl Process {
         *self.ended.lock()
     }
 
-    /// Keeps the words that go with the error the program is about to be
-    /// told of.
-    pub(super) fn set_detail(&self, words: fmt::Arguments<'_>) {
-        let mut detail = FixedString::new();
-        let _ = detail.write_fmt(words);
-        *self.detail.lock() = detail;
+    /// The thread of the program that is running, if it is one of this one.
+    fn calling(&self) -> Option<Arc<Thread>> {
+        current_thread().filter(|thread| thread.process.id == self.id)
     }
 
-    /// The words that go with the last error the program was told of.
-    pub(super) fn detail(&self) -> FixedString<DETAIL_BYTES> {
-        *self.detail.lock()
+    /// Keeps the words that go with the error that the calling thread of the program is about to
+    /// be told of. Each has its own: what one of them is told is not what another one asked.
+    pub(super) fn set_detail(&self, words: fmt::Arguments<'_>) {
+        if let Some(thread) = self.calling() {
+            thread.set_detail(words);
+        }
+    }
+
+    /// The words that go with the last error the calling thread was told of.
+    pub(super) fn detail(&self) -> Detail {
+        self.calling().map_or(Detail::new(), |thread| thread.detail())
     }
 
     /// Whether somebody wants the program ended.
@@ -288,35 +339,35 @@ impl Process {
         self.kill.load(Ordering::Acquire)
     }
 
+    /// Wakes all threads of the program.
     pub(super) fn wake(&self) {
-        if let Some(task) = self.task() {
-            task::wake(task);
-        }
+        task::wake_all(self.tasks());
     }
 
-    /// Wakes the program because there is room again for what it writes. Neither side
-    /// makes room for the other: with a change of the tasks after each line, both would do
-    /// little else.
-    fn wake_writer(&self) {
-        if let Some(task) = self.task() {
-            task::wake_soon(task);
-        }
-    }
-
-    pub(super) fn wake_watcher(&self) {
-        if let Some(slot) = self.watcher.load(Ordering::Acquire).checked_sub(1) {
-            task::wake_soon(TaskId::from_index(slot));
-        }
-    }
-
-    /// Asks for the program to be ended. It ends at its next step across
-    /// the border to the kernel.
+    /// Asks for the program to be ended. Each of its threads ends at its next step across
+    /// the border to the kernel, and the program with the last of them.
     pub fn kill(&self) {
-        self.kill.store(true, Ordering::Release);
-        // It is not to wait in line for that.
+        self.kill.store(true, Ordering::SeqCst);
+        // They are not to wait in line for that.
         level::follow(self);
-        // If it waits inside a system call, it has to look.
-        self.wake();
+        let tasks = self.tasks();
+        // Those that wait inside a system call have to look, and those that compute on another
+        // processor need not do so until the next tick.
+        task::wake_all(tasks);
+        task::interrupt(tasks);
+    }
+
+    /// One of its threads has done something that ends the program. Returns whether that is
+    /// how it ends: something else can have been faster.
+    pub(super) fn end(&self, ended: Ended) -> bool {
+        let (is_first, is_alone) = {
+            let mut threads = self.threads.lock();
+            (threads.end(ended), threads.is_alone())
+        };
+        if is_first && !is_alone {
+            self.kill();
+        }
+        is_first
     }
 
     /// Runs `f` with the memory of the program.
@@ -351,8 +402,10 @@ impl Process {
                 count
             };
             if count > 0 {
-                // There is room again, if the program waits for it.
-                self.wake_writer();
+                // There is room again, if the program waits for it. Neither side makes
+                // room for the other: with a change of the tasks after each line, both
+                // would do little else.
+                pipe.writers.wake_all_soon();
                 Some(Ok(count))
             } else if over {
                 Some(Err(Error::Ended))
@@ -427,16 +480,14 @@ impl Drop for Child {
         if let Some(pipe) = &self.process.output {
             pipe.abandoned.store(true, Ordering::Release);
             // If the program waits for room in the pipe, it need not.
-            self.process.wake_writer();
+            pipe.writers.wake_all_soon();
         }
-        self.process.watcher.store(0, Ordering::Release);
-        self.process.owner.store(0, Ordering::Release);
     }
 }
 
 /// Waits until `ready` has something to return, for `timeout_ms` at most
 /// ([`duffos_abi::FOREVER`]: without a limit), or until `stop` says that
-/// the wait is no longer wanted. The calling task becomes the one that
+/// the wait is no longer wanted. The calling task is one of those that
 /// `process` wakes when it writes or ends.
 fn wait_for<T>(
     process: &Process,
@@ -446,24 +497,26 @@ fn wait_for<T>(
 ) -> Result<T, Error> {
     let started = time::ticks();
     let ticks = timeout_ms.div_ceil(time::MS_PER_TICK);
-    process.watcher.store(task::current().index() + 1, Ordering::Release);
-    loop {
+    let result = loop {
+        process.watchers.enter();
         // The kernel's own task is the one that cleans up after programs;
         // while it waits for one itself, nobody else would.
         if task::current() == TaskId::KERNEL {
             reap();
         }
         if let Some(result) = ready() {
-            return Ok(result);
+            break Ok(result);
         }
         if stop() {
-            return Err(Error::Interrupted);
+            break Err(Error::Interrupted);
         }
         let waited = time::ticks().saturating_sub(started);
         if timeout_ms != duffos_abi::FOREVER && waited >= ticks {
-            return Err(Error::TimedOut);
+            break Err(Error::TimedOut);
         }
         let left = if timeout_ms == duffos_abi::FOREVER { u64::MAX } else { (ticks - waited) * time::MS_PER_TICK };
         task::wait_timeout(left.min(WAIT_STEP_MS));
-    }
+    };
+    process.watchers.leave();
+    result
 }

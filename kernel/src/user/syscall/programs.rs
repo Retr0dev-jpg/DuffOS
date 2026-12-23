@@ -2,7 +2,6 @@
 //! ends.
 
 use alloc::sync::Arc;
-use alloc::vec::Vec;
 use core::fmt::Write;
 
 use duffos_abi::{Error, ExitInfo, call, ended};
@@ -61,24 +60,38 @@ fn spawn(process: &Process, path: u64, path_len: u64, arguments: u64, arguments_
         };
     }
     {
+        // The place is taken before the program is started, which takes a while: other
+        // threads may start some meanwhile.
         let mut children = process.children.lock();
-        if children.len() >= MAX_CHILDREN {
+        let more = children.starting + 1;
+        if children.held.len() + more > MAX_CHILDREN {
             return Err(Error::TooManyPrograms);
         }
-        children.try_reserve(1).map_err(|_| Error::NoMemory)?;
+        children.held.try_reserve(more).map_err(|_| Error::NoMemory)?;
+        children.starting = more;
     }
     // The new program starts in the folder this one is in.
-    let child = user::start(&path, &arguments, flags & duffos_abi::SPAWN_CAPTURE != 0, &process.folder()).map_err(refused)?;
-    let id = child.id();
-    process.children.lock().push(child);
-    Ok(id as u64)
+    let started = user::start(&path, &arguments, flags & duffos_abi::SPAWN_CAPTURE != 0, &process.folder());
+    let mut children = process.children.lock();
+    children.starting -= 1;
+    match started {
+        Ok(child) => {
+            let id = child.id();
+            children.held.push(child);
+            Ok(id as u64)
+        }
+        Err(error) => {
+            drop(children);
+            Err(refused(error))
+        }
+    }
 }
 
 /// The program with the number `id`, if this program started it and has
 /// not let go of it.
 fn child_of(process: &Process, id: u64) -> Result<Arc<Process>, Error> {
     let children = process.children.lock();
-    let child = children.iter().find(|child| child.id() as u64 == id).ok_or(Error::NoSuchProgram)?;
+    let child = children.held.iter().find(|child| child.id() as u64 == id).ok_or(Error::NoSuchProgram)?;
     cpu::speculation_barrier();
     Ok(child.process())
 }
@@ -117,11 +130,9 @@ fn wait(process: &Process, id: u64, milliseconds: u64, info: u64) -> Result<u64,
         copy_out(process, info, duffos_abi::bytes_of(&record))?;
     }
     // With the answer given, the program lets go of the one it waited for.
-    let released: Vec<Child> = {
-        let mut children = process.children.lock();
-        let (gone, kept) = core::mem::take(&mut *children).into_iter().partition(|other| other.id() as u64 == id);
-        *children = kept;
-        gone
+    let released: Option<Child> = {
+        let children = &mut process.children.lock().held;
+        children.iter().position(|other| other.id() as u64 == id).map(|index| children.remove(index))
     };
     drop(released);
     Ok(0)

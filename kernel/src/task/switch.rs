@@ -4,11 +4,11 @@
 use core::arch::global_asm;
 use core::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 
-use super::{SCHEDULER, TASK_SLOTS, exit};
-use crate::arch::cpu;
+use super::{SCHEDULER, TASK_SLOTS, UserTask, exit};
+use crate::arch::cpu::{self, IrqGuard};
 use crate::arch::fpu::{self, Area, Registers};
 use crate::arch::gdt;
-use crate::arch::percpu;
+use crate::arch::percpu::{self, PerCpu};
 use crate::arch::speculation;
 use crate::mm::tlb::{self, SpaceId};
 use crate::sync;
@@ -17,6 +17,8 @@ use crate::time::Deadline;
 /// How long the stack of a task may still be in use after the task was found
 /// ready to run. It takes the processor that leaves it a few instructions.
 const PATIENCE_MS: u64 = 10_000;
+/// The register that says where the segment register FS points.
+const MSR_FS_BASE: u32 = 0xC000_0100;
 
 /// What the switch itself reads and writes of a task, without the lock of the
 /// scheduler: that one is not held across a switch. So it stands apart from
@@ -35,6 +37,8 @@ pub(super) struct Context {
     /// The address space of a program, as the number of its [`SpaceId`]; zero
     /// for a task that goes on with whichever is loaded.
     space: AtomicUsize,
+    /// Where FS points for the thread of a program.
+    base: AtomicU64,
     /// The vector registers of a program.
     registers: Registers,
 }
@@ -48,16 +52,18 @@ impl Context {
             on_cpu: AtomicBool::new(false),
             kernel_stack: AtomicU64::new(0),
             space: AtomicUsize::new(0),
+            base: AtomicU64::new(0),
             registers: Registers::new(),
         }
     }
 
     /// The slot gets a new task, which has not run yet. With the lock of the
     /// scheduler held, and before the task is in its table.
-    pub(super) fn prepare(&self, rsp: u64, kernel_stack: u64, space: Option<SpaceId>, registers: Option<&Area>) {
+    pub(super) fn prepare(&self, rsp: u64, kernel_stack: u64, user: Option<&UserTask>, registers: Option<&Area>) {
         self.rsp.store(rsp, Ordering::Relaxed);
         self.kernel_stack.store(kernel_stack, Ordering::Relaxed);
-        self.space.store(space.map_or(0, SpaceId::to_number), Ordering::Relaxed);
+        self.space.store(user.map_or(0, |user| user.space.to_number()), Ordering::Relaxed);
+        self.base.store(user.map_or(0, |user| user.base), Ordering::Relaxed);
         self.registers.prepare(registers);
     }
 
@@ -208,6 +214,9 @@ pub(super) fn switch_to(switch: Option<Switch>) {
         if space.is_some() {
             tlb::enter(space);
         }
+        if space.is_some() {
+            load_base(cpu, next.base.load(Ordering::Relaxed));
+        }
         speculation::switch(cpu, space.map(SpaceId::serial));
         // An interrupt that arrives while the next task is in ring 3 must
         // land on that task's kernel stack.
@@ -215,6 +224,31 @@ pub(super) fn switch_to(switch: Option<Switch>) {
         duffos_switch_context(previous.rsp.as_ptr(), next.rsp.load(Ordering::Relaxed), previous.on_cpu.as_ptr());
     }
     // Some other task switched back to this one, maybe on another processor.
+}
+
+/// Makes FS point to `base` for the thread that runs next, or runs, in ring 3. Interrupts must
+/// be masked, and `base` is zero or an address in the part of a program.
+///
+/// A thread can load a selector into FS itself, which makes it point to zero behind the
+/// kernel's back. So whatever the last one had is only good for this one if it was zero:
+/// what goes on between two programs is nothing that one of them could rely on. Programs
+/// without threads never have another one, and for them nothing is done here.
+fn load_base(cpu: &PerCpu, base: u64) {
+    if base != 0 || cpu.base.load(Ordering::Relaxed) != 0 {
+        cpu.base.store(base, Ordering::Relaxed);
+        // SAFETY: every processor that runs 64-bit code has this register, and takes any
+        // address of the part of a program for it. The kernel does not use FS.
+        unsafe { cpu::wrmsr(MSR_FS_BASE, base) };
+    }
+}
+
+/// FS points to `base` for the calling thread of a program from here on: zero or an address in
+/// the part of the program.
+pub fn set_base(base: u64) {
+    let _irq = IrqGuard::new();
+    let cpu = percpu::this();
+    CONTEXTS[cpu.current.load(Ordering::Relaxed)].base.store(base, Ordering::Relaxed);
+    load_base(cpu, base);
 }
 
 /// Waits until the processor that is on the stack of a task has left it.
@@ -236,7 +270,7 @@ pub(super) extern "sysv64" fn task_start() -> ! {
     let (entry, user) = SCHEDULER
         .lock()
         .current_task(percpu::this())
-        .map_or((None, None), |task| (task.entry.take(), task.user));
+        .map_or((None, None), |task| (task.entry.take(), task.user.as_ref().map(|user| user.entry)));
     // SAFETY: the interrupt tables were set up long before the first task
     // was created, and no lock is held here.
     unsafe { cpu::enable_interrupts() };
@@ -244,6 +278,10 @@ pub(super) extern "sysv64" fn task_start() -> ! {
         entry();
     }
     if let Some(user) = user {
+        // The border between the kernel and the program is crossed here as well: if the
+        // program is to end, this thread runs nothing of it.
+        cpu::disable_interrupts();
+        crate::user::at_border();
         // SAFETY: the task was created with the address space of a program,
         // which the switch to it has loaded; the loader has put code at
         // `rip` and a stack at `rsp`, both in the program's own part. If

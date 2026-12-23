@@ -4,27 +4,27 @@
 use alloc::collections::VecDeque;
 use alloc::string::String;
 use alloc::sync::Arc;
-use alloc::vec::Vec;
 use core::fmt;
-use core::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 
 use duffos_abi::Error;
 use duffos_abi::layout::STACK_BYTES;
 use duffos_exe::ExeError;
 use duffos_fs::FsError;
+use duffos_kcore::futex::Waiters;
+use duffos_kcore::threads::Threads;
 use duffos_lang::{Plain, Say, Speaker, say};
 
-use super::level::{self, ProgramLevel};
-use super::process::{Memory, OUTPUT_BYTES, Pipe};
-use super::{BY_TASK, Child, LIMIT_PAGES, MAX_PROGRAMS, OPEN, PROCESSES, Process, STOPPING, loader, rescue, syscall};
+use super::process::{Children, Memory, OUTPUT_BYTES, Pipe};
+use super::thread::{self, FIRST};
+use super::{Child, LIMIT_PAGES, MAX_PROGRAMS, OPEN, PROCESSES, Process, STOPPING, current_thread, level, loader, rescue, syscall};
 use crate::apps::{self, Place, WindowError};
 use crate::gui::window::Window;
 use crate::klog::{log_fail, log_ok, log_warn};
 use crate::mm::memmap::PAGE_SIZE;
 use crate::mm::user::UserMapError;
-use crate::sync::{Mutex, SpinLock};
-use crate::task::{self, TaskError};
-use crate::util::FixedString;
+use crate::sync::{Mutex, SpinLock, WaitList};
+use crate::task::{Level, TaskError};
 
 /// The folder of the programs that belong to the system.
 const SYSTEM_PROGRAMS: [&str; 2] = ["System", "Apps"];
@@ -245,15 +245,16 @@ pub(super) fn start_image(file: &[u8], path: &str, arguments: &[u8], folder: &st
     }
     if let Ok(child) = &started {
         // Everything about the start has been said: the program may run. First this, then
-        // the look for its task. That one does it the other way round, and all in one
-        // order that both see, so at least one of them notices the other.
+        // the look for its task. That one does it the other way round, and says that it is
+        // there behind the same lock behind which it is looked for, so at least one of them
+        // notices the other.
         child.process.released.store(true, Ordering::SeqCst);
         child.process.wake();
     }
     started
 }
 
-/// Makes the record and the task of a program whose executable was loaded.
+/// Makes the record and the first thread of a program whose executable was loaded.
 fn start_loaded(
     loaded: loader::Loaded,
     id: u32,
@@ -269,6 +270,7 @@ fn start_loaded(
             .map_err(|_| StartError::Memory(UserMapError::OutOfMemory))?;
         Some(Pipe {
             data: SpinLock::new("program-output", data),
+            writers: WaitList::new(),
             abandoned: AtomicBool::new(false),
         })
     } else {
@@ -283,18 +285,18 @@ fn start_loaded(
         registry_id: loaded.about.id,
         system,
         quiet: options.quiet,
-        task: AtomicUsize::new(0),
-        level: ProgramLevel::for_child_of(super::current().as_deref()),
-        memory: Mutex::new("program-memory", Some(Memory::new(loaded.space))),
+        threads: SpinLock::new("program-threads", Threads::new(Level::Normal)),
+        waiters: SpinLock::new("program-waiters", Waiters::new()),
+        spent: Arc::new(AtomicU64::new(0)),
+        level: AtomicU8::new(level::for_child_of(current_thread().as_deref()) as u8),
+        memory: Mutex::new("program-memory", Some(Memory::new(loaded.space, loaded.stack_top))),
         kill: AtomicBool::new(false),
         ended: SpinLock::new("program-end", None),
         reaped: AtomicBool::new(false),
         released: AtomicBool::new(false),
         output,
-        watcher: AtomicUsize::new(0),
-        owner: AtomicUsize::new(task::current().index() + 1),
-        children: Mutex::new("program-children", Vec::new()),
-        detail: SpinLock::new("program-error", FixedString::new()),
+        watchers: WaitList::new(),
+        children: Mutex::new("program-children", Children::default()),
         folder: Mutex::new("program-folder", String::from(folder)),
         window,
     });
@@ -306,12 +308,7 @@ fn start_loaded(
         }
         processes.push(process.clone());
     }
-    let spawned = {
-        let process = process.clone();
-        let level = level::wanted(&process);
-        task::spawn_program(&process.name.clone(), level, space, loaded.entry, move || attach(process))
-    };
-    if let Err(error) = spawned {
+    if let Err(error) = thread::begin(&process, FIRST, &process.name, Level::Normal, space, loaded.entry, 0) {
         PROCESSES.lock().retain(|other| other.id != id);
         return Err(StartError::Task(error));
     }
@@ -327,23 +324,6 @@ fn start_loaded(
         );
     }
     Ok(Child { process })
-}
-
-/// First thing the task of a program does, still in the kernel: it makes
-/// itself known as the task of that program.
-fn attach(process: Arc<Process>) {
-    let slot = task::current().index();
-    process.task.store(slot + 1, Ordering::SeqCst);
-    let previous = BY_TASK[slot].lock().replace(process.clone());
-    // Freed, if it is the last hold, with the lock released.
-    drop(previous);
-    // Its window may have come to the front before there was a task to tell.
-    level::follow(&process);
-    // Whoever started the program writes its lines to the log first, so
-    // that what the program says never comes before them.
-    while !process.released.load(Ordering::SeqCst) {
-        task::wait();
-    }
 }
 
 /// Number of programs that were started since boot.

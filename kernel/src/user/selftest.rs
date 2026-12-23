@@ -14,8 +14,9 @@
 //!   kernel and a number that names no call (both must be refused, not
 //!   fatal), looks whether a call leaves its registers alone and whether the
 //!   ones for vectors are clean, keeps its own number at a fixed address and in
-//!   two of those registers across three sleeps, and asks for memory and gives
-//!   it back. Two copies run at once: each must find its own number. It ends
+//!   two of those registers across three sleeps, asks for memory and gives
+//!   it back, and starts another thread, which it waits for in both ways there are.
+//!   Two copies run at once: each must find its own number. It ends
 //!   with code 0, or with the number of the check that failed.
 //! * `k`: writes into the kernel's memory. The CPU refuses, and the kernel
 //!   ends the program.
@@ -33,7 +34,7 @@ use core::arch::global_asm;
 use core::fmt;
 
 use duffos_abi::layout::STACK_TOP;
-use duffos_abi::{ABI_VERSION, Error, call};
+use duffos_abi::{ABI_VERSION, Error, ThreadSpec, call};
 
 use super::start::{Options, start_image};
 use super::{Child, Ended, StartError};
@@ -186,10 +187,65 @@ global_asm!(
         test rax, rax
         jnz 8f
 
+        // Check 9: another thread runs in the same memory, with a stack of its own. FS
+        // points for it, and for it alone, to a number that it changes, while this one
+        // waits for that. What these calls do not look at has to be zero.
+        mov r14d, 9
+        sub rsp, 96
+        mov rbx, rsp
+        mov dword ptr [rbx + 64], 0       // the number, behind the record
+        lea rax, [rip + 13f]
+        mov [rbx], rax                    // where it begins
+        mov [rbx + 8], rbx                // what it is given
+        mov qword ptr [rbx + 16], 0       // the usual stack
+        lea rax, [rbx + 64]
+        mov [rbx + 24], rax               // where FS points
+        mov qword ptr [rbx + 32], 0       // no name, no level, no flags
+        mov qword ptr [rbx + 40], 0
+        mov qword ptr [rbx + 48], 0
+        mov rdi, rbx
+        mov esi, {thread_spec}
+        xor edx, edx
+        mov eax, {thread_start}
+        int 0x80
+        test rax, rax
+        js 8f
+        mov r12, rax
+    14:
+        lea rdi, [rbx + 64]
+        xor esi, esi
+        mov edx, {patience}
+        mov eax, {futex_wait}
+        int 0x80
+        cmp rax, 1                        // woken, or it was changed before
+        ja 8f
+        cmp dword ptr [rbx + 64], 0
+        je 14b
+        mov rdi, r12
+        mov esi, {patience}
+        xor edx, edx
+        mov eax, {thread_join}
+        int 0x80
+        cmp rax, 33
+        jne 8f
+        add rsp, 96
+
         xor r14d, r14d
     8:
         mov edi, r14d
         mov eax, {exit}
+        int 0x80
+        ud2
+
+    13:
+        mov dword ptr fs:[0], 1
+        lea rdi, [rdi + 64]
+        mov esi, 1
+        mov eax, {futex_wake}
+        int 0x80
+        mov edi, 33
+        xor esi, esi
+        mov eax, {thread_exit}
         int 0x80
         ud2
 
@@ -242,6 +298,13 @@ global_asm!(
     memory_unmap = const call::MEMORY_UNMAP,
     uptime = const call::UPTIME,
     exit = const call::EXIT,
+    thread_start = const call::THREAD_START,
+    thread_join = const call::THREAD_JOIN,
+    thread_exit = const call::THREAD_EXIT,
+    futex_wait = const call::FUTEX_WAIT,
+    futex_wake = const call::FUTEX_WAKE,
+    thread_spec = const size_of::<ThreadSpec>(),
+    patience = const TIMEOUT_MS,
     kernel = const KERNEL_ADDRESS,
     own_slot = const OWN_SLOT,
     bad_address = const -(Error::BadAddress as i64),

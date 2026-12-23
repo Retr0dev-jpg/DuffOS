@@ -2,6 +2,8 @@
 
 use crate::arch::interrupts;
 use crate::klog::{log_fail, log_info, log_ok, log_warn};
+use crate::mm::memmap::PAGE_SIZE;
+use crate::task;
 use crate::user;
 use crate::util::Mib;
 
@@ -47,6 +49,12 @@ pub fn start_user_space() {
         Mib(space.program_limit),
         Mib(space.reserved)
     );
+    log_ok!(
+        "Started threads of programs (up to {} in each, {} in all; {} KiB of stack in the kernel for each)",
+        duffos_abi::thread::MAX_THREADS,
+        task::MAX_PROGRAM_TASKS,
+        task::STACK_PAGES as u64 * PAGE_SIZE / 1024
+    );
     log_ok!("Started program loader (ELF64 for x86_64 with a DuffOS note, linked to a fixed address)");
     match user::carried_copy_bytes() {
         0 => log_warn!(
@@ -60,7 +68,7 @@ pub fn start_user_space() {
     match user::self_test() {
         Ok(test) => {
             log_ok!(
-                "Verified user space ({} test programs in {} ms: system calls from ring 3, bad pointers and unknown calls refused, two copies with memory of their own, a write to kernel memory contained, an endless loop ended from outside)",
+                "Verified user space ({} test programs in {} ms: system calls from ring 3, bad pointers and unknown calls refused, two copies with memory and threads of their own, a write to kernel memory contained, an endless loop ended from outside)",
                 test.programs,
                 test.elapsed_ms
             );

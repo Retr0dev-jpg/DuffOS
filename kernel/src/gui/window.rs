@@ -29,7 +29,7 @@ use crate::arch::cpu;
 use crate::drivers::framebuffer::Color;
 use crate::klog::test_line;
 use crate::settings;
-use crate::sync::{Mutex, SpinLock};
+use crate::sync::{Mutex, SpinLock, WaitList};
 use crate::task::{self, TaskId};
 use crate::time;
 
@@ -137,8 +137,6 @@ impl Surface {
 
 struct Inbox {
     events: VecDeque<WindowEvent>,
-    /// The task that waits for the events.
-    owner: Option<TaskId>,
     /// The tick at which the program last took an event, or at which the
     /// first of the queued events arrived, whichever is later: since then
     /// the program has had something to do and has not come for it.
@@ -241,6 +239,8 @@ pub struct Window {
     title_version: AtomicU32,
     surface: Mutex<Surface>,
     inbox: SpinLock<Inbox>,
+    /// The threads of the program that wait for events.
+    readers: WaitList,
     /// The program holds work that is not saved.
     unsaved: AtomicBool,
     close: AtomicU8,
@@ -311,13 +311,13 @@ impl Window {
                     dirty: Rect::new(0, 0, width as i32, height as i32),
                 },
             ),
+            readers: WaitList::new(),
             inbox: SpinLock::new(
                 "window-inbox",
                 Inbox {
                     // Never grows beyond this, so adding an event does not
                     // allocate while the lock masks interrupts.
                     events: VecDeque::with_capacity(MAX_EVENTS),
-                    owner: None,
                     idle_since: 0,
                 },
             ),
@@ -593,7 +593,7 @@ impl Window {
             WindowEvent::Key(key) if key.pressed => self.timing.asked(super::timing::Input::Key),
             _ => {}
         }
-        let owner = {
+        {
             let mut inbox = self.inbox.lock();
             // Only the newest position of the pointer matters, and one note
             // about a new size, or another look, is as good as several.
@@ -638,42 +638,41 @@ impl Window {
                 inbox.idle_since = time::ticks();
             }
             inbox.events.push_back(event);
-            inbox.owner
-        };
-        if let Some(owner) = owner {
-            task::wake(owner);
         }
+        self.readers.wake_all();
     }
 
     /// Waits for the next event, `timeout_ms` milliseconds at most (without
     /// a limit, if that is `None`), and gives up as soon as `stop` says so.
-    /// The calling task becomes the one that is woken when events arrive;
+    /// The calling task is one of those that are woken when events arrive;
     /// whoever makes `stop` say so wakes it as well.
     pub fn next_event_unless(&self, timeout_ms: Option<u64>, stop: &dyn Fn() -> bool) -> Waited {
         let end = timeout_ms.map(|timeout_ms| time::ticks().saturating_add(timeout_ms.div_ceil(time::MS_PER_TICK)));
-        loop {
+        let waited = loop {
+            self.readers.enter();
             {
                 let mut inbox = self.inbox.lock();
                 inbox.taken();
                 if let Some(event) = inbox.events.pop_front() {
-                    return Waited::Event(event);
+                    break Waited::Event(event);
                 }
-                inbox.owner = Some(task::current());
             }
             if stop() {
-                return Waited::Stopped;
+                break Waited::Stopped;
             }
             match end {
                 None => task::wait(),
                 Some(end) => {
                     let now = time::ticks();
                     if now >= end {
-                        return Waited::TimedOut;
+                        break Waited::TimedOut;
                     }
                     task::wait_timeout((end - now) * time::MS_PER_TICK);
                 }
             }
-        }
+        };
+        self.readers.leave();
+        waited
     }
 
     /// Lets a program that draws into pixels of its own show a part of

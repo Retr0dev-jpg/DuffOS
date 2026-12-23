@@ -48,9 +48,9 @@
 //!   then the spin lock `usb`).
 //! * Among the spin locks: a driver, what it keeps about keyboards and mice, the
 //!   queue it hands their input to, the scheduler (`usb`, `usb-input`,
-//!   `input-queue`, `scheduler`; `ps2` hands to the queue as well). Which program
-//!   a task is (`program-of-task`) before the scheduler, too: as long as nobody
-//!   changes that, the level of the program is given to the right task. Who gets which interrupt,
+//!   `input-queue`, `scheduler`; `ps2` hands to the queue as well). The threads of
+//!   a program (`program-threads`) before the scheduler, too: as long as nobody
+//!   changes them, the level of each is given to the right task. Who gets which interrupt,
 //!   before the controller that is told so (`interrupts`, `io-apic`). And the
 //!   log, the heap, the page tables, the frames (`klog-ring`, `kernel-heap`,
 //!   `page-tables`, `frame-allocator`). Memory may be wanted with nearly any
@@ -96,6 +96,7 @@ mod watch;
 mod watch;
 mod selftest;
 mod signal;
+mod waitlist;
 
 use core::cell::UnsafeCell;
 use core::marker::PhantomData;
@@ -114,6 +115,7 @@ use crate::time::{self, Deadline};
 
 pub use selftest::self_test;
 pub use signal::Signal;
+pub use waitlist::WaitList;
 #[cfg(feature = "test-mirror")]
 pub use watch::Held;
 use watch::Watch;
@@ -134,7 +136,7 @@ const RULES: [&[&str]; 13] = [
     &["usb-ports", "disk", "usb-control", "usb-commands", "usb"],
     &["usb", "usb-input", "input-queue", "scheduler"],
     &["ps2", "input-queue"],
-    &["program-of-task", "scheduler"],
+    &["program-threads", "scheduler"],
     &["interrupts", "io-apic"],
     &["klog-ring", "kernel-heap", "page-tables", "frame-allocator"],
 ];

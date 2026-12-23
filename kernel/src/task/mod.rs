@@ -5,13 +5,15 @@
 //! programs run in tasks of their own, so that a program that is busy (or
 //! waiting for the disk) does not stop the others.
 //!
-//! A program outside the kernel is a task as well: one that owns an address
-//! space and spends its time in ring 3. Whenever it enters the kernel, by a
+//! Each thread of a program outside the kernel is a task as well: one that has an
+//! address space, together with the other threads of its program, and spends its time in
+//! ring 3. Whenever it enters the kernel, by a
 //! system call or because an interrupt arrives, the CPU changes to the
 //! task's kernel stack, and from there on it is a task like any other. So
 //! the switch below serves both kinds; all it does for programs is to load
-//! the address space of the task that takes over and to tell the CPU where
-//! that task's kernel stack is.
+//! the address space of the task that takes over, to tell the CPU where
+//! that task's kernel stack is, and to bring the few registers along that are the
+//! thread's own.
 //!
 //! The other tasks have no address space of their own and need none: every
 //! one maps the kernel alike, so they run in the one they find. A change of
@@ -70,13 +72,15 @@ mod selftest;
 mod switch;
 
 use alloc::boxed::Box;
+use alloc::sync::Arc;
 use core::fmt;
 #[cfg(feature = "crash-test")]
 use core::sync::atomic::AtomicBool;
-use core::sync::atomic::{AtomicUsize, Ordering};
+use core::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
 use duffos_kcore::holder::Holder;
 use duffos_kcore::sched::{At, Awaited, Change, Need, Sched, State, Wait};
+use duffos_kcore::tasks::{MOST_TASKS, TaskSet};
 use duffos_lang::{Plain, Say, Speaker, say};
 
 use crate::arch::cpu::{self, IrqGuard};
@@ -94,10 +98,15 @@ use crate::util::FixedString;
 
 pub use duffos_kcore::sched::Level;
 pub use selftest::{self_test, self_test_levels};
+pub use switch::set_base;
 use switch::{CONTEXTS, Switch, switch_to, task_start};
 
 /// Most tasks that can exist at the same time, without the idle tasks.
-pub const MAX_TASKS: usize = 24;
+pub const MAX_TASKS: usize = 128;
+/// Most of them that can be threads of programs. The rest is for the kernel: it is not to
+/// find the table full because programs start as many threads as they get.
+pub const MAX_PROGRAM_TASKS: usize = 104;
+const _: () = assert!(MAX_PROGRAM_TASKS < MAX_TASKS && MAX_TASKS <= MOST_TASKS);
 /// Places in the table: those tasks, and after them the idle task of every
 /// processor, in the order of their numbers.
 pub const TASK_SLOTS: usize = MAX_TASKS + MAX_CPUS;
@@ -150,19 +159,35 @@ pub struct UserEntry {
     pub argument: u64,
 }
 
+/// What a task has that is a thread of a program.
+pub struct UserTask {
+    /// The address space of the program. It must stay alive until the task has been joined.
+    pub space: SpaceId,
+    /// Where the thread starts in ring 3.
+    pub entry: UserEntry,
+    /// Where the segment register FS points for it.
+    pub base: u64,
+    /// The number of the program, and that of the thread in it.
+    pub program: u32,
+    pub thread: u32,
+    /// How long those threads of the program have had a CPU that have been joined, in
+    /// cycles of the time-stamp counter. All threads of the program have the same one.
+    pub spent: Arc<AtomicU64>,
+}
+
 struct Task {
     name: TaskName,
     /// `None` for the boot task, which keeps the stack it booted on.
     stack: Option<KernelStack>,
     /// Taken by the task when it runs for the first time.
     entry: Option<Entry>,
-    /// The address space of a program; `None` for all other tasks, which run
-    /// with the one they find loaded.
-    space: Option<SpaceId>,
-    /// For a program: where its vector registers are while it does not run.
+    /// For a thread of a program: what makes it one. All other tasks have no address space
+    /// and run with the one they find loaded.
+    user: Option<UserTask>,
+    /// For a thread of a program: where its vector registers are while it does not run.
     registers: Option<Area>,
-    /// For a program: where it starts in ring 3 once `entry` has returned.
-    user: Option<UserEntry>,
+    /// Who waits for its end.
+    joiners: TaskSet,
     /// How long the task has had the CPU, in cycles of the time-stamp
     /// counter, up to the last time it was switched away from.
     cpu_time: u64,
@@ -174,9 +199,9 @@ impl Task {
             name: TaskName::from(name),
             stack: None,
             entry: None,
-            space: None,
-            registers: None,
             user: None,
+            registers: None,
+            joiners: TaskSet::EMPTY,
             cpu_time: 0,
         }
     }
@@ -188,6 +213,8 @@ struct Scheduler {
     /// The rest about each task. The idle tasks, behind the first [`MAX_TASKS`], only
     /// have their books here.
     tasks: [Option<Box<Task>>; TASK_SLOTS],
+    /// How many of them are threads of programs.
+    of_programs: usize,
 }
 
 static SCHEDULER: SpinLock<Scheduler> = SpinLock::new(
@@ -195,6 +222,7 @@ static SCHEDULER: SpinLock<Scheduler> = SpinLock::new(
     Scheduler {
         line: Sched::new(),
         tasks: [const { None }; TASK_SLOTS],
+        of_programs: 0,
     },
 );
 
@@ -204,8 +232,10 @@ static SWITCHES: AtomicUsize = AtomicUsize::new(0);
 /// Why a task could not be created.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TaskError {
-    /// All [`MAX_TASKS`] slots are taken.
-    TooManyTasks,
+    /// There are as many tasks as there can be, or as can be threads of programs.
+    TooManyTasks {
+        most: usize,
+    },
     /// No memory for the stack.
     Stack(MapError),
     /// No memory for the vector registers of a program.
@@ -215,7 +245,7 @@ pub enum TaskError {
 impl Say for TaskError {
     fn say(&self, to: &mut Speaker<'_>) -> fmt::Result {
         match self {
-            TaskError::TooManyTasks => say!(to, "all {most} task slots are in use", most = Plain(MAX_TASKS)),
+            TaskError::TooManyTasks { most } => say!(to, "all {most} task slots are in use", most = Plain(most)),
             TaskError::Stack(error) => say!(to, "no stack ({error})", error = error),
             TaskError::Registers => say!(to, "no memory for its vector registers"),
         }
@@ -238,13 +268,20 @@ impl Scheduler {
     /// first switch to it takes over.
     fn put(&mut self, slot: usize, task: Box<Task>, rsp: u64) {
         let kernel_stack = task.stack.map_or(0, |stack| stack.top);
-        CONTEXTS[slot].prepare(rsp, kernel_stack, task.space, task.registers.as_ref());
+        CONTEXTS[slot].prepare(rsp, kernel_stack, task.user.as_ref(), task.registers.as_ref());
         self.tasks[slot] = Some(task);
     }
 
     /// Whether there is a task in the slot `slot`, and not that of an idle task.
     fn has(&self, slot: usize) -> bool {
         slot < MAX_TASKS && self.tasks[slot].is_some()
+    }
+
+    /// Wakes the task in the slot `slot`, if there is one.
+    fn wake(&mut self, at: At, slot: usize, need: Need) {
+        if self.has(slot) {
+            self.line.wake(at, slot, need);
+        }
     }
 
     /// Writes into the books that the processor goes on with another task, and returns
@@ -260,6 +297,17 @@ impl Scheduler {
         cpu.current.store(next, Ordering::Relaxed);
         SWITCHES.fetch_add(1, Ordering::Relaxed);
         Switch { previous, next }
+    }
+
+    /// Takes the task out of the slot `slot`, which is over.
+    fn take(&mut self, slot: usize) -> Option<Box<Task>> {
+        let task = self.tasks[slot].take()?;
+        if let Some(user) = &task.user {
+            self.of_programs -= 1;
+            // With the lock held, so that nobody finds the time neither here nor there.
+            user.spent.fetch_add(task.cpu_time, Ordering::Relaxed);
+        }
+        Some(task)
     }
 
     /// Notes in the records of the processors which of them have to look for another task.
@@ -359,7 +407,7 @@ fn leave_processor(cpu: &PerCpu) {
 /// already running.
 pub fn init() -> Result<(), TaskError> {
     let kernel = Box::new(Task::new("kernel"));
-    let (idle, frame) = prepare("idle", None, None, Box::new(|| { idle(); }))?;
+    let (idle, frame) = prepare("idle", None, Box::new(|| { idle(); }))?;
     let mut scheduler = SCHEDULER.lock();
     scheduler.tasks[TaskId::KERNEL.0] = Some(kernel);
     CONTEXTS[TaskId::KERNEL.0].adopt();
@@ -408,61 +456,62 @@ pub fn spawn(name: &str, entry: impl FnOnce() + Send + 'static) -> Result<TaskId
 
 /// Creates a task of the level `level` that runs `entry`, and makes it ready.
 pub fn spawn_at(name: &str, level: Level, entry: impl FnOnce() + Send + 'static) -> Result<TaskId, TaskError> {
-    let (task, frame) = prepare(name, None, None, Box::new(entry))?;
+    let (task, frame) = prepare(name, None, Box::new(entry))?;
     enter(task, frame, level, None)
 }
 
 /// Creates a task like [`spawn`] that runs on the processor with the number
 /// `number` alone, which must be one of those that run.
 pub fn spawn_on(number: usize, name: &str, entry: impl FnOnce() + Send + 'static) -> Result<TaskId, TaskError> {
-    let (task, frame) = prepare(name, None, None, Box::new(entry))?;
+    let (task, frame) = prepare(name, None, Box::new(entry))?;
     enter(task, frame, Level::Normal, Some(number))
 }
 
-/// Creates the task of a program. It runs with the address space `space`:
-/// first `setup`, in the kernel, and when that has returned, the program
-/// itself, from `user` on, in ring 3.
-///
-/// The address space must stay alive until the task has been joined.
-pub fn spawn_program(
-    name: &str,
-    level: Level,
-    space: SpaceId,
-    user: UserEntry,
-    setup: impl FnOnce() + Send + 'static,
-) -> Result<TaskId, TaskError> {
-    let (task, frame) = prepare(name, Some(space), Some(user), Box::new(setup))?;
+/// Creates a task that is a thread of a program: first it runs `setup`, in the kernel, and
+/// when that has returned, the program itself, in ring 3.
+pub fn spawn_program(name: &str, level: Level, user: UserTask, setup: impl FnOnce() + Send + 'static) -> Result<TaskId, TaskError> {
+    let (task, frame) = prepare(name, Some(user), Box::new(setup))?;
     enter(task, frame, level, None)
 }
 
 /// Puts a task that was made by [`prepare`] into the table, where it stands in line
 /// from then on. It runs on any processor, or on `only` alone.
 fn enter(task: Box<Task>, frame: u64, level: Level, only: Option<usize>) -> Result<TaskId, TaskError> {
+    let is_of_a_program = task.user.is_some();
     let added = decide_for_others(|scheduler, at| {
+        if is_of_a_program && scheduler.of_programs >= MAX_PROGRAM_TASKS {
+            return Err((task, MAX_PROGRAM_TASKS));
+        }
         let Some(slot) = (0..MAX_TASKS).find(|&slot| !scheduler.has(slot)) else {
-            return Err(task);
+            return Err((task, MAX_TASKS));
         };
+        scheduler.of_programs += usize::from(is_of_a_program);
         scheduler.put(slot, task, frame);
         scheduler.line.add(at, slot, level, only);
         Ok(slot)
     });
     match added {
         Ok(slot) => Ok(TaskId(slot)),
-        Err(task) => {
-            // Dropped outside of the scheduler lock.
-            let stack = task.stack;
-            drop(task);
-            if let Some(stack) = stack {
-                stack.free();
-            }
-            Err(TaskError::TooManyTasks)
+        Err((task, most)) => {
+            free(task);
+            Err(TaskError::TooManyTasks { most })
         }
+    }
+}
+
+/// Frees what a task has that is in no slot any more, or never was. Not with the lock of the
+/// scheduler held.
+fn free(task: Box<Task>) {
+    let stack = task.stack;
+    drop(task);
+    if let Some(stack) = stack {
+        stack.free();
     }
 }
 
 /// Makes a task that is ready and in no slot yet. Returns it and the stack pointer
 /// that the first switch to it takes over.
-fn prepare(name: &str, space: Option<SpaceId>, user: Option<UserEntry>, entry: Entry) -> Result<(Box<Task>, u64), TaskError> {
+fn prepare(name: &str, user: Option<UserTask>, entry: Entry) -> Result<(Box<Task>, u64), TaskError> {
     // The kernel's own tasks have no use for those registers.
     let registers = match user {
         Some(_) => Some(Area::new().ok_or(TaskError::Registers)?),
@@ -492,7 +541,6 @@ fn prepare(name: &str, space: Option<SpaceId>, user: Option<UserEntry>, entry: E
     let mut task = Box::new(Task::new(name));
     task.stack = Some(stack);
     task.entry = Some(entry);
-    task.space = space;
     task.registers = registers;
     task.user = user;
     Ok((task, frame as u64))
@@ -615,11 +663,37 @@ pub fn wake_soon(id: TaskId) {
 }
 
 fn wake_as(id: TaskId, need: Need) {
-    decide_for_others(|scheduler, at| {
-        if scheduler.has(id.0) {
-            scheduler.line.wake(at, id.0, need);
+    decide_for_others(|scheduler, at| scheduler.wake(at, id.0, need));
+}
+
+/// Makes all tasks in `set` ready like [`wake`], in one step: none of them runs before all
+/// have been woken.
+pub fn wake_all(set: TaskSet) {
+    wake_all_as(set, Need::Now);
+}
+
+/// Makes all tasks in `set` ready like [`wake_soon`].
+pub fn wake_all_soon(set: TaskSet) {
+    wake_all_as(set, Need::Soon);
+}
+
+fn wake_all_as(set: TaskSet, need: Need) {
+    if !set.is_empty() {
+        decide_for_others(|scheduler, at| set.slots().for_each(|slot| scheduler.wake(at, slot, need)));
+    }
+}
+
+/// Interrupts the other processors that run one of the tasks in `set`: what these are to
+/// look at on the way back to ring 3 they look at now, and not at the next tick.
+pub fn interrupt(set: TaskSet) {
+    let _irq = IrqGuard::new();
+    let own = percpu::index();
+    for (number, cpu) in percpu::running() {
+        let slot = cpu.current.load(Ordering::SeqCst);
+        if number != own && slot < MAX_TASKS && set.contains(slot) {
+            smp::have_it_look(number);
         }
-    });
+    }
 }
 
 /// Makes a task ready that is held ([`hold`]). May be called from interrupt
@@ -669,24 +743,23 @@ pub fn check_books() {
 
 /// Whether there is a task, running or not, whose own address space this is.
 pub fn any_runs_with(space: SpaceId) -> bool {
-    SCHEDULER.lock().tasks.iter().flatten().any(|task| task.space == Some(space))
+    SCHEDULER.lock().tasks.iter().flatten().any(|task| task.user.as_ref().is_some_and(|user| user.space == space))
 }
 
 /// Ends the calling task. Its stack is freed by [`join`].
 pub fn exit() -> ! {
-    exit_waking(None)
+    exit_waking(TaskSet::EMPTY)
 }
 
-/// Ends the calling task like [`exit`] and wakes `waiter` in the same
-/// moment: when the waiter runs, the task is over and can be joined without
+/// Ends the calling task like [`exit`] and wakes the tasks in `waiters` in the same
+/// moment: when one of them runs, the task is over and can be joined without
 /// waiting.
-pub fn exit_waking(waiter: Option<TaskId>) -> ! {
+pub fn exit_waking(waiters: TaskSet) -> ! {
     cpu::disable_interrupts();
     sync::check_nothing_held();
     decide(|scheduler, at| {
-        if let Some(waiter) = waiter.filter(|waiter| scheduler.has(waiter.0)) {
-            scheduler.line.wake(at, waiter.0, Need::Now);
-        }
+        let joiners = scheduler.current_task(percpu::of(at.cpu)).map_or(TaskSet::EMPTY, |task| task.joiners);
+        joiners.and(waiters).slots().for_each(|slot| scheduler.wake(at, slot, Need::Now));
         ((), scheduler.line.finish(at))
     });
     // Only reached if there is no scheduler to take the CPU away.
@@ -694,33 +767,43 @@ pub fn exit_waking(waiter: Option<TaskId>) -> ! {
 }
 
 /// Waits until a task has ended and frees what it used. Returns `false` if
-/// the task is still running after `timeout_ms`.
+/// the task is still running after `timeout_ms`. Wake-ups that arrive in the meantime are
+/// used up.
 pub fn join(id: TaskId, timeout_ms: u64) -> bool {
     let end = time::ticks().saturating_add(timeout_ms.div_ceil(time::MS_PER_TICK));
+    let me = current();
     loop {
-        let finished = {
+        let (finished, is_over) = {
             let mut scheduler = SCHEDULER.lock();
             if !scheduler.has(id.0) {
                 // Nothing to wait for.
                 return true;
             }
+            let is_over = scheduler.line.state(id.0) == State::Finished;
             // It may have said that it is over and still be on its stack, on its way to
             // the task after it.
-            let is_over = scheduler.line.state(id.0) == State::Finished && !CONTEXTS[id.0].is_on_cpu();
-            if is_over { scheduler.tasks[id.0].take() } else { None }
+            if is_over && !CONTEXTS[id.0].is_on_cpu() {
+                (scheduler.take(id.0), is_over)
+            } else {
+                if let Some(task) = scheduler.tasks[id.0].as_deref_mut().filter(|_| me.0 < MAX_TASKS) {
+                    task.joiners.insert(me.0);
+                }
+                (None, is_over)
+            }
         };
         if let Some(task) = finished {
-            let stack = task.stack;
-            drop(task);
-            if let Some(stack) = stack {
-                stack.free();
-            }
+            free(task);
             return true;
         }
         if time::ticks() >= end {
             return false;
         }
-        sleep_ms(time::MS_PER_TICK);
+        if is_over {
+            // A few instructions are left.
+            yield_now();
+        } else {
+            block(Some(end));
+        }
     }
 }
 
@@ -744,6 +827,19 @@ pub struct TaskInfo {
     /// How long the task has had a CPU since it was created, in cycles of
     /// the time-stamp counter.
     pub cpu_time: u64,
+    /// Of which program it is a thread, if it is one.
+    pub thread: Option<ThreadInfo>,
+}
+
+/// What the scheduler knows about a task that is a thread of a program.
+#[derive(Clone, Copy, Debug)]
+pub struct ThreadInfo {
+    /// The number of the program.
+    pub program: u32,
+    /// The number of the thread.
+    pub number: u32,
+    /// How long those threads of the program have had a CPU that are gone already.
+    pub spent_before: u64,
 }
 
 /// All tasks as they were at one moment. Two of these, taken some time apart,
@@ -779,6 +875,11 @@ pub fn snapshot() -> Snapshot {
                 State::Finished => Activity::Ended,
             },
             cpu_time: cpu_time(slot),
+            thread: task.user.as_ref().map(|user| ThreadInfo {
+                program: user.program,
+                number: user.thread,
+                spent_before: user.spent.load(Ordering::Relaxed),
+            }),
         })
     });
     Snapshot {

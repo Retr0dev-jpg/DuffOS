@@ -14,9 +14,12 @@
 //! [`AddressSpace::write`]). A pointer that is wrong is an error for the
 //! program, never a page fault in the kernel.
 //!
-//! An address space is used by one task at a time: by the task that starts
-//! the program until the program runs, then by the program's own task in
-//! its system calls, and at last by the task that cleans up after it.
+//! The threads of a program share its address space, and use it on several processors
+//! at the same time. The kernel works on it for one of them at a time: whoever does has
+//! the lock of the memory of the program, so no page goes away between the look at its
+//! entry and the end of the copy. What is in the page can change under the copy
+//! all the same, so whoever wants to rely on what was in the memory looks at the
+//! copy.
 //!
 //! Used is not the same as loaded. A processor goes on with the address space
 //! of a program while tasks of the kernel run, which need none of their own,
@@ -25,7 +28,7 @@
 //! away, and dropping an [`AddressSpace`] begins with having them leave it.
 
 use core::fmt;
-use core::sync::atomic::{AtomicUsize, Ordering};
+use core::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 
 use duffos_lang::{Say, Speaker, say};
 
@@ -54,6 +57,13 @@ pub fn init() -> usize {
     let reserved = (tracked / 16).max(MIN_RESERVED_FRAMES);
     RESERVED_FRAMES.store(reserved, Ordering::Release);
     reserved
+}
+
+/// Whether what is kept back for the kernel stays whole if it takes `frames` frames for
+/// something that a program has asked for.
+pub fn leaves_enough(frames: usize) -> bool {
+    let (free, _) = phys::frame_counts();
+    free.saturating_sub(frames) >= RESERVED_FRAMES.load(Ordering::Acquire)
 }
 
 /// A frame for a program, filled with zeros, unless that would eat into what is
@@ -396,6 +406,16 @@ impl AddressSpace {
         })
     }
 
+    /// The number of 32 bits at `address`, a multiple of four, read in one piece and not before
+    /// anything that the caller did earlier. `None` if the program may not read it.
+    pub fn read_number(&self, address: u64) -> Option<u32> {
+        let physical = self.frame(address, false).filter(|_| address.is_multiple_of(4))?;
+        cpu::speculation_barrier();
+        // SAFETY: as in `read`; four bytes from a multiple of four lie in one frame. Threads of
+        // the program may write there meanwhile, which is why it is an atomic number here.
+        Some(unsafe { &*(physical as *const AtomicU32) }.load(Ordering::SeqCst))
+    }
+
     /// Copies `data` into memory of the program. Returns `false`, with part
     /// of it written, if the program may not write to all of it.
     pub fn write(&self, address: u64, data: &[u8]) -> bool {
@@ -414,8 +434,9 @@ impl AddressSpace {
         let mut done = 0;
         self.pieces(address, data.len(), as_program, |physical, piece| {
             cpu::speculation_barrier();
-            // SAFETY: as in `read`, in the other direction. Nothing else
-            // runs in this address space while one task works with it.
+            // SAFETY: as in `read`, in the other direction. The frame is one of the
+            // program's own, whose threads may use it meanwhile; the kernel keeps nothing
+            // there.
             unsafe { core::ptr::copy_nonoverlapping(data.as_ptr().add(done), physical as *mut u8, piece) };
             done += piece;
         })
@@ -446,8 +467,8 @@ impl AddressSpace {
 
 impl Drop for AddressSpace {
     fn drop(&mut self) {
-        // The task that cleans up after a program is never the program's
-        // own, and it has waited for that one to be over. A task that still
+        // The task that cleans up after a program is never one of the program's
+        // own, and it has waited for those to be over. A task that still
         // ran with these tables would load them again after they are gone.
         assert!(!task::any_runs_with(self.id), "an address space was dropped while it was in use");
         // From here on nobody loads them. A processor may have them still.

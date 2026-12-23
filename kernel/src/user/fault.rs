@@ -3,9 +3,9 @@
 
 use core::fmt;
 
-use duffos_abi::layout::{STACK_BYTES, STACK_TOP};
 use duffos_lang::{Plain, Say, Speaker, Word, say, t};
 
+use super::thread::FIRST;
 use crate::arch::interrupts::{self, InterruptFrame, vector};
 use crate::mm::memmap::PAGE_SIZE;
 use crate::mm::paging::{USER_BASE, USER_END};
@@ -19,17 +19,20 @@ pub struct Fault {
     instruction: u64,
     /// What the instruction wanted, if the fault is about memory.
     address: u64,
+    /// The thread whose stack is full, if that is what the address says.
+    full: Option<u32>,
 }
 
 impl Fault {
     /// What a frame says that came from a program. `address` is what the
-    /// processor names for a page fault.
-    pub fn new(frame: &InterruptFrame, address: u64) -> Self {
+    /// processor names for a page fault, and `full` the thread below whose stack it lies.
+    pub fn new(frame: &InterruptFrame, address: u64, full: Option<u32>) -> Self {
         Self {
             vector: frame.vector,
             error_code: frame.error_code,
             instruction: frame.rip,
             address,
+            full,
         }
     }
 
@@ -46,12 +49,11 @@ impl Fault {
         } else {
             t!("read from")
         };
-        let stack_bottom = STACK_TOP - STACK_BYTES;
         let place = if self.address < PAGE_SIZE {
             t!("which is a null pointer")
         } else if !(USER_BASE..USER_END).contains(&self.address) {
             t!("which is memory of the kernel")
-        } else if (stack_bottom - 0x10_0000..stack_bottom).contains(&self.address) {
+        } else if self.full == Some(FIRST) {
             t!("which lies below its stack: the stack is full")
         } else if !is(0) {
             t!("which is memory it does not have")
@@ -71,6 +73,16 @@ impl Say for Fault {
         match self.vector {
             vector::PAGE_FAULT => {
                 let (tried, place) = self.page_fault();
+                if let Some(thread) = self.full.filter(|&thread| thread != FIRST) {
+                    return say!(
+                        to,
+                        "it tried to {act} {address}, which lies below the stack of its thread {thread}: the stack is full (page fault at instruction {at})",
+                        act = Word(tried),
+                        address = Plain(format_args!("{:#x}", self.address)),
+                        thread = Plain(thread),
+                        at = at
+                    );
+                }
                 say!(
                     to,
                     "it tried to {act} {address}, {place} (page fault at instruction {at})",

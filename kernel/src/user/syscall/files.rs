@@ -235,6 +235,10 @@ fn fs_read(process: &Process, path: u64, path_len: u64, offset: u64, buffer: u64
     piece.resize(fits, 0);
     let mut done = 0;
     while done < wanted {
+        // A long file takes its time, and the program may end meanwhile.
+        if process.is_killed() {
+            return Err(Error::Interrupted);
+        }
         let ask = (wanted - done).min(piece.len());
         let position = offset.checked_add(done as u64).ok_or(Error::BadArgument)?;
         let count = fs::read_at(&path, position, &mut piece[..ask]).map_err(|error| failed(process, error))?;

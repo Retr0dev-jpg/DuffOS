@@ -29,7 +29,7 @@ use smoltcp::time::Duration;
 use smoltcp::wire::{Icmpv4Packet, Icmpv4Repr, IpAddress, IpEndpoint};
 
 use super::names::v4_of;
-use super::{Net, add_waiter, kick, kick_soon, micros, millis, with};
+use super::{Net, WAITERS, kick, kick_soon, micros, millis, with};
 use crate::arch::cpu;
 use crate::{random, task};
 
@@ -311,26 +311,28 @@ fn wait_for<T>(
     mut attempt: impl FnMut(&mut Net) -> Result<Option<T>, Error>,
 ) -> Result<T, Error> {
     let end = millis().saturating_add(timeout_ms);
-    loop {
-        add_waiter();
+    let result = loop {
+        WAITERS.enter();
         match with(&mut attempt) {
-            None => return Err(Error::NoNetwork),
-            Some(Err(error)) => return Err(error),
+            None => break Err(Error::NoNetwork),
+            Some(Err(error)) => break Err(error),
             Some(Ok(Some(value))) => {
                 kick_soon();
-                return Ok(value);
+                break Ok(value);
             }
             Some(Ok(None)) => {}
         }
         if stop() {
-            return Err(Error::Interrupted);
+            break Err(Error::Interrupted);
         }
         let now = millis();
         if now >= end {
-            return Err(Error::TimedOut);
+            break Err(Error::TimedOut);
         }
         task::wait_timeout(STEP_MS.min(end - now).max(1));
-    }
+    };
+    WAITERS.leave();
+    result
 }
 
 /// Opens a socket for a program. Answers its number.

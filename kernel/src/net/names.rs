@@ -14,7 +14,7 @@ use duffos_net::addr::name_ok;
 use smoltcp::socket::dns::{self, GetQueryResultError, QueryHandle, StartQueryError};
 use smoltcp::wire::{DnsQueryType, IpAddress};
 
-use super::{add_waiter, kick, millis, with};
+use super::{WAITERS, kick, millis, with};
 use crate::task;
 
 /// The longest a name is waited for, whatever the asker says.
@@ -43,7 +43,7 @@ pub fn resolve(name: &str, timeout_ms: u64, stop: &dyn Fn() -> bool) -> Result<V
     let end = start + timeout_ms.min(MAX_WAIT_MS);
     let mut query: Option<(QueryHandle, u64)> = None;
     loop {
-        add_waiter();
+        WAITERS.enter();
         let now = millis();
         let step = with(|net| -> Result<Option<Vec<Ipv4>>, Error> {
             let servers = match &net.lease {
@@ -95,6 +95,7 @@ pub fn resolve(name: &str, timeout_ms: u64, stop: &dyn Fn() -> bool) -> Result<V
             if let Some((handle, _)) = query {
                 with(|net| net.sockets.get_mut::<dns::Socket>(net.dns).cancel_query(handle));
             }
+            WAITERS.leave();
             return result;
         }
         if query.is_some_and(|(_, since)| since == now) {

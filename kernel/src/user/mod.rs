@@ -1,7 +1,8 @@
 //! User space: the programs that are not part of the kernel.
 //!
 //! A program is an executable file ([`loader`]) that runs in ring 3, in an
-//! address space of its own ([`crate::mm::user`]). To the scheduler it is a
+//! address space of its own ([`crate::mm::user`]). It is started with one thread
+//! and can start more ([`thread`]). To the scheduler each thread is a
 //! task like the others; what this module adds is the [`Process`]: the
 //! record of what the program owns, how it came to its end, and what it has
 //! written.
@@ -18,21 +19,26 @@
 //! a hundred times a second. A program that waits inside a system call is
 //! woken, finds the mark and leaves the call.
 //!
-//! In all three cases the program's own task is the one that ends it, at a
-//! moment when it holds nothing of the kernel's. No program is ever taken
+//! With several threads the first one that does something that ends the program
+//! says how it ends, and sets the mark for the others. Each of them leaves at the
+//! border; the last one is the one that ends the program.
+//!
+//! In all cases the program's own tasks are the ones that end it, each at a
+//! moment when it holds nothing of the kernel's. No thread is ever taken
 //! off the scheduler from outside, so the question whether it holds a lock
 //! never comes up.
 //!
 //! # Who cleans up
 //!
-//! The kernel's own task ([`reap`]): it waits until the program's task is
+//! The kernel's own task ([`reap`]): it waits until the program's tasks are
 //! over, then frees the address space with every frame in it. What the
 //! program had is back in full, whatever the program was doing.
 //!
 //! # Where what is
 //!
 //! The record of a program is in `process.rs`, how one is started in
-//! `start.rs`, and how it ends and is cleaned up after in `ending.rs`. What
+//! `start.rs`, and how it ends and is cleaned up after in `ending.rs`. Its threads
+//! are in `thread.rs`, and how they wait for each other in `futex.rs`. What
 //! a program asks for while it runs is in [`syscall`]. Here is what they
 //! share: which programs there are, and whether any can be started.
 
@@ -44,6 +50,7 @@ mod crash_test;
 mod disks;
 mod ending;
 mod fault;
+mod futex;
 mod level;
 pub mod loader;
 mod net;
@@ -53,6 +60,7 @@ mod selftest;
 mod start;
 pub mod syscall;
 mod tasks;
+mod thread;
 
 use alloc::string::String;
 use alloc::sync::Arc;
@@ -68,7 +76,7 @@ use crate::mm::memmap::PAGE_SIZE;
 use crate::mm::paging::{self, MapError};
 use crate::mm::phys;
 use crate::sync::{Mutex, SpinLock};
-use crate::task::{self, MAX_TASKS, TaskId};
+use crate::task::{self, MAX_TASKS};
 
 pub use ending::{at_border, end_program, fault, reap, stop_all};
 pub use level::set_front;
@@ -77,6 +85,7 @@ pub use selftest::self_test;
 #[cfg(feature = "crash-test")]
 pub use selftest::test_program;
 pub use start::{StartError, start, start_placed, started};
+use thread::Thread;
 
 /// Programs that can run at the same time.
 pub const MAX_PROGRAMS: usize = 16;
@@ -85,11 +94,11 @@ const MAX_PROGRAM_BYTES: u64 = 1024 * 1024 * 1024;
 
 /// The programs that run or have ended and are not cleaned up after yet.
 static PROCESSES: Mutex<Vec<Arc<Process>>> = Mutex::new("programs-outside", Vec::new());
-/// For each slot of the scheduler's table: the program whose task it holds.
+/// For each slot of the scheduler's table: the thread of a program whose task it holds.
 /// Every way back into a program asks, so each has a lock of its own: a
 /// processor only asks for the task it runs, and need not wait for the others.
-static BY_TASK: [SpinLock<Option<Arc<Process>>>; MAX_TASKS] =
-    [const { SpinLock::new("program-of-task", None) }; MAX_TASKS];
+static BY_TASK: [SpinLock<Option<Arc<Thread>>>; MAX_TASKS] =
+    [const { SpinLock::new("thread-of-task", None) }; MAX_TASKS];
 /// Programs can be started.
 static OPEN: AtomicBool = AtomicBool::new(false);
 /// The system is shutting down: no program is started any more.
@@ -177,8 +186,8 @@ pub fn carried_copy_bytes() -> usize {
     rescue::size()
 }
 
-/// The program whose task is running, if it is one.
-pub(super) fn current() -> Option<Arc<Process>> {
+/// The thread of a program whose task is running, if it is one.
+fn current_thread() -> Option<Arc<Thread>> {
     BY_TASK[task::current().index()].lock().clone()
 }
 
@@ -186,7 +195,6 @@ pub(super) fn current() -> Option<Arc<Process>> {
 pub struct ProgramInfo {
     pub id: u32,
     pub name: String,
-    pub task: Option<TaskId>,
     /// Somebody wants it ended and it has not ended yet.
     pub ending: bool,
     /// The memory it has, in bytes.
@@ -203,7 +211,6 @@ pub fn programs() -> Vec<ProgramInfo> {
         .map(|process| ProgramInfo {
             id: process.id,
             name: process.name.clone(),
-            task: process.task(),
             ending: process.is_killed(),
             memory_bytes: process.memory_bytes(),
         })

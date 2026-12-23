@@ -76,6 +76,9 @@ pub struct PerCpu {
     /// The address space of a program that is loaded, as the number of a
     /// [`SpaceId`](crate::mm::tlb::SpaceId); zero for the kernel's own tables.
     pub space: AtomicUsize,
+    /// Where FS points for the program that runs, or was the last one that did. For the
+    /// task switch alone.
+    pub base: AtomicU64,
     /// Where the vector registers of the program that runs are saved when it
     /// leaves; zero if the task that runs is not a program. This and the two
     /// that follow are for [`super::fpu`] alone.
@@ -110,6 +113,7 @@ impl PerCpu {
             switched_at: AtomicU64::new(0),
             reschedule: AtomicBool::new(false),
             space: AtomicUsize::new(0),
+            base: AtomicU64::new(0),
             registers_of_running: AtomicU64::new(0),
             registers_loaded: AtomicU64::new(0),
             registers_lent: AtomicBool::new(false),
