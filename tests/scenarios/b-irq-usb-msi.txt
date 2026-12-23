@@ -32,6 +32,8 @@ line "shutdown"
 wait-serial "[  OK  ] Stopped USB controller at 00:02.0" 60
 wait-serial "[  OK  ] Released the interrupts of 1 device (00:02.0 {n})" 20
 wait-exit 60
+reject-serial "(00:02.0 0)"
+reject-serial "(00:02.0 1)"
 reject-serial "is looked at 100 times a second"
 reject-serial "that no driver was waiting for"
 reject-serial "[FAILED]"

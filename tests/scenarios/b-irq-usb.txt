@@ -3,9 +3,10 @@
 # from a USB disk and has a USB keyboard and a USB mouse and nothing else, so
 # everything it does goes by that one interrupt.
 #
-# A mouse that is pulled out and put back tells that the ports interrupt as well:
-# the USB task looks at them by itself only once a second. At the end the
-# interrupt is given back, and it has come many times.
+# If the controller did not interrupt again after the first time, it would be looked
+# at once a second, and a line that is typed would not get through. A mouse
+# is pulled out and put back, which waits for a port. At the end the interrupt is
+# given back, and it has come more than the once it was asked for.
 option features test-mirror,start-windows
 option disk-bus usb
 option usb keyboard mouse
@@ -42,6 +43,8 @@ line "shutdown"
 wait-serial "[  OK  ] Stopped USB controller at 00:02.0" 60
 wait-serial "[  OK  ] Released the interrupts of 1 device (00:02.0 {n})" 20
 wait-exit 60
+reject-serial "(00:02.0 0)"
+reject-serial "(00:02.0 1)"
 reject-serial "is looked at 100 times a second"
 reject-serial "that no driver was waiting for"
 reject-serial "[FAILED]"
