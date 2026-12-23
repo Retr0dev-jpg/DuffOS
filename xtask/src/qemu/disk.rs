@@ -83,6 +83,8 @@ pub enum Bus {
     Usb,
     /// The same on a USB controller that has no USB 3 ports.
     Usb2,
+    /// To a certain port of the USB controller, or to one of a hub.
+    UsbPort(usb::Port),
     /// To an NVMe controller of its own.
     Nvme,
     /// To a virtio controller of its own, which DuffOS has no driver for:
@@ -99,12 +101,23 @@ impl Bus {
             "usb2" => Some(Bus::Usb2),
             "nvme" => Some(Bus::Nvme),
             "virtio" => Some(Bus::Virtio),
-            _ => None,
+            _ => match usb::name_and_port(name)? {
+                ("usb", Some(port)) => Some(Bus::UsbPort(port)),
+                _ => None,
+            },
         }
     }
 
     fn is_usb(self) -> bool {
-        matches!(self, Bus::Usb | Bus::Usb2)
+        matches!(self, Bus::Usb | Bus::Usb2 | Bus::UsbPort(_))
+    }
+
+    /// The USB port it is on, if it is on a certain one.
+    fn usb_port(self) -> Option<usb::Port> {
+        match self {
+            Bus::UsbPort(port) => Some(port),
+            _ => None,
+        }
     }
 }
 
@@ -173,12 +186,13 @@ fn faulty_file(file: &str) -> String {
 }
 
 impl Disks {
-    /// How many of the disks are on the ports of the USB controller, and
-    /// whether that is to be one without USB 3 ports.
-    pub(super) fn on_usb(&self) -> (usize, bool) {
+    /// The disks that are on USB, each with its port if it has a certain one, and
+    /// whether the controller is to be one without USB 3 ports.
+    pub(super) fn on_usb(&self) -> (Vec<Option<usb::Port>>, bool) {
         let first = self.first_disk().map(|_| self.bus);
         let buses: Vec<Bus> = first.into_iter().chain(self.targets.iter().map(|target| target.bus)).collect();
-        (buses.iter().filter(|bus| bus.is_usb()).count(), buses.contains(&Bus::Usb2))
+        let ports = buses.iter().filter(|bus| bus.is_usb()).map(|bus| bus.usb_port()).collect();
+        (ports, buses.contains(&Bus::Usb2))
     }
 
     /// The file of the disk that hangs where a computer has its first one,
@@ -276,8 +290,8 @@ fn device(drive: &str, name: &str, bus: Bus, port: usize) -> String {
         Bus::Sata => format!("ide-hd,drive={drive},bus=ide.{port}"),
         Bus::Nvme => format!("nvme,drive={drive},serial={drive}"),
         Bus::Virtio => format!("virtio-blk-pci,drive={drive}"),
-        Bus::Usb | Bus::Usb2 => {
-            format!("usb-storage,id={},drive={drive},bus={}.0", usb::device_id(name), usb::CONTROLLER)
+        Bus::Usb | Bus::Usb2 | Bus::UsbPort(_) => {
+            format!("usb-storage,id={},drive={drive},{}", usb::device_id(name), usb::on_port(bus.usb_port()))
         }
     }
 }
@@ -339,12 +353,18 @@ mod tests {
             let bus = Bus::parse(name).unwrap();
             let disks = Disks { bus, ..Disks::default() };
             assert_eq!(arguments(&disks)[3], device);
-            assert_eq!(disks.on_usb(), (usize::from(name.starts_with("usb")), name == "usb2"));
+            assert_eq!(disks.on_usb(), (vec![None; usize::from(name.starts_with("usb"))], name == "usb2"));
         }
-        assert_eq!(Bus::parse("ide"), None);
+        for wrong in ["ide", "usb@", "usb@0", "sata@1", "usb2@1"] {
+            assert_eq!(Bus::parse(wrong), None, "{wrong:?}");
+        }
+        // Behind a hub.
+        let disks = Disks { bus: Bus::parse("usb@1.3").unwrap(), ..Disks::default() };
+        assert_eq!(arguments(&disks)[3], "usb-storage,id=usb-disk,drive=disk0,bus=xhci.0,port=1.3");
+        assert_eq!(disks.on_usb(), (vec![usb::Port::parse("1.3")], false));
         // The bus of a disk that is not there does not count.
         let disks = Disks { media: Media::Iso, bus: Bus::Usb2, ..Disks::default() };
-        assert_eq!(disks.on_usb(), (0, false));
+        assert_eq!(disks.on_usb(), (vec![], false));
     }
 
     #[test]
@@ -370,7 +390,7 @@ mod tests {
                 "ide-hd,drive=target3,bus=ide.3,bootindex=3"
             ]
         );
-        assert_eq!(disks.on_usb(), (1, false));
+        assert_eq!(disks.on_usb(), (vec![None], false));
 
         // A computer the system was installed on has that disk alone.
         let alone = Disks { media: Media::Target, targets: vec![target(0, Bus::Sata)], ..Disks::default() };

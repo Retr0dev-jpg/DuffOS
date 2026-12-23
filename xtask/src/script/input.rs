@@ -6,7 +6,12 @@
 //!                               fast-mouse (high speed), tablet, pen-tablet, hub,
 //!                               network. A machine with a USB disk has the controller
 //!                               anyway. It takes three devices, the disks included.
-//!                               Keys and mouse input go to a USB keyboard and a USB
+//!                               A name can have a port behind it: hub@1 is on the
+//!                               first port of the controller (the system calls it 5,
+//!                               and 1 for a device of USB 3), keyboard@1.2 on the
+//!                               second one of that hub, and so on for hubs behind
+//!                               hubs. What is behind a hub does not count for the
+//!                               three. Keys and mouse input go to a USB keyboard and a USB
 //!                               mouse when there are any, and else to the PS/2 ones
 //!                               (`option qemu -machine i8042=off` makes a machine
 //!                               without those)
@@ -37,11 +42,13 @@
 //! mouse-wheel <dz>              turn the wheel by one notch: down (towards the end
 //!                               of what is shown) if <dz> is negative, up otherwise
 //! usb-plug <device>             plug a USB device in while the machine runs (the
-//!                               devices of `option usb`; not the last free socket of
-//!                               four, where QEMU would add a hub by itself)
-//! usb-unplug <device>           pull a USB device out: one of those, `disk`, the
-//!                               disk of `option disk-bus usb`, or a further disk that
-//!                               is on USB, by its name
+//!                               devices of `option usb`, with or without a port; not
+//!                               the last free socket of four, where QEMU would add a
+//!                               hub by itself)
+//! usb-unplug <device>           pull a USB device out: one of those, by the name it
+//!                               was plugged in with, and a hub with everything behind
+//!                               it; `disk`, the disk of `option disk-bus usb`; or a
+//!                               further disk that is on USB, by its name
 //! ```
 
 use crate::Result;
@@ -322,11 +329,17 @@ mod tests {
         let two_lines = "option usb keyboard mouse\noption usb hub\nusb-unplug mouse\n";
         assert_eq!(devices(two_lines).unwrap(), ["keyboard", "mouse", "hub"]);
         assert_eq!(parse(two_lines).unwrap().1.len(), 1);
+        let behind_a_hub = "option usb hub@1 mouse@1.1 mouse@1.2\nusb-unplug mouse@1.2\nusb-plug mouse@1.2\nusb-unplug hub@1\n";
+        assert_eq!(devices(behind_a_hub).unwrap(), ["hub@1", "mouse@1.1", "mouse@1.2"]);
         for wrong in [
             "option usb joystick\n",
             "option usb-interrupts smoke\n",
             "option usb-interrupts\n",
             "option usb mouse mouse\n",
+            "option usb hub@1 mouse@1.1 mouse@1.1\n",
+            "option usb mouse@first\n",
+            "usb-plug mouse@\n",
+            "usb-unplug disk@1\n",
             "usb-plug joystick\n",
             "usb-plug disk\n",
             "usb-plug\n",

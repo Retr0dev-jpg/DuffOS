@@ -146,7 +146,7 @@ impl QemuConfig {
             format!("if=pflash,unit=1,{}", disk::raw_file(VARIABLES)),
         ]);
         let (usb_disks, old_usb) = self.disks.on_usb();
-        arguments.extend(self.usb.controller(usb_disks, old_usb)?);
+        arguments.extend(self.usb.controller(&usb_disks, old_usb)?);
         arguments.extend(self.disks.arguments()?);
         arguments.extend(self.usb.arguments()?);
         arguments.extend(self.extra_args.iter().cloned());

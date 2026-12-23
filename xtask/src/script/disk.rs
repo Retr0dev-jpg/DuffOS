@@ -11,10 +11,12 @@
 //!                               image)
 //! option disk-bus <bus>         attach the disk by sata (default), by usb (a USB disk
 //!                               that works at the speed of USB 3), by usb2 (a USB
-//!                               disk on a controller without USB 3 ports), by nvme (a
-//!                               controller of its own) or by virtio (DuffOS has no
-//!                               driver for that). `cargo xtask test --disk-bus <bus>`
-//!                               says it for every scenario that does not
+//!                               disk on a controller without USB 3 ports), by
+//!                               usb@<port> (a USB disk on that port, with
+//!                               usb@1.3 on the third one of the hub@1 of `option
+//!                               usb`), by nvme (a controller of its own) or by virtio
+//!                               (DuffOS has no driver for that). `cargo xtask test
+//!                               --disk-bus <bus>` says it for every scenario that does not
 //! option disk-fault <kind> <n>  make every read (kind "read") or write ("write")
 //!                               that touches sector <n> fail: of the disk image, of
 //!                               the first further disk with `option media target`, or
