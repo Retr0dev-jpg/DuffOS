@@ -270,6 +270,9 @@ Settings
   Keyboard                the shortcuts beside the items of a menu,
                           like Ctrl+V beside Paste: shown or not, in
                           the menus of every program
+  Network                 how the network stands, an address by hand,
+                          the name of the computer, the time (see
+                          network.txt)
   Apps                    the programs that were installed;
                           "Uninstall" takes one off the system, "Put on
                           the desktop" makes a shortcut to it (see
@@ -278,7 +281,17 @@ Settings
 
   What is set here is kept in the registry, under "system/"; the command
   "reg" of the Command Prompt shows and changes the same values (see
-  shell.txt).
+  shell.txt). Some things have no page yet and are set that way only:
+
+  reg set system/appearance/theme = dark
+                          dark windows, at once; "light" is how the
+                          system comes
+  reg set system/appearance/accent = Teal
+                          the colour that stands out: Blue, Teal, Green,
+                          Violet, Rose, Amber or Graphite
+  reg set system/language = it
+                          the desktop speaks Italian; most of what the
+                          programs say is English still. "en" is English
 
 Task Manager
 
