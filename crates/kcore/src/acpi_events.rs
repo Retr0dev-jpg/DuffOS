@@ -80,6 +80,10 @@ pub fn pm1_buttons(fadt: &Fadt) -> u16 {
 // General purpose events
 // ---------------------------------------------------------------------------
 
+/// So many numbers there are: the name of a method has two digits for one. A block
+/// whose registers go on behind them has bits there that stand for nothing.
+pub const GPE_NUMBERS: u16 = 0x100;
+
 /// A block of general purpose events. Its registers are read and written byte by
 /// byte: first the status of all of its events, then the enable bits of all.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -104,9 +108,10 @@ impl GpeBlock {
         self.registers.behind(self.bytes.saturating_add(byte), 8)
     }
 
-    /// The numbers of its events.
+    /// The numbers of its events, all of them below [`GPE_NUMBERS`].
     pub const fn events(&self) -> Range<u16> {
-        self.base..self.base + self.bytes as u16 * 8
+        let end = self.base.saturating_add(self.bytes as u16 * 8);
+        self.base..if end < GPE_NUMBERS { end } else { GPE_NUMBERS }
     }
 
     /// Where an event is: in which of the bytes, and its bit there. `None` if
@@ -121,13 +126,15 @@ impl GpeBlock {
 }
 
 /// The numbers of the events that a block tells of and that are let through, the
-/// lowest first. `status` and `enable` are all its registers of the two kinds,
-/// `base` is the number of its first event.
+/// lowest first and all of them below [`GPE_NUMBERS`], so that whoever notes them has
+/// a place for each, whatever the registers say. `status` and `enable` are all its
+/// registers of the two kinds, `base` is the number of its first event.
 pub fn gpe_raised(status: &[u8], enable: &[u8], base: u16) -> impl Iterator<Item = u16> {
-    status.iter().zip(enable).enumerate().flat_map(move |(byte, (status, enable))| {
+    let numbers = (base..GPE_NUMBERS).step_by(8);
+    numbers.zip(status.iter().zip(enable)).flat_map(|(first, (status, enable))| {
         let raised = status & enable;
-        let first = base.wrapping_add(8 * byte as u16);
-        (0..8).filter(move |bit| raised >> bit & 1 != 0).map(move |bit| first.wrapping_add(bit))
+        let events = (0..8).filter(move |bit| raised >> bit & 1 != 0).map(move |bit| first + bit);
+        events.filter(|event| *event < GPE_NUMBERS)
     })
 }
 
@@ -212,9 +219,22 @@ mod tests {
             status[byte as usize] = bit;
             assert_eq!(gpe_raised(&status, &[0xff; 2], second.base).collect::<Vec<_>>(), [event]);
         }
-        // The largest there can be.
-        let block = GpeBlock { registers: port(0, 0), bytes: 127, base: 255 };
-        assert_eq!((block.events().end, block.enable(126)), (1271, port(253, 8)));
+    }
+
+    #[test]
+    fn no_event_has_a_number_of_three_digits() {
+        // The largest a table can say, and one that goes over the end with half of a
+        // register. All bits are 1, as where nobody is at the ports.
+        for (bytes, base, end) in [(127, 255, 256), (127, 0, 256), (2, 0xec, 0xfc), (3, 0xec, 256)] {
+            let wanted = base..end;
+            let block = GpeBlock { registers: port(0, 0), bytes, base };
+            assert_eq!(block.events(), wanted);
+            let all = vec![0xff; bytes as usize];
+            assert_eq!(gpe_raised(&all, &all, base).collect::<Vec<_>>(), wanted.collect::<Vec<_>>());
+            assert_eq!((block.place(0x100), block.place(0x1000)), (None, None));
+            // The registers are there all the same, to be switched off.
+            assert_eq!(block.enable(bytes - 1), port(2 * u64::from(bytes) - 1, 8));
+        }
     }
 
     #[test]

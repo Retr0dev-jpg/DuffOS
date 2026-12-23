@@ -422,7 +422,9 @@ pub struct Fadt {
     /// Value to write to the SMI command port to enable ACPI mode.
     pub acpi_enable: u8,
     /// The interrupt that tells of events, the "system control interrupt": the
-    /// number of a line of the old PC. It is low as long as there is an event.
+    /// number of a line of the old PC. It goes on as long as there is an event. The
+    /// line is low then, unless the MADT says something else about it; on many
+    /// machines it does, and the line is high.
     pub sci_interrupt: u16,
     /// Physical address of the FACS, see [`parse_facs`].
     pub facs_address: Option<u64>,
@@ -1112,6 +1114,10 @@ mod tests {
         assert_eq!(gpe1(&table), None);
         table[94] = 0x40;
         assert_eq!(gpe1(&table).unwrap().base, 0x40);
+        // The new field for its registers counts, if it says something.
+        table[232..244].copy_from_slice(&gas(0, 64, 0xFED0_1000));
+        assert_eq!(gpe1(&table).unwrap().enable(3).address, 0xFED0_1007);
+        table[232..244].fill(0);
         // A second row can be all there is.
         table[80..84].fill(0);
         table[220..232].fill(0);
@@ -1131,7 +1137,7 @@ mod tests {
         assert_eq!(buttons(FADT_FLAG_POWER_BUTTON), (false, true, false));
         // The flags of QEMU: the power button is there, and no sleep button.
         assert_eq!(buttons(0x84A5), (true, false, false));
-        assert_eq!(buttons(FADT_FLAG_LOW_POWER_IDLE), (true, true, true));
+        assert_eq!(buttons(1 << 21), (true, true, true));
         // Without the registers there is nothing they could be in.
         let mut table = sample_fadt();
         table[56..60].fill(0);
@@ -1232,6 +1238,8 @@ mod tests {
         // Giving it back clears both, and the note says that somebody has to be told.
         assert_eq!(lock_given_back(lock), (0, true));
         assert_eq!(lock_given_back(LOCK_OWNED), (0, false));
+        // A note that is left over from before is none for the new owner.
+        assert_eq!(lock_taken(LOCK_PENDING), (LOCK_OWNED, true));
         // The other bits belong to nobody, and stay.
         assert_eq!(lock_taken(0xFFFF_FFF0), (0xFFFF_FFF2, true));
         assert_eq!(lock_given_back(0xFFFF_FFF3), (0xFFFF_FFF0, true));

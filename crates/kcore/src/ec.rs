@@ -379,6 +379,17 @@ mod tests {
         steps
     }
 
+    /// The controller of these tests has the same names for the bits as the code,
+    /// so only the numbers themselves show that they are the right ones.
+    #[test]
+    fn the_bits_and_the_time_are_those_of_the_specification_and_the_design() {
+        assert_eq!(READY, Step::ReadStatusUntil { set: 0, clear: 0x02 });
+        assert_eq!(ANSWERED, Step::ReadStatusUntil { set: 0x01, clear: 0 });
+        assert_eq!((status::BURST, status::EVENT), (0x10, 0x20));
+        assert_eq!([0, 199, 200].map(pause), [Pause::StallUs(10), Pause::StallUs(10), Pause::SleepMs(1)].map(Some));
+        assert_eq!((pause(499_999), pause(500_000)), (Some(Pause::SleepMs(1)), None));
+    }
+
     #[test]
     fn the_steps_of_each_transaction() {
         let ready = Some(0);
