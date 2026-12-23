@@ -170,11 +170,12 @@ impl<'a> Order<'a> {
         // each with the number of its needs that are settled. A list and no calls
         // of itself: a catalogue may have a chain of thousands.
         let mut way: Vec<(&Program, usize)> = Vec::from([(wanted, 0)]);
-        let mut on_the_way = BTreeSet::from([wanted.id.as_str()]);
+        // Every program that was ever on the way. One that has left it is on the list
+        // and is not missing any more, so nobody is met twice but in a circle.
+        let mut met = BTreeSet::from([wanted.id.as_str()]);
         while let Some((program, settled)) = way.last_mut() {
             let program: &'a Program = program;
             let Some(need) = program.needs.get(*settled) else {
-                on_the_way.remove(program.id.as_str());
                 let replaces = self.there.insert(&program.id, &program.version);
                 self.items.push(Item { program, replaces });
                 way.pop();
@@ -184,7 +185,7 @@ impl<'a> Order<'a> {
             let Some(missing) = self.missing(program, need)? else {
                 continue;
             };
-            if !on_the_way.insert(&missing.id) {
+            if !met.insert(&missing.id) {
                 let circle = way.iter().skip_while(|(program, _)| program.id != missing.id);
                 return Err(Trouble::Circle(circle.map(|(program, _)| program.name.clone()).collect()));
             }
