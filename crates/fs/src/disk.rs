@@ -5,7 +5,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::ops::Range;
 
-use crate::block::{BlockDevice, BlockError};
+use crate::block::{BlockDevice, BlockError, Whole};
 
 /// A disk as the kernel uses it: a block device that says what it is, and
 /// that can be switched off and put to sleep.
@@ -57,6 +57,31 @@ pub trait Disk: BlockDevice + Send {
     /// better than writing it to a place nobody is sure of.
     fn emergency(&mut self) -> bool {
         false
+    }
+}
+
+/// A disk that only takes whole sectors of its own goes on being a disk when it is
+/// used in units of 512 bytes. None of these operations moves data for somebody,
+/// so they all go straight to it.
+impl<D: Disk> Disk for Whole<D> {
+    fn about(&self) -> About {
+        self.inner().about()
+    }
+
+    fn stop(&mut self, power_off: bool) -> Result<&'static str, BlockError> {
+        self.inner_mut().stop(power_off)
+    }
+
+    fn suspend(&mut self) -> Result<(), BlockError> {
+        self.inner_mut().suspend()
+    }
+
+    fn resume(&mut self, deep: bool) -> Result<(), BlockError> {
+        self.inner_mut().resume(deep)
+    }
+
+    fn emergency(&mut self) -> bool {
+        self.inner_mut().emergency()
     }
 }
 
@@ -226,6 +251,83 @@ mod tests {
         // Nobody may believe that it is safe if it is not.
         disk.0.fail_with = Some(BlockError::Timeout);
         assert_eq!(disk.suspend(), Err(BlockError::Timeout));
+    }
+
+    /// A disk with sectors of 4096 bytes whose driver can do everything, and
+    /// remembers what it was told.
+    struct Able(MemoryDisk, Vec<&'static str>);
+
+    impl BlockDevice for Able {
+        fn sector_count(&self) -> u64 {
+            self.0.sector_count()
+        }
+
+        fn native_sector_bytes(&self) -> u32 {
+            self.0.native_sector_bytes()
+        }
+
+        fn read(&mut self, lba: u64, buffer: &mut [u8]) -> Result<(), BlockError> {
+            self.0.read(lba, buffer)
+        }
+
+        fn write(&mut self, lba: u64, data: &[u8]) -> Result<(), BlockError> {
+            self.0.write(lba, data)
+        }
+
+        fn flush(&mut self) -> Result<(), BlockError> {
+            self.1.push("flush");
+            self.0.flush()
+        }
+    }
+
+    impl Disk for Able {
+        fn about(&self) -> About {
+            About { model: "Able".into(), ..About::default() }
+        }
+
+        fn stop(&mut self, power_off: bool) -> Result<&'static str, BlockError> {
+            self.1.push(if power_off { "stop, power off" } else { "stop" });
+            Ok("stopped in its own way")
+        }
+
+        fn suspend(&mut self) -> Result<(), BlockError> {
+            self.1.push("suspend");
+            Ok(())
+        }
+
+        fn resume(&mut self, deep: bool) -> Result<(), BlockError> {
+            self.1.push(if deep { "resume, deep" } else { "resume" });
+            Ok(())
+        }
+
+        fn emergency(&mut self) -> bool {
+            self.1.push("emergency");
+            true
+        }
+    }
+
+    #[test]
+    fn a_disk_with_large_sectors_is_asked_for_everything_a_disk_can_do() {
+        let able = Able(MemoryDisk::new(64).with_sectors_of(4096), Vec::new());
+        let mut disk: Box<dyn Disk> = Box::new(Whole::new(able).unwrap());
+        assert_eq!(disk.about().model, "Able");
+        assert_eq!((disk.sector_count(), disk.native_sector_bytes()), (64, 4096));
+        assert!(disk.emergency());
+        assert_eq!(disk.suspend(), Ok(()));
+        assert_eq!(disk.resume(true), Ok(()));
+        assert_eq!(disk.resume(false), Ok(()));
+        // And it is one that can be used in units of 512 bytes, also after that.
+        disk.write(9, &[5; 512]).unwrap();
+        let mut back = [0; 1024];
+        disk.read(8, &mut back).unwrap();
+        assert!(back[..512].iter().all(|&byte| byte == 0) && back[512..].iter().all(|&byte| byte == 5));
+        assert_eq!(disk.stop(false), Ok("stopped in its own way"));
+
+        let mut whole = Whole::new(Able(MemoryDisk::new(8).with_sectors_of(4096), Vec::new())).unwrap();
+        assert!(whole.emergency());
+        let _ = (whole.suspend(), whole.resume(true), whole.stop(true));
+        // Each once, and in particular no flush that nobody has asked for.
+        assert_eq!(whole.into_inner().1, ["emergency", "suspend", "resume, deep", "stop, power off"]);
     }
 
     const fn bridge(bus: u8, device: u8, function: u8, secondary: u8) -> PciBridge {

@@ -1,7 +1,6 @@
 //! The start of the disks: their drivers, the search for the volume of the
 //! system, mounting it as `/`, and the folders that have to be on it.
 
-use alloc::boxed::Box;
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -19,7 +18,6 @@ use duffos_lang::tr;
 
 use crate::boot::{LiveImage, origin};
 use crate::drivers::ahci::{self, PortOutcome};
-use crate::drivers::disk::DiskRef;
 use crate::drivers::ramdisk::RamDisk;
 use crate::drivers::{disk, nvme, pci, usb};
 use crate::gui::desktop::{self, Notification};
@@ -100,9 +98,10 @@ fn register_live_image(image: LiveImage) {
     // kernel (memory of the type "loader data"), so the frame allocator
     // never hands them out and nothing else refers to them; all RAM is
     // identity mapped writable.
-    match unsafe { RamDisk::new(image.chunk_addresses(), image.chunk_bytes, image.bytes) } {
+    let disk = unsafe { RamDisk::new(image.chunk_addresses(), image.chunk_bytes, image.bytes) };
+    match disk.and_then(|disk| disk::register("RAM disk".into(), Place::Memory, disk).ok()) {
         Some(disk) => {
-            let number = disk::register("RAM disk".into(), Place::Memory, Box::new(disk)).number();
+            let number = disk.number();
             log_ok!(
                 "Registered live image as disk {number} (RAM disk, {}, {} sectors)",
                 Mib(image.bytes),
@@ -148,8 +147,14 @@ fn start_ahci_controller(device: &pci::Device) {
                     pci: disk::pci_path(device.location),
                     port: port.into(),
                 };
-                let disk = disk::register(name, place, Box::new(found));
-                log_ok!("Detected SATA disk on AHCI port {port} as {}", describe(&disk));
+                let disk = match disk::register(name, place, found) {
+                    Ok(disk) => disk,
+                    Err(error) => {
+                        log_info!("AHCI port {port}: {} is not used: {error}", identity.model);
+                        continue;
+                    }
+                };
+                log_ok!("Detected SATA disk on AHCI port {port} as {}", disk.description());
                 log_info!(
                     "Disk {}: serial number {}, firmware {}, write cache {}",
                     disk.number(),
@@ -208,9 +213,15 @@ fn start_nvme_controller(device: &pci::Device) {
             pci: disk::pci_path(location),
             namespace,
         };
-        let disk = disk::register(name, place, Box::new(found));
+        let disk = match disk::register(name, place, found) {
+            Ok(disk) => disk,
+            Err(error) => {
+                log_info!("NVMe controller at {location}: namespace {namespace} is not used: {error}");
+                continue;
+            }
+        };
         let comma = if several { "," } else { "" };
-        log_ok!("Detected NVMe disk on controller {location}{which}{comma} as {}", describe(&disk));
+        log_ok!("Detected NVMe disk on controller {location}{which}{comma} as {}", disk.description());
         log_info!(
             "Disk {}: serial number {}, firmware {}, {}",
             disk.number(),
@@ -219,17 +230,6 @@ fn start_nvme_controller(device: &pci::Device) {
             if info.write_cache { "write cache on" } else { "no write cache" }
         );
     }
-}
-
-/// The number of a disk, its model and its size, for the log.
-fn describe(disk: &DiskRef) -> String {
-    format!(
-        "disk {} ({}, {}, {} sectors)",
-        disk.number(),
-        disk.about().model,
-        Mib(disk.sector_count() * SECTOR_SIZE as u64),
-        disk.sector_count()
-    )
 }
 
 /// GPT name of the partition that holds the root file system. The image

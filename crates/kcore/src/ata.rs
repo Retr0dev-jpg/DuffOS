@@ -61,6 +61,9 @@ pub struct Identity {
     pub firmware: Label<8>,
     /// Number of addressable sectors.
     pub sectors: u64,
+    /// Bytes in each of them, as the disk says it: 512 or, on some, 4096. Whoever
+    /// uses the disk looks whether it is a size a sector can have.
+    pub sector_bytes: u32,
     pub flush: FlushCommand,
     /// Whether the disk currently buffers writes in a volatile cache.
     pub write_cache_enabled: bool,
@@ -75,8 +78,6 @@ pub enum IdentifyError {
     NoLba48,
     /// The disk reports a capacity of zero.
     NoCapacity,
-    /// The disk has logical sectors of a size other than 512 bytes.
-    SectorSize(u32),
 }
 
 impl fmt::Display for IdentifyError {
@@ -85,7 +86,6 @@ impl fmt::Display for IdentifyError {
             IdentifyError::NotAtaDisk => f.write_str("device does not identify as an ATA disk"),
             IdentifyError::NoLba48 => f.write_str("disk does not support 48-bit addressing"),
             IdentifyError::NoCapacity => f.write_str("disk reports no capacity"),
-            IdentifyError::SectorSize(bytes) => write!(f, "disk has {bytes}-byte sectors, only 512 are supported"),
         }
     }
 }
@@ -111,15 +111,16 @@ pub fn parse_identify(data: &[u8; IDENTIFY_BYTES]) -> Result<Identity, IdentifyE
         return Err(IdentifyError::NoCapacity);
     }
 
-    // Word 106 says whether the logical sector size differs from 512 bytes;
-    // if so, words 117 and 118 hold it, counted in 16-bit words.
+    // Word 106 says whether the sectors the disk counts in are longer than 512
+    // bytes; if so, words 117 and 118 say how long, counted in 16-bit words. What
+    // it says about the ones on the medium is only advice: a disk may have large
+    // ones there and take requests in small ones.
     let sector_info = word(106);
-    if sector_info & 0xC000 == 0x4000 && sector_info & (1 << 12) != 0 {
-        let bytes = (word(117) as u32 | (word(118) as u32) << 16).saturating_mul(2);
-        if bytes != 512 {
-            return Err(IdentifyError::SectorSize(bytes));
-        }
-    }
+    let sector_bytes = if sector_info & 0xC000 == 0x4000 && sector_info & (1 << 12) != 0 {
+        (word(117) as u32 | (word(118) as u32) << 16).saturating_mul(2)
+    } else {
+        512
+    };
 
     let flush = if features & (1 << 13) != 0 {
         FlushCommand::FlushExt
@@ -133,6 +134,7 @@ pub fn parse_identify(data: &[u8; IDENTIFY_BYTES]) -> Result<Identity, IdentifyE
         serial: Label::decode(text(10, 19)),
         firmware: Label::decode(text(23, 26)),
         sectors: sectors.min(LBA48_LIMIT),
+        sector_bytes,
         flush,
         write_cache_enabled: word(85) & (1 << 5) != 0,
     })
@@ -188,7 +190,7 @@ mod tests {
         assert_eq!(identity.model.as_str(), "QEMU HARDDISK");
         assert_eq!(identity.serial.as_str(), "QM00001");
         assert_eq!(identity.firmware.as_str(), "2.5+");
-        assert_eq!(identity.sectors, 262_144);
+        assert_eq!((identity.sectors, identity.sector_bytes), (262_144, 512));
         assert_eq!(identity.flush, FlushCommand::FlushExt);
         assert!(identity.write_cache_enabled);
         assert_eq!(format!("{}", identity.model), "QEMU HARDDISK");
@@ -246,14 +248,30 @@ mod tests {
         assert_eq!(parse_identify(&old), Err(IdentifyError::NoLba48));
 
         assert_eq!(parse_identify(&identify_block("EMPTY", 0)), Err(IdentifyError::NoCapacity));
+    }
 
-        let mut native_4k = identify_block("4KN", 1000);
-        set(&mut native_4k, 106, 0x4000 | 1 << 12);
-        set(&mut native_4k, 117, 2048);
-        assert_eq!(parse_identify(&native_4k), Err(IdentifyError::SectorSize(4096)));
-        // 4 KiB physical sectors with 512-byte logical ones are fine.
-        let mut emulated = identify_block("512E", 1000);
-        set(&mut emulated, 106, 0x4000 | 1 << 13 | 3);
-        assert!(parse_identify(&emulated).is_ok());
+    #[test]
+    fn the_sectors_of_a_disk_are_as_long_as_it_says() {
+        let sectors = |words: &[(usize, u16)]| {
+            let mut data = identify_block("DISK", 1000);
+            for &(index, value) in words {
+                data[index * 2..index * 2 + 2].copy_from_slice(&value.to_le_bytes());
+            }
+            let identity = parse_identify(&data).unwrap();
+            assert_eq!(identity.sectors, 1000);
+            identity.sector_bytes
+        };
+        // A disk that takes requests in sectors of 4096 bytes only.
+        assert_eq!(sectors(&[(106, 0x4000 | 1 << 13 | 1 << 12 | 3), (117, 2048)]), 4096);
+        // One that has such sectors on the medium and takes requests in small ones,
+        // as nearly every disk of today does.
+        assert_eq!(sectors(&[(106, 0x4000 | 1 << 13 | 3)]), 512);
+        // The length does not count if the word that announces it is not valid.
+        assert_eq!(sectors(&[(106, 1 << 12), (117, 2048)]), 512);
+        assert_eq!(sectors(&[(106, 0xFFFF), (117, 2048)]), 512);
+        // Whatever it says is handed on, whether there can be such sectors or not.
+        assert_eq!(sectors(&[(106, 0x4000 | 1 << 12), (117, 260)]), 520);
+        assert_eq!(sectors(&[(106, 0x4000 | 1 << 12)]), 0);
+        assert_eq!(sectors(&[(106, 0x4000 | 1 << 12), (117, 0xFFFF), (118, 0xFFFF)]), u32::MAX);
     }
 }

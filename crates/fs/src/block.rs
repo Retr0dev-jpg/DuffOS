@@ -29,6 +29,38 @@ pub(crate) const fn units_in(bytes: u32) -> u64 {
     bytes as u64 / SECTOR_SIZE as u64
 }
 
+/// The sectors a disk really has, for its driver: the requests that come to it
+/// count in units of 512 bytes, and its commands have to name whole sectors.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Sectors {
+    pub count: u64,
+    /// Bytes in each of them.
+    pub bytes: u32,
+}
+
+impl Sectors {
+    /// How many units of 512 bytes the disk has, which is what its
+    /// [`BlockDevice::sector_count`] has to say.
+    pub fn units(self) -> u64 {
+        self.count.saturating_mul(units_in(self.bytes))
+    }
+
+    /// The number of the sector that a request for `bytes` bytes from the unit
+    /// `lba` on begins with. It has to begin and to end with a sector of the disk,
+    /// which [`Whole`] sees to, and may not reach beyond the last one.
+    pub fn first_of(self, lba: u64, bytes: usize) -> Result<u64, BlockError> {
+        let units = units_in(self.bytes);
+        if !is_sector_size(self.bytes) || !lba.is_multiple_of(units) || !bytes.is_multiple_of(self.bytes as usize) {
+            return Err(BlockError::OutOfRange);
+        }
+        let (first, count) = (lba / units, (bytes / self.bytes as usize) as u64);
+        match first.checked_add(count) {
+            Some(end) if end <= self.count => Ok(first),
+            _ => Err(BlockError::OutOfRange),
+        }
+    }
+}
+
 /// Errors of a block device.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BlockError {
@@ -176,6 +208,16 @@ impl<D: BlockDevice> Whole<D> {
     /// Gives the disk back.
     pub fn into_inner(self) -> D {
         self.inner
+    }
+
+    /// The disk itself, for what is asked of it besides reading and writing.
+    pub(crate) fn inner(&self) -> &D {
+        &self.inner
+    }
+
+    /// The same, to have it do something.
+    pub(crate) fn inner_mut(&mut self) -> &mut D {
+        &mut self.inner
     }
 
     /// The next part of a request that has `left` bytes to go from `lba` on:
@@ -331,10 +373,8 @@ impl MemoryDisk {
         if let Some(error) = self.fail_with {
             return Err(error);
         }
-        check_range(self.sector_count(), lba, bytes)?;
-        let native = self.native as u64;
-        let whole = (lba * SECTOR_SIZE as u64).is_multiple_of(native) && (bytes as u64).is_multiple_of(native);
-        if whole { Ok(()) } else { Err(BlockError::OutOfRange) }
+        let count = self.sector_count() / units_in(self.native).max(1);
+        Sectors { count, bytes: self.native }.first_of(lba, bytes).map(drop)
     }
 
     /// Returns the image.
@@ -438,6 +478,29 @@ mod tests {
         for bytes in [0, 1, 256, 520, 528, 4224, 8192, 1 << 31, u32::MAX] {
             assert!(!is_sector_size(bytes), "{bytes}");
             assert!(Whole::new(MemoryDisk::new(64).with_sectors_of(bytes)).is_none(), "{bytes}");
+        }
+    }
+
+    #[test]
+    fn a_driver_is_told_where_a_request_begins_in_the_sectors_of_the_disk() {
+        let large = Sectors { count: 5, bytes: 4096 };
+        assert_eq!(large.units(), 40);
+        assert_eq!(large.first_of(0, 4096), Ok(0));
+        assert_eq!(large.first_of(8, 4 * 4096), Ok(1));
+        assert_eq!(large.first_of(40, 0), Ok(5));
+        // What begins or ends inside a sector, and what is not on the disk.
+        for (lba, bytes) in [(1, 4096), (8, 512), (8, 4096 + 512), (32, 2 * 4096), (48, 0), (u64::MAX - 7, 4096)] {
+            assert_eq!(large.first_of(lba, bytes), Err(BlockError::OutOfRange), "{bytes} bytes from {lba}");
+        }
+        let small = Sectors { count: 5, bytes: 512 };
+        assert_eq!((small.units(), small.first_of(3, 1024)), (5, Ok(3)));
+        assert_eq!(small.first_of(4, 1024), Err(BlockError::OutOfRange));
+        // A disk that says something else about its sectors is not used, and
+        // nothing goes wrong before that is known.
+        for bytes in [0, 100, 520, 8192, u32::MAX] {
+            let odd = Sectors { count: u64::MAX, bytes };
+            let _ = odd.units();
+            assert_eq!(odd.first_of(0, 0), Err(BlockError::OutOfRange), "{bytes}");
         }
     }
 

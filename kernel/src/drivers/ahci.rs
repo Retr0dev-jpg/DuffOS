@@ -25,7 +25,7 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::fmt;
 
-use duffos_fs::block::{BlockDevice, BlockError, SECTOR_SIZE, check_range};
+use duffos_fs::block::{BlockDevice, BlockError, Sectors};
 use duffos_fs::disk::{About, Disk};
 use duffos_kcore::ata::{self, COMMAND_FIS_BYTES, FlushCommand, IDENTIFY_BYTES, Identity, IdentifyError, command};
 use duffos_kcore::pci::{Bar, COMMAND_BUS_MASTER, COMMAND_INTERRUPT_DISABLE, COMMAND_MEMORY};
@@ -136,9 +136,9 @@ const BUFFER_ENTRY_OFFSET: usize = COMMAND_TABLE_OFFSET + 0x80;
 const BUFFER_ENTRY_BYTES: usize = 16;
 const STRUCTURES_BYTES: usize = 4096;
 
-/// Most sectors moved by one command; this sets the size of the bounce buffer.
-const MAX_SECTORS: usize = 128;
-const BOUNCE_BYTES: usize = MAX_SECTORS * SECTOR_SIZE;
+/// Size of the bounce buffer, and so the most one command moves: a whole number
+/// of sectors, whichever size those of the disk have.
+const BOUNCE_BYTES: usize = 64 * 1024;
 
 const ENGINE_TIMEOUT_MS: u64 = 500;
 const READY_TIMEOUT_MS: u64 = 5_000;
@@ -676,6 +676,13 @@ impl AhciDisk {
     pub fn identity(&self) -> &Identity {
         &self.identity
     }
+
+    fn sectors(&self) -> Sectors {
+        Sectors {
+            count: self.identity.sectors,
+            bytes: self.identity.sector_bytes,
+        }
+    }
 }
 
 impl Disk for AhciDisk {
@@ -714,31 +721,33 @@ impl Disk for AhciDisk {
 
 impl BlockDevice for AhciDisk {
     fn sector_count(&self) -> u64 {
-        self.identity.sectors
+        self.sectors().units()
+    }
+
+    fn native_sector_bytes(&self) -> u32 {
+        self.identity.sector_bytes
     }
 
     fn read(&mut self, lba: u64, buffer: &mut [u8]) -> Result<(), BlockError> {
-        check_range(self.identity.sectors, lba, buffer.len())?;
-        let mut lba = lba;
+        let mut first = self.sectors().first_of(lba, buffer.len())?;
         for chunk in buffer.chunks_mut(BOUNCE_BYTES) {
-            let sectors = (chunk.len() / SECTOR_SIZE) as u16;
-            let fis = ata::command_fis(command::READ_DMA_EXT, lba, sectors);
+            let sectors = (chunk.len() / self.identity.sector_bytes as usize) as u16;
+            let fis = ata::command_fis(command::READ_DMA_EXT, first, sectors);
             self.port.execute(&fis, Transfer::FromDevice(chunk.len()), IO_TIMEOUT_MS)?;
             self.port.bounce.read(0, chunk);
-            lba += sectors as u64;
+            first += sectors as u64;
         }
         Ok(())
     }
 
     fn write(&mut self, lba: u64, data: &[u8]) -> Result<(), BlockError> {
-        check_range(self.identity.sectors, lba, data.len())?;
-        let mut lba = lba;
+        let mut first = self.sectors().first_of(lba, data.len())?;
         for chunk in data.chunks(BOUNCE_BYTES) {
-            let sectors = (chunk.len() / SECTOR_SIZE) as u16;
+            let sectors = (chunk.len() / self.identity.sector_bytes as usize) as u16;
             self.port.bounce.write(0, chunk);
-            let fis = ata::command_fis(command::WRITE_DMA_EXT, lba, sectors);
+            let fis = ata::command_fis(command::WRITE_DMA_EXT, first, sectors);
             self.port.execute(&fis, Transfer::ToDevice(chunk.len()), IO_TIMEOUT_MS)?;
-            lba += sectors as u64;
+            first += sectors as u64;
         }
         Ok(())
     }

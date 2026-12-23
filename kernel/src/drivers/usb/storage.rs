@@ -9,10 +9,9 @@
 //! * One command at a time, waited for. Every disk in the list of disks has
 //!   a lock, which serializes the requests to it.
 //! * Data passes through a 64 KiB buffer of the driver, as in the AHCI
-//!   driver, so a command moves at most 128 sectors. The buffer does not
+//!   driver, so a command moves no more than that. The buffer does not
 //!   cross a 64 KiB boundary, which lets one transfer request describe it.
-//! * Only the first logical unit of a device is used, and only media with
-//!   512-byte sectors.
+//! * Only the first logical unit of a device is used.
 //!
 //! When something goes wrong, the driver follows the recovery the
 //! transport prescribes as far as that can be done without knowing the
@@ -27,7 +26,7 @@ use alloc::string::{String, ToString};
 use alloc::vec;
 use core::fmt;
 
-use duffos_fs::block::{BlockDevice, BlockError, SECTOR_SIZE, check_range};
+use duffos_fs::block::{BlockDevice, BlockError, Sectors};
 use duffos_fs::disk::{About, Disk};
 use duffos_kcore::label::Label;
 use duffos_kcore::scsi::{
@@ -42,16 +41,14 @@ use crate::klog::{log_info, log_ok, log_warn};
 use crate::mm::dma::DmaBuffer;
 use crate::task;
 use crate::time::Deadline;
-use crate::util::Mib;
 
 use super::class::{Claim, ClassDriver, DeviceInfo, Function, Stage, StartError};
 use super::topology::Place;
 use super::xhci::{self, DeviceId, EndpointSpec, UsbError};
 
-/// Size of the buffer the data of commands passes through.
+/// Size of the buffer the data of commands passes through, and so the most one
+/// command moves: a whole number of sectors, whichever size those of the disk have.
 const DATA_BYTES: usize = 64 * 1024;
-/// Most sectors moved by one command.
-const MAX_SECTORS: usize = DATA_BYTES / SECTOR_SIZE;
 /// Where in their buffer the command wrapper and the status wrapper lie.
 const COMMAND_OFFSET: usize = 0;
 const STATUS_OFFSET: usize = 64;
@@ -144,15 +141,11 @@ impl Function for Storage {
         let found = probe(device.id, place, self.interface)?;
         let info = found.info;
         let title = format!("{} {} on USB port {place}", info.vendor, info.product);
-        let registered = disk::register(title, place.for_disk(), Box::new(found));
+        let registered = disk::register(title, place.for_disk(), found)
+            .map_err(|error| StartError::NotUsed(format!("it has {error}")))?;
         let number = registered.number();
         self.disk = Some(number);
-        log_ok!(
-            "Detected USB disk on port {place} as disk {number} ({}, {}, {} sectors)",
-            registered.about().model,
-            Mib(registered.sector_count() * SECTOR_SIZE as u64),
-            registered.sector_count()
-        );
+        log_ok!("Detected USB disk on port {place} as {}", registered.description());
         log_info!(
             "Disk {number}: revision {}, {}{}",
             info.revision,
@@ -234,7 +227,6 @@ enum StorageError {
     NotReady(Failure),
     /// The device did not say how large it is.
     Capacity(Failure),
-    SectorSize(u32),
     NoCapacity,
 }
 
@@ -242,9 +234,7 @@ impl From<StorageError> for StartError {
     fn from(error: StorageError) -> Self {
         match error {
             // The device works, it only is not what DuffOS can use.
-            StorageError::NotADisk(_) | StorageError::NoMedium | StorageError::SectorSize(_) => {
-                StartError::NotUsed(error.to_string())
-            }
+            StorageError::NotADisk(_) | StorageError::NoMedium => StartError::NotUsed(error.to_string()),
             _ => StartError::Failed(error.to_string()),
         }
     }
@@ -260,7 +250,6 @@ impl fmt::Display for StorageError {
             StorageError::NoMedium => f.write_str("there is no medium in it"),
             StorageError::NotReady(failure) => write!(f, "it did not become ready: {failure}"),
             StorageError::Capacity(failure) => write!(f, "it did not say how large it is: {failure}"),
-            StorageError::SectorSize(bytes) => write!(f, "it has {bytes}-byte sectors, only 512 are supported"),
             StorageError::NoCapacity => f.write_str("it reports no capacity"),
         }
     }
@@ -276,7 +265,7 @@ struct Info {
     removable: bool,
     /// Number of logical units of the device.
     units: usize,
-    sectors: u64,
+    sectors: Sectors,
 }
 
 /// A disk or stick on a USB port.
@@ -324,7 +313,7 @@ fn probe(id: DeviceId, place: Place, interface: Interface) -> Result<UsbDisk, St
             revision: Label::default(),
             removable: false,
             units: 1,
-            sectors: 0,
+            sectors: Sectors { count: 0, bytes: 0 },
         },
         wrappers,
         data,
@@ -366,13 +355,13 @@ fn probe(id: DeviceId, place: Place, interface: Interface) -> Result<UsbDisk, St
     }
 
     let capacity = disk.capacity().map_err(StorageError::Capacity)?;
-    if capacity.sector_bytes != SECTOR_SIZE as u32 {
-        return Err(StorageError::SectorSize(capacity.sector_bytes));
-    }
     if capacity.sectors == 0 {
         return Err(StorageError::NoCapacity);
     }
-    disk.info.sectors = capacity.sectors;
+    disk.info.sectors = Sectors {
+        count: capacity.sectors,
+        bytes: capacity.sector_bytes,
+    };
     Ok(disk)
 }
 
@@ -549,38 +538,42 @@ impl Disk for UsbDisk {
 
 impl BlockDevice for UsbDisk {
     fn sector_count(&self) -> u64 {
-        self.info.sectors
+        self.info.sectors.units()
+    }
+
+    fn native_sector_bytes(&self) -> u32 {
+        self.info.sectors.bytes
     }
 
     fn read(&mut self, lba: u64, buffer: &mut [u8]) -> Result<(), BlockError> {
-        check_range(self.info.sectors, lba, buffer.len())?;
-        let mut lba = lba;
+        let bytes = self.info.sectors.bytes;
+        let mut first = self.info.sectors.first_of(lba, buffer.len())?;
         for chunk in buffer.chunks_mut(DATA_BYTES) {
-            let sectors = (chunk.len() / SECTOR_SIZE).min(MAX_SECTORS) as u16;
-            let command = Command::read(lba, sectors, SECTOR_SIZE as u32);
+            let sectors = (chunk.len() / bytes as usize) as u16;
+            let command = Command::read(first, sectors, bytes);
             match self.command(&command, IO_TIMEOUT_MS) {
                 Ok(bytes) if bytes == chunk.len() => self.data.read(0, chunk),
                 Ok(_) => return Err(self.failed(Failure::Short)),
                 Err(failure) => return Err(self.failed(failure)),
             }
-            lba += sectors as u64;
+            first += sectors as u64;
         }
         Ok(())
     }
 
     fn write(&mut self, lba: u64, data: &[u8]) -> Result<(), BlockError> {
-        check_range(self.info.sectors, lba, data.len())?;
-        let mut lba = lba;
+        let bytes = self.info.sectors.bytes;
+        let mut first = self.info.sectors.first_of(lba, data.len())?;
         for chunk in data.chunks(DATA_BYTES) {
-            let sectors = (chunk.len() / SECTOR_SIZE).min(MAX_SECTORS) as u16;
+            let sectors = (chunk.len() / bytes as usize) as u16;
             self.data.write(0, chunk);
-            let command = Command::write(lba, sectors, SECTOR_SIZE as u32);
+            let command = Command::write(first, sectors, bytes);
             match self.command(&command, IO_TIMEOUT_MS) {
                 Ok(bytes) if bytes == chunk.len() => {}
                 Ok(_) => return Err(self.failed(Failure::Short)),
                 Err(failure) => return Err(self.failed(failure)),
             }
-            lba += sectors as u64;
+            first += sectors as u64;
         }
         Ok(())
     }

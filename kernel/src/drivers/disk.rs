@@ -19,21 +19,27 @@
 //!
 //! It is also the place where failed requests are noticed: the caller gets
 //! the error, and the log gets a line about it.
+//!
+//! Every address here and above is in units of 512 bytes. A disk whose sectors are
+//! larger gets [`Whole`] in front of it when it is registered, so its driver is only
+//! asked for whole sectors.
 
 use alloc::boxed::Box;
+use alloc::format;
 use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::fmt;
 use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
-use duffos_fs::block::{BlockDevice, BlockError, SECTOR_SIZE};
+use duffos_fs::block::{BlockDevice, BlockError, SECTOR_SIZE, Whole};
 use duffos_fs::disk::{About, Disk, PciBridge, PciPath, Place, SectorsInUse};
 
 use crate::drivers::pci;
 use crate::klog::{log_info, log_warn};
 use crate::sync::Mutex;
 use crate::time;
+use crate::util::Mib;
 
 /// How many failed requests of one disk are written to the log. A disk
 /// that has broken down fails every request, and the lines that came before
@@ -49,6 +55,8 @@ struct Slot {
     place: Place,
     about: About,
     sectors: u64,
+    /// The size of the sectors the disk really has.
+    native_sector_bytes: u32,
     /// Set when the disk is not there any more.
     gone: AtomicBool,
     /// Requests the disk did not carry out.
@@ -62,9 +70,26 @@ struct Slot {
 /// is asked for anything.
 static DISKS: Mutex<Vec<Arc<Slot>>> = Mutex::new("disks", Vec::new());
 
+/// Why a disk is not used: the bytes in its sectors, which are no number that a
+/// sector can have here.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OddSectors(u32);
+
+impl fmt::Display for OddSectors {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "sectors of {} bytes", self.0)
+    }
+}
+
 /// Adds a disk to the list. `name` describes it in the log, `place` is where
 /// it is connected.
-pub fn register(name: String, place: Place, disk: Box<dyn Disk>) -> DiskRef {
+pub fn register(name: String, place: Place, disk: impl Disk + 'static) -> Result<DiskRef, OddSectors> {
+    let native_sector_bytes = disk.native_sector_bytes();
+    let disk: Box<dyn Disk> = if native_sector_bytes as usize == SECTOR_SIZE {
+        Box::new(disk)
+    } else {
+        Box::new(Whole::new(disk).ok_or(OddSectors(native_sector_bytes))?)
+    };
     let (about, sectors) = (disk.about(), disk.sector_count());
     let mut disks = DISKS.lock();
     let slot = Arc::new(Slot {
@@ -73,13 +98,14 @@ pub fn register(name: String, place: Place, disk: Box<dyn Disk>) -> DiskRef {
         place,
         about,
         sectors,
+        native_sector_bytes,
         gone: AtomicBool::new(false),
         failures: AtomicU64::new(0),
         in_use: Mutex::new("disk-sectors", SectorsInUse::new(sectors)),
         disk: Mutex::new("disk", Some(disk)),
     });
     disks.push(slot.clone());
-    DiskRef { slot }
+    Ok(DiskRef { slot })
 }
 
 /// How many disks were registered. Their numbers are those below.
@@ -292,6 +318,22 @@ impl DiskRef {
         self.slot.number
     }
 
+    /// Its number, its model and its size, for the log. How large its sectors are is
+    /// only said if they are others than those that everything is counted in.
+    pub fn description(&self) -> String {
+        let pieces = match self.slot.native_sector_bytes {
+            bytes if bytes as usize == SECTOR_SIZE => String::new(),
+            bytes => format!("; written in pieces of {bytes} bytes"),
+        };
+        format!(
+            "disk {} ({}, {}, {} sectors{pieces})",
+            self.number(),
+            self.about().model,
+            Mib(self.sector_count() * SECTOR_SIZE as u64),
+            self.sector_count()
+        )
+    }
+
     /// Where the disk is connected.
     pub fn place(&self) -> &Place {
         &self.slot.place
@@ -375,6 +417,10 @@ impl DiskRef {
 impl BlockDevice for DiskRef {
     fn sector_count(&self) -> u64 {
         self.slot.sectors
+    }
+
+    fn native_sector_bytes(&self) -> u32 {
+        self.slot.native_sector_bytes
     }
 
     fn read(&mut self, lba: u64, buffer: &mut [u8]) -> Result<(), BlockError> {

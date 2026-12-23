@@ -22,7 +22,7 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::fmt;
 
-use duffos_fs::block::{BlockDevice, BlockError, SECTOR_SIZE, check_range};
+use duffos_fs::block::{BlockDevice, BlockError, Sectors};
 use duffos_fs::disk::{About, Disk};
 use duffos_kcore::nvme::{
     self, ANSWER_BYTES, Answer, COMMAND_BYTES, Capabilities, Command, ControllerInfo, Failure, IDENTIFY_BYTES, Identify,
@@ -554,11 +554,6 @@ impl Host {
         numbers.truncate(MOST_NAMESPACES);
         for number in numbers {
             let found = match self.engine.identify(Identify::Namespace(number), nvme::parse_namespace) {
-                // The list of the disks counts in sectors of 512 bytes and hands
-                // the numbers on as they are.
-                Ok(Ok(size)) if size.block_bytes as usize != SECTOR_SIZE => {
-                    Err(Unused::Format(NamespaceError::SectorSize(size.block_bytes)))
-                }
                 Ok(Ok(size)) => Ok(size),
                 Ok(Err(NamespaceError::Empty)) | Err(CommandError::Failed(_)) if !is_listed => continue,
                 Ok(Err(error)) => Err(Unused::Format(error)),
@@ -688,20 +683,20 @@ impl Controller {
         }
     }
 
-    /// Reads as many bytes as `buffer` has, which are not more than one command
-    /// moves.
-    fn read(&mut self, namespace: u32, lba: u64, buffer: &mut [u8]) -> Result<(), BlockError> {
-        let (blocks, place) = ((buffer.len() / SECTOR_SIZE) as u16, self.engine.data(buffer.len())?);
-        self.request(&Command::read(namespace, lba, blocks, place), IO_TIMEOUT_MS)?;
+    /// Reads `blocks` blocks from the block `first` on into `buffer`, which has just
+    /// the room for them. They are not more than one command moves.
+    fn read(&mut self, namespace: u32, first: u64, blocks: u16, buffer: &mut [u8]) -> Result<(), BlockError> {
+        let place = self.engine.data(buffer.len())?;
+        self.request(&Command::read(namespace, first, blocks, place), IO_TIMEOUT_MS)?;
         self.engine.bounce.read(0, buffer);
         Ok(())
     }
 
     /// The same for writing.
-    fn write(&mut self, namespace: u32, lba: u64, data: &[u8]) -> Result<(), BlockError> {
-        let (blocks, place) = ((data.len() / SECTOR_SIZE) as u16, self.engine.data(data.len())?);
+    fn write(&mut self, namespace: u32, first: u64, blocks: u16, data: &[u8]) -> Result<(), BlockError> {
+        let place = self.engine.data(data.len())?;
         self.engine.bounce.write(0, data);
-        self.request(&Command::write(namespace, lba, blocks, place), IO_TIMEOUT_MS)
+        self.request(&Command::write(namespace, first, blocks, place), IO_TIMEOUT_MS)
     }
 
     fn flush(&mut self, namespace: u32) -> Result<(), BlockError> {
@@ -754,6 +749,15 @@ pub struct NvmeDisk {
     size: NamespaceInfo,
 }
 
+impl NvmeDisk {
+    fn sectors(&self) -> Sectors {
+        Sectors {
+            count: self.size.blocks,
+            bytes: self.size.block_bytes,
+        }
+    }
+}
+
 impl Disk for NvmeDisk {
     fn about(&self) -> About {
         let info = self.controller.lock().info;
@@ -804,28 +808,33 @@ impl Disk for NvmeDisk {
 
 impl BlockDevice for NvmeDisk {
     fn sector_count(&self) -> u64 {
-        self.size.blocks
+        self.sectors().units()
+    }
+
+    fn native_sector_bytes(&self) -> u32 {
+        self.size.block_bytes
     }
 
     fn read(&mut self, lba: u64, buffer: &mut [u8]) -> Result<(), BlockError> {
-        check_range(self.size.blocks, lba, buffer.len())?;
+        let mut first = self.sectors().first_of(lba, buffer.len())?;
+        // At least a page, so it is a whole number of blocks, too.
         let max_bytes = self.controller.lock().max_bytes;
-        let mut lba = lba;
         // The other disks of the controller get their turn after each piece.
         for piece in buffer.chunks_mut(max_bytes) {
-            self.controller.lock().read(self.namespace, lba, piece)?;
-            lba += (piece.len() / SECTOR_SIZE) as u64;
+            let blocks = (piece.len() / self.size.block_bytes as usize) as u16;
+            self.controller.lock().read(self.namespace, first, blocks, piece)?;
+            first += blocks as u64;
         }
         Ok(())
     }
 
     fn write(&mut self, lba: u64, data: &[u8]) -> Result<(), BlockError> {
-        check_range(self.size.blocks, lba, data.len())?;
+        let mut first = self.sectors().first_of(lba, data.len())?;
         let max_bytes = self.controller.lock().max_bytes;
-        let mut lba = lba;
         for piece in data.chunks(max_bytes) {
-            self.controller.lock().write(self.namespace, lba, piece)?;
-            lba += (piece.len() / SECTOR_SIZE) as u64;
+            let blocks = (piece.len() / self.size.block_bytes as usize) as u16;
+            self.controller.lock().write(self.namespace, first, blocks, piece)?;
+            first += blocks as u64;
         }
         Ok(())
     }
