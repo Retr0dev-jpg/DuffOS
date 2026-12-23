@@ -5,9 +5,10 @@ use crate::Plain;
 /// How a thread is to begin, for [`crate::call::THREAD_START`].
 ///
 /// It begins at `entry` as if that were a function of the C calling convention that
-/// something has called, with one argument, on a stack of its own: the stack pointer is 8
-/// below a multiple of 16, and where the address to return to would be there is a zero. It
-/// never returns from there, but calls [`crate::call::THREAD_EXIT`].
+/// something has called, with two arguments, the one that is named here and its number. It
+/// has a stack of its own: the stack pointer is 8 below a multiple of 16, and where the
+/// address to return to would be there is a zero. It never returns from there, but calls
+/// [`crate::call::THREAD_EXIT`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[repr(C)]
 pub struct ThreadSpec {

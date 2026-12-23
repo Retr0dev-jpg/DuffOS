@@ -276,6 +276,7 @@ pub fn load(
             rip: image.entry,
             rsp: info_at,
             argument: info_at,
+            second: 0,
         },
         stack_top: STACK_TOP,
         about: about(&image.manifest, path),

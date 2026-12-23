@@ -193,7 +193,12 @@ pub(super) fn start(thread: &Thread, spec: u64, spec_len: u64) -> Result<u64, Er
         .and_then(|(space, stack_top)| {
             // As if a function had been called: above the first word of the stack there would be
             // the address to return to. The memory is new, so that is zero.
-            let entry = UserEntry { rip: spec.entry, rsp: stack_top - 8, argument: spec.argument };
+            let entry = UserEntry {
+                rip: spec.entry,
+                rsp: stack_top - 8,
+                argument: spec.argument,
+                second: number.into(),
+            };
             begin(process, number, name, own_level, space, entry, spec.base).map_err(|error| match error {
                 TaskError::TooManyTasks { .. } => Error::TooManyThreads,
                 TaskError::Stack(_) | TaskError::Registers => Error::NoMemory,

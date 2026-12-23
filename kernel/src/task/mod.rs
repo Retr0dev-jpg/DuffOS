@@ -157,6 +157,8 @@ pub struct UserEntry {
     pub rsp: u64,
     /// What the program finds in its first argument register.
     pub argument: u64,
+    /// What it finds in the second one.
+    pub second: u64,
 }
 
 /// What a task has that is a thread of a program.

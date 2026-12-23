@@ -119,9 +119,9 @@ unsafe extern "sysv64" {
 
 // The way out of the kernel for a task that is a program. System V calling
 // convention: the address of the first instruction (RDI), the stack pointer
-// (RSI) and the value for the program's first argument register (RDX). The
-// frame is the one an interrupt from ring 3 would have left, so `iretq`
-// "returns" to a place the CPU has never been: ring 3, with interrupts on.
+// (RSI) and the values for the first two argument registers of the program (RDX
+// and RCX). The frame is the one an interrupt from ring 3 would have left, so
+// `iretq` "returns" to a place the CPU has never been: ring 3, with interrupts on.
 // Every register the program could read is set, so that nothing of the
 // kernel's leaks out.
 global_asm!(
@@ -136,11 +136,11 @@ global_asm!(
         push {user_code}
         push rdi
         mov rdi, rdx
+        mov rsi, rcx
         xor eax, eax
         xor ebx, ebx
         xor ecx, ecx
         xor edx, edx
-        xor esi, esi
         xor ebp, ebp
         xor r8d, r8d
         xor r9d, r9d
@@ -158,7 +158,7 @@ global_asm!(
 
 unsafe extern "sysv64" {
     /// See the assembly above.
-    fn duffos_enter_user(rip: u64, rsp: u64, argument: u64) -> !;
+    fn duffos_enter_user(rip: u64, rsp: u64, argument: u64, second: u64) -> !;
 }
 
 /// What the scheduler has decided.
@@ -288,7 +288,7 @@ pub(super) extern "sysv64" fn task_start() -> ! {
         // they are wrong after all, the program faults in ring 3 and is
         // ended like any other that does. Nothing on this stack is needed
         // again: the next entry into the kernel starts at its top.
-        unsafe { duffos_enter_user(user.rip, user.rsp, user.argument) }
+        unsafe { duffos_enter_user(user.rip, user.rsp, user.argument, user.second) }
     }
     exit()
 }
