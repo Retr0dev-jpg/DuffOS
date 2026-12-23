@@ -1,0 +1,87 @@
+# Phase 7, steps 4.10 and 4.11: a program does several things at the same time. What its
+# threads can do, from their names to as many of them as there can be; how it ends, whichever
+# of them is the reason; and that nothing of 200 such programs is left.
+#
+# It is written for any number of processors: `--smp 1` and `--smp 4` are both of interest.
+option features test-mirror,crash-test,start-windows
+wait-serial "[  OK  ] Started scheduler (5 levels, 10 ms time slice, up to 128 tasks)" 120
+wait-serial "[  OK  ] Started threads of programs (up to 32 in each, 104 in all; 128 KiB of stack in the kernel for each)" 20
+wait-serial "two copies with memory and threads of their own" 20
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+
+line "/samples/threads.app"
+wait-serial "processors for me" 30
+wait-serial "shell| threads: 8 threads know their numbers and their names" 20
+wait-serial "shell| threads: 8 threads added 1 behind the same lock 100000 times each: 800000, in {n} ms" 60
+# With several processors they ran at the same time, with one they took turns.
+wait-serial " answers in 300 ms" 20
+wait-serial "shell| threads: 5000 jobs went to 8 threads through a channel with 4 places, and as many results came back" 60
+wait-serial "shell| threads: waiting for what does not happen ended when the time was up, twice 200 ms" 20
+wait-serial "shell| threads: 8 threads needed the same value, and it was made once" 20
+wait-serial "shell| threads: 8 threads took memory and gave it back, 3000 pieces each, and every one was whole" 60
+wait-serial "shell| threads: four threads with stacks of 2048 KiB used them" 20
+wait-serial "shell| threads: 200 threads one after the other left nothing behind" 60
+wait-serial "shell| threads: twice 31 threads beside the first one, then: too many threads are running" 20
+wait-serial "shell| threads: everything is as it has to be" 20
+wait-serial "shell? /> " 20
+wait-log "[  OK  ] Stopped Threads (program {n}, {n} threads; it ended with code 0; " 20
+
+# One of them does what a program may not do, and all of them are gone. The log says which.
+line "/samples/threads.app full-stack"
+wait-serial "shell| threads: one of them calls itself until its stack is full, while the others are busy" 30
+wait-serial "which lies below the stack of its thread {n}: the stack is full (page fault at instruction 0x4000004" 20
+wait-serial "shell? /> " 20
+line "/samples/threads.app fault"
+wait-serial "shell| threads: one of them reads through a null pointer, while the others are busy" 30
+wait-serial "it tried to read from 0x0, which is a null pointer (page fault at instruction 0x4000004" 20
+wait-serial "shell? /> " 20
+line "/samples/threads.app panic"
+wait-serial "shell| threads: one of them panics, while the others are busy" 30
+wait-serial "shell| The program panicked in its thread {n} at threads" 20
+wait-serial ": this one was asked to" 20
+wait-serial "ended with code 101" 20
+wait-serial "shell? /> " 20
+
+# Eight that never come to an end, two of them without a single call: Ctrl+C ends them ...
+line "/samples/threads.app busy"
+wait-serial "shell| threads: 8 threads are busy from here on, and never come to an end" 30
+sleep 1000
+key ctrl-c
+wait-serial "shell| ^C" 20
+wait-serial "shell? /> " 20
+# ... and so does the Task Manager, for which they are one program.
+line "crash detached /samples/threads.app busy"
+wait-serial "[  OK  ] Started Threads (program {n}, /samples/threads.app; " 20
+wait-serial "shell? /> " 20
+key ctrl-shift-esc
+wait-serial "taskmgr| programs: Home - File Explorer (window 1), Command Prompt (window 2), Task Manager (window 3), Desktop (no window), Threads (no window); system: kernel, idle, " 20
+key down
+key down
+key down
+key down
+wait-serial "; on Threads (no window); keyboard on List" 10
+# The machine is never idle here, so the picture gets a moment instead.
+sleep 1500
+shot k-threads
+key delete
+wait-serial "[ INFO ] Ending Threads (program {n}) at the request of the user" 20
+wait-aside "taskmgr| programs: Home - File Explorer (window 1), Command Prompt (window 2), Task Manager (window 3), Desktop (no window); system: kernel, idle, " 20
+wait-log "threads; it was ended from outside; " 20
+key alt-f4
+wait-serial "desktop| window 3 closed" 10
+wait-serial "desktop| focus 2" 10
+
+# 200 programs with eight threads each. Half of them end while the threads are busy.
+line "crash programs 200 /samples/threads.app eight"
+wait-serial "/samples/threads.app was started 200 times: 200 ended with code 0, 0 in another way, 0 did not start." 300
+wait-serial "(0 lost). The kernel's heap grew by 0 KiB." 20
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-serial "[  OK  ] Stopped scheduler" 60
+wait-exit 60
+reject-serial "I AM STILL HERE"
+reject-serial "WRONG"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+reject-serial "by force"
