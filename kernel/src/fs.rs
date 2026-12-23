@@ -182,11 +182,15 @@ pub fn quietly(
     if !health.unsynced && health.marked == was_marked {
         return Some(result);
     }
-    if !was_marked {
+    // After a failure the disk is given the time that [`tick`] gives it.
+    let result = result.and_then(|()| write_out(root, !was_marked));
+    if result.is_err() {
+        // What it has left behind is a change like any other. Nobody else may
+        // have made one: a volume can also have the mark because it has to be
+        // checked, and then nothing is to come for it.
         root.upkeep.changed(time::uptime_ms());
     }
-    // After a failure the disk is given the time that [`tick`] gives it.
-    Some(result.and_then(|()| write_out(root, !was_marked)))
+    Some(result)
 }
 
 /// Syncs the volume, with `settle` also marks it as clean, and keeps the
