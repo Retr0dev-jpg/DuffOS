@@ -86,7 +86,7 @@ fn top_folder(path: &str) -> Option<String> {
 }
 
 /// Fails unless the program may change the file or folder at `path`.
-pub(super) fn may_change(process: &Process, path: &str) -> Result<(), Error> {
+fn may_change(process: &Process, path: &str) -> Result<(), Error> {
     if process.is_system() {
         return Ok(());
     }
@@ -240,14 +240,19 @@ fn fs_change(process: &Process, path: u64, path_len: u64, change: fn(&str) -> Re
     Ok(0)
 }
 
+/// Fails unless the program may take the file or folder at `from` to `to`.
+pub(super) fn may_move(process: &Process, from: &str, to: &str) -> Result<(), Error> {
+    may_change(process, from)?;
+    may_change(process, to)?;
+    not_the_seed(from)?;
+    not_the_seed(to)?;
+    not_the_folder_of_the_seed(from)
+}
+
 fn fs_rename(process: &Process, from: u64, from_len: u64, to: u64, to_len: u64) -> Result<u64, Error> {
     let from = path_in(process, from, from_len)?;
     let to = path_in(process, to, to_len)?;
-    may_change(process, &from)?;
-    may_change(process, &to)?;
-    not_the_seed(&from)?;
-    not_the_seed(&to)?;
-    not_the_folder_of_the_seed(&from)?;
+    may_move(process, &from, &to)?;
     fs::rename(&from, &to).map_err(|error| failed(process, error))?;
     Ok(0)
 }

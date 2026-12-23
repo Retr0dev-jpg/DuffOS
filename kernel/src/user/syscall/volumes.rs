@@ -5,7 +5,7 @@ use alloc::sync::Arc;
 use duffos_abi::{Error, call};
 
 use super::Outcome;
-use super::files::{failed, may_change};
+use super::files::{failed, may_move};
 use crate::fs;
 use crate::user::Process;
 use crate::user::access::path_in;
@@ -31,8 +31,7 @@ fn fs_sync(process: &Process, path: u64, path_len: u64) -> Result<u64, Error> {
 fn fs_replace(process: &Process, from: u64, from_len: u64, to: u64, to_len: u64) -> Result<u64, Error> {
     let from = path_in(process, from, from_len)?;
     let to = path_in(process, to, to_len)?;
-    may_change(process, &from)?;
-    may_change(process, &to)?;
+    may_move(process, &from, &to)?;
     fs::replace(&from, &to).map_err(|error| failed(process, error))?;
     Ok(0)
 }

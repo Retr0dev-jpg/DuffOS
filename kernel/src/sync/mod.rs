@@ -32,12 +32,14 @@
 //!   started (`program-children`), its memory (`program-memory`), the pixels of
 //!   its window (`window-surface`).
 //! * What is stored, from what it means to where it lies: the writing of the
-//!   registry (`registry-file`) before what is in it (`registry`); a file system
-//!   (`root-volume`) before the disks (`disks`), and the memory of a program
-//!   before them too.
-//! * USB: the devices (`usb-ports`) before the disks, since a stick that is
-//!   plugged in becomes one; the disks before what moves the data of a stick
-//!   (`usb-control`, then `usb-commands`, then the spin lock `usb`).
+//!   registry (`registry-file`) before what is in it (`registry`), and before
+//!   that, too, the telling of what has changed in it (`settings-told`); a file
+//!   system (`root-volume`) before a disk (`disk`), and the memory of a program
+//!   before that too. Two disks are never held at once.
+//! * USB: the devices (`usb-ports`) before the list of the disks (`disks`),
+//!   since a stick that is plugged in becomes one, and before a disk; a disk
+//!   before what moves the data of a stick (`usb-control`, then `usb-commands`,
+//!   then the spin lock `usb`).
 //! * Among the spin locks: a driver, the queue it hands its input to, the
 //!   scheduler (`usb`, `input-queue`, `scheduler`). Who gets which interrupt,
 //!   before the controller that is told so (`interrupts`, `io-apic`). And the
@@ -99,12 +101,14 @@ pub use watch::{check_nothing_held, start_watch, watched};
 /// the lock that is taken first stands first. The names are those the locks are
 /// made with.
 #[cfg(feature = "test-mirror")]
-const RULES: [&[&str]; 8] = [
+const RULES: [&[&str]; 10] = [
     &["programs", "programs-outside", "program-children", "program-memory", "window-surface"],
-    &["program-memory", "disks"],
+    &["program-memory", "disk"],
     &["registry-file", "registry"],
-    &["registry-file", "root-volume", "disks"],
-    &["usb-ports", "disks", "usb-control", "usb-commands", "usb"],
+    &["settings-told", "registry"],
+    &["registry-file", "root-volume", "disk"],
+    &["usb-ports", "disks"],
+    &["usb-ports", "disk", "usb-control", "usb-commands", "usb"],
     &["usb", "input-queue", "scheduler"],
     &["interrupts", "io-apic"],
     &["klog-ring", "kernel-heap", "page-tables", "frame-allocator"],
