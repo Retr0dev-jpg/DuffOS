@@ -109,6 +109,15 @@ wait-serial "shell| word" 20
 wait-serial "shell| /System/Apps/prompt.app: ended with code 5" 20
 wait-serial "shell| code 5" 20
 wait-serial "shell? /tmp> " 20
+# A window that is closed while a script waits for a line closes, whatever
+# the script has asked for at its end: another line, or a loop without an end.
+line "/System/Apps/prompt.app -c 'trap \"echo closing; read x; while :; do :; done\" EXIT; echo waiting; read y'; echo it is gone"
+wait-serial "shell| waiting" 20
+wait-idle 20
+key alt-f4
+wait-serial "shell| closing" 20
+wait-serial "shell| it is gone" 20
+wait-serial "shell? /tmp> " 20
 line "shutdown"
 wait-serial "[ INFO ] Power-off requested; shutting down" 20
 wait-exit 60
