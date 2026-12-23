@@ -68,6 +68,10 @@ use crate::{FileSystem, FsError, Health, Metadata, Timestamp, VolumeInfo, Volume
 /// Bytes written with one request where many zeros have to be written.
 const ZERO_BYTES: usize = 64 * 1024;
 
+/// Files whose clusters are remembered: the one that is read and the one that is
+/// written when a file is copied.
+const REMEMBERED_CHAINS: usize = 2;
+
 /// Supplies the current time for the time stamps of new and changed files.
 pub type Clock = fn() -> Timestamp;
 
@@ -181,8 +185,9 @@ pub struct Fat32<D: BlockDevice> {
     trusted: bool,
     /// Whether the hints in the FSInfo sector are out of date.
     info_stale: bool,
-    /// The cluster chain of the file accessed last, keyed by its first cluster.
-    chain_cache: Option<(u32, Vec<u32>)>,
+    /// The cluster chains of the files accessed last, keyed by their first
+    /// clusters, the last one at the end; [`REMEMBERED_CHAINS`] at most.
+    chains: Vec<(u32, Vec<u32>)>,
     /// The files and folders, by their first cluster, that may have more names
     /// than one, and how many more: the disk failed while they were renamed or
     /// put in the place of another file. The check at the next start takes
@@ -229,7 +234,7 @@ impl<D: BlockDevice> Fat32<D> {
             flag_unsure: false,
             trusted: !was_dirty,
             info_stale: false,
-            chain_cache: None,
+            chains: Vec::new(),
             in_doubt: BTreeMap::new(),
         };
         // The label entry in the root folder takes precedence over the copy
@@ -348,14 +353,28 @@ impl<D: BlockDevice> Fat32<D> {
     /// Like [`Self::chain`], but remembers the result for the next access to
     /// the same file. The caller gives the chain back with `keep_chain`.
     fn take_chain(&mut self, first: u32) -> Result<Vec<u32>, FsError> {
-        match self.chain_cache.take() {
-            Some((cached_first, chain)) if cached_first == first => Ok(chain),
-            _ => self.chain(first),
+        match self.chains.iter().position(|(remembered, _)| *remembered == first) {
+            Some(place) => Ok(self.chains.remove(place).1),
+            None => self.chain(first),
         }
     }
 
     fn keep_chain(&mut self, first: u32, chain: Vec<u32>) {
-        self.chain_cache = Some((first, chain));
+        if self.chains.len() == REMEMBERED_CHAINS {
+            self.chains.remove(0);
+        }
+        self.chains.push((first, chain));
+    }
+
+    /// The chain of a file that is to grow. What is remembered has to end where
+    /// the table says that the file ends: on a damaged volume two files can
+    /// share their last clusters, and the other one may have grown.
+    fn take_chain_to_extend(&mut self, first: u32) -> Result<Vec<u32>, FsError> {
+        let chain = self.take_chain(first)?;
+        match chain.last() {
+            Some(&last) if self.fat.get(&mut self.device, last)? == Link::End => Ok(chain),
+            _ => self.chain(first),
+        }
     }
 
     /// Splits the byte range `[offset, offset + len)` of a file into pieces
@@ -391,6 +410,8 @@ impl<D: BlockDevice> Fat32<D> {
     }
 
     /// Allocates a cluster and appends it to the chain ending at `previous`.
+    /// The chains that are remembered stay what they are, because a free cluster
+    /// is in none of them.
     fn allocate(&mut self, previous: Option<u32>) -> Result<u32, FsError> {
         let cluster = self
             .fat
@@ -405,7 +426,6 @@ impl<D: BlockDevice> Fat32<D> {
             *free = free.saturating_sub(1);
         }
         self.info_stale = true;
-        self.chain_cache = None;
         Ok(cluster)
     }
 
@@ -423,7 +443,6 @@ impl<D: BlockDevice> Fat32<D> {
 
     fn claim_run(&mut self, first: u32, count: u32) -> Result<(), FsError> {
         self.info_stale = true;
-        self.chain_cache = None;
         for cluster in first..first + count {
             if cluster + 1 < first + count {
                 self.fat.link(&mut self.device, cluster, cluster + 1)?;
@@ -450,7 +469,7 @@ impl<D: BlockDevice> Fat32<D> {
     /// followed: clusters that are out of range, already free or marked
     /// defective end the walk.
     fn free_chain(&mut self, first: u32) -> Result<u32, FsError> {
-        self.chain_cache = None;
+        self.chains.clear();
         let mut cluster = first;
         let mut freed = 0;
         while freed < self.geometry.cluster_count {
@@ -816,7 +835,7 @@ impl<D: BlockDevice> Fat32<D> {
         let cluster_bytes = self.geometry.cluster_bytes() as u64;
         let mut chain = match first_cluster {
             0 => Vec::new(),
-            first => match self.chain(first) {
+            first => match self.take_chain_to_extend(first) {
                 Ok(chain) => chain,
                 Err(error) => return (first_cluster, size, Some(error)),
             },
@@ -860,6 +879,9 @@ impl<D: BlockDevice> Fat32<D> {
             Err(error) => failure = Some(error),
         }
         if chain.len() == old_len {
+            if old_len > 0 {
+                self.keep_chain(first_cluster, chain);
+            }
             return (first_cluster, size + written as u32, failure);
         }
 
@@ -873,7 +895,11 @@ impl<D: BlockDevice> Fat32<D> {
                 .and_then(|()| self.fat.flush(&mut self.device)),
         });
         match attached {
-            Ok(()) => (chain[0], size + written as u32, failure),
+            Ok(()) => {
+                let first = chain[0];
+                self.keep_chain(first, chain);
+                (first, size + written as u32, failure)
+            }
             Err(error) => {
                 // The new clusters cannot be reached, so only what went into
                 // the old ones counts. Undo what is still only in memory.

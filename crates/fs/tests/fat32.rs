@@ -1251,6 +1251,61 @@ fn a_full_volume_reports_no_space_and_recovers() {
     assert_eq!(checked.free_clusters as u64 * 512, free_after);
 }
 
+/// A disk that counts what it is asked to read.
+struct CountingDisk {
+    disk: MemoryDisk,
+    reads: Rc<Cell<u64>>,
+}
+
+impl BlockDevice for CountingDisk {
+    fn sector_count(&self) -> u64 {
+        self.disk.sector_count()
+    }
+
+    fn read(&mut self, lba: u64, buffer: &mut [u8]) -> Result<(), BlockError> {
+        self.reads.set(self.reads.get() + 1);
+        self.disk.read(lba, buffer)
+    }
+
+    fn write(&mut self, lba: u64, data: &[u8]) -> Result<(), BlockError> {
+        self.disk.write(lba, data)
+    }
+
+    fn flush(&mut self) -> Result<(), BlockError> {
+        self.disk.flush()
+    }
+}
+
+#[test]
+fn a_file_that_is_copied_piece_by_piece_is_not_looked_through_at_every_piece() {
+    const PIECE: usize = 4096;
+    // More clusters than the sectors of the table in memory have room for, so
+    // that whoever goes through all of them has to ask the disk.
+    let data: Vec<u8> = (0..3_000_000u32).map(|index| (index % 253) as u8).collect();
+    let mut volume = mount(format_small(16 * 1024));
+    volume.write("/from.bin", &data, WriteMode::Replace).unwrap();
+    let reads = Rc::new(Cell::new(0));
+    let disk = CountingDisk { disk: MemoryDisk::from_vec(unmount(volume)), reads: reads.clone() };
+    let mut volume = Fat32::mount(disk, clock).unwrap();
+
+    volume.write("/to.bin", b"", WriteMode::Replace).unwrap();
+    let mut buffer = vec![0u8; PIECE];
+    let mut asked = Vec::new();
+    for place in (0..data.len()).step_by(PIECE) {
+        let before = reads.get();
+        let count = volume.read_at("/from.bin", place as u64, &mut buffer).unwrap();
+        volume.write("/to.bin", &buffer[..count], WriteMode::Append).unwrap();
+        asked.push(reads.get() - before);
+    }
+    // Two times the folder, the contents, and now and then a sector of the
+    // table; the first piece also finds out where the file is.
+    let most = asked[1..].iter().max().unwrap();
+    assert!(*most <= 8, "{most} requests for one piece");
+    assert_eq!(read_all(&mut volume, "/to.bin"), data);
+    volume.unmount().unwrap();
+    check(volume.into_device().disk.as_slice(), Strictness::Clean);
+}
+
 #[test]
 fn folders_grow_and_reuse_freed_entries() {
     let mut volume = mount(format_small(16_384));

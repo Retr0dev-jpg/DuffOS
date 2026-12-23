@@ -169,7 +169,7 @@ impl<D: BlockDevice> Fat32<D> {
         }
         report.mirrored_sectors = self.fat.mirror(&mut self.device)?;
 
-        self.chain_cache = None;
+        self.chains.clear();
         self.in_doubt.clear();
         self.free_clusters = Some(free);
         self.next_free = 2;
