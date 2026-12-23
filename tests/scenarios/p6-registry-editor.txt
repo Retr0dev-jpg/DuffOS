@@ -42,6 +42,8 @@ wait-serial "regedit| system/network: 5 values; chosen system/network/address = 
 sleep 400
 shot p6-registry-editor
 key down
+wait-serial "regedit| system/notifications: 1 value; chosen system/notifications/show = yes (Yes or no, default); keyboard on Folders" 10
+key down
 wait-serial "regedit| system/processors: 1 value; chosen system/processors/use = 0 (Number, default); keyboard on Folders" 10
 key down
 wait-serial "regedit| system/taskbar: 2 values; chosen system/taskbar/date = yes (Yes or no, default); keyboard on Folders" 10

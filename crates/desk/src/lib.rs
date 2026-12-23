@@ -11,6 +11,8 @@
 //!   ones that are gone.
 //! * [`bin`]: the Recycle Bin, where what was deleted waits: put in,
 //!   listed, brought back, removed for good, and tidied after a cut.
+//! * [`notices`]: what the system and the programs tell the user: what is on
+//!   the screen, for how long, and what is kept in a list.
 //!
 //! Nothing here knows about pixels beyond the size of a cell or about
 //! windows, and the bin reaches the volume through the trait the explorer
@@ -23,6 +25,7 @@ extern crate alloc;
 
 pub mod bin;
 pub mod grid;
+pub mod notices;
 pub mod places;
 pub mod shortcut;
 pub mod standard;

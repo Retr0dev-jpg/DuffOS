@@ -37,7 +37,7 @@ use core::mem::{offset_of, size_of};
 use crate::{
     Appearance, DateTime, DirEntry, Endpoint, Error, ExitInfo, MemoryInfo, NeighbourRecord, NetInfo, PingReply,
     SocketRecord, StartInfo, SystemInfo, TaskList, TaskRecord, VolumeInfo, WindowInfo, call, clipboard, drag, ended, event,
-    layout, log, net, note, power, random, task, test, window,
+    layout, log, net, note, notify, power, random, task, test, window,
 };
 
 /// A system call.
@@ -301,7 +301,7 @@ pub const NUMBERS: &[Number] = numbers! {
     // Power.
     2 => [window::AWAKE, power::SLEEP, test::ACPI_EVENT, test::ACPI_RESOURCES, test::WAKE_VECTOR],
     // The desktop.
-    2 => [window::SCALE, event::APPEARANCE],
+    2 => [window::SCALE, event::APPEARANCE, notify::INFO, notify::WARNING, notify::PROBLEM],
     // Sound.
     2 => [event::MEDIA],
 };
@@ -317,6 +317,8 @@ pub const LIMITS: &[Number] = numbers! {
 
     // Random numbers.
     2 => [random::MAX_BYTES],
+    // The desktop.
+    2 => [notify::MAX_BYTES],
 };
 
 /// Every structure that crosses the border ([`crate::Plain`]).

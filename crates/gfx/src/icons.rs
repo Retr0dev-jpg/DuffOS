@@ -152,6 +152,9 @@ pub enum Icon {
     PersonAmber,
     PersonGraphite,
     PersonRed,
+    /// Something happened and was not looked at yet: the sign of the notices
+    /// in the taskbar.
+    Bell,
     /// A picture that a program described ([`Drawing`]), by its place
     /// among the drawings that were read here. It means something only
     /// where it was read: in the kernel, or in one program.
@@ -222,7 +225,7 @@ pub const PEOPLE: [Icon; 8] = [
 ];
 
 /// Every icon that has a name, in the order of their numbers.
-const ALL: [Icon; 62] = [
+const ALL: [Icon; 63] = [
     Icon::Folder,
     Icon::File,
     Icon::TextFile,
@@ -285,6 +288,7 @@ const ALL: [Icon; 62] = [
     Icon::PersonAmber,
     Icon::PersonGraphite,
     Icon::PersonRed,
+    Icon::Bell,
 ];
 
 /// The names of the icons, in the same order.
@@ -351,6 +355,7 @@ const NAMES: [&str; ALL.len()] = [
     "person-amber",
     "person-graphite",
     "person-red",
+    "bell",
 ];
 
 /// Side of a small icon in pixels: rows of lists and menus, buttons.
@@ -871,6 +876,18 @@ impl Icon {
             (Icon::ChevronDown, _) => at.line(19, 26, 32, 39, 5) || at.line(32, 39, 45, 26, 5),
             (Icon::ChevronUp, _) => at.line(19, 38, 32, 25, 5) || at.line(32, 25, 45, 38, 5),
 
+            // A bell: its dome, the sides that widen to the rim, the knob it
+            // hangs by, and the clapper below.
+            (Icon::Bell, _) => {
+                (at.ring(32, 27, 15, 5) && at.y <= 27 * FINE)
+                    || at.line(17, 27, 17, 38, 5)
+                    || at.line(17, 38, 10, 48, 5)
+                    || at.line(47, 27, 47, 38, 5)
+                    || at.line(47, 38, 54, 48, 5)
+                    || at.line(10, 48, 54, 48, 5)
+                    || at.line(32, 6, 32, 11, 5)
+                    || at.line(27, 57, 37, 57, 5)
+            }
             (Icon::Info, _) => {
                 at.ring(32, 32, 25, 5) || at.disc(32, 20, 4) || at.line(32, 30, 32, 46, LINE)
             }

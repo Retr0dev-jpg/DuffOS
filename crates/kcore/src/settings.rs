@@ -247,6 +247,9 @@ pub struct Settings {
     /// it, a quarter or all of it. (The keys for these places do so in any
     /// case: nobody presses them by mistake.)
     pub snap_windows: bool,
+    /// What happens is told at the edge of the screen. If not, it is only in
+    /// the list of the notices: the user does not want to be disturbed.
+    pub show_notices: bool,
     /// Light or dark.
     pub theme: Theme,
     /// The colour that stands out.
@@ -270,6 +273,7 @@ impl Settings {
         backdrop: Backdrop::Mist,
         shortcut_hints: true,
         snap_windows: true,
+        show_notices: true,
         theme: Theme::Light,
         accent: Accent::Blue,
         language: Language::ENGLISH,
@@ -296,7 +300,7 @@ mod tests {
         let defaults = Settings::default();
         assert_eq!(defaults, Settings::DEFAULT);
         assert!(defaults.screen.is_none() && defaults.group_windows && defaults.desktop_icons && defaults.show_date);
-        assert!(defaults.shortcut_hints && defaults.snap_windows);
+        assert!(defaults.shortcut_hints && defaults.snap_windows && defaults.show_notices);
         assert_eq!(defaults.backdrop, Backdrop::Mist);
         assert_eq!(Backdrop::default(), Backdrop::Mist);
         assert_eq!((defaults.theme, defaults.accent), (Theme::default(), Accent::default()));

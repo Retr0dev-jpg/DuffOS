@@ -2,8 +2,8 @@
 //!
 //! The kernel acts on some values of the branch `system`. They are in
 //! groups, each in a file of its own: the screen, the taskbar, the desktop,
-//! the menus and the keyboard, the windows, what things look like, the
-//! language, and the processors. This module is where they are named, read into
+//! the menus and the keyboard, the windows, the notices, what things look like,
+//! the language, and the processors. This module is where they are named, read into
 //! the one structure the kernel works with ([`Settings`]), and turned back into
 //! values when a setting changes. The kernel uses it to build its view of the
 //! branch, and the Settings program to show that view and to change it: both read the
@@ -24,6 +24,7 @@ mod desktop;
 mod display;
 mod keyboard;
 mod language;
+mod notifications;
 mod processors;
 mod taskbar;
 mod windows;
@@ -41,6 +42,7 @@ pub use desktop::*;
 pub use display::*;
 pub use keyboard::*;
 pub use language::*;
+pub use notifications::*;
 pub use processors::*;
 pub use taskbar::*;
 pub use windows::*;
@@ -61,12 +63,13 @@ struct Setting {
 
 /// Every setting. The log names the values that cannot be used in this
 /// order, and changes are written in it.
-const GROUPS: [&[Setting]; 8] = [
+const GROUPS: [&[Setting]; 9] = [
     display::SETTINGS,
     taskbar::SETTINGS,
     desktop::SETTINGS,
     keyboard::SETTINGS,
     windows::SETTINGS,
+    notifications::SETTINGS,
     appearance::SETTINGS,
     language::SETTINGS,
     processors::SETTINGS,
@@ -298,6 +301,7 @@ mod tests {
             backdrop: Backdrop::Lilac,
             shortcut_hints: false,
             snap_windows: false,
+            show_notices: false,
             scale: Scale::from_percent(125),
             theme: Theme::Dark,
             accent: Accent::Graphite,

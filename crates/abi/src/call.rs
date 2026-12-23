@@ -509,11 +509,17 @@ pub const WINDOW_POST: u64 = 195;
 /// when there was no other.
 pub const APPEARANCE: u64 = 196;
 /// `(text, kind, text argument)`: tells the user something in a corner of the
-/// screen: a line that is its title, and below it more. The argument is what
-/// the program is started with when the user clicks there. Answers the number
-/// of the notification; [`super::Error::Busy`] if there were too many at once.
+/// screen: a line that is its title, and below it more, no more than
+/// [`super::notify::MAX_BYTES`] together. `kind` is one of the numbers of
+/// [`super::notify`]. When the user clicks there, the window of the program
+/// comes to the front and is told the argument, unless that is empty; a
+/// program with a window that has ended meanwhile is started with it. Answers
+/// the number of the notification; [`super::Error::Busy`] if there were too
+/// many at once.
 pub const NOTIFY: u64 = 197;
-/// `(number)`: takes back a notification of this program.
+/// `(number)`: takes back a notification of this program, wherever it is by
+/// then. [`super::Error::NotFound`] if there is none with this number (any
+/// more), or if another program has made it.
 pub const NOTIFY_WITHDRAW: u64 = 198;
 /// `(bytes buffer)`: the screens, a record for each: where it is, its size,
 /// and whether that can be changed at once. Answers how many there are.

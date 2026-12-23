@@ -1,5 +1,5 @@
-//! The window of a program, how things are to look, the clipboard, and what is
-//! carried from one window to another.
+//! The window of a program, how things are to look, the clipboard, what is
+//! carried from one window to another, and telling the user something.
 
 use crate::Plain;
 
@@ -147,4 +147,20 @@ pub mod drag {
     pub const MAX_BYTES: usize = 64 * 1024;
     /// The longest label the system shows beside the pointer, in bytes.
     pub const MAX_LABEL: usize = 96;
+}
+
+/// Telling the user something in a corner of the screen: how much it matters,
+/// which is what [`crate::call::NOTIFY`] is told beside the words.
+pub mod notify {
+    /// Good to know. It leaves the screen by itself after a while, and stays
+    /// in the list of what happened.
+    pub const INFO: u64 = 0;
+    /// Something needs attention. It leaves the screen like the one above.
+    pub const WARNING: u64 = 1;
+    /// Something is wrong: it stays on the screen until the user answers it.
+    pub const PROBLEM: u64 = 2;
+
+    /// The longest text, title and line break included, and the longest
+    /// argument, in bytes.
+    pub const MAX_BYTES: usize = 600;
 }
