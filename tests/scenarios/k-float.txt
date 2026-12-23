@@ -67,7 +67,9 @@ line "reg set system/appearance/theme = dark"
 wait-log "window| 3 is told of change 1 in how things are to look: dark, Blue, 100 %, en" 20
 wait-log "window| 4 is told of change 1 in how things are to look: dark, Blue, 100 %, en" 20
 wait-serial "shell? /> " 20
+# The taskbar, and the background of the desktop, which its program draws.
 wait-pixel 1000 760 29323a
+wait-pixel 1100 200 22303a
 key alt-tab
 wait-serial "desktop| focus 4" 10
 # It stands still as well, or the picture could be half of one and half of the next.
