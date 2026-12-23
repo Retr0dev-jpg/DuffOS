@@ -19,9 +19,10 @@
 //! What a program has open is closed when it ends, however it ends. A
 //! [`Tcp`] or a [`Udp`] that goes out of scope is closed at once.
 //!
-//! The system speaks IPv4 over Ethernet, and no TLS: a server that only
-//! speaks HTTPS cannot be read. A datagram carries [`MAX_DATAGRAM`] bytes
-//! at most. A listening socket takes one connection at a time.
+//! The system speaks IPv4 over Ethernet, and nothing here is encrypted: the
+//! module `web` has HTTPS, for a program that asks for it. A datagram carries
+//! [`MAX_DATAGRAM`] bytes at most. A listening socket takes one connection at a
+//! time.
 
 use alloc::string::String;
 use alloc::vec;

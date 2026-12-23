@@ -84,9 +84,9 @@ reach what this computer reaches; nothing reaches the machine from
 outside. The boot log says which address it got, the sign beside the
 clock of the taskbar shows the state, and the page "Network" of Settings
 shows and sets the rest. In the command prompt: ipconfig, ping, nslookup,
-arp, netstat, and curl for a page that is served over plain HTTP (DuffOS
-has no HTTPS). QEMU's network answers a ping only from its own gateway,
-10.0.2.2, unless this computer lets programs send pings.
+arp, netstat, and curl for a page or a file on the web. QEMU's network
+answers a ping only from its own gateway, 10.0.2.2, unless this computer
+lets programs send pings.
 
 DuffOS knows the adapters QEMU calls e1000, e1000e, e1000-82545em, igb and
 rtl8139. With another one, or with "-net none" in place of the two options,

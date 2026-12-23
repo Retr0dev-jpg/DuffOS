@@ -60,11 +60,10 @@ network: a DHCP server of VMware gives the machine an address, and it
 reaches what this computer reaches. The boot log says which address it
 got, the sign beside the clock of the taskbar shows the state, and the
 page "Network" of Settings shows and sets the rest. In the command
-prompt: ipconfig, ping, nslookup, arp, netstat, and curl for a page that
-is served over plain HTTP (DuffOS has no HTTPS). In the settings of the
-machine the adapter can be put on another of VMware's networks
-("Bridged", "Host-only") or taken out; without one DuffOS starts as it
-did before it had a network.
+prompt: ipconfig, ping, nslookup, arp, netstat, and curl for a page or a
+file on the web. In the settings of the machine the adapter can be put on
+another of VMware's networks ("Bridged", "Host-only") or taken out;
+without one DuffOS starts as it did before it had a network.
 
 The boot log is also sent to the first serial port. VMware collects it in
 serial.log, next to these files.

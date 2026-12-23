@@ -1,0 +1,22 @@
+Certificates of this computer
+
+A server whose address begins with "https://" shows a certificate that
+says who it is, and somebody has signed it. DuffOS knows about 120 of
+those who sign for the whole world. A company, a school or a computer at
+home may have one of its own, whom nobody else knows.
+
+A certificate in this folder, whose name ends in ".der", says that this
+computer trusts whoever it belongs to: for every server and every program
+that fetches something. So put only one here that you were given by
+somebody you know. Taking the file away takes the trust back.
+
+The file has to be in the form DER. One that is text and begins with
+"-----BEGIN CERTIFICATE-----" is in the other form, PEM. On a computer
+with OpenSSL this makes one out of the other:
+
+  openssl x509 -in company.pem -outform der -out company.der
+
+A server that has made its certificate for itself is known by that very
+certificate, as long as it is one for a server ("CA:FALSE").
+
+Only you and the programs of the system can write here.

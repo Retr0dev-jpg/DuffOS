@@ -91,10 +91,42 @@ When something does not work
   nslookup <a name>         asks the name servers. If addresses work
                             and names do not, the name server is what
                             is missing
-  curl says "HTTPS"         DuffOS reads plain HTTP only. Many servers
-                            answer that with a pointer to an address
-                            that begins with "https://"; curl follows it
-                            and then says that it cannot go there
+  curl names a certificate  see "Encrypted connections" below
+
+Encrypted connections
+
+  An address that begins with "https://" is fetched over a connection
+  that nobody on the way can read or change. The server shows who it is
+  with a certificate, and if there is anything wrong with it, nothing is
+  fetched. curl then says what it is:
+
+  ... is not signed by anybody this computer trusts
+                            the server of a company or at home may have
+                            made its certificate itself. The folder
+                            /System/Certificates says how DuffOS gets to
+                            know it (readme.txt there)
+  the server shows a certificate for signing others
+                            many devices at home make such a one for
+                            themselves. It is of no use for a server,
+                            wherever it lies: the device needs another
+  ... is for others, not for the name you typed
+                            it is another server than you think, or it
+                            is set up wrong
+  ... was good until, or is not good before, some day
+                            look at the date it names for today first:
+                            if that is wrong, the clock is (Settings,
+                            page Network, sets it from the network).
+                            Otherwise only the owner of the server can
+                            help
+  the clock of this computer says ...
+                            the clock is wrong for certain. A computer
+                            whose battery is empty starts with an old
+                            date
+
+  There is no way to go on in spite of it. What DuffOS does not look up
+  is whether a certificate was taken back before its time. The
+  cryptography is that of the project RustCrypto; nobody has been paid to
+  look for mistakes in it, as has been done for the great browsers.
 
 Programs
 
@@ -110,5 +142,5 @@ Programs
 
 What there is not
 
-  No Wi-Fi and no other adapter; no IPv6; no HTTPS; no browser; no shared
-  folders; nothing that fetches or installs programs from the network.
+  No Wi-Fi and no other adapter; no IPv6; no browser; no shared folders;
+  nothing that fetches or installs programs from the network.

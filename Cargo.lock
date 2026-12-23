@@ -606,6 +606,7 @@ dependencies = [
  "duffos-pack",
  "duffos-registry",
  "duffos-text",
+ "duffos-tls",
  "libm",
 ]
 

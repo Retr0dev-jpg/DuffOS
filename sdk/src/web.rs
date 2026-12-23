@@ -6,7 +6,7 @@
 //! use duffos_sdk::web::{self, Options};
 //!
 //! let options = Options::up_to(64 * 1024);
-//! match web::to_memory("http://example.org/news.txt", &options, &mut |_| true) {
+//! match web::to_memory("https://example.org/news.txt", &options, &mut |_| true) {
 //!     Ok((_, news)) => show(&news),
 //!     Err(error) => println!("{}", shown(&error)),
 //! }
@@ -23,9 +23,27 @@
 //! it. A request to end the program ends the fetching as well, with
 //! [`FetchError::Stopped`].
 //!
-//! DuffOS cannot do HTTPS yet: an address that begins with `https://` is
-//! answered with [`FetchError::NoSecure`].
+//! # HTTPS
+//!
+//! An address that begins with `https://` is fetched over an encrypted
+//! connection, and only from a server that shows who it is: the module
+//! [`duffos_tls`] says what is looked at. There is no option to go on anyway.
+//! Trusted is whom Mozilla trusts, and besides whoever has a certificate in
+//! `/System/Certificates`, one in each file `<name>.der`; only the user and the
+//! programs of the system can put one there. The clock of the computer has to
+//! be right to the day.
+//!
+//! The first bytes come a moment later than without encryption, and the
+//! program is larger by a good megabyte, whether it asks for such an address
+//! or not.
+//!
+//! A program outside the folder `DuffOS Apps` needs what is under
+//! `[target.x86_64-unknown-none]` in the file `.cargo/config.toml` there, the
+//! lines that end in `_backend` as well. Without those the compiler gives up on
+//! the crate `curve25519-dalek`, with pages about itself.
 
+use alloc::format;
+use alloc::string::String;
 use alloc::vec::Vec;
 
 use duffos_abi::Error;
@@ -33,9 +51,10 @@ pub use duffos_fetch::{Done, FetchError, Trouble, Wire, WireError};
 use duffos_fetch::{About, Network, PlainWire, Sink, Stop, Store, Wanted};
 use duffos_lang::{Said, said};
 use duffos_net::{Ipv4, State};
+use duffos_tls::{Computer, NoRandom, Random, Seconds, SecureWire};
 
 use crate::net::{self, Tcp};
-use crate::{fs, time};
+use crate::{fs, random, time};
 
 /// Who fetches, as the servers are told.
 const AGENT: &str = concat!("DuffOS/", env!("CARGO_PKG_VERSION"));
@@ -169,14 +188,14 @@ impl Sink for Memory<'_> {
 }
 
 /// A connection to a server, for a program that speaks something else than
-/// HTTP with it: [`Wire`] has what it can do. It ends when it goes out of
-/// scope.
-pub struct Connection(PlainWire<Sockets>);
+/// HTTP with it: [`Wire`] has what it can do, encrypted or not. It ends when it
+/// goes out of scope.
+pub struct Connection(SecureWire<PlainWire<Sockets>, ThisComputer>);
 
 impl Connection {
     /// One that is connected to nothing yet.
     pub fn new() -> Self {
-        Self(PlainWire::new(Sockets))
+        Self(SecureWire::new(PlainWire::new(Sockets), ThisComputer))
     }
 }
 
@@ -205,6 +224,44 @@ impl Wire for Connection {
 
     fn now_ms(&mut self) -> u64 {
         self.0.now_ms()
+    }
+}
+
+/// What the encryption needs of the system.
+struct ThisComputer;
+
+/// The certificates of those who are trusted on this computer, beside those
+/// whom everybody trusts.
+const CERTIFICATES: &str = "/System/Certificates";
+/// A certificate has some thousand bytes. A longer file is none, and is not
+/// read.
+const MAX_CERTIFICATE_BYTES: u64 = 16 * 1024;
+/// No more of them are read.
+const MAX_CERTIFICATES: usize = 64;
+
+impl Random for ThisComputer {
+    fn fill(bytes: &mut [u8]) -> Result<(), NoRandom> {
+        random::fill(bytes).map_err(|_| NoRandom)
+    }
+}
+
+impl Computer for ThisComputer {
+    fn utc(&mut self) -> Option<Seconds> {
+        time::utc()
+    }
+
+    fn certificates(&mut self) -> Vec<(String, Vec<u8>)> {
+        // Without the folder there are none.
+        let entries = fs::list(CERTIFICATES).unwrap_or_default().into_iter();
+        let files = entries.filter(|entry| !entry.is_folder && entry.name.to_ascii_lowercase().ends_with(".der"));
+        let read = |entry: fs::Entry| {
+            let path = format!("{CERTIFICATES}/{}", entry.name);
+            // One that cannot be read is no certificate, and is named as such
+            // when somebody is missed.
+            let bytes = if entry.size <= MAX_CERTIFICATE_BYTES { fs::read(&path).unwrap_or_default() } else { Vec::new() };
+            (path, bytes)
+        };
+        files.take(MAX_CERTIFICATES).map(read).collect()
     }
 }
 
