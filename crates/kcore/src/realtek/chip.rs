@@ -197,8 +197,18 @@ impl<R: Registers> Chip<R> {
 
     /// Has the adapter interrupt, once, when there is something for the network
     /// to look at. If there is something already, it does so at once.
+    ///
+    /// When this returns the adapter has got that, and all that it was told
+    /// before. A write can be on its way for a while, and [`Chip::forget`] would
+    /// also take the cause of a frame that comes meanwhile: whoever looks at the
+    /// receive ring after this sees such a frame, for it is there before the
+    /// answer to the question here.
     pub fn listen(&self) {
         self.let_through(cause::WANTED);
+        match self.kind {
+            Some(_) => _ = self.regs.read32(rtl8125::reg::IMR),
+            None => _ = self.regs.read16(reg::IMR),
+        }
     }
 
     /// For whoever is called when the adapter has interrupted: takes the causes
@@ -588,6 +598,9 @@ mod tests {
         clock_us: u64,
         negotiated: usize,
         looked: usize,
+        /// Writes that may not have arrived yet: those since the last read,
+        /// which overtakes none of them.
+        under_way: usize,
     }
 
     impl Fake {
@@ -608,6 +621,7 @@ mod tests {
                 clock_us: 0,
                 negotiated: 0,
                 looked: 0,
+                under_way: 0,
             };
             chip.bytes[reg::CR] = cr::TRANSMIT | cr::RECEIVE;
             chip.set(reg::RCR, 4, 0x0000_070F);
@@ -731,6 +745,7 @@ mod tests {
 
         fn read(&mut self, register: usize, width: usize) -> u32 {
             self.check(register, width);
+            self.under_way = 0;
             let held = self.get(register, width);
             match register {
                 reg::CR if self.now_us < self.reset_done_us => cr::RESET as u32,
@@ -767,6 +782,7 @@ mod tests {
 
         fn write(&mut self, register: usize, width: usize, value: u32) {
             self.check(register, width);
+            self.under_way += 1;
             use rtl8125::reg as own;
             let settings =
                 [reg::IDR0, reg::IDR4, reg::CONFIG2, reg::CONFIG5, own::CONFIG1, own::CONFIG3, reg::BMCR, 0x66];
@@ -1043,6 +1059,7 @@ mod tests {
             chip.regs.borrow_mut().happens(0x0025);
             assert!(!chip.regs.borrow().interrupts(), "{number:03x}");
             chip.listen();
+            assert_eq!(chip.regs.borrow().under_way, 0, "{number:03x}");
             assert!(chip.regs.borrow().interrupts(), "{number:03x}");
             assert!(chip.take_causes() && !chip.regs.borrow().interrupts(), "{number:03x}");
             assert!(!chip.take_causes(), "{number:03x}");

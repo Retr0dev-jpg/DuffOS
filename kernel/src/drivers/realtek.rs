@@ -226,7 +226,8 @@ impl Adapter for Realtek {
             return None;
         }
         // The next frame interrupts. One that came in after the look at the
-        // ring may have been forgotten with the rest, so there is another look.
+        // ring may have been forgotten with the rest, so there is another look,
+        // once the adapter has got both orders.
         self.chip.listen();
         self.rings.receive(frame, |_| {})
     }
