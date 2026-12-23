@@ -12,7 +12,7 @@ wait-log "explorer| /Home: 3 items" 20
 expect-serial "[  OK  ] Detected USB device on port 5: QEMU USB Keyboard [0627:0001], high-speed, keyboard"
 expect-serial "[  OK  ] Detected USB device on port 6: QEMU USB Mouse [0627:0001], high-speed, mouse"
 expect-serial "[  OK  ] Started USB keyboard driver for the device on port 5 (boot protocol, US layout)"
-expect-serial "[  OK  ] Started USB mouse driver for the device on port 6 (boot protocol, US layout)"
+expect-serial "[  OK  ] Started USB mouse driver for the device on port 6 (report protocol, 5 buttons, wheel)"
 expect-serial "[  OK  ] Started PS/2 keyboard driver"
 expect-serial "[  OK  ] Started PS/2 mouse driver"
 line "echo one"
@@ -53,18 +53,23 @@ sleep 300
 shot m9-usb-plug-and-unplug
 usb-plug mouse
 wait-serial "[  OK  ] Detected USB device on port 8: QEMU USB Mouse [0627:0001], full-speed, mouse" 20
-wait-serial "[  OK  ] Started USB mouse driver for the device on port 8 (boot protocol, US layout)" 20
+wait-serial "[  OK  ] Started USB mouse driver for the device on port 8 (report protocol, 5 buttons, wheel)" 20
 # The new mouse clicks on the third row of the explorer.
 mouse-to 325 194
 mouse-click
 wait-serial "explorer| /Home: 3 items, selected Pictures" 20
 key alt-tab
 
-# Devices DuffOS has no driver for.
+# A tablet has no boot protocol; what its reports mean it says itself. (There is
+# more about it in b-usb-tablet.)
 usb-plug tablet
-wait-serial "[ INFO ] USB device on port 5 is not used: QEMU USB Tablet [0627:0001], high-speed, input device without the boot protocol" 20
+wait-serial "[  OK  ] Detected USB device on port 5: QEMU USB Tablet [0627:0001], high-speed, input device" 20
+wait-serial "[  OK  ] Started USB tablet driver for the device on port 5 (report protocol, 3 buttons, wheel, absolute)" 20
 usb-unplug tablet
+wait-serial "[ INFO ] USB device on port 5 was removed: QEMU USB Tablet [0627:0001], tablet" 20
 sleep 1500
+
+# A device DuffOS has no driver for.
 usb-plug network
 wait-serial "[ INFO ] USB device on port 6 is not used: RNDIS/QEMU USB Network Device [0525:a4a2], full-speed, communication" 20
 usb-unplug network

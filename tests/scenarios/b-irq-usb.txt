@@ -37,7 +37,7 @@ wait-serial "shell? /> " 20
 usb-unplug mouse
 wait-serial "[ INFO ] USB device on port 7 was removed: QEMU USB Mouse [0627:0001], mouse" 20
 usb-plug mouse
-wait-serial "[  OK  ] Started USB mouse driver for the device on port 8 (boot protocol, US layout)" 20
+wait-serial "[  OK  ] Started USB mouse driver for the device on port 8 (report protocol, 5 buttons, wheel)" 20
 
 line "shutdown"
 wait-serial "[  OK  ] Stopped USB controller at 00:02.0" 60

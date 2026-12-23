@@ -1,0 +1,83 @@
+# A tablet: a pointing device that does not say how far it was moved but where
+# it is, and that has no boot protocol. What its reports mean stands in its
+# report descriptor. The emulators have such a device so that the pointer of the
+# guest is where that of the host is. There is no PS/2 keyboard and no mouse of
+# any kind here.
+#
+# The pointer has to be on the very pixel that was meant, at the edges of the
+# screen too, and the buttons and the wheel do what those of a mouse do. In the
+# end the tablet is pulled out while its button is down, and comes back.
+option features test-mirror,start-windows
+option usb keyboard tablet
+option qemu -machine i8042=off
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+expect-serial "[  OK  ] Detected USB device on port 6: QEMU USB Tablet [0627:0001], high-speed, input device"
+expect-serial "[  OK  ] Enumerated USB devices (2 connected, 2 in use, 8 ports)"
+expect-serial "[  OK  ] Started USB tablet driver for the device on port 6 (report protocol, 3 buttons, wheel, absolute)"
+expect-serial "[  OK  ] Started input subsystem (keyboard: yes, mouse: yes, queue for 256 events)"
+
+# The third row of the explorer, which it selects.
+tablet-to 325 194
+mouse-click
+wait-serial "desktop| press Left at 325 194: Client(1)" 20
+wait-serial "explorer| /Home: 3 items, selected Pictures" 20
+
+# From one corner of the screen to the other, and to a pixel somewhere.
+tablet-to 0 0
+mouse-click
+wait-serial "desktop| press Left at 0 0: Background" 10
+tablet-to 1279 799
+mouse-right-click
+wait-serial "desktop| press Right at 1279 799: Clock" 10
+key esc
+tablet-to 1019 101
+mouse-click
+wait-serial "desktop| press Left at 1019 101: Background" 10
+
+# The Command Prompt is dragged by its title bar, and the wheel scrolls in it.
+tablet-to 800 298
+mouse-down
+tablet-to 700 238
+tablet-to 650 198
+mouse-up
+wait-serial "desktop| window 2 frame 448 182 658 450" 10
+line "help"
+wait-serial "shell? /> " 20
+wait-idle
+tablet-to 700 400
+mouse-wheel 1
+mouse-wheel 1
+mouse-wheel 1
+wait-idle
+shot b-usb-tablet-scrolled
+mouse-wheel -1
+mouse-wheel -1
+mouse-wheel -1
+
+# It is pulled out while it holds the title bar: the window is let go where it
+# is.
+tablet-to 700 198
+mouse-down
+tablet-to 720 218
+usb-unplug tablet
+wait-serial "[ INFO ] USB device on port 6 was removed: QEMU USB Tablet [0627:0001], tablet" 20
+wait-serial "desktop| window 2 frame 468 202 658 450" 10
+line "echo without a pointer"
+wait-serial "shell! echo without a pointer\nshell| without a pointer\nshell? /> " 20
+usb-plug tablet
+wait-serial "[  OK  ] Started USB tablet driver for the device on port 5 (report protocol, 3 buttons, wheel, absolute)" 20
+tablet-to 325 176
+mouse-click
+wait-serial "explorer| /Home: 3 items, selected Documents" 20
+key alt-tab
+
+line "shutdown"
+wait-exit 60
+expect-serial "[  OK  ] Stopped USB keyboard driver"
+expect-serial "[  OK  ] Stopped USB tablet driver"
+expect-serial "Powering off: entering ACPI sleep state S5"
+reject-serial "Started USB mouse driver"
+reject-serial "[ WARN ]"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

@@ -17,7 +17,7 @@ expect-serial "[  OK  ] Detected USB device on port 5-1: QEMU USB Keyboard [0627
 expect-serial "[  OK  ] Detected USB device on port 5-8: QEMU USB Mouse [0627:0001], full-speed, mouse"
 expect-serial "[  OK  ] Enumerated USB devices (3 connected, 3 in use, 8 ports, 1 hub)"
 expect-serial "[  OK  ] Started USB keyboard driver for the device on port 5-1 (boot protocol, US layout)"
-expect-serial "[  OK  ] Started USB mouse driver for the device on port 5-8 (boot protocol, US layout)"
+expect-serial "[  OK  ] Started USB mouse driver for the device on port 5-8 (report protocol, 5 buttons, wheel)"
 expect-serial "[  OK  ] Started input subsystem (keyboard: yes, mouse: yes, queue for 256 events)"
 line "echo one"
 wait-serial "shell! echo one\nshell| one\nshell? /> " 20
@@ -34,7 +34,7 @@ line "echo two"
 wait-serial "shell! echo two\nshell| two\nshell? /> " 20
 usb-plug mouse@1.3
 wait-serial "[  OK  ] Detected USB device on port 5-3: QEMU USB Mouse [0627:0001], full-speed, mouse" 20
-wait-serial "[  OK  ] Started USB mouse driver for the device on port 5-3 (boot protocol, US layout)" 20
+wait-serial "[  OK  ] Started USB mouse driver for the device on port 5-3 (report protocol, 5 buttons, wheel)" 20
 # The second row.
 mouse-to 325 176
 mouse-click
@@ -44,9 +44,9 @@ sleep 300
 shot b-usb-hub
 
 # Something DuffOS has no driver for is named and left alone, there as well.
-usb-plug tablet@1.4
-wait-serial "[ INFO ] USB device on port 5-4 is not used: QEMU USB Tablet [0627:0001], full-speed, input device without the boot protocol" 20
-usb-unplug tablet@1.4
+usb-plug network@1.4
+wait-serial "[ INFO ] USB device on port 5-4 is not used: RNDIS/QEMU USB Network Device [0525:a4a2], full-speed, communication" 20
+usb-unplug network@1.4
 sleep 1500
 
 # The hub goes while a key is held down on the keyboard behind it. The key must
@@ -68,7 +68,7 @@ usb-plug keyboard@2.5
 wait-serial "[  OK  ] Detected USB device on port 6-5: QEMU USB Keyboard [0627:0001], full-speed, keyboard" 20
 wait-serial "[  OK  ] Started USB keyboard driver for the device on port 6-5 (boot protocol, US layout)" 20
 usb-plug mouse@2.6
-wait-serial "[  OK  ] Started USB mouse driver for the device on port 6-6 (boot protocol, US layout)" 20
+wait-serial "[  OK  ] Started USB mouse driver for the device on port 6-6 (report protocol, 5 buttons, wheel)" 20
 type "three"
 key ret
 wait-serial "shell! echo qthree\nshell| qthree\nshell? /> " 20

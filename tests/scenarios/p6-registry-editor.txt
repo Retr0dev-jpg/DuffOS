@@ -38,6 +38,8 @@ key down
 wait-serial "regedit| system/display: 2 values; chosen system/display/scale = automatic (Text, default); keyboard on Folders" 10
 key down
 key down
+wait-serial "regedit| system/mouse: 2 values; chosen system/mouse/left-handed = no (Yes or no, default); keyboard on Folders" 10
+key down
 wait-serial "regedit| system/network: 5 values; chosen system/network/address = automatic (Text, default); keyboard on Folders" 10
 wait-idle
 shot p6-registry-editor

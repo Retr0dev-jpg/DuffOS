@@ -1,0 +1,89 @@
+# What a USB mouse has beyond the boot protocol, and what the user can choose
+# about any mouse: how fast it is, and the hand it lies in.
+#
+# With its own reports a mouse has the buttons at its side. "Back" is for a
+# program what Alt with the arrow to the left is: the File Explorer goes back.
+option features test-mirror,start-windows
+option usb keyboard mouse
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+expect-serial "[  OK  ] Started USB mouse driver for the device on port 6 (report protocol, 5 buttons, wheel)"
+
+# Into the folder Documents, and back out of it with the thumb.
+mouse-to 325 176
+mouse-double-click
+wait-serial "explorer| /Home/Documents: " 20
+wait-idle
+mouse-side-click back
+wait-serial "desktop| press Back at 325 176" 10
+wait-serial "explorer| /Home: 3 items" 20
+wait-idle
+
+# The button is for the window under the pointer, whichever has the keyboard;
+# and like any other it puts away a menu that is open.
+mouse-double-click
+wait-serial "explorer| /Home/Documents: " 20
+key alt-tab
+line "echo the prompt has the keys"
+wait-serial "shell! echo the prompt has the keys\nshell| the prompt has the keys\nshell? /> " 20
+mouse-right-click
+wait-serial "desktop| menu at 325 176: " 10
+mouse-side-click back
+wait-serial "desktop| press Back at 325 176" 10
+wait-serial "desktop| menu closed" 10
+wait-serial "explorer| /Home: 3 items" 20
+key alt-tab
+
+# The fastest is four pixels for each step of the mouse, the slowest a quarter,
+# and nothing of a movement gets lost: twenty steps of one are five pixels. (The
+# runner does not know about it, so the pointer is taken back each time.)
+mouse-to 700 500
+line "reg set system/mouse/speed = 9"
+wait-serial "shell? /> " 20
+mouse-move 10 -20
+mouse-click
+wait-serial "desktop| press Left at 740 420: Client(2)" 10
+mouse-move -10 20
+line "reg set system/mouse/speed = 1"
+wait-serial "shell? /> " 20
+mouse-move 1 0
+mouse-move 1 0
+mouse-move 1 0
+mouse-move 17 -20
+mouse-click
+wait-serial "desktop| press Left at 705 495: Client(2)" 10
+mouse-move -20 20
+line "reg set system/mouse/speed = 10"
+wait-serial "[ WARN ] Settings — system/mouse/speed = 10 is not a number from 1 to 9; what holds when nothing is set is in use instead" 20
+wait-serial "shell? /> " 20
+mouse-move 10 -20
+mouse-click
+wait-serial "desktop| press Left at 710 480: Client(2)" 10
+line "reg rm system/mouse/speed"
+wait-serial "shell? /> " 20
+
+# In the left hand the first finger lies on the right button. The menu that it
+# would open in the right hand does not come.
+line "reg set system/mouse/left-handed = yes"
+wait-serial "shell? /> " 20
+mouse-right-click
+wait-serial "desktop| press Left at 710 480: Client(2)" 10
+mouse-click
+wait-serial "desktop| press Right at 710 480: Client(2)\ndesktop| menu at 710 480: Copy | Paste | Select all" 10
+key esc
+wait-serial "desktop| menu closed" 10
+
+# The PS/2 mouse of the same computer is no other mouse for the user.
+usb-unplug mouse
+wait-serial "[ INFO ] USB device on port 6 was removed: QEMU USB Mouse [0627:0001], mouse" 20
+mouse-move 5 5
+mouse-right-click
+wait-serial "desktop| press Left at 715 485: Client(2)" 10
+
+line "shutdown"
+wait-exit 60
+expect-serial "[  OK  ] Stopped USB keyboard driver"
+reject-serial "[  OK  ] Stopped USB mouse driver"
+expect-serial "Powering off: entering ACPI sleep state S5"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

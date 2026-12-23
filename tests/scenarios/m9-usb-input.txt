@@ -15,7 +15,7 @@ expect-serial "[  OK  ] Detected USB device on port 6: QEMU USB Mouse [0627:0001
 expect-serial "[  OK  ] Enumerated USB devices (2 connected, 2 in use, 8 ports)"
 expect-serial "[  OK  ] Started storage driver (AHCI, 1 disk)"
 expect-serial "[  OK  ] Started USB keyboard driver for the device on port 5 (boot protocol, US layout)"
-expect-serial "[  OK  ] Started USB mouse driver for the device on port 6 (boot protocol, US layout)"
+expect-serial "[  OK  ] Started USB mouse driver for the device on port 6 (report protocol, 5 buttons, wheel)"
 expect-serial "[  OK  ] Started USB task (watches the ports for devices that are plugged in or removed)"
 expect-serial "[ INFO ] No PS/2 controller found; keyboard and mouse have to be USB devices"
 expect-serial "[  OK  ] Started input subsystem (keyboard: yes, mouse: yes, queue for 256 events)"
