@@ -263,6 +263,12 @@ impl<End: Copy> Threads<End> {
         self.forget_if_done(place);
     }
 
+    /// Whether a place in the table is about to become free: one thread is over, nobody wants its
+    /// value, and all that is left is its task, which somebody frees at this moment.
+    pub fn is_one_going(&self) -> bool {
+        self.list.iter().flatten().any(|thread| thread.is_over && !thread.is_wanted)
+    }
+
     /// The slots of all tasks that have not been freed.
     pub fn all_tasks(&self) -> TaskSet {
         self.list.iter().flatten().fold(TaskSet::EMPTY, |set, thread| match thread.task {
@@ -366,12 +372,15 @@ mod tests {
         assert_eq!(threads.add(Level::Normal), Err(Refused::TooMany));
         // First the value, then the task.
         threads.leave(5, 1);
+        assert!(!threads.is_one_going());
         assert_eq!(threads.ask(5, 10), Answer::Value(1));
         assert_eq!(threads.add(Level::Normal), Err(Refused::TooMany));
+        assert!(threads.is_one_going());
         assert_eq!(threads.next_to_free(), Some((5, 15)));
         assert_eq!(threads.next_to_free(), None);
         assert_eq!(threads.add(Level::Normal), Err(Refused::TooMany));
         threads.freed(5, true);
+        assert!(!threads.is_one_going());
         assert_eq!(threads.add(Level::Normal), Ok(33));
         // The other way round, and not at the first try.
         threads.leave(6, 2);

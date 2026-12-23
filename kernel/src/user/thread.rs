@@ -35,7 +35,7 @@ use crate::mm::paging::{USER_BASE, USER_END};
 use crate::mm::tlb::SpaceId;
 use crate::sync::SpinLock;
 use crate::task::{self, STACK_PAGES, TaskError, TaskId, UserEntry, UserTask};
-use crate::time;
+use crate::time::{self, Deadline};
 use crate::util::FixedString;
 
 /// The number of the thread that a program is started with.
@@ -182,12 +182,7 @@ pub(super) fn start(thread: &Thread, spec: u64, spec_len: u64) -> Result<u64, Er
     if !crate::mm::user::leaves_enough(KERNEL_FRAMES) {
         return Err(Error::NoMemory);
     }
-    // Those that are over stand in the way until their tasks have been freed.
-    free_tasks(process);
-    let number = process.threads.lock().add(own_level).map_err(|refused| match refused {
-        Refused::TooMany => Error::TooManyThreads,
-        Refused::Ending => Error::Interrupted,
-    })?;
+    let number = add(process, own_level)?;
     let begun = process
         .with_memory(|memory| Ok((memory.space.id(), memory.map_stack(number, stack_bytes)?)))
         .and_then(|(space, stack_top)| {
@@ -211,6 +206,27 @@ pub(super) fn start(thread: &Thread, spec: u64, spec_len: u64) -> Result<u64, Er
         return Err(error);
     }
     Ok(number.into())
+}
+
+/// Enters a new thread into the record of the program. Returns its number.
+fn add(process: &Process, own_level: Level) -> Result<u32, Error> {
+    let deadline = Deadline::after_ms(JOIN_TIMEOUT_MS);
+    loop {
+        // Those that are over stand in the way until their tasks have been freed.
+        free_tasks(process);
+        let (added, is_one_going) = {
+            let mut threads = process.threads.lock();
+            (threads.add(own_level), threads.is_one_going())
+        };
+        match added {
+            Ok(number) => return Ok(number),
+            Err(Refused::Ending) => return Err(Error::Interrupted),
+            // The program has waited for one of them, and may count on its place. Somebody else
+            // is freeing that one, the task of the kernel for instance.
+            Err(Refused::TooMany) if is_one_going && !deadline.expired() => task::sleep_ms(time::MS_PER_TICK),
+            Err(Refused::TooMany) => return Err(Error::TooManyThreads),
+        }
+    }
 }
 
 /// Takes the stack of a thread away that does not run on it any more, or never did.
