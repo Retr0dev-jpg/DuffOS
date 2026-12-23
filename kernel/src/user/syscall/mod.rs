@@ -23,10 +23,11 @@
 //! [`speculation_barrier`](cpu::speculation_barrier). That is so for the number of
 //! the call here, for every copy out of and into the memory of a program
 //! ([`crate::mm::user`]), for the programs it has started and its sockets, for the
-//! place in a file (`duffos-fs`), for the parts of an executable (`duffos-exe`) and
-//! for the place of a picture in a window. Whatever is found by comparing names, is
-//! only counted, or is the length of a copy that has its own end needs none. A new
-//! call that takes a number of something looks at this once more.
+//! place in a file (`duffos-fs`), for the parts of an executable (`duffos-exe`), for
+//! the texts of a menu (`duffos-gfx`) and for the place of a picture in a window.
+//! Whatever is found by comparing names, is only counted, or is the length of a copy
+//! that has its own end needs none. A new call that takes a number of something looks
+//! at this once more.
 //!
 //! # Where a call is answered
 //!

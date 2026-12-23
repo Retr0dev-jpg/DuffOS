@@ -15,6 +15,8 @@
 use alloc::string::String;
 use alloc::vec::Vec;
 
+use duffos_kcore::speculation::barrier;
+
 use crate::icons::Icon;
 
 /// Items a menu has at most, those of the menus of its items counted in.
@@ -173,6 +175,8 @@ pub fn decode(mut bytes: &[u8]) -> Option<Vec<MenuItem>> {
         if bytes.len() < count {
             return None;
         }
+        // The kernel reads here what a program has written, the count with it.
+        barrier();
         let (head, rest) = bytes.split_at(count);
         *bytes = rest;
         Some(head)
