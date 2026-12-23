@@ -29,6 +29,11 @@ order; a second click turns the order around. Folders always come first.
 
 The folder whose files are the icons of the desktop is "Desktop" in Home.
 
+In another language the places at the left have another name: "Documents" is
+"Documenti" in Italian. The folder is the same and keeps its name on the disk,
+in the list, in the way to it and in the title. A copy is called so in the
+language of that moment, "Welcome - copia.txt", and stays called so.
+
 Opening
 
   double-click a file           opens it in the program for files of its
