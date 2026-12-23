@@ -238,8 +238,8 @@ impl Machine {
         self.tree.find(ROOT, &Path::parse(path)?)
     }
 
-    /// The object that a name means in the mouth of another one: what is not
-    /// below that is looked for further up.
+    /// The object that a name means where another object uses it, for instance
+    /// the controller that a resource names.
     pub fn find_from(&self, node: NodeId, path: &Path) -> Option<NodeId> {
         self.tree.find(node, path)
     }

@@ -2,6 +2,7 @@
 //! they say, there is an answer or an error, soon, and nothing is left over.
 
 use super::asm::{self, Bytes, all, int, name, part};
+use super::laptop::LAPTOP;
 use super::tables::{PC, Q35};
 use super::*;
 use crate::code::{Op, Take, op, operation};
@@ -160,6 +161,17 @@ fn many_damages(of: &[u8], seed: u64, count: usize) {
 fn the_tables_of_qemu_can_be_damaged() {
     many_damages(Q35, 0x1234_5678_9abc_def1, 2_000);
     many_damages(PC, 0xfedc_ba98_7654_3211, 2_000);
+}
+
+#[test]
+fn the_table_of_a_laptop_can_be_damaged() {
+    many_damages(LAPTOP, 0x1a97_0b1a_970b_1a97, 2_000);
+}
+
+#[test]
+#[ignore = "takes a few minutes"]
+fn the_table_of_a_laptop_can_be_damaged_a_great_many_times() {
+    many_damages(LAPTOP, 0x0dd1_a970_b0dd_1a97, 200_000);
 }
 
 /// The same for as long as it takes to be sure.
@@ -332,7 +344,7 @@ fn answers_that_are_nearly_right_do_no_harm() {
 }
 
 #[test]
-#[ignore = "takes about a minute"]
+#[ignore = "takes several minutes"]
 fn a_great_many_answers_that_are_nearly_right_do_no_harm() {
     many_lies(0x5111_1e5a_11da_7105, 1_000_000);
 }

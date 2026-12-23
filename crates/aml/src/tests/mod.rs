@@ -12,6 +12,7 @@ mod asm;
 mod damage;
 mod flow;
 mod forgiven;
+mod laptop;
 mod limits;
 mod loading;
 mod opcodes;

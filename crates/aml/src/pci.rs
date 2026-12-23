@@ -162,8 +162,8 @@ impl Machine {
     /// The line that an entry of `_PRT` leads to.
     fn line_from(&mut self, host: &mut dyn Host, bridge: NodeId, source: &Value, index: u32) -> Result<Option<Line>, Error> {
         let link = match source {
-            // Lines of PCI devices go by their level, which is low.
-            Value::Integer(0) => return Ok(Some(Line { gsi: index, level: true, active_low: true })),
+            // No link. Lines of PCI devices go by their level, which is low.
+            Value::Integer(_) => return Ok(Some(Line { gsi: index, level: true, active_low: true })),
             &Value::Name(link) => Some(link),
             Value::Text(name) => core::str::from_utf8(name).ok().and_then(Path::parse).and_then(|path| self.find_from(bridge, &path)),
             _ => None,
@@ -175,27 +175,30 @@ impl Machine {
     /// of the bus and the lines of the computer. If the firmware has not set
     /// it, it is set now.
     fn line_of_link(&mut self, host: &mut dyn Host, link: NodeId, index: usize) -> Result<Option<Line>, Error> {
+        // Bit 0: it is there. Bit 1: it is switched on.
         let status = self.status(host, link);
         if status & 1 == 0 {
             return Ok(None);
         }
+        let on = status & 2 != 0;
         let current = self.template(host, link, "_CRS")?;
-        let line = current.as_deref().and_then(|current| line_in(current, index));
-        // Bit 1: it is switched on. It can remember a number and be off. One
-        // with several lines is left as it is: they can only be set together.
-        if line.is_some() && status & 2 != 0 || index > 0 {
-            return Ok(line);
+        let current = current.as_deref().and_then(|current| line_in(current, index));
+        // One with several lines is left as it is: they can only be set
+        // together.
+        if on && current.is_some() || index > 0 {
+            return Ok(current.filter(|_| on));
         }
+        // It can be off and remember a number, which is then what the firmware
+        // meant, if it is one of those it can have.
         let possible = self.template(host, link, "_PRS")?.unwrap_or_default();
-        // What is remembered is what the firmware meant.
-        let chosen = line.map(|line| line.gsi).or_else(|| best_choice(&resources(&possible)));
-        let Some(setting) = chosen.and_then(|gsi| only_interrupt(&possible, gsi)) else { return Ok(line) };
+        let remembered = current.and_then(|line| only_interrupt(&possible, line.gsi));
+        let setting = remembered.or_else(|| only_interrupt(&possible, best_choice(&resources(&possible))?));
+        let Some(setting) = setting else { return Ok(None) };
+        // Some never say in `_CRS` what was set, but that of the time before.
+        // As in Linux it counts as set if nothing went wrong.
         let set = line_in(&setting, 0);
-        if self.evaluate_at(host, link, "_SRS", &[Value::Buffer(setting)])?.is_none() {
-            return Ok(line);
-        }
-        let now = self.template(host, link, "_CRS")?;
-        Ok(now.and_then(|now| line_in(&now, 0)).or(set))
+        let done = self.evaluate_at(host, link, "_SRS", &[Value::Buffer(setting)])?;
+        Ok(done.and(set))
     }
 }
 

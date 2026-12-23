@@ -28,7 +28,7 @@ fn link(called: &str, inside: &[&[u8]]) -> Bytes {
 
 fn table() -> Bytes {
     let status = |value: u64| def_name("_STA", &int(value));
-    let choices = buffer(&[0x89, 14, 0, 0xd, 3, 5, 0, 0, 0, 10, 0, 0, 0, 11, 0, 0, 0, 0x79, 0]);
+    let choices = buffer(&[0x89, 14, 0, 9, 3, 5, 0, 0, 0, 10, 0, 0, 0, 11, 0, 0, 0, 0x79, 0]);
     let routes = package(&[
         &entry(0x1_ffff, 0, ZERO, &int(17)),
         &entry(0x1_ffff, 1, &name("LNKA"), ZERO),
@@ -180,8 +180,13 @@ fn a_link_says_what_it_can() {
     // It is off and remembers a number, which is among those it can have.
     let off = one(&[&status(9), &set, &def_name("_CRS", &old(2)), &def_name("_PRS", &old(0x0e))]);
     assert_eq!(off, (line(9), number(6)));
-    // The same, and nobody says what it can have: then it cannot be set.
-    assert_eq!(one(&[&status(9), &set, &def_name("_CRS", &old(2))]), (line(9), number(0)));
+    // One that it cannot have, and it goes on to say so.
+    let other = one(&[&status(9), &set, &def_name("_CRS", &old(0x80)), &def_name("_PRS", &old(0x0e))]);
+    assert_eq!(other, (line(9), number(6)));
+    // Nobody says what it can have, or it cannot be set: it is off, whatever
+    // it remembers.
+    assert_eq!(one(&[&status(9), &set, &def_name("_CRS", &old(2))]), (Ok(None), number(0)));
+    assert_eq!(one(&[&status(9), &def_name("_CRS", &old(2)), &def_name("_PRS", &old(0x0e))]), (Ok(None), number(0)));
     // It never says what it is. What was set is then believed.
     assert_eq!(one(&[&set, &def_name("_CRS", &old(0)), &def_name("_PRS", &old(0x0e))]), (line(9), number(6)));
     assert_eq!(one(&[&set, &def_name("_PRS", &old(0x0e))]), (line(9), number(6)));
