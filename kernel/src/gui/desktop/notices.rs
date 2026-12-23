@@ -1,25 +1,109 @@
-//! Notices: what the desktop tells the user when no window is there to tell
-//! it, in a panel above the taskbar.
+//! Notices: what the system and the programs tell the user, in panels above
+//! the taskbar.
+//!
+//! Anything in the kernel can tell something ([`notice`], [`notify`]), and so
+//! can every program ([`notify_from`], behind a system call). What has been
+//! told is kept here for all of them ([`TOLD`]); how long it is on the screen,
+//! what makes room for what and which was missed is decided in
+//! `duffos_desk::notices`. The desktop draws it, asks again as the time goes
+//! by, and does what a click means. The list of everything that was told, which
+//! a click on the clock opens, is in `history`.
+//!
+//! A notice of the system looks different from one of a program: that one has
+//! the name and the picture of the program it is from, so that no program can
+//! speak for the system.
 
 use alloc::format;
-use alloc::string::String;
+use alloc::string::{String, ToString};
+use alloc::sync::Arc;
 use alloc::vec::Vec;
+use core::mem;
+use core::sync::atomic::{AtomicU8, Ordering};
 
+use duffos_abi::Error;
+use duffos_desk::notices::{KEPT, Kind, Limit, Notice, Notices, Welcome, Words};
+use duffos_gfx::controls::wrap;
+use duffos_lang::{Moment, shown, tf};
+use duffos_registry::{Value, Who};
+use duffos_registry::system::SHOW_NOTICES;
+
+use super::geometry::Hit;
 use super::{Command, Desktop, post};
+use crate::apps::{self, Identity};
 use crate::gui::canvas::Rect;
 use crate::gui::font;
 use crate::gui::icons::{self, Icon};
 use crate::gui::painter::Painter;
 use crate::gui::theme;
-use crate::time;
+use crate::klog::{log_info, log_ok, log_warn};
+use crate::sync::Mutex;
+use crate::task::{self, TaskId};
+use crate::user::Process;
+use crate::{fs, registry, settings, time};
 
-/// How long a notice stays on the screen.
-const NOTICE_TICKS: u64 = 8 * time::TICK_HZ;
-/// Characters in a line of a notice.
-const NOTICE_COLUMNS: usize = 44;
-/// The most lines of a notice. The longest that the system has to say, that a
-/// program was closed and why, fits into them in every language there is.
-const NOTICE_LINES: usize = 8;
+/// Characters in a line of a notice on the screen.
+const COLUMNS: usize = 44;
+/// The most lines of the text of a notice. The longest that the system has to
+/// say without a title, that a program was closed and why, fits into
+/// [`BARE_LINES`] in every language there is.
+const TEXT_LINES: usize = 6;
+const BARE_LINES: usize = 8;
+/// Height of a line.
+const LINE: i32 = 20;
+/// Blank space around the picture and the words.
+const PADDING: i32 = 14;
+/// Room at the right that is kept free for the cross.
+const CROSS_ROOM: i32 = 16;
+/// Side of the cross that puts a notice away, and its distance from the corner.
+pub(super) const CROSS: i32 = 22;
+const CROSS_INSET: i32 = 6;
+/// Distance of the notices from the edges of the part of the screen that
+/// windows can use, and from each other.
+const MARGIN: i32 = 16;
+const GAP: i32 = 10;
+
+/// What was told, and who told how much of late. The lock is held for a moment
+/// each time, and no other lock is taken meanwhile.
+static TOLD: Mutex<Told> = Mutex::new(
+    "notices",
+    Told {
+        notices: Notices::new(),
+        limit: Limit::new(),
+    },
+);
+
+struct Told {
+    notices: Notices<Source>,
+    limit: Limit<Arc<Identity>>,
+}
+
+/// Whether the user wants to be disturbed, as the desktop was told last and the
+/// registry does not know yet: one of the three below. The kernel's own task
+/// writes it down, because that can take the disk a moment.
+static ANSWER: AtomicU8 = AtomicU8::new(NO_ANSWER);
+const NO_ANSWER: u8 = 0;
+const DISTURB: u8 = 1;
+const DO_NOT_DISTURB: u8 = 2;
+
+/// Where a notice comes from.
+pub(super) struct Source {
+    /// The program that tells it; none if the system itself does.
+    pub(super) sender: Option<Sender>,
+    /// What the clock showed.
+    pub(super) at: Moment,
+}
+
+/// A program that tells something.
+#[derive(Clone)]
+pub(super) struct Sender {
+    pub(super) program: Arc<Identity>,
+    /// The number the program ran under: it alone can take the notice back.
+    number: u32,
+    /// The number of its window, if it has one.
+    window: Option<u32>,
+    /// What it wants to be told when the user clicks on the notice.
+    argument: Option<String>,
+}
 
 /// Something that happened, for the user to know, in the language in use.
 pub struct Notification<'a> {
@@ -31,70 +115,411 @@ pub struct Notification<'a> {
 
 /// Tells the user something in a small panel above the taskbar.
 pub fn notice(text: &str) {
-    post(Command::Notice(String::from(text)));
+    tell(Kind::Info, Notification { title: "", text });
 }
 
-/// Tells the user that something happened: a notice with the title and, as
-/// the next sentence, the text. Any task may call this.
+/// Tells the user that something happened: a notice with a title and a text.
+/// Any task may call this.
 pub fn notify(notification: Notification<'_>) {
-    notice(&format!("{}. {}", notification.title, notification.text));
+    tell(Kind::Info, notification);
 }
 
-/// Something the desktop tells the user in a panel of its own.
-pub(super) struct Notice {
-    lines: Vec<String>,
+/// Like [`notify`], for something that needs attention, or that is wrong.
+pub fn notify_as(kind: Kind, notification: Notification<'_>) {
+    tell(kind, notification);
+}
+
+fn tell(kind: Kind, notification: Notification<'_>) {
+    let words = Words {
+        title: String::from(notification.title),
+        text: String::from(notification.text),
+    };
+    add(kind, words, None);
+}
+
+fn add(kind: Kind, words: Words, sender: Option<Sender>) -> u32 {
+    let source = Source { sender, at: moment() };
+    let number = TOLD.lock().notices.add(kind, words, source);
+    post(Command::Notices);
+    number
+}
+
+/// What the clock shows.
+pub(super) fn moment() -> Moment {
+    let clock = fs::clock();
+    Moment {
+        year: clock.year,
+        month: clock.month,
+        day: clock.day,
+        hour: clock.hour,
+        minute: clock.minute,
+    }
+}
+
+/// A program tells the user something, and wants to be told `argument` when the
+/// user clicks on it. Answers the number of the notice.
+pub fn notify_from(process: &Process, kind: Kind, words: Words, argument: Option<String>) -> Result<u32, Error> {
+    let sender = Sender {
+        program: apps::identity_of(process),
+        number: process.id(),
+        window: process.window_id(),
+        argument,
+    };
+    if !TOLD.lock().limit.allows(sender.program.clone(), now()) {
+        return Err(Error::Busy);
+    }
+    Ok(add(kind, words, Some(sender)))
+}
+
+/// A program takes a notice back. `false` if there is none with this number
+/// that is its own.
+pub fn withdraw(process: &Process, number: u32) -> bool {
+    let withdrawn = {
+        let notices = &mut TOLD.lock().notices;
+        let sender = notices.get(number).and_then(|notice| notice.about.sender.as_ref());
+        sender.is_some_and(|sender| sender.number == process.id()) && notices.withdraw(number)
+    };
+    if withdrawn {
+        post(Command::Withdrawn(number));
+    }
+    withdrawn
+}
+
+/// Milliseconds since the start of the system.
+fn now() -> u64 {
+    time::ticks() * time::MS_PER_TICK
+}
+
+/// Writes down whether the user wants to be disturbed, if they have answered
+/// that since. For the kernel's own task.
+pub fn keep_answer() {
+    let show = match ANSWER.swap(NO_ANSWER, Ordering::AcqRel) {
+        NO_ANSWER => return,
+        answer => answer == DISTURB,
+    };
+    // What cannot be written to the disk is in use all the same, and is in the
+    // log by then.
+    if let Err(error) = registry::write(SHOW_NOTICES, Value::YesNo(show), Who::System) {
+        log_warn!("Notifications — whether to show them cannot be kept: {error}");
+    }
+}
+
+/// The lines of the log about the start.
+pub fn log_start() {
+    log_ok!("Started notifications ({KEPT} are kept)");
+    if !settings::get().show_notices {
+        log_info!("The user does not want to be disturbed: notifications are only in the list above the clock");
+    }
+}
+
+/// The line of the log about the end.
+pub fn log_stop() {
+    log_ok!("Stopped notifications ({} shown)", TOLD.lock().notices.shown());
+}
+
+/// Whether the notices have something for the user that was missed: how many.
+pub(super) fn missed() -> usize {
+    TOLD.lock().notices.missed()
+}
+
+/// What a notice says, broken into lines: on the screen and in the list alike.
+#[derive(PartialEq, Eq)]
+pub(super) struct Body {
+    pub(super) icon: Icon,
+    pub(super) kind: Kind,
+    /// The program it is from. The system does not name itself.
+    pub(super) from: Option<String>,
+    pub(super) title: Vec<String>,
+    pub(super) text: Vec<String>,
+}
+
+impl Body {
+    pub(super) fn new(notice: &Notice<Source>, columns: usize, most: usize) -> Self {
+        let sender = notice.about.sender.as_ref();
+        let sign = if notice.kind == Kind::Info { Icon::Info } else { Icon::Warning };
+        let words = &notice.words;
+        let mut text = if words.text.is_empty() { Vec::new() } else { wrap(&words.text, columns) };
+        if text.len() > most {
+            text.truncate(most);
+            if let Some(last) = text.last_mut() {
+                let short: String = last.chars().take(columns.saturating_sub(3)).collect();
+                *last = format!("{}...", short.trim_end_matches([' ', '.', ',']));
+            }
+        }
+        Self {
+            icon: sender.map_or(sign, |sender| sender.program.icon()),
+            kind: notice.kind,
+            from: sender.map(|sender| String::from(sender.program.shown_title())),
+            title: if words.title.is_empty() { Vec::new() } else { wrap(&words.title, columns) },
+            text,
+        }
+    }
+}
+
+/// A notice on the screen.
+pub(super) struct Toast {
+    number: u32,
+    body: Body,
     pub(super) rect: Rect,
-    pub(super) until: u64,
+}
+
+impl Toast {
+    /// The notice as it is drawn, with its size and not in its place yet.
+    fn new(notice: &Notice<Source>) -> Self {
+        let bare = notice.words.title.is_empty();
+        let body = Body::new(notice, COLUMNS, if bare { BARE_LINES } else { TEXT_LINES });
+        let rows = body.from.is_some() as usize + body.title.len() + body.text.len();
+        // A sentence of the system has a panel of its own width. All others are
+        // equally wide: they look like a pile when there are several.
+        let columns = match bare {
+            true => body.text.iter().map(|line| line.chars().count()).max().unwrap_or(0),
+            false => COLUMNS,
+        };
+        let side = icons::LARGE as i32;
+        let width = columns as i32 * font::CELL_W as i32 + side + 3 * PADDING + CROSS_ROOM;
+        let height = (rows as i32 * LINE).max(side) + 2 * PADDING;
+        Self {
+            number: notice.number,
+            body,
+            rect: Rect::new(0, 0, width, height),
+        }
+    }
+
+    fn outer(&self) -> Rect {
+        self.rect.inset(-(theme::SHADOW_SPREAD + theme::SHADOW_OFFSET))
+    }
+
+    /// The cross that puts the notice away.
+    fn cross(&self) -> Rect {
+        Rect::new(self.rect.right() - CROSS_INSET - CROSS, self.rect.y + CROSS_INSET, CROSS, CROSS)
+    }
+}
+
+/// The cross of a notice, under the pointer.
+pub(super) fn paint_cross(painter: &mut Painter<'_, '_>, area: Rect, hovered: bool) {
+    let color = if hovered {
+        painter.round(area, theme::RADIUS_CONTROL, theme::DANGER_GROUND);
+        theme::ON_ACCENT
+    } else {
+        theme::TEXT_MUTED
+    };
+    painter.icon_centred(Icon::Close, icons::SMALL, area, color);
 }
 
 impl Desktop {
-    pub(super) fn show_notice(&mut self, text: &str) {
-        if let Some(old) = self.notice.take() {
-            self.add_damage(old.rect.inset(-(theme::SHADOW_SPREAD + theme::SHADOW_OFFSET)));
-        }
-        // Broken into lines at spaces.
-        let mut lines: Vec<String> = Vec::new();
-        for word in text.split_whitespace() {
-            match lines.last_mut() {
-                Some(line) if line.chars().count() + 1 + word.chars().count() <= NOTICE_COLUMNS => {
-                    line.push(' ');
-                    line.push_str(word);
-                }
-                _ => lines.push(String::from(word)),
-            }
-        }
-        lines.truncate(NOTICE_LINES);
-        let width = lines.iter().map(|line| font::text_width(line)).max().unwrap_or(0) + icons::LARGE as i32 + 3 * 14;
-        let height = (lines.len() as i32 * 20).max(icons::LARGE as i32) + 2 * 14;
+    /// Something was told, or taken back, or a notice has left the screen:
+    /// brings everything up to date that shows notices.
+    pub(super) fn update_notices(&mut self) {
         let work = self.work();
-        let rect = Rect::new(work.right() - width - 16, work.bottom() - height - 16, width, height);
-        self.add_damage(rect.inset(-(theme::SHADOW_SPREAD + theme::SHADOW_OFFSET)));
-        mirror!("notice: {}", lines.join(" "));
-        self.notice = Some(Notice {
-            lines,
-            rect,
-            until: time::ticks() + NOTICE_TICKS,
-        });
-    }
-
-    pub(super) fn drop_notice(&mut self) {
-        if let Some(old) = self.notice.take() {
-            self.add_damage(old.rect.inset(-(theme::SHADOW_SPREAD + theme::SHADOW_OFFSET)));
+        let welcome = match (&self.history, self.settings.show_notices) {
+            (Some(_), _) => Welcome::Seen,
+            (None, true) => Welcome::Show,
+            (None, false) => Welcome::Keep,
+        };
+        let mut lines = Vec::new();
+        let toasts = {
+            let notices = &mut TOLD.lock().notices;
+            let room = work.h - 2 * MARGIN + GAP;
+            let taken = notices.take_in(now(), welcome, self.notices_held, room, |notice| Toast::new(notice).rect.h + GAP);
+            if cfg!(feature = "test-mirror") {
+                lines.extend(taken.iter().filter_map(|&number| notices.get(number)).map(|notice| {
+                    let from = match &notice.about.sender {
+                        Some(sender) => format!(" from {}", sender.program.title()),
+                        None => String::new(),
+                    };
+                    let place = match welcome {
+                        Welcome::Show => "",
+                        Welcome::Keep => " for the list only",
+                        Welcome::Seen => " for the open list",
+                    };
+                    format!("notice{from}{place}: {}", notice.words.in_one_line())
+                }));
+            }
+            // The oldest stands where a single one does, and the others above
+            // it: a new one moves none of those that the user is reading.
+            let mut bottom = work.bottom() - MARGIN;
+            let mut toasts: Vec<Toast> = notices.on_screen().map(Toast::new).collect();
+            for toast in &mut toasts {
+                toast.rect.x = work.right() - MARGIN - toast.rect.w;
+                toast.rect.y = bottom - toast.rect.h;
+                bottom = toast.rect.y - GAP;
+            }
+            toasts
+        };
+        for line in lines {
+            mirror!("{line}");
+        }
+        self.put_toasts(toasts);
+        self.lay_out_history();
+        self.read_signs();
+        self.refresh_hover();
+        // Another may have come under the pointer in the place of the one that
+        // was put away: it stays too, for somebody who puts them away one after
+        // the other. With none there the time goes on.
+        if !matches!(self.hover, Hit::Notice(..)) {
+            self.notices_held = false;
         }
     }
 
-    pub(super) fn paint_notice(&self, painter: &mut Painter<'_, '_>, notice: &Notice) {
-        let rect = notice.rect;
-        painter.shadow(rect, theme::RADIUS_PANEL, theme::SHADOW_FOCUSED);
-        painter.panel(rect, theme::RADIUS_PANEL, theme::SURFACE, theme::BORDER);
-        painter.icon(Icon::Info, icons::LARGE, rect.x + 14, rect.y + 14, theme::ACCENT);
-        for (row, line) in notice.lines.iter().enumerate() {
-            painter.text(
-                rect.x + 2 * 14 + icons::LARGE as i32,
-                rect.y + 14 + 2 + row as i32 * 20,
-                line,
-                theme::TEXT,
-            );
+    /// Shows these notices in place of those that are on the screen.
+    fn put_toasts(&mut self, toasts: Vec<Toast>) {
+        let old = mem::replace(&mut self.toasts, toasts);
+        let same = |one: &Toast, other: &Toast| {
+            (one.number, one.rect) == (other.number, other.rect) && one.body == other.body
+        };
+        let gone = old.iter().filter(|toast| !self.toasts.iter().any(|new| same(toast, new)));
+        let come = self.toasts.iter().filter(|toast| !old.iter().any(|before| same(toast, before)));
+        let changed: Vec<Rect> = gone.chain(come).map(Toast::outer).collect();
+        if changed.is_empty() {
+            return;
+        }
+        for rect in changed {
+            self.add_damage(rect);
+        }
+        if cfg!(feature = "test-mirror") {
+            let places: Vec<String> = self
+                .toasts
+                .iter()
+                .map(|Toast { number, rect, .. }| format!("{number} at {} {} {} {}", rect.x, rect.y, rect.w, rect.h))
+                .collect();
+            mirror!("notices on the screen: {}", if places.is_empty() { "none".to_string() } else { places.join(" | ") });
+        }
+    }
+
+    /// Lets the time go on for the notices on the screen.
+    pub(super) fn notices_pass(&mut self) {
+        if self.toasts.is_empty() {
+            return;
+        }
+        let (gone, waiting) = {
+            let notices = &mut TOLD.lock().notices;
+            (notices.pass(now(), self.notices_held), notices.is_waiting())
+        };
+        for number in &gone {
+            mirror!("notice {number}: its time is over");
+        }
+        if !gone.is_empty() || (waiting && !self.notices_held) {
+            self.update_notices();
+        }
+    }
+
+    /// The notice on the screen at a point of it, and whether the point is on
+    /// its cross.
+    pub(super) fn notice_at(&self, x: i32, y: i32) -> Option<(u32, bool)> {
+        let toast = self.toasts.iter().find(|toast| toast.rect.contains(x, y))?;
+        Some((toast.number, toast.cross().contains(x, y)))
+    }
+
+    pub(super) fn notice_rect(&self, number: u32) -> Rect {
+        self.toasts.iter().find(|toast| toast.number == number).map(|toast| toast.rect).unwrap_or_default()
+    }
+
+    /// The user has put a notice away, and is done with it.
+    pub(super) fn put_away_notice(&mut self, number: u32) {
+        mirror!("notice {number}: put away");
+        TOLD.lock().notices.answered(number);
+        self.update_notices();
+    }
+
+    /// The user has clicked on a notice, on the screen or in the list. That of
+    /// a program brings its window to the front, or starts the program again if
+    /// it has ended. One of the system, or of a program that has no window, has
+    /// nothing to show: it goes.
+    pub(super) fn answer_notice(&mut self, number: u32) {
+        let sender = {
+            let notices = &mut TOLD.lock().notices;
+            notices.answered(number);
+            notices.get(number).and_then(|notice| notice.about.sender.clone())
+        };
+        self.update_notices();
+        let Some((sender, window)) = sender.and_then(|sender| sender.window.map(|window| (sender, window))) else {
+            mirror!("notice {number}: answered");
+            return;
+        };
+        self.close_history();
+        if let Some(index) = self.index_of(window) {
+            mirror!("notice {number}: answered; window {window} comes to the front");
+            if let Some(argument) = &sender.argument {
+                self.windows[index].window.ask_again(argument);
+            }
+            self.activate(window);
+            return;
+        }
+        mirror!("notice {number}: answered; {} is started", sender.program.title());
+        if let Err(error) = apps::launch(&sender.program, sender.argument) {
+            notice(&tf!(
+                "{name} cannot be opened: {error}.",
+                name = sender.program.shown_title(),
+                error = shown(&error)
+            ));
+        }
+    }
+
+    /// The user looks at the list of the notices: they need not be on the
+    /// screen besides, and none has been missed.
+    pub(super) fn look_at_notices(&mut self) {
+        TOLD.lock().notices.look();
+    }
+
+    /// Throws a notice of the list away.
+    pub(super) fn drop_notice(&mut self, number: u32) {
+        mirror!("notice {number}: thrown away");
+        TOLD.lock().notices.withdraw(number);
+        self.update_notices();
+    }
+
+    /// Throws all notices away.
+    pub(super) fn clear_notices(&mut self) {
+        mirror!("notices: all thrown away");
+        TOLD.lock().notices.clear();
+        self.update_notices();
+    }
+
+    /// What the list shows, the newest first: each notice with the time.
+    pub(super) fn kept_notices<R>(&self, mut take: impl FnMut(&Notice<Source>) -> R) -> Vec<R> {
+        TOLD.lock().notices.kept().map(&mut take).collect()
+    }
+
+    /// The user wants to be disturbed, or does not any more. That holds at
+    /// once, and is written down a moment later.
+    pub(super) fn turn_do_not_disturb(&mut self) {
+        let show = !self.settings.show_notices;
+        self.settings.show_notices = show;
+        ANSWER.store(if show { DISTURB } else { DO_NOT_DISTURB }, Ordering::Release);
+        task::wake(TaskId::KERNEL);
+        mirror!("do not disturb: {}", if show { "off" } else { "on" });
+    }
+
+    pub(super) fn paint_notices(&self, painter: &mut Painter<'_, '_>) {
+        for toast in &self.toasts {
+            let Toast { number, body, rect } = toast;
+            painter.shadow(*rect, theme::RADIUS_PANEL, theme::SHADOW_FOCUSED);
+            painter.panel(*rect, theme::RADIUS_PANEL, theme::SURFACE, theme::BORDER);
+            painter.icon(body.icon, icons::LARGE, rect.x + PADDING, rect.y + PADDING, theme::TEXT);
+            let x = rect.x + 2 * PADDING + icons::LARGE as i32;
+            let mut y = rect.y + PADDING + 2;
+            if let Some(from) = &body.from {
+                let end = painter.text(x, y, from, theme::TEXT_MUTED);
+                // The picture is that of the program: that something needs
+                // attention stands beside its name.
+                if body.kind != Kind::Info {
+                    painter.icon(Icon::Warning, icons::SMALL, end + 8, y, theme::TEXT);
+                }
+                y += LINE;
+            }
+            for line in &body.title {
+                painter.bold(x, y, line, theme::TEXT);
+                y += LINE;
+            }
+            for line in &body.text {
+                painter.text(x, y, line, theme::TEXT);
+                y += LINE;
+            }
+            if let Hit::Notice(over, on_cross) = self.hover
+                && over == *number
+            {
+                paint_cross(painter, toast.cross(), on_cross);
+            }
         }
     }
 }

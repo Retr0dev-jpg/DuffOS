@@ -15,7 +15,7 @@ use duffos_lang::tr;
 use super::geometry::{FRAME_BUTTONS, FrameButton, Hit};
 use super::menus::MenuOwner;
 use super::mouse::Drag;
-use super::{BORDER, Desktop, TASK_BUTTONS, TITLE_BUTTON, TITLE_HEIGHT, WINDOWS, WINDOWS_OPENED, frame_size};
+use super::{BORDER, Desktop, TASK_BUTTONS, TITLE_BUTTON, TITLE_HEIGHT, WINDOWS, WINDOWS_OPENED, frame_size, notice};
 use crate::apps::Identity;
 use crate::gui::canvas::Rect;
 use crate::gui::preview::Preview;
@@ -319,7 +319,7 @@ impl Desktop {
         let width = (frame.w - 2 * BORDER).max(1) as usize;
         let height = (frame.h - 2 * BORDER - TITLE_HEIGHT).max(1) as usize;
         if !self.windows[index].window.resize(width, height) {
-            self.show_notice(tr("There is not enough memory to make this window larger."));
+            notice(tr("There is not enough memory to make this window larger."));
             return false;
         }
         self.damage_window(index);
@@ -573,6 +573,7 @@ impl Desktop {
     /// Shows the windows of a button because the user asked for them.
     pub(super) fn open_preview(&mut self, key: u32, pinned: bool) {
         self.close_menu(None);
+        self.close_history();
         self.show_preview(key, pinned);
     }
 

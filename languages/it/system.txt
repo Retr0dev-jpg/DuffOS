@@ -33,6 +33,14 @@
 "The Desktop keeps ending and is not started again" = "Il Desktop continua a chiudersi e non viene più riavviato"
 "The desktop has no icons until the next start of the system; the Menu and the windows work as before." = "Il desktop resta senza icone fino al prossimo avvio del sistema; il Menu e le finestre funzionano come prima."
 
+# --- The list of the notices, above the clock -------------------------------------
+
+"Nothing new." = "Niente di nuovo."
+"Clear" = "Cancella tutto"
+"Do not disturb" = "Non disturbare"
+"1 new notification" = "1 nuova notifica"
+"{count} new notifications" = "{count} nuove notifiche"
+
 # --- Why a program was not started ------------------------------------------------
 
 "the system is shutting down" = "il sistema si sta spegnendo"

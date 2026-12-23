@@ -337,8 +337,9 @@ impl Desktop {
             if !self.taskbar().intersect(&rect).is_empty() {
                 self.paint_taskbar(&mut painter);
             }
-            if let Some(notice) = &self.notice {
-                self.paint_notice(&mut painter, notice);
+            self.paint_notices(&mut painter);
+            if let Some(history) = &self.history {
+                self.paint_history(&mut painter, history);
             }
             if let Some(hint) = &self.hint {
                 self.paint_hint(&mut painter, hint);

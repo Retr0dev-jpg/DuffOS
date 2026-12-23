@@ -7,6 +7,7 @@ use duffos_lang::tr;
 use super::paint::POINTER_REACH;
 use super::windows::Managed;
 use super::{Desktop, TASK_BUTTON_HEIGHT, TASKBAR_HEIGHT};
+use super::history;
 use crate::gui::canvas::Rect;
 use crate::gui::font;
 use crate::gui::icons;
@@ -48,8 +49,9 @@ pub(super) enum Hit {
     /// A button on the taskbar: that of a window, or that of all windows
     /// of a program, which goes by the first of them.
     TaskButton(u32),
-    /// The taskbar where it is empty, and the clock.
+    /// The taskbar where it is empty.
     Taskbar,
+    Clock,
     /// A sign in the taskbar: its place, counted from the clock.
     Sign(usize),
     Title(u32),
@@ -64,7 +66,11 @@ pub(super) enum Hit {
     /// The windows a button of the taskbar has brought up: one of them, or
     /// the space around them.
     Preview(Option<Spot>),
-    Notice,
+    /// A notice on the screen, by its number, and whether it is the cross that
+    /// puts it away.
+    Notice(u32, bool),
+    /// The list of the notices: something in it, or the space around that.
+    History(Option<history::Spot>),
 }
 
 impl Desktop {
@@ -150,8 +156,13 @@ impl Desktop {
         {
             return Hit::Preview(preview.spot_at(x, y));
         }
-        if self.notice.as_ref().is_some_and(|notice| notice.rect.contains(x, y)) {
-            return Hit::Notice;
+        if let Some(history) = &self.history
+            && history.rect.contains(x, y)
+        {
+            return Hit::History(history.spot_at(x, y));
+        }
+        if let Some((number, on_cross)) = self.notice_at(x, y) {
+            return Hit::Notice(number, on_cross);
         }
         if self.taskbar().contains(x, y) {
             if self.launcher().contains(x, y) {
@@ -159,6 +170,9 @@ impl Desktop {
             }
             if let Some(sign) = self.sign_at(x, y) {
                 return Hit::Sign(sign);
+            }
+            if self.clock_rect().contains(x, y) {
+                return Hit::Clock;
             }
             for (position, entry) in self.entries.iter().enumerate() {
                 if self.task_button(position).contains(x, y) {
@@ -224,6 +238,9 @@ impl Desktop {
         match hit {
             Hit::Launcher => self.launcher(),
             Hit::Sign(sign) => self.sign_rect(sign),
+            Hit::Clock => self.clock_rect(),
+            Hit::Notice(number, _) => self.notice_rect(number),
+            Hit::History(_) => self.history.as_ref().map(|history| history.rect).unwrap_or_default(),
             Hit::TaskButton(key) => self
                 .entry_position(key)
                 .map(|position| self.task_button(position))

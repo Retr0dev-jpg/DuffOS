@@ -18,6 +18,7 @@ use alloc::format;
 use alloc::vec::Vec;
 use core::sync::atomic::{AtomicU64, Ordering};
 
+use duffos_desk::notices::Kind;
 use duffos_fs::block::{BlockError, Partition};
 use duffos_fs::fat32::Fat32;
 use duffos_fs::upkeep::{self, Due, Room, Upkeep};
@@ -276,11 +277,11 @@ fn tell_that_it_is_full(free_bytes: u64) {
     };
     let advice = tr("Emptying the Recycle Bin makes room.");
     match free {
-        Some(free) => desktop::notify(Notification {
+        Some(free) => desktop::notify_as(Kind::Warning, Notification {
             title: tr("The disk is nearly full"),
             text: &format!("{free} {advice}"),
         }),
-        None => desktop::notify(Notification {
+        None => desktop::notify_as(Kind::Warning, Notification {
             title: tr("The disk is full"),
             text: advice,
         }),

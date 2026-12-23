@@ -7,12 +7,12 @@ use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
 
-use duffos_lang::{Moment, locale, shown, tf};
+use duffos_lang::{Moment, locale, shown, tf, tr};
 use duffos_net::State as NetState;
 use duffos_registry::programs;
 
 use super::geometry::Hit;
-use super::{Desktop, TASK_BUTTON_HEIGHT, TASKBAR_HEIGHT, notice};
+use super::{Command, Desktop, TASK_BUTTON_HEIGHT, TASKBAR_HEIGHT, notice, notices, post};
 use crate::apps;
 use crate::drivers::framebuffer::Color;
 use crate::gui::canvas::Rect;
@@ -48,13 +48,19 @@ pub(super) trait TraySign: Send {
 
     /// What a click on the sign does.
     fn click(&self);
+
+    /// Whether the sign is in the taskbar at all. One that has nothing to say
+    /// takes no room there.
+    fn is_there(&self) -> bool {
+        true
+    }
 }
 
 /// The signs, from the clock to the left. The order in which they are to
 /// stand there, whichever of them exist: the network, the sound, the
 /// battery, the bell of the notices, the layout of the keyboard.
 pub(super) fn signs() -> Vec<Box<dyn TraySign>> {
-    vec![Box::new(NetworkSign::now())]
+    vec![Box::new(NetworkSign::now()), Box::new(BellSign { missed: notices::missed() })]
 }
 
 /// The sign of the network: how the network stands, and the line that says
@@ -111,6 +117,45 @@ impl TraySign for NetworkSign {
     }
 }
 
+/// The sign of the notices: a bell, while some have been missed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct BellSign {
+    /// How many.
+    missed: usize,
+}
+
+impl TraySign for BellSign {
+    fn name(&self) -> &'static str {
+        "Bell"
+    }
+
+    fn read(&mut self) -> bool {
+        let missed = notices::missed();
+        core::mem::replace(&mut self.missed, missed) != missed
+    }
+
+    fn picture(&self) -> (Icon, Color) {
+        (Icon::Bell, theme::TEXT)
+    }
+
+    fn hint(&self) -> String {
+        match self.missed {
+            0 => String::from(tr("Nothing new.")),
+            1 => String::from(tr("1 new notification")),
+            missed => tf!("{count} new notifications", count = missed),
+        }
+    }
+
+    /// The list of the notices.
+    fn click(&self) {
+        post(Command::History);
+    }
+
+    fn is_there(&self) -> bool {
+        self.missed > 0
+    }
+}
+
 /// What a sign says, in a small panel above it.
 pub(super) struct Hint {
     /// Which sign says it: its place, counted from the clock.
@@ -140,11 +185,14 @@ impl Desktop {
         Rect::new(bar.right() - width, bar.y + 1, width, TASKBAR_HEIGHT - 1)
     }
 
-    /// The sign that is number `sign` from the clock to the left.
+    /// The sign that is number `sign` from the clock to the left. One that is
+    /// not there takes no room.
     pub(super) fn sign_rect(&self, sign: usize) -> Rect {
         let launcher = self.launcher();
-        let right = self.clock_rect().x - sign as i32 * SIGN_WIDTH;
-        Rect::new(right - SIGN_WIDTH, launcher.y, SIGN_WIDTH, TASK_BUTTON_HEIGHT)
+        let before = self.signs[..sign].iter().filter(|sign| sign.is_there()).count();
+        let right = self.clock_rect().x - before as i32 * SIGN_WIDTH;
+        let width = if self.signs[sign].is_there() { SIGN_WIDTH } else { 0 };
+        Rect::new(right - width, launcher.y, width, TASK_BUTTON_HEIGHT)
     }
 
     /// The sign a point of the screen belongs to.
@@ -155,7 +203,8 @@ impl Desktop {
     /// The right end of the taskbar: the signs and the clock.
     pub(super) fn tray_rect(&self) -> Rect {
         let bar = self.taskbar();
-        let x = self.clock_rect().x - self.signs.len() as i32 * SIGN_WIDTH;
+        let signs = self.signs.iter().filter(|sign| sign.is_there()).count();
+        let x = self.clock_rect().x - signs as i32 * SIGN_WIDTH;
         Rect::new(x, bar.y + 1, bar.right() - x, TASKBAR_HEIGHT - 1)
     }
 
@@ -182,13 +231,27 @@ impl Desktop {
     /// show or to say since is drawn anew, and so is what it is saying.
     pub(super) fn read_signs(&mut self) {
         for sign in 0..self.signs.len() {
+            let was_there = self.signs[sign].is_there();
             if !self.signs[sign].read() {
                 continue;
             }
-            mirror!("{} sign: {}", self.signs[sign].name().to_ascii_lowercase(), self.signs[sign].hint());
-            self.add_damage(self.sign_rect(sign));
-            if self.hint.as_ref().is_some_and(|hint| hint.sign == sign) {
-                self.show_hint(sign);
+            let is_there = self.signs[sign].is_there();
+            let name = self.signs[sign].name().to_ascii_lowercase();
+            if is_there {
+                mirror!("{name} sign: {}", self.signs[sign].hint());
+            } else {
+                mirror!("{name} sign: gone");
+            }
+            let speaks = self.hint.as_ref().is_some_and(|hint| hint.sign == sign);
+            if is_there != was_there {
+                // The buttons of the windows and the signs beside it move.
+                self.damage_taskbar();
+                self.drop_hint();
+            } else {
+                self.add_damage(self.sign_rect(sign));
+                if speaks {
+                    self.show_hint(sign);
+                }
             }
         }
     }
@@ -202,7 +265,7 @@ impl Desktop {
 
     /// The right end of the taskbar.
     pub(super) fn paint_tray(&self, painter: &mut Painter<'_, '_>) {
-        for (position, sign) in self.signs.iter().enumerate() {
+        for (position, sign) in self.signs.iter().enumerate().filter(|(_, sign)| sign.is_there()) {
             let area = self.sign_rect(position);
             if self.hover == Hit::Sign(position) {
                 painter.round(area, theme::RADIUS_CONTROL, theme::HOVER_CHROME);
@@ -212,6 +275,11 @@ impl Desktop {
         }
 
         let clock = self.clock_rect();
+        if self.history.is_some() || self.hover == Hit::Clock {
+            let ground = if self.history.is_some() { theme::PRESSED } else { theme::HOVER_CHROME };
+            let area = Rect::new(clock.x + 4, self.launcher().y, clock.w - 8, TASK_BUTTON_HEIGHT);
+            painter.round(area, theme::RADIUS_CONTROL, ground);
+        }
         let (date, time) = self.clock_text();
         let mut x = clock.x + 12;
         if self.settings.show_date {

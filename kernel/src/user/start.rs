@@ -274,6 +274,7 @@ fn start_loaded(
     let (image_pages, parts) = (loaded.space.pages(), loaded.parts);
     let process = Arc::new(Process {
         id,
+        file: String::from(path),
         name: loaded.about.name,
         registry_id: loaded.about.id,
         system,

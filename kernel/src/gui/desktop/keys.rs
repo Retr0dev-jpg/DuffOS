@@ -1,6 +1,6 @@
 //! The keyboard: the keys that belong to the desktop, and whom all others
-//! go to: the open menu, the pictures of the windows, or the window that has
-//! the focus.
+//! go to: the open menu, the pictures of the windows, the list of the notices,
+//! or the window that has the focus.
 
 use duffos_kcore::keyboard::{Key, KeyEvent, Modifiers};
 
@@ -47,15 +47,13 @@ impl Desktop {
         // The keys that belong to the desktop, whatever is on the screen.
         match event.key {
             Key::Tab if modifiers.alt => {
-                self.close_menu(None);
-                self.close_preview();
+                self.close_panels();
                 self.end_hold("another window was asked for");
                 self.switch_window(!modifiers.shift);
                 return;
             }
             Key::Function(4) if modifiers.alt => {
-                self.close_menu(None);
-                self.close_preview();
+                self.close_panels();
                 // The background is not a window that can be closed.
                 if let Some(id) = self.focus
                     && Some(id) != self.backdrop()
@@ -65,15 +63,13 @@ impl Desktop {
                 return;
             }
             Key::Character('d') if modifiers.ctrl && modifiers.alt => {
-                self.close_menu(None);
-                self.close_preview();
+                self.close_panels();
                 self.end_hold("the desktop was asked for");
                 self.show_desktop();
                 return;
             }
             Key::Escape if modifiers.ctrl && modifiers.shift => {
-                self.close_menu(None);
-                self.close_preview();
+                self.close_panels();
                 self.system_action(DO_TASK_MANAGER);
                 return;
             }
@@ -91,13 +87,18 @@ impl Desktop {
             self.preview_key(event.key);
             return;
         }
+        if self.history.is_some() {
+            self.history_key(event);
+            return;
+        }
         if let Some(index) = self.focus.and_then(|id| self.index_of(id)) {
             self.windows[index].window.send(WindowEvent::Key(event));
         }
     }
 
     /// A key while the system key is held: the arrows put the window that
-    /// has the keyboard into a place on the screen, D shows the desktop.
+    /// has the keyboard into a place on the screen, D shows the desktop, and N
+    /// the list of the notices.
     fn system_combination(&mut self, event: KeyEvent) {
         // With Shift, Ctrl or Alt as well it is another combination.
         if event.modifiers != Modifiers::default() {
@@ -105,17 +106,16 @@ impl Desktop {
         }
         match event.key {
             Key::Left | Key::Right | Key::Up | Key::Down => {
-                self.close_menu(None);
-                self.close_preview();
+                self.close_panels();
                 self.end_hold("the window was sent to another place");
                 self.place_by_key(event.key);
             }
             Key::Character('d') => {
-                self.close_menu(None);
-                self.close_preview();
+                self.close_panels();
                 self.end_hold("the desktop was asked for");
                 self.show_desktop();
             }
+            Key::Character('n') => self.toggle_history(true),
             _ => {}
         }
     }

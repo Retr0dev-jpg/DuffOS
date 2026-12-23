@@ -152,6 +152,8 @@ impl Memory {
 pub struct Process {
     /// The number of the program. No other program had it since boot.
     pub(super) id: u32,
+    /// The path of its file.
+    pub(super) file: String,
     /// The name the program gives itself, or that of its file.
     pub(super) name: String,
     /// The id the program gives itself, which names its branch of the
@@ -211,9 +213,24 @@ impl Process {
         self.system
     }
 
+    /// The path of its file.
+    pub fn file(&self) -> &str {
+        &self.file
+    }
+
+    /// The name the program gives itself, or that of its file.
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
     /// The window of the program, if it has one.
     pub(super) fn window(&self) -> Option<&Arc<Window>> {
         self.window.as_ref()
+    }
+
+    /// The number of its window, if it has one.
+    pub fn window_id(&self) -> Option<u32> {
+        self.window.as_ref().map(|window| window.id())
     }
 
     /// Whether the program is over and everything it had has been freed.

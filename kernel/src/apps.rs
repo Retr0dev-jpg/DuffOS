@@ -34,6 +34,7 @@ use core::fmt;
 use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use duffos_abi::EXIT_PANIC;
+use duffos_desk::notices::Kind;
 use duffos_fs::Timestamp;
 use duffos_lang::{Plain, Say, Speaker, say, shown, tf, tr, tr_name};
 use duffos_registry::programs;
@@ -142,6 +143,19 @@ impl Identity {
             icon: Icon::from_name(own.icon).unwrap_or(Icon::Program),
             icon_text: String::from(own.icon),
             single: own.single,
+        }
+    }
+
+    /// A program without a window, as the running program knows itself: its
+    /// picture is the one of every program.
+    fn without_window(process: &Process) -> Self {
+        Self {
+            file: String::from(process.file()),
+            title: String::from(process.name()),
+            name: process.name().to_lowercase(),
+            icon: Icon::Program,
+            icon_text: String::from("program"),
+            single: false,
         }
     }
 
@@ -665,7 +679,7 @@ fn restart_backdrop() {
              has no icons until the next start",
             MAX_RESTARTS + 1
         );
-        desktop::notify(Notification {
+        desktop::notify_as(Kind::Problem, Notification {
             title: tr("The Desktop keeps ending and is not started again"),
             text: tr("The desktop has no icons until the next start of the system; the Menu and the windows work as \
                       before."),
@@ -838,6 +852,16 @@ pub fn window_of(program: u32) -> Option<u32> {
         .iter()
         .find(|running| running.number() == program && program != 0)
         .map(|running| running.window.id())
+}
+
+/// Which program a running one is, for what it tells the user.
+pub fn identity_of(process: &Process) -> Arc<Identity> {
+    let known = PROGRAMS
+        .lock()
+        .iter()
+        .find(|running| running.number() == process.id())
+        .map(|running| running.identity.clone());
+    known.unwrap_or_else(|| Arc::new(Identity::without_window(process)))
 }
 
 /// The picture of the program with this number, if it has a window: as the

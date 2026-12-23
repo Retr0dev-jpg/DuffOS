@@ -59,6 +59,7 @@ pub mod lang;
 pub mod mem;
 pub mod net;
 pub mod note;
+pub mod notify;
 pub mod packages;
 pub mod process;
 pub mod programs;

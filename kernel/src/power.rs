@@ -232,6 +232,7 @@ fn stop_programs(desktop_task: Option<TaskId>) {
         desktop::request_stop();
         if task::join(desktop_task, DESKTOP_STOP_TIMEOUT_MS) {
             let opened = desktop::windows_opened();
+            desktop::log_stop();
             log_ok!("Stopped taskbar");
             log_ok!(
                 "Stopped window manager ({opened} {} opened since boot)",

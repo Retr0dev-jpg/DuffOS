@@ -79,6 +79,8 @@ pub(super) enum Drag {
     /// No window gets what the mouse does: the one under the pointer is
     /// told that something is carried over it.
     Carry,
+    /// The handle of the bar that moves the list of the notices is held.
+    Scrollbar,
 }
 
 /// The press of a mouse button that further presses are counted from.
@@ -263,9 +265,12 @@ impl Desktop {
                 }
             }
             Drag::Carry => self.carry_moved(),
+            Drag::Scrollbar => self.drag_history(),
             Drag::None | Drag::Button(..) => {}
         }
         self.refresh_hover();
+        // The user has gone to a notice, or away from it.
+        self.notices_held = matches!(self.hover, Hit::Notice(..));
 
         if self.drag == Drag::None {
             // Programs follow the pointer over their windows, to show what
@@ -415,6 +420,25 @@ impl Desktop {
                 }
             }
         }
+        // The list of the notices is open: a press in it is for the list, one on
+        // the clock closes it, and one anywhere else closes it and then counts
+        // as usual.
+        if self.history.is_some() {
+            match hit {
+                Hit::History(spot) => {
+                    self.press_history(spot, button);
+                    return;
+                }
+                Hit::Clock if button == MouseButton::Left => {
+                    self.close_history();
+                    return;
+                }
+                _ => {
+                    self.close_history();
+                    hit = self.hit(x, y);
+                }
+            }
+        }
         if let Drag::Client(id) = self.drag {
             // Another button while the mouse belongs to a client area.
             if let Some(index) = self.index_of(id) {
@@ -434,7 +458,9 @@ impl Desktop {
         }
 
         match (hit, button) {
-            (Hit::Notice, _) => self.drop_notice(),
+            (Hit::Notice(number, false), MouseButton::Left) => self.answer_notice(number),
+            (Hit::Notice(number, _), _) => self.put_away_notice(number),
+            (Hit::Clock, MouseButton::Left) => self.toggle_history(false),
             (Hit::Launcher, MouseButton::Left | MouseButton::Right) => self.toggle_launcher(),
             (Hit::Sign(sign), MouseButton::Left) => self.click_sign(sign),
             (Hit::TaskButton(key), MouseButton::Left | MouseButton::Right) => {
@@ -457,7 +483,7 @@ impl Desktop {
                     (false, _) => self.frame_menu(key, x, self.taskbar().y - 6, true),
                 }
             }
-            (Hit::Taskbar | Hit::Sign(_), MouseButton::Right) => {
+            (Hit::Taskbar | Hit::Clock | Hit::Sign(_), MouseButton::Right) => {
                 let items = vec![
                     MenuItem::new(DO_TASK_MANAGER, tr("Task Manager")).icon(Icon::Activity),
                     MenuItem::separator(),
@@ -562,6 +588,10 @@ impl Desktop {
                     }
                 }
             }
+            Drag::Scrollbar if button == MouseButton::Left => {
+                self.drag = Drag::None;
+                self.release_history();
+            }
             Drag::Move { id, back, .. } if button == MouseButton::Left => self.let_go_of_window(id, back),
             Drag::Resize { id, .. } if button == MouseButton::Left => {
                 self.drag = Drag::None;
@@ -594,7 +624,11 @@ impl Desktop {
         self.tell_holder();
         if packet.wheel != 0 && self.menu.is_none() {
             let (x, y) = self.pointer;
-            if let Hit::Client(id) = self.hit(x, y)
+            let hit = self.hit(x, y);
+            if matches!(hit, Hit::History(_)) {
+                self.wheel_history(packet.wheel as i32);
+            }
+            if let Hit::Client(id) = hit
                 && let Some(index) = self.index_of(id)
             {
                 let (x, y) = self.in_client(index);

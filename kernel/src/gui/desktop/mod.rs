@@ -48,8 +48,9 @@
 //! * `windows`: the windows, their order, their places, and their buttons on
 //!   the taskbar,
 //! * `snap`: the places a window can be put in,
-//! * `menus`, `notices` and `tray`: the menus, what the desktop tells the
-//!   user, and the right end of the taskbar,
+//! * `menus`, `notices` and `tray`: the menus, what the user is told in panels
+//!   of its own, and the right end of the taskbar,
+//! * `history`: the list of what the user was told, above the clock,
 //! * `keys` and `mouse`: what the keyboard and the mouse do, carrying
 //!   included,
 //! * `paint`: the drawing.
@@ -74,6 +75,7 @@ macro_rules! mirror {
 
 // The modules stand below the macro because they use it.
 mod geometry;
+mod history;
 mod keys;
 mod menus;
 mod mouse;
@@ -83,10 +85,9 @@ mod snap;
 mod tray;
 mod windows;
 
-pub use notices::{Notification, notice, notify};
+pub use notices::{Notification, keep_answer, log_start, log_stop, notice, notify, notify_as, notify_from, withdraw};
 
 use alloc::boxed::Box;
-use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -97,9 +98,10 @@ use duffos_kcore::keyboard::{Modifiers, SystemKey};
 use duffos_kcore::mouse::Buttons;
 
 use self::geometry::Hit;
+use self::history::History;
 use self::menus::MenuOwner;
 use self::mouse::{Click, Drag, Shown};
-use self::notices::Notice;
+use self::notices::Toast;
 use self::paint::Pointer;
 use self::snap::Snapping;
 use self::tray::{Hint, TraySign};
@@ -212,8 +214,12 @@ pub enum Command {
     /// Give a window another size, as far as the screen has room for it:
     /// `size` is the client area its program asks for.
     Resize { window: u32, size: (usize, usize) },
-    /// Tell the user something that no window is there to tell.
-    Notice(String),
+    /// There are notices that the desktop has not seen yet.
+    Notices,
+    /// The notice with this number was taken back.
+    Withdrawn(u32),
+    /// Open the list of the notices, or close it.
+    History,
     /// Begin to carry what the program of this window has handed over
     /// ([`carry::offer`]).
     Carry(u32),
@@ -347,7 +353,13 @@ pub struct Desktop {
     /// The programs of the list of programs, as they were when it was last
     /// opened: what is chosen there is looked up here.
     listed: Vec<Arc<Identity>>,
-    notice: Option<Notice>,
+    /// The notices on the screen, the oldest first.
+    toasts: Vec<Toast>,
+    /// The user has moved the pointer onto one of them: they stay. (One that
+    /// has come up under a pointer nobody touches goes in its time.)
+    notices_held: bool,
+    /// The list of the notices, while it is open.
+    history: Option<History>,
     /// The buttons of the windows on the taskbar, from the left.
     entries: Vec<TaskEntry>,
     /// The windows a button of the taskbar has brought up.
@@ -415,7 +427,9 @@ impl Desktop {
             menu: None,
             menu_rest: None,
             listed: Vec::new(),
-            notice: None,
+            toasts: Vec::new(),
+            notices_held: false,
+            history: None,
             entries: Vec::new(),
             preview: None,
             resting: None,
@@ -454,7 +468,12 @@ impl Desktop {
                     }
                 }
                 Command::Resize { window, size } => self.resize_window(window, size),
-                Command::Notice(text) => self.show_notice(&text),
+                Command::Notices => self.update_notices(),
+                Command::Withdrawn(number) => {
+                    mirror!("notice {number}: taken back");
+                    self.update_notices();
+                }
+                Command::History => self.toggle_history(false),
                 Command::Carry(id) => self.begin_carry(id),
             }
         }
@@ -505,17 +524,20 @@ impl Desktop {
                 let jumped = clock.minute != (self.clock.minute + 1) % 60;
                 // The signs stand where the clock begins.
                 self.add_damage(self.tray_rect());
+                let same_day = clock.day == self.clock.day;
                 self.clock = clock;
                 self.add_damage(self.tray_rect());
                 if jumped {
                     let (date, time) = self.clock_text();
                     mirror!("clock shows {date} {time}");
                 }
+                // What was told today was told yesterday.
+                if !same_day {
+                    self.lay_out_history();
+                }
             }
         }
-        if self.notice.as_ref().is_some_and(|notice| now >= notice.until) {
-            self.drop_notice();
-        }
+        self.notices_pass();
 
         self.follow_edge();
 
@@ -535,6 +557,7 @@ impl Desktop {
         {
             self.sign_rest = None;
             if self.menu.is_none()
+                && self.history.is_none()
                 && self.drag == Drag::None
                 && let Hit::Sign(sign) = self.hover
             {
@@ -550,6 +573,7 @@ impl Desktop {
             self.resting = None;
             let program = self.entry_position(key).map(|position| &self.entries[position].program);
             let free = self.menu.is_none()
+                && self.history.is_none()
                 && self.drag == Drag::None
                 && self
                     .preview
@@ -610,7 +634,7 @@ impl Desktop {
         self.sign_rest = None;
         self.hover = Hit::Background;
         self.add_damage(self.screen());
-        self.refresh_hover();
+        self.update_notices();
         // Programs draw themselves: each is told if things are to look
         // otherwise. The one that draws the background shows two settings
         // more, and does not have to find out by itself.

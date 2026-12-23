@@ -14,6 +14,7 @@ use crate::drag::{self, Carried, Effect, Start};
 use crate::env::{Arguments, join_arguments};
 use crate::fs::parse_entries;
 use crate::note::{Note, is_id, padded_len, text_len};
+use crate::notify;
 use crate::registry::{Value, parse_list};
 
 const ENTRIES: &[(&str, &str)] = &[("id", "hello"), ("name", "Hello"), ("version", "0.4.0")];
@@ -316,4 +317,19 @@ fn what_was_not_told_or_is_not_known_is_as_if_nothing_was_chosen() {
     // What a later system may have more of.
     let later = Appearance { changes: 1, scale: 7, dark: 0, accent: 40, language: [b'x'; 16] };
     assert_eq!(Look::of(&later), Look::default());
+}
+
+#[test]
+fn a_notification_is_its_title_and_its_text() {
+    assert_eq!(notify::words("Alarm 07:00", "Wake up"), "Alarm 07:00\nWake up");
+    assert_eq!(notify::words("Only a title", ""), "Only a title");
+    // The title is one line, whatever is in it.
+    assert_eq!(notify::words("two\nlines", "and a text\nof two"), "two lines\nand a text\nof two");
+    // Too long: cut between two characters, and no more than the system takes.
+    let long = "è".repeat(duffos_abi::notify::MAX_BYTES);
+    let cut = notify::words("x", &long);
+    assert_eq!(cut.len(), duffos_abi::notify::MAX_BYTES);
+    assert!(cut.starts_with("x\nèè") && cut.ends_with('è'));
+    let cut = notify::words("xy", &long);
+    assert_eq!(cut.len(), duffos_abi::notify::MAX_BYTES - 1);
 }

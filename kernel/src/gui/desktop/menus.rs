@@ -53,8 +53,7 @@ pub(super) enum MenuOwner {
 
 impl Desktop {
     pub(super) fn open_menu(&mut self, owner: MenuOwner, mut items: Vec<MenuItem>, x: i32, y: i32, above: bool) {
-        self.close_menu(None);
-        self.close_preview();
+        self.close_panels();
         if items.is_empty() {
             return;
         }
@@ -85,6 +84,14 @@ impl Desktop {
         }
         self.menu = Some((owner, menu));
         self.refresh_hover();
+    }
+
+    /// Puts away whatever has come up over the windows because the user asked
+    /// for it: a menu, the pictures of the windows, the list of the notices.
+    pub(super) fn close_panels(&mut self) {
+        self.close_menu(None);
+        self.close_preview();
+        self.close_history();
     }
 
     /// Opens the menu of item number `index` of the open menu beside it,

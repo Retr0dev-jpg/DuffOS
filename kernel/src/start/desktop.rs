@@ -271,6 +271,7 @@ pub fn start_desktop() -> Option<TaskId> {
                         "one button for each window"
                     }
                 );
+                desktop::log_start();
                 // The icons on the background are the work of a program of
                 // the system, the Desktop. It is a file on the volume like
                 // the others; what goes wrong with it is in the log.
