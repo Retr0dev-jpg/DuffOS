@@ -561,10 +561,18 @@ fn what_is_chosen_stays_chosen_by_name() {
 #[test]
 fn files_and_folders_are_copied() {
     let mut disk = sample();
-    let big: Vec<u8> = (0..200_000u32).map(|index| (index % 251) as u8).collect();
+    // So large that it is copied in three pieces.
+    const BIG: usize = 2_500_000;
+    let big: Vec<u8> = (0..BIG).map(|index| (index % 251) as u8).collect();
     write(&mut disk, "/Home/big.bin", &big);
     write(&mut disk, "/Home/empty", b"");
-    ops::copy(&mut disk, "/Home/big.bin", "/big copy.bin", &mut always()).unwrap();
+    let mut pieces = 0;
+    let mut counted = || {
+        pieces += 1;
+        true
+    };
+    ops::copy(&mut disk, "/Home/big.bin", "/big copy.bin", &mut counted).unwrap();
+    assert_eq!(pieces, 3);
     assert_eq!(read(&mut disk, "/big copy.bin"), big);
     ops::copy(&mut disk, "/Home/empty", "/Home/Documents/empty too", &mut always()).unwrap();
     assert_eq!(read(&mut disk, "/Home/Documents/empty too"), b"");
@@ -577,7 +585,7 @@ fn files_and_folders_are_copied() {
     assert_eq!(
         ops::measure(&mut disk, "/Home").unwrap(),
         Measure {
-            bytes: 300 + 5000 + 10 + 2000 + 70_000 + 200_000,
+            bytes: 300 + 5000 + 10 + 2000 + 70_000 + BIG as u64,
             files: 8,
             folders: 2
         }

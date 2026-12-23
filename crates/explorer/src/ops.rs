@@ -16,6 +16,8 @@ use crate::{Files, inside, names};
 /// Files are copied in pieces of this many bytes: every piece costs a few
 /// requests to the disk beside its own, to find where the file goes on.
 const PIECE: usize = 1024 * 1024;
+/// And in pieces of this many if there is no memory for those.
+const SMALL_PIECE: usize = 64 * 1024;
 
 /// Why an operation did not finish.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -38,6 +40,18 @@ pub fn exists(files: &mut dyn Files, path: &str) -> bool {
     !matches!(files.metadata(path), Err(FsError::NotFound))
 }
 
+/// The memory that a file of `size` bytes is copied through.
+fn room_for_a_piece(size: u64) -> Result<Vec<u8>, FsError> {
+    let mut bytes = PIECE.min(size as usize).max(1);
+    let mut piece = Vec::new();
+    if piece.try_reserve_exact(bytes).is_err() {
+        bytes = bytes.min(SMALL_PIECE);
+        piece.try_reserve_exact(bytes).map_err(|_| FsError::NoMemory)?;
+    }
+    piece.resize(bytes, 0);
+    Ok(piece)
+}
+
 /// Copies the file `from` to `to`, which must not exist.
 fn copy_file(
     files: &mut dyn Files,
@@ -46,8 +60,8 @@ fn copy_file(
     size: u64,
     go_on: &mut dyn FnMut() -> bool,
 ) -> Result<(), Halt> {
+    let mut piece = room_for_a_piece(size)?;
     files.write(to, &[], WriteMode::Replace)?;
-    let mut piece = vec![0u8; PIECE.min(size as usize).max(1)];
     let mut done = 0;
     loop {
         let count = files.read_at(from, done, &mut piece)?;
