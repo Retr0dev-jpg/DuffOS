@@ -6,7 +6,8 @@
 //! * [`class`]: the list of the drivers for devices, and what a driver is,
 //! * [`hub`]: hubs, and the ports they add,
 //! * [`hid`]: keyboards, mice, tablets and touch screens,
-//! * [`storage`]: disks and sticks (bulk-only transport, SCSI commands).
+//! * [`storage`]: disks and sticks (bulk-only transport, SCSI commands),
+//! * [`stream_test`]: for test builds, what plays sound and asks a network adapter.
 //!
 //! This module holds them together: it starts and stops them all, and has the
 //! USB task, which takes devices that were unplugged out of use, sets up those

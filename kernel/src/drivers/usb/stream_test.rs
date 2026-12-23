@@ -39,8 +39,8 @@ const COMMUNICATION_DATA: u8 = 0x0A;
 
 /// How many packets are played and counted.
 const SOUND_PACKETS: u32 = 3000;
-/// What the packets of a stream are to a fast processor: enough for the time in
-/// which nobody looks at a controller that does not interrupt.
+/// How many of them are on their way at a time: a few times as many as are played
+/// before somebody looks at a controller that does not interrupt.
 const SOUND_PACKETS_UNDER_WAY: u16 = 64;
 /// How many answers are asked for at a time, and how often.
 const BURST: u32 = 8;
