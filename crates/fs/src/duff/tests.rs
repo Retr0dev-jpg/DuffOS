@@ -584,3 +584,29 @@ fn a_file_that_is_scattered_all_over_the_disk_goes_by_way_of_the_attic() {
         assert!(before > 0 && after > 5, "{before} before, {after} after");
     }
 }
+
+#[test]
+#[ignore = "takes more than half a GiB of memory"]
+fn the_largest_volume_can_be_used_to_its_end() {
+    let blocks = u32::MAX;
+    let mut disk = SparseDisk::new(blocks as u64 * BLOCK_BYTES as u64, 512);
+    format(&mut disk, &Format { label: "", id: [9; 16], made: clock(), owner: 0 }, &mut |_, _| {}).unwrap();
+    let mut volume = Duff::mount(disk, clock).unwrap();
+    volume.write("/first", b"", WriteMode::Replace).unwrap();
+    let free = volume.space.free_blocks();
+    // Something is taken near the end, and what comes next goes behind it.
+    let mut change = Change::default();
+    volume.allocate(&mut change, Some(blocks - 20), 9).unwrap();
+    volume.commit(change, None).unwrap();
+    let data = Rng::new(5).bytes(10 * BLOCK_BYTES);
+    volume.write("/last", &data, WriteMode::Replace).unwrap();
+    assert_eq!(volume.runs("/last"), Ok(vec![((blocks as u64 - 11) * BLOCK_SECTORS, 80)]));
+    volume.write("/beginning", &data, WriteMode::Replace).unwrap();
+    assert!(volume.runs("/beginning").unwrap()[0].0 < 1 << 32);
+    assert_eq!(volume.space.free_blocks(), free - 29);
+    let mut volume = Duff::mount(volume.into_device(), clock).unwrap();
+    assert_eq!((volume.replayed(), volume.space.free_blocks()), (0, free - 29));
+    assert!(read_all(&mut volume, "/last") == data && read_all(&mut volume, "/beginning") == data);
+    volume.remove("/last").unwrap();
+    assert_eq!(volume.space.free_blocks(), free - 19);
+}
