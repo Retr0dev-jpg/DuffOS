@@ -11,6 +11,10 @@ wait-serial "[ INFO ] Left open to speculation: branches of another program (the
 wait-serial "[ INFO ] Left open to speculation: buffers (the processor offers nothing to empty them; newer firmware may bring it)" 10
 wait-serial "shell? /> " 120
 wait-log "explorer| /Home: 3 items" 20
+# This one cannot keep it a secret where the kernel has its tables.
+line "/samples/faults.app tables"
+wait-serial "shell| faults: this processor tells every program: the table is at 0x" 30
+wait-serial "shell? /> " 20
 line "/samples/faults.app vector"
 wait-serial " times, and mine were all there." 60
 wait-serial "shell| faults: so were those of the other one." 20
