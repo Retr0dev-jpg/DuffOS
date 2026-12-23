@@ -28,8 +28,9 @@ use crate::crc::crc32;
 const MARK: &[u8] = b"DJRC";
 const HEAD_BYTES: u64 = 64;
 /// The most pieces in a record. Contents in more pieces than this are brought
-/// to the medium before the record is written.
-const MOST_PIECES: usize = 1024;
+/// to the medium before the record is written. The tests with power cuts look
+/// at every one of them, so there it is less.
+const MOST_PIECES: usize = if cfg!(test) { 6 } else { 1024 };
 /// So many bytes of contents may be written before the log is emptied. All of
 /// them are read again when the volume is opened after a power cut.
 const MOST_CONTENTS: u64 = 16 * 1024 * 1024;

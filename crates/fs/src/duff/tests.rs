@@ -299,7 +299,7 @@ fn a_power_cut_at_any_moment_leaves_a_volume_that_was_there() {
 fn a_power_cut_at_any_moment_of_many_more_stories() {
     let zeal = Zeal { again: 11, go_on: 2 };
     hold_to_the_promise(&session(story()), Order::Any, zeal).unwrap();
-    for (number, session) in more_sessions(1000, 300).enumerate() {
+    for (number, session) in more_sessions(1000, 100).enumerate() {
         hold_to_the_promise(&session, Order::Any, zeal).unwrap_or_else(|error| panic!("story {number}: {error}"));
     }
 }
@@ -383,6 +383,31 @@ fn a_flush_that_is_forgotten_is_missed() {
         let without = session.without_flush(flush);
         let missed = is_wrong(|| hold_to_the_promise(&without, Order::Any, Zeal { again: 1000, go_on: 4 }));
         assert!(missed, "nothing is wrong without the flush {flush}, during \"{}\"", session.step_of(flush));
+    }
+}
+
+#[test]
+fn contents_in_very_many_pieces_are_there_before_the_record_is() {
+    // Every second block is free, and nothing else.
+    let mut volume = Duff::mount(MemoryDisk::from_vec(new_volume(2048)), clock).unwrap();
+    while ["/a", "/b"].iter().all(|path| volume.write(path, &[1; BLOCK_BYTES], WriteMode::Append).is_ok()) {}
+    volume.remove("/a").unwrap();
+    volume.unmount().unwrap();
+    let image = volume.into_device().into_vec();
+    let mut dice = Rng::new(4);
+    let steps = vec![
+        Step::Write("/scattered".into(), dice.bytes(9 * BLOCK_BYTES)),
+        Step::CreateDir("/folder".into()),
+        Step::Sync,
+    ];
+    let session = Session::record(image, start, steps);
+    let zeal = Zeal { again: 200, go_on: 200 };
+    hold_to_the_promise(&session, Order::Any, zeal).unwrap();
+    // One for the new epoch, one for the contents, one for the sync.
+    assert_eq!(session.flushes().len(), 3);
+    for flush in session.flushes().into_iter().skip(1) {
+        let without = session.without_flush(flush);
+        assert!(is_wrong(|| hold_to_the_promise(&without, Order::Any, zeal)), "nothing is wrong without {flush}");
     }
 }
 

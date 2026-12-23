@@ -196,7 +196,8 @@ struct Inner {
     medium: Vec<u8>,
     /// What was written since the last flush.
     pending: Vec<(u64, Vec<u8>)>,
-    /// Sectors that a failed flush has lost, and that nobody wrote since.
+    /// Sectors that a failed flush has lost, and that did not get to the
+    /// medium since.
     lost: BTreeSet<u64>,
     dice: Rng,
     /// Of a thousand requests, how many fail.
@@ -256,7 +257,7 @@ impl Inner {
         if self.left.is_some() {
             return;
         }
-        let mut medium = self.medium.clone();
+        let (mut medium, mut lost) = (self.medium.clone(), self.lost.clone());
         let (kind, chance) = (self.dice.below(5), self.dice.below(100));
         let one = self.dice.below(self.pending.len().max(1));
         for (index, (lba, data)) in self.pending.iter().enumerate() {
@@ -268,11 +269,12 @@ impl Inner {
                     _ => !self.dice.chance(chance),
                 };
                 if arrives {
+                    lost.remove(&(lba + offset as u64));
                     medium[(*lba as usize + offset) * SECTOR_SIZE..][..SECTOR_SIZE].copy_from_slice(sector);
                 }
             }
         }
-        self.left = Some(Left { medium, lost: self.lost.clone() });
+        self.left = Some(Left { medium, lost });
     }
 
     /// Whether this request fails, and what of it is carried out all the same:
@@ -314,7 +316,6 @@ impl BlockDevice for Disk {
         let (result, done) = inner.fate(sectors);
         let data = &data[..done * SECTOR_SIZE];
         inner.live[lba as usize * SECTOR_SIZE..][..data.len()].copy_from_slice(data);
-        (lba..lba + done as u64).for_each(|lba| _ = inner.lost.remove(&lba));
         inner.pending.push((lba, data.to_vec()));
         result
     }
@@ -329,9 +330,11 @@ impl BlockDevice for Disk {
             return result;
         }
         for (lba, data) in std::mem::take(&mut inner.pending) {
+            let sectors = lba..lba + (data.len() / SECTOR_SIZE) as u64;
             if result.is_err() && inner.dice.chance(50) {
-                inner.lost.extend(lba..lba + (data.len() / SECTOR_SIZE) as u64);
+                inner.lost.extend(sectors);
             } else {
+                inner.lost.retain(|lba| !sectors.contains(lba));
                 inner.medium[lba as usize * SECTOR_SIZE..][..data.len()].copy_from_slice(&data);
             }
         }
