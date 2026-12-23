@@ -1,9 +1,14 @@
 # Phase 7, step 4.9: a program that computes without a pause does not slow down what
 # the user does. The same is done twice, typing at the Command Prompt, moving the
-# pointer and opening the menu of a file, first while the computer has nothing else to
+# pointer and opening the menu of a folder, first while the computer has nothing else to
 # do and then beside three programs that never rest. The kernel measures the way from
-# the driver to the screen for each of them. On one processor, where they took turns with
-# the desktop before, a letter was ten times as slow to show beside them.
+# the driver to the screen for each of them.
+#
+# The computer has one processor whatever `--smp` says. There the desktop took turns with
+# the three before: a letter took 35 ms and not 1, a menu 150 and not 30. With several
+# that are emulated, the three would take the time of the computer that emulates them,
+# and that is what the scenario would measure.
+option qemu -smp 1
 option features test-mirror,crash-test,start-windows
 wait-serial "[  OK  ] Started scheduler (5 levels, 10 ms time slice, up to {n} tasks)" 120
 wait-serial "[  OK  ] Verified levels (a task that is woken goes before those of lower ones, and lends its own to whom it waits for; the lowest has its turn)" 20
