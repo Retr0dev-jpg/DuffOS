@@ -183,6 +183,15 @@ fn the_clock_is_looked_at_however_the_steps_go_on() {
 }
 
 #[test]
+fn a_limit_as_large_as_can_be_is_one_too() {
+    // What cannot be counted any more is too much: nothing else would end
+    // this, since the clock is looked at when the steps have gone on.
+    let fails = store(&op(op::ADD, &[&name("NOPE"), &buffer(&vec![0; 900_000]), NOWHERE]), &local(0));
+    let mut bench = Bench::with(2, Limits { steps: u32::MAX, ..Limits::default() }, &[]);
+    assert_eq!(bench.load(&[&repeat(ONE, &[&fails])]).faults.last().unwrap().why, Why::TooManySteps);
+}
+
+#[test]
 fn there_can_be_only_so_many_tables() {
     let mut bench = Bench::new(&[]);
     for _ in 1..=u16::MAX {

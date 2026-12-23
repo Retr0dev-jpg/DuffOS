@@ -42,7 +42,8 @@ impl Default for Limits {
 pub struct Loaded {
     /// How many objects it has added to the tree.
     pub objects: u32,
-    /// What was passed over because it is wrong, the first ones of it.
+    /// What was passed over because it is wrong, the first ones of it. If one
+    /// was the end of the whole table, it is the last one here.
     pub faults: Vec<Error>,
     /// How many more there were.
     pub more_faults: u32,

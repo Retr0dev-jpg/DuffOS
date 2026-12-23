@@ -39,7 +39,8 @@ fn try_out(revision: u8, table: Bytes) {
     let mut bench = Bench { machine: Machine::new(revision, LIMITS), host: FakeHost::new() };
     bench.host.each_look = 10;
     let loaded = bench.machine.load(&mut bench.host, "TEST", table).unwrap();
-    assert!(loaded.faults.len() <= 8);
+    // One more than that only if it was the end of the table.
+    assert!(loaded.faults.len() <= 8 || loaded.faults.len() == 9 && loaded.faults[8].why.ends_everything());
     bench.balanced();
     let paths: Vec<String> = bench.machine.tree.all().map(|id| bench.machine.path(id).to_string()).collect();
     let objects = bench.machine.objects();

@@ -212,7 +212,9 @@ impl<'a> Run<'a> {
             let Err(why) = done else { break };
             let ends = why.ends_everything();
             let error = self.error(why);
-            if loaded.faults.len() < FAULTS {
+            // Without the one that ends it nobody would know that a part of
+            // the table is missing.
+            if ends || loaded.faults.len() < FAULTS {
                 loaded.faults.push(error);
             } else {
                 loaded.more_faults += 1;
@@ -276,7 +278,8 @@ impl<'a> Run<'a> {
     /// Counts steps, and looks at the clock now and then.
     pub fn step(&mut self, count: usize) -> Result<(), Why> {
         self.steps = self.steps.saturating_add(u32::try_from(count).unwrap_or(u32::MAX));
-        if self.steps > self.machine.limits.steps {
+        // Counting ends at the largest number, and with it the looks at the clock.
+        if self.steps > self.machine.limits.steps || self.steps == u32::MAX {
             return Err(Why::TooManySteps);
         }
         if self.steps - self.looked >= 1024 {
