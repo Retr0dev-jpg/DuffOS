@@ -342,11 +342,17 @@ fn a_part_that_is_not_the_rest() {
     let other = "files.lab: the server sent another part than the one it was asked for";
     let garbled = "files.lab: the answer of the server cannot be read";
     let short = "files.lab: the server closed the connection before the answer was whole";
-    // From another place, from no place, several parts in one.
-    assert_eq!(rest("HTTP/1.1 206 Partial Content\nContent-Range: bytes 0-3/8\n", b"abcd").0, other);
-    assert_eq!(rest("HTTP/1.1 206 Partial Content\nContent-Range: bytes 5-7/8\n", b"abc").0, other);
-    assert_eq!(rest("HTTP/1.1 206 Partial Content\nContent-Range: bytes 4-9/8\n", b"abcd").0, other);
-    assert_eq!(rest("HTTP/1.1 206 Partial Content\nContent-Type: multipart/byteranges; boundary=x\n", b"--x").0, other);
+    // From another place, from no place, several parts in one: all of it is
+    // asked for instead.
+    for (head, body) in [
+        ("HTTP/1.1 206 Partial Content\nContent-Range: bytes 0-3/8\n", &b"abcd"[..]),
+        ("HTTP/1.1 206 Partial Content\nContent-Range: bytes 5-7/8\n", b"abc"),
+        ("HTTP/1.1 206 Partial Content\nContent-Range: bytes 4-9/8\n", b"abcd"),
+        ("HTTP/1.1 206 Partial Content\nContent-Type: multipart/byteranges; boundary=x\n", b"--x"),
+    ] {
+        let (_, bytes, opened) = rest(head, body);
+        assert_eq!((bytes.as_slice(), opened), (&b"all of it"[..], 2), "{head}");
+    }
     // Two lengths that do not fit each other.
     assert_eq!(rest("HTTP/1.1 206 Partial Content\nContent-Range: bytes 4-7/8\nContent-Length: 5\n", b"abcde").0, garbled);
     // More than was said is not handed on, less is not enough.

@@ -120,19 +120,15 @@ enum Step {
     Done(Done),
     /// The thing is somewhere else.
     Moved(Url),
-    /// What is there is no beginning of what the server has now: all of it has
-    /// to be fetched.
+    /// What is there is no beginning of what the server has now, or the server
+    /// does not send the rest of it: all of it has to be fetched.
     FromTheBeginning,
 }
 
 /// Fetches a thing: follows where the server sends it, and hands the bytes to
 /// `sink`. There is one connection for each request, and none is open when
 /// this returns.
-pub fn fetch<W, S>(wire: &mut W, sink: &mut S, wanted: &Wanted<'_>) -> Result<Done, FetchError>
-where
-    W: Wire + ?Sized,
-    S: Sink + ?Sized,
-{
+pub fn fetch(wire: &mut dyn Wire, sink: &mut dyn Sink, wanted: &Wanted<'_>) -> Result<Done, FetchError> {
     let mut url = Url::parse(wanted.url).map_err(|error| FetchError::Address { address: short(wanted.url), error })?;
     let mut resume = wanted.resume.filter(|&(bytes, tag)| bytes > 0 && tag_ok(tag));
     let mut moved = 0;
@@ -166,16 +162,16 @@ fn stopped(stop: Stop) -> FetchError {
 }
 
 /// One request and its answer.
-struct Exchange<'a, W: ?Sized, S: ?Sized> {
-    wire: &'a mut W,
-    sink: &'a mut S,
+struct Exchange<'a> {
+    wire: &'a mut dyn Wire,
+    sink: &'a mut dyn Sink,
     wanted: &'a Wanted<'a>,
     url: &'a Url,
     /// What is there already, if only the rest is asked for.
     resume: Option<(u64, &'a str)>,
 }
 
-impl<W: Wire + ?Sized, S: Sink + ?Sized> Exchange<'_, W, S> {
+impl Exchange<'_> {
     fn failed(&self, trouble: Trouble) -> FetchError {
         failed(self.url, trouble)
     }
@@ -227,7 +223,9 @@ impl<W: Wire + ?Sized, S: Sink + ?Sized> Exchange<'_, W, S> {
                     }
                     self.body(&head, &first, Some((from, last, total)))
                 }
-                _ => Err(self.failed(Trouble::OtherPart)),
+                // The server does not know its way about parts. It may know
+                // how to send all of it.
+                _ => Ok(Step::FromTheBeginning),
             },
             (206, ..) => Err(self.failed(Trouble::OtherPart)),
             // The rest that was asked for has no byte in it.

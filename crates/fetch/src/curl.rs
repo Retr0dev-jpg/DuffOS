@@ -89,12 +89,13 @@ impl<'a> Asked<'a> {
 
 /// Runs the command with these words behind its name. `agent` is who it says
 /// it is. Answers the code it ends with: zero if all went well.
-pub fn run<W, P, H>(wire: &mut W, store: &mut P, place: &mut H, arguments: &[&str], agent: &str) -> i32
-where
-    W: Wire + ?Sized,
-    P: Store + ?Sized,
-    H: Place + ?Sized,
-{
+pub fn run(
+    wire: &mut dyn Wire,
+    store: &mut dyn Store,
+    place: &mut dyn Place,
+    arguments: &[&str],
+    agent: &str,
+) -> i32 {
     let asked = match Asked::read(arguments) {
         Ok(asked) => asked,
         Err(problem) => {
@@ -130,9 +131,9 @@ struct Failure {
 }
 
 /// Hands the bytes to the output of the command.
-struct ToOutput<'a, H: ?Sized>(&'a mut H);
+struct ToOutput<'a>(&'a mut dyn Place);
 
-impl<H: Place + ?Sized> Sink for ToOutput<'_, H> {
+impl Sink for ToOutput<'_> {
     fn start(&mut self, _: &About<'_>) -> Result<(), Stop> {
         Ok(())
     }
@@ -148,19 +149,14 @@ impl<H: Place + ?Sized> Sink for ToOutput<'_, H> {
 }
 
 /// Fetches into a file and says so when it is whole. `None`: it is.
-fn into_file<W, P, H>(
-    wire: &mut W,
-    store: &mut P,
-    place: &mut H,
+fn into_file(
+    wire: &mut dyn Wire,
+    store: &mut dyn Store,
+    place: &mut dyn Place,
     wanted: &Wanted<'_>,
     file: &str,
     go_on: bool,
-) -> Option<Failure>
-where
-    W: Wire + ?Sized,
-    P: Store + ?Sized,
-    H: Place + ?Sized,
-{
+) -> Option<Failure> {
     let started_ms = place.now_ms();
     let mut meter = Meter { said_ms: started_ms, said: 0 };
     let fetched = to_file(wire, store, wanted, file, go_on, &mut |done, total| {

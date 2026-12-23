@@ -18,9 +18,9 @@
 //! * the head of an answer has to be there within a time and has a longest
 //!   length, a server that falls silent is given up, and a thing is no longer
 //!   than its reader allows;
-//! * a server can send on to another address five times at the most, only to
-//!   one that is fetched over HTTP, and never from an encrypted one to one
-//!   that is not;
+//! * a server can send on to another address only so often (five times, if
+//!   nobody says otherwise), only to one that is fetched over HTTP, and never
+//!   from an encrypted one to one that is not;
 //! * a body that is shorter than was said, or longer than the part that was
 //!   asked for, is an error, and not a file;
 //! * the second part of a file is only put behind the first one if the server

@@ -70,7 +70,7 @@ pub struct Begun {
 
 /// What an earlier attempt to fetch the file at `path` has left that can be
 /// gone on with; `None` if there is nothing of the kind.
-pub fn begun<P: Store + ?Sized>(store: &mut P, path: &str) -> Option<Begun> {
+pub fn begun(store: &mut dyn Store, path: &str) -> Option<Begun> {
     let (part, note) = (format!("{path}{PART}"), format!("{path}{NOTE}"));
     let bytes = store.size(&part).ok()?.filter(|&bytes| bytes > 0)?;
     store.size(&note).ok()?.filter(|&bytes| bytes <= MAX_NOTE_BYTES)?;
@@ -101,18 +101,14 @@ pub fn begun<P: Store + ?Sized>(store: &mut P, path: &str) -> Option<Begun> {
 /// a second at the least (see [`Sink::progress`]). `false` ends the fetching.
 /// What has come until then, or until something went wrong, stays to be gone on
 /// with ([`begun`]).
-pub fn to_file<W, P>(
-    wire: &mut W,
-    store: &mut P,
+pub fn to_file(
+    wire: &mut dyn Wire,
+    store: &mut dyn Store,
     wanted: &Wanted<'_>,
     path: &str,
     go_on: bool,
     watch: &mut dyn FnMut(u64, Option<u64>) -> bool,
-) -> Result<Done, FetchError>
-where
-    W: Wire + ?Sized,
-    P: Store + ?Sized,
-{
+) -> Result<Done, FetchError> {
     // A name that no file can have is said before anybody is asked.
     store.size(path).map_err(|why| FetchError::Taker(not_written(why)))?;
     let address = Url::parse(wanted.url)
@@ -160,8 +156,8 @@ fn not_written(why: Said) -> Said {
 }
 
 /// Writes what comes into the file that is not whole yet.
-struct ToFile<'a, P: ?Sized> {
-    store: &'a mut P,
+struct ToFile<'a> {
+    store: &'a mut dyn Store,
     watch: &'a mut dyn FnMut(u64, Option<u64>) -> bool,
     /// What was asked for, whole: the server may have sent on to another one.
     address: &'a str,
@@ -175,7 +171,7 @@ struct ToFile<'a, P: ?Sized> {
     can_go_on: bool,
 }
 
-impl<P: Store + ?Sized> ToFile<'_, P> {
+impl ToFile<'_> {
     /// Writes what was gathered. It is given up when that fails, so that what
     /// comes later never stands in its place.
     fn write_gathered(&mut self) -> Result<(), Said> {
@@ -206,7 +202,7 @@ impl<P: Store + ?Sized> ToFile<'_, P> {
     }
 }
 
-impl<P: Store + ?Sized> Sink for ToFile<'_, P> {
+impl Sink for ToFile<'_> {
     fn start(&mut self, about: &About<'_>) -> Result<(), Stop> {
         if about.from == 0 { self.begin(about).map_err(|why| Stop::Because(not_written(why))) } else { Ok(()) }
     }
