@@ -61,8 +61,8 @@ pub fn spawn_detached(path: &str, arguments: &[&str]) -> Result<Option<u32>, Err
 }
 
 /// Why a program was not started, in the words of the system and in the
-/// language in use: "it is not a DuffOS program: the file is empty". To be asked right after [`spawn`]
-/// or [`spawn_detached`] has failed with `error`.
+/// language in use: "it is not a DuffOS program: the file is empty". To be
+/// asked right after [`spawn`] or [`spawn_detached`] has failed with `error`.
 pub fn describe(error: Error) -> String {
     let words = crate::fs::error_detail();
     if words.is_empty() { String::from(tr(error.message())) } else { words }

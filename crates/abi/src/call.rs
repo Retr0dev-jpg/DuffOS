@@ -57,7 +57,9 @@ pub const FS_RENAME: u64 = 23;
 /// `(bytes buffer)`: the words that go with the last error of this
 /// program, where an error has some: a damaged volume says what is
 /// damaged, and [`SPAWN`] says in a sentence why the program was not
-/// started. Answers their length.
+/// started. Answers their length. What goes with an error of a file is
+/// English, and the program finds its translation; the sentence of [`SPAWN`]
+/// is in the language of the user already.
 pub const ERROR_DETAIL: u64 = 24;
 /// `(bytes buffer)`: the folder of the program, from which paths are
 /// read that do not begin at the root. Answers the length of its path;

@@ -109,7 +109,8 @@ pub struct ExitInfo {
     /// Length of the reason, in bytes.
     pub reason_len: u32,
     pub reserved: u32,
-    /// What the program did, in words, if the system ended it.
+    /// What the program did, in words and in the language of the user, if the
+    /// system ended it.
     pub reason: [u8; 160],
 }
 

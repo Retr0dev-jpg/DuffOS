@@ -17,9 +17,9 @@ pub use duffos_fs::{FsError, Metadata, Timestamp, VolumeInfo, WriteMode, path};
 use crate::{fs, time};
 
 /// The words of the system about damaged and unusable volumes, and about what
-/// it does not allow, that this program has come across. An error of the file system carries its words
-/// as text that lives as long as the program; there are only so many
-/// different ones, and each is kept once.
+/// it does not allow, that this program has come across. An error of the file
+/// system carries its words as text that lives as long as the program; there
+/// are only so many different ones, and each is kept once.
 struct Details(RefCell<Vec<&'static str>>);
 
 // SAFETY: a program has one thread.

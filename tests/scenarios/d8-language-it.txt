@@ -171,9 +171,16 @@ wait-log "[ WARN ] Language — /System/Languages/it/system.txt, line " 10
 wait-log "[  OK  ] Changed the language of the desktop (Italiano, {n} texts for the desktop)" 10
 wait-serial "shell? /> " 20
 
+# A file where the Recycle Bin has its folder: at the next start the Desktop
+# says in the log what is wrong, in the words a window would show in Italian.
+line "rm -r /System/Recycle"
+wait-serial "shell? /> " 20
+line "echo questa non e una cartella > /System/Recycle"
+wait-serial "shell? /> " 20
 line "reboot"
 wait-serial "is starting" 90
 wait-serial "[  OK  ] Started languages (Italiano, {n} texts for the desktop)" 60
+wait-log "[ WARN ] Recycle Bin — it could not be tidied: That is a file, not a folder." 60
 wait-serial "shell? /> " 120
 wait-log "Started desktop (1280x800, 2 windows)" 20
 line "/samples/hello.app"

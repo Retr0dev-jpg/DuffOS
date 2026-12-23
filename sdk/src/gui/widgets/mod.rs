@@ -25,7 +25,7 @@ pub use picker::{looks_like_text, pick_file};
 
 use duffos_fs::FsError;
 use duffos_gfx::controls::panel_over;
-use duffos_lang::{t, tr};
+use duffos_lang::{english, t, tr};
 
 use super::canvas::{Canvas, Rect};
 use super::font::CELL_W;
@@ -41,9 +41,19 @@ const MENU_ANSWER: u16 = 0xFE00;
 // --- Plain words ---------------------------------------------------------------
 
 /// Says in plain words why something could not be done with a file or a
-/// folder: a sentence in the language in use.
+/// folder: a sentence in the language in use, for the screen.
 pub fn explain(error: FsError) -> &'static str {
-    tr(match error {
+    tr(plain_words(error))
+}
+
+/// The same sentence in English, which the log is written in whatever the
+/// language in use is, and so are the lines for the tests.
+pub fn explain_in_english(error: FsError) -> &'static str {
+    english(plain_words(error))
+}
+
+fn plain_words(error: FsError) -> &'static str {
+    match error {
         FsError::NotFound => t!("It is not there any more."),
         FsError::NotAFolder => t!("That is a file, not a folder."),
         FsError::IsAFolder => t!("That is a folder, not a file."),
@@ -64,7 +74,7 @@ pub fn explain(error: FsError) -> &'static str {
         FsError::Unsupported(_) => t!("The disk is of a kind that cannot be used."),
         FsError::Disk(_) => t!("The disk did not answer. It may have been taken out."),
         FsError::NotMounted => t!("There is no disk to keep files on."),
-    })
+    }
 }
 
 // --- Panels ------------------------------------------------------------------

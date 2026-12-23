@@ -21,7 +21,8 @@ pub enum Error {
     BadArgument = 4,
     /// There is no memory left, or the program has all it may have.
     NoMemory = 5,
-    /// The program may not do this.
+    /// The program may not do this. Of a file, [`crate::call::ERROR_DETAIL`]
+    /// says why.
     NotAllowed = 6,
     /// The program is being ended; the call was cut short.
     Interrupted = 7,
