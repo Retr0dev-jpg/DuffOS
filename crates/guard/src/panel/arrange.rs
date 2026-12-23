@@ -331,8 +331,8 @@ impl Panel {
                 rows.heading(*icon, &tf!("{program} wants to", program = program), &[]);
                 rows.y += GAP / 2;
                 for word in asks.words() {
-                    let bullet = '\u{2022}'.to_string();
-                    rows.put(PICTURE - CELL_W as i32, CELL_W as i32, LINE, What::Text { text: bullet, tone: Tone::Plain, centred: false });
+                    let dot = What::Text { text: '\u{2022}'.to_string(), tone: Tone::Plain, centred: false };
+                    rows.put(PICTURE - CELL_W as i32, CELL_W as i32, LINE, dot);
                     rows.text(tr(word.shown()), Tone::Plain, PICTURE + GAP);
                 }
                 rows.gap();
@@ -365,7 +365,9 @@ impl Panel {
                 rows.buttons(&[Button::Unlock, Button::RecoveryKey]);
             }
             Question::RecoveryKey => {
-                let text = tr("Type the 40 letters and digits you have written down. Blanks and small letters make no difference.");
+                let text = tr(
+                    "Type the 40 letters and digits you have written down. Blanks and small letters make no difference.",
+                );
                 rows.heading(Icon::Key, tr("Recovery key"), &[(text, Tone::Muted)]);
                 rows.gap();
                 rows.field(0);
@@ -415,7 +417,8 @@ impl Panel {
                 x += width + GAP;
             }
             let width = text_width(&self.time);
-            let place = Rect::new(screen.right() - MARGIN - width, y + (CONTROL_HEIGHT - CELL_H as i32) / 2, width, CELL_H as i32);
+            let height = CELL_H as i32;
+            let place = Rect::new(screen.right() - MARGIN - width, y + (CONTROL_HEIGHT - height) / 2, width, height);
             let time = What::Text { text: self.time.clone(), tone: Tone::Plain, centred: false };
             self.items.push(Item::new(place, time));
         }

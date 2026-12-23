@@ -606,7 +606,8 @@ fn without_a_good_copy_nobody_gets_in() {
     let whole = with_both();
     let disk = whole.into_device();
     let good = testing::read(&mut testing::mount(disk.clone()), FILE).unwrap();
-    let cut: Vec<Option<&[u8]>> = vec![None, Some(b""), Some(&good[..1]), Some(&good[..good.len() - 1]), Some(b"DuffOS users 2\n")];
+    let without_its_end = &good[..good.len() - 1];
+    let cut: Vec<Option<&[u8]>> = vec![None, Some(b""), Some(b"D"), Some(without_its_end), Some(b"DuffOS users 2\n")];
     for first in &cut {
         for second in &cut {
             let mut volume = testing::mount(disk.clone());
@@ -812,7 +813,8 @@ fn numbers_that_are_there_are_not_given_to_others() {
     let one = rebuild(&mut volume(&["/Users/anna/a.txt", "/System/Users/7/Registry/user.txt"])).unwrap();
     assert_eq!(one.iter().map(|user| (user.number, user.folder.as_str())).collect::<Vec<_>>(), [(7, "anna")]);
     // Two of each: nobody knows which, and nobody gets the settings of another.
-    let paths = ["/Users/anna/a.txt", "/Users/bruno/a.txt", "/System/Users/3/Registry/user.txt", "/System/Users/5/Registry/user.txt"];
-    let two = rebuild(&mut volume(&paths)).unwrap();
+    let homes = ["/Users/anna/a.txt", "/Users/bruno/a.txt"];
+    let kept = ["/System/Users/3/Registry/user.txt", "/System/Users/5/Registry/user.txt"];
+    let two = rebuild(&mut volume(&[homes, kept].concat())).unwrap();
     assert_eq!(two.iter().map(|user| user.number).collect::<Vec<_>>(), [6, 7]);
 }

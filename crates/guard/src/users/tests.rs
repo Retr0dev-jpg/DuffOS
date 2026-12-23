@@ -38,9 +38,11 @@ fn the_text_is_the_one_that_is_documented() {
     let expected = "DuffOS users 1\n\
         last = 3\n\
         \n\
-        user = 1\nname = Anna\nfolder = anna\nkind = administrator\npicture = 3\npassword = $argon2id$v=19$m=8,t=1,p=1$c2FsdHNhbHQ$aGFzaGhhc2hoYXNo\nwrong = 0\n\
+        user = 1\nname = Anna\nfolder = anna\nkind = administrator\npicture = 3\n\
+        password = $argon2id$v=19$m=8,t=1,p=1$c2FsdHNhbHQ$aGFzaGhhc2hoYXNo\nwrong = 0\n\
         \n\
-        user = 2\nname = Bruno Rossi\nfolder = brunoros\nkind = standard\npicture = 3\npassword = $argon2id$v=19$m=8,t=1,p=1$c2FsdHNhbHQ$aGFzaGhhc2hoYXNo\nwrong = 2\n\
+        user = 2\nname = Bruno Rossi\nfolder = brunoros\nkind = standard\npicture = 3\n\
+        password = $argon2id$v=19$m=8,t=1,p=1$c2FsdHNhbHQ$aGFzaGhhc2hoYXNo\nwrong = 2\n\
         \n\
         user = 3\nname = Eve\nfolder = eve\nkind = standard\npicture = 3\npassword = none\nwrong = 0\nleaving = keep for 1\n\
         \n\

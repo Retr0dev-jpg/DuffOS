@@ -295,7 +295,13 @@ fn no_other_name_of_a_file_gets_another_answer() {
         }
     }
     // The names that matter most are there indeed.
-    for second in ["/SYSTEM~1/random seed", "/System/RANDOM~1", "/System/NETWOR~1", "/Users/bruno/HISOWN~1.TXT", "/Users/anna/DOCUME~2/letter.txt"] {
+    for second in [
+        "/SYSTEM~1/random seed",
+        "/System/RANDOM~1",
+        "/System/NETWOR~1",
+        "/Users/bruno/HISOWN~1.TXT",
+        "/Users/anna/DOCUME~2/letter.txt",
+    ] {
         assert!(open(&mut volume, second).is_some(), "{second}");
     }
 }
@@ -372,7 +378,14 @@ fn the_volume_is_only_asked_where_it_has_to_be() {
         resolve(&anna, disk, look).unwrap();
         paths
     };
-    for path in ["/", "/Users/anna/Documents/letter.txt", "/System", "/System/random seed", "/System/Apps/notepad.app", "/Volumes/STICK/a"] {
+    for path in [
+        "/",
+        "/Users/anna/Documents/letter.txt",
+        "/System",
+        "/System/random seed",
+        "/System/Apps/notepad.app",
+        "/Volumes/STICK/a",
+    ] {
         assert_eq!(asked(path), [""; 0], "{path}");
     }
     assert_eq!(asked("/System/kernel log.txt"), ["/System/kernel log.txt"]);
@@ -669,7 +682,8 @@ fn each_word_is_a_permission_of_its_own() {
     for word in crate::asks::WORDS {
         for other in crate::asks::WORDS {
             let asks = Asks::of(&[other]);
-            let given = Asker { rights: Rights { system: false, may: asks, unasked: Asks::NONE }, elevated: false, view: &view, grants: &[] };
+            let rights = Rights { system: false, may: asks, unasked: Asks::NONE };
+            let given = Asker { rights, elevated: false, view: &view, grants: &[] };
             let expected = if asks.has(word) { Verdict::Yes } else { Verdict::No(word.refusal()) };
             assert_eq!(super::word(&given, word), expected, "{word:?} with {other:?}");
             // The user can still be asked, for everything at once.

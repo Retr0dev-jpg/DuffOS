@@ -107,8 +107,8 @@ impl Question {
     /// Whether `program` may change this computer, for the user `signed_in`.
     pub fn elevate(users: &Users, signed_in: u16, program: &str, reason: &str) -> Self {
         let own = users.administrators().any(|user| user.number == signed_in);
-        let who = users.administrators().filter(|user| !own || user.number == signed_in);
-        Question::Elevate { program: String::from(program), reason: String::from(reason), who: who.map(PanelUser::from).collect(), own }
+        let who = users.administrators().filter(|user| !own || user.number == signed_in).map(PanelUser::from).collect();
+        Question::Elevate { program: String::from(program), reason: String::from(reason), who, own }
     }
 
     /// That the list of the users cannot be read.

@@ -9,7 +9,7 @@
 //! 2. where that is on the disk ([`View::to_disk`]);
 //! 3. what it is really called there ([`resolve`]): a file on FAT32 has a short
 //!    name beside its own, and both lead to it;
-//! 4. whether this program may ([`file`]).
+//! 4. whether this program may ([`file()`]).
 //!
 //! The file system is then asked for the path that was judged, not for the one
 //! that was typed. Names are compared by the function the volume compares them

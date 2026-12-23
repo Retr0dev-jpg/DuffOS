@@ -167,7 +167,7 @@ impl fmt::Display for Leaving {
 /// Somebody who uses this computer.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct User {
-    /// Never that of somebody else, also not of one who is gone.
+    /// Never that of somebody else, and not soon that of one who is gone.
     pub number: u16,
     /// What he is called, as he likes to be. It can change.
     pub name: String,
@@ -497,7 +497,8 @@ impl User {
     fn write(&self, text: &mut String) {
         let Self { number, name, folder, kind, picture, password, wrong, leaving } = self;
         *text += &format!(
-            "\nuser = {number}\nname = {name}\nfolder = {folder}\nkind = {}\npicture = {picture}\npassword = {}\nwrong = {wrong}\n",
+            "\nuser = {number}\nname = {name}\nfolder = {folder}\nkind = {}\npicture = {picture}\n\
+             password = {}\nwrong = {wrong}\n",
             kind.name(),
             password.text()
         );

@@ -297,7 +297,9 @@ pub fn load(volume: &mut impl Volume) -> Loaded {
         (Err(Unread::Missing), Err(Unread::Missing)) => match has_traces(volume) {
             Ok(false) => Loaded { users: Some(Users::default()), trouble: None, save: false },
             Ok(true) => nobody_knows(format!("neither {FILE} nor its copy is there, and there are folders of users")),
-            Err(error) => nobody_knows(format!("neither {FILE} nor its copy is there, and nobody knows whether there were users ({error})")),
+            Err(error) => nobody_knows(format!(
+                "neither {FILE} nor its copy is there, and nobody knows whether there were users ({error})"
+            )),
         },
         (Err(first), Err(second)) => {
             // The power went while the folder of the list was made or taken

@@ -174,8 +174,14 @@ fn the_keyboard_reaches_everything() {
         assert_eq!(press(&mut panel, Key::Tab), Step::Redraw);
         stops.push(panel.focus.unwrap());
     }
-    let button = Part::Button;
-    let expected = [Part::Field(0), Part::Layout, button(Button::SignIn), button(Button::Restart), button(Button::ShutDown), Part::Person(0)];
+    let expected = [
+        Part::Field(0),
+        Part::Layout,
+        Part::Button(Button::SignIn),
+        Part::Button(Button::Restart),
+        Part::Button(Button::ShutDown),
+        Part::Person(0),
+    ];
     assert_eq!(stops, expected);
     press(&mut panel, Key::Tab);
     assert_eq!(panel.focus, Some(Part::Field(0)));
@@ -269,7 +275,8 @@ fn the_field_is_one_like_any_other() {
 fn whoever_is_typing_when_a_question_comes_answers_nothing() {
     // One key is the answer here, so not a single one may be too fast.
     let mut panel = Panel::new(permission(), SCREEN, 1000);
-    for (at, key) in [(1010, Key::Enter), (1200, Key::Character(' ')), (1400, Key::Tab), (1800, Key::Escape), (2200, Key::Enter)] {
+    let blank = Key::Character(' ');
+    for (at, key) in [(1010, Key::Enter), (1200, blank), (1400, Key::Tab), (1800, Key::Escape), (2200, Key::Enter)] {
         assert_eq!(panel.key(&event(key, false), at), Step::Nothing, "{at}");
     }
     assert_eq!(panel.focus, Some(Part::Button(Button::Refuse)));
