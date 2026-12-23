@@ -1,0 +1,10 @@
+[package]
+name = "duffos-calc"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "What a calculator works out: decimal numbers of 50 digits, functions, and terms as people type them. No floating point."
+
+[dependencies]
+# The decimal sign of the language in use, and the marks for the translators.
+duffos-lang = { path = "../lang" }

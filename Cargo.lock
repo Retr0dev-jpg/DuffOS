@@ -295,6 +295,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "duffos-calc"
+version = "0.6.0"
+dependencies = [
+ "duffos-lang",
+]
+
+[[package]]
 name = "duffos-crypt"
 version = "0.6.0"
 dependencies = [
