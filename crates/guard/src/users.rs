@@ -112,6 +112,12 @@ impl Password {
             _ => None,
         }
     }
+
+    /// Whether it is read again as it is. One that is not would spoil the whole
+    /// list, and at the next start nobody would get in.
+    fn can_be_kept(&self) -> bool {
+        Self::parse(self.text()).as_ref() == Some(self)
+    }
 }
 
 /// Says nothing of what is in it.
@@ -205,8 +211,11 @@ pub enum UserError {
     /// Nobody could do anything for the whole computer any more.
     LastAdministrator,
     /// His files are still being moved, or he is to get those of somebody
-    /// else.
+    /// else; or the last user is still on his way out, and a first one cannot
+    /// come yet.
     Unfinished,
+    /// What is to be kept of the password is no such text.
+    BadPassword,
 }
 
 impl UserError {
@@ -222,6 +231,7 @@ impl UserError {
             UserError::NoSuchUser => t!("there is no such user"),
             UserError::LastAdministrator => t!("this is the only administrator"),
             UserError::Unfinished => t!("the files of a user are still being moved; restart the computer first"),
+            UserError::BadPassword => t!("this password cannot be kept"),
         }
     }
 }
@@ -259,9 +269,10 @@ pub struct Users {
     pub(crate) moving: Option<u16>,
 }
 
-/// The number of a user, as it stands in the text.
-fn number(text: &str) -> Option<u16> {
-    text.parse().ok().filter(|number| (1..=MAX_NUMBER).contains(number))
+/// The number of a user, as it stands in the text, and as his folder is called:
+/// without a sign or a zero before it.
+pub(crate) fn number(text: &str) -> Option<u16> {
+    text.parse().ok().filter(|number: &u16| (1..=MAX_NUMBER).contains(number) && number.to_string() == text)
 }
 
 /// The name of a user without the blanks around it, if it can be one.
@@ -361,6 +372,15 @@ impl Users {
         if self.list.len() >= MAX_USERS {
             return Err(UserError::TooManyUsers);
         }
+        if !new.password.can_be_kept() {
+            return Err(UserError::BadPassword);
+        }
+        // The files of the last user become those of the computer, and those
+        // become the ones of the first user. In the other order they would be
+        // nobody's.
+        if self.list.iter().any(|user| user.leaving == Some(Leaving::Home)) {
+            return Err(UserError::Unfinished);
+        }
         let is_first = self.is_empty();
         let user = User {
             number: self.next_number(),
@@ -407,6 +427,9 @@ impl Users {
     /// one they were wrong for.
     pub fn set_password(&mut self, number: u16, password: Password) -> Result<(), UserError> {
         let user = self.get_mut(number)?;
+        if !password.can_be_kept() {
+            return Err(UserError::BadPassword);
+        }
         user.password = password;
         user.wrong = 0;
         Ok(())
@@ -514,7 +537,9 @@ impl User {
         if !damaged && text.lines().filter(|line| !line.is_empty()).count() != known {
             return None;
         }
-        let kind = value(text, "kind")?;
+        let kind = value(text, "kind").and_then(|kind| {
+            [Kind::Administrator, Kind::Standard].into_iter().find(|known| known.name() == kind)
+        });
         let name = value(text, "name").filter(|name| check_name(name) == Ok(name))?;
         let leaving = match value(text, "leaving") {
             Some(leaving) => Some(Leaving::parse(leaving)?),
@@ -524,7 +549,7 @@ impl User {
             number: number(value(text, "user")?)?,
             name: String::from(name),
             folder: value(text, "folder").filter(|folder| is_folder(folder)).map(String::from)?,
-            kind: [Kind::Administrator, Kind::Standard].into_iter().find(|known| known.name() == kind)?,
+            kind: kind.or(damaged.then_some(Kind::Standard))?,
             picture: value(text, "picture").and_then(|picture| picture.parse().ok()).or(damaged.then_some(0))?,
             password: value(text, "password").and_then(Password::parse).or(damaged.then_some(Password::Lost))?,
             wrong: value(text, "wrong").and_then(|wrong| wrong.parse().ok()).or(damaged.then_some(0))?,

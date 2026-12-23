@@ -46,7 +46,7 @@ use core::fmt;
 use duffos_fs::{FileSystem, FsError, Metadata, WriteMode, path};
 use duffos_lang::tf;
 
-use crate::users::{Damage, Files, Kind, Leaving, MAX_USERS, New, Password, User, UserError, Users, is_folder, parts};
+use crate::users::{Damage, Files, Kind, Leaving, MAX_USERS, New, Password, User, UserError, Users, is_folder, number, parts};
 use crate::view::{BIN, HOME, HOMES, KEPT, KEPT_BIN, KEPT_REGISTRY, home_of, kept_of, same};
 
 /// The list of the users.
@@ -244,10 +244,11 @@ fn read_list(volume: &mut impl Volume, file: &str) -> Result<Users, Unread> {
     Users::parse(&read_file(volume, file)?).map_err(Unread::Damage)
 }
 
-/// The numbers of the users for whom something is kept.
+/// The numbers of the users for whom something is kept. A folder with another
+/// name is none of a user, and says nothing about whether there are any.
 fn kept_numbers(volume: &mut impl Volume) -> Result<BTreeSet<u16>, FsError> {
     let folders = list(volume, KEPT)?.into_iter().filter(|entry| entry.is_dir);
-    Ok(folders.filter_map(|entry| entry.name.parse().ok()).collect())
+    Ok(folders.filter_map(|entry| number(&entry.name)).collect())
 }
 
 /// Whether there is something on the disk that says that this computer has had
@@ -375,6 +376,12 @@ pub fn change<T>(
 /// Adds a user and answers his number. [`finish`] is to be called next: it
 /// makes his folders, or makes those of the computer his.
 pub fn create(volume: &mut impl Volume, users: &mut Users, new: New) -> Result<u16, Failure> {
+    // Somebody has made a file of that name while there were no accounts. No
+    // user could have a home, and once the list says that there are users it
+    // would be too late to say so.
+    if find(volume, HOMES)?.is_some_and(|found| !found.is_dir) {
+        return Err(FsError::NotAFolder.into());
+    }
     let there = list(volume, HOMES)?;
     let taken = |folder: &str| there.iter().any(|entry| same(&entry.name, folder));
     change(volume, users, |users| users.add(new, taken))
@@ -458,7 +465,9 @@ fn keep(volume: &mut impl Volume, user: &User, home: &str) -> Result<Option<Stri
 /// To be called at each start before anybody signs in, and after each change.
 /// Until it has moved `/Home`, nobody may make the folder of the first user:
 /// its place would be taken. If there is an error, the next call goes on from
-/// there; the list is as it says in the meantime.
+/// there; the list is as it says in the meantime. Somebody whose files cannot be
+/// cleared away is in nobody's way: everything else is done, and the error is
+/// told in the end.
 pub fn finish(volume: &mut impl Volume, users: &mut Users, mut done: impl FnMut(Did)) -> Result<(), FsError> {
     if let Some(user) = users.moving.and_then(|number| users.get(number)).cloned() {
         let moved = move_to(volume, &user)?;
@@ -468,27 +477,17 @@ pub fn finish(volume: &mut impl Volume, users: &mut Users, mut done: impl FnMut(
             done(Did::Moved { name: user.name, home: home_of(&user.folder) });
         }
     }
-    while let Some(user) = users.list.iter().find(|user| user.leaving.is_some()).cloned() {
-        let did = match user.leaving {
-            Some(Leaving::Home) => Did::WithoutAccounts { home: move_back(volume, &user)?, name: user.name },
-            Some(Leaving::Files(Files::KeepFor(number))) => {
-                // Whoever is to get them cannot go before he has them. If the
-                // list says something else, they are not deleted for it.
-                let home = users.get(number).map_or(String::from(HOME), |user| home_of(&user.folder));
-                Did::Removed { kept: keep(volume, &user, &home)?, name: user.name }
-            }
-            _ => {
-                remove_tree(volume, &home_of(&user.folder))?;
-                Did::Removed { kept: None, name: user.name }
-            }
-        };
-        volume.sync()?;
-        remove_tree(volume, &kept_of(user.number))?;
-        users.forget(user.number);
-        save(volume, users)?;
-        done(did);
+    let mut trouble = Ok(());
+    let going: Vec<User> = users.list.iter().filter(|user| user.leaving.is_some()).cloned().collect();
+    for user in going {
+        match clear_away(volume, users, &user) {
+            Ok(did) => done(did),
+            Err(error) => trouble = trouble.and(Err(error)),
+        }
     }
     if users.is_empty() {
+        // As long as somebody stands in the list, it is needed.
+        trouble?;
         *users = Users::default();
         return clear(volume);
     }
@@ -501,7 +500,31 @@ pub fn finish(volume: &mut impl Volume, users: &mut Users, mut done: impl FnMut(
             make_folder(volume, folder)?;
         }
     }
-    Ok(())
+    trouble
+}
+
+/// Does what is still to be done for a user who goes, and takes him out of the
+/// list.
+fn clear_away(volume: &mut impl Volume, users: &mut Users, user: &User) -> Result<Did, FsError> {
+    let name = user.name.clone();
+    let did = match user.leaving {
+        Some(Leaving::Home) => Did::WithoutAccounts { home: move_back(volume, user)?, name },
+        Some(Leaving::Files(Files::KeepFor(number))) => {
+            // Whoever is to get them cannot go before he has them. If the list
+            // says something else, they are not deleted for it.
+            let home = users.get(number).map_or(String::from(HOME), |user| home_of(&user.folder));
+            Did::Removed { kept: keep(volume, user, &home)?, name }
+        }
+        _ => {
+            remove_tree(volume, &home_of(&user.folder))?;
+            Did::Removed { kept: None, name }
+        }
+    };
+    volume.sync()?;
+    remove_tree(volume, &kept_of(user.number))?;
+    users.forget(user.number);
+    save(volume, users)?;
+    Ok(did)
 }
 
 /// Removes the folder with the list, once that says that there are no users.
@@ -544,15 +567,22 @@ pub fn rebuild(volume: &mut impl Volume) -> Result<Users, FsError> {
         .collect();
     let mut numbers = kept_numbers(volume)?;
     let mut users = Users::default();
-    let texts = [FILE, COPY].map(|file| String::from_utf8_lossy(&read_file(volume, file).unwrap_or_default()).into_owned());
+    let texts = [FILE, COPY].map(|file| {
+        let mut text = String::from_utf8_lossy(&read_file(volume, file).unwrap_or_default()).into_owned();
+        // The line at the end belongs to nobody, or the last user would never be
+        // a whole one.
+        text.truncate(text.rfind("\nend = ").unwrap_or(text.len()));
+        text
+    });
     // First whoever is whole in one of the two, then what is left of the rest.
     for (damaged, text) in [false, true].into_iter().flat_map(|damaged| texts.iter().map(move |text| (damaged, text))) {
         for user in parts(text).1.filter_map(|part| User::read(part, damaged)) {
             // Somebody whose folder is not there is somebody whose lines cannot
             // be trusted. Only the first user has none, as long as the files of
             // the computer were not moved to him.
+            let is_new = users.list.len() < MAX_USERS && users.list.iter().all(|other| other.number != user.number);
             let is_moving = homes.is_empty() && users.list.is_empty() && find(volume, HOME)?.is_some();
-            if (is_moving || homes.remove(&user.folder)) && users.list.iter().all(|other| other.number != user.number) {
+            if is_new && (is_moving || homes.remove(&user.folder)) {
                 users.moving = is_moving.then_some(user.number);
                 numbers.remove(&user.number);
                 users.last = users.last.max(user.number);
@@ -567,7 +597,7 @@ pub fn rebuild(volume: &mut impl Volume) -> Result<Users, FsError> {
     // One folder and one number that belong to nobody belong together.
     let mut spare = numbers.first().copied().filter(|_| numbers.len() == 1 && homes.len() == 1);
     users.last = numbers.last().copied().unwrap_or_default().max(users.last);
-    for folder in homes.into_iter().take(MAX_USERS - users.list.len().min(MAX_USERS)) {
+    for folder in homes.into_iter().take(MAX_USERS - users.list.len()) {
         let number = spare.take().unwrap_or_else(|| users.next_number());
         users.last = users.last.max(number);
         users.list.push(User {

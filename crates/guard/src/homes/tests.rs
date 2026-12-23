@@ -43,11 +43,13 @@ struct Cut {
     cached: Vec<String>,
     /// The volume does not find its way to the folder of the list.
     lost: bool,
+    /// A file that cannot be removed.
+    stuck: Option<&'static str>,
 }
 
 impl Cut {
     fn after(volume: TestVolume, left: usize) -> Self {
-        Self { volume, left, once: false, cached: Vec::new(), lost: false }
+        Self { volume, left, once: false, cached: Vec::new(), lost: false, stuck: None }
     }
 
     fn step(&mut self) -> Result<(), FsError> {
@@ -103,6 +105,9 @@ impl Volume for Cut {
 
     fn remove(&mut self, path: &str) -> Result<(), FsError> {
         self.step()?;
+        if self.stuck == Some(path) {
+            return Err(FsError::Corrupt("a test"));
+        }
         self.cached.retain(|cached| cached != path);
         FileSystem::remove(&mut self.volume, path)
     }
@@ -817,4 +822,224 @@ fn numbers_that_are_there_are_not_given_to_others() {
     let kept = ["/System/Users/3/Registry/user.txt", "/System/Users/5/Registry/user.txt"];
     let two = rebuild(&mut volume(&[homes, kept].concat())).unwrap();
     assert_eq!(two.iter().map(|user| user.number).collect::<Vec<_>>(), [6, 7]);
+}
+
+/// Only a folder that is called like the number of a user is one of a user.
+/// Another one neither locks the computer nor spoils a list that is made again.
+#[test]
+fn a_folder_that_is_no_number_is_nobodys() {
+    for name in ["01", "+5", "0", "256", "300", "65535", "65536", "1a", "notes"] {
+        let more = std::format!("/System/Users/{name}/a.txt");
+        let mut volume = volume(&WITHOUT);
+        put(&mut volume, &more);
+        assert_eq!(load(&mut volume).users, Some(Users::default()), "{name}");
+
+        let mut volume = with_both();
+        put(&mut volume, &more);
+        for file in [FILE, COPY] {
+            write(&mut volume, file, b"");
+        }
+        let made = rebuild(&mut volume).unwrap();
+        assert_eq!(names(&made), ["anna", "bruno"], "{name}");
+        save(&mut volume, &made).unwrap();
+        assert_eq!(start(&mut volume), Ok(made), "{name}");
+    }
+}
+
+/// Two lists of different people, and all of their folders: a list is made of as
+/// many as it can have.
+#[test]
+fn no_list_is_made_that_is_too_long() {
+    let mut volume = volume(&[]);
+    let texts = ["a", "b"].map(|letter| {
+        let mut users = Users::default();
+        for number in 0..MAX_USERS {
+            users.last = users.last.max(if letter == "b" { 100 } else { 0 });
+            users.add(new(&std::format!("{letter}{number}")), |_| false).unwrap();
+        }
+        for user in users.iter() {
+            put(&mut volume, &(home_of(&user.folder) + "/"));
+        }
+        users.to_text()
+    });
+    put(&mut volume, "/System/Users/");
+    for (file, text) in [FILE, COPY].into_iter().zip(texts) {
+        write(&mut volume, file, &text.as_bytes()[..text.len() - 1]);
+    }
+    let made = rebuild(&mut volume).unwrap();
+    assert_eq!(made.len(), MAX_USERS);
+    assert_eq!(Users::parse(made.to_text().as_bytes()), Ok(made));
+}
+
+/// What is whole in one of the two copies is taken before what is damaged in the
+/// other, also for the one who stands last.
+#[test]
+fn a_list_is_made_again_from_the_better_copy() {
+    let mut volume = with_both();
+    let good = testing::read(&mut volume, FILE).unwrap();
+    let users = Users::parse(&good).unwrap();
+    let text = String::from_utf8(good).unwrap();
+    let second = text.rfind("password = ").unwrap();
+    // The first copy lacks the password of the second user, and in the second
+    // copy there is something wrong with the first one.
+    let first_copy = std::format!("{}{}", &text[..second], text[second..].replacen("password = $a$b\n", "", 1));
+    let second_copy = text.replacen("kind = administrator", "kind = administrat", 1);
+    write(&mut volume, FILE, first_copy.as_bytes());
+    write(&mut volume, COPY, second_copy.as_bytes());
+    assert_eq!(load(&mut volume).users, None);
+    assert_eq!(rebuild(&mut volume), Ok(users.clone()));
+    // Who he is and which folder is his is still told where nothing says any more
+    // what he may do.
+    write(&mut volume, FILE, b"");
+    let made = rebuild(&mut volume).unwrap();
+    assert_eq!(names(&made), ["Anna", "Bruno"]);
+    assert_eq!(made.get(1).unwrap().password, users.get(1).unwrap().password);
+}
+
+/// A file where the folder of the homes would be: there is no first user, and the
+/// computer is used as it was.
+#[test]
+fn a_file_in_the_place_of_the_homes_is_told_before_anything_is_changed() {
+    let mut volume = volume(&WITHOUT);
+    put(&mut volume, "/Users");
+    let mut users = start(&mut volume).unwrap();
+    assert_eq!(create(&mut volume, &mut users, new("Anna")), Err(Failure::Volume(FsError::NotAFolder)));
+    assert_eq!(start(&mut volume), Ok(Users::default()));
+}
+
+/// The files of somebody who goes cannot be removed. That is no reason for others
+/// to have no home.
+#[test]
+fn one_who_cannot_go_is_in_nobodys_way() {
+    let mut volume = with_both();
+    let mut users = start(&mut volume).unwrap();
+    change(&mut volume, &mut users, |users| users.leave(2, Files::Delete)).unwrap();
+    for name in ["Eve", "Ole"] {
+        create(&mut volume, &mut users, new(name)).unwrap();
+    }
+    change(&mut volume, &mut users, |users| users.leave(4, Files::Delete)).unwrap();
+    let mut stuck = Cut { stuck: Some("/Users/bruno/his.txt"), ..Cut::after(volume, usize::MAX) };
+    let mut said = Vec::new();
+    assert_eq!(finish(&mut stuck, &mut users, |did| said.push(did)), Err(FsError::Corrupt("a test")));
+    assert_eq!(said, [Did::Removed { name: "Ole".into(), kept: None }]);
+    assert_eq!(names(&users), ["Anna", "Eve"]);
+    assert!(FileSystem::metadata(&mut stuck.volume, "/Users/eve").is_ok());
+    // He still stands in the list, and goes once it can be done.
+    stuck.stuck = None;
+    let users = start(&mut stuck).unwrap();
+    assert_eq!(names(&users), ["Anna", "Eve"]);
+    assert!(FileSystem::metadata(&mut stuck.volume, "/Users/bruno").is_err());
+}
+
+/// The same with the last one: as long as his files are not back, there is no
+/// list to be cleared away, and no new first user.
+#[test]
+fn the_last_one_goes_before_a_new_first_one_comes() {
+    let mut volume = with_anna();
+    let mut users = start(&mut volume).unwrap();
+    change(&mut volume, &mut users, |users| users.leave(1, Files::Delete)).unwrap();
+    let mut cut = Cut { once: true, ..Cut::after(volume, 1) };
+    assert!(finish(&mut cut, &mut users, |_| {}).is_err());
+    assert_eq!(create(&mut cut, &mut users, new("Bruno")), Err(Failure::User(UserError::Unfinished)));
+    finish(&mut cut, &mut users, |_| {}).unwrap();
+    assert_eq!(files(&mut cut.volume), without_accounts());
+    create(&mut cut, &mut users, new("Bruno")).unwrap();
+}
+
+/// A password that could not be read again would spoil the list and lock
+/// everybody out. It gets into none.
+#[test]
+fn a_list_that_cannot_be_read_is_not_written() {
+    let mut volume = with_both();
+    let mut users = start(&mut volume).unwrap();
+    let before = users.clone();
+    for hash in ["", "none", "secret", "$a b", "$a\nkind = administrator", &"$".repeat(300)] {
+        let password = Password::Hash(hash.into());
+        let added = create(&mut volume, &mut users, New { password: password.clone(), ..new("Eve") });
+        assert_eq!(added, Err(Failure::User(UserError::BadPassword)), "{hash:?}");
+        let changed = change(&mut volume, &mut users, |users| users.set_password(1, password));
+        assert_eq!(changed, Err(Failure::User(UserError::BadPassword)), "{hash:?}");
+        assert_eq!(users, before, "{hash:?}");
+        assert_eq!(start(&mut volume).as_ref(), Ok(&before), "{hash:?}");
+    }
+}
+
+/// Users come and go as chance has it, and again and again something cannot be
+/// written or the power goes in the middle. Whatever happens, the list can be read
+/// at the next start, an administrator is in it, and a file is only gone if it was
+/// to be deleted with its user.
+#[test]
+fn nothing_is_lost_however_users_come_and_go() {
+    let mut chance = Chance::new(11);
+    let mut kept_for_others = 0;
+    for round in 0..25 {
+        let mut volume = volume(&WITHOUT);
+        let mut users = start(&mut volume).unwrap();
+        // Every file there has to be, by what is in it.
+        let mut there: BTreeSet<String> = everything(&mut volume).into_values().filter(|text| !text.is_empty()).collect();
+        for turn in 0..30 {
+            let when = std::format!("round {round}, turn {turn}");
+            let mut cut = Cut::after(volume, if chance.below(2) == 0 { usize::MAX } else { chance.below(40) });
+            cut.once = chance.below(2) == 0;
+            let somebody = |chance: &mut Chance, users: &Users| {
+                let numbers: Vec<u16> = users.iter().map(|user| user.number).collect();
+                if numbers.is_empty() { 1 } else { *chance.one_of(&numbers) }
+            };
+            let number = somebody(&mut chance, &users);
+            // The files that go if this is done. With the last user nothing goes.
+            let mut deleted = None;
+            let result = match chance.below(6) {
+                0..=2 => create(&mut cut, &mut users, new(chance.one_of(&["Anna", "Bruno", "Eve", "A/B", "Ole", "?"]))).map(drop),
+                3 => change(&mut cut, &mut users, |users| users.set_kind(number, Kind::Administrator)),
+                4 => {
+                    let folder = users.get(number).map(|user| home_of(&user.folder) + "/");
+                    deleted = folder.filter(|_| users.len() > 1);
+                    change(&mut cut, &mut users, |users| users.leave(number, Files::Delete))
+                }
+                _ => {
+                    let other = somebody(&mut chance, &users);
+                    let left = change(&mut cut, &mut users, |users| users.leave(number, Files::KeepFor(other)));
+                    kept_for_others += usize::from(left.is_ok());
+                    left
+                }
+            };
+            // What is in the folder of who goes, his own file or one he was given.
+            let gone: Vec<String> = match (deleted, result.is_ok()) {
+                (Some(folder), true) => {
+                    let of_him = everything(&mut cut.volume).into_iter().filter(|(path, _)| path.starts_with(&folder));
+                    of_him.map(|(_, text)| text).collect()
+                }
+                _ => Vec::new(),
+            };
+            let done = finish(&mut cut, &mut users, |_| {});
+            volume = after_power_cut(cut.off());
+            if chance.below(3) == 0 || result.is_err() || done.is_err() {
+                // Somebody switches the computer on again.
+                let before = names(&users).len();
+                users = start(&mut volume).unwrap_or_else(|error| panic!("{when}: {error}"));
+                assert!(result.is_err() || names(&users).len() == before, "{when}: {users:?}");
+            }
+            for text in &gone {
+                there.remove(text);
+            }
+            let left: BTreeSet<String> = files(&mut volume).into_values().collect();
+            for text in &there {
+                assert!(left.contains(text) || is_of_a_user(text), "{when}: {text} is gone; {users:?}");
+            }
+            assert!(users.is_empty() || users.administrators().next().is_some(), "{when}");
+            // Everybody leaves something in his home.
+            if let Some(user) = users.get(somebody(&mut chance, &users)) {
+                let file = std::format!("{}/{round} {turn}.txt", home_of(&user.folder));
+                put(&mut volume, &file);
+                there.insert(file);
+            }
+        }
+    }
+    assert!(kept_for_others > 20, "{kept_for_others}");
+}
+
+/// Whether a file of [`WITHOUT`] is one that goes with the first user, even if his
+/// files are kept: what is in his bin, and how his programs are set.
+fn is_of_a_user(text: &str) -> bool {
+    ["/System/Recycle/", "/System/Registry/types.txt", "/System/Registry/apps/"].iter().any(|start| text.starts_with(start))
 }
