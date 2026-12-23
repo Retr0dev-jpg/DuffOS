@@ -77,6 +77,7 @@ mod network;
 mod plain;
 mod program;
 mod system;
+mod threads;
 mod time;
 
 pub use desktop::*;
@@ -87,6 +88,7 @@ pub use network::*;
 pub use plain::*;
 pub use program::*;
 pub use system::*;
+pub use threads::*;
 pub use time::*;
 
 /// The version of this contract. It goes up by one with every release of the
@@ -136,6 +138,7 @@ mod tests {
         assert_eq!(size_of::<SystemState>(), 2 * 4);
         assert_eq!(size_of::<TaskList>(), 8 + 2 * 4);
         assert_eq!(size_of::<TaskRecord>(), 2 * 8 + 7 * 4 + TaskRecord::NAME_BYTES);
+        assert_eq!(size_of::<ThreadSpec>(), 5 * 8 + 4 * 4);
         assert_eq!(size_of::<NetInfo>(), 5 * 8 + 12 * 4 + 4 * 4 + 3 * 4 + 6 + 2 + 48 + 12 + 64);
         assert_eq!(size_of::<Endpoint>(), 4 + 2 * 2);
         assert_eq!(size_of::<PingReply>(), 3 * 4 + 4);

@@ -36,9 +36,9 @@ use core::mem::{offset_of, size_of};
 
 use crate::{
     Appearance, BootInfo, DateTime, DirEntry, DiskRecord, Endpoint, Error, ExitInfo, MemoryInfo, NeighbourRecord,
-    NetInfo, PingReply, SocketRecord, StartInfo, SystemInfo, SystemState, TaskList, TaskRecord, VolumeInfo, WindowInfo,
-    boot, call, clipboard, disk, drag, ended, event, layout, level, log, net, note, notify, power, random, task, test,
-    window,
+    NetInfo, PingReply, SocketRecord, StartInfo, SystemInfo, SystemState, TaskList, TaskRecord, ThreadSpec, VolumeInfo,
+    WindowInfo, boot, call, clipboard, disk, drag, ended, event, layout, level, log, net, note, notify, power, random,
+    task, test, thread, window,
 };
 
 /// A system call.
@@ -304,6 +304,7 @@ pub const NUMBERS: &[Number] = numbers! {
         test::STRESS, test::PANIC_PLAIN, test::PANIC_SPIN_LOCK_TWICE, test::PANIC_MUTEX_TWICE, test::PANIC_LOCK_ORDER,
         test::PANIC_IN_A_LINE, test::LEND_REGISTERS,
         test::WAYS_TO_THE_SCREEN, task::LOW_PRIORITY, level::BACKGROUND, level::NORMAL, level::FRONT, level::SYSTEM, level::URGENT,
+        thread::WITH_LEVEL, thread::LEAST_STACK_BYTES,
     ],
     // Security and users.
     2 => [test::GUARD_QUESTIONS],
@@ -326,6 +327,8 @@ pub const LIMITS: &[Number] = numbers! {
         net::MAX_SOCKETS, net::MAX_DATAGRAM, net::MAX_ADDRESSES,
     ],
 
+    // The core of the kernel.
+    2 => [thread::MAX_THREADS, thread::MAX_STACK_BYTES, thread::USUAL_STACK_BYTES],
     // Installing and starting the system.
     2 => [disk::MAX_BYTES, disk::MAX_CLAIMS],
     // Random numbers.
@@ -370,6 +373,10 @@ pub const RECORDS: &[Record] = records! {
     },
     // The core of the kernel.
     2 => SystemState { processors: u32, processors_in_use: u32 },
+    2 => ThreadSpec {
+        entry: u64, argument: u64, stack_bytes: u64, base: u64, name: u64, name_len: u32, level: u32, flags: u32,
+        reserved: u32,
+    },
     // Installing and starting the system.
     2 => DiskRecord {
         sectors: u64, number: u32, flags: u32, bus: u32, sector_bytes: u32, name_len: u32, serial_len: u32, name: [u8; 64],

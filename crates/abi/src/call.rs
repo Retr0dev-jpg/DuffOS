@@ -387,21 +387,25 @@ pub const CLOCK_SET: u64 = 135;
 // Threads: several tasks in the memory of one program. The one a program
 // starts with has the number 1.
 
-/// `(address of a record, its length)`: starts a thread. The record says
-/// where it begins, what it is given, and how large its stack is. Answers its
-/// number.
+/// `(address of a [super::ThreadSpec], its length)`: starts a thread. The record
+/// says where it begins, what it is given, and how large its stack is. Answers its
+/// number. [`super::Error::TooManyThreads`] if the program has
+/// [`super::thread::MAX_THREADS`] already, or the system has no room for another task.
 pub const THREAD_START: u64 = 144;
 /// `(value)`: ends the thread that makes the call. Does not return. With the
 /// last thread the program ends, with code 0.
 pub const THREAD_EXIT: u64 = 145;
 /// `(thread, milliseconds)`: waits until a thread has ended and answers the
 /// value it passed to [`THREAD_EXIT`]. [`super::Error::NotFound`] if there is
-/// no such thread, or if somebody has asked for its value already.
+/// no such thread, if somebody has asked for its value already, or if nobody is
+/// going to ([`THREAD_DETACH`]). A thread cannot wait for itself.
 pub const THREAD_JOIN: u64 = 146;
-/// `(thread)`: lets go of a thread: nobody is going to ask for its value.
+/// `(thread)`: lets go of a thread: nobody is going to ask for its value. That can
+/// be said once for each.
 pub const THREAD_DETACH: u64 = 147;
 /// `(address)`: where the segment register `fs` points for the thread that
-/// makes the call: the place for what it has for itself.
+/// makes the call: the place for what it has for itself. An address in the part of
+/// the program, or 0, which is what the first thread begins with.
 pub const THREAD_BASE: u64 = 148;
 /// `(thread, level)`: how urgent a thread is; zero stands for the one that
 /// makes the call. Answers the level it had. Any program may choose between
@@ -409,7 +413,9 @@ pub const THREAD_BASE: u64 = 148;
 pub const THREAD_LEVEL: u64 = 149;
 /// `(address, expected, milliseconds)`: waits until [`FUTEX_WAKE`] is called
 /// for this address, unless the number of 32 bits there is another one than
-/// expected. Answers 0 if it was woken, 1 if the number was another one.
+/// expected. The address is a multiple of 4. Answers 0 if it was woken, 1 if the
+/// number was another one. Whoever is woken looks at the number again: there may
+/// have been another reason.
 pub const FUTEX_WAIT: u64 = 150;
 /// `(address, count)`: wakes threads of the program that wait at this
 /// address, so many at most. Answers how many.
