@@ -9,7 +9,7 @@ use alloc::vec::Vec;
 use duffos_boot::origin::{Candidate, Doubt, Origin, Root, Why, choose_root};
 use duffos_fs::block::{BlockDevice, Partition, SECTOR_SIZE};
 use duffos_fs::disk::Place;
-use duffos_fs::fat32::Fat32;
+use duffos_fs::fat32::{Fat32, Rescue};
 use duffos_fs::gpt::{self, GptError, GptPartition, Guid};
 use duffos_fs::{FileSystem, FsError, upkeep};
 use duffos_kcore::nvme::MOST_NAMESPACES;
@@ -20,6 +20,7 @@ use crate::drivers::disk::DiskRef;
 use crate::drivers::ramdisk::RamDisk;
 use crate::drivers::{disk, nvme, pci, usb};
 use crate::fs;
+use crate::gui::desktop::{self, Notification};
 use crate::klog::{log_fail, log_info, log_ok, log_warn};
 use crate::logfile::LogFile;
 use crate::util::Mib;
@@ -232,13 +233,22 @@ fn describe(disk: &DiskRef) -> String {
 /// builder (`xtask`) gives the partition this name.
 const ROOT_PARTITION_NAME: &str = "DuffOS";
 
-/// Reads the partition table of every disk and returns the disk number and
-/// the table entry of the root partition.
+/// Where the root file system is.
+struct RootPartition {
+    /// The number of the disk.
+    disk: usize,
+    partition: GptPartition,
+    /// Whether the primary copy of the partition table of that disk is damaged.
+    from_backup: bool,
+}
+
+/// Reads the partition table of every disk and returns where the root
+/// partition is.
 ///
 /// There can be several: DuffOS on the disk of the computer and on a stick, or
 /// two sticks with the same image. The one that is meant is on the disk the
 /// kernel was started from; [`choose_root`] has the whole rule.
-fn find_root_partition() -> Option<(usize, GptPartition)> {
+fn find_root_partition() -> Option<RootPartition> {
     let start = origin::start();
     let started_from = start.map_or(&Origin::UNKNOWN, |start| &start.origin);
     let asked = start.and_then(|start| start.options.root);
@@ -304,13 +314,13 @@ fn find_root_partition() -> Option<(usize, GptPartition)> {
                 guid: partition.unique_guid,
                 holds_origin,
             });
-            partitions.push(partition);
+            partitions.push((partition, table.from_backup));
         }
     }
     let root = choose_root(started_from, asked, &candidates)?;
     let disk = candidates[root.index].disk;
     report_root(&root, disk, started_from, origin_disk.or(unread_origin));
-    for (index, (candidate, partition)) in candidates.iter().zip(&partitions).enumerate() {
+    for (index, (candidate, (partition, _))) in candidates.iter().zip(&partitions).enumerate() {
         if index != root.index {
             log_info!(
                 "Disk {} partition {} is not used: disk {disk} already provides the root file system",
@@ -319,7 +329,8 @@ fn find_root_partition() -> Option<(usize, GptPartition)> {
             );
         }
     }
-    Some((disk, partitions.swap_remove(root.index)))
+    let (partition, from_backup) = partitions.swap_remove(root.index);
+    Some(RootPartition { disk, partition, from_backup })
 }
 
 /// Says in the log why the root is on `disk`, and what there is to doubt about
@@ -362,10 +373,42 @@ fn report_root(root: &Root, disk: usize, started_from: &Origin, origin_disk: Opt
     }
 }
 
+/// Says in the log what was damaged on the root file system and taken from its
+/// second copy. The result is whether everything is in order again.
+fn report_rescue(rescue: &Rescue) -> bool {
+    let done = match rescue.not_put_back {
+        None => String::from("was used and put in its place"),
+        Some(error) => format!("is used, but could not be put in its place: {error}"),
+    };
+    if rescue.boot_sector {
+        log_warn!("Root file system — its boot sector is damaged; the copy of it {done}");
+    }
+    if rescue.fat {
+        log_warn!("Root file system — its file allocation table is damaged; the second copy {done}");
+    }
+    rescue.not_put_back.is_none()
+}
+
+/// Puts the primary copy of the partition table of a disk in order again. The
+/// result is whether that is done.
+fn restore_partition_table(number: usize) -> bool {
+    let Some(mut disk) = disk::open(number) else {
+        return false;
+    };
+    match gpt::restore_primary(&mut disk) {
+        Ok(()) => log_ok!("Repaired partition table of disk {number} (the primary copy was written again from the backup copy)"),
+        Err(error) => {
+            log_warn!("Partition table of disk {number} — the primary copy was not put in order: {error}");
+            return false;
+        }
+    }
+    true
+}
+
 /// Mounts the root file system, starts the file system service and with it the
 /// log on the disk, which is the result if it can be kept.
 pub fn mount_root_file_system() -> Option<LogFile> {
-    let Some((number, partition)) = find_root_partition() else {
+    let Some(RootPartition { disk: number, partition, from_backup }) = find_root_partition() else {
         log_fail!("Root file system — no basic data partition named \"{ROOT_PARTITION_NAME}\" found");
         return None;
     };
@@ -379,33 +422,57 @@ pub fn mount_root_file_system() -> Option<LogFile> {
         log_fail!("Root file system — partition {} of disk {number} cannot be opened", partition.number);
         return None;
     };
-    let mut volume = match Fat32::mount(device, fs::clock) {
-        Ok(volume) => volume,
+    let (mut volume, rescue) = match Fat32::open(device, fs::clock) {
+        Ok(opened) => opened,
         Err(error) => {
             log_fail!("Root file system (disk {number}, partition {}) — {error}", partition.number);
             return None;
         }
     };
 
+    let mut repaired = rescue.as_ref().is_some_and(report_rescue);
+    let mut sound = true;
     if volume.was_dirty() {
-        log_warn!("Root file system — it was not unmounted cleanly; checking it");
-        match volume.check() {
-            Ok(report) => match report.damage {
-                None => log_ok!(
-                    "Checked root file system ({} files, {} folders; freed {} lost clusters, cleared {} stray name entries, removed {} names left by renaming, repaired {} FAT sectors)",
-                    report.files,
-                    report.folders,
-                    report.reclaimed_clusters,
-                    report.orphaned_slots,
-                    report.second_names,
-                    report.mirrored_sectors
-                ),
-                Some(damage) => log_warn!(
-                    "Root file system check — {damage}; nothing was repaired and the volume stays marked for checking"
-                ),
-            },
-            Err(error) => log_fail!("Root file system check — {error}"),
+        if rescue.is_none() {
+            log_warn!("Root file system — it was not unmounted cleanly; checking it");
         }
+        match volume.check() {
+            Ok(report) => {
+                if let Some(rescue) = &report.rescue {
+                    repaired |= report_rescue(rescue);
+                }
+                sound = report.damage.is_none();
+                match report.damage {
+                    None => log_ok!(
+                        "Checked root file system ({} files, {} folders; freed {} lost clusters, cleared {} stray name entries, removed {} names left by renaming, repaired {} FAT sectors)",
+                        report.files,
+                        report.folders,
+                        report.reclaimed_clusters,
+                        report.orphaned_slots,
+                        report.second_names,
+                        report.mirrored_sectors
+                    ),
+                    Some(damage) => log_warn!(
+                        "Root file system check — {damage}; nothing was repaired and the volume stays marked for checking"
+                    ),
+                }
+            }
+            Err(error) => {
+                sound = false;
+                log_fail!("Root file system check — {error}");
+            }
+        }
+    }
+    // The table has led to a volume, so it is right.
+    if from_backup {
+        repaired |= restore_partition_table(number);
+    }
+    if repaired && sound {
+        // It is shown when the desktop is there.
+        desktop::notify(Notification {
+            title: "The disk was damaged and has been repaired",
+            text: "Your files are still there. If this happens again, copy them to another disk.",
+        });
     }
     match volume.info() {
         Ok(info) => log_ok!(
