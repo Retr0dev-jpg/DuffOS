@@ -654,9 +654,9 @@ installed; see [Programs](#programs) below.
 | move it | drag the title bar |
 | change its size | drag an edge or a corner |
 | give it half of the screen, or a quarter | drag it by its title bar until the pointer is at the left or the right edge: an outline shows where it will go, and letting go puts it there. Near a corner it is a quarter, at the top all of the screen. With the keys: the Windows key with Left or Right, and then with Up or Down for a quarter |
-| give it back the size it had | drag it away by its title bar, or the Windows key with Down |
-| make it fill the screen, and go back | double-click the title bar, or the middle button at its right end |
-| put it away without closing it | the left one of the three buttons, or a click on the taskbar button of the window in front |
+| give it back the size it had | drag it away by its title bar, or the Windows key with Down: from a half it goes to the lower quarter first |
+| make it fill the screen, and go back | double-click the title bar, or the middle button at its right end. The Windows key with Up fills the screen as well: from a half it goes to the upper quarter first |
+| put it away without closing it | the left one of the three buttons, or a click on the taskbar button of the window in front, or the Windows key with Down when the window has the size of its own |
 | close it | the right one of the three buttons, or Alt+F4 |
 | see the desktop behind all of them | Ctrl+Alt+D, or the Windows key with D, or *Show the desktop* in the menu of the taskbar: the windows are put away and the keyboard goes to the icons; the same again brings back the windows that were put away |
 
@@ -711,7 +711,7 @@ them; one about something that is wrong stays until it is answered.
 
 | To | Do this |
 |----|---------|
-| go to what it is about | click it: the window of the program comes to the front, or the program is started again if it has ended |
+| go to what it is about | click it: the window of the program comes to the front, or the program is started again if it has ended. A notification of the system, or of a program that has no window, only goes away |
 | put it away | the cross that it shows under the pointer |
 | see the last ones | click the clock, or press the Windows key with N: the list, with the date above it and the newest at the top. The arrow keys, Tab and the wheel go through it, Enter does what a click does, Delete throws one away, *Clear* all of them |
 | not be disturbed | *Do not disturb*, the switch at the foot of the list: nothing comes up any more, and the bell and the list tell what there was |
@@ -1397,15 +1397,16 @@ large everything is to be drawn.
 
 **The language.** `reg set system/language = it` turns the desktop to
 Italian at once. What is translated so far: the Menu and the other menus of
-the taskbar, of a window and of the background; the signs beside the clock;
-the date; the names of the programs; what the system tells in notifications;
-what the programs take from the system's library, such as the window that
-chooses a file, its buttons and the reasons why something about a file did
-not work; the notifications of Clock and of the Installer; and Hello. What
-is not: the sentences and the titles of the programs themselves, the names
-of the icons on the desktop, the Command Prompt and its commands, and the
-page of Settings to choose it, which does not exist yet. A text that has no
-translation is shown in English. The log is always English, whatever is
+the taskbar and of a window; the signs beside the clock; the date; the names
+of the programs; what the system tells in notifications; what the programs
+take from the system's library, such as the window that chooses a file, its
+buttons and the reasons why something about a file did not work; the
+notifications of Clock and of the Installer; and Hello. What is not: the
+sentences, the menus and the titles of the programs themselves, among them
+the Desktop, which has the menu of the right button on the background and on
+an icon; the names of the icons; the Command Prompt and its commands; and the
+page of Settings to choose the language, which does not exist yet. A text that
+has no translation is shown in English. The log is always English, whatever is
 chosen, so that one that is sent to somebody can be read.
 
 The texts are files on the volume, in a folder for each language
@@ -2098,7 +2099,8 @@ counts as not responding.
   some sentences, how much it matters and a word that the program gets back
   when the user clicks on it. It can be taken back (`withdraw`). The name
   and the picture beside it are those of the program's file, not something
-  the call can say. A program without a window can do it too.
+  the call can say. A program without a window can do it too; a click on what
+  it has told only puts that away.
 * **What a program writes** with `println!` goes to whoever started it,
   through a pipe of 16 KiB: the window of the prompt, or a file. Without
   a reader it is thrown away.
@@ -2671,10 +2673,11 @@ the kernel, if that begins with the word `duffos`, or else from the file
 partition of a disk or a stick). The file is one line with words that have a
 space between them, and large and small letters are the same in it. One word
 does something so far: `root=<GUID>` names the partition that is to be the
-root, by the unique number its partition table gives it. The words `safe`,
-`recovery`, `choices` and `check` are read, and will mean something in a
-later step. The log has a line with the words that were understood, and none
-if there are none; any other word is passed over.
+root, by the unique number its partition table gives it. It has to be one with
+the name `DuffOS`; if none of those has that number, the log warns and another
+one is used. The words `safe`, `recovery`, `choices` and `check` are read, and
+will mean something in a later step. The log has a line with the words that
+were understood, and none if there are none; any other word is passed over.
 
 ```
 [ INFO ] Options of this start: duffos root=D0FF05DA-5C02-4D1F-8103-445546464F53 (from \DUFFOS\OPTIONS.TXT)
@@ -4144,7 +4147,7 @@ In short:
   guess, on four kinds of them; an adapter that was left asleep; the desktop
   in Italian; windows in halves and quarters, with the mouse and the keys;
   notifications, on two sizes of the screen; and a Menu that stays open
-  while something changes. Two hundred and two of all run with a test build
+  while something changes. Two hundred and one of all run with a test build
   that opens the two windows of the old start, so that they test what they
   tested. Several machines run at once, each in a folder of its own, and
   each can have several processors (`--smp 4`). One computer with four

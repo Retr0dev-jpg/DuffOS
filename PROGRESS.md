@@ -5122,9 +5122,10 @@ Every step was reviewed before that, and what the reviews found is below.
 **The desktop** (8.6, 8.11, 8.12)
 
 * **Italian** (8.6): `reg set system/language = it`, at once and with
-  everything open. Translated are the desktop, the notifications, the errors
-  and what the library draws for the programs; the sentences of the programs
-  are still English, but for Hello and the notifications of Clock and the
+  everything open. Translated are the taskbar, the Menu, the menu of a window,
+  the notifications, the errors and what the library draws for the programs;
+  the sentences and menus of the programs, that of the desktop among them, are
+  still English, but for Hello and the notifications of Clock and the
   Installer. The log is English in every language. A program that is not of
   the system can bring its own texts (`languages/<tag>.txt` in its folder).
 * **Windows in halves and quarters of the screen** (8.11), with the mouse
