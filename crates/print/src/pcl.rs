@@ -56,10 +56,11 @@ impl Pcl {
     /// What holds for all pages. The paper must be known for it.
     fn begin(&mut self, shape: &Shape, out: &mut Vec<u8>) {
         let (paper, _) = sheet(shape.paper);
-        // One side or both, the paper, upright, no white at the top that is added by
-        // the printer, and no page of its own where one is full.
+        // One side or both, the paper, upright, no new page where one is full, and no
+        // white at the top that is added by the printer. That comes last: each of the
+        // three before it brings the half inch back which printers leave white there.
         let sides = u32::from(self.both_sides);
-        out.put(format_args!("\x1B&l{sides}S\x1B&l{paper}A\x1B&l0O\x1B&l0E\x1B&l0L"));
+        out.put(format_args!("\x1B&l{sides}S\x1B&l{paper}A\x1B&l0O\x1B&l0L\x1B&l0E"));
         out.put(format_args!("\x1B*t{}R", shape.dpi));
     }
 }

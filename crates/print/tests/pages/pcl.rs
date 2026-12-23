@@ -140,7 +140,12 @@ fn command(state: &mut State, name: &[u8; 3], number: i32, begun: bool) {
             assert_eq!(number, 0);
             state.margin = false;
         }
-        b"&lL" => assert_eq!(number, 0),
+        // Where a page is full has to do with where one begins, so this takes the margins
+        // back as well.
+        b"&lL" => {
+            assert_eq!(number, 0);
+            state.margin = true;
+        }
         b"*tR" => {
             assert!([75, 100, 150, 200, 300, 600].contains(&number) && state.line.is_none(), "{number} dots to the inch");
             state.dpi = number as usize;
