@@ -1,0 +1,203 @@
+//! Pictures in files: PNG, JPEG, BMP and GIF.
+//!
+//! [`probe`] says what a file is and how large the picture in it, [`decode`]
+//! reads the picture, and [`Animation`] the pictures of a GIF that moves.
+//!
+//! ```
+//! use duffos_picture::{Format, Size, decode, probe};
+//!
+//! // Two pixels, the smallest way to write them.
+//! let file = b"BM\x3E\0\0\0\0\0\0\0\x36\0\0\0\x28\0\0\0\x02\0\0\0\x01\0\0\0\x01\0\x18\0\0\0\0\0\
+//!     \0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\xFF\x80\0\0\x80\xFF\0\0";
+//! let (format, size) = probe(file).unwrap();
+//! assert_eq!((format, size), (Format::Bmp, Size { width: 2, height: 1 }));
+//! let picture = decode(file, Size { width: 4000, height: 4000 }).unwrap();
+//! assert_eq!(picture.pixels, [0xFF00_80FF, 0xFFFF_8000]);
+//! ```
+//!
+//! A picture comes from anywhere, and what the file says about it may be a mistake
+//! or a trap:
+//!
+//! * The caller says how large a picture may be, and one that is larger is an error
+//!   before any memory is asked for. A picture takes four bytes for each pixel,
+//!   and reading it takes some more for a while; how much is said at [`decode`].
+//!   If the computer does not have it, that is an error as well.
+//! * A file that ends too early, or contradicts itself, is an error. It never
+//!   ends the program, and it never keeps it busy without an end.
+//! * What is not a part of the picture, such as descriptions and small copies
+//!   of it, is not looked at. Of what cameras write about a photograph it is only
+//!   how it has to be turned.
+//!
+//! There is no floating point in it. Colours are taken as they are in the file:
+//! profiles of colours are not followed.
+
+#![cfg_attr(not(test), no_std)]
+
+extern crate alloc;
+
+mod bmp;
+mod chain;
+mod gif;
+mod jpeg;
+mod memory;
+mod png;
+mod turn;
+
+use alloc::vec::Vec;
+use core::fmt;
+
+use duffos_lang::t;
+
+pub use gif::Animation;
+
+/// A picture, row by row from the top.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Picture {
+    pub width: u32,
+    pub height: u32,
+    /// 0xAARRGGBB: how much the pixel covers what is behind it, and its colour. The
+    /// colour is not multiplied with that.
+    pub pixels: Vec<u32>,
+}
+
+impl Picture {
+    pub fn size(&self) -> Size {
+        Size { width: self.width, height: self.height }
+    }
+}
+
+/// So many pixels across and down.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Size {
+    pub width: u32,
+    pub height: u32,
+}
+
+impl Size {
+    /// How many there are together.
+    pub fn pixels(self) -> u64 {
+        u64::from(self.width) * u64::from(self.height)
+    }
+
+    /// Whether a picture can have this size at all.
+    fn check(self) -> Result<(), PictureError> {
+        if self.pixels() == 0 { Err(PictureError::Damaged(t!("it has no size"))) } else { Ok(()) }
+    }
+
+    /// Whether a picture of this size may be read.
+    fn check_limit(self, limit: Size) -> Result<(), PictureError> {
+        if self.width <= limit.width && self.height <= limit.height { Ok(()) } else { Err(PictureError::TooLarge(self)) }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Format {
+    Png,
+    Jpeg,
+    Gif,
+    Bmp,
+}
+
+impl Format {
+    /// What the first bytes of a file say. The name of the file has no part in it:
+    /// many a picture has the ending of another kind.
+    fn of(bytes: &[u8]) -> Option<Self> {
+        let formats = [(png::SIGNATURE, Format::Png), (jpeg::SIGNATURE, Format::Jpeg), (gif::SIGNATURE, Format::Gif), (bmp::SIGNATURE, Format::Bmp)];
+        formats.into_iter().find(|(signature, _)| bytes.starts_with(signature)).map(|(_, format)| format)
+    }
+}
+
+/// What a file is and how large the picture in it, as it will be shown. The first
+/// 64 KiB of a file are enough for that, but for a photograph with very long
+/// descriptions in front.
+pub fn probe(bytes: &[u8]) -> Option<(Format, Size)> {
+    let format = Format::of(bytes)?;
+    let size = match format {
+        Format::Png => png::size(bytes),
+        Format::Jpeg => jpeg::size(bytes),
+        Format::Gif => gif::size(bytes),
+        Format::Bmp => bmp::size(bytes),
+    };
+    Some((format, size.ok()?))
+}
+
+/// Reads a picture; of a GIF that moves, the first one. A photograph is turned as
+/// the camera was held.
+///
+/// It may have no side longer than that of `limit`. Whoever goes by the memory and
+/// not by the sides asks [`probe`] first and gives the size it says.
+///
+/// Reading takes more memory than the picture has in the end, which is four bytes
+/// for each pixel. For a PNG, a BMP and a GIF, and a JPEG in one pass, that is a few
+/// rows and 300 KB. A JPEG in several passes takes up to six bytes for each pixel
+/// more, or twelve if every pass has only one of the colours, and with four
+/// colours a third more than that. A photograph that has to be turned to the side
+/// is in memory twice while that is done.
+pub fn decode(bytes: &[u8], limit: Size) -> Result<Picture, PictureError> {
+    match Format::of(bytes) {
+        Some(Format::Png) => png::decode(bytes, limit),
+        Some(Format::Jpeg) => jpeg::decode(bytes, limit),
+        Some(Format::Gif) => gif::decode(bytes, limit),
+        Some(Format::Bmp) => bmp::decode(bytes, limit),
+        None => Err(other_kind(bytes).map_or(PictureError::Unknown, PictureError::NotSupported)),
+    }
+}
+
+/// The name of a kind of picture that cannot be read here, so that nobody is told
+/// that a photograph from a telephone is no picture.
+fn other_kind(bytes: &[u8]) -> Option<&'static str> {
+    if bytes.starts_with(b"II*\0") || bytes.starts_with(b"MM\0*") {
+        return Some("TIFF");
+    }
+    // A film without a film in it, and the kind it was made for.
+    if bytes.get(4..8) == Some(b"ftyp") {
+        return match bytes.get(8..12)? {
+            b"heic" | b"heix" | b"heim" | b"heis" | b"hevc" | b"hevx" | b"mif1" | b"msf1" => Some("HEIC"),
+            b"avif" | b"avis" => Some("AVIF"),
+            _ => None,
+        };
+    }
+    if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP") {
+        return Some("WebP");
+    }
+    // A text, with or without what XML files begin with.
+    let head = &bytes[..bytes.len().min(1024)];
+    let is_text = head.trim_ascii_start().starts_with(b"<") || head.starts_with(b"\xEF\xBB\xBF<");
+    if is_text && head.windows(5).any(|word| word == b"<svg " || word == b"<svg\n") { Some("SVG") } else { None }
+}
+
+/// Why a picture cannot be shown. The text reads on after "sunrise.png cannot be
+/// shown: ".
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PictureError {
+    /// It is something else.
+    Unknown,
+    /// It is larger than the caller takes; this large.
+    TooLarge(Size),
+    /// It contradicts itself; the words say where.
+    Damaged(&'static str),
+    /// It is a kind of picture that is not read here; the words say which.
+    NotSupported(&'static str),
+    /// There is not enough memory.
+    NoMemory,
+}
+
+impl PictureError {
+    /// What nearly everything comes to that was cut off.
+    const ENDS: Self = PictureError::Damaged(t!("the data ends too early"));
+    /// What a wrong bit in the middle comes to.
+    const CONTRADICTS: Self = PictureError::Damaged(t!("the data contradicts itself"));
+    const NO_PALETTE: Self = PictureError::Damaged(t!("its palette is missing"));
+}
+
+impl fmt::Display for PictureError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            PictureError::Unknown => f.write_str("it is not a picture"),
+            PictureError::TooLarge(size) => write!(f, "it is too large ({} x {} pixels)", size.width, size.height),
+            PictureError::Damaged(why) => write!(f, "it is damaged ({why})"),
+            PictureError::NotSupported(what) => write!(f, "this kind of file is not read here ({what})"),
+            PictureError::NoMemory => f.write_str("there is not enough memory for it"),
+        }
+    }
+}

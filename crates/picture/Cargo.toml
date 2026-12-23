@@ -1,0 +1,25 @@
+[package]
+name = "duffos-picture"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "Pictures, read: PNG, JPEG, BMP and GIF. Nothing a file says about itself is trusted."
+
+[dependencies]
+# The checksum of the pieces of a PNG, which is there already for what is on a
+# disk.
+duffos-fs = { path = "../fs" }
+# The marks for the translators.
+duffos-lang = { path = "../lang" }
+# The insides of PNG and JPEG: unpacking and undoing the filters of the one,
+# the cosines and colours of the other. Both formats have corners that take
+# years to be found, and these crates have been fed with damaged files for as
+# long. Each pinned to one version. No default features: they would bring
+# vector code in `unsafe` blocks, and `std`. What is left are whole numbers.
+zune-png = { version = "=0.5.3", default-features = false }
+zune-jpeg = { version = "=0.5.17", default-features = false }
+# What both of them read from, and the settings they take.
+zune-core = { version = "=0.5.6", default-features = false }
+# LZW, the way a GIF is packed, with all its odd files. `alloc` is what makes
+# it work without `std`.
+weezl = { version = "=0.1.10", default-features = false, features = ["alloc"] }
