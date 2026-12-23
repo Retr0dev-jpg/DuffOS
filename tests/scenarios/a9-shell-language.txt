@@ -104,6 +104,9 @@ wait-serial "shell? /tmp/work> " 20
 line "help"
 wait-serial "shell| For scripts, and for lines with more than one command (see /docs/shell.txt):" 20
 wait-serial "trap <commands> EXIT run commands when the script ends (-: not any more)" 20
+# The usual commands come last, where the window shows them.
+wait-serial "shell| Commands:" 20
+wait-serial "turn the computer off" 20
 wait-serial "shell? /tmp/work> " 20
 line "clear; for i in 1 2 3; do"
 wait-serial "shell? > " 20

@@ -33,6 +33,10 @@ fn help_lists_every_command() {
             "{name} is missing in:\n{help}"
         );
     }
+    // The usual ones are what the window shows when it is over.
+    let (_, last) = help.split_once("\nCommands:\n").unwrap();
+    assert!(last.starts_with("  help ") && last.ends_with("  shutdown             turn the computer off\n"));
+    assert!(last.lines().count() <= 30, "{last}");
     assert!(help.contains("  rm [-r] <path>...    remove files"));
     assert!(help.contains("  help                 list the commands\n"));
     // A call that is too long for its column stands on a line of its own.
