@@ -355,8 +355,12 @@ impl<'a> Run<'a> {
     }
 
     fn path(&mut self) -> Result<Path, Why> {
-        let (path, repaired) = self.read(|reader| reader.name())?;
-        self.step(path.segs.len() / 4)?;
+        let (path, repaired, length) = self.read(|reader| {
+            let from = reader.at;
+            let (path, repaired) = reader.name()?;
+            Ok((path, repaired, reader.at - from))
+        })?;
+        self.step(length as usize / 16)?;
         if repaired {
             self.remark(format_args!("letters that cannot be in a name were replaced: {path}"));
         }
@@ -932,8 +936,13 @@ impl<'a> Run<'a> {
             let scope = frame.scope;
             code::skip(&table.code, frame.statement, end, depth, |path| tree.arguments(scope, path))
         });
-        frame.at = next.unwrap_or(end);
+        let next = next.unwrap_or(end);
+        let passed = next.saturating_sub(frame.statement);
+        frame.at = next;
         frame.end = end;
+        // In a loop this happens again and again, so it counts as well. If it
+        // was too much, the next step says so.
+        self.steps = self.steps.saturating_add(passed / 4);
     }
 
     /// Notes an object that was made: a method takes it along when it ends.

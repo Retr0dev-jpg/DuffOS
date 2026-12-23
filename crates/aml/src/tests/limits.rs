@@ -45,6 +45,17 @@ fn large_values_cost_steps_as_well() {
 }
 
 #[test]
+fn what_is_passed_over_costs_steps_as_well() {
+    let mut bench = Bench::with(2, Limits { steps: 10_000, ..Limits::default() }, &[&def_name("CNTR", ZERO)]);
+    // A name as long as a table can make it, that leads nowhere.
+    let nowhere = [&b"^".repeat(100_000)[..], b"NOPE"].concat();
+    let round = [&op(op::INCREMENT, &[&name("CNTR")])[..], &store(ONE, &nowhere)];
+    let loaded = bench.load(&[&repeat(ONE, &round)]);
+    assert_eq!(loaded.faults.last().unwrap().why, Why::TooManySteps);
+    assert!(bench.get("CNTR").integer().unwrap() <= 2);
+}
+
+#[test]
 fn only_so_much_can_be_begun_at_once() {
     let limits = Limits { depth: 20, ..Limits::default() };
     // The method and the `Return` count too.
@@ -130,6 +141,9 @@ fn all_together_can_hold_only_so_much() {
     assert!(before < 150_000 && bench.machine.held_bytes() <= 200_000);
     // What is there still answers.
     assert_eq!(bench.get("GOOD"), number(5));
+    // A table that is a copy counts itself.
+    let more = bench.machine.load(&mut bench.host, "MORE", NOOP.repeat(100_000));
+    assert_eq!(more.unwrap_err().why, Why::OutOfMemory);
 }
 
 #[test]

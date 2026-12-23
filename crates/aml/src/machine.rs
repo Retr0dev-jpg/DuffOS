@@ -176,6 +176,9 @@ impl Machine {
         let number = u16::try_from(self.tables.len()).map_err(|_| Why::TooManyTables)?;
         let end = u32::try_from(code.len()).ok().filter(|end| end.checked_add(HEADER).is_some()).ok_or(Why::TooLarge)?;
         if let Cow::Owned(copy) = &code {
+            if self.held_bytes().saturating_add(copy.len()) > self.limits.memory_bytes {
+                return Err(Why::OutOfMemory.into());
+            }
             self.copied_tables += copy.len();
         }
         self.tables.push(Table { name: name.to_string(), code });
