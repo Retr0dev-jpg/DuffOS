@@ -42,12 +42,17 @@ line "sync"
 wait-serial "shell? /> " 20
 reject-serial "[FAILED]"
 
-# From here on it answers no more, neither to who reads nor to who writes.
-monitor "block_set_io_throttle disk0 16 0 0 0 0 0"
+# From here on it answers no more, neither to who reads nor to who writes: one
+# sector takes a minute. Which of the two commands makes the second request that
+# is not answered depends on what the file system still knows.
+monitor "block_set_io_throttle disk0 8 0 0 0 0 0"
 line "cat docs/explorer.txt"
-wait-serial "[FAILED] NVMe controller at 00:02.0 — it did not answer in time, and that was so before it was reset, too; it is not used until the next start" 60
-wait-serial "shell| cat: docs/explorer.txt: disk error (device" 20
+wait-serial "shell| cat: docs/explorer.txt: disk error (device" 90
 wait-serial "shell? /> " 20
+line "cat docs/shell.txt"
+wait-serial "shell| cat: docs/shell.txt: disk error (device" 90
+wait-serial "shell? /> " 20
+expect-serial "[FAILED] NVMe controller at 00:02.0 — it did not answer in time, and that was so before it was reset, too; it is not used until the next start"
 line "cat samples/hello.txt"
 wait-serial "shell| cat: samples/hello.txt: disk error (device reported an error)" 5
 wait-serial "shell? /> " 20
