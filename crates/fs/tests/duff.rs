@@ -797,7 +797,8 @@ fn a_disk_that_cannot_be_written_to_can_be_read() {
     disk.fail_with = Some(BlockError::DeviceError);
     assert_eq!(Duff::mount(disk, clock).err(), Some(FsError::Disk(BlockError::DeviceError)));
 
-    /// A disk that has a switch for write protection.
+    /// A disk that has a switch for write protection, and that knows no flush
+    /// while it is on.
     struct Protected(MemoryDisk, Rc<Cell<bool>>);
     impl BlockDevice for Protected {
         fn sector_count(&self) -> u64 {
@@ -810,7 +811,7 @@ fn a_disk_that_cannot_be_written_to_can_be_read() {
             if self.1.get() { Err(BlockError::DeviceError) } else { self.0.write(lba, data) }
         }
         fn flush(&mut self) -> Result<(), BlockError> {
-            self.0.flush()
+            if self.1.get() { Err(BlockError::DeviceError) } else { self.0.flush() }
         }
     }
     let mut volume = mount(new_image(8 * MIB));
@@ -819,12 +820,16 @@ fn a_disk_that_cannot_be_written_to_can_be_read() {
     let mut volume = Duff::mount(Protected(volume.into_device(), protected.clone()), clock).unwrap();
     // What the journal has is there all the same.
     assert_eq!(read_all(&mut volume, "/file"), b"contents");
-    assert_eq!(volume.health().read_only, Some("its disk cannot be written to"));
+    let health = Health { read_only: Some("its disk cannot be written to"), marked: false, unsynced: true };
+    assert_eq!(volume.health(), health);
     assert_eq!(volume.remove("/file"), Err(FsError::Disk(BlockError::DeviceError)));
     assert_eq!(volume.sync(), Err(FsError::Disk(BlockError::DeviceError)));
     assert_eq!(read_all(&mut volume, "/file"), b"contents");
-    // The switch is moved while the volume is in use.
+    // The switch is moved while the volume is in use, and the next sync that
+    // comes by itself completes what was left.
     protected.set(false);
+    volume.sync().unwrap();
+    assert_eq!(volume.health(), Health { read_only: None, marked: false, unsynced: false });
     volume.remove("/file").unwrap();
     assert_eq!(volume.health(), Health { read_only: None, marked: false, unsynced: true });
     volume.unmount().unwrap();

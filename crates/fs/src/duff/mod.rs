@@ -858,7 +858,9 @@ impl<D: BlockDevice> FileSystem for Duff<D> {
                 _ => stuck,
             },
             marked: self.needs_check(),
-            unsynced: self.store.is_unsynced(),
+            // Nor may what a power cut has left in the journal, if it could not
+            // be completed. Whoever hears that tries again with a sync.
+            unsynced: self.store.is_unsynced() || self.log_is_in_doubt() && !self.frozen,
         }
     }
 
