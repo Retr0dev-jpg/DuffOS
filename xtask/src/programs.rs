@@ -8,7 +8,9 @@
 //! each that is part of the image where it goes on the volume. A path that
 //! ends with `.duff` stands for the package of the program: the program's
 //! file and what lies in the folder `files` beside its sources, packed the
-//! way the Installer reads it.
+//! way the Installer reads it. The word `float` between the two says that the
+//! program calculates with floating-point numbers and is built for the Rust
+//! target that uses the registers for them.
 //!
 //! The programs are built once, in release mode, for every kind of image:
 //! they have no test features. What a test kernel wants from a program it
@@ -26,7 +28,13 @@ use duffos_registry::programs as known;
 use crate::{Paths, Result};
 
 /// The Rust target the programs are built for.
-pub const TARGET: &str = "x86_64-unknown-none";
+const TARGET_PLAIN: &str = "x86_64-unknown-none";
+/// The one for programs that calculate with floating-point numbers. Nothing
+/// of Linux gets into them: `.cargo/config.toml` in the folder of the programs
+/// says why it is this target.
+const TARGET_FLOAT: &str = "x86_64-unknown-linux-musl";
+/// The word in the list that makes the difference.
+const FLOAT: &str = "float";
 /// The variable of the environment that names the folder of the programs.
 pub const FOLDER_VARIABLE: &str = "DUFFOS_APPS";
 /// The folder of the programs, next to the repository, if nothing else is
@@ -73,7 +81,16 @@ impl Program {
 #[derive(Debug, PartialEq, Eq)]
 struct Listed {
     package: String,
+    /// Whether it calculates with floating-point numbers.
+    float: bool,
     volume_path: Vec<String>,
+}
+
+impl Listed {
+    /// The Rust target the program is built for.
+    fn target(&self) -> &'static str {
+        if self.float { TARGET_FLOAT } else { TARGET_PLAIN }
+    }
 }
 
 /// Takes the path of a file on the volume apart: the folders and the name of
@@ -89,9 +106,10 @@ pub fn names_in(path: &str) -> std::result::Result<Vec<String>, &'static str> {
     Ok(names)
 }
 
-/// Reads the list of the programs: on each line the name of a package and,
-/// if its program is part of the image, the path of its file on the
-/// volume. Lines that are empty or begin with `#` say nothing.
+/// Reads the list of the programs: on each line the name of a package, the
+/// word `float` if it calculates with floating-point numbers, and, if its
+/// program is part of the image, the path of its file on the volume. Lines
+/// that are empty or begin with `#` say nothing.
 fn parse_list(text: &str) -> Result<Vec<Listed>> {
     let mut listed: Vec<Listed> = Vec::new();
     for (index, line) in text.lines().enumerate() {
@@ -100,8 +118,11 @@ fn parse_list(text: &str) -> Result<Vec<Listed>> {
             continue;
         }
         let wrong = |what: &str| format!("{LIST_FILE}, line {}: {what}", index + 1);
-        let (package, path) = line.split_once(char::is_whitespace).unwrap_or((line, ""));
-        let path = path.trim();
+        let (package, rest) = line.split_once(char::is_whitespace).unwrap_or((line, ""));
+        let rest = rest.trim_start();
+        let (word, behind) = rest.split_once(char::is_whitespace).unwrap_or((rest, ""));
+        let float = word == FLOAT;
+        let path = if float { behind.trim() } else { rest };
         let volume_path = if path.is_empty() { Vec::new() } else { names_in(path).map_err(wrong)? };
         if listed.iter().any(|other| other.package == package) {
             return Err(wrong("this package is listed twice").into());
@@ -116,6 +137,7 @@ fn parse_list(text: &str) -> Result<Vec<Listed>> {
         }
         listed.push(Listed {
             package: package.to_string(),
+            float,
             volume_path,
         });
     }
@@ -183,21 +205,69 @@ pub fn folder(paths: &Paths) -> Result<PathBuf> {
     Ok(folder)
 }
 
-/// Fails with words that say what to do if the Rust target of the programs
+/// The targets that programs of the list are built for.
+fn targets(listed: &[Listed]) -> Vec<&'static str> {
+    [TARGET_PLAIN, TARGET_FLOAT]
+        .into_iter()
+        .filter(|target| listed.iter().any(|program| program.target() == *target))
+        .collect()
+}
+
+/// Fails with words that say what to do if a Rust target the programs need
 /// is not installed.
-fn check_target(folder: &Path) -> Result<()> {
+fn check_targets(folder: &Path, targets: &[&str]) -> Result<()> {
     let output = Command::new("rustc").current_dir(folder).args(["--print", "sysroot"]).output();
     let Ok(output) = output else {
         // Without `rustc` to ask, the build itself says what is wrong.
         return Ok(());
     };
     let sysroot = PathBuf::from(String::from_utf8_lossy(&output.stdout).trim());
-    if output.status.success() && !sysroot.join("lib").join("rustlib").join(TARGET).join("lib").is_dir() {
-        return Err(format!(
-            "the Rust target {TARGET}, which the programs of DuffOS are built for, is not installed.\n\
-             Install it once with: rustup target add {TARGET}"
-        )
-        .into());
+    if !output.status.success() {
+        return Ok(());
+    }
+    let is_there = |target: &&str| sysroot.join("lib").join("rustlib").join(target).join("lib").is_dir();
+    let missing: Vec<&str> = targets.iter().copied().filter(|target| !is_there(target)).collect();
+    if missing.is_empty() { Ok(()) } else { Err(missing_targets(&missing).into()) }
+}
+
+/// What is said when these targets are not installed: what each is for, and
+/// what to type.
+fn missing_targets(missing: &[&str]) -> String {
+    let mut words = String::new();
+    for target in missing {
+        let what = if *target == TARGET_FLOAT {
+            "the programs of DuffOS that calculate with floating-point numbers"
+        } else {
+            "the programs of DuffOS"
+        };
+        words.push_str(&format!("the Rust target {target}, which {what} are built for, is not installed.\n"));
+    }
+    let them = if missing.len() == 1 { "it" } else { "them" };
+    words.push_str(&format!("Install {them} once with: rustup target add {}", missing.join(" ")));
+    words
+}
+
+/// Has Cargo build those programs of the list that are for this target.
+fn compile(folder: &Path, listed: &[Listed], target: &str) -> Result<()> {
+    let cargo = env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
+    let mut command = Command::new(cargo);
+    command.current_dir(folder);
+    command.args(["build", "--release", "--target", target]);
+    // The compiler would write the place of the system's sources on this
+    // machine into every program. It writes one name for it instead, so
+    // that the same sources make the same programs wherever they lie.
+    if let Some(hidden) = duffos_pack::host::hide_the_place(folder, target) {
+        command.args(["--config", &hidden]);
+    }
+    for program in listed.iter().filter(|program| program.target() == target) {
+        command.args(["--package", &program.package]);
+    }
+    // The options that link a program to its address are in the folder's
+    // own `.cargo/config.toml`; flags from the environment would take
+    // their place.
+    command.env_remove("RUSTFLAGS").env_remove("CARGO_ENCODED_RUSTFLAGS");
+    if !command.status()?.success() {
+        return Err(format!("the build of the programs in {} failed", folder.display()).into());
     }
     Ok(())
 }
@@ -212,33 +282,17 @@ pub fn build(paths: &Paths) -> Result<Vec<Program>> {
     if listed.is_empty() {
         return Ok(Vec::new());
     }
-    check_target(&folder)?;
-
-    let cargo = env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
-    let mut command = Command::new(cargo);
-    command.current_dir(&folder);
-    command.args(["build", "--release", "--target", TARGET]);
-    // The compiler would write the place of the system's sources on this
-    // machine into every program. It writes one name for it instead, so
-    // that the same sources make the same programs wherever they lie.
-    if let Some(hidden) = duffos_pack::host::hide_the_place(&folder, TARGET) {
-        command.args(["--config", &hidden]);
-    }
-    for program in &listed {
-        command.args(["--package", &program.package]);
-    }
-    // The options that link a program to its address are in the folder's
-    // own `.cargo/config.toml`; flags from the environment would take
-    // their place.
-    command.env_remove("RUSTFLAGS").env_remove("CARGO_ENCODED_RUSTFLAGS");
-    if !command.status()?.success() {
-        return Err(format!("the build of the programs in {} failed", folder.display()).into());
+    let targets = targets(&listed);
+    check_targets(&folder, &targets)?;
+    for target in targets {
+        compile(&folder, &listed, target)?;
     }
 
-    let target = env::var_os("CARGO_TARGET_DIR").map(PathBuf::from).unwrap_or_else(|| folder.join("target"));
-    let output = target.join(TARGET).join("release");
+    let built = env::var_os("CARGO_TARGET_DIR").map(PathBuf::from).unwrap_or_else(|| folder.join("target"));
     let mut programs = Vec::new();
-    for Listed { package, volume_path } in listed {
+    for program in listed {
+        let output = built.join(program.target()).join("release");
+        let Listed { package, volume_path, .. } = program;
         let file = output.join(&package);
         let bytes = fs::read(&file).map_err(|error| format!("cannot read the program {}: {error}", file.display()))?;
         let image = duffos_exe::parse(&bytes)
@@ -337,10 +391,12 @@ mod tests {
             [
                 Listed {
                     package: "hello".into(),
+                    float: false,
                     volume_path: vec!["samples".into(), "hello.app".into()],
                 },
                 Listed {
                     package: "notepad".into(),
+                    float: false,
                     volume_path: vec!["System".into(), "Apps".into(), "Notepad.app".into()],
                 },
             ]
@@ -352,18 +408,57 @@ mod tests {
             [
                 Listed {
                     package: "clock".into(),
+                    float: false,
                     volume_path: vec![],
                 },
                 Listed {
                     package: "hello".into(),
+                    float: false,
                     volume_path: vec!["samples".into(), "hello.app".into()],
                 },
                 Listed {
                     package: "other".into(),
+                    float: false,
                     volume_path: vec![],
                 },
             ]
         );
+    }
+
+    #[test]
+    fn a_program_with_floating_point_is_built_for_another_target() {
+        let listed = parse_list("hello /samples/hello.app\ncurves  float\t/samples/curves.app\nplotter float\n").unwrap();
+        let read: Vec<(&str, &str, String)> = listed
+            .iter()
+            .map(|program| (program.package.as_str(), program.target(), program.volume_path.join("/")))
+            .collect();
+        assert_eq!(
+            read,
+            [
+                ("hello", TARGET_PLAIN, "samples/hello.app".into()),
+                ("curves", TARGET_FLOAT, "samples/curves.app".into()),
+                ("plotter", TARGET_FLOAT, String::new()),
+            ]
+        );
+        // Cargo is called once for each target there is a program for.
+        assert_eq!(targets(&listed), [TARGET_PLAIN, TARGET_FLOAT]);
+        assert_eq!(targets(&listed[..1]), [TARGET_PLAIN]);
+        assert_eq!(targets(&listed[1..]), [TARGET_FLOAT]);
+        assert!(targets(&[]).is_empty());
+        // The word is written the way it is written, and stands before the
+        // path; a package may have its name.
+        assert!(parse_list("curves Float /samples/curves.app").is_err());
+        assert!(parse_list("curves /samples/curves.app\nfloat /samples/float.app").is_ok_and(|listed| !listed[1].float));
+    }
+
+    #[test]
+    fn a_target_that_is_missing_is_said_with_what_to_type() {
+        let words = missing_targets(&[TARGET_FLOAT]);
+        assert!(words.contains("that calculate with floating-point numbers are built for, is not installed"), "{words}");
+        assert!(words.ends_with("\nInstall it once with: rustup target add x86_64-unknown-linux-musl"), "{words}");
+        let words = missing_targets(&[TARGET_PLAIN, TARGET_FLOAT]);
+        assert_eq!(words.lines().count(), 3);
+        assert!(words.ends_with("\nInstall them once with: rustup target add x86_64-unknown-none x86_64-unknown-linux-musl"), "{words}");
     }
 
     #[test]
@@ -381,6 +476,7 @@ mod tests {
             ("hello samples/hello.app", 1),
             ("hello /samples/", 1),
             ("hello /", 1),
+            ("curves float samples/curves.app", 1),
             ("# fine\nhello /samples/../hello.app", 2),
             ("hello /a.app\nhello /b.app", 2),
             ("hello /Samples/Hello.app\nfaults /samples/hello.APP", 2),

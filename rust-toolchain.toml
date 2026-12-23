@@ -1,4 +1,5 @@
 [toolchain]
 channel = "stable"
-# The kernel is built for the first, the programs for the second.
-targets = ["x86_64-unknown-uefi", "x86_64-unknown-none"]
+# The kernel is built for the first, the programs for the second, and those
+# that calculate with floating-point numbers for the third.
+targets = ["x86_64-unknown-uefi", "x86_64-unknown-none", "x86_64-unknown-linux-musl"]

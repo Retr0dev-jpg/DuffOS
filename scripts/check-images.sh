@@ -39,6 +39,8 @@ iso=build/duffos.iso
 # The folder of the programs, and where Cargo leaves what it builds there.
 apps=${DUFFOS_APPS:-../DuffOS Apps}
 built="$apps/target/x86_64-unknown-none/release"
+# The same for the programs that calculate with floating-point numbers.
+built_float="$apps/target/x86_64-unknown-linux-musl/release"
 
 work=$(mktemp -d)
 # What a root file system has to hold; see "expected_volume".
@@ -135,10 +137,17 @@ expected_volume() {
     cp -R rootfs/. "$expected"
     while read -r package place rest; do
         case "$package" in ""|"#"*) continue ;; esac
+        from=$built
+        # The word "float" before the path: the program was built for the other
+        # Rust target.
+        if [ "$place" = float ]; then
+            from=$built_float
+            place=$rest
+        fi
         [ -n "$place" ] || continue
         case "$place" in
-            *.duff) file="$built/$package.duff" ;;
-            *) file="$built/$package" ;;
+            *.duff) file="$from/$package.duff" ;;
+            *) file="$from/$package" ;;
         esac
         [ -f "$file" ] || fail "$file is missing: $apps/programs.txt puts it on the volume as $place"
         mkdir -p "$expected$(dirname "$place")"
