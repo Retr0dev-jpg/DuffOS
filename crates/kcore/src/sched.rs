@@ -259,6 +259,10 @@ struct Cpu {
 pub struct Sched<const TASKS: usize, const CPUS: usize> {
     queues: Queues<TASKS>,
     tasks: [Task; TASKS],
+    /// The end of the slots that have ever had a task. The lowest free one is given out
+    /// first, so whoever looks at all tasks need not go through a table that is mostly
+    /// empty.
+    end: usize,
     cpus: [Cpu; CPUS],
     /// The processors that take tasks, a bit for each.
     in_use: u64,
@@ -278,6 +282,7 @@ impl<const TASKS: usize, const CPUS: usize> Sched<TASKS, CPUS> {
         Self {
             queues: Queues::new(),
             tasks: [Task::NONE; TASKS],
+            end: 0,
             cpus: [Cpu { current: None, charged: 0, over: false, strict_until: 0 }; CPUS],
             in_use: 0,
             looks: 0,
@@ -331,6 +336,7 @@ impl<const TASKS: usize, const CPUS: usize> Sched<TASKS, CPUS> {
     /// The code that runs on the processor becomes the task in the slot `slot`, for this
     /// processor alone.
     pub fn adopt(&mut self, at: At, slot: usize, level: Level) {
+        self.end = self.end.max(slot + 1);
         self.tasks[slot] =
             Task { state: State::Running, level, cpu: at.cpu, pinned: true, left: self.turn as i64, ..Task::NONE };
         self.cpus[at.cpu] = Cpu { current: Some(slot), charged: at.now, over: false, strict_until: 0 };
@@ -339,6 +345,7 @@ impl<const TASKS: usize, const CPUS: usize> Sched<TASKS, CPUS> {
     /// There is a new task in the slot `slot`, which was free. It runs on any processor, or
     /// on `only` alone.
     pub fn add(&mut self, at: At, slot: usize, level: Level, only: Option<usize>) {
+        self.end = self.end.max(slot + 1);
         self.tasks[slot] = Task {
             state: State::Ready,
             level,
@@ -490,7 +497,7 @@ impl<const TASKS: usize, const CPUS: usize> Sched<TASKS, CPUS> {
 
     /// Ends all waits whose time is up at the tick `tick`.
     pub fn end_waits(&mut self, at: At, tick: u64) {
-        for slot in 0..TASKS {
+        for slot in 0..self.end {
             let task = self.tasks[slot];
             if task.until.is_some_and(|until| until <= tick) {
                 self.make_ready(at, slot, Need::Now);
@@ -568,13 +575,13 @@ impl<const TASKS: usize, const CPUS: usize> Sched<TASKS, CPUS> {
 
     /// Those who wait for the mutex `mutex`.
     fn waiting_for(&self, mutex: usize) -> impl Iterator<Item = usize> {
-        (0..TASKS).filter(move |&slot| self.tasks[slot].state == State::Locked && self.tasks[slot].mutex == mutex)
+        (0..self.end).filter(move |&slot| self.tasks[slot].state == State::Locked && self.tasks[slot].mutex == mutex)
     }
 
     /// Everybody who waits for the mutex `mutex` does so behind `behind` from here on, and
     /// lends to that one.
     fn stand_behind(&mut self, mutex: usize, behind: Option<usize>) {
-        for slot in 0..TASKS {
+        for slot in 0..self.end {
             let task = &mut self.tasks[slot];
             if task.state != State::Locked || task.mutex != mutex {
                 continue;
@@ -592,7 +599,7 @@ impl<const TASKS: usize, const CPUS: usize> Sched<TASKS, CPUS> {
     /// Works out what the task in the slot `slot` is lent, and what follows from that for
     /// those that it waits for itself.
     fn reckon_lent(&mut self, slot: usize) {
-        let lent = (0..TASKS)
+        let lent = (0..self.end)
             .map(|other| &self.tasks[other])
             .filter(|task| task.state == State::Locked && task.behind == Some(slot))
             .map(Task::runs_at)
@@ -850,7 +857,10 @@ impl<const TASKS: usize, const CPUS: usize> Sched<TASKS, CPUS> {
     /// Looks through the books for something that cannot be, and says what it is. For
     /// tests.
     pub fn mistake(&self) -> Option<&'static str> {
-        for slot in 0..TASKS {
+        if self.tasks[self.end..].iter().any(|task| task.state != State::Finished) {
+            return Some("there is a task where nobody looks for one");
+        }
+        for slot in 0..self.end {
             let task = &self.tasks[slot];
             let runs = (0..CPUS).filter(|&cpu| self.cpus[cpu].current == Some(slot)).count();
             if runs != usize::from(task.state == State::Running) {
@@ -859,7 +869,7 @@ impl<const TASKS: usize, const CPUS: usize> Sched<TASKS, CPUS> {
             if (task.state == State::Ready) != self.queues.line_of(slot).is_some() {
                 return Some("a task stands in line that should not, or the other way round");
             }
-            let lent = (0..TASKS)
+            let lent = (0..self.end)
                 .map(|other| &self.tasks[other])
                 .filter(|other| other.state == State::Locked && other.behind == Some(slot))
                 .map(Task::runs_at)
