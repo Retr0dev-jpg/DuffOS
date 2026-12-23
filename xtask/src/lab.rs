@@ -148,7 +148,10 @@ impl Order {
             "time" => match word(1)? {
                 "on" => Order::TimeServer(true),
                 "off" => Order::TimeServer(false),
-                date => Order::Time(seconds_of(date, word(2)?)?),
+                date => {
+                    let date = date_of(date, word(2)?).map_err(|error| format!("lab: {error}"))?;
+                    Order::Time(date.to_seconds().ok_or("lab: there is no such date")?)
+                }
             },
             "connect" => Order::Connect(word(1)?.parse()?, word(2)?.to_string()),
             other => return Err(format!("lab: unknown step {other:?}").into()),
@@ -156,28 +159,29 @@ impl Order {
     }
 }
 
-/// Seconds since 1970 of a date `2026-07-01` and a time `08:30:00`.
-fn seconds_of(date: &str, time: &str) -> Result<i64> {
-    let numbers = |text: &str, between: char| -> Option<[u32; 3]> {
-        let mut parts = text.split(between).map(|part| part.parse::<u32>().ok());
+/// The moment that a date `2026-07-01` and a time `08:30:00` name, as a
+/// script writes them.
+pub fn date_of(date: &str, time: &str) -> Result<Date> {
+    let numbers = |text: &str, between: char| -> Option<[u16; 3]> {
+        let mut parts = text.split(between).map(|part| part.parse::<u16>().ok());
         let numbers = [parts.next()??, parts.next()??, parts.next()??];
         parts.next().is_none().then_some(numbers)
     };
-    let wrong = || format!("lab: {date} {time} is not a date and a time (2026-07-01 08:30:00)");
-    let [year, month, day] = numbers(date, '-').ok_or_else(wrong)?;
-    let [hour, minute, second] = numbers(time, ':').ok_or_else(wrong)?;
-    let date = Date {
-        year: u16::try_from(year).map_err(|_| wrong())?,
-        month: month as u8,
-        day: day as u8,
-        hour: hour as u8,
-        minute: minute as u8,
-        second: second as u8,
+    let read = || -> Option<Date> {
+        let [year, month, day] = numbers(date, '-')?;
+        let [hour, minute, second] = numbers(time, ':')?;
+        let small = |number: u16| u8::try_from(number).ok();
+        let date = Date {
+            year,
+            month: small(month)?,
+            day: small(day)?,
+            hour: small(hour)?,
+            minute: small(minute)?,
+            second: small(second)?,
+        };
+        date.is_valid().then_some(date)
     };
-    if month > 12 || day > 31 || hour > 23 || minute > 59 || second > 59 {
-        return Err(wrong().into());
-    }
-    date.to_seconds().ok_or_else(|| wrong().into())
+    read().ok_or_else(|| format!("{date} {time} is not a date and a time (2026-07-01 08:30:00)").into())
 }
 
 /// The content of a file of `lab bytes`: lines of text that say where in

@@ -65,6 +65,13 @@ type Step = fn(&mut Runner, &Words) -> Result<()>;
 const AREAS: &[&Area] =
     &[&options::AREA, &firmware::AREA, &disk::AREA, &input::AREA, &network::AREA, &expect::AREA];
 
+/// The steps that do something to the machine, along with those whose name
+/// begins with `mouse-`. A wait behind one of them is for what comes of it:
+/// text that was in the log before it says nothing about that, and the
+/// runner remarks on it.
+const ACTIONS: &[&str] =
+    &["key", "key-down", "key-up", "type", "line", "usb-plug", "usb-unplug", "cable", "lab", "monitor"];
+
 /// The words of one option or step.
 struct Words {
     /// The first one, which says what it is.
@@ -319,6 +326,9 @@ pub fn run_in(
 
     for Command { line_number, step, words } in &commands {
         runner.say(&format!("{} {}", words.name, words.words.join(" ")));
+        if ACTIONS.contains(&words.name.as_str()) || words.name.starts_with("mouse-") {
+            runner.log.action();
+        }
         if let Err(error) = step(&mut runner, words) {
             return Err(format!("{}:{line_number}: {} failed: {error}", script.display(), words.name).into());
         }

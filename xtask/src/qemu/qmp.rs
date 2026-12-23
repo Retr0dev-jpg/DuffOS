@@ -12,6 +12,69 @@ pub struct Qmp {
     writer: TcpStream,
 }
 
+/// One of several screens of a machine.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Screen {
+    /// The display adapter it is on, by its `id`.
+    pub device: String,
+    /// Which one, on an adapter with several: counted from 0.
+    pub head: u32,
+}
+
+/// The command that saves the picture of a screen in a file.
+fn screendump(file: &str, format: &str, screen: Option<&Screen>) -> String {
+    let from = screen.map(|Screen { device, head }| format!(r#","device":{},"head":{head}"#, json_string(device)));
+    format!(
+        r#"{{"execute":"screendump","arguments":{{"filename":{},"format":"{format}"{}}}}}"#,
+        json_string(file),
+        from.unwrap_or_default()
+    )
+}
+
+/// What a processor of the machine is at, as `info registers` tells it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Processor {
+    /// The address of the instruction it is at.
+    place: String,
+    /// It takes no interrupts.
+    masked: bool,
+    /// It waits for an interrupt (`hlt`).
+    halted: bool,
+}
+
+impl Processor {
+    /// Whether it has nothing to do, `before` being what it was at when it
+    /// was last looked at. One that the system does not use is kept by the
+    /// firmware in a loop that takes no interrupts and goes nowhere.
+    fn rests(&self, before: Option<&Processor>) -> bool {
+        self.halted || (self.masked && before.is_some_and(|before| before.masked && before.place == self.place))
+    }
+
+    /// Whether none of the processors has anything to do.
+    pub fn all_rest(now: &[Processor], before: &[Processor]) -> bool {
+        !now.is_empty() && now.iter().enumerate().all(|(index, processor)| processor.rests(before.get(index)))
+    }
+}
+
+/// Reads the answer to `info registers -a`: "RIP=...", "RFL=..." and
+/// "HLT=..." of each processor, among much else.
+fn processors_in(answer: &str) -> Option<Vec<Processor>> {
+    /// The flag that says whether a processor takes interrupts.
+    const INTERRUPTS: u64 = 1 << 9;
+    let value = |text: &str, name: &str| -> Option<String> {
+        let rest = &text[text.find(name)? + name.len()..];
+        Some(rest.chars().take_while(char::is_ascii_hexdigit).collect())
+    };
+    let each = answer.split("CPU#").skip(1).map(|processor| {
+        Some(Processor {
+            place: value(processor, "RIP=")?,
+            masked: u64::from_str_radix(&value(processor, "RFL=")?, 16).ok()? & INTERRUPTS == 0,
+            halted: value(processor, "HLT=")? == "1",
+        })
+    });
+    each.collect()
+}
+
 fn json_string(text: &str) -> String {
     let mut out = String::with_capacity(text.len() + 2);
     out.push('"');
@@ -107,27 +170,72 @@ impl Qmp {
         self.execute_raw(&json).map(drop)
     }
 
-    /// Saves a PNG screenshot of the guest display.
-    pub fn screenshot(&mut self, file: &str) -> Result<()> {
-        self.screendump(file, "png")
+    /// Saves a PNG screenshot of the guest display: of the first screen, or
+    /// of the one named.
+    pub fn screenshot(&mut self, file: &str, screen: Option<&Screen>) -> Result<()> {
+        self.execute_raw(&screendump(file, "png", screen)).map(drop)
     }
 
     /// Saves what the guest display shows as a PPM file: its pixels as they
     /// are, for whoever looks at them with a program.
     pub fn pixels(&mut self, file: &str) -> Result<()> {
-        self.screendump(file, "ppm")
+        self.execute_raw(&screendump(file, "ppm", None)).map(drop)
     }
 
-    fn screendump(&mut self, file: &str, format: &str) -> Result<()> {
-        let json = format!(
-            r#"{{"execute":"screendump","arguments":{{"filename":{},"format":"{format}"}}}}"#,
-            json_string(file)
-        );
-        self.execute_raw(&json).map(drop)
+    /// What each processor of the machine is at in this moment. Only under
+    /// emulation does QEMU know it.
+    pub fn processors(&mut self) -> Result<Vec<Processor>> {
+        let answer = self.hmp("info registers -a")?;
+        processors_in(&answer).ok_or_else(|| "QEMU does not say what the processors are at".into())
     }
 
     /// Asks QEMU to exit.
     pub fn quit(&mut self) {
         let _ = self.execute_raw(r#"{"execute":"quit"}"#);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_machine_rests_when_every_processor_does() {
+        let answer = |processors: &[(&str, &str, u8)]| {
+            let each = processors.iter().enumerate().map(|(number, (place, flags, halted))| {
+                format!(r"\r\nCPU#{number}\r\nRAX=0 RBX=1\r\nRIP={place} RFL={flags} [---Z-P-] CPL=0 HLT={halted}\r\nES =0000")
+            });
+            processors_in(&format!(r#"{{"return": "{}"}}"#, each.collect::<String>())).unwrap()
+        };
+        let one = answer(&[("000000001dbb23c2", "00000246", 1)]);
+        assert_eq!(one, [Processor { place: "000000001dbb23c2".into(), masked: false, halted: true }]);
+        assert!(Processor::all_rest(&one, &[]));
+        // One of two works.
+        let two = answer(&[("1dbb23c2", "00000246", 1), ("40001000", "00000202", 0)]);
+        assert!(!Processor::all_rest(&two, &two));
+        // One that nobody uses stands in the loop of the firmware; it has to
+        // be seen there twice.
+        let unused = answer(&[("1dbb23c2", "00000246", 1), ("1fb6b030", "00000046", 0)]);
+        assert!(!Processor::all_rest(&unused, &[]));
+        assert!(Processor::all_rest(&unused, &unused));
+        // With its interrupts off, but somewhere else: it works.
+        let moved = answer(&[("1dbb23c2", "00000246", 1), ("1fb6c777", "00000046", 0)]);
+        assert!(!Processor::all_rest(&moved, &unused));
+        // Not an answer to that question.
+        assert!(!Processor::all_rest(&processors_in(r#"{"return": ""}"#).unwrap(), &[]));
+        assert_eq!(processors_in("CPU#0 RIP=0"), None);
+    }
+
+    #[test]
+    fn a_picture_is_asked_for_of_the_first_screen_or_of_one_that_is_named() {
+        assert_eq!(
+            screendump("a \"b\".png", "png", None),
+            r#"{"execute":"screendump","arguments":{"filename":"a \"b\".png","format":"png"}}"#
+        );
+        let second = Screen { device: "two".into(), head: 1 };
+        assert_eq!(
+            screendump("shot.png", "png", Some(&second)),
+            r#"{"execute":"screendump","arguments":{"filename":"shot.png","format":"png","device":"two","head":1}}"#
+        );
     }
 }

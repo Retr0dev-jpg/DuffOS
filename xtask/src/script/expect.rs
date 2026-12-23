@@ -11,10 +11,21 @@
 //! expect-serial "<text>"        fail unless the serial log contains <text>
 //! reject-serial "<text>"        fail if the serial log contains <text>
 //! sleep <ms>
-//! shot <name>                   screenshot to build/shots/<name>.png
+//! shot <name> [<device> [<head>]]  screenshot to build/shots/<name>.png: of the screen,
+//!                               or of the one on the display adapter that `option
+//!                               qemu` gave the machine as `-device ...,id=<device>`,
+//!                               on an adapter with several the one with the number
+//!                               <head>, counted from 0
 //! wait-pixel <x> <y> <rrggbb> [secs]
 //!                               wait until the pixel there has this colour: for what
 //!                               is drawn and said nowhere
+//! wait-idle [secs]              wait until the machine has nothing left to do: until no
+//!                               processor has worked for a moment. What the log told
+//!                               last is drawn then, and what the last key set going is
+//!                               over. For the moment before a picture, in the place
+//!                               of a pause that is too short when the computer has
+//!                               much to do. Not while a program runs that never
+//!                               rests, and not with an accelerator
 //! monitor "<command>"           raw QEMU monitor command
 //! wait-exit [secs]              wait for QEMU to exit by itself
 //! quit                          stop QEMU now
@@ -38,8 +49,9 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use crate::Result;
+use crate::qemu::{PLAIN_EMULATION, Processor, Screen};
 
-use super::{Area, Runner, Words, pause};
+use super::{Area, Runner, ScriptOptions, Words, pause};
 
 pub(super) const AREA: Area = Area {
     options: &[],
@@ -52,13 +64,27 @@ pub(super) const AREA: Area = Area {
         ("sleep", sleep),
         ("shot", shot),
         ("wait-pixel", wait_pixel),
+        ("wait-idle", wait_idle),
         ("monitor", monitor),
         ("wait-exit", wait_exit),
         ("quit", quit),
     ],
     check_options: |_| Ok(()),
-    check_step: |_, _| Ok(()),
+    check_step,
 };
+
+fn check_step(options: &ScriptOptions, words: &Words) -> Result<()> {
+    if words.name == "wait-idle" && options.config.machine.accel != PLAIN_EMULATION {
+        return Err("wait-idle: QEMU does not know what the processors of an accelerator are at".into());
+    }
+    if words.name == "shot"
+        && let Some(screen) = screen_of(words)?
+        && !options.config.has_device(&screen.device)
+    {
+        return Err(format!("no `option qemu -device ...,id={}` gives the machine that screen", screen.device).into());
+    }
+    Ok(())
+}
 
 /// The numbers that `{n:<name>}` stood for, by their names.
 pub type Numbers = HashMap<String, String>;
@@ -222,6 +248,12 @@ pub(super) struct SerialLog {
     /// Serial output up to this byte offset has been consumed by
     /// `wait-serial`.
     cursor: usize,
+    /// How long the log was before the script last did something to the
+    /// machine: before the first of the keys it pressed one after the other
+    /// without a wait between them.
+    before_action: usize,
+    /// Whether the script has waited for something since then.
+    waited: bool,
 }
 
 impl SerialLog {
@@ -230,7 +262,15 @@ impl SerialLog {
     pub(super) fn new(folder: &Path) -> Self {
         let file = folder.join("serial.log");
         let _ = fs::remove_file(&file);
-        Self { file, cursor: 0 }
+        Self { file, cursor: 0, before_action: 0, waited: true }
+    }
+
+    /// The script is about to do something to the machine: press a key,
+    /// pull a cable.
+    pub(super) fn action(&mut self) {
+        if std::mem::take(&mut self.waited) {
+            self.before_action = self.text().len();
+        }
     }
 
     /// The serial log so far. DuffOS ends its lines with CR LF; here they
@@ -258,6 +298,10 @@ fn wait(runner: &mut Runner, words: &Words, look: Look) -> Result<()> {
         // is there.
         let found = found.filter(|found| gone || !expected.may_go_on(&rest[found.place.end..]));
         if let Some(found) = found {
+            runner.log.waited = true;
+            if from + found.place.end <= runner.log.before_action {
+                runner.say("this was in the log before what the script did last: nothing was waited for");
+            }
             runner.numbers.extend(found.numbers);
             if look == Look::Next {
                 runner.log.cursor += found.place.end;
@@ -298,11 +342,20 @@ fn sleep(_: &mut Runner, words: &Words) -> Result<()> {
     Ok(())
 }
 
+/// Which of several screens a step `shot` is about; `None` for the first.
+fn screen_of(words: &Words) -> Result<Option<Screen>> {
+    let Some(device) = words.words.get(1) else {
+        return Ok(None);
+    };
+    let head = if words.words.len() > 2 { words.number(2)? } else { 0 };
+    Ok(Some(Screen { device: device.clone(), head }))
+}
+
 fn shot(runner: &mut Runner, words: &Words) -> Result<()> {
     // QEMU may run in the folder of one of several machines; the
     // screenshots of all of them go to one folder.
     let file = format!("{}.png", words.text(0)?);
-    runner.qmp.screenshot(&runner.shots.join(&file).display().to_string())?;
+    runner.qmp.screenshot(&runner.shots.join(&file).display().to_string(), screen_of(words)?.as_ref())?;
     runner.say(&format!("screenshot saved to build/shots/{file}"));
     Ok(())
 }
@@ -324,6 +377,30 @@ fn wait_pixel(runner: &mut Runner, words: &Words) -> Result<()> {
         }
         pause(50);
     }
+}
+
+/// So often in a row the processors have to be found at rest, and so much
+/// time is between two looks: together longer than anything that is on its
+/// way needs to reach them, as a tick of the clock (10 ms) or an answer of
+/// the disk.
+const LOOKS: u32 = 8;
+const BETWEEN_LOOKS_MS: u64 = 20;
+
+fn wait_idle(runner: &mut Runner, words: &Words) -> Result<()> {
+    let timeout = words.seconds(0, 60)?;
+    let deadline = Instant::now() + timeout;
+    let mut before = Vec::new();
+    let mut at_rest = 0;
+    while at_rest < LOOKS {
+        if Instant::now() >= deadline {
+            return Err(format!("the machine is still at work after {} s", timeout.as_secs()).into());
+        }
+        let now = runner.qmp.processors()?;
+        at_rest = if Processor::all_rest(&now, &before) { at_rest + 1 } else { 0 };
+        before = now;
+        pause(BETWEEN_LOOKS_MS);
+    }
+    Ok(())
 }
 
 /// The colour of a pixel of a picture in the format PPM (`P6`, one byte for
@@ -379,11 +456,37 @@ fn quit(runner: &mut Runner, _: &Words) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::parse;
     use super::*;
 
     /// What of `log` the text `expected` stands for.
     fn found<'a>(expected: &str, log: &'a str) -> Option<&'a str> {
         Expected::new(expected).find(log, &Numbers::new()).map(|found| &log[found.place])
+    }
+
+    #[test]
+    fn a_picture_is_of_a_screen_the_machine_has() {
+        let two = "option qemu -vga none -device VGA,id=one -device secondary-vga,id=two\n";
+        for right in ["shot a", "shot a one", "shot a two", "shot a two 1"] {
+            assert!(parse(&format!("{two}{right}\n")).is_ok(), "{right}");
+        }
+        for wrong in ["shot a three", "shot a VGA", "shot a two x", "shot a two -1"] {
+            assert!(parse(&format!("{two}{wrong}\n")).is_err(), "{wrong}");
+        }
+        assert!(parse("shot a one\n").is_err());
+        let of = |words: &str| {
+            let words = words.split(' ').map(String::from).collect();
+            screen_of(&Words { name: "shot".into(), words }).unwrap()
+        };
+        assert_eq!(of("a"), None);
+        assert_eq!(of("a two"), Some(Screen { device: "two".into(), head: 0 }));
+        assert_eq!(of("a two 1"), Some(Screen { device: "two".into(), head: 1 }));
+    }
+
+    #[test]
+    fn only_an_emulated_machine_is_waited_for_until_it_rests() {
+        assert!(parse("wait-idle\nwait-idle 60\n").is_ok());
+        assert!(parse("option accel whpx\nwait-idle\n").is_err());
     }
 
     #[test]

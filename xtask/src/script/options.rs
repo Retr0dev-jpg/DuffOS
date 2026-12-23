@@ -6,6 +6,11 @@
 //! option accel <name>           accelerator: tcg (default) or whpx. A scenario whose
 //!                               accelerator QEMU cannot use here is skipped
 //! option memory <MiB>           guest RAM (default: 512)
+//! option clock <date> <time>    what the clock of the machine shows when it starts, as
+//!                               2026-07-01 10:20:00 (default: the time of this
+//!                               computer): for what depends on the time of day. It
+//!                               goes on from there; on a busy computer it can be a
+//!                               minute later before the desktop is there
 //! option features <list>        kernel cargo features
 //! option no-reboot              make QEMU exit when the guest resets
 //! option needs <what>           say that the scenario needs something that not every
@@ -19,6 +24,7 @@
 //! ```
 
 use crate::Result;
+use crate::lab;
 use crate::qemu::disk::Bus;
 use crate::qemu::firmware::SecureBoot;
 use crate::qemu::{self, Need, QemuConfig};
@@ -32,6 +38,7 @@ pub(super) const AREA: Area = Area {
         ("cpu", cpu),
         ("accel", accel),
         ("memory", memory),
+        ("clock", clock),
         ("features", features),
         ("no-reboot", no_reboot),
         ("needs", needs),
@@ -129,6 +136,11 @@ fn memory(options: &mut ScriptOptions, words: &Words) -> Result<()> {
     Ok(())
 }
 
+fn clock(options: &mut ScriptOptions, words: &Words) -> Result<()> {
+    options.config.machine.clock = Some(lab::date_of(words.text(0)?, words.text(1)?)?);
+    Ok(())
+}
+
 fn features(options: &mut ScriptOptions, words: &Words) -> Result<()> {
     options.features = Some(words.text(0)?.into());
     Ok(())
@@ -166,6 +178,16 @@ mod tests {
         assert_eq!(options.asked_of_qemu().collect::<Vec<_>>(), [("tcg", None)]);
         assert!(parse("option needs luck\n").is_err());
         assert!(parse("option needs\n").is_err());
+    }
+
+    #[test]
+    fn the_clock_is_set_to_a_moment_there_is() {
+        let clock = |script: &str| parse(script).map(|(options, _)| options.config.machine.clock.map(|date| date.to_string()));
+        assert_eq!(clock("sleep 5\n").unwrap(), None);
+        assert_eq!(clock("option clock 2026-07-01 10:20:00\n").unwrap().as_deref(), Some("2026-07-01 10:20:00"));
+        for wrong in ["", " 2026-07-01", " 2026-02-29 10:20:00", " 2026-07-01 24:00:00", " 2026-07-01 10:20", " now now"] {
+            assert!(clock(&format!("option clock{wrong}\n")).is_err(), "{wrong:?}");
+        }
     }
 
     #[test]

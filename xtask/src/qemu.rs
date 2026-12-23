@@ -14,6 +14,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
+use duffos_net::time::Date;
+
 use crate::Result;
 
 pub mod disk;
@@ -22,7 +24,7 @@ pub mod network;
 mod qmp;
 pub mod usb;
 
-pub use qmp::Qmp;
+pub use qmp::{Processor, Qmp, Screen};
 
 /// How to start the virtual machine.
 #[derive(Clone, Debug, Default)]
@@ -49,6 +51,9 @@ pub struct Machine {
     pub processors: Option<u32>,
     /// Guest RAM in MiB.
     pub memory_mib: u32,
+    /// What its clock shows when it starts; `None` for the time of this
+    /// computer.
+    pub clock: Option<Date>,
 }
 
 impl Default for Machine {
@@ -58,6 +63,7 @@ impl Default for Machine {
             cpu: None,
             processors: None,
             memory_mib: 512,
+            clock: None,
         }
     }
 }
@@ -77,8 +83,13 @@ impl Machine {
         }
         arguments.extend(["-m".into(), format!("{}M", self.memory_mib)]);
         // The clock of a PC shows the time of the place it stands in, which is
-        // also the time the files of the disk image are stamped with.
-        arguments.extend(["-rtc", "base=localtime"].map(String::from));
+        // also the time the files of the disk image are stamped with. One that
+        // is set to another time goes on from there.
+        let time = match self.clock {
+            None => "localtime".into(),
+            Some(date) => date.to_string().replace(' ', "T"),
+        };
+        arguments.extend(["-rtc".into(), format!("base={time}")]);
         arguments
     }
 }
@@ -125,6 +136,13 @@ impl QemuConfig {
     /// has, and perhaps how they are arranged.
     pub fn names_its_processors(&self) -> bool {
         self.machine.processors.is_some() || self.extra_args.iter().any(|argument| argument == PROCESSORS)
+    }
+
+    /// Whether the further arguments give the machine a device with this
+    /// name (`id=<name>`).
+    pub fn has_device(&self, name: &str) -> bool {
+        let arguments = self.extra_args.windows(2).filter(|pair| pair[0] == "-device");
+        arguments.flat_map(|pair| pair[1].split(',')).any(|property| property.strip_prefix("id=") == Some(name))
     }
 
     /// Whether there can be such a machine: one with more devices than it
@@ -336,6 +354,17 @@ mod tests {
         assert_eq!(cpu("tcg", None), "max");
         assert_eq!(cpu("whpx", None), "qemu64");
         assert_eq!(cpu("tcg", Some("Nehalem")), "Nehalem");
+    }
+
+    #[test]
+    fn the_clock_of_a_machine_can_be_set() {
+        let clock = |clock: Option<Date>| {
+            let arguments = Machine { clock, ..Machine::default() }.arguments();
+            arguments[arguments.iter().position(|argument| argument == "-rtc").unwrap() + 1].clone()
+        };
+        assert_eq!(clock(None), "base=localtime");
+        let date = Date { year: 2026, month: 7, day: 1, hour: 9, minute: 5, second: 0 };
+        assert_eq!(clock(Some(date)), "base=2026-07-01T09:05:00");
     }
 
     #[test]

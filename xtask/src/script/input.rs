@@ -35,6 +35,9 @@
 //!                               this size, as it does after another size was
 //!                               chosen in Settings: the pointer is in the middle
 //!                               of that screen then
+//! resized <width> <height>      say that the screen has got this size while the system
+//!                               runs: the pointer stays where it was, or goes to the
+//!                               nearest point there still is
 //! mouse-down | mouse-up | mouse-click      the left button
 //! mouse-double-click            two clicks of the left button in a row
 //! mouse-right-click             a click of the right button
@@ -67,6 +70,7 @@ pub(super) const AREA: Area = Area {
         ("mouse-move", mouse_move),
         ("mouse-to", mouse_to),
         ("screen", screen),
+        ("resized", resized),
         ("mouse-down", |runner, _| button(runner, 1, 60)),
         ("mouse-up", |runner, _| button(runner, 0, 60)),
         ("mouse-click", mouse_click),
@@ -82,6 +86,8 @@ pub(super) const AREA: Area = Area {
 };
 
 const KEY_HOLD_MS: u64 = 30;
+/// Between the end of one `sendkey` and the next.
+const KEY_REST_MS: u64 = 15;
 const KEY_GAP_MS: u64 = 45;
 
 fn usb_devices(options: &mut ScriptOptions, words: &Words) -> Result<()> {
@@ -109,6 +115,7 @@ fn usb_interrupts(options: &mut ScriptOptions, words: &Words) -> Result<()> {
 
 fn check_step(options: &ScriptOptions, words: &Words) -> Result<()> {
     let known = match words.name.as_str() {
+        "screen" | "resized" => return size_of_screen(words).map(drop),
         "usb-plug" => usb::device(words.text(0)?).is_some(),
         "usb-unplug" => {
             let name = words.text(0)?;
@@ -122,6 +129,7 @@ fn check_step(options: &ScriptOptions, words: &Words) -> Result<()> {
 
 /// The guest's screen, and where its pointer is as far as the movements
 /// sent tell.
+#[derive(Debug, Clone, Copy)]
 pub(super) struct Pointer {
     /// Size of the screen in pixels.
     screen: (i32, i32),
@@ -138,6 +146,18 @@ impl Pointer {
 
     fn on_screen(screen: (i32, i32)) -> Self {
         Self { screen, at: (screen.0 / 2, screen.1 / 2) }
+    }
+
+    /// The same pointer on a screen that has got another size under it.
+    fn resized(&self, screen: (i32, i32)) -> Self {
+        Self { screen, at: self.at }.moved(0, 0)
+    }
+
+    /// Where the pointer is after a movement: the guest does not let it
+    /// leave the screen.
+    fn moved(self, dx: i32, dy: i32) -> Self {
+        let within = |at: i32, length: i32| at.clamp(0, length - 1);
+        Self { screen: self.screen, at: (within(self.at.0 + dx, self.screen.0), within(self.at.1 + dy, self.screen.1)) }
     }
 }
 
@@ -186,9 +206,19 @@ fn key_for(ch: char) -> Option<String> {
     Some(name.to_string())
 }
 
+/// How long QEMU takes over `sendkey` with keys that are held together, as
+/// "ctrl-shift-s": it presses them one after the other, lets them go in the
+/// opposite order, and waits for the hold time after each of these.
+fn sendkey_ms(key: &str) -> u64 {
+    2 * key.split('-').count() as u64 * KEY_HOLD_MS
+}
+
+/// Presses a key and waits until it has been let go. QEMU returns at once,
+/// and what the script did meanwhile with the mouse or with `key-down` would
+/// overtake the keys that are still on their way.
 fn send_key(runner: &mut Runner, key: &str) -> Result<()> {
     runner.qmp.hmp(&format!("sendkey {key} {KEY_HOLD_MS}"))?;
-    pause(KEY_HOLD_MS + KEY_GAP_MS);
+    pause(sendkey_ms(key) + KEY_REST_MS);
     Ok(())
 }
 
@@ -211,13 +241,10 @@ fn line(runner: &mut Runner, words: &Words) -> Result<()> {
     send_key(runner, "ret")
 }
 
-/// Moves the guest's pointer and keeps track of where it is. The guest does
-/// not let it leave the screen.
+/// Moves the guest's pointer and keeps track of where it is.
 fn move_by(runner: &mut Runner, dx: i32, dy: i32) -> Result<()> {
     runner.qmp.hmp(&format!("mouse_move {dx} {dy}"))?;
-    let Pointer { screen, at } = &mut runner.pointer;
-    at.0 = (at.0 + dx).clamp(0, screen.0 - 1);
-    at.1 = (at.1 + dy).clamp(0, screen.1 - 1);
+    runner.pointer = runner.pointer.moved(dx, dy);
     Ok(())
 }
 
@@ -257,12 +284,21 @@ fn mouse_to(runner: &mut Runner, words: &Words) -> Result<()> {
 }
 
 fn screen(runner: &mut Runner, words: &Words) -> Result<()> {
+    runner.pointer = Pointer::on_screen(size_of_screen(words)?);
+    Ok(())
+}
+
+fn resized(runner: &mut Runner, words: &Words) -> Result<()> {
+    runner.pointer = runner.pointer.resized(size_of_screen(words)?);
+    Ok(())
+}
+
+fn size_of_screen(words: &Words) -> Result<(i32, i32)> {
     let (width, height): (i32, i32) = (words.number(0)?, words.number(1)?);
     if width < 1 || height < 1 {
         return Err(format!("{width}x{height} is not the size of a screen").into());
     }
-    runner.pointer = Pointer::on_screen((width, height));
-    Ok(())
+    Ok((width, height))
 }
 
 fn mouse_click(runner: &mut Runner, _: &Words) -> Result<()> {
@@ -321,6 +357,14 @@ mod tests {
     }
 
     #[test]
+    fn a_combination_of_keys_takes_longer_than_one_key() {
+        assert_eq!(sendkey_ms("ret"), 60);
+        assert_eq!(sendkey_ms("meta_l-x"), 120);
+        assert_eq!(sendkey_ms(&key_for('"').unwrap()), 120);
+        assert_eq!(sendkey_ms("ctrl-shift-s"), 180);
+    }
+
+    #[test]
     fn usb_devices_are_known_by_name() {
         let devices = |script: &str| parse(script).unwrap().0.config.usb.devices;
         assert_eq!(devices("sleep 5\n"), None);
@@ -360,5 +404,29 @@ mod tests {
         };
         assert_eq!(pointer("sleep 5\n"), ((1280, 800), (640, 400)));
         assert_eq!(pointer("option features test-mirror,small-screen\n"), ((640, 480), (320, 240)));
+    }
+
+    #[test]
+    fn the_pointer_does_not_leave_the_screen() {
+        let middle = Pointer::on_screen((800, 600));
+        assert_eq!(middle.moved(-100, 20).at, (300, 320));
+        assert_eq!(middle.moved(-500, 0).at, (0, 300));
+        assert_eq!(middle.moved(400, 300).at, (799, 599));
+    }
+
+    #[test]
+    fn a_screen_that_gets_another_size_leaves_the_pointer_where_it_is() {
+        let pointer = Pointer::on_screen((1280, 800)).moved(500, -300);
+        assert_eq!(pointer.at, (1140, 100));
+        let larger = pointer.resized((1920, 1080));
+        assert_eq!((larger.screen, larger.at), ((1920, 1080), (1140, 100)));
+        // On a smaller one it is at the edge, and only as far as it has to.
+        let smaller = pointer.resized((800, 600));
+        assert_eq!((smaller.screen, smaller.at), ((800, 600), (799, 100)));
+        // Back on the large one it stays there.
+        assert_eq!(smaller.resized((1280, 800)).at, (799, 100));
+        for wrong in ["resized\n", "resized 800\n", "resized 0 600\n", "screen 800 -1\n"] {
+            assert!(parse(wrong).is_err(), "{wrong:?}");
+        }
     }
 }
