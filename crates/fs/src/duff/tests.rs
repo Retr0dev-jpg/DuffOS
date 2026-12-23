@@ -15,6 +15,9 @@ mod cut;
 mod duff_check;
 mod history;
 mod lost;
+#[path = "../../tests/common/raw.rs"]
+mod raw;
+mod repair;
 #[path = "../../tests/common/sparse.rs"]
 mod sparse;
 
