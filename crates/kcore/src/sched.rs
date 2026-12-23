@@ -30,7 +30,9 @@
 //!
 //! Whoever has stood in line for [`Sched::set_times`]' patience, whatever its level, is
 //! the next as soon as a processor changes hands, and has a whole turn that nobody
-//! interrupts.
+//! interrupts. The turn after that one goes by the levels again: while a program in front
+//! computes, all others lose their patience at about the same time, and the desktop is to
+//! wait for one of them and not for all.
 //!
 //! # Mutexes
 //!
@@ -239,6 +241,9 @@ struct Cpu {
     charged: u64,
     /// Its turn was over at the last tick.
     over: bool,
+    /// The last one that it took had waited for too long. The next one it takes by the
+    /// levels.
+    owes: bool,
 }
 
 /// The books about all tasks and processors: room for `TASKS` and `CPUS` of them.
@@ -264,7 +269,7 @@ impl<const TASKS: usize, const CPUS: usize> Sched<TASKS, CPUS> {
         Self {
             queues: Queues::new(),
             tasks: [Task::NONE; TASKS],
-            cpus: [Cpu { current: None, charged: 0, over: false }; CPUS],
+            cpus: [Cpu { current: None, charged: 0, over: false, owes: false }; CPUS],
             in_use: 0,
             looks: 0,
             told: 0,
@@ -286,7 +291,7 @@ impl<const TASKS: usize, const CPUS: usize> Sched<TASKS, CPUS> {
     pub fn begin(&mut self, at: At) {
         self.in_use |= 1 << at.cpu;
         self.looks |= 1 << at.cpu;
-        self.cpus[at.cpu] = Cpu { current: None, charged: at.now, over: false };
+        self.cpus[at.cpu] = Cpu { current: None, charged: at.now, over: false, owes: false };
         self.settle(at);
     }
 
@@ -319,7 +324,7 @@ impl<const TASKS: usize, const CPUS: usize> Sched<TASKS, CPUS> {
     pub fn adopt(&mut self, at: At, slot: usize, level: Level) {
         self.tasks[slot] =
             Task { state: State::Running, level, cpu: at.cpu, pinned: true, left: self.turn as i64, ..Task::NONE };
-        self.cpus[at.cpu] = Cpu { current: Some(slot), charged: at.now, over: false };
+        self.cpus[at.cpu] = Cpu { current: Some(slot), charged: at.now, over: false, owes: false };
     }
 
     /// There is a new task in the slot `slot`, which was free. It runs on any processor, or
@@ -709,12 +714,13 @@ impl<const TASKS: usize, const CPUS: usize> Sched<TASKS, CPUS> {
     /// Takes the one that comes next out of the line, for the processor. `previous` is the one
     /// that it has run up to now.
     fn take_next(&mut self, at: At, previous: Option<usize>) -> Option<usize> {
+        let owes = core::mem::take(&mut self.cpus[at.cpu].owes);
         if self.in_use & 1 << at.cpu == 0 {
             return None;
         }
         let waited = |slot: usize| at.now.saturating_sub(self.queues.since(slot));
         let fits = |slot: usize| self.fits(slot, at.cpu);
-        let too_long = self.queues.oldest(fits).filter(|&slot| waited(slot) >= self.patience);
+        let too_long = self.queues.oldest(fits).filter(|&slot| !owes && waited(slot) >= self.patience);
         let (slot, woken) = match too_long {
             Some(slot) => (slot, false),
             None => {
@@ -732,6 +738,7 @@ impl<const TASKS: usize, const CPUS: usize> Sched<TASKS, CPUS> {
             }
         };
         self.queues.remove(slot);
+        self.cpus[at.cpu].owes = too_long.is_some();
         let turn = self.turn as i64;
         let task = &mut self.tasks[slot];
         task.state = State::Running;

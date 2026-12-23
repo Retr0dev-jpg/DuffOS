@@ -198,8 +198,41 @@ fn nobody_waits_for_longer_than_the_patience() {
         }
         machine.tick();
     }
-    // A turn each, one behind the other, and then the same again.
-    assert_eq!(turns, [(50, 2), (51, 1), (101, 2), (102, 1), (152, 2), (153, 1)]);
+    // A turn each, with one of the first between them, and then the same again.
+    assert_eq!(turns, [(50, 2), (52, 1), (101, 2), (103, 1), (152, 2), (154, 1)]);
+}
+
+/// Many have waited for too long, for one of a higher level computes without a pause. The
+/// desktop is woken all the time, and waits for one of them, not for all.
+#[test]
+fn however_many_have_waited_for_too_long_the_system_waits_for_one_of_them() {
+    let mut machine = Machine::<24, 1>::new();
+    machine.add(0, Level::System);
+    machine.wait(0);
+    machine.add(1, Level::Front);
+    (2..20).for_each(|slot| machine.add(slot, Level::Normal));
+    let (mut longest, mut woken) = (0, None);
+    // In tenths of a turn.
+    let mut ran = [0; 24];
+    let mut next_tick = machine.now + TURN;
+    while machine.now < 3 * PATIENCE {
+        machine.runs()[0].into_iter().for_each(|slot| ran[slot] += 1);
+        machine.now += TURN / 10;
+        if machine.now >= next_tick {
+            next_tick += TURN;
+            machine.sched.tick(machine.at(0));
+            machine.obey();
+        }
+        if machine.runs() == [Some(0)] {
+            longest = longest.max(machine.now - woken.take().unwrap());
+            machine.wait(0);
+        } else if woken.is_none() {
+            woken = Some(machine.now);
+            machine.wake(0, Need::Now);
+        }
+    }
+    assert!(ran[2..20].iter().all(|&ran| ran >= 8), "{ran:?}");
+    assert!(longest <= TURN + TURN / 5, "the system has waited for {} tenths of a turn", longest / (TURN / 10));
 }
 
 #[test]
