@@ -1357,7 +1357,8 @@ The log says so of an adapter that has never been tried, after the line that
 it was found: `The driver for the Intel I219-V Gigabit Ethernet has not been
 tried on a real machine yet; if it does not work, this log says how far it
 came`. With several adapters all are started, and the first on the bus that
-has a cable in it is used; the log names the others.
+has a cable in it is used; the log names the others. An RTL8139 from before
+the C+ mode (with a revision below 0x20) is not driven, and the log says why.
 
 The TCP/IP stack is the crate [`smoltcp`](https://crates.io/crates/smoltcp),
 inside the kernel, and speaks IPv4. A computer with another adapter, or with
@@ -1384,11 +1385,12 @@ has its line then.
 [  OK  ] Set the clock from the network (10.77.0.1: 2026-12-10 20:41:07 UTC; zone +01:00 by the clock of the computer)
 ```
 
-The adapters of the driver `e1000` that are on PCI Express interrupt when a
-frame has come in. One that has only an interrupt line, as the older ones on
-the PCI bus, one whose interrupts do not arrive, and those of the other two
-drivers are looked at 100 times a second instead; the line says `polled 100
-times a second; no interrupt line` then.
+The adapters of the driver `e1000` that are chips of their own on PCI Express
+interrupt when a frame has come in. One that has only an interrupt line, as
+the older ones on the PCI bus, one whose interrupts do not arrive, those
+inside a chipset (82577 to I219, which do not say that they are PCI Express)
+and those of the other two drivers are looked at 100 times a second instead;
+the line says `polled 100 times a second; no interrupt line` then.
 
 Without an adapter the one line is `[ INFO ] No network adapter found;
 the network is not used`; an adapter DuffOS has no driver for is named with
@@ -1511,9 +1513,10 @@ Every line goes to three places:
 
 A line is in the log once it is in the ring, and whoever wrote it goes on.
 The serial port and the screen are slow, and one task at a time shows there
-what has not been shown yet, in the order of the ring. Nobody waits for them
-with the interrupts off, and only a task that writes more than can be shown
-waits at all.
+what has not been shown yet, in the order of the ring. The interrupts stay
+on meanwhile, unless the line comes from somebody who has them off anyway (a
+handler of an interrupt that has something to report). Whoever writes a line
+now and then does not wait; a task that writes more than can be shown does.
 
 A shutdown is logged the same way, in the opposite order, down to the line
 that announces the power-off or the restart. This is the screen at the end
@@ -1638,8 +1641,9 @@ crates/fs/           block devices, partition tables (GPT, read and written, and
                      marked as clean
 crates/random/       random numbers: what is collected, when it is enough, and the
                      cipher that makes the numbers from it (ChaCha20)
-crates/lang/         the languages: a text with its translation, words for one thing and
-                     for several, numbers, and which language is chosen
+crates/lang/         the languages: a text and its translation, how a language writes
+                     dates, sizes and numbers, which one is in use; and, for the build
+                     tool, the search for texts that have no translation
 crates/shell/        the shell: parser, line editor, scroll-back and selection, commands
 crates/explorer/     the file explorer: what it shows of a folder, sorting and searching,
                      sizes and dates in words, copying, moving and removing whole folders
@@ -1938,8 +1942,8 @@ fails, user space stays closed and the log says why.
   message arrives: the driver of a network adapter asks for one interrupt
   at the start, and goes back to looking if it has not come within a tenth
   of a second. So far the driver `e1000` is the only one that uses
-  messages; the other network adapters, the AHCI and the USB controller are
-  polled.
+  messages, for the chips that are on PCI Express by themselves; the other
+  network adapters, the AHCI and the USB controller are polled.
 * **AHCI**: SATA disks, 48-bit LBA, DMA, one command at a time, polled,
   through a 64 KiB bounce buffer; the write cache is flushed whenever
   somebody has to know that a change is on the medium, and at shutdown,
@@ -2019,7 +2023,8 @@ fails, user space stays closed and the log says why.
   needs no check at the next start, and one that is in use loses the last
   seconds at most. Some things do not wait for that: a program can ask for
   it and is told when it is done, which Notepad does before it says *Saved*;
-  a change of the registry is on the medium before anybody hears of it; an
+  a change of the registry is on the medium before whoever made it goes on
+  (another program that looks at the key can see it a moment earlier); an
   installation waits for the medium at the three places where the order
   counts; and `sync` does it at the Command Prompt. This holds as far as a
   disk tells the truth about its cache. It was tested by cutting the power
@@ -2060,18 +2065,19 @@ fails, user space stays closed and the log says why.
   (`drivers/realtek.rs`); [The network](#the-network) lists what each knows.
   An adapter is found by its numbers on the PCI bus. The driver resets it,
   reads its address from the registers the adapter keeps it in, or else from
-  its EEPROM, and gives it a ring of 64 descriptors for receiving and one
-  for sending, each with a buffer of 2048 bytes in DMA memory
-  (`net/rings.rs`, which all three share). An adapter that interrupts by
-  message (`e1000`, on PCI Express) wakes the task of the network itself.
-  For the others the timer looks, a hundred times a second, at one byte of
-  the receive ring that the adapter writes when a frame has come in. The
-  stack sees the adapter through a trait of twelve functions
-  (`net/adapter.rs`), and the list of the drivers there is where another one
-  would stand beside these. What a driver writes into which register, and
-  when, is code without a computer (`crates/kcore`: `e1000`, `igb`,
-  `realtek`) and has tests on the build machine; for the adapters that no
-  emulator has, these tests are all there is.
+  its EEPROM (the older ones of Intel's) or as the firmware had left it, and
+  gives it a ring of 64 descriptors for receiving and one for sending, each
+  with a buffer of 2048 bytes in DMA memory (`net/rings.rs`, which all three
+  share). An adapter that interrupts by message (the 82574L and its
+  relatives) wakes the task of the network itself. For the others the timer
+  looks, a hundred times a second, at one byte of the receive ring that the
+  adapter writes when a frame has come in. The stack sees the adapter
+  through a trait of twelve functions (`net/adapter.rs`), and the list of
+  the drivers there is where another one would stand beside these. What a
+  driver writes into which register, and when, is code without a computer
+  (`crates/kcore`: `e1000`, `igb`, `realtek`) and has tests on the build
+  machine; for the adapters that no emulator has, these tests are all there
+  is.
 * **Network**: the crate `smoltcp` with one interface, and a task that
   runs it. The task sleeps until the stack wants to be looked at again,
   a frame has come in, or a program has asked for something, and at most
@@ -2085,16 +2091,16 @@ fails, user space stays closed and the log says why.
   wants to know about the network it reads from one snapshot that the
   task publishes when something changed (`net::info()`), without
   touching the stack.
-* **Registry**: a service that holds every value in memory, reads the
-  files in `/System/Registry` at boot and writes the file of a branch at
-  every change: the new text beside the file, then in its place in one
-  step, and the change is told to nobody before the medium has it, so that
-  an interruption leaves the old text or the new one. It counts its
-  changes; a program that follows a part of it asks whether anything at or
-  below a key has changed since a count. The desktop is told of a change
-  to the settings it acts on and applies it at once, and the kernel's
-  task makes the list of the programs again when a key under
-  `system/programs` changed.
+* **Registry**: a service that holds every value in memory, reads the files
+  in `/System/Registry` at boot and writes the file of a branch at every
+  change: the new text beside the file, then in its place in one step, so
+  that an interruption leaves the old text or the new one. The value holds
+  from the first moment; the call that sets it comes back when the medium
+  has it. It counts its changes; a program that follows a part of it asks
+  whether anything at or below a key has changed since a count, and may hear
+  of it before the medium has it. The desktop is told of a change to the
+  settings it acts on and applies it at once, and the kernel's task makes
+  the list of the programs again when a key under `system/programs` changed.
 * **Packages**: `crates/pack` reads and checks a package, installs it
   (a journal, the files in a folder beside their place, the old version
   moved aside, one rename, the keys, the journal gone) and takes a program
@@ -2215,7 +2221,7 @@ what belongs there.
 | kind of network adapter | for a driver that is there, the numbers of the adapter in its table in `crates/kcore/src/` (`e1000.rs`, `igb.rs`, `realtek.rs`), as `untried` until somebody has run it; for a new driver, a file in `kernel/src/drivers/` with a `Model` and an `Adapter` | for a new driver in `DRIVERS` (`kernel/src/net/adapter.rs`) | the tests of the table; the log says of an adapter that it was never tried |
 | device that interrupts | its driver calls `irq::attach`, and is told by which way the interrupt comes, or that it has to look | none | the scenarios `b-irq-...`; at the shutdown the log lists who had interrupts |
 | lock that is held while others are taken | where it is needed, with a name | its place in `RULES` (`kernel/src/sync/mod.rs`), and in the comment above it | every scenario: a test build stops at two locks that are taken in both orders |
-| colour | a role in the list `roles!` of `crates/gfx/src/theme.rs`, with what it is for, its light and its dark colour | the same file | `crates/gfx/tests/palette.rs`: what is written on what, and how much contrast that needs |
+| colour | a role in the list `roles!` of `crates/gfx/src/theme.rs`, with what it is for, its light and its dark colour | the same file | `crates/gfx/src/theme/tests.rs`: what is written on what, and how much contrast that needs; `crates/gfx/tests/palette.rs`: that what is drawn follows the theme |
 | text the user reads | `tr`, `t!` or `tf!` of `crates/lang` around the English words, and a line in the files of `languages/` (nothing does so yet; see `languages/README.md`) | none | `cargo xtask words` and the test beside it |
 | option or step of a scenario | a function in the file of its area in `xtask/src/script/`, and its description in the head comment | in the table `AREA` of that file | a test of the runner: a name twice, or one that is not described |
 
@@ -3254,7 +3260,7 @@ the font and `zeroize`, are in every program with a window as well:
 |-------|----------|----------------------|
 | [`uefi`](https://crates.io/crates/uefi) (without default features) | the calls to the firmware before `ExitBootServices`: Graphics Output Protocol, loaded image, configuration tables, memory map, and `ResetSystem` afterwards | the UEFI structures and calling conventions are a large, exactly specified interface; a maintained binding is safer than a private copy of it, and it is used during a few milliseconds of the boot only |
 | [`noto-sans-mono-bitmap`](https://crates.io/crates/noto-sans-mono-bitmap) 0.4 (licence MIT; the font in it has one of its own, see below) | the font: pre-rendered bitmaps of the characters of ASCII and Latin-1, regular and bold, 16 pixels high | a font is data, not code; drawing 189 characters twice by hand adds nothing |
-| [`chacha20`](https://crates.io/crates/chacha20) 0.10.2 (without default features; licence MIT or Apache-2.0) | the cipher that makes the random numbers from what was collected | a cipher that is written once more is a cipher nobody has looked at; this one is the one most Rust programs use |
+| [`chacha20`](https://crates.io/crates/chacha20) 0.10.2 (without default features; licence MIT or Apache-2.0) | the cipher that makes the random numbers from what was collected | a cipher that is written once more is a cipher nobody has looked at; this one is of the project RustCrypto and has been audited |
 | [`zeroize`](https://crates.io/crates/zeroize) 1.9.2 (without default features; licence Apache-2.0 or MIT) | wipes memory in a way the compiler does not leave out: the letters in a field for a password (which no program shows yet), and what the cipher of the random numbers leaves behind | the compiler may drop a write that nobody reads; that it does not is all this crate is about |
 | [`smoltcp`](https://crates.io/crates/smoltcp) 0.14.0 (without default features; licence 0BSD) | the TCP/IP stack of the network: Ethernet frames, ARP, IPv4, ICMP, UDP, TCP, and its clients for DHCP and DNS | a stack that has been run against real networks for years is worth more than one written in a few weeks; see [Design decisions](#design-decisions) |
 
@@ -3610,11 +3616,11 @@ In short:
   reason is printed.
 * `scripts/check-images.sh`: Linux reads the disk image and the ISO image
   with its own partition table, ISO 9660 and FAT code and compares what it
-  finds with what was put in (the files of `rootfs/`, every program as
-  it was built, and the seven shortcuts of a new desktop, which the
-  script writes out for itself), and `fsck.vfat` checks every FAT file
-  system: those the
-  build tool made, and the one on the disk after DuffOS has written to it.
+  finds with what was put in (the files of `rootfs/`, every program as it
+  was built, the four font files, and the seven shortcuts of a new desktop,
+  which the script writes out for itself), and `fsck.vfat` checks every FAT
+  file system: those the build tool made, and the one on the disk after
+  DuffOS has written to it.
 * The CI runs all of this on every push; see
   [Releases and CI](#releases-and-ci).
 
@@ -3831,8 +3837,9 @@ Not tested at all: a physical machine. See [Real hardware](#real-hardware).
   transport (not UAS). The controller is polled a hundred times a second
   instead of interrupting. Nothing is ever put to sleep to save power.
 * **Interrupts**: only by message for devices on the PCI bus, and only the
-  Intel adapters of the driver `e1000` ask for them so far. All of them go
-  to the first processor.
+  Intel adapters 82571 to 82574 and 82583 ask for them so far; those inside
+  a chipset (82577 to I219) could and are not asked yet. All of them go to
+  the first processor.
 * **Disk errors** are reported and logged, and the port or the device is
   recovered, but nothing is retried and bad clusters are not marked in the
   FAT.

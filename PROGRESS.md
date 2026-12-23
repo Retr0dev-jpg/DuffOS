@@ -4796,8 +4796,10 @@ the ones that others will meet.
   numbers of another.
 * **MSI for adapters on PCI Express only.** Older ones may say that they have
   it; drivers of other systems leave it alone there. MSI-X has no user in an
-  ordinary build before step 3.2.
-* **The new Intel adapters and Realtek's are looked at 100 times a second**,
+  ordinary build before step 3.2. The adapters inside Intel's chipsets (82577
+  to I219) have MSI and do not say that they are PCI Express, so they are left
+  out by the same question; step 3.4 has to ask for the model as well.
+* **The adapters of `igb` and of `realtek` are looked at 100 times a second**,
   as before, and do not interrupt. Where the interrupt goes is written down
   at the head of each driver, and nothing of it was run.
 * **No interface has a function that nobody calls**: neither multicast nor
@@ -4896,6 +4898,12 @@ Of the new code, found by its review or on the merged source:
 * **A word was missing in the Command Prompt after a change of the theme**:
   the window emptied its picture after the prompt had drawn in it. No scenario
   failed; it was seen in a picture of `d8-theme-programs`.
+* **`scripts/check-images.sh` refused images that were right**: it did not
+  know the four font files that the build tool puts on the root volume. The
+  Linux job of the CI would have stopped there. Nobody had run it in this
+  phase; it was found while the documents were written. It now asks that each
+  is there, begins like a font file of its height and is as long as one, and
+  that both images have the same ones.
 
 Old, and still there:
 
@@ -4924,6 +4932,7 @@ four processors, QEMU 8.2.2 without an accelerator, Rust 1.98.1):
 | All 186 scenarios, `cargo xtask test`, three machines at once | 30 min 42 s: 177 passed, 7 failed, 2 skipped |
 | `m7-disk-timeout`, `m9-usb-disk-timeout` and 28 others that touch it, after the correction of what they had found | pass |
 | 15 scenarios with windows, after the correction of what was seen in the pictures | pass |
+| `scripts/check-images.sh`, corrected, on a fresh disk image and a fresh ISO image | pass; with `mcopy` and `xorriso` in the place of `mount`, since the Linux here can mount neither FAT nor ISO 9660 |
 
 The seven that failed are those two and the five about too little memory,
 `m7-memory-51m`, `-52m`, `-53m`, `-64m` and `-73m`, which failed here before
@@ -4946,7 +4955,7 @@ How large it is now:
 
 | File | Bytes | After wave 0 |
 |---|---|---|
-| the kernel, plain (built before the last two corrections) | 1,754,112 | 1,556,992 |
+| the kernel, plain | 1,756,672 | 1,556,992 |
 | `explorer` | 634,768 | |
 | `desktop` | 550,680 | |
 | `settings` | 516,280 | 469,400 |
@@ -4962,8 +4971,9 @@ How large it is now:
 | `hello` | 78,184 | |
 | `knock` | 41,032 | |
 
-The root volume has 79.8 MiB free (80.9 after wave 0), the live system 34.5
-(35.6); the four font files are 0.6 of it.
+(The same sources built in another folder give files that are up to 720 bytes
+longer or shorter.) The root volume has 79.8 MiB free (80.9 after wave 0), the
+live system 34.5 (35.6); the four font files are 0.6 of it.
 
 **The performance was not measured**, and will be at the end of the phase on
 the user's own computer. What was counted, at two nanoseconds for each
@@ -4972,12 +4982,6 @@ took 346, because a lock now writes down who holds it.
 
 ## Missing / open (phase 7, wave 1)
 
-* **`scripts/check-images.sh` does not know the font files.** It compares the
-  files of the root volume with a list it makes from `rootfs/` and the
-  programs, and the build tool adds four in `/System/Fonts`. As it stands it
-  refuses images that are right, and with it the Linux job of the CI on `main`
-  and on pull requests. Found by reading, not run. To be corrected before
-  anything goes to `main`.
 * **Nothing of this phase has run under Windows, in the CI or in VMware**, and
   nothing on a real computer. For VMware its two adapters first: the 82574L
   interrupts now and takes longer to start, and the 82545EM never ran there.

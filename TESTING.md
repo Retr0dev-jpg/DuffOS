@@ -184,7 +184,7 @@ with the number of the area behind the letter:
 | `m9-usb-disk-read-error`, `-write-error`, `-timeout`, `-removed` | a USB disk with sectors that cannot be read or written; one that stops answering, and works again after the driver has reset it; one that is pulled out while it holds the root file system |
 | `p4-hello`, `p4-prompt-runs-programs` | a program built against the SDK prints from ring 3, reads the file named as its argument and ends with its code; the prompt starts a program by the path of its file, shows what it writes, sends it to a file, says how it ended, ends it with Ctrl+C; the Task Manager lists a program without a window and ends it; a program that still runs at shutdown is ended |
 | `p4-twins` | two copies of one program run at once and keep different numbers at the same address; a program starts another one, reads what it writes and waits for it; fifty starts leave no page frame behind |
-| `p4-faults` | every mode of `faults.app`: the memory of the kernel read, written and run, a null pointer, its own code written to, its own data run, a division by zero, a privileged instruction, a port, a calculation of the x87 unit it had asked to be stopped for, a stack that runs out, a panic, more memory than a program may have, memory that it has given back, bad pointers and unknown numbers handed to system calls, a loop that never ends, keys of the registry that are not its own. Each ends that program with its line in the log, and the prompt answers afterwards. The vector registers are every program's to use: two programs keep numbers in them at the same time, and each finds its own |
+| `p4-faults` | the modes of `faults.app` (all but `replace`, which is in `s2-sync`, and `sse`, which needs a real processor): the memory of the kernel read, written and run, a null pointer, its own code written to, its own data run, a division by zero, a privileged instruction, a port, a calculation of the x87 unit it had asked to be stopped for, a stack that runs out, a panic, more memory than a program may have, memory that it has given back, bad pointers and unknown numbers handed to system calls, a loop that never ends, keys of the registry that are not its own. Each ends that program with its line in the log, and the prompt answers afterwards. The vector registers are every program's to use: two programs keep numbers in them at the same time, and each finds its own |
 | `p4-damaged`, `p4-not-a-program` | program files that are cut in half, would load code into the memory of the kernel, ask for memory that is writable and executable, or have no note; one that was built for a newer DuffOS, which is told apart from the damaged ones; a text with the ending of a program. None is started, and the prompt and the log say why |
 | `k-old-programs` | three programs of 0.6.0, as they were released (`tests/frozen`), put on the volume and started on the system of today: `hello.app` with its files, its code, two copies at once and the registry; `faults.app`, whose errors have the numbers and whose ends have the reasons they had; `notepad.app` with a file, the mouse, a menu, the clipboard, its window at full size, the panel that chooses a file and the question at the shutdown. Where it fails, the system has broken the promise about its contract, and the system is what has to be put right |
 | `p4-registry-prompt`, `p4-registry-programs` | `reg` stores, lists and removes values; every change is in the file of its branch at once and there again after a restart; a branch that holds nothing has no file. A program keeps values under `apps/<its id>`, waits for a part of the registry to change, and can change nothing that is not its own |
@@ -379,21 +379,20 @@ It needs Linux and root, because it attaches the images as loop devices and
 mounts them (read-only). Linux has to find the partition table of the disk
 image and both partitions; mount both file systems; find the kernel on the
 first and, on the second, exactly the files of `rootfs/`, the programs, and
-what the build tool adds for a new desktop (the folder `/Home/Desktop` with
+what the build tool adds: for a new desktop the folder `/Home/Desktop` with
 its seven shortcuts, which the script writes out for itself, and the empty
-folder `/System/Recycle`). **The script does not know the four font files
-yet** that the build tool puts into `/System/Fonts` since phase 7: it will
-say that the files of the volume are not the expected ones until it does.
-Linux also has to find the partition table of the ISO image; mount it as ISO
-9660 and see its three files; find the boot volume at the place the
-partition table names and identical to the file `EFIBOOT.IMG`; mount the
-boot volume and find the kernel and `LIVE.IMG` on it; and find in `LIVE.IMG`
-a partition named `DuffOS` with the same files as the second partition of
-the disk image. Where `fsck.vfat` is installed, it checks each of the four
-FAT file systems first, and anything it would repair counts as a failure. It
-has one remark on these volumes, which is not a fault: the count of free
-clusters is not filled in. The field is optional and `fatfs` leaves it open;
-DuffOS fills it in when it unmounts a volume.
+folder `/System/Recycle`; and the four font files in `/System/Fonts`, of
+which it knows how each begins and how long it is. Linux also has to find
+the partition table of the ISO image; mount it as ISO 9660 and see its three
+files; find the boot volume at the place the partition table names and
+identical to the file `EFIBOOT.IMG`; mount the boot volume and find the
+kernel and `LIVE.IMG` on it; and find in `LIVE.IMG` a partition named
+`DuffOS` with the same files as the second partition of the disk image.
+Where `fsck.vfat` is installed, it checks each of the four FAT file systems
+first, and anything it would repair counts as a failure. It has one remark
+on these volumes, which is not a fault: the count of free clusters is not
+filled in. The field is optional and `fatfs` leaves it open; DuffOS fills it
+in when it unmounts a volume.
 
 The same script looks at what DuffOS writes:
 
@@ -1168,9 +1167,10 @@ computer is one that nobody has tried, so all of this is worth a note)
 - [ ] `Found network adapter at ... (...)` with the right name and an address
       (MAC) that is the one other systems show; after it the line that says
       that the driver has not been tried on a real machine.
-- [ ] `Started network adapter`, and how it interrupts: by MSI, or looked at
-      100 times a second. A `[ WARN ]` that an interrupt did not arrive is
-      worth a note, and the network has to run all the same.
+- [ ] `Started network adapter`, and how it interrupts: by MSI (the 82571 to
+      82574 and the 82583), or looked at 100 times a second (all others, those
+      inside Intel's chipsets among them). A `[ WARN ]` that an interrupt did
+      not arrive is worth a note, and the network has to run all the same.
 - [ ] `Network link is up` with the speed of the cable, and an address from
       the DHCP server. The cable out and in: both noticed.
 - [ ] `ipconfig /all` (link, speed, dropped frames), `ping` with the gateway,
