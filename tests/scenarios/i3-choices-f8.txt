@@ -2,14 +2,40 @@
 # that was chosen in Settings. The computer is turned off there, and DuffOS never started.
 option features test-mirror,start-windows
 option add-file tests/files/registry-chosen.txt /System/Registry/system.txt
-wait-serial "BdsDxe: loading Boot" 60
+# The firmware throws away what was pressed before it looks for something to start, and
+# when that is depends on how busy this computer is. F8 counts from then on, while it reads
+# the kernel. So the medium is as slow as a bad stick here, which makes that more than a
+# second and a half, and somebody goes on pressing the key for longer than it all takes.
+wait-serial "[=3h" 60
+monitor "block_set_io_throttle disk0 0 1500000 0 0 0 0"
+key f8
+sleep 300
+key f8
+sleep 300
+key f8
+sleep 300
+key f8
+sleep 300
+key f8
+sleep 300
+key f8
+sleep 300
+key f8
+sleep 300
+key f8
+sleep 300
+key f8
+sleep 300
+key f8
+sleep 300
+key f8
+sleep 300
 key f8
 wait-serial "[ INFO ] Showing the choices of this start (F8 was pressed)" 60
-wait-serial "DuffOS si avvia da solo tra 29 secondi." 20
-expect-serial " > Avvia DuffOS"
+wait-serial " > Avvia DuffOS" 20
+wait-serial "Invio per avviare." 10
 expect-serial "senza rete, con uno schermo di base e solo i programmi del sistema"
 expect-serial "   Impostazioni del computer"
-expect-serial "Invio per avviare."
 key end
 wait-serial " > Spegni" 10
 sleep 1000

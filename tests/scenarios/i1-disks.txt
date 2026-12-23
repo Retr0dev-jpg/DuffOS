@@ -3,6 +3,8 @@
 # sectors and disks that there are not, memory of the kernel, the volume of the system,
 # what lies beside a claim, what somebody else has claimed.
 option features test-mirror,crash-test,start-windows
+# The numbers of the disks go by how they are connected.
+option disk-bus sata
 option target-disk 64
 option target-disk 32 empty usb
 wait-serial "[  OK  ] The system was started from disk 0; its volume is used" 120

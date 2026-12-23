@@ -2,6 +2,8 @@
 # program hears it, gives the claim back, and cannot have it again; the disk is not in
 # the list any more, and its number is no other disk's.
 option features test-mirror,crash-test,start-windows
+# The numbers of the disks go by how they are connected.
+option disk-bus sata
 option target-disk 64 empty usb
 option target-disk 64
 wait-serial "shell? /> " 120

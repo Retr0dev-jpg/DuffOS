@@ -1,9 +1,37 @@
 # F8 on the live medium, where nothing is on a disk: safe mode works there as well.
 option features test-mirror,crash-test,start-windows
 option media iso
-wait-serial "BdsDxe: loading Boot" 60
+# The firmware throws away what was pressed before it looks for something to start, and
+# when that is depends on how busy this computer is. F8 counts from then on, while it reads
+# the kernel. So the medium is as slow as a bad stick here, which makes that more than a
+# second and a half, and somebody goes on pressing the key for longer than it all takes.
+wait-serial "[=3h" 60
+monitor "block_set_io_throttle cd0 0 1500000 0 0 0 0"
+key f8
+sleep 300
+key f8
+sleep 300
+key f8
+sleep 300
+key f8
+sleep 300
+key f8
+sleep 300
+key f8
+sleep 300
+key f8
+sleep 300
+key f8
+sleep 300
+key f8
+sleep 300
+key f8
+sleep 300
+key f8
+sleep 300
 key f8
 wait-serial "[ INFO ] Showing the choices of this start (F8 was pressed)" 60
+monitor "block_set_io_throttle cd0 0 0 0 0 0 0"
 key down
 wait-serial " > Safe mode" 10
 key ret
