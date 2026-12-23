@@ -24,7 +24,7 @@ Commands:
   nslookup <name>      ask the name servers for the addresses of a name
   arp [-a]             list the machines heard on the cable
   netstat              list the sockets of the programs
-  curl [-o <file>] <address>
+  curl [-C] [-o <file>] <address>
                        fetch what an http:// address names (-o: into a file)
   reboot               restart the computer
   shutdown             turn the computer off
@@ -93,14 +93,22 @@ The network:
   curl http://files.lab/a.txt  show what the address names
   curl -o a.txt http://files.lab/a.txt
                                write it to a file instead
+  curl -C -o a.txt http://files.lab/a.txt
+                               go on with a file that came in part
 
   "/renew" and "/release" are for an address that a DHCP server gives.
   An address that is set by hand is changed in Settings, page Network;
   the name of the computer and the time from the network are there too.
 
   curl speaks plain HTTP. For an address that begins with "https://" it
-  says that DuffOS cannot do that yet. It does not follow a server that
-  points elsewhere, but says where.
+  says that DuffOS cannot do that yet. Where a server points to another
+  address, curl goes there, five times at the most.
+
+  A file has its name only when it is whole. Until then it is called
+  a.txt.part, and what was in a.txt before stays there. If the connection
+  breaks, "-C" fetches the rest, as long as the server still has the
+  same file; otherwise it begins anew. The file a.txt.part.txt beside it
+  says where the part comes from.
 
   More on the network is in network.txt.
 

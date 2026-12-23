@@ -91,10 +91,10 @@ When something does not work
   nslookup <a name>         asks the name servers. If addresses work
                             and names do not, the name server is what
                             is missing
-  curl says "https"         DuffOS reads plain HTTP only. Many servers
+  curl says "HTTPS"         DuffOS reads plain HTTP only. Many servers
                             answer that with a pointer to an address
-                            that begins with "https://"; curl says where
-                            it points and does not go there
+                            that begins with "https://"; curl follows it
+                            and then says that it cannot go there
 
 Programs
 

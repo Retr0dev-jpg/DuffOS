@@ -7,6 +7,9 @@ publish.workspace = true
 [dependencies]
 duffos-fs = { path = "../fs" }
 duffos-kcore = { path = "../kcore" }
+# The command curl, where its program is not there.
+duffos-fetch = { path = "../fetch" }
+duffos-lang = { path = "../lang" }
 # Addresses, the state of the network in words, and what HTTP needs.
 duffos-net = { path = "../net" }
 

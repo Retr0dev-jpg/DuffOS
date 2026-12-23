@@ -147,6 +147,11 @@ pub fn rename(from: &str, to: &str) -> Result<(), FsError> {
     fs::rename(from, to).map_err(error)
 }
 
+/// Puts the file at `from` in the place of the one at `to`, in one step.
+pub fn replace(from: &str, to: &str) -> Result<(), FsError> {
+    fs::replace(from, to).map_err(error)
+}
+
 /// Waits until every change made so far on the volume that holds `path` is on
 /// the medium.
 pub fn sync(path: &str) -> Result<(), FsError> {

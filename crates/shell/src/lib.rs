@@ -70,6 +70,10 @@ pub trait Env {
     /// Removes a file or an empty folder.
     fn remove(&mut self, path: &str) -> Result<(), FsError>;
 
+    /// Puts the file at `from` in the place of the one at `to`, if there is
+    /// one, in one step.
+    fn replace(&mut self, from: &str, to: &str) -> Result<(), FsError>;
+
     /// Waits until every change made so far is on the disk for good.
     fn sync(&mut self) -> Result<(), FsError>;
 

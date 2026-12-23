@@ -1,283 +1,193 @@
-//! `curl`: fetches what an `http://` address names, to the screen or into a
-//! file.
+//! `curl`: fetches what an address names, to the screen or into a file.
+//!
+//! It is a program, which this command starts with the same words. Where
+//! that program is not there, the prompt does the work itself, with the same
+//! code ([`duffos_fetch::curl`]) and the calls it has anyway.
 
 use alloc::format;
-use alloc::string::{String, ToString};
+use alloc::string::String;
+use alloc::vec;
 use alloc::vec::Vec;
+use core::cell::{RefCell, RefMut};
 
-use duffos_fs::WriteMode;
-use duffos_net::http::{self, Body, Head, Request, Scheme, Url};
-use duffos_net::words;
+use duffos_fetch::{Network, PlainWire, Store, WireError, curl};
+use duffos_fs::{FsError, WriteMode};
+use duffos_lang::{Plain, Said};
+use duffos_net::{Ipv4, State};
 
 use super::Command;
-use crate::net::{NetError, STEP_MS, address_of, connected, interrupted};
+use crate::net::{NetError, interrupted};
 use crate::output::Output;
-use crate::{Outcome, Shell};
+use crate::{Env, Outcome, Shell, run_program};
 
-/// How long `curl` waits for a connection, and for more of an answer.
-const CONNECT_MS: u64 = 10_000;
-const SILENCE_MS: u64 = 15_000;
-/// `curl` reads in pieces of this size.
-const READ_BYTES: usize = 4096;
+/// Where the program is.
+const PROGRAM: &str = "/System/Apps/curl.app";
 
 pub(super) const CURL: Command = Command {
     name: "curl",
-    arguments: "[-o <file>] <address>",
+    arguments: curl::ARGUMENTS,
     summary: "fetch what an http:// address names (-o: into a file)",
-    run: curl,
+    run,
 };
 
-/// Who `curl` says it is.
-fn agent() -> String {
-    format!("curl (DuffOS {})", env!("CARGO_PKG_VERSION"))
-}
-
-/// What `curl` does with the body of an answer.
-enum Target {
-    /// Shows it, or writes it where the output of the command goes.
-    Output,
-    /// Writes it to this file: its path as typed, and as the system
-    /// reads it.
-    File { shown: String, path: String },
-}
-
-/// The connection of one `curl`, closed when the command is over.
-struct Connection<'a, 'b> {
-    output: &'a mut Output<'b>,
-    number: u32,
-}
-
-impl Drop for Connection<'_, '_> {
-    fn drop(&mut self) {
-        self.output.env().net_close(self.number);
-    }
-}
-
-/// Why `curl` stopped before it had everything.
-enum Stopped {
-    /// Ctrl+C, or the output takes no more.
-    ByUser,
-    /// With these words.
-    Because(String),
-}
-
-/// Sends the request and reads the answer. Returns how many bytes of the
-/// body were handed on, and what stopped it if it was not whole.
-fn fetch(url: &Url, connection: &mut Connection<'_, '_>, target: &Target) -> (u64, Option<Stopped>) {
-    let number = connection.number;
-    let request = Request { url, agent: &agent(), range: None }.to_string();
-    let mut unsent = request.as_bytes();
-    while !unsent.is_empty() {
-        match connection.output.env().net_send(number, unsent, STEP_MS) {
-            Ok(sent) => unsent = &unsent[sent.min(unsent.len())..],
-            Err(NetError::TimedOut) if !connection.output.stopped() => {}
-            Err(NetError::TimedOut | NetError::Interrupted) => {
-                interrupted(connection.output);
-                return (0, Some(Stopped::ByUser));
-            }
-            Err(error) => return (0, Some(Stopped::Because(error.to_string()))),
-        }
-    }
-
-    let mut head_bytes: Vec<u8> = Vec::new();
-    let mut body: Option<Body> = None;
-    let mut buffer = [0u8; READ_BYTES];
-    let mut silent_ms = 0;
-    let mut failed: Option<String> = None;
-    // How many bytes of the body went where they were to go.
-    let mut handed = 0u64;
-    loop {
-        if connection.output.stopped() {
-            return (handed, Some(Stopped::ByUser));
-        }
-        let read = match connection.output.env().net_receive(number, &mut buffer, STEP_MS) {
-            Ok(read) => read,
-            Err(NetError::TimedOut) => {
-                silent_ms += STEP_MS;
-                if silent_ms >= SILENCE_MS {
-                    let words = format!("the server sent nothing for {}", words::span((SILENCE_MS / 1000) as u32));
-                    return (handed, Some(Stopped::Because(words)));
-                }
-                continue;
-            }
-            Err(NetError::Interrupted) => {
-                interrupted(connection.output);
-                return (handed, Some(Stopped::ByUser));
-            }
-            Err(error) => return (handed, Some(Stopped::Because(error.to_string()))),
-        };
-        silent_ms = 0;
-        if read == 0 {
-            // The server has closed the connection.
-            return match body {
-                Some(body) => (handed, body.end().err().map(|error| Stopped::Because(error.to_string()))),
-                None => (0, Some(Stopped::Because(http::HttpError::CutShort.to_string()))),
-            };
-        }
-        let mut input = &buffer[..read];
-        if body.is_none() {
-            head_bytes.extend_from_slice(input);
-            match Head::parse(&head_bytes) {
-                Ok(None) => continue,
-                Ok(Some((head, length))) => {
-                    if !head.is_ok() {
-                        let words = match &head.location {
-                            Some(location) => format!(
-                                "the server answered {}: what was asked for is at {location} (curl does not follow)",
-                                head.status_words()
-                            ),
-                            None => format!("the server answered {}", head.status_words()),
-                        };
-                        return (0, Some(Stopped::Because(words)));
-                    }
-                    if let Target::File { path, .. } = target
-                        && let Err(error) = connection.output.env().write(path, &[], WriteMode::Replace)
-                    {
-                        return (0, Some(Stopped::Because(format!("the file cannot be written ({error})"))));
-                    }
-                    body = Some(Body::new(head.framing));
-                    head_bytes.drain(..length);
-                    input = &[];
-                }
-                Err(error) => return (0, Some(Stopped::Because(error.to_string()))),
-            }
-        }
-        let Some(reading) = &mut body else {
-            continue;
-        };
-        // What came behind the head in the same piece comes first.
-        let rest = core::mem::take(&mut head_bytes);
-        let output = &mut *connection.output;
-        let mut sink = |bytes: &[u8]| match target {
-            Target::Output => {
-                output.bytes(bytes);
-                handed += bytes.len() as u64;
-            }
-            Target::File { path, .. } => {
-                if failed.is_some() {
-                    return;
-                }
-                match output.env().write(path, bytes, WriteMode::Append) {
-                    Ok(()) => handed += bytes.len() as u64,
-                    Err(error) => failed = Some(format!("the file cannot be written ({error})")),
-                }
-            }
-        };
-        let fed = reading.feed(&rest, &mut sink).and_then(|()| reading.feed(input, &mut sink));
-        if let Some(words) = failed.take() {
-            return (handed, Some(Stopped::Because(words)));
-        }
-        if let Err(error) = fed {
-            return (handed, Some(Stopped::Because(error.to_string())));
-        }
-        if reading.is_done() {
-            return (handed, None);
-        }
-    }
-}
-
-fn curl(shell: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Outcome {
-    let mut address = None;
-    let mut file = None;
-    let mut rest = arguments.iter();
-    while let Some(word) = rest.next() {
-        match word.as_str() {
-            "-o" => match rest.next() {
-                Some(path) if file.is_none() => file = Some(path.as_str()),
-                _ => {
-                    output.usage_error("-o takes the name of a file, once");
-                    return Outcome::Continue;
-                }
-            },
-            word if address.is_none() && !word.starts_with('-') => address = Some(word),
-            word => {
-                output.usage_error(format_args!("unexpected argument \"{word}\""));
-                return Outcome::Continue;
-            }
-        }
-    }
-    let Some(address) = address else {
-        output.usage_error("missing address");
-        return Outcome::Continue;
-    };
-    let url = match Url::parse(address) {
-        Ok(url) if url.scheme == Scheme::Https => {
-            output.error(address, "DuffOS cannot do HTTPS yet; only addresses that begin with http:// can be fetched");
-            return Outcome::Continue;
-        }
-        Ok(url) => url,
-        Err(error) => {
-            output.error(address, error);
-            return Outcome::Continue;
-        }
-    };
-    let target = match file {
-        None => Target::Output,
-        Some(shown) => match shell.resolve(shown) {
-            Ok(path) => Target::File {
-                shown: String::from(shown),
-                path,
-            },
-            Err(error) => {
-                output.error(shown, error);
-                return Outcome::Continue;
-            }
-        },
-    };
-    let status = output.env().net_status();
-    if !connected(&status, output) {
+fn run(shell: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Outcome {
+    if output.env().metadata(PROGRAM).is_ok_and(|entry| !entry.is_dir) {
+        run_program(CURL.name, PROGRAM, arguments, shell.cwd(), output);
         return Outcome::Continue;
     }
-    let Some(server) = address_of(&url.host, output) else {
-        return Outcome::Continue;
-    };
-    let started = output.env().now_ms();
-    let number = match output.env().net_connect(server, url.port, CONNECT_MS) {
-        Ok(number) => number,
-        Err(NetError::Interrupted) => {
-            interrupted(output);
-            return Outcome::Continue;
-        }
-        Err(NetError::TimedOut) => {
-            output.error(&url.server(), "the server does not answer");
-            return Outcome::Continue;
-        }
-        Err(error) => {
-            output.error(&url.server(), error);
-            return Outcome::Continue;
-        }
-    };
-    let mut connection = Connection { output, number };
-    let (taken, stopped) = fetch(&url, &mut connection, &target);
-    let output = &mut *connection.output;
-    if matches!(target, Target::Output) {
-        output.end_of_bytes();
-    }
-    let passed_ms = output.env().now_ms().saturating_sub(started).max(1);
-    match (&target, stopped) {
-        (Target::Output, None | Some(Stopped::ByUser)) => {}
-        (Target::Output, Some(Stopped::Because(words))) => output.failure(words),
-        (Target::File { shown, .. }, None) => output.text(&format!(
-            "Wrote {} to {shown} in {} ({}).\n",
-            words::amount(taken),
-            if passed_ms < 1000 { format!("{passed_ms} ms") } else { words::span((passed_ms / 1000) as u32) },
-            words::rate(taken.saturating_mul(1000) / passed_ms)
-        )),
-        (Target::File { .. }, Some(stopped)) if taken == 0 => {
-            if let Stopped::Because(words) = stopped {
-                output.failure(words);
-            }
-        }
-        (Target::File { shown, .. }, Some(stopped)) => {
-            let why = match stopped {
-                Stopped::ByUser => String::from("stopped"),
-                Stopped::Because(words) => words,
-            };
-            output.failure(format_args!(
-                "{why}; {shown} holds the first {} and is not whole",
-                words::amount(taken)
-            ));
-        }
-    }
+    let words: Vec<&str> = arguments.iter().map(String::as_str).collect();
+    let agent = format!("curl (DuffOS {})", env!("CARGO_PKG_VERSION"));
+    let output = RefCell::new(output);
+    // How it ends has been said by then.
+    let _ = curl::run(
+        &mut PlainWire::new(Connections(&output)),
+        &mut Files { shell, output: &output },
+        &mut Terminal(&output),
+        &words,
+        &agent,
+    );
+    output.into_inner().end_of_bytes();
     Outcome::Continue
+}
+
+/// The output of the command, which is its way to the network, to the files
+/// and to the terminal alike. Each call takes it for itself and gives it back.
+type Shared<'a, 'b, 'c> = &'a RefCell<&'b mut Output<'c>>;
+
+struct Connections<'a, 'b, 'c>(Shared<'a, 'b, 'c>);
+
+impl<'a, 'b, 'c> Connections<'a, 'b, 'c> {
+    /// Asks the system for something, and says why it did not work.
+    fn ask<T>(&self, call: impl FnOnce(&mut dyn Env) -> Result<T, NetError>) -> Result<T, WireError> {
+        let mut output: RefMut<'_, &'b mut Output<'c>> = self.0.borrow_mut();
+        call(output.env()).map_err(|error| match error {
+            NetError::TimedOut => WireError::Quiet,
+            NetError::Interrupted => {
+                interrupted(&mut output);
+                WireError::Stopped
+            }
+            error => WireError::Failed(Said::of(&Plain(error))),
+        })
+    }
+}
+
+impl Network for Connections<'_, '_, '_> {
+    /// The number by which the system knows the connection.
+    type Socket = u32;
+
+    fn state(&mut self) -> State {
+        self.0.borrow_mut().env().net_status().state
+    }
+
+    fn resolve(&mut self, name: &str, ms: u64) -> Result<Vec<Ipv4>, WireError> {
+        match Ipv4::parse(name) {
+            Some(address) => Ok(vec![address]),
+            None => self.ask(|env| env.net_resolve(name, ms)),
+        }
+    }
+
+    fn connect(&mut self, address: Ipv4, port: u16, ms: u64) -> Result<u32, WireError> {
+        self.ask(|env| env.net_connect(address, port, ms))
+    }
+
+    fn send(&mut self, socket: &mut u32, bytes: &[u8], ms: u64) -> Result<usize, WireError> {
+        self.ask(|env| env.net_send(*socket, bytes, ms))
+    }
+
+    fn receive(&mut self, socket: &mut u32, buffer: &mut [u8], ms: u64) -> Result<usize, WireError> {
+        self.ask(|env| env.net_receive(*socket, buffer, ms))
+    }
+
+    fn close(&mut self, socket: u32) {
+        self.0.borrow_mut().env().net_close(socket);
+    }
+
+    fn now_ms(&mut self) -> u64 {
+        self.0.borrow_mut().env().now_ms()
+    }
+}
+
+struct Files<'a, 'b, 'c> {
+    /// Knows the folder that the paths are read from.
+    shell: &'a Shell,
+    output: Shared<'a, 'b, 'c>,
+}
+
+impl Files<'_, '_, '_> {
+    /// Asks the system for something about the file at `path`, as it was
+    /// typed.
+    fn ask<T>(&self, path: &str, call: impl FnOnce(&mut dyn Env, &str) -> Result<T, FsError>) -> Result<T, Said> {
+        self.shell
+            .resolve(path)
+            .and_then(|path| call(self.output.borrow_mut().env(), &path))
+            .map_err(|error| Said::of(&Plain(error)))
+    }
+}
+
+impl Store for Files<'_, '_, '_> {
+    fn size(&mut self, path: &str) -> Result<Option<u64>, Said> {
+        self.ask(path, |env, path| match env.metadata(path) {
+            Ok(entry) if entry.is_dir => Err(FsError::IsAFolder),
+            Ok(entry) => Ok(Some(entry.size)),
+            Err(FsError::NotFound) => Ok(None),
+            Err(error) => Err(error),
+        })
+    }
+
+    fn read(&mut self, path: &str) -> Result<Vec<u8>, Said> {
+        self.ask(path, |env, path| {
+            let mut bytes = Vec::new();
+            let mut buffer = [0u8; 1024];
+            loop {
+                match env.read_at(path, bytes.len() as u64, &mut buffer)? {
+                    0 => return Ok(bytes),
+                    count => bytes.extend_from_slice(&buffer[..count.min(buffer.len())]),
+                }
+            }
+        })
+    }
+
+    fn write(&mut self, path: &str, bytes: &[u8]) -> Result<(), Said> {
+        self.ask(path, |env, path| env.write(path, bytes, WriteMode::Replace))
+    }
+
+    fn append(&mut self, path: &str, bytes: &[u8]) -> Result<(), Said> {
+        self.ask(path, |env, path| env.write(path, bytes, WriteMode::Append))
+    }
+
+    fn replace(&mut self, from: &str, to: &str) -> Result<(), Said> {
+        let to = self.ask(to, |_, to| Ok(String::from(to)))?;
+        self.ask(from, |env, from| env.replace(from, &to))
+    }
+
+    fn remove(&mut self, path: &str) -> Result<(), Said> {
+        self.ask(path, |env, path| env.remove(path))
+    }
+}
+
+struct Terminal<'a, 'b, 'c>(Shared<'a, 'b, 'c>);
+
+impl curl::Place for Terminal<'_, '_, '_> {
+    fn output(&mut self, bytes: &[u8]) {
+        self.0.borrow_mut().bytes(bytes);
+    }
+
+    fn say(&mut self, line: &str) {
+        self.0.borrow_mut().text(&format!("{line}\n"));
+    }
+
+    fn complain(&mut self, line: &str) {
+        let mut output = self.0.borrow_mut();
+        // What has come of a page stands before what is said about it.
+        output.end_of_bytes();
+        output.failure(line);
+    }
+
+    fn stopped(&mut self) -> bool {
+        self.0.borrow_mut().stopped()
+    }
+
+    fn now_ms(&mut self) -> u64 {
+        self.0.borrow_mut().env().now_ms()
+    }
 }

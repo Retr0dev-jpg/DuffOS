@@ -221,6 +221,10 @@ impl Env for TestEnv {
         self.volume.remove(path)
     }
 
+    fn replace(&mut self, from: &str, to: &str) -> Result<(), FsError> {
+        self.volume.replace(from, to)
+    }
+
     fn sync(&mut self) -> Result<(), FsError> {
         self.syncs += 1;
         match self.writes_left {
@@ -331,7 +335,7 @@ fn help_lists_every_command() {
     assert!(help.contains("  help                 list the commands\n"));
     // A call that is too long for its column stands on a line of its own.
     assert!(help.contains(
-        "  curl [-o <file>] <address>\n                       fetch what an http:// address names (-o: into a file)\n"
+        "  curl [-C] [-o <file>] <address>\n                       fetch what an http:// address names (-o: into a file)\n"
     ));
     assert!(help.contains("  nslookup <name>      ask the name servers for the addresses of a name\n"));
     assert!(help.lines().all(|line| line.len() < 80), "a line is too long for the window:\n{help}");
@@ -1051,6 +1055,9 @@ impl Env for SlowToEnd<'_> {
     }
     fn remove(&mut self, path: &str) -> Result<(), FsError> {
         self.0.remove(path)
+    }
+    fn replace(&mut self, from: &str, to: &str) -> Result<(), FsError> {
+        self.0.replace(from, to)
     }
     fn sync(&mut self) -> Result<(), FsError> {
         self.0.sync()
