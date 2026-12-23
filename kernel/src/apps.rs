@@ -436,14 +436,16 @@ pub fn refresh() {
             program: Arc::new(program),
         });
     }
-    if !first {
-        let names: Vec<&str> = listed.iter().map(|listed| listed.program.title()).collect();
-        log_ok!("Changed the programs of the Menu ({})", names.join(", "));
-    }
+    let names = listed.iter().map(|listed| listed.program.title()).collect::<Vec<_>>().join(", ");
     {
         let mut listing = LISTING.lock();
         listing.named = Some(named);
         listing.programs = listed;
+    }
+    // Said when it is so, and not before: whoever reads it finds the new
+    // programs in the Menu.
+    if !first {
+        log_ok!("Changed the programs of the Menu ({names})");
     }
     desktop::programs_changed();
 }
