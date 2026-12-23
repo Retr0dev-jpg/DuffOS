@@ -193,6 +193,10 @@ impl Record {
     /// the one that is used from then on. Whether there is another system on
     /// the computer went with the record; the choices are shown for a short
     /// while at every start, or that system could be out of reach.
+    ///
+    /// It is written only where there is no record or a damaged one. One that
+    /// the disk did not give out this time, or that a later version has written
+    /// ([`RecordError::Format`]), may be as good as ever.
     pub fn lost() -> Self {
         Self {
             wait: WAIT_BESIDE_OTHERS,
