@@ -31,7 +31,7 @@ pub(crate) struct ContentName(pub Content);
 impl Say for ContentName {
     fn say(&self, to: &mut Speaker<'_>) -> fmt::Result {
         match self.0 {
-            Content::Unknown => say!(to, "nothing that DuffOS knows"),
+            Content::Unknown => say!(to, "something that DuffOS does not know"),
             Content::Empty => say!(to, "empty"),
             Content::Encrypted => say!(to, "encrypted by DuffOS"),
             name => Plain(name).say(to),
@@ -96,7 +96,10 @@ impl DiskView {
         const NAMED: usize = 3;
         match self.division {
             Division::Undivided(Content::Empty) => return None,
+            Division::Undivided(content @ Content::Unknown) => return Some(Said::of(&ContentName(content))),
             Division::Undivided(content) => return Some(said!("one volume ({name})", name = ContentName(content))),
+            // Nobody can say what they are, and all of it may still be there.
+            Division::Damaged if self.parts.is_empty() => return Some(said!("partitions whose table is damaged")),
             _ => {}
         }
         let mut parts: Vec<&Part> = self.parts.iter().collect();

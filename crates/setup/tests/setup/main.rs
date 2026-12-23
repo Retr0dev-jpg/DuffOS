@@ -9,6 +9,7 @@
 mod cuts;
 mod disk;
 mod looks;
+mod odd;
 mod repairs;
 mod systems;
 mod ways;

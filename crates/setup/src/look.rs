@@ -129,6 +129,9 @@ pub enum Closed {
     /// Its table is damaged, or one of its two copies is not the one that
     /// counts.
     Damaged,
+    /// Two of its partitions have some of the same sectors. Whoever writes to
+    /// one of them writes into the other.
+    Overlap,
     /// It has a table of either kind, and they do not say the same.
     TwoTables,
     /// The table counts in sectors that the disk does not have: it was made
@@ -150,6 +153,7 @@ impl Say for Closed {
                 say!(to, "The disk has a partition table of the older kind (MBR), which DuffOS cannot start from.")
             }
             Closed::Damaged => say!(to, "The partition table of the disk is damaged."),
+            Closed::Overlap => say!(to, "Partitions of the disk overlap."),
             Closed::TwoTables => say!(to, "The disk has two partition tables that do not say the same."),
             Closed::OtherSectors => {
                 say!(to, "The disk was divided while it was connected in another way, and its partition table does not fit it now.")
@@ -193,6 +197,10 @@ pub fn look(disk: &mut dyn BlockDevice, volumes: &mut dyn Volumes) -> Result<Dis
         sum: [0; _],
     };
     divide(disk, &mut view)?;
+    if view.has_overlaps() {
+        view.closed = Some(Closed::Overlap);
+        view.free.clear();
+    }
     for part in &mut view.parts {
         if let Err(error) = examine(&mut *disk, part, volumes) {
             if error == BlockError::Removed {
@@ -278,7 +286,7 @@ fn with_table(mut disk: &mut dyn BlockDevice, gpt: &Gpt, view: &mut DiskView) ->
         }
     };
     let places = Places::read(disk, view)?;
-    view.table = [Run::between(0, places.first_usable), Run::between(places.second, view.sectors)];
+    view.table = [Run::between(0, places.first_end), Run::between(places.second, view.sectors)];
     if !places.has_second_copy(disk, view)? && !is_empty(disk, view.table[1])? {
         view.closed = Some(Closed::EndInUse);
         return Ok(());
@@ -298,8 +306,8 @@ fn with_table(mut disk: &mut dyn BlockDevice, gpt: &Gpt, view: &mut DiskView) ->
 /// What the header of a table says about where things are, in units of 512
 /// bytes.
 struct Places {
-    /// The first sector that partitions may use.
-    first_usable: u64,
+    /// The first sector behind the first copy.
+    first_end: u64,
     /// Where the second copy begins that is at the end of the disk, or will be.
     second: u64,
     /// The last sector, if that is where the second copy is said to be.
@@ -314,11 +322,12 @@ impl Places {
         disk.read(units, &mut header)?;
         let number = |at: usize| u64::from_le_bytes(header[at..at + 8].try_into().unwrap_or_default());
         let (counts, _) = header[80..88].as_chunks::<4>();
-        let entries = counts.iter().map(|&count| u32::from_le_bytes(count) as u64).product::<u64>();
+        let bytes = counts.iter().map(|&count| u32::from_le_bytes(count) as u64).product::<u64>();
+        let entries = bytes.div_ceil(view.sector_bytes as u64);
         let last = view.sectors / units - 1;
         Ok(Self {
-            first_usable: number(40).saturating_mul(units).min(view.sectors),
-            second: last.saturating_sub(entries.div_ceil(view.sector_bytes as u64)) * units,
+            first_end: number(72).saturating_add(entries).saturating_mul(units).min(view.sectors),
+            second: last.saturating_sub(entries) * units,
             last: (number(32) == last).then_some(last * units),
         })
     }
@@ -496,6 +505,15 @@ impl DiskView {
         self.parts.iter().find(|part| part.number == number)
     }
 
+    /// Whether two partitions have some of the same sectors.
+    pub(crate) fn has_overlaps(&self) -> bool {
+        let mut runs: Vec<Run> = self.parts.iter().map(|part| part.run).collect();
+        runs.sort_unstable();
+        // Up to the first that overlaps, each ends where the next one begins or
+        // before that.
+        runs.windows(2).any(|pair| pair[0].end() > pair[1].first)
+    }
+
     /// The largest piece of free room.
     pub fn largest_free(&self) -> Option<Run> {
         self.free.iter().copied().max_by_key(|run| run.sectors)
@@ -506,11 +524,11 @@ impl DiskView {
         systems_of(self.parts.iter())
     }
 
-    /// Whether somebody uses Windows with this disk. The clock of the computer
-    /// has the local time then.
-    pub fn is_for_windows(&self) -> bool {
-        let reserved = self.parts.iter().any(|part| part.kind == Kind::WindowsReserved);
-        reserved || self.systems().contains(&System::Windows)
+    /// Whether Windows is on this disk. The clock of the computer has the local
+    /// time then. That Windows has divided the disk does not say so: a disk for
+    /// files can have come from another computer.
+    pub fn has_windows(&self) -> bool {
+        self.systems().contains(&System::Windows)
     }
 
     /// Whether a part of it is encrypted by Windows.

@@ -11,7 +11,7 @@ use duffos_boot::volume;
 use duffos_fs::block::{BlockDevice, Partition, SECTOR_SIZE, Whole};
 use duffos_fs::fat32::{self, Fat32};
 use duffos_fs::gpt::{self, GptPartition, Guid, Table};
-use duffos_fs::{FileSystem, FsError, Metadata, Timestamp, VolumeKind};
+use duffos_fs::{Access, FileSystem, FsError, Metadata, Timestamp, VolumeKind};
 use duffos_setup::{DiskView, Done, FatVolumes, Load, MIB, Plan, Source, Tools, Way, Wish, look, plan, survey};
 
 use super::disk::{Contents, Recorder, Rng, Slice};
@@ -397,6 +397,13 @@ impl Source for Medium {
         let len = rest.len().min(into.len());
         into[..len].copy_from_slice(&rest[..len]);
         Ok(len)
+    }
+
+    /// The system belongs to itself and everybody may read it; what people have
+    /// is theirs alone.
+    fn access(&mut self, path: &str) -> Option<Access> {
+        let is_theirs = ["/Home", "/System/Users/anna"].iter().any(|folder| path.starts_with(folder));
+        Some(if is_theirs { Access { owner: 1, mode: 3 } } else { Access { owner: 0, mode: 7 } })
     }
 }
 

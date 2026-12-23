@@ -486,6 +486,11 @@ impl Work<'_, '_> {
     fn mend_files(&mut self, root: &mut dyn FileSystem, mend: Mend) -> Result<u64, Why> {
         let version = &self.plan.version;
         if mend == Mend::Replace {
+            // Without room for all of them the system would be half of either
+            // version, and stay that way.
+            if !source::has_room(self.source, version, root)? {
+                return Err(Why::To("/".into(), FsError::NoSpace));
+            }
             // Until all of them are there, the files are of no version.
             match root.remove(VERSION) {
                 Ok(()) | Err(FsError::NotFound | FsError::NotAFolder) => {}
@@ -494,7 +499,9 @@ impl Work<'_, '_> {
             root.sync().map_err(|error| Why::To("/".into(), error))?;
         }
         let files = source::renew(self.source, version, root, self.tools.say)?;
-        write_version(root, version)?;
+        if mend == Mend::Replace {
+            write_version(root, version)?;
+        }
         Ok(files)
     }
 
@@ -520,7 +527,11 @@ impl Work<'_, '_> {
         self.say(Step::Boot, 0, 0);
         let boot = |error| Why::Boot(BootError::File(error));
         let partition = InOrder(Partition::new(&mut *disk, run.first, run.sectors)?);
-        let mut volume = open_fat32(partition, self.tools.volumes.clock(), true).map_err(boot)?;
+        // One that has files of DuffOS is looked after by DuffOS. Where all
+        // belongs to others it is in order, or the plan says that it is not.
+        let is_own = self.plan.view.efi_parts().any(|(part, efi)| part.run == run && efi.own.is_some());
+        let mend = is_own || self.plan.opens_efi;
+        let mut volume = open_fat32(partition, self.tools.volumes.clock(), mend).map_err(boot)?;
         // The record of the same system also says what was before: a version to
         // go back to, and whether starts have failed.
         let is_its = |old: &Record| old.root() == new.root() && old.current() == new.current();

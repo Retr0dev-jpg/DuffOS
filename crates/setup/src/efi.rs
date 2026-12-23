@@ -156,9 +156,14 @@ fn examine<D: BlockDevice>(mut disk: D, clock: Clock, view: &mut EfiView) -> Res
     view.without_entry = without_entry(&mut volume)?;
     view.own = own_files(&mut volume, view.without_entry)?;
     view.free = volume.info()?.free_bytes;
-    // Clusters that belong to nothing do not matter to whoever adds a file, and
-    // the driver writes both copies of the table in any case.
-    let findings = rescue.is_some() || report.orphaned_slots > 0 || report.second_names > 0;
+    // Clusters that belong to nothing do not matter to whoever adds a file. The
+    // two copies of the table do: a write goes to both of them, and what only
+    // the second one still knew about the files of others would be gone.
+    let findings = rescue.is_some()
+        || report.rescue.is_some()
+        || report.mirrored_sectors > 0
+        || report.orphaned_slots > 0
+        || report.second_names > 0;
     view.unusable = if view.own.is_none() && findings {
         Some(Unusable::NotInOrder)
     } else if view.free < LEAST_FREE {

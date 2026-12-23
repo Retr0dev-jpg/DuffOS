@@ -6,7 +6,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::fmt;
 
-use duffos_fs::{FileSystem, FsError, Metadata, Timestamp, WriteMode, path};
+use duffos_fs::{Access, FileSystem, FsError, Metadata, Timestamp, WriteMode, path};
 use duffos_lang::{Plain, Say, Speaker, say};
 use duffos_pack::{Sha256, Sum};
 
@@ -21,6 +21,13 @@ pub trait Source {
     /// Reads from byte `at` on and says how many bytes there were; zero at the
     /// end of the file.
     fn read(&mut self, path: &str, at: u64, into: &mut [u8]) -> Result<usize, FsError>;
+
+    /// Whose a file or a folder is and who may do what with it, if that is
+    /// known.
+    fn access(&mut self, path: &str) -> Option<Access> {
+        let _ = path;
+        None
+    }
 }
 
 impl<T: FileSystem + ?Sized> Source for T {
@@ -30,6 +37,10 @@ impl<T: FileSystem + ?Sized> Source for T {
 
     fn read(&mut self, path: &str, at: u64, into: &mut [u8]) -> Result<usize, FsError> {
         self.read_at(path, at, into)
+    }
+
+    fn access(&mut self, path: &str) -> Option<Access> {
+        FileSystem::access(self, path).ok()
     }
 }
 
@@ -43,6 +54,10 @@ impl Source for Volume<'_> {
 
     fn read(&mut self, path: &str, at: u64, into: &mut [u8]) -> Result<usize, FsError> {
         self.0.read_at(path, at, into)
+    }
+
+    fn access(&mut self, path: &str) -> Option<Access> {
+        self.0.access(path).ok()
     }
 }
 
@@ -291,6 +306,20 @@ fn sum_of(piece: &mut [u8], mut read: impl FnMut(u64, &mut [u8]) -> Result<usize
     }
 }
 
+/// Lets `new` belong to whom `path` of the source belongs, with the same rights:
+/// otherwise the files of one person would be open to all others, or closed to
+/// the one they are of.
+fn hand_over(source: &mut dyn Source, path: &str, target: &mut dyn FileSystem, new: &str) -> Result<(), FsError> {
+    let Some(access) = source.access(path) else {
+        return Ok(());
+    };
+    match target.set_access(new, access) {
+        // A file system without rights has no place for them.
+        Ok(()) | Err(FsError::Unsupported(_)) => Ok(()),
+        Err(error) => Err(error),
+    }
+}
+
 /// Writes a file of the source as `new` and returns the sum of what was read.
 fn copy_file(
     source: &mut dyn Source,
@@ -323,6 +352,7 @@ fn copy_file(
             Err(error) => return Err(to(error)),
         }
     }
+    hand_over(source, &item.path, target, new).map_err(to)?;
     Ok(sum.finish())
 }
 
@@ -342,7 +372,9 @@ pub(crate) fn copy(
     say(Step::Copy, 0, total);
     for item in &items {
         if item.is_dir {
-            target.create_dir(&item.path).map_err(|error| CopyError::To(item.path.clone(), error))?;
+            let to = |error| CopyError::To(item.path.clone(), error);
+            target.create_dir(&item.path).map_err(to)?;
+            hand_over(source, &item.path, target, &item.path).map_err(to)?;
             continue;
         }
         match copy_file(source, item, target, &item.path, &mut piece) {
@@ -369,6 +401,35 @@ pub(crate) fn copy(
     Ok(sums.len() as u64)
 }
 
+/// What [`renew`] puts there.
+fn system_items(source: &mut dyn Source, version: &str) -> Result<Vec<Item>, CopyError> {
+    let mut items = items(source, Which::System(version)).map_err(|(path, error)| CopyError::From(path, error))?;
+    items.retain(|item| is_in(&item.path, SYSTEM));
+    Ok(items)
+}
+
+/// Whether [`renew`] has the room it needs on a volume: each file is there twice
+/// until the new one is whole, and may be larger than the one before.
+pub(crate) fn has_room(source: &mut dyn Source, version: &str, target: &mut dyn FileSystem) -> Result<bool, CopyError> {
+    /// Clusters by which folders may grow.
+    const FOR_FOLDERS: u64 = 16;
+    let volume = target.info().map_err(|error| CopyError::To("/".into(), error))?;
+    let cluster = volume.cluster_bytes.max(1) as u64;
+    // What is taken in between, and the most that ever is.
+    let (mut taken, mut most) = (0i64, 0);
+    for item in system_items(source, version)?.iter().filter(|item| !item.is_dir) {
+        let before = match target.metadata(&item.path) {
+            Ok(file) => file.size,
+            Err(FsError::NotFound | FsError::NotAFolder) => 0,
+            Err(error) => return Err(CopyError::To(item.path.clone(), error)),
+        };
+        let new = item.bytes.next_multiple_of(cluster) as i64;
+        most = most.max(taken + new);
+        taken += new - before.next_multiple_of(cluster) as i64;
+    }
+    Ok(most as u64 + FOR_FOLDERS * cluster <= volume.free_bytes)
+}
+
 /// Makes the folder of the system on a volume what it is in the source. Files
 /// that are the same stay as they are; the others are replaced when the new one
 /// is whole. Says how many files were not as they should be.
@@ -378,8 +439,7 @@ pub(crate) fn renew(
     target: &mut dyn FileSystem,
     say: &mut dyn FnMut(Step, u64, u64),
 ) -> Result<u64, CopyError> {
-    let mut items = items(source, Which::System(version)).map_err(|(path, error)| CopyError::From(path, error))?;
-    items.retain(|item| is_in(&item.path, SYSTEM));
+    let items = system_items(source, version)?;
     let total = items.iter().map(|item| item.bytes).sum();
     let mut piece = vec![0; PIECE];
     let (mut done, mut renewed) = (0, 0);

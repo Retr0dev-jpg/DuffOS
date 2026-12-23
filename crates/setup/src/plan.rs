@@ -13,7 +13,7 @@ use duffos_lang::{Plain, Said, Say, Speaker, said, say};
 use duffos_pack::compare_versions;
 
 use crate::device::{MIB, Run};
-use crate::efi::{self, EfiView, OwnFiles, Unusable};
+use crate::efi::{self, EfiView, OwnFiles, Unusable, WithoutEntry};
 use crate::look::{Closed, DiskView, Division, Kind, Part, RootView, System, systems_of};
 use crate::source::Load;
 use crate::swap;
@@ -61,6 +61,9 @@ pub enum Obstacle {
     /// There is no free piece that is large enough: bytes that are needed, and
     /// those of the largest there is.
     NoRoom { needed: u64, largest: u64 },
+    /// The piece that was chosen is too small, and there is a larger one: bytes
+    /// that are needed, and those it has.
+    PieceTooSmall { needed: u64, size: u64 },
     /// The piece that was chosen is not free, or it does not begin and end with
     /// a whole mebibyte.
     NotFree,
@@ -99,6 +102,12 @@ impl Say for Obstacle {
                 "DuffOS needs {needed} that belong to no partition, in one piece, and the largest piece has {largest}. Another system can make room: Windows in Disk Management with \"Shrink Volume\", Linux with its program for partitions.",
                 needed = Size(*needed),
                 largest = Size(*largest)
+            ),
+            Obstacle::PieceTooSmall { needed, size } => say!(
+                to,
+                "DuffOS needs {needed}, and that part of the disk has {size}. There is a larger one.",
+                needed = Size(*needed),
+                size = Size(*size)
             ),
             Obstacle::NotFree => say!(to, "That part of the disk is not free."),
             Obstacle::InUse => say!(to, "DuffOS is running from this disk."),
@@ -194,7 +203,7 @@ pub struct Plan {
     /// Why the EFI partition that is there is not used.
     new_efi: Option<NewEfi>,
     /// The one that is there is used although it is not marked as closed.
-    opens_efi: bool,
+    pub(crate) opens_efi: bool,
     /// The other systems that are there afterwards.
     pub(crate) neighbours: Vec<System>,
     /// Whether the clock of the computer has the local time.
@@ -269,7 +278,7 @@ pub fn plan(view: &DiskView, wish: &Wish<'_>, load: Option<&Load>, volumes: &dyn
         new_efi: None,
         opens_efi: false,
         neighbours: Vec::new(),
-        local_clock: wish.others.iter().any(DiskView::is_for_windows),
+        local_clock: wish.others.iter().any(DiskView::has_windows),
     };
     let (room, least_root) = match wish.way {
         Way::Beside(run) => {
@@ -293,11 +302,15 @@ pub fn plan(view: &DiskView, wish: &Wish<'_>, load: Option<&Load>, volumes: &dyn
                 return Err(Obstacle::NotFree);
             }
             if run.sectors < wanted {
-                let largest = view.largest_free().map_or(0, |run| run.bytes());
-                return Err(Obstacle::NoRoom { needed: wanted * 512, largest });
+                let (needed, largest) = (wanted * 512, view.largest_free().map_or(0, |run| run.bytes()));
+                return Err(if largest < needed {
+                    Obstacle::NoRoom { needed, largest }
+                } else {
+                    Obstacle::PieceTooSmall { needed, size: run.bytes() }
+                });
             }
             plan.neighbours = view.systems();
-            plan.local_clock |= view.is_for_windows();
+            plan.local_clock |= view.has_windows();
             (run, least)
         }
         _ => {
@@ -320,25 +333,28 @@ pub fn plan(view: &DiskView, wish: &Wish<'_>, load: Option<&Load>, volumes: &dyn
 
 /// The EFI partition the boot files go to, which have `boot` bytes: for a new
 /// system, or for the one with the volume `root`. One that somebody has left
-/// open is only taken if it has to be, `with_open`, or if DuffOS has files
-/// there: then it writes to it at every start as it is.
+/// open is only taken if there is no other way, `at_last`, or if DuffOS has
+/// files there: then it writes to it at every start as it is. The one that
+/// `root` starts from may have little room if there is no other way: what is
+/// put there takes the place of what is there.
 fn choose_efi<'a>(
     view: &'a DiskView,
     wish: &Wish<'_>,
     root: Option<Guid>,
     boot: u64,
-    with_open: bool,
+    at_last: bool,
     is_in_use: &dyn Fn(Run) -> bool,
 ) -> Result<&'a Part, NewEfi> {
     let judge = |part: &Part, efi: &EfiView| {
         let whose = efi.own.as_ref().map(|own| whose(own, view, wish.others));
+        let may_be_full = at_last && root.is_some_and(|root| whose == Some(Whose::Of(root)));
         if is_in_use(part.run) {
             Err(NewEfi::InUse)
-        } else if let Some(why) = efi.unusable {
+        } else if let Some(why) = efi.unusable.filter(|why| !(may_be_full && matches!(why, Unusable::Full(_)))) {
             Err(NewEfi::Unusable(why))
-        } else if efi.left_open && efi.own.is_none() && !with_open {
+        } else if efi.left_open && efi.own.is_none() && !at_last {
             Err(NewEfi::Unusable(Unusable::LeftOpen))
-        } else if efi.free < boot * efi::VERSIONS {
+        } else if efi.free < boot * if may_be_full { 1 } else { efi::VERSIONS } {
             Err(NewEfi::Unusable(Unusable::Full(efi.free)))
         } else {
             match whose {
@@ -399,7 +415,13 @@ impl Plan {
 
     /// Seconds the choices are shown at every start.
     pub(crate) fn wait(&self) -> u8 {
-        if self.neighbours.is_empty() { 0 } else { WAIT_BESIDE_OTHERS }
+        if self.neighbours.is_empty() && !self.has_stranger() { 0 } else { WAIT_BESIDE_OTHERS }
+    }
+
+    /// Whether the firmware finds a program on this disk that is not of DuffOS:
+    /// there is a system that nothing here knows by its name.
+    fn has_stranger(&self) -> bool {
+        self.way != Way::Erase && self.view.efi_parts().any(|(_, efi)| efi.without_entry == WithoutEntry::Another)
     }
 
     /// The parts of the disk that are written to, and no others. Whoever
@@ -530,6 +552,8 @@ impl Plan {
                 seconds = Plain(self.wait()),
                 others = others
             ));
+        } else if self.wait() > 0 {
+            words.push(said!("At every start you have {seconds} seconds to choose another system.", seconds = Plain(self.wait())));
         }
         if self.way != Way::Erase && self.view.systems().contains(&System::Windows) {
             // It keeps parts of the disk in its memory while it sleeps, and
@@ -601,6 +625,9 @@ fn repair(
     if is_in_use(part.run) {
         return Err(Obstacle::InUse);
     }
+    if view.has_overlaps() {
+        return Err(Obstacle::Closed(Closed::Overlap));
+    }
     if let Some(error) = root.trouble {
         return Err(Obstacle::Damaged(error));
     }
@@ -625,7 +652,7 @@ fn repair(
         neighbours: systems_of(view.parts.iter().filter(|other| other.number != number)),
         local_clock: false,
     };
-    let efi = |with_open| choose_efi(view, wish, Some(id), load.map_or(0, |load| load.boot), with_open, is_in_use);
+    let efi = |at_last| choose_efi(view, wish, Some(id), load.map_or(0, |load| load.boot), at_last, is_in_use);
     let sectors = efi_partition_bytes(view.sector_bytes) / 512;
     let room = view.free.iter().find(|run| run.sectors >= sectors && !is_in_use(**run)).filter(|_| view.closed.is_none());
     match (efi(false), room) {
@@ -639,7 +666,7 @@ fn repair(
         (Err(_), None) => {
             let part = efi(true).map_err(|_| Obstacle::NoEfi)?;
             plan.efi = Place::Part(part.number, part.run);
-            plan.opens_efi = true;
+            plan.opens_efi = matches!(&part.kind, Kind::Efi(efi) if efi.left_open);
         }
     }
     plan.add_neighbours(wish.others);

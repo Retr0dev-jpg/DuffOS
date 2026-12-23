@@ -7,7 +7,8 @@ use duffos_fs::gpt::{self, Guid};
 use duffos_fs::{FileSystem, WriteMode};
 use duffos_setup::{Kind, Load, MIB, Obstacle, Plan, Run, Way, Wish, plan};
 
-use super::disk::Contents;
+use super::disk::{Contents, Recorder};
+use super::looks::lose_a_file;
 use super::systems::*;
 use super::ways::others_are_untouched;
 
@@ -36,7 +37,7 @@ pub fn both() -> (Contents, Medium, Firmware) {
 /// A repair that needs nothing but the disk.
 fn repaired_alone(disk: &Contents, firmware: &mut Firmware) -> Contents {
     let plan = repair(disk, 5, None).unwrap_or_else(|why| panic!("{}", english(&why)));
-    let mut disk = super::disk::Recorder::new(disk.clone());
+    let mut disk = Recorder::new(disk.clone());
     install_on(&mut disk, &plan, &mut duffos_setup::NoSource, firmware).unwrap_or_else(|failed| panic!("{failed}"));
     disk.contents
 }
@@ -137,7 +138,7 @@ fn damaged_files_of_the_system_are_replaced_by_those_of_the_medium() {
          Windows must not be asleep now. If you have turned the computer off in Windows, start it once more and choose Restart there.\n"
     );
     let before = files_by_fatfs(&disk, 5);
-    let mut recorder = super::disk::Recorder::new(disk.clone());
+    let mut recorder = Recorder::new(disk.clone());
     let done = install_on(&mut recorder, &plan, &mut medium, &mut firmware).unwrap();
     let after = recorder.contents;
     assert_eq!(done.files, 3);
@@ -161,6 +162,88 @@ fn others_are_untouched_but(before: &Contents, after: &Contents, number: u32) {
         without.put_sector(lba, &before.sector(lba));
     }
     others_are_untouched(before, &without, true);
+}
+
+/// A volume of which one copy of the table is damaged is mended first, whether
+/// or not it was closed. A write before that would spoil the other copy too.
+#[test]
+fn a_volume_with_half_of_its_table_loses_nothing() {
+    let (disk, mut medium, firmware) = both();
+    for number in [1, 5] {
+        let mut disk = disk.clone();
+        change(&mut disk, number, |volume| volume.write("/mine.txt", b"Dear Marta,", WriteMode::Replace).unwrap());
+        change(&mut disk, 5, |root| root.remove("/System/Fonts/OFL.txt").unwrap());
+        change(&mut disk, 1, |efi| efi.remove(volume::BOOT_MANAGER).unwrap());
+        let before = files_by_fatfs(&disk, number);
+        lose_a_file(&mut disk, number, 0);
+        let plan = repair(&disk, 5, Some(&medium.load(false))).unwrap_or_else(|why| panic!("{number}: {}", english(&why)));
+        let mut firmware = firmware.clone();
+        let after = installed(&disk, &plan, &mut medium, &mut firmware);
+        let files = files_by_fatfs(&after, number);
+        for (path, contents) in &before {
+            assert_eq!(files.get(path), Some(contents), "{number}: {path}");
+        }
+        assert_eq!(start(&after, Some(&firmware)), Ok(VERSION.into()), "{number}");
+    }
+}
+
+/// The files of another version are not begun with where they do not all fit: the
+/// system would be half of one and half of the other for good.
+#[test]
+fn a_volume_that_is_too_full_for_another_version_stays_as_it_is() {
+    let mut disk = older_duffos(8);
+    let free = |disk: &mut Contents| {
+        let mut free = 0;
+        change(disk, 2, |root| free = root.info().unwrap().free_bytes);
+        free
+    };
+    let all = free(&mut disk);
+    let mut medium = Medium::new(VERSION);
+    let plan_it = |disk: &Contents, medium: &mut Medium| repair(disk, 2, Some(&medium.load(false))).unwrap();
+    // 20 KB are left, and the largest of the new programs alone has as much.
+    change(&mut disk, 2, |root| root.write("/Home/film.mkv", &vec![7; all as usize - 20 * 1024], WriteMode::Replace).unwrap());
+    let plan = plan_it(&disk, &mut medium);
+    let mut recorder = Recorder::new(disk.clone());
+    let failed = install_on(&mut recorder, &plan, &mut medium, &mut Firmware::default()).unwrap_err();
+    assert!(failed.to_string().starts_with("The volume of DuffOS cannot be written: no space left."), "{failed}");
+    assert_eq!(files_by_fatfs(&disk, 2), files_by_fatfs(&recorder.contents, 2));
+    assert_eq!(files_by_fatfs(&disk, 1), files_by_fatfs(&recorder.contents, 1));
+    // With a little more it goes, and a second time as well.
+    change(&mut disk, 2, |root| root.write("/Home/film.mkv", &vec![7; all as usize - 80 * 1024], WriteMode::Replace).unwrap());
+    let plan = plan_it(&disk, &mut medium);
+    let after = installed(&disk, &plan, &mut medium, &mut Firmware::default());
+    assert_eq!(start(&after, None), Ok(VERSION.into()));
+}
+
+/// The EFI partition the system starts from may have become full since. What is
+/// put back there takes no more room than there is.
+#[test]
+fn an_efi_partition_that_has_become_full_is_still_the_one_it_starts_from() {
+    let (mut disk, mut medium, mut firmware) = both();
+    let rest = look_at(&disk).largest_free().unwrap();
+    let mut table = gpt::Table::read(&mut disk).unwrap();
+    let full = gpt::GptPartition {
+        number: 0,
+        type_guid: Guid::BASIC_DATA,
+        unique_guid: guid(0x66),
+        first_lba: rest.first,
+        last_lba: rest.end() - 1,
+        name: "Data".into(),
+    };
+    table.add(&full).unwrap();
+    table.write(&mut disk).unwrap();
+    change(&mut disk, 1, |efi| {
+        efi.remove(volume::BOOT_MANAGER).unwrap();
+        efi.write("/EFI/firmware.bin", &vec![1; 85 << 20], WriteMode::Replace).unwrap();
+    });
+    let load = medium.load(false);
+    for load in [None, Some(&load)] {
+        let plan = repair(&disk, 5, load).unwrap_or_else(|why| panic!("{}", english(&why)));
+        assert!(!all_english(&plan.in_words()).contains("not marked as closed"));
+        let after = installed(&disk, &plan, &mut medium, &mut firmware);
+        assert_eq!(start(&after, Some(&firmware)), Ok(VERSION.into()));
+        others_are_untouched_but(&disk, &after, 5);
+    }
 }
 
 #[test]

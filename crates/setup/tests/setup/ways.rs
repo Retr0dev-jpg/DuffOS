@@ -1,17 +1,21 @@
 //! Installing: what the plan says, and what is on the disk afterwards.
 
+use std::cell::RefCell;
 use std::collections::BTreeMap;
+use std::rc::Rc;
 
 use duffos_fs::block::{BlockDevice, BlockError};
 use duffos_fs::fat32::Clock;
 use duffos_fs::gpt::{self, GptPartition, Guid};
 use duffos_fs::probe::Content;
-use duffos_fs::{FileSystem, FsError, VolumeKind};
+use duffos_fs::{Access, FileSystem, FsError, Health, Metadata, VolumeInfo, VolumeKind, WriteMode};
 use duffos_setup::{
     Closed, Entry, Failed, FatVolumes, Kind, Left, MIB, NewVolume, Obstacle, Run, Tools, Volumes, Way, Why, Wish, look, plan, survey,
 };
 
 use super::disk::{Contents, Fails, Recorder, Rng};
+use super::looks::lose_a_file;
+use super::repairs::change;
 use super::systems::*;
 
 /// Everything in every partition that was there before is as it was, byte by
@@ -220,7 +224,7 @@ fn a_whole_disk_whatever_was_on_it() {
             assert_eq!(view.part(3).unwrap().kind, Kind::DuffOsSwap);
         }
         // Nothing of what was there is left where somebody would look for it.
-        assert!(!view.is_for_windows());
+        assert!(!view.has_windows());
     }
 }
 
@@ -288,6 +292,32 @@ fn a_clock_that_windows_shares_is_read_as_windows_sets_it() {
     }
 }
 
+/// Not every system has partitions of a kind that is known here. What the
+/// firmware starts from the disk says that there is one.
+#[test]
+fn a_system_that_nobody_knows_can_be_chosen_as_well() {
+    const FREEBSD: Guid = Guid::from_fields(0x516E7CBA, 0x6ECF, 0x11D6, [0x8F, 0xF8, 0x00, 0x02, 0x2D, 0x09, 0x71, 0x2B]);
+    let mut before = Contents::new(8 * GIB, 512);
+    divide(&mut before, &[(Guid::EFI_SYSTEM, 260 * MIB, "efiboot0"), (FREEBSD, 4 * GIB, "ufs0")]);
+    let before = fat_volume(before, 1, b"EFISYS     ", &[("EFI/BOOT/BOOTX64.EFI", b"MZ plays loader.efi")]);
+    let mut medium = Medium::new(VERSION);
+    let plan = beside(&look_at(&before), &medium.load(false));
+    let words = all_english(&plan.in_words());
+    assert!(words.ends_with("\nAt every start you have 5 seconds to choose another system.\n"), "{words}");
+    let after = installed(&before, &plan, &mut medium, &mut Firmware::default());
+    let view = look_at(&after);
+    let Kind::Efi(efi) = &view.part(1).unwrap().kind else { panic!() };
+    assert_eq!(efi.own.as_ref().unwrap().record.as_ref().unwrap().wait(), 5);
+
+    // Nobody else is there: a disk for files, and one that is erased.
+    let mut files = Contents::new(8 * GIB, 512);
+    divide(&mut files, &[(Guid::BASIC_DATA, 4 * GIB, "Films")]);
+    let load = medium.load(false);
+    for plan in [beside(&look_at(&files), &load), duffos_setup::plan(&view, &wish(Way::Erase), Some(&load), &fat()).unwrap()] {
+        assert!(!all_english(&plan.in_words()).contains("At every start"));
+    }
+}
+
 #[test]
 fn a_second_efi_partition_where_the_first_cannot_be_used() {
     // Marked as not closed, as Linux does it: in the first sector.
@@ -304,6 +334,12 @@ fn a_second_efi_partition_where_the_first_cannot_be_used() {
     let mut firmware = Firmware::with_windows();
     let after = installed(&before, &plan, &mut medium, &mut firmware);
     others_are_untouched(&before, &after, false);
+    // Of one that is damaged and can still be read, not a byte changes either.
+    let mut half = windows(64, 40, 512);
+    lose_a_file(&mut half, 1, 0);
+    let plan = beside(&look_at(&half), &medium.load(false));
+    others_are_untouched(&half, &installed(&half, &plan, &mut medium, &mut Firmware::with_windows()), false);
+
     let new = new_partitions(&before, &after);
     assert_eq!(new.iter().map(|part| part.name.as_str()).collect::<Vec<_>>(), ["EFI System", "DuffOS"]);
     assert_eq!(start(&after, Some(&firmware)), Ok(VERSION.into()));
@@ -395,6 +431,13 @@ fn why_something_cannot_be_done() {
     let why = refused(&full, wish(Way::Beside(run)), Some(&load));
     assert_eq!(why, Obstacle::NoRoom { needed: 512 << 20, largest: 394 << 20 });
     assert!(english(&why).starts_with("DuffOS needs 512 MB that belong to no partition, in one piece, and the largest piece has 394 MB."));
+
+    // Too little of a piece that would be large enough.
+    let little = Run { sectors: 400 * MIB, ..look_at(&windows(64, 40, 512)).largest_free().unwrap() };
+    assert_eq!(
+        english(&refused(&windows(64, 40, 512), wish(Way::Beside(little)), Some(&load))),
+        "DuffOS needs 512 MB, and that part of the disk has 400 MB. There is a larger one."
+    );
 
     // A place that is not free, not on a mebibyte, or in use.
     let disk = windows(64, 40, 512);
@@ -680,6 +723,110 @@ fn nothing_depends_on_the_file_system_of_the_volume() {
     let view = look_at(&disk.contents);
     let Kind::DuffOs(root) = &view.part(5).unwrap().kind else { panic!() };
     assert!(root.trouble.is_some());
+}
+
+/// A file system that keeps whose a file is, for these tests: FAT32 with a list
+/// beside it.
+struct WithRights(Rc<RefCell<BTreeMap<String, Access>>>);
+
+struct Listed<'a> {
+    volume: Box<dyn FileSystem + 'a>,
+    rights: Rc<RefCell<BTreeMap<String, Access>>>,
+}
+
+impl FileSystem for Listed<'_> {
+    fn list(&mut self, path: &str) -> Result<Vec<Metadata>, FsError> {
+        self.volume.list(path)
+    }
+    fn metadata(&mut self, path: &str) -> Result<Metadata, FsError> {
+        self.volume.metadata(path)
+    }
+    fn read_at(&mut self, path: &str, offset: u64, buffer: &mut [u8]) -> Result<usize, FsError> {
+        self.volume.read_at(path, offset, buffer)
+    }
+    fn write(&mut self, path: &str, data: &[u8], mode: WriteMode) -> Result<(), FsError> {
+        self.volume.write(path, data, mode)
+    }
+    fn create_dir(&mut self, path: &str) -> Result<(), FsError> {
+        self.volume.create_dir(path)
+    }
+    fn remove(&mut self, path: &str) -> Result<(), FsError> {
+        self.volume.remove(path)
+    }
+    fn rename(&mut self, from: &str, to: &str) -> Result<(), FsError> {
+        self.volume.rename(from, to)
+    }
+    fn replace(&mut self, from: &str, to: &str) -> Result<(), FsError> {
+        let mut rights = self.rights.borrow_mut();
+        let access = rights.remove(from).ok_or(FsError::NotFound)?;
+        rights.insert(to.into(), access);
+        self.volume.replace(from, to)
+    }
+    fn sync(&mut self) -> Result<(), FsError> {
+        self.volume.sync()
+    }
+    fn unmount(&mut self) -> Result<(), FsError> {
+        self.volume.unmount()
+    }
+    fn info(&mut self) -> Result<VolumeInfo, FsError> {
+        self.volume.info()
+    }
+    fn kind(&self) -> VolumeKind {
+        self.volume.kind()
+    }
+    fn health(&self) -> Health {
+        self.volume.health()
+    }
+    fn set_access(&mut self, path: &str, access: Access) -> Result<(), FsError> {
+        self.volume.metadata(path)?;
+        self.rights.borrow_mut().insert(path.into(), access);
+        Ok(())
+    }
+}
+
+impl Volumes for WithRights {
+    fn clock(&self) -> Clock {
+        clock
+    }
+    fn partition_type(&self, kind: VolumeKind) -> Option<Guid> {
+        fat().partition_type(kind)
+    }
+    fn make(&mut self, disk: &mut dyn BlockDevice, new: &NewVolume, say: &mut dyn FnMut(u64, u64)) -> Result<(), FsError> {
+        fat().make(disk, new, say)
+    }
+    fn open<'a>(&mut self, disk: Box<dyn BlockDevice + 'a>, kind: VolumeKind, mend: bool) -> Result<Box<dyn FileSystem + 'a>, FsError> {
+        Ok(Box::new(Listed { volume: fat().open(disk, kind, mend)?, rights: self.0.clone() }))
+    }
+}
+
+/// What one person has is not open to the others after it was copied, and it is
+/// still that person's.
+#[test]
+fn files_stay_with_whom_they_belong_to() {
+    let mut disk = Contents::new(8 * GIB, 512);
+    let mut medium = Medium::new(VERSION);
+    let load = medium.load(true);
+    let mut volumes = WithRights(Rc::default());
+    let rights = volumes.0.clone();
+    let mut rng = Rng::new(42);
+    let mut random = || rng.bytes(16).try_into().unwrap();
+    let mut tools = Tools { volumes: &mut volumes, random: &mut random, firmware: None, say: &mut |_, _, _| {} };
+    let install = |disk: &mut Contents, way, medium: &mut Medium, tools: &mut Tools<'_>| {
+        let plan = plan(&look_at(disk), &wish(way), Some(&load), &fat()).unwrap();
+        duffos_setup::install(disk, &plan, medium, tools).unwrap();
+    };
+    install(&mut disk, Way::Erase, &mut medium, &mut tools);
+    let of = |path: &str| duffos_setup::Source::access(&mut Medium::new(VERSION), path);
+    for path in medium.copied(true).into_iter().chain(["/Home", "/Home/Documents", "/System/Users/anna", "/System"]) {
+        assert_eq!(rights.borrow().get(path).copied(), of(path), "{path}");
+    }
+    assert_eq!(rights.borrow()["/Home/Pictures/cat.bmp"], Access { owner: 1, mode: 3 });
+
+    // The same for a file that a repair puts back.
+    rights.borrow_mut().remove("/System/Apps/files.app");
+    change(&mut disk, 2, |root| root.remove("/System/Apps/files.app").unwrap());
+    install(&mut disk, Way::Repair(2), &mut medium, &mut tools);
+    assert_eq!(rights.borrow().get("/System/Apps/files.app").copied(), of("/System/Apps/files.app"));
 }
 
 #[test]

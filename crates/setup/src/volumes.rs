@@ -35,9 +35,9 @@ pub trait Volumes {
     /// much is written, and how much there is to write.
     fn make(&mut self, disk: &mut dyn BlockDevice, new: &NewVolume, say: &mut dyn FnMut(u64, u64)) -> Result<(), FsError>;
 
-    /// Opens a volume. With `mend`, what a power cut has left on it in disorder
-    /// is put right first, and a volume that is damaged is refused; without it
-    /// nothing is written.
+    /// Opens a volume. With `mend` it is checked, whether or not it says that it
+    /// needs that: what a power cut has left in disorder is put right first, and
+    /// a volume that is damaged is refused. Without it nothing is written.
     fn open<'a>(
         &mut self,
         disk: Box<dyn BlockDevice + 'a>,
@@ -107,11 +107,9 @@ pub(crate) fn make_fat32(
 /// Opens a volume with FAT32; see [`Volumes::open`].
 pub(crate) fn open_fat32<D: BlockDevice>(disk: D, clock: Clock, mend: bool) -> Result<Fat32<D>, FsError> {
     let (mut volume, _) = Fat32::open(disk, clock)?;
-    // A volume that needed a second copy of something to be opened is marked as
-    // well.
-    if mend && volume.is_marked_dirty()
-        && let Some(what) = volume.check()?.damage
-    {
+    // A volume that was closed can have a damaged table as well. The check goes
+    // on with the second copy then; a write before it would spoil that one too.
+    if mend && let Some(what) = volume.check()?.damage {
         return Err(FsError::Corrupt(what));
     }
     Ok(volume)
