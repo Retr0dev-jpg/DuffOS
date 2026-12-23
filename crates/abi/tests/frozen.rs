@@ -16,7 +16,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use duffos_abi::contract::{CALLS, Call, FAILURES, LIMITS, NO_CALLS, NUMBERS, RECORDS};
+use duffos_abi::contract::{CALLS, Call, FAILURES, LAST_CALL, LIMITS, NO_CALLS, NUMBERS, RECORDS};
 use duffos_abi::{ABI_OLDEST, ABI_VERSION, Error, note};
 
 /// What stands at the top of a file for people who open it.
@@ -502,6 +502,12 @@ fn the_kernel_answers_every_call_that_was_released() {
     let dispatch = fs::read_to_string(folder.join("mod.rs")).unwrap();
     let found = out_of_reach(CALLS, &groups_of(&dispatch), &files);
     assert!(found.is_empty(), "these calls get no answer from the kernel:\n{}", found.join("\n"));
+}
+
+#[test]
+fn no_call_has_a_number_behind_the_last_one() {
+    // The kernel looks at no higher number.
+    assert_eq!(CALLS.iter().map(|call| call.number).max(), Some(LAST_CALL));
 }
 
 #[test]
