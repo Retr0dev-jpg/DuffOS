@@ -87,13 +87,36 @@ impl Run<'_> {
 
     /// The bits of a field, the lowest first.
     pub fn read_bits_of(&mut self, field: Field) -> Result<Vec<u8>, Why> {
+        self.find_regions(field)?;
         self.with_lock(field.manner.locked, |run| run.read_pieces(field))
     }
 
     /// Puts bits into a field. What `source` is too short for becomes 0, and
     /// what is too much is left out.
     pub fn write_bits_of(&mut self, field: Field, source: &[u8]) -> Result<(), Why> {
+        self.find_regions(field)?;
         self.with_lock(field.manner.locked, |run| run.write_pieces(field, source))
+    }
+
+    /// Finds out where all the regions are that a field leads to. That can run
+    /// a method, which takes a good part of the stack, and so it is done before
+    /// the first access and not below registers that are behind each other.
+    fn find_regions(&mut self, field: Field) -> Result<(), Why> {
+        if let Within::Region(region) = field.within {
+            return self.area(region).map(|_| ());
+        }
+        let mut left = alloc::vec![field.within];
+        while let Some(within) = left.pop() {
+            match within {
+                Within::Region(region) => drop(self.area(region)?),
+                Within::Index { index, data } => left.extend([self.region_field(data)?.within, self.region_field(index)?.within]),
+                Within::Bank { region, bank, .. } => {
+                    left.push(self.region_field(bank)?.within);
+                    self.area(region)?;
+                }
+            }
+        }
+        Ok(())
     }
 
     fn read_pieces(&mut self, field: Field) -> Result<Vec<u8>, Why> {
@@ -396,7 +419,8 @@ impl Run<'_> {
         for name in [*b"_HID", *b"_CID"] {
             let ids: Vec<String> = match self.value_of(id, name) {
                 Ok(ids) => ids.as_ref().map(ids_in).unwrap_or_default(),
-                Err(why) if why.ends_everything() => return Err(why),
+                // Not knowing it is not the same as knowing that it is none.
+                Err(why) if why.ends_everything() || why == Why::TooDeep => return Err(why),
                 Err(_) => continue,
             };
             if ids.iter().any(|id| id == "PNP0A03" || id == "PNP0A08") {

@@ -48,7 +48,8 @@ pub trait Host {
     /// give one at a time. In memory and in the configuration of a device the
     /// address is a multiple of the width. Whether the firmware has any
     /// business at an address is for the host to say: a table can ask for all
-    /// of them.
+    /// of them, and also for a port above 0xffff or for the byte 0x1000 of a
+    /// controller that has 256.
     fn read(&mut self, space: Space, address: u64, bytes: u8) -> Result<u64, Fault>;
     /// Writes 1, 2, 4 or 8 bytes in one go, with the same promises.
     fn write(&mut self, space: Space, address: u64, bytes: u8, value: u64) -> Result<(), Fault>;

@@ -4,6 +4,7 @@ use std::thread;
 
 use super::asm::*;
 use super::*;
+use crate::Space;
 use crate::code::op;
 
 fn limited(limits: Limits, statements: &[&[u8]]) -> Bench {
@@ -247,6 +248,43 @@ fn on_a_small_stack(run: impl FnOnce() + Send + 'static) {
     thread::Builder::new().stack_size(64 * 1024).spawn(run).unwrap().join().unwrap();
 }
 
+/// Devices in a row. Where one is on the bus is what a method of the next one
+/// answers, and each method copies a package with others in it, and in the
+/// last of them the name of a field that is behind four registers.
+fn devices_that_need_the_next(count: usize) -> Bench {
+    let one = |at: usize| {
+        let mut inside = all(&[
+            &method("_ADR", 0, &[&give(&op(op::MULTIPLY, &[&call(&format!("\\DV{0:02}.MAIN", at + 1), &[]), &int(0x1_0000), NOWHERE]))]),
+            &region("REGI", 2, ZERO, &int(4)),
+            &fields("REGI", DWORD, &[&named("LEV0", 7)]),
+        ]);
+        let mut packed = name("LEV4");
+        for level in 0..4 {
+            let (from, to) = (format!("LEV{level}"), format!("LEV{}", level + 1));
+            inside.extend(index_fields(&from, &from, BYTE, &[&named(&to, 7)]));
+        }
+        for _ in 0..14 {
+            packed = package(&[&packed]);
+        }
+        inside.extend(def_name("PACK", &packed));
+        inside.extend(method("MAIN", 0, &[&op(op::COPY_OBJECT, &[&name("PACK"), &local(0)]), &give(ZERO)]));
+        device(&format!("DV{at:02}"), &[&inside])
+    };
+    let devices: Vec<Bytes> = (0..count).map(one).collect();
+    let mut bench = Bench::new(&[&devices.concat(), &device(&format!("DV{count:02}"), &[&method("MAIN", 0, &[&give(ZERO)])])]);
+    bench.host.set(Space::PciConfig { bus: 0, device: 0, function: 0 }, 0, 4, 0);
+    bench
+}
+
+#[test]
+fn everything_that_is_deep_at_once_does_not_need_a_deep_stack() {
+    on_a_small_stack(|| {
+        assert_eq!(devices_that_need_the_next(4).get("DV00.MAIN"), number(0));
+        assert_eq!(devices_that_need_the_next(5).why("DV00.MAIN"), Why::TooDeep);
+        assert_eq!(devices_that_need_the_next(90).why("DV00.MAIN"), Why::TooDeep);
+    });
+}
+
 #[test]
 fn the_deepest_nesting_does_not_need_a_deep_stack() {
     on_a_small_stack(|| {
@@ -296,8 +334,8 @@ fn the_deepest_nesting_does_not_need_a_deep_stack() {
                 .collect();
             Bench::new(&[&regions.concat(), &method(&format!("ME{count:02}"), 0, &[&give(ZERO)])])
         };
-        assert_eq!(chain(6).get("ME00"), number(0));
-        assert_eq!(chain(7).why("ME00"), Why::TooDeep);
+        assert_eq!(chain(4).get("ME00"), number(0));
+        assert_eq!(chain(5).why("ME00"), Why::TooDeep);
         // One that depends on itself.
         let itself = [region("SELF", 0, &call("MSEL", &[]), &int(4)), fields("SELF", DWORD, &[&named("FSEL", 32)]), method("MSEL", 0, &[&give(&name("FSEL"))])];
         assert_eq!(Bench::new(&[&itself.concat()]).why("FSEL"), Why::TooDeep);

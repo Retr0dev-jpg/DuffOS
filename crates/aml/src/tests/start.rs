@@ -120,6 +120,8 @@ fn regions_are_found_before_a_method_changes_what_their_address_is_made_of() {
     ]);
     let started = bench.machine.start(&mut bench.host);
     assert_eq!((started.initialized, started.faults.len()), (1, 1));
+    // The log has to say which region that is.
+    assert_eq!(started.faults[0].to_string(), "NOPE names nothing (TEST at 0x45)");
     assert_eq!(bench.get("BASE"), number(0x3000));
     bench.get("EAR1");
     assert_eq!(bench.host.log[0].address, 0x2000);

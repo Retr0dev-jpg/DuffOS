@@ -26,6 +26,7 @@ use crate::host::Host;
 use crate::machine::{Loaded, Machine};
 use crate::name::Path;
 use crate::namespace::{Body, NodeId, Object, ROOT};
+use crate::regions::{Area, Region};
 use crate::tables::Afterwards;
 use crate::value::{NESTING, Place, Root, Unresolved, Value, copy_of, room};
 
@@ -73,9 +74,10 @@ pub(crate) const FAULTS: usize = 8;
 
 /// How often the interpreter may be called in the middle of itself. A region
 /// whose address is in a field of another region is one level, a device whose
-/// place on the bus a method works out is one more. Each takes some of the
-/// stack.
-const ASIDES: usize = 6;
+/// place on the bus a method works out is one more. Each takes up to 12 KiB of
+/// the stack: a method may answer with a field that is in packages within each
+/// other.
+const ASIDES: usize = 4;
 
 /// The longest `Sleep` in milliseconds. Tables are tried with systems that
 /// have this limit, and some ask for much more by mistake.
@@ -273,7 +275,7 @@ impl<'a> Run<'a> {
     /// Finds out where a region is, if a table has left that for later.
     pub fn find_region(mut self, region: NodeId) -> Result<(), Error> {
         let settled = self.settle_region(region).map(|_| ());
-        let settled = settled.map_err(|why| self.error(why));
+        let settled = settled.map_err(|why| Error { why, spot: self.spot_of(region) });
         self.finish();
         settled
     }
@@ -372,6 +374,12 @@ impl<'a> Run<'a> {
 
     fn error(&self, why: Why) -> Error {
         Error { why, spot: self.spot() }
+    }
+
+    /// Where the description of a region stands that has not been found.
+    fn spot_of(&self, region: NodeId) -> Option<Spot> {
+        let Some(&Object::Region(Region { area: Area::Later { table, at, .. }, .. })) = self.machine.tree.object(region) else { return None };
+        Some(Spot { table: self.machine.tables.get(usize::from(table))?.name.clone(), offset: at.saturating_add(HEADER), method: None })
     }
 
     /// Writes down that something was forgiven here.
