@@ -116,12 +116,12 @@ impl LineEditor {
 
     /// Puts text into the line at the cursor, as if it had been typed. Of
     /// several lines only the first is taken; tabs become blanks and
-    /// characters that cannot be typed are left out.
+    /// control characters are left out.
     pub fn insert(&mut self, text: &str) -> Edit {
         let mut changed = false;
         for ch in text.chars().take_while(|&ch| ch != '\n' && ch != '\r') {
             let ch = if ch == '\t' { ' ' } else { ch };
-            if (' '..='~').contains(&ch) && self.line.len() < MAX_LINE {
+            if !ch.is_control() && self.line.len() < MAX_LINE {
                 self.line.insert(self.cursor, ch);
                 self.cursor += 1;
                 changed = true;
@@ -161,7 +161,7 @@ impl LineEditor {
             Key::Up => return self.browse(true),
             Key::Down => return self.browse(false),
             Key::Character(_) => match event.character {
-                Some(ch) if (' '..='~').contains(&ch) && self.line.len() < MAX_LINE => {
+                Some(ch) if !ch.is_control() && self.line.len() < MAX_LINE => {
                     self.line.insert(self.cursor, ch);
                     self.cursor += 1;
                 }
@@ -317,10 +317,28 @@ mod tests {
         for key in [Key::Tab, Key::Escape, Key::Function(1), Key::PageUp, Key::Shift, Key::Insert] {
             assert_eq!(editor.handle(&press(key)), Edit::Nothing);
         }
-        // Characters outside of printable ASCII are not accepted.
-        let odd = KeyEvent { character: Some('\u{7f}'), ..press(Key::Character('a')) };
-        assert_eq!(editor.handle(&odd), Edit::Nothing);
+        // Control characters are not accepted, nor is a key that types nothing: an
+        // accent that waits for its letter.
+        for character in [Some('\u{7f}'), Some('\u{85}'), None] {
+            let odd = KeyEvent { character, ..press(Key::Character('a')) };
+            assert_eq!(editor.handle(&odd), Edit::Nothing);
+        }
         assert_eq!(editor.text(), "");
+    }
+
+    #[test]
+    fn letters_of_other_languages_are_letters() {
+        let mut editor = LineEditor::new();
+        for ch in "cd città/€".chars() {
+            assert_eq!(editor.handle(&KeyEvent { character: Some(ch), ..press(Key::Character('x')) }), Edit::Changed);
+        }
+        // The cursor counts characters and not bytes.
+        assert_eq!((editor.text().as_str(), editor.cursor()), ("cd città/€", 10));
+        editor.handle(&press(Key::Left));
+        editor.handle(&press(Key::Left));
+        editor.handle(&press(Key::Backspace));
+        editor.insert("à è");
+        assert_eq!((editor.text().as_str(), editor.cursor()), ("cd città è/€", 10));
     }
 
     #[test]
