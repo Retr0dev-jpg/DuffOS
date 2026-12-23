@@ -3,9 +3,12 @@
 //!
 //! What was written before a flush that fails can be lost for good though the
 //! next one succeeds: a disk that has given up on a sector does not try it
-//! again. The random histories have such disks too. Here it is always a sync
-//! that fails, with some of the records that nobody has synced yet, and every
-//! moment after that is looked at.
+//! again. The random histories have such disks too. Here it is a sync that
+//! fails, with some of the records that nobody has synced yet, and every moment
+//! after that is looked at.
+//!
+//! The other way round a disk can have what it said it could not write. That
+//! must not count once a sync has succeeded.
 
 use super::*;
 use crate::block::check_range;
