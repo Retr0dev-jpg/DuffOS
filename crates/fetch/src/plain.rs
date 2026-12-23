@@ -1,0 +1,134 @@
+//! The way to a server that is not encrypted.
+
+use alloc::vec::Vec;
+
+use duffos_lang::said;
+use duffos_net::{Ipv4, State};
+
+use crate::{Wire, WireError};
+
+/// How long a name may take: long enough for the second name server to be
+/// asked when the first one is silent.
+const NAME_MS: u64 = 12_000;
+/// How long a server may take to accept a few hundred bytes.
+const SEND_MS: u64 = 30_000;
+
+/// The network of the computer, as the system gives it: names, and
+/// connections (TCP). A wait that is over without a result ends with
+/// [`WireError::Quiet`].
+pub trait Network {
+    /// A connection.
+    type Socket;
+
+    /// How the network stands.
+    fn state(&mut self) -> State;
+    /// The addresses of a name. One that is an address is its own.
+    fn resolve(&mut self, name: &str, ms: u64) -> Result<Vec<Ipv4>, WireError>;
+    fn connect(&mut self, address: Ipv4, port: u16, ms: u64) -> Result<Self::Socket, WireError>;
+    /// Sends bytes and says how many were taken, at least one.
+    fn send(&mut self, socket: &mut Self::Socket, bytes: &[u8], ms: u64) -> Result<usize, WireError>;
+    /// Receives bytes and says how many. Zero: the other side has ended the
+    /// connection in good order.
+    fn receive(&mut self, socket: &mut Self::Socket, buffer: &mut [u8], ms: u64) -> Result<usize, WireError>;
+    /// Ends the connection in good order.
+    fn close(&mut self, socket: Self::Socket);
+    /// Milliseconds since some moment in the past.
+    fn now_ms(&mut self) -> u64;
+}
+
+/// A [`Wire`] that sends everything as it is.
+pub struct PlainWire<N: Network> {
+    network: N,
+    socket: Option<N::Socket>,
+}
+
+impl<N: Network> PlainWire<N> {
+    pub fn new(network: N) -> Self {
+        Self { network, socket: None }
+    }
+
+    /// Connects to the first of the addresses that answers. All of them
+    /// together have until `end_ms`, and none can use up the time of those
+    /// behind it.
+    fn connect(&mut self, addresses: &[Ipv4], port: u16, end_ms: u64) -> Result<N::Socket, WireError> {
+        let mut failure = WireError::Failed(said!("no computer of that name is known"));
+        for (at, &address) in addresses.iter().enumerate() {
+            let left_ms = end_ms.saturating_sub(self.network.now_ms());
+            match self.network.connect(address, port, left_ms / (addresses.len() - at) as u64) {
+                Ok(socket) => return Ok(socket),
+                Err(WireError::Stopped) => return Err(WireError::Stopped),
+                Err(WireError::Quiet) => failure = no_answer(),
+                Err(error) => failure = error,
+            }
+        }
+        Err(failure)
+    }
+}
+
+fn no_answer() -> WireError {
+    WireError::Failed(said!("the server does not answer"))
+}
+
+/// The connection of a wire on which none was opened is over.
+fn not_open() -> WireError {
+    WireError::Failed(said!("the connection is closed"))
+}
+
+impl<N: Network> Wire for PlainWire<N> {
+    fn open(&mut self, secure: bool, host: &str, port: u16, ms: u64) -> Result<(), WireError> {
+        self.close();
+        if secure {
+            return Err(WireError::NoSecure);
+        }
+        let state = self.network.state();
+        if state != State::Connected {
+            return Err(WireError::Offline(state));
+        }
+        if host.starts_with('[') {
+            return Err(WireError::Failed(said!("DuffOS does not reach addresses of IPv6")));
+        }
+        let end_ms = self.network.now_ms().saturating_add(ms);
+        let addresses = match self.network.resolve(host, ms.min(NAME_MS)) {
+            Ok(addresses) => addresses,
+            Err(WireError::Quiet) => return Err(WireError::Failed(said!("no name server answered"))),
+            Err(error) => return Err(error),
+        };
+        self.socket = Some(self.connect(&addresses, port, end_ms)?);
+        Ok(())
+    }
+
+    fn send(&mut self, mut bytes: &[u8]) -> Result<(), WireError> {
+        let socket = self.socket.as_mut().ok_or_else(not_open)?;
+        let end_ms = self.network.now_ms().saturating_add(SEND_MS);
+        while !bytes.is_empty() {
+            let left_ms = end_ms.saturating_sub(self.network.now_ms());
+            match self.network.send(socket, bytes, left_ms) {
+                Ok(sent) => bytes = &bytes[sent.min(bytes.len())..],
+                Err(WireError::Quiet) => return Err(no_answer()),
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(())
+    }
+
+    fn receive(&mut self, buffer: &mut [u8], ms: u64) -> Result<usize, WireError> {
+        let socket = self.socket.as_mut().ok_or_else(not_open)?;
+        self.network.receive(socket, buffer, ms)
+    }
+
+    fn close(&mut self) {
+        if let Some(socket) = self.socket.take() {
+            self.network.close(socket);
+        }
+    }
+
+    fn now_ms(&mut self) -> u64 {
+        self.network.now_ms()
+    }
+}
+
+impl<N: Network> Drop for PlainWire<N> {
+    fn drop(&mut self) {
+        self.close();
+    }
+}

@@ -13,6 +13,8 @@ gui = ["dep:duffos-gfx", "dep:duffos-fs", "dep:duffos-text", "dep:duffos-boot"]
 # the target that has registers for them: what that target would take from its C
 # library, and the functions of mathematics.
 float = ["dep:libm"]
+# For a program that fetches something from the web.
+web = ["dep:duffos-fetch"]
 
 [dependencies]
 duffos-abi = { path = "../crates/abi" }
@@ -27,6 +29,8 @@ duffos-kcore = { path = "../crates/kcore" }
 duffos-lang = { path = "../crates/lang" }
 # Addresses, the state of the network and the words for it.
 duffos-net = { path = "../crates/net" }
+# Fetching over HTTP: redirects, and going on with a file that came in part.
+duffos-fetch = { path = "../crates/fetch", optional = true }
 # What a value of the registry is and how it is written as text, the
 # programs the system knows and the kinds of files.
 duffos-registry = { path = "../crates/registry" }

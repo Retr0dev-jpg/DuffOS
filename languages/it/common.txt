@@ -409,6 +409,42 @@
 "the answer of the server cannot be read" = "la risposta del server non si può leggere"
 "the server sent the answer packed, which nobody asked for" = "il server ha inviato la risposta compressa, cosa che nessuno ha chiesto"
 "the server closed the connection before the answer was whole" = "il server ha chiuso la connessione prima che la risposta fosse completa"
+"the connection was cut before the end" = "la connessione si è interrotta prima della fine"
+"the server does not answer" = "il server non risponde"
+"the server has not answered within {time}" = "il server non ha risposto entro {time}"
+"the server sent nothing for {time}" = "il server non ha inviato nulla per {time}"
+"the server answered {status}" = "il server ha risposto {status}"
+"the server sent another part than the one it was asked for" = "il server ha inviato una parte diversa da quella richiesta"
+"the server sends on from one address to the next, more than {count} times" = "il server rimanda da un indirizzo all'altro, più di {count} volte"
+"the server sends on to {address}: {error}" = "il server rimanda a {address}: {error}"
+"the server sends on to {address}, which is not encrypted as this address is" = "il server rimanda a {address}, che non è cifrato come lo è questo indirizzo"
+"the connection to this address would not be encrypted" = "la connessione a questo indirizzo non sarebbe cifrata"
+"it is longer than the {limit} that are allowed" = "è più lungo del massimo consentito ({limit})"
+"no name server answered" = "nessun server dei nomi ha risposto"
+"DuffOS does not reach addresses of IPv6" = "DuffOS non raggiunge gli indirizzi IPv6"
+"{address}: DuffOS cannot do HTTPS yet; only addresses that begin with http:// can be fetched" = "{address}: DuffOS non sa ancora usare HTTPS; si possono scaricare solo indirizzi che iniziano con http://"
+"{address}: {error}" = "{address}: {error}"
+"{server}: {trouble}" = "{server}: {trouble}"
+"stopped" = "interrotto"
+"the file cannot be written ({why})" = "il file non si può scrivere ({why})"
+
+# Why nothing can be fetched while the computer is on no network.
+"This computer has no network adapter that DuffOS knows" = "Questo computer non ha una scheda di rete che DuffOS conosca"
+"The network cable is not connected" = "Il cavo di rete non è collegato"
+"The computer has no address on the network yet" = "Il computer non ha ancora un indirizzo in rete"
+"The network is connected" = "La rete è collegata"
+
+# What the command curl says.
+"missing address" = "manca l'indirizzo"
+"unexpected argument \"{word}\"" = "argomento imprevisto \"{word}\""
+"-o takes the name of a file, once" = "-o vuole il nome di un file, una volta sola"
+"-C goes on with a file, which -o names" = "-C riprende un file, che si indica con -o"
+"{problem} (usage: {usage})" = "{problem} (uso: {usage})"
+"{done} of {total} ({percent}%)" = "{done} di {total} ({percent}%)"
+"{done} so far" = "{done} finora"
+"Wrote {bytes} to {file} in {time} ({rate})." = "Scritti {bytes} in {file} in {time} ({rate})."
+"Wrote {bytes} to {file} in {time} ({rate}); the first {before} were there already." = "Scritti {bytes} in {file} in {time} ({rate}); i primi {before} c'erano già."
+"{error}; {part} holds the first {bytes}, and curl -C goes on from there" = "{error}; {part} contiene i primi {bytes}, e curl -C riprende da lì"
 
 # --- The file of a program --------------------------------------------------------
 

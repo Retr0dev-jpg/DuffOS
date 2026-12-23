@@ -66,8 +66,7 @@ pub(crate) fn connected(status: &Status, output: &mut Output<'_>) -> bool {
     if status.state == State::Connected {
         return true;
     }
-    let sentence = status.state.sentence();
-    output.failure(sentence.strip_suffix('.').unwrap_or(sentence));
+    output.failure(status.state.sentence());
     false
 }
 

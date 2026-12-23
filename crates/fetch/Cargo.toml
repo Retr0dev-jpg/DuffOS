@@ -1,0 +1,12 @@
+[package]
+name = "duffos-fetch"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "Fetching over HTTP: redirects, going on with a file that came in part, and the command curl. Nothing a server says is trusted."
+
+[dependencies]
+# Addresses, the request, and the reading of an answer.
+duffos-net = { path = "../net" }
+# The words in the language in use.
+duffos-lang = { path = "../lang" }

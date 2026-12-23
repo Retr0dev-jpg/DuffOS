@@ -74,6 +74,8 @@ mod support;
 pub mod sys;
 pub mod system;
 pub mod time;
+#[cfg(feature = "web")]
+pub mod web;
 
 pub use duffos_abi as abi;
 pub use duffos_abi::Error;

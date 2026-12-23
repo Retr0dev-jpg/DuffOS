@@ -1,0 +1,294 @@
+//! Fetching from the web: what an address names goes into memory or into a
+//! file. (The feature `web`.)
+//!
+//! ```ignore
+//! use duffos_sdk::lang::shown;
+//! use duffos_sdk::web::{self, Options};
+//!
+//! let options = Options::up_to(64 * 1024);
+//! match web::to_memory("http://example.org/news.txt", &options, &mut |_| true) {
+//!     Ok((_, news)) => show(&news),
+//!     Err(error) => println!("{}", shown(&error)),
+//! }
+//! ```
+//!
+//! What a server sends is not to be trusted, and is not trusted here: the
+//! module [`duffos_fetch`] says what is held against it. The one thing the
+//! program has to say itself is how long the thing may be.
+//!
+//! Every call returns when all has come, or when something is wrong. On the
+//! way it asks the program, ten times a second at the least, whether to go on;
+//! only while the server is looked for and connected to it does not, which can
+//! take twenty seconds. A program with a window handles there what waits for
+//! it. A request to end the program ends the fetching as well, with
+//! [`FetchError::Stopped`].
+//!
+//! DuffOS cannot do HTTPS yet: an address that begins with `https://` is
+//! answered with [`FetchError::NoSecure`].
+
+use alloc::vec::Vec;
+
+use duffos_abi::Error;
+pub use duffos_fetch::{Done, FetchError, Trouble, Wire, WireError};
+use duffos_fetch::{About, Network, PlainWire, Sink, Stop, Store, Wanted};
+use duffos_lang::{Said, said};
+use duffos_net::{Ipv4, State};
+
+use crate::net::{self, Tcp};
+use crate::{fs, time};
+
+/// Who fetches, as the servers are told.
+const AGENT: &str = concat!("DuffOS/", env!("CARGO_PKG_VERSION"));
+
+/// How something is fetched.
+#[derive(Clone, Copy, Debug)]
+pub struct Options {
+    /// What has more bytes than this is not taken.
+    pub limit: u64,
+    /// How often the server may send on to another address.
+    pub redirects: u8,
+    /// Nothing is fetched over a connection that is not encrypted.
+    pub secure_only: bool,
+    /// Goes on with what an earlier attempt has left of a file
+    /// ([`to_file`]).
+    pub resume: bool,
+}
+
+impl Options {
+    /// The usual ones: five other addresses at the most, encrypted or not as
+    /// the address says, and an earlier attempt is gone on with.
+    pub const fn up_to(limit: u64) -> Self {
+        Self { limit, redirects: 5, secure_only: false, resume: true }
+    }
+
+    fn wanted<'a>(&self, url: &'a str) -> Wanted<'a> {
+        Wanted {
+            redirects: self.redirects,
+            limit: self.limit,
+            secure_only: self.secure_only,
+            ..Wanted::new(url, AGENT)
+        }
+    }
+}
+
+/// How far something has come.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Progress {
+    /// This many bytes are there.
+    pub done: u64,
+    /// This many there will be, if the server has said so.
+    pub total: Option<u64>,
+    /// So many milliseconds ago it began.
+    pub since_ms: u64,
+}
+
+/// Fetches what an address names into memory. `watch` is told how far it has
+/// come; `false` ends the fetching.
+pub fn to_memory(
+    url: &str,
+    options: &Options,
+    watch: &mut dyn FnMut(&Progress) -> bool,
+) -> Result<(Done, Vec<u8>), FetchError> {
+    let mut memory = Memory { bytes: Vec::new(), watch, started_ms: time::uptime_ms() };
+    let done = duffos_fetch::fetch(&mut Connection::new(), &mut memory, &options.wanted(url))?;
+    Ok((done, memory.bytes))
+}
+
+/// Fetches what an address names into the file at `path`. It has that name
+/// only when it is whole; what was there before stays until then. On the way,
+/// and after an attempt that failed, it is called `<path>.part`, and the next
+/// attempt goes on where that one ended, if [`Options::resume`] says so and
+/// the server still has the same.
+///
+/// `watch` is told how far it has come; `false` ends the fetching.
+pub fn to_file(
+    url: &str,
+    path: &str,
+    options: &Options,
+    watch: &mut dyn FnMut(&Progress) -> bool,
+) -> Result<Done, FetchError> {
+    let started_ms = time::uptime_ms();
+    duffos_fetch::to_file(
+        &mut Connection::new(),
+        &mut Files,
+        &options.wanted(url),
+        path,
+        options.resume,
+        &mut |done, total| watch(&Progress { done, total, since_ms: time::uptime_ms().saturating_sub(started_ms) }),
+    )
+}
+
+/// Fetches what an address names and hands on every piece as it comes,
+/// however many there are. `false` from `sink` ends the fetching.
+pub fn fetch(url: &str, sink: &mut dyn FnMut(&[u8]) -> bool) -> Result<Done, FetchError> {
+    struct Pieces<'a>(&'a mut dyn FnMut(&[u8]) -> bool);
+
+    impl Sink for Pieces<'_> {
+        fn start(&mut self, _: &About<'_>) -> Result<(), Stop> {
+            Ok(())
+        }
+
+        fn data(&mut self, bytes: &[u8]) -> Result<(), Stop> {
+            if (self.0)(bytes) { Ok(()) } else { Err(Stop::ByUser) }
+        }
+
+        fn progress(&mut self, _: u64, _: Option<u64>) -> Result<(), Stop> {
+            Ok(())
+        }
+    }
+
+    duffos_fetch::fetch(&mut Connection::new(), &mut Pieces(sink), &Wanted::new(url, AGENT))
+}
+
+/// Keeps what comes.
+struct Memory<'a> {
+    bytes: Vec<u8>,
+    watch: &'a mut dyn FnMut(&Progress) -> bool,
+    started_ms: u64,
+}
+
+impl Sink for Memory<'_> {
+    fn start(&mut self, _: &About<'_>) -> Result<(), Stop> {
+        Ok(())
+    }
+
+    fn data(&mut self, bytes: &[u8]) -> Result<(), Stop> {
+        // The room is taken as the bytes come. How many there will be is only
+        // what the server says.
+        if self.bytes.try_reserve(bytes.len()).is_err() {
+            return Err(Stop::Because(Said::of(&Error::NoMemory)));
+        }
+        self.bytes.extend_from_slice(bytes);
+        Ok(())
+    }
+
+    fn progress(&mut self, done: u64, total: Option<u64>) -> Result<(), Stop> {
+        let since_ms = time::uptime_ms().saturating_sub(self.started_ms);
+        if (self.watch)(&Progress { done, total, since_ms }) { Ok(()) } else { Err(Stop::ByUser) }
+    }
+}
+
+/// A connection to a server, for a program that speaks something else than
+/// HTTP with it: [`Wire`] has what it can do. It ends when it goes out of
+/// scope.
+pub struct Connection(PlainWire<Sockets>);
+
+impl Connection {
+    /// One that is connected to nothing yet.
+    pub fn new() -> Self {
+        Self(PlainWire::new(Sockets))
+    }
+}
+
+impl Default for Connection {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Wire for Connection {
+    fn open(&mut self, secure: bool, host: &str, port: u16, ms: u64) -> Result<(), WireError> {
+        self.0.open(secure, host, port, ms)
+    }
+
+    fn send(&mut self, bytes: &[u8]) -> Result<(), WireError> {
+        self.0.send(bytes)
+    }
+
+    fn receive(&mut self, buffer: &mut [u8], ms: u64) -> Result<usize, WireError> {
+        self.0.receive(buffer, ms)
+    }
+
+    fn close(&mut self) {
+        self.0.close();
+    }
+
+    fn now_ms(&mut self) -> u64 {
+        self.0.now_ms()
+    }
+}
+
+/// The network as the system calls have it.
+struct Sockets;
+
+fn wire_error(error: Error) -> WireError {
+    match error {
+        Error::TimedOut => WireError::Quiet,
+        Error::Interrupted => WireError::Stopped,
+        error => WireError::Failed(Said::of(&error)),
+    }
+}
+
+impl Network for Sockets {
+    type Socket = Tcp;
+
+    fn state(&mut self) -> State {
+        net::status().state
+    }
+
+    fn resolve(&mut self, name: &str, ms: u64) -> Result<Vec<Ipv4>, WireError> {
+        net::resolve(name, ms).map_err(wire_error)
+    }
+
+    fn connect(&mut self, address: Ipv4, port: u16, ms: u64) -> Result<Tcp, WireError> {
+        Tcp::connect(address, port, ms).map_err(wire_error)
+    }
+
+    fn send(&mut self, socket: &mut Tcp, bytes: &[u8], ms: u64) -> Result<usize, WireError> {
+        socket.send(bytes, ms).map_err(wire_error)
+    }
+
+    fn receive(&mut self, socket: &mut Tcp, buffer: &mut [u8], ms: u64) -> Result<usize, WireError> {
+        match socket.receive(buffer, ms) {
+            Err(Error::ConnectionClosed) => Err(WireError::Failed(said!("the connection was cut before the end"))),
+            other => other.map_err(wire_error),
+        }
+    }
+
+    fn close(&mut self, socket: Tcp) {
+        drop(socket);
+    }
+
+    fn now_ms(&mut self) -> u64 {
+        time::uptime_ms()
+    }
+}
+
+/// The files as the system calls have them, for whoever fetches into one with
+/// [`duffos_fetch`] itself.
+pub struct Files;
+
+fn words(error: Error) -> Said {
+    Said::of(&fs::describe(error))
+}
+
+impl Store for Files {
+    fn size(&mut self, path: &str) -> Result<Option<u64>, Said> {
+        match fs::metadata(path) {
+            Ok(entry) if entry.is_folder => Err(words(Error::IsAFolder)),
+            Ok(entry) => Ok(Some(entry.size)),
+            Err(Error::NotFound) => Ok(None),
+            Err(error) => Err(words(error)),
+        }
+    }
+
+    fn read(&mut self, path: &str) -> Result<Vec<u8>, Said> {
+        fs::read(path).map_err(words)
+    }
+
+    fn write(&mut self, path: &str, bytes: &[u8]) -> Result<(), Said> {
+        fs::write(path, bytes).map_err(words)
+    }
+
+    fn append(&mut self, path: &str, bytes: &[u8]) -> Result<(), Said> {
+        fs::append(path, bytes).map_err(words)
+    }
+
+    fn replace(&mut self, from: &str, to: &str) -> Result<(), Said> {
+        fs::replace(from, to).map_err(words)
+    }
+
+    fn remove(&mut self, path: &str) -> Result<(), Said> {
+        fs::remove(path).map_err(words)
+    }
+}

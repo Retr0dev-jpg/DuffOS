@@ -55,14 +55,14 @@ impl State {
         }
     }
 
-    /// The state in a sentence, for somebody who asked for the network and
-    /// cannot have it.
+    /// The state in a sentence, without the stop at its end, for somebody who
+    /// asked for the network and cannot have it.
     pub const fn sentence(self) -> &'static str {
         match self {
-            State::NoAdapter => "This computer has no network adapter that DuffOS knows.",
-            State::NoCable => "The network cable is not connected.",
-            State::NoAddress => "The computer has no address on the network yet.",
-            State::Connected => "The network is connected.",
+            State::NoAdapter => t!("This computer has no network adapter that DuffOS knows"),
+            State::NoCable => t!("The network cable is not connected"),
+            State::NoAddress => t!("The computer has no address on the network yet"),
+            State::Connected => t!("The network is connected"),
         }
     }
 }
@@ -241,7 +241,7 @@ mod tests {
     fn states_and_sources_cross_the_border_as_numbers() {
         for state in [State::NoAdapter, State::NoCable, State::NoAddress, State::Connected] {
             assert_eq!(State::from_number(state.number()), Some(state));
-            assert!(!state.words().is_empty() && state.sentence().ends_with('.'));
+            assert!(!state.words().is_empty() && !state.sentence().ends_with('.'));
         }
         assert_eq!(State::from_number(4), None);
         for source in [Source::Nobody, Source::Dhcp, Source::Manual] {
