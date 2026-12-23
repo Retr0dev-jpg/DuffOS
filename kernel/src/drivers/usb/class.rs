@@ -122,8 +122,9 @@ pub trait Function: Send {
     /// second; also for a function that was not started.
     fn service(&mut self, _device: &DeviceInfo) {}
 
-    /// The device was unplugged, and what is still asked of it fails. Also
-    /// called for a function that was not started.
+    /// The device was unplugged. Who waits for it is told right after this, so
+    /// nobody who may do so can be waited for here. Also called for a function
+    /// that was not started.
     fn removed(&mut self, device: &DeviceInfo);
 }
 

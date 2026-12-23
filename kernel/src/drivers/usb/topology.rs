@@ -309,13 +309,15 @@ impl Attached {
 
     /// Takes a device that is gone out of use.
     fn detach(mut self) {
-        let (id, place) = (self.info.id, self.info.place);
-        xhci::mark_removed(id);
+        let place = self.info.place;
         log_info!("USB device on port {place} was removed: {}, {}", self.info.label(), self.functions_text());
         for function in &mut self.functions {
             function.removed(&self.info);
         }
-        if let Err(error) = xhci::close_device(id)
+        // This also lets go of whoever still waits for the device. Not before:
+        // on another processor they may be quicker to say in the log what has
+        // failed than this one is to say why.
+        if let Err(error) = xhci::close_device(self.info.id)
             && error != UsbError::Controller
         {
             log_warn!("USB port {place} — the controller did not let go of the removed device: {error}");

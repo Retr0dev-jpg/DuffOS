@@ -1608,7 +1608,7 @@ pub fn add_endpoints(id: DeviceId, specs: &[EndpointSpec]) -> Result<(), UsbErro
 
 /// Marks a device as gone: transfers on it end with [`UsbError::Removed`]
 /// from now on, the ones that are under way as well.
-pub fn mark_removed(id: DeviceId) {
+fn mark_removed(id: DeviceId) {
     let _ = with_host(id.host, |host| {
         let slot = host.slot(id)?;
         slot.removed = true;
@@ -1618,6 +1618,7 @@ pub fn mark_removed(id: DeviceId) {
 }
 
 /// Gives the slot of a device back to the controller and frees its memory.
+/// Whoever waits for a transfer is told that the device is gone.
 pub fn close_device(id: DeviceId) -> Result<(), UsbError> {
     mark_removed(id);
     let disabled = command(id.host, Trb::disable_slot(id.slot));
