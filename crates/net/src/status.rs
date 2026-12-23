@@ -5,7 +5,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt;
 
-use duffos_lang::{t, tf, tr};
+use duffos_lang::{Plain, Say, Speaker, Word, say, t, tf, tr};
 
 use crate::addr::{Ipv4, Mac, mask_of};
 
@@ -111,16 +111,22 @@ pub struct Link {
     pub full_duplex: bool,
 }
 
+impl Say for Link {
+    fn say(&self, to: &mut Speaker<'_>) -> fmt::Result {
+        if !self.up {
+            return say!(to, "down");
+        }
+        let duplex = Word(if self.full_duplex { t!("full duplex") } else { t!("half duplex") });
+        match self.speed {
+            0 => say!(to, "up, {duplex}", duplex = duplex),
+            speed => say!(to, "{speed} Mb/s, {duplex}", speed = Plain(speed), duplex = duplex),
+        }
+    }
+}
+
 impl fmt::Display for Link {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        if !self.up {
-            return f.write_str("down");
-        }
-        let duplex = if self.full_duplex { "full duplex" } else { "half duplex" };
-        match self.speed {
-            0 => write!(f, "up, {duplex}"),
-            speed => write!(f, "{speed} Mb/s, {duplex}"),
-        }
+        self.say(&mut Speaker::english(f))
     }
 }
 

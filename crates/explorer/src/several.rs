@@ -11,6 +11,8 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 
+use duffos_lang::{tf, tr};
+
 use crate::ops::Measure;
 use crate::words;
 
@@ -219,9 +221,9 @@ pub const NOWHERE_ANSWERS: [&str; 2] = ["Delete", "Keep"];
 /// something else where the name was taken.
 pub fn shortcut_made(to: &str, called: &str) -> String {
     if to == called {
-        format!("A shortcut to {to} is on the desktop now.")
+        tf!("A shortcut to {to} is on the desktop now.", to = to)
     } else {
-        format!("A shortcut to {to} is on the desktop now, called {called}.")
+        tf!("A shortcut to {to} is on the desktop now, called {called}.", to = to, called = called)
     }
 }
 
@@ -229,8 +231,8 @@ pub fn shortcut_made(to: &str, called: &str) -> String {
 /// are the words for what the disk said.
 pub fn no_shortcut(to: &str, why: &str) -> Words {
     Words::new(
-        "The shortcut was not made",
-        format!("A shortcut to {to} could not be put on the desktop. {why}"),
+        tr("The shortcut was not made"),
+        tf!("A shortcut to {to} could not be put on the desktop. {why}", to = to, why = why),
     )
 }
 

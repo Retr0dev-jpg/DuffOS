@@ -7,6 +7,7 @@ description = "The DuffOS file explorer: what it shows and what it does with fil
 
 [dependencies]
 duffos-fs = { path = "../fs" }
+duffos-lang = { path = "../lang" }
 
 [dev-dependencies]
 # Formats the volumes the tests work on.

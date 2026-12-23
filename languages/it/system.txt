@@ -46,7 +46,6 @@
 
 "Nothing new." = "Niente di nuovo."
 "Clear" = "Cancella tutto"
-"Do not disturb" = "Non disturbare"
 "1 new notification" = "1 nuova notifica"
 "{count} new notifications" = "{count} nuove notifiche"
 

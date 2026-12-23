@@ -187,6 +187,13 @@
 "No network: DuffOS has no driver for Wi-Fi" = "Nessuna rete: DuffOS non ha un driver per il Wi-Fi"
 "No network adapter" = "Nessuna scheda di rete"
 
+# How the cable stands: "1000 Mb/s, full duplex".
+"{speed} Mb/s, {duplex}" = "{speed} Mb/s, {duplex}"
+"up, {duplex}" = "attivo, {duplex}"
+"down" = "non attivo"
+"full duplex" = "full duplex"
+"half duplex" = "half duplex"
+
 # --- The layouts of the keyboard --------------------------------------------------
 
 "US" = "Stati Uniti"
@@ -197,7 +204,19 @@
 "French" = "Francese"
 "Spanish" = "Spagnolo"
 
-# --- An address of the network that was typed ---------------------------------------
+# --- Notices ----------------------------------------------------------------------
+
+# In the list of the notices, and in Settings.
+"Do not disturb" = "Non disturbare"
+
+# --- A shortcut on the desktop ----------------------------------------------------
+
+"A shortcut to {to} is on the desktop now." = "Ora sul desktop c'è un collegamento a {to}."
+"A shortcut to {to} is on the desktop now, called {called}." = "Ora sul desktop c'è un collegamento a {to}, con il nome {called}."
+"The shortcut was not made" = "Il collegamento non è stato creato"
+"A shortcut to {to} could not be put on the desktop. {why}" = "Il collegamento a {to} non si è potuto mettere sul desktop. {why}"
+
+# --- An address of the network that was typed -------------------------------------
 # Each of them stands behind a colon, or as a sentence of its own.
 
 "the address is not one a computer can have" = "l'indirizzo non è di quelli che può avere un computer"
@@ -208,7 +227,7 @@
 "the gateway is the address of this computer itself" = "il gateway è l'indirizzo di questo stesso computer"
 "the DNS server is not an address a computer can have" = "il server DNS non è un indirizzo che può avere un computer"
 
-# --- Time ---------------------------------------------------------------------------
+# --- Time -------------------------------------------------------------------------
 
 # "2 d 3 h": two days and three hours.
 "d|days" = "g"
