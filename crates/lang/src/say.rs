@@ -34,7 +34,7 @@ use alloc::string::String;
 use core::fmt::{self, Display, Write};
 
 use crate::fill::fill_into;
-use crate::{ENGLISH, Locale, english, locale, tr, tr_name};
+use crate::{ENGLISH, Locale, Moment, english, locale, tr, tr_name};
 
 /// What can say itself in words.
 pub trait Say {
@@ -79,6 +79,17 @@ pub struct Plain<T>(pub T);
 impl<T: Display> Say for Plain<T> {
     fn say(&self, to: &mut Speaker<'_>) -> fmt::Result {
         write!(to.out, "{}", self.0)
+    }
+}
+
+/// A day, written the way the language writes one: "6 Dec 2026".
+#[derive(Clone, Copy, Debug)]
+pub struct Day(pub Moment);
+
+impl Say for Day {
+    fn say(&self, to: &mut Speaker<'_>) -> fmt::Result {
+        let locale = if to.translates { locale() } else { &ENGLISH };
+        to.out.write_str(&locale.date_short(&self.0))
     }
 }
 

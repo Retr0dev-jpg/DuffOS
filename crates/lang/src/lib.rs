@@ -67,7 +67,7 @@ pub use fill::{fill, fits};
 pub use lines::{BadLine, Problem};
 pub use load::Loaded;
 pub use locale::{ENGLISH, Locale, Moment};
-pub use say::{Name, Plain, Said, Say, Shown, Speaker, Word, shown};
+pub use say::{Day, Name, Plain, Said, Say, Shown, Speaker, Word, shown};
 
 /// What separates a text from the word that tells it apart.
 const APART: char = '|';
@@ -204,6 +204,8 @@ mod tests {
         let refused = Refused(t!("full|disk"), Some(&Refused("", None)));
         let english = "{why} was refused (full): it is open";
         assert_eq!((refused.to_string().as_str(), shown(&refused).to_string().as_str()), (english, english));
+        let day = Day(Moment { year: 2026, month: 5, day: 6, hour: 12, minute: 50 });
+        assert_eq!(shown(&day).to_string(), "6 May 2026");
 
         let (texts, bad) = parse(
             r#"
@@ -231,6 +233,7 @@ mod tests {
         // On the screen, and in the log.
         assert_eq!(shown(&refused).to_string(), "è aperto: {why} rifiutato, pieno, {perché}");
         assert_eq!(refused.to_string(), english);
+        assert_eq!((shown(&day).to_string().as_str(), Said::of(&day).to_string().as_str()), ("6 mag 2026", "6 May 2026"));
         // And kept, with both.
         let kept = said!("full|disk");
         assert_eq!(kept, Said::of(&kept));
