@@ -54,6 +54,9 @@ pub struct Machine {
     /// What its clock shows when it starts; `None` for the time of this
     /// computer.
     pub clock: Option<Date>,
+    /// ACPI tables it has beside those of QEMU: SSDTs, which describe
+    /// further devices.
+    pub acpi_tables: Vec<PathBuf>,
 }
 
 impl Default for Machine {
@@ -64,6 +67,7 @@ impl Default for Machine {
             processors: None,
             memory_mib: 512,
             clock: None,
+            acpi_tables: Vec::new(),
         }
     }
 }
@@ -90,6 +94,16 @@ impl Machine {
             Some(date) => date.to_string().replace(' ', "T"),
         };
         arguments.extend(["-rtc".into(), format!("base={time}")]);
+        for table in &self.acpi_tables {
+            // A comma inside a value is written twice.
+            let file = table.display().to_string().replace(',', ",,");
+            arguments.extend(["-acpitable".into(), format!("file={file}")]);
+        }
+        if !self.acpi_tables.is_empty() {
+            // Four bytes at the ports 0xe0 to 0xe3 that keep what is written to
+            // them, by the tables or by the monitor: what the devices say.
+            arguments.extend(["-device".into(), "pc-testdev".into()]);
+        }
         arguments
     }
 }
@@ -172,19 +186,20 @@ fn executable_name() -> &'static str {
     if cfg!(windows) { "qemu-system-x86_64.exe" } else { "qemu-system-x86_64" }
 }
 
+/// Locates a program in the folders of `PATH`.
+pub fn in_path(executable: &str) -> Option<PathBuf> {
+    let paths = env::var_os("PATH")?;
+    env::split_paths(&paths).map(|folder| folder.join(executable)).find(|candidate| candidate.is_file())
+}
+
 /// Locates the QEMU system emulator: `$QEMU`, then `PATH`, then the default
 /// Windows install directory.
 pub fn find_qemu() -> Result<PathBuf> {
     if let Some(path) = env::var_os("QEMU") {
         return Ok(PathBuf::from(path));
     }
-    if let Some(paths) = env::var_os("PATH") {
-        for dir in env::split_paths(&paths) {
-            let candidate = dir.join(executable_name());
-            if candidate.is_file() {
-                return Ok(candidate);
-            }
-        }
+    if let Some(path) = in_path(executable_name()) {
+        return Ok(path);
     }
     for dir in [r"C:\Program Files\qemu", r"C:\Program Files (x86)\qemu"] {
         let candidate = Path::new(dir).join(executable_name());
@@ -365,6 +380,19 @@ mod tests {
         assert_eq!(clock(None), "base=localtime");
         let date = Date { year: 2026, month: 7, day: 1, hour: 9, minute: 5, second: 0 };
         assert_eq!(clock(Some(date)), "base=2026-07-01T09:05:00");
+    }
+
+    #[test]
+    fn a_machine_can_have_further_acpi_tables() {
+        let arguments = |tables: &[&str]| {
+            let machine = Machine { acpi_tables: tables.iter().map(PathBuf::from).collect(), ..Machine::default() };
+            machine.arguments()[8..].join(" ")
+        };
+        assert_eq!(arguments(&[]), "-rtc base=localtime");
+        assert_eq!(
+            arguments(&["/a/lid.aml", "/b,c/fan.aml"]),
+            "-rtc base=localtime -acpitable file=/a/lid.aml -acpitable file=/b,,c/fan.aml -device pc-testdev"
+        );
     }
 
     #[test]

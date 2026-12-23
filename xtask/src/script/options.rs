@@ -11,6 +11,12 @@
 //!                               computer): for what depends on the time of day. It
 //!                               goes on from there; on a busy computer it can be a
 //!                               minute later before the desktop is there
+//! option acpi-table <name>      gives the firmware a further ACPI table, tests/acpi/<name>.aml.
+//!                               The machine then also has four bytes at the ports 0xe0
+//!                               to 0xe3 that say what the devices in it do; at first
+//!                               all are 0. `monitor "o /b 0xe1 55"` writes one of them.
+//!                               The source of the table, tests/acpi/<name>.asl, says
+//!                               what they mean
 //! option features <list>        kernel cargo features
 //! option no-reboot              make QEMU exit when the guest resets
 //! option needs <what>           say that the scenario needs something that not every
@@ -24,6 +30,7 @@
 //! ```
 
 use crate::Result;
+use crate::acpi;
 use crate::lab;
 use crate::qemu::disk::Bus;
 use crate::qemu::firmware::SecureBoot;
@@ -39,6 +46,7 @@ pub(super) const AREA: Area = Area {
         ("accel", accel),
         ("memory", memory),
         ("clock", clock),
+        ("acpi-table", acpi_table),
         ("features", features),
         ("no-reboot", no_reboot),
         ("needs", needs),
@@ -152,6 +160,11 @@ fn clock(options: &mut ScriptOptions, words: &Words) -> Result<()> {
     Ok(())
 }
 
+fn acpi_table(options: &mut ScriptOptions, words: &Words) -> Result<()> {
+    options.config.machine.acpi_tables.push(acpi::table(words.text(0)?)?);
+    Ok(())
+}
+
 fn features(options: &mut ScriptOptions, words: &Words) -> Result<()> {
     options.features = Some(words.text(0)?.into());
     Ok(())
@@ -199,6 +212,16 @@ mod tests {
         for wrong in ["", " 2026-07-01", " 2026-02-29 10:20:00", " 2026-07-01 24:00:00", " 2026-07-01 10:20", " now now"] {
             assert!(clock(&format!("option clock{wrong}\n")).is_err(), "{wrong:?}");
         }
+    }
+
+    #[test]
+    fn the_acpi_tables_of_a_scenario_are_there() {
+        let (options, _) = parse("option acpi-table laptop\noption acpi-table i2c\n").unwrap();
+        let tables = &options.config.machine.acpi_tables;
+        assert!(tables[0].ends_with("tests/acpi/laptop.aml") && tables[1].ends_with("tests/acpi/i2c.aml"));
+        assert!(parse("option acpi-table\n").is_err());
+        let error = parse("sleep 1\noption acpi-table fridge\n").map(drop).unwrap_err().to_string();
+        assert!(error.starts_with("line 2: there is no table \"fridge\""), "{error}");
     }
 
     #[test]

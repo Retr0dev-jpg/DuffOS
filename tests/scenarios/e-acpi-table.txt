@@ -1,0 +1,26 @@
+# Phase 7, step 6.4: a machine whose firmware has further ACPI tables, the ones
+# in tests/acpi (`option acpi-table`): devices that QEMU does not have. The
+# firmware hands them on, a damaged one too, and the kernel finds them. It does
+# not run what is in them yet, so nothing else is different.
+option features test-mirror,start-windows
+option acpi-table laptop
+option acpi-table i2c
+option acpi-table controller
+option acpi-table damaged
+# What the devices of the laptop say can be changed at any time.
+monitor "o /b 0xe1 55"
+wait-serial "[ INFO ] ACPI table SSDT revision 2 at 0x" 120
+wait-serial "[ INFO ] ACPI table SSDT revision 2 at 0x" 10
+wait-serial "[ INFO ] ACPI table SSDT revision 2 at 0x" 10
+wait-serial "[ INFO ] ACPI table SSDT revision 2 at 0x" 10
+wait-serial "[  OK  ] Found ACPI soft-off state S5 (sleep type 0 / 0)" 10
+wait-serial "shell? /> " 120
+wait-log "Started desktop (" 20
+monitor "i /b 0xe1"
+line "shutdown"
+wait-serial "[ INFO ] Powering off: entering ACPI sleep state S5" 60
+wait-exit 60
+reject-serial "wrong checksum"
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"

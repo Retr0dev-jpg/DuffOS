@@ -11,10 +11,12 @@
 //! cargo xtask vmware           build everything and write a VMware virtual machine
 //! cargo xtask dist             build everything and collect the files of a release
 //! cargo xtask words            say which texts have no translation
+//! cargo xtask acpi-tables      make the ACPI tables of the tests anew
 //! ```
 //!
 //! Run `cargo xtask help` for all options.
 
+mod acpi;
 mod disks;
 mod dist;
 mod fatfix;
@@ -123,6 +125,9 @@ COMMANDS:
     words                Say which texts of the system and its programs have no translation
                          in one of the languages in the folders `languages`, and what
                          is wrong in the files there. Builds nothing
+    acpi-tables          Compile the ACPI tables of the tests (tests/acpi) and write down
+                         what another interpreter answers about them. Needs iasl and
+                         acpiexec of ACPICA; the tests need neither. Builds nothing
     help                 Show this text
 
 OPTIONS for run:
@@ -161,6 +166,10 @@ OPTIONS for test and script:
                          or 4096, unless its scenario says itself how the disk is
                          attached. QEMU has such disks on nvme, usb and virtio only
 
+OPTIONS for acpi-tables:
+    --check              Change nothing, and say what is not as it would be made. What
+                         a program is needed for that is not here is not looked at
+
 OPTIONS for vmware:
     --usb                Write another machine (build/vmware-usb/DuffOS.vmx): no SATA disk,
                          but a USB controller (xHCI) with the disk as a USB disk and a
@@ -179,6 +188,7 @@ ENVIRONMENT:
     DUFFOS_APPS          The folder of the programs, where --apps does not name it
     QEMU                 Path to qemu-system-x86_64
     OVMF_CODE, OVMF_VARS Paths to the UEFI firmware image and variable store
+    IASL, ACPIEXEC       Paths to the compiler and the interpreter of ACPICA
 ";
 
 fn paths() -> Paths {
@@ -476,6 +486,11 @@ fn run() -> Result<()> {
             }
             let dist = dist::write_dist(&paths)?;
             println!("Release files: {}", dist.display());
+        }
+        "acpi-tables" => {
+            let check = take_flag(&mut args, "--check");
+            reject_leftovers(&args)?;
+            acpi::run(&paths, check)?;
         }
         "words" => {
             reject_leftovers(&args)?;
