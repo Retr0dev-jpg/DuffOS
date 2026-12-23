@@ -25,10 +25,18 @@ rustflags = [
 ]
 
 # What is built for programs. The same is true here: these crates run in the
-# kernel and in the program that installs the system.
+# kernel and in the program that installs the system. Those below them are of
+# the encrypted connections (crates/tls), which only programs have; the lines
+# are in .cargo/config.toml of the programs' folder once more, because each
+# folder is built with its own.
 [target.x86_64-unknown-none]
 rustflags = [
     "--cfg", "chacha20_backend=\"soft\"",
     "--cfg", "poly1305_backend=\"soft\"",
     "--cfg", "aes_backend=\"soft\"",
+    # The compiler gives up on the other form of this one as well.
+    "--cfg", "curve25519_dalek_backend=\"serial\"",
+    # These two it can compile, and they are left out when they run.
+    "--cfg", "sha2_backend=\"soft\"",
+    "--cfg", "polyval_backend=\"soft\"",
 ]

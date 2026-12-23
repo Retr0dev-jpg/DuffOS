@@ -1,0 +1,47 @@
+[package]
+name = "duffos-tls"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "Encrypted connections (TLS), for programs that fetch over HTTPS: published cryptography, put together in one place."
+
+[dependencies]
+# The way to a server that does not encrypt, which this one lies on top of.
+duffos-fetch = { path = "../fetch" }
+# The words in the language in use, and the dates in them.
+duffos-lang = { path = "../lang" }
+duffos-net = { path = "../net" }
+# Everything below is made by others and read by many. No cipher and no
+# protocol is written here, because a mistake in one shows nowhere. Each crate
+# is pinned to one version and comes without its default features: those would
+# bring a standard library, the reading of text files with keys in them, and a
+# way of their own to random numbers, which the system hands out.
+#
+# The protocol: what is said in which order, which certificates are believed.
+# TLS 1.3, and 1.2 for the many servers that know nothing newer.
+rustls = { version = "=0.23.49", default-features = false, features = ["tls12"] }
+# Who is trusted: the list of the browser Firefox, as data.
+webpki-roots = { version = "=1.0.12", default-features = false }
+# The ciphers of a connection.
+aes-gcm = { version = "=0.11.1", default-features = false, features = ["aes", "zeroize"] }
+chacha20poly1305 = { version = "=0.11.0", default-features = false, features = ["zeroize"] }
+# How two that have never met agree on a key nobody else knows.
+x25519-dalek = { version = "=3.0.0", default-features = false, features = ["static_secrets", "zeroize"] }
+# The two curves of NIST: for keys as well, and for signatures.
+p256 = { version = "=0.14.0", default-features = false, features = ["alloc", "ecdh", "ecdsa"] }
+p384 = { version = "=0.14.0", default-features = false, features = ["alloc", "ecdh", "ecdsa"] }
+# The signatures under most certificates. Only the checking of them is used,
+# for which no secret is needed.
+rsa = { version = "=0.10.0", default-features = false, features = ["encoding", "pkcs1v15"] }
+# Sums over what was said, and over what the keys are made of.
+sha2 = { version = "=0.11.3", default-features = false }
+hmac = { version = "=0.13.0", default-features = false, features = ["zeroize"] }
+# A place that is written once and read by others: the finding about a
+# certificate. `rustls` brings it anyway.
+once_cell = { version = "=1.21.4", default-features = false, features = ["alloc", "race"] }
+
+[dev-dependencies]
+# The cryptography of the server that the tests talk to. It is made by others
+# than the one of this crate, and does the half that a server has to do: with
+# keys of its own.
+rustls-rustcrypto = { version = "=0.1.0-pre.0", default-features = false, features = ["alloc", "tls12", "zeroize"] }

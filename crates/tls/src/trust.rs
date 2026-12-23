@@ -1,0 +1,218 @@
+//! Who is believed, and whether a server is the one that was called.
+//!
+//! A certificate says: this key belongs to this name. Whoever signs it vouches
+//! for that, and the signer may show a certificate of his own, and so on, up to
+//! one whom this computer knows. All of it is looked at by `rustls-webpki`:
+//! the signatures, the dates, the names, and whether those on the way are
+//! allowed to sign for others. Here is what comes before and after: who is
+//! known, that no key on the way is too short, and what is wrong in words that
+//! say more than that something is.
+//!
+//! What a certificate does not say is that it was taken back before its time,
+//! because the key was stolen. That is not looked up.
+
+use alloc::boxed::Box;
+use alloc::string::String;
+use alloc::sync::Arc;
+use alloc::vec::Vec;
+use core::time::Duration;
+
+use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
+use rustls::client::{verify_server_cert_signed_by_trust_anchor, verify_server_name};
+use rustls::crypto::{CryptoProvider, verify_tls12_signature, verify_tls13_signature};
+use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
+use rustls::server::ParsedCertificate;
+use rustls::{DigitallySignedStruct, Error, RootCertStore, SignatureScheme};
+
+use crate::error::{CertificateError, Seconds};
+use crate::provider::{LEAST_RSA_BITS, provider, rsa_bits};
+use crate::{Once, Random};
+
+/// The day the list of those who are trusted was made: 10 November 2026, that
+/// of `webpki-roots` 1.0.12. A clock that says an earlier day is wrong, because
+/// this program did not exist then.
+pub const LIST_MADE: Seconds = 1_794_268_800;
+
+/// Those whose word is taken for who a server is, and the means to check it.
+#[derive(Clone, Debug)]
+pub struct Trust {
+    roots: RootCertStore,
+    pub(crate) provider: Arc<CryptoProvider>,
+}
+
+impl Trust {
+    /// Nobody is trusted.
+    pub fn nobody<R: Random>() -> Self {
+        Self { roots: RootCertStore::empty(), provider: Arc::new(provider::<R>()) }
+    }
+
+    /// Those whom Mozilla trusts, whose list Firefox comes with: about 120 who
+    /// sign for the web. They are part of the program, and a newer list comes
+    /// with a newer program.
+    pub fn mozilla<R: Random>() -> Self {
+        let mut trust = Self::nobody::<R>();
+        trust.roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+        trust
+    }
+
+    /// Trusts one more: the certificate of whoever signs for the servers of a
+    /// company, in the form DER.
+    pub fn add(&mut self, certificate: &[u8]) -> Result<(), CertificateError> {
+        let certificate = CertificateDer::from(certificate);
+        if let Some(bits) = short_key(&certificate) {
+            return Err(CertificateError::ShortKey { bits });
+        }
+        self.roots.add(certificate.into_owned()).map_err(|_| CertificateError::Unreadable)
+    }
+}
+
+/// How many bits the key of a certificate has, if they are too few.
+fn short_key(certificate: &CertificateDer<'_>) -> Option<usize> {
+    let key = ParsedCertificate::try_from(certificate).ok()?.subject_public_key_info();
+    rsa_bits(&key).filter(|&bits| bits < LEAST_RSA_BITS)
+}
+
+fn what_is_wrong(error: Error, host: &str) -> CertificateError {
+    use rustls::CertificateError as Found;
+
+    let Error::InvalidCertificate(error) = error else {
+        return CertificateError::Unfit;
+    };
+    match error {
+        Found::UnknownIssuer => CertificateError::NotTrusted,
+        Found::NotValidForNameContext { presented, .. } => {
+            let names = presented.iter().filter_map(|name| plain_name(name)).map(String::from).collect();
+            CertificateError::WrongName { server: host.into(), names }
+        }
+        Found::ExpiredContext { time, not_after } => {
+            CertificateError::Expired { until: not_after.as_secs(), now: time.as_secs() }
+        }
+        Found::NotValidYetContext { time, not_before } => {
+            CertificateError::NotYet { from: not_before.as_secs(), now: time.as_secs() }
+        }
+        Found::InvalidPurpose | Found::InvalidPurposeContext { .. } => CertificateError::WrongPurpose,
+        Found::BadSignature => CertificateError::WrongSignature,
+        Found::BadEncoding => CertificateError::Unreadable,
+        _ => CertificateError::Unfit,
+    }
+}
+
+/// The name in what is said about one of a certificate: `DnsName("a.lab")` or
+/// `IpAddress(10.77.0.1)`. Whoever made the certificate chose it, so only one
+/// that can be a name is repeated.
+fn plain_name(said: &str) -> Option<&str> {
+    let (_, inside) = said.strip_suffix(')')?.split_once('(')?;
+    let name = inside.trim_matches('"');
+    let plain = !name.is_empty() && name.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"*.-_:".contains(&byte));
+    plain.then_some(name)
+}
+
+/// Looks at the certificate of one server, when `rustls` has it, and keeps what
+/// is wrong with it.
+#[derive(Debug)]
+pub(crate) struct Verifier {
+    trust: Arc<Trust>,
+    /// The server that was called, as it was typed.
+    host: String,
+    pub(crate) wrong: Once<CertificateError>,
+}
+
+impl Verifier {
+    pub(crate) fn new(trust: Arc<Trust>, host: &str) -> Self {
+        Self { trust, host: host.into(), wrong: Once::new() }
+    }
+
+    /// Looks whether `leaf` is the certificate of the server that was called
+    /// and can be believed. `others` are those that the server has sent with it, in
+    /// any order: TLS 1.3 allows that, and many servers do it (RFC 8446,
+    /// 4.4.2).
+    fn look_at(
+        &self,
+        leaf: &CertificateDer<'_>,
+        others: &[CertificateDer<'_>],
+        name: &ServerName<'_>,
+        now: UnixTime,
+    ) -> Result<(), CertificateError> {
+        let is_for_it = |certificate: &CertificateDer<'_>| {
+            ParsedCertificate::try_from(certificate).is_ok_and(|certificate| verify_server_name(&certificate, name).is_ok())
+        };
+        let own = ParsedCertificate::try_from(leaf).map_err(|_| CertificateError::Unreadable)?;
+        let algorithms = self.trust.provider.signature_verification_algorithms.all;
+        let looked_at = verify_server_cert_signed_by_trust_anchor(&own, &self.trust.roots, others, now, algorithms)
+            .and_then(|()| verify_server_name(&own, name));
+        match looked_at {
+            Ok(()) => short_key(leaf).map_or(Ok(()), |bits| Err(CertificateError::ShortKey { bits })),
+            // What is wrong with the first one says nothing if it is the wrong
+            // one.
+            Err(_) if !is_for_it(leaf) && others.iter().any(is_for_it) => Err(CertificateError::WrongOrder),
+            Err(error) => Err(match what_is_wrong(error, &self.host) {
+                // A signature of such a key does not count, so to whoever
+                // looks for a way up it seems to be wrong or not there.
+                CertificateError::NotTrusted | CertificateError::WrongSignature
+                    if let Some(bits) = core::iter::once(leaf).chain(others).find_map(short_key) =>
+                {
+                    CertificateError::ShortKey { bits }
+                }
+                error => error,
+            }),
+        }
+    }
+}
+
+impl ServerCertVerifier for Verifier {
+    fn verify_server_cert(
+        &self,
+        leaf: &CertificateDer<'_>,
+        others: &[CertificateDer<'_>],
+        name: &ServerName<'_>,
+        _: &[u8],
+        now: UnixTime,
+    ) -> Result<ServerCertVerified, Error> {
+        use rustls::CertificateError as Told;
+
+        let wrong = match self.look_at(leaf, others, name, now) {
+            Ok(()) => return Ok(ServerCertVerified::assertion()),
+            Err(wrong) => wrong,
+        };
+        // What the server is told of it.
+        let told = match &wrong {
+            CertificateError::NotTrusted => Told::UnknownIssuer,
+            CertificateError::Expired { .. } => Told::Expired,
+            CertificateError::NotYet { .. } => Told::NotValidYet,
+            CertificateError::WrongSignature => Told::BadSignature,
+            CertificateError::WrongName { .. } | CertificateError::WrongOrder => Told::NotValidForName,
+            CertificateError::WrongPurpose => Told::InvalidPurpose,
+            CertificateError::Unreadable => Told::BadEncoding,
+            CertificateError::ShortKey { .. } | CertificateError::Unfit => Told::ApplicationVerificationFailure,
+        };
+        let _ = self.wrong.set(Box::new(wrong));
+        Err(told.into())
+    }
+
+    fn verify_tls12_signature(
+        &self,
+        message: &[u8],
+        certificate: &CertificateDer<'_>,
+        signature: &DigitallySignedStruct,
+    ) -> Result<HandshakeSignatureValid, Error> {
+        verify_tls12_signature(message, certificate, signature, &self.trust.provider.signature_verification_algorithms)
+    }
+
+    fn verify_tls13_signature(
+        &self,
+        message: &[u8],
+        certificate: &CertificateDer<'_>,
+        signature: &DigitallySignedStruct,
+    ) -> Result<HandshakeSignatureValid, Error> {
+        verify_tls13_signature(message, certificate, signature, &self.trust.provider.signature_verification_algorithms)
+    }
+
+    fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
+        self.trust.provider.signature_verification_algorithms.supported_schemes()
+    }
+}
+
+/// A moment, as `rustls` counts it.
+pub(crate) fn moment(seconds: Seconds) -> UnixTime {
+    UnixTime::since_unix_epoch(Duration::from_secs(seconds))
+}
