@@ -7,6 +7,7 @@
 //!
 //! * [`origin`]: which disk a start came from, and which volume is the root,
 //! * [`options`]: what the kernel is told when it is started,
+//! * [`secure`]: whether the firmware asks for signatures,
 //! * [`record`]: the *boot record*, a small file that says which version of
 //!   DuffOS is started and how the last starts went, and every decision that
 //!   is made from it,
@@ -31,4 +32,5 @@ pub mod origin;
 mod path;
 pub mod proof;
 pub mod record;
+pub mod secure;
 pub mod volume;

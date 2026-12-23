@@ -41,6 +41,23 @@ fn partition() -> HardDrive {
 }
 
 #[test]
+fn an_origin_in_words() {
+    for (way, words) in [
+        (SATA, "partition 1 of a SATA disk on AHCI port 2"),
+        (USB, "partition 1 of a USB disk on port 1"),
+        (USB_BEHIND_HUBS, "partition 1 of a USB disk on port 7.2.4"),
+        (NVME_THIRD_NAMESPACE, "partition 1 of an NVMe disk, namespace 3"),
+        (VIRTIO, "partition 1 of a disk of a kind DuffOS does not know"),
+    ] {
+        assert_eq!(Origin::parse(&on_partition(way)).to_string(), words);
+    }
+    assert_eq!(Origin::parse(&hex(&format!("{USB} 7fff0400"))).to_string(), "a USB disk on port 1");
+    assert_eq!(Origin::parse(&hex(&format!("{CD} 7fff0400"))).to_string(), "a CD");
+    // A kernel that QEMU hands to the firmware itself, for one.
+    assert_eq!(Origin::UNKNOWN.to_string(), "a place DuffOS does not know");
+}
+
+#[test]
 fn what_ovmf_says() {
     for (way, place) in [
         (SATA, Place::Sata { pci: pci(&[(0x1F, 2)]), port: 2 }),

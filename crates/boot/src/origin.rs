@@ -7,6 +7,7 @@
 //! volumes there are, and [`choose_root`] says which of them is meant.
 
 use alloc::vec::Vec;
+use core::fmt;
 
 use duffos_fs::block::SECTOR_SIZE;
 use duffos_fs::disk::{PciPath, Place};
@@ -161,6 +162,38 @@ impl Origin {
             }
         }
         Some(origin)
+    }
+}
+
+/// For the log: "partition 1 of a USB disk on port 1".
+impl fmt::Display for Origin {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match &self.partition {
+            Some(partition) => write!(f, "partition {} of ", partition.number)?,
+            // It need not be a disk at all.
+            None if self.place == Place::Unknown => return f.write_str("a place DuffOS does not know"),
+            None => {}
+        }
+        write_place(&self.place, f)
+    }
+}
+
+/// What the firmware says about where a disk is, in the words the kernel has
+/// for the disks it finds.
+fn write_place(place: &Place, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    match place {
+        Place::Memory => f.write_str("a disk in memory"),
+        Place::Sata { port, .. } => write!(f, "a SATA disk on AHCI port {port}"),
+        Place::Nvme { namespace, .. } => write!(f, "an NVMe disk, namespace {namespace}"),
+        Place::Usb { ports, .. } => {
+            f.write_str("a USB disk on port ")?;
+            for (index, port) in ports.iter().enumerate() {
+                write!(f, "{}{port}", if index == 0 { "" } else { "." })?;
+            }
+            Ok(())
+        }
+        Place::Cd => f.write_str("a CD"),
+        Place::Unknown => f.write_str("a disk of a kind DuffOS does not know"),
     }
 }
 
