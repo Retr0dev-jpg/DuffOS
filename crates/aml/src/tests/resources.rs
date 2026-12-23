@@ -179,6 +179,26 @@ fn no_change_of_a_byte_does_harm() {
 }
 
 #[test]
+fn a_long_list_ends_somewhere() {
+    // A megabyte of descriptors with sixteen interrupts each.
+    let many: Vec<u8> = [0x22, 0xff, 0xff].into_iter().cycle().take(1 << 20).collect();
+    assert_eq!(resources(&many).len(), 256);
+    // One descriptor with all pins there can be, and one with a long name.
+    let gpio = |pins: usize, name: &[u8]| {
+        let (end, length) = (23 + 2 * pins, 20 + 2 * pins + name.len());
+        let mut bytes = hex("8c 00 00 01 00 01 00 12 00 01 00 00 00 00 17 00 00 00 00 00 00 00 00");
+        bytes[1..3].copy_from_slice(&(length as u16).to_le_bytes());
+        bytes[17..19].copy_from_slice(&(end as u16).to_le_bytes());
+        bytes.extend((0..pins).flat_map(|pin| (pin as u16).to_le_bytes()));
+        bytes.extend(name);
+        resources(&bytes).len()
+    };
+    assert_eq!((gpio(3, b"\\_SB.GPI0\0"), gpio(30_000, b"\\_SB.GPI0\0")), (3, 256));
+    let long = |segments: usize| [b"A000.".repeat(segments), b"GPIO\0".to_vec()].concat();
+    assert_eq!((gpio(3, &long(50)), gpio(3, &long(51)), gpio(3, &long(5000))), (3, 0, 0));
+}
+
+#[test]
 fn a_device_without_resources_has_none_and_a_wrong_answer_is_a_fault() {
     let template = asm::buffer(&hex("47 01 f8 03 f8 03 01 08 23 10 00 01 79 00"));
     let mut bench = Bench::new(&[

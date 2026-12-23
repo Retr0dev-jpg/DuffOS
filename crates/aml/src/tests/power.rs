@@ -165,6 +165,10 @@ fn a_battery_can_be_away_or_fail() {
         assert_eq!((found.present, found.percent, found.rate_mw), (there, there.then_some(87), there.then_some(8_500)));
     }
     assert_eq!(found, whole);
+    // One that was not there from the beginning, and has come since.
+    let mut late = Battery { name: "BAT0".into(), ..Battery::default() };
+    bench.machine.measure_battery(&mut bench.host, device, &mut late).unwrap();
+    assert_eq!(late, whole);
     // It fails in the middle: old numbers are not shown as new ones.
     bench.load(&[&store(&text("none"), &op(op::INDEX, &[&name("\\BAT0._BST"), &int(2), NOWHERE])), &op(op::COPY_OBJECT, &[ONE, &name("\\BAT0._BST")])]);
     assert!(bench.machine.measure_battery(&mut bench.host, device, &mut found).is_err());

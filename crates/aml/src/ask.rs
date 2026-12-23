@@ -27,7 +27,8 @@ const NO: u32 = 2 | 4 | 8;
 
 impl Machine {
     /// Asks a device something that is not in the specification but in that of
-    /// its maker, who has given it a UUID. `None` if the device has no such
+    /// its maker, who has given it a UUID. The argument is an empty package
+    /// for most functions. `None` if the device has no such
     /// method. What the answer looks like depends on the question; a device
     /// that does not know it often gives a buffer with one 0 in it.
     pub fn dsm(&mut self, host: &mut dyn Host, device: NodeId, uuid: &Uuid, revision: u64, function: u64, argument: Value) -> Result<Option<Value>, Error> {

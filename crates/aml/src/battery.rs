@@ -180,24 +180,25 @@ impl Machine {
     pub fn battery(&mut self, host: &mut dyn Host, node: NodeId) -> Result<Battery, Error> {
         let name = self.path(node).segs.last().map(|seg| alloc::format!("{seg}")).unwrap_or_default();
         let mut battery = Battery { name, ..Battery::default() };
-        if !self.battery_is_there(host, node) {
-            return Ok(battery);
-        }
-        self.describe_battery(host, node, &mut battery)?;
         self.measure_battery(host, node, &mut battery)?;
         Ok(battery)
     }
 
     /// Only what changes all the time: how full it is, and what it is doing.
-    /// If it was exchanged, which the firmware reports, [`Machine::battery`]
-    /// has to be asked again.
+    /// One that was away before is asked for everything. If it was exchanged in
+    /// between, which the firmware reports, [`Machine::battery`] has to be
+    /// asked again.
     pub fn measure_battery(&mut self, host: &mut dyn Host, node: NodeId, battery: &mut Battery) -> Result<(), Error> {
-        battery.present = self.battery_is_there(host, node);
+        let before = core::mem::replace(&mut battery.present, self.battery_is_there(host, node));
         // What was measured before is not true any more, whatever comes now.
         battery.measure(&[]);
-        if battery.present {
-            battery.measure(&self.package(host, node, "_BST")?.unwrap_or_default());
+        if !battery.present {
+            return Ok(());
         }
+        if !before {
+            self.describe_battery(host, node, battery)?;
+        }
+        battery.measure(&self.package(host, node, "_BST")?.unwrap_or_default());
         Ok(())
     }
 

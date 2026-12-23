@@ -130,11 +130,13 @@ impl<'a> Descriptor<'a> {
         Some(self.number(at, 4)? as u32)
     }
 
-    /// The name of another device, which ends with a 0.
+    /// The name of another device, which ends with a 0. It is copied for each
+    /// resource, so one that is longer than any device lies deep is none.
     fn name(self, at: usize) -> Option<Path> {
+        const LONGEST: usize = 255;
         let name = self.bytes.get(at..)?;
         let end = name.iter().position(|&letter| letter == 0).unwrap_or(name.len());
-        Path::parse(core::str::from_utf8(&name[..end]).ok()?)
+        Path::parse(core::str::from_utf8(name.get(..end.min(LONGEST + 1))?).ok()?).filter(|_| end <= LONGEST)
     }
 }
 
@@ -170,9 +172,17 @@ fn interrupt_numbers<'a>(descriptor: Descriptor<'a>) -> impl Iterator<Item = u32
 }
 
 /// What is in a buffer of `_CRS` or `_PRS`.
+///
+/// Three bytes can stand for sixteen interrupts, so the list of a table that is
+/// broken could be a hundred times as large as the table. No device has even a
+/// hundred of these, and after some hundreds the rest is left out.
 pub fn resources(template: &[u8]) -> Vec<Resource> {
+    const MOST: usize = 256;
     let mut found = Vec::new();
     for descriptor in descriptors(template) {
+        if found.len() >= MOST {
+            break;
+        }
         // A descriptor without a part that it has to have says nothing.
         let _ = read(descriptor, &mut found);
     }
@@ -263,6 +273,9 @@ fn space(descriptor: Descriptor, at: usize, width: usize, found: &mut Vec<Resour
     Some(())
 }
 
+/// More than the chips of a chipset have in one group.
+const MOST_PINS: usize = 256;
+
 fn gpio(descriptor: Descriptor, found: &mut Vec<Resource>) -> Option<()> {
     let flags = descriptor.word(7)?;
     let interrupt = match descriptor.byte(4)? {
@@ -288,7 +301,8 @@ fn gpio(descriptor: Descriptor, found: &mut Vec<Resource>) -> Option<()> {
     };
     let (pins, name) = (usize::from(descriptor.word(14)?), usize::from(descriptor.word(17)?));
     let controller = descriptor.name(name)?;
-    for at in (pins..name).step_by(2) {
+    // One descriptor can have as many as there are numbers for.
+    for at in (pins..name).step_by(2).take(MOST_PINS) {
         found.push(Resource::Gpio { pin: descriptor.word(at)?, interrupt, pull, controller: controller.clone() });
     }
     Some(())
