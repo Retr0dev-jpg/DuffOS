@@ -1,0 +1,414 @@
+//! What a new system is made of: the system that installs, without what
+//! belongs to it alone.
+
+use alloc::string::String;
+use alloc::vec;
+use alloc::vec::Vec;
+
+use duffos_fs::{FileSystem, FsError, Metadata, Timestamp, WriteMode, path};
+use duffos_pack::{Sha256, Sum};
+
+use crate::efi;
+use crate::install::Step;
+
+/// The files that are copied: a volume, or what a program of the system gets to
+/// see of one.
+pub trait Source {
+    fn list(&mut self, folder: &str) -> Result<Vec<Metadata>, FsError>;
+
+    /// Reads from byte `at` on and says how many bytes there were; zero at the
+    /// end of the file.
+    fn read(&mut self, path: &str, at: u64, into: &mut [u8]) -> Result<usize, FsError>;
+}
+
+impl<T: FileSystem + ?Sized> Source for T {
+    fn list(&mut self, folder: &str) -> Result<Vec<Metadata>, FsError> {
+        FileSystem::list(self, folder)
+    }
+
+    fn read(&mut self, path: &str, at: u64, into: &mut [u8]) -> Result<usize, FsError> {
+        self.read_at(path, at, into)
+    }
+}
+
+/// Lets a volume that is known only as a [`FileSystem`] be a [`Source`].
+pub(crate) struct Volume<'a>(pub &'a mut dyn FileSystem);
+
+impl Source for Volume<'_> {
+    fn list(&mut self, folder: &str) -> Result<Vec<Metadata>, FsError> {
+        self.0.list(folder)
+    }
+
+    fn read(&mut self, path: &str, at: u64, into: &mut [u8]) -> Result<usize, FsError> {
+        self.0.read_at(path, at, into)
+    }
+}
+
+/// For whoever repairs a system without having another one at hand.
+pub struct NoSource;
+
+impl Source for NoSource {
+    fn list(&mut self, _folder: &str) -> Result<Vec<Metadata>, FsError> {
+        Err(FsError::NotFound)
+    }
+
+    fn read(&mut self, _path: &str, _at: u64, _into: &mut [u8]) -> Result<usize, FsError> {
+        Err(FsError::NotFound)
+    }
+}
+
+/// The folder of the system.
+const SYSTEM: &str = "/System";
+/// The programs of the system.
+pub(crate) const PROGRAMS: &str = "/System/Apps";
+/// Says which version those are. It is written when everything else is there and
+/// has been compared, so a volume that has it is whole.
+pub(crate) const VERSION: &str = "/System/Apps/version.txt";
+/// The registry of the system, and the folder it is in.
+pub(crate) const REGISTRY: &str = "/System/Registry/system.txt";
+pub(crate) const REGISTRY_FOLDER: &str = "/System/Registry";
+
+/// What a version needs to be started, a folder for each.
+const VERSIONS: &str = "/System/Versions";
+
+pub(crate) fn kernel_file(version: &str) -> String {
+    [VERSIONS, "/", version, "/kernel.efi"].concat()
+}
+
+pub(crate) fn manager_file(version: &str) -> String {
+    [VERSIONS, "/", version, "/bootmgr.efi"].concat()
+}
+
+/// What no other system gets. Logs and the files of the program that unpacks
+/// packages speak of the system they are from, and what lies in the bin is not
+/// wanted any more. The two secrets tell one system from every other. What the
+/// firmware has done was done to the system that asked it.
+const NEVER: [&str; 7] = [
+    "/System/Logs",
+    "/System/Installer",
+    "/System/Recycle",
+    "/System/random seed",
+    "/System/network secret",
+    "/System/firmware.txt",
+    VERSION,
+];
+/// The folder in which each user has an own bin, and what that is called.
+const USERS: &str = "/System/Users";
+const BIN: &str = "Recycle";
+/// What people have made of the system. It goes along if they want it to.
+const PERSONAL: [&str; 3] = [REGISTRY_FOLDER, USERS, "/System/settings.txt"];
+/// What lies beside the folder of the system and is a part of it.
+const BESIDE: [&str; 3] = ["/docs", "/samples", "/readme.txt"];
+/// For files nobody needs after the next start.
+const TEMPORARY: &str = "/tmp";
+/// The folders of a new system. The one of the desktop is not among them: the
+/// system makes it at its first start, with everything that is on a new one.
+pub(crate) const NEW_HOME: [&str; 3] = ["/Home", "/Home/Documents", "/Home/Pictures"];
+
+/// Whether `path` is `folder` or in it. A volume does not tell small letters
+/// from large ones.
+fn is_in(path: &str, folder: &str) -> bool {
+    path.get(..folder.len()).is_some_and(|start| start.eq_ignore_ascii_case(folder))
+        && matches!(path.as_bytes().get(folder.len()), None | Some(b'/'))
+}
+
+/// Which files are copied.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Which<'a> {
+    /// The system with this version and nothing personal.
+    System(&'a str),
+    /// The same with everything people have on it.
+    Everything(&'a str),
+}
+
+impl Which<'_> {
+    fn has(self, path: &str) -> bool {
+        let (version, along) = match self {
+            Which::System(version) => (version, false),
+            Which::Everything(version) => (version, true),
+        };
+        if NEVER.iter().any(|never| is_in(path, never)) {
+            return false;
+        }
+        if is_in(path, USERS) && path.split('/').nth(4).is_some_and(|name| name.eq_ignore_ascii_case(BIN)) {
+            return false;
+        }
+        if is_in(path, TEMPORARY) {
+            return path.len() == TEMPORARY.len();
+        }
+        if is_in(path, VERSIONS) {
+            // The others are there to go back to. A new system has no version
+            // before it.
+            return path.split('/').nth(3).is_none_or(|name| name.eq_ignore_ascii_case(version));
+        }
+        along
+            || is_in(path, SYSTEM) && !PERSONAL.iter().any(|personal| is_in(path, personal))
+            || BESIDE.iter().any(|beside| is_in(path, beside))
+    }
+}
+
+/// A file or folder that is copied.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Item {
+    pub path: String,
+    pub is_dir: bool,
+    pub bytes: u64,
+    pub modified: Option<Timestamp>,
+}
+
+/// What went wrong with a file, and on which side.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum CopyError {
+    From(String, FsError),
+    To(String, FsError),
+    /// The disk gives back something else than was written.
+    Differs(String),
+}
+
+/// Everything that is copied, each folder before what is in it. The error has
+/// the path of what was not given out.
+pub(crate) fn items(source: &mut dyn Source, which: Which<'_>) -> Result<Vec<Item>, (String, FsError)> {
+    let mut items: Vec<Item> = Vec::new();
+    let mut folders = Vec::from([String::from("/")]);
+    while let Some(folder) = folders.pop() {
+        let entries = match source.list(&folder) {
+            Ok(entries) => entries,
+            Err(error) => return Err((folder, error)),
+        };
+        for entry in entries {
+            let path = path::join(&folder, &entry.name);
+            if !which.has(&path) {
+                continue;
+            }
+            if entry.is_dir {
+                folders.push(path.clone());
+            }
+            items.push(Item { path, is_dir: entry.is_dir, bytes: entry.size, modified: entry.modified });
+        }
+    }
+    Ok(items)
+}
+
+/// How much there is to copy. [`survey`] finds out, and the plan rests on it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Load {
+    /// The version that is installed.
+    pub version: String,
+    /// Whether the files and settings of the people who use it go along.
+    pub along: bool,
+    pub files: u64,
+    pub folders: u64,
+    pub bytes: u64,
+    /// The largest file, and how large it is.
+    pub largest: (String, u64),
+    /// Bytes of the files that start it.
+    pub boot: u64,
+}
+
+impl Load {
+    /// Bytes a volume must have for all of it and to work with. Files begin
+    /// with a cluster, and those are 64 KiB at most; the volume keeps books
+    /// about itself, which take less than one part in fifty.
+    pub(crate) fn room(&self) -> u64 {
+        const TO_WORK_WITH: u64 = 64 * 1024 * 1024;
+        let files = self.bytes.saturating_add((self.files + self.folders).saturating_mul(64 * 1024));
+        files.saturating_add(files / 50).saturating_add(TO_WORK_WITH)
+    }
+}
+
+/// Why there is nothing to install from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NoLoad {
+    /// This file or folder was not given out.
+    Unread(String, FsError),
+    /// The boot files of the version are not there.
+    Boot(efi::NoBootFiles),
+}
+
+/// Looks at what would be copied: the system of `version`, the one that runs,
+/// and with `along` what people have on it.
+pub fn survey(source: &mut dyn Source, version: &str, along: bool) -> Result<Load, NoLoad> {
+    // Without these the rest is of no use, and it is better to know before
+    // anything is erased.
+    let boot = efi::BootFiles::read(source, version).map_err(NoLoad::Boot)?;
+    let items = items(source, Which::of(version, along)).map_err(|(path, error)| NoLoad::Unread(path, error))?;
+    let mut load = Load {
+        version: version.into(),
+        along,
+        files: 0,
+        folders: 0,
+        bytes: 0,
+        largest: (String::new(), 0),
+        boot: boot.bytes(),
+    };
+    for item in items {
+        if item.is_dir {
+            load.folders += 1;
+            continue;
+        }
+        load.files += 1;
+        load.bytes += item.bytes;
+        if item.bytes >= load.largest.1 {
+            load.largest = (item.path, item.bytes);
+        }
+    }
+    Ok(load)
+}
+
+impl<'a> Which<'a> {
+    pub fn of(version: &'a str, along: bool) -> Self {
+        if along { Which::Everything(version) } else { Which::System(version) }
+    }
+}
+
+/// Bytes that are read and written at once.
+const PIECE: usize = 256 * 1024;
+
+/// The sum of a file, which `read` gives out piece by piece.
+fn sum_of(piece: &mut [u8], mut read: impl FnMut(u64, &mut [u8]) -> Result<usize, FsError>) -> Result<Sum, FsError> {
+    let mut sum = Sha256::new();
+    let mut at = 0;
+    loop {
+        let bytes = read(at, piece)?;
+        if bytes == 0 {
+            return Ok(sum.finish());
+        }
+        sum.update(&piece[..bytes]);
+        at += bytes as u64;
+    }
+}
+
+/// Writes a file of the source as `new` and returns the sum of what was read.
+fn copy_file(
+    source: &mut dyn Source,
+    item: &Item,
+    target: &mut dyn FileSystem,
+    new: &str,
+    piece: &mut [u8],
+) -> Result<Sum, CopyError> {
+    let from = |error| CopyError::From(item.path.clone(), error);
+    let to = |error| CopyError::To(item.path.clone(), error);
+    let mut sum = Sha256::new();
+    let mut at = 0;
+    loop {
+        let bytes = source.read(&item.path, at, piece).map_err(from)?;
+        if bytes > 0 || at == 0 {
+            let mode = if at == 0 { WriteMode::Replace } else { WriteMode::Append };
+            target.write(new, &piece[..bytes], mode).map_err(to)?;
+        }
+        if bytes == 0 {
+            break;
+        }
+        sum.update(&piece[..bytes]);
+        at += bytes as u64;
+    }
+    if let Some(time) = item.modified {
+        match target.set_modified(new, time) {
+            // A file system that cannot do this gives every file the time of
+            // the installation, which harms nobody.
+            Ok(()) | Err(FsError::Unsupported(_)) => {}
+            Err(error) => return Err(to(error)),
+        }
+    }
+    Ok(sum.finish())
+}
+
+/// Copies everything onto a new volume, reads it back, and says how many files
+/// there were.
+pub(crate) fn copy(
+    source: &mut dyn Source,
+    which: Which<'_>,
+    target: &mut dyn FileSystem,
+    say: &mut dyn FnMut(Step, u64, u64),
+) -> Result<u64, CopyError> {
+    let items = items(source, which).map_err(|(path, error)| CopyError::From(path, error))?;
+    let total = items.iter().map(|item| item.bytes).sum();
+    let mut piece = vec![0; PIECE];
+    let mut sums = Vec::new();
+    let mut done = 0;
+    say(Step::Copy, 0, total);
+    for item in &items {
+        if item.is_dir {
+            target.create_dir(&item.path).map_err(|error| CopyError::To(item.path.clone(), error))?;
+            continue;
+        }
+        match copy_file(source, item, target, &item.path, &mut piece) {
+            Ok(sum) => sums.push((item, sum)),
+            // People go on working while this runs, and have removed it.
+            Err(CopyError::From(path, FsError::NotFound)) if !is_in(&path, SYSTEM) => {}
+            Err(error) => return Err(error),
+        }
+        done += item.bytes;
+        say(Step::Copy, done, total);
+    }
+    target.sync().map_err(|error| CopyError::To("/".into(), error))?;
+
+    done = 0;
+    say(Step::Compare, 0, total);
+    for (item, sum) in &sums {
+        let found = sum_of(&mut piece, |at, into| target.read_at(&item.path, at, into));
+        if found.map_err(|error| CopyError::To(item.path.clone(), error))? != *sum {
+            return Err(CopyError::Differs(item.path.clone()));
+        }
+        done += item.bytes;
+        say(Step::Compare, done, total);
+    }
+    Ok(sums.len() as u64)
+}
+
+/// Makes the folder of the system on a volume what it is in the source. Files
+/// that are the same stay as they are; the others are replaced when the new one
+/// is whole. Says how many files were not as they should be.
+pub(crate) fn renew(
+    source: &mut dyn Source,
+    version: &str,
+    target: &mut dyn FileSystem,
+    say: &mut dyn FnMut(Step, u64, u64),
+) -> Result<u64, CopyError> {
+    let mut items = items(source, Which::System(version)).map_err(|(path, error)| CopyError::From(path, error))?;
+    items.retain(|item| is_in(&item.path, SYSTEM));
+    let total = items.iter().map(|item| item.bytes).sum();
+    let mut piece = vec![0; PIECE];
+    let (mut done, mut renewed) = (0, 0);
+    say(Step::Compare, 0, total);
+    for item in &items {
+        let to = |error| CopyError::To(item.path.clone(), error);
+        if item.is_dir {
+            match target.create_dir(&item.path) {
+                Ok(()) | Err(FsError::AlreadyExists) => {}
+                Err(error) => return Err(to(error)),
+            }
+            continue;
+        }
+        let wanted = sum_of(&mut piece, |at, into| source.read(&item.path, at, into))
+            .map_err(|error| CopyError::From(item.path.clone(), error))?;
+        // One that cannot be read is as good as none.
+        let found = sum_of(&mut piece, |at, into| target.read_at(&item.path, at, into));
+        if found != Ok(wanted) {
+            let new = [&item.path, ".new"].concat();
+            copy_file(source, item, target, &new, &mut piece)?;
+            target.sync().map_err(to)?;
+            if sum_of(&mut piece, |at, into| target.read_at(&new, at, into)).map_err(to)? != wanted {
+                // If it stays, the next attempt writes over it.
+                let _ = target.remove(&new);
+                return Err(CopyError::Differs(item.path.clone()));
+            }
+            target.replace(&new, &item.path).map_err(to)?;
+            renewed += 1;
+        }
+        done += item.bytes;
+        say(Step::Compare, done, total);
+    }
+
+    // Programs of another version, which this one does not have.
+    let programs = target.list(PROGRAMS).map_err(|error| CopyError::To(PROGRAMS.into(), error))?;
+    for program in programs.iter().filter(|program| !program.is_dir) {
+        let path = path::join(PROGRAMS, &program.name);
+        if !path.eq_ignore_ascii_case(VERSION) && !items.iter().any(|item| item.path.eq_ignore_ascii_case(&path)) {
+            target.remove(&path).map_err(|error| CopyError::To(path, error))?;
+            renewed += 1;
+        }
+    }
+    target.sync().map_err(|error| CopyError::To("/".into(), error))?;
+    Ok(renewed)
+}

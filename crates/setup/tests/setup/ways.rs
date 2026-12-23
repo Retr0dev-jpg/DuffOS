@@ -1,0 +1,706 @@
+//! Installing: what the plan says, and what is on the disk afterwards.
+
+use std::collections::BTreeMap;
+
+use duffos_fs::block::{BlockDevice, BlockError};
+use duffos_fs::fat32::Clock;
+use duffos_fs::gpt::{self, GptPartition, Guid};
+use duffos_fs::probe::Content;
+use duffos_fs::{FileSystem, FsError, VolumeKind};
+use duffos_setup::{
+    Closed, Entry, Failed, FatVolumes, Kind, Left, MIB, NewVolume, Obstacle, Run, Tools, Volumes, Way, Why, Wish, look, plan, survey,
+};
+
+use super::disk::{Contents, Fails, Recorder, Rng};
+use super::systems::*;
+
+/// Everything in every partition that was there before is as it was, byte by
+/// byte, and the table still has them as they were. The EFI partition may have
+/// changed if `shared`; the files of others on it have not.
+pub fn others_are_untouched(before: &Contents, after: &Contents, shared: bool) {
+    let old = gpt::read(&mut before.clone()).unwrap().partitions;
+    let new = gpt::read(&mut after.clone()).unwrap().partitions;
+    for part in &old {
+        assert!(new.contains(part), "{part:?} is not in the table as it was");
+        if part.type_guid == Guid::EFI_SYSTEM && shared {
+            let (before, after) = (files_by_fatfs(before, part.number), files_by_fatfs(after, part.number));
+            for (path, contents) in before.iter().filter(|(path, _)| !path.starts_with("/efi/duffos/")) {
+                assert_eq!(after.get(path), Some(contents), "{path}");
+            }
+            let added: Vec<&String> = after.keys().filter(|path| !before.contains_key(*path)).collect();
+            assert!(added.iter().all(|path| path.starts_with("/efi/duffos/") || *path == "/efi/boot/bootx64.efi"), "{added:?}");
+        } else {
+            assert_eq!(before.differences(after, part.first_lba, part.sectors()), [0u64; 0], "{part:?}");
+        }
+    }
+    // What lies before the partitions belongs to whoever divided the disk: the
+    // program of an older kind of start, for example.
+    assert_eq!(before.sector(0), after.sector(0));
+}
+
+fn new_partitions(before: &Contents, after: &Contents) -> Vec<GptPartition> {
+    let old = gpt::read(&mut before.clone()).unwrap().partitions;
+    gpt::read(&mut after.clone()).unwrap().partitions.into_iter().filter(|part| !old.contains(part)).collect()
+}
+
+/// The volume with the system has exactly what it should have.
+fn has_the_system(disk: &Contents, number: u32, medium: &Medium, along: bool) {
+    let found = files_by_fatfs(disk, number);
+    let mut wanted: BTreeMap<String, &[u8]> =
+        medium.copied(along).iter().map(|path| (path.to_lowercase(), medium.files[*path].as_slice())).collect();
+    wanted.insert("/system/apps/version.txt".into(), b"0.7.0\n");
+    let registry = wanted.remove("/system/registry/system.txt");
+    assert_eq!(registry.is_some(), along);
+    for (path, contents) in &wanted {
+        assert_eq!(found.get(path).map(Vec::as_slice), Some(*contents), "{path}");
+    }
+    let text = String::from_utf8(found["/system/registry/system.txt"].clone()).unwrap();
+    assert!(text.contains("\nfirst start = pending\n"), "{text}");
+    assert_eq!(text.contains("\nlanguage = it\n") && text.contains("\nclock/zone = Rome\n"), along, "{text}");
+    let more: Vec<&String> = found.keys().filter(|path| !wanted.contains_key(*path)).collect();
+    assert_eq!(more, ["/system/registry/system.txt"]);
+
+    let mut disk = disk.clone();
+    let part = partition(&mut disk, number);
+    let mut whole = duffos_fs::block::Whole::new(&mut disk).unwrap();
+    let mut volume = mounted(&mut whole, &part).unwrap();
+    let mut folder = |path: &str| volume.list(path).map(|entries| entries.into_iter().map(|entry| entry.name).collect::<Vec<_>>());
+    assert_eq!(folder("/tmp").unwrap(), [""; 0]);
+    let mut home = folder("/Home").unwrap();
+    home.sort();
+    // The first start makes the folder of the desktop, with its icons.
+    let wanted: &[&str] = if along { &["Desktop", "Documents", "Pictures"] } else { &["Documents", "Pictures"] };
+    assert_eq!(home, wanted);
+}
+
+#[test]
+fn beside_windows_everything_of_windows_stays() {
+    for sector_bytes in [512, 4096] {
+        for along in [false, true] {
+            let before = windows(64, 40, sector_bytes);
+            let mut medium = Medium::new(VERSION);
+            let load = medium.load(along);
+            let plan = beside(&look_at(&before), &load);
+            let mut firmware = Firmware::with_windows();
+            let mut disk = Recorder::new(before.clone());
+            let done = install_on(&mut disk, &plan, &mut medium, &mut firmware).unwrap();
+            let after = disk.contents;
+            assert_eq!((done.files, &done.entry), (load.files, &Entry::Made(1)));
+
+            others_are_untouched(&before, &after, true);
+            let new = new_partitions(&before, &after);
+            assert_eq!(new.len(), 1);
+            assert_eq!((new[0].name.as_str(), new[0].type_guid, new[0].number), ("DuffOS", Guid::BASIC_DATA, 5));
+            assert!(new[0].first_lba.is_multiple_of(MIB) && (new[0].last_lba + 1).is_multiple_of(MIB));
+            has_the_system(&after, 5, &medium, along);
+
+            // DuffOS starts, and so does Windows: its files are the same, its
+            // entry is, and it is the next in the order.
+            assert_eq!(start(&after, Some(&firmware)), Ok(VERSION.into()));
+            let entries = firmware.entries();
+            let names: Vec<&str> = entries.iter().map(|entry| entry.description.as_str()).collect();
+            assert_eq!(names, ["DuffOS", "Windows Boot Manager"]);
+            assert_eq!(entries[1..], Firmware::with_windows().entries());
+            // What the firmware starts without an entry belongs to Windows.
+            assert_eq!(files_by_fatfs(&after, 1)["/efi/boot/bootx64.efi"], b"MZ plays the Windows Boot Manager");
+
+            let view = look_at(&after);
+            assert!(view.can_start(5));
+            assert_eq!(view.in_words().to_string(), "Windows, DuffOS 0.7.0, 3 more partitions");
+            let Kind::Efi(efi) = &view.part(1).unwrap().kind else { panic!() };
+            let record = efi.own.as_ref().unwrap().record.as_ref().unwrap();
+            assert_eq!((record.wait(), record.is_entry_wanted()), (5, false));
+        }
+    }
+}
+
+#[test]
+fn nothing_outside_of_what_the_plan_names_is_written() {
+    let before = windows(64, 40, 512);
+    let mut medium = Medium::new(VERSION);
+    let view = look_at(&before);
+    let plan = beside(&view, &medium.load(true));
+    let after = installed(&before, &plan, &mut medium, &mut Firmware::with_windows());
+    let writes = plan.writes();
+    for lba in before.differences(&after, 0, before.sectors) {
+        assert!(writes.iter().any(|run| run.first <= lba && lba < run.end()), "sector {lba}");
+    }
+    // The EFI partition, the two copies of the table, and the free room. Not
+    // the first sector.
+    let efi = view.part(1).unwrap().run;
+    assert_eq!(writes, [efi, Run::between(1, 34), Run::between(64 * GIB - 33, 64 * GIB), view.largest_free().unwrap()]);
+}
+
+#[test]
+fn the_plan_beside_windows_in_words() {
+    let view = look_at(&windows(64, 40, 512));
+    let load = Medium::new(VERSION).load(false);
+    assert_eq!(
+        all_english(&beside(&view, &load).in_words()),
+        "DuffOS goes into the free room of 23.0 GB.\n\
+         Every partition that is on the disk stays as it is, with all its files.\n\
+         The files that start DuffOS go to the EFI partition that is there. Nothing else on it changes.\n\
+         A new partition of 23.0 GB is made for DuffOS 0.7.0 and your files.\n\
+         The new DuffOS begins without files and settings of yours.\n\
+         The computer starts DuffOS first from then on.\n\
+         At every start you have 5 seconds to choose another system (Windows).\n\
+         Windows must not be asleep now. If you have turned the computer off in Windows, start it once more and choose Restart there.\n"
+    );
+
+    let mut locked = windows(64, 40, 512);
+    let volume = partition(&mut locked, 3).first_lba;
+    mark(&mut locked, volume, 3, b"-FVE-FS-");
+    let view = look_at(&locked);
+    let run = Run { first: view.largest_free().unwrap().first, sectors: 10 * GIB };
+    let words = Wish { way: Way::Beside(run), swap: Some(4 << 30), ..wish(Way::Erase) };
+    let along = Medium::new(VERSION).load(true);
+    assert_eq!(
+        all_english(&plan(&view, &words, Some(&along), &fat()).unwrap().in_words()),
+        "DuffOS goes into the free room of 10.0 GB.\n\
+         Every partition that is on the disk stays as it is, with all its files.\n\
+         The files that start DuffOS go to the EFI partition that is there. Nothing else on it changes.\n\
+         A new partition of 9.0 GB is made for DuffOS 0.7.0 and your files.\n\
+         A new partition of 1.0 GB is made for memory that is not in use for a while.\n\
+         Your files, your programs and your settings are taken along.\n\
+         The computer starts DuffOS first from then on.\n\
+         At every start you have 5 seconds to choose another system (Windows).\n\
+         Windows must not be asleep now. If you have turned the computer off in Windows, start it once more and choose Restart there.\n\
+         Have the recovery key of BitLocker at hand: when another system starts first, Windows can ask for it.\n"
+    );
+}
+
+#[test]
+fn a_whole_disk_whatever_was_on_it() {
+    let mut full = Contents::new(8 * GIB, 512);
+    scatter(&mut full, 0, 8 * GIB);
+    let mut damaged = windows(16, 8, 512);
+    mark(&mut damaged, 2, 40, b"!");
+    let disks = [
+        Contents::new(8 * GIB, 512),
+        Contents::new(GIB / 2, 512),
+        Contents::new(8 * GIB, 4096),
+        full,
+        windows(64, 40, 512),
+        windows(64, 40, 4096),
+        linux(8),
+        older_duffos(8),
+        old_table(true),
+        damaged,
+    ];
+    for before in disks {
+        let mut medium = Medium::new(VERSION);
+        let view = look_at(&before);
+        let words = Wish { swap: Some(1 << 30), ..wish(Way::Erase) };
+        let plan = plan(&view, &words, Some(&medium.load(false)), &fat()).unwrap();
+        let mut firmware = Firmware::default();
+        let after = installed(&before, &plan, &mut medium, &mut firmware);
+
+        let gpt = gpt::read(&mut after.clone()).unwrap();
+        assert!(!gpt.from_backup && gpt.sector_bytes == before.sector_bytes);
+        let names: Vec<&str> = gpt.partitions.iter().map(|part| part.name.as_str()).collect();
+        let swap = before.sectors >= 8 * GIB;
+        assert_eq!(names, if swap { &["EFI System", "DuffOS", "DuffOS swap"][..] } else { &["EFI System", "DuffOS"] });
+        // Everything up to the end is used, and nothing overlaps.
+        assert_eq!(gpt.partitions[0].first_lba, MIB);
+        assert_eq!(gpt.partitions.last().unwrap().last_lba, before.sectors - MIB - 1);
+        for pair in gpt.partitions.windows(2) {
+            assert_eq!(pair[0].last_lba + 1, pair[1].first_lba);
+        }
+        has_the_system(&after, 2, &medium, false);
+        assert_eq!(start(&after, Some(&firmware)), Ok(VERSION.into()));
+        // The firmware finds DuffOS without an entry as well.
+        assert_eq!(start(&after, None), Ok(VERSION.into()));
+
+        let view = look_at(&after);
+        assert_eq!(view.closed, None);
+        assert!(view.can_start(2));
+        assert_eq!(view.systems(), look_at(&after).systems());
+        if swap {
+            assert_eq!(view.part(3).unwrap().content, Content::Swap);
+            assert_eq!(view.part(3).unwrap().kind, Kind::DuffOsSwap);
+        }
+        // Nothing of what was there is left where somebody would look for it.
+        assert!(!view.is_for_windows());
+    }
+}
+
+#[test]
+fn erasing_in_words() {
+    let load = Medium::new(VERSION).load(false);
+    let view = look_at(&windows(64, 40, 512));
+    assert_eq!(
+        all_english(&plan(&view, &wish(Way::Erase), Some(&load), &fat()).unwrap().in_words()),
+        "Everything on this disk is erased: volume of Windows (40.0 GB), volume of Windows (512 MB), EFI partition (100 MB), 1 more partition.\n\
+         A new EFI partition of 200 MB is made for the files that start DuffOS.\n\
+         A new partition of 63.8 GB is made for DuffOS 0.7.0 and your files.\n\
+         The new DuffOS begins without files and settings of yours.\n\
+         The computer starts DuffOS first from then on.\n"
+    );
+
+    // A disk larger than FAT32 can be, beside one with Windows.
+    let empty = look_at(&Contents::new(4096 * GIB, 512));
+    let others = [view];
+    let words = Wish { others: &others, ..wish(Way::Erase) };
+    let large = plan(&empty, &words, Some(&load), &fat()).unwrap();
+    assert_eq!(
+        all_english(&large.in_words()),
+        "This disk is empty, so nothing is lost.\n\
+         A new EFI partition of 200 MB is made for the files that start DuffOS.\n\
+         A new partition of 2048 GB is made for DuffOS 0.7.0 and your files.\n\
+         2048 GB stay unused, because the volume cannot be larger than 2048 GB.\n\
+         The new DuffOS begins without files and settings of yours.\n\
+         The computer starts DuffOS first from then on.\n\
+         At every start you have 5 seconds to choose another system (Windows).\n"
+    );
+    let after = large.after();
+    assert_eq!(after.len(), 2);
+    assert!(after.iter().all(|(_, _, is_new)| *is_new));
+}
+
+#[test]
+fn a_clock_that_windows_shares_is_read_as_windows_sets_it() {
+    let has_local_clock = |disk: &Contents, number| {
+        let files = files_by_fatfs(disk, number);
+        String::from_utf8_lossy(&files["/system/registry/system.txt"]).contains("\nclock/hardware = local\n")
+    };
+    let mut medium = Medium::new(VERSION);
+    let load = medium.load(false);
+    let before = windows(64, 40, 512);
+    let after = installed(&before, &beside(&look_at(&before), &load), &mut medium, &mut Firmware::default());
+    assert!(has_local_clock(&after, 5));
+    let before = linux(8);
+    let after = installed(&before, &beside(&look_at(&before), &load), &mut medium, &mut Firmware::default());
+    assert!(!has_local_clock(&after, 4));
+
+    // On a disk of its own, with Windows on the other one, and without.
+    let empty = Contents::new(8 * GIB, 512);
+    let others = [look_at(&windows(64, 40, 512))];
+    for (others, is_local) in [(&others[..], true), (&[], false)] {
+        let plan = plan(&look_at(&empty), &Wish { others, ..wish(Way::Erase) }, Some(&load), &fat()).unwrap();
+        assert_eq!(has_local_clock(&installed(&empty, &plan, &mut medium, &mut Firmware::default()), 2), is_local);
+    }
+}
+
+#[test]
+fn a_second_efi_partition_where_the_first_cannot_be_used() {
+    // Marked as not closed, as Linux does it: in the first sector.
+    let mut before = windows(64, 40, 512);
+    let first = partition(&mut before, 1).first_lba;
+    mark(&mut before, first, 65, &[1]);
+    let mut medium = Medium::new(VERSION);
+    let plan = beside(&look_at(&before), &medium.load(false));
+    let words = all_english(&plan.in_words());
+    assert!(
+        words.contains("The one that is there is left alone: another system has not closed it."),
+        "{words}"
+    );
+    let mut firmware = Firmware::with_windows();
+    let after = installed(&before, &plan, &mut medium, &mut firmware);
+    others_are_untouched(&before, &after, false);
+    let new = new_partitions(&before, &after);
+    assert_eq!(new.iter().map(|part| part.name.as_str()).collect::<Vec<_>>(), ["EFI System", "DuffOS"]);
+    assert_eq!(start(&after, Some(&firmware)), Ok(VERSION.into()));
+
+    // Where another DuffOS starts from.
+    let before = after;
+    let mut medium = Medium::new("0.8.0");
+    let run = Run { first: 0, sectors: 0 };
+    let view = look_at(&before);
+    assert!(matches!(
+        duffos_setup::plan(&view, &wish(Way::Beside(run)), Some(&medium.load(false)), &fat()),
+        Err(Obstacle::NotFree)
+    ));
+    let mut smaller = windows(64, 20, 512);
+    let first = partition(&mut smaller, 1).first_lba;
+    mark(&mut smaller, first, 65, &[1]);
+    let view = look_at(&smaller);
+    let half = Run { first: view.largest_free().unwrap().first, sectors: 10 * GIB };
+    let one = duffos_setup::plan(&view, &wish(Way::Beside(half)), Some(&medium.load(false)), &fat()).unwrap();
+    let with_one = installed(&smaller, &one, &mut medium, &mut firmware);
+    let two = beside(&look_at(&with_one), &medium.load(false));
+    let words = all_english(&two.in_words());
+    assert!(words.contains("The one that is there starts another DuffOS."), "{words}");
+    let with_two = installed(&with_one, &two, &mut medium, &mut firmware);
+    others_are_untouched(&with_one, &with_two, false);
+    assert_eq!(look_at(&with_two).systems().len(), 2);
+}
+
+#[test]
+fn what_is_left_of_a_duffos_that_is_gone_is_replaced() {
+    let before = windows(64, 40, 512);
+    let mut medium = Medium::new("0.6.5");
+    let first = installed(&before, &beside(&look_at(&before), &medium.load(false)), &mut medium, &mut Firmware::default());
+    // Somebody has removed the partition, and nothing else.
+    let mut table = gpt::Table::read(&mut first.clone()).unwrap();
+    table.remove(5).unwrap();
+    let mut without = first.clone();
+    table.write(&mut without).unwrap();
+
+    let mut medium = Medium::new(VERSION);
+    let view = look_at(&without);
+    assert_eq!(view.systems(), [duffos_setup::System::Windows]);
+    let plan = beside(&view, &medium.load(false));
+    let words = all_english(&plan.in_words());
+    assert!(words.contains("What is left there of a DuffOS that is not on this computer any more is replaced."), "{words}");
+    let mut firmware = Firmware::with_windows();
+    let after = installed(&without, &plan, &mut medium, &mut firmware);
+    others_are_untouched(&without, &after, true);
+    assert_eq!(start(&after, Some(&firmware)), Ok(VERSION.into()));
+    let files = files_by_fatfs(&after, 1);
+    let own: Vec<&String> = files.keys().filter(|path| path.starts_with("/efi/duffos/")).collect();
+    assert_eq!(own, ["/efi/duffos/bootmgr.efi", "/efi/duffos/kernel-0.7.0.efi", "/efi/duffos/start.txt"]);
+
+    // The volume of the old one is on another disk of the computer: it is not
+    // gone.
+    let elsewhere = [look_at(&first)];
+    let run = view.largest_free().unwrap();
+    let load = medium.load(false);
+    let plan = duffos_setup::plan(&view, &Wish { others: &elsewhere, ..wish(Way::Beside(run)) }, Some(&load), &fat()).unwrap();
+    assert!(all_english(&plan.in_words()).contains("starts another DuffOS"));
+}
+
+#[test]
+fn why_something_cannot_be_done() {
+    let mut medium = Medium::new(VERSION);
+    let load = medium.load(false);
+    let refused = |disk: &Contents, wish: Wish<'_>, load| match plan(&look_at(disk), &wish, load, &fat()) {
+        Err(why) => why,
+        Ok(plan) => panic!("{}", all_english(&plan.in_words())),
+    };
+    let somewhere = Way::Beside(Run { first: MIB, sectors: GIB });
+
+    let small = Contents::new(511 * MIB, 512);
+    assert_eq!(
+        english(&refused(&small, wish(Way::Erase), Some(&load))),
+        "The disk is too small. DuffOS needs 512 MB."
+    );
+    assert_eq!(refused(&small, wish(Way::Erase), None), Obstacle::NothingToInstall);
+    assert_eq!(
+        english(&refused(&old_table(true), wish(somewhere), Some(&load))),
+        "The disk has a partition table of the older kind (MBR), which DuffOS cannot start from. \
+         DuffOS can only be installed on it if everything on it is erased."
+    );
+    assert_eq!(refused(&small, wish(somewhere), Some(&load)), Obstacle::Closed(Closed::Undivided));
+
+    // Windows has all of the disk but a little.
+    let full = windows(64, 63, 512);
+    let run = look_at(&full).largest_free().unwrap();
+    let why = refused(&full, wish(Way::Beside(run)), Some(&load));
+    assert_eq!(why, Obstacle::NoRoom { needed: 512 << 20, largest: 394 << 20 });
+    assert!(english(&why).starts_with("DuffOS needs 512 MB that belong to no partition, in one piece, and the largest piece has 394 MB."));
+
+    // A place that is not free, not on a mebibyte, or in use.
+    let disk = windows(64, 40, 512);
+    let free = look_at(&disk).largest_free().unwrap();
+    for run in [
+        Run { first: free.first - MIB, sectors: GIB },
+        Run { first: free.first + 1, sectors: GIB },
+        Run { first: free.first, sectors: GIB + 1 },
+        Run { first: free.first, sectors: free.sectors + MIB },
+    ] {
+        assert_eq!(refused(&disk, wish(Way::Beside(run)), Some(&load)), Obstacle::NotFree, "{run:?}");
+    }
+    let used = [Run { first: 5000, sectors: 1 }];
+    assert_eq!(refused(&disk, Wish { in_use: &used, ..wish(Way::Erase) }, Some(&load)), Obstacle::InUse);
+    // Beside it can go, but not to the EFI partition that is in use.
+    let plan = plan(&look_at(&disk), &Wish { in_use: &used, ..wish(Way::Beside(free)) }, Some(&load), &fat()).unwrap();
+    assert!(all_english(&plan.in_words()).contains("The one that is there is in use."));
+
+    // What does not fit into the volume, and what cannot be made here.
+    let huge = duffos_setup::Load { largest: ("/Home/film.mkv".into(), 5 << 30), ..load.clone() };
+    assert_eq!(
+        english(&refused(&disk, wish(Way::Beside(free)), Some(&huge))),
+        "/Home/film.mkv is larger than 4 GB, which the new volume cannot hold."
+    );
+    let large = duffos_setup::Load { boot: 40 << 20, ..load.clone() };
+    let plan = duffos_setup::plan(&look_at(&disk), &wish(Way::Beside(free)), Some(&large), &fat()).unwrap();
+    assert!(all_english(&plan.in_words()).contains("is left alone: only 98.5 MB are free on it."), "{}", all_english(&plan.in_words()));
+    let much = duffos_setup::Load { bytes: 100 << 30, ..load.clone() };
+    assert!(matches!(refused(&disk, wish(Way::Beside(free)), Some(&much)), Obstacle::NoRoom { .. }));
+    assert!(matches!(refused(&disk, wish(Way::Erase), Some(&much)), Obstacle::DiskTooSmall(_)));
+    let duff = Wish { kind: VolumeKind::Duff, ..wish(Way::Erase) };
+    assert_eq!(refused(&disk, duff, Some(&load)), Obstacle::NoSuchVolume);
+}
+
+#[test]
+fn a_disk_that_has_changed_since_is_refused() {
+    let before = windows(64, 40, 512);
+    let mut medium = Medium::new(VERSION);
+    let load = medium.load(false);
+    let beside = beside(&look_at(&before), &load);
+    let erase = plan(&look_at(&before), &wish(Way::Erase), Some(&load), &fat()).unwrap();
+
+    let mut partitioned = before.clone();
+    let mut table = gpt::Table::read(&mut partitioned).unwrap();
+    let free = look_at(&before).largest_free().unwrap();
+    let new = GptPartition {
+        number: 0,
+        type_guid: Guid::BASIC_DATA,
+        unique_guid: guid(0x77),
+        first_lba: free.first,
+        last_lba: free.first + GIB - 1,
+        name: "Basic data partition".into(),
+    };
+    table.add(&new).unwrap();
+    table.write(&mut partitioned).unwrap();
+    let written_to = fat_volume(before.clone(), 1, b"SYSTEM     ", &WINDOWS_FILES[..3]);
+    for changed in [partitioned, written_to, linux(64), Contents::new(64 * GIB, 512)] {
+        for plan in [&beside, &erase] {
+            let mut disk = Recorder::new(changed.clone());
+            let failed = install_on(&mut disk, plan, &mut medium, &mut Firmware::default()).unwrap_err();
+            assert_eq!(failed, Failed { why: Why::Changed, left: Left::Untouched });
+            assert_eq!((disk.writes(), disk.flushes()), (0, 0));
+            assert_eq!(failed.to_string(), "The disk has changed since the plan was made. Nothing on the disk was changed.");
+        }
+    }
+}
+
+#[test]
+fn a_medium_that_cannot_be_read() {
+    let before = windows(64, 40, 512);
+    let mut medium = Medium::new(VERSION);
+    let plan = beside(&look_at(&before), &medium.load(false));
+
+    // The boot files are read before anything is written, everything else after
+    // that.
+    for (path, left) in [
+        ("/System/Versions/0.7.0/kernel.efi", Left::Untouched),
+        ("/System/Apps/files.app", Left::FreeRoom),
+        ("/docs/shell.txt", Left::FreeRoom),
+    ] {
+        medium.broken = Some((path.into(), 0));
+        let mut disk = Recorder::new(before.clone());
+        let mut firmware = Firmware::with_windows();
+        let failed = install_on(&mut disk, &plan, &mut medium, &mut firmware).unwrap_err();
+        assert_eq!(failed.left, left, "{path}");
+        assert!(failed.to_string().contains(&format!("{path} cannot be read: disk error (device reported an error).")), "{failed}");
+        others_are_untouched(&before, &disk.contents, false);
+        assert_eq!(new_partitions(&before, &disk.contents), []);
+        assert_eq!(firmware.variables, Firmware::with_windows().variables);
+        // And once more, with a medium that can be read.
+        medium.broken = None;
+        let plan = beside(&look_at(&disk.contents), &medium.load(false));
+        let after = installed(&disk.contents, &plan, &mut medium, &mut firmware);
+        assert_eq!(start(&after, Some(&firmware)), Ok(VERSION.into()));
+    }
+
+    // Nothing to install from at all.
+    let mut nothing = Medium::new(VERSION);
+    nothing.files.insert("/System/Versions/0.7.0/bootmgr.efi".into(), b"no program".to_vec());
+    let Err(duffos_setup::NoLoad::Boot(why)) = survey(&mut nothing, VERSION, false) else { panic!() };
+    assert_eq!(english(&why), "/System/Versions/0.7.0/bootmgr.efi is not a program that can start the computer");
+    assert!(survey(&mut nothing, "0.9.0", false).is_err());
+}
+
+#[test]
+fn a_firmware_that_takes_no_entry_does_not_stop_anything() {
+    let before = windows(64, 40, 512);
+    let mut medium = Medium::new(VERSION);
+    let plan = beside(&look_at(&before), &medium.load(false));
+    let mut disk = Recorder::new(before.clone());
+    let mut firmware = Firmware { refuses: true, ..Firmware::with_windows() };
+    let done = install_on(&mut disk, &plan, &mut medium, &mut firmware).unwrap();
+    assert_eq!(
+        all_english(&done.in_words()),
+        "DuffOS is on this disk now.\n\
+         The firmware did not take the entry that starts DuffOS: it refused to change Boot0001 (WRITE_PROTECTED).\n\
+         If the computer does not start DuffOS by itself, choose \"Boot from file\" in the setup of the computer: \\EFI\\DUFFOS\\bootmgr.efi\n"
+    );
+    // The boot manager makes the entry when it runs.
+    let view = look_at(&disk.contents);
+    let Kind::Efi(efi) = &view.part(1).unwrap().kind else { panic!() };
+    assert!(efi.own.as_ref().unwrap().record.as_ref().unwrap().is_entry_wanted());
+    assert!(view.can_start(5));
+
+    // The same without a way to the firmware.
+    let mut disk = Recorder::new(before);
+    let (mut volumes, mut random) = (fat(), || [0x5A; 16]);
+    let mut tools = Tools { volumes: &mut volumes, random: &mut random, firmware: None, say: &mut |_, _, _| {} };
+    let done = duffos_setup::install(&mut disk, &plan, &mut medium, &mut tools).unwrap();
+    assert_eq!(done.entry, Entry::NotOffered);
+}
+
+#[test]
+fn entries_for_a_duffos_that_was_erased_are_taken_away() {
+    let mut medium = Medium::new("0.6.5");
+    let load = medium.load(false);
+    let empty = Contents::new(8 * GIB, 512);
+    let mut firmware = Firmware::with_windows();
+    let first = plan(&look_at(&empty), &wish(Way::Erase), Some(&load), &fat()).unwrap();
+    let old = installed(&empty, &first, &mut medium, &mut firmware);
+    let mut medium = Medium::new(VERSION);
+    let second = plan(&look_at(&old), &wish(Way::Erase), Some(&medium.load(false)), &fat()).unwrap();
+    let mut disk = Recorder::new(old);
+    let (mut volumes, mut rng) = (fat(), Rng::new(3));
+    let mut random = || rng.bytes(16).try_into().unwrap();
+    let mut tools = Tools { volumes: &mut volumes, random: &mut random, firmware: Some(&mut firmware), say: &mut |_, _, _| {} };
+    duffos_setup::install(&mut disk, &second, &mut medium, &mut tools).unwrap();
+    let names: Vec<String> = firmware.entries().into_iter().map(|entry| entry.description).collect();
+    assert_eq!(names, ["DuffOS", "Windows Boot Manager"]);
+    assert_eq!(start(&disk.contents, Some(&firmware)), Ok(VERSION.into()));
+}
+
+#[test]
+fn identifiers_that_are_not_random_are_refused() {
+    let before = Contents::new(8 * GIB, 512);
+    let mut medium = Medium::new(VERSION);
+    let plan = plan(&look_at(&before), &wish(Way::Erase), Some(&medium.load(false)), &fat()).unwrap();
+    for number in [0, 0x5A] {
+        let mut disk = Recorder::new(before.clone());
+        let (mut volumes, mut random) = (fat(), || [number; 16]);
+        let mut tools = Tools { volumes: &mut volumes, random: &mut random, firmware: None, say: &mut |_, _, _| {} };
+        let failed = duffos_setup::install(&mut disk, &plan, &mut medium, &mut tools).unwrap_err();
+        assert_eq!((failed, disk.writes()), (Failed { why: Why::NoRandom, left: Left::Untouched }, 0));
+    }
+}
+
+#[test]
+fn a_disk_that_gives_back_something_else_is_not_trusted() {
+    /// Changes one bit in every sector with a certain text.
+    struct Forgetful(Contents);
+    impl BlockDevice for Forgetful {
+        fn sector_count(&self) -> u64 {
+            self.0.sectors
+        }
+        fn read(&mut self, lba: u64, buffer: &mut [u8]) -> Result<(), BlockError> {
+            self.0.read(lba, buffer)
+        }
+        fn write(&mut self, lba: u64, data: &[u8]) -> Result<(), BlockError> {
+            let mut data = data.to_vec();
+            if let Some(at) = data.windows(22).position(|text| text == b"the Notepad of 0.7.0\0\0") {
+                data[at] ^= 1;
+            }
+            self.0.write(lba, &data)
+        }
+        fn flush(&mut self) -> Result<(), BlockError> {
+            Ok(())
+        }
+    }
+    let before = windows(64, 40, 512);
+    let mut medium = Medium::new(VERSION);
+    let plan = beside(&look_at(&before), &medium.load(false));
+    let mut disk = Forgetful(before.clone());
+    let (mut volumes, mut rng) = (fat(), Rng::new(1));
+    let mut random = || rng.bytes(16).try_into().unwrap();
+    let mut tools = Tools { volumes: &mut volumes, random: &mut random, firmware: None, say: &mut |_, _, _| {} };
+    let failed = duffos_setup::install(&mut disk, &plan, &mut medium, &mut tools).unwrap_err();
+    assert_eq!(failed, Failed { why: Why::Differs("/System/Apps/notepad.app".into()), left: Left::FreeRoom });
+    others_are_untouched(&before, &disk.0, false);
+}
+
+#[test]
+fn a_real_volume_is_a_source_too() {
+    let mut volume = volume_of(&Medium::new(VERSION), 128 * MIB);
+    let load = survey(&mut volume, VERSION, true).unwrap();
+    assert_eq!(load, Medium::new(VERSION).load(true));
+    let before = windows(64, 40, 512);
+    let mut disk = Recorder::new(before.clone());
+    let mut firmware = Firmware::with_windows();
+    install_on(&mut disk, &beside(&look_at(&before), &load), &mut volume, &mut firmware).unwrap();
+    has_the_system(&disk.contents, 5, &Medium::new(VERSION), true);
+}
+
+/// A volume of another kind than FAT32, for these tests: FAT32 behind a device
+/// that changes every byte, with the mark of the other kind in front.
+struct Disguised;
+
+struct Mask<D>(D);
+
+impl<D: BlockDevice> BlockDevice for Mask<D> {
+    fn sector_count(&self) -> u64 {
+        self.0.sector_count() - 8
+    }
+    fn native_sector_bytes(&self) -> u32 {
+        self.0.native_sector_bytes()
+    }
+    fn read(&mut self, lba: u64, buffer: &mut [u8]) -> Result<(), BlockError> {
+        self.0.read(lba + 8, buffer)?;
+        buffer.iter_mut().for_each(|byte| *byte ^= 0x5A);
+        Ok(())
+    }
+    fn write(&mut self, lba: u64, data: &[u8]) -> Result<(), BlockError> {
+        let data: Vec<u8> = data.iter().map(|byte| byte ^ 0x5A).collect();
+        self.0.write(lba + 8, &data)
+    }
+    fn flush(&mut self) -> Result<(), BlockError> {
+        self.0.flush()
+    }
+}
+
+impl Volumes for Disguised {
+    fn clock(&self) -> Clock {
+        clock
+    }
+    fn partition_type(&self, kind: VolumeKind) -> Option<Guid> {
+        Some(if kind == VolumeKind::Duff { Guid::DUFFOS_DATA } else { Guid::BASIC_DATA })
+    }
+    fn make(&mut self, disk: &mut dyn BlockDevice, new: &NewVolume, say: &mut dyn FnMut(u64, u64)) -> Result<(), FsError> {
+        assert_eq!(new.kind, VolumeKind::Duff);
+        let mut head = [0; 4096];
+        head[4..12].copy_from_slice(b"DUFFFS01");
+        disk.write(0, &head)?;
+        FatVolumes { clock }.make(&mut Mask(disk), &NewVolume { kind: VolumeKind::Fat32, ..*new }, say)
+    }
+    fn open<'a>(&mut self, disk: Box<dyn BlockDevice + 'a>, kind: VolumeKind, mend: bool) -> Result<Box<dyn FileSystem + 'a>, FsError> {
+        assert_eq!(kind, VolumeKind::Duff);
+        FatVolumes { clock }.open(Box::new(Mask(disk)), VolumeKind::Fat32, mend)
+    }
+}
+
+#[test]
+fn nothing_depends_on_the_file_system_of_the_volume() {
+    let before = windows(64, 40, 512);
+    let mut medium = Medium::new(VERSION);
+    let view = look(&mut before.clone(), &mut Disguised).unwrap();
+    let words = Wish { kind: VolumeKind::Duff, ..wish(Way::Beside(view.largest_free().unwrap())) };
+    let plan = plan(&view, &words, Some(&medium.load(true)), &Disguised).unwrap();
+    let mut disk = Recorder::new(before.clone());
+    let mut rng = Rng::new(42);
+    let mut random = || rng.bytes(16).try_into().unwrap();
+    let mut volumes = Disguised;
+    let mut tools = Tools { volumes: &mut volumes, random: &mut random, firmware: None, say: &mut |_, _, _| {} };
+    duffos_setup::install(&mut disk, &plan, &mut medium, &mut tools).unwrap();
+
+    others_are_untouched(&before, &disk.contents, true);
+    let view = look(&mut disk.contents, &mut Disguised).unwrap();
+    let part = view.part(5).unwrap();
+    assert_eq!((part.content, part.in_words().to_string()), (Content::Duff, "DuffOS 0.7.0 (23.0 GB)".into()));
+    assert!(view.can_start(5));
+    let new = gpt::read(&mut disk.contents).unwrap().partitions.pop().unwrap();
+    assert_eq!((new.name.as_str(), new.type_guid), ("DuffOS", Guid::DUFFOS_DATA));
+    // Whoever has no such file system sees the partition and leaves it alone.
+    let view = look_at(&disk.contents);
+    let Kind::DuffOs(root) = &view.part(5).unwrap().kind else { panic!() };
+    assert!(root.trouble.is_some());
+}
+
+#[test]
+fn a_disk_that_is_taken_out() {
+    let before = windows(64, 40, 512);
+    let mut medium = Medium::new(VERSION);
+    let plan = beside(&look_at(&before), &medium.load(false));
+    let mut disk = Recorder::failing(before, Fails::Removed(10));
+    let failed = install_on(&mut disk, &plan, &mut medium, &mut Firmware::default()).unwrap_err();
+    assert!(matches!(failed.why, Why::Disk { error: BlockError::Removed, .. }), "{failed}");
+    let text = failed.to_string();
+    assert!(text.starts_with("The disk failed at sector ") && text.contains(": device is no longer connected. Only free room"), "{text}");
+}
+
+/// Writes disks to files, for tools that have nothing to do with DuffOS:
+/// `sgdisk -v`, `fsck.vfat -n`, or a virtual machine.
+#[test]
+#[ignore = "for a person; the folder goes into DUFFOS_SETUP_IMAGES"]
+fn images_for_other_tools() {
+    let folder = std::path::PathBuf::from(std::env::var("DUFFOS_SETUP_IMAGES").expect("DUFFOS_SETUP_IMAGES names a folder"));
+    let mut medium = Medium::new(VERSION);
+    let load = medium.load(false);
+    for (name, before) in [("windows", windows(16, 14, 512)), ("windows-4096", windows(16, 14, 4096)), ("linux", linux(8))] {
+        let view = look_at(&before);
+        before.save(&folder.join(format!("{name}-before.img"))).unwrap();
+        let wish = Wish { swap: Some(1 << 30), ..wish(Way::Erase) };
+        for (way, plan) in [("beside", beside(&view, &load)), ("erased", plan(&view, &wish, Some(&load), &fat()).unwrap())] {
+            let after = installed(&before, &plan, &mut medium, &mut Firmware::with_windows());
+            after.save(&folder.join(format!("{name}-{way}.img"))).unwrap();
+        }
+    }
+}

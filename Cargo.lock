@@ -487,6 +487,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "duffos-setup"
+version = "0.6.0"
+dependencies = [
+ "duffos-boot",
+ "duffos-fs",
+ "duffos-lang",
+ "duffos-pack",
+ "duffos-registry",
+ "fatfs",
+]
+
+[[package]]
 name = "duffos-shell"
 version = "0.6.0"
 dependencies = [

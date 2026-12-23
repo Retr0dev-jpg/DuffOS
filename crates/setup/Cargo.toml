@@ -1,0 +1,24 @@
+[package]
+name = "duffos-setup"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "Installing DuffOS onto a disk: what is on the disk, what would be done to it, doing exactly that, and repairing what was installed."
+
+[dependencies]
+# Disks, partition tables, and the volumes that are made and filled.
+duffos-fs = { path = "../fs" }
+# What is on the EFI partition, the boot record, and the entries of the
+# firmware.
+duffos-boot = { path = "../boot" }
+# The sums that files are compared by, and which of two versions is the later.
+duffos-pack = { path = "../pack" }
+# The settings the new system begins with.
+duffos-registry = { path = "../registry" }
+# The words of the plan and of the errors.
+duffos-lang = { path = "../lang" }
+
+[dev-dependencies]
+# Independent FAT implementation: it makes the EFI partitions of the other
+# systems in the tests, and reads them again afterwards.
+fatfs = "0.3"

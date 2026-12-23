@@ -1,0 +1,648 @@
+//! What an installation would do to a disk. Nothing is written before a person
+//! has read it.
+
+use alloc::string::String;
+use alloc::vec::Vec;
+use core::fmt;
+
+use duffos_boot::record::WAIT_BESIDE_OTHERS;
+use duffos_fs::fat32::efi_partition_bytes;
+use duffos_fs::gpt::Guid;
+use duffos_fs::{FsError, VolumeKind};
+use duffos_lang::{Plain, Said, Say, Speaker, said, say};
+use duffos_pack::compare_versions;
+
+use crate::device::{MIB, Run};
+use crate::efi::{self, EfiView, OwnFiles, Unusable};
+use crate::look::{Closed, DiskView, Division, Kind, Part, RootView, System, systems_of};
+use crate::source::Load;
+use crate::swap;
+use crate::volumes::Volumes;
+use crate::words::{Size, joined};
+
+/// The least a disk must have that DuffOS gets for itself, and the least room
+/// beside other systems without an EFI partition.
+const LEAST: u64 = 512 * MIB;
+/// The least the volume of the system gets on a disk of its own.
+const LEAST_ROOT: u64 = 300 * MIB;
+
+/// What a person can choose.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Way {
+    /// DuffOS gets the whole disk.
+    Erase,
+    /// It gets this piece of the free room. Every partition stays.
+    Beside(Run),
+    /// The DuffOS on the partition with this number is put in order. What
+    /// people have on it stays.
+    Repair(u32),
+}
+
+/// What a person wants, and what the plan has to know of the computer.
+#[derive(Debug, Clone, Copy)]
+pub struct Wish<'a> {
+    pub way: Way,
+    /// The file system of the volume of the system.
+    pub kind: VolumeKind,
+    /// How much memory the computer has, if a partition is to be made for
+    /// memory that is moved to the disk.
+    pub swap: Option<u64>,
+    /// What is on the other disks of the computer.
+    pub others: &'a [DiskView],
+    /// The parts of this disk that are in use: volumes that are mounted.
+    pub in_use: &'a [Run],
+}
+
+/// Why a wish cannot be granted. Nothing has been written.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Obstacle {
+    /// The disk is too small; it needs this many bytes.
+    DiskTooSmall(u64),
+    /// There is no free piece that is large enough: bytes that are needed, and
+    /// those of the largest there is.
+    NoRoom { needed: u64, largest: u64 },
+    /// The piece that was chosen is not free, or it does not begin and end with
+    /// a whole mebibyte.
+    NotFree,
+    /// A volume on the disk is in use, by the system that is running.
+    InUse,
+    Closed(Closed),
+    /// There is no such file system for the volume.
+    NoSuchVolume,
+    /// This file is too large for the file system.
+    FileTooLarge(String),
+    /// There is no system to install from.
+    NothingToInstall,
+    /// There is no DuffOS on the partition.
+    NoDuffOs,
+    /// The DuffOS that is there is encrypted.
+    Encrypted,
+    /// Its volume is damaged.
+    Damaged(FsError),
+    /// It lacks files, and there is no other DuffOS to take them from.
+    NeedsMedium,
+    /// The version that is there is later than the one that could be put in its
+    /// place.
+    Later { there: String, here: String },
+    /// There is no EFI partition for the boot files and no room for one.
+    NoEfi,
+}
+
+impl Say for Obstacle {
+    fn say(&self, to: &mut Speaker<'_>) -> fmt::Result {
+        match self {
+            Obstacle::DiskTooSmall(needed) => {
+                say!(to, "The disk is too small. DuffOS needs {needed}.", needed = Size(*needed))
+            }
+            Obstacle::NoRoom { needed, largest } => say!(
+                to,
+                "DuffOS needs {needed} that belong to no partition, in one piece, and the largest piece has {largest}. Another system can make room: Windows in Disk Management with \"Shrink Volume\", Linux with its program for partitions.",
+                needed = Size(*needed),
+                largest = Size(*largest)
+            ),
+            Obstacle::NotFree => say!(to, "That part of the disk is not free."),
+            Obstacle::InUse => say!(to, "DuffOS is running from this disk."),
+            Obstacle::Closed(why @ Closed::Unreadable(_)) => {
+                say!(to, "{why} It may be about to fail. Copy your files to another disk before you do anything else.", why = why)
+            }
+            Obstacle::Closed(why) => {
+                say!(to, "{why} DuffOS can only be installed on it if everything on it is erased.", why = why)
+            }
+            Obstacle::NoSuchVolume => say!(to, "This DuffOS cannot make a volume of that kind."),
+            Obstacle::FileTooLarge(path) => {
+                say!(to, "{path} is larger than 4 GB, which the new volume cannot hold.", path = Plain(path))
+            }
+            Obstacle::NothingToInstall => say!(to, "There is no system to install from."),
+            Obstacle::NoDuffOs => say!(to, "There is no DuffOS on this partition."),
+            Obstacle::Encrypted => say!(to, "The DuffOS on this partition is encrypted."),
+            Obstacle::Damaged(error) => say!(
+                to,
+                "The volume of this DuffOS cannot be opened: {error}. Copy your files from it with another system before you install DuffOS again.",
+                error = error
+            ),
+            Obstacle::NeedsMedium => {
+                say!(to, "Files of this DuffOS are missing. Start the computer from the medium you installed it from, and repair it from there.")
+            }
+            Obstacle::Later { there, here } => say!(
+                to,
+                "The DuffOS on this partition is version {there}, and this one is only {here}. Use a medium with version {there} or a later one.",
+                there = Plain(there),
+                here = Plain(here)
+            ),
+            Obstacle::NoEfi => {
+                say!(to, "There is no EFI partition that the boot files can go to, and no room for a new one.")
+            }
+        }
+    }
+}
+
+/// Where something goes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Place {
+    /// Into a new partition.
+    New(Run),
+    /// Into the partition with this number.
+    Part(u32, Run),
+}
+
+impl Place {
+    pub fn run(self) -> Run {
+        match self {
+            Place::New(run) | Place::Part(_, run) => run,
+        }
+    }
+
+    pub fn new_run(self) -> Option<Run> {
+        match self {
+            Place::New(run) => Some(run),
+            Place::Part(..) => None,
+        }
+    }
+}
+
+/// What happens to the files of the system that is repaired.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Mend {
+    /// Nothing. The boot files come from its own volume.
+    BootOnly,
+    /// They are compared with those of the same version, and the ones that
+    /// differ are replaced.
+    Compare,
+    /// They are replaced by those of another version.
+    Replace,
+}
+
+/// Exactly what would be done. Only [`plan`] makes one, and
+/// [`install`](crate::install()) does it, if the disk is still as it was.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Plan {
+    /// The disk as it was when the plan was made.
+    pub(crate) view: DiskView,
+    pub(crate) way: Way,
+    /// The version that is on the disk afterwards.
+    pub(crate) version: String,
+    pub(crate) along: bool,
+    pub(crate) kind: VolumeKind,
+    /// The type of the partition with the volume of the system.
+    pub(crate) root_type: Guid,
+    pub(crate) efi: Place,
+    pub(crate) root: Place,
+    pub(crate) swap: Option<Run>,
+    pub(crate) mend: Option<Mend>,
+    /// Sectors at the end that the file system of the volume cannot use.
+    unused: u64,
+    /// Why the EFI partition that is there is not used.
+    new_efi: Option<NewEfi>,
+    /// The other systems that are there afterwards.
+    pub(crate) neighbours: Vec<System>,
+    /// Whether the clock of the computer has the local time.
+    pub(crate) local_clock: bool,
+}
+
+/// Why a second EFI partition is made.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum NewEfi {
+    /// There is none.
+    None,
+    /// The one that is there cannot be used.
+    Unusable(Unusable),
+    /// Another DuffOS starts from the one that is there.
+    Taken,
+    /// It is in use.
+    InUse,
+}
+
+/// Whose the files of DuffOS on an EFI partition are.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Whose {
+    /// Of a system whose volume is on none of the disks any more.
+    Nobodys,
+    /// Of the one with this volume.
+    Of(Guid),
+    /// Of one of several, and nothing says of which.
+    Unclear,
+}
+
+fn whose(own: &OwnFiles, view: &DiskView, others: &[DiskView]) -> Whose {
+    match own.record.as_ref().and_then(|record| record.root()) {
+        Some(id) => {
+            let mut all = others.iter().chain([view]).flat_map(DiskView::roots);
+            if all.any(|(_, root, _)| root == id) { Whose::Of(id) } else { Whose::Nobodys }
+        }
+        None => match view.roots().map(|(_, id, _)| id).collect::<Vec<_>>()[..] {
+            [] => Whose::Nobodys,
+            [id] => Whose::Of(id),
+            _ => Whose::Unclear,
+        },
+    }
+}
+
+/// Works out what would be done to the disk. `load` is what would be copied;
+/// a repair can do without.
+pub fn plan(view: &DiskView, wish: &Wish<'_>, load: Option<&Load>, volumes: &dyn Volumes) -> Result<Plan, Obstacle> {
+    let is_in_use = |run: Run| wish.in_use.iter().any(|used| used.first < run.end() && run.first < used.end());
+    if let Way::Repair(number) = wish.way {
+        return repair(view, wish, number, load, volumes, &is_in_use);
+    }
+    let load = load.ok_or(Obstacle::NothingToInstall)?;
+    let root_type = volumes.partition_type(wish.kind).ok_or(Obstacle::NoSuchVolume)?;
+    if wish.kind == VolumeKind::Fat32 && load.largest.1 > u32::MAX as u64 {
+        return Err(Obstacle::FileTooLarge(load.largest.0.clone()));
+    }
+
+    let new_efi = efi_partition_bytes(view.sector_bytes) / 512;
+    let load_sectors = load.room().div_ceil(512).next_multiple_of(MIB);
+    let mut plan = Plan {
+        view: view.clone(),
+        way: wish.way,
+        version: load.version.clone(),
+        along: load.along,
+        kind: wish.kind,
+        root_type,
+        efi: Place::New(Run { first: 0, sectors: 0 }),
+        root: Place::New(Run { first: 0, sectors: 0 }),
+        swap: None,
+        mend: None,
+        unused: 0,
+        new_efi: None,
+        neighbours: Vec::new(),
+        local_clock: wish.others.iter().any(DiskView::is_for_windows),
+    };
+    let (room, least_root) = match wish.way {
+        Way::Beside(run) => {
+            if let Some(why) = view.closed {
+                return Err(Obstacle::Closed(why));
+            }
+            let least = LEAST.max(load_sectors);
+            let mut wanted = least;
+            match choose_efi(view, wish, None, load.boot, &is_in_use) {
+                Ok(part) => plan.efi = Place::Part(part.number, part.run),
+                Err(why) => {
+                    plan.new_efi = Some(why);
+                    wanted += new_efi;
+                }
+            }
+            if !view.free.iter().any(|free| free.first <= run.first && run.end() <= free.end())
+                || !run.first.is_multiple_of(MIB)
+                || !run.sectors.is_multiple_of(MIB)
+                || is_in_use(run)
+            {
+                return Err(Obstacle::NotFree);
+            }
+            if run.sectors < wanted {
+                let largest = view.largest_free().map_or(0, |run| run.bytes());
+                return Err(Obstacle::NoRoom { needed: wanted * 512, largest });
+            }
+            plan.neighbours = view.systems();
+            plan.local_clock |= view.is_for_windows();
+            (run, least)
+        }
+        _ => {
+            if wish.in_use.iter().any(|used| used.sectors > 0) {
+                return Err(Obstacle::InUse);
+            }
+            // A mebibyte at either end is for the table.
+            let least = LEAST_ROOT.max(load_sectors);
+            let needed = LEAST.max(2 * MIB + new_efi + least);
+            if view.sectors < needed {
+                return Err(Obstacle::DiskTooSmall(needed * 512));
+            }
+            (Run::between(MIB, view.sectors / MIB * MIB - MIB), least)
+        }
+    };
+    plan.divide(room, least_root, new_efi, wish.swap);
+    plan.add_neighbours(wish.others);
+    Ok(plan)
+}
+
+/// The EFI partition the boot files go to, which have `boot` bytes: for a new
+/// system, or for the one with the volume `root`.
+fn choose_efi<'a>(
+    view: &'a DiskView,
+    wish: &Wish<'_>,
+    root: Option<Guid>,
+    boot: u64,
+    is_in_use: &dyn Fn(Run) -> bool,
+) -> Result<&'a Part, NewEfi> {
+    let judge = |part: &Part, efi: &EfiView| {
+        let whose = efi.own.as_ref().map(|own| whose(own, view, wish.others));
+        if is_in_use(part.run) {
+            Err(NewEfi::InUse)
+        } else if let Some(why) = efi.unusable {
+            Err(NewEfi::Unusable(why))
+        } else if efi.free < boot * efi::VERSIONS {
+            Err(NewEfi::Unusable(Unusable::Full(efi.free)))
+        } else {
+            match whose {
+                Some(Whose::Of(id)) if Some(id) == root => Ok(true),
+                Some(Whose::Of(_) | Whose::Unclear) => Err(NewEfi::Taken),
+                Some(Whose::Nobodys) | None => Ok(false),
+            }
+        }
+    };
+    let mut why = NewEfi::None;
+    let mut possible = None;
+    for (part, efi) in view.efi_parts() {
+        match judge(part, efi) {
+            // It is the one the system started from until now.
+            Ok(true) => return Ok(part),
+            Ok(false) => possible = possible.or(Some(part)),
+            Err(reason) => why = reason,
+        }
+    }
+    possible.ok_or(why)
+}
+
+/// The most sectors a volume can have.
+fn most_sectors(kind: VolumeKind) -> u64 {
+    match kind {
+        VolumeKind::Fat32 => (u32::MAX as u64) / MIB * MIB,
+        VolumeKind::Duff => 16 * 1024 * 1024 * MIB,
+    }
+}
+
+impl Plan {
+    /// Divides the room: the EFI partition if there is to be a new one, the
+    /// volume, and the room for memory.
+    fn divide(&mut self, mut room: Run, least_root: u64, efi: u64, memory: Option<u64>) {
+        if self.efi.new_run().is_some() {
+            self.efi = Place::New(Run { first: room.first, sectors: efi });
+            room = Run::between(room.first + efi, room.end());
+        }
+        let swap = memory.map_or(0, |memory| swap::sectors_for(memory, room.sectors));
+        let swap = if room.sectors - swap < least_root { 0 } else { swap };
+        let root = Run { first: room.first, sectors: (room.sectors - swap).min(most_sectors(self.kind)) };
+        self.root = Place::New(root);
+        self.swap = (swap > 0).then_some(Run { first: root.end(), sectors: swap });
+        self.unused = room.sectors - swap - root.sectors;
+    }
+
+    /// Other systems on other disks are there afterwards as well. A DuffOS on
+    /// one of them is the medium this one is installed from, as a rule.
+    fn add_neighbours(&mut self, others: &[DiskView]) {
+        for system in others.iter().flat_map(DiskView::systems) {
+            if !matches!(system, System::DuffOs(_)) && !self.neighbours.contains(&system) {
+                self.neighbours.push(system);
+            }
+        }
+    }
+
+    /// Seconds the choices are shown at every start.
+    pub(crate) fn wait(&self) -> u8 {
+        if self.neighbours.is_empty() { 0 } else { WAIT_BESIDE_OTHERS }
+    }
+
+    /// The parts of the disk that are written to, and no others. Whoever
+    /// installs has to be allowed to write to all of them.
+    pub fn writes(&self) -> Vec<Run> {
+        if self.way == Way::Erase {
+            return Vec::from([Run::between(0, self.view.sectors)]);
+        }
+        let mut writes = Vec::from([self.efi.run()]);
+        if self.adds_partitions() || self.restores_table() {
+            // The first sector belongs to whoever divided the disk.
+            let units = self.view.sector_bytes as u64 / 512;
+            let [first, second] = self.view.table;
+            writes.push(Run::between(first.first + units, first.end()));
+            writes.push(second);
+        }
+        if self.mend != Some(Mend::BootOnly) {
+            writes.push(self.root.run());
+        }
+        writes.extend(self.swap);
+        writes
+    }
+
+    pub(crate) fn adds_partitions(&self) -> bool {
+        self.efi.new_run().is_some() || self.root.new_run().is_some()
+    }
+
+    /// Whether the first copy of the partition table is damaged. The power may
+    /// have gone while it was written, for the very DuffOS that is repaired.
+    pub(crate) fn restores_table(&self) -> bool {
+        self.view.division == Division::Damaged && self.mend.is_some()
+    }
+
+    /// The version that is on the disk afterwards.
+    pub fn version(&self) -> &str {
+        &self.version
+    }
+
+    pub fn way(&self) -> Way {
+        self.way
+    }
+
+    /// The disk as it will be: every partition with what it is, and whether it
+    /// is new. In the order they lie on the disk.
+    pub fn after(&self) -> Vec<(Run, Said, bool)> {
+        let mut parts: Vec<(Run, Said, bool)> = Vec::new();
+        if self.way != Way::Erase {
+            parts.extend(self.view.parts.iter().map(|part| (part.run, part.name_in_words(), false)));
+        }
+        if let Some(run) = self.efi.new_run() {
+            parts.push((run, said!("EFI partition"), true));
+        }
+        if let Some(run) = self.root.new_run() {
+            parts.push((run, Said::of(&System::DuffOs(Some(self.version.clone()))), true));
+        }
+        if let Some(run) = self.swap {
+            parts.push((run, said!("room for memory"), true));
+        }
+        parts.sort_by_key(|(run, ..)| *run);
+        parts
+    }
+
+    /// What will be done, a sentence each, for a person to read before anything
+    /// is written.
+    pub fn in_words(&self) -> Vec<Said> {
+        let mut words = Vec::new();
+        match self.way {
+            Way::Erase => {
+                words.push(match self.view.losses() {
+                    Some(losses) => said!("Everything on this disk is erased: {losses}.", losses = losses),
+                    None => said!("This disk is empty, so nothing is lost."),
+                });
+            }
+            Way::Beside(run) => {
+                words.push(said!("DuffOS goes into the free room of {size}.", size = Size::of(run)));
+                words.push(said!("Every partition that is on the disk stays as it is, with all its files."));
+            }
+            Way::Repair(_) => words.push(match self.mend {
+                Some(Mend::Compare) => said!(
+                    "The files of DuffOS {version} are compared with those of this system, and the ones that are damaged are replaced.",
+                    version = Plain(&self.version)
+                ),
+                Some(Mend::Replace) => said!(
+                    "The files of the DuffOS that is there are replaced by those of version {version}.",
+                    version = Plain(&self.version)
+                ),
+                _ => said!("DuffOS {version} gets the files again that start it.", version = Plain(&self.version)),
+            }),
+        }
+        if matches!(self.way, Way::Repair(_)) {
+            words.push(said!("Your files, your programs and your settings stay."));
+        }
+        if self.restores_table() {
+            words.push(said!("The partition table of the disk is damaged. It is put in order from its second copy."));
+        }
+        self.say_efi(&mut words);
+        if let Some(run) = self.root.new_run() {
+            words.push(said!(
+                "A new partition of {size} is made for DuffOS {version} and your files.",
+                size = Size::of(run),
+                version = Plain(&self.version)
+            ));
+        }
+        if let Some(run) = self.swap {
+            words.push(said!(
+                "A new partition of {size} is made for memory that is not in use for a while.",
+                size = Size::of(run)
+            ));
+        }
+        if self.unused > 0 {
+            words.push(said!(
+                "{size} stay unused, because the volume cannot be larger than {most}.",
+                size = Size(self.unused * 512),
+                most = Size(most_sectors(self.kind) * 512)
+            ));
+        }
+        if !matches!(self.way, Way::Repair(_)) {
+            words.push(if self.along {
+                said!("Your files, your programs and your settings are taken along.")
+            } else {
+                said!("The new DuffOS begins without files and settings of yours.")
+            });
+        }
+        words.push(said!("The computer starts DuffOS first from then on."));
+        if let Some(others) = joined(self.neighbours.iter().map(|system| Said::of(system)).collect()) {
+            words.push(said!(
+                "At every start you have {seconds} seconds to choose another system ({others}).",
+                seconds = Plain(self.wait()),
+                others = others
+            ));
+        }
+        if self.way != Way::Erase && self.view.systems().contains(&System::Windows) {
+            // It keeps parts of the disk in its memory while it sleeps, and
+            // turning the computer off is a kind of sleep to it.
+            words.push(said!(
+                "Windows must not be asleep now. If you have turned the computer off in Windows, start it once more and choose Restart there."
+            ));
+        }
+        if self.way != Way::Erase && self.view.has_bitlocker() {
+            words.push(said!(
+                "Have the recovery key of BitLocker at hand: when another system starts first, Windows can ask for it."
+            ));
+        }
+        words
+    }
+
+    /// Where the boot files go, and what becomes of those that are there.
+    fn say_efi(&self, words: &mut Vec<Said>) {
+        let Place::Part(number, _) = self.efi else {
+            let size = Size::of(self.efi.run());
+            words.push(match self.new_efi {
+                None | Some(NewEfi::None) => {
+                    said!("A new EFI partition of {size} is made for the files that start DuffOS.", size = size)
+                }
+                Some(NewEfi::Unusable(why)) => said!(
+                    "A new EFI partition of {size} is made for the files that start DuffOS. The one that is there is left alone: {why}.",
+                    size = size,
+                    why = why
+                ),
+                Some(NewEfi::Taken) => said!(
+                    "A new EFI partition of {size} is made for the files that start DuffOS. The one that is there starts another DuffOS.",
+                    size = size
+                ),
+                Some(NewEfi::InUse) => said!(
+                    "A new EFI partition of {size} is made for the files that start DuffOS. The one that is there is in use.",
+                    size = size
+                ),
+            });
+            return;
+        };
+        words.push(said!("The files that start DuffOS go to the EFI partition that is there. Nothing else on it changes."));
+        let is_left_over = match self.view.part(number).map(|part| &part.kind) {
+            Some(Kind::Efi(view)) => view.own.is_some() && self.mend.is_none(),
+            _ => false,
+        };
+        if is_left_over {
+            words.push(said!("What is left there of a DuffOS that is not on this computer any more is replaced."));
+        }
+    }
+}
+
+fn repair(
+    view: &DiskView,
+    wish: &Wish<'_>,
+    number: u32,
+    load: Option<&Load>,
+    volumes: &dyn Volumes,
+    is_in_use: &dyn Fn(Run) -> bool,
+) -> Result<Plan, Obstacle> {
+    let part = view.part(number).ok_or(Obstacle::NoDuffOs)?;
+    let (Kind::DuffOs(root), Some(id)) = (&part.kind, part.id) else {
+        return Err(Obstacle::NoDuffOs);
+    };
+    if is_in_use(part.run) {
+        return Err(Obstacle::InUse);
+    }
+    if let Some(error) = root.trouble {
+        return Err(Obstacle::Damaged(error));
+    }
+    let kind = root.kind.ok_or(Obstacle::Encrypted)?;
+    let root_type = volumes.partition_type(kind).ok_or(Obstacle::NoSuchVolume)?;
+    let (mend, version) = how_to_mend(root, load)?;
+
+    let mut plan = Plan {
+        view: view.clone(),
+        way: wish.way,
+        version,
+        along: false,
+        kind,
+        root_type,
+        efi: Place::New(Run { first: 0, sectors: 0 }),
+        root: Place::Part(number, part.run),
+        swap: None,
+        mend: Some(mend),
+        unused: 0,
+        new_efi: None,
+        neighbours: systems_of(view.parts.iter().filter(|other| other.number != number)),
+        local_clock: false,
+    };
+    match choose_efi(view, wish, Some(id), load.map_or(0, |load| load.boot), is_in_use) {
+        Ok(part) => plan.efi = Place::Part(part.number, part.run),
+        Err(why) => {
+            plan.new_efi = Some(why);
+            let sectors = efi_partition_bytes(view.sector_bytes) / 512;
+            let room = view.free.iter().find(|run| run.sectors >= sectors && !is_in_use(**run));
+            let room = room.filter(|_| view.closed.is_none()).ok_or(Obstacle::NoEfi)?;
+            plan.efi = Place::New(Run { first: room.first, sectors });
+        }
+    }
+    plan.add_neighbours(wish.others);
+    Ok(plan)
+}
+
+/// What a repair does with the files of the system, and which version is there
+/// afterwards.
+fn how_to_mend(root: &RootView, load: Option<&Load>) -> Result<(Mend, String), Obstacle> {
+    let Some(there) = &root.version else {
+        // It was cut short, or it is one from before there were versions on
+        // the disk.
+        let load = load.ok_or(Obstacle::NeedsMedium)?;
+        return Ok((Mend::Replace, load.version.clone()));
+    };
+    if let Some(load) = load
+        && load.version.eq_ignore_ascii_case(there)
+    {
+        return Ok((Mend::Compare, there.clone()));
+    }
+    if root.boot_files {
+        return Ok((Mend::BootOnly, there.clone()));
+    }
+    let load = load.ok_or(Obstacle::NeedsMedium)?;
+    if compare_versions(&load.version, there).is_lt() {
+        return Err(Obstacle::Later { there: there.clone(), here: load.version.clone() });
+    }
+    Ok((Mend::Replace, load.version.clone()))
+}
