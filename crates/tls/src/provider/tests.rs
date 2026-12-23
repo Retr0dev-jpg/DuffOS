@@ -113,6 +113,38 @@ fn a_good_signature_with_a_short_key_is_none() {
 }
 
 #[test]
+fn keys_and_signatures_that_are_none_do_no_harm() {
+    let rsa = rsa::PrivateKey::from_pkcs8_der(include_bytes!("../../../../tests/certificates/rsa2048.key.der")).unwrap();
+    let rsa = rsa::pkcs1::EncodeRsaPublicKey::to_pkcs1_der(&rsa.to_public_key()).unwrap();
+    let nist = [NamedGroup::secp256r1, NamedGroup::secp384r1].map(|name| group(name).start().unwrap().pub_key().to_vec());
+    // Two numbers of ECDSA, one of them the smallest or the largest there is.
+    let two = |first: &[u8], second: &[u8]| {
+        let numbers = [&[2, first.len() as u8], first, &[2, second.len() as u8], second].concat();
+        [&[0x30, numbers.len() as u8], &numbers[..]].concat()
+    };
+    let most = [&[0][..], &[0xFF; 48]].concat();
+    let signatures =
+        [vec![], vec![0; 256], vec![1; 256], vec![0xFF; 256], vec![0xFF; 1024], two(&[0], &[0]), two(&[1], &[1]), two(&most, &[1])];
+    for algorithm in provider::<Seven>().signature_verification_algorithms.all {
+        for key in [rsa.as_bytes(), &nist[0], &nist[1]] {
+            // The key as it is, with every byte of it changed, and with an
+            // end that is missing or that does not belong there.
+            let changed = (0..key.len()).map(|at| {
+                let mut other = key.to_vec();
+                other[at] ^= 0x81;
+                other
+            });
+            let others = [key.to_vec(), key[..key.len() - 1].to_vec(), [key, &[0]].concat(), vec![], vec![0]];
+            for key in others.into_iter().chain(changed) {
+                for signature in &signatures {
+                    assert!(algorithm.verify_signature(&key, b"a message", signature).is_err());
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn a_sealed_record_is_opened_again_and_no_other() {
     for suite in ciphers::SUITES {
         let Some(suite) = suite.tls13().filter(|suite| suite.aead_alg.key_len() == KEY.len()) else {

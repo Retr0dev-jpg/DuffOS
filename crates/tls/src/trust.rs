@@ -259,3 +259,63 @@ impl ServerCertVerifier for Verifier {
 pub(crate) fn moment(seconds: Seconds) -> UnixTime {
     UnixTime::since_unix_epoch(Duration::from_secs(seconds))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::NoRandom;
+
+    struct Nothing;
+
+    impl Random for Nothing {
+        fn fill(_: &mut [u8]) -> Result<(), NoRandom> {
+            Err(NoRandom)
+        }
+    }
+
+    macro_rules! file {
+        ($name:literal) => {
+            include_bytes!(concat!("../../../tests/certificates/", $name, ".der"))
+        };
+    }
+
+    /// 22 December 2026, 12:00.
+    const NOW: Seconds = 1_797_940_800;
+
+    #[test]
+    fn a_certificate_with_a_byte_changed_is_never_believed() {
+        let mut trust = Trust::nobody::<Nothing>();
+        trust.add(file!("root")).unwrap();
+        trust.add(file!("homemade")).unwrap();
+        let verifier = Verifier::new(Arc::new(trust), "files.lab");
+        let name = ServerName::try_from("files.lab").unwrap();
+        let look = |leaf: &[u8], others: &[&[u8]]| {
+            let others: Vec<_> = others.iter().map(|&bytes| CertificateDer::from(bytes)).collect();
+            verifier.look_at(&CertificateDer::from(leaf), &others, &name, moment(NOW))
+        };
+        let chains: [&[&[u8]]; 4] = [
+            &[file!("good"), file!("middle")],
+            &[file!("good-rsa2048")],
+            &[file!("homemade")],
+            &[file!("short-signer"), file!("weak-middle")],
+        ];
+        for chain in chains {
+            let before = look(chain[0], &chain[1..]);
+            assert_eq!(before.is_ok(), chain.len() == 1 || chain[1] == file!("middle"));
+            for (which, whole) in chain.iter().enumerate() {
+                for at in 0..whole.len() {
+                    for change in [1, 0x80, 0xFF] {
+                        let mut changed = whole.to_vec();
+                        changed[at] ^= change;
+                        let mut chain = chain.to_vec();
+                        chain[which] = &changed;
+                        assert!(look(chain[0], &chain[1..]).is_err(), "byte {at} of {which}");
+                        // Whoever has put it into the folder believes it,
+                        // whatever it says; it only has to do no harm.
+                        let _ = Trust::nobody::<Nothing>().add(&changed);
+                    }
+                }
+            }
+        }
+    }
+}
