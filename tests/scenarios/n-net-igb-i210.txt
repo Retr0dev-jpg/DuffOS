@@ -13,7 +13,7 @@ option lab bytes /big.bin 2500000
 cable out
 wait-serial "[  OK  ] Found network adapter at 00:02.0 (Intel I210 Gigabit Ethernet [8086:10c9], MAC 52:54:00:12:34:56)" 120
 wait-serial "[ INFO ] The driver for the Intel I210 Gigabit Ethernet has not been tried on a real machine yet; if it does not work, this log says how far it came" 5
-wait-serial "[  OK  ] Started network adapter (64 receive and 64 transmit descriptors, " 20
+wait-serial "[  OK  ] Started network adapter (64 receive and 64 transmit descriptors, interrupts by MSI)" 20
 wait-serial "[ INFO ] Network cable is not connected; the network starts when it is" 20
 wait-serial "shell? /> " 120
 cable in
@@ -31,8 +31,11 @@ wait-serial "shell| Sent 2, answered 2, lost 0 (0%)." 20
 wait-serial "shell? /> " 10
 line "shutdown"
 wait-serial "[  OK  ] Stopped network adapter at 00:02.0" 60
+wait-serial "[  OK  ] Released the interrupts of 1 device (00:02.0 {n})" 60
 wait-exit 60
 host-bytes "/big.bin" 2500000
+reject-serial "(00:02.0 0)"
+reject-serial "(00:02.0 1)"
 reject-serial "[FAILED]"
 reject-serial "[ WARN ]"
 reject-serial "kernel panic"

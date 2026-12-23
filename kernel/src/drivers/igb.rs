@@ -16,24 +16,25 @@
 //! well, where a computer is managed over the network, so it is taken under
 //! a lock.
 //!
-//! **Interrupts** are all masked ([`Igb::silence`]), and the network's task
-//! looks at the receive ring when the timer says a frame has come (see
-//! [`crate::net`]). These adapters are on PCI Express and can interrupt by
-//! message. Once a driver can get a vector for that, it is attached when the
-//! adapter runs, that is after [`Igb::run`], and the causes that are wanted
-//! are let through there; `silence` stays what ends it.
+//! **Interrupts** come by message (MSI), one for all causes: when a frame has
+//! come in, and when the cable has changed ([`crate::net::interrupt`]). The
+//! table of messages (MSI-X), with one for each queue, has nothing to offer a
+//! driver that uses one. Everything is masked ([`Igb::silence`]) until the
+//! adapter runs, and again when it is stopped.
 
 use alloc::boxed::Box;
 
-use duffos_kcore::e1000::{mac_to_registers, rctl, tctl};
+use duffos_kcore::e1000::{cause, mac_to_registers, rctl, tctl};
 use duffos_kcore::igb::{self as chip, Advanced, Family, Model, PhyAnswer, ctrl, reg, status, swsm};
 use duffos_net::{Counters, Link, Mac};
 
 use super::e1000::mac_in_registers;
 use super::pci::Device;
+use crate::irq::{Kinds, Mode};
 use crate::klog::log_warn;
 use crate::mm::mmio::MmioRegion;
 use crate::net::adapter::{self, Adapter, Peek, Place, StartError};
+use crate::net::interrupt::{self, Causes};
 use crate::net::rings::{RING, RING_BYTES, Rings};
 use crate::time::{self, Deadline};
 
@@ -382,15 +383,54 @@ impl Adapter for Igb {
         self.rings.peek()
     }
 
+    fn interrupts(&mut self) -> Mode {
+        let kinds = Kinds { msi_x: false, msi: true };
+        let causes = Interrupts {
+            regs: self.regs.clone(),
+            family: self.model.family,
+        };
+        interrupt::begin(self.place, kinds, causes)
+    }
+
     fn stop(&mut self) -> bool {
         if self.stopped {
             return true;
         }
+        interrupt::end();
         if !Self::reset(&self.regs, self.model.family) {
             self.rings.abandon();
             return false;
         }
         self.stopped = true;
         true
+    }
+}
+
+/// What the adapter interrupts for, in its registers. The causes have the bits
+/// that they have in the e1000 family.
+struct Interrupts {
+    regs: MmioRegion,
+    family: Family,
+}
+
+impl Causes for Interrupts {
+    fn ask(&self, _mode: Mode) {
+        let causes = self.family.causes();
+        self.regs.write32(reg::EITR, chip::INTERRUPT_GAP);
+        self.regs.write32(causes.let_through, cause::WANTED);
+        // The task looks at the cable then, which does no harm.
+        self.regs.write32(causes.ask, cause::LINK);
+    }
+
+    fn take(&self) -> bool {
+        // As in the e1000 family: reading does not take them back always.
+        let register = self.family.causes().read;
+        let causes = self.regs.read32(register);
+        self.regs.write32(register, causes);
+        causes != 0
+    }
+
+    fn mask(&self) {
+        Igb::silence(&self.regs, self.family);
     }
 }

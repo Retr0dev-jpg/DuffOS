@@ -80,6 +80,7 @@ pub fn model(vendor_id: u16, device_id: u16) -> Option<&'static Model> {
 /// The registers, by their place in the block that BAR 0 names.
 pub mod reg {
     pub use crate::e1000::reg::{CTRL, MPC, MTA, RAH0, RAL0, RCTL, RFCTL, STATUS, TCTL};
+    pub(super) use crate::e1000::reg::{ICR, ICS, IMC, IMS};
 
     /// Reads and writes a register of the chip that drives the cable.
     pub const MDIC: usize = 0x0020;
@@ -93,6 +94,9 @@ pub mod reg {
     /// Which of the queues' causes may interrupt: a one written here masks
     /// that cause.
     pub const EIMC: usize = 0x1528;
+    /// The time between two interrupts of the first queue, which is that
+    /// between any two where the adapter has one message only.
+    pub const EITR: usize = 0x1680;
     /// How the adapter's memory for frames is divided: for those that come
     /// in, and for those that go out.
     pub const RXPBS: usize = 0x2404;
@@ -191,6 +195,11 @@ pub const RECEIVE_FORM: u32 = 1 << 25 | 4 << 8 | 2;
 /// 82576 has it set after a reset, although its rings have no address yet.
 pub const RING_ON: u32 = 1 << 25;
 
+/// What `EITR` is set to: 49 microseconds between two interrupts, in steps of
+/// a quarter of one from bit 2 on. The highest bit has the time that is running
+/// left alone by the write.
+pub const INTERRUPT_GAP: u32 = 49 << 2 | 1 << 31;
+
 /// As in the 82571 to 82574: an adapter that reads the headers of IPv6 in
 /// what it receives can be stopped by a malformed one. The system reads them
 /// itself.
@@ -213,7 +222,11 @@ const DIVISION_OF_THE_FACTORY: [Change; 2] = [
 pub struct Causes {
     /// What has happened; reading clears it.
     pub read: usize,
-    /// Which causes may interrupt: a one written here masks that cause.
+    /// Interrupts for the causes that are written here, as if they had come up.
+    pub ask: usize,
+    /// Which causes may interrupt: a one written here lets that cause through.
+    pub let_through: usize,
+    /// The same: a one written here masks that cause.
     pub mask: usize,
 }
 
@@ -222,8 +235,18 @@ impl Family {
     /// others have only a second way to them.
     pub const fn causes(self) -> Causes {
         match self {
-            Family::I225 => Causes { read: 0x1500, mask: 0x150C },
-            _ => Causes { read: 0x00C0, mask: 0x00D8 },
+            Family::I225 => Causes {
+                read: 0x1500,
+                ask: 0x1504,
+                let_through: 0x1508,
+                mask: 0x150C,
+            },
+            _ => Causes {
+                read: reg::ICR,
+                ask: reg::ICS,
+                let_through: reg::IMS,
+                mask: reg::IMC,
+            },
         }
     }
 
@@ -485,6 +508,23 @@ mod tests {
         assert_eq!(told, [false, true, true, true, true]);
         assert_eq!(STAY_ON_THE_LINE.of(0x0000_0125), 0x0000_0105);
         assert_eq!(LEAVE_IPV6_ALONE.of(0x0000_00C0), 0x0001_00C0);
+    }
+
+    #[test]
+    fn the_registers_for_the_causes_of_an_interrupt() {
+        let places = |family: Family| {
+            let Causes { read, ask, let_through, mask } = family.causes();
+            [read, ask, let_through, mask]
+        };
+        for family in FAMILIES {
+            let expected = match family {
+                Family::I225 => [0x1500, 0x1504, 0x1508, 0x150C],
+                _ => [0x00C0, 0x00C8, 0x00D0, 0x00D8],
+            };
+            assert_eq!(places(family), expected);
+        }
+        // What other systems write for 20000 interrupts a second.
+        assert_eq!(INTERRUPT_GAP, 196 | 0x8000_0000);
     }
 
     #[test]

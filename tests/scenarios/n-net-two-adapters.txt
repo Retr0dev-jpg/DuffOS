@@ -15,7 +15,7 @@ monitor "set_link nic1 off"
 wait-serial "[  OK  ] Found network adapter at 00:02.0 (Intel 82540EM Gigabit Ethernet [8086:100e], MAC 52:54:00:12:34:57)" 120
 wait-serial "[  OK  ] Found network adapter at 00:03.0 (Intel 82576 Gigabit Ethernet [8086:10c9], MAC 52:54:00:12:34:56)" 20
 wait-serial "[ INFO ] Network adapter at 00:02.0 (Intel 82540EM Gigabit Ethernet [8086:100e]) is not used: DuffOS uses one adapter, the first with a cable in it" 20
-wait-serial "[  OK  ] Started network adapter (" 20
+wait-serial "[  OK  ] Started network adapter (64 receive and 64 transmit descriptors, interrupts by MSI)" 20
 wait-serial "[ INFO ] Network link is up (1000 Mb/s, full duplex)" 20
 wait-serial "[  OK  ] Got an address from DHCP (10.77.0.50/24 from 10.77.0.1" 20
 wait-serial "shell? /> " 120
