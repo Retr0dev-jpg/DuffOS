@@ -1561,14 +1561,8 @@ pub fn set_control_packet(id: DeviceId, max_packet: u16) -> Result<(), UsbError>
 /// configuration by the caller.
 pub fn add_endpoints(id: DeviceId, specs: &[EndpointSpec]) -> Result<(), UsbError> {
     // A device has no more than thirty, each at an address of its own. That is
-    // looked at before any memory is taken for them. Bit 0 stands for the slot.
-    let mut add = 1u32;
-    for index in specs.iter().map(EndpointSpec::index) {
-        if index <= CONTROL_ENDPOINT || add & 1 << index != 0 {
-            return Err(UsbError::Misuse);
-        }
-        add |= 1 << index;
-    }
+    // looked at before any memory is taken for them.
+    let add = layout::contexts_to_add(specs.iter().map(EndpointSpec::index)).ok_or(UsbError::Misuse)?;
     // Memory next, without the lock.
     let mut endpoints = Vec::with_capacity(specs.len());
     for spec in specs {

@@ -520,6 +520,24 @@ pub fn input_control(drop: u32, add: u32) -> [u32; CONTEXT_WORDS] {
     words
 }
 
+/// The contexts to take over when endpoints with these indices are added to a
+/// device, for [`input_control`]. `None` if two of them have the same index, or
+/// if one is that of the control endpoint, which every device has from the
+/// beginning. A device can say so of its endpoints, and the controller would
+/// take one for the other.
+pub fn contexts_to_add(endpoints: impl IntoIterator<Item = u8>) -> Option<u32> {
+    // The slot context belongs to every change of the endpoints.
+    let mut contexts = 1u32;
+    for index in endpoints {
+        let bit = 1u32.checked_shl(index as u32)?;
+        if index <= CONTROL_ENDPOINT || contexts & bit != 0 {
+            return None;
+        }
+        contexts |= bit;
+    }
+    Some(contexts)
+}
+
 /// The slot context of a device.
 ///
 /// `port_speed` is the speed as the port register gives it, `entries` the
@@ -1067,6 +1085,21 @@ mod tests {
         let bytes = context_bytes(&[0x0403_0201, 0, 0, 0, 0, 0, 0, 0x0D0C_0B0A]);
         assert_eq!(bytes[..4], [1, 2, 3, 4]);
         assert_eq!(bytes[28..], [0x0A, 0x0B, 0x0C, 0x0D]);
+    }
+
+    #[test]
+    fn every_endpoint_that_is_added_has_an_index_of_its_own() {
+        assert_eq!(contexts_to_add([]), Some(1));
+        assert_eq!(contexts_to_add([3]), Some(0b1001));
+        // Both directions of one number are two endpoints.
+        assert_eq!(contexts_to_add([endpoint_index(2, true), endpoint_index(2, false)]), Some(0b11_0001));
+        assert_eq!(contexts_to_add(2..=31), Some(!0b10));
+        assert_eq!(contexts_to_add([3, 4, 3]), None);
+        assert_eq!(contexts_to_add([31, 31]), None);
+        // The slot, the control endpoint, and one that cannot be.
+        assert_eq!(contexts_to_add([0]), None);
+        assert_eq!(contexts_to_add([3, CONTROL_ENDPOINT]), None);
+        assert_eq!(contexts_to_add([32]), None);
     }
 
     #[test]
