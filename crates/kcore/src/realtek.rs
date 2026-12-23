@@ -125,6 +125,13 @@ impl Version {
         matches!(self.0, 0x2C8..=0x2CF | 0x440..=0x447 | 0x480..=0x48F | 0x4C0..)
     }
 
+    /// Whether the adapter interrupts by message (MSI). The 8168B, the 8101E,
+    /// the 8102E and the 8103E can be told to, but other systems do not trust
+    /// them with it.
+    pub const fn interrupts_by_message(self) -> bool {
+        !matches!(self.0, 0x240..=0x24F | 0x300..=0x30F | 0x340..=0x34F | 0x380..=0x38F)
+    }
+
     /// Whether the clock of the chip that drives the cable may be stopped to
     /// save power: from the 8168D and the 8105E on. Not in the 8168DP and the
     /// 8411, by what other systems do.
@@ -165,6 +172,13 @@ pub mod reg {
     /// How frames are sent, and how and which are received.
     pub const TCR: usize = 0x40;
     pub const RCR: usize = 0x44;
+    /// A clock in the adapter (32 bits), which begins anew at every write. When
+    /// it gets to the number in the second register, that is a cause for an
+    /// interrupt; zero there means never. The 8139 has the second one
+    /// elsewhere.
+    pub const CLOCK: usize = 0x48;
+    pub const ALARM_8139: usize = 0x54;
+    pub const ALARM: usize = 0x58;
     /// The lock on the settings (8 bits), and two of them (8 bits each).
     pub const LOCK: usize = 0x50;
     pub const CONFIG2: usize = 0x53;
@@ -192,6 +206,9 @@ pub mod reg {
     pub const RMS: usize = 0xDA;
     /// How the rings are used (16 bits).
     pub const CPCR: usize = 0xE0;
+    /// How long interrupts are held back (16 bits), on PCI Express up to the
+    /// 8168. The 8125 has something else here.
+    pub const HOLD_BACK: usize = 0xE2;
     /// The receive ring (low and high half).
     pub const RDSAR: usize = 0xE4;
     /// Of the frames that are sent (8 bits): in the 8139C+ how much of one has
@@ -228,6 +245,27 @@ pub mod cr {
     /// Come to rest, on PCI Express.
     pub const STOP: u8 = 1 << 7;
 }
+
+/// What an adapter interrupts for: the bits of `IMR` and `ISR`, which are the
+/// same in the wider registers of the 8125.
+pub mod cause {
+    const RECEIVED: u16 = 1 << 0;
+    const RECEIVE_ERROR: u16 = 1 << 1;
+    const SENT: u16 = 1 << 2;
+    const SEND_ERROR: u16 = 1 << 3;
+    const LINK: u16 = 1 << 5;
+    /// The clock of the adapter has come to where it was to ring.
+    pub const ALARM: u16 = 1 << 14;
+    /// What the network is to hear of. That frames have been sent is among it,
+    /// because an order to send can get lost, and is given again when the
+    /// adapter is looked at. That there was no descriptor for a frame is not:
+    /// some versions do not stop saying so.
+    pub const WANTED: u16 = RECEIVED | RECEIVE_ERROR | SENT | SEND_ERROR | LINK;
+}
+
+/// What `ALARM` is set to, to have an interrupt in a moment. How fast the clock
+/// runs depends on the adapter; with this it is less than a millisecond in all.
+pub const SOON: u32 = 0x2600;
 
 /// What `LOCK` is set to: the settings may be changed, or not.
 pub const UNLOCKED: u8 = 0xC0;

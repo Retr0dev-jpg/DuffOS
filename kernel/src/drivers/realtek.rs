@@ -28,9 +28,14 @@
 //! empty, whatever became of the frames in it: a burst of damaged ones, or of
 //! ones that are too long, fills the ring as well as any other.
 //!
-//! **Interrupts** are all masked, by [`Chip::take_over`], and the network's task
-//! looks at the receive ring when the timer says a frame has come (see
-//! [`crate::net`]).
+//! **Interrupts** come by message (MSI) in all but the oldest ones on PCI
+//! Express ([`crate::net::interrupt`]), one at a time: the adapter does not
+//! interrupt again before somebody has found the receive ring empty. Whether
+//! they arrive is seen by a clock in the adapter that is told to ring. If they
+//! do not, and with the 8139C+, whose interrupt line the kernel cannot route yet,
+//! all of them stay masked, and the network's task looks at the ring when the
+//! timer says a frame has come (see [`crate::net`]). QEMU's 8139C+ sends no
+//! messages, so **the way by message was never run**.
 
 use alloc::boxed::Box;
 
@@ -39,10 +44,12 @@ use duffos_kcore::realtek::{self as layout, COUNTER_MISSED, COUNTERS_BYTES, Cplu
 use duffos_net::{Counters, Link, Mac};
 
 use super::pci::Device;
+use crate::irq::{Kinds, Mode};
 use crate::klog::{log_info, log_warn};
 use crate::mm::dma::DmaBuffer;
 use crate::mm::mmio::MmioRegion;
 use crate::net::adapter::{self, Adapter, Peek, Place, StartError};
+use crate::net::interrupt::{self, Causes};
 use crate::net::rings::{RING, Rings};
 use crate::time;
 
@@ -86,6 +93,8 @@ struct Realtek {
     /// Where the adapter writes its counters, and what they have said.
     tally: DmaBuffer,
     missed: Missed,
+    /// It interrupts, and has to be told when it may do so again.
+    interrupts: bool,
     stopped: bool,
 }
 
@@ -162,6 +171,7 @@ impl Realtek {
             rings,
             tally: DmaBuffer::new(COUNTERS_BYTES).ok_or(StartError::NoMemory)?,
             missed: Missed::default(),
+            interrupts: false,
             stopped: false,
         })
     }
@@ -209,7 +219,13 @@ impl Adapter for Realtek {
         if self.rings.is_sending() {
             self.chip.look_for_frames();
         }
-        None
+        if !self.interrupts {
+            return None;
+        }
+        // The next frame interrupts. One that came in after the look at the
+        // ring may have been forgotten with the rest, so there is another look.
+        self.chip.listen();
+        self.rings.receive(frame, |_| {})
     }
 
     fn can_transmit(&mut self) -> bool {
@@ -241,10 +257,24 @@ impl Adapter for Realtek {
         self.rings.peek()
     }
 
+    fn interrupts(&mut self) -> Mode {
+        let kinds = Kinds {
+            msi_x: false,
+            msi: self.chip.interrupts_by_message(),
+        };
+        let mode = interrupt::begin(self.place, kinds, Interrupts(self.chip.clone()));
+        self.interrupts = mode != Mode::Polled;
+        if self.interrupts {
+            self.chip.listen();
+        }
+        mode
+    }
+
     fn stop(&mut self) -> bool {
         if self.stopped {
             return true;
         }
+        interrupt::end();
         if !self.chip.stop() {
             self.rings.abandon();
             self.tally.abandon();
@@ -252,5 +282,22 @@ impl Adapter for Realtek {
         }
         self.stopped = true;
         true
+    }
+}
+
+/// The adapter, for whoever is called when it interrupts.
+struct Interrupts(Chip<MmioRegion>);
+
+impl Causes for Interrupts {
+    fn ask(&self, _mode: Mode) {
+        self.0.ask_for_interrupt();
+    }
+
+    fn take(&self) -> bool {
+        self.0.take_causes()
+    }
+
+    fn mask(&self) {
+        self.0.silence();
     }
 }

@@ -9,8 +9,8 @@
 
 use super::rtl8125::{self, Kind, Setting};
 use super::{
-    COUNT, Cable, Family, GATE_CLOSED, Generation, KEEP_CLOCK, LOCKED, LONGEST, LOOK, SENT_LENGTH, SLEEP_ON_BUS,
-    STOP_CLOCK, UNLOCKED, Version, cpcr, cr, link, link_8139, mcu, rcr, reg, tcr,
+    COUNT, Cable, Family, GATE_CLOSED, Generation, KEEP_CLOCK, LOCKED, LONGEST, LOOK, SENT_LENGTH, SLEEP_ON_BUS, SOON,
+    STOP_CLOCK, UNLOCKED, Version, cause, cpcr, cr, link, link_8139, mcu, rcr, reg, tcr,
 };
 use crate::adapter::MIN_FRAME;
 
@@ -63,6 +63,7 @@ const NOT_THE_FIRMWARES: Setting = Setting(DIVISION, 1 << 14, 0);
 const DIVIDE_ANEW: Setting = Setting(DIVISION, 0, 1 << 15);
 
 /// A Realtek adapter, as its registers show it.
+#[derive(Clone)]
 pub struct Chip<R> {
     regs: R,
     family: Family,
@@ -162,21 +163,78 @@ impl<R: Registers> Chip<R> {
     }
 
     /// Lets nothing interrupt, and forgets what would have.
-    fn silence(&self) {
-        match self.kind {
-            Some(_) => self.regs.write32(rtl8125::reg::IMR, 0),
-            None => self.regs.write16(reg::IMR, 0),
-        }
+    pub fn silence(&self) {
+        self.let_through(0);
+        self.regs.write32(self.alarm(), 0);
         self.forget();
     }
 
-    /// Forgets what has happened. Nothing interrupts, so nobody asks; but some
+    /// Forgets what has happened. If nothing interrupts nobody asks; but some
     /// adapters that ran out of descriptors receive nothing more before this
     /// was seen.
     pub fn forget(&self) {
         match self.kind {
             Some(_) => self.regs.write32(rtl8125::reg::ISR, u32::MAX),
             None => self.regs.write16(reg::ISR, u16::MAX),
+        }
+    }
+
+    /// Whether the adapter can be had to interrupt by message (MSI).
+    pub fn interrupts_by_message(&self) -> bool {
+        self.version.is_some_and(Version::interrupts_by_message)
+    }
+
+    /// Has the adapter interrupt in a moment, for nothing, so that it can be
+    /// seen whether its interrupts arrive.
+    pub fn ask_for_interrupt(&self) {
+        if self.family != Family::Cplus8139 && self.kind.is_none() {
+            self.regs.write16(reg::HOLD_BACK, 0);
+        }
+        self.regs.write32(self.alarm(), SOON);
+        self.regs.write32(reg::CLOCK, 0);
+        self.let_through(cause::ALARM);
+    }
+
+    /// Has the adapter interrupt, once, when there is something for the network
+    /// to look at. If there is something already, it does so at once.
+    pub fn listen(&self) {
+        self.let_through(cause::WANTED);
+    }
+
+    /// For whoever is called when the adapter has interrupted: takes the causes
+    /// from it. It does not interrupt again before [`Chip::listen`], so that
+    /// frames that come one after the other have the network look at the ring,
+    /// and not the processor at interrupts. `false` if it has not interrupted.
+    pub fn take_causes(&self) -> bool {
+        const NOBODY_THERE: u16 = u16::MAX;
+        let happened = match self.kind {
+            Some(_) => self.regs.read32(rtl8125::reg::ISR) as u16,
+            None => self.regs.read16(reg::ISR),
+        };
+        if happened == NOBODY_THERE || happened & (cause::WANTED | cause::ALARM) == 0 {
+            return false;
+        }
+        self.let_through(0);
+        match self.kind {
+            Some(_) => self.regs.write32(rtl8125::reg::ISR, happened as u32),
+            None => self.regs.write16(reg::ISR, happened),
+        }
+        true
+    }
+
+    /// Lets these causes interrupt, and no others.
+    fn let_through(&self, causes: u16) {
+        match self.kind {
+            Some(_) => self.regs.write32(rtl8125::reg::IMR, causes as u32),
+            None => self.regs.write16(reg::IMR, causes),
+        }
+    }
+
+    /// The register that says when the clock of the adapter rings.
+    fn alarm(&self) -> usize {
+        match self.family {
+            Family::Cplus8139 => reg::ALARM_8139,
+            _ => reg::ALARM,
         }
     }
 
@@ -526,6 +584,8 @@ mod tests {
         counted_us: u64,
         lists_ready_us: u64,
         at_rest_us: u64,
+        /// When the clock began that can interrupt.
+        clock_us: u64,
         negotiated: usize,
         looked: usize,
     }
@@ -545,12 +605,14 @@ mod tests {
                 counted_us: 0,
                 lists_ready_us: u64::MAX,
                 at_rest_us: u64::MAX,
+                clock_us: 0,
                 negotiated: 0,
                 looked: 0,
             };
             chip.bytes[reg::CR] = cr::TRANSMIT | cr::RECEIVE;
             chip.set(reg::RCR, 4, 0x0000_070F);
             chip.may_interrupt();
+            chip.set(chip.alarm(), 4, 0x1000);
             chip.set(reg::CPCR, 2, 0x2070);
             chip.set(reg::CONFIG2, 1, 0xBD);
             chip.set(reg::CONFIG5, 1, 0x43);
@@ -575,14 +637,30 @@ mod tests {
             self.family == Family::Multi8125
         }
 
+        fn alarm(&self) -> usize {
+            if self.family == Family::Cplus8139 { 0x54 } else { 0x58 }
+        }
+
         /// Everything may interrupt, and something has happened.
         fn may_interrupt(&mut self) {
-            if self.is_8125() {
-                self.set(rtl8125::reg::IMR, 4, u32::MAX);
-                self.set(rtl8125::reg::ISR, 4, 0x8015);
-            } else {
-                self.set(reg::IMR, 2, 0xFFFF);
-                self.set(reg::ISR, 2, 0x8015);
+            let (register, width) = if self.is_8125() { (rtl8125::reg::IMR, 4) } else { (reg::IMR, 2) };
+            self.set(register, width, 0xFFFF);
+            self.happens(0x8015);
+        }
+
+        fn happens(&mut self, causes: u32) {
+            let (register, width) = if self.is_8125() { (rtl8125::reg::ISR, 4) } else { (reg::ISR, 2) };
+            self.set(register, width, self.get(register, width) | causes);
+        }
+
+        /// Lets time pass. The clock that can interrupt runs 125 times in a
+        /// microsecond.
+        fn pass(&mut self, microseconds: u64) {
+            let rang = |now_us: u64, chip: &Self| (now_us - chip.clock_us) * 125 >= chip.get(chip.alarm(), 4) as u64;
+            let before = rang(self.now_us, self);
+            self.now_us += microseconds;
+            if self.get(self.alarm(), 4) != 0 && !before && rang(self.now_us, self) {
+                self.happens(1 << 14);
             }
         }
 
@@ -606,12 +684,16 @@ mod tests {
             let generation = self.generation();
             let (expected, there) = match register {
                 0..6 if width == 1 => (1, true),
+                // Something else in other families.
+                _ if register == self.alarm() => (4, true),
+                reg::HOLD_BACK if !self.is_8125() => (2, !is_8139),
                 own::IMR | own::ISR | own::SPREAD | own::MODERATION..0xB00 if self.is_8125() => (4, true),
                 own::TPPOLL | own::REST | own::RINGS | own::QUEUES | own::DOZE_AFTER | own::UNKNOWN => {
                     (2, self.is_8125())
                 }
                 own::INTERRUPTS | own::CONFIG1 | own::CONFIG3 => (1, self.is_8125()),
                 own::MADE_WITH..0x19E6 => (1, self.is_8125()),
+                reg::CLOCK => (4, true),
                 own::INTERRUPTS_MORE => (2, self.number == 0x641),
                 reg::PHY_STATUS if self.is_8125() => (2, true),
                 reg::IDR0 | reg::IDR4 | reg::TCR | reg::RCR => (4, true),
@@ -688,7 +770,8 @@ mod tests {
             use rtl8125::reg as own;
             let settings =
                 [reg::IDR0, reg::IDR4, reg::CONFIG2, reg::CONFIG5, own::CONFIG1, own::CONFIG3, reg::BMCR, 0x66];
-            assert!(self.is_unlocked() || !settings.contains(&register), "{register:#x} is locked");
+            let is_locked = settings.contains(&register) && register != self.alarm() && !self.is_unlocked();
+            assert!(!is_locked, "{register:#x} is locked");
             let is_on = self.bytes[reg::CR] & (cr::TRANSMIT | cr::RECEIVE) != 0;
             match register {
                 reg::CR if value & cr::RESET as u32 != 0 => return self.reset(),
@@ -705,6 +788,7 @@ mod tests {
                     self.set(reg::RDSAR, 4, 0xBAD0_BAD0);
                 }
                 reg::TALLY if value & COUNT != 0 => self.counted_us = self.now_us + 50,
+                reg::CLOCK => self.clock_us = self.now_us,
                 reg::TPPOLL | reg::TPPOLL_8139 if width == 1 => {
                     assert_eq!(value, LOOK as u32);
                     self.looked += 1;
@@ -789,8 +873,13 @@ mod tests {
                 && !(self.is_8125() && self.inner[&FORM] & 1 != 0)
         }
 
+        /// What may interrupt.
+        fn may(&self) -> u32 {
+            if self.is_8125() { self.get(rtl8125::reg::IMR, 4) } else { self.get(reg::IMR, 2) }
+        }
+
         fn interrupts(&self) -> bool {
-            if self.is_8125() { self.get(rtl8125::reg::IMR, 4) != 0 } else { self.get(reg::IMR, 2) != 0 }
+            self.may() & self.unseen() != 0
         }
 
         /// What has happened that nobody has seen.
@@ -825,7 +914,7 @@ mod tests {
         }
 
         fn pause_us(&self, microseconds: u64) {
-            self.borrow_mut().now_us += microseconds;
+            self.borrow_mut().pass(microseconds);
         }
     }
 
@@ -851,13 +940,13 @@ mod tests {
             let chip = chip(family, number, Fault::None);
             assert!(chip.take_over(), "{number:03x}");
             assert!(chip.addresses().all(|address| address == ADDRESS));
-            assert!(!chip.regs.borrow().interrupts() && !chip.is_running(), "{number:03x}");
+            assert!(chip.regs.borrow().may() == 0 && !chip.is_running(), "{number:03x}");
             assert!(chip.wake_cable(), "{number:03x}");
             chip.run(RECEIVE, TRANSMIT);
             assert!(chip.is_running());
             {
                 let fake = chip.regs.borrow();
-                assert!(fake.receives() && fake.sends() && !fake.interrupts(), "{number:03x}");
+                assert!(fake.receives() && fake.sends() && fake.may() == 0, "{number:03x}");
                 assert!(!fake.is_unlocked(), "{number:03x}");
                 assert_eq!((fake.get(reg::RMS, 2), fake.unseen()), (1536, 0), "{number:03x}");
                 // No long addresses and no marks taken out of the frames.
@@ -893,7 +982,7 @@ mod tests {
 
             assert!(chip.stop(), "{number:03x}");
             let fake = chip.regs.borrow();
-            assert!(!fake.receives() && !fake.sends() && !fake.interrupts(), "{number:03x}");
+            assert!(!fake.receives() && !fake.sends() && fake.may() == 0, "{number:03x}");
             // The next system may not know that there is a gate.
             assert!(fake.generation() == Generation::Early || fake.get(reg::MISC, 4) == 1, "{number:03x}");
         }
@@ -927,6 +1016,66 @@ mod tests {
             // The registers of the 8139 are its own.
             assert_eq!(silent.wake_cable(), family == Family::Cplus8139, "{number:03x}");
             assert!(milliseconds(&silent) < 50, "{number:03x}: {} ms", milliseconds(&silent));
+        }
+    }
+
+    #[test]
+    fn an_adapter_interrupts_once_until_somebody_has_looked() {
+        for (family, number) in CHIPS {
+            let chip = chip(family, number, Fault::None);
+            assert!(chip.take_over());
+            chip.run(RECEIVE, TRANSMIT);
+            assert!(!chip.take_causes(), "{number:03x}");
+            // The first one is asked for, and comes from the clock.
+            let holds_back = matches!(family, Family::Fast8136 | Family::Gigabit8168);
+            if holds_back {
+                chip.regs.borrow_mut().set(0xE2, 2, 0x5151);
+            }
+            chip.ask_for_interrupt();
+            assert!(!holds_back || chip.regs.borrow().get(0xE2, 2) == 0, "{number:03x}");
+            chip.regs.borrow_mut().happens(0x0001);
+            assert!(!chip.regs.borrow().interrupts(), "{number:03x}");
+            chip.regs.pause_us(1000);
+            assert!(chip.regs.borrow().interrupts(), "{number:03x}");
+            assert!(chip.take_causes(), "{number:03x}");
+            assert_eq!((chip.regs.borrow().may(), chip.regs.borrow().unseen()), (0, 0), "{number:03x}");
+            // Whatever happens now waits until somebody listens.
+            chip.regs.borrow_mut().happens(0x0025);
+            assert!(!chip.regs.borrow().interrupts(), "{number:03x}");
+            chip.listen();
+            assert!(chip.regs.borrow().interrupts(), "{number:03x}");
+            assert!(chip.take_causes() && !chip.regs.borrow().interrupts(), "{number:03x}");
+            assert!(!chip.take_causes(), "{number:03x}");
+            // Nobody asked for the clock any more, nor that there is no
+            // descriptor.
+            chip.listen();
+            chip.regs.borrow_mut().happens(0x4050);
+            assert!(!chip.regs.borrow().interrupts(), "{number:03x}");
+            // At the end nothing does, and the clock does not ring.
+            chip.ask_for_interrupt();
+            assert!(chip.stop());
+            chip.regs.borrow_mut().set(if family == Family::Multi8125 { 0x3C } else { 0x3E }, 2, 0);
+            chip.regs.pause_us(1000);
+            assert_eq!((chip.regs.borrow().may(), chip.regs.borrow().unseen()), (0, 0), "{number:03x}");
+        }
+    }
+
+    #[test]
+    fn nobody_interrupts_who_is_not_there() {
+        // All ones is what a register says of an adapter that is gone.
+        let chip = chip(Family::Gigabit8168, 0x541, Fault::None);
+        chip.regs.borrow_mut().set(reg::ISR, 2, 0xFFFF);
+        assert!(!chip.take_causes());
+    }
+
+    #[test]
+    fn the_oldest_ones_are_not_trusted_with_messages() {
+        for (family, number) in CHIPS {
+            let trusted = chip(family, number, Fault::None).interrupts_by_message();
+            assert_eq!(trusted, ![0x748, 0x340, 0x380].contains(&number), "{number:03x}");
+        }
+        for number in [0x240, 0x249, 0x308, 0x348, 0x34C, 0x384, 0x388] {
+            assert!(!Version::of(number << 20).interrupts_by_message(), "{number:03x}");
         }
     }
 
