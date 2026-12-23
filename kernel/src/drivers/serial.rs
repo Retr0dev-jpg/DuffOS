@@ -10,6 +10,7 @@
 
 use core::sync::atomic::{AtomicBool, Ordering};
 
+use crate::arch::cpu::IrqGuard;
 use crate::arch::port::{inb, outb};
 use crate::klog;
 
@@ -73,6 +74,10 @@ impl Uart {
         self.write(REG_INT_ENABLE, 0x00);
         self.write(REG_LINE_CTRL, 0x03); // 8N1, DLAB off
         self.write(REG_FIFO_CTRL, 0xC7); // enable and clear FIFOs
+        // The firmware is still at work in its timer interrupt, and looks there for
+        // what somebody types at the other end of the line. It would take the byte
+        // that comes back, and the port would seem not to be there.
+        let _irq = IrqGuard::new();
         self.write(REG_MODEM_CTRL, 0x1E); // loopback mode
         self.write(REG_DATA, 0xAE);
         let mut echoed = false;
