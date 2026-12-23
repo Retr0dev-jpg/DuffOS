@@ -33,14 +33,15 @@ mod protocol;
 mod touchpad;
 
 use std::collections::VecDeque;
-use std::io::{ErrorKind, Read, Write};
-use std::net::{Ipv4Addr, TcpListener, TcpStream};
+use std::io::{ErrorKind, Read};
+use std::net::{Ipv4Addr, TcpListener};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+use crate::lab::send_all;
 use crate::{Output, Result};
 
 use descriptors::{Answer, Descriptors, REPORTS, Setup, Tables};
@@ -196,10 +197,13 @@ struct Port {
     reader: Reader,
     /// What QEMU is to get.
     out: Vec<u8>,
-    /// Whether QEMU can be told of a device by now, and whether it was told of
-    /// this one.
-    greeted: bool,
+    /// Whether QEMU can be told of a device: it has said what it can do, and has
+    /// heard that the one before was pulled out.
+    ready: bool,
+    /// Whether the device is plugged in.
     plugged: bool,
+    /// Whether QEMU was told of it.
+    told: bool,
     /// The configuration in use, zero for none.
     configuration: u8,
     /// Whether the machine wants to have the reports.
@@ -215,8 +219,9 @@ impl Port {
             device: wanted.device(),
             reader: Reader::default(),
             out: Vec::new(),
-            greeted: false,
+            ready: false,
             plugged: false,
+            told: false,
             configuration: 0,
             asked: false,
             said: Vec::new(),
@@ -237,23 +242,35 @@ impl Port {
         self.unplug();
         self.device.plug(words)?;
         self.plugged = true;
-        if self.greeted {
+        if self.ready {
             self.connect();
         }
         Ok(())
     }
 
     fn unplug(&mut self) {
-        if std::mem::take(&mut self.plugged) && self.greeted {
+        self.plugged = false;
+        if std::mem::take(&mut self.told) {
             Reply::Disconnect.write(0, &mut self.out);
+            self.ready = false;
             self.say("unplugged");
         }
         (self.configuration, self.asked) = (0, false);
     }
 
+    /// From now on QEMU can be told of a device, and is told of the one that is
+    /// plugged in already, if there is one.
+    fn make_ready(&mut self) {
+        self.ready = true;
+        if self.plugged {
+            self.connect();
+        }
+    }
+
     /// Tells QEMU of the device: first of its interfaces and endpoints, then of
     /// itself.
     fn connect(&mut self) {
+        self.told = true;
         let first = self.device.descriptors().configurations.first();
         let tables = Tables::of(first.map_or(&[], Vec::as_slice));
         self.tell_of(&tables);
@@ -277,16 +294,12 @@ impl Port {
 
     fn take(&mut self, number: u64, request: Request) -> Result<()> {
         match request {
-            Request::Hello => {
-                self.greeted = true;
-                if self.plugged {
-                    self.connect();
-                }
-            }
+            Request::Hello | Request::Gone => self.make_ready(),
             Request::Reject => return Err("QEMU does not take the device".into()),
             // What was on its way when the device was pulled out. QEMU does not
-            // wait for an answer any more.
-            _ if !self.plugged => {}
+            // wait for an answer any more, and it is not for the next device,
+            // even if that is plugged in already.
+            _ if !self.told => {}
             Request::Reset => {
                 (self.configuration, self.asked) = (0, false);
                 self.device.reset();
@@ -345,7 +358,13 @@ impl Port {
         }
     }
 
-    /// Does what a step says. What takes time is done when [`Port::is_at_rest`].
+    /// Whether a step is over: QEMU knows what is plugged in and, if the device is
+    /// to be waited for as well, that has done everything it was told.
+    fn is_done(&self, with_the_device: bool) -> bool {
+        self.ready && (!with_the_device || self.device.is_at_rest())
+    }
+
+    /// Does what a step says. What takes time is done when [`Port::is_done`].
     fn order(&mut self, words: &[String]) -> Result<()> {
         match Order::of(words)? {
             Order::Plug(words) => self.plug(words),
@@ -381,8 +400,8 @@ fn say(said: &Mutex<Said>, line: String) {
 /// A step for the lab, and where to say that it is done, or why it cannot be.
 struct Job {
     words: Vec<String>,
-    /// Whether the step is over only when the device has done all of it.
-    to_the_end: bool,
+    /// Whether the step is over only when the device has done all it was told.
+    with_the_device: bool,
     done: Sender<std::result::Result<(), String>>,
 }
 
@@ -433,17 +452,20 @@ impl Lab {
     }
 
     /// Does a step, and waits until QEMU has got all the reports that come of it;
-    /// it keeps them until its machine fetches them. Plugging something in is done at once: whether the machine then
-    /// wants reports is what the scenario may be about.
+    /// it keeps them until its machine fetches them. A device that is plugged in
+    /// or pulled out is not waited for any longer than until QEMU knows of it:
+    /// whether the machine then wants reports is what the scenario may be about.
+    /// What the lab has to say about the step it has said by then.
     pub fn order(&self, words: &[String], timeout: Duration) -> Result<()> {
-        let to_the_end = matches!(Order::of(words)?, Order::Device(_));
+        let with_the_device = matches!(Order::of(words)?, Order::Device(_));
         let (done, answer) = mpsc::channel();
         let gone = "the USB lab has stopped";
-        self.jobs.send(Job { words: words.to_vec(), to_the_end, done }).map_err(|_| gone)?;
+        self.jobs.send(Job { words: words.to_vec(), with_the_device, done }).map_err(|_| gone)?;
         match answer.recv_timeout(timeout) {
             Ok(result) => Ok(result?),
             Err(RecvTimeoutError::Timeout) => {
-                Err(format!("the machine has not taken the reports within {} s", timeout.as_secs()).into())
+                let what = if with_the_device { "the machine has not taken the reports" } else { "QEMU has not heard of it" };
+                Err(format!("{what} within {} s", timeout.as_secs()).into())
             }
             Err(RecvTimeoutError::Disconnected) => Err(gone.into()),
         }
@@ -484,10 +506,6 @@ impl Drop for Lab {
     }
 }
 
-/// So long the lab waits at most for something from QEMU before it looks at the
-/// clock and at what the scenario wants.
-const LOOK: Duration = Duration::from_millis(2);
-
 /// The lab's thread: waits for QEMU, then carries requests and answers between it
 /// and the device until it is told to stop or QEMU is gone.
 fn run(listener: &TcpListener, mut port: Port, to_do: &Receiver<Job>, said: &Mutex<Said>, stop: &AtomicBool) -> Result<()> {
@@ -503,19 +521,21 @@ fn run(listener: &TcpListener, mut port: Port, to_do: &Receiver<Job>, said: &Mut
             Err(error) => return Err(format!("QEMU could not be listened for ({error})").into()),
         }
     };
-    // Windows gives a connection what holds for the one who listens.
-    stream.set_nonblocking(false)?;
-    stream.set_read_timeout(Some(LOOK))?;
+    // It is asked again and again and not waited for, as in the lab for the
+    // network: on Windows such a wait ends half a second later than it was told to,
+    // and every report would be as late.
+    stream.set_nonblocking(true)?;
     stream.set_nodelay(true)?;
     let mut buffer = vec![0u8; 64 * 1024];
     // The step whose end somebody waits for.
     let mut current: Option<Job> = None;
     while !stop.load(Ordering::Relaxed) {
+        let mut busy = true;
         match stream.read(&mut buffer) {
             // QEMU has ended.
             Ok(0) => return Ok(()),
             Ok(length) => port.bytes_in(&buffer[..length])?,
-            Err(error) if is_a_pause(error.kind()) => {}
+            Err(error) if matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::Interrupted) => busy = false,
             Err(error) if is_the_end(error.kind()) => return Ok(()),
             Err(error) => return Err(format!("the connection to QEMU broke ({error})").into()),
         }
@@ -523,37 +543,26 @@ fn run(listener: &TcpListener, mut port: Port, to_do: &Receiver<Job>, said: &Mut
             && let Ok(job) = to_do.try_recv()
         {
             match port.order(&job.words) {
-                Ok(()) if job.to_the_end => current = Some(job),
+                Ok(()) => current = Some(job),
                 // Whoever asked may have given up waiting.
-                Ok(()) => drop(job.done.send(Ok(()))),
                 Err(error) => drop(job.done.send(Err(error.to_string()))),
             }
         }
         port.poll(Instant::now());
-        match send(&mut stream, &mut port.out) {
-            Ok(()) => {}
+        match send_all(&mut stream, &port.out, stop) {
+            Ok(()) => port.out.clear(),
             Err(error) if is_the_end(error.kind()) => return Ok(()),
             Err(error) => return Err(format!("the connection to QEMU broke ({error})").into()),
         }
         port.said.drain(..).for_each(|line| say(said, line));
-        if port.device.is_at_rest()
-            && let Some(job) = current.take()
-        {
+        if let Some(job) = current.take_if(|job| port.is_done(job.with_the_device)) {
             let _ = job.done.send(Ok(()));
+        }
+        if !busy {
+            std::thread::sleep(Duration::from_millis(1));
         }
     }
     Ok(())
-}
-
-fn send(stream: &mut TcpStream, bytes: &mut Vec<u8>) -> std::io::Result<()> {
-    stream.write_all(bytes)?;
-    bytes.clear();
-    Ok(())
-}
-
-/// Nothing has come in time. The name for it is not the same on every system.
-fn is_a_pause(kind: ErrorKind) -> bool {
-    matches!(kind, ErrorKind::WouldBlock | ErrorKind::TimedOut | ErrorKind::Interrupted)
 }
 
 /// QEMU has ended, in the middle of something.
@@ -563,6 +572,9 @@ fn is_the_end(kind: ErrorKind) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use std::io::Write;
+    use std::net::TcpStream;
+
     use super::*;
 
     fn words(text: &str) -> Vec<String> {
@@ -578,6 +590,11 @@ mod tests {
         let number = number.to_le_bytes();
         let number = if wide { &number[..] } else { &number[..4] };
         [&kind.to_le_bytes()[..], &(body.len() as u32).to_le_bytes(), number, body].concat()
+    }
+
+    /// QEMU has heard that the device is gone.
+    fn gone() -> Vec<u8> {
+        packet(24, 0, true, &[])
     }
 
     fn hello(abilities: u32) -> Vec<u8> {
@@ -626,7 +643,7 @@ mod tests {
         let mut port = port("nkro-keyboard");
         let first = answers(&mut port, &[]);
         assert_eq!((first.len(), first[0].0, first[0].2.len()), (1, 0, 68));
-        assert_eq!(first[0].2[64..], (1u32 << 1 | 1 << 4 | 1 << 5 | 1 << 6).to_le_bytes());
+        assert_eq!(first[0].2[64..], (1u32 << 1 | 1 << 2 | 1 << 3 | 1 << 4 | 1 << 5 | 1 << 6).to_le_bytes());
 
         // Only when QEMU has said what it can do it is told of the device: the
         // endpoints, the interfaces, and then that it is there.
@@ -647,11 +664,41 @@ mod tests {
         port.order(&words("unplug")).unwrap();
         assert_eq!(answers(&mut port, &[]), [(2, 0, vec![])]);
         assert!(port.order(&words("unplug")).is_err() && port.order(&words("key a")).is_err());
-        // Once more: pulled out and plugged in at once.
+        // The next one waits until QEMU has heard of that, which it says by
+        // itself; another one can take its place meanwhile.
         port.order(&words("plug")).unwrap();
         port.order(&words("plug")).unwrap();
-        let kinds: Vec<u32> = answers(&mut port, &[]).iter().map(|packet| packet.0).collect();
-        assert_eq!(kinds, [5, 4, 1, 2, 5, 4, 1]);
+        assert!(answers(&mut port, &[]).is_empty() && !port.is_done(false));
+        let kinds = |told: Vec<(u32, u64, Vec<u8>)>| told.iter().map(|packet| packet.0).collect::<Vec<_>>();
+        assert_eq!(kinds(answers(&mut port, &gone())), [5, 4, 1]);
+        assert!(port.is_done(false));
+        // Pulled out and plugged in at once.
+        port.order(&words("plug")).unwrap();
+        assert_eq!(kinds(answers(&mut port, &[])), [2]);
+        assert_eq!(kinds(answers(&mut port, &gone())), [5, 4, 1]);
+        assert_eq!(port.said.len(), 5);
+        port.order(&words("unplug")).unwrap();
+        assert_eq!(kinds(answers(&mut port, &gone())), [2]);
+        assert!(port.is_done(false));
+    }
+
+    #[test]
+    fn what_was_asked_of_a_device_does_not_reach_the_next_one() {
+        let mut port = known("nkro-keyboard");
+        port.order(&words("plug")).unwrap();
+        answers(&mut port, &[]);
+        port.said.clear();
+        // On their way when the first one was pulled out: a configuration, its
+        // reports, and one more request.
+        let late = [packet(6, 2, true, &[1]), packet(15, 0, true, &[0x81]), control(3, 0x80, 6, 0x0100, 18, &[])].concat();
+        assert!(answers(&mut port, &late).is_empty());
+        assert_eq!((port.configuration, port.asked, port.said.len()), (0, false, 0));
+        answers(&mut port, &gone());
+        assert_eq!((port.configuration, port.asked, &port.said[..]), (0, false, &["nkro-keyboard: plugged in".to_string()][..]));
+        // What comes after that is for the one that is there now.
+        assert_eq!(answers(&mut port, &packet(7, 4, true, &[])), [(8, 4, vec![0, 0])]);
+        answers(&mut port, &[packet(6, 5, true, &[1]), packet(15, 0, true, &[0x81])].concat());
+        assert_eq!((port.configuration, port.asked), (1, true));
     }
 
     #[test]
@@ -755,7 +802,7 @@ mod tests {
         assert_eq!(answers(&mut port, &[]).len(), 3);
         // The next one takes its place.
         port.order(&words("plug many-configurations")).unwrap();
-        assert_eq!(answers(&mut port, &[]).len(), 4);
+        assert_eq!(answers(&mut port, &gone()).len(), 4);
         assert!(port.order(&words("plug")).is_err());
     }
 
@@ -789,17 +836,26 @@ mod tests {
         assert!(lab.order(&words("tap"), Duration::from_secs(10)).is_err());
         assert!(lab.wait(Duration::from_secs(10), |said| said.find("its reports are wanted")));
 
-        lab.order(&words("unplug"), Duration::from_secs(10)).unwrap();
+        // Pulling it out is over when QEMU has heard of it, and by then the lab has
+        // said so.
+        let error = lab.order(&words("unplug"), Duration::from_millis(50)).unwrap_err().to_string();
+        assert!(error.contains("QEMU has not heard of it"), "{error}");
         assert_eq!(read(&mut stream, 1), [(2, 0, vec![])]);
-        // QEMU ends, and the lab with it.
+        stream.write_all(&gone()).unwrap();
+        lab.order(&words("plug"), Duration::from_secs(10)).unwrap();
+        assert!(lab.said().ends_with("nkro-keyboard: unplugged\nnkro-keyboard: plugged in\n"));
+        assert_eq!(read(&mut stream, 3).len(), 3);
+        // QEMU ends, and the lab with it. Until then it says that this is nothing for
+        // a keyboard.
         drop(stream);
         let started = Instant::now();
-        while lab.order(&words("plug"), Duration::from_secs(1)).is_ok() {
+        while !lab.order(&words("tap"), Duration::from_secs(10)).unwrap_err().to_string().contains("has stopped") {
             assert!(started.elapsed() < Duration::from_secs(10));
         }
         assert_eq!(
             lab.said(),
-            "nkro-keyboard: plugged in\nnkro-keyboard: its reports are wanted\nnkro-keyboard: unplugged\n"
+            "nkro-keyboard: plugged in\nnkro-keyboard: its reports are wanted\nnkro-keyboard: unplugged\n\
+             nkro-keyboard: plugged in\n"
         );
     }
 

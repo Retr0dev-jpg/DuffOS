@@ -1285,7 +1285,7 @@ impl Drop for Lab {
 }
 
 /// Writes all of `bytes` to a connection that does not wait.
-fn send_all(stream: &mut TcpStream, mut bytes: &[u8], stop: &AtomicBool) -> std::io::Result<()> {
+pub fn send_all(stream: &mut TcpStream, mut bytes: &[u8], stop: &AtomicBool) -> std::io::Result<()> {
     while !bytes.is_empty() {
         match stream.write(bytes) {
             Ok(0) => return Err(ErrorKind::WriteZero.into()),

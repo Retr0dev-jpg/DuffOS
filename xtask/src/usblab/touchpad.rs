@@ -55,6 +55,9 @@ const FRAME_MS: u64 = 8;
 /// apart, in millimetres.
 const TAP_MS: u64 = 64;
 const APART: f64 = 18.0;
+/// A finger stays for this long at most: the machine has ten seconds to take the
+/// reports of a step.
+const LONGEST_MS: u64 = 5000;
 
 /// One finger in the report. Before it stands that the page is that of the
 /// digitizers.
@@ -261,7 +264,8 @@ impl Gesture {
             })
             .collect::<Result<_>>()?;
         check_number(ways.len())?;
-        let ms = ms.parse().map_err(|_| format!("touch: {ms:?} is no number of milliseconds"))?;
+        let ms = ms.parse().ok().filter(|ms| *ms <= LONGEST_MS);
+        let ms = ms.ok_or_else(|| format!("touch: a finger stays for 0 to {LONGEST_MS} milliseconds"))?;
         Ok(Self { ways, ms, pressed })
     }
 
@@ -646,6 +650,8 @@ mod tests {
             "touch 10,10",
             "touch 10,10 in",
             "touch 10,10 in soon",
+            "touch 10,10 in 5001",
+            "touch 10,10 in 18446744073709551615",
             "touch 10 in 100",
             "touch 106,10 in 100",
             "touch 10,-1 in 100",

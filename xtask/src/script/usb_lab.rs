@@ -21,19 +21,21 @@
 //! usb-lab plug <lie>            the same for the liar, as another device each time.
 //!                               The names are at the top of `usblab/liar.rs`
 //! usb-lab key <name>            press a key of the keyboard, by the names of the step
-//!                               `key`, and by volumeup, volumedown, audiomute,
-//!                               audioplay, audiostop, audionext, audioprev. Several
-//!                               joined with "-" go down in the same moment
+//!                               `key` (it has no number pad), and by volumeup,
+//!                               volumedown, audiomute, audioplay, audiostop,
+//!                               audionext, audioprev. Several joined with "-" go down
+//!                               in the same moment
 //! usb-lab key <name> down | up  press them and leave them down, or let them go
 //! usb-lab type "<text>"         type text on it, as on a US keyboard
 //! usb-lab touch <x>,<y> [to <x>,<y>] in <ms> [pressed]
 //!                               put a finger on the touchpad at this point, in
 //!                               millimetres from its upper left corner (40.5,30), and
-//!                               lift it after that time; with `to` it moves there
-//!                               meanwhile. With `pressed` it presses the pad down
-//!                               before it moves and lets go of it at the end, which
-//!                               is a click or a drag. Further fingers stand behind
-//!                               `and`: touch 40,20 to 40,40 and 60,20 to 60,40 in 300
+//!                               lift it after that time, five seconds at most; with
+//!                               `to` it moves there meanwhile. With `pressed` it
+//!                               presses the pad down before it moves and lets go of
+//!                               it at the end, which is a click or a drag. Further
+//!                               fingers stand behind `and`:
+//!                               touch 40,20 to 40,40 and 60,20 to 60,40 in 300
 //! usb-lab tap [<fingers>]       touch the pad for a moment, with one finger or several
 //!                               beside each other in the middle of it
 //! wait-usb "<text>" [secs]      wait until what the USB lab says after the text of the
@@ -42,9 +44,10 @@
 //! reject-usb "<text>"           fail if the USB lab has said <text>
 //! ```
 //!
-//! A step for the keyboard or the touchpad is over when QEMU has got all its
-//! reports. If the machine does not ask for any within ten seconds, the step
-//! fails. A slow system may still be busy with them, and those it has not
+//! A step is over when QEMU has heard of it, and by then the lab has said what it
+//! has to say about it. One for the keyboard or the touchpad is over when QEMU has
+//! got all its reports. If the machine does not ask for any within ten seconds, the
+//! step fails. A slow system may still be busy with them, and those it has not
 //! fetched are gone when the device is: before `usb-lab unplug`, wait for what
 //! comes of the last one.
 //!
@@ -134,6 +137,9 @@ fn wait_usb(runner: &mut Runner, words: &Words) -> Result<()> {
     runner.numbers.extend(numbers.into_iter().flatten());
     match found {
         true => Ok(()),
+        false if runner.vm.has_exited() => {
+            Err(format!("timed out waiting for the USB lab to say {text:?} (QEMU has exited)").into())
+        }
         false => Err(format!("timed out waiting for the USB lab to say {text:?}").into()),
     }
 }

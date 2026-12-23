@@ -39,16 +39,18 @@ mod kind {
     pub const ASKED_FOR_REPORTS: u32 = 17;
     pub const CANCEL: u32 = 21;
     pub const REJECT: u32 = 22;
+    pub const GONE: u32 = 24;
     pub const CONTROL: u32 = 100;
     pub const INTERRUPT: u32 = 103;
 }
 
 /// What this end can do, a bit for each: the packet about a new device has the
-/// device's version in it, the one about its endpoints the size of their
-/// packets, the numbers of packets have eight bytes, and the length of a bulk
-/// transfer has four. QEMU takes no device on an xHCI controller from an end
-/// that lacks one of the last three.
-const ABILITIES: u32 = 1 << 1 | 1 << 4 | 1 << 5 | 1 << 6;
+/// device's version in it; it understands that a device is refused, and that one
+/// that was pulled out is gone, which QEMU says to nobody else; the packet about
+/// the endpoints has the size of their packets, the numbers of packets have eight
+/// bytes, and the length of a bulk transfer has four. QEMU takes no device on an
+/// xHCI controller from an end that lacks one of the last three.
+const ABILITIES: u32 = 1 << 1 | 1 << 2 | 1 << 3 | 1 << 4 | 1 << 5 | 1 << 6;
 /// The name an end gives itself has this many bytes, whatever is in them.
 const NAME_BYTES: usize = 64;
 /// How a request ended.
@@ -90,6 +92,9 @@ pub enum Request {
     Cancel,
     /// QEMU does not take the device.
     Reject,
+    /// QEMU has heard that the device was pulled out. Whatever came before this
+    /// was for that device, and whatever comes after it is for the next one.
+    Gone,
 }
 
 /// What the device answers, or says by itself.
@@ -175,6 +180,7 @@ fn read(kind: u32, body: &[u8]) -> Result<Request> {
         (kind::ASK_NO_MORE, &[endpoint]) => Request::AskNoMore(endpoint),
         (kind::CANCEL, _) => Request::Cancel,
         (kind::REJECT, _) => Request::Reject,
+        (kind::GONE, _) => Request::Gone,
         (kind::CONTROL, &[_, request, request_type, _, v0, v1, i0, i1, l0, l1, ref data @ ..]) => {
             let setup = Setup {
                 request_type,
