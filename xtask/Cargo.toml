@@ -4,11 +4,6 @@ version.workspace = true
 edition.workspace = true
 publish.workspace = true
 
-[dev-dependencies]
-# The client of the programs, against the lab that they are tried in.
-duffos-fetch = { path = "../crates/fetch" }
-duffos-tls = { path = "../crates/tls" }
-
 [dependencies]
 fatfs = "0.3"
 # Reads every program the way the kernel's loader will, before it goes on
@@ -71,6 +66,9 @@ smoltcp = { version = "=0.14.0", default-features = false, features = [
 ] }
 
 [dev-dependencies]
+# The client of the programs, against the lab that they are tried in.
+duffos-fetch = { path = "../crates/fetch" }
+duffos-tls = { path = "../crates/tls" }
 # Reads what the devices of the USB lab say about their reports, the way the
 # system does. The lab itself does without it: two readings of the specification
 # are to meet there.

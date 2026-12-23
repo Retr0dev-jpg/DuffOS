@@ -1,0 +1,66 @@
+//! Packets that arrive in pieces.
+
+use alloc::vec::Vec;
+
+/// What is there of a packet is thrown away if nothing more of it has come in
+/// this time, in milliseconds. An adapter sends the pieces of a packet one
+/// right after the other.
+const PATIENCE_MS: u64 = 1000;
+
+/// Where the length of a packet stands. The header ends with it, and it does not
+/// count the header.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Header {
+    /// An event: its number, and a length of one byte.
+    Event,
+}
+
+impl Header {
+    /// How long the packet is that begins with `bytes`; `None` if that is not to
+    /// be seen yet.
+    fn length(self, bytes: &[u8]) -> Option<usize> {
+        match self {
+            Self::Event => bytes.get(1).map(|&length| 2 + usize::from(length)),
+        }
+    }
+}
+
+/// Puts packets together. USB carries them in portions of 16 or 64 bytes, and
+/// not every adapter ends a packet where a transfer ends, so only the length in
+/// a packet says where it ends.
+#[derive(Debug)]
+pub(crate) struct Pieces {
+    header: Header,
+    bytes: Vec<u8>,
+    /// When the last piece came.
+    at: u64,
+}
+
+impl Pieces {
+    pub(crate) fn new(header: Header) -> Self {
+        Self {
+            header,
+            bytes: Vec::new(),
+            at: 0,
+        }
+    }
+
+    pub(crate) fn add(&mut self, piece: &[u8], now: u64) {
+        if now.saturating_sub(self.at) > PATIENCE_MS {
+            self.bytes.clear();
+        }
+        self.at = now;
+        self.bytes.extend_from_slice(piece);
+    }
+
+    /// The next packet that is there whole.
+    pub(crate) fn next(&mut self) -> Option<Vec<u8>> {
+        let length = self.header.length(&self.bytes).filter(|&length| length <= self.bytes.len())?;
+        let rest = self.bytes.split_off(length);
+        Some(core::mem::replace(&mut self.bytes, rest))
+    }
+
+    pub(crate) fn clear(&mut self) {
+        self.bytes.clear();
+    }
+}

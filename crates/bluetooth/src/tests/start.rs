@@ -1,0 +1,315 @@
+//! Adapters that start and that do not, and the search for devices.
+
+use super::{HEADPHONES, KEYBOARD, MOUSE, World};
+use crate::address::Address;
+use crate::class::Class;
+use crate::hci::{Status, Version};
+use crate::played::adapter::{Make, Manner};
+use crate::played::{Device, Dice};
+use crate::{Adapter, Host, MAX_NEIGHBOURS, News, Order, Out, Trouble};
+
+const RESET: u16 = 0x0C03;
+const VERSION: u16 = 0x1001;
+const FEATURES: u16 = 0x1003;
+const ADDRESS: u16 = 0x1009;
+const INQUIRY: u16 = 0x0401;
+const NAME: u16 = 0x0419;
+
+/// Whether it is the end of a start, good or bad.
+fn is_the_end(news: &News) -> bool {
+    matches!(news, News::Ready(_) | News::NeedsFirmware { .. } | News::Failed(_) | News::Stopped)
+}
+
+fn start(make: Make) -> (World, News) {
+    let mut world = World::new(make, Vec::new());
+    world.order(Order::On);
+    let end = world.wait_for(60_000, is_the_end);
+    (world, end)
+}
+
+#[test]
+fn an_adapter_starts() {
+    let (world, news) = start(Make::modern());
+    let adapter = Adapter {
+        address: Address::from_bytes([0x13, 0x71, 0xDA, 0x7D, 0x1A, 0x00]),
+        version: Version(6),
+        maker: 10,
+    };
+    assert_eq!(news, News::Ready(adapter));
+    assert_eq!(adapter.address.to_string(), "00:1A:7D:DA:71:13");
+    let played = &world.adapter;
+    assert_eq!(played.heard, [RESET, VERSION, FEATURES, ADDRESS, 0x0C01, 0x0C56, 0x0C45, 0x0C13, 0x0C24]);
+    assert!(played.simple_pairing);
+    assert_eq!((played.inquiry_mode, played.name.as_slice(), played.class), (2, &b"DuffOS"[..], 0x0104));
+    assert_eq!(world.news.len(), 1);
+}
+
+#[test]
+fn an_old_adapter_is_not_asked_for_what_it_cannot_do() {
+    let (world, news) = start(Make::old());
+    assert!(matches!(news, News::Ready(Adapter { version: Version(3), .. })));
+    assert_eq!(world.adapter.heard, [RESET, VERSION, FEATURES, ADDRESS, 0x0C01, 0x0C13, 0x0C24]);
+}
+
+#[test]
+fn an_adapter_may_refuse_what_is_not_needed() {
+    let mut make = Make::modern().with(0x0C56, Manner::Refuses(0x01)).with(0x0C45, Manner::Silent);
+    make = make.with(0x0C13, Manner::Refuses(0x12)).with(0x0C24, Manner::Refuses(0x0C));
+    let (world, news) = start(make);
+    assert!(matches!(news, News::Ready(_)));
+    assert_eq!(world.adapter.heard.iter().filter(|&&opcode| opcode == RESET).count(), 1);
+}
+
+#[test]
+fn an_adapter_that_waits_for_its_program() {
+    // It knows two commands, and says so of all others or says nothing.
+    for manner in [Manner::Refuses(0x01), Manner::Silent] {
+        let mut make = Make::modern();
+        make.maker = 2;
+        make.knows_only = Some((vec![RESET, VERSION], manner));
+        assert_eq!(start(make).1, News::NeedsFirmware { maker: Some(2) });
+    }
+    // It does not even say who made it.
+    let mut make = Make::modern();
+    make.knows_only = Some((vec![RESET], Manner::Refuses(0x01)));
+    assert_eq!(start(make).1, News::NeedsFirmware { maker: None });
+}
+
+#[test]
+fn adapters_that_are_of_no_use() {
+    let (world, news) = start(Make::modern().with(RESET, Manner::Silent));
+    assert_eq!(news, News::Failed(Trouble::NoAnswer));
+    assert_eq!(world.adapter.heard, [RESET; 3], "it gets three tries");
+    assert_eq!(start(Make::modern().with(RESET, Manner::Refuses(3))).1, News::Failed(Trouble::Refused(Status(3))));
+
+    let mut make = Make::modern();
+    make.features |= 1 << 37;
+    assert_eq!(start(make).1, News::Failed(Trouble::NotClassic));
+    let mut make = Make::modern();
+    make.address = [0; 6];
+    assert_eq!(start(make).1, News::Failed(Trouble::NoAddress));
+}
+
+#[test]
+fn an_adapter_that_forgets_to_say_that_it_has_room() {
+    let mut make = Make::modern();
+    make.forgets_room = true;
+    assert!(matches!(start(make).1, News::Ready(_)));
+}
+
+#[test]
+fn an_adapter_that_breaks_down_is_started_again() {
+    let mut world = World::on(Make::modern(), Vec::new());
+    world.adapter.event_in(1, 0x10, &[7]);
+    world.wait_for(1000, |news| matches!(news, News::Ready(_)));
+    world.news.clear();
+    // Twice in a short time more, and it is enough.
+    world.adapter.event_in(1, 0x10, &[7]);
+    world.wait_for(1000, |news| matches!(news, News::Ready(_)));
+    world.adapter.event_in(1, 0x10, &[7]);
+    world.wait_for(1000, |news| *news == News::Failed(Trouble::Hardware(7)));
+    // It can be tried again by hand.
+    world.news.clear();
+    world.order(Order::On);
+    world.wait_for(1000, |news| matches!(news, News::Ready(_)));
+    // Once an hour is not too often.
+    for _ in 0..10 {
+        world.run(3_600_000);
+        world.news.clear();
+        world.adapter.event_in(1, 0x10, &[7]);
+        world.wait_for(1000, |news| matches!(news, News::Ready(_)));
+    }
+}
+
+#[test]
+fn an_adapter_that_dies() {
+    for after in 0..12 {
+        let mut make = Make::modern();
+        make.dies_after = Some(after);
+        let mut world = World::new(make, Vec::new());
+        world.order(Order::On);
+        world.order(Order::Scan);
+        let news = world.wait_for(60_000, |news| matches!(news, News::Failed(_) | News::NeedsFirmware { .. }));
+        // Once it has done what is needed, it seems to work for a while.
+        assert_eq!(world.news.iter().any(|news| matches!(news, News::Ready(_))), after >= 5, "{after}: {news:?}");
+        world.run(10_000);
+        assert_eq!(world.host.next_out(), None, "it is left alone");
+    }
+}
+
+#[test]
+fn switched_off() {
+    let mut world = World::on(Make::modern(), vec![Device::new(1, KEYBOARD, "K480")]);
+    world.order(Order::Scan);
+    world.run(1000);
+    world.order(Order::Off);
+    world.wait_for(200, |news| *news == News::Stopped);
+    assert_eq!(world.adapter.heard.last(), Some(&RESET));
+    let heard = world.adapter.heard.len();
+    world.run(20_000);
+    assert_eq!(world.adapter.heard.len(), heard);
+    // Off is off, and on again.
+    world.news.clear();
+    world.order(Order::Off);
+    world.wait_for(1, |news| *news == News::Stopped);
+    world.order(Order::On);
+    world.wait_for(1000, |news| matches!(news, News::Ready(_)));
+}
+
+#[test]
+fn switched_off_at_every_moment() {
+    for moment in 0..60 {
+        let mut world = World::new(Make::modern(), vec![Device::new(1, KEYBOARD, "K480")]);
+        world.order(Order::On);
+        world.order(Order::Scan);
+        world.run(moment * 10);
+        world.order(Order::Off);
+        world.wait_for(2500, |news| *news == News::Stopped);
+        world.run(1000);
+        assert_eq!(world.host.next_out(), None);
+    }
+    // And an adapter that says nothing any more does not hold it up for long.
+    let mut world = World::on(Make::modern(), Vec::new());
+    world.adapter.make.dies_after = Some(0);
+    world.order(Order::Off);
+    world.wait_for(5500, |news| *news == News::Stopped);
+}
+
+#[test]
+fn the_neighbours() {
+    for (make, can_tell) in [(Make::modern(), true), (Make::old(), false)] {
+        let mut silent = Device::new(3, HEADPHONES, "Ear\u{202E}phones");
+        silent.tells_name = false;
+        silent.strength = -70;
+        let mut hidden = Device::new(4, MOUSE, "Hidden");
+        hidden.is_visible = false;
+        let devices = vec![Device::new(1, KEYBOARD, "K480"), Device::new(2, MOUSE, "Mouse"), silent, hidden];
+        let mut world = World::on(make, devices);
+        assert_eq!(world.host.neighbours().count(), 0);
+        world.order(Order::Scan);
+        world.run(1000);
+        assert_eq!(world.host.neighbours().count(), 3);
+        // The names of those that do not tell them come after the inquiry.
+        assert_eq!(world.neighbour("K480").is_some(), can_tell);
+        for name in ["Earphones", "K480"] {
+            world.wait_for(10_000, |news| matches!(news, News::Seen(seen) if seen.name.as_deref() == Some(name)));
+        }
+        let keyboard = world.neighbour("K480").unwrap();
+        assert_eq!(keyboard.address.to_string(), "34:88:5D:00:00:01");
+        assert_eq!(keyboard.class, Class(KEYBOARD));
+        assert_eq!(keyboard.strength, can_tell.then_some(-50));
+
+        // Nothing changes, so there is no news.
+        world.news.clear();
+        world.run(30_000);
+        assert_eq!(world.news, []);
+        // One goes, one comes nearer.
+        world.adapter.devices.remove(1);
+        world.adapter.devices[0].strength = -30;
+        world.run(70_000);
+        assert!(world.neighbour("Mouse").is_none());
+        assert_eq!(world.news.len(), usize::from(can_tell));
+
+        world.order(Order::Stop);
+        let heard = world.adapter.heard.len();
+        world.run(10_000);
+        assert_eq!(world.adapter.heard.len(), heard);
+        assert!(world.neighbour("K480").is_some(), "what was found stays");
+    }
+}
+
+#[test]
+fn a_device_that_does_not_say_its_name_is_not_asked_for_ever() {
+    let mut device = Device::new(1, KEYBOARD, "");
+    device.tells_name = false;
+    let mut world = World::on(Make::modern(), vec![device]);
+    world.order(Order::Scan);
+    world.run(60_000);
+    assert_eq!(world.adapter.heard.iter().filter(|&&opcode| opcode == NAME).count(), 3);
+    // It was found and has gone: then the inquiry does not wait long either.
+    let mut world = World::on(Make::old(), vec![Device::new(1, KEYBOARD, "K480")]);
+    world.order(Order::Scan);
+    world.run(3000);
+    world.adapter.devices[0].is_there = false;
+    world.run(60_000);
+    assert!(world.adapter.heard.iter().filter(|&&opcode| opcode == INQUIRY).count() >= 7);
+}
+
+#[test]
+fn a_crowd_does_not_hide_what_is_near() {
+    let mut crowd: Vec<Device> = (0..200).map(|index| Device::new(index, HEADPHONES, "Crowd")).collect();
+    crowd.iter_mut().for_each(|device| device.strength = -80);
+    crowd[150] = Device::new(150, KEYBOARD, "K480");
+    let mut world = World::on(Make::modern(), crowd);
+    world.order(Order::Scan);
+    world.run(5000);
+    assert_eq!(world.host.neighbours().count(), MAX_NEIGHBOURS);
+    assert!(world.neighbour("K480").is_some());
+}
+
+#[test]
+fn an_adapter_that_does_not_want_to_look() {
+    for manner in [Manner::Refuses(0x0C), Manner::Silent] {
+        let mut world = World::on(Make::modern().with(INQUIRY, manner), Vec::new());
+        world.order(Order::Scan);
+        world.run(9500);
+        let tries = world.adapter.heard.iter().filter(|&&opcode| opcode == INQUIRY).count();
+        assert!((3..=10).contains(&tries), "{tries}");
+    }
+}
+
+#[test]
+fn an_event_in_pieces() {
+    for piece in [1, 2, 3, 16, 255] {
+        let mut world = World::new(Make::modern(), vec![Device::new(1, KEYBOARD, "K480")]);
+        world.piece = piece;
+        world.order(Order::On);
+        world.order(Order::Scan);
+        world.run(1000);
+        assert!(world.neighbour("K480").is_some(), "{piece}");
+    }
+    // A piece that never comes does not spoil what follows after a while.
+    let mut world = World::on(Make::modern(), vec![Device::new(1, KEYBOARD, "K480")]);
+    world.host.event(&[0x2F, 255, 1], world.now);
+    world.run(1500);
+    world.order(Order::Scan);
+    world.run(1000);
+    assert!(world.neighbour("K480").is_some());
+}
+
+/// An adapter that says anything at all, at any time.
+#[test]
+fn an_adapter_that_talks_nonsense() {
+    let mut dice = Dice(11);
+    for _ in 0..200 {
+        let mut host = Host::new("DuffOS");
+        let mut now = 0;
+        host.order(Order::On, now);
+        host.order(Order::Scan, now);
+        let mut sent = 0u16;
+        for _ in 0..2000 {
+            now += dice.below(400) as u64;
+            while let Some(Out::Command(bytes)) = host.next_out() {
+                sent = u16::from_le_bytes([bytes[0], bytes[1]]);
+            }
+            let mut bytes: Vec<u8> = (0..dice.below(40)).map(|_| dice.next() as u8).collect();
+            match dice.below(8) {
+                // An answer to what it was told, with any content.
+                0..=3 => {
+                    let [low, high] = sent.to_le_bytes();
+                    let status = if dice.below(10) == 0 { dice.next() as u8 } else { 0 };
+                    bytes.splice(0..0, [0x0E, bytes.len() as u8 + 4, dice.below(3) as u8, low, high, status]);
+                }
+                // An event that is understood, with any content.
+                4..=6 => {
+                    let code = [0x01, 0x02, 0x07, 0x0E, 0x0F, 0x22, 0x2F][dice.below(7)];
+                    bytes.splice(0..0, [code, bytes.len() as u8]);
+                }
+                _ => {}
+            }
+            host.event(&bytes, now);
+            while host.next_news().is_some() {}
+            assert!(host.neighbours().count() <= MAX_NEIGHBOURS);
+        }
+    }
+}

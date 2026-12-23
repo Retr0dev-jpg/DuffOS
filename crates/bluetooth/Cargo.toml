@@ -1,0 +1,6 @@
+[package]
+name = "duffos-bluetooth"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "Bluetooth of the classic kind for keyboards and mice: what an adapter is told, what it says, and what is made of it. No hardware and no clock."
