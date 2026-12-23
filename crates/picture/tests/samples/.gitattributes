@@ -1,0 +1,4 @@
+# Pictures, byte for byte.
+* binary
+make.py text eol=lf
+.gitattributes text eol=lf

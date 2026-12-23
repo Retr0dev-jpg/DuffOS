@@ -128,9 +128,9 @@ pub fn probe(bytes: &[u8]) -> Option<(Format, Size)> {
 /// not by the sides asks [`probe`] first and gives the size it says.
 ///
 /// Reading takes more memory than the picture has in the end, which is four bytes
-/// for each pixel. For a PNG, a BMP and a GIF, and a JPEG in one pass, that is a few
-/// rows and 300 KB. A JPEG in several passes takes up to six bytes for each pixel
-/// more, or twelve if every pass has only one of the colours, and with four
+/// for each pixel. In general that is not more than 300 KB and what 160 rows of
+/// the picture have. Beside that a JPEG in several passes takes up to six bytes for
+/// each pixel, or twelve if every pass has only one of the colours, and with four
 /// colours a third more than that. A photograph that has to be turned to the side
 /// is in memory twice while that is done.
 pub fn decode(bytes: &[u8], limit: Size) -> Result<Picture, PictureError> {

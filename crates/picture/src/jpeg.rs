@@ -10,7 +10,7 @@
 //!   descriptions, and puts together again after every segment what was spread
 //!   over several. A file of a few megabytes can keep it busy for hours that way.
 //! * It says nothing when a file ends too early, and makes the rest grey. Whether
-//!   there is an end is looked at here.
+//!   there is an end is looked at here, before any memory is asked for.
 //!
 //! How a photograph has to be turned stands in front of the picture as well
 //! ([`Turn`]).
@@ -21,7 +21,6 @@ use duffos_lang::t;
 use zune_core::colorspace::ColorSpace;
 use zune_core::options::DecoderOptions;
 use zune_jpeg::JpegDecoder;
-use zune_jpeg::errors::DecodeErrors;
 
 use crate::chain::Chain;
 use crate::turn::Turn;
@@ -119,7 +118,8 @@ impl Head {
     fn from_frame(marker: u8, data: &[u8], turn: Turn) -> Result<Self, PictureError> {
         let (&[bits, h0, h1, w0, w1, count], colors) = data.split_first_chunk().ok_or(PictureError::CONTRADICTS)?;
         match marker {
-            0xC0..=0xC3 => {}
+            0xC0..=0xC2 => {}
+            0xC3 => return Err(PictureError::NotSupported(t!("a JPEG without loss"))),
             0xC5..=0xC7 => return Err(PictureError::NotSupported(t!("a JPEG with several sizes in one"))),
             _ => return Err(PictureError::NotSupported(t!("a JPEG with arithmetic coding"))),
         }
@@ -162,8 +162,9 @@ impl Head {
             (false, true) => 4 * samples,
             (false, false) => 0,
         };
-        // Some rows of each colour in full, before and after they are stretched.
-        64 * 1024 + 1024 * u64::from(self.size.width) + bytes
+        // Some rows of each colour, before and after they are stretched. The most
+        // that any of the grids wants was measured: 552 bytes for a column.
+        64 * 1024 + 640 * u64::from(self.size.width) + bytes
     }
 }
 
@@ -185,7 +186,7 @@ fn parts(bytes: &[u8]) -> Result<(Vec<u8>, &[u8], usize), PictureError> {
     let colors = loop {
         let segment = segments.next()?;
         let needed = match segment.marker {
-            0xC0..=0xC3 | HUFFMAN_TABLES | DIVISORS | RESTART_INTERVAL | SCAN => true,
+            0xC0..=0xC2 | HUFFMAN_TABLES | DIVISORS | RESTART_INTERVAL | SCAN => true,
             // Which colours the three or four are. The second name is that of
             // the pictures in a film, which leave out tables everybody knows.
             JFIF => segment.data.starts_with(b"JFIF\0") || segment.data.starts_with(b"AVI1\0"),
@@ -202,33 +203,23 @@ fn parts(bytes: &[u8]) -> Result<(Vec<u8>, &[u8], usize), PictureError> {
     Ok((shown, &bytes[segments.at..], usize::from(colors)))
 }
 
-/// Whether what stands behind the first scan goes on to the marker that ends a
-/// JPEG. Within the packed bits a byte of ones has a zero behind it, so that it
-/// is no marker.
-fn goes_to_the_end(mut data: &[u8]) -> bool {
+/// What stands behind the first scan, up to and with the marker that ends a JPEG.
+/// Within the packed bits a byte of ones has a zero behind it, so that it is no
+/// marker. A file without that marker was cut off, and nobody can say how much of
+/// the picture is missing.
+fn up_to_the_end(data: &[u8]) -> Result<&[u8], PictureError> {
+    let mut at = 0;
     loop {
-        let Some(at) = data.iter().position(|&byte| byte == 0xFF) else { return false };
-        data = &data[at + 1..];
-        let skipped = match data.first().copied() {
-            None => return false,
-            Some(END) => return true,
-            Some(0xFF) => 0,
-            Some(0 | FIRST_RESTART..=LAST_RESTART | TEMPORARY) => 1,
-            Some(_) => match data[1..].first_chunk() {
-                Some(length) => 1 + usize::from(u16::from_be_bytes(*length)),
-                None => return false,
-            },
+        at += data.get(at..).unwrap_or_default().iter().position(|&byte| byte == 0xFF).ok_or(PictureError::ENDS)?;
+        at += match data.get(at + 1).copied() {
+            Some(END) => return Ok(&data[..at + 2]),
+            None | Some(0xFF) => 1,
+            Some(0 | FIRST_RESTART..=LAST_RESTART | TEMPORARY) => 2,
+            Some(_) => {
+                let length = data.get(at + 2..).and_then(<[u8]>::first_chunk).ok_or(PictureError::ENDS)?;
+                2 + usize::from(u16::from_be_bytes(*length))
+            }
         };
-        let Some(rest) = data.get(skipped..) else { return false };
-        data = rest;
-    }
-}
-
-fn reason(error: DecodeErrors) -> PictureError {
-    match error {
-        DecodeErrors::Unsupported(_) => PictureError::NotSupported(t!("a JPEG without loss")),
-        error if error.is_recoverable_eof() => PictureError::ENDS,
-        _ => PictureError::CONTRADICTS,
     }
 }
 
@@ -236,30 +227,26 @@ pub fn decode(bytes: &[u8], limit: Size) -> Result<Picture, PictureError> {
     let head = Head::read(bytes)?;
     head.turn.size(head.size).check_limit(limit)?;
     let (shown, data, colors) = parts(bytes)?;
-    let whole = goes_to_the_end(data);
+    let data = up_to_the_end(data)?;
     let mut pixels = memory::pixels(head.size)?;
-    let work = head.work_bytes(colors < head.colors.len());
-    memory::room(if whole { work } else { 2 * work })?;
+    memory::room(head.work_bytes(colors < head.colors.len()))?;
 
     let options = DecoderOptions::default()
         .set_max_width(head.size.width as usize)
         .set_max_height(head.size.height as usize)
         .jpeg_set_out_colorspace(ColorSpace::RGBA);
     let mut decoder = JpegDecoder::new_with_options(Chain::new([&shown, data, &[]]), options);
-    decoder.decode_headers().map_err(reason)?;
-    // Without the marker at the end the decoder is told that more may come, and
-    // then says so when it wants more. With it, it is not: it would keep a copy
-    // of all it has read, to go on from there.
-    decoder.set_incremental_mode(!whole);
+    let contradicts = |_| PictureError::CONTRADICTS;
+    decoder.decode_headers().map_err(contradicts)?;
     // Of three colours that are red, green and blue already it makes nothing else.
     if decoder.input_colorspace() == Some(ColorSpace::RGB) {
         decoder.set_options(options.jpeg_set_out_colorspace(ColorSpace::RGB));
         let from = pixels.len();
-        decoder.decode_into(&mut memory::as_bytes(&mut pixels)[from..]).map_err(reason)?;
+        decoder.decode_into(&mut memory::as_bytes(&mut pixels)[from..]).map_err(contradicts)?;
         drop(decoder);
         memory::settle::<3>(&mut pixels, |[red, green, blue]| memory::opaque(red, green, blue));
     } else {
-        decoder.decode_into(memory::as_bytes(&mut pixels)).map_err(reason)?;
+        decoder.decode_into(memory::as_bytes(&mut pixels)).map_err(contradicts)?;
         drop(decoder);
         memory::settle::<4>(&mut pixels, |[red, green, blue, _]| memory::opaque(red, green, blue));
     }
