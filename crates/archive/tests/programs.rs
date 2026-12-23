@@ -321,6 +321,39 @@ fn what_other_programs_pack_is_unpacked_here() {
     println!("{used} archives of others unpacked");
 }
 
+/// Something is added to an archive from Linux: a program in it can still be run
+/// there, and a link is a link.
+#[test]
+fn what_is_taken_over_is_the_same_for_others() {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+    let folder = Folder::new();
+    fs::create_dir(folder.at("tree")).unwrap();
+    fs::write(folder.at("tree/run.sh"), "echo here\n").unwrap();
+    fs::set_permissions(folder.at("tree/run.sh"), fs::Permissions::from_mode(0o755)).unwrap();
+    fs::create_dir(folder.at("tree/mine")).unwrap();
+    fs::set_permissions(folder.at("tree/mine"), fs::Permissions::from_mode(0o700)).unwrap();
+    symlink("run.sh", folder.at("tree/link")).unwrap();
+    if !must(&folder.at("tree"), "zip", &["-q", "-r", "-y", "../a.zip", "."]) {
+        return;
+    }
+    let old = fs::read(folder.at("a.zip")).unwrap();
+    let mut new = Vec::new();
+    let mut out = |piece: &[u8]| new.write_all(piece).map_err(|_| Stop);
+    let mut writer = Writer::new(&mut out);
+    for entry in list(&mut &old[..]).unwrap() {
+        writer.add_packed(&mut &old[..], &entry).unwrap();
+    }
+    writer.add_file("added", Some(WHEN), 3, &mut from(b"new")).unwrap();
+    writer.finish().unwrap();
+    fs::write(folder.at("b.zip"), new).unwrap();
+    if must(&folder.0, "unzip", &["-q", "b.zip", "-d", "to"]) {
+        let mode = |name: &str| fs::metadata(folder.at(name)).unwrap().permissions().mode() & 0o777;
+        assert_eq!((mode("to/run.sh"), mode("to/mine")), (0o755, 0o700));
+        assert_eq!(fs::read_link(folder.at("to/link")).unwrap(), Path::new("run.sh"));
+        assert_eq!(fs::read(folder.at("to/added")).unwrap(), b"new");
+    }
+}
+
 /// A file on the disk.
 struct OnDisk(File);
 

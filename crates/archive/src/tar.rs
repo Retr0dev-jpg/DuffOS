@@ -25,7 +25,8 @@ use duffos_fs::Timestamp;
 use duffos_net::time::Zone;
 
 use crate::names::{is_the_folder_itself, safe_name, with_slashes};
-use crate::{ArchiveError, Bytes, Entry, MAX_ENTRIES, MAX_NAME_BYTES, Method, PIECE_BYTES, Stop, from_seconds, to_seconds, unix_text};
+use crate::zip::Along;
+use crate::{ArchiveError, Bytes, Entry, Held, MAX_NAME_BYTES, Method, PIECE_BYTES, Stop, from_seconds, to_seconds, unix_text};
 
 const BLOCK_BYTES: usize = 512;
 /// The most that may stand in front of a file about it.
@@ -115,8 +116,8 @@ pub struct Reader<S> {
     zeros: u64,
     /// The first head was read, so it is a tar.
     begun: bool,
-    /// The things in it so far, and those of them that were left out.
-    count: usize,
+    /// The things in it so far, and how many of them were left out.
+    held: Held,
     left_out: usize,
     finished: bool,
 }
@@ -124,7 +125,7 @@ pub struct Reader<S> {
 impl<S: Source> Reader<S> {
     /// `zone` is that of the clock here: a tar has its times in universal time.
     pub fn new(source: S, zone: Zone) -> Self {
-        Self { source, zone, left: 0, zeros: 0, begun: false, count: 0, left_out: 0, finished: false }
+        Self { source, zone, left: 0, zeros: 0, begun: false, held: Held::default(), left_out: 0, finished: false }
     }
 
     /// The next file or folder, or `None` behind the last one.
@@ -156,13 +157,11 @@ impl<S: Source> Reader<S> {
                 }
                 continue;
             }
-            self.count += 1;
-            if self.count > MAX_ENTRIES {
-                return Err(ArchiveError::TooMany);
-            }
             let about = core::mem::take(&mut about);
             let size = about.size.unwrap_or(size);
             let mut name = with_slashes(&about.name.unwrap_or_else(|| name_in(&head)));
+            self.held.check(&name)?;
+            self.held.add(&name);
             let is_dir = match kind {
                 // Only the name says it in tars of the first years.
                 FILE | b'\0' | b'7' => name.ends_with('/'),
@@ -198,6 +197,7 @@ impl<S: Source> Reader<S> {
                 crc: 0,
                 from: 0,
                 to: 0,
+                along: Along::default(),
             }));
         }
         Ok(None)
@@ -344,13 +344,14 @@ fn read_records(mut records: &[u8], about: &mut About) -> Result<(), ArchiveErro
 pub struct Writer<'a> {
     out: &'a mut dyn FnMut(&[u8]) -> Result<(), Stop>,
     zone: Zone,
+    held: Held,
 }
 
 impl<'a> Writer<'a> {
     /// `out` gets the bytes one behind the other. `zone` is that of the clock
     /// the times are by.
     pub fn new(out: &'a mut dyn FnMut(&[u8]) -> Result<(), Stop>, zone: Zone) -> Self {
-        Self { out, zone }
+        Self { out, zone, held: Held::default() }
     }
 
     /// Adds a folder. One that is not empty need not be added: a file brings the
@@ -412,6 +413,8 @@ impl<'a> Writer<'a> {
     /// Writes the head of something, and in front of it what has no room there.
     fn put_head(&mut self, name: &str, kind: u8, size: u64, time: Option<Timestamp>) -> Result<(), ArchiveError> {
         const MAX_OCTAL: u64 = 0o777_7777_7777;
+        self.held.check(name)?;
+        self.held.add(name);
         let mut records = String::new();
         if name.len() > NAME.len() {
             records.push_str(&record("path", name));
@@ -420,13 +423,18 @@ impl<'a> Writer<'a> {
             records.push_str(&record("size", &format!("{size}")));
         }
         let changed = to_seconds(time, self.zone).and_then(|seconds| u64::try_from(seconds).ok()).unwrap_or(0);
+        // From the year 2242 on.
+        if changed > MAX_OCTAL {
+            records.push_str(&record("mtime", &format!("{changed}")));
+        }
+        let [size, changed] = [size, changed].map(|number| if number > MAX_OCTAL { 0 } else { number });
         if !records.is_empty() {
             let about = head("PaxHeaders/about", ABOUT_THE_NEXT, records.len() as u64, changed);
             (self.out)(&about)?;
             (self.out)(records.as_bytes())?;
             self.put_zeros(zeros_behind(records.len() as u64))?;
         }
-        (self.out)(&head(name, kind, if size > MAX_OCTAL { 0 } else { size }, changed))?;
+        (self.out)(&head(name, kind, size, changed))?;
         Ok(())
     }
 }
@@ -468,7 +476,7 @@ fn head(name: &str, kind: u8, size: u64, changed: u64) -> [u8; BLOCK_BYTES] {
 mod tests {
     use super::*;
     use crate::testing::{Numbers, from};
-    use crate::{gzip, total_size};
+    use crate::{MAX_ALL_NAMES_BYTES, MAX_ENTRIES, gzip, total_size};
 
     const WHEN: Timestamp = Timestamp { year: 2026, month: 12, day: 6, hour: 12, minute: 50, second: 11 };
     /// Rome in winter.
@@ -682,38 +690,69 @@ mod tests {
         assert!(matches!(read(Plain::new(&mut &long[..])), Err(ArchiveError::Name { .. })));
     }
 
-    /// A small file that unpacks to heads without an end.
-    #[test]
-    fn there_is_a_limit_to_the_number_of_things() {
-        struct Endless(u64);
-        impl Source for Endless {
-            fn read(&mut self, buffer: &mut [u8]) -> Result<usize, ArchiveError> {
-                let head = head("a", FILE, 0, 0);
-                let at = (self.0 % BLOCK_BYTES as u64) as usize;
-                let count = buffer.len().min(BLOCK_BYTES - at);
-                buffer[..count].copy_from_slice(&head[at..at + count]);
-                self.0 += count as u64;
-                Ok(count)
-            }
+    /// A tar that is the same thing again and again. Packed, it is a small file.
+    struct Endless {
+        thing: Vec<u8>,
+        at: usize,
+    }
 
-            fn skip(&mut self, count: u64) -> Result<(), ArchiveError> {
-                self.0 += count;
-                Ok(())
-            }
-
-            fn finish(&mut self) -> Result<(), ArchiveError> {
-                Ok(())
-            }
+    impl Source for Endless {
+        fn read(&mut self, buffer: &mut [u8]) -> Result<usize, ArchiveError> {
+            let rest = &self.thing[self.at % self.thing.len()..];
+            let count = buffer.len().min(rest.len());
+            buffer[..count].copy_from_slice(&rest[..count]);
+            self.at += count;
+            Ok(count)
         }
-        let mut reader = Reader::new(Endless(0), ZONE);
-        let mut count = 0;
-        let error = loop {
-            match reader.next_entry() {
-                Ok(_) => count += 1,
-                Err(error) => break error,
+
+        fn skip(&mut self, count: u64) -> Result<(), ArchiveError> {
+            self.at += count as usize;
+            Ok(())
+        }
+
+        fn finish(&mut self) -> Result<(), ArchiveError> {
+            Ok(())
+        }
+    }
+
+    /// So many things are read, and then there is an error. What is written ends
+    /// at the same place.
+    #[test]
+    fn there_is_a_limit_to_what_is_in_memory() {
+        let long = "a folder with a long name/".repeat(60) + "file";
+        for (name, most, why) in [
+            ("a", MAX_ENTRIES, ArchiveError::TooMany),
+            (&long, MAX_ALL_NAMES_BYTES / long.len(), ArchiveError::TooLarge),
+        ] {
+            let mut thing = written(&[(name, Some(b""))]);
+            thing.truncate(thing.len() - 2 * BLOCK_BYTES);
+            let mut reader = Reader::new(Endless { thing, at: 0 }, ZONE);
+            for number in 0..most {
+                assert!(matches!(reader.next_entry(), Ok(Some(_))), "{number}");
             }
-        };
-        assert_eq!((count, error), (MAX_ENTRIES, ArchiveError::TooMany));
+            assert_eq!(reader.next_entry(), Err(why.clone()));
+
+            let mut ignore = |_: &[u8]| Ok(());
+            let mut writer = Writer::new(&mut ignore, ZONE);
+            (0..most).for_each(|_| writer.add_file(name, None, 0, &mut from(b"")).unwrap());
+            assert_eq!(writer.add_file(name, None, 0, &mut from(b"")), Err(why));
+        }
+    }
+
+    /// Eleven digits in base eight end in the year 2242.
+    #[test]
+    fn a_time_may_be_far_away() {
+        for (year, records) in [(2242, false), (2243, true), (9999, true)] {
+            let time = Timestamp { year, month: 2, ..WHEN };
+            let mut tar = Vec::new();
+            let mut out = |piece: &[u8]| {
+                tar.extend_from_slice(piece);
+                Ok(())
+            };
+            Writer::new(&mut out, ZONE).add_file("a", Some(time), 0, &mut from(b"")).unwrap();
+            assert_eq!((tar[KIND] == ABOUT_THE_NEXT, tar.len() > BLOCK_BYTES), (records, records), "{year}");
+            assert_eq!(read(Plain::new(&mut &tar[..])).unwrap()[0].0.modified, Some(time));
+        }
     }
 
     #[test]

@@ -10,7 +10,7 @@ use duffos_fs::crc::Crc32;
 use super::read::find_data;
 use super::*;
 use crate::deflate::Deflater;
-use crate::{ArchiveError, Bytes, Entry, Method, PIECE_BYTES, Stop, read_exactly};
+use crate::{ArchiveError, Bytes, Entry, Held, Method, PIECE_BYTES, Stop, read_exactly};
 
 /// A file that is said to be longer than this gets numbers of 64 bits. It is
 /// not quite what 32 bits can say, because packing can make it a little longer.
@@ -20,7 +20,8 @@ const LONG_FILE_BYTES: u64 = 0xFFF0_0000;
 struct Written {
     /// With a `/` at the end for a folder.
     name: String,
-    is_dir: bool,
+    system: u8,
+    attributes: u32,
     flags: u16,
     method: u16,
     time: (u16, u16),
@@ -39,13 +40,14 @@ pub struct Writer<'a> {
     /// The bytes that `out` has got. The tests begin with more than none.
     pub(super) at: u64,
     written: Vec<Written>,
+    held: Held,
     deflater: Deflater,
     buffer: Vec<u8>,
 }
 
 impl<'a> Writer<'a> {
     pub fn new(out: &'a mut dyn FnMut(&[u8]) -> Result<(), Stop>) -> Self {
-        Self { out, at: 0, written: Vec::new(), deflater: Deflater::new(), buffer: vec![0; PIECE_BYTES] }
+        Self { out, at: 0, written: Vec::new(), held: Held::default(), deflater: Deflater::new(), buffer: vec![0; PIECE_BYTES] }
     }
 
     fn put(&mut self, data: &[u8]) -> Result<(), ArchiveError> {
@@ -92,9 +94,12 @@ impl<'a> Writer<'a> {
         if is_dir && !name.ends_with('/') {
             name.push('/');
         }
+        self.held.check(&name)?;
         Ok(Written {
             name,
-            is_dir,
+            // MS-DOS, which has little to say about a file.
+            system: 0,
+            attributes: if is_dir { FOLDER_ATTRIBUTE } else { 0 },
             flags: UTF_8,
             method: Method::Stored.number(),
             time: to_dos(time),
@@ -105,12 +110,18 @@ impl<'a> Writer<'a> {
         })
     }
 
+    /// Something is in the archive as a whole, and the directory will name it.
+    fn keep(&mut self, thing: Written) {
+        self.held.add(&thing.name);
+        self.written.push(thing);
+    }
+
     /// Adds a folder. One that is not empty need not be added: a file brings
     /// the folders in its name along.
     pub fn add_folder(&mut self, name: &str, time: Option<Timestamp>) -> Result<(), ArchiveError> {
         let thing = self.thing(name, true, time)?;
         self.put_head(&thing, false)?;
-        self.written.push(thing);
+        self.keep(thing);
         Ok(())
     }
 
@@ -132,7 +143,7 @@ impl<'a> Writer<'a> {
         let mut count = read(&mut self.buffer)?;
         if count == 0 {
             self.put_head(&thing, false)?;
-            self.written.push(thing);
+            self.keep(thing);
             return Ok(());
         }
         thing.flags |= DESCRIBED_BEHIND;
@@ -174,7 +185,7 @@ impl<'a> Writer<'a> {
         thing.crc = crc.value();
         thing.packed = self.at - data_from;
         self.put_descriptor(&thing, wide)?;
-        self.written.push(thing);
+        self.keep(thing);
         Ok(())
     }
 
@@ -196,19 +207,28 @@ impl<'a> Writer<'a> {
     /// Takes something over from another archive, as it is packed there. This is
     /// how files are added to an archive that is there already: a new one is
     /// made of what is in it and of them, and takes its place.
+    ///
+    /// What only other systems understand of it goes along: a program of Unix can
+    /// be run there afterwards, and a link is still one. Comments, and fields
+    /// that nothing here knows, do not.
     pub fn add_packed(&mut self, bytes: &mut dyn Bytes, entry: &Entry) -> Result<(), ArchiveError> {
+        let new = self.thing(&entry.name, entry.is_dir, entry.modified)?;
+        let thing = Written { system: entry.along.system, attributes: entry.along.attributes, ..new };
         if entry.is_dir {
-            return self.add_folder(&entry.name, entry.modified);
+            self.put_head(&thing, false)?;
+            self.keep(thing);
+            return Ok(());
         }
         if entry.encrypted {
             return Err(ArchiveError::Encrypted);
         }
         let thing = Written {
+            flags: thing.flags | entry.along.flags,
             method: entry.method.number(),
             crc: entry.crc,
             size: entry.size,
             packed: entry.packed,
-            ..self.thing(&entry.name, false, entry.modified)?
+            ..thing
         };
         let from = find_data(bytes, entry)?;
         self.put_head(&thing, thing.size.max(thing.packed) >= u64::from(SEE_64))?;
@@ -220,7 +240,7 @@ impl<'a> Writer<'a> {
             self.at += count as u64;
             done += count as u64;
         }
-        self.written.push(thing);
+        self.keep(thing);
         Ok(())
     }
 
@@ -281,9 +301,10 @@ fn central(thing: &Written) -> Vec<u8> {
 
     let mut head = Vec::with_capacity(CENTRAL_BYTES + thing.name.len() + wide.len() + 4);
     head.extend(CENTRAL.to_le_bytes());
-    // Made by, and needed. The upper half of the first one says that the
-    // attributes are those of MS-DOS.
-    head.extend([version.to_le_bytes(); 2].concat());
+    // Made by, and needed. The upper half of the first one says whose the
+    // attributes are.
+    head.extend((version | u16::from(thing.system) << 8).to_le_bytes());
+    head.extend(version.to_le_bytes());
     head.extend(thing.flags.to_le_bytes());
     head.extend(thing.method.to_le_bytes());
     head.extend(thing.time.1.to_le_bytes());
@@ -295,7 +316,7 @@ fn central(thing: &Written) -> Vec<u8> {
     head.extend(if wide.is_empty() { 0 } else { wide.len() as u16 + 4 }.to_le_bytes());
     // No comment, the first part, and nothing about whether it is text.
     head.extend([0; 6]);
-    head.extend(if thing.is_dir { FOLDER_ATTRIBUTE } else { 0 }.to_le_bytes());
+    head.extend(thing.attributes.to_le_bytes());
     head.extend(from.to_le_bytes());
     head.extend(thing.name.as_bytes());
     if !wide.is_empty() {

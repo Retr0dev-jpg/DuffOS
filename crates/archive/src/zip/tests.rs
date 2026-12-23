@@ -5,7 +5,7 @@ use miniz_oxide::deflate::compress_to_vec;
 use super::read::crc_of;
 use super::*;
 use crate::testing::{FarBehind, Numbers, from};
-use crate::{ArchiveError, Bytes, Entry, MAX_ENTRIES, Method, Stop, total_size};
+use crate::{ArchiveError, Bytes, Entry, MAX_ALL_NAMES_BYTES, MAX_ENTRIES, Method, Stop, total_size};
 
 const WHEN: Timestamp = Timestamp { year: 2026, month: 12, day: 6, hour: 12, minute: 50, second: 10 };
 
@@ -298,6 +298,40 @@ fn files_are_taken_over_as_they_are_packed() {
     }
 }
 
+/// What nothing here understands, others need: without the flags nobody can unpack
+/// what is packed in the oldest way, and without the attributes a program of Unix
+/// is no program any more, and a link a short text.
+#[test]
+fn what_others_say_about_a_file_is_taken_over() {
+    let unix = |mode: u32| Raw { made_by: 3 << 8 | 30, attributes: mode << 16, ..Raw::stored("", b"where to") };
+    let old = archive(&[
+        Raw { name: b"imploded".into(), method: 6, flags: HOW_PACKED | UTF_8 | 1 << 14, ..unix(0o100_644) },
+        Raw { name: b"program".into(), ..unix(0o100_755) },
+        Raw { name: b"link".into(), ..unix(0o120_777) },
+        Raw { name: b"folder/".into(), size: 0, packed: 0, crc: 0, data: Vec::new(), ..unix(0o040_700) },
+        Raw { name: b"hidden".into(), attributes: 2, ..Raw::stored("", b"x") },
+    ]);
+    let mut new = Vec::new();
+    let mut out = |piece: &[u8]| {
+        new.extend_from_slice(piece);
+        Ok(())
+    };
+    let mut writer = Writer::new(&mut out);
+    let before = entries(&old).unwrap();
+    before.iter().for_each(|entry| writer.add_packed(&mut &old[..], entry).unwrap());
+    writer.finish().unwrap();
+    let after = entries(&new).unwrap();
+    for (before, after) in before.iter().zip(&after) {
+        assert_eq!(*after, Entry { from: after.from, to: after.to, ..before.clone() });
+    }
+    assert_eq!(after.len(), 5);
+    // The two flags are in the head of the file as well, and no other of the old
+    // ones is.
+    assert_eq!((u16_at(&new, 6), u16_at(&new, 8)), (HOW_PACKED | UTF_8, 6));
+    let directory = new.windows(4).position(|bytes| bytes == CENTRAL.to_le_bytes()).unwrap();
+    assert_eq!((new[directory + 5], u16_at(&new, directory + 8), u32_at(&new, directory + 38)), (3, HOW_PACKED | UTF_8, 0o100_644 << 16));
+}
+
 /// The files behind four gigabytes, whose places have no room in 32 bits.
 #[test]
 fn an_archive_may_be_longer_than_32_bits_say() {
@@ -353,6 +387,11 @@ fn as_many_files_as_there_may_be() {
         for number in 0..count {
             writer.add_file(&format!("{number}"), None, 0, &mut from(b"")).unwrap();
         }
+        if count == MAX_ENTRIES {
+            // Nobody could unpack it here, and the others are not lost.
+            assert_eq!(writer.add_file("one more", None, 0, &mut from(b"")), Err(ArchiveError::TooMany));
+            assert_eq!(writer.add_folder("one more", None), Err(ArchiveError::TooMany));
+        }
         writer.finish().unwrap();
         archive
     };
@@ -361,16 +400,39 @@ fn as_many_files_as_there_may_be() {
         let found = entries(&write(count)).unwrap();
         assert_eq!((found.len(), found[count - 1].name.clone()), (count, format!("{}", count - 1)));
     }
-    let too_many = write(MAX_ENTRIES + 1);
-    assert_eq!(entries(&too_many), Err(ArchiveError::TooMany));
 
     // Old writers left out what 16 bits do not say.
-    let files: Vec<Raw> = (0..65_540).map(|number| Raw::stored(&format!("{number}"), b"")).collect();
-    assert_eq!(entries(&archive(&files)).unwrap().len(), 65_540);
-    let (mut one_less, directory) = without_end(&files);
+    let files: Vec<Raw> = (0..=MAX_ENTRIES).map(|number| Raw::stored(&format!("{number}"), b"")).collect();
+    assert_eq!(entries(&archive(&files)), Err(ArchiveError::TooMany));
+    let files = &files[..65_540];
+    assert_eq!(entries(&archive(files)).unwrap().len(), 65_540);
+    let (mut one_less, directory) = without_end(files);
     let directory_bytes = one_less.len() as u32 - directory;
     one_less.extend(end(5, directory_bytes, directory, b""));
     assert_eq!(damaged(entries(&one_less)), "its list of contents is not complete");
+}
+
+/// Names are in memory, all of them at once.
+#[test]
+fn names_have_so_much_room_and_no_more() {
+    let front = "a folder with a long name/".repeat(60);
+    let name = |number: usize| format!("{front}{number:06}");
+    let count = MAX_ALL_NAMES_BYTES / name(0).len();
+    let mut archive = Vec::new();
+    let mut out = |piece: &[u8]| {
+        archive.extend_from_slice(piece);
+        Ok(())
+    };
+    let mut writer = Writer::new(&mut out);
+    for number in 0..count {
+        writer.add_file(&name(number), None, 0, &mut from(b"")).unwrap();
+    }
+    assert_eq!(writer.add_file(&name(count), None, 0, &mut from(b"")), Err(ArchiveError::TooLarge));
+    writer.finish().unwrap();
+    assert_eq!(entries(&archive).unwrap().len(), count);
+
+    let files: Vec<Raw> = (0..=count).map(|number| Raw::stored(&name(number), b"")).collect();
+    assert_eq!(entries(&self::archive(&files)), Err(ArchiveError::TooLarge));
 }
 
 #[test]

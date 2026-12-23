@@ -51,6 +51,9 @@ const LOCATOR_BYTES: usize = 20;
 const ENCRYPTED: u16 = 1;
 const DESCRIBED_BEHIND: u16 = 1 << 3;
 const UTF_8: u16 = 1 << 11;
+/// Two flags about the way a file is packed. In the oldest one ("implode") and in
+/// LZMA nobody can unpack it without them.
+const HOW_PACKED: u16 = 0b110;
 
 /// The field with numbers of 64 bits, and the one with the name in UTF-8.
 const EXTRA_64: u16 = 0x0001;
@@ -67,6 +70,18 @@ const VERSION_64: u16 = 45;
 
 /// The attribute that MS-DOS has for a folder.
 const FOLDER_ATTRIBUTE: u32 = 0x10;
+
+/// What the directory says about something that means nothing here, and something
+/// to others. It goes along when the thing is taken over into another archive.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Along {
+    /// The system of whoever packed it, which says what the attributes mean.
+    system: u8,
+    /// Those of Unix say who may run a program, and what is a link.
+    attributes: u32,
+    /// Of the flags, those of [`HOW_PACKED`].
+    flags: u16,
+}
 
 fn u16_at(bytes: &[u8], at: usize) -> u16 {
     u16::from_le_bytes([bytes[at], bytes[at + 1]])

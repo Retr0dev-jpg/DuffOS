@@ -9,12 +9,10 @@ use duffos_fs::crc::Crc32;
 use super::*;
 use crate::deflate::Inflater;
 use crate::names::{is_the_folder_itself, with_slashes};
-use crate::{ArchiveError, Bytes, Entry, MAX_ENTRIES, MAX_NAME_BYTES, Method, PIECE_BYTES, Stop, read_exactly};
+use crate::{ArchiveError, Bytes, Entry, Held, MAX_NAME_BYTES, Method, PIECE_BYTES, Stop, read_exactly};
 
 /// The longest comment behind an archive.
 const MAX_COMMENT_BYTES: usize = u16::MAX as usize;
-/// The bytes all names of an archive may have together.
-const MAX_ALL_NAMES_BYTES: usize = 32 * 1024 * 1024;
 
 const NOT_WHERE_IT_SAYS: ArchiveError = ArchiveError::Damaged("its list of contents is not where it says");
 
@@ -220,8 +218,7 @@ pub fn list(bytes: &mut dyn Bytes) -> Result<Vec<Entry>, ArchiveError> {
         used: 0,
     };
     let mut entries = Vec::new();
-    let mut names_bytes = 0;
-    let mut count = 0;
+    let mut held = Held::default();
     // Less than a head at the end is seen by the count.
     while window.left() >= CENTRAL_BYTES as u64 {
         let head = window.take(CENTRAL_BYTES)?;
@@ -232,18 +229,12 @@ pub fn list(bytes: &mut dyn Bytes) -> Result<Vec<Entry>, ArchiveError> {
             SIGNATURE => break,
             _ => return Err(ArchiveError::Damaged("its list of contents makes no sense")),
         }
-        if count == MAX_ENTRIES {
-            return Err(ArchiveError::TooMany);
-        }
-        count += 1;
         let entry = read_entry(&mut window, &head, &ending)?;
-        names_bytes += entry.name.len();
-        if names_bytes > MAX_ALL_NAMES_BYTES {
-            return Err(ArchiveError::TooLarge);
-        }
+        held.check(&entry.name)?;
+        held.add(&entry.name);
         entries.push(entry);
     }
-    if count as u64 & ending.count_mask != ending.count {
+    if held.things as u64 & ending.count_mask != ending.count {
         return Err(ArchiveError::Damaged("its list of contents is not complete"));
     }
     find_ends(&mut entries, ending.directory)?;
@@ -298,7 +289,8 @@ fn read_entry(window: &mut Window, head: &[u8; CENTRAL_BYTES], ending: &Ending) 
     // At least so far. How long the name and the rest of its own head are is
     // known when that is read.
     let to = from.checked_add(LOCAL_BYTES as u64).and_then(|place| place.checked_add(packed)).ok_or(ArchiveError::ENDS)?;
-    Ok(Entry { name, is_dir: slash || marked, size, packed, modified, method, encrypted: flags & ENCRYPTED != 0, crc, from, to })
+    let along = Along { system: made_by, attributes, flags: flags & HOW_PACKED };
+    Ok(Entry { name, is_dir: slash || marked, size, packed, modified, method, encrypted: flags & ENCRYPTED != 0, crc, from, to, along })
 }
 
 /// Finds out where the bytes that belong to each file end at the latest: where

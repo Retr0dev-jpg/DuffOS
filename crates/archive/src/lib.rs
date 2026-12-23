@@ -49,6 +49,9 @@ pub use zip::{Writer, extract, list};
 pub const MAX_ENTRIES: usize = 128 * 1024;
 /// The longest name of a thing in an archive, in bytes, with all its folders.
 pub const MAX_NAME_BYTES: usize = 4096;
+/// The bytes that all names of an archive may have together. They are in memory
+/// at the same time, and a hundred megabytes of them pack to one.
+pub const MAX_ALL_NAMES_BYTES: usize = 32 * 1024 * 1024;
 
 /// So many bytes are unpacked, or read to be packed, in one go.
 const PIECE_BYTES: usize = 32 * 1024;
@@ -95,6 +98,31 @@ fn read_exactly(bytes: &mut dyn Bytes, at: u64, buffer: &mut [u8]) -> Result<(),
         }
     }
     Ok(())
+}
+
+/// How much of an archive is in memory while it is listed or made: every thing in
+/// it with its name. Reading and writing have the same limits, so that nothing is
+/// packed here that cannot be unpacked here.
+#[derive(Default)]
+struct Held {
+    things: usize,
+    names_bytes: usize,
+}
+
+impl Held {
+    /// Whether there is room for one more thing.
+    fn check(&self, name: &str) -> Result<(), ArchiveError> {
+        if self.things == MAX_ENTRIES {
+            return Err(ArchiveError::TooMany);
+        }
+        if name.len() > MAX_ALL_NAMES_BYTES - self.names_bytes { Err(ArchiveError::TooLarge) } else { Ok(()) }
+    }
+
+    /// Counts a thing for which there is room.
+    fn add(&mut self, name: &str) {
+        self.things += 1;
+        self.names_bytes += name.len();
+    }
 }
 
 /// How a file is packed in a ZIP archive.
@@ -165,6 +193,7 @@ pub struct Entry {
     /// next thing does.
     from: u64,
     to: u64,
+    along: zip::Along,
 }
 
 /// The bytes all of these need together. What they claim may be more than
@@ -224,7 +253,8 @@ pub enum ArchiveError {
     /// There are more things in it than [`MAX_ENTRIES`].
     TooMany,
     /// There is more in it than the caller has room for, or more than the kind
-    /// of archive can hold.
+    /// of archive can hold, or its names are longer than
+    /// [`MAX_ALL_NAMES_BYTES`] together.
     TooLarge,
     /// A file was shorter than its length said when it was packed.
     Shorter,
