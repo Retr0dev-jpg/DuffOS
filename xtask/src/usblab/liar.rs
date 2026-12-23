@@ -135,7 +135,10 @@ const LIES: &[Lie] = &[
     }),
     ("interface-twice", || Story::with(&[boot_keyboard(0, REPORTS), boot_mouse(0, 0x82)].concat())),
     ("two-hundred-interfaces", || {
-        let body: Vec<u8> = (0..200).flat_map(|number| boot_keyboard(number, REPORTS)).collect();
+        // Without the descriptors for their reports, or it would be more than
+        // QEMU hands over in one request.
+        let keyboard = |number| [interface(number, 1, 1, 1), endpoint(REPORTS, INTERRUPT, 8, 10)].concat();
+        let body: Vec<u8> = (0..200).flat_map(keyboard).collect();
         Story::of(vec![configuration(1, 200, &body)])
     }),
     ("control-endpoint", || Story::with(&boot_keyboard(0, 0x80))),
@@ -284,16 +287,17 @@ mod tests {
         assert_eq!((whole("total-too-large").len(), &whole("total-too-large")[2..4]), (34, &4000u16.to_le_bytes()[..]));
         assert_eq!((whole("total-too-small").len(), whole("total-too-small")[2]), (34, 3));
         assert_eq!(whole("five-bytes").len(), 5);
-        assert_eq!(whole("two-hundred-interfaces").len(), 9 + 200 * 25);
+        assert_eq!(whole("two-hundred-interfaces").len(), 9 + 200 * 16);
         assert_eq!(plugged("no-configuration").descriptors.device[17], 0);
         let many = plugged("many-configurations").descriptors;
         assert_eq!((many.device[17], many.configurations.len()), (255, 255));
         assert_eq!(plugged("second-configuration").descriptors.configuration(7).unwrap().len(), 34);
-        // What QEMU is told of them never has more than there is room for, and no
-        // endpoint without an interval.
+        // QEMU hands over 4096 bytes in one request and no more, and takes no
+        // endpoint for reports without an interval.
         for (name, _) in LIES {
             for configuration in &plugged(name).descriptors.configurations {
                 let tables = Tables::of(configuration);
+                assert!(configuration.len() <= 4096, "{name}");
                 assert!(tables.endpoints.iter().all(|endpoint| matches!(endpoint.kind, 0 | 255) || endpoint.interval > 0), "{name}");
             }
         }

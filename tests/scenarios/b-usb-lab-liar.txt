@@ -1,0 +1,65 @@
+# USB devices whose descriptors are not as they should be. What a device says
+# about itself comes from its maker, or from somebody who wants to break in with
+# it, so none of it may stop the system. A stick with a small computer in it can be
+# all of these.
+#
+# The runner plays them one after the other on the same port. DuffOS uses what
+# can be used, and says of the rest why it is not. The first is there when the
+# system starts, for the firmware as well. The keyboard of the computer is a PS/2
+# one, and the last device is as it should be: nothing is left over from the
+# others.
+option features test-mirror,start-windows
+option usb-lab liar length-zero
+wait-serial "[FAILED] USB device on port 5 — its configuration descriptor cannot be used: a descriptor has an impossible length" 120
+wait-serial "shell? /> " 120
+
+usb-lab plug length-beyond
+wait-serial "[  OK  ] Detected USB device on port 5: Lab Liar [1209:0003], full-speed, keyboard\n" 20
+wait-serial "[  OK  ] Started USB keyboard driver for the device on port 5 (boot protocol, US layout)" 20
+usb-lab plug total-too-large
+wait-serial "[ INFO ] USB device on port 5 was removed: Lab Liar [1209:0003], keyboard\n" 20
+wait-serial "[  OK  ] Started USB keyboard driver for the device on port 5 (boot protocol, US layout)" 20
+usb-lab plug total-too-small
+wait-serial "[ INFO ] USB device on port 5 is not used: Lab Liar [1209:0003], full-speed, function without a driver" 20
+usb-lab plug header-cut
+wait-serial "[FAILED] USB device on port 5 — its configuration descriptor cannot be used: a descriptor has an impossible length" 20
+usb-lab plug five-bytes
+wait-serial "[FAILED] USB device on port 5 — its configuration descriptor cannot be used: the descriptor is too short" 20
+usb-lab plug more-interfaces
+wait-serial "[  OK  ] Detected USB device on port 5: Lab Liar [1209:0003], full-speed, keyboard, mouse (and 1 interface without a driver)" 20
+wait-serial "[  OK  ] Started USB mouse driver for the device on port 5 (boot protocol" 20
+usb-lab plug interface-twice
+wait-serial "[  OK  ] Detected USB device on port 5: Lab Liar [1209:0003], full-speed, keyboard\n" 20
+wait-serial "[  OK  ] Started USB keyboard driver for the device on port 5 (boot protocol, US layout)" 20
+
+# Two hundred keyboards on one endpoint, and a keyboard on the endpoint that
+# requests go over: neither is set up, and the controller is not asked to.
+usb-lab plug two-hundred-interfaces
+wait-serial "[FAILED] USB device on port 5 — its endpoints could not be set up: request does not fit the device" 20
+usb-lab plug control-endpoint
+wait-serial "[FAILED] USB device on port 5 — its endpoints could not be set up: request does not fit the device" 20
+usb-lab plug association
+wait-serial "[  OK  ] Detected USB device on port 5: Lab Liar [1209:0003], full-speed, keyboard\n" 20
+wait-serial "[  OK  ] Started USB keyboard driver for the device on port 5 (boot protocol, US layout)" 20
+usb-lab plug no-configuration
+wait-serial "[FAILED] USB device on port 5 — it has no configuration" 20
+usb-lab plug many-configurations
+wait-serial "[ INFO ] USB device on port 5 is not used: Lab Liar [1209:0003], full-speed, vendor-specific function" 20
+
+# This one does not lie. What it can be used as is in its second configuration,
+# as with devices that begin with one for the driver of their maker.
+usb-lab plug second-configuration
+wait-serial "[  OK  ] Started USB keyboard driver for the device on port 5 (boot protocol, US layout)" 20
+wait-usb "liar: configuration 7"
+usb-lab unplug
+wait-serial "[ INFO ] USB device on port 5 was removed: Lab Liar [1209:0003], keyboard\n" 20
+
+line "echo still here"
+wait-serial "shell! echo still here\nshell| still here\nshell? /> " 20
+line "shutdown"
+wait-exit 60
+expect-serial "[  OK  ] Stopped USB task"
+expect-serial "[  OK  ] Stopped USB controller at 00:02.0"
+expect-serial "Powering off: entering ACPI sleep state S5"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"
