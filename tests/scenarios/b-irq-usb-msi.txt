@@ -17,6 +17,7 @@ mouse-to 325 194
 mouse-click
 wait-serial "explorer| /Home: 3 items, selected Pictures" 20
 key alt-tab
+wait-serial "desktop| focus 2" 10
 
 # The disk: 880 KB are read and written, and read again.
 line "cat samples/numbers.txt samples/numbers.txt samples/numbers.txt samples/numbers.txt > tmp/a"
