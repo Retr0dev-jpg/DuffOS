@@ -3,6 +3,7 @@
 //!
 //! * [`adapter`] finds the adapter and says what the stack needs of one,
 //! * [`rings`] hands frames between an adapter and its driver,
+//! * [`interrupt`] has the adapter say when one has come in,
 //! * `port` hands frames between the adapter and the stack,
 //! * `address` gets the computer its address (DHCP, or set by hand) and
 //!   follows the cable,
@@ -32,6 +33,7 @@
 pub mod adapter;
 pub mod address;
 pub mod clock;
+pub mod interrupt;
 pub mod names;
 mod port;
 pub mod rings;

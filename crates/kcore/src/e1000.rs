@@ -366,6 +366,14 @@ impl Family {
         !matches!(self, Family::Pci | Family::Express)
     }
 
+    /// Whether the adapter can be had to interrupt by message (MSI): all but
+    /// those for the old PCI bus. One in a chipset does not say that it is a
+    /// device of PCI Express, for there is no bus between it and the chipset,
+    /// so its place among the devices does not tell.
+    pub const fn interrupts_by_message(self) -> bool {
+        !matches!(self, Family::Pci)
+    }
+
     /// How the EEPROM is read. A chipset has none for its adapter: the
     /// address is in the flash memory of the board, and the reset loads it.
     pub const fn eeprom(self) -> Option<Eeprom> {
@@ -624,6 +632,7 @@ mod tests {
         ];
         assert_eq!(all.map(Family::eeprom)[..3], [Some(Eeprom::Classic), Some(Eeprom::Compact), None]);
         assert_eq!(all.map(Family::groups), [128, 128, 32, 32, 32, 32]);
+        assert_eq!(all.map(Family::interrupts_by_message), [false, true, true, true, true, true]);
         assert_eq!(all.map(|family| family.gaps().is_some()), [true, false, false, false, false, false]);
         assert_eq!(all.map(|family| family.faults().len()), [0, 1, 1, 4, 2, 3]);
         for family in all {

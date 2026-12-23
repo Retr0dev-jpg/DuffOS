@@ -191,11 +191,6 @@ impl Device {
         layout::decode_bar(value, mask, upper)
     }
 
-    /// Whether this is a device of PCI Express, and not of the older bus.
-    pub fn is_express(&self) -> bool {
-        layout::capabilities(self.reader()).any(|entry| entry.id == layout::capability::EXPRESS)
-    }
-
     /// Reads the configuration space for the functions of `duffos_kcore::pci`.
     fn reader(&self) -> impl Fn(u8) -> u32 + Copy {
         let location = self.location;
