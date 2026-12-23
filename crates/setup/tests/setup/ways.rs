@@ -15,7 +15,7 @@ use duffos_setup::{
 
 use super::disk::{Contents, Fails, Recorder, Rng};
 use super::looks::lose_a_file;
-use super::repairs::change;
+use super::repairs::{change, repair};
 use super::systems::*;
 
 /// Everything in every partition that was there before is as it was, byte by
@@ -864,7 +864,9 @@ fn a_disk_that_is_taken_out() {
 }
 
 /// Writes disks to files, for tools that have nothing to do with DuffOS:
-/// `sgdisk -v`, `fsck.vfat -n`, or a virtual machine.
+/// `sgdisk -v`, `fsck.vfat -n`, or a virtual machine. `sgdisk` takes the sectors
+/// of a file for 512 bytes: it finds no table on the ones with 4096, and nothing
+/// wrong with that. They need `losetup --sector-size 4096` first.
 #[test]
 #[ignore = "for a person; the folder goes into DUFFOS_SETUP_IMAGES"]
 fn images_for_other_tools() {
@@ -878,6 +880,14 @@ fn images_for_other_tools() {
         for (way, plan) in [("beside", beside(&view, &load)), ("erased", plan(&view, &wish, Some(&load), &fat()).unwrap())] {
             let after = installed(&before, &plan, &mut medium, &mut Firmware::with_windows());
             after.save(&folder.join(format!("{name}-{way}.img"))).unwrap();
+            if way == "erased" {
+                let mut damaged = after;
+                let efi = partition(&mut damaged, 1).first_lba;
+                (0..64).for_each(|lba| damaged.put_sector(efi + lba, &[0xEE; 512]));
+                let plan = repair(&damaged, 2, None).unwrap();
+                let anew = installed(&damaged, &plan, &mut medium, &mut Firmware::default());
+                anew.save(&folder.join(format!("{name}-anew.img"))).unwrap();
+            }
         }
     }
 }

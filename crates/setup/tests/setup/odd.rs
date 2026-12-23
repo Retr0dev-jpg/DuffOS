@@ -74,7 +74,8 @@ fn files_of_others(disk: &Contents, run: Run, also: &str) -> Option<BTreeMap<Str
             let lower = path.to_lowercase();
             // The name of the first folder may be spoiled and found all the same,
             // by its short one.
-            if lower.ends_with("fi/duffos") || lower.ends_with("/bootx64.new") || (!also.is_empty() && lower.ends_with(also)) {
+            let is_own = lower.split('/').count() == 3 && lower.ends_with("/duffos");
+            if is_own || lower.ends_with("/bootx64.new") || (!also.is_empty() && lower.ends_with(also)) {
                 continue;
             }
             if entry.is_dir {
