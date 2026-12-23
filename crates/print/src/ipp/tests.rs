@@ -223,6 +223,9 @@ fn a_printer_says_what_it_can_do() {
     assert_eq!(printer.papers, [Paper::A4, Paper::Letter]);
     assert_eq!((printer.colour, printer.both_sides, printer.most_copies, printer.accepts_jobs), (false, true, 99, true));
     assert_eq!(laser_with("printer-info", vec![text(kind::TEXT, " ")]).name, "HP LaserJet 400 M401dn");
+    // Whoever makes the copies divides by it, so it is never 0, whatever a printer says.
+    let copies = |value: Value| laser_with("copies-supported", vec![value]).most_copies;
+    assert_eq!([Value::Range(0, 0), Value::Range(1, -1), Value::Range(1, 1), Value::Integer(99)].map(copies), [1; 4]);
     assert_eq!(laser_with("copies-supported", vec![]).most_copies, 1);
     assert_eq!(Printer::read(&answer(vec![group(4, &[])])), Err(PrintError::CONTRADICTS));
 }
@@ -362,11 +365,11 @@ fn a_job_is_followed_to_its_end() {
 
 #[test]
 fn a_refusal_has_words() {
-    let refusals = [0x0401, 0x0403, 0x0406, 0x040A, 0x0503, 0x0506, 0x0507].map(|code| {
+    let refusals = [0x0401, 0x0403, 0x0406, 0x0407, 0x040A, 0x0503, 0x0506, 0x0507].map(|code| {
         let refusal = Refusal::read(&Message { code, ..answer(vec![]) }).unwrap_err();
         assert!(!refusal.to_string().is_empty());
         refusal
     });
     use Refusal::*;
-    assert_eq!(refusals, [SignIn, SignIn, NotFound, Format, Version, Closed, Busy]);
+    assert_eq!(refusals, [SignIn, SignIn, NotFound, NotFound, Format, Version, Closed, Busy]);
 }

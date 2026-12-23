@@ -210,8 +210,8 @@ pub struct Printer {
     pub colour: bool,
     /// The papers it knows, of those there are here.
     pub papers: Vec<Paper>,
-    /// More than so many copies it does not make by itself: whoever wants more sends
-    /// the document again.
+    /// More than so many copies it does not make by itself, and at least one: whoever
+    /// wants more sends the document again.
     pub most_copies: u32,
     /// Whether it can print on both sides.
     pub both_sides: bool,
@@ -245,7 +245,7 @@ impl Printer {
         let names = [answer.text(OF_IT, "printer-info").unwrap_or_default(), model, answer.text(OF_IT, "printer-name").unwrap_or_default()];
         let papers = texts("media-supported");
         let most_copies = match answer.get(OF_IT, "copies-supported").and_then(|values| values.first()) {
-            Some(Value::Range(_, most)) => u32::try_from(*most).unwrap_or(1),
+            Some(Value::Range(_, most)) => u32::try_from(*most).unwrap_or(1).max(1),
             _ => 1,
         };
         let resolutions = answer.get(OF_IT, "pwg-raster-document-resolution-supported").unwrap_or_default();
@@ -415,7 +415,8 @@ pub enum Refusal {
     Closed,
     /// It wants a name and a password.
     SignIn,
-    /// There is no printer, or no job, with this name.
+    /// There is no printer, or no job, with this name; or there was one, and the printer
+    /// has forgotten it.
     NotFound,
     /// It does not read the document.
     Format,
@@ -432,7 +433,7 @@ impl Refusal {
             // It went well, perhaps with something left out.
             0..0x0100 => return Ok(()),
             0x0401..=0x0403 => Refusal::SignIn,
-            0x0406 => Refusal::NotFound,
+            0x0406 | 0x0407 => Refusal::NotFound,
             0x040A => Refusal::Format,
             0x0502 | 0x0505 | 0x0507 => Refusal::Busy,
             0x0503 => Refusal::Version,
