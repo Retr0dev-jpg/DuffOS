@@ -5,10 +5,10 @@ use duffos_fs::block::{BlockDevice, Partition};
 use duffos_fs::fat32::Fat32;
 use duffos_fs::gpt::{self, Guid};
 use duffos_fs::{FileSystem, WriteMode};
-use duffos_setup::{Kind, Load, MIB, Obstacle, Plan, Run, Way, Wish, plan};
+use duffos_setup::{Closed, Division, Kind, Load, MIB, Obstacle, Plan, Run, Way, Wish, plan};
 
 use super::disk::{Contents, Recorder};
-use super::looks::lose_a_file;
+use super::looks::{lose_a_file, renew_sums_at};
 use super::systems::*;
 use super::ways::others_are_untouched;
 
@@ -215,8 +215,25 @@ fn a_volume_that_is_too_full_for_another_version_stays_as_it_is() {
     // With a little more it goes, and a second time as well.
     change(&mut disk, 2, |root| root.write("/Home/film.mkv", &vec![7; all as usize - 80 * 1024], WriteMode::Replace).unwrap());
     let plan = plan_it(&disk, &mut medium);
-    let after = installed(&disk, &plan, &mut medium, &mut Firmware::default());
+    let mut after = installed(&disk, &plan, &mut medium, &mut Firmware::default());
     assert_eq!(start(&after, None), Ok(VERSION.into()));
+
+    // Files of the same version are looked at one by one. One that has no room
+    // does not take away the last there is.
+    let large = medium.files.iter().filter(|(path, _)| path.starts_with("/System/Apps/")).max_by_key(|(_, file)| file.len()).unwrap();
+    let (large, bytes) = (large.0.clone(), large.1.len() as u64);
+    let all = free(&mut after);
+    change(&mut after, 2, |root| {
+        root.write(&large, b"rubbish", WriteMode::Replace).unwrap();
+        root.write("/Home/more.mkv", &vec![7; (all + bytes / 2) as usize], WriteMode::Replace).unwrap();
+    });
+    let left = free(&mut after);
+    assert!(left < bytes, "{left} {bytes}");
+    let plan = plan_it(&after, &mut medium);
+    let mut recorder = Recorder::new(after.clone());
+    let failed = install_on(&mut recorder, &plan, &mut medium, &mut Firmware::default()).unwrap_err();
+    assert_eq!(failed.to_string(), format!("{large} cannot be written to the disk: no space left. The repair is not finished. Your files are still there. Start the repair again."));
+    assert_eq!(free(&mut recorder.contents), left);
 }
 
 /// The EFI partition the system starts from may have become full since. What is
@@ -334,6 +351,110 @@ fn a_new_efi_partition_for_a_duffos_that_has_lost_its_own() {
     let efi = partition(&mut disk.clone(), 1).first_lba;
     disk.put_sector(efi, &[0xEE; 512]);
     assert_eq!(repair(&disk, 5, None), Err(Obstacle::NoEfi));
+}
+
+/// A disk that DuffOS has for itself has no room for a second EFI partition.
+/// Nothing on the first one belongs to anybody else, so it is made anew where
+/// it is damaged.
+#[test]
+fn the_efi_partition_of_a_duffos_that_is_alone_is_made_anew() {
+    let mut medium = Medium::new(VERSION);
+    let mut firmware = Firmware::default();
+    let load = medium.load(true);
+    let memory = Wish { swap: Some(1 << 30), ..wish(Way::Erase) };
+    let new = plan(&look_at(&Contents::new(16 * GIB, 512)), &memory, Some(&load), &fat()).unwrap();
+    let whole = installed(&Contents::new(16 * GIB, 512), &new, &mut medium, &mut firmware);
+    let efi = look_at(&whole).part(1).unwrap().run;
+    let boot = whole.sector(efi.first);
+    let reserved = u16::from_le_bytes([boot[14], boot[15]]) as u64;
+    let sectors = u32::from_le_bytes(boot[36..40].try_into().unwrap()) as u64;
+    type Damage = Box<dyn Fn(&mut Contents)>;
+    let damages: [(Damage, &str); 3] = [
+        (Box::new(move |disk| (0..200).for_each(|lba| disk.put_sector(efi.first + lba, &[0xEE; 512]))), "it has another file system (something that DuffOS does not know)"),
+        (Box::new(move |disk| (0..200).for_each(|lba| disk.put_sector(efi.first + lba, &[0; 512]))), "it has another file system (empty)"),
+        (
+            // Both copies of the table say of every file that it goes on
+            // somewhere else.
+            Box::new(move |disk| (0..2 * sectors).for_each(|lba| disk.put_sector(efi.first + reserved + lba, &[0x05; 512]))),
+            "it cannot be read (file system is damaged (",
+        ),
+    ];
+    for (damage, why) in damages {
+        let mut disk = whole.clone();
+        damage(&mut disk);
+        assert!(!look_at(&disk).can_start(2));
+        for load in [None, Some(&load)] {
+            let plan = repair(&disk, 2, load).unwrap_or_else(|error| panic!("{why}: {}", english(&error)));
+            let words = all_english(&plan.in_words());
+            assert!(words.contains(&format!("the files that start DuffOS. It cannot be used as it is: {why}")), "{words}");
+            assert!(!words.contains("Nothing else on it changes"), "{words}");
+            let after = installed(&disk, &plan, &mut medium, &mut firmware);
+            assert_eq!(start(&after, Some(&firmware)), Ok(VERSION.into()));
+            assert_eq!(start(&after, None), Ok(VERSION.into()));
+            assert_eq!(files_by_fatfs(&disk, 2), files_by_fatfs(&after, 2));
+            let rest = Run::between(partition(&mut disk, 3).first_lba, disk.sectors);
+            assert_eq!(disk.differences(&after, rest.first, rest.sectors), [0u64; 0]);
+        }
+
+        // Somebody else could have files there, or start from there.
+        let mut linux = Contents::new(8 * GIB, 512);
+        divide(&mut linux, &[(LINUX, 7 * GIB, "root")]);
+        let others = [look_at(&linux)];
+        let wish = Wish { others: &others, ..wish(Way::Repair(2)) };
+        assert_eq!(plan(&look_at(&disk), &wish, None, &fat()), Err(Obstacle::NoEfi));
+        let others = [look_at(&windows(16, 14, 512))];
+        assert!(plan(&look_at(&disk), &Wish { others: &others, ..wish }, None, &fat()).is_ok());
+        let in_use = [efi];
+        assert_eq!(plan(&look_at(&disk), &Wish { others: &[], in_use: &in_use, ..wish }, None, &fat()), Err(Obstacle::NoEfi));
+        let mut table = gpt::Table::read(&mut disk).unwrap();
+        let mut swap = partition(&mut disk, 3);
+        table.remove(3).unwrap();
+        swap.type_guid = Guid::BASIC_DATA;
+        table.add(&swap).unwrap();
+        table.write(&mut disk).unwrap();
+        assert_eq!(repair(&disk, 2, None), Err(Obstacle::NoEfi));
+    }
+}
+
+/// A table can say of a partition that it is where the table itself is. Making
+/// that one anew, or the first copy of the table, would take the other away.
+#[test]
+fn a_partition_over_the_partition_table_is_not_written_to() {
+    let empty = Contents::new(8 * GIB, 512);
+    let mut medium = Medium::new(VERSION);
+    let erase = plan(&look_at(&empty), &wish(Way::Erase), Some(&medium.load(false)), &fat()).unwrap();
+    let mut disk = installed(&empty, &erase, &mut medium, &mut Firmware::default());
+    let last = disk.sectors - 1;
+    for header in [last, 1] {
+        let entries = u64::from_le_bytes(disk.sector(header)[72..80].try_into().unwrap());
+        mark(&mut disk, entries, 32, &1u64.to_le_bytes());
+        renew_sums_at(&mut disk, header);
+    }
+    let view = look_at(&disk);
+    assert_eq!((view.division, view.closed, view.part(1).unwrap().run.first), (Division::Gpt, Some(Closed::Damaged), 1));
+    assert_eq!(repair(&disk, 2, None), Err(Obstacle::NoEfi));
+
+    // The same with the first copy damaged.
+    mark(&mut disk, 1, 30, b"!");
+    let view = look_at(&disk);
+    assert_eq!((view.division, view.closed, view.parts.len()), (Division::Damaged, Some(Closed::Damaged), 2));
+    assert_eq!(repair(&disk, 2, None), Err(Obstacle::NoEfi));
+
+    // Where the EFI partition is another one, DuffOS gets its files there again
+    // and the table stays as it is.
+    let (mut disk, _, mut firmware) = both();
+    let entries = disk.sectors - 33;
+    mark(&mut disk, entries, 128 + 32, &5u64.to_le_bytes());
+    mark(&mut disk, entries, 128 + 40, &6u64.to_le_bytes());
+    let last = disk.sectors - 1;
+    renew_sums_at(&mut disk, last);
+    mark(&mut disk, 1, 30, b"!");
+    change(&mut disk, 1, |efi| efi.remove(volume::BOOT_MANAGER).unwrap());
+    let words = all_english(&repair(&disk, 5, None).unwrap().in_words());
+    assert!(!words.contains("partition table"), "{words}");
+    let after = repaired_alone(&disk, &mut firmware);
+    assert_eq!(disk.differences(&after, 0, 34), [0u64; 0]);
+    assert!(look_at(&after).can_start(5));
 }
 
 #[test]

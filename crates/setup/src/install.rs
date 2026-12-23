@@ -18,7 +18,7 @@ use duffos_lang::{Plain, Said, Say, Speaker, said, say};
 use duffos_registry::{Registry, Value};
 
 use crate::device::{Guarded, InOrder, MIB, Run};
-use crate::efi::{BootError, BootFiles, NoBootFiles, write_boot_files};
+use crate::efi::{self, BootError, BootFiles, NoBootFiles, write_boot_files};
 use crate::look::{ROOT_NAME, look};
 use crate::plan::{Mend, Place, Plan, Way};
 use crate::source::{self, CopyError, NEW_HOME, REGISTRY, Source, VERSION, Volume, Which};
@@ -328,16 +328,17 @@ impl Work<'_, '_> {
             None => self.make_root(disk, partitions.root)?,
             Some(mend) => self.mend(disk, mend)?,
         };
-        if let Some(run) = self.plan.efi.new_run() {
-            self.make_efi(disk, run, &files, &record)?;
+        let is_new = self.plan.renews_efi || self.plan.efi.new_run().is_some();
+        if is_new {
+            self.make_efi(disk, self.plan.efi.run(), &files, &record)?;
         }
         if let Some(run) = self.plan.swap {
             // What was there before may have the mark of a file system.
             zero(disk, Run { first: run.first, sectors: MIB })?;
             disk.write(run.first, &swap::header(run.sectors))?;
         }
-        if let Place::Part(_, run) = self.plan.efi {
-            record = self.use_efi(disk, run, &files, partitions.root, record)?;
+        if !is_new {
+            record = self.use_efi(disk, self.plan.efi.run(), &files, partitions.root, record)?;
         }
         // Until here nobody knows of anything that is new. From here on it is
         // all there.
@@ -506,7 +507,7 @@ impl Work<'_, '_> {
     }
 
     /// Makes a new EFI partition and fills it, before the partition table knows
-    /// it.
+    /// it, or one anew that nobody can use as it is.
     fn make_efi(&mut self, disk: &mut Disk<'_>, run: Run, files: &BootFiles, record: &Record) -> Result<(), Why> {
         self.say(Step::Boot, 0, 0);
         clear_ends(disk, run)?;
@@ -653,11 +654,9 @@ fn begin(root: &mut dyn FileSystem, plan: &Plan) -> Result<(), Why> {
 fn settings(root: &mut dyn FileSystem, plan: &Plan) -> Result<String, FsError> {
     const BRANCH: &str = "system";
     let mut registry = Registry::new();
-    match root.metadata(REGISTRY) {
-        Ok(file) => {
-            let mut text = vec![0; file.size as usize];
-            let read = root.read_at(REGISTRY, 0, &mut text)?;
-            registry.load_branch(BRANCH, &String::from_utf8_lossy(&text[..read]));
+    match efi::whole(&mut Volume(root), REGISTRY) {
+        Ok(text) => {
+            registry.load_branch(BRANCH, &String::from_utf8_lossy(&text));
         }
         Err(FsError::NotFound) => {}
         Err(error) => return Err(error),

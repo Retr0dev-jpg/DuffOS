@@ -452,6 +452,40 @@ fn a_power_cut_while_boot_files_are_put_back() {
     });
 }
 
+/// The EFI partition that is made anew is of no use until it is finished, as
+/// before. It can be made anew again after every cut.
+#[test]
+fn a_power_cut_while_an_efi_partition_is_made_anew() {
+    let mut medium = Medium::new(VERSION);
+    let erase = plan(&look_at(&Contents::new(8 * GIB, 512)), &wish(Way::Erase), Some(&medium.load(false)), &fat()).unwrap();
+    let mut firmware = Firmware::default();
+    let mut disk = installed(&Contents::new(8 * GIB, 512), &erase, &mut medium, &mut firmware);
+    let efi = look_at(&disk).part(1).unwrap().run;
+    for lba in 0..64 {
+        disk.put_sector(efi.first + lba, &[0xEE; 512]);
+    }
+    let mend = |disk: &Contents| {
+        let plan = repair(disk, 2, None).unwrap_or_else(|why| panic!("{}", english(&why)));
+        let mut recorder = Recorder::new(disk.clone());
+        install_on(&mut recorder, &plan, &mut NoSource, &mut Firmware::default()).unwrap();
+        assert_eq!(start(&recorder.contents, None), Ok(VERSION.into()));
+        recorder
+    };
+    let root = look_at(&disk).part(2).unwrap().run;
+    let mut cuts = 0;
+    each_cut(&disk, &mend(&disk).events, &FEW, |event, lost, medium| {
+        assert_eq!(disk.differences(&medium, root.first, root.sectors), [0u64; 0], "{event} {lost:?}");
+        if look_at(&medium).can_start(2) {
+            assert_eq!(start(&medium, Some(&firmware)), Ok(VERSION.into()), "{event} {lost:?}");
+        }
+        cuts += 1;
+        if cuts % 3 == 0 {
+            mend(&medium);
+        }
+    });
+    assert!(cuts > 50, "{cuts}");
+}
+
 /// The installation is cut short while one copy of the table is written, and
 /// the disk is looked at with the other one.
 #[test]

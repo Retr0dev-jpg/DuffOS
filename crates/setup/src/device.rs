@@ -37,7 +37,7 @@ impl Run {
     }
 }
 
-/// How much [`Untouched`] keeps: 4 MiB. The check of a volume writes less, or
+/// How much [`Untouched`] keeps: 8 MiB. The check of a volume writes less, or
 /// there is so much wrong with the volume that nobody should write to it.
 const MOST_SECTORS: usize = 8 * MIB as usize;
 

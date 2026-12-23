@@ -166,13 +166,19 @@ fn partitions_that_overlap_are_left_alone() {
 
 /// Works the sums of the first copy of a table out again.
 fn renew_sums(disk: &mut Contents) {
-    let entries: Vec<u8> = (2..34).flat_map(|lba| disk.sector(lba)).collect();
-    let mut header = disk.sector(1);
+    renew_sums_at(disk, 1);
+}
+
+/// The same for the copy with the header in this sector.
+pub fn renew_sums_at(disk: &mut Contents, lba: u64) {
+    let mut header = disk.sector(lba);
+    let first = u64::from_le_bytes(header[72..80].try_into().unwrap());
+    let entries: Vec<u8> = (first..first + 32).flat_map(|lba| disk.sector(lba)).collect();
     header[88..92].copy_from_slice(&crc32(&entries).to_le_bytes());
     header[16..20].fill(0);
     let sum = crc32(&header[..92]);
     header[16..20].copy_from_slice(&sum.to_le_bytes());
-    disk.put_sector(1, &header);
+    disk.put_sector(lba, &header);
 }
 
 /// Windows divides a disk for files the same way, and that disk can come from

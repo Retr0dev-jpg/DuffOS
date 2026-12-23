@@ -8,13 +8,14 @@ use core::fmt;
 use duffos_boot::record::{Record, WAIT_BESIDE_OTHERS};
 use duffos_fs::fat32::efi_partition_bytes;
 use duffos_fs::gpt::Guid;
+use duffos_fs::probe::Content;
 use duffos_fs::{FsError, VolumeKind};
 use duffos_lang::{Plain, Said, Say, Speaker, said, say};
 use duffos_pack::compare_versions;
 
 use crate::device::{MIB, Run};
 use crate::efi::{self, EfiView, OwnFiles, Unusable, WithoutEntry};
-use crate::look::{Closed, DiskView, Division, Kind, Part, RootView, System, systems_of};
+use crate::look::{Closed, DiskView, Kind, Part, RootView, System, systems_of};
 use crate::source::Load;
 use crate::swap;
 use crate::volumes::Volumes;
@@ -200,10 +201,13 @@ pub struct Plan {
     pub(crate) mend: Option<Mend>,
     /// Sectors at the end that the file system of the volume cannot use.
     unused: u64,
-    /// Why the EFI partition that is there is not used.
+    /// Why the EFI partition that is there is not used, or not as it is.
     new_efi: Option<NewEfi>,
     /// The one that is there is used although it is not marked as closed.
     pub(crate) opens_efi: bool,
+    /// The one that is there is made anew, because it is damaged. Whatever was
+    /// on it is gone afterwards.
+    pub(crate) renews_efi: bool,
     /// Seconds the choices are shown already, where the boot record that is there
     /// stays. Somebody may have changed them.
     kept_wait: Option<u8>,
@@ -280,6 +284,7 @@ pub fn plan(view: &DiskView, wish: &Wish<'_>, load: Option<&Load>, volumes: &dyn
         unused: 0,
         new_efi: None,
         opens_efi: false,
+        renews_efi: false,
         kept_wait: None,
         neighbours: Vec::new(),
         local_clock: wish.others.iter().any(DiskView::has_windows),
@@ -447,7 +452,7 @@ impl Plan {
             // The first sector belongs to whoever divided the disk.
             let units = self.view.sector_bytes as u64 / 512;
             let [first, second] = self.view.table;
-            writes.push(Run::between(first.first + units, first.end()));
+            writes.push(Run::between(units.min(first.end()), first.end()));
             writes.push(second);
         }
         if self.mend != Some(Mend::BootOnly) {
@@ -464,7 +469,7 @@ impl Plan {
     /// Whether the first copy of the partition table is damaged. The power may
     /// have gone while it was written, for the very DuffOS that is repaired.
     pub(crate) fn restores_table(&self) -> bool {
-        self.view.division == Division::Damaged && self.mend.is_some()
+        self.view.can_restore && self.mend.is_some()
     }
 
     /// The version that is on the disk afterwards.
@@ -608,6 +613,15 @@ impl Plan {
             });
             return;
         };
+        if self.renews_efi {
+            if let Some(NewEfi::Unusable(why)) = self.new_efi {
+                words.push(said!(
+                    "The EFI partition that is there is made anew, with nothing on it but the files that start DuffOS. It cannot be used as it is: {why}.",
+                    why = why
+                ));
+            }
+            return;
+        }
         words.push(said!("The files that start DuffOS go to the EFI partition that is there. Nothing else on it changes."));
         if self.opens_efi {
             words.push(said!(
@@ -663,6 +677,7 @@ fn repair(
         unused: 0,
         new_efi: None,
         opens_efi: false,
+        renews_efi: false,
         kept_wait: None,
         neighbours: systems_of(view.parts.iter().filter(|other| other.number != number)),
         local_clock: false,
@@ -678,10 +693,21 @@ fn repair(
         }
         // The power may have gone when DuffOS had marked it and not written a
         // file yet. Without it this DuffOS would never start again.
-        (Err(_), None) => {
-            let part = efi(true).map_err(|_| Obstacle::NoEfi)?;
+        (Err(why), None) => {
+            let part = match efi(true) {
+                Ok(part) => {
+                    plan.opens_efi = matches!(&part.kind, Kind::Efi(efi) if efi.left_open);
+                    part
+                }
+                Err(_) => {
+                    plan.new_efi = Some(why);
+                    plan.renews_efi = true;
+                    only_for_this_duffos(view, wish.others)
+                        .filter(|part| part.run.sectors >= sectors && !is_in_use(part.run))
+                        .ok_or(Obstacle::NoEfi)?
+                }
+            };
             plan.efi = Place::Part(part.number, part.run);
-            plan.opens_efi = matches!(&part.kind, Kind::Efi(efi) if efi.left_open);
         }
     }
     plan.add_neighbours(wish.others);
@@ -690,6 +716,32 @@ fn repair(
         plan.kept_wait = record.filter(|record| plan.keeps(record, id)).map(Record::wait);
     }
     Ok(plan)
+}
+
+/// The EFI partition of a disk, if it is damaged and there is nobody but the one
+/// DuffOS on the disk who could have had files on it. A system on another disk
+/// can start from it as well, unless that disk has an EFI partition too.
+fn only_for_this_duffos<'a>(view: &'a DiskView, others: &[DiskView]) -> Option<&'a Part> {
+    let mut all = view.efi_parts();
+    let ((part, efi), None) = (all.next()?, all.next()) else {
+        return None;
+    };
+    let is_damaged = match efi.unusable {
+        // Writing to a disk that cannot be read helps nobody.
+        Some(Unusable::Damaged(error)) => !matches!(error, FsError::Disk(_)),
+        Some(Unusable::FileSystem(content)) => matches!(content, Content::Unknown | Content::Empty),
+        Some(Unusable::NotInOrder) => true,
+        _ => false,
+    };
+    let is_ours = |part: &Part| matches!(part.kind, Kind::Efi(_) | Kind::DuffOs(_) | Kind::DuffOsSwap);
+    let needs_none = |other: &DiskView| {
+        other.efi_parts().next().is_some() || other.systems().iter().all(|system| matches!(system, System::DuffOs(_)))
+    };
+    // A table that is odd in any other way may say of it that it is where the
+    // table itself is.
+    let is_certain = view.closed.is_none() || view.can_restore;
+    let is_alone = !efi.windows && view.roots().count() == 1 && view.parts.iter().all(is_ours) && others.iter().all(needs_none);
+    (is_damaged && is_certain && is_alone).then_some(part)
 }
 
 /// What a repair does with the files of the system, and which version is there

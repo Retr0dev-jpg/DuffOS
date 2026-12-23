@@ -281,7 +281,7 @@ pub fn survey(source: &mut dyn Source, version: &str, along: bool) -> Result<Loa
             continue;
         }
         load.files += 1;
-        load.bytes += item.bytes;
+        load.bytes = load.bytes.saturating_add(item.bytes);
         if item.bytes >= load.largest.1 {
             load.largest = (item.path, item.bytes);
         }
@@ -465,7 +465,11 @@ pub(crate) fn renew(
         let found = sum_of(&mut piece, |at, into| target.read_at(&item.path, at, into));
         if found != Ok(wanted) {
             let new = [&item.path, ".new"].concat();
-            copy_file(source, item, target, &new, &mut piece)?;
+            if let Err(error) = copy_file(source, item, target, &new, &mut piece) {
+                // What is there of it takes room, and there may be none left.
+                let _ = target.remove(&new);
+                return Err(error);
+            }
             target.sync().map_err(to)?;
             if sum_of(&mut piece, |at, into| target.read_at(&new, at, into)).map_err(to)? != wanted {
                 // If it stays, the next attempt writes over it.

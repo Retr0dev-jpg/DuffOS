@@ -56,6 +56,9 @@ pub struct DiskView {
     pub closed: Option<Closed>,
     /// Which parts of the disk the two copies of the partition table are in.
     pub(crate) table: [Run; 2],
+    /// Whether the first of them is damaged and can be made again from the
+    /// second.
+    pub(crate) can_restore: bool,
     /// The sum of what is in there. It is not for comparing disks with each
     /// other but for noticing that one has changed.
     sum: Sum,
@@ -194,6 +197,7 @@ pub fn look(disk: &mut dyn BlockDevice, volumes: &mut dyn Volumes) -> Result<Dis
         free: Vec::new(),
         closed: None,
         table: [Run::between(0, edge), Run::between(sectors - edge, sectors)],
+        can_restore: false,
         sum: [0; _],
     };
     divide(disk, &mut view)?;
@@ -250,7 +254,22 @@ fn divide(mut disk: &mut dyn BlockDevice, view: &mut DiskView) -> Result<(), Blo
     }
     view.closed = Some(Closed::Damaged);
     match gpt {
-        Ok(gpt) => view.parts = gpt.partitions.iter().map(part_of_gpt).collect(),
+        Ok(gpt) => {
+            view.parts = gpt.partitions.iter().map(part_of_gpt).collect();
+            view.can_restore = match Table::read(&mut disk) {
+                Ok(_) => true,
+                Err(GptError::Disk(error)) => return Err(error),
+                // A partition lies where the first copy has to go.
+                Err(_) => false,
+            };
+            // Where the first copy ends is not known. It ends before the first
+            // partition, and the second one begins behind the last.
+            let [first, second] = &mut view.table;
+            for part in &view.parts {
+                *first = Run::between(0, first.end().min(part.run.first));
+                *second = Run::between(second.first.max(part.run.end()).min(second.end()), second.end());
+            }
+        }
         Err(GptError::NoTable) if !only_protects => {
             view.division = Division::Undivided(content);
             view.closed = Some(Closed::Undivided);

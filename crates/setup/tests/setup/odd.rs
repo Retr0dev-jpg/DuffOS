@@ -93,15 +93,23 @@ fn everything_said(view: &DiskView, plan: Option<&duffos_setup::Plan>) {
         let _ = (part.in_words().to_string(), view.can_start(part.number));
     }
     if let Some(plan) = plan {
-        let _ = (all_english(&plan.in_words()), plan.after(), plan.writes());
+        let _ = (all_english(&plan.in_words()), plan.after());
+        // Of a partition it writes to all or to nothing.
+        for run in plan.writes().iter().filter(|_| plan.way() != Way::Erase) {
+            let touches = |part: &&duffos_setup::Part| part.run.first < run.end() && run.first < part.run.end();
+            assert!(view.parts.iter().filter(touches).all(|part| part.run == *run), "{run:?} {:?}", view.parts);
+        }
     }
 }
 
 fn some_odd_disks(from: u64, to: u64) {
-    let (both, medium, _) = both();
-    let whole = [windows(16, 14, 512), both, linux(8), older_duffos(8), old_table(true)];
+    let (both, mut medium, _) = both();
+    let empty = Contents::new(8 * GIB, 512);
+    let erase = plan(&look_at(&empty), &wish(Way::Erase), Some(&medium.load(false)), &fat()).unwrap();
+    let alone = installed(&empty, &erase, &mut medium, &mut Firmware::default());
+    let whole = [windows(16, 14, 512), both, linux(8), older_duffos(8), old_table(true), alone];
     let others = [look_at(&whole[1])];
-    let (mut installed, mut plans) = (0, 0);
+    let (mut all_done, mut plans) = (0, 0);
     for seed in from..to {
         let mut rng = Rng::new(seed);
         let mut disk = whole[(rng.next() % whole.len() as u64) as usize].clone();
@@ -178,6 +186,11 @@ fn some_odd_disks(from: u64, to: u64) {
                     // can still be read, and is the same.
                     for part in &view.parts {
                         let Kind::Efi(efi) = &part.kind else { continue };
+                        if all_english(&plan.in_words()).contains("is made anew") {
+                            let is_ours = |part: &duffos_setup::Part| matches!(part.kind, Kind::Efi(_) | Kind::DuffOs(_) | Kind::DuffOsSwap);
+                            assert!(view.parts.iter().all(is_ours) && !efi.windows && efi.unusable.is_some());
+                            continue;
+                        }
                         if !matches!(efi.unusable, None | Some(Unusable::Full(_))) {
                             let changed = disk.differences(&after.contents, part.run.first, part.run.sectors);
                             assert_eq!(changed, [0u64; 0], "{way:?} {part:?}");
@@ -200,13 +213,13 @@ fn some_odd_disks(from: u64, to: u64) {
         });
         match result {
             Ok((done, made)) => {
-                installed += done;
+                all_done += done;
                 plans += made;
             }
             Err(_) => panic!("the disk with number {seed}"),
         }
     }
-    println!("{installed} installed of {plans} plans");
+    println!("{all_done} installed of {plans} plans");
 }
 
 #[test]

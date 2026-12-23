@@ -290,7 +290,7 @@ impl BootFiles {
 }
 
 /// Reads a file into memory.
-fn whole(source: &mut dyn Source, path: &str) -> Result<Vec<u8>, FsError> {
+pub(crate) fn whole(source: &mut dyn Source, path: &str) -> Result<Vec<u8>, FsError> {
     let mut contents = Vec::new();
     let mut piece = vec![0; 256 * 1024];
     loop {
