@@ -52,6 +52,8 @@ pub const CARRIED_BY_THE_KERNEL: &str = "/System/Apps/prompt.app";
 /// The variable of the environment that tells the build of the kernel
 /// where the file of that program is.
 pub const CARRIED_VARIABLE: &str = "DUFFOS_RESCUE_PROMPT";
+/// The file with that copy, in the folder of what is built.
+const CARRIED_COPY: &str = "rescue-prompt.app";
 
 /// A program that was built and goes on the volume: as the file the
 /// system starts, or as a package the Installer installs.
@@ -247,6 +249,64 @@ fn missing_targets(missing: &[&str]) -> String {
     let them = if missing.len() == 1 { "it" } else { "them" };
     words.push_str(&format!("Install {them} once with: rustup target add {}", missing.join(" ")));
     words
+}
+
+/// The part of an executable that is loaded. Behind it the linker writes the
+/// names of the functions, which is a fifth of the Command Prompt.
+fn without_names(file: &[u8]) -> Result<Vec<u8>> {
+    /// Where the header of an ELF file keeps the place of its program
+    /// headers and their number; the size of one, and where in it the place
+    /// and the length of its part of the file stand.
+    const PROGRAM_HEADERS: usize = 32;
+    const PROGRAM_HEADER_COUNT: usize = 56;
+    const PROGRAM_HEADER_BYTES: usize = 56;
+    const PART_OFFSET: usize = 8;
+    const PART_SIZE: usize = 32;
+    /// Where the header says that there are sections: where their list is,
+    /// how many there are, and which one holds their names.
+    const SECTIONS: [std::ops::Range<usize>; 2] = [40..48, 60..64];
+
+    let before = duffos_exe::parse(file).map_err(|error| format!("it is no program: {error}"))?;
+    let number = |at: usize| -> Result<usize> {
+        let bytes = file.get(at..at + 8).ok_or("the file ends in its headers")?;
+        Ok(usize::try_from(u64::from_le_bytes(bytes.try_into()?))?)
+    };
+    let headers = number(PROGRAM_HEADERS)?;
+    let count = usize::from(u16::from_le_bytes([file[PROGRAM_HEADER_COUNT], file[PROGRAM_HEADER_COUNT + 1]]));
+    let mut end = headers + count * PROGRAM_HEADER_BYTES;
+    for header in (0..count).map(|index| headers + index * PROGRAM_HEADER_BYTES) {
+        end = end.max(number(header + PART_OFFSET)? + number(header + PART_SIZE)?);
+    }
+    let mut loaded = file.get(..end).ok_or("the file ends before its last part")?.to_vec();
+    for place in SECTIONS {
+        loaded[place].fill(0);
+    }
+    let after = duffos_exe::parse(&loaded).map_err(|error| format!("without the names it is no program: {error}"))?;
+    if after.entry != before.entry || after.segments() != before.segments() {
+        return Err("without the names it is another program".into());
+    }
+    Ok(loaded)
+}
+
+/// Makes the copy of a program that the kernel carries, in the folder of
+/// what is built, and returns its place. It has no names of functions in it:
+/// every byte of it is a byte more that a computer with little memory has to
+/// have room for before anything runs, and whoever looks up the address a
+/// fault names has the file on the volume for that.
+pub fn copy_for_the_kernel(program: &Program, build: &Path) -> Result<PathBuf> {
+    let from = &program.file;
+    let copy = fs::read(from)
+        .map_err(Into::into)
+        .and_then(|file| without_names(&file))
+        .map_err(|error| format!("{}: {error}", from.display()))?;
+    let to = build.join(CARRIED_COPY);
+    // The same bytes are not written again: a new file would have the kernel
+    // built again.
+    if fs::read(&to).ok().as_ref() != Some(&copy) {
+        fs::write(&to, &copy).map_err(|error| format!("cannot write {}: {error}", to.display()))?;
+    }
+    println!("Copy for the kernel: {} ({} KiB)", to.display(), copy.len().div_ceil(1024));
+    Ok(to)
 }
 
 /// Has Cargo build those programs of the list that are for this target.
@@ -527,6 +587,26 @@ mod tests {
             assert_eq!(check(&note, system.file), Ok(()), "{}", system.id);
             assert!(Icon::from_name(system.icon).is_some(), "{}", system.id);
         }
+    }
+
+    #[test]
+    fn a_program_runs_without_its_names() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+        let file = fs::read(root.join("tests/frozen/0.6.0/hello.app")).unwrap();
+        let short = without_names(&file).unwrap();
+        assert!(short.len() < file.len() * 9 / 10, "{} bytes of {}", short.len(), file.len());
+        let (before, after) = (duffos_exe::parse(&file).unwrap(), duffos_exe::parse(&short).unwrap());
+        assert_eq!(after.segments(), before.segments());
+        for part in before.segments() {
+            // The first part begins with the header itself, in which the
+            // sections were named.
+            let from = part.file_offset.max(64);
+            assert_eq!(file[from..part.file_offset + part.file_size], short[from..part.file_offset + part.file_size]);
+        }
+        // Doing it twice takes nothing more away.
+        assert_eq!(without_names(&short).unwrap(), short);
+        assert!(without_names(&file[..file.len() / 2]).is_err());
+        assert!(without_names(b"text").is_err());
     }
 
     #[test]

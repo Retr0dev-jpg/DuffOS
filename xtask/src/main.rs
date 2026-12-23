@@ -217,7 +217,7 @@ pub fn build_kernel(paths: &Paths, features: Option<&str>, programs: &[programs:
     command.current_dir(&paths.root);
     match programs.iter().find(|program| program.is_at(programs::CARRIED_BY_THE_KERNEL)) {
         Some(program) => {
-            command.env(programs::CARRIED_VARIABLE, &program.file);
+            command.env(programs::CARRIED_VARIABLE, programs::copy_for_the_kernel(program, &paths.build)?);
         }
         None => {
             println!(
