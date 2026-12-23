@@ -18,6 +18,9 @@
 //! 2. the serial port COM1, so the host can capture it,
 //! 3. the full-screen boot console, while it owns the screen.
 //!
+//! From the ring it also gets into a file on the disk, now and then
+//! ([`crate::logfile`]).
+//!
 //! # Who shows a line
 //!
 //! The serial port takes a hundredth of a second for a long line, and moving
@@ -47,12 +50,13 @@ use alloc::collections::VecDeque;
 use alloc::string::String;
 use core::fmt::{self, Write};
 
-use duffos_kcore::logring::{LogRing, Place};
+use duffos_kcore::logring::{Line, LogRing, Place};
 use duffos_kcore::turns::{Step, Turns};
 
 use crate::arch::cpu;
 use crate::drivers::serial::{self, Port};
 use crate::gui::console::Console;
+use crate::logfile;
 use crate::sync::{Mutex, MutexGuard, SpinLock};
 use crate::task::{self, TaskError};
 use crate::time::{self, Deadline};
@@ -102,6 +106,9 @@ struct Log {
     /// Before the first line that is not on the serial port and the console
     /// yet. Moved on by the one who shows it, after that.
     shown: Place,
+    /// How many lines there were with the last one that is a warning or says
+    /// that something failed.
+    warned: u64,
     /// How many have been shown, and whose turn it is to show more. The lines
     /// below count as well.
     turns: Turns,
@@ -116,6 +123,7 @@ static LOG: SpinLock<Log> = SpinLock::new(
     Log {
         ring: LogRing::new(),
         shown: Place::START,
+        warned: 0,
         turns: Turns::new(),
         #[cfg(feature = "test-mirror")]
         asides: VecDeque::new(),
@@ -203,7 +211,7 @@ impl Printer {
 
 /// What the serial port gets in place of `missed` lines that newer ones have
 /// pushed out of the ring before it was their turn.
-fn missed_note(missed: u64) -> FixedString<80> {
+pub fn missed_note(missed: u64) -> FixedString<80> {
     let mut note = FixedString::new();
     let _ = write!(note, "({missed} lines of the log were gone before they could be shown here)");
     note
@@ -327,12 +335,39 @@ pub fn log(level: Level, message: fmt::Arguments<'_>) {
     let _ = line.write_fmt(message);
     line.replace_control_characters();
 
+    let is_warning = matches!(level, Level::Warn | Level::Failed);
     let mine = {
         let mut log = LOG.lock();
         log.ring.push_line(line.as_str().as_bytes());
+        if is_warning {
+            log.warned = log.ring.end().line();
+        }
         log.turns.wrote()
     };
+    if is_warning {
+        logfile::expect_warning();
+    }
     show(mine);
+    logfile::tell_of_warning();
+}
+
+/// How many lines there were with the last one that is a warning or says that
+/// something failed. Nothing of that kind comes after the place with that many
+/// lines before it.
+pub fn last_warning() -> u64 {
+    LOG.lock().warned
+}
+
+/// The place after the last line there is now.
+pub fn end() -> Place {
+    LOG.lock().ring.end()
+}
+
+/// Copies the first line after `at` that is still there into `buffer`, for
+/// somebody who goes through the log line by line. `None` if there is none.
+pub fn read(at: Place, buffer: &mut [u8; MAX_LINE]) -> Option<(&str, Line)> {
+    let line = LOG.lock().ring.read(at, buffer)?;
+    Some((as_text(&buffer[..line.length]), line))
 }
 
 /// The text of a line that was copied out of the ring. Lines are stored from

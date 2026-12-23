@@ -24,6 +24,7 @@ pub mod igb;
 pub mod keyboard;
 pub mod label;
 pub mod lockorder;
+pub mod logfile;
 pub mod logring;
 pub mod mouse;
 pub mod network;

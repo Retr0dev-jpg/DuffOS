@@ -24,6 +24,7 @@ mod input;
 mod installer;
 mod irq;
 mod klog;
+mod logfile;
 mod mm;
 mod net;
 mod panic;
@@ -40,6 +41,7 @@ mod util;
 
 use crate::drivers::{serial, usb};
 use crate::klog::log_warn;
+use crate::logfile::LogFile;
 use crate::task::TaskId;
 
 /// Kernel version, taken from the crate manifest.
@@ -69,7 +71,7 @@ fn kernel_main() -> ! {
     start::processor::enumerate_pci();
     usb::start();
     start::storage::start_storage_driver(handoff.live_image);
-    start::storage::mount_root_file_system();
+    let mut log_file = start::storage::mount_root_file_system();
     if handoff.live_image.is_none() {
         // What is written to a live medium is gone at the next start.
         random::load_seed();
@@ -88,13 +90,13 @@ fn kernel_main() -> ! {
         log_warn!("Desktop — not available; the computer has to be switched off or reset by hand");
     }
     serial::flush();
-    look_after_the_system(desktop_task)
+    look_after_the_system(desktop_task, &mut log_file)
 }
 
 /// What this task does once the boot sequence is over: it cleans up after
-/// the programs that end, looks after the root volume, and waits for somebody
-/// to ask for the system to be shut down.
-fn look_after_the_system(desktop_task: Option<TaskId>) -> ! {
+/// the programs that end, looks after the root volume, writes the log to it,
+/// and waits for somebody to ask for the system to be shut down.
+fn look_after_the_system(desktop_task: Option<TaskId>, log_file: &mut Option<LogFile>) -> ! {
     loop {
         apps::reap();
         user::reap();
@@ -106,11 +108,12 @@ fn look_after_the_system(desktop_task: Option<TaskId>) -> ! {
         let ending = apps::end_overdue();
         if let Some(action) = power::requested() {
             // Only comes back if the user called the shutdown off.
-            power::shut_down(action, desktop_task);
+            power::shut_down(action, desktop_task, log_file);
         }
         // What was changed goes to the medium soon, whoever changed it.
         let volume = fs::tick();
-        match ending.then_some(apps::END_POLL_MS).into_iter().chain(volume).min() {
+        let log = log_file.as_mut().and_then(LogFile::tick);
+        match ending.then_some(apps::END_POLL_MS).into_iter().chain(volume).chain(log).min() {
             Some(milliseconds) => task::wait_timeout(milliseconds),
             None => task::wait(),
         }

@@ -18,6 +18,7 @@ use crate::drivers::ramdisk::RamDisk;
 use crate::drivers::{disk, pci, usb};
 use crate::fs;
 use crate::klog::{log_fail, log_info, log_ok, log_warn};
+use crate::logfile::LogFile;
 use crate::util::Mib;
 
 /// Starts the storage driver: takes over the AHCI controllers and registers
@@ -266,11 +267,12 @@ fn report_root(root: &Root, disk: usize, started_from: &Origin, origin_disk: Opt
     }
 }
 
-/// Mounts the root file system and starts the file system service.
-pub fn mount_root_file_system() {
+/// Mounts the root file system, starts the file system service and with it the
+/// log on the disk, which is the result if it can be kept.
+pub fn mount_root_file_system() -> Option<LogFile> {
     let Some((number, partition)) = find_root_partition() else {
         log_fail!("Root file system — no basic data partition named \"{ROOT_PARTITION_NAME}\" found");
-        return;
+        return None;
     };
     // The sectors belong to the volume for as long as it is mounted.
     let (first, sectors) = (partition.first_lba, partition.sectors());
@@ -280,13 +282,13 @@ pub fn mount_root_file_system() {
     });
     let Some((device, in_use)) = device else {
         log_fail!("Root file system — partition {} of disk {number} cannot be opened", partition.number);
-        return;
+        return None;
     };
     let mut volume = match Fat32::mount(device, fs::clock) {
         Ok(volume) => volume,
         Err(error) => {
             log_fail!("Root file system (disk {number}, partition {}) — {error}", partition.number);
-            return;
+            return None;
         }
     };
 
@@ -324,7 +326,7 @@ pub fn mount_root_file_system() {
 
     if !fs::set_root(volume, in_use) {
         log_fail!("File system service — a root file system is already mounted");
-        return;
+        return None;
     }
     match fs::list("/") {
         Ok(entries) => {
@@ -337,8 +339,12 @@ pub fn mount_root_file_system() {
             prepare_home_folders();
             prepare_desktop_folders();
         }
-        Err(error) => log_fail!("File system service — cannot list /: {error}"),
+        Err(error) => {
+            log_fail!("File system service — cannot list /: {error}");
+            return None;
+        }
     }
+    LogFile::start(disk::open(number)?)
 }
 
 /// The folders that the File Explorer has places for and that Notepad

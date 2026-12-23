@@ -275,6 +275,11 @@ impl DiskRef {
         &self.slot.place
     }
 
+    /// How many requests the disk has not carried out so far.
+    pub fn failures(&self) -> u64 {
+        self.slot.failures.load(Ordering::Relaxed)
+    }
+
     /// What the disk said about itself when it was registered.
     pub fn about(&self) -> &About {
         &self.slot.about

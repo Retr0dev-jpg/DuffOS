@@ -160,6 +160,35 @@ fn modifying<R>(f: impl FnOnce(&mut RootVolume) -> Result<R, FsError>) -> Result
     result
 }
 
+/// Lets `f` change something on the volume that is no news for those who look
+/// at its folders: [`generation`] stays as it is, or every File Explorer would
+/// read its folder again. For the log on the disk, which nobody asks for.
+///
+/// The change is on the medium afterwards. The volume is marked as clean again
+/// if it was before; else there are other changes, which are looked after as
+/// if this one had not come. `None` if the volume is in use for longer than
+/// `timeout_ms` milliseconds.
+pub fn quietly(
+    timeout_ms: u64,
+    f: impl FnOnce(&mut RootVolume) -> Result<(), FsError>,
+) -> Option<Result<(), FsError>> {
+    let mut root = ROOT.lock_timeout(timeout_ms)?;
+    let Some(root) = root.as_mut() else {
+        return Some(Err(FsError::NotMounted));
+    };
+    let was_marked = root.volume.health().marked;
+    let result = f(&mut root.volume);
+    let health = root.volume.health();
+    if !health.unsynced && health.marked == was_marked {
+        return Some(result);
+    }
+    if !was_marked {
+        root.upkeep.changed(time::uptime_ms());
+    }
+    // After a failure the disk is given the time that [`tick`] gives it.
+    Some(result.and_then(|()| write_out(root, !was_marked)))
+}
+
 /// Syncs the volume, with `settle` also marks it as clean, and keeps the
 /// books about it. The first failure in a row is logged, and that there are
 /// no more of them.

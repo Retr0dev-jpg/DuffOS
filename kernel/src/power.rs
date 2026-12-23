@@ -25,6 +25,7 @@ use crate::drivers::{disk, ps2, serial, usb};
 use crate::clipboard::{self, Content};
 use crate::gui::{console, desktop};
 use crate::klog::{log_fail, log_info, log_ok, log_warn};
+use crate::logfile::LogFile;
 use crate::mm::tlb;
 use crate::task::{self, TaskId};
 use crate::time::{self, Deadline};
@@ -155,12 +156,13 @@ pub fn is_requested() -> bool {
 }
 
 /// Shuts the system down and turns the computer off or restarts it.
-/// `desktop_task` is the task of the desktop, if it runs.
+/// `desktop_task` is the task of the desktop, if it runs, and `log_file` the
+/// log on the disk, if there is one.
 ///
 /// Programs that hold unsaved work ask the user about it first. If the
 /// user decides to go on working, the shutdown is called off and this
 /// function returns; otherwise it does not.
-pub fn shut_down(action: Action, desktop_task: Option<TaskId>) {
+pub fn shut_down(action: Action, desktop_task: Option<TaskId>, log_file: &mut Option<LogFile>) {
     log_info!(
         "{} requested; shutting down",
         match action {
@@ -178,6 +180,10 @@ pub fn shut_down(action: Action, desktop_task: Option<TaskId>) {
     // While there is a volume to leave a seed on.
     crate::random::stop();
     stop_input();
+    // The last lines the file gets: after it the volume goes.
+    if let Some(log_file) = log_file.take() {
+        log_file.stop(BUSY_TIMEOUT_MS);
+    }
     stop_storage(action);
     stop_usb();
     stop_processors();
