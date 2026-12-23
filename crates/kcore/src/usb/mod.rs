@@ -3,10 +3,12 @@
 //! These are the requests a host sends over the control endpoint of a
 //! device, and the descriptors a device answers with: what it is, and which
 //! interfaces and endpoints it has ([`configuration`]). Where a device is
-//! connected is a [`path::Path`]. Everything follows the USB 2.0
-//! specification, chapter 9, and the USB 3.0 additions to it.
+//! connected is a [`path::Path`], and what the hubs on the way there do and
+//! say is in [`hub`]. Everything follows the USB 2.0 specification, chapter 9,
+//! and the USB 3.0 additions to it.
 
 pub mod configuration;
+pub mod hub;
 pub mod path;
 
 use core::fmt;
