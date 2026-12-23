@@ -7,11 +7,15 @@
 //! * damaged volumes must produce errors, never panics or endless loops;
 //! * the power goes at every moment of a session ([`power_cuts`]);
 //! * a volume whose boot sector or first FAT is damaged comes back from the
-//!   second copies ([`rescue`]).
+//!   second copies ([`rescue`]);
+//! * the report of a panic gets to the next start, or there is none
+//!   ([`reports`]).
 
 mod cut;
 #[path = "cut/fat32.rs"]
 mod power_cuts;
+#[path = "cut/reports.rs"]
+mod reports;
 #[path = "cut/rescue.rs"]
 mod rescue;
 

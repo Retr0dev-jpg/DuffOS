@@ -8,6 +8,7 @@
 //! * [`upkeep`]: when a mounted volume is looked after without being asked,
 //! * [`path`]: path syntax (`/` separated, `.` and `..`),
 //! * [`crc`]: the checksum of what is on a disk,
+//! * [`report`]: a file that is written without a file system, after a panic,
 //! * [`words`]: the reasons that stand in an error.
 //!
 //! The crate knows nothing about the kernel: it only needs an allocator. That
@@ -27,6 +28,7 @@ pub mod gpt;
 pub mod mbr;
 pub mod path;
 pub mod probe;
+pub mod report;
 pub mod upkeep;
 pub mod words;
 
