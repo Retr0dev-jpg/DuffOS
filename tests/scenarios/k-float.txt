@@ -1,0 +1,87 @@
+# Phase 7, step 4.8: programs that calculate with the registers for
+# floating-point numbers and vectors. Two copies of Curves draw thirty
+# pictures a second, each with its own numbers, while two copies of Faults
+# fill the same registers with others and the kernel uses them itself. With
+# every picture Curves does a calculation whose result has to be the one of
+# the first time, to the last bit. Two processors, so that the programs also go
+# from one to the other.
+option features test-mirror,crash-test,start-windows
+option cpu max
+option qemu -smp 2
+wait-serial "[  OK  ] Enabled the floating-point and vector registers for programs (x87, SSE, AVX; 832 bytes for each thread, saved with xsaveopt)" 120
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+wait-log "Started desktop (1280x800, 2 windows)" 20
+
+# The first from the Menu. It stands still for its picture, with the pointer
+# on it: the legend has the three numbers there.
+line "reg set system/programs/curves = /samples/curves.app"
+wait-log "[  OK  ] Changed the programs of the Menu (Notepad, File Explorer, Command Prompt, Settings, Task Manager, Registry Editor, Curves)" 10
+wait-serial "shell? /> " 10
+key ctrl-esc
+wait-serial ": Notepad | File Explorer | Command Prompt | Curves | Settings | Task Manager | Registry Editor | Restart | Shut down" 10
+key down
+key down
+key down
+key down
+key ret
+wait-serial "desktop| menu chose Curves" 10
+# What the check gives was worked out with another program on another computer.
+wait-serial "curves| window 3: calculates with AVX2, 0.25 turns a second; the check gives 209.693917113" 20
+wait-serial "curves| window 3: 100 pictures, the check was right 100 times" 60
+key spc
+wait-serial "curves| window 3: stands still" 10
+mouse-to 560 260
+sleep 500
+shot k-float-01-light
+key spc
+wait-serial "curves| window 3: goes on" 10
+
+# The second from the prompt, which waits for it, and the rest from another
+# prompt.
+key alt-tab
+wait-serial "desktop| focus 2" 10
+line "/samples/curves.app -1.75"
+wait-serial "curves| window 4: calculates with AVX2, -1.75 turns a second; the check gives 247.361042522" 20
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "desktop| menu chose Command Prompt" 10
+wait-serial "shell? /> " 20
+wait-log "desktop| focus 5" 10
+line "/samples/faults.app vector"
+wait-serial "shell| faults: nobody has left anything in the registers for vectors." 60
+wait-serial " times, and mine were all there." 120
+wait-serial "shell| faults: so were those of the other one." 60
+wait-serial "shell? /> " 20
+line "crash registers"
+wait-serial "shell| The kernel has used the vector registers in the middle of a call, and mine are what they were." 20
+wait-serial "shell? /> " 20
+wait-log "curves| window 3: 500 pictures, the check was right 500 times" 180
+wait-log "curves| window 4: 500 pictures, the check was right 500 times" 180
+
+line "reg set system/appearance/theme = dark"
+wait-log "window| 3 is told of change 1 in how things are to look: dark, Blue, 100 %, en" 20
+wait-log "window| 4 is told of change 1 in how things are to look: dark, Blue, 100 %, en" 20
+wait-serial "shell? /> " 20
+wait-pixel 1000 760 29323a
+key alt-tab
+wait-serial "desktop| focus 4" 10
+sleep 500
+shot k-float-02-dark
+key alt-tab
+wait-serial "desktop| focus 5" 10
+line "shutdown"
+wait-log "curves| window 3: ends after {n:first} pictures, the check was right {n:first} times" 30
+wait-log "curves| window 4: ends after {n:other} pictures, the check was right {n:other} times" 30
+wait-exit 60
+expect-serial "Powering off: entering ACPI sleep state S5"
+reject-serial "ANOTHER NUMBER"
+reject-serial "SOMEBODY"
+reject-serial "THE OTHER ONE"
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"
