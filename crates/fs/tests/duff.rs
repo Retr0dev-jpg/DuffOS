@@ -1172,7 +1172,7 @@ fn damaged_volumes(count: usize, seed: u64) {
     let id: [u8; 16] = settled[64..80].try_into().unwrap();
 
     let mut rng = Rng::new(seed);
-    let (mut refused, mut noticed, mut unseen) = (0, 0, 0);
+    let (mut refused, mut noticed, mut unseen, mut repaired) = (0, 0, 0, 0);
     let nodes: Vec<u32> = checked.nodes.keys().copied().collect();
     for _ in 0..count {
         let mut disk = rng.pick(&bases).clone();
@@ -1220,18 +1220,32 @@ fn damaged_volumes(count: usize, seed: u64) {
             Err(FsError::Corrupt(_) | FsError::Unsupported(_)) => refused += 1,
             Err(error) => panic!("{error}"),
             Ok(mut volume) => {
-                if exercise(&mut volume, &mut rng) {
-                    noticed += 1;
-                    let volume = Duff::mount(volume.into_device(), clock).unwrap();
-                    assert!(volume.needs_check(), "it is forgotten that the volume is damaged");
-                } else {
-                    unseen += 1;
+                let is_noticed = exercise(&mut volume, &mut rng);
+                let mut volume = Duff::mount(volume.into_device(), clock).unwrap();
+                assert!(!is_noticed || volume.needs_check(), "it is forgotten that the volume is damaged");
+                noticed += usize::from(is_noticed);
+                unseen += usize::from(!is_noticed);
+                // Whatever is wrong with it, seen or not, a repair puts it right.
+                match volume.check(true, &mut |_| {}) {
+                    Err(FsError::Unsupported(_)) => {}
+                    Err(error) => panic!("{error}"),
+                    Ok(_) => {
+                        volume.unmount().unwrap();
+                        let disk = volume.into_device();
+                        let read = |number: u32| {
+                            let mut block = [0; BLOCK];
+                            disk.get(number as u64 * BLOCK as u64, &mut block);
+                            block
+                        };
+                        duff_check::check(&read).unwrap();
+                        repaired += 1;
+                    }
                 }
             }
         }
     }
-    println!("{refused} not mounted, {noticed} with damage that was noticed, {unseen} without");
-    assert!(refused > count / 50 && noticed > count / 4, "{refused}, {noticed}, {unseen}");
+    println!("{refused} not mounted, {noticed} with damage that was noticed, {unseen} without; {repaired} repaired");
+    assert!(refused > count / 50 && noticed > count / 4 && repaired > count / 2, "{refused}, {noticed}, {repaired}");
 }
 
 // --- What it costs ----------------------------------------------------------------------

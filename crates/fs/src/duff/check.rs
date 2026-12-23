@@ -33,10 +33,11 @@
 mod mend;
 mod survey;
 
+use alloc::boxed::Box;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use super::layout::{ATTIC, FIRST_FREE_NODE, ROOT, SUPERBLOCK, Superblock, empty_block};
+use super::layout::{ATTIC, Block, FIRST_FREE_NODE, ROOT, SUPERBLOCK, Superblock, empty_block};
 use super::{Duff, journal};
 use crate::FsError;
 use crate::block::BlockDevice;
@@ -186,17 +187,25 @@ impl<D: BlockDevice> Duff<D> {
     /// not read the copy then: that does not keep anybody from using the volume.
     fn compare_superblocks(&mut self) -> Result<(), FsError> {
         let last = self.store.layout.blocks - 1;
-        let mut read = |number: u32| -> Result<Option<Superblock>, FsError> {
+        let mut read = |number: u32| -> Result<Option<Box<Block>>, FsError> {
             let mut block = empty_block();
             self.store.read_blocks(number, &mut block[..])?;
-            Ok(Superblock::parse(&block, number, self.store.layout.blocks as u64).ok())
+            let is_right = Superblock::parse(&block, number, self.store.layout.blocks as u64).is_ok();
+            Ok(is_right.then_some(block))
         };
-        self.superblock_waits = match (read(SUPERBLOCK)?, read(last)?) {
+        let (first, copy) = (read(SUPERBLOCK)?, read(last)?);
+        // Apart from the sums they are the same, also where nothing is said yet.
+        let (number, mut block) = match (first, copy) {
             (None, None) => return Err(FsError::Corrupt("superblock")),
-            (Some(first), copy) if copy.as_ref() == Some(&first) => None,
-            (Some(first), _) => Some((last, first.encode(last))),
-            (None, Some(copy)) => Some((SUPERBLOCK, copy.encode(SUPERBLOCK))),
+            (Some(first), Some(copy)) if first[4..] == copy[4..] => {
+                self.superblock_waits = None;
+                return Ok(());
+            }
+            (Some(first), _) => (last, first),
+            (None, Some(copy)) => (SUPERBLOCK, copy),
         };
+        self.store.id.seal(number, &mut block[..]);
+        self.superblock_waits = Some((number, block));
         Ok(())
     }
 

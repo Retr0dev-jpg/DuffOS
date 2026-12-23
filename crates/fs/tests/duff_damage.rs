@@ -1180,6 +1180,13 @@ fn a_superblock_that_is_damaged_later_is_written_anew() {
         assert!(after.block(number) == base.block(number));
         check_image(&after.bytes).unwrap();
     }
+    // They differ in bytes of which nobody knows what they are for.
+    let mut raw = base.clone();
+    raw.change_block(0, |block| block[1000] = 1);
+    let mut volume = mount(&raw);
+    assert!(!volume.superblock_restored());
+    assert_eq!(checked(&mut volume, true).unwrap().damage, Some("superblock"));
+    assert_eq!(unmount(volume).block(2047)[1000], 1);
 }
 
 #[test]
