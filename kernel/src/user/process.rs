@@ -259,9 +259,10 @@ impl Process {
         *self.folder.lock() = folder;
     }
 
-    /// The task of the program, once it runs.
+    /// The task of the program, once it runs. Asked for in the one order that everybody
+    /// sees, for the start of a program counts on that (`start_image`).
     pub fn task(&self) -> Option<TaskId> {
-        self.task.load(Ordering::Acquire).checked_sub(1).map(TaskId::from_index)
+        self.task.load(Ordering::SeqCst).checked_sub(1).map(TaskId::from_index)
     }
 
     /// How the program came to its end, if it has.
