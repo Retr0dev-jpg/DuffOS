@@ -114,15 +114,14 @@ impl Run<'_> {
         let whole = 8 * u32::from(field.manner.access);
         for piece in field.pieces() {
             let own = ones(piece.bits) << piece.shift;
-            let mut value = bits_of(source, piece.from, piece.bits) << piece.shift;
-            if piece.bits < whole {
-                value |= !own
-                    & match field.manner.beside {
-                        Beside::Stay => self.read_access(field, piece.at)?,
-                        Beside::Ones => ones(whole),
-                        Beside::Zeros => 0,
-                    };
-            }
+            let beside = match field.manner.beside {
+                // Both of these can be more than the access has: the register
+                // that an index field goes through can be wider.
+                Beside::Stay if piece.bits < whole => self.read_access(field, piece.at)?,
+                Beside::Ones => u64::MAX,
+                Beside::Stay | Beside::Zeros => 0,
+            };
+            let value = bits_of(source, piece.from, piece.bits) << piece.shift | beside & !own;
             self.write_access(field, piece.at, value)?;
         }
         Ok(())
@@ -141,17 +140,18 @@ impl Run<'_> {
                 if data.bits > 64 {
                     return Err(Why::BadValue("the register for the data of others has more than 64 bits"));
                 }
-                Ok(little_endian(&self.read_pieces(data)?) & ones(8 * u32::from(field.manner.access)))
+                Ok(little_endian(&self.read_pieces(data)?))
             }
         }
     }
 
     fn write_access(&mut self, field: Field, at: u64, value: u64) -> Result<(), Why> {
+        let own = ones(8 * u32::from(field.manner.access));
         match field.within {
-            Within::Region(region) => self.access(region, at, field.manner.access, Some(value)).map(|_| ()),
+            Within::Region(region) => self.access(region, at, field.manner.access, Some(value & own)).map(|_| ()),
             Within::Bank { region, bank, value: number } => {
                 self.select(bank, number)?;
-                self.access(region, at, field.manner.access, Some(value)).map(|_| ())
+                self.access(region, at, field.manner.access, Some(value & own)).map(|_| ())
             }
             Within::Index { index, data } => {
                 self.select(index, at)?;

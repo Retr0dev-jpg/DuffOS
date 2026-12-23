@@ -121,6 +121,21 @@ fn a_register_is_chosen_before_each_access() {
     let too_large = Why::BadValue("the number of a register is too large for the field it goes into");
     assert_eq!(read(&mut bench, "NONE"), (Err(too_large.clone()), vec![]));
     assert_eq!(read(&mut bench, "OVER"), (Err(too_large), vec![]));
+    // A register that is wider than the accesses of whoever is behind it: all
+    // that is not said is beside the field.
+    let wide = |beside: u8| {
+        let wide = all(&[&region("PORT", 1, &int(0x70), &int(8)), &fields("PORT", DWORD, &[&named("INDX", 32), &named("DATA", 32)])]);
+        Bench::new(&[&wide, &index_fields("INDX", "DATA", BYTE | beside, &[&named("AAAA", 3), &unnamed(5), &named("BBBB", 8)])])
+    };
+    assert_eq!(write(&mut wide(WITH_ONES), "AAAA", number(2)), Ok(lines(&["w4 0x70 = 0x0", "w4 0x74 = 0xfffffffa"])));
+    assert_eq!(write(&mut wide(WITH_ONES), "BBBB", number(2)), Ok(lines(&["w4 0x70 = 0x1", "w4 0x74 = 0xffffff02"])));
+    assert_eq!(write(&mut wide(WITH_ZEROS), "AAAA", number(2)), Ok(lines(&["w4 0x70 = 0x0", "w4 0x74 = 0x2"])));
+    let mut bench = wide(0);
+    bench.host.set(Space::Io, 0x74, 4, 0x1234_5678);
+    assert_eq!(write(&mut bench, "AAAA", number(2)), Ok(lines(&["w4 0x70 = 0x0", "r4 0x74 = 0x12345678", "w4 0x70 = 0x0", "w4 0x74 = 0x1234567a"])));
+    let mut bench = wide(0);
+    bench.host.set(Space::Io, 0x74, 4, 0x1234_5678);
+    assert_eq!(read(&mut bench, "BBBB").0, Ok(number(0x78)));
 }
 
 #[test]
