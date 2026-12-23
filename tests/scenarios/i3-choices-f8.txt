@@ -1,0 +1,22 @@
+# F8 while the firmware is still at work shows the choices of the start, in the language
+# that was chosen in Settings. The computer is turned off there, and DuffOS never started.
+option features test-mirror,start-windows
+option add-file tests/files/registry-chosen.txt /System/Registry/system.txt
+wait-serial "BdsDxe: loading Boot" 60
+key f8
+wait-serial "[ INFO ] Showing the choices of this start (F8 was pressed)" 60
+wait-serial "DuffOS si avvia da solo tra 29 secondi." 20
+expect-serial " > Avvia DuffOS"
+expect-serial "senza rete, con uno schermo di base e solo i programmi del sistema"
+expect-serial "   Impostazioni del computer"
+expect-serial "Invio per avviare."
+key end
+wait-serial " > Spegni" 10
+sleep 1000
+shot i3-choices-f8
+key ret
+wait-serial "[ INFO ] Chosen: Turn off" 10
+wait-exit 30
+reject-serial "Exited UEFI boot services"
+reject-serial "kernel panic"
+host-same

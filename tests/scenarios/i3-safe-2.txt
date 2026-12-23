@@ -1,0 +1,29 @@
+# The start after one in safe mode is like any other: the large screen, the dark look,
+# both processors, the network and the program of somebody else are there again, for safe
+# mode has only left them out. (`normal` is no word that the kernel knows.)
+option keep-image
+option features test-mirror,crash-test,start-windows
+option boot-options normal
+option network lab
+option qemu -smp 2
+wait-serial "[ INFO ] Screen size 1920x1080: chosen in Settings (" 120
+wait-serial "[  OK  ] Started 1 further processor (2 in use, APIC IDs 0, 1; {n} ms)" 20
+wait-serial "[  OK  ] Started network (" 60
+wait-serial "shell? /> " 60
+wait-log "explorer| /Home: 3 items" 20
+wait-log "[ INFO ] Things are drawn in the dark theme, with Graphite as the accent colour" 20
+screen 1920 1080
+line "crash disks"
+wait-serial "shell| Secure Boot: not offered; live: false; safe: false." 20
+wait-serial "shell? /> " 20
+key ctrl-esc
+wait-serial "| Prompt dei comandi | Peek | Impostazioni | " 10
+wait-idle
+shot i3-safe-2
+key esc
+line "shutdown"
+wait-exit 60
+reject-serial "safe mode"
+reject-serial "Options of this start"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

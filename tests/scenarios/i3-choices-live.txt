@@ -1,0 +1,20 @@
+# F8 on the live medium, where nothing is on a disk: safe mode works there as well.
+option features test-mirror,crash-test,start-windows
+option media iso
+wait-serial "BdsDxe: loading Boot" 60
+key f8
+wait-serial "[ INFO ] Showing the choices of this start (F8 was pressed)" 60
+key down
+wait-serial " > Safe mode" 10
+key ret
+wait-serial "[ INFO ] This start is one in safe mode: only what is needed to put something right" 10
+wait-serial "[ INFO ] Network: not started (safe mode)" 60
+wait-serial "shell? /> " 60
+wait-log "explorer| /Home: 3 items" 20
+line "crash disks"
+wait-serial "shell| Secure Boot: not offered; live: true; safe: true." 20
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

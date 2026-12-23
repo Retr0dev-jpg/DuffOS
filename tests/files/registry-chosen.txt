@@ -1,0 +1,11 @@
+# The settings of somebody who has chosen a lot: a file for scenarios that show what
+# counts of them.
+appearance/accent = Graphite
+display/scale = 150
+appearance/theme = Dark
+desktop/colour = Slate
+display/screen size = 1920x1080
+language = it
+processors/use = 2
+programs/peek = /samples/peek.app
+taskbar/date = no

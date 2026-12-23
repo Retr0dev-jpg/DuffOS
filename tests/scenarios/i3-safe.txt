@@ -1,0 +1,55 @@
+# A start in safe mode, on a computer with two processors and a network cable, where a
+# large screen, a dark look, a program of somebody else for the Menu and Italian were
+# chosen. Only what is needed to put something right is there, and the log names what is
+# left out. The language stays. The next scenario shows that the choices do as well.
+option features test-mirror,crash-test,start-windows
+option add-file tests/files/registry-chosen.txt /System/Registry/system.txt
+option boot-options safe
+option network lab
+option qemu -smp 2
+wait-serial "[  OK  ] Read the screen size chosen in Settings (1920x1080, from /System/Registry/system.txt)" 120
+wait-serial "[ INFO ] This start is one in safe mode: only what is needed to put something right" 10
+wait-serial "[ INFO ] The screen size chosen in Settings (1920x1080) is not used (safe mode)" 10
+wait-serial "[ INFO ] Screen size 1024x768: the largest size offered up to 1024x768 (safe mode)" 10
+wait-serial "[ INFO ] Options of this start: duffos safe (from \\DUFFOS\\OPTIONS.TXT)" 20
+wait-serial "[ INFO ] Further processors: not started (safe mode); 2 present" 20
+wait-serial "[ INFO ] Network: not started (safe mode)" 60
+wait-serial "[  OK  ] Started languages (Italiano, " 20
+wait-serial "[ INFO ] Programs that do not come with the system are not in the Menu (safe mode)" 20
+wait-serial "shell? /> " 60
+wait-log "explorer| /Home: 3 items" 20
+wait-log "[ INFO ] The look that was chosen in Settings is not used (safe mode)" 20
+wait-log "[  OK  ] Started desktop (1024x768, 2 windows)" 20
+screen 1024 768
+line "ipconfig"
+wait-serial "shell| The network is not started in safe mode." 20
+wait-serial "shell? /> " 20
+line "crash disks"
+wait-serial "shell| Secure Boot: not offered; live: false; safe: true." 20
+wait-serial "shell? /> " 20
+# The Menu has the programs of the system and no others.
+key ctrl-esc
+wait-serial "desktop| menu at 8 466: Blocco note | Esplora file | Prompt dei comandi | Impostazioni | Gestione attività | Editor del Registro | Riavvia | Spegni" 10
+wait-idle
+shot i3-safe
+key down
+key down
+key down
+key down
+key ret
+wait-serial "desktop| focus 3" 20
+wait-idle
+shot i3-safe-settings
+# What stands beside the clock says so at the network, too.
+mouse-to 763 747
+wait-serial "desktop| network sign says: Niente rete in modalità provvisoria" 10
+wait-idle
+shot i3-safe-sign
+key alt-f4
+wait-serial "desktop| window 3 closed" 10
+line "shutdown"
+wait-exit 60
+expect-serial "[  OK  ] Unmounted / (volume marked clean)"
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"

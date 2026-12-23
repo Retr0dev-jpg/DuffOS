@@ -1,0 +1,16 @@
+# The choices are asked for, and nobody is there: after 30 seconds DuffOS starts by itself,
+# like any other start.
+option features test-mirror,start-windows
+option boot-options choices
+wait-serial "[ INFO ] Showing the choices of this start (the kernel was told to)" 120
+wait-serial "DuffOS starts by itself in 1 second." 60
+wait-serial "[ INFO ] Nobody has pressed a key for 30 seconds; DuffOS starts" 10
+wait-serial "shell? /> " 60
+wait-log "explorer| /Home: 3 items" 20
+line "shutdown"
+wait-exit 60
+reject-serial "safe mode"
+reject-serial "Options of this start"
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"

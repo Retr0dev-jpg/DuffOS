@@ -1,0 +1,17 @@
+# The settings of the computer are chosen from the list: it starts again, and the
+# firmware shows its settings and not DuffOS.
+option features test-mirror,start-windows
+option boot-options choices
+wait-serial "[ INFO ] Showing the choices of this start (the kernel was told to)" 120
+key down
+wait-serial " > Safe mode" 10
+key down
+wait-serial " > Settings of the computer" 10
+key ret
+wait-serial "[ INFO ] Chosen: Settings of the computer" 10
+wait-serial "Boot Manager" 60
+sleep 2000
+shot i3-choices-firmware
+quit
+reject-serial "Exited UEFI boot services"
+reject-serial "kernel panic"

@@ -1,0 +1,28 @@
+# The choices of a start, asked for by the file with the options, in the console of the
+# firmware, which goes to the serial port as well. Safe mode is chosen with the arrows.
+option features test-mirror,start-windows
+option boot-options choices
+wait-serial "[ INFO ] Showing the choices of this start (the kernel was told to)" 120
+wait-serial "DuffOS starts by itself in 28 seconds." 20
+expect-serial "DuffOS 0.6.0"
+expect-serial " > Start DuffOS"
+expect-serial "   Safe mode"
+expect-serial "   Settings of the computer"
+expect-serial "   Turn off"
+expect-serial "Up and Down choose, Enter starts."
+shot i3-choices
+key down
+wait-serial " > Safe mode" 10
+sleep 1500
+shot i3-choices-safe
+key ret
+wait-serial "[ INFO ] Chosen: Safe mode" 10
+wait-serial "[ INFO ] This start is one in safe mode: only what is needed to put something right" 10
+wait-serial "[ INFO ] Options of this start: duffos safe (from the choices of this start)" 20
+wait-serial "shell? /> " 60
+wait-log "explorer| /Home: 3 items" 20
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"
