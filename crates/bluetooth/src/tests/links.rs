@@ -93,7 +93,13 @@ fn a_mouse_that_has_to_be_called() {
     world.adapter.devices[0].is_there = true;
     world.news.clear();
     let wanted = address_of(&device);
-    world.wait_for(310_000, |news| matches!(news, News::Connected { address, .. } if *address == wanted));
+    let is_back = |news: &News| matches!(news, News::Connected { address, .. } if *address == wanted);
+    world.wait_for(310_000, is_back);
+    // From here on they are frequent again.
+    world.adapter.lose(device.address, 0x08);
+    world.wait_for(100, |news| matches!(news, News::Lost { .. }));
+    world.news.clear();
+    world.wait_for(4000, is_back);
 }
 
 #[test]
@@ -124,8 +130,10 @@ fn who_is_not_known_does_not_get_in() {
     let (mut world, _, _) = away();
     let stranger = mouse();
     world.adapter.devices.push(stranger.clone());
+    world.adapter.heard.clear();
     assert!(world.adapter.call_from(stranger.address));
     world.run(1000);
+    assert_eq!(world.adapter.heard, [0x040A], "it is turned away at once");
     assert!(!world.adapter.is_connected(stranger.address));
     assert_eq!(world.news, []);
     // And no connection for speech from the one that is known.
@@ -157,6 +165,14 @@ fn somebody_with_the_address_of_a_keyboard() {
         world.adapter.devices[0].key = Some(bond.key.0);
         assert!(world.adapter.call_from(device.address));
         world.wait_connected(&device);
+        // After it was there, the other one is worth a word again.
+        world.adapter.lose(device.address, 0x13);
+        world.run(100);
+        world.news.clear();
+        world.adapter.devices[0].key = key;
+        assert!(world.adapter.call_from(device.address));
+        world.run(1000);
+        assert_eq!(world.news, [News::NotUsed { address, why }]);
     }
 }
 

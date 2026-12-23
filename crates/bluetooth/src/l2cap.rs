@@ -449,12 +449,17 @@ impl Channels {
     fn on_disconnect(&mut self, question: u8, content: &[u8]) -> Option<usize> {
         let mut reader = Reader::new(content);
         let (ours, theirs) = (reader.number()?, reader.number()?);
-        let index = self.all.iter().position(|channel| channel.ours == ours && channel.theirs == theirs);
-        match index {
-            Some(_) => self.say(signal::DISCONNECT_ANSWER, question, content.get(..4)?),
-            None => self.reject_channel(question, ours, theirs),
+        let Some(index) = self.all.iter().position(|channel| channel.ours == ours) else {
+            self.reject_channel(question, ours, theirs);
+            return None;
+        };
+        // One that names only this end rightly gets no answer at all. So the
+        // specification wants it.
+        if self.all[index].theirs != theirs {
+            return None;
         }
-        index
+        self.say(signal::DISCONNECT_ANSWER, question, content.get(..4)?);
+        Some(index)
     }
 
     /// The device asks what this end can do. It can do what everybody can.

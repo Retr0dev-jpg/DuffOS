@@ -79,10 +79,16 @@ fn records_that_are_of_no_use() {
     let long = vec![0; MAX_DESCRIPTOR_BYTES + 1];
     assert_eq!(read(&write::of(&long, false, true, true)), None);
     assert_eq!(read(&write::of(&long[1..], false, true, true)).unwrap().descriptor.len(), MAX_DESCRIPTOR_BYTES);
-    // The first one that is good counts.
-    let ([.., a], [.., b]) = ([write::of(&[], false, true, true)], [write::of(KEYS, true, true, false)]);
-    let both = write::list(&[a[2..].to_vec(), b[2..].to_vec()]);
-    assert!(read(&both).is_none_or(|found| found == record()));
+    // The first one that is good counts. A list of lists of up to 65535 bytes has
+    // three bytes in front.
+    let [useless, good] = [write::of(&[], false, true, true), write::of(KEYS, true, true, false)].map(|all| all[3..].to_vec());
+    let of_two = |records: [Vec<u8>; 2]| {
+        let both = records.concat();
+        read(&[&[0x36], &(both.len() as u16).to_be_bytes()[..], &both].concat())
+    };
+    assert_eq!(of_two([useless.clone(), good.clone()]), Some(record()));
+    assert_eq!(of_two([good, useless.clone()]), Some(record()));
+    assert_eq!(of_two([useless.clone(), useless]), None);
 }
 
 #[test]

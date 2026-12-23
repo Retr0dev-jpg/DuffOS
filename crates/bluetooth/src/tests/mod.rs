@@ -3,6 +3,7 @@
 mod channels;
 mod kept;
 mod links;
+mod moments;
 mod nonsense;
 mod packets;
 mod pairing;

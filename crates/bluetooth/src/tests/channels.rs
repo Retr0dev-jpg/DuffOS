@@ -44,6 +44,7 @@ fn frames_that_are_not_what_they_say() {
     // One that goes on with nothing, one that breaks off, one that goes on for
     // too long, and one that is longer than anybody was told it may be.
     let mut packets = whole().split_off(1);
+    packets.push(vec![0x47, 0x10, 5, 0, 1, 0, 0x40, 0, 9]);
     packets.extend(whole());
     packets.extend(whole().into_iter().take(2));
     packets.extend(whole());
@@ -138,7 +139,8 @@ fn a_channel_from_the_device_waits_for_proof() {
         let (heard, _) = talk.say(&[&[0x02, 8, 4, 0], &service[..], &number].concat());
         assert_eq!(heard, [[&[0x03, 8, 8, 0, 0, 0], &number[..], &[result, 0, 0, 0]].concat()]);
     }
-    // The device ends it.
+    // The device ends it, and has to say which one it means.
+    assert_eq!(talk.say(&[0x06, 9, 4, 0, 0x40, 0, 0x72, 0]), (vec![], vec![]));
     let (heard, happened) = talk.say(&[0x06, 9, 4, 0, 0x40, 0, 0x71, 0]);
     assert_eq!((heard, happened), (vec![vec![0x07, 9, 4, 0, 0x40, 0, 0x71, 0]], vec![Happened::Closed(Service::Control)]));
     assert_eq!(talk.say(&[0x06, 9, 4, 0, 0x40, 0, 0x71, 0]).0, [[0x01, 9, 6, 0, 2, 0, 0x40, 0, 0x71, 0]]);
@@ -169,6 +171,12 @@ fn a_device_that_does_not_give_a_channel() {
         }
         assert_eq!(talk.say(answer), (vec![], vec![Happened::Closed(Service::Control)]));
     }
+    // It gives a number that it has given to another channel.
+    let mut talk = Talk::open();
+    talk.0.open(Service::Interrupt);
+    talk.heard();
+    let answer = [0x03, 3, 8, 0, 0x71, 0, 0x41, 0, 0, 0, 0, 0];
+    assert_eq!(talk.say(&answer), (vec![], vec![Happened::Closed(Service::Interrupt)]));
 }
 
 #[test]
@@ -216,6 +224,9 @@ fn what_a_device_wants_comes_in_parts() {
     assert_eq!(heard, [[0x05, 7, 6, 0, 0x71, 0, 1, 0, 0, 0]]);
     let (_, happened) = talk.say(&[0x05, 2, 6, 0, 0x40, 0, 0, 0, 0, 0]);
     assert_eq!(happened, [], "the last part is missing");
+    // Something that gets a no does not count.
+    let (heard, happened) = talk.say(&[0x04, 8, 8, 0, 0x40, 0, 0, 0, 0x01, 2, 0x01, 0x00]);
+    assert_eq!((heard[0][8], happened), (1, vec![]));
     let (_, happened) = talk.say(&[0x04, 8, 4, 0, 0x40, 0, 0, 0]);
     assert_eq!(happened, [Happened::Opened(Service::Control)]);
     assert!(!talk.0.send(Service::Control, vec![0; 101]));

@@ -179,7 +179,12 @@ impl Host {
         let Some(pairing) = self.pairing_now(address).filter(|pairing| number < NUMBERS && !pairing.is_asked) else {
             // Nobody has asked for it, or it is asked twice.
             self.tell(Command::NotSame(address));
-            return self.refuse(address);
+            if self.is_pairing(address)
+                && let Some(index) = self.link_to(address)
+            {
+                self.leave(index, Why::WrongCode);
+            }
+            return;
         };
         if pairing.is_plain {
             // It shows no number that could be compared.

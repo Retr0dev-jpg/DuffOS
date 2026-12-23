@@ -1,0 +1,486 @@
+//! What an adapter says at the wrong moment, word by word. The played adapter
+//! answers everything at once, so that some moments do not come up with it.
+
+use super::{CHANCE, World, address_of, keyboard, mouse};
+use crate::address::Address;
+use crate::played::Device;
+use crate::played::adapter::Make;
+use crate::{Bond, Host, MAX_NEIGHBOURS, News, Order, Out, Why};
+
+/// The computer with an adapter that is on and says only what is written here.
+struct ByHand {
+    host: Host,
+    now: u64,
+    /// The data that the adapter was given.
+    data: Vec<Vec<u8>>,
+}
+
+const INQUIRY: u16 = 0x0401;
+const DISCONNECT: u16 = 0x0406;
+const RESET: u16 = 0x0C03;
+const KEY_SIZE: u16 = 0x1408;
+
+impl ByHand {
+    fn new(known: &[Bond]) -> Self {
+        let mut world = World::on(Make::modern(), Vec::new());
+        for bond in known {
+            world.host.order(Order::Know(bond.clone()), world.now);
+        }
+        Self {
+            host: world.host,
+            now: world.now,
+            data: Vec::new(),
+        }
+    }
+
+    fn event(&mut self, code: u8, parameters: &[&[u8]]) {
+        let parameters = parameters.concat();
+        let event = [&[code, parameters.len() as u8], &parameters[..]].concat();
+        self.host.event(&event, self.now);
+    }
+
+    /// Takes the next command, and does not answer it yet.
+    fn next_command(&mut self) -> Option<Vec<u8>> {
+        while let Some(out) = self.host.next_out() {
+            match out {
+                Out::Command(bytes) => return Some(bytes),
+                Out::Data(bytes) => self.data.push(bytes),
+            }
+        }
+        None
+    }
+
+    fn answer(&mut self, command: &[u8], status: u8) {
+        let opcode = u16::from_le_bytes([command[0], command[1]]);
+        if matches!(opcode, INQUIRY | 0x0405 | DISCONNECT | 0x0409 | 0x040A | 0x0411 | 0x0413 | 0x0419) {
+            self.event(0x0F, &[&[status, 1], &command[..2]]);
+        } else if opcode == KEY_SIZE {
+            self.event(0x0E, &[&[1], &command[..2], &[status], &command[3..5], &[16]]);
+        } else {
+            self.event(0x0E, &[&[1], &command[..2], &[status]]);
+        }
+    }
+
+    /// Everything the adapter is told, and all of it is done. Returns the numbers
+    /// of the commands.
+    fn told(&mut self) -> Vec<u16> {
+        let mut told = Vec::new();
+        while let Some(command) = self.next_command() {
+            told.push(u16::from_le_bytes([command[0], command[1]]));
+            self.answer(&command, 0);
+        }
+        told
+    }
+
+    /// Lets time pass, a tenth of a second after the other.
+    fn run(&mut self, ms: u64) {
+        for _ in 0..ms / 100 {
+            self.now += 100;
+            self.host.tick(self.now);
+        }
+    }
+
+    fn news(&mut self) -> Vec<News> {
+        core::iter::from_fn(|| self.host.next_news()).collect()
+    }
+
+    fn connected(&mut self, device: &Device, handle: u8) {
+        self.event(0x03, &[&[0, handle, 0], &device.address, &[1, 0]]);
+    }
+
+    /// The user wants a device, and it is there.
+    fn pairing(&mut self, device: &Device, handle: u8) {
+        let address = address_of(device);
+        self.host.order(Order::Pair { address, chance: CHANCE }, self.now);
+        assert_eq!(self.told(), [0x0405]);
+        self.connected(device, handle);
+        assert_eq!(self.told(), [0x0411]);
+    }
+
+    /// A device that is known calls and shows that it has the key, up to where the
+    /// connection is encrypted and as good as it has to be.
+    fn let_in(&mut self, device: &Device, handle: u8) {
+        self.event(0x04, &[&device.address, &[0x40, 0x25, 0, 1]]);
+        assert_eq!(self.told(), [0x0409]);
+        self.connected(device, handle);
+        assert_eq!(self.told(), [0x0411]);
+        self.event(0x06, &[&[0, handle, 0]]);
+        assert_eq!(self.told(), [0x0413]);
+        self.event(0x08, &[&[0, handle, 0, 1]]);
+        assert_eq!(self.told(), [KEY_SIZE]);
+    }
+
+    fn signal(&mut self, handle: u8, signal: &[u8]) {
+        let packets: Vec<u8> = crate::acl::packets(handle.into(), 1, signal, 1021).flatten().collect();
+        self.host.data(&packets, self.now);
+        assert_eq!(self.told(), []);
+    }
+
+    /// The device asks for its two channels, 0x40 and 0x41 here, and has them.
+    fn open_channels(&mut self, handle: u8) {
+        for (service, here) in [(0x11, 0x40), (0x13, 0x41)] {
+            self.data.clear();
+            self.signal(handle, &[0x02, 1, 4, 0, service, 0, here + 0x30, 0]);
+            let question = self.data.last().unwrap()[9];
+            self.signal(handle, &[0x05, question, 6, 0, here, 0, 0, 0, 0, 0]);
+            self.signal(handle, &[0x04, 2, 4, 0, here, 0, 0, 0]);
+        }
+        self.event(0x13, &[&[1, handle, 0, 10, 0]]);
+        self.data.clear();
+    }
+}
+
+/// What is kept of the keyboard and the mouse.
+fn bonds() -> [Bond; 2] {
+    let mut world = World::on(Make::modern(), vec![keyboard(), mouse()]);
+    [world.pair_well(&keyboard()), world.pair_well(&mouse())]
+}
+
+fn is_connected(news: &[News], wanted: Address) -> bool {
+    news.iter().any(|news| matches!(news, News::Connected { address, .. } if *address == wanted))
+}
+
+/// Questions about the keys of the device that the user has chosen, before there
+/// is a connection to it, and after the key was made.
+#[test]
+fn keys_are_exchanged_only_while_it_is_time() {
+    let device = mouse();
+    let address = address_of(&device);
+    let mut world = ByHand::new(&[]);
+    world.host.order(Order::Pair { address, chance: CHANCE }, world.now);
+    assert_eq!(world.told(), [0x0405]);
+    let ask_too_early_or_too_late = |world: &mut ByHand| {
+        world.event(0x16, &[&device.address]);
+        world.event(0x31, &[&device.address]);
+        world.event(0x3B, &[&device.address, &[1, 0, 0, 0]]);
+        world.event(0x18, &[&device.address, &[9; 16], &[4]]);
+        assert_eq!(world.told(), [0x040E, 0x0434]);
+        assert_eq!(world.news(), []);
+    };
+    ask_too_early_or_too_late(&mut world);
+    world.connected(&device, 5);
+    world.event(0x18, &[&device.address, &[7; 16], &[4]]);
+    world.event(0x06, &[&[0, 5, 0]]);
+    world.event(0x08, &[&[0, 5, 0, 1]]);
+    assert_eq!(world.told(), [0x0411, 0x0413, KEY_SIZE, 0x0419]);
+    ask_too_early_or_too_late(&mut world);
+}
+
+/// The key of a device is told to an adapter that has a connection to it, and
+/// otherwise to none.
+#[test]
+fn a_key_is_told_only_for_a_connection() {
+    let bonds = bonds();
+    let mut world = ByHand::new(&bonds[..1]);
+    assert_eq!(world.told(), [0x0C1A]);
+    for device in [keyboard(), mouse()] {
+        world.event(0x17, &[&device.address]);
+        assert_eq!(world.told(), [0x040C]);
+    }
+    world.event(0x04, &[&keyboard().address, &[0x40, 0x25, 0, 1]]);
+    world.event(0x17, &[&keyboard().address]);
+    assert_eq!(world.told(), [0x0409, 0x040B]);
+}
+
+#[test]
+fn a_number_is_asked_twice() {
+    let device = keyboard();
+    let address = address_of(&device);
+    let mut world = ByHand::new(&[]);
+    world.pairing(&device, 5);
+    world.event(0x33, &[&device.address, &[1, 0, 0, 0]]);
+    assert_eq!(world.news(), [News::Confirm { address, number: 1 }]);
+    world.event(0x33, &[&device.address, &[2, 0, 0, 0]]);
+    assert_eq!(world.told(), [0x042D, DISCONNECT]);
+    assert_eq!(world.news(), [News::NotPaired { address, why: Why::WrongCode }]);
+    // The user says yes to the first one, which is too late.
+    world.host.order(Order::Confirm(address), world.now);
+    assert_eq!(world.told(), []);
+}
+
+/// The adapter has a key from before, of which nobody here knows.
+#[test]
+fn a_device_shows_a_key_that_was_not_made_now() {
+    let device = mouse();
+    let address = address_of(&device);
+    let mut world = ByHand::new(&[]);
+    world.pairing(&device, 5);
+    world.event(0x06, &[&[0, 5, 0]]);
+    assert_eq!(world.told(), [DISCONNECT]);
+    assert_eq!(world.news(), [News::NotPaired { address, why: Why::WrongCode }]);
+}
+
+/// The user changes his mind while the adapter looks how long the key is.
+#[test]
+fn an_answer_about_a_key_that_comes_too_late() {
+    let device = mouse();
+    let address = address_of(&device);
+    let mut world = ByHand::new(&[]);
+    world.pairing(&device, 5);
+    world.event(0x18, &[&device.address, &[7; 16], &[4]]);
+    world.event(0x06, &[&[0, 5, 0]]);
+    world.event(0x08, &[&[0, 5, 0, 1]]);
+    let encrypt = world.next_command().unwrap();
+    world.answer(&encrypt, 0);
+    let key_size = world.next_command().unwrap();
+    assert_eq!(key_size[..2], KEY_SIZE.to_le_bytes());
+    world.host.order(Order::Refuse(address), world.now);
+    world.answer(&key_size, 0);
+    assert_eq!(world.told(), [DISCONNECT]);
+    assert_eq!(world.news(), [News::NotPaired { address, why: Why::ByUser }]);
+    world.event(0x05, &[&[0, 5, 0, 0x16]]);
+    assert!(world.data.is_empty() && world.news().is_empty());
+}
+
+/// It was encrypted before the device had shown its key, and then not any more.
+#[test]
+fn encryption_that_comes_and_goes() {
+    let bonds = bonds();
+    let device = keyboard();
+    let mut world = ByHand::new(&bonds[..1]);
+    world.event(0x04, &[&device.address, &[0x40, 0x25, 0, 1]]);
+    world.connected(&device, 5);
+    world.told();
+    for is_on in [1, 0] {
+        world.event(0x08, &[&[0, 5, 0, is_on]]);
+    }
+    assert_eq!(world.told(), []);
+    world.event(0x06, &[&[0, 5, 0]]);
+    assert_eq!(world.told(), [0x0413], "it has to be encrypted now");
+}
+
+/// A connection that nobody wanted is ended. While that is on its way it goes by
+/// itself, and its number is given to one that was wanted.
+#[test]
+fn a_number_that_was_ended_for_another_connection() {
+    let bonds = bonds();
+    let (device, stranger) = (keyboard(), mouse());
+    let mut world = ByHand::new(&bonds[..1]);
+    world.told();
+    world.connected(&stranger, 5);
+    let end = world.next_command().unwrap();
+    assert_eq!(end, [0x06, 0x04, 3, 5, 0, 0x13]);
+    world.event(0x05, &[&[0, 5, 0, 0x13]]);
+    world.event(0x04, &[&device.address, &[0x40, 0x25, 0, 1]]);
+    world.connected(&device, 5);
+    world.answer(&end, 0x02);
+    assert_eq!(world.told(), [0x0409, 0x0411]);
+    world.event(0x06, &[&[0, 5, 0]]);
+    assert_eq!(world.told(), [0x0413], "it goes on");
+}
+
+/// That a connection has ended was not said, and its number is given to another.
+#[test]
+fn a_number_that_is_there_twice() {
+    let bonds = bonds();
+    let mut world = ByHand::new(&bonds[..1]);
+    world.told();
+    world.let_in(&keyboard(), 5);
+    world.open_channels(5);
+    let (first, second) = (bonds[0].address, bonds[1].address);
+    assert!(is_connected(&world.news(), first));
+    // The mouse is called as soon as it is known.
+    world.host.order(Order::Know(bonds[1].clone()), world.now);
+    assert_eq!(world.told(), [0x0405]);
+    world.connected(&mouse(), 5);
+    assert_eq!(world.told(), [0x0411]);
+    let why = Why::Lost;
+    assert_eq!(world.news(), [News::Lost { address: first, why }]);
+    world.event(0x06, &[&[0, 5, 0]]);
+    world.event(0x08, &[&[0, 5, 0, 1]]);
+    assert_eq!(world.told(), [0x0413, KEY_SIZE]);
+    assert!(!world.host.is_connected(first) && !world.host.is_connected(second));
+    assert_eq!(world.data.last().unwrap()[8], 0x02, "it is asked for a channel");
+}
+
+/// What an adapter had for a device that is gone it does not count as sent.
+#[test]
+fn room_that_comes_back_with_the_end_of_a_connection() {
+    let bonds = bonds();
+    let address = bonds[0].address;
+    let mut world = ByHand::new(&bonds[..1]);
+    world.told();
+    for round in 0..30 {
+        world.let_in(&keyboard(), 5);
+        world.open_channels(5);
+        world.host.order(Order::Send { address, report: vec![1, 2] }, world.now);
+        assert_eq!(world.told(), []);
+        assert_eq!(world.data.len(), 1, "{round}");
+        world.event(0x05, &[&[0, 5, 0, 0x13]]);
+    }
+}
+
+/// Data for a connection that is not there yet is kept, but not all of it.
+#[test]
+fn a_lot_that_comes_too_early() {
+    let bonds = bonds();
+    let mut world = ByHand::new(&bonds[..1]);
+    world.told();
+    world.event(0x04, &[&keyboard().address, &[0x40, 0x25, 0, 1]]);
+    for question in 1..50 {
+        // The device asks whether anybody is there.
+        let packets: Vec<u8> = crate::acl::packets(5, 1, &[0x08, question, 0, 0], 1021).flatten().collect();
+        world.host.data(&packets, world.now);
+    }
+    world.connected(&keyboard(), 5);
+    world.told();
+    assert_eq!(world.data.len(), 8);
+    assert_eq!(world.data[7][9], 8, "in their order");
+}
+
+/// A device that can be found, by the last byte of its address.
+fn found(world: &mut ByHand, last: u8, strength: i8) {
+    let device = Device::new(last, 0x00_2580, "");
+    world.event(0x22, &[&[1], &device.address, &[1, 0, 0x80, 0x25, 0, 0, 0, strength as u8]]);
+}
+
+/// Takes the next command, which must ask for a name, and says which one: the last
+/// byte of the address.
+fn name_asked(world: &mut ByHand) -> Option<u8> {
+    let command = world.next_command()?;
+    assert_eq!(command[..2], [0x19, 0x04]);
+    world.answer(&command, 0);
+    Some(command[3])
+}
+
+#[test]
+fn a_search_word_by_word() {
+    let mut world = ByHand::new(&[]);
+    found(&mut world, 9, -50);
+    assert_eq!(world.news(), [], "nobody looks");
+    world.host.order(Order::Scan, world.now);
+    assert_eq!(world.told(), [INQUIRY]);
+    for (last, strength) in [(1, -70), (2, -30), (3, -90), (4, -50), (5, -60)] {
+        found(&mut world, last, strength);
+    }
+    assert_eq!(world.news().len(), 5);
+    world.event(0x01, &[&[0]]);
+    world.run(300);
+    // The nearest first, and one after the other. The name of another one is
+    // welcome, but is not what was asked for.
+    for (last, other) in [(2, 3), (4, 3), (5, 3), (1, 3)] {
+        assert_eq!(name_asked(&mut world), Some(last));
+        world.event(0x07, &[&[4], &Device::new(other, 0, "").address]);
+        assert_eq!(name_asked(&mut world), None);
+        world.event(0x07, &[&[0], &Device::new(last, 0, "").address, b"Name\0"]);
+    }
+    assert_eq!(world.told(), [INQUIRY], "the fifth has to wait");
+    // The adapter does not say that it is over.
+    world.run(9000);
+    assert_eq!(world.told(), []);
+    world.run(2000);
+    assert_eq!(world.told(), [0x0402, 0x0419]);
+    // And the user has seen enough.
+    world.host.order(Order::Stop, world.now);
+    assert_eq!(world.told(), [0x041A]);
+    world.news();
+    found(&mut world, 9, -50);
+    assert_eq!(world.news(), []);
+}
+
+/// There are as many as can be shown. Another one takes the place of the weakest,
+/// if it is stronger.
+#[test]
+fn a_place_for_the_nearest() {
+    let mut world = ByHand::new(&[]);
+    world.host.order(Order::Scan, world.now);
+    for last in 0..MAX_NEIGHBOURS as u8 {
+        found(&mut world, last, if last == 7 { -90 } else { -60 });
+    }
+    let has = |world: &ByHand, last: u8| world.host.neighbours().any(|one| one.address.to_bytes()[0] == last);
+    found(&mut world, 200, -95);
+    assert!(!has(&world, 200) && has(&world, 7));
+    found(&mut world, 201, -80);
+    assert!(has(&world, 201) && !has(&world, 7));
+    assert_eq!(world.host.neighbours().count(), MAX_NEIGHBOURS);
+}
+
+/// Which words of an adapter are the answer to a command, and when the next
+/// command may come.
+#[test]
+fn one_command_after_the_other() {
+    let mut world = ByHand {
+        host: Host::new("DuffOS"),
+        now: 0,
+        data: Vec::new(),
+    };
+    world.host.order(Order::On, 0);
+    assert_eq!(world.next_command().unwrap(), [0x03, 0x0C, 0]);
+    // Somebody calls while the adapter is started; it does not matter any more.
+    // Another command was done, and this one is only begun.
+    world.event(0x04, &[&keyboard().address, &[0x40, 0x25, 0, 1]]);
+    world.event(0x0E, &[&[1, 0x01, 0x10, 0]]);
+    world.event(0x0F, &[&[0, 1, 0x03, 0x0C]]);
+    assert_eq!(world.next_command(), None);
+    // It is done, but there is no room for another one yet.
+    world.event(0x0E, &[&[0, 0x03, 0x0C, 0]]);
+    assert_eq!(world.next_command(), None);
+    world.event(0x0E, &[&[1, 0, 0]]);
+    assert_eq!(world.next_command().unwrap(), [0x01, 0x10, 0]);
+}
+
+/// Questions come and come, and the adapter takes no answers.
+#[test]
+fn an_adapter_that_asks_and_does_not_listen() {
+    let mut world = ByHand::new(&[]);
+    for _ in 0..100 {
+        world.event(0x17, &[&mouse().address]);
+    }
+    let first = world.next_command().unwrap();
+    assert_eq!(first[..2], [0x0C, 0x04]);
+    assert_eq!(world.next_command().unwrap(), [0x03, 0x0C, 0], "it is started again");
+}
+
+/// How long the key of another connection is does not matter for this one.
+#[test]
+fn an_answer_about_another_key() {
+    let bonds = bonds();
+    let device = keyboard();
+    let mut world = ByHand::new(&bonds[..1]);
+    world.told();
+    world.event(0x04, &[&device.address, &[0x40, 0x25, 0, 1]]);
+    world.connected(&device, 5);
+    world.event(0x06, &[&[0, 5, 0]]);
+    world.event(0x08, &[&[0, 5, 0, 1]]);
+    assert_eq!(world.next_command().unwrap()[..2], [0x09, 0x04]);
+    world.event(0x0F, &[&[0, 1, 0x09, 0x04]]);
+    for opcode in [0x0411_u16, 0x0413] {
+        let command = world.next_command().unwrap();
+        assert_eq!(command[..2], opcode.to_le_bytes());
+        world.answer(&command, 0);
+    }
+    assert_eq!(world.next_command().unwrap(), [0x08, 0x14, 2, 5, 0]);
+    world.event(0x0E, &[&[1, 0x08, 0x14, 0, 6, 0, 16]]);
+    assert_eq!(world.told(), [DISCONNECT]);
+    let (address, why) = (bonds[0].address, Why::NotEncrypted);
+    assert_eq!(world.news(), [News::NotUsed { address, why }]);
+}
+
+/// Bluetooth is switched off while a device is connected. That waits for the end of
+/// the connection, but not for ever.
+#[test]
+fn off_with_a_device() {
+    let bonds = bonds();
+    for says_so in [true, false] {
+        let mut world = ByHand::new(&bonds[..1]);
+        world.told();
+        world.let_in(&keyboard(), 5);
+        world.open_channels(5);
+        world.news();
+        world.host.order(Order::Off, world.now);
+        assert_eq!(world.told(), [DISCONNECT]);
+        world.run(1000);
+        assert_eq!(world.told(), []);
+        if says_so {
+            world.event(0x05, &[&[0, 5, 0, 0x16]]);
+        } else {
+            world.run(900);
+            // The beginning of something, whose end does not come any more.
+            world.host.event(&[0x0E, 9, 1], world.now);
+            world.run(100);
+        }
+        assert_eq!(world.told(), [RESET]);
+        let (address, why) = (bonds[0].address, Why::AdapterOff);
+        assert_eq!(world.news(), [News::Lost { address, why }, News::Stopped]);
+    }
+}
