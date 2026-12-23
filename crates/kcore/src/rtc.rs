@@ -84,7 +84,7 @@ pub fn encode(time: &DateTime, status_b: u8) -> Option<Raw> {
     let hour = if status_b & HOURS_TO_24 != 0 {
         number(time.hour)
     } else {
-        let of_twelve = if time.hour % 12 == 0 { 12 } else { time.hour % 12 };
+        let of_twelve = (time.hour + 11) % 12 + 1;
         number(of_twelve) | if time.hour >= 12 { AFTERNOON } else { 0 }
     };
     Some([
