@@ -2,9 +2,12 @@
 //!
 //! The printers are made of paper too: [`pcl`], [`ps`] and [`urf`] are small readers that
 //! were written from the descriptions of the languages and know nothing of the
-//! writers.
+//! writers. That they are right, and not only right about what is written here, is
+//! shown in [`programs`] with documents of other programs, as far as this computer has
+//! any; and those read what is written here.
 
 mod pcl;
+mod programs;
 mod ps;
 mod urf;
 
