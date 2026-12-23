@@ -236,6 +236,31 @@ fn however_many_have_waited_for_too_long_the_system_waits_for_one_of_them() {
 }
 
 #[test]
+fn a_chain_of_short_works_waits_for_one_of_them_only_once() {
+    let mut machine = Machine::<24, 1>::new();
+    for slot in 0..3 {
+        machine.add(slot, Level::System);
+        machine.wait(0);
+    }
+    (3..20).for_each(|slot| machine.add(slot, Level::Normal));
+    machine.now += PATIENCE;
+    machine.tick();
+    let runs = machine.runs()[0].unwrap();
+    // Each of the three does something short, wakes the next one, and sleeps.
+    machine.wake(0, Need::Now);
+    assert_eq!(machine.runs(), [Some(runs)]);
+    machine.tick();
+    for slot in 0..3 {
+        assert_eq!(machine.runs(), [Some(slot)]);
+        machine.now += TURN / 20;
+        if slot < 2 {
+            machine.wake(slot + 1, Need::Now);
+        }
+        machine.wait(0);
+    }
+}
+
+#[test]
 fn the_turn_of_somebody_who_has_waited_for_too_long_is_a_whole_one() {
     let mut machine = Machine::<8, 1>::new();
     machine.add(0, Level::Front);
@@ -702,6 +727,8 @@ struct World<const TASKS: usize, const CPUS: usize> {
     ending: bool,
     patience: u64,
     longest_wait: u64,
+    /// Since when the only processor runs somebody although somebody more urgent is in line.
+    wrong_since: Option<u64>,
     handed_over: usize,
     given_up: usize,
 }
@@ -730,6 +757,7 @@ impl<const TASKS: usize, const CPUS: usize> World<TASKS, CPUS> {
             ending: false,
             patience,
             longest_wait: 0,
+            wrong_since: None,
             handed_over: 0,
             given_up: 0,
         }
@@ -951,11 +979,39 @@ impl<const TASKS: usize, const CPUS: usize> World<TASKS, CPUS> {
                 self.longest_wait = self.longest_wait.max(self.now - since);
             }
         }
+        if CPUS == 1 {
+            self.check_order();
+        }
         for (mutex, holder) in self.mutexes.iter().enumerate() {
             let owner = self.owners[mutex];
             // It can have been handed to somebody who has not run since.
             assert!(owner.is_none() || holder.task() == owner);
         }
+    }
+
+    /// The only processor is with somebody less urgent for no longer than one turn of a task
+    /// that had waited for too long. It ends at a tick, up to half a turn late, and it takes a
+    /// moment until the processor looks.
+    fn check_order(&mut self) {
+        let tasks = &self.sched.tasks;
+        let runs = self.sched.cpus[0].current.map(|slot| tasks[slot].runs_at());
+        // Those who let others go first, and those for whom nobody has to make room at once,
+        // do not count.
+        let more_urgent = (0..TASKS).any(|slot| {
+            let task = &tasks[slot];
+            let stands_at = self.sched.queues.line_of(slot).map(|(level, _)| level);
+            stands_at == Some(task.runs_at()) && !task.soon && Some(task.runs_at()) > runs
+        });
+        if !more_urgent || !self.in_use[0] {
+            self.wrong_since = None;
+            return;
+        }
+        let wrong_for = self.now - *self.wrong_since.get_or_insert(self.now);
+        assert!(
+            wrong_for <= TURN * 3 / 2 + TURN / 5,
+            "somebody less urgent has had the processor for {} hundredths of a turn",
+            wrong_for * 100 / TURN
+        );
     }
 
     fn run(mut self, steps: usize) -> Self {
