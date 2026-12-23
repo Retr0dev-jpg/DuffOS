@@ -249,14 +249,18 @@ impl Madt {
         &self.cpus[..self.cpu_count]
     }
 
-    /// Adds an entry for a processor.
-    fn add_processor(&mut self, apic_id: u32, flags: u32) {
+    /// Adds an entry for a processor. `everybody` is the APIC ID that means all
+    /// processors in the form of the entry.
+    fn add_processor(&mut self, apic_id: u32, everybody: u32, flags: u32) {
         /// The processor is there and can be used. Without this bit the one
         /// next to it says whether it could still come.
         const ENABLED: u32 = 1 << 0;
-        // Firmware may list the same processor in the old form and in the new
+        // No processor can have that ID, but some firmware fills up its table with
+        // such entries. Whoever took one for a processor and told it to start again
+        // from the beginning would tell all of them, the one that runs as well.
+        // Firmware may also list the same processor in the old form and in the new
         // one, though it should not.
-        if flags & ENABLED == 0 || self.cpus().contains(&apic_id) {
+        if flags & ENABLED == 0 || apic_id == everybody || self.cpus().contains(&apic_id) {
             return;
         }
         self.enabled_cpus += 1;
@@ -305,7 +309,7 @@ pub fn parse_madt(table: &[u8]) -> Option<Madt> {
         };
         match kind {
             // Processor Local APIC.
-            0 if length >= 8 => madt.add_processor(entry[3] as u32, u32_at(entry, 4)?),
+            0 if length >= 8 => madt.add_processor(entry[3] as u32, u8::MAX as u32, u32_at(entry, 4)?),
             // I/O APIC.
             1 if length >= 12 => {
                 if madt.io_apic_count < MAX_IO_APICS {
@@ -331,7 +335,7 @@ pub fn parse_madt(table: &[u8]) -> Option<Madt> {
             // Local APIC Address Override.
             5 if length >= 12 => madt.local_apic_address = u64_at(entry, 4)?,
             // Processor Local x2APIC.
-            9 if length >= 16 => madt.add_processor(u32_at(entry, 4)?, u32_at(entry, 8)?),
+            9 if length >= 16 => madt.add_processor(u32_at(entry, 4)?, u32::MAX, u32_at(entry, 8)?),
             _ => {}
         }
         offset += length;
@@ -750,6 +754,14 @@ mod tests {
         let madt = madt_of(&[(0, 1, false), (1, 1, false), (1, 1, true), (0, 1, true), (2, 1, true)]);
         assert_eq!(madt.cpus(), [0, 1, 2]);
         assert_eq!(madt.enabled_cpus, 3);
+    }
+
+    #[test]
+    fn the_id_that_means_everybody_is_no_processor() {
+        // In the new form 255 is an ID like any other.
+        let madt = madt_of(&[(0, 1, false), (255, 1, false), (u32::MAX, 1, true), (255, 1, true)]);
+        assert_eq!(madt.cpus(), [0, 255]);
+        assert_eq!(madt.enabled_cpus, 2);
     }
 
     #[test]
