@@ -10,20 +10,21 @@ use alloc::format;
 use alloc::rc::Rc;
 use alloc::string::String;
 use alloc::vec::Vec;
-use core::cell::{Cell, RefCell};
+use core::cell::RefCell;
 use core::fmt;
 use core::mem;
 
 use duffos_fs::{FsError, WriteMode};
 
 use crate::commands::{self, Command};
-use crate::io::{Io, Source, Target};
+use crate::io::{Io, MAX_KEPT, Source, Target};
 use crate::lex::Word;
+use crate::memory::{Memory, NO_MEMORY, Room};
 use crate::output::{FAILED, Output, WRONG_CALL};
 use crate::script::{self, is_script};
 use crate::stack::{Stack, TOO_DEEP};
-use crate::syntax::{self, Join, Kind, Move, Node, Simple, SyntaxError, What};
-use crate::vars::Variable;
+use crate::syntax::{self, Join, Kind, Move, Node, Simple, SyntaxError, Tree, What};
+use crate::vars::{Arguments, Variable};
 use crate::{Env, Outcome, ProgramEnd, ProgramRead, Shell, names_a_program};
 
 /// What a program writes is taken in pieces of this size.
@@ -57,7 +58,7 @@ pub(crate) struct State {
     /// The words that were put together last had a `$(...)` in them.
     pub substituted: bool,
     /// How much output is kept in memory.
-    pub kept: Rc<Cell<usize>>,
+    pub kept: Memory,
 }
 
 impl State {
@@ -70,7 +71,7 @@ impl State {
             stack,
             loops: 0,
             substituted: false,
-            kept: Rc::new(Cell::new(0)),
+            kept: Memory::with_most(MAX_KEPT),
         }
     }
 }
@@ -111,7 +112,7 @@ pub(crate) enum Request {
 /// A function, with the script it stands in.
 #[derive(Clone)]
 pub(crate) struct Function {
-    body: Rc<Node>,
+    body: Rc<Tree>,
     file: Option<Rc<str>>,
 }
 
@@ -155,6 +156,10 @@ enum Found {
     Script(String),
 }
 
+/// A variable that a command has another value of: its name, what it was
+/// before, and the room that takes.
+type Before<'s> = (&'s str, Option<Variable>, Room);
+
 /// A shell that runs something, with the system it does it on.
 pub(crate) struct Run<'a> {
     pub shell: &'a mut Shell,
@@ -164,15 +169,22 @@ pub(crate) struct Run<'a> {
 
 impl Run<'_> {
     /// Does something inside of what is being done, if that does not go
-    /// too deep.
+    /// too deep and there is memory for it.
     pub fn deeper<T>(&mut self, io: &Io, work: impl FnOnce(&mut Self) -> Result<T, Leave>) -> Result<T, Leave> {
         if self.state.stack.is_full() {
-            self.fail(io, TOO_DEEP);
-            // With `Failed` a script that starts itself twice would try all
-            // ways to come down here again.
-            return Err(Leave::Stopped);
+            return Err(self.give_up(io, TOO_DEEP));
+        }
+        if self.shell.memory.is_full() {
+            return Err(self.give_up(io, NO_MEMORY));
         }
         work(self)
+    }
+
+    /// Shows an error that ends everything that runs. With `Failed` a script
+    /// that starts itself twice would try all ways to come down here again.
+    fn give_up(&mut self, io: &Io, reason: impl fmt::Display) -> Leave {
+        self.fail(io, reason);
+        Leave::Stopped
     }
 
     /// Shows an error that ends the script, or at the prompt the line.
@@ -205,8 +217,9 @@ impl Run<'_> {
     /// Reads a text and runs the commands in it. Its first line has the
     /// number `line`.
     pub fn commands_in(&mut self, text: &str, line: u32, io: &Io, tested: bool) -> Result<(), Leave> {
-        match syntax::parse(text, line, self.state.stack) {
-            Ok(Some(node)) => self.node(&node, io, tested),
+        let _room = self.shell.memory.hold(text.len());
+        match syntax::parse(text, line, self.state.stack, &self.shell.memory) {
+            Ok(Some(tree)) => self.node(&tree.node, io, tested),
             Ok(None) => {
                 self.shell.status = 0;
                 Ok(())
@@ -217,10 +230,9 @@ impl Run<'_> {
 
     pub fn syntax_error(&mut self, error: &SyntaxError, io: &Io) -> Leave {
         self.state.line = error.line;
-        if error.what == What::TooDeep {
+        if matches!(error.what, What::TooDeep | What::NoMemory) {
             // The text can be fine, and what is around it too much.
-            self.fail(io, &error.what);
-            return Leave::Stopped;
+            return self.give_up(io, &error.what);
         }
         self.fail(io, format_args!("syntax error: {}", error.what))
     }
@@ -256,6 +268,10 @@ impl Run<'_> {
             Kind::Case { word, arms } => return self.case(word, arms, io, tested),
             Kind::Moved { body, moves } => return self.moved(body, moves, io, tested),
             Kind::Function { name, body } => {
+                // A loop can make one after the other.
+                if !self.shell.memory.can_keep(0) {
+                    return Err(self.give_up(io, NO_MEMORY));
+                }
                 let function = Function {
                     body: body.clone(),
                     file: self.state.file.clone(),
@@ -347,9 +363,12 @@ impl Run<'_> {
     fn for_each(&mut self, name: &str, words: Option<&[Word]>, body: &Node, io: &Io, tested: bool) -> Result<(), Leave> {
         let words = match words {
             Some(words) => self.words(words, io)?,
-            None => self.shell.arguments.to_vec(),
+            None => self.shell.arguments.words.to_vec(),
         };
-        self.shell.status = 0;
+        let _room = self.shell.memory.hold_words(&words);
+        if words.is_empty() {
+            self.shell.status = 0;
+        }
         for word in words {
             self.next_turn(io)?;
             self.set(name, word, io)?;
@@ -363,11 +382,16 @@ impl Run<'_> {
 
     fn case(&mut self, word: &Word, arms: &[(Vec<Word>, Option<Node>)], io: &Io, tested: bool) -> Result<(), Leave> {
         let text = self.text(word, io)?;
+        let _room = self.shell.memory.hold(text.len());
         for (patterns, body) in arms {
             for pattern in patterns {
                 if self.pattern(pattern, io)?.matches(&text) {
+                    // The commands can still ask how the last one ended.
+                    if let Some(body) = body {
+                        return self.node(body, io, tested);
+                    }
                     self.shell.status = 0;
-                    return body.as_ref().map_or(Ok(()), |body| self.node(body, io, tested));
+                    return Ok(());
                 }
             }
         }
@@ -406,7 +430,7 @@ impl Run<'_> {
     /// The end of a shell: runs what `trap` has asked for, and lets through
     /// only what ends the shells around this one as well.
     pub fn end(&mut self, mut result: Result<(), Leave>, io: &Io) -> Result<(), Leave> {
-        if let Some(commands) = self.shell.at_end.take()
+        if let Some((commands, _room)) = self.shell.at_end.take()
             && !matches!(result, Err(Leave::Power(_)))
         {
             // It runs after Ctrl+C too: that is when there is something to
@@ -442,7 +466,7 @@ impl Run<'_> {
                 ..io.clone()
             };
             if index + 1 < stages.len() {
-                let (out, place) = Target::kept(&self.state.kept);
+                let (out, place) = Target::kept(&self.state.kept, &self.shell.memory);
                 stage_io.out = out;
                 kept = Some(place);
             }
@@ -509,7 +533,7 @@ impl Run<'_> {
                         Some(text) => self.text(text, io)?,
                         None => String::new(),
                     };
-                    new.input = Some(Rc::new(RefCell::new(Source::text(text))));
+                    new.input = Some(Rc::new(RefCell::new(Source::text(text, &self.shell.memory))));
                     new.fed = true;
                     continue;
                 }
@@ -605,7 +629,8 @@ impl Run<'_> {
     fn simple(&mut self, simple: &Simple, line: u32, io: &Io, tested: bool) -> Result<(), Leave> {
         self.state.substituted = false;
         let words = self.words(&simple.words, io)?;
-        let mut before: Vec<(&str, Option<Variable>)> = Vec::new();
+        let _room = self.shell.memory.hold_words(&words);
+        let mut before = Vec::new();
         if words.is_empty() {
             if self.redirect(&simple.moves, io, None)?.is_none() {
                 return Ok(());
@@ -623,7 +648,7 @@ impl Run<'_> {
             result = self.call(&words, &simple.moves, io, tested);
         }
         // What stands in front of a command holds for that command only.
-        for (name, variable) in before.into_iter().rev() {
+        for (name, variable, _room) in before.into_iter().rev() {
             Rc::make_mut(&mut self.shell.variables).restore(name, variable);
         }
         result
@@ -635,7 +660,7 @@ impl Run<'_> {
         &mut self,
         simple: &'s Simple,
         io: &Io,
-        before: &mut Option<&mut Vec<(&'s str, Option<Variable>)>>,
+        before: &mut Option<&mut Vec<Before<'s>>>,
     ) -> Result<(), Leave> {
         for (name, word) in &simple.sets {
             let value = self.text(word, io)?;
@@ -643,8 +668,9 @@ impl Run<'_> {
                 self.output(io, None).remark(&format!("+ {name}={value}\n"));
             }
             if let Some(before) = before {
-                let variables = Rc::make_mut(&mut self.shell.variables);
-                before.push((name, variables.remove(name)));
+                let variable = Rc::make_mut(&mut self.shell.variables).remove(name);
+                let room = self.shell.memory.hold(variable.as_ref().map_or(0, Variable::bytes));
+                before.push((name, variable, room));
             }
             self.set(name, value, io)?;
             if before.is_some() {
@@ -755,10 +781,11 @@ impl Run<'_> {
 
     fn function(&mut self, function: &Function, words: &[String], io: &Io, tested: bool) -> Result<(), Leave> {
         let io = &Io { fed: false, ..io.clone() };
-        let arguments = mem::replace(&mut self.shell.arguments, Rc::new(words[1..].to_vec()));
+        let arguments = Arguments::new(words[1..].to_vec(), &self.shell.memory);
+        let arguments = mem::replace(&mut self.shell.arguments, Rc::new(arguments));
         let file = mem::replace(&mut self.state.file, function.file.clone());
         let loops = mem::take(&mut self.state.loops);
-        let result = self.node(&function.body, io, tested);
+        let result = self.node(&function.body.node, io, tested);
         self.shell.arguments = arguments;
         self.state.file = file;
         self.state.loops = loops;

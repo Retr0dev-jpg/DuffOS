@@ -74,6 +74,8 @@ pub struct TestEnv {
     /// The lines the user types when a command asks for one, the last one
     /// first.
     pub typed: Vec<String>,
+    /// The most memory the program with the shell in it may have.
+    pub memory: usize,
 }
 
 /// One answer of a program that the tests make up.
@@ -114,6 +116,7 @@ impl TestEnv {
             registry_unsaved: false,
             syncs: 0,
             typed: Vec::new(),
+            memory: usize::MAX,
         }
     }
 
@@ -281,6 +284,10 @@ impl Env for TestEnv {
         if let Some(steps) = &mut self.running {
             *steps = [Step::End(ProgramEnd::Killed)].into();
         }
+    }
+
+    fn memory_limit(&mut self) -> usize {
+        self.memory
     }
 
     fn program_number(&mut self) -> u32 {

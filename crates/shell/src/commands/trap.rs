@@ -4,6 +4,7 @@ use alloc::format;
 use alloc::string::String;
 
 use super::Command;
+use crate::memory::NO_MEMORY;
 use crate::output::Output;
 use crate::vars::in_quotes;
 use crate::{Outcome, Shell};
@@ -18,7 +19,7 @@ pub(super) const TRAP: Command = Command {
 fn trap(shell: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Outcome {
     let (commands, ends) = match arguments {
         [] => {
-            if let Some(commands) = &shell.at_end {
+            if let Some((commands, _)) = &shell.at_end {
                 output.text(&format!("trap -- {} EXIT\n", in_quotes(commands)));
             }
             return Outcome::Continue;
@@ -30,6 +31,10 @@ fn trap(shell: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Out
         output.usage_error("missing EXIT");
         return Outcome::Continue;
     }
+    if !shell.memory.can_keep(commands.len()) {
+        output.failure(NO_MEMORY);
+        return Outcome::Continue;
+    }
     for end in ends {
         // In other shells the end has the number zero among the signals.
         if !end.eq_ignore_ascii_case("EXIT") && end != "0" {
@@ -38,7 +43,7 @@ fn trap(shell: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Out
         }
         shell.at_end = match commands.as_str() {
             "" | "-" => None,
-            commands => Some(commands.into()),
+            commands => Some((commands.into(), shell.memory.hold(commands.len()))),
         };
     }
     Outcome::Continue

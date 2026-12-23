@@ -7,7 +7,7 @@ use alloc::string::String;
 use super::Command;
 use crate::lex::is_name;
 use crate::output::Output;
-use crate::vars::in_quotes;
+use crate::vars::{FOLDER, in_quotes};
 use crate::{Outcome, Shell};
 
 pub(super) const EXPORT: Command = Command {
@@ -41,6 +41,11 @@ fn export(shell: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> O
         };
         if !is_name(name) {
             output.error(name, NO_NAME);
+            continue;
+        }
+        // Every script knows the folder it is in. A value that is stored for
+        // that would stay the same in the next folder.
+        if argument == FOLDER && shell.variables.get(FOLDER).is_none() {
             continue;
         }
         let variables = Rc::make_mut(&mut shell.variables);

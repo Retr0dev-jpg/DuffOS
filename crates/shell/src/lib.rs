@@ -8,8 +8,9 @@
 //! * `run` runs the tree: the built-in commands, each of them a file under
 //!   `commands/`, the programs that are named by the path of their file, and
 //!   with `script` the files with commands in them,
-//! * `io` and `output` are what a command has around it while it runs, and
-//!   `stack` says how much deeper it can go,
+//! * `io` and `output` are what a command has around it while it runs,
+//!   `stack` says how much deeper it can go, and `memory` how much more it
+//!   can hold,
 //! * [`editor`] is the line editor with its history,
 //! * [`net`] holds what the commands for the network share,
 //! * [`Shell`] is all of that for whoever has a line to be run.
@@ -29,6 +30,7 @@ mod expand;
 mod glob;
 mod io;
 mod lex;
+mod memory;
 pub mod net;
 mod output;
 mod run;
@@ -50,10 +52,12 @@ use duffos_net::peers::{Neighbour, Pong, SocketInfo};
 use duffos_net::{Ipv4, Status};
 
 use io::Io;
+use memory::{Memory, Room};
 use net::NetError;
 use run::{Function, Leave, Request, Run, State, Switches};
 use stack::Stack;
-use vars::Variables;
+pub use vars::typed_path;
+use vars::{Arguments, Variables};
 
 /// What the shell needs from the system it runs on.
 ///
@@ -117,6 +121,11 @@ pub trait Env {
     /// Asks for the program to be ended. It is over when
     /// [`Env::read_program`] says so.
     fn end_program(&mut self);
+
+    /// The most memory the system lets this program have, in bytes.
+    fn memory_limit(&mut self) -> usize {
+        usize::MAX
+    }
 
     /// The number the system knows this program by, the one with the shell
     /// in it. No other program that runs has it.
@@ -287,16 +296,18 @@ pub struct Shell {
     /// `$0`: the script that runs, as it was named.
     name: Rc<str>,
     /// `$1`, `$2`...
-    arguments: Rc<Vec<String>>,
+    arguments: Rc<Arguments>,
     switches: Switches,
     /// `$?`: how the last command ended. Zero says that all went well.
     status: i32,
     /// The commands that `trap` has asked for at the end of this shell.
-    at_end: Option<Rc<str>>,
+    at_end: Option<(Rc<str>, Room)>,
     /// What the command that has just run asks for.
     request: Option<Request>,
     /// Lines that were typed and are the beginning of a command.
     typed: String,
+    /// What this shell holds, and those that were made from it.
+    memory: Memory,
 }
 
 impl Default for Shell {
@@ -313,7 +324,11 @@ impl Shell {
 
     /// A shell in a folder, given as a normalized absolute path.
     pub fn in_folder(folder: &str) -> Self {
-        let mut variables = Variables::default();
+        Self::with_memory(folder, Memory::new())
+    }
+
+    fn with_memory(folder: &str, memory: Memory) -> Self {
+        let mut variables = Variables::new(&memory);
         // There is room for one.
         let _ = variables.set("HOME", HOME.into());
         let _ = variables.export("HOME");
@@ -322,12 +337,13 @@ impl Shell {
             variables: Rc::new(variables),
             functions: Rc::default(),
             name: "prompt".into(),
-            arguments: Rc::default(),
+            arguments: Rc::new(Arguments::new(Vec::new(), &memory)),
             switches: Switches::default(),
             status: 0,
             at_end: None,
             request: None,
             typed: String::new(),
+            memory,
         }
     }
 
@@ -345,17 +361,17 @@ impl Shell {
             at_end: None,
             request: None,
             typed: String::new(),
+            memory: self.memory.clone(),
         }
     }
 
     /// The shell that runs a script: `words` are its name and its arguments.
     fn for_a_script(&self, words: &[String]) -> Self {
         Self {
-            cwd: self.cwd.clone(),
             variables: Rc::new(self.variables.exported()),
             name: words[0].as_str().into(),
-            arguments: Rc::new(words[1..].to_vec()),
-            ..Self::new()
+            arguments: Rc::new(Arguments::new(words[1..].to_vec(), &self.memory)),
+            ..Self::with_memory(&self.cwd, self.memory.clone())
         }
     }
 
@@ -390,15 +406,16 @@ impl Shell {
             text.push('\n');
         }
         text.push_str(line);
-        let node = match syntax::parse(&text, 1, Stack::new()) {
+        self.memory.set_program(env.memory_limit());
+        let tree = match syntax::parse(&text, 1, Stack::new(), &self.memory) {
             Err(error) if error.is_unfinished() && text.len() < MAX_TYPED => {
                 self.typed = text;
                 return Outcome::Continue;
             }
-            node => node,
+            tree => tree,
         };
-        self.run(env, |run, io| match node {
-            Ok(Some(node)) => run.node(&node, io, false),
+        self.run(env, |run, io| match tree {
+            Ok(Some(tree)) => run.node(&tree.node, io, false),
             Ok(None) => Ok(()),
             Err(error) => Err(run.syntax_error(&error, io)),
         })
@@ -444,7 +461,7 @@ impl Shell {
     /// Runs commands to their end. `arguments` are what `$1`, `$2`... stand
     /// for in them.
     pub fn run_commands(&mut self, commands: &str, arguments: &[String], env: &mut dyn Env) -> Outcome {
-        self.arguments = Rc::new(arguments.to_vec());
+        self.arguments = Rc::new(Arguments::new(arguments.to_vec(), &self.memory));
         self.run_to_the_end(env, |run, io| run.commands_in(commands, 1, io, false))
     }
 
@@ -466,6 +483,7 @@ impl Shell {
     /// Runs something for the prompt, and leaves the terminal at the start
     /// of a line.
     fn run(&mut self, env: &mut dyn Env, work: impl FnOnce(&mut Run<'_>, &Io) -> Result<(), Leave>) -> Outcome {
+        self.memory.set_program(env.memory_limit());
         let mut state = State::new(Stack::new());
         let io = Io::new();
         let mut run = Run {

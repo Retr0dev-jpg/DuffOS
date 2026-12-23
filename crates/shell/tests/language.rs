@@ -2,11 +2,14 @@
 //! becomes of texts that are wrong, deep, long or without an end.
 
 mod common;
+#[path = "common/counting.rs"]
+mod counting;
 
 use std::process::{Command, Stdio};
 
 use common::{Step, TestEnv, writes};
-use duffos_shell::{Outcome, ProgramEnd, Shell};
+use counting::most_during;
+use duffos_shell::{Outcome, ProgramEnd, Shell, typed_path};
 
 /// Scripts with what they write and the number they end with.
 const CASES: &str = include_str!("language.txt");
@@ -141,6 +144,14 @@ fn the_prompt_reads_on_until_the_command_is_whole() {
     shell.cancel();
     assert_eq!(shell.prompt(), "/> ");
     assert_eq!(env.run(&mut shell, "echo new"), "new\n");
+    // So does something that no further line can help.
+    for (line, words) in [
+        ("echo `if true`", "\"if\" in line 1 has no \"fi\""),
+        ("echo $(cat <<END)", "the text after << is not ended by a line \"END\""),
+    ] {
+        assert_eq!(env.run(&mut shell, line), format!("syntax error: {words}\n"));
+        assert_eq!(shell.prompt(), "/> ");
+    }
     // A mistake in a later line ends all of it.
     env.quiet(&mut shell, "if true; then");
     assert_eq!(env.run(&mut shell, "echo \"x"), "syntax error: missing closing \"\n");
@@ -312,6 +323,28 @@ fn a_backslash_that_means_nothing_stays() {
     assert_eq!(env.run(&mut shell, "echo a\\"), "syntax error: nothing follows the final \\\n");
 }
 
+/// The window writes the path of a file that is let go on it.
+#[test]
+fn a_path_is_typed_as_one_word() {
+    assert_eq!(typed_path("/Home/a-b_c.txt"), "/Home/a-b_c.txt");
+    assert_eq!(typed_path("/Home/My notes.txt"), "\"/Home/My notes.txt\"");
+    let (mut env, mut shell) = (TestEnv::new(), Shell::new());
+    env.quiet(&mut shell, "mkdir d; x=wrong; set -- wrong");
+    for name in [
+        "plain", "a b", "$x", "$1 off", "`x`", "a&b", "a;b", "it's", "(1)", "[ab]", "#1", "~", "!", "{a}", "a=b", "%TEMP%", "$(x)",
+        "\u{e8} vero", "a,b+c@d^e",
+    ] {
+        let path = format!("/d/{name}");
+        env.put(&path, format!("in {name}\n").as_bytes());
+        env.put("/d/a", b"wrong\n");
+        let line = format!("cat {0} {0}", typed_path(&path));
+        assert_eq!(env.run(&mut shell, &line), format!("in {name}\n").repeat(2), "{line}");
+    }
+    for name in ["a*b", "a\"b", "a\\b", "a|b", "a<b>c", "a?"] {
+        assert_eq!(env.run(&mut shell, &format!("echo {}", typed_path(name))), format!("{name}\n"));
+    }
+}
+
 #[test]
 fn the_folder_of_the_user_has_a_short_name() {
     let (mut env, mut shell) = (TestEnv::new(), Shell::new());
@@ -323,6 +356,10 @@ fn the_folder_of_the_user_has_a_short_name() {
     assert_eq!(env.run(&mut shell, "x=~/b; echo $x; HOME=/docs; echo ~"), "/Home/b\n/docs\n");
     env.quiet(&mut shell, "HOME=/Home; echo new > ~/b.txt");
     assert!(env.exists("/Home/b.txt"));
+    // The current folder is always known, also to a script.
+    env.put("/a.sh", b"echo $PWD\n");
+    let shown = env.run(&mut shell, "cd /Home; export PWD; echo $PWD; /a.sh; PWD=x; echo $PWD; cd ..; echo $PWD; export PWD; cd /Home; /a.sh");
+    assert_eq!(shown, "/Home\n/Home\nx\n/\n/Home\n");
 }
 
 /// The first bytes of an executable; the tests' system asks for no more.
@@ -703,6 +740,79 @@ fn what_grows_comes_to_an_end() {
     assert_eq!(typed, 66);
     assert_eq!(shown, "syntax error: the text after << is not ended by a line \"END\"\n");
     assert_eq!(shell.prompt(), "/> ");
+}
+
+/// As much of `text` again and again as a script can hold.
+fn filled_with(text: &str) -> String {
+    text.repeat((1 << 20) / text.len())
+}
+
+/// Scripts that want more and more, each in another way.
+fn greedy() -> Vec<String> {
+    // Four variables that are as long as they can be together.
+    let long = "x=0123456789abcde; while [ ${#x} -lt 900000 ]; do x=$x$x; done; y=$x; z=$x; v=$x; ";
+    let words = "a='a a a a a a a a'; for i in 1 2 3 4 5 6 7 8 9 10 11 12; do a=\"$a $a\"; done; ";
+    // The tree of a text is many times as large as the text.
+    let mut scripts: Vec<String> = [":\n", "$a\n", "$((1))\n", "$(:)", "a''", ">a\n", "a=\n", "`:`", "\\*a", "(:);", "f()(:)\n", "if :;then :;fi;"]
+        .map(filled_with)
+        .into();
+    // What stays.
+    scripts.extend([
+        "i=0; while :; do i=$((i+1)); eval \"v$i=\"; done".into(),
+        "i=0; while :; do i=$((i+1)); eval \"f$i() { :; }\"; done".into(),
+        format!("{words} b=\"echo $a\"; i=0; while :; do i=$((i+1)); eval \"f$i() {{ $b; }}\"; done"),
+    ]);
+    // What each level of something that calls itself has once more.
+    scripts.extend(
+        [
+            "(v=a; f)",
+            "(unset v; f)",
+            "(: $((1)); f)",
+            "f \"$x\" \"$y\" \"$z\" \"$v\"",
+            "set -- $x $y; f",
+            "v=$x; v=a f",
+            "case $x in *) f;; esac",
+            "echo \"$x$y$z$(f)\"",
+            ": ${x#$(f)}",
+            "while :; do f; done <<E\n$x$(:)\nE\n",
+            "(trap \"echo $x\" EXIT; f)",
+            "eval \": $x; f\"",
+            "echo $x$y$z$v | (f)",
+        ]
+        .map(|body| format!("{long} f() {{ {body}; }}; f").replace("\n;", "\n")),
+    );
+    scripts.extend(["for i in $a; do f; done", "f $a", "eval \": $a; f\""].map(|body| format!("{words} f() {{ {body}; }}; f")));
+    scripts
+}
+
+/// A program that asks for more memory than it may have is ended by the
+/// system, so the shell has to stop before that, and say why.
+#[test]
+fn a_script_never_takes_more_than_a_program_may_have() {
+    // The stack ends some of them first, as it does in the program.
+    let check = || {
+        for megabytes in [16, 100] {
+            let mut env = TestEnv::new();
+            env.memory = megabytes << 20;
+            for script in greedy() {
+                let mut shell = Shell::new();
+                env.put("/s.sh", script.as_bytes());
+                // In a script of its own, and at the prompt, where what is
+                // made stays.
+                for line in ["s.sh > out", ". ./s.sh > out"] {
+                    // Ctrl+C ends the ones that go on without growing.
+                    env.interrupt_after = Some(2_000_000);
+                    let (shown, most) = most_during(|| env.run(&mut shell, line));
+                    env.interrupt_after = None;
+                    assert!(most < env.memory / 2, "{most} bytes of {megabytes} MiB: {script:.200}\n{shown:.200}");
+                    assert!(!shown.contains("^C"), "{script:.200}\n{shown:.200}");
+                }
+                // There is still room to go on with, and to clear away.
+                assert_eq!(env.run(&mut shell, "echo \"still $(echo here)\"; unset -f f1; unset v1"), "still here\n", "{script:.200}");
+            }
+        }
+    };
+    std::thread::Builder::new().stack_size(256 * 1024).spawn(check).unwrap().join().unwrap();
 }
 
 /// Texts put together at random from everything that means something. They

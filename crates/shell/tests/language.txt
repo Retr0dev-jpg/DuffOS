@@ -414,6 +414,14 @@ x=2; echo $(( (x > 1) && (x < 3) ))
 (echo $((1/0))) 2>/dev/null; echo $?
 %= 0
 2
+%%
+x=abc; echo $((0 && x)) $((1 ? 2 : x % 3)) $((1 || x))
+%= 0
+0 2 1
+%%
+echo $((1 + $(echo "(" > /dev/null; echo 2))) $(( $(echo ")" > /dev/null; echo "3") ))
+%= 0
+3 3
 
 # Output of commands
 %%
@@ -768,6 +776,14 @@ i=0; while i=$((i+1)); if [ $i -gt 5 ]; then break; fi; [ $i -lt 9 ]; do if [ $(
 1
 3
 5
+%%
+false; for i in 1 2; do echo $?; done; echo $?
+false; for i in; do echo; done; echo $?
+%= 0
+1
+0
+0
+0
 
 # Case
 %%
@@ -854,6 +870,12 @@ none
 case if in if) echo word;; esac
 %= 0
 word
+%%
+false; case a in a) echo $?;; esac
+false; case a in b) ;; a) ;; esac; echo $?
+%= 0
+1
+0
 
 # Functions
 %%
@@ -1408,6 +1430,55 @@ goes on
 { set -x; echo a; x=1; set +x; } 2>/dev/null; echo b
 %= 0
 a
+b
+%%
+set -e
+[ 1 = 2 ] && echo a
+! true
+false | true
+if false; then echo b; elif false; then echo c; fi
+while false; do echo d; done
+until true; do echo e; done
+false || false || echo f
+echo $(false) g
+{ false; echo h; } || echo i
+x=$(echo j; false; echo k)
+echo never
+%= 1
+f
+g
+h
+%%
+set -e
+f() { false; echo in f; }
+f && echo a
+if f; then echo b; fi
+trap 'echo end $?' EXIT
+f
+echo never
+%= 1
+in f
+a
+in f
+b
+end 1
+%%
+set -e
+for i in $(false) 1 2; do [ $i = 3 ] || echo $i; done
+(exit 4)
+echo never
+%= 4
+1
+2
+%%
+set -u
+(echo "${none#a}"; echo never)
+echo $? ${none:-a} "$@" $#
+echo $((none + 1))
+(echo $none; echo never) || echo b
+%= 0
+2 a 0
+1
 b
 
 # Eval and .

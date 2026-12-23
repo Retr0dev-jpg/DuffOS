@@ -11,13 +11,14 @@
 //!   one. In front of any other it stays, so that a path typed the way
 //!   Windows writes it is refused as what it is, and not read as another.
 
+use alloc::boxed::Box;
 use alloc::rc::Rc;
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::cell::OnceCell;
 use core::mem;
 
-use crate::syntax::{Node, Parser, SyntaxError, What};
+use crate::syntax::{Node, PART_BYTES, Parser, SyntaxError, What};
 
 /// A word of a command, in the parts it was written in.
 #[derive(Debug, Default, PartialEq)]
@@ -360,6 +361,7 @@ impl Parser<'_> {
                 }
                 ' ' | '\t' | '\n' | '|' | '&' | ';' | '<' | '>' | '(' | ')' if !braces => return Ok(()),
                 '\'' => {
+                    self.charge(PART_BYTES)?;
                     self.next_char();
                     let Some(length) = self.rest().find('\'') else {
                         return Err(self.error(What::NotClosed('\'')));
@@ -370,6 +372,7 @@ impl Parser<'_> {
                     self.at += length + 1;
                 }
                 '"' => {
+                    self.charge(PART_BYTES)?;
                     self.next_char();
                     let before = parts.len();
                     self.quoted(parts, Until::Quote)?;
@@ -379,6 +382,7 @@ impl Parser<'_> {
                     }
                 }
                 '\\' => {
+                    self.charge(PART_BYTES)?;
                     self.next_char();
                     match self.next_char() {
                         // The end of a line goes, and the word goes on.
@@ -470,7 +474,8 @@ impl Parser<'_> {
     /// Whether the `$((` in front of this place begins a term. `$((a); b)`
     /// does not: there the first `(` goes with commands that have one
     /// themselves. The text is only looked over, so that brackets in
-    /// brackets are not read again and again.
+    /// brackets are not read again and again. Those in quotes do not count:
+    /// they belong to commands in the term.
     fn is_a_term(&self) -> bool {
         let mut open = 0usize;
         let mut chars = self.rest().char_indices();
@@ -478,6 +483,15 @@ impl Parser<'_> {
             match ch {
                 '\\' => {
                     chars.next();
+                }
+                '\'' | '"' if open > 0 => {
+                    while let Some((_, other)) = chars.next()
+                        && other != ch
+                    {
+                        if (ch, other) == ('"', '\\') {
+                            chars.next();
+                        }
+                    }
                 }
                 '(' => open += 1,
                 ')' if open == 0 => return self.rest()[at..].starts_with("))"),
@@ -491,6 +505,7 @@ impl Parser<'_> {
 
     /// Reads what a `$` stands for, or the `$` itself.
     fn behind_a_dollar(&mut self, parts: &mut Vec<Part>, quoted: bool) -> Result<(), SyntaxError> {
+        self.charge(PART_BYTES)?;
         self.next_char();
         if self.take("((") {
             if self.is_a_term() {
@@ -638,7 +653,9 @@ impl Parser<'_> {
             _ => return Err(self.unexpected()),
         }
         if let Some(missing) = self.awaited.first() {
-            return Err(self.error(What::NoHereEnd(missing.end.clone())));
+            // Its lines would have to stand in front of the `)`.
+            let what = What::NoHereEnd(missing.end.clone());
+            return Err(self.error(What::Inside(Box::new(what))));
         }
         self.awaited = awaited;
         parts.push(Part::Output {
@@ -652,6 +669,7 @@ impl Parser<'_> {
     /// them is taken out first, with a `\` less in front of `$`, `` ` `` and
     /// `\`, and then read as commands.
     fn backquoted(&mut self, parts: &mut Vec<Part>, quoted: bool) -> Result<(), SyntaxError> {
+        self.charge(PART_BYTES)?;
         let line = self.line;
         self.next_char();
         let mut text = String::new();
@@ -678,7 +696,7 @@ impl Parser<'_> {
                 }
             }
         }
-        let commands = self.deeper(|parser| Parser::new(&text, line, parser.stack).whole())?;
+        let commands = self.deeper(|parser| parser.inside(&text, line, |inner| inner.whole()))?;
         parts.push(Part::Output {
             of: commands.map(Rc::new),
             quoted,
@@ -707,11 +725,12 @@ impl Parser<'_> {
                 }
                 text.push_str(line);
             }
+            self.charge(2 * text.len())?;
             let mut parts = Vec::new();
             if awaited.literal {
                 push_quoted(&mut parts, &text);
             } else {
-                Parser::new(&text, first, self.stack).quoted(&mut parts, Until::End)?;
+                self.inside(&text, first, |parser| parser.quoted(&mut parts, Until::End))?;
             }
             // Nobody else has filled it: a sign waits for one text.
             let _ = awaited.text.set(Word { parts });
@@ -723,11 +742,12 @@ impl Parser<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::memory::Memory;
     use crate::stack::Stack;
 
     /// All words and signs of a text.
     fn tokens(text: &str) -> Vec<Token> {
-        let mut parser = Parser::new(text, 1, Stack::new());
+        let mut parser = Parser::new(text, 1, Stack::new(), Memory::new().hold(0));
         let mut tokens = Vec::new();
         loop {
             match parser.next_token().unwrap() {

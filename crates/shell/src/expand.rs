@@ -18,9 +18,10 @@ use crate::arith::{self, SumError};
 use crate::glob::{Letters, Pattern, escape_into, makes_a_pattern};
 use crate::io::{Io, Target};
 use crate::lex::{How, Name, Part, Word};
+use crate::memory::{Memory, Room};
 use crate::run::{Leave, Run};
 use crate::syntax::Node;
-use crate::vars::MAX_TEXT;
+use crate::vars::{FOLDER, MAX_TEXT};
 
 /// The most words one command can have, and the most text in them.
 const MAX_WORDS: usize = 64 * 1024;
@@ -82,16 +83,18 @@ struct Fields {
     after_blank: bool,
     /// How much text there is in all of them.
     bytes: usize,
+    room: Room,
 }
 
 impl Fields {
-    fn new(apart_at: Option<String>) -> Self {
+    fn new(apart_at: Option<String>, memory: &Memory) -> Self {
         Self {
             apart_at,
             done: Vec::new(),
             current: None,
             after_blank: false,
             bytes: 0,
+            room: memory.hold(0),
         }
     }
 
@@ -182,7 +185,7 @@ impl Run<'_> {
         let mut bytes = 0;
         for word in words {
             let apart_at = String::from(self.shell.variables.get("IFS").unwrap_or(BLANKS));
-            let mut fields = Fields::new(Some(apart_at));
+            let mut fields = Fields::new(Some(apart_at), &self.shell.memory);
             fields.bytes = bytes;
             self.word(word, &mut fields, io)?;
             fields.end_word();
@@ -211,14 +214,14 @@ impl Run<'_> {
     /// So are the name of a file behind `>` and the value of a variable
     /// read.
     pub fn text(&mut self, word: &Word, io: &Io) -> Result<String, Leave> {
-        let mut fields = Fields::new(None);
+        let mut fields = Fields::new(None, &self.shell.memory);
         self.word(word, &mut fields, io)?;
         Ok(fields.whole().text)
     }
 
     /// A word as a pattern for a text.
     pub fn pattern(&mut self, word: &Word, io: &Io) -> Result<Pattern, Leave> {
-        let mut fields = Fields::new(None);
+        let mut fields = Fields::new(None, &self.shell.memory);
         self.word(word, &mut fields, io)?;
         Pattern::new(&fields.whole().into_pattern(), Letters::Exact).map_err(|error| self.fail(io, error))
     }
@@ -271,6 +274,8 @@ impl Run<'_> {
                     }
                 }
             }
+            // The next part can have commands in it, with words of their own.
+            fields.room = self.shell.memory.hold(fields.bytes);
             if fields.too_much() {
                 return Err(match fields.apart_at {
                     Some(_) => self.too_long(io),
@@ -293,6 +298,7 @@ impl Run<'_> {
             return Ok(());
         }
         let value = self.value_of(of);
+        let _room = self.shell.memory.hold(value.as_ref().map_or(0, String::len));
         let there = |empty: bool| value.as_ref().is_some_and(|value| !empty || !value.is_empty());
         let added = |fields: &mut Fields, value: &str| fields.add(value, quoted);
         match how {
@@ -348,10 +354,10 @@ impl Run<'_> {
                 Some(signs) if !each => signs.chars().next().map(String::from).unwrap_or_default(),
                 _ => String::from(" "),
             };
-            fields.add(&arguments.join(&between), quoted);
+            fields.add(&arguments.words.join(&between), quoted);
             return;
         }
-        for (index, argument) in arguments.iter().enumerate() {
+        for (index, argument) in arguments.words.iter().enumerate() {
             if index > 0 {
                 fields.end_word();
             }
@@ -364,18 +370,18 @@ impl Run<'_> {
         let shell = &self.shell;
         Some(match name {
             Name::Variable(name) => {
-                let folder = (name == "PWD").then_some(shell.cwd.as_str());
+                let folder = (name == FOLDER).then_some(shell.cwd.as_str());
                 return shell.variables.get(name).or(folder).map(String::from);
             }
             Name::Argument(0) => String::from(&*shell.name),
-            Name::Argument(number) => return shell.arguments.get(number - 1).cloned(),
+            Name::Argument(number) => return shell.arguments.words.get(number - 1).cloned(),
             Name::Each | Name::All => {
-                if shell.arguments.is_empty() {
+                if shell.arguments.words.is_empty() {
                     return None;
                 }
-                shell.arguments.join(" ")
+                shell.arguments.words.join(" ")
             }
-            Name::Count => shell.arguments.len().to_string(),
+            Name::Count => shell.arguments.words.len().to_string(),
             Name::Status => shell.status.to_string(),
             Name::Program => self.env.program_number().to_string(),
             // There is none yet.
@@ -386,7 +392,7 @@ impl Run<'_> {
 
     /// What commands write, without the ends of the lines at the end.
     fn output_of(&mut self, commands: &Node, io: &Io) -> Result<String, Leave> {
-        let (out, kept) = Target::kept(&self.state.kept);
+        let (out, kept) = Target::kept(&self.state.kept, &self.shell.memory);
         let io = Io {
             out,
             fed: false,

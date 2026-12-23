@@ -18,7 +18,15 @@ use core::cell::OnceCell;
 use core::fmt;
 
 use crate::lex::{Awaited, MoveSign, Token, Word, is_name};
+use crate::memory::{Memory, NO_MEMORY, Room};
 use crate::stack::{Stack, TOO_DEEP};
+
+/// What a text was made into, with the room it takes.
+#[derive(Debug, PartialEq)]
+pub(crate) struct Tree {
+    pub node: Node,
+    pub room: Room,
+}
 
 /// A command, or what is made of several.
 #[derive(Debug, PartialEq)]
@@ -61,7 +69,7 @@ pub(crate) enum Kind {
     },
     /// `( a )`: runs in a shell of its own, which this one is copied for.
     Apart(Box<Node>),
-    Function { name: String, body: Rc<Node> },
+    Function { name: String, body: Rc<Tree> },
     /// Something other than a simple command whose input or output goes
     /// somewhere else.
     Moved { body: Box<Node>, moves: Vec<Move> },
@@ -157,6 +165,11 @@ pub(crate) enum What {
     /// `&` behind a command.
     Background,
     TooDeep,
+    /// The tree would not fit into the memory there is.
+    NoMemory,
+    /// Something is wrong inside of a text that is over, such as the one
+    /// between two `` ` ``, and no further line can help it.
+    Inside(Box<What>),
 }
 
 impl fmt::Display for What {
@@ -179,6 +192,8 @@ impl fmt::Display for What {
             What::Stream(number) => write!(f, "only 0, 1 and 2 can stand in front of < and >, not {number}"),
             What::Background => f.write_str("nothing can run in the background yet"),
             What::TooDeep => f.write_str(TOO_DEEP),
+            What::NoMemory => f.write_str(NO_MEMORY),
+            What::Inside(what) => what.fmt(f),
         }
     }
 }
@@ -194,9 +209,23 @@ impl SyntaxError {
 
 /// Reads a text, whose first line has the number `line`. `None`: there is
 /// no command in it.
-pub(crate) fn parse(text: &str, line: u32, stack: Stack) -> Result<Option<Node>, SyntaxError> {
-    Parser::new(text, line, stack).whole()
+pub(crate) fn parse(text: &str, line: u32, stack: Stack, memory: &Memory) -> Result<Option<Tree>, SyntaxError> {
+    let mut parser = Parser::new(text, line, stack, memory.hold(0));
+    let node = parser.whole()?;
+    Ok(node.map(|node| Tree {
+        node,
+        room: parser.room,
+    }))
 }
+
+/// What the parts of a tree take at the most while it is made, in bytes. A
+/// list of anything has room for four from the start, and while it grows it
+/// is there twice.
+const WORD_BYTES: usize = 400;
+const SIGN_BYTES: usize = 264;
+/// What a `$`, a quote or a `\` adds to a word: a part of its own, and
+/// another one for what comes behind it.
+pub(crate) const PART_BYTES: usize = 448;
 
 pub(crate) struct Parser<'a> {
     pub text: &'a str,
@@ -204,6 +233,8 @@ pub(crate) struct Parser<'a> {
     pub at: usize,
     pub line: u32,
     pub stack: Stack,
+    /// What was made of the text so far takes this much.
+    pub room: Room,
     /// A word or sign that was looked at and not taken yet.
     peeked: Option<Token>,
     /// Where the last word or sign began, and the line of that.
@@ -217,12 +248,13 @@ pub(crate) struct Parser<'a> {
 const CLOSING: [&str; 8] = ["then", "do", "done", "fi", "elif", "else", "esac", "}"];
 
 impl<'a> Parser<'a> {
-    pub fn new(text: &'a str, line: u32, stack: Stack) -> Self {
+    pub fn new(text: &'a str, line: u32, stack: Stack, room: Room) -> Self {
         Self {
             text,
             at: 0,
             line,
             stack,
+            room,
             peeked: None,
             token_at: 0,
             token_line: line,
@@ -231,7 +263,7 @@ impl<'a> Parser<'a> {
     }
 
     /// Reads everything there is.
-    pub fn whole(mut self) -> Result<Option<Node>, SyntaxError> {
+    pub fn whole(&mut self) -> Result<Option<Node>, SyntaxError> {
         let node = self.list()?;
         match self.next_token()? {
             Token::End => Ok(node),
@@ -268,7 +300,35 @@ impl<'a> Parser<'a> {
         if self.stack.is_full() {
             return Err(self.error(What::TooDeep));
         }
+        self.charge(WORD_BYTES)?;
         read(self)
+    }
+
+    /// Counts what is about to be added to the tree.
+    pub fn charge(&mut self, bytes: usize) -> Result<(), SyntaxError> {
+        if self.room.take(bytes) { Ok(()) } else { Err(self.error(What::NoMemory)) }
+    }
+
+    /// Reads a text that was taken out of this one as a whole. Its first
+    /// line has the number `line`.
+    pub fn inside<T>(
+        &mut self,
+        text: &str,
+        line: u32,
+        read: impl FnOnce(&mut Parser<'_>) -> Result<T, SyntaxError>,
+    ) -> Result<T, SyntaxError> {
+        // The text itself is there as well.
+        self.charge(text.len())?;
+        let taken = self.room.taken();
+        let mut parser = Parser::new(text, line, self.stack, self.room.split(taken));
+        let result = read(&mut parser);
+        self.room = parser.room;
+        result.map_err(|mut error| {
+            if error.is_unfinished() {
+                error.what = What::Inside(Box::new(error.what));
+            }
+            error
+        })
     }
 
     fn peek(&mut self) -> Result<&Token, SyntaxError> {
@@ -276,6 +336,8 @@ impl<'a> Parser<'a> {
             self.skip_blanks();
             let (at, line) = (self.at, self.line);
             let token = self.read_token()?;
+            let word = matches!(token, Token::Word(_));
+            self.charge(if word { WORD_BYTES } else { SIGN_BYTES } + 2 * (self.at - at))?;
             // Set last: a word can have commands in it, with words of
             // their own.
             (self.token_at, self.token_line) = (at, line);
@@ -683,12 +745,15 @@ impl<'a> Parser<'a> {
         if !in_brackets {
             return Err(self.error(What::NoBody));
         }
-        let body = self.deeper(Self::command)?;
+        let before = self.room.taken();
+        let node = self.deeper(Self::command)?;
+        // It can be there for longer than what stands around it.
+        let room = self.room.split(self.room.taken() - before + 2 * name.len());
         Ok(Node {
             line,
             kind: Kind::Function {
                 name,
-                body: Rc::new(body),
+                body: Rc::new(Tree { node, room }),
             },
         })
     }
@@ -787,7 +852,7 @@ mod tests {
     use super::*;
 
     fn read(text: &str) -> Result<Option<Node>, SyntaxError> {
-        parse(text, 1, Stack::new())
+        Ok(parse(text, 1, Stack::new(), &Memory::new())?.map(|tree| tree.node))
     }
 
     /// Writes down which command stands in which: the names of the simple
@@ -831,7 +896,7 @@ mod tests {
                 format!("case({}{arms})", word.plain().unwrap_or("?"))
             }
             Kind::Apart(body) => format!("({})", outline(body)),
-            Kind::Function { name, body } => format!("{name}={}", outline(body)),
+            Kind::Function { name, body } => format!("{name}={}", outline(&body.node)),
             Kind::Moved { body, moves } => format!("{{{}}}{}", outline(body), ">".repeat(moves.len())),
         };
         if node.line == 1 { shape } else { format!("{shape}@{}", node.line) }
@@ -896,6 +961,8 @@ mod tests {
         for text in [
             "fi", "a)", "a;;", "if a; fi", "if a then b; fi", "echo 'a", "echo \"a", "echo ${a", "a \\", "a >", "a <", "a &",
             "for 1", "case x y", "f() a", "a | | b", "{ }", "( )", "(a) b", "a > b > c",
+            // What is not finished in them is over all the same.
+            "echo `if a`", "echo `a |`", "echo `echo \\`b`", "echo $(cat <<b)", "cat <<b\n$(c\nb\n", "cat <<b\n`if`\nb\n",
         ] {
             let error = read(text).unwrap_err();
             assert!(!error.is_unfinished(), "{text}: {error:?}");

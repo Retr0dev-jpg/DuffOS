@@ -7,12 +7,13 @@
 use alloc::rc::Rc;
 use alloc::string::String;
 use alloc::vec::Vec;
-use core::cell::{Cell, RefCell};
+use core::cell::RefCell;
 use core::mem;
 
 use duffos_fs::{FsError, WriteMode};
 
 use crate::Env;
+use crate::memory::{Memory, Room};
 
 /// The most that stands in memory between commands, in bytes.
 pub(crate) const MAX_KEPT: usize = 16 * 1024 * 1024;
@@ -48,7 +49,8 @@ pub(crate) struct FileTarget {
 /// Output that is kept in memory.
 pub(crate) struct Kept {
     bytes: Vec<u8>,
-    room: Room,
+    /// Among all that is kept like this, and among all the shell holds.
+    rooms: [Room; 2],
     /// There was no room for all of it; what came later is not there.
     failed: bool,
 }
@@ -57,40 +59,6 @@ impl Kept {
     /// Takes out what is there.
     pub fn take(&mut self) -> Vec<u8> {
         mem::take(&mut self.bytes)
-    }
-}
-
-/// How much of what can be kept in memory somebody has taken. It is free
-/// again when this is gone.
-struct Room {
-    taken: usize,
-    /// What all together have taken.
-    all: Rc<Cell<usize>>,
-}
-
-impl Room {
-    fn new(all: &Rc<Cell<usize>>) -> Self {
-        Self {
-            taken: 0,
-            all: all.clone(),
-        }
-    }
-
-    /// Takes more of it. `false` if there is not that much.
-    fn take(&mut self, bytes: usize) -> bool {
-        let all = self.all.get().saturating_add(bytes);
-        if all > MAX_KEPT {
-            return false;
-        }
-        self.all.set(all);
-        self.taken += bytes;
-        true
-    }
-}
-
-impl Drop for Room {
-    fn drop(&mut self) {
-        self.all.set(self.all.get() - self.taken);
     }
 }
 
@@ -113,11 +81,12 @@ impl Target {
         })))
     }
 
-    /// A place in memory. `all` counts what is in all of them.
-    pub fn kept(all: &Rc<Cell<usize>>) -> (Self, Rc<RefCell<Kept>>) {
+    /// A place in memory. `all` counts what is in all of them, with
+    /// [`MAX_KEPT`] as the most, and `memory` all that the shell holds.
+    pub fn kept(all: &Memory, memory: &Memory) -> (Self, Rc<RefCell<Kept>>) {
         let kept = Rc::new(RefCell::new(Kept {
             bytes: Vec::new(),
-            room: Room::new(all),
+            rooms: [all.hold(0), memory.hold(0)],
             failed: false,
         }));
         (Target::Kept(kept.clone()), kept)
@@ -146,7 +115,8 @@ impl Target {
                 if kept.failed {
                     return Ok(());
                 }
-                if !kept.room.take(data.len()) || kept.bytes.try_reserve(data.len()).is_err() {
+                let there_is_room = kept.rooms.iter_mut().all(|room| room.take(data.len()));
+                if !there_is_room || kept.bytes.try_reserve(data.len()).is_err() {
                     kept.failed = true;
                     return Err(Lost::TooLong);
                 }
@@ -197,8 +167,8 @@ pub(crate) struct Source {
     buffer: Vec<u8>,
     at: usize,
     file: Option<FileSource>,
-    /// The room the buffer takes among what is kept in memory.
-    _room: Option<Room>,
+    /// The room the buffer takes, if it is more than a piece of a file.
+    _rooms: Vec<Room>,
 }
 
 /// A file that input comes from.
@@ -220,13 +190,14 @@ impl Source {
             buffer: Vec::new(),
             at: 0,
             file: None,
-            _room: None,
+            _rooms: Vec::new(),
         }
     }
 
     /// A text.
-    pub fn text(text: String) -> Self {
+    pub fn text(text: String, memory: &Memory) -> Self {
         Self {
+            _rooms: alloc::vec![memory.hold(text.len())],
             buffer: text.into_bytes(),
             ..Self::empty()
         }
@@ -235,12 +206,10 @@ impl Source {
     /// What another command has left in memory.
     pub fn kept(kept: &RefCell<Kept>) -> Self {
         let kept = &mut *kept.borrow_mut();
-        let room = Room::new(&kept.room.all);
         Self {
             buffer: mem::take(&mut kept.bytes),
-            at: 0,
-            file: None,
-            _room: Some(mem::replace(&mut kept.room, room)),
+            _rooms: kept.rooms.iter_mut().map(|room| room.split(room.taken())).collect(),
+            ..Self::empty()
         }
     }
 

@@ -1,12 +1,14 @@
 //! `cd` and `pwd`: the current folder.
 
 use alloc::format;
+use alloc::rc::Rc;
 use alloc::string::String;
 
 use duffos_fs::{FsError, path};
 
 use super::{Command, no_arguments, stored_path};
 use crate::output::Output;
+use crate::vars::FOLDER;
 use crate::{Outcome, Shell};
 
 pub(super) const CD: Command = Command {
@@ -33,7 +35,13 @@ fn cd(shell: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Outco
         }
     };
     match shell.resolve(target).and_then(|path| stored_path(output.env(), &path)) {
-        Ok((stored, true)) => shell.cwd = stored,
+        Ok((stored, true)) => {
+            shell.cwd = stored;
+            // `$PWD` is this folder again, whatever was stored in it.
+            if shell.variables.get(FOLDER).is_some() {
+                Rc::make_mut(&mut shell.variables).remove(FOLDER);
+            }
+        }
         Ok((_, false)) => output.error(target, FsError::NotAFolder),
         Err(error) => output.error(target, error),
     }

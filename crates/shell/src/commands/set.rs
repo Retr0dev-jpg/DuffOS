@@ -7,8 +7,9 @@ use alloc::string::String;
 
 use super::Command;
 use crate::arith;
+use crate::memory::{NO_MEMORY, size_of_words};
 use crate::output::Output;
-use crate::vars::in_quotes;
+use crate::vars::{Arguments, in_quotes};
 use crate::{Outcome, Shell};
 
 pub(super) const SET: Command = Command {
@@ -30,6 +31,10 @@ fn set(shell: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Outc
         for (name, value, _) in shell.variables.iter() {
             output.text(&format!("{name}={}\n", in_quotes(value)));
         }
+        return Outcome::Continue;
+    }
+    if !shell.memory.can_keep(size_of_words(arguments)) {
+        output.failure(NO_MEMORY);
         return Outcome::Continue;
     }
     let mut switches = shell.switches;
@@ -58,7 +63,7 @@ fn set(shell: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Outc
     }
     shell.switches = switches;
     if words || !rest.is_empty() {
-        shell.arguments = Rc::new(rest.to_vec());
+        shell.arguments = Rc::new(Arguments::new(rest.to_vec(), &shell.memory));
     }
     Outcome::Continue
 }
@@ -73,8 +78,8 @@ fn shift(shell: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Ou
         }
     };
     match count {
-        Some(count) if count <= shell.arguments.len() => {
-            Rc::make_mut(&mut shell.arguments).drain(..count);
+        Some(count) if count <= shell.arguments.words.len() => {
+            Rc::make_mut(&mut shell.arguments).words.drain(..count);
         }
         Some(_) => output.failure("there are not that many arguments"),
         None => output.usage_error(format_args!("\"{}\" is no number", arguments[0])),

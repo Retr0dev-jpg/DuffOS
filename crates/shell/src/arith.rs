@@ -235,7 +235,8 @@ impl<'a> Sum<'a, '_> {
             let value = if word.is_empty() {
                 return Err(self.unexpected());
             } else if crate::lex::is_name(word) {
-                self.value_of(word)?
+                // What does not count need not be a number either.
+                if live { self.value_of(word)? } else { 0 }
             } else {
                 number(word).ok_or_else(|| SumError::NoNumber(word.chars().take(40).collect()))?
             };
@@ -272,9 +273,10 @@ fn calculate(sign: &str, left: i64, right: i64) -> Result<i64, SumError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::memory::Memory;
 
     fn value(term: &str) -> Result<i64, SumError> {
-        let mut variables = Variables::default();
+        let mut variables = Variables::new(&Memory::new());
         for (name, value) in [("x", "7"), ("y", " -3 "), ("word", "abc"), ("empty", ""), ("hex", "0x1F")] {
             variables.set(name, value.into()).unwrap();
         }
@@ -324,7 +326,7 @@ mod tests {
 
     #[test]
     fn variables_can_be_stored() {
-        let mut variables = Variables::default();
+        let mut variables = Variables::new(&Memory::new());
         for (term, result, x) in [
             ("x=5", 5, "5"),
             ("x+=2*3", 11, "11"),
@@ -375,6 +377,9 @@ mod tests {
         }
         assert_eq!(value("0&&1/0"), Ok(0));
         assert_eq!(value("1||1/0"), Ok(1));
+        assert_eq!(value("0&&word"), Ok(0));
+        assert_eq!(value("1?2:word%3"), Ok(2));
+        assert_eq!(value("0?word+(y=1):y"), Ok(-3));
     }
 
     #[test]

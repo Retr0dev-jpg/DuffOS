@@ -2,7 +2,10 @@
 
 use alloc::collections::BTreeMap;
 use alloc::string::String;
+use alloc::vec::Vec;
 use core::fmt;
+
+use crate::memory::{Memory, Room, size_of_words};
 
 /// The most one variable, and everything else that is made of words, can
 /// hold: a loop that doubles a variable gets an error with words, and not
@@ -10,6 +13,11 @@ use core::fmt;
 pub(crate) const MAX_TEXT: usize = 1024 * 1024;
 /// The most all variables together can hold.
 const MAX_ALL: usize = 4 * MAX_TEXT;
+/// The variable that has the current folder as its value as long as nothing
+/// else is stored in it.
+pub(crate) const FOLDER: &str = "PWD";
+/// What a variable takes in memory beyond its name and its value.
+const VARIABLE_BYTES: usize = 128;
 
 #[derive(Clone)]
 pub(crate) struct Variable {
@@ -20,11 +28,35 @@ pub(crate) struct Variable {
 
 /// The variables by their names. Capital and small letters are different
 /// ones, unlike in the names of commands and files.
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub(crate) struct Variables {
     all: BTreeMap<String, Variable>,
     /// How much is in them, names included.
     bytes: usize,
+    room: Room,
+}
+
+/// `$1`, `$2`...
+#[derive(Clone)]
+pub(crate) struct Arguments {
+    pub words: Vec<String>,
+    _room: Room,
+}
+
+impl Arguments {
+    pub fn new(words: Vec<String>, memory: &Memory) -> Self {
+        Self {
+            _room: memory.hold(size_of_words(&words)),
+            words,
+        }
+    }
+}
+
+impl Variable {
+    /// What it takes while it is not among the others.
+    pub fn bytes(&self) -> usize {
+        self.value.len() + VARIABLE_BYTES
+    }
 }
 
 /// A value was not stored because there would be too much in the variables.
@@ -38,14 +70,24 @@ impl fmt::Display for TooLong {
 }
 
 impl Variables {
+    pub fn new(memory: &Memory) -> Self {
+        Self {
+            all: BTreeMap::new(),
+            bytes: 0,
+            room: memory.hold(0),
+        }
+    }
+
     pub fn get(&self, name: &str) -> Option<&str> {
         self.all.get(name).map(|variable| variable.value.as_str())
     }
 
     pub fn set(&mut self, name: &str, value: String) -> Result<(), TooLong> {
-        let before = self.all.get(name).map_or(0, |variable| name.len() + variable.value.len());
+        let before = self.all.get(name);
+        let count = self.all.len() + usize::from(before.is_none());
+        let before = before.map_or(0, |variable| name.len() + variable.value.len());
         let bytes = self.bytes - before + name.len() + value.len();
-        if value.len() > MAX_TEXT || bytes > MAX_ALL {
+        if value.len() > MAX_TEXT || bytes > MAX_ALL || !self.room.resize(bytes + count * VARIABLE_BYTES) {
             return Err(TooLong);
         }
         self.bytes = bytes;
@@ -62,7 +104,14 @@ impl Variables {
     pub fn remove(&mut self, name: &str) -> Option<Variable> {
         let variable = self.all.remove(name)?;
         self.bytes -= name.len() + variable.value.len();
+        self.count_anew();
         Some(variable)
+    }
+
+    /// Counts the room after something was put in or taken out that is
+    /// there in any case.
+    fn count_anew(&mut self) {
+        self.room = self.room.memory().hold(self.bytes + self.all.len() * VARIABLE_BYTES);
     }
 
     /// Makes a variable what it was before, or takes it away if there was
@@ -72,6 +121,7 @@ impl Variables {
         if let Some(variable) = before {
             self.bytes += name.len() + variable.value.len();
             self.all.insert(name.into(), variable);
+            self.count_anew();
         }
     }
 
@@ -89,11 +139,12 @@ impl Variables {
 
     /// The variables a script is started with.
     pub fn exported(&self) -> Self {
-        let mut exported = Self::default();
+        let mut exported = Self::new(self.room.memory());
         for (name, variable) in self.all.iter().filter(|(_, variable)| variable.exported) {
             exported.bytes += name.len() + variable.value.len();
             exported.all.insert(name.clone(), variable.clone());
         }
+        exported.count_anew();
         exported
     }
 
@@ -114,13 +165,37 @@ pub(crate) fn in_quotes(text: &str) -> String {
     quoted
 }
 
+/// What takes a word apart, or is replaced by something else, unless it is
+/// in quotes. Signs that only count at the beginning of a word are not
+/// among them: a path begins with a `/`.
+const NOT_WITHOUT_QUOTES: &str = " \t\n'\"\\$`|&;<>()*?[";
+
+/// A path the way it is typed on a command line: as it is, or in quotes if
+/// it would not stay one word that means itself.
+pub fn typed_path(path: &str) -> String {
+    if !path.contains(|ch| NOT_WITHOUT_QUOTES.contains(ch)) {
+        return path.into();
+    }
+    let mut typed = String::from("\"");
+    for ch in path.chars() {
+        // These keep their meaning in quotes.
+        if matches!(ch, '"' | '\\' | '$' | '`') {
+            typed.push('\\');
+        }
+        typed.push(ch);
+    }
+    typed.push('"');
+    typed
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn room_is_given_back() {
-        let mut variables = Variables::default();
+        let memory = Memory::with_most(8 * MAX_ALL);
+        let mut variables = Variables::new(&memory);
         for _ in 0..100 {
             variables.set("a", "x".repeat(MAX_TEXT)).unwrap();
             assert_eq!(variables.set("a", "x".repeat(MAX_TEXT + 1)), Err(TooLong));
@@ -143,12 +218,31 @@ mod tests {
         for name in ["a", "b", "c", "d"] {
             variables.remove(name);
         }
-        assert_eq!(variables.bytes, 0);
+        assert_eq!((variables.bytes, variables.room.taken()), (0, 0));
+    }
+
+    #[test]
+    fn many_small_ones_take_room_too() {
+        let memory = Memory::with_most(MAX_TEXT);
+        let mut variables = Variables::new(&memory);
+        let stored = (0..).take_while(|number| variables.set(&alloc::format!("x{number}"), String::new()).is_ok()).count();
+        assert!((MAX_TEXT / 2 / VARIABLE_BYTES..MAX_TEXT / VARIABLE_BYTES).contains(&stored), "{stored}");
+        assert!(!memory.is_full());
+        // A value can be made shorter, a copy counts, and it all comes back.
+        let copy = variables.clone();
+        assert!(memory.is_full());
+        drop(copy);
+        variables.set("x0", String::new()).unwrap();
+        assert_eq!(variables.set("x", String::new()), Err(TooLong));
+        for number in 0..stored {
+            assert_eq!(variables.remove(&alloc::format!("x{number}")).map(|variable| variable.bytes()), Some(VARIABLE_BYTES));
+        }
+        assert_eq!(variables.room.taken(), 0);
     }
 
     #[test]
     fn what_is_exported_is_handed_on() {
-        let mut variables = Variables::default();
+        let mut variables = Variables::new(&Memory::new());
         variables.set("a", "1".into()).unwrap();
         variables.set("b", "2".into()).unwrap();
         variables.export("b").unwrap();
