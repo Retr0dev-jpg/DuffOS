@@ -245,6 +245,13 @@ mod tests {
         }
     }
 
+    /// They have to be UTF-8, but not every program knows that.
+    #[test]
+    fn a_line_in_other_characters_keeps_its_last_one() {
+        let (notes, _) = read_all(&comments(&[b"TITLE=Perch\xE9", b"ARTIST=Caf\xE9 Noir"]));
+        assert_eq!((notes.tags.title.as_deref(), notes.tags.artist.as_deref()), (Some("Perché"), Some("Café Noir")));
+    }
+
     #[test]
     fn damaged_lines() {
         let picture = [b"METADATA_BLOCK_PICTURE=".as_slice(), &in_letters(&picture_block(3, b"image/png", &[7; 100]))].concat();
