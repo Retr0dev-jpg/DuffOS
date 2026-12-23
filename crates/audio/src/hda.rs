@@ -392,8 +392,14 @@ mod tests {
         assert_eq!((qemu.streams(), qemu.output(), qemu.input()), (8, Some(4), Some(0)));
         assert_eq!(Controller::registers_of(4), 0x100);
         assert_eq!(Controller::registers_of(0) + stream::FMT, 0x92);
-        let either = Controller::new(0x0010);
-        assert_eq!((either.streams(), either.output(), either.input()), (2, Some(0), Some(0)));
+        // One stream that can do both; one each way, and three that can do both;
+        // only one to play.
+        for (gcap, streams, output, input) in
+            [(0x0008, 1, Some(0), Some(0)), (0x1118, 5, Some(1), Some(0)), (0x1000, 1, Some(0), None), (0x2008, 3, Some(0), Some(2))]
+        {
+            let one = Controller::new(gcap);
+            assert_eq!((one.streams(), one.output(), one.input()), (streams, output, input), "{gcap:04X}");
+        }
         let none = Controller::new(0);
         assert_eq!((none.streams(), none.output(), none.input(), none.is_wide), (0, None, None, false));
         // Whatever a broken one says, the sum fits.
@@ -466,7 +472,7 @@ mod tests {
         assert_eq!(verb::amplifier(None, 0x57, false), 0x3_B057);
         assert_eq!(verb::amplifier(Some(1), 0, true), 0x3_7180);
         assert_eq!(verb::pin(verb::PIN_OUT | verb::PIN_HEADPHONES), 0x7_07C0);
-        assert_eq!(verb::report(5), 0x7_0885);
+        assert_eq!((verb::report(4), verb::report(63)), (0x7_0884, 0x7_08BF));
         assert!(verb::is_plugged(0x8000_0000) && !verb::is_plugged(0x7FFF_FFFF));
     }
 }

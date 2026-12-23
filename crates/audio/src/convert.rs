@@ -288,6 +288,7 @@ mod tests {
         // One channel gets both, four have two that are silent.
         assert_eq!(written(Sample::I16, 1, &[[100, 201], [-32768, -32768], [32767, 32767]]), [151, 0, 0, 0x80, 0xFF, 0x7F]);
         assert_eq!(written(Sample::U8, 4, &[[256, -256]]), [129, 127, 128, 128]);
+        assert_eq!(written(Sample::I16, 3, &[[1, 2], [3, 4]]), [1, 0, 2, 0, 0, 0, 3, 0, 4, 0, 0, 0]);
     }
 
     /// Each channel alone, at half of what it can be: where it is heard, and

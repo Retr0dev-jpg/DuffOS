@@ -456,9 +456,11 @@ fn what_a_pin_is_told() {
     // the one outside.
     assert_eq!(told[5..], [(0x0D, 0x3_7180), (0x21, 0x3_B000), (0x0D, 0x3_7000), (3, 0x3_B080), (0x21, 0x7_07C0), (0x21, 0x7_0C02)]);
     assert_eq!(commands(&graph, &found.outputs[1], Use::Silent), [(0x21, 0x3_B080), (0x21, 0x7_0700)]);
-    // A microphone: its amplifier two steps up, and 80 % of the voltage.
+    // A microphone: its amplifier two steps up, and 80 % of the voltage. The
+    // converter has only one input, so there is nothing to choose.
     let told = commands(&graph, &found.inputs[1], Use::On);
-    assert_eq!(told[told.len() - 2..], [(0x18, 0x3_7002), (0x18, 0x7_0724)]);
+    assert_eq!(told[..4], [(1, 0x7_0500), (8, 0x7_0500), (0x18, 0x7_0500), (0x23, 0x7_0500)]);
+    assert_eq!(told[4..], [(0x23, 0x7_0100), (8, 0x3_7080), (0x18, 0x3_7002), (0x18, 0x7_0724)]);
     assert_eq!(commands(&graph, &found.inputs[1], Use::Silent), [(0x18, 0x7_0700)]);
     // A way that belongs to another codec does no harm.
     let other = read(&mut dump!("qemu-output")).unwrap();
@@ -538,6 +540,19 @@ fn circles_and_dead_ends() {
 fn the_first_socket_with_a_way() {
     let way = found(&[(2, DAC, &[]), (7, PIN, &[]), (8, PIN, &[2]), (9, PIN, &[2])]);
     assert_eq!(way, ["Speaker 08 from 02 by 08:0, no level"]);
+}
+
+/// In the sets 15 and 0 every pin is alone; elsewhere one is enough.
+#[test]
+fn sockets_that_belong_to_no_other() {
+    let outputs = |association: u32| {
+        let mut codec = made(&[(2, DAC, &[]), (8, PIN, &[2]), (9, PIN, &[2])]);
+        for node in [8, 9] {
+            codec.answers.insert((node, 0xF_1C00), 0x9010_0100 | association << 4);
+        }
+        routes(&read(&mut codec).unwrap()).outputs.len()
+    };
+    assert_eq!([0, 1, 14, 15].map(outputs), [2, 1, 1, 2]);
 }
 
 /// An amplifier for one of its inputs can only be named up to the sixteenth.
