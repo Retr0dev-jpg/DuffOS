@@ -769,17 +769,31 @@ pub fn exit_waking(waiters: TaskSet) -> ! {
 }
 
 /// Waits until a task has ended and frees what it used. Returns `false` if
-/// the task is still running after `timeout_ms`. Wake-ups that arrive in the meantime are
-/// used up.
+/// the task is still running after `timeout_ms`.
+///
+/// The end of the task is not all that the caller can be woken for in the meantime: the
+/// task of the kernel, which cleans up after one program, hears just then that another one
+/// has ended. So whoever has waited here finds its next [`wait`] over at once, and looks.
 pub fn join(id: TaskId, timeout_ms: u64) -> bool {
-    let end = time::ticks().saturating_add(timeout_ms.div_ceil(time::MS_PER_TICK));
     let me = current();
+    let (is_over, has_waited) = wait_for_end(id, timeout_ms, me);
+    if has_waited {
+        wake(me);
+    }
+    is_over
+}
+
+/// The work of [`join`] for the calling task, `me`. Returns whether the other one is over and
+/// was freed, and whether wake-ups may have been used up.
+fn wait_for_end(id: TaskId, timeout_ms: u64, me: TaskId) -> (bool, bool) {
+    let end = time::ticks().saturating_add(timeout_ms.div_ceil(time::MS_PER_TICK));
+    let mut has_waited = false;
     loop {
         let (finished, is_over) = {
             let mut scheduler = SCHEDULER.lock();
             if !scheduler.has(id.0) {
                 // Nothing to wait for.
-                return true;
+                return (true, has_waited);
             }
             let is_over = scheduler.line.state(id.0) == State::Finished;
             // It may have said that it is over and still be on its stack, on its way to
@@ -795,16 +809,17 @@ pub fn join(id: TaskId, timeout_ms: u64) -> bool {
         };
         if let Some(task) = finished {
             free(task);
-            return true;
+            return (true, has_waited);
         }
         if time::ticks() >= end {
-            return false;
+            return (false, has_waited);
         }
         if is_over {
             // A few instructions are left.
             yield_now();
         } else {
             block(Some(end));
+            has_waited = true;
         }
     }
 }

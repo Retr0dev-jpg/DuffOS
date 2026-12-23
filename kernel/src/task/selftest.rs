@@ -4,7 +4,10 @@
 use core::fmt;
 use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
-use super::{Level, SCHEDULER, TaskError, join, sleep_ms, spawn, spawn_at, switch_count, wait, wake, yield_now};
+use super::{
+    Level, SCHEDULER, TaskError, current, join, sleep_ms, spawn, spawn_at, switch_count, wait, wait_timeout, wake,
+    yield_now,
+};
 use crate::sync::Mutex;
 use crate::time::{self, Deadline};
 
@@ -103,6 +106,8 @@ pub enum LevelsError {
     Spawn(TaskError),
     /// A task that goes before another one had to wait for it.
     AtOnce,
+    /// A task was woken while it waited for the end of another one, and did not hear of it.
+    Unheard,
     /// A task that has a mutex did not get the level of the one that waits for it.
     Lent,
     /// A task in the background had no turn while another one was busy.
@@ -116,6 +121,7 @@ impl fmt::Display for LevelsError {
         match self {
             LevelsError::Spawn(error) => write!(f, "cannot create a task: {error}"),
             LevelsError::AtOnce => f.write_str("a task that was woken waited for one of a lower level"),
+            LevelsError::Unheard => f.write_str("what wakes a task that waits for the end of another one is lost"),
             LevelsError::Lent => f.write_str("a task in the background does not let go of what the system waits for"),
             LevelsError::Starved => f.write_str("a task in the background never had its turn"),
             LevelsError::Join => f.write_str("a finished task was not cleaned up"),
@@ -127,8 +133,8 @@ impl fmt::Display for LevelsError {
 const LEVELS_TIMEOUT_MS: u64 = 2_000;
 
 /// Proves that a task which is woken runs at once if it goes before the one that wakes
-/// it, that whoever has a mutex is as urgent as the one that waits for it, and that
-/// nobody waits for ever, however low its level is.
+/// it, that no task misses that it was woken, that whoever has a mutex is as urgent as
+/// the one that waits for it, and that nobody waits for ever, however low its level is.
 ///
 /// None of it goes by the time that something takes: what is wrong would not happen at
 /// all.
@@ -172,7 +178,24 @@ fn test_waking() -> Result<(), LevelsError> {
     if !join(program, LEVELS_TIMEOUT_MS) || !join(urgent, LEVELS_TIMEOUT_MS) {
         return Err(LevelsError::Join);
     }
-    if IN_ORDER.load(Ordering::SeqCst) { Ok(()) } else { Err(LevelsError::AtOnce) }
+    if !IN_ORDER.load(Ordering::SeqCst) {
+        return Err(LevelsError::AtOnce);
+    }
+
+    // A task that waits for the end of another one can be woken for something else. It has to
+    // find that out as soon as it waits for that.
+    let me = current();
+    let other = spawn("self-test 11", move || {
+        wake(me);
+        sleep_ms(time::MS_PER_TICK);
+    })
+    .map_err(LevelsError::Spawn)?;
+    if !join(other, LEVELS_TIMEOUT_MS) {
+        return Err(LevelsError::Join);
+    }
+    let end = Deadline::after_ms(LEVELS_TIMEOUT_MS / 2);
+    wait_timeout(LEVELS_TIMEOUT_MS);
+    if end.expired() { Err(LevelsError::Unheard) } else { Ok(()) }
 }
 
 fn test_lending_and_patience(lose_patience: impl FnOnce()) -> Result<(), LevelsError> {
