@@ -4,9 +4,9 @@
 # do and then beside three programs that never rest. The kernel measures the way from
 # the driver to the screen for each of them.
 #
-# And what the program in front computes itself is done nearly as soon beside the three as
-# alone: its level is one above theirs. What one behind it computes is, once the three have
-# got a low priority from the user, and beside others that have said so of themselves.
+# And what the program in front computes itself has nearly all of the processor beside the
+# three: its level is one above theirs. So has one behind it, once the three have got a low
+# priority from the user, and beside others that have said so of themselves.
 #
 # The computer has one processor whatever `--smp` says. There the desktop took turns with
 # the three before: a letter took 35 ms and not 1, a menu 150 and not 30. With several
@@ -19,10 +19,6 @@ wait-serial "[  OK  ] Verified levels (a task that is woken goes before those of
 wait-serial "shell? /> " 120
 wait-log "explorer| /Home: 3 items" 20
 wait-idle 60
-
-line "crash work"
-wait-serial "shell| crash work: a tenth of my work took {n:work} ms." 60
-wait-serial "shell? /> " 20
 
 # From here on it is counted anew.
 line "crash keys"
@@ -139,14 +135,14 @@ at-most busy-quiet quiet 2 8000
 at-most busy-click click 2 8000
 at-most busy-move move 2 8000
 wait-serial "shell? /> " 20
-# Of the level of the three it would take four times as long.
-line "crash work"
-wait-serial "shell| crash work: a tenth of my work took {n:busy-work} ms." 120
-at-most busy-work work 2.5
+# If the program in front were of the level of the three, they would have 75.
+line "crash shares work"
+wait-serial "shell| Of the processors {n} hundredths were for this program, {n:three} for others, and 0 for those of a low priority." 60
+at-most three 40
 wait-serial "shell? /> " 20
 
-# The three get a low priority, and three more programs give it to themselves. If only
-# one of the two were good for something, this would take four times as long as well.
+# The three get a low priority, and three more programs give it to themselves. If one of
+# the two were good for nothing, those three would have 75 beside one that computes.
 key ctrl-shift-esc
 wait-serial "Desktop (no window), Faults (no window), Faults (no window), Faults (no window); system: " 20
 mouse-to 180 315
@@ -180,12 +176,15 @@ wait-serial "[  OK  ] Started Faults (program {n}, /samples/faults.app; " 20
 line "crash detached /samples/faults.app loop-low"
 wait-serial "[  OK  ] Started Faults (program {n}, /samples/faults.app; " 20
 wait-serial "shell? /> " 20
-line "/samples/faults.app work"
-wait-serial "shell| faults: a tenth of my work took {n:behind} ms." 120
-at-most behind work 2.5
+line "crash detached /samples/faults.app loop"
+wait-serial "[  OK  ] Started Faults (program {n}, /samples/faults.app; " 20
+wait-serial "shell? /> " 20
+line "crash shares"
+wait-serial "shell| Of the processors {n} hundredths were for this program, {n} for others, and {n:low} for those of a low priority." 60
+at-most low 40
 wait-serial "shell? /> " 20
 
-# The six have not stood still meanwhile, and are ended by the shutdown without a delay.
+# The seven have not stood still meanwhile, and are ended by the shutdown without a delay.
 line "shutdown"
 wait-serial "[  OK  ] Stopped desktop" 60
 wait-serial "[  OK  ] Stopped scheduler" 30
