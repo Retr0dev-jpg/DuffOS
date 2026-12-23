@@ -1,6 +1,7 @@
 # The variables of the firmware, part 3 of 3. The start is that of part 2 once more:
 # the entry whose file was not there is gone, and so is the wish that was taken back.
 # Then the computer is turned off by the firmware, which comes after its variables.
+option disk-bus sata
 option target-disk 256 windows
 option keep-image
 option keep-firmware

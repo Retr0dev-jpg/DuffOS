@@ -1,6 +1,7 @@
 # The variables of the firmware, part 2 of 3. The wish for the other system was for
 # one start, and is gone. This one comes from the entry that was made for it. The
 # firmware also has the entry of a file that is not there: it passes over that.
+option disk-bus sata
 option target-disk 256 windows
 option keep-image
 option keep-firmware

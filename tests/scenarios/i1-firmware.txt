@@ -1,7 +1,9 @@
 # The variables of the firmware while the system runs, part 1 of 3. There are two
 # disks, this system and another one. The Command Prompt lists what the firmware
 # starts, tries what no program may do, makes an entry for this system, and has the
-# next start take the other one, once.
+# next start take the other one, once. (The firmware names the disks after what they are
+# connected to, so they are on SATA here, whatever the others are on.)
+option disk-bus sata
 option target-disk 256 windows
 option features test-mirror,crash-test,start-windows
 wait-serial "[  OK  ] Built page tables for the services of the firmware ({n} tables; {n} KiB of code, {n} KiB of data, {n} KiB of device memory)" 120
