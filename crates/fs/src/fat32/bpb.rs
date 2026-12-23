@@ -2,13 +2,19 @@
 
 use crate::FsError;
 use crate::block::{SECTOR_SIZE, is_sector_size, units_in};
-use crate::bytes::{put_u32, u16_at, u32_at};
+use crate::bytes::{put_u16, put_u32, u16_at, u32_at};
 
 /// Offset of the volume state byte in the boot sector. Bit 0 set means the
 /// volume was not cleanly unmounted. Windows, Linux and DuffOS all use it.
 pub const STATE_OFFSET: usize = 0x41;
 /// "Volume is dirty" bit of the state byte.
 pub const STATE_DIRTY: u8 = 0x01;
+
+/// Offset of the field that says which of the FATs count, and in it the bit
+/// that says that only one does, whose number is in the lowest four bits.
+const FLAGS_OFFSET: usize = 40;
+const FLAG_ONE_FAT: u16 = 0x80;
+const FLAGS_FAT: u16 = 0x0F;
 
 /// Largest number of data clusters a FAT32 volume can have.
 pub const MAX_CLUSTERS: u64 = 0x0FFF_FFF5;
@@ -53,6 +59,19 @@ impl Geometry {
     /// One past the highest valid cluster number.
     pub fn cluster_limit(&self) -> u32 {
         self.cluster_count + 2
+    }
+
+    /// Whether everything is in the same places as on a volume with the other
+    /// geometry. The rest changes while a volume is used: its name, the mark
+    /// that it is in use, and which of its FATs count.
+    pub fn has_places_of(&self, other: &Self) -> bool {
+        let same = Self {
+            label: other.label,
+            dirty: other.dirty,
+            active_fat: other.active_fat,
+            ..self.clone()
+        };
+        same == *other
     }
 
     /// Byte offset of a data cluster from the start of the volume.
@@ -122,9 +141,9 @@ pub fn parse(sector: &[u8; SECTOR_SIZE], device_sectors: u64) -> Result<Geometry
         return Err(FsError::Corrupt("root folder is outside of the volume"));
     }
 
-    let flags = u16_at(sector, 40);
-    let active_fat = if flags & 0x80 != 0 {
-        let active = (flags & 0x0F) as u32;
+    let flags = u16_at(sector, FLAGS_OFFSET);
+    let active_fat = if flags & FLAG_ONE_FAT != 0 {
+        let active = (flags & FLAGS_FAT) as u32;
         if active >= fat_count {
             return Err(FsError::Corrupt("active FAT does not exist"));
         }
@@ -156,6 +175,31 @@ pub fn parse(sector: &[u8; SECTOR_SIZE], device_sectors: u64) -> Result<Geometry
         label,
         dirty: sector[STATE_OFFSET] & STATE_DIRTY != 0,
     })
+}
+
+/// Makes a boot sector say what [`Geometry::active_fat`] says. The rest of the
+/// field is left as it is.
+pub fn set_active_fat(sector: &mut [u8], active: Option<u32>) {
+    let flags = u16_at(sector, FLAGS_OFFSET);
+    let rest = flags & !(FLAG_ONE_FAT | FLAGS_FAT);
+    let flags = match active {
+        Some(number) => rest | FLAG_ONE_FAT | number as u16 & FLAGS_FAT,
+        None if flags & FLAG_ONE_FAT != 0 => rest,
+        // The number means nothing then, whatever it is.
+        None => flags,
+    };
+    put_u16(sector, FLAGS_OFFSET, flags);
+}
+
+/// Whether the first sector of a FAT begins as it has to on the volume with
+/// this boot sector: two entries stand for no cluster, of which the first
+/// repeats the byte that says what the volume is on, and the second is the end
+/// of a chain. Two bits of that one some systems use for marks of their own.
+pub fn is_start_of_fat(boot_sector: &[u8], sector: &[u8; SECTOR_SIZE]) -> bool {
+    const VALUE: u32 = 0x0FFF_FFFF;
+    const END: u32 = 0x03FF_FFF8;
+    let media = boot_sector[21] as u32;
+    u32_at(sector, 0) & VALUE == 0x0FFF_FF00 | media && u32_at(sector, 4) & END == END
 }
 
 const FS_INFO_LEAD_SIGNATURE: u32 = 0x4161_5252;
@@ -302,6 +346,45 @@ pub(crate) mod tests {
         assert!(geometry.dirty);
         assert_eq!(geometry.active_fat, Some(1));
         assert_eq!(geometry.fs_info_sector, None);
+    }
+
+    #[test]
+    fn says_which_fat_counts() {
+        let mut sector = boot_sector(200_000, 1);
+        sector[40..42].copy_from_slice(&0x5503u16.to_le_bytes());
+        let before = sector;
+        // All count, and there is nothing to change about that.
+        set_active_fat(&mut sector, None);
+        assert_eq!(sector, before);
+        set_active_fat(&mut sector, Some(1));
+        assert_eq!(u16_at(&sector, 40), 0x5581);
+        assert_eq!(parse(&sector, 200_000).unwrap().active_fat, Some(1));
+        set_active_fat(&mut sector, Some(0));
+        assert_eq!(parse(&sector, 200_000).unwrap().active_fat, Some(0));
+        set_active_fat(&mut sector, None);
+        assert_eq!(u16_at(&sector, 40), 0x5500);
+        assert_eq!(parse(&sector, 200_000).unwrap().active_fat, None);
+    }
+
+    #[test]
+    fn the_start_of_a_fat() {
+        let mut boot = boot_sector(200_000, 1);
+        boot[21] = 0xF8;
+        let starts = |first: u32, second: u32| {
+            let mut sector = [0u8; SECTOR_SIZE];
+            put_u32(&mut sector, 0, first);
+            put_u32(&mut sector, 4, second);
+            is_start_of_fat(&boot, &sector)
+        };
+        // As this driver, `mkfs.fat`, Windows and macOS write it, and with
+        // the marks for a volume in use and for a disk that failed.
+        for second in [0x0FFF_FFFF, 0x0FFF_FFF8, 0xFFFF_FFFF, 0x07FF_FFFF, 0x03FF_FFFF] {
+            assert!(starts(0x0FFF_FFF8, second) && starts(0xFFFF_FFF8, second), "{second:#x}");
+        }
+        assert!(!starts(0x0FFF_FFF0, 0x0FFF_FFFF), "the byte for another kind of disk");
+        assert!(!starts(0, 0));
+        assert!(!starts(0x0FFF_FFF8, 0), "the last cluster of a file, and one that is free");
+        assert!(!starts(0x0FFF_FFF8, 0x0000_0123), "and one in the middle of a file");
     }
 
     #[test]

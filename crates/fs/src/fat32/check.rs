@@ -12,19 +12,23 @@
 //!   by which two names of it could be told from two empty files: both stay.
 //!
 //! The check walks every folder, verifies that this is indeed all that is
-//! wrong, and then removes the leftovers. It deliberately repairs nothing
-//! else: if the structure itself is damaged, the volume is left exactly as
-//! it is, still marked dirty, for a real repair tool.
+//! wrong, and then removes the leftovers. If the structure itself is damaged,
+//! it looks whether the damage is in the first FAT and the second one is good
+//! (see [`rescue`](super::rescue)). It deliberately repairs nothing else: then
+//! the volume is left exactly as it is, still marked dirty, for a real repair
+//! tool.
 
 use alloc::collections::BTreeMap;
 use alloc::vec;
 use alloc::vec::Vec;
+use core::ops::ControlFlow;
 
 use super::dir::{self, SLOT_SIZE};
+use super::rescue::Rescue;
 use super::table::Link;
 use super::Fat32;
 use crate::FsError;
-use crate::block::BlockDevice;
+use crate::block::{BlockDevice, SECTOR_SIZE};
 
 /// What [`Fat32::check`] found.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -41,10 +45,21 @@ pub struct CheckReport {
     /// renaming leaves that was cut short. They have been removed, unless
     /// `damage` is set.
     pub second_names: u32,
-    /// Sectors of the FAT copies that had to be made equal to the first one.
+    /// Sectors of the FAT copies that had to be made equal to the one that
+    /// counts.
     pub mirrored_sectors: u64,
+    /// The first FAT was damaged and another one was used. Everything else here
+    /// is what the check found with that one.
+    pub rescue: Option<Rescue>,
     /// The first structural problem found, if any. Nothing was changed then.
     pub damage: Option<&'static str>,
+}
+
+impl CheckReport {
+    /// How many files and folders there are.
+    pub(super) fn entries(&self) -> u32 {
+        self.files + self.folders
+    }
 }
 
 /// What the walk through the folders found to clean up.
@@ -57,6 +72,48 @@ struct Leftovers {
     folders_with_orphans: Vec<u32>,
     /// Entries that are the second name of something.
     second_names: Vec<Place>,
+    /// The last clusters of the folders that do not say where they end: every
+    /// slot is used. A folder that has just become full looks like that, and so
+    /// does one that has lost the end of its chain, with all that is in it.
+    open_ends: Vec<u32>,
+}
+
+/// What a walk through all folders has found, by the FAT that was read.
+pub(super) struct Walk {
+    /// Files, folders and damage. The rest is for the check to fill in.
+    pub report: CheckReport,
+    /// The clusters that belong to something.
+    owned: ClusterSet,
+    leftovers: Leftovers,
+    /// What the FAT says about the clusters that belong to nothing: how many
+    /// are free, how many are lost, and of how many it says nonsense. Zero if
+    /// there is damage; nobody has looked then.
+    free: u32,
+    lost: u32,
+    nonsense: u32,
+    /// Whether there may be more on the volume than the walk has come across.
+    lacks_something: bool,
+}
+
+impl Walk {
+    /// How many files and folders another FAT has to lead to, if there is one,
+    /// to be the better one. `None` if this one is good enough.
+    fn wants(&self) -> Option<u32> {
+        if self.report.damage.is_some() {
+            Some(0)
+        } else if self.lacks_something {
+            Some(self.report.entries() + 1)
+        } else {
+            (self.nonsense > 0).then_some(self.report.entries())
+        }
+    }
+
+    /// Whether nothing at all speaks against the FAT that was read. That a
+    /// chain is longer than its file does: it may be from a time when the file
+    /// was longer, and so may be the others.
+    pub(super) fn is_beyond_doubt(&self) -> bool {
+        self.wants().is_none() && self.leftovers.overlong_chains.is_empty()
+    }
 }
 
 /// Where a folder entry is.
@@ -105,16 +162,14 @@ impl<D: BlockDevice> Fat32<D> {
     /// [`unmount`](crate::FileSystem::unmount) will mark it clean. Disk
     /// errors are returned as errors; damage is reported in the result.
     pub fn check(&mut self) -> Result<CheckReport, FsError> {
-        let mut report = CheckReport::default();
-        let mut owned = ClusterSet::new(self.geometry.cluster_limit());
-        let mut leftovers = Leftovers::default();
-        match self.claim_tree(&mut owned, &mut leftovers, &mut report) {
-            Ok(()) => {}
-            Err(FsError::Corrupt(what)) => {
-                report.damage = Some(what);
-                return Ok(report);
-            }
-            Err(error) => return Err(error),
+        let mut walk = self.walk()?;
+        if let Some((other, rescue)) = walk.wants().and_then(|entries| self.use_other_table(entries)) {
+            walk = other;
+            walk.report.rescue = Some(rescue);
+        }
+        let Walk { mut report, owned, leftovers, free, lost, .. } = walk;
+        if report.damage.is_some() {
+            return Ok(report);
         }
 
         // Long-name slots that belong to no entry become free slots.
@@ -153,25 +208,26 @@ impl<D: BlockDevice> Fat32<D> {
 
         // Everything that can be reached is accounted for. Whatever else is
         // allocated belongs to nothing.
-        let mut free = 0;
-        for cluster in 2..self.geometry.cluster_limit() {
-            match self.fat.get(&mut self.device, cluster)? {
-                Link::Free => free += 1,
-                Link::Next(_) | Link::End if !owned.contains(cluster) => {
-                    self.mark_dirty()?;
+        if lost > 0 {
+            self.mark_dirty()?;
+            for cluster in 2..self.geometry.cluster_limit() {
+                let link = self.fat.get(&mut self.device, cluster)?;
+                if matches!(link, Link::Next(_) | Link::End) && !owned.contains(cluster) {
                     self.fat.mark_free(&mut self.device, cluster)?;
                     report.reclaimed_clusters += 1;
-                    free += 1;
                 }
-                // In use, or marked as defective.
-                _ => {}
             }
         }
-        report.mirrored_sectors = self.fat.mirror(&mut self.device)?;
+        // Where one FAT counts and the others cannot be written, it stays that
+        // way: that is what such a volume is for.
+        report.mirrored_sectors = match self.mirror_tables() {
+            Err(_) if self.geometry.active_fat.is_some() => 0,
+            result => result?,
+        };
 
         self.chains.clear();
         self.in_doubt.clear();
-        self.free_clusters = Some(free);
+        self.free_clusters = Some(free + report.reclaimed_clusters);
         self.next_free = 2;
         self.info_stale = true;
         self.trusted = true;
@@ -179,6 +235,79 @@ impl<D: BlockDevice> Fat32<D> {
         // found and dealt with.
         self.device.failed = false;
         Ok(report)
+    }
+
+    /// Walks through all folders, and then through the FAT. Damage is a part of
+    /// the result.
+    pub(super) fn walk(&mut self) -> Result<Walk, FsError> {
+        let mut walk = Walk {
+            report: CheckReport::default(),
+            owned: ClusterSet::new(self.geometry.cluster_limit()),
+            leftovers: Leftovers::default(),
+            free: 0,
+            lost: 0,
+            nonsense: 0,
+            lacks_something: false,
+        };
+        match self.claim_tree(&mut walk.owned, &mut walk.leftovers, &mut walk.report) {
+            Ok(()) => {}
+            Err(FsError::Corrupt(what)) => {
+                walk.report.damage = Some(what);
+                return Ok(walk);
+            }
+            Err(error) => return Err(error),
+        }
+        self.fat.scan(&mut self.device, |cluster, link| {
+            match link {
+                Link::Free => walk.free += 1,
+                Link::Next(_) | Link::End => walk.lost += u32::from(!walk.owned.contains(cluster)),
+                Link::Bad => {}
+                // Those in use have been looked at.
+                Link::Invalid => walk.nonsense += 1,
+            }
+            ControlFlow::Continue(())
+        })?;
+        // Any place on the disk can be taken for a root folder, and most look
+        // like one without an entry.
+        walk.lacks_something = walk.lost > 0 && walk.report.entries() == 0 || self.is_folder_cut_off(&walk)?;
+        Ok(walk)
+    }
+
+    /// Whether some folder has more clusters than its chain, by what they hold
+    /// and what the other FATs say.
+    fn is_folder_cut_off(&mut self, walk: &Walk) -> Result<bool, FsError> {
+        let mut candidates = Vec::new();
+        for &end in &walk.leftovers.open_ends {
+            for copy in 0..self.geometry.fat_count {
+                // One that cannot be read says nothing.
+                if let Ok(Link::Next(next)) = self.fat.get_from_copy(&mut self.device, copy, end) {
+                    candidates.push(next);
+                }
+            }
+        }
+        if !walk.leftovers.open_ends.is_empty() && walk.lost > 0 {
+            // The rest of a folder is a chain that belongs to nothing.
+            let mut followed = ClusterSet::new(self.geometry.cluster_limit());
+            let mut lost = Vec::new();
+            self.fat.scan(&mut self.device, |cluster, link| {
+                if let Link::Next(next) = link {
+                    followed.insert(next);
+                }
+                if matches!(link, Link::Next(_) | Link::End) && !walk.owned.contains(cluster) {
+                    lost.push(cluster);
+                }
+                ControlFlow::Continue(())
+            })?;
+            candidates.extend(lost.into_iter().filter(|&cluster| !followed.contains(cluster)));
+        }
+        let mut sector = [0u8; SECTOR_SIZE];
+        for cluster in candidates.into_iter().filter(|&cluster| !walk.owned.contains(cluster)) {
+            self.read_bytes(self.geometry.cluster_offset(cluster), &mut sector)?;
+            if dir::is_later_part(&sector) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     /// Walks every folder and records the clusters of everything it finds,
@@ -200,6 +329,9 @@ impl<D: BlockDevice> Fat32<D> {
             let directory = self.load_dir(folder)?;
             if !directory.orphans.is_empty() {
                 leftovers.folders_with_orphans.push(folder);
+            }
+            if directory.end_slot == directory.slot_count() {
+                leftovers.open_ends.extend(directory.clusters.last());
             }
             for entry in directory.entries.iter().filter(|entry| !entry.is_dot()) {
                 let place = Place {
@@ -307,7 +439,7 @@ impl<D: BlockDevice> Fat32<D> {
                 Link::Next(next) => cluster = next,
                 Link::End => return Ok(length),
                 Link::Free => return Err(FsError::Corrupt("cluster chain runs into free space")),
-                Link::Invalid => return Err(FsError::Corrupt("invalid cluster chain")),
+                Link::Bad | Link::Invalid => return Err(FsError::Corrupt("invalid cluster chain")),
             }
         }
     }

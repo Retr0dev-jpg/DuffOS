@@ -6,12 +6,13 @@
 //! whoever opens it finds out.
 
 use alloc::vec;
+use alloc::vec::Vec;
 use core::fmt;
 
 use crate::FsError;
-use crate::block::{BlockDevice, BlockError, SECTOR_SIZE, is_sector_size, units_in};
+use crate::block::{BlockDevice, BlockError, LARGEST_SECTOR, SECTOR_SIZE, is_sector_size, units_in};
 use crate::bytes::u16_at;
-use crate::fat32::bpb;
+use crate::fat32::bpb::{self, Geometry};
 
 /// What [`look`] can tell apart.
 ///
@@ -98,7 +99,7 @@ pub fn look<D: BlockDevice>(device: &mut D) -> Result<Content, BlockError> {
     }
 
     // The second copies. That of FAT32 is part of what was read.
-    if [512, 1024, 2048, 4096].iter().any(|&bytes| has_copy_of_fat32(&head, bytes, sectors)) {
+    if copy_of_fat32(&head, sectors).is_some() {
         return Ok(Content::Fat32);
     }
     let mut sector = [0u8; SECTOR_SIZE];
@@ -173,17 +174,39 @@ fn sector_at(head: &[u8], index: u64) -> Option<&[u8; SECTOR_SIZE]> {
     head.get(index as usize * SECTOR_SIZE..)?.first_chunk()
 }
 
-/// Whether there is the copy of the boot sector of a FAT32 volume that has
-/// sectors of `sector_bytes` bytes. It only counts if the sector behind the
-/// first one is still that of such a volume: what makes something else out
-/// of a partition writes over that one too.
-fn has_copy_of_fat32(head: &[u8], sector_bytes: u32, sectors: u64) -> bool {
-    let copy = sector_at(head, FAT32_COPY * units_in(sector_bytes));
-    let Some(Ok(geometry)) = copy.map(|boot| bpb::parse(boot, sectors)) else {
-        return false;
-    };
-    let info = geometry.fs_info_sector.and_then(|place| sector_at(head, place));
-    geometry.sector_bytes == sector_bytes && info.is_some_and(|info| bpb::parse_fs_info(info, &geometry).is_some())
+/// Reads the copy that a FAT32 volume keeps of its boot sector: the whole
+/// sector, as large as those of the volume are, and what it says. `None` if
+/// there is none that counts, or if the first sector has the mark of something
+/// else: then the copy is what an older volume has left.
+///
+/// For whoever opens a volume whose boot sector is damaged. That the copy
+/// belongs to the volume that is there now has to be seen from more than this.
+pub(crate) fn read_copy_of_fat32<D: BlockDevice>(device: &mut D) -> Result<Option<(Vec<u8>, Geometry)>, BlockError> {
+    let sectors = device.sector_count();
+    let end = (FAT32_COPY + 1) * units_in(LARGEST_SECTOR);
+    let mut head = vec![0u8; sectors.min(end) as usize * SECTOR_SIZE];
+    device.read(0, &mut head)?;
+    if by_mark(&head, sectors).is_some_and(|content| content != Content::Fat32) {
+        return Ok(None);
+    }
+    Ok(copy_of_fat32(&head, sectors).map(|geometry| {
+        let sector = geometry.sector_bytes as usize;
+        (head[FAT32_COPY as usize * sector..][..sector].to_vec(), geometry)
+    }))
+}
+
+/// What the copy of the boot sector of a FAT32 volume says, whatever sectors
+/// the volume has. It only counts if the sector behind the first one is still
+/// that of such a volume: what makes something else out of a partition writes
+/// over that one too.
+fn copy_of_fat32(head: &[u8], sectors: u64) -> Option<Geometry> {
+    [512, 1024, 2048, 4096].into_iter().find_map(|sector_bytes| {
+        let copy = sector_at(head, FAT32_COPY * units_in(sector_bytes))?;
+        let geometry = bpb::parse(copy, sectors).ok().filter(|geometry| geometry.sector_bytes == sector_bytes)?;
+        let info = sector_at(head, geometry.fs_info_sector?)?;
+        bpb::parse_fs_info(info, &geometry)?;
+        Some(geometry)
+    })
 }
 
 /// Whether the first sector is the boot sector of a FAT12 or FAT16 volume.

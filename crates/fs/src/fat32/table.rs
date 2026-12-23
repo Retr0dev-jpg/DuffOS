@@ -16,6 +16,7 @@ use core::ops::ControlFlow;
 use super::bpb::Geometry;
 use crate::FsError;
 use crate::block::{BlockDevice, SECTOR_SIZE};
+use crate::bytes::u32_at;
 
 /// Entry value of a free cluster.
 const ENTRY_FREE: u32 = 0;
@@ -42,7 +43,9 @@ pub enum Link {
     Next(u32),
     /// The cluster is the last of its chain.
     End,
-    /// The cluster is marked defective or the entry is nonsense.
+    /// The cluster is marked defective.
+    Bad,
+    /// The entry is nonsense.
     Invalid,
 }
 
@@ -145,7 +148,7 @@ impl FatTable {
     fn classify(&self, value: u32) -> Link {
         match value & ENTRY_MASK {
             ENTRY_FREE => Link::Free,
-            ENTRY_BAD => Link::Invalid,
+            ENTRY_BAD => Link::Bad,
             value if value >= 0x0FFF_FFF8 => Link::End,
             value if value >= 2 && value < self.cluster_limit => Link::Next(value),
             _ => Link::Invalid,
@@ -157,6 +160,16 @@ impl FatTable {
         self.check(cluster)?;
         let value = self.raw(device, cluster)?;
         Ok(self.classify(value))
+    }
+
+    /// Reads the entry of a data cluster in one of the FAT copies, whichever of
+    /// them count. It comes from the disk, without what is still in the cache.
+    pub fn get_from_copy<D: BlockDevice>(&self, device: &mut D, copy: u32, cluster: u32) -> Result<Link, FsError> {
+        self.check(cluster)?;
+        let mut sector = [0u8; SECTOR_SIZE];
+        let index = (cluster / ENTRIES_PER_SECTOR) as u64;
+        device.read(self.start + copy as u64 * self.sectors + index, &mut sector)?;
+        Ok(self.classify(u32_at(&sector, (cluster % ENTRIES_PER_SECTOR) as usize * 4)))
     }
 
     fn set_raw<D: BlockDevice>(&mut self, device: &mut D, cluster: u32, value: u32) -> Result<(), FsError> {
@@ -207,12 +220,12 @@ impl FatTable {
         Ok(None)
     }
 
-    /// Reads the whole FAT and tells `see` of each cluster whether it is
-    /// free, in the order of their numbers, until `see` has seen enough.
-    fn scan<D: BlockDevice>(
+    /// Reads the whole FAT and tells `see` what it says about each cluster, in
+    /// the order of their numbers, until `see` has seen enough.
+    pub fn scan<D: BlockDevice>(
         &mut self,
         device: &mut D,
-        mut see: impl FnMut(u32, bool) -> ControlFlow<()>,
+        mut see: impl FnMut(u32, Link) -> ControlFlow<()>,
     ) -> Result<(), FsError> {
         // What is seen must include changes that are still in the cache.
         self.flush(device)?;
@@ -225,11 +238,11 @@ impl FatTable {
             device.read(self.read_base() + sector, bytes)?;
             for (index, entry) in bytes.as_chunks::<4>().0.iter().enumerate() {
                 let cluster = sector * ENTRIES_PER_SECTOR as u64 + index as u64;
-                let value = u32::from_le_bytes([entry[0], entry[1], entry[2], entry[3]]) & ENTRY_MASK;
                 if cluster < 2 || cluster >= self.cluster_limit as u64 {
                     continue;
                 }
-                if see(cluster as u32, value == ENTRY_FREE).is_break() {
+                let link = self.classify(u32::from_le_bytes([entry[0], entry[1], entry[2], entry[3]]));
+                if see(cluster as u32, link).is_break() {
                     return Ok(());
                 }
             }
@@ -241,8 +254,8 @@ impl FatTable {
     /// Counts the free clusters by reading the whole FAT.
     pub fn count_free<D: BlockDevice>(&mut self, device: &mut D) -> Result<u32, FsError> {
         let mut free = 0;
-        self.scan(device, |_, is_free| {
-            free += is_free as u32;
+        self.scan(device, |_, link| {
+            free += u32::from(link == Link::Free);
             ControlFlow::Continue(())
         })?;
         Ok(free)
@@ -253,8 +266,8 @@ impl FatTable {
     pub fn find_free_run<D: BlockDevice>(&mut self, device: &mut D, count: u32) -> Result<Option<u32>, FsError> {
         let mut run = 0;
         let mut found = None;
-        self.scan(device, |cluster, is_free| {
-            run = if is_free { run + 1 } else { 0 };
+        self.scan(device, |cluster, link| {
+            run = if link == Link::Free { run + 1 } else { 0 };
             if run < count {
                 return ControlFlow::Continue(());
             }
@@ -276,14 +289,17 @@ impl FatTable {
     }
 
     /// Makes every FAT copy equal to the one that is read, which an
-    /// interrupted write can leave them not to be. Returns the number of
-    /// sectors that had to be rewritten.
+    /// interrupted write can leave them not to be, and on a volume where only
+    /// one counts nobody keeps them. Returns the number of sectors that had to
+    /// be rewritten.
+    ///
+    /// Which of them count stays as it is: the copies are not on the medium
+    /// yet. [`Self::count_all`] is for afterwards.
     pub fn mirror<D: BlockDevice>(&mut self, device: &mut D) -> Result<u64, FsError> {
         self.flush(device)?;
-        if self.active.is_some() {
-            // The volume asks for a single FAT to be maintained.
-            return Ok(0);
-        }
+        let base = self.read_base();
+        let others: Vec<u64> =
+            (0..self.copies as u64).map(|copy| self.start + copy * self.sectors).filter(|&copy| copy != base).collect();
         let mut reference = vec![0u8; SCAN_SECTORS as usize * SECTOR_SIZE];
         let mut other = vec![0u8; SCAN_SECTORS as usize * SECTOR_SIZE];
         let mut rewritten = 0;
@@ -291,9 +307,9 @@ impl FatTable {
         while sector < self.sectors {
             let count = SCAN_SECTORS.min(self.sectors - sector);
             let bytes = count as usize * SECTOR_SIZE;
-            device.read(self.start + sector, &mut reference[..bytes])?;
-            for copy in 1..self.copies as u64 {
-                let target = self.start + copy * self.sectors + sector;
+            device.read(base + sector, &mut reference[..bytes])?;
+            for copy in &others {
+                let target = copy + sector;
                 device.read(target, &mut other[..bytes])?;
                 if other[..bytes] != reference[..bytes] {
                     device.write(target, &reference[..bytes])?;
@@ -303,6 +319,12 @@ impl FatTable {
             sector += count;
         }
         Ok(rewritten)
+    }
+
+    /// From now on every copy counts, and the first one is read. They have to
+    /// be equal.
+    pub fn count_all(&mut self) {
+        self.active = None;
     }
 }
 
@@ -339,7 +361,7 @@ mod tests {
         assert!(fat.get(&mut disk, limit).is_err());
         assert!(fat.link(&mut disk, 2, limit).is_err());
         assert!(fat.link(&mut disk, 2, 1).is_err());
-        assert_eq!(fat.classify(ENTRY_BAD), Link::Invalid);
+        assert_eq!(fat.classify(ENTRY_BAD), Link::Bad);
         assert_eq!(fat.classify(1), Link::Invalid);
         assert_eq!(fat.classify(limit), Link::Invalid);
         assert_eq!(fat.classify(0x0FFF_FFF8), Link::End);
@@ -385,6 +407,46 @@ mod tests {
         assert_eq!(disk.as_slice()[second + 8..second + 12], ENTRY_END.to_le_bytes());
         let first = geometry.fat_start as usize * 512;
         assert_eq!(disk.as_slice()[first + 8..first + 12], [0, 0, 0, 0]);
+    }
+
+    #[test]
+    fn every_copy_gets_what_the_one_that_is_read_has() {
+        for active in [None, Some(0), Some(1), Some(2)] {
+            let (mut disk, mut geometry, _) = setup();
+            geometry.active_fat = active;
+            geometry.fat_count = 3;
+            let mut fat = FatTable::new(&geometry);
+            let length = geometry.fat_sectors as usize * 512;
+            let copy = |disk: &MemoryDisk, copy: usize| {
+                disk.as_slice()[geometry.fat_start as usize * 512 + copy * length..][..length].to_vec()
+            };
+            for number in 0..3 {
+                let noise = geometry.fat_start as usize * 512 + number * length;
+                disk.as_mut_slice()[noise..noise + length].fill(number as u8 + 1);
+            }
+            let read = active.unwrap_or(0) as usize;
+            // What is still in the cache is in all of them as well.
+            fat.mark_end(&mut disk, 5).unwrap();
+            assert_eq!(fat.mirror(&mut disk), Ok(2 * geometry.fat_sectors), "{active:?}");
+            let reference = copy(&disk, read);
+            assert_eq!(reference[length - 1], read as u8 + 1);
+            assert_eq!(reference[20..24], (0x0FFF_FFFF | (((read as u32 + 1) << 24) & 0xF000_0000)).to_le_bytes());
+            assert!((0..3).all(|number| copy(&disk, number) == reference));
+            assert_eq!(fat.mirror(&mut disk), Ok(0));
+
+            // Until it is said that all count, one of them is written.
+            let writes = disk.writes;
+            fat.mark_free(&mut disk, 5).unwrap();
+            fat.flush(&mut disk).unwrap();
+            assert_eq!(disk.writes - writes, if active.is_some() { 1 } else { 3 });
+            fat.mirror(&mut disk).unwrap();
+            fat.count_all();
+            let writes = disk.writes;
+            fat.mark_end(&mut disk, 9).unwrap();
+            fat.flush(&mut disk).unwrap();
+            assert_eq!(disk.writes - writes, 3);
+            assert!((1..3).all(|number| copy(&disk, number) == copy(&disk, 0)));
+        }
     }
 
     #[test]

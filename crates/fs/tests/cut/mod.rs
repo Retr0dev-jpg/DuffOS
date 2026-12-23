@@ -27,6 +27,7 @@ pub mod model;
 pub mod story;
 
 use duffos_fs::FileSystem;
+use duffos_fs::block::SECTOR_SIZE;
 
 use disk::{Contents, Cut, CutDisk, Event, Order};
 use model::{Tree, difference, driver_tree};
@@ -184,6 +185,15 @@ impl<'a> Moment<'a> {
     /// Whether the disk had been told nothing yet for that step.
     pub fn is_between(&self) -> bool {
         self.session.ends[self.done] == self.cut.told
+    }
+
+    /// The first sector of what the disk was writing when the power went, and
+    /// how many sectors it was.
+    pub fn being_written(&self) -> Option<(u64, usize)> {
+        match &self.session.events[self.cut.told.checked_sub(1)?] {
+            Event::Write { lba, data } => Some((*lba, data.len() / SECTOR_SIZE)),
+            Event::Flush => None,
+        }
     }
 
     /// The step that was the last one to be over.

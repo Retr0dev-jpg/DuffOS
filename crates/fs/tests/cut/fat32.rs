@@ -18,26 +18,42 @@ use duffos_fs::FileSystem;
 use super::cut::disk::{Contents, CutDisk, Order};
 use super::cut::model::{Node, Tree, difference, try_driver_tree};
 use super::cut::story::{Step, random_story};
-use super::cut::{Moment, Rng, Session, restart};
+use super::cut::{Moment, Rng, Session, Start, restart};
 use super::{Strictness, check, exercise, format_small, running_clock};
 
 /// Sectors of the volumes, which are clusters as well. Few, for there are
 /// many of these volumes.
 const SECTORS: usize = 700;
 
-/// Mounts a volume and checks it if that is due, as the system does when it
-/// starts. The volume is settled then, which the system does half a minute
-/// later.
+/// Starts a volume that no more than a power cut has happened to: none of its
+/// second copies is needed.
 fn start(disk: CutDisk) -> Result<Box<dyn FileSystem>, String> {
-    let mut volume = Fat32::mount(disk, running_clock).map_err(|error| format!("mount: {error}"))?;
+    match start_damaged(disk)? {
+        (volume, 0) => Ok(volume),
+        _ => Err("the volume is said to be damaged".into()),
+    }
+}
+
+/// Opens a volume and checks it if that is due, as the system does when it
+/// starts. The volume is settled then, which the system does half a minute
+/// later. Also returns how often a second copy was put in the place of a
+/// damaged first one.
+pub fn start_damaged(disk: CutDisk) -> Result<(Box<dyn FileSystem>, usize), String> {
+    let (mut volume, rescue) = Fat32::open(disk, running_clock).map_err(|error| format!("open: {error}"))?;
+    let mut rescues = Vec::from_iter(rescue);
     if volume.was_dirty() {
         let report = volume.check().map_err(|error| format!("check: {error}"))?;
+        rescues.extend(report.rescue);
         if let Some(damage) = report.damage {
             return Err(format!("the check found damage: {damage}"));
         }
         volume.settle().map_err(|error| format!("settle: {error}"))?;
     }
-    Ok(Box::new(volume))
+    if let Some(error) = rescues.iter().find_map(|rescue| rescue.not_put_back) {
+        return Err(format!("a copy was not put back: {error}"));
+    }
+    let count = rescues.iter().map(|rescue| usize::from(rescue.boot_sector) + usize::from(rescue.fat)).sum();
+    Ok((Box::new(volume), count))
 }
 
 /// Whether the trees are the same but for these paths.
@@ -100,6 +116,11 @@ fn may_be_in_the_middle(step: &Step, before: &Tree, after: &Tree, found: &Tree) 
 
 /// The promise for a disk that keeps the order.
 fn as_promised(moment: &Moment<'_>, left: &Contents, again: usize) -> Result<(), String> {
+    as_promised_after(start, moment, left, again)
+}
+
+/// The same with another way to start.
+fn as_promised_after(start: Start, moment: &Moment<'_>, left: &Contents, again: usize) -> Result<(), String> {
     restart(start, left, Order::Kept, again, &mut |volume, medium| {
         let found = try_driver_tree(volume).map_err(|error| error.to_string())?;
         let before = moment.before();
@@ -142,7 +163,7 @@ fn said_to_be_damaged(moment: &Moment<'_>, left: &Contents, damaged: &mut usize)
         let mut volume = start(CutDisk::new(left.clone()))?;
         return is(moment.before(), &mut *volume);
     }
-    if let Ok(mut volume) = Fat32::mount(CutDisk::new(left.clone()), running_clock) {
+    if let Ok((mut volume, _)) = Fat32::open(CutDisk::new(left.clone()), running_clock) {
         *damaged += usize::from(exercise(&mut volume));
     } else {
         *damaged += 1;
@@ -152,7 +173,7 @@ fn said_to_be_damaged(moment: &Moment<'_>, left: &Contents, damaged: &mut usize)
 
 /// The volume the stories begin with: files, one of them in many pieces, and a
 /// folder whose only cluster is nearly full.
-fn volume_with_a_history() -> Vec<u8> {
+pub fn volume_with_a_history() -> Vec<u8> {
     let mut dice = Rng::new(1);
     let mut history = vec![
         Step::Write("/hello.txt".into(), dice.bytes(900)),
@@ -233,6 +254,35 @@ fn a_power_cut_at_any_moment_takes_only_what_was_being_changed() {
             .each_cut(Order::Kept, &mut |moment, left| as_promised(moment, &left, 1))
             .unwrap_or_else(|error| panic!("story {number}: {error}"));
     }
+}
+
+/// Starts a volume of which a second copy may be needed.
+pub fn start_with_second_copies(disk: CutDisk) -> Result<Box<dyn FileSystem>, String> {
+    start_damaged(disk).map(|(volume, _)| volume)
+}
+
+#[test]
+fn a_sector_that_was_being_written_when_the_power_went_may_be_lost() {
+    // Most disks write a sector as a whole or not at all, and some destroy it.
+    // Where there are two of it, that does no harm.
+    let image = volume_with_a_history();
+    let number = |at: usize| u32::from_le_bytes(image[at..at + 4].try_into().unwrap()) as u64;
+    let fats = 32..32 + 2 * number(36);
+    let (mut boot, mut tables, mut needed) = (0, 0, 0);
+    for session in std::iter::once(session(story())).chain(more_sessions(300, 25)) {
+        session
+            .each_cut(Order::Kept, &mut |moment, mut left| {
+                let Some((lba, _)) = moment.being_written().filter(|&(lba, _)| lba == 0 || fats.contains(&lba)) else {
+                    return Ok(());
+                };
+                *if lba == 0 { &mut boot } else { &mut tables } += 1;
+                left.write(lba, &Rng::new(moment.cut.told as u64).bytes(512));
+                needed += start_damaged(CutDisk::new(left.clone()))?.1;
+                as_promised_after(start_with_second_copies, moment, &left, 0)
+            })
+            .unwrap();
+    }
+    assert!(boot > 50 && tables > 400 && needed > 200, "{boot}, {tables}, {needed}");
 }
 
 #[test]

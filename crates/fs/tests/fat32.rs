@@ -5,11 +5,15 @@
 //! * a consistency checker written only for these tests ([`check`]) inspects
 //!   the raw volume after every scenario, also after a simulated power loss;
 //! * damaged volumes must produce errors, never panics or endless loops;
-//! * the power goes at every moment of a session ([`power_cuts`]).
+//! * the power goes at every moment of a session ([`power_cuts`]);
+//! * a volume whose boot sector or first FAT is damaged comes back from the
+//!   second copies ([`rescue`]).
 
 mod cut;
 #[path = "cut/fat32.rs"]
 mod power_cuts;
+#[path = "cut/rescue.rs"]
+mod rescue;
 
 use std::cell::Cell;
 use std::collections::HashSet;
@@ -190,6 +194,7 @@ fn format_small_with(sectors: usize, sector_bytes: usize) -> Vec<u8> {
     boot[36..40].copy_from_slice(&(fat_sectors as u32).to_le_bytes());
     boot[44..48].copy_from_slice(&2u32.to_le_bytes()); // root folder
     boot[48..50].copy_from_slice(&1u16.to_le_bytes()); // FSInfo sector
+    boot[50..52].copy_from_slice(&6u16.to_le_bytes()); // copy of this sector
     boot[66] = 0x29;
     boot[71..82].copy_from_slice(b"SMALLVOLUME");
     boot[82..90].copy_from_slice(b"FAT32   ");
@@ -202,6 +207,9 @@ fn format_small_with(sectors: usize, sector_bytes: usize) -> Vec<u8> {
     info[488..492].copy_from_slice(&(clusters as u32 - 1).to_le_bytes());
     info[492..496].copy_from_slice(&3u32.to_le_bytes());
     info[508..512].copy_from_slice(&0xAA55_0000u32.to_le_bytes());
+
+    // The copies of both.
+    image.copy_within(..2 * sector_bytes, 6 * sector_bytes);
 
     for copy in 0..2 {
         let fat = (reserved + copy * fat_sectors) * sector_bytes;
@@ -1735,7 +1743,9 @@ fn check_frees_lost_clusters_and_refuses_to_touch_damage() {
     repaired[hint.clone()].copy_from_slice(&image[hint]);
     assert!(repaired == image, "the repaired volume should equal the original");
 
-    // Two files that share a cluster are damage: nothing is changed.
+    // Two files that share a cluster by both FATs are damage: nothing is
+    // changed.
+    let fat_bytes = u32::from_le_bytes(image[36..40].try_into().unwrap()) as usize * SECTOR_SIZE;
     let mut crossed = image.clone();
     crossed[0x41] |= 1;
     let first_of = |name: &[u8; 11]| {
@@ -1746,6 +1756,7 @@ fn check_frees_lost_clusters_and_refuses_to_touch_damage() {
     let other_first = first_of(b"OTHER   BIN");
     let dir_first = first_of(b"DIR        ");
     set_fat(&mut crossed, other_first, dir_first);
+    crossed.copy_within(layout.fat_offset..layout.fat_offset + fat_bytes, layout.fat_offset + fat_bytes);
     let before = crossed.clone();
     let mut volume = mount(crossed);
     let report = volume.check().unwrap();
@@ -2658,7 +2669,7 @@ fn damaged_volumes_produce_errors_not_panics() {
             }
         }
         // Mounting may fail; if it works, every operation has to return.
-        if let Ok(mut volume) = Fat32::mount(MemoryDisk::from_vec(image), clock) {
+        if let Ok((mut volume, _)) = Fat32::open(MemoryDisk::from_vec(image), clock) {
             mounted += 1;
             noticed += exercise(&mut volume) as usize;
         }

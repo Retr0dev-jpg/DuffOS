@@ -239,6 +239,23 @@ pub fn parse(raw: &[u8]) -> Scan {
     scan
 }
 
+/// Whether a cluster that begins with `sector` can be a part of a folder that
+/// is not its first one: there are entries in it, and nothing that cannot be
+/// one. The first part has the entry of the folder itself in front.
+pub fn is_later_part(sector: &[u8]) -> bool {
+    let mut slots = sector.as_chunks::<SLOT_SIZE>().0.iter().take_while(|slot| slot[0] != SLOT_END).peekable();
+    slots.peek().is_some_and(|first| first[0] != b'.') && slots.all(can_be_slot)
+}
+
+fn can_be_slot(slot: &[u8; SLOT_SIZE]) -> bool {
+    let attributes = slot[11];
+    match attributes & ATTR_LONG_NAME_MASK {
+        _ if attributes & !ATTR_LONG_NAME_MASK != 0 => false,
+        ATTR_LONG_NAME => slot[12] == 0 && slot[26..28] == [0, 0],
+        _ => slot[0] != b' ' && slot[1..11].iter().all(|&byte| byte >= b' '),
+    }
+}
+
 /// Encodes a short entry.
 pub fn encode_short(
     short_name: &[u8; 11],
@@ -602,5 +619,30 @@ mod tests {
         assert_eq!(entry.modified.unwrap().year, 2026);
         // The creation date stays what it was.
         assert_eq!(u16_at(&slot, 16), encode_time(Timestamp::EPOCH).0);
+    }
+
+    #[test]
+    fn later_parts_of_folders() {
+        let entry = |name: &[u8; 11]| encode_short(name, 0, ATTR_ARCHIVE, 5, 100, Timestamp::EPOCH).to_vec();
+        let sector = |slots: &[Vec<u8>]| {
+            let mut sector = slots.concat();
+            sector.resize(512, 0);
+            sector
+        };
+        let long: Vec<u8> =
+            encode("a longer name.text", b"ALONGE~1TEX", 0, true, ATTR_ARCHIVE, 5, 100, Timestamp::EPOCH).concat();
+        let mut deleted = entry(b"GONE    TXT");
+        deleted[0] = SLOT_DELETED;
+        assert!(is_later_part(&sector(&[entry(b"FILE    TXT")])));
+        assert!(is_later_part(&sector(&[deleted, long.clone(), entry(b"\x05FILE   TXT")])));
+        assert!(is_later_part(&vec![entry(b"FILE    TXT"); 16].concat()), "it need not have an end");
+        assert!(is_later_part(&long[32..]), "the end of a name whose beginning is in the part before");
+        assert!(!is_later_part(&[0; 512]), "empty");
+        assert!(!is_later_part(&sector(&[entry(b".          "), entry(b"..         ")])), "the first part");
+        assert!(!is_later_part(&sector(&[entry(b"FILE    TXT"), vec![0xFF; 32]])));
+        assert!(!is_later_part(&[b' '; 512]));
+        assert!(!is_later_part(&[0xE5; 512]));
+        let text = b"What a text has in the place of the marks of a file is a letter, nearly always.\n".repeat(7);
+        assert!(!is_later_part(&text[..512]));
     }
 }

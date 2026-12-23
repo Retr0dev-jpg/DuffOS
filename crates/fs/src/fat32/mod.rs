@@ -40,16 +40,22 @@
 //! Nothing read from the disk is trusted. Cluster numbers are range-checked,
 //! chain walks are bounded by the number of clusters on the volume, and
 //! damaged structures produce [`FsError::Corrupt`] instead of a panic.
+//!
+//! A volume keeps two copies of what it cannot do without: the boot sector and
+//! the FAT. [`Fat32::open`] and [`Fat32::check`] use the second one where the
+//! first is damaged, and put it in its place ([`rescue`]).
 
 pub(crate) mod bpb;
 mod check;
 mod dir;
 mod format;
 pub(crate) mod name;
+mod rescue;
 mod table;
 
 pub use check::CheckReport;
 pub use format::{Format, FormatError, efi_partition_bytes, format};
+pub use rescue::Rescue;
 
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::string::String;
@@ -174,7 +180,11 @@ pub struct Fat32<D: BlockDevice> {
     free_clusters: Option<u32>,
     /// Where the search for a free cluster starts.
     next_free: u32,
-    /// Whether the volume was not cleanly unmounted before this mount.
+    /// The boot sector the volume is to have, where the one on the disk is
+    /// damaged and this one could not be put in its place yet.
+    lost_boot_sector: Option<Vec<u8>>,
+    /// Whether the volume was not cleanly unmounted before this mount, or was
+    /// damaged.
     was_dirty: bool,
     /// Whether the dirty flag is currently set on disk.
     flag_set: bool,
@@ -199,18 +209,28 @@ pub struct Fat32<D: BlockDevice> {
 
 impl<D: BlockDevice> Fat32<D> {
     /// Mounts the FAT32 volume on `device`. Nothing is written until the
-    /// first modifying operation.
+    /// first modifying operation. A volume whose boot sector is damaged, or
+    /// whose root folder cannot be read, is refused: [`Self::open`] is for
+    /// those.
     pub fn mount(mut device: D, clock: Clock) -> Result<Self, FsError> {
         let mut sector = [0u8; SECTOR_SIZE];
         device.read(0, &mut sector)?;
         let geometry = bpb::parse(&sector, device.sector_count())?;
+        let mut volume = Self::new(device, geometry, clock)?;
+        volume.read_label()?;
+        Ok(volume)
+    }
 
+    /// A volume with this geometry, of which nothing but the FSInfo sector has
+    /// been read.
+    fn new(mut device: D, geometry: Geometry, clock: Clock) -> Result<Self, FsError> {
         // The FSInfo hints are only believed if the volume was cleanly
         // unmounted; otherwise they may not match the FAT.
         let was_dirty = geometry.dirty;
         let mut free_clusters = None;
         let mut next_free = 2;
         if let Some(info_sector) = geometry.fs_info_sector.filter(|_| !was_dirty) {
+            let mut sector = [0u8; SECTOR_SIZE];
             device.read(info_sector, &mut sector)?;
             if let Some(info) = bpb::parse_fs_info(&sector, &geometry) {
                 free_clusters = info.free_clusters;
@@ -218,7 +238,7 @@ impl<D: BlockDevice> Fat32<D> {
             }
         }
 
-        let mut volume = Self {
+        Ok(Self {
             fat: FatTable::new(&geometry),
             device: Watched {
                 inner: device,
@@ -230,6 +250,7 @@ impl<D: BlockDevice> Fat32<D> {
             label: String::new(),
             free_clusters,
             next_free,
+            lost_boot_sector: None,
             was_dirty,
             flag_set: was_dirty,
             flag_unsure: false,
@@ -237,17 +258,23 @@ impl<D: BlockDevice> Fat32<D> {
             info_stale: false,
             chains: Vec::new(),
             in_doubt: BTreeMap::new(),
-        };
-        // The label entry in the root folder takes precedence over the copy
-        // in the boot sector, which many tools never update.
-        let root = volume.load_dir(volume.geometry.root_cluster)?;
-        let label = root.volume_label.unwrap_or(volume.geometry.label);
-        volume.label = String::from_utf8_lossy(&label).trim_end().into();
-        Ok(volume)
+        })
     }
 
-    /// Whether the volume was not cleanly unmounted before this mount. Such
-    /// a volume stays marked dirty until [`Self::check`] finds it sound.
+    /// Looks up the name of the volume. That takes its root folder, without
+    /// which nothing on it can be told from anything else.
+    fn read_label(&mut self) -> Result<(), FsError> {
+        // The label entry in the root folder takes precedence over the copy
+        // in the boot sector, which many tools never update.
+        let root = self.load_dir(self.geometry.root_cluster)?;
+        let label = root.volume_label.unwrap_or(self.geometry.label);
+        self.label = String::from_utf8_lossy(&label).trim_end().into();
+        Ok(())
+    }
+
+    /// Whether the volume was not cleanly unmounted before this mount, or was
+    /// damaged ([`Self::open`]). Such a volume stays marked dirty until
+    /// [`Self::check`] finds it sound.
     pub fn was_dirty(&self) -> bool {
         self.was_dirty
     }
@@ -255,9 +282,10 @@ impl<D: BlockDevice> Fat32<D> {
     /// Whether the volume is marked on the disk as needing a check: because
     /// it is being changed, because it was found that way and has not been
     /// checked since, or because its disk failed a request and the unmount
-    /// left the mark in place.
+    /// left the mark in place. A boot sector that could not be written when it
+    /// had to be is as good as the mark.
     pub fn is_marked_dirty(&self) -> bool {
-        self.flag_set
+        self.flag_set || self.flag_unsure || self.lost_boot_sector.is_some()
     }
 
     /// Gives the device back without unmounting.
@@ -346,7 +374,7 @@ impl<D: BlockDevice> Fat32<D> {
                     return Ok(clusters);
                 }
                 Link::Free => return Err(FsError::Corrupt("cluster chain runs into free space")),
-                Link::Invalid => return Err(FsError::Corrupt("invalid cluster chain")),
+                Link::Bad | Link::Invalid => return Err(FsError::Corrupt("invalid cluster chain")),
             }
         }
     }
@@ -478,7 +506,7 @@ impl<D: BlockDevice> Fat32<D> {
                 break;
             }
             let next = match self.fat.get(&mut self.device, cluster)? {
-                Link::Free | Link::Invalid => break,
+                Link::Free | Link::Bad | Link::Invalid => break,
                 Link::Next(next) => Some(next),
                 Link::End => None,
             };
@@ -790,17 +818,32 @@ impl<D: BlockDevice> Fat32<D> {
 
     // --- Volume state -----------------------------------------------------
 
+    /// Makes the boot sector on the disk say that the volume is being changed,
+    /// and which of its FATs count.
+    fn write_state(&mut self) -> Result<(), FsError> {
+        let mut sector = match &self.lost_boot_sector {
+            Some(sector) => sector.clone(),
+            None => {
+                let mut sector = vec![0u8; SECTOR_SIZE];
+                self.device.read(0, &mut sector)?;
+                sector
+            }
+        };
+        sector[bpb::STATE_OFFSET] |= bpb::STATE_DIRTY;
+        bpb::set_active_fat(&mut sector, self.geometry.active_fat);
+        self.device.write(0, &sector)?;
+        self.lost_boot_sector = None;
+        self.flag_set = true;
+        self.flag_unsure = false;
+        Ok(())
+    }
+
     /// Sets the volume's dirty flag before the first change.
     fn mark_dirty(&mut self) -> Result<(), FsError> {
         if self.flag_set && !self.flag_unsure {
             return Ok(());
         }
-        let mut sector = [0u8; SECTOR_SIZE];
-        self.device.read(0, &mut sector)?;
-        sector[bpb::STATE_OFFSET] |= bpb::STATE_DIRTY;
-        self.device.write(0, &sector)?;
-        self.flag_set = true;
-        self.flag_unsure = false;
+        self.write_state()?;
         // The mark has to be on the medium before anything it stands for. A
         // disk that cannot do that still gets the change: to refuse it would
         // help nobody, and what `Watched` notes about the failure keeps the
@@ -1196,6 +1239,9 @@ impl<D: BlockDevice> FileSystem for Fat32<D> {
 
     fn settle(&mut self) -> Result<(), FsError> {
         self.sync()?;
+        if self.lost_boot_sector.is_some() {
+            self.mark_dirty()?;
+        }
         // A volume that was found dirty keeps its mark unless a check has
         // shown it to be sound: it still needs to be looked at. So does one
         // whose disk failed a request, which may have cut an operation short.
@@ -1238,7 +1284,7 @@ impl<D: BlockDevice> FileSystem for Fat32<D> {
     fn health(&self) -> Health {
         Health {
             read_only: None,
-            marked: self.flag_set,
+            marked: self.is_marked_dirty(),
             unsynced: self.device.unsynced,
         }
     }
