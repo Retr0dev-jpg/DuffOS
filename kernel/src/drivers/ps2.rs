@@ -640,35 +640,32 @@ fn mouse_byte(state: &mut State, byte: u8, status: u8, now: u64) -> Option<Event
 ///
 /// Returns whether anything was waiting.
 pub fn poll() -> bool {
-    let mut events = [None; MAX_BYTES_PER_PASS];
-    let mut count = 0;
-    {
-        let mut state = STATE.lock();
-        let now = time::ticks();
-        if state.led_update != LedUpdate::Idle && now.saturating_sub(state.led_update_started) > LED_TIMEOUT_TICKS {
-            state.led_update = LedUpdate::Idle;
+    let mut state = STATE.lock();
+    let now = time::ticks();
+    if state.led_update != LedUpdate::Idle && now.saturating_sub(state.led_update_started) > LED_TIMEOUT_TICKS {
+        state.led_update = LedUpdate::Idle;
+    }
+    // Counted also where no event comes of a byte, to bound the loop.
+    for count in 0..MAX_BYTES_PER_PASS {
+        let status = status();
+        if status & STATUS_OUTPUT_FULL == 0 {
+            return count > 0;
         }
-        while count < MAX_BYTES_PER_PASS {
-            let status = status();
-            if status & STATUS_OUTPUT_FULL == 0 {
-                break;
-            }
-            let byte = read_data();
-            let event = if status & STATUS_SECOND_PORT != 0 {
-                mouse_byte(&mut state, byte, status, now)
-            } else {
-                keyboard_byte(&mut state, byte, now)
-            };
-            // Counted even without an event, to bound the loop.
-            events[count] = event;
-            count += 1;
+        let byte = read_data();
+        let event = if status & STATUS_SECOND_PORT != 0 {
+            mouse_byte(&mut state, byte, status, now)
+        } else {
+            keyboard_byte(&mut state, byte, now)
+        };
+        // Passed on with the lock held. The desktop may do this on one processor
+        // while the interrupt does it on another: if one of them let go of the
+        // lock with an event in its hands, the next one could be in the queue
+        // before it, and what somebody types would change places.
+        if let Some(event) = event {
+            input::push(event);
         }
     }
-    // Passed on after the lock is released: the queue wakes a task.
-    for event in events.into_iter().take(count).flatten() {
-        input::push(event);
-    }
-    count > 0
+    true
 }
 
 fn on_interrupt(_context: usize) -> bool {

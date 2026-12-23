@@ -41,7 +41,7 @@
 //!   before what moves the data of a stick (`usb-control`, then `usb-commands`,
 //!   then the spin lock `usb`).
 //! * Among the spin locks: a driver, the queue it hands its input to, the
-//!   scheduler (`usb`, `input-queue`, `scheduler`). Who gets which interrupt,
+//!   scheduler (`usb` or `ps2`, `input-queue`, `scheduler`). Who gets which interrupt,
 //!   before the controller that is told so (`interrupts`, `io-apic`). And the
 //!   log, the heap, the page tables, the frames (`klog-ring`, `kernel-heap`,
 //!   `page-tables`, `frame-allocator`). Memory may be wanted with nearly any
@@ -101,7 +101,7 @@ pub use watch::{check_nothing_held, start_watch, watched};
 /// the lock that is taken first stands first. The names are those the locks are
 /// made with.
 #[cfg(feature = "test-mirror")]
-const RULES: [&[&str]; 10] = [
+const RULES: [&[&str]; 11] = [
     &["programs", "programs-outside", "program-children", "program-memory", "window-surface"],
     &["program-memory", "disk"],
     &["registry-file", "registry"],
@@ -110,6 +110,7 @@ const RULES: [&[&str]; 10] = [
     &["usb-ports", "disks"],
     &["usb-ports", "disk", "usb-control", "usb-commands", "usb"],
     &["usb", "input-queue", "scheduler"],
+    &["ps2", "input-queue"],
     &["interrupts", "io-apic"],
     &["klog-ring", "kernel-heap", "page-tables", "frame-allocator"],
 ];
