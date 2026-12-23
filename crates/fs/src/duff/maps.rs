@@ -55,6 +55,22 @@ pub fn fill(block: &mut Block, bits: Range<u32>, value: bool) -> bool {
     as_expected
 }
 
+/// The first bit of a range that is set (`value`), or the first that is not.
+pub fn find(block: &Block, bits: Range<u32>, value: bool) -> Option<u32> {
+    let mut at = bits.start;
+    while at < bits.end {
+        let used = word(block, at / 64);
+        let wanted = if value { used } else { !used } >> (at % 64);
+        let left = (64 - at % 64).min(bits.end - at);
+        let skipped = wanted.trailing_zeros().min(left);
+        at += skipped;
+        if skipped < left {
+            return Some(at);
+        }
+    }
+    None
+}
+
 fn free_bits(block: &Block) -> u16 {
     (0..WORDS).map(|index| word(block, index).count_zeros()).sum::<u32>() as u16
 }
@@ -417,6 +433,12 @@ mod tests {
                 assert_eq!(block[MAP_HEAD + index / 8] >> (index % 8) & 1 != 0, *expected);
             }
             assert_eq!(free_bits(&block) as usize, plain.iter().filter(|bit| !**bit).count());
+            for (start, end) in ranges {
+                for value in [true, false] {
+                    let there = (start..end).find(|index| plain[*index as usize] == value);
+                    assert_eq!(find(&block, start..end, value), there, "{start}..{end}");
+                }
+            }
         }
         assert!(block[..MAP_HEAD].iter().all(|byte| *byte == 0));
     }

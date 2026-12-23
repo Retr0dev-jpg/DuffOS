@@ -1023,24 +1023,33 @@ fn one_of_the_two_journal_headers_is_enough() {
         volume.write("/later", b"x", replace).unwrap();
         unmount(volume);
     }
-    assert_eq!(damaged(image.clone(), &[1, 2]).err(), Some(FsError::Corrupt("both headers of the journal")));
+    // Without any header the records say which epoch it is, but not whether the
+    // volume needed a check.
+    let mut volume = damaged(image.clone(), &[1, 2]).unwrap();
+    assert_eq!((volume.replayed(), volume.needs_check()), (2, true));
+    assert!(driver_tree(&mut volume) == tree && volume.write("/later", b"x", replace).is_err());
+    assert_eq!(volume.check(true, &mut |_| {}).unwrap().damage, None);
+    volume.write("/later", b"x", replace).unwrap();
+    unmount(volume);
 
-    // If a record is not all there either, two things were lost that have
-    // nothing to do with each other. It is not known what else is.
+    // A record that is not all there was being written when the power went. That
+    // is no other with one header than with two.
     let mut volume = mount(image.clone());
     let place = volume.runs("/synced too").unwrap()[0].0 as usize * SECTOR_SIZE;
     let mut other = image.clone();
     other[place] ^= 1;
-    assert_eq!(mount(other.clone()).replayed(), 1);
-    let mut volume = damaged(other, &[counts]).unwrap();
-    assert_eq!((volume.replayed(), volume.needs_check()), (1, true));
-    assert!(volume.write("/later", b"x", replace).is_err());
-    assert_eq!(read_all(&mut volume, "/synced"), [1; 10_000]);
+    for lost in [&[][..], &[counts], &[3 - counts]] {
+        let mut volume = damaged(other.clone(), lost).unwrap();
+        assert_eq!((volume.replayed(), volume.needs_check()), (1, false), "{lost:?}");
+        assert_eq!(read_all(&mut volume, "/synced"), [1; 10_000]);
+        assert_eq!(volume.metadata("/synced too").err(), Some(FsError::NotFound));
+        volume.write("/later", b"x", replace).unwrap();
+        unmount(volume);
+    }
 
-    // It looks the same if everything is at its place, and the contents that a
-    // record knows were changed there since. Nothing may be written then: what
-    // the disk has is right, and what the log has is older. Until a check has
-    // found that out, the volume is seen as it was earlier.
+    // Everything is at its place, and contents that a record had the sum of were
+    // changed there since. The old records do not count again when the header is
+    // lost that said so.
     let mut volume = mount(image.clone());
     volume.write("/before", b"the file", replace).unwrap();
     volume.create_contiguous("/report", 10_000).unwrap();
@@ -1049,17 +1058,17 @@ fn one_of_the_two_journal_headers_is_enough() {
     volume.settle().unwrap();
     let tree_then = driver_tree(&mut volume);
     let right = volume.into_device().into_vec();
-    let mut volume = damaged(right.clone(), &[newest(&right)]).unwrap();
-    assert_eq!((volume.replayed(), volume.needs_check()), (1, true));
-    assert!(volume.write("/later", b"x", replace).is_err());
-    assert_eq!(read_all(&mut volume, "/before"), b"the file");
-    assert_eq!(volume.metadata("/report").err(), Some(FsError::NotFound));
-    assert_eq!((volume.sync(), volume.settle(), volume.unmount()), (Ok(()), Ok(()), Ok(())));
-    let mut disk = volume.into_device();
-    assert_eq!(disk.writes, 0);
-    let header = newest(&right);
-    disk.write(header as u64 * 8, &right[header * BLOCK..][..BLOCK]).unwrap();
-    assert!(driver_tree(&mut Duff::mount(disk, clock).unwrap()) == tree_then);
+    for lost in [&[1][..], &[2], &[1, 2]] {
+        let mut volume = damaged(right.clone(), lost).unwrap();
+        assert_eq!((volume.replayed(), volume.needs_check()), (0, lost.len() == 2), "{lost:?}");
+        assert!(driver_tree(&mut volume) == tree_then, "{lost:?}");
+        volume.check(true, &mut |_| {}).unwrap();
+        // Both are there again.
+        let (repaired, _) = unmount(volume);
+        for lost in [1, 2] {
+            assert!(driver_tree(&mut damaged(repaired.clone(), &[lost]).unwrap()) == tree_then);
+        }
+    }
 
     // Without a record behind the header that is lost, the one before it
     // leads to the same volume.

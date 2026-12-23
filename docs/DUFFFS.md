@@ -323,8 +323,9 @@ One block, twice: in the blocks 1 and 2. The one with epoch `e` is written to bl
 | 24 | `i64` | when the volume was checked last, 0 if never |
 
 Flag 1: something on the volume was found to be damaged. It must not be changed until it was
-repaired. Flag 2: a repair is under way. Folders, extent blocks and maps are being made again and
-mean nothing until it is done; the log is empty.
+repaired. Flag 2: a repair is under way, of which only a part is done. What it writes goes through
+the log like any other change, so the volume is no more damaged than it was; but it must not be
+changed until the repair was done again from the beginning (section 8.1).
 
 ### 7.2 Record
 
@@ -355,10 +356,11 @@ follow, one block each.
 ### 7.3 Opening a volume
 
 1. **The epoch.** Read both headers. If both are right, the one with the higher epoch counts. If
-   only one is right, with epoch `h`, look at the first block of the log: if a record head with a
-   right sum, epoch `h + 1` and sequence 0 is there, the epoch is `h + 1`, and the header that is
-   damaged was the one that counted; its flags are lost, take those of the other. Otherwise it is
-   `h`. If none is right, the volume cannot be opened, only repaired.
+   one of them is damaged it may be the one that counted. A record is only written when the header
+   of its epoch is on the disk, so the epoch is that of the header that is right, or the highest of
+   all record heads with a right sum in any block of the log, whichever is higher; the flags are
+   those of the header that is right. If both are damaged the volume can be opened in the same way,
+   from epoch 0, but nothing is known about the flags: take it for a volume with flag 1.
 2. **The walk.** Begin at the first block of the log with sequence 0. A record *fits* if there is a
    head whose mark, epoch and sequence are the expected ones, whose lengths agree and do not lead
    out of the log, whose sum is right, and whose homes and pieces lie where they may. It *counts* if
@@ -368,30 +370,27 @@ follow, one block each.
 3. Each image of each record that counts replaces the block at its home, in the order of the
    records.
 
-If only one header was right and the walk ended at a record that fits but does not count, it is not
-certain which epoch counts. The other header may have been the one before, and the record was being
-written when the power went. Or it was the one after, all images are at their homes, and contents
-that the record has the sum of were changed in place since: then the images in front of it are older
-than what is there. The volume needs a check, and nothing must be written to it before that, not
-even the images to their homes. Whoever reads it with these images in memory may see it as it was
-earlier, without things that were synced since; they are still on the disk.
+That the first block of the log is cleared when an epoch begins (section 7.5, rule 6) is what makes
+this right when a header is damaged. If records of an epoch are at the beginning of the log, no later
+epoch has begun, and what they have may be newer than what is at the homes. If one has begun, the
+walk ends at once, and what is at the homes counts.
 
 A part that the disk *cannot read* is something else than one that is damaged: it may be there the
 next time, and what it has may have been synced. If that is a header, a block of the log or contents
 a record has the sum of, the volume can be opened with what could be read, but nothing must be
 written to it. A home that cannot be read does not matter if the log has an image of it.
 
-4. If there was a record that counts, a writer now does what section 7.5 says about emptying the
-   log. A reader that must not write, or cannot, keeps the images in memory and uses them in place
-   of what is at their homes.
-5. If something is in the attic, a writer goes on with it.
+4. If there was a record that counts, or a header was damaged, or anything with the mark of a record
+   is in the first block of the log, a writer now does what section 7.5 says about emptying the log:
+   once, or twice if there is still one header that is damaged afterwards. A reader that must not
+   write, or cannot, keeps the images in memory and uses them in place of what is at their homes.
+5. If something is in the attic, a writer goes on with it, but not on a volume that needs a check.
 
 ### 7.4 A volume that must not be written to
 
 It is opened as above and nothing is written: no home, no header. That is so for unknown bits in the
-second word of features, if a part of the journal cannot be read, or if it is not certain which
-epoch counts (section 7.3); and after flag 1 or 2 for everything but emptying the log and putting
-back a superblock.
+second word of features, and if a part of the journal cannot be read; and after flag 1 or 2 for
+everything but emptying the log, putting back a superblock, and repairing the volume.
 
 ### 7.5 What a writer has to do
 
@@ -417,10 +416,11 @@ back a superblock.
 6. **Homes** are written when the log is emptied, never before: (a) flush, if a record is not on the
    disk for good, which is not known of records that were found when the volume was opened (the
    machine may have started again while the disk had power all the time); (b) write the last image
-   of each block to its home; (c) flush; (d) write the header of the next epoch; (e) flush. If (b)
-   or (c) fails, begin again, or go on with records behind the last one. After (d) was tried and it
-   is not certain that it succeeded, no home and no record may be written any more until (d) and (e)
-   have succeeded: the disk may have the new header, for which the log is empty.
+   of each block to its home; (c) flush; (d) write the header of the next epoch, and zeros over the
+   first block of the log, in any order; (e) flush. If (b) or (c) fails, begin again, or go on with
+   records behind the last one. After (d) was tried and it is not certain that it succeeded, no home
+   and no record may be written any more until (d) and (e) have succeeded: the disk may have the new
+   header, or the zeros, and the log is empty for either.
 7. **If a flush fails, or the writing of a record**, no further change may follow in this epoch. The
    log is emptied first.
 8. **What a flush that fails has lost** does not come back with the next one that succeeds. Every
@@ -433,8 +433,8 @@ back a superblock.
    well. (Without the zeros the old second record could follow the new one, if that is as long as
    the old first one.) The records in front of them are not touched, for they may have been synced.
    Contents of files that are lost in this way are lost, and the volume does not show it.
-9. A change has at most `J / 4` images and 1024 pieces. The record of rule 8 can have more images,
-   and a reader takes records of any size.
+9. A change has at most `J / 4` images and 1024 pieces. The record of rule 8 and those of a repair
+   can have more images, and a reader takes records of any size.
 
 **Sync** is one flush. After it every record written so far is on the disk for good, and so are the
 contents. If a flush or the writing of a record has failed in this epoch, sync is emptying the log,
@@ -466,6 +466,61 @@ after every change:
 7. From each node the parents lead to node 1, or to node 2 by way of something that is in the attic
    itself.
 8. No two names in a folder are the same (section 5.1), but for the attic.
+
+### 8.1 Putting a volume in order
+
+A repair goes by the nodes. A node has its name, its folder and the places of its contents under one
+sum. What folders and maps say is all in the nodes as well, so folders and maps are made to agree
+with the nodes, whatever is wrong with them.
+
+What is there, and what becomes of it:
+
+| Found | Becomes |
+|---|---|
+| a node whose sum is wrong, and the map or a folder says that it is in use | it is lost, and counted |
+| a node that says it is free, and both the map and a folder say that it is in use | the same: the disk has lost a write |
+| a node of an unknown kind | free, and counted as lost if the map says that it is in use |
+| a list of extents that is damaged at some place, or leads out of the data | it ends there. If that is less than the size says, the size is what is left, and the file is counted as shortened |
+| a size that needs fewer blocks than there are | the rest of the blocks is free |
+| unknown bits in a mode, a wrong number in a node | right |
+| a block that two nodes have | see below |
+| a parent that is a free or damaged node | this node is a folder again, with its number, called `folder 17` (the number) and in `/Recovered`. Its owner and mode are those of the child with the lowest number |
+| a parent that is a file, no node at all, or in the attic itself | the child is moved to `/Recovered` |
+| folders in a circle | the one with the lowest number is moved to `/Recovered`, with the others in it |
+| a name that cannot be | `folder 17` or `file 17` |
+| two of the same name in a folder | one keeps it: rather one that was not moved, that the folder leads to, that has the lower number. The others are called `plan 2.txt`, `plan 3.txt` and so on |
+| node 1 or 2 damaged | an empty node with what it has to have: node 1 belongs to the system, with all four rights for everybody |
+
+`/Recovered` is only made when it is needed. If there is a folder of that name it is used, and if a
+file has the name, the folder is `/Recovered 2`. A new one gets the owner and the mode of the root
+folder. What is in the attic is removed after the repair, as ever.
+
+**A block that two have** goes to one of them, and a file that does not get it ends in front of it:
+
+1. first to a node that has it as an extent block, or a folder that has it as a folder block, if the
+   block says so itself, under a right sum;
+2. then to files, one after the other: first those that both the node map and their folder know of,
+   then those that one of them knows of, then the others; among these the one that was changed last,
+   then the one with the higher generation, then the one with the lower number;
+3. never to a folder for which the block does not say so. A folder loses nothing by that.
+
+**Nothing is written until all of this is decided.** If the disk cannot read something, or there is no
+free block or node for what has to be made again, the volume stays as it is. Only a part of the log
+that cannot be read is given up and overwritten with zeros, because what it had cannot be brought
+back by waiting.
+
+**What is written goes through the log.** A repair whose images fit into the log is one record, which
+counts or does not. A longer one is several, after a header with flag 2. It can end after any of them,
+and the next repair has to come to the same end. That is so if the order is this: first the node of
+`/Recovered`, before anything is in it; then the files, while the folders and the node map still say
+who was known to them; then the folders, each node before its blocks; then nodes of an unknown kind;
+the maps last, for they know what was in use.
+
+In the end the log is emptied, with a header without flags and with the time of the check.
+
+What a repair does not do: it does not look for contents whose node is lost, although extent blocks
+say whose they are; and it does not notice damage in the contents of files, of which there is no sum
+once the log was emptied.
 
 ## 9. Making a volume
 

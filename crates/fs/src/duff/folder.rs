@@ -12,7 +12,7 @@ use crate::name::names_equal;
 use crate::{FsError, Metadata};
 
 /// How many names one block of a folder has room for.
-const PLACES: usize = 510;
+pub const PLACES: usize = 510;
 const PLACES_AT: usize = 16;
 
 /// The hash a name is found by. Names that differ only in case have the same
@@ -42,27 +42,31 @@ pub struct Place {
 pub type Child = (Place, Node);
 
 /// What stands at a place: a hash and a node.
-fn entry(block: &Block, index: usize) -> (u32, u32) {
+pub fn entry(block: &Block, index: usize) -> (u32, u32) {
     (u32_at(block, PLACES_AT + index * 8), u32_at(block, PLACES_AT + index * 8 + 4))
 }
 
-fn put_entry(block: &mut Block, index: usize, (hash, node): (u32, u32)) {
+pub fn put_entry(block: &mut Block, index: usize, (hash, node): (u32, u32)) {
     put_u32(block, PLACES_AT + index * 8, hash);
     put_u32(block, PLACES_AT + index * 8 + 4, node);
 }
 
 /// Everything that is entered in a block of a folder.
-fn entries(block: &Block) -> impl Iterator<Item = (usize, (u32, u32))> + '_ {
+pub fn entries(block: &Block) -> impl Iterator<Item = (usize, (u32, u32))> + '_ {
     (0..PLACES).map(|index| (index, entry(block, index))).filter(|(_, (_, node))| *node != 0)
+}
+
+/// The most blocks a folder can have on a volume with so many nodes. It gets
+/// another one when every place is taken, by a node each. So there is an end to
+/// them, however large the disk is or says that it is.
+pub fn most_blocks(nodes: u32) -> u32 {
+    nodes / PLACES as u32 + 1
 }
 
 impl<D: BlockDevice> Duff<D> {
     /// The blocks of a folder.
     fn folder_blocks(&mut self, change: &Change, folder: &Node) -> Result<Vec<u32>, FsError> {
-        // A folder gets another block when every place is taken, by a node
-        // each. So there is an end to them, however large the disk is or says
-        // that it is.
-        let most = self.store.layout.nodes as u64 / PLACES as u64 + 1;
+        let most = most_blocks(self.store.layout.nodes) as u64;
         if !folder.size.is_multiple_of(BLOCK_BYTES as u64) || folder.size / BLOCK_BYTES as u64 > most {
             return Err(FsError::Corrupt("size of a folder"));
         }
@@ -71,7 +75,12 @@ impl<D: BlockDevice> Duff<D> {
     }
 
     /// One of them. It has to belong to this folder.
-    fn folder_block<'a>(&'a mut self, change: &'a Change, folder: u32, block: u32) -> Result<&'a Block, FsError> {
+    pub(super) fn folder_block<'a>(
+        &'a mut self,
+        change: &'a Change,
+        folder: u32,
+        block: u32,
+    ) -> Result<&'a Block, FsError> {
         let block = self.store.view(change, block, Part::Folder)?;
         if u32_at(block, 8) != folder || u32_at(block, 12) as usize > PLACES {
             return Err(FsError::Corrupt("folder"));

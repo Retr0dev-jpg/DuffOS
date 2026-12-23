@@ -277,6 +277,12 @@ impl<D: BlockDevice> Store<D> {
         }
     }
 
+    /// Drops everything, also what is not at home yet.
+    pub fn forget_everything(&mut self) {
+        self.kept.clear();
+        self.at_home = 0;
+    }
+
     /// A block that the journal has and its place on the disk does not have yet.
     pub fn away(&self, number: u32) -> Option<&Block> {
         self.kept.get(&number).filter(|kept| kept.away).map(|kept| &*kept.block)

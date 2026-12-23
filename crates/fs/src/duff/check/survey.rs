@@ -1,0 +1,744 @@
+//! What there is on a volume, and what it has to become: the nodes, the blocks
+//! that belong to them, the folder each is in and the name it gets there. Nothing
+//! is written here.
+
+use alloc::boxed::Box;
+use alloc::collections::{BTreeMap, BTreeSet};
+use alloc::format;
+use alloc::string::String;
+use alloc::vec;
+use alloc::vec::Vec;
+use core::cmp::Reverse;
+
+use super::super::Duff;
+use super::super::folder::{entries, hash, most_blocks};
+use super::super::layout::{ATTIC, BLOCK_BYTES, Block, FIRST_FREE_NODE, Layout, MAP_BITS, MAP_HEAD, NODES_IN_BLOCK};
+use super::super::layout::{ROOT, empty_block};
+use super::super::maps::{NODES, by_map_block, fill, find};
+use super::super::node::{ALL_RIGHTS, Contents, Found, MAX_NAME_BYTES, Node};
+use super::super::store::{Change, Part};
+use super::Progress;
+use crate::FsError;
+use crate::block::BlockDevice;
+use crate::name::{names_equal, validate};
+
+/// The folder in the root folder for what has lost its own.
+const RECOVERED: &str = "Recovered";
+/// A set of blocks of the volume, with the bits as they are in the block map.
+#[derive(Default)]
+pub struct Blocks(pub BTreeMap<u32, Box<Block>>);
+
+impl Blocks {
+    fn insert(&mut self, start: u32, blocks: u32) {
+        for (index, bits) in by_map_block(start, blocks) {
+            fill(self.0.entry(index).or_insert_with(empty_block), bits, true);
+        }
+    }
+
+    fn remove(&mut self, number: u32) {
+        if let Some(block) = self.0.get_mut(&(number / MAP_BITS)) {
+            let bit = number % MAP_BITS;
+            fill(block, bit..bit + 1, false);
+        }
+    }
+
+    /// The first blocks of a run that are in the set, up to the next one that is
+    /// not.
+    fn first_in(&self, start: u32, blocks: u32) -> Option<(u32, u32)> {
+        by_map_block(start, blocks).find_map(|(index, bits)| {
+            let block = self.0.get(&index)?;
+            let from = find(block, bits.clone(), true)?;
+            let to = find(block, from..bits.end, false).unwrap_or(bits.end);
+            Some((index * MAP_BITS + from, to - from))
+        })
+    }
+
+    /// Adds those blocks of a run to `to` that are in this set.
+    fn copy_in(&self, start: u32, blocks: u32, to: &mut Self) {
+        let (mut at, end) = (start, start + blocks);
+        while let Some((from, count)) = self.first_in(at, end - at) {
+            to.insert(from, count);
+            at = from + count;
+        }
+    }
+
+    fn contains(&self, number: u32) -> bool {
+        self.first_in(number, 1).is_some()
+    }
+}
+
+/// Something that is in use, or has to be.
+#[derive(Clone, Copy)]
+pub struct Thing {
+    pub number: u32,
+    /// The folder it is in, in the end.
+    pub parent: u32,
+    /// The hash of its name, in the end.
+    pub hash: u32,
+    pub is_folder: bool,
+    /// Its node or the list of its extents cannot stay as it is.
+    pub is_wrong: bool,
+    /// It has no name, or none that can be.
+    pub is_nameless: bool,
+    /// The folder it says it is in cannot be the one.
+    pub is_moved: bool,
+    /// There is no node yet: a folder that is made again, or `/Recovered`.
+    pub is_new: bool,
+}
+
+/// What is on a volume, going by its nodes, and what it has to become.
+#[derive(Default)]
+pub struct Survey {
+    /// Everything there is, by the number.
+    pub things: Vec<Thing>,
+    /// The folder, the hash of the name and the number of each: what has to be
+    /// in the folders.
+    pub entries: Vec<(u32, u32, u32)>,
+    /// The names that things get.
+    pub names: BTreeMap<u32, String>,
+    /// The blocks that belong to something, and those that belong to more than
+    /// one thing at first.
+    pub used: Blocks,
+    pub shared: Blocks,
+    /// Files that lose their end to another one: how many blocks they keep.
+    pub kept: BTreeMap<u32, u32>,
+    /// Nodes that were in use and are damaged, and the folder each was in.
+    pub lost: BTreeMap<u32, Option<u32>>,
+    /// Nodes with a right sum that are nothing.
+    pub nonsense: Vec<u32>,
+    pub shortened: BTreeSet<u32>,
+    /// `/Recovered`, if it is needed.
+    pub recovered: Option<u32>,
+    /// The first thing that was found.
+    pub damage: Option<&'static str>,
+    /// The blocks that new folder blocks and extent blocks are to be in, and
+    /// where the search for the next one goes on.
+    pub allocated: Vec<u32>,
+    pub next: u32,
+    /// Whether there was no block for one of them, or no node for `/Recovered`.
+    pub has_no_room: bool,
+}
+
+impl Survey {
+    pub fn note(&mut self, damage: &'static str) {
+        self.damage.get_or_insert(damage);
+    }
+
+    /// Passes a result on, but for one that says that something is damaged:
+    /// that is noted.
+    pub fn sound<T>(&mut self, result: Result<T, FsError>) -> Result<Option<T>, FsError> {
+        match result {
+            Ok(value) => Ok(Some(value)),
+            Err(FsError::Corrupt(what)) => {
+                self.note(what);
+                Ok(None)
+            }
+            Err(error) => Err(error),
+        }
+    }
+
+    pub fn position(&self, number: u32) -> Option<usize> {
+        self.things.binary_search_by_key(&number, |thing| thing.number).ok()
+    }
+
+    pub fn thing(&self, number: u32) -> Option<&Thing> {
+        self.position(number).map(|position| &self.things[position])
+    }
+
+    /// Adds a run of blocks that something says is its own.
+    fn claim(&mut self, start: u32, blocks: u32) {
+        self.used.copy_in(start, blocks, &mut self.shared);
+        self.used.insert(start, blocks);
+    }
+
+    /// Adds the blocks that belong to the volume itself.
+    fn claim_fixed(&mut self, layout: &Layout) {
+        self.used.insert(0, layout.data);
+        self.used.insert(layout.blocks - 1, 1);
+    }
+
+    /// A free block, for something that is made again.
+    pub fn allocate(&mut self, layout: &Layout) -> Result<u32, FsError> {
+        let end = layout.data_blocks().end;
+        let mut at = self.next.max(layout.data);
+        while let Some((start, blocks)) = (at < end).then(|| self.used.first_in(at, end - at)).flatten() {
+            if start > at {
+                break;
+            }
+            at = start + blocks;
+        }
+        if at >= end {
+            return Err(FsError::NoSpace);
+        }
+        self.used.insert(at, 1);
+        self.allocated.push(at);
+        self.next = at + 1;
+        Ok(at)
+    }
+
+    /// Everything that was allocated is free again.
+    pub fn give_back(&mut self) {
+        for block in core::mem::take(&mut self.allocated) {
+            self.used.remove(block);
+        }
+        self.next = 0;
+    }
+
+    /// Lists again what has to be in the folders.
+    fn sort_entries(&mut self) {
+        let is_entered = |thing: &&Thing| thing.number >= FIRST_FREE_NODE && thing.parent != 0 && !thing.is_nameless;
+        self.entries.clear();
+        let things = self.things.iter().filter(is_entered);
+        self.entries.extend(things.map(|thing| (thing.parent, thing.hash, thing.number)));
+        self.entries.sort_unstable();
+    }
+
+    /// What has to be in a folder.
+    pub fn entries_of(&self, folder: u32) -> &[(u32, u32, u32)] {
+        let start = self.entries.partition_point(|entry| entry.0 < folder);
+        let end = self.entries.partition_point(|entry| entry.0 <= folder);
+        &self.entries[start..end]
+    }
+}
+
+/// What two names have to have in common to be the same.
+fn folded(name: &str) -> String {
+    name.chars().flat_map(char::to_lowercase).collect()
+}
+
+/// The name with a number in it, as everywhere in the system: `plan 2.txt`.
+fn numbered(name: &str, number: u32) -> String {
+    /// Longer than any ending that says what kind of file it is.
+    const MOST_ENDING: usize = 32;
+    let dot = name.rfind('.').filter(|dot| *dot > 0 && name.len() - dot <= MOST_ENDING);
+    let (stem, ending) = name.split_at(dot.unwrap_or(name.len()));
+    let tail = format!(" {number}{ending}");
+    let mut length = stem.len().min(MAX_NAME_BYTES - tail.len());
+    while !stem.is_char_boundary(length) {
+        length -= 1;
+    }
+    format!("{}{tail}", &stem[..length])
+}
+
+impl<D: BlockDevice> Duff<D> {
+    // --- What there is ------------------------------------------------------
+
+    /// Reads all nodes, and finds out which blocks belong to them.
+    pub(super) fn take_stock(
+        &mut self,
+        survey: &mut Survey,
+        all: bool,
+        progress: &mut Progress<'_>,
+    ) -> Result<(), FsError> {
+        let layout = self.store.layout;
+        let none = Change::default();
+        survey.claim_fixed(&layout);
+        for block in layout.node_blocks() {
+            progress.at(block - layout.node_table, layout.node_blocks().len() as u32);
+            let first = (block - layout.node_table) * NODES_IN_BLOCK;
+            // The eight of one block share a byte of the map.
+            let map = layout.node_map + first / MAP_BITS;
+            let marked = self.store.view(&none, map, Part::Map(NODES)).map(|map| {
+                map[MAP_HEAD + (first % MAP_BITS / 8) as usize]
+            });
+            let marked = survey.sound(marked)?;
+            if marked == Some(0) && !all {
+                continue;
+            }
+            for number in first.max(ROOT)..(first + NODES_IN_BLOCK).min(layout.nodes) {
+                let is_marked = marked.is_some_and(|marked| marked >> (number - first) & 1 != 0);
+                match self.find_node(&none, number)? {
+                    Found::Node(node, wrong) => self.take_in(survey, &node, wrong)?,
+                    Found::Free => {}
+                    Found::Nonsense => {
+                        survey.note("node of an unknown kind");
+                        survey.nonsense.push(number);
+                        survey.lost.extend(is_marked.then_some((number, None)));
+                    }
+                    Found::Damaged if is_marked => {
+                        survey.note("node");
+                        survey.lost.insert(number, None);
+                    }
+                    Found::Damaged => {}
+                }
+            }
+        }
+        // These two are there on every volume.
+        for number in [ATTIC, ROOT] {
+            survey.lost.remove(&number);
+            if survey.position(number).is_none() {
+                survey.note("node");
+                let thing = Thing {
+                    number,
+                    parent: number,
+                    hash: 0,
+                    is_folder: true,
+                    is_wrong: true,
+                    is_nameless: false,
+                    is_moved: false,
+                    is_new: true,
+                };
+                let position = survey.things.partition_point(|thing| thing.number < number);
+                survey.things.insert(position, thing);
+            }
+        }
+        Ok(())
+    }
+
+    /// Takes a node that is in use into the survey.
+    fn take_in(&mut self, survey: &mut Survey, node: &Node, wrong: Option<FsError>) -> Result<(), FsError> {
+        let is_special = node.number < FIRST_FREE_NODE;
+        let is_right = !is_special || node.is_folder() && node.name.is_empty() && node.parent == node.number;
+        if is_special && !node.is_folder() {
+            // One that is in order is made in its place.
+            return Ok(());
+        }
+        let (contents, damage) = self.contents_until_wrong(&Change::default(), node)?;
+        let mut wrong = wrong.or(damage);
+        if node.access.mode & !ALL_RIGHTS != 0 || !is_right {
+            wrong = wrong.or(Some(FsError::Corrupt("node")));
+        }
+        let most = most_blocks(self.store.layout.nodes);
+        if node.is_folder() && (!node.size.is_multiple_of(BLOCK_BYTES as u64) || contents.blocks() > most) {
+            wrong = wrong.or(Some(FsError::Corrupt("size of a folder")));
+        }
+        let is_nameless = !is_special && validate(&node.name).is_err();
+        if is_nameless {
+            wrong = wrong.or(Some(FsError::Corrupt("name of a file")));
+        }
+        if let Some(FsError::Corrupt(what)) = wrong {
+            survey.note(what);
+        }
+        self.claim_contents(survey, node, contents);
+        survey.things.push(Thing {
+            number: node.number,
+            parent: node.parent,
+            hash: hash(&node.name),
+            is_folder: node.is_folder(),
+            is_wrong: wrong.is_some(),
+            is_nameless,
+            is_moved: false,
+            is_new: false,
+        });
+        Ok(())
+    }
+
+    fn claim_contents(&self, survey: &mut Survey, node: &Node, mut contents: Contents) {
+        if node.is_folder() {
+            contents.truncate(contents.blocks().min(most_blocks(self.store.layout.nodes)));
+        }
+        contents.runs.iter().for_each(|run| survey.claim(run.start, run.blocks));
+        contents.extent_blocks.iter().for_each(|block| survey.claim(*block, 1));
+    }
+
+    /// Reads a node that is in the survey.
+    pub(super) fn known_node(&mut self, change: &Change, number: u32) -> Result<Node, FsError> {
+        match self.find_node(change, number)? {
+            Found::Node(node, _) => Ok(*node),
+            _ => Err(FsError::Corrupt("node")),
+        }
+    }
+
+    // --- Blocks that belong to two ------------------------------------------
+
+    /// Gives each block that more than one thing says is its own to one of them.
+    ///
+    /// * An extent block, and a folder block, says itself whose it is, under a
+    ///   sum. That is certain.
+    /// * Of files the one goes first that the map or its folder know of as well:
+    ///   a node that is left from something that was removed does not have that.
+    ///   Among others it is the one that was changed last. That one was written
+    ///   when the other one had to be out of the way.
+    /// * A folder has nothing in its blocks that is not made again. So it lets go
+    ///   of all others.
+    ///
+    /// None of what this goes by is changed by a repair as long as there is a
+    /// block that belongs to two.
+    pub(super) fn divide(&mut self, survey: &mut Survey) -> Result<(), FsError> {
+        if survey.shared.0.is_empty() {
+            return Ok(());
+        }
+        survey.note("a block that belongs to two files");
+        let none = Change::default();
+        let layout = self.store.layout;
+        let mut taken = Blocks::default();
+        let mut files = Vec::new();
+        let mut in_folder = (0, Vec::new());
+        for index in 0..survey.things.len() {
+            let thing = survey.things[index];
+            if thing.is_new {
+                continue;
+            }
+            let node = self.known_node(&none, thing.number)?;
+            let (contents, _) = self.contents_until_wrong(&none, &node)?;
+            for block in &contents.extent_blocks {
+                survey.shared.copy_in(*block, 1, &mut taken);
+            }
+            let is_shared = contents.runs.iter().any(|run| survey.shared.first_in(run.start, run.blocks).is_some());
+            if !is_shared {
+                continue;
+            }
+            if thing.is_folder {
+                survey.things[index].is_wrong = true;
+                for block in self.folder_blocks_kept(survey, &none, thing.number, &contents)? {
+                    survey.shared.copy_in(block, 1, &mut taken);
+                }
+                continue;
+            }
+            let is_marked = self.is_marked(&none, thing.number)?;
+            if in_folder.0 != node.parent {
+                in_folder = (node.parent, self.numbers_in(node.parent)?);
+            }
+            let known = u32::from(is_marked) + u32::from(in_folder.1.binary_search(&thing.number).is_ok());
+            files.push((Reverse(known), Reverse(node.changed), Reverse(node.generation), thing.number));
+        }
+
+        files.sort_unstable();
+        for (.., number) in files {
+            let node = self.known_node(&none, number)?;
+            let (contents, _) = self.contents_until_wrong(&none, &node)?;
+            let mut kept = 0;
+            for run in &contents.runs {
+                let blocks = taken.first_in(run.start, run.blocks).map_or(run.blocks, |(other, _)| other - run.start);
+                if blocks > 0 {
+                    survey.shared.copy_in(run.start, blocks, &mut taken);
+                }
+                kept += blocks;
+                if blocks < run.blocks {
+                    survey.kept.insert(number, kept);
+                    break;
+                }
+            }
+            if survey.kept.contains_key(&number) && let Some(position) = survey.position(number) {
+                survey.things[position].is_wrong = true;
+            }
+        }
+
+        // Which blocks are in use is another matter now.
+        let shared = core::mem::take(&mut survey.shared);
+        survey.used = Blocks::default();
+        survey.claim_fixed(&layout);
+        survey.shared = shared;
+        for index in 0..survey.things.len() {
+            let thing = survey.things[index];
+            if thing.is_new {
+                continue;
+            }
+            let node = self.known_node(&none, thing.number)?;
+            let contents = self.contents_kept(survey, &none, &node)?;
+            contents.runs.iter().for_each(|run| survey.used.insert(run.start, run.blocks));
+            contents.extent_blocks.iter().for_each(|block| survey.used.insert(*block, 1));
+        }
+        Ok(())
+    }
+
+    /// Whether the map says that a node is in use. One that is damaged says
+    /// nothing.
+    pub(super) fn is_marked(&mut self, change: &Change, node: u32) -> Result<bool, FsError> {
+        let (map, bit) = (self.store.layout.node_map + node / MAP_BITS, node % MAP_BITS);
+        match self.store.view(change, map, Part::Map(NODES)) {
+            Ok(map) => Ok(find(map, bit..bit + 1, true).is_some()),
+            Err(FsError::Corrupt(_)) => Ok(false),
+            Err(error) => Err(error),
+        }
+    }
+
+    /// What a folder leads to, as far as that can be read: the numbers, in their
+    /// order.
+    fn numbers_in(&mut self, folder: u32) -> Result<Vec<u32>, FsError> {
+        let none = Change::default();
+        let mut numbers = Vec::new();
+        let node = match self.known_node(&none, folder) {
+            Ok(node) if node.is_folder() => node,
+            Ok(_) | Err(FsError::Corrupt(_)) => return Ok(numbers),
+            Err(error) => return Err(error),
+        };
+        let (mut contents, _) = self.contents_until_wrong(&none, &node)?;
+        contents.truncate(contents.blocks().min(most_blocks(self.store.layout.nodes)));
+        for block in contents.runs.iter().flat_map(|run| run.start..run.start + run.blocks) {
+            match self.folder_block(&none, folder, block) {
+                Ok(view) => numbers.extend(entries(view).map(|(_, (_, number))| number)),
+                Err(FsError::Corrupt(_)) => {}
+                Err(error) => return Err(error),
+            }
+        }
+        numbers.sort_unstable();
+        Ok(numbers)
+    }
+
+    /// The blocks a folder keeps.
+    pub(super) fn folder_blocks_kept(
+        &mut self,
+        survey: &Survey,
+        change: &Change,
+        folder: u32,
+        contents: &Contents,
+    ) -> Result<Vec<u32>, FsError> {
+        let most = most_blocks(self.store.layout.nodes) as usize;
+        let mut kept = Vec::new();
+        for block in contents.runs.iter().flat_map(|run| run.start..run.start + run.blocks).take(most) {
+            if survey.shared.contains(block) {
+                match self.folder_block(change, folder, block) {
+                    Ok(_) if !kept.contains(&block) => {}
+                    Ok(_) | Err(FsError::Corrupt(_)) => continue,
+                    Err(error) => return Err(error),
+                }
+            }
+            kept.push(block);
+        }
+        Ok(kept)
+    }
+
+    /// Where the contents of something are that it keeps.
+    pub(super) fn contents_kept(&mut self, survey: &Survey, change: &Change, node: &Node) -> Result<Contents, FsError> {
+        let (mut contents, _) = self.contents_until_wrong(change, node)?;
+        if node.is_folder() {
+            let blocks = self.folder_blocks_kept(survey, change, node.number, &contents)?;
+            contents = Contents::from_blocks(&blocks, contents.extent_blocks);
+        } else if let Some(kept) = survey.kept.get(&node.number) {
+            contents.truncate(*kept);
+        }
+        Ok(contents)
+    }
+
+    // --- Folders and names --------------------------------------------------
+
+    /// Finds out what is in no folder that can be reached from the root folder,
+    /// or from the attic without another one between. A folder that is gone is
+    /// made again where its number is free. Everything else goes to `/Recovered`
+    /// itself.
+    pub(super) fn settle_parents(&mut self, survey: &mut Survey) -> Result<(), FsError> {
+        #[derive(Clone, Copy, PartialEq, Eq)]
+        enum Way {
+            Unknown,
+            /// It is on the way that is being walked.
+            Walked,
+            /// It leads to the root folder, now or in the end.
+            Right,
+            /// It is in the attic itself. There is nothing in what is there.
+            Attic,
+        }
+        let mut ways = vec![Way::Unknown; survey.things.len()];
+        let mut again = BTreeSet::new();
+        let mut moved = Vec::new();
+        let mut walked: Vec<usize> = Vec::new();
+        for start in 0..survey.things.len() {
+            let mut at = start;
+            while survey.things[at].number >= FIRST_FREE_NODE {
+                match ways[at] {
+                    Way::Right => break,
+                    Way::Attic => {
+                        moved.extend(walked.last());
+                        break;
+                    }
+                    Way::Walked => {
+                        // The way has come back to where it was. The one with the
+                        // lowest number leaves the circle, and the others are in
+                        // it or below it.
+                        let begins = walked.iter().position(|other| *other == at).unwrap_or(0);
+                        moved.extend(walked[begins..].iter().min());
+                        break;
+                    }
+                    Way::Unknown => {}
+                }
+                let parent = survey.things[at].parent;
+                if parent == ATTIC {
+                    ways[at] = Way::Attic;
+                    continue;
+                }
+                ways[at] = Way::Walked;
+                walked.push(at);
+                match survey.position(parent) {
+                    Some(folder) if survey.things[folder].is_folder => at = folder,
+                    None if (FIRST_FREE_NODE..self.store.layout.nodes).contains(&parent) => {
+                        again.insert(parent);
+                        break;
+                    }
+                    _ => {
+                        moved.push(at);
+                        break;
+                    }
+                }
+            }
+            if walked.is_empty() {
+                continue;
+            }
+            walked.drain(..).for_each(|index| ways[index] = Way::Right);
+        }
+        for index in &moved {
+            survey.note("something is in no folder");
+            (survey.things[*index].is_moved, survey.things[*index].parent) = (true, 0);
+        }
+        survey.sort_entries();
+        if moved.is_empty() && again.is_empty() {
+            return Ok(());
+        }
+        survey.note("a folder that is gone");
+
+        let recovered = self.settle_recovered(survey, &again)?;
+        moved.into_iter().for_each(|index| survey.things[index].parent = recovered.number);
+        survey.things.extend(again.iter().map(|number| Thing {
+            number: *number,
+            parent: recovered.number,
+            hash: 0,
+            is_folder: true,
+            is_wrong: false,
+            is_nameless: true,
+            is_moved: false,
+            is_new: true,
+        }));
+        survey.things.extend(recovered.is_new.then_some(recovered));
+        survey.things.sort_unstable_by_key(|thing| thing.number);
+        survey.recovered = Some(recovered.number);
+        survey.sort_entries();
+        Ok(())
+    }
+
+    /// Finds the folder for what has lost its own, or says which node it is to
+    /// be. One of an earlier repair is used again.
+    fn settle_recovered(&mut self, survey: &mut Survey, again: &BTreeSet<u32>) -> Result<Thing, FsError> {
+        let mut number = 1;
+        let name = loop {
+            let name = if number == 1 { RECOVERED.into() } else { numbered(RECOVERED, number) };
+            match self.find_entry(survey, ROOT, &name)?.and_then(|number| survey.thing(number)) {
+                Some(folder) if folder.is_folder => return Ok(*folder),
+                Some(_) => number += 1,
+                None => break name,
+            }
+        };
+        // Not one that was in use, as long as there is another one: a folder may
+        // lead to it, which says that something was lost. If the map is damaged
+        // nothing else is known of that. The nodes at the end are used last.
+        let is_free = |number: &u32| survey.position(*number).is_none() && !again.contains(number);
+        let mut free = (FIRST_FREE_NODE..self.store.layout.nodes).rev().filter(is_free);
+        let last = free.next().ok_or(FsError::NoSpace)?;
+        let was_used = |number: &u32| survey.lost.contains_key(number) || survey.nonsense.contains(number);
+        let number = core::iter::once(last).chain(free).find(|number| !was_used(number)).unwrap_or(last);
+        let hash = hash(&name);
+        survey.names.insert(number, name);
+        Ok(Thing {
+            number,
+            parent: ROOT,
+            hash,
+            is_folder: true,
+            is_wrong: false,
+            is_nameless: false,
+            is_moved: false,
+            is_new: true,
+        })
+    }
+
+    pub(super) fn name_of(&mut self, survey: &Survey, number: u32) -> Result<String, FsError> {
+        match survey.names.get(&number) {
+            Some(name) => Ok(name.clone()),
+            None => Ok(self.known_node(&Change::default(), number)?.name),
+        }
+    }
+
+    /// What has a name in a folder.
+    fn find_entry(&mut self, survey: &Survey, folder: u32, name: &str) -> Result<Option<u32>, FsError> {
+        let wanted = (folder, hash(name));
+        let start = survey.entries.partition_point(|entry| (entry.0, entry.1) < wanted);
+        for (.., number) in survey.entries[start..].iter().take_while(|entry| (entry.0, entry.1) == wanted) {
+            if names_equal(&self.name_of(survey, *number)?, name) {
+                return Ok(Some(*number));
+            }
+        }
+        Ok(None)
+    }
+
+    /// Gives a name to what has none, and another one to what has the same as
+    /// something else in its folder.
+    pub(super) fn settle_names(&mut self, survey: &mut Survey) -> Result<(), FsError> {
+        let mut given = BTreeSet::new();
+        let mut at = 0;
+        while let Some(&(folder, hash, _)) = survey.entries.get(at) {
+            let same = survey.entries[at..].iter().take_while(|entry| (entry.0, entry.1) == (folder, hash)).count();
+            // Two things in the attic may have the same name.
+            if same > 1 && folder != ATTIC {
+                self.tell_apart(survey, &mut given, folder, at..at + same)?;
+            }
+            at += same;
+        }
+        for index in 0..survey.things.len() {
+            let thing = survey.things[index];
+            if thing.is_nameless {
+                let name = format!("{} {}", if thing.is_folder { "folder" } else { "file" }, thing.number);
+                let name = self.free_name(survey, &mut given, thing.parent, &name, &mut 1)?;
+                survey.names.insert(thing.number, name);
+            }
+        }
+        for thing in &mut survey.things {
+            thing.is_nameless = false;
+            if let Some(name) = survey.names.get(&thing.number) {
+                thing.hash = hash(name);
+            }
+        }
+        survey.sort_entries();
+        Ok(())
+    }
+
+    /// Looks at the things of a folder whose names have the same hash. Very many
+    /// can have that and different names all the same.
+    fn tell_apart(
+        &mut self,
+        survey: &mut Survey,
+        given: &mut BTreeSet<(u32, String)>,
+        folder: u32,
+        range: core::ops::Range<usize>,
+    ) -> Result<(), FsError> {
+        let mut names = Vec::with_capacity(range.len());
+        for index in range {
+            let number = survey.entries[index].2;
+            names.push((folded(&self.name_of(survey, number)?), number));
+        }
+        names.sort_unstable();
+        let mut in_folder = None;
+        for same in names.chunk_by(|a, b| a.0 == b.0).filter(|same| same.len() > 1) {
+            survey.note("a name that is there twice");
+            let in_folder = match &mut in_folder {
+                Some(numbers) => numbers,
+                none => none.insert(self.numbers_in(folder)?),
+            };
+            // The one that was in the folder all the time keeps the name, but
+            // `/Recovered` stays the one that was chosen.
+            let mut order: Vec<(bool, bool, bool, u32)> = same
+                .iter()
+                .map(|(_, number)| {
+                    let is_moved = survey.thing(*number).is_some_and(|thing| thing.is_moved);
+                    let is_other = survey.recovered != Some(*number);
+                    (is_moved, is_other, in_folder.binary_search(number).is_err(), *number)
+                })
+                .collect();
+            order.sort_unstable();
+            let mut count = 2;
+            for (.., number) in order.into_iter().skip(1) {
+                let name = self.name_of(survey, number)?;
+                let name = self.free_name(survey, given, folder, &name, &mut count)?;
+                survey.names.insert(number, name);
+            }
+        }
+        Ok(())
+    }
+
+    /// A name like this one that nothing in the folder has: the name itself if
+    /// `count` is 1, or else with that number in it, or a higher one.
+    fn free_name(
+        &mut self,
+        survey: &Survey,
+        given: &mut BTreeSet<(u32, String)>,
+        folder: u32,
+        name: &str,
+        count: &mut u32,
+    ) -> Result<String, FsError> {
+        loop {
+            let wanted = if *count == 1 { name.into() } else { numbered(name, *count) };
+            *count += 1;
+            let key = (folder, folded(&wanted));
+            if !given.contains(&key) && self.find_entry(survey, folder, &wanted)?.is_none() {
+                given.insert(key);
+                return Ok(wanted);
+            }
+        }
+    }
+}

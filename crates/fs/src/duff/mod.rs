@@ -14,16 +14,18 @@
 //! * **What is changed goes into the log first** ([`journal`]) and to its place
 //!   when the log is emptied: when it is three quarters full, after 16 MiB of
 //!   contents, and by [`FileSystem::settle`].
-//! * **Damage is noticed, not repaired.** A block whose sum is wrong ends the
-//!   operation with [`FsError::Corrupt`]. The volume notes on the disk that it
-//!   needs a check, and nothing can be changed on it until it had one: on a
-//!   volume whose maps cannot be trusted a change can destroy a file that has
-//!   nothing to do with it.
+//! * **Damage is noticed, not repaired in passing.** A block whose sum is wrong
+//!   ends the operation with [`FsError::Corrupt`]. The volume notes on the disk
+//!   that it needs a check, and nothing can be changed on it until
+//!   [`Duff::check`] has repaired it: on a volume whose maps cannot be trusted a
+//!   change can destroy a file that has nothing to do with it.
 //!
 //! The parts: [`layout`] where everything is, [`store`] the blocks in memory
 //! and those of a change, [`journal`], [`maps`] what is free, [`node`] files
-//! and their extents, [`folder`], and [`format`](mod@format) for a new volume.
+//! and their extents, [`folder`], [`check`] what is done about damage, and
+//! [`format`](mod@format) for a new volume.
 
+mod check;
 mod folder;
 mod format;
 mod journal;
@@ -34,8 +36,10 @@ mod store;
 #[cfg(test)]
 mod tests;
 
+pub use check::{DuffReport, Paths};
 pub use format::{Format, FormatError, format};
 
+use alloc::boxed::Box;
 use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
@@ -43,11 +47,11 @@ use alloc::vec::Vec;
 use folder::{Child, Place};
 use journal::Journal;
 use layout::{
-    ATTIC, BLOCK_BYTES, BLOCK_SECTORS, IN_REPAIR, LOG_BLOCKS, NEEDS_CHECK, ROOT, SUPERBLOCK, Superblock, VolumeId,
-    empty_block,
+    ATTIC, BLOCK_BYTES, BLOCK_SECTORS, Block, IN_REPAIR, LOG_BLOCKS, NEEDS_CHECK, ROOT, SUPERBLOCK, Superblock,
+    VolumeId, empty_block,
 };
 use maps::Space;
-use node::{Contents, Kind, MAX_NAME_BYTES, Node};
+use node::{ALL_RIGHTS, Contents, Kind, MAX_NAME_BYTES, Node};
 use store::{Change, Piece, REQUEST_BYTES, Store};
 
 use crate::block::{BlockDevice, SECTOR_SIZE};
@@ -80,6 +84,8 @@ enum Rule {
     Mending,
     /// What is left of the old records cannot follow the one that mends the log.
     Clearing,
+    /// The first block of the log is cleared when an epoch begins.
+    FirstBlock,
 }
 
 /// Whether a test has switched this rule off.
@@ -105,6 +111,8 @@ pub struct Duff<D: BlockDevice> {
     /// Whether nothing at all may be written, not even what the journal has.
     frozen: bool,
     replayed: u32,
+    /// The superblock that is damaged, and what has to be there.
+    superblock_waits: Option<(u32, Box<Block>)>,
     superblock_restored: bool,
     /// Whether there may be something in the attic.
     attic_waits: bool,
@@ -118,7 +126,8 @@ impl<D: BlockDevice> Duff<D> {
     /// The changes that a power cut has left in the journal are completed, and
     /// if one of the two superblocks is damaged it is written anew from the
     /// other one. If the disk cannot be written to, the volume can be read all
-    /// the same.
+    /// the same. So can a volume with damage, as far as it goes, but for one
+    /// without a superblock.
     pub fn mount(mut device: D, clock: Clock) -> Result<Self, FsError> {
         let (superblock, damaged) = read_superblock(&mut device)?;
         let mut store = Store::new(device, VolumeId(superblock.id), superblock.layout);
@@ -132,6 +141,7 @@ impl<D: BlockDevice> Duff<D> {
             read_only: None,
             frozen: false,
             replayed: opened.replayed,
+            superblock_waits: damaged.map(|number| (number, superblock.encode(number))),
             superblock_restored: false,
             attic_waits: true,
             last_file: None,
@@ -152,21 +162,26 @@ impl<D: BlockDevice> Duff<D> {
             _ => drop(volume.noted(sound)),
         }
         if !volume.frozen {
-            if let Some(number) = damaged {
-                let block = superblock.encode(number);
-                volume.superblock_restored = volume.store.write_blocks(number, &block[..]).is_ok();
-            }
+            let _ = volume.restore_superblock();
             // Where this fails the blocks stay in memory, and every change
             // begins with another attempt.
-            if volume.journal.has_work() {
-                let _ = volume.empty_log();
-            }
+            while volume.journal.has_work() && volume.empty_log().is_ok() {}
             if volume.read_only.is_none() {
                 let emptied = volume.empty_attic();
                 let _ = volume.noted(emptied);
             }
         }
         Ok(volume)
+    }
+
+    /// Writes a damaged superblock anew.
+    fn restore_superblock(&mut self) -> Result<(), FsError> {
+        if let Some((number, block)) = &self.superblock_waits {
+            self.store.write_blocks(*number, &block[..])?;
+            self.superblock_waits = None;
+            self.superblock_restored = true;
+        }
+        Ok(())
     }
 
     /// Reads what has to be right for anything to work.
@@ -187,6 +202,12 @@ impl<D: BlockDevice> Duff<D> {
     /// Whether damage was found, now or at an earlier time, and not repaired.
     pub fn needs_check(&self) -> bool {
         self.journal.flags & (NEEDS_CHECK | IN_REPAIR) != 0
+    }
+
+    /// Whether a repair was begun and not finished, because the power went or the
+    /// disk took no more writes. Whoever asked for it wants the rest of it too.
+    pub fn is_in_repair(&self) -> bool {
+        self.journal.flags & IN_REPAIR != 0
     }
 
     /// Whether one of the two superblocks was damaged and was written anew from
@@ -664,8 +685,7 @@ impl<D: BlockDevice> Duff<D> {
         let (mut node, _) = self.resolve(&path::normalize(path::ROOT, path))?;
         self.begin()?;
         let mut change = Change::default();
-        let all = Access::OWNER_READS | Access::OWNER_WRITES | Access::OTHERS_READ | Access::OTHERS_WRITE;
-        node.access = Access { mode: access.mode & all, ..access };
+        node.access = Access { mode: access.mode & ALL_RIGHTS, ..access };
         self.store_node(&mut change, &node)?;
         self.commit(change, None)
     }
@@ -701,8 +721,8 @@ impl<D: BlockDevice> Duff<D> {
             return Ok(());
         }
         self.finish_removal();
-        if self.journal.has_work() {
-            return self.empty_log();
+        while self.journal.has_work() {
+            self.empty_log()?;
         }
         if self.store.is_unsynced() {
             self.flush()?;

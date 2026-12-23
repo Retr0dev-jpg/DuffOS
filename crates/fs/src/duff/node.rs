@@ -1,5 +1,6 @@
 //! Nodes, one for each file and folder, and where their contents are.
 
+use alloc::boxed::Box;
 use alloc::collections::BTreeSet;
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -21,6 +22,9 @@ const BLOCK_EXTENTS_AT: usize = 24;
 const NAME_AT: usize = 176;
 /// Longest name in bytes.
 pub const MAX_NAME_BYTES: usize = 255;
+/// Every bit a mode can have.
+pub const ALL_RIGHTS: u16 =
+    Access::OWNER_READS | Access::OWNER_WRITES | Access::OTHERS_READ | Access::OTHERS_WRITE;
 
 /// What a node is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -105,33 +109,55 @@ impl Node {
 
     /// What is left of a node that is not in use any more. Whoever has lost the
     /// map sees by it that there is nothing.
-    fn encode_free(&self, id: VolumeId) -> [u8; NODE_BYTES] {
+    pub fn encode_free(number: u32, generation: u32, id: VolumeId) -> [u8; NODE_BYTES] {
         let mut raw = [0; NODE_BYTES];
-        put_u32(&mut raw, 4, self.number);
-        put_u32(&mut raw, 8, self.generation);
-        id.seal(self.number, &mut raw);
+        put_u32(&mut raw, 4, number);
+        put_u32(&mut raw, 8, generation);
+        id.seal(number, &mut raw);
         raw
     }
+}
 
-    fn decode(raw: &[u8], number: u32, id: VolumeId) -> Result<Self, FsError> {
-        if !id.is_whole(number, raw) || u32_at(raw, 4) != number {
-            return Err(FsError::Corrupt("node"));
+/// What there is at the place of a node.
+pub enum Found {
+    /// Something that is in use, and what is wrong with it if something is. The
+    /// rest of it can be believed: its sum is right.
+    Node(Box<Node>, Option<FsError>),
+    /// A node that says it is free.
+    Free,
+    /// The sum is right, but there is no such kind of node.
+    Nonsense,
+    /// The sum is wrong. Where the node is in use that is damage, everywhere
+    /// else there may never have been one.
+    Damaged,
+}
+
+impl Found {
+    fn read(raw: &[u8], number: u32, id: VolumeId) -> Self {
+        if !id.is_whole(number, raw) {
+            return Found::Damaged;
         }
         let kind = match raw[12] {
-            0 => return Err(FsError::Corrupt("a folder leads to nothing")),
+            0 => return Found::Free,
             1 => Kind::File,
             2 => Kind::Folder,
-            _ => return Err(FsError::Corrupt("node of an unknown kind")),
+            _ => return Found::Nonsense,
         };
-        let extents = u32_at(raw, 52);
-        let in_node = raw[56] as usize;
-        if in_node != (extents as usize).min(IN_NODE) || (u32_at(raw, 48) == 0) != (extents as usize <= IN_NODE) {
-            return Err(FsError::Corrupt("number of extents"));
+        let mut wrong = (u32_at(raw, 4) != number).then_some(FsError::Corrupt("node"));
+        // Of two numbers that do not agree the larger one leads to more.
+        let in_node = (raw[56] as usize).min(IN_NODE);
+        let extents = u32_at(raw, 52).max(in_node as u32);
+        let agree = in_node == (extents as usize).min(IN_NODE) && u32_at(raw, 52) == extents;
+        if !agree || raw[56] as usize != in_node || (u32_at(raw, 48) == 0) != (extents as usize <= IN_NODE) {
+            wrong = wrong.or(Some(FsError::Corrupt("number of extents")));
         }
         let mut first_extents = [(0, 0); IN_NODE];
         first_extents[..in_node].iter_mut().zip(extents_in(&raw[EXTENTS_AT..])).for_each(|(to, from)| *to = from);
-        let name = &raw[NAME_AT..NAME_AT + raw[57] as usize];
-        Ok(Self {
+        let name = core::str::from_utf8(&raw[NAME_AT..NAME_AT + raw[57] as usize]);
+        if name.is_err() {
+            wrong = wrong.or(Some(FsError::Corrupt("name of a file")));
+        }
+        let node = Node {
             number,
             generation: u32_at(raw, 8),
             kind,
@@ -140,11 +166,12 @@ impl Node {
             size: u64_at(raw, 24),
             made: u64_at(raw, 32) as i64,
             changed: u64_at(raw, 40) as i64,
-            name: core::str::from_utf8(name).map_err(|_| FsError::Corrupt("name of a file"))?.into(),
+            name: name.unwrap_or_default().into(),
             extent_block: u32_at(raw, 48),
             extents,
             first_extents,
-        })
+        };
+        Found::Node(Box::new(node), wrong)
     }
 }
 
@@ -173,10 +200,26 @@ pub struct Run {
 pub struct Contents {
     pub runs: Vec<Run>,
     /// The extent blocks, in their order.
-    extent_blocks: Vec<u32>,
+    pub extent_blocks: Vec<u32>,
+}
+
+/// How many extent blocks it takes for so many runs.
+fn extent_blocks_for(runs: usize) -> usize {
+    runs.saturating_sub(IN_NODE).div_ceil(IN_BLOCK)
 }
 
 impl Contents {
+    /// The contents that have these blocks, in this order. Of `extent_blocks` as
+    /// many are kept as it takes.
+    pub fn from_blocks(blocks: &[u32], extent_blocks: Vec<u32>) -> Self {
+        let mut contents = Self { runs: Vec::new(), extent_blocks };
+        for block in blocks {
+            contents.push(*block, 1);
+        }
+        contents.truncate(blocks.len() as u32);
+        contents
+    }
+
     /// How many blocks there are.
     pub fn blocks(&self) -> u32 {
         self.runs.last().map_or(0, |run| run.at + run.blocks)
@@ -207,6 +250,20 @@ impl Contents {
         }
     }
 
+    /// Takes away everything behind this many blocks, and the extent blocks that
+    /// are not needed for the rest.
+    pub fn truncate(&mut self, blocks: u32) {
+        while let Some(more) = self.blocks().checked_sub(blocks).filter(|more| *more > 0) {
+            self.cut(more.min(self.runs.last().map_or(0, |run| run.blocks)));
+        }
+        self.extent_blocks.truncate(extent_blocks_for(self.runs.len()));
+    }
+
+    /// How many extent blocks are missing for these runs.
+    pub fn missing_extent_blocks(&self) -> usize {
+        extent_blocks_for(self.runs.len()).saturating_sub(self.extent_blocks.len())
+    }
+
     /// The parts of these bytes of the contents that lie in one piece each:
     /// the first byte on the volume, and how many there are.
     pub fn places(&self, offset: u64, bytes: u64) -> impl Iterator<Item = (u64, u64)> + '_ {
@@ -233,8 +290,8 @@ impl Contents {
 }
 
 impl<D: BlockDevice> Duff<D> {
-    /// Reads a node that is in use.
-    pub(super) fn node(&mut self, change: &Change, number: u32) -> Result<Node, FsError> {
+    /// Looks what is at the place of a node.
+    pub(super) fn find_node(&mut self, change: &Change, number: u32) -> Result<Found, FsError> {
         let layout = self.store.layout;
         if number == 0 || number >= layout.nodes {
             return Err(FsError::Corrupt("a node that is not on the volume"));
@@ -242,7 +299,18 @@ impl<D: BlockDevice> Duff<D> {
         let (block, place) = layout.node_place(number);
         let id = self.store.id;
         let nodes = self.store.view(change, block, Part::Nodes)?;
-        let node = Node::decode(&nodes[place..place + NODE_BYTES], number, id)?;
+        Ok(Found::read(&nodes[place..place + NODE_BYTES], number, id))
+    }
+
+    /// Reads a node that is in use.
+    pub(super) fn node(&mut self, change: &Change, number: u32) -> Result<Node, FsError> {
+        let node = match self.find_node(change, number)? {
+            Found::Node(node, None) => *node,
+            Found::Node(_, Some(wrong)) => return Err(wrong),
+            Found::Free => return Err(FsError::Corrupt("a folder leads to nothing")),
+            Found::Nonsense => return Err(FsError::Corrupt("node of an unknown kind")),
+            Found::Damaged => return Err(FsError::Corrupt("node")),
+        };
         let right = if number < FIRST_FREE_NODE {
             // The two that are always there are entered nowhere.
             node.is_folder() && node.name.is_empty() && node.parent == number
@@ -258,7 +326,7 @@ impl<D: BlockDevice> Duff<D> {
         self.put_node(change, node.number, &raw)
     }
 
-    fn put_node(&mut self, change: &mut Change, number: u32, raw: &[u8; NODE_BYTES]) -> Result<(), FsError> {
+    pub(super) fn put_node(&mut self, change: &mut Change, number: u32, raw: &[u8; NODE_BYTES]) -> Result<(), FsError> {
         let (block, place) = self.store.layout.node_place(number);
         let nodes = self.store.image(change, block, Part::Nodes)?;
         nodes[place..place + NODE_BYTES].copy_from_slice(raw);
@@ -267,23 +335,51 @@ impl<D: BlockDevice> Duff<D> {
 
     /// Finds out where the contents of a node are.
     pub(super) fn contents(&mut self, change: &Change, node: &Node) -> Result<Contents, FsError> {
+        match self.contents_until_wrong(change, node)? {
+            (contents, None) => Ok(contents),
+            (_, Some(wrong)) => Err(wrong),
+        }
+    }
+
+    /// The same up to the first thing that is wrong, and what that is. An error
+    /// is one of the disk.
+    pub(super) fn contents_until_wrong(
+        &mut self,
+        change: &Change,
+        node: &Node,
+    ) -> Result<(Contents, Option<FsError>), FsError> {
+        let mut contents = Contents::default();
+        let wrong = match self.follow_extents(change, node, &mut contents) {
+            Ok(()) if contents.blocks() as u64 == node.blocks() => None,
+            Ok(()) => Some(FsError::Corrupt("a file does not have as many blocks as its size says")),
+            Err(wrong @ FsError::Corrupt(_)) => Some(wrong),
+            Err(error) => return Err(error),
+        };
+        // The last extent block may have led to nothing that can be used.
+        contents.truncate(contents.blocks());
+        Ok((contents, wrong))
+    }
+
+    fn follow_extents(&mut self, change: &Change, node: &Node, contents: &mut Contents) -> Result<(), FsError> {
         let layout = self.store.layout;
         let wrong = FsError::Corrupt("list of extents");
-        let mut contents = Contents::default();
         let mut left = node.extents as usize - node.in_node();
+        // No more than the size asks for, nor than there are at all: that ends
+        // whatever is wrong here.
+        let most = node.blocks().min(layout.blocks as u64) as u32;
         let add = |contents: &mut Contents, (start, blocks): Extent| {
-            // No more than the size asks for, nor than there are at all: that
-            // ends whatever is wrong here.
-            let total = contents.blocks() as u64 + blocks as u64;
-            if !layout.is_data(start, blocks) || total > node.blocks().min(layout.blocks as u64) {
+            let at = contents.blocks();
+            if !layout.is_data(start, blocks) {
                 return Err(wrong);
             }
-            let at = contents.blocks();
-            contents.runs.push(Run { at, start, blocks });
-            Ok(())
+            let there = blocks.min(most - at);
+            if there > 0 {
+                contents.runs.push(Run { at, start, blocks: there });
+            }
+            if there == blocks { Ok(()) } else { Err(wrong) }
         };
         for extent in &node.first_extents[..node.in_node()] {
-            add(&mut contents, *extent)?;
+            add(contents, *extent)?;
         }
         let mut next = node.extent_block;
         while next != 0 {
@@ -295,7 +391,7 @@ impl<D: BlockDevice> Duff<D> {
             }
             contents.extent_blocks.push(next);
             for extent in extents_in(&block[BLOCK_EXTENTS_AT..]).take(count) {
-                add(&mut contents, extent)?;
+                add(contents, extent)?;
             }
             left -= count;
             next = u32_at(block, 16);
@@ -303,10 +399,7 @@ impl<D: BlockDevice> Duff<D> {
                 return Err(wrong);
             }
         }
-        if contents.blocks() as u64 != node.blocks() {
-            return Err(FsError::Corrupt("a file does not have as many blocks as its size says"));
-        }
-        Ok(contents)
+        Ok(())
     }
 
     /// Writes a node and where its contents are. `from` is the first of the
@@ -318,7 +411,7 @@ impl<D: BlockDevice> Duff<D> {
         contents: &mut Contents,
         from: usize,
     ) -> Result<(), FsError> {
-        let needed = contents.runs.len().saturating_sub(IN_NODE).div_ceil(IN_BLOCK);
+        let needed = extent_blocks_for(contents.runs.len());
         let mut changed = from.saturating_sub(IN_NODE) / IN_BLOCK;
         if needed != contents.extent_blocks.len() {
             // The last one that stays has another one behind it now, or none.
@@ -333,21 +426,26 @@ impl<D: BlockDevice> Duff<D> {
         let first_new = contents.extent_blocks.len();
         let new = self.allocate(change, None, (needed - first_new) as u32)?;
         contents.extent_blocks.extend(new.iter().flat_map(|(start, blocks)| *start..start + blocks));
+        self.put_contents(change, node, contents, changed)
+    }
 
-        for index in changed..needed {
-            let block = contents.extent_blocks[index];
-            let image: &mut Block = if index < first_new {
-                self.store.image(change, block, Part::Extents)?
-            } else {
-                self.store.new_image(change, block, Part::Extents)
-            };
+    /// Writes a node and those of its extent blocks from `changed` on, of which
+    /// there are as many as it takes.
+    pub(super) fn put_contents(
+        &mut self,
+        change: &mut Change,
+        node: &mut Node,
+        contents: &Contents,
+        changed: usize,
+    ) -> Result<(), FsError> {
+        for index in changed..contents.extent_blocks.len() {
+            let image: &mut Block = self.store.new_image(change, contents.extent_blocks[index], Part::Extents);
             let runs = contents.runs[IN_NODE + index * IN_BLOCK..].iter().take(IN_BLOCK);
             let extents: Vec<Extent> = runs.map(|run| (run.start, run.blocks)).collect();
             put_u32(image, 8, node.number);
             put_u32(image, 12, index as u32);
             put_u32(image, 16, contents.extent_blocks.get(index + 1).copied().unwrap_or(0));
             put_u32(image, 20, extents.len() as u32);
-            image[BLOCK_EXTENTS_AT..].fill(0);
             put_extents(&mut image[BLOCK_EXTENTS_AT..], &extents);
         }
 
@@ -407,7 +505,7 @@ impl<D: BlockDevice> Duff<D> {
 
     /// The last of a node that has nothing any more.
     fn end_node(&mut self, change: &mut Change, node: &Node) -> Result<(), FsError> {
-        self.put_node(change, node.number, &node.encode_free(self.store.id))?;
+        self.put_node(change, node.number, &Node::encode_free(node.number, node.generation, self.store.id))?;
         self.free_node(change, node.number)
     }
 
@@ -429,7 +527,7 @@ impl<D: BlockDevice> Duff<D> {
                 let start = last.start.max((end - 1) / MAP_BITS * MAP_BITS);
                 maps.insert(start / MAP_BITS);
                 // The extent block goes with the last extent that is in it.
-                let extent_blocks = (contents.runs.len() - 1).saturating_sub(IN_NODE).div_ceil(IN_BLOCK);
+                let extent_blocks = extent_blocks_for(contents.runs.len() - 1);
                 maps.extend(contents.extent_blocks[extent_blocks..].iter().map(|block| block / MAP_BITS));
                 if maps.len() > limit {
                     break;
@@ -456,8 +554,7 @@ impl<D: BlockDevice> Duff<D> {
 /// The nodes a new volume has: its root folder and the attic, whose folder
 /// block is `attic_block`.
 pub fn first_nodes(owner: u32, now: i64, attic_block: u32) -> [Node; 2] {
-    let all = Access::OWNER_READS | Access::OWNER_WRITES | Access::OTHERS_READ | Access::OTHERS_WRITE;
-    let root = Node::new(ROOT, Kind::Folder, ROOT, "", Access { owner, mode: all }, now);
+    let root = Node::new(ROOT, Kind::Folder, ROOT, "", Access { owner, mode: ALL_RIGHTS }, now);
     let mut attic = Node::new(ATTIC, Kind::Folder, ATTIC, "", Access { owner: 0, mode: 0 }, now);
     attic.size = BLOCK_BYTES as u64;
     attic.extents = 1;

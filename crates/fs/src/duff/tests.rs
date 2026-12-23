@@ -144,6 +144,9 @@ fn story() -> Vec<Step> {
         Step::Append("/pieces.bin".into(), dice.bytes(5000)),
         Step::Replace("/dir/second".into(), "/pieces.bin".into()),
         Step::Settle,
+        // Into blocks that were free before: records of the old epoch have the
+        // sums of what was in them.
+        Step::Write("/again.txt".into(), dice.bytes(9000)),
         Step::Rename("/new folder/Sub of dir".into(), "/new folder/SUB OF DIR".into()),
         Step::Replace("/crowd/one more".into(), "/dir/free".into()),
         Step::Remove("/new folder/Sub of dir/deep.txt".into()),
