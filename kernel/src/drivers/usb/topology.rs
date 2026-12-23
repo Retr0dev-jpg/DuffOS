@@ -45,8 +45,10 @@ const SETTLE_QUIET_MS: u64 = 100;
 const SETTLE_MAX_MS: u64 = 2_000;
 /// The same for the ports of hubs: how long nothing must have come up on them,
 /// and how much longer it may take for each hub in a row. A device has a tenth of
-/// a second to show up after its port got power (USB 2.0, section 7.1.7.3).
-const HUB_QUIET_MS: u64 = 200;
+/// a second to show up after its port got power (USB 2.0, section 7.1.7.3). But a
+/// stick is a small computer that has to start, a slow one takes longer, and if it
+/// is the disk with the system, everything depends on it.
+const HUB_QUIET_MS: u64 = 500;
 const HUB_SETTLE_MAX_MS: u64 = 1_000;
 /// Time a new connection has to last before the device is talked to.
 const DEBOUNCE_MS: u64 = 100;
@@ -109,13 +111,21 @@ fn port_write(place: Place, bits: u32) {
     });
 }
 
-/// Whether a device is connected to a port right now. `hub` is the hub the port
-/// belongs to; without one it is the port of the controller that leads to the
-/// place.
-pub fn port_connected(place: Place, hub: Option<DeviceId>) -> bool {
+/// Whether a device is connected right now to the port of the controller that
+/// leads to a place.
+fn port_connected(place: Place) -> bool {
+    port_status(place).is_some_and(|status| status.connected())
+}
+
+/// Whether the device that was found at a place is there still, and no other one:
+/// if not, it is taken out of use when its port is looked at next. `hub` is the
+/// hub it is connected to; without one it is the port of the controller that is
+/// asked.
+pub fn is_still_there(place: Place, hub: Option<DeviceId>) -> bool {
     match (hub, place.path.ports()) {
         (Some(hub), &[.., port]) => hub::still_connected(hub, port),
-        _ => port_status(place).is_some_and(|status| status.connected()),
+        _ => port_status(place)
+            .is_some_and(|status| status.connected() && status.changes() & PortStatus::CONNECT_CHANGE == 0),
     }
 }
 
@@ -226,7 +236,7 @@ fn reset_port(place: Place) -> Result<PortStatus, AttachError> {
         !status.resetting() && status.changes() & PortStatus::RESET_CHANGE != 0
     });
     let Some(status) = finished else {
-        return Err(if port_connected(place, None) { AttachError::PortReset } else { AttachError::Gone });
+        return Err(if port_connected(place) { AttachError::PortReset } else { AttachError::Gone });
     };
     port_write(place, status.changes());
     task::sleep_ms(RESET_RECOVERY_MS);
@@ -469,7 +479,7 @@ fn attach(place: Place, came_late: bool) -> Result<Attached, AttachError> {
             break;
         }
     }
-    Err(if port_connected(place, None) { last } else { AttachError::Gone })
+    Err(if port_connected(place) { last } else { AttachError::Gone })
 }
 
 /// What is known about a place with something on it.
@@ -660,7 +670,7 @@ fn scan_port(place: Place, records: &mut Vec<Record>, starting: bool) {
     if !starting {
         // A plug that is being pushed in makes and loses contact a few times.
         task::sleep_ms(DEBOUNCE_MS);
-        if !port_connected(place, None) {
+        if !port_connected(place) {
             return;
         }
     }

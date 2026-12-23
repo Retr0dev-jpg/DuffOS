@@ -38,6 +38,11 @@ use super::is_stopping;
 const MAX_FAILURES: u8 = 3;
 /// How many failed requests to one hub are written to the log.
 const LOGGED_FAILURES: u8 = 4;
+/// How long the driver waits after a failed request until it asks again.
+const ASK_AGAIN_MS: u64 = 10;
+
+/// The hub has sent less than an answer has.
+const TOO_SHORT: UsbError = UsbError::Transfer(completion::SHORT_PACKET);
 
 /// The driver for hubs.
 pub struct Driver;
@@ -66,6 +71,8 @@ impl ClassDriver for Driver {
                 super_speed: device.speed == Speed::Super,
                 ports: Vec::new(),
                 due: PortSet::default(),
+                failed: PortSet::default(),
+                again: PortSet::default(),
                 failures: 0,
                 logged: 0,
                 over_current: false,
@@ -124,8 +131,7 @@ fn port_status(hub: DeviceId, port: u8, super_speed: bool) -> Result<HubPort, Us
     let mut answer = [0u8; 4];
     match xhci::control(hub, layout::get_port_status(port), &[], &mut answer)? {
         4 => Ok(HubPort::parse(answer, super_speed)),
-        // Too short to be an answer.
-        _ => Err(UsbError::Transfer(completion::SHORT_PACKET)),
+        _ => Err(TOO_SHORT),
     }
 }
 
@@ -160,6 +166,10 @@ pub struct Hub {
     ports: Vec<PortMachine>,
     /// The ports that have to be looked at.
     due: PortSet,
+    /// The ports about which a request has failed in this round, and those that
+    /// have to be looked at in the next one because of that.
+    failed: PortSet,
+    again: PortSet,
     /// Requests that failed since the last good one.
     failures: u8,
     /// How many failed requests were written to the log.
@@ -185,6 +195,8 @@ impl Hub {
             .find(|reports| reports.hub == self.id)
             .map(|reports| core::mem::take(&mut reports.changed));
         self.due.extend(reported.unwrap_or_default());
+        self.due.extend(core::mem::take(&mut self.again));
+        self.failed = PortSet::default();
         if self.deaf {
             self.due.extend(PortSet::all(self.ports.len() as u8));
             // The number zero is the hub itself.
@@ -214,7 +226,7 @@ impl Hub {
                     continue;
                 }
                 while self.due.contains(number) {
-                    if is_stopping() || !topology::port_connected(self.place, None) {
+                    if is_stopping() || !topology::is_still_there(self.place, None) {
                         // The hub is about to go, and so is everything behind it.
                         self.due = PortSet::default();
                         return None;
@@ -268,7 +280,12 @@ impl Hub {
                 // What came of a request that the hub refuses shows when it is
                 // asked how the port is.
                 Ok(_) | Err(UsbError::Stall) => Ok(step),
-                Err(error) => Err(error),
+                Err(error) => {
+                    // A reset that never came is tried again when its time is
+                    // over. For the power nobody would.
+                    self.ports[number as usize - 1].power_changed();
+                    Err(error)
+                }
             }
         });
         match result {
@@ -276,25 +293,24 @@ impl Hub {
                 self.failures = 0;
                 step
             }
-            Err(error) => {
-                self.failed(number, error);
-                HubStep::Nothing
-            }
+            Err(error) => self.failed(number, error),
         }
     }
 
-    /// A request about a port has failed. The port is not looked at before the
-    /// next report.
-    fn failed(&mut self, port: u8, error: UsbError) {
+    /// A request about a port has failed. Says what to do then: ask once more, for
+    /// the hub does not report a request that it never got, and if that fails too,
+    /// go on with the other ports.
+    fn failed(&mut self, port: u8, error: UsbError) -> HubStep {
         if matches!(error, UsbError::Removed | UsbError::Controller)
-            || !topology::port_connected(self.place, self.above)
+            || !topology::is_still_there(self.place, self.above)
         {
             // Unplugged; it is taken out of use when its port is looked at.
             self.due = PortSet::default();
-            return;
+            return HubStep::Nothing;
         }
         self.failures += 1;
-        if self.failures >= MAX_FAILURES {
+        // It may be this one port that cannot be asked about.
+        if self.failures >= MAX_FAILURES && self.ask_how_it_is().is_err() {
             log_warn!(
                 "USB hub on port {} — it does not answer any more ({error}); what changes on its ports goes unnoticed",
                 self.place
@@ -303,9 +319,31 @@ impl Hub {
             self.due = PortSet::default();
             self.deaf = false;
             xhci::stop_listening(self.id, self.endpoint);
-        } else if self.logged < LOGGED_FAILURES {
+            return HubStep::Nothing;
+        }
+        let is_rare = self.logged < LOGGED_FAILURES;
+        if is_rare {
             self.logged += 1;
             log_warn!("USB hub on port {} — a request about its port {port} failed: {error}", self.place);
+        }
+        if !self.failed.contains(port) {
+            self.failed.insert(port);
+            return HubStep::Wait(ASK_AGAIN_MS);
+        }
+        // Not for ever: with a hub that takes its time to fail, the USB task would
+        // do nothing else. Then it is for the hub to report the port.
+        if is_rare {
+            self.again.insert(port);
+        }
+        HubStep::Nothing
+    }
+
+    /// Asks the hub how it is as a whole.
+    fn ask_how_it_is(&self) -> Result<HubStatus, UsbError> {
+        let mut answer = [0u8; 4];
+        match xhci::control(self.id, layout::get_hub_status(), &[], &mut answer)? {
+            4 => Ok(HubStatus::parse(answer)),
+            _ => Err(TOO_SHORT),
         }
     }
 
@@ -327,12 +365,9 @@ impl Hub {
     /// Looks at what the hub reports about itself: its own supply came or went,
     /// or everything behind it together draws too much current.
     fn look_at_all_of_it(&mut self) {
-        let mut answer = [0u8; 4];
-        let result = xhci::control(self.id, layout::get_hub_status(), &[], &mut answer);
-        let status = match result {
-            Ok(4) => HubStatus::parse(answer),
+        let Ok(status) = self.ask_how_it_is() else {
             // It says so again with its next report.
-            _ => return,
+            return;
         };
         let mut changed = status.over_current() != self.over_current;
         for acknowledgement in status.acknowledgements() {
@@ -412,7 +447,7 @@ impl Function for Hub {
         let Ok(Some(code)) = xhci::report_failure(self.id, self.endpoint) else {
             return;
         };
-        if !topology::port_connected(self.place, self.above) {
+        if !topology::is_still_there(self.place, self.above) {
             return;
         }
         let failures = REPORTS.lock().iter_mut().find(|reports| reports.hub == self.id).map(|reports| {
