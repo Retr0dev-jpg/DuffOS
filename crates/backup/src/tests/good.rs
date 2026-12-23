@@ -488,3 +488,30 @@ fn a_computer_gets_a_folder_of_its_own() {
         assert_eq!(crate::folder_name(computer), folder);
     }
 }
+
+#[test]
+fn pieces_of_their_full_size_are_written_and_read_in_steps() {
+    const MIB: usize = 1024 * 1024;
+    let mut rng = Rng::new(70);
+    let mut source = Memory::default();
+    let noise = rng.bytes(20 * MIB + 3);
+    source.put("/Home/film", &noise, NOW - DAY);
+    source.put("/Home/log", &rng.text(17 * MIB), NOW - DAY);
+    // What can be packed at its beginning only, and what can at its end only.
+    source.put("/Home/begins well", &[&vec![b' '; 2 * MIB][..], &noise[..9 * MIB]].concat(), NOW - DAY);
+    source.put("/Home/ends well", &[&noise[..2 * MIB], &vec![b' '; 9 * MIB][..]].concat(), NOW - DAY);
+    let mut volume = Memory::default();
+    let plan = plan(&mut source, &What { paths: &home(), without: &[] }).unwrap();
+    let mut store = Store::open(&mut volume, HERE);
+    let done = store.back_up(&mut source, &plan, SETTINGS, moment(NOW), &mut |_| true).unwrap();
+    assert_eq!((done.files, done.bytes), (4, (20 + 17 + 11 + 11) * MIB as u64 + 3));
+    assert_gives_back(&mut volume, done.name, &source);
+    // Packed are the log and what begins well. With what does not, nobody goes on until
+    // its end.
+    let is_plain = |path: &&String| path.contains("/objects/") && !path.ends_with(".gz");
+    let mut plain: Vec<usize> = volume.paths().iter().filter(is_plain).filter_map(|path| Some(volume.get(path)?.len())).collect();
+    plain.sort();
+    assert_eq!(plain, [SETTINGS[0].1.len(), 4 * MIB + 3, 11 * MIB, 16 * MIB]);
+    let (restored, _) = restore_into(&mut volume, done.name, EVERYTHING, &mut source, Answer::Stop);
+    assert_eq!((restored.same, restored.files), (4, 0));
+}
