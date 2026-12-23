@@ -16,8 +16,13 @@
 //! a mistake here, so a test of the build tool reads this file
 //! (`xtask/tests/barriers.rs`).
 
-use core::arch::asm;
+use core::arch::{asm, global_asm};
 use core::marker::PhantomData;
+
+use duffos_kcore::fpu::Answer;
+/// Goes between the check of a number that a program has chosen and its first
+/// use as a place in memory; see there.
+pub use duffos_kcore::speculation::barrier as speculation_barrier;
 
 /// RFLAGS interrupt-enable bit.
 const RFLAGS_IF: u64 = 1 << 9;
@@ -187,6 +192,13 @@ pub struct CpuidResult {
     pub edx: u32,
 }
 
+impl From<CpuidResult> for Answer {
+    fn from(result: CpuidResult) -> Self {
+        let CpuidResult { eax, ebx, ecx, edx } = result;
+        Answer { eax, ebx, ecx, edx }
+    }
+}
+
 /// Executes CPUID for the given leaf and sub-leaf.
 pub fn cpuid(leaf: u32, subleaf: u32) -> CpuidResult {
     let (eax, ebx, ecx, edx): (u32, u32, u32, u32);
@@ -235,6 +247,95 @@ pub unsafe fn wrmsr(msr: u32, value: u64) {
         asm!("wrmsr", in("ecx") msr, in("eax") value as u32, in("edx") (value >> 32) as u32,
              options(nostack, preserves_flags))
     }
+}
+
+// Reading and writing a model-specific register that may not be there. System V
+// calling convention: the number of the register (RDI) and what is to be written
+// (RSI). What comes back is an `MsrAnswer`: the value in RAX, and in RDX whether
+// the processor has done it. If it refuses, it raises a general protection fault
+// at the one instruction, and `way_on_after` sends it to the last part.
+global_asm!(
+    r#"
+    .text
+    .p2align 4
+    .global duffos_try_rdmsr
+    duffos_try_rdmsr:
+        mov ecx, edi
+    .global duffos_rdmsr_that_may_fail
+    duffos_rdmsr_that_may_fail:
+        rdmsr
+        shl rdx, 32
+        or rax, rdx
+        mov edx, 1
+        ret
+
+    .p2align 4
+    .global duffos_try_wrmsr
+    duffos_try_wrmsr:
+        mov ecx, edi
+        mov rax, rsi
+        mov rdx, rsi
+        shr rdx, 32
+    .global duffos_wrmsr_that_may_fail
+    duffos_wrmsr_that_may_fail:
+        wrmsr
+        mov edx, 1
+        ret
+
+    .global duffos_msr_refused
+    duffos_msr_refused:
+        xor eax, eax
+        xor edx, edx
+        ret
+    "#
+);
+
+/// What the two functions below return.
+#[repr(C)]
+struct MsrAnswer {
+    value: u64,
+    /// Zero if the processor has refused.
+    done: u64,
+}
+
+unsafe extern "sysv64" {
+    // See the assembly above.
+    fn duffos_try_rdmsr(msr: u32) -> MsrAnswer;
+    fn duffos_try_wrmsr(msr: u32, value: u64) -> MsrAnswer;
+    // Of these only the addresses are used.
+    static duffos_rdmsr_that_may_fail: u8;
+    static duffos_wrmsr_that_may_fail: u8;
+    static duffos_msr_refused: u8;
+}
+
+/// Reads a model-specific register that may not be there: some are announced by
+/// nothing, and a virtual machine may announce one and refuse it all the same.
+/// The handlers of exceptions must be installed.
+pub fn try_rdmsr(msr: u32) -> Option<u64> {
+    // SAFETY: reading a register has no side effects, and where there is none the
+    // exception is taken care of (`way_on_after`).
+    let answer = unsafe { duffos_try_rdmsr(msr) };
+    (answer.done != 0).then_some(answer.value)
+}
+
+/// Writes a model-specific register that may not be there, or may not take the
+/// value. Returns whether it was written. The handlers of exceptions must be
+/// installed.
+///
+/// # Safety
+///
+/// If the register exists and takes the value, that must be right for the kernel.
+/// Many of them change how the CPU executes code.
+pub unsafe fn try_wrmsr(msr: u32, value: u64) -> bool {
+    // SAFETY: guaranteed by the caller; and as above.
+    unsafe { duffos_try_wrmsr(msr, value) }.done != 0
+}
+
+/// Where the kernel goes on after a general protection fault at `address`, if the
+/// instruction there is one of the two that may fail.
+pub fn way_on_after(address: u64) -> Option<u64> {
+    let may_fail = [&raw const duffos_rdmsr_that_may_fail, &raw const duffos_wrmsr_that_may_fail];
+    may_fail.iter().any(|&place| place as u64 == address).then_some(&raw const duffos_msr_refused as u64)
 }
 
 /// Has everything written to memory so far be there for the other processors
@@ -330,6 +431,9 @@ pub fn invalidate_page(address: u64) {
     unsafe { asm!("invlpg [{}]", in(reg) address, options(nostack, preserves_flags)) }
 }
 
+/// CR4: a program cannot ask where the kernel has its tables (`sgdt`, `sidt`,
+/// `sldt`, `str`, `smsw`).
+const CR4_UMIP: u64 = 1 << 11;
 /// CR4: the kernel never runs code from pages a program can reach.
 const CR4_SMEP: u64 = 1 << 20;
 /// CR4: the kernel never reads or writes pages a program can reach.
@@ -342,18 +446,22 @@ pub struct ProgramProtection {
     pub smep: bool,
     /// Supervisor mode access prevention.
     pub smap: bool,
+    /// User mode instruction prevention.
+    pub umip: bool,
 }
 
 /// Prepares the CPU for code that is not the kernel's: where the CPU can do
 /// it, the kernel is kept from running or touching anything in the memory of a
 /// program by mistake. The kernel reaches the memory of a program through its
 /// own map of physical memory, never through the program's addresses, so this
-/// costs nothing.
+/// costs nothing. And a program is kept from asking the CPU where the tables of
+/// the kernel are, which would help it to find what it is not to know.
 pub fn protect_from_programs() -> ProgramProtection {
-    let features = if cpuid(0, 0).eax >= 7 { cpuid(7, 0).ebx } else { 0 };
+    let features = if cpuid(0, 0).eax >= 7 { cpuid(7, 0) } else { CpuidResult::default() };
     let protection = ProgramProtection {
-        smep: features & 1 << 7 != 0,
-        smap: features & 1 << 20 != 0,
+        smep: features.ebx & 1 << 7 != 0,
+        smap: features.ebx & 1 << 20 != 0,
+        umip: features.ecx & 1 << 2 != 0,
     };
     let mut cr4 = read_cr4();
     if protection.smep {
@@ -362,9 +470,12 @@ pub fn protect_from_programs() -> ProgramProtection {
     if protection.smap {
         cr4 |= CR4_SMAP;
     }
-    // SAFETY: the two bits of CR4 are only set where CPUID reports the
-    // feature, and no kernel mapping carries the user bit, so neither can
-    // make a kernel access fail.
+    if protection.umip {
+        cr4 |= CR4_UMIP;
+    }
+    // SAFETY: the three bits of CR4 are only set where CPUID reports the
+    // feature, and no kernel mapping carries the user bit, so the first two
+    // cannot make a kernel access fail. The third is about programs alone.
     unsafe { write_cr4(cr4) };
     protection
 }

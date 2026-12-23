@@ -22,7 +22,7 @@
 use core::arch::asm;
 use core::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
-use duffos_kcore::fpu::{Answer, Clean, ROOM, Support};
+use duffos_kcore::fpu::{Clean, ROOM, Support};
 
 use super::cpu::{self, IrqGuard};
 use super::percpu::{self, PerCpu};
@@ -107,15 +107,7 @@ impl Registers {
 }
 
 fn detect() -> Support {
-    Support::of(|leaf, part| {
-        let answer = cpu::cpuid(leaf, part);
-        Answer {
-            eax: answer.eax,
-            ebx: answer.ebx,
-            ecx: answer.ecx,
-            edx: answer.edx,
-        }
-    })
+    Support::of(|leaf, part| cpu::cpuid(leaf, part).into())
 }
 
 /// Finds out what the processor has and lets programs use it. Must be called

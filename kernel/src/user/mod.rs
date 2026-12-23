@@ -58,8 +58,9 @@ use core::fmt;
 use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use duffos_kcore::fpu::Support;
+use duffos_kcore::speculation::Measures;
 
-use crate::arch::{cpu, fpu, gdt};
+use crate::arch::{cpu, fpu, gdt, speculation};
 use crate::mm::memmap::PAGE_SIZE;
 use crate::mm::paging::{self, MapError};
 use crate::mm::phys;
@@ -102,6 +103,9 @@ pub struct UserSpace {
     pub levels: u8,
     /// What the CPU keeps the kernel from doing by mistake.
     pub protection: cpu::ProgramProtection,
+    /// What keeps a program from finding out things by how the CPU guesses, on
+    /// the first processor.
+    pub measures: Measures,
     /// The registers for floating-point numbers and vectors.
     pub registers: Support,
 }
@@ -134,6 +138,7 @@ pub fn init() -> Result<UserSpace, InitError> {
     }
     let layout = paging::user_layout().map_err(InitError::Layout)?;
     let protection = cpu::protect_from_programs();
+    let measures = speculation::apply();
     let registers = fpu::init();
     let reserved = crate::mm::user::init();
     let (_, tracked) = phys::frame_counts();
@@ -145,6 +150,7 @@ pub fn init() -> Result<UserSpace, InitError> {
         reserved: reserved as u64 * PAGE_SIZE,
         levels: layout.levels,
         protection,
+        measures,
         registers,
     })
 }

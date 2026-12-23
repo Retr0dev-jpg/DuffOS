@@ -25,10 +25,15 @@ pub fn start_user_space() {
     );
     let support = |on: bool| if on { "on" } else { "not supported by this CPU" };
     log_ok!(
-        "Shielded the kernel from programs (execution prevention {}, access prevention {})",
+        "Shielded the kernel from programs (execution prevention {}, access prevention {}, hiding of its tables {})",
         support(space.protection.smep),
-        support(space.protection.smap)
+        support(space.protection.smap),
+        support(space.protection.umip)
     );
+    log_ok!("Guarded against speculation ({})", space.measures);
+    for hole in space.measures.open() {
+        log_info!("Left open to speculation: {hole}");
+    }
     log_ok!(
         "Enabled the floating-point and vector registers for programs ({}; {} bytes for each thread, saved with {})",
         space.registers,

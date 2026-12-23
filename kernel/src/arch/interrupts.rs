@@ -17,6 +17,7 @@ use core::arch::{asm, global_asm};
 use core::mem::size_of;
 use core::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
+use super::cpu;
 use super::gdt::{self, DescriptorTablePointer, KERNEL_CODE_SELECTOR};
 use crate::irq;
 use crate::sync::HardwareCell;
@@ -48,6 +49,7 @@ pub mod vector {
     pub const NMI: u64 = 2;
     pub const BREAKPOINT: u64 = 3;
     pub const DOUBLE_FAULT: u64 = 8;
+    pub const GENERAL_PROTECTION: u64 = 13;
     pub const PAGE_FAULT: u64 = 14;
     pub const MACHINE_CHECK: u64 = 18;
 }
@@ -279,12 +281,20 @@ pub fn unregister_handler(vector: u8) {
 
 /// Raises a breakpoint exception and checks that the handler ran and returned
 /// to the next instruction. Proves that the IDT, the entry stubs and `iretq`
-/// work before anything depends on them.
+/// work before anything depends on them. Then writes a register that refuses it,
+/// which must not stop the kernel.
 pub fn self_test() -> bool {
+    /// The rights of pages of the kernel by their keys (IA32_PKRS). Where it
+    /// exists, its upper half has to be zero.
+    const PROTECTION_KEYS: u32 = 0x6E1;
     let before = BREAKPOINTS.load(Ordering::SeqCst);
     // SAFETY: the breakpoint handler only increments a counter and returns.
     // The counter is memory, hence no `nomem`.
     unsafe { asm!("int3", options(nostack)) };
+    // Some virtual machines let every write pass, so the answer says nothing.
+    // What counts is that the kernel goes on.
+    // SAFETY: no processor takes the value.
+    unsafe { cpu::try_wrmsr(PROTECTION_KEYS, 1 << 32) };
     BREAKPOINTS.load(Ordering::SeqCst) == before + 1
 }
 
@@ -318,6 +328,13 @@ extern "sysv64" fn interrupt_dispatch(frame: &mut InterruptFrame) {
         }
         if vector == vector::BREAKPOINT {
             BREAKPOINTS.fetch_add(1, Ordering::SeqCst);
+            return;
+        }
+        if vector == vector::GENERAL_PROTECTION
+            && let Some(way_on) = cpu::way_on_after(frame.rip)
+        {
+            // The kernel has tried a register that this processor does not have.
+            frame.rip = way_on;
             return;
         }
         crate::panic::fatal_exception(frame);

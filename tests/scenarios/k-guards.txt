@@ -1,0 +1,41 @@
+# Phase 7, step 5.14: the guards against a processor that guesses. The log says
+# what is on and what this processor is left open to. QEMU offers hardly any of
+# it and has nothing that guesses, so what is seen here is that the kernel asks,
+# says what it has found, and goes on; which processor needs what is a test of
+# crates/kcore.
+option features test-mirror,start-windows
+wait-serial "[  OK  ] Installed CPU exception handlers (breakpoint round trip verified)" 120
+wait-serial "[  OK  ] Shielded the kernel from programs (execution prevention on, access prevention on, hiding of its tables on)" 60
+wait-serial "[  OK  ] Guarded against speculation (Meltdown: not affected; bounds: lfence; branches: a filled return buffer; buffers: not affected)" 10
+wait-serial "[ INFO ] Left open to speculation: branches in the kernel (the processor offers no IBRS; newer firmware may bring it)" 10
+wait-serial "[ INFO ] Left open to speculation: branches of another program (the processor offers no IBPB; newer firmware may bring it)" 10
+wait-serial "[  OK  ] Verified user space (" 30
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+
+# A program cannot ask where the kernel has its tables.
+line "/samples/faults.app tables"
+wait-serial "shell| faults: this program asks the processor where the kernel has its table of interrupts." 30
+wait-serial "shell| /samples/faults.app: the system ended it: it used an instruction or a part of the machine that is the kernel's alone (general protection fault at instruction 0x4000004" 20
+wait-serial "shell? /> " 20
+# Nor reach anything with a number that no call has: not with one behind the last
+# one, nor with a good one that has something in the upper half of the register.
+line "/samples/faults.app bad-call"
+wait-serial "shell| faults: system call 4096: refused (the system has no such call)" 30
+wait-serial "shell| faults: system call 4294967295: refused (the system has no such call)" 20
+wait-serial "shell| faults: system call 4294967301: refused (the system has no such call)" 20
+wait-serial "shell| faults: every one was refused, and I am still here." 20
+wait-serial "shell? /> " 20
+# Two programs that take turns, before each of which the processor forgets what it
+# has learned from the other one.
+line "/samples/faults.app vector"
+wait-serial " times, and mine were all there." 60
+wait-serial "shell| faults: so were those of the other one." 20
+wait-serial "shell? /> " 20
+reject-serial "this processor tells every program"
+reject-serial "NOT EVERY ONE"
+line "shutdown"
+wait-exit 60
+expect-serial "Powering off: entering ACPI sleep state S5"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

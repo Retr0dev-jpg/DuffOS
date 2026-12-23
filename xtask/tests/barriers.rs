@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 
 /// The functions whose instructions change what the CPU does with memory or
 /// with interrupts, or start a device. Nothing may be moved across them.
-const BARRIERS: [(&str, &str); 19] = [
+const BARRIERS: [(&str, &str); 21] = [
     ("arch/cpu.rs", "disable_interrupts"),
     ("arch/cpu.rs", "enable_interrupts"),
     ("arch/cpu.rs", "wait_for_interrupt"),
@@ -36,7 +36,13 @@ const BARRIERS: [(&str, &str); 19] = [
     ("arch/port.rs", "outw"),
     ("arch/port.rs", "outl"),
     ("arch/interrupts.rs", "self_test"),
+    ("arch/speculation.rs", "fill_returns"),
+    (SPECULATION, "barrier"),
 ];
+
+/// The one block that the kernel uses and that is not in its folder: programs and
+/// the crates that read files of programs have it too.
+const SPECULATION: &str = "crates/kcore/src/speculation.rs";
 
 /// The only functions of the kernel that may say `nomem`: all they do is to
 /// read a register. A new one belongs here only if that is true of it too.
@@ -179,10 +185,12 @@ fn sources(folder: &Path, found: &mut Vec<PathBuf>) {
 
 /// Every `asm!` block of the kernel with the path of its file.
 fn blocks_of_the_kernel() -> Vec<(String, Block)> {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../kernel/src");
+    let project = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let root = project.join("kernel/src");
     let mut files = Vec::new();
     sources(&root, &mut files);
-    let mut all = Vec::new();
+    let shared = blocks(&fs::read_to_string(project.join(SPECULATION)).unwrap());
+    let mut all: Vec<(String, Block)> = shared.into_iter().map(|block| (SPECULATION.to_string(), block)).collect();
     for file in files {
         let name = file.strip_prefix(&root).unwrap().to_string_lossy().replace('\\', "/");
         let source = fs::read_to_string(&file).unwrap();

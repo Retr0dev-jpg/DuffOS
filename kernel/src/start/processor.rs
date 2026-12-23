@@ -10,7 +10,7 @@ use duffos_kcore::acpi::{AddressSpace, GenericAddress};
 use duffos_registry::system::PROCESSORS;
 
 use super::{Handoff, boot_halt};
-use crate::arch::{apic, cpu, cpuinfo, gdt, interrupts, ioapic, percpu, pic, smp};
+use crate::arch::{apic, cpu, cpuinfo, gdt, interrupts, ioapic, percpu, pic, smp, speculation};
 use crate::boot::RsdpLocation;
 use crate::drivers::{pci, rtc};
 use crate::klog::{log_fail, log_info, log_ok, log_warn};
@@ -30,7 +30,7 @@ pub fn set_up_cpu() {
         info.stepping
     );
     log_info!("CPU model: {}", info.brand);
-    let mut features = FixedString::<160>::new();
+    let mut features = FixedString::<320>::new();
     for name in info.features.names() {
         let _ = write!(features, "{}{name}", if features.is_empty() { "" } else { " " });
     }
@@ -371,6 +371,9 @@ pub fn start_further_processors(handoff: &Handoff) {
                 if ahead > 0 { "ahead" } else { "behind" }
             );
         }
+    }
+    if speculation::others_have_started() {
+        log_ok!("Kept the threads of each core apart (STIBP: neither guesses by what the other one has done)");
     }
     match smp::self_test() {
         Ok(additions) => log_ok!(

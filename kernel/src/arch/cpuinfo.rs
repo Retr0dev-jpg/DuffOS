@@ -1,9 +1,13 @@
 //! CPU identification through CPUID.
 
+use duffos_kcore::speculation::{Cpu, family_and_model};
+
 use super::cpu::{CpuidResult, cpuid};
 use crate::util::FixedString;
 
-/// Feature flags the kernel cares about.
+/// Feature flags the kernel cares about. What a CPU offers against programs that
+/// watch it guess (from `md-clear` on) is for the log: whether it is used is decided
+/// in [`super::speculation`].
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Features {
     pub tsc: bool,
@@ -18,6 +22,18 @@ pub struct Features {
     pub invariant_tsc: bool,
     pub five_level_paging: bool,
     pub hypervisor: bool,
+    pub pcid: bool,
+    pub invpcid: bool,
+    pub rdrand: bool,
+    pub rdseed: bool,
+    pub umip: bool,
+    pub md_clear: bool,
+    pub ibrs: bool,
+    pub automatic_ibrs: bool,
+    pub ibpb: bool,
+    pub stibp: bool,
+    pub ssbd: bool,
+    pub arch_capabilities: bool,
 }
 
 impl Features {
@@ -36,6 +52,18 @@ impl Features {
             (self.invariant_tsc, "invariant-tsc"),
             (self.five_level_paging, "la57"),
             (self.hypervisor, "hypervisor"),
+            (self.pcid, "pcid"),
+            (self.invpcid, "invpcid"),
+            (self.rdrand, "rdrand"),
+            (self.rdseed, "rdseed"),
+            (self.umip, "umip"),
+            (self.md_clear, "md-clear"),
+            (self.ibrs, "ibrs"),
+            (self.automatic_ibrs, "automatic-ibrs"),
+            (self.ibpb, "ibpb"),
+            (self.stibp, "stibp"),
+            (self.ssbd, "ssbd"),
+            (self.arch_capabilities, "arch-capabilities"),
         ]
         .into_iter()
         .filter_map(|(present, name)| present.then_some(name))
@@ -90,22 +118,12 @@ pub fn detect() -> CpuInfo {
     push_register(&mut vendor, leaf0.ecx);
 
     let leaf1 = cpuid(1, 0);
-    let base_family = (leaf1.eax >> 8) & 0xF;
-    let base_model = (leaf1.eax >> 4) & 0xF;
-    let family = if base_family == 0xF {
-        base_family + ((leaf1.eax >> 20) & 0xFF)
-    } else {
-        base_family
-    };
-    let model = if base_family == 0x6 || base_family == 0xF {
-        base_model | ((leaf1.eax >> 16) & 0xF) << 4
-    } else {
-        base_model
-    };
+    let (family, model) = family_and_model(leaf1.eax);
 
     let max_extended = cpuid(0x8000_0000, 0).eax;
     let extended1 = if max_extended >= 0x8000_0001 { cpuid(0x8000_0001, 0) } else { none };
     let extended7 = if max_extended >= 0x8000_0007 { cpuid(0x8000_0007, 0) } else { none };
+    let extended8 = if max_extended >= 0x8000_0008 { cpuid(0x8000_0008, 0) } else { none };
     let leaf7 = if leaf0.eax >= 7 { cpuid(7, 0) } else { none };
 
     let mut brand = FixedString::<48>::new();
@@ -122,6 +140,8 @@ pub fn detect() -> CpuInfo {
         brand.push_str("unknown model");
     }
 
+    // The register that this one could name says nothing for the log.
+    let guesses = Cpu::of(|leaf, part| cpuid(leaf, part).into(), || None).bits;
     let features = Features {
         tsc: leaf1.edx & (1 << 4) != 0,
         msr: leaf1.edx & (1 << 5) != 0,
@@ -135,6 +155,18 @@ pub fn detect() -> CpuInfo {
         gigabyte_pages: extended1.edx & (1 << 26) != 0,
         invariant_tsc: extended7.edx & (1 << 8) != 0,
         five_level_paging: leaf7.ecx & (1 << 16) != 0,
+        pcid: leaf1.ecx & (1 << 17) != 0,
+        invpcid: leaf7.ebx & (1 << 10) != 0,
+        rdrand: leaf1.ecx & (1 << 30) != 0,
+        rdseed: leaf7.ebx & (1 << 18) != 0,
+        umip: leaf7.ecx & (1 << 2) != 0,
+        md_clear: guesses.empties_buffers,
+        ibrs: guesses.ibrs,
+        automatic_ibrs: guesses.automatic_ibrs,
+        ibpb: guesses.ibpb,
+        stibp: guesses.stibp,
+        ssbd: leaf7.edx & (1 << 31) != 0 || extended8.ebx & (1 << 24) != 0,
+        arch_capabilities: leaf7.edx & (1 << 29) != 0,
     };
 
     let hypervisor = features.hypervisor.then(|| {

@@ -1,0 +1,22 @@
+# The same as k-guards on a processor of 2013 (Intel Haswell). It is open to all of
+# it, and as it is here, with the microcode it was sold with, it has nothing to
+# offer against it: the log says so.
+option features test-mirror,start-windows
+option cpu Haswell
+wait-serial "[  OK  ] Shielded the kernel from programs (execution prevention on, access prevention not supported by this CPU, hiding of its tables not supported by this CPU)" 120
+wait-serial "[  OK  ] Guarded against speculation (bounds: lfence; branches: a filled return buffer)" 10
+wait-serial "[ INFO ] Left open to speculation: Meltdown (the pages of the kernel are in the tables of every program)" 10
+wait-serial "[ INFO ] Left open to speculation: branches in the kernel (the processor offers no IBRS; newer firmware may bring it)" 10
+wait-serial "[ INFO ] Left open to speculation: branches of another program (the processor offers no IBPB; newer firmware may bring it)" 10
+wait-serial "[ INFO ] Left open to speculation: buffers (the processor offers nothing to empty them; newer firmware may bring it)" 10
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "/samples/faults.app vector"
+wait-serial " times, and mine were all there." 60
+wait-serial "shell| faults: so were those of the other one." 20
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-exit 60
+expect-serial "Powering off: entering ACPI sleep state S5"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

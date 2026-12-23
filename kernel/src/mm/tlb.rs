@@ -66,6 +66,8 @@ struct Space {
     /// Physical address of the top-level table; zero if there is none in this
     /// slot.
     root: AtomicU64,
+    /// A number that no other address space has had since the start.
+    serial: AtomicU64,
     /// The processors that have it loaded, a bit for each.
     on: AtomicU64,
 }
@@ -73,6 +75,7 @@ struct Space {
 static SPACES: [Space; MAX_USER_SPACES] = [const {
     Space {
         root: AtomicU64::new(0),
+        serial: AtomicU64::new(0),
         on: AtomicU64::new(0),
     }
 }; MAX_USER_SPACES];
@@ -92,11 +95,19 @@ impl SpaceId {
     pub fn from_number(number: usize) -> Option<Self> {
         number.checked_sub(1).map(Self)
     }
+
+    /// A number that no other address space has had since the start, or will have:
+    /// the slots are used again.
+    pub fn serial(self) -> u64 {
+        SPACES[self.0].serial.load(Ordering::Relaxed)
+    }
 }
 
 /// The address space whose top-level table is at `root` can be loaded from here
 /// on. `slot` is its place among those of all programs, which was free.
 pub(super) fn register(slot: usize, root: u64) -> SpaceId {
+    static LAST: AtomicU64 = AtomicU64::new(0);
+    SPACES[slot].serial.store(LAST.fetch_add(1, Ordering::Relaxed) + 1, Ordering::Relaxed);
     SPACES[slot].root.store(root, Ordering::Release);
     SpaceId(slot)
 }

@@ -46,7 +46,7 @@ use crate::arch::cpu::{self, IrqGuard};
 use crate::arch::interrupts::{self, CALL_VECTOR, InterruptFrame, PARK_VECTOR, RESCHEDULE_VECTOR};
 use crate::arch::percpu::{self, MAX_CPUS, State};
 use crate::arch::trampoline::{Trampoline, TrampolineError};
-use crate::arch::{apic, fpu, gdt};
+use crate::arch::{apic, fpu, gdt, speculation};
 use crate::mm::paging::{self, MapError};
 use crate::mm::stacks::{self, KernelStack};
 use crate::mm::tlb;
@@ -260,6 +260,7 @@ extern "sysv64" fn arrive(number: u64) -> ! {
     // mapped by them: they are the ones that it came here with.
     unsafe { paging::activate_on_this_cpu() };
     cpu::protect_from_programs();
+    speculation::apply();
     let own = percpu::this();
     let alike = fpu::join_this_cpu();
     apic::init_this_cpu();

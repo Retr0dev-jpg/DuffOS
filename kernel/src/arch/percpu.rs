@@ -85,6 +85,10 @@ pub struct PerCpu {
     pub registers_loaded: AtomicU64,
     /// Somebody who is not a program uses the registers.
     pub registers_lent: AtomicBool,
+    /// What it has to forget before another program runs, a bit for each thing,
+    /// and which program has run here last. For [`super::speculation`] alone.
+    pub forget: AtomicU8,
+    pub program: AtomicU64,
     /// What the interrupt controllers call this processor.
     pub apic_id: AtomicU32,
     /// How far its time-stamp counter is ahead of that of processor 0. For
@@ -109,6 +113,8 @@ impl PerCpu {
             registers_of_running: AtomicU64::new(0),
             registers_loaded: AtomicU64::new(0),
             registers_lent: AtomicBool::new(false),
+            forget: AtomicU8::new(0),
+            program: AtomicU64::new(0),
             apic_id: AtomicU32::new(0),
             counter_ahead: AtomicI64::new(0),
             spin_locks: AtomicUsize::new(0),

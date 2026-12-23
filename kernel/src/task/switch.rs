@@ -9,7 +9,7 @@ use crate::arch::cpu;
 use crate::arch::fpu::{self, Area, Registers};
 use crate::arch::gdt;
 use crate::arch::percpu;
-use crate::arch::smp;
+use crate::arch::{smp, speculation};
 use crate::mm::tlb::{self, SpaceId};
 use crate::sync;
 use crate::time::Deadline;
@@ -192,7 +192,8 @@ pub(super) fn switch_to(switch: Option<Switch>) {
     next.on_cpu.store(true, Ordering::Relaxed);
     // While this processor is still on the stack of the previous task, which
     // nobody else can take over until its registers are where they belong.
-    fpu::switch(percpu::this(), &previous.registers, &next.registers);
+    let cpu = percpu::this();
+    fpu::switch(cpu, &previous.registers, &next.registers);
     let space = SpaceId::from_number(next.space.load(Ordering::Relaxed));
     // SAFETY: the stack pointer of the next task is the one that an earlier
     // switch saved, or that of the frame that was prepared for a new one;
@@ -210,8 +211,9 @@ pub(super) fn switch_to(switch: Option<Switch>) {
     // that is loaded, which cannot go away under it: whoever frees it has the
     // kernel's own put in its place first (`tlb::leave`).
     unsafe {
-        if space.is_some() {
+        if let Some(program) = space {
             tlb::enter(space);
+            speculation::enter_program(cpu, program.serial());
         }
         // An interrupt that arrives while the next task is in ring 3 must
         // land on that task's kernel stack.
