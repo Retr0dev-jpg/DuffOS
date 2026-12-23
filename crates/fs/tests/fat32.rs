@@ -1307,6 +1307,33 @@ fn a_file_that_is_copied_piece_by_piece_is_not_looked_through_at_every_piece() {
 }
 
 #[test]
+fn a_file_with_the_end_of_another_one_grows_from_where_that_one_has_grown_to() {
+    let mut volume = mount(format_small(4096));
+    volume.write("/one.bin", &[1u8; 1024], WriteMode::Replace).unwrap();
+    volume.write("/two.bin", &[2u8; 1024], WriteMode::Replace).unwrap();
+    let mut image = unmount(volume);
+    let fat = check(&image, Strictness::Clean).fat_offset;
+    let link = |image: &[u8], cluster: usize| {
+        u32::from_le_bytes(image[fat + cluster * 4..fat + cluster * 4 + 4].try_into().unwrap())
+    };
+    assert_eq!([3, 4, 5, 6].map(|cluster| link(&image, cluster)), [4, 0x0FFF_FFFF, 6, 0x0FFF_FFFF]);
+    // The damage: both files end with cluster 6.
+    image[fat + 3 * 4..fat + 4 * 4].copy_from_slice(&6u32.to_le_bytes());
+
+    let mut volume = mount(image);
+    // From here on it is remembered where both of them are.
+    read_all(&mut volume, "/one.bin");
+    read_all(&mut volume, "/two.bin");
+    volume.write("/two.bin", &[2u8; 512], WriteMode::Append).unwrap();
+    let free = volume.info().unwrap().free_bytes;
+    volume.write("/one.bin", &[1u8; 512], WriteMode::Append).unwrap();
+    // The cluster the other one has got is not lost for another new one.
+    assert_eq!(volume.info().unwrap().free_bytes, free);
+    let image = unmount(volume);
+    assert_eq!([3, 5, 6, 7].map(|cluster| link(&image, cluster)), [6, 6, 7, 0x0FFF_FFFF]);
+}
+
+#[test]
 fn folders_grow_and_reuse_freed_entries() {
     let mut volume = mount(format_small(16_384));
     volume.create_dir("/many").unwrap();
