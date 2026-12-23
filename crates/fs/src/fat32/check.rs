@@ -268,8 +268,10 @@ impl<D: BlockDevice> Fat32<D> {
             ControlFlow::Continue(())
         })?;
         // Any place on the disk can be taken for a root folder, and most look
-        // like one without an entry.
-        walk.lacks_something = walk.lost > 0 && walk.report.entries() == 0 || self.is_folder_cut_off(&walk)?;
+        // like one without an entry. A FAT that says nonsense is not the one to
+        // look for lost folders with: it can name any number of places.
+        walk.lacks_something = walk.nonsense == 0
+            && (walk.lost > 0 && walk.report.entries() == 0 || self.is_folder_cut_off(&walk)?);
         Ok(walk)
     }
 
@@ -286,19 +288,23 @@ impl<D: BlockDevice> Fat32<D> {
             }
         }
         if !walk.leftovers.open_ends.is_empty() && walk.lost > 0 {
-            // The rest of a folder is a chain that belongs to nothing.
+            // The rest of a folder is a chain that belongs to nothing, and only
+            // its first cluster is of interest: a copy that was cut short can
+            // leave millions behind it.
             let mut followed = ClusterSet::new(self.geometry.cluster_limit());
-            let mut lost = Vec::new();
-            self.fat.scan(&mut self.device, |cluster, link| {
+            self.fat.scan(&mut self.device, |_, link| {
                 if let Link::Next(next) = link {
                     followed.insert(next);
                 }
-                if matches!(link, Link::Next(_) | Link::End) && !walk.owned.contains(cluster) {
-                    lost.push(cluster);
+                ControlFlow::Continue(())
+            })?;
+            self.fat.scan(&mut self.device, |cluster, link| {
+                let in_use = matches!(link, Link::Next(_) | Link::End);
+                if in_use && !walk.owned.contains(cluster) && !followed.contains(cluster) {
+                    candidates.push(cluster);
                 }
                 ControlFlow::Continue(())
             })?;
-            candidates.extend(lost.into_iter().filter(|&cluster| !followed.contains(cluster)));
         }
         let mut sector = [0u8; SECTOR_SIZE];
         for cluster in candidates.into_iter().filter(|&cluster| !walk.owned.contains(cluster)) {
