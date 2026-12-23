@@ -131,8 +131,9 @@ is made anew must not keep the old id.
 
 **Finding it.** If the sum and the mark of block 0 are right, that is the superblock. Otherwise the
 last whole block of the partition is looked at, whose number for the sum is its place. A copy there
-counts if its sum is right and `B - 1` is that place; a writer then puts it back into block 0 (with
-the sum for number 0). If block 0 could not be read at all, nothing must be written.
+counts if its sum is right and `B - 1` is that place. A writer that opens a volume puts back the one
+of the two that is damaged, with the sum for its number. If block 0 could not be read at all,
+nothing must be written.
 
 ### 3.2 Block map and node map
 

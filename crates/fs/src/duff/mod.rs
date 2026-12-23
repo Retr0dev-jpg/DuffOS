@@ -43,7 +43,8 @@ use alloc::vec::Vec;
 use folder::{Child, Place};
 use journal::Journal;
 use layout::{
-    ATTIC, BLOCK_BYTES, BLOCK_SECTORS, IN_REPAIR, LOG_BLOCKS, NEEDS_CHECK, ROOT, SUPERBLOCK, Superblock, VolumeId, empty_block,
+    ATTIC, BLOCK_BYTES, BLOCK_SECTORS, IN_REPAIR, LOG_BLOCKS, NEEDS_CHECK, ROOT, SUPERBLOCK, Superblock, VolumeId,
+    empty_block,
 };
 use maps::Space;
 use node::{Contents, Kind, MAX_NAME_BYTES, Node};
@@ -110,10 +111,11 @@ impl<D: BlockDevice> Duff<D> {
     /// Mounts the DuffFS volume on `device`.
     ///
     /// The changes that a power cut has left in the journal are completed, and
-    /// a damaged superblock is put in order from its copy. If the disk cannot
-    /// be written to, the volume can be read all the same.
+    /// if one of the two superblocks is damaged it is written anew from the
+    /// other one. If the disk cannot be written to, the volume can be read all
+    /// the same.
     pub fn mount(mut device: D, clock: Clock) -> Result<Self, FsError> {
-        let (superblock, from_copy) = read_superblock(&mut device)?;
+        let (superblock, damaged) = read_superblock(&mut device)?;
         let mut store = Store::new(device, VolumeId(superblock.id), superblock.layout);
         let opened = journal::open(&mut store)?;
         let mut volume = Self {
@@ -145,9 +147,9 @@ impl<D: BlockDevice> Duff<D> {
             _ => drop(volume.noted(sound)),
         }
         if !volume.frozen {
-            if from_copy {
-                let block = superblock.encode(SUPERBLOCK);
-                volume.superblock_restored = volume.store.write_blocks(SUPERBLOCK, &block[..]).is_ok();
+            if let Some(number) = damaged {
+                let block = superblock.encode(number);
+                volume.superblock_restored = volume.store.write_blocks(number, &block[..]).is_ok();
             }
             // Where this fails the blocks stay in memory, and every change
             // begins with another attempt.
@@ -182,7 +184,8 @@ impl<D: BlockDevice> Duff<D> {
         self.journal.flags & (NEEDS_CHECK | IN_REPAIR) != 0
     }
 
-    /// Whether the superblock was damaged and was put in order from its copy.
+    /// Whether one of the two superblocks was damaged and was written anew from
+    /// the other one.
     pub fn superblock_restored(&self) -> bool {
         self.superblock_restored
     }
@@ -681,9 +684,9 @@ impl<D: BlockDevice> Duff<D> {
     }
 }
 
-/// Reads the superblock, or its copy where the first one is damaged; says
-/// whether it is the copy.
-fn read_superblock<D: BlockDevice>(device: &mut D) -> Result<(Superblock, bool), FsError> {
+/// Reads the superblock, or its copy where the first one is damaged. Also
+/// returns the number of the one that is to be written anew.
+fn read_superblock<D: BlockDevice>(device: &mut D) -> Result<(Superblock, Option<u32>), FsError> {
     let room = device.sector_count() / BLOCK_SECTORS;
     // The least a volume has: its fixed blocks, the log, one block of each map
     // and of nodes, and the block of the attic.
@@ -694,7 +697,14 @@ fn read_superblock<D: BlockDevice>(device: &mut D) -> Result<(Superblock, bool),
     device.read(0, &mut block[..])?;
     match Superblock::parse(&block, SUPERBLOCK, room) {
         Err(FsError::Corrupt(_)) => {}
-        result => return result.map(|superblock| (superblock, false)),
+        Err(error) => return Err(error),
+        Ok(superblock) => {
+            let last = superblock.layout.blocks - 1;
+            // If the disk cannot read the copy there is nothing to be done.
+            let is_damaged = device.read(last as u64 * BLOCK_SECTORS, &mut block[..]).is_ok()
+                && Superblock::parse(&block, last, room).as_ref() != Ok(&superblock);
+            return Ok((superblock, is_damaged.then_some(last)));
+        }
     }
     // Something else may have been put here since.
     let last = u32::try_from(room - 1).map_err(|_| FsError::Unsupported("no DuffFS volume"))?;
@@ -706,7 +716,7 @@ fn read_superblock<D: BlockDevice>(device: &mut D) -> Result<(Superblock, bool),
     if copy.layout.blocks - 1 != last {
         return Err(FsError::Corrupt("superblock"));
     }
-    Ok((copy, true))
+    Ok((copy, Some(SUPERBLOCK)))
 }
 
 /// Checks a name for something new.
@@ -725,6 +735,8 @@ fn describe(node: &Node) -> Metadata {
 }
 
 impl<D: BlockDevice> FileSystem for Duff<D> {
+    /// If something in the folder is damaged, the error says so the first time.
+    /// Once it is known that the volume needs a check, the rest is listed.
     fn list(&mut self, path: &str) -> Result<Vec<Metadata>, FsError> {
         let folder = self.resolve_folder(&path::normalize(path::ROOT, path));
         let children = folder.and_then(|folder| self.children(&folder));

@@ -140,7 +140,8 @@ impl Action {
     /// Something that can be done with a volume that has `state`.
     fn random(dice: &mut Rng, state: &State) -> Self {
         const NAMES: [&str; 9] = ["a", "B", "c.txt", "Dir", "e", "F.bin", "\u{e4}pfel", "h", "i"];
-        let folders: Vec<&String> = state.iter().filter(|(_, thing)| thing.contents.is_none()).map(|(path, _)| path).collect();
+        let folders: Vec<&String> =
+            state.iter().filter(|(_, thing)| thing.contents.is_none()).map(|(path, _)| path).collect();
         loop {
             let mut place = || {
                 let path = path::join(dice.pick(&folders), dice.pick(&NAMES));
@@ -475,7 +476,8 @@ pub fn live(seed: u64, free: usize, trouble: usize, rounds: usize) -> Course {
                     // It has happened or not, as far as anybody can see. Only
                     // what is changed in place can be half done.
                     let half = matches!(action, Action::Overwrite(..)) && {
-                        let as_before = Promise { states: vec![state.clone()], overwritten: vec![now.overwritten.last().unwrap().clone()] };
+                        let overwritten = vec![now.overwritten.last().unwrap().clone()];
+                        let as_before = Promise { states: vec![state.clone()], overwritten };
                         as_before.holds(&mut volume, &held, &BTreeSet::new())
                     };
                     assert!(held == state || half, "{action:?}: {result:?}");
@@ -509,7 +511,9 @@ fn describe(promise: &Promise, found: &State) -> String {
             Some(other) if other == thing => {}
             Some(other) => {
                 let size = |thing: &Thing| thing.contents.as_ref().map(Vec::len);
-                let about = |thing: &Thing| format!("{:?} {:?} {:?} {:?}", thing.name, thing.access, thing.changed, size(thing));
+                let about = |thing: &Thing| {
+                    format!("{:?} {:?} {:?} {:?}", thing.name, thing.access, thing.changed, size(thing))
+                };
                 words.push(format!("{path} is {} and not {}", about(other), about(thing)));
             }
         }

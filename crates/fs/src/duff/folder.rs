@@ -84,11 +84,25 @@ impl<D: BlockDevice> Duff<D> {
         Ok(node)
     }
 
+    // On a volume of which it is known that something is damaged, what is right
+    // is found and listed all the same. Nothing can be changed there, and
+    // whoever wants to save it needs to get at it.
+
     /// Looks a name up.
     pub(super) fn find(&mut self, change: &Change, folder: &Node, name: &str) -> Result<Option<Child>, FsError> {
         let wanted = hash(name);
+        let is_known = self.needs_check();
+        let mut unread = None;
         for block in self.folder_blocks(change, folder)? {
-            let with_hash: Vec<(usize, u32)> = entries(self.folder_block(change, folder.number, block)?)
+            let view = match self.folder_block(change, folder.number, block) {
+                Ok(view) => view,
+                Err(error @ FsError::Corrupt(_)) if is_known => {
+                    unread = Some(error);
+                    continue;
+                }
+                Err(error) => return Err(error),
+            };
+            let with_hash: Vec<(usize, u32)> = entries(view)
                 .filter(|(_, (hash, _))| *hash == wanted)
                 .map(|(index, (_, node))| (index, node))
                 .collect();
@@ -99,18 +113,27 @@ impl<D: BlockDevice> Duff<D> {
                 }
             }
         }
-        Ok(None)
+        // It may be in the part that is damaged.
+        unread.map_or(Ok(None), Err)
     }
 
     /// Everything in a folder.
     pub(super) fn children(&mut self, folder: &Node) -> Result<Vec<Node>, FsError> {
         let none = Change::default();
+        let is_known = self.needs_check();
         let mut children = Vec::new();
         for block in self.folder_blocks(&none, folder)? {
-            let numbers: Vec<u32> =
-                entries(self.folder_block(&none, folder.number, block)?).map(|(_, (_, node))| node).collect();
+            let numbers: Vec<u32> = match self.folder_block(&none, folder.number, block) {
+                Ok(view) => entries(view).map(|(_, (_, node))| node).collect(),
+                Err(FsError::Corrupt(_)) if is_known => continue,
+                Err(error) => return Err(error),
+            };
             for number in numbers {
-                children.push(self.child(&none, folder.number, number)?);
+                match self.child(&none, folder.number, number) {
+                    Ok(child) => children.push(child),
+                    Err(FsError::Corrupt(_)) if is_known => {}
+                    Err(error) => return Err(error),
+                }
             }
         }
         Ok(children)

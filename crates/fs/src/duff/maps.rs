@@ -212,7 +212,12 @@ impl<D: BlockDevice> Duff<D> {
 
     /// Takes `want` free blocks, in as few runs as can be found soon. With
     /// `goal`, the first of them is that block if it is free.
-    pub(super) fn allocate(&mut self, change: &mut Change, goal: Option<u32>, want: u32) -> Result<Vec<(u32, u32)>, FsError> {
+    pub(super) fn allocate(
+        &mut self,
+        change: &mut Change,
+        goal: Option<u32>,
+        want: u32,
+    ) -> Result<Vec<(u32, u32)>, FsError> {
         let mut runs = Vec::new();
         if want == 0 {
             return Ok(runs);
@@ -273,7 +278,9 @@ impl<D: BlockDevice> Duff<D> {
         let begin = if data.contains(&self.space.next) { self.space.next } else { data.start };
         let mut best: Option<(u32, u32)> = None;
         let mut seen = 0;
-        for part in [begin..data.end, data.start..begin] {
+        // The run that goes across the beginning may be the one.
+        let end = begin.saturating_add(want - 1).min(data.end);
+        for part in [begin..data.end, data.start..end] {
             let mut at = part.start;
             while seen < candidates
                 && let Some((start, blocks)) = next_run(&mut self.store, &self.space, change, at, part.end, want)?

@@ -14,21 +14,25 @@ mod cut;
 #[path = "../../tests/common/duff_check.rs"]
 mod duff_check;
 mod history;
+#[path = "../../tests/common/sparse.rs"]
+mod sparse;
 
 use std::cell::Cell;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
-use cut::disk::{Contents, CutDisk, Order};
+use cut::disk::{Contents, CutDisk, Order, each_cut};
 use cut::model::{Node, Tree, difference, driver_tree, read_all, try_driver_tree};
 use cut::story::{Step, random_story};
 pub use cut::Rng;
 use cut::{Moment, Session, restart};
 use duff_check::check;
+use sparse::SparseDisk;
 
-use super::layout::{BLOCK_BYTES, BLOCK_SECTORS, Superblock, empty_block};
+use super::layout::{BLOCK_BYTES, BLOCK_SECTORS, MAP_BITS, Superblock, empty_block};
+use super::store::Change;
 use super::{Duff, Format, Rule, format};
-use crate::block::{MemoryDisk, SECTOR_SIZE};
-use crate::{FileSystem, Timestamp};
+use crate::block::{BlockDevice, BlockError, MemoryDisk, SECTOR_SIZE};
+use crate::{FileSystem, Timestamp, WriteMode};
 
 thread_local! {
     /// The rule of the journal that is switched off, if one is.
@@ -424,4 +428,134 @@ fn every_rule_of_the_journal_is_needed() {
     };
     let count = while_broken(Rule::Waiting, || (0..10).filter(missed).count());
     assert!(count > 0, "nothing is wrong without {:?}", Rule::Waiting);
+}
+
+#[test]
+fn a_formatting_that_is_cut_off_leaves_the_old_volume_or_the_new_one_or_none() {
+    let before = Contents::new(volume_with_a_history());
+    let old = try_driver_tree(&mut *start(CutDisk::new(before.clone())).unwrap()).unwrap();
+    let mut disk = CutDisk::new(before.clone());
+    let shared = disk.clone();
+    format(&mut disk, &Format { label: "new", id: [8; 16], made: clock(), owner: 0 }, &mut |_, _| {}).unwrap();
+    let mut found = [0; 3];
+    each_cut(&before, &shared.events(), Order::Any, &mut |_, left| {
+        let Ok(mut volume) = Duff::mount(CutDisk::new(left), clock) else {
+            found[0] += 1;
+            return Ok(());
+        };
+        let tree = try_driver_tree(&mut volume).map_err(|error| error.to_string())?;
+        found[if tree == old { 1 } else { 2 }] += 1;
+        if tree != old && !tree.is_empty() {
+            return Err(difference(&old, &tree));
+        }
+        in_order(&volume.into_device().contents())
+    })
+    .unwrap();
+    assert!(found.iter().all(|count| *count > 3), "{found:?}");
+}
+
+// --- The attic -----------------------------------------------------------------
+
+/// A disk that takes so many more writes, and none after that.
+struct Limited {
+    disk: SparseDisk,
+    writes: usize,
+}
+
+impl BlockDevice for Limited {
+    fn sector_count(&self) -> u64 {
+        self.disk.sector_count()
+    }
+
+    fn read(&mut self, lba: u64, buffer: &mut [u8]) -> Result<(), BlockError> {
+        self.disk.read(lba, buffer)
+    }
+
+    fn write(&mut self, lba: u64, data: &[u8]) -> Result<(), BlockError> {
+        self.writes = self.writes.checked_sub(1).ok_or(BlockError::DeviceError)?;
+        self.disk.write(lba, data)
+    }
+
+    fn flush(&mut self) -> Result<(), BlockError> {
+        self.disk.flush()
+    }
+}
+
+/// Mounts a volume and returns how many blocks are free. It is in order
+/// afterwards, if there is time to look at that.
+fn free_after_a_start(disk: SparseDisk, look: bool) -> u32 {
+    let mut volume = Duff::mount(disk, clock).unwrap();
+    assert!(!volume.needs_check() && volume.metadata("/other").is_ok());
+    let free = volume.space.free_blocks();
+    volume.unmount().unwrap();
+    let disk = volume.into_device();
+    let read = |number: u32| {
+        let mut block = empty_block();
+        disk.get(number as u64 * BLOCK_BYTES as u64, &mut block[..]);
+        *block
+    };
+    assert!(!look || check(&read).unwrap().free_blocks == free);
+    free
+}
+
+#[test]
+fn a_file_that_is_scattered_all_over_the_disk_goes_by_way_of_the_attic() {
+    // More blocks of the map than one change can alter, on 300 GiB.
+    let mut disk = SparseDisk::new(300 << 30, 512);
+    format(&mut disk, &Format { label: "", id: [9; 16], made: clock(), owner: 0 }, &mut |_, _| {}).unwrap();
+    let mut volume = Duff::mount(disk, clock).unwrap();
+    volume.write("/other", b"stays", WriteMode::Replace).unwrap();
+    let without = volume.space.free_blocks();
+    volume.write("/scattered", b"", WriteMode::Replace).unwrap();
+    let maps = volume.store.layout.block_map_blocks;
+    assert!(maps as usize > volume.most_images());
+    // Two blocks for each block of the map, not all of them one after the
+    // other.
+    let goals: Vec<u32> = (0..2 * maps).map(|index| index % maps * MAP_BITS + index / maps * 100).collect();
+    let is_data = |goal: &u32| volume.store.layout.is_data(*goal, 1);
+    let goals: Vec<u32> = goals.into_iter().filter(is_data).collect();
+    for goals in goals.chunks(1500) {
+        let mut change = Change::default();
+        let (mut node, _) = volume.resolve("/scattered").unwrap();
+        let mut contents = volume.contents(&change, &node).unwrap();
+        let from = contents.runs.len();
+        for goal in goals {
+            for (start, blocks) in volume.allocate(&mut change, Some(*goal), 1).unwrap() {
+                contents.push(start, blocks);
+            }
+        }
+        node.size = contents.blocks() as u64 * BLOCK_BYTES as u64;
+        volume.store_contents(&mut change, &mut node, &mut contents, from).unwrap();
+        volume.commit(change, None).unwrap();
+    }
+    assert!(volume.runs("/scattered").unwrap().len() > 4000);
+    volume.unmount().unwrap();
+    let disk = volume.into_device();
+    let with = free_after_a_start(disk.clone(), true);
+    assert!(with < without - 4000);
+
+    // The disk stops at every place in turn, and what comes next is a start.
+    for removed in [true, false] {
+        let action = |volume: &mut Duff<Limited>| match removed {
+            true => volume.remove("/scattered"),
+            false => volume.write("/scattered", b"", WriteMode::Replace),
+        };
+        let mut volume = Duff::mount(Limited { disk: disk.clone(), writes: usize::MAX }, clock).unwrap();
+        action(&mut volume).unwrap();
+        assert!(!volume.attic_waits);
+        // Everything is free again, some of it after the next flush.
+        assert_eq!(volume.space.free_blocks(), without);
+        volume.unmount().unwrap();
+        let writes = usize::MAX - volume.into_device().writes;
+        assert!(writes > 200, "only {writes} writes");
+        let (mut before, mut after) = (0, 0);
+        for (number, writes) in (0..writes).step_by(writes / 12).enumerate() {
+            let mut volume = Duff::mount(Limited { disk: disk.clone(), writes }, clock).unwrap();
+            let done = action(&mut volume).is_ok();
+            let free = free_after_a_start(volume.into_device().disk, number % 5 == 4);
+            assert!(free == without || free == with && !done, "{writes} writes: {free}");
+            *if free == with { &mut before } else { &mut after } += 1;
+        }
+        assert!(before > 0 && after > 5, "{before} before, {after} after");
+    }
 }
