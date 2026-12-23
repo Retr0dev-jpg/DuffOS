@@ -12,7 +12,7 @@
 
 use alloc::vec;
 use alloc::vec::Vec;
-use core::ops::Range;
+use core::ops::{Range, RangeInclusive};
 
 use duffos_lang::t;
 
@@ -50,10 +50,8 @@ mod field {
     pub const PAPER: Range<usize> = 1732..1796;
 }
 
-/// The longest side of a page and the finest dots that are read: a sheet of twice the
-/// length of A3 with 1200 dots to the inch has less.
-const LONGEST: u32 = 40_000;
-const FINEST: u32 = 2400;
+/// How many dots to the inch are read.
+const DPI: RangeInclusive<u32> = 75..=2400;
 
 /// The number the standard has for a kind of colours: grey or colours as the screen
 /// has them.
@@ -188,7 +186,11 @@ fn pack<const N: usize>(line: &[[u8; N]], worth: usize, out: &mut Vec<u8>) {
 ///
 /// The program that sends a document to the printer may more than the one that has
 /// left it behind. So nothing in it is taken for granted: what contradicts itself is an
-/// error, and only one line is in memory, which cannot be longer than 120,000 bytes.
+/// error, and only one line is in memory, which cannot be longer than 61,200 bytes.
+///
+/// A page has to be as large as the paper it is on, which all the writers count on. One
+/// of a single line would also become thousands of lines at once if a printer wants it
+/// with finer dots ([`Fit`](crate::raster::Fit)).
 pub struct Reader<S> {
     source: S,
     /// What has been fetched, and how much of it was used.
@@ -334,22 +336,24 @@ fn shape_of(head: &[u8; HEAD_BYTES]) -> Result<Shape, PrintError> {
     let colours = colours.ok_or(PrintError::NotSupported(t!("other colours")))?;
     let name = head[field::PAPER].split(|&byte| byte == 0).next().and_then(|name| core::str::from_utf8(name).ok());
     let paper = name.and_then(Paper::from_standard_name).ok_or(PrintError::NotSupported(t!("another size of paper")))?;
-    let shape = Shape { width: number(field::WIDTH), height: number(field::HEIGHT), dpi: number(field::DPI_ACROSS), colours, paper };
+    let dpi = number(field::DPI_ACROSS);
+    if !DPI.contains(&dpi) {
+        return Err(PrintError::CONTRADICTS);
+    }
 
+    let shape = Shape::new(paper, dpi, colours);
     let bytes = colours.bytes() as u32;
-    let agrees = [
-        (1..=LONGEST).contains(&shape.width),
-        (1..=LONGEST).contains(&shape.height),
-        (1..=FINEST).contains(&shape.dpi),
-        number(field::DPI_DOWN) == shape.dpi,
-        number(field::BITS_PER_COLOUR) == 8,
-        number(field::BITS_PER_DOT) == 8 * bytes,
-        number(field::COLOURS) == bytes,
-        number(field::COLOUR_ORDER) == 0,
+    let fields = [
+        (field::DPI_DOWN, dpi),
+        (field::WIDTH, shape.width),
+        (field::HEIGHT, shape.height),
+        (field::BITS_PER_COLOUR, 8),
+        (field::BITS_PER_DOT, 8 * bytes),
+        (field::LINE_BYTES, shape.width * bytes),
+        (field::COLOUR_ORDER, 0),
+        (field::COLOURS, bytes),
     ];
-    // The product is only worked out when both numbers are known to be small.
-    let agrees = agrees.into_iter().all(|agrees| agrees) && number(field::LINE_BYTES) == shape.width * bytes;
-    if agrees { Ok(shape) } else { Err(PrintError::CONTRADICTS) }
+    if fields.into_iter().all(|(at, wanted)| number(at) == wanted) { Ok(shape) } else { Err(PrintError::CONTRADICTS) }
 }
 
 #[cfg(test)]
@@ -367,6 +371,19 @@ mod tests {
         lines.add(page, &mut out);
         lines.finish(&mut out);
         out
+    }
+
+    /// The way back, for pages of any size, which stand in no document.
+    fn unpacked(shape: Shape, packed: &[u8]) -> Result<Vec<u8>, PrintError> {
+        let document = [&SYNC[..], packed].concat();
+        let mut reader = Reader::new(&document[..])?;
+        (reader.shape, reader.left, reader.line) = (Some(shape), shape.height, vec![0; shape.line_bytes()]);
+        let mut page = Vec::new();
+        while let Some(line) = reader.line()? {
+            page.extend(line);
+        }
+        assert_eq!(reader.fill(&mut [0]), Ok(false), "more than the page has");
+        Ok(page)
     }
 
     fn document(pages: &[(Shape, Vec<u8>)]) -> Vec<u8> {
@@ -438,7 +455,9 @@ mod tests {
     fn a_line_comes_again_256_times_at_the_most() {
         let page = shape(1, 600, Colours::Grey);
         assert_eq!(packed(page, &[7; 600]), [255, 0, 7, 255, 0, 7, 87, 0, 7]);
-        assert_eq!(read(&document(&[(page, vec![7; 600])])), Ok(600));
+        assert_eq!(unpacked(page, &[255, 0, 7, 255, 0, 7, 87, 0, 7]), Ok(vec![7; 600]));
+        // Lines that belong to more pages than there are.
+        assert_eq!(unpacked(page, &[255, 0, 7, 255, 0, 7, 88, 0, 7]), Err(PrintError::CONTRADICTS));
     }
 
     /// Longer lines than one run can have, and dots that change at every place.
@@ -451,44 +470,72 @@ mod tests {
                 let bytes: Vec<u8> = [1, 2, 3, 100, 1000].into_iter().flat_map(dots).collect();
                 let packed = packed(page, &bytes);
                 assert!(packed.len() <= bytes.len() + 5 * (1 + width.div_ceil(128) as usize));
-                let document = document(&[(page, bytes.clone())]);
-                let mut reader = Reader::new(&document[..]).unwrap();
-                assert_eq!(reader.next_page(), Ok(Some(page)));
-                assert_eq!(reader.pages(), 1);
-                for line in bytes.chunks_exact(page.line_bytes()) {
-                    assert_eq!(reader.line(), Ok(Some(line)));
-                }
-                assert_eq!(reader.line(), Ok(None));
-                assert_eq!(reader.next_page(), Ok(None));
+                assert_eq!(unpacked(page, &packed), Ok(bytes));
             }
         }
     }
 
-    /// Two small pages with a little of everything.
-    fn sample() -> Vec<u8> {
-        let grey = [9, 9, 9, 1, 2, 3, 9, 9, 9, 1, 2, 3, 5, 5, 5, 5, 5, 5].to_vec();
-        document(&[(shape(6, 3, Colours::Grey), grey), (shape(2, 1, Colours::Rgb), vec![1, 2, 3, 4, 5, 6])])
+    /// Runs and lines of every length, one after the other as chance has it.
+    #[test]
+    fn any_page_comes_back() {
+        let mut state = 0x1357_9BDFu32;
+        let mut below = |most: u32| {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            (state >> 7) % most
+        };
+        for at in 0..2000 {
+            let page = shape(1 + below(400), 1 + below(12), if at % 2 == 0 { Colours::Grey } else { Colours::Rgb });
+            let (whole, colours, longest) = (page.line_bytes() * page.height as usize, 1 + below(5), 1 + below(300));
+            let mut bytes: Vec<u8> = Vec::new();
+            while bytes.len() < whole {
+                if bytes.len() >= page.line_bytes() && below(4) == 0 {
+                    bytes.extend_from_within(bytes.len() - page.line_bytes()..);
+                }
+                let dot: Vec<u8> = (0..page.colours.bytes()).map(|_| below(colours) as u8).collect();
+                bytes.extend(dot.repeat(1 + below(longest) as usize));
+            }
+            bytes.truncate(whole);
+            assert!(unpacked(page, &packed(page, &bytes)) == Ok(bytes), "{page:?}, page {at}");
+        }
     }
+
+    /// Two pages of the smallest size, white but for a little of everything at the top.
+    fn sample() -> Vec<u8> {
+        let page = |colours: Colours, top: &[&[u8]]| {
+            let shape = Shape::new(Paper::A5, *DPI.start(), colours);
+            let mut page = vec![0xFF; shape.line_bytes() * shape.height as usize];
+            page.chunks_exact_mut(shape.line_bytes()).zip(top).for_each(|(line, dots)| line[..dots.len()].copy_from_slice(dots));
+            (shape, page)
+        };
+        document(&[page(Colours::Grey, &[&[9, 9, 9, 1, 2, 3], &[9, 9, 9, 1, 2, 3], &[5; 200]]), page(Colours::Rgb, &[&[1, 2, 3, 4, 5, 6]])])
+    }
+
+    /// How many lines each of the two has.
+    const LINES: usize = 620;
 
     #[test]
     fn a_page_can_be_left_in_the_middle() {
         let document = sample();
         let mut reader = Reader::new(&document[..]).unwrap();
         assert_eq!(reader.line(), Ok(None));
-        assert_eq!(reader.next_page().unwrap().unwrap().height, 3);
-        assert_eq!(reader.line(), Ok(Some(&[9, 9, 9, 1, 2, 3][..])));
+        assert_eq!(reader.next_page(), Ok(Some(Shape::new(Paper::A5, 75, Colours::Grey))));
+        assert_eq!(reader.pages(), 2);
+        assert_eq!(reader.line().unwrap().unwrap()[..7], [9, 9, 9, 1, 2, 3, 0xFF]);
         assert_eq!(reader.next_page().unwrap().unwrap().colours, Colours::Rgb);
-        assert_eq!(reader.line(), Ok(Some(&[1, 2, 3, 4, 5, 6][..])));
+        assert_eq!(reader.line().unwrap().unwrap()[..7], [1, 2, 3, 4, 5, 6, 0xFF]);
+        assert_eq!((reader.next_page(), reader.line()), (Ok(None), Ok(None)));
     }
 
     #[test]
     fn a_document_that_was_cut_off_is_damaged() {
         let document = sample();
-        assert_eq!(read(&document), Ok(4));
+        assert_eq!(read(&document), Ok(2 * LINES));
         let second = document.windows(MARK.len()).rposition(|words| words == MARK).unwrap();
         for end in 0..document.len() {
             // Between two pages nothing says that there is another one.
-            let wanted = if end == SYNC.len() { Ok(0) } else if end == second { Ok(3) } else { Err(PrintError::ENDS) };
+            let wanted = if end == SYNC.len() { Ok(0) } else if end == second { Ok(LINES) } else { Err(PrintError::ENDS) };
             let wanted = if end == 0 { Err(PrintError::Damaged("it does not begin as such a document does")) } else { wanted };
             assert_eq!(read(&document[..end]), wanted, "{end}");
         }
@@ -505,12 +552,15 @@ mod tests {
         for (at, value) in [
             (0, 0),
             (field::WIDTH, 0),
-            (field::WIDTH, 7),
+            (field::WIDTH, 436),
             (field::WIDTH, u32::MAX),
             (field::HEIGHT, 0),
-            (field::HEIGHT, LONGEST + 1),
             (field::HEIGHT, 1),
+            (field::HEIGHT, LINES as u32 + 1),
+            (field::HEIGHT, u32::MAX),
             (field::DPI_ACROSS, 0),
+            (field::DPI_ACROSS, 150),
+            (field::DPI_ACROSS, u32::MAX),
             (field::DPI_DOWN, 600),
             (field::LINE_BYTES, 0),
             (field::LINE_BYTES, u32::MAX),
@@ -523,10 +573,28 @@ mod tests {
         }
         assert_eq!(with(field::COLOUR_SPACE, 6), Err(PrintError::NotSupported("other colours")));
         assert_eq!(with(field::PAPER.start, 0), Err(PrintError::NotSupported("another size of paper")));
-        // Lines that belong to more pages than there are.
-        assert!(with(field::HEIGHT, 4).is_err());
         // What does not matter here is no reason.
-        assert_eq!((with(field::PAGES, 0), with(field::DUPLEX, 1)), (Ok(4), Ok(4)));
+        assert_eq!((with(field::PAGES, 0), with(field::DUPLEX, 1)), (Ok(2 * LINES), Ok(2 * LINES)));
+    }
+
+    /// A page that is right in itself, but is not all of its paper, or finer or coarser than
+    /// any printer has it.
+    #[test]
+    fn a_page_is_as_large_as_its_paper() {
+        let first = |shape: Shape| Reader::new(&document(&[(shape, vec![])])[..]).unwrap().next_page();
+        let (small, large) = (*DPI.start(), *DPI.end());
+        for paper in Paper::ALL {
+            for dpi in [small, 300, 360, 600, large] {
+                let shape = Shape::new(paper, dpi, Colours::Rgb);
+                assert_eq!(first(shape), Ok(Some(shape)));
+                for other in [Shape { height: 1, ..shape }, Shape { width: 1, ..shape }, Shape { width: shape.height, height: shape.width, ..shape }] {
+                    assert_eq!(first(other), Err(PrintError::CONTRADICTS));
+                }
+            }
+            for dpi in [1, small - 1, large + 1] {
+                assert_eq!(first(Shape::new(paper, dpi, Colours::Grey)), Err(PrintError::CONTRADICTS));
+            }
+        }
     }
 
     /// Whatever is wrong in it: an error or other dots, and nothing after an error.
@@ -541,7 +609,7 @@ mod tests {
                 while let Ok(Some(_)) = reader.next_page() {
                     while let Ok(Some(_)) = reader.line() {}
                 }
-                assert!(reader.line.len() < 20 || at < 2 * HEAD_BYTES);
+                assert!(reader.line.len() <= 61_200);
             }
         }
     }
@@ -549,12 +617,12 @@ mod tests {
     /// A page of the largest size there may be takes no more memory than one line.
     #[test]
     fn a_page_that_is_said_to_be_huge_takes_one_line() {
-        let huge = shape(LONGEST, LONGEST, Colours::Rgb);
+        let huge = Shape::new(Paper::Legal, *DPI.end(), Colours::Rgb);
         let mut document = document(&[(huge, vec![])]);
         document.extend([0xFF, 0x7F, 1, 2, 3]);
         let mut reader = Reader::new(&document[..]).unwrap();
         assert_eq!(reader.next_page(), Ok(Some(huge)));
-        assert_eq!(reader.line.len(), 120_000);
+        assert_eq!(reader.line.len(), 61_200);
         assert_eq!(reader.line(), Err(PrintError::ENDS));
         assert_eq!(reader.line(), Ok(None));
     }

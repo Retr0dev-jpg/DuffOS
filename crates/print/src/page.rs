@@ -156,6 +156,8 @@ impl Colours {
 #[derive(Clone, Copy, Debug)]
 pub struct Document<'a> {
     pub title: &'a str,
+    /// 0 if nobody knows yet. URF is the only language that cannot do without: there the
+    /// number stands in front of the pages.
     pub pages: u32,
     /// Whether both sides of a sheet are printed on, which is turned like the page of
     /// a book then; and how the printer wants the pages for the back.

@@ -24,6 +24,9 @@ const TITLE_CHARS: usize = 100;
 /// Writes a document.
 pub struct PostScript {
     both_sides: bool,
+    /// Whether the front of the document says how many pages there are. If not, its end
+    /// does.
+    counted: bool,
     /// The pages that were begun.
     pages: u32,
     shape: Option<Shape>,
@@ -37,7 +40,13 @@ pub struct PostScript {
 impl PostScript {
     pub fn new(document: &Document<'_>, out: &mut Vec<u8>) -> Self {
         out.put(format_args!("%!PS-Adobe-3.0\n%%Creator: DuffOS\n%%Title: ({})\n", title(document.title)));
-        out.put(format_args!("%%Pages: {}\n%%LanguageLevel: 2\n%%DocumentData: Clean7Bit\n%%EndComments\n", document.pages));
+        let counted = document.pages > 0;
+        if counted {
+            out.put(format_args!("%%Pages: {}\n", document.pages));
+        } else {
+            out.extend(b"%%Pages: (atend)\n");
+        }
+        out.extend(b"%%LanguageLevel: 2\n%%DocumentData: Clean7Bit\n%%EndComments\n");
         // `band` is called with the width, the place of its first line and the number of
         // its lines, and reads the picture behind it. An image ends when it has its last
         // dot. What is left of the letters then has to be read too, or it would be taken
@@ -54,7 +63,7 @@ impl PostScript {
             "%%EndProlog\n",
         ).as_bytes());
         let empty = Letters::default();
-        Self { both_sides: document.both_sides.is_some(), pages: 0, shape: None, top: 0, lines: 0, picture: empty }
+        Self { both_sides: document.both_sides.is_some(), counted, pages: 0, shape: None, top: 0, lines: 0, picture: empty }
     }
 
     /// Writes the lines there are as a picture.
@@ -110,6 +119,9 @@ impl Writer for PostScript {
     }
 
     fn finish(&mut self, out: &mut Vec<u8>) {
+        if !self.counted {
+            out.put(format_args!("%%Trailer\n%%Pages: {}\n", self.pages));
+        }
         out.extend(b"%%EOF\n");
     }
 }
@@ -199,6 +211,24 @@ fn letters_of(bytes: [u8; 4]) -> [u8; 5] {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::page::Paper;
+
+    #[test]
+    fn pages_that_nobody_counted_are_counted_at_the_end() {
+        let shape = Shape { width: 1, height: 1, dpi: 300, colours: Colours::Grey, paper: Paper::A4 };
+        for (known, front, end) in [(2, "%%Pages: 2\n", "restore showpage\n%%EOF\n"), (0, "%%Pages: (atend)\n", "%%Trailer\n%%Pages: 2\n%%EOF\n")] {
+            let mut out = Vec::new();
+            let mut writer = PostScript::new(&Document { title: "", pages: known, both_sides: None }, &mut out);
+            for _ in 0..2 {
+                writer.begin_page(&shape, &mut out);
+                writer.lines(&[0], &mut out);
+                writer.end_page(&mut out);
+            }
+            writer.finish(&mut out);
+            let text = String::from_utf8(out).unwrap();
+            assert!(text.contains(front) && text.ends_with(end), "{text}");
+        }
+    }
 
     fn letters(bytes: &[u8]) -> Vec<u8> {
         let (mut letters, mut out) = (Letters::default(), Vec::new());
