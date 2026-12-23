@@ -560,3 +560,109 @@ fn a_device_that_is_known_twice() {
     assert_eq!(world.host.bonds().count(), 1);
     assert_eq!(Some(world.host.bonds().next().unwrap().key.0), world.adapter.devices[0].key, "the newer key counts");
 }
+
+/// The device has shown its key on a connection that it has encrypted already.
+#[test]
+fn encryption_that_was_there_before() {
+    let bonds = bonds();
+    let mut world = ByHand::new(&bonds[..1]);
+    world.told();
+    world.event(0x04, &[&keyboard().address, &[0x40, 0x25, 0, 1]]);
+    world.connected(&keyboard(), 5);
+    world.event(0x08, &[&[0, 5, 0, 1]]);
+    assert_eq!(world.told(), [0x0409, 0x0411]);
+    world.event(0x06, &[&[0, 5, 0]]);
+    assert_eq!(world.told(), [KEY_SIZE], "nothing has to be encrypted any more");
+}
+
+/// The mouse calls while it is being called. It gets a no, and the adapter says of
+/// its call that nothing came of it, in the words it also has for the call from here.
+#[test]
+fn two_calls_at_once() {
+    let bonds = bonds();
+    let device = mouse();
+    let mut world = ByHand::new(&bonds[1..]);
+    assert_eq!(world.told(), [0x0C1A, 0x0405]);
+    world.event(0x04, &[&device.address, &[0x80, 0x25, 0, 1]]);
+    let refusal = world.next_command().unwrap();
+    assert_eq!(refusal, [&[0x0A, 0x04, 7], &device.address[..], &[0x0D]].concat());
+    world.answer(&refusal, 0);
+    world.event(0x03, &[&[0x0D, 0, 0], &device.address, &[1, 0]]);
+    assert_eq!(world.told(), []);
+    world.connected(&device, 5);
+    assert_eq!(world.told(), [0x0411], "the call from here goes on");
+    // Without a refusal the same words mean that nothing came of it.
+    let mut world = ByHand::new(&bonds[1..]);
+    world.told();
+    world.event(0x03, &[&[0x0D, 0, 0], &device.address, &[1, 0]]);
+    world.connected(&device, 5);
+    assert_eq!(world.told(), [DISCONNECT], "nobody waits for it");
+}
+
+/// An adapter cannot have got rid of more than it had, whatever it says.
+#[test]
+fn more_room_than_there_is() {
+    let bonds = bonds();
+    let mut world = ByHand::new(&bonds[..1]);
+    world.told();
+    world.let_in(&keyboard(), 5);
+    world.open_channels(5);
+    world.event(0x13, &[&[1, 5, 0, 200, 0]]);
+    for _ in 0..15 {
+        let address = bonds[0].address;
+        world.host.order(Order::Send { address, report: vec![1, 2] }, world.now);
+    }
+    world.told();
+    assert_eq!(world.data.len(), 10);
+    world.event(0x13, &[&[1, 5, 0, 3, 0]]);
+    world.told();
+    assert_eq!(world.data.len(), 13);
+}
+
+/// The adapter never says that a connection has ended.
+#[test]
+fn an_end_that_nobody_hears_of() {
+    let device = mouse();
+    let address = address_of(&device);
+    let mut world = ByHand::new(&[]);
+    world.pairing(&device, 5);
+    world.host.order(Order::Refuse(address), world.now);
+    assert_eq!(world.told(), [DISCONNECT]);
+    let news = |why| vec![News::NotPaired { address, why }];
+    assert_eq!(world.news(), news(Why::ByUser));
+    let pair = Order::Pair { address, chance: CHANCE };
+    world.run(4000);
+    world.host.order(pair.clone(), world.now);
+    assert_eq!((world.told(), world.news()), (vec![], news(Why::Busy)));
+    world.run(1000);
+    world.host.order(pair, world.now);
+    assert_eq!((world.told(), world.news()), (vec![0x0405], vec![]));
+}
+
+/// Keys that everybody has, one of them with its secret in the specification.
+#[test]
+fn a_new_key_that_is_none() {
+    for kind in [1, 2, 3, 6, 9] {
+        let device = mouse();
+        let address = address_of(&device);
+        let mut world = ByHand::new(&[]);
+        world.pairing(&device, 5);
+        world.event(0x18, &[&device.address, &[7; 16], &[kind]]);
+        assert_eq!(world.told(), [DISCONNECT]);
+        assert_eq!(world.news(), [News::NotPaired { address, why: Why::NotEncrypted }]);
+    }
+}
+
+/// A device calls while Bluetooth is being switched off.
+#[test]
+fn a_call_that_comes_too_late() {
+    let bonds = bonds();
+    let mut world = ByHand::new(&bonds[..1]);
+    world.told();
+    world.let_in(&keyboard(), 5);
+    world.host.order(Order::Off, world.now);
+    assert_eq!(world.told(), [DISCONNECT]);
+    world.host.order(Order::Know(bonds[1].clone()), world.now);
+    world.event(0x04, &[&mouse().address, &[0x80, 0x25, 0, 1]]);
+    assert_eq!(world.told(), [0x040A]);
+}

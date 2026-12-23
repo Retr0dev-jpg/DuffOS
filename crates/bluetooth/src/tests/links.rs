@@ -430,3 +430,42 @@ fn a_search_does_not_wait_for_those_that_are_away() {
     world.run(60_000);
     assert!(calls(&world) >= before + 4);
 }
+
+/// Somebody chooses a device while the search goes on, asks for a name, or a mouse
+/// that is away is being called. The radio does one thing at a time, and afterwards
+/// the search goes on.
+#[test]
+fn a_device_is_chosen_while_the_radio_is_busy() {
+    for wait in (100..13_000).step_by(700) {
+        let (mut world, _) = mice(1);
+        world.adapter.devices[0].is_there = false;
+        let mut slow = keyboard();
+        (slow.address, slow.tells_name) = ([9; 6], false);
+        world.adapter.devices.extend([keyboard(), slow]);
+        world.order(Order::On);
+        world.run(100);
+        world.order(Order::Scan);
+        world.run(wait);
+        let (address, before) = (address_of(&keyboard()), world.adapter.heard.len());
+        world.order(Order::Pair { address, chance: 0 });
+        let News::Type { digits, .. } = world.wait_for(5000, |news| matches!(news, News::Type { .. })) else { unreachable!() };
+        world.adapter.type_on(keyboard().address, &digits);
+        world.wait_connected(&keyboard());
+        world.run(15_000);
+        assert!(world.adapter.heard[before..].contains(&0x0401), "{wait}");
+    }
+}
+
+#[test]
+fn everything_is_called_anew_after_a_pause() {
+    let (mut world, mice) = mice(1);
+    world.adapter.devices[0].is_there = false;
+    world.order(Order::On);
+    world.run(3_600_000);
+    world.adapter.devices[0].is_there = true;
+    world.order(Order::Off);
+    world.run(100);
+    world.order(Order::On);
+    world.run(2000);
+    assert!(world.host.is_connected(address_of(&mice[0])), "not in five minutes");
+}
