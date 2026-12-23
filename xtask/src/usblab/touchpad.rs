@@ -265,23 +265,26 @@ impl Gesture {
         Ok(Self { ways, ms, pressed })
     }
 
-    /// What the pad sees of it, one look after the other. The last one has the
+    /// What the pad sees of it, one look after the other. A finger is there
+    /// before it presses, and presses before it moves; and the last look has the
     /// fingers lifted.
     fn frames(&self) -> Vec<Frame> {
         let steps = (self.ms / FRAME_MS).max(1);
-        let frame = |step: u64| {
+        let look = |step: u64, touches: bool, pressed: bool| {
             let share = step as f64 / steps as f64;
             let at = |from: f64, to: f64| ((from + (to - from) * share) * STEPS).round() as u16;
-            let finger = |way: &Way| Finger { at: (at(way.from.0, way.to.0), at(way.from.1, way.to.1)), touches: true };
-            // A finger is there before it presses, and still there afterwards.
-            let pressed = self.pressed && step > 0 && step < steps.max(2);
+            let finger = |way: &Way| Finger { at: (at(way.from.0, way.to.0), at(way.from.1, way.to.1)), touches };
             Frame { fingers: self.ways.iter().map(finger).collect(), pressed }
         };
-        let mut frames: Vec<Frame> = (0..=steps).map(frame).collect();
-        let mut last = frame(steps);
-        last.fingers.iter_mut().for_each(|finger| finger.touches = false);
-        last.pressed = false;
-        frames.push(last);
+        let mut frames = vec![look(0, true, false)];
+        if self.pressed {
+            frames.push(look(0, true, true));
+        }
+        frames.extend((1..=steps).map(|step| look(step, true, self.pressed)));
+        if self.pressed {
+            frames.push(look(steps, true, false));
+        }
+        frames.push(look(steps, false, false));
         frames
     }
 }
@@ -595,8 +598,11 @@ mod tests {
         let button = contacts.buttons[0].unwrap();
         let sent = reports(&mut pad, "touch 90,55 in 40 pressed");
         let pressed: Vec<Option<i64>> = sent.iter().map(|(_, report)| button.read(report)).collect();
-        assert_eq!(pressed, [0, 1, 1, 1, 1, 0, 0].map(Some));
-        assert_eq!(reports(&mut pad, "touch 90,55 in 0 pressed").len(), 3);
+        assert_eq!(pressed, [0, 1, 1, 1, 1, 1, 1, 0, 0].map(Some));
+        // And it does not move before that, nor after letting go.
+        let sent = reports(&mut pad, "touch 90,55 to 80,55 in 0 pressed");
+        let places: Vec<i64> = sent.iter().map(|(_, report)| read(report, 0).2).collect();
+        assert_eq!(places, [3600, 3600, 3200, 3200, 3200]);
 
         // Three fingers in the middle.
         let sent = reports(&mut pad, "tap 3");

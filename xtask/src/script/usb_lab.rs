@@ -30,8 +30,9 @@
 //!                               put a finger on the touchpad at this point, in
 //!                               millimetres from its upper left corner (40.5,30), and
 //!                               lift it after that time; with `to` it moves there
-//!                               meanwhile. With `pressed` the pad is pressed as long
-//!                               as the finger is there. Further fingers stand behind
+//!                               meanwhile. With `pressed` it presses the pad down
+//!                               before it moves and lets go of it at the end, which
+//!                               is a click or a drag. Further fingers stand behind
 //!                               `and`: touch 40,20 to 40,40 and 60,20 to 60,40 in 300
 //! usb-lab tap [<fingers>]       touch the pad for a moment, with one finger or several
 //!                               beside each other in the middle of it

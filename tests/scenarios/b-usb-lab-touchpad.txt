@@ -1,0 +1,46 @@
+# A touchpad of the precision kind, as most laptops have. Until a system tells it to
+# say where the fingers are it plays a mouse, and that is how DuffOS uses it: one
+# finger moves the pointer, and pressing the pad is the left button. The runner
+# plays it, for QEMU has none. The keyboard is a PS/2 one, and so is another
+# mouse, which nobody touches.
+option features test-mirror,start-windows
+option usb-lab touchpad
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+expect-serial "[  OK  ] Detected USB device on port 5: Lab Touchpad [1209:0002], full-speed, input device"
+expect-serial "[  OK  ] Started USB mouse driver for the device on port 5 (report protocol, 2 buttons)"
+
+# From the middle of the screen, by ten points for each millimetre, up and to the
+# left onto the third row of the explorer. That takes two strokes.
+usb-lab touch 60,30 to 40,20 in 200
+usb-lab touch 60,30 to 48.5,19.4 in 200
+usb-lab touch 50,30 in 100 pressed
+wait-serial "desktop| press Left at 325 194: Client(1)" 20
+wait-serial "explorer| /Home: 3 items, selected Pictures" 20
+
+# A window is dragged by its title: the pad stays pressed while the finger moves.
+# A second finger and a tap say nothing as long as the pad is a mouse, or
+# the window would be taken somewhere else.
+usb-lab touch 40,30 and 60,30 to 60,40 in 100
+usb-lab tap 2
+usb-lab touch 40,30 to 87.5,40.4 in 300
+usb-lab touch 40,30 to 30,20 in 300 pressed
+wait-serial "desktop| press Left at 800 298: Title(2)" 20
+wait-serial "desktop| window 2 frame 498 182 658 450" 20
+
+# It is pulled out and comes back.
+usb-lab unplug
+wait-serial "[ INFO ] USB device on port 5 was removed: Lab Touchpad [1209:0002], mouse" 20
+usb-lab plug
+wait-serial "[  OK  ] Started USB mouse driver for the device on port 5 (report protocol, 2 buttons)" 20
+usb-lab touch 40,30 to 30,60 in 300
+usb-lab touch 50,30 in 100 pressed
+wait-serial "desktop| press Left at 600 498: Client(2)" 20
+
+line "shutdown"
+wait-exit 60
+expect-serial "[  OK  ] Stopped USB mouse driver"
+expect-serial "Powering off: entering ACPI sleep state S5"
+reject-serial "[ WARN ]"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

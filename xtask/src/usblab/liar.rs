@@ -28,7 +28,7 @@
 //! | `report-huge` | a report has 65535 numbers of 32 bits |
 //! | `mouse-report-refused` | a mouse with the boot protocol that refuses its report descriptor |
 //! | `mouse-protocol-refused` | a mouse that refuses every protocol, the one for the boot too |
-//! | `odd-reports` | a keyboard whose reports are too short, too long, or have every key in them |
+//! | `odd-reports` | a keyboard whose reports are too short, too long, or have every key in them; the last one is good, and turns the volume up |
 //!
 //! Most of them play the keyboard of [`super::keyboard`], or the one with the
 //! boot protocol, which every system knows. Those with reports send them as soon
@@ -181,6 +181,8 @@ const LIES: &[Lie] = &[
                 nothing,
                 vec![2],
                 vec![2, 0xFF, 0xFF],
+                vec![2, 0, 0],
+                vec![2, 0xE9, 0],
                 vec![2, 0, 0],
             ],
             ..Story::described(keyboard::REPORTS.to_vec(), keyboard::REPORTS.len())

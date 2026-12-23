@@ -1,0 +1,72 @@
+# A keyboard that is not one of the boot protocol: it has a bit for every key, so
+# that any number of them can be down at once, and what its reports mean stands in
+# its report descriptor only. On the same interface it has keys for the volume. It
+# is the only keyboard here, and the runner plays it.
+option features test-mirror,start-windows
+option usb-lab nkro-keyboard
+option qemu -machine i8042=off
+wait-serial "shell? /> " 120
+expect-serial "[  OK  ] Detected USB device on port 5: Lab Keyboard [1209:0001], full-speed, input device"
+expect-serial "[  OK  ] Enumerated USB devices (1 connected, 1 in use, 8 ports)"
+expect-serial "[  OK  ] Started USB keyboard driver for the device on port 5 (report protocol, any number of keys, US layout)"
+expect-serial "[  OK  ] Started USB media key driver for the device on port 5 (report protocol)"
+expect-serial "[  OK  ] Started input subsystem (keyboard: yes, mouse: no, queue for 256 events)"
+usb-lab type "echo Typed on it: \"8 & 9\"\n"
+wait-serial "shell! echo Typed on it: \"8 & 9\"\nshell| Typed on it: 8 & 9\nshell? /> " 20
+
+# Eight keys in one report; a keyboard of six keys could not say it. They come
+# in the order in which the report has them. Shift is one more.
+usb-lab type "echo "
+usb-lab key a-s-d-f-g-h-j-k
+usb-lab key shift-q-w-e-r-t-y-u-i
+usb-lab key ret
+wait-serial "shell! echo adfghjksEIQRTUWY\nshell| adfghjksEIQRTUWY\nshell? /> " 20
+
+# The lights go to it in a report with a number: first when it is plugged in, and
+# then whenever a lock key changes.
+wait-usb "nkro-keyboard: lights: Num Lock\n" 10
+usb-lab key caps_lock
+wait-usb "nkro-keyboard: lights: Num Lock, Caps Lock\n" 10
+usb-lab type "ECHO Upper"
+usb-lab key caps_lock
+wait-usb "nkro-keyboard: lights: Num Lock\n" 10
+usb-lab key ret
+wait-serial "shell! echo uPPER\nshell| uPPER\nshell? /> " 20
+
+# Keys that type nothing: they are for the computer, and no window sees them. The
+# system says of each press that it has come, and not of the letting go.
+usb-lab key volumeup
+wait-serial "desktop| key for the computer: VolumeUp" 10
+usb-lab key volumedown
+wait-serial "desktop| key for the computer: VolumeDown" 10
+usb-lab key audiomute
+wait-serial "desktop| key for the computer: Mute" 10
+usb-lab key f13-f24
+usb-lab type "echo nothing typed\n"
+wait-serial "shell! echo nothing typed\nshell| nothing typed\nshell? /> " 20
+
+# It is pulled out while keys are held, Shift among them. The key that was going to
+# repeat must not go on, and nothing is held when the keyboard comes back. Caps Lock
+# is pressed with them, for its light says that the system has got the report; and
+# a keyboard that is plugged in begins without it.
+usb-lab type "echo "
+usb-lab key shift-x-caps_lock down
+wait-usb "nkro-keyboard: lights: Num Lock, Caps Lock\n" 10
+usb-lab unplug
+wait-serial "[ INFO ] USB device on port 5 was removed: Lab Keyboard [1209:0001], input device" 20
+sleep 2000
+usb-lab plug
+wait-serial "[  OK  ] Started USB media key driver for the device on port 5 (report protocol)" 20
+wait-usb "nkro-keyboard: lights: Num Lock\n" 10
+usb-lab type "y\n"
+wait-serial "shell! echo Xy\nshell| Xy\nshell? /> " 20
+
+usb-lab type "shutdown\n"
+wait-exit 60
+reject-usb "refused: request 21"
+expect-serial "[  OK  ] Stopped USB keyboard driver"
+expect-serial "[  OK  ] Stopped USB media key driver"
+expect-serial "Powering off: entering ACPI sleep state S5"
+reject-serial "[ WARN ]"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

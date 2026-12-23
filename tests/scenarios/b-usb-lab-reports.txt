@@ -1,0 +1,53 @@
+# Input devices whose report descriptors are not as they should be, or that send
+# other reports than they said. The runner plays them one after the other on the
+# same port.
+#
+# A mouse whose own reports cannot be used has the boot protocol left. Anything else
+# is not used then, and the log says what is wrong.
+option features test-mirror,start-windows
+option usb-lab liar
+wait-serial "shell? /> " 120
+
+usb-lab plug report-cut
+wait-serial "[  OK  ] Detected USB device on port 5: Lab Liar [1209:0003], full-speed, input device" 20
+wait-serial "[ WARN ] USB input device on port 5 — its report descriptor is damaged (byte {n}: it ends in the middle of an item); not used" 20
+usb-lab plug report-beyond
+wait-serial "[  OK  ] Started USB keyboard driver for the device on port 5 (report protocol, any number of keys, US layout)" 20
+wait-serial "[  OK  ] Started USB media key driver for the device on port 5 (report protocol)" 20
+usb-lab plug report-none
+wait-serial "[FAILED] USB input device on port 5 — it has no report descriptor" 20
+usb-lab plug report-refused
+wait-serial "[FAILED] USB input device on port 5 — its report descriptor cannot be read: device refused the request (stall)" 20
+usb-lab plug report-nonsense
+wait-serial "[ INFO ] USB input device on port 5 is not used: it is an input device of an unknown kind" 20
+usb-lab plug report-huge
+wait-serial "[ WARN ] USB input device on port 5 — its report descriptor is damaged (byte {n}: a report of more than 1024 bytes); not used" 20
+
+# The pointer is in the middle of the screen, where the mouse clicks as soon as it
+# is asked for reports.
+usb-lab plug mouse-report-refused
+wait-serial "[  OK  ] Started USB mouse driver for the device on port 5 (boot protocol; its own reports are not used: device refused the request (stall))" 20
+wait-log "desktop| press Left at 640 400: " 20
+usb-lab plug mouse-protocol-refused
+wait-serial "[FAILED] USB mouse on port 5 — it did not switch to the boot protocol: device refused the request (stall)" 20
+
+# Reports that are too short and too long, one with every key in it, and one that
+# lets go of them. The last one is as it should be, and is understood after all
+# of them. No key stays down: with Shift held the line would be another.
+usb-lab plug odd-reports
+wait-serial "[  OK  ] Started USB keyboard driver for the device on port 5 (report protocol, any number of keys, US layout)" 20
+wait-serial "desktop| key for the computer: VolumeUp" 20
+usb-lab unplug
+wait-serial "[ INFO ] USB device on port 5 was removed: Lab Liar [1209:0003], input device" 20
+key esc
+mouse-to 700 420
+mouse-click
+wait-serial "desktop| press Left at 700 420: " 20
+key ctrl-c
+wait-serial "shell? /> " 20
+line "echo still here"
+wait-serial "shell! echo still here\nshell| still here\nshell? /> " 20
+line "shutdown"
+wait-exit 60
+expect-serial "Powering off: entering ACPI sleep state S5"
+reject-serial "kernel panic"
