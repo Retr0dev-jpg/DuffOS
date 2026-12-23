@@ -84,6 +84,8 @@ impl Machine {
         self.spaces.started = true;
         self.tell(host, began, whole, &mut started);
         self.start_devices(host, began, whole, &mut started);
+        // One of them may have loaded a table with devices of its own.
+        self.tell(host, began, whole, &mut started);
         if !self.has_time(host, began, whole) {
             started.failed(Why::TooLong.into());
         }

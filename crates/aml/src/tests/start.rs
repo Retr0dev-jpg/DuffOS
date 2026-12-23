@@ -124,3 +124,17 @@ fn regions_are_found_before_a_method_changes_what_their_address_is_made_of() {
     bench.get("EAR1");
     assert_eq!(bench.host.log[0].address, 0x2000);
 }
+
+#[test]
+fn a_table_that_comes_while_the_devices_are_started_is_not_forgotten() {
+    let more = loading::whole(b"SSDT", "More", &[&device("MORE", &[&region("REGI", 2, ZERO, &int(16)), &reg(0)])]);
+    let mut bench = Bench::new(&[
+        &def_name("TRAC", ZERO),
+        &def_name("BUFF", &buffer(&more)),
+        &device("DEVI", &[&method("_INI", 0, &[&op(op::LOAD, &[&name("BUFF"), NOWHERE])])]),
+    ]);
+    bench.machine.connect_region(&mut bench.host, 2);
+    let started = bench.machine.start(&mut bench.host);
+    assert_eq!((started.initialized, started.told, started.faults.len()), (1, 1, 0));
+    assert_eq!(bench.get("TRAC"), number(2));
+}
