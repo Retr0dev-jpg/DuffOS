@@ -6,7 +6,7 @@ wait-serial "[  OK  ] Started background sync of / (2 s after a change; marked c
 wait-serial "shell? /> " 120
 line "echo nobody shut this down > /tmp/settled.txt"
 wait-serial "shell? /> " 20
-sleep 38000
+wait-serial "fs| / is marked as clean" 120
 # What is only looked at leaves the volume as it is.
 line "cat /tmp/settled.txt"
 wait-serial "shell| nobody shut this down" 20

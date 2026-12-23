@@ -19,7 +19,7 @@ wait-serial "shell| Hello from DuffOS!" 20
 wait-serial "shell? /> " 20
 line "echo written after the repair > /tmp/after.txt"
 wait-serial "shell? /> " 20
-sleep 38000
+wait-serial "fs| / is marked as clean" 120
 reject-serial "not unmounted cleanly"
 reject-serial "its boot sector is damaged"
 reject-serial "[FAILED]"

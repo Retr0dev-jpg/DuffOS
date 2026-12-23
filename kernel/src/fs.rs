@@ -27,7 +27,7 @@ use duffos_lang::{locale, tf, tr};
 
 use crate::drivers::disk::{DiskRef, InUse};
 use crate::gui::desktop::{self, Notification};
-use crate::klog::{log_info, log_warn};
+use crate::klog::{log_info, log_warn, test_line};
 use crate::sync::Mutex;
 use crate::task::{self, TaskId};
 use crate::time;
@@ -249,7 +249,10 @@ pub fn tick() -> Option<u64> {
         };
         if write_out(root, settle).is_ok() {
             root.syncs += 1;
-            root.settles += u32::from(settle && !root.volume.is_marked_dirty());
+            if settle && !root.volume.is_marked_dirty() {
+                root.settles += 1;
+                test_line!("fs", "/ is marked as clean");
+            }
             if let Ok(info) = root.volume.info()
                 && root.room.is_news(info.free_bytes, info.total_bytes)
             {

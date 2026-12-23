@@ -16,7 +16,7 @@ line "reg"
 wait-serial "shell| apps/notes/title = second" 10
 wait-serial "shell| system/desktop/colour = Sage" 10
 wait-serial "shell? /> " 10
-sleep 38000
+wait-log "fs| / is marked as clean" 120
 reject-serial "[FAILED]"
 reject-serial "kernel panic"
 quit

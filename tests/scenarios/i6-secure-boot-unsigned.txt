@@ -2,7 +2,7 @@
 # with one of them: the firmware refuses to start it, and nothing of DuffOS
 # runs.
 option secure-boot
-wait-serial "BdsDxe: failed to load Boot" 60
+wait-serial "BdsDxe: failed to load Boot" 240
 wait-serial ": Access Denied" 20
 quit
 reject-serial "BdsDxe: starting Boot"

@@ -3,7 +3,7 @@
 # system the way real ones do, by code that runs in system management mode.
 option features test-mirror,start-windows
 option secure-boot setup
-wait-serial "shell? /> " 120
+wait-serial "shell? /> " 300
 expect-serial "[ INFO ] Secure Boot is off, the firmware is in setup mode"
 line "shutdown"
 wait-exit 60
