@@ -291,7 +291,7 @@ pub mod test {
     pub const REPORT_PLACE_WRONG: u64 = 1;
     /// `(which)`: a mistake in the firmware or about it. Answers
     /// [`crate::Error::NotOffered`] if it has none of its services left.
-    pub const FIRMWARE: u64 = 16;
+    pub const FIRMWARE: u64 = 17;
     /// For [`FIRMWARE`]: it crashes when the next variable is written.
     pub const FIRMWARE_CRASHES: u64 = 0;
     /// For [`FIRMWARE`]: it stands still then.
