@@ -11,6 +11,10 @@
 //! * before the log is called empty, for which it must not be needed any more,
 //! * and before the first record of the next epoch, so that no two records
 //!   ever have the same epoch and sequence.
+//!
+//! A flush that fails may lose what was written before it for good, records
+//! too. Then the log cannot repair anything, and it is mended before a block is
+//! written to its place ([`Duff::mend_log`]).
 
 use alloc::boxed::Box;
 use alloc::collections::BTreeSet;
@@ -72,6 +76,23 @@ pub struct Journal {
     /// Whether there are records from before the volume was opened. Whose
     /// contents they have checksums of is not known.
     foreign: bool,
+    doubt: Doubt,
+}
+
+/// Which records are not on the medium for certain.
+#[derive(Default)]
+struct Doubt {
+    /// The sequence of the first of them, and how many blocks of the log are in
+    /// front of it. If there is none they are those of the next record.
+    first: u32,
+    at: u32,
+    /// The same number of blocks for the second.
+    second_at: Option<u32>,
+    /// The blocks these records have images of.
+    homes: BTreeSet<u32>,
+    /// Whether a flush has failed since they were written. What it did not
+    /// bring to the medium is lost, and no later flush brings it there.
+    lost: bool,
 }
 
 /// What opening the journal has found.
@@ -267,6 +288,7 @@ pub fn open<D: BlockDevice>(store: &mut Store<D>) -> Result<Opened, FsError> {
         contents: 0,
         files: BTreeSet::new(),
         foreign: false,
+        doubt: Doubt::default(),
     };
     loop {
         match record_at(store, journal.epoch, journal.sequence, journal.used) {
@@ -295,6 +317,8 @@ pub fn open<D: BlockDevice>(store: &mut Store<D>) -> Result<Opened, FsError> {
             }
         }
     }
+    // They were read from the disk, and there is nothing better than that.
+    (journal.doubt.first, journal.doubt.at) = (journal.sequence, journal.used);
     Ok(Opened { replayed: journal.sequence, journal, unreadable: trouble.is_some() })
 }
 
@@ -325,6 +349,21 @@ impl Journal {
     /// they must not be changed where they are.
     pub fn may_know(&self, file: u32) -> bool {
         self.foreign || self.files.contains(&file)
+    }
+
+    /// A record was written behind the last one, with images of these blocks.
+    fn has_grown(&mut self, homes: impl Iterator<Item = u32>, blocks: u32) {
+        if self.sequence == self.doubt.first + 1 {
+            self.doubt.second_at = Some(self.used);
+        }
+        self.doubt.homes.extend(homes);
+        self.used += blocks;
+        self.sequence += 1;
+    }
+
+    /// Every record is on the medium.
+    fn is_certain(&mut self) {
+        self.doubt = Doubt { first: self.sequence, at: self.used, ..Doubt::default() };
     }
 
     /// Whether so much has happened that the log is to be emptied.
@@ -384,8 +423,7 @@ impl<D: BlockDevice> Duff<D> {
 
         // From here on it has happened.
         self.last_file = None;
-        self.journal.used += blocks;
-        self.journal.sequence += 1;
+        self.journal.has_grown(change.images.keys().copied(), blocks);
         if !change.pieces.is_empty() {
             self.journal.contents += change.contents;
             self.journal.files.extend(file);
@@ -423,11 +461,48 @@ impl<D: BlockDevice> Duff<D> {
     /// part of it may be lost for good, though the next flush succeeds: no
     /// record may follow one that may be missing.
     pub(super) fn flush(&mut self) -> Result<(), BlockError> {
-        self.store.flush().inspect_err(|_| {
-            if self.journal.state == State::Open {
-                self.journal.state = State::Closed;
+        let result = self.store.flush();
+        let journal = &mut self.journal;
+        if result.is_err() {
+            journal.doubt.lost |= journal.sequence > journal.doubt.first;
+            if journal.state == State::Open {
+                journal.state = State::Closed;
             }
-        })
+        } else if !journal.doubt.lost {
+            journal.is_certain();
+        }
+        result
+    }
+
+    /// Makes one record of those that a failed flush may have lost, in the
+    /// place of the first of them. Without it a power cut while the blocks are
+    /// written to their places would leave a part of them there, and nothing to
+    /// repair that with.
+    ///
+    /// The records in front of these stay as they are, for they may have been
+    /// synced. The new one has the blocks as they are now and no checksums of
+    /// contents: those the disk may have lost as well, and a record that does
+    /// not count for that would be of no use.
+    fn mend_log(&mut self) -> Result<(), BlockError> {
+        // The old second record may still be there, and it would follow the new
+        // one if that ends where the old first one did.
+        if let Some(second_at) = self.journal.doubt.second_at.filter(|_| !broken(Rule::Clearing)) {
+            self.store.write_blocks(self.store.layout.log + second_at, &empty_block()[..])?;
+            self.store.flush()?;
+        }
+        (self.journal.sequence, self.journal.used) = (self.journal.doubt.first, self.journal.doubt.at);
+        let change = Change { images: self.store.take_away(&self.journal.doubt.homes), ..Change::default() };
+        let blocks = Lengths::new(change.images.len(), 0).blocks();
+        let written = self.write_record(&change);
+        // Whatever comes of it, no other record follows this one.
+        self.journal.state = State::Closed;
+        change.images.into_iter().for_each(|(home, image)| self.store.keep(home, image, true));
+        written?;
+        self.store.flush()?;
+        self.journal.used += blocks;
+        self.journal.sequence += 1;
+        self.journal.is_certain();
+        Ok(())
     }
 
     /// Whether a sync has to do more than to flush: the log may have a gap.
@@ -444,8 +519,13 @@ impl<D: BlockDevice> Duff<D> {
         }
         let epoch = self.journal.epoch.checked_add(1).ok_or(FsError::Corrupt("journal header"))?;
         if matches!(self.journal.state, State::Open | State::Closed) {
-            if self.store.is_unsynced() {
+            // What was found in the log when the volume was opened may only be
+            // in the cache of the disk, if it had power all the time.
+            if self.store.is_unsynced() || self.journal.foreign {
                 self.flush()?;
+            }
+            if self.journal.doubt.lost && !broken(Rule::Mending) {
+                self.mend_log()?;
             }
             self.store.bring_home()?;
             self.store.flush()?;
@@ -473,6 +553,7 @@ impl<D: BlockDevice> Duff<D> {
             contents: 0,
             files: BTreeSet::new(),
             foreign: false,
+            doubt: Doubt::default(),
         };
         self.space.end_waiting();
         Ok(())

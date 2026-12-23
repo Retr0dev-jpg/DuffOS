@@ -404,14 +404,26 @@ second word of features, and after flag 1 or 2 for everything but emptying the l
    is also about contents that are changed by somebody who knows only where the file lies on the
    disk.
 6. **Homes** are written when the log is emptied, never before: (a) flush, if a record is not on the
-   disk for good; (b) write the last image of each block to its home; (c) flush; (d) write the
-   header of the next epoch; (e) flush. If (b) or (c) fails, begin again, or go on with records
-   behind the last one. After (d) was tried and it is not certain that it succeeded, no home and no
-   record may be written any more until (d) and (e) have succeeded: the disk may have the new
-   header, for which the log is empty.
-7. If a flush fails, or the writing of a record, nothing may follow in this epoch. The log is
-   emptied first.
-8. A change has at most `J / 4` images and 1024 pieces. (A reader takes records of any size.)
+   disk for good, which is not known of records that were found when the volume was opened (the
+   machine may have started again while the disk had power all the time); (b) write the last image
+   of each block to its home; (c) flush; (d) write the header of the next epoch; (e) flush. If (b)
+   or (c) fails, begin again, or go on with records behind the last one. After (d) was tried and it
+   is not certain that it succeeded, no home and no record may be written any more until (d) and (e)
+   have succeeded: the disk may have the new header, for which the log is empty.
+7. **If a flush fails, or the writing of a record**, no further change may follow in this epoch. The
+   log is emptied first.
+8. **What a flush that fails has lost** does not come back with the next one that succeeds. Every
+   record written since the last flush that succeeded may be missing then, and a log with a gap
+   could not repair the homes if the power went while they are written. So between (a) and (b) of
+   rule 6 the log is mended: if there are two such records or more, the first block of the second
+   one is overwritten with zeros, and flush; then one record is written in the place of the first of
+   them, with its sequence, and flush. It has the last image of every block that any of them had an
+   image of, but for blocks that are free by now, and no pieces: the contents may be missing as
+   well. (Without the zeros the old second record could follow the new one, if that is as long as
+   the old first one.) The records in front of them are not touched, for they may have been synced.
+   Contents of files that are lost in this way are lost, and the volume does not show it.
+9. A change has at most `J / 4` images and 1024 pieces. The record of rule 8 can have more images,
+   and a reader takes records of any size.
 
 **Sync** is one flush. After it every record written so far is on the disk for good, and so are the
 contents.

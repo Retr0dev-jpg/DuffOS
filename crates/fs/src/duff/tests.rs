@@ -14,11 +14,13 @@ mod cut;
 #[path = "../../tests/common/duff_check.rs"]
 mod duff_check;
 mod history;
+mod lost;
 #[path = "../../tests/common/sparse.rs"]
 mod sparse;
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::rc::Rc;
 
 use cut::disk::{Contents, CutDisk, Order, each_cut};
 use cut::model::{Node, Tree, difference, driver_tree, read_all, try_driver_tree};

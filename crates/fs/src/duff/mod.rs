@@ -75,6 +75,11 @@ enum Rule {
     NewEpoch,
     /// Contents that the log has sums of are not changed in place.
     InPlace,
+    /// Records that a failed flush may have lost are written once more before
+    /// their blocks go to their places.
+    Mending,
+    /// What is left of the old records cannot follow the one that mends the log.
+    Clearing,
 }
 
 /// Whether a test has switched this rule off.

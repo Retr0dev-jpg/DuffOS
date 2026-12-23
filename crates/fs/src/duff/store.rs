@@ -7,7 +7,7 @@
 //! memory until it was written there.
 
 use alloc::boxed::Box;
-use alloc::collections::BTreeMap;
+use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::vec;
 use alloc::vec::Vec;
 
@@ -280,6 +280,22 @@ impl<D: BlockDevice> Store<D> {
     /// A block that the journal has and its place on the disk does not have yet.
     pub fn away(&self, number: u32) -> Option<&Block> {
         self.kept.get(&number).filter(|kept| kept.away).map(|kept| &*kept.block)
+    }
+
+    /// Takes those of these blocks that are away out of memory. Some may not be
+    /// there: they were given back since.
+    pub fn take_away(&mut self, numbers: &BTreeSet<u32>) -> BTreeMap<u32, Box<Block>> {
+        let mut taken = BTreeMap::new();
+        for number in numbers {
+            if let Some(kept) = self.kept.remove(number) {
+                if kept.away {
+                    taken.insert(*number, kept.block);
+                } else {
+                    self.kept.insert(*number, kept);
+                }
+            }
+        }
+        taken
     }
 
     /// Writes everything that is away to its place. It stays away until
