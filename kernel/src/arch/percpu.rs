@@ -50,7 +50,7 @@ pub enum State {
     Arrived,
     /// It found out that it cannot do what the first one can, and has halted.
     Unlike,
-    /// It runs tasks.
+    /// It runs tasks, or is about to: nobody gives it up any more.
     Running,
     /// It was told to stop, and will as soon as it is through with its task.
     Parking,
@@ -134,6 +134,12 @@ impl PerCpu {
     /// Says what it is doing from here on.
     pub fn set_state(&self, state: State) {
         self.state.store(state as u8, Ordering::SeqCst);
+    }
+
+    /// Says that it does `to` from here on, if it did `from` up to now. For the
+    /// moment at which two processors decide about the state of one of them.
+    pub fn change_state(&self, from: State, to: State) -> bool {
+        self.state.compare_exchange(from as u8, to as u8, Ordering::SeqCst, Ordering::SeqCst).is_ok()
     }
 
     /// Whether the processor has nothing to do: it runs its idle task, and

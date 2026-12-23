@@ -170,8 +170,8 @@ fn start(number: usize, trampoline: &Trampoline) -> Result<i64, Trouble> {
     let cpu = percpu::of(number);
     let apic_id = cpu.apic_id.load(Ordering::Relaxed);
     let top = equip(number).map_err(Trouble::NoMemory)?;
-    cpu.set_state(State::Starting);
     trampoline.fill(arrive, top, number as u64).map_err(Trouble::NoMemory)?;
+    cpu.set_state(State::Starting);
 
     let is_there = || cpu.state() != State::Starting;
     apic::send_startup(apic_id, trampoline.vector());
@@ -179,19 +179,21 @@ fn start(number: usize, trampoline: &Trampoline) -> Result<i64, Trouble> {
         apic::send_startup(apic_id, trampoline.vector());
         wait_until(START_TIMEOUT_MS * 1000, is_there);
     }
-    let mut ahead = 0;
     if cpu.state() == State::Arrived {
-        ahead = compare_counters();
+        let ahead = compare_counters();
         time::correct_counter(number, ahead);
         // Now it may run.
         ROUND.store(LAST_ROUND, Ordering::Release);
         wait_until(START_TIMEOUT_MS * 1000, || cpu.state() == State::Running);
+        // If it is late, one of the two is first here. Either it is given up and
+        // does not go on, or it is on its way to its tasks. Then others reckon with
+        // it from any moment on, and it must not be stopped any more.
+        if !cpu.change_state(State::Arrived, State::Absent) {
+            wait_until(START_TIMEOUT_MS * 1000, || percpu::running_set() & 1 << number != 0);
+            return Ok(ahead);
+        }
     }
-    let trouble = match cpu.state() {
-        State::Running => return Ok(ahead),
-        State::Unlike => Trouble::Unlike,
-        _ => Trouble::NoAnswer,
-    };
+    let trouble = if cpu.state() == State::Unlike { Trouble::Unlike } else { Trouble::NoAnswer };
     // Back to where it waits to be started, for good: wherever it is, it must not
     // go on there when something else is in that place.
     apic::send_init(apic_id);
@@ -270,9 +272,12 @@ extern "sysv64" fn arrive(number: u64) -> ! {
     own.set_state(State::Arrived);
     answer_comparisons();
 
+    if !own.change_state(State::Arrived, State::Running) {
+        // It took too long, and has been given up.
+        cpu::halt_forever();
+    }
     time::start_on_this_cpu();
     tlb::start_answering();
-    own.set_state(State::Running);
     // Somebody may have panicked a moment ago, and not have known of this one.
     crate::panic::stop_for_another();
     task::run_idle_task()
