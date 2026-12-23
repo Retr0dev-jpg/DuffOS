@@ -125,7 +125,7 @@ wait-idle
 shot p6-net-commands-curl
 # What is wrong is said.
 line "curl http://files.lab/none"
-wait-serial "shell| curl: the server answered 404 Not Found" 30
+wait-serial "shell| curl: files.lab: the server answered 404 Not Found" 30
 wait-serial "shell? /> " 10
 wait-lab "web: 10.77.0.50 asked for /none: 404" 10
 line "curl https://files.lab/"

@@ -106,9 +106,9 @@ The network:
 
   A file has its name only when it is whole. Until then it is called
   a.txt.part, and what was in a.txt before stays there. If the connection
-  breaks, "-C" fetches the rest, as long as the server still has the
-  same file; otherwise it begins anew. The file a.txt.part.txt beside it
-  says where the part comes from.
+  breaks, or if you stop curl, "-C" fetches the rest later, as long as the
+  server still has the same file; otherwise it begins anew. The file
+  a.txt.part.txt beside it says where the part comes from.
 
   More on the network is in network.txt.
 

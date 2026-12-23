@@ -1,0 +1,110 @@
+# "curl" and servers that do not simply send what they are asked for, in the
+# lab of the runner. One sends on to another address, of its own and of
+# another name; one to an address that wants HTTPS, which DuffOS cannot do yet;
+# two send on to each other for ever. A file is cut off in the middle, twice:
+# what has come stays beside the place where the file is to be, "curl -C" asks
+# for the rest only, and in the end the file is the whole one, which this
+# computer compares after the machine has stopped. A file that has changed on
+# the server in between comes from its beginning. What was there under the name
+# of a file stays until the new one is whole.
+option features test-mirror,start-windows
+option network lab
+option lab file /hello.txt "Hello from the lab.\n"
+option lab page /old redirect hello.txt
+option lab page /far redirect "http://gateway.lab/old"
+option lab page /safe redirect "https://files.lab/hello.txt"
+option lab page /ring redirect "/gnir"
+option lab page /gnir redirect "/ring"
+option lab bytes /film.bin 300000
+option lab page /film.bin cut 120000
+option lab bytes /news.bin 200000
+option lab page /news.bin cut 100000
+wait-serial "[  OK  ] Got an address from DHCP (10.77.0.50/24 from 10.77.0.1" 120
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+wait-log "Started desktop (" 20
+
+# From one address to the next, and there is the file.
+line "curl http://files.lab/far"
+wait-serial "shell| Hello from the lab." 30
+wait-serial "shell? /> " 10
+wait-lab "web: 10.77.0.50 asked for /far: 302, it is at http://gateway.lab/old" 10
+wait-lab "web: 10.77.0.50 asked for /old: 302, it is at hello.txt" 10
+wait-lab "web: 10.77.0.50 asked for /hello.txt: 200, 20 bytes" 10
+line "curl http://files.lab/ring"
+wait-serial "shell| curl: files.lab: the server sends on from one address to the next, more than 5 times" 60
+wait-serial "shell? /> " 10
+line "curl http://files.lab/safe"
+wait-serial "shell| curl: https://files.lab/hello.txt: DuffOS cannot do HTTPS yet; only addresses that begin with http:// can be fetched" 30
+wait-serial "shell? /> " 10
+
+# The connection ends too early, and curl says what there is.
+line "curl -o /tmp/film.bin http://files.lab/film.bin"
+wait-serial "shell| curl: files.lab: the server closed the connection before the answer was whole; /tmp/film.bin.part holds the first 117 KB, and curl -C goes on from there" 60
+wait-serial "shell? /> " 10
+wait-lab "web: 10.77.0.50 asked for /film.bin: 200, 300000 bytes, cut off after 120000" 10
+line "cat /tmp/film.bin.part.txt"
+wait-serial "shell| address = http://files.lab/film.bin" 20
+wait-serial "shell| length = 300000" 10
+wait-serial "shell? /> " 10
+# The rest of it, and that is cut off as well.
+line "curl -C -o /tmp/film.bin http://files.lab/film.bin"
+wait-serial "/tmp/film.bin.part holds the first 234 KB, and curl -C goes on from there" 60
+wait-serial "shell? /> " 10
+wait-lab "web: 10.77.0.50 asked for /film.bin: 206, 180000 bytes from 120000 on, cut off after 120000" 10
+wait-idle
+shot n-net-curl-cut
+line "curl -C -o /tmp/film.bin http://files.lab/film.bin"
+wait-serial "shell| Wrote 293 KB to /tmp/film.bin in " 60
+wait-serial "; the first 234 KB were there already." 10
+wait-serial "shell? /> " 10
+wait-lab "web: 10.77.0.50 asked for /film.bin: 206, 60000 bytes from 240000 on" 10
+
+# Another file has taken the place of the one that came in part.
+line "curl -o /tmp/news.bin http://files.lab/news.bin"
+wait-serial "/tmp/news.bin.part holds the first 98 KB, and curl -C goes on from there" 60
+wait-serial "shell? /> " 10
+lab bytes /news.bin 250000
+line "curl -C -o /tmp/news.bin http://files.lab/news.bin"
+wait-serial "shell| Wrote 244 KB to /tmp/news.bin in " 60
+wait-serial "shell? /> " 10
+wait-lab "web: 10.77.0.50 asked for /news.bin: 200, 250000 bytes" 10
+
+# A file that is there stays until the new one is whole.
+line "curl -o /tmp/hello.txt http://files.lab/hello.txt"
+wait-serial "shell| Wrote 20 bytes to /tmp/hello.txt in " 30
+wait-serial "shell? /> " 10
+lab file /hello.txt "Something new from the lab.\n"
+lab page /hello.txt cut 9
+line "curl -o /tmp/hello.txt http://files.lab/hello.txt"
+wait-serial "/tmp/hello.txt.part holds the first 9 bytes, and curl -C goes on from there" 30
+wait-serial "shell? /> " 10
+line "cat /tmp/hello.txt"
+wait-serial "shell| Hello from the lab." 20
+wait-serial "shell? /> " 10
+line "curl -o /tmp http://files.lab/hello.txt"
+wait-serial "shell| curl: the file cannot be written (is a folder)" 30
+wait-serial "shell? /> " 10
+line "curl -C http://files.lab/hello.txt"
+wait-serial "shell| curl: -C goes on with a file, which -o names (usage: curl [-C] [-o <file>] <address>)" 20
+wait-serial "shell? /> " 10
+line "ls /tmp"
+wait-serial "hello.txt.part.txt" 20
+wait-serial "shell? /> " 10
+wait-idle
+shot n-net-curl-files
+
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"
+line "shutdown"
+wait-serial "[  OK  ] Stopped network (no socket of a program was open; " 60
+wait-exit 60
+host-bytes "/tmp/film.bin" 300000
+host-bytes "/tmp/news.bin" 250000
+host-file "/tmp/hello.txt" "Hello from the lab."
+# What a file is called on the way is gone when it is whole.
+host-missing "/tmp/film.bin.part"
+host-missing "/tmp/film.bin.part.txt"
+host-missing "/tmp/news.bin.part"
+host-missing "/tmp/news.bin.part.txt"

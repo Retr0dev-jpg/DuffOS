@@ -1,0 +1,63 @@
+# What a program gets from the web with the SDK (the feature `web`), shown by
+# "knock page" in the lab of the runner. A page comes into memory, over a
+# server that sends on to another address and in pieces of the server's; one
+# that is longer than the program allows is not taken. A file that is cut off
+# in the middle is gone on with when the program is started again, and is the
+# whole one in the end, which this computer compares after the machine has
+# stopped. A name nobody knows, a server that does not answer and HTTPS are
+# said in words with the name of the server in them.
+option features test-mirror,start-windows
+option network lab
+option lab chunks /pieces "piece by piece\n"
+option lab page /old redirect "http://gateway.lab/pieces"
+option lab bytes /film.bin 300000
+option lab page /film.bin cut 200000
+wait-serial "[  OK  ] Got an address from DHCP (10.77.0.50/24 from 10.77.0.1" 120
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+wait-log "Started desktop (" 20
+
+line "/samples/knock.app page http://files.lab/old"
+wait-serial "shell| knock: http://gateway.lab/pieces: 15 bytes" 30
+wait-serial "shell| piece by piece" 10
+wait-serial "shell? /> " 10
+wait-lab "web: 10.77.0.50 asked for /pieces: 200, 15 bytes in pieces" 10
+line "/samples/knock.app page http://files.lab/film.bin"
+wait-serial "shell| knock: files.lab: it is longer than the 64 KB that are allowed" 30
+wait-serial "shell? /> " 10
+line "/samples/knock.app page http://files.lab/none"
+wait-serial "shell| knock: files.lab: the server answered 404 Not Found" 30
+wait-serial "shell? /> " 10
+
+line "/samples/knock.app page http://files.lab/film.bin /Home/Documents/film.bin"
+wait-serial "shell| knock: files.lab: the server closed the connection before the answer was whole" 60
+wait-serial "shell? /> " 10
+line "/samples/knock.app page http://files.lab/film.bin /Home/Documents/film.bin"
+wait-serial "shell| knock: http://files.lab/film.bin: 300000 bytes, 200000 of them were there before" 60
+wait-serial "shell? /> " 10
+wait-lab "web: 10.77.0.50 asked for /film.bin: 206, 100000 bytes from 200000 on" 10
+
+line "/samples/knock.app page http://nowhere.lab/"
+wait-serial "shell| knock: nowhere.lab: no computer of that name is known" 30
+wait-serial "shell? /> " 10
+line "/samples/knock.app page http://silent.lab/"
+wait-serial "shell| knock: silent.lab: the server does not answer" 60
+wait-serial "shell? /> " 10
+line "/samples/knock.app page https://files.lab/"
+wait-serial "shell| knock: https://files.lab/: DuffOS cannot do HTTPS yet" 30
+wait-serial "shell? /> " 10
+line "netstat"
+wait-serial "shell| No program has a socket open." 20
+wait-serial "shell? /> " 10
+wait-idle
+shot n-net-web
+
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"
+line "shutdown"
+wait-serial "[  OK  ] Stopped network (no socket of a program was open; " 60
+wait-exit 60
+host-bytes "/Home/Documents/film.bin" 300000
+host-missing "/Home/Documents/film.bin.part"
+host-missing "/Home/Documents/film.bin.part.txt"
