@@ -5,7 +5,7 @@
 //! the names of the values, is held against each other then ([`fits`]).
 
 use alloc::string::String;
-use core::fmt::{Display, Write};
+use core::fmt::{self, Display, Write};
 
 /// What a text has at some place.
 #[derive(Clone, Copy)]
@@ -115,16 +115,31 @@ const fn asks_for(text: &[u8], name: &[u8]) -> bool {
 /// file can say what it likes, and the user sees where it is wrong.
 pub fn fill(text: &str, values: &[(&str, &dyn Display)]) -> String {
     let mut filled = String::with_capacity(text.len() + 16 * values.len());
+    // Writing to a `String` does not fail; a value that says it cannot be
+    // shown is shown as far as it got.
+    let _ = fill_into(&mut filled, text, &mut |out, name| {
+        let (_, value) = values.iter().find(|(known, _)| *known == name)?;
+        let _ = write!(out, "{value}");
+        Some(Ok(()))
+    });
+    filled
+}
+
+/// Writes a text to `out`, and has `value` write the value of each name in it.
+/// A name that `value` does not know stays as it is.
+pub(crate) fn fill_into(
+    out: &mut dyn Write,
+    text: &str,
+    value: &mut dyn FnMut(&mut dyn Write, &str) -> Option<fmt::Result>,
+) -> fmt::Result {
     let mut at = 0;
     loop {
         let end = match piece(text.as_bytes(), at) {
-            Piece::End => return filled,
+            Piece::End => return Ok(()),
             Piece::Name(end) => {
-                match values.iter().find(|(name, _)| *name == &text[at + 1..end - 1]) {
-                    // Writing to a `String` does not fail; a value that says
-                    // it cannot be shown is shown as far as it got.
-                    Some((_, value)) => _ = write!(filled, "{value}"),
-                    None => filled.push_str(&text[at..end]),
+                match value(out, &text[at + 1..end - 1]) {
+                    Some(written) => written?,
+                    None => out.write_str(&text[at..end])?,
                 }
                 at = end;
                 continue;
@@ -137,7 +152,7 @@ pub fn fill(text: &str, values: &[(&str, &dyn Display)]) -> String {
             Piece::Broken => at + 1,
             Piece::Plain(end) => end,
         };
-        filled.push_str(&text[at..end]);
+        out.write_str(&text[at..end])?;
         at = end;
     }
 }

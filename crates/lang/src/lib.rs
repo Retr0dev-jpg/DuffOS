@@ -34,8 +34,12 @@
 //! * **One and many** are two texts, each with its translation:
 //!   `if files == 1 { tr("1 file").into() } else { tf!("{count} files", count = files) }`.
 //!
+//! * **An error** is read on the screen and in the log. It says itself through
+//!   [`Say`], once: its `Display` is English, and [`shown`] is what a person
+//!   reads.
+//!
 //! Whoever speaks to people carries a copy of this crate and sets the language
-//! of that copy ([`set`]), from the files that [`files`] names. How a language
+//! of that copy ([`Loaded`]), from the files that [`files`] names. How a language
 //! writes a date or a number is its [`Locale`].
 //!
 //! `cargo xtask words`, in the repository of the system and in the one of the
@@ -53,13 +57,17 @@ mod fill;
 #[cfg(any(test, feature = "std"))]
 pub mod host;
 mod lines;
+mod load;
 mod locale;
+mod say;
 
 pub use catalogue::{Catalogue, parse};
 pub use current::{locale, set};
 pub use fill::{fill, fits};
 pub use lines::{BadLine, Problem};
+pub use load::Loaded;
 pub use locale::{ENGLISH, Locale, Moment};
+pub use say::{Name, Plain, Said, Say, Shown, Speaker, Word, shown};
 
 /// What separates a text from the word that tells it apart.
 const APART: char = '|';
@@ -138,6 +146,7 @@ pub fn english(text: &str) -> &str {
 #[cfg(test)]
 mod tests {
     use alloc::boxed::Box;
+    use alloc::string::ToString;
 
     use super::*;
 
@@ -156,6 +165,27 @@ mod tests {
         }
     }
 
+    /// A name nobody may touch, a word that has a translation, and another
+    /// thing that says itself.
+    struct Refused(&'static str, Option<&'static Refused>);
+
+    impl Say for Refused {
+        fn say(&self, to: &mut Speaker<'_>) -> core::fmt::Result {
+            match self.1 {
+                Some(other) => {
+                    say!(to, "{name} was refused ({why}): {other}", name = Plain("{why}"), why = Word(self.0), other = other)
+                }
+                None => say!(to, "it is open"),
+            }
+        }
+    }
+
+    impl core::fmt::Display for Refused {
+        fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+            self.say(&mut Speaker::english(f))
+        }
+    }
+
     /// Everything that sets the language, in one test: the language is one
     /// for the whole program, and tests run side by side.
     #[test]
@@ -171,6 +201,9 @@ mod tests {
         assert_eq!(locale().name(), "English");
         let removed = || tf!("{count} files removed from {folder}.", count = 3, folder = "/tmp");
         assert_eq!(removed(), "3 files removed from /tmp.");
+        let refused = Refused(t!("full|disk"), Some(&Refused("", None)));
+        let english = "{why} was refused (full): it is open";
+        assert_eq!((refused.to_string().as_str(), shown(&refused).to_string().as_str()), (english, english));
 
         let (texts, bad) = parse(
             r#"
@@ -179,6 +212,9 @@ mod tests {
             "Open|state" = "Aperto"
             "Clock" = "Orologio"
             "{count} files removed from {folder}." = "Da {folder} sono stati tolti {count} file."
+            "full|disk" = "pieno"
+            "it is open" = "è aperto"
+            "{name} was refused ({why}): {other}" = "{other}: {name} rifiutato, {why}, {perché}"
             "#,
         );
         assert_eq!(bad, []);
@@ -190,7 +226,17 @@ mod tests {
         assert_eq!((tr("Open"), tr(STATE)), ("Apri", "Aperto"));
         assert_eq!(removed(), "Da /tmp sono stati tolti 3 file.");
         assert_eq!(tr_name(&elsewhere), "Orologio");
+        assert_eq!((shown(&Name(&elsewhere)).to_string().as_str(), Said::of(&Name("Clock")).to_string().as_str()), ("Orologio", "Clock"));
         assert_eq!(locale().name(), "Italiano");
+        // On the screen, and in the log.
+        assert_eq!(shown(&refused).to_string(), "è aperto: {why} rifiutato, pieno, {perché}");
+        assert_eq!(refused.to_string(), english);
+        // And kept, with both.
+        let kept = said!("full|disk");
+        assert_eq!(kept, Said::of(&kept));
+        let kept = said!("{name} was refused ({why}): {other}", name = Plain(1), why = kept, other = refused);
+        assert_eq!(kept.to_string(), "1 was refused (full): {why} was refused (full): it is open");
+        assert_eq!(shown(&kept).to_string(), "è aperto: {why} rifiutato, pieno, {perché}: 1 rifiutato, pieno, {perché}");
         // What the language has no words for.
         assert_eq!(tr("Delete"), "Delete");
         assert_eq!(tr("Close|gap"), "Close");

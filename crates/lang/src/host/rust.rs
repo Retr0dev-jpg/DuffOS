@@ -193,11 +193,14 @@ fn begins(tokens: &Tokens<'_>, wanted: &[&str]) -> bool {
         })
 }
 
-/// Whether what follows `before` is a text of a mark: `t!(`, `tf!(` or `tr(`.
+/// Whether what follows `before` is a text of a mark: `t!(`, `tf!(`, `said!(`,
+/// `tr(`, or `say!(to,`, which has the one it speaks to in front.
 fn marks(before: &Tokens<'_>) -> bool {
     matches!(
         before,
-        [.., (_, Word("t" | "tf")), (_, Sign('!')), (_, Sign('(' | '[' | '{'))] | [.., (_, Word("tr")), (_, Sign('('))]
+        [.., (_, Word("t" | "tf" | "said")), (_, Sign('!')), (_, Sign('(' | '[' | '{'))]
+            | [.., (_, Word("say")), (_, Sign('!')), (_, Sign('(')), (_, Word(_)), (_, Sign(','))]
+            | [.., (_, Word("tr")), (_, Sign('('))]
     )
 }
 
@@ -458,6 +461,12 @@ mod tests {
         );
         assert_eq!(found.hidden, [1, 3]);
         assert_eq!(found.texts, [(4, "Tuesday".to_string()), (6, "On".to_string())]);
+    }
+
+    #[test]
+    fn what_says_itself_is_found() {
+        let found = texts("say!(to, \"no {what}\", what = Word(\"room\")); say!(to,\n\"left\"); other!(to, \"d\"); said!(\"kept\")");
+        assert_eq!(found, [(1, "no {what}".to_string()), (2, "left".to_string()), (2, "kept".to_string())]);
     }
 
     #[test]
