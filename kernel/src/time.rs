@@ -275,6 +275,12 @@ pub fn uptime_ms() -> u64 {
     ticks() * MS_PER_TICK
 }
 
+/// How many milliseconds so many ticks are, for a wait whose length a program has chosen. That
+/// can be all but for ever, and rounded up to whole ticks it is more than a number can say.
+pub fn ms_of(ticks: u64) -> u64 {
+    ticks.saturating_mul(MS_PER_TICK)
+}
+
 /// A point in the future, measured with the time-stamp counter. Works with
 /// interrupts masked, which makes it suitable for hardware timeouts.
 #[derive(Clone, Copy)]

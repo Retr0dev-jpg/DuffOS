@@ -667,7 +667,7 @@ impl Window {
                     if now >= end {
                         break Waited::TimedOut;
                     }
-                    task::wait_timeout((end - now) * time::MS_PER_TICK);
+                    task::wait_timeout(time::ms_of(end - now));
                 }
             }
         };

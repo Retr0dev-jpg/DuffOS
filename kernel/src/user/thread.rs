@@ -96,7 +96,7 @@ impl Until {
         };
         let left = end.saturating_sub(time::ticks());
         if left > 0 {
-            task::wait_timeout(left * time::MS_PER_TICK);
+            task::wait_timeout(time::ms_of(left));
         }
         left > 0
     }

@@ -514,7 +514,7 @@ fn wait_for<T>(
         if timeout_ms != duffos_abi::FOREVER && waited >= ticks {
             break Err(Error::TimedOut);
         }
-        let left = if timeout_ms == duffos_abi::FOREVER { u64::MAX } else { (ticks - waited) * time::MS_PER_TICK };
+        let left = if timeout_ms == duffos_abi::FOREVER { u64::MAX } else { time::ms_of(ticks - waited) };
         task::wait_timeout(left.min(WAIT_STEP_MS));
     };
     process.watchers.leave();

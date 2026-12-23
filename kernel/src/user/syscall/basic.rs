@@ -112,7 +112,7 @@ fn sleep(process: &Process, milliseconds: u64) -> Result<u64, Error> {
         if now >= end {
             return Ok(0);
         }
-        task::wait_timeout(((end - now).saturating_mul(time::MS_PER_TICK)).min(1000));
+        task::wait_timeout(time::ms_of(end - now).min(1000));
     }
 }
 
