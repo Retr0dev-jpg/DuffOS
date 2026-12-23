@@ -1759,6 +1759,7 @@ version = "0.6.0"
 dependencies = [
  "duffos-desk",
  "duffos-exe",
+ "duffos-fetch",
  "duffos-fs",
  "duffos-gfx",
  "duffos-kcore",
@@ -1766,8 +1767,11 @@ dependencies = [
  "duffos-net",
  "duffos-pack",
  "duffos-registry",
+ "duffos-tls",
  "fatfs",
  "noto-sans-mono-bitmap",
+ "rustls",
+ "rustls-rustcrypto",
  "smoltcp",
 ]
 

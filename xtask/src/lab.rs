@@ -23,10 +23,12 @@
 //! - a web server on port 80 for the files a scenario gives it. It sends the
 //!   rest of a file to whoever has the beginning of it, and as a scenario
 //!   wishes it sends on to another address, or cuts a file off;
+//! - the same web server with encryption (HTTPS) on port 443, once a scenario
+//!   has said which certificate it shows (`lab_tls.rs`);
 //! - echo on port 7, over TCP and over UDP; and it answers a ping.
 //!
 //! What happens there, the lab says in lines that begin with what said it
-//! (`DHCP:`, `DNS:`, `time:`, `web:`, `echo:`, `connect`). A scenario waits
+//! (`DHCP:`, `DNS:`, `time:`, `web:`, `https:`, `echo:`, `connect`). A scenario waits
 //! for them with `wait-lab` and changes the lab with `lab ...`; the steps
 //! are described in `script/network.rs`.
 
@@ -41,6 +43,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use duffos_net::time::Date;
 use duffos_net::{Mac, sntp, words};
 use duffos_pack::Sha256;
+use rustls::ServerConfig;
+use rustls::version::{TLS12, TLS13};
 use smoltcp::iface::{Config, Interface, SocketHandle, SocketSet};
 use smoltcp::phy::{self, Device, DeviceCapabilities, Medium};
 use smoltcp::socket::{tcp, udp};
@@ -50,6 +54,7 @@ use smoltcp::wire::{
     HardwareAddress, IpAddress, IpCidr, IpEndpoint,
 };
 
+use crate::lab_tls::{self, Shown};
 use crate::{Output, Result};
 
 /// The address of the lab's machine: the gateway and every server.
@@ -69,12 +74,13 @@ const LEASE_SECONDS: u32 = 7200;
 const DNS_PORT: u16 = 53;
 const ECHO_PORT: u16 = 7;
 const WEB_PORT: u16 = 80;
+const HTTPS_PORT: u16 = 443;
 /// The DHCP options with the name of the client and with the time servers.
 const OPTION_HOST_NAME: u8 = 12;
 const OPTION_TIME_SERVERS: u8 = 42;
 /// The largest frame, with its Ethernet header.
 const FRAME: usize = 1514;
-/// How many connections its echo and its web server take at once.
+/// How many connections its echo and each of its web servers take at once.
 const TALKERS: usize = 4;
 const SERVERS: usize = 4;
 /// How long a file of the web server is sent in pieces of.
@@ -121,6 +127,9 @@ pub enum Order {
     /// The connection ends after so many bytes of the file, each time that it
     /// is asked for.
     Cut(String, usize),
+    /// The web server encrypts on a port of its own, and shows this; `None`: it
+    /// does not any more.
+    Https(Option<Encrypts>),
     /// What the time server says the time is: seconds since 1970, UTC.
     /// It goes on from there.
     Time(i64),
@@ -128,6 +137,35 @@ pub enum Order {
     TimeServer(bool),
     /// Connect to a port of the guest, send a line, say what came back.
     Connect(u16, String),
+}
+
+/// How the web server encrypts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Encrypts {
+    /// The certificate it shows, good or bad.
+    shown: &'static Shown,
+    /// It knows TLS 1.2 and nothing newer.
+    only_older: bool,
+}
+
+impl Encrypts {
+    /// Reads the name of a certificate, and `1.2` behind it.
+    fn parse(name: &str, version: Option<&str>) -> Result<Self> {
+        let shown = Shown::named(name).ok_or_else(|| {
+            let names: Vec<_> = lab_tls::ALL.iter().map(|shown| shown.name).collect();
+            format!("lab: there is no certificate {name:?} (there are {})", names.join(", "))
+        })?;
+        match version {
+            None => Ok(Self { shown, only_older: false }),
+            Some("1.2") => Ok(Self { shown, only_older: true }),
+            Some(other) => Err(format!("lab: https can be told 1.2, not {other:?}").into()),
+        }
+    }
+
+    fn config(self) -> Arc<ServerConfig> {
+        let versions = if self.only_older { &[&TLS12][..] } else { &[&TLS13, &TLS12] };
+        Arc::new(lab_tls::config(self.shown, versions).expect("a certificate and a key that rustls can read"))
+    }
 }
 
 impl Order {
@@ -164,6 +202,10 @@ impl Order {
                 "redirect" => Order::Redirect(path(1)?, word(3)?.to_string()),
                 "cut" => Order::Cut(path(1)?, word(3)?.parse()?),
                 other => return Err(format!("lab: a page can redirect or cut, not {other:?}").into()),
+            },
+            "https" => match word(1)? {
+                "off" => Order::Https(None),
+                name => Order::Https(Some(Encrypts::parse(name, words.get(2).map(String::as_str))?)),
             },
             "time" => match word(1)? {
                 "on" => Order::TimeServer(true),
@@ -226,6 +268,8 @@ struct Shared {
     lease: u32,
     names: Vec<(String, Ipv4Addr)>,
     pages: Vec<(String, Page)>,
+    /// How the web server encrypts, if it does.
+    https: Option<Arc<ServerConfig>>,
     /// The time the time server was told to say, in milliseconds since
     /// 1970, and when it was told.
     clock: Option<(i64, Instant)>,
@@ -252,6 +296,7 @@ impl Shared {
                 ("silent.lab".into(), NOBODY),
             ],
             pages: Vec::new(),
+            https: None,
             clock: None,
             time_server: true,
             calls: VecDeque::new(),
@@ -280,6 +325,7 @@ impl Shared {
                 Some((_, Page::File { cut, .. })) => *cut = Some(after),
                 _ => self.say(format!("web: there is no file {path} to cut off")),
             },
+            Order::Https(encrypts) => self.https = encrypts.map(Encrypts::config),
             Order::Time(seconds) => self.clock = Some((seconds * 1000, Instant::now())),
             Order::TimeServer(on) => self.time_server = on,
             Order::Connect(port, text) => self.calls.push_back((port, text)),
@@ -414,9 +460,25 @@ struct Talker {
 /// A connection to the web server.
 struct Server {
     handle: SocketHandle,
+    /// It is on the port where everything is encrypted.
+    secure: bool,
+    talk: Talk,
+}
+
+/// What was said on a connection to the web server.
+#[derive(Default)]
+struct Talk {
+    /// The end of the encrypted connection, once somebody has connected to
+    /// where there is one.
+    tls: Option<lab_tls::Server>,
+    /// The two have agreed on a key, and the lab has said so.
+    agreed: bool,
     request: Vec<u8>,
-    reply: Option<Vec<u8>>,
-    /// How much of the reply the connection has taken.
+    /// The request was answered, or there is no going on.
+    is_over: bool,
+    /// What goes to the other side, and how much of it the connection has
+    /// taken.
+    outgoing: Vec<u8>,
     sent: usize,
     /// When all of it had gone out.
     done_ms: Option<u64>,
@@ -496,13 +558,11 @@ impl Machine {
                 pending: Vec::new(),
             })
             .collect();
-        let servers = (0..SERVERS)
-            .map(|_| Server {
+        let servers = (0..2 * SERVERS)
+            .map(|at| Server {
                 handle: sockets.add(tcp_socket()),
-                request: Vec::new(),
-                reply: None,
-                sent: 0,
-                done_ms: None,
+                secure: at >= SERVERS,
+                talk: Talk::default(),
             })
             .collect();
         Self {
@@ -923,9 +983,21 @@ fn header<'a>(request: &'a str, name: &str) -> Option<&'a str> {
     })
 }
 
+/// An answer of the web server.
+struct Answer {
+    bytes: Vec<u8>,
+    /// It ends too early, as if somebody had cut the cable.
+    is_cut: bool,
+}
+
+/// Who is at the other end of a connection.
+fn name_of(end: Option<IpEndpoint>) -> String {
+    end.map_or(String::from("somebody"), |end| end.addr.to_string())
+}
+
 /// The answer of the web server to a request.
-fn page_answer(shared: &Mutex<Shared>, request: &[u8], from: Option<IpEndpoint>) -> Vec<u8> {
-    let from = from.map_or(String::from("somebody"), |from| from.addr.to_string());
+fn page_answer(shared: &Mutex<Shared>, request: &[u8], from: Option<IpEndpoint>) -> Answer {
+    let from = name_of(from);
     let request = String::from_utf8_lossy(request);
     let first = request.split('\r').next().unwrap_or_default();
     let mut parts = first.split(' ');
@@ -938,20 +1010,29 @@ fn page_answer(shared: &Mutex<Shared>, request: &[u8], from: Option<IpEndpoint>)
         answer.extend_from_slice(body);
         answer
     };
-    if method != "GET" || !path.starts_with('/') {
+    let only_head = method == "HEAD";
+    // Whoever asks for the head alone gets what else is sent in front of the
+    // thing.
+    let all = |mut bytes: Vec<u8>| {
+        if only_head {
+            bytes.truncate(head_length(&bytes));
+        }
+        Answer { bytes, is_cut: false }
+    };
+    if !(method == "GET" || only_head) || !path.starts_with('/') {
         say(shared, format!("web: {from} sent what is no request for a file: {}", shown(first.as_bytes())));
-        return whole("400 Bad Request", "", b"The lab only knows GET.\n");
+        return all(whole("400 Bad Request", "", b"The lab only knows GET and HEAD.\n"));
     }
     let page = locked(shared).pages.iter().find(|(known, _)| known == path).map(|(_, page)| page.clone());
-    let asked = format!("web: {from} asked for {path}");
+    let asked = format!("web: {from} asked for {}{path}", if only_head { "the head of " } else { "" });
     let (body, chunked, cut) = match page {
         None => {
             say(shared, format!("{asked}: 404"));
-            return whole("404 Not Found", "", b"The lab has no such file.\n");
+            return all(whole("404 Not Found", "", b"The lab has no such file.\n"));
         }
         Some(Page::Elsewhere(to)) => {
             say(shared, format!("{asked}: 302, it is at {to}"));
-            return whole("302 Found", &format!("Location: {to}\r\n"), b"It is somewhere else.\n");
+            return all(whole("302 Found", &format!("Location: {to}\r\n"), b"It is somewhere else.\n"));
         }
         Some(Page::File { body, chunked, cut }) => (body, chunked, cut),
     };
@@ -983,27 +1064,86 @@ fn page_answer(shared: &Mutex<Shared>, request: &[u8], from: Option<IpEndpoint>)
             }
         }
     };
-    let head_length = answer.windows(4).position(|window| window == b"\r\n\r\n").map_or(answer.len(), |at| at + 4);
+    let cut = cut.filter(|_| !only_head).map(|after| (after, head_length(&answer) + after));
     match cut {
-        Some(after) if head_length + after < answer.len() => {
-            answer.truncate(head_length + after);
+        Some((after, end)) if end < answer.len() => {
+            answer.truncate(end);
             say(shared, format!("{asked}: {words}, cut off after {after}"));
+            Answer { bytes: answer, is_cut: true }
         }
-        _ => say(shared, format!("{asked}: {words}")),
+        _ => {
+            say(shared, format!("{asked}: {words}"));
+            all(answer)
+        }
     }
-    answer
+}
+
+/// How many bytes of an answer are in front of the thing itself.
+fn head_length(answer: &[u8]) -> usize {
+    answer.windows(4).position(|window| window == b"\r\n\r\n").map_or(answer.len(), |at| at + 4)
+}
+
+impl Talk {
+    /// Takes what has come from the other side, `from`, and puts into
+    /// `outgoing` what is to be said to it.
+    fn take(&mut self, shared: &Mutex<Shared>, bytes: &[u8], from: Option<IpEndpoint>) {
+        match &mut self.tls {
+            None => self.request.extend_from_slice(bytes),
+            Some(tls) => match tls.take(bytes) {
+                Ok(plain) => self.request.extend_from_slice(&plain),
+                Err(why) => {
+                    say(shared, format!("https: {} and the lab do not agree: {why}", name_of(from)));
+                    self.is_over = true;
+                }
+            },
+        }
+        if let Some(tls) = &self.tls
+            && tls.agreed
+            && !self.agreed
+        {
+            self.agreed = true;
+            let agreement = tls.agreement().unwrap_or_default();
+            say(shared, format!("https: {} and the lab agree on {agreement}", name_of(from)));
+        }
+        let asked = self.request.windows(4).any(|window| window == b"\r\n\r\n");
+        if !self.is_over && (asked || self.request.len() > 16 * 1024) {
+            self.is_over = true;
+            let answer = page_answer(shared, &self.request, from);
+            match &mut self.tls {
+                None => self.outgoing.extend(answer.bytes),
+                Some(tls) => {
+                    let said = tls.send(&answer.bytes).and_then(|()| if answer.is_cut { Ok(()) } else { tls.end() });
+                    if let Err(why) = said {
+                        say(shared, format!("https: the lab cannot answer: {why}"));
+                    }
+                }
+            }
+        }
+        if let Some(tls) = &mut self.tls {
+            self.outgoing.append(&mut tls.outgoing);
+        }
+    }
 }
 
 /// Serves a connection to the web server: one request, one answer.
 fn serve_page(sockets: &mut SocketSet<'static>, shared: &Mutex<Shared>, server: &mut Server, now_ms: u64) {
     let socket = sockets.get_mut::<tcp::Socket>(server.handle);
+    let talk = &mut server.talk;
     match socket.state() {
         tcp::State::Closed => {
-            server.request.clear();
-            server.reply = None;
-            server.sent = 0;
-            server.done_ms = None;
-            let _ = socket.listen(WEB_PORT);
+            *talk = Talk::default();
+            if !server.secure {
+                let _ = socket.listen(WEB_PORT);
+            } else if locked(shared).https.is_some() {
+                let _ = socket.listen(HTTPS_PORT);
+            }
+            return;
+        }
+        tcp::State::Listen => {
+            // Nobody has connected since the lab was told to encrypt no more.
+            if server.secure && locked(shared).https.is_none() {
+                socket.close();
+            }
             return;
         }
         tcp::State::TimeWait => {
@@ -1016,33 +1156,38 @@ fn serve_page(sockets: &mut SocketSet<'static>, shared: &Mutex<Shared>, server: 
         tcp::State::Established | tcp::State::CloseWait => {}
         _ => return,
     }
-    if server.reply.is_none() {
-        let mut buffer = [0u8; 2048];
-        while let Ok(length) = socket.recv_slice(&mut buffer)
-            && length > 0
-        {
-            server.request.extend_from_slice(&buffer[..length]);
-        }
-        let asked = server.request.windows(4).any(|window| window == b"\r\n\r\n");
-        if asked || server.request.len() > 16 * 1024 {
-            server.reply = Some(page_answer(shared, &server.request, socket.remote_endpoint()));
-        } else if socket.state() == tcp::State::CloseWait {
-            // Gone without having asked.
-            socket.close();
-            return;
+    if server.secure && talk.tls.is_none() {
+        // With the certificate there is now, which may not be the one there
+        // was when it began to listen.
+        let config = locked(shared).https.clone();
+        match config.map(lab_tls::Server::new) {
+            Some(Ok(tls)) => talk.tls = Some(tls),
+            _ => {
+                socket.abort();
+                return;
+            }
         }
     }
-    let Some(reply) = &server.reply else {
-        return;
-    };
-    if server.sent < reply.len() {
-        if let Ok(sent) = socket.send_slice(&reply[server.sent..]) {
-            server.sent += sent;
+    let mut buffer = [0u8; 2048];
+    while !talk.is_over
+        && let Ok(length) = socket.recv_slice(&mut buffer)
+        && length > 0
+    {
+        talk.take(shared, &buffer[..length], socket.remote_endpoint());
+    }
+    if talk.sent < talk.outgoing.len() {
+        if let Ok(sent) = socket.send_slice(&talk.outgoing[talk.sent..]) {
+            talk.sent += sent;
+        }
+    } else if !talk.is_over {
+        if socket.state() == tcp::State::CloseWait {
+            // Gone without having asked.
+            socket.close();
         }
     } else if socket.send_queue() == 0 {
         // All of it is with the other side, which closes now if it has
         // counted; the server closes after a moment if it has not.
-        let done_ms = *server.done_ms.get_or_insert(now_ms);
+        let done_ms = *talk.done_ms.get_or_insert(now_ms);
         if socket.state() == tcp::State::CloseWait || now_ms >= done_ms + LINGER_MS {
             socket.close();
         }
@@ -1219,6 +1364,10 @@ fn run(listener: &TcpListener, shared: &Arc<Mutex<Shared>>, stop: &AtomicBool) -
 
 #[cfg(test)]
 mod tests {
+    use std::result::Result;
+
+    use duffos_fetch::{Wire, WireError};
+    use duffos_tls::{Session, TlsError, Trust};
     use smoltcp::socket::{dhcpv4, dns};
     use smoltcp::wire::DnsQueryType;
 
@@ -1246,6 +1395,10 @@ mod tests {
         // 2026-12-10 12:34:56 UTC.
         assert_eq!(order(&["time", "2026-12-10", "12:34:56"]).unwrap(), Order::Time(1_796_906_096));
         assert_eq!(order(&["time", "off"]).unwrap(), Order::TimeServer(false));
+        let good = Shown::named("good").unwrap();
+        assert_eq!(order(&["https", "good"]).unwrap(), Order::Https(Some(Encrypts { shown: good, only_older: false })));
+        assert_eq!(order(&["https", "good", "1.2"]).unwrap(), Order::Https(Some(Encrypts { shown: good, only_older: true })));
+        assert_eq!(order(&["https", "off"]).unwrap(), Order::Https(None));
         assert_eq!(order(&["connect", "5000", "hello there"]).unwrap(), Order::Connect(5000, "hello there".into()));
         for wrong in [
             &["dhcp"][..],
@@ -1257,6 +1410,9 @@ mod tests {
             &["time", "2026-13-01", "00:00:00"],
             &["time", "2026-12-10", "25:00:00"],
             &["time", "tomorrow", "noon"],
+            &["https"],
+            &["https", "better"],
+            &["https", "good", "1.1"],
             &["connect", "port", "x"],
             &["dance"],
             &[],
@@ -1340,7 +1496,7 @@ mod tests {
         let shared = Mutex::new(Shared::new(false));
         locked(&shared).take(Order::File("/hello.txt".into(), b"Hello from the lab.\n".to_vec()));
         locked(&shared).take(Order::Chunks("/pieces".into(), b"piece by piece".to_vec()));
-        let text = |request: &str| String::from_utf8(page_answer(&shared, request.as_bytes(), None)).unwrap();
+        let text = |request: &str| String::from_utf8(page_answer(&shared, request.as_bytes(), None).bytes).unwrap();
         assert_eq!(
             text("GET /hello.txt HTTP/1.1\r\nHost: files.lab\r\n\r\n"),
             "HTTP/1.1 200 OK\r\nServer: DuffOS lab\r\nContent-Type: text/plain\r\nETag: \"68dbbd37e2e556aa\"\r\n\
@@ -1350,11 +1506,16 @@ mod tests {
         assert!(pieces.contains("Transfer-Encoding: chunked\r\n") && !pieces.contains("Content-Length"), "{pieces}");
         assert!(pieces.ends_with("\r\n\r\n7\r\npiece b\r\n7\r\ny piece\r\n0\r\n\r\n"), "{pieces}");
         assert!(text("GET /nothing HTTP/1.1\r\n\r\n").starts_with("HTTP/1.1 404 Not Found\r\n"));
+        for path in ["/hello.txt", "/pieces", "/nothing"] {
+            let (whole, head) = (text(&format!("GET {path} HTTP/1.1\r\n\r\n")), text(&format!("HEAD {path} HTTP/1.1\r\n\r\n")));
+            assert_eq!(head, whole.split_inclusive("\r\n\r\n").next().unwrap());
+        }
         assert!(text("POST /hello.txt HTTP/1.1\r\n\r\n").starts_with("HTTP/1.1 400 Bad Request\r\n"));
         let said = locked(&shared).said.join("\n");
         assert!(said.contains("web: somebody asked for /hello.txt: 200, 20 bytes"), "{said}");
         assert!(said.contains("web: somebody asked for /pieces: 200, 14 bytes in pieces"), "{said}");
         assert!(said.contains("web: somebody asked for /nothing: 404"), "{said}");
+        assert!(said.contains("web: somebody asked for the head of /hello.txt: 200, 20 bytes"), "{said}");
     }
 
     #[test]
@@ -1364,9 +1525,11 @@ mod tests {
         // The first line, the body, and what was said.
         let ask = |path: &str, more: &str| {
             let request = format!("GET {path} HTTP/1.1\r\nHost: files.lab\r\n{more}\r\n");
-            let answer = String::from_utf8(page_answer(&shared, request.as_bytes(), None)).unwrap();
-            let (head, body) = answer.split_once("\r\n\r\n").unwrap();
+            let answer = page_answer(&shared, request.as_bytes(), None);
+            let text = String::from_utf8(answer.bytes).unwrap();
+            let (head, body) = text.split_once("\r\n\r\n").unwrap();
             let said = locked(&shared).said.pop().unwrap();
+            assert_eq!(answer.is_cut, said.contains("cut off"));
             (head.to_string(), body.to_string(), said.split_once(" asked for ").unwrap().1.to_string())
         };
         take(&["file", "/a", "0123456789"]);
@@ -1511,6 +1674,125 @@ mod tests {
             self.sockets.remove(handle);
             got
         }
+    }
+
+    /// A connection of the guest, for the client the programs have.
+    struct Joined<'a> {
+        guest: &'a mut Guest,
+        handle: SocketHandle,
+    }
+
+    impl Wire for Joined<'_> {
+        fn open(&mut self, _: bool, _: &str, _: u16, _: u64) -> Result<(), WireError> {
+            Ok(())
+        }
+
+        fn send(&mut self, bytes: &[u8]) -> Result<(), WireError> {
+            let handle = self.handle;
+            let mut left = bytes;
+            let sent = self.guest.until(5, |guest| {
+                let socket = guest.sockets.get_mut::<tcp::Socket>(handle);
+                if socket.may_send() {
+                    left = &left[socket.send_slice(left).unwrap()..];
+                }
+                left.is_empty().then_some(())
+            });
+            sent.ok_or(WireError::Quiet)
+        }
+
+        fn receive(&mut self, buffer: &mut [u8], ms: u64) -> Result<usize, WireError> {
+            let handle = self.handle;
+            let came = self.guest.until(ms.div_ceil(1000).max(1), |guest| {
+                let socket = guest.sockets.get_mut::<tcp::Socket>(handle);
+                if socket.can_recv() { socket.recv_slice(buffer).ok() } else { (!socket.may_recv()).then_some(0) }
+            });
+            came.ok_or(WireError::Quiet)
+        }
+
+        fn close(&mut self) {}
+
+        fn now_ms(&mut self) -> u64 {
+            self.guest.now_ms
+        }
+    }
+
+    struct Sevens;
+
+    impl duffos_tls::Random for Sevens {
+        fn fill(bytes: &mut [u8]) -> Result<(), duffos_tls::NoRandom> {
+            bytes.fill(7);
+            Ok(())
+        }
+    }
+
+    impl Guest {
+        /// Asks the web server for a file over an encrypted connection.
+        fn fetch_secure(&mut self, path: &str, port: u16) -> Result<Vec<u8>, String> {
+            // The lab does what it was told last.
+            self.step();
+            let mut socket = tcp_socket();
+            socket.connect(self.iface.context(), (IpAddress::Ipv4(GATEWAY), HTTPS_PORT), port).unwrap();
+            let handle = self.sockets.add(socket);
+            self.until(2, |guest| (guest.sockets.get::<tcp::Socket>(handle).state() != tcp::State::SynSent).then_some(()));
+            if !self.sockets.get::<tcp::Socket>(handle).may_send() {
+                return Err("refused".into());
+            }
+            let mut trust = Trust::nobody::<Sevens>();
+            trust.add(include_bytes!("../../tests/certificates/root.der")).unwrap();
+            let mut line = Joined { guest: self, handle };
+            let mut talk = || {
+                let mut session = Session::connect(&mut line, "files.lab", &Arc::new(trust.clone()), 1_797_940_800, 5000)?;
+                session.send(&mut line, format!("GET {path} HTTP/1.1\r\nHost: files.lab\r\n\r\n").as_bytes())?;
+                let (mut got, mut buffer) = (Vec::new(), [0; 4096]);
+                loop {
+                    match session.receive(&mut line, &mut buffer, 5000)? {
+                        0 => break,
+                        count => got.extend_from_slice(&buffer[..count]),
+                    }
+                }
+                session.end(&mut line)?;
+                Ok::<_, TlsError>(got)
+            };
+            let got = talk().map_err(|error| error.to_string());
+            self.sockets.get_mut::<tcp::Socket>(handle).close();
+            self.until(2, |guest| (!guest.sockets.get::<tcp::Socket>(handle).is_open()).then_some(()));
+            self.sockets.remove(handle);
+            got
+        }
+    }
+
+    #[test]
+    fn a_guest_fetches_over_https_and_does_not_believe_everybody() {
+        let shared = Arc::new(Mutex::new(Shared::new(false)));
+        let take = |words: &[&str]| locked(&shared).take(Order::parse(&strings(words)).unwrap());
+        take(&["bytes", "/big.bin", "200000"]);
+        let mut guest = Guest::new(&shared);
+        let client = guest.sockets.add(client());
+        guest.address(client, 5).unwrap();
+        // Nobody is there before a scenario has said what is shown.
+        assert_eq!(guest.fetch_secure("/big.bin", 49152), Err("refused".into()));
+        for (name, agreement) in [
+            (&["https", "good"][..], "TLSv1_3, TLS13_CHACHA20_POLY1305_SHA256"),
+            (&["https", "good", "1.2"], "TLSv1_2, TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256"),
+        ] {
+            take(name);
+            let got = guest.fetch_secure("/big.bin", 49153).unwrap();
+            assert!(got.starts_with(b"HTTP/1.1 200 OK\r\n") && got.ends_with(&known_bytes(200_000)));
+            let said = said(&shared);
+            assert!(said.ends_with(&format!(
+                "https: 10.77.0.50 and the lab agree on {agreement}\nweb: 10.77.0.50 asked for /big.bin: 200, 200000 bytes"
+            )));
+        }
+        // What is cut off, is cut off without a goodbye.
+        take(&["page", "/big.bin", "cut", "5000"]);
+        assert_eq!(guest.fetch_secure("/big.bin", 49154), Err("the connection was cut before the end".into()));
+        take(&["https", "expired"]);
+        let error = guest.fetch_secure("/big.bin", 49155).unwrap_err();
+        assert_eq!(error, "the certificate was good until 1 Jan 2021 (it is 22 Dec 2026)");
+        let said = said(&shared);
+        assert!(said.contains("https: 10.77.0.50 and the lab do not agree: received fatal alert: "), "{said}");
+        take(&["https", "off"]);
+        assert_eq!(guest.fetch_secure("/big.bin", 49156), Err("refused".into()));
     }
 
     fn said(shared: &Mutex<Shared>) -> String {

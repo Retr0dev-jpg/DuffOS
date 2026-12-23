@@ -1,0 +1,138 @@
+# Fetching over an encrypted connection (HTTPS), shown by "knock page" and the
+# feature `web` of the SDK in the lab of the runner. The lab signs its own
+# certificates, so nobody believes it at first; with the certificate of whoever
+# signs for it in /System/Certificates the page comes, over TLS 1.3 and over
+# 1.2, and a file that is longer than one record is the whole one. One that is
+# cut off without a goodbye is not taken for the whole. A server whose
+# certificate has run out, is not good yet, is for another name, is signed by
+# nobody who is known, by itself, is not for a server or rests on a key that is too short is
+# refused, and what is wrong is said in words; there is no way to go on in spite
+# of it. An encrypted address does not send on to one that is not, the other way
+# round it does. "knock two" has two encrypted connections open at once. With a
+# clock that says 2019 nobody is believed, and the words are about the clock. The
+# time is that of the lab's time server.
+option features test-mirror,start-windows
+option network lab
+option lab time 2026-12-22 12:00:00
+option add-file tests/certificates/root.der /tmp/lab.der
+option lab https good
+option lab file / "Hello over HTTPS.\n"
+option lab bytes /film.bin 300000
+option lab bytes /short.bin 60000
+option lab page /safe redirect "https://files.lab/"
+option lab page /unsafe redirect "http://files.lab/"
+wait-serial "[  OK  ] Set the clock from the network (10.77.0.1: 2026-12-22 12:0" 120
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+wait-log "Started desktop (" 20
+
+# A server that signs for itself.
+line "/samples/knock.app page https://files.lab/"
+wait-serial "shell| knock: files.lab: the certificate is not signed by anybody this computer trusts" 60
+wait-serial "shell? /> " 10
+wait-lab "https: 10.77.0.50 and the lab do not agree: received fatal alert: UnknownCA" 10
+line "cat /System/Certificates/readme.txt"
+wait-serial "shell| Certificates of this computer" 20
+wait-serial "shell? /> " 10
+# A file that is no certificate is named, so that whoever put it there knows.
+line "echo hello > /System/Certificates/a.der"
+wait-serial "shell? /> " 10
+line "/samples/knock.app page https://files.lab/"
+wait-serial "shell| knock: files.lab: the certificate is not signed by anybody this computer trusts; /System/Certificates/a.der holds no certificate it can use" 60
+wait-serial "shell? /> " 10
+line "cat /tmp/lab.der > /System/Certificates/lab.der"
+wait-serial "shell? /> " 10
+line "/samples/knock.app page https://files.lab/"
+wait-serial "shell| knock: https://files.lab/: 18 bytes" 60
+wait-serial "shell| Hello over HTTPS." 10
+wait-serial "shell? /> " 10
+wait-lab "https: 10.77.0.50 and the lab agree on TLSv1_3, TLS13_CHACHA20_POLY1305_SHA256" 10
+wait-lab "web: 10.77.0.50 asked for /: 200, 18 bytes" 10
+line "/samples/knock.app page https://files.lab/film.bin /tmp/film.bin"
+wait-serial "shell| knock: https://files.lab/film.bin: 300000 bytes, 0 of them were there before" 60
+wait-serial "shell? /> " 10
+
+# From an address that is not encrypted to one that is, and not back.
+line "/samples/knock.app page http://files.lab/safe"
+wait-serial "shell| knock: https://files.lab/: 18 bytes" 60
+wait-serial "shell? /> " 10
+line "/samples/knock.app page https://files.lab/unsafe"
+wait-serial "shell| knock: files.lab: the server sends on to http://files.lab/, which is not encrypted as this address is" 60
+wait-serial "shell? /> " 10
+
+# The older TLS, and a file that is cut off, which is gone on with.
+lab https good-rsa2048 1.2
+lab page /film.bin cut 200000
+line "/samples/knock.app page https://files.lab/film.bin /tmp/again.bin"
+wait-serial "shell| knock: files.lab: the connection was cut before the end" 60
+wait-serial "shell? /> " 10
+wait-lab "https: 10.77.0.50 and the lab agree on TLSv1_2, TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256" 10
+line "/samples/knock.app page https://files.lab/film.bin /tmp/again.bin"
+wait-serial "shell| knock: https://files.lab/film.bin: 300000 bytes, " 60
+wait-serial "of them were there before" 10
+wait-serial "shell? /> " 10
+
+# What is wrong with a certificate, in words.
+lab https expired
+line "/samples/knock.app page https://files.lab/"
+wait-serial "shell| knock: files.lab: the certificate was good until 1 Jan 2021 (it is 22 Dec 2026)" 60
+wait-serial "shell? /> " 10
+lab https notyet
+line "/samples/knock.app page https://files.lab/"
+wait-serial "shell| knock: files.lab: the certificate is not good before 1 Jan 2048 (it is 22 Dec 2026)" 60
+wait-serial "shell? /> " 10
+lab https othername
+line "/samples/knock.app page https://files.lab/"
+wait-serial "shell| knock: files.lab: the certificate is for www.example.org, example.org, not for files.lab" 60
+wait-serial "shell? /> " 10
+lab https selfmade
+line "/samples/knock.app page https://files.lab/"
+wait-serial "shell| knock: files.lab: the server shows a certificate for signing others, and none for a server" 60
+wait-serial "shell? /> " 10
+lab https client
+line "/samples/knock.app page https://files.lab/"
+wait-serial "shell| knock: files.lab: the certificate is not meant for a server" 60
+wait-serial "shell? /> " 10
+lab https short
+line "/samples/knock.app page https://files.lab/"
+wait-serial "shell| knock: files.lab: the certificate rests on a key of 1536 bits, which is too short to be safe" 60
+wait-serial "shell? /> " 10
+lab https wrongorder
+line "/samples/knock.app page https://files.lab/"
+wait-serial "shell| knock: files.lab: the server sends its certificates in the wrong order" 60
+wait-serial "shell? /> " 10
+wait-idle
+shot n-net-https
+lab https off
+line "/samples/knock.app page https://files.lab/"
+wait-serial "shell| knock: files.lab: the other computer refused the connection" 60
+wait-serial "shell? /> " 10
+
+# A program with two encrypted connections open at once.
+lab https good
+line "/samples/knock.app two files.lab gateway.lab"
+wait-serial "shell| knock: files.lab answered with " 90
+wait-serial " bytes: HTTP/1.1 200 OK" 10
+wait-serial "shell| knock: gateway.lab answered with " 10
+wait-serial " bytes: HTTP/1.1 200 OK" 10
+wait-serial "shell? /> " 10
+
+# A clock that cannot be right.
+lab time 2019-07-01 08:30:00
+line "reg set system/network/time from the network = no"
+wait-serial "[ INFO ] The time from the network is switched off; the clock of the computer is used again" 20
+line "reg set system/network/time from the network = yes"
+wait-serial "[  OK  ] Set the clock from the network (10.77.0.1: 2019-07-01 08:3" 40
+line "/samples/knock.app page https://files.lab/"
+wait-serial "shell| knock: files.lab: the clock of this computer says 1 Jul 2019, and a certificate cannot be checked by it; set the clock" 60
+wait-serial "shell? /> " 10
+wait-idle
+shot n-net-https-clock
+
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+line "shutdown"
+wait-exit 60
+host-bytes "/tmp/film.bin" 300000
+host-bytes "/tmp/again.bin" 300000
+host-missing "/tmp/again.bin.part"

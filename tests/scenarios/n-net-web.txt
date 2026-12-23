@@ -4,8 +4,8 @@
 # that is longer than the program allows is not taken. A file that is cut off
 # in the middle is gone on with when the program is started again, and is the
 # whole one in the end, which this computer compares after the machine has
-# stopped. A name nobody knows, a server that does not answer and HTTPS are
-# said in words with the name of the server in them.
+# stopped. A name nobody knows and a server that does not answer are said in
+# words with the name of the server in them.
 option features test-mirror,start-windows
 option network lab
 option lab chunks /pieces "piece by piece\n"
@@ -42,9 +42,6 @@ wait-serial "shell| knock: nowhere.lab: no computer of that name is known" 30
 wait-serial "shell? /> " 10
 line "/samples/knock.app page http://silent.lab/"
 wait-serial "shell| knock: silent.lab: the server does not answer" 60
-wait-serial "shell? /> " 10
-line "/samples/knock.app page https://files.lab/"
-wait-serial "shell| knock: https://files.lab/: DuffOS cannot do HTTPS yet" 30
 wait-serial "shell? /> " 10
 line "netstat"
 wait-serial "shell| No program has a socket open." 20

@@ -24,6 +24,7 @@ mod fonts;
 mod image;
 mod iso;
 mod lab;
+mod lab_tls;
 mod languages;
 mod programs;
 mod qemu;

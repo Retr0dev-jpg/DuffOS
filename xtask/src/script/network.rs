@@ -29,6 +29,14 @@
 //!                               each time that it is asked for, until the file is
 //!                               given anew; the web server sends the rest of a file
 //!                               to whoever has the beginning of it
+//! lab https <name> [1.2]        the web server encrypts on port 443 from now on, and
+//!                               shows the certificate of that name (`lab_tls.rs` has
+//!                               the names: good, expired, notyet, othername, unknown
+//!                               and more); with 1.2 it knows no newer TLS than that.
+//!                               The certificate of who signed them is
+//!                               `tests/certificates/root.der`: `option add-file` puts
+//!                               it into /System/Certificates
+//! lab https off                 nobody listens there any more, as at the start
 //! lab time <date> <time>        what its time server says the time (UTC) is from now
 //!                               on, as 2026-07-01 08:30:00; without this it says the
 //!                               time of this computer
