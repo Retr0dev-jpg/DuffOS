@@ -1,7 +1,7 @@
 //! What ffmpeg writes is read here, and has to be heard as ffmpeg itself plays it; and
 //! what this folder's own writer makes has to be right in the eyes of ffmpeg. Different
-//! sounds for every number it begins with. If ffmpeg is not here, all of it is passed
-//! over; the sounds in samples/ are read everywhere.
+//! sounds for every number it begins with. If ffmpeg is not here, or another version of it,
+//! all of it is passed over; the sounds in samples/ are read everywhere.
 
 #![cfg(target_os = "linux")]
 
@@ -15,6 +15,12 @@ use duffos_media::{Frame, open};
 
 use crate::{Random, difference, flac, heard, rest, vorbis};
 
+/// How the version begins that the tests are held against. Where it is wrong itself they
+/// make room for that, and another one is wrong in other places.
+const VERSION: &str = "ffmpeg version 6.1";
+/// What it has to be built with. Many are built without the one or the other.
+const PARTS: [&str; 3] = ["--enable-libmp3lame", "--enable-libshine", "--enable-libvorbis"];
+
 /// A folder of its own for each test, gone at its end. `None` if ffmpeg is not here.
 struct Folder(PathBuf);
 
@@ -25,7 +31,13 @@ impl Folder {
                 println!("ffmpeg is not here");
                 return None;
             }
-            found => assert!(found.unwrap().status.success()),
+            found => {
+                let said = String::from_utf8_lossy(&found.unwrap().stdout).into_owned();
+                if !said.starts_with(VERSION) || !PARTS.iter().all(|part| said.contains(part)) {
+                    println!("this ffmpeg is another one: {}", said.lines().next().unwrap_or_default());
+                    return None;
+                }
+            }
         }
         let path = std::env::temp_dir().join(format!("duffos-media-{}-{name}", std::process::id()));
         fs::create_dir_all(&path).unwrap();

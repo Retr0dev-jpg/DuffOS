@@ -590,10 +590,12 @@ fn a_lost_page_is_silent() {
             continue;
         }
         let whole = heard(&made.bytes()).unwrap().1;
-        let lost = made.head + 1 + random.below(count - 3);
-        // Gone, or with a wrong bit.
+        // Gone, or with a wrong bit. If the first one is not there at all, nothing says that
+        // it ever was.
+        let is_gone = random.is_one_in(2);
+        let lost = made.head + if is_gone { 1 + random.below(count - 3) } else { random.below(count - 2) };
         let mut pages = made.pages.clone();
-        if random.is_one_in(2) {
+        if is_gone {
             pages.remove(lost);
         } else {
             let at = random.below(pages[lost].len());
