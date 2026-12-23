@@ -39,6 +39,9 @@ The taskbar
   several windows         their button shows how many there are, and
                           a click on it a small picture of each: click
                           the one you want, or the cross to close it
+  two or three letters    the layout of the keyboard, US or IT for
+                          example; there only if you have chosen more
+                          than one. Click them for the next one
   the clock               date and time; click it for the list of the
                           notifications
   the bell                there only while there are notifications that
@@ -285,11 +288,13 @@ Settings
                           "Uninstall" takes one off the system, "Put on
                           the desktop" makes a shortcut to it (see
                           programs.txt)
-  About                   the system and the computer it runs on; how
-                          many of its processors are used after a
-                          restart
+  About                   the system and the computer it runs on; whose
+                          cryptography it uses; how many of its
+                          processors are used after a restart
   Appearance              light or dark, and the colour that stands out
-  Language                the language of the system and its programs
+  Language                the language of the system and its programs.
+                          The Command Prompt speaks English in any, and
+                          so does the Task Manager but for its menu
   Notifications           "Do not disturb": what the system and the
                           programs tell is only in the list above the
                           clock
@@ -298,17 +303,15 @@ Settings
 
   What is set here is kept in the registry, under "system/"; the command
   "reg" of the Command Prompt shows and changes the same values (see
-  shell.txt). Some things have no page yet and are set that way only:
+  shell.txt). The mouse has no page yet and is set that way only:
 
-  reg set system/appearance/theme = dark
-                          dark windows, at once; "light" is how the
+  reg set system/mouse/speed = 7
+                          how far the pointer goes when the mouse is
+                          moved, from 1, slow, to 9, fast; 5 is how the
                           system comes
-  reg set system/appearance/accent = Teal
-                          the colour that stands out: Blue, Teal, Green,
-                          Violet, Rose, Amber or Graphite
-  reg set system/language = it
-                          the desktop speaks Italian; most of what the
-                          programs say is English still. "en" is English
+  reg set system/mouse/left-handed = yes
+                          the two buttons change places, for a mouse in
+                          the left hand
 
 Task Manager
 
@@ -317,6 +320,11 @@ Task Manager
   brings a window to the front; "End task" closes a program, also one
   that no longer answers. "Desktop" in the list is the program that
   draws the icons; when it is ended, the system starts it again.
+
+  The right button on a program opens a menu with the same two, and with
+  "Low priority": the program then has only what the others leave of the
+  processor. That is for one that computes for a long time while you do
+  something else; "Normal priority" takes it back.
 
 Registry Editor
 
@@ -366,6 +374,8 @@ Keyboard
                           from before, then the window is put away
   system key and D        the desktop, like Ctrl+Alt+D
   system key and N        the list of the notifications
+  system key and the      the next layout of the keyboard, if you have
+  space bar               chosen more than one in Settings
   Ctrl+Esc                open the Menu
   Ctrl+Shift+Esc          open the Task Manager
   Ctrl+C, Ctrl+X, Ctrl+V  copy, cut, paste; what is copied in one program
@@ -376,3 +386,18 @@ Shutting down
   "Shut down" and "Restart" in the Menu, or the commands "shutdown" and
   "reboot" in the Command Prompt. The system closes every program, asks
   about work that is not saved, and writes down every step it takes.
+
+When the system stops with an error
+
+  The screen then shows what has happened, and the computer has to be
+  turned off and on again. The next start tells you that there was an
+  error. What is known about it is in the folder /System/Logs:
+
+  failure.txt             the report of the last error, as it was on the
+                          screen; failure-1.txt is that of the one before
+  log.txt                 what the system has noted since it started;
+                          log-1.txt and log-2.txt are of the two starts
+                          before
+
+  There is no report on a system that runs from a USB disk, and none of
+  these files on one that runs from a CD.

@@ -115,7 +115,7 @@ Encrypted connections
   ... was good until, or is not good before, some day
                             look at the date it names for today first:
                             if that is wrong, the clock is (Settings,
-                            page Network, sets it from the network).
+                            page Date and time, sets it).
                             Otherwise only the owner of the server can
                             help
   the clock of this computer says ...
@@ -125,8 +125,8 @@ Encrypted connections
 
   There is no way to go on in spite of it. What DuffOS does not look up
   is whether a certificate was taken back before its time. The
-  cryptography is that of the project RustCrypto; nobody has been paid to
-  look for mistakes in it, as has been done for the great browsers.
+  cryptography is that of the project RustCrypto. Nobody has audited it as
+  a whole.
 
 Programs
 
@@ -143,4 +143,4 @@ Programs
 What there is not
 
   No Wi-Fi and no other adapter; no IPv6; no browser; no shared folders;
-  nothing that fetches or installs programs from the network.
+  nothing that looks for programs on the network and installs them.
