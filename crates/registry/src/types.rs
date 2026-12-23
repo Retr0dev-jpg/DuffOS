@@ -34,6 +34,9 @@
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
+use core::fmt;
+
+use duffos_lang::{Plain, Say, Speaker, Word, say, t};
 
 use crate::{Value, key};
 
@@ -47,7 +50,7 @@ pub const PACKAGE: &str = "duff";
 /// program, a folder or a file (the crate `duffos-desk` reads it).
 pub const SHORTCUT: &str = "link";
 /// What a folder is called where the kinds of files are named.
-pub const FOLDER: &str = "Folder";
+pub const FOLDER: Name = Name::Known(t!("Folder"));
 
 /// What a file of a kind has to hold.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -66,23 +69,53 @@ pub enum Content {
 
 impl Content {
     /// What a file with this in it is, in words that fit behind "what it
-    /// holds is".
+    /// holds is": in English, for whoever shows them to hand to `tr`.
     pub fn words(self) -> &'static str {
         match self {
-            Content::Any => "something else",
-            Content::Text => "text",
-            Content::Program => "a program",
-            Content::Package => "a package",
-            Content::Shortcut => "a shortcut",
+            Content::Any => t!("something else"),
+            Content::Text => t!("text"),
+            Content::Program => t!("a program"),
+            Content::Package => t!("a package"),
+            Content::Shortcut => t!("a shortcut"),
         }
+    }
+}
+
+/// What a kind of file is called: "Text file". Its `Display` is English, and
+/// `duffos_lang::shown` is what the user reads.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Name {
+    /// The name the system has for a kind it knows.
+    Known(&'static str),
+    /// The kind of the files with this ending, of which nothing else is known:
+    /// "XYZ file".
+    Ending(String),
+    /// The name the registry gives it: somebody's own words, and the same in
+    /// every language.
+    Stored(String),
+}
+
+impl Say for Name {
+    fn say(&self, to: &mut Speaker<'_>) -> fmt::Result {
+        match self {
+            Name::Known(name) => Word(name).say(to),
+            Name::Ending(ending) => say!(to, "{ending} file", ending = Plain(ending.to_ascii_uppercase())),
+            Name::Stored(name) => Plain(name).say(to),
+        }
+    }
+}
+
+impl fmt::Display for Name {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.say(&mut Speaker::english(f))
     }
 }
 
 /// A kind of file.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Kind {
-    /// What the kind is called: "Text file".
-    pub name: String,
+    /// What the kind is called.
+    pub name: Name,
     /// The picture that stands for it, as a program's note would name one.
     pub icon: String,
     /// What a file of the kind has to hold.
@@ -125,39 +158,19 @@ pub fn key_of(ending: &str, what: &str) -> Option<String> {
 /// What the system knows of the files with this ending without a registry.
 fn known(ending: &str) -> Kind {
     let (name, icon, content, program) = if ending == PROGRAM {
-        (String::from("Program"), "program", Content::Program, None)
+        (Name::Known(t!("Program")), "program", Content::Program, None)
     } else if ending == PACKAGE {
-        (
-            String::from("Package"),
-            "package",
-            Content::Package,
-            Some(PACKAGE_PROGRAM),
-        )
+        (Name::Known(t!("Package")), "package", Content::Package, Some(PACKAGE_PROGRAM))
     } else if ending == SHORTCUT {
-        (
-            String::from("Shortcut"),
-            "shortcut",
-            Content::Shortcut,
-            None,
-        )
+        (Name::Known(t!("Shortcut")), "shortcut", Content::Shortcut, None)
     } else if TEXT.contains(&ending) {
-        (
-            String::from("Text file"),
-            "text-file",
-            Content::Text,
-            Some(TEXT_PROGRAM),
-        )
+        (Name::Known(t!("Text file")), "text-file", Content::Text, Some(TEXT_PROGRAM))
     } else if PICTURES.contains(&ending) {
-        (String::from("Picture"), "pictures", Content::Any, None)
+        (Name::Known(t!("Picture")), "pictures", Content::Any, None)
     } else if ending.is_empty() {
-        (String::from("File"), "file", Content::Any, None)
+        (Name::Known(t!("File")), "file", Content::Any, None)
     } else {
-        (
-            format!("{} file", ending.to_ascii_uppercase()),
-            "file",
-            Content::Any,
-            None,
-        )
+        (Name::Ending(String::from(ending)), "file", Content::Any, None)
     };
     Kind {
         name,
@@ -183,7 +196,7 @@ pub fn of(ending: &str, mut lookup: impl FnMut(&str) -> Option<Value>) -> Kind {
             .map(String::from)
     };
     if let Some(name) = text(stored("kind")) {
-        kind.name = name;
+        kind.name = Name::Stored(name);
     }
     if let Some(icon) = text(stored("icon")) {
         kind.icon = icon;
@@ -264,7 +277,7 @@ mod tests {
         assert_eq!(
             text,
             Kind {
-                name: "Text file".into(),
+                name: Name::Known("Text file"),
                 icon: "text-file".into(),
                 content: Content::Text,
                 program: Some("notepad".into()),
@@ -276,52 +289,34 @@ mod tests {
 
         let program = of(PROGRAM, nothing);
         assert_eq!(
-            (program.name.as_str(), program.content, &program.program),
-            ("Program", Content::Program, &None)
+            (program.name, program.content, program.program),
+            (Name::Known("Program"), Content::Program, None)
         );
         let package = of(PACKAGE, nothing);
         assert_eq!(
-            (
-                package.name.as_str(),
-                package.content,
-                package.program.as_deref()
-            ),
-            ("Package", Content::Package, Some("installer"))
+            (package.name, package.content, package.program.as_deref()),
+            (Name::Known("Package"), Content::Package, Some("installer"))
         );
         let shortcut = of(SHORTCUT, nothing);
         assert_eq!(
-            (
-                shortcut.name.as_str(),
-                shortcut.icon.as_str(),
-                shortcut.content,
-                &shortcut.program
-            ),
-            ("Shortcut", "shortcut", Content::Shortcut, &None)
+            (shortcut.name, shortcut.icon.as_str(), shortcut.content, shortcut.program),
+            (Name::Known("Shortcut"), "shortcut", Content::Shortcut, None)
         );
         assert_eq!(ending("Command Prompt.LINK"), SHORTCUT);
         let picture = of("png", nothing);
         assert_eq!(
-            (
-                picture.name.as_str(),
-                picture.icon.as_str(),
-                picture.content,
-                &picture.program
-            ),
-            ("Picture", "pictures", Content::Any, &None)
+            (picture.name, picture.icon.as_str(), picture.content, picture.program),
+            (Name::Known("Picture"), "pictures", Content::Any, None)
         );
 
         let unknown = of("xyz", nothing);
         assert_eq!(
-            (
-                unknown.name.as_str(),
-                unknown.icon.as_str(),
-                unknown.content,
-                &unknown.program
-            ),
-            ("XYZ file", "file", Content::Any, &None)
+            (unknown.name.to_string().as_str(), unknown.icon.as_str(), unknown.content, unknown.program),
+            ("XYZ file", "file", Content::Any, None)
         );
         let bare = of("", nothing);
-        assert_eq!((bare.name.as_str(), &bare.program), ("File", &None));
+        assert_eq!((bare.name, bare.program), (Name::Known("File"), None));
+        assert_eq!(FOLDER.to_string(), "Folder");
     }
 
     #[test]
@@ -346,7 +341,7 @@ mod tests {
         let lookup = |key: &str| values.get(key).cloned();
 
         let text = of("txt", lookup);
-        assert_eq!(text.name, "Text file");
+        assert_eq!(text.name.to_string(), "Text file");
         assert_eq!(text.program.as_deref(), Some("peek"));
         // Without the one that opens them, and each once.
         assert_eq!(text.others, ["notepad", "hex"]);
@@ -356,7 +351,7 @@ mod tests {
         assert_eq!(
             of("dat", lookup),
             Kind {
-                name: "Measurements".into(),
+                name: Name::Stored("Measurements".into()),
                 icon: "text-file".into(),
                 content: Content::Any,
                 program: Some("notepad".into()),
@@ -393,7 +388,7 @@ mod tests {
         assert!(program.others.is_empty());
         assert_eq!(program.content, Content::Program);
         // What it is called can be changed like that of every kind.
-        assert_eq!(program.name, "Application");
+        assert_eq!(program.name.to_string(), "Application");
     }
 
     #[test]
@@ -426,7 +421,7 @@ mod tests {
             None
         });
         assert_eq!(asked.get(), 0);
-        assert_eq!(kind.name, "C++ file");
+        assert_eq!(kind.name.to_string(), "C++ file");
     }
 
     #[test]

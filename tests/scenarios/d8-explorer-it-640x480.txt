@@ -1,0 +1,140 @@
+# The File Explorer in Italian on the smallest screen, 640x480, where its window
+# is smaller than it would like: the list without the column of the kinds, the
+# menus, a name that is asked for, the properties, the choice of a program, the
+# longest question, the Recycle Bin with where a thing was, and the disks. Some
+# of it again in the dark. The pictures are there to be looked at: no text may
+# be cut off.
+option features test-mirror,small-screen
+wait-serial "Started desktop (640x480, no window is open)" 120
+wait-log "desktop| focus desktop" 10
+screen 640 480
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "Started command prompt (window 1)" 10
+wait-serial "shell? /> " 20
+line "mkdir /Home/Lavori"
+line "echo uno > /Home/Lavori/appunti.txt"
+line "echo due > /Home/Lavori/dati.xyz"
+line "mkdir /Home/Lavori/Vecchi"
+line "echo tre > /Home/Lavori/Vecchi/uno.txt"
+line "mkdir /Home/Lavori/Vecchi/Altri"
+line "reg set system/language = it"
+wait-log "[  OK  ] Changed the language of the desktop (Italiano, {n} texts for the desktop)" 10
+wait-serial "shell? /> " 20
+key ctrl-alt-d
+wait-serial "desktop| desktop: 1 window put away" 10
+key h
+wait-serial "desktop| icon Home selected" 10
+key ret
+wait-serial "Started file explorer (window 2, opening /Home)" 10
+wait-serial "explorer| title: Home - Esplora file" 10
+wait-serial "explorer| /Home: 4 items" 10
+type "lav"
+wait-serial "explorer| /Home: 1 of 4 items" 10
+key ret
+wait-serial "selected Lavori" 10
+key ret
+wait-serial "explorer| /Home/Lavori: 3 items" 10
+key end
+wait-serial "selected dati.xyz" 10
+wait-idle
+shot d8-ex-small-it-01-list
+key shift-f10
+wait-serial ": Apri | Apri con... | Taglia | Copia | Collegamento sul desktop | Rinomina... | Elimina | Proprietà" 10
+wait-idle
+shot d8-ex-small-it-02-menu
+key esc
+wait-serial "desktop| menu closed" 10
+key alt-ret
+wait-serial "dialog| Proprietà: Nome: dati.xyz Tipo: File XYZ Posizione: Computer > Home > Lavori Dimensione: " 10
+wait-idle
+shot d8-ex-small-it-03-properties
+key ret
+wait-serial "dialog| answer: OK" 10
+key ret
+wait-serial "chooser| Apri con: Per i file come dati.xyz (File XYZ) non è impostato nessun programma. " 10
+wait-idle
+shot d8-ex-small-it-04-open-with
+key esc
+wait-serial "chooser| chose nothing" 10
+key ctrl-shift-n
+wait-serial "dialog| Nuova cartella: Nome della nuova cartella: [Crea | Annulla]" 10
+wait-idle
+shot d8-ex-small-it-05-new-folder
+key esc
+wait-serial "dialog| answer: Annulla" 10
+key ctrl-a
+wait-serial "selected 3 things (" 10
+key shift-delete
+wait-serial "dialog| Eliminare questi 3 elementi?: Vuoi eliminare Vecchi, appunti.txt e dati.xyz, insieme a quello che contengono le cartelle (1 file, 1 cartella)? Non si potranno recuperare. [Elimina | Annulla]" 10
+wait-idle
+shot d8-ex-small-it-06-delete
+key esc
+wait-serial "dialog| answer: Annulla" 10
+key delete
+wait-serial "explorer| /Home/Lavori: 0 items" 10
+wait-log "status \"Spostati 3 elementi nel Cestino.\"" 10
+wait-idle
+shot d8-ex-small-it-07-binned
+mouse-to 80 236
+mouse-click
+wait-serial "explorer| title: Cestino - Esplora file" 10
+wait-serial "explorer| /System/Recycle: 3 items" 10
+key home
+wait-idle
+shot d8-ex-small-it-08-bin
+key shift-f10
+wait-serial ": Ripristina | Elimina definitivamente... | Proprietà" 10
+key down
+key ret
+wait-serial "status \"Ripristinato Vecchi.\"" 10
+mouse-to 80 204
+mouse-click
+wait-serial "explorer| title: Computer - Esplora file" 10
+wait-serial "explorer| Computer: 1 disk" 10
+key down
+wait-serial "selected DUFFOS" 10
+wait-idle
+shot d8-ex-small-it-09-disks
+
+# In the dark.
+key alt-tab
+wait-serial "desktop| focus 1" 10
+line "reg set system/appearance/theme = dark"
+wait-serial "shell? /> " 20
+key alt-tab
+wait-serial "desktop| focus 2" 10
+wait-idle
+shot d8-ex-small-it-10-dark-disks
+mouse-to 80 236
+mouse-click
+wait-serial "explorer| /System/Recycle: 2 items" 10
+key home
+key shift-f10
+wait-serial ": Ripristina | Elimina definitivamente... | Proprietà" 10
+wait-idle
+shot d8-ex-small-it-11-dark-bin
+key esc
+wait-serial "desktop| menu closed" 10
+key alt-ret
+wait-serial "dialog| Proprietà: Nome: appunti.txt Tipo: File di testo Era in: Computer > Home > Lavori Eliminato: " 10
+wait-idle
+shot d8-ex-small-it-12-dark-properties
+key ret
+wait-serial "dialog| answer: OK" 10
+key esc
+key shift-f10
+wait-serial ": Svuota il Cestino... | Aggiorna | Proprietà" 10
+key down
+key ret
+wait-serial "dialog| Svuotare il Cestino?: Vuoi eliminare definitivamente tutto quello che c'è nel Cestino? Sono 2 elementi (2 file, " 10
+wait-idle
+shot d8-ex-small-it-13-dark-empty
+key esc
+wait-serial "dialog| answer: Annulla" 10
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

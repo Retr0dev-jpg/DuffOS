@@ -1,0 +1,516 @@
+# The File Explorer in Italian. The language is chosen while its window is open,
+# and everything in it follows at once: the title, the places at the left, the
+# headings with their columns, the kinds, the sizes and the dates, the status
+# bar. The folders are called as they are on the disk.
+#
+# Then every menu it has, and every question and window it can come up with:
+# what is made and named, opened, copied, moved, thrown away, brought back and
+# deleted for good, the properties of a file, of a folder, of several things, of
+# a thing in the bin, of the bin and of the disk, and the files that are not what
+# their names say. What is made new and what is copied is called so in Italian.
+# At the end the dark theme, and English again.
+#
+# The pictures are there to be looked at: no text may be cut off.
+option features test-mirror,start-windows
+# A program that is called a text, a text that is called a program, a program
+# and a text.
+option add-file tests/frozen/0.6.0/notepad.app /Home/Lavori/appunti.txt
+option add-file tests/frozen/0.6.0/hello.app /Home/Lavori/ciao.app
+option add-file tests/files/western.txt /Home/Lavori/finto.app
+option add-file tests/files/hello-it.txt /Home/Lavori/lista.txt
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 4 items" 10
+line "echo x > /Home/Lavori/dati.xyz"
+line "echo x > /Home/Lavori/pacco.duff"
+line "echo x > /Home/Lavori/senza"
+line "echo DuffOS shortcut 1 > /Home/Lavori/porta.link"
+line "echo target = /Home/nulla.txt >> /Home/Lavori/porta.link"
+line "mkdir /Home/Lavori/Vecchi"
+line "echo uno > /Home/Lavori/Vecchi/uno.txt"
+line "echo due > /Home/Lavori/Vecchi/due.txt"
+line "mkdir /Home/Lavori/Vecchi/Altri"
+wait-serial "shell? /> " 20
+line "reg set system/language = it"
+wait-log "[  OK  ] Changed the language of the desktop (Italiano, {n} texts for the desktop)" 10
+wait-log "explorer| title: Home - Esplora file" 10
+wait-serial "shell? /> " 20
+
+# Among the pictures, one that is copied.
+mouse-to 425 357
+mouse-click
+wait-serial "desktop| focus 1" 10
+mouse-to 103 188
+mouse-click
+wait-serial "explorer| /Home/Pictures: 1 item" 10
+wait-log "explorer| title: Pictures - Esplora file" 10
+key down
+wait-serial "selected Sunrise.bmp" 10
+key ctrl-c
+wait-serial "status \"Copiato Sunrise.bmp. Incollalo dove vuoi la copia.\"" 10
+wait-idle
+shot d8-ex-it-01-pictures
+mouse-to 103 124
+mouse-click
+wait-serial "explorer| /Home: 4 items" 10
+type "lav"
+wait-serial "explorer| /Home: 1 of 4 items" 10
+key ret
+wait-serial "selected Lavori" 10
+key ret
+wait-serial "explorer| /Home/Lavori: 9 items" 10
+key ctrl-v
+wait-serial "explorer| pasted Sunrise.bmp into /Home/Lavori" 10
+wait-serial "status \"Incollato Sunrise.bmp.\"" 10
+key ctrl-v
+wait-serial "explorer| pasted Sunrise - copia.bmp into /Home/Lavori" 10
+wait-serial "explorer| /Home/Lavori: 11 items" 10
+wait-log "explorer| shows: Vecchi, appunti.txt, ciao.app, dati.xyz, finto.app, lista.txt, pacco.duff, porta.link, senza, Sunrise - copia.bmp, Sunrise.bmp" 10
+wait-idle
+shot d8-ex-it-02-kinds
+
+# In the order of each column: the arrow beside every heading.
+mouse-to 541 115
+mouse-click
+wait-serial "by Size up" 10
+wait-idle
+shot d8-ex-it-03-by-size
+mouse-to 541 115
+mouse-right-click
+wait-serial ": Ordina per nome | Ordina per tipo | Ordina per dimensione | Ordina per ultima modifica" 10
+wait-idle
+shot d8-ex-it-04-sort-menu
+key down
+key down
+key ret
+wait-serial "by Kind up" 10
+wait-idle
+shot d8-ex-it-05-by-kind
+mouse-to 658 115
+mouse-click
+wait-serial "by Date modified up" 10
+wait-idle
+shot d8-ex-it-06-by-date
+mouse-to 225 115
+mouse-click
+wait-serial "by Name up" 10
+
+# What is looked for, and not there.
+type "zz"
+wait-serial "explorer| /Home/Lavori: 0 of 11 items" 10
+wait-idle
+shot d8-ex-it-07-search
+key esc
+wait-serial "explorer| /Home/Lavori: 11 items" 10
+
+# The menus: of a file, of a folder, of several things, of the folder itself, of
+# the button for new things, of a place.
+mouse-to 325 168
+mouse-right-click
+wait-serial ": Apri | Apri con... | Taglia | Copia | Collegamento sul desktop | Rinomina... | Elimina | Proprietà" 10
+wait-idle
+shot d8-ex-it-08-file-menu
+key esc
+wait-serial "desktop| menu closed" 10
+mouse-to 325 142
+mouse-right-click
+wait-serial ": Apri | Apri in una nuova finestra | Taglia | Copia | Collegamento sul desktop | Rinomina... | Elimina | Proprietà" 10
+wait-idle
+shot d8-ex-it-09-folder-menu
+key esc
+wait-serial "desktop| menu closed" 10
+key ctrl-a
+wait-serial "selected 11 things (" 10
+mouse-to 325 168
+mouse-right-click
+wait-serial ": Apri | Taglia | Copia | Elimina | Proprietà" 10
+wait-idle
+shot d8-ex-it-10-several-menu
+key esc
+wait-serial "desktop| menu closed" 10
+key alt-ret
+wait-serial "dialog| Proprietà: Selezione: 11 (10 file, 1 cartella) Posizione: Computer > Home > Lavori Contiene: 12 file, 2 cartelle Dimensione: " 10
+wait-idle
+shot d8-ex-it-11-several
+key ret
+wait-serial "dialog| answer: OK" 10
+key shift-delete
+wait-serial "dialog| Eliminare questi 11 elementi?: Vuoi eliminare Vecchi, appunti.txt, ciao.app e altri 8, insieme a quello che contengono le cartelle (2 file, 1 cartella)? Non si potranno recuperare. [Elimina | Annulla]" 10
+wait-idle
+shot d8-ex-it-12-delete-several
+key esc
+wait-serial "dialog| answer: Annulla" 10
+mouse-to 425 470
+mouse-click
+wait-serial "selected nothing" 10
+mouse-right-click
+wait-serial ": Nuova cartella... | Nuovo file di testo... | Incolla | Aggiorna | Proprietà" 10
+wait-idle
+shot d8-ex-it-13-empty-menu
+key esc
+wait-serial "desktop| menu closed" 10
+mouse-to 472 79
+mouse-click
+wait-serial ": Cartella... | File di testo..." 10
+wait-idle
+shot d8-ex-it-14-new-menu
+key esc
+wait-serial "desktop| menu closed" 10
+mouse-to 103 156
+mouse-right-click
+wait-serial ": Apri | Apri in una nuova finestra" 10
+wait-idle
+shot d8-ex-it-15-place-menu
+key esc
+wait-serial "desktop| menu closed" 10
+
+# New things and their names.
+key ctrl-shift-n
+wait-serial "dialog| Nuova cartella: Nome della nuova cartella: [Crea | Annulla]" 10
+wait-idle
+shot d8-ex-it-16-new-folder
+type "a/b"
+key ret
+wait-serial "dialog| Questo nome non si può usare: Un nome non può contenere questi caratteri:  \\ / : * ? \" < > |" 10
+wait-idle
+shot d8-ex-it-17-bad-name
+key ret
+wait-serial "dialog| Nuova cartella" 10
+type "Vecchi"
+key ret
+wait-serial "dialog| Questo nome è già in uso: C'è già qualcosa di nome Vecchi in questa cartella. Scegli un altro nome." 10
+wait-idle
+shot d8-ex-it-18-taken
+key ret
+wait-serial "dialog| Nuova cartella" 10
+key esc
+wait-serial "dialog| answer: Annulla" 10
+key ctrl-shift-n
+wait-serial "dialog| Nuova cartella" 10
+key ret
+wait-serial "explorer| made /Home/Lavori/Nuova cartella" 10
+wait-serial "status \"Creato Nuova cartella.\"" 10
+key f2
+wait-serial "dialog| Rinomina: Nuovo nome per Nuova cartella:" 10
+wait-idle
+shot d8-ex-it-19-rename
+type "Bozze"
+key ret
+wait-serial "status \"Nuova cartella ora si chiama Bozze.\"" 10
+mouse-to 472 79
+mouse-click
+wait-serial ": Cartella... | File di testo..." 10
+key down
+key down
+key ret
+wait-serial "dialog| Nuovo file di testo: Nome del nuovo file di testo:" 10
+wait-idle
+shot d8-ex-it-20-new-file
+key ret
+wait-serial "explorer| made /Home/Lavori/Nuovo file di testo.txt" 10
+wait-serial "explorer| /Home/Lavori: 13 items" 10
+# Bozze is the first now, and the others are one line further down.
+
+# Opening. A kind nobody has a program for, and "Open with" for one that has.
+mouse-to 325 246
+mouse-click
+wait-serial "explorer| kind of dati.xyz: XYZ file, picture file" 10
+key ret
+wait-serial "chooser| Apri con: Per i file come dati.xyz (File XYZ) non è impostato nessun programma. Scegli con quale aprirlo. [Blocco note] ( ) Apri sempre i file .xyz con questo programma" 10
+wait-idle
+shot d8-ex-it-21-no-program
+key esc
+wait-serial "chooser| chose nothing" 10
+mouse-to 325 298
+mouse-right-click
+wait-serial ": Apri | Apri con... | " 10
+key down
+key down
+key ret
+wait-serial "chooser| Apri con: Scegli il programma con cui aprire lista.txt. [Blocco note] ( ) Apri sempre i file .txt con questo programma" 10
+wait-idle
+shot d8-ex-it-22-open-with
+key ret
+wait-serial "explorer| opened /Home/Lavori/lista.txt with /System/Apps/notepad.app" 10
+wait-aside "status \"Aperto lista.txt in Blocco note.\"" 10
+wait-log "desktop| focus 3 " 10
+key alt-f4
+wait-serial "desktop| focus 1" 10
+# Files that are not what their names say, and a shortcut to nothing.
+mouse-to 325 272
+mouse-click
+wait-serial "selected finto.app" 10
+key ret
+wait-serial "dialog| Questo file non è quello che dice il nome: finto.app ha il nome di un programma, che finisce con .app, ma contiene testo e non un programma. Non è stato avviato. [OK]" 10
+wait-idle
+shot d8-ex-it-23-no-program-in-it
+key ret
+wait-serial "dialog| answer: OK" 10
+mouse-to 325 194
+mouse-click
+wait-serial "selected appunti.txt" 10
+key ret
+wait-serial "dialog| Questo file non è quello che dice il nome: appunti.txt contiene un programma, ma il suo nome dice altro (File di testo): il nome di un programma finisce con .app. Non è stato aperto. [OK]" 10
+wait-idle
+shot d8-ex-it-24-program-in-it
+key ret
+wait-serial "dialog| answer: OK" 10
+mouse-to 325 376
+mouse-click
+wait-serial "selected porta.link" 10
+key ret
+wait-serial "dialog| Questo collegamento non porta da nessuna parte: porta.link porta a /Home/nulla.txt, che non c'è più. Eliminare il collegamento? Andrà nel Cestino. [Elimina | Conserva]" 10
+wait-idle
+shot d8-ex-it-25-nowhere
+key esc
+wait-serial "dialog| answer: Conserva" 10
+
+# What there is to know: about the shortcut, a program, a text, a folder.
+key alt-ret
+wait-serial "dialog| Proprietà: Nome: porta.link Tipo: Collegamento Porta a: /Home/nulla.txt, che non c'è più Posizione: Computer > Home > Lavori Dimensione: " 10
+wait-idle
+shot d8-ex-it-26-link
+key ret
+wait-serial "dialog| answer: OK" 10
+mouse-to 325 220
+mouse-click
+wait-serial "selected ciao.app" 10
+key alt-ret
+wait-serial "dialog| Proprietà: Nome: ciao.app Tipo: Programma Programma: Hello 0.6.0 Posizione: Computer > Home > Lavori Dimensione: " 10
+wait-idle
+shot d8-ex-it-27-program
+key ret
+wait-serial "dialog| answer: OK" 10
+mouse-to 325 298
+mouse-click
+wait-serial "selected lista.txt" 10
+key alt-ret
+wait-serial "dialog| Proprietà: Nome: lista.txt Tipo: File di testo Aperto con: Blocco note Posizione: Computer > Home > Lavori Dimensione: " 10
+wait-idle
+shot d8-ex-it-28-text
+key ret
+wait-serial "dialog| answer: OK" 10
+mouse-to 325 168
+mouse-click
+wait-serial "selected Vecchi" 10
+key alt-ret
+wait-serial "dialog| Proprietà: Nome: Vecchi Tipo: Cartella Posizione: Computer > Home > Lavori Contiene: 2 file, 1 cartella Dimensione: " 10
+wait-idle
+shot d8-ex-it-29-folder
+key ret
+wait-serial "dialog| answer: OK" 10
+
+# A folder that would go into itself, and two files carried into another one.
+key ctrl-x
+wait-serial "status \"Vecchi verrà spostato dove lo incolli.\"" 10
+key ret
+wait-serial "explorer| /Home/Lavori/Vecchi: 3 items" 10
+key ctrl-v
+wait-serial "dialog| Non è stato spostato nulla: Vecchi non si è potuto spostare qui. " 10
+wait-idle
+shot d8-ex-it-30-into-itself
+key ret
+wait-serial "dialog| answer: OK" 10
+key backspace
+wait-serial "explorer| /Home/Lavori: 13 items, selected Vecchi" 10
+mouse-to 325 428
+mouse-click
+wait-serial "selected Sunrise - copia.bmp" 10
+key shift-down
+wait-serial "selected 2 things (Sunrise - copia.bmp, Sunrise.bmp)" 10
+mouse-to 345 454
+mouse-down
+mouse-to 345 300
+mouse-to 325 142
+wait-serial "explorer| dragging 2 things\n" 10
+wait-idle
+shot d8-ex-it-31-dragging
+mouse-up
+wait-serial "status \"Spostati 2 elementi in Bozze.\"" 10
+wait-log "explorer| /Home/Lavori: 11 items" 10
+
+# To the bin: a folder and two files; and a folder of the same name after it.
+mouse-to 325 168
+mouse-click
+wait-serial "selected Vecchi" 10
+key shift-down
+key shift-down
+wait-serial "selected 3 things (Vecchi, appunti.txt, ciao.app)" 10
+key delete
+wait-serial "explorer| /Home/Lavori: 8 items" 10
+wait-log "status \"Spostati 3 elementi nel Cestino.\"" 10
+wait-idle
+shot d8-ex-it-32-binned
+key ctrl-shift-n
+wait-serial "dialog| Nuova cartella" 10
+type "Vecchi"
+key ret
+wait-serial "status \"Creato Vecchi.\"" 10
+# For good, with Shift.
+mouse-to 325 142
+mouse-click
+wait-serial "selected Bozze" 10
+key shift-delete
+wait-serial "dialog| Eliminare questa cartella?: Vuoi eliminare la cartella Bozze e tutto quello che contiene (2 file)? Non si potrà recuperare. [Elimina | Annulla]" 10
+wait-idle
+shot d8-ex-it-33-delete-folder
+key ret
+wait-serial "dialog| answer: Elimina" 10
+wait-serial "status \"Eliminato Bozze.\"" 10
+
+# The bin: its columns, its menus, one thing in it.
+mouse-to 103 252
+mouse-click
+wait-serial "explorer| title: Cestino - Esplora file" 10
+wait-serial "explorer| /System/Recycle: 3 items" 10
+wait-idle
+shot d8-ex-it-34-bin
+key ctrl-shift-n
+wait-serial "status \"Nel Cestino arriva solo quello che viene eliminato.\"" 10
+mouse-to 425 115
+mouse-right-click
+wait-serial ": Ordina per nome | Ordina per posizione d'origine | Ordina per dimensione | Ordina per data di eliminazione" 10
+wait-idle
+shot d8-ex-it-35-bin-sort
+key esc
+wait-serial "desktop| menu closed" 10
+mouse-to 280 142
+mouse-right-click
+wait-serial ": Ripristina | Elimina definitivamente... | Proprietà" 10
+wait-idle
+shot d8-ex-it-36-bin-menu
+key up
+key ret
+wait-serial "dialog| Proprietà: Nome: Vecchi Tipo: Cartella Era in: Computer > Home > Lavori Eliminato: " 10
+wait-idle
+shot d8-ex-it-37-in-bin
+key ret
+wait-serial "dialog| answer: OK" 10
+key shift-f10
+wait-serial ": Ripristina | Elimina definitivamente... | Proprietà" 10
+key down
+key ret
+wait-serial "dialog| Questo nome è già in uso: C'è già qualcosa di nome Vecchi in Computer > Home > Lavori. Conservare entrambi? Quello che torna si chiamerà Vecchi - ripristinato. [Conserva entrambi | Annulla]" 10
+wait-idle
+shot d8-ex-it-38-restore-taken
+key ret
+wait-serial "/Home/Lavori/Vecchi - ripristinato" 10
+wait-serial "status \"Ripristinato Vecchi - ripristinato.\"" 10
+mouse-to 425 430
+mouse-click
+wait-serial "selected nothing" 10
+mouse-right-click
+wait-serial ": Svuota il Cestino... | Aggiorna | Proprietà" 10
+wait-idle
+shot d8-ex-it-39-bin-empty-menu
+key up
+key ret
+wait-serial "dialog| Proprietà: " 10
+wait-idle
+shot d8-ex-it-40-bin-properties
+key ret
+wait-serial "dialog| answer: OK" 10
+mouse-right-click
+wait-serial ": Svuota il Cestino... | Aggiorna | Proprietà" 10
+key down
+key ret
+wait-serial "dialog| Svuotare il Cestino?: Vuoi eliminare definitivamente tutto quello che c'è nel Cestino? Sono 2 elementi (2 file, " 10
+wait-idle
+shot d8-ex-it-41-empty
+key ret
+wait-serial "dialog| answer: Svuota" 10
+wait-serial "explorer| emptied the Recycle Bin: 2 gone" 10
+wait-log "status \"Cestino svuotato: 2 elementi eliminati.\"" 10
+wait-idle
+shot d8-ex-it-42-emptied
+
+# The disks.
+mouse-to 103 220
+mouse-click
+wait-serial "explorer| title: Computer - Esplora file" 10
+wait-serial "explorer| Computer: 1 disk" 10
+key ctrl-v
+wait-serial "status \"Apri il disco per lavorare con quello che contiene.\"" 10
+key down
+wait-serial "selected DUFFOS" 10
+wait-idle
+shot d8-ex-it-43-disks
+key alt-ret
+wait-serial "dialog| Proprietà: Nome: DUFFOS Tipo: Disco Contiene: " 10
+wait-idle
+shot d8-ex-it-44-disk
+key ret
+wait-serial "dialog| answer: OK" 10
+
+# The same in the dark.
+mouse-to 1100 600
+mouse-click
+wait-serial "desktop| focus 2" 10
+line "reg set system/appearance/theme = dark"
+wait-serial "shell? /> " 20
+mouse-to 103 124
+mouse-click
+wait-serial "desktop| focus 1" 10
+wait-serial "explorer| /Home: 4 items" 10
+type "lav"
+wait-serial "explorer| /Home: 1 of 4 items" 10
+key ret
+key ret
+wait-serial "explorer| /Home/Lavori: 9 items" 10
+mouse-to 325 194
+mouse-click
+wait-serial "selected dati.xyz" 10
+wait-idle
+shot d8-ex-it-45-dark-list
+mouse-right-click
+wait-serial ": Apri | Apri con... | Taglia | Copia | Collegamento sul desktop | Rinomina... | Elimina | Proprietà" 10
+wait-idle
+shot d8-ex-it-46-dark-menu
+key up
+key ret
+wait-serial "dialog| Proprietà: Nome: dati.xyz Tipo: File XYZ " 10
+wait-idle
+shot d8-ex-it-47-dark-properties
+key ret
+wait-serial "dialog| answer: OK" 10
+key ret
+wait-serial "chooser| Apri con: " 10
+wait-idle
+shot d8-ex-it-48-dark-open-with
+key esc
+wait-serial "chooser| chose nothing" 10
+key f2
+wait-serial "dialog| Rinomina: " 10
+wait-idle
+shot d8-ex-it-49-dark-rename
+key esc
+wait-serial "dialog| answer: Annulla" 10
+key shift-delete
+wait-serial "dialog| Eliminare questo file?: Vuoi eliminare dati.xyz? Non si potrà recuperare. [Elimina | Annulla]" 10
+wait-idle
+shot d8-ex-it-50-dark-delete
+key esc
+wait-serial "dialog| answer: Annulla" 10
+mouse-to 103 252
+mouse-click
+wait-serial "explorer| /System/Recycle: 0 items" 10
+wait-idle
+shot d8-ex-it-51-dark-bin
+mouse-to 103 220
+mouse-click
+wait-serial "explorer| Computer: 1 disk" 10
+wait-idle
+shot d8-ex-it-52-dark-disks
+
+# English again, and at once: the title, the places and the hint of the search.
+mouse-to 1100 600
+mouse-click
+wait-serial "desktop| focus 2" 10
+line "reg set system/language = en"
+wait-log "[  OK  ] Changed the language of the desktop (English" 10
+wait-log "explorer| title: Computer - File Explorer" 10
+wait-idle
+shot d8-ex-it-53-english
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+quit
+host-file "/Home/Lavori/Nuovo file di testo.txt" ""

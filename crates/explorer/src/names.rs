@@ -4,28 +4,30 @@
 use alloc::format;
 use alloc::string::String;
 
+use duffos_lang::{tf, tr};
+
 /// The longest name the disk can store, in characters.
 const MAX_LENGTH: usize = 255;
 /// The characters that cannot be part of a name.
 const FORBIDDEN: &str = "\\/:*?\"<>|";
 
-/// Says what is wrong with a name the user typed, in plain words; `Ok` if
-/// it can be used.
+/// Says what is wrong with a name the user typed, in plain words and in the
+/// language in use; `Ok` if it can be used.
 pub fn check(name: &str) -> Result<(), &'static str> {
     if name.trim().is_empty() {
-        return Err("Type a name first.");
+        return Err(tr("Type a name first."));
     }
     if name.chars().any(|ch| FORBIDDEN.contains(ch) || ch.is_control()) {
-        return Err("A name cannot contain any of these:  \\ / : * ? \" < > |");
+        return Err(tr("A name cannot contain any of these:  \\ / : * ? \" < > |"));
     }
     if name.trim_matches(|ch| ch == '.' || ch == ' ').is_empty() {
-        return Err("A name needs more than dots.");
+        return Err(tr("A name needs more than dots."));
     }
     if name.ends_with('.') {
-        return Err("A name cannot end with a dot.");
+        return Err(tr("A name cannot end with a dot."));
     }
     if name.chars().count() > MAX_LENGTH {
-        return Err("This name is too long.");
+        return Err(tr("This name is too long."));
     }
     Ok(())
 }
@@ -69,16 +71,17 @@ pub fn free(wanted: &str, taken: &mut dyn FnMut(&str) -> bool) -> String {
 }
 
 /// A name for a copy that goes next to the thing it is a copy of:
-/// "Welcome - copy.txt", then "Welcome - copy 2.txt".
+/// "Welcome - copy.txt", then "Welcome - copy 2.txt". The file is called so in
+/// the language in use, for good: it is a name like one the user has typed.
 pub fn copy_of(name: &str, taken: &mut dyn FnMut(&str) -> bool) -> String {
     let (stem, ending) = split(name);
-    free(&format!("{stem} - copy{ending}"), taken)
+    free(&(tf!("{name} - copy", name = stem) + ending), taken)
 }
 
 /// A name for a thing that comes back from the Recycle Bin to a place
 /// where its name is taken: "Welcome - restored.txt", then "Welcome -
-/// restored 2.txt".
+/// restored 2.txt". In the language in use, as [`copy_of`].
 pub fn restored(name: &str, taken: &mut dyn FnMut(&str) -> bool) -> String {
     let (stem, ending) = split(name);
-    free(&format!("{stem} - restored{ending}"), taken)
+    free(&(tf!("{name} - restored", name = stem) + ending), taken)
 }

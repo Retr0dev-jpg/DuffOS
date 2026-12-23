@@ -1,111 +1,62 @@
-//! Sizes and dates, said the way people say them, and whether a file
-//! reads as text.
+//! Sizes and dates, said the way people say them in the language in use, and
+//! whether a file reads as text.
 
 use alloc::format;
 use alloc::string::String;
+use core::fmt;
 
 use duffos_fs::Timestamp;
+use duffos_lang::{Moment, Plain, Say, Speaker, locale, tf, tr};
 
-const KB: u64 = 1024;
-const MB: u64 = 1024 * KB;
-const GB: u64 = 1024 * MB;
-
-/// A size for a list: "20 KB", "1.4 MB". Parts of a KB count as a whole
-/// one, so that only an empty file is shown as nothing.
+/// A size for a list, as the language in use writes it: "20 KB", "1.4 MB".
+/// Parts of a KB count as a whole one, so that only an empty file is shown as
+/// nothing.
 pub fn size(bytes: u64) -> String {
-    /// A number of units with one digit behind the point, which is left
-    /// out from a hundred on.
-    fn in_units(bytes: u64, unit: u64, name: &str) -> String {
-        let tenths = (bytes * 10 + unit / 2) / unit;
-        if tenths >= 1000 {
-            format!("{} {name}", (tenths + 5) / 10)
-        } else {
-            format!("{}.{} {name}", tenths / 10, tenths % 10)
-        }
-    }
-    match bytes {
-        0 => String::from("0 KB"),
-        bytes if bytes < MB => format!("{} KB", bytes.div_ceil(KB)),
-        bytes if bytes < GB => in_units(bytes, MB, "MB"),
-        bytes => in_units(bytes, GB, "GB"),
+    locale().size(bytes)
+}
+
+/// The same for a sentence that is said in English too.
+#[derive(Clone, Copy, Debug)]
+pub struct Size(pub u64);
+
+impl Say for Size {
+    fn say(&self, to: &mut Speaker<'_>) -> fmt::Result {
+        let size = to.locale().size(self.0);
+        Plain(size).say(to)
     }
 }
 
 /// A size to the byte, for where it matters: "57,654 bytes".
 pub fn exact_size(bytes: u64) -> String {
-    if bytes == 1 {
-        return String::from("1 byte");
+    match bytes {
+        1 => String::from(tr("1 byte")),
+        bytes => tf!("{count} bytes", count = locale().grouped(bytes)),
     }
-    let digits = format!("{bytes}");
-    let mut grouped = String::new();
-    for (index, digit) in digits.chars().enumerate() {
-        if index > 0 && (digits.len() - index).is_multiple_of(3) {
-            grouped.push(',');
-        }
-        grouped.push(digit);
-    }
-    grouped.push_str(" bytes");
-    grouped
 }
 
-const MONTHS: [&str; 12] = [
-    "January",
-    "February",
-    "March",
-    "April",
-    "May",
-    "June",
-    "July",
-    "August",
-    "September",
-    "October",
-    "November",
-    "December",
-];
-
-fn month_name(month: u8) -> &'static str {
-    MONTHS.get(month.wrapping_sub(1) as usize).copied().unwrap_or("?")
-}
-
-/// Number of the day, counted from a day long ago. Only differences
-/// between two of these numbers mean something.
-fn day_number(stamp: Timestamp) -> i64 {
-    // Years begin in March here, which puts the leap day at their end.
-    let (year, month) = (stamp.year as i64, stamp.month as i64);
-    let year = if month <= 2 { year - 1 } else { year };
-    let month = (month + 9) % 12;
-    year * 365 + year / 4 - year / 100 + year / 400 + (month * 153 + 2) / 5 + stamp.day as i64
+/// A moment the disk knows, for the language to write.
+fn moment(stamp: Timestamp) -> Moment {
+    Moment {
+        year: stamp.year,
+        month: stamp.month,
+        day: stamp.day,
+        hour: stamp.hour,
+        minute: stamp.minute,
+    }
 }
 
 /// When something was last changed, for a list: "Today 12:50",
 /// "Yesterday 08:15", "6 Dec 12:50", or "6 Dec 2025" for other years.
 /// `now` is the time it is. Nothing is shown for a time that is not known.
 pub fn date(stamp: Option<Timestamp>, now: Timestamp) -> String {
-    let Some(stamp) = stamp else {
-        return String::new();
-    };
-    let clock = format!("{:02}:{:02}", stamp.hour, stamp.minute);
-    let short_month = &month_name(stamp.month)[..month_name(stamp.month).len().min(3)];
-    match day_number(now) - day_number(stamp) {
-        0 => format!("Today {clock}"),
-        1 => format!("Yesterday {clock}"),
-        _ if stamp.year == now.year => format!("{} {short_month} {clock}", stamp.day),
-        _ => format!("{} {short_month} {}", stamp.day, stamp.year),
-    }
+    stamp.map_or_else(String::new, |stamp| locale().when(&moment(stamp), &moment(now)))
 }
 
 /// A date and time in full: "6 December 2026, 12:50".
 pub fn long_date(stamp: Option<Timestamp>) -> String {
-    match stamp {
-        Some(stamp) => format!(
-            "{} {} {}, {:02}:{:02}",
-            stamp.day,
-            month_name(stamp.month),
-            stamp.year,
-            stamp.hour,
-            stamp.minute
-        ),
-        None => String::from("not known"),
+    match stamp.map(moment) {
+        Some(moment) => format!("{}, {}", locale().date_long(&moment), locale().time(&moment)),
+        None => String::from(tr("not known")),
     }
 }
 

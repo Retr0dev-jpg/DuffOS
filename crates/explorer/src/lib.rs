@@ -6,7 +6,8 @@
 //! * [`selection`] is what "chosen" means, for a list and for a grid of
 //!   icons alike: a set of things, a mark that the keys move, and the
 //!   thing a Shift starts from.
-//! * [`words`] says sizes and dates the way people do.
+//! * [`words`] says sizes and dates the way people do, [`several`] what is
+//!   done and asked, both in the language in use.
 //! * [`names`] finds names for new things and checks the ones that are typed.
 //! * [`ops`] copies, moves and removes files and whole folders.
 //!
@@ -31,12 +32,12 @@ pub use selection::Selection;
 mod tests;
 
 use alloc::boxed::Box;
-use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::cmp::Ordering;
 
 use duffos_fs::{FileSystem, FsError, Metadata, WriteMode, path};
+use duffos_lang::{Plain, Said, said, t, tr};
 
 /// What the explorer needs from the disk.
 pub trait Files {
@@ -96,13 +97,16 @@ impl Place {
     /// among them: it lies in Home, one click further.
     pub const ALL: [Place; 5] = [Place::Home, Place::Documents, Place::Pictures, Place::Computer, Place::Bin];
 
+    /// What the place is called, in English: whoever shows it hands it to
+    /// `tr`. The folders of the first three have the same names, and keep them
+    /// in every language.
     pub fn label(self) -> &'static str {
         match self {
-            Place::Home => "Home",
-            Place::Documents => "Documents",
-            Place::Pictures => "Pictures",
-            Place::Computer => "Computer",
-            Place::Bin => "Recycle Bin",
+            Place::Home => t!("Home"),
+            Place::Documents => t!("Documents"),
+            Place::Pictures => t!("Pictures"),
+            Place::Computer => t!("Computer"),
+            Place::Bin => t!("Recycle Bin"),
         }
     }
 
@@ -125,16 +129,16 @@ impl Place {
     }
 }
 
-/// What a folder is called in a title: its name, or the name of the place
-/// it is.
+/// What a folder is called in a title: its name, which is the same in every
+/// language. The bin has a folder of another name, and the top of the disk one
+/// without any: these are called as their places are, in the language in use.
 pub fn title_of(folder: &str) -> &str {
-    // The folder of the bin is called something else than the bin.
     if Place::of(folder) == Some(Place::Bin) {
-        return Place::Bin.label();
+        return tr(Place::Bin.label());
     }
     match path::file_name(folder) {
         Some(name) => name,
-        None => Place::Computer.label(),
+        None => tr(Place::Computer.label()),
     }
 }
 
@@ -148,7 +152,8 @@ pub enum Column {
     Modified,
 }
 
-/// Says what kind of thing an entry is: "Folder", "Text file". The
+/// Says what kind of thing an entry is: "Folder", "Text file", in the
+/// language in use, because the list is put in order by what is read in it. The
 /// explorer itself does not know: the kinds of files are the system's to
 /// name, and whoever shows the list tells it with [`Explorer::set_kinds`].
 pub type Namer = Box<dyn Fn(&Metadata) -> String>;
@@ -156,7 +161,7 @@ pub type Namer = Box<dyn Fn(&Metadata) -> String>;
 /// The kinds as they are named until somebody says more: a folder is one,
 /// a file another.
 fn plain_kind(entry: &Metadata) -> String {
-    String::from(if entry.is_dir { "Folder" } else { "File" })
+    String::from(if entry.is_dir { tr("Folder") } else { tr("File") })
 }
 
 /// The order of the list. Folders always come before files.
@@ -344,18 +349,16 @@ impl Explorer {
         self.folder != path::ROOT
     }
 
-    /// Sums the list up in a few words.
-    pub fn status(&self) -> String {
-        let count = |number: usize| match number {
-            1 => String::from("1 item"),
-            number => format!("{number} items"),
-        };
-        if self.error.is_some() {
-            String::new()
-        } else if self.search.is_empty() {
-            count(self.all.len())
-        } else {
-            format!("{} of {}", self.shown.len(), count(self.all.len()))
+    /// Sums the list up in a few words, for the status line and in English for
+    /// the tests.
+    pub fn status(&self) -> Said {
+        let (shown, count) = (Plain(self.shown.len()), Plain(self.all.len()));
+        match (self.search.is_empty(), self.all.len()) {
+            _ if self.error.is_some() => Said::of(&Plain("")),
+            (true, 1) => said!("1 item"),
+            (true, _) => said!("{count} items", count = count),
+            (false, 1) => said!("{shown} of 1 item", shown = shown),
+            (false, _) => said!("{shown} of {count} items", shown = shown, count = count),
         }
     }
 
@@ -539,8 +542,8 @@ impl Explorer {
         self.kinds_changed();
     }
 
-    /// The kinds may be called something else now: a list that is ordered
-    /// by them is put in order again.
+    /// The kinds may be called something else now, by the registry or in
+    /// another language: a list that is ordered by them is put in order again.
     pub fn kinds_changed(&mut self) {
         if self.sorting.column == Column::Kind {
             self.arrange(Keep::Chosen);

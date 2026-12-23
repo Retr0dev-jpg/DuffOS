@@ -34,7 +34,7 @@ use alloc::string::String;
 use core::fmt::{self, Display, Write};
 
 use crate::fill::fill_into;
-use crate::{english, tr, tr_name};
+use crate::{ENGLISH, Locale, english, locale, tr, tr_name};
 
 /// What can say itself in words.
 pub trait Say {
@@ -93,6 +93,12 @@ impl<'a> Speaker<'a> {
     /// and so for the log.
     pub fn english(out: &'a mut dyn Write) -> Self {
         Self { out, translates: false }
+    }
+
+    /// How dates and numbers are written in the language that is spoken here:
+    /// for a value that says itself, as the size of a file does.
+    pub fn locale(&self) -> &'static Locale {
+        if self.translates { locale() } else { &ENGLISH }
     }
 
     /// Says a text and the values it asks for. [`say!`](crate::say) calls it,

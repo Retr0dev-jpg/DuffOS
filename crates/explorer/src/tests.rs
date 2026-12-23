@@ -210,7 +210,7 @@ fn a_folder_is_listed_folders_first() {
     assert_eq!(explorer.folder(), "/Home");
     assert_eq!(explorer.title(), "Home");
     assert_eq!(names(&explorer), ["Documents", "Pictures", "apple.md", "notes.txt", "Zebra.TXT"]);
-    assert_eq!(explorer.status(), "5 items");
+    assert_eq!(explorer.status().to_string(), "5 items");
     assert_eq!((explorer.selected(), explorer.top(), explorer.error()), (None, 0, None));
     assert!(explorer.can_go_up() && !explorer.can_go_back());
 
@@ -218,7 +218,7 @@ fn a_folder_is_listed_folders_first() {
     assert_eq!(top.title(), "Computer");
     assert_eq!(names(&top), ["Home", "readme.txt"]);
     assert!(!top.can_go_up());
-    assert_eq!(Explorer::new("/Home/Pictures", 10, &mut disk).status(), "1 item");
+    assert_eq!(Explorer::new("/Home/Pictures", 10, &mut disk).status().to_string(), "1 item");
 
     // A folder that is not there: the nearest one above it that is.
     let lost = Explorer::new("/Home/Missing/Deeper", 10, &mut disk);
@@ -300,13 +300,13 @@ fn the_search_shows_what_matches() {
     explorer.select_name("Zebra.TXT");
     explorer.set_search("T");
     assert_eq!(names(&explorer), ["Documents", "Pictures", "notes.txt", "Zebra.TXT"]);
-    assert_eq!(explorer.status(), "4 of 5 items");
+    assert_eq!(explorer.status().to_string(), "4 of 5 items");
     assert_eq!(explorer.selected_entry().unwrap().name, "Zebra.TXT");
     explorer.set_search(".txt");
     assert_eq!(names(&explorer), ["notes.txt", "Zebra.TXT"]);
     explorer.set_search("nothing like this");
     assert_eq!(names(&explorer), [] as [&str; 0]);
-    assert_eq!(explorer.status(), "0 of 5 items");
+    assert_eq!(explorer.status().to_string(), "0 of 5 items");
     assert_eq!(explorer.selected(), None);
     explorer.move_selection(1);
     assert_eq!(explorer.selected(), None);
@@ -708,8 +708,8 @@ fn half_a_copy_is_taken_away_again() {
 #[test]
 fn things_are_called_by_name_or_by_number() {
     use super::several::{called, contents, listed};
-    assert_eq!(called(&["notes.txt"]), "notes.txt");
-    assert_eq!(called(&["a", "b", "c"]), "3 things");
+    assert_eq!(called(&["notes.txt"]).to_string(), "notes.txt");
+    assert_eq!(called(&["a", "b", "c"]).to_string(), "3 things");
     assert_eq!(listed(&[]), "nothing");
     assert_eq!(listed(&["a"]), "a");
     assert_eq!(listed(&["a", "b"]), "a and b");
@@ -792,16 +792,16 @@ fn the_question_before_deleting_names_what_goes() {
 #[test]
 fn what_was_done_is_said_for_one_and_for_several() {
     use super::several::{copied, deleted, name_taken, not_deleted, pasted, too_many_to_open};
-    assert_eq!(deleted(&["notes.txt"]), "Deleted notes.txt.");
-    assert_eq!(deleted(&["a", "b", "c"]), "Deleted 3 things.");
-    assert_eq!(copied(&["notes.txt"], false), "Copied notes.txt. Paste it where you want the copy.");
-    assert_eq!(copied(&["notes.txt"], true), "notes.txt moves to where you paste it.");
-    assert_eq!(copied(&["a", "b"], false), "Copied 2 things. Paste them where you want the copies.");
-    assert_eq!(copied(&["a", "b"], true), "2 things move to where you paste them.");
-    assert_eq!(pasted(&["notes - copy.txt"], false), "Pasted notes - copy.txt.");
-    assert_eq!(pasted(&["notes.txt"], true), "Moved notes.txt here.");
-    assert_eq!(pasted(&["a", "b", "c"], false), "Pasted 3 things.");
-    assert_eq!(pasted(&["a", "b", "c"], true), "Moved 3 things here.");
+    assert_eq!(deleted(&["notes.txt"]).to_string(), "Deleted notes.txt.");
+    assert_eq!(deleted(&["a", "b", "c"]).to_string(), "Deleted 3 things.");
+    assert_eq!(copied(&["notes.txt"], false).to_string(), "Copied notes.txt. Paste it where you want the copy.");
+    assert_eq!(copied(&["notes.txt"], true).to_string(), "notes.txt moves to where you paste it.");
+    assert_eq!(copied(&["a", "b"], false).to_string(), "Copied 2 things. Paste them where you want the copies.");
+    assert_eq!(copied(&["a", "b"], true).to_string(), "2 things move to where you paste them.");
+    assert_eq!(pasted(&["notes - copy.txt"], false).to_string(), "Pasted notes - copy.txt.");
+    assert_eq!(pasted(&["notes.txt"], true).to_string(), "Moved notes.txt here.");
+    assert_eq!(pasted(&["a", "b", "c"], false).to_string(), "Pasted 3 things.");
+    assert_eq!(pasted(&["a", "b", "c"], true).to_string(), "Moved 3 things here.");
     let words = not_deleted("locked.txt", "The disk does not answer.");
     assert_eq!(words.title, "Not everything was deleted");
     assert_eq!(words.text, "locked.txt could not be deleted. The disk does not answer.");
@@ -884,11 +884,11 @@ fn a_move_that_a_drop_would_make_is_one_that_pasting_makes() {
 #[test]
 fn what_was_let_go_over_a_folder_is_said() {
     use super::several::dropped;
-    assert_eq!(dropped(&["notes.txt"], true, None), "Moved notes.txt here.");
-    assert_eq!(dropped(&["notes - copy.txt"], false, None), "Copied notes - copy.txt here.");
-    assert_eq!(dropped(&["a", "b", "c"], true, None), "Moved 3 things here.");
-    assert_eq!(dropped(&["notes.txt"], true, Some("Documents")), "Moved notes.txt to Documents.");
-    assert_eq!(dropped(&["a", "b"], false, Some("Pictures")), "Copied 2 things to Pictures.");
+    assert_eq!(dropped(&["notes.txt"], true, None).to_string(), "Moved notes.txt here.");
+    assert_eq!(dropped(&["notes - copy.txt"], false, None).to_string(), "Copied notes - copy.txt here.");
+    assert_eq!(dropped(&["a", "b", "c"], true, None).to_string(), "Moved 3 things here.");
+    assert_eq!(dropped(&["notes.txt"], true, Some("Documents")).to_string(), "Moved notes.txt to Documents.");
+    assert_eq!(dropped(&["a", "b"], false, Some("Pictures")).to_string(), "Copied 2 things to Pictures.");
 }
 
 #[test]
@@ -988,10 +988,10 @@ fn a_name_for_what_comes_back_beside_its_namesake() {
 
 #[test]
 fn the_words_about_the_recycle_bin() {
-    assert_eq!(several::binned(&["a.txt"]), "Moved a.txt to the Recycle Bin.");
-    assert_eq!(several::binned(&["a.txt", "b.txt", "c"]), "Moved 3 things to the Recycle Bin.");
-    assert_eq!(several::restored(&["a.txt"]), "Restored a.txt.");
-    assert_eq!(several::restored(&["a.txt", "b.txt"]), "Restored 2 things.");
+    assert_eq!(several::binned(&["a.txt"]).to_string(), "Moved a.txt to the Recycle Bin.");
+    assert_eq!(several::binned(&["a.txt", "b.txt", "c"]).to_string(), "Moved 3 things to the Recycle Bin.");
+    assert_eq!(several::restored(&["a.txt"]).to_string(), "Restored a.txt.");
+    assert_eq!(several::restored(&["a.txt", "b.txt"]).to_string(), "Restored 2 things.");
     let full = several::bin_full_question(&["a.txt"]);
     assert_eq!(full.title, "The volume is full");
     assert_eq!(full.text, "a.txt cannot go to the Recycle Bin. Delete it for good?");
@@ -1037,8 +1037,8 @@ fn the_words_about_the_recycle_bin() {
         several::empty_question(1, one).text,
         "Do you want to delete the one thing in the Recycle Bin for good (1 file, 1 KB)? It cannot be brought back."
     );
-    assert_eq!(several::emptied(1), "Emptied the Recycle Bin: 1 thing is gone.");
-    assert_eq!(several::emptied(4), "Emptied the Recycle Bin: 4 things are gone.");
+    assert_eq!(several::emptied(1).to_string(), "Emptied the Recycle Bin: 1 thing is gone.");
+    assert_eq!(several::emptied(4).to_string(), "Emptied the Recycle Bin: 4 things are gone.");
     assert_eq!(
         several::not_binned("a.txt", "The disk reported an error.").text,
         "a.txt could not be moved to the Recycle Bin. The disk reported an error."
