@@ -4421,7 +4421,8 @@ asked.
 
 The plan is `PLAN-PHASE-7.md`: the user's list of twelve items, from the
 installer to the programs, as steps in nine areas and twelve waves (0 to
-11). This section is the working log. The work stands on a branch of its
+11), of which ten (0 to 9) were left when the order was changed during the
+third. This section is the working log. The work stands on a branch of its
 own in both repositories; nothing of it is on `main`, and nothing is
 tagged.
 
@@ -4432,7 +4433,9 @@ tagged.
 | 0. The promise about old programs, the memory of programs that end, the large files divided, the numbers of the new system calls, the runner | done on 22 December 2026; what ran is in "Final checks (phase 7, wave 0)" |
 | 1. Interrupts by MSI, floating point, real network adapters, a dark theme | done on 23 December 2026; what ran is in "Final checks (phase 7, wave 1)" |
 | 2. Several processors, NVMe, USB hubs, a damaged FAT32 that mounts, notifications, snapping | done on 23 December 2026; what ran is in "Final checks (phase 7, wave 2)" |
-| 3 to 11 | wave 3 begun. Eight crates that later waves need were written ahead (`hid`, `audio`, `secrets`, `crypt`, `guard`, `archive`, `calc`, `picture`); nothing uses them yet |
+| 3, the first part. Levels of tasks and programs, the report of a panic on the disk, the variables of the firmware, disks with sectors of 4096 bytes, mice and tablets that describe themselves, seven layouts of the keyboard, new pages of Settings, Italian in all programs but two, HTTPS | done on 23 December 2026; what ran is in "Final checks (phase 7, wave 3, first part)" |
+| 3, the rest. Threads, several windows of one program, programs that may use a whole disk, safe mode, DuffFS with its check, a shell with scripts; crates for printing, sound files and PDF | written or being built (4.10 to 4.13, 1.7, 1.9, 2.11, 2.13, 3.15, 9.14, 9.16, 9.26, 9.27, 9.29, 9.30); nothing of it is in the tree yet |
+| 4 to 9 | not begun, but for the crates that are written ahead of them. The waves are others than in `PLAN-PHASE-7.md`: see "The order from here on" |
 
 Wave 0 shows the user nothing new, and that was its aim: the same system,
 with the same words in its log (one line more), in a source that can be
@@ -4459,7 +4462,45 @@ programs and the system tell what has happened in notifications that can be
 looked up later, and the desktop speaks Italian. Again **nobody has run any
 of it on a real computer**.
 
+Wave 3 is longer than the ones before, so what was finished is put together in
+two parts. The first one shows at every moment: a key, a menu and the pointer
+answer at once, whatever else the computer calculates. A mouse has all its
+buttons, a tablet moves the pointer, and the keyboard can have one of seven
+layouts. The language, the dark theme, the layouts and the clock have their
+places in Settings, and all programs but the Command Prompt and the Task
+Manager speak Italian. `curl` and the programs that ask for it fetch over an
+encrypted connection. When the kernel fails, the next start says so and has
+the report. **Nobody has run any of it on a real computer**, as before.
+
 The version is still 0.6.0. It becomes 0.7.0 at the end of the phase.
+
+## The order from here on (phase 7)
+
+On 23 December 2026 the user decided two things about the rest of the plan:
+
+* **These points of the list rest for now**: a browser; HiDPI and several
+  screens; changing the resolution without a restart; IPv6 and a firewall;
+  Wi-Fi. Nothing of them was begun. They are the steps 8.14 (but for the part
+  that makes a picture larger or smaller, which the program for pictures
+  needs) to 8.19, 7.10 to 7.13, 9.35 and 9.36. The numbers of their system
+  calls stay theirs.
+* **What is built is put together first**, then the points of the list that
+  are done in part are finished, and only then new ones are begun. No more
+  crates are written ahead that nothing uses.
+
+So the waves from here on are not those of the table in `PLAN-PHASE-7.md`,
+which stays as it was written; the steps and their numbers are the same. The
+last wave, which that table calls 11, is 9:
+
+| Wave | Steps | What is there after it |
+|---|---|---|
+| 3, the rest | 4.10 to 4.13; 1.7, 1.9; 2.11, 2.13; 9.26, 9.27; the crates of 3.15, 9.14, 9.16, 9.29 and 9.30 | threads, several windows of a program, safe mode, scripts at the prompt |
+| 4 | 4.14, 4.15, 5.13, 5.15; 1.10, 1.12, 1.13, 1.21; 3.5, 6.6 to 6.11; 8.7e, 9.13, 9.18, 9.20, 9.31, the rest of 3.15 | the installer, also beside another system; Secure Boot; programs at random places and Meltdown closed; the power button and the battery; pictures, PDF, archives and the calculator; all programs in Italian |
+| 5 | 5.5 to 5.8; 1.14, 1.15, 2.10, 2.12, 2.23; 2.14 to 2.16; 9.3 to 9.6, 9.15 | users and a lock; recovery; volumes that are repaired; DuffFS as the root, by choice; sound and a player |
+| 6 | 5.9 to 5.12; 2.20, 2.22, 2.24, 5.17, 5.18; 3.14, 3.16, 3.17; 4.18, 4.19; 9.7, 9.9 | permissions; owners and rights of files; an encrypted disk; signed packages; printing; sound over USB |
+| 7 | 1.16 to 1.20; 2.17 to 2.19, 9.21, 9.23; 3.18 and the rest of 3.19 and 3.20; 9.8, 9.24, 9.25, 9.28 | the first start; updates and a catalogue; disks that come and go; backup; a camera and Bluetooth |
+| 8 | 9.32 to 9.34; 6.12 to 6.16, 9.10; 3.11, 3.13, 3.21, 7.14; 4.16, 8.10, 8.20 | the first programs in C; sleep; the touchpads of laptops; swap; less painting |
+| 9 | 9.37, the whole suite with one and with four processors, the documents, the list for the first start on a real computer | 0.7.0 |
 
 ## What was built (phase 7, wave 0)
 
@@ -5431,3 +5472,429 @@ read all the time gets done 93 % of what it does without it, where it was 52
   little memory wait for it.
 * The pictures of the README are still those of 0.6: there is none of a
   notification, of a window in its place, of Italian or of the dark theme.
+
+## What was built (phase 7, wave 3, first part)
+
+Twenty-six steps that were not in the tree before: fourteen of this wave, or
+taken forward into it, and twelve that belong to later ones. They were made on
+branches of their own and put together afterwards: 165 commits in `DuffOS` and
+27 in `DuffOS Apps`, without those of the documents. Every step was reviewed
+before that, and what the reviews found is below.
+
+**Who has the processor** (4.9)
+
+* **Every task has one of five levels**, and one of a higher level goes before
+  all of a lower one: the kernel, the desktop, USB and the network; then the
+  program whose window has the keyboard; then the other programs; then those
+  with a low priority. (The fifth is above them all, and nobody has it before
+  there is sound.) A task that is woken has the processor at once if it goes
+  before the one that runs, where it waited for the next tick, or for the turn
+  of every busy program. A turn is 10 ms of a processor. Whoever has stood in
+  line for half a second has a turn whatever its level, so nobody waits for
+  ever.
+* **A mutex lends its holder the level of the most urgent one who waits for
+  it**, and on to whom that one waits for.
+* The Task Manager gives a program a low priority and takes it back, in the
+  menu of its row; a program can say it of itself.
+* All of it is decided in `crates/kcore/src/sched.rs`, without the kernel, so
+  that the tests can play it on one to eight processors.
+
+**What is left of a crash, and what the firmware remembers** (1.6, 1.8)
+
+* **The report of a panic is on the disk at the next start** (1.6), with the
+  screen and the end of the log, in `/System/Logs/failure.txt`, and the
+  desktop says so. A kernel that has failed cannot trust its file system, so
+  it writes past it, into a file whose place it has noted while all was well
+  (`failure.raw`, 64 KiB). Every sector of that file carries a key that was
+  chosen at random for it, and nothing is written unless all of them are read
+  back as they should be. That is for SATA and NVMe disks; a system that runs
+  from a stick or from memory says that it keeps no report.
+* **The variables of the firmware can be read and written while the system
+  runs** (1.8): the order of the starts, the next one, the entries. The
+  installer and going back to the version before will need them; so far nobody
+  asks for them but the tests, by two system calls and a module of the SDK.
+  The firmware runs in page tables of its own for the time of a call, in which
+  it reaches its own memory and little else. If it crashes, the next start
+  knows what it was asked, and leaves it alone until `/System/firmware.txt` is
+  deleted.
+
+**Disks** (2.6)
+
+* **Disks with sectors of 512, 1024, 2048 and 4096 bytes** can be the root and
+  anything else, NVMe, USB or SATA; a volume that was made for sectors of one
+  size works on a disk with the other. The partition tables are looked for in
+  both sizes.
+
+**USB, mice and keyboards** (3.8, 3.9, 3.10, 3.12, 8.3)
+
+* **What a device says about its own reports is understood** (3.8,
+  `crates/hid`; 3.9 in the kernel). A mouse has all its buttons, where the
+  boot protocol knows three; a keyboard without that protocol works; tablets,
+  pens and the first finger on a touch screen move the pointer; one device can
+  be several, as the receiver of a wireless keyboard and mouse is. The button
+  "back" at the side of a mouse goes back in the File Explorer. How fast the
+  mouse is, and for which hand, can be set in the registry.
+* **Seven layouts of the keyboard** (8.3): American, American international,
+  British, Italian, German, French and Spanish, with dead keys and AltGr.
+  System+Space changes between two of them, and the taskbar shows which one it
+  is.
+* **Transfers of up to 1 MiB, other settings of an interface, and streams**,
+  where many packets are on their way at once (3.12). USB 3 disks and the File
+  Explorer use the first. **Nothing uses the streams yet** but a trial in a
+  test build: they are for sound, cameras and network adapters.
+* **The runner can play a USB device that QEMU does not have** (3.10): a
+  keyboard with a bit for every key, a touchpad of the kind laptops have, and
+  one that lies about itself in 25 ways.
+
+**Settings and Italian** (8.7a to 8.7d, 8.8)
+
+* **Settings has eleven pages** (8.8, with 8.7b), four of them new:
+  Appearance, with the dark theme and the accents; Language; Notifications;
+  and Date and time, with a list of zones and the clock set by hand. The page
+  Keyboard has the layouts and a field to try them in, About the number of
+  processors in use, which counts from the next start on.
+* **The File Explorer, Notepad, the Registry Editor, Settings, the Desktop,
+  the Installer, Message and Clock speak Italian** (8.7a, 8.7c, 8.7d), 1096
+  texts in all, and so does the program for `curl`. A package brings the texts
+  of its program along. The folders of the system have the names on the disk
+  that they had; new things are named in the language of the user.
+
+**The web** (7.7, 7.8, 7.9)
+
+* **`curl` is a program**, the tenth of the system. It follows a server that
+  points elsewhere, goes on with a file that was cut off (`-C`), shows only
+  what a server says about a thing (`-I`), and gives a file its name only when
+  all of it is there.
+* **HTTPS**, TLS 1.3 and 1.2: `rustls` with the ciphers of RustCrypto and a
+  piece of our own between them (`crates/tls`). Trusted is whom Mozilla
+  trusts, and what the user puts into `/System/Certificates`. A sentence says
+  what is wrong with a certificate, and there is no way around it.
+* **A program fetches with the feature `web` of the SDK**, into memory or into
+  a file. It makes a program 1.1 MB larger. `curl` and `knock.app` have it.
+
+**ACPI** (6.4, 6.5)
+
+* **Tables for the tests** that make a machine a laptop with a battery, a lid,
+  a touchpad and an embedded controller, `cargo xtask acpi-tables`, and 733
+  questions with the answers of ACPICA, which our interpreter is held against
+  (6.4).
+* **The events of ACPI and the protocol of the embedded controller**, without
+  the hardware (6.5, in `crates/kcore`). **Nothing in the kernel uses them
+  yet.**
+
+**What was written ahead of its wave.** Fifteen crates were, and all are in
+the tree now. Three of them are used. **Nothing in the system uses the other
+twelve yet**: no program and no part of the kernel depends on them, nobody who
+uses DuffOS meets them, and none of them has ever run on DuffOS. They have run
+in tests on the build machine, and nowhere else.
+
+| Crate | Step | What it can do | Who uses it |
+|---|---|---|---|
+| `hid` | 3.8 | reads what a keyboard, a mouse, a tablet, a touch screen or a touchpad says about its reports, and the reports | the kernel, since 3.9; the parts for touchpads nobody |
+| `fetch` | 7.7 | HTTP with redirects, parts of files, limits of time and length | `curl.app`, the Command Prompt, `knock.app` |
+| `tls` | 7.8, 7.9 | encrypted connections | `curl.app`, `knock.app` |
+| `aml` | 6.1, 6.2, 6.3 | runs the programs that the firmware brings in its ACPI tables, and understands what they answer about interrupts, batteries, lids, temperatures and touchpads | **nothing yet** |
+| `setup` | 1.11 | installs DuffOS onto a disk, beside another system or over it, and repairs an installation; the partition table is written last, so that a power cut leaves the old state or the new one | **nothing yet** |
+| `catalogue` | 1.19, the crate only | reads a signed list of programs and says what has to be installed, in which order; nobody can sign one before 5.12, so no list can be read at all | **nothing yet** |
+| `backup` | 9.22 | backs up files to another volume in pieces that are kept once, thins old backups out, puts files back | **nothing yet** |
+| `bluetooth` | 3.19, 3.20, the crate only | starts an adapter, searches, pairs and reads keyboards and mice of the classic kind | **nothing yet** |
+| `secrets` | 5.2 | passwords with Argon2id, the area with the keys of an encrypted disk, a recovery key | **nothing yet** (`crypt` in its tests) |
+| `crypt` | 2.21 | a disk that lies encrypted on another one, AES-256 in the mode XTS | **nothing yet** |
+| `guard` | 5.3 | what a program may do with a file, the list of the users, the panel that asks for a password | **nothing yet** |
+| `audio` | 9.1, 9.2 | mixes sounds, brings them to 48,000 frames a second, finds the way of a sound through a chip of Intel HD Audio; nobody has heard any of it | **nothing yet** |
+| `archive` | 9.17 | reads and writes ZIP, tar and gzip | **nothing yet** but `backup` |
+| `calc` | 9.19 | works out terms with fifty decimal digits, and with whole numbers of 64 bits | **nothing yet** |
+| `picture` | 9.11 | reads PNG, JPEG, BMP and GIF, moving ones too | **nothing yet** |
+
+`hid` and seven of these (`secrets`, `crypt`, `guard`, `audio`, `archive`,
+`calc`, `picture`) were in the tree after wave 2 already.
+
+**The contract**: 85 calls are answered, six more than after wave 2
+(`SYSTEM_STATE` 130, `PROGRAM_LEVEL` 132, `CLOCK_SET` 135, `THREAD_LEVEL` 149,
+`FIRMWARE_READ` 218, `FIRMWARE_WRITE` 219). `ABI_VERSION` is still 1. **New
+keys of the registry**: `system/keyboard/layout`,
+`system/keyboard/other layouts`, `system/mouse/speed`,
+`system/mouse/left-handed`. **New on the volume**: `/System/Apps/curl.app`,
+`/System/Certificates`, and in `/System/Logs` `failure.raw`, `failure.txt` and
+`failure-1.txt`. **Outside crates**: what HTTPS takes, 60 crates in a program
+that has it, all of them Rust; the README names those that are asked for. The
+kernel has none that is new.
+
+**Scenarios**: 309, of which 63 are new; 24 older ones were changed. The new
+ones are about the levels, a panic and its report, the variables of the
+firmware, large sectors, mice, tablets and layouts, the USB lab, the streams,
+the pages of Settings, the programs in Italian, `curl` and HTTPS. One test
+feature of the kernel is new, `stream-test`. The runner can type on the
+keyboard of another country, move a tablet, play a USB device, give its
+machine other ACPI tables, and be a server on the web that encrypts. **Tests
+of the build machine**: 2487, of which 1633 are about what is in use (1312
+after wave 2) and 854 about the twelve crates that wait.
+
+## Decisions that depart from the plan (phase 7, wave 3, first part)
+
+Each step has a list of its own in what was handed over with it; these are the
+ones that others will meet.
+
+* **One line of tasks for all processors**, and not one for each: the levels
+  hold for the whole computer that way, and nobody has to balance them. It is
+  to be measured again when there are hundreds of threads.
+* **The program in front is one level above its own**: one with a low priority
+  is a normal one while the user works in it.
+* **Whoever waits for a device sleeps at once.** The tenth of a millisecond
+  for which a task kept the processor before that made up for a scheduler that
+  woke it too late.
+* **Not everybody who is woken takes the processor**: what redraws the screen
+  and what the kernel tidies up is woken without haste (`task::wake_soon`).
+* **The file for the report of a panic is read and checked at every start**,
+  and a second panic does not write over a report that nobody has seen yet.
+* **The firmware is asked for no variable by the kernel itself**, at no start,
+  because there are said to be boards that do not bear it. It is asked when a
+  program of the system wants to know, and only for what is about starting.
+  Nothing is written if less than 5 KiB of its memory would be left, as in
+  Linux: there are laptops that never started again once it was full.
+* **A keyboard that offers the boot protocol is used with it**, as before; a
+  mouse is asked for its own reports first. A touchpad that is a mouse as well
+  is used as one, until step 3.11.
+* **A letter that no key has is a matter of the layout and of nothing else**:
+  a program gets the letter, and Ctrl+Z is the key that says Z. The right Alt
+  key is AltGr where a key has a third character.
+* **Names of new files are in the language of the user**, "Nuova cartella" and
+  "- copia", though the plan has the names of files left alone. That holds for
+  every file that is there. "Documents" and "Pictures" have these names on the
+  disk, and the File Explorer shows them in the language of the user.
+* **The clock can be set by hand** with a call that the plan does not have,
+  and **there is no summer time** until step 1.16; the page says so.
+* **`rustls` stays, the crate that joins it to RustCrypto does not**: it let
+  through what it should not have, tried in three cases. That piece is written
+  here. The server of the tests has the other one, so that both ends do not
+  make the same mistake.
+* **A certificate that is wrong cannot be passed over**: there is no option of
+  `curl` and no function of the SDK for it.
+* **The Command Prompt can still fetch by itself** where `curl.app` is not
+  there, without encryption. That made it 77 KB larger, and can be taken out
+  again.
+* **DuffOS will install beside another system with the partition table written
+  last** (`crates/setup`), where the plan had it first when a disk is erased.
+  With the table before the boot files, a power cut at one moment left a
+  system that never starts.
+* **The interpreter for ACPI calls itself nowhere**, so a table cannot use up
+  the stack, and forgives what ACPICA forgives.
+* **The copy of the key area that was good is written last**
+  (`crates/secrets`). With the fixed order of the plan two power cuts could
+  have lost an encrypted disk.
+
+## Found on the way (phase 7, wave 3, first part)
+
+Faults that were there before this wave:
+
+* **What was written to a USB disk could be wrong.** After a reset a disk
+  tells that something has happened, and the command is sent again. The answer
+  to the question what it was went into the memory that held the data, so a
+  write that was sent again began with 18 bytes of it, seen on the disk in the
+  file allocation table. It was so since there are USB disks.
+  `s2-usb-attention` fails without the correction.
+* **A slow disk and busy programs on one processor** (open since wave 2): 1024
+  reads of 4 KiB beside three of them take 3 to 4 seconds, where they took 20.
+* **The Command Prompt took no letter with an accent**, typed or pasted:
+  "città" became "citt".
+* **The clock went on in the old zone** until the next answer of a time server
+  when another zone was chosen.
+* **"No value is chosen." was red** in the Registry Editor after a mistake.
+* **A name of twelve letters below an icon was broken**, "Impostazion" and
+  "i".
+* **A key that is pressed while a program ends can go to its window**, and is
+  lost. That is open still; scenarios wait for the keyboard to be back.
+
+Of the new code, found by its review or by the runs:
+
+* **The desktop stood still for a turn of everybody who had lost patience**:
+  18 of them, and the user waited 180 ms once or twice in a second. Now he
+  waits for one. **Frames of the network that come without a pause gave it the
+  whole computer** (shown on the build machine): whoever lets the others go
+  first keeps what is left of its turn now.
+* **The self-test of the locks could stop a healthy computer**, in one of 76
+  starts on a busy host. It counted on turns that do not end in between.
+* **A USB stream could stand still for good** if the controller had been too
+  late for all of its packets, and **the File Explorer closed itself in the
+  middle of a copy** on a computer with too little memory for a piece of
+  1 MiB. It takes small pieces then. **A command about a USB device could
+  reach the next one**: between the moment it was written down and its turn,
+  the device could go and another one get its number.
+* **The fields for the date took no digit** after the clock had gone on by a
+  minute, because what was chosen in them was chosen no longer.
+* **A certificate for one server, in `/System/Certificates`, was trusted for
+  the whole web.** Whoever had the key of that device could have spoken for
+  any server. It counts for that server alone now.
+* **A file without its beginning could get the name of the whole one**, when
+  somebody else had touched the part that was there.
+* **An accent that waits was typed into the next window** by Alt+Tab, and a
+  layout that was chosen while the system shut down was forgotten.
+* **Clock made the field for the name of an alarm anew** with every change of
+  the theme or the language, so that the next letter came at its end and
+  nothing could be undone; **texts were too long** for the status bar, a list
+  and Properties in Italian, which no picture had shown. They were counted.
+* **Files of another system could have been lost** (`crates/setup`), if the
+  first file allocation table of its EFI partition was damaged and the second
+  one was not. And **a repair could have left half of two versions** on a
+  volume without room.
+* **A backup that ran out of room threw away pieces it had just counted on**
+  (`crates/backup`), and one bad sector in an old list ended every later
+  backup.
+* **The interpreter for ACPI had an endless loop** (`crates/aml`), and work
+  that cost none of the steps it counts. Random programs found the first.
+* **Somebody who never had accounts could have been locked out**
+  (`crates/guard`), by a power cut on a disk that writes in an order of its
+  own.
+* **Paired mice that are away held up all others** (`crates/bluetooth`): 124
+  seconds to the one that was there, 26 now.
+
+Found when the lines were put together, which nobody could see alone:
+
+* **Two lines had given out the same numbers** for calls of the test builds,
+  15 and 16. The way to the screen has 15, the report 16 and the firmware 17
+  now.
+* **The table with the rules about the order of the locks had one entry more
+  than its length**: two lines had added one each. There are 13.
+* **The way of a panic past a mutex had to be fitted to the new mutex.** A
+  kernel that has failed breaks a lock open, and one line had written that for
+  the mutex that the other one had meanwhile replaced.
+* **The runner's USB keyboard typed on the American layout**, whatever the
+  scenario had chosen. It takes the layout of the step `keyboard` now.
+
+Of QEMU 8.2.2, and not of DuffOS: it crashes itself when variables of the
+firmware are written hundreds of times in a row with four processors, which
+10.1.0 did not do in the one attempt made; and it takes the size of the
+sectors that is given to its USB disk without a word and does not use it, so
+whoever tried that had a disk with 512.
+
+## Final checks (phase 7, wave 3, first part)
+
+All on 23 December 2026, on the merged source, under Linux (Ubuntu 24.04, four
+processors, QEMU 8.2.2 without an accelerator, Rust 1.98.1), on a computer
+that did other work at the same time:
+
+| What | How it went |
+|---|---|
+| `cargo test` in `DuffOS` | 2520 pass, 33 of them for the second time, with the forms of the ciphers that DuffOS has; 40 ignored: 6 examples in the documentation of the SDK, and 34 long ones, or ones that need another program, which are run by hand |
+| `cargo test` in `DuffOS Apps` | 9 pass |
+| Clippy with `-D warnings`: the calls of the CI, and those that it lacks as yet (see "Missing / open") | pass |
+| `cargo xtask words` | 1096 texts; Italian is complete |
+
+The whole suite of 309 scenarios, with one processor in each machine and with
+four: @SUITE@.
+
+The 34 long tests were run while their steps were made, and not again on the
+merged source.
+
+Run along the way, on the parts: USB devices that lie, played to QEMU from
+outside, with one processor and with four; a SATA controller with sectors of
+4096 bytes, one that hangs after a panic and 17 ways for it to misbehave, made
+for it; `crates/tls` against OpenSSL and against seven servers of the
+internet, from the build machine; `crates/fetch` against the servers of
+Python, Node and PHP; the arithmetic of `calc` against Python and `bc`, a
+million times and more; ZIP, tar, gzip and the pictures against the programs
+of this computer; the interpreter for ACPI against `acpiexec`, 200,000
+accesses one by one; and 86 and then some 130 checks taken out of `bluetooth`,
+one after the other, to see which no test notices.
+
+How large it is now:
+
+| File | Bytes | After wave 2 |
+|---|---|---|
+| the kernel, plain | 2,439,680 | 2,118,656 |
+| `knock` | 1,323,776 | 98,960 |
+| `curl` | 1,307,872 | new |
+| `settings` | 770,608 | 565,800 |
+| `explorer` | 721,224 | 674,144 |
+| `desktop` | 637,456 | 587,200 |
+| `installer` | 465,224 | 442,184 |
+| `prompt` | 459,872 | 336,368 |
+| `regedit` | 394,624 | 377,224 |
+| `notepad` | 352,344 | 343,880 |
+| `clock` | 347,384 | 339,256 |
+| `taskmgr` | 278,608 | 276,792 |
+| `curves` | 199,584 | 199,448 |
+| `faults` | 184,360 | 180,336 |
+| `message` | 166,240 | 158,888 |
+| `peek` | 145,840 | 145,376 |
+| `hello` | 121,064 | 121,632 |
+| the stand-in for another system | 15,360 | 15,360 |
+
+(The kernel most scenarios run, with `start-windows` and `test-mirror`, has
+2,482,176.) Of what the kernel has grown by, 123,504 bytes are the copy of the
+Command Prompt that it carries. The root volume has 75.9 MiB free (78.9 after
+wave 2).
+
+**The performance was not measured**, and will be at the end of the phase on
+the user's own computer. What was timed along the way, in QEMU, on a computer
+that did other things too, before the step and after it:
+
+| What | Before | After |
+|---|---|---|
+| a key, from the driver to the screen, beside three programs that never rest, one processor | 33 to 41 ms | 1 ms |
+| a menu, the same | 131 to 197 ms | 20 to 29 ms |
+| the pointer, the same | 24 to 30 ms | 2 to 3 ms |
+| 1024 reads of 4 KiB from a slow SATA disk, beside three busy programs, one processor | 20 s | 3 to 4 s |
+| 6 MB from the network to the disk, the same | 63 s | 19 s |
+| the answer to a ping, the same | 73 ms | 9 ms |
+| a copy of 12 MiB in the File Explorer, on a USB 3 disk | 8.0 to 10.7 s | 0.24 to 2.5 s |
+| the same on a USB 2 disk | 10.0 to 14.3 s | 1.3 to 4.4 s |
+
+With four processors there was always one left for the desktop, and it was as
+quick before. An encrypted connection takes about a tenth of a second to
+begin.
+
+## Missing / open (phase 7, wave 3, first part)
+
+* **Nothing of this phase has run under Windows, in the CI or in VMware**, and
+  nothing on a real computer. TESTING.md has the list for the first one, in
+  section 6. What only a real one can say, beside what was open after wave 2:
+  whether a board lets the variables of its firmware be written; whether a
+  report reaches a real disk after a panic; a disk with sectors of 4096 bytes;
+  every mouse, keyboard and tablet that somebody has; whether the keys of
+  seven layouts say what is printed on them; and `https://` from DuffOS to a
+  server of the internet.
+* **`k-levels` can fail without a fault** when the computer that emulates
+  becomes slower between its two halves, in one of 20 runs. Its limit must not
+  be made wider, or it would not see a fault either. Something else than a
+  time would have to be compared.
+* **The levels are strict**: on one processor a program in front that never
+  rests leaves each of the others one turn in half a second. The list of the
+  Task Manager does not show who has a low priority, only the menu does.
+* **No report** of a panic on a system that runs from a stick or from memory,
+  nor of one before the root is there; and a computer that stands still
+  without a panic leaves nothing.
+* **Copying a file still costs more with every piece**, because its way
+  through the file allocation table is walked from the beginning each time.
+  There are sixteen times fewer pieces now.
+* **The image is for disks with sectors of 512 bytes.** No computer starts
+  from it on one with 4096; that takes the installer.
+* **The keys for the volume, the brightness and the like are understood and do
+  nothing** (areas 6 and 9), "forward" at the side of a mouse has nowhere to
+  go in the File Explorer, touchpads are not set up as such (3.11), and the
+  speed and the hand of the mouse have no place in Settings.
+* **Nobody proposes the layout that goes with a language** when that is
+  chosen, and System+Space reaches two layouts only, however many are in the
+  list.
+* **The Command Prompt and the Task Manager speak English** (8.7e, and what is
+  left of 8.7c), but for the menu of a program there and what goes wrong with
+  the registry at the prompt.
+* **Most of the cryptography of HTTPS was never audited**, and DuffOS does not
+  notice that a certificate was taken back. The list of whom Mozilla trusts
+  gets older with the program. The licences of the crates in a program ask for
+  their texts beside it, and **only that of the font is on the volume**.
+* **Twelve crates have no user.** Before Bluetooth meets an adapter, its
+  numbers have to be held against the specification: they were written from
+  memory, and so were those for the codecs of `audio` and some of the
+  descriptors in the tests of `hid`. No ACPI table of a real laptop was ever
+  read.
+* **The packages of Clock hold more than before under the same version**
+  (2.0.0 and 2.1.0). Those that are given to others want new numbers.
+* **What the workflows in `.github` need** is not in them, and the CI cannot
+  build the programs until it is. Beside what is written down after wave 2: a
+  call of Clippy for the SDK with `web`; and for the releases of the programs
+  a DuffOS as new as this one. The user decides about those files.
+* **`codegen-units`** is still not decided, and the scenarios about too little
+  memory wait for it.
+* The pictures of the README are still those of 0.6. The one of a panic lacks
+  the lines about the report.
