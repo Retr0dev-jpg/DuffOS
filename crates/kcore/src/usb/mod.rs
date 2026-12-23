@@ -2,10 +2,14 @@
 //!
 //! These are the requests a host sends over the control endpoint of a
 //! device, and the descriptors a device answers with: what it is, and which
-//! interfaces and endpoints it has. Everything follows the USB 2.0
-//! specification, chapter 9, and the USB 3.0 additions to it.
+//! interfaces and endpoints it has ([`configuration`]). Everything follows the
+//! USB 2.0 specification, chapter 9, and the USB 3.0 additions to it.
+
+pub mod configuration;
 
 use core::fmt;
+
+use crate::hid;
 
 /// Types of descriptors, as they appear in the second byte of each.
 pub mod descriptor {
@@ -14,6 +18,8 @@ pub mod descriptor {
     pub const STRING: u8 = 3;
     pub const INTERFACE: u8 = 4;
     pub const ENDPOINT: u8 = 5;
+    /// Says that some of the interfaces belong together.
+    pub const INTERFACE_ASSOCIATION: u8 = 0x0B;
     /// Follows the endpoint descriptor of a SuperSpeed device.
     pub const ENDPOINT_COMPANION: u8 = 0x30;
 }
@@ -27,9 +33,6 @@ pub mod class {
 
 /// Length of a device descriptor.
 pub const DEVICE_DESCRIPTOR_BYTES: usize = 18;
-/// Length of the configuration descriptor proper, which is followed by the
-/// descriptors of the interfaces and endpoints.
-pub const CONFIGURATION_HEADER_BYTES: usize = 9;
 /// Language of the strings DuffOS asks a device for: English (United States).
 pub const LANGUAGE_ENGLISH_US: u16 = 0x0409;
 
@@ -291,11 +294,30 @@ impl Endpoint {
     pub fn extra_transactions(&self) -> u8 {
         ((self.max_packet_field >> 11) & 0x3) as u8
     }
+
+    /// The packets beyond the first that the endpoint moves in one go at this
+    /// speed, as an xHCI controller wants to know it.
+    pub fn burst(&self, speed: Speed) -> u8 {
+        match (speed, self.transfer_type()) {
+            (Speed::Super, _) => self.max_burst,
+            (Speed::High, TransferType::Interrupt) => self.extra_transactions(),
+            _ => 0,
+        }
+    }
+}
+
+/// What a device or one of its interfaces is, in the numbers that USB gives out
+/// for it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ClassCode {
+    pub class: u8,
+    pub subclass: u8,
+    pub protocol: u8,
 }
 
 /// What DuffOS can do with an interface.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Function {
+pub enum Kind {
     /// A keyboard that can be used with the boot protocol.
     Keyboard,
     /// A mouse that can be used with the boot protocol.
@@ -308,187 +330,43 @@ pub enum Function {
     Other,
 }
 
-/// Most endpoints kept of one interface. The devices DuffOS drives have one
-/// or two; an interface with more is cut off.
-pub const MAX_ENDPOINTS: usize = 4;
-/// Most interfaces kept of one configuration.
-pub const MAX_INTERFACES: usize = 8;
-
-/// One interface of a configuration, in its default setting.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Interface {
-    pub number: u8,
-    pub class: u8,
-    pub subclass: u8,
-    pub protocol: u8,
-    endpoints: [Option<Endpoint>; MAX_ENDPOINTS],
-}
-
-/// Subclass of HID interfaces that support the boot protocol.
-const HID_SUBCLASS_BOOT: u8 = 1;
-const HID_PROTOCOL_KEYBOARD: u8 = 1;
-const HID_PROTOCOL_MOUSE: u8 = 2;
 /// Subclass of mass-storage interfaces that take SCSI commands as they are.
 const STORAGE_SUBCLASS_SCSI: u8 = 0x06;
 /// Protocol of mass-storage interfaces: bulk-only transport.
 const STORAGE_PROTOCOL_BULK_ONLY: u8 = 0x50;
 
-impl Interface {
-    /// The endpoints of the interface.
-    pub fn endpoints(&self) -> impl Iterator<Item = &Endpoint> {
-        self.endpoints.iter().flatten()
-    }
-
-    /// The first endpoint of the given kind and direction.
-    pub fn find_endpoint(&self, kind: TransferType, to_host: bool) -> Option<Endpoint> {
-        self.endpoints().find(|endpoint| endpoint.transfer_type() == kind && endpoint.is_in() == to_host).copied()
-    }
-
+impl ClassCode {
     /// What the interface is to DuffOS.
-    pub fn function(&self) -> Function {
+    pub fn kind(&self) -> Kind {
         match (self.class, self.subclass, self.protocol) {
-            (class::HID, HID_SUBCLASS_BOOT, HID_PROTOCOL_KEYBOARD) => Function::Keyboard,
-            (class::HID, HID_SUBCLASS_BOOT, HID_PROTOCOL_MOUSE) => Function::Mouse,
-            (class::MASS_STORAGE, STORAGE_SUBCLASS_SCSI, STORAGE_PROTOCOL_BULK_ONLY) => Function::Storage,
-            (class::HUB, _, _) => Function::Hub,
-            _ => Function::Other,
+            (class::HID, hid::SUBCLASS_BOOT, hid::PROTOCOL_KEYBOARD) => Kind::Keyboard,
+            (class::HID, hid::SUBCLASS_BOOT, hid::PROTOCOL_MOUSE) => Kind::Mouse,
+            (class::MASS_STORAGE, STORAGE_SUBCLASS_SCSI, STORAGE_PROTOCOL_BULK_ONLY) => Kind::Storage,
+            (class::HUB, _, _) => Kind::Hub,
+            _ => Kind::Other,
         }
     }
 
     /// A few words about what the interface is, for the log.
     pub fn description(&self) -> &'static str {
-        match (self.function(), self.class) {
-            (Function::Keyboard, _) => "keyboard",
-            (Function::Mouse, _) => "mouse",
-            (Function::Storage, _) => "mass storage",
-            (Function::Hub, _) => "hub",
-            (Function::Other, 0x01) => "audio",
-            (Function::Other, 0x02 | 0x0A) => "communication",
-            (Function::Other, class::HID) => "input device without the boot protocol",
-            (Function::Other, 0x06) => "camera or scanner",
-            (Function::Other, 0x07) => "printer",
-            (Function::Other, class::MASS_STORAGE) => "mass storage of an unsupported kind",
-            (Function::Other, 0x0B) => "smart card reader",
-            (Function::Other, 0x0E) => "video",
-            (Function::Other, 0xE0) => "wireless controller",
-            (Function::Other, 0xFF) => "vendor-specific function",
-            (Function::Other, _) => "function without a driver",
+        match (self.kind(), self.class) {
+            (Kind::Keyboard, _) => "keyboard",
+            (Kind::Mouse, _) => "mouse",
+            (Kind::Storage, _) => "mass storage",
+            (Kind::Hub, _) => "hub",
+            (Kind::Other, 0x01) => "audio",
+            (Kind::Other, 0x02 | 0x0A) => "communication",
+            (Kind::Other, class::HID) => "input device without the boot protocol",
+            (Kind::Other, 0x06) => "camera or scanner",
+            (Kind::Other, 0x07) => "printer",
+            (Kind::Other, class::MASS_STORAGE) => "mass storage of an unsupported kind",
+            (Kind::Other, 0x0B) => "smart card reader",
+            (Kind::Other, 0x0E) => "video",
+            (Kind::Other, 0xE0) => "wireless controller",
+            (Kind::Other, 0xFF) => "vendor-specific function",
+            (Kind::Other, _) => "function without a driver",
         }
     }
-}
-
-/// The configuration of a device: its interfaces and their endpoints.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Configuration {
-    /// The value that selects this configuration.
-    pub value: u8,
-    interfaces: [Option<Interface>; MAX_INTERFACES],
-    /// Interfaces that were left out because there are more than
-    /// [`MAX_INTERFACES`].
-    pub skipped_interfaces: usize,
-}
-
-impl Configuration {
-    /// The interfaces of the configuration, each in its default setting.
-    pub fn interfaces(&self) -> impl Iterator<Item = &Interface> {
-        self.interfaces.iter().flatten()
-    }
-}
-
-/// The length a configuration descriptor gives for itself and everything
-/// that follows it, from its first [`CONFIGURATION_HEADER_BYTES`] bytes.
-pub fn configuration_total_length(header: &[u8]) -> Result<u16, DescriptorError> {
-    if header.len() < CONFIGURATION_HEADER_BYTES {
-        return Err(DescriptorError::TooShort);
-    }
-    if header[1] != descriptor::CONFIGURATION {
-        return Err(DescriptorError::WrongType(header[1]));
-    }
-    Ok(word(header, 2))
-}
-
-/// Reads a configuration descriptor with the interface and endpoint
-/// descriptors behind it. Only the default setting of each interface is
-/// kept. If `bytes` ends before the configuration does, what is there is
-/// used.
-pub fn parse_configuration(bytes: &[u8]) -> Result<Configuration, DescriptorError> {
-    let total = (configuration_total_length(bytes)? as usize).max(CONFIGURATION_HEADER_BYTES);
-    let bytes = &bytes[..total.min(bytes.len())];
-    let mut configuration = Configuration {
-        value: bytes[5],
-        interfaces: [None; MAX_INTERFACES],
-        skipped_interfaces: 0,
-    };
-    let mut count = 0;
-    // The interface the endpoint descriptors that follow belong to, and the
-    // endpoint a companion descriptor belongs to.
-    let mut current: Option<usize> = None;
-    let mut last_endpoint: Option<usize> = None;
-
-    let mut offset = bytes[0] as usize;
-    if offset < CONFIGURATION_HEADER_BYTES {
-        return Err(DescriptorError::BadLength);
-    }
-    while offset + 2 <= bytes.len() {
-        let length = bytes[offset] as usize;
-        if length < 2 {
-            return Err(DescriptorError::BadLength);
-        }
-        if offset + length > bytes.len() {
-            // Cut off; the caller asked for less than the whole.
-            break;
-        }
-        let body = &bytes[offset..offset + length];
-        match body[1] {
-            descriptor::INTERFACE if length >= 9 => {
-                last_endpoint = None;
-                current = None;
-                // Alternate settings describe the same interface again.
-                if body[3] == 0 {
-                    if count < MAX_INTERFACES {
-                        configuration.interfaces[count] = Some(Interface {
-                            number: body[2],
-                            class: body[5],
-                            subclass: body[6],
-                            protocol: body[7],
-                            endpoints: [None; MAX_ENDPOINTS],
-                        });
-                        current = Some(count);
-                        count += 1;
-                    } else {
-                        configuration.skipped_interfaces += 1;
-                    }
-                }
-            }
-            descriptor::ENDPOINT if length >= 7 => {
-                last_endpoint = None;
-                if let Some(interface) = current.and_then(|index| configuration.interfaces[index].as_mut())
-                    && let Some(slot) = interface.endpoints.iter().position(Option::is_none)
-                {
-                    interface.endpoints[slot] = Some(Endpoint {
-                        address: body[2],
-                        attributes: body[3],
-                        max_packet_field: word(body, 4),
-                        interval: body[6],
-                        max_burst: 0,
-                    });
-                    last_endpoint = Some(slot);
-                }
-            }
-            descriptor::ENDPOINT_COMPANION if length >= 6 => {
-                if let (Some(interface), Some(slot)) = (current, last_endpoint)
-                    && let Some(endpoint) =
-                        configuration.interfaces[interface].as_mut().and_then(|interface| interface.endpoints[slot].as_mut())
-                {
-                    endpoint.max_burst = body[2];
-                }
-            }
-            // Class-specific descriptors and everything unknown.
-            _ => {}
-        }
-        offset += length;
-    }
-    Ok(configuration)
 }
 
 /// Longest text taken from a string descriptor.
@@ -561,15 +439,6 @@ mod tests {
         0x12, 0x01, 0x00, 0x02, 0x00, 0x00, 0x00, 0x40, 0x27, 0x06, 0x01, 0x00, 0x00, 0x00, 0x01, 0x04, 0x0B, 0x01,
     ];
 
-    /// The configuration of a keyboard: one interface with a HID descriptor
-    /// and one interrupt endpoint.
-    const KEYBOARD_CONFIGURATION: [u8; 34] = [
-        0x09, 0x02, 0x22, 0x00, 0x01, 0x01, 0x08, 0xA0, 0x32, // configuration
-        0x09, 0x04, 0x00, 0x00, 0x01, 0x03, 0x01, 0x01, 0x00, // interface: HID, boot, keyboard
-        0x09, 0x21, 0x11, 0x01, 0x00, 0x01, 0x22, 0x3F, 0x00, // HID
-        0x07, 0x05, 0x81, 0x03, 0x08, 0x00, 0x07, // endpoint 1 IN, interrupt, 8 bytes
-    ];
-
     #[test]
     fn setup_packets_are_encoded_as_the_specification_says() {
         let setup = Setup::get_descriptor(descriptor::DEVICE, 0, 0, 18);
@@ -619,109 +488,42 @@ mod tests {
     }
 
     #[test]
-    fn keyboard_configuration() {
-        assert_eq!(configuration_total_length(&KEYBOARD_CONFIGURATION[..9]), Ok(34));
-        let configuration = parse_configuration(&KEYBOARD_CONFIGURATION).unwrap();
-        assert_eq!(configuration.value, 1);
-        let interfaces: Vec<&Interface> = configuration.interfaces().collect();
-        assert_eq!(interfaces.len(), 1);
-        assert_eq!(interfaces[0].function(), Function::Keyboard);
-        assert_eq!(interfaces[0].description(), "keyboard");
-        let endpoint = interfaces[0].find_endpoint(TransferType::Interrupt, true).unwrap();
-        assert_eq!((endpoint.number(), endpoint.is_in()), (1, true));
-        assert_eq!(endpoint.packet_size(), 8);
-        assert_eq!(endpoint.interval, 7);
-        assert_eq!(endpoint.max_burst, 0);
-        assert!(interfaces[0].find_endpoint(TransferType::Interrupt, false).is_none());
-        assert!(interfaces[0].find_endpoint(TransferType::Bulk, true).is_none());
-    }
-
-    #[test]
-    fn storage_configuration_with_companions_and_an_alternate_setting() {
-        let bytes = [
-            0x09, 0x02, 0x51, 0x00, 0x01, 0x01, 0x00, 0x80, 0x32, // configuration
-            0x09, 0x04, 0x00, 0x00, 0x02, 0x08, 0x06, 0x50, 0x00, // interface 0: bulk-only storage
-            0x07, 0x05, 0x81, 0x02, 0x00, 0x04, 0x00, // endpoint 1 IN, bulk, 1024 bytes
-            0x06, 0x30, 0x0F, 0x00, 0x00, 0x00, // companion: bursts of 16
-            0x07, 0x05, 0x02, 0x02, 0x00, 0x04, 0x00, // endpoint 2 OUT, bulk
-            0x06, 0x30, 0x03, 0x00, 0x00, 0x00, // companion: bursts of 4
-            0x09, 0x04, 0x00, 0x01, 0x04, 0x08, 0x06, 0x62, 0x00, // the same interface as UAS
-            0x07, 0x05, 0x83, 0x02, 0x00, 0x04, 0x00, //
-            0x07, 0x05, 0x04, 0x02, 0x00, 0x04, 0x00, //
-            0x07, 0x05, 0x85, 0x02, 0x00, 0x04, 0x00, //
-            0x07, 0x05, 0x06, 0x02, 0x00, 0x04, 0x00, //
-        ];
-        assert_eq!(bytes.len(), 0x51);
-        let configuration = parse_configuration(&bytes).unwrap();
-        let interfaces: Vec<&Interface> = configuration.interfaces().collect();
-        assert_eq!(interfaces.len(), 1, "the alternate setting is not an interface of its own");
-        assert_eq!(interfaces[0].function(), Function::Storage);
-        assert_eq!(interfaces[0].endpoints().count(), 2, "the endpoints of the alternate setting are not taken");
-        let to_host = interfaces[0].find_endpoint(TransferType::Bulk, true).unwrap();
-        let to_device = interfaces[0].find_endpoint(TransferType::Bulk, false).unwrap();
-        assert_eq!((to_host.address, to_host.packet_size(), to_host.max_burst), (0x81, 1024, 15));
-        assert_eq!((to_device.address, to_device.packet_size(), to_device.max_burst), (0x02, 1024, 3));
-    }
-
-    #[test]
-    fn several_interfaces_and_what_they_are() {
-        let mut bytes = vec![0x09, 0x02, 0, 0, 0x03, 0x01, 0x00, 0xA0, 0x32];
-        for (number, class, subclass, protocol) in [(0, 3, 1, 1), (1, 3, 1, 2), (2, 3, 0, 0), (3, 8, 6, 0x62), (4, 9, 0, 0)] {
-            bytes.extend_from_slice(&[0x09, 0x04, number, 0x00, 0x01, class, subclass, protocol, 0x00]);
-            bytes.extend_from_slice(&[0x07, 0x05, 0x81 + number, 0x03, 0x08, 0x08, 0x0A]);
+    fn what_an_interface_is() {
+        let code = |class, subclass, protocol| ClassCode { class, subclass, protocol };
+        for (code, kind, description) in [
+            (code(3, 1, 1), Kind::Keyboard, "keyboard"),
+            (code(3, 1, 2), Kind::Mouse, "mouse"),
+            (code(3, 0, 0), Kind::Other, "input device without the boot protocol"),
+            (code(3, 0, 1), Kind::Other, "input device without the boot protocol"),
+            (code(8, 6, 0x50), Kind::Storage, "mass storage"),
+            (code(8, 6, 0x62), Kind::Other, "mass storage of an unsupported kind"),
+            (code(9, 0, 0), Kind::Hub, "hub"),
+            (code(2, 2, 0xFF), Kind::Other, "communication"),
+            (code(0xFF, 1, 1), Kind::Other, "vendor-specific function"),
+            (code(0x77, 1, 1), Kind::Other, "function without a driver"),
+        ] {
+            assert_eq!((code.kind(), code.description()), (kind, description), "{code:?}");
         }
-        let total = bytes.len() as u16;
-        bytes[2..4].copy_from_slice(&total.to_le_bytes());
-        let configuration = parse_configuration(&bytes).unwrap();
-        let functions: Vec<Function> = configuration.interfaces().map(Interface::function).collect();
-        assert_eq!(functions, [Function::Keyboard, Function::Mouse, Function::Other, Function::Other, Function::Hub]);
-        let texts: Vec<&str> = configuration.interfaces().map(Interface::description).collect();
-        assert_eq!(texts[2], "input device without the boot protocol");
-        assert_eq!(texts[3], "mass storage of an unsupported kind");
-        // Bits 11 and 12 of the packet size field are not part of the size.
-        let endpoint = configuration.interfaces().next().unwrap().find_endpoint(TransferType::Interrupt, true).unwrap();
-        assert_eq!((endpoint.packet_size(), endpoint.extra_transactions()), (8, 1));
     }
 
     #[test]
-    fn more_interfaces_and_endpoints_than_are_kept() {
-        let mut bytes = vec![0x09, 0x02, 0, 0, 0x0A, 0x01, 0x00, 0xA0, 0x32];
-        for number in 0..10 {
-            bytes.extend_from_slice(&[0x09, 0x04, number, 0x00, 0x06, 0xFF, 0x00, 0x00, 0x00]);
-            for endpoint in 1..=6 {
-                bytes.extend_from_slice(&[0x07, 0x05, endpoint, 0x02, 0x00, 0x02, 0x00]);
-            }
-        }
-        let total = bytes.len() as u16;
-        bytes[2..4].copy_from_slice(&total.to_le_bytes());
-        let configuration = parse_configuration(&bytes).unwrap();
-        assert_eq!(configuration.interfaces().count(), MAX_INTERFACES);
-        assert_eq!(configuration.skipped_interfaces, 2);
-        assert!(configuration.interfaces().all(|interface| interface.endpoints().count() == MAX_ENDPOINTS));
-    }
-
-    #[test]
-    fn damaged_and_cut_off_configurations() {
-        assert_eq!(parse_configuration(&KEYBOARD_CONFIGURATION[..8]), Err(DescriptorError::TooShort));
-        let mut wrong = KEYBOARD_CONFIGURATION;
-        wrong[1] = descriptor::DEVICE;
-        assert_eq!(parse_configuration(&wrong), Err(DescriptorError::WrongType(1)));
-        // A descriptor of length zero would never end.
-        let mut endless = KEYBOARD_CONFIGURATION;
-        endless[18] = 0;
-        assert_eq!(parse_configuration(&endless), Err(DescriptorError::BadLength));
-        let mut short_header = KEYBOARD_CONFIGURATION;
-        short_header[0] = 4;
-        assert_eq!(parse_configuration(&short_header), Err(DescriptorError::BadLength));
-        // Cut off in the middle of the endpoint: the interface is there, the
-        // endpoint is not.
-        let cut = parse_configuration(&KEYBOARD_CONFIGURATION[..30]).unwrap();
-        let interface = cut.interfaces().next().unwrap();
-        assert_eq!(interface.function(), Function::Keyboard);
-        assert_eq!(interface.endpoints().count(), 0);
-        // An endpoint before any interface belongs to nothing.
-        let stray = [0x09, 0x02, 0x10, 0x00, 0x00, 0x01, 0x00, 0x80, 0x32, 0x07, 0x05, 0x81, 0x03, 0x08, 0x00, 0x07];
-        assert_eq!(parse_configuration(&stray).unwrap().interfaces().count(), 0);
+    fn bursts() {
+        let mut endpoint = Endpoint {
+            address: 0x81,
+            attributes: 3,
+            // Two further packets of 1024 bytes in the same microframe.
+            max_packet_field: 2 << 11 | 1024,
+            interval: 1,
+            max_burst: 7,
+        };
+        assert_eq!((endpoint.packet_size(), endpoint.extra_transactions()), (1024, 2));
+        assert_eq!(endpoint.burst(Speed::Super), 7);
+        assert_eq!(endpoint.burst(Speed::High), 2);
+        assert_eq!(endpoint.burst(Speed::Full), 0);
+        // A high-speed bulk endpoint sends one packet at a time.
+        endpoint.attributes = 2;
+        assert_eq!(endpoint.burst(Speed::High), 0);
+        assert_eq!(endpoint.burst(Speed::Super), 7);
     }
 
     #[test]

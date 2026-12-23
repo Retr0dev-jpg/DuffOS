@@ -28,15 +28,15 @@ pub mod xhci;
 use alloc::boxed::Box;
 use alloc::format;
 use alloc::string::String;
+use alloc::vec;
 use alloc::vec::Vec;
 use core::fmt::{self, Write};
 use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use duffos_fs::block::{BlockDevice, SECTOR_SIZE};
 use duffos_fs::disk::Place;
-use duffos_kcore::usb::{
-    self as layout, DescriptorError, Endpoint, Function, Setup, Speed, TransferType, UsbString, descriptor,
-};
+use duffos_kcore::usb::configuration::{self, CONFIGURATION_HEADER_BYTES, MAX_CONFIGURATION_BYTES};
+use duffos_kcore::usb::{self as layout, DescriptorError, Endpoint, Kind, Setup, Speed, TransferType, UsbString, descriptor};
 use duffos_kcore::xhci::{EndpointKind, LINK_COMPLIANCE, LINK_INACTIVE, PortStatus, interrupt_interval};
 
 use crate::drivers::{disk, pci};
@@ -72,9 +72,6 @@ const SERVICE_PERIOD_MS: u64 = 1_000;
 pub const TASK_STOP_TIMEOUT_MS: u64 = 15_000;
 /// Link state of a USB 3 port that is still finding out what is connected.
 const LINK_POLLING: u8 = 7;
-/// Size of the buffer a configuration is read into. What DuffOS drives
-/// describes itself in far less.
-const CONFIGURATION_BYTES: usize = 1024;
 
 /// The controllers, and the keyboards and mice on them.
 struct Usb {
@@ -374,21 +371,29 @@ fn read_string(id: DeviceId, index: u8) -> Option<UsbString> {
     layout::parse_string(&buffer[..bytes])
 }
 
-/// The packets beyond the first that an endpoint moves in one go, as the
-/// controller wants to know it.
-fn burst(speed: Speed, endpoint: &Endpoint) -> u8 {
-    match (speed, endpoint.transfer_type()) {
-        (Speed::Super, _) => endpoint.max_burst,
-        (Speed::High, TransferType::Interrupt) => endpoint.extra_transactions(),
-        _ => 0,
-    }
+/// Reads the configuration with the given index, whole and as the device sends
+/// it: its length first, then all of it. Returns the value that selects it, and
+/// its bytes.
+fn read_configuration(id: DeviceId, index: u8) -> Result<(u8, Vec<u8>), AttachError> {
+    const CONFIGURATION: &str = "configuration descriptor";
+    let refused = |error| AttachError::Request(CONFIGURATION, error);
+    let damaged = |error| AttachError::Descriptor(CONFIGURATION, error);
+
+    let mut start = [0u8; CONFIGURATION_HEADER_BYTES];
+    let bytes = read_descriptor(id, descriptor::CONFIGURATION, index, 0, &mut start).map_err(refused)?;
+    let header = configuration::parse_configuration_header(&start[..bytes]).map_err(damaged)?;
+    let mut data = vec![0u8; header.total_bytes.min(MAX_CONFIGURATION_BYTES)];
+    let bytes = read_descriptor(id, descriptor::CONFIGURATION, index, 0, &mut data).map_err(refused)?;
+    data.truncate(bytes);
+    let header = configuration::check_configuration(&data).map_err(damaged)?;
+    data.truncate(header.total_bytes);
+    Ok((header.value, data))
 }
 
 /// Asks a device that has an address what it is, and sets up the
 /// interfaces DuffOS has a driver for.
 fn describe(id: DeviceId, speed: Speed) -> Result<Attached, AttachError> {
     const DEVICE: &str = "device descriptor";
-    const CONFIGURATION: &str = "configuration descriptor";
 
     let mut device = [0u8; layout::DEVICE_DESCRIPTOR_BYTES];
     if speed == Speed::Full {
@@ -414,18 +419,7 @@ fn describe(id: DeviceId, speed: Speed) -> Result<Attached, AttachError> {
         return Err(AttachError::NoConfiguration);
     }
 
-    // The first configuration: its length first, then all of it.
-    let mut data = [0u8; CONFIGURATION_BYTES];
-    let bytes = read_descriptor(id, descriptor::CONFIGURATION, 0, 0, &mut data[..layout::CONFIGURATION_HEADER_BYTES])
-        .map_err(|error| AttachError::Request(CONFIGURATION, error))?;
-    let total = layout::configuration_total_length(&data[..bytes])
-        .map_err(|error| AttachError::Descriptor(CONFIGURATION, error))? as usize;
-    let wanted = total.clamp(layout::CONFIGURATION_HEADER_BYTES, CONFIGURATION_BYTES);
-    let bytes = read_descriptor(id, descriptor::CONFIGURATION, 0, 0, &mut data[..wanted])
-        .map_err(|error| AttachError::Request(CONFIGURATION, error))?;
-    let configuration =
-        layout::parse_configuration(&data[..bytes]).map_err(|error| AttachError::Descriptor(CONFIGURATION, error))?;
-
+    let (value, data) = read_configuration(id, 0)?;
     let name = match device.product_string {
         0 => None,
         index => read_string(id, index),
@@ -437,12 +431,12 @@ fn describe(id: DeviceId, speed: Speed) -> Result<Attached, AttachError> {
         product: device.product_id,
         name,
         functions: Vec::new(),
-        others: configuration.skipped_interfaces,
+        others: 0,
         first_other: "function without a driver",
         hub: false,
     };
     let mut specs = Vec::new();
-    for interface in configuration.interfaces() {
+    for interface in configuration::interfaces(&data) {
         let interrupt = interface.find_endpoint(TransferType::Interrupt, true);
         let bulk_in = interface.find_endpoint(TransferType::Bulk, true);
         let bulk_out = interface.find_endpoint(TransferType::Bulk, false);
@@ -450,34 +444,34 @@ fn describe(id: DeviceId, speed: Speed) -> Result<Attached, AttachError> {
             address: endpoint.address,
             kind,
             max_packet: endpoint.packet_size(),
-            max_burst: burst(speed, endpoint),
+            max_burst: endpoint.burst(speed),
             interval: 0,
             report_bytes: 0,
         };
-        match (interface.function(), interrupt, bulk_in, bulk_out) {
-            (function @ (Function::Keyboard | Function::Mouse), Some(endpoint), _, _) => {
+        match (interface.header.code.kind(), interrupt, bulk_in, bulk_out) {
+            (kind @ (Kind::Keyboard | Kind::Mouse), Some(endpoint), _, _) => {
                 let spec = EndpointSpec {
                     address: endpoint.address,
                     kind: EndpointKind::InterruptIn,
                     max_packet: endpoint.packet_size(),
-                    max_burst: burst(speed, &endpoint),
+                    max_burst: endpoint.burst(speed),
                     interval: interrupt_interval(speed, endpoint.interval),
                     // One packet holds a whole report of the boot protocol.
                     report_bytes: (endpoint.packet_size() as usize).clamp(1, xhci::MAX_REPORT_BYTES),
                 };
                 attached.functions.push(Bound::Input(hid::Interface {
-                    kind: if function == Function::Keyboard { hid::Kind::Keyboard } else { hid::Kind::Mouse },
-                    number: interface.number,
+                    kind: if kind == Kind::Keyboard { hid::Kind::Keyboard } else { hid::Kind::Mouse },
+                    number: interface.header.number,
                     endpoint: spec.index(),
                 }));
                 specs.push(spec);
             }
-            (Function::Storage, _, Some(to_host), Some(to_device)) => {
+            (Kind::Storage, _, Some(to_host), Some(to_device)) => {
                 let to_host = bulk(&to_host, EndpointKind::BulkIn);
                 let to_device = bulk(&to_device, EndpointKind::BulkOut);
                 attached.functions.push(Bound::Storage {
                     interface: storage::Interface {
-                        number: interface.number,
+                        number: interface.header.number,
                         bulk_in: storage::Pipe { index: to_host.index() },
                         bulk_out: storage::Pipe { index: to_device.index() },
                     },
@@ -485,18 +479,18 @@ fn describe(id: DeviceId, speed: Speed) -> Result<Attached, AttachError> {
                 });
                 specs.extend([to_host, to_device]);
             }
-            (function, ..) => {
+            (kind, ..) => {
                 if attached.others == 0 {
-                    attached.first_other = interface.description();
+                    attached.first_other = interface.header.code.description();
                 }
                 attached.others += 1;
-                attached.hub |= function == Function::Hub;
+                attached.hub |= kind == Kind::Hub;
             }
         }
     }
     if !attached.functions.is_empty() {
         xhci::add_endpoints(id, &specs).map_err(AttachError::Endpoints)?;
-        xhci::control(id, Setup::set_configuration(configuration.value), &[], &mut [])
+        xhci::control(id, Setup::set_configuration(value), &[], &mut [])
             .map_err(AttachError::Configuration)?;
     }
     Ok(attached)

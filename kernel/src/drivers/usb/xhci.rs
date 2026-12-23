@@ -116,7 +116,8 @@ const EVENT_TRBS: usize = 256;
 /// Most events looked at in one go, so that a controller that floods the
 /// ring cannot keep the system busy with interrupts masked.
 const EVENTS_PER_PASS: usize = 64;
-/// Size of the buffer for the data of control transfers.
+/// Size of the buffer a device gets for the data of control transfers. It gets
+/// a larger one when it is asked for more, see [`make_room`].
 const CONTROL_DATA_BYTES: usize = 4096;
 /// Longest report an interrupt endpoint is asked for.
 pub const MAX_REPORT_BYTES: usize = 64;
@@ -869,7 +870,7 @@ impl Host {
     fn start_control(&mut self, id: DeviceId, setup: &Setup, out: &[u8]) -> Result<Arc<Signal>, UsbError> {
         let slot = self.slot(id)?;
         let length = setup.length as usize;
-        if length > CONTROL_DATA_BYTES || (!setup.is_in() && out.len() < length) {
+        if length > slot.control_data.len() || (!setup.is_in() && out.len() < length) {
             return Err(UsbError::Misuse);
         }
         if length > 0 && !setup.is_in() {
@@ -1314,11 +1315,35 @@ fn try_restore_endpoint(id: DeviceId, index: u8) -> Result<bool, UsbError> {
     Ok(halted)
 }
 
+/// Gives a device a buffer for control transfers that holds `length` bytes, if
+/// the one it has does not. Only for the holder of [`CONTROL_TRANSFERS`].
+fn make_room(id: DeviceId, length: usize) -> Result<(), UsbError> {
+    if with_host(id.host, |host| Ok(host.slot(id)?.control_data.len() >= length))? {
+        return Ok(());
+    }
+    // One transfer request may not cross a boundary of 64 KiB, which a buffer
+    // at a multiple of its own size does not.
+    let size = length.next_power_of_two();
+    let mut buffer = DmaBuffer::aligned(size, size).ok_or(UsbError::OutOfMemory)?;
+    with_host(id.host, |host| {
+        let slot = host.slot(id)?;
+        if slot.endpoint(CONTROL_ENDPOINT)?.broken {
+            // The controller may still write to the one there is.
+            return Err(UsbError::Endpoint);
+        }
+        core::mem::swap(&mut slot.control_data, &mut buffer);
+        Ok(())
+    })
+}
+
 /// Carries out a control transfer and returns the number of bytes of its
 /// data stage. Data for the device is taken from `out`, data from the
 /// device is put into `input`.
 pub fn control(id: DeviceId, setup: Setup, out: &[u8], input: &mut [u8]) -> Result<usize, UsbError> {
     let _one_at_a_time = CONTROL_TRANSFERS.lock();
+    if setup.length as usize > CONTROL_DATA_BYTES {
+        make_room(id, setup.length as usize)?;
+    }
     let over = with_host(id.host, |host| host.start_control(id, &setup, out))?;
     match wait_for_transfer(id, CONTROL_ENDPOINT, &over, CONTROL_TIMEOUT_MS) {
         Ok(bytes) => {
