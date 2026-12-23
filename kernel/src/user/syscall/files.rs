@@ -1,12 +1,12 @@
 //! Calls 16 to 31: files, folders and the volume they are on.
 
-use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 
 use duffos_abi::{DateTime, DirEntry, ENTRY_FOLDER, Error, VolumeInfo, call};
 use duffos_fs::block::BlockError;
-use duffos_fs::{FsError, Metadata, WriteMode, path};
+use duffos_fs::path::{self, LeadsTo};
+use duffos_fs::{FsError, Metadata, WriteMode};
 
 use super::Outcome;
 use crate::user::Process;
@@ -76,51 +76,70 @@ pub(in crate::user) fn failed(process: &Process, error: FsError) -> Error {
     code
 }
 
-/// The name of the folder at the top of the volume that `path` leads to or
-/// through. One on FAT32 can have a short name beside its own (`SYSTEM~1`),
-/// and either leads to it, so the volume is asked what it is called.
-fn top_folder(path: &str) -> Option<String> {
-    let typed = path::components(path).next()?;
-    let found = fs::metadata(&path::join(path::ROOT, typed));
-    Some(found.map_or_else(|_| String::from(typed), |found| found.name))
+/// Whether `path` leads to or through one of the folders `names` at the top of
+/// the volume. One on FAT32 can have a short name beside its own (`SYSTEM~1`),
+/// and either leads to it. The volume is only asked where it has to be: this
+/// comes up at every piece of a file that is read. If it does not answer, nobody
+/// knows, and the call fails with what the volume has said.
+fn is_under(process: &Process, path: &str, names: &[&str]) -> Result<bool, Error> {
+    let Some(typed) = path::components(path).next() else {
+        return Ok(false);
+    };
+    let is_one = |typed: &str| names.iter().any(|name| path::leads_to(typed, name) == LeadsTo::Yes);
+    if is_one(typed) {
+        return Ok(true);
+    }
+    if names.iter().all(|name| path::leads_to(typed, name) == LeadsTo::No) {
+        return Ok(false);
+    }
+    match fs::metadata(&path::join(path::ROOT, typed)) {
+        Ok(found) => Ok(is_one(&found.name)),
+        Err(FsError::NotFound) => Ok(false),
+        Err(error) => Err(failed(process, error)),
+    }
 }
 
 /// Fails unless the program may change the file or folder at `path`.
 fn may_change(process: &Process, path: &str) -> Result<(), Error> {
-    if process.is_system() {
-        return Ok(());
+    if !process.is_system() && is_under(process, path, &PROTECTED_FOLDERS)? {
+        return Err(Error::NotAllowed);
     }
-    let top = top_folder(path);
-    let protected = top.is_some_and(|top| PROTECTED_FOLDERS.iter().any(|folder| top.eq_ignore_ascii_case(folder)));
-    if protected { Err(Error::NotAllowed) } else { Ok(()) }
+    Ok(())
 }
 
-/// Whether `path` is the file that the random numbers of the next start are
+/// Fails if `path` is the file that the random numbers of the next start are
 /// made from, or where it would be. No program may read it, or write one: what
 /// is in it counts as something nobody knows. (It may be deleted. That tells
 /// nobody anything, and the next start does without.)
-fn is_the_seed(path: &str) -> bool {
-    let mut parts = path::components(path);
-    let (Some(_), Some(typed), None) = (parts.next(), parts.next(), parts.next()) else {
-        return false;
+fn not_the_seed(process: &Process, path: &str) -> Result<(), Error> {
+    if path::components(path).count() != 2 || !is_under(process, path, &PROTECTED_FOLDERS[..1])? {
+        return Ok(());
+    }
+    let is_its_name = |name: Option<&str>| {
+        name.zip(path::file_name(random::SEED_FILE)).is_some_and(|(name, seed)| path::leads_to(name, seed) == LeadsTo::Yes)
     };
-    let in_its_folder = || top_folder(path).is_some_and(|top| top.eq_ignore_ascii_case(PROTECTED_FOLDERS[0]));
-    let is_its_name = |name: &str| path::file_name(random::SEED_FILE).is_some_and(|seed| name.eq_ignore_ascii_case(seed));
-    // By a short name as well, like the folder.
-    in_its_folder() && (is_its_name(typed) || fs::metadata(path).is_ok_and(|found| is_its_name(&found.name)))
-}
-
-/// Fails if `path` is that file.
-fn not_the_seed(path: &str) -> Result<(), Error> {
-    if is_the_seed(path) { Err(Error::NotAllowed) } else { Ok(()) }
+    // Few files are that close to the top, so here the volume is always asked
+    // what the file is really called.
+    let is_the_seed = is_its_name(path::file_name(path))
+        || match fs::metadata(path) {
+            Ok(found) => is_its_name(Some(&found.name)),
+            Err(FsError::NotFound) => false,
+            Err(error) => return Err(failed(process, error)),
+        };
+    if is_the_seed { Err(Error::NotAllowed) } else { Ok(()) }
 }
 
 /// Fails if `path` is the folder that file is in, on a volume that has one:
 /// under another name of the folder it could be read.
-fn not_the_folder_of_the_seed(path: &str) -> Result<(), Error> {
-    let is_top = path::components(path).count() == 1;
-    let is_its_folder = is_top && top_folder(path).is_some_and(|top| top.eq_ignore_ascii_case(PROTECTED_FOLDERS[0]));
-    if is_its_folder && fs::metadata(random::SEED_FILE).is_ok() { Err(Error::NotAllowed) } else { Ok(()) }
+fn not_the_folder_of_the_seed(process: &Process, path: &str) -> Result<(), Error> {
+    if path::components(path).count() != 1 || !is_under(process, path, &PROTECTED_FOLDERS[..1])? {
+        return Ok(());
+    }
+    match fs::metadata(random::SEED_FILE) {
+        Ok(_) => Err(Error::NotAllowed),
+        Err(FsError::NotFound) => Ok(()),
+        Err(error) => Err(failed(process, error)),
+    }
 }
 
 /// Adds the record of one file or folder to `bytes`.
@@ -195,7 +214,7 @@ fn fs_info(process: &Process, address: u64) -> Result<u64, Error> {
 
 fn fs_read(process: &Process, path: u64, path_len: u64, offset: u64, buffer: u64, buffer_len: u64) -> Result<u64, Error> {
     let path = path_in(process, path, path_len)?;
-    not_the_seed(&path)?;
+    not_the_seed(process, &path)?;
     let wanted = length(buffer_len)?;
     check(process, buffer, wanted, true)?;
     let mut piece = Vec::new();
@@ -226,7 +245,7 @@ fn fs_write(process: &Process, path: u64, path_len: u64, data: u64, data_len: u6
         _ => return Err(Error::BadArgument),
     };
     may_change(process, &path)?;
-    not_the_seed(&path)?;
+    not_the_seed(process, &path)?;
     let data = bytes_in(process, data, data_len, MAX_WRITE_BYTES)?;
     fs::write(&path, &data, mode).map_err(|error| failed(process, error))?;
     Ok(0)
@@ -244,9 +263,9 @@ fn fs_change(process: &Process, path: u64, path_len: u64, change: fn(&str) -> Re
 pub(super) fn may_move(process: &Process, from: &str, to: &str) -> Result<(), Error> {
     may_change(process, from)?;
     may_change(process, to)?;
-    not_the_seed(from)?;
-    not_the_seed(to)?;
-    not_the_folder_of_the_seed(from)
+    not_the_seed(process, from)?;
+    not_the_seed(process, to)?;
+    not_the_folder_of_the_seed(process, from)
 }
 
 fn fs_rename(process: &Process, from: u64, from_len: u64, to: u64, to_len: u64) -> Result<u64, Error> {

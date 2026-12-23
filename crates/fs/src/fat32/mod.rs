@@ -45,7 +45,7 @@ pub(crate) mod bpb;
 mod check;
 mod dir;
 mod format;
-mod name;
+pub(crate) mod name;
 mod table;
 
 pub use check::CheckReport;

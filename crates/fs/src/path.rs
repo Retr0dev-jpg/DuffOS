@@ -6,6 +6,8 @@
 
 use alloc::string::String;
 
+use crate::fat32::name::names_equal;
+
 /// The path separator.
 pub const SEPARATOR: char = '/';
 /// The root folder.
@@ -70,6 +72,36 @@ pub fn join(base: &str, name: &str) -> String {
     result
 }
 
+/// What the name somebody has typed has to do with the name of a certain file or
+/// folder in the same place, see [`leads_to`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LeadsTo {
+    /// It is that name, perhaps with other letters large and small.
+    Yes,
+    /// It is the name of something else.
+    No,
+    /// It can be a short name, as FAT32 has them beside the real ones
+    /// (`SYSTEM~1`): only the volume knows what is behind it.
+    AskTheVolume,
+}
+
+/// Whether the name `typed` leads to what is called `name`, as far as that can
+/// be told without the volume. That is nearly always, and matters where the
+/// question comes up at every piece of a file that is read.
+///
+/// A short name that is not the real one has a `~` in it. A few programs of
+/// other systems can be told to do without; for a name of eight letters at most,
+/// like those DuffOS protects, that makes the short name the same as the real one.
+pub fn leads_to(typed: &str, name: &str) -> LeadsTo {
+    if names_equal(typed, name) {
+        LeadsTo::Yes
+    } else if typed.contains('~') {
+        LeadsTo::AskTheVolume
+    } else {
+        LeadsTo::No
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -120,5 +152,28 @@ mod tests {
         assert_eq!(components("/a/b/c").collect::<Vec<_>>(), ["a", "b", "c"]);
         assert_eq!(join("/", "a"), "/a");
         assert_eq!(join("/a", "b"), "/a/b");
+    }
+
+    #[test]
+    fn only_a_short_name_has_to_be_asked_about() {
+        assert_eq!(leads_to("System", "System"), LeadsTo::Yes);
+        assert_eq!(leads_to("sYSTEM", "System"), LeadsTo::Yes);
+        assert_eq!(leads_to("samples", "System"), LeadsTo::No);
+        assert_eq!(leads_to("System2", "System"), LeadsTo::No);
+        assert_eq!(leads_to("SYSTEM~1", "System"), LeadsTo::AskTheVolume);
+        assert_eq!(leads_to("notes~", "System"), LeadsTo::AskTheVolume);
+        assert_eq!(leads_to("a~1", "a~1"), LeadsTo::Yes);
+    }
+
+    #[test]
+    fn the_short_names_that_are_made_here_are_asked_about() {
+        use crate::fat32::name::{as_short_name, generate_short_name, short_name_to_string};
+        for name in ["System", "Apps", "random seed", "a file with a long name.text", "caf\u{e9}"] {
+            let short = generate_short_name(name, |_| false).unwrap();
+            assert_eq!(leads_to(&short_name_to_string(&short, 0), name), LeadsTo::AskTheVolume, "{name}");
+        }
+        // One that is its own short name is found by itself.
+        let (short, _) = as_short_name("SYSTEM").unwrap();
+        assert_eq!(leads_to(&short_name_to_string(&short, 0), "System"), LeadsTo::Yes);
     }
 }
