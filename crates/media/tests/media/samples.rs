@@ -188,6 +188,43 @@ fn a_jump_leads_to_the_very_frame() {
     }
 }
 
+/// After an error everything can go on: a jump that has failed was none, and what is read
+/// next is what would have been read.
+#[test]
+fn a_device_that_fails_in_a_jump_changes_nothing() {
+    let mut random = Random::new(13);
+    let mut stopped = 0;
+    for name in names() {
+        let bytes = sample(&name);
+        let whole = heard(&bytes).unwrap().1;
+        let device = Device { at_once: 1000, ..Device::new(&bytes) };
+        let counters = device.counters.clone();
+        let mut source = open(Box::new(device)).unwrap();
+        let mut at = 0;
+        for _ in 0..200 {
+            counters.fails_after.store(random.below(20) as u64, Ordering::Relaxed);
+            if random.is_one_in(3) {
+                let place = random.below(whole.len() + 1);
+                match source.seek(place as u64) {
+                    Ok(there) => at = there as usize,
+                    Err(error) => {
+                        assert_eq!(error, MediaError::Stopped);
+                        stopped += 1;
+                    }
+                }
+            } else if random.is_one_in(10) {
+                stopped += usize::from(source.cover(1 << 20).is_err());
+            } else {
+                let mut frames = Vec::new();
+                stopped += usize::from(source.read(&mut frames).is_err());
+                assert!(frames == whole[at..at + frames.len()], "{name}, {at}");
+                at += frames.len();
+            }
+        }
+    }
+    assert!(stopped > 200, "{stopped}");
+}
+
 /// How the bytes come does not matter: a few at a time, or from a disk that fails now and
 /// then and is asked again.
 #[test]
