@@ -1,0 +1,43 @@
+# Phase 7, step 2.6: a disk with sectors of 4096 bytes on which the first copy of three
+# things is lost before the machine starts: the header of the partition table (sector 1
+# of the disk, which is 8 counted in 512 bytes), the first sector of the DuffOS volume
+# (542720), and the beginning of its file allocation table (8 sectors further on). There
+# is a second copy of each. They are used, and put in the place of the first ones.
+#
+# The firmware starts from another view of the same image, as in s2-repair-table, or it
+# would put the table in order itself.
+option features test-mirror,start-windows
+option disk-bus nvme
+option sector-size 4096
+option zero-sector 8
+option zero-sector 542720
+option zero-sector 542784
+option qemu -drive id=second,if=none,format=raw,snapshot=on,file=duffos.img -device virtio-blk-pci,drive=second,bootindex=0,logical_block_size=4096,physical_block_size=4096
+wait-serial "[ WARN ] Partition table of disk 0 — the primary copy is damaged; using the backup copy" 120
+wait-serial "[  OK  ] Read partition table of disk 0 (GPT, 2 partitions)" 10
+wait-serial "[  OK  ] Repaired partition table of disk 0 (the primary copy was written again from the backup copy)" 20
+wait-serial "[  OK  ] Mounted FAT32 volume \"DUFFOS\" as / (disk 0, partition 2; {n} MiB total, {n} MiB free, 4096-byte clusters)" 20
+wait-serial "shell? /> " 120
+wait-log "notice: The disk was damaged and has been repaired. Your files are still there. If this happens again, copy them to another disk." 20
+wait-log "explorer| /Home: 3 items" 20
+expect-serial "[ WARN ] Root file system — its boot sector is damaged; the copy of it was used and put in its place"
+expect-serial "[ WARN ] Root file system — its file allocation table is damaged; the second copy was used and put in its place"
+expect-serial "[  OK  ] Checked root file system ({n} files, {n} folders; freed 0 lost clusters, cleared 0 stray name entries, removed 0 names left by renaming, repaired 0 FAT sectors)"
+line "cat samples/hello.txt"
+wait-serial "shell| Hello from DuffOS!" 20
+wait-serial "shell? /> " 20
+line "echo written after the repair > /tmp/after.txt"
+wait-serial "shell? /> " 20
+
+line "reboot"
+wait-serial "[  OK  ] Read partition table of disk 0 (GPT, 2 partitions)" 120
+wait-serial "shell? /> " 120
+line "cat /tmp/after.txt"
+wait-serial "shell| written after the repair" 20
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-table image "2 partitions" "2 \"DuffOS\" (basic data partition, 264.0 MiB from sector 542720 on)"
+host-file "/tmp/after.txt" "written after the repair"
