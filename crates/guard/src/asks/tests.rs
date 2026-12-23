@@ -1,0 +1,125 @@
+use std::string::ToString;
+use std::vec::Vec;
+
+use super::*;
+
+fn words(asks: Asks) -> Vec<&'static str> {
+    asks.words().map(Word::name).collect()
+}
+
+#[test]
+fn every_word_is_read_as_it_is_written() {
+    for word in WORDS {
+        let asks = Asks::parse(word.name()).unwrap();
+        assert_eq!(asks, Asks::of(&[word]));
+        assert_eq!(asks, Asks::read(word.name()));
+        assert_eq!(asks.to_string(), word.name());
+        assert_eq!(words(asks), [word.name()]);
+        assert!(asks.has(word) && !asks.is_empty());
+        assert!(word.refusal().starts_with("it has no permission to "), "{word:?}");
+    }
+    // No two words are the same thing, except that `files` holds the others
+    // about files.
+    for (word, other) in WORDS.iter().flat_map(|word| WORDS.map(|other| (*word, other))) {
+        let holds = word == Word::Files && matches!(other, Word::FilesRead | Word::Documents | Word::Pictures);
+        assert_eq!(Asks::of(&[word]).has(other), word == other || holds, "{word:?} and {other:?}");
+    }
+}
+
+#[test]
+fn a_line_has_words_between_commas() {
+    let asks = Asks::parse(" network ,documents,, network").unwrap();
+    assert_eq!(asks.to_string(), "documents, network");
+    // Whoever may change everything need not be told that he may read it.
+    assert_eq!(Asks::parse("pictures, files, files-read, camera").unwrap().to_string(), "files, camera");
+    for nothing in ["", "  ", "nothing", "none", " nothing ", ","] {
+        assert_eq!(Asks::parse(nothing), Ok(Asks::NONE), "{nothing:?}");
+        assert_eq!(Asks::read(nothing), Asks::NONE, "{nothing:?}");
+    }
+    assert_eq!(Asks::NONE.to_string(), "none");
+}
+
+#[test]
+fn a_word_nobody_knows_gives_nothing() {
+    for word in ["Network", "net work", "networks", "file", "nothing at all", "*", "all"] {
+        assert_eq!(Asks::parse(word), Err(BadWord::Unknown(word)));
+        assert_eq!(Asks::read(word), Asks::NONE, "{word}");
+    }
+    for word in RESERVED {
+        assert_eq!(Asks::parse(word), Err(BadWord::Reserved(word)));
+        assert_eq!(Asks::read(word), Asks::NONE);
+    }
+    // The others on the line count, for a program that a later version of the
+    // kit has built; and "nothing" beside something is a word like any other.
+    assert_eq!(Asks::read("network, telepathy, printer").to_string(), "network, printer");
+    assert_eq!(Asks::read("nothing, network"), Asks::of(&[Word::Network]));
+    assert_eq!(
+        Asks::parse("network, telepathy").unwrap_err().to_string(),
+        "\"telepathy\" is no permission; there are files, files-read, documents, pictures, network, network-listen, \
+         programs, printer, camera"
+    );
+    assert!(Asks::parse("location").unwrap_err().to_string().starts_with("\"location\" cannot be asked for yet"));
+}
+
+#[test]
+fn what_is_new_in_a_program_is_told() {
+    let had = Asks::parse("network, documents").unwrap();
+    assert!(Asks::parse("documents, network").unwrap().beyond(had).is_empty());
+    assert_eq!(words(Asks::parse("documents, camera").unwrap().beyond(had)), ["camera"]);
+    // From some files to all of them is new. From all to some is not.
+    assert_eq!(words(Asks::parse("files").unwrap().beyond(had)), ["files"]);
+    assert!(had.beyond(Asks::parse("files, network").unwrap()).is_empty());
+}
+
+#[test]
+fn a_program_gets_what_it_asks_for_and_what_it_was_given() {
+    let network = Asks::of(&[Word::Network]);
+    // Not asked yet: nothing, and all of it can be asked for.
+    let rights = Rights::of_other(Some("network, documents"), None);
+    assert_eq!(rights, Rights { system: false, may: Asks::NONE, unasked: Asks::read("network, documents") });
+    // The user said yes to a part, or no.
+    let rights = Rights::of_other(Some("network, documents"), Some(network));
+    assert_eq!(rights, Rights { system: false, may: network, unasked: Asks::NONE });
+    let rights = Rights::of_other(Some("network"), Some(Asks::NONE));
+    assert_eq!(rights, Rights { system: false, may: Asks::NONE, unasked: Asks::NONE });
+    // An answer with more than was asked for gives no more.
+    let rights = Rights::of_other(Some("network"), Some(Asks::read("files, network, camera")));
+    assert_eq!(rights.may, network);
+    let rights = Rights::of_other(Some("nothing"), Some(Asks::read("files")));
+    assert_eq!((rights.may, rights.unasked), (Asks::NONE, Asks::NONE));
+    // A program from before there were permissions asks for what programs could
+    // do then.
+    let rights = Rights::of_other(None, None);
+    assert_eq!(rights.unasked.to_string(), "files, network, network-listen, programs");
+}
+
+#[test]
+fn a_program_of_the_system_can_limit_itself() {
+    let free = Rights { system: true, may: Asks::NONE, unasked: Asks::NONE };
+    for note in [None, Some("nothing"), Some("")] {
+        assert_eq!(Rights::of_system(note), free, "{note:?}");
+    }
+    let rights = Rights::of_system(Some("network"));
+    assert_eq!(rights, Rights { system: false, may: Asks::of(&[Word::Network]), unasked: Asks::NONE });
+}
+
+#[test]
+fn nobody_does_more_by_way_of_another_program() {
+    let system = Rights::of_system(None);
+    let some = Rights::of_other(Some("network, files"), Some(Asks::read("network")));
+    let other = Rights::of_other(Some("network, camera"), Some(Asks::read("network, camera")));
+    let new = Rights::of_other(Some("network, camera"), None);
+    // The system gives everything on.
+    for rights in [system, some, other, new] {
+        assert_eq!(rights.under(system), rights);
+    }
+    // A program of the system is one like its starter.
+    assert_eq!(system.under(some), Rights { system: false, may: Asks::read("network"), unasked: Asks::NONE });
+    assert_eq!(system.under(new), Rights { system: false, may: Asks::NONE, unasked: Asks::NONE });
+    // Of another one, only what both may do; and it is not asked for more.
+    assert_eq!(other.under(some).may, Asks::read("network"));
+    assert_eq!(new.under(some), Rights { system: false, may: Asks::NONE, unasked: Asks::read("network") });
+    assert_eq!(some.under(new).may, Asks::NONE);
+    // A chain has the rights of its weakest member.
+    assert_eq!(system.under(other).under(some).may, Asks::read("network"));
+}

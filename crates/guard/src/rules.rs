@@ -1,0 +1,389 @@
+//! Who may do what: with a file, with a permission, with a key of the registry.
+//!
+//! # The way of a path
+//!
+//! A program names a file in its own way: `docs/../SYSTEM~1/random seed`. What
+//! it means is found out in one place, [`place`], in four steps:
+//!
+//! 1. the normal form: absolute, without `.` and `..`;
+//! 2. where that is on the disk ([`View::to_disk`]);
+//! 3. what it is really called there ([`resolve`]): a file on FAT32 has a short
+//!    name beside its own, and both lead to it;
+//! 4. whether this program may ([`file`]).
+//!
+//! The file system is then asked for the path that was judged, not for the one
+//! that was typed. Names are compared by the function the volume compares them
+//! with ([`path::leads_to`]), so what is one name there is one name here.
+//!
+//! # Zones
+//!
+//! The path says in which [`Zone`] a file lies, and that says who may use it:
+//!
+//! | Zone | Where | Other programs | Programs of the system |
+//! |---|---|---|---|
+//! | Sealed | the random seed, the secret of the network | see that it is there | that, and delete it as administrator |
+//! | Secret | the list of the users and what is kept for them, the registry | nothing | as administrator |
+//! | System | the rest of `/System`, `/Apps` | read | read; change as administrator |
+//! | Bin | the user's Recycle Bin | read, with a permission | everything |
+//! | Home | the home folder of the user | with a permission | everything |
+//! | Other homes | everybody else's, and their bins | nothing | as administrator |
+//! | Open | `/`, `/docs`, `/samples`, `/readme.txt` | read | read; change as administrator |
+//! | Temporary | `/tmp` | everything | everything |
+//! | Volumes | `/Volumes` | with a permission | everything |
+//! | Elsewhere | everything else | with a permission | read; change as administrator |
+//!
+//! "As administrator" is for a program that an administrator has said yes to.
+//! **On a computer without accounts every program of the system is one**: there
+//! nobody is asked, and what a user can do with the programs of the system is
+//! what he always could. For the other programs the zones hold there too. One
+//! that has the permission for files may then also change what is open and what
+//! is elsewhere, as it always could: these files belong to nobody else.
+//!
+//! A file the user has pointed at ([`Grant`]) needs no permission, in the zones
+//! where one would help. It opens nothing that is closed to all programs.
+
+use alloc::string::String;
+
+use duffos_fs::path::{self, LeadsTo};
+use duffos_fs::Metadata;
+use duffos_lang::t;
+
+use crate::asks::{Asks, Rights, Word};
+use crate::grants::Grant;
+use crate::view::{BIN, HOME, HOMES, KEPT, KEPT_BIN, View, below, same};
+
+/// The file the random numbers of the next start are made from.
+pub const RANDOM_SEED: &str = "/System/random seed";
+/// The secret that the network makes its addresses and numbers from.
+pub const NETWORK_SECRET: &str = "/System/network secret";
+/// Files that no program may read or write, not even one of the system with an
+/// administrator behind it: what is in them counts as something nobody knows.
+/// They lie in the folder of the system itself.
+const SEALED: [&str; 2] = [RANDOM_SEED, NETWORK_SECRET];
+/// The folder of the system.
+const SYSTEM: &str = "/System";
+/// The folder of the programs that were installed.
+const APPS: &str = "/Apps";
+/// The text of the registry.
+const REGISTRY: &str = "/System/Registry";
+/// What everybody may read.
+const OPEN: [&str; 3] = ["/docs", "/samples", "/readme.txt"];
+/// Where everybody may leave something for a while.
+const TEMPORARY: &str = "/tmp";
+/// Where the other volumes are.
+const VOLUMES: &str = "/Volumes";
+/// Programs of the system that do something for any other one: show it a
+/// message, print its file.
+const HELPERS: [&str; 2] = ["/System/Apps/message.app", "/System/Apps/print.app"];
+
+// Why something is refused. It stands behind the error the program shows, and
+// is translated there.
+const NO_PROGRAM: &str = t!("no program may read this file");
+const HOLDS_SUCH_A_FILE: &str = t!("it holds a file that no program may read");
+const ONLY_THE_SYSTEM: &str = t!("only programs of the system may change this folder");
+const ONLY_THE_SYSTEM_READS: &str = t!("only programs of the system may read this folder");
+const ONLY_AN_ADMINISTRATOR: &str = t!("only an administrator may do this");
+const ANOTHER_USER: &str = t!("it belongs to another user");
+const NOT_ITS_KEY: &str = t!("a program can only use the keys of its own");
+const NOT_ITS_FILE: &str = t!("it may not read a file it names");
+
+/// What is to be done with a file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Need {
+    /// To see that it is there: its size, its time. The list of its folder says
+    /// the same.
+    See,
+    /// To see what is in it: its contents, the list of a folder.
+    Read,
+    /// To say what is in it.
+    Write,
+    /// To make a folder, or to delete what is there. It puts nothing into a
+    /// file and gets nothing out of it, which matters for the few files that
+    /// nobody may read or write.
+    Change,
+}
+
+/// Where a file lies, as far as it matters for who may use it. What each is, is
+/// said at the head of this module.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Zone {
+    Sealed,
+    Secret,
+    System,
+    Bin,
+    Home,
+    OtherHomes,
+    Open,
+    Temporary,
+    Volumes,
+    Elsewhere,
+}
+
+/// The zone of the file at `path`, a disk path that was looked up.
+pub fn zone(view: &View, path: &str) -> Zone {
+    let is_in = |folder: &str| below(path, folder).is_some();
+    let is_at = |file: &str| below(path, file) == Some("");
+    let is_in_own = |folder: Option<&str>| folder.is_some_and(is_in);
+    if is_in_own(view.bin()) {
+        Zone::Bin
+    } else if is_in_own(view.home()) {
+        Zone::Home
+    } else if SEALED.iter().any(|file| is_at(file)) {
+        Zone::Sealed
+    } else if let Some(rest) = below(path, KEPT) {
+        // Somebody else's bin holds what he has deleted: his files.
+        let is_a_bin = path::components(rest).nth(1).is_some_and(|name| same(name, KEPT_BIN));
+        if is_a_bin { Zone::OtherHomes } else { Zone::Secret }
+    } else if is_in(REGISTRY) {
+        Zone::Secret
+    } else if view.has_accounts() && (is_in(HOMES) || is_in(HOME) || is_in(BIN)) {
+        // The last two are the folders of the first user, if they could not be
+        // moved to him.
+        Zone::OtherHomes
+    } else if is_in(SYSTEM) || is_in(APPS) {
+        Zone::System
+    } else if is_at(path::ROOT) || OPEN.iter().any(|folder| is_in(folder)) {
+        Zone::Open
+    } else if is_in(TEMPORARY) {
+        Zone::Temporary
+    } else if is_in(VOLUMES) {
+        Zone::Volumes
+    } else {
+        Zone::Elsewhere
+    }
+}
+
+/// Whether `path` is the folder of everything, or of all other volumes.
+pub(crate) fn holds_volumes(path: &str) -> bool {
+    [path::ROOT, VOLUMES].iter().any(|folder| below(path, folder) == Some(""))
+}
+
+/// What a file at a disk path is really called: each short name on the way
+/// becomes the long one. `look` tells what is there, `None` for nothing. What
+/// it cannot tell nobody knows, and that is no yes: its error is the answer.
+///
+/// The volume is only asked where it has to be, because this comes up at every
+/// piece of a file that is read: for a name that can be a short one, and for
+/// the files that lie in the folder of the system itself. The names of those
+/// that are sealed are too long for a volume to have them as short ones, so a
+/// short one need not look like one: other systems can be told to make them
+/// without a `~`.
+pub fn resolve<E>(
+    view: &View,
+    disk_path: &str,
+    mut look: impl FnMut(&str) -> Result<Option<Metadata>, E>,
+) -> Result<String, E> {
+    let mut real = String::from(path::ROOT);
+    let mut names = path::components(disk_path).peekable();
+    let mut ends = false;
+    while let Some(typed) = names.next() {
+        let path = path::join(&real, typed);
+        // What is in a folder that is closed is closed, whatever it is called.
+        // Nobody is told by way of an error, or by the time it takes, what is
+        // in there. The folders on the way to the user's own are not meant.
+        let leads_home = [view.home(), view.bin()].into_iter().flatten().any(|own| below(own, &real).is_some());
+        ends |= !leads_home && matches!(zone(view, &real), Zone::Secret | Zone::OtherHomes);
+        let may_be_short = path::leads_to(typed, "") == LeadsTo::AskTheVolume;
+        let may_be_sealed = names.peek().is_none() && below(&real, SYSTEM) == Some("") && zone(view, &path) != Zone::Sealed;
+        real = if !ends && (may_be_short || may_be_sealed) {
+            match look(&path)? {
+                Some(found) => path::join(&real, &found.name),
+                None => {
+                    // Nothing is there, so nothing is in it either.
+                    ends = true;
+                    path
+                }
+            }
+        } else {
+            path
+        };
+    }
+    Ok(real)
+}
+
+/// Who asks: a program, for the user who is signed in.
+#[derive(Clone, Copy, Debug)]
+pub struct Asker<'a> {
+    /// What the program may do. For one that another program has started,
+    /// [`Rights::under`] says it.
+    pub rights: Rights,
+    /// Whether an administrator has said yes to it. Counts for a program of
+    /// the system only.
+    pub elevated: bool,
+    pub view: &'a View,
+    /// Its own files, and those the user has given it.
+    pub grants: &'a [Grant],
+}
+
+/// Whether something may be done.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Verdict {
+    Yes,
+    /// The user has not been asked yet. These are all the words the program
+    /// asks for: one question for everything, and then this is asked again.
+    AskFirst(Asks),
+    /// For the reason given, which stands behind the error.
+    No(&'static str),
+}
+
+/// Whether the program may do something that is not the user's alone: change
+/// the users, the network, a disk as a whole.
+pub fn administrator(asker: &Asker<'_>) -> Verdict {
+    if asker.rights.system && (asker.elevated || !asker.view.has_accounts()) {
+        Verdict::Yes
+    } else if asker.rights.system {
+        Verdict::No(ONLY_AN_ADMINISTRATOR)
+    } else {
+        Verdict::No(ONLY_THE_SYSTEM)
+    }
+}
+
+/// Whether one of `words` allows it, or could once the user was asked.
+fn by_words(asker: &Asker<'_>, words: &[Word], refusal: &'static str) -> Verdict {
+    let Rights { system, may, unasked } = asker.rights;
+    let is_one_of = |asks: Asks| words.iter().any(|word| asks.has(*word));
+    if system || is_one_of(may) {
+        Verdict::Yes
+    } else if is_one_of(unasked) {
+        Verdict::AskFirst(unasked)
+    } else {
+        Verdict::No(refusal)
+    }
+}
+
+/// Whether the program may do what this word stands for.
+pub fn word(asker: &Asker<'_>, word: Word) -> Verdict {
+    by_words(asker, &[word], word.refusal())
+}
+
+/// Whether the program may do this with this file by one of its permissions:
+/// `files` is the one for all files, to read them or to change them.
+fn by_permission(asker: &Asker<'_>, path: &str, files: Word) -> Verdict {
+    let is_in = |name| asker.view.home().is_some_and(|home| below(path, &path::join(home, name)).is_some());
+    // The two folders of a home that have a word of their own.
+    let own = [("Documents", Word::Documents), ("Pictures", Word::Pictures)].into_iter().find(|(name, _)| is_in(name));
+    by_words(asker, &[files, own.map_or(files, |(_, word)| word)], files.refusal())
+}
+
+/// Whether the program may do this with the file at `path`, a disk path that
+/// was looked up ([`resolve`]). Whether the file is there is another question.
+pub fn file(asker: &Asker<'_>, path: &str, need: Need) -> Verdict {
+    let zone = zone(asker.view, path);
+    let need = match (zone, need) {
+        (Zone::Sealed, Need::See) => return Verdict::Yes,
+        (Zone::Sealed, Need::Read | Need::Write) => return Verdict::No(NO_PROGRAM),
+        (_, Need::See) => Need::Read,
+        _ => need,
+    };
+    if asker.rights.system {
+        return match (zone, need) {
+            (Zone::Sealed | Zone::Secret | Zone::OtherHomes, _) => administrator(asker),
+            (Zone::System | Zone::Open | Zone::Elsewhere, Need::Write | Need::Change) => administrator(asker),
+            _ => Verdict::Yes,
+        };
+    }
+    let granted = || asker.grants.iter().any(|grant| grant.covers(path, need));
+    let has_accounts = asker.view.has_accounts();
+    match (zone, need) {
+        (Zone::Temporary, _) | (Zone::System | Zone::Open, Need::Read) => Verdict::Yes,
+        (Zone::OtherHomes, _) => Verdict::No(ANOTHER_USER),
+        (Zone::Secret, Need::Read) => Verdict::No(ONLY_THE_SYSTEM_READS),
+        (Zone::Sealed | Zone::Secret | Zone::System, _) | (Zone::Bin, Need::Write | Need::Change) => {
+            Verdict::No(ONLY_THE_SYSTEM)
+        }
+        _ if granted() => Verdict::Yes,
+        (Zone::Open | Zone::Elsewhere, Need::Write | Need::Change) if has_accounts => Verdict::No(ONLY_AN_ADMINISTRATOR),
+        (_, Need::Read) => by_permission(asker, path, Word::FilesRead),
+        _ => by_permission(asker, path, Word::Files),
+    }
+}
+
+/// What a path comes to that a program has named: where that is on the disk,
+/// and whether the program may do this with it. `folder` is the folder it is
+/// in, a shown path. `look` is that of [`resolve`].
+pub fn place<E>(
+    asker: &Asker<'_>,
+    folder: &str,
+    typed: &str,
+    need: Need,
+    look: impl FnMut(&str) -> Result<Option<Metadata>, E>,
+) -> Result<(String, Verdict), E> {
+    let disk = asker.view.to_disk(&path::normalize(folder, typed));
+    let real = resolve(asker.view, &disk, look)?;
+    let verdict = file(asker, &real, need);
+    Ok((real, verdict))
+}
+
+/// Whether the program may take the file or folder at `from` to `to`, disk
+/// paths that were looked up.
+///
+/// The folder of a sealed file stays where it is as long as the file is there:
+/// under another name of the folder it could be read. With the other zones that
+/// cannot happen: whoever may move the folder above one may do what he likes
+/// with what is in it.
+pub fn rename<E>(
+    asker: &Asker<'_>,
+    from: &str,
+    to: &str,
+    mut look: impl FnMut(&str) -> Result<Option<Metadata>, E>,
+) -> Result<Verdict, E> {
+    let verdicts = [from, to].map(|path| file(asker, path, Need::Write));
+    // The user is not asked for something that is refused in the end.
+    for refused in verdicts {
+        if matches!(refused, Verdict::No(_)) {
+            return Ok(refused);
+        }
+    }
+    if below(from, SYSTEM) == Some("") {
+        for file in SEALED {
+            if look(file)?.is_some() {
+                return Ok(Verdict::No(HOLDS_SUCH_A_FILE));
+            }
+        }
+    }
+    Ok(if verdicts[0] == Verdict::Yes { verdicts[1] } else { verdicts[0] })
+}
+
+/// Whether the program may start the one at `program`. `files` are the files
+/// that the words behind it name ([`crate::grants::named`]); both are disk paths
+/// that were looked up.
+///
+/// A program needs no permission to start itself, or one that lies in a folder
+/// of its own: it is held to what the first one may do. Nor for one of the two
+/// helpers. Those are held to nothing, so they are given no file that the
+/// program could not read itself.
+pub fn start<'f>(asker: &Asker<'_>, program: &str, files: impl IntoIterator<Item = &'f str>) -> Verdict {
+    if matches!(zone(asker.view, program), Zone::Sealed | Zone::Secret | Zone::OtherHomes) {
+        return file(asker, program, Need::Read);
+    }
+    if !asker.rights.system && HELPERS.iter().any(|helper| below(program, helper) == Some("")) {
+        let may_read = |path| file(asker, path, Need::Read) == Verdict::Yes;
+        return if files.into_iter().all(may_read) { Verdict::Yes } else { Verdict::No(NOT_ITS_FILE) };
+    }
+    if asker.grants.iter().any(|grant| grant.covers(program, Need::Read)) {
+        return Verdict::Yes;
+    }
+    word(asker, Word::Programs)
+}
+
+/// Whether the program may read or change `key`, a normalized key of the
+/// registry. `id` is the name in its note, if it is really its own.
+///
+/// What a program of the system notes by itself, without a person who wants
+/// it, belongs into `user/`: `system/` is for the whole computer, and to change
+/// it takes an administrator.
+pub fn key(asker: &Asker<'_>, id: Option<&str>, key: &str, need: Need) -> Verdict {
+    let mut names = key.split('/').map(str::trim);
+    let first = names.next().unwrap_or_default();
+    let is_branch = |branch: &str| first.eq_ignore_ascii_case(branch);
+    if asker.rights.system {
+        let is_everybodys = is_branch("system") && matches!(need, Need::Write | Need::Change);
+        return if is_everybodys { administrator(asker) } else { Verdict::Yes };
+    }
+    let is_own = is_branch("apps") && names.next().zip(id).is_some_and(|(name, id)| name.eq_ignore_ascii_case(id.trim()));
+    let may_read = is_branch("system") || is_branch("types");
+    if is_own || (may_read && matches!(need, Need::See | Need::Read)) { Verdict::Yes } else { Verdict::No(NOT_ITS_KEY) }
+}
+
+#[cfg(test)]
+mod tests;

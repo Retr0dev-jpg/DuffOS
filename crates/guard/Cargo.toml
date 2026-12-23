@@ -1,0 +1,12 @@
+[package]
+name = "duffos-guard"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "Who may do what: whose files are shown, what a program may reach, and what it has to ask for."
+
+[dependencies]
+# Paths, how names are compared, and what a volume can do.
+duffos-fs = { path = "../fs" }
+# The words the user is spoken to in.
+duffos-lang = { path = "../lang" }

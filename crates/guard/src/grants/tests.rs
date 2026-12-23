@@ -1,0 +1,123 @@
+use super::*;
+use crate::asks::{Asks, Rights};
+use crate::testing::{self, put};
+
+fn asker<'a>(may: Option<&str>, view: &'a View, grants: &'a [Grant]) -> Asker<'a> {
+    let rights = match may {
+        None => Rights::of_system(None),
+        Some(words) => Rights::of_other(Some(words), Some(Asks::read(words))),
+    };
+    Asker { rights, elevated: false, view, grants }
+}
+
+fn grant(path: &str, tree: bool, write: bool) -> Grant {
+    Grant { path: path.into(), tree, write }
+}
+
+#[test]
+fn a_grant_covers_its_file_or_its_folder() {
+    let file = grant("/tmp/a", false, false);
+    let folder = grant("/tmp/a", true, true);
+    for (path, by_file, by_folder) in [
+        ("/tmp/a", true, true),
+        ("/TMP/A", true, true),
+        ("/tmp/a/b/c", false, true),
+        ("/tmp/ab", false, false),
+        ("/tmp", false, false),
+        ("/", false, false),
+    ] {
+        assert_eq!(file.covers(path, Need::Read), by_file, "{path}");
+        assert_eq!(folder.covers(path, Need::Read), by_folder, "{path}");
+        for need in [Need::Write, Need::Change] {
+            assert!(!file.covers(path, need), "{path}");
+            assert_eq!(folder.covers(path, need), by_folder, "{path}");
+        }
+    }
+}
+
+#[test]
+fn nobody_gives_more_than_he_has() {
+    let anna = View::of_user(1, "anna");
+    let system = asker(None, &anna, &[]);
+    let reads = asker(Some("files-read"), &anna, &[]);
+    let nothing = asker(Some("none"), &anna, &[]);
+    let (note, other, open) = ("/Users/anna/notes.txt", "/Users/bruno/notes.txt", "/docs/index.txt");
+    assert_eq!(Grant::by(&system, note, false), Some(grant(note, false, true)));
+    assert_eq!(Grant::by(&system, open, false), Some(grant(open, false, false)));
+    assert_eq!(Grant::by(&system, other, false), None);
+    assert_eq!(Grant::by(&system, "/System/random seed", false), None);
+    assert_eq!(Grant::by(&reads, note, false), Some(grant(note, false, false)));
+    assert_eq!(Grant::by(&nothing, note, false), None);
+    // What was given can be given on, as it is.
+    let given = [grant("/Users/anna/Documents", true, false)];
+    let has_folder = asker(Some("none"), &anna, &given);
+    assert_eq!(Grant::by(&has_folder, "/Users/anna/Documents/a", true), Some(grant("/Users/anna/Documents/a", true, false)));
+    assert_eq!(Grant::by(&has_folder, note, false), None);
+}
+
+#[test]
+fn nobody_gives_everything_at_once() {
+    let without = View::without_accounts();
+    let system = asker(None, &without, &[]);
+    for path in ["/", "/Volumes", "/VOLUMES"] {
+        assert_eq!(Grant::by(&system, path, true), None, "{path}");
+        assert_eq!(Grant::by(&system, path, false), Some(grant(path, false, true)), "{path}");
+    }
+    for path in ["/Home", "/Volumes/STICK", "/tmp"] {
+        assert_eq!(Grant::by(&system, path, true), Some(grant(path, true, true)), "{path}");
+    }
+}
+
+#[test]
+fn a_program_has_its_own_folder_and_file() {
+    let anna = View::of_user(1, "anna");
+    let data = grant("/Users/anna/AppData/knock", true, true);
+    let file = grant("/samples/knock.app", false, false);
+    assert_eq!(of_program(&anna, Some("knock"), "/samples/knock.app", None), [data.clone(), file.clone()]);
+    let installed = grant("/Apps/clock", true, false);
+    let own = of_program(&anna, Some("clock"), "/Apps/clock/clock.app", Some("/Apps/clock"));
+    assert_eq!(own[2], installed);
+    // Without a name of its own it has no folder, and an empty or odd one gives
+    // none: it would be that of all programs, or another folder.
+    for id in [None, Some(""), Some(".."), Some("a/b"), Some("a b"), Some("KNOCK~1")] {
+        assert_eq!(of_program(&anna, id, "/samples/knock.app", None), [file.clone()], "{id:?}");
+    }
+    // Nobody is signed in: there is no home to have a folder in.
+    assert_eq!(of_program(&View::of_nobody(), Some("knock"), "/samples/knock.app", None), [file]);
+    // With these and nothing else, that is what it can do.
+    let grants = of_program(&anna, Some("knock"), "/Users/anna/knock.app", None);
+    let program = asker(Some("none"), &anna, &grants);
+    let may = |path, need| rules::file(&program, path, need) == Verdict::Yes;
+    for (path, read, write) in [
+        ("/Users/anna/AppData/knock/a/b", true, true),
+        ("/Users/anna/AppData/knocks/a", false, false),
+        ("/Users/anna/AppData", false, false),
+        ("/Users/anna/knock.app", true, false),
+        ("/Users/anna/other.app", false, false),
+    ] {
+        assert_eq!((may(path, Need::Read), may(path, Need::Write)), (read, write), "{path}");
+    }
+}
+
+#[test]
+fn a_word_behind_a_program_is_a_file_or_not() {
+    let mut volume = testing::volume();
+    for path in ["/Users/anna/notes.txt", "/Users/anna/Documents of others/a.txt", "/docs/index.txt"] {
+        put(&mut volume, path);
+    }
+    let anna = View::of_user(1, "anna");
+    let mut named = |folder: &str, argument: &str| super::named(&anna, folder, argument, |path| testing::look(&mut volume, path));
+    let is = |path: &str, is| Ok(Some(Named { path: path.into(), is }));
+    assert_eq!(named("/Home", "notes.txt"), is("/Users/anna/notes.txt", Is::File));
+    assert_eq!(named("/Home", "NOTES.TXT"), is("/Users/anna/NOTES.TXT", Is::File));
+    assert_eq!(named("/docs", "../Home/DOCUME~1"), is("/Users/anna/Documents of others", Is::Folder));
+    assert_eq!(named("/", "."), is("/", Is::Folder));
+    assert_eq!(named("/Home", "new.txt"), is("/Users/anna/new.txt", Is::New));
+    // Words that are no files.
+    for argument in ["", "https://example.com/a", "not there/new.txt", "/docs/index.txt/x"] {
+        assert!(!matches!(named("/", argument), Ok(Some(_))), "{argument}");
+    }
+    // One that looks like an option is a file that can be made; the program is
+    // allowed to make it, and nothing else.
+    assert_eq!(named("/Home", "--help"), is("/Users/anna/--help", Is::New));
+}
