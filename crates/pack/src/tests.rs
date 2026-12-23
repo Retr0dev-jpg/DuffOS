@@ -335,6 +335,11 @@ fn versions_are_put_in_order() {
         ("10", "9", Greater),
         ("1.10-beta", "1.9", Greater),
         ("1.9-beta", "1.10", Less),
+        ("0.8.0-beta", "0.8.0", Less),
+        ("0.8.0-beta.2", "0.8", Less),
+        ("0.8.0-beta", "0.7.9", Greater),
+        ("0.8.0", "0.8.0+1", Less),
+        ("0.8.0", "0.8.0b", Less),
         ("1.010", "1.10", Equal),
         ("1.99999999999999999999", "1.100000000000000000000", Less),
         ("1.beta", "1.1", Greater),
@@ -351,7 +356,7 @@ fn versions_can_be_sorted() {
     // Names a sort could trip over: numbers, numbers with something behind
     // them, and no numbers.
     let mut all = Vec::new();
-    for first in ["", "0", "00", "1", "9", "10", "010", "1a", "9a", "10a", "a", "-", "+1"] {
+    for first in ["", "0", "00", "1", "9", "10", "010", "1a", "9a", "10a", "0-b", "1-b", "1+b", "a", "-", "+1"] {
         for second in ["", ".0", ".9", ".10", ".9-b", ".b"] {
             all.push(format!("{first}{second}"));
         }

@@ -340,10 +340,12 @@ pub fn is_version(text: &str) -> bool {
 }
 
 /// Which of two versions is the later one. Their parts between dots are
-/// compared one after the other: by the number a part begins with, and as text
-/// where that is the same; a part without a number comes after all that have
-/// one. A part that is missing counts as 0, so that `1.2` and `1.2.0` are the
-/// same version.
+/// compared one after the other: by the number a part begins with, and where
+/// that is the same by the text behind it. With a `-` it is something from
+/// before that version, so `1.2.0-beta` is older than `1.2.0`; anything else is
+/// later than nothing. A part without a number comes after all that have one. A
+/// part that is missing counts as 0, so that `1.2` and `1.2.0` are the same
+/// version.
 ///
 /// Whatever is compared, the answers go together: versions can be sorted.
 pub fn compare_versions(first: &str, second: &str) -> Ordering {
@@ -363,10 +365,10 @@ pub fn compare_versions(first: &str, second: &str) -> Ordering {
 
 fn compare_parts(first: &str, second: &str) -> Ordering {
     // The number is compared as it is written, however long it is.
-    fn taken_apart(part: &str) -> (bool, usize, &str, &str) {
+    fn taken_apart(part: &str) -> (bool, usize, &str, bool, &str) {
         let end = part.bytes().position(|byte| !byte.is_ascii_digit()).unwrap_or(part.len());
-        let number = part[..end].trim_start_matches('0');
-        (end == 0, number.len(), number, &part[end..])
+        let (number, text) = (part[..end].trim_start_matches('0'), &part[end..]);
+        (end == 0, number.len(), number, !text.starts_with('-'), text)
     }
     taken_apart(first).cmp(&taken_apart(second))
 }
