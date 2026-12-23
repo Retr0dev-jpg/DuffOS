@@ -70,8 +70,13 @@ wait-serial "shell? /> " 20
 wait-pixel 1000 760 29323a
 key alt-tab
 wait-serial "desktop| focus 4" 10
+# It stands still as well, or the picture could be half of one and half of the next.
+key spc
+wait-serial "curves| window 4: stands still" 10
 sleep 500
 shot k-float-02-dark
+key spc
+wait-serial "curves| window 4: goes on" 10
 key alt-tab
 wait-serial "desktop| focus 5" 10
 line "shutdown"

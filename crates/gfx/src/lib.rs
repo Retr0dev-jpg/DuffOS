@@ -26,8 +26,8 @@
 //!   that crosses the border between the kernel and a program.
 //! * [`menu`]: the items of a menu, which a program hands to the desktop.
 //!
-//! Whole numbers only: neither the kernel nor the programs use floating
-//! point.
+//! Whole numbers only: the kernel does not use floating point, and most programs
+//! are built without the registers for it.
 
 #![no_std]
 
