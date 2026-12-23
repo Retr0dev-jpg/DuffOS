@@ -42,6 +42,8 @@ const SOUND_PACKETS: u32 = 3000;
 /// How many of them are on their way at a time: a few times as many as are played
 /// before somebody looks at a controller that does not interrupt.
 const SOUND_PACKETS_UNDER_WAY: u16 = 64;
+/// How often a stream is stopped as soon as it was started.
+const QUICK_STOPS: usize = 16;
 /// How many answers are asked for at a time, and how often.
 const BURST: u32 = 8;
 const BURSTS: u32 = 32;
@@ -269,6 +271,16 @@ impl Speaker {
         stream.stop()?;
         if stream.queued()? != 0 {
             log_fail!("USB sound test on port {place} — a stream that was stopped has something left to play");
+        }
+        // Also one that has only just begun.
+        let silence = vec![0; self.packet_bytes as usize];
+        for _ in 0..QUICK_STOPS {
+            while stream.push(&silence)? {}
+            stream.start()?;
+            stream.stop()?;
+            if stream.queued()? != 0 {
+                log_fail!("USB sound test on port {place} — a stream that was stopped at once has something left to play");
+            }
         }
         drop(stream);
         xhci::set_interface(self.id, self.interface, 0, &[])?;

@@ -726,7 +726,7 @@ impl EndpointSpec {
             kind,
             max_packet: endpoint.packet_size(),
             max_burst: endpoint.burst(speed),
-            extra_bursts: endpoint.extra_bursts,
+            extra_bursts: endpoint.extra_bursts(speed),
             interval: match endpoint.transfer_type() {
                 TransferType::Isochronous => isochronous_interval(speed, endpoint.interval),
                 TransferType::Interrupt => interrupt_interval(speed, endpoint.interval),
@@ -1421,8 +1421,30 @@ pub fn let_interrupt(host: u8, device: &pci::Device) {
 /// Gives the controller a command and waits for it to finish. Returns the
 /// slot the completion names.
 fn command(host: u8, trb: Trb) -> Result<u8, UsbError> {
+    command_if(host, trb, |_| Ok(()))
+}
+
+/// The same for a command about the slot of a device, which is not given any more
+/// once the device is marked as gone.
+///
+/// The driver of a device gives commands from a task of its own, and the USB task
+/// may take the device out of use at the same time. By the time it is the turn of
+/// the command, the slot could belong to another device then, and the memory that
+/// the command names to somebody else. The slot is only given back after the mark
+/// ([`close_device`]), with a command as well, and those come one after the other.
+fn device_command(id: DeviceId, trb: Trb) -> Result<(), UsbError> {
+    let is_there = |host: &mut Host| if host.slot(id)?.removed { Err(UsbError::Removed) } else { Ok(()) };
+    command_if(id.host, trb, is_there).map(drop)
+}
+
+/// Gives the controller a command once it is its turn, if `may_go` has nothing
+/// against it by then.
+fn command_if(host: u8, trb: Trb, may_go: impl FnOnce(&mut Host) -> Result<(), UsbError>) -> Result<u8, UsbError> {
     let _one_at_a_time = COMMANDS.lock();
-    let pointer = with_host(host, |host| Ok(host.start_command(trb)))?;
+    let pointer = with_host(host, |host| {
+        may_go(host)?;
+        Ok(host.start_command(trb))
+    })?;
     let deadline = Deadline::after_ms(COMMAND_TIMEOUT_MS);
     loop {
         // The clock is looked at first: if other tasks had the processor until
@@ -1533,11 +1555,11 @@ fn forget_failed_transfer(id: DeviceId, index: u8) {
     }
 }
 
-/// Has the controller stop working on an endpoint, which it is doing.
+/// Has the controller stop working on an endpoint, if it does.
 fn stop_endpoint(id: DeviceId, index: u8) -> Result<(), UsbError> {
-    match command(id.host, Trb::stop_endpoint(id.slot, index)) {
-        // "Context state error": it stopped by itself in the meantime.
-        Ok(_) | Err(UsbError::Command(19)) => Ok(()),
+    match device_command(id, Trb::stop_endpoint(id.slot, index)) {
+        // "Context state error": it had stopped already.
+        Ok(()) | Err(UsbError::Command(19)) => Ok(()),
         Err(error) => Err(error),
     }
 }
@@ -1556,12 +1578,15 @@ fn try_restore_endpoint(id: DeviceId, index: u8) -> Result<bool, UsbError> {
             Ok(slot.endpoint_state(index))
         })
     };
-    if state(id)? == endpoint_state::RUNNING {
+    // Also if the controller says that it has stopped: a stream that was started a
+    // moment ago may be at work without that being written down yet (xHCI 1.2,
+    // section 4.8.3).
+    if !matches!(state(id)?, endpoint_state::HALTED | endpoint_state::ERROR) {
         stop_endpoint(id, index)?;
     }
     let halted = state(id)? == endpoint_state::HALTED;
     if halted {
-        command(id.host, Trb::reset_endpoint(id.slot, index))?;
+        device_command(id, Trb::reset_endpoint(id.slot, index))?;
     }
     let ring = with_host(id.host, |host| {
         let endpoint = host.slot(id)?.endpoint(index)?;
@@ -1574,7 +1599,7 @@ fn try_restore_endpoint(id: DeviceId, index: u8) -> Result<bool, UsbError> {
         }
         Ok(endpoint.ring.base())
     })?;
-    command(id.host, Trb::set_dequeue_pointer(id.slot, index, ring, true))?;
+    device_command(id, Trb::set_dequeue_pointer(id.slot, index, ring, true))?;
     Ok(halted)
 }
 
@@ -1810,7 +1835,7 @@ pub fn open_device(connection: &Connection) -> Result<DeviceId, UsbError> {
             return Err(error);
         }
     };
-    if let Err(error) = command(host, Trb::address_device(number, input)) {
+    if let Err(error) = device_command(id, Trb::address_device(number, input)) {
         let _ = close_device(id);
         return Err(error);
     }
@@ -1842,7 +1867,7 @@ pub fn set_control_packet(id: DeviceId, max_packet: u16) -> Result<(), UsbError>
         slot.write_input_endpoint(CONTROL_ENDPOINT, &control_endpoint_setup(max_packet, ring));
         Ok(slot.input.phys())
     })?;
-    command(id.host, Trb::evaluate_context(id.slot, input)).map(|_| ())
+    device_command(id, Trb::evaluate_context(id.slot, input))
 }
 
 /// Tells the controller that a device is a hub, so that it reaches the devices
@@ -1855,7 +1880,7 @@ pub fn set_hub(id: DeviceId, setup: HubSetup) -> Result<(), UsbError> {
         slot.prepare_input(0, 0b1, highest);
         Ok(slot.input.phys())
     })?;
-    command(id.host, Trb::configure_endpoint(id.slot, input)).map(|_| ())
+    device_command(id, Trb::configure_endpoint(id.slot, input))
 }
 
 /// Adds endpoints to a device. The device has to be given the matching
@@ -1962,7 +1987,7 @@ fn change_endpoints(id: DeviceId, interface: Option<u8>, specs: &[EndpointSpec])
     let Some((input, highest)) = input else {
         return Ok(());
     };
-    let done = command(id.host, Trb::configure_endpoint(id.slot, input));
+    let done = device_command(id, Trb::configure_endpoint(id.slot, input));
     // Dropped after the lock.
     let _old = with_host(id.host, |host| {
         let slot = host.slot(id)?;

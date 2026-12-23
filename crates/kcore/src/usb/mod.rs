@@ -291,7 +291,7 @@ pub struct Endpoint {
     /// packets beyond the first it can take in one go.
     pub max_burst: u8,
     /// From the same: how many such bursts beyond the first an isochronous
-    /// endpoint has in each period.
+    /// endpoint has in each period (see [`Endpoint::extra_bursts`]).
     pub extra_bursts: u8,
     /// From the same: the most bytes an endpoint with periods moves in one.
     /// Zero without a companion, or if it does not say.
@@ -339,13 +339,19 @@ impl Endpoint {
         }
     }
 
+    /// How many bursts beyond the first the endpoint has in a period at this
+    /// speed. Only USB 3 knows any, whatever a slower device says.
+    pub fn extra_bursts(&self, speed: Speed) -> u8 {
+        if speed == Speed::Super { self.extra_bursts } else { 0 }
+    }
+
     /// The most bytes an interrupt or isochronous endpoint moves in one of its
     /// periods at this speed.
     pub fn period_bytes(&self, speed: Speed) -> u16 {
         if speed == Speed::Super && self.period_bytes != 0 {
             return self.period_bytes;
         }
-        let bursts = if speed == Speed::Super { self.extra_bursts as u32 + 1 } else { 1 };
+        let bursts = self.extra_bursts(speed) as u32 + 1;
         let bytes = self.packet_size() as u32 * (self.burst(speed) as u32 + 1) * bursts;
         bytes.min(u16::MAX as u32) as u16
     }
@@ -595,6 +601,8 @@ mod tests {
             period_bytes: 40_000,
         };
         assert_eq!(endpoint.period_bytes(Speed::High), 3072);
+        // A slower device that has a companion all the same.
+        assert_eq!((endpoint.extra_bursts(Speed::High), endpoint.extra_bursts(Speed::Super)), (0, 2));
         // What the device says itself, and without that all it could do.
         assert_eq!(endpoint.period_bytes(Speed::Super), 40_000);
         assert_eq!(Endpoint { period_bytes: 0, ..endpoint }.period_bytes(Speed::Super), 48 * 1024);
