@@ -1,0 +1,13 @@
+# DuffOS on a computer whose firmware has Secure Boot and no keys yet: it
+# starts, and says how that stands. Such a firmware keeps its variables from the
+# system the way real ones do, by code that runs in system management mode.
+option features test-mirror,start-windows
+option secure-boot setup
+wait-serial "shell? /> " 120
+expect-serial "[ INFO ] Secure Boot is off, the firmware is in setup mode"
+line "shutdown"
+wait-exit 60
+expect-serial "[  OK  ] Unmounted / (volume marked clean)"
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"

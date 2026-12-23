@@ -1,0 +1,25 @@
+# DuffOS from a stick on a computer that DuffOS is installed on. The two are
+# not copies of each other, so the identifier of the partition says which disk
+# the system was started from: the root is on the stick, although the disk of the
+# computer has the lower number. That disk stays as it was.
+option features test-mirror,start-windows
+option disk-bus usb
+option target-disk 160 installed
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+expect-serial "[ INFO ] Started from partition 1 of a USB disk on port 1"
+expect-serial "[  OK  ] The system was started from disk 1; its volume is used"
+expect-serial "[ INFO ] Disk 0 partition 2 is not used: disk 1 already provides the root file system"
+reject-serial "Several disks have the volume that is meant"
+
+line "echo on the stick > tmp/where.txt"
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-exit 60
+expect-serial "[  OK  ] Unmounted / (volume marked clean)"
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"
+host-file "/tmp/where.txt" "on the stick"
+host-on target
+host-same

@@ -1,0 +1,25 @@
+# A person has written into \DUFFOS\OPTIONS.TXT on the disk the computer starts
+# from that the system is on another partition, by the identifier of that. It is
+# on a second disk that DuffOS was installed on. The kernel does as it is told,
+# and nothing is written to the volume it would have used otherwise.
+option features test-mirror,start-windows
+option target-disk 160 installed
+option boot-options root=D0FF05DA-5C02-4D1F-8103-445546464F53
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+expect-serial "[ INFO ] Started from partition 1 of a SATA disk on AHCI port 0"
+expect-serial "[ INFO ] Options of this start: duffos root=D0FF05DA-5C02-4D1F-8103-445546464F53 (from \\DUFFOS\\OPTIONS.TXT)"
+expect-serial "[  OK  ] This start was told to use the volume on disk 1"
+expect-serial "[  OK  ] Mounted FAT32 volume \"DUFFOS\" as / (disk 1, partition 2; 84.6 MiB total, {n} MiB free, 512-byte clusters)"
+
+line "echo where it was told > tmp/where.txt"
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-exit 60
+expect-serial "[  OK  ] Unmounted / (volume marked clean)"
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"
+host-same
+host-on target
+host-file "/tmp/where.txt" "where it was told"
