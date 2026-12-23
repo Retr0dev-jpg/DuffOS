@@ -1,0 +1,1243 @@
+//! Tests of the DuffFS driver:
+//!
+//! * random operations are held against a model, on volumes of 8 MiB to
+//!   5 TiB and on disks with sectors of every size;
+//! * a checker written from `docs/DUFFFS.md` ([`duff_check`]) looks at the raw
+//!   volume afterwards;
+//! * every request to the disk fails once, and the disk fails for good at
+//!   every moment;
+//! * damaged volumes must produce errors, never panics or endless loops;
+//! * what the operations cost is counted, beside FAT32.
+//!
+//! What a power cut leaves is tested in the crate itself
+//! (`src/duff/tests.rs`), where the rules of the journal can be switched off.
+
+mod common;
+/// Only these of what the tests with power cuts have.
+mod cut {
+    pub mod model;
+    mod rng;
+    pub use rng::Rng;
+}
+#[path = "common/duff_check.rs"]
+mod duff_check;
+#[path = "common/sparse.rs"]
+mod sparse;
+
+use std::cell::Cell;
+use std::rc::Rc;
+
+use duffos_fs::block::{BlockDevice, BlockError, MemoryDisk, SECTOR_SIZE, Whole};
+use duffos_fs::duff::{Duff, Format, FormatError, format};
+use duffos_fs::fat32::{self, Fat32};
+use duffos_fs::probe::{self, Content};
+use duffos_fs::{Access, FileSystem, FsError, Health, Rights, Timestamp, VolumeKind, WriteMode};
+
+use common::{GlitchDisk, bytes_at, driver_operation, refused_operations};
+use cut::Rng;
+use cut::model::{Node, Tree, difference, driver_tree, read_all};
+use duff_check::{Checked, check, check_image};
+use sparse::SparseDisk;
+
+const MIB: u64 = 1024 * 1024;
+const TIB: u64 = 1024 * 1024 * MIB;
+const BLOCK: usize = 4096;
+
+const CLOCK: Timestamp = Timestamp { year: 2026, month: 12, day: 23, hour: 13, minute: 5, second: 7 };
+
+fn clock() -> Timestamp {
+    CLOCK
+}
+
+const FORMAT: Format<'static> = Format {
+    label: "Test volume",
+    id: *b"a volume id, 16!",
+    made: CLOCK,
+    owner: 1,
+};
+
+/// The volume that is there for comparison.
+const FAT32: fat32::Format<'static> = fat32::Format {
+    label: "",
+    serial: 1,
+    hidden_sectors: 0,
+    cluster_bytes: None,
+    made: CLOCK,
+};
+
+fn new_image(bytes: u64) -> Vec<u8> {
+    let mut disk = MemoryDisk::new(bytes / SECTOR_SIZE as u64);
+    format(&mut disk, &FORMAT, &mut |_, _| {}).unwrap();
+    disk.into_vec()
+}
+
+fn mount(image: Vec<u8>) -> Duff<MemoryDisk> {
+    Duff::mount(MemoryDisk::from_vec(image), clock).unwrap()
+}
+
+/// Unmounts a volume and looks whether it is in order.
+fn unmount(mut volume: Duff<MemoryDisk>) -> (Vec<u8>, Checked) {
+    let free = volume.info().unwrap().free_bytes;
+    volume.unmount().unwrap();
+    let image = volume.into_device().into_vec();
+    let checked = check_image(&image).unwrap();
+    assert_eq!(checked.free_blocks as u64 * BLOCK as u64, free);
+    (image, checked)
+}
+
+// --- New volumes ------------------------------------------------------------
+
+#[test]
+fn a_new_volume_is_empty_and_in_order() {
+    for bytes in [8 * MIB, 8 * MIB + 5 * 512, 86 * MIB, 130 * MIB, 700 * MIB] {
+        // Whatever was there before.
+        let mut disk = MemoryDisk::from_vec(vec![0xA5; bytes as usize]);
+        let mut said = Vec::new();
+        format(&mut disk, &FORMAT, &mut |done, total| said.push((done, total))).unwrap();
+        assert!(said.windows(2).all(|pair| pair[0].0 < pair[1].0 && pair[0].1 == pair[1].1), "{said:?}");
+        assert_eq!(said.last().unwrap().0, said.last().unwrap().1);
+        assert_eq!(probe::look(&mut disk), Ok(Content::Duff));
+        let mut volume = Duff::mount(disk, clock).unwrap();
+        assert_eq!((volume.replayed(), volume.needs_check(), volume.kind()), (0, false, VolumeKind::Duff));
+        assert_eq!(volume.list("/"), Ok(Vec::new()));
+        let info = volume.info().unwrap();
+        assert_eq!((info.label.as_str(), info.cluster_bytes), ("Test volume", 4096));
+        // The attic has a block.
+        assert_eq!(info.total_bytes - info.free_bytes, 4096);
+        assert_eq!(volume.health(), Health { read_only: None, marked: false, unsynced: false });
+        assert_eq!(volume.access("/"), Ok(Access { owner: 1, mode: 15 }));
+        volume.write("/first", b"file", WriteMode::Replace).unwrap();
+        assert_eq!(unmount(volume).1.files, 1);
+    }
+}
+
+#[test]
+fn a_volume_that_cannot_be_made() {
+    let make = |bytes: u64, label: &str| {
+        let mut disk = SparseDisk::new(bytes, 512);
+        format(&mut disk, &Format { label, ..FORMAT }, &mut |_, _| {})
+    };
+    assert_eq!(make(8 * MIB - 512, ""), Err(FormatError::TooSmall));
+    assert_eq!(make(0, ""), Err(FormatError::TooSmall));
+    assert_eq!(make(16 * TIB, ""), Err(FormatError::TooLarge));
+    assert_eq!(make(8 * MIB, ""), Ok(()));
+    let long = "x".repeat(64);
+    for good in ["DuffOS", "Müllers Platte", &long] {
+        assert_eq!(make(8 * MIB, good), Ok(()), "{good}");
+    }
+    let long = "x".repeat(65);
+    for bad in ["a/b", "..", " x", &long, &"é".repeat(33)] {
+        assert_eq!(make(8 * MIB, bad), Err(FormatError::BadLabel), "{bad}");
+    }
+    let mut broken = MemoryDisk::new(20_000);
+    broken.fail_with = Some(BlockError::Timeout);
+    assert_eq!(format(&mut broken, &FORMAT, &mut |_, _| {}), Err(FormatError::Disk(BlockError::Timeout)));
+}
+
+#[test]
+fn nothing_of_an_older_volume_shows_in_a_new_one() {
+    let mut rng = Rng::new(101);
+    let mut model = Tree::new();
+    let mut volume = mount(new_image(8 * MIB));
+    for _ in 0..200 {
+        driver_operation(&mut volume, &mut model, &mut rng);
+    }
+    // Not unmounted: the log is full of records that would fit.
+    volume.sync().unwrap();
+    let mut disk = volume.into_device();
+    format(&mut disk, &Format { id: [7; 16], ..FORMAT }, &mut |_, _| {}).unwrap();
+    let mut volume = Duff::mount(disk, clock).unwrap();
+    assert_eq!((volume.replayed(), driver_tree(&mut volume).len()), (0, 0));
+    let mut model = Tree::new();
+    for _ in 0..200 {
+        driver_operation(&mut volume, &mut model, &mut rng);
+    }
+    assert_eq!(driver_tree(&mut volume), model);
+    unmount(volume);
+}
+
+// --- Random operations --------------------------------------------------------
+
+/// Random operations with a remount at every hundredth. Sometimes the volume
+/// is not unmounted before, so that the journal has something to do.
+fn random_session<D: BlockDevice>(
+    mut volume: Duff<D>,
+    rng: &mut Rng,
+    operations: usize,
+    check: &dyn Fn(&D, u64),
+) -> (Tree, u32) {
+    let mut model = Tree::new();
+    let mut replayed = 0;
+    for number in 1..=operations {
+        driver_operation(&mut volume, &mut model, rng);
+        if number % 100 == 0 {
+            let clean = rng.chance(50);
+            if clean {
+                volume.unmount().unwrap();
+            }
+            let free = volume.info().unwrap().free_bytes;
+            volume = Duff::mount(volume.into_device(), clock).unwrap();
+            assert!(!clean || volume.replayed() == 0);
+            replayed += volume.replayed();
+            assert_eq!(volume.info().unwrap().free_bytes, free);
+            let found = driver_tree(&mut volume);
+            assert!(found == model, "after {number} operations: {}", difference(&model, &found));
+            let disk = volume.into_device();
+            check(&disk, free);
+            volume = Duff::mount(disk, clock).unwrap();
+        }
+    }
+    (model, replayed)
+}
+
+fn check_memory(disk: &MemoryDisk, free: u64) {
+    assert_eq!(check_image(disk.as_slice()).unwrap().free_blocks as u64 * BLOCK as u64, free);
+}
+
+#[test]
+fn random_operations_agree_with_a_model() {
+    let mut rng = Rng::new(102);
+    let (model, replayed) = random_session(mount(new_image(8 * MIB)), &mut rng, 7000, &check_memory);
+    assert!(model.len() > 30 && replayed > 200, "{} things, {replayed} changes", model.len());
+    let (model, _) = random_session(mount(new_image(86 * MIB)), &mut rng, 3000, &check_memory);
+    assert!(model.len() > 30);
+}
+
+#[test]
+fn a_volume_can_be_larger_than_this_computer_has_memory() {
+    let mut rng = Rng::new(103);
+    let mut disk = SparseDisk::new(5 * TIB, 512);
+    format(&mut disk, &FORMAT, &mut |_, _| {}).unwrap();
+    let volume = Duff::mount(disk, clock).unwrap();
+    let (model, _) = random_session(volume, &mut rng, 200, &|_, _| {});
+    assert!(model.len() > 10);
+}
+
+#[test]
+fn a_volume_works_on_disks_with_larger_sectors() {
+    let mut rng = Rng::new(104);
+    for native in [1024, 4096] {
+        let mut model = Tree::new();
+        let mut image = new_image(8 * MIB);
+        for _ in 0..3 {
+            let disk = MemoryDisk::from_vec(image).with_sectors_of(native);
+            let mut volume = Duff::mount(Whole::new(disk).unwrap(), clock).unwrap();
+            assert_eq!(driver_tree(&mut volume), model);
+            for _ in 0..300 {
+                driver_operation(&mut volume, &mut model, &mut rng);
+            }
+            assert_eq!(driver_tree(&mut volume), model);
+            volume.unmount().unwrap();
+            image = volume.into_device().into_inner().into_vec();
+            check_image(&image).unwrap();
+        }
+    }
+}
+
+// --- What an operation does and does not do -----------------------------------
+
+#[test]
+fn refused_operations_change_nothing() {
+    let mut volume = mount(new_image(8 * MIB));
+    volume.create_dir("/docs").unwrap();
+    volume.write("/docs/note.txt", b"note", WriteMode::Replace).unwrap();
+    volume.write("/file.txt", b"data", WriteMode::Replace).unwrap();
+    let (image, _) = unmount(volume);
+    let mut volume = mount(image.clone());
+
+    refused_operations(&mut volume);
+    // A name can have 255 characters and still be too long in bytes.
+    let too_long = "\u{e9}".repeat(128);
+    assert_eq!(volume.write(&format!("/{too_long}"), b"x", WriteMode::Replace), Err(FsError::NameTooLong));
+    assert_eq!(volume.rename("/file.txt", &format!("/{too_long}")), Err(FsError::NameTooLong));
+    assert_eq!(volume.rename("/file.txt", "/docs/note.txt"), Err(FsError::AlreadyExists));
+    assert_eq!(volume.rename("/docs", "/docs/note.txt"), Err(FsError::AlreadyExists));
+    assert_eq!(volume.rename("/docs", "/Docs/deeper"), Err(FsError::IntoItself));
+    assert_eq!(volume.rename("/docs", "/docs"), Ok(()));
+    assert_eq!(volume.create_contiguous("/", 1), Err(FsError::AlreadyExists));
+    assert_eq!(volume.create_contiguous("/file.txt", 1), Err(FsError::AlreadyExists));
+    assert_eq!(volume.create_contiguous("/file.txt/new", 1), Err(FsError::NotAFolder));
+    assert_eq!(volume.runs("/docs"), Err(FsError::IsAFolder));
+    assert_eq!(volume.real_name("/file.txt/x"), Err(FsError::NotAFolder));
+    assert_eq!(volume.access("/nothing"), Err(FsError::NotFound));
+    assert_eq!(volume.set_access("/nothing", Access { owner: 1, mode: 1 }), Err(FsError::NotFound));
+    assert_eq!(volume.rights("/nothing", 0), Err(FsError::NotFound));
+    let mut other = [0u8; 4];
+    assert_eq!(volume.read_at("/docs/note.txt", 2, &mut other), Ok(2));
+
+    volume.unmount().unwrap();
+    let disk = volume.into_device();
+    assert_eq!(disk.writes, 0, "a refused operation wrote to the disk");
+    assert!(disk.as_slice() == &image[..]);
+}
+
+#[test]
+fn names_are_the_same_in_any_case() {
+    let mut volume = mount(new_image(8 * MIB));
+    let replace = WriteMode::Replace;
+    for (first, second) in [
+        ("Readme.TXT", "README.txt"),
+        ("Gr\u{fc}\u{df}e", "GR\u{dc}\u{df}E"),
+        ("300 K", "300 \u{212a}"),
+        ("\u{130}stanbul", "i\u{307}stanbul"),
+        ("\u{3a3}\u{3b1}", "\u{3c3}\u{391}"),
+    ] {
+        volume.write(&format!("/{first}"), b"first", replace).unwrap();
+        volume.write(&format!("/{second}"), b" and second", WriteMode::Append).unwrap();
+        assert_eq!(read_all(&mut volume, &format!("/{first}")), b"first and second");
+        assert_eq!(volume.create_dir(&format!("/{second}")), Err(FsError::AlreadyExists));
+        // The spelling of the first creation stays.
+        assert_eq!(volume.metadata(&format!("/{second}")).unwrap().name, first);
+        assert_eq!(volume.real_name(&format!("/{second}")).unwrap(), format!("/{first}"));
+        // Until somebody asks for another one.
+        volume.rename(&format!("/{first}"), &format!("/{second}")).unwrap();
+        assert_eq!(volume.metadata(&format!("/{first}")).unwrap().name, second);
+    }
+    // These have the same hash and are not the same.
+    for (index, name) in ["\u{e9}", "\u{e8}", "\u{e9}\u{e8}", "\u{416}", "\u{df}", "\u{1e9e}\u{e9}"].into_iter().enumerate() {
+        volume.write(&format!("/{name}"), &[index as u8], replace).unwrap();
+    }
+    for (index, name) in ["\u{c9}", "\u{c8}", "\u{c9}\u{c8}", "\u{436}", "\u{df}", "\u{df}\u{c9}"].into_iter().enumerate() {
+        assert_eq!(read_all(&mut volume, &format!("/{name}")), [index as u8], "{name}");
+    }
+    volume.create_dir("/Folder").unwrap();
+    volume.create_dir("/folder/Inside").unwrap();
+    volume.write("/FOLDER/INSIDE/deep", b"x", replace).unwrap();
+    assert_eq!(volume.real_name("/folder/inside/DEEP").unwrap(), "/Folder/Inside/deep");
+    assert_eq!(volume.real_name("/").unwrap(), "/");
+    volume.remove("/\u{c9}").unwrap();
+    assert!(volume.metadata("/\u{e8}").is_ok() && volume.metadata("/\u{e9}").is_err());
+    let count = volume.list("/").unwrap().len();
+    assert_eq!(count, 5 + 5 + 1);
+    unmount(volume);
+}
+
+#[test]
+fn things_are_renamed_moved_and_replaced() {
+    let mut volume = mount(new_image(8 * MIB));
+    let replace = WriteMode::Replace;
+    volume.create_dir("/a").unwrap();
+    volume.create_dir("/a/b").unwrap();
+    volume.create_dir("/other").unwrap();
+    volume.write("/a/b/file", b"contents", replace).unwrap();
+    let mine = Access { owner: 7, mode: Access::OWNER_READS | Access::OWNER_WRITES };
+    volume.set_access("/a/b/file", mine).unwrap();
+
+    volume.rename("/a/b", "/other/B2").unwrap();
+    assert_eq!(volume.metadata("/a/b"), Err(FsError::NotFound));
+    assert_eq!(read_all(&mut volume, "/other/b2/file"), b"contents");
+    assert_eq!(volume.access("/other/b2/file"), Ok(mine));
+    assert_eq!(volume.rename("/other", "/other/b2/deeper"), Err(FsError::IntoItself));
+    volume.remove("/a").unwrap();
+
+    // What is replaced keeps its spelling, its owner and its rights. The new
+    // contents bring their time along.
+    let theirs = Access { owner: 3, mode: 15 };
+    volume.write("/Settings.Json", b"old", replace).unwrap();
+    volume.set_access("/Settings.Json", theirs).unwrap();
+    volume.replace("/other/b2/file", "/settings.json").unwrap();
+    let after = volume.metadata("/settings.json").unwrap();
+    assert_eq!((after.name.as_str(), after.size, after.modified), ("Settings.Json", 8, Some(CLOCK)));
+    assert_eq!(volume.access("/settings.json"), Ok(theirs));
+    assert_eq!(volume.metadata("/other/b2/file"), Err(FsError::NotFound));
+    // Without a file there it is a renaming.
+    volume.replace("/settings.json", "/other/new name").unwrap();
+    assert_eq!(volume.metadata("/other/NEW NAME").unwrap().name, "new name");
+    assert_eq!(volume.list("/").unwrap().len(), 1);
+    let (_, checked) = unmount(volume);
+    assert_eq!((checked.files, checked.folders), (1, 2));
+}
+
+#[test]
+fn rights_go_by_the_owner_and_by_the_way() {
+    let mut volume = mount(new_image(8 * MIB));
+    let (reads, writes) = (Access::OWNER_READS, Access::OWNER_WRITES);
+    let both = |read, write| Ok(Rights { read, write });
+    volume.create_dir("/home").unwrap();
+    volume.set_access("/home", Access { owner: 5, mode: reads | writes }).unwrap();
+    // What is new gets the rights of its folder.
+    volume.write("/home/mine", b"x", WriteMode::Replace).unwrap();
+    assert_eq!(volume.access("/home/mine"), Ok(Access { owner: 5, mode: reads | writes }));
+    volume.set_access("/home/mine", Access { owner: 5, mode: reads | Access::OTHERS_READ | Access::OTHERS_WRITE }).unwrap();
+    assert_eq!(volume.rights("/home/mine", 0), both(true, true));
+    assert_eq!(volume.rights("/home/mine", 5), both(true, false));
+    // Everybody could, but not everybody gets there.
+    assert_eq!(volume.rights("/home/mine", 6), both(false, false));
+    assert_eq!(volume.rights("/home", 6), both(false, false));
+    volume.set_access("/home", Access { owner: 5, mode: 0xFFF7 & !writes }).unwrap();
+    assert_eq!(volume.access("/home"), Ok(Access { owner: 5, mode: reads | Access::OTHERS_READ }));
+    assert_eq!(volume.rights("/home/mine", 6), both(true, true));
+    assert_eq!(volume.rights("/", 6), both(true, true));
+    volume.set_access("/", Access { owner: 0, mode: reads | writes }).unwrap();
+    assert_eq!(volume.rights("/home/mine", 6), both(false, false));
+    let (image, _) = unmount(volume);
+    assert_eq!(mount(image).access("/"), Ok(Access { owner: 0, mode: reads | writes }));
+}
+
+#[test]
+fn what_no_file_system_does_yet_says_so() {
+    let mut volume = mount(new_image(8 * MIB));
+    volume.write("/file", b"x", WriteMode::Replace).unwrap();
+    assert!(matches!(volume.write_at("/file", 0, b"y"), Err(FsError::Unsupported(_))));
+    assert!(matches!(volume.set_len("/file", 0), Err(FsError::Unsupported(_))));
+    assert!(matches!(volume.set_modified("/file", CLOCK), Err(FsError::Unsupported(_))));
+    assert_eq!(read_all(&mut volume, "/file"), b"x");
+}
+
+// --- Bytes in place -------------------------------------------------------------
+
+#[test]
+fn bytes_are_found_and_changed_where_they_are() {
+    let mut rng = Rng::new(105);
+    let mut volume = mount(new_image(8 * MIB));
+    let mut contents = rng.bytes(60_000);
+    // Two files that grow in turns lie in many pieces.
+    for piece in contents.chunks(5000) {
+        volume.write("/file.bin", piece, WriteMode::Append).unwrap();
+        volume.write("/other.bin", piece, WriteMode::Append).unwrap();
+    }
+    let other = contents.clone();
+    let runs = volume.runs("/FILE.bin").unwrap();
+    assert!(runs.len() > 10, "{runs:?}");
+    let (mut image, _) = unmount(volume);
+    for round in 0..200 {
+        assert!(bytes_at(&runs, &image, contents.len()) == contents, "round {round}");
+        let offset = rng.below(contents.len());
+        let length = rng.below((contents.len() - offset).min(9000)) + 1;
+        let data = rng.bytes(length);
+        let mut volume = mount(image.clone());
+        volume.overwrite("/file.bin", offset as u64, &data).unwrap();
+        contents[offset..offset + length].copy_from_slice(&data);
+        assert!(read_all(&mut volume, "/file.bin") == contents, "round {round}");
+        assert_eq!(volume.health(), Health { read_only: None, marked: false, unsynced: true });
+        let disk = {
+            volume.sync().unwrap();
+            volume.into_device()
+        };
+        // Nothing but the sectors with those bytes is different.
+        let before = image;
+        image = disk.into_vec();
+        let touched: Vec<u64> = runs
+            .iter()
+            .flat_map(|&(first, count)| first..first + count as u64)
+            .enumerate()
+            .filter(|(index, _)| (index + 1) * SECTOR_SIZE > offset && index * SECTOR_SIZE < offset + length)
+            .map(|(_, sector)| sector)
+            .collect();
+        for (sector, (old, new)) in before.chunks(SECTOR_SIZE).zip(image.chunks(SECTOR_SIZE)).enumerate() {
+            assert!(old == new || touched.contains(&(sector as u64)), "sector {sector} changed");
+        }
+    }
+
+    let mut volume = mount(image);
+    for (path, offset, length, error) in [
+        ("/file.bin", 59_999, 2, FsError::BeyondEnd),
+        ("/file.bin", 60_001, 0, FsError::BeyondEnd),
+        ("/file.bin", u64::MAX, 1, FsError::BeyondEnd),
+        ("/nothing", 0, 1, FsError::NotFound),
+        ("/", 0, 1, FsError::IsAFolder),
+    ] {
+        assert_eq!(volume.overwrite(path, offset, &vec![1; length]), Err(error), "{path} at {offset}");
+    }
+    assert_eq!(volume.overwrite("/file.bin", 60_000, b""), Ok(()));
+    assert!(!volume.health().unsynced, "nothing was written");
+    assert!(read_all(&mut volume, "/file.bin") == contents);
+    assert!(read_all(&mut volume, "/other.bin") == other);
+    unmount(volume);
+}
+
+#[test]
+fn somebody_who_knows_where_a_file_is_can_write_to_it() {
+    // As the log of the system does, and the report of a panic.
+    let mut volume = mount(new_image(8 * MIB));
+    volume.write("/before", b"something", WriteMode::Replace).unwrap();
+    volume.create_contiguous("/log.bin", 100_001).unwrap();
+    assert_eq!(read_all(&mut volume, "/log.bin"), vec![0; 100_001]);
+    let runs = volume.runs("/log.bin").unwrap();
+    assert_eq!((runs.len(), runs[0].1), (1, 196));
+    // Nothing was synced. The bytes on the disk change without the driver, and
+    // the power goes.
+    let mut disk = volume.into_device();
+    disk.write(runs[0].0 + 5, &[0xAA; 1024]).unwrap();
+    let mut volume = Duff::mount(disk, clock).unwrap();
+    let mut expected = vec![0; 100_001];
+    expected[5 * 512..7 * 512].fill(0xAA);
+    assert!(read_all(&mut volume, "/log.bin") == expected);
+    assert_eq!(volume.replayed(), 0);
+
+    // A file that is changed while the journal knows its old contents.
+    volume.write("/log.bin", &[0x55; 5000], WriteMode::Append).unwrap();
+    volume.sync().unwrap();
+    volume.overwrite("/log.bin", 100_500, &[0x66; 100]).unwrap();
+    let mut volume = Duff::mount(volume.into_device(), clock).unwrap();
+    expected.extend([0x55; 5000]);
+    expected[100_500..100_600].fill(0x66);
+    assert!(read_all(&mut volume, "/log.bin") == expected);
+    unmount(volume);
+}
+
+#[test]
+fn a_file_can_be_made_in_one_piece() {
+    let mut volume = mount(new_image(8 * MIB));
+    // Every second one of the free blocks is taken but for 40 at the end.
+    let free = |volume: &mut Duff<MemoryDisk>| volume.info().unwrap().free_bytes as usize / BLOCK;
+    while free(&mut volume) > 41 {
+        volume.write("/a", &[1; BLOCK], WriteMode::Append).unwrap();
+        volume.write("/b", &[2; BLOCK], WriteMode::Append).unwrap();
+    }
+    volume.remove("/a").unwrap();
+    assert!(free(&mut volume) > 700);
+    assert_eq!(volume.create_contiguous("/new", 50 * BLOCK as u32), Err(FsError::NoSpace));
+    volume.create_contiguous("/new", 30 * BLOCK as u32 - 5).unwrap();
+    assert_eq!(volume.runs("/new").unwrap().len(), 1);
+    // The place of what was just removed is found, though it had to wait.
+    volume.remove("/new").unwrap();
+    volume.create_contiguous("/again", 35 * BLOCK as u32).unwrap();
+    assert_eq!(read_all(&mut volume, "/again"), vec![0; 35 * BLOCK]);
+    volume.create_contiguous("/nothing", 0).unwrap();
+    assert_eq!(volume.runs("/nothing"), Ok(Vec::new()));
+    unmount(volume);
+}
+
+// --- Much of everything ------------------------------------------------------------
+
+#[test]
+fn a_full_volume_says_so_and_goes_on() {
+    let mut rng = Rng::new(106);
+    let mut volume = mount(new_image(8 * MIB));
+    let mut model = Tree::new();
+    volume.create_dir("/folder").unwrap();
+    model.insert("/folder".into(), ("folder".into(), Node::Folder));
+    let mut full = 0;
+    for round in 0..3000 {
+        let name = format!("{}", rng.below(60));
+        let (path, key) = (format!("/folder/{name}"), format!("/folder/{name}"));
+        let length = rng.below(400_000);
+        let data = rng.bytes(length);
+        let mode = if rng.chance(70) { WriteMode::Replace } else { WriteMode::Append };
+        match volume.write(&path, &data, mode) {
+            Ok(()) => {
+                let (_, node) = model.entry(key).or_insert((name, Node::File(Vec::new())));
+                let Node::File(contents) = node else { unreachable!() };
+                if mode == WriteMode::Replace {
+                    contents.clear();
+                }
+                contents.extend(data);
+            }
+            Err(FsError::NoSpace) => {
+                full += 1;
+                if full % 20 == 0 {
+                    // The very last blocks can be used, one by one.
+                    let mut contents = Vec::new();
+                    while volume.write("/last", &[round as u8; BLOCK], WriteMode::Append).is_ok() {
+                        contents.extend([round as u8; BLOCK]);
+                    }
+                    // One is left if the next piece takes a block of extents.
+                    assert!(volume.info().unwrap().free_bytes <= BLOCK as u64);
+                    // In a full volume something can be made that takes none.
+                    volume.write("/empty", b"", WriteMode::Replace).unwrap();
+                    volume.rename("/empty", "/folder/empty").unwrap();
+                    volume.remove("/folder/empty").unwrap();
+                    assert!(read_all(&mut volume, "/last") == contents);
+                    volume.remove("/last").unwrap();
+                    assert!(driver_tree(&mut volume) == model, "round {round}");
+                }
+                // Room for more.
+                for _ in 0..5 {
+                    let key = format!("/folder/{}", rng.below(60));
+                    assert_eq!(volume.remove(&key).is_ok(), model.remove(&key).is_some());
+                }
+            }
+            Err(error) => panic!("round {round}: {error}"),
+        }
+    }
+    assert!(full > 300, "only {full} times full");
+    assert!(driver_tree(&mut volume) == model);
+    unmount(volume);
+}
+
+#[test]
+fn every_node_can_be_used() {
+    let mut volume = mount(new_image(8 * MIB));
+    for index in 0..509 {
+        volume.write(&format!("/{index}"), b"", WriteMode::Replace).unwrap();
+    }
+    assert_eq!(volume.write("/one more", b"x", WriteMode::Replace), Err(FsError::NoSpace));
+    assert_eq!(volume.create_dir("/one more"), Err(FsError::NoSpace));
+    volume.write("/17", b"longer", WriteMode::Append).unwrap();
+    volume.remove("/400").unwrap();
+    volume.create_dir("/one more").unwrap();
+    assert_eq!(volume.create_dir("/and another"), Err(FsError::NoSpace));
+    let (image, checked) = unmount(volume);
+    assert_eq!((checked.files, checked.folders), (508, 1));
+    assert_eq!(mount(image).list("/").unwrap().len(), 509);
+}
+
+#[test]
+fn a_file_can_be_in_very_many_pieces() {
+    let mut volume = mount(new_image(86 * MIB));
+    let mut rng = Rng::new(107);
+    // More pieces than a record has room for, and enough for several blocks of
+    // extents.
+    const PIECES: usize = 3000;
+    let filler = volume.info().unwrap().free_bytes - (2 * PIECES as u64 + 40) * BLOCK as u64;
+    volume.create_contiguous("/filler", filler as u32).unwrap();
+    let grown = rng.bytes(PIECES * BLOCK);
+    for piece in grown.chunks(BLOCK) {
+        volume.write("/grown", piece, WriteMode::Append).unwrap();
+        volume.write("/gaps", &[7; BLOCK], WriteMode::Append).unwrap();
+    }
+    assert!(volume.runs("/grown").unwrap().len() > PIECES - 50);
+    assert!(read_all(&mut volume, "/grown") == grown);
+    volume.remove("/gaps").unwrap();
+
+    // One write that goes into all the gaps.
+    let scattered = rng.bytes(PIECES * BLOCK - 100);
+    volume.write("/scattered", &scattered, WriteMode::Replace).unwrap();
+    assert!(volume.runs("/scattered").unwrap().len() > PIECES - 50);
+    volume.sync().unwrap();
+    let (image, checked) = {
+        let mut volume = Duff::mount(volume.into_device(), clock).unwrap();
+        assert!(read_all(&mut volume, "/scattered") == scattered);
+        unmount(volume)
+    };
+    assert!(checked.most_extents > PIECES - 50 && checked.extent_blocks >= 12, "{}", checked.most_extents);
+
+    let mut volume = mount(image);
+    // In the middle, and across many of the pieces.
+    let mut buffer = vec![0; 100_000];
+    assert_eq!(volume.read_at("/scattered", 7_000_001, &mut buffer), Ok(100_000));
+    assert!(buffer == scattered[7_000_001..7_100_001]);
+    volume.write("/scattered", &scattered[..5000], WriteMode::Replace).unwrap();
+    volume.remove("/grown").unwrap();
+    assert!(read_all(&mut volume, "/scattered") == scattered[..5000]);
+    let (_, checked) = unmount(volume);
+    assert_eq!((checked.files, checked.extent_blocks), (2, 0));
+}
+
+#[test]
+fn very_many_files_in_one_folder() {
+    const FILES: usize = 12_000;
+    let mut disk = SparseDisk::new(1024 * MIB, 512);
+    format(&mut disk, &FORMAT, &mut |_, _| {}).unwrap();
+    let mut volume = Duff::mount(disk, clock).unwrap();
+    volume.create_dir("/many").unwrap();
+    for index in 0..FILES {
+        volume.write(&format!("/many/File {index}.txt"), index.to_string().as_bytes(), WriteMode::Replace).unwrap();
+    }
+    let mut names: Vec<String> = volume.list("/many").unwrap().into_iter().map(|entry| entry.name).collect();
+    names.sort();
+    let mut expected: Vec<String> = (0..FILES).map(|index| format!("File {index}.txt")).collect();
+    expected.sort();
+    assert!(names == expected);
+    for index in (0..FILES).step_by(7) {
+        let path = format!("/many/FILE {index}.TXT");
+        assert_eq!(read_all(&mut volume, &path), index.to_string().as_bytes());
+        volume.remove(&path).unwrap();
+    }
+    // Their places are taken again before the folder grows.
+    let blocks = volume.info().unwrap().free_bytes;
+    for index in (0..FILES).step_by(7) {
+        volume.write(&format!("/many/again {index}"), b"", WriteMode::Replace).unwrap();
+    }
+    assert_eq!(volume.info().unwrap().free_bytes, blocks);
+
+    // One folder in the other.
+    let mut path = String::new();
+    for depth in 0..200 {
+        path.push_str(&format!("/{depth}"));
+        volume.create_dir(&path).unwrap();
+    }
+    volume.write(&format!("{path}/file"), b"deep", WriteMode::Replace).unwrap();
+    assert_eq!(volume.rename("/0", &format!("{path}/0")), Err(FsError::IntoItself));
+    volume.rename("/0/1", "/one").unwrap();
+    assert_eq!(read_all(&mut volume, &format!("{}/file", path.replacen("/0/1", "/one", 1))), b"deep");
+    let free = volume.info().unwrap().free_bytes / BLOCK as u64;
+    volume.unmount().unwrap();
+    let disk = volume.into_device();
+    let checked = check(&|number| {
+        let mut block = [0; BLOCK];
+        disk.get(number as u64 * BLOCK as u64, &mut block);
+        block
+    })
+    .unwrap();
+    assert_eq!((checked.files, checked.folders), (FILES + 1, 201));
+    assert_eq!(checked.free_blocks as u64, free);
+}
+
+// --- Disks that fail ----------------------------------------------------------------
+
+/// A few things to do with a volume, and what a tree holds afterwards. Each
+/// of them changes something.
+type Step = (&'static str, fn(&mut dyn FileSystem) -> Result<(), FsError>, fn(&mut Tree));
+
+fn put(tree: &mut Tree, path: &str, contents: &[u8]) {
+    let name = path.rsplit('/').next().unwrap().to_string();
+    tree.insert(path.to_lowercase(), (name, Node::File(contents.to_vec())));
+}
+
+const STEPS: [Step; 12] = [
+    ("make a folder", |volume| volume.create_dir("/New"), |tree| {
+        tree.insert("/new".into(), ("New".into(), Node::Folder));
+    }),
+    ("write", |volume| volume.write("/New/a", &[1; 9000], WriteMode::Replace), |tree| put(tree, "/New/a", &[1; 9000])),
+    ("sync", |volume| volume.sync(), |_| {}),
+    ("append", |volume| volume.write("/New/a", &[2; 9000], WriteMode::Append), |tree| {
+        put(tree, "/New/a", &[[1; 9000], [2; 9000]].concat());
+    }),
+    ("write anew", |volume| volume.write("/old", &[3; 100], WriteMode::Replace), |tree| put(tree, "/old", &[3; 100])),
+    ("overwrite", |volume| volume.overwrite("/New/a", 8000, &[4; 2000]), |tree| {
+        put(tree, "/New/a", &[&[1; 8000][..], &[4; 2000], &[2; 8000]].concat());
+    }),
+    ("rename", |volume| volume.rename("/New/a", "/b"), |tree| {
+        let (_, node) = tree.remove("/new/a").unwrap();
+        tree.insert("/b".into(), ("b".into(), node));
+    }),
+    ("settle", |volume| volume.settle(), |_| {}),
+    ("replace", |volume| volume.replace("/old", "/b"), |tree| {
+        let (_, node) = tree.remove("/old").unwrap();
+        tree.insert("/b".into(), ("b".into(), node));
+    }),
+    ("make in one piece", |volume| volume.create_contiguous("/log", 70_000), |tree| put(tree, "/log", &[0; 70_000])),
+    ("remove", |volume| volume.remove("/New"), |tree| drop(tree.remove("/new"))),
+    ("settle again", |volume| volume.settle(), |_| {}),
+];
+
+#[test]
+fn a_request_that_fails_harms_nothing() {
+    // The volume was not unmounted, so that the first requests complete what
+    // the journal has.
+    let mut volume = mount(new_image(8 * MIB));
+    volume.write("/old", b"old contents", WriteMode::Replace).unwrap();
+    volume.write("/before", &[9; 30_000], WriteMode::Replace).unwrap();
+    volume.sync().unwrap();
+    let before = driver_tree(&mut volume);
+    let base = volume.into_device().into_vec();
+    let expected = STEPS.iter().fold(before, |mut tree, (_, _, imagine)| {
+        imagine(&mut tree);
+        tree
+    });
+
+    // Every request there is, and the ways in which it can fail.
+    let mut failed = 0;
+    for position in 0.. {
+        let mut reached = false;
+        for (carried_out, error) in [(false, BlockError::DeviceError), (true, BlockError::Timeout)] {
+            let countdown = Rc::new(Cell::new(Some(position)));
+            let disk = || GlitchDisk {
+                inner: MemoryDisk::from_vec(base.clone()),
+                countdown: countdown.clone(),
+                error,
+                carried_out,
+                flushes_too: true,
+            };
+            let case = format!("request {position}, {error}, carried out: {carried_out}");
+            // Where the mount fails, or could not read everything, there is
+            // another one.
+            let mut volume = match Duff::mount(disk(), clock) {
+                Ok(volume) if volume.health().read_only != Some("a part of the journal cannot be read")
+                    && volume.health().read_only != Some("a part of the volume cannot be read") => volume,
+                Ok(volume) => {
+                    let disk = volume.into_device();
+                    assert_eq!((disk.inner.writes, disk.countdown.get()), (0, None), "{case}");
+                    Duff::mount(disk, clock).unwrap()
+                }
+                Err(found) => {
+                    assert_eq!(found, FsError::Disk(error), "{case}");
+                    Duff::mount(disk(), clock).unwrap()
+                }
+            };
+            for (name, step, _) in &STEPS {
+                let earlier = countdown.replace(None);
+                let held = driver_tree(&mut volume);
+                countdown.set(earlier);
+                if let Err(found) = step(&mut volume) {
+                    failed += 1;
+                    assert_eq!((found, countdown.get()), (FsError::Disk(error), None), "{name}, {case}");
+                    // Only what is changed in place may be half done.
+                    assert!(driver_tree(&mut volume) == held || *name == "overwrite", "{name}, {case}");
+                    // The second attempt is a new one.
+                    step(&mut volume).unwrap_or_else(|error| panic!("{name}, {case}: {error}"));
+                }
+            }
+            reached |= countdown.replace(None).is_none();
+            assert_eq!(volume.health(), Health { read_only: None, marked: false, unsynced: false }, "{case}");
+            assert!(driver_tree(&mut volume) == expected, "{case}");
+            let image = volume.into_device().inner.into_vec();
+            check_image(&image).unwrap_or_else(|error| panic!("{case}: {error}"));
+            assert!(driver_tree(&mut mount(image)) == expected, "{case}");
+        }
+        if !reached {
+            assert!(position > 50, "only {position} requests");
+            break;
+        }
+    }
+    assert!(failed > 50, "only {failed} operations have failed");
+}
+
+#[test]
+fn a_disk_that_cannot_be_written_to_can_be_read() {
+    let mut volume = mount(new_image(8 * MIB));
+    volume.write("/file", b"contents", WriteMode::Replace).unwrap();
+    volume.sync().unwrap();
+    let mut disk = volume.into_device();
+    disk.fail_with = Some(BlockError::DeviceError);
+    assert_eq!(Duff::mount(disk, clock).err(), Some(FsError::Disk(BlockError::DeviceError)));
+
+    /// A disk that has a switch for write protection.
+    struct Protected(MemoryDisk, Rc<Cell<bool>>);
+    impl BlockDevice for Protected {
+        fn sector_count(&self) -> u64 {
+            self.0.sector_count()
+        }
+        fn read(&mut self, lba: u64, buffer: &mut [u8]) -> Result<(), BlockError> {
+            self.0.read(lba, buffer)
+        }
+        fn write(&mut self, lba: u64, data: &[u8]) -> Result<(), BlockError> {
+            if self.1.get() { Err(BlockError::DeviceError) } else { self.0.write(lba, data) }
+        }
+        fn flush(&mut self) -> Result<(), BlockError> {
+            self.0.flush()
+        }
+    }
+    let mut volume = mount(new_image(8 * MIB));
+    volume.write("/file", b"contents", WriteMode::Replace).unwrap();
+    let protected = Rc::new(Cell::new(true));
+    let mut volume = Duff::mount(Protected(volume.into_device(), protected.clone()), clock).unwrap();
+    // What the journal has is there all the same.
+    assert_eq!(read_all(&mut volume, "/file"), b"contents");
+    assert_eq!(volume.health().read_only, Some("its disk cannot be written to"));
+    assert_eq!(volume.remove("/file"), Err(FsError::Disk(BlockError::DeviceError)));
+    assert_eq!(volume.sync(), Err(FsError::Disk(BlockError::DeviceError)));
+    assert_eq!(read_all(&mut volume, "/file"), b"contents");
+    // The switch is moved while the volume is in use.
+    protected.set(false);
+    volume.remove("/file").unwrap();
+    assert_eq!(volume.health(), Health { read_only: None, marked: false, unsynced: true });
+    volume.unmount().unwrap();
+    assert_eq!(check_image(volume.into_device().0.as_slice()).unwrap().files, 0);
+}
+
+// --- Damage ---------------------------------------------------------------------------
+
+/// A volume on which there is something of every kind.
+fn volume_with_everything() -> Vec<u8> {
+    let mut volume = mount(new_image(8 * MIB));
+    let mut rng = Rng::new(108);
+    let mut model = Tree::new();
+    for _ in 0..150 {
+        driver_operation(&mut volume, &mut model, &mut rng);
+    }
+    for _ in 0..20 {
+        volume.write("/in pieces", &[1; BLOCK], WriteMode::Append).unwrap();
+        volume.write("/gaps", &[2; BLOCK], WriteMode::Append).unwrap();
+    }
+    unmount(volume).0
+}
+
+fn put_sum(image: &mut [u8], number: u32, place: usize, length: usize) {
+    let id: [u8; 16] = image[64..80].try_into().unwrap();
+    let sum = duff_check::sum(&id, number, &image[place..place + length]);
+    image[place..place + 4].copy_from_slice(&sum.to_le_bytes());
+}
+
+#[test]
+fn damage_is_noticed_and_nothing_is_changed_any_more() {
+    let base = volume_with_everything();
+    let checked = check_image(&base).unwrap();
+    let whole = driver_tree(&mut mount(base.clone()));
+    assert!(checked.an_extent_block.is_some() && checked.folder_blocks.len() > 2);
+    // The block map, the node map, the attic, a node, a folder, a list of
+    // extents.
+    let (&node, &(node_block, node_at)) = checked.nodes.last_key_value().unwrap();
+    assert!(node > 2);
+    let places = [259, 260, 325, node_block, checked.folder_blocks[2], checked.an_extent_block.unwrap()];
+    for (index, block) in places.into_iter().enumerate() {
+        let mut image = base.clone();
+        image[block as usize * BLOCK + if block == node_block { node_at } else { 0 } + 100] ^= 0x10;
+        let mut volume = mount(image);
+        // The first three are looked at when the volume is mounted, all else
+        // when somebody wants it.
+        assert_eq!(volume.needs_check(), index < 3, "block {block}");
+        let found = cut::model::try_driver_tree(&mut volume);
+        assert_eq!(found.is_err(), index >= 3, "block {block}");
+        assert!(found.is_err() || found == Ok(whole.clone()));
+        let health = volume.health();
+        assert!(health.marked && health.read_only.is_some(), "block {block}: {health:?}");
+        // What is right can still be read, and nothing can be changed.
+        let mut left = 0;
+        for (path, (name, node)) in &whole {
+            let Ok(about) = volume.metadata(path) else { continue };
+            assert_eq!(about.name, *name);
+            let mut data = vec![0; about.size as usize];
+            let Node::File(contents) = node else { continue };
+            if volume.read_at(path, 0, &mut data).is_ok() {
+                assert!(data == *contents, "{path}");
+                left += 1;
+            }
+        }
+        let files = whole.values().filter(|(_, node)| *node != Node::Folder).count();
+        assert!(if index < 3 { left == files } else { left > 0 && left < files }, "block {block}: {left} of {files}");
+        // Everything that is entered somewhere is listed, but for what is
+        // damaged itself.
+        assert!(!volume.list("/").unwrap().is_empty(), "block {block}");
+        for _ in 0..2 {
+            let refusal = volume.write("/new", b"x", WriteMode::Replace);
+            assert!(matches!(refusal, Err(FsError::Corrupt(_))), "{refusal:?}");
+            let refusal = volume.overwrite("/in pieces", 0, b"x");
+            assert!(matches!(refusal, Err(FsError::Corrupt(_))), "{refusal:?}");
+            assert!(matches!(volume.create_dir("/folder"), Err(FsError::Corrupt(_))));
+            assert_eq!(volume.sync(), Ok(()));
+            assert_eq!(volume.settle(), Ok(()));
+            // It is known after the next start as well.
+            volume = Duff::mount(volume.into_device(), clock).unwrap();
+            assert!(volume.needs_check());
+        }
+        let image = volume.into_device().into_vec();
+        for (number, (old, new)) in base.chunks(BLOCK).zip(image.chunks(BLOCK)).enumerate() {
+            assert!(old == new || matches!(number, 1 | 2) || number == block as usize, "block {number} was changed");
+        }
+    }
+}
+
+#[test]
+fn the_copy_of_the_superblock_is_used() {
+    let base = volume_with_everything();
+    let tree = driver_tree(&mut mount(base.clone()));
+    for damage in [vec![0; BLOCK], vec![0xFF; 512]] {
+        let mut image = base.clone();
+        image[..damage.len()].copy_from_slice(&damage);
+        let mut volume = mount(image);
+        assert!(volume.superblock_restored());
+        assert!(driver_tree(&mut volume) == tree);
+        let (image, _) = unmount(volume);
+        assert!(image[..BLOCK] == base[..BLOCK]);
+        assert!(!mount(image).superblock_restored());
+    }
+    // The second one is damaged.
+    let mut image = base.clone();
+    let last = image.len() - BLOCK;
+    image[last + 300] = 1;
+    let mut volume = mount(image);
+    assert!(volume.superblock_restored() && !volume.needs_check());
+    assert!(driver_tree(&mut volume) == tree);
+    assert!(unmount(volume).0[last..] == base[last..]);
+    // The partition is a little longer than the volume.
+    let mut image = base.clone();
+    image.extend([0; 3 * 512]);
+    image[5] ^= 1;
+    assert!(mount(image).superblock_restored());
+    // None of the two is right.
+    let mut image = base.clone();
+    image[5] ^= 1;
+    let last = image.len() - BLOCK;
+    image[last + 5] ^= 1;
+    assert!(Duff::mount(MemoryDisk::from_vec(image), clock).is_err());
+    // Something else is on the disk that begins with its own mark.
+    for bytes in [0, 100, 4096, 1 << 20, 8 << 20] {
+        let found = Duff::mount(MemoryDisk::from_vec(vec![0; bytes / 512 * 512]), clock);
+        assert!(matches!(found.err(), Some(FsError::Unsupported(_))), "{bytes}");
+    }
+    let mut disk = MemoryDisk::from_vec(new_image(86 * MIB));
+    fat32::format(&mut disk, &FAT32, &mut |_, _| {}).unwrap();
+    assert!(matches!(Duff::mount(disk, clock).err(), Some(FsError::Unsupported(_))));
+}
+
+#[test]
+fn a_volume_of_a_newer_version_is_not_changed() {
+    let mut volume = mount(volume_with_everything());
+    volume.write("/in the log", b"only there", WriteMode::Replace).unwrap();
+    volume.sync().unwrap();
+    let base = volume.into_device().into_vec();
+    let with_features = |offset: usize| {
+        let mut image = base.clone();
+        for number in [0, image.len() / BLOCK - 1] {
+            image[number * BLOCK + offset] = 0x80;
+            put_sum(&mut image, number as u32, number * BLOCK, BLOCK);
+        }
+        MemoryDisk::from_vec(image)
+    };
+    // What has to be known to read it, and what has to be known to write.
+    assert!(matches!(Duff::mount(with_features(13), clock).err(), Some(FsError::Unsupported(_))));
+    let mut volume = Duff::mount(with_features(17), clock).unwrap();
+    assert_eq!(read_all(&mut volume, "/in the log"), b"only there");
+    assert!(volume.health().read_only.is_some() && !volume.health().marked);
+    assert!(matches!(volume.write("/new", b"x", WriteMode::Replace), Err(FsError::Unsupported(_))));
+    assert!(matches!(volume.overwrite("/in the log", 0, b"x"), Err(FsError::Unsupported(_))));
+    assert_eq!((volume.sync(), volume.settle(), volume.unmount()), (Ok(()), Ok(()), Ok(())));
+    assert_eq!(volume.into_device().writes, 0);
+}
+
+/// Does everything there is to do with a volume that may be damaged. It has to
+/// end, and nothing may go on that would make it worse. Says whether damage
+/// was noticed.
+fn exercise(volume: &mut Duff<SparseDisk>, rng: &mut Rng) -> bool {
+    let mut paths = vec![String::from("/")];
+    let mut next = 0;
+    while next < paths.len().min(300) {
+        let path = paths[next].clone();
+        next += 1;
+        let mut buffer = vec![0; 20_000];
+        let offset = rng.below(30_000) as u64;
+        let _ = volume.read_at(&path, offset, &mut buffer);
+        let _ = volume.rights(&path, 1);
+        if let Ok(entries) = volume.list(&path) {
+            paths.extend(entries.iter().take(600).map(|entry| duffos_fs::path::join(&path, &entry.name)));
+        }
+    }
+    for number in 0..12 {
+        let (path, other) = (rng.pick(&paths).clone(), rng.pick(&paths).clone());
+        let refused = volume.health().read_only.is_some();
+        let result = match rng.below(9) {
+            0 => volume.write(&path, &[1; 5000], WriteMode::Replace),
+            1 => volume.write(&path, &[2; 5000], WriteMode::Append),
+            2 => volume.remove(&path),
+            3 => volume.write(&duffos_fs::path::join(&path, &format!("new {number}")), &[3; 9000], WriteMode::Replace),
+            4 => volume.rename(&path, &duffos_fs::path::join(&other, "moved")),
+            5 => volume.replace(&path, &other),
+            6 => volume.create_contiguous(&format!("/one piece {number}"), 9000),
+            7 => volume.runs(&path).map(drop),
+            _ => volume.sync(),
+        };
+        assert!(!refused || result.is_err() || matches!(volume.sync(), Ok(())));
+    }
+    let _ = volume.settle();
+    volume.needs_check()
+}
+
+#[test]
+fn damaged_volumes_produce_errors_not_panics() {
+    damaged_volumes(4000, 109);
+}
+
+#[test]
+#[ignore = "takes minutes"]
+fn many_more_damaged_volumes() {
+    damaged_volumes(200_000, 110);
+}
+
+fn damaged_volumes(count: usize, seed: u64) {
+    // One that was unmounted, and one with a journal full of changes.
+    let settled = volume_with_everything();
+    let checked = check_image(&settled).unwrap();
+    let mut volume = mount(settled.clone());
+    for round in 0..12 {
+        volume.write("/in pieces", &[round; 3000], WriteMode::Append).unwrap();
+        volume.create_dir(&format!("/folder {round}")).unwrap();
+    }
+    volume.sync().unwrap();
+    let disk_of = |image: &[u8]| {
+        let mut disk = SparseDisk::new(image.len() as u64, 512);
+        disk.put(0, image);
+        disk
+    };
+    let bases = [disk_of(&settled), disk_of(volume.into_device().as_slice())];
+    let id: [u8; 16] = settled[64..80].try_into().unwrap();
+
+    let mut rng = Rng::new(seed);
+    let (mut refused, mut noticed, mut unseen) = (0, 0, 0);
+    let nodes: Vec<u32> = checked.nodes.keys().copied().collect();
+    for _ in 0..count {
+        let mut disk = rng.pick(&bases).clone();
+        // The structure that is damaged: its number, its place and its length.
+        for _ in 0..1 + rng.below(3) {
+            let block = |number: u32| (number, number as u64 * BLOCK as u64, BLOCK);
+            let (number, place, length) = match rng.below(12) {
+                0 => block([0, 2047][rng.below(2)]),
+                1 => block([1, 2][rng.below(2)]),
+                2..5 => block(3 + rng.below(60) as u32),
+                5 => block(259 + rng.below(2) as u32),
+                6..9 => {
+                    let node = *rng.pick(&nodes);
+                    let (block, at) = checked.nodes[&node];
+                    (node, block as u64 * BLOCK as u64 + at as u64, 512)
+                }
+                9 | 10 => block(*rng.pick(&checked.folder_blocks)),
+                _ => block(checked.an_extent_block.unwrap()),
+            };
+            let mut bytes = vec![0; length];
+            disk.get(place, &mut bytes);
+            for _ in 0..1 + rng.below(3) {
+                // Most of them where the fields are.
+                let end = if rng.chance(70) { 96 } else { length - 4 };
+                let at = 4 + rng.below(end - 4) / 4 * 4;
+                let value = match rng.below(6) {
+                    0 => 0,
+                    1 => u32::MAX,
+                    2 => 1 + rng.below(2047) as u32,
+                    3 => rng.next() as u32,
+                    4 => 325 + rng.below(1700) as u32,
+                    _ => u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap()) ^ 1 << rng.below(32),
+                };
+                bytes[at..at + 4].copy_from_slice(&value.to_le_bytes());
+            }
+            // Damage like that has a wrong sum. What a faulty driver writes,
+            // or somebody who means harm, has a right one.
+            if rng.chance(85) {
+                let sum = duff_check::sum(&id, number, &bytes);
+                bytes[..4].copy_from_slice(&sum.to_le_bytes());
+            }
+            disk.put(place, &bytes);
+        }
+        match Duff::mount(disk, clock) {
+            Err(FsError::Corrupt(_) | FsError::Unsupported(_)) => refused += 1,
+            Err(error) => panic!("{error}"),
+            Ok(mut volume) => {
+                if exercise(&mut volume, &mut rng) {
+                    noticed += 1;
+                    let volume = Duff::mount(volume.into_device(), clock).unwrap();
+                    assert!(volume.needs_check(), "it is forgotten that the volume is damaged");
+                } else {
+                    unseen += 1;
+                }
+            }
+        }
+    }
+    println!("{refused} not mounted, {noticed} with damage that was noticed, {unseen} without");
+    assert!(refused > count / 50 && noticed > count / 4, "{refused}, {noticed}, {unseen}");
+}
+
+// --- What it costs ----------------------------------------------------------------------
+
+/// How often a disk was asked for something, and how many bytes went over.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+struct Asked {
+    reads: u64,
+    read: u64,
+    writes: u64,
+    written: u64,
+    flushes: u64,
+}
+
+struct Counting {
+    inner: MemoryDisk,
+    asked: Rc<Cell<Asked>>,
+}
+
+impl BlockDevice for Counting {
+    fn sector_count(&self) -> u64 {
+        self.inner.sector_count()
+    }
+
+    fn read(&mut self, lba: u64, buffer: &mut [u8]) -> Result<(), BlockError> {
+        let asked = self.asked.get();
+        self.asked.set(Asked { reads: asked.reads + 1, read: asked.read + buffer.len() as u64, ..asked });
+        self.inner.read(lba, buffer)
+    }
+
+    fn write(&mut self, lba: u64, data: &[u8]) -> Result<(), BlockError> {
+        let asked = self.asked.get();
+        self.asked.set(Asked { writes: asked.writes + 1, written: asked.written + data.len() as u64, ..asked });
+        self.inner.write(lba, data)
+    }
+
+    fn flush(&mut self) -> Result<(), BlockError> {
+        let asked = self.asked.get();
+        self.asked.set(Asked { flushes: asked.flushes + 1, ..asked });
+        self.inner.flush()
+    }
+}
+
+/// The names of what is measured, and what the disk was asked for each.
+type Costs = Vec<(&'static str, Asked)>;
+
+fn costs<V: FileSystem>(image: Vec<u8>, mount: impl Fn(Counting) -> V, into_disk: impl Fn(V) -> MemoryDisk) -> Costs {
+    let asked = Rc::new(Cell::new(Asked::default()));
+    let disk = |inner| Counting { inner, asked: asked.clone() };
+    let mut volume = mount(disk(MemoryDisk::from_vec(image)));
+    let replace = WriteMode::Replace;
+    volume.create_dir("/many").unwrap();
+    for index in 0..500 {
+        volume.write(&format!("/many/a file with number {index}"), &[1; 900], replace).unwrap();
+    }
+    volume.write("/large", &[1; 4 << 20], replace).unwrap();
+    volume.write("/settings.json", &[1; 1000], replace).unwrap();
+    volume.write("/settings.new", &[1; 1000], replace).unwrap();
+    volume.unmount().unwrap();
+
+    let mut costs = Costs::new();
+    asked.set(Asked::default());
+    let mut volume = mount(disk(into_disk(volume)));
+    costs.push(("mount", asked.get()));
+    let mut buffer = vec![0; 4 << 20];
+    let mut measure = |name, action: &mut dyn FnMut(&mut V)| {
+        asked.set(Asked::default());
+        action(&mut volume);
+        costs.push((name, asked.get()));
+    };
+    measure("list 500 files", &mut |volume| assert_eq!(volume.list("/many").unwrap().len(), 500));
+    measure("read 4 MiB", &mut |volume| assert_eq!(volume.read_at("/large", 0, &mut buffer), Ok(4 << 20)));
+    measure("read 4 MiB, 4 KiB at a time", &mut |volume| {
+        for index in 0..1024 {
+            assert_eq!(volume.read_at("/large", index << 12, &mut buffer[..4096]), Ok(4096));
+        }
+    });
+    measure("write a new file, 1 KB", &mut |volume| volume.write("/new", &[1; 1000], replace).unwrap());
+    measure("the same once more", &mut |volume| volume.write("/new 2", &[1; 1000], replace).unwrap());
+    measure("sync", &mut |volume| volume.sync().unwrap());
+    measure("write 1 KB anew", &mut |volume| volume.write("/new", &[2; 1000], replace).unwrap());
+    measure("append 100 bytes", &mut |volume| volume.write("/new", &[3; 100], WriteMode::Append).unwrap());
+    measure("write 4 MiB", &mut |volume| volume.write("/large 2", &[1; 4 << 20], replace).unwrap());
+    measure("rename", &mut |volume| volume.rename("/new", "/many/new").unwrap());
+    measure("replace a file by another", &mut |volume| volume.replace("/settings.new", "/settings.json").unwrap());
+    measure("make a folder", &mut |volume| volume.create_dir("/folder").unwrap());
+    measure("remove", &mut |volume| volume.remove("/new 2").unwrap());
+    measure("overwrite 1 KB", &mut |volume| volume.overwrite("/large", 5000, &[4; 1000]).unwrap());
+    measure("settle", &mut |volume| volume.settle().unwrap());
+    measure("write 1,000 files of 1 KB, settle", &mut |volume| {
+        for index in 0..1000 {
+            volume.write(&format!("/many/more {index}"), &[1; 1000], replace).unwrap();
+        }
+        volume.settle().unwrap();
+    });
+    measure("remove them, settle", &mut |volume| {
+        for index in 0..1000 {
+            volume.remove(&format!("/many/more {index}")).unwrap();
+        }
+        volume.settle().unwrap();
+    });
+    costs
+}
+
+/// Prints what each operation asks of the disk, beside FAT32 on a volume of
+/// the same size: `cargo test -p duffos-fs --test duff asks -- --nocapture`.
+#[test]
+fn what_an_operation_asks_of_the_disk() {
+    let duff = costs(
+        new_image(86 * MIB),
+        |disk| Duff::mount(disk, clock).unwrap(),
+        |volume| volume.into_device().inner,
+    );
+    let mut disk = MemoryDisk::new(86 * MIB / SECTOR_SIZE as u64);
+    fat32::format(&mut disk, &FAT32, &mut |_, _| {}).unwrap();
+    let other = costs(disk.into_vec(), |disk| Fat32::mount(disk, clock).unwrap(), |volume| volume.into_device().inner);
+
+    let words = |asked: &Asked| {
+        let Asked { reads, read, writes, written, flushes } = *asked;
+        let kib = |bytes: u64| bytes.div_ceil(1024);
+        format!("{reads} / {} | {writes} / {} | {flushes}", kib(read), kib(written))
+    };
+    println!("| | DuffFS: reads / KiB | writes / KiB | flushes | FAT32: reads / KiB | writes / KiB | flushes |");
+    for ((name, duff), (_, other)) in duff.iter().zip(&other) {
+        println!("| {name} | {} | {} |", words(duff), words(other));
+    }
+
+    let asked = |name| duff.iter().find(|(other, _)| *other == name).unwrap().1;
+    // A change is written with two requests, contents and record, and the
+    // maps, nodes and folders of a small volume are in memory.
+    for (name, writes) in [
+        ("the same once more", 2),
+        ("write 1 KB anew", 2),
+        ("append 100 bytes", 2),
+        ("rename", 1),
+        ("replace a file by another", 1),
+        ("make a folder", 1),
+        ("remove", 1),
+    ] {
+        let Asked { writes: found, written, flushes, .. } = asked(name);
+        assert!(found <= writes && flushes == 0 && written <= 40 * 1024, "{name}: {:?}", asked(name));
+    }
+    assert_eq!((asked("sync").writes, asked("sync").flushes), (0, 1));
+    assert!(asked("write 4 MiB").writes <= 3 && asked("read 4 MiB").reads <= 3);
+    assert_eq!((asked("settle").flushes, asked("list 500 files").reads.min(20)), (3, asked("list 500 files").reads));
+}

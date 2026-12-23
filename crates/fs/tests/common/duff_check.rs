@@ -113,8 +113,8 @@ pub fn check(read: &dyn Fn(u32) -> Block) -> Result<Checked, String> {
     let is_whole = |number: u32, bytes: &[u8]| u32_at(bytes, 0) == sum(id, number, bytes);
     demand!(is_whole(0, &superblock) && superblock[4..].starts_with(b"DUFFFS01"), "superblock");
     let fields: Vec<u32> = (12..64).step_by(4).map(|at| u32_at(&superblock, at)).collect();
-    let [must_know, may_write, block_bytes, blocks, log, log_blocks, block_map, block_map_blocks, node_map, node_map_blocks, table, nodes, data] =
-        fields[..].try_into().unwrap();
+    let [must_know, may_write, block_bytes, blocks, log, log_blocks] = fields[..6].try_into().unwrap();
+    let [block_map, block_map_blocks, node_map, node_map_blocks, table, nodes, data] = fields[6..].try_into().unwrap();
     demand!((must_know, may_write, block_bytes) == (0, 0, 4096), "features");
     demand!((256..=8192).contains(&log_blocks) && log == 3, "log of {log_blocks} blocks");
     demand!(block_map == log + log_blocks && block_map_blocks == blocks.div_ceil(32_640), "place of the block map");

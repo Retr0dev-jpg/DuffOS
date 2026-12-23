@@ -30,7 +30,10 @@ use duffos_fs::block::{BlockDevice, BlockError, MemoryDisk, Partition, SECTOR_SI
 use duffos_fs::fat32::Fat32;
 use duffos_fs::{FileSystem, FsError, Health, Timestamp, VolumeKind, WriteMode, path};
 
-use common::{GlitchDisk, driver_operation, folder_count, has_children, random_data, random_target, stored_path};
+use common::{
+    GlitchDisk, bytes_at, driver_operation, folder_count, has_children, random_data, random_target, refused_operations,
+    stored_path,
+};
 use cut::Rng;
 use cut::model::{Node, Tree, driver_tree, read_all};
 use cut::story::random_story;
@@ -745,18 +748,6 @@ fn any_volume_works_on_any_disk() {
 
 // --- Bytes in place ---------------------------------------------------------------
 
-/// The bytes of a file, collected from the sectors that `runs` names.
-fn bytes_at(runs: &[(u64, u32)], image: &[u8], size: usize) -> Vec<u8> {
-    let mut bytes = Vec::new();
-    for &(first, count) in runs {
-        let start = first as usize * SECTOR_SIZE;
-        bytes.extend_from_slice(&image[start..start + count as usize * SECTOR_SIZE]);
-    }
-    assert_eq!(bytes.len(), size.next_multiple_of(SECTOR_SIZE), "the sectors the file needs, and no more");
-    bytes.truncate(size);
-    bytes
-}
-
 #[test]
 fn runs_say_where_a_file_is() {
     let mut rng = Rng(0x5EED_0020);
@@ -932,66 +923,7 @@ fn refused_operations_change_nothing() {
     let before = image.clone();
     let mut volume = mount(image);
 
-    let replace = WriteMode::Replace;
-    let mut buffer = [0u8; 8];
-    assert_eq!(volume.list("/missing"), Err(FsError::NotFound));
-    assert_eq!(volume.list("/file.txt"), Err(FsError::NotAFolder));
-    assert_eq!(volume.list("/file.txt/deeper"), Err(FsError::NotAFolder));
-    assert_eq!(volume.metadata("/docs/missing"), Err(FsError::NotFound));
-    assert_eq!(volume.metadata("/file.txt/deeper"), Err(FsError::NotAFolder));
-    assert_eq!(volume.read_at("/", 0, &mut buffer), Err(FsError::IsAFolder));
-    assert_eq!(volume.read_at("/docs", 0, &mut buffer), Err(FsError::IsAFolder));
-    assert_eq!(volume.read_at("/missing", 0, &mut buffer), Err(FsError::NotFound));
-    assert_eq!(volume.read_at("/file.txt", 0, &mut []), Ok(0));
-    assert_eq!(volume.read_at("/file.txt", u64::MAX, &mut buffer), Ok(0));
-
-    assert_eq!(volume.write("/", b"x", replace), Err(FsError::IsAFolder));
-    assert_eq!(volume.write("/docs", b"x", WriteMode::Append), Err(FsError::IsAFolder));
-    assert_eq!(volume.write("/missing/file", b"x", replace), Err(FsError::NotFound));
-    assert_eq!(volume.write("/file.txt/file", b"x", replace), Err(FsError::NotAFolder));
-    let bad_names = [
-        "a*b", "a?b", "a<b", "a>b", "a|b", "a\"b", "a:b", "a\\b", "tab\tname", " leading", "trailing ", "trailing.",
-        "...", "bell\u{7}",
-    ];
-    for bad in bad_names {
-        assert_eq!(volume.write(&format!("/{bad}"), b"x", replace), Err(FsError::InvalidName), "{bad:?}");
-        assert_eq!(volume.create_dir(&format!("/docs/{bad}")), Err(FsError::InvalidName), "{bad:?}");
-    }
-    let too_long = "x".repeat(256);
-    assert_eq!(volume.write(&format!("/{too_long}"), b"x", replace), Err(FsError::NameTooLong));
-    assert_eq!(volume.create_dir(&format!("/{too_long}")), Err(FsError::NameTooLong));
-
-    assert_eq!(volume.create_dir("/"), Err(FsError::AlreadyExists));
-    assert_eq!(volume.create_dir("/docs"), Err(FsError::AlreadyExists));
-    assert_eq!(volume.create_dir("/DOCS/"), Err(FsError::AlreadyExists));
-    assert_eq!(volume.create_dir("/file.txt"), Err(FsError::AlreadyExists));
-    assert_eq!(volume.create_dir("/missing/new"), Err(FsError::NotFound));
-    assert_eq!(volume.create_dir("/file.txt/new"), Err(FsError::NotAFolder));
-
-    assert_eq!(volume.remove("/"), Err(FsError::RootFolder));
-    assert_eq!(volume.remove("/docs/.."), Err(FsError::RootFolder));
-    assert_eq!(volume.remove("/missing"), Err(FsError::NotFound));
-    assert_eq!(volume.remove("/docs"), Err(FsError::FolderNotEmpty));
-    assert_eq!(volume.remove("/file.txt/x"), Err(FsError::NotAFolder));
-
-    assert_eq!(volume.replace("/", "/file.txt"), Err(FsError::RootFolder));
-    assert_eq!(volume.replace("/file.txt", "/"), Err(FsError::RootFolder));
-    assert_eq!(volume.replace("/missing", "/file.txt"), Err(FsError::NotFound));
-    assert_eq!(volume.replace("/file.txt", "/missing/file.txt"), Err(FsError::NotFound));
-    assert_eq!(volume.replace("/file.txt", "/a:b"), Err(FsError::InvalidName));
-    assert_eq!(volume.replace("/file.txt", "/docs"), Err(FsError::AlreadyExists));
-    assert_eq!(volume.replace("/docs", "/file.txt"), Err(FsError::AlreadyExists));
-    assert_eq!(volume.replace("/docs", "/docs/in itself"), Err(FsError::IntoItself));
-    // The file in its own place.
-    assert_eq!(volume.replace("/FILE.txt", "/file.txt"), Ok(()));
-
-    // Paths are resolved lexically.
-    assert_eq!(volume.metadata("/docs/../file.txt").unwrap().name, "file.txt");
-    assert_eq!(volume.metadata("//docs//./note.txt").unwrap().size, 4);
-    assert_eq!(volume.metadata("docs/note.txt").unwrap().size, 4);
-    assert_eq!(volume.metadata("/../..").unwrap().name, "/");
-    assert!(volume.metadata("/").unwrap().is_dir);
-
+    refused_operations(&mut volume);
     volume.unmount().unwrap();
     let disk = volume.into_device();
     assert_eq!(disk.writes, 0, "a refused operation wrote to the disk");
@@ -1983,6 +1915,7 @@ fn replacing_goes_on_after_the_disk_failed_in_the_middle() {
             countdown: countdown.clone(),
             error: BlockError::DeviceError,
             carried_out: false,
+            flushes_too: false,
         };
         let mut volume = Fat32::mount(disk, clock).unwrap();
         countdown.set(Some(position));
@@ -2056,6 +1989,7 @@ fn what_a_program_does_after_a_failed_renaming_harms_no_other_file() {
                     countdown: countdown.clone(),
                     error: BlockError::Timeout,
                     carried_out: position % 2 == 1,
+                    flushes_too: false,
                 };
                 let mut volume = Fat32::mount(disk, clock).unwrap();
                 countdown.set(Some(position / 2));
@@ -2094,6 +2028,7 @@ fn a_disk_that_fails_now_and_then_leaves_no_damage() {
             countdown: countdown.clone(),
             error: BlockError::Timeout,
             carried_out: dice.chance(50),
+            flushes_too: false,
         };
         let mut volume = Fat32::mount(disk, clock).unwrap();
         // What the steps are about may be missing after one that failed, and
@@ -2215,6 +2150,7 @@ fn a_failed_request_leaves_the_volume_marked_for_a_check() {
         countdown: countdown.clone(),
         error: BlockError::DeviceError,
         carried_out: false,
+        flushes_too: false,
     };
     let mut volume = Fat32::mount(disk, clock).unwrap();
     countdown.set(Some(u64::MAX));
@@ -2235,6 +2171,7 @@ fn a_failed_request_leaves_the_volume_marked_for_a_check() {
             countdown: countdown.clone(),
             error: BlockError::DeviceError,
             carried_out: false,
+            flushes_too: false,
         };
         let mut volume = Fat32::mount(disk, clock).unwrap();
         countdown.set(Some(position));
