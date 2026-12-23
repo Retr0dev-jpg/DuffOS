@@ -15,7 +15,8 @@ use super::{GptError, GptPartition, Guid, MIN_ENTRY_SIZE, MIN_HEADER_SIZE, Table
 use crate::block::{BlockDevice, BlockError, SECTOR_SIZE, units_in};
 use crate::bytes::{put_u32, put_u64, u32_at, u64_at};
 use crate::crc::crc32;
-use crate::mbr::PartitionKind;
+use crate::mbr::{self, MbrError, PartitionKind};
+use crate::probe::{self, Content};
 
 /// Entries of a new table: as many as every other tool makes.
 const NEW_ENTRIES: usize = 128;
@@ -60,6 +61,71 @@ impl fmt::Display for TableError {
             TableError::Full => "the partition table is full",
             TableError::NoSuchPartition => "no such partition",
         })
+    }
+}
+
+/// Why the primary copy of a table was not put in order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RestoreError {
+    /// The disk reported an error. If it was while the table was read, nothing
+    /// was written.
+    Disk(BlockError),
+    /// The beginning of the disk says that there is something else on it: a
+    /// partition table of the older kind, or a volume. The backup copy is what
+    /// was there before then.
+    SomethingElse,
+    /// The backup copy cannot be used for this.
+    Table(GptError),
+}
+
+impl fmt::Display for RestoreError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            RestoreError::Disk(error) => write!(f, "disk error ({error})"),
+            RestoreError::SomethingElse => f.write_str("the disk begins with something else"),
+            RestoreError::Table(error) => write!(f, "{error}"),
+        }
+    }
+}
+
+impl From<BlockError> for RestoreError {
+    fn from(error: BlockError) -> Self {
+        RestoreError::Disk(error)
+    }
+}
+
+/// Puts the primary copy of the partition table of a disk in order, from the
+/// backup copy. For a disk of which [`read`](super::read) says that it had to
+/// use that one, and whose partitions have turned out to be what the table says
+/// they are. Nothing is written if the primary copy is in order.
+///
+/// Whichever moment the power is cut at, the backup copy is in order, or the
+/// primary one already is.
+pub fn restore_primary<D: BlockDevice>(device: &mut D) -> Result<(), RestoreError> {
+    // Whoever gives a disk another kind of table, or makes one volume of all of
+    // it, may leave the backup copy where it is. The sectors of the primary one
+    // can belong to anything then, the program that starts the computer too.
+    let other_table = match mbr::read(device) {
+        Ok(partitions) => {
+            !partitions.is_empty() && partitions.iter().all(|partition| partition.kind != PartitionKind::PROTECTIVE)
+        }
+        Err(MbrError::NoTable) => false,
+        Err(MbrError::Corrupt(_)) => true,
+        Err(MbrError::Disk(error)) => return Err(error.into()),
+    };
+    if other_table || !matches!(probe::look(device)?, Content::Unknown | Content::Empty) {
+        return Err(RestoreError::SomethingElse);
+    }
+    let table = Table::read(device).map_err(|error| match error {
+        GptError::Disk(error) => RestoreError::Disk(error),
+        error => RestoreError::Table(error),
+    })?;
+    match TableCopy::read(device, table.copy.sector_bytes, PRIMARY_HEADER) {
+        Ok(_) => Ok(()),
+        // It is not damaged, or nobody knows: a disk that does not even give
+        // it back needs to be copied, and not to be written to.
+        Err(GptError::Disk(error)) => Err(error.into()),
+        Err(_) => Ok(table.write(device)?),
     }
 }
 
@@ -854,6 +920,133 @@ mod tests {
             }
         }
         assert!(taken_as_they_are > 500, "{taken_as_they_are}");
+    }
+
+    #[test]
+    fn a_damaged_primary_copy_is_put_in_order() {
+        for sector_bytes in [512, 4096] {
+            let sector = sector_bytes as usize;
+            let mut sound = disk(4, sector_bytes);
+            let mut table = Table::new(&sound, DISK).unwrap();
+            table.add(&part(1, 2048, 4096)).unwrap();
+            table.write(&mut sound).unwrap();
+            let damaged = |place: usize, length: usize| {
+                let mut disk = sound.clone();
+                disk.as_mut_slice()[place..place + length].fill(0xA5);
+                disk
+            };
+            let restore = |disk: &mut MemoryDisk| restore_primary(&mut Whole::new(disk).unwrap());
+            // The header, a byte of it, an entry, and all of the copy.
+            for (place, length) in [(sector, sector), (sector + 60, 1), (2 * sector + 40, 4), (sector, sector + 16384)] {
+                let mut disk = damaged(place, length);
+                assert!(gpt::read(&mut disk).unwrap().from_backup);
+                // At every moment there is the same table.
+                for mut state in states_after_a_cut(&disk, &Table::read(&mut disk.clone()).unwrap()) {
+                    assert_eq!(gpt::read(&mut state).unwrap().partitions, table.partitions());
+                }
+                assert_eq!(restore(&mut disk), Ok(()));
+                assert!(disk.as_slice() == sound.as_slice());
+                // The second time there is nothing to do.
+                let writes = disk.writes;
+                assert_eq!(restore(&mut disk), Ok(()));
+                assert_eq!(disk.writes, writes);
+            }
+            // The first sector is nobody's business here, and a disk that has
+            // lost it as well gets its table all the same.
+            let mut disk = damaged(sector, sector);
+            disk.as_mut_slice()[..sector].fill(0);
+            assert_eq!(restore(&mut disk), Ok(()));
+            assert!(disk.as_slice()[..sector].iter().all(|&byte| byte == 0));
+            assert!(disk.as_slice()[sector..] == sound.as_slice()[sector..]);
+        }
+    }
+
+    #[test]
+    fn a_table_that_was_left_over_is_not_put_back() {
+        let mut sound = disk(4, 512);
+        let mut table = Table::new(&sound, DISK).unwrap();
+        table.add(&part(1, 2048, 4096)).unwrap();
+        table.write(&mut sound).unwrap();
+        // One entry of an older table, of this kind.
+        let with_entry = |number: usize, kind: u8, first: u32, sectors: u32| {
+            let mut disk = without_copy(&sound, false);
+            let entry = &mut disk.as_mut_slice()[446 + number * 16..][..16];
+            entry[4] = kind;
+            put_u32(entry, 8, first);
+            put_u32(entry, 12, sectors);
+            disk
+        };
+        let refused = |mut disk: MemoryDisk, expected: RestoreError| {
+            let (before, writes) = (disk.as_slice().to_vec(), disk.writes);
+            assert_eq!(restore_primary(&mut disk), Err(expected));
+            assert_eq!(disk.writes, writes);
+            assert!(disk.as_slice() == before);
+        };
+        // The disk was divided anew in the older way, or so that no part of it
+        // makes sense here.
+        refused(with_entry(0, 0x83, 63, 4000), RestoreError::SomethingElse);
+        refused(with_entry(0, 0x83, 63, 40_000), RestoreError::SomethingElse);
+        // Both tables at once, for a system that knows the older one alone.
+        let mut both = with_entry(1, 0x0C, 2048, 2048);
+        assert_eq!(restore_primary(&mut both), Ok(()));
+        assert!(!gpt::read(&mut both).unwrap().from_backup);
+
+        // The whole disk is one volume now.
+        let mut volume = without_copy(&sound, false);
+        volume.as_mut_slice()[..512].copy_from_slice(&crate::fat32::bpb::tests::boot_sector(8000, 1));
+        refused(volume, RestoreError::SomethingElse);
+        // The backup copy cannot be used either, or a partition is where the
+        // primary one goes.
+        refused(without_copy(&without_copy(&sound, false), true), RestoreError::Table(GptError::NoTable));
+        let mut in_the_way = Table::read(&mut sound.clone()).unwrap();
+        put_u64(&mut in_the_way.copy.entries, field::FIRST, 20);
+        let mut disk = disk(4, 512);
+        in_the_way.write(&mut disk).unwrap();
+        refused(without_copy(&disk, false), RestoreError::Table(GptError::Corrupt("no room for the two copies")));
+    }
+
+    #[test]
+    fn a_disk_that_cannot_read_its_table_gets_none() {
+        /// Fails for one sector, or for all writes.
+        struct Bad(MemoryDisk, Option<u64>);
+
+        impl BlockDevice for Bad {
+            fn sector_count(&self) -> u64 {
+                self.0.sector_count()
+            }
+
+            fn read(&mut self, lba: u64, buffer: &mut [u8]) -> Result<(), BlockError> {
+                let end = lba + (buffer.len() / SECTOR_SIZE) as u64;
+                match self.1 {
+                    Some(bad) if (lba..end).contains(&bad) => Err(BlockError::DeviceError),
+                    _ => self.0.read(lba, buffer),
+                }
+            }
+
+            fn write(&mut self, lba: u64, data: &[u8]) -> Result<(), BlockError> {
+                if self.1.is_none() { Err(BlockError::DeviceError) } else { self.0.write(lba, data) }
+            }
+
+            fn flush(&mut self) -> Result<(), BlockError> {
+                self.0.flush()
+            }
+        }
+
+        let mut sound = disk(4, 512);
+        let mut table = Table::new(&sound, DISK).unwrap();
+        table.add(&part(1, 2048, 4096)).unwrap();
+        table.write(&mut sound).unwrap();
+        let writes = sound.writes;
+        for bad in [Some(1), Some(5), None] {
+            let mut disk = Bad(without_copy(&sound, false), bad);
+            if bad == Some(5) {
+                // Not the header: that one is in order, an entry cannot be read.
+                disk.0 = sound.clone();
+            }
+            assert!(gpt::read(&mut disk).unwrap().from_backup);
+            assert_eq!(restore_primary(&mut disk), Err(RestoreError::Disk(BlockError::DeviceError)));
+            assert_eq!(disk.0.writes, writes);
+        }
     }
 
     #[test]

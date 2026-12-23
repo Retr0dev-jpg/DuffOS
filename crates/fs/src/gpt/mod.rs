@@ -9,11 +9,12 @@
 //! 512 bytes, as every address in this crate is.
 //!
 //! [`read`] is for whoever wants to know what is on a disk. [`Table`] is for
-//! making a table and for changing one.
+//! making a table and for changing one, and [`restore_primary`] for putting a
+//! damaged one in order.
 
 mod write;
 
-pub use write::{Table, TableError};
+pub use write::{RestoreError, Table, TableError, restore_primary};
 
 use alloc::string::String;
 use alloc::vec;
