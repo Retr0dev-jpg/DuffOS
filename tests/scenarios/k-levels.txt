@@ -16,7 +16,36 @@ line "crash keys"
 wait-serial "movements" 20
 wait-serial "shell? /> " 20
 type "the quick brown fox jumps over the lazy dog"
+mouse-to 700 600
 mouse-to 180 250
+mouse-right-click
+wait-serial "desktop| menu at " 10
+key esc
+wait-serial "desktop| menu closed" 10
+mouse-to 700 600
+mouse-to 180 250
+mouse-right-click
+wait-serial "desktop| menu at " 10
+key esc
+wait-serial "desktop| menu closed" 10
+mouse-to 700 600
+mouse-to 180 250
+mouse-right-click
+wait-serial "desktop| menu at " 10
+key esc
+wait-serial "desktop| menu closed" 10
+mouse-to 700 600
+mouse-to 180 250
+mouse-right-click
+wait-serial "desktop| menu at " 10
+key esc
+wait-serial "desktop| menu closed" 10
+mouse-to 700 600
+mouse-to 180 250
+mouse-right-click
+wait-serial "desktop| menu at " 10
+key esc
+wait-serial "desktop| menu closed" 10
 mouse-to 700 600
 mouse-to 180 250
 mouse-right-click
@@ -46,7 +75,36 @@ line "crash keys"
 wait-serial "movements" 20
 wait-serial "shell? /> " 20
 type "the quick brown fox jumps over the lazy dog"
+mouse-to 700 600
 mouse-to 180 250
+mouse-right-click
+wait-serial "desktop| menu at " 10
+key esc
+wait-serial "desktop| menu closed" 10
+mouse-to 700 600
+mouse-to 180 250
+mouse-right-click
+wait-serial "desktop| menu at " 10
+key esc
+wait-serial "desktop| menu closed" 10
+mouse-to 700 600
+mouse-to 180 250
+mouse-right-click
+wait-serial "desktop| menu at " 10
+key esc
+wait-serial "desktop| menu closed" 10
+mouse-to 700 600
+mouse-to 180 250
+mouse-right-click
+wait-serial "desktop| menu at " 10
+key esc
+wait-serial "desktop| menu closed" 10
+mouse-to 700 600
+mouse-to 180 250
+mouse-right-click
+wait-serial "desktop| menu at " 10
+key esc
+wait-serial "desktop| menu closed" 10
 mouse-to 700 600
 mouse-to 180 250
 mouse-right-click
