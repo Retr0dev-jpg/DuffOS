@@ -310,11 +310,11 @@ impl<B: AsRef<[u8]>> Animation<B> {
             rows(&mut self.sheet, &last).flatten().for_each(|pixel| *pixel = under.next().unwrap_or_default());
         }
         self.under.clear();
-        if frame.afterwards == Afterwards::Undone {
-            for row in rows(&mut self.sheet, &frame) {
-                self.under.try_reserve(row.len()).map_err(|_| PictureError::NoMemory)?;
-                self.under.extend_from_slice(row);
-            }
+        // Under the first one is nothing, and that need not be kept.
+        if frame.afterwards == Afterwards::Undone && self.shown > 0 {
+            let count = rows(&mut self.sheet, &frame).map(|row| row.len()).sum();
+            self.under.try_reserve_exact(count).map_err(|_| PictureError::NoMemory)?;
+            rows(&mut self.sheet, &frame).for_each(|row| self.under.extend_from_slice(row));
         }
         self.last = Some(frame);
         self.lay(&frame)?;
@@ -330,10 +330,6 @@ impl<B: AsRef<[u8]>> Animation<B> {
         if !(1..=8).contains(&bits) {
             return Err(PictureError::CONTRADICTS);
         }
-        if frame.size.pixels() == 0 {
-            return Ok(());
-        }
-
         let mut row = Vec::new();
         row.try_reserve_exact(frame.size.width as usize).map_err(|_| PictureError::NoMemory)?;
         row.resize(frame.size.width as usize, 0);
@@ -342,8 +338,9 @@ impl<B: AsRef<[u8]>> Animation<B> {
         let mut pieces = Pieces { bytes, at: frame.data + 1 };
         let mut data: &[u8] = &[];
         let mut stuck = false;
-        // What is behind the last pixel is of no interest.
-        while number < frame.size.height {
+        // What is behind the last pixel that is seen is of no interest.
+        let count = rows_until_all_is_seen(&self.sheet, frame);
+        while number < count {
             let result = decoder.decode_bytes(data, &mut row[filled..]);
             data = &data[result.consumed_in..];
             filled += result.consumed_out;
@@ -387,6 +384,21 @@ fn rows<'a>(sheet: &'a mut Picture, frame: &Frame) -> impl Iterator<Item = &'a m
     sheet.pixels[rows.start * width..rows.end * width].chunks_exact_mut(width).map(move |row| &mut row[columns.clone()])
 }
 
+/// How many rows of a picture have to be unpacked until all of it lies on the sheet
+/// that ever will. In a file of a megabyte there is room for a picture with sides of
+/// 65,535 pixels, of which nobody has to see more than a corner.
+fn rows_until_all_is_seen(sheet: &Picture, frame: &Frame) -> u32 {
+    let rows = covered(frame.top, frame.size.height, sheet.height).len() as u32;
+    if covered(frame.left, frame.size.width, sheet.width).is_empty() {
+        0
+    } else if frame.interlaced && rows > 1 {
+        // The odd rows come last, behind all of the even ones.
+        frame.size.height.div_ceil(2) + rows / 2
+    } else {
+        rows
+    }
+}
+
 /// Lays a row of a picture onto the sheet, the one with that number in the file.
 fn lay_row(sheet: &mut Picture, frame: &Frame, number: u32, row: &[u8], palette: &[u32; 256]) {
     let y = frame.top + if frame.interlaced { interlaced(number, frame.size.height) } else { number };
@@ -413,4 +425,30 @@ fn interlaced(mut number: u32, height: u32) -> u32 {
         number -= rows;
     }
     1 + 2 * number
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn no_row_is_unpacked_that_nobody_sees() {
+        let sheet = Picture { width: 3, height: 9, pixels: Vec::new() };
+        for (left, top, height, interlaced) in (0..5 * 12 * 20 * 2).map(|number| (number % 5, number / 5 % 12, number / 60 % 20, number / 1200 == 1)) {
+            let frame = Frame {
+                left,
+                top,
+                size: Size { width: 2, height },
+                palette: None,
+                interlaced,
+                transparent: None,
+                afterwards: Afterwards::Stays,
+                ms: 0,
+                data: 0,
+            };
+            let place = |number| if interlaced { super::interlaced(number, height) } else { number };
+            let last = (0..height).filter(|&number| left < sheet.width && top + place(number) < sheet.height).max();
+            assert_eq!(rows_until_all_is_seen(&sheet, &frame), last.map_or(0, |last| last + 1), "{left}, {top}, {height}, {interlaced}");
+        }
+    }
 }

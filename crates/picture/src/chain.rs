@@ -8,32 +8,38 @@ use alloc::vec::Vec;
 
 use zune_core::bytestream::{ZByteIoError, ZByteReaderTrait, ZSeekFrom};
 
-/// The most parts there are: a head put together here, the data of the picture
-/// as it stands in the file, and an end.
-const PARTS: usize = 3;
-
 pub struct Chain<'a> {
-    parts: [&'a [u8]; PARTS],
-    /// How far it has been read. A decoder may go past the end.
+    parts: &'a [&'a [u8]],
+    /// How many bytes they have together.
+    length: u64,
+    place: Place,
+}
+
+/// How far a chain has been read. A decoder may go past the end.
+#[derive(Clone, Copy, Default)]
+struct Place {
     at: u64,
+    /// The part that is in, or one in front of it, and where that one begins. So
+    /// nobody has to go through all of them for every byte.
+    part: usize,
+    from: u64,
 }
 
 impl<'a> Chain<'a> {
-    pub fn new(parts: [&'a [u8]; PARTS]) -> Self {
-        Self { parts, at: 0 }
-    }
-
-    fn len(&self) -> u64 {
-        self.parts.iter().map(|part| part.len() as u64).sum()
+    pub fn new(parts: &'a [&'a [u8]]) -> Self {
+        Self { parts, length: parts.iter().map(|part| part.len() as u64).sum(), place: Place::default() }
     }
 
     /// What comes next without a gap; nothing at the end.
-    fn rest(&self) -> &'a [u8] {
-        let mut at = self.at;
-        for part in self.parts {
-            match usize::try_from(at).ok().and_then(|at| part.get(at..)) {
+    fn rest(&mut self) -> &'a [u8] {
+        while let Some(part) = self.parts.get(self.place.part) {
+            let within = usize::try_from(self.place.at - self.place.from).unwrap_or(usize::MAX);
+            match part.get(within..) {
                 Some(rest) if !rest.is_empty() => return rest,
-                _ => at = at.saturating_sub(part.len() as u64),
+                _ => {
+                    self.place.from += part.len() as u64;
+                    self.place.part += 1;
+                }
             }
         }
         &[]
@@ -43,15 +49,15 @@ impl<'a> Chain<'a> {
 impl ZByteReaderTrait for Chain<'_> {
     fn read_byte_no_error(&mut self) -> u8 {
         let byte = self.rest().first().copied().unwrap_or_default();
-        self.at = self.at.saturating_add(1);
+        self.place.at = self.place.at.saturating_add(1);
         byte
     }
 
     fn read_exact_bytes(&mut self, buffer: &mut [u8]) -> Result<(), ZByteIoError> {
-        let from = self.at;
+        let from = self.place;
         let count = self.read_bytes(buffer)?;
         if count < buffer.len() {
-            self.at = from;
+            self.place = from;
             return Err(ZByteIoError::NotEnoughBytes(count, buffer.len()));
         }
         Ok(())
@@ -66,50 +72,55 @@ impl ZByteReaderTrait for Chain<'_> {
                 break;
             }
             buffer[done..done + count].copy_from_slice(&rest[..count]);
-            self.at += count as u64;
+            self.place.at += count as u64;
             done += count;
         }
         Ok(done)
     }
 
     fn peek_bytes(&mut self, buffer: &mut [u8]) -> Result<usize, ZByteIoError> {
-        let from = self.at;
+        let from = self.place;
         let count = self.read_bytes(buffer);
-        self.at = from;
+        self.place = from;
         count
     }
 
     fn peek_exact_bytes(&mut self, buffer: &mut [u8]) -> Result<(), ZByteIoError> {
-        let from = self.at;
+        let from = self.place;
         let result = self.read_exact_bytes(buffer);
-        self.at = from;
+        self.place = from;
         result
     }
 
     fn z_seek(&mut self, to: ZSeekFrom) -> Result<u64, ZByteIoError> {
-        self.at = match to {
+        let at = match to {
             ZSeekFrom::Start(at) => Some(at),
-            ZSeekFrom::Current(by) => self.at.checked_add_signed(by),
-            ZSeekFrom::End(by) => self.len().checked_add_signed(by),
+            ZSeekFrom::Current(by) => self.place.at.checked_add_signed(by),
+            ZSeekFrom::End(by) => self.length.checked_add_signed(by),
         }
         .ok_or(ZByteIoError::SeekError("in front of the beginning"))?;
-        Ok(self.at)
+        // Whoever goes back to another part looks for it from the first one on.
+        self.place = if at < self.place.from { Place { at, ..Place::default() } } else { Place { at, ..self.place } };
+        Ok(at)
     }
 
     fn is_eof(&mut self) -> Result<bool, ZByteIoError> {
-        Ok(self.at >= self.len())
+        Ok(self.place.at >= self.length)
     }
 
     fn z_position(&mut self) -> Result<u64, ZByteIoError> {
-        Ok(self.at)
+        Ok(self.place.at)
     }
 
     fn read_remaining(&mut self, sink: &mut Vec<u8>) -> Result<usize, ZByteIoError> {
         let before = sink.len();
-        while !self.rest().is_empty() {
+        loop {
             let rest = self.rest();
+            if rest.is_empty() {
+                break;
+            }
             sink.extend_from_slice(rest);
-            self.at += rest.len() as u64;
+            self.place.at += rest.len() as u64;
         }
         Ok(sink.len() - before)
     }
@@ -121,7 +132,7 @@ mod tests {
 
     #[test]
     fn the_parts_are_read_as_one() {
-        let mut chain = Chain::new([b"ab", b"", b"cdef"]);
+        let mut chain = Chain::new(&[b"ab", b"", b"cdef"]);
         let mut buffer = [0; 3];
         assert_eq!(chain.peek_bytes(&mut buffer).unwrap(), 3);
         assert_eq!(&buffer, b"abc");

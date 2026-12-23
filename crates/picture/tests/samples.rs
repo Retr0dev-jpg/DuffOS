@@ -495,6 +495,11 @@ fn a_gif_is_read_by_the_rules_of_gif() {
     let shown = all(&[&head[..], &far, b";"].concat(), 9).unwrap();
     assert_eq!(shown.len(), 2);
     assert_eq!(shown[1].0.pixels, [0xFFFF_FFFF, 0]);
+    // Nor does anybody wait for what of that one lies below the sheet.
+    let high = [&b"\x2C\0\0\0\0\x01\0\xFF\xFF\0"[..], &one].concat();
+    let shown = all(&[&head[..], &picture(1, &one), &high, b";"].concat(), 9).unwrap();
+    assert_eq!(shown.len(), 2);
+    assert_eq!(shown[1].0.pixels, [0xFFFF_FFFF; 2]);
     // Something is said about nothing, by a program with a name of any length.
     assert_eq!(read(&[b"\x21\xFE\x03abc\x01d\0", b"\x21\xFF\0", &picture(1, &one)]).unwrap().pixels, [0, 0xFFFF_FFFF]);
 
@@ -575,6 +580,38 @@ fn a_jpeg_ends_where_it_says() {
         assert!(decode(&[&bytes[..], b"\xFF\xD8more\0\0"].concat(), LIMIT) == decode(&bytes, LIMIT), "{name}");
         assert_eq!(decode(&bytes[..bytes.len() - 1], LIMIT), Err(PictureError::Damaged("the data ends too early")), "{name}");
     }
+}
+
+#[test]
+fn a_jpeg_may_have_descriptions_anywhere() {
+    let description = b"\xFF\xFE\0\x06\xFF\xD9\xFF\xDA";
+    for name in ["420.jpg", "420-steps.jpg", "444-steps.jpg", "restart.jpg", "apart.jpg", "ycck-steps.jpg"] {
+        let bytes = sample(name);
+        let whole = decode(&bytes, LIMIT);
+        // In front of every segment and of the end, in one or in several.
+        let mut at = 2;
+        while at < bytes.len() {
+            if bytes[at] != 0xFF || matches!(bytes[at + 1], 0 | 0xD0..=0xD7 | 0xFF) {
+                at += 1;
+                continue;
+            }
+            for count in [1, 3] {
+                let described = [&bytes[..at], &description.repeat(count), &bytes[at..]].concat();
+                assert!(decode(&described, LIMIT) == whole, "{name}, {count} at {at}");
+            }
+            if bytes[at + 1] == 0xD9 {
+                break;
+            }
+            at += 2 + usize::from(u16::from_be_bytes([bytes[at + 2], bytes[at + 3]]));
+        }
+        assert_eq!(at, bytes.len() - 2, "{name}");
+    }
+
+    // But not without an end: nobody writes a thousand of them between as many tables.
+    let bytes = sample("420.jpg");
+    let table = &bytes[bytes.windows(2).position(|two| two == [0xFF, 0xDB]).unwrap()..][..69];
+    let apart = [&bytes[..2], &[table, description].concat().repeat(1500), &bytes[2..]].concat();
+    assert_eq!(decode(&apart, LIMIT), Err(PictureError::Damaged("the data contradicts itself")));
 }
 
 #[test]

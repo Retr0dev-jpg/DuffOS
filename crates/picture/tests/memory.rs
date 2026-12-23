@@ -252,6 +252,71 @@ fn a_small_file_does_not_become_a_large_one() {
     assert!(most <= promised(size), "{most}");
 }
 
+/// Puts something behind a scan of a JPEG, in front of the marker with that number,
+/// counted from the first scan.
+fn behind_a_scan(jpeg: &[u8], number: usize, what: &[u8]) -> Vec<u8> {
+    let markers = |two: &[u8]| two[0] == 0xFF && !matches!(two[1], 0 | 0xD0..=0xD7 | 0xFF);
+    let first = jpeg.windows(2).position(|two| two == [0xFF, 0xDA]).unwrap() + 2;
+    let places: Vec<usize> = jpeg[first..].windows(2).enumerate().filter(|(_, two)| markers(two)).map(|(at, _)| first + at).collect();
+    [&jpeg[..places[number]], what, &jpeg[places[number]..]].concat()
+}
+
+#[test]
+fn a_jpeg_does_not_take_more_because_its_file_is_long() {
+    // Descriptions and profiles as they are in front of a picture, 6 MB of them, but
+    // between two scans or behind the last one.
+    let segment = |marker: u8, data: &[u8]| [&[0xFF, marker][..], &(2 + data.len() as u16).to_be_bytes(), data].concat();
+    let profile = segment(0xE2, &[b"ICC_PROFILE\0\x01\x01", vec![7; 60_000].as_slice()].concat());
+    let words = segment(0xE1, &[b"http://ns.adobe.com/xmp/extension/\0", [b'A'; 32].as_slice(), &[0xFF; 8], &vec![7; 60_000]].concat());
+    for name in ["420-steps.jpg", "apart.jpg", "420.jpg"] {
+        let whole = sample(name);
+        let size = probe(&whole).unwrap().1;
+        for piece in [&profile, &words] {
+            for number in [0, 1].into_iter().take(if name == "420.jpg" { 1 } else { 2 }) {
+                let long = behind_a_scan(&whole, number, &piece.repeat(100));
+                let (picture, most) = most(|| decode(&long, size));
+                assert!(picture == decode(&whole, size), "{name}");
+                assert!(most <= promised(size) + 12 * size.pixels() as usize, "{name}: {most}");
+            }
+        }
+    }
+
+    // And what does belong to a picture, once would have been enough.
+    let whole = sample("420.jpg");
+    let size = probe(&whole).unwrap().1;
+    let tables = segment(0xDB, &[&[3][..], &[1; 64]].concat().repeat(1000));
+    let long = [&whole[..2], &tables.repeat(100), &whole[2..]].concat();
+    let (picture, most) = most(|| decode(&long, size));
+    assert!(picture == decode(&whole, size));
+    assert!(most <= promised(size), "{most}");
+}
+
+#[test]
+fn a_gif_whose_pictures_are_undone_takes_two_pictures() {
+    // The same picture several times, each of which is to be undone.
+    let plain = sample("plain.gif");
+    let size = probe(&plain).unwrap().1;
+    let first = plain.iter().position(|&byte| byte == b',').unwrap();
+    let picture = [b"\x21\xF9\x04\x0C\0\0\0\0", &plain[first..plain.len() - 1]].concat();
+    let bytes = [&plain[..first], &picture.repeat(4), b";"].concat();
+
+    // Nothing was there before the first one, so whoever wants no other has it for
+    // the memory of one.
+    let (picture, one) = most(|| decode(&bytes, size));
+    assert!(picture == decode(&plain, size));
+    assert!(one <= promised(size), "{one}");
+    let (count, two) = most(|| {
+        let mut animation = Animation::open(&bytes, size).unwrap();
+        let mut count = 0;
+        while animation.next_picture().is_some() {
+            count += 1;
+        }
+        count
+    });
+    assert_eq!(count, 4);
+    assert!(two <= promised(size) + 4 * size.pixels() as usize, "{two}");
+}
+
 #[test]
 fn a_small_stack_is_enough() {
     for name in ["rgba16-interlaced.png", "palette8.png", "420.jpg", "ycck-steps.jpg", "apart.jpg", "turned-6.jpg", "moving.gif", "v5-32.bmp", "runs-4.bmp"] {

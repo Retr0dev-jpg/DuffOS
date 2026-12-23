@@ -2,13 +2,14 @@
 //!
 //! A JPEG consists of segments: a marker of two bytes, a length and the data.
 //! Behind the segments that open a scan stands the picture, or one pass of it,
-//! packed in bits that belong to no segment. The way through the segments in
-//! front of the picture is ours; the picture is worked out by `zune-jpeg`, which
-//! gets to see those that have to do with it:
+//! packed in bits that belong to no segment. The way through the segments is ours,
+//! in front of the picture and between its passes; the picture is worked out by
+//! `zune-jpeg`, which gets to see those that have to do with it:
 //!
-//! * It keeps what else is in front of the picture, as profiles of colours and
-//!   descriptions, and puts together again after every segment what was spread
-//!   over several. A file of a few megabytes can keep it busy for hours that way.
+//! * It keeps what else is in the file, as profiles of colours and descriptions,
+//!   and puts together again after every segment in front of the picture what was
+//!   spread over several. A file of a few megabytes can keep it busy for hours that
+//!   way, and one of any size takes its size in memory.
 //! * It says nothing when a file ends too early, and makes the rest grey. Whether
 //!   there is an end is looked at here, before any memory is asked for.
 //!
@@ -16,6 +17,7 @@
 //! ([`Turn`]).
 
 use alloc::vec::Vec;
+use core::ops::Range;
 
 use duffos_lang::t;
 use zune_core::colorspace::ColorSpace;
@@ -43,6 +45,13 @@ const ADOBE: u8 = 0xEE;
 /// A marker for the use of a program while it works, without a length.
 const TEMPORARY: u8 = 0x01;
 
+/// The length of a segment with nothing in it.
+const NOTHING: &[u8] = &[0, 2];
+/// In how many stretches the decoder can get to see a file. A picture is made of a
+/// few hundred at the very most: there are no more than a hundred passes, and three
+/// kinds of segments to put in front of one.
+const MOST_STRETCHES: usize = 1000;
+
 /// The segments in front of the picture, one after the other.
 struct Segments<'a> {
     bytes: &'a [u8],
@@ -52,8 +61,21 @@ struct Segments<'a> {
 struct Segment<'a> {
     marker: u8,
     data: &'a [u8],
-    /// All of it, with the marker and the length.
-    whole: &'a [u8],
+    /// Where all of it is, with the marker and the length.
+    place: Range<usize>,
+}
+
+impl Segment<'_> {
+    /// Whether the picture cannot be worked out without it.
+    fn is_needed(&self) -> bool {
+        match self.marker {
+            0xC0..=0xC2 | HUFFMAN_TABLES | DIVISORS | RESTART_INTERVAL | SCAN => true,
+            // Which colours the three or four are.
+            JFIF => self.data.starts_with(b"JFIF\0"),
+            ADOBE => self.data.starts_with(b"Adobe"),
+            _ => false,
+        }
+    }
 }
 
 impl<'a> Segments<'a> {
@@ -75,14 +97,24 @@ impl<'a> Segments<'a> {
             if marker == END {
                 return Err(PictureError::ENDS);
             }
-            let length = rest[from + 2..].first_chunk().ok_or(PictureError::ENDS)?;
-            let to = from + 2 + usize::from(u16::from_be_bytes(*length));
-            let data = rest.get(from + 4..to);
-            let whole = rest.get(from..to).ok_or(PictureError::ENDS)?;
-            self.at += to;
-            return Ok(Segment { marker, data: data.ok_or(PictureError::CONTRADICTS)?, whole });
+            let segment = segment_at(self.bytes, self.at + from)?;
+            self.at = segment.place.end;
+            return Ok(segment);
         }
     }
+}
+
+/// The segment whose marker is at `at`.
+fn segment_at(bytes: &[u8], at: usize) -> Result<Segment<'_>, PictureError> {
+    let &[_, marker, l0, l1] = bytes.get(at..).and_then(<[u8]>::first_chunk).ok_or(PictureError::ENDS)?;
+    // The length counts its own two bytes.
+    let length = usize::from(u16::from_be_bytes([l0, l1]));
+    let data = at + 4..at + 2 + length;
+    if data.is_empty() && length != 2 {
+        return Err(PictureError::CONTRADICTS);
+    }
+    let place = at..data.end;
+    Ok(Segment { marker, data: bytes.get(data).ok_or(PictureError::ENDS)?, place })
 }
 
 /// What is in front of a picture that can be read here.
@@ -172,61 +204,95 @@ pub fn size(bytes: &[u8]) -> Result<Size, PictureError> {
     Head::read(bytes).map(|head| head.turn.size(head.size))
 }
 
-/// The segments in front of the picture that have to do with it, and all that
-/// comes behind them. The number is that of the colours in the first scan.
-fn parts(bytes: &[u8]) -> Result<(Vec<u8>, &[u8], usize), PictureError> {
-    let mut shown = Vec::new();
-    let mut segments = Segments::new(bytes);
-    let mut add = |bytes: &[u8]| {
-        shown.try_reserve(bytes.len()).map_err(|_| PictureError::NoMemory)?;
-        shown.extend_from_slice(bytes);
+/// The stretches of a file the decoder gets to see. They stay where they are: a
+/// photograph can be as large as its file.
+struct Stretches<'a> {
+    bytes: &'a [u8],
+    all: Vec<&'a [u8]>,
+    /// Where in the file the last one ends; nothing if it is not from the file.
+    end: Option<usize>,
+}
+
+impl<'a> Stretches<'a> {
+    fn push(&mut self, stretch: &'a [u8]) -> Result<(), PictureError> {
+        if self.all.len() == MOST_STRETCHES {
+            return Err(PictureError::CONTRADICTS);
+        }
+        self.all.try_reserve(1).map_err(|_| PictureError::NoMemory)?;
+        self.all.push(stretch);
         Ok(())
-    };
-    add(&bytes[..2])?;
+    }
+
+    /// Adds a piece of the file. One that begins where the last one ends makes it
+    /// longer.
+    fn add(&mut self, place: Range<usize>) -> Result<(), PictureError> {
+        let end = self.end.replace(place.end);
+        match self.all.last_mut() {
+            Some(last) if end == Some(place.start) => {
+                *last = &self.bytes[place.start - last.len()..place.end];
+                Ok(())
+            }
+            _ => self.push(&self.bytes[place]),
+        }
+    }
+
+    /// Makes a segment with nothing in it of the marker at the end.
+    fn add_nothing(&mut self) -> Result<(), PictureError> {
+        self.end = None;
+        self.push(NOTHING)
+    }
+}
+
+/// What the picture is made of, up to and with the marker that ends a JPEG. The
+/// number is that of the colours in the first scan.
+fn stretches(bytes: &[u8]) -> Result<(Vec<&[u8]>, usize), PictureError> {
+    let mut shown = Stretches { bytes, all: Vec::new(), end: None };
+    let mut segments = Segments::new(bytes);
+    shown.add(0..segments.at)?;
     let colors = loop {
         let segment = segments.next()?;
-        let needed = match segment.marker {
-            0xC0..=0xC2 | HUFFMAN_TABLES | DIVISORS | RESTART_INTERVAL | SCAN => true,
-            // Which colours the three or four are.
-            JFIF => segment.data.starts_with(b"JFIF\0"),
-            ADOBE => segment.data.starts_with(b"Adobe"),
-            _ => false,
-        };
-        if needed {
-            add(segment.whole)?;
+        if segment.is_needed() {
+            shown.add(segment.place)?;
         }
         if segment.marker == SCAN {
             break segment.data.first().copied().unwrap_or_default();
         }
     };
-    Ok((shown, &bytes[segments.at..], usize::from(colors)))
-}
 
-/// What stands behind the first scan, up to and with the marker that ends a JPEG.
-/// Within the packed bits a byte of ones has a zero behind it, so that it is no
-/// marker. A file without that marker was cut off, and nobody can say how much of
-/// the picture is missing.
-fn up_to_the_end(data: &[u8]) -> Result<&[u8], PictureError> {
-    let mut at = 0;
+    // Now the packed bits and what is between two scans. Within the bits a byte of
+    // ones has a zero behind it, so that it is no marker. A file without the marker
+    // of the end was cut off, and nobody can say how much of the picture is missing.
+    let (mut from, mut at) = (segments.at, segments.at);
     loop {
-        at += data.get(at..).unwrap_or_default().iter().position(|&byte| byte == 0xFF).ok_or(PictureError::ENDS)?;
-        at += match data.get(at + 1).copied() {
-            Some(END) => return Ok(&data[..at + 2]),
-            None | Some(0xFF) => 1,
-            Some(0 | FIRST_RESTART..=LAST_RESTART | TEMPORARY) => 2,
-            Some(_) => {
-                let length = data.get(at + 2..).and_then(<[u8]>::first_chunk).ok_or(PictureError::ENDS)?;
-                2 + usize::from(u16::from_be_bytes(*length))
+        at += bytes.get(at..).unwrap_or_default().iter().position(|&byte| byte == 0xFF).ok_or(PictureError::ENDS)?;
+        match bytes.get(at + 1).copied() {
+            Some(END) => {
+                shown.add(from..at + 2)?;
+                return Ok((shown.all, colors.into()));
             }
-        };
+            None | Some(0xFF) => at += 1,
+            Some(0 | FIRST_RESTART..=LAST_RESTART | TEMPORARY) => at += 2,
+            Some(_) => {
+                let segment = segment_at(bytes, at)?;
+                at = segment.place.end;
+                if !segment.is_needed() {
+                    // The bits in front of it end there, so its marker stays. Of
+                    // several in a row that of the first one is enough.
+                    if segment.place.start > from {
+                        shown.add(from..segment.place.start + 2)?;
+                        shown.add_nothing()?;
+                    }
+                    from = at;
+                }
+            }
+        }
     }
 }
 
 pub fn decode(bytes: &[u8], limit: Size) -> Result<Picture, PictureError> {
     let head = Head::read(bytes)?;
     head.turn.size(head.size).check_limit(limit)?;
-    let (shown, data, colors) = parts(bytes)?;
-    let data = up_to_the_end(data)?;
+    let (shown, colors) = stretches(bytes)?;
     let mut pixels = memory::pixels(head.size)?;
     memory::room(head.work_bytes(colors < head.colors.len()))?;
 
@@ -234,7 +300,7 @@ pub fn decode(bytes: &[u8], limit: Size) -> Result<Picture, PictureError> {
         .set_max_width(head.size.width as usize)
         .set_max_height(head.size.height as usize)
         .jpeg_set_out_colorspace(ColorSpace::RGBA);
-    let mut decoder = JpegDecoder::new_with_options(Chain::new([&shown, data, &[]]), options);
+    let mut decoder = JpegDecoder::new_with_options(Chain::new(&shown), options);
     let contradicts = |_| PictureError::CONTRADICTS;
     decoder.decode_headers().map_err(contradicts)?;
     // Of three colours that are red, green and blue already it makes nothing else.

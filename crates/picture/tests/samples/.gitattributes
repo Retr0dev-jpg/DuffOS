@@ -1,4 +1,4 @@
 # Pictures, byte for byte.
 * binary
-make.py text eol=lf
-.gitattributes text eol=lf
+make.py text diff merge eol=lf
+.gitattributes text diff merge eol=lf

@@ -214,6 +214,7 @@ pub fn decode(bytes: &[u8], limit: Size) -> Result<Picture, PictureError> {
     let head = Head::read(bytes)?;
     head.size.check_limit(limit)?;
     let (shown, data, goes_on) = parts(bytes, &head)?;
+    let shown = [&shown, data, END];
     let mut pixels = memory::pixels(head.size)?;
     memory::room(head.work_bytes())?;
 
@@ -230,7 +231,7 @@ pub fn decode(bytes: &[u8], limit: Size) -> Result<Picture, PictureError> {
             .set_max_height(head.size.height as usize)
             .png_set_add_alpha_channel(true)
             .png_set_strip_to_8bit(head.bits == 16);
-        PngDecoder::new_with_options(Chain::new([&shown, data, END]), options)
+        PngDecoder::new_with_options(Chain::new(&shown), options)
             .decode_into(out)
             .map_err(|_| if goes_on { PictureError::CONTRADICTS } else { PictureError::ENDS })?;
         Ok(out[last].iter().any(|&byte| byte != mark))
