@@ -48,6 +48,7 @@ pub fn call(process: &Process, what: u64, a: u64, b: u64) -> Result<u64, Error> 
                 Err(Error::Unknown)
             }
             test::PANIC_WHILE_WRITING => panic_while_writing(),
+            test::PANIC_IN_THE_SCHEDULER => task::panic_in_the_scheduler().map(|()| 0).map_err(|_| Error::NoMemory),
             _ => Err(Error::BadArgument),
         },
         test::FAULT => {

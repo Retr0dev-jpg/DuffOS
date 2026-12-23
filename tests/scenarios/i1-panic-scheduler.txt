@@ -1,0 +1,20 @@
+# The kernel panics in the middle of the scheduler's work, on the only processor there
+# is: the lock of the scheduler is held by the very one that panics. The report cannot say
+# which task it was, for nobody looks at what is half done, and is saved all the same:
+# what writes to the disk then neither waits for a task nor asks the scheduler for one.
+#
+# It is to be run on an NVMe disk as well (`--disk-bus nvme`).
+option qemu -smp 1
+option features test-mirror,crash-test,start-windows
+wait-serial "[  OK  ] Made room on the disk for the report of a panic (/System/Logs/failure.raw, 64 KiB from sector {n} of disk 0)" 120
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "crash scheduler"
+wait-serial "*** DuffOS kernel panic ***" 20
+wait-serial "Reason:   crash requested in the middle of the scheduler's work" 10
+wait-serial "Task:     unknown (the scheduler was in the middle of its work)" 10
+wait-serial "The report was saved; the next start puts it into /System/Logs/failure.txt." 60
+wait-serial "The system is halted. Power the machine off or reset it." 10
+reject-serial "while handling a panic"
+quit
+host-file "/System/Logs/failure.raw" "Reason:   crash requested in the middle of the scheduler's work"

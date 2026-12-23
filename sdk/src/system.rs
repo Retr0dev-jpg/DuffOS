@@ -374,6 +374,12 @@ pub mod test {
         ask(test::PANIC, test::PANIC_WHILE_WRITING, 0).map(|_| ())
     }
 
+    /// A panic while a processor has the scheduler of the kernel to itself: another one
+    /// than the one that panics, if there are several. Does not come back where it works.
+    pub fn panic_in_the_scheduler() -> Result<(), Error> {
+        ask(test::PANIC, test::PANIC_IN_THE_SCHEDULER, 0).map(|_| ())
+    }
+
     /// Changes one bit of what the kernel has noted about the place on the disk
     /// where the report of a panic goes. It has to notice that when it panics.
     pub fn damage_the_report_place() -> Result<(), Error> {

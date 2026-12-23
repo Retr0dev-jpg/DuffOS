@@ -77,7 +77,9 @@
 //! others are halted for good. So nobody who holds a lock ever comes back for what
 //! is behind it, and [`SpinLock::break_open`] and [`Mutex::break_open`] make it free.
 //! That is for the few things a panic still needs, which can be put in order again
-//! whatever became of them, above all the disk ([`crate::crash`]).
+//! whatever became of them, above all the disk ([`crate::crash`]). What the scheduler has
+//! noted cannot: a panic only reads there which task it was in
+//! ([`SpinLock::take_after_panic`]), and has nobody wait or go on.
 //!
 //! # Waiting with interrupts masked
 //!
@@ -218,6 +220,19 @@ impl<T> SpinLock<T> {
         if panic::is_alone() {
             self.holder.store(FREE, Ordering::Release);
         }
+    }
+
+    /// Acquires the lock like [`SpinLock::try_lock`], for the path of a panic, and also
+    /// if one of the processors that were stopped for that has it. That one may have
+    /// been in the middle of a change, so the caller has to want something that only its
+    /// own processor changes. `None` if this processor has the lock itself, or if not
+    /// everybody else has stopped.
+    pub fn take_after_panic(&self) -> Option<SpinGuard<'_, T>> {
+        let _irq = IrqGuard::new();
+        if self.holder.load(Ordering::Relaxed) != percpu::index() as u32 + 1 {
+            self.break_open();
+        }
+        self.try_lock()
     }
 
     /// Keeps the books about the lock, which `cpu` holds by now.

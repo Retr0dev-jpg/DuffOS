@@ -235,7 +235,8 @@ pub mod random {
 /// What [`crate::call::TEST_KERNEL`] can do.
 pub mod test {
     /// `(which)`: a panic in the kernel's own code: a plain one, one over a
-    /// mistake with its locks, or one that finds the log or the disk at work.
+    /// mistake with its locks, or one that finds the log, the disk or the scheduler
+    /// at work.
     pub const PANIC: u64 = 1;
     /// For [`PANIC`]: for no reason but the request.
     pub const PANIC_PLAIN: u64 = 0;
@@ -254,6 +255,9 @@ pub mod test {
     pub const PANIC_IN_A_REQUEST: u64 = 5;
     /// For [`PANIC`]: another task is in the middle of writing a file.
     pub const PANIC_WHILE_WRITING: u64 = 6;
+    /// For [`PANIC`]: a processor has the scheduler to itself, another one than the
+    /// one that panics if there are several.
+    pub const PANIC_IN_THE_SCHEDULER: u64 = 7;
     /// `()`: the kernel writes to memory that is not there.
     pub const FAULT: u64 = 2;
     /// `()`: the kernel uses up its stack.

@@ -71,6 +71,8 @@ mod switch;
 
 use alloc::boxed::Box;
 use core::fmt;
+#[cfg(feature = "crash-test")]
+use core::sync::atomic::AtomicBool;
 use core::sync::atomic::{AtomicUsize, Ordering};
 
 use duffos_kcore::holder::Holder;
@@ -83,6 +85,8 @@ use crate::arch::percpu::{self, MAX_CPUS, PerCpu};
 use crate::arch::smp;
 use crate::mm::paging::MapError;
 use crate::mm::stacks::{self, KernelStack};
+#[cfg(feature = "crash-test")]
+use crate::mm::tlb;
 use crate::mm::tlb::SpaceId;
 use crate::sync::{self, SpinLock};
 use crate::time;
@@ -809,11 +813,61 @@ pub fn switch_count() -> usize {
 }
 
 /// Name of the running task, for the panic screen. Does not wait for a
-/// lock that may never be released: `None` if the scheduler's data is in
-/// use.
+/// lock that may never be released: `None` if this processor was in the middle of the
+/// scheduler's work itself. Another one that was stopped there is no harm: what it may
+/// have left half done is about tasks that wait or begin, and nobody but this processor
+/// changes which one runs here, or takes that out of the table.
 pub fn current_name() -> Option<TaskName> {
-    let mut scheduler = SCHEDULER.try_lock()?;
+    let mut scheduler = SCHEDULER.take_after_panic()?;
     // Until the scheduler is started, all that runs is the boot code, which
     // then becomes the kernel task.
     Some(scheduler.current_task(percpu::this()).map_or(TaskName::from("kernel"), |task| task.name))
+}
+
+/// Test builds only: a panic while a processor has the scheduler to itself. If there are
+/// several, that is another one than the one that panics, and it is stopped with the lock
+/// in its hands. The only one there is panics with the lock in its own. Comes back only if
+/// there is no task to be had.
+#[cfg(feature = "crash-test")]
+pub fn panic_in_the_scheduler() -> Result<(), TaskError> {
+    /// The other processor may take the lock.
+    static MAY: AtomicBool = AtomicBool::new(false);
+    /// It has the lock, and keeps it.
+    static HAS: AtomicBool = AtomicBool::new(false);
+
+    let own = {
+        let _irq = IrqGuard::new();
+        percpu::index()
+    };
+    let Some(other) = percpu::running().map(|(number, _)| number).find(|&number| number != own) else {
+        let _scheduler = SCHEDULER.lock();
+        panic!("crash requested in the middle of the scheduler's work");
+    };
+    spawn_on(other, "crash-test", || {
+        while !MAY.load(Ordering::SeqCst) {
+            cpu::pause();
+        }
+        let _scheduler = SCHEDULER.lock();
+        HAS.store(true, Ordering::SeqCst);
+        loop {
+            cpu::pause();
+        }
+    })?;
+    // This task may have been moved to that processor meanwhile. When it has slept it is
+    // given another one, for the new task is busy there. Once interrupts are masked it
+    // stays where it is.
+    let _irq = loop {
+        let irq = IrqGuard::new();
+        if percpu::index() != other {
+            break irq;
+        }
+        drop(irq);
+        sleep_ms(1);
+    };
+    MAY.store(true, Ordering::SeqCst);
+    while !HAS.load(Ordering::SeqCst) {
+        tlb::serve();
+        cpu::pause();
+    }
+    panic!("crash requested while another processor is in the middle of the scheduler's work");
 }

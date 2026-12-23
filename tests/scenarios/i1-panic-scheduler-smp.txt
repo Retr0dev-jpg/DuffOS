@@ -1,0 +1,21 @@
+# The kernel panics while another of four processors is in the middle of the scheduler's
+# work, which is stopped with the lock in its hands and never lets go of it. The report
+# says all the same which task it was that panicked, and is saved.
+#
+# It is to be run on an NVMe disk as well (`--disk-bus nvme`).
+option qemu -smp 4
+option features test-mirror,crash-test,start-windows
+wait-serial "[  OK  ] Started 3 further processors" 120
+wait-serial "[  OK  ] Made room on the disk for the report of a panic (/System/Logs/failure.raw, 64 KiB from sector {n} of disk 0)" 20
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "crash scheduler"
+wait-serial "*** DuffOS kernel panic ***" 20
+wait-serial "Reason:   crash requested while another processor is in the middle of the scheduler's work" 10
+wait-serial "Processor: {n} of 4 (numbered from 0)" 10
+wait-serial "Task:     Command Prompt" 10
+wait-serial "The report was saved; the next start puts it into /System/Logs/failure.txt." 60
+wait-serial "The system is halted. Power the machine off or reset it." 10
+reject-serial "while handling a panic"
+quit
+host-file "/System/Logs/failure.raw" "Task:     Command Prompt"
