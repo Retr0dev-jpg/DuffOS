@@ -858,6 +858,22 @@ mod tests {
         // Without a physical range the numbers themselves are the length.
         let items = [0x65, 0x11, 0x25, 0x64, 0x09, 0x30, 0x75, 0x08, 0x95, 0x01, 0x81, 0x02];
         assert_eq!(fields(&items)[0].length(), 100_000);
+        // From one centimetre in front of the edge to nine behind it.
+        let items = [0x65, 0x11, 0x25, 0x64, 0x35, 0xFF, 0x45, 0x09, 0x09, 0x30, 0x75, 0x08, 0x95, 0x01, 0x81, 0x02];
+        assert_eq!(fields(&items)[0].length(), 10_000);
+    }
+
+    #[test]
+    fn only_what_changes_and_comes_from_the_device_says_what_the_user_does() {
+        // The same button four times: from the device, one that never changes, for
+        // the device, and how it is set up.
+        let button = |main: [u8; 2]| [&[0x09, 0x01][..], &main].concat();
+        let start = [0x05, 0x09, 0x25, 0x01, 0x75, 0x01, 0x95, 0x01];
+        let items = [&start, &button([0x81, 0x02])[..], &button([0x81, 0x03]), &button([0x91, 0x02]), &button([0xB1, 0x02])].concat();
+        let descriptor = parse(&[&MOUSE, &items[..], &[0xC0]].concat()).unwrap();
+        assert_eq!(descriptor.fields.len(), 4);
+        assert_eq!(descriptor.fields.iter().map(Field::is_input).collect::<Vec<_>>(), [true, false, false, false]);
+        assert_eq!(descriptor.inputs()[0].fields, [&descriptor.fields[0]]);
     }
 
     #[test]

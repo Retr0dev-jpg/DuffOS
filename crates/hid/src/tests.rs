@@ -444,6 +444,11 @@ fn a_touch_screen() {
     assert_eq!((map.report, map.contacts.len()), (1, 2));
     // 12.05 by 9.06 inches.
     assert_eq!(map.size(), Some((30607, 23012)));
+    // A width alone is no size: here the unit is gone for Y.
+    let mut without_height = samples::TOUCH_SCREEN.to_vec();
+    let y = without_height.windows(2).position(|items| items == [0x09, 0x31]).unwrap();
+    without_height.splice(y..y, [0x65, 0x00]);
+    assert_eq!(contacts(&without_height).size(), None);
     assert_eq!(map.settings.most_contacts.map(|place| place.report), Some(2));
     assert_eq!(map.settings.certificate, Some(0x44));
     assert!(map.count.is_some() && map.scan_time.is_some() && map.contacts[0].width.is_some());
@@ -623,6 +628,24 @@ fn a_touch_screen_that_does_not_count() {
     assert_eq!(reader.report(&[0, 0, 0]), None);
     assert_eq!(reader.report(&[1, 100, 50]), placed(65535, 32767, 0, 1));
     assert_eq!(reader.report(&[0, 0, 0]), placed(65535, 32767, 0, 0));
+    // And once more.
+    assert_eq!(reader.report(&[1, 0, 100]), placed(0, 65535, 0, 1));
+    assert_eq!(reader.report(&[0, 0, 0]), placed(0, 65535, 0, 0));
+
+    // Two fingers, and still no number and no count: a finger is known by its
+    // place in the report.
+    let finger = [
+        0x05, 0x0D, 0x09, 0x22, 0xA1, 0x02, 0x09, 0x42, 0x81, 0x02, 0x05, 0x01, 0x09, 0x30, 0x81, 0x02, 0x09, 0x31, 0x81, 0x02, 0xC0,
+    ];
+    let screen = [0x05, 0x0D, 0x09, 0x04, 0xA1, 0x01, 0x25, 0x64, 0x75, 0x08, 0x95, 0x01];
+    let mut reader = TouchReader::new(contacts(&[&screen[..], &finger, &finger, &[0xC0]].concat()));
+    assert_eq!(reader.report(&[1, 100, 0, 0, 0, 0]), placed(65535, 0, 0, 1));
+    assert_eq!(reader.report(&[1, 100, 0, 1, 50, 50]), None);
+    // The first one is lifted: the second one does not go on with its touch.
+    assert_eq!(reader.report(&[0, 100, 0, 1, 50, 50]), placed(65535, 0, 0, 0));
+    assert_eq!(reader.report(&[0, 0, 0, 1, 60, 60]), None);
+    assert_eq!(reader.report(&[0, 0, 0, 0, 0, 0]), None);
+    assert_eq!(reader.report(&[0, 0, 0, 1, 0, 100]), placed(0, 65535, 0, 1));
 }
 
 #[test]

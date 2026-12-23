@@ -165,6 +165,7 @@ mod tests {
         assert_eq!(usages.position(Usage::Y), None);
         assert!(usages.any_between(page::BUTTON, 3, 9));
         assert!(!usages.any_between(page::BUTTON, 4, 9));
+        assert!(usages.any_between(page::BUTTON, 0, 1) && !usages.any_between(page::BUTTON, 0, 0));
         assert!(!usages.any_between(page::KEYBOARD, 0, u16::MAX));
     }
 
