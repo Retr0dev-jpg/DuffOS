@@ -45,10 +45,12 @@ shot d8-snap-2-half-and-quarter
 
 # A click on the title changes nothing. Dragged by it the window has the size
 # from before again, and the pointer holds it at the same part of its title.
-mouse-to 200 16
+# (It is clicked on somewhere else, so that the two are no double click, however
+# slowly the clock of a busy machine goes.)
+mouse-to 260 16
 mouse-click
 wait-serial "desktop| focus 2" 10
-sleep 700
+mouse-to 200 16
 mouse-drag-to 500 300
 wait-serial "desktop| window 2 frame 293 284 658 450" 10
 reject-serial "desktop| window 2 frame 598 282"
