@@ -26,7 +26,9 @@ wait-serial "desktop| menu closed" 10
 mouse-to 900 500
 mouse-click
 wait-serial "desktop| focus 2" 10
-key esc
+key ret
+wait-serial "shell| the: unknown command" 10
+wait-serial "shell? /> " 10
 line "crash keys"
 wait-serial "desktop| to the screen: {n} keys: half within {n:quiet} us, nine in ten within {n} us" 20
 wait-serial "desktop| to the screen: {n} clicks: half within {n:click} us" 10
@@ -54,7 +56,9 @@ wait-serial "desktop| menu closed" 10
 mouse-to 900 500
 mouse-click
 wait-serial "desktop| focus 2" 10
-key esc
+key ret
+wait-serial "shell| the: unknown command" 10
+wait-serial "shell? /> " 10
 line "crash keys"
 wait-serial "desktop| to the screen: {n} keys: half within {n:busy-quiet} us, nine in ten within {n} us" 20
 wait-serial "desktop| to the screen: {n} clicks: half within {n:busy-click} us" 10
