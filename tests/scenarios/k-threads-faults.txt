@@ -1,7 +1,8 @@
 # Phase 7, step 4.10: a program with several threads does what a kernel falls over that looks
 # at the memory of a program once and uses it later. One thread gives memory back while another
 # one hands it to calls, thousands of times; a program ends while its threads are in the middle
-# of calls; and what cannot be asked for is refused.
+# of calls; numbers at the edges of what there can be are handed to every call; and what cannot be
+# asked for is refused.
 #
 # With four processors, so that it happens at the same time and not by turns.
 option qemu -smp 4
@@ -17,6 +18,19 @@ wait-serial "shell| faults: a thread as the kernel says: refused (the memory nam
 wait-serial "shell| faults: waiting for a thread that I do not have: refused (" 20
 wait-serial "shell| faults: waiting at a number in the kernel: refused (the memory named is not the program's to use)" 20
 wait-serial "shell| faults: every one was refused, and I am still here." 20
+wait-serial "shell? /> " 20
+
+# Numbers at the edges of what there can be, for every call and from all threads at once. A wait
+# that lasts nearly for ever is one of them: the kernel reckons in another measure how long that
+# is, and a product that does not fit any more would stop it.
+line "/samples/faults.app edges"
+wait-serial "shell| faults: I waited nearly for ever, and each time only until something came." 60
+wait-serial "shell| faults: {n} calls were answered, to {n} threads, and I am still here." 60
+wait-serial "shell? /> " 20
+line "crash event"
+wait-serial "shell| Waiting for a key, nearly for ever." 20
+key a
+wait-serial "shell| I waited nearly for ever, until something came." 20
 wait-serial "shell? /> " 20
 
 # The registers for vectors belong to each thread.
@@ -46,6 +60,15 @@ wait-serial "shell| /samples/faults.app: the system ended it: it tried to read f
 wait-serial ", which is memory it does not have (page fault at instruction 0x4000004" 20
 wait-serial "shell? /> " 20
 
+# Something long from all threads at once, which the kernel has to keep for as long as it works on
+# it: not all of it at the same time, or there is no memory left for any program, and for good.
+line "/samples/faults.app long-data"
+wait-serial "times something long was handed over, and each time it was looked at." 120
+wait-serial "shell? /> " 20
+line "crash programs 1 /samples/hello.app"
+wait-serial "/samples/hello.app was started 1 times: 1 ended with code 0, 0 in another way, 0 did not start." 60
+wait-serial "shell? /> " 20
+
 # The end in the middle of calls. What they had begun is over, and nothing is left of it.
 line "/samples/faults.app leave"
 wait-serial "shell? /> " 30
@@ -62,6 +85,10 @@ reject-serial "THAT IS NOT WHAT I EXPECTED"
 reject-serial "I GAVE"
 reject-serial "A PICTURE"
 reject-serial "A THREAD STARTED"
+reject-serial "A WAIT DID NOT GO ON"
+reject-serial "I CANNOT WAIT"
+reject-serial "I GET "
+reject-serial "CALLS ONLY"
 reject-serial "[FAILED]"
 reject-serial "kernel panic"
 reject-serial "by force"
