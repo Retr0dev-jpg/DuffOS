@@ -284,12 +284,13 @@ impl Liar {
                 self.list(&[int((at / 4) << 16 | 0xffff), int(at % 4), source, int(if at % 3 == 0 { 20 + at } else { 0 })])
             })
             .collect();
-        let objects: [(&str, Bytes); 26] = [
+        let objects: [(&str, Bytes); 27] = [
             ("_ADR", int(self.dice.below(3) as u64 * 0x1_0000)),
             ("_AC0", int(3500)),
             ("_AC1", int(3300)),
             ("_BBN", int(0)),
             ("_BCL", self.list(&numbers(&[100, 50, 0, 25, 50, 75, 100]))),
+            ("_BCM", int(0)),
             ("_BIF", self.list(&[numbers(&facts), words.to_vec()].concat())),
             ("_BIX", self.list(&[numbers(&[0]), numbers(&facts[..7]), numbers(&[123, 0, 0, 0, 0, 0, 1, 1]), words.to_vec()].concat())),
             ("_BST", self.list(&numbers(&state))),

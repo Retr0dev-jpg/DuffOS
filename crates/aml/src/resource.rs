@@ -30,11 +30,14 @@ pub enum Resource {
     /// A channel for transfers. `request` is there for the lines of newer
     /// controllers, which are not tied to a channel.
     Dma { channel: u16, request: Option<u16> },
-    /// Ports. The length can be 0x10000.
+    /// Ports. The length can be 0x10000. For this and all others with a
+    /// length, the end can be worked out by adding it: a range that goes over
+    /// the last address is left out.
     Io { base: u16, length: u32 },
     Memory { base: u64, length: u64, writable: bool },
     /// Addresses that a bridge passes on. What the devices behind it see at
-    /// `base`, the processor sees at `base + translation`.
+    /// `base`, the processor sees at `base + translation`; for a place further
+    /// down that is a number below 0, so it takes a `wrapping_add`.
     Window { kind: WindowKind, base: u64, length: u64, translation: u64 },
     /// Numbers of PCI buses.
     Bus { first: u16, count: u16 },
@@ -208,9 +211,9 @@ fn read(descriptor: Descriptor, found: &mut Vec<Resource>) -> Option<()> {
             found.extend(channels.map(|channel| Resource::Dma { channel, request: None }));
         }
         tag::FIXED_DMA => found.push(Resource::Dma { channel: descriptor.word(3)?, request: Some(descriptor.word(1)?) }),
-        tag::IO => ports(found, descriptor.word(2)?, descriptor.byte(7)?),
+        tag::IO => ports(found, descriptor.word(2)?, descriptor.byte(7)?.into()),
         // Ten address lines are all that such a device looks at.
-        tag::FIXED_IO => ports(found, descriptor.word(1)? & 0x3ff, descriptor.byte(3)?),
+        tag::FIXED_IO => ports(found, descriptor.word(1)? & 0x3ff, descriptor.byte(3)?.into()),
         tag::MEMORY_24 => memory(found, descriptor, u64::from(descriptor.word(4)?) << 8, u64::from(descriptor.word(10)?) << 8)?,
         tag::MEMORY_32 => memory(found, descriptor, descriptor.number(4, 4)?, descriptor.number(16, 4)?)?,
         tag::FIXED_MEMORY_32 => memory(found, descriptor, descriptor.number(4, 4)?, descriptor.number(8, 4)?)?,
@@ -226,9 +229,9 @@ fn read(descriptor: Descriptor, found: &mut Vec<Resource>) -> Option<()> {
     Some(())
 }
 
-fn ports(found: &mut Vec<Resource>, base: u16, length: u8) {
-    if length > 0 {
-        found.push(Resource::Io { base, length: length.into() });
+fn ports(found: &mut Vec<Resource>, base: u16, length: u32) {
+    if length > 0 && length <= 0x1_0000 - u32::from(base) {
+        found.push(Resource::Io { base, length });
     }
 }
 
@@ -259,17 +262,19 @@ fn space(descriptor: Descriptor, at: usize, width: usize, found: &mut Vec<Resour
         1 => WindowKind::Io,
         2 => {
             let (first, count) = (u16::try_from(first).ok()?, u16::try_from(length).ok()?);
+            first.checked_add(count)?;
             found.push(Resource::Bus { first, count });
             return Some(());
         }
         _ => return None,
     };
     let at = first.wrapping_add(translation);
-    found.push(match kind {
-        _ if !consumer => Resource::Window { kind, base: first, length, translation },
-        WindowKind::Memory => Resource::Memory { base: at, length, writable: special & 1 != 0 },
-        WindowKind::Io => Resource::Io { base: u16::try_from(at).ok()?, length: u32::try_from(length).ok()? },
-    });
+    first.checked_add(length).and(at.checked_add(length))?;
+    match kind {
+        _ if !consumer => found.push(Resource::Window { kind, base: first, length, translation }),
+        WindowKind::Memory => found.push(Resource::Memory { base: at, length, writable: special & 1 != 0 }),
+        WindowKind::Io => ports(found, u16::try_from(at).ok()?, u32::try_from(length).ok()?),
+    }
     Some(())
 }
 

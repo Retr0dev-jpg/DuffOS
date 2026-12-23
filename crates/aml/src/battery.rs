@@ -185,26 +185,30 @@ impl Machine {
     }
 
     /// Only what changes all the time: how full it is, and what it is doing.
-    /// One that was away before is asked for everything. If it was exchanged in
+    /// One that was away before is asked for everything, and so is one that
+    /// nobody could say so far how much goes into. If it was exchanged in
     /// between, which the firmware reports, [`Machine::battery`] has to be
     /// asked again.
     pub fn measure_battery(&mut self, host: &mut dyn Host, node: NodeId, battery: &mut Battery) -> Result<(), Error> {
-        let before = core::mem::replace(&mut battery.present, self.battery_is_there(host, node));
         // What was measured before is not true any more, whatever comes now.
         battery.measure(&[]);
-        if !battery.present {
+        if !self.battery_is_there(host, node)? {
+            *battery = Battery { name: core::mem::take(&mut battery.name), ..Battery::default() };
             return Ok(());
         }
-        if !before {
+        let before = core::mem::replace(&mut battery.present, true);
+        if !before || battery.facts.full.or(battery.facts.design).is_none() {
             self.describe_battery(host, node, battery)?;
         }
         battery.measure(&self.package(host, node, "_BST")?.unwrap_or_default());
         Ok(())
     }
 
-    /// Bit 4 of the state is for this alone. Without a state it is there.
-    fn battery_is_there(&mut self, host: &mut dyn Host, node: NodeId) -> bool {
-        self.child(node, "_STA").is_none() || self.status(host, node) & 0x10 != 0
+    /// Bit 4 of the state is for this alone. Without a state it is there. If
+    /// nobody can say now, it has not gone for that.
+    fn battery_is_there(&mut self, host: &mut dyn Host, node: NodeId) -> Result<bool, Error> {
+        let status = self.evaluate_at(host, node, "_STA", &[])?;
+        Ok(status.is_none() || self.status_of(status) & 0x10 != 0)
     }
 
     /// `_BIX` says more than `_BIF`; if it says nothing of use, the other one
@@ -249,15 +253,16 @@ pub fn together(batteries: &[Battery]) -> Total {
     let remaining: u64 = amounts().map(|(remaining, _)| remaining).sum();
     let full: u64 = amounts().map(|(_, full)| full).sum();
     let counted: Vec<u64> = there().filter_map(|battery| battery.percent.map(u64::from)).collect();
-    let percent = if amounts().count() == counted.len() && full > 0 {
+    let percent = if counted.len() > 1 && amounts().count() == counted.len() && full > 0 {
         Some(remaining * 100 / full)
     } else {
-        // Without the energy of all of them, each counts the same.
+        // Without the energy of all of them, each counts the same. One alone
+        // has the number that it shows itself.
         counted.iter().sum::<u64>().checked_div(counted.len() as u64)
     };
     let missing = match state {
         Charge::Discharging => Some(remaining),
-        Charge::Charging => Some(full - remaining),
+        Charge::Charging => Some(full.saturating_sub(remaining)),
         _ => None,
     };
     let rate: u64 = there().filter(|battery| battery.state == state).filter_map(|battery| battery.rate_mw).map(u64::from).sum();

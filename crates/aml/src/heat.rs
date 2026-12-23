@@ -21,7 +21,7 @@ const COOLER: u32 = 30;
 
 /// Tenths of a degree Celsius.
 pub fn celsius(tenths_kelvin: u32) -> i32 {
-    tenths_kelvin as i32 - FREEZING as i32
+    i32::try_from(tenths_kelvin).unwrap_or(i32::MAX) - FREEZING as i32
 }
 
 /// The temperatures at which something has to be done.

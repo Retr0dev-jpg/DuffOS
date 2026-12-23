@@ -138,6 +138,25 @@ fn a_range_that_is_not_used_or_makes_no_sense_is_none() {
         whole.extend(number.to_le_bytes());
     }
     assert_eq!(resources(&whole), [Resource::Memory { base: 0, length: u64::MAX, writable: true }]);
+    // What goes over the last address: whoever adds the length to the
+    // beginning would get to the first one again.
+    let quad = |flags: u8, first: u64, last: u64, translation: u64, length: u64| {
+        let mut bytes = vec![0x8a, 0x2b, 0, 0, flags, 1];
+        for number in [0, first, last, translation, length] {
+            bytes.extend(number.to_le_bytes());
+        }
+        resources(&bytes)
+    };
+    let top = 0xffff_ffff_ffff_f000;
+    assert_eq!((quad(0xd, top, u64::MAX, 0, 0x1000), quad(0xc, top, u64::MAX, 0, 0x1000)), (vec![], vec![]));
+    assert_eq!(quad(0xc, 0x1000, 0x1fff, top - 0x1000, 0x1000), []);
+    assert_eq!(quad(0xd, top - 0x1000, top - 1, 0, 0x1000), [Resource::Memory { base: top - 0x1000, length: 0x1000, writable: true }]);
+    // Below by so much, as a bridge can have it.
+    let below = Resource::Window { kind: WindowKind::Memory, base: 0x8000_0000, length: 0x1000, translation: 0u64.wrapping_sub(0x4000_0000) };
+    assert_eq!(quad(0xc, 0x8000_0000, 0x8000_0fff, 0u64.wrapping_sub(0x4000_0000), 0x1000), [below]);
+    assert_eq!(read("47 01 f8 ff f8 ff 01 08 47 01 f8 ff f8 ff 01 09"), [Resource::Io { base: 0xfff8, length: 8 }]);
+    assert_eq!(read("88 0d 00 01 0d 03 00 00 00 ff ff ff 00 02 00 02"), []);
+    assert_eq!(read("88 0d 00 02 0c 00 00 00 01 00 ff ff 00 00 ff ff"), []);
     // Ports above the last one, and buses.
     assert_eq!(read("87 17 00 01 0d 03 00 00 00 00 00 00 01 00 ff 00 01 00 00 00 00 00 00 01 00 00"), []);
     assert_eq!(read("87 17 00 02 0d 03 00 00 00 00 00 00 01 00 ff 00 01 00 00 00 00 00 00 01 00 00"), []);

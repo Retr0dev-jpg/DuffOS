@@ -245,6 +245,9 @@ impl Machine {
 
     /// How bright a screen can be. `None` if it cannot be changed here.
     pub fn brightness(&mut self, host: &mut dyn Host, screen: NodeId) -> Result<Option<Brightness>, Error> {
+        if self.child(screen, "_BCM").is_none() {
+            return Ok(None);
+        }
         Ok(self.package(host, screen, "_BCL")?.and_then(|list| Brightness::read(&list)))
     }
 

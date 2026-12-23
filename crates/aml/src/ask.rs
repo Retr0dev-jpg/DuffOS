@@ -81,12 +81,17 @@ impl Machine {
     /// bits that Intel has laid down for processors. Only then does `_CST` have
     /// the ways that are worth something. `false` if nobody listens.
     pub fn tell_processor(&mut self, host: &mut dyn Host, processor: NodeId, able: u32) -> Result<bool, Error> {
-        if self.negotiate(host, processor, &PROCESSOR, able, &[])?.is_some() {
+        let told = self.negotiate(host, processor, &PROCESSOR, able, &[]);
+        if let Ok(Some(_)) = told {
             return Ok(true);
         }
         // What it was called before: a revision, how many words, and the word.
+        // Where the new way fails, this one may still work.
         let words: Vec<u8> = [1, 1, able].iter().flat_map(|word: &u32| word.to_le_bytes()).collect();
-        Ok(self.evaluate_at(host, processor, "_PDC", &[Value::Buffer(words)])?.is_some())
+        match self.evaluate_at(host, processor, "_PDC", &[Value::Buffer(words)])? {
+            Some(_) => Ok(true),
+            None => told.map(|_| false),
+        }
     }
 }
 

@@ -177,19 +177,24 @@ fn a_link_says_what_it_can() {
     let line = |gsi| Ok(Some(Line { gsi, level: true, active_low: true }));
     // It is what it is, and nothing can be set.
     assert_eq!(one(&[&def_name("_CRS", &interrupt(0xd, 16))]), (line(16), number(0)));
+    // One of two bytes says nothing about how the line is, and a PCI device
+    // has only one way.
+    let short = buffer(&[0x22, 0, 4, 0x79, 0]);
+    assert_eq!(one(&[&def_name("_CRS", &short)]), (line(10), number(0)));
+    assert_eq!(one(&[&set, &def_name("_PRS", &short)]), (line(10), number(5)));
     // It is off and remembers a number, which is among those it can have.
     let off = one(&[&status(9), &set, &def_name("_CRS", &old(2)), &def_name("_PRS", &old(0x0e))]);
     assert_eq!(off, (line(9), number(6)));
     // One that it cannot have, and it goes on to say so.
     let other = one(&[&status(9), &set, &def_name("_CRS", &old(0x80)), &def_name("_PRS", &old(0x0e))]);
-    assert_eq!(other, (line(9), number(6)));
+    assert_eq!(other, (line(10), number(6)));
     // Nobody says what it can have, or it cannot be set: it is off, whatever
     // it remembers.
     assert_eq!(one(&[&status(9), &set, &def_name("_CRS", &old(2))]), (Ok(None), number(0)));
     assert_eq!(one(&[&status(9), &def_name("_CRS", &old(2)), &def_name("_PRS", &old(0x0e))]), (Ok(None), number(0)));
     // It never says what it is. What was set is then believed.
-    assert_eq!(one(&[&set, &def_name("_CRS", &old(0)), &def_name("_PRS", &old(0x0e))]), (line(9), number(6)));
-    assert_eq!(one(&[&set, &def_name("_PRS", &old(0x0e))]), (line(9), number(6)));
+    assert_eq!(one(&[&set, &def_name("_CRS", &old(0)), &def_name("_PRS", &old(0x0e))]), (line(10), number(6)));
+    assert_eq!(one(&[&set, &def_name("_PRS", &old(0x0e))]), (line(10), number(6)));
     // Nothing can be had.
     assert_eq!(one(&[]), (Ok(None), number(0)));
     assert_eq!(one(&[&set, &def_name("_PRS", &buffer(&[0x79, 0]))]), (Ok(None), number(0)));
@@ -251,8 +256,13 @@ fn a_processor_is_told_in_the_new_way_or_in_the_old_one() {
     let word = bytes(&[1, 0, 0, 0, 1, 0, 0, 0, 0x1b, 0, 0, 0]);
     assert_eq!(tell(&[&osc(0, 0), &old]), (true, number(1)));
     assert_eq!(tell(&[&osc(4, 0), &old]), (true, word.clone()));
-    assert_eq!(tell(&[&old]), (true, word));
+    assert_eq!(tell(&[&old]), (true, word.clone()));
+    // The new way fails, and the old one works.
+    assert_eq!(tell(&[&method("_OSC", 4, &[&name("NOPE")]), &old]), (true, word));
     assert_eq!(tell(&[]), (false, number(0)));
+    let mut bench = Bench::new(&[&device("CPU0", &[&method("_OSC", 4, &[&name("NOPE")])])]);
+    let processor = bench.machine.find("CPU0").unwrap();
+    assert!(bench.machine.tell_processor(&mut bench.host, processor, 0x1b).is_err());
 }
 
 #[test]

@@ -6,7 +6,7 @@ use super::*;
 use crate::code::op;
 use crate::testing::FakeHost;
 use crate::{
-    Battery, BatteryWatch, Charge, Cooling, Enter, Happened, IdleState, LowBattery, Role, SleepType, Total, Wake, Zone, ZoneLimits, celsius, meaning, together,
+    Battery, BatteryWatch, Charge, Cooling, Enter, Fault, Happened, IdleState, LowBattery, Role, SleepType, Space, Total, Wake, Zone, ZoneLimits, celsius, meaning, together,
 };
 
 const UNKNOWN: u64 = 0xffff_ffff;
@@ -169,10 +169,52 @@ fn a_battery_can_be_away_or_fail() {
     let mut late = Battery { name: "BAT0".into(), ..Battery::default() };
     bench.machine.measure_battery(&mut bench.host, device, &mut late).unwrap();
     assert_eq!(late, whole);
+    // Gone: nothing of it is known any more, not even what it once held.
+    bench.load(&[&store(&int(0), &name("\\BAT0._STA"))]);
+    bench.machine.measure_battery(&mut bench.host, device, &mut late).unwrap();
+    assert_eq!(late, Battery { name: "BAT0".into(), ..Battery::default() });
+    bench.load(&[&store(&int(0x1f), &name("\\BAT0._STA"))]);
     // It fails in the middle: old numbers are not shown as new ones.
     bench.load(&[&store(&text("none"), &op(op::INDEX, &[&name("\\BAT0._BST"), &int(2), NOWHERE])), &op(op::COPY_OBJECT, &[ONE, &name("\\BAT0._BST")])]);
     assert!(bench.machine.measure_battery(&mut bench.host, device, &mut found).is_err());
     assert_eq!((found.present, found.percent, found.state), (true, None, Charge::Unknown));
+}
+
+#[test]
+fn a_battery_that_fails_once_is_known_the_next_time() {
+    // What it holds, and whether it is there, is in the embedded controller.
+    let mut bench = Bench::new(&[
+        &region("ERAM", 3, ZERO, &int(255)),
+        &fields("ERAM", BYTE, &[&named("STAT", 8), &named("FULL", 16)]),
+        &region("OTHR", 0, ZERO, &int(255)),
+        &fields("OTHR", BYTE, &[&named("SURE", 8)]),
+        &device("BAT0", &[
+            &method("_STA", 0, &[&when(&name("SURE"), &[&give(&name("SURE"))]), &give(&name("STAT"))]),
+            &method("_BIF", 0, &[&store(&name("FULL"), &local(0)), &give(&package(&[ZERO, &int(50_000), &local(0), ONE, &int(11_100)]))]),
+            &def_name("_BST", &package(&[ONE, &int(8_000), &int(20_000), &int(11_000)])),
+        ]),
+    ]);
+    let device = bench.machine.find("BAT0").unwrap();
+    bench.host.set(Space::EmbeddedControl, 0, 1, 0xf);
+    bench.host.set(Space::EmbeddedControl, 1, 2, 40_000);
+    let mut battery = bench.machine.battery(&mut bench.host, device).unwrap();
+    assert!(!battery.present);
+    // It is put in, and the controller does not answer when it is asked how
+    // much goes in.
+    let known = |battery: &Battery| (battery.present, battery.percent, battery.full_mwh);
+    bench.host.set(Space::Memory, 0, 1, 0x1f);
+    bench.host.faults.push((Space::EmbeddedControl, Fault::TimedOut));
+    assert!(bench.machine.measure_battery(&mut bench.host, device, &mut battery).is_err());
+    assert_eq!(known(&battery), (true, None, None));
+    bench.host.faults.clear();
+    bench.machine.measure_battery(&mut bench.host, device, &mut battery).unwrap();
+    assert_eq!(known(&battery), (true, Some(50), Some(40_000)));
+    // Nobody can say whether it is there: that is an error, and it has not
+    // been taken out.
+    bench.host.set(Space::Memory, 0, 1, 0);
+    bench.host.faults.push((Space::EmbeddedControl, Fault::TimedOut));
+    assert!(bench.machine.measure_battery(&mut bench.host, device, &mut battery).is_err());
+    assert_eq!(known(&battery), (true, None, Some(40_000)));
 }
 
 /// One that is at so many of a hundred watt-hours.
@@ -210,6 +252,10 @@ fn several_batteries_are_one() {
     // Above an hour in steps of five minutes.
     let minutes = |rate| total(&[at(Discharging, 10_000, Some(rate))]).2;
     assert_eq!((minutes(10_100), minutes(9_000), minutes(8_900)), (Some(59), Some(65), Some(65)));
+    // One alone is as full as it says itself, whatever the energy was rounded
+    // to.
+    let odd = Battery { percent: Some(87), remaining_mwh: Some(48_332), full_mwh: Some(55_556), ..at(Discharging, 0, None) };
+    assert_eq!(total(&[odd, Battery::default()]).0, Some(87));
     // One whose energy is not known counts as much as another.
     let strange = Battery { remaining_mwh: None, full_mwh: None, ..at(Discharging, 20_000, None) };
     assert_eq!(total(&[strange, at(Discharging, 60_000, Some(60_000))]), (Some(40), Discharging, Some(60)));
@@ -262,7 +308,9 @@ fn a_zone_is_cooled_until_it_is_well_below() {
     assert_eq!(zone.step(None), Cooling { critical: true, ..all });
     // A zone without limits is only looked at.
     assert_eq!(Zone::default().step(limit(140)), nothing);
-    assert_eq!((celsius(degrees(41)), celsius(2700)), (410, -32));
+    assert_eq!((celsius(degrees(41)), celsius(2700), celsius(0)), (410, -32, -2732));
+    // What is no temperature does no harm either.
+    assert!(celsius(1 << 31) > 1500 && celsius(u32::MAX) > 1500);
 }
 
 #[test]
@@ -317,7 +365,11 @@ fn about<T>(called: &str, value: Bytes, ask: impl FnOnce(&mut Machine, &mut Fake
 
 #[test]
 fn a_screen_has_levels() {
-    let read = |list: Bytes| about("_BCL", list, |machine, host, screen| machine.brightness(host, screen));
+    let read = |list: Bytes| {
+        let mut bench = Bench::new(&[&device("LCD0", &[&def_name("_BCL", &list), &method("_BCM", 1, &[])])]);
+        let screen = bench.machine.find("LCD0").unwrap();
+        bench.machine.brightness(&mut bench.host, screen).map_err(|error| error.why)
+    };
     let levels = |given: &[u64]| read(list(&numbers(given))).unwrap().map(|found| found.levels().to_vec());
     // The two that the firmware takes by itself, then all of them.
     let found = read(list(&numbers(&[100, 40, 0, 10, 20, 40, 60, 80, 100]))).unwrap().unwrap();
@@ -335,6 +387,8 @@ fn a_screen_has_levels() {
         assert_eq!(levels(nothing), None);
     }
     assert_eq!(read(int(100)), Err(Why::WrongKind { wanted: "a package", found: "a number" }));
+    // They are of no use without a way to choose one.
+    assert_eq!(about("_BCL", list(&numbers(&[100, 40, 40, 100])), |machine, host, screen| machine.brightness(host, screen)), Ok(None));
 }
 
 /// A register as `_CST` has it.

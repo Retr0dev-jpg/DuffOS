@@ -45,24 +45,30 @@ fn pin_of_bridge(pin: u8, device: u8) -> u8 {
 
 /// Which interrupt a link device takes if the firmware has left the choice.
 /// The lines of the old devices are the last to be shared: those could never
-/// be told apart from a PCI device.
+/// be told apart from a PCI device. On 9 there are the events of the firmware
+/// itself, nearly everywhere, and those are not to wait for a driver.
 fn best_choice(possible: &[Resource]) -> Option<u32> {
     let lines = possible.iter().filter_map(|resource| match resource {
         &Resource::Irq { gsi, .. } if gsi != 0 => Some(gsi),
         _ => None,
     });
     lines.min_by_key(|gsi| match gsi {
-        9..=11 | 16.. => 0,
-        3..=7 => 1,
-        _ => 2,
+        10 | 11 | 16.. => 0,
+        9 => 1,
+        3..=7 => 2,
+        _ => 3,
     })
 }
 
 /// The interrupt at an index among others. A link that is switched off says
 /// that it has number 0.
+///
+/// A PCI device pulls its line down for as long as it wants something. Some
+/// tables have the short descriptor here, without the byte that says so, and
+/// that would stand for a line that goes up for a moment.
 fn line_in(template: &[u8], index: usize) -> Option<Line> {
     let mut lines = resources(template).into_iter().filter_map(|resource| match resource {
-        Resource::Irq { gsi, level, active_low, .. } => Some(Line { gsi, level, active_low }),
+        Resource::Irq { gsi, level, active_low, .. } => Some(Line { gsi, level: true, active_low: active_low || !level }),
         _ => None,
     });
     lines.nth(index).filter(|line| line.gsi != 0)
@@ -220,7 +226,8 @@ mod tests {
                 lines.iter().map(|&gsi| Resource::Irq { gsi, level: true, active_low: true, shared: true, wakes: false }).collect();
             best_choice(&lines)
         };
-        assert_eq!(choice(&[3, 4, 5, 7, 9, 10, 11, 12, 14, 15]), Some(9));
+        assert_eq!(choice(&[3, 4, 5, 7, 9, 10, 11, 12, 14, 15]), Some(10));
+        assert_eq!(choice(&[3, 4, 9, 12]), Some(9));
         assert_eq!(choice(&[1, 12, 5, 3]), Some(5));
         assert_eq!(choice(&[0, 14, 15]), Some(14));
         assert_eq!(choice(&[4, 21, 22]), Some(21));
