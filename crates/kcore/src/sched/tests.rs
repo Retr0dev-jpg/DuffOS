@@ -390,6 +390,34 @@ fn whoever_lets_the_others_go_first_does_so_whatever_its_level() {
     assert_eq!(machine.runs(), [Some(0)]);
 }
 
+/// The network's task lets the others go first after each look, and every frame that comes
+/// brings it back. If frames come all the time, the desktop still has its share.
+#[test]
+fn whoever_lets_the_others_go_first_and_is_needed_again_at_once_gains_no_time_by_it() {
+    let mut machine = Machine::<8, 1>::new();
+    machine.add(0, Level::System);
+    machine.add(1, Level::System);
+    let mut ran = [0; 2];
+    let mut next_tick = machine.now + TURN;
+    while machine.now < PATIENCE / 2 {
+        let slot = machine.runs()[0].unwrap();
+        ran[slot] += 1;
+        machine.now += TURN / 20;
+        if slot == 0 {
+            machine.sched.yield_turn(machine.at(0));
+            machine.obey();
+            machine.wake(0, Need::Now);
+        }
+        if machine.now >= next_tick {
+            next_tick += TURN;
+            machine.sched.tick(machine.at(0));
+            machine.obey();
+        }
+    }
+    let whole = ran[0] + ran[1];
+    assert!(ran.iter().all(|&ran| ran > whole / 3), "{ran:?}");
+}
+
 #[test]
 fn a_level_is_lent_as_long_as_somebody_waits() {
     let mut machine = Machine::<8, 1>::new();

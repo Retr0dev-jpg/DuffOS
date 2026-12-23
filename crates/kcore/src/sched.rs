@@ -231,6 +231,15 @@ impl Task {
     fn runs_at(&self) -> Level {
         self.lent.map_or(self.level, |lent| lent.max(self.level))
     }
+
+    /// Where it stands in line after a wait: in front, if something of its turn is left.
+    fn place(&self, need: Need) -> Place {
+        match need {
+            _ if self.left <= 0 => Place::New,
+            Need::Now => Place::Woken,
+            Need::Soon => Place::Begun,
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -408,7 +417,9 @@ impl<const TASKS: usize, const CPUS: usize> Sched<TASKS, CPUS> {
 
     /// The task on the processor lets the others go first: those of its level, and if that is
     /// a higher one, also all others down to [`Level::Normal`]. A wake-up brings it back to
-    /// its place.
+    /// its place, with what is left of its turn: only whoever has stood in line until it
+    /// was the next has a new one. Otherwise a task that does this again and again, and is
+    /// needed again each time, would never come to the end of its turn.
     pub fn yield_turn(&mut self, at: At) -> Option<Change> {
         self.has_looked(at.cpu);
         self.charge(at);
@@ -458,7 +469,7 @@ impl<const TASKS: usize, const CPUS: usize> Sched<TASKS, CPUS> {
                 let has_let_others_go = self.queues.line_of(slot).is_some_and(|(stands_at, _)| stands_at < level);
                 if has_let_others_go || task.soon && need == Need::Now {
                     task.soon = need == Need::Soon;
-                    let place = if need == Need::Now { Place::Woken } else { Place::Begun };
+                    let place = task.place(need);
                     self.move_to(slot, level, place);
                     self.settle(at);
                 }
@@ -545,7 +556,7 @@ impl<const TASKS: usize, const CPUS: usize> Sched<TASKS, CPUS> {
         // Mostly the one that lets go of it. But somebody can have been faster than the one
         // that was woken the last time, behind whom they still wait.
         let previous = self.tasks[next].behind;
-        self.put_in_line(at, next, Place::Begun);
+        self.put_in_line(at, next, Need::Soon);
         let others = self.waiting_for(holder.id()).next().is_some();
         holder.pass((hands_over && is_its_turn).then_some(next), others);
         self.stand_behind(holder.id(), Some(next));
@@ -645,7 +656,6 @@ impl<const TASKS: usize, const CPUS: usize> Sched<TASKS, CPUS> {
 
     /// The task on the processor goes to the end of the line of `level`, for a new turn.
     fn stand_in_line(&mut self, at: At, slot: usize, level: Level) {
-        self.begin_turn(slot);
         self.tasks[slot].state = State::Ready;
         self.queues.push(slot, level, Place::New, at.now);
     }
@@ -662,34 +672,27 @@ impl<const TASKS: usize, const CPUS: usize> Sched<TASKS, CPUS> {
 
     /// The task in the slot `slot` has waited, and needs a processor.
     fn make_ready(&mut self, at: At, slot: usize, need: Need) {
-        let place = if need == Need::Now { Place::Woken } else { Place::Begun };
-        self.put_in_line(at, slot, place);
+        self.put_in_line(at, slot, need);
         self.tasks[slot].soon = need == Need::Soon;
         self.settle(at);
     }
 
-    /// The task in the slot `slot` has waited, and stands in line in the place `place`, if
-    /// something of its turn is left.
-    fn put_in_line(&mut self, at: At, slot: usize, place: Place) {
+    /// The task in the slot `slot` has waited, and stands in line.
+    fn put_in_line(&mut self, at: At, slot: usize, need: Need) {
+        // About how long it takes until all who stand in line now have had a turn, and
+        // those who run as well.
+        let level = self.tasks[slot].runs_at();
+        let processors = (self.in_use.count_ones() as usize).max(1);
+        let round = self.turn.saturating_mul((self.queues.count(level) / processors + 1) as u64);
         let task = &mut self.tasks[slot];
-        let level = task.runs_at();
         task.state = State::Ready;
         task.until = None;
         task.soon = false;
         task.behind = None;
-        let waited = at.now.saturating_sub(task.stopped_at);
-        let used_up = task.left <= 0;
-        // About how long it takes until all who stand in line now have had a turn, and
-        // those who run as well.
-        let processors = (self.in_use.count_ones() as usize).max(1);
-        let round = self.turn.saturating_mul((self.queues.count(level) / processors + 1) as u64);
-        if waited >= round {
-            self.tasks[slot].left = self.turn as i64;
-        } else if used_up {
-            self.begin_turn(slot);
+        if at.now.saturating_sub(task.stopped_at) >= round {
+            task.left = self.turn as i64;
         }
-        let place = if used_up && waited < round { Place::New } else { place };
-        self.queues.push(slot, level, place, at.now);
+        self.queues.push(slot, level, task.place(need), at.now);
     }
 
     /// The task in the slot `slot` stands in another line from here on. How long it has
@@ -721,8 +724,8 @@ impl<const TASKS: usize, const CPUS: usize> Sched<TASKS, CPUS> {
         let waited = |slot: usize| at.now.saturating_sub(self.queues.since(slot));
         let fits = |slot: usize| self.fits(slot, at.cpu);
         let too_long = self.queues.oldest(fits).filter(|&slot| !owes && waited(slot) >= self.patience);
-        let (slot, woken) = match too_long {
-            Some(slot) => (slot, false),
+        let (slot, place) = match too_long {
+            Some(slot) => (slot, Place::New),
             None => {
                 let (_, first) = self.first(at.cpu)?;
                 let (level, place) = self.queues.line_of(first)?;
@@ -734,17 +737,20 @@ impl<const TASKS: usize, const CPUS: usize> Sched<TASKS, CPUS> {
                 } else {
                     None
                 };
-                (near.unwrap_or(first), place == Place::Woken)
+                (near.unwrap_or(first), place)
             }
         };
         self.queues.remove(slot);
         self.cpus[at.cpu].owes = too_long.is_some();
+        if place == Place::New {
+            self.begin_turn(slot);
+        }
         let turn = self.turn as i64;
         let task = &mut self.tasks[slot];
         task.state = State::Running;
         task.cpu = at.cpu;
         task.soon = false;
-        task.woken = woken;
+        task.woken = place == Place::Woken;
         task.untouchable = too_long.is_some();
         if task.untouchable {
             task.left = turn;
