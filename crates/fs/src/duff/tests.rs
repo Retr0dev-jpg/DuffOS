@@ -451,7 +451,19 @@ fn a_sector_that_cannot_be_read_after_a_power_cut() {
                 if disk.disk.event_count() > 0 || disk.scar.get().is_none() || block >= layout.block_map && !is_contents {
                     return Err(format!("block {block} cannot be read: {:?}", volume.health()));
                 }
-                Ok(())
+                // A repair takes what cannot be read for something that has never
+                // arrived. Nothing else is lost, and it is not come across again.
+                volume.check(true, &mut |_| {}).map_err(|error| format!("repair: {error}"))?;
+                Step::Write("/later".into(), vec![1; 5000]).take(&mut volume).map_err(|error| error.to_string())?;
+                volume.unmount().map_err(|error| error.to_string())?;
+                let mut volume = Duff::mount(disk.clone(), clock).map_err(|error| error.to_string())?;
+                volume.remove("/later").map_err(|error| format!("after the repair: {error}"))?;
+                let repaired = driver_tree(&mut volume);
+                if repaired != found {
+                    return Err(format!("after the repair: {}", difference(&found, &repaired)));
+                }
+                volume.unmount().map_err(|error| error.to_string())?;
+                in_order(&disk.disk.contents())
             })
             .unwrap();
     }
