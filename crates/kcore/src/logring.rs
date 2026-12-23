@@ -215,6 +215,19 @@ impl<const N: usize> LogRing<N> {
             byte: self.dropped_bytes + offset as u64,
         }
     }
+
+    /// The place of the first line from which on all lines together have no more
+    /// than `bytes` bytes, each with its terminator.
+    pub fn last_bytes(&self, bytes: usize) -> Place {
+        let mut at = self.start();
+        while self.end().byte - at.byte > bytes as u64 {
+            let Some(line) = self.read(at, &mut []) else {
+                break;
+            };
+            at = line.next;
+        }
+        at
+    }
 }
 
 #[cfg(test)]
@@ -387,5 +400,23 @@ mod tests {
         let middle = ring.back(ring.end(), 2);
         assert_eq!(ring.back(middle, 1), ring.back(ring.end(), 3));
         assert_eq!(ring.back(Place::START, 5), ring.start());
+    }
+
+    #[test]
+    fn as_many_of_the_last_lines_are_found_as_there_is_room_for() {
+        let mut ring = LogRing::<64>::new();
+        assert_eq!(ring.last_bytes(0), Place::START);
+        for number in 0..100u32 {
+            ring.push_line("z".repeat(number as usize % 9).as_bytes());
+            let all = collect(&ring, 0);
+            for bytes in 0..=ring.len_bytes() + 1 {
+                let found = from(&ring, ring.last_bytes(bytes));
+                assert!(all.ends_with(&found));
+                let size = |lines: &[String]| lines.iter().map(|line| line.len() + 1).sum::<usize>();
+                assert!(size(&found) <= bytes, "{bytes} bytes");
+                // One more would be too many.
+                assert!(found == all || size(&all[all.len() - found.len() - 1..]) > bytes, "{bytes} bytes");
+            }
+        }
     }
 }

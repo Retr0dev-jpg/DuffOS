@@ -90,6 +90,13 @@ impl Holder {
         self.word.store(word, Ordering::Release);
     }
 
+    /// Makes the mutex free, whoever holds it, and tells nobody, neither now nor when
+    /// it is let go of the next time. For a moment after which no task ever runs again
+    /// but the one that wants the mutex now.
+    pub fn forget(&self) {
+        self.word.store(FREE, Ordering::Release);
+    }
+
     /// What tells this mutex from every other one that somebody may be waiting for.
     pub(crate) fn id(&self) -> usize {
         &raw const self.word as usize
@@ -144,5 +151,20 @@ mod tests {
         assert_eq!(holder.await_or_take(254), None);
         assert_eq!(holder.task(), Some(254));
         assert!(holder.let_go());
+    }
+
+    #[test]
+    fn a_mutex_whose_holder_never_comes_back_can_be_had_and_given_back() {
+        let holder = Holder::new();
+        assert!(holder.take(1));
+        assert_eq!(holder.await_or_take(2), Some(1));
+        holder.forget();
+        assert_eq!(holder.task(), None);
+        for _ in 0..2 {
+            assert!(holder.take(5));
+            // Without the scheduler, for the mark of the one who waits is gone, too.
+            assert!(holder.let_go());
+            assert_eq!(holder.task(), None);
+        }
     }
 }
