@@ -14,8 +14,9 @@
 //! any choice of its sectors, by the throw of dice that fall the same way in
 //! every run.
 //!
-//! None of this knows which file system it is about. The promises stand beside
-//! this file, for each file system in one of its own.
+//! None of this knows which file system it is about. The promises of FAT32
+//! stand beside this file. Those of DuffFS are in `src/duff/tests.rs`, inside
+//! the crate, where the rules of its journal can be switched off.
 //!
 //! A test that finds nothing wrong shows little as long as nobody knows that
 //! it would find something. So the same is done with sessions that were made
@@ -24,47 +25,17 @@
 
 pub mod disk;
 pub mod model;
+mod rng;
 pub mod story;
 
 use duffos_fs::FileSystem;
 use duffos_fs::block::SECTOR_SIZE;
 
+pub use rng::Rng;
+
 use disk::{Contents, Cut, CutDisk, Event, Order};
 use model::{Tree, difference, driver_tree};
 use story::Step;
-
-/// A small deterministic generator, so that failures can be reproduced.
-pub struct Rng(pub u64);
-
-impl Rng {
-    /// One for each of many numbers, of which neighbours begin differently.
-    pub fn new(number: u64) -> Self {
-        Self((number ^ 0x9E37_79B9_7F4A_7C15).wrapping_mul(0xBF58_476D_1CE4_E5B9) | 1)
-    }
-
-    pub fn next(&mut self) -> u64 {
-        self.0 ^= self.0 << 13;
-        self.0 ^= self.0 >> 7;
-        self.0 ^= self.0 << 17;
-        self.0
-    }
-
-    pub fn below(&mut self, limit: usize) -> usize {
-        (self.next() % limit as u64) as usize
-    }
-
-    pub fn chance(&mut self, percent: usize) -> bool {
-        self.below(100) < percent
-    }
-
-    pub fn bytes(&mut self, len: usize) -> Vec<u8> {
-        (0..len).map(|_| (self.next() >> 24) as u8).collect()
-    }
-
-    pub fn pick<'a, T>(&mut self, items: &'a [T]) -> &'a T {
-        &items[self.below(items.len())]
-    }
-}
 
 /// Starts a file system from a disk the way the system does, with everything
 /// that is done after a power cut. The error says what is wrong.
@@ -196,11 +167,6 @@ impl<'a> Moment<'a> {
         }
     }
 
-    /// The step that was the last one to be over.
-    pub fn last_step(&self) -> Option<&'a Step> {
-        self.session.steps[..self.done].last()
-    }
-
     /// What the volume held before the step that was being taken.
     pub fn before(&self) -> &'a Tree {
         &self.session.trees[self.done]
@@ -211,10 +177,11 @@ impl<'a> Moment<'a> {
         self.session.trees.get(self.done + 1)
     }
 
-    /// What it held when it was settled for the last time, or at the start.
-    pub fn settled(&self) -> &'a Tree {
-        let last = self.session.steps[..self.done].iter().rposition(|step| matches!(step, Step::Settle));
-        &self.session.trees[last.map_or(0, |step| step + 1)]
+    /// What it held after the last step that was one of these, or at the
+    /// start, and after each step since then that was over.
+    pub fn since(&self, last: fn(&Step) -> bool) -> &'a [Tree] {
+        let first = self.session.steps[..self.done].iter().rposition(last).map_or(0, |step| step + 1);
+        &self.session.trees[first..=self.done]
     }
 }
 

@@ -149,17 +149,19 @@ fn said_to_be_damaged(moment: &Moment<'_>, left: &Contents, damaged: &mut usize)
     if !marked {
         // Nobody would look at it, so it has to be right: as it was settled
         // last, or as it is being settled now.
-        let expected = if matches!(moment.step(), Some(Step::Settle)) { moment.before() } else { moment.settled() };
+        let settled = &moment.since(|step| matches!(step, Step::Settle))[0];
+        let expected = if matches!(moment.step(), Some(Step::Settle)) { moment.before() } else { settled };
         let mut volume = Fat32::mount(CutDisk::new(left.clone()), running_clock)
             .map_err(|error| format!("not marked, and it cannot be mounted: {error}"))?;
         is(expected, &mut volume).map_err(|error| format!("not marked, and {error}"))?;
         check(&left.image(), Strictness::Clean);
         return Ok(());
     }
-    if moment.is_between() && matches!(moment.last_step(), Some(Step::Sync | Step::Settle)) {
-        if matches!(moment.last_step(), Some(Step::Settle)) {
-            return Err("it is marked, though it was settled".into());
-        }
+    let is_right_after = |last| moment.is_between() && moment.since(last).len() == 1;
+    if is_right_after(|step| matches!(step, Step::Settle)) {
+        return Err("it is marked, though it was settled".into());
+    }
+    if is_right_after(|step| matches!(step, Step::Sync | Step::Settle)) {
         let mut volume = start(CutDisk::new(left.clone()))?;
         return is(moment.before(), &mut *volume);
     }

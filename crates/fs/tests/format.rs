@@ -2,15 +2,19 @@
 //! driver and to the independent `fatfs` crate, for every size a volume can
 //! have, and a formatting that is cut off must not leave half a volume.
 
+#[path = "common/sparse.rs"]
+mod sparse;
+
 use std::cell::Cell;
-use std::collections::HashMap;
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::rc::Rc;
 
-use duffos_fs::block::{BlockDevice, BlockError, MemoryDisk, SECTOR_SIZE, Whole, check_range};
+use duffos_fs::block::{BlockDevice, BlockError, MemoryDisk, SECTOR_SIZE, Whole};
 use duffos_fs::fat32::{Fat32, Format, FormatError, efi_partition_bytes, format};
 use duffos_fs::probe::{self, Content};
 use duffos_fs::{FileSystem, FsError, Timestamp, WriteMode};
+
+use sparse::SparseDisk;
 
 const MIB: u64 = 1024 * 1024;
 const GIB: u64 = 1024 * MIB;
@@ -30,83 +34,6 @@ const FORMAT: Format<'static> = Format {
 };
 
 fn quiet(_: u64, _: u64) {}
-
-/// A disk of any size that takes memory only for what is not zero. It
-/// refuses, as a real one does, what is not whole sectors of its own.
-#[derive(Clone)]
-struct SparseDisk {
-    pages: HashMap<u64, Box<[u8; 4096]>>,
-    bytes: u64,
-    native: u32,
-}
-
-impl SparseDisk {
-    fn new(bytes: u64, native: u32) -> Self {
-        Self { pages: HashMap::new(), bytes, native }
-    }
-
-    fn get(&self, at: u64, buffer: &mut [u8]) {
-        let mut done = 0;
-        while done < buffer.len() {
-            let place = at + done as u64;
-            let within = (place % 4096) as usize;
-            let length = (buffer.len() - done).min(4096 - within);
-            let part = &mut buffer[done..done + length];
-            match self.pages.get(&(place / 4096)) {
-                Some(page) => part.copy_from_slice(&page[within..within + length]),
-                None => part.fill(0),
-            }
-            done += length;
-        }
-    }
-
-    fn put(&mut self, at: u64, data: &[u8]) {
-        let mut done = 0;
-        while done < data.len() {
-            let place = at + done as u64;
-            let within = (place % 4096) as usize;
-            let part = &data[done..data.len().min(done + 4096 - within)];
-            if part.iter().any(|&byte| byte != 0) || self.pages.contains_key(&(place / 4096)) {
-                let page = self.pages.entry(place / 4096).or_insert_with(|| Box::new([0; 4096]));
-                page[within..within + part.len()].copy_from_slice(part);
-            }
-            done += part.len();
-        }
-    }
-
-    fn check(&self, lba: u64, bytes: usize) -> Result<(), BlockError> {
-        check_range(self.sector_count(), lba, bytes)?;
-        let native = self.native as u64;
-        let whole = (lba * SECTOR_SIZE as u64).is_multiple_of(native) && (bytes as u64).is_multiple_of(native);
-        if whole { Ok(()) } else { Err(BlockError::OutOfRange) }
-    }
-}
-
-impl BlockDevice for SparseDisk {
-    fn sector_count(&self) -> u64 {
-        self.bytes / SECTOR_SIZE as u64
-    }
-
-    fn native_sector_bytes(&self) -> u32 {
-        self.native
-    }
-
-    fn read(&mut self, lba: u64, buffer: &mut [u8]) -> Result<(), BlockError> {
-        self.check(lba, buffer.len())?;
-        self.get(lba * SECTOR_SIZE as u64, buffer);
-        Ok(())
-    }
-
-    fn write(&mut self, lba: u64, data: &[u8]) -> Result<(), BlockError> {
-        self.check(lba, data.len())?;
-        self.put(lba * SECTOR_SIZE as u64, data);
-        Ok(())
-    }
-
-    fn flush(&mut self) -> Result<(), BlockError> {
-        Ok(())
-    }
-}
 
 /// The same disk as `fatfs` wants to see it.
 struct Stream<'a> {
