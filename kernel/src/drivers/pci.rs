@@ -236,12 +236,28 @@ impl Device {
         is_awake
     }
 
-    /// Does not let the link of a device of PCI Express sleep. Returns whether
-    /// it could have before.
+    /// Does not let the link of a device of PCI Express sleep. Returns whether it
+    /// could have before.
+    ///
+    /// A link has two ends. Each sends by wires of its own and may let them rest
+    /// by its own setting (the state L0s), so the port that the device is behind
+    /// is told as well. The deeper state (L1) is entered when the device asks for
+    /// it, and is taken from the device first, before the port refuses it.
     pub fn keep_link_awake(&self) -> bool {
-        let Some(offset) = layout::link_control(self.reader()) else {
+        let Some(here) = layout::link_control(self.reader()) else {
             return false;
         };
+        let bus = self.location.bus;
+        // A bridge that the firmware did not set up says something else.
+        let is_above = |port: &&Device| port.secondary_bus == Some(bus) && port.location.bus < bus;
+        let port = devices().iter().find(is_above);
+        let there = port.and_then(|port| Some((port, layout::link_control_of_port(port.reader())?)));
+        let could_sleep = self.wake_end_of_link(here);
+        there.is_some_and(|(port, offset)| port.wake_end_of_link(offset)) || could_sleep
+    }
+
+    /// Does the same for the end of a link whose register is at `offset`.
+    fn wake_end_of_link(&self, offset: u8) -> bool {
         let before = self.location.read32(offset);
         let awake = layout::link_awake(before);
         if before & 0xFFFF == awake {

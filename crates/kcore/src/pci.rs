@@ -375,8 +375,19 @@ pub const fn in_power_state(control: u32, state: u8) -> u32 {
 /// two wires each way between it and the chipset. `None` for one that is part
 /// of the chipset, and has no link.
 pub fn link_control(read: impl Fn(u8) -> u32) -> Option<u8> {
+    link_control_if(read, has_link)
+}
+
+/// The same register of a bridge, if its link is that to the bus behind it: the
+/// other end of the link of the device there. `None` for a bridge whose link is
+/// the one it is reached by.
+pub fn link_control_of_port(read: impl Fn(u8) -> u32) -> Option<u8> {
+    link_control_if(read, is_port_down)
+}
+
+fn link_control_if(read: impl Fn(u8) -> u32, wanted: impl Fn(u32) -> bool) -> Option<u8> {
     let offset = capabilities(&read).find(|entry| entry.id == capability::EXPRESS)?.offset;
-    if has_link(read(offset)) { offset.checked_add(0x10) } else { None }
+    if wanted(read(offset)) { offset.checked_add(0x10) } else { None }
 }
 
 /// What is written there so that the link does not sleep while there is nothing
@@ -394,6 +405,13 @@ pub const fn link_awake(control: u32) -> u32 {
 /// of the chipset.
 const fn has_link(first: u32) -> bool {
     matches!(first >> 20 & 0xF, 0 | 1 | 4..=8)
+}
+
+/// Whether a device of PCI Express is a port with a link to what is behind it,
+/// by the same register: one of the chipset, one of a switch that leads away from
+/// the chipset, and a bridge from the older PCI.
+const fn is_port_down(first: u32) -> bool {
+    matches!(first >> 20 & 0xF, 4 | 6 | 8)
 }
 
 /// A register of the configuration space that somebody has set and that is
@@ -494,7 +512,7 @@ fn kept_of(entry: Capability, first: u32) -> [Option<Kept>; 6] {
             let kind = first >> 20 & 0xF;
             let has_slot = first & 1 << 24 != 0;
             let has_link = has_link(first);
-            let is_port_down = matches!(kind, 4 | 6 | 8);
+            let is_port_down = is_port_down(first);
             let is_root = matches!(kind, 4 | 10);
             // The control registers are lower halves. Above each are the
             // marks of the device, which a one takes back.
@@ -781,6 +799,19 @@ mod tests {
         let mut space = recorded::E1000E;
         space[0xE0 / 4] = 0x0001_A010;
         assert_eq!(link_control(reader(&space)), Some(0xF0));
+        // It is no port, and the port has the other end of the link.
+        assert_eq!(link_control_of_port(reader(&space)), None);
+        assert_eq!(link_control_of_port(reader(&recorded::ROOT_PORT)), Some(0x64));
+        assert_eq!(link_control_of_port(reader(&recorded::E1000)), None);
+        // What a bridge is decides whether its link is that to the bus behind it:
+        // the end of a switch at the chipset, then the other end; a bridge to the
+        // older PCI, and one from there.
+        let of_kind = |kind: u32| {
+            let mut port = recorded::ROOT_PORT;
+            port[0x54 / 4] = 0x0002_4810 | kind << 20;
+            link_control_of_port(reader(&port))
+        };
+        assert_eq!([5, 6, 7, 8].map(of_kind), [None, Some(0x64), None, Some(0x64)]);
         // Both states and the clock, with the marks of the link above.
         assert_eq!(link_awake(0xC011_0143), 0x0040);
         assert_eq!(link_awake(0x1011_0040), 0x0040);
