@@ -9,7 +9,7 @@
 //! Three of the guards are not a matter of a register that is set once:
 //!
 //! * before another program runs, the processor forgets what it has learned from
-//!   the one before ([`enter_program`], from the task switch);
+//!   the one before ([`switch`], from the task switch);
 //! * the kernel waits after it has checked a number of a program and before it
 //!   uses it as a place in memory
 //!   ([`speculation_barrier`](super::cpu::speculation_barrier));
@@ -59,7 +59,7 @@ const EFER: u32 = 0xC000_0080;
 /// AMD: automatic IBRS.
 const AUTOMATIC_IBRS: u64 = 1 << 21;
 
-/// Bits of `PerCpu::forget`: what [`enter_program`] has to do.
+/// Bits of `PerCpu::forget`: what [`switch`] has to do.
 const FORGET_BRANCHES: u8 = 1 << 0;
 const FORGET_RETURNS: u8 = 1 << 1;
 
@@ -134,21 +134,29 @@ pub fn others_have_started() -> bool {
     apply().stibp
 }
 
-/// The processor `cpu`, which is this one, is about to run a program. `program` is
-/// a number that no other address space has had since the start. If another one ran
-/// here last, whatever tasks of the kernel came in between, the processor forgets
-/// what it has learned from it: it would guess for the one by what the other one has
-/// done, and either could find out about the other. Interrupts are masked.
+/// The processor `cpu`, which is this one, is about to go on with another task, whose
+/// stack it is not on yet. Interrupts are masked.
+///
+/// `program` is the number of the address space the task runs in, if it has one; no
+/// other has had it since the start. If another one ran here last, whatever tasks of
+/// the kernel came in between, the processor forgets what it has learned from it: it
+/// would guess for the one by what the other one has done, and either could find out
+/// about the other.
+///
+/// The buffer for returns is filled whichever task it is. The next one returns from
+/// functions that were not called since, and the processor would guess where to by the
+/// calls of the last one, back to those of its program.
 #[inline]
-pub fn enter_program(cpu: &PerCpu, program: u64) {
-    if cpu.program.load(Ordering::Relaxed) == program {
-        return;
-    }
-    cpu.program.store(program, Ordering::Relaxed);
+pub fn switch(cpu: &PerCpu, program: Option<u64>) {
     let forget = cpu.forget.load(Ordering::Relaxed);
-    if forget & FORGET_BRANCHES != 0 {
-        // SAFETY: `apply` has seen that this processor takes it. It only forgets.
-        unsafe { cpu::wrmsr(PRED_CMD, IBPB) };
+    if let Some(program) = program
+        && cpu.program.load(Ordering::Relaxed) != program
+    {
+        cpu.program.store(program, Ordering::Relaxed);
+        if forget & FORGET_BRANCHES != 0 {
+            // SAFETY: `apply` has seen that this processor takes it. It only forgets.
+            unsafe { cpu::wrmsr(PRED_CMD, IBPB) };
+        }
     }
     if forget & FORGET_RETURNS != 0 {
         fill_returns();

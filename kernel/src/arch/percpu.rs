@@ -85,8 +85,8 @@ pub struct PerCpu {
     pub registers_loaded: AtomicU64,
     /// Somebody who is not a program uses the registers.
     pub registers_lent: AtomicBool,
-    /// What it has to forget before another program runs, a bit for each thing,
-    /// and which program has run here last. For [`super::speculation`] alone.
+    /// What it has to forget when it goes on with another task, a bit for each
+    /// thing, and which program has run here last. For [`super::speculation`] alone.
     pub forget: AtomicU8,
     pub program: AtomicU64,
     /// What the interrupt controllers call this processor.

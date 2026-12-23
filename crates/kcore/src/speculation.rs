@@ -253,8 +253,8 @@ pub struct Measures {
     /// Before another program runs, everything learned about branches is
     /// forgotten.
     pub ibpb: bool,
-    /// And the buffer from which returns are guessed is filled with places where
-    /// nothing is.
+    /// Before another task runs, the buffer from which returns are guessed is filled
+    /// with places where nothing is.
     pub fill_returns: bool,
     /// The threads of a core are kept apart, as soon as more than one processor
     /// runs.

@@ -211,10 +211,10 @@ pub(super) fn switch_to(switch: Option<Switch>) {
     // that is loaded, which cannot go away under it: whoever frees it has the
     // kernel's own put in its place first (`tlb::leave`).
     unsafe {
-        if let Some(program) = space {
+        if space.is_some() {
             tlb::enter(space);
-            speculation::enter_program(cpu, program.serial());
         }
+        speculation::switch(cpu, space.map(SpaceId::serial));
         // An interrupt that arrives while the next task is in ring 3 must
         // land on that task's kernel stack.
         gdt::set_kernel_stack(next.kernel_stack.load(Ordering::Relaxed));
