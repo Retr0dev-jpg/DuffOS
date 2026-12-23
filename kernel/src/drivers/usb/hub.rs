@@ -304,7 +304,9 @@ impl Hub {
         if matches!(error, UsbError::Removed | UsbError::Controller)
             || !topology::is_still_there(self.place, self.above)
         {
-            // Unplugged; it is taken out of use when its port is looked at.
+            // Unplugged; it is taken out of use when its port is looked at. If the
+            // hub before it has only failed to say so, this goes on then.
+            self.again.extend(self.due);
             self.due = PortSet::default();
             return HubStep::Nothing;
         }
