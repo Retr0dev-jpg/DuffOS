@@ -1,0 +1,62 @@
+# "curl" over an encrypted connection, in the lab of the runner: a page, its
+# head alone, and a file that is cut off without a goodbye and gone on with,
+# which this computer compares after the machine has stopped. A certificate that
+# has run out is refused, in English and in Italian, and "-k", which goes on in
+# spite of it elsewhere, is a word that curl does not know.
+option features test-mirror,start-windows
+option network lab
+option lab time 2026-12-22 12:00:00
+option add-file tests/certificates/root.der /System/Certificates/lab.der
+option lab https good
+option lab file /hello.txt "Hello over HTTPS.\n"
+option lab page /safe redirect "https://files.lab/hello.txt"
+option lab bytes /film.bin 300000
+option lab page /film.bin cut 200000
+wait-serial "[  OK  ] Set the clock from the network (10.77.0.1: 2026-12-22 12:0" 120
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+wait-log "Started desktop (" 20
+
+line "curl http://files.lab/safe"
+wait-serial "shell| Hello over HTTPS." 60
+wait-serial "shell? /> " 10
+wait-lab "https: 10.77.0.50 and the lab agree on TLSv1_3, TLS13_CHACHA20_POLY1305_SHA256" 10
+wait-lab "web: 10.77.0.50 asked for /hello.txt: 200, 18 bytes" 10
+line "curl -I https://files.lab/hello.txt"
+wait-serial "shell| HTTP/1.1 200 OK" 60
+wait-serial "shell| Content-Length: 18" 10
+wait-serial "shell? /> " 10
+wait-lab "web: 10.77.0.50 asked for the head of /hello.txt: 200, 18 bytes" 10
+line "curl -o /tmp/film.bin https://files.lab/film.bin"
+wait-serial "shell| curl: files.lab: the connection was cut before the end; /tmp/film.bin.part holds the first " 60
+wait-serial ", and curl -C goes on from there" 10
+wait-serial "shell? /> " 10
+line "curl -C -o /tmp/film.bin https://files.lab/film.bin"
+wait-serial "shell| Wrote 293 KB to /tmp/film.bin in " 60
+wait-serial " were there already." 10
+wait-serial "shell? /> " 10
+line "curl -k https://files.lab/"
+wait-serial "shell| curl: unexpected argument \"-k\"" 20
+wait-serial "shell? /> " 10
+lab https expired
+line "curl https://files.lab/hello.txt"
+wait-serial "shell| curl: files.lab: the certificate was good until 1 Jan 2021 (it is 22 Dec 2026)" 60
+wait-serial "shell? /> " 10
+line "reg set system/language = it"
+wait-serial "shell? /> " 10
+line "curl https://files.lab/hello.txt"
+wait-serial "shell| curl: files.lab: il certificato valeva fino al 1 gen 2021 (oggi è il 22 dic 2026)" 60
+wait-serial "shell? /> " 10
+lab https othername
+line "curl https://files.lab/hello.txt"
+wait-serial "shell| curl: files.lab: il certificato è per www.example.org, example.org, non per files.lab" 60
+wait-serial "shell? /> " 10
+wait-idle
+shot n-net-curl-https-it
+
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+line "shutdown"
+wait-exit 60
+host-bytes "/tmp/film.bin" 300000
+host-missing "/tmp/film.bin.part"
