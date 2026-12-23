@@ -86,7 +86,7 @@ impl UrlError {
     /// The error in a few words, in English.
     pub const fn message(self) -> &'static str {
         match self {
-            UrlError::Scheme => t!("only addresses that begin with http:// can be fetched"),
+            UrlError::Scheme => t!("only addresses that begin with http:// or https:// can be fetched"),
             UrlError::Host => t!("the address names no server"),
             UrlError::Port => t!("the port in the address is not a number from 1 to 65535"),
             UrlError::Sign => t!("the address has a sign in it that cannot be in an address"),
@@ -259,13 +259,16 @@ pub struct Request<'a> {
     /// the thing still has this tag (one that is [`tag_ok`]). If it has
     /// another one by now, the server sends all of it.
     pub range: Option<(u64, Option<&'a str>)>,
+    /// Only the head of the answer is wanted, and nothing of the thing.
+    pub only_head: bool,
 }
 
 impl fmt::Display for Request<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
             f,
-            "GET {} HTTP/1.1\r\nHost: {}\r\nUser-Agent: {}\r\nAccept: */*\r\nAccept-Encoding: identity\r\n",
+            "{} {} HTTP/1.1\r\nHost: {}\r\nUser-Agent: {}\r\nAccept: */*\r\nAccept-Encoding: identity\r\n",
+            if self.only_head { "HEAD" } else { "GET" },
             self.url.path,
             self.url.server(),
             self.agent
@@ -831,7 +834,7 @@ mod tests {
 
     #[test]
     fn the_request() {
-        let whole = |url: &Url| Request { url, agent: "DuffOS/0.6.0", range: None }.to_string();
+        let whole = |url: &Url| Request { url, agent: "DuffOS/0.6.0", range: None, only_head: false }.to_string();
         assert_eq!(
             whole(&url("http://files.lab/docs/a.txt")),
             "GET /docs/a.txt HTTP/1.1\r\nHost: files.lab\r\nUser-Agent: DuffOS/0.6.0\r\nAccept: */*\r\n\
@@ -840,7 +843,9 @@ mod tests {
         assert!(whole(&url("files.lab:8080")).starts_with("GET / HTTP/1.1\r\nHost: files.lab:8080\r\n"));
 
         let url = url("http://files.lab/a");
-        let rest = |range| Request { url: &url, agent: "x", range }.to_string();
+        let head = Request { url: &url, agent: "x", range: None, only_head: true }.to_string();
+        assert!(head.starts_with("HEAD /a HTTP/1.1\r\nHost: files.lab\r\n"));
+        let rest = |range| Request { url: &url, agent: "x", range, only_head: false }.to_string();
         assert!(rest(Some((300, Some("\"v1\"")))).ends_with("\r\nRange: bytes=300-\r\nIf-Range: \"v1\"\r\nConnection: close\r\n\r\n"));
         assert!(rest(Some((300, None))).ends_with("identity\r\nRange: bytes=300-\r\nConnection: close\r\n\r\n"));
     }

@@ -1,18 +1,17 @@
 # "curl" and servers that do not simply send what they are asked for, in the
 # lab of the runner. One sends on to another address, of its own and of
-# another name; one to an address that wants HTTPS, which DuffOS cannot do yet;
-# two send on to each other for ever. A file is cut off in the middle, twice:
-# what has come stays beside the place where the file is to be, "curl -C" asks
-# for the rest only, and in the end the file is the whole one, which this
-# computer compares after the machine has stopped. A file that has changed on
-# the server in between comes from its beginning. What was there under the name
-# of a file stays until the new one is whole.
+# another name; two send on to each other for ever. "curl -I" shows only what
+# they say about a file. A file is cut off in the middle, twice: what has come
+# stays beside the place where the file is to be, "curl -C" asks for the rest
+# only, and in the end the file is the whole one, which this computer compares
+# after the machine has stopped. A file that has changed on the server in
+# between comes from its beginning. What was there under the name of a file
+# stays until the new one is whole.
 option features test-mirror,start-windows
 option network lab
 option lab file /hello.txt "Hello from the lab.\n"
 option lab page /old redirect hello.txt
 option lab page /far redirect "http://gateway.lab/old"
-option lab page /safe redirect "https://files.lab/hello.txt"
 option lab page /ring redirect "/gnir"
 option lab page /gnir redirect "/ring"
 option lab bytes /film.bin 300000
@@ -34,9 +33,14 @@ wait-lab "web: 10.77.0.50 asked for /hello.txt: 200, 20 bytes" 10
 line "curl http://files.lab/ring"
 wait-serial "shell| curl: files.lab: the server sends on from one address to the next, more than 5 times" 60
 wait-serial "shell? /> " 10
-line "curl http://files.lab/safe"
-wait-serial "shell| curl: https://files.lab/hello.txt: DuffOS cannot do HTTPS yet; only addresses that begin with http:// can be fetched" 30
+# The heads of the answers alone, on the way and at the end.
+line "curl -I http://files.lab/old"
+wait-serial "shell| HTTP/1.1 302 Found" 30
+wait-serial "shell| Location: hello.txt" 10
+wait-serial "shell| HTTP/1.1 200 OK" 10
+wait-serial "shell| Content-Length: 20" 10
 wait-serial "shell? /> " 10
+wait-lab "web: 10.77.0.50 asked for the head of /hello.txt: 200, 20 bytes" 10
 
 # The connection ends too early, and curl says what there is.
 line "curl -o /tmp/film.bin http://files.lab/film.bin"
@@ -86,7 +90,7 @@ line "curl -o /tmp http://files.lab/hello.txt"
 wait-serial "shell| curl: the file cannot be written (is a folder)" 30
 wait-serial "shell? /> " 10
 line "curl -C http://files.lab/hello.txt"
-wait-serial "shell| curl: -C goes on with a file, which -o names (usage: curl [-C] [-o <file>] <address>)" 20
+wait-serial "shell| curl: -C goes on with a file, which -o names (usage: curl [-I] [-C] [-o <file>] <address>)" 20
 wait-serial "shell? /> " 10
 line "ls /tmp"
 wait-serial "hello.txt.part.txt" 20

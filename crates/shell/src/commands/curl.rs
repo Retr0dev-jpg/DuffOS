@@ -26,7 +26,7 @@ const PROGRAM: &str = "/System/Apps/curl.app";
 pub(super) const CURL: Command = Command {
     name: "curl",
     arguments: curl::ARGUMENTS,
-    summary: "fetch what an http:// address names (-o: into a file)",
+    summary: "fetch what an address on the web names (-o: into a file)",
     run,
 };
 

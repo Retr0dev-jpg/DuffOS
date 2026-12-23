@@ -400,7 +400,7 @@
 
 # --- Fetching something from a server ---------------------------------------------
 
-"only addresses that begin with http:// can be fetched" = "si possono scaricare solo indirizzi che iniziano con http://"
+"only addresses that begin with http:// or https:// can be fetched" = "si possono scaricare solo indirizzi che iniziano con http:// o https://"
 "the address names no server" = "l'indirizzo non indica nessun server"
 "the port in the address is not a number from 1 to 65535" = "la porta nell'indirizzo non è un numero da 1 a 65535"
 "the address has a sign in it that cannot be in an address" = "l'indirizzo contiene un segno che in un indirizzo non può esserci"
@@ -422,7 +422,7 @@
 "it is longer than the {limit} that are allowed" = "è più lungo del massimo consentito ({limit})"
 "no name server answered" = "nessun server dei nomi ha risposto"
 "DuffOS does not reach addresses of IPv6" = "DuffOS non raggiunge gli indirizzi IPv6"
-"{address}: DuffOS cannot do HTTPS yet; only addresses that begin with http:// can be fetched" = "{address}: DuffOS non sa ancora usare HTTPS; si possono scaricare solo indirizzi che iniziano con http://"
+"{address}: an encrypted connection needs the program curl.app, which is not in /System/Apps" = "{address}: per una connessione cifrata serve il programma curl.app, che non è in /System/Apps"
 "{address}: {error}" = "{address}: {error}"
 "{server}: {trouble}" = "{server}: {trouble}"
 "stopped" = "interrotto"
@@ -461,6 +461,7 @@
 "missing address" = "manca l'indirizzo"
 "unexpected argument \"{word}\"" = "argomento imprevisto \"{word}\""
 "-o takes the name of a file, once" = "-o vuole il nome di un file, una volta sola"
+"-I shows the head of the answer, and nothing for a file comes with it" = "-I mostra l'intestazione della risposta, e non arriva niente da mettere in un file"
 "-C goes on with a file, which -o names" = "-C riprende un file, che si indica con -o"
 "{problem} (usage: {usage})" = "{problem} (uso: {usage})"
 "{done} of {total} ({percent}%)" = "{done} di {total} ({percent}%)"

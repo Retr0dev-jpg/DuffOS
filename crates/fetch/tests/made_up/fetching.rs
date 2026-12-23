@@ -114,6 +114,19 @@ fn the_request_that_is_sent() {
 }
 
 #[test]
+fn only_the_head_is_asked_for() {
+    let mut web = Web::new(|asked| {
+        assert!(asked.request.starts_with("HEAD /a HTTP/1.1\r\n") && asked.header("Range").is_none());
+        Answer::new("HTTP/1.1 200 OK\nETag: \"7\"\nContent-Length: 1000\n", b"")
+    });
+    let wanted = Wanted { only_head: true, resume: Some((10, "\"7\"")), limit: 5, ..wanted("files.lab/a") };
+    let (result, kept) = get(&mut web, &wanted);
+    let done = result.unwrap();
+    assert_eq!((done.status, done.bytes, done.tag.as_deref()), (200, 0, Some("\"7\"")));
+    assert_eq!((kept.about, kept.bytes), (None, vec![]));
+}
+
+#[test]
 fn an_answer_that_is_cut_anywhere_is_an_error() {
     let body = row(300);
     let whole = with_ranges(
@@ -211,7 +224,7 @@ fn where_a_server_may_not_send_on_to() {
     );
     assert_eq!(
         to("files.lab", "ftp://files.lab/b"),
-        "files.lab: the server sends on to ftp://files.lab/b: only addresses that begin with http:// can be fetched"
+        "files.lab: the server sends on to ftp://files.lab/b: only addresses that begin with http:// or https:// can be fetched"
     );
     assert!(to("files.lab", "file:///System/registry").contains("only addresses that begin with http://"));
     assert!(to("files.lab", "http://me:secret@files.lab/").ends_with("the address names no server"));
@@ -228,7 +241,7 @@ fn where_a_server_may_not_send_on_to() {
     assert_eq!(result, Err(FetchError::NoSecure { address: "https://files.lab/new".into() }));
     assert_eq!(
         words(&result),
-        "https://files.lab/new: DuffOS cannot do HTTPS yet; only addresses that begin with http:// can be fetched"
+        "https://files.lab/new: an encrypted connection needs the program curl.app, which is not in /System/Apps"
     );
     assert_eq!(plain.opened, 1);
 }
@@ -248,7 +261,7 @@ fn what_is_no_address_is_not_asked_for() {
     let mut web = Web::new(|_| ok(b"x"));
     let (result, _) = get(&mut web, &wanted("ftp://files.lab/"));
     assert_eq!(result, Err(FetchError::Address { address: "ftp://files.lab/".into(), error: UrlError::Scheme }));
-    assert_eq!(words(&result), "ftp://files.lab/: only addresses that begin with http:// can be fetched");
+    assert_eq!(words(&result), "ftp://files.lab/: only addresses that begin with http:// or https:// can be fetched");
     assert_eq!(web.opened, 0);
 }
 

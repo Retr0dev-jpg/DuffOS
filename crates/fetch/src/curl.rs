@@ -15,7 +15,7 @@ use duffos_net::words;
 use crate::{About, Begun, Done, FetchError, Sink, Stop, Store, Trouble, Wanted, Wire, begun, fetch, to_file};
 
 /// What is typed behind the name of the command.
-pub const ARGUMENTS: &str = "[-C] [-o <file>] <address>";
+pub const ARGUMENTS: &str = "[-I] [-C] [-o <file>] <address>";
 
 /// How the command ends: all is well, it could not be done, or it was called
 /// in a way it does not know.
@@ -45,20 +45,22 @@ pub trait Place {
 }
 
 /// What the command was called with.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 struct Asked<'a> {
     address: &'a str,
     /// The file it goes into, as it was typed.
     file: Option<&'a str>,
     /// Go on with what there is of the file.
     go_on: bool,
+    /// Show what the server says about the thing, and not the thing.
+    only_head: bool,
 }
 
 impl<'a> Asked<'a> {
     /// Reads the words behind the name of the command. An error says what is
     /// wrong with them.
     fn read(arguments: &[&'a str]) -> Result<Self, String> {
-        let (mut address, mut file, mut go_on) = (None, None, false);
+        let (mut address, mut file, mut go_on, mut only_head) = (None, None, false, false);
         let mut rest = arguments.iter().copied().peekable();
         while let Some(word) = rest.next() {
             match word {
@@ -72,6 +74,7 @@ impl<'a> Asked<'a> {
                     // that it can see that for itself.
                     let _ = rest.next_if_eq(&"-");
                 }
+                "-I" => only_head = true,
                 // Elsewhere this says that the server may send on to another
                 // address. Here it always may.
                 "-L" => {}
@@ -79,11 +82,14 @@ impl<'a> Asked<'a> {
                 word => return Err(tf!("unexpected argument \"{word}\"", word = word)),
             }
         }
+        if only_head && (go_on || file.is_some()) {
+            return Err(tr("-I shows the head of the answer, and nothing for a file comes with it").into());
+        }
         if go_on && file.is_none() {
             return Err(tr("-C goes on with a file, which -o names").into());
         }
         let address = address.ok_or(tr("missing address"))?;
-        Ok(Self { address, file, go_on })
+        Ok(Self { address, file, go_on, only_head })
     }
 }
 
@@ -103,9 +109,9 @@ pub fn run(
             return WRONG;
         }
     };
-    let wanted = Wanted::new(asked.address, agent);
+    let wanted = Wanted { only_head: asked.only_head, ..Wanted::new(asked.address, agent) };
     let failure = match asked.file {
-        None => fetch(wire, &mut ToOutput(&mut *place), &wanted).err().map(|error| Failure { error, begun: None }),
+        None => fetch(wire, &mut ToOutput { place: &mut *place, heads: asked.only_head }, &wanted).err().map(|error| Failure { error, begun: None }),
         Some(file) => into_file(wire, store, place, &wanted, file, asked.go_on),
     };
     match failure {
@@ -131,20 +137,32 @@ struct Failure {
 }
 
 /// Hands the bytes to the output of the command.
-struct ToOutput<'a>(&'a mut dyn Place);
+struct ToOutput<'a> {
+    place: &'a mut dyn Place,
+    /// The heads of the answers go there too, each with an empty line behind
+    /// it.
+    heads: bool,
+}
 
 impl Sink for ToOutput<'_> {
+    fn head(&mut self, text: &str) -> Result<(), Stop> {
+        if self.heads {
+            self.place.output(format!("{text}\n\n").as_bytes());
+        }
+        Ok(())
+    }
+
     fn start(&mut self, _: &About<'_>) -> Result<(), Stop> {
         Ok(())
     }
 
     fn data(&mut self, bytes: &[u8]) -> Result<(), Stop> {
-        self.0.output(bytes);
+        self.place.output(bytes);
         Ok(())
     }
 
     fn progress(&mut self, _: u64, _: Option<u64>) -> Result<(), Stop> {
-        if self.0.stopped() { Err(Stop::ByUser) } else { Ok(()) }
+        if self.place.stopped() { Err(Stop::ByUser) } else { Ok(()) }
     }
 }
 
@@ -253,7 +271,7 @@ mod tests {
     #[test]
     fn the_words_of_the_command() {
         let read = |line: &'static str| Asked::read(&line.split_whitespace().collect::<Vec<_>>());
-        let asked = |address, file, go_on| Ok(Asked { address, file, go_on });
+        let asked = |address, file, go_on| Ok(Asked { address, file, go_on, only_head: false });
         assert_eq!(read("http://a.lab/"), asked("http://a.lab/", None, false));
         assert_eq!(read("-o x a.lab"), asked("a.lab", Some("x"), false));
         assert_eq!(read("a.lab -o x"), asked("a.lab", Some("x"), false));
@@ -261,6 +279,8 @@ mod tests {
         for line in ["-C -o x a.lab", "-C - -o x a.lab", "a.lab -o x -C", "a.lab -o x -C -", "-L -C - a.lab -o x"] {
             assert_eq!(read(line), asked("a.lab", Some("x"), true), "{line}");
         }
+        let head = Ok(Asked { address: "a.lab", file: None, go_on: false, only_head: true });
+        assert_eq!((read("-I a.lab"), read("a.lab -L -I")), (head.clone(), head));
         // A file may have the name of an option.
         assert_eq!(read("-o -C a.lab"), asked("a.lab", Some("-C"), false));
         for (line, problem) in [
@@ -269,6 +289,8 @@ mod tests {
             ("-o", "-o takes the name of a file, once"),
             ("-o x -o y a.lab", "-o takes the name of a file, once"),
             ("-C a.lab", "-C goes on with a file, which -o names"),
+            ("-I -o x a.lab", "-I shows the head of the answer, and nothing for a file comes with it"),
+            ("-C -I a.lab", "-I shows the head of the answer, and nothing for a file comes with it"),
             ("a.lab b.lab", "unexpected argument \"b.lab\""),
             ("-k a.lab", "unexpected argument \"-k\""),
             ("- a.lab", "unexpected argument \"-\""),

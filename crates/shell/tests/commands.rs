@@ -335,7 +335,7 @@ fn help_lists_every_command() {
     assert!(help.contains("  help                 list the commands\n"));
     // A call that is too long for its column stands on a line of its own.
     assert!(help.contains(
-        "  curl [-C] [-o <file>] <address>\n                       fetch what an http:// address names (-o: into a file)\n"
+        "  curl [-I] [-C] [-o <file>] <address>\n                       fetch what an address on the web names (-o: into a file)\n"
     ));
     assert!(help.contains("  nslookup <name>      ask the name servers for the addresses of a name\n"));
     assert!(help.lines().all(|line| line.len() < 80), "a line is too long for the window:\n{help}");

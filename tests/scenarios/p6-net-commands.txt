@@ -4,7 +4,7 @@
 # goes on until Ctrl+C with -t; "nslookup" asks the name server; "arp"
 # names the machine it heard; "curl" shows a file of the lab's web server,
 # writes one to the disk, takes a file that comes in pieces, and says what
-# is wrong where something is: no such file, HTTPS, a name nobody knows, a
+# is wrong where something is: no such file, FTP, a name nobody knows, a
 # port nobody listens on, a machine that does not answer. "netstat" shows
 # the connection a program holds, and nothing once the program has ended.
 # The files that were written are read on the disk after the machine has
@@ -26,7 +26,7 @@ expect-serial "ask a computer whether it answers (-t: until Ctrl+C)"
 expect-serial "ask the name servers for the addresses of a name"
 expect-serial "list the machines heard on the cable"
 expect-serial "list the sockets of the programs"
-expect-serial "fetch what an http:// address names (-o: into a file)"
+expect-serial "fetch what an address on the web names (-o: into a file)"
 
 line "ipconfig"
 wait-serial "shell| Computer name     duffos" 20
@@ -128,8 +128,8 @@ line "curl http://files.lab/none"
 wait-serial "shell| curl: files.lab: the server answered 404 Not Found" 30
 wait-serial "shell? /> " 10
 wait-lab "web: 10.77.0.50 asked for /none: 404" 10
-line "curl https://files.lab/"
-wait-serial "shell| curl: https://files.lab/: DuffOS cannot do HTTPS yet; only addresses that begin with http:// can be fetched" 20
+line "curl ftp://files.lab/"
+wait-serial "shell| curl: ftp://files.lab/: only addresses that begin with http:// or https:// can be fetched" 20
 wait-serial "shell? /> " 10
 line "curl http://nowhere.lab/"
 wait-serial "shell| curl: nowhere.lab: no computer of that name is known" 30

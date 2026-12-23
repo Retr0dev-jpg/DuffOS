@@ -14,7 +14,9 @@ use duffos_net::{State, words};
 pub enum FetchError {
     /// The address is none that can be fetched.
     Address { address: String, error: UrlError },
-    /// The address wants an encrypted connection, and there is none to be had.
+    /// The address wants an encrypted connection, and this wire has none. Only
+    /// the Command Prompt has such a wire, where the program `curl.app` is
+    /// missing.
     NoSecure { address: String },
     /// The computer is not on a network.
     Offline(State),
@@ -106,7 +108,7 @@ impl Say for FetchError {
             }
             FetchError::NoSecure { address } => say!(
                 to,
-                "{address}: DuffOS cannot do HTTPS yet; only addresses that begin with http:// can be fetched",
+                "{address}: an encrypted connection needs the program curl.app, which is not in /System/Apps",
                 address = Plain(address)
             ),
             FetchError::Offline(state) => Word(state.sentence()).say(to),

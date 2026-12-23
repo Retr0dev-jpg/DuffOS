@@ -654,8 +654,8 @@ fn curl_says_what_a_server_answers_that_is_not_the_page() {
     lab.serves(&["HTTP/1.1 301 Moved Permanently\r\nLocation: https://files.lab/new\r\nContent-Length: 0\r\n\r\n"]);
     assert_eq!(
         lab.run("curl http://files.lab/old"),
-        "curl: https://files.lab/new: DuffOS cannot do HTTPS yet; only addresses that begin with http:// can be \
-         fetched\n"
+        "curl: https://files.lab/new: an encrypted connection needs the program curl.app, which is not in \
+         /System/Apps\n"
     );
     lab.serves(&["SSH-2.0-OpenSSH\r\n"]);
     assert_eq!(
@@ -676,21 +676,21 @@ fn curl_says_what_a_server_answers_that_is_not_the_page() {
 }
 
 #[test]
-fn curl_does_no_https_and_says_so() {
+fn curl_does_no_https_without_its_program_and_says_so() {
     let mut lab = Lab::new(connected());
     assert_eq!(
         lab.run("curl https://files.lab/"),
-        "curl: https://files.lab/: DuffOS cannot do HTTPS yet; only addresses that begin with http:// can be fetched\n"
+        "curl: https://files.lab/: an encrypted connection needs the program curl.app, which is not in /System/Apps\n"
     );
     assert_eq!(
         lab.run("curl ftp://files.lab/"),
-        "curl: ftp://files.lab/: only addresses that begin with http:// can be fetched\n"
+        "curl: ftp://files.lab/: only addresses that begin with http:// or https:// can be fetched\n"
     );
     assert!(lab.connected_to.is_empty());
-    assert_eq!(lab.run("curl"), "curl: missing address (usage: curl [-C] [-o <file>] <address>)\n");
+    assert_eq!(lab.run("curl"), "curl: missing address (usage: curl [-I] [-C] [-o <file>] <address>)\n");
     assert_eq!(
         lab.run("curl -o"),
-        "curl: -o takes the name of a file, once (usage: curl [-C] [-o <file>] <address>)\n"
+        "curl: -o takes the name of a file, once (usage: curl [-I] [-C] [-o <file>] <address>)\n"
     );
     assert!(lab.run("curl http://a.lab/ http://b.lab/").starts_with("curl: unexpected argument \"http://b.lab/\""));
 }

@@ -33,6 +33,10 @@ pub struct Wanted<'a> {
     pub limit: u64,
     /// Every connection has to be encrypted.
     pub secure_only: bool,
+    /// The server is only asked what it would answer ([`Sink::head`]), and
+    /// sends nothing of the thing. Whatever it answers is right then: that
+    /// there is no such thing as well.
+    pub only_head: bool,
     /// How long the server may take to be found and connected to.
     pub connect_ms: u64,
     /// How long the server may take for the head of its answer, and how long
@@ -51,6 +55,7 @@ impl<'a> Wanted<'a> {
             redirects: 5,
             limit: u64::MAX,
             secure_only: false,
+            only_head: false,
             connect_ms: 20_000,
             silence_ms: 30_000,
         }
@@ -76,6 +81,13 @@ pub struct About<'a> {
 
 /// Where the bytes go.
 pub trait Sink {
+    /// The head of an answer, line by line as the server sent it: first those
+    /// that send on to another address, and then that of the thing itself.
+    /// There is no control character in it but the ends of the lines.
+    fn head(&mut self, _: &str) -> Result<(), Stop> {
+        Ok(())
+    }
+
     /// The thing is there and begins to come. Called once, unless the
     /// fetching fails before.
     fn start(&mut self, about: &About<'_>) -> Result<(), Stop>;
@@ -109,7 +121,8 @@ pub struct Done {
     pub status: u16,
     /// How many bytes were there before.
     pub from: u64,
-    /// How many bytes the thing has, with those that were there before.
+    /// How many bytes of the thing are there, with those that were there
+    /// before: all of them, unless only the head was wanted.
     pub bytes: u64,
     /// What it is known by as long as it does not change.
     pub tag: Option<String>,
@@ -130,7 +143,7 @@ enum Step {
 /// this returns.
 pub fn fetch(wire: &mut dyn Wire, sink: &mut dyn Sink, wanted: &Wanted<'_>) -> Result<Done, FetchError> {
     let mut url = Url::parse(wanted.url).map_err(|error| FetchError::Address { address: short(wanted.url), error })?;
-    let mut resume = wanted.resume.filter(|&(bytes, tag)| bytes > 0 && tag_ok(tag));
+    let mut resume = wanted.resume.filter(|&(bytes, tag)| bytes > 0 && tag_ok(tag) && !wanted.only_head);
     let mut moved = 0;
     loop {
         let mut request = Exchange { wire: &mut *wire, sink: &mut *sink, wanted, url: &url, resume };
@@ -210,12 +223,14 @@ impl Exchange<'_> {
             url: self.url,
             agent: self.wanted.agent,
             range: self.resume.map(|(bytes, tag)| (bytes, Some(tag))),
+            only_head: self.wanted.only_head,
         };
         self.wire.send(request.to_string().as_bytes()).map_err(|error| self.broken(error))?;
 
         let (head, first) = self.head()?;
         match (head.status, &head.location, self.resume) {
             (301 | 302 | 303 | 307 | 308, Some(location), _) => self.moved(location).map(Step::Moved),
+            _ if self.wanted.only_head => Ok(Step::Done(self.done(&head, 0, 0))),
             (206, _, Some((there, tag))) => match head.content_range {
                 Some(ContentRange::Part { first: from, last, total: Some(total) }) if from == there => {
                     if head.tag.as_deref().is_some_and(|now| now != tag) {
@@ -287,8 +302,10 @@ impl Exchange<'_> {
                 None => {}
             }
             while let Some((head, length)) = Head::parse(&come).map_err(|error| self.unreadable(error))? {
+                let text = String::from_utf8_lossy(&come[..length]).replace("\r\n", "\n");
                 come.drain(..length);
                 if head.status / 100 != 1 {
+                    self.sink.head(text.trim_end()).map_err(stopped)?;
                     return Ok((head, come));
                 }
                 // "Continue", and hints of what is to come: the answer itself
