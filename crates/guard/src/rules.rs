@@ -81,6 +81,7 @@ const HELPERS: [&str; 2] = ["/System/Apps/message.app", "/System/Apps/print.app"
 const NO_PROGRAM: &str = t!("no program may read this file");
 const HOLDS_SUCH_A_FILE: &str = t!("it holds a file that no program may read");
 const ONLY_THE_SYSTEM: &str = t!("only programs of the system may change this folder");
+const ONLY_THE_SYSTEM_DOES: &str = t!("only programs of the system may do this");
 const ONLY_THE_SYSTEM_READS: &str = t!("only programs of the system may read this folder");
 const ONLY_AN_ADMINISTRATOR: &str = t!("only an administrator may do this");
 const ANOTHER_USER: &str = t!("it belongs to another user");
@@ -235,7 +236,7 @@ pub fn administrator(asker: &Asker<'_>) -> Verdict {
     } else if asker.rights.system {
         Verdict::No(ONLY_AN_ADMINISTRATOR)
     } else {
-        Verdict::No(ONLY_THE_SYSTEM)
+        Verdict::No(ONLY_THE_SYSTEM_DOES)
     }
 }
 

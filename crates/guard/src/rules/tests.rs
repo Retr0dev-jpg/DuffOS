@@ -661,7 +661,7 @@ fn a_program_of_the_system_with_a_foreign_starter_is_a_foreign_one() {
             assert_eq!(file(&capped, path, need), file(&starter, path, need), "{path}");
         }
     }
-    assert_eq!(administrator(&capped), Verdict::No(ONLY_THE_SYSTEM));
+    assert_eq!(administrator(&capped), Verdict::No(ONLY_THE_SYSTEM_DOES));
 }
 
 #[test]
@@ -672,7 +672,7 @@ fn an_administrator_is_asked_only_where_there_are_accounts() {
     assert_eq!(administrator(&asker("system", &without, &[])), Verdict::Yes);
     for view in [&anna, &without] {
         let foreign = Asker { elevated: true, ..asker("files", view, &[]) };
-        assert_eq!(administrator(&foreign), Verdict::No(ONLY_THE_SYSTEM));
+        assert_eq!(administrator(&foreign), Verdict::No(ONLY_THE_SYSTEM_DOES));
     }
 }
 
