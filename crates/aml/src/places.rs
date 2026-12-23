@@ -35,6 +35,10 @@ pub(crate) enum Way {
     Converted,
     /// The object becomes what it is: `CopyObject`.
     AsItIs,
+    /// The same, but only a package takes the place of a package, and only
+    /// something else that of something else: `Store` into an argument that is
+    /// a reference to the object.
+    Behind,
     /// The first if both are of the same kind, else the second: `ToBuffer` and
     /// the others that say what is to come out.
     OfItsKind,
@@ -476,7 +480,9 @@ impl Run<'_> {
                         && matches!(to.root, Root::Node(_) | Root::Slot { .. })
                     {
                         place = (**to).clone();
-                        way = Way::AsItIs;
+                        if way != Way::AsItIs {
+                            way = Way::Behind;
+                        }
                         continue;
                     }
                     return self.set_slot(run, slot, Slot::Holds(value));
@@ -540,6 +546,12 @@ impl Run<'_> {
             Package,
         }
         let becomes = match self.machine.tree.object(id).ok_or(Why::Gone)? {
+            Object::Data(old @ (Value::Integer(_) | Value::Text(_) | Value::Buffer(_) | Value::Package(_)))
+                if way == Way::Behind && matches!(old, Value::Package(_)) != matches!(value, Value::Package(_)) =>
+            {
+                let wanted = if let Value::Package(_) = old { "a package" } else { "a number, a text or a buffer" };
+                return Err(Why::WrongKind { wanted, found: value.words() });
+            }
             Object::Data(old) if way == Way::Converted || way == Way::OfItsKind && mem::discriminant(old) == mem::discriminant(&value) => match old {
                 Value::Integer(_) => Becomes::Integer,
                 Value::Text(_) => Becomes::Text,

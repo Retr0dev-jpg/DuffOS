@@ -65,6 +65,14 @@ fn an_argument_that_is_a_reference_to_an_object_stands_for_it() {
     assert_eq!(with_change(&change, &[&call("CHNG", &[&ref_of(&name("NUMB"))]), &give(&name("NUMB"))]), Ok(words("abc")));
     let of_local = [&store(ONE, &local(0))[..], &call("CHNG", &[&ref_of(&local(0))]), &give(&local(0))];
     assert_eq!(with_change(&change, &of_local), Ok(words("abc")));
+    // Only a package takes the place of a package, or a `CopyObject`.
+    let to_package = [&call("CHNG", &[&ref_of(&name("PACK"))])[..], &give(&name("PACK"))];
+    assert_eq!(with_change(&change, &to_package), Err(Why::WrongKind { wanted: "a package", found: "a text" }));
+    assert_eq!(with_change(&[&store(&package(&[ONE]), &arg(0))], &to_package), Ok(list(&[1])));
+    assert_eq!(with_change(&[&op(op::COPY_OBJECT, &[&text("abc"), &arg(0)])], &to_package), Ok(words("abc")));
+    let package_in = [&store(&package(&[ONE]), &arg(0))[..]];
+    let to_number = with_change(&package_in, &[&call("CHNG", &[&ref_of(&name("NUMB"))])]);
+    assert_eq!(to_number, Err(Why::WrongKind { wanted: "a number, a text or a buffer", found: "a package" }));
     let behind_it = [&store(&int(5), &deref(&arg(0)))[..]];
     assert_eq!(with_change(&behind_it, &[&call("CHNG", &[&ref_of(&name("NUMB"))]), &give(&name("NUMB"))]), Ok(number(5)));
     // A reference to a part is only a value like others.
