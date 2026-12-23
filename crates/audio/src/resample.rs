@@ -452,7 +452,9 @@ mod tests {
     #[test]
     fn the_pieces_a_sound_comes_in_make_no_difference() {
         let frames = noise(5000);
-        for (from, to) in [(44_100, 48_000), (48_000, 44_100), (8_000, 48_000), (192_000, 11_025), (48_000, 48_000), (384_000, 4_000)] {
+        const PAIRS: [(u32, u32); 6] =
+            [(44_100, 48_000), (48_000, 44_100), (8_000, 48_000), (192_000, 11_025), (48_000, 48_000), (384_000, 4_000)];
+        for (from, to) in PAIRS {
             let whole = resampled(from, to, &frames);
             let (mut resampler, mut out) = (Resampler::new(from, to).unwrap(), Vec::new());
             let (mut rest, mut length) = (&frames[..], 0);

@@ -77,9 +77,10 @@ impl Codec {
         (1..=255).find(|&node| self.parameter(node, 0x05) & 0xFF == 1).unwrap()
     }
 
-    fn nodes(&self) -> std::ops::Range<u8> {
+    fn nodes(&self) -> impl Iterator<Item = u8> {
         let below = self.parameter(self.group(), 0x04);
-        (below >> 16) as u8..((below >> 16) + (below & 0xFF)) as u8
+        let first = below >> 16 & 0xFF;
+        (first.max(1)..(first + (below & 0xFF)).min(256)).map(|node| node as u8)
     }
 
     fn inputs(&self, node: u8) -> Vec<u8> {
@@ -161,7 +162,7 @@ impl Codec {
     /// Every converter or microphone that is heard at the output of a node, and
     /// how loud.
     fn heard_out_of(&self, node: u8, side: usize, trail: &[u8]) -> Vec<(u8, i32)> {
-        if trail.contains(&node) || !self.is_awake(node) {
+        if trail.contains(&node) || !self.nodes().any(|there| there == node) || !self.is_awake(node) {
             return Vec::new();
         }
         let trail = [trail, &[node]].concat();
@@ -529,6 +530,33 @@ fn circles_and_dead_ends() {
     assert!(found(&[(2, DAC, &[]), (9, PIN, &[9])]).is_empty());
     assert!(found(&[(2, DAC, &[]), (8, PIN, &[2]), (9, PIN, &[8])]).len() == 1);
     assert!(found(&[(2, DAC, &[]), (9, PIN, &[])]).is_empty());
+}
+
+/// The front of a set of sockets leads nowhere: the next one is used. The pins
+/// of [`made`] all belong to one set.
+#[test]
+fn the_first_socket_with_a_way() {
+    let way = found(&[(2, DAC, &[]), (7, PIN, &[]), (8, PIN, &[2]), (9, PIN, &[2])]);
+    assert_eq!(way, ["Speaker 08 from 02 by 08:0, no level"]);
+}
+
+/// An amplifier for one of its inputs can only be named up to the sixteenth.
+#[test]
+fn inputs_without_a_name() {
+    let with_amplifiers = |inputs: &[u8]| {
+        let mut codec = made(&[(2, DAC, &[]), (3, MIXER, inputs), (9, PIN, &[3])]);
+        *codec.answers.get_mut(&(3, 0xF_0009)).unwrap() |= 0b1010;
+        codec.answers.insert((3, 0xF_000D), 0x8000_0000);
+        let graph = read(&mut codec).unwrap();
+        let route = routes(&graph).outputs.pop()?;
+        codec.tell_all(commands(&graph, &route, Use::On));
+        Some((route.steps[1].input, codec.heard(9)))
+    };
+    let mut inputs = [0; 17];
+    inputs[15] = 2;
+    assert_eq!(with_amplifiers(&inputs), Some((15, vec![(2, 0)])));
+    inputs.swap(15, 16);
+    assert_eq!(with_amplifiers(&inputs), None);
 }
 
 /// 250 nodes in a row: every one of them is on the way.

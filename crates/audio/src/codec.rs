@@ -738,28 +738,31 @@ fn pins<Rank: Ord>(graph: &Graph, rank: impl Fn(&Node, &Pin) -> Option<Rank>) ->
 }
 
 fn outputs(graph: &Graph) -> Vec<Route> {
-    let mut pins = pins(graph, |node, pin| {
+    let pins = pins(graph, |node, pin| {
         let is_known = matches!(pin.place, Place::Speaker | Place::Headphones | Place::LineOut);
         (is_known && pin.caps.can_play() && !node.caps.is_digital()).then_some(pin.place)
     });
+    let is_converter = |node: &Node| node.kind == Kind::Dac && !node.caps.is_digital();
+    let ways = pins.into_iter().map(|(node, pin)| (node, pin, graph.ways(node, is_converter)));
+    let mut found: Vec<_> = ways.filter(|(.., ways)| !ways.is_empty()).collect();
     // Of the sockets of one set only the front is used: there are two channels.
-    pins.dedup_by(|(_, later), (_, first)| {
+    found.dedup_by(|(_, later, _), (_, first, _)| {
         later.place == first.place && later.set() == first.set() && first.set() != Pin::ALONE
     });
-    let is_converter = |node: &Node| node.kind == Kind::Dac && !node.caps.is_digital();
-    let ways: Vec<_> = pins.iter().map(|(pin, _)| graph.ways(pin, is_converter)).collect();
 
     // Those that have the least choice choose first, so that each gets a
     // converter of its own if it can be done.
-    let mut order: Vec<usize> = (0..pins.len()).filter(|&at| !ways[at].is_empty()).collect();
-    order.sort_by_key(|&at| ways[at].len());
+    let mut order: Vec<usize> = (0..found.len()).collect();
+    order.sort_by_key(|&at| found[at].2.len());
     let mut taken = Vec::new();
     let mut routes = Vec::new();
     for at in order {
-        let own = ways[at].iter().find(|(converter, _)| !taken.contains(converter));
-        let (converter, steps) = own.unwrap_or(&ways[at][0]);
-        taken.push(*converter);
-        routes.push((at, graph.route(pins[at].0, *converter, steps.clone())));
+        let (node, _, ways) = &found[at];
+        let own = ways.iter().find(|(converter, _)| !taken.contains(converter));
+        if let Some((converter, steps)) = own.or(ways.first()) {
+            taken.push(*converter);
+            routes.push((at, graph.route(node, *converter, steps.clone())));
+        }
     }
     routes.sort_by_key(|route| route.0);
     routes.into_iter().map(|route| route.1).collect()
@@ -816,5 +819,93 @@ pub fn commands(graph: &Graph, route: &Route, use_it: Use) -> Vec<(u8, u32)> {
             told.extend(node.pin.iter().flat_map(|pin| pin.using(node.id, is_output)));
             told
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_a_pin_leads_to() {
+        // The loudspeaker of a laptop: built in, the first of the first set.
+        let pin = |configuration: u32, caps: u32| Pin::new(configuration, PinCaps(caps));
+        let speaker = pin(0x9017_0110, 0);
+        assert_eq!((speaker.place, speaker.connection, speaker.colour), (Place::Speaker, Connection::Fixed, Colour::Unknown));
+        assert_eq!((speaker.association, speaker.sequence, speaker.is_blind), (1, 0, true));
+        let places = (0..16).map(|place| pin(place << 20, 0).place).collect::<Vec<_>>();
+        use Place::{Digital, Headphones, LineIn, LineOut, Microphone, Other, Speaker};
+        assert_eq!(places[..8], [LineOut, Speaker, Headphones, Other, Digital, Digital, Other, Other]);
+        assert_eq!(places[8..], [LineIn, Other, Microphone, Other, Digital, Digital, Other, Other]);
+        let connections = [0, 1, 2, 3].map(|connection| pin(connection << 30, 0).connection);
+        assert_eq!(connections, [Connection::Jack, Connection::None, Connection::Fixed, Connection::Both]);
+        let colours = (0..16).map(|colour| pin(colour << 12, 0).colour).collect::<Vec<_>>();
+        use Colour::{Black, Blue, Green, Grey, Orange, Pink, Purple, Red, Unknown, White, Yellow};
+        assert_eq!(colours[..8], [Unknown, Black, Grey, Blue, Green, Red, Orange, Yellow]);
+        assert_eq!(colours[8..], [Purple, Pink, Unknown, Unknown, Unknown, Unknown, White, Unknown]);
+    }
+
+    /// Only a socket that can tell and may.
+    #[test]
+    fn sockets_that_tell() {
+        const SENSES: u32 = 1 << 2;
+        let detects = |configuration: u32, caps: u32| Pin::new(configuration, PinCaps(caps)).detects();
+        assert!(detects(0x0221_1010, SENSES));
+        assert!(!detects(0x0221_1010, !SENSES));
+        assert!(!detects(0x0221_1110, SENSES));
+        assert!(!detects(0x9221_1010, SENSES) && !detects(0xC221_1010, SENSES));
+    }
+
+    #[test]
+    fn what_a_pin_does() {
+        let told = |place: u32, caps: u32, is_output: bool| {
+            let told = Pin::new(place << 20, PinCaps(caps)).using(7, is_output).collect::<Vec<_>>();
+            assert!(told.iter().all(|told| told.0 == 7));
+            told.into_iter().map(|told| told.1).collect::<Vec<_>>()
+        };
+        const HEADPHONES: u32 = 2;
+        const MICROPHONE: u32 = 0xA;
+        // The amplifier for headphones only for them, and only if it is there.
+        assert_eq!(told(HEADPHONES, 1 << 3, true), [0x7_07C0]);
+        assert_eq!(told(HEADPHONES, !(1 << 3 | 1 << 16), true), [0x7_0740]);
+        assert_eq!(told(1, 1 << 3, true), [0x7_0740]);
+        assert_eq!(told(1, 1 << 16, true), [0x7_0740, 0x7_0C02]);
+        // The voltage: 80 %, or half, or all; one of the ground is not taken.
+        for (voltages, control) in [(0x37, 0x24), (0x17, 0x24), (0x27, 0x21), (0x25, 0x25), (0x05, 0x20), (0x00, 0x20)] {
+            assert_eq!(told(MICROPHONE, voltages << 8, false), [0x7_0700 | control], "{voltages:02X}");
+        }
+        assert_eq!(told(8, 0x3700 | 1 << 16, false), [0x7_0720]);
+    }
+
+    #[test]
+    fn amplifiers_in_words() {
+        assert_eq!(Amp::new(0x8003_4A4A), Amp { steps: 74, zero_db: 74, quarter_db: 4, can_mute: true });
+        // One whose 0 dB is above its highest step.
+        assert_eq!(Amp::new(0x0000_057F), Amp { steps: 5, zero_db: 5, quarter_db: 1, can_mute: false });
+        assert_eq!(Amp::new(u32::MAX), Amp { steps: 127, zero_db: 127, quarter_db: 128, can_mute: true });
+    }
+
+    #[test]
+    fn steps_for_a_volume() {
+        let level = |highest: u8, quarter_db: u8| LevelAt {
+            node: 3,
+            direction: Direction::Output,
+            highest,
+            amp: Amp { steps: 127, zero_db: highest, quarter_db, can_mute: true },
+        };
+        let step = |level: LevelAt, percent: u8| level.command(percent, false).1 & 0xFF;
+        // 0.5 dB: nearly one step for each percent.
+        let half = level(100, 2);
+        assert_eq!([100, 99, 51, 2, 1].map(|percent| step(half, percent)), [100, 99, 50, 1, 0]);
+        // Three quarters of a decibel, as many have it.
+        let usual = level(87, 3);
+        assert_eq!([100, 60, 1].map(|percent| step(usual, percent)), [87, 60, 20]);
+        // Too short for 50 dB: it stays at its lowest step.
+        assert_eq!([100, 20, 10, 1].map(|percent| step(level(40, 4), percent)), [40, 0, 0, 0]);
+        // Nothing is the lowest step and muted.
+        for (percent, is_muted) in [(0, false), (60, true), (0, true)] {
+            assert_eq!(half.command(percent, is_muted), (3, 0x3_B080));
+        }
+        assert_eq!(half.command(255, false), half.command(100, false));
     }
 }

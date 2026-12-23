@@ -205,20 +205,21 @@ pub const fn piece(address: u64, bytes: u32, interrupts: bool) -> [u32; 4] {
 /// The most entries that list can have; it must have two.
 pub const MOST_PIECES: usize = 256;
 
-/// The rates a codec can name, with the number of their bit in
-/// [`Formats`]: how often it is, of 48,000 or 44,100, times and divided by.
-const RATES: [(u32, u32, u16, u16); 11] = [
-    (8_000, 48_000, 1, 6),
-    (11_025, 44_100, 1, 4),
-    (16_000, 48_000, 1, 3),
-    (22_050, 44_100, 1, 2),
-    (32_000, 48_000, 2, 3),
-    (44_100, 44_100, 1, 1),
-    (48_000, 48_000, 1, 1),
-    (88_200, 44_100, 2, 1),
-    (96_000, 48_000, 2, 1),
-    (176_400, 44_100, 4, 1),
-    (192_000, 48_000, 4, 1),
+/// The rates a codec can name, in the order of their bits in [`Formats`]. Each
+/// is made from one of two clocks, times one number and divided by another: from
+/// 44,100 if it says so, and else from 48,000.
+const RATES: [(u32, bool, u16, u16); 11] = [
+    (8_000, false, 1, 6),
+    (11_025, true, 1, 4),
+    (16_000, false, 1, 3),
+    (22_050, true, 1, 2),
+    (32_000, false, 2, 3),
+    (44_100, true, 1, 1),
+    (48_000, false, 1, 1),
+    (88_200, true, 2, 1),
+    (96_000, false, 2, 1),
+    (176_400, true, 4, 1),
+    (192_000, false, 4, 1),
 ];
 
 /// The lengths a sample can have, in the order of their numbers and bits. 20
@@ -228,13 +229,12 @@ const LENGTHS: [u8; 5] = [8, 16, 20, 24, 32];
 /// The word that says which form a sound has, for a stream and for a
 /// converter, which must be told the same. `None` if there is no word for it.
 pub fn format(rate: u32, bits: u8, channels: u8) -> Option<u16> {
-    let &(_, base, times, divided) = RATES.iter().find(|entry| entry.0 == rate)?;
+    let &(_, is_other_clock, times, divided) = RATES.iter().find(|entry| entry.0 == rate)?;
     let length = LENGTHS.iter().position(|&length| length == bits)? as u16;
     if !(1..=16).contains(&channels) {
         return None;
     }
-    let is_music = u16::from(base == 44_100);
-    Some(is_music << 14 | (times - 1) << 11 | (divided - 1) << 8 | length << 4 | u16::from(channels - 1))
+    Some(u16::from(is_other_clock) << 14 | (times - 1) << 11 | (divided - 1) << 8 | length << 4 | u16::from(channels - 1))
 }
 
 /// Which rates and lengths a converter takes.
