@@ -142,6 +142,9 @@ impl<D: BlockDevice> Fat32<D> {
         // The first write to the disk is the boot sector.
         volume.flag_set = false;
         let fats = volume.find_fats(&copy);
+        if volume.device.failed {
+            return Ok(Err(volume.into_device()));
+        }
         volume.lost_boot_sector = Some(copy);
         let readable = fats == Fats::Alike
             && match volume.read_label() {
@@ -201,9 +204,9 @@ impl<D: BlockDevice> Fat32<D> {
         let mut most = 0;
         for copy in 1..self.geometry.fat_count {
             self.read_table(Some(copy));
-            // A copy that cannot be read as a whole is none.
+            // On a disk that fails nothing is put right, from another copy either.
             let Ok(walk) = self.walk() else {
-                continue;
+                break;
             };
             if walk.report.entries() < wanted || !walk.is_beyond_doubt() {
                 if walk.report.damage.is_none() {

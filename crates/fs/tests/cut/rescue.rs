@@ -519,6 +519,16 @@ struct Failing {
     bad: Option<u64>,
     /// How many writes still succeed. What fails is not written.
     writes_left: usize,
+    /// Whether it has failed to read something, and was written to after that.
+    failed_to_read: bool,
+    written_after: bool,
+}
+
+impl Failing {
+    fn new(volume: &Volume, bad: Option<u64>, writes_left: usize) -> Self {
+        let inner = MemoryDisk::from_vec(volume.image.clone());
+        Self { inner, bad, writes_left, failed_to_read: false, written_after: false }
+    }
 }
 
 impl BlockDevice for Failing {
@@ -529,12 +539,14 @@ impl BlockDevice for Failing {
     fn read(&mut self, lba: u64, buffer: &mut [u8]) -> Result<(), BlockError> {
         let end = lba + (buffer.len() / SECTOR_SIZE) as u64;
         if self.bad.is_some_and(|bad| (lba..end).contains(&bad)) {
+            self.failed_to_read = true;
             return Err(BlockError::DeviceError);
         }
         self.inner.read(lba, buffer)
     }
 
     fn write(&mut self, lba: u64, data: &[u8]) -> Result<(), BlockError> {
+        self.written_after |= self.failed_to_read;
         self.writes_left = self.writes_left.checked_sub(1).ok_or(BlockError::DeviceError)?;
         self.inner.write(lba, data)
     }
@@ -551,7 +563,7 @@ fn a_disk_that_does_not_take_the_copies_can_be_read() {
     for (what, volume, needed) in damaged(&sound) {
         for budget in 0..12 {
             // Every write fails from some moment on.
-            let disk = Failing { inner: MemoryDisk::from_vec(volume.image.clone()), bad: None, writes_left: budget };
+            let disk = Failing::new(&volume, None, budget);
             let (mut opened, opening) = Fat32::open(disk, clock).unwrap();
             let checking = if opened.was_dirty() { opened.check().map_or(None, |report| report.rescue) } else { None };
             if let Some(rescue) = opening.or(checking) {
@@ -717,17 +729,34 @@ fn nothing_is_put_right_on_a_disk_that_fails_to_read() {
         (&sound, 0),
         (&sound, sound.fat as u64),
         (&no_boot, 6),
+        (&no_boot, sound.fat as u64),
         (&no_boot, second),
         (&no_fat, second),
         (&no_fat, second + 1),
     ] {
-        let mut disk =
-            Failing { inner: MemoryDisk::from_vec(volume.image.clone()), bad: Some(bad), writes_left: usize::MAX };
+        let mut disk = Failing::new(volume, Some(bad), usize::MAX);
         assert!(Fat32::open(&mut disk, clock).is_err(), "sector {bad}");
         assert_eq!(disk.inner.writes, 0, "sector {bad}");
     }
+    // Wherever it is and whatever else is damaged, there is no write after it
+    // was come across.
+    for (what, volume, _) in damaged(&sound) {
+        for bad in 0..second + sound.fat_sectors as u64 {
+            let mut disk = Failing::new(&volume, Some(bad), usize::MAX);
+            let _ = Fat32::open(&mut disk, clock);
+            assert!(!disk.written_after, "{what}, sector {bad}");
+        }
+    }
+    // The same where the FATs lie behind what is read to find the copy.
+    let mut larger = Volume::new(format_small_with(1024, 1024));
+    larger.image[..SECTOR_SIZE].fill(0);
+    for bad in 0..200 {
+        let mut disk = Failing::new(&larger, Some(bad), usize::MAX);
+        let _ = Fat32::open(&mut disk, clock);
+        assert!(!disk.written_after, "sectors of 1024 bytes, sector {bad}");
+    }
     // One that nobody needs yet does no harm.
-    let disk = Failing { inner: MemoryDisk::from_vec(sound.image.clone()), bad: Some(second), writes_left: usize::MAX };
+    let disk = Failing::new(&sound, Some(second), usize::MAX);
     let (mut volume, rescue) = Fat32::open(disk, clock).unwrap();
     assert_eq!(rescue, None);
     assert!(driver_tree(&mut volume) == sound.tree());
