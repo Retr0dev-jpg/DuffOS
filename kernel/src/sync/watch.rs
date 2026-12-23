@@ -64,6 +64,12 @@ static BY_TASK: [Held; TASK_SLOTS] = [const { Held::new() }; TASK_SLOTS];
 static ORDER: HardwareCell<LockOrder> = HardwareCell::new(LockOrder::new());
 /// Somebody works with [`ORDER`].
 static BUSY: AtomicBool = AtomicBool::new(false);
+/// Nobody looks at the order any more.
+static STOPPED: AtomicBool = AtomicBool::new(false);
+
+fn has_stopped() -> bool {
+    STOPPED.load(Ordering::Relaxed)
+}
 
 fn with_order<R>(f: impl FnOnce(&mut LockOrder) -> R) -> R {
     let _irq = IrqGuard::new();
@@ -135,6 +141,9 @@ impl Watch {
     /// free and has just been taken.
     #[track_caller]
     pub fn spin_lock_wanted(&self, name: &'static str, cpu: &PerCpu) {
+        if has_stopped() {
+            return;
+        }
         let mutexes = &BY_TASK[cpu.current.load(Ordering::Relaxed)];
         self.wanted(name, cpu.held.get() | mutexes.get());
     }
@@ -142,11 +151,17 @@ impl Watch {
     /// The spin lock is held on the processor `cpu` from here on.
     #[track_caller]
     pub fn spin_lock_taken(&self, name: &'static str, cpu: &PerCpu) {
+        if has_stopped() {
+            return;
+        }
         cpu.held.insert(self.number(name));
     }
 
     /// The spin lock is not held on the processor `cpu` any more.
     pub fn spin_lock_released(&self, cpu: &PerCpu) {
+        if has_stopped() {
+            return;
+        }
         cpu.held.remove(self.number.load(Ordering::Relaxed) as usize - 1);
     }
 
@@ -154,6 +169,9 @@ impl Watch {
     /// has just been taken.
     #[track_caller]
     pub fn mutex_wanted(&self, name: &'static str) {
+        if has_stopped() {
+            return;
+        }
         let _irq = IrqGuard::new();
         let cpu = percpu::this();
         let spin_locks = cpu.held.get();
@@ -167,6 +185,9 @@ impl Watch {
     /// The mutex is held by the running task from here on.
     #[track_caller]
     pub fn mutex_taken(&self, name: &'static str) {
+        if has_stopped() {
+            return;
+        }
         let number = self.number(name);
         let _irq = IrqGuard::new();
         BY_TASK[percpu::this().current.load(Ordering::Relaxed)].insert(number);
@@ -174,6 +195,9 @@ impl Watch {
 
     /// The mutex is not held by the running task any more.
     pub fn mutex_released(&self) {
+        if has_stopped() {
+            return;
+        }
         let _irq = IrqGuard::new();
         BY_TASK[percpu::this().current.load(Ordering::Relaxed)].remove(self.number.load(Ordering::Relaxed) as usize - 1);
     }
@@ -185,6 +209,13 @@ pub fn start_watch() {
     for rule in RULES {
         stop_unless_right(with_order(|order| order.rule(rule)));
     }
+}
+
+/// Ends the watch, for the path of a panic. The one who panics may hold any lock and
+/// be in the middle of anything, this watch among it, and takes what it needs in
+/// whatever order.
+pub fn stop_watch() {
+    STOPPED.store(true, Ordering::Relaxed);
 }
 
 /// How many locks there are by name, and for how many pairs of them the order

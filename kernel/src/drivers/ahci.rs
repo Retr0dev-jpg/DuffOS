@@ -145,6 +145,8 @@ const READY_TIMEOUT_MS: u64 = 5_000;
 const IO_TIMEOUT_MS: u64 = 10_000;
 /// Flushing a cache or stopping a spindle may take a disk a long time.
 const FLUSH_TIMEOUT_MS: u64 = 30_000;
+/// How long a command that was under way when the kernel panicked is waited for.
+const LAST_COMMAND_TIMEOUT_MS: u64 = 2_000;
 
 /// What the log calls a controller.
 const WHAT: &str = "AHCI controller";
@@ -579,6 +581,22 @@ impl Port {
         self.execute(&fis, Transfer::FromDevice(IDENTIFY_BYTES), IO_TIMEOUT_MS)
     }
 
+    /// Gets the port ready for commands after a panic, whatever it was doing.
+    /// Nothing it reports leads to an interrupt any more. Returns whether the device
+    /// is there and takes commands.
+    fn take_over(&mut self) -> bool {
+        self.events.seen.break_open();
+        self.interrupts = false;
+        self.regs.write32(PORT_IE, 0);
+        // A command that is under way is done in a moment, and then the disk is as
+        // good as new. One that does not end is broken off with the link.
+        let is_done = || self.regs.read32(PORT_CI) == 0 || self.events.collect() & IS_ERRORS != 0;
+        let done = wait_until(LAST_COMMAND_TIMEOUT_MS, is_done);
+        self.recover(!done);
+        self.regs.read32(PORT_SSTS) & SSTS_DET == SSTS_DET_READY
+            && self.regs.read32(PORT_TFD) & (TFD_BSY | TFD_DRQ) == 0
+    }
+
     /// Brings the port back to a state in which it accepts commands, after
     /// one failed or did not finish (AHCI 1.3.1, section 6.2.2.1). With
     /// `reset_link` the link to the device is reset in any case, which
@@ -687,6 +705,10 @@ impl Disk for AhciDisk {
             return Err(BlockError::Timeout);
         }
         Ok(if power_off { "write cache flushed, put on standby" } else { "write cache flushed" })
+    }
+
+    fn emergency(&mut self) -> bool {
+        self.port.take_over()
     }
 }
 

@@ -219,7 +219,7 @@ pub mod random {
 /// What [`crate::call::TEST_KERNEL`] can do.
 pub mod test {
     /// `(which)`: a panic in the kernel's own code: a plain one, one over a
-    /// mistake with its locks, or one that finds the log at work.
+    /// mistake with its locks, or one that finds the log or the disk at work.
     pub const PANIC: u64 = 1;
     /// For [`PANIC`]: for no reason but the request.
     pub const PANIC_PLAIN: u64 = 0;
@@ -233,6 +233,11 @@ pub mod test {
     /// For [`PANIC`]: a line of the log is half on the serial port, and another
     /// one waits behind it.
     pub const PANIC_IN_A_LINE: u64 = 4;
+    /// For [`PANIC`]: the task is in the middle of a request to the disk of the
+    /// system, and has it to itself.
+    pub const PANIC_IN_A_REQUEST: u64 = 5;
+    /// For [`PANIC`]: another task is in the middle of writing a file.
+    pub const PANIC_WHILE_WRITING: u64 = 6;
     /// `()`: the kernel writes to memory that is not there.
     pub const FAULT: u64 = 2;
     /// `()`: the kernel uses up its stack.
@@ -276,4 +281,12 @@ pub mod test {
     /// `()`: tells the tests how long it has taken, since the last time, from what the
     /// user did until the screen showed what came of it.
     pub const WAYS_TO_THE_SCREEN: u64 = 15;
+    /// `(which)`: spoils what the kernel has noted about the place on the disk
+    /// where the report of a panic goes.
+    pub const REPORT_PLACE: u64 = 16;
+    /// For [`REPORT_PLACE`]: something has written over the note.
+    pub const REPORT_PLACE_DAMAGED: u64 = 0;
+    /// For [`REPORT_PLACE`]: the note is in order, and names the beginning of the
+    /// disk.
+    pub const REPORT_PLACE_WRONG: u64 = 1;
 }

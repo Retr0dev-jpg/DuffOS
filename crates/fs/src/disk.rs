@@ -49,8 +49,9 @@ pub trait Disk: BlockDevice + Send {
 
     /// Called when the kernel has stopped with an error and wants to save the
     /// report of it: brings the disk into a state in which reading and writing
-    /// work without interrupts, without a lock and without memory from the
-    /// heap, whatever the disk was doing. Nobody else uses it from then on.
+    /// work without interrupts, without a lock that somebody else could hold and
+    /// without memory from the heap, whatever the disk was doing. Nobody else uses
+    /// it from then on. A request that fails is not logged and not tried again.
     ///
     /// `false` if the driver cannot do that. The report is lost then, which is
     /// better than writing it to a place nobody is sure of.

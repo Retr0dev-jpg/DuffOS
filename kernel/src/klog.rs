@@ -325,6 +325,22 @@ pub fn show_rest_in_emergency() {
     }
 }
 
+/// Calls `f` for the last lines of the log, oldest first, as many of them as have no
+/// more than `bytes` bytes together, for the panic path. `false`, and no line, if
+/// the ring is in use, for the reason [`show_rest_in_emergency`] gives.
+pub fn last_lines_in_emergency(bytes: usize, mut f: impl FnMut(&str)) -> bool {
+    let Some(log) = LOG.try_lock() else {
+        return false;
+    };
+    let mut buffer = [0u8; MAX_LINE];
+    let mut at = log.ring.last_bytes(bytes);
+    while let Some(line) = log.ring.read(at, &mut buffer) {
+        f(as_text(&buffer[..line.length]));
+        at = line.next;
+    }
+    true
+}
+
 /// Emits one log line to all sinks. Use the `log_*!` macros instead of calling
 /// this directly.
 pub fn log(level: Level, message: fmt::Arguments<'_>) {

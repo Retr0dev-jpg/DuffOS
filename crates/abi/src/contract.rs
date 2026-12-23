@@ -288,6 +288,11 @@ pub const NUMBERS: &[Number] = numbers! {
         test::WRITE_TEST_PROGRAM, test::MEMORY,
     ],
 
+    // Installing and starting the system.
+    2 => [
+        test::PANIC_IN_A_REQUEST, test::PANIC_WHILE_WRITING,
+        test::REPORT_PLACE, test::REPORT_PLACE_DAMAGED, test::REPORT_PLACE_WRONG,
+    ],
     // The core of the kernel.
     2 => [
         event::POSTED,

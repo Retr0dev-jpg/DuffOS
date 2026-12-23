@@ -25,6 +25,8 @@ impl Watch {
 
 pub fn start_watch() {}
 
+pub fn stop_watch() {}
+
 pub fn watched() -> Option<(usize, u32)> {
     None
 }

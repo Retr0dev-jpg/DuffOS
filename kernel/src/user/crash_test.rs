@@ -27,7 +27,7 @@ use crate::arch::fpu;
 use crate::gui::timing;
 use crate::mm::{heap, phys};
 use crate::sync::{Mutex, SpinLock};
-use crate::{fs, klog, power};
+use crate::{crash, fs, klog, power, task};
 
 /// Megabytes taken by [`test::TAKE_MEMORY`] so far.
 static TAKEN: AtomicU64 = AtomicU64::new(0);
@@ -43,6 +43,11 @@ pub fn call(process: &Process, what: u64, a: u64, b: u64) -> Result<u64, Error> 
             test::PANIC_MUTEX_TWICE => Ok(take_mutex_twice()),
             test::PANIC_LOCK_ORDER => Ok(take_locks_in_both_orders()),
             test::PANIC_IN_A_LINE => klog::panic_in_a_line(),
+            test::PANIC_IN_A_REQUEST => {
+                crash::test_hooks::disk().ok_or(Error::NotOffered)?.panic_in_a_request();
+                Err(Error::Unknown)
+            }
+            test::PANIC_WHILE_WRITING => panic_while_writing(),
             _ => Err(Error::BadArgument),
         },
         test::FAULT => {
@@ -90,6 +95,14 @@ pub fn call(process: &Process, what: u64, a: u64, b: u64) -> Result<u64, Error> 
             timing::report_ways();
             Ok(0)
         }
+        test::REPORT_PLACE => {
+            let done = match a {
+                test::REPORT_PLACE_DAMAGED => crash::test_hooks::damage(),
+                test::REPORT_PLACE_WRONG => crash::test_hooks::mislead(),
+                _ => return Err(Error::BadArgument),
+            };
+            if done { Ok(0) } else { Err(Error::NotOffered) }
+        }
         test::STRESS => {
             let small = |number: u64| u16::try_from(number).map(u64::from).map_err(|_| Error::BadArgument);
             stress_test::run(small(a)?, small(b)?)
@@ -127,6 +140,31 @@ fn take_locks_in_both_orders() -> u64 {
     let inner = INNER.lock();
     let outer = OUTER.lock();
     sum + *outer + *inner
+}
+
+/// Panics at a moment when another task is in the middle of a request to the disk,
+/// on another processor if there is one, for a file that it writes over and over.
+fn panic_while_writing() -> Result<u64, Error> {
+    /// The file, and how much is written to it each time.
+    const PATH: &str = "/crash-test.bin";
+    const BYTES: usize = 512 * 1024;
+    /// How often the disk is found free before this is given up.
+    const LOOKS: u32 = 10_000;
+    let disk = crash::test_hooks::disk().ok_or(Error::NotOffered)?;
+    task::spawn("crash-test", || {
+        let contents = vec![0x5A; BYTES];
+        while fs::write(PATH, &contents, WriteMode::Replace).is_ok() {}
+    })
+    .map_err(|_| Error::NoMemory)?;
+    // Not the first request that comes along: the file system is to be busy too.
+    task::sleep_ms(200);
+    for _ in 0..LOOKS {
+        if disk.is_busy() {
+            panic!("crash requested while another task writes to the disk");
+        }
+        task::yield_now();
+    }
+    Err(Error::TimedOut)
 }
 
 /// Calls itself until the stack of the task is used up.

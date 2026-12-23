@@ -201,6 +201,28 @@ impl Drop for InUse {
     }
 }
 
+/// Why a disk cannot be used after a panic.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OutOfReach {
+    /// It is not there any more.
+    Gone,
+    /// The shutdown has stopped it.
+    Stopped,
+    /// Its driver cannot do without the rest of the kernel, or the disk did not do
+    /// what it was told.
+    NotReady,
+}
+
+impl fmt::Display for OutOfReach {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            OutOfReach::Gone => "the disk was removed",
+            OutOfReach::Stopped => "the disk has been stopped already",
+            OutOfReach::NotReady => "the disk does not get ready",
+        })
+    }
+}
+
 /// A registered disk, usable as a block device.
 pub struct DiskRef {
     slot: Arc<Slot>,
@@ -295,6 +317,21 @@ impl DiskRef {
         })
     }
 
+    /// Lets `f` use the disk after a panic, whoever was in the middle of a request
+    /// to it. What fails is up to `f`: nothing is counted and nothing is logged.
+    pub fn after_panic<R>(&self, f: impl FnOnce(&mut dyn Disk) -> R) -> Result<R, OutOfReach> {
+        if self.slot.is_gone() {
+            return Err(OutOfReach::Gone);
+        }
+        self.slot.disk.break_open();
+        let mut disk = self.slot.disk.try_lock().ok_or(OutOfReach::NotReady)?;
+        let disk = disk.as_mut().ok_or(OutOfReach::Stopped)?;
+        if !disk.emergency() {
+            return Err(OutOfReach::NotReady);
+        }
+        Ok(f(disk.as_mut()))
+    }
+
     /// Passes a request on to the disk. One that fails is counted, and the
     /// first few of each disk are logged. A request that comes after the disk
     /// was stopped fails without that: it says nothing about the disk.
@@ -318,6 +355,20 @@ impl DiskRef {
             log_info!("Disk {}: from now on its failed requests are counted, not logged", self.number());
         }
         Err(error)
+    }
+}
+
+/// Test builds only: what a panic can find a disk like.
+#[cfg(feature = "crash-test")]
+impl DiskRef {
+    /// Panics in the middle of a request, with the disk in the hands of this task.
+    pub fn panic_in_a_request(&self) {
+        let _ = self.slot.request(|_| panic!("crash requested in the middle of a request to disk {}", self.number()));
+    }
+
+    /// Whether somebody is in the middle of a request.
+    pub fn is_busy(&self) -> bool {
+        self.slot.disk.try_lock().is_none()
     }
 }
 

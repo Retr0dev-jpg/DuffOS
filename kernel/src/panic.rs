@@ -10,29 +10,45 @@
 //! panicked may be holding any lock, and the heap may be the thing that is
 //! broken. It writes to the UART and to the framebuffer directly. The other
 //! processors are stopped before that, wherever they are ([`enter`]).
+//!
+//! When everything is on the screen, the same is written to the disk, for the next
+//! start ([`crate::crash`]). That takes a driver, and with it much more of the
+//! kernel than the screen does. If it fails, by a second panic too, the report is on
+//! the screen all the same, and says so.
 
 use core::arch::asm;
 use core::fmt::{self, Write};
 use core::panic::PanicInfo;
-use core::sync::atomic::{AtomicU32, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use crate::arch::interrupts::{self, InterruptFrame, vector};
-use crate::arch::percpu::{self, State};
+use crate::arch::percpu::{self, PerCpu, State};
 use crate::arch::{apic, cpu, gdt};
 use crate::drivers::framebuffer::{self, Color, FramebufferInfo};
 use crate::drivers::serial;
 use crate::gui::canvas::{Canvas, Rect};
 use crate::gui::font::{CELL_H, CELL_W, TextStyle};
-use crate::klog;
 use crate::mm::{image, paging, stacks};
+use crate::sync::{self, HardwareCell};
 use crate::task;
 use crate::time::Deadline;
 use crate::util::FixedString;
+use crate::{crash, klog};
 
 /// The number of the processor that is handling a panic, plus one; zero while
 /// none is. There is one panic screen: a second panic, on whichever processor,
 /// shows nothing.
 static PANICKING: AtomicU32 = AtomicU32::new(0);
+
+/// The report of that panic. It is not on the stack: the next one may be the
+/// beginning of the stack of whoever panics once more.
+static REPORT: HardwareCell<Report> = HardwareCell::new(Report {
+    line: FixedString::new(),
+    shown: FixedString::new(),
+    screen: None,
+});
+/// It is complete but for its last lines, and is being saved.
+static SAVING: AtomicBool = AtomicBool::new(false);
 
 /// How long the other processors are waited for to stop. They stop within
 /// microseconds, unless one is broken.
@@ -47,6 +63,9 @@ const MARGIN: usize = 16;
 const MAX_TRACE_DEPTH: usize = 16;
 /// Number of stack slots examined when looking for return addresses.
 const STACK_SCAN_WORDS: usize = 2048;
+/// Rows that are kept free for what comes after the report: a blank one, what has
+/// become of it on the disk, and what to do now.
+const LAST_ROWS: usize = 5;
 
 /// Register values shown on the panic screen.
 #[derive(Clone, Copy, Default)]
@@ -147,12 +166,15 @@ impl CpuState {
 /// screen. Text is buffered per line.
 struct Report {
     line: FixedString<240>,
+    /// All of it once more, for the disk.
+    shown: FixedString<4096>,
     screen: Option<Screen>,
 }
 
 struct Screen {
     fb: FramebufferInfo,
     columns: usize,
+    /// How many rows may be used, from the top.
     rows: usize,
     row: usize,
     style: TextStyle,
@@ -188,7 +210,9 @@ impl Screen {
 impl Report {
     /// Clears the screen and prints the title. What the log has not shown yet
     /// comes before it on the serial port: it may say how it came to this.
-    fn begin() -> Self {
+    ///
+    /// For the one that [`enter`] lets through, once.
+    fn begin() -> &'static mut Self {
         klog::show_rest_in_emergency();
         serial::emergency_write("\n");
         let screen = framebuffer::info().map(|fb| {
@@ -201,19 +225,31 @@ impl Report {
             Screen {
                 fb,
                 columns: (fb.width.saturating_sub(2 * MARGIN) / CELL_W).max(1),
-                rows: (fb.height.saturating_sub(2 * MARGIN) / CELL_H).max(1),
+                rows: (fb.height.saturating_sub(2 * MARGIN) / CELL_H).saturating_sub(LAST_ROWS).max(1),
                 // Leave the title bar and one blank line above the text.
                 row: 2,
                 style: TextStyle::new(TEXT, BACKGROUND),
             }
         });
-        let report = Self {
-            line: FixedString::new(),
-            screen,
-        };
         // The serial log has no title bar, so give it a marker line.
         serial::emergency_write("*** DuffOS kernel panic ***\n");
+        // SAFETY: there is one panic, and it begins its report once.
+        let report = unsafe { &mut *REPORT.get() };
+        report.screen = screen;
         report
+    }
+
+    /// The rest goes to the rows that were kept free.
+    fn use_last_rows(&mut self) {
+        if let Some(screen) = self.screen.as_mut() {
+            screen.row = screen.row.min(screen.rows);
+            screen.rows += LAST_ROWS;
+        }
+    }
+
+    /// The last line there is.
+    fn say_that_it_is_over(&mut self) {
+        let _ = writeln!(self, "The system is halted. Power the machine off or reset it.");
     }
 
     fn flush_line(&mut self) {
@@ -222,6 +258,8 @@ impl Report {
         if let Some(screen) = self.screen.as_mut() {
             screen.put_line(self.line.as_str());
         }
+        self.shown.push_str(self.line.as_str());
+        self.shown.push('\n');
         self.line = FixedString::new();
     }
 }
@@ -377,9 +415,24 @@ fn print_task(report: &mut Report) {
     let _ = writeln!(report, "Task:     {name}");
 }
 
-fn finish(report: &mut Report) -> ! {
+/// Saves the report, says what has become of it, and halts.
+fn finish(report: &'static mut Report) -> ! {
+    report.use_last_rows();
+    // What comes from here on is about the report, and not in it.
+    let length = report.shown.as_str().trim_end().len();
     let _ = writeln!(report);
-    let _ = writeln!(report, "The system is halted. Power the machine off or reset it.");
+    if crash::has_room() {
+        // A disk that does not answer is given its time.
+        let _ = writeln!(report, "The report is being saved on the disk ...");
+    }
+    SAVING.store(true, Ordering::SeqCst);
+    let saved = crash::save(&report.shown.as_str()[..length]);
+    SAVING.store(false, Ordering::SeqCst);
+    let _ = match saved {
+        Ok(()) => writeln!(report, "The report was saved; the next start puts it into /System/Logs/failure.txt."),
+        Err(reason) => writeln!(report, "The report could not be saved: {reason}."),
+    };
+    report.say_that_it_is_over();
     cpu::halt_forever();
 }
 
@@ -390,13 +443,21 @@ fn finish(report: &mut Report) -> ! {
 /// [`task::current_name`] go by.
 ///
 /// `what` this is; if this processor is in the middle of a panic already it only
-/// says so, and halts.
+/// says so, and halts. That may be because saving the report went wrong, which the
+/// one who looks at the screen is told.
 fn enter(what: &str) {
     cpu::disable_interrupts();
     let own = percpu::index() as u32 + 1;
     match PANICKING.compare_exchange(0, own, Ordering::SeqCst, Ordering::SeqCst) {
         Ok(_) => {}
         Err(first) if first == own => {
+            if SAVING.swap(false, Ordering::SeqCst) {
+                // SAFETY: whoever was saving the report was interrupted by this, and
+                // never goes on.
+                let report = unsafe { &mut *REPORT.get() };
+                let _ = writeln!(report, "The report could not be saved: the system failed once more while it did that.");
+                report.say_that_it_is_over();
+            }
             serial::emergency_write("\n*** ");
             serial::emergency_write(what);
             serial::emergency_write(" while handling a panic; halting ***\n");
@@ -405,14 +466,31 @@ fn enter(what: &str) {
         // Somebody else was first. That one waits for this one to stop.
         Err(_) => stop(),
     }
-    let others = || percpu::running().filter(|(number, _)| *number as u32 + 1 != own).map(|(_, cpu)| cpu);
-    for cpu in others() {
+    // It would only say what is wrong with the locks from here on.
+    sync::stop_watch();
+    for cpu in others_than(own) {
         apic::send_nmi(cpu.apic_id.load(Ordering::Relaxed));
     }
     let deadline = Deadline::after_ms(STOP_TIMEOUT_MS);
-    while others().any(|cpu| cpu.state() != State::Parked) && !deadline.expired() {
+    while !is_alone() && !deadline.expired() {
         cpu::pause();
     }
+}
+
+/// The processors that run but for the one that is handling a panic, which `own` is
+/// the mark of in [`PANICKING`].
+fn others_than(own: u32) -> impl Iterator<Item = &'static PerCpu> {
+    percpu::running().filter(move |(number, _)| *number as u32 + 1 != own).map(|(_, cpu)| cpu)
+}
+
+/// Whether this processor is handling a panic and all others have stopped for that.
+/// Then nobody else ever runs again, and what it has interrupted does not either.
+pub fn is_alone() -> bool {
+    let first = PANICKING.load(Ordering::SeqCst);
+    first != 0
+        && !cpu::interrupts_enabled()
+        && first == percpu::index() as u32 + 1
+        && others_than(first).all(|cpu| cpu.state() == State::Parked)
 }
 
 /// Stops this processor for good if another one is handling a panic. Called when an
@@ -435,7 +513,7 @@ fn stop() -> ! {
 fn panic(info: &PanicInfo<'_>) -> ! {
     let state = CpuState::capture();
     enter("panic");
-    let mut report = Report::begin();
+    let report = Report::begin();
     let _ = writeln!(report, "Reason:   {}", info.message());
     match info.location() {
         Some(location) => {
@@ -451,12 +529,12 @@ fn panic(info: &PanicInfo<'_>) -> ! {
             let _ = writeln!(report, "Location: unknown");
         }
     }
-    print_task(&mut report);
+    print_task(report);
     let _ = writeln!(report);
-    print_registers(&mut report, &state, "Registers (as captured inside the panic handler):");
+    print_registers(report, &state, "Registers (as captured inside the panic handler):");
     let _ = writeln!(report);
-    print_call_trace(&mut report, state.rsp);
-    finish(&mut report);
+    print_call_trace(report, state.rsp);
+    finish(report);
 }
 
 /// Describes the access that caused a page fault.
@@ -488,7 +566,7 @@ fn describe_page_fault(report: &mut Report, error_code: u64) {
 /// Shows the panic screen for an unrecoverable CPU exception.
 pub fn fatal_exception(frame: &InterruptFrame) -> ! {
     enter("exception");
-    let mut report = Report::begin();
+    let report = Report::begin();
     let _ = writeln!(
         report,
         "Reason:   {} - CPU exception {}, error code {:#x}",
@@ -497,7 +575,7 @@ pub fn fatal_exception(frame: &InterruptFrame) -> ! {
         frame.error_code
     );
     match frame.vector {
-        vector::PAGE_FAULT => describe_page_fault(&mut report, frame.error_code),
+        vector::PAGE_FAULT => describe_page_fault(report, frame.error_code),
         vector::DOUBLE_FAULT => {
             let _ = writeln!(report, "          The CPU could not deliver an earlier exception.");
             if stacks::is_guard_address(cpu::read_cr2()) || stacks::is_guard_address(frame.rsp) {
@@ -510,11 +588,11 @@ pub fn fatal_exception(frame: &InterruptFrame) -> ! {
     if gdt::is_emergency_stack(frame.rsp) {
         let _ = writeln!(report, "          (the fault happened on an emergency stack)");
     }
-    print_task(&mut report);
+    print_task(report);
     let _ = writeln!(report);
     let state = CpuState::from_frame(frame);
-    print_registers(&mut report, &state, "Registers at the time of the exception:");
+    print_registers(report, &state, "Registers at the time of the exception:");
     let _ = writeln!(report);
-    print_call_trace(&mut report, frame.rsp);
-    finish(&mut report);
+    print_call_trace(report, frame.rsp);
+    finish(report);
 }

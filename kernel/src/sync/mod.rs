@@ -70,6 +70,14 @@
 //! show. A lock that is held while others are taken belongs in here all the
 //! same: then its place is known before anybody gets it wrong.
 //!
+//! # After a panic
+//!
+//! The one processor that is left never goes back to what it was doing, and the
+//! others are halted for good. So nobody who holds a lock ever comes back for what
+//! is behind it, and [`SpinLock::break_open`] and [`Mutex::break_open`] make it free.
+//! That is for the few things a panic still needs, which can be put in order again
+//! whatever became of them, above all the disk ([`crate::crash`]).
+//!
 //! # Waiting with interrupts masked
 //!
 //! One processor may ask another with an interrupt to forget pages that were
@@ -97,6 +105,7 @@ use duffos_kcore::holder::Holder;
 use crate::arch::cpu::{self, IrqGuard};
 use crate::arch::percpu::{self, PerCpu};
 use crate::mm::tlb;
+use crate::panic;
 use crate::task;
 use crate::time::{self, Deadline};
 
@@ -105,7 +114,7 @@ pub use signal::Signal;
 #[cfg(feature = "test-mirror")]
 pub use watch::Held;
 use watch::Watch;
-pub use watch::{check_nothing_held, start_watch, watched};
+pub use watch::{check_nothing_held, start_watch, stop_watch, watched};
 
 /// The order of the locks, as the head of this file explains it: in each line,
 /// the lock that is taken first stands first. The names are those the locks are
@@ -199,6 +208,14 @@ impl<T> SpinLock<T> {
             .compare_exchange(FREE, number as u32 + 1, Ordering::Acquire, Ordering::Relaxed)
             .ok()?;
         Some(self.taken(percpu::of(number), irq))
+    }
+
+    /// Makes the lock free although its holder has not let go of it, for the path
+    /// of a panic. Nothing happens unless nobody but the caller is left.
+    pub fn break_open(&self) {
+        if panic::is_alone() {
+            self.holder.store(FREE, Ordering::Release);
+        }
     }
 
     /// Keeps the books about the lock, which `cpu` holds by now.
@@ -385,6 +402,14 @@ impl<T> Mutex<T> {
                 return true;
             }
             misses += 1;
+        }
+    }
+
+    /// Makes the lock free although its holder has not let go of it, for the path
+    /// of a panic. Nothing happens unless nobody but the caller is left.
+    pub fn break_open(&self) {
+        if panic::is_alone() {
+            self.holder.forget();
         }
     }
 

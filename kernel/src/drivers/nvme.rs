@@ -596,6 +596,7 @@ impl Host {
                 in_use: usable.len(),
                 silent: false,
                 given_up: false,
+                after_panic: false,
                 explained: 0,
             },
         ));
@@ -619,6 +620,8 @@ struct Controller {
     silent: bool,
     /// It is not used any more.
     given_up: bool,
+    /// The kernel has panicked, and only the report of that is still written.
+    after_panic: bool,
     /// Failures that were explained in the log.
     explained: u32,
 }
@@ -630,6 +633,11 @@ impl Controller {
             return Err(BlockError::DeviceError);
         }
         match self.engine.execute(BLOCKS, command, timeout_ms) {
+            // There is no log any more, and no second try after this one.
+            Err(error) if self.after_panic => {
+                self.given_up = true;
+                Err(if error == CommandError::Silent { BlockError::Timeout } else { BlockError::DeviceError })
+            }
             Ok(()) => {
                 self.silent = false;
                 Ok(())
@@ -783,10 +791,13 @@ impl Disk for NvmeDisk {
     }
 
     fn emergency(&mut self) -> bool {
-        // Whoever is in the middle of a request never comes to its end.
+        // Whoever is in the middle of a request never comes to its end. What it has
+        // left behind does not matter: the controller and the queues begin anew.
+        self.controller.break_open();
         let Some(mut controller) = self.controller.try_lock() else {
             return false;
         };
+        controller.after_panic = true;
         !controller.given_up && controller.engine.restart().is_ok()
     }
 }

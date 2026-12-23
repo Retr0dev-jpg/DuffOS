@@ -22,11 +22,11 @@ use crate::drivers::ahci::{self, PortOutcome};
 use crate::drivers::disk::DiskRef;
 use crate::drivers::ramdisk::RamDisk;
 use crate::drivers::{disk, nvme, pci, usb};
-use crate::fs;
 use crate::gui::desktop::{self, Notification};
 use crate::klog::{log_fail, log_info, log_ok, log_warn};
 use crate::logfile::LogFile;
 use crate::util::Mib;
+use crate::{crash, fs};
 
 /// Starts the storage drivers: takes over the AHCI controllers and registers
 /// the disks behind them, then the NVMe disks, then the disks on the USB ports.
@@ -529,7 +529,9 @@ pub fn mount_root_file_system() -> Option<LogFile> {
             return None;
         }
     }
-    LogFile::start(disk::open(number)?)
+    let log = LogFile::start(disk::open(number)?);
+    crash::start(disk::open(number)?, first);
+    log
 }
 
 /// The folders that the File Explorer has places for and that Notepad

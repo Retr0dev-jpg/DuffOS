@@ -346,6 +346,30 @@ pub mod test {
         ask(test::PANIC, test::PANIC_IN_A_LINE, 0).map(|_| ())
     }
 
+    /// A panic in the middle of a request to the disk of the system, which nobody
+    /// else can use at that moment. Does not come back where it works.
+    pub fn panic_in_a_request() -> Result<(), Error> {
+        ask(test::PANIC, test::PANIC_IN_A_REQUEST, 0).map(|_| ())
+    }
+
+    /// A panic while another task is in the middle of writing a file. Does not come
+    /// back where it works.
+    pub fn panic_while_writing() -> Result<(), Error> {
+        ask(test::PANIC, test::PANIC_WHILE_WRITING, 0).map(|_| ())
+    }
+
+    /// Changes one bit of what the kernel has noted about the place on the disk
+    /// where the report of a panic goes. It has to notice that when it panics.
+    pub fn damage_the_report_place() -> Result<(), Error> {
+        ask(test::REPORT_PLACE, test::REPORT_PLACE_DAMAGED, 0).map(|_| ())
+    }
+
+    /// Has that note name the beginning of the disk, with everything else in order.
+    /// The kernel must not write there when it panics.
+    pub fn misplace_the_report() -> Result<(), Error> {
+        ask(test::REPORT_PLACE, test::REPORT_PLACE_WRONG, 0).map(|_| ())
+    }
+
     /// The kernel uses the vector registers itself, the way firmware does that
     /// it calls, and leaves other numbers in them. The caller is not to notice.
     pub fn lend_registers() -> Result<(), Error> {

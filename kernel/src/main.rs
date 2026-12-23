@@ -16,6 +16,7 @@ mod apps;
 mod arch;
 mod boot;
 mod clipboard;
+mod crash;
 mod display;
 mod drivers;
 mod fs;

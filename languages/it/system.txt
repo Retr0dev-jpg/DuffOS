@@ -22,6 +22,9 @@
 "Emptying the Recycle Bin makes room." = "Per fare spazio puoi svuotare il Cestino."
 "The disk was damaged and has been repaired" = "Il disco era danneggiato ed è stato riparato"
 "Your files are still there. If this happens again, copy them to another disk." = "I tuoi file ci sono ancora. Se succede di nuovo, copiali su un altro disco."
+"DuffOS stopped with an error the last time" = "L'ultima volta DuffOS si è fermato per un errore"
+"What is known about it is in the file /System/Logs/failure.txt." = "Quello che se ne sa è nel file /System/Logs/failure.txt."
+"The report about it could not be saved. Is there room on the disk?" = "Il resoconto non è stato salvato. C'è spazio sul disco?"
 
 "{name} cannot be opened: {error}." = "{name} non si può aprire: {error}."
 "The Task Manager cannot be opened: {error}." = "Gestione attività non si può aprire: {error}."

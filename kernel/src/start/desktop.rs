@@ -15,7 +15,7 @@ use crate::gui::{console, icons};
 use crate::klog::{log_fail, log_info, log_ok, log_warn};
 use crate::task::{self, Level, TaskId};
 use crate::time::{self, Deadline};
-use crate::{acpi, fs, input, lang, settings};
+use crate::{acpi, crash, fs, input, lang, settings};
 
 /// Starts the keyboard and mouse drivers and the input subsystem that
 /// collects what they report.
@@ -156,6 +156,7 @@ pub fn start_desktop() -> Option<TaskId> {
     // Before anything is made that has words in it.
     lang::start();
     super::storage::tell_of_the_repair();
+    crash::tell_of_the_report();
     let Some(desktop) = Desktop::new(fb) else {
         log_fail!(
             "Desktop — not enough memory for a copy of the screen ({} KiB)",
