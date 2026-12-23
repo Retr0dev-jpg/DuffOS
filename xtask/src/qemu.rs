@@ -141,7 +141,7 @@ impl QemuConfig {
         arguments.extend(self.firmware.arguments(firmware));
         let (usb_disks, old_usb) = self.disks.on_usb();
         arguments.extend(self.usb.controller(&usb_disks, old_usb)?);
-        arguments.extend(self.disks.arguments()?);
+        arguments.extend(self.disks.arguments(self.firmware.keep_variables)?);
         arguments.extend(self.usb.arguments()?);
         arguments.extend(self.extra_args.iter().cloned());
         arguments.extend(self.network.arguments()?);

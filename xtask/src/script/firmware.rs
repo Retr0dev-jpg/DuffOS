@@ -4,9 +4,11 @@
 //! option keep-firmware          go on with the variables of the firmware that the
 //!                               scenario before this one left, with the order in which
 //!                               it starts things among them: the same computer,
-//!                               switched on again. Without it they are new, as on
-//!                               another computer. It goes with the same firmware as
-//!                               in the scenario before
+//!                               switched on again. A disk it does not know yet comes
+//!                               last. Without it they are new, as on another computer,
+//!                               and it is told to try the drives in the order of
+//!                               `option target-disk`. It goes with the same firmware
+//!                               as in the scenario before
 //! option secure-boot [setup]    a firmware with Secure Boot. It has keys for tests and
 //!                               refuses what is not signed with them, as the kernel is
 //!                               not; with setup it has no keys, is in setup mode and

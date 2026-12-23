@@ -224,8 +224,10 @@ impl Disks {
         Ok(())
     }
 
-    /// QEMU's options for the disks and the CD drive.
-    pub(super) fn arguments(&self) -> Result<Vec<String>> {
+    /// QEMU's options for the disks and the CD drive. `order_is_kept` says that
+    /// the firmware has variables from an earlier start, and in them the order
+    /// in which it starts things.
+    pub(super) fn arguments(&self, order_is_kept: bool) -> Result<Vec<String>> {
         let cd = matches!(self.media, Media::Iso | Media::IsoAndDisk).then_some("duffos.iso");
         let first = self.first_disk();
         // The fault is on the medium the system has its files on.
@@ -242,12 +244,13 @@ impl Disks {
         // the CD drive before the disk, the disk before the further ones. The one
         // for virtual machines does not know what is meant if one of them is a
         // disk behind a USB hub, and may start none of them then. So it is left to
-        // find the system by itself.
+        // find the system by itself. Nor is it told anything if it has an order of
+        // its own: what it is told takes the place of that, for good.
         let drives = usize::from(cd.is_some()) + usize::from(first.is_some()) + self.targets.len();
         let is_understood = !self.on_usb().0.into_iter().flatten().any(|port| port.is_behind_a_hub());
         let mut place = 0..;
         let mut boot_order = || match place.next() {
-            Some(index) if drives > 1 && is_understood => format!(",bootindex={index}"),
+            Some(index) if drives > 1 && is_understood && !order_is_kept => format!(",bootindex={index}"),
             _ => String::new(),
         };
 
@@ -307,7 +310,7 @@ mod tests {
     /// The options as they are where QEMU locks no files.
     fn arguments(disks: &Disks) -> Vec<String> {
         let unlocked = |option: String| option.replace(",file.locking=off", "").replace(",file.image.locking=off", "");
-        disks.arguments().unwrap().into_iter().map(unlocked).collect()
+        disks.arguments(false).unwrap().into_iter().map(unlocked).collect()
     }
 
     fn target(index: usize, bus: Bus) -> Target {
@@ -403,6 +406,10 @@ mod tests {
             ]
         );
         assert_eq!(disks.on_usb(), (vec![None], false));
+        // A firmware that has an order already keeps it.
+        let kept = disks.arguments(true).unwrap();
+        assert_eq!(kept.len(), 16);
+        assert!(!kept.iter().any(|argument| argument.contains("bootindex")));
 
         // A computer the system was installed on has that disk alone.
         let alone = Disks { media: Media::Target, targets: vec![target(0, Bus::Sata)], ..Disks::default() };
@@ -417,9 +424,9 @@ mod tests {
         );
         // The controller has six ports, of which four are for further disks.
         let four = Disks { targets: (0..4).map(|index| target(index, Bus::Sata)).collect(), ..Disks::default() };
-        assert!(four.arguments().is_ok());
+        assert!(four.arguments(false).is_ok());
         let five = Disks { targets: (0..5).map(|index| target(index, Bus::Sata)).collect(), ..Disks::default() };
-        assert!(five.arguments().unwrap_err().to_string().contains("target5"));
+        assert!(five.arguments(false).unwrap_err().to_string().contains("target5"));
     }
 
     #[test]

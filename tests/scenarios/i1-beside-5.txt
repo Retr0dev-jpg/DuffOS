@@ -1,0 +1,12 @@
+# That computer gets a second disk, with DuffOS on it, on the port before the
+# one it has. Its firmware has an order by now, in which the other system comes
+# first, and keeps to it: this is what an installer has to change.
+option target-disk 256 windows
+option keep-firmware
+wait-serial "Stand-in system started" 60
+wait-serial "This was start 2 with these variables of the firmware" 20
+wait-exit 60
+reject-serial "DuffOS"
+host-same
+host-on target
+host-same

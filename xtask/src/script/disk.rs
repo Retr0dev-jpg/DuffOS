@@ -53,8 +53,9 @@
 //!                               <bus> is one of `option disk-bus`. The first
 //!                               is called target, the others target2, target3 ..., and
 //!                               the firmware tries them in this order after the disk
-//!                               and the CD drive. The SATA ports from the third on are
-//!                               theirs
+//!                               and the CD drive, unless it has an order of its own
+//!                               (`option keep-firmware`). The SATA ports from the third
+//!                               on are theirs
 //! option keep-image             start from the disk image, and with the further disks,
 //!                               that the scenario before this one left, instead of new
 //!                               ones; `cargo xtask test` runs the two one after the
