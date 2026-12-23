@@ -1,0 +1,27 @@
+# Phase 7, step 3.3: the controller of the SATA disk can interrupt by message,
+# and the messages do not arrive. A build for this test sends them to a processor
+# that does not exist. The disk is asked for something at the start, and when no
+# interrupt comes with the answer, whoever waits for the disk asks it again and
+# again, as the system did before it had interrupts. So nothing is lost but time,
+# a warning says why, and there is nothing to give back at the end.
+option features test-mirror,start-windows,lose-messages
+wait-serial "[  OK  ] Routed the interrupt of the AHCI controller at 00:1f.2 (MSI, vector 0x" 120
+wait-serial "[ WARN ] AHCI controller at 00:1f.2 — an interrupt by MSI that it was asked for did not arrive; whoever waits for it asks it again and again instead" 10
+wait-serial "[  OK  ] Started storage driver (AHCI, 1 disk)" 10
+wait-serial "shell? /> " 120
+wait-log "Started desktop (" 20
+
+line "cat samples/numbers.txt samples/numbers.txt samples/numbers.txt samples/numbers.txt > /tmp/a"
+wait-serial "shell? /> " 60
+line "cat /tmp/a"
+wait-serial "shell| line 1000: the quick brown fox jumps over the lazy dog" 60
+wait-serial "shell? /> " 60
+
+line "shutdown"
+wait-serial "[  OK  ] Stopped storage driver (1 disk)" 60
+wait-exit 60
+reject-serial "Released the interrupts"
+reject-serial "that no driver was waiting for"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-file "/tmp/a" "line 0500: the quick brown fox jumps over the lazy dog\nline 0501: the quick brown fox jumps over the lazy dog"

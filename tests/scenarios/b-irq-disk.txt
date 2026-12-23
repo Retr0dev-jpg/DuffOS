@@ -1,0 +1,33 @@
+# Phase 7, step 3.3: the controller of the SATA disks interrupts by message when
+# a disk has answered, and whoever waits for the disk sleeps until then. There are
+# two disks on two of its ports, which have the one interrupt together. It is
+# tried at the start with the first of them. A file is written and read, the
+# disks are stopped, and the controller has interrupted for all of that.
+option features test-mirror,start-windows
+option target-disk 160 mbr
+wait-serial "[  OK  ] Initialized AHCI controller at 00:1f.2 (AHCI 1.0, 6 ports, 32 command slots, 64-bit addresses)" 120
+wait-serial "[  OK  ] Routed the interrupt of the AHCI controller at 00:1f.2 (MSI, vector 0x" 10
+wait-serial "[  OK  ] Detected SATA disk on AHCI port 0 as disk 0" 10
+wait-serial "[  OK  ] Detected SATA disk on AHCI port 2 as disk 1" 10
+wait-serial "[  OK  ] Started storage driver (AHCI, 2 disks)" 10
+wait-serial "shell? /> " 120
+wait-log "Started desktop (" 20
+
+line "cat samples/numbers.txt samples/numbers.txt samples/numbers.txt samples/numbers.txt > /tmp/a"
+wait-serial "shell? /> " 60
+line "cat /tmp/a"
+wait-serial "shell| line 0001: the quick brown fox jumps over the lazy dog" 30
+wait-serial "shell| line 1000: the quick brown fox jumps over the lazy dog" 60
+wait-serial "shell? /> " 60
+
+line "shutdown"
+wait-serial "[  OK  ] Stopped storage driver (2 disks)" 60
+wait-serial "[  OK  ] Released the interrupts of 1 device (00:1f.2 {n})" 10
+wait-exit 60
+reject-serial "(00:1f.2 0)"
+reject-serial "(00:1f.2 1)"
+reject-serial "(00:1f.2 2)"
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"
+host-file "/tmp/a" "line 0500: the quick brown fox jumps over the lazy dog\nline 0501: the quick brown fox jumps over the lazy dog"

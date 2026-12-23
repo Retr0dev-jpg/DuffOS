@@ -3,7 +3,8 @@
 # interrupt at the start, and only if that arrives nobody looks at it any more
 # without being told. The keyboard and the mouse interrupt by the lines of the
 # old PC, which get their vectors from the same place. At the end the device
-# gives its interrupt back, and more than the first has come.
+# gives its interrupt back, as the controller of the disk does, and more than the
+# first has come.
 option features test-mirror,start-windows
 option network lab
 option adapter e1000e
@@ -24,7 +25,7 @@ wait-serial "shell? /> " 10
 line "shutdown"
 wait-serial "[  OK  ] Stopped network adapter at 00:02.0" 60
 wait-serial "[  OK  ] Stopped system timer after " 60
-wait-serial "[  OK  ] Released the interrupts of 1 device (00:02.0 {n})" 10
+wait-serial "[  OK  ] Released the interrupts of 2 devices (00:1f.2 {n}, 00:02.0 {n})" 10
 wait-serial "[  OK  ] Masked all interrupt lines (" 10
 wait-exit 60
 reject-serial "(00:02.0 0)"
