@@ -1,0 +1,238 @@
+use std::cell::Cell;
+use std::rc::Rc;
+
+use duffos_fs::Timestamp;
+use duffos_fs::block::{BlockDevice, BlockError, MemoryDisk};
+use duffos_fs::fat32::{Fat32, Format, format};
+use duffos_fs::gpt::Guid;
+
+use super::*;
+
+fn clock() -> Timestamp {
+    Timestamp::EPOCH
+}
+
+fn empty() -> Fat32<MemoryDisk> {
+    let mut disk = MemoryDisk::new(34 * 2048);
+    let wanted = Format { label: "EFI", serial: 1, hidden_sectors: 0, cluster_bytes: Some(512), made: clock() };
+    format(&mut disk, &wanted, &mut |_, _| {}).unwrap();
+    Fat32::mount(disk, clock).unwrap()
+}
+
+fn record() -> Record {
+    Record::new("0.7.0", Guid::DUFFOS_DATA).unwrap()
+}
+
+fn names(volume: &mut Fat32<MemoryDisk>) -> Vec<String> {
+    let mut names: Vec<String> = volume.list(FOLDERS[1]).unwrap().into_iter().map(|file| file.name).collect();
+    names.sort();
+    names
+}
+
+#[test]
+fn the_names_of_kernels() {
+    assert_eq!(kernel_path("0.7.0"), "/EFI/DUFFOS/kernel-0.7.0.efi");
+    assert_eq!(firmware_path(&kernel_path("0.7.0")), "\\EFI\\DUFFOS\\kernel-0.7.0.efi");
+    for (file, version) in [
+        ("kernel-0.7.0.efi", Some("0.7.0")),
+        ("KERNEL-0.8.0-B1.EFI", Some("0.8.0-B1")),
+        ("kernel-1.efi.efi", Some("1.efi")),
+        ("kernel.new", None),
+        ("kernel-.efi", None),
+        ("kernel-...efi", None),
+        ("kernel-0.7.0.efi.old", None),
+        ("kernel-0 7.efi", None),
+        ("kernel-1234567890123456789012345.efi", None),
+        ("bootmgr.efi", None),
+        ("kernel-efi", None),
+        (".efi", None),
+        ("", None),
+        ("kernèl-1.efi", None),
+        ("kernel-1.ef\u{131}", None),
+        ("è", None),
+    ] {
+        assert_eq!(kernel_version(file), version, "{file}");
+    }
+}
+
+#[test]
+fn a_record_is_written_and_read() {
+    let mut volume = empty();
+    assert_eq!(read_record(&mut volume), Err(NoRecord::File(FsError::NotFound)));
+    assert_eq!(kernels(&mut volume), Ok(Vec::new()));
+    // The folder is made on the way.
+    write_record(&mut volume, &record()).unwrap();
+    assert_eq!(read_record(&mut volume), Ok(record()));
+    let place = volume.runs(RECORD).unwrap();
+    // From then on it is one sector in place, and nothing else of the volume.
+    volume.unmount().unwrap();
+    let before = volume.into_device();
+    let mut volume = Fat32::mount(before.clone(), clock).unwrap();
+    let mut changed = record();
+    changed.set_wait(5);
+    write_record(&mut volume, &changed).unwrap();
+    assert_eq!(read_record(&mut volume), Ok(changed));
+    assert_eq!(volume.runs(RECORD).unwrap(), place);
+    let after = volume.into_device();
+    let differ: Vec<usize> = (0..34 * 2048).filter(|at| before.as_slice()[at * 512..][..512] != after.as_slice()[at * 512..][..512]).collect();
+    assert_eq!(differ, [place[0].0 as usize]);
+}
+
+#[test]
+fn a_record_that_cannot_be_used_is_replaced() {
+    let good = record().bytes();
+    let mut damaged = good;
+    damaged[30] ^= 1;
+    for (contents, error) in [
+        (&[][..], NoRecord::Contents(RecordError::Length(0))),
+        (&good[..511], NoRecord::Contents(RecordError::Length(511))),
+        (&[&good[..], b" "].concat(), NoRecord::Contents(RecordError::Length(513))),
+        (&damaged, NoRecord::Contents(RecordError::Checksum)),
+        (&[0; 512], NoRecord::Contents(RecordError::NoRecord)),
+    ] {
+        let mut volume = empty();
+        make_folder(&mut volume).unwrap();
+        volume.write(RECORD, contents, WriteMode::Replace).unwrap();
+        assert_eq!(read_record(&mut volume), Err(error));
+        write_record(&mut volume, &record()).unwrap();
+        assert_eq!(read_record(&mut volume), Ok(record()));
+        assert_eq!(names(&mut volume), ["start.txt"]);
+    }
+    // A folder has the name: nothing is thrown away for the record.
+    let mut volume = empty();
+    make_folder(&mut volume).unwrap();
+    volume.create_dir(RECORD).unwrap();
+    assert!(read_record(&mut volume).is_err());
+    assert_eq!(write_record(&mut volume, &record()), Err(FsError::IsAFolder));
+}
+
+#[test]
+fn kernels_come_and_go() {
+    let mut volume = empty();
+    let contents = |version: &str| -> Vec<u8> { version.bytes().cycle().take(150_000).collect() };
+    for version in ["0.5.0", "0.6.0", "0.7.0"] {
+        write_kernel(&mut volume, version, &contents(version)).unwrap();
+    }
+    // Something that belongs to nobody who names kernels.
+    volume.write("/EFI/DUFFOS/notes.txt", b"mine", WriteMode::Replace).unwrap();
+    volume.write(NEW_KERNEL, b"half", WriteMode::Replace).unwrap();
+    volume.create_dir("/EFI/DUFFOS/kernel-0.1.0.efi").unwrap();
+    let mut found = kernels(&mut volume).unwrap();
+    found.sort();
+    assert_eq!(found, ["0.5.0", "0.6.0", "0.7.0"]);
+
+    // The same version again, with other contents.
+    write_kernel(&mut volume, "0.7.0", b"another").unwrap();
+    let mut read = [0; 20];
+    assert_eq!(volume.read_at(&kernel_path("0.7.0"), 0, &mut read), Ok(7));
+    assert_eq!(volume.metadata(NEW_KERNEL), Err(FsError::NotFound));
+
+    // The record names 0.7.0, and an update that waits.
+    volume.write(NEW_KERNEL, b"half", WriteMode::Replace).unwrap();
+    let mut record = record();
+    record.try_version("0.6.0");
+    assert_eq!(remove_other_kernels(&mut volume, &record), Ok(2));
+    assert_eq!(names(&mut volume), ["kernel-0.1.0.efi", "kernel-0.6.0.efi", "kernel-0.7.0.efi", "notes.txt"]);
+    assert_eq!(remove_other_kernels(&mut volume, &record), Ok(0));
+    for nonsense in ["", "..", "../../x", "0 7"] {
+        assert_eq!(write_kernel(&mut volume, nonsense, b"x"), Err(KernelError::NoVersion));
+    }
+    assert_eq!(volume.check().unwrap().damage, None);
+}
+
+#[test]
+fn a_kernel_there_is_no_room_for_leaves_nothing_behind() {
+    let mut volume = empty();
+    write_kernel(&mut volume, "0.6.0", &[1; 10_000]).unwrap();
+    let free = volume.info().unwrap().free_bytes;
+    let large = vec![2; free as usize + 1];
+    assert_eq!(write_kernel(&mut volume, "0.7.0", &large), Err(KernelError::File(FsError::NoSpace)));
+    assert_eq!(names(&mut volume), ["kernel-0.6.0.efi"]);
+    assert_eq!(volume.info().unwrap().free_bytes, free);
+}
+
+/// A disk that does wrong what it is told to.
+struct Broken {
+    disk: MemoryDisk,
+    fault: Rc<Cell<Fault>>,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Fault {
+    None,
+    /// It says that it has written the contents of a file, and has not. They
+    /// are what is written in pieces of more than 4096 bytes.
+    Forgets,
+    /// It does not answer when it is to read, or to write.
+    Reads,
+    Writes,
+}
+
+impl Broken {
+    fn mount(volume: Fat32<MemoryDisk>) -> (Fat32<Self>, Rc<Cell<Fault>>) {
+        let fault = Rc::new(Cell::new(Fault::None));
+        let disk = Self { disk: volume.into_device(), fault: fault.clone() };
+        (Fat32::mount(disk, clock).unwrap(), fault)
+    }
+}
+
+impl BlockDevice for Broken {
+    fn sector_count(&self) -> u64 {
+        self.disk.sector_count()
+    }
+
+    fn read(&mut self, lba: u64, buffer: &mut [u8]) -> Result<(), BlockError> {
+        if self.fault.get() == Fault::Reads {
+            return Err(BlockError::Timeout);
+        }
+        self.disk.read(lba, buffer)
+    }
+
+    fn write(&mut self, lba: u64, data: &[u8]) -> Result<(), BlockError> {
+        match self.fault.get() {
+            Fault::Forgets if data.len() > 4096 => Ok(()),
+            Fault::Writes => Err(BlockError::Timeout),
+            _ => self.disk.write(lba, data),
+        }
+    }
+
+    fn flush(&mut self) -> Result<(), BlockError> {
+        self.disk.flush()
+    }
+}
+
+#[test]
+fn a_kernel_the_disk_does_not_give_back_is_not_used() {
+    let (mut volume, fault) = Broken::mount(empty());
+    fault.set(Fault::Forgets);
+    assert_eq!(write_kernel(&mut volume, "0.7.0", &[7; 100_000]), Err(KernelError::Differs));
+    assert_eq!(kernels(&mut volume), Ok(Vec::new()));
+    assert_eq!(volume.metadata(NEW_KERNEL), Err(FsError::NotFound));
+}
+
+#[test]
+fn an_error_of_the_disk_is_passed_on() {
+    let mut volume = empty();
+    write_record(&mut volume, &record()).unwrap();
+    volume.unmount().unwrap();
+    let (mut volume, fault) = Broken::mount(volume);
+    let error = FsError::Disk(BlockError::Timeout);
+    fault.set(Fault::Reads);
+    assert_eq!(read_record(&mut volume), Err(NoRecord::File(error)));
+    assert_eq!(kernels(&mut volume), Err(error));
+    fault.set(Fault::Writes);
+    assert_eq!(write_record(&mut volume, &Record::lost()), Err(error));
+    assert_eq!(write_kernel(&mut volume, "0.8.0", b"x"), Err(KernelError::File(error)));
+    fault.set(Fault::None);
+    assert_eq!(read_record(&mut volume), Ok(record()));
+
+    for (text, expected) in [
+        (NoRecord::File(error).to_string(), "disk error (device did not respond)"),
+        (NoRecord::Contents(RecordError::Checksum).to_string(), "its checksum is wrong"),
+        (KernelError::Differs.to_string(), "the disk gives back something else than was written"),
+        (KernelError::File(FsError::NoSpace).to_string(), "no space left"),
+        (KernelError::NoVersion.to_string(), "the name of the version cannot be used"),
+    ] {
+        assert_eq!(text, expected);
+    }
+}
