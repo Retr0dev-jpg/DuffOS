@@ -72,7 +72,7 @@ sata0:0.fileName = "DuffOS.vmdk"
 /// VMware's USB keyboard. VMware puts three more devices on that controller
 /// by itself: a USB mouse that DuffOS cannot use (it has no boot protocol;
 /// the mouse of the machine remains a PS/2 device) and two hubs for devices
-/// of the host, which DuffOS does not look behind.
+/// of the host.
 const VMX_USB: &str = r#"displayName = "DuffOS (USB)"
 usb_xhci.present = "TRUE"
 usb_xhci:0.present = "TRUE"

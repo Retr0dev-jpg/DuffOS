@@ -310,16 +310,13 @@ impl Hub {
     }
 
     fn say_switched_off(&self, port: u8, for_good: bool) {
-        // One line is enough if it is not a single port.
-        if self.over_current {
-            return;
-        }
         if for_good {
             log_warn!(
-                "USB hub on port {} — port {port} draws too much current again; it stays switched off",
+                "USB hub on port {} — port {port} stays switched off: too much current was drawn twice",
                 self.place
             );
-        } else {
+        } else if !self.over_current {
+            // One line is enough if it is not a single port.
             log_warn!(
                 "USB hub on port {} — port {port} draws too much current and was switched off for a few seconds",
                 self.place
@@ -337,8 +334,13 @@ impl Hub {
             // It says so again with its next report.
             _ => return,
         };
+        let mut changed = status.over_current() != self.over_current;
         for acknowledgement in status.acknowledgements() {
+            changed = true;
             let _ = xhci::control(self.id, acknowledgement, &[], &mut []);
+        }
+        if !changed {
+            return;
         }
         if status.over_current() && !self.over_current {
             log_warn!(

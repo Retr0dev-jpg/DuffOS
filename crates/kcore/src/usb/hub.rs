@@ -230,6 +230,8 @@ impl HubStatus {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct HubPort {
     super_speed: bool,
+    /// Everything behind the hub together draws too much current.
+    hub_over_current: bool,
     status: u16,
     changes: u16,
 }
@@ -239,6 +241,7 @@ impl HubPort {
     pub fn parse(bytes: [u8; 4], super_speed: bool) -> Self {
         Self {
             super_speed,
+            hub_over_current: false,
             status: u16::from_le_bytes([bytes[0], bytes[1]]),
             changes: u16::from_le_bytes([bytes[2], bytes[3]]),
         }
@@ -247,7 +250,7 @@ impl HubPort {
     /// The same port of a hub that has switched off all of its ports.
     pub fn with_over_current(self) -> Self {
         Self {
-            status: self.status | OVER_CURRENT,
+            hub_over_current: true,
             ..self
         }
     }
@@ -275,7 +278,7 @@ impl HubPort {
     }
 
     fn over_current(self) -> bool {
-        self.status & OVER_CURRENT != 0
+        self.hub_over_current || self.status & OVER_CURRENT != 0
     }
 
     /// The speed of the device. Before the reset of the port, a high-speed
@@ -544,7 +547,9 @@ impl PortMachine {
                         self.state = State::Off { until, told: true };
                         return HubStep::Send(port_request(REQUEST_CLEAR_FEATURE, PORT_POWER, self.port));
                     }
-                    if until.is_none_or(|until| now < until) {
+                    // As long as the hub as a whole gives no current there is no
+                    // sense in trying.
+                    if port.hub_over_current || until.is_none_or(|until| now < until) {
                         return HubStep::Nothing;
                     }
                     self.wants_power = true;
@@ -754,6 +759,8 @@ mod tests {
         /// The time at which the reset that is under way is over.
         reset_ends: Option<u64>,
         over_current: bool,
+        /// The same of the whole hub.
+        hub_over_current: bool,
         changes: u16,
         /// It never ends a reset, or never enables the port after it.
         stuck: bool,
@@ -824,6 +831,7 @@ mod tests {
             set(self.link_dead, LINK_INACTIVE << 5);
             HubPort {
                 super_speed: self.super_speed,
+                hub_over_current: self.hub_over_current,
                 status,
                 changes: self.changes | self.insists,
             }
@@ -1086,10 +1094,28 @@ mod tests {
         hub.changes |= OVER_CURRENT_CHANGE;
         assert_eq!(quiet_visit(&mut machine, &mut hub), [HubStep::SwitchedOff { for_good: false }]);
         assert!(!hub.powered);
-        // Too much current behind the hub as a whole is that of each port.
-        let mut machine = PortMachine::new(7, 0);
-        let status = Hub { powered: true, plugged: true, connected: true, ..Hub::new(false) }.status();
-        assert_eq!(machine.next(status.with_over_current(), 0), HubStep::SwitchedOff { for_good: false });
+    }
+
+    #[test]
+    fn too_much_current_behind_the_whole_hub() {
+        let (mut machine, mut hub) = (PortMachine::new(7, 0), Hub::new(false));
+        hub.plug(true);
+        quiet_visit(&mut machine, &mut hub);
+        hub.powered = false;
+        hub.hub_over_current = true;
+        hub.update();
+        machine.power_changed();
+        let told = quiet_visit(&mut machine, &mut hub);
+        assert_eq!(told, [HubStep::Detach, HubStep::SwitchedOff { for_good: false }]);
+        // As long as it lasts nothing is tried, and it counts once.
+        for _ in 0..5 {
+            hub.wait(OVER_CURRENT_PAUSE_MS);
+            assert_eq!(quiet_visit(&mut machine, &mut hub), []);
+            assert!(!hub.powered);
+        }
+        hub.hub_over_current = false;
+        machine.power_changed();
+        assert_eq!(quiet_visit(&mut machine, &mut hub), [HubStep::Attach(Speed::Full)]);
     }
 
     #[test]

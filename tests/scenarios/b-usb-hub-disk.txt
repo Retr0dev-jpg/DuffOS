@@ -3,9 +3,9 @@
 # controller.
 #
 # The firmware finds the stick through the hub, and so must the system, before
-# it looks for its disk. A second stick on the same hub is pulled out, and
-# the first one goes on. (QEMU's hub works at full
-# speed, a megabyte in a second, so it is little that is read and written.)
+# it looks for its disk. A second stick on the same hub is pulled out, and the
+# first one goes on. (QEMU's hub works at full speed, a megabyte in a second, so
+# it is little that is read and written.)
 option features test-mirror,start-windows
 option disk-bus usb@1.3
 option disk-size 512
