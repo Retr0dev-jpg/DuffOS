@@ -141,6 +141,8 @@
 "{name} cannot go to the Recycle Bin. Delete it for good?" = "{name} non può andare nel Cestino. Eliminarlo definitivamente?"
 "{names} cannot go to the Recycle Bin. Delete them for good?" = "{names} non possono andare nel Cestino. Eliminarli definitivamente?"
 "{missing} Delete the shortcut? It goes to the Recycle Bin." = "{missing} Eliminare il collegamento? Andrà nel Cestino."
+# Of a thing in the Recycle Bin, and of a window that goes back to its size.
+"Restore" = "Ripristina"
 "Restored {name}." = "Ripristinato {name}."
 "Restored {count} things." = "Ripristinati {count} elementi."
 "There is already something called {name} in {place}. Keep both? The one that comes back is then called {other}." = "C'è già qualcosa di nome {name} in {place}. Conservare entrambi? Quello che torna si chiamerà {other}."
@@ -238,7 +240,7 @@
 "not a key of the registry" = "non è una chiave del Registro"
 "not a value the registry can hold" = "non è un valore che il Registro può contenere"
 "the branch of the registry is full" = "il ramo del Registro è pieno"
-"the network is not connected" = "la rete non è connessa"
+"the network is not connected" = "la rete non è collegata"
 "no computer of that name is known" = "nessun computer con quel nome"
 "no name server is known to ask" = "non c'è un server DNS a cui chiedere"
 "the other computer refused the connection" = "l'altro computer ha rifiutato la connessione"

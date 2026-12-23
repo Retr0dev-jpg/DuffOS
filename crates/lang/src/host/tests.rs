@@ -148,6 +148,24 @@ fn a_text_has_to_be_where_everybody_who_shows_it_looks() {
 }
 
 #[test]
+fn a_text_that_everybody_has_stands_in_no_other_file() {
+    let two = Two::new("doubled");
+    two.translate();
+    two.write("DuffOS/languages/it/prompt.txt", "\"{count} files\" = \"{count} file\"\n\"no space left\" = \"pieno\"\n");
+    two.write("Apps/languages/it/common.txt", "\n\"no space left\" = \"pieno\"\n\"Open|state\" = \"Aperto\"\n");
+    two.write("Apps/languages/it/peek.txt", "\"Of peek\" = \"Di peek\"\n\"Open|state\" = \"Aperta\"\n");
+    two.write("Apps/files/src/lib.rs", "tr(\"Open|state\");\ntr(\"no space left\");");
+    assert_eq!(
+        found(&two.check()),
+        [
+            "Apps/languages/it/common.txt:2 \"no space left\" is in common.txt already",
+            "Apps/languages/it/peek.txt:2 \"Open|state\" is in common.txt already",
+            "DuffOS/languages/it/prompt.txt:2 \"no space left\" is in common.txt already",
+        ]
+    );
+}
+
+#[test]
 fn a_hint_of_more_than_one_word_is_told() {
     let two = Two::new("hint");
     two.translate();
@@ -190,10 +208,12 @@ fn what_is_wrong_in_a_file_is_told_with_its_line() {
             "Apps/languages/it/common.txt:1 the translation of \"Open|state\" is shown as it is, and what follows the \"|\" does not \
              belong in it",
             "Apps/languages/it/nobody.txt:0 nobody reads this file: there is no program with this id",
+            "Apps/languages/it/peek.txt:1 \"Of peek\" is in common.txt already",
             // Which is a text of the programs, and has its place there.
             "DuffOS/languages/it/common.txt:2 nobody shows \"Of peek\"",
             "DuffOS/languages/it/language.txt:2 a year has 12 months and a week 7 days, with blanks between them",
             "DuffOS/languages/it/prompt.txt:2 the translation of \"{count} files\" does not have the same names in braces",
+            "DuffOS/languages/it/prompt.txt:3 \"no space left\" is in common.txt already",
             "DuffOS/languages/it/prompt.txt:4 whoever reads this file does not show \"Gone\"",
             "DuffOS/languages/it/prompt.txt:5 a text has to stand in quotes",
             "DuffOS/languages/it/prompt.txt:6 \"{count} files\" is there twice",

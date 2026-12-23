@@ -17,8 +17,11 @@
 //!
 //! A text is translated in the repository whose sources it is in, so that a
 //! change and its translations are one commit. What the system has translated
-//! need not be translated again for the programs. A file that both have
-//! (`common.txt`) is on the volume as both, one after the other.
+//! need not be translated again for the programs, and what is in `common.txt` not
+//! once more in the file of a program: two translations of one text would drift
+//! apart. A program that needs another word for the same English one says so with a
+//! hint ([`crate::APART`]). A file that both repositories have (`common.txt`) is on
+//! the volume as both, one after the other.
 //!
 //! Every folder in `languages` has to be complete. Whoever begins with a new
 //! language makes the folder with a `language.txt`, runs the check, and gets
@@ -153,9 +156,9 @@ fn wrong(english: &str, translated: &str) -> Option<String> {
     })
 }
 
-/// The files of one language in one repository: the texts each has, by the
-/// name of the file without its ending.
-type Folder = BTreeMap<String, BTreeSet<String>>;
+/// The files of one language in one repository: the texts each has with their
+/// lines, by the name of the file without its ending.
+type Folder = BTreeMap<String, BTreeMap<String, usize>>;
 
 /// Everything that is known while one language is looked at.
 struct Check<'a> {
@@ -216,7 +219,7 @@ impl Check<'_> {
             for bad in parse(&text).1 {
                 self.find(of, file, bad.line, bad.problem.to_string());
             }
-            let mut texts = BTreeSet::new();
+            let mut texts = BTreeMap::new();
             for (line, said) in said(&text) {
                 let Ok((english, translated)) = catalogue::line(said) else {
                     continue;
@@ -230,7 +233,7 @@ impl Check<'_> {
                     let who = if file == files::COMMON { "nobody shows" } else { "whoever reads this file does not show" };
                     self.find(of, file, line, format!("{who} {}", Quoted(&english)));
                 }
-                if !texts.insert(english.clone()) {
+                if texts.insert(english.clone(), line).is_some() {
                     self.find(of, file, line, format!("{} is there twice", Quoted(&english)));
                 }
             }
@@ -244,7 +247,7 @@ impl Check<'_> {
     fn missing(&mut self, of: usize, folders: &[Folder]) {
         let marked = self.marked;
         for (text, shown) in &marked.texts[of] {
-            let has = |file: &str| folders.iter().filter_map(|folder| folder.get(file)).any(|texts| texts.contains(text));
+            let has = |file: &str| folders.iter().filter_map(|folder| folder.get(file)).any(|texts| texts.contains_key(text));
             if has(files::COMMON) || shown.by.iter().all(|speaker| has(speaker)) {
                 continue;
             }
@@ -257,6 +260,21 @@ impl Check<'_> {
             };
             let places: Vec<String> = shown.places.iter().map(|(file, line)| format!("{file}:{line}")).collect();
             self.find(of, file, 0, format!("# {}\n{} = \"\"", places.join(", "), Quoted(text)));
+        }
+    }
+
+    /// Finds the texts in the files of one repository, the last of `folders`, that
+    /// the `common.txt` of it or of one before it has as well. Whoever changes one of
+    /// the two translations does not see the other.
+    fn doubled(&mut self, of: usize, folders: &[Folder]) {
+        for (file, texts) in &folders[of] {
+            // Nothing stands before the common texts but those of the system.
+            let before = if file == files::COMMON { &folders[..of] } else { folders };
+            let common: Vec<_> = before.iter().filter_map(|folder| folder.get(files::COMMON)).collect();
+            for (text, line) in texts.iter().filter(|(text, _)| common.iter().any(|texts| texts.contains_key(*text))) {
+                let what = format!("{} is in {}{} already", Quoted(text), files::COMMON, files::ENDING);
+                self.find(of, file, *line, what);
+            }
         }
     }
 }
@@ -284,6 +302,7 @@ pub fn check(system: &Path, programs: &Path) -> Result<Report, String> {
         for of in 0..repositories.len() {
             folders.push(check.folder(of)?);
             check.missing(of, &folders);
+            check.doubled(of, &folders);
         }
         let mut findings = check.findings;
         findings.sort();

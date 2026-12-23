@@ -6,7 +6,6 @@
 "Restart" = "Riavvia"
 "Shut down" = "Spegni"
 "Show the desktop" = "Mostra il desktop"
-"Restore" = "Ripristina"
 "Minimize" = "Riduci a icona"
 "Maximize" = "Ingrandisci"
 "New window" = "Nuova finestra"
