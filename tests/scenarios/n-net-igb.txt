@@ -46,7 +46,7 @@ wait-serial "shell| Sent 2, answered 2, lost 0 (0%)." 20
 wait-serial "shell? /> " 10
 line "shutdown"
 wait-serial "[  OK  ] Stopped network adapter at 00:02.0" 60
-wait-serial "[  OK  ] Released the interrupts of 1 device (00:02.0 {n})" 60
+wait-serial "[  OK  ] Released the interrupts of 2 devices (00:1f.2 {n}, 00:02.0 {n})" 60
 wait-exit 60
 host-bytes "/big.bin" 2500000
 reject-serial "has not been tried on a real machine"

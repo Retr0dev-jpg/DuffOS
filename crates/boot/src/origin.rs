@@ -188,7 +188,7 @@ fn write_place(place: &Place, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         Place::Usb { ports, .. } => {
             f.write_str("a USB disk on port ")?;
             for (index, port) in ports.iter().enumerate() {
-                write!(f, "{}{port}", if index == 0 { "" } else { "." })?;
+                write!(f, "{}{port}", if index == 0 { "" } else { "-" })?;
             }
             Ok(())
         }
