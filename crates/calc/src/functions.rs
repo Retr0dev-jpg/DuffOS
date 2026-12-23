@@ -139,6 +139,9 @@ fn logarithm(value: &Decimal) -> Result<(Decimal, i32), Problem> {
     if value.is_zero() || value.negative {
         return Err(Problem::NoResult);
     }
+    // The logarithm of a third times three is nothing. Near 1, it would show
+    // what rounding left there, and nothing else.
+    let value = value.settled();
     let mut tens = value.magnitude();
     if value.shifted(-tens).compare_sizes(&MIDDLE) == Ordering::Greater {
         tens += 1;
@@ -182,7 +185,8 @@ pub(crate) fn log(value: Decimal) -> Result<Decimal, Problem> {
 }
 
 pub(crate) fn power(base: Decimal, exponent: Decimal) -> Result<Decimal, Problem> {
-    let exponent = exponent.settled();
+    // A large exponent makes something of what rounding left of the base.
+    let (base, exponent) = (base.settled(), exponent.settled());
     let exact = base.exact && exponent.exact;
     let is_whole = exponent.exponent >= 0;
     let is_odd = exponent.exponent == 0 && exponent.digits[0] % 2 == 1;

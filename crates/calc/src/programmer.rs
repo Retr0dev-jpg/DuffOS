@@ -9,6 +9,8 @@
 //! ans                            the last result
 //! ```
 //!
+//! `×`, `÷` and `−` are what they look like, as in the other terms.
+//!
 //! What holds tighter is worked out first: `not` and the sign, then `*`, `+`,
 //! `<<`, `and`, `xor`, `or`. That is the order of Rust and Python; C has the
 //! same.
@@ -192,6 +194,9 @@ impl Parser<'_> {
             [b'>', b'>', ..] => (Token::Operator(Operator::Right), 2),
             [b'(', ..] => (Token::Open, 1),
             [b')', ..] => (Token::Close, 1),
+            _ if trimmed.starts_with('\u{d7}') => (Token::Operator(Operator::Times), '\u{d7}'.len_utf8()),
+            _ if trimmed.starts_with('\u{f7}') => (Token::Operator(Operator::Over), '\u{f7}'.len_utf8()),
+            _ if trimmed.starts_with('\u{2212}') => (Token::Operator(Operator::Minus), '\u{2212}'.len_utf8()),
             _ => {
                 let length = trimmed.find(|ch: char| !ch.is_alphanumeric()).unwrap_or(trimmed.len());
                 if length == 0 {
