@@ -332,3 +332,42 @@ fn whatever_there_is_the_choice_makes_sense() {
     }
     assert_eq!(tried, 8192 * 12);
 }
+
+#[test]
+fn the_disk_of_the_start_is_found_by_its_partition_and_then_by_its_place() {
+    let disk = |place: Place, holds_origin: Option<bool>| SeenDisk { place, holds_origin };
+    let start = |place: Place, partition: Option<HardDrive>| Origin { place, partition };
+    let with = |place: Place| start(place, Some(partition()));
+
+    // The partition says it, whatever the firmware calls the place.
+    let two = [disk(sata(0), Some(false)), disk(sata(2), Some(true))];
+    assert_eq!(with(sata(2)).find_disk(&two), Some(1));
+    assert_eq!(with(Place::Unknown).find_disk(&two), Some(1));
+    assert_eq!(with(sata(0)).find_disk(&two), Some(1));
+    // A disk and its copies: the place, and the first where that says nothing.
+    let copies = [disk(sata(0), Some(true)), disk(usb(1), Some(true)), disk(usb(2), Some(true))];
+    assert_eq!(with(usb(2)).find_disk(&copies), Some(2));
+    assert_eq!(with(usb(3)).find_disk(&copies), Some(0));
+    // A stick with a table of the older kind, or none: only its place is known. A disk
+    // whose table was read and does not have the partition is another one, even there.
+    let sticks = [disk(sata(0), Some(false)), disk(usb(1), None), disk(usb(2), Some(false))];
+    assert_eq!(with(usb(1)).find_disk(&sticks), Some(1));
+    assert_eq!(with(usb(2)).find_disk(&sticks), None);
+    assert_eq!(start(usb(2), None).find_disk(&sticks), Some(2));
+    // A CD, a disk without a driver, and nothing at all.
+    for place in [Place::Cd, Place::Unknown, usb(7)] {
+        assert_eq!(start(place.clone(), None).find_disk(&sticks), None);
+        assert_eq!(with(place).find_disk(&sticks), None);
+    }
+    let odd = [disk(Place::Unknown, None)];
+    assert_eq!(Origin::UNKNOWN.find_disk(&odd), None);
+    assert_eq!(with(sata(0)).find_disk(&[]), None);
+}
+
+#[test]
+fn a_partition_in_units_of_512_bytes() {
+    let drive = HardDrive { first: 256, sectors: 25600, ..partition() };
+    assert_eq!(drive.in_units(512), (256, 25600));
+    assert_eq!(drive.in_units(4096), (2048, 204800));
+    assert_eq!(HardDrive { first: u64::MAX, ..drive }.in_units(4096), (u64::MAX, 204800));
+}

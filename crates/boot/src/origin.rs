@@ -51,6 +51,13 @@ impl HardDrive {
         self.guid == Some(partition.unique_guid) && self.first == partition.first_lba / units_in(sector_bytes)
     }
 
+    /// Its first sector and the number of them in units of 512 bytes, on a disk
+    /// with sectors of `sector_bytes` bytes.
+    pub fn in_units(&self, sector_bytes: u32) -> (u64, u64) {
+        let units = units_in(sector_bytes);
+        (self.first.saturating_mul(units), self.sectors.saturating_mul(units))
+    }
+
     pub(crate) fn from_node(node: &Node<'_>) -> Option<Self> {
         /// How the partition is told from others: by a GUID.
         const BY_GUID: u8 = 2;
@@ -163,6 +170,34 @@ impl Origin {
         }
         Some(origin)
     }
+
+    /// Which of the disks the start came from, by its place in the list. `None` if it
+    /// is not among them, or if nobody can say.
+    ///
+    /// It is the one with the partition. If several have it, because they are copies
+    /// of one another, it is the one at the place the firmware names, or else the
+    /// first, just as the root is chosen ([`choose_root`]). A disk without a table that
+    /// can be read is known by its place alone, and so is every disk if the firmware
+    /// names no partition: it also starts from sticks that were divided in the old way.
+    pub fn find_disk(&self, disks: &[SeenDisk]) -> Option<usize> {
+        let at_its_place = |disk: &SeenDisk| self.place != Place::Unknown && disk.place == self.place;
+        let has_it = |disk: &SeenDisk| disk.holds_origin == Some(true);
+        let known_by_place = |disk: &SeenDisk| at_its_place(disk) && (disk.holds_origin.is_none() || self.partition.is_none());
+        disks
+            .iter()
+            .position(|disk| has_it(disk) && at_its_place(disk))
+            .or_else(|| disks.iter().position(has_it))
+            .or_else(|| disks.iter().position(known_by_place))
+    }
+}
+
+/// A disk the kernel has found, for [`Origin::find_disk`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SeenDisk {
+    pub place: Place,
+    /// Whether it has the partition the start came from, see [`HardDrive::is`].
+    /// `None` if it has no table that can be read.
+    pub holds_origin: Option<bool>,
 }
 
 /// For the log: "partition 1 of a USB disk on port 1".

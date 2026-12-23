@@ -4,11 +4,14 @@
 //! Only the firmware knows, and only for as long as boot services run. What it
 //! says is copied then ([`ask`]), because there is no heap yet to take it apart
 //! with; [`understand`] does that as soon as there is one. What it means is
-//! decided in [`duffos_boot`].
+//! decided in [`duffos_boot`]. Which of the disks that was, and which one has the
+//! volume of the system, is only known once the disks are there: whoever finds out
+//! notes it here.
 
 use duffos_boot::options::Options;
 use duffos_boot::origin::Origin;
 use duffos_boot::secure::SecureBoot;
+use duffos_fs::gpt::Guid;
 use uefi::boot::{self, OpenProtocolAttributes, OpenProtocolParams};
 use uefi::proto::device_path::DevicePath;
 use uefi::proto::loaded_image::LoadedImage;
@@ -63,6 +66,8 @@ pub struct Answers {
     load_options: Copied,
     /// What is in the file for that, if the volume has it.
     file: Option<Copied>,
+    /// Whether it asks for signatures.
+    pub secure_boot: SecureBoot,
 }
 
 /// Asks the firmware what the kernel was started from and what it was told.
@@ -79,6 +84,7 @@ pub fn ask() -> (Answers, Option<Status>) {
         path: Copied::new(),
         load_options: Copied::new(),
         file: None,
+        secure_boot: secure_boot(),
     };
     // SAFETY: GetProtocol on our own image handle; the protocol is only read,
     // and only within this function.
@@ -110,7 +116,7 @@ pub fn ask() -> (Answers, Option<Status>) {
 }
 
 /// Asks the firmware whether it starts only what is signed.
-pub fn secure_boot() -> SecureBoot {
+fn secure_boot() -> SecureBoot {
     /// Reads a variable that is one byte long.
     fn byte(name: &CStr16) -> Option<[u8; 1]> {
         let mut byte = [0; 1];
@@ -131,6 +137,8 @@ pub struct Start {
     /// Whether it is what somebody has written into the file, and not what the
     /// one who has started the kernel has said.
     pub options_from_file: bool,
+    /// Whether the firmware asks for signatures.
+    pub secure_boot: SecureBoot,
 }
 
 static START: InitCell<Start> = InitCell::new();
@@ -151,6 +159,7 @@ pub fn understand(answers: &Answers) -> Option<&'static Start> {
         origin: Origin::parse(answers.path.as_slice()),
         options,
         options_from_file,
+        secure_boot: answers.secure_boot,
     };
     START.set(start).ok()?;
     START.get()
@@ -159,6 +168,41 @@ pub fn understand(answers: &Answers) -> Option<&'static Start> {
 /// What is known about this start, after [`understand`].
 pub fn start() -> Option<&'static Start> {
     START.get()
+}
+
+/// Where the volume of the system is.
+#[derive(Clone, Copy)]
+pub struct Root {
+    /// The number of the disk.
+    pub disk: usize,
+    /// The partition, by its number and its GUID.
+    pub partition: u32,
+    pub guid: Guid,
+}
+
+static STARTED_FROM: InitCell<usize> = InitCell::new();
+static ROOT: InitCell<Root> = InitCell::new();
+
+/// Notes which disk the firmware has started the kernel from. The disks are looked
+/// through once, so nobody has been here before.
+pub fn note_disk(number: usize) {
+    let _ = STARTED_FROM.set(number);
+}
+
+/// The disk the firmware has started the kernel from. `None` if it is none that
+/// DuffOS has a driver for, or no disk at all.
+pub fn disk() -> Option<usize> {
+    STARTED_FROM.get().copied()
+}
+
+/// Notes which volume has become the root.
+pub fn note_root(root: Root) {
+    let _ = ROOT.set(root);
+}
+
+/// The volume of the system, if there is one.
+pub fn root() -> Option<Root> {
+    ROOT.get().copied()
 }
 
 impl Answers {

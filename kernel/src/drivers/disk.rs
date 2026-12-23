@@ -250,6 +250,7 @@ impl fmt::Display for OutOfReach {
 }
 
 /// A registered disk, usable as a block device.
+#[derive(Clone)]
 pub struct DiskRef {
     slot: Arc<Slot>,
 }
@@ -337,6 +338,11 @@ impl DiskRef {
     /// Where the disk is connected.
     pub fn place(&self) -> &Place {
         &self.slot.place
+    }
+
+    /// Whether it was said that the disk is not there any more ([`mark_gone`]).
+    pub fn is_gone(&self) -> bool {
+        self.slot.is_gone()
     }
 
     /// How many requests the disk has not carried out so far.

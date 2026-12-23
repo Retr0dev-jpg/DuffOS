@@ -39,8 +39,8 @@ pub fn take_over_from_firmware() -> Handoff {
         Some(image) => log_info!("Kernel image loaded at {:#x} ({} KiB)", image.base, image.size / 1024),
         None => log_warn!("Kernel image location — Loaded Image Protocol unavailable"),
     }
-    log_info!("Secure Boot is {}", origin::secure_boot());
     let (said, unread) = origin::ask();
+    log_info!("Secure Boot is {}", said.secure_boot);
     if let Some(status) = unread {
         log_warn!("Options of this start — the firmware cannot read {} ({status:?})", origin::OPTIONS_NAME);
     }

@@ -6,7 +6,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::sync::atomic::{AtomicBool, Ordering};
 
-use duffos_boot::origin::{Candidate, Doubt, Origin, Root, Why, choose_root};
+use duffos_boot::origin::{Candidate, Doubt, Origin, Root, SeenDisk, Why, choose_root};
 use duffos_desk::notices::Kind;
 use duffos_fs::block::{BlockDevice, Partition, SECTOR_SIZE};
 use duffos_fs::disk::Place;
@@ -246,7 +246,7 @@ struct RootPartition {
 }
 
 /// Reads the partition table of every disk and returns where the root
-/// partition is.
+/// partition is. Which disk the kernel came from is noted on the way.
 ///
 /// There can be several: DuffOS on the disk of the computer and on a stick, or
 /// two sticks with the same image. The one that is meant is on the disk the
@@ -257,21 +257,15 @@ fn find_root_partition() -> Option<RootPartition> {
     let asked = start.and_then(|start| start.options.root);
     let mut candidates = Vec::new();
     let mut partitions = Vec::new();
-    // The first disk with the partition the kernel came from. One without a
-    // table that can be read is known by its place alone: the firmware also
-    // starts from sticks that were divided in the old way.
-    let mut origin_disk = None;
-    let mut unread_origin = None;
-    for number in 0..disk::count() {
-        let Some(mut device) = disk::open(number) else {
-            continue;
-        };
+    // Every disk, in the order of the numbers.
+    let mut seen = Vec::new();
+    for mut device in (0..disk::count()).filter_map(disk::open) {
+        let number = device.number();
+        let place = device.place().clone();
         let table = match gpt::read(&mut device) {
             Ok(table) => table,
             Err(error) => {
-                if started_from.place != Place::Unknown && *device.place() == started_from.place {
-                    unread_origin = Some(number);
-                }
+                seen.push(SeenDisk { place, holds_origin: None });
                 match error {
                     GptError::NoTable => log_info!("Disk {number} has no GUID partition table and is not used"),
                     error => log_fail!("Partition table of disk {number} — {error}"),
@@ -296,9 +290,7 @@ fn find_root_partition() -> Option<RootPartition> {
         let holds_origin = started_from
             .partition
             .is_some_and(|origin| table.partitions.iter().any(|partition| origin.is(partition, table.sector_bytes)));
-        if holds_origin && origin_disk.is_none() {
-            origin_disk = Some(number);
-        }
+        seen.push(SeenDisk { place: place.clone(), holds_origin: Some(holds_origin) });
         for partition in table.partitions {
             log_info!(
                 "Disk {number} partition {}: {} \"{}\", {}, first sector {}",
@@ -313,16 +305,20 @@ fn find_root_partition() -> Option<RootPartition> {
             }
             candidates.push(Candidate {
                 disk: number,
-                place: device.place().clone(),
+                place: place.clone(),
                 guid: partition.unique_guid,
                 holds_origin,
             });
             partitions.push((partition, table.from_backup));
         }
     }
+    let origin_disk = started_from.find_disk(&seen);
+    if let Some(number) = origin_disk {
+        origin::note_disk(number);
+    }
     let root = choose_root(started_from, asked, &candidates)?;
     let disk = candidates[root.index].disk;
-    report_root(&root, disk, started_from, origin_disk.or(unread_origin));
+    report_root(&root, disk, started_from, origin_disk);
     for (index, (candidate, (partition, _))) in candidates.iter().zip(&partitions).enumerate() {
         if index != root.index {
             log_info!(
@@ -513,6 +509,11 @@ pub fn mount_root_file_system() -> Option<LogFile> {
         log_fail!("File system service — a root file system is already mounted");
         return None;
     }
+    origin::note_root(origin::Root {
+        disk: number,
+        partition: partition.number,
+        guid: partition.unique_guid,
+    });
     match fs::list("/") {
         Ok(entries) => {
             log_ok!("Started file system service (/ has {} entries)", entries.len());
