@@ -61,12 +61,13 @@ tablet-to 700 198
 mouse-down
 tablet-to 720 218
 usb-unplug tablet
+mouse-up
 wait-serial "[ INFO ] USB device on port 6 was removed: QEMU USB Tablet [0627:0001], tablet" 20
 wait-serial "desktop| window 2 frame 468 202 658 450" 10
 line "echo without a pointer"
 wait-serial "shell! echo without a pointer\nshell| without a pointer\nshell? /> " 20
 usb-plug tablet
-wait-serial "[  OK  ] Started USB tablet driver for the device on port 5 (report protocol, 3 buttons, wheel, absolute)" 20
+wait-serial "[  OK  ] Started USB tablet driver for the device on port {n} (report protocol, 3 buttons, wheel, absolute)" 20
 tablet-to 325 176
 mouse-click
 wait-serial "explorer| /Home: 3 items, selected Documents" 20

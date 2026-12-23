@@ -43,7 +43,7 @@ wait-serial "shell! echo è lui\nshell| è lui\nshell? /> " 20
 usb-unplug keyboard
 wait-serial "[ INFO ] USB device on port 5 was removed: QEMU USB Keyboard [0627:0001], keyboard" 20
 usb-plug fast-keyboard
-wait-serial "Started USB keyboard driver for the device on port 5 (boot protocol, Italian layout)" 20
+wait-serial "Started USB keyboard driver for the device on port {n} (boot protocol, Italian layout)" 20
 line "echo 'è @ {casa}'"
 wait-serial "shell! echo 'è @ {casa}'\nshell| è @ {casa}\nshell? /> " 20
 

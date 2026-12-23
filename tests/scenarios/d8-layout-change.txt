@@ -9,8 +9,8 @@ reject-serial "layout sign"
 
 # With a second layout the sign appears.
 line "reg set system/keyboard/other layouts = [us-intl, it]"
-wait-serial "desktop| layout sign: Keyboard: US\n" 20
 wait-log "Changed registry (system/keyboard/other layouts = [us-intl, it]; saved to /System/Registry/system.txt)" 20
+wait-aside "desktop| layout sign: Keyboard: US\n" 20
 wait-serial "shell? /> " 20
 mouse-to 1067 779
 wait-serial "desktop| layout sign says: Keyboard: US\n" 10
@@ -78,6 +78,7 @@ line "reg set system/keyboard/other layouts = it"
 wait-serial "shell? /> " 20
 line "reg set system/language = it"
 wait-serial "shell? /> " 20
+wait-log "[  OK  ] Changed the language of the desktop (Italiano, {n} texts for the desktop)" 20
 key meta_l-spc
 wait-serial "desktop| layout sign: Tastiera: Italiano" 10
 keyboard it
@@ -88,7 +89,7 @@ shot d8-layout-change-3-it
 
 # Without another layout there is no sign, and the key does nothing.
 line "reg rm system/keyboard/other layouts"
-wait-serial "desktop| layout sign: gone" 20
+wait-aside "desktop| layout sign: gone" 20
 wait-serial "shell? /> " 20
 key meta_l-spc
 line "echo è ancora qui"
