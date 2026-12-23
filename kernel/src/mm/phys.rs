@@ -110,7 +110,22 @@ pub fn alloc_frame() -> Option<u64> {
 
 /// Allocates one frame filled with zeros.
 pub fn alloc_zeroed_frame() -> Option<u64> {
-    let address = alloc_frame()?;
+    alloc_zeroed_frame_beyond(0)
+}
+
+/// Allocates one frame filled with zeros, if more than `kept` are free. The look
+/// and the taking are one step: several processors may ask at the same time, and
+/// if each of them looked first, all would find the same last one free.
+pub fn alloc_zeroed_frame_beyond(kept: usize) -> Option<u64> {
+    let frame = {
+        let mut allocator = ALLOCATOR.lock();
+        let bitmap = allocator.as_mut()?;
+        if bitmap.free_count() <= kept {
+            return None;
+        }
+        bitmap.alloc()?
+    };
+    let address = frame as u64 * PAGE_SIZE;
     // SAFETY: the frame was just allocated, so nothing else references it,
     // and all RAM is identity mapped.
     unsafe { core::ptr::write_bytes(address as *mut u8, 0, PAGE_SIZE as usize) };

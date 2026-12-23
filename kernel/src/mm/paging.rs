@@ -168,6 +168,33 @@ impl fmt::Display for MapError {
     }
 }
 
+/// Reads an entry of a page table.
+///
+/// The processors read the tables by themselves, at any time, while one of them
+/// changes an entry, so every entry is read and written as a whole.
+///
+/// # Safety
+///
+/// `entry` must point into a page table frame that is not freed meanwhile.
+pub(super) unsafe fn read_entry(entry: *const u64) -> u64 {
+    // SAFETY: the frame is there, as the caller has made sure, and an entry of a
+    // table is aligned.
+    unsafe { (*entry.cast::<AtomicU64>()).load(Ordering::Acquire) }
+}
+
+/// Writes an entry of a page table. What was written before it is there for
+/// every processor that finds the new entry: the table below it above all, which
+/// was a frame with anything in it a moment ago.
+///
+/// # Safety
+///
+/// As for [`read_entry`], and `value` must not lead a processor to memory it has
+/// no business with.
+pub(super) unsafe fn write_entry(entry: *mut u64, value: u64) {
+    // SAFETY: as above.
+    unsafe { (*entry.cast::<AtomicU64>()).store(value, Ordering::Release) };
+}
+
 /// Index into the page table at `level` (1 = page table ... 5 = PML5).
 pub(super) fn table_index(address: u64, level: u8) -> usize {
     ((address >> (12 + 9 * (level as u32 - 1))) & 0x1FF) as usize
@@ -251,27 +278,33 @@ impl PageTables {
             let index = table_index(address, level);
             // SAFETY: `table` is the identity-mapped address of a page table
             // frame owned by these page tables; the index is below 512.
-            let entry = unsafe { &mut *(table as *mut u64).add(index) };
-            if *entry & ENTRY_PRESENT == 0 {
+            let entry = unsafe { (table as *mut u64).add(index) };
+            // SAFETY: as above.
+            let mut value = unsafe { read_entry(entry) };
+            if value & ENTRY_PRESENT == 0 {
                 let frame = phys::alloc_zeroed_frame().ok_or(MapError::OutOfMemory)?;
                 // Intermediate entries are permissive; the leaf decides.
-                *entry = frame | ENTRY_PRESENT | ENTRY_WRITABLE;
-                let value = *entry;
+                value = frame | ENTRY_PRESENT | ENTRY_WRITABLE;
+                // SAFETY: as above; the new table is empty.
+                unsafe { write_entry(entry, value) };
                 self.share_entry(table, index, value);
-            } else if *entry & ENTRY_LARGE != 0 {
+            } else if value & ENTRY_LARGE != 0 {
                 if level != 2 {
                     return Err(MapError::UnsupportedLargePage);
                 }
                 let frame = phys::alloc_zeroed_frame().ok_or(MapError::OutOfMemory)?;
-                let base = *entry & ENTRY_ADDRESS & !(LARGE_PAGE_SIZE - 1);
-                let flags = *entry & !(ENTRY_ADDRESS | ENTRY_LARGE);
+                let base = value & ENTRY_ADDRESS & !(LARGE_PAGE_SIZE - 1);
+                let flags = value & !(ENTRY_ADDRESS | ENTRY_LARGE);
                 for index in 0..512u64 {
                     // SAFETY: `frame` is a freshly allocated page table.
                     unsafe { (frame as *mut u64).add(index as usize).write((base + index * PAGE_SIZE) | flags) };
                 }
-                *entry = frame | ENTRY_PRESENT | ENTRY_WRITABLE;
+                value = frame | ENTRY_PRESENT | ENTRY_WRITABLE;
+                // SAFETY: as above; the new table leads where the large page
+                // did, and somebody may be reading there this moment.
+                unsafe { write_entry(entry, value) };
             }
-            table = *entry & ENTRY_ADDRESS;
+            table = value & ENTRY_ADDRESS;
             level -= 1;
         }
         // SAFETY: as above.
@@ -289,7 +322,7 @@ impl PageTables {
         for level in (2..=self.levels).rev() {
             // SAFETY: `table` is the identity-mapped address of a page table
             // frame owned by these page tables; the index is below 512.
-            let entry = unsafe { (table as *const u64).add(table_index(address, level)).read() };
+            let entry = unsafe { read_entry((table as *const u64).add(table_index(address, level))) };
             if entry & ENTRY_PRESENT == 0 || entry & ENTRY_LARGE != 0 {
                 return None;
             }
@@ -307,7 +340,7 @@ impl PageTables {
             return self.root;
         }
         // SAFETY: the root is a page table frame of these tables.
-        let first = unsafe { (self.root as *const u64).read() };
+        let first = unsafe { read_entry(self.root as *const u64) };
         if first & ENTRY_PRESENT != 0 { first & ENTRY_ADDRESS } else { 0 }
     }
 
@@ -334,7 +367,7 @@ impl PageTables {
             // space, registered by `adopt_user_root` and identity mapped;
             // the index is below 512 and never one of the program's own
             // entries, since `entry` refuses addresses in that range.
-            unsafe { (target as *mut u64).add(index).write(value) };
+            unsafe { write_entry((target as *mut u64).add(index), value) };
         }
     }
 
@@ -349,9 +382,9 @@ impl PageTables {
         }
         let entry = self.entry(virt, 1)?;
         // SAFETY: `entry` points into a live page table.
-        let before = unsafe { entry.read() };
+        let before = unsafe { read_entry(entry) };
         // SAFETY: as above.
-        unsafe { entry.write(phys | self.leaf_bits(protection)) };
+        unsafe { write_entry(entry, phys | self.leaf_bits(protection)) };
         Ok(before & ENTRY_PRESENT != 0)
     }
 
@@ -362,7 +395,7 @@ impl PageTables {
         }
         let entry = self.entry(virt, 2)?;
         // SAFETY: `entry` points into a live page directory.
-        unsafe { entry.write(phys | self.leaf_bits(protection) | ENTRY_LARGE) };
+        unsafe { write_entry(entry, phys | self.leaf_bits(protection) | ENTRY_LARGE) };
         Ok(())
     }
 
@@ -372,12 +405,12 @@ impl PageTables {
     fn unmap_page(&mut self, virt: u64) -> Option<u64> {
         let entry = self.find(virt)?;
         // SAFETY: `entry` points into a live page table.
-        let value = unsafe { entry.read() };
+        let value = unsafe { read_entry(entry) };
         if value & ENTRY_PRESENT == 0 {
             return None;
         }
         // SAFETY: as above.
-        unsafe { entry.write(0) };
+        unsafe { write_entry(entry, 0) };
         Some(value & ENTRY_ADDRESS)
     }
 
@@ -788,7 +821,11 @@ pub(super) fn exchange_pages(first: u64, second: u64) {
     if let Some((first, second)) = found {
         // SAFETY: both point into live page tables, and the lock keeps others
         // away from them.
-        unsafe { first.swap(second) };
+        unsafe {
+            let (was_first, was_second) = (read_entry(first), read_entry(second));
+            write_entry(first, was_second);
+            write_entry(second, was_first);
+        }
     }
 }
 
@@ -871,7 +908,7 @@ pub fn translate(address: u64) -> Option<u64> {
         // SAFETY: page table frames are RAM and all RAM is identity mapped,
         // both under the firmware's tables and under the kernel's. The ones
         // that CR3 leads to are not freed while interrupts are masked.
-        let entry = unsafe { (table as *const u64).add(table_index(address, level)).read() };
+        let entry = unsafe { read_entry((table as *const u64).add(table_index(address, level))) };
         if entry & ENTRY_PRESENT == 0 {
             return None;
         }

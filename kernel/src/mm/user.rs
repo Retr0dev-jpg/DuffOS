@@ -29,7 +29,7 @@ use core::sync::atomic::{AtomicUsize, Ordering};
 use super::memmap::PAGE_SIZE;
 use super::paging::{
     self, BATCH, ENTRY_ADDRESS, ENTRY_LARGE, ENTRY_NO_EXECUTE, ENTRY_PRESENT, ENTRY_USER, ENTRY_WRITABLE, MapError,
-    USER_BASE, USER_END, USER_ENTRIES, table_index,
+    USER_BASE, USER_END, USER_ENTRIES, read_entry, table_index, write_entry,
 };
 use super::phys;
 use super::tlb::{self, SpaceId};
@@ -52,14 +52,10 @@ pub fn init() -> usize {
     reserved
 }
 
-/// A frame for a program, unless that would eat into what is kept back for
-/// the kernel.
+/// A frame for a program, filled with zeros, unless that would eat into what is
+/// kept back for the kernel.
 fn alloc_user_frame() -> Option<u64> {
-    let (free, _) = phys::frame_counts();
-    if free <= RESERVED_FRAMES.load(Ordering::Acquire) {
-        return None;
-    }
-    phys::alloc_zeroed_frame()
+    phys::alloc_zeroed_frame_beyond(RESERVED_FRAMES.load(Ordering::Acquire))
 }
 
 /// What a program may do with a page.
@@ -203,8 +199,10 @@ impl AddressSpace {
             // reached through the map of physical memory; the index is
             // below 512, and at the first step it is one of the program's
             // own entries, because the address is in the program's part.
-            let entry = unsafe { &mut *(table as *mut u64).add(table_index(address, level)) };
-            if *entry & ENTRY_PRESENT == 0 {
+            let entry = unsafe { (table as *mut u64).add(table_index(address, level)) };
+            // SAFETY: as above.
+            let mut value = unsafe { read_entry(entry) };
+            if value & ENTRY_PRESENT == 0 {
                 if !create {
                     return Ok(None);
                 }
@@ -212,9 +210,11 @@ impl AddressSpace {
                 self.table_frames += 1;
                 // The leaf decides about writing and running; the levels
                 // above only have to let ring 3 through.
-                *entry = frame | ENTRY_PRESENT | ENTRY_WRITABLE | ENTRY_USER;
+                value = frame | ENTRY_PRESENT | ENTRY_WRITABLE | ENTRY_USER;
+                // SAFETY: as above; the new table is empty.
+                unsafe { write_entry(entry, value) };
             }
-            table = *entry & ENTRY_ADDRESS;
+            table = value & ENTRY_ADDRESS;
         }
         // SAFETY: as above.
         Ok(Some(unsafe { (table as *mut u64).add(table_index(address, 1)) }))
@@ -233,7 +233,7 @@ impl AddressSpace {
             return Err(UserMapError::OutOfMemory);
         };
         // SAFETY: `entry` points into a page table of this address space.
-        if unsafe { entry.read() } & ENTRY_PRESENT != 0 {
+        if unsafe { read_entry(entry) } & ENTRY_PRESENT != 0 {
             return Err(UserMapError::AlreadyMapped);
         }
         let frame = alloc_user_frame().ok_or(UserMapError::OutOfMemory)?;
@@ -246,7 +246,7 @@ impl AddressSpace {
         }
         // SAFETY: as above. The page was not mapped before, so no processor
         // remembers anything about it that would have to be forgotten.
-        unsafe { entry.write(frame | bits) };
+        unsafe { write_entry(entry, frame | bits) };
         self.pages += 1;
         Ok(frame)
     }
@@ -276,12 +276,12 @@ impl AddressSpace {
         }
         let entry = self.leaf(address, false).ok()??;
         // SAFETY: `entry` points into a page table of this address space.
-        let value = unsafe { entry.read() };
+        let value = unsafe { read_entry(entry) };
         if value & ENTRY_PRESENT == 0 {
             return None;
         }
         // SAFETY: as above.
-        unsafe { entry.write(0) };
+        unsafe { write_entry(entry, 0) };
         self.pages -= 1;
         Some(value & ENTRY_ADDRESS)
     }
@@ -326,7 +326,7 @@ impl AddressSpace {
         for level in (1..=4).rev() {
             // SAFETY: `table` is a page table frame of this address space;
             // the index is below 512.
-            let entry = unsafe { (table as *const u64).add(table_index(address, level)).read() };
+            let entry = unsafe { read_entry((table as *const u64).add(table_index(address, level))) };
             // Every level has to be there and has to let ring 3 through.
             // The part of a program holds no large pages.
             if entry & ENTRY_PRESENT == 0 || entry & ENTRY_USER == 0 || (level > 1 && entry & ENTRY_LARGE != 0) {
