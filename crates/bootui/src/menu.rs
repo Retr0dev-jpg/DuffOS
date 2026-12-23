@@ -160,9 +160,9 @@ pub enum Answer {
     NobodyThere,
 }
 
-/// Shows a list, which has an entry at least, and waits until somebody has chosen an entry of it, or until nobody has
-/// pressed a key for [`PATIENCE_SECONDS`]. With the first key there is somebody, who has
-/// all the time in the world.
+/// Shows a list, which has an entry at least, and waits until somebody has chosen one of
+/// them, or until nobody has pressed a key for [`PATIENCE_SECONDS`]. With the first key
+/// there is somebody, who has all the time in the world.
 pub fn choose(console: &mut dyn Console, frame: Frame<'_>, entries: &[Entry<'_>]) -> Answer {
     let layout = Layout::new(console.columns(), frame, entries);
     let line = || Line::new(layout.width);
