@@ -360,6 +360,34 @@ const COUNT_DESCRIPTORS: Change = Change::set(reg::TXDCTL, 1 << 22);
 const SEND_RING_ON: Change = Change::set(reg::TXDCTL, 1 << 25);
 const RECEIVE_RING_ON: Change = Change::set(reg::RXDCTL, 1 << 25);
 
+/// An I219 that is reset with something left in its rings can stop for good, so
+/// that only the reset of the whole computer brings it back. This register of
+/// its configuration space (16 bits) says with the bit after it that the rings
+/// have to be emptied first.
+pub const RING_STATUS: u8 = 0xE4;
+pub const RINGS_NOT_EMPTY: u16 = 1 << 8;
+
+/// What is put into the transmit ring to empty it: a piece of a frame whose end
+/// never comes, so that nothing goes out. The adapter reads all descriptors
+/// before it, and then what the piece is made of, which can be anything it may
+/// read: the ring itself, which begins at `ring` and is longer than this.
+pub fn piece_without_end(ring: u64) -> Descriptor {
+    const LENGTH: u16 = 512;
+    let mut descriptor = [0u8; DESCRIPTOR_BYTES];
+    descriptor[..8].copy_from_slice(&ring.to_le_bytes());
+    descriptor[8..10].copy_from_slice(&LENGTH.to_le_bytes());
+    descriptor[11] = TX_INSERT_CHECKSUM;
+    descriptor
+}
+
+/// What `RXDCTL` is set to, to empty the receive ring, by what stands there: 31
+/// descriptors are fetched ahead and one is kept back, counted in descriptors.
+pub const fn fetch_ahead(left: u32) -> u32 {
+    const COUNTS: u32 = 0x3FFF;
+    const IN_DESCRIPTORS: u32 = 1 << 24;
+    left & !COUNTS | 31 | 1 << 8 | IN_DESCRIPTORS
+}
+
 impl Family {
     /// Whether the adapter is a part of the chipset.
     const fn is_in_chipset(self) -> bool {
@@ -372,6 +400,12 @@ impl Family {
     /// so its place among the devices does not tell.
     pub const fn interrupts_by_message(self) -> bool {
         !matches!(self, Family::Pci)
+    }
+
+    /// Whether the rings of the adapter may have to be emptied before a reset
+    /// ([`RING_STATUS`]).
+    pub const fn hangs_with_full_rings(self) -> bool {
+        matches!(self, Family::Skylake | Family::CannonLake | Family::TigerLake)
     }
 
     /// How the EEPROM is read. A chipset has none for its adapter: the
@@ -633,6 +667,7 @@ mod tests {
         assert_eq!(all.map(Family::eeprom)[..3], [Some(Eeprom::Classic), Some(Eeprom::Compact), None]);
         assert_eq!(all.map(Family::groups), [128, 128, 32, 32, 32, 32]);
         assert_eq!(all.map(Family::interrupts_by_message), [false, true, true, true, true, true]);
+        assert_eq!(all.map(Family::hangs_with_full_rings), [false, false, false, true, true, true]);
         assert_eq!(all.map(|family| family.gaps().is_some()), [true, false, false, false, false, false]);
         assert_eq!(all.map(|family| family.faults().len()), [0, 1, 1, 4, 2, 3]);
         for family in all {
@@ -660,6 +695,15 @@ mod tests {
         // The register for sending, where the reset leaves two bits set.
         assert_eq!(tctl::on(0), 0x0004_00FA);
         assert_eq!(tctl::on(0x3000_0000 | 0x3F_FFF0), 0x3004_00FA);
+    }
+
+    #[test]
+    fn what_empties_the_rings_of_an_i219() {
+        let piece = piece_without_end(0x0000_0001_2345_6000);
+        assert_eq!(piece, [0x00, 0x60, 0x45, 0x23, 0x01, 0, 0, 0, 0x00, 0x02, 0, 0x02, 0, 0, 0, 0]);
+        assert!(!Legacy::is_sent(&piece));
+        // The bits that turn the ring on stay.
+        assert_eq!(fetch_ahead(0x0203_3F3F), 0x0303_011F);
     }
 
     #[test]

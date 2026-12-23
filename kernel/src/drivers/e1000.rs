@@ -21,7 +21,7 @@ use alloc::boxed::Box;
 use duffos_kcore::e1000::{self as chip, Eeprom, Family, Legacy, Model, cause, ctrl, rctl, reg, tctl};
 use duffos_net::{Counters, Link, Mac};
 
-use super::pci::Device;
+use super::pci::{self, Device};
 use crate::irq::{Kinds, Mode};
 use crate::mm::mmio::MmioRegion;
 use crate::net::adapter::{self, Adapter, Peek, Place, StartError};
@@ -177,6 +177,45 @@ impl E1000 {
         true
     }
 
+    /// Empties the rings before the last reset of an adapter that could hang in
+    /// it, if the adapter says that this has to be done.
+    ///
+    /// Only for rings that the driver has made. What a system before this one
+    /// may have left in the adapter cannot be emptied: the memory it was in
+    /// belongs to somebody else by now.
+    fn empty_rings(&mut self) {
+        let Place::Pci(location) = self.place;
+        let not_empty = || {
+            pci::device_at(location)
+                .is_some_and(|device| device.own_register(chip::RING_STATUS) & chip::RINGS_NOT_EMPTY != 0)
+        };
+        let regs = &self.regs;
+        adapter::change(regs, self.model.family.faults());
+        if !not_empty() {
+            return;
+        }
+        regs.write32(reg::TCTL, regs.read32(reg::TCTL) | tctl::EN);
+        let piece = chip::piece_without_end(self.rings.transmit_address());
+        regs.write32(reg::TDT, self.rings.put_by_hand(piece) as u32);
+        time::delay_us(200);
+        if !not_empty() {
+            return;
+        }
+        // Then it is the other one. What it is told about the ring counts from
+        // when it receives.
+        let receive = regs.read32(reg::RCTL) & !rctl::EN;
+        for (register, value) in [
+            (reg::RCTL, receive),
+            (reg::RXDCTL, chip::fetch_ahead(regs.read32(reg::RXDCTL))),
+            (reg::RCTL, receive | rctl::EN),
+            (reg::RCTL, receive),
+        ] {
+            regs.write32(register, value);
+            let _ = regs.read32(reg::STATUS);
+            time::delay_us(100);
+        }
+    }
+
     /// The address in the first three words of the EEPROM.
     fn mac_in_eeprom(regs: &MmioRegion, eeprom: Eeprom) -> Option<Mac> {
         let mut words = [0u16; 3];
@@ -264,6 +303,9 @@ impl Adapter for E1000 {
             return true;
         }
         interrupt::end();
+        if self.model.family.hangs_with_full_rings() {
+            self.empty_rings();
+        }
         if !Self::reset(&self.regs, self.model.family) {
             self.rings.abandon();
             return false;

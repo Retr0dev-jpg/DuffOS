@@ -156,6 +156,15 @@ impl<D: Descriptors> Rings<D> {
         Some(self.tx_next)
     }
 
+    /// Puts a descriptor that the driver has made itself into the place for the
+    /// next frame, which is always free. Returns the number of the first one
+    /// after it.
+    pub fn put_by_hand(&mut self, descriptor: Descriptor) -> usize {
+        put::<D>(&mut self.tx_ring, self.tx_next, descriptor);
+        self.tx_next = (self.tx_next + 1) % RING;
+        self.tx_next
+    }
+
     /// Whether the last frame that was handed to the adapter is not out yet.
     pub fn is_sending(&mut self) -> bool {
         let last = (self.tx_next + RING - 1) % RING;

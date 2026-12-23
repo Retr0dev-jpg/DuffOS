@@ -193,6 +193,12 @@ impl Device {
         layout::decode_bar(value, mask, upper)
     }
 
+    /// Reads a register of the configuration space that only this kind of
+    /// device has, for its driver.
+    pub fn own_register(&self, offset: u8) -> u16 {
+        self.location.read16(offset)
+    }
+
     /// In which state the power of the device is: from 0, in which it works, to
     /// 3, in which it sleeps and does not answer where its registers are. They
     /// are known as D0 to D3.
