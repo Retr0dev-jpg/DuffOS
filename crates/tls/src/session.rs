@@ -157,6 +157,11 @@ impl Session {
             {
                 return Err(error);
             }
+            // A server can go on for ever with what is no byte for whoever
+            // waits here, and he wants to be asked whether to go on.
+            if self.plain.is_empty() && !self.ended && wire.now_ms() >= end_ms {
+                return Err(WireError::Quiet.into());
+            }
         }
     }
 

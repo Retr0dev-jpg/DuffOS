@@ -296,6 +296,27 @@ fn a_server_that_says_nothing_is_given_up_in_time() {
 }
 
 #[test]
+fn whoever_waits_is_asked_in_time_whatever_comes() {
+    let mut line = Line::open(showing("good", BOTH), Answer::Whole(row(16_000)));
+    let mut session = connect(&mut line, "files.lab").unwrap();
+    session.send(&mut line, b"please").unwrap();
+    // One record, of which there is always something more.
+    (line.piece, line.piece_ms) = (100, 30);
+    let (mut buffer, mut waits) = ([0; 16_000], 0);
+    let count = loop {
+        let before_ms = line.now_ms;
+        let came = session.receive(&mut line, &mut buffer, 100);
+        assert!(line.now_ms - before_ms <= 120);
+        match came {
+            Err(TlsError::Wire(WireError::Quiet)) => waits += 1,
+            other => break other.unwrap(),
+        }
+    };
+    assert_eq!((count, waits), (16_000, 40));
+    assert!(buffer[..] == row(16_000));
+}
+
+#[test]
 fn two_connections_at_once() {
     let mut lines = [showing("good", BOTH), showing("good-rsa2048", &[&TLS12])].map(|config| Line::open(config, Answer::Echo));
     let mut sessions: Vec<Session> = lines.iter_mut().map(|line| connect(line, "files.lab").unwrap()).collect();

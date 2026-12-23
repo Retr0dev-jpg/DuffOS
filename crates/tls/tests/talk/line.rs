@@ -51,6 +51,8 @@ pub struct Line {
     /// The server takes nothing in, and says nothing.
     pub dead: bool,
     pub now_ms: u64,
+    /// So long it takes until a piece is there.
+    pub piece_ms: u64,
     pub is_open: bool,
 }
 
@@ -72,6 +74,7 @@ impl Line {
             sends_left: usize::MAX,
             dead: false,
             now_ms: 1000,
+            piece_ms: 0,
             is_open: false,
         }
     }
@@ -169,6 +172,7 @@ impl Wire for Line {
         buffer[..count].copy_from_slice(&self.coming[..count]);
         self.coming.drain(..count);
         self.came += count;
+        self.now_ms += self.piece_ms;
         Ok(count)
     }
 
