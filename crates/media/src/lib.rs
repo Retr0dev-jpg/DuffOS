@@ -106,7 +106,7 @@ pub struct Info {
     /// How many bits a sample has in the file. 16 come out in every case.
     pub bits: u8,
     /// How long it is, and that much is heard, with silence where something is missing.
-    /// Unknown for some files that nobody has finished writing.
+    /// Unknown if there is a megabyte of rubbish and more where the end should be.
     pub frames: Option<u64>,
     /// What people call this kind of file.
     pub format: &'static str,
