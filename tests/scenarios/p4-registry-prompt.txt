@@ -21,7 +21,7 @@ wait-serial "shell? /> " 10
 line "reg set system/taskbar/date = no"
 wait-log "[  OK  ] Changed registry (system/taskbar/date = no; saved to /System/Registry/system.txt)" 10
 wait-serial "shell? /> " 10
-sleep 500
+wait-idle
 shot p4-registry-prompt
 
 # Values of a program: a text of two words, a number, a list.
@@ -91,7 +91,7 @@ wait-serial "Restarting: writing" 60
 wait-serial "is starting" 60
 wait-serial "[  OK  ] Started registry (/System/Registry: 2 branches, 4 values)" 60
 wait-serial "shell? /> " 120
-sleep 1500
+wait-idle
 shot p4-registry-prompt-restarted
 line "reg"
 wait-serial "shell| apps/notes/size = 12" 10
@@ -115,7 +115,7 @@ wait-serial "shell? /> " 10
 line "reg"
 wait-serial "shell| system/taskbar/date = no" 10
 wait-serial "shell? /> " 10
-sleep 500
+wait-idle
 shot p4-registry-prompt-removed
 
 line "shutdown"

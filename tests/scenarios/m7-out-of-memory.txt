@@ -17,7 +17,7 @@ wait-serial "*** DuffOS kernel panic ***" 60
 wait-serial "Reason:   memory allocation of 1048576 bytes failed" 10
 wait-serial "Task:     Command Prompt" 10
 wait-serial "The system is halted. Power the machine off or reset it." 10
-sleep 500
+wait-idle
 shot m7-out-of-memory
 reject-serial "panic while handling a panic"
 quit

@@ -30,15 +30,17 @@ wait-serial "desktop| menu closed" 10
 monitor "mouse_button 6"
 monitor "mouse_button 7"
 monitor "mouse_button 0"
-sleep 300
+wait-serial "desktop| menu at 640 400: Copy | Paste | Select all" 10
 key esc
+wait-serial "desktop| menu closed" 10
 line "echo buttons done"
 wait-serial "shell! echo buttons done" 20
 wait-serial "shell? /tmp> " 20
 
-# Close to two minutes of output, unless something stops it.
+# Close to two minutes of output, unless something stops it. (The machine
+# does not rest until then: the pictures here are of one that is at work.)
 line "cat c c c c c c c c"
-sleep 500
+wait-serial "shell| line 0020: " 20
 
 # The wheel scrolls the terminal back and forth while lines keep coming.
 mouse-wheel 1
@@ -77,11 +79,11 @@ monitor "mouse_button 0"
 mouse-to 325 194
 mouse-click
 wait-serial "explorer| /Home: 3 items, selected Pictures" 20
-sleep 800
+# (Eight pixels further, or it would be one click of three.)
+mouse-to 333 194
 mouse-double-click
 wait-serial "explorer| /Home/Pictures: 1 item" 20
 mouse-to 79 79
-sleep 800
 mouse-click
 wait-serial "explorer| /Home: 3 items, selected Pictures" 20
 sleep 200
@@ -98,7 +100,7 @@ line "rm a b c"
 wait-serial "shell? /tmp> " 60
 line "cd /"
 wait-serial "shell? /> " 20
-sleep 200
+wait-idle
 shot m7-mouse-end
 
 line "shutdown"

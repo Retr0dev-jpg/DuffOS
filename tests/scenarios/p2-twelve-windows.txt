@@ -4,7 +4,6 @@
 option features test-mirror,start-windows
 wait-serial "shell? /> " 120
 wait-log "explorer| /Home: 3 items" 10
-sleep 300
 key ctrl-esc
 key down
 key ret
@@ -52,14 +51,14 @@ key down
 key ret
 wait-serial "Started notepad (window 12)" 10
 wait-log "desktop| focus 12" 10
-sleep 500
+wait-idle
 shot p2-twelve-windows
 key ctrl-esc
 key down
 key ret
 wait-serial "Starting notepad" 10
 wait-serial "desktop| notice: Notepad cannot be opened: 12 windows are open already; close one first." 10
-sleep 500
+wait-idle
 shot p2-thirteenth-window
 # Each of the two new command prompts is a program of its own. Alt+Tab
 # goes to the window that was in front before this one.

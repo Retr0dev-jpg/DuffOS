@@ -11,7 +11,7 @@
 option features test-mirror,start-windows
 option network lab
 option lab time 2026-07-01 09:00:00
-option qemu -rtc base=2026-07-01T10:54:00
+option clock 2026-07-01 10:54:00
 wait-serial "[  OK  ] Got an address from DHCP (10.77.0.50/24 from 10.77.0.1, lease 2 h; gateway 10.77.0.1; DNS 10.77.0.1)" 120
 wait-serial "[  OK  ] Set the clock from the network (10.77.0.1: 2026-07-01 09:0" 20
 wait-serial " UTC; zone +02:00 by the clock of the computer)" 5
@@ -26,7 +26,7 @@ line "ipconfig /all"
 wait-serial "shell| Time              from 10.77.0.1, set " 20
 wait-serial " ago, zone +02:00" 5
 wait-serial "shell? /> " 10
-sleep 400
+wait-idle
 shot p6-net-time
 reject-serial "[ WARN ]"
 

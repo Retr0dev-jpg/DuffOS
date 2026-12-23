@@ -8,10 +8,9 @@
 #
 # The volume is filled as m7-disk-full fills it.
 option features test-mirror
-wait-serial "Started desktop (1280x800, no window is open)" 120
+wait-aside "Started desktop (1280x800, no window is open)" 120
 wait-serial "icons| /Home/Desktop: 7 icons (Computer, Home, Documents, Notepad, Command Prompt, Settings, Recycle Bin)" 20
 wait-log "desktop| focus desktop" 10
-sleep 300
 key ctrl-esc
 wait-serial "desktop| menu at" 10
 key down
@@ -69,16 +68,15 @@ key home
 wait-serial "selected first.txt," 10
 key delete
 wait-serial "dialog| The volume is full: first.txt cannot go to the Recycle Bin. Delete it for good? [Delete | Cancel]" 10
-sleep 300
+wait-idle
 shot p5-bin-full
 key esc
 wait-serial "dialog| answer: Cancel" 10
-sleep 300
-reject-serial "explorer| deleted /Home/Full/first.txt"
-reject-serial "explorer| binned"
-# Again, and "Delete".
+# Nothing came of that. Again, and "Delete".
 key delete
 wait-serial "dialog| The volume is full: first.txt cannot go to the Recycle Bin. Delete it for good? [Delete | Cancel]" 10
+reject-serial "explorer| deleted /Home/Full/first.txt"
+reject-serial "explorer| binned"
 key ret
 wait-serial "dialog| answer: Delete" 10
 wait-serial "explorer| deleted /Home/Full/first.txt" 10
@@ -96,7 +94,7 @@ wait-serial "desktop| icon zz.txt selected" 10
 key delete
 wait-serial "icons| asks: The volume is full: zz.txt cannot go to the Recycle Bin. Delete it for good?" 10
 wait-serial "message| The volume is full: zz.txt cannot go to the Recycle Bin. Delete it for good? [Delete | Cancel]" 10
-sleep 300
+wait-idle
 shot p5-bin-full-desktop
 key ret
 wait-serial "message| answer: Delete" 10

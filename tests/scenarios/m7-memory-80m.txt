@@ -10,7 +10,7 @@
 # Prompt runs out of memory in the middle of it.
 option features test-mirror
 option memory 80
-wait-serial "[  OK  ] Started desktop (1280x800, no window is open)" 120
+wait-aside "[  OK  ] Started desktop (1280x800, no window is open)" 120
 expect-serial "79.1 MiB RAM"
 wait-serial "icons| /Home/Desktop: 7 icons (Computer, Home, Documents, Notepad, Command Prompt, Settings, Recycle Bin)" 20
 key ctrl-esc
@@ -57,7 +57,7 @@ wait-serial "icons| /Home/Desktop: 7 icons (Computer, Home, Documents, Notepad, 
 wait-log "explorer| /tmp: 0 items" 20
 line "echo still here"
 wait-serial "shell| still here" 20
-sleep 300
+wait-idle
 shot m7-memory-80m
 line "shutdown"
 wait-exit 60

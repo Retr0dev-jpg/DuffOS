@@ -22,7 +22,7 @@ wait-serial "[  OK  ] Stopped scheduler (" 20
 wait-serial "[  OK  ] Stopped system timer after " 20
 wait-serial "[  OK  ] Masked all interrupt lines (" 20
 wait-serial "[ INFO ] Restarting: writing 0x" 20
-sleep 1000
+wait-idle
 shot m6-reboot
 reject-serial "put on standby"
 reject-serial "[FAILED]"

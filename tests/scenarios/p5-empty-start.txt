@@ -19,7 +19,7 @@ expect-serial "/System/Apps/desktop.app, a program of the system;"
 expect-serial "[  OK  ] Started desktop icons (window 0)"
 wait-serial "icons| /Home/Desktop: 7 icons (Computer, Home, Documents, Notepad, Command Prompt, Settings, Recycle Bin)" 20
 wait-log "desktop| focus desktop" 10
-sleep 300
+wait-idle
 shot p5-empty-start
 
 # Nobody takes what is typed as a command: the letters go from icon to
@@ -37,12 +37,11 @@ wait-serial "desktop| icon Notepad selected" 10
 wait-serial "desktop| icon Settings selected" 10
 key esc
 wait-serial "desktop| no icon selected" 10
-sleep 300
 
 # A restart with no program of the user running.
 key ctrl-esc
 wait-serial "desktop| menu at" 10
-sleep 300
+wait-idle
 shot p5-empty-start-menu
 key up
 key up
@@ -52,7 +51,7 @@ wait-serial "[  OK  ] Stopped desktop icons (window 0)" 30
 wait-serial "[  OK  ] Stopped program manager (1 program was started since boot)" 30
 wait-serial "[  OK  ] Stopped window manager (0 windows were opened since boot)" 30
 wait-serial "[  OK  ] Unmounted / (volume marked clean)" 30
-wait-serial "[  OK  ] Started desktop (1280x800, no window is open)" 120
+wait-aside "[  OK  ] Started desktop (1280x800, no window is open)" 120
 wait-serial "icons| /Home/Desktop: 7 icons" 20
 screen 1280 800
 
@@ -79,7 +78,7 @@ wait-serial "Started notepad (window 2)" 10
 wait-serial "icons| started /System/Apps/notepad.app" 10
 wait-log "desktop| focus 2" 10
 wait-log "desktop| taskbar: Command Prompt | Notepad" 10
-sleep 400
+wait-idle
 shot p5-empty-start-opened
 
 # Shut down with two programs running.
@@ -90,7 +89,7 @@ key ret
 wait-serial "desktop| menu chose Shut down" 10
 wait-log "Stopped notepad (window 2)" 30
 wait-log "Stopped command prompt (window 1)" 30
-wait-log "Stopped desktop icons (window 0)" 30
+wait-aside "Stopped desktop icons (window 0)" 30
 wait-log "[  OK  ] Stopped program manager (3 programs were started since boot)" 30
 wait-exit 60
 expect-serial "[  OK  ] Unmounted / (volume marked clean)"

@@ -23,7 +23,7 @@ option qemu -m 52864K
 wait-serial "50.7 MiB RAM" 120
 wait-serial "[FAILED] Kernel heap self-test — the heap could not grow" 120
 wait-serial "[FAILED] Boot — cannot continue without a working heap; system halted" 20
-sleep 500
+wait-idle
 shot m7-memory-51m
 reject-serial "kernel panic"
 quit

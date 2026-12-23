@@ -9,11 +9,10 @@
 # puts the windows away and gives the desktop the keyboard, and brings them
 # back.
 option features test-mirror
-wait-serial "Started desktop (1280x800, no window is open)" 120
+wait-aside "Started desktop (1280x800, no window is open)" 120
 wait-serial "icons| /Home/Desktop: 7 icons (Computer, Home, Documents, Notepad, Command Prompt, Settings, Recycle Bin)" 20
 wait-serial "icons| they stand at: Computer 0.0, Home 0.1, Documents 0.2, Notepad 0.3, Command Prompt 0.4, Settings 0.5, Recycle Bin 0.6" 10
 wait-log "desktop| focus desktop" 10
-sleep 300
 
 # The arrow keys, and a letter.
 key down
@@ -43,7 +42,7 @@ key ctrl-down
 wait-serial "desktop| icons selected: Computer, the mark on Home" 10
 key ctrl-down
 wait-serial "desktop| icons selected: Computer, the mark on Documents" 10
-sleep 300
+wait-idle
 shot p5-select-keys-mark
 key spc
 wait-serial "desktop| icons selected: 2 things (Computer, Documents), the mark on Documents" 10
@@ -64,13 +63,13 @@ key shift-up
 wait-serial "desktop| icon Documents selected" 10
 key shift-up
 wait-serial "desktop| icons selected: 2 things (Home, Documents), the mark on Home" 10
-sleep 300
+wait-idle
 shot p5-select-keys-run
 
 # All, and none.
 key ctrl-a
 wait-serial "desktop| icons selected: 7 things (Computer, Home, Documents, Notepad, Command Prompt, Settings, Recycle Bin), the mark on Home" 10
-sleep 300
+wait-idle
 shot p5-select-keys-all
 key esc
 wait-serial "desktop| no icon selected" 10
@@ -94,7 +93,7 @@ wait-serial "desktop| icons selected: 2 things (Home, Documents), the mark on Do
 key shift-f10
 wait-serial "icons| menu of 2 icons" 10
 wait-serial "desktop| menu at 1072 236: Open | Cut | Copy | Delete | Properties" 10
-sleep 300
+wait-idle
 shot p5-select-keys-menu
 key esc
 wait-serial "desktop| menu closed" 10
@@ -106,7 +105,7 @@ wait-serial "desktop| icon Documents opened" 10
 wait-log "Started file explorer (window 1, opening /Home)" 10
 wait-log "Started file explorer (window 2, opening /Home/Documents)" 10
 wait-log "explorer| /Home/Documents: " 10
-sleep 300
+wait-idle
 shot p5-select-keys-opened
 
 # Ctrl+Alt+D puts them away and gives the desktop the keyboard; again, and
@@ -144,7 +143,7 @@ wait-serial "desktop| icons selected: 2 things (Home, Documents), the mark on Do
 key alt-left
 wait-serial "icons| moved Home to 2.1, Documents to 2.2" 10
 wait-serial "icons| they stand at: Notepad 0.3, Command Prompt 0.4, Settings 0.5, Recycle Bin 0.6, Computer 1.1, Home 2.1, Documents 2.2" 10
-sleep 300
+wait-idle
 shot p5-select-keys-moved
 # At the edge there is no room.
 key esc
@@ -161,7 +160,7 @@ wait-serial "icons| made /Home/Desktop/New folder" 10
 wait-serial "icons| they stand at: New folder 0.0, Notepad 0.3, " 10
 wait-serial "desktop| icon New folder selected" 10
 wait-serial "icons| a name for New folder" 10
-sleep 300
+wait-idle
 shot p5-select-keys-naming
 type "Box"
 key ret
@@ -192,7 +191,7 @@ wait-serial "desktop| icon note.txt selected" 10
 # Ctrl+X on the file, Enter on the folder, Ctrl+V there.
 key ctrl-x
 wait-serial "icons| note.txt moves to where you paste it." 10
-sleep 300
+wait-idle
 shot p5-select-keys-cut
 key up
 wait-serial "desktop| icon Box selected" 10
@@ -214,7 +213,7 @@ wait-serial "desktop| focus desktop" 10
 key shift-delete
 wait-serial "icons| asks: Delete this folder?: Do you want to delete the folder Box and everything in it (1 file)? It cannot be brought back." 10
 wait-serial "message| Delete this folder?: Do you want to delete the folder Box and everything in it (1 file)? It cannot be brought back. [Delete | Cancel]" 10
-sleep 300
+wait-idle
 shot p5-select-keys-delete
 # The other button first: nothing goes.
 key right

@@ -19,7 +19,7 @@ wait-log "[  OK  ] Changed the programs of the Menu (Notepad, File Explorer, Com
 wait-serial "shell? /> " 10
 key ctrl-esc
 wait-serial ": Notepad | File Explorer | Command Prompt | Peek | Settings | Task Manager | Registry Editor | Restart | Shut down" 10
-sleep 400
+wait-idle
 shot p4-menu-01-peek
 key down
 key down
@@ -29,7 +29,7 @@ key ret
 wait-serial "desktop| menu chose Peek" 10
 wait-log "Started peek (window 3)" 10
 wait-log "peek| shows nothing" 10
-sleep 500
+wait-idle
 shot p4-menu-02-started
 key esc
 wait-serial "desktop| focus 2" 10
@@ -52,7 +52,7 @@ key ret
 wait-serial "desktop| menu chose Notepad" 10
 wait-log "Started notepad (window 4)" 10
 wait-log "notepad| title: Untitled - Notepad" 10
-sleep 500
+wait-log "desktop| focus 4 " 10
 key alt-f4
 wait-serial "desktop| focus 2" 10
 

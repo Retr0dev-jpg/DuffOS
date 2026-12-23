@@ -15,7 +15,6 @@ wait-log "explorer| shows: Desktop, Documents, Pictures, words.txt" 10
 mouse-to 425 357
 mouse-click
 wait-serial "desktop| focus 1" 10
-sleep 500
 key backspace
 wait-serial "explorer| /: " 10
 type "system"
@@ -45,7 +44,7 @@ key down
 wait-serial "explorer| kind of settings.app: Program, picture gear" 10
 key down
 wait-serial "explorer| kind of taskmgr.app: Program, picture activity" 10
-sleep 300
+wait-idle
 shot p4-programs-01-system
 key alt-ret
 wait-serial "dialog| Properties: Name: taskmgr.app Kind: Program Program: Task Manager 0.6.0 Location: Computer > System > Apps Size: " 10
@@ -74,7 +73,7 @@ key ctrl-v
 wait-serial "explorer| pasted peek.app into /Home" 10
 wait-serial "selected peek.app" 10
 wait-log "explorer| shows: Desktop, Documents, Pictures, peek.app, words.txt" 10
-sleep 800
+wait-idle
 shot p4-programs-02-home
 
 # A double click starts it.
@@ -83,11 +82,10 @@ mouse-double-click
 wait-serial "explorer| started /Home/peek.app" 10
 wait-log "Started peek (window 3)" 10
 wait-log "peek| shows nothing" 10
-sleep 500
+wait-idle
 shot p4-programs-03-started
 key esc
 wait-serial "desktop| focus 1" 10
-sleep 300
 
 # A text file that is given the name of a program: it has the picture of
 # a program that asks for none, and it is not started.
@@ -100,11 +98,10 @@ type "words.app"
 key ret
 wait-serial "explorer| renamed /Home/words.txt to /Home/words.app" 10
 wait-serial "explorer| kind of words.app: Program, picture program" 10
-sleep 300
 key ret
 wait-serial "explorer| refused /Home/words.app: its name says Program, it holds text" 10
 wait-serial "dialog| This file is not what its name says: words.app is called a program: its name ends with .app. What it holds is text, not a program. It was not started. [OK]" 10
-sleep 300
+wait-idle
 shot p4-programs-04-not-a-program
 key ret
 wait-serial "dialog| answer: OK" 10
@@ -127,11 +124,10 @@ type "peek.txt"
 key ret
 wait-serial "explorer| renamed /Home/peek.app to /Home/peek.txt" 10
 wait-serial "explorer| kind of peek.txt: Text file, picture text-file" 10
-sleep 300
 key ret
 wait-serial "explorer| refused /Home/peek.txt: its name says Text file, it holds a program" 10
 wait-serial "dialog| This file is not what its name says: peek.txt holds a program, but its name calls it something else (Text file): the name of a program ends with .app. It was not opened. [OK]" 10
-sleep 300
+wait-idle
 shot p4-programs-05-not-a-text
 key ret
 wait-serial "dialog| answer: OK" 10

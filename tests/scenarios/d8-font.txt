@@ -14,7 +14,7 @@ line "cat western.txt"
 wait-serial "shell| Italiano: Perché no? È già così: più in là c’è la città." 20
 wait-serial "shell| Signs: 25,00 € – “già” … ‘così’ • a → b — ½ ² ° © § ± µ × ÿ." 10
 wait-serial "shell? /> " 10
-sleep 500
+wait-idle
 shot d8-font-01-western
 line "ls System/Fonts"
 wait-serial "noto-sans-mono-16.font" 10
@@ -33,7 +33,7 @@ key home
 key down
 key ret
 wait-serial "font| read /System/Fonts/noto-sans-mono-16.font (318 characters)" 20
-sleep 500
+wait-idle
 shot d8-font-02-name
 reject-serial "Read font file"
 # So does the title of the window it opens in, which the kernel draws.
@@ -41,7 +41,7 @@ key end
 key ret
 wait-serial "font| read /System/Fonts/noto-sans-mono-16.font (318 characters)" 20
 wait-log "[  OK  ] Read font file /System/Fonts/noto-sans-mono-16.font (318 characters, 70 KiB)" 20
-sleep 800
+wait-idle
 shot d8-font-03-window
 key alt-f4
 wait-serial "desktop| focus 1" 10

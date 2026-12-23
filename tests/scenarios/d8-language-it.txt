@@ -45,7 +45,7 @@ key ctrl-esc
 wait-serial "desktop| menu at 8 498: Blocco note | Esplora file | Prompt dei comandi | Impostazioni | Gestione attività | Editor del Registro | Riavvia | Spegni" 10
 key down
 key down
-sleep 400
+wait-idle
 shot d8-it-01-menu
 key esc
 wait-serial "desktop| menu closed" 10
@@ -53,20 +53,20 @@ mouse-to 300 779
 mouse-right-click
 wait-serial ": Ripristina | Riduci a icona | Ingrandisci | Chiudi" 10
 key down
-sleep 400
+wait-idle
 shot d8-it-02-window-menu
 key esc
 wait-serial "desktop| menu closed" 10
 mouse-to 800 779
 mouse-right-click
 wait-serial ": Gestione attività | Mostra il desktop" 10
-sleep 400
+wait-idle
 shot d8-it-03-taskbar-menu
 key esc
 wait-serial "desktop| menu closed" 10
 mouse-to 1101 779
 wait-serial "desktop| network sign says: Nessuna scheda di rete" 10
-sleep 300
+wait-idle
 shot d8-it-04-sign
 
 # A window with the one to choose a file.
@@ -75,21 +75,20 @@ key down
 key ret
 wait-serial "Started notepad (window 3)" 10
 wait-log "desktop| focus 3" 10
-sleep 500
 type "Una riga."
 key ctrl-s
 wait-serial "picker| Save as in /Home/Documents" 10
-sleep 400
+wait-idle
 shot d8-it-05-save-as
 key ctrl-a
 key delete
 key ret
-sleep 400
+wait-idle
 shot d8-it-06-no-name
 type "nota?"
 key ret
 wait-serial "dialog| The file was not saved: nota?.txt could not be saved. Un nome non può essere vuoto né contenere " 10
-sleep 400
+wait-idle
 shot d8-it-07-wrong-name
 key ret
 wait-serial "dialog| answer: OK" 10
@@ -103,13 +102,13 @@ key ctrl-o
 wait-serial "picker| Open in /Home/Documents" 10
 type "altra"
 key ret
-sleep 400
+wait-idle
 shot d8-it-08-not-there
 key esc
 mouse-to 500 400
 mouse-right-click
 wait-serial "desktop| menu at 500 400: Annulla | Ripeti | Taglia | Copia | Incolla | Seleziona tutto" 10
-sleep 400
+wait-idle
 shot d8-it-09-text-menu
 key esc
 wait-serial "desktop| menu closed" 10
@@ -122,14 +121,14 @@ line "/samples/faults.app fill /tmp/filler.bin 2500"
 wait-serial "KiB); 2500 KiB of the volume are free" 600
 wait-serial "shell? /> " 30
 wait-log "desktop| notice: Il disco è quasi pieno. Sono liberi 2,4 MB. Per fare spazio puoi svuotare il Cestino." 30
-sleep 400
+wait-idle
 shot d8-it-10-notice-disk
 line "rm /tmp/filler.bin"
 wait-serial "shell? /> " 30
 line "crash program panic"
 wait-serial "desktop| notice: Prompt dei comandi si è chiuso, perché non poteva continuare. Succede quando la memoria finisce, o quando nel programma c'è un errore." 10
 wait-serial "desktop| window 2 closed" 10
-sleep 400
+wait-idle
 shot d8-it-11-notice-panic
 key ctrl-esc
 key down
@@ -142,7 +141,7 @@ line "crash program"
 wait-log "[ WARN ] Ended Command Prompt (program {n}) — it tried to write to 0x10, which is a null pointer (page fault at instruction 0x" 20
 wait-serial "desktop| notice: Prompt dei comandi è stato chiuso dal sistema, perché ha fatto qualcosa che un programma non può fare: ha cercato di scrivere all'indirizzo 0x10, che è un puntatore nullo (page fault all'istruzione 0x" 10
 wait-serial "desktop| window 4 closed" 10
-sleep 400
+wait-idle
 shot d8-it-12-notice-fault
 
 # A language nobody has written, and a file with a line that is none.
@@ -167,8 +166,8 @@ wait-serial "desktop| menu closed" 10
 line "echo questa riga non dice nulla >> /System/Languages/it/system.txt"
 wait-serial "shell? /> " 20
 line "reg set system/language = it"
-wait-log "[ WARN ] Language — /System/Languages/it/system.txt, line " 10
-wait-log "[  OK  ] Changed the language of the desktop (Italiano, {n} texts for the desktop)" 10
+wait-aside "[ WARN ] Language — /System/Languages/it/system.txt, line " 10
+wait-aside "[  OK  ] Changed the language of the desktop (Italiano, {n} texts for the desktop)" 10
 wait-serial "shell? /> " 20
 
 # A file where the Recycle Bin has its folder: at the next start the Desktop
@@ -181,12 +180,12 @@ line "reboot"
 wait-serial "is starting" 90
 wait-serial "[  OK  ] Started languages (Italiano, {n} texts for the desktop)" 60
 wait-log "[ WARN ] Recycle Bin — it could not be tidied: That is a file, not a folder." 60
-wait-serial "shell? /> " 120
-wait-log "Started desktop (1280x800, 2 windows)" 20
+wait-aside "Started desktop (1280x800, 2 windows)" 120
+wait-serial "shell? /> " 20
 line "/samples/hello.app"
 wait-serial "shell| Ciao da fuori dal kernel!" 30
 wait-serial "shell? /> " 20
-sleep 1000
+wait-idle
 shot d8-it-13-restarted
 line "shutdown"
 wait-serial "[  OK  ] Stopped languages" 60

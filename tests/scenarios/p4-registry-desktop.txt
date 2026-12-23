@@ -25,7 +25,7 @@ wait-serial "desktop| focus 2" 10
 line "reg set system/taskbar/group windows = no"
 wait-log "[  OK  ] Changed registry (system/taskbar/group windows = no; saved to /System/Registry/system.txt)" 10
 wait-log "desktop| taskbar: File Explorer | Command Prompt | Notepad | Notepad" 10
-sleep 400
+wait-idle
 shot p4-registry-desktop-buttons
 
 # Settings shows what the prompt set.
@@ -46,7 +46,7 @@ key spc
 wait-serial "settings| Taskbar: group windows yes, date yes, keyboard on Switch(GroupWindows)" 10
 wait-log "[  OK  ] Changed registry (system/taskbar/group windows = yes; saved to /System/Registry/system.txt)" 10
 wait-log "desktop| taskbar: File Explorer | Command Prompt | Notepad x2 | Settings" 10
-sleep 400
+wait-idle
 shot p4-registry-desktop-settings
 
 # The prompt reads what Settings wrote, and changes another value. Settings
@@ -70,7 +70,6 @@ line "reg set system/desktop/icons = no"
 wait-log "[  OK  ] Changed registry (system/desktop/icons = no; saved to /System/Registry/system.txt)" 10
 wait-serial "shell? /> " 10
 wait-log "icons| the registry says: icons hidden, colour" 10
-sleep 300
 mouse-to 1216 60
 mouse-click
 wait-serial "desktop| press Left at 1216 60: Background" 10
@@ -81,18 +80,17 @@ wait-serial "desktop| focus 2" 10
 line "reg set system/desktop/colour = Sand"
 wait-log "[  OK  ] Changed registry (system/desktop/colour = Sand; saved to /System/Registry/system.txt)" 10
 wait-serial "shell? /> " 10
-sleep 400
+wait-idle
 shot p4-registry-desktop-sand
 line "reg rm system/desktop/icons"
 wait-log "[  OK  ] Changed registry (system/desktop/icons removed; saved to /System/Registry/system.txt)" 10
 wait-serial "shell? /> " 10
 wait-log "icons| the registry says: icons shown, colour" 10
-sleep 300
 mouse-to 1216 60
 mouse-click
 wait-serial "desktop| press Left at 1216 60: Background" 10
 wait-serial "desktop| icon Computer selected" 10
-sleep 400
+wait-idle
 shot p4-registry-desktop-icons-back
 
 key ctrl-esc

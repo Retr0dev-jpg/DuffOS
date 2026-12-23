@@ -52,6 +52,7 @@ wait-serial "shell? /samples> " 20
 
 line "cd /"
 wait-serial "shell? /> " 20
+wait-idle
 shot p4-hello
 line "shutdown"
 wait-serial "[  OK  ] Stopped user space (" 30

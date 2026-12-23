@@ -9,45 +9,42 @@ option features test-mirror,start-windows
 wait-serial "shell? /> " 120
 wait-log "explorer| /Home: 3 items" 10
 wait-log "explorer| shows: Desktop, Documents, Pictures" 10
-sleep 300
+wait-idle
 shot p2-ex-01-home
 
 # A click on the empty part of the list brings the window to the front.
 mouse-to 425 357
 mouse-click
 wait-serial "desktop| focus 1" 10
-sleep 800
 # A double click opens a folder.
 mouse-to 325 168
 mouse-double-click
 wait-serial "explorer| /Home/Documents: 2 items" 10
 wait-log "explorer| title: Documents - File Explorer" 10
 wait-log "explorer| shows: Shopping list.txt, Welcome.txt" 10
-sleep 800
+wait-idle
 shot p2-ex-02-documents
 
 # The headings of the columns put the list in order.
 mouse-to 541 115
 mouse-click
 wait-serial "by Size up" 10
-sleep 800
+# (Eight pixels further, or the two would be a double click.)
+mouse-to 549 115
 mouse-click
 wait-serial "by Size down" 10
-sleep 800
 mouse-to 658 115
 mouse-click
 wait-serial "by Date modified up" 10
-sleep 800
 mouse-to 225 115
 mouse-click
 wait-serial "by Name up" 10
-sleep 800
 
 # Typing looks for a name.
 type "shop"
-wait-serial "explorer| /Home/Documents: 1 of 2 items" 10
-wait-log "explorer| shows: Shopping list.txt" 10
-sleep 300
+wait-aside "explorer| shows: Shopping list.txt\n" 10
+wait-serial "explorer| /Home/Documents: 1 of 2 items, selected nothing, search \"shop\"," 10
+wait-idle
 shot p2-ex-03-search
 key esc
 wait-serial "explorer| /Home/Documents: 2 items" 10
@@ -56,13 +53,13 @@ wait-serial "explorer| /Home/Documents: 2 items" 10
 mouse-to 425 357
 mouse-right-click
 wait-serial "desktop| menu at" 10
-sleep 300
+wait-idle
 shot p2-ex-04-folder-menu
 key down
 key down
 key ret
 wait-serial "dialog| New text file" 10
-sleep 300
+wait-idle
 shot p2-ex-05-new-file
 type "notes"
 key ret
@@ -72,22 +69,20 @@ wait-serial "selected notes.txt" 10
 # Enter opens it in Notepad; what is saved there shows here.
 key ret
 wait-serial "notepad| opened /Home/Documents/notes.txt" 10
-sleep 500
 type "hello from notepad"
 key ctrl-s
 wait-serial "notepad| saved /Home/Documents/notes.txt (18 bytes)" 10
 key alt-f4
-sleep 1000
+wait-idle
 shot p2-ex-06-after-notepad
 
 # Rename with F2: the name without its ending is selected.
 mouse-to 325 142
 mouse-click
 wait-serial "selected notes.txt" 10
-sleep 300
 key f2
 wait-serial "dialog| Rename" 10
-sleep 300
+wait-idle
 shot p2-ex-07-rename
 type "ideas"
 key ret
@@ -104,7 +99,7 @@ wait-serial "selected ideas - copy.txt" 10
 # Cut it, and paste it into Pictures.
 key ctrl-x
 wait-serial "clipboard| cut /Home/Documents/ideas - copy.txt" 10
-sleep 300
+wait-idle
 shot p2-ex-08-cut
 mouse-to 103 188
 mouse-click
@@ -112,15 +107,14 @@ wait-serial "explorer| /Home/Pictures: 1 item" 10
 key ctrl-v
 wait-serial "explorer| pasted ideas - copy.txt into /Home/Pictures" 10
 wait-serial "explorer| /Home/Pictures: 2 items" 10
-sleep 300
+wait-idle
 shot p2-ex-09-pictures
 
 # No program shows pictures yet: the window asks what to open it with.
-sleep 500
 mouse-to 325 168
 mouse-double-click
 wait-serial "chooser| Open with: No program is set for files like Sunrise.bmp (Picture). Choose the program to open it with. [Notepad] ( ) Always open .bmp files with this program" 10
-sleep 300
+wait-idle
 shot p2-ex-10-open-with
 key esc
 wait-serial "chooser| chose nothing" 10
@@ -128,7 +122,7 @@ wait-serial "chooser| chose nothing" 10
 # Properties of the picture.
 key alt-ret
 wait-serial "dialog| Properties: Name: Sunrise.bmp Kind: Picture Location: Computer > Home > Pictures Size: 57 KB (57,654 bytes)" 10
-sleep 300
+wait-idle
 shot p2-ex-11-properties
 key ret
 wait-serial "dialog| answer: OK" 10
@@ -140,14 +134,14 @@ key delete
 wait-serial "explorer| binned /Home/Pictures/ideas - copy.txt" 10
 wait-serial "explorer| /Home/Pictures: 1 item" 10
 wait-log "status \"Moved ideas - copy.txt to the Recycle Bin.\"" 10
-sleep 300
+wait-idle
 shot p2-ex-12-delete
 
 # The "New" button: a folder.
 mouse-to 472 79
 mouse-click
 wait-serial "desktop| menu at" 10
-sleep 300
+wait-idle
 shot p2-ex-13-new-menu
 key down
 key ret
@@ -164,27 +158,27 @@ wait-serial "desktop| focus 2" 10
 line "mkdir /Home/Pictures/FromPrompt"
 wait-serial "explorer| shows: FromPrompt, Holidays, Sunrise.bmp" 10
 line "echo x > /Home/Pictures/Holidays/inside.txt"
-sleep 800
+wait-idle
 shot p2-ex-14-live
 
 # Back, up, and the disk as a whole.
 mouse-to 47 79
 mouse-click
 wait-serial "desktop| focus 1" 10
-sleep 800
-mouse-click
 wait-serial "explorer| /Home/Documents: 3 items" 10
-sleep 800
-mouse-to 79 79
+mouse-to 55 79
 mouse-click
 wait-serial "explorer| /Home: 3 items, selected Documents" 10
+mouse-to 79 79
+mouse-click
+wait-serial "explorer| title: DUFFOS - File Explorer" 10
+wait-serial "explorer| /: 6 items, selected Home" 10
 key backspace
-wait-serial "explorer| /: " 10
-wait-log "explorer| title: DUFFOS - File Explorer" 10
+wait-serial "explorer| Computer: 1 disk, selected DUFFOS" 10
 key esc
 key alt-ret
 wait-serial "dialog| Properties: Name: DUFFOS Kind: Disk Contains: " 10
-sleep 300
+wait-idle
 shot p2-ex-15-computer
 key ret
 
@@ -200,7 +194,7 @@ key shift-delete
 wait-serial "dialog| Delete this folder?: Do you want to delete the folder Holidays and everything in it (1 file)?" 10
 key ret
 wait-serial "explorer| deleted /Home/Pictures/Holidays" 10
-sleep 300
+wait-idle
 shot p2-ex-16-end
 
 mouse-to 1100 600

@@ -70,7 +70,7 @@ line "ping -n 1 files.lab"
 wait-serial "shell| Pinging files.lab [10.77.0.1] with 32 bytes:" 20
 wait-serial "shell| Sent 1, answered 1, lost 0 (0%)." 20
 wait-serial "shell? /> " 10
-sleep 300
+wait-idle
 shot p6-net-renew-by-hand
 # From a DHCP server again. The prompt is back as soon as the registry
 # holds the value, and the network reads its settings 150 ms later: the
@@ -91,7 +91,7 @@ wait-serial "shell? /> " 10
 line "reg set system/network/address = automatic"
 wait-serial "shell? /> " 10
 # (The network reads the settings before the renewal below is asked for.)
-sleep 500
+wait-idle
 
 # A server that does not answer the renewal: the address is kept for
 # twelve seconds and then lost.

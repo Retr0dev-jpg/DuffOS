@@ -26,7 +26,7 @@ expect-serial ", from the network"
 expect-lab "DHCP: offered 10.77.0.50 to 52:54:00:12:34:56"
 expect-lab "DHCP: gave 10.77.0.50 to 52:54:00:12:34:56 (2 h; computer name duffos)"
 expect-lab "time: told 10.77.0.50 that it is "
-sleep 400
+wait-idle
 shot p6-net-boot
 
 line "ipconfig /all"

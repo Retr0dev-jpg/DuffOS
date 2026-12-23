@@ -2,7 +2,7 @@
 # must be reported and left alone, and the system disk must still be found.
 option qemu -device ide-cd,bus=ide.1 -drive id=disk1,if=none,driver=null-co,size=16M,read-zeroes=on -device ide-hd,drive=disk1,bus=ide.2
 wait-serial "Started desktop" 90
-sleep 300
+wait-idle
 shot m3-other-devices
 expect-serial "AHCI port 1: ATAPI device (optical drive), not used"
 expect-serial "Detected SATA disk on AHCI port 2 as disk 1"

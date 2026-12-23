@@ -68,6 +68,7 @@ key down
 key down
 key down
 wait-serial "on self-test (no window); keyboard on List" 10
+# (With a program that never rests, the machine does not either.)
 sleep 1200
 shot p4-task-manager-program
 key delete
@@ -80,7 +81,7 @@ key alt-f4
 wait-serial "desktop| window 3 closed" 10
 mouse-to 900 500
 mouse-click
-sleep 500
+wait-serial "desktop| press Left at 900 500: Client(2)" 10
 
 # Fifty runs, one after the other: every frame comes back.
 line "crash programs 50 /tmp/test.app"

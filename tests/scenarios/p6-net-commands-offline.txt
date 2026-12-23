@@ -45,7 +45,7 @@ wait-serial "shell| knock: " 30
 wait-serial "shell? /> " 10
 reject-serial "knock: connected"
 reject-serial "knock: listening"
-sleep 300
+wait-idle
 shot p6-net-commands-offline
 line "shutdown"
 wait-serial "[  OK  ] Stopped desktop" 60

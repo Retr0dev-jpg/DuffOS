@@ -19,7 +19,7 @@ expect-serial "File Explorer at 24 24 722 484"
 expect-serial "desktop| window 2 opened: Command Prompt at 150 106 658 450"
 expect-serial "Started window manager (2 windows on 832x580 pixels)"
 expect-serial "Started desktop (832x624, 2 windows)"
-sleep 300
+wait-idle
 shot m5-832x624-start
 
 # A click on the part of the explorer that shows, the place "Documents" at
@@ -28,7 +28,7 @@ mouse-move -313 -156
 mouse-click
 wait-serial "desktop| focus 1" 10
 wait-log "explorer| /Home/Documents: 2 items" 10
-sleep 200
+wait-idle
 shot m5-832x624-explorer
 
 # Alt+Tab goes back to the command prompt.
@@ -37,7 +37,7 @@ wait-serial "desktop| focus 2" 10
 line "ls"
 wait-serial "1931  readme.txt" 20
 wait-serial "shell? /> " 20
-sleep 200
+wait-idle
 shot m5-832x624-prompt
 reject-serial "[FAILED]"
 reject-serial "kernel panic"

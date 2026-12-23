@@ -28,7 +28,7 @@ wait-serial "[  OK  ] Stopped scheduler (" 20
 wait-serial "[  OK  ] Stopped system timer after " 20
 wait-serial "[  OK  ] Masked all interrupt lines (" 20
 wait-serial "[ INFO ] Powering off: entering ACPI sleep state S5" 20
-sleep 1000
+wait-idle
 shot m6-shutdown
 reject-serial "[FAILED]"
 reject-serial "[ WARN ]"

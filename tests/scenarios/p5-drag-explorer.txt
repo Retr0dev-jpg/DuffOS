@@ -9,10 +9,9 @@
 # edge of the list, the list moves under what is carried. At the end the
 # disk image is looked at from the outside.
 option features test-mirror
-wait-serial "Started desktop (1280x800, no window is open)" 120
+wait-aside "Started desktop (1280x800, no window is open)" 120
 wait-serial "icons| /Home/Desktop: 7 icons (Computer, Home, Documents, Notepad, Command Prompt, Settings, Recycle Bin)" 20
 wait-log "desktop| focus desktop" 10
-sleep 300
 
 # Files and folders to work with, made at a prompt.
 key ctrl-esc
@@ -91,7 +90,6 @@ mouse-down
 mouse-to 866 264
 mouse-up
 wait-serial "desktop| window 3 frame 548 248 722 504" 10
-sleep 300
 
 # A file, from the list of the one into the list of the other: it is
 # moved into the folder that is shown there, and is what is selected.
@@ -100,18 +98,18 @@ mouse-down
 wait-serial "selected a.txt," 10
 mouse-to 400 480
 wait-serial "desktop| carrying from window 3: a.txt" 10
-wait-serial "explorer| letting go here: move into /Home" 10
+wait-aside "explorer| letting go here: move into /Home" 10
 wait-serial "desktop| carried over window 2: move" 10
 wait-log "explorer| dragging a.txt" 10
-sleep 300
+wait-idle
 shot p5-drag-explorer-move
 mouse-up
 wait-serial "desktop| dropped on window 2" 10
+wait-aside "desktop| focus 2 " 10
 wait-serial "explorer| moved a.txt into /Home" 10
 wait-log "explorer| the drag is over, it was taken" 10
 wait-log "status \"Moved a.txt here.\"" 10
 wait-log "explorer| /Home/Work: 4 items" 10
-wait-log "desktop| focus 2 " 10
 
 # With Ctrl held when the button is let go, it is copied: the sign beside
 # the pointer says so as soon as the key goes down.
@@ -122,14 +120,14 @@ mouse-to 400 480
 wait-serial "desktop| carrying from window 3: c.txt" 10
 wait-serial "desktop| carried over window 2: move" 10
 key-down ctrl
-wait-serial "explorer| letting go here: copy into /Home" 10
+wait-aside "explorer| letting go here: copy into /Home" 10
 wait-serial "desktop| carried over window 2: copy" 10
-sleep 300
+wait-idle
 shot p5-drag-explorer-copy
 mouse-up
 wait-serial "explorer| copied c.txt into /Home" 10
-key-up ctrl
 wait-log "status \"Copied c.txt here.\"" 10
+key-up ctrl
 
 # Three that are chosen go together. A press on one of them leaves all
 # three chosen; let go on the row of a folder, they are moved into it.
@@ -144,16 +142,14 @@ mouse-to 1000 444
 mouse-click
 wait-serial "selected 3 things (b.txt, c.txt, d.txt)" 10
 key-up ctrl
-sleep 700
 mouse-to 1000 418
 mouse-down
-sleep 200
 mouse-to 400 480
 wait-serial "desktop| carrying from window 3: 3 things" 10
 wait-serial "desktop| carried over window 2: move" 10
 mouse-to 400 248
 wait-serial "explorer| letting go here: move into /Home/Many" 10
-sleep 300
+wait-idle
 shot p5-drag-explorer-three
 mouse-up
 wait-serial "explorer| moved b.txt, c.txt, d.txt into /Home/Many" 10
@@ -164,15 +160,13 @@ wait-log "explorer| /Home/Work: 1 item" 10
 # of Paste. (c.txt is in the folder Many since a moment ago.)
 mouse-to 400 378
 mouse-down
-sleep 200
 mouse-to 400 248
 wait-serial "desktop| carrying from window 2: c.txt" 10
 wait-serial "explorer| letting go here: move into /Home/Many" 10
-sleep 300
 mouse-up
 wait-serial "desktop| dropped on window 2, where it came from" 10
 wait-serial "dialog| Nothing was moved: There is already something called c.txt in that folder. Give one of the two another name first." 10
-sleep 300
+wait-idle
 shot p5-drag-explorer-taken
 key ret
 wait-serial "dialog| answer: OK" 10
@@ -184,20 +178,18 @@ wait-serial "selected a.txt," 10
 mouse-to 181 210
 wait-serial "desktop| carrying from window 2: a.txt" 10
 wait-serial "explorer| letting go here: move into /Home/Documents" 10
-sleep 300
+wait-idle
 shot p5-drag-explorer-place
 mouse-up
 wait-serial "explorer| moved a.txt into /Home/Documents" 10
 wait-log "status \"Moved a.txt to Documents.\"" 10
 # Onto the Recycle Bin there: what Delete does.
-sleep 700
-mouse-to 400 352
+mouse-to 408 352
 mouse-down
 wait-serial "selected c.txt," 10
 mouse-to 181 306
 wait-serial "desktop| carrying from window 2: c.txt" 10
 wait-serial "explorer| letting go here: move into /System/Recycle" 10
-sleep 300
 mouse-up
 wait-serial "explorer| binned /Home/c.txt" 10
 wait-log "status \"Moved c.txt to the Recycle Bin.\"" 10
@@ -208,7 +200,7 @@ mouse-down
 wait-serial "selected sub," 10
 mouse-to 1000 520
 wait-serial "desktop| carrying from window 3: sub" 10
-sleep 300
+wait-serial "explorer| letting go here: nothing, over /Home/Work" 10
 mouse-up
 wait-serial "desktop| dropped on window 3, where it came from" 10
 wait-serial "explorer| let go over /Home/Work: nothing to do" 10
@@ -221,20 +213,19 @@ mouse-to 400 480
 wait-serial "desktop| carrying from window 2: Work" 10
 mouse-to 400 326
 wait-serial "explorer| letting go here: nothing, over /Home/Work" 10
-sleep 300
+wait-idle
 shot p5-drag-explorer-nothing
 mouse-up
 wait-serial "explorer| let go over /Home/Work: nothing to do" 10
 # nor is it taken by a folder inside it, or by the window that shows it.
-sleep 700
+# (A little beside the last press, or the two would be a double click.)
+mouse-to 408 326
 mouse-down
-sleep 200
 mouse-to 1000 366
 wait-serial "desktop| carrying from window 2: Work" 10
 wait-serial "explorer| letting go here: nothing, over /Home/Work/sub" 10
 mouse-to 1000 600
 wait-serial "explorer| letting go here: nothing, over /Home/Work" 10
-sleep 300
 mouse-up
 wait-serial "desktop| let go where nothing takes it" 10
 wait-serial "explorer| the drag is over, nothing took it: selected Work" 10
@@ -249,19 +240,16 @@ mouse-to 400 300
 mouse-click
 wait-serial "selected 2 things (Other, Pictures)" 10
 key-up ctrl
-sleep 700
 mouse-to 400 274
 mouse-down
-sleep 200
 mouse-to 1000 600
 wait-serial "desktop| carrying from window 2: 2 things" 10
-wait-serial "explorer| letting go here: move into /Home/Work" 10
+wait-aside "explorer| letting go here: move into /Home/Work" 10
 wait-serial "desktop| carried over window 3: move" 10
 key esc
 wait-serial "desktop| the carrying was called off: Escape" 10
 wait-serial "explorer| the drag is over, nothing took it: selected 2 things (Other, Pictures)" 10
 mouse-up
-sleep 300
 
 # A list that is longer than its window moves under what is carried at
 # its upper edge: the last file reaches the folder at the top, which was
@@ -281,11 +269,10 @@ key end
 wait-serial "selected f16.txt, search \"\", by Name up, top 6," 10
 mouse-to 1000 704
 mouse-down
-sleep 200
 mouse-to 1000 362
 wait-serial "desktop| carrying from window 3: f16.txt" 10
 wait-serial "explorer| letting go here: move into /Home/Many/box" 15
-sleep 400
+wait-idle
 shot p5-drag-explorer-scrolled
 mouse-up
 wait-serial "explorer| moved f16.txt into /Home/Many/box" 10

@@ -17,7 +17,7 @@ mouse-to 800 298
 mouse-down
 mouse-to 0 400
 wait-serial "desktop| outline at 0 0 640 756 left" 10
-sleep 300
+wait-idle
 shot d8-snap-1-outline
 mouse-to 0 100
 wait-serial "desktop| outline at 0 0 640 378 top left" 10
@@ -40,7 +40,7 @@ mouse-to 1279 790
 wait-serial "desktop| outline at 640 378 640 378 bottom right" 10
 mouse-up
 wait-serial "desktop| window 1 frame 640 378 640 378 bottom right" 10
-sleep 500
+wait-idle
 shot d8-snap-2-half-and-quarter
 
 # A click on the title changes nothing. Dragged by it the window has the size
@@ -61,7 +61,7 @@ mouse-to 640 0
 wait-serial "desktop| outline at 0 0 1280 756 maximized" 10
 mouse-up
 wait-serial "desktop| window 2 frame 0 0 1280 756 maximized" 10
-sleep 500
+wait-idle
 shot d8-snap-3-maximized
 
 # Only the title is a title: below it the last pixels of the screen are the
@@ -136,10 +136,8 @@ wait-serial "desktop| window 2 frame 0 0 1280 756 maximized" 10
 # What stands on a key is not typed while the system key is held, and a
 # click meanwhile is something else that was pressed as well. The Menu has
 # not opened once so far; the key alone opens it, and with the Menu open a
-# window can still be sent away. (The keys of a combination are let go a
-# moment after the runner goes on.)
+# window can still be sent away.
 key meta_l-x
-sleep 200
 key-down meta_l
 mouse-click
 key-up meta_l
@@ -150,7 +148,6 @@ key meta_l
 wait-serial "desktop| menu at" 10
 key meta_l-left
 wait-serial "desktop| menu closed\ndesktop| window 2 frame 0 0 640 756 left" 10
-sleep 200
 key meta_l
 wait-serial "desktop| menu at" 10
 key esc
@@ -160,7 +157,7 @@ wait-serial "desktop| menu closed" 10
 mouse-to 300 16
 mouse-right-click
 wait-serial "desktop| menu at" 10
-sleep 300
+wait-idle
 shot d8-snap-4-title-menu
 key down
 key ret
@@ -175,7 +172,7 @@ mouse-to 300 16
 mouse-down
 mouse-to 1279 10
 wait-serial "desktop| outline at 640 0 640 378 top right" 10
-sleep 500
+wait-idle
 shot d8-snap-5-dark
 mouse-to 300 16
 wait-serial "desktop| outline closed" 10

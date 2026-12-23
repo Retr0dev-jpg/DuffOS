@@ -7,10 +7,9 @@
 # and goes on working. At the end the disk image is looked at from the
 # outside.
 option features test-mirror
-wait-serial "Started desktop (1280x800, no window is open)" 120
+wait-aside "Started desktop (1280x800, no window is open)" 120
 wait-serial "icons| /Home/Desktop: 7 icons (Computer, Home, Documents, Notepad, Command Prompt, Settings, Recycle Bin)" 20
 wait-log "desktop| focus desktop" 10
-sleep 300
 
 # A prompt, where the first window of a start always is: files to work
 # with are made at it, and it stays open to have things let go on it.
@@ -55,7 +54,6 @@ mouse-down
 mouse-to 866 250
 mouse-up
 wait-serial "desktop| window 2 frame 518 234 722 504" 10
-sleep 300
 
 # "cat " is typed at the prompt, and a file is let go on its window: the
 # path is written behind it, and Enter shows the file.
@@ -69,12 +67,11 @@ wait-serial "selected a.txt," 10
 mouse-to 300 300
 wait-serial "desktop| carrying from window 2: a.txt" 10
 wait-serial "desktop| carried over window 1: use" 10
-sleep 300
+wait-idle
 shot p5-drag-programs-prompt
 mouse-up
 wait-serial "desktop| dropped on window 1" 10
 wait-serial "shell# let go here: /Home/Work/a.txt" 10
-sleep 300
 key ret
 wait-serial "shell! cat /Home/Work/a.txt" 10
 wait-serial "shell| one" 10
@@ -87,10 +84,8 @@ wait-serial "selected my note.txt," 10
 mouse-to 300 300
 wait-serial "desktop| carrying from window 2: my note.txt" 10
 wait-serial "desktop| carried over window 1: use" 10
-sleep 300
 mouse-up
 wait-serial "shell# let go here: \"/Home/Work/my note.txt\"" 10
-sleep 300
 key ret
 wait-serial "shell! cat \"/Home/Work/my note.txt\"" 10
 wait-serial "shell| spaced" 10
@@ -113,7 +108,7 @@ wait-serial "selected a.txt," 10
 mouse-to 300 400
 wait-serial "desktop| carrying from window 2: a.txt" 10
 wait-serial "desktop| carried over window 3: use" 10
-sleep 300
+wait-idle
 shot p5-drag-programs-notepad
 mouse-up
 wait-serial "desktop| dropped on window 3" 10
@@ -131,23 +126,21 @@ wait-serial "selected b.txt," 10
 mouse-to 300 400
 wait-serial "desktop| carrying from window 2: b.txt" 10
 wait-serial "desktop| carried over window 3: use" 10
-sleep 300
 mouse-up
 wait-serial "notepad| let go here: /Home/Work/b.txt" 10
 wait-serial "dialog| Unsaved changes: Do you want to save the changes to a.txt?" 10
-sleep 300
+wait-idle
 shot p5-drag-programs-asks
 key esc
 wait-serial "dialog| answer: Cancel" 10
 # "Don't save": the changes are given up, and the file is opened.
-sleep 300
-mouse-to 900 404
+# (Two presses at the same place would be a double click: each is a little
+# beside the one before.)
+mouse-to 908 404
 mouse-down
-sleep 200
 mouse-to 300 400
 wait-serial "desktop| carrying from window 2: b.txt" 10
 wait-serial "desktop| carried over window 3: use" 10
-sleep 300
 mouse-up
 wait-serial "dialog| Unsaved changes: Do you want to save the changes to a.txt?" 10
 key right
@@ -164,7 +157,6 @@ wait-serial "selected a.txt," 10
 mouse-to 300 400
 wait-serial "desktop| carrying from window 2: a.txt" 10
 wait-serial "desktop| carried over window 3: use" 10
-sleep 300
 mouse-up
 wait-serial "dialog| Unsaved changes: Do you want to save the changes to b.txt?" 10
 key ret
@@ -174,22 +166,20 @@ wait-serial "notepad| opened /Home/Work/a.txt" 10
 
 # Two files together are not taken: Notepad shows one text. The crossed
 # circle is beside the pointer, and letting go does nothing.
-sleep 700
-mouse-to 900 378
+mouse-to 908 378
 mouse-click
-sleep 200
+wait-serial "desktop| press Left at 908 378: Client(2)" 10
 key-down ctrl
 mouse-to 900 404
 mouse-click
 wait-serial "selected 2 things (a.txt, b.txt)" 10
 key-up ctrl
-sleep 700
+mouse-to 908 404
 mouse-down
-sleep 200
 mouse-to 300 400
 wait-serial "desktop| carrying from window 2: 2 things" 10
 wait-serial "desktop| carried over window 3: nothing" 10
-sleep 400
+wait-idle
 shot p5-drag-programs-two
 mouse-up
 wait-serial "desktop| let go where nothing takes it" 10
@@ -198,13 +188,11 @@ wait-serial "explorer| the drag is over, nothing took it: selected 2 things (a.t
 mouse-to 900 352
 mouse-click
 wait-serial "selected sub," 10
-sleep 700
+mouse-to 908 352
 mouse-down
-sleep 200
 mouse-to 300 400
 wait-serial "desktop| carrying from window 2: sub" 10
 wait-serial "desktop| carried over window 3: nothing" 10
-sleep 400
 mouse-up
 wait-serial "desktop| let go where nothing takes it" 10
 wait-serial "explorer| the drag is over, nothing took it: selected sub" 10
@@ -233,7 +221,7 @@ wait-serial "selected a.txt," 10
 mouse-to 400 400
 wait-serial "desktop| carrying from window 2: a.txt" 10
 wait-serial "desktop| carried over window 4: nothing" 10
-sleep 400
+wait-idle
 shot p5-drag-programs-settings
 mouse-up
 wait-serial "desktop| let go where nothing takes it" 10

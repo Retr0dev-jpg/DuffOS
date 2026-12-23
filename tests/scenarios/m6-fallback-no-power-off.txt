@@ -9,7 +9,7 @@ wait-serial "[  OK  ] Unmounted / (volume marked clean)" 30
 wait-serial "[ WARN ] ACPI power-off — passed over for a test" 20
 wait-serial "[ WARN ] UEFI power-off — passed over for a test" 20
 wait-serial "[ WARN ] Power-off — not possible on this machine; it has to be done by hand. System halted" 20
-sleep 500
+wait-idle
 shot m6-fallback-no-power-off
 reject-serial "kernel panic"
 quit

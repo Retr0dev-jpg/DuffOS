@@ -35,17 +35,17 @@ type "this is never run"
 key ctrl-c
 wait-serial "shell! ^C" 20
 wait-serial "shell? /> " 20
-sleep 200
+wait-idle
 shot m4-input-editing
 
 # Ctrl+C stops a command that is running.
 line "cat samples/numbers.txt samples/numbers.txt samples/numbers.txt samples/numbers.txt samples/numbers.txt samples/numbers.txt samples/numbers.txt samples/numbers.txt"
-sleep 120
+wait-serial "shell| line 0020: " 20
 key ctrl-c
 wait-serial "shell| ^C" 30
 wait-serial "shell? /> " 20
 reject-serial "shell! ^C\nshell? /> \nshell! ^C"
-sleep 200
+wait-idle
 shot m4-input-interrupted
 
 # Scrolling back with Page Up and with the wheel, and forward again.
@@ -53,22 +53,22 @@ line "dmesg"
 wait-serial "shell? /> " 30
 key pgup
 key pgup
-sleep 200
+wait-idle
 shot m4-input-pageup
 key pgdn
 key pgdn
 mouse-wheel 1
 mouse-wheel 1
-sleep 200
+wait-idle
 shot m4-input-wheel-a
 mouse-wheel -1
 mouse-wheel -1
-sleep 200
+wait-idle
 shot m4-input-wheel-b
 
 # The pointer follows the mouse; the title bar moves the window.
 mouse-to 800 298
-sleep 200
+wait-idle
 shot m4-input-pointer
 mouse-down
 mouse-move -100 -60
@@ -76,7 +76,7 @@ mouse-move -100 -60
 mouse-move -100 -60
 mouse-up
 wait-serial "desktop| window 2 frame 298 102 658 450" 10
-sleep 200
+wait-idle
 shot m4-input-dragged
 
 # The prompt still works after all that.

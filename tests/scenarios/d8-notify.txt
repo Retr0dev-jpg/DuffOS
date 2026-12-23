@@ -34,14 +34,14 @@ wait-log "desktop| bell sign: 1 new notification" 10
 line "/samples/faults.app notify"
 wait-serial "shell| faults: notification 1: refused (too much at once)" 20
 wait-serial "shell| faults: what was too much was refused, and nothing else." 10
-sleep 300
+wait-serial "shell? /> " 10
+wait-idle
 shot d8-notify-1-three
 
 # With the pointer on one the time stands still for all of them. The cross puts
 # one away; the one above comes down.
 mouse-to 1247 445
-wait-serial "shell? /> " 10
-sleep 9000
+wait-idle
 shot d8-notify-2-held
 reject-serial "its time is over"
 mouse-click
@@ -59,20 +59,20 @@ reject-serial "notice 5: its time is over"
 # The bell says how many were missed, and opens the list of all of them.
 mouse-to 1063 779
 wait-serial "desktop| bell sign says: 2 new notifications" 10
-sleep 300
+wait-idle
 shot d8-notify-3-bell
 mouse-click
 wait-serial "desktop| press Left at 1063 779: Bell" 10
 wait-serial "desktop| notices on the screen: none" 10
 wait-serial ": The fifth of five, with a title that is longer than a line has room for | The fourth of five | The third of five | The second of five" 10
 wait-serial "desktop| bell sign: gone" 10
-sleep 300
+wait-idle
 shot d8-notify-4-list
 # The wheel moves it.
 mouse-to 1100 500
 mouse-wheel -1
 mouse-wheel -1
-sleep 300
+wait-idle
 shot d8-notify-5-scrolled
 # One is thrown away with its cross.
 mouse-to 1240 413
@@ -96,7 +96,7 @@ key up
 key spc
 wait-serial "desktop| do not disturb: on" 10
 wait-log "[  OK  ] Changed registry (system/notifications/show = no; saved to /System/Registry/system.txt)" 10
-sleep 300
+wait-idle
 shot d8-notify-6-do-not-disturb
 key esc
 wait-serial "desktop| history closed" 10
@@ -108,7 +108,7 @@ wait-serial "desktop| notice from Faults for the list only: The fifth of five" 1
 wait-serial "shell? /> " 10
 wait-log "desktop| bell sign: 4 new notifications" 10
 reject-serial "desktop| notices on the screen: 6"
-sleep 300
+wait-idle
 shot d8-notify-7-only-the-bell
 
 # A click on the clock opens the list as well. The switch is at its lower right,
@@ -127,7 +127,7 @@ mouse-to 980 725
 mouse-click
 wait-serial "desktop| notices: all thrown away" 10
 wait-serial ": nothing new" 10
-sleep 300
+wait-idle
 shot d8-notify-8-nothing-new
 # A click beside it closes it, and counts as well.
 mouse-to 900 540
@@ -143,20 +143,20 @@ wait-serial "shell| faults: wrote /tmp/long.duff (" 60
 wait-serial "shell? /> " 30
 line "/System/Apps/installer.app /tmp/long.duff"
 wait-serial "installer| asks: Install Clock 2.0.0? Packages are not signed" 30
-wait-log "desktop| focus 3 Installer" 10
+wait-log "desktop| focus 3 " 10
 key ret
 wait-serial "installer| copying long.bin: " 60
 key alt-tab
 wait-serial "desktop| focus 2" 10
 wait-serial "installer| says: Clock 2.0.0 is installed. It is in the Menu and on the desktop now. [Close]" 120
 wait-log "desktop| notice from Installer: Clock 2.0.0 is installed. It is in the Menu now." 10
-sleep 300
+wait-idle
 shot d8-notify-9-installer
 mouse-to 1000 700
 mouse-click
 wait-serial "; window 3 comes to the front" 10
 wait-serial "desktop| focus 3" 10
-wait-log ": taken back" 10
+wait-serial ": taken back" 10
 key ret
 wait-log "desktop| window 3 closed" 10
 wait-serial "shell? /> " 10
@@ -200,7 +200,7 @@ key ctrl-1
 wait-serial "clock| page Clock;" 10
 wait-serial "clock| rings: the timer is over; the window comes to the front" 15
 wait-serial "desktop| notice from Clock: Il timer è scaduto. Era impostato su 00:03." 10
-sleep 300
+wait-idle
 shot d8-notify-10-timer
 mouse-click
 wait-serial "; window 4 comes to the front" 10

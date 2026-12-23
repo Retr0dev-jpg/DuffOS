@@ -22,7 +22,7 @@
 # left, and the desktop lost its icons.
 option features test-mirror
 option memory 73
-wait-serial "[  OK  ] Started desktop (1280x800, no window is open)" 120
+wait-aside "[  OK  ] Started desktop (1280x800, no window is open)" 120
 expect-serial "72.1 MiB RAM"
 wait-serial "icons| /Home/Desktop: 7 icons (Computer, Home, Documents, Notepad, Command Prompt, Settings, Recycle Bin)" 20
 key ctrl-esc
@@ -58,7 +58,7 @@ key ret
 wait-serial "desktop| menu chose File Explorer" 10
 wait-log "[FAILED] Starting file explorer — there is not enough memory" 10
 wait-serial "desktop| notice: File Explorer cannot be opened: there is not enough memory." 10
-sleep 300
+wait-idle
 shot m7-memory-73m
 # The first one goes on, and the icons are there.
 line "echo still here"

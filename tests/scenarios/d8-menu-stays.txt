@@ -16,10 +16,10 @@ key ctrl-esc
 wait-serial "desktop| menu at 8 498: Notepad | File Explorer | Command Prompt | Settings | Task Manager | Registry Editor | Restart | Shut down" 10
 key down
 key down
-sleep 300
+wait-idle
 shot d8-menu-1-before
 wait-serial "[  OK  ] Changed registry (system/appearance/theme = dark; saved to /System/Registry/system.txt)" 30
-sleep 500
+wait-idle
 shot d8-menu-2-after
 reject-serial "desktop| menu closed"
 # The mark is still on the second.
@@ -28,7 +28,7 @@ wait-serial "desktop| menu chose File Explorer" 10
 wait-log "desktop| window 3 opened: " 20
 key alt-f4
 wait-serial "desktop| window 3 closed" 10
-wait-log "desktop| focus 2" 10
+wait-serial "desktop| focus 2" 10
 
 # No date in the taskbar, which the Menu does not show: it stays as well.
 line "ping -n 9 10.0.2.2"
@@ -37,7 +37,7 @@ line "reg set system/taskbar/date = no"
 key ctrl-esc
 wait-serial "desktop| menu at 8 498: " 10
 wait-serial "[  OK  ] Changed registry (system/taskbar/date = no; saved to /System/Registry/system.txt)" 30
-sleep 500
+wait-idle
 key down
 key ret
 wait-serial "desktop| menu chose Notepad" 10
@@ -66,10 +66,10 @@ line "reg set system/keyboard/shortcut hints = no"
 key ctrl-esc
 wait-serial "desktop| menu at " 10
 wait-serial "[  OK  ] Changed registry (system/keyboard/shortcut hints = no; saved to /System/Registry/system.txt)" 30
+wait-aside "shell? /> " 10
 wait-serial "desktop| menu closed" 10
 
 # Another language.
-wait-log "shell? /> " 10
 line "ping -n 9 10.0.2.2"
 wait-serial "shell| Reply from 10.0.2.2" 20
 line "reg set system/language = it"
@@ -86,17 +86,17 @@ wait-serial "desktop| menu closed" 10
 line "/samples/faults.app notify"
 wait-serial "shell| faults: what was too much was refused, and nothing else." 20
 wait-serial "shell? /> " 10
-sleep 300
+wait-idle
 shot d8-menu-3-notices
 key meta_l-n
 wait-serial "desktop| history at " 10
-sleep 300
+wait-idle
 shot d8-menu-4-list
 key up
 key up
 key ret
 wait-serial "desktop| notices: all thrown away" 10
-sleep 300
+wait-idle
 shot d8-menu-5-nothing-new
 key esc
 wait-serial "desktop| history closed" 10

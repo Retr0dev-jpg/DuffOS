@@ -74,7 +74,7 @@ wait-serial "shell| Sent " 20
 wait-serial " lost 0 (0%)." 5
 wait-serial "shell? /> " 10
 expect-serial "shell| ^C"
-sleep 300
+wait-idle
 shot p6-net-commands-ping
 
 line "nslookup files.lab"
@@ -121,7 +121,7 @@ wait-lab "web: 10.77.0.50 asked for /big.bin: 200, 300000 bytes" 10
 line "ls /tmp"
 wait-serial "big.bin" 20
 wait-serial "shell? /> " 10
-sleep 300
+wait-idle
 shot p6-net-commands-curl
 # What is wrong is said.
 line "curl http://files.lab/none"
@@ -157,7 +157,7 @@ wait-serial "shell| Kind  Local                  Remote                 State   
 wait-serial "shell| TCP   10.77.0.50:" 10
 wait-serial "10.77.0.1:7            connected   Knock (" 10
 wait-serial "shell? /> " 10
-sleep 300
+wait-idle
 shot p6-net-commands-netstat
 key alt-tab
 wait-serial "desktop| focus 2" 10

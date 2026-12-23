@@ -6,7 +6,6 @@ option features test-mirror,start-windows
 wait-serial "shell? /> " 120
 wait-log "explorer| /Home: 3 items" 10
 wait-log "Started desktop (" 20
-sleep 300
 
 # From the Command Prompt to Notepad. The line that is printed is the
 # fifth row of the window; dragging over its 15 characters selects them.
@@ -54,7 +53,7 @@ wait-serial "explorer| /Home: 3 items" 10
 key ctrl-shift-n
 wait-serial "dialog| New folder" 10
 key ctrl-v
-sleep 300
+wait-idle
 shot p2-clipboard-name
 key ret
 wait-serial "explorer| made /Home/back" 10
@@ -63,7 +62,7 @@ wait-serial "explorer| /Home: 4 items" 10
 # The clipboard says what it held when the system shuts down. Notepad asks
 # about its text first; it is given up.
 key ctrl-esc
-sleep 300
+wait-serial "desktop| menu at" 10
 key up
 key ret
 wait-serial "dialog| Unsaved changes" 20

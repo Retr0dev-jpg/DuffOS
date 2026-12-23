@@ -22,7 +22,7 @@ line "/System/Apps/installer.app /tmp/changed.duff"
 wait-serial "[ WARN ] Installer — /tmp/changed.duff was not installed: it is damaged: the file clock.app in it does not have the sum that the package names for it" 20
 wait-serial "installer| refused /tmp/changed.duff: it is damaged: the file clock.app in it does not have the sum that the package names for it" 10
 wait-serial "installer| says: changed.duff cannot be installed: it is damaged: the file clock.app in it does not have the sum that the package names for it. Nothing was changed. [Close]" 10
-sleep 400
+wait-idle
 shot p4-refused-01-sum
 key ret
 wait-serial "shell| /System/Apps/installer.app: ended with code 1" 10
@@ -32,7 +32,7 @@ wait-serial "shell? /> " 10
 line "/System/Apps/installer.app /tmp/escapes.duff"
 wait-serial "installer| refused /tmp/escapes.duff: it holds a file whose name cannot be used (\"../../Home/planted.txt\": it leads out of the folder of the program)" 20
 wait-serial "installer| says: escapes.duff cannot be installed: it holds a file whose name cannot be used (\"../../Home/planted.txt\": it leads out of the folder of the program). Nothing was changed. [Close]" 10
-sleep 400
+wait-idle
 shot p4-refused-02-name
 key ret
 wait-serial "shell| /System/Apps/installer.app: ended with code 1" 10
@@ -77,7 +77,6 @@ wait-serial "shell? /> " 20
 mouse-to 425 357
 mouse-click
 wait-serial "desktop| focus 1" 10
-sleep 500
 key backspace
 wait-serial "explorer| /: " 10
 type "tmp"
@@ -90,12 +89,12 @@ wait-serial "explorer| kind of words.duff: Package, picture package" 10
 key ret
 wait-serial "explorer| refused /tmp/words.duff: its name says Package, it holds text" 10
 wait-serial "dialog| This file is not what its name says: words.duff is called a package: its name ends with .duff. What it holds is text, not a package. It was not opened. [OK]" 10
-sleep 400
+wait-idle
 shot p4-refused-03-explorer
 key ret
 wait-serial "dialog| answer: OK" 10
 key esc
-sleep 300
+wait-serial "explorer| /tmp: 7 items" 10
 type "clock.txt"
 key ret
 wait-serial "explorer| kind of clock.txt: Text file, picture text-file" 10
@@ -130,7 +129,7 @@ wait-serial "shell? /> " 30
 line "/System/Apps/installer.app /samples/clock-2.0.0.duff"
 wait-serial "installer| refused /samples/clock-2.0.0.duff: it needs {n} KB on the volume, and 64 KB are free" 20
 wait-serial "installer| says: clock-2.0.0.duff cannot be installed: it needs {n} KB on the volume, and 64 KB are free. Nothing was changed. [Close]" 10
-sleep 400
+wait-idle
 shot p4-refused-04-room
 key ret
 wait-serial "shell| /System/Apps/installer.app: ended with code 1" 10

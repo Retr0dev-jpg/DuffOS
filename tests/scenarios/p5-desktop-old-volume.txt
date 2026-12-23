@@ -6,7 +6,7 @@
 #
 # A volume of 0.4 is made here by removing the two folders at the prompt.
 option features test-mirror
-wait-serial "Started desktop (1280x800, no window is open)" 120
+wait-aside "Started desktop (1280x800, no window is open)" 120
 wait-serial "icons| /Home/Desktop: 7 icons (Computer, Home, Documents, Notepad, Command Prompt, Settings, Recycle Bin)" 20
 # The build tool made the folders of this volume; the system had nothing
 # to make.
@@ -27,7 +27,7 @@ line "rm /System/Recycle"
 wait-serial "shell? /> " 20
 line "ls /Home"
 wait-serial "shell? /> " 20
-sleep 400
+wait-idle
 shot p5-old-volume-no-folder
 line "reboot"
 wait-serial "[ INFO ] Restart requested; shutting down" 20
@@ -35,11 +35,11 @@ wait-serial "[ INFO ] Restart requested; shutting down" 20
 # The start on the volume without the folders.
 wait-serial "[  OK  ] Made the folder of the Recycle Bin (/System/Recycle)" 120
 wait-serial "[  OK  ] Made the folder of the desktop (/Home/Desktop, with the 7 icons of a new desktop: Computer, Home, Documents, Notepad, Command Prompt, Settings, Recycle Bin)" 20
-wait-serial "Started desktop (1280x800, no window is open)" 120
+wait-aside "Started desktop (1280x800, no window is open)" 120
+wait-aside "desktop| focus desktop" 20
 wait-serial "icons| /Home/Desktop: 7 icons (Computer, Home, Documents, Notepad, Command Prompt, Settings, Recycle Bin)" 20
-wait-log "desktop| focus desktop" 10
 screen 1280 800
-sleep 400
+wait-idle
 shot p5-old-volume-seven
 # They are the icons of a new volume: one of each kind is opened.
 key down
@@ -61,10 +61,10 @@ line "reboot"
 wait-serial "[ INFO ] Restart requested; shutting down" 20
 
 # The next start finds the folder and leaves it as it is.
-wait-serial "Started desktop (1280x800, no window is open)" 120
+wait-aside "Started desktop (1280x800, no window is open)" 120
 wait-serial "icons| /Home/Desktop: 6 icons (Computer, Home, Documents, Notepad, Command Prompt, Recycle Bin)" 20
 screen 1280 800
-sleep 400
+wait-idle
 shot p5-old-volume-six
 key ctrl-esc
 wait-serial "desktop| menu at" 10

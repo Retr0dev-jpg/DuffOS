@@ -17,7 +17,7 @@ expect-serial "Started program manager (Notepad, File Explorer, Command Prompt, 
 # The Menu has it between the Task Manager and Restart.
 key ctrl-esc
 wait-serial "desktop| menu at 8 498: Notepad | File Explorer | Command Prompt | Settings | Task Manager | Registry Editor | Restart | Shut down" 10
-sleep 300
+wait-idle
 shot p6-registry-editor-menu
 key up
 key up
@@ -39,7 +39,7 @@ wait-serial "regedit| system/display: 2 values; chosen system/display/scale = au
 key down
 key down
 wait-serial "regedit| system/network: 5 values; chosen system/network/address = automatic (Text, default); keyboard on Folders" 10
-sleep 400
+wait-idle
 shot p6-registry-editor
 key down
 wait-serial "regedit| system/notifications: 1 value; chosen system/notifications/show = yes (Yes or no, default); keyboard on Folders" 10
@@ -56,7 +56,7 @@ wait-serial "regedit| system/taskbar: 2 values; chosen system/taskbar/date = yes
 key ret
 wait-log "[  OK  ] Changed registry (system/taskbar/date = no; saved to /System/Registry/system.txt)" 10
 wait-serial "regedit| system/taskbar: 2 values; chosen system/taskbar/date = no (Yes or no); said: Saved to /System/Registry/system.txt.; keyboard on Value switched to no" 10
-sleep 400
+wait-idle
 shot p6-registry-editor-saved
 
 # Deleted again, after a question: the default shows once more.
@@ -64,7 +64,7 @@ key shift-tab
 wait-serial "regedit| system/taskbar: 2 values; chosen system/taskbar/date = no (Yes or no); said: Saved to /System/Registry/system.txt.; keyboard on Values" 10
 key delete
 wait-serial "dialog| Delete value: Delete system/taskbar/date? The system goes back to what holds while it is not set. [Delete | Cancel]" 10
-sleep 400
+wait-idle
 shot p6-registry-editor-delete
 key ret
 wait-serial "dialog| answer: Delete" 10
@@ -76,7 +76,7 @@ key ctrl-f
 wait-serial "keyboard on Search holding \"\"" 10
 type "time"
 wait-serial "regedit| search \"time\": 3 found; chosen system/network/time from the network = yes (Yes or no, default); keyboard on Search holding \"time\"" 10
-sleep 400
+wait-idle
 shot p6-registry-editor-search
 key ret
 wait-serial "regedit| search \"time\": 3 found; chosen system/network/time from the network = yes (Yes or no, default); keyboard on Values" 10
@@ -128,7 +128,7 @@ wait-serial "regedit| apps/regedit: 1 value; chosen apps/regedit/width = 24 (Num
 type "wide"
 key ret
 wait-serial "regedit| apps/regedit: 1 value; chosen apps/regedit/width = 24 (Number); wrong: A number is digits only, such as 24.; keyboard on Value holding \"wide\"" 10
-sleep 400
+wait-idle
 shot p6-registry-editor-wrong
 key esc
 wait-serial "regedit| apps/regedit: 1 value; chosen apps/regedit/width = 24 (Number); keyboard on Value holding \"24\"" 10

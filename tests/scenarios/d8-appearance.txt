@@ -82,7 +82,7 @@ wait-serial "window| 0 is told of change 7 in how things are to look: dark, Rose
 wait-log "icons| the registry says: icons shown, colour 35302a" 10
 wait-pixel 900 20 35302a
 wait-pixel 20 750 35302a
-sleep 400
+wait-idle
 shot d8-appearance
 line "reg set system/language = en"
 wait-log "window| 4 is told of change 8 in how things are to look: dark, Rose, 100 %, en" 10

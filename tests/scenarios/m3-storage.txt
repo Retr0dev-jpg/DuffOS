@@ -1,7 +1,7 @@
 # Milestone 3: PCI enumeration, the AHCI driver and the root file system.
 wait-serial "Started file system service" 90
 wait-serial "Started desktop" 30
-sleep 300
+wait-idle
 shot m3-storage
 expect-serial "Enumerated PCI devices"
 expect-serial "SATA controller (AHCI)"

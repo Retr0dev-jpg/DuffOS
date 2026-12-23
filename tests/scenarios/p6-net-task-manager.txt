@@ -16,7 +16,7 @@ wait-serial "Started task manager (window 3)" 20
 wait-serial "taskmgr| programs: Home - File Explorer (window 1), Command Prompt (window 2), Task Manager (window 3), Desktop (no window); system: " 20
 wait-serial "network" 5
 wait-log "taskmgr| network: connected, sent " 20
-sleep 1200
+wait-idle
 shot p6-net-task-manager
 
 # The prompt fetches the file; the box of the Task Manager counts.
@@ -26,12 +26,12 @@ line "curl -o /tmp/big.bin http://files.lab/big.bin"
 wait-serial "shell| Wrote 2.4 MB to /tmp/big.bin in " 180
 wait-serial "shell? /> " 10
 wait-log "received 2.5 MB" 30
-sleep 1200
+wait-idle
 shot p6-net-task-manager-after
 
 cable out
 wait-serial "taskmgr| network: no cable, sent " 20
-sleep 1200
+wait-idle
 shot p6-net-task-manager-no-cable
 cable in
 wait-serial "taskmgr| network: connected, sent " 40

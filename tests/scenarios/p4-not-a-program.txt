@@ -53,6 +53,7 @@ wait-serial "shell? /tmp> " 20
 
 line "cd /"
 wait-serial "shell? /> " 20
+wait-idle
 shot p4-not-a-program
 line "shutdown"
 wait-serial "[  OK  ] Stopped user space (3 programs were started since boot, 0 still ran and were ended)" 30

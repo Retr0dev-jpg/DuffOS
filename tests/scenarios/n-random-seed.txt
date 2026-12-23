@@ -26,7 +26,6 @@ wait-serial "shell? /> " 20
 mouse-to 425 357
 mouse-click
 wait-serial "desktop| focus 1" 10
-sleep 500
 key backspace
 wait-serial "explorer| /: " 10
 type "system"
@@ -49,7 +48,7 @@ key backspace
 wait-serial "explorer| /: " 10
 type "system"
 key ret
-wait-serial "selected System" 10
+wait-serial "selected System, search \"system\"" 10
 key f2
 wait-serial "dialog| Rename" 10
 key ctrl-a
@@ -69,7 +68,6 @@ wait-serial "shell? /> " 20
 mouse-to 425 357
 mouse-click
 wait-serial "desktop| focus 1" 10
-sleep 500
 # It still shows what it had searched for, the folder of the system.
 key down
 wait-serial "selected System" 10

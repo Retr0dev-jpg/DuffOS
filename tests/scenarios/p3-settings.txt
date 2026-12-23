@@ -21,7 +21,7 @@ mouse-to 90 610
 mouse-click
 wait-serial "Started settings (window 3)" 10
 wait-serial "settings| Display: screen size automatic, now 1280x800, after a restart 1280x800, on row automatic of 31, keyboard on Pages" 10
-sleep 400
+wait-idle
 shot p3-settings-display
 
 # The taskbar: no date beside the clock.
@@ -32,7 +32,7 @@ mouse-to 466 253
 mouse-click
 wait-serial "settings| Taskbar: group windows yes, date no, keyboard on Switch(ShowDate)" 10
 wait-log "[  OK  ] Changed registry (system/taskbar/date = no; saved to /System/Registry/system.txt)" 10
-sleep 400
+wait-idle
 shot p3-settings-taskbar
 
 # The desktop: another colour.
@@ -43,7 +43,7 @@ mouse-to 430 275
 mouse-click
 wait-serial "settings| Desktop: icons yes, colour Sage, keyboard on Colours" 10
 wait-log "[  OK  ] Changed registry (system/desktop/colour = Sage; saved to /System/Registry/system.txt)" 10
-sleep 400
+wait-idle
 shot p3-settings-desktop
 
 # The keyboard: the keys beside the items of a menu. The menu of the
@@ -53,7 +53,7 @@ shot p3-settings-desktop
 mouse-to 157 208
 mouse-click
 wait-serial "settings| Keyboard: shortcuts in menus yes, keyboard on Pages" 10
-sleep 400
+wait-idle
 shot p3-settings-keyboard
 mouse-to 1270 700
 mouse-right-click
@@ -69,7 +69,7 @@ mouse-to 1270 700
 mouse-right-click
 wait-serial "icons| menu of the desktop" 10
 wait-serial "desktop| menu at 998 544: View | Sort by | Refresh | New | Paste | Paste shortcut | Open the folder Desktop | Settings" 10
-sleep 400
+wait-idle
 shot p3-settings-no-shortcuts
 key esc
 wait-serial "desktop| menu closed" 10
@@ -82,14 +82,14 @@ wait-log "[  OK  ] Changed registry (system/keyboard/shortcut hints = yes; saved
 mouse-to 157 276
 mouse-click
 wait-serial "settings| Apps: nothing is installed, keyboard on Pages" 10
-sleep 400
+wait-idle
 shot p3-settings-apps
 
 # What the system is and runs on.
 mouse-to 157 310
 mouse-click
 wait-serial "settings| About: DuffOS 0.6.0; screen 1280x800" 10
-sleep 400
+wait-idle
 shot p3-settings-about
 
 # The size of the screen. The wheel moves the list by three rows; a click
@@ -99,7 +99,6 @@ mouse-click
 wait-serial "settings| Display: screen size automatic, now 1280x800, after a restart 1280x800, on row automatic of 31, keyboard on Pages" 10
 mouse-to 366 179
 mouse-wheel -1
-sleep 300
 mouse-click
 wait-serial "settings| Display: screen size 800x600, now 1280x800, after a restart 800x600, on row 800x600 of 31, keyboard on Sizes" 10
 wait-log "[  OK  ] Changed registry (system/display/screen size = 800x600; saved to /System/Registry/system.txt)" 10
@@ -107,10 +106,10 @@ mouse-to 366 283
 mouse-click
 wait-serial "settings| Display: screen size 1024x768, now 1280x800, after a restart 1024x768, on row 1024x768 of 31, keyboard on Sizes" 10
 wait-log "[  OK  ] Changed registry (system/display/screen size = 1024x768; saved to /System/Registry/system.txt)" 10
-sleep 400
+wait-idle
 shot p3-settings-size-chosen
 mouse-to 324 483
-sleep 300
+wait-idle
 shot p3-settings-restart
 mouse-click
 wait-serial "[ INFO ] Restart requested; shutting down" 20
@@ -128,7 +127,7 @@ wait-serial "[  OK  ] Started registry (/System/Registry: 1 branch, 4 values)" 6
 wait-serial "shell? /> " 120
 wait-serial "[  OK  ] Started desktop (1024x768, 2 windows)" 20
 screen 1024 768
-sleep 1000
+wait-idle
 shot p3-settings-1024
 
 # The pointer is where the runner thinks it is on the smaller screen: the
@@ -155,7 +154,7 @@ wait-serial "settings| Taskbar: group windows yes, date no, keyboard on Pages" 1
 mouse-to 157 106
 mouse-click
 wait-serial "settings| Display: screen size 1024x768, now 1024x768, after a restart 1024x768, on row 1024x768 of 31, keyboard on Pages" 10
-sleep 400
+wait-idle
 shot p3-settings-1024-display
 
 # With the keyboard: the list, its first row, and the button to restart.
@@ -168,7 +167,7 @@ wait-serial "settings| Display: screen size automatic, now 1024x768, after a res
 wait-log "[  OK  ] Changed registry (system/display/screen size = automatic; saved to /System/Registry/system.txt)" 10
 key tab
 wait-serial "settings| Display: screen size automatic, now 1024x768, after a restart 1280x800, on row automatic of 31, keyboard on Restart" 10
-sleep 400
+wait-idle
 shot p3-settings-1024-automatic
 key ret
 wait-serial "[ INFO ] Restart requested; shutting down" 20
@@ -182,7 +181,7 @@ wait-serial "[ INFO ] Screen size 1280x800: the largest size offered up to 1280x
 wait-serial "shell? /> " 120
 wait-serial "[  OK  ] Started desktop (1280x800, 2 windows)" 20
 screen 1280 800
-sleep 1000
+wait-idle
 shot p3-settings-back
 mouse-to 1216 60
 mouse-click

@@ -7,7 +7,7 @@
 # have to agree: a text that is called a shortcut is not opened, and a
 # shortcut that is called a text is a text.
 option features test-mirror
-wait-serial "Started desktop (1280x800, no window is open)" 120
+wait-aside "Started desktop (1280x800, no window is open)" 120
 wait-serial "icons| /Home/Desktop: 7 icons (Computer, Home, Documents, Notepad, Command Prompt, Settings, Recycle Bin)" 20
 
 # The shortcuts are written at the prompt: the line every shortcut begins
@@ -42,7 +42,7 @@ line "echo DuffOS shortcut 1 > Hidden.txt"
 line "echo program = settings >> Hidden.txt"
 wait-serial "icons| /Home/Desktop: 14 icons (Computer, Home, Documents, Notepad, Command Prompt, Settings, Recycle Bin, Editor, Empty, Fake, Gone, Hidden.txt, Photos, Welcome)" 30
 wait-serial "icons| shortcuts that lead nowhere: Empty, Fake, Gone" 10
-sleep 500
+wait-idle
 shot p5-shortcuts-desktop
 
 # --- On the desktop --------------------------------------------------------
@@ -80,7 +80,7 @@ mouse-double-click
 wait-serial "desktop| icon Gone opened" 10
 wait-serial "icons| the shortcut /Home/Desktop/Gone.link leads to /Home/Documents/later.txt, which is not there" 10
 wait-serial "message| This shortcut leads nowhere: Gone.link leads to /Home/Documents/later.txt, and that is not there any more. Delete the shortcut? It goes to the Recycle Bin. [Delete | Keep]" 10
-sleep 400
+wait-idle
 shot p5-shortcuts-nowhere
 key esc
 wait-serial "message| answer: Keep" 10
@@ -98,7 +98,7 @@ mouse-double-click
 wait-serial "desktop| icon Fake opened" 10
 wait-serial "icons| refused /Home/Desktop/Fake.link: its name says Shortcut, it holds text" 10
 wait-serial "message| This file is not what its name says: Fake.link is called a shortcut: its name ends with .link. What it holds is text, not a shortcut. It was not opened. [OK]" 10
-sleep 400
+wait-idle
 shot p5-shortcuts-fake
 key ret
 wait-serial "message| answer: OK" 10
@@ -127,7 +127,7 @@ key ret
 wait-log "explorer| /Home/Desktop: 14 items" 10
 wait-log "explorer| title: Desktop - File Explorer" 10
 wait-log "explorer| shows: Command Prompt.link, Computer.link, Documents.link, Editor.link, Empty.link, Fake.link, Gone.link, Hidden.txt, Home.link, Notepad.link, Photos.link, Recycle Bin.link" 10
-sleep 400
+wait-idle
 shot p5-shortcuts-explorer
 
 # To a program: its picture is the program's, Properties say where it
@@ -137,7 +137,7 @@ key ret
 wait-serial "explorer| kind of Editor.link: Shortcut, picture notepad" 10
 key alt-ret
 wait-serial "dialog| Properties: Name: Editor.link Kind: Shortcut Leads to: Notepad (the program \"notepad\") Location: Computer > Home > Desktop Size: " 10
-sleep 300
+wait-idle
 shot p5-shortcuts-properties
 key ret
 wait-serial "dialog| answer: OK" 10
@@ -207,7 +207,7 @@ wait-serial "dialog| answer: OK" 10
 key ret
 wait-serial "explorer| the shortcut /Home/Desktop/Gone.link leads to /Home/Documents/later.txt, which is not there" 10
 wait-serial "dialog| This shortcut leads nowhere: Gone.link leads to /Home/Documents/later.txt, and that is not there any more. Delete the shortcut? It goes to the Recycle Bin. [Delete | Keep]" 10
-sleep 300
+wait-idle
 shot p5-shortcuts-explorer-nowhere
 key esc
 wait-serial "dialog| answer: Keep" 10
@@ -217,9 +217,9 @@ wait-serial "dialog| answer: Keep" 10
 key alt-tab
 wait-serial "desktop| focus 1" 10
 line "echo here it is > /Home/Documents/later.txt"
+wait-aside "icons| shortcuts that lead nowhere: Empty, Fake\n" 20
 wait-serial "explorer| kind of Gone.link: Shortcut, picture text-file" 20
-wait-log "icons| shortcuts that lead nowhere: Empty, Fake" 20
-sleep 400
+wait-idle
 shot p5-shortcuts-found
 key alt-tab
 wait-serial "desktop| focus 9" 10
@@ -246,8 +246,8 @@ type "photos"
 key ret
 wait-serial "explorer| kind of Photos.link: Shortcut, picture folder" 10
 key ret
+wait-aside "explorer| title: Pictures - File Explorer" 10
 wait-serial "explorer| /Home/Pictures: 1 item" 10
-wait-log "explorer| title: Pictures - File Explorer" 10
 
 key ctrl-esc
 wait-serial "desktop| menu at" 10

@@ -13,7 +13,7 @@ expect-serial "Started program manager (Notepad, File Explorer, Command Prompt, 
 key ctrl-shift-esc
 wait-serial "Started task manager (window 3)" 20
 wait-serial "taskmgr| programs: Home - File Explorer (window 1), Command Prompt (window 2), Task Manager (window 3), Desktop (no window); system: kernel, idle, desktop; on Home - File Explorer (window 1); keyboard on List" 20
-sleep 1500
+wait-idle
 shot p3-task-manager
 
 # There is one Task Manager: the menu of the taskbar brings the same window
@@ -23,7 +23,7 @@ wait-serial "desktop| focus 2" 10
 mouse-to 900 779
 mouse-right-click
 wait-serial "Task Manager | Show the desktop" 10
-sleep 300
+wait-idle
 shot p3-task-manager-taskbar-menu
 key down
 key ret
@@ -41,13 +41,14 @@ mouse-to 900 500
 mouse-click
 wait-serial "desktop| focus 2" 10
 line "crash stall"
-sleep 500
+wait-serial "shell! crash stall" 10
 key ctrl-shift-esc
 wait-serial "desktop| focus 3" 10
 key down
 wait-serial "on Command Prompt (window 2" 10
 wait-log "on Command Prompt (window 2, not responding); keyboard on List" 20
-sleep 1200
+# (With a program that never rests, the machine does not either.)
+sleep 500
 shot p3-task-manager-not-responding
 key delete
 wait-serial "[ INFO ] Ending command prompt (window 2) at the request of the user; it does not answer, so it is not asked" 10
@@ -74,7 +75,7 @@ key tab
 wait-serial "keyboard on EndTask" 10
 key ret
 wait-serial "dialog| End task: \"Untitled - Notepad\" holds work that is not saved. If the program is ended now, that work is lost. [End task | Cancel]" 10
-sleep 400
+wait-idle
 shot p3-task-manager-question
 key esc
 wait-serial "dialog| answer: Cancel" 10
@@ -96,7 +97,7 @@ key ret
 wait-serial "Started command prompt (window 5)" 10
 wait-serial "shell? /> " 20
 line "crash stall"
-sleep 500
+wait-serial "shell! crash stall" 10
 key ctrl-shift-esc
 wait-serial "desktop| focus 3" 10
 mouse-to 180 263

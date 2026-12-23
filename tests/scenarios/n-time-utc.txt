@@ -7,7 +7,7 @@
 option features test-mirror,start-windows
 option network lab
 option lab time 2026-07-01 09:00:00
-option qemu -rtc base=2026-07-01T10:54:00
+option clock 2026-07-01 10:54:00
 wait-serial " UTC; zone +02:00 by the clock of the computer)" 120
 wait-serial "shell? /> " 120
 wait-log "desktop| clock shows 1 Jul 2026 11:0" 20

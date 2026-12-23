@@ -12,13 +12,12 @@ key home
 key down
 key ret
 wait-serial "font| /System/Fonts/noto-sans-mono-16.font cannot be used" 20
-sleep 300
 key end
 key ret
 wait-serial "notepad| opened /Home/Documents/Zażółć.txt (6 lines)" 20
 wait-serial "font| /System/Fonts/noto-sans-mono-16.font cannot be used" 10
 wait-log "[ WARN ] Font file /System/Fonts/noto-sans-mono-16.font — it is not a font file, or not whole; characters that are not built in are shown as " 10
-sleep 500
+wait-idle
 shot d8-font-damaged
 # What is saved is what was there, and not what is seen.
 type "x"
@@ -41,11 +40,10 @@ key home
 key down
 key ret
 wait-serial "font| /System/Fonts/noto-sans-mono-16.font cannot be used" 20
-sleep 300
 key end
 key ret
+wait-aside "notepad| opened /Home/Documents/Zażółć.txt (6 lines)" 20
 wait-serial "[ WARN ] Font file /System/Fonts/noto-sans-mono-16.font — " 20
-wait-log "notepad| opened /Home/Documents/Zażółć.txt (6 lines)" 10
 key alt-f4
 wait-serial "desktop| focus 1" 10
 key alt-tab

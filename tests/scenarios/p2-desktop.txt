@@ -28,7 +28,7 @@ shot p2-desktop-start
 # The list of programs, with the keyboard and with the mouse.
 key ctrl-esc
 wait-serial "desktop| menu at" 10
-sleep 300
+wait-idle
 shot p2-desktop-programs
 key esc
 wait-serial "desktop| menu closed" 10
@@ -41,14 +41,14 @@ wait-serial "desktop| menu chose Notepad" 10
 wait-serial "Started notepad (window 3)" 10
 wait-log "desktop| focus 3" 10
 wait-log "notepad| title: Untitled - Notepad" 10
-sleep 400
+wait-idle
 shot p2-desktop-notepad
 
 # The menu of the desktop.
 mouse-to 1000 150
 mouse-right-click
 wait-serial "desktop| menu at" 10
-sleep 300
+wait-idle
 shot p2-desktop-menu
 key esc
 wait-serial "desktop| menu closed" 10
@@ -57,60 +57,54 @@ wait-serial "desktop| menu closed" 10
 mouse-to 300 64
 mouse-drag-to 700 120
 wait-serial "desktop| window 3 frame 472 104 662 494" 10
-sleep 300
 mouse-to 1132 595
 mouse-drag-to 1232 695
 wait-serial "desktop| window 3 frame 472 104 762 594" 10
-sleep 300
+wait-idle
 shot p2-desktop-resized
 
 # A double click on the title bar fills the screen; another one goes back.
 mouse-to 800 120
 mouse-double-click
 wait-serial "desktop| window 3 frame 0 0 1280 756 maximized" 10
-sleep 800
+wait-idle
 shot p2-desktop-maximized
 mouse-to 600 16
 mouse-double-click
 wait-serial "desktop| window 3 frame 472 104 762 594" 10
-sleep 800
 
 # The minimize button, and the button on the taskbar that brings the
 # window back. The button of the window in front puts it away.
 mouse-to 1128 120
 mouse-click
 wait-serial "desktop| window 3 minimized" 10
-sleep 400
+wait-idle
 shot p2-desktop-minimized
 mouse-to 600 779
 mouse-click
 wait-serial "desktop| focus 3" 10
-sleep 800
 mouse-click
 wait-serial "desktop| window 3 minimized" 10
-sleep 800
 mouse-click
 wait-serial "desktop| focus 3" 10
-sleep 800
 
 # The menus of a taskbar button, of a title bar and of the taskbar.
 mouse-right-click
 wait-serial "desktop| menu at" 10
-sleep 300
+wait-idle
 shot p2-desktop-button-menu
 key esc
 wait-serial "desktop| menu closed" 10
 mouse-to 800 120
 mouse-right-click
 wait-serial "desktop| menu at" 10
-sleep 300
+wait-idle
 shot p2-desktop-title-menu
 key down
 key down
 key ret
 wait-serial "desktop| menu chose Maximize" 10
 wait-serial "desktop| window 3 frame 0 0 1280 756 maximized" 10
-sleep 400
 mouse-to 600 16
 mouse-right-click
 wait-serial "desktop| menu at" 10
@@ -121,7 +115,7 @@ wait-serial "desktop| window 3 frame 472 104 762 594" 10
 mouse-to 900 779
 mouse-right-click
 wait-serial "desktop| menu at" 10
-sleep 300
+wait-idle
 shot p2-desktop-taskbar-menu
 key esc
 wait-serial "desktop| menu closed" 10

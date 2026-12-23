@@ -11,13 +11,13 @@ wait-serial "[ WARN ] Input — there is no keyboard; the command prompt cannot 
 wait-serial "shell? /> " 30
 wait-log "explorer| /Home: 3 items" 20
 wait-log "[  OK  ] Started desktop (1280x800, 2 windows)" 20
-sleep 500
+wait-idle
 shot m7-no-keyboard-controller
 # Nothing arrives, and nothing breaks.
 line "echo nobody listens"
 mouse-move 50 50
 mouse-click
-sleep 1000
+wait-idle
 reject-serial "nobody listens"
 reject-serial "kernel panic"
 quit

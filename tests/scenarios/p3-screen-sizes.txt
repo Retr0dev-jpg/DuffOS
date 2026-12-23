@@ -24,7 +24,7 @@ wait-serial "[  OK  ] Started registry (/System/Registry: 1 branch, 1 value)" 60
 wait-serial "shell? /> " 120
 wait-serial "[  OK  ] Started desktop (1920x1080, 2 windows)" 20
 screen 1920 1080
-sleep 1000
+wait-idle
 shot p3-screen-1920
 mouse-to 1856 60
 mouse-click
@@ -37,7 +37,7 @@ wait-serial "desktop| focus 2" 10
 mouse-to 45 1059
 mouse-click
 wait-serial "desktop| menu at 8 778: Notepad | File Explorer | Command Prompt | Settings | Task Manager | Registry Editor | Restart | Shut down" 10
-sleep 300
+wait-idle
 shot p3-screen-1920-menu
 key esc
 wait-serial "desktop| menu closed" 10
@@ -53,12 +53,12 @@ wait-serial "[  OK  ] Configured GOP framebuffer (800x600" 60
 wait-serial "shell? /> " 120
 wait-serial "[  OK  ] Started desktop (800x600, 2 windows)" 20
 screen 800 600
-sleep 1000
+wait-idle
 shot p3-screen-800
 mouse-to 45 579
 mouse-click
 wait-serial "desktop| menu at 8 298: Notepad | File Explorer | Command Prompt | Settings | Task Manager | Registry Editor | Restart | Shut down" 10
-sleep 300
+wait-idle
 shot p3-screen-800-menu
 key esc
 wait-serial "desktop| menu closed" 10
@@ -84,7 +84,7 @@ key down
 key ret
 wait-serial "Started settings (window 3)" 10
 wait-serial "settings| Display: screen size 1601x900, now 1280x800, after a restart 1280x800, on row automatic of 31, keyboard on Pages" 10
-sleep 500
+wait-idle
 shot p3-screen-not-offered
 key alt-tab
 wait-serial "desktop| focus 2" 10

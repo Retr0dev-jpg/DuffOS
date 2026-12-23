@@ -10,10 +10,9 @@
 # to Home. Nothing that was deleted is lost for want of a record.
 # p5-bin-leftovers-2 goes on with the disk this scenario leaves.
 option features test-mirror
-wait-serial "Started desktop (1280x800, no window is open)" 120
+wait-aside "Started desktop (1280x800, no window is open)" 120
 wait-serial "icons| /Home/Desktop: 7 icons (Computer, Home, Documents, Notepad, Command Prompt, Settings, Recycle Bin)" 20
 wait-log "desktop| focus desktop" 10
-sleep 300
 key ctrl-esc
 wait-serial "desktop| menu at" 10
 key down
@@ -73,11 +72,11 @@ wait-serial "Restarting: writing" 60
 # The second start: the Desktop tidies the bin before it shows anything of
 # it.
 wait-serial "is starting" 60
-wait-serial "[  OK  ] Tidied the Recycle Bin (2 records with nothing to them removed, 1 empty folder removed, 2 things without a record kept)" 120
-wait-log "Started desktop (1280x800, no window is open)" 60
+wait-aside "Started desktop (1280x800, no window is open)" 120
+wait-aside "desktop| focus desktop" 20
+wait-serial "[  OK  ] Tidied the Recycle Bin (2 records with nothing to them removed, 1 empty folder removed, 2 things without a record kept)" 60
 wait-serial "icons| the Recycle Bin holds something" 20
-wait-log "desktop| focus desktop" 20
-sleep 400
+wait-idle
 shot p5-bin-leftovers-desktop
 
 # What the bin holds now: the two things without a record that can be read
@@ -93,7 +92,7 @@ wait-serial "explorer| in the bin: 4/stray.txt from nobody knows where" 10
 wait-serial "explorer| in the bin: 5/half.txt from nobody knows where" 10
 wait-serial "explorer| in the bin: 6/whole.txt from /Home/Documents/whole.txt" 10
 wait-serial "explorer| in the bin: 7/Box from /Home/Work/Box" 10
-sleep 400
+wait-idle
 shot p5-bin-leftovers
 
 # One of the two is brought back: to Home.

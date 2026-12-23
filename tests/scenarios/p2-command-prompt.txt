@@ -5,24 +5,21 @@
 option features test-mirror,start-windows
 wait-serial "shell? /> " 120
 wait-log "explorer| /Home: 3 items" 10
-sleep 300
 
 # Dragging selects text, Ctrl+C copies it.
 mouse-to 607 347
 mouse-drag-to 639 347
-sleep 300
+wait-idle
 shot p2-prompt-selected
 key ctrl-c
 wait-serial "shell# copied: Type" 10
-sleep 800
 # A double click selects what stands between two blanks; the menu of the
 # right button copies it.
 mouse-to 667 347
 mouse-double-click
-sleep 300
 mouse-right-click
 wait-serial "desktop| menu at 667 347: Copy | Paste | Select all" 10
-sleep 300
+wait-idle
 shot p2-prompt-menu
 key down
 key ret
@@ -47,7 +44,7 @@ key down
 key down
 key ret
 wait-serial "desktop| menu chose Select all" 10
-sleep 300
+wait-idle
 shot p2-prompt-select-all
 key ctrl-c
 wait-serial "shell# copied: DuffOS" 10
@@ -57,7 +54,7 @@ line "dmesg"
 wait-serial "shell? /> " 30
 mouse-wheel 1
 mouse-wheel 1
-sleep 400
+wait-idle
 shot p2-prompt-scrolled-back
 key pgdn
 key pgdn
@@ -66,25 +63,22 @@ key pgdn
 mouse-to 1255 731
 mouse-drag-to 1010 620
 wait-serial "desktop| window 2 frame 598 282 413 339" 10
-sleep 500
 line "ls /"
 wait-serial "shell|      <DIR>  Home" 10
 wait-serial "shell? /> " 10
-sleep 300
+wait-idle
 shot p2-prompt-smaller
 # As large as the screen, and back.
 mouse-to 800 298
 mouse-double-click
 wait-serial "desktop| window 2 frame 0 0 1280 756 maximized" 10
-sleep 500
 line "help"
 wait-serial "shell? /> " 10
-sleep 300
+wait-idle
 shot p2-prompt-maximized
 mouse-to 800 16
 mouse-double-click
 wait-serial "desktop| window 2 frame 598 282 413 339" 10
-sleep 500
 
 # Notepad from the command line, without and with a file.
 line "notepad"
@@ -92,14 +86,13 @@ wait-serial "Started notepad (window 3)" 10
 wait-log "notepad| title: Untitled - Notepad" 10
 key alt-f4
 wait-serial "desktop| window 3 closed" 10
-wait-log "desktop| focus 2" 10
+wait-serial "desktop| focus 2" 10
 line "notepad /readme.txt"
 wait-serial "Started notepad (window 4, opening /readme.txt)" 10
 wait-serial "notepad| opened /readme.txt" 10
 key alt-f4
 wait-serial "desktop| window 4 closed" 10
-wait-log "desktop| focus 2" 10
-sleep 300
+wait-serial "desktop| focus 2" 10
 line "shutdown"
 wait-serial "Stopped desktop" 60
 wait-exit 60

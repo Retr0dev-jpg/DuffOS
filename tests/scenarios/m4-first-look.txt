@@ -2,14 +2,14 @@
 # answers to the keyboard.
 option features test-mirror,start-windows
 wait-serial "shell? /> " 120
-sleep 500
-expect-serial "Started desktop"
+wait-log "Started desktop (" 20
+wait-idle
 shot m4-first-prompt
 line "help"
 wait-serial "shell? /> " 30
 line "ls"
 wait-serial "shell? /> " 30
-sleep 300
+wait-idle
 shot m4-first-help
 expect-serial "Started PS/2 keyboard driver"
 expect-serial "Started PS/2 mouse driver"

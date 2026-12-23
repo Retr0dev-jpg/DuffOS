@@ -10,10 +10,9 @@
 # restart the icon is where it was put. At the end the disk image is looked
 # at from the outside.
 option features test-mirror
-wait-serial "Started desktop (1280x800, no window is open)" 120
+wait-aside "Started desktop (1280x800, no window is open)" 120
 wait-serial "icons| /Home/Desktop: 7 icons (Computer, Home, Documents, Notepad, Command Prompt, Settings, Recycle Bin)" 20
 wait-log "desktop| focus desktop" 10
-sleep 300
 
 # Files to work with, and a folder on the desktop, made at a prompt.
 key ctrl-esc
@@ -64,7 +63,7 @@ wait-serial "desktop| carrying from window 2: a.txt" 10
 wait-serial "desktop| carried over the desktop: move" 10
 mouse-to 1024 324
 wait-serial "icons| letting go here: move onto the desktop, at 2.3" 10
-sleep 300
+wait-idle
 shot p5-drag-desktop-onto
 mouse-up
 wait-serial "desktop| dropped on the desktop" 10
@@ -75,8 +74,9 @@ wait-log "explorer| the drag is over, it was taken" 10
 wait-log "explorer| /Home/Work: 4 items" 10
 
 # Another one, and back again: from the desktop into the list.
-sleep 700
-mouse-to 400 196
+# (Two presses at the same place would be a double click: each is a little
+# beside the one before.)
+mouse-to 408 196
 mouse-down
 wait-serial "selected b.txt," 10
 mouse-to 1024 500
@@ -84,20 +84,17 @@ wait-serial "desktop| carrying from window 2: b.txt" 10
 wait-serial "desktop| carried over the desktop: move" 10
 mouse-to 928 148
 wait-serial "icons| letting go here: move onto the desktop, at 3.1" 10
-sleep 300
 mouse-up
 wait-serial "icons| moved b.txt into /Home/Desktop" 10
 wait-serial "icons| they stand at: Computer 0.0, Home 0.1, Documents 0.2, Notepad 0.3, Command Prompt 0.4, Settings 0.5, Recycle Bin 0.6, Box 0.7, a.txt 2.3, b.txt 3.1" 10
 wait-serial "desktop| icon b.txt selected" 10
-sleep 700
 mouse-down
-sleep 200
 mouse-to 400 480
 wait-serial "desktop| carrying from the desktop: b.txt" 10
-wait-serial "explorer| letting go here: move into /Home/Work" 10
+wait-aside "explorer| letting go here: move into /Home/Work" 10
 wait-serial "desktop| carried over window 2: move" 10
 wait-log "icons| dragging b.txt" 10
-sleep 300
+wait-idle
 shot p5-drag-desktop-into-explorer
 mouse-up
 wait-serial "desktop| dropped on window 2" 10
@@ -121,8 +118,7 @@ mouse-up
 wait-serial "icons| moved c.txt into /Home/Desktop/Box" 10
 
 # Onto the Recycle Bin: what Delete does.
-sleep 700
-mouse-to 400 222
+mouse-to 408 222
 mouse-down
 wait-serial "selected d.txt," 10
 mouse-to 1024 500
@@ -130,14 +126,12 @@ wait-serial "desktop| carrying from window 2: d.txt" 10
 wait-serial "desktop| carried over the desktop: move" 10
 mouse-to 1216 588
 wait-serial "icons| letting go here: move into /System/Recycle, on Recycle Bin" 10
-sleep 300
 mouse-up
 wait-serial "icons| binned /Home/Work/d.txt" 10
 wait-serial "icons| the Recycle Bin holds something" 10
 
 # Onto the icon of a program: the file is opened with it. The sign beside
 # the pointer is the one for something that stays where it is.
-sleep 700
 mouse-to 400 222
 mouse-down
 wait-serial "selected e.txt," 10
@@ -145,9 +139,9 @@ mouse-to 1024 500
 wait-serial "desktop| carrying from window 2: e.txt" 10
 wait-serial "desktop| carried over the desktop: move" 10
 mouse-to 1216 324
-wait-serial "icons| letting go here: open with Notepad" 10
+wait-aside "icons| letting go here: open with Notepad" 10
 wait-serial "desktop| carried over the desktop: use" 10
-sleep 300
+wait-idle
 shot p5-drag-desktop-onto-program
 mouse-up
 wait-serial "icons| opened /Home/Work/e.txt with " 10
@@ -158,10 +152,8 @@ wait-serial "Stopped notepad (window 3)" 10
 
 # With Ctrl held when the button is let go, a copy is put on the desktop,
 # and the file stays in its folder.
-sleep 700
-mouse-to 400 222
+mouse-to 408 222
 mouse-down
-sleep 200
 mouse-to 1024 412
 wait-serial "desktop| carrying from window 2: e.txt" 10
 wait-serial "desktop| carried over the desktop: move" 10
@@ -169,12 +161,12 @@ key-down ctrl
 wait-serial "desktop| carried over the desktop: copy" 10
 mouse-to 1024 500
 wait-serial "icons| letting go here: copy onto the desktop, at 2.5" 10
-sleep 300
+wait-idle
 shot p5-drag-desktop-copy
 mouse-up
 wait-serial "icons| copied e.txt into /Home/Desktop" 10
-key-up ctrl
 wait-serial "icons| they stand at: Computer 0.0, Home 0.1, Documents 0.2, Notepad 0.3, Command Prompt 0.4, Settings 0.5, Recycle Bin 0.6, Box 0.7, a.txt 2.3, e.txt 2.5" 10
+key-up ctrl
 
 # An icon of the desktop, dragged on the desktop: to another cell, as it
 # always went. The system carries it now.
@@ -184,7 +176,7 @@ wait-serial "desktop| icon a.txt selected" 10
 mouse-to 928 412
 wait-serial "desktop| carrying from the desktop: a.txt" 10
 wait-serial "desktop| carried over the desktop: move" 10
-sleep 300
+wait-idle
 shot p5-drag-desktop-own
 mouse-up
 wait-serial "desktop| dropped on the desktop, where it came from" 10
@@ -210,12 +202,11 @@ wait-serial "desktop| carrying from window 2: a.txt" 10
 wait-serial "desktop| carried over the desktop: move" 10
 mouse-to 928 588
 wait-serial "icons| letting go here: the icons go to 3.6" 10
-sleep 300
 mouse-up
 wait-serial "desktop| dropped on the desktop" 10
+wait-aside "explorer| the drag is over, it was taken" 10
 wait-serial "icons| put a.txt at 3.6" 10
 wait-serial "icons| they stand at: Computer 0.0, Home 0.1, Documents 0.2, Notepad 0.3, Command Prompt 0.4, Settings 0.5, Recycle Bin 0.6, Box 0.7, e.txt 2.5, a.txt 3.6" 10
-wait-log "explorer| the drag is over, it was taken" 10
 
 # A restart, and the icon is where it was put.
 key ctrl-esc
@@ -225,9 +216,9 @@ key up
 key ret
 wait-serial "desktop| menu chose Restart" 10
 wait-serial "[  OK  ] Unmounted / (volume marked clean)" 60
-wait-serial "[  OK  ] Started desktop (1280x800, no window is open)" 120
+wait-aside "[  OK  ] Started desktop (1280x800, no window is open)" 120
+wait-aside "desktop| focus desktop" 20
 wait-serial "icons| they stand at: Computer 0.0, Home 0.1, Documents 0.2, Notepad 0.3, Command Prompt 0.4, Settings 0.5, Recycle Bin 0.6, Box 0.7, e.txt 2.5, a.txt 3.6" 20
-wait-log "desktop| focus desktop" 10
 screen 1280 800
 # The icon of the folder, the two files, and the taskbar.
 wait-pixel 1216 662 f5c552

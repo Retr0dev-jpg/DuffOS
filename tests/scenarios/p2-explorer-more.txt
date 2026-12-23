@@ -6,7 +6,6 @@
 option features test-mirror,start-windows
 wait-serial "shell? /> " 120
 wait-log "explorer| /Home: 3 items" 10
-sleep 300
 # Many files, to have something to scroll.
 line "mkdir /Home/Documents/Many"
 line "cd /Home/Documents/Many"
@@ -35,16 +34,14 @@ wait-serial "shell? /Home/Documents/Many> " 20
 mouse-to 425 357
 mouse-click
 wait-serial "desktop| focus 1" 10
-sleep 800
 mouse-to 103 156
 mouse-click
 wait-serial "explorer| /Home/Documents: 3 items" 10
 wait-log "explorer| shows: Many, Shopping list.txt, Welcome.txt" 10
-sleep 800
 mouse-to 325 142
 mouse-double-click
 wait-serial "explorer| /Home/Documents/Many: 20 items" 10
-sleep 800
+wait-idle
 shot p2-ex-more-01-many
 
 # The wheel, the keys and the scroll bar move the list.
@@ -54,7 +51,7 @@ mouse-wheel -1
 wait-serial "top 3" 10
 mouse-wheel -1
 wait-serial "top 6" 10
-sleep 300
+wait-idle
 shot p2-ex-more-02-wheel
 mouse-wheel 1
 wait-serial "top 3" 10
@@ -67,7 +64,7 @@ wait-serial "selected f14.txt" 10
 mouse-to 739 200
 mouse-drag-to 739 500
 wait-serial "top 6" 10
-sleep 300
+wait-idle
 shot p2-ex-more-03-scrollbar
 # The right button on the scroll bar is about the folder, as on the empty
 # part of the list.
@@ -82,7 +79,7 @@ mouse-to 325 142
 mouse-right-click
 wait-serial "desktop| menu at" 10
 wait-log "selected f07.txt" 10
-sleep 300
+wait-idle
 shot p2-ex-more-04-file-menu
 key down
 key down
@@ -95,7 +92,7 @@ wait-serial "clipboard| copied /Home/Documents/Many/f07.txt" 10
 mouse-to 541 115
 mouse-right-click
 wait-serial "desktop| menu at" 10
-sleep 300
+wait-idle
 shot p2-ex-more-05-sort-menu
 key down
 key down
@@ -109,7 +106,7 @@ wait-serial "dialog| New folder" 10
 type "a/b"
 key ret
 wait-serial "dialog| This name cannot be used" 10
-sleep 300
+wait-idle
 shot p2-ex-more-06-bad-name
 key ret
 wait-serial "dialog| New folder" 10
@@ -132,10 +129,10 @@ wait-serial "explorer| /Home/Documents/Many: 10 of 20 items" 10
 mouse-to 625 79
 mouse-right-click
 wait-serial "desktop| menu at" 10
-sleep 300
+wait-idle
 shot p2-ex-more-07-search-menu
 key esc
-sleep 300
+wait-serial "desktop| menu closed" 10
 key esc
 wait-serial "explorer| /Home/Documents/Many: 20 items" 10
 
@@ -148,7 +145,7 @@ key ret
 wait-serial "explorer| /Home/Documents/Many: 20 items" 10
 key ctrl-v
 wait-serial "dialog| Nothing was moved: Many could not be moved here. A folder cannot be put into itself." 10
-sleep 300
+wait-idle
 shot p2-ex-more-08-into-itself
 key ret
 wait-serial "dialog| answer: OK" 10
@@ -156,18 +153,17 @@ wait-serial "dialog| answer: OK" 10
 # A folder in a window of its own.
 key backspace
 wait-serial "explorer| /Home/Documents: 3 items, selected Many" 10
-sleep 500
 mouse-to 325 142
 mouse-right-click
 wait-serial "desktop| menu at" 10
-sleep 300
+wait-idle
 shot p2-ex-more-09-folder-menu
 key down
 key down
 key ret
 wait-serial "Started file explorer (window 3, opening /Home/Documents/Many)" 10
 wait-serial "desktop| focus 3" 10
-sleep 500
+wait-idle
 shot p2-ex-more-10-two-windows
 key alt-f4
 wait-serial "desktop| focus 1" 10
@@ -175,22 +171,21 @@ wait-serial "desktop| focus 1" 10
 # A narrow window leaves the date out.
 mouse-to 745 527
 mouse-drag-to 520 400
-sleep 500
+wait-idle
 shot p2-ex-more-11-narrow
 # A double click on the title bar makes the window as large as the screen.
 mouse-to 250 40
 mouse-double-click
-sleep 800
+wait-idle
 shot p2-ex-more-12-maximized
-sleep 500
 # The title bar is at the top of the screen now.
 mouse-to 250 16
 mouse-double-click
-sleep 800
+wait-idle
 shot p2-ex-more-13-restored
 
 key ctrl-esc
-sleep 300
+wait-idle
 shot p2-ex-more-14-start-menu
 key esc
 mouse-to 1100 600

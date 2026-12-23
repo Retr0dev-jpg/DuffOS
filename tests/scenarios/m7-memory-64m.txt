@@ -24,7 +24,7 @@ expect-serial "[ INFO ] No program is opened at the start; the Menu and the icon
 expect-serial "[FAILED] Starting desktop icons — there is not enough memory"
 reject-serial "Started desktop icons"
 wait-log "desktop| notice: The icons of the desktop cannot be shown: there is not enough memory." 10
-sleep 300
+wait-idle
 shot m7-memory-64m-plain
 # The background is the system's own.
 mouse-to 900 400
@@ -38,7 +38,7 @@ key ret
 wait-serial "desktop| menu chose Notepad" 10
 wait-log "[FAILED] Starting notepad — there is not enough memory" 10
 wait-serial "desktop| notice: Notepad cannot be opened: there is not enough memory." 10
-sleep 300
+wait-idle
 shot m7-memory-64m
 key ctrl-esc
 wait-serial "desktop| menu at" 10

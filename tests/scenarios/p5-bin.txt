@@ -12,10 +12,10 @@
 # leads nowhere says so when it is opened, and offers to go to the bin. At
 # the end the disk image is looked at from the outside.
 option features test-mirror
-wait-serial "Started desktop (1280x800, no window is open)" 120
+wait-aside "Started desktop (1280x800, no window is open)" 120
 wait-serial "icons| /Home/Desktop: 7 icons (Computer, Home, Documents, Notepad, Command Prompt, Settings, Recycle Bin)" 20
 wait-log "desktop| focus desktop" 10
-sleep 300
+wait-idle
 shot p5-bin-empty
 
 # Things to delete, made at a prompt.
@@ -66,7 +66,7 @@ wait-serial "icons| binned /Home/Desktop/quick.txt" 10
 wait-serial "icons| Moved quick.txt to the Recycle Bin." 10
 wait-serial "icons| the Recycle Bin holds something" 10
 wait-serial "icons| /Home/Desktop: 12 icons (" 10
-sleep 400
+wait-idle
 shot p5-bin-holds
 
 # In the File Explorer: a folder with what it holds, and a file.
@@ -91,7 +91,7 @@ key delete
 wait-serial "explorer| binned /Home/Work/Box" 10
 wait-serial "explorer| /Home/Work: 5 items" 10
 wait-log "status \"Moved Box to the Recycle Bin.\"" 10
-sleep 300
+wait-idle
 shot p5-bin-deleted
 key home
 key down
@@ -145,7 +145,7 @@ wait-serial "selected old.link," 10
 key ret
 wait-serial "explorer| the shortcut /Home/Gone/old.link leads to /Home/Gone/never.txt, which is not there" 10
 wait-serial "dialog| This shortcut leads nowhere: old.link leads to /Home/Gone/never.txt, and that is not there any more. Delete the shortcut? It goes to the Recycle Bin. [Delete | Keep]" 10
-sleep 300
+wait-idle
 shot p5-bin-nowhere
 key ret
 wait-serial "dialog| answer: Delete" 10
@@ -200,7 +200,7 @@ wait-serial "explorer| in the bin: 4/letter.txt from /Home/Documents/letter.txt"
 wait-serial "explorer| in the bin: 5/lost.txt from /Home/Gone/lost.txt" 10
 wait-serial "explorer| in the bin: 6/old.link from /Home/Gone/old.link" 10
 wait-serial "explorer| in the bin: 7/Gone from /Home/Gone" 10
-sleep 400
+wait-idle
 shot p5-bin-list
 
 # Nothing in it is opened, named, copied or made.
@@ -220,7 +220,7 @@ wait-serial "dialog| answer: OK" 10
 # The folder is brought back, with what it holds;
 key shift-f10
 wait-serial ": Restore | Delete for good... | Properties" 10
-sleep 300
+wait-idle
 shot p5-bin-menu
 key down
 key ret
@@ -248,7 +248,7 @@ wait-serial ": Restore | Delete for good... | Properties" 10
 key down
 key ret
 wait-serial "dialog| This name is taken: There is already something called Gone in Computer > Home. Keep both? The one that comes back is then called Gone - restored. [Keep both | Cancel]" 10
-sleep 300
+wait-idle
 shot p5-bin-taken
 key esc
 wait-serial "dialog| answer: Cancel" 10
@@ -299,7 +299,7 @@ wait-log "explorer| deleted /System/Recycle/6/old.link" 10
 wait-log "explorer| deleted /System/Recycle/1/quick.txt" 10
 wait-serial "explorer| /System/Recycle: 0 items" 10
 wait-log "status \"Deleted 2 things.\"" 10
-sleep 300
+wait-idle
 shot p5-bin-list-empty
 
 # Three files of a folder deleted together, and the bin emptied from its
@@ -333,13 +333,13 @@ wait-serial "explorer| shows: 1/letter.txt, 2/stays.txt, 3/twin.txt" 10
 mouse-to 560 430
 mouse-right-click
 wait-serial "desktop| menu at 560 430: Empty the Recycle Bin... | Refresh | Properties" 10
-sleep 300
+wait-idle
 shot p5-bin-list-menu
 key down
 key ret
 wait-serial "desktop| menu chose Empty the Recycle Bin..." 10
 wait-serial "dialog| Empty the Recycle Bin?: Do you want to delete the 3 things in the Recycle Bin for good (3 files, " 10
-sleep 300
+wait-idle
 shot p5-bin-empty-question
 key esc
 wait-serial "dialog| answer: Cancel" 10
@@ -373,7 +373,7 @@ mouse-to 1120 60
 mouse-down
 mouse-to 1216 588
 wait-serial "icons| dragging 3 things (xa.txt, xb.txt, xc.txt)" 10
-sleep 300
+wait-idle
 shot p5-bin-dragging
 mouse-up
 wait-serial "icons| binned /Home/Desktop/xa.txt" 10
@@ -398,7 +398,7 @@ wait-serial "desktop| icon dead opened" 10
 wait-serial "icons| the shortcut /Home/Desktop/dead.link leads to /Home/nothing.txt, which is not there" 10
 wait-serial "icons| asks: This shortcut leads nowhere: dead.link leads to /Home/nothing.txt, and that is not there any more. Delete the shortcut? It goes to the Recycle Bin." 10
 wait-serial "message| This shortcut leads nowhere: dead.link leads to /Home/nothing.txt, and that is not there any more. Delete the shortcut? It goes to the Recycle Bin. [Delete | Keep]" 10
-sleep 300
+wait-idle
 shot p5-bin-nowhere-desktop
 key ret
 wait-serial "message| answer: Delete" 10
@@ -411,7 +411,7 @@ key r
 wait-serial "desktop| icon Recycle Bin selected" 10
 key shift-f10
 wait-serial ": Open | Empty the Recycle Bin... | Cut | Copy | Rename | Delete | Properties" 10
-sleep 300
+wait-idle
 shot p5-bin-icon-menu
 key down
 key down
@@ -419,7 +419,7 @@ key ret
 wait-serial "desktop| menu chose Empty the Recycle Bin..." 10
 wait-serial "icons| asks: Empty the Recycle Bin?: Do you want to delete the 4 things in the Recycle Bin for good (4 files, " 10
 wait-serial "message| Empty the Recycle Bin?: " 10
-sleep 300
+wait-idle
 shot p5-bin-icon-question
 key esc
 wait-serial "message| answer: Cancel" 10
@@ -434,7 +434,7 @@ key ret
 wait-serial "message| answer: Empty" 10
 wait-serial "icons| Emptied the Recycle Bin: 4 things are gone." 10
 wait-serial "icons| the Recycle Bin is empty" 10
-sleep 400
+wait-idle
 shot p5-bin-emptied
 
 # Two things stay in the bin for the look at the disk: one deleted on the
@@ -490,7 +490,7 @@ wait-serial "shell? /> " 10
 line "ls /System/Recycle/1"
 wait-serial "  zlast.txt" 10
 wait-serial "shell? /> " 10
-sleep 400
+wait-idle
 shot p5-bin-prompt
 
 key ctrl-esc

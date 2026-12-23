@@ -8,7 +8,7 @@
 # that lies elsewhere stays, is shown as one that leads nowhere, and says
 # so when it is opened. With the box cleared no icon is made.
 option features test-mirror
-wait-serial "Started desktop (1280x800, no window is open)" 120
+wait-aside "Started desktop (1280x800, no window is open)" 120
 wait-serial "icons| /Home/Desktop: 7 icons (Computer, Home, Documents, Notepad, Command Prompt, Settings, Recycle Bin)" 20
 wait-log "desktop| focus desktop" 10
 reject-serial "icons| with a picture of their own"
@@ -25,7 +25,7 @@ wait-serial "shell? /> " 20
 line "/System/Apps/installer.app /samples/clock-2.0.0.duff"
 wait-serial "installer| /samples/clock-2.0.0.duff holds Clock 2.0.0 (clock), 2 files, for /Apps/Clock" 20
 wait-serial "installer| asks: Install Clock 2.0.0? Packages are not signed: nothing says who made this one. [Install | Cancel] (x) Put a shortcut on the desktop" 10
-sleep 400
+wait-idle
 shot p5-shortcut-install-01-box
 key ret
 wait-serial "installer| answer: Install, box (x)" 10
@@ -38,7 +38,7 @@ wait-serial "installer| says: Clock 2.0.0 is installed. It is in the Menu and on
 wait-log "icons| /Home/Desktop: 8 icons (Computer, Home, Documents, Notepad, Command Prompt, Settings, Recycle Bin, Clock)" 10
 wait-log "icons| with a picture of their own: Clock" 10
 wait-log "icons| they stand at: Computer 0.0, Home 0.1, Documents 0.2, Notepad 0.3, Command Prompt 0.4, Settings 0.5, Recycle Bin 0.6, Clock 0.7" 10
-sleep 400
+wait-idle
 shot p5-shortcut-install-02-installed
 key ret
 wait-serial "shell? /> " 10
@@ -54,14 +54,13 @@ mouse-double-click
 wait-serial "desktop| icon Clock opened" 10
 wait-log "Started clock (window 3)" 10
 wait-log "clock| Clock 2.0.0 shows hours and minutes, and counts 24 of them" 10
-sleep 500
+wait-idle
 shot p5-shortcut-install-03-clock
 key esc
 wait-serial "desktop| window 3 closed" 10
 
 # A copy of the shortcut in another folder, for later.
 wait-serial "desktop| focus 1" 10
-sleep 300
 line "cat /Home/Desktop/Clock.link > /Home/Documents/Clock.link"
 wait-serial "shell? /> " 10
 
@@ -69,10 +68,11 @@ wait-serial "shell? /> " 10
 line "/System/Apps/installer.app /samples/clock-2.1.0.duff"
 wait-serial "installer| /samples/clock-2.1.0.duff holds Clock 2.1.0 (clock), 1 file, for /Apps/Clock" 20
 wait-serial "installer| asks: Replace Clock 2.0.0 with version 2.1.0? Packages are not signed: nothing says who made this one. [Replace | Cancel]" 10
-sleep 400
+wait-idle
 shot p5-shortcut-install-04-replace
 key ret
 wait-serial "installer| answer: Replace" 10
+wait-aside "[  OK  ] Changed the programs of the Menu (Notepad, File Explorer, Command Prompt, Settings, Task Manager, Registry Editor, Clock)" 30
 wait-serial "installer| installed clock 2.1.0 in /Apps/Clock" 30
 wait-serial "installer| says: Clock 2.1.0 is installed. It is in the Menu now. [Close]" 10
 key ret
@@ -110,18 +110,18 @@ key down
 wait-serial "settings| Apps: 1 installed (Clock 2.1.0 in /Apps/Clock, 1 file, {n} KB), marked Clock, keyboard on Pages" 10
 key tab
 wait-serial "settings| Apps: 1 installed (Clock 2.1.0 in /Apps/Clock, 1 file, {n} KB), marked Clock, keyboard on Apps" 10
-sleep 400
+wait-idle
 shot p5-shortcut-install-05-settings
 key delete
 wait-serial "dialog| Uninstall: Take Clock 2.1.0 off the system? Its folder /Apps/Clock is removed with everything in it, and so is what the program has kept in the registry. Its shortcut on the desktop goes too. [Uninstall | Cancel]" 10
-sleep 400
+wait-idle
 shot p5-shortcut-install-06-uninstall
 key ret
 wait-serial "settings| uninstalled clock 2.1.0" 20
 wait-serial "settings| took off the desktop: Clock.link" 10
 wait-log "[  OK  ] Uninstalled Clock 2.1.0 (/Apps/Clock)" 10
 wait-log "[  OK  ] Took Clock off the desktop (Clock.link)" 10
-wait-log "icons| /Home/Desktop: 7 icons (Computer, Home, Documents, Notepad, Command Prompt, Settings, Recycle Bin)" 10
+wait-aside "icons| /Home/Desktop: 7 icons (Computer, Home, Documents, Notepad, Command Prompt, Settings, Recycle Bin)" 10
 wait-serial "settings| Apps: nothing is installed, keyboard on " 10
 # Its icon is gone.
 wait-pixel 1216 658 d7e4e9
@@ -139,12 +139,12 @@ wait-serial "explorer| /Home/Documents: 3 items" 10
 type "clock"
 key ret
 wait-serial "explorer| kind of Clock.link: Shortcut, picture warning" 10
-sleep 400
+wait-idle
 shot p5-shortcut-install-08-broken
 key ret
 wait-serial "explorer| the shortcut /Home/Documents/Clock.link leads to the program clock, which is not there" 10
 wait-serial "dialog| This shortcut leads nowhere: Clock.link stands for the program \"clock\", and this system has no program of that name. Delete the shortcut? It goes to the Recycle Bin. [Delete | Keep]" 10
-sleep 400
+wait-idle
 shot p5-shortcut-install-09-says-so
 key esc
 wait-serial "dialog| answer: Keep" 10
@@ -154,13 +154,12 @@ wait-serial "Stopped file explorer (window 7)" 10
 # Installed once more, with the box cleared: Shift and Tab go to the box,
 # the space bar clears it, and Enter is the answer of the first button.
 wait-serial "desktop| focus 1" 10
-sleep 300
 line "/System/Apps/installer.app /samples/clock-2.0.0.duff"
 wait-serial "[Install | Cancel] (x) Put a shortcut on the desktop" 20
 key shift-tab
 key spc
 wait-serial "installer| box ( )" 10
-sleep 400
+wait-idle
 shot p5-shortcut-install-10-cleared
 key ret
 wait-serial "installer| answer: Install, box ( )" 10
@@ -174,7 +173,7 @@ wait-log "Stopped installer (window 8)" 10
 line "cat /Home/Desktop/Clock.link"
 wait-serial "shell| cat: /Home/Desktop/Clock.link: no such file or folder" 10
 wait-serial "shell? /> " 10
-sleep 400
+wait-idle
 shot p5-shortcut-install-11-no-icon
 
 line "shutdown"

@@ -24,7 +24,6 @@ wait-log "explorer| shows: Desktop, Documents, Pictures, data.xyz, notes.txt, pl
 mouse-to 425 357
 mouse-click
 wait-serial "desktop| focus 1" 10
-sleep 500
 type "notes"
 key ret
 wait-serial "explorer| kind of notes.txt: Text file, picture text-file" 10
@@ -34,7 +33,7 @@ key ret
 wait-serial "explorer| opened /Home/notes.txt with /System/Apps/notepad.app" 10
 wait-log "notepad| opened /Home/notes.txt" 10
 wait-log "Started notepad (window 3, opening /Home/notes.txt)" 10
-sleep 500
+wait-log "desktop| focus 3 " 10
 key alt-f4
 wait-serial "desktop| focus 1" 10
 
@@ -48,14 +47,13 @@ wait-serial "shell? /> " 10
 mouse-to 425 357
 mouse-click
 wait-serial "desktop| focus 1" 10
-sleep 500
 key home
 wait-serial "selected notes.txt" 10
 key ret
 wait-serial "explorer| opened /Home/notes.txt with /samples/peek.app" 10
 wait-log "peek| shows /Home/notes.txt as text: 1 lines" 10
 wait-log "Started peek (window 4, opening /Home/notes.txt)" 10
-sleep 500
+wait-idle
 shot p4-kinds-01-peek
 key esc
 wait-serial "desktop| focus 1" 10
@@ -63,7 +61,6 @@ wait-serial "desktop| focus 1" 10
 # "Open with" in the menu of the file lists the programs that open such
 # files, with the usual one selected. Another one, and the box: from now
 # on text files go there.
-sleep 500
 mouse-to 325 142
 mouse-right-click
 wait-serial ": Open | Open with... | Cut | Copy | Shortcut on the desktop | Rename... | Delete | Properties" 10
@@ -71,25 +68,24 @@ key down
 key down
 key ret
 wait-serial "chooser| Open with: Choose the program to open notes.txt with. [Notepad | Peek] ( ) Always open .txt files with this program" 10
-sleep 300
+wait-idle
 shot p4-kinds-02-open-with
 key up
 key tab
 key spc
-sleep 300
+wait-idle
 shot p4-kinds-03-always
 key ret
 wait-serial "chooser| chose Notepad, box ticked" 10
 wait-log "explorer| types/txt/program = notepad" 10
 wait-log "Started notepad (window 5, opening /Home/notes.txt)" 10
-sleep 500
+wait-log "desktop| focus 5 " 10
 key alt-f4
 wait-serial "desktop| focus 1" 10
-sleep 300
 key ret
 wait-serial "explorer| opened /Home/notes.txt with /System/Apps/notepad.app" 10
 wait-log "Started notepad (window 6, opening /Home/notes.txt)" 10
-sleep 500
+wait-log "desktop| focus 6 " 10
 key alt-f4
 wait-serial "desktop| focus 1" 10
 
@@ -108,17 +104,16 @@ key ret
 wait-serial "explorer| kind of data.xyz: XYZ file, picture file" 10
 key ret
 wait-serial "chooser| Open with: No program is set for files like data.xyz (XYZ file). Choose the program to open it with. [Notepad | Peek] ( ) Always open .xyz files with this program" 10
-sleep 300
+wait-idle
 shot p4-kinds-04-unknown
 key down
 key ret
 wait-serial "chooser| chose Peek" 10
 wait-log "peek| shows /Home/data.xyz as text: 1 lines" 10
 wait-log "Started peek (window 7, opening /Home/data.xyz)" 10
-sleep 500
+wait-log "desktop| focus 7 " 10
 key esc
 wait-serial "desktop| focus 1" 10
-sleep 300
 # Nothing was kept, so the window asks again; Escape leaves the file alone.
 key ret
 wait-serial "chooser| Open with: No program is set for files like data.xyz" 10
@@ -137,7 +132,7 @@ wait-serial "chooser| Open with: No program is set for files like plain (File). 
 key ret
 wait-serial "chooser| chose Notepad" 10
 wait-log "notepad| opened /Home/plain" 10
-sleep 500
+wait-log "desktop| focus 8 " 10
 key alt-f4
 wait-serial "desktop| focus 1" 10
 

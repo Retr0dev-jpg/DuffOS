@@ -67,7 +67,6 @@ wait-serial "shell? /> " 120
 # The file says "no" last, and the last line counts.
 wait-log "[  OK  ] Started taskbar (list of programs, 2 buttons for 2 windows, one button for each window, sign of the network, clock)" 30
 wait-log "[ INFO ] The icons of the desktop are switched off in Settings" 20
-sleep 500
 line "reg"
 wait-serial "shell| apps/clock/title = whole" 10
 wait-serial "shell| system/desktop/colour = nocolour" 10
@@ -79,7 +78,7 @@ wait-serial "shell? /> " 10
 mouse-to 1216 60
 mouse-click
 wait-serial "desktop| press Left at 1216 60: Background" 10
-sleep 400
+wait-idle
 shot p4-registry-damaged
 # The click gave the keyboard to the desktop; Alt+Tab gives it back to the
 # window in front.
@@ -106,7 +105,7 @@ wait-serial "  clock.txt" 10
 wait-serial "shell? /> " 10
 line "rm /System/Registry/types.txt"
 wait-serial "shell? /> " 10
-sleep 400
+wait-idle
 shot p4-registry-repaired
 line "reboot"
 wait-serial "[  OK  ] Stopped registry (2 changes since boot)" 60
@@ -115,8 +114,8 @@ wait-serial "Restarting: writing" 60
 # The third start: nothing is left to remark on.
 wait-serial "is starting" 60
 wait-serial "[  OK  ] Started registry (/System/Registry: 2 branches, 4 values)" 60
+wait-aside "icons| they stand at: " 120
 wait-serial "shell? /> " 120
-sleep 1500
 line "shutdown"
 wait-exit 90
 reject-serial "[FAILED]"

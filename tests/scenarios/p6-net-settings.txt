@@ -31,7 +31,7 @@ wait-serial "settings| Display: " 20
 mouse-to 157 242
 mouse-click
 wait-serial "settings| Network: connected; adapter Intel 82540EM Gigabit Ethernet (PCI 00:02.0); address 10.77.0.50, mask 255.255.255.0; gateway 10.77.0.1, DNS 10.77.0.1; set from a DHCP server; name duffos; time from the network yes, keyboard on Pages" 20
-sleep 500
+wait-idle
 shot p6-net-settings
 
 # Renew.
@@ -42,7 +42,7 @@ wait-serial "keyboard on Network(Renew)" 10
 key ret
 wait-serial "[  OK  ] Renewed the DHCP lease (10.77.0.50 from 10.77.0.1, 2 h more)" 30
 wait-serial "said: The DHCP server 10.77.0.1 gave 10.77.0.50., keyboard on Network(Renew)" 20
-sleep 300
+wait-idle
 shot p6-net-settings-renewed
 
 # By hand: the fields open with what the computer has.
@@ -57,7 +57,7 @@ type "10.77.0.300"
 wait-serial "holding \"10.77.0.300\"" 10
 key ret
 wait-serial "wrong: The address is not one: four numbers with points between, such as 192.168.1.50., keyboard on Network(Address) holding \"10.77.0.300\"" 10
-sleep 300
+wait-idle
 shot p6-net-settings-refused
 # The address of all machines of the network.
 key shift-tab
@@ -82,7 +82,7 @@ wait-log "address 10.77.0.60, mask 255.255.255.0; gateway 10.77.0.1, DNS 10.77.0
 # The time server is asked by its name now, from the new address.
 wait-lab "DNS: 10.77.0.60 asked for pool.ntp.org: 10.77.0.1" 20
 wait-lab "time: told 10.77.0.60 that it is " 20
-sleep 400
+wait-idle
 shot p6-net-settings-by-hand
 # The same address again changes nothing.
 key ret
@@ -122,7 +122,7 @@ type "-pc"
 wait-serial "holding \"-pc\"" 10
 key ret
 wait-serial "wrong: Letters, digits and - between them., keyboard on Network(Name) holding \"-pc\"" 10
-sleep 300
+wait-idle
 shot p6-net-settings-name-refused
 key shift-tab
 wait-serial "keyboard on Network(Renew)" 10
@@ -144,7 +144,7 @@ key ret
 wait-serial "[ INFO ] The time from the network is switched off; the clock of the computer is used again" 20
 # The page says so too, before or after the line of the log.
 wait-log "time from the network no, keyboard on Network(Time)" 20
-sleep 300
+wait-idle
 shot p6-net-settings-time-off
 key ret
 wait-serial "[  OK  ] Set the clock from the network (10.77.0.1: " 20

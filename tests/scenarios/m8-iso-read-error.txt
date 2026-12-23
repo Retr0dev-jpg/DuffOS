@@ -17,7 +17,7 @@ wait-log "[ INFO ] There is no volume to start a program from; the Command Promp
 wait-log "[ WARN ] Starting /System/Apps/prompt.app — no file system is mounted; the copy of it that the kernel carries is started in its place" 20
 wait-log "[  OK  ] Started desktop (1280x800, 1 window)" 20
 reject-serial "Starting file explorer"
-sleep 300
+wait-idle
 shot m8-iso-read-error
 reject-serial "Registered live image"
 reject-serial "Started file system service"

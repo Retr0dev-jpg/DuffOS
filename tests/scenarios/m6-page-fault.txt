@@ -13,7 +13,7 @@ wait-serial "Task:     Command Prompt" 10
 wait-serial "Registers at the time of the exception:" 10
 wait-serial "CR2=00007fffdeadb000" 10
 wait-serial "The system is halted. Power the machine off or reset it." 10
-sleep 500
+wait-idle
 shot m6-page-fault
 reject-serial "panic while handling a panic"
 quit

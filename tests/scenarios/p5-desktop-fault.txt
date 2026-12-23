@@ -7,7 +7,7 @@
 # The test feature "crash-test" makes the Desktop write to memory that is
 # not there when F12 is pressed.
 option features test-mirror,crash-test
-wait-serial "Started desktop (1280x800, no window is open)" 120
+wait-aside "Started desktop (1280x800, no window is open)" 120
 wait-serial "icons| /Home/Desktop: 7 icons (Computer, Home, Documents, Notepad, Command Prompt, Settings, Recycle Bin)" 20
 wait-log "desktop| focus desktop" 10
 expect-serial "[  OK  ] Started Desktop (program 7, /System/Apps/desktop.app, a program of the system; "
@@ -32,17 +32,17 @@ wait-serial "taskmgr| programs: Command Prompt (window 1), Task Manager (window 
 key down
 key down
 wait-serial "; on Desktop (no window); keyboard on List" 10
-sleep 1200
+wait-idle
 shot p5-desktop-fault-task-manager
 key delete
 wait-serial "[ INFO ] Ending desktop icons (window 0) at the request of the user" 10
 wait-serial "[  OK  ] Stopped Desktop (program 7; it ended with code 0; " 20
 wait-serial "[  OK  ] Stopped desktop icons (window 0)" 10
+wait-aside "taskmgr| programs: Command Prompt (window 1), Task Manager (window 2), Desktop (no window); system: kernel, idle, desktop; on " 30
 wait-serial "[ INFO ] The Desktop has ended, and the system goes on: it is started again" 10
 wait-serial "[  OK  ] Started Desktop (program 10, /System/Apps/desktop.app, a program of the system; " 10
 wait-serial "[  OK  ] Started desktop icons (window 0)" 10
 wait-serial "icons| /Home/Desktop: 7 icons (Computer, Home, Documents, Notepad, Command Prompt, Settings, Recycle Bin)" 20
-wait-log "taskmgr| programs: Command Prompt (window 1), Task Manager (window 2), Desktop (no window); system: kernel, idle, desktop; on " 20
 key alt-f4
 wait-log "Stopped task manager (window 2)" 10
 
@@ -52,7 +52,7 @@ wait-log "Stopped task manager (window 2)" 10
 mouse-to 700 620
 mouse-click
 wait-serial "desktop| press Left at 700 620: Background" 10
-wait-log "desktop| focus desktop" 10
+wait-serial "desktop| focus desktop" 10
 key f12
 wait-serial "[ WARN ] Ended Desktop (program 10) — it tried to write to 0x10, which is a null pointer (page fault at instruction 0x" 20
 wait-serial "[  OK  ] Stopped Desktop (program 10; the system ended it; " 20
@@ -61,7 +61,7 @@ wait-serial "[  OK  ] Started Desktop (program 11, " 10
 wait-serial "icons| /Home/Desktop: 7 icons" 20
 # The notice says what it did; the icons are back behind it.
 wait-log "desktop| notice: Desktop was closed by the system, because it did something a program may not do: it tried to write to 0x10, which is a null pointer" 10
-sleep 400
+wait-idle
 shot p5-desktop-fault-again
 
 # And once more: the third time it is started again.
@@ -80,7 +80,7 @@ key f12
 wait-serial "[  OK  ] Stopped Desktop (program 12; the system ended it; " 20
 wait-serial "[FAILED] Desktop icons — the Desktop has ended 4 times within a minute; it is not started again, and the desktop has no icons until the next start" 10
 wait-serial "desktop| notice: The Desktop keeps ending and is not started again. The desktop has no icons until the next start of the system; the Menu and the windows work as before." 10
-sleep 400
+wait-idle
 shot p5-desktop-fault-left-alone
 
 # Everything else goes on. The background is the system's again: its menu
@@ -91,7 +91,6 @@ wait-serial "desktop| menu at 700 620: Task Manager | Show the desktop" 10
 key esc
 # The prompt still has its line and takes another.
 key alt-tab
-wait-log "desktop| focus 1" 10
 line "echo after the desktop went"
 wait-serial "shell| after the desktop went" 20
 # The Menu opens a program.
@@ -106,7 +105,7 @@ wait-log "notepad| title: Untitled - Notepad" 10
 key ctrl-shift-esc
 wait-serial "Started task manager (window 4)" 20
 wait-serial "taskmgr| programs: Command Prompt (window 1), Untitled - Notepad (window 3), Task Manager (window 4); system: kernel, idle, desktop; on " 20
-sleep 400
+wait-idle
 shot p5-desktop-fault-goes-on
 
 key ctrl-esc

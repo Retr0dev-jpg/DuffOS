@@ -16,12 +16,12 @@ wait-serial "Registers (as captured inside the panic handler):" 10
 wait-serial "RIP=" 10
 wait-serial "Possible call trace (return addresses found on the stack):" 10
 wait-serial "The system is halted. Power the machine off or reset it." 10
-sleep 500
+wait-idle
 shot m6-panic
 # Nothing runs any more: keys and the mouse have no effect.
 line "echo is anybody there"
 mouse-move 100 100
-sleep 1000
+wait-idle
 reject-serial "is anybody there"
 reject-serial "panic while handling a panic"
 quit

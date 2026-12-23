@@ -20,12 +20,12 @@ key ret
 wait-serial "Started file explorer (window 3)" 10
 wait-serial "desktop| taskbar: File Explorer x2 | Command Prompt" 10
 wait-log "desktop| focus 3" 10
-wait-log "explorer| /Home: 3 items" 10
+wait-serial "explorer| /Home: 3 items" 10
 key down
 key down
 key ret
 wait-serial "explorer| /Home/Documents: 2 items" 10
-sleep 500
+wait-idle
 shot p3-groups-button
 
 # A click on the button shows the two windows; a click on one of them
@@ -33,10 +33,9 @@ shot p3-groups-button
 mouse-to 211 779
 mouse-click
 wait-serial "desktop| preview of File Explorer: Home - File Explorer | Documents - File Explorer" 10
-sleep 700
+wait-idle
 shot p3-groups-preview
 mouse-to 120 660
-sleep 300
 mouse-click
 wait-serial "desktop| press Left at 120 660: Preview(Some(Card(0)))" 10
 wait-serial "desktop| preview closed" 10
@@ -45,11 +44,10 @@ wait-serial "desktop| focus 1 Home - File Explorer" 10
 # The pointer resting on the button shows them as well, and the cross on a
 # window closes it. One window is left, and the button is its own again.
 mouse-to 640 300
-sleep 300
 mouse-to 211 779
 wait-serial "desktop| preview of File Explorer: Home - File Explorer | Documents - File Explorer" 10
 mouse-to 420 593
-sleep 400
+wait-idle
 shot p3-groups-close
 mouse-click
 wait-serial "desktop| press Left at 420 593: Preview(Some(Close(1)))" 10
@@ -65,7 +63,6 @@ key ret
 wait-serial "Started file explorer (window 4)" 10
 wait-serial "desktop| taskbar: File Explorer x2 | Command Prompt" 10
 mouse-to 640 300
-sleep 300
 mouse-to 211 779
 wait-serial "desktop| preview of File Explorer:" 10
 mouse-to 640 300
@@ -76,7 +73,7 @@ wait-serial "desktop| preview closed" 10
 mouse-to 211 779
 mouse-right-click
 wait-serial "New window | Close all windows" 10
-sleep 300
+wait-idle
 shot p3-groups-menu
 key down
 key ret
@@ -89,7 +86,7 @@ mouse-click
 wait-serial "desktop| preview of File Explorer: Home - File Explorer | Home - File Explorer | Home - File Explorer" 10
 key right
 key right
-sleep 500
+wait-idle
 shot p3-groups-keyboard
 key ret
 wait-serial "desktop| preview closed" 10
@@ -134,7 +131,7 @@ key tab
 key spc
 wait-serial "desktop| taskbar: Command Prompt | Notepad | Notepad | Settings" 10
 wait-log "[  OK  ] Changed registry (system/taskbar/group windows = no; saved to /System/Registry/system.txt)" 10
-sleep 500
+wait-idle
 shot p3-groups-off
 key spc
 wait-serial "desktop| taskbar: Command Prompt | Notepad x2 | Settings" 10

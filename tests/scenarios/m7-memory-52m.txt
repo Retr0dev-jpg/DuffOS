@@ -15,7 +15,7 @@ option memory 52
 option qemu -m 53440K
 wait-serial "[FAILED] Task switching — cannot create a task: no stack (out of physical memory)" 120
 wait-serial "[FAILED] Boot — cannot continue without working task switches; system halted" 20
-sleep 500
+wait-idle
 shot m7-memory-52m
 reject-serial "kernel panic"
 quit

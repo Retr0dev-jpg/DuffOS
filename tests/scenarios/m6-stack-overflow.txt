@@ -10,7 +10,7 @@ wait-serial "Reason:   Double fault (#DF) - CPU exception 8, error code 0x0" 10
 wait-serial "The stack pointer ran into a guard page: kernel stack overflow." 10
 wait-serial "Task:     Command Prompt" 10
 wait-serial "The system is halted. Power the machine off or reset it." 10
-sleep 500
+wait-idle
 shot m6-stack-overflow
 reject-serial "panic while handling a panic"
 quit

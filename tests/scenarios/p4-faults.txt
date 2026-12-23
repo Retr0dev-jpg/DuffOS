@@ -134,7 +134,7 @@ key delete
 wait-serial "[ INFO ] Ending Faults (program 28) at the request of the user" 20
 wait-serial "shell| faults.app: was ended from outside" 20
 wait-serial "taskmgr| programs: Home - File Explorer (window 1), Command Prompt (window 2), Task Manager (window 3), Desktop (no window); system: kernel, idle, desktop; on " 20
-sleep 300
+wait-idle
 shot p4-faults
 
 # The desktop answers: the Task Manager closes, the prompt takes a line,

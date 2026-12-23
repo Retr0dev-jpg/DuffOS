@@ -7,10 +7,9 @@
 # its properties are shown together. At the end the disk image is looked at
 # from the outside.
 option features test-mirror
-wait-serial "Started desktop (1280x800, no window is open)" 120
+wait-aside "Started desktop (1280x800, no window is open)" 120
 wait-serial "icons| /Home/Desktop: 7 icons (Computer, Home, Documents, Notepad, Command Prompt, Settings, Recycle Bin)" 20
 wait-log "desktop| focus desktop" 10
-sleep 300
 
 # Files and folders to work with, made at a prompt.
 key ctrl-esc
@@ -67,17 +66,19 @@ wait-serial "selected 3 things (a.txt, c.txt, e.txt), the mark on e.txt," 10
 mouse-to 403 274
 mouse-click
 wait-serial "selected 2 things (a.txt, e.txt), the mark on c.txt," 10
-sleep 700
+# (Eight pixels further, or the two would be a double click.)
+mouse-to 411 274
 mouse-click
 wait-serial "selected 3 things (a.txt, c.txt, e.txt), the mark on c.txt," 10
 key-up ctrl
-sleep 300
+wait-idle
 shot p5-several-ctrl
 
 # The menu of the right button on one of them is for all of them.
+mouse-to 403 274
 mouse-right-click
 wait-serial "desktop| menu at 403 274: Open | Cut | Copy | Delete | Properties" 10
-sleep 300
+wait-idle
 shot p5-several-menu
 key esc
 wait-serial "desktop| menu closed" 10
@@ -85,7 +86,7 @@ wait-serial "desktop| menu closed" 10
 # Their properties together.
 key alt-ret
 wait-serial "dialog| Properties: Selected: 3 things (3 files) Location: Computer > Home > Work Size: 1 KB (15 bytes) [OK]" 10
-sleep 300
+wait-idle
 shot p5-several-properties
 key ret
 wait-serial "dialog| answer: OK" 10
@@ -98,7 +99,7 @@ wait-serial "explorer| pasted a - copy.txt, c - copy.txt, e - copy.txt into /Hom
 wait-serial "explorer| /Home/Work: 9 items, selected 3 things (a - copy.txt, c - copy.txt, e - copy.txt)" 10
 wait-log "status \"Pasted 3 things.\"" 10
 wait-log "explorer| shows: sub, a - copy.txt, a.txt, b.txt, c - copy.txt, c.txt, d.txt, e - copy.txt, e.txt" 10
-sleep 300
+wait-idle
 shot p5-several-pasted
 
 # A run: a click, and Shift and a click;
@@ -122,7 +123,7 @@ key ctrl-down
 wait-serial "selected 3 things (b.txt, c - copy.txt, c.txt), the mark on d.txt," 10
 key spc
 wait-serial "selected 4 things (b.txt, c - copy.txt, c.txt, d.txt), the mark on d.txt," 10
-sleep 300
+wait-idle
 shot p5-several-run
 key spc
 wait-serial "selected 3 things (b.txt, c - copy.txt, c.txt), the mark on d.txt," 10
@@ -157,7 +158,7 @@ wait-log "Started notepad (window 3, opening /Home/Other/b.txt)" 10
 wait-log "Started notepad (window 4, opening /Home/Other/c - copy.txt)" 10
 wait-log "notepad| title: b.txt - Notepad" 10
 wait-log "notepad| title: c - copy.txt - Notepad" 10
-sleep 400
+wait-idle
 shot p5-several-opened
 key alt-f4
 wait-serial "Stopped notepad (window " 10
@@ -180,10 +181,6 @@ wait-serial "explorer| /Home/Work: 6 items" 10
 wait-serial "explorer| shows: sub, a - copy.txt, a.txt, d.txt, e - copy.txt, e.txt" 10
 key ctrl-a
 wait-serial "selected 6 things (sub, a - copy.txt, a.txt, d.txt, e - copy.txt, e.txt)," 10
-# The Ctrl of Ctrl+A is let go by the machine a moment after the list has
-# answered: Ctrl is held again only after that, or it would be let go with
-# it.
-sleep 400
 key-down ctrl
 mouse-to 403 274
 mouse-click
@@ -195,7 +192,7 @@ key ret
 wait-serial "dialog| answer: OK" 10
 key shift-delete
 wait-serial "dialog| Delete these 5 things?: Do you want to delete sub, a - copy.txt, a.txt and 2 more, and what the folders among them hold (1 file)? They cannot be brought back." 10
-sleep 300
+wait-idle
 shot p5-several-delete
 key ret
 wait-serial "explorer| deleted /Home/Work/sub" 10
@@ -206,7 +203,7 @@ wait-serial "explorer| deleted /Home/Work/e.txt" 10
 wait-serial "explorer| /Home/Work: 1 item" 10
 wait-log "explorer| shows: d.txt" 10
 wait-log "status \"Deleted 5 things.\"" 10
-sleep 300
+wait-idle
 shot p5-several-end
 
 key ctrl-esc

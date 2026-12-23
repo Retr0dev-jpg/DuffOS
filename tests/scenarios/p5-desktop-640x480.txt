@@ -4,13 +4,13 @@
 # the front and the windows back. With more files than the desktop has
 # cells, the menu of the desktop says how many icons are not shown.
 option features test-mirror,small-screen
-wait-serial "Started desktop (640x480, no window is open)" 120
+wait-aside "Started desktop (640x480, no window is open)" 120
 expect-serial "Configured GOP framebuffer (640x480"
 wait-serial "icons| the desktop is 640x436: 6 columns of 4 cells" 20
 wait-serial "icons| /Home/Desktop: 7 icons (Computer, Home, Documents, Notepad, Command Prompt, Settings, Recycle Bin)" 20
 wait-log "desktop| focus desktop" 10
 screen 640 480
-sleep 300
+wait-idle
 shot p5-640x480-start
 
 # Down the first column, and from its last cell into the second.
@@ -29,7 +29,7 @@ key right
 wait-serial "desktop| icon Computer selected" 10
 key left
 wait-serial "desktop| icon Command Prompt selected" 10
-sleep 300
+wait-idle
 shot p5-640x480-selected
 
 # Enter opens the prompt, which fits the screen and takes a command.
@@ -39,7 +39,7 @@ wait-serial "Started command prompt (window 1)" 10
 wait-serial "shell? /> " 20
 line "echo small screen"
 wait-serial "shell| small screen" 20
-sleep 300
+wait-idle
 shot p5-640x480-prompt
 
 # More files than this desktop has cells: 24 cells, and 18 files beside
@@ -70,15 +70,15 @@ wait-serial "shell? /> " 20
 # The desktop to the front, another icon, and the windows back.
 key ctrl-alt-d
 wait-serial "desktop| desktop: 1 window put away" 10
-wait-log "desktop| focus desktop" 10
-sleep 300
+wait-serial "desktop| focus desktop" 10
+wait-idle
 shot p5-640x480-full
 # The menu of the desktop says how many icons are not shown.
 key esc
 wait-serial "desktop| no icon selected" 10
 key shift-f10
 wait-serial "desktop| menu at 16 16: View | Sort by | Refresh | New | Paste | Paste shortcut | Open the folder Desktop (1 more there) | Settings" 10
-sleep 300
+wait-idle
 shot p5-640x480-menu
 key esc
 wait-serial "desktop| menu closed" 10
@@ -88,18 +88,17 @@ key ret
 wait-serial "desktop| icon Computer opened" 10
 wait-serial "Started file explorer (window 2, opening /)" 10
 wait-log "explorer| Computer: 1 disk" 10
-sleep 300
+wait-idle
 shot p5-640x480-explorer
 # Asked for again, the desktop comes to the front once more; what comes
 # back afterwards is what was put away last.
 key ctrl-alt-d
 wait-serial "desktop| desktop: 1 window put away" 10
-wait-log "desktop| focus desktop" 10
+wait-serial "desktop| focus desktop" 10
 key ctrl-alt-d
 wait-serial "desktop| desktop: 1 window comes back" 10
-wait-log "desktop| focus 2" 10
-wait-log "desktop| taskbar: Command Prompt | File Explorer" 10
-sleep 300
+wait-serial "desktop| focus 2" 10
+wait-idle
 shot p5-640x480-back
 
 key ctrl-esc

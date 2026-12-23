@@ -64,7 +64,7 @@ key down
 key ret
 wait-log "explorer| /tmp/live: 1 item" 20
 wait-log "explorer| shows: note.txt" 20
-sleep 300
+wait-idle
 shot m8-iso-boot
 key alt-tab
 

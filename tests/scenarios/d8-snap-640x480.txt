@@ -19,7 +19,7 @@ key meta_l-left
 wait-serial "desktop| window 1 frame 0 0 482 436 left" 10
 key meta_l-up
 wait-serial "desktop| window 1 frame 0 0 482 314 top left" 10
-sleep 500
+wait-idle
 shot d8-snap-640x480-1-corner
 
 # With the mouse the same: the outline is as large as the window will be.
@@ -27,7 +27,7 @@ mouse-to 200 16
 mouse-down
 mouse-to 639 470
 wait-serial "desktop| outline at 158 122 482 314 bottom right" 10
-sleep 300
+wait-idle
 shot d8-snap-640x480-2-outline
 mouse-up
 wait-serial "desktop| window 1 frame 158 122 482 314 bottom right" 10

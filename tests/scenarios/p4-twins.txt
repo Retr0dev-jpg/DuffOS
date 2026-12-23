@@ -36,6 +36,7 @@ wait-serial "shell| /samples/faults.app was started 50 times: 50 ended with code
 wait-serial "(0 lost). The kernel's heap grew by 0 KiB." 20
 wait-serial "shell? /> " 20
 
+wait-idle
 shot p4-twins
 line "shutdown"
 wait-serial "[  OK  ] Stopped user space (107 programs were started since boot, 0 still ran and were ended)" 30

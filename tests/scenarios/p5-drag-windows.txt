@@ -8,10 +8,9 @@
 # the drag off, and the next click does what a click does. At the end the
 # disk image is looked at from the outside.
 option features test-mirror
-wait-serial "Started desktop (1280x800, no window is open)" 120
+wait-aside "Started desktop (1280x800, no window is open)" 120
 wait-serial "icons| /Home/Desktop: 7 icons (Computer, Home, Documents, Notepad, Command Prompt, Settings, Recycle Bin)" 20
 wait-log "desktop| focus desktop" 10
-sleep 300
 
 # Files to work with, made at a prompt.
 key ctrl-esc
@@ -72,11 +71,10 @@ wait-serial "desktop| carried over the desktop: move" 10
 mouse-to 211 779
 wait-serial "desktop| carried over no window" 10
 wait-serial "desktop| window 2 brought to the front by resting on it with what is carried" 10
-sleep 400
+wait-idle
 shot p5-drag-windows-nothing
 mouse-to 300 400
 wait-serial "desktop| carried over window 2: use" 10
-sleep 300
 mouse-up
 wait-serial "desktop| dropped on window 2" 10
 wait-serial "notepad| let go here: /Home/Work/a.txt" 10
@@ -88,7 +86,6 @@ wait-log "explorer| the drag is over, it was taken: selected a.txt" 10
 mouse-to 658 94
 mouse-click
 wait-serial "desktop| window 2 minimized" 10
-sleep 400
 mouse-to 400 252
 mouse-down
 wait-serial "selected b.txt," 10
@@ -99,7 +96,7 @@ mouse-to 211 779
 wait-serial "desktop| window 2 brought to the front by resting on it with what is carried" 10
 mouse-to 300 400
 wait-serial "desktop| carried over window 2: use" 10
-sleep 300
+wait-idle
 shot p5-drag-windows-minimized
 mouse-up
 wait-serial "desktop| dropped on window 2" 10
@@ -129,12 +126,10 @@ mouse-to 407 779
 mouse-click
 wait-serial "desktop| preview of File Explorer: Work - File Explorer | Other - File Explorer" 10
 mouse-to 301 660
-sleep 300
 mouse-click
 wait-serial "desktop| press Left at 301 660: Preview(Some(Card(0)))" 10
 wait-serial "desktop| preview closed" 10
 wait-serial "desktop| focus 3 " 10
-sleep 300
 
 # A file rests on the button of the two: their pictures come up. It rests
 # on the picture of the second: that window comes to the front. Over its
@@ -147,25 +142,24 @@ wait-serial "desktop| carrying from window 3: c.txt" 10
 wait-serial "desktop| carried over the desktop: move" 10
 mouse-to 407 779
 wait-serial "desktop| preview of File Explorer: Work - File Explorer | Other - File Explorer" 10
-sleep 400
+wait-idle
 shot p5-drag-windows-pictures
 mouse-to 513 660
 wait-serial "desktop| window 4 brought to the front by resting on it with what is carried" 10
 wait-serial "desktop| preview closed" 10
 mouse-to 600 420
-wait-serial "explorer| letting go here: move into /Home/Other" 10
+wait-aside "explorer| letting go here: move into /Home/Other" 10
 wait-serial "desktop| carried over window 4: move" 10
-sleep 300
+wait-idle
 shot p5-drag-windows-move
 key-down ctrl
-wait-serial "explorer| letting go here: copy into /Home/Other" 10
+wait-aside "explorer| letting go here: copy into /Home/Other" 10
 wait-serial "desktop| carried over window 4: copy" 10
-sleep 300
+wait-idle
 shot p5-drag-windows-copy
 key-up ctrl
-wait-serial "explorer| letting go here: move into /Home/Other" 10
+wait-aside "explorer| letting go here: move into /Home/Other" 10
 wait-serial "desktop| carried over window 4: move" 10
-sleep 300
 mouse-up
 wait-serial "desktop| dropped on window 4" 10
 wait-serial "explorer| moved c.txt into /Home/Other" 10
@@ -177,21 +171,18 @@ wait-log "explorer| the drag is over, it was taken: selected c.txt" 10
 # the next click does what a click does.
 mouse-to 600 256
 mouse-down
-sleep 200
 mouse-to 600 420
 wait-serial "desktop| carrying from window 4: c.txt" 10
-sleep 300
 key alt-tab
 wait-serial "desktop| the carrying was called off: another window was asked for" 10
 wait-serial "desktop| focus 3 " 10
 wait-log "explorer| the drag is over, nothing took it: selected c.txt" 10
 mouse-up
-sleep 400
 mouse-to 400 226
 mouse-click
 wait-serial "desktop| press Left at 400 226: Client(3)" 10
 wait-serial "selected a.txt," 10
-sleep 300
+wait-idle
 shot p5-drag-windows-after
 
 key ctrl-esc

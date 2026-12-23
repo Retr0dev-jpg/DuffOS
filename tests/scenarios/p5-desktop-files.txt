@@ -8,10 +8,9 @@
 # question.
 # Properties are shown for one thing and for several.
 option features test-mirror
-wait-serial "Started desktop (1280x800, no window is open)" 120
+wait-aside "Started desktop (1280x800, no window is open)" 120
 wait-serial "icons| /Home/Desktop: 7 icons (Computer, Home, Documents, Notepad, Command Prompt, Settings, Recycle Bin)" 20
 wait-log "desktop| focus desktop" 10
-sleep 300
 
 # A folder, made where the menu was asked for, with its name ready to be
 # typed over.
@@ -19,7 +18,7 @@ mouse-to 832 148
 mouse-right-click
 wait-serial "icons| menu of the desktop" 10
 wait-serial "desktop| menu at 832 148: View | Sort by | Refresh | New | Paste | Paste shortcut | Open the folder Desktop | Settings" 10
-sleep 300
+wait-idle
 shot p5-files-menu
 # "New" has a menu of its own: the arrow to the right opens it, with
 # "Folder" marked.
@@ -34,7 +33,7 @@ wait-serial "desktop| menu chose New > Folder" 10
 wait-serial "icons| made /Home/Desktop/New folder" 10
 wait-serial "desktop| icon New folder selected" 10
 wait-serial "icons| a name for New folder" 10
-sleep 300
+wait-idle
 shot p5-files-new-folder
 type "Work"
 key ret
@@ -56,7 +55,7 @@ wait-serial "desktop| menu chose New > Text file" 10
 wait-serial "icons| made /Home/Desktop/New text file.txt" 10
 wait-serial "icons| a name for New text file.txt" 10
 type "plan"
-sleep 300
+wait-idle
 shot p5-files-new-text
 key ret
 wait-serial "icons| renamed /Home/Desktop/New text file.txt to /Home/Desktop/plan.txt" 10
@@ -108,7 +107,7 @@ key ret
 wait-serial "icons| the name stays New folder" 10
 wait-serial "icons| tells: This name is taken: There is already something called work on the desktop. Choose another name." 10
 wait-serial "message| This name is taken: There is already something called work on the desktop. Choose another name. [OK]" 10
-sleep 300
+wait-idle
 shot p5-files-name-taken
 key ret
 wait-serial "message| answer: OK" 10
@@ -142,7 +141,7 @@ key ctrl-v
 wait-serial "icons| pasted Notepad - copy.link, Work - copy, list - copy.txt into /Home/Desktop" 10
 wait-serial "icons| /Home/Desktop: 13 icons (" 10
 wait-serial "desktop| icons selected: 3 things (" 10
-sleep 300
+wait-idle
 shot p5-files-pasted
 # Pasted from the menu, the first of them goes where the menu was asked
 # for.
@@ -164,7 +163,7 @@ wait-serial "desktop| icons selected: 3 things (" 10
 # Cut, and pasted into a folder: Ctrl+X, the folder opened, Ctrl+V there.
 key ctrl-x
 wait-serial "icons| 3 things move to where you paste them." 10
-sleep 300
+wait-idle
 shot p5-files-cut
 mouse-to 832 148
 mouse-double-click
@@ -186,7 +185,7 @@ mouse-down
 wait-serial "desktop| icon list.txt selected" 10
 mouse-to 832 148
 wait-serial "icons| dragging list.txt" 10
-sleep 300
+wait-idle
 shot p5-files-onto-folder
 mouse-up
 wait-serial "icons| moved list.txt into /Home/Desktop/Work" 10
@@ -228,7 +227,7 @@ wait-serial "desktop| icons selected: 2 things (New folder, list.txt), the mark 
 key shift-delete
 wait-serial "icons| asks: Delete these 2 things?: Do you want to delete New folder and list.txt? They cannot be brought back." 10
 wait-serial "message| Delete these 2 things?: Do you want to delete New folder and list.txt? They cannot be brought back. [Delete | Cancel]" 10
-sleep 300
+wait-idle
 shot p5-files-delete
 key ret
 wait-serial "message| answer: Delete" 10
@@ -246,7 +245,7 @@ wait-serial "icons| tells: Properties: Name: Work / Kind: Folder / Location: Com
 wait-serial "message| Properties: Name: Work Kind: Folder Location: Computer > Home > Desktop Contains: 3 files, 1 folder Size: " 10
 # Six lines: the window of the message asks for the height they need.
 wait-serial "desktop| window 6 frame 222 198 462 227" 10
-sleep 400
+wait-idle
 shot p5-files-properties
 key ret
 wait-serial "message| answer: OK" 10
@@ -256,7 +255,7 @@ key ctrl-a
 wait-serial "desktop| icons selected: 11 things (" 10
 key alt-ret
 wait-serial "icons| tells: Properties: Selected: 11 things (9 files, 2 folders) / Location: Computer > Home > Desktop / Contains: 12 files, 3 folders / Size: " 10
-sleep 400
+wait-idle
 shot p5-files-properties-all
 key ret
 wait-serial "message| answer: OK" 10

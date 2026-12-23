@@ -43,7 +43,7 @@ wait-serial "shell| First copy: the second copy (program " 20
 wait-serial "shell| First copy: the registry told me of a change after " 20
 wait-serial "shell| A program can wait for a part of the registry to change." 20
 wait-serial "shell? /samples> " 20
-sleep 400
+wait-idle
 shot p4-registry-programs
 
 # What is not its own a program cannot change, and what is no key or no

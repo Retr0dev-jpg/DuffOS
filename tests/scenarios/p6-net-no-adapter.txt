@@ -11,13 +11,13 @@ wait-log "Started desktop (" 20
 expect-serial "[ INFO ] No network adapter found; the network is not used"
 mouse-to 1101 779
 wait-serial "desktop| network sign says: No network adapter" 10
-sleep 300
+wait-idle
 shot p6-net-no-adapter-sign
 mouse-click
 wait-serial "desktop| network sign: opens Settings on its page Network" 10
 wait-serial "Started settings (window 3, opening network)" 20
 wait-serial "settings| Network: no network adapter that DuffOS knows; adapter none; address none; gateway none, DNS none; set from a DHCP server; name duffos; time from the network yes, keyboard on Pages" 20
-sleep 500
+wait-idle
 shot p6-net-no-adapter-settings
 # There is nothing to renew: the keyboard goes to the switch first.
 key tab
@@ -26,7 +26,7 @@ wait-serial "keyboard on Network(Automatic)" 10
 key ctrl-shift-esc
 wait-serial "Started task manager (window 4)" 20
 wait-serial "taskmgr| network: no adapter" 20
-sleep 1200
+wait-idle
 shot p6-net-no-adapter-task-manager
 reject-serial "[FAILED]"
 reject-serial "[ WARN ]"
