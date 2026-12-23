@@ -56,9 +56,11 @@ reject-serial "[FAILED]"
 reject-serial "[ WARN ]"
 reject-serial "kernel panic"
 
-# In the middle of it.
+# In the middle of it, whatever the speed of the computer is: the disk takes 1 MB in a
+# second now, so it is at this for a quarter of a minute.
+monitor "block_set_io_throttle disk0 0 0 1000000 0 0 0"
 line "cat c c c c > d"
-sleep 700
+sleep 4000
 quit
 reject-serial "[FAILED]"
 host-file "/tmp/note.txt" "and one line more"
