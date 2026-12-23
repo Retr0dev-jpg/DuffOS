@@ -30,7 +30,7 @@ use crate::arch::cpu;
 use crate::drivers::disk::DiskRef;
 use crate::klog::{self, log_info, log_ok, log_warn};
 use crate::task::{self, TaskId};
-use crate::{fs, time};
+use crate::{fs, sync, time};
 
 /// The folder of the files, and the one it is in, which a volume of an early
 /// DuffOS does not have.
@@ -59,11 +59,12 @@ pub fn expect_warning() {
 }
 
 /// Wakes the task that writes the file if there is a warning it does not know
-/// of. With interrupts masked the caller may hold a lock that this takes as
-/// well. It is left to whoever logs the next line then, or to the task when it
-/// looks by itself.
+/// of. An interrupt handler may do that. Whoever holds a spin lock may not: it
+/// can be one that this takes as well. It is left to whoever logs the next line
+/// then, or to the task when it looks by itself.
 pub fn tell_of_warning() {
-    if KEPT.load(Ordering::Relaxed) && cpu::interrupts_enabled() && WARNING.take() {
+    let may_wake = || cpu::interrupts_enabled() || sync::spin_locks_held() == 0;
+    if KEPT.load(Ordering::Relaxed) && may_wake() && WARNING.take() {
         task::wake(TaskId::KERNEL);
     }
 }
