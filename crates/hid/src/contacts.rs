@@ -104,9 +104,11 @@ impl ContactMap {
                 });
             }
         }
-        // All fingers are in one report; what is somewhere else is not theirs.
+        // A finger is all in one report, and the fingers are in the same one. What
+        // is somewhere else is not theirs.
+        contacts.retain(|contact| contact.places().all(|place| place.report == contact.tip.report));
         let report = contacts.first()?.tip.report;
-        contacts.retain(|contact| contact.places().all(|place| place.report == report));
+        contacts.retain(|contact| contact.tip.report == report);
         let find = |usage| fields.iter().filter(|(_, field)| field.report == report).find_map(|(_, field)| field.find(usage));
         let (count, scan_time) = (find(Usage::CONTACT_COUNT), find(Usage::SCAN_TIME));
         let buttons = [1, 2, 3].map(|id| find(Usage::new(page::BUTTON, id)));
@@ -237,7 +239,10 @@ impl TouchReader {
     /// Goes through the first `used` places for fingers of a report.
     fn contacts(&mut self, used: usize, bytes: &[u8]) {
         let places = &self.map.contacts[..used];
-        let touches = |place: &ContactPlaces| place.tip.read(bytes).is_some_and(|tip| tip != 0);
+        let is_on = |place: Place| place.read(bytes).is_some_and(|value| value != 0);
+        // The hand that rests on the screen is no finger and presses nothing. A
+        // finger that turns out to be part of it counts as lifted.
+        let touches = |place: &ContactPlaces| is_on(place.tip) && place.confidence.is_none_or(is_on);
         // Without a number of its own a finger is where it was the last time.
         let id = |index: usize| places[index].id.and_then(|place| place.read(bytes)).unwrap_or(index as i64);
         let first = places.iter().position(touches);

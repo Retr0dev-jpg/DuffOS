@@ -886,6 +886,21 @@ mod tests {
     }
 
     #[test]
+    fn as_many_controls_as_there_are_places() {
+        // X, Y and the wheel, and room for two numbers: there is no wheel.
+        let field = &fields(&[0x25, 0x01, 0x09, 0x30, 0x09, 0x31, 0x09, 0x38, 0x75, 0x08, 0x95, 0x02, 0x81, 0x02])[0];
+        assert_eq!([Usage::X, Usage::Y, Usage::WHEEL].map(|usage| field.find(usage).is_some()), [true, true, false]);
+        // Two buttons and room for four: the last one stands for the rest.
+        let field = &fields(&[0x25, 0x01, 0x05, 0x09, 0x19, 0x01, 0x29, 0x02, 0x75, 0x01, 0x95, 0x04, 0x81, 0x02])[0];
+        let on = |report: u8| {
+            let mut on = Vec::new();
+            field.each_on(&[report], &mut |usage| on.push(usage.id));
+            on
+        };
+        assert_eq!((on(0b0001), on(0b1010), on(0b1_0000)), (vec![1], vec![2, 2], vec![]));
+    }
+
+    #[test]
     fn settings_are_put_away_and_taken_back() {
         let items = [
             0x25, 0x01, 0x75, 0x01, 0x95, 0x01, 0xA4, 0x05, 0x09, 0x25, 0x7F, 0x75, 0x07, 0x09, 0x01, 0x81, 0x02, 0xB4, 0x09, 0x30, 0x81, 0x02,

@@ -131,6 +131,11 @@ fn damaged_reports_of_a_keyboard_change_nothing() {
     // were down stay down.
     assert_eq!(typed(&mut reader, &[0x02, 0, 1, 1, 1, 1, 1, 1]), []);
     assert_eq!(typed(&mut reader, &[0, 0, 0x04, 0x05, 0, 0, 0, 0]), []);
+    // Every error counts, also in one place only and with keys beside it.
+    for error in 1..=3 {
+        assert_eq!(typed(&mut reader, &[0x02, 0, 0x04, error, 0x07, 0, 0, 0]), []);
+    }
+    assert_eq!(typed(&mut reader, &[0, 0, 0x04, 0x05, 0, 0, 0, 0]), []);
     for length in 0..8 {
         assert_eq!(typed(&mut reader, &[0; 8][..length]), []);
     }
@@ -300,6 +305,43 @@ fn tablets() {
 }
 
 #[test]
+fn a_mouse_that_is_a_tablet_too() {
+    // Two reports of one device, as a server has them that is worked at from far
+    // away: a movement with two buttons, and a place with three and a wheel.
+    let descriptor = [
+        0x05, 0x01, 0x09, 0x02, 0xA1, 0x01, 0x85, 0x01, 0x05, 0x09, 0x19, 0x01, 0x29, 0x02, 0x25, 0x01, 0x75, 0x01, 0x95, 0x02, 0x81, 0x02,
+        0x95, 0x06, 0x81, 0x01, 0x05, 0x01, 0x09, 0x30, 0x09, 0x31, 0x15, 0x81, 0x25, 0x7F, 0x75, 0x08, 0x95, 0x02, 0x81, 0x06, 0x85, 0x02,
+        0x05, 0x09, 0x19, 0x01, 0x29, 0x03, 0x15, 0x00, 0x25, 0x01, 0x75, 0x01, 0x95, 0x03, 0x81, 0x02, 0x95, 0x05, 0x81, 0x01, 0x05, 0x01,
+        0x09, 0x30, 0x09, 0x31, 0x26, 0xFF, 0x7F, 0x75, 0x10, 0x95, 0x02, 0x81, 0x02, 0x09, 0x38, 0x15, 0x81, 0x25, 0x7F, 0x75, 0x08, 0x95,
+        0x01, 0x81, 0x06, 0xC0,
+    ];
+    assert_eq!(names(&roles_of(&descriptor)), ["tablet"]);
+    let mut device = pointer(&descriptor);
+    assert_eq!((device.map().buttons(), device.map().has_wheel(), device.map().has_pan()), (3, true, false));
+    assert_eq!(device.report(&[1, 0x01, 5, 0xFD]), moved(5, -3, 0, 0, 0x01));
+    // The button that one report holds down is not let go by the other.
+    assert_eq!(device.report(&[2, 0x00, 0xFF, 0x7F, 0, 0, 0]), placed(65535, 0, 0, 0x01));
+    assert_eq!(device.report(&[2, 0x04, 0xFF, 0x7F, 0, 0, 0xFF]), placed(65535, 0, 1, 0x05));
+    assert_eq!(device.report(&[1, 0x00, 0, 0]), moved(0, 0, 0, 0, 0x04));
+    assert_eq!(device.report(&[1, 0x00, 0, 0]), None);
+    assert_eq!(device.report(&[2, 0x00, 0, 0, 0, 0]), None);
+    assert_eq!(device.release_all(), placed(65535, 0, 0, 0));
+}
+
+#[test]
+fn a_tablet_with_nothing_but_a_tip() {
+    let descriptor = [
+        0x05, 0x0D, 0x09, 0x01, 0xA1, 0x01, 0x09, 0x20, 0xA1, 0x00, 0x09, 0x42, 0x25, 0x01, 0x75, 0x08, 0x95, 0x01, 0x81, 0x02, 0x05, 0x01,
+        0x09, 0x30, 0x09, 0x31, 0x25, 0x64, 0x95, 0x02, 0x81, 0x02, 0xC0, 0xC0,
+    ];
+    assert_eq!(names(&roles_of(&descriptor)), ["tablet"]);
+    let mut tablet = pointer(&descriptor);
+    assert_eq!((tablet.map().buttons(), tablet.map().has_wheel()), (1, false));
+    assert_eq!(tablet.report(&[1, 100, 0]), placed(65535, 0, 0, 0x01));
+    assert_eq!(tablet.report(&[0, 100, 0]), placed(65535, 0, 0, 0));
+}
+
+#[test]
 fn the_pen_tablet_of_qemu_does_not_send_what_it_says() {
     // It announces a number in front and sends none, so nothing is read from its
     // four bytes, whatever they are. That is why it has to be left alone.
@@ -461,6 +503,114 @@ fn more_fingers_than_a_report_has_room_for() {
 }
 
 #[test]
+fn a_hand_on_the_screen_is_no_finger() {
+    let map = contacts(samples::TOUCHPAD);
+    // Whether it is a finger, whether it touches, and its number.
+    let contact = |is_finger: u8, tip: u8, id: u8, x: u8| vec![is_finger | tip << 1 | id << 2, x, 0, 0, 0];
+    let report = |first: Vec<u8>, second: Vec<u8>, count: u8| [vec![1], first, second, vec![0; 5], vec![0, 0], vec![count, 0]].concat();
+    let none = || vec![0; 5];
+    let mut reader = TouchReader::new(map);
+    // The hand comes first and stays; the finger beside it is followed.
+    assert_eq!(reader.report(&report(contact(0, 1, 0, 255), none(), 1)), None);
+    assert_eq!(reader.report(&report(contact(0, 1, 0, 255), contact(1, 1, 1, 0), 2)), placed(0, 0, 0, 1));
+    assert_eq!(reader.report(&report(contact(0, 1, 0, 255), contact(1, 0, 1, 0), 2)), placed(0, 0, 0, 0));
+    assert_eq!(reader.report(&report(contact(0, 1, 0, 255), contact(1, 1, 2, 0), 2)), placed(0, 0, 0, 1));
+    // What was taken for a finger turns out to be the hand: it lets go, where it
+    // was the last time.
+    assert_eq!(reader.report(&report(contact(0, 1, 0, 255), contact(0, 1, 2, 255), 2)), placed(0, 0, 0, 0));
+    assert_eq!(reader.report(&report(contact(0, 0, 0, 255), contact(0, 0, 2, 255), 2)), None);
+}
+
+#[test]
+fn fingers_that_come_and_go_as_they_like() {
+    // Up to four fingers, in reports with room for three. What the reader says is
+    // held against what is known here about all of them at once.
+    let map = contacts(samples::TOUCHPAD);
+    let mut reader = TouchReader::new(map);
+    let mut dice = Dice(9);
+    let mut hand: [Option<u8>; 4] = [None; 4];
+    let (mut followed, mut is_gone, mut at): (Option<usize>, _, _) = (None, false, 0);
+    let (mut buttons, mut x) = (0, 0);
+    let mut touches = 0;
+    for _ in 0..50_000 {
+        let before = hand;
+        for finger in &mut hand {
+            match dice.below(5) {
+                0 | 1 => *finger = None,
+                2 => *finger = Some(dice.next() as u8),
+                _ => {}
+            }
+        }
+        // The places are given out as the device likes. A finger that was lifted is
+        // named once more, or not at all.
+        let mut order = [0, 1, 2, 3];
+        (1..4).for_each(|index| order.swap(index, dice.below(index + 1)));
+        let says_goodbye = dice.below(2) == 0;
+        let named: Vec<usize> = order.into_iter().filter(|&id| hand[id].is_some() || (says_goodbye && before[id].is_some())).collect();
+
+        // The first finger that touches while none did is followed until it goes. The
+        // others begin nothing before all of them are gone.
+        match followed {
+            Some(id) if hand[id].is_none() => (followed, is_gone) = (None, true),
+            None if !is_gone => {
+                followed = named.iter().copied().find(|&id| hand[id].is_some());
+                touches += u32::from(followed.is_some());
+            }
+            _ => {}
+        }
+        is_gone &= hand.iter().any(Option::is_some);
+        if let Some(id) = followed {
+            at = hand[id].unwrap();
+        }
+
+        let mut count = named.len() as u8;
+        let mut changes = 0;
+        for fingers in named.chunks(3).chain(named.is_empty().then_some(&[][..])) {
+            let mut report = vec![1];
+            for &id in fingers {
+                let number = (id as u8) << 2;
+                report.extend(hand[id].map_or([1 | number, 0, 0, 0, 0], |x| [3 | number, x, 0, 0, 0]));
+            }
+            // What stands in the places that are not used is of no interest.
+            report.resize_with(18, || dice.next() as u8);
+            report.extend([count, 0]);
+            count = 0;
+            if let Some(change) = reader.report(&report) {
+                let Motion::Absolute { x: place, .. } = change.motion else { panic!("a finger is at a place") };
+                changes += u32::from(change.buttons != buttons);
+                (buttons, x) = (change.buttons, place);
+            }
+        }
+        assert_eq!((buttons, x), (u8::from(followed.is_some()), (u32::from(at) * 65535 / 4095) as u16));
+        assert!(changes <= 1);
+    }
+    assert!(touches > 5000, "{touches}");
+}
+
+#[test]
+fn a_finger_that_is_not_in_one_report_is_none() {
+    // A screen with fingers, each a list of: number of a report, page, usage.
+    let screen = |fingers: &[&[[u8; 3]]]| {
+        let mut bytes = vec![0x05, 0x0D, 0x09, 0x04, 0xA1, 0x01, 0x25, 0x64, 0x75, 0x08, 0x95, 0x01];
+        for finger in fingers {
+            bytes.extend([0x05, 0x0D, 0x09, 0x22, 0xA1, 0x02]);
+            for &[number, page, usage] in *finger {
+                bytes.extend([0x85, number, 0x05, page, 0x09, usage, 0x81, 0x02]);
+            }
+            bytes.push(0xC0);
+        }
+        // How many fingers there are, in the first report.
+        bytes.extend([0x85, 0x01, 0x05, 0x0D, 0x09, 0x54, 0x81, 0x02, 0xC0]);
+        bytes
+    };
+    let torn = [[1, 0x0D, 0x42], [2, 0x01, 0x30], [2, 0x01, 0x31]];
+    let whole = [[3, 0x0D, 0x42], [3, 0x01, 0x30], [3, 0x01, 0x31]];
+    assert_eq!(roles_of(&screen(&[&torn])), []);
+    let map = contacts(&screen(&[&torn, &whole]));
+    assert_eq!((map.report, map.contacts.len(), map.count), (3, 1, None));
+}
+
+#[test]
 fn a_touch_screen_that_does_not_count() {
     // One finger, no number, no count: tip and place, as the first ones had it.
     let descriptor = [
@@ -520,6 +670,10 @@ fn what_is_no_use_to_anybody_has_no_role() {
     // What only its maker understands, even if it has keys and a place.
     let mut keyboard = samples::BOOT_KEYBOARD.to_vec();
     keyboard.splice(0..2, [0x06, 0x00, 0xFF]);
+    assert_eq!(roles_of(&keyboard), []);
+    // A list with nothing in it but the errors of a keyboard, and no modifiers.
+    let mut keyboard = samples::BOOT_KEYBOARD.to_vec();
+    (keyboard[9], keyboard[11], keyboard[59]) = (0x00, 0x00, 0x03);
     assert_eq!(roles_of(&keyboard), []);
     // Buttons that do not move are no mouse.
     let mut mouse = samples::BOOT_MOUSE.to_vec();
