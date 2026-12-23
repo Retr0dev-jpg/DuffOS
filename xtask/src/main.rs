@@ -155,6 +155,8 @@ OPTIONS for test and script:
     --disk-bus <bus>     Attach the disk of every machine by sata, usb, usb2 or nvme whose
                          scenario does not say itself how (`option disk-bus ...`), to
                          run whole sessions on such a disk
+    --patience <n>       Wait n times as long as the scenarios say for what they wait for,
+                         on a computer that is busy with other things
 
 OPTIONS for vmware:
     --usb                Write another machine (build/vmware-usb/DuffOS.vmx): no SATA disk,
@@ -303,12 +305,23 @@ fn take_flag(args: &mut Vec<String>, name: &str) -> bool {
 
 /// Removes `--smp <n>` from the argument list and returns the number.
 fn take_processors(args: &mut Vec<String>) -> Result<Option<u32>> {
-    let Some(value) = take_option(args, "--smp")? else {
+    take_number(args, "--smp", "how many processors a machine has")
+}
+
+/// Removes `--patience <n>` from the argument list and returns the number.
+fn take_patience(args: &mut Vec<String>) -> Result<Option<u32>> {
+    take_number(args, "--patience", "how many times as long a step waits")
+}
+
+/// Removes an option with a number from 1 on from the argument list and returns
+/// the number, of which `meaning` says what it is.
+fn take_number(args: &mut Vec<String>, name: &str, meaning: &str) -> Result<Option<u32>> {
+    let Some(value) = take_option(args, name)? else {
         return Ok(None);
     };
     match value.parse() {
-        Ok(processors) if processors > 0 => Ok(Some(processors)),
-        _ => Err(format!("--smp takes how many processors a machine has, 1 or more, not {value:?}").into()),
+        Ok(number) if number > 0 => Ok(Some(number)),
+        _ => Err(format!("{name} takes {meaning}, 1 or more, not {value:?}").into()),
     }
 }
 
@@ -325,6 +338,7 @@ fn take_for_all(args: &mut Vec<String>) -> Result<script::ForAll> {
     Ok(script::ForAll {
         processors: take_processors(args)?,
         disk_bus: take_disk_bus(args)?,
+        patience: take_patience(args)?,
     })
 }
 
@@ -493,11 +507,12 @@ mod tests {
     #[test]
     fn what_is_said_about_all_machines_is_taken_out_of_the_words() {
         let words = |text: &str| text.split(' ').map(String::from).collect::<Vec<_>>();
-        let mut args = words("m4-shell --disk-bus nvme m7-disk --smp 2");
+        let mut args = words("m4-shell --disk-bus nvme m7-disk --smp 2 --patience 3");
         let for_all = take_for_all(&mut args).unwrap();
-        assert_eq!((for_all.processors, for_all.disk_bus), (Some(2), Some(Bus::Nvme)));
+        assert_eq!((for_all.processors, for_all.disk_bus, for_all.patience), (Some(2), Some(Bus::Nvme), Some(3)));
         assert_eq!(args, words("m4-shell m7-disk"));
         assert_eq!(take_for_all(&mut words("m4-shell")).unwrap(), script::ForAll::default());
         assert!(take_for_all(&mut words("--disk-bus floppy")).is_err());
+        assert!(take_for_all(&mut words("--patience 0")).is_err());
     }
 }

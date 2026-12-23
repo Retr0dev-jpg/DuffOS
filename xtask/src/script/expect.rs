@@ -295,7 +295,7 @@ impl SerialLog {
 fn wait(runner: &mut Runner, words: &Words, look: Look) -> Result<()> {
     let text = words.text(0)?;
     let expected = Expected::new(text);
-    let deadline = Instant::now() + words.seconds(1, 90)?;
+    let deadline = Instant::now() + runner.time_to_wait(words, 1, 90)?;
     loop {
         // Asked before the log is read, so that nothing QEMU said until its
         // end is missed.
@@ -373,7 +373,7 @@ fn shot(runner: &mut Runner, words: &Words) -> Result<()> {
 fn wait_pixel(runner: &mut Runner, words: &Words) -> Result<()> {
     let (x, y): (usize, usize) = (words.number(0)?, words.number(1)?);
     let wanted = words.text(2)?;
-    let deadline = Instant::now() + words.seconds(3, 10)?;
+    let deadline = Instant::now() + runner.time_to_wait(words, 3, 10)?;
     let file = runner.log.file.with_file_name("screen.ppm");
     loop {
         runner.qmp.pixels(&file.display().to_string())?;
@@ -397,7 +397,7 @@ const LOOKS: u32 = 8;
 const BETWEEN_LOOKS_MS: u64 = 20;
 
 fn wait_idle(runner: &mut Runner, words: &Words) -> Result<()> {
-    let timeout = words.seconds(0, 60)?;
+    let timeout = runner.time_to_wait(words, 0, 60)?;
     let deadline = Instant::now() + timeout;
     let mut before = Vec::new();
     let mut at_rest = 0;
@@ -448,7 +448,7 @@ fn monitor(runner: &mut Runner, words: &Words) -> Result<()> {
 }
 
 fn wait_exit(runner: &mut Runner, words: &Words) -> Result<()> {
-    let deadline = Instant::now() + words.seconds(0, 60)?;
+    let deadline = Instant::now() + runner.time_to_wait(words, 0, 60)?;
     while !runner.vm.has_exited() {
         if Instant::now() >= deadline {
             return Err("timed out waiting for QEMU to exit".into());

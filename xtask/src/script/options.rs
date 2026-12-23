@@ -106,6 +106,8 @@ pub struct ForAll {
     /// How the disk is attached that a machine starts from, if its script does
     /// not say it.
     pub disk_bus: Option<Bus>,
+    /// How many times as long as a script says its steps wait.
+    pub patience: Option<u32>,
 }
 
 impl ForAll {

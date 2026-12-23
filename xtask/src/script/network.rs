@@ -173,7 +173,7 @@ fn lab_step(runner: &mut Runner, words: &Words) -> Result<()> {
 }
 
 fn wait_lab(runner: &mut Runner, words: &Words) -> Result<()> {
-    let (text, timeout) = (words.text(0)?, words.seconds(1, 30)?);
+    let (text, timeout) = (words.text(0)?, runner.time_to_wait(words, 1, 30)?);
     let expected = Expected::new(text);
     let known = runner.numbers.clone();
     let mut numbers = None;

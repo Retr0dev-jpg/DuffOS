@@ -230,11 +230,19 @@ struct Runner {
     disks: disk::FromTheHost,
     /// The other end of the network cable, if the runner plays it.
     lab: Option<Lab>,
+    /// How many times as long as the script says a step waits.
+    patience: u32,
 }
 
 impl Runner {
     fn say(&self, text: &str) {
         self.output.line(&format!("[{:7.2}s] {text}", self.started.elapsed().as_secs_f64()));
+    }
+
+    /// How long a step waits at most: the seconds that are the word with this
+    /// index, or `default` without one, times the patience of the runner.
+    fn time_to_wait(&self, words: &Words, index: usize, default: u64) -> Result<Duration> {
+        Ok(words.seconds(index, default)?.saturating_mul(self.patience))
     }
 
     /// Runs a monitor command that says nothing unless something is wrong.
@@ -322,6 +330,7 @@ pub fn run_in(
         pointer: input::Pointer::new(&options),
         disks,
         lab,
+        patience: for_all.patience.unwrap_or(1),
     };
 
     for Command { line_number, step, words } in &commands {
