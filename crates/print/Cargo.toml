@@ -3,7 +3,7 @@ name = "duffos-print"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
-description = "Pages for paper: what a program draws, in the languages printers read, and as PDF."
+description = "Pages for paper: what a program draws, in the languages printers read, and as PDF; and how a printer on the network is spoken to."
 
 [dependencies]
 # The canvas a page is drawn on, and the letters.

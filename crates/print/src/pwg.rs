@@ -7,7 +7,7 @@
 //! the line follow in runs. Numbers begin with their highest byte.
 //!
 //! The head has some 40 fields. What is 0 in it is for the printer to choose, and
-//! most of it is said in the request that brings the document. So
+//! most of it is said in the request that brings the document ([`crate::ipp`]). So
 //! only what the picture is made of is filled in, and what the back of a sheet needs.
 
 use alloc::vec;

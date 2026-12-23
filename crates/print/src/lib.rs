@@ -13,6 +13,9 @@
 //!   a program leaves behind for the one that sends it, so it is read here as well.
 //! * [`urf`], [`pcl`], [`ps`], [`pdf`]: the other languages. Of a PDF the pages can be
 //!   read again, for the tests of the system.
+//! * [`ipp`]: how a printer on the network is spoken to.
+//! * [`id`]: who a printer behind a cable is, and which language it reads.
+//! * [`trouble`]: what is wrong with a printer, in words.
 //!
 //! ```
 //! use duffos_print::page::{Colours, Document, Page, Paper, Shape};
@@ -64,6 +67,8 @@
 
 extern crate alloc;
 
+pub mod id;
+pub mod ipp;
 mod packbits;
 pub mod page;
 pub mod pcl;
@@ -72,6 +77,7 @@ pub mod ps;
 pub mod pwg;
 pub mod raster;
 pub mod text;
+pub mod trouble;
 pub mod urf;
 
 use alloc::boxed::Box;
@@ -213,7 +219,7 @@ impl Source for &[u8] {
     }
 }
 
-/// Why a document cannot be read. The text reads on after
+/// Why a document, or the answer of a printer, cannot be read. The text reads on after
 /// "The document cannot be printed: ".
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PrintError {
