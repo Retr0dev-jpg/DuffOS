@@ -7,6 +7,7 @@
 //! * a linear framebuffer from the Graphics Output Protocol,
 //! * the address of the ACPI root pointer from the configuration table,
 //! * where its own image was loaded,
+//! * what it was started from and what it was told to do ([`origin`]),
 //! * the live image, if the volume it was started from carries one,
 //! * random numbers, if the firmware has a generator,
 //! * the final memory map.
@@ -39,6 +40,8 @@ use crate::drivers::framebuffer::{FramebufferInfo, PixelLayout};
 use crate::mm::memmap::PAGE_SIZE;
 use crate::util::{FixedString, Mib};
 use crate::{registry, settings};
+
+pub mod origin;
 
 /// The largest size the kernel takes when neither the user nor the screen
 /// says which one to use.
@@ -401,9 +404,23 @@ fn path_of_disk(path: &DevicePath) -> &[u8] {
     path.as_bytes().get(..total - last).unwrap_or(&[])
 }
 
-/// Lets `searches` see a text file on a volume, which the firmware reads piece
-/// by piece. `Ok(false)` if the volume has no such file.
-fn search_file(volume: Handle, path: &CStr16, searches: &mut [TextSearch<'_>]) -> Result<bool, Status> {
+/// Asks the firmware for the volume the kernel was started from.
+fn boot_volume() -> Option<Handle> {
+    let agent = boot::image_handle();
+    let params = OpenProtocolParams {
+        handle: agent,
+        agent,
+        controller: None,
+    };
+    // SAFETY: GetProtocol on our own image handle; the protocol is only read,
+    // and only within this function.
+    let image = unsafe { boot::open_protocol::<LoadedImage>(params, OpenProtocolAttributes::GetProtocol) }.ok()?;
+    image.get()?.device()
+}
+
+/// Shows `take` a file on a volume, up to `limit` bytes of it, which the
+/// firmware reads piece by piece. `Ok(false)` if the volume has no such file.
+fn read_pieces(volume: Handle, path: &CStr16, limit: usize, take: &mut dyn FnMut(&[u8])) -> Result<bool, Status> {
     let params = OpenProtocolParams {
         handle: volume,
         agent: boot::image_handle(),
@@ -423,15 +440,13 @@ fn search_file(volume: Handle, path: &CStr16, searches: &mut [TextSearch<'_>]) -
     };
     let mut file = handle.into_regular_file().ok_or(Status::UNSUPPORTED)?;
     let mut piece = [0u8; PIECE_BYTES];
-    // The registry reads no file that is larger than this; what follows in
-    // one that is says nothing here either.
-    let mut left = duffos_registry::MAX_FILE_BYTES;
+    let mut left = limit;
     while left > 0 {
-        match file.read(&mut piece) {
+        match file.read(&mut piece[..left.min(PIECE_BYTES)]) {
             Ok(0) => break,
             Ok(read) => {
-                searches.iter_mut().for_each(|search| search.push(&piece[..read]));
-                left = left.saturating_sub(read);
+                take(&piece[..read]);
+                left -= read;
             }
             Err(error) => return Err(error.status()),
         }
@@ -464,15 +479,11 @@ pub fn stored_screen_size(processors: &mut u32) -> StoredScreen {
         agent,
         controller: None,
     };
-    // SAFETY: GetProtocol on our own image handle and on the handles of
-    // volumes; the protocols are only read, and only within this function.
-    let boot_volume = unsafe { boot::open_protocol::<LoadedImage>(get(agent), OpenProtocolAttributes::GetProtocol) }
-        .ok()
-        .and_then(|image| image.get().and_then(LoadedImage::device));
-    let Some(boot_volume) = boot_volume else {
+    let Some(boot_volume) = boot_volume() else {
         return StoredScreen::NoVolume;
     };
-    // SAFETY: as above.
+    // SAFETY: GetProtocol on the handles of volumes; the protocols are only
+    // read, and only within this function.
     let Ok(boot_path) = (unsafe { boot::open_protocol::<DevicePath>(get(boot_volume), OpenProtocolAttributes::GetProtocol) })
     else {
         return StoredScreen::NoVolume;
@@ -496,7 +507,11 @@ pub fn stored_screen_size(processors: &mut u32) -> StoredScreen {
         }
         for stored_in in StoredIn::ALL {
             let mut searches = [TextSearch::new(stored_in.key()), TextSearch::new(PROCESSORS_IN_FILE)];
-            match search_file(volume, stored_in.firmware_path(), &mut searches) {
+            // The registry reads no file that is larger than this; what
+            // follows in one that is says nothing here either.
+            let limit = duffos_registry::MAX_FILE_BYTES;
+            let mut take = |piece: &[u8]| searches.iter_mut().for_each(|search| search.push(piece));
+            match read_pieces(volume, stored_in.firmware_path(), limit, &mut take) {
                 // A value that is no size leaves the choice to the system,
                 // like no value at all; the settings say later in the boot
                 // what is wrong with it.
@@ -637,20 +652,10 @@ fn free_memory() -> u64 {
 /// root file system along; `Ok(None)` means that the boot volume carries no
 /// such image, which is the case on an ordinary disk.
 pub fn load_live_image() -> Result<Option<LiveImage>, LiveImageError> {
-    let agent = boot::image_handle();
-    let params = OpenProtocolParams {
-        handle: agent,
-        agent,
-        controller: None,
-    };
-    // SAFETY: GetProtocol on our own image handle; the protocol is only used
-    // within this function, while boot services run.
-    let image = unsafe { boot::open_protocol::<LoadedImage>(params, OpenProtocolAttributes::GetProtocol) }
-        .map_err(|_| LiveImageError::NoBootVolume)?;
-    let device = image.get().and_then(LoadedImage::device).ok_or(LiveImageError::NoBootVolume)?;
+    let device = boot_volume().ok_or(LiveImageError::NoBootVolume)?;
     let params = OpenProtocolParams {
         handle: device,
-        agent,
+        agent: boot::image_handle(),
         controller: None,
     };
     // SAFETY: GetProtocol leaves the volume with the firmware's own drivers,

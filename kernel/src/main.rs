@@ -56,6 +56,7 @@ fn kernel_main() -> ! {
     let handoff = start::firmware::take_over_from_firmware();
     start::processor::set_up_cpu();
     start::memory::set_up_memory(&handoff);
+    start::firmware::report_origin(&handoff);
     start::processor::set_up_platform(&handoff);
     start::processor::start_scheduler();
     // Before the first program, and before anything that needs a number

@@ -1,0 +1,35 @@
+# DuffOS on the disk of a computer, and on a stick that somebody puts in to
+# repair it. The firmware starts from the stick, so the volume on the stick is
+# the root, although the SATA disk has the lower number and a volume with the
+# same name. Nothing is written to the SATA disk.
+#
+# Both disks are copies of one image: the identifiers of their partitions are
+# the same, and only the port says which of them the kernel came from. (The
+# stick is a second view of the same image file, which QEMU does not let it
+# change.)
+option features test-mirror,start-windows
+option usb
+option qemu -drive id=stick,if=none,format=raw,snapshot=on,file=duffos.img -device usb-storage,id=usb-stick,drive=stick,bus=xhci.0,bootindex=0
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+expect-serial "[ INFO ] Started from partition 1 of a USB disk on port 1"
+expect-serial "[  OK  ] Detected USB disk on port 1 as disk 1 (QEMU QEMU HARDDISK, 128.0 MiB, 262144 sectors)"
+expect-serial "[ INFO ] Several disks have the volume that is meant; the port says which of them the system was started from"
+expect-serial "[  OK  ] The system was started from disk 1; its volume is used"
+expect-serial "[ INFO ] Disk 0 partition 2 is not used: disk 1 already provides the root file system"
+expect-serial "[  OK  ] Mounted FAT32 volume \"DUFFOS\" as / (disk 1, partition 2; 84.6 MiB total, {n} MiB free, 512-byte clusters)"
+
+line "echo on the stick > tmp/where.txt"
+wait-serial "shell? /> " 20
+line "cat tmp/where.txt"
+wait-serial "shell| on the stick" 20
+wait-serial "shell? /> " 20
+
+line "shutdown"
+wait-exit 60
+expect-serial "[  OK  ] Unmounted / (volume marked clean)"
+expect-serial "[  OK  ] Stopped storage driver (2 disks)"
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"
+host-missing "/tmp/where.txt"

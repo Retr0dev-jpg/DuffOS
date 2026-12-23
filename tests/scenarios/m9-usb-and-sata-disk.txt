@@ -1,14 +1,14 @@
 # Milestone 9: a SATA disk and a USB disk that both carry DuffOS, as when
 # the system is installed on the disk of a computer and a stick with the
-# same image is left in a socket. (The stick is a second view of the same
-# image file, which QEMU does not let it change.)
+# same image is left in a socket.
 #
-# The rule must leave no doubt: the disks are numbered SATA first, then
-# USB, and the first disk with a partition named "DuffOS" is the root. The
-# other one is named in the log and left alone.
+# The rule must leave no doubt: the firmware starts from the SATA disk, as
+# it is told to, so the volume on it is the root. The other one is named in
+# the log and left alone. (i1-start-from-stick is the same computer when the
+# firmware starts from the stick.)
 option features test-mirror,start-windows
 option usb
-option qemu -drive id=stick,if=none,format=raw,snapshot=on,file=duffos.img -device usb-storage,id=usb-stick,drive=stick,bus=xhci.0
+option target-disk 128 system usb
 wait-serial "shell? /> " 120
 wait-log "explorer| /Home: 3 items" 20
 expect-serial "Detected SATA disk on AHCI port 0 as disk 0"
@@ -17,6 +17,8 @@ expect-serial "[  OK  ] Detected USB disk on port 1 as disk 1 (QEMU QEMU HARDDIS
 expect-serial "[  OK  ] Started storage driver (AHCI, 1 disk; USB, 1 disk)"
 expect-serial "[  OK  ] Read partition table of disk 0 (GPT, 2 partitions)"
 expect-serial "[  OK  ] Read partition table of disk 1 (GPT, 2 partitions)"
+expect-serial "[ INFO ] Started from partition 1 of a SATA disk on AHCI port 0"
+expect-serial "[  OK  ] The system was started from disk 0; its volume is used"
 expect-serial "[ INFO ] Disk 1 partition 2 is not used: disk 0 already provides the root file system"
 expect-serial "[  OK  ] Mounted FAT32 volume \"DUFFOS\" as / (disk 0, partition 2; 84.6 MiB total, {n} MiB free, 512-byte clusters)"
 
@@ -36,3 +38,5 @@ reject-serial "[FAILED]"
 reject-serial "[ WARN ]"
 reject-serial "kernel panic"
 host-file "/tmp/where.txt" "on the SATA disk"
+host-on target
+host-missing "/tmp/where.txt"

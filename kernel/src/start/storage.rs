@@ -5,13 +5,14 @@ use alloc::boxed::Box;
 use alloc::format;
 use alloc::vec::Vec;
 
+use duffos_boot::origin::{Candidate, Doubt, Origin, Root, Why, choose_root};
 use duffos_fs::block::{BlockDevice, Partition, SECTOR_SIZE};
 use duffos_fs::disk::Place;
 use duffos_fs::fat32::Fat32;
 use duffos_fs::gpt::{self, GptError, GptPartition, Guid};
 use duffos_fs::{FileSystem, FsError, upkeep};
 
-use crate::boot::LiveImage;
+use crate::boot::{LiveImage, origin};
 use crate::drivers::ahci::{self, PortOutcome};
 use crate::drivers::ramdisk::RamDisk;
 use crate::drivers::{disk, pci, usb};
@@ -142,8 +143,18 @@ const ROOT_PARTITION_NAME: &str = "DuffOS";
 
 /// Reads the partition table of every disk and returns the disk number and
 /// the table entry of the root partition.
+///
+/// There can be several: DuffOS on the disk of the computer and on a stick, or
+/// two sticks with the same image. The one that is meant is on the disk the
+/// kernel was started from; [`choose_root`] has the whole rule.
 fn find_root_partition() -> Option<(usize, GptPartition)> {
-    let mut root = None;
+    let start = origin::start();
+    let started_from = start.map_or(&Origin::UNKNOWN, |start| &start.origin);
+    let asked = start.and_then(|start| start.options.root);
+    let mut candidates = Vec::new();
+    let mut partitions = Vec::new();
+    // The first disk with the partition the kernel came from.
+    let mut origin_disk = None;
     for number in 0..disk::count() {
         let Some(mut device) = disk::open(number) else {
             continue;
@@ -173,6 +184,12 @@ fn find_root_partition() -> Option<(usize, GptPartition)> {
             table.partitions.len(),
             if table.partitions.len() == 1 { "partition" } else { "partitions" }
         );
+        let holds_origin = started_from
+            .partition
+            .is_some_and(|origin| table.partitions.iter().any(|partition| origin.is(partition, table.sector_bytes)));
+        if holds_origin && origin_disk.is_none() {
+            origin_disk = Some(number);
+        }
         for partition in table.partitions {
             log_info!(
                 "Disk {number} partition {}: {} \"{}\", {}, first sector {}",
@@ -185,16 +202,68 @@ fn find_root_partition() -> Option<(usize, GptPartition)> {
             if partition.type_guid != Guid::BASIC_DATA || partition.name != ROOT_PARTITION_NAME {
                 continue;
             }
-            match root.as_ref().map(|(first, _)| *first) {
-                None => root = Some((number, partition)),
-                Some(first) => log_info!(
-                    "Disk {number} partition {} is not used: disk {first} already provides the root file system",
-                    partition.number
-                ),
-            }
+            candidates.push(Candidate {
+                disk: number,
+                place: device.place().clone(),
+                guid: partition.unique_guid,
+                holds_origin,
+            });
+            partitions.push(partition);
         }
     }
-    root
+    let root = choose_root(started_from, asked, &candidates)?;
+    let disk = candidates[root.index].disk;
+    report_root(&root, disk, started_from, origin_disk);
+    for (index, (candidate, partition)) in candidates.iter().zip(&partitions).enumerate() {
+        if index != root.index {
+            log_info!(
+                "Disk {} partition {} is not used: disk {disk} already provides the root file system",
+                candidate.disk,
+                partition.number
+            );
+        }
+    }
+    Some((disk, partitions.swap_remove(root.index)))
+}
+
+/// Says in the log why the root is on `disk`, and what there is to doubt about
+/// it. `origin_disk` is the disk with the partition the kernel came from.
+fn report_root(root: &Root, disk: usize, started_from: &Origin, origin_disk: Option<usize>) {
+    match root.doubt {
+        Some(Doubt::NotTheOneAskedFor) => {
+            log_warn!(
+                "Root file system — the volume this start was told to use is on none of the disks; another one named \"{ROOT_PARTITION_NAME}\" is used"
+            );
+        }
+        Some(Doubt::NotWhereStarted) => {
+            match origin_disk {
+                Some(origin_disk) => log_warn!(
+                    "Root file system — disk {origin_disk}, which DuffOS was started from, has no volume named \"{ROOT_PARTITION_NAME}\"; the first one on another disk is used (disk {disk})"
+                ),
+                None => log_warn!(
+                    "Root file system — the disk DuffOS was started from is not among the disks found ({started_from}); the first volume named \"{ROOT_PARTITION_NAME}\" is used (disk {disk})"
+                ),
+            }
+            return;
+        }
+        Some(Doubt::Several) => {
+            log_warn!(
+                "Root file system — several disks have the volume that is meant, and nothing tells them apart; the first of them is used (disk {disk})"
+            );
+            return;
+        }
+        None => {}
+    }
+    match root.why {
+        Why::LiveImage => log_ok!("The system was started from a live medium; the volume it has brought along is used"),
+        Why::Asked => log_ok!("This start was told to use the volume on disk {disk}"),
+        Why::SameDisk => log_ok!("The system was started from disk {disk}; its volume is used"),
+        Why::SamePlace => {
+            log_info!("Several disks have the volume that is meant; the port says which of them the system was started from");
+            log_ok!("The system was started from disk {disk}; its volume is used");
+        }
+        Why::First => log_info!("The first volume named \"{ROOT_PARTITION_NAME}\" is used (disk {disk})"),
+    }
 }
 
 /// Mounts the root file system and starts the file system service.

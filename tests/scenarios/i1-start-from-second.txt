@@ -1,0 +1,31 @@
+# Two SATA disks with DuffOS, one a copy of the other, and the firmware starts
+# from the second one. Its volume is the root, although the first disk has one
+# with the same name and the same identifier: the port decides. (The second
+# disk is another view of the file of the first one, which QEMU does not let it
+# change.)
+option features test-mirror,start-windows
+option media target
+option target-disk 160 system
+option qemu -drive id=second,if=none,format=raw,snapshot=on,file=target.img -device ide-hd,drive=second,bus=ide.4,bootindex=0
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+expect-serial "[ INFO ] Started from partition 1 of a SATA disk on AHCI port 4"
+expect-serial "[  OK  ] Detected SATA disk on AHCI port 2 as disk 0 (QEMU HARDDISK, 160.0 MiB, 327680 sectors)"
+expect-serial "[  OK  ] Detected SATA disk on AHCI port 4 as disk 1 (QEMU HARDDISK, 160.0 MiB, 327680 sectors)"
+expect-serial "[  OK  ] The system was started from disk 1; its volume is used"
+expect-serial "[ INFO ] Disk 0 partition 2 is not used: disk 1 already provides the root file system"
+expect-serial "[  OK  ] Mounted FAT32 volume \"DUFFOS\" as / (disk 1, partition 2; 84.6 MiB total, {n} MiB free, 512-byte clusters)"
+
+line "echo on the second disk > tmp/where.txt"
+wait-serial "shell? /> " 20
+line "cat tmp/where.txt"
+wait-serial "shell| on the second disk" 20
+wait-serial "shell? /> " 20
+
+line "shutdown"
+wait-exit 60
+expect-serial "[  OK  ] Unmounted / (volume marked clean)"
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"
+host-missing "/tmp/where.txt"

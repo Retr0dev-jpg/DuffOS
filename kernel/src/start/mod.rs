@@ -5,6 +5,7 @@
 //! of its own.
 
 use crate::arch::{cpu, percpu, smp};
+use crate::boot::origin::Answers;
 use crate::boot::{ImageInfo, LiveImage, RsdpLocation};
 use crate::drivers::serial;
 use crate::klog::log_fail;
@@ -21,6 +22,8 @@ pub mod user;
 pub struct Handoff {
     pub image: Option<ImageInfo>,
     pub rsdp: Option<RsdpLocation>,
+    /// What the firmware says about this start.
+    pub said: Answers,
     /// The disk image of a live medium, if the kernel was started from one.
     pub live_image: Option<LiveImage>,
     pub memory_map: &'static PhysicalMemoryMap,

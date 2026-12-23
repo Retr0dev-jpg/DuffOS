@@ -3,9 +3,12 @@
 
 use core::fmt::Write;
 
+use duffos_boot::options::Options;
+use duffos_fs::disk::Place;
 use duffos_kcore::display::{Reason, Size};
 
 use super::{Handoff, boot_halt};
+use crate::boot::origin;
 use crate::boot::{self, LiveImageError, ScreenInfo, StoredScreen};
 use crate::drivers::{framebuffer, serial};
 use crate::gui::console;
@@ -35,6 +38,11 @@ pub fn take_over_from_firmware() -> Handoff {
     match image {
         Some(image) => log_info!("Kernel image loaded at {:#x} ({} KiB)", image.base, image.size / 1024),
         None => log_warn!("Kernel image location — Loaded Image Protocol unavailable"),
+    }
+    log_info!("Secure Boot is {}", origin::secure_boot());
+    let (said, unread) = origin::ask();
+    if let Some(status) = unread {
+        log_warn!("Options of this start — the firmware cannot read {} ({status:?})", origin::OPTIONS_NAME);
     }
 
     // The size of the screen can only be asked for now, so the firmware has
@@ -168,9 +176,36 @@ pub fn take_over_from_firmware() -> Handoff {
     Handoff {
         image,
         rsdp,
+        said,
         live_image,
         memory_map,
         processors,
+    }
+}
+
+/// Finds out what the kernel was started from and what it was told to do, from
+/// what the firmware has said. That takes a heap, which is why it comes later
+/// than the rest.
+pub fn report_origin(handoff: &Handoff) {
+    let Some(start) = origin::understand(&handoff.said) else {
+        return;
+    };
+    log_info!("Started from {}", start.origin);
+    if start.origin.place == Place::Unknown {
+        // Whoever reads this can tell what kind of a disk it is, and which
+        // driver is missing.
+        let mut path = FixedString::<256>::new();
+        for byte in handoff.said.path() {
+            let _ = write!(path, "{byte:02x}");
+        }
+        log_info!("The firmware describes it as \"{path}\"");
+    }
+    if start.options != Options::default() {
+        log_info!(
+            "Options of this start: {} (from {})",
+            start.options.text(),
+            if start.options_from_file { origin::OPTIONS_NAME } else { "whoever has started the kernel" }
+        );
     }
 }
 
