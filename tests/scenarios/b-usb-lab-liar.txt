@@ -38,6 +38,13 @@ usb-lab plug two-hundred-interfaces
 wait-serial "[FAILED] USB device on port 5 — its endpoints could not be set up: request does not fit the device" 20
 usb-lab plug control-endpoint
 wait-serial "[FAILED] USB device on port 5 — its endpoints could not be set up: request does not fit the device" 20
+
+# Packets of 2047 bytes, where 64 are the most: its reports have eight all the same,
+# and the keyboard presses Enter.
+usb-lab plug packet-huge
+wait-serial "[  OK  ] Started USB keyboard driver for the device on port 5 (boot protocol, US layout)" 20
+wait-serial "shell! \nshell? /> " 20
+
 usb-lab plug association
 wait-serial "[  OK  ] Detected USB device on port 5: Lab Liar [1209:0003], full-speed, keyboard\n" 20
 wait-serial "[  OK  ] Started USB keyboard driver for the device on port 5 (boot protocol, US layout)" 20

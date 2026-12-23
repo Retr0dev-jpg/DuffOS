@@ -16,6 +16,8 @@
 //! | `interface-twice` | two interfaces have the same number |
 //! | `two-hundred-interfaces` | two hundred keyboards share one endpoint |
 //! | `control-endpoint` | the reports are to come from the control endpoint |
+//! | `packet-zero` | the packets of its reports have no bytes |
+//! | `packet-huge` | they have 2047 bytes, where 64 are the most |
 //! | `association` | 255 interfaces belong together, and one of them is there |
 //! | `no-configuration` | it has nothing that could be selected |
 //! | `many-configurations` | it has 255, with nothing in any that is of use |
@@ -88,6 +90,12 @@ fn boot_keyboard(number: u8, address: u8) -> Vec<u8> {
     [interface(number, 1, 1, 1), hid(63), endpoint(address, INTERRUPT, 8, 10)].concat()
 }
 
+/// The same with packets of another length, on which Enter is pressed.
+fn boot_keyboard_with_packets(packet: u16) -> Story {
+    let body = [interface(0, 1, 1, 1), hid(63), endpoint(REPORTS, INTERRUPT, packet, 10)].concat();
+    Story { reports: vec![vec![0, 0, 0x28, 0, 0, 0, 0, 0], vec![0; 8]], ..Story::with(&body) }
+}
+
 /// The same for a mouse.
 fn boot_mouse(number: u8, address: u8) -> Vec<u8> {
     [interface(number, 1, 2, 1), hid(52), endpoint(address, INTERRUPT, 4, 10)].concat()
@@ -142,6 +150,8 @@ const LIES: &[Lie] = &[
         Story::of(vec![configuration(1, 200, &body)])
     }),
     ("control-endpoint", || Story::with(&boot_keyboard(0, 0x80))),
+    ("packet-zero", || boot_keyboard_with_packets(0)),
+    ("packet-huge", || boot_keyboard_with_packets(2047)),
     ("association", || Story::with(&[vec![8, 0x0B, 1, 255, CLASS_HID, 1, 1, 0], boot_keyboard(0, REPORTS)].concat())),
     ("no-configuration", || Story::of(Vec::new())),
     ("many-configurations", || Story::of(vec![configuration(1, 1, &of_the_maker()); 255])),

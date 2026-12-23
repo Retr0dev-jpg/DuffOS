@@ -23,6 +23,13 @@ wait-serial "[ INFO ] USB input device on port 5 is not used: it is an input dev
 usb-lab plug report-huge
 wait-serial "[ WARN ] USB input device on port 5 — its report descriptor is damaged (byte {n}: a report of more than 1024 bytes); not used" 20
 
+# Packets of no bytes: every report is longer than that. The keyboard presses Enter and
+# lets it go, which is two of them, and nothing comes of it.
+usb-lab plug packet-zero
+wait-serial "[  OK  ] Started USB keyboard driver for the device on port 5 (boot protocol, US layout)" 20
+wait-serial "[ WARN ] USB keyboard on port 5 — a report failed (babble detected); asking for the next one" 20
+wait-serial "[ WARN ] USB keyboard on port 5 — a report failed (babble detected); asking for the next one" 20
+
 # The pointer is in the middle of the screen, where the mouse clicks as soon as it
 # is asked for reports.
 usb-lab plug mouse-report-refused
