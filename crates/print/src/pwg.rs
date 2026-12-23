@@ -209,7 +209,7 @@ impl<S: Source> Reader<S> {
             Self { source, fetched: Vec::new(), used: 0, shape: None, pages: 0, left: 0, again: 0, line: Vec::new() };
         let mut sync = [0; SYNC.len()];
         if !reader.fill(&mut sync)? || sync != SYNC {
-            return Err(PrintError::Damaged(t!("it is not one")));
+            return Err(PrintError::Damaged(t!("it does not begin as such a document does")));
         }
         Ok(reader)
     }
@@ -489,7 +489,7 @@ mod tests {
         for end in 0..document.len() {
             // Between two pages nothing says that there is another one.
             let wanted = if end == SYNC.len() { Ok(0) } else if end == second { Ok(3) } else { Err(PrintError::ENDS) };
-            let wanted = if end == 0 { Err(PrintError::Damaged("it is not one")) } else { wanted };
+            let wanted = if end == 0 { Err(PrintError::Damaged("it does not begin as such a document does")) } else { wanted };
             assert_eq!(read(&document[..end]), wanted, "{end}");
         }
     }

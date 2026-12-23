@@ -297,7 +297,7 @@ fn unpack(packed: &[u8], length: usize) -> Result<Vec<u8>, PrintError> {
 /// Reads all pages of a file.
 pub fn pages(file: &[u8]) -> Result<Vec<Picture>, PrintError> {
     if !file.starts_with(b"%PDF-1.") {
-        return Err(PrintError::Damaged(t!("it is not one")));
+        return Err(PrintError::Damaged(t!("it does not begin as such a document does")));
     }
     // The last lines say where the table is.
     let mark = b"startxref";

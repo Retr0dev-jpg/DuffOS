@@ -222,7 +222,7 @@ mod tests {
                 let _ = pages(&changed);
             }
         }
-        assert_eq!(pages(b"BM"), Err(PrintError::Damaged(t!("it is not one"))));
+        assert_eq!(pages(b"BM"), Err(PrintError::Damaged(t!("it does not begin as such a document does"))));
         let deep = [&b"%PDF-1.4\nxref\n0 0\ntrailer\n"[..], &b"[".repeat(100_000), b"\nstartxref\n9\n%%EOF\n"].concat();
         assert_eq!(pages(&deep), Err(PrintError::CONTRADICTS));
     }
