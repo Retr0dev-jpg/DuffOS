@@ -265,6 +265,17 @@ fn an_adapter_that_does_not_want_to_look() {
 }
 
 #[test]
+fn an_adapter_that_does_not_ask_for_names() {
+    let mut device = Device::new(1, KEYBOARD, "K480");
+    device.tells_name = false;
+    let mut world = World::on(Make::modern().with(NAME, Manner::Refuses(0x0C)), vec![device]);
+    world.order(Order::Scan);
+    world.run(18_000);
+    let count = |wanted| world.adapter.heard.iter().filter(|&&opcode| opcode == wanted).count();
+    assert_eq!((count(NAME), count(INQUIRY)), (3, 4), "that does not hold up the search");
+}
+
+#[test]
 fn an_event_in_pieces() {
     for piece in [1, 2, 3, 16, 255] {
         let mut world = World::new(Make::modern(), vec![Device::new(1, KEYBOARD, "K480")]);

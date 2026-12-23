@@ -942,3 +942,88 @@ fn a_name_that_somebody_says_later() {
     assert_eq!(world.news(), []);
     assert_eq!(world.host.bonds().next().unwrap().name.as_deref(), Some("K480"));
 }
+
+/// An adapter that refuses to encrypt says why. If it only is not possible at this
+/// moment, it is told again.
+#[test]
+fn a_connection_that_an_adapter_does_not_encrypt() {
+    let bonds = bonds();
+    let address = bonds[0].address;
+    for status in [0x0C, 0x12] {
+        let mut world = ByHand::new(&bonds[..1]);
+        world.told();
+        world.event(0x04, &[&keyboard().address, &[0x40, 0x25, 0, 1]]);
+        world.connected(&keyboard(), 5);
+        assert_eq!(world.told(), [0x0409, 0x0411]);
+        world.event(0x06, &[&[0, 5, 0]]);
+        let encrypt = world.next_command().unwrap();
+        world.answer(&encrypt, status);
+        if status == 0x0C {
+            assert_eq!(world.told(), []);
+            world.run(200);
+            assert_eq!(world.told(), [0x0413]);
+        } else {
+            assert_eq!(world.told(), [DISCONNECT]);
+            assert_eq!(world.news(), [News::NotUsed { address, why: Why::NotEncrypted }]);
+        }
+    }
+}
+
+/// A connection is gone before the adapter is told to end it. Its device can be
+/// paired again at once.
+#[test]
+fn an_end_that_comes_too_late() {
+    let device = mouse();
+    let address = address_of(&device);
+    let mut world = ByHand::new(&[]);
+    world.pairing(&device, 5);
+    world.host.order(Order::Refuse(address), world.now);
+    let end = world.next_command().unwrap();
+    assert_eq!(end[..2], [0x06, 0x04]);
+    world.answer(&end, 0x02);
+    world.host.order(Order::Pair { address, chance: CHANCE }, world.now);
+    assert_eq!(world.told(), [0x0405]);
+}
+
+/// The adapter fails while it is being switched off, or is wanted again.
+#[test]
+fn off_means_off() {
+    let bonds = bonds();
+    let mut world = ByHand::new(&bonds[..1]);
+    world.told();
+    world.let_in(&keyboard(), 5);
+    world.host.order(Order::Off, world.now);
+    assert_eq!(world.told(), [DISCONNECT]);
+    world.event(0x10, &[&[7]]);
+    assert_eq!(world.news(), [News::Stopped]);
+    world.run(10_000);
+    assert_eq!((world.told(), world.news()), (vec![], vec![]));
+
+    let mut world = World::on(Make::modern(), vec![mouse()]);
+    world.pair_well(&mouse());
+    for wait in [0, 5, 10] {
+        world.news.clear();
+        world.order(Order::Off);
+        world.run(wait);
+        world.order(Order::On);
+        world.wait_connected(&mouse());
+        assert!(world.has(|news| matches!(news, News::Ready(_))));
+    }
+}
+
+/// Half a packet of data is there when the adapter fails and is started again. What
+/// comes afterwards does not belong to it.
+#[test]
+fn half_a_packet_from_before() {
+    let bonds = bonds();
+    let mut world = World::on(Make::modern(), vec![keyboard()]);
+    world.adapter.devices[0].key = Some(bonds[0].key.0);
+    world.order(Order::Know(bonds[0].clone()));
+    world.host.data(&[0x47, 0x20, 200, 0, 1], world.now);
+    world.adapter.event_in(1, 0x10, &[7]);
+    world.wait_for(300, |news| matches!(news, News::Ready(_)));
+    world.run(10);
+    assert!(world.adapter.call_from(keyboard().address));
+    let wanted = bonds[0].address;
+    world.wait_for(700, |news| matches!(news, News::Connected { address, .. } if *address == wanted));
+}

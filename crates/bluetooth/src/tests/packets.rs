@@ -5,6 +5,7 @@ use crate::bond::LinkKey;
 use crate::class::{Class, Kind};
 use crate::hci::{self, Buffers, Command, Detail, Event, Features, Found, Paging, Status, Version};
 use crate::name;
+use crate::pieces::{Header, Pieces};
 
 const ADDRESS: Address = Address::from_bytes([0x01, 0x00, 0x00, 0x5D, 0x88, 0x34]);
 
@@ -162,6 +163,19 @@ fn events_about_a_device() {
     }
     // The connection is still there.
     assert_eq!(Event::read(0x05, &[0x0C, 0x47, 0, 0x13]), None);
+}
+
+#[test]
+fn nothing_is_kept_of_packets_that_were_taken_out() {
+    let mut pieces = Pieces::new(Header::Event);
+    for _ in 0..1000 {
+        pieces.add(&[0x01, 1, 0, 0x01], 0);
+        assert_eq!(pieces.next().unwrap(), [0x01, 1, 0]);
+        assert_eq!(pieces.next(), None);
+        pieces.add(&[1, 0], 0);
+        assert_eq!(pieces.next().unwrap(), [0x01, 1, 0]);
+    }
+    assert!(format!("{pieces:?}").len() < 200);
 }
 
 #[test]

@@ -105,6 +105,9 @@ fn a_channel_from_here() {
     assert!(talk.0.send(Service::Control, vec![3]));
     assert_eq!(talk.0.take_out(), [(0x71, vec![3])]);
     assert!(!talk.0.send(Service::Interrupt, vec![3]));
+    // A no to a question from before, which it has answered well.
+    assert_eq!(talk.say(&[0x01, 2, 2, 0, 0, 0]), (vec![], vec![]));
+    assert!(talk.0.is_open(Service::Control));
     // It is asked for once.
     talk.0.open(Service::Control);
     assert_eq!(talk.heard(), Vec::<Vec<u8>>::new());
@@ -117,6 +120,24 @@ fn a_channel_from_here() {
     // The next one has another number.
     talk.0.open(Service::Control);
     assert_eq!(talk.heard(), [[0x02, 4, 4, 0, 0x11, 0, 0x41, 0]]);
+}
+
+/// The numbers begin again at some time, and then the first ones can still be in
+/// use.
+#[test]
+fn numbers_that_are_taken() {
+    let mut talk = Talk::open();
+    let mut last = 0x40;
+    for _ in 0x41..=0x1_0000 {
+        talk.0.open(Service::Interrupt);
+        let heard = talk.heard().remove(0);
+        let ours = u16::from_le_bytes([heard[6], heard[7]]);
+        assert_eq!(ours, if last == u16::MAX { 0x41 } else { last + 1 });
+        last = ours;
+        let (_, happened) = talk.say(&[0x01, heard[1], 2, 0, 0, 0]);
+        assert_eq!(happened, [Happened::Closed(Service::Interrupt)]);
+    }
+    assert_eq!(last, 0x41);
 }
 
 #[test]
