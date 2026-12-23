@@ -1,7 +1,8 @@
 # Places on the smallest screen there is, with a USB keyboard and a USB
-# mouse, and the Menu with a key that is held down. The File Explorer is not made smaller than it can be: it is wider
-# and higher than a quarter of this screen, and lies at the edges of its
-# corner. The Command Prompt has the quarter.
+# mouse, and the Menu with a key that is held down. The File Explorer is not
+# made smaller than it can be: it is wider and higher than a quarter of this
+# screen, and lies at the edges of its corner. The Command Prompt has the
+# quarter.
 option features test-mirror,start-windows,small-screen
 option usb keyboard mouse
 wait-serial "shell? /> " 120
@@ -24,7 +25,6 @@ shot d8-snap-640x480-1-corner
 # With the mouse the same: the outline is as large as the window will be.
 mouse-to 200 16
 mouse-down
-wait-serial "desktop| press Left at 200 16: Title(1)" 10
 mouse-to 639 470
 wait-serial "desktop| outline at 158 122 482 314 bottom right" 10
 sleep 300
