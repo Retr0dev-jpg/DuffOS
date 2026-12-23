@@ -100,9 +100,9 @@ pub struct Opened {
     pub journal: Journal,
     /// How many changes were completed from the log.
     pub replayed: u32,
-    /// The log could not be read to its end. Whether there is more is not
-    /// known, so nothing may be written.
-    pub unreadable: bool,
+    /// Why it is not certain what counts, if that is so. Then nothing at all
+    /// may be written: what is on the disk is all there is to find it out from.
+    pub unsure: Option<FsError>,
 }
 
 /// The lengths a record head says, if they agree with each other and with the
@@ -258,6 +258,7 @@ fn record_at<D: BlockDevice>(store: &mut Store<D>, epoch: u64, sequence: u32, us
 /// Nothing is written.
 pub fn open<D: BlockDevice>(store: &mut Store<D>) -> Result<Opened, FsError> {
     let mut trouble = None;
+    let mut unsure = None;
     let mut headers = [None; 2];
     for (header, number) in headers.iter_mut().zip([1, 2]) {
         let mut block = empty_block();
@@ -300,13 +301,14 @@ pub fn open<D: BlockDevice>(store: &mut Store<D>) -> Result<Opened, FsError> {
                 journal.foreign = true;
             }
             Ok(Found::Part) => {
-                // A header is written when all records are on the medium. That
-                // this one is not there in full means that no header was being
-                // written when the power went, so the one that is missing was
-                // lost in another way, and what is missing in it is not known.
+                // With both headers it is a record that was being written when
+                // the power went. With one it may as well be that the other one
+                // counted, that all of these blocks are at home, and that
+                // contents were changed since. To write an older one to its
+                // place would undo what was synced then.
                 if one_is_missing {
                     journal.flags |= NEEDS_CHECK;
-                    journal.flags_wait = true;
+                    unsure = Some(FsError::Corrupt("a header of the journal, and a record"));
                 }
                 break;
             }
@@ -319,7 +321,10 @@ pub fn open<D: BlockDevice>(store: &mut Store<D>) -> Result<Opened, FsError> {
     }
     // They were read from the disk, and there is nothing better than that.
     (journal.doubt.first, journal.doubt.at) = (journal.sequence, journal.used);
-    Ok(Opened { replayed: journal.sequence, journal, unreadable: trouble.is_some() })
+    if trouble.is_some() {
+        unsure = Some(FsError::Corrupt("a part of the journal cannot be read"));
+    }
+    Ok(Opened { replayed: journal.sequence, journal, unsure })
 }
 
 impl Journal {

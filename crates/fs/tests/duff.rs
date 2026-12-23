@@ -1037,6 +1037,30 @@ fn one_of_the_two_journal_headers_is_enough() {
     assert!(volume.write("/later", b"x", replace).is_err());
     assert_eq!(read_all(&mut volume, "/synced"), [1; 10_000]);
 
+    // It looks the same if everything is at its place, and the contents that a
+    // record knows were changed there since. Nothing may be written then: what
+    // the disk has is right, and what the log has is older. Until a check has
+    // found that out, the volume is seen as it was earlier.
+    let mut volume = mount(image.clone());
+    volume.write("/before", b"the file", replace).unwrap();
+    volume.create_contiguous("/report", 10_000).unwrap();
+    volume.write("/before", b"another", replace).unwrap();
+    volume.overwrite("/report", 0, b"written in place").unwrap();
+    volume.settle().unwrap();
+    let tree_then = driver_tree(&mut volume);
+    let right = volume.into_device().into_vec();
+    let mut volume = damaged(right.clone(), &[newest(&right)]).unwrap();
+    assert_eq!((volume.replayed(), volume.needs_check()), (1, true));
+    assert!(volume.write("/later", b"x", replace).is_err());
+    assert_eq!(read_all(&mut volume, "/before"), b"the file");
+    assert_eq!(volume.metadata("/report").err(), Some(FsError::NotFound));
+    assert_eq!((volume.sync(), volume.settle(), volume.unmount()), (Ok(()), Ok(()), Ok(())));
+    let mut disk = volume.into_device();
+    assert_eq!(disk.writes, 0);
+    let header = newest(&right);
+    disk.write(header as u64 * 8, &right[header * BLOCK..][..BLOCK]).unwrap();
+    assert!(driver_tree(&mut Duff::mount(disk, clock).unwrap()) == tree_then);
+
     // Without a record behind the header that is lost, the one before it
     // leads to the same volume.
     let mut volume = mount(image);

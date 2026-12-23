@@ -368,10 +368,13 @@ follow, one block each.
 3. Each image of each record that counts replaces the block at its home, in the order of the
    records.
 
-If only one header was right and the walk ended at a record that fits but does not count, the volume
-may be damaged: it is treated as if flag 1 were set. (A header is only written when every record in
-the log has been on the disk for good, but for one that the disk said it could not write. So a
-header that was lost while it was being written is hardly ever the reason.)
+If only one header was right and the walk ended at a record that fits but does not count, it is not
+certain which epoch counts. The other header may have been the one before, and the record was being
+written when the power went. Or it was the one after, all images are at their homes, and contents
+that the record has the sum of were changed in place since: then the images in front of it are older
+than what is there. The volume needs a check, and nothing must be written to it before that, not
+even the images to their homes. Whoever reads it with these images in memory may see it as it was
+earlier, without things that were synced since; they are still on the disk.
 
 A part that the disk *cannot read* is something else than one that is damaged: it may be there the
 next time, and what it has may have been synced. If that is a header, a block of the log or contents
@@ -386,8 +389,9 @@ written to it. A home that cannot be read does not matter if the log has an imag
 ### 7.4 A volume that must not be written to
 
 It is opened as above and nothing is written: no home, no header. That is so for unknown bits in the
-second word of features, if a part of the journal cannot be read, and after flag 1 or 2 for
-everything but emptying the log and putting back a superblock.
+second word of features, if a part of the journal cannot be read, or if it is not certain which
+epoch counts (section 7.3); and after flag 1 or 2 for everything but emptying the log and putting
+back a superblock.
 
 ### 7.5 What a writer has to do
 

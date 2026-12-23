@@ -138,8 +138,8 @@ impl<D: BlockDevice> Duff<D> {
         };
         if superblock.only_to_read {
             volume.freeze(FsError::Unsupported("made by a newer version of DuffOS, it can only be read"));
-        } else if opened.unreadable {
-            volume.freeze(FsError::Corrupt("a part of the journal cannot be read"));
+        } else if let Some(why) = opened.unsure {
+            volume.freeze(why);
         }
         if volume.needs_check() {
             volume.read_only.get_or_insert(FsError::Corrupt("the volume needs a check"));
