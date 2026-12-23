@@ -18,7 +18,9 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use duffos_kcore::usb::configuration::Group;
-use duffos_kcore::usb::hub::{self as layout, HubPort, HubStatus, HubStep, PortFault, PortMachine, PortSet};
+use duffos_kcore::usb::hub::{
+    self as layout, AfterFailure, HubPort, HubStatus, HubStep, Patience, PortFault, PortMachine, PortSet,
+};
 use duffos_kcore::usb::path::Path;
 use duffos_kcore::usb::{Kind, Speed, TransferType};
 use duffos_kcore::xhci::{HubSetup, completion};
@@ -33,13 +35,9 @@ use super::topology::{self, Place};
 use super::xhci::{self, DeviceId, EndpointSpec, UsbError};
 use super::is_stopping;
 
-/// How often in a row the reports of a hub may fail, or its answers, before the
-/// driver does without. The same goes for the rounds in which nothing could be
-/// found out about a port.
+/// How often in a row the reports of a hub may fail before the driver does
+/// without.
 const MAX_FAILURES: u8 = 3;
-/// How many requests in a row the driver waits for in vain while the hub itself
-/// still answers. That is seconds each time, and a hub may have 255 ports.
-const MAX_TIMEOUTS: u8 = 8;
 /// How many failed requests to one hub are written to the log, and how many of its
 /// ports that nothing can be found out about.
 const LOGGED_FAILURES: u8 = 4;
@@ -83,9 +81,7 @@ impl ClassDriver for Driver {
                 due: PortSet::default(),
                 first: None,
                 round_began: 0,
-                failed: PortSet::default(),
-                again: PortSet::default(),
-                failures: 0,
+                patience: Patience::new(),
                 logged: 0,
                 lost_ports: 0,
                 over_current: false,
@@ -139,6 +135,15 @@ pub fn stop_all() -> usize {
     core::mem::take(&mut *REPORTS.lock()).len()
 }
 
+/// How a hub as a whole is.
+fn hub_status(hub: DeviceId) -> Result<HubStatus, UsbError> {
+    let mut answer = [0u8; 4];
+    match xhci::control(hub, layout::get_hub_status(), &[], &mut answer)? {
+        4 => Ok(HubStatus::parse(answer)),
+        _ => Err(TOO_SHORT),
+    }
+}
+
 /// How a port of a hub is.
 fn port_status(hub: DeviceId, port: u8, super_speed: bool) -> Result<HubPort, UsbError> {
     let mut answer = [0u8; 4];
@@ -165,13 +170,6 @@ pub enum News {
     GiveUp(PortFault),
 }
 
-/// A port of a hub.
-struct Port {
-    machine: PortMachine,
-    /// Rounds in a row in which nothing could be found out about it.
-    failures: u8,
-}
-
 /// A hub in use.
 pub struct Hub {
     id: DeviceId,
@@ -183,22 +181,18 @@ pub struct Hub {
     super_speed: bool,
     /// Its ports, the one with the number one first. None before it was
     /// started, and after it was given up.
-    ports: Vec<Port>,
+    ports: Vec<PortMachine>,
     /// The ports that have to be looked at.
     due: PortSet,
     /// The port that was in the news last. It is looked at before the others: if
     /// its device was not put to use, it may still answer to the address zero.
     first: Option<u8>,
     round_began: u64,
-    /// The ports about which a request has failed in this round, and those that
-    /// have to be looked at in the next one because of that.
-    failed: PortSet,
-    again: PortSet,
-    /// Requests that failed since the last good one.
-    failures: u8,
+    /// Which requests have failed, and what has to be looked at again.
+    patience: Patience,
     /// How many failed requests were written to the log.
     logged: u8,
-    /// How many ports there are that nothing can be found out about.
+    /// How many ports that nothing can be found out about were written to the log.
     lost_ports: u8,
     /// Everything behind the hub together draws too much current.
     over_current: bool,
@@ -221,8 +215,7 @@ impl Hub {
             .find(|reports| reports.hub == self.id)
             .map(|reports| core::mem::take(&mut reports.changed));
         self.due.extend(reported.unwrap_or_default());
-        self.due.extend(core::mem::take(&mut self.again));
-        self.failed = PortSet::default();
+        self.due.extend(self.patience.begin_round());
         if self.deaf {
             self.due.extend(PortSet::all(self.ports.len() as u8));
             // The number zero is the hub itself.
@@ -231,7 +224,7 @@ impl Hub {
         let now = time::uptime_ms();
         self.round_began = now;
         for (index, port) in self.ports.iter().enumerate() {
-            if port.machine.wants_a_look_at().is_some_and(|time| time <= now) {
+            if port.wants_a_look_at().is_some_and(|time| time <= now) {
                 self.due.insert(index as u8 + 1);
             }
         }
@@ -249,13 +242,13 @@ impl Hub {
             let first = self.first.take();
             for number in first.into_iter().chain(self.due.iter()) {
                 if first != Some(number) && time::uptime_ms() - self.round_began >= ROUND_MS {
-                    self.again.extend(self.due);
+                    self.patience.postpone(self.due);
                     self.due = PortSet::default();
                     return None;
                 }
                 // A report about a port that is not there, or one that nothing can
                 // be found out about.
-                if self.ports.get(number as usize - 1).is_none_or(|port| port.failures >= MAX_FAILURES) {
+                if number as usize > self.ports.len() || self.patience.is_left_out(number) {
                     self.due.remove(number);
                     continue;
                 }
@@ -301,7 +294,7 @@ impl Hub {
     }
 
     fn machine(&mut self, port: u8) -> &mut PortMachine {
-        &mut self.ports[port as usize - 1].machine
+        &mut self.ports[port as usize - 1]
     }
 
     /// The device on a port is in use. If something has changed there since, the
@@ -342,33 +335,27 @@ impl Hub {
         });
         match result {
             Ok(step) => {
-                self.failures = 0;
-                self.ports[number as usize - 1].failures = 0;
+                self.patience.answered(number);
                 step
             }
             Err(error) => self.failed(number, error),
         }
     }
 
-    /// A request about a port has failed. Says what to do then: ask once more, for
-    /// the hub does not report a request that it never got, and if that fails too,
-    /// go on with the other ports and come back to this one in the next round. That
-    /// ends if nothing comes of it: with a hub that takes its time to fail, the
-    /// USB task would do nothing else.
+    /// A request about a port has failed. Says what to do then.
     fn failed(&mut self, port: u8, error: UsbError) -> HubStep {
         if matches!(error, UsbError::Removed | UsbError::Controller)
             || !topology::is_still_there(self.place, self.above)
         {
             // Unplugged; it is taken out of use when its port is looked at. If the
             // hub before it has only failed to say so, this goes on then.
-            self.again.extend(self.due);
+            self.patience.postpone(self.due);
             self.due = PortSet::default();
             return HubStep::Nothing;
         }
-        self.failures = self.failures.saturating_add(1);
-        let is_too_slow = error == UsbError::Timeout && self.failures >= MAX_TIMEOUTS;
-        // It may be this one port that cannot be asked about.
-        if is_too_slow || self.failures >= MAX_FAILURES && self.ask_how_it_is().is_err() {
+        let hub = self.id;
+        let after = self.patience.failed(port, error == UsbError::Timeout, || hub_status(hub).is_ok());
+        if after == AfterFailure::GiveUpHub {
             log_warn!(
                 "USB hub on port {} — it does not answer any more ({error}); what changes on its ports goes unnoticed",
                 self.place
@@ -383,34 +370,17 @@ impl Hub {
             self.logged += 1;
             log_warn!("USB hub on port {} — a request about its port {port} failed: {error}", self.place);
         }
-        if !self.failed.contains(port) {
-            self.failed.insert(port);
+        if after == AfterFailure::AskAgain {
             return HubStep::Wait(ASK_AGAIN_MS);
         }
-        let failures = &mut self.ports[port as usize - 1].failures;
-        *failures += 1;
-        if *failures < MAX_FAILURES {
-            self.again.insert(port);
-            return HubStep::Nothing;
-        }
-        // There are no more than 255.
-        self.lost_ports += 1;
-        if self.lost_ports <= LOGGED_FAILURES {
+        if after == AfterFailure::LeaveOut && self.lost_ports < LOGGED_FAILURES {
+            self.lost_ports += 1;
             log_warn!(
                 "USB hub on port {} — nothing can be found out about its port {port} ({error}); what changes there goes unnoticed",
                 self.place
             );
         }
         HubStep::Nothing
-    }
-
-    /// Asks the hub how it is as a whole.
-    fn ask_how_it_is(&self) -> Result<HubStatus, UsbError> {
-        let mut answer = [0u8; 4];
-        match xhci::control(self.id, layout::get_hub_status(), &[], &mut answer)? {
-            4 => Ok(HubStatus::parse(answer)),
-            _ => Err(TOO_SHORT),
-        }
     }
 
     fn say_switched_off(&self, port: u8, for_good: bool) {
@@ -431,7 +401,7 @@ impl Hub {
     /// Looks at what the hub reports about itself: its own supply came or went,
     /// or everything behind it together draws too much current.
     fn look_at_all_of_it(&mut self) {
-        let Ok(status) = self.ask_how_it_is() else {
+        let Ok(status) = hub_status(self.id) else {
             // It says so again with its next report.
             return;
         };
@@ -451,7 +421,7 @@ impl Hub {
         }
         self.over_current = status.over_current();
         // Either way its ports may be without power now.
-        self.ports.iter_mut().for_each(|port| port.machine.power_changed());
+        self.ports.iter_mut().for_each(PortMachine::power_changed);
         self.due.extend(PortSet::all(self.ports.len() as u8));
     }
 }
@@ -494,9 +464,7 @@ impl Function for Hub {
             forget(id);
             return Err(StartError::Failed(format!("its reports cannot be asked for: {error}")));
         }
-        self.ports = (1..=hub.ports)
-            .map(|port| Port { machine: PortMachine::new(port, hub.power_good_ms), failures: 0 })
-            .collect();
+        self.ports = (1..=hub.ports).map(|port| PortMachine::new(port, hub.power_good_ms)).collect();
         log_ok!(
             "Started USB hub on port {} ({} {}, tier {})",
             device.place,

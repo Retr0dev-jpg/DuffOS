@@ -10,7 +10,8 @@
 //! What to do next about a port follows from how it is, from what was done
 //! before, and from the time. [`PortMachine`] decides that and does nothing
 //! itself, so every plug that is pulled at the wrong moment can be tried without
-//! a hub.
+//! a hub. How long a hub is asked that does not answer as it should is for
+//! [`Patience`] to say.
 //!
 //! Hubs of USB 2 and of USB 3 do the same and say it with other bits. A USB 3
 //! hub is two hubs in one box, one of each kind, on two ports of the
@@ -570,6 +571,8 @@ impl PortMachine {
             if matches!(self.state, State::InUse | State::LeftAlone { .. }) {
                 self.state = State::Empty;
                 self.noted = changed;
+                // Not at once, whatever there was with the supply before.
+                self.wants_power = false;
                 return HubStep::Detach;
             }
             self.over_currents += 1;
@@ -715,6 +718,108 @@ impl PortMachine {
         self.state = State::Resetting { since: now };
         let feature = if port.is_link_dead() { WARM_PORT_RESET } else { PORT_RESET };
         HubStep::Send(port_request(REQUEST_SET_FEATURE, feature, self.port))
+    }
+}
+
+/// How many requests to a hub may fail in a row until the hub itself is asked
+/// whether it still answers, and in how many rounds in a row nothing can be found
+/// out about a port until it is left out.
+const MAX_FAILURES: u8 = 3;
+/// How many requests in a row are waited for in vain while the hub itself still
+/// answers. That is seconds each time, and a hub may have 255 ports.
+const MAX_TIMEOUTS: u8 = 8;
+
+/// What to do after a request about a port of a hub has failed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AfterFailure {
+    /// Ask once more: the hub does not report a request that it never got.
+    AskAgain,
+    /// Go on with the other ports. This one is among those that
+    /// [`Patience::begin_round`] gives next time.
+    NextRound,
+    /// Nothing can be found out about this port. It is not to be asked about any
+    /// more.
+    LeaveOut,
+    /// The hub does not answer any more, or takes too long to do so.
+    GiveUpHub,
+}
+
+/// Counts the failed requests to a hub, and decides how long it goes on being
+/// asked. It has rounds: in each one, whoever looks after the hub goes through the
+/// ports that have something to report. Every port gets a few rounds and the hub a
+/// few seconds, so that a bad port does not cost the good ones their hub, and a bad
+/// hub does not keep everything else waiting.
+#[derive(Debug)]
+pub struct Patience {
+    /// Failed requests since the last good one.
+    in_a_row: u8,
+    /// The ports about which a request has failed in this round.
+    failed: PortSet,
+    /// The ports to look at in the next round, also if the hub does not report them.
+    again: PortSet,
+    /// For each port: the rounds in a row in which nothing could be found out.
+    bad_rounds: [u8; 256],
+}
+
+impl Patience {
+    pub const fn new() -> Self {
+        Self {
+            in_a_row: 0,
+            failed: PortSet([0; 4]),
+            again: PortSet([0; 4]),
+            bad_rounds: [0; 256],
+        }
+    }
+
+    /// Begins a round. Returns the ports that are left from the last one.
+    pub fn begin_round(&mut self) -> PortSet {
+        self.failed = PortSet::default();
+        core::mem::take(&mut self.again)
+    }
+
+    /// Leaves ports for the next round.
+    pub fn postpone(&mut self, ports: PortSet) {
+        self.again.extend(ports);
+    }
+
+    /// Whether nothing can be found out about a port, so that it is not asked about.
+    pub fn is_left_out(&self, port: u8) -> bool {
+        self.bad_rounds[port as usize] >= MAX_FAILURES
+    }
+
+    /// The hub has answered a request about a port.
+    pub fn answered(&mut self, port: u8) {
+        self.in_a_row = 0;
+        self.bad_rounds[port as usize] = 0;
+    }
+
+    /// A request about a port has failed. `timed_out`: after a long time in which
+    /// there was no answer. `hub_answers` asks the hub about something else, if
+    /// that has to be known.
+    pub fn failed(&mut self, port: u8, timed_out: bool, hub_answers: impl FnOnce() -> bool) -> AfterFailure {
+        self.in_a_row = self.in_a_row.saturating_add(1);
+        let takes_too_long = timed_out && self.in_a_row >= MAX_TIMEOUTS;
+        if takes_too_long || self.in_a_row >= MAX_FAILURES && !hub_answers() {
+            return AfterFailure::GiveUpHub;
+        }
+        if !self.failed.contains(port) {
+            self.failed.insert(port);
+            return AfterFailure::AskAgain;
+        }
+        let bad_rounds = &mut self.bad_rounds[port as usize];
+        *bad_rounds = bad_rounds.saturating_add(1);
+        if *bad_rounds < MAX_FAILURES {
+            self.again.insert(port);
+            AfterFailure::NextRound
+        } else {
+            AfterFailure::LeaveOut
+        }
+    }
+}
+
+impl Default for Patience {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
@@ -1340,6 +1445,23 @@ mod tests {
     }
 
     #[test]
+    fn too_much_current_after_the_supply_came_back() {
+        // The supply came back so fast that the device never noticed.
+        let (mut machine, mut hub) = (PortMachine::new(7, 0), Hub::new(false));
+        hub.plugged = true;
+        quiet_visit(&mut machine, &mut hub);
+        machine.power_changed();
+        assert_eq!(quiet_visit(&mut machine, &mut hub), []);
+        // The port gets its rest all the same, though the current is gone by the
+        // time somebody asks.
+        hub.overload();
+        hub.over_current = false;
+        let told = quiet_visit(&mut machine, &mut hub);
+        assert_eq!(told, [HubStep::Detach, HubStep::SwitchedOff { for_good: false }]);
+        assert!(!hub.powered);
+    }
+
+    #[test]
     fn a_dead_link_needs_a_warm_reset() {
         let (mut machine, mut hub) = (PortMachine::new(7, 0), Hub::new(true));
         hub.plugged = true;
@@ -1350,6 +1472,92 @@ mod tests {
         assert_eq!(quiet_visit(&mut machine, &mut hub), [HubStep::Detach, HubStep::Attach(Speed::Super)]);
         assert_eq!((hub.resets, hub.warm_resets), (1, 1));
         assert_eq!(hub.changes, 0);
+    }
+
+    /// Goes through these ports as often as the hub wants it. Each request about
+    /// one of the `bad` ones fails. Returns how many requests that were, how many
+    /// rounds, and whether the hub was given up.
+    fn rounds(
+        patience: &mut Patience,
+        reported: PortSet,
+        bad: impl Fn(u8) -> bool,
+        timed_out: bool,
+        hub_answers: bool,
+    ) -> (usize, usize, bool) {
+        let mut requests = 0;
+        for round in 1..=1_000 {
+            let mut due = patience.begin_round();
+            due.extend(reported);
+            let before = requests;
+            // Once more about the ones that failed, after the others.
+            while !due.is_empty() {
+                for port in due.iter() {
+                    if patience.is_left_out(port) {
+                        due.remove(port);
+                        continue;
+                    }
+                    requests += 1;
+                    if !bad(port) {
+                        patience.answered(port);
+                        due.remove(port);
+                        continue;
+                    }
+                    match patience.failed(port, timed_out, || hub_answers) {
+                        AfterFailure::AskAgain => {}
+                        AfterFailure::NextRound | AfterFailure::LeaveOut => due.remove(port),
+                        AfterFailure::GiveUpHub => return (requests, round, true),
+                    }
+                }
+            }
+            if requests == before {
+                return (requests, round, false);
+            }
+        }
+        (requests, 1_000, false)
+    }
+
+    #[test]
+    fn a_hub_that_refuses_to_say_how_its_ports_are() {
+        // Every port is asked about twice in three rounds, and then no more: it is
+        // a refusal each time, which costs nothing.
+        let mut patience = Patience::new();
+        assert_eq!(rounds(&mut patience, PortSet::all(255), |_| true, false, true), (255 * 6, 4, false));
+        assert!((1..=255).all(|port| patience.is_left_out(port)));
+
+        // The good ports are asked about as before, whatever the others do.
+        let mut patience = Patience::new();
+        let (requests, _, given_up) = rounds(&mut patience, PortSet::all(20), |port| port > 4, false, true);
+        assert_eq!((requests, given_up), (1_000 * 4 + 16 * 6, false));
+        assert!((1..=20).all(|port| patience.is_left_out(port) == (port > 4)));
+    }
+
+    #[test]
+    fn a_hub_that_does_not_answer() {
+        // It is asked about itself after the third request.
+        assert_eq!(rounds(&mut Patience::new(), PortSet::all(4), |_| true, true, false), (3, 1, true));
+        assert_eq!(rounds(&mut Patience::new(), PortSet::all(1), |_| true, false, false), (3, 2, true));
+        // It answers about itself and takes its time with all of its ports, or
+        // with only one of them.
+        assert_eq!(rounds(&mut Patience::new(), PortSet::all(255), |_| true, true, true), (8, 1, true));
+        let mut patience = Patience::new();
+        assert_eq!(rounds(&mut patience, PortSet::from_report(&[0b1000]), |_| true, true, true), (6, 4, false));
+        assert!(patience.is_left_out(3) && !patience.is_left_out(2));
+    }
+
+    #[test]
+    fn a_request_that_fails_now_and_then() {
+        let mut patience = Patience::new();
+        for _ in 0..1_000 {
+            patience.begin_round();
+            assert_eq!(patience.failed(5, false, || panic!("nobody has to ask")), AfterFailure::AskAgain);
+            patience.answered(5);
+            assert!(!patience.is_left_out(5));
+        }
+        // What was left for the next round is looked at once.
+        assert_eq!(patience.failed(5, false, || true), AfterFailure::NextRound);
+        patience.postpone(PortSet::from_report(&[0b100]));
+        assert_eq!(patience.begin_round().iter().collect::<Vec<_>>(), [2, 5]);
+        assert!(patience.begin_round().is_empty());
     }
 
     #[test]
