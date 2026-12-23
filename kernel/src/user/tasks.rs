@@ -117,7 +117,8 @@ pub(super) fn list(process: &Process, buffer: u64, buffer_len: u64) -> Result<u6
 
     let header = TaskList {
         now: now.now,
-        max_tasks: MAX_TASKS as u32,
+        // The one record for the idle tasks is counted like a task.
+        max_tasks: MAX_TASKS as u32 + 1,
         count: records.len() as u32,
     };
     let needed = size_of::<TaskList>() + records.len() * size_of::<TaskRecord>();
