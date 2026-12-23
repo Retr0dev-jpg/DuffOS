@@ -27,6 +27,17 @@ pub const CELL: (i32, i32) = (96, 88);
 /// What is left free around the cells, in pixels.
 pub const MARGIN: i32 = 16;
 
+/// How many characters a line of the name of an icon can have, for characters
+/// that are `width` pixels wide. A line leaves a little of the cell free at both
+/// ends; it does not where a word of the name would lose its last letter for
+/// that and fits into the whole cell.
+pub fn name_columns(name: &str, width: i32) -> usize {
+    let columns = |room: i32| usize::try_from(room / width.max(1)).unwrap_or(0).max(4);
+    let (usual, most) = (columns(CELL.0 - 4), columns(CELL.0));
+    let fills = |word: &str| (usual + 1..=most).contains(&word.chars().count());
+    if name.split(' ').any(fills) { most } else { usual }
+}
+
 /// A cell of the grid.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Cell {
@@ -307,6 +318,27 @@ mod tests {
     use alloc::vec::Vec;
 
     use super::*;
+
+    #[test]
+    fn a_word_that_fits_into_the_whole_cell_stays_whole() {
+        // With letters of 8 pixels 11 of them leave something free, and 12 fill it.
+        for (name, columns) in [
+            ("Home", 11),
+            ("Command Prompt", 11),
+            ("Impostazioni", 12),
+            ("Impostazioni 2", 12),
+            ("Nuovo file di testo.txt", 11),
+            ("Proprietà di", 11),
+            // This one is broken either way.
+            ("Installazione", 11),
+            ("", 11),
+        ] {
+            assert_eq!(name_columns(name, 8), columns, "{name:?}");
+        }
+        // Letters that leave nothing over; and none so wide that nothing fits.
+        assert_eq!(name_columns("Impostazioni", 10), 9);
+        assert_eq!(name_columns("Home", 200), 4);
+    }
 
     /// The desktop of a screen: what is above the taskbar of 44 pixels.
     fn of_screen(width: usize, height: usize) -> Grid {

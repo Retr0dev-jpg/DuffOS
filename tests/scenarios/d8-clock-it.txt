@@ -1,0 +1,367 @@
+# The Installer and Clock in Italian. Clock is a package, and brings its texts
+# with it: the system has the name of the program and nothing else. The Installer
+# says what the package is for in Italian before anything is installed. Every
+# question it has, a package that is refused, and what it says at the end; then
+# Clock page by page with everything it can show: the date, the switches, the
+# alarms with a refusal and with all six, what rings, the timer and the
+# stopwatch, and the line at the bottom when all of them have something to say.
+# Most of it in the dark too, and the language changed under the open window.
+#
+# What the tests are told stays English, but for the question of the Installer,
+# which is told as it is asked. The pictures are there to be looked at: no text
+# may be cut off.
+option features test-mirror
+option clock 2026-09-23 10:20:00
+wait-serial "Started desktop (1280x800, no window is open)" 120
+wait-log "desktop| focus desktop" 10
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "Started command prompt (window 1)" 10
+wait-serial "shell? /> " 20
+line "reg set system/language = it"
+wait-log "[  OK  ] Changed the language of the desktop (Italiano, {n} texts for the desktop)" 10
+wait-serial "shell? /> " 20
+line "ls /System/Languages/it"
+wait-serial "  installer.txt" 10
+wait-serial "shell? /> " 20
+line "cat /System/Languages/it/clock.txt"
+wait-serial "shell| cat: /System/Languages/it/clock.txt: no such file or folder" 10
+wait-serial "shell? /> " 20
+
+# Without a package it asks for one.
+line "/System/Apps/installer.app"
+wait-serial "picker| " 20
+wait-idle
+shot d8-clock-it-01-which
+key esc
+wait-aside "desktop| focus 1" 10
+wait-serial "shell? /> " 20
+
+line "/System/Apps/installer.app /samples/clock-2.0.0.duff"
+wait-serial "installer| /samples/clock-2.0.0.duff holds Clock 2.0.0 (clock), 3 files, for /Apps/Clock" 20
+wait-serial "installer| asks: Installare Orologio 2.0.0? I pacchetti non sono firmati: nulla dice chi ha fatto questo. [Installa | Annulla] (x) Metti un collegamento sul desktop" 10
+wait-idle
+shot d8-clock-it-02-install
+key ret
+wait-serial "installer| copying languages/it.txt" 30
+wait-serial "installer| says: Clock 2.0.0 is installed. It is in the Menu and on the desktop now. [Close]" 30
+wait-idle
+shot d8-clock-it-03-installed
+key ret
+wait-aside "desktop| focus 1" 10
+wait-serial "shell? /> " 20
+line "/System/Apps/installer.app /samples/clock-2.1.0.duff"
+wait-serial "installer| asks: Sostituire Orologio 2.0.0 con la versione 2.1.0? " 20
+wait-serial "[Sostituisci | Annulla]" 5
+wait-idle
+shot d8-clock-it-04-replace
+key ret
+wait-serial "installer| says: Clock 2.1.0 is installed. It is in the Menu now. [Close]" 30
+key ret
+wait-aside "desktop| focus 1" 10
+wait-serial "shell? /> " 20
+line "/System/Apps/installer.app /samples/clock-2.0.0.duff"
+wait-serial "installer| asks: Tornare da Orologio 2.1.0 alla versione 2.0.0? " 20
+wait-idle
+shot d8-clock-it-05-older
+key esc
+wait-serial "installer| left /samples/clock-2.0.0.duff alone" 10
+wait-aside "desktop| focus 1" 10
+wait-serial "shell? /> " 20
+line "/samples/faults.app packages /tmp"
+wait-serial "shell| faults: wrote /tmp/long.duff (" 60
+wait-serial "shell? /> " 30
+line "/System/Apps/installer.app /tmp/renamed.duff"
+wait-serial "installer| refused /tmp/renamed.duff: " 20
+wait-idle
+shot d8-clock-it-06-refused
+key ret
+wait-aside "desktop| focus 1" 10
+wait-serial "shell? /> " 20
+
+# The Menu has the name of the program in Italian, and so has its icon.
+wait-log "[  OK  ] Changed the programs of the Menu (" 30
+key ctrl-alt-d
+wait-serial "desktop| desktop: 1 window put away" 10
+key o
+wait-serial "desktop| icon Clock selected" 10
+wait-idle
+shot d8-clock-it-07-icon
+key ret
+wait-serial "desktop| icon Clock opened" 10
+wait-serial "Started clock (window " 20
+wait-serial "clock| Clock 2.1.0 shows hours, minutes and seconds, and counts 24 of them" 10
+wait-serial "clock| shows 10:{n} on Wednesday, 23 September 2026" 10
+wait-serial "clock| page Clock; 24 hours, seconds yes, dial no; keyboard on Pages" 10
+wait-idle
+shot d8-clock-it-08-clock
+key h
+wait-serial "clock| page Clock; 12 hours, seconds yes, dial no; keyboard on Pages" 10
+wait-log "clock| shows 10:{n} on Wednesday, 23 September 2026  (before noon)" 10
+wait-idle
+shot d8-clock-it-09-before-noon
+key tab
+key tab
+key tab
+wait-serial "keyboard on Dial" 10
+key spc
+wait-serial "clock| page Clock; 12 hours, seconds yes, dial yes; keyboard on Dial" 10
+wait-idle
+shot d8-clock-it-10-dial
+
+
+# The alarms: none, and a new one, which rings once.
+key ctrl-2
+wait-serial "clock| page Alarms; alarms: none; keyboard on Pages" 10
+wait-idle
+shot d8-clock-it-11-no-alarm
+key tab
+key ret
+wait-serial "name \"\", Once, snooze 5 min; keyboard on HourUp" 10
+wait-idle
+shot d8-clock-it-12-new-alarm
+key tab
+key tab
+key up
+key shift-tab
+key shift-tab
+key shift-tab
+key shift-tab
+wait-serial "name \"\", Once, snooze 5 min; keyboard on Save" 10
+key ret
+wait-serial " Alarm (Once, on); keyboard on NewAlarm" 10
+
+# The timer: set, running, put off, and over.
+key ctrl-3
+wait-serial "clock| page Timer; timer set to 05:00; keyboard on Pages" 10
+wait-idle
+shot d8-clock-it-13-timer
+key shift-tab
+wait-serial "keyboard on TimerGo" 10
+key ret
+wait-serial "clock| page Timer; timer runs from 05:00; keyboard on TimerGo" 10
+wait-idle
+shot d8-clock-it-14-timer-runs
+key ret
+wait-serial "clock| page Timer; timer paused; keyboard on TimerGo" 10
+wait-idle
+shot d8-clock-it-15-timer-paused
+key ret
+wait-serial "clock| page Timer; timer runs from 05:00; keyboard on TimerGo" 10
+
+# The stopwatch: at nought, and with four laps. The line at the bottom has
+# the alarm, the timer and the stopwatch in it now.
+key ctrl-4
+wait-serial "clock| page Stopwatch; stopwatch at nought, 0 laps; keyboard on Pages" 10
+wait-idle
+shot d8-clock-it-16-stopwatch
+key tab
+key ret
+wait-serial "clock| page Stopwatch; stopwatch runs, 0 laps; keyboard on WatchGo" 10
+key shift-tab
+sleep 400
+key ret
+wait-serial "clock| page Stopwatch; stopwatch runs, 1 lap; keyboard on Lap" 10
+key ret
+wait-serial "clock| page Stopwatch; stopwatch runs, 2 laps; keyboard on Lap" 10
+sleep 1500
+key ret
+wait-serial "clock| page Stopwatch; stopwatch runs, 3 laps; keyboard on Lap" 10
+sleep 300
+key ret
+wait-serial "clock| page Stopwatch; stopwatch runs, 4 laps; keyboard on Lap" 10
+sleep 200
+shot d8-clock-it-17-laps
+
+# The alarm rings, with a panel and with a notification.
+wait-serial "clock| rings: alarm {n}:{n} Alarm; the window comes to the front" 400
+wait-log "desktop| notice from Clock: Sveglia {n}:{n}" 10
+wait-serial "; ringing: alarm {n}:{n} Alarm; keyboard on RingStop" 10
+sleep 700
+shot d8-clock-it-18-alarm-rings
+key ret
+wait-serial "clock| dismissed alarm {n}:{n} Alarm" 10
+key alt-f4
+wait-serial "Stopped clock (window " 20
+
+# Six alarms, one of them with a long name, and the dark.
+key ctrl-alt-d
+wait-serial "desktop| focus 1" 10
+line "reg set apps/clock/alarms = [06:30 1111100 5 on Lavoro, 07:00 0000011 10 off, 08:15 1011010 5 on Palestra, 12:00 1111111 15 on Medicina prima di pranzo, 23:00 0000000 5 on, 23:30 0000000 5 on]"
+wait-serial "shell? /> " 20
+line "reg set system/appearance/theme = dark"
+wait-serial "shell? /> " 20
+key ctrl-esc
+wait-serial ": Blocco note | Esplora file | Prompt dei comandi | Orologio | Impostazioni | Gestione attività | Editor del Registro | Riavvia | Spegni" 10
+key down
+key down
+key down
+key down
+key ret
+wait-serial "desktop| menu chose Orologio" 10
+wait-serial "Started clock (window " 20
+wait-serial "clock| page Clock; 12 hours, seconds yes, dial yes; keyboard on Pages" 10
+wait-idle
+shot d8-clock-it-19-dark-dial
+key ctrl-2
+wait-serial "clock| page Alarms; alarms: 06:30 Lavoro (Monday to Friday, on), 07:00 Alarm (Saturday and Sunday, off), 08:15 Palestra (Mon, Wed, Thu, Sat, on), 12:00 Medicina prima di pranzo (Every day, on), 23:00 Alarm (Once, on), 23:30 Alarm (Once, on); keyboard on Pages" 10
+wait-idle
+shot d8-clock-it-20-dark-six
+# The last one an hour earlier, less half an hour: that one is there.
+key shift-tab
+key shift-tab
+wait-serial "keyboard on Alarm(5)" 10
+key ret
+wait-serial "clock| page Alarms; editing an alarm 23:30, name \"\", Once, snooze 5 min; keyboard on HourUp" 10
+key tab
+key tab
+wait-serial "keyboard on MinuteUp" 10
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+wait-serial "clock| page Alarms; editing an alarm 23:00, name \"\", Once, snooze 5 min; keyboard on MinuteUp" 10
+key shift-tab
+key shift-tab
+key shift-tab
+key shift-tab
+wait-serial "keyboard on Save" 10
+key ret
+wait-serial "; refused: An alarm at that time with that name is there already.; keyboard on Save" 10
+wait-idle
+shot d8-clock-it-21-dark-refused
+key esc
+wait-serial "keyboard on NewAlarm" 10
+
+key ctrl-3
+wait-serial "clock| page Timer; timer set to 05:00; keyboard on Pages" 10
+wait-idle
+shot d8-clock-it-22-dark-timer
+# Three seconds of it, and the panel when they are over.
+key tab
+key tab
+key tab
+wait-serial "keyboard on Up(1)" 10
+key down
+key down
+key down
+key down
+key down
+wait-serial "clock| page Timer; timer set to 00:00; keyboard on Up(1)" 10
+key tab
+key tab
+key up
+key up
+key up
+wait-serial "clock| page Timer; timer set to 00:03; keyboard on Up(2)" 10
+key shift-tab
+key shift-tab
+key shift-tab
+key shift-tab
+key shift-tab
+key shift-tab
+wait-serial "keyboard on TimerGo" 10
+key ret
+wait-serial "clock| rings: the timer is over; the window comes to the front" 30
+wait-log "desktop| notice from Clock: Il timer è scaduto. Era impostato su 00:03." 10
+wait-serial "ringing: the timer is over; keyboard on RingStop" 10
+sleep 700
+shot d8-clock-it-23-dark-timer-over
+key ret
+wait-serial "clock| dismissed the timer is over" 10
+key ctrl-4
+wait-serial "clock| page Stopwatch; stopwatch at nought, 0 laps; keyboard on Pages" 10
+key tab
+key ret
+wait-serial "clock| page Stopwatch; stopwatch runs, 0 laps; keyboard on WatchGo" 10
+key shift-tab
+sleep 700
+key ret
+key ret
+wait-serial "clock| page Stopwatch; stopwatch runs, 2 laps; keyboard on Lap" 10
+sleep 300
+key ret
+wait-serial "clock| page Stopwatch; stopwatch runs, 3 laps; keyboard on Lap" 10
+key tab
+key ret
+wait-serial "clock| page Stopwatch; stopwatch stopped, 3 laps; keyboard on WatchGo" 10
+wait-idle
+shot d8-clock-it-24-dark-laps
+
+# English under the open window, and Italian again.
+key alt-tab
+wait-serial "desktop| focus 1" 10
+line "reg set system/language = en"
+wait-log "[  OK  ] Changed the language of the desktop (English" 10
+wait-serial "shell? /> " 20
+key alt-tab
+wait-serial "desktop| focus {n} Clock" 10
+key ctrl-2
+wait-serial "clock| page Alarms; alarms: 06:30 Lavoro (Monday to Friday, on), " 10
+wait-idle
+shot d8-clock-it-25-english
+
+# The Installer in the dark.
+key alt-f4
+wait-serial "Stopped clock (window " 20
+wait-aside "desktop| focus 1" 10
+line "reg set system/language = it"
+wait-serial "shell? /> " 20
+line "/System/Apps/installer.app /samples/clock-2.1.0.duff"
+wait-serial "installer| asks: Installare di nuovo Orologio 2.1.0? " 20
+wait-serial "[Installa di nuovo | Annulla]" 5
+wait-idle
+shot d8-clock-it-26-dark-again
+key ret
+wait-serial "installer| says: Clock 2.1.0 is installed. It is in the Menu now. [Close]" 30
+wait-idle
+shot d8-clock-it-27-dark-installed
+key ret
+wait-aside "desktop| focus 1" 10
+wait-serial "shell? /> " 20
+line "/System/Apps/installer.app /tmp/escapes.duff"
+wait-serial "installer| refused /tmp/escapes.duff: " 20
+wait-idle
+shot d8-clock-it-28-dark-refused
+key ret
+wait-aside "desktop| focus 1" 10
+wait-serial "shell? /> " 20
+# Settings has it in its list by the name the Menu has.
+line "/System/Apps/settings.app apps"
+wait-serial "settings| Apps: 1 installed (Clock 2.1.0 in /Apps/Clock, 2 files, {n} KB), marked Clock, keyboard on Pages" 20
+wait-idle
+shot d8-clock-it-29-dark-settings
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+quit
+host-file "/Apps/Clock/languages/it.txt" "Nuova sveglia"

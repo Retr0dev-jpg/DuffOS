@@ -1,0 +1,202 @@
+# The desktop's icons and what the program Desktop says, in Italian. The language
+# is chosen while the icons are on the screen: those of the system change their
+# names at once, and their files keep theirs, as every line for the tests shows.
+# The menus with all that is in them; a new folder and a new text file, which
+# are called so in the language; a name that is left as it is shown, one that is
+# given, and the English one given back. A letter finds an icon by the name that
+# is read. A file no program is set for, and the question before something is
+# gone for good. Then all of it in the dark, and in English again.
+#
+# What a file is and what the questions say comes from the library the File
+# Explorer uses. The pictures are there to be looked at: no text may be cut off.
+option features test-mirror
+wait-serial "Started desktop (1280x800, no window is open)" 120
+wait-log "icons| /Home/Desktop: 7 icons (Computer, Home, Documents, Notepad, Command Prompt, Settings, Recycle Bin)" 20
+wait-log "desktop| focus desktop" 10
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "Started command prompt (window 1)" 10
+wait-serial "shell? /> " 20
+line "reg set system/language = it"
+wait-log "[  OK  ] Changed the language of the desktop (Italiano, {n} texts for the desktop)" 10
+wait-serial "shell? /> " 20
+wait-idle
+shot d8-desk-it-01-names
+
+# The menu of the desktop, and the three that open out of it.
+key ctrl-alt-d
+wait-serial "desktop| desktop: 1 window put away" 10
+mouse-to 832 148
+mouse-right-click
+wait-serial "icons| menu of the desktop" 10
+wait-serial "desktop| menu at 832 148: Visualizza | Ordina per | Aggiorna | Nuovo | Incolla | Incolla collegamento | Apri la cartella Desktop | Impostazioni" 10
+key down
+key right
+wait-serial "desktop| menu of Visualizza at" 10
+wait-idle
+shot d8-desk-it-02-view
+key left
+key down
+key right
+wait-serial "desktop| menu of Ordina per at" 10
+wait-idle
+shot d8-desk-it-03-sort
+key left
+key down
+key down
+key right
+wait-serial "desktop| menu of Nuovo at" 10
+wait-idle
+shot d8-desk-it-04-new
+key ret
+wait-serial "desktop| menu chose Nuovo > Cartella" 10
+wait-serial "icons| made /Home/Desktop/Nuova cartella" 10
+wait-serial "icons| a name for Nuova cartella" 10
+wait-idle
+shot d8-desk-it-05-new-folder
+key ret
+wait-serial "icons| the name stays Nuova cartella" 10
+mouse-to 832 236
+mouse-right-click
+wait-serial "icons| menu of the desktop" 10
+key down
+key down
+key down
+key down
+key right
+key down
+key ret
+wait-serial "desktop| menu chose Nuovo > File di testo" 10
+wait-serial "icons| made /Home/Desktop/Nuovo file di testo.txt" 10
+wait-serial "icons| a name for Nuovo file di testo.txt" 10
+# Only the part in front of the ending is typed over.
+type "dati"
+key end
+key backspace
+key backspace
+key backspace
+type "xyz"
+key ret
+wait-serial "icons| renamed /Home/Desktop/Nuovo file di testo.txt to /Home/Desktop/dati.xyz" 10
+
+# The letter C is that of "Computer" and of "Cestino". The name is typed over the
+# one that is shown: left as it is, the file keeps the name it has.
+key c
+wait-serial "desktop| icon Computer selected" 10
+key c
+wait-serial "desktop| icon Recycle Bin selected" 10
+key f2
+wait-serial "icons| a name for Recycle Bin" 10
+wait-idle
+shot d8-desk-it-06-name
+key ret
+wait-serial "icons| the name stays Recycle Bin.link" 10
+# Another name is what is read, in every language; the English one is the
+# system's own again.
+key f2
+wait-serial "icons| a name for Recycle Bin" 10
+type "Rifiuti"
+key ret
+wait-serial "icons| renamed /Home/Desktop/Recycle Bin.link to /Home/Desktop/Rifiuti.link" 10
+wait-serial "desktop| icon Rifiuti selected" 10
+wait-idle
+shot d8-desk-it-07-own-name
+key f2
+wait-serial "icons| a name for Rifiuti" 10
+type "Recycle Bin"
+key ret
+wait-serial "icons| renamed /Home/Desktop/Rifiuti.link to /Home/Desktop/Recycle Bin.link" 10
+wait-serial "desktop| icon Recycle Bin selected" 10
+
+# The menu of an icon: that of the bin has one item more.
+mouse-to 1216 588
+mouse-right-click
+wait-serial "icons| menu of Recycle Bin" 10
+wait-serial ": Apri | Svuota il Cestino... | Taglia | Copia | Rinomina | Elimina | Proprietà" 10
+wait-idle
+shot d8-desk-it-08-bin-menu
+key esc
+wait-serial "desktop| menu closed" 10
+
+# A file no program is set for.
+mouse-to 832 236
+mouse-click
+wait-serial "desktop| icon dati.xyz selected" 10
+key ret
+wait-serial "icons| no program is set for dati.xyz" 10
+wait-serial "message| Nessun programma per questo file: dati.xyz è di tipo " 10
+wait-idle
+shot d8-desk-it-09-no-program
+key ret
+wait-serial "message| answer: OK" 10
+wait-serial "desktop| focus desktop" 10
+# What there is to know about it, and the question before it is gone for good.
+key alt-ret
+wait-serial "message| Proprietà: " 10
+wait-idle
+shot d8-desk-it-10-properties
+key ret
+wait-serial "message| answer: OK" 10
+wait-serial "desktop| focus desktop" 10
+key shift-delete
+wait-serial "message| " 10
+wait-serial " [Elimina | Annulla]" 5
+wait-idle
+shot d8-desk-it-11-delete
+key esc
+wait-serial "message| answer: Annulla" 10
+wait-serial "desktop| focus desktop" 10
+
+# The same in the dark.
+key ctrl-alt-d
+wait-serial "desktop| focus 1" 10
+line "reg set system/appearance/theme = dark"
+wait-serial "shell? /> " 20
+wait-idle
+key ctrl-alt-d
+wait-serial "desktop| desktop: 1 window put away" 10
+mouse-to 832 324
+mouse-right-click
+wait-serial ": Visualizza | Ordina per | Aggiorna | Nuovo | Incolla | Incolla collegamento | Apri la cartella Desktop | Impostazioni" 10
+key down
+key down
+key down
+key down
+key right
+wait-serial "desktop| menu of Nuovo at" 10
+wait-idle
+shot d8-desk-it-12-dark-menu
+key esc
+key esc
+wait-serial "desktop| menu closed" 10
+mouse-to 832 236
+mouse-click
+wait-serial "desktop| icon dati.xyz selected" 10
+key ret
+wait-serial "message| Nessun programma per questo file: dati.xyz è di tipo " 10
+wait-idle
+shot d8-desk-it-13-dark-no-program
+key ret
+wait-serial "message| answer: OK" 10
+wait-serial "desktop| focus desktop" 10
+
+# English again: the icons too, but for the names somebody has given.
+key ctrl-alt-d
+wait-serial "desktop| focus 1" 10
+line "reg set system/language = en"
+wait-log "[  OK  ] Changed the language of the desktop (English" 10
+wait-serial "shell? /> " 20
+key ctrl-alt-d
+wait-serial "desktop| desktop: 1 window put away" 10
+key r
+wait-serial "desktop| icon Recycle Bin selected" 10
+wait-idle
+shot d8-desk-it-14-english
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+quit
+host-file "/Home/Desktop/Recycle Bin.link" "target = /System/Recycle"

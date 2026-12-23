@@ -1,0 +1,95 @@
+# The Desktop, the Installer and Clock in Italian on the smallest screen,
+# 640x480: the names of the icons in two columns, the menu of the desktop when
+# not all of them have a cell, the Installer with its longest question, and
+# Clock, whose window is hardly larger than it has to be. The pictures are there
+# to be looked at: no text may be cut off.
+option features test-mirror,small-screen
+option clock 2026-09-23 10:20:00
+wait-serial "Started desktop (640x480, no window is open)" 120
+wait-log "desktop| focus desktop" 10
+screen 640 480
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "Started command prompt (window 1)" 10
+wait-serial "shell? /> " 20
+line "reg set system/language = it"
+wait-log "[  OK  ] Changed the language of the desktop (Italiano, {n} texts for the desktop)" 10
+wait-serial "shell? /> " 20
+line "/System/Apps/installer.app /samples/clock-2.1.0.duff"
+wait-serial "installer| asks: Installare Orologio 2.1.0? " 20
+wait-idle
+shot d8-small-it-01-install
+key ret
+wait-serial "installer| says: Clock 2.1.0 is installed. It is in the Menu and on the desktop now. [Close]" 30
+key ret
+wait-aside "desktop| focus 1" 10
+wait-serial "shell? /> " 20
+line "/System/Apps/installer.app /samples/clock-2.0.0.duff"
+wait-serial "installer| asks: Tornare da Orologio 2.1.0 alla versione 2.0.0? " 20
+wait-idle
+shot d8-small-it-02-older
+key esc
+wait-aside "desktop| focus 1" 10
+wait-serial "shell? /> " 20
+line "cd /Home/Desktop"
+line "echo x > f01.txt"
+line "echo x > f02.txt"
+line "echo x > f03.txt"
+line "echo x > f04.txt"
+line "echo x > f05.txt"
+line "echo x > f06.txt"
+line "echo x > f07.txt"
+line "echo x > f08.txt"
+line "echo x > f09.txt"
+line "echo x > f10.txt"
+line "echo x > f11.txt"
+line "echo x > f12.txt"
+line "echo x > f13.txt"
+line "echo x > f14.txt"
+line "echo x > f15.txt"
+line "echo x > f16.txt"
+line "echo x > f17.txt"
+line "echo x > f18.txt"
+wait-serial "; no cell is left for 2 of them" 30
+line "cd /"
+wait-serial "shell? /> " 20
+key ctrl-alt-d
+wait-serial "desktop| desktop: 1 window put away" 10
+wait-idle
+shot d8-small-it-03-icons
+key shift-f10
+wait-serial "desktop| menu at 16 16: Visualizza | Ordina per | Aggiorna | Nuovo | Incolla | Incolla collegamento | Apri la cartella Desktop (altri 2) | Impostazioni" 10
+wait-idle
+shot d8-small-it-04-menu
+key esc
+wait-serial "desktop| menu closed" 10
+key o
+wait-serial "desktop| icon Clock selected" 10
+key ret
+wait-serial "clock| page Clock; 24 hours, seconds yes, dial no; keyboard on Pages" 20
+key h
+wait-serial "clock| page Clock; 12 hours, seconds yes, dial no; keyboard on Pages" 10
+wait-idle
+shot d8-small-it-05-clock
+key ctrl-2
+wait-serial "clock| page Alarms; alarms: none; keyboard on Pages" 10
+key tab
+key ret
+wait-serial "name \"\", Once, snooze 5 min; keyboard on HourUp" 10
+wait-idle
+shot d8-small-it-06-alarm
+key esc
+key ctrl-3
+wait-serial "clock| page Timer; timer set to 05:00; keyboard on Pages" 10
+wait-idle
+shot d8-small-it-07-timer
+key ctrl-4
+wait-serial "clock| page Stopwatch; stopwatch at nought, 0 laps; keyboard on Pages" 10
+wait-idle
+shot d8-small-it-08-stopwatch
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
