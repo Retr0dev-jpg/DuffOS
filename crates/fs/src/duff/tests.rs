@@ -306,7 +306,9 @@ fn a_power_cut_at_any_moment_leaves_a_volume_that_was_there() {
 #[test]
 #[ignore = "takes many minutes"]
 fn a_power_cut_at_any_moment_of_many_more_stories() {
-    let zeal = Zeal { again: 11, go_on: 2 };
+    // Starts that are cut short in turn take most of the time, so there are
+    // not more of them than elsewhere.
+    let zeal = Zeal { go_on: 2, ..NOW_AND_THEN };
     hold_to_the_promise(&session(story()), Order::Any, zeal).unwrap();
     for (number, session) in more_sessions(1000, 100).enumerate() {
         hold_to_the_promise(&session, Order::Any, zeal).unwrap_or_else(|error| panic!("story {number}: {error}"));
