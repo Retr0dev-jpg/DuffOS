@@ -1,11 +1,14 @@
-# Milestone 7: the boot sector of the DuffOS volume is destroyed. Sector
-# 83968 of the disk, the first one of partition 2, is filled with zeros
-# before the machine starts.
+# Milestone 7: the boot sector of the DuffOS volume is destroyed, and so is
+# the copy there is of it. Sector 83968 of the disk, the first one of
+# partition 2, and the sixth one behind it are filled with zeros before the
+# machine starts. With one of them alone the volume is put right
+# (s2-repair-boot).
 #
 # The volume must be refused with a reason, and the system has to come up
 # without a file system and say so wherever files are asked for.
 option features test-mirror
 option zero-sector 83968
+option zero-sector 83974
 wait-serial "[FAILED] Root file system (disk 0, partition 2) — unsupported volume (no boot sector signature)" 120
 wait-serial "shell? /> " 120
 # Without a volume no program can be read from its file: the system opens

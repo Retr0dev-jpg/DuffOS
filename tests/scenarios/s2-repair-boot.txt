@@ -1,0 +1,31 @@
+# Phase 7, step 2.9: the first sector of the DuffOS volume is lost, part 1 of 2.
+# Sector 83968 of the disk, the first one of partition 2, is filled with zeros
+# before the machine starts. Without it nobody knows where anything is on the
+# volume. There is a copy of it six sectors further on: it is used, and put in
+# the place of the lost one. The log says so, the desktop has a notice, and
+# everything else is as always.
+option features test-mirror,start-windows
+option zero-sector 83968
+wait-serial "[ WARN ] Root file system — its boot sector is damaged; the copy of it was used and put in its place" 120
+wait-serial "[  OK  ] Checked root file system ({n} files, {n} folders; freed 0 lost clusters, cleared 0 stray name entries, removed 0 names left by renaming, repaired 0 FAT sectors)" 20
+wait-serial "[  OK  ] Mounted FAT32 volume \"DUFFOS\" as / (disk 0, partition 2; 84.6 MiB total, {n} MiB free, 512-byte clusters)" 10
+wait-serial "shell? /> " 120
+expect-serial "notice: The disk was damaged and has been repaired. Your files are still there. If this happens again, copy them to another disk."
+wait-log "explorer| /Home: 3 items" 20
+sleep 1000
+shot s2-repair-boot
+line "cat samples/hello.txt"
+wait-serial "shell| Hello from DuffOS!" 20
+wait-serial "shell? /> " 20
+line "echo written after the repair > /tmp/after.txt"
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-exit 60
+expect-serial "[  OK  ] Unmounted / (volume marked clean)"
+expect-serial "Powering off: entering ACPI sleep state S5"
+# Nobody left the volume in use: it was damaged.
+reject-serial "not unmounted cleanly"
+reject-serial "its file allocation table is damaged"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-file "/tmp/after.txt" "written after the repair"

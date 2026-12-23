@@ -1,12 +1,15 @@
-# Milestone 7: the file allocation table of the DuffOS volume is damaged.
-# Its first sector (sector 83976 of the disk: partition 2 starts at 83968
-# and has 8 reserved sectors) is filled with zeros before the machine
-# starts, which among other things declares the root folder free space.
+# Milestone 7: the file allocation table of the DuffOS volume is damaged, and
+# so is its second copy. The first sector of each (sectors 83976 and 85331 of
+# the disk: partition 2 starts at 83968 and has 8 reserved sectors, and a
+# table has 1355) is filled with zeros before the machine starts, which among
+# other things declares the root folder free space. With the first table alone
+# the volume is put right (s2-repair-fat).
 #
 # The boot sector is intact, so the damage only shows when the volume is
 # examined. It must be refused then, with a reason.
 option features test-mirror
 option zero-sector 83976
+option zero-sector 85331
 wait-serial "[FAILED] Root file system (disk 0, partition 2) — file system is damaged (cluster chain runs into free space)" 120
 wait-serial "shell? /> " 120
 # Without a volume no program can be read from its file: the system opens

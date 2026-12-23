@@ -1,0 +1,20 @@
+# The start after a damaged file allocation table was put right, part 2 of 2:
+# nothing is damaged any more, nothing has to be checked, and nobody is told
+# anything.
+option keep-image
+option features test-mirror,start-windows
+wait-serial "[  OK  ] Mounted FAT32 volume \"DUFFOS\" as / (" 120
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "cat /tmp/after.txt"
+wait-serial "shell| written after the repair" 20
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-exit 60
+expect-serial "[  OK  ] Unmounted / (volume marked clean)"
+reject-serial "notice: "
+reject-serial "Checked root file system"
+reject-serial "damaged"
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"
