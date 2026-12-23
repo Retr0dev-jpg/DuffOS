@@ -1,38 +1,59 @@
 //! The DuffOS command prompt: everything about it that needs neither a
 //! screen nor a keyboard.
 //!
-//! * [`parse`] takes a command line apart,
+//! * `lex` and `syntax` read the language, which is that of POSIX shells
+//!   without some of its corners, and make a tree of commands of it,
+//! * `expand` puts in what the words of a command stand for, with `vars`,
+//!   `arith` and `glob` for the variables, the sums and the patterns,
+//! * `run` runs the tree: the built-in commands, each of them a file under
+//!   `commands/`, the programs that are named by the path of their file, and
+//!   with `script` the files with commands in them,
+//! * `io` and `output` are what a command has around it while it runs, and
+//!   `stack` says how much deeper it can go,
 //! * [`editor`] is the line editor with its history,
 //! * [`net`] holds what the commands for the network share,
-//! * [`Shell`] runs the built-in commands, each of them a file under
-//!   `commands/`, and the programs that are named by the path of their file.
+//! * [`Shell`] is all of that for whoever has a line to be run.
 //!
 //! The shell reaches the rest of the system only through the [`Env`] trait.
-//! In the kernel that is the terminal window and the file system service; in
-//! the tests of this crate it is a FAT32 volume in memory.
+//! In the program that is the terminal in its window and the calls of the
+//! system; in the tests of this crate it is a FAT32 volume in memory.
 
 #![cfg_attr(not(test), no_std)]
 
 extern crate alloc;
 
+mod arith;
 mod commands;
 pub mod editor;
+mod expand;
+mod glob;
+mod io;
+mod lex;
 pub mod net;
 mod output;
-pub mod parse;
+mod run;
 pub mod screen;
+mod script;
+mod stack;
+mod syntax;
+mod vars;
 
+use alloc::collections::BTreeMap;
 use alloc::format;
+use alloc::rc::Rc;
 use alloc::string::String;
 use alloc::vec::Vec;
+use core::mem;
 
 use duffos_fs::{FsError, Metadata, WriteMode, path};
 use duffos_net::peers::{Neighbour, Pong, SocketInfo};
 use duffos_net::{Ipv4, Status};
 
+use io::Io;
 use net::NetError;
-
-use output::Output;
+use run::{Function, Leave, Request, Run, State, Switches};
+use stack::Stack;
+use vars::Variables;
 
 /// What the shell needs from the system it runs on.
 ///
@@ -96,6 +117,18 @@ pub trait Env {
     /// Asks for the program to be ended. It is over when
     /// [`Env::read_program`] says so.
     fn end_program(&mut self);
+
+    /// The number the system knows this program by, the one with the shell
+    /// in it. No other program that runs has it.
+    fn program_number(&mut self) -> u32 {
+        0
+    }
+
+    /// Lets the user type a line and returns it without its end. `None` if
+    /// Ctrl+C was pressed instead, or nobody can type anything here.
+    fn read_line(&mut self) -> Option<String> {
+        None
+    }
 
     /// The values of the registry at or below `key` (all of them if it is
     /// empty): whole keys and their values as the registry writes them, in
@@ -205,16 +238,29 @@ pub enum ProgramRead {
     Ended(ProgramEnd),
 }
 
-/// The ending of the name of an executable file.
+/// The endings of the names of files that can be run: programs, and scripts.
 const PROGRAM_ENDING: &str = ".app";
-/// What a program writes is taken in pieces of this size.
-const PROGRAM_READ_BYTES: usize = 1024;
+const SCRIPT_ENDING: &str = ".sh";
+/// What the prompt shows while it waits for the rest of a command.
+const PROMPT_FOR_MORE: &str = "> ";
+/// The most that can be typed for one command, in bytes.
+const MAX_TYPED: usize = 64 * 1024;
+/// Commands that run when a prompt begins, if there is such a file.
+const PROFILE: &str = "/Home/.profile";
+/// The folder `~` stands for.
+const HOME: &str = "/Home";
+
+/// Whether a name ends like this, in capital or small letters.
+fn has_ending(name: &str, wanted: &str) -> bool {
+    let ending = name.len().checked_sub(wanted.len()).and_then(|cut| name.get(cut..));
+    ending.is_some_and(|ending| ending.eq_ignore_ascii_case(wanted))
+}
 
 /// Whether the first word of a command line names a file to run instead of
-/// a command: it is a path, or it has the ending of an executable.
+/// a command: it is a path, or it has the ending of an executable or of a
+/// script.
 fn names_a_program(word: &str) -> bool {
-    let ending = word.len().checked_sub(PROGRAM_ENDING.len()).and_then(|cut| word.get(cut..));
-    word.contains('/') || ending.is_some_and(|ending| ending.eq_ignore_ascii_case(PROGRAM_ENDING))
+    word.contains('/') || has_ending(word, PROGRAM_ENDING) || has_ending(word, SCRIPT_ENDING)
 }
 
 /// What the caller has to do after a command line was executed.
@@ -226,12 +272,31 @@ pub enum Outcome {
     Reboot,
     /// `shutdown` was entered: turn the computer off.
     Shutdown,
+    /// `exit` was entered, or a script is over: the shell ends, with this
+    /// code. Zero says that all went well.
+    Exit(i32),
 }
 
-/// The state of a command prompt: its current folder.
+/// The state of a command prompt: its current folder, its variables and its
+/// functions.
 pub struct Shell {
     /// Normalized absolute path, spelled as the names are stored on the volume.
     cwd: String,
+    variables: Rc<Variables>,
+    functions: Rc<BTreeMap<String, Function>>,
+    /// `$0`: the script that runs, as it was named.
+    name: Rc<str>,
+    /// `$1`, `$2`...
+    arguments: Rc<Vec<String>>,
+    switches: Switches,
+    /// `$?`: how the last command ended. Zero says that all went well.
+    status: i32,
+    /// The commands that `trap` has asked for at the end of this shell.
+    at_end: Option<Rc<str>>,
+    /// What the command that has just run asks for.
+    request: Option<Request>,
+    /// Lines that were typed and are the beginning of a command.
+    typed: String,
 }
 
 impl Default for Shell {
@@ -243,7 +308,55 @@ impl Default for Shell {
 impl Shell {
     /// A shell whose current folder is the root.
     pub fn new() -> Self {
-        Self { cwd: path::ROOT.into() }
+        Self::in_folder(path::ROOT)
+    }
+
+    /// A shell in a folder, given as a normalized absolute path.
+    pub fn in_folder(folder: &str) -> Self {
+        let mut variables = Variables::default();
+        // There is room for one.
+        let _ = variables.set("HOME", HOME.into());
+        let _ = variables.export("HOME");
+        Self {
+            cwd: folder.into(),
+            variables: Rc::new(variables),
+            functions: Rc::default(),
+            name: "prompt".into(),
+            arguments: Rc::default(),
+            switches: Switches::default(),
+            status: 0,
+            at_end: None,
+            request: None,
+            typed: String::new(),
+        }
+    }
+
+    /// The shell that runs what stands in `( )`: what it changes stays with
+    /// it.
+    fn copy(&self) -> Self {
+        Self {
+            cwd: self.cwd.clone(),
+            variables: self.variables.clone(),
+            functions: self.functions.clone(),
+            name: self.name.clone(),
+            arguments: self.arguments.clone(),
+            switches: self.switches,
+            status: self.status,
+            at_end: None,
+            request: None,
+            typed: String::new(),
+        }
+    }
+
+    /// The shell that runs a script: `words` are its name and its arguments.
+    fn for_a_script(&self, words: &[String]) -> Self {
+        Self {
+            cwd: self.cwd.clone(),
+            variables: Rc::new(self.variables.exported()),
+            name: words[0].as_str().into(),
+            arguments: Rc::new(words[1..].to_vec()),
+            ..Self::new()
+        }
     }
 
     /// The current folder.
@@ -251,9 +364,10 @@ impl Shell {
         &self.cwd
     }
 
-    /// The text shown in front of the command line.
+    /// The text shown in front of the command line. It is another one while
+    /// what was typed so far is only the beginning of a command.
     pub fn prompt(&self) -> String {
-        format!("{}> ", self.cwd)
+        if self.typed.is_empty() { format!("{}> ", self.cwd) } else { PROMPT_FOR_MORE.into() }
     }
 
     /// Turns a path from the command line into a normalized absolute one.
@@ -266,113 +380,112 @@ impl Shell {
         Ok(path::normalize(&self.cwd, path))
     }
 
-    /// Runs one command line. Everything the command has to say, error
-    /// messages included, is shown through `env`; afterwards the terminal is
-    /// at the start of a line.
+    /// Runs one command line, or keeps it if it is the beginning of a
+    /// command that goes on in the next line, like `if`. Everything the
+    /// command has to say, error messages included, is shown through `env`;
+    /// afterwards the terminal is at the start of a line.
     pub fn execute(&mut self, line: &str, env: &mut dyn Env) -> Outcome {
-        let parse::CommandLine { words, redirect } = match parse::parse(line) {
-            Ok(command_line) => command_line,
-            Err(error) => {
-                env.print(&format!("syntax error: {error}\n"));
+        let mut text = mem::take(&mut self.typed);
+        if !text.is_empty() {
+            text.push('\n');
+        }
+        text.push_str(line);
+        let node = match syntax::parse(&text, 1, Stack::new()) {
+            Err(error) if error.is_unfinished() && text.len() < MAX_TYPED => {
+                self.typed = text;
                 return Outcome::Continue;
             }
+            node => node,
         };
-        // The command is looked up before the output file is touched, so
-        // that a misspelled command does not empty a file.
-        let mut program = None;
-        let command = match words.first() {
-            Some(name) => match commands::find(name) {
-                Some(command) => Some(command),
-                None if names_a_program(name) => match self.find_program(name, env) {
-                    Ok(path) => {
-                        program = Some(path);
-                        None
-                    }
-                    Err(reason) => {
-                        env.print(&format!("{name}: {reason}\n"));
-                        return Outcome::Continue;
-                    }
-                },
-                None => {
-                    env.print(&format!("{name}: unknown command (type \"help\" for the list)\n"));
-                    return Outcome::Continue;
-                }
-            },
-            None => None,
-        };
+        self.run(env, |run, io| match node {
+            Ok(Some(node)) => run.node(&node, io, false),
+            Ok(None) => Ok(()),
+            Err(error) => Err(run.syntax_error(&error, io)),
+        })
+    }
 
-        let mut output = Output::new(env, command);
-        if let Some(redirect) = redirect {
-            // The file is created or emptied first; the output is then added
-            // to it piece by piece.
-            let mode = if redirect.append { WriteMode::Append } else { WriteMode::Replace };
-            let created = self.resolve(&redirect.path).and_then(|target| {
-                output.env().write(&target, &[], mode)?;
-                Ok(target)
-            });
-            match created {
-                Ok(target) => output.redirect(target, redirect.path),
-                Err(error) => {
-                    output.error(&redirect.path, error);
-                    return Outcome::Continue;
-                }
+    /// Forgets the beginning of a command that was typed.
+    pub fn cancel(&mut self) {
+        self.typed.clear();
+    }
+
+    /// Runs the commands that the user has written down for the beginning
+    /// of every prompt. An `exit` in them ends only them: nobody is to
+    /// close the prompt in front of himself for good.
+    pub fn begin(&mut self, env: &mut dyn Env) -> Outcome {
+        if !env.metadata(PROFILE).is_ok_and(|entry| !entry.is_dir) {
+            return Outcome::Continue;
+        }
+        let outcome = self.run(env, |run, io| {
+            let Some(text) = run.read_script(PROFILE, PROFILE, io) else {
+                return Ok(());
+            };
+            run.state.file = Some(PROFILE.into());
+            run.commands_in(&text, 1, io, false)
+        });
+        match outcome {
+            Outcome::Exit(_) => Outcome::Continue,
+            outcome => outcome,
+        }
+    }
+
+    /// Runs the script in the file `name` with these arguments to its end.
+    pub fn run_script(&mut self, name: &str, arguments: &[String], env: &mut dyn Env) -> Outcome {
+        self.run_to_the_end(env, |run, io| {
+            let mut words = alloc::vec![String::from(name)];
+            words.extend_from_slice(arguments);
+            match run.shell.resolve(name) {
+                Ok(path) => run.script(&path, &words, io),
+                Err(error) => Err(run.fail(io, format_args!("{name}: {error}"))),
             }
+        })
+    }
+
+    /// Runs commands to their end. `arguments` are what `$1`, `$2`... stand
+    /// for in them.
+    pub fn run_commands(&mut self, commands: &str, arguments: &[String], env: &mut dyn Env) -> Outcome {
+        self.arguments = Rc::new(arguments.to_vec());
+        self.run_to_the_end(env, |run, io| run.commands_in(commands, 1, io, false))
+    }
+
+    fn run_to_the_end(
+        &mut self,
+        env: &mut dyn Env,
+        work: impl FnOnce(&mut Run<'_>, &Io) -> Result<(), Leave>,
+    ) -> Outcome {
+        let outcome = self.run(env, |run, io| {
+            let result = work(run, io);
+            run.end(result, io)
+        });
+        match outcome {
+            Outcome::Continue => Outcome::Exit(self.status),
+            outcome => outcome,
         }
-        let outcome = match (command, program) {
-            (Some(command), _) => (command.run)(self, &words[1..], &mut output),
-            (None, Some(path)) => {
-                run_program(&words[0], &path, &words[1..], &self.cwd, &mut output);
-                Outcome::Continue
-            }
-            (None, None) => Outcome::Continue,
+    }
+
+    /// Runs something for the prompt, and leaves the terminal at the start
+    /// of a line.
+    fn run(&mut self, env: &mut dyn Env, work: impl FnOnce(&mut Run<'_>, &Io) -> Result<(), Leave>) -> Outcome {
+        let mut state = State::new(Stack::new());
+        let io = Io::new();
+        let mut run = Run {
+            shell: &mut *self,
+            env: &mut *env,
+            state: &mut state,
         };
-        output.finish();
-        outcome
-    }
-
-    /// The file that the first word of a command line names as a program:
-    /// its normalized absolute path, or the reason why there is nothing to
-    /// start. Whether the file is a program at all is for the system to say.
-    fn find_program(&self, name: &str, env: &mut dyn Env) -> Result<String, String> {
-        let found = self.resolve(name).and_then(|path| commands::stored_path(env, &path));
-        match found {
-            Ok((_, true)) => Err(format!("{}", FsError::IsAFolder)),
-            Ok((path, false)) => Ok(path),
-            Err(error) => Err(format!("{error}")),
+        let mut result = work(&mut run, &io);
+        if result == Err(Leave::Exit) {
+            result = run.end(result, &io).and(result);
         }
-    }
-}
-
-/// Runs the program at `path` to its end. What it writes goes where the
-/// output of a command goes; Ctrl+C ends it.
-fn run_program(name: &str, path: &str, arguments: &[String], folder: &str, output: &mut Output<'_>) {
-    output.of_program(name);
-    if let Err(reason) = output.env().start_program(path, arguments, folder) {
-        output.failure(reason);
-        return;
-    }
-    let mut buffer = [0u8; PROGRAM_READ_BYTES];
-    // Whether this prompt has asked for the program to be ended.
-    let mut told_to_end = false;
-    let end = loop {
-        match output.env().read_program(&mut buffer) {
-            ProgramRead::Bytes(count) => output.bytes(&buffer[..count.min(PROGRAM_READ_BYTES)]),
-            ProgramRead::Nothing => {}
-            ProgramRead::Ended(end) => break end,
+        if state.interrupted {
+            env.print(if state.at_line_start { "^C\n" } else { "\n^C\n" });
+        } else if !state.at_line_start {
+            env.print("\n");
         }
-        // Ctrl+C, or a file that takes no more of what the program writes.
-        if !told_to_end && output.stopped() {
-            told_to_end = true;
-            output.env().end_program();
+        match result {
+            Err(Leave::Power(outcome)) => outcome,
+            Err(Leave::Exit) => Outcome::Exit(self.status),
+            _ => Outcome::Continue,
         }
-    };
-    output.end_of_bytes();
-    match end {
-        ProgramEnd::Exited(0) => {}
-        ProgramEnd::Exited(code) => output.failure(format_args!("ended with code {code}")),
-        ProgramEnd::Faulted(reason) => output.failure(format_args!("the system ended it: {reason}")),
-        // What was asked for here needs no words.
-        ProgramEnd::Killed if told_to_end => {}
-        ProgramEnd::Killed => output.failure("was ended from outside"),
     }
 }

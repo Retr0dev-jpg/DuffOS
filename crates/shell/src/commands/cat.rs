@@ -1,4 +1,4 @@
-//! `cat`: the contents of files.
+//! `cat`: the contents of files, or of what it is given to read.
 
 use alloc::string::String;
 use alloc::vec;
@@ -20,11 +20,21 @@ pub(super) const CAT: Command = Command {
 };
 
 fn cat(shell: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Outcome {
+    let mut buffer = vec![0u8; READ_BYTES];
     if arguments.is_empty() {
-        output.usage_error("missing file name");
+        if !output.has_input() {
+            output.usage_error("missing file name");
+            return Outcome::Continue;
+        }
+        while !output.stopped() {
+            match output.read(&mut buffer) {
+                0 => break,
+                count => output.bytes(&buffer[..count]),
+            }
+        }
+        output.end_of_bytes();
         return Outcome::Continue;
     }
-    let mut buffer = vec![0u8; READ_BYTES];
     for argument in arguments {
         let path = match shell.resolve(argument) {
             Ok(path) => path,

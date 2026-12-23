@@ -1,0 +1,83 @@
+//! `set` and `shift`: the arguments of the shell, and what can be switched
+//! on in it.
+
+use alloc::format;
+use alloc::rc::Rc;
+use alloc::string::String;
+
+use super::Command;
+use crate::arith;
+use crate::output::Output;
+use crate::vars::in_quotes;
+use crate::{Outcome, Shell};
+
+pub(super) const SET: Command = Command {
+    name: "set",
+    arguments: "[-efux] [word]",
+    summary: "list the variables, set $1..., or switch things on",
+    run: set,
+};
+
+pub(super) const SHIFT: Command = Command {
+    name: "shift",
+    arguments: "[count]",
+    summary: "take $1 away: $2 becomes $1",
+    run: shift,
+};
+
+fn set(shell: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Outcome {
+    if arguments.is_empty() {
+        for (name, value, _) in shell.variables.iter() {
+            output.text(&format!("{name}={}\n", in_quotes(value)));
+        }
+        return Outcome::Continue;
+    }
+    let mut switches = shell.switches;
+    let mut rest = arguments;
+    // `--` says that words follow, even if there are none.
+    let mut words = false;
+    while let [first, behind @ ..] = rest {
+        let on = first.starts_with('-');
+        if first.len() < 2 || !on && !first.starts_with('+') {
+            break;
+        }
+        rest = behind;
+        if first == "--" {
+            words = true;
+            break;
+        }
+        for letter in first[1..].chars() {
+            match switches.by_letter(letter) {
+                Some(switch) => *switch = on,
+                None => {
+                    output.usage_error(format_args!("unknown option {}{letter}", &first[..1]));
+                    return Outcome::Continue;
+                }
+            }
+        }
+    }
+    shell.switches = switches;
+    if words || !rest.is_empty() {
+        shell.arguments = Rc::new(rest.to_vec());
+    }
+    Outcome::Continue
+}
+
+fn shift(shell: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Outcome {
+    let count = match arguments {
+        [] => Some(1),
+        [text] => arith::number(text).and_then(|number| usize::try_from(number).ok()),
+        [_, extra, ..] => {
+            output.usage_error(format_args!("unexpected argument \"{extra}\""));
+            return Outcome::Continue;
+        }
+    };
+    match count {
+        Some(count) if count <= shell.arguments.len() => {
+            Rc::make_mut(&mut shell.arguments).drain(..count);
+        }
+        Some(_) => output.failure("there are not that many arguments"),
+        None => output.usage_error(format_args!("\"{}\" is no number", arguments[0])),
+    }
+    Outcome::Continue
+}

@@ -3,7 +3,7 @@
 use alloc::format;
 use alloc::string::String;
 
-use super::{COMMANDS, Command, no_arguments};
+use super::{COMMANDS, Command, LANGUAGE, no_arguments};
 use crate::output::Output;
 use crate::{Outcome, Shell};
 
@@ -22,7 +22,14 @@ fn help(_: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Outcome
         return Outcome::Continue;
     }
     output.text("Commands:\n");
-    for command in COMMANDS {
+    list(COMMANDS, output);
+    output.text("For scripts, and for lines with more than one command (see /docs/shell.txt):\n");
+    list(LANGUAGE, output);
+    Outcome::Continue
+}
+
+fn list(commands: &[Command], output: &mut Output<'_>) {
+    for command in commands {
         let call = match command.arguments {
             "" => String::from(command.name),
             arguments => format!("{} {arguments}", command.name),
@@ -34,5 +41,4 @@ fn help(_: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Outcome
             output.text(&format!("  {call:<HELP_COLUMN$} {}\n", command.summary));
         }
     }
-    Outcome::Continue
 }

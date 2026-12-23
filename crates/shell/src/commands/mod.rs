@@ -16,7 +16,10 @@ use crate::{Env, Outcome, Shell};
 
 /// What runs a command. It gets the shell, whose current folder it may
 /// change; what was typed behind its name; and where its output goes, which
-/// is also its way to the rest of the system ([`Output::env`]).
+/// is also its way to what it is given to read ([`Output::read`]), to how it
+/// ends ([`Output::set_status`]; an error message sets it by itself) and to
+/// the rest of the system ([`Output::env`]). What only the shell can do for
+/// it, such as leaving a loop, it leaves in `Shell::request`.
 pub(crate) type Run = fn(&mut Shell, &[String], &mut Output<'_>) -> Outcome;
 
 /// One entry of the command table.
@@ -29,18 +32,22 @@ pub(crate) struct Command {
     pub run: Run,
 }
 
-/// Takes the files of the commands into the crate and makes the table of
-/// them, so that a command stands in one place and not in two.
+/// Takes the files of the commands into the crate and makes tables of them,
+/// so that a command stands in one place and not in two. `help` lists them
+/// in the order they have here.
 macro_rules! commands {
-    ($($file:ident: $($command:ident),+;)*) => {
-        $(mod $file;)*
-
-        /// All commands, in the order `help` lists them.
-        pub(crate) const COMMANDS: &[Command] = &[$($($file::$command,)+)*];
+    ($($(#[$about:meta])* $table:ident { $($file:ident: $($command:ident),+;)* })*) => {
+        $($(mod $file;)*)*
+        $(
+            $(#[$about])*
+            pub(crate) const $table: &[Command] = &[$($($file::$command,)+)*];
+        )*
     };
 }
 
 commands! {
+/// The commands that do something by themselves.
+COMMANDS {
     help: HELP;
     ls: LS;
     cd: CD, PWD;
@@ -61,11 +68,29 @@ commands! {
     curl: CURL;
     shutdown: REBOOT, SHUTDOWN;
 }
+/// The commands that belong to the language: they are for scripts, and for
+/// lines with more than one command.
+LANGUAGE {
+    test: TEST, BRACKET;
+    truth: TRUE, FALSE, COLON;
+    read: READ;
+    set: SET, SHIFT;
+    export: EXPORT, UNSET;
+    leave: BREAK, CONTINUE, RETURN, EXIT;
+    eval: DOT, SOURCE, EVAL;
+    trap: TRAP;
+}
+}
+
+/// All commands.
+fn all() -> impl Iterator<Item = &'static Command> {
+    COMMANDS.iter().chain(LANGUAGE)
+}
 
 /// Looks a command up by its name. Like file names, command names are
 /// matched without regard to case.
 pub(crate) fn find(name: &str) -> Option<&'static Command> {
-    COMMANDS.iter().find(|command| command.name.eq_ignore_ascii_case(name))
+    all().find(|command| command.name.eq_ignore_ascii_case(name))
 }
 
 /// Long listings look for Ctrl+C every this many lines.
@@ -105,9 +130,9 @@ mod tests {
 
     #[test]
     fn every_command_is_found_by_its_name_and_by_no_other() {
-        for command in COMMANDS {
+        for command in all() {
             // The first of two commands with one name would hide the other.
-            let namesakes = COMMANDS.iter().filter(|other| other.name.eq_ignore_ascii_case(command.name));
+            let namesakes = all().filter(|other| other.name.eq_ignore_ascii_case(command.name));
             assert_eq!(namesakes.count(), 1, "{}", command.name);
             let found = find(&command.name.to_ascii_uppercase());
             assert_eq!(found.map(|found| found.name), Some(command.name));

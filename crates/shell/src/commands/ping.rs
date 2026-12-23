@@ -7,7 +7,7 @@ use duffos_net::{Ipv4, words};
 
 use super::Command;
 use crate::net::{NetError, STEP_MS, address_of, connected, interrupted};
-use crate::output::Output;
+use crate::output::{FAILED, Output};
 use crate::{Outcome, Shell};
 
 /// How long one echo request waits for its answer, and how long `ping`
@@ -121,7 +121,10 @@ fn ping(_: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Outcome
             lost as u64 * 100 / sent as u64
         ));
     }
-    if answered > 0 {
+    if answered == 0 {
+        // For a script that asks whether the computer is there.
+        output.set_status(FAILED);
+    } else {
         let time = |micros: u32| match micros / 1000 {
             0 => String::from("<1 ms"),
             millis => format!("{millis} ms"),

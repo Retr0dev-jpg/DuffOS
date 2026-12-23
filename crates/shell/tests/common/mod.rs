@@ -1,0 +1,317 @@
+//! The system the tests of the shell run on: a FAT32 volume in memory, and
+//! programs that are made up.
+
+use std::io::Cursor;
+use std::sync::OnceLock;
+
+use duffos_fs::block::{BlockError, MemoryDisk, SECTOR_SIZE};
+use duffos_fs::fat32::Fat32;
+use duffos_fs::{FileSystem, FsError, Metadata, Timestamp, WriteMode};
+use duffos_registry::{Registry, Value};
+use duffos_shell::{Env, Outcome, ProgramEnd, ProgramRead, Shell};
+
+/// Just large enough to count as FAT32 with 512-byte clusters.
+const VOLUME_SECTORS: usize = 72 * 1024;
+
+fn clock() -> Timestamp {
+    Timestamp {
+        year: 2026,
+        month: 3,
+        day: 14,
+        hour: 15,
+        minute: 9,
+        second: 26,
+    }
+}
+
+/// An empty FAT32 volume. Formatting is done once and the result copied.
+fn empty_volume() -> Fat32<MemoryDisk> {
+    static IMAGE: OnceLock<Vec<u8>> = OnceLock::new();
+    let image = IMAGE.get_or_init(|| {
+        let mut image = vec![0u8; VOLUME_SECTORS * SECTOR_SIZE];
+        let options = fatfs::FormatVolumeOptions::new()
+            .fat_type(fatfs::FatType::Fat32)
+            .bytes_per_cluster(512)
+            .volume_label(*b"SHELLTEST  ");
+        fatfs::format_volume(Cursor::new(&mut image[..]), options).unwrap();
+        image
+    });
+    Fat32::mount(MemoryDisk::from_vec(image.clone()), clock).unwrap()
+}
+
+/// The system the shell runs on in these tests.
+pub struct TestEnv {
+    pub volume: Fat32<MemoryDisk>,
+    /// Everything shown in the terminal and not yet taken by [`TestEnv::run`].
+    pub screen: String,
+    pub clears: usize,
+    /// How many more times `interrupted` answers "no" before it answers
+    /// "yes" once. `None`: Ctrl+C is never pressed.
+    pub interrupt_after: Option<usize>,
+    /// How many more non-empty writes succeed. `None`: all of them.
+    pub writes_left: Option<usize>,
+    pub log: String,
+    /// What Notepad was opened with, one entry per window.
+    pub notepads: Vec<Option<String>>,
+    /// Whether opening Notepad fails.
+    pub notepad_refuses: bool,
+    /// What the next program does once it is started, step by step.
+    pub script: Vec<Step>,
+    /// The program that runs: the steps it has left.
+    pub running: Option<std::collections::VecDeque<Step>>,
+    /// Every program that was started: its path and its arguments.
+    pub started: Vec<(String, Vec<String>)>,
+    /// The folder each of them was started in.
+    pub started_in: Vec<String>,
+    /// How often a program was asked to end.
+    pub asked_to_end: usize,
+    /// The registry of the system.
+    pub registry: Registry,
+    /// Whether what the registry is told stays off the disk.
+    pub registry_unsaved: bool,
+    /// How often everything was to be on the disk for good.
+    pub syncs: usize,
+    /// The lines the user types when a command asks for one, the last one
+    /// first.
+    pub typed: Vec<String>,
+}
+
+/// One answer of a program that the tests make up.
+#[derive(Clone)]
+pub enum Step {
+    /// It writes these bytes.
+    Write(Vec<u8>),
+    /// It writes nothing for a moment.
+    Quiet,
+    /// It writes nothing until it is ended from outside.
+    Hang,
+    /// It is over.
+    End(ProgramEnd),
+}
+
+/// The steps of a program that writes `text` and ends with `code`.
+pub fn writes(text: &str, code: i32) -> Vec<Step> {
+    vec![Step::Write(text.as_bytes().to_vec()), Step::End(ProgramEnd::Exited(code))]
+}
+
+impl TestEnv {
+    pub fn new() -> Self {
+        Self {
+            volume: empty_volume(),
+            screen: String::new(),
+            clears: 0,
+            interrupt_after: None,
+            writes_left: None,
+            log: String::new(),
+            notepads: Vec::new(),
+            notepad_refuses: false,
+            script: Vec::new(),
+            running: None,
+            started: Vec::new(),
+            started_in: Vec::new(),
+            asked_to_end: 0,
+            registry: Registry::new(),
+            registry_unsaved: false,
+            syncs: 0,
+            typed: Vec::new(),
+        }
+    }
+
+    /// Runs a command line that is expected to end normally and returns what
+    /// it showed in the terminal.
+    pub fn run(&mut self, shell: &mut Shell, line: &str) -> String {
+        assert_eq!(shell.execute(line, self), Outcome::Continue, "outcome of {line:?}");
+        let shown = std::mem::take(&mut self.screen);
+        assert!(shown.is_empty() || shown.ends_with('\n'), "{line:?} left the terminal in the middle of a line");
+        shown
+    }
+
+    /// Runs a command line that must not show anything.
+    pub fn quiet(&mut self, shell: &mut Shell, line: &str) {
+        assert_eq!(self.run(shell, line), "", "output of {line:?}");
+    }
+
+    pub fn put(&mut self, path: &str, data: &[u8]) {
+        self.volume.write(path, data, WriteMode::Replace).unwrap();
+    }
+
+    pub fn get(&mut self, path: &str) -> Vec<u8> {
+        let size = self.volume.metadata(path).unwrap().size as usize;
+        let mut data = vec![0u8; size];
+        assert_eq!(self.volume.read_at(path, 0, &mut data).unwrap(), size);
+        data
+    }
+
+    pub fn exists(&mut self, path: &str) -> bool {
+        match self.volume.metadata(path) {
+            Ok(_) => true,
+            Err(FsError::NotFound) => false,
+            Err(error) => panic!("{path}: {error}"),
+        }
+    }
+
+    /// The volume must be sound after whatever the shell did to it.
+    pub fn check(mut self) {
+        let report = self.volume.check().unwrap();
+        assert_eq!(report.damage, None);
+        assert_eq!(report.reclaimed_clusters, 0);
+        assert_eq!(report.orphaned_slots, 0);
+    }
+}
+
+impl Env for TestEnv {
+    fn print(&mut self, text: &str) {
+        self.screen.push_str(text);
+    }
+
+    fn clear_screen(&mut self) {
+        self.screen.clear();
+        self.clears += 1;
+    }
+
+    fn interrupted(&mut self) -> bool {
+        match self.interrupt_after {
+            Some(0) => {
+                self.interrupt_after = None;
+                true
+            }
+            Some(left) => {
+                self.interrupt_after = Some(left - 1);
+                false
+            }
+            None => false,
+        }
+    }
+
+    fn kernel_log(&mut self) -> String {
+        self.log.clone()
+    }
+
+    fn open_notepad(&mut self, path: Option<&str>) -> Result<(), String> {
+        if self.notepad_refuses {
+            return Err("there are too many windows".into());
+        }
+        self.notepads.push(path.map(String::from));
+        Ok(())
+    }
+
+    fn list(&mut self, path: &str) -> Result<Vec<Metadata>, FsError> {
+        self.volume.list(path)
+    }
+
+    fn metadata(&mut self, path: &str) -> Result<Metadata, FsError> {
+        self.volume.metadata(path)
+    }
+
+    fn read_at(&mut self, path: &str, offset: u64, buffer: &mut [u8]) -> Result<usize, FsError> {
+        self.volume.read_at(path, offset, buffer)
+    }
+
+    fn write(&mut self, path: &str, data: &[u8], mode: WriteMode) -> Result<(), FsError> {
+        if !data.is_empty() {
+            match self.writes_left {
+                Some(0) => return Err(FsError::NoSpace),
+                Some(left) => self.writes_left = Some(left - 1),
+                None => {}
+            }
+        }
+        self.volume.write(path, data, mode)
+    }
+
+    fn create_dir(&mut self, path: &str) -> Result<(), FsError> {
+        self.volume.create_dir(path)
+    }
+
+    fn remove(&mut self, path: &str) -> Result<(), FsError> {
+        self.volume.remove(path)
+    }
+
+    fn sync(&mut self) -> Result<(), FsError> {
+        self.syncs += 1;
+        match self.writes_left {
+            Some(0) => Err(FsError::Disk(BlockError::DeviceError)),
+            _ => self.volume.sync(),
+        }
+    }
+
+    fn start_program(&mut self, path: &str, arguments: &[String], folder: &str) -> Result<(), String> {
+        assert!(self.running.is_none(), "a program was started while another one ran");
+        // Like the system, the tests take a file for a program only if it
+        // begins the way an executable does.
+        let mut start = [0u8; 4];
+        let read = self.volume.read_at(path, 0, &mut start).map_err(|error| error.to_string())?;
+        if &start[..read] != b"\x7fELF" {
+            return Err("it is not a DuffOS program: the file does not begin like an executable".into());
+        }
+        self.started.push((path.to_string(), arguments.to_vec()));
+        self.started_in.push(folder.to_string());
+        self.running = Some(std::mem::take(&mut self.script).into());
+        Ok(())
+    }
+
+    fn read_program(&mut self, buffer: &mut [u8]) -> ProgramRead {
+        let steps = self.running.as_mut().expect("nothing runs that could be read from");
+        match steps.pop_front() {
+            Some(Step::Write(bytes)) => {
+                let count = bytes.len().min(buffer.len());
+                buffer[..count].copy_from_slice(&bytes[..count]);
+                if count < bytes.len() {
+                    steps.push_front(Step::Write(bytes[count..].to_vec()));
+                }
+                ProgramRead::Bytes(count)
+            }
+            Some(Step::Quiet) => ProgramRead::Nothing,
+            Some(Step::Hang) => {
+                steps.push_front(Step::Hang);
+                ProgramRead::Nothing
+            }
+            Some(Step::End(end)) => {
+                self.running = None;
+                ProgramRead::Ended(end)
+            }
+            None => {
+                self.running = None;
+                ProgramRead::Ended(ProgramEnd::Exited(0))
+            }
+        }
+    }
+
+    fn end_program(&mut self) {
+        self.asked_to_end += 1;
+        if let Some(steps) = &mut self.running {
+            *steps = [Step::End(ProgramEnd::Killed)].into();
+        }
+    }
+
+    fn program_number(&mut self) -> u32 {
+        42
+    }
+
+    fn read_line(&mut self) -> Option<String> {
+        self.typed.pop()
+    }
+
+    fn registry_list(&mut self, key: &str) -> Result<Vec<(String, String)>, String> {
+        self.registry
+            .list(key)
+            .map(|entries| entries.into_iter().map(|entry| (entry.key.clone(), entry.value.to_string())).collect())
+            .map_err(|error| error.to_string())
+    }
+
+    fn registry_set(&mut self, key: &str, value: &str) -> Result<(), String> {
+        let value = Value::parse(value).map_err(|error| error.to_string())?;
+        self.registry.set(key, value).map_err(|error| error.to_string())?;
+        if self.registry_unsaved {
+            return Err("it is in use, but could not be written to the disk (no space left)".into());
+        }
+        Ok(())
+    }
+
+    fn registry_remove(&mut self, key: &str) -> Result<bool, String> {
+        self.registry
+            .remove(key)
+            .map(|branch| branch.is_some())
+            .map_err(|error| error.to_string())
+    }
+}
+

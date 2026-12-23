@@ -1,0 +1,1610 @@
+# What the language of the shell does. Behind "%%" stands a script, behind
+# "%=" the number it ends with, and in the lines after that what it writes.
+# All of it is what "dash" does, the shell that Debian runs its scripts with:
+# tests/language.rs holds this file against it where it is installed, and
+# the shell of DuffOS against this file.
+#
+# Every script begins in a folder with these files:
+#   a.txt (three lines), b.txt (one line without an end), "c d.txt",
+#   sub/x.log, sub/y.log
+
+# Words and quotes
+%%
+echo hello   world
+%= 0
+hello world
+%%
+echo "a  b" 'c  d' e\ f
+%= 0
+a  b c  d e f
+%%
+echo a"b c"d'e f'
+%= 0
+ab cde f
+%%
+echo "" x '' y
+%= 0
+ x  y
+%%
+echo a\|b \& \; \< \> \( \) \* \? \# \$ \" \' \`
+%= 0
+a|b & ; < > ( ) * ? # $ " ' `
+%%
+echo "a\"b" "c\$d" "e\`f" "g\\h"
+%= 0
+a"b c$d e`f g\h
+%%
+echo 'c"d' "e'f"
+%= 0
+c"d e'f
+%%
+echo a#b # a remark
+%= 0
+a#b
+%%
+# only a remark
+%= 0
+%%
+echo one; echo two;echo three
+%= 0
+one
+two
+three
+%%
+echo a\
+b "c\
+d"
+%= 0
+ab cd
+%%
+echo "two
+lines"
+%= 0
+two
+lines
+%%
+echo '$HOME `x` $(y)'
+%= 0
+$HOME `x` $(y)
+%%
+echo $ $% a$ "$" "a$ b"
+%= 0
+$ $% a$ $ a$ b
+%%
+echo {a} } { a}b
+%= 0
+{a} } { a}b
+%%
+echo a=b x=1
+%= 0
+a=b x=1
+
+# Variables
+%%
+x=5; echo $x "$x" '$x' ${x} "${x}y" $xy.
+%= 0
+5 5 $x 5 5y .
+%%
+x='a   b'; echo $x; echo "$x"
+%= 0
+a b
+a   b
+%%
+x=1 y=2; echo $x$y
+%= 0
+12
+%%
+x=a; x=$x$x; x=$x$x; echo $x
+%= 0
+aaaa
+%%
+x=; echo "[$x]" [$x]
+%= 0
+[] []
+%%
+unset x; echo "[$x]"
+%= 0
+[]
+%%
+x=1; unset x; echo "[$x]" ${x-gone}
+%= 0
+[] gone
+%%
+echo ${x:-a b} "${x:-a  b}" ${x:-"a  b"} "${x:-"a  b"}"
+%= 0
+a b a  b a  b a  b
+%%
+x=; echo ${x:-empty} "${x-empty}" ${x:+there} "${x+there}"
+%= 0
+empty  there
+%%
+x=v; echo ${x:-no} ${x:+yes} ${x+yes} ${y:+yes}.
+%= 0
+v yes yes .
+%%
+echo ${x:=new} $x; echo ${x:=other} $x
+%= 0
+new new
+new new
+%%
+x=; echo "${x=a}" "${x:=b}" $x
+%= 0
+ b b
+%%
+for i in ${x:-a b "c d"}; do echo "<$i>"; done
+%= 0
+<a>
+<b>
+<c d>
+%%
+for i in "${x:-a b}"; do echo "<$i>"; done
+%= 0
+<a b>
+%%
+for i in ${x+a b} "${x+c}"; do echo "<$i>"; done
+%= 0
+<>
+%%
+x=hello; echo ${#x} ${#y} "${#x}"
+%= 0
+5 0 5
+%%
+x=/a/b/c.tar.gz; echo ${x#*/} ${x##*/} ${x%.*} ${x%%.*}
+%= 0
+a/b/c.tar.gz c.tar.gz /a/b/c.tar /a/b/c
+%%
+x=/a/b/c.tar.gz; echo ${x##*.} ${x%/*} ${x%c*} ${x#zzz}
+%= 0
+gz /a/b /a/b/ /a/b/c.tar.gz
+%%
+x='a*b'; echo "${x%'*'b}" "${x%\*b}" "${x#a'*'}" "${x%*b}"
+%= 0
+a a b a*
+%%
+x=aaa; echo ${x#a} ${x##a*} ${x%%a} ${x#[b]}
+%= 0
+aa aa aaa
+%%
+p='*.gz'; x=a.gz; echo "[${x%$p}]" "[${x%"$p"}]"
+%= 0
+[a] [a.gz]
+%%
+x=abc; echo ${x%?} ${x#??} ${x%[bc]} ${x#[!b]}
+%= 0
+ab c ab bc
+%%
+x=y; y=deep; echo ${z:-${x}} ${z:-${z:-$y}}
+%= 0
+y deep
+%%
+(echo ${x?gone away}; echo not here) 2>/dev/null; echo $?
+%= 0
+2
+%%
+(x=; echo ${x:?}; echo not here) 2>/dev/null; echo $?
+%= 0
+2
+%%
+x='$y'; y=1; echo $x "$x"
+%= 0
+$y $y
+%%
+x="a
+b"; echo $x; echo "$x"
+%= 0
+a b
+a
+b
+%%
+x=1; { x=2; }; echo $x; ( x=3; echo $x ); echo $x
+%= 0
+2
+3
+2
+%%
+x=1; y=$x x=2; echo $x $y
+%= 0
+2 1
+%%
+x="a'b"; echo $x
+%= 0
+a'b
+
+# Taking apart
+%%
+IFS=,; x=a,b,,c; for i in $x; do echo "[$i]"; done
+%= 0
+[a]
+[b]
+[]
+[c]
+%%
+IFS=', '; x='a , b,c ,d e'; for i in $x; do echo "[$i]"; done
+%= 0
+[a]
+[b]
+[c]
+[d]
+[e]
+%%
+IFS=:; x=:a:b:; for i in $x; do echo "[$i]"; done
+%= 0
+[]
+[a]
+[b]
+%%
+x=' a b '; for i in -$x-; do echo "[$i]"; done
+%= 0
+[-]
+[a]
+[b]
+[-]
+%%
+x=' a b '; for i in "-$x-"; do echo "[$i]"; done
+%= 0
+[- a b -]
+%%
+IFS=; x='a b'; for i in $x; do echo "[$i]"; done
+%= 0
+[a b]
+%%
+x='a b'; y='c d'; for i in $x$y; do echo "[$i]"; done
+%= 0
+[a]
+[bc]
+[d]
+%%
+e=; for i in $e; do echo no; done; for i in "$e"; do echo "[$i]"; done
+%= 0
+[]
+%%
+e=; for i in $e"" a; do echo "[$i]"; done
+%= 0
+[]
+[a]
+%%
+IFS=:; echo a:b "$IFS"; x=a:b; echo $x
+%= 0
+a:b :
+a b
+
+# Arguments
+%%
+set a b c; echo $# $1 $2 $3 "$@" "$*"
+%= 0
+3 a b c a b c a b c
+%%
+set -- 'a b' c; for i in "$@"; do echo "[$i]"; done
+%= 0
+[a b]
+[c]
+%%
+set -- 'a b' c; for i in $@; do echo "[$i]"; done
+%= 0
+[a]
+[b]
+[c]
+%%
+set -- 'a b' c; for i in "$*"; do echo "[$i]"; done
+%= 0
+[a b c]
+%%
+set -- 'a b' c; for i in $*; do echo "[$i]"; done
+%= 0
+[a]
+[b]
+[c]
+%%
+set -- 'a b' c; for i in "x$@y"; do echo "[$i]"; done
+%= 0
+[xa b]
+[cy]
+%%
+set -- 'a b' c; for i; do echo "[$i]"; done
+%= 0
+[a b]
+[c]
+%%
+set -- 'a b' c
+for i do echo "[$i]"; done
+%= 0
+[a b]
+[c]
+%%
+set --; for i in "$@"; do echo no; done; echo $#
+%= 0
+0
+%%
+set --; for i in "$*" "a$@"; do echo "[$i]"; done
+%= 0
+[]
+[a]
+%%
+IFS=-; set a b c; echo "$*"; echo $*
+%= 0
+a-b-c
+a b c
+%%
+IFS=; set a b c; echo "$*"
+%= 0
+abc
+%%
+set 1 2 3 4 5 6 7 8 9 ten eleven; echo $10 ${10} ${11}
+%= 0
+10 ten eleven
+%%
+set a b c; shift; echo $# $1; shift 2; echo $# $1.
+%= 0
+2 b
+0 .
+%%
+set a b c; while [ $# -gt 0 ]; do echo $1; shift; done
+%= 0
+a
+b
+c
+%%
+set -- -a b; echo $1 $2
+%= 0
+-a b
+%%
+set a b; x=$*; echo "$x"; x="$@"; echo "$x"
+%= 0
+a b
+a b
+%%
+set a b; echo ${1:-no} ${3:-no} ${#1} ${#}
+%= 0
+a no 1 2
+
+# Sums
+%%
+echo $((1+2*3)) $(( (1 + 2) * 3 )) $((7/2)) $((7%3)) $((-7/2)) $((-7%3))
+%= 0
+7 9 3 1 -3 -1
+%%
+x=5; echo $((x+1)) $(($x+1)) $((x*x)) $((y+1))
+%= 0
+6 6 25 1
+%%
+echo $((1<2)) $((2<=1)) $((1==1)) $((1!=1)) $((!3)) $((~5))
+%= 0
+1 0 1 0 0 -6
+%%
+echo $((1&&0)) $((1||0)) $((6&3)) $((6|3)) $((6^3)) $((1<<5)) $((-8>>1))
+%= 0
+0 1 2 7 5 32 -4
+%%
+x=3; echo $((x=x+4)) $x $((x+=2)) $x $((x*=2)) $((x-=1)) $((x/=2)) $((x%=5))
+%= 0
+7 7 9 9 18 17 8 3
+%%
+echo $((0x1f)) $((010)) $((1?10:20)) $((0?10:20))
+%= 0
+31 8 10 20
+%%
+echo "$((1 + 1))" a$((2))b "$((3))$((4))"
+%= 0
+2 a2b 34
+%%
+echo $(( 9223372036854775807 + 1 ))
+%= 0
+-9223372036854775808
+%%
+echo $((1 - - 1)) $((2-(-2))) $((+4))
+%= 0
+2 4 4
+%%
+i=0; while [ $i -lt 5 ]; do i=$((i+1)); echo $i; done
+%= 0
+1
+2
+3
+4
+5
+%%
+echo $(( $(echo 3) + ${x:-4} ))
+%= 0
+7
+%%
+x=2; echo $(( (x > 1) && (x < 3) ))
+%= 0
+1
+%%
+(echo $((1/0))) 2>/dev/null; echo $?
+%= 0
+2
+
+# Output of commands
+%%
+echo $(echo a b) "$(echo 'a  b')" `echo c`
+%= 0
+a b a  b c
+%%
+x=$(echo one; echo two); echo $x; echo "$x"
+%= 0
+one two
+one
+two
+%%
+x=$(cat b.txt); echo "[$x]"
+%= 0
+[no end]
+%%
+echo "[$(echo; echo a; echo; echo)]"
+%= 0
+[
+a]
+%%
+echo $(echo $(echo $(echo deep)))
+%= 0
+deep
+%%
+echo `echo \`echo deep\``
+%= 0
+deep
+%%
+echo "`echo "a  b"`" `echo '\$x' \`echo c\``
+%= 0
+a  b $x c
+%%
+echo "$(echo "a  $(echo "b  c")")"
+%= 0
+a  b  c
+%%
+x=$(false); echo $?; x=$(exit 3); echo $?; x=1; echo $?
+%= 0
+1
+3
+0
+%%
+echo $()a "$()"
+%= 0
+a 
+%%
+x=1; y=$(x=2; echo $x); echo $x $y
+%= 0
+1 2
+%%
+echo $(echo a # )
+)
+%= 0
+a
+%%
+echo $(case x in (x) echo yes;; esac)
+%= 0
+yes
+%%
+echo $(case x in x) echo yes;; esac)
+%= 0
+yes
+%%
+for i in $(cat a.txt); do echo "[$i]"; done
+%= 0
+[one]
+[two]
+[words]
+[three]
+%%
+x=$(echo 'a*'); echo "$x"
+%= 0
+a*
+
+# Patterns of files
+%%
+echo *.txt
+%= 0
+a.txt b.txt c d.txt
+%%
+echo sub/*.log sub/* */x.log
+%= 0
+sub/x.log sub/y.log sub/x.log sub/y.log sub/x.log
+%%
+echo *.none "*.txt" '*'.txt \*.txt
+%= 0
+*.none *.txt *.txt *.txt
+%%
+echo [ab].txt [!a].txt [a-c].txt
+%= 0
+a.txt b.txt b.txt a.txt b.txt
+%%
+echo ?.txt c*.txt "c d".txt c' 'd*
+%= 0
+a.txt b.txt c d.txt c d.txt c d.txt
+%%
+x='*.txt'; echo $x "$x"
+%= 0
+a.txt b.txt c d.txt *.txt
+%%
+for f in *.txt; do echo "<$f>"; done
+%= 0
+<a.txt>
+<b.txt>
+<c d.txt>
+%%
+echo s*/ sub/../*.txt
+%= 0
+sub/ sub/../a.txt sub/../b.txt sub/../c d.txt
+%%
+echo */*/*
+%= 0
+*/*/*
+%%
+set -f; echo *.txt; set +f; echo *.txt
+%= 0
+*.txt
+a.txt b.txt c d.txt
+%%
+echo [.txt [a.txt a]
+%= 0
+[.txt [a.txt a]
+%%
+echo ./*.txt ./sub/*
+%= 0
+./a.txt ./b.txt ./c d.txt ./sub/x.log ./sub/y.log
+%%
+cd sub; echo *; echo ../*.txt
+%= 0
+x.log y.log
+../a.txt ../b.txt ../c d.txt
+%%
+x=*.txt; echo $x; echo "$x"
+%= 0
+a.txt b.txt c d.txt
+*.txt
+
+# And, or, not
+%%
+true && echo yes; false && echo no; false || echo or; true || echo not
+%= 0
+yes
+or
+%%
+false && echo a || echo b; true || echo a && echo b
+%= 0
+b
+b
+%%
+! true; echo $?; ! false; echo $?
+%= 0
+1
+0
+%%
+true; echo $?; false; echo $?; nosuchthing 2>/dev/null; echo $?
+%= 0
+0
+1
+127
+%%
+true &&
+echo next
+%= 0
+next
+%%
+false ||
+
+echo next
+%= 0
+next
+%%
+false; true && false || true; echo $?
+%= 0
+0
+%%
+! true || echo ok
+%= 0
+ok
+%%
+false && true; echo $?
+%= 0
+1
+
+# If
+%%
+if true; then echo a; fi; if false; then echo b; fi; echo $?
+%= 0
+a
+0
+%%
+if false; then echo a; else echo b; fi
+%= 0
+b
+%%
+if false; then echo a; elif true; then echo b; else echo c; fi
+%= 0
+b
+%%
+if false; then echo a; elif false; then echo b; elif false; then echo c; else echo d; fi
+%= 0
+d
+%%
+if true
+then
+  echo a
+  echo b
+fi
+%= 0
+a
+b
+%%
+if true; then false; fi; echo $?
+%= 0
+1
+%%
+if [ a = a ] && [ b != c ]; then echo both; fi
+%= 0
+both
+%%
+if ! false; then echo not; fi
+%= 0
+not
+%%
+if x=$(echo found); then echo $x; fi
+%= 0
+found
+%%
+if true; then if false; then echo a; else echo b; fi; fi
+%= 0
+b
+%%
+if (exit 3); then echo a; else echo $?; fi
+%= 0
+3
+
+# Loops
+%%
+for i in 1 2 3; do echo $i; done
+%= 0
+1
+2
+3
+%%
+for i in; do echo no; done; echo $?
+%= 0
+0
+%%
+for i in 1 2 3
+do
+  echo $i
+done
+%= 0
+1
+2
+3
+%%
+for i in a b; do for j in 1 2; do echo $i$j; done; done
+%= 0
+a1
+a2
+b1
+b2
+%%
+i=0; while true; do i=$((i+1)); if [ $i = 3 ]; then break; fi; echo $i; done; echo end $i
+%= 0
+1
+2
+end 3
+%%
+for i in 1 2 3 4; do if [ $i = 2 ]; then continue; fi; echo $i; done
+%= 0
+1
+3
+4
+%%
+i=0; until [ $i -ge 3 ]; do echo $i; i=$((i+1)); done
+%= 0
+0
+1
+2
+%%
+for i in a b c; do for j in 1 2 3; do if [ $j = 2 ]; then continue 2; fi; echo $i$j; done; done
+%= 0
+a1
+b1
+c1
+%%
+for i in a b c; do for j in 1 2 3; do if [ $i$j = b2 ]; then break 2; fi; echo $i$j; done; done
+%= 0
+a1
+a2
+a3
+b1
+%%
+for i in a b; do for j in 1 2; do break 5; done; echo no; done; echo end
+%= 0
+end
+%%
+while false; do echo no; done; echo $?
+%= 0
+0
+%%
+for i in 1 2; do false; done; echo $?
+%= 0
+1
+%%
+i=3; while [ $i -gt 0 ]; do i=$((i-1)); false; done; echo $?
+%= 0
+1
+%%
+for i in 1 2 3; do echo $i; done | while read x; do echo "<$x>"; done
+%= 0
+<1>
+<2>
+<3>
+%%
+for i in x y; do :; done; echo $i
+%= 0
+y
+%%
+while :; do echo once; break; done
+%= 0
+once
+%%
+for f in *.txt sub; do if [ -f "$f" ]; then echo "$f file"; elif [ -d "$f" ]; then echo "$f folder"; fi; done
+%= 0
+a.txt file
+b.txt file
+c d.txt file
+sub folder
+%%
+for i in 1 2 3; do echo $i; done > out; cat out
+%= 0
+1
+2
+3
+%%
+i=0; while [ $((i=i+1)) -le 3 ]; do echo $i; done
+%= 0
+1
+2
+3
+%%
+break; continue; echo still here
+%= 0
+still here
+%%
+i=0; while i=$((i+1)); if [ $i -gt 5 ]; then break; fi; [ $i -lt 9 ]; do if [ $((i%2)) = 0 ]; then continue; fi; echo $i; done
+%= 0
+1
+3
+5
+
+# Case
+%%
+case abc in a*) echo a;; *) echo other;; esac
+%= 0
+a
+%%
+case x in a) echo a;; b) echo b;; esac; echo $?
+%= 0
+0
+%%
+case x in a|x) echo either;; esac
+%= 0
+either
+%%
+case x in (a) echo a;; (x) echo x;; esac
+%= 0
+x
+%%
+case "a b" in "a b") echo same;; esac
+%= 0
+same
+%%
+case 'a*' in 'a*') echo star;; esac; case ab in 'a*') echo wrong;; a*) echo right;; esac
+%= 0
+star
+right
+%%
+x=b; case b in $x) echo var;; esac; x='*'; case zzz in $x) echo any;; esac; case zzz in "$x") echo no;; esac
+%= 0
+var
+any
+%%
+case 5 in [0-9]) echo digit;; esac; case x in [!0-9]) echo no digit;; esac
+%= 0
+digit
+no digit
+%%
+case abc in ???) echo three;; esac; case "" in "") echo empty;; esac
+%= 0
+three
+empty
+%%
+case x in
+  a)
+    echo a
+    ;;
+  x)
+    echo x
+    echo more
+    ;;
+esac
+%= 0
+x
+more
+%%
+case x in x) ;; *) echo no;; esac; echo $?
+%= 0
+0
+%%
+case x in x) echo last
+esac
+%= 0
+last
+%%
+case A in a) echo small;; A) echo large;; esac
+%= 0
+large
+%%
+case $(echo hi) in h*) echo out;; esac
+%= 0
+out
+%%
+case x in x) false;; esac; echo $?
+%= 0
+1
+%%
+for i in one.txt two.log three; do case $i in *.txt) echo text;; *.log) echo log;; *) echo none;; esac; done
+%= 0
+text
+log
+none
+%%
+case if in if) echo word;; esac
+%= 0
+word
+
+# Functions
+%%
+f() { echo in f; }; f; f
+%= 0
+in f
+in f
+%%
+f() { echo $# $1 $2; }; set x y z; f a b; echo $# $1
+%= 0
+2 a b
+3 x
+%%
+f() { x=2; }; x=1; f; echo $x
+%= 0
+2
+%%
+f() { return 3; echo no; }; f; echo $?
+%= 0
+3
+%%
+f() { false; return; }; f; echo $?
+%= 0
+1
+%%
+f()
+{
+  echo lines
+}
+f
+%= 0
+lines
+%%
+f() ( x=2; echo $x ); x=1; f; echo $x
+%= 0
+2
+1
+%%
+f() { echo "$@"; }; f "a  b" c
+%= 0
+a  b c
+%%
+f() { if [ $1 -gt 0 ]; then echo $1; f $(($1-1)); fi; }; f 4
+%= 0
+4
+3
+2
+1
+%%
+fact() { if [ $1 -le 1 ]; then echo 1; else echo $(($1 * $(fact $(($1-1))))); fi; }; fact 10
+%= 0
+3628800
+%%
+f() { echo a; }; f() { echo b; }; f
+%= 0
+b
+%%
+f() { for i in 1 2 3; do if [ $i = 2 ]; then return $i; fi; echo $i; done; }; f; echo $?
+%= 0
+1
+2
+%%
+f() { echo out; }; x=$(f); echo "[$x]"
+%= 0
+[out]
+%%
+f() { cat; }; echo piped | f
+%= 0
+piped
+%%
+f() { echo to file; } > out; f; f; cat out
+%= 0
+to file
+%%
+f() { x=in; echo $x; }; x=out; f; echo $x
+%= 0
+in
+in
+%%
+f() { echo $x; }; x=out; x=before f; echo $x
+%= 0
+before
+out
+%%
+f() { g; }; g() { echo later; }; f
+%= 0
+later
+%%
+f() { return 0; }; if f; then echo well; fi
+%= 0
+well
+%%
+f() { while true; do return 7; done; }; f; echo $?
+%= 0
+7
+
+# Groups
+%%
+{ echo a; echo b; } > out; cat out
+%= 0
+a
+b
+%%
+(cd sub; echo *); echo s*
+%= 0
+x.log y.log
+sub
+%%
+( echo a; exit 5; echo b ); echo $?
+%= 0
+a
+5
+%%
+(x=5; (x=6; echo $x); echo $x); echo $x.
+%= 0
+6
+5
+.
+%%
+{ echo a; } | cat; (echo b) | cat
+%= 0
+a
+b
+%%
+{ false; }; echo $?; (false); echo $?
+%= 0
+1
+1
+
+# Pipes
+%%
+echo hello | cat; echo a | cat | cat | cat
+%= 0
+hello
+a
+%%
+cat a.txt | while read line; do echo "<$line>"; done
+%= 0
+<one>
+<two words>
+<three>
+%%
+x=1; echo 2 | read x; echo $x
+%= 0
+1
+%%
+false | true; echo $?; true | false; echo $?
+%= 0
+0
+1
+%%
+! true | false; echo $?
+%= 0
+0
+%%
+echo a |
+cat
+%= 0
+a
+%%
+(echo a; echo b) | (read x; echo first $x; read y; echo second $y)
+%= 0
+first a
+second b
+%%
+echo a | { read x; echo $x; cat; }
+%= 0
+a
+%%
+exit 3 | echo still; echo $?
+%= 0
+still
+0
+
+# Files
+%%
+echo one > out; echo two >> out; cat out
+%= 0
+one
+two
+%%
+echo hidden > /dev/null; echo shown
+%= 0
+shown
+%%
+> out; cat out; echo $?
+%= 0
+0
+%%
+cat < a.txt
+%= 0
+one
+two words
+three
+%%
+< a.txt cat
+%= 0
+one
+two words
+three
+%%
+while read x; do echo "[$x]"; done < a.txt
+%= 0
+[one]
+[two words]
+[three]
+%%
+{ read x; read y; echo $y $x; } < a.txt
+%= 0
+two words one
+%%
+{ cat < nofile; } 2>/dev/null || echo not there
+%= 0
+not there
+%%
+cat nofile 2>/dev/null; echo $?
+%= 0
+1
+%%
+echo a 1>&2 2>/dev/null; echo b
+%= 0
+b
+%%
+{ echo out; echo err >&2; } 2>/dev/null
+%= 0
+out
+%%
+{ echo out; echo err >&2; } 2>&1 | cat
+%= 0
+out
+err
+%%
+{ echo out; echo err >&2; } > o1 2> o2; cat o2 o1
+%= 0
+err
+out
+%%
+x=out; echo var > $x; cat out
+%= 0
+var
+%%
+echo "to this" > "c  e"; cat "c  e"
+%= 0
+to this
+%%
+echo a > out; { echo b; echo c; } >> out; cat out
+%= 0
+a
+b
+c
+%%
+2>/dev/null echo first
+%= 0
+first
+%%
+f=0; while read a b; do f=$((f+1)); done < a.txt; echo $f
+%= 0
+3
+%%
+cat < a.txt > out; cat out
+%= 0
+one
+two words
+three
+%%
+echo x >out 2>&1; cat out
+%= 0
+x
+%%
+cat < /dev/null; echo $?
+%= 0
+0
+
+# Texts in the script
+%%
+cat <<EOF
+hello
+  world
+EOF
+%= 0
+hello
+  world
+%%
+x=5; cat <<EOF
+x is $x, ${y:-none}, $((x+1)), $(echo out), \$x, \\, \`, "quoted" 'too'
+EOF
+%= 0
+x is 5, none, 6, out, $x, \, `, "quoted" 'too'
+%%
+x=5; cat <<'EOF'
+x is $x \$x $(echo)
+EOF
+%= 0
+x is $x \$x $(echo)
+%%
+cat <<-EOF
+	tabs
+		go
+	EOF
+%= 0
+tabs
+go
+%%
+cat <<A; cat <<B
+first
+A
+second
+B
+%= 0
+first
+second
+%%
+cat <<EOF | while read x; do echo "<$x>"; done
+one
+two
+EOF
+%= 0
+<one>
+<two>
+%%
+while read x; do echo "($x)"; done <<EOF
+a
+b
+EOF
+%= 0
+(a)
+(b)
+%%
+cat <<EOF
+EOF
+%= 0
+%%
+cat <<EOF
+a \
+b
+EOF
+%= 0
+a b
+%%
+if true; then
+cat <<EOF
+inside
+EOF
+fi
+%= 0
+inside
+%%
+cat <<"E F"
+$x
+E F
+%= 0
+$x
+%%
+x=$(cat <<EOF
+in a word
+EOF
+); echo "$x"
+%= 0
+in a word
+%%
+f() { cat <<EOF
+arg $1
+EOF
+}; f 1; f 2
+%= 0
+arg 1
+arg 2
+
+# Read
+%%
+echo 'a b  c d' | { read x y; echo "[$x][$y]"; }
+%= 0
+[a][b  c d]
+%%
+echo '  a  ' | { read x; echo "[$x]"; }
+%= 0
+[a]
+%%
+echo 'a' | { read x y; echo "[$x][$y]"; }
+%= 0
+[a][]
+%%
+echo 'a:b:c' | { IFS=: read x y; echo "[$x][$y]"; }
+%= 0
+[a][b:c]
+%%
+echo '1:2:' | { IFS=: read x y; echo "[$x][$y]"; }
+%= 0
+[1][2]
+%%
+echo '1:2:3:' | { IFS=: read x y; echo "[$x][$y]"; }
+%= 0
+[1][2:3:]
+%%
+echo ':1::2' | { IFS=: read x y z; echo "[$x][$y][$z]"; }
+%= 0
+[][1][:2]
+%%
+echo ' a  b ' | { IFS= read x; echo "[$x]"; }
+%= 0
+[ a  b ]
+%%
+read x < b.txt; echo $? "[$x]"
+%= 0
+1 [no end]
+%%
+read x < /dev/null; echo $? "[$x]"
+%= 0
+1 []
+%%
+echo 'a, b ,c' | { IFS=', ' read x y z; echo "[$x][$y][$z]"; }
+%= 0
+[a][b][c]
+%%
+IFS=:; echo 'a b:c' | { read x y; echo "[$x][$y]"; }
+%= 0
+[a b][c]
+%%
+echo '1:2: ' | { IFS=': ' read x y; echo "[$x][$y]"; }
+%= 0
+[1][2]
+%%
+cat <<'EOF' | { read x y; echo "[$x][$y]"; }
+a\ b c
+EOF
+%= 0
+[a b][c]
+%%
+cat <<'EOF' | { read -r x y; echo "$y"; }
+a\ b c
+EOF
+%= 0
+b c
+%%
+cat <<'EOF' | { read x; echo "[$x]"; }
+one \
+two
+EOF
+%= 0
+[one two]
+
+# Test
+%%
+[ a = a ]; echo $?; [ a = b ]; echo $?; [ a != b ]; echo $?
+%= 0
+0
+1
+0
+%%
+[ 1 -eq 01 ]; echo $?; [ 2 -gt 10 ]; echo $?; [ -5 -lt 3 ]; echo $?
+%= 0
+0
+1
+0
+%%
+[ -n a ]; echo $?; [ -z a ]; echo $?; [ -z "" ]; echo $?; [ -n "" ]; echo $?
+%= 0
+0
+1
+0
+1
+%%
+[ a ]; echo $?; [ "" ]; echo $?; [ ]; echo $?; [ -n ]; echo $?
+%= 0
+0
+1
+1
+0
+%%
+test -f a.txt; echo $?; test -d a.txt; echo $?; test -d sub; echo $?; test -e nofile; echo $?
+%= 0
+0
+1
+0
+1
+%%
+test -s a.txt; echo $?; > empty; test -s empty; echo $?
+%= 0
+0
+1
+%%
+[ ! a = b ]; echo $?; [ ! a ]; echo $?; [ ! ! a ]; echo $?
+%= 0
+0
+1
+0
+%%
+[ a = a -a b = b ]; echo $?; [ a = b -o b = b ]; echo $?; [ a = b -a b = b ]; echo $?
+%= 0
+0
+0
+1
+%%
+[ \( a = b \) -o \( c = c \) ]; echo $?
+%= 0
+0
+%%
+[ "(" = ")" ]; echo $?; [ "!" = "!" ]; echo $?; [ -f = -f ]; echo $?
+%= 0
+1
+0
+0
+%%
+[ a -eq 1 ] 2>/dev/null; echo $?; [ a = a b ] 2>/dev/null; echo $?
+%= 0
+2
+2
+%%
+x=; [ "$x" = "" ] && echo empty; [ -n "$x" ] || echo empty
+%= 0
+empty
+empty
+%%
+[ 3 -ge 3 ] && [ 3 -le 3 ] && [ 3 -ne 4 ] && echo numbers
+%= 0
+numbers
+
+# Switches
+%%
+set -e; echo a; false; echo b
+%= 1
+a
+%%
+set -e; if false; then :; fi; false || echo or; ! true; echo goes on
+%= 0
+or
+goes on
+%%
+set -e; (false); echo b
+%= 1
+%%
+set -e; f() { false; echo in f; }; f || echo no; f; echo b
+%= 1
+in f
+%%
+set -e; x=$(false); echo b
+%= 1
+%%
+set -e; false && true; echo goes on; { false; }; echo b
+%= 1
+goes on
+%%
+set -u; x=1; echo $x; (echo $y) 2>/dev/null; echo ${y:-ok} $?
+%= 0
+1
+ok 2
+%%
+set -eu; false | true; echo goes on
+%= 0
+goes on
+%%
+{ set -x; echo a; x=1; set +x; } 2>/dev/null; echo b
+%= 0
+a
+b
+
+# Eval and .
+%%
+eval echo a b; eval 'echo c; echo d'; x='echo e'; eval $x f
+%= 0
+a b
+c
+d
+e f
+%%
+x=y; y=1; eval echo \$$x; eval "$x=2"; echo $y
+%= 0
+1
+2
+%%
+eval; echo $?; eval false; echo $?; false; eval 'echo $?'
+%= 0
+0
+1
+1
+%%
+echo 'x=5; echo in file' > lib; . ./lib; echo $x
+%= 0
+in file
+5
+%%
+echo 'return 4; echo no' > lib; . ./lib; echo $?
+%= 0
+4
+%%
+echo 'f() { echo f of lib; }' > lib; . ./lib; f
+%= 0
+f of lib
+%%
+for i in 1 2 3; do eval 'if [ $i = 2 ]; then break; fi'; echo $i; done
+%= 0
+1
+%%
+eval 'x="a
+b"'; echo "$x"
+%= 0
+a
+b
+
+# End of the script
+%%
+exit; echo no
+%= 0
+%%
+exit 7
+%= 7
+%%
+false
+%= 1
+%%
+false; exit
+%= 1
+%%
+(exit 4)
+%= 4
+%%
+trap 'echo bye' EXIT; echo hi
+%= 0
+hi
+bye
+%%
+trap 'echo bye $?' EXIT; exit 3
+%= 3
+bye 3
+%%
+trap 'echo bye' 0; trap - EXIT; echo hi
+%= 0
+hi
+%%
+trap 'echo out' EXIT; (echo in); (trap 'echo sub' EXIT; echo in)
+%= 0
+in
+in
+sub
+out
+%%
+trap 'exit 9' EXIT; exit 3
+%= 9
+%%
+f() { exit 6; }; f; echo no
+%= 6
+%%
+echo $(exit 2) end
+%= 0
+end
+
+# Names
+%%
+export x=1 y; x=2; echo $x "[$y]"
+%= 0
+2 []
+%%
+unset nothing; echo $?
+%= 0
+0
+%%
+f() { :; }; unset -f f; f 2>/dev/null; echo $?
+%= 0
+127
+%%
+x=1; : ${x:=2} ${y:=3}; echo $x $y
+%= 0
+1 3
+%%
+x1_Y=ok; echo $x1_Y ${x1_Y}
+%= 0
+ok ok
+%%
+X=large; x=small; echo $X $x
+%= 0
+large small
+
+# All together
+%%
+n=0
+for f in *.txt; do
+  while read -r line || [ -n "$line" ]; do
+    n=$((n + 1))
+    case $line in
+      t*) echo "$f:$n: $line" ;;
+    esac
+  done < "$f"
+done
+echo "$n lines"
+%= 0
+a.txt:2: two words
+a.txt:3: three
+5 lines
+%%
+primes() {
+  i=2
+  while [ $i -le $1 ]; do
+    j=2; is=1
+    while [ $((j * j)) -le $i ]; do
+      if [ $((i % j)) -eq 0 ]; then is=0; break; fi
+      j=$((j + 1))
+    done
+    [ $is = 1 ] && echo $i
+    i=$((i + 1))
+  done
+}
+echo $(primes 50)
+%= 0
+2 3 5 7 11 13 17 19 23 29 31 37 41 43 47
+%%
+reverse() {
+  if [ $# -gt 0 ]; then
+    first=$1
+    shift
+    set -- "$first" $(reverse "$@")
+    shift
+    echo "$@" $first
+  fi
+}
+reverse 1 2 3 4
+%= 0
+4 3 2 1
+%%
+hanoi() {
+  if [ $1 -gt 0 ]; then
+    hanoi $(($1 - 1)) $2 $4 $3
+    echo $2 to $3
+    hanoi $(($1 - 1)) $4 $3 $2
+  fi
+}
+hanoi 3 a b c
+%= 0
+a to b
+a to c
+b to c
+a to b
+c to a
+c to b
+a to b
+%%
+list="one two three"
+count=0
+for word in $list; do
+  count=$((count + ${#word}))
+done
+echo $count
+%= 0
+11
+%%
+x=
+until [ "$x" = aaaa ]; do
+  x=a$x
+  echo $x
+done | {
+  while read y; do z=$y; done
+  echo last $z
+}
+%= 0
+last aaaa

@@ -1,21 +1,25 @@
-//! Where the output of a command goes: the terminal, or a file when the
-//! command line ends in `> file` or `>> file`.
+//! What a command has of the shell while it runs: where its output and its
+//! error messages go, what it is given to read, and the system behind it.
 //!
-//! Error messages always go to the terminal.
+//! Both go to the terminal unless the command line sends them elsewhere:
+//! to a file, or to the next command.
 
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt;
 
-use duffos_fs::WriteMode;
+use duffos_fs::FsError;
 
 use crate::Env;
 use crate::commands::Command;
+use crate::io::{Io, Lost};
+use crate::run::State;
 
-/// Output for a file is collected up to this size before it is written, so
-/// that a command never keeps a whole file in memory.
-const FLUSH_BYTES: usize = 16 * 1024;
+/// How a command ended that did not do all it was asked for, and one that
+/// was called the wrong way. Zero says that all went well.
+pub(crate) const FAILED: i32 = 1;
+pub(crate) const WRONG_CALL: i32 = 2;
 
 /// What is shown in place of bytes that are not valid UTF-8.
 const REPLACEMENT: char = '\u{FFFD}';
@@ -73,53 +77,31 @@ impl Utf8Decoder {
     }
 }
 
-struct FileTarget {
-    /// Normalized absolute path.
-    path: String,
-    /// The path as it was typed, for error messages.
-    shown: String,
-    buffer: Vec<u8>,
-}
-
-/// The output of one command.
+/// The output of one command, and what else it works with.
 pub(crate) struct Output<'a> {
     env: &'a mut dyn Env,
+    state: &'a mut State,
+    io: Io,
     command: Option<&'static Command>,
     /// The output is that of a program, which the command line names so.
     program: Option<String>,
-    file: Option<FileTarget>,
-    /// Writing to the file failed; the rest of the output is thrown away.
-    failed: bool,
-    /// Ctrl+C was pressed while the command ran.
-    interrupted: bool,
-    /// Whether the last thing shown in the terminal ended a line.
-    at_line_start: bool,
+    /// How the command ends as far as it is known: zero until something
+    /// goes wrong.
+    status: i32,
     decoder: Utf8Decoder,
 }
 
 impl<'a> Output<'a> {
-    /// Output that goes to the terminal of `env`.
-    pub fn new(env: &'a mut dyn Env, command: Option<&'static Command>) -> Self {
+    pub fn new(env: &'a mut dyn Env, state: &'a mut State, io: Io, command: Option<&'static Command>) -> Self {
         Self {
             env,
+            state,
+            io,
             command,
             program: None,
-            file: None,
-            failed: false,
-            interrupted: false,
-            at_line_start: true,
+            status: 0,
             decoder: Utf8Decoder::default(),
         }
-    }
-
-    /// Sends everything except error messages to a file instead. The file
-    /// must already exist; the output is added to its end.
-    pub fn redirect(&mut self, path: String, shown: String) {
-        self.file = Some(FileTarget {
-            path,
-            shown,
-            buffer: Vec::new(),
-        });
     }
 
     /// Says that the output is that of a program and not of a command.
@@ -133,56 +115,86 @@ impl<'a> Output<'a> {
         self.env
     }
 
+    /// How the command ended so far.
+    pub fn status(&self) -> i32 {
+        self.status
+    }
+
+    /// Sets how the command ends, for whoever asks with `if` or `$?`. An
+    /// error message does it by itself.
+    pub fn set_status(&mut self, status: i32) {
+        self.status = status;
+    }
+
+    /// How many loops are around the command, as far as it can leave them.
+    pub fn loops(&self) -> u32 {
+        self.state.loops
+    }
+
     /// What error messages begin with: the name of the command or of the
     /// program.
     fn name(&self) -> Option<&str> {
         self.command.map(|command| command.name).or(self.program.as_deref())
     }
 
+    /// Whether the command was given something to read.
+    pub fn has_input(&self) -> bool {
+        self.io.input.is_some()
+    }
+
+    /// Reads what the command was given. Zero says that there is no more,
+    /// or that the rest could not be read, which has been told then.
+    pub fn read(&mut self, buffer: &mut [u8]) -> usize {
+        let Some(input) = self.io.input.clone() else {
+            return 0;
+        };
+        let read = input.borrow_mut().read(buffer, self.env);
+        read.unwrap_or_else(|lost| self.unreadable(lost))
+    }
+
+    /// Reads one line with its end, or its first `most` bytes. Without any
+    /// input, the user is asked to type one. An empty answer says that
+    /// there is no more.
+    pub fn read_line(&mut self, most: usize) -> Vec<u8> {
+        let Some(input) = self.io.input.clone() else {
+            self.state.at_line_start = true;
+            return match self.env.read_line() {
+                Some(mut line) => {
+                    line.push('\n');
+                    line.into_bytes()
+                }
+                None => {
+                    self.state.interrupted = true;
+                    Vec::new()
+                }
+            };
+        };
+        let read = input.borrow_mut().read_line(most, self.env);
+        read.unwrap_or_else(|lost| self.unreadable(lost))
+    }
+
+    fn unreadable<T: Default>(&mut self, (shown, error): (String, FsError)) -> T {
+        self.error(&shown, error);
+        T::default()
+    }
+
     fn terminal(&mut self, text: &str) {
         if !text.is_empty() {
             self.env.print(text);
-            self.at_line_start = text.ends_with('\n');
+            self.state.at_line_start = text.ends_with('\n');
         }
     }
 
-    fn flush(&mut self) {
-        let Some(file) = &mut self.file else {
-            return;
-        };
-        if file.buffer.is_empty() || self.failed {
-            file.buffer.clear();
-            return;
-        }
-        let result = self.env.write(&file.path, &file.buffer, WriteMode::Append);
-        file.buffer.clear();
-        if let Err(error) = result {
-            self.failed = true;
-            let shown = file.shown.clone();
-            self.error(&shown, error);
-        }
-    }
-
-    /// Writes bytes as they are when the output goes to a file; shows them as
-    /// text (UTF-8) when it goes to the terminal.
-    pub fn bytes(&mut self, mut data: &[u8]) {
-        if self.file.is_none() {
+    /// Writes bytes as they are when the output goes to a file or to
+    /// another command; shows them as text (UTF-8) when it goes to the
+    /// terminal.
+    pub fn bytes(&mut self, data: &[u8]) {
+        if self.io.out.is_screen() {
             let mut text = String::with_capacity(data.len());
             self.decoder.push(data, &mut text);
             self.terminal(&text);
-            return;
-        }
-        while !data.is_empty() && !self.failed {
-            let Some(file) = &mut self.file else {
-                return;
-            };
-            let room = FLUSH_BYTES - file.buffer.len();
-            let (now, later) = data.split_at(room.min(data.len()));
-            file.buffer.extend_from_slice(now);
-            data = later;
-            if file.buffer.len() == FLUSH_BYTES {
-                self.flush();
-            }
+        } else if let Err(lost) = self.io.out.write(data, self.env) {
+            self.lost(lost);
         }
     }
 
@@ -196,17 +208,34 @@ impl<'a> Output<'a> {
 
     /// Writes text.
     pub fn text(&mut self, text: &str) {
-        if self.file.is_some() {
-            self.bytes(text.as_bytes());
-        } else {
+        if self.io.out.is_screen() {
             self.terminal(text);
+        } else {
+            self.bytes(text.as_bytes());
+        }
+    }
+
+    /// Writes what was collected for a file.
+    pub fn flush(&mut self) {
+        for target in [self.io.out.clone(), self.io.err.clone()] {
+            if let Err(lost) = target.flush(self.env) {
+                self.lost(lost);
+            }
+        }
+    }
+
+    /// Says that output did not get where it was to go.
+    fn lost(&mut self, lost: Lost) {
+        match lost {
+            Lost::File(shown, error) => self.error(&shown, error),
+            Lost::TooLong => self.failure("the output is too long to be handed on"),
         }
     }
 
     /// Clears the terminal.
     pub fn clear_screen(&mut self) {
         self.env.clear_screen();
-        self.at_line_start = true;
+        self.state.at_line_start = true;
     }
 
     /// Shows `<command>: <subject>: <reason>` in the terminal; without a
@@ -216,11 +245,7 @@ impl<'a> Output<'a> {
         // An empty name is shown as a pair of quotes, so that the message
         // does not look as if a word were missing.
         let subject = if subject.is_empty() { "\"\"" } else { subject };
-        let message = match self.name() {
-            Some(name) => format!("{name}: {subject}: {reason}\n"),
-            None => format!("{subject}: {reason}\n"),
-        };
-        self.message(&message);
+        self.failure(format_args!("{subject}: {reason}"));
     }
 
     /// Shows `<program>: <reason>` in the terminal: something about the
@@ -230,6 +255,7 @@ impl<'a> Output<'a> {
             Some(name) => format!("{name}: {reason}\n"),
             None => format!("{reason}\n"),
         };
+        self.status = FAILED;
         self.message(&message);
     }
 
@@ -245,34 +271,40 @@ impl<'a> Output<'a> {
             arguments => format!("{name}: {problem} (usage: {name} {arguments})\n"),
         };
         self.message(&message);
+        self.status = WRONG_CALL;
     }
 
-    /// Shows a message in the terminal, on a line of its own.
+    /// Shows an error message. In a script the file and the line stand in
+    /// front of it.
     fn message(&mut self, message: &str) {
-        if !self.at_line_start {
+        let place = match &self.state.file {
+            Some(file) => format!("{file}: line {}: ", self.state.line),
+            None => String::new(),
+        };
+        self.remark(&format!("{place}{message}"));
+    }
+
+    /// Shows a line where the error messages go.
+    pub fn remark(&mut self, line: &str) {
+        if !self.io.err.is_screen() && !self.io.err.failed() {
+            match self.io.err.write(line.as_bytes(), self.env) {
+                Ok(()) => return,
+                Err(lost) => self.lost(lost),
+            }
+        }
+        if !self.state.at_line_start {
             self.terminal("\n");
         }
-        self.terminal(message);
+        self.terminal(line);
     }
 
     /// Whether the command should stop: Ctrl+C was pressed, or its output can
     /// no longer be written. Commands ask this between the steps of long work.
     pub fn stopped(&mut self) -> bool {
-        if !self.interrupted && self.env.interrupted() {
-            self.interrupted = true;
+        if !self.state.interrupted && self.env.interrupted() {
+            self.state.interrupted = true;
         }
-        self.interrupted || self.failed
-    }
-
-    /// Writes what is still buffered and leaves the terminal at the start of
-    /// a line, ready for the next prompt.
-    pub fn finish(mut self) {
-        self.flush();
-        if self.interrupted {
-            self.message("^C\n");
-        } else if !self.at_line_start {
-            self.terminal("\n");
-        }
+        self.state.interrupted || self.io.out.failed()
     }
 }
 
