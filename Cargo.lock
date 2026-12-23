@@ -287,6 +287,18 @@ name = "duffos-audio"
 version = "0.6.0"
 
 [[package]]
+name = "duffos-backup"
+version = "0.6.0"
+dependencies = [
+ "duffos-archive",
+ "duffos-explorer",
+ "duffos-fs",
+ "duffos-lang",
+ "duffos-net",
+ "duffos-pack",
+]
+
+[[package]]
 name = "duffos-boot"
 version = "0.6.0"
 dependencies = [

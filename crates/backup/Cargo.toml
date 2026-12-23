@@ -1,0 +1,20 @@
+[package]
+name = "duffos-backup"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "Backups: copies of files as they were at different times, each complete by itself, with the same contents stored once."
+
+[dependencies]
+# The volumes: the one with the files, and the one with the backups.
+duffos-fs = { path = "../fs" }
+# SHA-256, by which contents are known.
+duffos-pack = { path = "../pack" }
+# Packing and unpacking of the pieces (gzip).
+duffos-archive = { path = "../archive" }
+# A free name beside one that is taken.
+duffos-explorer = { path = "../explorer" }
+# Dates as seconds, and the numbers of days.
+duffos-net = { path = "../net" }
+# The words of the errors.
+duffos-lang = { path = "../lang" }
