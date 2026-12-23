@@ -225,6 +225,19 @@ pub fn build_kernel(paths: &Paths, features: Option<&str>, programs: &[programs:
         .join("duffos-kernel.efi"))
 }
 
+/// Builds the program that plays another system in the scenarios (see
+/// `tests/stand-in`) and returns the path of the EFI executable.
+pub fn build_stand_in(paths: &Paths) -> Result<PathBuf> {
+    let cargo = env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
+    let mut command = Command::new(cargo);
+    command.current_dir(&paths.root);
+    command.args(["build", "--package", "duffos-stand-in", "--release", "--target", KERNEL_TARGET]);
+    if !command.status()?.success() {
+        return Err("the build of the stand-in for another system failed".into());
+    }
+    Ok(paths.root.join("target").join(KERNEL_TARGET).join("release").join("duffos-stand-in.efi"))
+}
+
 /// Builds the kernel, the programs and the disk image and returns the
 /// image path.
 pub fn make_image(paths: &Paths, features: Option<&str>) -> Result<PathBuf> {

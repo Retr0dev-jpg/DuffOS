@@ -13,6 +13,7 @@
 //! | File | Options | Steps |
 //! |---|---|---|
 //! | [`options`] | the processor, the memory, the kernel's features, what the scenario needs of QEMU | |
+//! | [`firmware`] | the firmware, its variables, what the kernel is told at its start | |
 //! | [`disk`] | what the machine starts from, its disks, what is done to them beforehand | looking at the disks from the host |
 //! | [`input`] | the USB ports | keyboard, mouse, plugging and unplugging |
 //! | [`network`] | the network | the cable, the lab |
@@ -35,6 +36,7 @@ use crate::{Output, Paths, Result};
 
 mod disk;
 mod expect;
+mod firmware;
 mod input;
 mod network;
 mod options;
@@ -60,7 +62,8 @@ type SetOption = fn(&mut ScriptOptions, &Words) -> Result<()>;
 type Step = fn(&mut Runner, &Words) -> Result<()>;
 
 /// The areas. No name of an option or of a step comes twice in them.
-const AREAS: &[&Area] = &[&options::AREA, &disk::AREA, &input::AREA, &network::AREA, &expect::AREA];
+const AREAS: &[&Area] =
+    &[&options::AREA, &firmware::AREA, &disk::AREA, &input::AREA, &network::AREA, &expect::AREA];
 
 /// The words of one option or step.
 struct Words {
@@ -270,7 +273,7 @@ pub fn run_script(paths: &Paths, script: &Path, for_all: &ForAll) -> Result<()> 
             return Err(reason.into());
         }
     }
-    let built = Built::build(paths, [options.features.as_deref()])?;
+    let built = Built::build(paths, [&options])?;
     run_in(paths, script, &paths.build, &built, for_all, &Output::live())
 }
 
@@ -370,8 +373,9 @@ mod tests {
     }
 
     /// The file of each area, for what it says about its options and steps.
-    const FILES: [&str; 5] = [
+    const FILES: [&str; 6] = [
         include_str!("options.rs"),
+        include_str!("firmware.rs"),
         include_str!("disk.rs"),
         include_str!("input.rs"),
         include_str!("network.rs"),

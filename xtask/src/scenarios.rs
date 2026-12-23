@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 
 use crate::qemu::Need;
 use crate::script::{ForAll, ScriptOptions};
-use crate::{Output, Paths, Result, image, iso, programs, qemu, script};
+use crate::{Output, Paths, Result, disks, image, iso, programs, qemu, script};
 
 /// At most this many machines run at once unless `--jobs` says more.
 const MOST_JOBS: usize = 6;
@@ -30,24 +30,32 @@ const PLAIN: &str = "plain";
 /// kernel into the same file, so each is copied to a file of its own,
 /// `build/kernels/<features>.efi`, with its link map beside it
 /// (`<features>.map`), where the addresses on a panic screen can be looked
-/// up.
+/// up. If a scenario has a disk with another system, the program that plays it
+/// is built too.
 pub struct Built {
     rootfs: PathBuf,
     programs: Vec<programs::Program>,
     /// The name of each set of features, and its kernel.
     kernels: Vec<(String, PathBuf)>,
+    /// The program that plays another system, if one of the scenarios has a
+    /// disk with one.
+    stand_in: Option<PathBuf>,
 }
 
 impl Built {
-    /// Builds the programs, and a kernel for each of `feature_sets` (a set
-    /// that comes twice is built once).
-    pub fn build<'a>(paths: &Paths, feature_sets: impl IntoIterator<Item = Option<&'a str>>) -> Result<Self> {
+    /// Builds what the machines of `scripts` need: the programs, and a kernel
+    /// for each set of features (one that comes twice is built once).
+    pub fn build<'a>(paths: &Paths, scripts: impl IntoIterator<Item = &'a ScriptOptions>) -> Result<Self> {
         let programs = programs::build(paths)?;
         let folder = paths.build.join("kernels");
         fs::create_dir_all(&folder)?;
         let mut kernels: Vec<(String, PathBuf)> = Vec::new();
-        for features in feature_sets {
-            let (name, cargo_features) = features_name(features);
+        let mut stand_in = None;
+        for options in scripts {
+            if options.disk.needs_stand_in() && stand_in.is_none() {
+                stand_in = Some(crate::build_stand_in(paths)?);
+            }
+            let (name, cargo_features) = features_name(options.features.as_deref());
             if kernels.iter().any(|(known, _)| *known == name) {
                 continue;
             }
@@ -61,6 +69,7 @@ impl Built {
             rootfs: paths.root.join("rootfs"),
             programs,
             kernels,
+            stand_in,
         })
     }
 
@@ -86,11 +95,26 @@ impl Built {
         image::build_image(self.kernel(features)?, &self.contents(added), out)
     }
 
-    /// Writes the ISO image of the system with the kernel of `features`
-    /// and the files a scenario adds.
-    pub fn iso_image(&self, features: Option<&str>, added: &[image::AddedFile], out: &Path) -> Result<()> {
-        let boot_volume = image::build_live_boot_volume(self.kernel(features)?, &self.contents(added))?;
+    /// Writes the ISO image of the system with the kernel of `features`,
+    /// the files a scenario adds and what it tells the kernel.
+    pub fn iso_image(
+        &self,
+        features: Option<&str>,
+        added: &[image::AddedFile],
+        boot_options: Option<&str>,
+        out: &Path,
+    ) -> Result<()> {
+        let mut boot_volume = image::build_live_boot_volume(self.kernel(features)?, &self.contents(added))?;
+        if let Some(text) = boot_options {
+            disks::put_boot_options(&mut boot_volume, text)?;
+        }
         iso::build_iso(&boot_volume, out)
+    }
+
+    /// The program that plays another system.
+    pub fn stand_in(&self) -> Result<Vec<u8>> {
+        let file = self.stand_in.as_ref().ok_or("the stand-in for another system was not built")?;
+        Ok(fs::read(file)?)
     }
 }
 
@@ -171,21 +195,22 @@ struct Scenario {
 }
 
 impl Scenario {
-    /// Whether it goes on with the disk image the scenario before it left
-    /// (`option keep-image`).
-    fn keeps_image(&self) -> bool {
-        self.options.disk.keep_image
+    /// Whether it goes on with something the scenario before it left: the
+    /// disks (`option keep-image`), the variables of the firmware (`option
+    /// keep-firmware`) or both.
+    fn goes_on(&self) -> bool {
+        self.options.goes_on_with().is_some()
     }
 }
 
-/// The scenarios in runs that are not taken apart: a scenario that keeps
-/// the image of the one before it runs right after that one, in the same
+/// The scenarios in runs that are not taken apart: a scenario that goes on
+/// with what the one before it left runs right after that one, in the same
 /// machine. One with nothing before it begins a run of its own.
 fn chains(scenarios: Vec<Scenario>) -> Vec<Vec<Scenario>> {
     let mut chains: Vec<Vec<Scenario>> = Vec::new();
     for scenario in scenarios {
         match chains.last_mut() {
-            Some(chain) if scenario.keeps_image() => chain.push(scenario),
+            Some(chain) if scenario.goes_on() => chain.push(scenario),
             _ => chains.push(vec![scenario]),
         }
     }
@@ -215,8 +240,8 @@ enum Outcome {
 
 /// The chains with a scenario whose name contains one of `filters` (all of
 /// them without a filter), as far as the last such scenario. The ones before
-/// it come along whatever they are called: it goes on with what they leave
-/// on the disks, and would find somebody else's disks without them.
+/// it come along whatever they are called: it goes on with what they leave,
+/// and would find somebody else's disks without them.
 fn chosen(chains: Vec<Vec<Scenario>>, filters: &[String]) -> Vec<Vec<Scenario>> {
     let asked_for = |scenario: &Scenario| {
         filters.is_empty() || filters.iter().any(|filter| scenario.name.contains(filter.as_str()))
@@ -292,7 +317,7 @@ pub fn run(paths: &Paths, filters: &[String], jobs: usize, part: Option<Part>, f
         }
     }
 
-    let built = Built::build(paths, chains.iter().flatten().map(|scenario| scenario.options.features.as_deref()))?;
+    let built = Built::build(paths, chains.iter().flatten().map(|scenario| &scenario.options))?;
 
     let count: usize = chains.iter().map(Vec::len).sum();
     let machines = jobs.min(chains.len());
@@ -382,16 +407,19 @@ fn reason_to_skip<'a>(options: &ScriptOptions, answers: &'a [Answer]) -> Option<
     })
 }
 
-/// The same for each scenario of a chain. One that goes on with the disks of
-/// the scenario before it cannot run either if that one was skipped: what
-/// lies in the folder of the machine then is somebody else's.
+/// The same for each scenario of a chain. One that goes on with the disks or
+/// the firmware of the scenario before it cannot run either if that one was
+/// skipped: what lies in the folder of the machine then is somebody else's.
 fn reasons_to_skip(chain: &[Scenario], answers: &[Answer]) -> Vec<Option<String>> {
     let mut before: Option<&str> = None;
     let mut reasons = Vec::new();
     for scenario in chain {
         let reason = match (reason_to_skip(&scenario.options, answers), before) {
             (Some(reason), _) => Some(reason.to_string()),
-            (None, Some(before)) => Some(format!("it goes on with the disks of {before}, which was skipped")),
+            (None, Some(before)) => {
+                let what = scenario.options.goes_on_with().unwrap_or("the machine");
+                Some(format!("it goes on with {what} of {before}, which was skipped"))
+            }
             (None, None) => None,
         };
         before = reason.is_some().then_some(scenario.name.as_str());
@@ -516,6 +544,11 @@ mod tests {
         // With nothing before it, it begins a chain of its own.
         let made = chains(vec![scenario("a-2", true), scenario("b", false)]);
         assert_eq!(names(&made), [vec!["a-2"], vec!["b"]]);
+        // The same goes for the variables of the firmware alone.
+        let mut switched_on_again = scenario("a-2", false);
+        switched_on_again.options.config.firmware.keep_variables = true;
+        let made = chains(vec![scenario("a", false), switched_on_again, scenario("b", false)]);
+        assert_eq!(names(&made), [vec!["a", "a-2"], vec!["b"]]);
         assert!(chains(Vec::new()).is_empty());
     }
 
@@ -554,7 +587,7 @@ mod tests {
         let all: Vec<String> = scenarios.iter().map(|scenario| scenario.name.clone()).collect();
         let keeping: Vec<String> = scenarios
             .iter()
-            .filter(|scenario| scenario.keeps_image())
+            .filter(|scenario| scenario.goes_on())
             .map(|scenario| scenario.name.clone())
             .collect();
         assert!(all.len() > 100, "{} scenarios", all.len());
@@ -649,6 +682,10 @@ mod tests {
             [None, Some("too old".to_string())]
         );
         assert_eq!(chain(&["sleep 5\n", "option keep-image\n"]), [None, None]);
+        assert_eq!(
+            chain(&["option needs x2apic\n", "option keep-firmware\n"])[1].as_deref(),
+            Some("it goes on with the firmware of a, which was skipped")
+        );
     }
 
     #[test]

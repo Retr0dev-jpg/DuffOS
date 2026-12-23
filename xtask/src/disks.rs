@@ -8,14 +8,25 @@
 
 use std::fs::{self, File};
 use std::io::{Cursor, Read, Seek, SeekFrom, Write};
+use std::ops::Range;
 use std::path::Path;
 
 use duffos_fs::block::{BlockDevice, BlockError, SECTOR_SIZE, check_range};
-use duffos_fs::gpt::{self, GptPartition};
+use duffos_fs::gpt::{self, GptPartition, Guid, Table};
 
-use crate::Result;
+use crate::{Result, image};
+
+mod original;
+mod table;
+mod windows;
+
+pub use original::Original;
+pub use table::describe;
 
 const MIB: u64 = 1024 * 1024;
+/// Where the kernel looks on the volume it was started from for what a person
+/// tells it.
+const BOOT_OPTIONS: &str = "DUFFOS/OPTIONS.TXT";
 
 /// What a further disk holds before the machine starts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -27,6 +38,13 @@ pub enum Contents {
     Mbr,
     /// DuffOS, as on a disk the disk image was written to.
     System,
+    /// The same with identifiers of its own in the partition table, as on a
+    /// disk that DuffOS was installed on: nothing on it can be taken for
+    /// the disk image.
+    Installed,
+    /// Another system, in the way Windows divides a disk, and free room
+    /// behind it (see `windows.rs`).
+    Windows,
 }
 
 impl Contents {
@@ -36,30 +54,77 @@ impl Contents {
             "empty" => Some(Contents::Empty),
             "mbr" => Some(Contents::Mbr),
             "system" => Some(Contents::System),
+            "installed" => Some(Contents::Installed),
+            "windows" => Some(Contents::Windows),
             _ => None,
         }
     }
+
+    /// Whether DuffOS starts from such a disk.
+    pub fn is_duffos(self) -> bool {
+        matches!(self, Contents::System | Contents::Installed)
+    }
 }
 
-/// Makes the file of a further disk of `mib` MiB. `system` writes the disk
-/// image to a file, for a disk that is to hold it.
-pub fn make(file: &Path, mib: u32, contents: Contents, system: impl FnOnce(&Path) -> Result<()>) -> Result<()> {
+/// What the further disks hold that is built first.
+pub trait Sources {
+    /// Writes the disk image to a file.
+    fn system(&self, file: &Path) -> Result<()>;
+    /// The program that plays another system.
+    fn stand_in(&self) -> Result<Vec<u8>>;
+}
+
+/// Makes the file of the further disk with this index, counted from 0, of
+/// `mib` MiB.
+pub fn make(file: &Path, index: usize, mib: u32, contents: Contents, sources: &impl Sources) -> Result<()> {
     match contents {
-        Contents::Empty | Contents::Mbr => {
-            // What was in the file before is gone, and what it gets here is
-            // full of zeros without taking room on this computer.
-            let mut disk = File::create(file)?;
-            disk.set_len(u64::from(mib) * MIB)?;
-            if contents == Contents::Mbr {
-                disk.write_all(&mbr(u64::from(mib) * MIB / SECTOR_SIZE as u64))?;
-            }
-            Ok(())
+        Contents::Empty => new_file(file, mib).map(drop),
+        Contents::Mbr => {
+            let sector = mbr(u64::from(mib) * MIB / SECTOR_SIZE as u64);
+            Ok(new_file(file, mib)?.write_all(&sector)?)
         }
         Contents::System => {
-            system(file)?;
-            grow(file, u64::from(mib))
+            sources.system(file)?;
+            grow(file, u64::from(mib)).map(drop)
         }
+        Contents::Installed => {
+            sources.system(file)?;
+            grow(file, u64::from(mib))?;
+            identify(file, index)
+        }
+        Contents::Windows => windows::make(file, index, mib, &sources.stand_in()?),
     }
+}
+
+/// An empty disk of `mib` MiB. What was in the file before is gone, and what
+/// it gets here is full of zeros without taking room on this computer.
+fn new_file(file: &Path, mib: u32) -> Result<File> {
+    let disk = File::create(file)?;
+    disk.set_len(u64::from(mib) * MIB)?;
+    Ok(disk)
+}
+
+/// Gives a disk that holds a copy of the disk image identifiers of its own, and
+/// a table that knows how large the disk is.
+fn identify(file: &Path, index: usize) -> Result<()> {
+    let mut disk = ImageFile::open_to_change(file)?;
+    let old = gpt::read(&mut disk).map_err(|e| e.to_string())?;
+    let mut table = Table::new(&disk, own_guid(old.disk_guid, index)).map_err(|e| e.to_string())?;
+    for partition in old.partitions {
+        let unique_guid = own_guid(partition.unique_guid, index);
+        table.add(&GptPartition { unique_guid, ..partition }).map_err(|e| e.to_string())?;
+    }
+    Ok(table.write(&mut disk).map_err(|e| e.to_string())?)
+}
+
+/// The identifier that something has on the further disk with this index, if
+/// it has `guid` on the disk image or in the source: the fourth group begins
+/// with 81 on the first of them, with 82 on the second and so on, in place of
+/// 80. So a script can name a partition, and no two disks have the same.
+fn own_guid(guid: Guid, index: usize) -> Guid {
+    let mut bytes = guid.0;
+    bytes[8] = 0x81 + index as u8;
+    Guid(bytes)
 }
 
 /// The first sector of a disk with an MBR and one partition, which begins
@@ -82,27 +147,51 @@ fn mbr(sectors: u64) -> [u8; SECTOR_SIZE] {
     sector
 }
 
-/// Fills one 512-byte sector of a disk with zeros.
-pub fn zero_sector(image: &Path, sector: u64) -> Result<()> {
+/// Fills one 512-byte sector of a disk with zeros. Returns which bytes of the
+/// disk those are, as the other functions do that change one.
+pub fn zero_sector(image: &Path, sector: u64) -> Result<Range<u64>> {
     let mut file = fs::OpenOptions::new().write(true).open(image)?;
     let sectors = file.metadata()?.len() / SECTOR_SIZE as u64;
     if sector >= sectors {
         return Err(format!("sector {sector} is not on the disk image, which has {sectors} sectors").into());
     }
-    file.seek(SeekFrom::Start(sector * SECTOR_SIZE as u64))?;
+    let start = sector * SECTOR_SIZE as u64;
+    file.seek(SeekFrom::Start(start))?;
     file.write_all(&[0; SECTOR_SIZE])?;
-    Ok(())
+    Ok(start..start + SECTOR_SIZE as u64)
 }
 
 /// Makes the file of a disk `mib` MiB long by adding zeros to its end. The
 /// partition table in it goes on describing a disk of the old size.
-pub fn grow(image: &Path, mib: u64) -> Result<()> {
+pub fn grow(image: &Path, mib: u64) -> Result<Range<u64>> {
     let file = fs::OpenOptions::new().write(true).open(image)?;
     let now = file.metadata()?.len();
     match mib.checked_mul(MIB) {
-        Some(wanted) if wanted >= now => Ok(file.set_len(wanted)?),
+        Some(wanted) if wanted >= now => {
+            file.set_len(wanted)?;
+            Ok(now..wanted)
+        }
         _ => Err(format!("a disk of {mib} MiB is not as large as the disk image, which has {} MiB", now / MIB).into()),
     }
+}
+
+/// Tells the kernel on a disk how it is to start: `text` goes into the file
+/// that a person can write for it on the volume the firmware starts from.
+pub fn write_boot_options(image: &Path, text: &str) -> Result<Range<u64>> {
+    let mut disk = ImageFile::open_to_change(image)?;
+    let table = gpt::read(&mut disk).map_err(|e| format!("{}: {e}", image.display()))?;
+    let efi = table.partitions.iter().find(|partition| partition.type_guid == Guid::EFI_SYSTEM);
+    let efi = efi.ok_or_else(|| format!("{} has no EFI partition", image.display()))?;
+    let mut volume = disk.contents(efi)?;
+    put_boot_options(&mut volume, text)?;
+    disk.write_changes(efi.first_lba, &volume)?;
+    let start = efi.first_lba * SECTOR_SIZE as u64;
+    Ok(start..start + volume.len() as u64)
+}
+
+/// The same on the volume itself, before it goes on a medium.
+pub fn put_boot_options(volume: &mut [u8], text: &str) -> Result<()> {
+    image::add_to_volume(volume, BOOT_OPTIONS, format!("{text}\r\n").as_bytes())
 }
 
 /// The file of a disk, for the code that reads partition tables.
@@ -113,9 +202,40 @@ struct ImageFile {
 
 impl ImageFile {
     fn open(image: &Path) -> Result<Self> {
-        let file = File::open(image).map_err(|e| format!("cannot open {}: {e}", image.display()))?;
+        Self::with(image, File::open(image))
+    }
+
+    fn open_to_change(image: &Path) -> Result<Self> {
+        Self::with(image, fs::OpenOptions::new().read(true).write(true).open(image))
+    }
+
+    fn with(image: &Path, file: std::io::Result<File>) -> Result<Self> {
+        let file = file.map_err(|e| format!("cannot open {}: {e}", image.display()))?;
         let sectors = file.metadata()?.len() / SECTOR_SIZE as u64;
         Ok(Self { file, sectors })
+    }
+
+    /// The bytes of a partition.
+    fn contents(&mut self, partition: &GptPartition) -> Result<Vec<u8>> {
+        let mut bytes = vec![0; partition_bytes(partition)?];
+        self.read(partition.first_lba, &mut bytes).map_err(|e| format!("partition {:?}: {e}", partition.name))?;
+        Ok(bytes)
+    }
+
+    /// Writes `bytes` from the sector `lba` on, but leaves out what is there
+    /// already. The zeros of a new file are not written then, so that a
+    /// large empty volume takes no room on this computer.
+    fn write_changes(&mut self, lba: u64, bytes: &[u8]) -> Result<()> {
+        let mut there = vec![0; MIB as usize];
+        for (index, piece) in (0..).zip(bytes.chunks(MIB as usize)) {
+            let place = lba + index * (MIB / SECTOR_SIZE as u64);
+            let there = &mut there[..piece.len()];
+            self.read(place, there).map_err(|e| e.to_string())?;
+            if there != piece {
+                self.write(place, piece).map_err(|e| e.to_string())?;
+            }
+        }
+        Ok(())
     }
 
     fn go_to(&mut self, lba: u64, bytes: usize) -> std::result::Result<(), BlockError> {
@@ -145,18 +265,23 @@ impl BlockDevice for ImageFile {
     }
 }
 
+/// The partition with the name `name` of a disk.
+fn partition_named(image: &Path, name: &str) -> Result<GptPartition> {
+    let table = gpt::read(&mut ImageFile::open(image)?).map_err(|e| format!("{}: {e}", image.display()))?;
+    match table.partitions.iter().find(|partition| partition.name == name) {
+        Some(partition) => Ok(partition.clone()),
+        None => {
+            let names: Vec<&str> = table.partitions.iter().map(|partition| partition.name.as_str()).collect();
+            Err(format!("{} has no partition {name:?}, only: {}", image.display(), names.join(", ")).into())
+        }
+    }
+}
+
 /// Loads the partition with the name `name` of a disk into memory, so that
 /// the volume in it can be looked at.
 fn load_partition(image: &Path, name: &str) -> Result<Cursor<Vec<u8>>> {
-    let mut disk = ImageFile::open(image)?;
-    let table = gpt::read(&mut disk).map_err(|e| format!("{}: {e}", image.display()))?;
-    let Some(partition) = table.partitions.iter().find(|partition| partition.name == name) else {
-        let names: Vec<&str> = table.partitions.iter().map(|partition| partition.name.as_str()).collect();
-        return Err(format!("{} has no partition {name:?}, only: {}", image.display(), names.join(", ")).into());
-    };
-    let mut bytes = vec![0; partition_bytes(partition)?];
-    disk.read(partition.first_lba, &mut bytes).map_err(|e| format!("{}: {e}", image.display()))?;
-    Ok(Cursor::new(bytes))
+    let partition = partition_named(image, name)?;
+    Ok(Cursor::new(ImageFile::open(image)?.contents(&partition)?))
 }
 
 fn partition_bytes(partition: &GptPartition) -> Result<usize> {
@@ -225,15 +350,14 @@ pub fn has_guest_path(image: &Path, partition: &str, path: &str) -> Result<bool>
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::image;
     use std::path::PathBuf;
 
     /// A file in the folder for temporary files that goes when the test
-    /// ends.
-    struct Temporary(PathBuf);
+    /// ends, and the one of the copy that can belong to it.
+    pub(super) struct Temporary(pub PathBuf);
 
     impl Temporary {
-        fn new(name: &str) -> Self {
+        pub fn new(name: &str) -> Self {
             Self(std::env::temp_dir().join(format!("duffos-xtask-{name}-{}.img", std::process::id())))
         }
     }
@@ -241,6 +365,39 @@ mod tests {
     impl Drop for Temporary {
         fn drop(&mut self) {
             let _ = fs::remove_file(&self.0);
+            let _ = fs::remove_file(self.0.with_extension("img.made"));
+        }
+    }
+
+    /// What a disk is made from that holds nothing which is built.
+    pub(super) struct NothingBuilt;
+
+    impl Sources for NothingBuilt {
+        fn system(&self, _: &Path) -> Result<()> {
+            panic!("no system goes on this disk");
+        }
+
+        fn stand_in(&self) -> Result<Vec<u8>> {
+            panic!("no other system goes on this disk");
+        }
+    }
+
+    /// A small system without programs, and what plays another one.
+    struct Small;
+
+    /// A file that plays the kernel.
+    fn kernel() -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml")
+    }
+
+    impl Sources for Small {
+        fn system(&self, file: &Path) -> Result<()> {
+            let rootfs = Path::new(env!("CARGO_MANIFEST_DIR")).join("../rootfs");
+            image::build_image(&kernel(), &image::Contents { rootfs: &rootfs, programs: &[], added: &[] }, file)
+        }
+
+        fn stand_in(&self) -> Result<Vec<u8>> {
+            Ok(b"plays another system".into())
         }
     }
 
@@ -256,8 +413,8 @@ mod tests {
         let image = &disk.0;
         // The live image is a disk with one partition, the volume of the
         // system; written to a larger disk, its table is where it was.
-        let system = |file: &Path| Ok(fs::write(file, image::build_live_image(&contents)?)?);
-        make(image, 64, Contents::System, system).unwrap();
+        fs::write(image, image::build_live_image(&contents).unwrap()).unwrap();
+        assert_eq!(grow(image, 64).unwrap().end, 64 * MIB);
         assert_eq!(fs::metadata(image).unwrap().len(), 64 * MIB);
         assert_eq!(table_of(image).unwrap().partitions.len(), 1);
 
@@ -292,10 +449,9 @@ mod tests {
 
     #[test]
     fn a_further_disk_is_empty_or_that_of_an_older_computer() {
-        let not_asked = |_: &Path| -> Result<()> { panic!("no system goes on this disk") };
         let disk = Temporary::new("further");
         let image = &disk.0;
-        make(image, 3, Contents::Mbr, not_asked).unwrap();
+        make(image, 0, 3, Contents::Mbr, &NothingBuilt).unwrap();
         let bytes = fs::read(image).unwrap();
         assert_eq!(bytes.len(), 3 * MIB as usize);
         assert_eq!(bytes[510..512], [0x55, 0xAA]);
@@ -308,7 +464,53 @@ mod tests {
         assert!(list_guest_dir(image, "DuffOS", "/").is_err());
 
         // What was there before is gone from an empty one.
-        make(image, 1, Contents::Empty, not_asked).unwrap();
+        make(image, 1, 1, Contents::Empty, &NothingBuilt).unwrap();
         assert_eq!(fs::read(image).unwrap(), vec![0; MIB as usize]);
+    }
+
+    #[test]
+    fn a_disk_the_system_was_installed_on_is_not_a_copy_of_the_disk_image() {
+        let (copy, installed) = (Temporary::new("copy"), Temporary::new("installed"));
+        make(&copy.0, 0, 160, Contents::System, &Small).unwrap();
+        make(&installed.0, 1, 160, Contents::Installed, &Small).unwrap();
+        let (copied, own) = (table_of(&copy.0).unwrap(), table_of(&installed.0).unwrap());
+        let guids = |table: &gpt::Gpt| -> Vec<String> {
+            let partitions = table.partitions.iter().map(|partition| partition.unique_guid.to_string());
+            std::iter::once(table.disk_guid.to_string()).chain(partitions).collect()
+        };
+        let image = ["D0FF05D1-5C00-4D1F-8001-", "D0FF05E5-5C01-4D1F-8002-", "D0FF05DA-5C02-4D1F-8003-"];
+        let image = image.map(|guid| format!("{guid}445546464F53"));
+        assert_eq!(guids(&copied), image);
+        assert_eq!(guids(&own), image.map(|guid| guid.replace("-80", "-82")));
+        for (one, other) in copied.partitions.iter().zip(&own.partitions) {
+            assert_eq!((one.first_lba, one.last_lba, &one.name), (other.first_lba, other.last_lba, &other.name));
+        }
+        // Its table knows how large the disk is; that of the copy does not.
+        assert!(describe(&installed.0).unwrap().ends_with("largest free piece: 33.0 MiB"));
+        let error = describe(&copy.0).unwrap_err().to_string();
+        assert!(error.contains("the backup copy of the partition table is not in order"), "{error}");
+        assert!(read_guest_file(&installed.0, "DuffOS", "/samples/hello.txt").is_ok());
+        assert_eq!(Contents::parse("installed").map(Contents::is_duffos), Some(true));
+        assert_eq!(Contents::parse("windows").map(Contents::is_duffos), Some(false));
+    }
+
+    #[test]
+    fn what_the_kernel_is_told_is_on_the_volume_the_firmware_starts_from() {
+        let disk = Temporary::new("told");
+        let image = &disk.0;
+        make(image, 0, 128, Contents::System, &Small).unwrap();
+        for text in ["safe root=D0FF05DA-5C02-4D1F-8103-445546464F53", "choices"] {
+            let changed = write_boot_options(image, text).unwrap();
+            assert_eq!(changed, MIB..41 * MIB);
+            let there = read_guest_file(image, "EFI System", "/DUFFOS/OPTIONS.TXT").unwrap();
+            assert_eq!(String::from_utf8(there).unwrap(), format!("{text}\r\n"));
+        }
+        // What was there is there still, and the volume of the system does
+        // not have it.
+        assert_eq!(read_guest_file(image, "EFI System", "/EFI/BOOT/BOOTX64.EFI").unwrap(), fs::read(kernel()).unwrap());
+        assert!(!has_guest_path(image, "DuffOS", "/DUFFOS").unwrap());
+
+        make(image, 0, 3, Contents::Mbr, &NothingBuilt).unwrap();
+        assert!(write_boot_options(image, "safe").is_err());
     }
 }

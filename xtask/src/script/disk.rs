@@ -39,7 +39,18 @@
 //!                               (every sector full of zeros, the default), has the
 //!                               partition table of an older computer (mbr), or holds
 //!                               the system, as if the disk image had been written to it
-//!                               (system). <bus> is one of `option disk-bus`. The first
+//!                               (system). A disk DuffOS was installed on (installed)
+//!                               has identifiers of its own: where those of the disk
+//!                               image have 80 at the start of the fourth group it has
+//!                               81, target2 has 82 and so on, so the volume of the
+//!                               first is D0FF05DA-5C02-4D1F-8103-445546464F53. A disk
+//!                               with another system (windows) is divided the way
+//!                               Windows does it, takes 150 MiB and leaves the rest
+//!                               free: "EFI system partition" (100 MiB, with a program
+//!                               that plays Windows, see tests/stand-in), "Microsoft
+//!                               reserved partition" (16 MiB) and "Basic data
+//!                               partition" (32 MiB, known bytes in place of NTFS).
+//!                               <bus> is one of `option disk-bus`. The first
 //!                               is called target, the others target2, target3 ..., and
 //!                               the firmware tries them in this order after the disk
 //!                               and the CD drive. The SATA ports from the third on are
@@ -58,11 +69,21 @@
 //! host-ls "<dir>"               list a folder of the partition (after exit)
 //! host-file "<path>" "<text>"   fail unless the guest file contains <text>
 //! host-missing "<path>"         fail if the guest path exists
+//! host-same ["<partition>"]     fail unless the disk that is looked at, or that
+//!                               partition of it, is byte for byte what it was when it
+//!                               was made. What the options of a scenario do to a disk
+//!                               that is kept (zero-sector, boot-options) does not count
+//! host-table <disk> ["<text>" ...]  check the partition table of a disk, both copies
+//!                               of it, and fail unless each <text> is in what it says,
+//!                               as "3 partitions". All of it is printed: a line for
+//!                               each partition with its number, name, kind, size and
+//!                               first sector, and how large the largest free piece is
 //! ```
 
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 
-use crate::disks::{self, Contents};
+use crate::disks::{self, Contents, Original, Sources};
 use crate::image::AddedFile;
 use crate::programs::names_in;
 use crate::qemu::disk::{Bus, DiskFault, Media, Target};
@@ -88,6 +109,8 @@ pub(super) const AREA: Area = Area {
         ("host-ls", host_ls),
         ("host-file", host_file),
         ("host-missing", host_missing),
+        ("host-same", host_same),
+        ("host-table", host_table),
     ],
     check_options,
     check_step,
@@ -111,9 +134,23 @@ pub struct DiskOptions {
     /// Files put on the volume, by their paths from the root of the
     /// repository.
     added_files: Vec<AddedFile>,
+    /// What the kernel is told in the file for that (`option boot-options`).
+    pub boot_options: Option<String>,
     /// The size in MiB and the contents of each further disk, in the order
     /// of `Disks::targets`.
     targets: Vec<(u32, Contents)>,
+}
+
+impl DiskOptions {
+    /// Whether one of the further disks holds the system.
+    pub fn has_further_system(&self) -> bool {
+        self.targets.iter().any(|(_, contents)| contents.is_duffos())
+    }
+
+    /// Whether one of them needs the program that plays another system.
+    pub fn needs_stand_in(&self) -> bool {
+        self.targets.iter().any(|&(_, contents)| contents == Contents::Windows)
+    }
 }
 
 fn media(options: &mut ScriptOptions, words: &Words) -> Result<()> {
@@ -205,7 +242,7 @@ fn check_step(options: &ScriptOptions, words: &Words) -> Result<()> {
     if disks.is_empty() {
         return Err(format!("{} looks at a disk, which this machine does not have", words.name).into());
     }
-    if words.name == "host-on" {
+    if matches!(words.name.as_str(), "host-on" | "host-table") {
         let name = words.text(0)?;
         if !disks.iter().any(|disk| disk == name) {
             return Err(format!("the machine has no disk {name:?}, only: {}", disks.join(", ")).into());
@@ -230,38 +267,49 @@ pub(super) fn prepare(
     built: &Built,
     output: &Output,
 ) -> Result<FromTheHost> {
-    let DiskOptions { keep_image, grown_to_mib, zero_sectors, added_files, targets, .. } = &options.disk;
+    let DiskOptions { keep_image, grown_to_mib, zero_sectors, added_files, boot_options, targets, .. } = &options.disk;
     let features = options.features.as_deref();
     // From here on by their whole paths.
     let in_repository = |added: &AddedFile| AddedFile { file: paths.root.join(&added.file), ..added.clone() };
     let added_files: Vec<AddedFile> = added_files.iter().map(in_repository).collect();
+    let boot_options = boot_options.as_deref();
     let media = options.config.disks.media;
     let mut files = Vec::new();
     if media.has_disk_image() {
         let image = folder.join("duffos.img");
-        if !(*keep_image && image.is_file()) {
-            built.disk_image(features, &added_files, &image)?;
+        let make = || built.disk_image(features, &added_files, &image);
+        let change = || {
+            let mut changed = Vec::new();
+            if let Some(text) = boot_options {
+                changed.push(disks::write_boot_options(&image, text)?);
+            }
+            for &sector in zero_sectors {
+                changed.push(disks::zero_sector(&image, sector)?);
+            }
+            if let Some(mib) = *grown_to_mib {
+                changed.push(disks::grow(&image, mib)?);
+            }
+            Ok(changed)
+        };
+        if make_ready(&image, *keep_image, make, change)? {
             output.line(&format!("Disk image: {}", image.display()));
-        }
-        for &sector in zero_sectors {
-            disks::zero_sector(&image, sector)?;
-        }
-        if let Some(mib) = *grown_to_mib {
-            disks::grow(&image, mib)?;
         }
         files.push(image);
     }
-    for (target, &(mib, contents)) in options.config.disks.targets.iter().zip(targets) {
+    let sources = FromTheBuild { built, features, added_files: &added_files };
+    for (index, (target, &(mib, contents))) in options.config.disks.targets.iter().zip(targets).enumerate() {
         let file = folder.join(target.file());
-        if !(*keep_image && file.is_file()) {
-            disks::make(&file, mib, contents, |file| built.disk_image(features, &added_files, file))?;
+        let make = || disks::make(&file, index, mib, contents, &sources);
+        let told = boot_options.filter(|_| contents.is_duffos());
+        let change = || told.map(|text| disks::write_boot_options(&file, text)).into_iter().collect();
+        if make_ready(&file, *keep_image, make, change)? {
             output.line(&format!("Further disk: {}", file.display()));
         }
         files.push(file);
     }
     if media.has_iso() {
         let iso = folder.join("duffos.iso");
-        built.iso_image(features, &added_files, &iso)?;
+        built.iso_image(features, &added_files, boot_options, &iso)?;
         output.line(&format!("ISO image: {}", iso.display()));
     }
     Ok(FromTheHost {
@@ -269,6 +317,51 @@ pub(super) fn prepare(
         at: 0,
         partition: SYSTEM_PARTITION.into(),
     })
+}
+
+/// Makes the file of a disk, unless there is one that is kept, and does to it
+/// what the options ask for: `change` says which bytes of the disk it has
+/// changed. The copy that shows how the disk was made is made with it, and
+/// follows what is done here to a disk that is kept. Returns whether the disk
+/// is a new one.
+fn make_ready(
+    file: &Path,
+    keep: bool,
+    make: impl FnOnce() -> Result<()>,
+    change: impl FnOnce() -> Result<Vec<Range<u64>>>,
+) -> Result<bool> {
+    let is_new = !(keep && file.is_file());
+    if is_new {
+        make()?;
+    }
+    let changed = change()?;
+    let original = Original::of(file);
+    if is_new {
+        original.take(file)?;
+    } else {
+        for bytes in changed {
+            original.follow(file, bytes)?;
+        }
+    }
+    Ok(is_new)
+}
+
+/// What was built for the machines, for one with the kernel of `features` and
+/// the files its script adds.
+struct FromTheBuild<'a> {
+    built: &'a Built,
+    features: Option<&'a str>,
+    added_files: &'a [AddedFile],
+}
+
+impl Sources for FromTheBuild<'_> {
+    fn system(&self, file: &Path) -> Result<()> {
+        self.built.disk_image(self.features, self.added_files, file)
+    }
+
+    fn stand_in(&self) -> Result<Vec<u8>> {
+        self.built.stand_in()
+    }
 }
 
 /// The disks of the machine as this computer sees them, and which partition
@@ -325,6 +418,29 @@ fn host_missing(runner: &mut Runner, words: &Words) -> Result<()> {
     let (disk, partition) = looked_at(runner)?;
     if disks::has_guest_path(disk, partition, path)? {
         return Err(format!("guest path {path} still exists").into());
+    }
+    Ok(())
+}
+
+fn host_same(runner: &mut Runner, words: &Words) -> Result<()> {
+    let (disk, _) = looked_at(runner)?;
+    Original::of(disk).compare(disk, words.words.first().map(String::as_str))
+}
+
+fn host_table(runner: &mut Runner, words: &Words) -> Result<()> {
+    let name = words.text(0)?;
+    if !runner.vm.has_exited() {
+        return Err("host-* commands need QEMU to have exited (use wait-exit or quit first)".into());
+    }
+    let disk = runner.disks.disks.iter().find(|(disk, _)| disk == name);
+    let (_, file) = disk.ok_or_else(|| format!("the machine has no disk {name:?}"))?;
+    let table = disks::describe(file)?;
+    for line in table.lines() {
+        runner.say(&format!("  {line}"));
+    }
+    for text in &words.words[1..] {
+        let found = Expected::new(text).find(&table, &runner.numbers);
+        runner.numbers.extend(found.ok_or_else(|| format!("the partition table does not say {text:?}"))?.numbers);
     }
     Ok(())
 }
@@ -421,17 +537,32 @@ mod tests {
     }
 
     #[test]
+    fn what_a_further_disk_holds_says_what_has_to_be_built() {
+        let holds = |script: &str| {
+            let disk = options(script).disk;
+            (disk.has_further_system(), disk.needs_stand_in())
+        };
+        assert_eq!(holds("option target-disk 64\n"), (false, false));
+        assert_eq!(holds("option target-disk 64\noption target-disk 160 installed\n"), (true, false));
+        assert_eq!(holds("option target-disk 256 usb windows\n"), (false, true));
+    }
+
+    #[test]
     fn the_host_looks_at_a_disk_the_machine_has() {
         assert_eq!(disks_of(&options("sleep 5\n")), ["image"]);
         assert_eq!(disks_of(&options("option target-disk 64\noption target-disk 64\n")), ["image", "target", "target2"]);
         assert_eq!(disks_of(&options("option media iso\noption target-disk 64\n")), ["target"]);
         assert!(disks_of(&options("option media iso\n")).is_empty());
-        assert!(parse("option target-disk 64\nhost-on target \"EFI System\"\nhost-on image\n").is_ok());
+        assert!(parse("option target-disk 64\nhost-on target \"EFI System\"\nhost-on image\nhost-same\n").is_ok());
+        assert!(parse("option target-disk 64\nhost-table target \"1 partition\"\nhost-table image\n").is_ok());
         for wrong in [
             "host-on\n",
             "host-on target\n",
             "option target-disk 64\nhost-on target2\n",
             "option media iso\nhost-on image\n",
+            "option media iso\nhost-same\n",
+            "host-table\n",
+            "host-table target\n",
         ] {
             assert!(parse(wrong).is_err(), "{wrong:?}");
         }

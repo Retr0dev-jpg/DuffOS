@@ -277,6 +277,19 @@ fn copy_file<T: fatfs::ReadWriteSeek>(source: &Path, volume_path: &[String], roo
         .map_err(|e| format!("cannot put {} on the volume as /{path}: {e}", source.display()).into())
 }
 
+/// Puts a file on a volume that is there already, as its bytes, the way
+/// [`put_file`] does.
+pub fn add_to_volume(volume: &mut [u8], path: &str, contents: &[u8]) -> Result<()> {
+    {
+        let mut bytes = Cursor::new(&mut *volume);
+        let fs = fatfs::FileSystem::new(&mut bytes, fatfs::FsOptions::new())?;
+        put_file(contents, path, fs.root_dir())?;
+        fs.unmount()?;
+    }
+    fatfix::tidy_folders(volume)?;
+    Ok(())
+}
+
 /// The folder at `path` (a path of the volume, with `/` between the names),
 /// made with the folders on its way if it is not there.
 fn folder_at<'a, T: fatfs::ReadWriteSeek>(root: fatfs::Dir<'a, T>, path: &str) -> Result<fatfs::Dir<'a, T>> {

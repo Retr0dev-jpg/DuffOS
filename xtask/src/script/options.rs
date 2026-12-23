@@ -20,6 +20,7 @@
 
 use crate::Result;
 use crate::qemu::disk::Bus;
+use crate::qemu::firmware::SecureBoot;
 use crate::qemu::{self, Need, QemuConfig};
 
 use super::disk::DiskOptions;
@@ -74,7 +75,18 @@ impl ScriptOptions {
     /// the accelerator alone, and with each thing the scenario needs.
     pub fn asked_of_qemu(&self) -> impl Iterator<Item = (&str, Option<&'static Need>)> {
         let accel = self.config.machine.accel.as_str();
-        std::iter::once((accel, None)).chain(self.needs.iter().map(move |need| (accel, Some(*need))))
+        let needs = self.needs.iter().copied().chain(self.config.firmware.secure_boot.map(SecureBoot::need));
+        std::iter::once((accel, None)).chain(needs.map(move |need| (accel, Some(need))))
+    }
+
+    /// What of the scenario before this one it goes on with, in words, if it
+    /// does: the two run one after the other on one machine.
+    pub fn goes_on_with(&self) -> Option<&'static str> {
+        match (self.disk.keep_image, self.config.firmware.keep_variables) {
+            (true, _) => Some("the disks"),
+            (false, true) => Some("the firmware"),
+            (false, false) => None,
+        }
     }
 }
 

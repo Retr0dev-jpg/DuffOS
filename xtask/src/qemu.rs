@@ -1,15 +1,14 @@
 //! Launching QEMU with OVMF firmware.
 //!
 //! [`QemuConfig`] says what the machine is like. It has a part for each
-//! area: the machine itself and its console are in this file, the disks,
-//! the USB ports and the network in one of their own below `qemu/`. Each
+//! area: the machine itself and its console are in this file, the firmware,
+//! the disks, the USB ports and the network in one of their own below `qemu/`. Each
 //! part knows QEMU's options for what is in it, and
 //! [`QemuConfig::arguments`] puts them together. So something new goes into
 //! the file of its area; a new area is a file, a field of [`QemuConfig`] and
 //! a line in `arguments`.
 
 use std::env;
-use std::fs;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -18,6 +17,7 @@ use std::time::{Duration, Instant};
 use crate::Result;
 
 pub mod disk;
+pub mod firmware;
 pub mod network;
 mod qmp;
 pub mod usb;
@@ -28,6 +28,7 @@ pub use qmp::Qmp;
 #[derive(Clone, Debug, Default)]
 pub struct QemuConfig {
     pub machine: Machine,
+    pub firmware: firmware::Firmware,
     pub disks: disk::Disks,
     pub usb: usb::Usb,
     pub network: network::Networking,
@@ -118,8 +119,6 @@ impl Console {
 pub const PLAIN_EMULATION: &str = "tcg";
 /// QEMU's option for the number of processors.
 const PROCESSORS: &str = "-smp";
-/// The variables of the firmware, in the folder of the machine.
-const VARIABLES: &str = "ovmf-vars.fd";
 
 impl QemuConfig {
     /// Whether the further arguments say how many processors the machine
@@ -139,12 +138,7 @@ impl QemuConfig {
     /// firmware; the other files are in the folder of the machine.
     fn arguments(&self, firmware: &Path) -> Result<Vec<String>> {
         let mut arguments = self.machine.arguments();
-        arguments.extend([
-            "-drive".into(),
-            format!("if=pflash,unit=0,readonly=on,{}", disk::raw_file(&firmware.display().to_string())),
-            "-drive".into(),
-            format!("if=pflash,unit=1,{}", disk::raw_file(VARIABLES)),
-        ]);
+        arguments.extend(self.firmware.arguments(firmware));
         let (usb_disks, old_usb) = self.disks.on_usb();
         arguments.extend(self.usb.controller(&usb_disks, old_usb)?);
         arguments.extend(self.disks.arguments()?);
@@ -183,37 +177,6 @@ pub fn find_qemu() -> Result<PathBuf> {
     Err("QEMU not found: install it, add it to PATH, or set the QEMU environment variable".into())
 }
 
-/// Locates the OVMF code image and the variable-store template.
-///
-/// `$OVMF_CODE` and `$OVMF_VARS` override the search. Otherwise the firmware
-/// shipped with QEMU (`share/edk2-x86_64-code.fd`) and common Linux package
-/// locations are tried.
-pub fn find_firmware(qemu: &Path) -> Result<(PathBuf, PathBuf)> {
-    if let (Some(code), Some(vars)) = (env::var_os("OVMF_CODE"), env::var_os("OVMF_VARS")) {
-        return Ok((code.into(), vars.into()));
-    }
-    let mut candidates: Vec<(PathBuf, PathBuf)> = Vec::new();
-    if let Some(dir) = qemu.parent() {
-        for share in [dir.join("share"), dir.join("../share/qemu")] {
-            candidates.push((share.join("edk2-x86_64-code.fd"), share.join("edk2-i386-vars.fd")));
-        }
-    }
-    for (code, vars) in [
-        ("/usr/share/qemu/edk2-x86_64-code.fd", "/usr/share/qemu/edk2-i386-vars.fd"),
-        ("/usr/share/OVMF/OVMF_CODE_4M.fd", "/usr/share/OVMF/OVMF_VARS_4M.fd"),
-        ("/usr/share/OVMF/OVMF_CODE.fd", "/usr/share/OVMF/OVMF_VARS.fd"),
-        ("/usr/share/edk2/x64/OVMF_CODE.4m.fd", "/usr/share/edk2/x64/OVMF_VARS.4m.fd"),
-        ("/usr/share/edk2/ovmf/OVMF_CODE.fd", "/usr/share/edk2/ovmf/OVMF_VARS.fd"),
-        ("/opt/homebrew/share/qemu/edk2-x86_64-code.fd", "/opt/homebrew/share/qemu/edk2-i386-vars.fd"),
-    ] {
-        candidates.push((code.into(), vars.into()));
-    }
-    candidates
-        .into_iter()
-        .find(|(code, vars)| code.is_file() && vars.is_file())
-        .ok_or_else(|| "OVMF firmware not found: set OVMF_CODE and OVMF_VARS".into())
-}
-
 /// Something a scenario can need of QEMU that not every QEMU gives.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Need {
@@ -224,22 +187,36 @@ pub struct Need {
     /// A QEMU that can give it starts with these arguments, and one that
     /// cannot says so and ends.
     arguments: &'static [&'static str],
+    /// The firmware it takes, if it is not the one of every other scenario.
+    firmware: Option<firmware::SecureBoot>,
 }
 
-/// What a scenario can need (`option needs`).
+/// What a scenario can need (`option needs`). What `option secure-boot` needs
+/// it says by itself.
 pub const NEEDS: &[Need] = &[
     // Emulation has it since QEMU 9.0; the older ones leave it out of the
     // model `max` and go on, unless they are told to enforce it.
-    Need { name: "x2apic", what: "a processor with an x2APIC", arguments: &["-cpu", "max,x2apic=on,enforce"] },
+    Need {
+        name: "x2apic",
+        what: "a processor with an x2APIC",
+        arguments: &["-cpu", "max,x2apic=on,enforce"],
+        firmware: None,
+    },
 ];
 
 /// What stands in the way of a machine with the accelerator `accel` and, if
 /// one is named, with `need` on this computer. Returns `None` if nothing
-/// does, and otherwise a sentence with what QEMU said about it.
+/// does, and otherwise a sentence with what is missing or what QEMU said
+/// about it.
 pub fn obstacle(accel: &str, need: Option<&Need>) -> Result<Option<String>> {
     if accel == PLAIN_EMULATION && need.is_none() {
         // Part of every QEMU, and not looked into.
         return Ok(None);
+    }
+    if let Some(kind) = need.and_then(|need| need.firmware)
+        && let Some(missing) = firmware::obstacle(kind)?
+    {
+        return Ok(Some(missing));
     }
     let arguments = need.map_or(&[][..], |need| need.arguments);
     Ok(refusal(accel, arguments)?.map(|reason| match need {
@@ -312,10 +289,8 @@ fn reason_in(said: &str, qemu: &Path) -> Option<String> {
 /// of the firmware and the serial log are kept there too.
 pub fn spawn(folder: &Path, config: &QemuConfig) -> Result<Child> {
     let qemu = find_qemu()?;
-    let (code, vars_template) = find_firmware(&qemu)?;
+    let code = config.firmware.prepare(&qemu, folder)?;
     let arguments = config.arguments(&code)?;
-    // A fresh variable store for every run keeps boots reproducible.
-    fs::copy(&vars_template, folder.join(VARIABLES))?;
     config.disks.write_fault_rules(folder)?;
 
     let mut command = Command::new(&qemu);
