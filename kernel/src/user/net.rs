@@ -100,6 +100,9 @@ pub(super) fn info(process: &Process, buffer: u64) -> Result<u64, Error> {
     if now.released {
         info.flags |= abi::RELEASED;
     }
+    if now.safe_mode {
+        info.state = abi::STATE_SAFE_MODE;
+    }
     if now.wifi_unused {
         info.flags |= abi::WIFI_UNUSED;
     }

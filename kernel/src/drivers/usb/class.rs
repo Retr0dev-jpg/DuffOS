@@ -9,6 +9,10 @@
 //!
 //! [`CLASSES`] is the list of the drivers. A driver for another kind of device
 //! is a file of its own and a line there; nothing else has to know of it.
+//!
+//! All of them work in safe mode as well, because it needs hubs, keyboards, mice and
+//! disks. A driver for any other kind of device leaves its devices alone there: it
+//! asks `boot::safe_mode()` in its `claim`.
 
 use alloc::boxed::Box;
 use alloc::string::String;

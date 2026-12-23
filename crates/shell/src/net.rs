@@ -66,7 +66,7 @@ pub(crate) fn connected(status: &Status, output: &mut Output<'_>) -> bool {
     if status.state == State::Connected {
         return true;
     }
-    output.failure(status.state.sentence());
+    output.failure(status.sentence());
     false
 }
 

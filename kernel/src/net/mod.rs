@@ -54,6 +54,7 @@ use smoltcp::wire::{EthernetAddress, HardwareAddress};
 
 use self::adapter::{Peek, Place};
 use self::port::Port;
+use crate::boot;
 use crate::irq::Mode;
 use crate::klog::{log_fail, log_info, log_ok, log_warn};
 use crate::random;
@@ -180,6 +181,8 @@ pub struct Snapshot {
     pub released: bool,
     /// The computer has an adapter for Wi-Fi, which nobody drives.
     pub wifi_unused: bool,
+    /// Nobody has looked for an adapter, because the system is in safe mode.
+    pub safe_mode: bool,
 }
 
 impl Snapshot {
@@ -214,6 +217,7 @@ impl Snapshot {
         automatic: true,
         released: false,
         wifi_unused: false,
+        safe_mode: false,
     };
 
     /// How much of the lease is left, in seconds.
@@ -247,6 +251,7 @@ impl Snapshot {
             automatic: self.automatic,
             released: self.released,
             wifi_unused: self.wifi_unused,
+            safe_mode: self.safe_mode,
             counters: self.counters,
             clock: match self.clock {
                 ClockNow::Off => ClockStatus::Off,
@@ -584,6 +589,11 @@ fn wait_until(timeout_ms: u64, mut done: impl FnMut() -> bool) -> bool {
 /// so in one line.
 pub fn start() {
     BASE_TSC.store(time::stamp(), Ordering::Relaxed);
+    if boot::safe_mode() {
+        SNAPSHOT.lock().safe_mode = true;
+        log_info!("Network: not started (safe mode)");
+        return;
+    }
     let found = adapter::probe();
     let Some(mut adapter) = found.adapter else {
         // Nothing else is ever said about the network of this computer.

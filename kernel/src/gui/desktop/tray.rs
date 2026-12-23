@@ -8,7 +8,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use duffos_kcore::keyboard::layout::Choice;
-use duffos_lang::{Moment, locale, shown, tf, tr};
+use duffos_lang::{Moment, locale, shown, t, tf, tr};
 use duffos_net::State as NetState;
 use duffos_registry::programs;
 use duffos_registry::system::layout_title;
@@ -16,6 +16,7 @@ use duffos_registry::system::layout_title;
 use super::geometry::Hit;
 use super::{Command, Desktop, TASK_BUTTON_HEIGHT, TASKBAR_HEIGHT, notice, notices, post, signs_changed};
 use crate::apps;
+use crate::boot;
 use crate::drivers::framebuffer::Color;
 use crate::gui::canvas::Rect;
 use crate::gui::font;
@@ -28,6 +29,8 @@ use crate::settings;
 const SIGN_WIDTH: i32 = 34;
 /// Height of the panel in which a sign says how things stand.
 const HINT_HEIGHT: i32 = 30;
+/// What stands beside the clock in safe mode.
+const SAFE_MODE: &str = t!("Safe mode");
 /// What Settings is started with to show its page on the network.
 const NETWORK_PAGE: &str = "network";
 
@@ -237,12 +240,20 @@ impl Desktop {
         Rect::new(bar.right() - width, bar.y + 1, width, TASKBAR_HEIGHT - 1)
     }
 
+    /// What stands at the left of the clock in safe mode, so that nobody wonders why the
+    /// computer looks another way. It takes no room otherwise.
+    pub(super) fn mark_rect(&self) -> Rect {
+        let clock = self.clock_rect();
+        let width = if boot::safe_mode() { font::text_width(tr(SAFE_MODE)) + 2 * 10 } else { 0 };
+        Rect::new(clock.x - width, clock.y, width, clock.h)
+    }
+
     /// The sign that is number `sign` from the clock to the left. One that is
     /// not there takes no room.
     pub(super) fn sign_rect(&self, sign: usize) -> Rect {
         let launcher = self.launcher();
         let before = self.signs[..sign].iter().filter(|sign| sign.is_there()).count();
-        let right = self.clock_rect().x - before as i32 * SIGN_WIDTH;
+        let right = self.mark_rect().x - before as i32 * SIGN_WIDTH;
         let width = if self.signs[sign].is_there() { SIGN_WIDTH } else { 0 };
         Rect::new(right - width, launcher.y, width, TASK_BUTTON_HEIGHT)
     }
@@ -256,7 +267,7 @@ impl Desktop {
     pub(super) fn tray_rect(&self) -> Rect {
         let bar = self.taskbar();
         let signs = self.signs.iter().filter(|sign| sign.is_there()).count();
-        let x = self.clock_rect().x - signs as i32 * SIGN_WIDTH;
+        let x = self.mark_rect().x - signs as i32 * SIGN_WIDTH;
         Rect::new(x, bar.y + 1, bar.right() - x, TASKBAR_HEIGHT - 1)
     }
 
@@ -332,6 +343,11 @@ impl Desktop {
                     painter.bold(x, text_y(area), letters, theme::TEXT);
                 }
             }
+        }
+
+        if boot::safe_mode() {
+            let mark = self.mark_rect();
+            painter.text(mark.x + 10, text_y(mark), tr(SAFE_MODE), theme::TEXT);
         }
 
         let clock = self.clock_rect();

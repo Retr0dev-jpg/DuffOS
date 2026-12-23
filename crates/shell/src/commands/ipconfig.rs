@@ -34,7 +34,7 @@ fn row(output: &mut Output<'_>, label: &str, value: impl fmt::Display) {
 /// The lines of `ipconfig`; `all` adds what `ipconfig /all` shows.
 fn show(status: &Status, all: bool, output: &mut Output<'_>) {
     if status.state == State::NoAdapter {
-        output.text("This computer has no network adapter that DuffOS knows.\n");
+        output.text(&format!("{}.\n", status.sentence()));
         if status.wifi_unused {
             output.text(&format!("{NO_WIFI}.\n"));
         }

@@ -49,6 +49,7 @@ fn connected() -> Status {
         automatic: true,
         released: false,
         wifi_unused: false,
+        safe_mode: false,
     }
 }
 
@@ -345,6 +346,16 @@ fn every_command_says_when_there_is_no_adapter() {
     assert_eq!(lab.run("netstat"), format!("netstat: {none}"));
     assert_eq!(lab.run("curl http://files.lab/"), format!("curl: {none}"));
     assert!(lab.pinged.is_empty() && lab.connected_to.is_empty());
+}
+
+#[test]
+fn in_safe_mode_the_commands_say_why_there_is_no_network() {
+    let mut lab = Lab::new(Status { safe_mode: true, ..Status::default() });
+    assert_eq!(lab.run("ipconfig /all"), "The network is not started in safe mode.\n");
+    for command in ["ipconfig /renew", "ping 10.77.0.1", "nslookup files.lab", "arp", "netstat", "curl http://files.lab/"] {
+        let name = command.split(' ').next().unwrap();
+        assert_eq!(lab.run(command), format!("{name}: The network is not started in safe mode\n"));
+    }
 }
 
 #[test]

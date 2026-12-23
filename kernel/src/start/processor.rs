@@ -12,7 +12,7 @@ use duffos_registry::system::PROCESSORS;
 
 use super::{Handoff, boot_halt};
 use crate::arch::{apic, cpu, cpuinfo, gdt, interrupts, ioapic, percpu, pic, smp, speculation};
-use crate::boot::RsdpLocation;
+use crate::boot::{self, RsdpLocation};
 use crate::drivers::{pci, rtc};
 use crate::klog::{log_fail, log_info, log_ok, log_warn};
 use crate::mm::tlb;
@@ -329,6 +329,10 @@ pub fn start_further_processors(handoff: &Handoff) {
     };
     let present = madt.enabled_cpus;
     if present <= 1 {
+        return;
+    }
+    if boot::safe_mode() {
+        log_info!("Further processors: not started (safe mode); {present} present");
         return;
     }
     let most = match handoff.processors {

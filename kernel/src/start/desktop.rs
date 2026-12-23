@@ -9,6 +9,7 @@ use duffos_kcore::keyboard::layout;
 use duffos_registry::programs;
 
 use crate::apps::{self, Place};
+use crate::boot;
 use crate::drivers::ps2::{self, DeviceError, Ps2Error};
 use crate::drivers::{framebuffer, usb};
 use crate::gui::desktop::{self, Desktop};
@@ -285,6 +286,9 @@ pub fn start_desktop() -> Option<TaskId> {
                     apps::start_backdrop();
                 } else {
                     log_info!("There is no volume to start the Desktop from; the desktop has no icons");
+                }
+                if boot::safe_mode() {
+                    log_info!("The look that was chosen in Settings is not used (safe mode)");
                 }
                 if (current.theme, current.accent) != Default::default() {
                     log_info!(

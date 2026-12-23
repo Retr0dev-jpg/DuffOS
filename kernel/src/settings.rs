@@ -24,7 +24,8 @@
 //! where yes or no belongs) stays in the registry as it is; the log says
 //! so, and the value that holds when nothing is set is in use. The size of
 //! the screen is the one setting that only counts at the next start: see
-//! [`crate::boot::stored_screen_size`].
+//! [`crate::boot::stored_settings`]. In safe mode nothing that was chosen about the look
+//! of things counts, whenever it is chosen.
 //!
 //! The layout of the keyboard can be changed with a key as well
 //! ([`change_layout`]), and the next letter that is typed is one of the new
@@ -39,6 +40,7 @@ use duffos_registry::Value;
 use duffos_registry::system::{self, KEYBOARD_LAYOUT, OTHER_LAYOUTS, Theme, other_layouts};
 pub use duffos_registry::system::{SCREEN_SIZE_IN_FILE, Settings};
 
+use crate::boot;
 use crate::gui::desktop;
 use crate::klog::{log_ok, log_warn};
 use crate::registry;
@@ -145,7 +147,10 @@ pub fn refresh() {
     // changes at the same time, the view with the older values could else be
     // the one that stays.
     let mut told = TOLD.lock();
-    let (settings, unusable) = system::read(|key| registry::read(key).ok().flatten());
+    let (mut settings, unusable) = system::read(|key| registry::read(key).ok().flatten());
+    if boot::safe_mode() {
+        settings = settings.in_safe_mode();
+    }
     let layout = settings.keyboard.layout;
     let (changed, other_layout) = {
         let mut current = CURRENT.lock();

@@ -292,6 +292,23 @@ impl Settings {
     };
 }
 
+impl Settings {
+    /// The settings that count in safe mode: how things look is as if nothing had ever
+    /// been chosen, because that may be what makes the screen unreadable. The language
+    /// stays, and so does what the user is used to in the taskbar and with the windows.
+    /// The registry is not changed by it.
+    pub const fn in_safe_mode(self) -> Settings {
+        Settings {
+            screen: Self::DEFAULT.screen,
+            scale: Self::DEFAULT.scale,
+            backdrop: Self::DEFAULT.backdrop,
+            theme: Self::DEFAULT.theme,
+            accent: Self::DEFAULT.accent,
+            ..self
+        }
+    }
+}
+
 impl Default for Settings {
     fn default() -> Self {
         Self::DEFAULT
@@ -305,6 +322,24 @@ pub const AUTOMATIC: &str = "automatic";
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn safe_mode_looks_as_if_nothing_had_been_chosen() {
+        let chosen = Settings {
+            screen: Some(Size::new(1920, 1080)),
+            scale: Scale::from_percent(200),
+            backdrop: Backdrop::Slate,
+            theme: Theme::Dark,
+            accent: Accent::Graphite,
+            language: Language::parse("it").unwrap(),
+            show_date: false,
+            snap_windows: false,
+            ..Settings::DEFAULT
+        };
+        let safe = chosen.in_safe_mode();
+        assert_eq!(safe, Settings { language: chosen.language, show_date: false, snap_windows: false, ..Settings::DEFAULT });
+        assert_eq!(Settings::DEFAULT.in_safe_mode(), Settings::DEFAULT);
+    }
 
     #[test]
     fn nothing_set_gives_the_defaults() {

@@ -13,6 +13,10 @@
 "Desktop" = "Desktop"
 "Message" = "Messaggio"
 
+# --- The state of the system -----------------------------------------------------
+
+"Safe mode" = "Modalità provvisoria"
+
 # --- Buttons, and the menu of a text field ----------------------------------------
 
 "OK" = "OK"
@@ -333,6 +337,7 @@
 "The network cable is out" = "Il cavo di rete è scollegato"
 "No network: DuffOS has no driver for Wi-Fi" = "Nessuna rete: DuffOS non ha un driver per il Wi-Fi"
 "No network adapter" = "Nessuna scheda di rete"
+"No network in safe mode" = "Niente rete in modalità provvisoria"
 
 # How the cable stands: "1000 Mb/s, full duplex".
 "{speed} Mb/s, {duplex}" = "{speed} Mb/s, {duplex}"

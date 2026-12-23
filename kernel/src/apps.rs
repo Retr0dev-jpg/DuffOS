@@ -39,6 +39,7 @@ use duffos_fs::Timestamp;
 use duffos_lang::{Plain, Say, Speaker, say, shown, tf, tr, tr_name};
 use duffos_registry::programs;
 
+use crate::boot;
 use crate::gui::desktop::{self, Command, Notification};
 use crate::gui::icons::Icon;
 use crate::gui::theme;
@@ -393,12 +394,12 @@ pub fn refresh() {
     let stored = registry::list(programs::BRANCH).unwrap_or_default();
     let (named, unusable) = programs::list(stored.into_iter().map(|entry| (entry.key, entry.value)));
     // A program of the system that is only there to open files of one kind
-    // is not in the Menu. The others are held with the stamp of their
-    // files: a newer version that was installed over an older one has the
-    // same path.
+    // is not in the Menu, and in safe mode only those of the system are. The
+    // others are held with the stamp of their files: a newer version that was
+    // installed over an older one has the same path.
     let named: Vec<(programs::Known, Stamp)> = named
         .into_iter()
-        .filter(|known| programs::of_the_system(&known.id).is_none_or(|own| own.menu))
+        .filter(|known| programs::of_the_system(&known.id).map_or(!boot::safe_mode(), |own| own.menu))
         .map(|known| {
             let stamp = fs::metadata(&known.file).ok().map(|found| (found.size, found.modified));
             (known, stamp)
@@ -441,6 +442,9 @@ pub fn refresh() {
         let mut listing = LISTING.lock();
         listing.named = Some(named);
         listing.programs = listed;
+    }
+    if first && boot::safe_mode() {
+        log_info!("Programs that do not come with the system are not in the Menu (safe mode)");
     }
     // Said when it is so, and not before: whoever reads it finds the new
     // programs in the Menu.

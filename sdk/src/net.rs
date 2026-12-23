@@ -96,6 +96,7 @@ pub fn status() -> Status {
         automatic: has(abi::AUTOMATIC),
         released: has(abi::RELEASED),
         wifi_unused: has(abi::WIFI_UNUSED),
+        safe_mode: info.state == abi::STATE_SAFE_MODE,
     }
 }
 

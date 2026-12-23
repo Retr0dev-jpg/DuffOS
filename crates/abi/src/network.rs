@@ -56,6 +56,11 @@ pub mod net {
     /// for. It says nothing about the adapter the rest of the record is about.
     pub const WIFI_UNUSED: u8 = 1 << 7;
 
+    /// A state of a [`crate::NetInfo`]: the network was not started, because the system is
+    /// in safe mode. Who does not know this one takes it for a computer without an
+    /// adapter.
+    pub const STATE_SAFE_MODE: u32 = 4;
+
     /// The clock of a [`crate::NetInfo`]: the time from the network is
     /// switched off, no server has answered yet, or it is set.
     pub const CLOCK_OFF: u32 = 0;
@@ -75,7 +80,7 @@ pub struct NetInfo {
     /// Frames that could not be taken or sent.
     pub dropped: u64,
     /// How far the network has come: 0 no adapter, 1 no cable, 2 no
-    /// address, 3 connected.
+    /// address, 3 connected, or [`net::STATE_SAFE_MODE`].
     pub state: u32,
     /// Who gave the address: 0 nobody, 1 a DHCP server, 2 the user.
     pub source: u32,
