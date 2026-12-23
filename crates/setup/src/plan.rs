@@ -193,6 +193,8 @@ pub struct Plan {
     unused: u64,
     /// Why the EFI partition that is there is not used.
     new_efi: Option<NewEfi>,
+    /// The one that is there is used although it is not marked as closed.
+    opens_efi: bool,
     /// The other systems that are there afterwards.
     pub(crate) neighbours: Vec<System>,
     /// Whether the clock of the computer has the local time.
@@ -265,6 +267,7 @@ pub fn plan(view: &DiskView, wish: &Wish<'_>, load: Option<&Load>, volumes: &dyn
         mend: None,
         unused: 0,
         new_efi: None,
+        opens_efi: false,
         neighbours: Vec::new(),
         local_clock: wish.others.iter().any(DiskView::is_for_windows),
     };
@@ -275,7 +278,7 @@ pub fn plan(view: &DiskView, wish: &Wish<'_>, load: Option<&Load>, volumes: &dyn
             }
             let least = LEAST.max(load_sectors);
             let mut wanted = least;
-            match choose_efi(view, wish, None, load.boot, &is_in_use) {
+            match choose_efi(view, wish, None, load.boot, false, &is_in_use) {
                 Ok(part) => plan.efi = Place::Part(part.number, part.run),
                 Err(why) => {
                     plan.new_efi = Some(why);
@@ -316,12 +319,15 @@ pub fn plan(view: &DiskView, wish: &Wish<'_>, load: Option<&Load>, volumes: &dyn
 }
 
 /// The EFI partition the boot files go to, which have `boot` bytes: for a new
-/// system, or for the one with the volume `root`.
+/// system, or for the one with the volume `root`. One that somebody has left
+/// open is only taken if it has to be, `with_open`, or if DuffOS has files
+/// there: then it writes to it at every start as it is.
 fn choose_efi<'a>(
     view: &'a DiskView,
     wish: &Wish<'_>,
     root: Option<Guid>,
     boot: u64,
+    with_open: bool,
     is_in_use: &dyn Fn(Run) -> bool,
 ) -> Result<&'a Part, NewEfi> {
     let judge = |part: &Part, efi: &EfiView| {
@@ -330,6 +336,8 @@ fn choose_efi<'a>(
             Err(NewEfi::InUse)
         } else if let Some(why) = efi.unusable {
             Err(NewEfi::Unusable(why))
+        } else if efi.left_open && efi.own.is_none() && !with_open {
+            Err(NewEfi::Unusable(Unusable::LeftOpen))
         } else if efi.free < boot * efi::VERSIONS {
             Err(NewEfi::Unusable(Unusable::Full(efi.free)))
         } else {
@@ -561,6 +569,11 @@ impl Plan {
             return;
         };
         words.push(said!("The files that start DuffOS go to the EFI partition that is there. Nothing else on it changes."));
+        if self.opens_efi {
+            words.push(said!(
+                "That partition is not marked as closed. If another system on this disk is only asleep, start it and shut it down before you go on."
+            ));
+        }
         let is_left_over = match self.view.part(number).map(|part| &part.kind) {
             Some(Kind::Efi(view)) => view.own.is_some() && self.mend.is_none(),
             _ => false,
@@ -606,17 +619,25 @@ fn repair(
         mend: Some(mend),
         unused: 0,
         new_efi: None,
+        opens_efi: false,
         neighbours: systems_of(view.parts.iter().filter(|other| other.number != number)),
         local_clock: false,
     };
-    match choose_efi(view, wish, Some(id), load.map_or(0, |load| load.boot), is_in_use) {
-        Ok(part) => plan.efi = Place::Part(part.number, part.run),
-        Err(why) => {
+    let efi = |with_open| choose_efi(view, wish, Some(id), load.map_or(0, |load| load.boot), with_open, is_in_use);
+    let sectors = efi_partition_bytes(view.sector_bytes) / 512;
+    let room = view.free.iter().find(|run| run.sectors >= sectors && !is_in_use(**run)).filter(|_| view.closed.is_none());
+    match (efi(false), room) {
+        (Ok(part), _) => plan.efi = Place::Part(part.number, part.run),
+        (Err(why), Some(room)) => {
             plan.new_efi = Some(why);
-            let sectors = efi_partition_bytes(view.sector_bytes) / 512;
-            let room = view.free.iter().find(|run| run.sectors >= sectors && !is_in_use(**run));
-            let room = room.filter(|_| view.closed.is_none()).ok_or(Obstacle::NoEfi)?;
             plan.efi = Place::New(Run { first: room.first, sectors });
+        }
+        // The power may have gone when DuffOS had marked it and not written a
+        // file yet. Without it this DuffOS would never start again.
+        (Err(_), None) => {
+            let part = efi(true).map_err(|_| Obstacle::NoEfi)?;
+            plan.efi = Place::Part(part.number, part.run);
+            plan.opens_efi = true;
         }
     }
     plan.add_neighbours(wish.others);

@@ -152,7 +152,7 @@ fn an_efi_partition_with_the_least_thing_wrong_is_not_used() {
     let unusable = |disk: &Contents| {
         let view = look_at(disk);
         let Kind::Efi(efi) = &view.part(1).unwrap().kind else { panic!() };
-        efi.unusable
+        if efi.left_open { Some(Unusable::LeftOpen) } else { efi.unusable }
     };
     assert_eq!(unusable(&whole), None);
 

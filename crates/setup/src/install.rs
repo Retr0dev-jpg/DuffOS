@@ -155,16 +155,13 @@ pub enum Why {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Left {
     Untouched,
-    /// Something is written where no partition is.
-    FreeRoom,
+    /// Something is written where no partition is, and files of DuffOS may be on
+    /// the EFI partition. One copy of the partition table may have the new
+    /// partitions already; all others are in both.
+    NothingLost,
     /// The disk has no partitions any more, and those of DuffOS are not there
     /// yet.
     Erased,
-    /// One copy of the partition table may have the new partitions and the other
-    /// one not. All others are in both.
-    Table,
-    /// The volume of the system is whole, but the boot files are not all there.
-    Unfinished,
     /// The repair is not finished. Files of the system may be missing, but none
     /// of anybody else.
     HalfRepaired,
@@ -197,17 +194,12 @@ impl Say for Left {
     fn say(&self, to: &mut Speaker<'_>) -> fmt::Result {
         match self {
             Left::Untouched => say!(to, "Nothing on the disk was changed."),
-            Left::FreeRoom => {
-                say!(to, "Only free room was written to. Every partition is as it was. You can start the installation again.")
+            Left::NothingLost => {
+                say!(to, "Nothing that was on the disk is lost. You can start the installation again.")
             }
             Left::Erased => {
                 say!(to, "What was on the disk is gone, and DuffOS is not on it yet. Start the installation again.")
             }
-            Left::Table => say!(to, "The partitions that were on the disk are as they were. Start the installation again."),
-            Left::Unfinished => say!(
-                to,
-                "DuffOS is on the disk, but the computer cannot start it yet. Choose this disk again and repair the DuffOS that is on it. Everything else is as it was."
-            ),
             Left::HalfRepaired => {
                 say!(to, "The repair is not finished. Your files are still there. Start the repair again.")
             }
@@ -339,15 +331,13 @@ impl Work<'_, '_> {
             zero(disk, Run { first: run.first, sectors: MIB })?;
             disk.write(run.first, &swap::header(run.sectors))?;
         }
-        disk.flush()?;
-        self.write_table(disk, &partitions)?;
-
         if let Place::Part(_, run) = self.plan.efi {
-            if self.plan.mend.is_none() {
-                self.left = Left::Unfinished;
-            }
             record = self.use_efi(disk, run, &files, record)?;
         }
+        // Until here nobody knows of anything that is new. From here on it is
+        // all there.
+        disk.flush()?;
+        self.write_table(disk, &partitions)?;
         let entry = self.make_entry(disk, &partitions, record);
         Ok(Done { files: copied, entry })
     }
@@ -454,7 +444,7 @@ impl Work<'_, '_> {
             zero(disk, Run::between(plan.view.sectors - MIB, plan.view.sectors))?;
             disk.flush()?;
         } else {
-            self.left = Left::FreeRoom;
+            self.left = Left::NothingLost;
         }
 
         let run = plan.root.run();
@@ -507,9 +497,6 @@ impl Work<'_, '_> {
     /// it.
     fn make_efi(&mut self, disk: &mut Disk<'_>, run: Run, files: &BootFiles, record: &Record) -> Result<(), Why> {
         self.say(Step::Boot, 0, 0);
-        if self.plan.mend.is_some() && self.left == Left::Untouched {
-            self.left = Left::FreeRoom;
-        }
         clear_ends(disk, run)?;
         let boot = |error| Why::Boot(BootError::File(error));
         let clock = self.tools.volumes.clock();
@@ -553,9 +540,6 @@ impl Work<'_, '_> {
             return Ok(());
         };
         self.say(Step::Table, 0, 0);
-        if self.left == Left::FreeRoom {
-            self.left = Left::Table;
-        }
         table.write(disk)?;
         match gpt::read(disk) {
             Ok(gpt) if !gpt.from_backup && gpt.partitions == table.partitions() => Ok(()),

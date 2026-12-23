@@ -465,8 +465,8 @@ fn a_medium_that_cannot_be_read() {
     // that.
     for (path, left) in [
         ("/System/Versions/0.7.0/kernel.efi", Left::Untouched),
-        ("/System/Apps/files.app", Left::FreeRoom),
-        ("/docs/shell.txt", Left::FreeRoom),
+        ("/System/Apps/files.app", Left::NothingLost),
+        ("/docs/shell.txt", Left::NothingLost),
     ] {
         medium.broken = Some((path.into(), 0));
         let mut disk = Recorder::new(before.clone());
@@ -584,7 +584,7 @@ fn a_disk_that_gives_back_something_else_is_not_trusted() {
     let mut random = || rng.bytes(16).try_into().unwrap();
     let mut tools = Tools { volumes: &mut volumes, random: &mut random, firmware: None, say: &mut |_, _, _| {} };
     let failed = duffos_setup::install(&mut disk, &plan, &mut medium, &mut tools).unwrap_err();
-    assert_eq!(failed, Failed { why: Why::Differs("/System/Apps/notepad.app".into()), left: Left::FreeRoom });
+    assert_eq!(failed, Failed { why: Why::Differs("/System/Apps/notepad.app".into()), left: Left::NothingLost });
     others_are_untouched(&before, &disk.0, false);
 }
 
@@ -683,7 +683,7 @@ fn a_disk_that_is_taken_out() {
     let failed = install_on(&mut disk, &plan, &mut medium, &mut Firmware::default()).unwrap_err();
     assert!(matches!(failed.why, Why::Disk { error: BlockError::Removed, .. }), "{failed}");
     let text = failed.to_string();
-    assert!(text.starts_with("The disk failed at sector ") && text.contains(": device is no longer connected. Only free room"), "{text}");
+    assert!(text.starts_with("The disk failed at sector ") && text.contains(": device is no longer connected. Nothing that was on the disk is lost."), "{text}");
 }
 
 /// Writes disks to files, for tools that have nothing to do with DuffOS:

@@ -250,6 +250,45 @@ fn a_new_efi_partition_for_a_duffos_that_has_lost_its_own() {
 }
 
 #[test]
+fn an_efi_partition_that_is_not_closed_is_used_where_there_is_no_other_way() {
+    // DuffOS has all of the free room, its boot files are gone, and the EFI
+    // partition is marked.
+    let (mut disk, mut medium, mut firmware) = both();
+    change(&mut disk, 1, |efi| {
+        for file in [volume::kernel_path(VERSION).as_str(), volume::BOOT_MANAGER, volume::RECORD, "/EFI/DUFFOS"] {
+            efi.remove(file).unwrap();
+        }
+    });
+    let first = partition(&mut disk, 1).first_lba;
+    mark(&mut disk, first, 65, &[1]);
+    assert!(all_english(&repair(&disk, 5, None).unwrap().in_words()).contains("A new EFI partition"));
+    let rest = look_at(&disk).largest_free().unwrap();
+    let mut table = gpt::Table::read(&mut disk).unwrap();
+    let full = gpt::GptPartition {
+        number: 0,
+        type_guid: Guid::BASIC_DATA,
+        unique_guid: guid(0x66),
+        first_lba: rest.first,
+        last_lba: rest.end() - 1,
+        name: "Data".into(),
+    };
+    table.add(&full).unwrap();
+    table.write(&mut disk).unwrap();
+    let plan = repair(&disk, 5, None).unwrap();
+    let words = all_english(&plan.in_words());
+    assert!(words.contains("That partition is not marked as closed. If another system on this disk is only asleep,"), "{words}");
+    let after = repaired_alone(&disk, &mut firmware);
+    assert_eq!(start(&after, Some(&firmware)), Ok(VERSION.into()));
+    others_are_untouched(&disk, &after, true);
+
+    // A new installation makes one of its own rather than that.
+    let mut before = windows(16, 14, 512);
+    mark(&mut before, first, 65, &[1]);
+    let words = all_english(&beside(&look_at(&before), &medium.load(false)).in_words());
+    assert!(words.contains("The one that is there is left alone: another system has not closed it."), "{words}");
+}
+
+#[test]
 fn why_something_cannot_be_repaired() {
     let (disk, mut medium, _) = both();
     let load = medium.load(false);

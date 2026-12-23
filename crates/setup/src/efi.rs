@@ -38,8 +38,13 @@ const OWN_FOLDER: &str = "/EFI/DUFFOS";
 pub struct EfiView {
     /// Bytes that are free on it.
     pub free: u64,
-    /// Why the boot files of DuffOS cannot go there. `None` if they can.
+    /// Why the boot files of DuffOS cannot go there. `None` if nothing is wrong
+    /// with it.
     pub unusable: Option<Unusable>,
+    /// It is not marked as closed. The computer lost its power, or another
+    /// system is only asleep and goes on using the partition as it remembers
+    /// it. Nobody can tell from outside.
+    pub left_open: bool,
     /// Whether it has the boot program of Windows.
     pub windows: bool,
     /// What the firmware starts from the disk when it knows nothing about it.
@@ -75,9 +80,7 @@ pub enum Unusable {
     FileSystem(Content),
     /// It cannot be read, or its files and folders are damaged.
     Damaged(FsError),
-    /// It is not marked as closed, and DuffOS has never written to it. The
-    /// computer lost its power, or another system is only asleep and goes on
-    /// using the partition as it remembers it. Nobody can tell from outside.
+    /// It is not marked as closed, and DuffOS has no files there.
     LeftOpen,
     /// It has findings that DuffOS would put right on a volume of its own.
     NotInOrder,
@@ -103,6 +106,7 @@ impl EfiView {
         Self {
             free: 0,
             unusable: Some(Unusable::FileSystem(Content::Unknown)),
+            left_open: false,
             windows: false,
             without_entry: WithoutEntry::Nobody,
             own: None,
@@ -139,7 +143,7 @@ fn has_note_of_windows<D: BlockDevice>(disk: &mut D) -> Result<bool, BlockError>
 fn examine<D: BlockDevice>(mut disk: D, clock: Clock, view: &mut EfiView) -> Result<(), FsError> {
     let has_note = has_note_of_windows(&mut disk)?;
     let (mut volume, rescue) = Fat32::open(Untouched::new(disk), clock)?;
-    let left_open = volume.was_dirty() || has_note;
+    view.left_open = volume.was_dirty() || has_note;
     // Whose partition it is can be said even if it is damaged.
     view.windows = is_file(&mut volume, WINDOWS)?;
     let report = volume.check()?;
@@ -155,9 +159,7 @@ fn examine<D: BlockDevice>(mut disk: D, clock: Clock, view: &mut EfiView) -> Res
     // Clusters that belong to nothing do not matter to whoever adds a file, and
     // the driver writes both copies of the table in any case.
     let findings = rescue.is_some() || report.orphaned_slots > 0 || report.second_names > 0;
-    view.unusable = if view.own.is_none() && left_open {
-        Some(Unusable::LeftOpen)
-    } else if view.own.is_none() && findings {
+    view.unusable = if view.own.is_none() && findings {
         Some(Unusable::NotInOrder)
     } else if view.free < LEAST_FREE {
         Some(Unusable::Full(view.free))

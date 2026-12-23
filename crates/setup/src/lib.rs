@@ -18,11 +18,11 @@
 //! * A partition is never moved, made smaller or taken away, except when the
 //!   whole disk is erased, which is a choice of its own.
 //! * Everything DuffOS gets is written and compared while it still lies in room
-//!   that belongs to nobody. Then the partition table changes, one copy after
-//!   the other, so that at every moment one of them is in order. What the
-//!   firmware starts comes last. Whenever the power goes, the other systems
-//!   start as before; DuffOS is there as a whole, or not at all, or
-//!   [`look`](look()) sees what is missing and a repair adds it.
+//!   that belongs to nobody, the boot files too. Then the partition table
+//!   changes, one copy after the other, so that at every moment one of them is
+//!   in order. The entry in the firmware comes last. Whenever the power goes, the
+//!   other systems start as before, and DuffOS is there as a whole or not at
+//!   all.
 //! * The EFI partition of another system is used only if a check finds nothing
 //!   wrong with it. Writes to it keep their order down to the medium.
 //! * A write outside of what the plan names does not reach the disk, whatever

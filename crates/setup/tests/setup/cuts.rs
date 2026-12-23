@@ -4,7 +4,7 @@
 //! What has to hold on a disk with other systems: every partition that was
 //! there is there and has the same bytes, the EFI partition has the same files,
 //! and it can be read by whoever reads it. DuffOS itself starts, or it is not
-//! there at all and can be installed once more, or a repair finishes it.
+//! there at all and can be installed once more.
 //!
 //! The sizes here are such that a run takes some seconds. The same with more
 //! throws of the dice, and with an installation or repair after each cut, is
@@ -64,24 +64,20 @@ fn session(before: Contents, firmware: Firmware, plan_it: impl Fn(&Contents, &Lo
 enum Found {
     /// There is no DuffOS. It can be installed as if nothing had happened.
     Nothing,
-    /// There is one that does not start. It can be repaired.
-    Unfinished,
-    /// It starts.
+    /// It is there and starts.
     Whole,
 }
 
-fn find(disk: &Contents, firmware: &Firmware) -> (Found, Option<u32>) {
+fn find(disk: &Contents, firmware: &Firmware) -> Found {
     let view = look_at(disk);
-    let root = view.parts.iter().find(|part| matches!(part.kind, Kind::DuffOs(_))).map(|part| part.number);
-    let found = match root {
+    match view.parts.iter().find(|part| matches!(part.kind, Kind::DuffOs(_))) {
         None => Found::Nothing,
-        Some(number) if view.can_start(number) => {
+        Some(part) => {
+            assert!(view.can_start(part.number), "half of it is there");
             assert_eq!(start(disk, Some(firmware)), Ok(VERSION.into()));
             Found::Whole
         }
-        Some(_) => Found::Unfinished,
-    };
-    (found, root)
+    }
 }
 
 /// Does what a person would do next, and starts the result.
@@ -89,13 +85,15 @@ fn go_on(disk: &Contents, session: &Session, firmware: &Firmware) {
     let mut medium = session.medium.clone();
     let view = look_at(disk);
     let plan = match find(disk, &session.firmware) {
-        (Found::Nothing, _) => {
+        Found::Nothing => {
             let closed = view.closed;
             assert_eq!(closed, None, "it can be installed again");
             beside(&view, &session.load)
         }
-        (_, Some(root)) => repair(disk, root, Some(&session.load)).unwrap_or_else(|why| panic!("{}", english(&why))),
-        (_, None) => unreachable!(),
+        Found::Whole => {
+            let root = view.parts.iter().find(|part| matches!(part.kind, Kind::DuffOs(_))).unwrap().number;
+            repair(disk, root, Some(&session.load)).unwrap_or_else(|why| panic!("{}", english(&why)))
+        }
     };
     let mut firmware = firmware.clone();
     let after = installed(disk, &plan, &mut medium, &mut firmware);
@@ -110,7 +108,7 @@ fn beside_others(session: &Session, pace: Pace) {
     let old_firmware = Firmware::with_windows();
     each_cut(&session.before, &session.events, &pace.ways(), |event, lost, medium| {
         others_are_untouched(&session.before, &medium, true);
-        let (found, _) = find(&medium, &session.firmware);
+        let found = find(&medium, &session.firmware);
         // What the disk has got further with does not go back.
         if lost == Lost::Everything {
             assert!(seen.last().is_none_or(|last| *last <= found), "{event}: {found:?} after {seen:?}");
@@ -122,7 +120,7 @@ fn beside_others(session: &Session, pace: Pace) {
         }
     });
     seen.dedup();
-    assert_eq!(seen, [Found::Nothing, Found::Unfinished, Found::Whole]);
+    assert_eq!(seen, [Found::Nothing, Found::Whole]);
     assert!(cuts > 400, "{cuts}");
 }
 
@@ -162,8 +160,7 @@ fn with_second_efi(session: &Session, pace: Pace) {
     let mut cuts = 0;
     each_cut(&session.before, &session.events, &pace.ways(), |_, lost, medium| {
         others_are_untouched(&session.before, &medium, false);
-        let (found, _) = find(&medium, &session.firmware);
-        assert_ne!(found, Found::Unfinished);
+        let found = find(&medium, &session.firmware);
         if lost == Lost::Everything {
             seen.push(found);
         }
@@ -284,16 +281,10 @@ fn failures_beside(step: usize) {
     let old_firmware = Firmware::with_windows();
     let left = every_failure(&session.before, &old_firmware, |disk, load| beside(&look_at(disk), load), step, |disk, failed| {
         others_are_untouched(&session.before, disk, true);
-        let (found, root) = find(disk, &session.firmware);
-        match failed.left {
-            Left::FreeRoom => assert_eq!((found, root), (Found::Nothing, None), "{failed}"),
-            Left::Table => {}
-            Left::Unfinished => assert_eq!(root, Some(5), "{failed}"),
-            left => panic!("{left:?}"),
-        }
+        assert_eq!(failed.left, Left::NothingLost);
         go_on(disk, &session, &old_firmware);
     });
-    assert_eq!(left, [Left::FreeRoom, Left::Table, Left::Unfinished]);
+    assert_eq!(left, [Left::NothingLost]);
 }
 
 #[test]
@@ -385,7 +376,9 @@ fn a_power_cut_while_boot_files_are_put_back() {
     install_on(&mut recorder, &plan, &mut NoSource, &mut firmware).unwrap();
     each_cut(&disk, &recorder.events, &SLOW.ways(), |_, _, medium| {
         others_are_untouched(&disk, &medium, true);
-        find(&medium, &firmware);
+        if look_at(&medium).can_start(5) {
+            assert_eq!(start(&medium, Some(&firmware)), Ok(VERSION.into()));
+        }
         let plan = repair(&medium, 5, None).unwrap();
         let mut again = Recorder::new(medium.clone());
         install_on(&mut again, &plan, &mut NoSource, &mut Firmware::with_windows()).unwrap();
@@ -429,7 +422,7 @@ fn a_test_that_finds_nothing_wrong_would_find_something() {
     let gpt = gpt::read(&mut early.clone()).unwrap();
     assert!(gpt.partitions.iter().any(|part| part.type_guid == Guid::BASIC_DATA && part.name == "DuffOS"));
     assert!(start(&early, Some(&session.firmware)).is_err());
-    assert_eq!(find(&early, &session.firmware).0, Found::Unfinished);
+    assert!(!look_at(&early).can_start(5));
     // A sector of the volume of Windows that is another one.
     let volume: Run = look_at(&session.before).part(3).unwrap().run;
     let mut touched = session.after.clone();
