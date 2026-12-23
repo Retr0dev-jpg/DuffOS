@@ -35,6 +35,7 @@ use crate::lab;
 use crate::qemu::disk::Bus;
 use crate::qemu::firmware::SecureBoot;
 use crate::qemu::{self, Need, QemuConfig};
+use crate::usblab::Wanted;
 
 use super::disk::DiskOptions;
 use super::network::NetworkOptions;
@@ -69,6 +70,8 @@ pub struct ScriptOptions {
     pub disk: DiskOptions,
     /// What the other end of its network cable is.
     pub network: NetworkOptions,
+    /// The USB device that the runner plays, if the machine has one.
+    pub usb_lab: Option<Wanted>,
 }
 
 impl Default for ScriptOptions {
@@ -81,6 +84,7 @@ impl Default for ScriptOptions {
             needs: Vec::new(),
             disk: DiskOptions::default(),
             network: NetworkOptions::default(),
+            usb_lab: None,
         }
     }
 }
@@ -91,6 +95,7 @@ impl ScriptOptions {
     pub fn asked_of_qemu(&self) -> impl Iterator<Item = (&str, Option<&'static Need>)> {
         let accel = self.config.machine.accel.as_str();
         let needs = self.needs.iter().copied().chain(self.config.firmware.secure_boot.map(SecureBoot::need));
+        let needs = needs.chain(self.usb_lab.as_ref().map(|_| &qemu::usb::LAB));
         std::iter::once((accel, None)).chain(needs.map(move |need| (accel, Some(need))))
     }
 

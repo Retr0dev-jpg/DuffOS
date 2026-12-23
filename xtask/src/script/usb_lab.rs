@@ -1,0 +1,212 @@
+//! A USB device that the runner plays, for what QEMU has no device for (see
+//! `usblab/`):
+//!
+//! ```text
+//! option usb-lab <device>       give the machine a USB controller with a device that
+//!                               the runner plays, at full speed: nkro-keyboard, with a
+//!                               bit for every key and keys for the volume, but
+//!                               without the boot protocol; touchpad, one for five
+//!                               fingers and 105 by 65 mm large; or liar, which is not
+//!                               as it should be. It is plugged in when the machine
+//!                               starts, and gets the port behind the devices of
+//!                               `option usb` and counts as one of them. The liar is
+//!                               only there from the start with the name of its lie
+//!                               behind it. Where QEMU cannot do it, the scenario is
+//!                               skipped
+//!
+//! usb-lab unplug                pull the device out
+//! usb-lab plug                  plug it in, after pulling it out if it is there. It
+//!                               is as it was at the start: no key is held, and it
+//!                               was not told anything
+//! usb-lab plug <lie>            the same for the liar, as another device each time.
+//!                               The names are at the top of `usblab/liar.rs`
+//! usb-lab key <name>            press a key of the keyboard, by the names of the step
+//!                               `key`, and by volumeup, volumedown, audiomute,
+//!                               audioplay, audiostop, audionext, audioprev. Several
+//!                               joined with "-" go down in the same moment
+//! usb-lab key <name> down | up  press them and leave them down, or let them go
+//! usb-lab type "<text>"         type text on it, as on a US keyboard
+//! usb-lab touch <x>,<y> [to <x>,<y>] in <ms> [pressed]
+//!                               put a finger on the touchpad at this point, in
+//!                               millimetres from its upper left corner (40.5,30), and
+//!                               lift it after that time; with `to` it moves there
+//!                               meanwhile. With `pressed` the pad is pressed as long
+//!                               as the finger is there. Further fingers stand behind
+//!                               `and`: touch 40,20 to 40,40 and 60,20 to 60,40 in 300
+//! usb-lab tap [<fingers>]       touch the pad for a moment, with one finger or several
+//!                               beside each other in the middle of it
+//! wait-usb "<text>" [secs]      wait until what the USB lab says after the text of the
+//!                               previous wait-usb contains <text>
+//! expect-usb "<text>"           fail unless the USB lab has said <text>
+//! reject-usb "<text>"           fail if the USB lab has said <text>
+//! ```
+//!
+//! A step for the keyboard or the touchpad is over when the machine has got all
+//! its reports. If it does not ask for them within ten seconds, the step fails.
+//!
+//! The lab says, with the name of the device in front: `plugged in`, `unplugged`,
+//! `configuration <n>` and `its reports are wanted`, which the firmware makes it
+//! say as well; `refused: ...` for a request it does not know; `lights: ...` for
+//! those of the keyboard; and what the touchpad is told to be.
+
+use std::time::Duration;
+
+use crate::usblab::{Lab, Wanted};
+use crate::{Output, Result};
+
+use super::expect::Expected;
+use super::{Area, Runner, ScriptOptions, Words, input};
+
+pub(super) const AREA: Area = Area {
+    options: &[("usb-lab", usb_lab)],
+    steps: &[("usb-lab", step), ("wait-usb", wait_usb), ("expect-usb", expect_usb), ("reject-usb", reject_usb)],
+    check_options: |_| Ok(()),
+    check_step,
+};
+
+/// So long the machine has to take the reports of one step.
+const TAKES_AT_MOST: Duration = Duration::from_secs(10);
+
+fn usb_lab(options: &mut ScriptOptions, words: &Words) -> Result<()> {
+    if options.usb_lab.is_some() {
+        return Err("the USB lab has one device".into());
+    }
+    options.usb_lab = Some(Wanted::parse(&words.words)?);
+    // The number is known when the lab has started.
+    options.config.usb.lab = Some(0);
+    Ok(())
+}
+
+fn check_step(options: &ScriptOptions, words: &Words) -> Result<()> {
+    let wanted = options.usb_lab.as_ref().ok_or_else(|| format!("{} needs option usb-lab", words.name))?;
+    if words.name != "usb-lab" {
+        return Ok(());
+    }
+    steps_of(words)?.iter().try_for_each(|step| wanted.check(step))
+}
+
+/// Starts the lab if the script asks for one.
+pub(super) fn prepare(options: &mut ScriptOptions, output: &Output) -> Result<Option<Lab>> {
+    let Some(wanted) = &options.usb_lab else {
+        return Ok(None);
+    };
+    let lab = Lab::start(wanted, output.clone())?;
+    options.config.usb.lab = Some(lab.port());
+    Ok(Some(lab))
+}
+
+/// What the lab has to do for a step: a text is typed one key after the other.
+fn steps_of(words: &Words) -> Result<Vec<Vec<String>>> {
+    match words.words.as_slice() {
+        [first, text] if first == "type" => text
+            .chars()
+            .map(|ch| Ok(vec!["key".into(), input::key_for(ch).ok_or_else(|| format!("cannot type character {ch:?}"))?]))
+            .collect(),
+        words => Ok(vec![words.to_vec()]),
+    }
+}
+
+/// The lab of this machine.
+fn lab_of(runner: &mut Runner) -> Result<&mut Lab> {
+    runner.usb_lab.as_mut().ok_or_else(|| "this machine has no device of the USB lab (option usb-lab)".into())
+}
+
+fn step(runner: &mut Runner, words: &Words) -> Result<()> {
+    let timeout = TAKES_AT_MOST.saturating_mul(runner.patience);
+    let lab = lab_of(runner)?;
+    steps_of(words)?.iter().try_for_each(|step| lab.order(step, timeout))
+}
+
+fn wait_usb(runner: &mut Runner, words: &Words) -> Result<()> {
+    let (text, timeout) = (words.text(0)?, runner.time_to_wait(words, 1, 30)?);
+    let expected = Expected::new(text);
+    let known = runner.numbers.clone();
+    let mut numbers = None;
+    let found = lab_of(runner)?.wait(timeout, |said| {
+        let found = expected.find(said, &known)?;
+        numbers = Some(found.numbers);
+        Some(found.place.end)
+    });
+    runner.numbers.extend(numbers.into_iter().flatten());
+    match found {
+        true => Ok(()),
+        false => Err(format!("timed out waiting for the USB lab to say {text:?}").into()),
+    }
+}
+
+fn expect_usb(runner: &mut Runner, words: &Words) -> Result<()> {
+    let text = words.text(0)?;
+    let said = lab_of(runner)?.said();
+    let found = Expected::new(text).find(&said, &runner.numbers);
+    runner.numbers.extend(found.ok_or_else(|| format!("the USB lab has not said {text:?}"))?.numbers);
+    Ok(())
+}
+
+fn reject_usb(runner: &mut Runner, words: &Words) -> Result<()> {
+    let text = words.text(0)?;
+    let said = lab_of(runner)?.said();
+    if Expected::new(text).is_in(&said, &runner.numbers) {
+        Err(format!("the USB lab has said {text:?}").into())
+    } else {
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::parse;
+
+    #[test]
+    fn a_machine_has_the_device_its_script_names() {
+        let (options, _) = parse("sleep 5\n").unwrap();
+        assert!(options.usb_lab.is_none() && options.config.usb.lab.is_none());
+        let (options, steps) = parse(
+            "option usb mouse\noption usb-lab nkro-keyboard\nusb-lab type \"Is it so? $5!\"\nusb-lab key f13-a down\n\
+             usb-lab key volumeup\nusb-lab unplug\nusb-lab plug\nwait-usb \"lights: {n}\" 5\nexpect-usb \"x\"\nreject-usb \"y\"\n",
+        )
+        .unwrap();
+        assert!(options.usb_lab.is_some() && options.config.usb.lab.is_some());
+        assert_eq!(steps.len(), 8);
+        // Whether QEMU can do it is asked before the machine starts.
+        let asked: Vec<Option<&str>> = options.asked_of_qemu().map(|(_, need)| need.map(|need| need.name)).collect();
+        assert_eq!(asked, [None, Some("usb-redir")]);
+
+        for right in [
+            "option usb-lab touchpad\nusb-lab tap\nusb-lab tap 2\nusb-lab touch 40.0,30.0 to 60.0,30.0 in 200\n",
+            "option usb-lab touchpad\nusb-lab touch 40,20 to 40,40 and 60,20 to 60,40 in 300 pressed\n",
+            "option usb-lab liar\nusb-lab plug length-zero\nusb-lab unplug\n",
+            "option usb-lab liar length-zero\n",
+            "option usb-lab liar\noption usb keyboard mouse\n",
+        ] {
+            assert!(parse(right).is_ok(), "{right:?}");
+        }
+    }
+
+    #[test]
+    fn what_the_device_cannot_do_is_said_before_the_start() {
+        for wrong in [
+            "option usb-lab\n",
+            "option usb-lab printer\n",
+            "option usb-lab touchpad large\n",
+            "option usb-lab liar the-truth\n",
+            "option usb-lab touchpad\noption usb-lab liar\n",
+            // Three devices, and this would be the fourth.
+            "option usb-lab liar\noption usb keyboard mouse tablet\n",
+            // Without the lab, and what its device does not know.
+            "usb-lab unplug\n",
+            "wait-usb \"x\"\n",
+            "option usb keyboard\nexpect-usb \"x\"\n",
+            "option usb-lab touchpad\nusb-lab key a\n",
+            "option usb-lab touchpad\nusb-lab\n",
+            "option usb-lab nkro-keyboard\nusb-lab tap\n",
+            "option usb-lab nkro-keyboard\nusb-lab type \"è\"\n",
+            "option usb-lab nkro-keyboard\nusb-lab type\n",
+            "option usb-lab nkro-keyboard\nusb-lab plug length-zero\n",
+            "option usb-lab nkro-keyboard\nusb-lab unplug now\n",
+            "option usb-lab liar\nusb-lab plug\n",
+            "option usb-lab liar\nusb-lab key a\n",
+        ] {
+            assert!(parse(wrong).is_err(), "{wrong:?}");
+        }
+    }
+}

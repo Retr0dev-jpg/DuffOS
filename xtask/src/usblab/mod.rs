@@ -1,0 +1,817 @@
+//! The USB lab: USB devices that the runner plays in a scripted session.
+//!
+//! QEMU has a keyboard, a mouse and a tablet, all of them plain ones, and it has
+//! no touchpad at all. What DuffOS makes of other devices, and of those that lie
+//! about themselves, a scenario can only show if somebody plays them. QEMU is
+//! started with the device `usb-redir`, a device that is somewhere else: it
+//! connects to a port the lab listens on, sends every request of its machine
+//! over that connection, and takes the answers and the reports back the same way
+//! ([`protocol`]).
+//!
+//! The lab has one device, on one port of the USB controller, and it can be
+//! pulled out and plugged in again while the machine runs. The devices are:
+//!
+//! - [`keyboard`]: one with a bit for every key and without the boot protocol;
+//! - [`touchpad`]: one of the precision kind, for five fingers;
+//! - [`liar`]: a device that is not as it should be, in one of many ways.
+//!
+//! What the device is told and what it refuses, the lab says in lines that begin
+//! with the name of the device. A scenario waits for them with `wait-usb`, and
+//! tells the lab what to do with `usb-lab ...`; the steps are described in
+//! `script/usb_lab.rs`.
+//!
+//! What this proves is that the drivers go with **our own reading** of the
+//! specifications, and roughly what time the bus takes. A device of the real
+//! world can differ from both.
+//!
+//! A new device is a file with a [`Device`] in it and a line in [`DEVICES`].
+
+mod descriptors;
+mod keyboard;
+mod liar;
+mod protocol;
+mod touchpad;
+
+use std::collections::VecDeque;
+use std::io::{ErrorKind, Read, Write};
+use std::net::{Ipv4Addr, TcpListener, TcpStream};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
+
+use crate::{Output, Result};
+
+use descriptors::{Answer, Descriptors, REPORTS, Setup, Tables};
+use protocol::{Reader, Reply, Request};
+
+/// A device that the lab plays.
+trait Device: Send {
+    /// What it says about itself.
+    fn descriptors(&self) -> &Descriptors;
+
+    /// It is plugged in: it knows nothing any more of what it was told before,
+    /// and nobody touches it. `words` are those behind `plug`.
+    fn plug(&mut self, words: &[String]) -> Result<()>;
+
+    /// The port was reset: what the machine told it is forgotten, but a key that
+    /// is held is still held.
+    fn reset(&mut self);
+
+    /// Answers a request that not every device knows. What is worth a line in
+    /// the lab's log goes to `said`.
+    fn control(&mut self, setup: Setup, data: &[u8], said: &mut Vec<String>) -> Answer;
+
+    /// Does what a step of the scenario says: moves a finger, presses a key.
+    /// Reports that come of it are given by [`Device::report`].
+    fn order(&mut self, words: &[String]) -> Result<()>;
+
+    /// The next report, if there is one and its time has come. This is asked as
+    /// long as the machine wants reports.
+    fn report(&mut self, now: Instant) -> Option<Vec<u8>>;
+
+    /// Whether everything that the orders asked for is done.
+    fn is_at_rest(&self) -> bool;
+}
+
+/// The name of a device, and what makes one.
+type Kind = (&'static str, fn() -> Box<dyn Device>);
+
+/// The devices by the names scripts use.
+const DEVICES: &[Kind] = &[
+    (keyboard::NAME, || Box::new(keyboard::Keyboard::new())),
+    (touchpad::NAME, || Box::new(touchpad::Touchpad::new())),
+    (liar::NAME, || Box::new(liar::Liar::new())),
+];
+
+/// A device from the list, as a script asks for it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Wanted {
+    name: &'static str,
+    /// The words behind its name, for plugging it in.
+    words: Vec<String>,
+}
+
+impl Wanted {
+    /// Reads the words of `option usb-lab`.
+    pub fn parse(words: &[String]) -> Result<Self> {
+        let (name, words) = words.split_first().ok_or("usb-lab: which device?")?;
+        let (name, make) = DEVICES.iter().find(|(known, _)| known == name).ok_or_else(|| {
+            let known: Vec<&str> = DEVICES.iter().map(|(name, _)| *name).collect();
+            format!("the USB lab has no {name:?}, only: {}", known.join(", "))
+        })?;
+        let wanted = Self { name, words: words.to_vec() };
+        if wanted.is_there_from_the_start() {
+            make().plug(words)?;
+        }
+        Ok(wanted)
+    }
+
+    fn device(&self) -> Box<dyn Device> {
+        let (_, make) = DEVICES.iter().find(|(known, _)| *known == self.name).expect("it is from the list");
+        make()
+    }
+
+    /// Whether it is plugged in when the machine starts. A liar is not, unless
+    /// it was said in what way it lies.
+    fn is_there_from_the_start(&self) -> bool {
+        self.name != liar::NAME || !self.words.is_empty()
+    }
+
+    /// Whether the device knows the words of a step `usb-lab ...`. They are tried
+    /// on one that nobody has.
+    pub fn check(&self, words: &[String]) -> Result<()> {
+        let mut device = self.device();
+        match Order::of(words)? {
+            Order::Plug(words) => device.plug(words),
+            Order::Unplug => Ok(()),
+            Order::Device(words) => device.order(words),
+        }
+    }
+}
+
+/// What a step `usb-lab ...` is about: the cable, or something the device knows.
+enum Order<'a> {
+    Plug(&'a [String]),
+    Unplug,
+    Device(&'a [String]),
+}
+
+impl<'a> Order<'a> {
+    fn of(words: &'a [String]) -> Result<Self> {
+        Ok(match words {
+            [] => return Err("usb-lab: a word is missing".into()),
+            [first, rest @ ..] if first == "plug" => Order::Plug(rest),
+            [first] if first == "unplug" => Order::Unplug,
+            words => Order::Device(words),
+        })
+    }
+}
+
+/// Things that are done one after the other, each some time after the one before
+/// it.
+struct Timetable<T> {
+    waiting: VecDeque<(Duration, T)>,
+    /// When the last one was done.
+    last: Option<Instant>,
+}
+
+impl<T> Timetable<T> {
+    const fn new() -> Self {
+        Self { waiting: VecDeque::new(), last: None }
+    }
+
+    /// Adds `what`, to be done so many milliseconds after the one before it.
+    fn push(&mut self, after_ms: u64, what: T) {
+        self.waiting.push_back((Duration::from_millis(after_ms), what));
+    }
+
+    /// The next one, if its time has come.
+    fn next(&mut self, now: Instant) -> Option<T> {
+        let &(after, _) = self.waiting.front()?;
+        if self.last.is_some_and(|last| now < last + after) {
+            return None;
+        }
+        self.last = Some(now);
+        self.waiting.pop_front().map(|(_, what)| what)
+    }
+
+    fn is_empty(&self) -> bool {
+        self.waiting.is_empty()
+    }
+
+    fn clear(&mut self) {
+        self.waiting.clear();
+    }
+}
+
+// --- The port --------------------------------------------------------------------
+
+/// The port of the USB controller that the lab's device is on: bytes in, bytes
+/// out.
+struct Port {
+    name: &'static str,
+    device: Box<dyn Device>,
+    reader: Reader,
+    /// What QEMU is to get.
+    out: Vec<u8>,
+    /// Whether QEMU can be told of a device by now, and whether it was told of
+    /// this one.
+    greeted: bool,
+    plugged: bool,
+    /// The configuration in use, zero for none.
+    configuration: u8,
+    /// Whether the machine wants to have the reports.
+    asked: bool,
+    /// What the lab has to say.
+    said: Vec<String>,
+}
+
+impl Port {
+    fn new(wanted: &Wanted) -> Result<Self> {
+        let mut port = Self {
+            name: wanted.name,
+            device: wanted.device(),
+            reader: Reader::default(),
+            out: Vec::new(),
+            greeted: false,
+            plugged: false,
+            configuration: 0,
+            asked: false,
+            said: Vec::new(),
+        };
+        Reply::Hello.write(0, &mut port.out);
+        if wanted.is_there_from_the_start() {
+            port.plug(&wanted.words)?;
+        }
+        Ok(port)
+    }
+
+    fn say(&mut self, what: &str) {
+        self.said.push(format!("{}: {what}", self.name));
+    }
+
+    /// Plugs the device in, after pulling it out if it is there.
+    fn plug(&mut self, words: &[String]) -> Result<()> {
+        self.unplug();
+        self.device.plug(words)?;
+        self.plugged = true;
+        if self.greeted {
+            self.connect();
+        }
+        Ok(())
+    }
+
+    fn unplug(&mut self) {
+        if std::mem::take(&mut self.plugged) && self.greeted {
+            Reply::Disconnect.write(0, &mut self.out);
+            self.say("unplugged");
+        }
+        (self.configuration, self.asked) = (0, false);
+    }
+
+    /// Tells QEMU of the device: first of its interfaces and endpoints, then of
+    /// itself.
+    fn connect(&mut self) {
+        let first = self.device.descriptors().configurations.first();
+        let tables = Tables::of(first.map_or(&[], Vec::as_slice));
+        self.tell_of(&tables);
+        Reply::Connect(&self.device.descriptors().device).write(0, &mut self.out);
+        self.say("plugged in");
+    }
+
+    fn tell_of(&mut self, tables: &Tables) {
+        Reply::Endpoints(tables).write(0, &mut self.out);
+        Reply::Interfaces(tables).write(0, &mut self.out);
+    }
+
+    /// Takes what QEMU has sent.
+    fn bytes_in(&mut self, bytes: &[u8]) -> Result<()> {
+        self.reader.push(bytes);
+        while let Some((number, request)) = self.reader.next()? {
+            self.take(number, request)?;
+        }
+        Ok(())
+    }
+
+    fn take(&mut self, number: u64, request: Request) -> Result<()> {
+        match request {
+            Request::Hello => {
+                self.greeted = true;
+                if self.plugged {
+                    self.connect();
+                }
+            }
+            Request::Reject => return Err("QEMU does not take the device".into()),
+            // What was on its way when the device was pulled out. QEMU does not
+            // wait for an answer any more.
+            _ if !self.plugged => {}
+            Request::Reset => {
+                (self.configuration, self.asked) = (0, false);
+                self.device.reset();
+            }
+            Request::SetConfiguration(value) => {
+                let configuration = self.device.descriptors().configuration(value);
+                let taken = value == 0 || configuration.is_some();
+                if taken {
+                    let tables = Tables::of(configuration.unwrap_or_default());
+                    self.tell_of(&tables);
+                    (self.configuration, self.asked) = (value, false);
+                    self.say(&format!("configuration {value}"));
+                }
+                Reply::Configuration { taken, value: self.configuration }.write(number, &mut self.out);
+            }
+            Request::GetConfiguration => {
+                Reply::Configuration { taken: true, value: self.configuration }.write(number, &mut self.out);
+            }
+            // No device here has more than one setting of an interface.
+            Request::SetSetting { interface, setting } => {
+                Reply::Setting { taken: setting == 0, interface, setting: 0 }.write(number, &mut self.out);
+            }
+            Request::GetSetting(interface) => {
+                Reply::Setting { taken: true, interface, setting: 0 }.write(number, &mut self.out);
+            }
+            Request::AskForReports(endpoint) => {
+                if endpoint == REPORTS {
+                    self.asked = true;
+                    self.say("its reports are wanted");
+                }
+                Reply::AskedForReports(endpoint).write(number, &mut self.out);
+            }
+            Request::AskNoMore(endpoint) => self.asked &= endpoint != REPORTS,
+            Request::Control(setup, data) => {
+                let mut said = Vec::new();
+                let answer = self.device.descriptors().answer(setup);
+                let answer = answer.unwrap_or_else(|| self.device.control(setup, &data, &mut said));
+                if answer == Answer::Stall {
+                    let Setup { request_type, request, value, index, .. } = setup;
+                    said.push(format!("refused: request {request_type:02x} {request:02x}, value {value:04x}, index {index:04x}"));
+                }
+                said.iter().for_each(|line| self.say(line));
+                Reply::Control(setup, &answer).write(number, &mut self.out);
+            }
+            Request::Cancel => {}
+        }
+        Ok(())
+    }
+
+    /// Sends the reports whose time has come.
+    fn poll(&mut self, now: Instant) {
+        while self.asked
+            && let Some(report) = self.device.report(now)
+        {
+            Reply::Report(REPORTS, &report).write(0, &mut self.out);
+        }
+    }
+
+    /// Does what a step says. What takes time is done when [`Port::is_at_rest`].
+    fn order(&mut self, words: &[String]) -> Result<()> {
+        match Order::of(words)? {
+            Order::Plug(words) => self.plug(words),
+            Order::Unplug if self.plugged => {
+                self.unplug();
+                Ok(())
+            }
+            Order::Device(words) if self.plugged => self.device.order(words),
+            _ => Err(format!("{} is not plugged in", self.name).into()),
+        }
+    }
+}
+
+// --- The lab as the runner has it ------------------------------------------------
+
+/// What the lab has said, a line each.
+struct Said {
+    lines: Vec<String>,
+    /// Where they are shown: with the lines of the scenario.
+    output: Output,
+}
+
+fn locked(said: &Mutex<Said>) -> MutexGuard<'_, Said> {
+    said.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+fn say(said: &Mutex<Said>, line: String) {
+    let mut said = locked(said);
+    said.output.line(&format!("            usb-lab: {line}"));
+    said.lines.push(line);
+}
+
+/// A step for the lab, and where to say that it is done, or why it cannot be.
+struct Job {
+    words: Vec<String>,
+    /// Whether the step is over only when the device has done all of it.
+    to_the_end: bool,
+    done: Sender<std::result::Result<(), String>>,
+}
+
+/// The USB lab of one scripted session. It ends when this is dropped.
+pub struct Lab {
+    said: Arc<Mutex<Said>>,
+    port: u16,
+    jobs: Sender<Job>,
+    stop: Arc<AtomicBool>,
+    thread: Option<JoinHandle<()>>,
+    /// What the lab said up to this byte, [`Lab::wait`] has taken.
+    cursor: usize,
+}
+
+impl Lab {
+    /// Starts the lab: it listens for QEMU from now on. What it says goes to
+    /// `output`, with the lines of its scenario.
+    pub fn start(wanted: &Wanted, output: Output) -> Result<Lab> {
+        let port = Port::new(wanted)?;
+        // Any free port of this computer, and nobody else's business.
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
+        let number = listener.local_addr()?.port();
+        listener.set_nonblocking(true)?;
+        let said = Arc::new(Mutex::new(Said { lines: Vec::new(), output }));
+        let stop = Arc::new(AtomicBool::new(false));
+        let (jobs, to_do) = mpsc::channel();
+        let thread = std::thread::Builder::new().name("usb-lab".into()).spawn({
+            let (said, stop) = (said.clone(), stop.clone());
+            move || {
+                if let Err(error) = run(&listener, port, &to_do, &said, &stop) {
+                    say(&said, format!("the USB lab has stopped: {error}"));
+                }
+            }
+        })?;
+        Ok(Lab {
+            said,
+            port: number,
+            jobs,
+            stop,
+            thread: Some(thread),
+            cursor: 0,
+        })
+    }
+
+    /// The port of this computer QEMU connects to.
+    pub fn port(&self) -> u16 {
+        self.port
+    }
+
+    /// Does a step, and waits until the machine has got all the reports that come
+    /// of it. Plugging something in is done at once: whether the machine then
+    /// wants reports is what the scenario may be about.
+    pub fn order(&self, words: &[String], timeout: Duration) -> Result<()> {
+        let to_the_end = matches!(Order::of(words)?, Order::Device(_));
+        let (done, answer) = mpsc::channel();
+        let gone = "the USB lab has stopped";
+        self.jobs.send(Job { words: words.to_vec(), to_the_end, done }).map_err(|_| gone)?;
+        match answer.recv_timeout(timeout) {
+            Ok(result) => Ok(result?),
+            Err(RecvTimeoutError::Timeout) => {
+                Err(format!("the machine has not taken the reports within {} s", timeout.as_secs()).into())
+            }
+            Err(RecvTimeoutError::Disconnected) => Err(gone.into()),
+        }
+    }
+
+    /// All the lab has said, a line each.
+    pub fn said(&self) -> String {
+        let mut said = locked(&self.said).lines.join("\n");
+        said.push('\n');
+        said
+    }
+
+    /// Waits until `look` finds what it looks for in what the lab has said
+    /// after what the wait before this one found: it is given that, and
+    /// returns where in it its text ends. Returns whether it did in time.
+    pub fn wait(&mut self, timeout: Duration, mut look: impl FnMut(&str) -> Option<usize>) -> bool {
+        let deadline = Instant::now() + timeout;
+        loop {
+            let said = self.said();
+            if let Some(end) = said.get(self.cursor..).and_then(&mut look) {
+                self.cursor += end;
+                return true;
+            }
+            if Instant::now() >= deadline {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+}
+
+impl Drop for Lab {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+/// So long the lab waits at most for something from QEMU before it looks at the
+/// clock and at what the scenario wants.
+const LOOK: Duration = Duration::from_millis(2);
+
+/// The lab's thread: waits for QEMU, then carries requests and answers between it
+/// and the device until it is told to stop or QEMU is gone.
+fn run(listener: &TcpListener, mut port: Port, to_do: &Receiver<Job>, said: &Mutex<Said>, stop: &AtomicBool) -> Result<()> {
+    let mut stream = loop {
+        match listener.accept() {
+            Ok((stream, _)) => break stream,
+            Err(error) if error.kind() == ErrorKind::WouldBlock => {
+                if stop.load(Ordering::Relaxed) {
+                    return Ok(());
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            Err(error) => return Err(format!("QEMU could not be listened for ({error})").into()),
+        }
+    };
+    // Windows gives a connection what holds for the one who listens.
+    stream.set_nonblocking(false)?;
+    stream.set_read_timeout(Some(LOOK))?;
+    stream.set_nodelay(true)?;
+    let mut buffer = vec![0u8; 64 * 1024];
+    // The step whose end somebody waits for.
+    let mut current: Option<Job> = None;
+    while !stop.load(Ordering::Relaxed) {
+        match stream.read(&mut buffer) {
+            // QEMU has ended.
+            Ok(0) => return Ok(()),
+            Ok(length) => port.bytes_in(&buffer[..length])?,
+            Err(error) if is_a_pause(error.kind()) => {}
+            Err(error) if is_the_end(error.kind()) => return Ok(()),
+            Err(error) => return Err(format!("the connection to QEMU broke ({error})").into()),
+        }
+        if current.is_none()
+            && let Ok(job) = to_do.try_recv()
+        {
+            match port.order(&job.words) {
+                Ok(()) if job.to_the_end => current = Some(job),
+                // Whoever asked may have given up waiting.
+                Ok(()) => drop(job.done.send(Ok(()))),
+                Err(error) => drop(job.done.send(Err(error.to_string()))),
+            }
+        }
+        port.poll(Instant::now());
+        match send(&mut stream, &mut port.out) {
+            Ok(()) => {}
+            Err(error) if is_the_end(error.kind()) => return Ok(()),
+            Err(error) => return Err(format!("the connection to QEMU broke ({error})").into()),
+        }
+        port.said.drain(..).for_each(|line| say(said, line));
+        if port.device.is_at_rest()
+            && let Some(job) = current.take()
+        {
+            let _ = job.done.send(Ok(()));
+        }
+    }
+    Ok(())
+}
+
+fn send(stream: &mut TcpStream, bytes: &mut Vec<u8>) -> std::io::Result<()> {
+    stream.write_all(bytes)?;
+    bytes.clear();
+    Ok(())
+}
+
+/// Nothing has come in time. The name for it is not the same on every system.
+fn is_a_pause(kind: ErrorKind) -> bool {
+    matches!(kind, ErrorKind::WouldBlock | ErrorKind::TimedOut | ErrorKind::Interrupted)
+}
+
+/// QEMU has ended, in the middle of something.
+fn is_the_end(kind: ErrorKind) -> bool {
+    matches!(kind, ErrorKind::ConnectionReset | ErrorKind::ConnectionAborted | ErrorKind::BrokenPipe)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn words(text: &str) -> Vec<String> {
+        text.split_whitespace().map(String::from).collect()
+    }
+
+    fn port(device: &str) -> Port {
+        Port::new(&Wanted::parse(&words(device)).unwrap()).unwrap()
+    }
+
+    /// A packet as QEMU sends it, whose number has four bytes or eight.
+    fn packet(kind: u32, number: u64, wide: bool, body: &[u8]) -> Vec<u8> {
+        let number = number.to_le_bytes();
+        let number = if wide { &number[..] } else { &number[..4] };
+        [&kind.to_le_bytes()[..], &(body.len() as u32).to_le_bytes(), number, body].concat()
+    }
+
+    fn hello(abilities: u32) -> Vec<u8> {
+        packet(0, 0, false, &[&[b'Q'; 64][..], &abilities.to_le_bytes()].concat())
+    }
+
+    /// The other end, reduced to the packets: takes them apart by the numbers
+    /// in the description of the protocol, and not by what the lab has for that.
+    fn packets(bytes: &[u8]) -> Vec<(u32, u64, Vec<u8>)> {
+        let mut packets = Vec::new();
+        let mut rest = bytes;
+        while !rest.is_empty() {
+            let word = |at: usize| u32::from_le_bytes(rest[at..at + 4].try_into().unwrap());
+            let (kind, length) = (word(0), word(4) as usize);
+            let wide = kind != 0;
+            let number = if wide { u64::from(word(12)) << 32 | u64::from(word(8)) } else { word(8).into() };
+            let header = if wide { 16 } else { 12 };
+            packets.push((kind, number, rest[header..header + length].to_vec()));
+            rest = &rest[header + length..];
+        }
+        packets
+    }
+
+    /// What the port sends when it has got `bytes`.
+    fn answers(port: &mut Port, bytes: &[u8]) -> Vec<(u32, u64, Vec<u8>)> {
+        port.bytes_in(bytes).unwrap();
+        packets(&std::mem::take(&mut port.out))
+    }
+
+    fn control(number: u64, request_type: u8, request: u8, value: u16, length: u16, data: &[u8]) -> Vec<u8> {
+        let mut body = vec![request_type & 0x80, request, request_type, 0];
+        body.extend([value, 0, length].iter().flat_map(|part| part.to_le_bytes()));
+        body.extend(data);
+        packet(100, number, true, &body)
+    }
+
+    /// A port whose device QEMU knows.
+    fn known(device: &str) -> Port {
+        let mut port = port(device);
+        answers(&mut port, &hello(u32::MAX));
+        port
+    }
+
+    #[test]
+    fn a_device_is_shown_to_qemu() {
+        let mut port = port("nkro-keyboard");
+        let first = answers(&mut port, &[]);
+        assert_eq!((first.len(), first[0].0, first[0].2.len()), (1, 0, 68));
+        assert_eq!(first[0].2[64..], (1u32 << 1 | 1 << 4 | 1 << 5 | 1 << 6).to_le_bytes());
+
+        // Only when QEMU has said what it can do it is told of the device: the
+        // endpoints, the interfaces, and then that it is there.
+        let told = answers(&mut port, &hello(0xFF));
+        assert_eq!(told.iter().map(|packet| packet.0).collect::<Vec<_>>(), [5, 4, 1]);
+        let endpoints = &told[0].2;
+        assert_eq!(endpoints.len(), 32 * 5);
+        // The control endpoint in both directions, and one that sends.
+        let there: Vec<(usize, u8)> = (0..32).map(|at| (at, endpoints[at])).filter(|(_, kind)| *kind != 255).collect();
+        assert_eq!(there, [(0, 0), (16, 0), (17, 3)]);
+        assert_eq!((endpoints[32 + 17], endpoints[64 + 17], &endpoints[96 + 34..96 + 36]), (4, 0, &[64, 0][..]));
+        let interfaces = &told[1].2;
+        assert_eq!((interfaces.len(), &interfaces[..5]), (132, &[1, 0, 0, 0, 0][..]));
+        assert_eq!((interfaces[36], interfaces[68], interfaces[100]), (3, 0, 0));
+        assert_eq!(told[2].2, [1, 0, 0, 0, 0x09, 0x12, 1, 0, 0, 1]);
+
+        assert_eq!(port.said, ["nkro-keyboard: plugged in"]);
+        port.order(&words("unplug")).unwrap();
+        assert_eq!(answers(&mut port, &[]), [(2, 0, vec![])]);
+        assert!(port.order(&words("unplug")).is_err() && port.order(&words("key a")).is_err());
+        // Once more: pulled out and plugged in at once.
+        port.order(&words("plug")).unwrap();
+        port.order(&words("plug")).unwrap();
+        let kinds: Vec<u32> = answers(&mut port, &[]).iter().map(|packet| packet.0).collect();
+        assert_eq!(kinds, [5, 4, 1, 2, 5, 4, 1]);
+    }
+
+    #[test]
+    fn requests_are_answered_under_their_number() {
+        let mut port = known("nkro-keyboard");
+        // The device descriptor, of which the first eight bytes are wanted.
+        let number = 0x1_0000_0007;
+        let answer = answers(&mut port, &control(number, 0x80, 6, 0x0100, 8, &[]));
+        assert_eq!(answer, [(100, number, [&[0x80, 6, 0x80, 0, 0, 1, 0, 0, 8, 0][..], &[18, 1, 0, 2, 0, 0, 0, 64]].concat())]);
+        // The lights: the data comes with the request.
+        let answer = answers(&mut port, &control(8, 0x21, 9, 0x0201, 2, &[1, 2]));
+        assert_eq!(answer, [(100, 8, vec![0, 9, 0x21, 0, 1, 2, 0, 0, 2, 0])]);
+        // A protocol, which it does not have.
+        let answer = answers(&mut port, &control(9, 0x21, 0x0B, 0, 0, &[]));
+        assert_eq!(answer, [(100, 9, vec![0, 0x0B, 0x21, 4, 0, 0, 0, 0, 0, 0])]);
+        assert_eq!(
+            port.said[1..],
+            ["nkro-keyboard: lights: Caps Lock", "nkro-keyboard: refused: request 21 0b, value 0000, index 0000"]
+        );
+
+        // Configurations: one that is not there, the one that is, and which.
+        assert_eq!(answers(&mut port, &packet(6, 1, true, &[2])), [(8, 1, vec![4, 0])]);
+        let kinds: Vec<_> = answers(&mut port, &packet(6, 2, true, &[1])).into_iter().map(|(kind, ..)| kind).collect();
+        assert_eq!(kinds, [5, 4, 8]);
+        assert_eq!(answers(&mut port, &packet(7, 3, true, &[])), [(8, 3, vec![0, 1])]);
+        assert_eq!(answers(&mut port, &packet(9, 4, true, &[0, 1])), [(11, 4, vec![4, 0, 0])]);
+        assert_eq!(answers(&mut port, &packet(10, 5, true, &[0])), [(11, 5, vec![0, 0, 0])]);
+        // After a reset it has none.
+        assert_eq!(answers(&mut port, &packet(3, 0, true, &[])), []);
+        assert_eq!(answers(&mut port, &packet(7, 6, true, &[])), [(8, 6, vec![0, 0])]);
+        // What comes for a device that is gone has no answer.
+        port.unplug();
+        assert_eq!(answers(&mut port, &packet(7, 7, true, &[])), [(2, 0, vec![])]);
+    }
+
+    #[test]
+    fn packets_come_in_pieces() {
+        let bytes = [hello(0x7F), control(1, 0x80, 6, 0x0100, 18, &[]), packet(6, 2, true, &[1]), packet(21, 1, true, &[])].concat();
+        let whole = answers(&mut port("touchpad"), &bytes);
+        assert_eq!(whole.len(), 8);
+        for cut in 0..bytes.len() {
+            let mut port = port("touchpad");
+            let mut parts = answers(&mut port, &bytes[..cut]);
+            parts.extend(answers(&mut port, &bytes[cut..]));
+            assert_eq!(parts, whole, "{cut}");
+        }
+    }
+
+    #[test]
+    fn what_makes_no_sense_ends_the_lab() {
+        // No numbers of eight bytes, and nothing about what it can do.
+        assert!(port("touchpad").bytes_in(&hello(0xFF & !(1 << 5))).is_err());
+        assert!(port("touchpad").bytes_in(&packet(0, 0, false, &[b'Q'; 64])).is_err());
+        for wrong in [
+            // A bulk transfer, a packet of a kind that is not known, a
+            // configuration without its number, a packet of 2 GiB, a refusal.
+            packet(101, 1, true, &[1, 0, 0, 0, 0, 0, 0, 0, 0, 0]),
+            packet(77, 1, true, &[]),
+            packet(6, 1, true, &[]),
+            [&6u32.to_le_bytes()[..], &0x8000_0000u32.to_le_bytes(), &[0; 8]].concat(),
+            packet(22, 0, true, &[]),
+        ] {
+            assert!(known("touchpad").bytes_in(&wrong).is_err(), "{wrong:?}");
+        }
+    }
+
+    #[test]
+    fn reports_wait_until_they_are_wanted() {
+        let mut port = known("nkro-keyboard");
+        let now = Instant::now();
+        port.order(&words("key a down")).unwrap();
+        port.poll(now);
+        assert!(answers(&mut port, &[]).is_empty() && !port.device.is_at_rest());
+        // Another endpoint is none of its business.
+        assert_eq!(answers(&mut port, &packet(15, 0, true, &[0x82])), [(17, 0, vec![0, 0x82])]);
+        port.poll(now);
+        assert!(answers(&mut port, &[]).is_empty());
+        assert_eq!(answers(&mut port, &packet(15, 0, true, &[0x81])), [(17, 0, vec![0, 0x81])]);
+        port.poll(now);
+        let report = [&[0x81, 0, 22, 0, 1, 0, 0x10][..], &[0; 19]].concat();
+        assert_eq!(answers(&mut port, &[]), [(103, 0, report)]);
+        port.poll(now + Duration::from_secs(1));
+        assert!(port.device.is_at_rest());
+
+        // And no more when they are not.
+        port.order(&words("key a up")).unwrap();
+        answers(&mut port, &packet(16, 0, true, &[0x81]));
+        port.poll(now + Duration::from_secs(2));
+        assert!(answers(&mut port, &[]).is_empty());
+    }
+
+    #[test]
+    fn a_liar_is_plugged_in_when_it_has_something_to_lie_about() {
+        let told = |device: &str| {
+            let mut port = port(device);
+            answers(&mut port, &hello(0xFF)).len()
+        };
+        assert_eq!((told("liar"), told("liar no-configuration")), (1, 4));
+        let mut port = known("liar");
+        port.order(&words("plug length-zero")).unwrap();
+        assert_eq!(answers(&mut port, &[]).len(), 3);
+        // The next one takes its place.
+        port.order(&words("plug many-configurations")).unwrap();
+        assert_eq!(answers(&mut port, &[]).len(), 4);
+        assert!(port.order(&words("plug")).is_err());
+    }
+
+    #[test]
+    fn the_lab_is_on_a_port_of_this_computer() {
+        let mut lab = Lab::start(&Wanted::parse(&words("nkro-keyboard")).unwrap(), Output::kept()).unwrap();
+        let mut stream = TcpStream::connect((Ipv4Addr::LOCALHOST, lab.port())).unwrap();
+        let mut bytes = Vec::new();
+        // Reads until so many packets are there.
+        let mut read = |stream: &mut TcpStream, count: usize| {
+            let mut buffer = [0; 4096];
+            while bytes.is_empty() || packets_so_far(&bytes) < count {
+                let length = stream.read(&mut buffer).unwrap();
+                assert!(length > 0);
+                bytes.extend_from_slice(&buffer[..length]);
+            }
+            packets(&std::mem::take(&mut bytes))
+        };
+        stream.write_all(&hello(0xFF)).unwrap();
+        assert_eq!(read(&mut stream, 4).len(), 4);
+        assert!(lab.wait(Duration::from_secs(10), |said| said.find("plugged in")));
+
+        // Nobody asks for the reports: the step says so.
+        let error = lab.order(&words("key b"), Duration::from_millis(50)).unwrap_err().to_string();
+        assert!(error.contains("has not taken the reports"), "{error}");
+        stream.write_all(&packet(15, 0, true, &[0x81])).unwrap();
+        // The key goes down and up, and then the step after it can come.
+        lab.order(&words("key ctrl-c"), Duration::from_secs(10)).unwrap();
+        let reports: Vec<Vec<u8>> = read(&mut stream, 5).into_iter().skip(1).map(|(_, _, body)| body[4..8].to_vec()).collect();
+        assert_eq!(reports, [[1, 0, 0x20, 0], [1, 0, 0, 0], [1, 1, 0x40, 0], [1, 0, 0, 0]]);
+        assert!(lab.order(&words("tap"), Duration::from_secs(10)).is_err());
+        assert!(lab.wait(Duration::from_secs(10), |said| said.find("its reports are wanted")));
+
+        lab.order(&words("unplug"), Duration::from_secs(10)).unwrap();
+        assert_eq!(read(&mut stream, 1), [(2, 0, vec![])]);
+        // QEMU ends, and the lab with it.
+        drop(stream);
+        let started = Instant::now();
+        while lab.order(&words("plug"), Duration::from_secs(1)).is_ok() {
+            assert!(started.elapsed() < Duration::from_secs(10));
+        }
+        assert_eq!(
+            lab.said(),
+            "nkro-keyboard: plugged in\nnkro-keyboard: its reports are wanted\nnkro-keyboard: unplugged\n"
+        );
+    }
+
+    /// How many whole packets there are in what has come so far.
+    fn packets_so_far(bytes: &[u8]) -> usize {
+        let mut at = 0;
+        let mut count = 0;
+        while let Some(start) = bytes.get(at..at + 8) {
+            let header = if start[..4] == [0; 4] { 12 } else { 16 };
+            at += header + u32::from_le_bytes(start[4..].try_into().unwrap()) as usize;
+            count += usize::from(at <= bytes.len());
+        }
+        count
+    }
+}

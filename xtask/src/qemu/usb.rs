@@ -3,10 +3,15 @@
 //! QEMU chooses the port of a device if nothing else is said. A device that is to
 //! be behind a hub has its place in its name, as QEMU writes it: `keyboard@1.2`
 //! is on the second port of the hub on the first port of the controller.
+//!
+//! One device can be played by the runner itself, in its USB lab (see
+//! `usblab/`).
 
 use std::fmt;
 
 use crate::Result;
+
+use super::Need;
 
 /// The USB ports of a machine.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -18,7 +23,26 @@ pub struct Usb {
     /// How its controller interrupts, by the names of [`INTERRUPTS`]. `None`
     /// is the first of them.
     pub interrupts: Option<String>,
+    /// The port of this computer where the USB lab listens, if the machine has
+    /// its device. The lab chooses it when it starts; until then it is zero.
+    pub lab: Option<u16>,
 }
+
+/// What a machine needs that has the device of the USB lab. QEMU can be built
+/// without the library that this takes.
+pub static LAB: Need = Need {
+    name: "usb-redir",
+    what: "a USB device that the runner plays",
+    arguments: &[
+        "-device",
+        "qemu-xhci,id=xhci",
+        "-chardev",
+        "null,id=usb-lab",
+        "-device",
+        "usb-redir,chardev=usb-lab,bus=xhci.0",
+    ],
+    firmware: None,
+};
 
 /// The name QEMU knows the USB controller by. Its ports are the bus
 /// `xhci.0`.
@@ -158,7 +182,7 @@ impl Usb {
     /// are the ports of the disks, as far as they say them; with `old` the
     /// controller has no USB 3 ports.
     pub(super) fn controller(&self, disks: &[Option<Port>], old: bool) -> Result<Vec<String>> {
-        if self.devices.is_none() && disks.is_empty() {
+        if self.devices.is_none() && disks.is_empty() && self.lab.is_none() {
             return Ok(Vec::new());
         }
         let devices = self.devices.iter().flatten().map(|name| name_and_port(name).and_then(|(_, port)| port));
@@ -171,6 +195,7 @@ impl Usb {
         }
         // What is behind a hub takes none of the sockets.
         let taken = ports.iter().filter(|port| port.is_none_or(|port| port.of_the_hub().is_none())).count();
+        let taken = taken + usize::from(self.lab.is_some());
         if taken >= SOCKETS {
             return Err(format!(
                 "the USB controller takes {} devices and no more: QEMU would put a hub in between",
@@ -194,10 +219,18 @@ impl Usb {
     }
 
     /// QEMU's options for the other devices, which get the ports that the disks
-    /// leave free.
+    /// leave free. The one of the lab is the last.
     pub(super) fn arguments(&self) -> Result<Vec<String>> {
         let mut arguments = Vec::new();
         add_devices(&mut arguments, self.devices.iter().flatten().filter(|name| !name.contains('@')))?;
+        if let Some(port) = self.lab {
+            arguments.extend([
+                "-chardev".into(),
+                format!("socket,id=usb-lab,host=127.0.0.1,port={port}"),
+                "-device".into(),
+                format!("usb-redir,chardev=usb-lab,id=usb-lab,{}", on_port(None)),
+            ]);
+        }
         Ok(arguments)
     }
 }
@@ -255,6 +288,31 @@ mod tests {
                 "usb-mouse,usb_version=1,id=usb-mouse,bus=xhci.0"
             ]
         );
+    }
+
+    #[test]
+    fn the_device_of_the_lab_is_one_like_the_others() {
+        let usb = |devices: &[&str], lab| Usb {
+            devices: Some(devices.iter().map(|name| name.to_string()).collect()),
+            lab,
+            ..Usb::default()
+        };
+        // It is the only one, and there is a controller for it.
+        let alone = Usb { lab: Some(40000), ..Usb::default() };
+        assert_eq!(alone.controller(&[], false).unwrap(), ["-device", "qemu-xhci,id=xhci"]);
+        assert_eq!(
+            usb(&["mouse"], Some(40000)).arguments().unwrap(),
+            [
+                "-device",
+                "usb-mouse,usb_version=1,id=usb-mouse,bus=xhci.0",
+                "-chardev",
+                "socket,id=usb-lab,host=127.0.0.1,port=40000",
+                "-device",
+                "usb-redir,chardev=usb-lab,id=usb-lab,bus=xhci.0"
+            ]
+        );
+        assert!(usb(&["mouse", "keyboard"], Some(0)).controller(&[], false).is_ok());
+        assert!(usb(&["mouse", "keyboard"], Some(0)).controller(&[None], false).is_err());
     }
 
     #[test]

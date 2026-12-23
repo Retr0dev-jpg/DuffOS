@@ -69,3 +69,9 @@ smoltcp = { version = "=0.14.0", default-features = false, features = [
     # Answers a ping.
     "auto-icmp-echo-reply",
 ] }
+
+[dev-dependencies]
+# Reads what the devices of the USB lab say about their reports, the way the
+# system does. The lab itself does without it: two readings of the specification
+# are to meet there.
+duffos-hid = { path = "../crates/hid" }

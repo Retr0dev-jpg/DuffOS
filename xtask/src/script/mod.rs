@@ -17,6 +17,7 @@
 //! | [`disk`] | what the machine starts from, its disks, what is done to them beforehand | looking at the disks from the host |
 //! | [`input`] | the USB ports | keyboard, mouse, plugging and unplugging |
 //! | [`network`] | the network | the cable, the lab |
+//! | [`usb_lab`] | a USB device that the runner plays | what somebody does with it |
 //! | [`expect`] | | what the system says and shows, waiting, the end |
 //!
 //! An area adds an option or a step in its file: a function, and a line in
@@ -34,6 +35,7 @@ use duffos_kcore::keyboard::layout::{self, Layout};
 use crate::lab::Lab;
 use crate::qemu::{self, Qmp};
 use crate::scenarios::Built;
+use crate::usblab;
 use crate::{Output, Paths, Result};
 
 mod disk;
@@ -42,6 +44,7 @@ mod firmware;
 mod input;
 mod network;
 mod options;
+mod usb_lab;
 
 pub use disk::sector_bytes_of;
 pub use options::{ForAll, ScriptOptions};
@@ -66,14 +69,14 @@ type Step = fn(&mut Runner, &Words) -> Result<()>;
 
 /// The areas. No name of an option or of a step comes twice in them.
 const AREAS: &[&Area] =
-    &[&options::AREA, &firmware::AREA, &disk::AREA, &input::AREA, &network::AREA, &expect::AREA];
+    &[&options::AREA, &firmware::AREA, &disk::AREA, &input::AREA, &network::AREA, &usb_lab::AREA, &expect::AREA];
 
 /// The steps that do something to the machine, along with those whose name
 /// begins with `mouse-`. A wait behind one of them is for what comes of it:
 /// text that was in the log before it says nothing about that, and the
 /// runner remarks on it.
 const ACTIONS: &[&str] =
-    &["key", "key-down", "key-up", "type", "line", "usb-plug", "usb-unplug", "cable", "lab", "monitor"];
+    &["key", "key-down", "key-up", "type", "line", "usb-plug", "usb-unplug", "usb-lab", "cable", "lab", "monitor"];
 
 /// The words of one option or step.
 struct Words {
@@ -235,6 +238,8 @@ struct Runner {
     disks: disk::FromTheHost,
     /// The other end of the network cable, if the runner plays it.
     lab: Option<Lab>,
+    /// The USB device that the runner plays, if the machine has one.
+    usb_lab: Option<usblab::Lab>,
     /// How many times as long as the script says a step waits.
     patience: u32,
 }
@@ -317,6 +322,7 @@ pub fn run_in(
     let log = expect::SerialLog::new(folder);
     // The lab listens before QEMU is there to connect to it.
     let lab = network::prepare(&mut options, output)?;
+    let usb_lab = usb_lab::prepare(&mut options, output)?;
     // So does the runner, on a port the system chooses: QEMU connects to
     // it as it starts.
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
@@ -336,6 +342,7 @@ pub fn run_in(
         keyboard: layout::in_use(),
         disks,
         lab,
+        usb_lab,
         patience: for_all.patience.unwrap_or(1),
     };
 
@@ -398,12 +405,13 @@ mod tests {
     }
 
     /// The file of each area, for what it says about its options and steps.
-    const FILES: [&str; 6] = [
+    const FILES: [&str; 7] = [
         include_str!("options.rs"),
         include_str!("firmware.rs"),
         include_str!("disk.rs"),
         include_str!("input.rs"),
         include_str!("network.rs"),
+        include_str!("usb_lab.rs"),
         include_str!("expect.rs"),
     ];
 

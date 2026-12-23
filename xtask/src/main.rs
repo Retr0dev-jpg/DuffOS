@@ -30,6 +30,7 @@ mod programs;
 mod qemu;
 mod scenarios;
 mod script;
+mod usblab;
 mod vmware;
 mod words;
 
