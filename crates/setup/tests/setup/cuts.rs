@@ -12,14 +12,15 @@
 
 use duffos_fs::block::BlockDevice;
 use duffos_fs::gpt::{self, Guid};
-use duffos_setup::{Closed, Division, Failed, Kind, Left, Load, MIB, NoSource, Plan, Run, Way, Wish, plan};
+use duffos_fs::probe::Content;
+use duffos_setup::{Closed, DiskView, Division, Failed, Kind, Left, Load, MIB, NoSource, Plan, Run, Way, Wish, plan};
 
 use super::disk::{Contents, Event, Fails, Lost, Recorder, each_cut};
 use super::repairs::{both, change, repair};
 use super::systems::*;
 use super::ways::others_are_untouched;
 
-const FEW: [Lost; 5] = [Lost::Nothing, Lost::Everything, Lost::First, Lost::Last, Lost::Some(1)];
+const FEW: [Lost; 5] = [Lost::Nothing, Lost::Everything, Lost::One(0), Lost::Last, Lost::Some(1)];
 
 /// How much a run looks at.
 #[derive(Clone, Copy)]
@@ -68,8 +69,15 @@ enum Found {
     Whole,
 }
 
+/// The room for memory has its header, or there is none.
+fn swap_is_whole(view: &DiskView) {
+    let mut swap = view.parts.iter().filter(|part| part.kind == Kind::DuffOsSwap);
+    assert!(swap.all(|part| part.content == Content::Swap));
+}
+
 fn find(disk: &Contents, firmware: &Firmware) -> Found {
     let view = look_at(disk);
+    swap_is_whole(&view);
     match view.parts.iter().find(|part| matches!(part.kind, Kind::DuffOs(_))) {
         None => Found::Nothing,
         Some(part) => {
@@ -128,9 +136,20 @@ fn windows_session() -> Session {
     session(windows(16, 14, 512), Firmware::with_windows(), |disk, load| beside(&look_at(disk), load))
 }
 
+/// FAT32 has no journal. It comes through a power cut as well as it can only if
+/// the disk has each write before the next one, so there is a flush in between.
+#[test]
+fn the_efi_partition_of_windows_is_written_to_one_thing_at_a_time() {
+    let session = windows_session();
+    let efi = look_at(&session.before).part(1).unwrap().run;
+    let is_there = |event: &Event| matches!(event, Event::Write { lba, .. } if (efi.first..efi.end()).contains(lba));
+    let writes = session.events.iter().filter(|event| is_there(event)).count();
+    assert!(writes > 30, "{writes}");
+    assert!(session.events.windows(2).all(|pair| !is_there(&pair[0]) || matches!(pair[1], Event::Flush)));
+}
+
 /// The same where the EFI partition of Windows cannot be used.
-fn second_efi_session() -> Session {
-    let mut before = windows(16, 14, 512);
+fn second_efi_session(mut before: Contents) -> Session {
     let efi = partition(&mut before, 1).first_lba;
     mark(&mut before, efi, 65, &[1]);
     session(before, Firmware::with_windows(), |disk, load| {
@@ -175,13 +194,13 @@ fn with_second_efi(session: &Session, pace: Pace) {
 
 #[test]
 fn a_power_cut_with_an_efi_partition_of_its_own() {
-    with_second_efi(&second_efi_session(), QUICK);
+    with_second_efi(&second_efi_session(windows(16, 14, 512)), QUICK);
 }
 
 #[test]
 #[ignore = "minutes; run it after a change to the order of the writes"]
 fn many_power_cuts_with_an_efi_partition_of_its_own() {
-    with_second_efi(&second_efi_session(), SLOW);
+    with_second_efi(&second_efi_session(windows(16, 14, 512)), SLOW);
 }
 
 /// A disk that is erased: what was there is there as long as nothing is
@@ -197,6 +216,7 @@ fn erased(before: Contents, pace: Pace) {
         let view = look_at(&medium);
         let is_there = view.parts.iter().any(|part| part.name == "DuffOS" && !was.iter().any(|old| old.id == part.id));
         if is_there {
+            swap_is_whole(&view);
             assert!(view.can_start(2), "{event} {lost:?}");
             if view.division == Division::Gpt {
                 assert_eq!(start(&medium, Some(&session.firmware)), Ok(VERSION.into()), "{event} {lost:?}");
@@ -204,8 +224,12 @@ fn erased(before: Contents, pace: Pace) {
             assert_eq!(start(&medium, None), Ok(VERSION.into()), "{event} {lost:?}");
             whole += 1;
         } else {
-            // The old table, or none.
+            // The old table with everything it speaks of, or none.
             assert!(view.parts.is_empty() || view.parts.len() == was.len(), "{event} {lost:?}: {:?}", view.parts);
+            for part in &view.parts {
+                let run = part.run;
+                assert_eq!(session.before.differences(&medium, run.first, run.sectors), [0u64; 0], "{event} {lost:?}: {part:?}");
+            }
             assert!(!is_safe, "{event} {lost:?}");
         }
         // What is there when everything since the last flush is lost stays.
@@ -231,13 +255,47 @@ fn a_power_cut_while_a_disk_is_erased() {
 #[ignore = "minutes; run it after a change to the order of the writes"]
 fn many_power_cuts_while_disks_are_erased() {
     for before in [windows(16, 14, 512), linux(8), older_duffos(8), old_table(true), Contents::new(8 * GIB, 512)] {
-        erased(before, SLOW);
+        // Every sixth or so is installed again: a whole disk takes its time.
+        erased(before, Pace { again: 7, ..SLOW });
+    }
+}
+
+/// Whichever of the last writes is missing although the later ones are there:
+/// what the partition table speaks of is whole.
+#[test]
+fn a_single_write_that_is_missing_at_the_end() {
+    let erase = session(Contents::new(16 * GIB, 512), Firmware::default(), |disk, load| {
+        plan(&look_at(disk), &Wish { swap: Some(1 << 30), ..wish(Way::Erase) }, Some(load), &fat()).unwrap()
+    });
+    for session in [erase, second_efi_session(windows(64, 40, 512))] {
+        // From some flush on, all before it is on the medium.
+        let late = session.events.len() - 60;
+        let is_flush = |event: &Event| matches!(event, Event::Flush);
+        let from = late - session.events[..late].iter().rev().position(is_flush).unwrap();
+        let mut disk = session.before.clone();
+        for event in &session.events[..from] {
+            if let Event::Write { lba, data } = event {
+                disk.write(*lba, data).unwrap();
+            }
+        }
+        let ways: Vec<Lost> = (0..60).map(Lost::One).collect();
+        let (mut cuts, mut whole) = (0, 0);
+        each_cut(&disk, &session.events[from..], &ways, |_, _, medium| {
+            let view = look_at(&medium);
+            cuts += 1;
+            if let Some(root) = view.parts.iter().find(|part| matches!(part.kind, Kind::DuffOs(_))) {
+                assert!(view.can_start(root.number));
+                assert!(view.parts.iter().any(|part| part.kind == Kind::DuffOsSwap));
+                swap_is_whole(&view);
+                whole += 1;
+            }
+        });
+        assert!(whole > 0 && cuts > 100, "{whole} of {cuts}");
     }
 }
 
 /// Every write and every flush of an installation fails: once, for good, or
-/// because the disk is taken out.
-/// Says what a person can be left with.
+/// because the disk is taken out. Returns what a person can be left with.
 fn every_failure(
     before: &Contents,
     firmware: &Firmware,
@@ -326,11 +384,17 @@ fn cut_repair(pace: Pace) {
     let session = session(older_duffos(8), Firmware::default(), |disk, load| repair(disk, 2, Some(load)).unwrap());
     let kept = ["/home/documents/letter.txt", "/apps/draughts/draughts.app", "/system/registry/system.txt", "/docs/shell.txt"];
     let old = files_by_fatfs(&session.before, 2);
+    let new = files_by_fatfs(&session.after, 2);
     let mut cuts = 0;
     each_cut(&session.before, &session.events, &pace.ways(), |event, lost, medium| {
         let files = files_by_fatfs(&medium, 2);
         for path in kept {
             assert_eq!(files.get(path), old.get(path), "{event} {lost:?} {path}");
+        }
+        // Every program is the old one or the new one and no half of either:
+        // until the boot files are there the old system starts.
+        for (path, contents) in files.iter().filter(|(path, _)| path.starts_with("/system/apps/") && path.ends_with(".app")) {
+            assert!([old.get(path), new.get(path)].contains(&Some(contents)), "{event} {lost:?} {path}");
         }
         let view = look_at(&medium);
         let Kind::DuffOs(root) = &view.part(2).unwrap().kind else { panic!() };

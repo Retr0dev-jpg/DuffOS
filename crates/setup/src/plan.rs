@@ -361,12 +361,14 @@ fn choose_efi<'a>(
     possible.ok_or(why)
 }
 
-/// The most sectors a volume can have.
+/// The most sectors a volume can have. FAT32 has 32 bits for the number of its
+/// sectors, DuffFS for that of its blocks of 4 KiB.
 fn most_sectors(kind: VolumeKind) -> u64 {
-    match kind {
-        VolumeKind::Fat32 => (u32::MAX as u64) / MIB * MIB,
-        VolumeKind::Duff => 16 * 1024 * 1024 * MIB,
-    }
+    let units = match kind {
+        VolumeKind::Fat32 => 1,
+        VolumeKind::Duff => 8,
+    };
+    u32::MAX as u64 * units / MIB * MIB
 }
 
 impl Plan {

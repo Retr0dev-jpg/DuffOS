@@ -266,8 +266,8 @@ pub enum Lost {
     Everything,
     /// The last write and nothing else.
     Last,
-    /// The first of them, although the later ones are there.
-    First,
+    /// The one with this number, although the later ones are there.
+    One(usize),
     /// Some sectors, by this throw of the dice.
     Some(u64),
 }
@@ -288,8 +288,13 @@ pub fn each_cut(before: &Contents, events: &[Event], ways: &[Lost], mut see: imp
             Event::Write { lba, data } => since.push((*lba, data.clone())),
         }
         for &lost in ways {
-            // With a single write there is no first beside a last.
-            if since.is_empty() && lost != Lost::Everything || since.len() < 2 && lost == Lost::First {
+            // The last one has a name of its own.
+            let is_there = match lost {
+                Lost::Everything => true,
+                Lost::One(number) => number + 1 < since.len(),
+                _ => !since.is_empty(),
+            };
+            if !is_there {
                 continue;
             }
             let mut medium = safe.clone();
@@ -302,7 +307,7 @@ pub fn each_cut(before: &Contents, events: &[Event], ways: &[Lost], mut see: imp
                     Lost::Nothing | Lost::Some(_) => false,
                     Lost::Everything => true,
                     Lost::Last => number + 1 == since.len(),
-                    Lost::First => number == 0,
+                    Lost::One(lost) => number == lost,
                 };
                 if is_lost {
                     continue;

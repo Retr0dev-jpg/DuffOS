@@ -255,6 +255,13 @@ fn erasing_in_words() {
     let after = large.after();
     assert_eq!(after.len(), 2);
     assert!(after.iter().all(|(_, _, is_new)| *is_new));
+
+    // DuffFS numbers its blocks of 4 KiB with 32 bits, and has one less than
+    // there are numbers.
+    let empty = look_at(&Contents::new(17 * 1024 * GIB, 512));
+    let words = Wish { kind: VolumeKind::Duff, ..wish(Way::Erase) };
+    let after = plan(&empty, &words, Some(&load), &Disguised).unwrap().after();
+    assert_eq!(after[1].0.sectors / 8, (1 << 32) - 256);
 }
 
 #[test]
@@ -487,9 +494,10 @@ fn a_medium_that_cannot_be_read() {
     // Nothing to install from at all.
     let mut nothing = Medium::new(VERSION);
     nothing.files.insert("/System/Versions/0.7.0/bootmgr.efi".into(), b"no program".to_vec());
-    let Err(duffos_setup::NoLoad::Boot(why)) = survey(&mut nothing, VERSION, false) else { panic!() };
+    let why = survey(&mut nothing, VERSION, false).unwrap_err();
     assert_eq!(english(&why), "/System/Versions/0.7.0/bootmgr.efi is not a program that can start the computer");
-    assert!(survey(&mut nothing, "0.9.0", false).is_err());
+    let why = survey(&mut nothing, "0.9.0", false).unwrap_err();
+    assert!(english(&why).starts_with("/System/Versions/0.9.0/kernel.efi cannot be read: "), "{why:?}");
 }
 
 #[test]

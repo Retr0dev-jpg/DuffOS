@@ -4,8 +4,10 @@
 use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
+use core::fmt;
 
 use duffos_fs::{FileSystem, FsError, Metadata, Timestamp, WriteMode, path};
+use duffos_lang::{Plain, Say, Speaker, say};
 use duffos_pack::{Sha256, Sum};
 
 use crate::efi;
@@ -223,6 +225,17 @@ pub enum NoLoad {
     Unread(String, FsError),
     /// The boot files of the version are not there.
     Boot(efi::NoBootFiles),
+}
+
+impl Say for NoLoad {
+    fn say(&self, to: &mut Speaker<'_>) -> fmt::Result {
+        match self {
+            NoLoad::Unread(path, error) => {
+                say!(to, "{path} cannot be read: {error}", path = Plain(path), error = error)
+            }
+            NoLoad::Boot(why) => why.say(to),
+        }
+    }
 }
 
 /// Looks at what would be copied: the system of `version`, the one that runs,
