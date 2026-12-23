@@ -10,7 +10,7 @@ wait-serial "[ WARN ] Root file system — its boot sector is damaged; the copy 
 wait-serial "[  OK  ] Checked root file system ({n} files, {n} folders; freed 0 lost clusters, cleared 0 stray name entries, removed 0 names left by renaming, repaired 0 FAT sectors)" 20
 wait-serial "[  OK  ] Mounted FAT32 volume \"DUFFOS\" as / (disk 0, partition 2; 84.6 MiB total, {n} MiB free, 512-byte clusters)" 10
 wait-serial "shell? /> " 120
-expect-serial "notice: The disk was damaged and has been repaired. Your files are still there. If this happens again, copy them to another disk."
+wait-log "notice: The disk was damaged and has been repaired. Your files are still there. If this happens again, copy them to another disk." 20
 wait-log "explorer| /Home: 3 items" 20
 sleep 1000
 shot s2-repair-boot

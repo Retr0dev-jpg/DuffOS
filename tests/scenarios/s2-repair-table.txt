@@ -15,7 +15,7 @@ wait-serial "[  OK  ] Read partition table of disk 0 (GPT, 2 partitions)" 10
 wait-serial "[  OK  ] Repaired partition table of disk 0 (the primary copy was written again from the backup copy)" 20
 wait-serial "[  OK  ] Mounted FAT32 volume \"DUFFOS\" as / (disk 0, partition 2; 84.6 MiB total, {n} MiB free, 512-byte clusters)" 10
 wait-serial "shell? /> " 120
-expect-serial "notice: The disk was damaged and has been repaired. Your files are still there. If this happens again, copy them to another disk."
+wait-log "notice: The disk was damaged and has been repaired. Your files are still there. If this happens again, copy them to another disk." 20
 expect-serial "[  OK  ] Started storage driver (AHCI, 1 disk)"
 wait-log "explorer| /Home: 3 items" 20
 line "cat samples/hello.txt"
