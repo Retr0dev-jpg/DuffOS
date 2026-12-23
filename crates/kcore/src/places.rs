@@ -6,6 +6,8 @@
 //! arrow ([`by_arrow`]). While a window has a place, its frame follows from
 //! the place ([`frame_of`]) and the desktop keeps the frame it had before,
 //! which it gets back when it leaves the place.
+//!
+//! A window is also given another size by its edges ([`pulled`]).
 
 use crate::keyboard::Key;
 use crate::rect::Rect;
@@ -200,9 +202,63 @@ pub fn grab_in(grab: i32, width: i32, new: i32, buttons: i32) -> i32 {
     same.min(title(new) - 1) as i32
 }
 
+/// The edges of a window the pointer holds while it changes its size.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub struct Edges {
+    pub left: bool,
+    pub right: bool,
+    pub top: bool,
+    pub bottom: bool,
+}
+
+impl Edges {
+    pub fn any(self) -> bool {
+        self.left || self.right || self.top || self.bottom
+    }
+
+    /// Those of the edges that are among the `others` as well.
+    pub fn among(self, others: Edges) -> Self {
+        Self {
+            left: self.left && others.left,
+            right: self.right && others.right,
+            top: self.top && others.top,
+            bottom: self.bottom && others.bottom,
+        }
+    }
+}
+
+/// The frame of a window that is pulled by its `edges`: `frame` is what it
+/// was when that began, and `by` how far the pointer has gone since. The
+/// other edges stay where they are. The window becomes no smaller than `min`,
+/// and goes neither beyond the top of `work`, the part of the screen that
+/// windows can use, nor below it. Where these are at odds, because a program
+/// says that its window cannot be as small as this screen is, the screen
+/// comes first.
+pub fn pulled(frame: Rect, edges: Edges, by: (i32, i32), min: (i32, i32), work: Rect) -> Rect {
+    let (mut left, mut top, mut right, mut bottom) = (frame.x, frame.y, frame.right(), frame.bottom());
+    if edges.left {
+        left = (left + by.0).min(right - min.0);
+    }
+    if edges.right {
+        right = (right + by.0).max(left + min.0);
+    }
+    if edges.top {
+        top = (top + by.1).min(bottom - min.1).max(work.y);
+    }
+    if edges.bottom {
+        bottom = (bottom + by.1).max(top + min.1).min(work.bottom());
+    }
+    Rect::new(left, top, right - left, bottom - top)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const LEFT: Edges = Edges { left: true, right: false, top: false, bottom: false };
+    const RIGHT: Edges = Edges { left: false, right: true, top: false, bottom: false };
+    const TOP: Edges = Edges { left: false, right: false, top: true, bottom: false };
+    const BOTTOM: Edges = Edges { left: false, right: false, top: false, bottom: true };
 
     /// A screen, and what the taskbar leaves of it.
     fn screen(width: i32, height: i32) -> (Rect, Rect) {
@@ -412,5 +468,51 @@ mod tests {
                 assert!(held >= 0 && held < (new - BUTTONS).max(1), "{grab} {width} {new}: {held}");
             }
         }
+    }
+
+    #[test]
+    fn an_edge_is_pulled_and_the_others_stay() {
+        let (_, work) = screen(1280, 800);
+        let frame = Rect::new(100, 50, 400, 300);
+        let pull = |edges, by| pulled(frame, edges, by, (200, 100), work);
+        assert_eq!(pull(LEFT, (-30, 99)), Rect::new(70, 50, 430, 300));
+        assert_eq!(pull(RIGHT, (30, 99)), Rect::new(100, 50, 430, 300));
+        assert_eq!(pull(TOP, (99, -20)), Rect::new(100, 30, 400, 320));
+        assert_eq!(pull(BOTTOM, (99, -20)), Rect::new(100, 50, 400, 280));
+        let corner = Edges { right: true, bottom: true, ..Edges::default() };
+        assert_eq!(pull(corner, (10, 20)), Rect::new(100, 50, 410, 320));
+        assert_eq!(pull(Edges::default(), (10, 20)), frame);
+        // As far as the window can become small, and the edge that is not
+        // held does not move even then.
+        assert_eq!(pull(LEFT, (900, 0)), Rect::new(300, 50, 200, 300));
+        assert_eq!(pull(RIGHT, (-900, 0)), Rect::new(100, 50, 200, 300));
+        assert_eq!(pull(TOP, (0, 900)), Rect::new(100, 250, 400, 100));
+        assert_eq!(pull(BOTTOM, (0, -900)), Rect::new(100, 50, 400, 100));
+        // Up to the top of the screen, and down to the taskbar.
+        assert_eq!(pull(TOP, (0, -900)), Rect::new(100, 0, 400, 350));
+        assert_eq!(pull(BOTTOM, (0, 900)), Rect::new(100, 50, 400, 706));
+    }
+
+    #[test]
+    fn a_window_that_should_be_larger_than_the_screen_can_be_pulled() {
+        let (_, work) = screen(640, 480);
+        // What the desktop makes of a window of a program that says it can
+        // be no smaller than 4096x4096.
+        let (frame, min) = (Rect::new(8, 8, 624, 420), (4098, 4130));
+        for edges in [LEFT, RIGHT, TOP, BOTTOM] {
+            for by in [-5000, -1, 0, 1, 5000] {
+                let new = pulled(frame, edges, (by, by), min, work);
+                assert!(!new.is_empty() && new.y >= work.y && new.bottom() <= work.bottom(), "{edges:?} {by}: {new:?}");
+            }
+        }
+        assert_eq!(pulled(frame, TOP, (0, 1), min, work), Rect::new(8, 0, 624, 428));
+    }
+
+    #[test]
+    fn only_edges_that_are_among_the_others_count() {
+        let corner = Edges { left: true, top: true, ..Edges::default() };
+        assert_eq!(corner.among(LEFT), LEFT);
+        assert_eq!(corner.among(corner), corner);
+        assert!(corner.any() && !corner.among(BOTTOM).any());
     }
 }

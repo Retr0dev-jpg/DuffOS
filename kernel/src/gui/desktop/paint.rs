@@ -4,10 +4,10 @@
 use alloc::format;
 use alloc::vec::Vec;
 
-use duffos_kcore::places::Place;
+use duffos_kcore::places::{Edges, Place};
 use duffos_lang::tr;
 
-use super::geometry::{Edges, FRAME_BUTTONS, FrameButton, Hit, LAUNCHER_TEXT};
+use super::geometry::{FRAME_BUTTONS, FrameButton, Hit, LAUNCHER_TEXT};
 use super::menus::MenuOwner;
 use super::mouse::Drag;
 use super::windows::Managed;

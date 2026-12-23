@@ -7,9 +7,10 @@ use alloc::vec;
 
 use duffos_kcore::drag::{Effect, Over, Rested, Step, Steps};
 use duffos_kcore::mouse::{Buttons, MousePacket};
+use duffos_kcore::places::{self, Edges};
 use duffos_lang::tr;
 
-use super::geometry::{Edges, FrameButton, Hit};
+use super::geometry::{FrameButton, Hit};
 use super::menus::{DO_SHOW_DESKTOP, DO_TASK_MANAGER, MenuOwner};
 use super::paint::Pointer;
 use super::{Desktop, PREVIEW_DELAY_TICKS, TITLE_HEIGHT};
@@ -206,8 +207,9 @@ impl Desktop {
 
     /// The position of the pointer in the client area of a window.
     fn in_client(&self, index: usize) -> (i32, i32) {
-        let client = self.windows[index].client();
-        (self.pointer.0 - client.x, self.pointer.1 - client.y)
+        let managed = &self.windows[index];
+        let (client, (x, y)) = (managed.client(), managed.beside_line(self.pointer));
+        (x - client.x, y - client.y)
     }
 
     fn move_pointer(&mut self, dx: i32, dy: i32) {
@@ -246,23 +248,8 @@ impl Desktop {
             }
             Drag::Resize { id, edges, from, frame } => {
                 if let Some(index) = self.index_of(id) {
-                    let (min_w, min_h) = self.windows[index].min_frame();
-                    let work = self.work();
-                    let (dx, dy) = (x - from.0, y - from.1);
-                    let (mut left, mut top, mut right, mut bottom) = (frame.x, frame.y, frame.right(), frame.bottom());
-                    if edges.left {
-                        left = (left + dx).min(right - min_w);
-                    }
-                    if edges.right {
-                        right = (right + dx).max(left + min_w);
-                    }
-                    if edges.top {
-                        top = (top + dy).clamp(0, bottom - min_h);
-                    }
-                    if edges.bottom {
-                        bottom = (bottom + dy).max(top + min_h).min(work.bottom());
-                    }
-                    let frame = Rect::new(left, top, right - left, bottom - top);
+                    let min = self.windows[index].min_frame();
+                    let frame = places::pulled(frame, edges, (x - from.0, y - from.1), min, self.work());
                     // With another size it is no longer what its place is.
                     if frame != self.windows[index].frame {
                         self.give_place(index, None, frame);

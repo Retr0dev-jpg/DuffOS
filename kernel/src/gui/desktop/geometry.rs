@@ -1,6 +1,7 @@
 //! Where everything on the desktop is, what a point of the screen belongs
 //! to, and which parts of the screen have to be painted again.
 
+use duffos_kcore::places::Edges;
 use duffos_lang::tr;
 
 use super::paint::POINTER_REACH;
@@ -36,31 +37,6 @@ pub(super) enum FrameButton {
 }
 
 pub(super) const FRAME_BUTTONS: [FrameButton; 3] = [FrameButton::Close, FrameButton::Maximize, FrameButton::Minimize];
-
-/// The edges of a window the pointer holds while it changes its size.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
-pub(super) struct Edges {
-    pub(super) left: bool,
-    pub(super) right: bool,
-    pub(super) top: bool,
-    pub(super) bottom: bool,
-}
-
-impl Edges {
-    fn any(self) -> bool {
-        self.left || self.right || self.top || self.bottom
-    }
-
-    /// Those of the edges that are among the `others` as well.
-    fn among(self, others: Edges) -> Self {
-        Self {
-            left: self.left && others.left,
-            right: self.right && others.right,
-            top: self.top && others.top,
-            bottom: self.bottom && others.bottom,
-        }
-    }
-}
 
 /// What a point of the screen belongs to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -233,6 +209,7 @@ impl Desktop {
                     return Hit::TitleButton(id, button);
                 }
             }
+            let (x, y) = managed.beside_line((x, y));
             if managed.client().contains(x, y) {
                 return Hit::Client(id);
             }

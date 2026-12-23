@@ -9,10 +9,10 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::sync::atomic::Ordering;
 
-use duffos_kcore::places::Place;
+use duffos_kcore::places::{Edges, Place};
 use duffos_lang::tr;
 
-use super::geometry::{Edges, FRAME_BUTTONS, FrameButton, Hit};
+use super::geometry::{FRAME_BUTTONS, FrameButton, Hit};
 use super::menus::MenuOwner;
 use super::mouse::Drag;
 use super::{BORDER, Desktop, TASK_BUTTONS, TITLE_BUTTON, TITLE_HEIGHT, WINDOWS, WINDOWS_OPENED, frame_size};
@@ -99,6 +99,18 @@ impl Managed {
         let bar = self.title_bar();
         let position = FRAME_BUTTONS.iter().position(|&other| other == button).unwrap_or(0) as i32;
         Rect::new(bar.right() - (position + 1) * TITLE_BUTTON, bar.y, TITLE_BUTTON, TITLE_HEIGHT - 1)
+    }
+
+    /// What a point of the window stands for: one on the line around it for
+    /// the point beside the line. A place puts that line at the edge of the
+    /// screen, and there a pointer ends that is thrown at the bar to scroll
+    /// with; it is to find the bar, and not a title that comes along.
+    pub(super) fn beside_line(&self, (x, y): (i32, i32)) -> (i32, i32) {
+        if self.backdrop || !self.frame.contains(x, y) {
+            return (x, y);
+        }
+        let inner = self.frame.inset(BORDER);
+        (x.min(inner.right() - 1).max(inner.x), y.min(inner.bottom() - 1).max(inner.y))
     }
 
     /// Everything the window puts on the screen, its shadow included.
