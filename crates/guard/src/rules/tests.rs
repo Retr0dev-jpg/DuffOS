@@ -441,15 +441,10 @@ fn whatever_is_opened_was_judged_by_its_own_name() {
         let need = *chance.one_of(&[Need::Read, Need::Write, Need::Change]);
         let who = *chance.one_of(&ASKERS);
         let asker = asker(who, &view, &[]);
-        let judged = place(&asker, "/", &typed, need, |path| testing::look(&mut volume, path));
+        let (real, verdict) = place(&asker, "/", &typed, need, |path| testing::look(&mut volume, path)).unwrap();
         // The kernel opens the path that was judged. The one that was typed
         // leads to the same file, so nothing is won by a detour either.
         let typed_disk = view.to_disk(&path::normalize("/", &typed));
-        let Ok((real, verdict)) = judged else {
-            // The way goes through a file.
-            assert_eq!((judged, open(&mut volume, &typed_disk)), (Err(FsError::NotAFolder), None), "{typed}");
-            continue;
-        };
         for path in [&real, &typed_disk] {
             let Some(file) = open(&mut volume, path) else { continue };
             assert_eq!(verdict, super::file(&asker, &file, need), "{who} {need:?} {typed} is {file}");
@@ -541,13 +536,8 @@ fn without_accounts_the_rules_are_what_they_were() {
                 if chance.below(3) == 0 { String::from(path::parent(&path::normalize("/", &path))) } else { path }
             });
             let disk = typed.each_ref().map(|typed| path::normalize("/", typed));
-            let real = disk.each_ref().map(|path| resolve(&view, path, |path| testing::look(&mut volume, path)));
-            let [Ok(from), Ok(to)] = &real else {
-                // The way goes through a file, which was found out a moment
-                // later before.
-                assert!(real.contains(&Err(FsError::NotAFolder)), "{typed:?}");
-                continue;
-            };
+            let real = disk.each_ref().map(|path| resolve(&view, path, |path| testing::look(&mut volume, path)).unwrap());
+            let [from, to] = &real;
             for need in [Need::See, Need::Read, Need::Write, Need::Change] {
                 let is_closed = !system && zone(&view, from) == Zone::Secret && matches!(need, Need::See | Need::Read);
                 let may = file(&asker, from, need) == Verdict::Yes;

@@ -115,7 +115,7 @@ fn a_word_behind_a_program_is_a_file_or_not() {
     assert_eq!(named("/Home", "new.txt"), is("/Users/anna/new.txt", Is::New));
     // Words that are no files.
     for argument in ["", "https://example.com/a", "not there/new.txt", "/docs/index.txt/x"] {
-        assert!(!matches!(named("/", argument), Ok(Some(_))), "{argument}");
+        assert_eq!(named("/", argument), Ok(None), "{argument}");
     }
     // One that looks like an option is a file that can be made; the program is
     // allowed to make it, and nothing else.

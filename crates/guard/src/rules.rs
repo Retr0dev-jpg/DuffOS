@@ -159,8 +159,9 @@ pub(crate) fn holds_volumes(path: &str) -> bool {
 }
 
 /// What a file at a disk path is really called: each short name on the way
-/// becomes the long one. `look` tells what is there, `None` for nothing. What
-/// it cannot tell nobody knows, and that is no yes: its error is the answer.
+/// becomes the long one. `look` tells what is there, and `None` for nothing, as
+/// there is in a folder that is not there or is a file. What it cannot tell
+/// nobody knows, and that is no yes: its error is the answer.
 ///
 /// The volume is only asked where it has to be, because this comes up at every
 /// piece of a file that is read: for a name that can be a short one, and for

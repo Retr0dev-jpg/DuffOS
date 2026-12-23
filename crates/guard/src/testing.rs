@@ -119,11 +119,11 @@ pub fn everything(volume: &mut TestVolume) -> BTreeMap<String, String> {
     found
 }
 
-/// What the kernel tells about a path.
+/// What the kernel tells about a path. In a file there is nothing.
 pub fn look(volume: &mut TestVolume, path: &str) -> Result<Option<Metadata>, FsError> {
     match volume.metadata(path) {
         Ok(found) => Ok(Some(found)),
-        Err(FsError::NotFound) => Ok(None),
+        Err(FsError::NotFound | FsError::NotAFolder) => Ok(None),
         Err(error) => Err(error),
     }
 }
