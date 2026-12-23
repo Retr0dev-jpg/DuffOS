@@ -109,6 +109,8 @@ fn only_what_the_maker_has_signed_is_read() {
         }
     }
     assert_eq!(Signed::check(&vec![b'#'; MAX_BYTES + 1], b"", &Nobody).unwrap_err(), Refused::TooLarge);
+    let longest = vec![b'#'; MAX_BYTES];
+    assert!(Signed::check(&longest, &block(&longest), &Maker).is_ok());
 }
 
 #[test]
@@ -584,9 +586,13 @@ fn an_order_is_right_or_there_is_none() {
         // And all of them together.
         let (items, stay) = update_all(&catalogue, &there, system);
         let mut now: BTreeMap<&str, &str> = there.iter().map(|(id, version)| (id.as_str(), version.as_str())).collect();
-        for item in &items {
+        for (at, item) in items.iter().enumerate() {
             assert!(item.program.needs.iter().all(|need| met(need, &now)), "round {round}");
             now.insert(&item.program.id, &item.program.version);
+            // What was not installed comes only for something that comes behind it, and not
+            // for a program that has to stay as it is.
+            let is_for = |later: &Item<'_>| later.program.needs.iter().any(|need| need.id == item.program.id);
+            assert!(item.replaces.is_some() || items[at + 1..].iter().any(is_for), "round {round}: {:?}", told(&items));
         }
         for update in catalogue.updates(&there) {
             let stays = stay.iter().any(|(other, _)| other.program.id == update.program.id);

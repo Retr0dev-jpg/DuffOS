@@ -130,7 +130,8 @@ impl Snapshot {
                 Err(error) if !is_damage(error) => return Err(error),
                 Err(_) if step == LARGE => careful_until = at + LARGE as u64,
                 Err(_) => {
-                    reading.gap();
+                    // What is before the hole and what is behind it makes no line whose
+                    // checksum is right.
                     at += SMALL as u64;
                     unread += 1;
                     if unread == MOST_UNREAD {

@@ -398,6 +398,20 @@ fn what_an_earlier_backup_has_left_never_takes_the_room_of_the_next() {
 }
 
 #[test]
+fn a_list_that_was_cut_off_makes_room_too() {
+    let (volume, older, source) = with_one();
+    let mut target = Memory::new(volume.state.clone());
+    // It names nothing that is there.
+    let name = Name { made: moment(NOW + DAY), number: 1 };
+    target.put(&format!("{HERE}/snapshots/{name}.txt.new"), &[b'x'; 25_000], NOW);
+    target.put(&format!("{HERE}/unfinished"), b"", NOW);
+    target.room = u64::MAX - target.info().unwrap().free_bytes + 5000;
+    let done = back_up(&mut Memory::new(source.state.clone()), &mut target, NOW + 2 * DAY).unwrap();
+    assert_gives_back(&mut target, done.name, &source);
+    assert_is_tidy(&mut target, &[older, done.name]);
+}
+
+#[test]
 fn what_is_needed_does_not_go_to_make_room() {
     // Two backups were cut off. What the second has done is of use for this one, and
     // what the first has done is not. And there is a new file in front of all that.

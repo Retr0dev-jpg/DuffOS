@@ -21,8 +21,8 @@ pub trait Keys {
 /// [`Catalogue`](crate::Catalogue) without one. So whoever forgets to look at the
 /// signature has nothing to go on with:
 ///
-/// ```compile_fail
-/// let text = "DuffOS catalogue 1\ndate = 2027-01-15\n";
+/// ```compile_fail,E0451
+/// let text = b"DuffOS catalogue 1\ndate = 2027-01-15\n".as_slice();
 /// let signed = duffos_catalogue::Signed { text };
 /// ```
 /// ```compile_fail
