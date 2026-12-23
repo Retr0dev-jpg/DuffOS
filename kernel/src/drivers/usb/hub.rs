@@ -37,11 +37,11 @@ use super::is_stopping;
 /// driver does without. The same goes for the rounds in which nothing could be
 /// found out about a port.
 const MAX_FAILURES: u8 = 3;
-/// How many requests in a row may fail while the hub itself still answers. That is
-/// a few ports that nothing can be found out about, and more is not waited for:
-/// a request may take seconds to fail, and a hub may have 255 ports.
-const MAX_FAILED_PORT_REQUESTS: u8 = 16;
-/// How many failed requests to one hub are written to the log.
+/// How many requests in a row the driver waits for in vain while the hub itself
+/// still answers. That is seconds each time, and a hub may have 255 ports.
+const MAX_TIMEOUTS: u8 = 8;
+/// How many failed requests to one hub are written to the log, and how many of its
+/// ports that nothing can be found out about.
 const LOGGED_FAILURES: u8 = 4;
 /// How long the driver waits after a failed request until it asks again.
 const ASK_AGAIN_MS: u64 = 10;
@@ -87,6 +87,7 @@ impl ClassDriver for Driver {
                 again: PortSet::default(),
                 failures: 0,
                 logged: 0,
+                lost_ports: 0,
                 over_current: false,
                 deaf: false,
             }),
@@ -197,6 +198,8 @@ pub struct Hub {
     failures: u8,
     /// How many failed requests were written to the log.
     logged: u8,
+    /// How many ports there are that nothing can be found out about.
+    lost_ports: u8,
     /// Everything behind the hub together draws too much current.
     over_current: bool,
     /// Its reports fail, so all its ports are looked at all the time.
@@ -362,11 +365,10 @@ impl Hub {
             self.due = PortSet::default();
             return HubStep::Nothing;
         }
-        self.failures += 1;
+        self.failures = self.failures.saturating_add(1);
+        let is_too_slow = error == UsbError::Timeout && self.failures >= MAX_TIMEOUTS;
         // It may be this one port that cannot be asked about.
-        if self.failures >= MAX_FAILED_PORT_REQUESTS
-            || self.failures >= MAX_FAILURES && self.ask_how_it_is().is_err()
-        {
+        if is_too_slow || self.failures >= MAX_FAILURES && self.ask_how_it_is().is_err() {
             log_warn!(
                 "USB hub on port {} — it does not answer any more ({error}); what changes on its ports goes unnoticed",
                 self.place
@@ -389,7 +391,11 @@ impl Hub {
         *failures += 1;
         if *failures < MAX_FAILURES {
             self.again.insert(port);
-        } else {
+            return HubStep::Nothing;
+        }
+        // There are no more than 255.
+        self.lost_ports += 1;
+        if self.lost_ports <= LOGGED_FAILURES {
             log_warn!(
                 "USB hub on port {} — nothing can be found out about its port {port} ({error}); what changes there goes unnoticed",
                 self.place
