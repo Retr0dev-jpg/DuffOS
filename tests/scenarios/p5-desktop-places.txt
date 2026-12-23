@@ -5,12 +5,14 @@
 # of them in order again, by name or by kind. At the end three icons are
 # put far out and the screen is set to 800x600 for the next start, which
 # is p5-desktop-places-2.
+#
+# The kernel says that the desktop has started, and its program says where
+# the icons stand, each when it gets to it: either line may come first.
 option features test-mirror
-wait-serial "Started desktop (1280x800, no window is open)" 120
+wait-aside "Started desktop (1280x800, no window is open)" 120
 wait-serial "icons| the desktop is 1280x756: 13 columns of 8 cells" 20
 wait-serial "icons| they stand at: Computer 0.0, Home 0.1, Documents 0.2, Notepad 0.3, Command Prompt 0.4, Settings 0.5, Recycle Bin 0.6" 20
 wait-log "desktop| focus desktop" 10
-sleep 300
 
 # Dragged: one icon to the far corner, one to the bottom of another column.
 mouse-to 1216 60
@@ -46,7 +48,7 @@ wait-serial "desktop| icons selected: 2 things (Home, Documents), the mark on Do
 key alt-left
 wait-serial "icons| moved Home to 1.1, Documents to 1.2" 10
 wait-serial "icons| they stand at: Notepad 0.3, Command Prompt 0.4, Home 1.1, Documents 1.2, Settings 2.5, Recycle Bin 3.7, Computer 12.0" 10
-sleep 300
+wait-idle
 shot p5-places-moved
 
 # The registry holds where each stands.
@@ -78,11 +80,11 @@ key up
 key ret
 wait-serial "desktop| menu chose Restart" 10
 wait-serial "[  OK  ] Unmounted / (volume marked clean)" 60
-wait-serial "[  OK  ] Started desktop (1280x800, no window is open)" 120
+wait-aside "[  OK  ] Started desktop (1280x800, no window is open)" 120
+wait-aside "desktop| focus desktop" 20
 wait-serial "icons| they stand at: Notepad 0.3, Command Prompt 0.4, Home 1.1, Documents 1.2, Settings 2.5, Recycle Bin 3.7, Computer 12.0" 20
-wait-log "desktop| focus desktop" 10
 screen 1280 800
-sleep 300
+wait-idle
 shot p5-places-restarted
 
 # Something new takes the first free cell and moves nothing.
@@ -114,7 +116,7 @@ key ret
 wait-serial "desktop| menu chose Sort by > Name" 10
 wait-serial "icons| arranged by name" 10
 wait-serial "icons| they stand at: agenda.txt 0.0, Box 0.1, Command Prompt 0.2, Computer 0.3, Documents 0.4, Home 0.5, Notepad 0.6, Recycle Bin 0.7, Settings 1.0" 10
-sleep 300
+wait-idle
 shot p5-places-by-name
 # "Sort by", "Kind" the folders first, then the shortcuts, then the texts.
 mouse-to 700 400
@@ -129,7 +131,7 @@ key ret
 wait-serial "desktop| menu chose Sort by > Kind" 10
 wait-serial "icons| arranged by kind" 10
 wait-serial "icons| they stand at: Box 0.0, Command Prompt 0.1, Computer 0.2, Documents 0.3, Home 0.4, Notepad 0.5, Recycle Bin 0.6, Settings 0.7, agenda.txt 1.0" 10
-sleep 300
+wait-idle
 shot p5-places-by-kind
 
 # Three of them far out, where a smaller screen has no cells.
@@ -149,7 +151,7 @@ mouse-to 448 236
 mouse-up
 wait-serial "icons| moved Settings to 8.2" 10
 wait-serial "icons| they stand at: Command Prompt 0.1, Computer 0.2, Documents 0.3, Home 0.4, Notepad 0.5, Recycle Bin 0.6, Settings 8.2, agenda.txt 9.6, Box 12.7" 10
-sleep 300
+wait-idle
 shot p5-places-far
 
 # The next start is at 800x600.

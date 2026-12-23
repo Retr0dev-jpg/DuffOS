@@ -6,22 +6,27 @@
 # away and gives the desktop another colour; the menu of the desktop brings
 # them back. A click on the background takes the keyboard from the windows,
 # and Ctrl+Alt+D puts them away and gives them back.
+#
+# What a key or a click sets going is waited for behind it. A wait that
+# looks at the whole log (`wait-log`) found "desktop| focus 5" from the
+# time that window was opened, waited for nothing, and the next line went
+# to the window that was still in front.
 option features test-mirror
-wait-serial "Started desktop (1280x800, no window is open)" 120
+wait-aside "Started desktop (1280x800, no window is open)" 120
 expect-serial "[  OK  ] Started desktop icons (window 0)"
 wait-serial "icons| /Home/Desktop: 7 icons (Computer, Home, Documents, Notepad, Command Prompt, Settings, Recycle Bin)" 20
 wait-log "desktop| focus desktop" 10
-sleep 300
+wait-idle
 shot p5-icons-start
 
 # The pointer over an icon, and a click on it.
 mouse-to 1216 148
-sleep 300
+wait-idle
 shot p5-icons-hover
 mouse-click
 wait-serial "desktop| press Left at 1216 148: Background" 10
 wait-serial "desktop| icon Home selected" 10
-sleep 300
+wait-idle
 shot p5-icons-selected
 # A click elsewhere takes the mark away again; nothing was opened.
 mouse-to 900 180
@@ -61,7 +66,7 @@ wait-serial "Started file explorer (window 1, opening /Home)" 10
 wait-serial "icons| opened /Home with /System/Apps/explorer.app" 10
 wait-log "explorer| /Home: 3 items" 10
 wait-log "desktop| focus 1" 10
-sleep 300
+wait-idle
 shot p5-icons-window
 
 # A click on the background takes the keyboard from the window: the arrow
@@ -72,7 +77,7 @@ wait-serial "desktop| press Left at 900 620: Background" 10
 wait-serial "desktop| focus desktop" 10
 key down
 wait-serial "desktop| icon Computer selected" 10
-sleep 300
+wait-idle
 shot p5-icons-desktop-in-front
 
 # A double click opens: the computer and the documents.
@@ -99,7 +104,7 @@ mouse-right-click
 wait-serial "desktop| icon Command Prompt selected" 10
 wait-serial "icons| menu of Command Prompt" 10
 wait-serial "desktop| menu at 1072 412: Open | Cut | Copy | Rename | Delete | Properties" 10
-sleep 300
+wait-idle
 shot p5-icons-menu
 key down
 key ret
@@ -113,7 +118,7 @@ wait-log "desktop| focus 5" 10
 # cell; a double click opens it in the program for texts.
 line "echo a note on the desktop > /Home/Desktop/note.txt"
 wait-serial "icons| /Home/Desktop: 8 icons (Computer, Home, Documents, Notepad, Command Prompt, Settings, Recycle Bin, note.txt)" 20
-sleep 300
+wait-idle
 shot p5-icons-file
 # What stood on the desktop when the file came keeps its cell from then on:
 # the registry holds the places.
@@ -129,15 +134,15 @@ wait-serial "icons| opened /Home/Desktop/note.txt with /System/Apps/notepad.app"
 wait-log "notepad| title: note.txt - Notepad" 10
 # Removed, it is gone from the desktop.
 key alt-tab
-wait-log "desktop| focus 5" 10
+wait-serial "desktop| focus 5" 10
 line "rm /Home/Desktop/note.txt"
 wait-serial "icons| /Home/Desktop: 7 icons (Computer, Home, Documents, Notepad, Command Prompt, Settings, Recycle Bin)" 20
 
 # Settings, opened with Enter, and the bin, which is a folder.
 mouse-to 1216 500
 mouse-click
-wait-serial "desktop| icon Settings selected" 10
-wait-log "desktop| focus desktop" 10
+wait-aside "desktop| icon Settings selected" 10
+wait-serial "desktop| focus desktop" 10
 key down
 wait-serial "desktop| icon Recycle Bin selected" 10
 key ret
@@ -148,14 +153,15 @@ key alt-f4
 wait-log "Stopped file explorer (window 7)" 10
 mouse-to 1216 500
 mouse-click
-wait-log "desktop| focus desktop" 10
+wait-aside "desktop| icon Settings selected" 10
+wait-serial "desktop| focus desktop" 10
 key ret
 wait-serial "desktop| icon Settings opened" 10
 wait-serial "Started settings (window 8)" 10
 wait-serial "desktop| taskbar: File Explorer x3 | Notepad x2 | Command Prompt | Settings" 10
 wait-log "desktop| focus 8 Settings" 10
 wait-log "settings| Display" 10
-sleep 500
+wait-idle
 shot p5-icons-opened
 
 # Settings: without the icons, the place where one was is plain desktop.
@@ -166,18 +172,18 @@ key spc
 wait-serial "settings| Desktop: icons no, colour Mist, keyboard on Switch(DesktopIcons)" 10
 wait-log "[  OK  ] Changed registry (system/desktop/icons = no; saved to /System/Registry/system.txt)" 10
 wait-log "icons| the registry says: icons hidden, colour" 10
-sleep 500
+wait-idle
 shot p5-icons-off
 mouse-to 1216 60
 mouse-click
 wait-serial "desktop| press Left at 1216 60: Background" 10
-wait-log "desktop| focus desktop" 10
+wait-serial "desktop| focus desktop" 10
 # The menu of the desktop brings them back, and Settings shows it as soon
 # as it is in front again.
 mouse-right-click
 wait-serial "icons| menu of the desktop" 10
 wait-serial "desktop| menu at 998 60: View | Refresh | Open the folder Desktop | Settings" 10
-sleep 300
+wait-idle
 shot p5-icons-desktop-menu
 key down
 key right
@@ -186,9 +192,9 @@ key ret
 wait-serial "desktop| menu chose View > Show the icons" 10
 wait-serial "icons| the registry says: icons shown, colour" 10
 key alt-tab
-wait-log "desktop| focus 8 Settings" 10
+wait-serial "desktop| focus 8 Settings" 10
 wait-serial "settings| Desktop: icons yes, colour Mist" 10
-sleep 300
+wait-idle
 shot p5-icons-on-again
 
 # Another colour for the desktop.
@@ -196,29 +202,29 @@ key tab
 key right
 wait-serial "settings| Desktop: icons yes, colour Sand, keyboard on Colours" 10
 wait-log "icons| the registry says: icons shown, colour ebe3d2" 10
-sleep 500
+wait-idle
 shot p5-icons-sand
 mouse-to 1216 60
 mouse-click
 wait-serial "desktop| icon Computer selected" 10
-sleep 300
+wait-idle
 shot p5-icons-sand-selected
 
 # Ctrl+Alt+D puts every window away and gives the keyboard to the desktop;
 # once more, and they are back as they were.
 key alt-tab
-wait-log "desktop| focus 8 Settings" 10
+wait-serial "desktop| focus 8 Settings" 10
 key ctrl-alt-d
 wait-serial "desktop| desktop: 7 windows put away" 10
-wait-log "desktop| focus desktop" 10
-sleep 300
+wait-serial "desktop| focus desktop" 10
+wait-idle
 shot p5-icons-shown
 key down
 wait-serial "desktop| icon Home selected" 10
 key ctrl-alt-d
 wait-serial "desktop| desktop: 7 windows come back" 10
-wait-log "desktop| focus 8 Settings" 10
-sleep 300
+wait-serial "desktop| focus 8 Settings" 10
+wait-idle
 shot p5-icons-windows-back
 
 key ctrl-esc

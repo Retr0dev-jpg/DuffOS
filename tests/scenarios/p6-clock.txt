@@ -6,7 +6,14 @@
 # front by itself, which a program may do for its own window. "Snooze"
 # puts it off; an alarm that rings once is off afterwards. What Clock
 # keeps is in its branch of the registry.
+#
+# The clock of the machine starts in the middle of an hour: the alarm is
+# set by its minutes alone, and in the last two minutes of an hour that
+# put it nearly an hour away. The Menu is opened when the log says that it
+# has the new program: it is read anew by itself, some time after the
+# Installer has ended.
 option features test-mirror
+option clock 2026-07-01 10:20:00
 wait-serial "Started desktop (1280x800, no window is open)" 120
 wait-log "desktop| focus desktop" 10
 
@@ -23,6 +30,7 @@ line "/System/Apps/installer.app /samples/clock-2.1.0.duff"
 wait-serial "installer| asks: Install Clock 2.1.0? Packages are not signed: nothing says who made this one. [Install | Cancel] (x) Put a shortcut on the desktop" 20
 key ret
 wait-serial "installer| installed clock 2.1.0 in /Apps/Clock" 30
+wait-log "[  OK  ] Changed the programs of the Menu (" 30
 wait-serial "installer| says: Clock 2.1.0 is installed. It is in the Menu and on the desktop now. [Close]" 10
 key ret
 wait-serial "shell? /> " 10
@@ -40,7 +48,7 @@ wait-serial "desktop| menu chose Clock" 10
 wait-log "Started clock (window 3)" 10
 wait-log "clock| Clock 2.1.0 shows hours, minutes and seconds, and counts 24 of them" 10
 wait-serial "clock| page Clock; 24 hours, seconds yes, dial no; keyboard on Pages" 10
-sleep 500
+wait-idle
 shot p6-clock
 key h
 wait-serial "clock| counts 12 hours, and keeps that in apps/clock/hours" 10
@@ -53,7 +61,7 @@ key tab
 wait-serial "clock| page Clock; 12 hours, seconds yes, dial no; keyboard on Dial" 10
 key spc
 wait-serial "clock| page Clock; 12 hours, seconds yes, dial yes; keyboard on Dial" 10
-sleep 500
+wait-idle
 shot p6-clock-dial
 
 # Alarms: none yet. A new one begins at the next minute; it gets one
@@ -86,7 +94,7 @@ key tab
 wait-serial "name \"Tea\", Once, snooze 5 min; keyboard on Snooze(10)" 10
 key spc
 wait-serial "name \"Tea\", Once, snooze 10 min; keyboard on Snooze(10)" 10
-sleep 400
+wait-idle
 shot p6-clock-alarm-new
 key tab
 key tab
@@ -95,7 +103,7 @@ wait-serial "name \"Tea\", Once, snooze 10 min; keyboard on Save" 10
 key ret
 wait-serial "clock| page Alarms; alarms: " 10
 wait-serial " Tea (Once, on); keyboard on NewAlarm" 10
-sleep 400
+wait-idle
 shot p6-clock-alarms
 # Opened again, and left as it was with Escape.
 key shift-tab
@@ -111,7 +119,7 @@ wait-serial " Tea (Once, on); keyboard on NewAlarm" 10
 # started. When it is over it rings; OK sets it back.
 key ctrl-3
 wait-serial "clock| page Timer; timer set to 05:00; keyboard on Pages" 10
-sleep 400
+wait-idle
 shot p6-clock-timer
 key tab
 key tab
@@ -140,10 +148,10 @@ key tab
 wait-serial "clock| page Timer; timer set to 00:03; keyboard on TimerGo" 10
 key ret
 wait-serial "clock| page Timer; timer runs from 00:03; keyboard on TimerGo" 10
-wait-serial "clock| rings: the timer is over; the window comes to the front" 10
+wait-serial "clock| rings: the timer is over; the window comes to the front" 30
 wait-serial "clock| page Timer; ringing: the timer is over; keyboard on RingStop" 10
 wait-log "desktop| notice from Clock: The timer is over. It was set to 00:03." 10
-sleep 400
+wait-idle
 shot p6-clock-timer-over
 key ret
 wait-serial "clock| dismissed the timer is over" 10
@@ -170,22 +178,23 @@ wait-serial "clock| page Stopwatch; stopwatch runs, 3 laps; keyboard on Lap" 10
 key tab
 key ret
 wait-serial "clock| page Stopwatch; stopwatch stopped, 3 laps; keyboard on WatchGo" 10
-sleep 400
+wait-idle
 shot p6-clock-stopwatch
 key shift-tab
 key ret
 wait-serial "clock| page Stopwatch; stopwatch at nought, 0 laps; keyboard on Lap" 10
 
 # Every window put away. The alarm rings within two minutes, and the
-# window of Clock comes back to the front by itself.
+# window of Clock comes back to the front by itself. (Two minutes of the
+# machine, whose clock runs behind on a computer that is busy.)
 key ctrl-alt-d
 wait-serial "desktop| desktop: 2 windows put away" 10
-wait-serial "clock| rings: alarm " 130
+wait-serial "clock| rings: alarm " 400
 wait-serial " Tea; the window comes to the front" 5
-wait-serial "desktop| focus 3 Clock" 10
+wait-aside "desktop| focus 3 Clock" 10
 wait-serial "; ringing: alarm " 10
 wait-log "desktop| notice from Clock: Alarm {n}:{n}. Tea" 10
-sleep 600
+wait-idle
 shot p6-clock-alarm
 key shift-tab
 wait-serial " Tea; keyboard on RingLater" 10
