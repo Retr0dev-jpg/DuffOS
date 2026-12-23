@@ -154,6 +154,12 @@ fn devices_that_are_not_paired() {
     assert_eq!(with(&|device| device.answers = false), Why::NoAnswer);
     // Nobody types anything.
     assert_eq!(with(&|device| device.way = Way::Types), Why::NoAnswer);
+    let mut world = World::on(Make::modern(), vec![keyboard()]);
+    world.pair(&keyboard());
+    world.wait_for(5000, |news| matches!(news, News::Type { .. }));
+    let [low, high] = world.adapter.handle(keyboard().address).to_le_bytes();
+    world.adapter.event_in(1, 0x06, &[0x22, low, high]);
+    assert_eq!(failure(&mut world, 1000), Why::NoAnswer, "the adapter does not wait as long as this computer");
     // Fewer secret bytes in the key than are needed.
     assert_eq!(with(&|device| device.key_bytes = 6), Why::NotEncrypted);
     // Headphones, a device whose reports nobody understands, one that says

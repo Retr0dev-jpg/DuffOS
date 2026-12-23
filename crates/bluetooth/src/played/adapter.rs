@@ -259,8 +259,15 @@ impl Adapter {
             (0x1009, []) => self.complete(opcode, 0, &self.make.address.clone()),
             // How it is to be.
             (0x0C01, mask) => {
-                self.event_mask = u64::from_le_bytes(mask.try_into().unwrap());
-                self.complete(opcode, 0, &[]);
+                let mask = u64::from_le_bytes(mask.try_into().unwrap());
+                // Events that belong to something it cannot do: with the strength of a
+                // signal, with what a device says of itself, for simple pairing.
+                let later = [(30, 1 << 33), (48, 1 << 46), (51, 0x041F << 48)];
+                let is_known = later.iter().all(|&(ability, events)| self.make.features >> ability & 1 != 0 || mask & events == 0);
+                if is_known {
+                    self.event_mask = mask;
+                }
+                self.complete(opcode, if is_known { 0 } else { 0x12 }, &[]);
             }
             (0x0C56, &[on @ 0..=1]) if self.make.features >> 51 & 1 != 0 => {
                 self.simple_pairing = on == 1;

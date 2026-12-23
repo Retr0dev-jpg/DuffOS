@@ -61,7 +61,7 @@ impl Host {
     /// exchanging keys is now.
     fn pairing_now(&mut self, address: Address) -> Option<&mut Pairing> {
         let index = self.link_to(address)?;
-        let is_now = matches!(self.links[index].stage, Stage::Proving { .. });
+        let is_now = matches!(self.links[index].stage, Stage::Proving(_));
         self.pairing.as_mut().filter(|pairing| is_now && pairing.address == address)
     }
 

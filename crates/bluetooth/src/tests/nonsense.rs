@@ -262,6 +262,38 @@ impl Mimic {
     }
 }
 
+/// From here on the adapter takes every command and says nothing else. Whatever was
+/// begun ends by itself, and Bluetooth can be switched off.
+fn all_ends(host: &mut Host, now: u64, rules: &mut Rules) {
+    let mut run = |host: &mut Host, from: u64, ms: u64| {
+        let mut has_stopped = false;
+        for now in (from..from + ms).step_by(100) {
+            host.tick(now);
+            while let Some(out) = host.next_out() {
+                let Out::Command(bytes) = out else { continue };
+                // Enough for whatever is asked while an adapter is started.
+                let answer = match u16::from_le_bytes([bytes[0], bytes[1]]) {
+                    0x0401 | 0x0405 | 0x0406 | 0x0409 | 0x040A | 0x0411 | 0x0413 | 0x0419 => vec![0x0F, 4, 0, 1, bytes[0], bytes[1]],
+                    0x1005 => vec![0x0E, 11, 1, 0x05, 0x10, 0, 54, 1, 64, 10, 0, 8, 0],
+                    _ => vec![0x0E, 12, 1, bytes[0], bytes[1], 0, 1, 1, 1, 1, 1, 1, 1, 1],
+                };
+                host.event(&answer, now);
+            }
+            while let Some(news) = host.next_news() {
+                has_stopped |= news == News::Stopped;
+                rules.check(&news);
+            }
+        }
+        has_stopped
+    };
+    // Ninety seconds: the longest wait is for somebody who types a number.
+    run(host, now, 90_000);
+    host.order(Order::Off, now + 90_000);
+    let has_stopped = run(host, now + 90_000, 10_000);
+    assert_eq!(rules.wanted, None, "a pairing has not ended");
+    assert!(has_stopped && rules.connected.is_empty());
+}
+
 /// The user wants this and that from an adapter that does not quite do what it
 /// should. Returns how often a device was paired, how many reports came, and how
 /// often a paired device came back.
@@ -337,6 +369,7 @@ fn adapters_without_sense(tries: usize, seed: u64) -> [usize; 3] {
             }
             assert!(host.neighbours().count() <= MAX_NEIGHBOURS);
         }
+        all_ends(host, now, &mut rules);
     }
     seen
 }

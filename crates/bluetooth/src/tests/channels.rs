@@ -238,11 +238,12 @@ fn a_device_that_does_not_like_what_is_wanted() {
     talk.0.open(Service::Control);
     talk.heard();
     talk.say(&[0x03, 1, 8, 0, 0x71, 0, 0x40, 0, 0, 0, 0, 0]);
-    // The rest follows, and it is still thinking.
-    assert_eq!(talk.say(&[0x05, 2, 6, 0, 0x40, 0, 1, 0, 0, 0]), (vec![], vec![]));
+    // It is still thinking, and then it has more to say than fits into one answer:
+    // it is asked for the rest.
     assert_eq!(talk.say(&[0x05, 2, 6, 0, 0x40, 0, 0, 0, 4, 0]), (vec![], vec![]));
-    assert_eq!(talk.say(&[0x05, 2, 6, 0, 0x40, 0, 0, 0, 1, 0]), (vec![vec![0x04, 3, 4, 0, 0x71, 0, 0, 0]], vec![]));
-    assert_eq!(talk.say(&[0x05, 3, 6, 0, 0x40, 0, 0, 0, 1, 0]), (vec![], vec![Happened::Closed(Service::Control)]));
+    assert_eq!(talk.say(&[0x05, 2, 6, 0, 0x40, 0, 1, 0, 0, 0]), (vec![vec![0x04, 3, 4, 0, 0x71, 0, 0, 0]], vec![]));
+    assert_eq!(talk.say(&[0x05, 3, 6, 0, 0x40, 0, 0, 0, 1, 0]), (vec![vec![0x04, 4, 4, 0, 0x71, 0, 0, 0]], vec![]));
+    assert_eq!(talk.say(&[0x05, 4, 6, 0, 0x40, 0, 0, 0, 1, 0]), (vec![], vec![Happened::Closed(Service::Control)]));
 }
 
 #[test]

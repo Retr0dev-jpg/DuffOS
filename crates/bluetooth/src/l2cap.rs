@@ -321,9 +321,13 @@ impl Channels {
                     return None;
                 }
                 match result {
-                    // The rest of the answer follows.
-                    _ if flags & configure::CONTINUES != 0 => None,
                     configure::PENDING => None,
+                    // There is more of the answer than has room in it. The rest comes
+                    // when it is asked for again.
+                    _ if flags & configure::CONTINUES != 0 => {
+                        self.configure(index);
+                        None
+                    }
                     configure::DONE => {
                         self.set_configured(index, true, we_agreed, happened);
                         None

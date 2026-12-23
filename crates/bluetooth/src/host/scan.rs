@@ -65,11 +65,24 @@ pub(super) struct Scan {
     rest_until: u64,
     /// How many names can still be asked for before the next inquiry.
     names_left: u8,
+    /// A paired device was called after the last inquiry.
+    was_put_off: bool,
 }
 
 impl Scan {
     pub(super) fn forget_what_ran(&mut self) {
         self.running = None;
+    }
+
+    /// Whether the next inquiry comes before the next call. Paired devices that are
+    /// away take five seconds each, and somebody who looks for a new one is not to
+    /// wait for all of them.
+    pub(super) fn is_next(&self) -> bool {
+        self.is_wanted && self.was_put_off
+    }
+
+    pub(super) fn put_off(&mut self) {
+        self.was_put_off = true;
     }
 }
 
@@ -138,6 +151,7 @@ impl Host {
             self.tell(Command::AskName { address, paging });
         } else {
             self.scan.names_left = NAMES_AT_ONCE;
+            self.scan.was_put_off = false;
             self.scan.running = Some(Running::Inquiry {
                 until: self.after(INQUIRY_MS + GRACE_MS),
             });

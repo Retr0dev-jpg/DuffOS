@@ -42,10 +42,12 @@ const SWITCH_MS: u64 = 5000;
 const SAY_GOODBYE_MS: u64 = 500;
 const LEAVE_MS: u64 = 5000;
 
-/// If both ends begin to show who they are at the same moment, both have to stop.
-/// How often it is tried again, and after what time.
+/// If both ends begin with the same at the same moment, both may have to stop. How
+/// often it is tried again, and after what time.
 const MAX_COLLISIONS: u8 = 5;
 const COLLISION_MS: u64 = 200;
+/// Both ends have begun it, or the other one is at it.
+const COLLISIONS: [Status; 3] = [Status(0x0C), Status(0x23), Status(0x2A)];
 
 /// The shortest key that is taken, in bytes. Somebody on the way can talk two
 /// adapters into using fewer, down to one.
@@ -110,11 +112,11 @@ impl Why {
     /// What an error of the adapter means for a device.
     fn from_status(status: Status, is_pairing: bool) -> Self {
         match status.0 {
-            0x04 | 0x10 | 0x3E => Self::NoAnswer,
+            0x04 | 0x10 | 0x22 | 0x3E => Self::NoAnswer,
             0x05 | 0x06 if is_pairing => Self::WrongCode,
             0x05 => Self::Impostor,
             0x06 => Self::ForgotUs,
-            0x08 | 0x22 => Self::Lost,
+            0x08 => Self::Lost,
             0x0D..=0x0F | 0x17 | 0x18 | 0x37 | 0x38 => Self::Declined,
             0x13..=0x15 => Self::Ended,
             0x25 | 0x2F => Self::NotEncrypted,
@@ -162,8 +164,8 @@ pub(super) enum Stage {
     /// The device has called and was accepted.
     Accepting,
     /// The two ends show each other that they have the same key, or make one.
-    Proving { collisions: u8, again_at: Option<u64> },
-    Encrypting,
+    Proving(Attempt),
+    Encrypting(Attempt),
     /// The adapter was asked how long the key is.
     Measuring,
     /// The device is asked what it is.
@@ -176,6 +178,27 @@ pub(super) enum Stage {
     Working,
     /// It is over, and that was told. Now the connection has to go.
     Leaving { is_ending: bool },
+}
+
+/// Something that the device can begin as well. A keyboard that has called mostly
+/// does.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub(super) struct Attempt {
+    collisions: u8,
+    /// When it is tried again.
+    again_at: Option<u64>,
+}
+
+impl Attempt {
+    /// Whether it is tried again after this error.
+    fn is_repeated(&mut self, status: Status, now: u64) -> bool {
+        let is_collision = COLLISIONS.contains(&status) && self.collisions < MAX_COLLISIONS;
+        if is_collision {
+            self.collisions += 1;
+            self.again_at = Some(now.saturating_add(COLLISION_MS));
+        }
+        is_collision
+    }
 }
 
 /// A connection.
@@ -287,9 +310,13 @@ impl Host {
         (link.stage, link.until) = (stage, until);
     }
 
-    /// Remembers a device from an earlier time, or a new key of one.
+    /// Remembers a device from an earlier time, or a new key of one. If it is being
+    /// paired right now, the key from before is worth nothing.
     pub(super) fn know(&mut self, bond: Bond) {
         let now = self.now;
+        if self.is_pairing(bond.address) {
+            return;
+        }
         if let Some(known) = self.known_mut(bond.address) {
             known.bond = bond;
         } else if self.known.len() < MAX_KNOWN {
@@ -316,13 +343,17 @@ impl Host {
         }
         // An adapter does one after the other: it cannot look for devices and call
         // one.
-        if self.is_busy_with_radio() || !self.has_room() {
+        if self.is_busy_with_radio() || !self.has_room() || self.scan.is_next() {
             return;
         }
         let is_due = |known: &&Known| {
             !known.bond.record.calls_back && self.is_past(known.call_at) && self.link_to(known.bond.address).is_none()
         };
-        if let Some(address) = self.known.iter().find(is_due).map(|known| known.bond.address) {
+        // The one that has waited longest: the others may be away, and one of them is
+        // always due.
+        let next = self.known.iter().filter(is_due).min_by_key(|known| known.call_at);
+        if let Some(address) = next.map(|known| known.bond.address) {
+            self.scan.put_off();
             self.call(address, Paging::default());
         }
     }
@@ -332,12 +363,12 @@ impl Host {
         // From behind, since a link can go while it is looked at.
         for index in (0..self.links.len()).rev() {
             let link = &mut self.links[index];
-            if let Stage::Proving { again_at, .. } = &mut link.stage
-                && again_at.is_some_and(|at| at <= self.now)
+            if let Stage::Proving(attempt) | Stage::Encrypting(attempt) = &mut link.stage
+                && attempt.again_at.take_if(|at| *at <= self.now).is_some()
                 && let Some(handle) = link.handle
             {
-                *again_at = None;
-                self.tell(Command::Prove { handle });
+                let is_proven = matches!(link.stage, Stage::Encrypting(_));
+                self.tell(if is_proven { Command::Encrypt { handle } } else { Command::Prove { handle } });
             }
             if !self.is_past(self.links[index].until) {
                 continue;
@@ -407,33 +438,24 @@ impl Host {
 
     /// Has the two ends show who they are. The adapter asks for the key then.
     fn prove(&mut self, index: usize, handle: u16) {
-        let stage = Stage::Proving {
-            collisions: 0,
-            again_at: None,
-        };
-        self.set_stage(index, stage, PROVE_MS);
+        self.set_stage(index, Stage::Proving(Attempt::default()), PROVE_MS);
         self.tell(Command::Prove { handle });
     }
 
     pub(super) fn on_proven(&mut self, handle: u16, result: Result<(), Status>) {
-        /// Both ends have begun it, or the other one is at it.
-        const COLLISIONS: [Status; 3] = [Status(0x0C), Status(0x23), Status(0x2A)];
         let Some(index) = self.link_with(handle) else { return };
         let link = &mut self.links[index];
-        let Stage::Proving { collisions, again_at } = &mut link.stage else { return };
+        let Stage::Proving(attempt) = &mut link.stage else { return };
         let address = link.address;
         match result {
-            Err(status) if COLLISIONS.contains(&status) && *collisions < MAX_COLLISIONS => {
-                *collisions += 1;
-                *again_at = Some(self.now.saturating_add(COLLISION_MS));
-            }
+            Err(status) if attempt.is_repeated(status, self.now) => {}
             Err(status) => self.leave(index, Why::from_status(status, self.is_pairing(address))),
             // A device that is being paired and no key was made: the adapter had
             // one from before, which nobody here knows.
             Ok(()) if self.is_pairing(address) && !self.has_new_key() => self.leave(index, Why::WrongCode),
             Ok(()) if self.links[index].is_encrypted => self.measure(index),
             Ok(()) => {
-                self.set_stage(index, Stage::Encrypting, ENCRYPT_MS);
+                self.set_stage(index, Stage::Encrypting(Attempt::default()), ENCRYPT_MS);
                 self.tell(Command::Encrypt { handle });
             }
         }
@@ -441,12 +463,26 @@ impl Host {
 
     pub(super) fn on_encrypted(&mut self, handle: u16, result: Result<bool, Status>) {
         let Some(index) = self.link_with(handle) else { return };
+        if let Err(status) = result
+            && COLLISIONS.contains(&status)
+        {
+            // The device has begun it, too, and perhaps it is encrypted already. This
+            // only says that nothing was changed by the wish from here.
+            let is_over = match &mut self.links[index].stage {
+                Stage::Encrypting(attempt) => !attempt.is_repeated(status, self.now),
+                _ => false,
+            };
+            if is_over {
+                self.leave(index, Why::NotEncrypted);
+            }
+            return;
+        }
         let is_on = result.unwrap_or(false);
         self.links[index].is_encrypted = is_on;
         match self.links[index].stage {
-            Stage::Encrypting if is_on => self.measure(index),
+            Stage::Encrypting(_) if is_on => self.measure(index),
             // The device has begun it. It has not shown yet who it is.
-            Stage::Proving { .. } | Stage::Leaving { .. } => {}
+            Stage::Proving(_) | Stage::Leaving { .. } => {}
             // It was on and is not any more, or never was: nothing is said or
             // heard in the open.
             _ if !is_on => self.leave(index, Why::NotEncrypted),

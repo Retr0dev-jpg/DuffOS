@@ -3,7 +3,7 @@
 use crate::address::Address;
 use crate::bond::LinkKey;
 use crate::class::{Class, Kind};
-use crate::hci::{self, Buffers, Command, Detail, Event, Found, Paging, Status, Version};
+use crate::hci::{self, Buffers, Command, Detail, Event, Features, Found, Paging, Status, Version};
 use crate::name;
 
 const ADDRESS: Address = Address::from_bytes([0x01, 0x00, 0x00, 0x5D, 0x88, 0x34]);
@@ -38,6 +38,17 @@ fn commands_as_they_are_sent() {
         (Command::ReadKeySize { handle: 0x47 }, &[0x08, 0x14, 2, 0x47, 0x00]),
     ] {
         assert_eq!(command.packet(), bytes, "{command:?}");
+    }
+    // Events 1 to 8, 14 to 16, 19, 22 to 24 for all; 34 with the strength of a signal;
+    // 47 with what a device says of itself; 49 to 53 and 59 for simple pairing.
+    for (features, mask) in [
+        (0, [0xFF, 0xE0, 0xE4, 0x00, 0x00, 0x00, 0x00, 0x00]),
+        (1 << 30, [0xFF, 0xE0, 0xE4, 0x00, 0x02, 0x00, 0x00, 0x00]),
+        (1 << 48, [0xFF, 0xE0, 0xE4, 0x00, 0x00, 0x40, 0x00, 0x00]),
+        (1 << 51, [0xFF, 0xE0, 0xE4, 0x00, 0x00, 0x00, 0x1F, 0x04]),
+        (u64::MAX, [0xFF, 0xE0, 0xE4, 0x00, 0x02, 0x40, 0x1F, 0x04]),
+    ] {
+        assert_eq!(Command::ChooseEvents(Features(features)).packet(), [&[0x01, 0x0C, 8], &mask[..]].concat());
     }
     let unknown = Command::AskName {
         address: ADDRESS,

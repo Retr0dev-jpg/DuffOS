@@ -383,3 +383,50 @@ fn a_search_goes_on_beside_devices() {
     let wanted = address_of(&mouse);
     world.wait_for(20_000, |news| matches!(news, News::Connected { address, .. } if *address == wanted));
 }
+
+/// Mice that were paired and have to be called, of which only the last is there.
+fn mice(count: u8) -> (World, Vec<Device>) {
+    let (world, _, mouse) = both();
+    let bond = world.host.bonds().find(|bond| bond.address == address_of(&mouse)).unwrap().clone();
+    let mice: Vec<Device> = (0..count)
+        .map(|index| {
+            let mut mouse = mouse.clone();
+            (mouse.address[1], mouse.key, mouse.is_there) = (index, Some(bond.key.0), index == count - 1);
+            mouse
+        })
+        .collect();
+    let mut world = World::new(Make::modern(), mice.clone());
+    for mouse in &mice {
+        world.order(Order::Know(Bond {
+            address: address_of(mouse),
+            ..bond.clone()
+        }));
+    }
+    (world, mice)
+}
+
+#[test]
+fn the_one_that_waits_longest_is_called_first() {
+    let (mut world, mice) = mice(5);
+    world.order(Order::On);
+    // An adapter calls for five seconds until it gives up.
+    world.run(4 * 5500 + 1500);
+    assert!(world.host.is_connected(address_of(&mice[4])), "{:?}", world.news);
+}
+
+#[test]
+fn a_search_does_not_wait_for_those_that_are_away() {
+    let (mut world, _) = mice(6);
+    world.adapter.devices[5].is_there = false;
+    world.adapter.devices.push(keyboard());
+    world.order(Order::On);
+    world.run(100);
+    world.order(Order::Scan);
+    world.run(7500);
+    assert!(world.neighbour("K480").is_some());
+    // And they are still called in between.
+    let calls = |world: &World| world.adapter.heard.iter().filter(|&&opcode| opcode == 0x0405).count();
+    let before = calls(&world);
+    world.run(60_000);
+    assert!(calls(&world) >= before + 4);
+}

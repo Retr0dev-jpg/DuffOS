@@ -317,3 +317,32 @@ fn an_adapter_that_talks_nonsense() {
         }
     }
 }
+
+/// Adapters of the first years take no choice of events, or none with events
+/// that came later.
+#[test]
+fn an_adapter_that_does_not_let_events_be_chosen() {
+    for features in [Make::old().features, Make::modern().features] {
+        let mut make = Make::old().with(0x0C01, Manner::Refuses(0x12));
+        make.features = features;
+        let mut world = World::on(make, vec![Device::new(1, KEYBOARD, "K480")]);
+        // What it would not report is not switched on.
+        assert!(!world.adapter.simple_pairing && world.adapter.inquiry_mode < 2);
+        world.order(Order::Scan);
+        world.wait_for(10_000, |news| matches!(news, News::Seen(seen) if seen.name.as_deref() == Some("K480")));
+    }
+    let world = World::on(Make::old(), Vec::new());
+    assert_eq!(world.adapter.event_mask >> 0x2C, 0, "nothing of Bluetooth 2.1");
+}
+
+#[test]
+fn off_ends_the_search_too() {
+    let mut world = World::new(Make::modern(), Vec::new());
+    world.order(Order::On);
+    world.order(Order::Scan);
+    world.order(Order::Off);
+    world.wait_for(1000, |news| *news == News::Stopped);
+    world.order(Order::On);
+    world.run(1000);
+    assert!(!world.adapter.heard.contains(&INQUIRY));
+}

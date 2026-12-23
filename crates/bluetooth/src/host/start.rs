@@ -64,7 +64,8 @@ impl Step {
     }
 
     /// Whether an adapter that does not do this is of no use. The specification
-    /// has had all of these since its beginning.
+    /// has had all of these since its beginning. The last one some refuse all the
+    /// same, and get by without it, but none may keep silent about it.
     fn is_needed(self) -> bool {
         self <= Self::Events
     }
@@ -120,7 +121,7 @@ impl Host {
             Step::Features => Some(Command::ReadFeatures),
             Step::Buffers => Some(Command::ReadBuffers),
             Step::Address => Some(Command::ReadAddress),
-            Step::Events => Some(Command::ChooseEvents),
+            Step::Events => Some(Command::ChooseEvents(self.features)),
             Step::Pairing => if_it_can(Features::SIMPLE_PAIRING, Command::AllowSimplePairing),
             Step::Found => if_it_can(Features::EXTENDED_INQUIRY, Command::ReportFound(Detail::Extended))
                 .or_else(|| if_it_can(Features::STRENGTH, Command::ReportFound(Detail::WithStrength))),
@@ -148,6 +149,12 @@ impl Host {
 
     pub(super) fn on_start_answer(&mut self, step: Step, result: Result<&[u8], Status>) {
         match result {
+            // Adapters of the first years do not let anybody choose, and report what
+            // Bluetooth 2.0 has. What came later would go unheard, so it is not
+            // switched on.
+            Err(_) if step == Step::Events => {
+                self.features = self.features.without(Features::EXTENDED_INQUIRY).without(Features::SIMPLE_PAIRING);
+            }
             // What an adapter does not have to be able to do it may refuse.
             Err(_) if !step.is_needed() => {}
             // Every adapter knows the others. One that does not know them is
@@ -231,6 +238,7 @@ impl Host {
     }
 
     pub(super) fn turn_off(&mut self) {
+        self.stop_scan();
         match self.power {
             Power::Off => self.news.push_back(News::Stopped),
             Power::Starting(_) => {
@@ -238,7 +246,6 @@ impl Host {
                 self.power = Power::Stopping { until: self.now };
             }
             Power::On { .. } => {
-                self.stop_scan();
                 self.leave_all();
                 self.power = Power::Stopping {
                     until: self.after(STOP_MS),

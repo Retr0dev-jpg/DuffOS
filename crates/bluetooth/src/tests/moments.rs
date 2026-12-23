@@ -484,3 +484,79 @@ fn off_with_a_device() {
         assert_eq!(world.news(), [News::Lost { address, why }, News::Stopped]);
     }
 }
+
+/// Both ends begin to encrypt at the same moment, as a keyboard likes to do that
+/// has called: the wish from here is refused, and it is encrypted all the same.
+#[test]
+fn encryption_that_both_ends_begin() {
+    let bonds = bonds();
+    let device = keyboard();
+    let address = bonds[0].address;
+    let proven = |world: &mut ByHand| {
+        world.told();
+        world.event(0x04, &[&device.address, &[0x40, 0x25, 0, 1]]);
+        world.connected(&device, 5);
+        world.event(0x06, &[&[0, 5, 0]]);
+        for opcode in [0x0409_u16, 0x0411] {
+            let command = world.next_command().unwrap();
+            assert_eq!(command[..2], opcode.to_le_bytes());
+            world.answer(&command, 0);
+        }
+        let encrypt = world.next_command().unwrap();
+        assert_eq!(encrypt[..2], [0x13, 0x04]);
+        encrypt
+    };
+    // The device was faster, and the adapter does not take the command any more.
+    let mut world = ByHand::new(&bonds[..1]);
+    let encrypt = proven(&mut world);
+    world.event(0x08, &[&[0, 5, 0, 1]]);
+    world.answer(&encrypt, 0x0C);
+    assert_eq!(world.told(), [KEY_SIZE]);
+    // It has taken the command, and the two have met on the way.
+    let mut world = ByHand::new(&bonds[..1]);
+    let encrypt = proven(&mut world);
+    world.answer(&encrypt, 0);
+    world.event(0x08, &[&[0x23, 5, 0, 0]]);
+    world.event(0x08, &[&[0, 5, 0, 1]]);
+    assert_eq!(world.told(), [KEY_SIZE]);
+    world.run(1000);
+    assert_eq!(world.told(), []);
+    world.open_channels(5);
+    assert!(is_connected(&world.news(), address));
+    // A wish that was refused changes nothing later on either.
+    world.event(0x08, &[&[0x2A, 5, 0, 0]]);
+    assert_eq!((world.told(), world.news()), (vec![], vec![]));
+    // The device gives way, too: it is tried again, but not for ever.
+    let mut world = ByHand::new(&bonds[..1]);
+    let encrypt = proven(&mut world);
+    world.answer(&encrypt, 0);
+    for _ in 0..5 {
+        world.event(0x08, &[&[0x23, 5, 0, 0]]);
+        assert_eq!(world.told(), []);
+        world.run(200);
+        assert_eq!(world.told(), [0x0413]);
+    }
+    world.event(0x08, &[&[0x23, 5, 0, 0]]);
+    assert_eq!(world.told(), [DISCONNECT]);
+    assert_eq!(world.news(), [News::NotUsed { address, why: Why::NotEncrypted }]);
+    // Any other error is the end of it.
+    let mut world = ByHand::new(&bonds[..1]);
+    let encrypt = proven(&mut world);
+    world.answer(&encrypt, 0);
+    world.event(0x08, &[&[0x25, 5, 0, 0]]);
+    assert_eq!(world.told(), [DISCONNECT]);
+    assert_eq!(world.news(), [News::NotUsed { address, why: Why::NotEncrypted }]);
+}
+
+/// What was paired before is handed over while the same device is being paired.
+#[test]
+fn a_device_that_is_known_twice() {
+    let bonds = bonds();
+    let device = mouse();
+    let mut world = World::on(Make::modern(), vec![device.clone()]);
+    world.pair(&device);
+    world.order(Order::Know(bonds[1].clone()));
+    world.wait_connected(&device);
+    assert_eq!(world.host.bonds().count(), 1);
+    assert_eq!(Some(world.host.bonds().next().unwrap().key.0), world.adapter.devices[0].key, "the newer key counts");
+}

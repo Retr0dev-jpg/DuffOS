@@ -130,6 +130,10 @@ impl Features {
     pub(crate) fn has(self, bit: u32) -> bool {
         self.0 >> bit & 1 != 0
     }
+
+    pub(crate) fn without(self, bit: u32) -> Self {
+        Self(self.0 & !(1 << bit))
+    }
 }
 
 /// How a device is called that was found: it answers in turns, and whoever knows
@@ -172,8 +176,9 @@ pub(crate) enum Command {
     ReadFeatures,
     ReadBuffers,
     ReadAddress,
-    /// Which events it is to report: those of [`Event`].
-    ChooseEvents,
+    /// Which events it is to report: those of [`Event`] that an adapter with these
+    /// abilities knows. An old one can refuse all of them for one that is not.
+    ChooseEvents(Features),
     AllowSimplePairing,
     ReportFound(Detail),
     SetName(String),
@@ -270,7 +275,7 @@ impl Command {
             Self::NothingElse(_) => opcode(LINK, 0x33),
             Self::MayNotPair(_) => opcode(LINK, 0x34),
             Self::AllowOnLinks { .. } => opcode(POLICY, 0x0F),
-            Self::ChooseEvents => opcode(BASEBAND, 0x01),
+            Self::ChooseEvents(_) => opcode(BASEBAND, 0x01),
             Self::Reset => opcode(BASEBAND, 0x03),
             Self::SetName(_) => opcode(BASEBAND, 0x13),
             Self::AllowCalls(_) => opcode(BASEBAND, 0x1A),
@@ -309,7 +314,7 @@ impl Command {
             | Self::ReadBuffers
             | Self::ReadAddress
             | Self::InquiryCancel => Vec::new(),
-            Self::ChooseEvents => event::mask().to_le_bytes().to_vec(),
+            Self::ChooseEvents(features) => event::mask(*features).to_le_bytes().to_vec(),
             Self::AllowSimplePairing => vec![1],
             Self::ReportFound(detail) => vec![*detail as u8],
             Self::SetName(name) => {
@@ -389,6 +394,8 @@ const MAX_CODE_BYTES: usize = 16;
 
 /// The numbers of the events that are understood here.
 mod event {
+    use super::Features;
+
     pub const INQUIRY_COMPLETE: u8 = 0x01;
     pub const INQUIRY_RESULT: u8 = 0x02;
     pub const CONNECTED: u8 = 0x03;
@@ -439,9 +446,23 @@ mod event {
         NUMBER_TO_TYPE,
     ];
 
-    /// A bit for each of them: the event with the number one is bit zero.
-    pub fn mask() -> u64 {
-        ALL.iter().fold(0, |mask, code| mask | 1 << (code - 1))
+    /// The ability without which an adapter does not know an event.
+    fn needs(code: u8) -> Option<u32> {
+        match code {
+            INQUIRY_RESULT_WITH_STRENGTH => Some(Features::STRENGTH),
+            EXTENDED_INQUIRY_RESULT => Some(Features::EXTENDED_INQUIRY),
+            ABILITIES_WANTED | ABILITIES | CONFIRMATION_WANTED | NUMBER_WANTED | SOMETHING_ELSE_WANTED | NUMBER_TO_TYPE => {
+                Some(Features::SIMPLE_PAIRING)
+            }
+            _ => None,
+        }
+    }
+
+    /// A bit for each of them that the adapter knows: the event with the number one
+    /// is bit zero.
+    pub fn mask(features: Features) -> u64 {
+        let known = ALL.iter().filter(|&&code| needs(code).is_none_or(|bit| features.has(bit)));
+        known.fold(0, |mask, code| mask | 1 << (code - 1))
     }
 }
 
