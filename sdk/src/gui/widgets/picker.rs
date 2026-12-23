@@ -406,14 +406,18 @@ impl Panel for FilePicker {
         self.name.paint(painter);
         let accept = self.button_rect(PickButton::Accept);
         if !self.remark.is_empty() {
-            painter.text_fitted(
-                left,
-                text_y(accept),
-                self.remark,
-                accept.x - 10 - left,
-                theme::DANGER,
-                Weight::Regular,
-            );
+            // Beside the buttons there is room for two lines.
+            let room = accept.x - 10 - left;
+            let mut lines = wrap(self.remark, (room / CELL).max(1) as usize);
+            if lines.len() > 2 {
+                let rest = lines.split_off(1).join(" ");
+                lines.push(rest);
+            }
+            let first = text_y(accept) - (lines.len() as i32 - 1) * CELL_H as i32 / 2;
+            for (index, line) in lines.iter().enumerate() {
+                let y = first + index as i32 * CELL_H as i32;
+                painter.text_fitted(left, y, line, room, theme::DANGER, Weight::Regular);
+            }
         }
         for (which, label, look) in [
             (PickButton::Accept, self.accept_label(), Look::Primary),
