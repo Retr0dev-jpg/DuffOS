@@ -2,14 +2,14 @@
 
 use alloc::vec::Vec;
 
-use super::Duff;
 use super::layout::{BLOCK_BYTES, Block};
 use super::node::Node;
 use super::store::{Change, Part};
-use crate::FsError;
+use super::{Duff, describe};
 use crate::block::BlockDevice;
 use crate::bytes::{put_u32, u32_at};
 use crate::name::names_equal;
+use crate::{FsError, Metadata};
 
 /// How many names one block of a folder has room for.
 const PLACES: usize = 510;
@@ -121,8 +121,9 @@ impl<D: BlockDevice> Duff<D> {
         unread.map_or(Ok(None), Err)
     }
 
-    /// Everything in a folder.
-    pub(super) fn children(&mut self, folder: &Node) -> Result<Vec<Node>, FsError> {
+    /// Everything in a folder. There can be very much of it, so the nodes
+    /// themselves, which are several times as large, are not kept.
+    pub(super) fn children(&mut self, folder: &Node) -> Result<Vec<Metadata>, FsError> {
         let none = Change::default();
         let is_known = self.needs_check();
         let mut children = Vec::new();
@@ -134,7 +135,7 @@ impl<D: BlockDevice> Duff<D> {
             };
             for number in numbers {
                 match self.child(&none, folder.number, number) {
-                    Ok(child) => children.push(child),
+                    Ok(child) => children.push(describe(&child)),
                     Err(FsError::Corrupt(_)) if is_known => {}
                     Err(error) => return Err(error),
                 }

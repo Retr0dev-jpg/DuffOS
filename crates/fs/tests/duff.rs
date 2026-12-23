@@ -443,6 +443,19 @@ fn bytes_are_found_and_changed_where_they_are() {
     assert!(!volume.health().unsynced, "nothing was written");
     assert!(read_all(&mut volume, "/file.bin") == contents);
     assert!(read_all(&mut volume, "/other.bin") == other);
+
+    // More than goes into one request, from any place to any other.
+    let mut large = rng.bytes(500_000);
+    volume.write("/large.bin", &large, WriteMode::Replace).unwrap();
+    for _ in 0..60 {
+        let offset = rng.below(large.len());
+        let length = rng.below(large.len() - offset) + 1;
+        let (offset, length) = if rng.chance(30) { (offset / 512 * 512, length) } else { (offset, length) };
+        let data = rng.bytes(length);
+        volume.overwrite("/large.bin", offset as u64, &data).unwrap();
+        large[offset..offset + length].copy_from_slice(&data);
+        assert!(read_all(&mut volume, "/large.bin") == large, "{length} bytes at {offset}");
+    }
     unmount(volume);
 }
 

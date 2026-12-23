@@ -556,25 +556,46 @@ impl<D: BlockDevice> Duff<D> {
         }
         self.forget_sums(node.number)?;
         let contents = self.take_contents(&node)?;
-        let sector = SECTOR_SIZE as u64;
         let mut left = data;
         for (place, bytes) in contents.places(offset, data.len() as u64) {
             let (part, rest) = left.split_at(bytes as usize);
-            let (start, end) = (place / sector * sector, (place + bytes).next_multiple_of(sector));
-            let mut around = vec![0u8; (end - start) as usize];
-            // The first and the last sector may have bytes that stay.
-            if start != place {
-                self.store.read_bytes(start, &mut around[..SECTOR_SIZE])?;
-            }
-            if end != place + bytes {
-                let last = around.len() - SECTOR_SIZE;
-                self.store.read_bytes(end - sector, &mut around[last..])?;
-            }
-            around[(place - start) as usize..][..part.len()].copy_from_slice(part);
-            self.store.write_sectors(start / sector, &around)?;
+            self.write_over(place, part)?;
             left = rest;
         }
         self.last_file = Some((node.number, contents));
+        Ok(())
+    }
+
+    /// Changes bytes where they are, and nothing else in the sectors they are
+    /// in.
+    fn write_over(&mut self, mut place: u64, mut data: &[u8]) -> Result<(), FsError> {
+        const SECTOR: u64 = SECTOR_SIZE as u64;
+        while !data.is_empty() {
+            let in_front = (place % SECTOR) as usize;
+            let whole = data.len() / SECTOR_SIZE * SECTOR_SIZE;
+            let written = if in_front == 0 && whole > 0 && (whole == data.len() || data.len() > REQUEST_BYTES) {
+                self.store.write_sectors(place / SECTOR, &data[..whole])?;
+                whole
+            } else {
+                let written = data.len().min(REQUEST_BYTES - in_front);
+                let end = in_front + written;
+                let mut around = vec![0u8; end.next_multiple_of(SECTOR_SIZE)];
+                let start = place - in_front as u64;
+                // The first and the last sector may have bytes that stay.
+                if in_front > 0 {
+                    self.store.read_bytes(start, &mut around[..SECTOR_SIZE])?;
+                }
+                let last = around.len() - SECTOR_SIZE;
+                if end < around.len() && (last > 0 || in_front == 0) {
+                    self.store.read_bytes(start + last as u64, &mut around[last..])?;
+                }
+                around[in_front..end].copy_from_slice(&data[..written]);
+                self.store.write_sectors(start / SECTOR, &around)?;
+                written
+            };
+            place += written as u64;
+            data = &data[written..];
+        }
         Ok(())
     }
 
@@ -745,7 +766,7 @@ impl<D: BlockDevice> FileSystem for Duff<D> {
     fn list(&mut self, path: &str) -> Result<Vec<Metadata>, FsError> {
         let folder = self.resolve_folder(&path::normalize(path::ROOT, path));
         let children = folder.and_then(|folder| self.children(&folder));
-        Ok(self.noted(children)?.iter().map(describe).collect())
+        self.noted(children)
     }
 
     fn metadata(&mut self, path: &str) -> Result<Metadata, FsError> {

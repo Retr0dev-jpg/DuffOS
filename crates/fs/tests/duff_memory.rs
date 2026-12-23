@@ -122,6 +122,10 @@ fn memory_stays_within_its_limits() {
     let (most, _) = measure("read 32 MiB", || assert_eq!(volume.read_at("/large", 0, &mut data), Ok(32 * MIB)));
     assert!(most < 100, "{most} KiB for reading");
 
+    // Nor are they where they are changed in place.
+    let (most, _) = measure("change 30 MiB in place", || volume.overwrite("/large", 1001, &data[..30 * MIB]).unwrap());
+    assert!(most < 300, "{most} KiB for changing");
+
     // Blocks that were read are kept up to a limit: 4 MiB, and what it takes
     // to keep account of them.
     measure("make 40,000 files", || {
@@ -144,6 +148,18 @@ fn memory_stays_within_its_limits() {
     assert!((3000..4500).contains(&left), "{left} KiB kept of what was read");
     let (_, left) = measure("list them again", || list_all(&mut volume));
     assert!(left < 300, "{left} KiB more the second time");
+
+    // One folder with very many files: no more than what is returned, and that
+    // twice while it grows.
+    volume.create_dir("/many").unwrap();
+    for file in 0..20_000 {
+        volume.write(&format!("/many/{file}"), b"", WriteMode::Replace).unwrap();
+    }
+    volume.settle().unwrap();
+    let list_many = |volume: &mut Duff<Aside>| assert_eq!(volume.list("/many").unwrap().len(), 20_000);
+    list_many(&mut volume);
+    let (most, _) = measure("list 20,000 files in one folder", || list_many(&mut volume));
+    assert!(most < 5000, "{most} KiB for a list");
 
     // Every change alters another block, and the log is filled up to the
     // moment at which it is emptied: 6,144 blocks.
