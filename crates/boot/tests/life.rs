@@ -1,0 +1,319 @@
+//! The life of an installed system on a real EFI partition, with the power cut
+//! at every moment of it.
+//!
+//! The story is taken once on a disk that writes down what it is told. Then the
+//! power goes after each thing the disk was told, and what may be on the medium
+//! at that moment is started: by a boot manager that does what the record says,
+//! and by kernels that work or do not. Wherever the cut was, a kernel that works
+//! runs after two starts, without a question to anybody.
+
+use std::cell::RefCell;
+use std::collections::{BTreeSet, HashMap};
+use std::rc::Rc;
+
+use duffos_boot::record::{AskWhy, Choice, Next, Record, Start};
+use duffos_boot::volume;
+use duffos_fs::block::{BlockDevice, BlockError, SECTOR_SIZE, check_range};
+use duffos_fs::fat32::{Fat32, Format, format};
+use duffos_fs::gpt::Guid;
+use duffos_fs::{FileSystem, Timestamp};
+
+type Sector = [u8; SECTOR_SIZE];
+
+/// A disk that writes down what it is told. A clone is the same disk.
+#[derive(Clone)]
+struct Disk {
+    empty: Rc<Vec<u8>>,
+    changed: Rc<RefCell<HashMap<u64, Sector>>>,
+    told: Rc<RefCell<Vec<Event>>>,
+    /// The disk has brought its cache to the medium in any order, and the
+    /// power went in the middle of that.
+    in_any_order: bool,
+}
+
+#[derive(Clone)]
+enum Event {
+    Write(u64, Rc<[u8]>),
+    Flush,
+}
+
+impl Disk {
+    fn new(empty: &Rc<Vec<u8>>, changed: HashMap<u64, Sector>) -> Self {
+        Self {
+            empty: empty.clone(),
+            changed: Rc::new(RefCell::new(changed)),
+            told: Rc::default(),
+            in_any_order: false,
+        }
+    }
+}
+
+fn put(changed: &mut HashMap<u64, Sector>, lba: u64, data: &[u8]) {
+    for (index, sector) in data.as_chunks().0.iter().enumerate() {
+        changed.insert(lba + index as u64, *sector);
+    }
+}
+
+impl BlockDevice for Disk {
+    fn sector_count(&self) -> u64 {
+        (self.empty.len() / SECTOR_SIZE) as u64
+    }
+
+    fn read(&mut self, lba: u64, buffer: &mut [u8]) -> Result<(), BlockError> {
+        check_range(self.sector_count(), lba, buffer.len())?;
+        let changed = self.changed.borrow();
+        for (index, sector) in buffer.as_chunks_mut::<SECTOR_SIZE>().0.iter_mut().enumerate() {
+            let lba = lba + index as u64;
+            match changed.get(&lba) {
+                Some(changed) => *sector = *changed,
+                None => sector.copy_from_slice(&self.empty[lba as usize * SECTOR_SIZE..][..SECTOR_SIZE]),
+            }
+        }
+        Ok(())
+    }
+
+    fn write(&mut self, lba: u64, data: &[u8]) -> Result<(), BlockError> {
+        check_range(self.sector_count(), lba, data.len())?;
+        put(&mut self.changed.borrow_mut(), lba, data);
+        self.told.borrow_mut().push(Event::Write(lba, data.into()));
+        Ok(())
+    }
+
+    fn flush(&mut self) -> Result<(), BlockError> {
+        self.told.borrow_mut().push(Event::Flush);
+        Ok(())
+    }
+}
+
+fn clock() -> Timestamp {
+    Timestamp { year: 2027, ..Timestamp::EPOCH }
+}
+
+/// An empty EFI partition, as small as FAT32 can be.
+fn empty_partition() -> Rc<Vec<u8>> {
+    let mut disk = duffos_fs::block::MemoryDisk::new(34 * 2048);
+    let wanted = Format { label: "EFI", serial: 1, hidden_sectors: 2048, cluster_bytes: Some(512), made: clock() };
+    format(&mut disk, &wanted, &mut |_, _| {}).unwrap();
+    Rc::new(disk.into_vec())
+}
+
+const ROOT: Guid = Guid::DUFFOS_DATA;
+
+/// The kernel of a version: some bytes nobody else has.
+fn kernel_of(version: &str) -> Vec<u8> {
+    let seed = version.bytes().fold(7u32, |sum, byte| sum.wrapping_mul(31).wrapping_add(byte.into()));
+    (0..20_000u32).map(|at| (at.wrapping_mul(seed) >> 9) as u8).collect()
+}
+
+/// Versions with a zero at the end work; others do not get to the desktop.
+fn works(version: &str) -> bool {
+    version.ends_with('0')
+}
+
+/// The system mounts the partition and checks it if that is due. The check may
+/// find a kernel that was being written and is not whole, which it does not put
+/// right today; the record can be written nevertheless.
+fn mount(disk: &Disk) -> Fat32<Disk> {
+    let mut volume = Fat32::mount(disk.clone(), clock).unwrap();
+    if volume.was_dirty() {
+        let damage = volume.check().unwrap().damage;
+        assert!(damage.is_none() || disk.in_any_order, "{damage:?}");
+    }
+    volume
+}
+
+/// What the record names is there: an update is entered only when its kernel is
+/// on the medium, or the user would hear that it has failed.
+fn names_what_is_there(disk: &Disk) -> bool {
+    let mut volume = Fat32::mount(disk.clone(), clock).unwrap();
+    let kernels = volume::kernels(&mut volume).unwrap_or_default();
+    let Ok(record) = volume::read_record(&mut volume) else {
+        return true;
+    };
+    [record.current(), record.trying()].iter().flatten().all(|version| kernels.iter().any(|kernel| kernel == version))
+}
+
+/// The boot manager: what it finds, and what comes of it. A question nobody
+/// answers is an answer, too.
+fn boot(disk: &Disk) -> (Option<AskWhy>, Option<Start>) {
+    let mut volume = Fat32::mount(disk.clone(), clock).unwrap();
+    // A folder that was just being made may not be whole. Then there is nothing
+    // in it either.
+    let kernels = volume::kernels(&mut volume).unwrap_or_default();
+    let before = volume::read_record(&mut volume).ok();
+    let mut record = before.clone().unwrap_or_else(Record::lost);
+    let (why, start) = match record.next(false, &kernels) {
+        Next::Start(start) => (None, Some(start)),
+        Next::Ask { why, .. } => (Some(why), record.choose(&Choice::Normal, &kernels)),
+    };
+    if start.is_some() && before.as_ref() != Some(&record) {
+        // If it cannot be written, the kernel is started all the same.
+        let written = volume::write_record(&mut volume, &record);
+        assert!(written.is_ok() || before.is_none(), "{written:?}");
+    }
+    if let Some(start) = &start {
+        // What has the name of a kernel is a whole one.
+        let path = volume::kernel_path(&start.version);
+        let expected = kernel_of(&start.version);
+        let mut found = vec![0; expected.len() + 1];
+        assert_eq!(volume.read_at(&path, 0, &mut found).unwrap(), expected.len(), "{path}");
+        assert_eq!(found[..expected.len()], expected, "{path}");
+    }
+    (why, start)
+}
+
+/// The kernel that was started, if it gets that far.
+fn run(disk: &Disk, start: &Start) {
+    if works(&start.version) {
+        change(disk, |record, _| record.started_well(&start.version, start.options.safe));
+    }
+}
+
+/// Changes the record from the running system.
+fn change(disk: &Disk, change: impl FnOnce(&mut Record, &[String]) -> bool) {
+    let mut volume = mount(disk);
+    let kernels = volume::kernels(&mut volume).unwrap();
+    let mut record = volume::read_record(&mut volume).unwrap();
+    if change(&mut record, &kernels) {
+        volume::write_record(&mut volume, &record).unwrap();
+    }
+    volume.unmount().unwrap();
+}
+
+/// One start as it is, to the desktop or not that far.
+fn start(disk: &Disk) {
+    let (why, start) = boot(disk);
+    assert_eq!(why, None);
+    run(disk, &start.unwrap());
+}
+
+fn install(disk: &Disk) {
+    let mut volume = mount(disk);
+    volume::write_kernel(&mut volume, "0.6.0", &kernel_of("0.6.0")).unwrap();
+    volume::write_record(&mut volume, &Record::new("0.6.0", ROOT).unwrap()).unwrap();
+    volume.unmount().unwrap();
+}
+
+fn update(disk: &Disk, version: &str) {
+    let mut volume = mount(disk);
+    let mut record = volume::read_record(&mut volume).unwrap();
+    volume::remove_other_kernels(&mut volume, &record).unwrap();
+    volume::write_kernel(&mut volume, version, &kernel_of(version)).unwrap();
+    assert!(record.try_version(version));
+    volume::write_record(&mut volume, &record).unwrap();
+    volume.unmount().unwrap();
+}
+
+/// What a story leaves behind: the version that runs when all is over, and
+/// how many starts it took. No version that does not work is started twice,
+/// and none without a way back.
+fn outcome(disk: &Disk, may_ask: bool) -> Option<(String, usize)> {
+    let mut failed = BTreeSet::new();
+    for starts in 1..=3 {
+        let (why, start) = boot(disk);
+        assert!(why.is_none() || may_ask, "it asks: {why:?}");
+        let start = start?;
+        run(disk, &start);
+        if works(&start.version) {
+            let mut volume = mount(disk);
+            let record = volume::read_record(&mut volume).unwrap();
+            assert_eq!(record.current(), Some(start.version.as_str()));
+            // The user hears of the one that failed.
+            assert!(failed.is_empty() || start.options.refused.as_ref() == failed.first());
+            return Some((start.version, starts));
+        }
+        assert!(start.options.trial.as_deref().is_some_and(works), "{start:?}");
+        assert!(failed.insert(start.version), "started twice");
+    }
+    panic!("three starts, and nothing works");
+}
+
+type Act = (&'static str, fn(&Disk));
+
+const STORY: [Act; 13] = [
+    ("install", install),
+    ("the first start", start),
+    ("an update that does not work", |disk| update(disk, "0.7.1")),
+    ("it is tried", start),
+    ("the old one is back", start),
+    ("an update that works", |disk| update(disk, "0.7.0")),
+    ("it is tried, too", start),
+    ("every day", start),
+    ("another update", |disk| update(disk, "0.8.0")),
+    ("it is tried as well", start),
+    ("going back", |disk| change(disk, Record::go_back)),
+    ("the version before", start),
+    ("one more that does not work", |disk| update(disk, "0.9.1")),
+];
+
+#[test]
+fn the_power_goes_at_any_moment() {
+    let empty = empty_partition();
+    let disk = Disk::new(&empty, HashMap::new());
+    // Where each act ends, and what comes of the story if it ends there.
+    let mut ends = vec![0];
+    let mut outcomes = vec![None];
+    for (_, act) in STORY {
+        act(&disk);
+        ends.push(disk.told.borrow().len());
+        outcomes.push(outcome(&Disk::new(&empty, disk.changed.borrow().clone()), false));
+    }
+    let versions: Vec<_> = outcomes.iter().flatten().map(|(version, starts)| (version.as_str(), *starts)).collect();
+    assert_eq!(
+        versions,
+        [
+            ("0.6.0", 1), ("0.6.0", 1), ("0.6.0", 2), ("0.6.0", 1), ("0.6.0", 1), ("0.7.0", 1), ("0.7.0", 1), ("0.7.0", 1),
+            ("0.8.0", 1), ("0.8.0", 1), ("0.7.0", 1), ("0.7.0", 1), ("0.7.0", 2)
+        ]
+    );
+
+    let told = disk.told.borrow().clone();
+    let mut state = 0x9E37_79B9_7F4A_7C15u64;
+    let mut medium = HashMap::new();
+    let mut pending: Vec<(u64, Rc<[u8]>)> = Vec::new();
+    let mut cuts = 0;
+    for count in 0..=told.len() {
+        match count.checked_sub(1).map(|last| &told[last]) {
+            None => {}
+            Some(Event::Write(lba, data)) => pending.push((*lba, data.clone())),
+            Some(Event::Flush) => pending.drain(..).for_each(|(lba, data)| put(&mut medium, lba, &data)),
+        }
+        let act = ends.iter().rposition(|end| *end <= count).unwrap();
+        // The disk has done all it was told, nothing since the last flush, or
+        // any part of that.
+        for loss in 0..if pending.is_empty() { 1 } else { 34 } {
+            let mut left = medium.clone();
+            for (lba, data) in &pending {
+                for (index, sector) in data.chunks(SECTOR_SIZE).enumerate() {
+                    state ^= state << 13;
+                    state ^= state >> 7;
+                    state ^= state << 17;
+                    if loss == 0 || loss > 1 && state >> 32 & 1 == 1 {
+                        put(&mut left, lba + index as u64, sector);
+                    }
+                }
+            }
+            cuts += 1;
+            let what = STORY.get(act).map_or("the end", |(what, _)| what);
+            let left = Disk { in_any_order: loss > 1, ..Disk::new(&empty, left) };
+            // Before the system is installed there may be nothing yet, or a
+            // kernel and no record. A disk that brings its cache to the medium
+            // in any order can leave a file that is not whole there; whatever
+            // is started then, the installation is done again.
+            if act == 0 && left.in_any_order {
+                boot(&left);
+                continue;
+            }
+            assert!(names_what_is_there(&left), "{what}, after {count} of {} (loss {loss})", told.len());
+            let found = outcome(&left, act == 0).map(|(version, _)| version);
+            let version = |at: usize| outcomes.get(at).cloned().flatten().map(|(version, _)| version);
+            // Who switches off in the middle of the first start of a new
+            // version gets the old one: nobody can tell that from a failure.
+            let is_expected = found == version(act)
+                || found == version(act + 1)
+                || what.starts_with("it is tried") && found == version(act - 1);
+            assert!(is_expected, "{what}, after {count} of {} (loss {loss}): {found:?}", told.len());
+        }
+    }
+    assert!(cuts > 2000, "{cuts}");
+}

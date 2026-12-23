@@ -1,0 +1,479 @@
+//! The boot record: which version of DuffOS is started, and every decision
+//! that hangs on how the last starts went.
+//!
+//! It is a file of exactly 512 bytes on the EFI partition, one sector, which a
+//! disk writes as a whole or not at all: after a power cut there is the old
+//! record or the new one. It is text, so that it can be read from any system:
+//!
+//! ```text
+//! DuffOS boot record 1
+//! current = 0.7.0          the version that is used
+//! previous = 0.6.0         the one before it, to which one can go back
+//! trying =                 an update that has not been started yet
+//! tried =                  a version whose first start is under way, or failed
+//! unfinished = 0           starts in a row that did not get to the desktop
+//! once =                   for one start: safe, recovery, choices, previous, check
+//! wait = 0                 seconds the choices are shown at every start
+//! entry = done             or wanted: the entry in the firmware is still to be made
+//! root = 6F1C0A52-...      the partition with the system
+//! oldest = 0.7.0           the oldest version that can read what is on it
+//! check = 4F2A91C3         the CRC-32 of everything above; then blanks
+//! ```
+//!
+//! The boot manager asks [`Record::next`] what to do, writes the record if it
+//! has changed, and does it. If the choices have to be shown, it shows
+//! [`Record::offers`], and [`Record::choose`] says what comes of the answer.
+//! Showing them changes nothing: whoever does not answer gets the start there
+//! would have been without the question.
+//!
+//! # How a new version is tried
+//!
+//! The update writes `trying`. The boot manager moves it to `tried` *before* it
+//! starts the version, so that whatever happens then, even in its first
+//! instruction, the next start finds it there and takes the old version again.
+//! The new version has proved itself when it calls [`Record::started_well`].
+//! One failure is enough: a fault in a new version is nearly always there every
+//! time, and it can be tried again from the page of the updates.
+//!
+//! # What is wrong in a record
+//!
+//! A record whose checksum is wrong is not used at all. One field that makes no
+//! sense takes nothing else with it, and counts as if nothing stood there: it
+//! can only come from a version that knows more than this one, or from
+//! somebody who has changed the file and worked out the checksum. Lines this
+//! version does not know are written back as they were, because during an
+//! update, and after going back, two versions use the same record.
+
+mod text;
+
+use alloc::string::String;
+use alloc::vec::Vec;
+use core::cmp::Ordering;
+
+use duffos_fs::gpt::Guid;
+use duffos_pack::{compare_versions, is_version};
+
+pub use text::{RECORD_BYTES, RecordError};
+
+use crate::options::Options;
+
+/// The most seconds the choices are shown at every start.
+pub const LONGEST_WAIT: u8 = 60;
+/// Seconds the choices are shown at every start on a computer with another
+/// system beside DuffOS.
+pub const WAIT_BESIDE_OTHERS: u8 = 5;
+/// After this many starts in a row that did not get to the desktop, the next
+/// one asks.
+const UNFINISHED_TO_ASK: u8 = 2;
+/// Seconds before DuffOS starts by itself where somebody asked for the
+/// choices, or where they are shown because something is wrong.
+const LONG_WAIT: u8 = 30;
+/// The same where nothing but the record or a kernel is missing.
+const MEDIUM_WAIT: u8 = 10;
+
+/// The boot record.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Record {
+    current: Option<String>,
+    previous: Option<String>,
+    trying: Option<String>,
+    tried: Option<String>,
+    unfinished: u8,
+    once: Option<Once>,
+    wait: u8,
+    entry_wanted: bool,
+    root: Option<Guid>,
+    oldest: Option<String>,
+    /// Lines of a later version, each with its end.
+    unknown: String,
+}
+
+/// What can be asked for the next start only.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Once {
+    Safe,
+    Recovery,
+    /// The choices are shown.
+    Choices,
+    /// The version before is started.
+    Previous,
+    /// The volume is checked even if it says that nothing is wrong with it.
+    Check,
+}
+
+/// What the boot manager does.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Next {
+    Start(Start),
+    /// Shows the choices, and does [`Choice::Normal`] if nobody has chosen
+    /// anything after some time.
+    Ask {
+        why: AskWhy,
+        /// The choice that is marked at first.
+        marked: Choice,
+        seconds: u8,
+    },
+}
+
+/// A kernel and what it is told.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Start {
+    pub version: String,
+    pub options: Options,
+}
+
+/// Why the choices are shown.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AskWhy {
+    /// Somebody pressed a key.
+    Key,
+    /// It was asked for before the computer was restarted.
+    AskedBefore,
+    /// They are shown at every start.
+    Always,
+    /// This many starts in a row did not get to the desktop.
+    Unfinished(u8),
+    /// The record is missing or damaged, or does not say which version is
+    /// used.
+    NoRecord,
+    /// The version that is used cannot be started: its kernel is not there, or
+    /// it cannot read the volume of the system any more.
+    CannotStart(String),
+}
+
+/// What can be chosen. Other systems, the setup of the computer and turning it
+/// off have nothing to do with the record.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Choice {
+    /// What happens without a question.
+    Normal,
+    Safe,
+    Recovery,
+    /// Another version than the one that is used.
+    Version(String),
+}
+
+/// Whether two texts name the same version. The name of a kernel comes from a
+/// volume that does not tell small letters from large ones.
+fn is_same(first: &str, second: &str) -> bool {
+    first.eq_ignore_ascii_case(second)
+}
+
+fn is(field: &Option<String>, version: &str) -> bool {
+    field.as_deref().is_some_and(|field| is_same(field, version))
+}
+
+fn version_of(text: &str) -> Option<String> {
+    is_version(text).then(|| String::from(text))
+}
+
+impl Record {
+    /// The record of a system that has just been installed. `None` if
+    /// `version` is not one.
+    pub fn new(version: &str, root: Guid) -> Option<Self> {
+        Some(Self {
+            current: Some(version_of(version)?),
+            entry_wanted: true,
+            root: Some(root),
+            ..Self::default()
+        })
+    }
+
+    /// What is used where the record is missing or cannot be read. It says
+    /// nothing, so the choices are shown, and the version that is chosen is
+    /// the one that is used from then on. Whether there is another system on
+    /// the computer went with the record; the choices are shown for a short
+    /// while at every start, or that system could be out of reach.
+    pub fn lost() -> Self {
+        Self {
+            wait: WAIT_BESIDE_OTHERS,
+            ..Self::default()
+        }
+    }
+
+    // --- What it says ------------------------------------------------------
+
+    /// The version that is used.
+    pub fn current(&self) -> Option<&str> {
+        self.current.as_deref()
+    }
+
+    /// An update that is tried at the next start.
+    pub fn trying(&self) -> Option<&str> {
+        self.trying.as_deref()
+    }
+
+    /// The version one can go back to, if there is one: its kernel is among
+    /// `kernels`, and it can read the volume of the system.
+    pub fn version_before(&self, kernels: &[String]) -> Option<&str> {
+        self.previous.as_deref().filter(|previous| !is(&self.current, previous) && self.can_start(previous, kernels))
+    }
+
+    /// Seconds the choices are shown at every start; 0 if only when asked.
+    pub fn wait(&self) -> u8 {
+        self.wait
+    }
+
+    /// Whether the entry in the firmware is still to be made.
+    pub fn is_entry_wanted(&self) -> bool {
+        self.entry_wanted
+    }
+
+    /// The partition with the system.
+    pub fn root(&self) -> Option<Guid> {
+        self.root
+    }
+
+    /// Whether the kernel of a version may be needed again.
+    pub fn needs(&self, version: &str) -> bool {
+        [&self.current, &self.previous, &self.trying, &self.tried].into_iter().any(|field| is(field, version))
+    }
+
+    /// Whether a version can read the volume of the system.
+    fn can_read_root(&self, version: &str) -> bool {
+        self.oldest.as_deref().is_none_or(|oldest| compare_versions(version, oldest) != Ordering::Less)
+    }
+
+    fn can_start(&self, version: &str, kernels: &[String]) -> bool {
+        self.can_read_root(version) && kernels.iter().any(|kernel| is_same(kernel, version))
+    }
+
+    /// The versions that can be started, the latest first.
+    fn startable<'a>(&self, kernels: &'a [String]) -> Vec<&'a str> {
+        let mut versions: Vec<&str> =
+            kernels.iter().map(String::as_str).filter(|version| self.can_read_root(version)).collect();
+        versions.sort_by(|a, b| compare_versions(b, a));
+        versions
+    }
+
+    /// The update that is tried at the next normal start, if it can be
+    /// started and is another version than the one that is used. There has to
+    /// be a version to go back to.
+    fn trial(&self, kernels: &[String]) -> Option<&str> {
+        self.current.as_ref()?;
+        self.trying.as_deref().filter(|trying| !is(&self.current, trying) && self.can_start(trying, kernels))
+    }
+
+    /// The version that is started when nobody wants anything else: the one
+    /// that is used, or the latest if that one cannot be started.
+    fn usual<'a>(&'a self, kernels: &'a [String]) -> Option<&'a str> {
+        match self.current.as_deref() {
+            Some(current) if self.can_start(current, kernels) => Some(current),
+            _ => self.startable(kernels).first().copied(),
+        }
+    }
+
+    // --- The start ---------------------------------------------------------
+
+    /// What this start does. `key`: somebody has pressed F8 or the space bar.
+    /// `kernels`: the versions whose kernel is on the EFI partition; a kernel
+    /// the firmware has just refused to start is left out, and the question
+    /// asked again.
+    ///
+    /// The record may be another one afterwards. It is written before anything
+    /// else is done.
+    pub fn next(&mut self, key: bool, kernels: &[String]) -> Next {
+        let ask = |why, marked, seconds| Next::Ask { why, marked, seconds };
+        if key {
+            return ask(AskWhy::Key, Choice::Normal, LONG_WAIT);
+        }
+        let current_starts = self.current.as_deref().is_some_and(|current| self.can_start(current, kernels));
+        // What was asked for this start goes before everything else. If it
+        // cannot be done, somebody who wanted something special is there to
+        // choose something else.
+        if let Some(once) = self.once.take() {
+            let choice = match once {
+                Once::Safe if current_starts => Some(Choice::Safe),
+                Once::Recovery if current_starts => Some(Choice::Recovery),
+                Once::Check if current_starts => Some(Choice::Normal),
+                Once::Previous => self.version_before(kernels).map(|previous| Choice::Version(previous.into())),
+                _ => None,
+            };
+            return match choice.and_then(|choice| self.choose(&choice, kernels)) {
+                Some(mut start) => {
+                    start.options.check = once == Once::Check;
+                    Next::Start(start)
+                }
+                None => ask(AskWhy::AskedBefore, Choice::Normal, LONG_WAIT),
+            };
+        }
+
+        let Some(current) = &self.current else {
+            return ask(AskWhy::NoRecord, Choice::Normal, MEDIUM_WAIT);
+        };
+        // An update is tried whatever the starts before it were like: it may
+        // be what puts them right.
+        if self.trial(kernels).is_none() {
+            if !current_starts {
+                return ask(AskWhy::CannotStart(current.clone()), Choice::Normal, MEDIUM_WAIT);
+            }
+            if self.unfinished >= UNFINISHED_TO_ASK {
+                return ask(AskWhy::Unfinished(self.unfinished), Choice::Safe, LONG_WAIT);
+            }
+        }
+        if self.wait > 0 {
+            return ask(AskWhy::Always, Choice::Normal, self.wait);
+        }
+        let current = current.clone();
+        self.choose(&Choice::Normal, kernels).map_or(ask(AskWhy::CannotStart(current), Choice::Normal, MEDIUM_WAIT), Next::Start)
+    }
+
+    /// What can be chosen, each with the version it starts, in the order in
+    /// which it is shown. Empty if there is no kernel that can be started.
+    pub fn offers(&self, kernels: &[String]) -> Vec<(Choice, String)> {
+        let Some(usual) = self.usual(kernels) else {
+            return Vec::new();
+        };
+        let mut offers = Vec::from([
+            (Choice::Normal, String::from(self.trial(kernels).unwrap_or(usual))),
+            (Choice::Safe, usual.into()),
+            (Choice::Recovery, usual.into()),
+        ]);
+        // As long as the record knows which version is used, there is one
+        // other. If it does not, or if that one cannot be started, any of the
+        // others may be the one that helps.
+        let others = match self.version_before(kernels) {
+            Some(previous) if is(&self.current, usual) => Vec::from([previous]),
+            None if is(&self.current, usual) => Vec::new(),
+            _ => self.startable(kernels),
+        };
+        offers.extend(
+            others.into_iter().filter(|other| !is_same(other, usual)).map(|other| (Choice::Version(other.into()), other.into())),
+        );
+        offers
+    }
+
+    /// Does what was chosen: says which kernel is started and what it is told.
+    /// `None` if there is none for it.
+    ///
+    /// The record is another one afterwards, and has to be written before the
+    /// kernel is started.
+    pub fn choose(&mut self, choice: &Choice, kernels: &[String]) -> Option<Start> {
+        let usual = String::from(self.usual(kernels)?);
+        let version = match choice {
+            Choice::Normal => self.trial(kernels).map_or(usual, String::from),
+            Choice::Safe | Choice::Recovery => usual,
+            Choice::Version(version) if self.can_start(version, kernels) => version.clone(),
+            Choice::Version(_) => return None,
+        };
+
+        // From here on it is certain that something is started.
+        self.once = None;
+        let mut options = Options {
+            manager: true,
+            safe: matches!(choice, Choice::Safe | Choice::Recovery),
+            recovery: *choice == Choice::Recovery,
+            root: self.root,
+            refused: self.tried.take(),
+            ..Options::default()
+        };
+        if self.current.is_none() {
+            // The record was lost: this is a new one. There is nothing an
+            // update that it may name could go back to.
+            self.current = Some(version.clone());
+            self.previous = self.startable(kernels).into_iter().find(|other| !is_same(other, &version)).map(String::from);
+            self.trying = None;
+        }
+        if *choice == Choice::Normal {
+            match self.trying.take() {
+                Some(trying) if is_same(&trying, &version) && !is(&self.current, &version) => {
+                    options.trial = self.current.clone();
+                    self.tried = Some(trying);
+                }
+                // An update that cannot be started has failed, too.
+                Some(trying) if !is(&self.current, &trying) => options.refused = options.refused.or(Some(trying)),
+                _ => {}
+            }
+        }
+        // Only what is started as every day is counted: safe mode and the
+        // version before do not show whether the usual start works, and a new
+        // version has only one start.
+        if !options.safe && options.trial.is_none() && is(&self.current, &version) {
+            self.unfinished = self.unfinished.saturating_add(1);
+        }
+        Some(Start { version, options })
+    }
+
+    /// The kernel of `version` says that its start was a good one (see
+    /// [`crate::proof`]). `safe`: it was started in safe mode, which shows
+    /// nothing about the usual start. `true` if the record has changed and has
+    /// to be written.
+    pub fn started_well(&mut self, version: &str, safe: bool) -> bool {
+        let before = self.clone();
+        if !safe && is(&self.tried, version) {
+            self.tried = None;
+            self.unfinished = 0;
+            if !is(&self.current, version) {
+                self.previous = self.current.replace(version.into());
+            }
+        } else if !safe && is(&self.current, version) {
+            self.unfinished = 0;
+        }
+        *self != before
+    }
+
+    // --- What the running system asks for ----------------------------------
+
+    /// Has an update tried at the next start. Its kernel is already on the EFI
+    /// partition, whole: from the moment the record is written, the next start
+    /// uses it. `false` if that cannot be: it is no version, it is the one that
+    /// is used, or it cannot read the volume of the system.
+    pub fn try_version(&mut self, version: &str) -> bool {
+        if self.current.is_none() || is(&self.current, version) || !self.can_read_root(version) {
+            return false;
+        }
+        let Some(version) = version_of(version) else {
+            return false;
+        };
+        self.trying = Some(version);
+        true
+    }
+
+    /// Goes back to the version before for good: the two change places. An
+    /// update that was waiting does not wait any more. `false` if there is no
+    /// version one can go back to.
+    pub fn go_back(&mut self, kernels: &[String]) -> bool {
+        if self.version_before(kernels).is_none() {
+            return false;
+        }
+        core::mem::swap(&mut self.current, &mut self.previous);
+        self.trying = None;
+        self.tried = None;
+        self.once = None;
+        // The starts that were counted were those of the other version.
+        self.unfinished = 0;
+        true
+    }
+
+    /// Asks for something for the next start only; `None` takes it back.
+    pub fn ask_once(&mut self, what: Option<Once>) {
+        self.once = what;
+    }
+
+    /// Sets how many seconds the choices are shown at every start, at most
+    /// [`LONGEST_WAIT`]; with 0 they are shown only when somebody asks.
+    pub fn set_wait(&mut self, seconds: u8) {
+        self.wait = seconds.min(LONGEST_WAIT);
+    }
+
+    /// The entry in the firmware has been made.
+    pub fn entry_made(&mut self) {
+        self.entry_wanted = false;
+    }
+
+    /// The volume of the system is about to be changed so that no version
+    /// before `version` can read it any more. The record is written *before*
+    /// the volume is changed: a version that could read it and is not offered
+    /// is better than one that is started and finds nothing.
+    ///
+    /// A new version does so only after it has proved itself. Until then the
+    /// one before has to be able to take over again.
+    pub fn root_needs(&mut self, version: &str) {
+        if is_version(version) && self.oldest.as_deref().is_none_or(|oldest| compare_versions(version, oldest) == Ordering::Greater) {
+            self.oldest = Some(version.into());
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;
