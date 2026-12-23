@@ -555,23 +555,41 @@ fn sockets_that_belong_to_no_other() {
     assert_eq!([0, 1, 14, 15].map(outputs), [2, 1, 1, 2]);
 }
 
-/// An amplifier for one of its inputs can only be named up to the sixteenth.
+/// An amplifier for one of its inputs can only be named up to the sixteenth. A
+/// node without amplifiers can have more, and the amplifier at a pin is not for
+/// these inputs.
 #[test]
 fn inputs_without_a_name() {
-    let with_amplifiers = |inputs: &[u8]| {
-        let mut codec = made(&[(2, DAC, &[]), (3, MIXER, inputs), (9, PIN, &[3])]);
-        *codec.answers.get_mut(&(3, 0xF_0009)).unwrap() |= 0b1010;
-        codec.answers.insert((3, 0xF_000D), 0x8000_0000);
+    let input = |from: usize, amplifiers_of: u8| {
+        let mut inputs = [0; 17];
+        inputs[from] = 2;
+        let mut codec = made(&[(2, DAC, &[]), (3, MIXER, &inputs), (8, PIN, &inputs), (9, PIN, &[3])]);
+        // The two pins do not belong together.
+        codec.answers.insert((8, 0xF_1C00), 0x9010_01F0);
+        *codec.answers.get_mut(&(amplifiers_of, 0xF_0009)).unwrap() |= 0b1010;
+        codec.answers.insert((amplifiers_of, 0xF_000D), 0x8000_0000);
         let graph = read(&mut codec).unwrap();
-        let route = routes(&graph).outputs.pop()?;
-        codec.tell_all(commands(&graph, &route, Use::On));
-        Some((route.steps[1].input, codec.heard(9)))
+        let mut found = Vec::new();
+        for route in routes(&graph).outputs {
+            codec.tell_all(commands(&graph, &route, Use::On));
+            assert_eq!(codec.heard(route.pin), [(2, 0)]);
+            found.push((route.pin, route.steps.last().unwrap().input));
+        }
+        found
     };
-    let mut inputs = [0; 17];
-    inputs[15] = 2;
-    assert_eq!(with_amplifiers(&inputs), Some((15, vec![(2, 0)])));
-    inputs.swap(15, 16);
-    assert_eq!(with_amplifiers(&inputs), None);
+    assert_eq!(input(15, 3), [(9, 15), (8, 15)]);
+    assert_eq!(input(16, 3), [(8, 16)]);
+    assert_eq!(input(16, 8), [(9, 16), (8, 16)]);
+}
+
+/// A modem in front of the part for sound, and another part for sound behind.
+#[test]
+fn the_first_part_for_sound() {
+    let mut codec = dump!("made-up-small");
+    codec.answers.extend([((0, 0xF_0004), 0x0002_0003), ((2, 0xF_0005), 2), ((3, 0xF_0005), 1), ((4, 0xF_0005), 1)]);
+    codec.answers.insert((3, 0xF_0004), 0x0010_0010);
+    let graph = read(&mut codec).unwrap();
+    assert_eq!((graph.group, graph.nodes.len()), (3, 16));
 }
 
 /// 250 nodes in a row: every one of them is on the way.
@@ -607,6 +625,7 @@ fn lists_of_inputs_that_make_no_sense() {
     // Backwards, or after nothing.
     assert_eq!(inputs(3, &[0x0003_8205]), [5]);
     assert_eq!(inputs(3, &[0x0003_8500]), [0]);
+    assert_eq!(inputs(3, &[0x0003_8505]), [5]);
     // Long ones: 0x100 and more cannot be asked for anything.
     assert_eq!(inputs(0x83, &[0x0102_0005, 0x8007]), [5, 0]);
     assert_eq!(inputs(0x82, &[0x8007_0005]), [5, 6, 7]);

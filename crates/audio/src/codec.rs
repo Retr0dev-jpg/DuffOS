@@ -827,6 +827,14 @@ mod tests {
     use super::*;
 
     #[test]
+    fn kinds_of_nodes() {
+        use Kind::{Adc, Beep, Dac, Knob, Mixer, Other, Pin, Power, Selector};
+        let kinds = (0..16).map(|kind| Caps(kind << 20).kind()).collect::<Vec<_>>();
+        assert_eq!(kinds[..9], [Dac, Adc, Mixer, Selector, Pin, Power, Knob, Beep, Other]);
+        assert!(kinds[9..].iter().all(|&kind| kind == Other));
+    }
+
+    #[test]
     fn what_a_pin_leads_to() {
         // The loudspeaker of a laptop: built in, the first of the first set.
         let pin = |configuration: u32, caps: u32| Pin::new(configuration, PinCaps(caps));

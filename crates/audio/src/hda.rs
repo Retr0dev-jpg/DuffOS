@@ -410,9 +410,10 @@ mod tests {
     fn rings_are_as_long_as_can_be() {
         assert_eq!(ring(0x42), Some((256, 2)));
         assert_eq!(ring(0x70), Some((256, 2)));
+        assert_eq!(ring(0x20), Some((16, 1)));
         assert_eq!(ring(0x31), Some((16, 1)));
         assert_eq!(ring(0x10), Some((2, 0)));
-        assert_eq!(ring(0x00), None);
+        assert_eq!(ring(0x0F), None);
         assert_eq!(ring(0xFF), None);
     }
 
@@ -467,8 +468,8 @@ mod tests {
         assert_eq!(verb::parameter(verb::WIDGET), 0xF_0009);
         assert_eq!(verb::inputs(4), 0xF_0204);
         assert_eq!(verb::select(3), 0x7_0103);
-        assert_eq!(verb::stream(1, 0), 0x7_0610);
-        assert_eq!(verb::format(0x4011), 0x2_4011);
+        assert_eq!((verb::stream(1, 0), verb::stream(10, 5)), (0x7_0610, 0x7_06A5));
+        assert_eq!(verb::format(0x4030), 0x2_4030);
         assert_eq!(verb::amplifier(None, 0x57, false), 0x3_B057);
         assert_eq!(verb::amplifier(Some(1), 0, true), 0x3_7180);
         assert_eq!(verb::pin(verb::PIN_OUT | verb::PIN_HEADPHONES), 0x7_07C0);
