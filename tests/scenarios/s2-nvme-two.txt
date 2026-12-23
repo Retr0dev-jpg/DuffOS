@@ -1,0 +1,54 @@
+# Phase 7, step 2.5: a computer with two NVMe disks that both have DuffOS, one a
+# copy of the other, and the firmware starts from the second one. Its volume is
+# the root: the place of the controller decides, as the port does with SATA. (The
+# second disk is another view of the file of the first one, which QEMU does not
+# let it change.)
+#
+# There is a third controller, with four namespaces. Two of them are disks. One
+# has blocks with metadata and one has none at all, which DuffOS has no use for,
+# and it says so. Each disk is stopped, and each controller shut down once, with
+# the last of its disks.
+option features test-mirror,start-windows
+option media target
+option target-disk 160 system nvme
+option qemu -drive id=second,if=none,format=raw,snapshot=on,file=target.img -device nvme,drive=second,serial=second,addr=8,bootindex=0
+option qemu -device nvme,id=many,serial=many,addr=9
+option qemu -drive if=none,id=one,driver=null-co,size=64M -device nvme-ns,drive=one,bus=many,nsid=1
+option qemu -drive if=none,id=three,driver=null-co,size=32M -device nvme-ns,drive=three,bus=many,nsid=3
+option qemu -drive if=none,id=four,driver=null-co,size=32M -device nvme-ns,drive=four,bus=many,nsid=4,ms=8
+option qemu -drive if=none,id=five,driver=null-co,size=32M -device nvme-ns,drive=five,bus=many,nsid=5,logical_block_size=4096,physical_block_size=4096
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+expect-serial "[ INFO ] Started from partition 1 of an NVMe disk, namespace 1"
+expect-serial "[  OK  ] Detected NVMe disk on controller 00:02.0 as disk 0 (QEMU NVMe Ctrl, 160.0 MiB, 327680 sectors)"
+expect-serial "[  OK  ] Detected NVMe disk on controller 00:08.0 as disk 1 (QEMU NVMe Ctrl, 160.0 MiB, 327680 sectors)"
+expect-serial "[  OK  ] Initialized NVMe controller at 00:09.0 (NVMe 1.4, 4 namespaces, up to 128 KiB in one request)"
+expect-serial "[ INFO ] NVMe controller at 00:09.0: namespace 4 is not used: blocks with metadata"
+expect-serial "[ INFO ] NVMe controller at 00:09.0: namespace 5 is not used: blocks of 4096 bytes"
+expect-serial "[  OK  ] Detected NVMe disk on controller 00:09.0, namespace 1, as disk 2 (QEMU NVMe Ctrl, 64.0 MiB, 131072 sectors)"
+expect-serial "[  OK  ] Detected NVMe disk on controller 00:09.0, namespace 3, as disk 3 (QEMU NVMe Ctrl, 32.0 MiB, 65536 sectors)"
+expect-serial "[  OK  ] Started storage driver (NVMe, 4 disks)"
+expect-serial "[ INFO ] Disk 2 has no GUID partition table and is not used"
+expect-serial "[  OK  ] The system was started from disk 1; its volume is used"
+expect-serial "[ INFO ] Disk 0 partition 2 is not used: disk 1 already provides the root file system"
+expect-serial "[  OK  ] Mounted FAT32 volume \"DUFFOS\" as / (disk 1, partition 2; 84.6 MiB total, {n} MiB free, 512-byte clusters)"
+
+line "echo on the second disk > tmp/where.txt"
+wait-serial "shell? /> " 20
+line "cat tmp/where.txt"
+wait-serial "shell| on the second disk" 20
+wait-serial "shell? /> " 20
+
+line "shutdown"
+wait-exit 60
+expect-serial "[  OK  ] Unmounted / (volume marked clean)"
+expect-serial "[  OK  ] Stopped disk 0 (QEMU NVMe Ctrl on controller 00:02.0; write cache flushed, shut down)"
+expect-serial "[  OK  ] Stopped disk 1 (QEMU NVMe Ctrl on controller 00:08.0; write cache flushed, shut down)"
+expect-serial "[  OK  ] Stopped disk 2 (QEMU NVMe Ctrl on controller 00:09.0, namespace 1; write cache flushed)"
+expect-serial "[  OK  ] Stopped disk 3 (QEMU NVMe Ctrl on controller 00:09.0, namespace 3; write cache flushed, shut down)"
+expect-serial "[  OK  ] Stopped storage driver (4 disks)"
+expect-serial "[  OK  ] Released the interrupts of 3 devices (00:02.0 {n}, 00:08.0 {n}, 00:09.0 {n})"
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"
+host-missing "/tmp/where.txt"

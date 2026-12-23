@@ -1,0 +1,39 @@
+# Phase 7, step 2.5: an NVMe disk with a block that cannot be written. (QEMU
+# fails every write that touches sector 100000, which lies where the file c made
+# here ends up.) m7-disk-write-error is the same with a SATA disk and looks at
+# what is left behind; here it is about what the disk says.
+#
+# The disk names the reason, which goes into the log. The command says what
+# happened, one request counts as failed although it was tried twice, and the disk
+# goes on working.
+option features test-mirror,start-windows
+option disk-bus nvme
+option disk-fault write 100000
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "cd tmp"
+wait-serial "shell? /tmp> " 20
+line "cat ../samples/numbers.txt ../samples/numbers.txt ../samples/numbers.txt ../samples/numbers.txt > a"
+wait-serial "shell? /tmp> " 60
+line "cat a a a a > b"
+wait-serial "shell? /tmp> " 60
+reject-serial "[ WARN ]"
+
+line "cat b b b b > c"
+wait-serial "[ INFO ] NVMe controller at 00:02.0: the medium could not be written (error 2/0x80)" 120
+wait-serial "[ WARN ] Disk 0 — could not write 32 sectors starting at sector" 10
+wait-serial "shell| cat: c: disk error (device reported an error)" 20
+wait-serial "shell? /tmp> " 20
+line "echo the disk still works > e"
+wait-serial "shell? /tmp> " 30
+line "cat e"
+wait-serial "shell| the disk still works" 20
+wait-serial "shell? /tmp> " 20
+line "shutdown"
+wait-exit 60
+expect-serial "[  OK  ] Stopped disk 0 (QEMU NVMe Ctrl on controller 00:02.0; write cache flushed, shut down)"
+expect-serial "[ WARN ] Disk 0 — 1 of its requests failed while the system ran"
+reject-serial "it was reset"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-file "/tmp/e" "the disk still works"

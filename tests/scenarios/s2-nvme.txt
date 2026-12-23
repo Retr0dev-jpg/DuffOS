@@ -1,0 +1,41 @@
+# Phase 7, step 2.5: the disk of the computer is an NVMe disk, as in every
+# laptop of today, part 1 of 2. The firmware starts from it, the volume on it is
+# the root, a session writes and reads files, and the disk interrupts when it has
+# answered. A shutdown is not made: the power goes away.
+option features test-mirror,start-windows
+option disk-bus nvme
+wait-serial "[  OK  ] Routed the interrupt of the NVMe controller at 00:02.0 (MSI-X, vector 0x" 120
+wait-serial "[  OK  ] Initialized NVMe controller at 00:02.0 (NVMe 1.4, 1 namespace, up to 128 KiB in one request)" 10
+wait-serial "[  OK  ] Detected NVMe disk on controller 00:02.0 as disk 0 (QEMU NVMe Ctrl, 128.0 MiB, 262144 sectors)" 10
+wait-serial "[ INFO ] Disk 0: serial number disk0, firmware {n}, write cache on" 10
+wait-serial "[  OK  ] Started storage driver (NVMe, 1 disk)" 10
+wait-serial "[  OK  ] Read partition table of disk 0 (GPT, 2 partitions)" 10
+wait-serial "[  OK  ] The system was started from disk 0; its volume is used" 10
+wait-serial "[  OK  ] Mounted FAT32 volume \"DUFFOS\" as / (disk 0, partition 2; 84.6 MiB total, {n} MiB free, 512-byte clusters)" 10
+wait-serial "shell? /> " 120
+expect-serial "[ INFO ] Started from partition 1 of an NVMe disk, namespace 1"
+wait-log "explorer| /Home: 3 items" 20
+
+# Files of some size: what is read is what was written.
+line "cat samples/numbers.txt samples/numbers.txt samples/numbers.txt samples/numbers.txt > /tmp/a"
+wait-serial "shell? /> " 60
+line "cat /tmp/a /tmp/a /tmp/a /tmp/a > /tmp/b"
+wait-serial "shell? /> " 60
+line "ls /tmp"
+wait-serial "shell|     220000  a" 20
+wait-serial "shell|     880000  b" 20
+wait-serial "shell? /> " 20
+line "cat /tmp/a"
+wait-serial "shell| line 0001: the quick brown fox jumps over the lazy dog" 30
+wait-serial "shell| line 1000: the quick brown fox jumps over the lazy dog" 60
+wait-serial "shell? /> " 60
+line "echo written before the power failed > /tmp/note.txt"
+wait-serial "shell? /> " 20
+line "sync"
+wait-serial "shell? /> " 20
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"
+quit
+host-file "/tmp/note.txt" "written before the power failed"
+host-file "/tmp/b" "line 1000: the quick brown fox jumps over the lazy dog"

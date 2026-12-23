@@ -1,0 +1,38 @@
+# Phase 7, step 2.5: an NVMe disk, part 2 of 2. The start after the power went
+# away: the volume is checked, and what was on the disk is there. Then the
+# computer is restarted, which shuts the disk down as well, or it would take the
+# reset for a power cut; it starts once more, with nothing to check, and is
+# switched off.
+option keep-image
+option features test-mirror,start-windows
+option disk-bus nvme
+wait-serial "[ WARN ] Root file system — it was not unmounted cleanly; checking it" 120
+wait-serial "[  OK  ] Checked root file system ({n} files, {n} folders; freed 0 lost clusters, cleared 0 stray name entries, removed 0 names left by renaming, repaired 0 FAT sectors)" 60
+wait-serial "shell? /> " 120
+line "cat /tmp/note.txt"
+wait-serial "shell| written before the power failed" 20
+wait-serial "shell? /> " 20
+line "rm /tmp/b"
+wait-serial "shell? /> " 20
+line "reboot"
+wait-serial "[  OK  ] Unmounted / (volume marked clean)" 60
+wait-serial "[  OK  ] Stopped disk 0 (QEMU NVMe Ctrl on controller 00:02.0; write cache flushed, shut down)" 10
+wait-serial "[  OK  ] Stopped storage driver (1 disk)" 10
+wait-serial "[  OK  ] Released the interrupts of 1 device (00:02.0 {n})" 10
+wait-serial "[ INFO ] Restarting: writing 0x0f to the ACPI reset register" 30
+
+wait-serial "[  OK  ] Detected NVMe disk on controller 00:02.0 as disk 0" 120
+wait-serial "[  OK  ] Mounted FAT32 volume \"DUFFOS\" as / (disk 0, partition 2;" 20
+wait-serial "shell? /> " 120
+line "ls /tmp"
+wait-serial "shell|     220000  a" 20
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-serial "[  OK  ] Stopped disk 0 (QEMU NVMe Ctrl on controller 00:02.0; write cache flushed, shut down)" 60
+wait-exit 60
+reject-serial "(00:02.0 0)"
+reject-serial "(00:02.0 1)"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-missing "/tmp/b"
+host-file "/tmp/note.txt" "written before the power failed"

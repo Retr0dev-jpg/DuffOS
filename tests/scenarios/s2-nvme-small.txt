@@ -1,0 +1,22 @@
+# Phase 7, step 2.5: an NVMe disk that takes no more than 8 KiB in one request.
+# What the system reads and writes at once is more than that, 16 KiB of a file and
+# more of a program, so it has to be sent in pieces, and in the right order.
+option features test-mirror,start-windows
+option disk-bus nvme
+option qemu -global nvme.mdts=1
+wait-serial "[  OK  ] Initialized NVMe controller at 00:02.0 (NVMe 1.4, 1 namespace, up to 8 KiB in one request)" 120
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "cat samples/numbers.txt samples/numbers.txt samples/numbers.txt samples/numbers.txt > /tmp/a"
+wait-serial "shell? /> " 60
+line "cat /tmp/a"
+wait-serial "shell| line 0001: the quick brown fox jumps over the lazy dog" 30
+wait-serial "shell| line 1000: the quick brown fox jumps over the lazy dog" 60
+wait-serial "shell? /> " 60
+line "shutdown"
+wait-exit 60
+expect-serial "[  OK  ] Stopped disk 0 (QEMU NVMe Ctrl on controller 00:02.0; write cache flushed, shut down)"
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"
+host-file "/tmp/a" "line 0500: the quick brown fox jumps over the lazy dog\nline 0501: the quick brown fox jumps over the lazy dog"

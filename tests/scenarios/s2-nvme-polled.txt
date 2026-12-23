@@ -1,0 +1,25 @@
+# Phase 7, step 2.5: an NVMe controller whose interrupts do not arrive. A build
+# for this test sends them to a processor that does not exist. The controller is
+# watched at its start for the first, and when none comes the interrupt is given
+# back: whoever waits for the disk asks it again and again, so everything works,
+# with a warning that says why it costs more. At the end there is nothing left to
+# give back.
+option features test-mirror,start-windows,lose-messages
+option disk-bus nvme
+wait-serial "[  OK  ] Routed the interrupt of the NVMe controller at 00:02.0 (MSI-X, vector 0x" 120
+wait-serial "[ WARN ] NVMe controller at 00:02.0 — an interrupt by MSI-X that it was asked for did not arrive; whoever waits for it asks it again and again instead" 10
+wait-serial "[  OK  ] Detected NVMe disk on controller 00:02.0 as disk 0 (QEMU NVMe Ctrl, 128.0 MiB, 262144 sectors)" 10
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "cat samples/numbers.txt samples/numbers.txt samples/numbers.txt samples/numbers.txt > /tmp/a"
+wait-serial "shell? /> " 60
+line "cat /tmp/a"
+wait-serial "shell| line 1000: the quick brown fox jumps over the lazy dog" 60
+wait-serial "shell? /> " 60
+line "shutdown"
+wait-serial "[  OK  ] Stopped disk 0 (QEMU NVMe Ctrl on controller 00:02.0; write cache flushed, shut down)" 60
+wait-exit 60
+reject-serial "Released the interrupts"
+reject-serial "that no driver was waiting for"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

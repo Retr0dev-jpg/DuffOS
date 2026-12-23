@@ -1,0 +1,62 @@
+# Phase 7, step 2.5: an NVMe disk that stops answering. QEMU is told to let only
+# 256 bytes per second be read from it, which makes a request wait for longer than
+# the 10 seconds the driver gives it.
+#
+# The controller is reset, which ends what it was doing, and the disk works as
+# before. Then it stops for good: the first request that is not answered has it
+# reset again, and after the second one nobody asks it any more, for each would
+# hold up whoever makes it for ten seconds. What wants the disk then fails at
+# once, the rest of the system goes on, and it can be switched off.
+option features test-mirror,start-windows
+option disk-bus nvme
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "cat samples/hello.txt"
+wait-serial "shell| Hello from DuffOS!" 20
+wait-serial "shell? /> " 20
+
+monitor "block_set_io_throttle disk0 0 256 0 0 0 0"
+line "cat samples/numbers.txt"
+# While the command prompt waits for the disk, the rest of the desktop goes
+# on: a click on the third row of the explorer selects it.
+sleep 4000
+mouse-to 325 194
+mouse-click
+wait-serial "explorer| /Home: 3 items, selected Pictures" 10
+wait-serial "[ INFO ] NVMe controller at 00:02.0: it did not answer in time; it was reset" 90
+wait-serial "[ WARN ] Disk 0 — could not read" 20
+wait-serial "device did not respond" 5
+wait-serial "shell| cat: samples/numbers.txt: disk error (device did not respond)" 60
+wait-serial "shell? /> " 20
+monitor "block_set_io_throttle disk0 0 0 0 0 0 0"
+
+# The disk is back, and what is read is what is there.
+key alt-tab
+line "cat samples/numbers.txt"
+wait-serial "shell| line 0001: the quick brown fox jumps over the lazy dog" 30
+wait-serial "shell| line 1000: the quick brown fox jumps over the lazy dog" 60
+wait-serial "shell? /> " 20
+line "echo it works again > /tmp/note.txt"
+wait-serial "shell? /> " 20
+line "sync"
+wait-serial "shell? /> " 20
+reject-serial "[FAILED]"
+
+# From here on it answers no more, neither to who reads nor to who writes.
+monitor "block_set_io_throttle disk0 16 0 0 0 0 0"
+line "cat docs/explorer.txt"
+wait-serial "[FAILED] NVMe controller at 00:02.0 — it did not answer in time, and that was so before it was reset, too; it is not used until the next start" 60
+wait-serial "shell| cat: docs/explorer.txt: disk error (device" 20
+wait-serial "shell? /> " 20
+line "cat samples/hello.txt"
+wait-serial "shell| cat: samples/hello.txt: disk error (device reported an error)" 5
+wait-serial "shell? /> " 20
+line "echo still here"
+wait-serial "shell! echo still here\nshell| still here\nshell? /> " 20
+line "shutdown"
+wait-serial "[FAILED] Stopping disk 0 (QEMU NVMe Ctrl on controller 00:02.0) — device reported an error" 60
+wait-exit 60
+expect-serial "[ WARN ] Disk 0 — {n} of its requests failed while the system ran"
+expect-serial "Powering off: entering ACPI sleep state S5"
+reject-serial "kernel panic"
+host-file "/tmp/note.txt" "it works again"
