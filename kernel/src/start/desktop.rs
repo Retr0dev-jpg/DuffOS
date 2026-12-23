@@ -5,6 +5,7 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 
+use duffos_kcore::keyboard::layout;
 use duffos_registry::programs;
 
 use crate::apps::{self, Place};
@@ -61,7 +62,10 @@ pub fn start_input() {
             match started.keyboard {
                 Some(Ok(mode)) => {
                     keyboard_runs = true;
-                    log_ok!("Started PS/2 keyboard driver (scan code set 2, US layout, IRQ 1 on interrupt {mode})");
+                    log_ok!(
+                        "Started PS/2 keyboard driver (scan code set 2, {} layout, IRQ 1 on interrupt {mode})",
+                        layout::in_use().name
+                    );
                 }
                 Some(Err(error)) => log_fail!("PS/2 keyboard — {error}"),
                 None => {}

@@ -404,15 +404,12 @@ mod tests {
         let mut text = String::new();
         for report in reports {
             for change in boot.report(&report).as_slice() {
-                if let Some(event) = keyboard.key_by_usage(change.usage, change.pressed)
-                    && event.pressed
-                {
-                    text.extend(event.character);
-                }
+                let events = keyboard.key_by_usage(change.usage, change.pressed);
+                text.extend(events.filter(|event| event.pressed).filter_map(|event| event.character));
             }
         }
         assert_eq!(text, "Hi!");
-        assert_eq!(keyboard.key_by_usage(0x28, true).unwrap().key, Key::Enter);
+        assert_eq!(keyboard.key_by_usage(0x28, true).next().unwrap().key, Key::Enter);
     }
 
     #[test]

@@ -17,7 +17,7 @@
 
 use core::fmt;
 
-use duffos_kcore::keyboard::Keyboard;
+use duffos_kcore::keyboard::{Events, Keyboard};
 use duffos_kcore::mouse::MouseDecoder;
 
 use crate::arch::{cpu, port};
@@ -582,7 +582,7 @@ fn begin_led_update(state: &mut State, leds: u8, now: u64) {
     state.leds_in_transit = leds;
 }
 
-fn keyboard_byte(state: &mut State, byte: u8, now: u64) -> Option<Event> {
+fn keyboard_byte(state: &mut State, byte: u8, now: u64) -> Events {
     // While the lights are being set, the keyboard's acknowledgements are
     // mixed in with the scan codes. No key has the same code.
     match (state.led_update, byte) {
@@ -595,26 +595,28 @@ fn keyboard_byte(state: &mut State, byte: u8, now: u64) -> Option<Event> {
             } else {
                 state.led_update = LedUpdate::Idle;
             }
-            return None;
+            return Events::default();
         }
         (LedUpdate::ValueSent, DEV_ACK) => {
             state.led_update = LedUpdate::Idle;
             state.leds_shown = state.leds_in_transit;
-            return None;
+            return Events::default();
         }
         (LedUpdate::CommandSent | LedUpdate::ValueSent, DEV_RESEND) => {
             state.led_update = LedUpdate::Idle;
-            return None;
+            return Events::default();
         }
         _ => {}
     }
-    let keyboard = state.keyboard.as_mut()?;
-    let event = keyboard.feed(byte);
+    let Some(keyboard) = state.keyboard.as_mut() else {
+        return Events::default();
+    };
+    let events = keyboard.feed(byte);
     let leds = keyboard.leds();
     if state.led_update == LedUpdate::Idle && leds != state.leds_shown {
         begin_led_update(state, leds, now);
     }
-    event.map(Event::Key)
+    events
 }
 
 fn mouse_byte(state: &mut State, byte: u8, status: u8, now: u64) -> Option<Event> {
@@ -652,17 +654,14 @@ pub fn poll() -> bool {
             return count > 0;
         }
         let byte = read_data();
-        let event = if status & STATUS_SECOND_PORT != 0 {
-            mouse_byte(&mut state, byte, status, now)
-        } else {
-            keyboard_byte(&mut state, byte, now)
-        };
         // Passed on with the lock held. The desktop may do this on one processor
         // while the interrupt does it on another: if one of them let go of the
         // lock with an event in its hands, the next one could be in the queue
         // before it, and what somebody types would change places.
-        if let Some(event) = event {
-            input::push(event);
+        if status & STATUS_SECOND_PORT != 0 {
+            mouse_byte(&mut state, byte, status, now).into_iter().for_each(input::push);
+        } else {
+            keyboard_byte(&mut state, byte, now).map(Event::Key).for_each(input::push);
         }
     }
     true

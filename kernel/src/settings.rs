@@ -25,23 +25,33 @@
 //! so, and the value that holds when nothing is set is in use. The size of
 //! the screen is the one setting that only counts at the next start: see
 //! [`crate::boot::stored_screen_size`].
+//!
+//! The layout of the keyboard can be changed with a key as well
+//! ([`change_layout`]), and the next letter that is typed is one of the new
+//! layout. The registry, which waits for the disk, follows ([`keep_layout`]).
 
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
 use duffos_abi::Appearance;
-use duffos_registry::system::{self, Theme};
+use duffos_kcore::keyboard::layout::{self, Choice};
+use duffos_registry::Value;
+use duffos_registry::system::{self, KEYBOARD_LAYOUT, OTHER_LAYOUTS, Theme, other_layouts};
 pub use duffos_registry::system::{SCREEN_SIZE_IN_FILE, Settings};
 
 use crate::gui::desktop;
-use crate::klog::log_warn;
+use crate::klog::{log_ok, log_warn};
 use crate::registry;
 use crate::sync::{Mutex, SpinLock};
+use crate::task::{self, TaskId};
 
-/// The view, and how often what it says about the look of things changed.
 struct View {
     settings: Settings,
+    /// How often what the settings say about the look of things changed.
     looks: u32,
+    /// The layouts of the keyboard after a change with a key, until the registry
+    /// has them. They count before what the settings say.
+    layouts: Option<Choice>,
 }
 
 static CURRENT: SpinLock<View> = SpinLock::new(
@@ -49,6 +59,7 @@ static CURRENT: SpinLock<View> = SpinLock::new(
     View {
         settings: Settings::DEFAULT,
         looks: 0,
+        layouts: None,
     },
 );
 /// What the log was last told about values that cannot be used, so that it
@@ -80,6 +91,52 @@ fn look_of(settings: &Settings, changes: u32) -> Appearance {
     }
 }
 
+/// The layout that the keyboards have, and those to change to.
+pub fn layouts() -> Choice {
+    let current = CURRENT.lock();
+    current.layouts.unwrap_or(current.settings.keyboard)
+}
+
+/// Gives the keyboards the next of the layouts that the user has chosen, from
+/// the next key on. Returns whether there is one.
+pub fn change_layout() -> bool {
+    {
+        let mut current = CURRENT.lock();
+        let Some(next) = current.layouts.unwrap_or(current.settings.keyboard).changed_over() else {
+            return false;
+        };
+        current.layouts = Some(next);
+        layout::use_layout(next.layout);
+    }
+    task::wake(TaskId::KERNEL);
+    true
+}
+
+/// Writes the layouts down after a change with a key. For the kernel's own task,
+/// which may wait for the disk.
+pub fn keep_layout() {
+    // Another change may come while this one is written.
+    while let Some(choice) = { CURRENT.lock().layouts } {
+        let values = [
+            (KEYBOARD_LAYOUT, Value::from(choice.layout.id)),
+            (OTHER_LAYOUTS, other_layouts(&choice.others)),
+        ];
+        let written = registry::write_together(&values);
+        {
+            let mut current = CURRENT.lock();
+            if current.layouts == Some(choice) {
+                current.layouts = None;
+                layout::use_layout(current.settings.keyboard.layout);
+            }
+        }
+        if let Err(error) = written {
+            log_warn!("Settings — the layout of the keyboard cannot be kept: {error}");
+            // It is the one again that the registry has.
+            desktop::signs_changed();
+        }
+    }
+}
+
 /// Builds the view again from what the registry holds. Called by the
 /// registry service after it was read and after every change to the
 /// system's branch.
@@ -89,15 +146,23 @@ pub fn refresh() {
     // the one that stays.
     let mut told = TOLD.lock();
     let (settings, unusable) = system::read(|key| registry::read(key).ok().flatten());
-    let changed = {
+    let layout = settings.keyboard.layout;
+    let (changed, other_layout) = {
         let mut current = CURRENT.lock();
         let changed = current.settings != settings;
+        let other_layout = current.settings.keyboard.layout != layout;
         if look_of(&current.settings, 0) != look_of(&settings, 0) {
             current.looks = current.looks.wrapping_add(1);
         }
         current.settings = settings;
-        changed
+        if current.layouts.is_none() {
+            layout::use_layout(layout);
+        }
+        (changed, other_layout)
     };
+    if other_layout {
+        log_ok!("Set keyboard layout ({})", layout.name);
+    }
     let unusable = unusable.iter().map(ToString::to_string).collect::<Vec<_>>().join("; ");
     if *told != unusable {
         if !unusable.is_empty() {

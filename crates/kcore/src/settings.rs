@@ -13,6 +13,7 @@
 //! programs mean the same by them.
 
 use crate::display::Size;
+use crate::keyboard::layout::Choice;
 use crate::mouse::Speed;
 
 /// The colours the desktop can have behind the windows.
@@ -239,6 +240,8 @@ pub struct Settings {
     pub desktop_icons: bool,
     /// The colour of the desktop.
     pub backdrop: Backdrop,
+    /// The layout of the keyboards, and those to change to.
+    pub keyboard: Choice,
     /// The keys that do the same as an item of a menu, named beside it:
     /// "Ctrl+V" beside "Paste". For every menu of the system and of every
     /// program; a program that names such keys anywhere else follows it
@@ -276,6 +279,7 @@ impl Settings {
         show_date: true,
         desktop_icons: true,
         backdrop: Backdrop::Mist,
+        keyboard: Choice::DEFAULT,
         shortcut_hints: true,
         snap_windows: true,
         show_notices: true,
@@ -315,6 +319,7 @@ mod tests {
         assert_eq!(defaults.language, Language::default());
         assert_eq!(defaults.language.tag(), "en");
         assert_eq!(defaults.processors, 0);
+        assert_eq!((defaults.keyboard.layout.id, defaults.keyboard.next()), ("us", None));
         assert_eq!((defaults.mouse_speed, defaults.left_handed), (Speed::default(), false));
     }
 

@@ -683,6 +683,7 @@ impl Desktop {
         self.rebuild_entries();
         self.drop_hint();
         self.sign_rest = None;
+        self.read_signs();
         // The mark in an open menu stays where the user has put it.
         if self.menu.is_none() {
             self.hover = Hit::Background;

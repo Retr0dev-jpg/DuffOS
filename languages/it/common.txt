@@ -187,6 +187,16 @@
 "No network: DuffOS has no driver for Wi-Fi" = "Nessuna rete: DuffOS non ha un driver per il Wi-Fi"
 "No network adapter" = "Nessuna scheda di rete"
 
+# --- The layouts of the keyboard --------------------------------------------------
+
+"US" = "Stati Uniti"
+"US International" = "Stati Uniti internazionale"
+"UK" = "Regno Unito"
+"Italian" = "Italiano"
+"German" = "Tedesco"
+"French" = "Francese"
+"Spanish" = "Spagnolo"
+
 # --- The file of a program --------------------------------------------------------
 
 "the file cannot be read" = "il file non si può leggere"

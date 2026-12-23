@@ -8,6 +8,7 @@ use super::Desktop;
 use super::menus::DO_TASK_MANAGER;
 use crate::gui::window::WindowEvent;
 use crate::input::Control;
+use crate::settings;
 
 impl Desktop {
     /// A key that is there for the whole computer, whatever window has the
@@ -106,8 +107,8 @@ impl Desktop {
     }
 
     /// A key while the system key is held: the arrows put the window that
-    /// has the keyboard into a place on the screen, D shows the desktop, and N
-    /// the list of the notices.
+    /// has the keyboard into a place on the screen, D shows the desktop, N the
+    /// list of the notices, and the space bar changes the layout of the keyboard.
     fn system_combination(&mut self, event: KeyEvent) {
         // With Shift, Ctrl or Alt as well it is another combination.
         if event.modifiers != Modifiers::default() {
@@ -125,6 +126,8 @@ impl Desktop {
                 self.show_desktop();
             }
             Key::Character('n') => self.toggle_history(true),
+            // The sign in the taskbar says which layout it is now.
+            Key::Character(' ') if settings::change_layout() => self.read_signs(),
             _ => {}
         }
     }

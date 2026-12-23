@@ -240,6 +240,27 @@ pub fn write(key: &str, value: Value, who: Who<'_>) -> Result<Written, Error> {
     Ok(Written { change, stored })
 }
 
+/// Stores values that belong together, all in the branch of the system: they
+/// come into use and go to the disk as one change, and no power cut leaves one
+/// of them without the others. `what` names the change for the log.
+pub fn write_together(values: &[(&str, Value)]) -> Result<(), Error> {
+    let what = values.iter().map(|(key, value)| format!("{key} = {value}")).collect::<Vec<_>>().join(", ");
+    let mut new = false;
+    {
+        let mut registry = REGISTRY.lock();
+        for (key, value) in values {
+            let (change, _) = registry.set(key, value.clone())?;
+            new |= change != Change::Unchanged;
+        }
+    }
+    if new {
+        // What cannot be written to the disk is in use all the same, and the log
+        // has said so.
+        let _ = changed(key::SYSTEM, &what);
+    }
+    Ok(())
+}
+
 /// Takes the value at `key` away for `who`. `Ok(None)` if there was none;
 /// otherwise whether the change is on the disk.
 pub fn remove(key: &str, who: Who<'_>) -> Result<Option<Result<(), FsError>>, Error> {

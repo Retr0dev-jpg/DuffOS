@@ -13,6 +13,10 @@
 "New window" = "Nuova finestra"
 "Close all windows" = "Chiudi tutte le finestre"
 
+# --- The sign of the keyboard, in the taskbar -------------------------------------
+
+"Keyboard: {name}" = "Tastiera: {name}"
+
 # --- Notices ----------------------------------------------------------------------
 
 "The disk is nearly full" = "Il disco è quasi pieno"

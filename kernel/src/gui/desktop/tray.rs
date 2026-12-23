@@ -7,12 +7,14 @@ use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
 
+use duffos_kcore::keyboard::layout::Choice;
 use duffos_lang::{Moment, locale, shown, tf, tr};
 use duffos_net::State as NetState;
 use duffos_registry::programs;
+use duffos_registry::system::layout_title;
 
 use super::geometry::Hit;
-use super::{Command, Desktop, TASK_BUTTON_HEIGHT, TASKBAR_HEIGHT, notice, notices, post};
+use super::{Command, Desktop, TASK_BUTTON_HEIGHT, TASKBAR_HEIGHT, notice, notices, post, signs_changed};
 use crate::apps;
 use crate::drivers::framebuffer::Color;
 use crate::gui::canvas::Rect;
@@ -20,6 +22,7 @@ use crate::gui::font;
 use crate::gui::icons::{self, Icon};
 use crate::gui::painter::{Painter, text_y};
 use crate::gui::theme;
+use crate::settings;
 
 /// Width of a sign in the taskbar: its picture and the room around it.
 const SIGN_WIDTH: i32 = 34;
@@ -27,6 +30,14 @@ const SIGN_WIDTH: i32 = 34;
 const HINT_HEIGHT: i32 = 30;
 /// What Settings is started with to show its page on the network.
 const NETWORK_PAGE: &str = "network";
+
+/// What a sign looks like.
+pub(super) enum Face {
+    /// A picture, and the colour of its lines.
+    Picture(Icon, Color),
+    /// Two or three letters.
+    Letters(&'static str),
+}
 
 /// A sign in the taskbar, at the left of the clock: a picture of how
 /// something stands, a line that says the same in words while the pointer
@@ -40,8 +51,8 @@ pub(super) trait TraySign: Send {
     /// something else to show or to say than before.
     fn read(&mut self) -> bool;
 
-    /// The picture of the sign, and the colour of its lines.
-    fn picture(&self) -> (Icon, Color);
+    /// What the sign looks like.
+    fn face(&self) -> Face;
 
     /// The line the sign says.
     fn hint(&self) -> String;
@@ -60,7 +71,11 @@ pub(super) trait TraySign: Send {
 /// stand there, whichever of them exist: the network, the sound, the
 /// battery, the bell of the notices, the layout of the keyboard.
 pub(super) fn signs() -> Vec<Box<dyn TraySign>> {
-    vec![Box::new(NetworkSign::now()), Box::new(BellSign { missed: notices::missed() })]
+    vec![
+        Box::new(NetworkSign::now()),
+        Box::new(BellSign { missed: notices::missed() }),
+        Box::new(LayoutSign { layouts: settings::layouts() }),
+    ]
 }
 
 /// The sign of the network: how the network stands, and the line that says
@@ -94,12 +109,12 @@ impl TraySign for NetworkSign {
         changed
     }
 
-    fn picture(&self) -> (Icon, Color) {
+    fn face(&self) -> Face {
         match self.state {
-            NetState::Connected => (Icon::Network, theme::TEXT),
-            NetState::NoAddress => (Icon::NetworkWaiting, theme::TEXT_MUTED),
-            NetState::NoCable => (Icon::NetworkNoCable, theme::TEXT_MUTED),
-            NetState::NoAdapter => (Icon::NetworkNone, theme::TEXT_FAINT),
+            NetState::Connected => Face::Picture(Icon::Network, theme::TEXT),
+            NetState::NoAddress => Face::Picture(Icon::NetworkWaiting, theme::TEXT_MUTED),
+            NetState::NoCable => Face::Picture(Icon::NetworkNoCable, theme::TEXT_MUTED),
+            NetState::NoAdapter => Face::Picture(Icon::NetworkNone, theme::TEXT_FAINT),
         }
     }
 
@@ -134,8 +149,8 @@ impl TraySign for BellSign {
         core::mem::replace(&mut self.missed, missed) != missed
     }
 
-    fn picture(&self) -> (Icon, Color) {
-        (Icon::Bell, theme::TEXT)
+    fn face(&self) -> Face {
+        Face::Picture(Icon::Bell, theme::TEXT)
     }
 
     fn hint(&self) -> String {
@@ -153,6 +168,43 @@ impl TraySign for BellSign {
 
     fn is_there(&self) -> bool {
         self.missed > 0
+    }
+}
+
+/// The sign of the layout that the keyboards have, while there is another one to
+/// change to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct LayoutSign {
+    layouts: Choice,
+}
+
+impl TraySign for LayoutSign {
+    fn name(&self) -> &'static str {
+        "Layout"
+    }
+
+    fn read(&mut self) -> bool {
+        let layouts = settings::layouts();
+        core::mem::replace(&mut self.layouts, layouts) != layouts
+    }
+
+    fn face(&self) -> Face {
+        Face::Letters(self.layouts.layout.sign)
+    }
+
+    fn hint(&self) -> String {
+        tf!("Keyboard: {name}", name = tr(layout_title(self.layouts.layout)))
+    }
+
+    /// The next layout, as the system key and the space bar do it.
+    fn click(&self) {
+        if settings::change_layout() {
+            signs_changed();
+        }
+    }
+
+    fn is_there(&self) -> bool {
+        self.layouts.next().is_some()
     }
 }
 
@@ -270,8 +322,13 @@ impl Desktop {
             if self.hover == Hit::Sign(position) {
                 painter.round(area, theme::RADIUS_CONTROL, theme::HOVER_CHROME);
             }
-            let (picture, color) = sign.picture();
-            painter.icon_centred(picture, icons::LARGE, area, color);
+            match sign.face() {
+                Face::Picture(picture, color) => painter.icon_centred(picture, icons::LARGE, area, color),
+                Face::Letters(letters) => {
+                    let x = area.x + (area.w - font::text_width(letters)) / 2;
+                    painter.bold(x, text_y(area), letters, theme::TEXT);
+                }
+            }
         }
 
         let clock = self.clock_rect();

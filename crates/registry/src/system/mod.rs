@@ -138,6 +138,7 @@ mod tests {
     use alloc::string::{String, ToString};
 
     use duffos_kcore::display::Size;
+    use duffos_kcore::keyboard::layout::{Choice, Others, by_id};
     use duffos_kcore::mouse::Speed;
 
     use super::*;
@@ -303,6 +304,10 @@ mod tests {
             group_windows: false,
             desktop_icons: false,
             backdrop: Backdrop::Lilac,
+            keyboard: Choice {
+                layout: by_id("fr").unwrap(),
+                others: Others::new([by_id("us-intl").unwrap()]).unwrap(),
+            },
             shortcut_hints: false,
             snap_windows: false,
             show_notices: false,

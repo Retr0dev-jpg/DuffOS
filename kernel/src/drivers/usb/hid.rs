@@ -34,6 +34,7 @@ use duffos_hid::{
 };
 use duffos_kcore::hid::{self as layout, BootKeyboard, KeyChange, Typematic};
 use duffos_kcore::keyboard::Keyboard;
+use duffos_kcore::keyboard::layout::in_use;
 use duffos_kcore::mouse::{Buttons, MousePacket, PointerPacket};
 use duffos_kcore::usb::configuration::Group;
 use duffos_kcore::usb::{self, TransferType};
@@ -198,9 +199,7 @@ impl KeyboardState {
         let Self { keys, layout, typematic, .. } = self;
         keys.report(report, &mut |change| {
             typematic.change(change, now);
-            if let Some(event) = layout.key_by_usage(change.usage, change.pressed) {
-                input::push(Event::Key(event));
-            }
+            layout.key_by_usage(change.usage, change.pressed).map(Event::Key).for_each(input::push);
         });
     }
 
@@ -208,9 +207,7 @@ impl KeyboardState {
         self.typematic.stop();
         let Self { keys, layout, .. } = self;
         keys.release_all(&mut |change| {
-            if let Some(event) = layout.key_by_usage(change.usage, change.pressed) {
-                input::push(Event::Key(event));
-            }
+            layout.key_by_usage(change.usage, change.pressed).map(Event::Key).for_each(input::push);
         });
     }
 
@@ -323,10 +320,8 @@ fn on_report(id: DeviceId, endpoint: u8, report: &[u8]) -> bool {
 pub fn repeat_keys() {
     let now = time::uptime_ms();
     for keyboard in DEVICES.lock().iter_mut().filter_map(|device| device.keyboard.as_mut()) {
-        if let Some(usage) = keyboard.typematic.due(now)
-            && let Some(event) = keyboard.layout.key_by_usage(usage, true)
-        {
-            input::push(Event::Key(event));
+        if let Some(usage) = keyboard.typematic.due(now) {
+            keyboard.layout.key_by_usage(usage, true).map(Event::Key).for_each(input::push);
         }
     }
 }
@@ -531,7 +526,7 @@ impl Interface {
         let part = match trouble {
             None => {
                 device.keyboard = Some(KeyboardState::new(Keys::Boot(BootKeyboard::new()), true));
-                (Part::Keyboard, String::from("boot protocol, US layout"))
+                (Part::Keyboard, format!("boot protocol, {} layout", in_use().name))
             }
             Some(trouble) => {
                 device.pointing.push(Pointing::Boot(Buttons::NONE));
@@ -565,7 +560,7 @@ impl Interface {
                     };
                     self.lights = map.has_lights().then(|| map.clone());
                     device.keyboard = Some(KeyboardState::new(Keys::Described(KeyReader::new(map)), self.lights.is_some()));
-                    (Part::Keyboard, format!("report protocol, {how_many}, US layout"))
+                    (Part::Keyboard, format!("report protocol, {how_many}, {} layout", in_use().name))
                 }
                 Role::Mouse(map) => {
                     let abilities = abilities(&map);
