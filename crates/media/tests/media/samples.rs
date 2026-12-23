@@ -129,6 +129,12 @@ fn kinds_that_are_not_read_have_a_name() {
     for (bytes, name) in kinds {
         assert_eq!(heard(bytes).err(), Some(MediaError::NotSupported(name)));
     }
+    // If the page is damaged that says what is in an Ogg, it is not another kind.
+    let ogg = sample("stereo.ogg");
+    let wrong = [&ogg[..40], &[!ogg[40]], &ogg[41..]].concat();
+    for bytes in [&wrong[..], &ogg[..20]] {
+        assert_eq!(heard(bytes).err(), Some(MediaError::Damaged("its beginning is not complete")));
+    }
     let nothing: [&[u8]; 5] = [b"", b"R", b"\x89PNG\r\n\x1A\n", b"RIFF\0\0\0\0AVI LIST", &[0; 1000]];
     for bytes in nothing {
         assert_eq!(heard(bytes).err(), Some(MediaError::Unknown));

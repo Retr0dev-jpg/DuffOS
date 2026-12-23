@@ -111,7 +111,8 @@ impl Ogg {
             }
         }
         let Some((stream, head)) = chosen else {
-            return Err(MediaError::NotSupported(other.unwrap_or("Ogg")));
+            // If not even the first page is whole, nobody can say what it would have been.
+            return Err(if at == start { MediaError::ENDS } else { MediaError::NotSupported(other.unwrap_or("Ogg")) });
         };
 
         let Ok(page) = find(&mut input, stream, at)? else {

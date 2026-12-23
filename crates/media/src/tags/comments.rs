@@ -32,7 +32,7 @@ pub fn read(pull: &mut impl Pull, notes: &mut Notes) -> Result<(), MediaError> {
         };
         let mut text = [0; TEXT_BYTES];
         let there = value.pull_all(&mut text)?;
-        notes.tags.add(field, &guessed(whole_characters(&text[..there])));
+        notes.tags.add(field, &guessed(&text[..there]));
         Ok(false)
     })
 }
@@ -97,14 +97,6 @@ fn low_first(pull: &mut impl Pull) -> Result<Option<u32>, MediaError> {
 
 fn high_first(pull: &mut impl Pull) -> Result<Option<u32>, MediaError> {
     Ok(pull.pull_array()?.map(u32::from_be_bytes))
-}
-
-/// Of a text that was cut off after so many bytes, what is there of whole characters.
-fn whole_characters(bytes: &[u8]) -> &[u8] {
-    match core::str::from_utf8(bytes) {
-        Err(error) if error.error_len().is_none() => &bytes[..error.valid_up_to()],
-        _ => bytes,
-    }
 }
 
 /// The rest of a comment.

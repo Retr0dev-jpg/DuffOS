@@ -83,10 +83,13 @@ impl Tags {
 }
 
 /// A text of which nothing says what characters its bytes are: UTF-8, and if it cannot
-/// be that, what was usual in Western Europe.
+/// be that, what was usual in Western Europe. Of a longer one these are the first
+/// [`TEXT_BYTES`], and then the last character may lack its end.
 pub fn guessed(bytes: &[u8]) -> String {
+    let is_cut_off = bytes.len() == TEXT_BYTES;
     match core::str::from_utf8(bytes) {
         Ok(text) => String::from(text),
+        Err(error) if is_cut_off && error.error_len().is_none() => String::from_utf8_lossy(&bytes[..error.valid_up_to()]).into_owned(),
         Err(_) => western(bytes),
     }
 }
@@ -295,6 +298,16 @@ mod tests {
             tags.add(Field::Artist, &format!("Somebody else {number}"));
         }
         assert_eq!(tags.artist.map(|artist| artist.chars().count()), Some(TEXT_CHARS));
+    }
+
+    #[test]
+    fn characters_are_guessed() {
+        assert_eq!(guessed("Perché".as_bytes()), "Perché");
+        // Its last byte could be the beginning of a character, if something came behind it.
+        assert_eq!(guessed(b"Perch\xE9"), "Perché");
+        assert_eq!(guessed(b"Perch\xE9 no?"), "Perché no?");
+        let long = ["a", &"è".repeat(TEXT_BYTES)].concat();
+        assert_eq!(guessed(&long.as_bytes()[..TEXT_BYTES]), ["a", &"è".repeat(TEXT_BYTES / 2 - 1)].concat());
     }
 
     #[test]
