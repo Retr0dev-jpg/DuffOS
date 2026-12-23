@@ -687,7 +687,7 @@ impl<const TASKS: usize, const CPUS: usize> World<TASKS, CPUS> {
         }
         let cpu = self.dice.below(CPUS);
         match self.dice.below(if self.ending { 4 } else { 5 }) {
-            4 => self.from_outside(cpu),
+            4 => self.interrupt(cpu),
             _ => {
                 if let Some(slot) = self.sched.cpus[cpu].current {
                     self.act(cpu, slot);
@@ -699,7 +699,7 @@ impl<const TASKS: usize, const CPUS: usize> World<TASKS, CPUS> {
 
     /// What nobody on this processor has to do with: an interrupt, a new task, a processor
     /// that comes or goes.
-    fn from_outside(&mut self, cpu: usize) {
+    fn interrupt(&mut self, cpu: usize) {
         let slot = self.dice.below(TASKS);
         match self.dice.below(20) {
             0..=9 if self.tasks[slot].alive => self.happens(cpu, slot),
