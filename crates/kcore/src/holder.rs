@@ -113,7 +113,10 @@ impl Holder {
             // other way round, and all four are seen in one order by everybody: at
             // least one of the two notices the other.
             self.resting.fetch_or(bit(task), Ordering::SeqCst);
-            if tries >= PATIENCE {
+            // Said once and no more: whoever has taken the bit out meanwhile is about to
+            // hand the mutex over. A second one would stay behind, and the task would
+            // get the mutex another time, when it does not wait for it.
+            if tries == PATIENCE {
                 self.wanting.fetch_or(bit(task), Ordering::SeqCst);
             }
             if self.holder.load(Ordering::SeqCst) != FREE {
@@ -332,6 +335,54 @@ mod tests {
         };
         assert!(holder.wait(4, &waiter, is_enough));
         assert_eq!(holder.task(), Some(4));
+    }
+
+    #[test]
+    fn whoever_got_it_does_not_want_it_any_more() {
+        // Handed over while the one that waits is awake and has just missed it,
+        // some tries after it said that it wants to be the next.
+        for late in PATIENCE..PATIENCE + 3 {
+            let holder = Holder::new();
+            assert!(holder.take(1));
+            let releaser = nobody_rests();
+            let waiter = Alone::new(|_| {});
+            let is_enough = || {
+                if waiter.rests.get() == late {
+                    holder.release(true, &releaser);
+                }
+                false
+            };
+            assert!(holder.wait(4, &waiter, is_enough));
+            assert_eq!(holder.task(), Some(4));
+            // Or it would get it once more when it lets go of it.
+            holder.release(true, &releaser);
+            assert_eq!(holder.task(), None);
+            assert_eq!(*releaser.told.borrow(), [4]);
+        }
+    }
+
+    #[test]
+    fn whoever_is_about_to_get_it_does_not_give_up() {
+        let holder = Holder::new();
+        assert!(holder.take(1));
+        let waiter = Alone::new(|_| {});
+        thread::scope(|scope| {
+            let is_enough = || {
+                if waiter.rests.get() == PATIENCE {
+                    // Somebody is chosen, and has it only a moment later.
+                    assert_eq!(holder.take_next(), Some(4));
+                    let holder = &holder;
+                    scope.spawn(move || {
+                        thread::sleep(Duration::from_millis(20));
+                        holder.holder.store(mark(4), Ordering::Release);
+                    });
+                }
+                waiter.rests.get() > PATIENCE
+            };
+            assert!(holder.wait(4, &waiter, is_enough));
+        });
+        assert_eq!(holder.task(), Some(4));
+        assert_eq!(holder.wanting.load(Ordering::Relaxed), 0);
     }
 
     /// Threads as tasks, each with a flag that it waits for.
