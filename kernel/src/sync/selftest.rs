@@ -68,7 +68,7 @@ pub fn self_test() -> Result<(), SelfTestError> {
     }
 
     let guard = MUTEX.lock();
-    if MUTEX.holder.load(Ordering::Relaxed) != task::current().index() as u32 + 1 {
+    if MUTEX.holder.task() != Some(task::current().index()) {
         return Err(SelfTestError::Holder);
     }
     let other = task::spawn("self-test 4", || *MUTEX.lock() += 1).map_err(SelfTestError::Spawn)?;

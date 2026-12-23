@@ -19,6 +19,7 @@ pub mod e1000;
 pub mod fpu;
 pub mod heap;
 pub mod hid;
+pub mod holder;
 pub mod igb;
 pub mod keyboard;
 pub mod label;
