@@ -12,9 +12,12 @@ expect-serial "File Explorer at 24 24 722 504"
 expect-serial "desktop| window 2 opened: Command Prompt at 598 282 658 450"
 
 # To the left edge: the outline of the left half. Up along the edge it is
-# the quarter there, and away from the edge there is none.
+# the quarter there, and away from the edge there is none. (The window is
+# moved only once the system has seen the press: a computer that has much to
+# do gets both in one, and the press is then where the pointer ends.)
 mouse-to 800 298
 mouse-down
+wait-serial "desktop| press Left at 800 298: " 10
 mouse-to 0 400
 wait-serial "desktop| outline at 0 0 640 756 left" 10
 sleep 300
@@ -36,6 +39,7 @@ key alt-tab
 wait-serial "desktop| focus 1" 10
 mouse-to 250 40
 mouse-down
+wait-serial "desktop| press Left at 250 40: " 10
 mouse-to 1279 790
 wait-serial "desktop| outline at 640 378 640 378 bottom right" 10
 mouse-up
@@ -49,27 +53,45 @@ mouse-to 200 16
 mouse-click
 wait-serial "desktop| focus 2" 10
 sleep 700
-mouse-drag-to 500 300
+mouse-down
+wait-serial "desktop| press Left at 200 16: " 10
+mouse-to 500 300
+mouse-up
 wait-serial "desktop| window 2 frame 293 284 658 450" 10
 reject-serial "desktop| window 2 frame 598 282"
 
 # The top edge is the whole screen, from where it comes loose in the same way.
-mouse-drag-to 640 0
+mouse-down
+wait-serial "desktop| press Left at 500 300: " 10
+mouse-to 640 0
 wait-serial "desktop| outline at 0 0 1280 756 maximized" 10
+mouse-up
 wait-serial "desktop| window 2 frame 0 0 1280 756 maximized" 10
 sleep 500
 shot d8-snap-3-maximized
 mouse-to 640 10
-mouse-drag-to 640 200
+mouse-down
+wait-serial "desktop| press Left at 640 10: " 10
+mouse-to 640 200
+mouse-up
 wait-serial "desktop| window 2 frame 345 190 658 450" 10
+
+# Let go as soon as it is at the edge, mostly before the outline has shown,
+# the window goes there all the same.
+mouse-down
+wait-serial "desktop| press Left at 640 200: " 10
+mouse-to 0 300
+mouse-up
+wait-serial "desktop| window 2 frame 0 0 640 756 left" 10
 
 # The edge between two places can be pulled; the window keeps the size it is
 # given and has no place any more. The edges at the end of the screen cannot:
 # the title is there, up to the last pixel.
-key meta_l-left
-wait-serial "desktop| window 2 frame 0 0 640 756 left" 10
 mouse-to 639 300
-mouse-drag-to 739 300
+mouse-down
+wait-serial "desktop| press Left at 639 300: " 10
+mouse-to 739 300
+mouse-up
 wait-serial "desktop| window 2 frame 0 0 740 756\n" 10
 key meta_l-left
 wait-serial "desktop| window 2 frame 0 0 640 756 left" 10
@@ -157,6 +179,7 @@ wait-log "window| 1 is told of change 1 in how things are to look: dark, Blue, 1
 wait-serial "shell? /> " 10
 mouse-to 300 16
 mouse-down
+wait-serial "desktop| press Left at 300 16: " 10
 mouse-to 1279 10
 wait-serial "desktop| outline at 640 0 640 378 top right" 10
 sleep 500
@@ -172,6 +195,7 @@ wait-log "[  OK  ] Changed registry (system/windows/snap = no; saved to /System/
 wait-serial "shell? /> " 10
 mouse-to 300 16
 mouse-down
+wait-serial "desktop| press Left at 300 16: " 10
 mouse-to 0 300
 sleep 400
 mouse-up
@@ -179,7 +203,10 @@ wait-serial "desktop| window 2 frame -300 284 740 756\n" 10
 key meta_l-right
 wait-serial "desktop| window 2 frame 640 0 640 756 right" 10
 mouse-to 800 16
-mouse-drag-to 640 0
+mouse-down
+wait-serial "desktop| press Left at 800 16: " 10
+mouse-to 640 0
+mouse-up
 wait-serial "desktop| window 2 frame {n} 0 740 756\n" 10
 line "reg set system/windows/snap = left"
 wait-log "[ WARN ] Settings — system/windows/snap = left is not yes or no; what holds when nothing is set is in use instead" 10

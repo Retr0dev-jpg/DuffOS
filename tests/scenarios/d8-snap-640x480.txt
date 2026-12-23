@@ -24,6 +24,7 @@ shot d8-snap-640x480-1-corner
 # With the mouse the same: the outline is as large as the window will be.
 mouse-to 200 16
 mouse-down
+wait-serial "desktop| press Left at 200 16: Title(1)" 10
 mouse-to 639 470
 wait-serial "desktop| outline at 158 122 482 314 bottom right" 10
 sleep 300
