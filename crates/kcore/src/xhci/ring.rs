@@ -14,6 +14,8 @@ pub struct Producer {
     enqueue: usize,
     /// The value of the cycle bit that marks a TRB as new.
     cycle: bool,
+    /// Whether the TRB written last belongs to the same transfer as the next.
+    chained: bool,
 }
 
 /// Where the next TRB of a ring goes.
@@ -23,10 +25,18 @@ pub struct Placement {
     pub index: usize,
     /// The cycle bit to give it.
     pub cycle: bool,
-    /// If the ring was wrapped to make room: the cycle bit the link TRB at
-    /// the end of the segment has to be given first, so that the controller
-    /// follows it.
-    pub link_cycle: Option<bool>,
+    /// If the ring was wrapped to make room: what the link TRB at the end of the
+    /// segment has to be given first, so that the controller follows it.
+    pub link: Option<Link>,
+}
+
+/// What is said by the link TRB of a ring that goes on at its beginning.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Link {
+    pub cycle: bool,
+    /// Whether the link is in the middle of a transfer. The controller would
+    /// take it for the end of one otherwise.
+    pub chained: bool,
 }
 
 impl Producer {
@@ -38,6 +48,7 @@ impl Producer {
             size,
             enqueue: 0,
             cycle: true,
+            chained: false,
         }
     }
 
@@ -56,20 +67,25 @@ impl Producer {
         self.size - 1
     }
 
-    /// Takes the place of the next TRB.
-    pub fn place(&mut self) -> Placement {
-        let mut link_cycle = None;
+    /// Takes the place of the next TRB. `chained` says that its transfer goes on
+    /// in the one after it.
+    pub fn place(&mut self, chained: bool) -> Placement {
+        let mut link = None;
         if self.enqueue == self.link_index() {
-            link_cycle = Some(self.cycle);
+            link = Some(Link {
+                cycle: self.cycle,
+                chained: self.chained,
+            });
             self.cycle = !self.cycle;
             self.enqueue = 0;
         }
         let placement = Placement {
             index: self.enqueue,
             cycle: self.cycle,
-            link_cycle,
+            link,
         };
         self.enqueue += 1;
+        self.chained = chained;
         placement
     }
 }
@@ -134,15 +150,17 @@ mod tests {
         let mut ring = Producer::new(4);
         assert_eq!(ring.link_index(), 3);
         for index in 0..3 {
-            assert_eq!(ring.place(), Placement { index, cycle: true, link_cycle: None });
+            assert_eq!(ring.place(false), Placement { index, cycle: true, link: None });
         }
         // The fourth TRB does not fit: the link is handed over with the old
         // cycle bit, and the ring starts again with the new one.
         assert_eq!(ring.enqueue_index(), 3);
-        assert_eq!(ring.place(), Placement { index: 0, cycle: false, link_cycle: Some(true) });
-        assert_eq!(ring.place(), Placement { index: 1, cycle: false, link_cycle: None });
-        assert_eq!(ring.place(), Placement { index: 2, cycle: false, link_cycle: None });
-        assert_eq!(ring.place(), Placement { index: 0, cycle: true, link_cycle: Some(false) });
+        let link = |cycle, chained| Some(Link { cycle, chained });
+        assert_eq!(ring.place(false), Placement { index: 0, cycle: false, link: link(true, false) });
+        assert_eq!(ring.place(true), Placement { index: 1, cycle: false, link: None });
+        assert_eq!(ring.place(true), Placement { index: 2, cycle: false, link: None });
+        // In the middle of a transfer the link says so.
+        assert_eq!(ring.place(false), Placement { index: 0, cycle: true, link: link(false, true) });
         assert!(ring.cycle());
         assert_eq!(ring.enqueue_index(), 1);
     }

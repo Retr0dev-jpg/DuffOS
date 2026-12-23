@@ -12,6 +12,7 @@ pub mod trb_type {
     pub const SETUP_STAGE: u8 = 2;
     pub const DATA_STAGE: u8 = 3;
     pub const STATUS_STAGE: u8 = 4;
+    pub const ISOCHRONOUS: u8 = 5;
     pub const LINK: u8 = 6;
     pub const ENABLE_SLOT: u8 = 9;
     pub const DISABLE_SLOT: u8 = 10;
@@ -33,11 +34,21 @@ pub mod completion {
     pub const BABBLE: u8 = 3;
     pub const TRANSACTION_ERROR: u8 = 4;
     pub const STALL: u8 = 6;
+    pub const BANDWIDTH: u8 = 8;
     pub const NO_SLOTS: u8 = 9;
     pub const SHORT_PACKET: u8 = 13;
+    /// An isochronous endpoint had nothing to send when it was its turn.
+    pub const RING_UNDERRUN: u8 = 14;
+    /// An isochronous endpoint had nowhere to put what it received.
+    pub const RING_OVERRUN: u8 = 15;
+    /// The controller did not come to an isochronous packet in time.
+    pub const MISSED_SERVICE: u8 = 23;
     pub const STOPPED: u8 = 26;
     pub const STOPPED_LENGTH_INVALID: u8 = 27;
     pub const STOPPED_SHORT_PACKET: u8 = 28;
+    /// As [`BANDWIDTH`], for a device whose bus the controller does not look
+    /// after itself.
+    pub const SECONDARY_BANDWIDTH: u8 = 35;
 
     /// What a completion code means, for the log.
     pub fn name(code: u8) -> &'static str {
@@ -50,22 +61,26 @@ pub mod completion {
             5 => "TRB error",
             STALL => "stall",
             7 => "resource error",
-            8 => "bandwidth error",
+            BANDWIDTH => "bandwidth error",
             NO_SLOTS => "no device slots available",
             10 => "invalid stream type",
             11 => "slot not enabled",
             12 => "endpoint not enabled",
             SHORT_PACKET => "short packet",
-            14 => "ring underrun",
-            15 => "ring overrun",
+            RING_UNDERRUN => "ring underrun",
+            RING_OVERRUN => "ring overrun",
             17 => "parameter error",
+            18 => "bandwidth overrun",
             19 => "context state error",
             21 => "event ring full",
             22 => "incompatible device",
+            MISSED_SERVICE => "missed service",
             24 => "command ring stopped",
             25 => "command aborted",
             STOPPED | STOPPED_LENGTH_INVALID | STOPPED_SHORT_PACKET => "stopped",
             29 => "max exit latency too large",
+            31 => "isochronous buffer overrun",
+            SECONDARY_BANDWIDTH => "secondary bandwidth error",
             36 => "split transaction error",
             _ => "unknown completion code",
         }
@@ -78,13 +93,27 @@ pub(super) const CYCLE: u32 = 1 << 0;
 const TOGGLE_CYCLE: u32 = 1 << 1;
 /// Transfer TRB: report a transfer that ended early.
 const INTERRUPT_ON_SHORT_PACKET: u32 = 1 << 2;
+/// Transfer and link TRBs: the transfer goes on in the next TRB.
+const CHAIN: u32 = 1 << 4;
 /// Transfer TRB: report the completion of this TRB.
 const INTERRUPT_ON_COMPLETION: u32 = 1 << 5;
 /// Setup stage TRB: the parameter is the data, not a pointer to it.
 const IMMEDIATE_DATA: u32 = 1 << 6;
+/// Isochronous TRB: put the event into the ring, and do not interrupt for it.
+const NO_INTERRUPT: u32 = 1 << 9;
+/// Isochronous TRB: as soon as possible, and not in a certain frame.
+const AS_SOON_AS_POSSIBLE: u32 = 1 << 31;
 /// Address device command: do not send the address to the device yet.
 /// Reset endpoint command and others use the same bit for other things.
 pub(super) const TYPE_SHIFT: u32 = 10;
+/// Transfer TRB: how much of the transfer is left behind this TRB, 31 for
+/// everything above that.
+const SIZE_LEFT_SHIFT: u32 = 17;
+const MOST_SIZE_LEFT: u32 = 31;
+/// Isochronous TRB: how many bursts its packets take, less one, and how many
+/// packets the last of them has, less one.
+const BURSTS_SHIFT: u32 = 7;
+const LAST_BURST_SHIFT: u32 = 16;
 /// Data and status stage TRBs: the stage goes from the device to the host.
 const DIRECTION_IN: u32 = 1 << 16;
 const ENDPOINT_SHIFT: u32 = 16;
@@ -150,6 +179,14 @@ impl Trb {
             parameter: target,
             control: Self::of_type(trb_type::LINK).control | TOGGLE_CYCLE,
             ..Self::default()
+        }
+    }
+
+    /// The same link TRB in the middle of a transfer (`true`), or between two.
+    pub fn with_chain(self, chained: bool) -> Self {
+        Self {
+            control: (self.control & !CHAIN) | if chained { CHAIN } else { 0 },
+            ..self
         }
     }
 
@@ -233,6 +270,41 @@ impl Trb {
         }
     }
 
+    /// The same transfer TRB as one that is not the last of its transfer: only
+    /// the last one reports that it is done. If the transfer ends early, the TRB
+    /// it ends in says so all the same. `left` is what comes behind this TRB
+    /// ([`super::Chain`] knows how that is counted).
+    pub fn with_more_to_come(self, left: u32) -> Self {
+        Self {
+            status: self.status | left.min(MOST_SIZE_LEFT) << SIZE_LEFT_SHIFT,
+            control: (self.control & !INTERRUPT_ON_COMPLETION) | CHAIN,
+            ..self
+        }
+    }
+
+    /// Whether the transfer goes on in the next TRB.
+    pub fn is_chained(&self) -> bool {
+        self.control & CHAIN != 0
+    }
+
+    /// What an isochronous endpoint moves in one of its periods: `length` bytes
+    /// to or from the buffer at `buffer`, as soon as it is its turn. With `quiet`
+    /// the controller does not interrupt when that is done, and only writes the
+    /// event.
+    pub fn isochronous(buffer: u64, length: u32, bursts: Bursts, quiet: bool) -> Self {
+        Self {
+            parameter: buffer,
+            status: length & 0x1_FFFF,
+            control: Self::of_type(trb_type::ISOCHRONOUS).control
+                | INTERRUPT_ON_COMPLETION
+                | INTERRUPT_ON_SHORT_PACKET
+                | (bursts.count as u32 & 0x3) << BURSTS_SHIFT
+                | (bursts.last as u32 & 0xF) << LAST_BURST_SHIFT
+                | if quiet { NO_INTERRUPT } else { 0 }
+                | AS_SOON_AS_POSSIBLE,
+        }
+    }
+
     /// The first stage of a control transfer: the request.
     pub fn setup_stage(setup: &Setup) -> Self {
         // What follows: nothing, data to the device, or data from it.
@@ -269,6 +341,29 @@ impl Trb {
                 | INTERRUPT_ON_COMPLETION
                 | if to_host { DIRECTION_IN } else { 0 },
             ..Self::default()
+        }
+    }
+}
+
+/// How the packets of one period of an isochronous endpoint are divided into
+/// bursts (section 4.11.2.3). Both numbers are one less than what they count.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Bursts {
+    pub count: u8,
+    /// The packets of the last burst.
+    pub last: u8,
+}
+
+impl Bursts {
+    /// The bursts of `length` bytes on an endpoint with packets of `max_packet`
+    /// bytes and up to `max_burst` packets beyond the first in a burst. No bytes
+    /// are a packet as well, an empty one.
+    pub fn of(length: u32, max_packet: u16, max_burst: u8) -> Self {
+        let packets = length.div_ceil(max_packet.max(1) as u32).max(1);
+        let burst = max_burst as u32 + 1;
+        Self {
+            count: (packets.div_ceil(burst) - 1) as u8,
+            last: ((packets - 1) % burst) as u8,
         }
     }
 }
@@ -366,6 +461,8 @@ mod tests {
         assert_eq!((nothing.parameter, nothing.status, nothing.control), (0, 0, 23 << 10));
         let link = Trb::link(0xABC000);
         assert_eq!((link.parameter, link.kind(), link.control & 2), (0xABC000, trb_type::LINK, 2));
+        assert_eq!(link.with_chain(true).control, 6 << 10 | 1 << 4 | 1 << 1);
+        assert_eq!(link.with_chain(true).with_chain(false), link);
     }
 
     #[test]
@@ -399,6 +496,38 @@ mod tests {
         let trb = Trb::normal(0x9_0000, 65536);
         assert_eq!((trb.parameter, trb.status), (0x9_0000, 65536));
         assert_eq!(trb.control, 1 << 10 | 1 << 5 | 1 << 2);
+        // One with others behind it: it is not reported unless the transfer
+        // ends in it, and says how much is left.
+        let trb = trb.with_more_to_come(3);
+        assert_eq!((trb.status, trb.control), (3 << 17 | 65536, 1 << 10 | 1 << 4 | 1 << 2));
+        assert!(trb.is_chained() && !Trb::normal(0, 0).is_chained());
+        assert_eq!(Trb::normal(0, 0).with_more_to_come(2000).status, 31 << 17);
+    }
+
+    #[test]
+    fn isochronous_trbs() {
+        // A millisecond of sound at full speed.
+        let one = Bursts::of(192, 192, 0);
+        assert_eq!(one, Bursts { count: 0, last: 0 });
+        let trb = Trb::isochronous(0x9_0000, 192, one, false);
+        assert_eq!((trb.parameter, trb.status), (0x9_0000, 192));
+        assert_eq!(trb.control, 1 << 31 | 5 << 10 | 1 << 5 | 1 << 2);
+        assert_eq!(Trb::isochronous(0, 192, one, true).control, trb.control | 1 << 9);
+
+        // Nothing at all is an empty packet.
+        assert_eq!(Bursts::of(0, 192, 0), one);
+        // Up to three packets in a period at high speed.
+        assert_eq!(Bursts::of(1024, 1024, 2), Bursts { count: 0, last: 0 });
+        assert_eq!(Bursts::of(1025, 1024, 2), Bursts { count: 0, last: 1 });
+        assert_eq!(Bursts::of(3072, 1024, 2), Bursts { count: 0, last: 2 });
+        // Up to three bursts of sixteen at the speed of USB 3.
+        assert_eq!(Bursts::of(16 * 1024, 1024, 15), Bursts { count: 0, last: 15 });
+        assert_eq!(Bursts::of(16 * 1024 + 1, 1024, 15), Bursts { count: 1, last: 0 });
+        assert_eq!(Bursts::of(48 * 1024, 1024, 15), Bursts { count: 2, last: 15 });
+        let most = Trb::isochronous(0, 48 * 1024, Bursts::of(48 * 1024, 1024, 15), false);
+        assert_eq!(most.control, trb.control | 2 << 7 | 15 << 16);
+        // A device that gives no size for its packets.
+        assert_eq!(Bursts::of(5, 0, 0), Bursts { count: 4, last: 0 });
     }
 
     #[test]

@@ -67,7 +67,8 @@ impl ClassDriver for Driver {
             return None;
         }
         let endpoint = interface.find_endpoint(TransferType::Interrupt, true)?;
-        let endpoint = EndpointSpec::reports(device.speed, &endpoint, endpoint.packet_size() as usize);
+        let packet = endpoint.packet_size() as usize;
+        let endpoint = EndpointSpec::new(device.speed, number, &endpoint)?.with_reports(packet);
         Some(Claim {
             interfaces: vec![number],
             endpoints: vec![endpoint],

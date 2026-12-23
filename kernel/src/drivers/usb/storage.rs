@@ -98,8 +98,8 @@ impl ClassDriver for Driver {
         if interface.header.code.kind() != Kind::Storage {
             return None;
         }
-        let bulk_in = EndpointSpec::bulk(device.speed, &interface.find_endpoint(TransferType::Bulk, true)?);
-        let bulk_out = EndpointSpec::bulk(device.speed, &interface.find_endpoint(TransferType::Bulk, false)?);
+        let bulk_in = EndpointSpec::new(device.speed, number, &interface.find_endpoint(TransferType::Bulk, true)?)?;
+        let bulk_out = EndpointSpec::new(device.speed, number, &interface.find_endpoint(TransferType::Bulk, false)?)?;
         Some(Claim {
             interfaces: vec![number],
             endpoints: vec![bulk_in, bulk_out],

@@ -144,8 +144,8 @@ impl<'a> Setting<'a> {
         iter::from_fn(move || {
             let mut endpoint = walk.find_map(|descriptor| Endpoint::parse(&descriptor))?;
             let mut its_own = walk.clone().take_while(|descriptor| descriptor.kind != descriptor::ENDPOINT);
-            if let Some(burst) = its_own.find_map(|descriptor| companion_burst(&descriptor)) {
-                endpoint.max_burst = burst;
+            if let Some(companion) = its_own.find_map(|descriptor| Companion::parse(&descriptor)) {
+                companion.complete(&mut endpoint);
             }
             Some(endpoint)
         })
@@ -166,18 +166,41 @@ impl Endpoint {
                 max_packet_field: u16::from_le_bytes([size_low, size_high]),
                 interval,
                 max_burst: 0,
+                extra_bursts: 0,
+                period_bytes: 0,
             }),
             _ => None,
         }
     }
 }
 
-/// How many packets beyond the first go in one burst, from the companion that
-/// follows an endpoint of a SuperSpeed device.
-fn companion_burst(descriptor: &Descriptor) -> Option<u8> {
-    match *descriptor.bytes {
-        [_, descriptor::ENDPOINT_COMPANION, burst, _, _, _, ..] => Some(burst),
-        _ => None,
+/// What the companion that follows an endpoint of a SuperSpeed device adds to
+/// it.
+struct Companion {
+    max_burst: u8,
+    attributes: u8,
+    period_bytes: u16,
+}
+
+impl Companion {
+    fn parse(descriptor: &Descriptor) -> Option<Self> {
+        match *descriptor.bytes {
+            [_, descriptor::ENDPOINT_COMPANION, max_burst, attributes, bytes_low, bytes_high, ..] => Some(Self {
+                max_burst,
+                attributes,
+                period_bytes: u16::from_le_bytes([bytes_low, bytes_high]),
+            }),
+            _ => None,
+        }
+    }
+
+    fn complete(&self, endpoint: &mut Endpoint) {
+        endpoint.max_burst = self.max_burst;
+        endpoint.period_bytes = self.period_bytes;
+        // The attributes of a bulk endpoint say something else.
+        if endpoint.transfer_type() == TransferType::Isochronous {
+            endpoint.extra_bursts = self.attributes & 0x3;
+        }
     }
 }
 
@@ -320,6 +343,16 @@ mod tests {
         0x07, 0x05, 0x82, 0x03, 0x04, 0x00, 0x0A, // endpoint 2 IN, interrupt
     ];
 
+    /// The part of a camera of USB 3 that sends the pictures: silent at first, and
+    /// with three bursts of sixteen packets in every period then.
+    const CAMERA: [u8; 40] = [
+        0x09, 0x02, 0x28, 0x00, 0x01, 0x01, 0x00, 0x80, 0x32, // configuration
+        0x09, 0x04, 0x01, 0x00, 0x00, 0x0E, 0x02, 0x00, 0x00, // interface 1: silent
+        0x09, 0x04, 0x01, 0x07, 0x01, 0x0E, 0x02, 0x00, 0x00, // interface 1: sending
+        0x07, 0x05, 0x82, 0x05, 0x00, 0x04, 0x01, // endpoint 2 IN, isochronous, 1024 bytes
+        0x06, 0x30, 0x0F, 0x02, 0x00, 0xC0, // companion: bursts of 16, three of them, 48 KiB
+    ];
+
     /// A configuration with the right length in its header.
     fn configuration(descriptors: &[&[u8]]) -> Vec<u8> {
         let mut bytes = vec![0x09, 0x02, 0, 0, 0x01, 0x01, 0x00, 0xA0, 0x32];
@@ -380,6 +413,20 @@ mod tests {
         // No companion here, and that of the other setting is not its own.
         assert!(settings[1].endpoints().all(|endpoint| endpoint.max_burst == 0));
         assert_eq!(settings[1].endpoints().count(), 4);
+    }
+
+    #[test]
+    fn what_a_camera_needs_of_the_bus() {
+        assert_eq!(check_configuration(&CAMERA), Ok(ConfigurationHeader { total_bytes: 40, value: 1 }));
+        let settings: Vec<Setting> = settings(&CAMERA).collect();
+        assert_eq!(settings[0].endpoints().count(), 0);
+        let endpoint = settings[1].find_endpoint(TransferType::Isochronous, true).unwrap();
+        assert_eq!((endpoint.max_burst, endpoint.extra_bursts, endpoint.period_bytes), (15, 2, 48 * 1024));
+        // The same attributes mean something else after a bulk endpoint.
+        let mut bulk = CAMERA;
+        bulk[30] = 0x02;
+        let bulk = super::settings(&bulk).nth(1).unwrap().endpoints().next().unwrap();
+        assert_eq!((bulk.max_burst, bulk.extra_bursts), (15, 0));
     }
 
     #[test]

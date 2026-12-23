@@ -70,7 +70,7 @@ impl ClassDriver for Driver {
         // One packet holds a whole report of the boot protocol. How long the
         // others are is known when the device is started.
         let packet = endpoint.packet_size() as usize;
-        let endpoint = EndpointSpec::reports(device.speed, &endpoint, packet);
+        let endpoint = EndpointSpec::new(device.speed, number, &endpoint)?.with_reports(packet);
         Some(Claim {
             interfaces: vec![number],
             endpoints: vec![endpoint],

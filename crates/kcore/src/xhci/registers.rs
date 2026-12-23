@@ -9,6 +9,15 @@ use crate::usb::Speed;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BcdVersion(pub u16);
 
+impl BcdVersion {
+    /// Whether this is an xHCI from before the first edition of the
+    /// specification, which left some fields of the TRBs out or meant them in
+    /// another way.
+    pub fn is_before_1_0(self) -> bool {
+        self.0 < 0x0100
+    }
+}
+
 impl fmt::Display for BcdVersion {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{:x}.{:x}", self.0 >> 8, (self.0 >> 4) & 0xF)?;
@@ -19,8 +28,11 @@ impl fmt::Display for BcdVersion {
     }
 }
 
-/// Number of 32-bit capability registers [`Capabilities::parse`] reads.
+/// Number of 32-bit capability registers every controller has.
 pub const CAPABILITY_WORDS: usize = 7;
+/// Number of those [`Capabilities::parse`] reads. A controller whose operational
+/// registers begin earlier does not have the last one.
+pub const ALL_CAPABILITY_WORDS: usize = 8;
 
 /// What the capability registers say about a controller (section 5.3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -38,6 +50,9 @@ pub struct Capabilities {
     pub wide_addresses: bool,
     /// Size of a context: 32 or 64 bytes.
     pub context_bytes: usize,
+    /// Whether the controller finds out itself how many bursts an isochronous
+    /// endpoint has in a period, and must not be told.
+    pub counts_bursts: bool,
     /// Offset of the first extended capability; zero if there is none.
     pub extended_offset: usize,
     /// Offset of the doorbell registers.
@@ -47,10 +62,11 @@ pub struct Capabilities {
 }
 
 impl Capabilities {
-    /// Reads the capability registers: the first [`CAPABILITY_WORDS`]
-    /// 32-bit words of the register block.
-    pub fn parse(words: &[u32; CAPABILITY_WORDS]) -> Self {
-        let [first, structural1, structural2, _, capability1, doorbell, runtime] = *words;
+    /// Reads the capability registers: the first [`ALL_CAPABILITY_WORDS`]
+    /// 32-bit words of the register block, the last of them zero if the
+    /// controller has no such register.
+    pub fn parse(words: &[u32; ALL_CAPABILITY_WORDS]) -> Self {
+        let [first, structural1, structural2, _, capability1, doorbell, runtime, capability2] = *words;
         Self {
             operational_offset: (first & 0xFF) as usize,
             version: BcdVersion((first >> 16) as u16),
@@ -61,6 +77,7 @@ impl Capabilities {
             scratchpad_buffers: (((structural2 >> 21) & 0x1F) << 5 | (structural2 >> 27)) as usize,
             wide_addresses: capability1 & 1 != 0,
             context_bytes: if capability1 & (1 << 2) != 0 { 64 } else { 32 },
+            counts_bursts: capability2 & (1 << 4) != 0,
             extended_offset: (capability1 >> 16) as usize * 4,
             doorbell_offset: (doorbell & !0x3) as usize,
             runtime_offset: (runtime & !0x1F) as usize,
@@ -240,7 +257,7 @@ mod tests {
         // A controller with 64 slots, 8 ports, 64-byte contexts, 64-bit
         // addresses, 37 scratchpad pages and extended capabilities at 0x20.
         let structural2 = (37 >> 5) << 21 | (37 & 0x1F) << 27 | 0x4 << 4;
-        let words = [0x0100_0040, 8 << 24 | 1 << 8 | 64, structural2, 0, 0x0008_0005, 0x2000, 0x1000];
+        let words = [0x0100_0040, 8 << 24 | 1 << 8 | 64, structural2, 0, 0x0008_0005, 0x2000, 0x1000, 1 << 4];
         let capabilities = Capabilities::parse(&words);
         assert_eq!(capabilities.operational_offset, 0x40);
         assert_eq!(capabilities.version.0, 0x0100);
@@ -248,12 +265,14 @@ mod tests {
         assert_eq!(capabilities.scratchpad_buffers, 37);
         assert!(capabilities.wide_addresses);
         assert_eq!(capabilities.context_bytes, 64);
+        assert!(capabilities.counts_bursts);
+        assert!(!capabilities.version.is_before_1_0());
         assert_eq!(capabilities.extended_offset, 0x20);
         assert_eq!((capabilities.doorbell_offset, capabilities.runtime_offset), (0x2000, 0x1000));
 
-        let plain = Capabilities::parse(&[0x0110_0020, 4 << 24 | 16, 0, 0, 0, 0x803, 0x61F]);
+        let plain = Capabilities::parse(&[0x0110_0020, 4 << 24 | 16, 0, 0, 0, 0x803, 0x61F, !(1 << 4)]);
         assert_eq!(plain.context_bytes, 32);
-        assert!(!plain.wide_addresses);
+        assert!(!plain.wide_addresses && !plain.counts_bursts);
         assert_eq!(plain.scratchpad_buffers, 0);
         assert_eq!(plain.extended_offset, 0);
         assert_eq!((plain.doorbell_offset, plain.runtime_offset), (0x800, 0x600));
@@ -264,6 +283,7 @@ mod tests {
         assert_eq!(format!("{}", BcdVersion(0x0100)), "1.0");
         assert_eq!(format!("{}", BcdVersion(0x0110)), "1.1");
         assert_eq!(format!("{}", BcdVersion(0x0096)), "0.9.6");
+        assert!(BcdVersion(0x0096).is_before_1_0() && !BcdVersion(0x0110).is_before_1_0());
     }
 
     #[test]

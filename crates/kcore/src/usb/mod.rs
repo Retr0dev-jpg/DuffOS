@@ -99,6 +99,7 @@ const RECIPIENT_ENDPOINT: u8 = 0x02;
 const REQUEST_CLEAR_FEATURE: u8 = 1;
 const REQUEST_GET_DESCRIPTOR: u8 = 6;
 const REQUEST_SET_CONFIGURATION: u8 = 9;
+const REQUEST_SET_INTERFACE: u8 = 11;
 /// Feature selector of an endpoint: the endpoint is halted.
 const FEATURE_ENDPOINT_HALT: u16 = 0;
 
@@ -135,6 +136,17 @@ impl Setup {
             request: REQUEST_SET_CONFIGURATION,
             value: value as u16,
             index: 0,
+            length: 0,
+        }
+    }
+
+    /// Puts an interface into one of its settings.
+    pub const fn set_interface(interface: u8, setting: u8) -> Self {
+        Self {
+            request_type: RECIPIENT_INTERFACE,
+            request: REQUEST_SET_INTERFACE,
+            value: setting as u16,
+            index: interface as u16,
             length: 0,
         }
     }
@@ -278,6 +290,12 @@ pub struct Endpoint {
     /// From the companion descriptor of a SuperSpeed endpoint: how many
     /// packets beyond the first it can take in one go.
     pub max_burst: u8,
+    /// From the same: how many such bursts beyond the first an isochronous
+    /// endpoint has in each period.
+    pub extra_bursts: u8,
+    /// From the same: the most bytes an endpoint with periods moves in one.
+    /// Zero without a companion, or if it does not say.
+    pub period_bytes: u16,
 }
 
 impl Endpoint {
@@ -305,8 +323,8 @@ impl Endpoint {
         self.max_packet_field & 0x07FF
     }
 
-    /// For a high-speed interrupt endpoint: how many further packets it may
-    /// send in the same microframe.
+    /// For a high-speed interrupt or isochronous endpoint: how many further
+    /// packets it may send in the same microframe.
     pub fn extra_transactions(&self) -> u8 {
         ((self.max_packet_field >> 11) & 0x3) as u8
     }
@@ -316,9 +334,20 @@ impl Endpoint {
     pub fn burst(&self, speed: Speed) -> u8 {
         match (speed, self.transfer_type()) {
             (Speed::Super, _) => self.max_burst,
-            (Speed::High, TransferType::Interrupt) => self.extra_transactions(),
+            (Speed::High, TransferType::Interrupt | TransferType::Isochronous) => self.extra_transactions(),
             _ => 0,
         }
+    }
+
+    /// The most bytes an interrupt or isochronous endpoint moves in one of its
+    /// periods at this speed.
+    pub fn period_bytes(&self, speed: Speed) -> u16 {
+        if speed == Speed::Super && self.period_bytes != 0 {
+            return self.period_bytes;
+        }
+        let bursts = if speed == Speed::Super { self.extra_bursts as u32 + 1 } else { 1 };
+        let bytes = self.packet_size() as u32 * (self.burst(speed) as u32 + 1) * bursts;
+        bytes.min(u16::MAX as u32) as u16
     }
 }
 
@@ -471,6 +500,8 @@ mod tests {
         assert!(!setup.is_in());
         let setup = Setup::clear_endpoint_halt(0x81);
         assert_eq!(setup.to_u64().to_le_bytes(), [0x02, 0x01, 0x00, 0x00, 0x81, 0x00, 0x00, 0x00]);
+        let setup = Setup::set_interface(2, 1);
+        assert_eq!(setup.to_u64().to_le_bytes(), [0x01, 0x0B, 0x01, 0x00, 0x02, 0x00, 0x00, 0x00]);
         // "Set protocol" of a HID interface and "get max LUN" of a storage one.
         let setup = Setup::class_interface(false, 0x0B, 0, 2, 0);
         assert_eq!(setup.to_u64().to_le_bytes(), [0x21, 0x0B, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00]);
@@ -535,6 +566,8 @@ mod tests {
             max_packet_field: 2 << 11 | 1024,
             interval: 1,
             max_burst: 7,
+            extra_bursts: 2,
+            period_bytes: 0,
         };
         assert_eq!((endpoint.packet_size(), endpoint.extra_transactions()), (1024, 2));
         assert_eq!(endpoint.burst(Speed::Super), 7);
@@ -544,6 +577,33 @@ mod tests {
         endpoint.attributes = 2;
         assert_eq!(endpoint.burst(Speed::High), 0);
         assert_eq!(endpoint.burst(Speed::Super), 7);
+        // An isochronous one sends as many as an interrupt endpoint.
+        endpoint.attributes = 0b0101;
+        assert_eq!(endpoint.burst(Speed::High), 2);
+        assert_eq!(endpoint.burst(Speed::Full), 0);
+    }
+
+    #[test]
+    fn bytes_in_a_period() {
+        let endpoint = Endpoint {
+            address: 0x81,
+            attributes: 1,
+            max_packet_field: 2 << 11 | 1024,
+            interval: 1,
+            max_burst: 15,
+            extra_bursts: 2,
+            period_bytes: 40_000,
+        };
+        assert_eq!(endpoint.period_bytes(Speed::High), 3072);
+        // What the device says itself, and without that all it could do.
+        assert_eq!(endpoint.period_bytes(Speed::Super), 40_000);
+        assert_eq!(Endpoint { period_bytes: 0, ..endpoint }.period_bytes(Speed::Super), 48 * 1024);
+        // The largest packet there is at full speed.
+        let endpoint = Endpoint { max_packet_field: 1023, ..endpoint };
+        assert_eq!(endpoint.period_bytes(Speed::Full), 1023);
+        // Numbers that no device can mean do not overflow.
+        let endpoint = Endpoint { max_packet_field: u16::MAX, max_burst: u8::MAX, extra_bursts: u8::MAX, period_bytes: 0, ..endpoint };
+        assert_eq!(endpoint.period_bytes(Speed::Super), u16::MAX);
     }
 
     #[test]

@@ -59,6 +59,10 @@ pub const DEVICES: &[(&str, &str)] = &[
     (HUB, "usb-hub"),
     // A device of a kind DuffOS has no driver for.
     ("network", "usb-net"),
+    // The same with something at the other end, and a loudspeaker. Both work at
+    // full speed. Their other ends are named by the script, with `option qemu`.
+    ("adapter", "usb-net,netdev=usb-net"),
+    ("loudspeaker", "usb-audio,audiodev=usb-sound"),
 ];
 
 /// Most ports on the way to a device: one of the controller and one of each

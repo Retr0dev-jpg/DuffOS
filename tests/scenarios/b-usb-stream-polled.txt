@@ -1,0 +1,20 @@
+# The streams of b-usb-stream on a USB controller that has no interrupt the system
+# can route. It is looked at a hundred times a second, so that ten packets of the
+# sound have been played each time. None of them may be late.
+option features test-mirror,start-windows,stream-test
+option usb loudspeaker adapter
+option usb-interrupts line
+option qemu -audiodev wav,id=usb-sound,path=usb-sound.wav,out.frequency=48000 -netdev user,id=usb-net,restrict=on
+wait-log "[ INFO ] The USB controller at 00:02.0 has no interrupt the system can route; it is looked at 100 times a second" 120
+wait-log "[  OK  ] USB sound test on port 5: 3000 packets of 192 bytes, 3000 played, 0 late, 0 lost" 60
+wait-log "[  OK  ] USB sound test on port 5: goes on until the device is pulled out" 20
+wait-log "[  OK  ] USB network test on port 6: 256 questions, 256 answers, 0 messages lost" 60
+wait-log "shell? /> " 60
+usb-unplug loudspeaker
+wait-log "[  OK  ] Ended USB sound test on port 5 (device is no longer connected)" 20
+line "shutdown"
+wait-exit 60
+expect-serial "Powering off: entering ACPI sleep state S5"
+reject-serial "[ WARN ]"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

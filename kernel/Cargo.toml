@@ -72,6 +72,9 @@ force-i210 = []
 # Test builds only: sends every network adapter that a driver knows to sleep
 # before the driver gets it, the way some firmware hands it over.
 sleeping-adapter = []
+# Test builds only: plays to a USB loudspeaker and asks a USB network adapter for
+# frames, to run the streams of the USB driver before there is a driver for either.
+stream-test = []
 # Test builds only: uses no more than 640x480 pixels of the screen, to try the
 # desktop on the smallest screen it is meant for.
 small-screen = []

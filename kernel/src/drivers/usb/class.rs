@@ -23,10 +23,10 @@ use crate::klog::{log_fail, log_info, log_warn};
 use super::hub::{self, Hub};
 use super::topology::Place;
 use super::xhci::{DeviceId, EndpointSpec};
-use super::{hid, storage};
+use super::{hid, storage, stream_test};
 
 /// The drivers, in the order in which they are asked.
-static CLASSES: &[&dyn ClassDriver] = &[&hub::Driver, &hid::Driver, &storage::Driver];
+static CLASSES: &[&dyn ClassDriver] = &[&hub::Driver, &hid::Driver, &storage::Driver, &stream_test::Driver];
 
 /// A device, as its drivers get to know it.
 pub struct DeviceInfo {

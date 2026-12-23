@@ -8,16 +8,22 @@
 //! the comments refer to it.
 //!
 //! * `trb`: the blocks and the events,
+//! * `chain`: transfers that take more than one block,
+//! * `packets`: many transfers under way at a time, for sound and video,
 //! * `ring`: who writes and who reads where in a ring,
 //! * `context`: devices and endpoints,
 //! * `registers`: the registers of the controller and its ports.
 
+mod chain;
 mod context;
+mod packets;
 mod registers;
 mod ring;
 mod trb;
 
+pub use chain::*;
 pub use context::*;
+pub use packets::*;
 pub use registers::*;
 pub use ring::*;
 pub use trb::*;

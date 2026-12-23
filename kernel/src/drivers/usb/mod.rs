@@ -22,6 +22,7 @@ mod class;
 mod hid;
 mod hub;
 mod storage;
+mod stream_test;
 mod topology;
 mod xhci;
 
