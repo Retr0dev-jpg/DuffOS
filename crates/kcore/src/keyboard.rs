@@ -68,6 +68,47 @@ impl KeyEvent {
     }
 }
 
+/// The system key means two things: with another key it is a combination, and
+/// pressed alone it opens the Menu. Which of the two it was is known when it
+/// is let go.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SystemKey {
+    #[default]
+    Up,
+    /// It is held down, and nothing else was pressed meanwhile.
+    Alone,
+    /// It is held down, and something else was pressed meanwhile: another
+    /// key, or a button of the mouse.
+    Used,
+}
+
+impl SystemKey {
+    /// The key was pressed or let go. Returns whether that makes it a key
+    /// that was pressed alone. (While it is held it repeats, which is not
+    /// another press.)
+    pub fn changed(&mut self, pressed: bool) -> bool {
+        let before = *self;
+        *self = match (pressed, before) {
+            (true, SystemKey::Up) => SystemKey::Alone,
+            (true, held) => held,
+            (false, _) => SystemKey::Up,
+        };
+        !pressed && before == SystemKey::Alone
+    }
+
+    /// Something else was pressed.
+    pub fn used(&mut self) {
+        if *self == SystemKey::Alone {
+            *self = SystemKey::Used;
+        }
+    }
+
+    /// Whether the key is held down.
+    pub fn is_held(self) -> bool {
+        self != SystemKey::Up
+    }
+}
+
 /// What a scan code stands for before the lock keys are taken into account.
 #[derive(Clone, Copy)]
 enum Code {
@@ -443,6 +484,39 @@ mod tests {
             .filter(|event| event.pressed)
             .filter_map(|event| event.character)
             .collect()
+    }
+
+    #[test]
+    fn the_system_key_counts_when_it_is_let_go() {
+        let mut key = SystemKey::default();
+        assert!(!key.is_held());
+        assert!(!key.changed(true));
+        assert!(key.is_held());
+        // Held down, it repeats, and is still one press.
+        assert!(!key.changed(true) && !key.changed(true));
+        assert!(key.changed(false));
+        assert!(!key.is_held());
+        // Let go again without a press, as two of these keys do that were
+        // held at the same time.
+        assert!(!key.changed(false));
+    }
+
+    #[test]
+    fn the_system_key_with_something_else_is_a_combination() {
+        let mut key = SystemKey::default();
+        // What was pressed before does not count.
+        key.used();
+        assert!(!key.changed(true));
+        key.used();
+        assert!(key.is_held());
+        // It stays one, also for the next key and when it repeats.
+        assert!(!key.changed(true));
+        key.used();
+        assert!(!key.changed(false));
+        assert!(!key.is_held());
+        // The next press is another one.
+        assert!(!key.changed(true));
+        assert!(key.changed(false));
     }
 
     #[test]

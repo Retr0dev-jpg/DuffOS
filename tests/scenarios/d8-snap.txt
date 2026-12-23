@@ -151,6 +151,21 @@ key ret
 wait-serial "desktop| menu chose Restore" 10
 wait-serial "desktop| window 2 frame 0 0 740 756\n" 10
 
+# The outline in the dark theme.
+line "reg set system/appearance/theme = dark"
+wait-log "window| 1 is told of change 1 in how things are to look: dark, Blue, 100 %, en" 10
+wait-serial "shell? /> " 10
+mouse-to 300 16
+mouse-down
+mouse-to 1279 10
+wait-serial "desktop| outline at 640 0 640 378 top right" 10
+sleep 500
+shot d8-snap-5-dark
+mouse-to 300 16
+wait-serial "desktop| outline closed" 10
+mouse-up
+wait-serial "desktop| window 2 frame 0 0 740 756\n" 10
+
 # Switched off, an edge is an edge; the keys work as before.
 line "reg set system/windows/snap = no"
 wait-log "[  OK  ] Changed registry (system/windows/snap = no; saved to /System/Registry/system.txt)" 10

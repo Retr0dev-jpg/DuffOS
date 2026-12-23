@@ -93,11 +93,10 @@ use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use duffos_fs::Timestamp;
 use duffos_kcore::drag;
-use duffos_kcore::keyboard::Modifiers;
+use duffos_kcore::keyboard::{Modifiers, SystemKey};
 use duffos_kcore::mouse::Buttons;
 
 use self::geometry::Hit;
-use self::keys::SystemKey;
 use self::menus::MenuOwner;
 use self::mouse::{Click, Drag, Shown};
 use self::notices::Notice;
@@ -331,6 +330,7 @@ pub struct Desktop {
     buttons: Buttons,
     /// The modifier keys as of the last key event.
     modifiers: Modifiers,
+    /// The key that opens the Menu when it is pressed alone.
     system_key: SystemKey,
     drag: Drag,
     /// The outline of the place a window is dragged to.

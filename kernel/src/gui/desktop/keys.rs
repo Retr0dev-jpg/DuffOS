@@ -8,28 +8,6 @@ use super::Desktop;
 use super::menus::DO_TASK_MANAGER;
 use crate::gui::window::WindowEvent;
 
-/// The system key: with another key it is a combination of the desktop, and
-/// pressed alone it opens the Menu. Which of the two it was is known when it
-/// is let go.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(super) enum SystemKey {
-    #[default]
-    Up,
-    /// It is held down, and nothing else was pressed meanwhile.
-    Alone,
-    /// Another key or a button of the mouse was pressed meanwhile.
-    Used,
-}
-
-impl SystemKey {
-    /// Something else was pressed.
-    pub(super) fn used(&mut self) {
-        if *self == SystemKey::Alone {
-            *self = SystemKey::Used;
-        }
-    }
-}
-
 impl Desktop {
     pub(super) fn on_key(&mut self, event: KeyEvent) {
         let before = core::mem::replace(&mut self.modifiers, event.modifiers);
@@ -44,16 +22,8 @@ impl Desktop {
             self.take_steps(steps);
         }
         if event.key == Key::System {
-            match (event.pressed, self.system_key) {
-                // Held down, it repeats: that is not another press.
-                (true, SystemKey::Up) => self.system_key = SystemKey::Alone,
-                (true, _) => {}
-                (false, before) => {
-                    self.system_key = SystemKey::Up;
-                    if before == SystemKey::Alone {
-                        self.toggle_launcher();
-                    }
-                }
+            if self.system_key.changed(event.pressed) {
+                self.toggle_launcher();
             }
             return;
         }
@@ -69,7 +39,7 @@ impl Desktop {
         }
         // With the system key held every key belongs to the desktop: what
         // stands on it is not typed.
-        if self.system_key != SystemKey::Up {
+        if self.system_key.is_held() {
             self.system_combination(event);
             return;
         }
