@@ -219,6 +219,59 @@ fn a_folder_that_has_lost_its_end_is_missed() {
     assert_eq!(check(&image, Strictness::Clean).lost_clusters, 0);
 }
 
+#[test]
+fn a_fat_full_of_lost_chains_does_not_take_forever() {
+    // A folder that says nothing of its end, and thousands of clusters that
+    // could be the rest of it, by the first FAT or by both.
+    let mut volume = mount(format_small(20_000));
+    volume.create_dir("/full").unwrap();
+    (0..14).for_each(|index| volume.write(&format!("/full/{index}"), b"", WriteMode::Replace).unwrap());
+    let sound = Volume::new(unmount(volume));
+    let first = sound.marked().with(|image| {
+        let fat = &mut image[sound.fat * SECTOR_SIZE..][..sound.fat_sectors * SECTOR_SIZE];
+        fat[1000 * 4..16_000 * 4].fill(0xFF);
+    });
+    let both = first.with(|image| {
+        let fat = sound.fat * SECTOR_SIZE..(sound.fat + sound.fat_sectors) * SECTOR_SIZE;
+        image.copy_within(fat.clone(), fat.end);
+    });
+    for (what, volume) in [("the first", &first), ("both", &both)] {
+        let disk = Counting { inner: MemoryDisk::from_vec(volume.image.clone()), reads: 0 };
+        let (mut opened, _) = Fat32::open(disk, clock).unwrap();
+        let report = opened.check().unwrap();
+        assert_eq!((report.damage, report.rescue, report.reclaimed_clusters), (None, None, 15_000), "{what}");
+        opened.unmount().unwrap();
+        let disk = opened.into_device();
+        assert!(disk.reads < 1000, "{what}: {}", disk.reads);
+        check(disk.inner.as_slice(), Strictness::Clean);
+    }
+}
+
+/// A disk that counts how often something is read from it.
+struct Counting {
+    inner: MemoryDisk,
+    reads: usize,
+}
+
+impl BlockDevice for Counting {
+    fn sector_count(&self) -> u64 {
+        self.inner.sector_count()
+    }
+
+    fn read(&mut self, lba: u64, buffer: &mut [u8]) -> Result<(), BlockError> {
+        self.reads += 1;
+        self.inner.read(lba, buffer)
+    }
+
+    fn write(&mut self, lba: u64, data: &[u8]) -> Result<(), BlockError> {
+        self.inner.write(lba, data)
+    }
+
+    fn flush(&mut self) -> Result<(), BlockError> {
+        self.inner.flush()
+    }
+}
+
 /// Every volume here has something wrong with it that nobody can put right
 /// without a guess.
 #[test]
@@ -486,6 +539,138 @@ fn a_disk_that_does_not_take_the_copies_can_be_read() {
             assert!(found == tree, "{what}, {budget}: {}", difference(&tree, &found));
         }
     }
+}
+
+/// A disk that fails single requests to write something or to empty its cache,
+/// by their numbers, and every one to write a certain sector.
+struct Stumbling {
+    inner: CutDisk,
+    fails: [usize; 2],
+    told: usize,
+    refused: Option<u64>,
+}
+
+impl Stumbling {
+    fn is_to_fail(&mut self) -> Result<(), BlockError> {
+        self.told += 1;
+        if self.fails.contains(&(self.told - 1)) { Err(BlockError::DeviceError) } else { Ok(()) }
+    }
+}
+
+impl BlockDevice for Stumbling {
+    fn sector_count(&self) -> u64 {
+        self.inner.sector_count()
+    }
+
+    fn read(&mut self, lba: u64, buffer: &mut [u8]) -> Result<(), BlockError> {
+        self.inner.read(lba, buffer)
+    }
+
+    fn write(&mut self, lba: u64, data: &[u8]) -> Result<(), BlockError> {
+        self.is_to_fail()?;
+        let end = lba + (data.len() / SECTOR_SIZE) as u64;
+        if self.refused.is_some_and(|refused| (lba..end).contains(&refused)) {
+            return Err(BlockError::DeviceError);
+        }
+        self.inner.write(lba, data)
+    }
+
+    fn flush(&mut self) -> Result<(), BlockError> {
+        self.is_to_fail()?;
+        self.inner.flush()
+    }
+}
+
+#[test]
+fn a_disk_that_stumbles_may_lose_its_power_as_well() {
+    // What failed once and is done later is done in the same order.
+    let sound = volume_for_half_hidden();
+    let tree = sound.tree();
+    let folder = sound.chain("/hidden/one")[0];
+    for (what, volume) in [
+        ("at the opening", half_hidden(&sound)),
+        ("by the check", hidden(&sound).marked().with_link(folder, 0)),
+    ] {
+        let before = Contents::new(volume.image);
+        for (first, second) in (0..12).flat_map(|first| (first..12).map(move |second| (first, second))) {
+            let disk = CutDisk::new(before.clone());
+            let stumbling = Stumbling { inner: disk.clone(), fails: [first, second], told: 0, refused: None };
+            let (mut volume, _) = Fat32::open(stumbling, clock).unwrap();
+            let _ = volume.check();
+            // The system goes on trying, and somebody changes something.
+            for _ in 0..3 {
+                let _ = volume.settle();
+            }
+            assert!(driver_tree(&mut volume) == tree, "{what}, {first}, {second}");
+            each_cut(&before, &disk.events(), Order::Any, &mut |cut, left| {
+                starts_with(&tree, &left, 0).map_err(|error| format!("{cut}: {error}"))
+            })
+            .unwrap_or_else(|error| panic!("{what}, without {first} and {second}: {error}"));
+        }
+    }
+}
+
+#[test]
+fn a_fat_that_cannot_be_written_is_tried_twice() {
+    let sound = Volume::sound();
+    let tree = sound.tree();
+    let damaged = sound.with_noise(sound.fat);
+    let disk = CutDisk::new(Contents::new(damaged.image));
+    let bad = Stumbling { inner: disk.clone(), fails: [usize::MAX; 2], told: 0, refused: Some(sound.fat as u64) };
+    let (mut volume, rescue) = Fat32::open(bad, clock).unwrap();
+    let error = Some(FsError::Disk(BlockError::DeviceError));
+    assert_eq!(rescue, Some(Rescue { not_put_back: error, ..FAT }));
+    // Another system reads the first one, whatever the boot sector says: the
+    // mark tells it that something is wrong, and the next check tries again.
+    assert_eq!(volume.check().unwrap().damage, None);
+    volume.write("/new", b"new", WriteMode::Replace).unwrap();
+    volume.unmount().unwrap();
+    let left = disk.contents().image();
+    assert_eq!((left[0x41] & 1, left[40]), (1, 0x81));
+
+    // Where the disk writes it in the meantime, everything is as before.
+    let (opening, checking, image) = put_right(left.clone());
+    assert_eq!((opening, checking, image[40]), (None, None, 0));
+    check(&image, Strictness::Clean);
+    let mut found = driver_tree(&mut mount(image));
+    assert!(found.remove("/new").is_some());
+    assert!(found == tree);
+
+    // Where it does not, the volume goes on with the FAT it has.
+    let disk = CutDisk::new(Contents::new(left));
+    let bad = Stumbling { inner: disk.clone(), fails: [usize::MAX; 2], told: 0, refused: Some(sound.fat as u64) };
+    let (mut volume, rescue) = Fat32::open(bad, clock).unwrap();
+    assert!(rescue.is_none() && volume.was_dirty());
+    assert_eq!(volume.check().unwrap().damage, None);
+    volume.unmount().unwrap();
+    let left = disk.contents().image();
+    assert_eq!((left[0x41] & 1, left[40]), (0, 0x81));
+    assert!(driver_tree(&mut mount(left)).contains_key("/new"));
+}
+
+#[test]
+fn what_only_the_second_fat_knows_is_not_given_up() {
+    // The first FAT has lost the end of a folder, and the second one is not
+    // without doubt, for the power went while a file grew. Neither is to be
+    // written over the other, and what they do not agree about is not free.
+    let mut volume = mount(format_small(4096));
+    volume.create_dir("/crowd").unwrap();
+    (0..40).for_each(|index| volume.write(&format!("/crowd/{index}"), &[index; 700], WriteMode::Replace).unwrap());
+    volume.write("/grows", &[1; 700], WriteMode::Replace).unwrap();
+    let sound = Volume::new(unmount(volume));
+    let last = *sound.chain("/grows").last().unwrap();
+    let grown = sound.marked().with_link(last, 900).with_link(900, 0x0FFF_FFFF);
+    let both = grown.with(|image| {
+        let fat = grown.fat * SECTOR_SIZE..(grown.fat + grown.fat_sectors) * SECTOR_SIZE;
+        image.copy_within(fat.clone(), fat.end);
+    });
+    let first = (2..).find(|&cluster| sound.link(cluster) & 0x0FFF_FFFF != 0x0FFF_FFFF).unwrap();
+    let cut = both.with_link(first, 0x0FFF_FFFF);
+    let (mut volume, _) = Fat32::open(MemoryDisk::from_vec(cut.image.clone()), clock).unwrap();
+    let report = volume.check().unwrap();
+    assert_eq!((report.damage.is_some(), report.rescue), (true, None));
+    volume.unmount().unwrap();
+    assert!(volume.into_device().into_vec() == cut.image);
 }
 
 #[test]

@@ -101,7 +101,7 @@ impl<D: BlockDevice> Fat32<D> {
                 if error.is_none() && !matches!(fats, Fats::Elsewhere | Fats::Different { begins: false }) {
                     return Ok((volume, None));
                 }
-                if fats != Fats::Elsewhere && let Some((_, rescue)) = volume.use_other_table(0) {
+                if fats != Fats::Elsewhere && let Ok((_, rescue)) = volume.use_other_table(0) {
                     volume.read_label()?;
                     return Ok((volume, Some(rescue)));
                 }
@@ -155,7 +155,7 @@ impl<D: BlockDevice> Fat32<D> {
             let put_back = volume.write_state().and_then(|()| Ok(volume.device.flush()?));
             Rescue { boot_sector: true, fat: false, not_put_back: put_back.err() }
         } else {
-            let Some((_, rescue)) = volume.use_other_table(0) else {
+            let Ok((_, rescue)) = volume.use_other_table(0) else {
                 return Ok(Err(volume.into_device()));
             };
             volume.read_label()?;
@@ -185,14 +185,16 @@ impl<D: BlockDevice> Fat32<D> {
     /// Looks for a FAT other than the first that leads to `wanted` files and
     /// folders at least and that nothing speaks against, and puts it in the
     /// place of the others. Returns what the walk has found with it. If there
-    /// is none everything stays as it is, on the disk and here.
-    pub(super) fn use_other_table(&mut self, wanted: u32) -> Option<(Walk, Rescue)> {
-        if self.geometry.active_fat.is_some() {
-            // Nobody has kept the others.
-            return None;
+    /// is none everything stays as it is, on the disk and here, and the error
+    /// is how many files and folders one of them leads to that has something
+    /// against it, but no damage.
+    pub(super) fn use_other_table(&mut self, wanted: u32) -> Result<(Walk, Rescue), u32> {
+        // Where one FAT counts nobody has kept the others, and changes that are
+        // not on the disk yet belong in every copy.
+        if self.geometry.active_fat.is_some() || self.fat.flush(&mut self.device).is_err() {
+            return Err(0);
         }
-        // Changes that are not on the disk yet belong in every copy.
-        self.fat.flush(&mut self.device).ok()?;
+        let mut most = 0;
         for copy in 1..self.geometry.fat_count {
             self.read_table(Some(copy));
             // A copy that cannot be read as a whole is none.
@@ -200,6 +202,9 @@ impl<D: BlockDevice> Fat32<D> {
                 continue;
             };
             if walk.report.entries() < wanted || !walk.is_beyond_doubt() {
+                if walk.report.damage.is_none() {
+                    most = most.max(walk.report.entries());
+                }
                 continue;
             }
             // The hints were made with the FAT that is damaged, or go with it.
@@ -207,12 +212,13 @@ impl<D: BlockDevice> Fat32<D> {
             self.next_free = 2;
             self.was_dirty = true;
             self.trusted = false;
+            self.lost_fat = true;
             let put_back = self.put_table_back();
             let rescue = Rescue { boot_sector: false, fat: true, not_put_back: put_back.err() };
-            return Some((walk, rescue));
+            return Ok((walk, rescue));
         }
         self.read_table(None);
-        None
+        Err(most)
     }
 
     /// Reads the FAT with this number from now on, as if only that one
@@ -225,10 +231,9 @@ impl<D: BlockDevice> Fat32<D> {
 
     /// Puts the FAT that is read in the place of the others.
     fn put_table_back(&mut self) -> Result<(), FsError> {
-        // Should this fail, it is done before the first change.
+        // The disk does not know yet which one counts. Should it not take that
+        // now, it is told before the first change.
         self.flag_unsure = true;
-        self.write_state()?;
-        self.device.flush()?;
         self.mirror_tables().map(drop)
     }
 
@@ -236,17 +241,23 @@ impl<D: BlockDevice> Fat32<D> {
     /// counted, makes all of them count again. Returns how many sectors had to
     /// be written for it.
     pub(super) fn mirror_tables(&mut self) -> Result<u64, FsError> {
-        let rewritten = self.fat.mirror(&mut self.device)?;
-        if self.geometry.active_fat.is_some() {
-            self.device.flush()?;
-            // From here on every change goes to all of them, whether the disk
-            // says so yet or not: then it does not matter which is read.
-            self.geometry.active_fat = None;
-            self.fat.count_all();
-            self.flag_unsure = true;
-            self.write_state()?;
-            self.device.flush()?;
+        if self.geometry.active_fat.is_none() {
+            return self.fat.mirror(&mut self.device);
         }
+        // Before anything is written to the others it has to be on the medium
+        // that they do not count. An earlier attempt at it may have failed.
+        self.write_state()?;
+        self.device.flush()?;
+        let rewritten = self.fat.mirror(&mut self.device)?;
+        self.device.flush()?;
+        // From here on every change goes to all of them, whether the disk
+        // says so yet or not: then it does not matter which is read.
+        self.geometry.active_fat = None;
+        self.fat.count_all();
+        self.flag_unsure = true;
+        self.write_state()?;
+        self.device.flush()?;
+        self.lost_fat = false;
         Ok(rewritten)
     }
 }

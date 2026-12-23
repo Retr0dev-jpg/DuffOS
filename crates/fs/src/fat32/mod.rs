@@ -183,6 +183,9 @@ pub struct Fat32<D: BlockDevice> {
     /// The boot sector the volume is to have, where the one on the disk is
     /// damaged and this one could not be put in its place yet.
     lost_boot_sector: Option<Vec<u8>>,
+    /// Whether the first FAT was damaged and is not in order again: until then
+    /// another one counts alone.
+    lost_fat: bool,
     /// Whether the volume was not cleanly unmounted before this mount, or was
     /// damaged.
     was_dirty: bool,
@@ -251,6 +254,7 @@ impl<D: BlockDevice> Fat32<D> {
             free_clusters,
             next_free,
             lost_boot_sector: None,
+            lost_fat: false,
             was_dirty,
             flag_set: was_dirty,
             flag_unsure: false,
@@ -1239,7 +1243,9 @@ impl<D: BlockDevice> FileSystem for Fat32<D> {
 
     fn settle(&mut self) -> Result<(), FsError> {
         self.sync()?;
-        if self.lost_boot_sector.is_some() {
+        // What the boot sector could not be told when it had to be comes first:
+        // without the mark nobody would look whether anything is missing.
+        if self.flag_unsure || self.lost_boot_sector.is_some() {
             self.mark_dirty()?;
         }
         // A volume that was found dirty keeps its mark unless a check has
@@ -1260,8 +1266,6 @@ impl<D: BlockDevice> FileSystem for Fat32<D> {
             }
             self.flag_unsure = false;
             self.flag_set = false;
-        } else if self.flag_unsure {
-            self.mark_dirty()?;
         }
         Ok(())
     }

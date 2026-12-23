@@ -62,6 +62,11 @@ impl CheckReport {
     }
 }
 
+/// How many chains that belong to nothing are looked at, one request to the
+/// disk for each. A session that was cut short leaves a few, and a FAT that is
+/// damaged can have as many as there are clusters.
+const MOST_LOST_CHAINS: usize = 4096;
+
 /// What the walk through the folders found to clean up.
 #[derive(Default)]
 struct Leftovers {
@@ -163,9 +168,17 @@ impl<D: BlockDevice> Fat32<D> {
     /// errors are returned as errors; damage is reported in the result.
     pub fn check(&mut self) -> Result<CheckReport, FsError> {
         let mut walk = self.walk()?;
-        if let Some((other, rescue)) = walk.wants().and_then(|entries| self.use_other_table(entries)) {
-            walk = other;
-            walk.report.rescue = Some(rescue);
+        match walk.wants().map(|entries| self.use_other_table(entries)) {
+            Some(Ok((other, rescue))) => {
+                walk = other;
+                walk.report.rescue = Some(rescue);
+            }
+            // What only the other one knows of would be freed here, and then it
+            // would be written over.
+            Some(Err(entries)) if walk.report.damage.is_none() && entries > walk.report.entries() => {
+                walk.report.damage = Some("the file allocation tables do not agree on what a folder holds");
+            }
+            _ => {}
         }
         let Walk { mut report, owned, leftovers, free, lost, .. } = walk;
         if report.damage.is_some() {
@@ -219,18 +232,23 @@ impl<D: BlockDevice> Fat32<D> {
             }
         }
         // Where one FAT counts and the others cannot be written, it stays that
-        // way: that is what such a volume is for.
+        // way: that is what such a volume is for. Only if it is news that the
+        // others are damaged, the mark stays too, and the next check tries once
+        // more.
         report.mirrored_sectors = match self.mirror_tables() {
             Err(_) if self.geometry.active_fat.is_some() => 0,
             result => result?,
         };
+        if !self.lost_fat && let Some(rescue) = &mut report.rescue {
+            rescue.not_put_back = None;
+        }
 
         self.chains.clear();
         self.in_doubt.clear();
         self.free_clusters = Some(free + report.reclaimed_clusters);
         self.next_free = 2;
         self.info_stale = true;
-        self.trusted = true;
+        self.trusted = !self.lost_fat;
         // Whatever an earlier failure of the disk left behind has been
         // found and dealt with.
         self.device.failed = false;
@@ -276,7 +294,8 @@ impl<D: BlockDevice> Fat32<D> {
     }
 
     /// Whether some folder has more clusters than its chain, by what they hold
-    /// and what the other FATs say.
+    /// and what the other FATs say. If that would take too long to find out, it
+    /// may have.
     fn is_folder_cut_off(&mut self, walk: &Walk) -> Result<bool, FsError> {
         let mut candidates = Vec::new();
         for &end in &walk.leftovers.open_ends {
@@ -292,6 +311,7 @@ impl<D: BlockDevice> Fat32<D> {
             // its first cluster is of interest: a copy that was cut short can
             // leave millions behind it.
             let mut followed = ClusterSet::new(self.geometry.cluster_limit());
+            let mut chains = 0;
             self.fat.scan(&mut self.device, |_, link| {
                 if let Link::Next(next) = link {
                     followed.insert(next);
@@ -302,9 +322,13 @@ impl<D: BlockDevice> Fat32<D> {
                 let in_use = matches!(link, Link::Next(_) | Link::End);
                 if in_use && !walk.owned.contains(cluster) && !followed.contains(cluster) {
                     candidates.push(cluster);
+                    chains += 1;
                 }
-                ControlFlow::Continue(())
+                if chains <= MOST_LOST_CHAINS { ControlFlow::Continue(()) } else { ControlFlow::Break(()) }
             })?;
+            if chains > MOST_LOST_CHAINS {
+                return Ok(true);
+            }
         }
         let mut sector = [0u8; SECTOR_SIZE];
         for cluster in candidates.into_iter().filter(|&cluster| !walk.owned.contains(cluster)) {
