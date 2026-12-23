@@ -13,6 +13,7 @@
 //! programs mean the same by them.
 
 use crate::display::Size;
+use crate::mouse::Speed;
 
 /// The colours the desktop can have behind the windows.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -250,6 +251,10 @@ pub struct Settings {
     /// What happens is told at the edge of the screen. If not, it is only in
     /// the list of the notices: the user does not want to be disturbed.
     pub show_notices: bool,
+    /// How far the pointer goes when the mouse is moved.
+    pub mouse_speed: Speed,
+    /// The mouse lies in the left hand: its two buttons change places.
+    pub left_handed: bool,
     /// Light or dark.
     pub theme: Theme,
     /// The colour that stands out.
@@ -274,6 +279,8 @@ impl Settings {
         shortcut_hints: true,
         snap_windows: true,
         show_notices: true,
+        mouse_speed: Speed::AS_IT_COMES,
+        left_handed: false,
         theme: Theme::Light,
         accent: Accent::Blue,
         language: Language::ENGLISH,
@@ -308,6 +315,7 @@ mod tests {
         assert_eq!(defaults.language, Language::default());
         assert_eq!(defaults.language.tag(), "en");
         assert_eq!(defaults.processors, 0);
+        assert_eq!((defaults.mouse_speed, defaults.left_handed), (Speed::default(), false));
     }
 
     #[test]

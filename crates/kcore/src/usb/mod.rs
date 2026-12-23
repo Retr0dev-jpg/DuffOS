@@ -116,6 +116,18 @@ impl Setup {
         }
     }
 
+    /// Asks for `length` bytes of a descriptor that belongs to an interface and
+    /// is not part of the configuration.
+    pub const fn get_interface_descriptor(kind: u8, interface: u8, length: u16) -> Self {
+        Self {
+            request_type: DIRECTION_IN | RECIPIENT_INTERFACE,
+            request: REQUEST_GET_DESCRIPTOR,
+            value: (kind as u16) << 8,
+            index: interface as u16,
+            length,
+        }
+    }
+
     /// Makes the configuration with the given value the active one.
     pub const fn set_configuration(value: u8) -> Self {
         Self {
@@ -326,6 +338,9 @@ pub enum Kind {
     Keyboard,
     /// A mouse that can be used with the boot protocol.
     Mouse,
+    /// A keyboard, a mouse or something of that sort without the boot protocol.
+    /// What it is stands in what it says about its reports.
+    Input,
     /// A mass-storage device that takes SCSI commands by the bulk-only
     /// transport.
     Storage,
@@ -345,6 +360,7 @@ impl ClassCode {
         match (self.class, self.subclass, self.protocol) {
             (class::HID, hid::SUBCLASS_BOOT, hid::PROTOCOL_KEYBOARD) => Kind::Keyboard,
             (class::HID, hid::SUBCLASS_BOOT, hid::PROTOCOL_MOUSE) => Kind::Mouse,
+            (class::HID, _, _) => Kind::Input,
             (class::MASS_STORAGE, STORAGE_SUBCLASS_SCSI, STORAGE_PROTOCOL_BULK_ONLY) => Kind::Storage,
             (class::HUB, _, _) => Kind::Hub,
             _ => Kind::Other,
@@ -360,7 +376,7 @@ impl ClassCode {
             (Kind::Hub, _) => "hub",
             (Kind::Other, 0x01) => "audio",
             (Kind::Other, 0x02 | 0x0A) => "communication",
-            (Kind::Other, class::HID) => "input device without the boot protocol",
+            (Kind::Input, _) => "input device",
             (Kind::Other, 0x06) => "camera or scanner",
             (Kind::Other, 0x07) => "printer",
             (Kind::Other, class::MASS_STORAGE) => "mass storage of an unsupported kind",
@@ -497,8 +513,8 @@ mod tests {
         for (code, kind, description) in [
             (code(3, 1, 1), Kind::Keyboard, "keyboard"),
             (code(3, 1, 2), Kind::Mouse, "mouse"),
-            (code(3, 0, 0), Kind::Other, "input device without the boot protocol"),
-            (code(3, 0, 1), Kind::Other, "input device without the boot protocol"),
+            (code(3, 0, 0), Kind::Input, "input device"),
+            (code(3, 0, 1), Kind::Input, "input device"),
             (code(8, 6, 0x50), Kind::Storage, "mass storage"),
             (code(8, 6, 0x62), Kind::Other, "mass storage of an unsupported kind"),
             (code(9, 0, 0), Kind::Hub, "hub"),

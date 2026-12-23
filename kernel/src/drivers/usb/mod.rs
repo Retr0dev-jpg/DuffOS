@@ -5,7 +5,7 @@
 //! * [`topology`]: what is connected where, and what happens when that changes,
 //! * [`class`]: the list of the drivers for devices, and what a driver is,
 //! * [`hub`]: hubs, and the ports they add,
-//! * [`hid`]: keyboards and mice in the boot protocol,
+//! * [`hid`]: keyboards, mice, tablets and touch screens,
 //! * [`storage`]: disks and sticks (bulk-only transport, SCSI commands).
 //!
 //! This module holds them together: it starts and stops them all, and has the
@@ -216,9 +216,9 @@ pub fn register_disks() {
     topology::start_functions(Stage::Storage);
 }
 
-/// Starts the drivers for the USB keyboards and mice that were found, and
-/// the task that looks after the ports from now on. Returns how many
-/// keyboards and how many mice run.
+/// Starts the drivers for the USB keyboards, mice and the like that were found,
+/// and the task that looks after the ports from now on. Returns how many
+/// keyboards run and how many devices that move the pointer.
 pub fn start_input() -> (usize, usize) {
     if !has_controller() {
         return (0, 0);
@@ -284,9 +284,9 @@ fn report_failed_controllers(reported: &mut u32, records: &mut Vec<Record>) {
     }
 }
 
-/// Stops the drivers of the USB keyboards and mice. Returns how many of
-/// each ran.
-pub fn stop_input() -> (usize, usize) {
+/// Stops the drivers of the USB keyboards, mice and the like. Returns what they
+/// drove, and how many of each.
+pub fn stop_input() -> Vec<(&'static str, usize)> {
     hid::stop_all()
 }
 

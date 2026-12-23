@@ -1,15 +1,15 @@
-//! USB keyboards and mice: the boot protocol of the human interface device
-//! class.
+//! USB keyboards and mice: the requests of the human interface device class,
+//! and its boot protocol.
 //!
-//! A human interface device normally describes the layout of its reports
-//! itself, in a language that takes a parser to read. Keyboards and mice
-//! can be switched to a fixed, simple layout instead, the boot protocol,
-//! which is what this module reads (Device Class Definition for HID 1.11,
-//! appendix B).
+//! A human interface device describes the layout of its reports itself, in a
+//! language that takes a parser to read (`duffos-hid`). Keyboards and mice can
+//! be switched to a fixed, simple layout instead, the boot protocol, which is
+//! what this module reads (Device Class Definition for HID 1.11, appendix B).
 
 use crate::keyboard::led;
 use crate::mouse::{Buttons, MousePacket};
 use crate::usb::Setup;
+use crate::usb::configuration::{Setting, descriptors};
 
 /// Interface subclass of devices that have a boot protocol.
 pub const SUBCLASS_BOOT: u8 = 1;
@@ -27,9 +27,36 @@ const SET_REPORT: u8 = 0x09;
 const SET_IDLE: u8 = 0x0A;
 const SET_PROTOCOL: u8 = 0x0B;
 
+/// Kind of the descriptor that an interface of this class has behind its own.
+const DESCRIPTOR_HID: u8 = 0x21;
+/// Kind of the descriptor that says what the reports mean.
+const DESCRIPTOR_REPORT: u8 = 0x22;
+
+/// How long the report descriptor of an interface is, in bytes. `None` if the
+/// interface does not say that it has one.
+pub fn report_descriptor_bytes(interface: &Setting) -> Option<u16> {
+    let its_own = descriptors(interface.bytes).find(|descriptor| descriptor.kind == DESCRIPTOR_HID)?;
+    // After six bytes, each kind of descriptor there is with its length.
+    let (others, _) = its_own.bytes.get(6..)?.as_chunks::<3>();
+    others.iter().find_map(|other| match *other {
+        [DESCRIPTOR_REPORT, low, high] => Some(u16::from_le_bytes([low, high])),
+        _ => None,
+    })
+}
+
+/// The request for the report descriptor of an interface.
+pub const fn get_report_descriptor(interface: u8, bytes: u16) -> Setup {
+    Setup::get_interface_descriptor(DESCRIPTOR_REPORT, interface, bytes)
+}
+
 /// The request that switches an interface to the boot protocol.
 pub const fn set_boot_protocol(interface: u8) -> Setup {
     Setup::class_interface(false, SET_PROTOCOL, 0, interface, 0)
+}
+
+/// The request that has an interface send the reports it describes.
+pub const fn set_report_protocol(interface: u8) -> Setup {
+    Setup::class_interface(false, SET_PROTOCOL, 1, interface, 0)
 }
 
 /// The request that tells an interface to report only when something
@@ -38,11 +65,12 @@ pub const fn set_idle(interface: u8) -> Setup {
     Setup::class_interface(false, SET_IDLE, 0, interface, 0)
 }
 
-/// The request that sends a keyboard its one-byte output report, which
-/// holds the state of its LEDs (see [`led_report`]).
-pub const fn set_leds(interface: u8) -> Setup {
-    // Report type 2 (output), report number 0.
-    Setup::class_interface(false, SET_REPORT, 0x0200, interface, 1)
+/// The request that sends a keyboard the report with the state of its LEDs:
+/// the one with this number, or number 0 if its reports have none. In the boot
+/// protocol it is one byte (see [`led_report`]).
+pub const fn set_leds(interface: u8, report: u8, bytes: u16) -> Setup {
+    // Report type 2 (output).
+    Setup::class_interface(false, SET_REPORT, 0x0200 | report as u16, interface, bytes)
 }
 
 /// The LED byte of a USB keyboard for a combination of [`led`] bits.
@@ -247,11 +275,8 @@ pub fn parse_boot_mouse(report: &[u8]) -> Option<MousePacket> {
         dx: report[1] as i8 as i16,
         dy: report[2] as i8 as i16,
         wheel,
-        buttons: Buttons {
-            left: report[0] & 1 << 0 != 0,
-            right: report[0] & 1 << 1 != 0,
-            middle: report[0] & 1 << 2 != 0,
-        },
+        // What the other bits mean is up to the mouse.
+        buttons: Buttons::from_bits(report[0] & 0b111),
     })
 }
 
@@ -259,6 +284,7 @@ pub fn parse_boot_mouse(report: &[u8]) -> Option<MousePacket> {
 mod tests {
     use super::*;
     use crate::keyboard::{Key, Keyboard};
+    use crate::usb::configuration::settings;
 
     fn changes(keyboard: &mut BootKeyboard, report: [u8; 8]) -> Vec<(u8, bool)> {
         keyboard.report(&report).as_slice().iter().map(|change| (change.usage, change.pressed)).collect()
@@ -268,12 +294,35 @@ mod tests {
     fn requests() {
         assert_eq!(set_boot_protocol(1).to_u64().to_le_bytes(), [0x21, 0x0B, 0, 0, 1, 0, 0, 0]);
         assert_eq!(set_idle(2).to_u64().to_le_bytes(), [0x21, 0x0A, 0, 0, 2, 0, 0, 0]);
-        assert_eq!(set_leds(0).to_u64().to_le_bytes(), [0x21, 0x09, 0x00, 0x02, 0, 0, 1, 0]);
+        assert_eq!(set_leds(0, 0, 1).to_u64().to_le_bytes(), [0x21, 0x09, 0x00, 0x02, 0, 0, 1, 0]);
+        assert_eq!(set_leds(1, 3, 2).to_u64().to_le_bytes(), [0x21, 0x09, 0x03, 0x02, 1, 0, 2, 0]);
+        assert_eq!(set_report_protocol(1).to_u64().to_le_bytes(), [0x21, 0x0B, 1, 0, 1, 0, 0, 0]);
+        assert_eq!(get_report_descriptor(2, 0x0134).to_u64().to_le_bytes(), [0x81, 0x06, 0x00, 0x22, 2, 0, 0x34, 0x01]);
         assert_eq!(led_report(0), 0);
         assert_eq!(led_report(led::NUM_LOCK), 1);
         assert_eq!(led_report(led::CAPS_LOCK), 2);
         assert_eq!(led_report(led::SCROLL_LOCK), 4);
         assert_eq!(led_report(led::NUM_LOCK | led::CAPS_LOCK | led::SCROLL_LOCK), 7);
+    }
+
+    #[test]
+    fn the_length_of_the_report_descriptor() {
+        let length = |descriptors: &[u8]| {
+            let interface = [&[9, 4, 0, 0, 1, 3, 0, 0, 0], descriptors].concat();
+            report_descriptor_bytes(&settings(&interface).next().unwrap())
+        };
+        let endpoint = [7, 5, 0x81, 3, 8, 0, 10];
+        // As QEMU's tablet has it, and behind the endpoint, as some old ones do.
+        let hid = [9, 0x21, 0x01, 0, 0, 1, 0x22, 74, 0];
+        assert_eq!(length(&[&hid[..], &endpoint].concat()), Some(74));
+        assert_eq!(length(&[&endpoint[..], &hid].concat()), Some(74));
+        // One of another kind comes first.
+        assert_eq!(length(&[12, 0x21, 0x11, 1, 0, 2, 0x23, 9, 0, 0x22, 0x34, 0x01]), Some(0x134));
+        // None, none said, and one that is cut off.
+        assert_eq!(length(&endpoint), None);
+        assert_eq!(length(&[9, 0x21, 0x11, 1, 0, 1, 0x23, 9, 0]), None);
+        assert_eq!(length(&[8, 0x21, 0x11, 1, 0, 1, 0x22, 74]), None);
+        assert_eq!(length(&[2, 0x21]), None);
     }
 
     #[test]
@@ -405,12 +454,12 @@ mod tests {
         // Left button, right 5, up 3.
         let packet = parse_boot_mouse(&[0x01, 5, 0xFD]).unwrap();
         assert_eq!((packet.dx, packet.dy, packet.wheel), (5, -3, 0));
-        assert_eq!(packet.buttons, Buttons { left: true, right: false, middle: false });
+        assert_eq!(packet.buttons, Buttons::from_bits(1));
         // Right and middle button, left 128, down 127, wheel towards the
         // user, which the report counts as negative.
         let packet = parse_boot_mouse(&[0x06, 0x80, 0x7F, 0xFF]).unwrap();
         assert_eq!((packet.dx, packet.dy, packet.wheel), (-128, 127, 1));
-        assert_eq!(packet.buttons, Buttons { left: false, right: true, middle: true });
+        assert_eq!(packet.buttons, Buttons { right: true, middle: true, ..Buttons::NONE });
         assert_eq!(parse_boot_mouse(&[0, 0, 0, 0x01]).unwrap().wheel, -1);
         assert_eq!(parse_boot_mouse(&[0, 0, 0, 0x80]).unwrap().wheel, 127);
         // More bytes than a wheel mouse sends are ignored; fewer than three

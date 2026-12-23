@@ -95,7 +95,7 @@ use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use duffos_fs::Timestamp;
 use duffos_kcore::drag;
 use duffos_kcore::keyboard::{Modifiers, SystemKey};
-use duffos_kcore::mouse::Buttons;
+use duffos_kcore::mouse::{Buttons, Travel};
 
 use self::geometry::Hit;
 use self::history::History;
@@ -361,7 +361,12 @@ pub struct Desktop {
     put_away: Vec<u32>,
     pointer: (i32, i32),
     pointer_shape: Pointer,
+    /// What the movements of the mouse have left over for the next one.
+    travel: Travel,
+    /// The buttons that are down, as the hand means them that has the mouse.
     buttons: Buttons,
+    /// The mouse was in the left hand when the first of them was pressed.
+    in_left_hand: bool,
     /// The modifier keys as of the last key event.
     modifiers: Modifiers,
     /// The key that opens the Menu when it is pressed alone.
@@ -444,7 +449,9 @@ impl Desktop {
             put_away: Vec::new(),
             pointer: (fb.width as i32 / 2, fb.height as i32 / 2),
             pointer_shape: Pointer::Arrow,
-            buttons: Buttons::default(),
+            travel: Travel::default(),
+            buttons: Buttons::NONE,
+            in_left_hand: false,
             modifiers: Modifiers::default(),
             system_key: SystemKey::default(),
             drag: Drag::None,
@@ -723,6 +730,12 @@ impl Desktop {
                         super::timing::pointer_moved();
                         self.on_mouse(packet);
                     }
+                    Event::Pointer(packet) => {
+                        #[cfg(feature = "test-mirror")]
+                        super::timing::pointer_moved();
+                        self.on_pointer(packet);
+                    }
+                    Event::Control(control) => self.on_control(control),
                 }
             }
             #[cfg(feature = "test-mirror")]

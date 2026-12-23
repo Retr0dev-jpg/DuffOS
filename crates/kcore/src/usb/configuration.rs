@@ -392,7 +392,7 @@ mod tests {
         let parts: Vec<&[u8]> = parts.iter().map(Vec::as_slice).collect();
         let bytes = configuration(&parts);
         let kinds: Vec<Kind> = groups(&bytes).map(|group| group.code.kind()).collect();
-        assert_eq!(kinds, [Kind::Keyboard, Kind::Mouse, Kind::Other, Kind::Other, Kind::Hub]);
+        assert_eq!(kinds, [Kind::Keyboard, Kind::Mouse, Kind::Input, Kind::Other, Kind::Hub]);
         assert!(groups(&bytes).map(|group| group.only_interface()).eq((0..5).map(Some)));
         // Bits 11 and 12 of the packet size field are not part of the size.
         let endpoint = interfaces(&bytes).next().unwrap().find_endpoint(TransferType::Interrupt, true).unwrap();

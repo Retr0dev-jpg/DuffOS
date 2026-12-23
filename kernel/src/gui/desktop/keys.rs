@@ -7,8 +7,17 @@ use duffos_kcore::keyboard::{Key, KeyEvent, Modifiers};
 use super::Desktop;
 use super::menus::DO_TASK_MANAGER;
 use crate::gui::window::WindowEvent;
+use crate::input::Control;
 
 impl Desktop {
+    /// A key that is there for the whole computer, whatever window has the
+    /// keyboard. There is no sound, no brightness and no sleep to turn it on
+    /// yet: whoever brings one of them answers its keys here.
+    pub(super) fn on_control(&mut self, control: Control) {
+        self.system_key.used();
+        mirror!("key for the computer: {control:?}");
+    }
+
     pub(super) fn on_key(&mut self, event: KeyEvent) {
         let before = core::mem::replace(&mut self.modifiers, event.modifiers);
         // Letting go of Alt ends a round of Alt+Tab.

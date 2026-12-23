@@ -390,6 +390,7 @@ dependencies = [
  "duffos-exe",
  "duffos-fs",
  "duffos-gfx",
+ "duffos-hid",
  "duffos-kcore",
  "duffos-lang",
  "duffos-net",

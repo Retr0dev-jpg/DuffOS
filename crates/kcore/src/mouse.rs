@@ -5,7 +5,12 @@
 //! fourth byte with the wheel movement.
 //!
 //! Reports that nobody has looked at yet can be added up
-//! ([`MousePacket::add`]), whatever mouse they come from.
+//! ([`MousePacket::add`]), whatever mouse they come from. A tablet and a touch
+//! screen do not say how far something was moved but where it is
+//! ([`PointerPacket`]).
+//!
+//! How far the pointer goes for a movement is up to the user ([`Speed`],
+//! [`Travel`]).
 
 /// The buttons that are held down.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -13,6 +18,42 @@ pub struct Buttons {
     pub left: bool,
     pub right: bool,
     pub middle: bool,
+    /// The two at the side, under the thumb.
+    pub back: bool,
+    pub forward: bool,
+}
+
+impl Buttons {
+    /// No button.
+    pub const NONE: Buttons = Buttons {
+        left: false,
+        right: false,
+        middle: false,
+        back: false,
+        forward: false,
+    };
+
+    /// The buttons as USB numbers them: bit 0 the left one, then the right, the
+    /// middle one, "back" and "forward". Further ones do nothing.
+    pub const fn from_bits(bits: u8) -> Self {
+        Self {
+            left: bits & 1 << 0 != 0,
+            right: bits & 1 << 1 != 0,
+            middle: bits & 1 << 2 != 0,
+            back: bits & 1 << 3 != 0,
+            forward: bits & 1 << 4 != 0,
+        }
+    }
+
+    /// The same buttons on a mouse that lies in the left hand: the two under
+    /// the first fingers change places.
+    pub const fn for_left_hand(self) -> Self {
+        Self {
+            left: self.right,
+            right: self.left,
+            ..self
+        }
+    }
 }
 
 /// One report of the mouse.
@@ -43,6 +84,101 @@ impl MousePacket {
         self.dx = self.dx.saturating_add(next.dx);
         self.dy = self.dy.saturating_add(next.dy);
         true
+    }
+}
+
+/// One report of a tablet or a touch screen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct PointerPacket {
+    /// Where the pointer is: 0 to 65535 over the whole width of the screen and
+    /// its whole height.
+    pub x: u16,
+    pub y: u16,
+    /// As in [`MousePacket::wheel`].
+    pub wheel: i8,
+    /// The tip of the pen and a finger on the screen are the left button.
+    pub buttons: Buttons,
+}
+
+impl PointerPacket {
+    /// Puts the report that came `next` in the place of this one, if nothing is
+    /// lost by that: both only say where the pointer is. For the rest see
+    /// [`MousePacket::add`].
+    pub fn follow(&mut self, next: &PointerPacket, before: Buttons) -> bool {
+        if self.buttons != before || next.buttons != before || self.wheel != 0 || next.wheel != 0 {
+            return false;
+        }
+        *self = *next;
+        true
+    }
+}
+
+/// The pixel, of `pixels` in a row, that a place from 0 to 65535 is on.
+///
+/// An emulator turns the pixel its user points at into such a number, and
+/// rounds down as it does so. This goes back to that very pixel, so that the
+/// pointer of the guest is where the hand of the user is.
+pub fn pixel_at(place: u16, pixels: i32) -> i32 {
+    let pixel = (i64::from(place) * i64::from(pixels) + i64::from(u16::MAX) - 1) / i64::from(u16::MAX);
+    pixel.clamp(0, i64::from(pixels - 1).max(0)) as i32
+}
+
+/// How far the pointer goes for the same movement of the hand, from 1, slow, to
+/// 9, fast.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Speed(u8);
+
+impl Speed {
+    pub const SLOWEST: Speed = Speed(1);
+    pub const FASTEST: Speed = Speed(9);
+
+    /// The pointer moves by as much as the mouse says.
+    pub const AS_IT_COMES: Speed = Speed(5);
+
+    /// The speed with this number.
+    pub fn new(number: i64) -> Option<Self> {
+        let range = i64::from(Self::SLOWEST.0)..=i64::from(Self::FASTEST.0);
+        range.contains(&number).then_some(Self(number as u8))
+    }
+
+    pub const fn number(self) -> u8 {
+        self.0
+    }
+
+    /// The pixels for each step of the mouse, in eighths: from a quarter of a
+    /// pixel up to four.
+    const fn eighths(self) -> i32 {
+        const EACH: [i32; 9] = [2, 3, 4, 6, 8, 12, 16, 24, 32];
+        EACH[self.0 as usize - 1]
+    }
+}
+
+impl Default for Speed {
+    fn default() -> Self {
+        Self::AS_IT_COMES
+    }
+}
+
+/// Turns the movements of a mouse into movements of the pointer. What is less
+/// than a pixel is kept for the next one, so that a slow hand gets where it
+/// wants to as well.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Travel {
+    /// What is left over to the right and down, in eighths of a pixel.
+    rest: (i32, i32),
+}
+
+impl Travel {
+    /// How far the pointer goes for a movement of the mouse.
+    pub fn go(&mut self, dx: i16, dy: i16, speed: Speed) -> (i32, i32) {
+        let along = |rest: &mut i32, distance: i16| {
+            let eighths = i32::from(distance) * speed.eighths() + *rest;
+            // Rounded down in both directions: a hand that goes to and fro ends
+            // where it began.
+            *rest = eighths.rem_euclid(8);
+            eighths.div_euclid(8)
+        };
+        (along(&mut self.rest.0, dx), along(&mut self.rest.1, dy))
     }
 }
 
@@ -118,6 +254,7 @@ impl MouseDecoder {
                 left: flags & BYTE0_LEFT != 0,
                 right: flags & BYTE0_RIGHT != 0,
                 middle: flags & BYTE0_MIDDLE != 0,
+                ..Buttons::NONE
             },
         })
     }
@@ -142,7 +279,7 @@ mod tests {
         assert!(packets[1].buttons.left);
         // Both sign bits set: left 5, down 3.
         assert_eq!((packets[2].dx, packets[2].dy), (-5, 3));
-        assert_eq!(packets[3].buttons, Buttons { left: false, right: true, middle: true });
+        assert_eq!(packets[3].buttons, Buttons { right: true, middle: true, ..Buttons::NONE });
         assert!(!decoder.is_mid_packet());
     }
 
@@ -201,6 +338,101 @@ mod tests {
         let turned = MousePacket { wheel: 1, ..step(0, up) };
         assert!(!step(1, up).add(&turned, up));
         assert!(!{ turned }.add(&step(1, up), up));
+    }
+
+    #[test]
+    fn a_newer_place_takes_the_place_of_an_older_one() {
+        let (up, down) = (Buttons::NONE, Buttons::from_bits(1));
+        let at = |x, buttons| PointerPacket { x, y: 7, wheel: 0, buttons };
+        for held in [up, down] {
+            let mut report = at(100, held);
+            assert!(report.follow(&at(60_000, held), held));
+            assert_eq!(report, at(60_000, held));
+        }
+        // Where the pen came down is where the button counts, and where it was
+        // when it was lifted.
+        for (before, after) in [(up, down), (down, up)] {
+            let mut report = at(100, after);
+            assert!(!report.follow(&at(200, after), before));
+            let mut report = at(100, before);
+            assert!(!report.follow(&at(100, after), before));
+            assert_eq!(report, at(100, before));
+        }
+        let turned = PointerPacket { wheel: -1, ..at(100, up) };
+        assert!(!at(100, up).follow(&turned, up));
+        assert!(!{ turned }.follow(&at(200, up), up));
+    }
+
+    #[test]
+    fn a_pointer_in_an_emulator_is_where_the_hand_is() {
+        for pixels in [1, 2, 640, 800, 1024, 1280, 1366, 1920, 2560, 3840, 7680] {
+            assert_eq!(pixel_at(0, pixels), 0);
+            assert_eq!(pixel_at(u16::MAX, pixels), pixels - 1);
+            for pixel in 0..pixels {
+                // What QEMU sends for that pixel, and what the reader of the
+                // reports makes of it.
+                let sent = pixel * 0x7FFF / pixels;
+                let place = sent * 0xFFFF / 0x7FFF;
+                assert_eq!(pixel_at(place as u16, pixels), pixel, "of {pixels}");
+            }
+        }
+        // A screen that is not there.
+        assert_eq!(pixel_at(u16::MAX, 0), 0);
+    }
+
+    #[test]
+    fn the_pointer_goes_as_far_as_the_user_wants() {
+        assert_eq!(Speed::default(), Speed::AS_IT_COMES);
+        assert_eq!([0, 10, -5, 261, i64::MAX].map(Speed::new), [None; 5]);
+        let speeds: Vec<Speed> = (1..=9).filter_map(Speed::new).collect();
+        assert_eq!((speeds[0], speeds[8]), (Speed::SLOWEST, Speed::FASTEST));
+        // In the middle it is what it always was, step by step.
+        let mut travel = Travel::default();
+        for (dx, dy) in [(1, -1), (0, 5), (-120, 7), (i16::MAX, i16::MIN), (-3, 0)] {
+            assert_eq!(travel.go(dx, dy, Speed::AS_IT_COMES), (dx.into(), dy.into()));
+            assert_eq!(travel, Travel::default());
+        }
+        // Every speed is faster than the one before.
+        let far = speeds.iter().map(|&speed| Travel::default().go(100, -100, speed)).collect::<Vec<_>>();
+        assert!(far.is_sorted_by(|one, other| one.0 < other.0 && one.1 > other.1), "{far:?}");
+        assert_eq!((far[0], far[8]), ((25, -25), (400, -400)));
+    }
+
+    #[test]
+    fn a_slow_hand_gets_there_too() {
+        for speed in (1..=9).filter_map(Speed::new) {
+            // Pixel by pixel as far as in one go, and back to where it was.
+            let mut travel = Travel::default();
+            let mut walk = |step: i16| {
+                (0..100).map(|_| travel.go(step, -step, speed)).fold((0, 0), |sum, by| (sum.0 + by.0, sum.1 + by.1))
+            };
+            let there = walk(1);
+            assert!((there.0 + there.1).abs() <= 1, "{speed:?}: {there:?}");
+            assert_eq!(there.0, Travel::default().go(100, 0, speed).0);
+            let back = walk(-1);
+            assert_eq!((there.0 + back.0, there.1 + back.1), (0, 0), "{speed:?}");
+        }
+    }
+
+    #[test]
+    fn the_buttons_have_the_numbers_usb_gives_them() {
+        assert_eq!(Buttons::from_bits(0), Buttons::NONE);
+        assert_eq!(Buttons::NONE, Buttons::default());
+        assert_eq!(Buttons::from_bits(0b0_0101), Buttons { left: true, middle: true, ..Buttons::NONE });
+        assert_eq!(Buttons::from_bits(0b1_1010), Buttons { right: true, back: true, forward: true, ..Buttons::NONE });
+        // More than five do nothing.
+        assert_eq!(Buttons::from_bits(0b1110_0000), Buttons::NONE);
+    }
+
+    #[test]
+    fn the_left_hand_has_its_first_finger_on_the_other_button() {
+        for bits in 0..32 {
+            let buttons = Buttons::from_bits(bits);
+            let changed = buttons.for_left_hand();
+            assert_eq!((changed.left, changed.right), (buttons.right, buttons.left));
+            assert_eq!((changed.middle, changed.back, changed.forward), (buttons.middle, buttons.back, buttons.forward));
+            assert_eq!(changed.for_left_hand(), buttons);
+        }
     }
 
     #[test]

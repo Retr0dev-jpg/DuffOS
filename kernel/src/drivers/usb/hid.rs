@@ -1,10 +1,18 @@
-//! USB keyboards and mice, in the boot protocol.
+//! USB keyboards, mice, tablets, touch screens, and the keys for the volume
+//! and the like.
 //!
-//! A keyboard or mouse has an interrupt endpoint that delivers a report
-//! whenever something changed. The controller driver passes each report on
-//! to [`on_report`], which turns it into the same events the PS/2 driver
-//! produces and puts them into the input queue. That happens while the
-//! controllers are looked at, usually because one has interrupted.
+//! Such a device has an interrupt endpoint that delivers a report whenever
+//! something changed. The controller driver passes each report on to
+//! [`on_report`], which turns it into the same events the PS/2 driver produces
+//! and puts them into the input queue. That happens while the controllers are
+//! looked at, usually because one has interrupted.
+//!
+//! What the reports mean the device says itself, in its report descriptor, and
+//! `duffos-hid` reads it. A keyboard is used with the boot protocol all the same,
+//! whose reports are the same for all, if it has that: nothing is to be gained
+//! from its own. A mouse is not, for the boot protocol knows neither the wheel nor
+//! the buttons at the side. It is what is left for a mouse whose own reports
+//! cannot be used.
 //!
 //! What cannot be done there is left to the USB task ([`Interface::service`]):
 //! the lights of the lock keys are set with a request of their own, and an
@@ -15,12 +23,18 @@
 
 use alloc::boxed::Box;
 use alloc::format;
+use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
+use core::fmt;
 
-use duffos_kcore::hid::{self as layout, BootKeyboard, Typematic};
+use duffos_hid::{
+    ControlReader, DescriptorError, FieldKind, KeyMap, KeyReader, LightReport, Motion, PointerChange, PointerMap, PointerReader, Role,
+    TouchReader,
+};
+use duffos_kcore::hid::{self as layout, BootKeyboard, KeyChange, Typematic};
 use duffos_kcore::keyboard::Keyboard;
-use duffos_kcore::mouse::{Buttons, MousePacket};
+use duffos_kcore::mouse::{Buttons, MousePacket, PointerPacket};
 use duffos_kcore::usb::configuration::Group;
 use duffos_kcore::usb::{self, TransferType};
 use duffos_kcore::xhci::completion;
@@ -38,14 +52,7 @@ use super::xhci::{self, DeviceId, EndpointSpec, UsbError};
 /// gives the device up.
 const MAX_FAILURES: u8 = 3;
 
-/// The two kinds of devices this driver knows.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Kind {
-    Keyboard,
-    Mouse,
-}
-
-/// The driver for keyboards and mice.
+/// The driver for all of them.
 pub struct Driver;
 
 impl ClassDriver for Driver {
@@ -54,14 +61,15 @@ impl ClassDriver for Driver {
         let interface = device.interface(number)?;
         // By what the interface says it is. A device can put a single one into
         // a group, and say something else about that.
-        let kind = match interface.header.code.kind() {
-            usb::Kind::Keyboard => Kind::Keyboard,
-            usb::Kind::Mouse => Kind::Mouse,
-            _ => return None,
-        };
+        let kind = interface.header.code.kind();
+        if !matches!(kind, usb::Kind::Keyboard | usb::Kind::Mouse | usb::Kind::Input) {
+            return None;
+        }
         let endpoint = interface.find_endpoint(TransferType::Interrupt, true)?;
-        // One packet holds a whole report of the boot protocol.
-        let endpoint = EndpointSpec::reports(device.speed, &endpoint, endpoint.packet_size() as usize);
+        // One packet holds a whole report of the boot protocol. How long the
+        // others are is known when the device is started.
+        let packet = endpoint.packet_size() as usize;
+        let endpoint = EndpointSpec::reports(device.speed, &endpoint, packet);
         Some(Claim {
             interfaces: vec![number],
             endpoints: vec![endpoint],
@@ -69,36 +77,143 @@ impl ClassDriver for Driver {
                 kind,
                 number,
                 endpoint: endpoint.index(),
+                packet: packet.max(1),
+                parts: Vec::new(),
+                lights: None,
             }),
         })
     }
 }
 
-/// A keyboard or mouse interface of a device.
-#[derive(Debug, Clone, Copy)]
+/// Something an interface can be used as.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Part {
+    Keyboard,
+    Mouse,
+    Tablet,
+    TouchScreen,
+    /// Keys for the volume, the music and the like.
+    MediaKeys,
+}
+
+impl Part {
+    /// The order in which the log speaks of them.
+    const ALL: [Part; 5] = [Part::Keyboard, Part::Mouse, Part::Tablet, Part::TouchScreen, Part::MediaKeys];
+
+    fn name(self) -> &'static str {
+        match self {
+            Part::Keyboard => "keyboard",
+            Part::Mouse => "mouse",
+            Part::Tablet => "tablet",
+            Part::TouchScreen => "touch screen",
+            Part::MediaKeys => "media key",
+        }
+    }
+
+    fn moves_the_pointer(self) -> bool {
+        matches!(self, Part::Mouse | Part::Tablet | Part::TouchScreen)
+    }
+}
+
+/// An interface of a device that somebody works the computer with.
 struct Interface {
-    kind: Kind,
+    /// What it says it is: a keyboard or a mouse with the boot protocol, or
+    /// [`usb::Kind::Input`].
+    kind: usb::Kind,
     /// The number of the interface, which requests to it carry.
     number: u8,
-    /// The interrupt endpoint, as the controller driver names it.
+    /// The interrupt endpoint, as the controller driver names it, and the size
+    /// of its packets.
     endpoint: u8,
+    packet: usize,
+    /// What it is used as, once it was started.
+    parts: Vec<Part>,
+    /// For a keyboard that describes its reports: where the lights are in what
+    /// is sent to it.
+    lights: Option<KeyMap>,
+}
+
+/// How a keyboard says which keys are down.
+enum Keys {
+    /// In the boot protocol.
+    Boot(BootKeyboard),
+    /// In reports that it has described.
+    Described(KeyReader),
+}
+
+impl Keys {
+    fn report(&mut self, report: &[u8], out: &mut dyn FnMut(KeyChange)) {
+        match self {
+            Keys::Boot(keys) => keys.report(report).as_slice().iter().for_each(|&change| out(change)),
+            Keys::Described(keys) => keys.report(report, &mut |change| out(as_in_the_boot_protocol(change))),
+        }
+    }
+
+    fn release_all(&mut self, out: &mut dyn FnMut(KeyChange)) {
+        match self {
+            Keys::Boot(keys) => keys.release_all().as_slice().iter().for_each(|&change| out(change)),
+            Keys::Described(keys) => keys.release_all(&mut |change| out(as_in_the_boot_protocol(change))),
+        }
+    }
+}
+
+/// Both name the keys by the same numbers.
+fn as_in_the_boot_protocol(change: duffos_hid::KeyChange) -> KeyChange {
+    KeyChange {
+        usage: change.usage,
+        pressed: change.pressed,
+    }
 }
 
 /// What is kept about a keyboard.
 struct KeyboardState {
     /// The keys that are down, from the last report.
-    boot: BootKeyboard,
+    keys: Keys,
     /// Modifier and lock keys, and the layout.
     layout: Keyboard,
     typematic: Typematic,
     /// The lights the keyboard was last told to show; `None` before the
     /// first time.
     lights: Option<u8>,
-    /// Set when the keyboard refused to be told: it has no lights.
+    /// Set when the keyboard has no lights: it does not say that it has, or it
+    /// refused to be told.
     no_lights: bool,
 }
 
 impl KeyboardState {
+    /// A keyboard with no key down. The USB task sets its lights when it comes
+    /// by.
+    fn new(keys: Keys, has_lights: bool) -> Self {
+        Self {
+            keys,
+            layout: Keyboard::new(),
+            typematic: Typematic::new(),
+            lights: None,
+            no_lights: !has_lights,
+        }
+    }
+
+    fn report(&mut self, report: &[u8]) {
+        let now = time::uptime_ms();
+        let Self { keys, layout, typematic, .. } = self;
+        keys.report(report, &mut |change| {
+            typematic.change(change, now);
+            if let Some(event) = layout.key_by_usage(change.usage, change.pressed) {
+                input::push(Event::Key(event));
+            }
+        });
+    }
+
+    fn release_all(&mut self) {
+        self.typematic.stop();
+        let Self { keys, layout, .. } = self;
+        keys.release_all(&mut |change| {
+            if let Some(event) = layout.key_by_usage(change.usage, change.pressed) {
+                input::push(Event::Key(event));
+            }
+        });
+    }
+
     /// The lights the keyboard has to be told to show, if they have changed.
     fn lights_to_show(&self) -> Option<u8> {
         let wanted = self.layout.leds();
@@ -106,13 +221,62 @@ impl KeyboardState {
     }
 }
 
+/// Something that moves the pointer.
+enum Pointing {
+    /// A mouse in the boot protocol, and its buttons that are down.
+    Boot(Buttons),
+    /// A mouse or a tablet that has described its reports.
+    Described(PointerReader),
+    Touch(Box<TouchReader>),
+}
+
+impl Pointing {
+    /// The event that a report makes, if it says anything new.
+    fn report(&mut self, report: &[u8]) -> Option<Event> {
+        match self {
+            Pointing::Boot(held) => {
+                let packet = layout::parse_boot_mouse(report)?;
+                let moved = packet.dx != 0 || packet.dy != 0 || packet.wheel != 0;
+                let before = core::mem::replace(held, packet.buttons);
+                (moved || packet.buttons != before).then_some(Event::Mouse(packet))
+            }
+            Pointing::Described(reader) => reader.report(report).map(event_of),
+            Pointing::Touch(reader) => reader.report(report).map(event_of),
+        }
+    }
+
+    /// The event that lets go of the buttons, if one is down.
+    fn release_all(&mut self) -> Option<Event> {
+        match self {
+            Pointing::Boot(held) => {
+                let before = core::mem::take(held);
+                (before != Buttons::NONE).then(|| Event::Mouse(MousePacket::default()))
+            }
+            Pointing::Described(reader) => reader.release_all().map(event_of),
+            Pointing::Touch(reader) => reader.release_all().map(event_of),
+        }
+    }
+}
+
+fn event_of(change: PointerChange) -> Event {
+    let (wheel, buttons) = (change.wheel, Buttons::from_bits(change.buttons));
+    match change.motion {
+        Motion::Relative { dx, dy } => Event::Mouse(MousePacket { dx, dy, wheel, buttons }),
+        Motion::Absolute { x, y } => Event::Pointer(PointerPacket { x, y, wheel, buttons }),
+    }
+}
+
+/// What is kept about an interface that is in use. One that has described its
+/// reports can be several things at once, as the receiver of a wireless keyboard
+/// and mouse is.
 struct Device {
     id: DeviceId,
-    interface: Interface,
-    /// `None` for a mouse.
+    interface: u8,
+    endpoint: u8,
+    parts: Vec<Part>,
     keyboard: Option<KeyboardState>,
-    /// The mouse buttons that are down.
-    buttons: Buttons,
+    pointing: Vec<Pointing>,
+    media_keys: Option<ControlReader>,
     /// Failed reports since the last good one.
     failures: u8,
 }
@@ -121,59 +285,37 @@ impl Device {
     /// Lets go of everything that is held down, so that nothing stays
     /// pressed when the device is no longer heard from.
     fn release_all(&mut self) {
-        match self.keyboard.as_mut() {
-            Some(keyboard) => {
-                keyboard.typematic.stop();
-                for change in keyboard.boot.release_all().as_slice() {
-                    if let Some(event) = keyboard.layout.key_by_usage(change.usage, false) {
-                        input::push(Event::Key(event));
-                    }
-                }
-            }
-            None if self.buttons != Buttons::default() => {
-                self.buttons = Buttons::default();
-                input::push(Event::Mouse(MousePacket::default()));
-            }
-            None => {}
+        if let Some(keyboard) = self.keyboard.as_mut() {
+            keyboard.release_all();
         }
+        self.pointing.iter_mut().filter_map(Pointing::release_all).for_each(input::push);
     }
 }
 
-/// The keyboards and mice that are in use. Whoever holds the lock does not ask
-/// the controllers for anything: their reports come in with their lock held.
+/// The interfaces that are in use. Whoever holds the lock does not ask the
+/// controllers for anything: the reports come in with their lock held.
 static DEVICES: SpinLock<Vec<Device>> = SpinLock::new("usb-input", Vec::new());
 
 /// Takes a report of an interrupt endpoint and turns it into input events.
 /// Returns whether the USB task has to do something about the device.
 fn on_report(id: DeviceId, endpoint: u8, report: &[u8]) -> bool {
     let mut devices = DEVICES.lock();
-    let Some(device) = devices.iter_mut().find(|device| device.id == id && device.interface.endpoint == endpoint) else {
+    let Some(device) = devices.iter_mut().find(|device| device.id == id && device.endpoint == endpoint) else {
         return false;
     };
     device.failures = 0;
-    match device.keyboard.as_mut() {
-        Some(keyboard) => {
-            let now = time::uptime_ms();
-            for change in keyboard.boot.report(report).as_slice() {
-                keyboard.typematic.change(*change, now);
-                if let Some(event) = keyboard.layout.key_by_usage(change.usage, change.pressed) {
-                    input::push(Event::Key(event));
-                }
-            }
-            // A lock key was pressed: the lights have to follow.
-            keyboard.lights_to_show().is_some()
-        }
-        None => {
-            if let Some(packet) = layout::parse_boot_mouse(report) {
-                let moved = packet.dx != 0 || packet.dy != 0 || packet.wheel != 0;
-                if moved || packet.buttons != device.buttons {
-                    device.buttons = packet.buttons;
-                    input::push(Event::Mouse(packet));
-                }
-            }
-            false
-        }
+    // Everything that the interface is looks at the report: which part of the
+    // device it comes from stands in it.
+    device.pointing.iter_mut().filter_map(|pointing| pointing.report(report)).for_each(input::push);
+    if let Some(keys) = device.media_keys.as_mut() {
+        keys.report(report, &mut |control| input::push(Event::Control(control)));
     }
+    let Some(keyboard) = device.keyboard.as_mut() else {
+        return false;
+    };
+    keyboard.report(report);
+    // A lock key was pressed: the lights have to follow.
+    keyboard.lights_to_show().is_some()
 }
 
 /// Presses the keys again that are held down long enough to repeat. Called by
@@ -189,37 +331,82 @@ pub fn repeat_keys() {
     }
 }
 
-/// How many keyboards and how many mice are in use.
+/// How many keyboards are in use, and how many devices that move the pointer.
 pub fn count() -> (usize, usize) {
-    count_kinds(DEVICES.lock().iter().map(|device| device.interface.kind))
+    let devices = DEVICES.lock();
+    let keyboards = devices.iter().filter(|device| device.parts.contains(&Part::Keyboard)).count();
+    (keyboards, devices.iter().filter(|device| device.parts.iter().any(|part| part.moves_the_pointer())).count())
 }
 
-fn count_kinds(kinds: impl Iterator<Item = Kind>) -> (usize, usize) {
-    kinds.fold((0, 0), |(keyboards, mice), kind| match kind {
-        Kind::Keyboard => (keyboards + 1, mice),
-        Kind::Mouse => (keyboards, mice + 1),
-    })
-}
-
-/// Stops using every keyboard and mouse. Returns how many keyboards and
-/// how many mice were in use.
-pub fn stop_all() -> (usize, usize) {
+/// Stops using every one of these devices. Returns what they were used as, and
+/// how many as each.
+pub fn stop_all() -> Vec<(&'static str, usize)> {
     let devices: Vec<Device> = {
         let mut devices = DEVICES.lock();
         devices.iter_mut().for_each(Device::release_all);
         core::mem::take(&mut *devices)
     };
     for device in &devices {
-        xhci::stop_listening(device.id, device.interface.endpoint);
+        xhci::stop_listening(device.id, device.endpoint);
     }
-    count_kinds(devices.iter().map(|device| device.interface.kind))
+    let count = |part| devices.iter().filter(|device| device.parts.contains(&part)).count();
+    Part::ALL.into_iter().map(|part| (part.name(), count(part))).filter(|&(_, count)| count > 0).collect()
+}
+
+/// Why the reports that an interface describes are not used.
+enum Trouble {
+    /// It does not say that it describes them.
+    NotDescribed,
+    /// It did not hand its descriptor over, or did not switch to its reports.
+    Request(UsbError),
+    Damaged(DescriptorError),
+    /// Nothing in them is known.
+    Unknown,
+    /// Fingers on a touchpad that does not play a mouse as well.
+    Touchpad,
+}
+
+impl fmt::Display for Trouble {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Trouble::NotDescribed => f.write_str("it has no report descriptor"),
+            Trouble::Request(error) => write!(f, "{error}"),
+            Trouble::Damaged(error) => write!(f, "its report descriptor is damaged ({error})"),
+            Trouble::Unknown => f.write_str("it is an input device of an unknown kind"),
+            Trouble::Touchpad => f.write_str("touchpads that are not a mouse as well are not supported"),
+        }
+    }
+}
+
+impl From<Trouble> for StartError {
+    fn from(trouble: Trouble) -> Self {
+        match trouble {
+            Trouble::Unknown | Trouble::Touchpad => StartError::NotUsed(format!("{trouble}")),
+            Trouble::Damaged(_) => StartError::Unusable(format!("{trouble}")),
+            Trouble::NotDescribed => StartError::Failed(format!("{trouble}")),
+            Trouble::Request(error) => StartError::Failed(format!("its report descriptor cannot be read: {error}")),
+        }
+    }
+}
+
+/// The part of the log line about a mouse or a tablet that says what it has.
+fn abilities(map: &PointerMap) -> String {
+    let buttons = match map.buttons() {
+        0 => String::new(),
+        1 => String::from(", 1 button"),
+        buttons => format!(", {buttons} buttons"),
+    };
+    format!("report protocol{buttons}{}", if map.has_wheel() { ", wheel" } else { "" })
 }
 
 impl Function for Interface {
     fn description(&self) -> &'static str {
-        match self.kind {
-            Kind::Keyboard => "keyboard",
-            Kind::Mouse => "mouse",
+        match (self.kind, self.parts.as_slice()) {
+            (usb::Kind::Keyboard, _) => "keyboard",
+            (usb::Kind::Mouse, _) => "mouse",
+            (_, [Part::MediaKeys]) => "media keys",
+            (_, [part]) => part.name(),
+            _ => "input device",
         }
     }
 
@@ -229,37 +416,30 @@ impl Function for Interface {
 
     fn start(&mut self, device: &DeviceInfo) -> Result<(), StartError> {
         let id = device.id;
-        xhci::control(id, layout::set_boot_protocol(self.number), &[], &mut [])
-            .map_err(|error| StartError::Failed(format!("it did not switch to the boot protocol: {error}")))?;
-        let keyboard = (self.kind == Kind::Keyboard).then(|| KeyboardState {
-            boot: BootKeyboard::new(),
-            layout: Keyboard::new(),
-            typematic: Typematic::new(),
-            // The USB task sets them when it comes by.
-            lights: None,
-            no_lights: false,
-        });
-        if keyboard.is_some() {
+        // What it is used as, with what the log says about that.
+        let (mut state, parts) = match self.kind {
+            usb::Kind::Keyboard => self.start_boot(id, None)?,
+            usb::Kind::Mouse => match self.start_described(device) {
+                Ok(started) => started,
+                Err(trouble) => self.start_boot(id, Some(trouble))?,
+            },
+            _ => self.start_described(device)?,
+        };
+        if state.keyboard.is_some() {
             // A keyboard is to report when a key changes, not all the time.
             // One that does not know the request does that anyway.
             let _ = xhci::control(id, layout::set_idle(self.number), &[], &mut []);
         }
-        DEVICES.lock().push(Device {
-            id,
-            interface: *self,
-            keyboard,
-            buttons: Buttons::default(),
-            failures: 0,
-        });
+        self.parts = parts.iter().map(|&(part, _)| part).collect();
+        state.parts = self.parts.clone();
+        DEVICES.lock().push(state);
         if let Err(error) = xhci::listen(id, self.endpoint, on_report) {
             self.forget(id);
             return Err(StartError::Failed(format!("its reports cannot be asked for: {error}")));
         }
-        log_ok!(
-            "Started USB {} driver for the device on port {} (boot protocol, US layout)",
-            self.name(),
-            device.place
-        );
+        for (part, how) in parts {
+            log_ok!("Started USB {} driver for the device on port {} ({how})", part.name(), device.place);
+        }
         Ok(())
     }
 
@@ -273,7 +453,7 @@ impl Function for Interface {
             return;
         };
         if let Some(lights) = lights {
-            let result = xhci::control(id, layout::set_leds(self.number), &[layout::led_report(lights)], &mut []);
+            let result = self.show_lights(id, layout::led_report(lights));
             // Whatever came of it, it is not tried again until the lock
             // keys change; a keyboard that refuses is not asked again.
             self.with(id, |device| {
@@ -323,11 +503,127 @@ impl Function for Interface {
     }
 }
 
+/// An interface that is ready to be listened to, and what it is used as, with
+/// what the log says about each part.
+type Started = (Device, Vec<(Part, String)>);
+
 impl Interface {
+    /// What is kept about the interface, with nothing in it yet.
+    fn device(&self, id: DeviceId) -> Device {
+        Device {
+            id,
+            interface: self.number,
+            endpoint: self.endpoint,
+            parts: Vec::new(),
+            keyboard: None,
+            pointing: Vec::new(),
+            media_keys: None,
+            failures: 0,
+        }
+    }
+
+    /// Switches the interface to the boot protocol. A mouse gets here if its own
+    /// reports are of no use, for the reason in `trouble`.
+    fn start_boot(&self, id: DeviceId, trouble: Option<Trouble>) -> Result<Started, StartError> {
+        xhci::control(id, layout::set_boot_protocol(self.number), &[], &mut [])
+            .map_err(|error| StartError::Failed(format!("it did not switch to the boot protocol: {error}")))?;
+        let mut device = self.device(id);
+        let part = match trouble {
+            None => {
+                device.keyboard = Some(KeyboardState::new(Keys::Boot(BootKeyboard::new()), true));
+                (Part::Keyboard, String::from("boot protocol, US layout"))
+            }
+            Some(trouble) => {
+                device.pointing.push(Pointing::Boot(Buttons::NONE));
+                (Part::Mouse, format!("boot protocol; its own reports are not used: {trouble}"))
+            }
+        };
+        Ok((device, vec![part]))
+    }
+
+    /// Reads what the interface says about its reports, and finds out what it can
+    /// be used as.
+    fn start_described(&mut self, info: &DeviceInfo) -> Result<Started, Trouble> {
+        let id = info.id;
+        let bytes = info.interface(self.number).and_then(|interface| layout::report_descriptor_bytes(&interface));
+        let bytes = bytes.filter(|&bytes| bytes > 0).ok_or(Trouble::NotDescribed)?;
+        let mut descriptor = vec![0; bytes as usize];
+        let read = xhci::control(id, layout::get_report_descriptor(self.number, bytes), &[], &mut descriptor).map_err(Trouble::Request)?;
+        descriptor.truncate(read);
+        let descriptor = duffos_hid::parse(&descriptor).map_err(Trouble::Damaged)?;
+
+        let mut device = self.device(id);
+        let mut parts = Vec::new();
+        let mut trouble = Trouble::Unknown;
+        for role in duffos_hid::roles(&descriptor) {
+            parts.push(match role {
+                Role::Keyboard(map) => {
+                    let how_many = match map.most_keys() {
+                        None => String::from("any number of keys"),
+                        Some(1) => String::from("one key at a time"),
+                        Some(most) => format!("up to {most} keys at once"),
+                    };
+                    self.lights = map.has_lights().then(|| map.clone());
+                    device.keyboard = Some(KeyboardState::new(Keys::Described(KeyReader::new(map)), self.lights.is_some()));
+                    (Part::Keyboard, format!("report protocol, {how_many}, US layout"))
+                }
+                Role::Mouse(map) => {
+                    let abilities = abilities(&map);
+                    device.pointing.push(Pointing::Described(PointerReader::new(map)));
+                    (Part::Mouse, abilities)
+                }
+                Role::Tablet(map) => {
+                    let abilities = abilities(&map);
+                    device.pointing.push(Pointing::Described(PointerReader::new(map)));
+                    (Part::Tablet, format!("{abilities}, absolute"))
+                }
+                Role::TouchScreen(map) => {
+                    device.pointing.push(Pointing::Touch(Box::new(TouchReader::new(map))));
+                    (Part::TouchScreen, String::from("report protocol, absolute"))
+                }
+                Role::Controls(map) => {
+                    device.media_keys = Some(ControlReader::new(map));
+                    (Part::MediaKeys, String::from("report protocol"))
+                }
+                Role::Touchpad(_) => {
+                    trouble = Trouble::Touchpad;
+                    continue;
+                }
+            });
+        }
+        // What says that it is a mouse has to move the pointer.
+        let is_what_it_says = self.kind != usb::Kind::Mouse || !device.pointing.is_empty();
+        if parts.is_empty() || !is_what_it_says {
+            return Err(trouble);
+        }
+        if self.kind == usb::Kind::Mouse {
+            // Only what has the boot protocol knows the request.
+            xhci::control(id, layout::set_report_protocol(self.number), &[], &mut []).map_err(Trouble::Request)?;
+        }
+        // Whole packets: a device that sends a little more than it has said is
+        // read all the same.
+        let longest = descriptor.longest(FieldKind::Input).next_multiple_of(self.packet);
+        xhci::expect_reports(id, self.endpoint, longest).map_err(Trouble::Request)?;
+        Ok((device, parts))
+    }
+
+    /// Sends a keyboard the state of its lights.
+    fn show_lights(&self, id: DeviceId, lights: u8) -> Result<usize, UsbError> {
+        let report = match &self.lights {
+            Some(map) => map.light_report(lights),
+            None => Some(LightReport { number: 0, bytes: vec![lights] }),
+        };
+        let Some(LightReport { number, bytes }) = report else {
+            return Ok(0);
+        };
+        // A report is shorter than a control transfer can be.
+        xhci::control(id, layout::set_leds(self.number, number, bytes.len() as u16), &bytes, &mut [])
+    }
+
     /// Runs `f` on what is kept about the interface, if it is in use.
     fn with<R>(&self, id: DeviceId, f: impl FnOnce(&mut Device) -> R) -> Option<R> {
         let mut devices = DEVICES.lock();
-        devices.iter_mut().find(|device| device.id == id && device.interface.number == self.number).map(f)
+        devices.iter_mut().find(|device| device.id == id && device.interface == self.number).map(f)
     }
 
     /// Lets go of what is held down, and keeps nothing about the interface. Both
@@ -335,7 +631,7 @@ impl Interface {
     /// lets go of any more.
     fn forget(&self, id: DeviceId) {
         DEVICES.lock().retain_mut(|device| {
-            let forgotten = device.id == id && device.interface.number == self.number;
+            let forgotten = device.id == id && device.interface == self.number;
             if forgotten {
                 device.release_all();
             }

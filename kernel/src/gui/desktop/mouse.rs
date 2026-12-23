@@ -6,7 +6,8 @@ use alloc::string::String;
 use alloc::vec;
 
 use duffos_kcore::drag::{Effect, Over, Rested, Step, Steps};
-use duffos_kcore::mouse::{Buttons, MousePacket};
+use duffos_kcore::keyboard::{Key, KeyEvent, Modifiers};
+use duffos_kcore::mouse::{Buttons, MousePacket, PointerPacket, pixel_at};
 use duffos_kcore::places::{self, Edges};
 use duffos_lang::tr;
 
@@ -214,10 +215,17 @@ impl Desktop {
         (x - client.x, y - client.y)
     }
 
+    /// Moves the pointer by so much, as far as the screen goes.
     fn move_pointer(&mut self, dx: i32, dy: i32) {
         let screen = self.screen();
         let x = (self.pointer.0.saturating_add(dx)).clamp(0, (screen.w - 1).max(0));
         let y = (self.pointer.1.saturating_add(dy)).clamp(0, (screen.h - 1).max(0));
+        self.move_pointer_to(x, y);
+    }
+
+    /// Moves the pointer to a place on the screen, with everything that follows
+    /// from that.
+    fn move_pointer_to(&mut self, x: i32, y: i32) {
         if (x, y) == self.pointer {
             return;
         }
@@ -603,30 +611,58 @@ impl Desktop {
         }
     }
 
+    /// A mouse was moved, or something on it was pressed or turned.
     pub(super) fn on_mouse(&mut self, packet: MousePacket) {
-        if packet.dx != 0 || packet.dy != 0 {
-            self.move_pointer(packet.dx as i32, packet.dy as i32);
+        let (dx, dy) = self.travel.go(packet.dx, packet.dy, self.settings.mouse_speed);
+        if dx != 0 || dy != 0 {
+            self.move_pointer(dx, dy);
         }
-        let before = self.buttons;
-        self.buttons = packet.buttons;
+        // Not while a button is held: the click that chooses the other hand in
+        // Settings would end as one of the other button.
+        if self.buttons == Buttons::NONE {
+            self.in_left_hand = self.settings.left_handed;
+        }
+        let buttons = if self.in_left_hand { packet.buttons.for_left_hand() } else { packet.buttons };
+        self.apply_buttons(buttons, packet.wheel);
+    }
+
+    /// A pen or a finger is somewhere, or something on a tablet was pressed. The
+    /// choices about the mouse do not hold here: a finger is the left button for
+    /// everybody, and an emulator that plays a tablet has the hand of its user
+    /// in it already.
+    pub(super) fn on_pointer(&mut self, packet: PointerPacket) {
+        let screen = self.screen();
+        self.move_pointer_to(pixel_at(packet.x, screen.w), pixel_at(packet.y, screen.h));
+        self.apply_buttons(packet.buttons, packet.wheel);
+    }
+
+    /// Does what the buttons and the wheel are for, where the pointer is.
+    fn apply_buttons(&mut self, buttons: Buttons, wheel: i8) {
+        let before = core::mem::replace(&mut self.buttons, buttons);
         let changes = [
-            (MouseButton::Left, before.left, packet.buttons.left),
-            (MouseButton::Right, before.right, packet.buttons.right),
-            (MouseButton::Middle, before.middle, packet.buttons.middle),
+            (MouseButton::Left, before.left, buttons.left),
+            (MouseButton::Right, before.right, buttons.right),
+            (MouseButton::Middle, before.middle, buttons.middle),
         ];
         for (button, was, is) in changes {
             match (was, is) {
                 (false, true) => self.on_press(button),
-                (true, false) => self.on_release(button, packet.buttons),
+                (true, false) => self.on_release(button, buttons),
                 _ => {}
             }
         }
+        if buttons.back && !before.back {
+            self.on_side_button(Key::Left);
+        }
+        if buttons.forward && !before.forward {
+            self.on_side_button(Key::Right);
+        }
         self.tell_holder();
-        if packet.wheel != 0 && self.menu.is_none() {
+        if wheel != 0 && self.menu.is_none() {
             let (x, y) = self.pointer;
             let hit = self.hit(x, y);
             if matches!(hit, Hit::History(_)) {
-                self.wheel_history(packet.wheel as i32);
+                self.wheel_history(wheel as i32);
             }
             if let Hit::Client(id) = hit
                 && let Some(index) = self.index_of(id)
@@ -635,11 +671,31 @@ impl Desktop {
                 self.windows[index].window.send(WindowEvent::Wheel {
                     x,
                     y,
-                    delta: packet.wheel as i32,
+                    delta: wheel as i32,
                 });
             }
         }
         self.refresh_hover();
+    }
+
+    /// One of the buttons at the side of the mouse was pressed, "back" or
+    /// "forward". On the keyboard that is Alt with the arrow to the left or to
+    /// the right, and those are the keys that the window under the pointer gets.
+    fn on_side_button(&mut self, arrow: Key) {
+        self.system_key.used();
+        let (x, y) = self.pointer;
+        mirror!("press {} at {x} {y}", if arrow == Key::Left { "Back" } else { "Forward" });
+        if self.drag != Drag::None {
+            return;
+        }
+        self.close_panels();
+        if let Hit::Client(id) = self.hit(x, y)
+            && Some(id) != self.backdrop()
+        {
+            self.activate(id);
+            let modifiers = Modifiers { alt: true, ..Modifiers::default() };
+            self.send_to(id, WindowEvent::Key(KeyEvent { key: arrow, pressed: true, modifiers, character: None }));
+        }
     }
 
     // --- Carrying from one window to another ------------------------------------

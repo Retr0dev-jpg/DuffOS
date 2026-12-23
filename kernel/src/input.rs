@@ -1,12 +1,13 @@
-//! The input subsystem: one queue for everything the keyboard and the mouse
-//! report.
+//! The input subsystem: one queue for everything the keyboard, the mouse and
+//! what else there is report.
 //!
 //! The drivers put events in from their interrupt handlers; the desktop
 //! takes them out and decides which window they belong to. Whatever hardware
-//! the events come from (PS/2 today), nothing behind this queue has to know.
+//! the events come from (PS/2 or USB), nothing behind this queue has to know.
 
+pub use duffos_hid::Control;
 use duffos_kcore::keyboard::KeyEvent;
-use duffos_kcore::mouse::{Buttons, MousePacket};
+use duffos_kcore::mouse::{Buttons, MousePacket, PointerPacket};
 
 use crate::random;
 use crate::sync::SpinLock;
@@ -23,6 +24,23 @@ pub enum Event {
     Key(KeyEvent),
     /// The mouse moved, its wheel turned or its buttons changed.
     Mouse(MousePacket),
+    /// The same of a tablet or a touch screen, which says where the pointer is
+    /// and not how far it moved.
+    Pointer(PointerPacket),
+    /// A key that types nothing and is there for the whole computer: the volume,
+    /// the brightness.
+    Control(Control),
+}
+
+impl Event {
+    /// The buttons that are held down as of this event, if it is about them.
+    fn buttons(&self) -> Option<Buttons> {
+        match self {
+            Event::Mouse(packet) => Some(packet.buttons),
+            Event::Pointer(packet) => Some(packet.buttons),
+            Event::Key(_) | Event::Control(_) => None,
+        }
+    }
 }
 
 struct Queue {
@@ -52,8 +70,8 @@ static QUEUE: SpinLock<Queue> = SpinLock::new(
         came: [0; CAPACITY],
         head: 0,
         len: 0,
-        buttons: Buttons { left: false, right: false, middle: false },
-        buttons_before: Buttons { left: false, right: false, middle: false },
+        buttons: Buttons::NONE,
+        buttons_before: Buttons::NONE,
         consumer: None,
         accepting: false,
         dropped: 0,
@@ -75,8 +93,8 @@ pub fn start() {
     let mut queue = QUEUE.lock();
     queue.head = 0;
     queue.len = 0;
-    queue.buttons = Buttons::default();
-    queue.buttons_before = Buttons::default();
+    queue.buttons = Buttons::NONE;
+    queue.buttons_before = Buttons::NONE;
     queue.accepting = true;
 }
 
@@ -112,6 +130,7 @@ pub fn push(event: Event) {
         let before = queue.buttons_before;
         let merged = match (queue.newest(), &event) {
             (Some(Event::Mouse(last)), Event::Mouse(new)) => last.add(new, before),
+            (Some(Event::Pointer(last)), Event::Pointer(new)) => last.follow(new, before),
             _ => false,
         };
         if !merged {
@@ -126,9 +145,9 @@ pub fn push(event: Event) {
                 queue.came[slot] = crate::gui::timing::now();
             }
             queue.len += 1;
-            if let Event::Mouse(packet) = event {
+            if let Some(buttons) = event.buttons() {
                 queue.buttons_before = queue.buttons;
-                queue.buttons = packet.buttons;
+                queue.buttons = buttons;
             }
         }
         queue.consumer

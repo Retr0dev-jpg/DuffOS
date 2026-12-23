@@ -33,6 +33,7 @@
 //! model.
 
 use alloc::sync::Arc;
+use alloc::vec;
 use alloc::vec::Vec;
 use core::fmt;
 
@@ -126,8 +127,9 @@ const EVENTS_PER_PASS: usize = 64;
 /// Size of the buffer a device gets for the data of control transfers. It gets
 /// a larger one when it is asked for more, see [`make_room`].
 const CONTROL_DATA_BYTES: usize = 4096;
-/// Longest report an interrupt endpoint is asked for.
-const MAX_REPORT_BYTES: usize = 64;
+/// Longest report an interrupt endpoint is asked for: what fits into the
+/// largest packet there is, and as much as `duffos-hid` lets a report have.
+const MAX_REPORT_BYTES: usize = 1024;
 /// The page size the driver works with, and its bit in the PAGESIZE register.
 const PAGE_BYTES: usize = 4096;
 const PAGESIZE_4K: u32 = 1 << 0;
@@ -366,7 +368,9 @@ pub type OnReport = fn(DeviceId, u8, &[u8]) -> bool;
 /// come in.
 struct ReportBuffer {
     memory: DmaBuffer,
-    length: usize,
+    /// A report, once it is there, where the device cannot change it any more
+    /// while it is read. As long as the longest that is asked for.
+    copy: Vec<u8>,
     /// Who gets the reports, if somebody wants them at the moment.
     listener: Option<OnReport>,
     /// The completion code of a transfer that failed, until the endpoint
@@ -397,8 +401,8 @@ impl Endpoint {
         let report = match report_bytes {
             0 => None,
             bytes => Some(ReportBuffer {
-                memory: DmaBuffer::new(bytes)?,
-                length: bytes.min(MAX_REPORT_BYTES),
+                memory: DmaBuffer::new(MAX_REPORT_BYTES)?,
+                copy: vec![0; bytes],
                 listener: None,
                 failed: None,
             }),
@@ -427,7 +431,7 @@ impl Endpoint {
 
     /// Asks an interrupt endpoint for its next report.
     fn queue_report(&mut self) -> bool {
-        let Some((buffer, length)) = self.report.as_ref().map(|report| (report.memory.phys(), report.length)) else {
+        let Some((buffer, length)) = self.report.as_ref().map(|report| (report.memory.phys(), report.copy.len())) else {
             return false;
         };
         self.queue_normal(buffer, length as u32);
@@ -576,8 +580,8 @@ impl EndpointSpec {
     }
 
     /// An interrupt endpoint of a device that is connected at `speed`, which
-    /// sends reports of up to `report_bytes` bytes. Longer ones than
-    /// [`MAX_REPORT_BYTES`] are cut off.
+    /// sends reports of up to `report_bytes` bytes, as far as is known yet (see
+    /// [`expect_reports`]).
     pub fn reports(speed: Speed, endpoint: &usb::Endpoint, report_bytes: usize) -> Self {
         Self {
             address: endpoint.address,
@@ -1163,10 +1167,10 @@ impl Host {
                 let Some(on_report) = report.listener.filter(|_| !removed) else {
                     return false;
                 };
-                let mut data = [0u8; MAX_REPORT_BYTES];
-                let length = bytes.min(report.length);
-                report.memory.read(0, &mut data[..length]);
-                let attention = on_report(id, index, &data[..length]);
+                let length = bytes.min(report.copy.len());
+                let data = &mut report.copy[..length];
+                report.memory.read(0, data);
+                let attention = on_report(id, index, data);
                 // And the next one, please.
                 if endpoint.queue_report() {
                     self.doorbells.write32(slot_number as usize * 4, index as u32);
@@ -1492,6 +1496,22 @@ pub fn transfer(id: DeviceId, index: u8, buffer: u64, length: usize, timeout_ms:
             _ => Err(error),
         },
     }
+}
+
+/// Has an interrupt endpoint be asked for reports of up to `bytes` bytes, now
+/// that the device has said how long they get. Not while somebody listens.
+pub fn expect_reports(id: DeviceId, index: u8, bytes: usize) -> Result<(), UsbError> {
+    let mut copy = vec![0; bytes.clamp(1, MAX_REPORT_BYTES)];
+    with_host(id.host, |host| {
+        let endpoint = host.slot(id)?.endpoint(index)?;
+        match endpoint.report.as_mut() {
+            Some(report) if endpoint.transfer.is_none() => {
+                core::mem::swap(&mut report.copy, &mut copy);
+                Ok(())
+            }
+            _ => Err(UsbError::Misuse),
+        }
+    })
 }
 
 /// Starts to pass on the reports of an interrupt endpoint to `on_report`.

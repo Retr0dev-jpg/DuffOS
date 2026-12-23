@@ -2,8 +2,8 @@
 //!
 //! The kernel acts on some values of the branch `system`. They are in
 //! groups, each in a file of its own: the screen, the taskbar, the desktop,
-//! the menus and the keyboard, the windows, the notices, what things look
-//! like, the language, and the processors. This module is where they are named,
+//! the menus and the keyboard, the mouse, the windows, the notices, what things
+//! look like, the language, and the processors. This module is where they are named,
 //! read into the one structure the kernel works with ([`Settings`]), and turned
 //! back into values when a setting changes. The kernel uses it to build its view
 //! of the branch, and the Settings program to show that view and to change it:
@@ -24,6 +24,7 @@ mod desktop;
 mod display;
 mod keyboard;
 mod language;
+mod mouse;
 mod notifications;
 mod processors;
 mod taskbar;
@@ -42,6 +43,7 @@ pub use desktop::*;
 pub use display::*;
 pub use keyboard::*;
 pub use language::*;
+pub use mouse::*;
 pub use notifications::*;
 pub use processors::*;
 pub use taskbar::*;
@@ -63,11 +65,12 @@ struct Setting {
 
 /// Every setting. The log names the values that cannot be used in this
 /// order, and changes are written in it.
-const GROUPS: [&[Setting]; 9] = [
+const GROUPS: [&[Setting]; 10] = [
     display::SETTINGS,
     taskbar::SETTINGS,
     desktop::SETTINGS,
     keyboard::SETTINGS,
+    mouse::SETTINGS,
     windows::SETTINGS,
     notifications::SETTINGS,
     appearance::SETTINGS,
@@ -135,6 +138,7 @@ mod tests {
     use alloc::string::{String, ToString};
 
     use duffos_kcore::display::Size;
+    use duffos_kcore::mouse::Speed;
 
     use super::*;
 
@@ -302,6 +306,8 @@ mod tests {
             shortcut_hints: false,
             snap_windows: false,
             show_notices: false,
+            mouse_speed: Speed::FASTEST,
+            left_handed: true,
             scale: Scale::from_percent(125),
             theme: Theme::Dark,
             accent: Accent::Graphite,

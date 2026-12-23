@@ -18,7 +18,7 @@ use core::fmt::Write;
 use duffos_kcore::usb::configuration::{self, Group, Setting};
 use duffos_kcore::usb::{ClassCode, Speed, UsbString};
 
-use crate::klog::{log_fail, log_info};
+use crate::klog::{log_fail, log_info, log_warn};
 
 use super::hub::{self, Hub};
 use super::topology::Place;
@@ -102,6 +102,8 @@ pub enum Stage {
 pub enum StartError {
     /// Something went wrong.
     Failed(String),
+    /// What the device says about itself makes no sense.
+    Unusable(String),
     /// Nothing went wrong, but DuffOS has no use for the device.
     NotUsed(String),
 }
@@ -166,6 +168,7 @@ pub fn start(function: &mut dyn Function, device: &DeviceInfo) {
     match function.start(device) {
         Ok(()) => {}
         Err(StartError::Failed(reason)) => log_fail!("USB {name} on port {place} — {reason}"),
+        Err(StartError::Unusable(reason)) => log_warn!("USB {name} on port {place} — {reason}; not used"),
         Err(StartError::NotUsed(reason)) => log_info!("USB {name} on port {place} is not used: {reason}"),
     }
 }
