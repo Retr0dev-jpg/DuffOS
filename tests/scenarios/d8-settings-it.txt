@@ -2,7 +2,8 @@
 # window speaks it at once: the question whether the keyboard is to go with it
 # is in Italian already. Every page is looked at in both themes: no text may be
 # cut off. What the log and the tests are told stays English, and so do the
-# names a page is asked for by. English again, and everything is as it was.
+# names a page is asked for by. English again, and everything is as it was but
+# for the keyboard, which stays Italian to the end: that is how it types here.
 option features test-mirror,start-windows
 option network lab
 option lab name pool.ntp.org 10.77.0.1
@@ -30,6 +31,8 @@ key ret
 wait-serial "dialog| answer: Usala" 10
 wait-serial "settings| Language: it of en it, on it, keyboard on Languages" 10
 wait-log "[  OK  ] Changed registry (system/keyboard/layout = it; saved to /System/Registry/system.txt)" 10
+wait-log "[  OK  ] Set keyboard layout (Italian)" 10
+keyboard it
 wait-idle
 shot d8-settings-it-03-language
 

@@ -117,8 +117,8 @@ mouse-click
 wait-serial "settings| Taskbar: group windows yes, date yes, keyboard on Switch(SnapWindows); windows snap no" 10
 wait-log "[  OK  ] Changed registry (system/windows/snap = no; saved to /System/Registry/system.txt)" 10
 
-# The layouts of the keyboard: one is added, moved to the top, which puts it to
-# use, and taken away again.
+# The layouts of the keyboard: one is added, changed for the other with
+# System+Space, moved to the top, which puts it to use, and taken away again.
 mouse-to 157 208
 mouse-click
 wait-serial "settings| Keyboard: shortcuts in menus yes, keyboard on Pages; layouts us, marked us" 10
@@ -134,6 +134,29 @@ wait-serial "settings| Keyboard: shortcuts in menus yes, keyboard on Add; layout
 wait-log "[  OK  ] Changed registry (system/keyboard/other layouts = [it]; saved to /System/Registry/system.txt)" 10
 wait-idle
 shot d8-settings-14-two-layouts
+# System+Space while the page shows: it follows within a second, and the mark stays
+# with its layout. What is typed into the field below comes from the one in use.
+key meta_l-spc
+wait-log "[  OK  ] Changed registry (system/keyboard/layout = it, system/keyboard/other layouts = [us]; saved to /System/Registry/system.txt)" 10
+wait-serial "settings| Keyboard: shortcuts in menus yes, keyboard on Add; layouts it us, marked it" 10
+mouse-to 400 445
+mouse-click
+wait-serial "keyboard on Try; layouts it us, marked it; tried \"\"" 10
+keyboard it
+type "è ò @"
+wait-serial "keyboard on Try; layouts it us, marked it; tried \"è ò @\"" 10
+wait-idle
+shot d8-settings-14b-changed
+key meta_l-spc
+wait-log "[  OK  ] Changed registry (system/keyboard/layout = us, system/keyboard/other layouts = [it]; saved to /System/Registry/system.txt)" 10
+wait-serial "keyboard on Try; layouts us it, marked it; tried \"è ò @\"" 10
+# The key of the "è".
+keyboard us
+type "["
+wait-serial "keyboard on Try; layouts us it, marked it; tried \"è ò @[\"" 10
+key ctrl-a
+key delete
+wait-serial "keyboard on Try; layouts us it, marked it; tried \"\"" 10
 mouse-to 647 407
 mouse-click
 wait-serial "settings| Keyboard: shortcuts in menus yes, keyboard on Layouts; layouts it us, marked it" 10
