@@ -20,7 +20,9 @@
 //!   it knows no other name;
 //! - a time server (SNTP), which says the time of the host unless a
 //!   scenario sets another;
-//! - a web server on port 80 for the files a scenario gives it;
+//! - a web server on port 80 for the files a scenario gives it. It sends the
+//!   rest of a file to whoever has the beginning of it, and as a scenario
+//!   wishes it sends on to another address, or cuts a file off;
 //! - echo on port 7, over TCP and over UDP; and it answers a ping.
 //!
 //! What happens there, the lab says in lines that begin with what said it
@@ -38,6 +40,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use duffos_net::time::Date;
 use duffos_net::{Mac, sntp, words};
+use duffos_pack::Sha256;
 use smoltcp::iface::{Config, Interface, SocketHandle, SocketSet};
 use smoltcp::phy::{self, Device, DeviceCapabilities, Medium};
 use smoltcp::socket::{tcp, udp};
@@ -82,13 +85,20 @@ const CALL_MS: u64 = 5000;
 /// sent everything, before it closes itself.
 const LINGER_MS: u64 = 1000;
 
-/// A file of the web server.
+/// What the web server has at a path.
 #[derive(Clone, Debug, PartialEq, Eq)]
-struct Page {
-    body: Vec<u8>,
-    /// Sent in pieces, each with its length in front, and without a
-    /// length of the whole.
-    chunked: bool,
+enum Page {
+    File {
+        body: Vec<u8>,
+        /// Sent in pieces, each with its length in front, and without a
+        /// length of the whole.
+        chunked: bool,
+        /// Every answer ends after that many bytes of the body, whatever its
+        /// head says.
+        cut: Option<usize>,
+    },
+    /// It is at another address, which is sent as it stands here.
+    Elsewhere(String),
 }
 
 /// What a scenario tells the lab.
@@ -106,6 +116,11 @@ pub enum Order {
     Bytes(String, usize),
     /// A file that is sent in pieces.
     Chunks(String, Vec<u8>),
+    /// What was at the path is at this address.
+    Redirect(String, String),
+    /// The connection ends after so many bytes of the file, each time that it
+    /// is asked for.
+    Cut(String, usize),
     /// What the time server says the time is: seconds since 1970, UTC.
     /// It goes on from there.
     Time(i64),
@@ -145,6 +160,11 @@ impl Order {
             "file" => Order::File(path(1)?, word(2)?.as_bytes().to_vec()),
             "bytes" => Order::Bytes(path(1)?, word(2)?.parse()?),
             "chunks" => Order::Chunks(path(1)?, word(2)?.as_bytes().to_vec()),
+            "page" => match word(2)? {
+                "redirect" => Order::Redirect(path(1)?, word(3)?.to_string()),
+                "cut" => Order::Cut(path(1)?, word(3)?.parse()?),
+                other => return Err(format!("lab: a page can redirect or cut, not {other:?}").into()),
+            },
             "time" => match word(1)? {
                 "on" => Order::TimeServer(true),
                 "off" => Order::TimeServer(false),
@@ -244,6 +264,7 @@ impl Shared {
             pages.retain(|(known, _)| *known != path);
             pages.push((path, page));
         };
+        let file = |body: Vec<u8>, chunked: bool| Page::File { body, chunked, cut: None };
         match order {
             Order::Dhcp(on) => self.dhcp = on,
             Order::Lease(seconds) => self.lease = seconds,
@@ -251,16 +272,14 @@ impl Shared {
                 self.names.retain(|(known, _)| *known != name);
                 self.names.push((name, address));
             }
-            Order::File(path, body) => page(&mut self.pages, path, Page { body, chunked: false }),
-            Order::Bytes(path, count) => page(
-                &mut self.pages,
-                path,
-                Page {
-                    body: known_bytes(count),
-                    chunked: false,
-                },
-            ),
-            Order::Chunks(path, body) => page(&mut self.pages, path, Page { body, chunked: true }),
+            Order::File(path, body) => page(&mut self.pages, path, file(body, false)),
+            Order::Bytes(path, count) => page(&mut self.pages, path, file(known_bytes(count), false)),
+            Order::Chunks(path, body) => page(&mut self.pages, path, file(body, true)),
+            Order::Redirect(path, to) => page(&mut self.pages, path, Page::Elsewhere(to)),
+            Order::Cut(path, after) => match self.pages.iter_mut().find(|(known, _)| *known == path) {
+                Some((_, Page::File { cut, .. })) => *cut = Some(after),
+                _ => self.say(format!("web: there is no file {path} to cut off")),
+            },
             Order::Time(seconds) => self.clock = Some((seconds * 1000, Instant::now())),
             Order::TimeServer(on) => self.time_server = on,
             Order::Connect(port, text) => self.calls.push_back((port, text)),
@@ -889,46 +908,90 @@ fn serve_talker(sockets: &mut SocketSet<'static>, shared: &Mutex<Shared>, talker
     talker.pending.clear();
 }
 
+/// What a file is known by as long as it does not change.
+fn tag_of(body: &[u8]) -> String {
+    let digest = Sha256::of(body);
+    let digits: String = digest.iter().take(8).map(|byte| format!("{byte:02x}")).collect();
+    format!("\"{digits}\"")
+}
+
+/// The value of a header of a request.
+fn header<'a>(request: &'a str, name: &str) -> Option<&'a str> {
+    request.lines().skip(1).find_map(|line| {
+        let (known, value) = line.split_once(':')?;
+        known.eq_ignore_ascii_case(name).then_some(value.trim())
+    })
+}
+
 /// The answer of the web server to a request.
 fn page_answer(shared: &Mutex<Shared>, request: &[u8], from: Option<IpEndpoint>) -> Vec<u8> {
     let from = from.map_or(String::from("somebody"), |from| from.addr.to_string());
-    let first = String::from_utf8_lossy(request.split(|&byte| byte == b'\r').next().unwrap_or_default()).into_owned();
+    let request = String::from_utf8_lossy(request);
+    let first = request.split('\r').next().unwrap_or_default();
     let mut parts = first.split(' ');
     let (method, path) = (parts.next().unwrap_or_default(), parts.next().unwrap_or_default());
     let head = |status: &str, more: &str| {
         format!("HTTP/1.1 {status}\r\nServer: DuffOS lab\r\nContent-Type: text/plain\r\n{more}Connection: close\r\n\r\n").into_bytes()
     };
-    let whole = |status: &str, body: &[u8]| {
-        let mut answer = head(status, &format!("Content-Length: {}\r\n", body.len()));
+    let whole = |status: &str, more: &str, body: &[u8]| {
+        let mut answer = head(status, &format!("{more}Content-Length: {}\r\n", body.len()));
         answer.extend_from_slice(body);
         answer
     };
     if method != "GET" || !path.starts_with('/') {
         say(shared, format!("web: {from} sent what is no request for a file: {}", shown(first.as_bytes())));
-        return whole("400 Bad Request", b"The lab only knows GET.\n");
+        return whole("400 Bad Request", "", b"The lab only knows GET.\n");
     }
     let page = locked(shared).pages.iter().find(|(known, _)| known == path).map(|(_, page)| page.clone());
-    match page {
+    let asked = format!("web: {from} asked for {path}");
+    let (body, chunked, cut) = match page {
         None => {
-            say(shared, format!("web: {from} asked for {path}: 404"));
-            whole("404 Not Found", b"The lab has no such file.\n")
+            say(shared, format!("{asked}: 404"));
+            return whole("404 Not Found", "", b"The lab has no such file.\n");
         }
-        Some(page) if page.chunked => {
-            say(shared, format!("web: {from} asked for {path}: 200, {} bytes in pieces", page.body.len()));
-            let mut answer = head("200 OK", "Transfer-Encoding: chunked\r\n");
-            for piece in page.body.chunks(CHUNK) {
-                answer.extend_from_slice(format!("{:x}\r\n", piece.len()).as_bytes());
-                answer.extend_from_slice(piece);
-                answer.extend_from_slice(b"\r\n");
+        Some(Page::Elsewhere(to)) => {
+            say(shared, format!("{asked}: 302, it is at {to}"));
+            return whole("302 Found", &format!("Location: {to}\r\n"), b"It is somewhere else.\n");
+        }
+        Some(Page::File { body, chunked, cut }) => (body, chunked, cut),
+    };
+    let (mut answer, words) = if chunked {
+        let mut answer = head("200 OK", "Transfer-Encoding: chunked\r\n");
+        for piece in body.chunks(CHUNK) {
+            answer.extend_from_slice(format!("{:x}\r\n", piece.len()).as_bytes());
+            answer.extend_from_slice(piece);
+            answer.extend_from_slice(b"\r\n");
+        }
+        answer.extend_from_slice(b"0\r\n\r\n");
+        (answer, format!("200, {} bytes in pieces", body.len()))
+    } else {
+        let (length, tag) = (body.len(), tag_of(&body));
+        let known = format!("ETag: {tag}\r\nAccept-Ranges: bytes\r\n");
+        // The rest of a file goes to whoever has the beginning of this one.
+        let rest = header(&request, "Range")
+            .filter(|_| header(&request, "If-Range").is_none_or(|theirs| theirs == tag))
+            .and_then(|range| range.strip_prefix("bytes=")?.strip_suffix('-')?.parse::<usize>().ok());
+        match rest {
+            None => (whole("200 OK", &known, &body), format!("200, {length} bytes")),
+            Some(start) if start < length => {
+                let range = format!("{known}Content-Range: bytes {start}-{}/{length}\r\n", length - 1);
+                (whole("206 Partial Content", &range, &body[start..]), format!("206, {} bytes from {start} on", length - start))
             }
-            answer.extend_from_slice(b"0\r\n\r\n");
-            answer
+            Some(start) => {
+                let range = format!("{known}Content-Range: bytes */{length}\r\n");
+                (whole("416 Range Not Satisfiable", &range, b""), format!("416, {length} bytes and none from {start} on"))
+            }
         }
-        Some(page) => {
-            say(shared, format!("web: {from} asked for {path}: 200, {} bytes", page.body.len()));
-            whole("200 OK", &page.body)
+    };
+    let head_length = answer.windows(4).position(|window| window == b"\r\n\r\n").map_or(answer.len(), |at| at + 4);
+    match cut {
+        Some(after) if head_length + after < answer.len() => {
+            answer.truncate(head_length + after);
+            say(shared, format!("{asked}: {words}, cut off after {after}"));
         }
+        _ => say(shared, format!("{asked}: {words}")),
     }
+    answer
 }
 
 /// Serves a connection to the web server: one request, one answer.
@@ -1179,6 +1242,8 @@ mod tests {
         assert_eq!(order(&["bytes", "/big", "4096"]).unwrap(), Order::Bytes("/big".into(), 4096));
         assert_eq!(order(&["chunks", "/c", "piece by piece"]).unwrap(), Order::Chunks("/c".into(), b"piece by piece".to_vec()));
         // 2026-12-10 12:34:56 UTC.
+        assert_eq!(order(&["page", "/a", "redirect", "../b"]).unwrap(), Order::Redirect("/a".into(), "../b".into()));
+        assert_eq!(order(&["page", "/a", "cut", "100"]).unwrap(), Order::Cut("/a".into(), 100));
         assert_eq!(order(&["time", "2026-12-10", "12:34:56"]).unwrap(), Order::Time(1_796_906_096));
         assert_eq!(order(&["time", "off"]).unwrap(), Order::TimeServer(false));
         assert_eq!(order(&["connect", "5000", "hello there"]).unwrap(), Order::Connect(5000, "hello there".into()));
@@ -1278,8 +1343,8 @@ mod tests {
         let text = |request: &str| String::from_utf8(page_answer(&shared, request.as_bytes(), None)).unwrap();
         assert_eq!(
             text("GET /hello.txt HTTP/1.1\r\nHost: files.lab\r\n\r\n"),
-            "HTTP/1.1 200 OK\r\nServer: DuffOS lab\r\nContent-Type: text/plain\r\nContent-Length: 20\r\n\
-             Connection: close\r\n\r\nHello from the lab.\n"
+            "HTTP/1.1 200 OK\r\nServer: DuffOS lab\r\nContent-Type: text/plain\r\nETag: \"68dbbd37e2e556aa\"\r\n\
+             Accept-Ranges: bytes\r\nContent-Length: 20\r\nConnection: close\r\n\r\nHello from the lab.\n"
         );
         let pieces = text("GET /pieces HTTP/1.1\r\n\r\n");
         assert!(pieces.contains("Transfer-Encoding: chunked\r\n") && !pieces.contains("Content-Length"), "{pieces}");
@@ -1290,6 +1355,54 @@ mod tests {
         assert!(said.contains("web: somebody asked for /hello.txt: 200, 20 bytes"), "{said}");
         assert!(said.contains("web: somebody asked for /pieces: 200, 14 bytes in pieces"), "{said}");
         assert!(said.contains("web: somebody asked for /nothing: 404"), "{said}");
+    }
+
+    #[test]
+    fn the_web_server_sends_the_rest_sends_on_and_cuts_off() {
+        let shared = Mutex::new(Shared::new(false));
+        let take = |words: &[&str]| locked(&shared).take(Order::parse(&strings(words)).unwrap());
+        // The first line, the body, and what was said.
+        let ask = |path: &str, more: &str| {
+            let request = format!("GET {path} HTTP/1.1\r\nHost: files.lab\r\n{more}\r\n");
+            let answer = String::from_utf8(page_answer(&shared, request.as_bytes(), None)).unwrap();
+            let (head, body) = answer.split_once("\r\n\r\n").unwrap();
+            let said = locked(&shared).said.pop().unwrap();
+            (head.to_string(), body.to_string(), said.split_once(" asked for ").unwrap().1.to_string())
+        };
+        take(&["file", "/a", "0123456789"]);
+        let tag = tag_of(b"0123456789");
+        let (head, body, said) = ask("/a", &format!("range: bytes=4-\r\nIf-Range: {tag}\r\n"));
+        assert!(head.starts_with("HTTP/1.1 206 ") && head.contains("\r\nContent-Range: bytes 4-9/10\r\nContent-Length: 6\r\n"), "{head}");
+        assert_eq!((body.as_str(), said.as_str()), ("456789", "/a: 206, 6 bytes from 4 on"));
+        let (head, body, said) = ask("/a", "Range: bytes=10-\r\n");
+        assert!(head.starts_with("HTTP/1.1 416 ") && head.contains("\r\nContent-Range: bytes */10\r\n"), "{head}");
+        assert_eq!((body.as_str(), said.as_str()), ("", "/a: 416, 10 bytes and none from 10 on"));
+        // The beginning of another file is no beginning of this one, and what
+        // the server does not understand it need not heed.
+        for more in ["Range: bytes=4-\r\nIf-Range: \"other\"\r\n", "Range: bytes=4-6\r\n", "Range: lines=4-\r\n"] {
+            let (head, body, said) = ask("/a", more);
+            assert!(head.starts_with("HTTP/1.1 200 OK\r\n"), "{head}");
+            assert_eq!((body.as_str(), said.as_str()), ("0123456789", "/a: 200, 10 bytes"));
+        }
+
+        // The head says what there is, and the body does not hold it.
+        take(&["page", "/a", "cut", "3"]);
+        let (head, body, said) = ask("/a", "");
+        assert!(head.contains("\r\nContent-Length: 10\r\n"), "{head}");
+        assert_eq!((body.as_str(), said.as_str()), ("012", "/a: 200, 10 bytes, cut off after 3"));
+        let (_, body, said) = ask("/a", "Range: bytes=4-\r\n");
+        assert_eq!((body.as_str(), said.as_str()), ("456", "/a: 206, 6 bytes from 4 on, cut off after 3"));
+        // What is not longer comes whole, and so does a file given anew.
+        assert_eq!(ask("/a", "Range: bytes=7-\r\n").1, "789");
+        take(&["file", "/a", "0123456789"]);
+        assert_eq!(ask("/a", "").1, "0123456789");
+        take(&["page", "/none", "cut", "3"]);
+        assert_eq!(locked(&shared).said.pop().unwrap(), "web: there is no file /none to cut off");
+
+        take(&["page", "/old", "redirect", "http://files.lab/a"]);
+        let (head, _, said) = ask("/old", "");
+        assert!(head.starts_with("HTTP/1.1 302 Found\r\n") && head.contains("\r\nLocation: http://files.lab/a\r\n"), "{head}");
+        assert_eq!(said, "/old: 302, it is at http://files.lab/a");
     }
 
     /// A guest for the lab's machine: another `smoltcp`, joined to it frame

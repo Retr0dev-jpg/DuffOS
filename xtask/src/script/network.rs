@@ -23,6 +23,12 @@
 //! lab bytes <path> <count>      a file of that many bytes, whose content the runner
 //!                               knows (see `host-bytes`)
 //! lab chunks <path> "<text>"    a file the web server sends in pieces
+//! lab page <path> redirect <to> whoever asks for that is sent on to the address <to>,
+//!                               which may be a whole one or begin with /
+//! lab page <path> cut <count>   the connection ends after so many bytes of the file,
+//!                               each time that it is asked for, until the file is
+//!                               given anew; the web server sends the rest of a file
+//!                               to whoever has the beginning of it
 //! lab time <date> <time>        what its time server says the time (UTC) is from now
 //!                               on, as 2026-07-01 08:30:00; without this it says the
 //!                               time of this computer
