@@ -53,6 +53,11 @@ static SAVING: AtomicBool = AtomicBool::new(false);
 /// How long the other processors are waited for to stop. They stop within
 /// microseconds, unless one is broken.
 const STOP_TIMEOUT_MS: u64 = 100;
+/// How long they are waited for once more before the report is saved, which cannot be
+/// done as long as one runs. One may have been away for longer than that: code of the
+/// firmware that the interrupt cannot get at holds it, or the computer is a virtual one
+/// and its processors do not all have their turn at the same time.
+const LATE_TIMEOUT_MS: u64 = 2_000;
 
 const BACKGROUND: Color = Color::hex(0x101018);
 const TEXT: Color = Color::hex(0xE0E0E0);
@@ -428,6 +433,7 @@ fn finish(report: &'static mut Report) -> ! {
     if crash::has_room() {
         // A disk that does not answer is given its time.
         let _ = writeln!(report, "The report is being saved on the disk ...");
+        wait_until_alone(LATE_TIMEOUT_MS);
     }
     SAVING.store(true, Ordering::SeqCst);
     let saved = crash::save(&report.shown.as_str()[..length]);
@@ -477,7 +483,13 @@ fn enter(what: &str) {
     for cpu in others_than(own) {
         apic::send_nmi(cpu.apic_id.load(Ordering::Relaxed));
     }
-    let deadline = Deadline::after_ms(STOP_TIMEOUT_MS);
+    wait_until_alone(STOP_TIMEOUT_MS);
+}
+
+/// Waits until all others have stopped, but not for longer than `timeout_ms`
+/// milliseconds.
+fn wait_until_alone(timeout_ms: u64) {
+    let deadline = Deadline::after_ms(timeout_ms);
     while !is_alone() && !deadline.expired() {
         cpu::pause();
     }
