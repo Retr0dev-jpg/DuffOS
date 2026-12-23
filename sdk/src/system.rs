@@ -378,6 +378,14 @@ pub mod test {
         ask(test::WRITE_TEST_PROGRAM, path_at, path_len)
     }
 
+    /// Keeps every processor busy for `seconds` with tasks that start and end,
+    /// memory and locks, and halts all but the first one `restarts` times in
+    /// between and starts them again. Returns how often it was all done. A
+    /// mistake that shows ends in a panic of the kernel.
+    pub fn stress(seconds: u16, restarts: u16) -> Result<u64, Error> {
+        ask(test::STRESS, seconds as u64, restarts as u64)
+    }
+
     /// How many page frames are free, and how many bytes the kernel's own
     /// heap has.
     pub fn memory() -> Result<(u64, u64), Error> {

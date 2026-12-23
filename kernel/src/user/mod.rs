@@ -38,6 +38,8 @@
 
 mod access;
 #[cfg(feature = "crash-test")]
+mod stress_test;
+#[cfg(feature = "crash-test")]
 mod crash_test;
 mod ending;
 pub mod loader;

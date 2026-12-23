@@ -234,8 +234,10 @@ pub mod test {
     /// `(*mut [u64; 2])`: how many page frames are free, and how many bytes
     /// of the kernel's own heap are in use.
     pub const MEMORY: u64 = 8;
-    /// `()`: every processor is kept busy for a while with what they can get
-    /// into each other's way with: tasks that start and end, memory, locks.
+    /// `(seconds, restarts)`: every processor is kept busy for so long with what
+    /// they can get into each other's way with: tasks that start and end, memory,
+    /// locks. So many times in between, all but the first one are halted and
+    /// started again. Answers how often it was all done.
     pub const STRESS: u64 = 9;
     /// `(number)`: the kernel does what it does when the firmware reports the
     /// event with this number.

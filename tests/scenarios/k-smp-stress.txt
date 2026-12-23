@@ -1,0 +1,24 @@
+# Phase 7, step 4.5: for half a minute four processors do what they can get into
+# each other's way with. Tasks start tasks and wait for them, take pages and
+# memory and give them back, and count behind the same two locks; what one has
+# written down it looks for again when it has gone on elsewhere. Three of the
+# processors are halted three times meanwhile and started again, as for a sleep.
+# Nothing gets lost, and programs come and go as before.
+option features test-mirror,crash-test,start-windows
+option qemu -smp 4
+wait-serial "[  OK  ] Started 3 further processors (4 in use, APIC IDs 0, 1, 2, 3; {n} ms)" 120
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "crash stress 30 3"
+wait-serial "rounds, and were halted and started again 3 times." 120
+wait-serial "(0 lost). The kernel's heap grew by 0 KiB." 20
+wait-serial "shell? /> " 20
+line "crash programs 10 /samples/hello.app"
+wait-serial "/samples/hello.app was started 10 times: 10 ended with code 0, 0 in another way, 0 did not start." 60
+wait-serial "(0 lost). The kernel's heap grew by 0 KiB." 20
+line "shutdown"
+wait-serial "[  OK  ] Stopped 3 further processors" 60
+wait-serial "[  OK  ] Stopped scheduler" 10
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

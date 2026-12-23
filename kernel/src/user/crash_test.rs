@@ -7,9 +7,10 @@
 //! that is taken twice or out of order, the ways of turning the machine off
 //! one after the other. A program cannot
 //! do any of that to the kernel by itself, which is the point of running
-//! it in ring 3; so the kernel does it to itself, when asked. One of them does
-//! no harm and is there to show that: the kernel uses the vector registers of
-//! the program that asks.
+//! it in ring 3; so the kernel does it to itself, when asked. Two of them do
+//! no harm and are there to show that: the kernel uses the vector registers of
+//! the program that asks, and it keeps all processors busy with each other
+//! (`stress_test.rs`).
 
 use alloc::boxed::Box;
 use alloc::vec;
@@ -18,9 +19,9 @@ use core::sync::atomic::{AtomicU64, Ordering};
 use duffos_abi::{Error, test};
 use duffos_fs::WriteMode;
 
-use super::Process;
 use super::access::{copy_out, path_in};
 use super::syscall::failed;
+use super::{Process, stress_test};
 use crate::arch::fpu;
 use crate::mm::{heap, phys};
 use crate::sync::{Mutex, SpinLock};
@@ -81,6 +82,10 @@ pub fn call(process: &Process, what: u64, a: u64, b: u64) -> Result<u64, Error> 
         test::LEND_REGISTERS => {
             fpu::lend(fpu::spoil);
             Ok(0)
+        }
+        test::STRESS => {
+            let small = |number: u64| u16::try_from(number).map(u64::from).map_err(|_| Error::BadArgument);
+            stress_test::run(small(a)?, small(b)?)
         }
         _ => Err(Error::BadArgument),
     }
