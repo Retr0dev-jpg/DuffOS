@@ -14,6 +14,8 @@
 //! No emulator has the others. What is said about them here is from what
 //! other systems do with them (Linux, iPXE), and was never run on one.
 
+pub mod clock;
+
 use crate::adapter::{self, Change, DESCRIPTOR_BYTES, Descriptor, Descriptors, Received};
 use crate::e1000::{self, VENDOR_INTEL};
 
@@ -82,8 +84,14 @@ pub mod reg {
     pub use crate::e1000::reg::{CTRL, MPC, MTA, RAH0, RAL0, RCTL, RFCTL, STATUS, TCTL};
     pub(super) use crate::e1000::reg::{ICR, ICS, IMC, IMS};
 
+    /// The memory for the settings of the adapter.
+    pub const EECD: usize = 0x0010;
+    /// More of the device control.
+    pub const CTRL_EXT: usize = 0x0018;
     /// Reads and writes a register of the chip that drives the cable.
     pub const MDIC: usize = 0x0020;
+    /// Which chip that is, in the I210 and I211.
+    pub const MDICNFG: usize = 0x0E04;
     /// What that chip does to save power, from the 82580 on. In the I225 it
     /// also says when the chip is ready after a reset.
     pub const PHPM: usize = 0x0E14;
@@ -105,6 +113,8 @@ pub mod reg {
     pub const MRQC: usize = 0x5818;
     /// What the firmware does to manage the computer over the network.
     pub const MANC: usize = 0x5820;
+    /// What wakes the computer.
+    pub const WUC: usize = 0x5800;
     /// The lock between the driver and the firmware, and the list of what
     /// each of the two is using, which may be changed under that lock.
     pub const SWSM: usize = 0x5B50;
@@ -128,6 +138,10 @@ pub mod reg {
     pub const TDH: usize = 0xE010;
     pub const TDT: usize = 0xE018;
     pub const TXDCTL: usize = 0xE028;
+    /// I210 and I211: gives the adapter another word for one of its settings;
+    /// and the memory in which it has them if it has no other.
+    pub const EEARBC: usize = 0x1_2024;
+    pub const INVM: usize = 0x1_2120;
     /// The registers end before this.
     pub const END: usize = 0x1_3000;
 
@@ -264,6 +278,12 @@ impl Family {
             Family::G82576 => &[LEAVE_IPV6_ALONE, ONE_QUEUE],
             _ => &[LEAVE_IPV6_ALONE, ONE_QUEUE, STAY_ON_THE_LINE],
         }
+    }
+
+    /// Whether the clock of the chip that drives the cable may be wrong
+    /// ([`clock`]).
+    pub const fn clock_can_be_wrong(self) -> bool {
+        matches!(self, Family::I210 | Family::I211)
     }
 
     /// The number of the chip that drives the cable, on the wires between it
@@ -507,6 +527,7 @@ mod tests {
         let told = FAMILIES.map(|family| family.after_reset().contains(&STAY_ON_THE_LINE));
         assert_eq!(told, [false, true, true, true, true]);
         assert_eq!(STAY_ON_THE_LINE.of(0x0000_0125), 0x0000_0105);
+        assert_eq!(FAMILIES.map(Family::clock_can_be_wrong), [false, false, true, true, false]);
         assert_eq!(LEAVE_IPV6_ALONE.of(0x0000_00C0), 0x0001_00C0);
     }
 

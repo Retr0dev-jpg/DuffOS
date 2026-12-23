@@ -14,7 +14,9 @@
 //! no cable would ever be noticed: it is reset, woken, and told to come to
 //! terms with the other end. The firmware of the adapter uses the chip as
 //! well, where a computer is managed over the network, so it is taken under
-//! a lock.
+//! a lock. In an I210 or I211 without a memory for its settings the clock of
+//! that chip can be wrong when the power comes on, which is seen to first
+//! (`duffos_kcore::igb::clock`).
 //!
 //! **Interrupts** come by message (MSI), one for all causes: when a frame has
 //! come in, and when the cable has changed ([`crate::net::interrupt`]). The
@@ -25,13 +27,14 @@
 use alloc::boxed::Box;
 
 use duffos_kcore::e1000::{cause, mac_to_registers, rctl, tctl};
+use duffos_kcore::igb::clock::{self, Clock, Parts};
 use duffos_kcore::igb::{self as chip, Advanced, Family, Model, PhyAnswer, ctrl, reg, status, swsm};
 use duffos_net::{Counters, Link, Mac};
 
 use super::e1000::mac_in_registers;
-use super::pci::Device;
+use super::pci::{self, Device};
 use crate::irq::{Kinds, Mode};
-use crate::klog::log_warn;
+use crate::klog::{log_info, log_warn};
 use crate::mm::mmio::MmioRegion;
 use crate::net::adapter::{self, Adapter, Peek, Place, StartError};
 use crate::net::interrupt::{self, Causes};
@@ -139,6 +142,9 @@ impl Igb {
             return Err(StartError::ResetTimeout);
         }
         adapter::change(&regs, family.after_reset());
+        if family.clock_can_be_wrong() {
+            Self::repair_clock(&regs, family, place);
+        }
 
         let mac = mac_in_registers(&regs).or(left).ok_or(StartError::NoAddress)?;
         let (low, high) = mac_to_registers(mac.0);
@@ -166,6 +172,24 @@ impl Igb {
             rings,
             stopped: false,
         })
+    }
+
+    /// Sees to it that the clock of the chip that drives the cable is right.
+    fn repair_clock(regs: &MmioRegion, family: Family, place: Place) {
+        let Place::Pci(location) = place;
+        let Some(device) = pci::device_at(location) else {
+            return;
+        };
+        let phy = Phy::of(regs, family);
+        match clock::repair(&WithClock { phy, device }) {
+            Clock::Well => {}
+            Clock::Repaired(naps) => log_info!(
+                "Network adapter at {place} — the clock of the part that drives the cable was wrong; it is right after {naps} of 5 tries"
+            ),
+            Clock::Wrong => log_warn!(
+                "Network adapter at {place} — the clock of the part that drives the cable is wrong and stays so; the cable may not be noticed"
+            ),
+        }
     }
 
     /// Gives the adapter its rings, and lets it receive and send. `false` if
@@ -332,6 +356,36 @@ impl<'a> Phy<'a> {
             self.regs.write32(reg::SWSM, open);
             users.is_some()
         })
+    }
+}
+
+/// An adapter whose clock may be wrong.
+struct WithClock<'a> {
+    phy: Phy<'a>,
+    device: &'a Device,
+}
+
+impl Parts for WithClock<'_> {
+    fn read(&self, register: usize) -> u32 {
+        self.phy.regs.read32(register)
+    }
+
+    fn write(&self, register: usize, value: u32) {
+        self.phy.regs.write32(register, value);
+    }
+
+    fn read_phy(&self, register: u32) -> Option<u16> {
+        self.phy.alone(|| self.phy.access(self.phy.family.phy_read(register))).flatten()
+    }
+
+    fn write_phy(&self, register: u32, value: u16) -> Option<()> {
+        self.phy.alone(|| self.phy.access(self.phy.family.phy_write(register, value))).flatten().map(|_| ())
+    }
+
+    fn nap(&self) {
+        self.device.sleep();
+        time::delay_us(1000);
+        self.device.wake();
     }
 }
 
