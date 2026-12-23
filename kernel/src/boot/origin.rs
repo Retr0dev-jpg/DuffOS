@@ -128,8 +128,8 @@ pub struct Start {
     pub origin: Origin,
     /// What it was told to do.
     pub options: Options,
-    /// Whether somebody has written that into the file, and it was not said by
-    /// whoever has started the kernel.
+    /// Whether it is what somebody has written into the file, and not what the
+    /// one who has started the kernel has said.
     pub options_from_file: bool,
 }
 
@@ -142,7 +142,10 @@ pub fn understand(answers: &Answers) -> Option<&'static Start> {
         Some(options) => (options, false),
         // The firmware hands over something that is not for DuffOS, or
         // nothing.
-        None => (answers.file.as_ref().map(|file| Options::from_file(file.as_slice())).unwrap_or_default(), true),
+        None => match &answers.file {
+            Some(file) => (Options::from_file(file.as_slice()), true),
+            None => (Options::default(), false),
+        },
     };
     let start = Start {
         origin: Origin::parse(answers.path.as_slice()),

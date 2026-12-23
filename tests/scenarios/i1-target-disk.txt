@@ -3,7 +3,7 @@
 # that an older system has divided (an MBR), and an empty one on USB.
 #
 # The disks are numbered SATA first, in the order of their ports, then USB.
-# The first with a partition named "DuffOS" is the root, and nothing is
+# The volume on the disk the firmware starts from is the root, and nothing is
 # written to the others: this computer looks at both systems afterwards.
 option features test-mirror,start-windows
 option target-disk 160 system

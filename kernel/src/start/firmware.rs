@@ -191,7 +191,7 @@ pub fn report_origin(handoff: &Handoff) {
         return;
     };
     log_info!("Started from {}", start.origin);
-    if start.origin.place == Place::Unknown {
+    if start.origin.place == Place::Unknown && !handoff.said.path().is_empty() {
         // Whoever reads this can tell what kind of a disk it is, and which
         // driver is missing.
         let mut path = FixedString::<256>::new();

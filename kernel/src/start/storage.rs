@@ -154,20 +154,25 @@ fn find_root_partition() -> Option<(usize, GptPartition)> {
     let asked = start.and_then(|start| start.options.root);
     let mut candidates = Vec::new();
     let mut partitions = Vec::new();
-    // The first disk with the partition the kernel came from.
+    // The first disk with the partition the kernel came from. One without a
+    // table that can be read is known by its place alone: the firmware also
+    // starts from sticks that were divided in the old way.
     let mut origin_disk = None;
+    let mut unread_origin = None;
     for number in 0..disk::count() {
         let Some(mut device) = disk::open(number) else {
             continue;
         };
         let table = match gpt::read(&mut device) {
             Ok(table) => table,
-            Err(GptError::NoTable) => {
-                log_info!("Disk {number} has no GUID partition table and is not used");
-                continue;
-            }
             Err(error) => {
-                log_fail!("Partition table of disk {number} — {error}");
+                if started_from.place != Place::Unknown && *device.place() == started_from.place {
+                    unread_origin = Some(number);
+                }
+                match error {
+                    GptError::NoTable => log_info!("Disk {number} has no GUID partition table and is not used"),
+                    error => log_fail!("Partition table of disk {number} — {error}"),
+                }
                 continue;
             }
         };
@@ -214,7 +219,7 @@ fn find_root_partition() -> Option<(usize, GptPartition)> {
     }
     let root = choose_root(started_from, asked, &candidates)?;
     let disk = candidates[root.index].disk;
-    report_root(&root, disk, started_from, origin_disk);
+    report_root(&root, disk, started_from, origin_disk.or(unread_origin));
     for (index, (candidate, partition)) in candidates.iter().zip(&partitions).enumerate() {
         if index != root.index {
             log_info!(
@@ -228,7 +233,7 @@ fn find_root_partition() -> Option<(usize, GptPartition)> {
 }
 
 /// Says in the log why the root is on `disk`, and what there is to doubt about
-/// it. `origin_disk` is the disk with the partition the kernel came from.
+/// it. `origin_disk` is the disk the kernel came from, if it was found.
 fn report_root(root: &Root, disk: usize, started_from: &Origin, origin_disk: Option<usize>) {
     match root.doubt {
         Some(Doubt::NotTheOneAskedFor) => {
