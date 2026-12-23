@@ -158,7 +158,7 @@ fn into_file(
     go_on: bool,
 ) -> Option<Failure> {
     let started_ms = place.now_ms();
-    let mut meter = Meter { said_ms: started_ms, said: 0 };
+    let mut meter = Meter { said_ms: started_ms, said: None };
     let fetched = to_file(wire, store, wanted, file, go_on, &mut |done, total| {
         let now_ms = place.now_ms();
         if let Some(line) = meter.look(now_ms, done, total) {
@@ -215,23 +215,25 @@ fn wrote(done: &Done, file: &str, passed_ms: u64) -> String {
 /// or, where nobody knows how long it is, whenever it has become twice as
 /// long. A terminal keeps every line, so there are few.
 struct Meter {
-    /// When the last line was said, and how many bytes were there then.
+    /// When the last line was said, and how many bytes were there then; before
+    /// the first line, those that were there when it all began.
     said_ms: u64,
-    said: u64,
+    said: Option<u64>,
 }
 
 impl Meter {
     /// The line that is to be said now, if there is one.
     fn look(&mut self, now_ms: u64, done: u64, total: Option<u64>) -> Option<String> {
+        let said = *self.said.get_or_insert(done);
         let due = match total {
             Some(total) if total <= LONG_BYTES || done >= total => false,
-            Some(total) => done / (total / 10) > self.said / (total / 10),
-            None => done > LONG_BYTES && done / 2 >= self.said,
+            Some(total) => done / (total / 10) > said / (total / 10),
+            None => done > LONG_BYTES && done / 2 >= said,
         };
         if !due || now_ms.saturating_sub(self.said_ms) < SAID_MS {
             return None;
         }
-        (self.said_ms, self.said) = (now_ms, done);
+        (self.said_ms, self.said) = (now_ms, Some(done));
         Some(match total {
             Some(total) => tf!(
                 "{done} of {total} ({percent}%)",
@@ -278,7 +280,7 @@ mod tests {
     /// What is said while a file comes with this many bytes in each step of
     /// half a second.
     fn said(step: u64, total: u64, known: bool) -> Vec<String> {
-        let mut meter = Meter { said_ms: 0, said: 0 };
+        let mut meter = Meter { said_ms: 0, said: None };
         (0..=total / step).filter_map(|at| meter.look(at * 500, at * step, known.then_some(total))).collect()
     }
 
@@ -303,6 +305,6 @@ mod tests {
         assert_eq!(said(MB / 2, 40 * MB, false), ["2.0 MB so far", "4.0 MB so far", "8.0 MB so far", "16.0 MB so far", "32.0 MB so far"]);
         // Numbers a server can make up.
         assert!(said(u64::MAX / 100, u64::MAX, true).iter().all(|line| line.ends_with("0%)")));
-        assert_eq!(Meter { said_ms: 0, said: 0 }.look(9000, 5, Some(0)), None);
+        assert_eq!(Meter { said_ms: 0, said: Some(0) }.look(9000, 5, Some(0)), None);
     }
 }

@@ -162,3 +162,23 @@ fn a_long_file_says_on_the_way_how_far_it_is() {
     assert_eq!((lines.len(), lines[0]), (10, "312 KB of 3.0 MB (10%)"), "{shown}");
     assert!(lines[8].ends_with("of 3.0 MB (90%)") && lines[9].starts_with("Wrote 3.0 MB to a in 30 s ("), "{shown}");
 }
+
+#[test]
+fn what_was_there_before_is_not_said_to_have_come() {
+    let body = || row(4 << 20);
+    let mut disk = Disk::default();
+    curl(&mut Web::new(move |asked| with_ranges(asked, &body(), "\"1\"").cut(3 << 20)), &mut disk, "-o a files.lab/a");
+    // A server that thinks for ten seconds before it sends the rest.
+    let mut slow = Web::new(|_| ok(b"").cut(0).ending(End::Silent));
+    let mut terminal = Terminal { tick_ms: 100, stops_after: Some(100), ..Terminal::default() };
+    let (shown, _) = curl_in(&mut terminal, &mut slow, &mut disk, "-C -o a files.lab/a");
+    assert_eq!(shown, "curl: stopped; a.part holds the first 3.0 MB, and curl -C goes on from there\n");
+    // The next line comes at the next tenth.
+    let mut web = Web::new(move |asked| with_ranges(asked, &body(), "\"1\""));
+    web.piece = 8192;
+    let mut terminal = Terminal { tick_ms: 100, ..Terminal::default() };
+    let (shown, code) = curl_in(&mut terminal, &mut web, &mut disk, "-C -o a files.lab/a");
+    let lines: Vec<&str> = shown.lines().collect();
+    assert_eq!((code, lines.len()), (0, 3), "{shown}");
+    assert!(lines[0].ends_with("of 4.0 MB (80%)") && lines[1].ends_with("of 4.0 MB (90%)"), "{shown}");
+}
