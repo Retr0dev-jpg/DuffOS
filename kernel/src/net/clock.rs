@@ -48,6 +48,10 @@ const NAME_MS: u64 = 5_000;
 const AGAIN_MS: u64 = 6 * 60 * 60 * 1000;
 const RETRY_MS: u64 = 5 * 60 * 1000;
 
+/// How far the clock of the computer may have gone on, in seconds, when it is
+/// looked at right after it was set.
+const KEPT_WITHIN_S: i64 = 5;
+
 /// What a time server said, and when.
 #[derive(Clone, Copy)]
 struct Correction {
@@ -108,6 +112,8 @@ pub enum SetError {
     FromNetwork,
     /// There is no such date, or the clock cannot keep the year.
     NoSuchDate,
+    /// The computer has no clock that keeps what it is told.
+    NoClock,
 }
 
 /// Sets the clock of the computer to what the user says it is where the
@@ -117,8 +123,17 @@ pub fn set(time: &DateTime) -> Result<(), SetError> {
         return Err(SetError::FromNetwork);
     }
     let before = rtc::now();
-    if seconds_of(*time).is_none() || !rtc::set(time) {
+    let Some(wanted) = seconds_of(*time) else {
         return Err(SetError::NoSuchDate);
+    };
+    if !rtc::set(time) {
+        return Err(SetError::NoSuchDate);
+    }
+    // Nobody answers a write to the clock: what it shows now is the answer.
+    let after = rtc::now().ok().and_then(seconds_of);
+    if !after.is_some_and(|after| (wanted..=wanted + KEPT_WITHIN_S).contains(&after)) {
+        log_warn!("Clock — the computer does not keep the time it was set to by hand ({time})");
+        return Err(SetError::NoClock);
     }
     match before {
         Ok(before) => log_ok!("Set the clock by hand ({time}; it was {before})"),

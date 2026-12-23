@@ -8,7 +8,7 @@ use core::fmt;
 use core::sync::atomic::{AtomicU8, Ordering};
 
 pub use duffos_kcore::rtc::DateTime;
-use duffos_kcore::rtc::{Raw, decode, encode};
+use duffos_kcore::rtc::{self as registers, Raw, decode, encode, is_century};
 
 use crate::arch::port::{inb, outb};
 use crate::sync::SpinLock;
@@ -97,7 +97,7 @@ fn read_raw(century_register: u8) -> Raw {
 /// first time. `century_register` is the CMOS index of the century byte from
 /// the ACPI FADT, or 0 if there is none.
 pub fn init(century_register: u8) -> Result<DateTime, RtcError> {
-    CENTURY_REGISTER.store(century_register, Ordering::Relaxed);
+    CENTURY_REGISTER.store(registers::century_register(century_register), Ordering::Relaxed);
     now()
 }
 
@@ -125,6 +125,8 @@ fn read(century_register: u8) -> Result<DateTime, RtcError> {
 }
 
 /// Sets the clock. `false`, and nothing done, if it cannot keep the year.
+/// Whether there is a clock that keeps what it is told, [`now`] says
+/// afterwards.
 pub fn set(time: &DateTime) -> bool {
     let century_register = CENTURY_REGISTER.load(Ordering::Relaxed);
     // From the moment the clock is halted until it goes on, nobody reads it: a
@@ -142,7 +144,8 @@ pub fn set(time: &DateTime) -> bool {
     put(REG_DAY, day);
     put(REG_MONTH, month);
     put(REG_YEAR, year);
-    if century_register != 0 {
+    // What the board keeps there may be something else.
+    if century_register != 0 && is_century(get(century_register), status_b) {
         put(century_register, century);
     }
     put(REG_STATUS_B, status_b & !STATUS_B_SET);

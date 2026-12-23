@@ -379,8 +379,9 @@ pub const PROGRAM_ENVIRONMENT: u64 = 134;
 /// the computer to this date and time of day, which are those of the place it
 /// stands in. The field `valid` says nothing here. Answers
 /// [`crate::Error::NotAllowed`] while the clock goes by the time from the
-/// network, and [`crate::Error::BadArgument`] for a date there is not or a year
-/// outside of 2000 to 2099.
+/// network, [`crate::Error::BadArgument`] for a date there is not or a year
+/// outside of 2000 to 2099, and [`crate::Error::NotOffered`] if the computer has
+/// no clock that keeps what it is told.
 pub const CLOCK_SET: u64 = 135;
 
 // Threads: several tasks in the memory of one program. The one a program

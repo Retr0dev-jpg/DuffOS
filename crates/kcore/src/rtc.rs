@@ -19,6 +19,11 @@ const AFTERNOON: u8 = 1 << 7;
 /// century has two digits for the year, and those are read as this century.
 pub const YEARS: core::ops::RangeInclusive<u16> = 2000..=2099;
 
+/// The first register behind those of the clock itself and its status.
+const FIRST_FREE: u8 = 0x0E;
+/// The registers that an index without its top bit reaches.
+const LAST: u8 = 0x7F;
+
 /// What the registers hold: seconds, minutes, hours, day, month, year of the
 /// century, century.
 pub type Raw = [u8; 7];
@@ -44,11 +49,31 @@ impl fmt::Display for DateTime {
     }
 }
 
+/// Reads a byte the way the second status register says numbers are written.
+fn number_of(value: u8, status_b: u8) -> u8 {
+    if status_b & BINARY != 0 { value } else { (value >> 4) * 10 + (value & 0x0F) }
+}
+
+/// The register of the century, as the firmware names it; 0, for none, where
+/// it names one that cannot be it. That is one of the clock itself, or one
+/// that lies where the index has no bits for it and would come out as one of
+/// them: whoever sets the clock would set the seconds to the century.
+pub fn century_register(named: u8) -> u8 {
+    if (FIRST_FREE..=LAST).contains(&named) { named } else { 0 }
+}
+
+/// Whether what the register of the century holds is a century. If it is not,
+/// the board keeps something else there or nothing at all: the year is one of
+/// this century then, and the register is left alone.
+pub fn is_century(value: u8, status_b: u8) -> bool {
+    (19..=29).contains(&number_of(value, status_b))
+}
+
 /// The date and time that the registers stand for, if they hold one. The
 /// century is 0 where there is no register for it. `status_b` is what the
 /// second status register holds.
 pub fn decode(raw: Raw, status_b: u8) -> Option<DateTime> {
-    let number = |value: u8| if status_b & BINARY != 0 { value } else { (value >> 4) * 10 + (value & 0x0F) };
+    let number = |value: u8| number_of(value, status_b);
 
     let [second, minute, raw_hour, day, month, year, century] = raw;
     let afternoon = raw_hour & AFTERNOON != 0;
@@ -57,8 +82,7 @@ pub fn decode(raw: Raw, status_b: u8) -> Option<DateTime> {
         // 12 AM is midnight, 12 PM is noon.
         hour = hour % 12 + if afternoon { 12 } else { 0 };
     }
-    let century = number(century);
-    let year = number(year) as u16 + if (19..=29).contains(&century) { century as u16 * 100 } else { 2000 };
+    let year = number(year) as u16 + if is_century(century, status_b) { number(century) as u16 * 100 } else { 2000 };
 
     let time = DateTime {
         year,
@@ -124,6 +148,23 @@ mod tests {
         assert_eq!((year(0), year(0x20), year(0x19), year(0x21)), (2026, 2026, 1926, 2126));
         // A register that holds something else altogether.
         assert_eq!((year(0x99), year(0xFF)), (2026, 2026));
+    }
+
+    #[test]
+    fn a_register_that_is_not_the_century_is_not_taken_for_it() {
+        // The usual places: that of most boards, and that of some others.
+        for named in [0x32, 0x37, 0x0E, 0x7F] {
+            assert_eq!(century_register(named), named);
+        }
+        // None, the registers of the clock, and what would come out as the
+        // seconds and as the usual place.
+        for named in [0, 1, 0x09, 0x0A, 0x0D, 0x80, 0xB2, 0xFF] {
+            assert_eq!(century_register(named), 0, "{named:#x}");
+        }
+        assert!(is_century(0x20, 0) && is_century(20, BINARY) && is_century(0x19, HOURS_TO_24));
+        for (held, status_b) in [(0, 0), (0x20, BINARY), (20, 0), (0x99, 0), (0xFF, 0), (0xFF, BINARY)] {
+            assert!(!is_century(held, status_b), "{held:#x}");
+        }
     }
 
     #[test]

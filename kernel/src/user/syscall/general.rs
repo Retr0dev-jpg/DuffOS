@@ -90,5 +90,6 @@ fn set_clock(process: &Process, address: u64) -> Result<u64, Error> {
         Ok(()) => Ok(0),
         Err(SetError::FromNetwork) => Err(Error::NotAllowed),
         Err(SetError::NoSuchDate) => Err(Error::BadArgument),
+        Err(SetError::NoClock) => Err(Error::NotOffered),
     }
 }
