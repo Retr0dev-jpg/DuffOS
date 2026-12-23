@@ -16,10 +16,10 @@
 //! reported and not used, and so is every device behind it.
 //!
 //! The controllers and the state of the keyboards and mice sit behind one
-//! lock that masks interrupts ([`USB`]), because the system tick looks at
-//! them. It is never held across anything that waits. What takes time
-//! (commands, transfers, setting a device up) runs in a task, between
-//! short visits to that lock.
+//! lock that masks interrupts ([`USB`]), because the controllers interrupt
+//! and the system tick looks at them. It is never held across anything that
+//! waits. What takes time (commands, transfers, setting a device up) runs in a
+//! task, between short visits to that lock.
 
 pub mod hid;
 pub mod storage;
@@ -101,16 +101,20 @@ static TASK: SpinLock<Option<TaskId>> = SpinLock::new("usb-task", None);
 /// Tells the USB task to end.
 static STOP: AtomicBool = AtomicBool::new(false);
 
-/// Acts on what the controllers have reported since the last time, then
-/// runs `f` on the shared state. Every access to that state goes through
-/// here, so a task that waits for a transfer keeps the reports of the
-/// keyboard flowing as well.
-fn poll_with<R>(check_health: bool, f: impl FnOnce(&mut Usb) -> R) -> R {
+/// What is done with a report: the device, the index of the endpoint, and the
+/// report.
+type OnReport<'a> = &'a mut dyn FnMut(DeviceId, u8, &[u8]);
+
+/// Lets `look` act on what each controller has reported since the last time,
+/// presses the keys that are held down, then runs `f` on the shared state.
+/// Every access to that state goes through here. `look` returns whether the
+/// USB task has to look at something.
+fn visit<R>(mut look: impl FnMut(&mut Host, OnReport) -> bool, f: impl FnOnce(&mut Usb) -> R) -> R {
     let (result, attention) = {
         let mut usb = USB.lock();
         let Usb { hosts, hid, attention } = &mut *usb;
         for host in hosts.iter_mut() {
-            *attention |= host.process_events(check_health, &mut |id, endpoint, report| hid.on_report(id, endpoint, report));
+            *attention |= look(host, &mut |id, endpoint, report| hid.on_report(id, endpoint, report));
         }
         hid.repeat_keys(time::uptime_ms());
         *attention |= hid.take_attention();
@@ -123,16 +127,46 @@ fn poll_with<R>(check_health: bool, f: impl FnOnce(&mut Usb) -> R) -> R {
     result
 }
 
+/// Runs `f` on the shared state, after what the controllers have reported. So a
+/// task that waits for a transfer notices its end also if no interrupt says so,
+/// and keeps the reports of the keyboard flowing.
 fn poll<R>(f: impl FnOnce(&mut Usb) -> R) -> R {
-    poll_with(false, f)
+    visit(|host, on_report| host.process_events(on_report), f)
 }
 
 /// Called by the system tick, a hundred times a second, in interrupt
-/// context: takes what the controllers have to report.
+/// context: takes what the controllers have to report that do not interrupt.
+/// Those that do are looked at once a second, for an interrupt can get lost,
+/// and a controller can break down without a word.
 pub fn on_tick() {
-    if ACTIVE.load(Ordering::Relaxed) {
-        poll_with(true, |_| ());
+    if !ACTIVE.load(Ordering::Relaxed) {
+        return;
     }
+    let is_full_second = time::ticks().is_multiple_of(time::TICK_HZ);
+    visit(
+        |host, on_report| {
+            (is_full_second || host.needs_a_look()) && (host.check_health() || host.process_events(on_report))
+        },
+        |_| (),
+    );
+}
+
+/// Called when the controller with the number `index` interrupts. Returns
+/// whether it was that one.
+fn on_interrupt(index: usize) -> bool {
+    let mut mine = false;
+    visit(
+        |host, on_report| {
+            if host.index() as usize != index {
+                return false;
+            }
+            let (interrupted, attention) = host.on_interrupt(on_report);
+            mine = interrupted;
+            attention
+        },
+        |_| (),
+    );
+    mine
 }
 
 /// Wakes the USB task.
@@ -183,14 +217,16 @@ fn port_connected(name: PortName) -> bool {
 fn wait_for_port(name: PortName, timeout_ms: u64, done: impl Fn(PortStatus) -> bool) -> Option<PortStatus> {
     let deadline = Deadline::after_ms(timeout_ms);
     loop {
+        // The clock first: other tasks may run between the two.
+        let late = deadline.expired();
         let status = port_status(name)?;
         if done(status) {
             return Some(status);
         }
-        if deadline.expired() {
+        if late {
             return None;
         }
-        time::delay_us(200);
+        xhci::rest_until_port_changes(name.host);
     }
 }
 
@@ -727,6 +763,7 @@ pub fn start() {
                 info.scratchpad_pages
             );
         }
+        xhci::let_interrupt(started as u8, device);
         started += 1;
     }
     if found == 0 {

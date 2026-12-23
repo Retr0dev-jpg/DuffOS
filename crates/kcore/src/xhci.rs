@@ -29,6 +29,7 @@ pub mod trb_type {
     pub const RESET_ENDPOINT: u8 = 14;
     pub const STOP_ENDPOINT: u8 = 15;
     pub const SET_DEQUEUE_POINTER: u8 = 16;
+    pub const NO_OP_COMMAND: u8 = 23;
     pub const TRANSFER_EVENT: u8 = 32;
     pub const COMMAND_COMPLETION_EVENT: u8 = 33;
     pub const PORT_STATUS_CHANGE_EVENT: u8 = 34;
@@ -169,6 +170,11 @@ impl Trb {
             control: Self::of_type(trb_type::ENABLE_SLOT).control | (slot_type as u32 & 0x1F) << 16,
             ..Self::default()
         }
+    }
+
+    /// Asks for nothing but the event that says the command is done.
+    pub fn no_op_command() -> Self {
+        Self::of_type(trb_type::NO_OP_COMMAND)
     }
 
     fn slot_command(kind: u8, slot: u8, parameter: u64) -> Self {
@@ -863,6 +869,8 @@ mod tests {
         let trb = Trb::set_dequeue_pointer(1, 3, 0x7_0000_1230, true);
         assert_eq!((trb.parameter, trb.control), (0x7_0000_1231, 16 << 10 | 3 << 16 | 1 << 24));
         assert_eq!(Trb::set_dequeue_pointer(1, 3, 0x1230, false).parameter, 0x1230);
+        let nothing = Trb::no_op_command();
+        assert_eq!((nothing.parameter, nothing.status, nothing.control), (0, 0, 23 << 10));
         let link = Trb::link(0xABC000);
         assert_eq!((link.parameter, link.kind(), link.control & 2), (0xABC000, trb_type::LINK, 2));
     }

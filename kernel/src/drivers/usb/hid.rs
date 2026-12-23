@@ -4,7 +4,7 @@
 //! whenever something changed. The controller driver passes each report on
 //! to [`State::on_report`], which turns it into the same events the PS/2
 //! driver produces and puts them into the input queue. That happens while
-//! the controllers are looked at, usually from the system tick.
+//! the controllers are looked at, usually because one has interrupted.
 //!
 //! What cannot be done there is left to the USB task ([`service`]): the
 //! lights of the lock keys are set with a request of their own, and an

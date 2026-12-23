@@ -5,10 +5,15 @@
 //!
 //! * The controller is taken from the firmware, stopped, reset and set up
 //!   from nothing, with memory of the driver.
-//! * No interrupts are used. The controller writes what happens to its
-//!   event ring, and the driver looks at that ring a hundred times a second
-//!   from the system tick, and as often as it can while it waits for a
-//!   transfer or a command of its own to finish.
+//! * The controller writes what happens to its event ring and interrupts
+//!   (by message, [`let_interrupt`]). The handler takes the events out of the
+//!   ring, passes reports on, and raises the [`Signal`] of whoever waits for a
+//!   command, a transfer or a port; that task sleeps meanwhile. An interrupt
+//!   can get lost, so it looks at the ring itself after a hundredth of a second,
+//!   and the system tick does once a second.
+//! * If the controller has no interrupt that the system can route, or one that
+//!   does not arrive, the tick looks at the ring a hundred times a second, and
+//!   whoever waits looks as often as it can.
 //! * One command at a time, and one transfer at a time per endpoint. A
 //!   control or bulk transfer is started and waited for; an interrupt
 //!   endpoint that carries the reports of a keyboard or mouse is asked
@@ -23,6 +28,7 @@
 //! specification, revision 1.2. Nothing here is specific to one controller
 //! model.
 
+use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::fmt;
 
@@ -36,10 +42,12 @@ use duffos_kcore::xhci::{
 
 use crate::arch::cpu;
 use crate::drivers::pci;
+use crate::irq::{self, Irq, Kinds, Mode};
+use crate::klog::log_warn;
 use crate::mm::dma::DmaBuffer;
 use crate::mm::mmio::MmioRegion;
 use crate::mm::paging::MapError;
-use crate::sync::Mutex;
+use crate::sync::{Mutex, Signal};
 use crate::time::{self, Deadline};
 
 // --- Operational registers ----------------------------------------------------
@@ -64,6 +72,8 @@ const CMD_INTERRUPTS: u32 = 1 << 2;
 const STS_HALTED: u32 = 1 << 0;
 /// USBSTS: a serious error on the side of the computer.
 const STS_HOST_ERROR: u32 = 1 << 2;
+/// USBSTS: an interrupter has an interrupt pending; cleared by writing a one.
+const STS_EVENT: u32 = 1 << 3;
 /// USBSTS: the controller is not ready to have its registers written.
 const STS_NOT_READY: u32 = 1 << 11;
 /// USBSTS: a serious error inside the controller.
@@ -74,6 +84,7 @@ const CONFIG_SLOTS: u32 = 0xFF;
 // --- Runtime registers of interrupter 0 ----------------------------------------
 
 const RT_IMAN: usize = 0x20;
+const RT_IMOD: usize = 0x24;
 const RT_ERSTSZ: usize = 0x28;
 const RT_ERSTBA: usize = 0x30;
 const RT_ERDP: usize = 0x38;
@@ -81,7 +92,14 @@ const RUNTIME_BYTES: usize = 0x40;
 
 /// IMAN: an interrupt is pending; cleared by writing a one.
 const IMAN_PENDING: u32 = 1 << 0;
+/// IMAN: this interrupter may interrupt.
+const IMAN_ENABLE: u32 = 1 << 1;
+/// IMOD: the least time between two interrupts, 40 microseconds in steps of
+/// 250 ns. Nobody notices so short a delay, and a disk that is busy cannot
+/// keep the processor busy with interrupts.
+const IMOD_INTERVAL: u32 = 160;
 /// ERDP: the driver is busy with the event ring; cleared by writing a one.
+/// Until then the controller does not interrupt again.
 const ERDP_BUSY: u64 = 1 << 3;
 
 // --- Sizes and times ------------------------------------------------------------
@@ -112,6 +130,11 @@ const HANDOFF_TIMEOUT_MS: u64 = 1_000;
 const COMMAND_TIMEOUT_MS: u64 = 5_000;
 /// The time the USB specification gives a device for a control request.
 const CONTROL_TIMEOUT_MS: u64 = 5_000;
+/// How long the first interrupt may take, which the controller is asked for.
+const INTERRUPT_TIMEOUT_MS: u64 = 100;
+/// How long whoever waits for an interrupt sleeps before it looks at the event
+/// ring itself.
+const LOOK_AGAIN_MS: u64 = 10;
 
 /// Waits until `done` returns true, for at most `timeout_ms`.
 fn wait_until(timeout_ms: u64, mut done: impl FnMut() -> bool) -> bool {
@@ -343,6 +366,9 @@ struct Endpoint {
     transfer: Option<Transfer>,
     /// How the last transfer ended, until the task that started it asks.
     outcome: Option<Result<usize, UsbError>>,
+    /// Raised when there is an outcome, and when there never will be one
+    /// because the device or the controller is gone.
+    over: Arc<Signal>,
     report: Option<ReportBuffer>,
     /// Set when the endpoint could not be stopped after a failure: the
     /// controller may still be using its ring and the buffer of its last
@@ -366,6 +392,7 @@ impl Endpoint {
             ring: Ring::new()?,
             transfer: None,
             outcome: None,
+            over: Arc::new(Signal::new()),
             report,
             broken: false,
         })
@@ -452,6 +479,13 @@ impl Slot {
         endpoint_state(u32::from_le_bytes(word))
     }
 
+    /// Has everybody who waits for a transfer of the device look again.
+    fn wake_waiting(&self) {
+        for endpoint in &self.endpoints {
+            endpoint.over.raise();
+        }
+    }
+
     /// Keeps all memory of the slot out of circulation: the controller may
     /// still use it.
     fn abandon(&mut self) {
@@ -509,6 +543,12 @@ pub struct Host {
     /// The slots in use, by slot number.
     slots: Vec<Option<Slot>>,
     next_serial: u32,
+    /// Its interrupt, if it has one that arrives.
+    irq: Option<Irq>,
+    /// Set when it has interrupted for the first time.
+    has_interrupted: bool,
+    /// Set when the last look at the event ring ended before the ring did.
+    behind: bool,
     /// Set when the controller reported a fatal error or stopped answering.
     failed: bool,
     /// Set when the driver has stopped the controller.
@@ -568,7 +608,7 @@ pub fn init(device: &pci::Device, index: u8) -> Result<(Host, HostInfo), XhciErr
         return Err(XhciError::NoRegisterBlock);
     };
     // The device must answer at its registers and may transfer data by
-    // itself. The driver polls, so the interrupt line stays quiet.
+    // itself. If it interrupts, then by message, so its line stays quiet.
     device.update_command(COMMAND_MEMORY | COMMAND_BUS_MASTER | COMMAND_INTERRUPT_DISABLE, 0);
     let mapped = size.min(MAX_REGISTER_BYTES) as usize;
     if mapped < CAPABILITY_WORDS * 4 {
@@ -645,7 +685,7 @@ pub fn init(device: &pci::Device, index: u8) -> Result<(Host, HostInfo), XhciErr
     runtime.write32(RT_ERSTSZ, 1);
     write64(&runtime, RT_ERDP, events.memory.phys());
     write64(&runtime, RT_ERSTBA, events.table.phys());
-    // No interrupts: the enable bit stays clear, a pending one is cleared.
+    // No interrupts yet: the enable bit stays clear, a pending one is cleared.
     runtime.write32(RT_IMAN, IMAN_PENDING);
 
     let mut host = Host {
@@ -664,6 +704,9 @@ pub fn init(device: &pci::Device, index: u8) -> Result<(Host, HostInfo), XhciErr
         command_done: None,
         slots: (0..=slots_enabled).map(|_| None).collect(),
         next_serial: 1,
+        irq: None,
+        has_interrupted: false,
+        behind: false,
         failed: false,
         stopped: false,
     };
@@ -694,6 +737,11 @@ pub fn init(device: &pci::Device, index: u8) -> Result<(Host, HostInfo), XhciErr
 }
 
 impl Host {
+    /// The number the driver knows the controller by.
+    pub fn index(&self) -> u8 {
+        self.index
+    }
+
     /// Where the controller is on the PCI bus.
     pub fn location(&self) -> pci::Location {
         self.location
@@ -712,6 +760,46 @@ impl Host {
     /// Whether the controller broke down while it was in use.
     pub fn failed(&self) -> bool {
         self.failed
+    }
+
+    /// Whether the controller says so when something has happened. If not,
+    /// somebody has to look.
+    fn interrupts(&self) -> bool {
+        self.irq.as_ref().is_some_and(|irq| irq.mode() != Mode::Polled)
+    }
+
+    /// Whether the system tick has to look at the event ring: nobody else
+    /// does, or the last one to look left something in it.
+    pub fn needs_a_look(&self) -> bool {
+        self.behind || !self.interrupts()
+    }
+
+    /// Lets the controller interrupt.
+    fn allow_interrupts(&mut self, irq: Irq) {
+        self.irq = Some(irq);
+        self.has_interrupted = false;
+        self.runtime.write32(RT_IMOD, IMOD_INTERVAL);
+        self.runtime.write32(RT_IMAN, IMAN_ENABLE | IMAN_PENDING);
+        self.operational.write32(OP_USBCMD, self.operational.read32(OP_USBCMD) | CMD_INTERRUPTS);
+    }
+
+    /// Has the controller not interrupt any more.
+    fn forbid_interrupts(&self) {
+        self.operational.write32(OP_USBCMD, self.operational.read32(OP_USBCMD) & !CMD_INTERRUPTS);
+        self.runtime.write32(RT_IMAN, IMAN_PENDING);
+    }
+
+    /// Has everybody who waits for the controller look again.
+    fn wake_waiting(&self) {
+        COMMAND_DONE.raise();
+        PORT_CHANGED.raise();
+        self.slots.iter().flatten().for_each(Slot::wake_waiting);
+    }
+
+    /// The controller is of no more use. Nobody has to wait for it any longer.
+    fn give_up(&mut self) {
+        self.failed = true;
+        self.wake_waiting();
     }
 
     fn port_offset(&self, port: u8) -> usize {
@@ -776,8 +864,9 @@ impl Host {
     }
 
     /// Hands the controller a control transfer on a device. Data that goes
-    /// to the device is taken from `out`.
-    fn start_control(&mut self, id: DeviceId, setup: &Setup, out: &[u8]) -> Result<(), UsbError> {
+    /// to the device is taken from `out`. Returns what is raised when it is
+    /// over.
+    fn start_control(&mut self, id: DeviceId, setup: &Setup, out: &[u8]) -> Result<Arc<Signal>, UsbError> {
         let slot = self.slot(id)?;
         let length = setup.length as usize;
         if length > CONTROL_DATA_BYTES || (!setup.is_in() && out.len() < length) {
@@ -811,13 +900,15 @@ impl Host {
         }
         push(Trb::status_stage(setup));
         endpoint.transfer = Some(transfer);
+        let over = endpoint.over.clone();
         self.ring_doorbell(id.slot, CONTROL_ENDPOINT);
-        Ok(())
+        Ok(over)
     }
 
     /// Hands the controller a transfer of `length` bytes to or from the
-    /// memory at `buffer`, on a bulk or interrupt endpoint.
-    fn start_normal(&mut self, id: DeviceId, index: u8, buffer: u64, length: u32) -> Result<(), UsbError> {
+    /// memory at `buffer`, on a bulk or interrupt endpoint. Returns what is
+    /// raised when it is over.
+    fn start_normal(&mut self, id: DeviceId, index: u8, buffer: u64, length: u32) -> Result<Arc<Signal>, UsbError> {
         let endpoint = self.slot(id)?.endpoint(index)?;
         if endpoint.broken {
             return Err(UsbError::Endpoint);
@@ -827,8 +918,9 @@ impl Host {
         }
         endpoint.outcome = None;
         endpoint.queue_normal(buffer, length);
+        let over = endpoint.over.clone();
         self.ring_doorbell(id.slot, index);
-        Ok(())
+        Ok(over)
     }
 
     /// How the transfer on an endpoint ended, if it has: the number of
@@ -838,25 +930,78 @@ impl Host {
         endpoint.outcome.take().transpose()
     }
 
+    /// Asks the controller whether it still works. Returns whether something
+    /// came up that the USB task has to look at.
+    pub fn check_health(&mut self) -> bool {
+        self.usable() && self.is_broken(self.operational.read32(OP_USBSTS))
+    }
+
+    /// Whether the controller has broken down, by its status register. If so
+    /// it is given up.
+    fn is_broken(&mut self, status: u32) -> bool {
+        // All ones: the controller itself is gone from the bus.
+        let broken = status == u32::MAX || status & (STS_HOST_ERROR | STS_CONTROLLER_ERROR | STS_HALTED) != 0;
+        if broken {
+            self.give_up();
+        }
+        broken
+    }
+
+    /// Called when the controller may have interrupted: takes the interrupt
+    /// back from it, then does what [`Host::process_events`] does. Returns
+    /// whether it had, and whether something came up that the USB task has to
+    /// look at.
+    pub fn on_interrupt(&mut self, on_report: &mut dyn FnMut(DeviceId, u8, &[u8])) -> (bool, bool) {
+        let status = self.operational.read32(OP_USBSTS);
+        let mine = status != u32::MAX && status & STS_EVENT != 0;
+        if mine {
+            self.has_interrupted = true;
+            // The bit for all interrupters before that of this one, or an
+            // interrupt in between would be lost (xHCI 1.2, section 5.4.2).
+            self.operational.write32(OP_USBSTS, STS_EVENT);
+            self.runtime.write32(RT_IMAN, self.runtime.read32(RT_IMAN) | IMAN_PENDING);
+        }
+        if !self.usable() {
+            return (mine, false);
+        }
+        if self.is_broken(status) {
+            return (mine, true);
+        }
+        let (_, attention) = self.take_events(on_report);
+        // Also if somebody else had taken them all: the controller waits for
+        // this before it interrupts again.
+        self.tell_position();
+        (mine, attention)
+    }
+
     /// Reads what the controller wrote to its event ring since the last
     /// time and acts on it. Reports of interrupt endpoints go to
-    /// `on_report`, with the device and the index of the endpoint. With
-    /// `check_health` the controller is also asked whether it still works.
+    /// `on_report`, with the device and the index of the endpoint.
     ///
     /// Returns whether something came up that the USB task has to look at.
-    pub fn process_events(&mut self, check_health: bool, on_report: &mut dyn FnMut(DeviceId, u8, &[u8])) -> bool {
+    pub fn process_events(&mut self, on_report: &mut dyn FnMut(DeviceId, u8, &[u8])) -> bool {
         if !self.usable() {
             return false;
         }
-        let mut attention = false;
-        if check_health {
-            let status = self.operational.read32(OP_USBSTS);
-            // All ones: the controller itself is gone from the bus.
-            if status == u32::MAX || status & (STS_HOST_ERROR | STS_CONTROLLER_ERROR | STS_HALTED) != 0 {
-                self.failed = true;
-                return true;
-            }
+        let (handled, attention) = self.take_events(on_report);
+        if handled > 0 {
+            self.tell_position();
         }
+        attention
+    }
+
+    /// Tells the controller how far the event ring has been read, and that the
+    /// driver is done with it for now. If there is something in it by then that
+    /// was not read, the controller interrupts again.
+    fn tell_position(&self) {
+        let position = self.events.memory.phys() + (self.events.consumer.index() * TRB_BYTES) as u64;
+        write64(&self.runtime, RT_ERDP, position | ERDP_BUSY);
+    }
+
+    /// Takes events out of the ring and acts on them. Returns how many there
+    /// were, and whether the USB task has to look at something.
+    fn take_events(&mut self, on_report: &mut dyn FnMut(DeviceId, u8, &[u8])) -> (usize, bool) {
+        let mut attention = false;
         let mut handled = 0;
         while handled < EVENTS_PER_PASS {
             let EventRing { memory, consumer, .. } = &mut self.events;
@@ -870,9 +1015,15 @@ impl Host {
             };
             handled += 1;
             match Event::decode(&trb) {
-                Event::Command { pointer, code, slot } => self.command_done = Some((pointer, code, slot)),
+                Event::Command { pointer, code, slot } => {
+                    self.command_done = Some((pointer, code, slot));
+                    COMMAND_DONE.raise();
+                }
                 // The USB task looks at the ports.
-                Event::Port { .. } => attention = true,
+                Event::Port { .. } => {
+                    PORT_CHANGED.raise();
+                    attention = true;
+                }
                 Event::Transfer {
                     slot,
                     endpoint,
@@ -883,12 +1034,8 @@ impl Host {
                 Event::Other { .. } => {}
             }
         }
-        if handled > 0 {
-            // Tells the controller how far the ring has been read.
-            let position = self.events.memory.phys() + (self.events.consumer.index() * TRB_BYTES) as u64;
-            write64(&self.runtime, RT_ERDP, position | ERDP_BUSY);
-        }
-        attention
+        self.behind = handled == EVENTS_PER_PASS;
+        (handled, attention)
     }
 
     fn transfer_event(
@@ -942,6 +1089,7 @@ impl Host {
 
         let Some(report) = endpoint.report.as_mut() else {
             endpoint.outcome = Some(result);
+            endpoint.over.raise();
             return false;
         };
         match result {
@@ -969,6 +1117,11 @@ impl Host {
 
 /// One command at a time: the commands of all controllers wait here.
 static COMMANDS: Mutex<()> = Mutex::new("usb-commands", ());
+/// Raised when a command is done; only the holder of [`COMMANDS`] waits for one.
+static COMMAND_DONE: Signal = Signal::new();
+/// Raised when something has changed at a port. Only the task that sets devices
+/// up waits for that.
+static PORT_CHANGED: Signal = Signal::new();
 /// One control transfer at a time.
 static CONTROL_TRANSFERS: Mutex<()> = Mutex::new("usb-control", ());
 
@@ -979,6 +1132,65 @@ fn with_host<R>(host: u8, f: impl FnOnce(&mut Host) -> Result<R, UsbError>) -> R
     })
 }
 
+/// Passes the time until it is worth looking again for something that raises
+/// `signal`: the calling task sleeps, if the controller interrupts.
+fn rest(signal: &Signal, interrupts: bool) {
+    if interrupts {
+        signal.wait(LOOK_AGAIN_MS);
+    } else {
+        cpu::pause();
+    }
+}
+
+/// Passes the time until it is worth looking again at a port of the
+/// controller. For the task that sets devices up only.
+pub fn rest_until_port_changes(host: u8) {
+    if with_host(host, |host| Ok(host.interrupts())) == Ok(true) {
+        PORT_CHANGED.wait(LOOK_AGAIN_MS);
+    } else {
+        time::delay_us(200);
+    }
+}
+
+/// Has a controller that runs interrupt from here on when something has
+/// happened, if that can be done. `device` is where it is on the bus.
+pub fn let_interrupt(host: u8, device: &pci::Device) {
+    // The message of the first interrupter is the first in the table.
+    let kinds = Kinds { msi_x: true, msi: true };
+    let irq = irq::attach("USB controller", device, kinds, super::on_interrupt, host as usize);
+    let mode = irq.mode();
+    if mode == Mode::Polled {
+        return;
+    }
+    let allowed = with_host(host, |host| {
+        host.allow_interrupts(irq);
+        Ok(())
+    });
+    // That it can send messages does not mean that they arrive: that is up to
+    // the chipset and what the firmware has made of it. So it is given a
+    // command that does nothing but end.
+    if allowed.is_err() || command(host, Trb::no_op_command()) == Err(UsbError::Controller) {
+        // It has broken down, which the USB task will notice and say.
+        return;
+    }
+    let has_arrived = || with_host(host, |host| Ok(host.has_interrupted)) != Ok(false);
+    if wait_until(INTERRUPT_TIMEOUT_MS, has_arrived) {
+        return;
+    }
+    let irq = with_host(host, |host| {
+        host.forbid_interrupts();
+        Ok(host.irq.take())
+    });
+    if let Ok(Some(irq)) = irq {
+        irq::detach(irq);
+    }
+    log_warn!(
+        "USB controller at {} — an interrupt by {mode} that it was asked for did not arrive; it is looked at {} times a second instead",
+        device.location,
+        time::TICK_HZ
+    );
+}
+
 /// Gives the controller a command and waits for it to finish. Returns the
 /// slot the completion names.
 fn command(host: u8, trb: Trb) -> Result<u8, UsbError> {
@@ -986,45 +1198,52 @@ fn command(host: u8, trb: Trb) -> Result<u8, UsbError> {
     let pointer = with_host(host, |host| Ok(host.start_command(trb)))?;
     let deadline = Deadline::after_ms(COMMAND_TIMEOUT_MS);
     loop {
-        let done = with_host(host, |host| {
-            Ok(match host.command_done {
+        // The clock is looked at first: if other tasks had the processor until
+        // the time was over, there is one more look at what has happened.
+        let late = deadline.expired();
+        let (done, interrupts) = with_host(host, |host| {
+            let done = match host.command_done {
                 Some((finished, code, slot)) if finished == pointer => {
                     host.command_done = None;
                     Some((code, slot))
                 }
                 _ => None,
-            })
+            };
+            Ok((done, host.interrupts()))
         })?;
         match done {
             Some((completion::SUCCESS, slot)) => return Ok(slot),
             Some((code, _)) => return Err(UsbError::Command(code)),
             None => {}
         }
-        if deadline.expired() {
+        if late {
             // A controller that sits on a command is of no more use.
             let _ = with_host(host, |host| {
-                host.failed = true;
+                host.give_up();
                 Ok(())
             });
             super::request_attention();
             return Err(UsbError::Controller);
         }
-        cpu::pause();
+        rest(&COMMAND_DONE, interrupts);
     }
 }
 
 /// Waits for the transfer on an endpoint to finish and returns the number
-/// of bytes it moved.
-fn wait_for_transfer(id: DeviceId, index: u8, timeout_ms: u64) -> Result<usize, UsbError> {
+/// of bytes it moved. `over` is the signal of the endpoint.
+fn wait_for_transfer(id: DeviceId, index: u8, over: &Signal, timeout_ms: u64) -> Result<usize, UsbError> {
     let deadline = Deadline::after_ms(timeout_ms);
     loop {
-        if let Some(bytes) = with_host(id.host, |host| host.take_outcome(id, index))? {
+        // The clock first, as for a command.
+        let late = deadline.expired();
+        let (outcome, interrupts) = with_host(id.host, |host| Ok((host.take_outcome(id, index)?, host.interrupts())))?;
+        if let Some(bytes) = outcome {
             return Ok(bytes);
         }
-        if deadline.expired() {
+        if late {
             return Err(UsbError::Timeout);
         }
-        cpu::pause();
+        rest(over, interrupts);
     }
 }
 
@@ -1100,8 +1319,8 @@ fn try_restore_endpoint(id: DeviceId, index: u8) -> Result<bool, UsbError> {
 /// device is put into `input`.
 pub fn control(id: DeviceId, setup: Setup, out: &[u8], input: &mut [u8]) -> Result<usize, UsbError> {
     let _one_at_a_time = CONTROL_TRANSFERS.lock();
-    with_host(id.host, |host| host.start_control(id, &setup, out))?;
-    match wait_for_transfer(id, CONTROL_ENDPOINT, CONTROL_TIMEOUT_MS) {
+    let over = with_host(id.host, |host| host.start_control(id, &setup, out))?;
+    match wait_for_transfer(id, CONTROL_ENDPOINT, &over, CONTROL_TIMEOUT_MS) {
         Ok(bytes) => {
             let bytes = bytes.min(setup.length as usize);
             if setup.is_in() {
@@ -1130,8 +1349,8 @@ pub fn control(id: DeviceId, setup: Setup, out: &[u8], input: &mut [u8]) -> Resu
 /// [`restore_endpoint`]. If the result is [`UsbError::Endpoint`], it is
 /// not, and the controller may still write to the buffer.
 pub fn transfer(id: DeviceId, index: u8, buffer: u64, length: usize, timeout_ms: u64) -> Result<usize, UsbError> {
-    with_host(id.host, |host| host.start_normal(id, index, buffer, length as u32))?;
-    match wait_for_transfer(id, index, timeout_ms) {
+    let over = with_host(id.host, |host| host.start_normal(id, index, buffer, length as u32))?;
+    match wait_for_transfer(id, index, &over, timeout_ms) {
         Ok(bytes) => Ok(bytes.min(length)),
         Err(error @ (UsbError::Removed | UsbError::Controller)) => Err(error),
         Err(error) => match restore_endpoint(id, index) {
@@ -1329,10 +1548,12 @@ pub fn add_endpoints(id: DeviceId, specs: &[EndpointSpec]) -> Result<(), UsbErro
 }
 
 /// Marks a device as gone: transfers on it end with [`UsbError::Removed`]
-/// from now on.
+/// from now on, the ones that are under way as well.
 pub fn mark_removed(id: DeviceId) {
     let _ = with_host(id.host, |host| {
-        host.slot(id)?.removed = true;
+        let slot = host.slot(id)?;
+        slot.removed = true;
+        slot.wake_waiting();
         Ok(())
     });
 }
@@ -1366,13 +1587,15 @@ pub fn stop(host: u8) -> Result<(), XhciError> {
     let operational = super::poll(|usb| {
         usb.hosts.get_mut(host as usize).map(|host| {
             host.stopped = true;
+            host.forbid_interrupts();
+            host.wake_waiting();
             host.operational.clone()
         })
     });
     let Some(operational) = operational else {
         return Ok(());
     };
-    operational.write32(OP_USBCMD, operational.read32(OP_USBCMD) & !(CMD_RUN | CMD_INTERRUPTS));
+    operational.write32(OP_USBCMD, operational.read32(OP_USBCMD) & !CMD_RUN);
     if wait_until(HALT_TIMEOUT_MS, || operational.read32(OP_USBSTS) & STS_HALTED != 0) {
         Ok(())
     } else {

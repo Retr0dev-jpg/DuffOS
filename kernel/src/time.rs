@@ -222,9 +222,9 @@ fn on_tick(_frame: &mut InterruptFrame) {
     let passed = COUNT.lock().as_mut().map_or(1, |count| count.interrupt(stamp()));
     let now = TICKS.fetch_add(passed, Ordering::Relaxed) + passed;
     crate::random::stir(crate::random::Event::Tick);
-    // The USB controllers are not asked to interrupt; they are looked at
-    // here. That comes first, because the scheduler may leave this handler
-    // for another task.
+    // USB keys that are held down repeat, and controllers that cannot
+    // interrupt are looked at. That comes first, because the scheduler may
+    // leave this handler for another task.
     crate::drivers::usb::on_tick();
     // Nor can every network adapter: one byte of memory says whether a frame
     // has come.
