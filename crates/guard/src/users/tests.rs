@@ -201,7 +201,7 @@ fn a_name_is_one_that_can_be_read_and_told_apart() {
 #[test]
 fn the_first_one_is_an_administrator_and_gets_what_is_there() {
     let mut users = Users::default();
-    assert!(users.is_empty() && users.len() == 0);
+    assert_eq!((users.is_empty(), users.len()), (true, 0));
     assert_eq!(users.add(new("Anna"), nothing_there), Ok(1));
     assert_eq!((users.get(1).unwrap().kind, users.moving), (Kind::Administrator, Some(1)));
     assert_eq!(users.add(new("Bruno"), nothing_there), Ok(2));

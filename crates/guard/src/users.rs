@@ -215,7 +215,7 @@ impl UserError {
     pub fn words(self) -> &'static str {
         match self {
             UserError::NoName => t!("a user needs a name"),
-            UserError::NameTooLong => t!("the name is too long"),
+            UserError::NameTooLong => t!("name is too long"),
             UserError::BadName => t!("the name has something in it that is no character"),
             UserError::NameTaken => t!("there is a user with this name already"),
             UserError::TooManyUsers => t!("there are as many users as a computer can have"),

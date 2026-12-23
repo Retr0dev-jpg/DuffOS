@@ -80,7 +80,7 @@ fn a_program_has_its_own_folder_and_file() {
     // Without a name of its own it has no folder, and an empty or odd one gives
     // none: it would be that of all programs, or another folder.
     for id in [None, Some(""), Some(".."), Some("a/b"), Some("a b"), Some("KNOCK~1")] {
-        assert_eq!(of_program(&anna, id, "/samples/knock.app", None), [file.clone()], "{id:?}");
+        assert_eq!(of_program(&anna, id, "/samples/knock.app", None), core::slice::from_ref(&file), "{id:?}");
     }
     // Nobody is signed in: there is no home to have a folder in.
     assert_eq!(of_program(&View::of_nobody(), Some("knock"), "/samples/knock.app", None), [file]);

@@ -11,7 +11,8 @@
 //! * [`grants`]: files the user has pointed at,
 //! * [`users`]: who uses this computer, and the file that says so,
 //! * [`homes`]: what happens on the disk when users come and go,
-//! * [`delay`]: how long one waits after wrong passwords.
+//! * [`delay`]: how long one waits after wrong passwords,
+//! * [`panel`]: the panel of the system that asks for passwords and answers.
 //!
 //! There is no cryptography here: whether a password is the right one, the
 //! crate `duffos-secrets` says.
@@ -30,6 +31,7 @@ pub mod asks;
 pub mod delay;
 pub mod grants;
 pub mod homes;
+pub mod panel;
 pub mod rules;
 pub mod users;
 pub mod view;

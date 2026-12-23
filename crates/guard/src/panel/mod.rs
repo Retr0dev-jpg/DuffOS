@@ -1,0 +1,748 @@
+//! The panel of the system: it asks for passwords, and for a yes or a no.
+//!
+//! The kernel shows it over everything else, where no program can paint or
+//! click, and a password that is typed into it reaches no program. Here is what
+//! it asks ([`Question`]), what is on it and where ([`Panel::layout`]), what a
+//! key or a click does to it, and how it looks ([`Panel::paint`]). The kernel
+//! shows it, hands the keys and the mouse over, and does what the answer says.
+//! It looks a password up, not this module: a panel waits for the kernel after
+//! each answer ([`Panel::busy`]) and is told what came of it
+//! ([`Panel::wrong`], [`Panel::say`]), or is taken away.
+//!
+//! There are two forms. A **question** stands over what is on the screen, which
+//! is darkened. A **full** panel is all there is: nobody is signed in, or nobody
+//! is to see what is behind it.
+
+mod arrange;
+mod paint;
+
+use alloc::format;
+use alloc::string::String;
+use alloc::vec::Vec;
+use core::{fmt, mem};
+
+use duffos_gfx::canvas::Rect;
+use duffos_gfx::controls::{Edited, TextField};
+use duffos_gfx::icons::{Icon, PEOPLE};
+use duffos_kcore::keyboard::{Key, KeyEvent};
+use duffos_lang::{t, tf, tr};
+use zeroize::Zeroizing;
+
+use crate::asks::Asks;
+use crate::users::{User, Users};
+
+pub use arrange::{Item, Tone, What};
+
+/// How long a question is on the screen before it can be answered, in
+/// milliseconds: whoever was typing when it came has answered nothing. Where
+/// one key would be the answer, the time begins again with each key that comes
+/// too early, so nobody types on into it.
+const TOO_EARLY_MS: u64 = 500;
+/// A password with fewer characters is accepted, with a word about it.
+const SHORT: usize = 8;
+
+/// A user, as far as the panel shows him.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PanelUser {
+    pub number: u16,
+    pub name: String,
+    pub picture: Icon,
+    pub has_password: bool,
+}
+
+impl From<&User> for PanelUser {
+    fn from(user: &User) -> Self {
+        Self {
+            number: user.number,
+            name: user.name.clone(),
+            // A later version may have more pictures than this one.
+            picture: PEOPLE.get(usize::from(user.picture)).copied().unwrap_or(PEOPLE[0]),
+            has_password: user.password.hash().is_some(),
+        }
+    }
+}
+
+/// Whose password is to be a new one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Whose {
+    /// The user of this name. He may do without one.
+    User(String),
+    /// That of the disk, which is never without one.
+    Disk,
+}
+
+/// What the panel asks.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Question {
+    /// Who wants to use the computer. Full.
+    SignIn { users: Vec<PanelUser>, chosen: usize },
+    /// The password of the one who is signed in. Full.
+    Unlock { user: PanelUser },
+    /// Whether a program of the system may change what is not the user's
+    /// alone. `who` are those who can allow it: the user himself (`own`) if he
+    /// is an administrator, otherwise all administrators.
+    Elevate { program: String, reason: String, who: Vec<PanelUser>, own: bool },
+    /// Whether a program is given the permissions it asks for. `file` is where
+    /// it was started from, as it is shown.
+    Permission { program: String, icon: Icon, file: String, asks: Asks },
+    /// A new password, typed twice, and the present one before it if `old`.
+    NewPassword { whose: Whose, old: bool },
+    /// The password of an encrypted disk with this name. Full.
+    Disk { label: String },
+    /// Its recovery key. Full.
+    RecoveryKey,
+    /// Something that cannot be gone on from: the computer can be restarted or
+    /// shut down. Full.
+    Notice { heading: String, text: String },
+}
+
+impl Question {
+    /// Who signs in. `last` is the number of the one who did so last.
+    pub fn sign_in(users: &Users, last: Option<u16>) -> Self {
+        let shown: Vec<PanelUser> = users.iter().map(PanelUser::from).collect();
+        let chosen = shown.iter().position(|user| Some(user.number) == last).unwrap_or(0);
+        Question::SignIn { users: shown, chosen }
+    }
+
+    /// Whether `program` may change this computer, for the user `signed_in`.
+    pub fn elevate(users: &Users, signed_in: u16, program: &str, reason: &str) -> Self {
+        let own = users.administrators().any(|user| user.number == signed_in);
+        let who = users.administrators().filter(|user| !own || user.number == signed_in);
+        Question::Elevate { program: String::from(program), reason: String::from(reason), who: who.map(PanelUser::from).collect(), own }
+    }
+
+    /// That the list of the users cannot be read.
+    pub fn users_damaged() -> Self {
+        Question::Notice {
+            heading: String::from(tr("The list of users cannot be read.")),
+            text: String::from(tr("Start from the installation medium to repair it.")),
+        }
+    }
+
+    /// Whether the panel is all there is on the screen.
+    pub fn is_full(&self) -> bool {
+        !matches!(self, Question::Elevate { .. } | Question::Permission { .. } | Question::NewPassword { .. })
+    }
+
+    /// The users one of whom is chosen on the panel.
+    fn people(&self) -> &[PanelUser] {
+        match self {
+            Question::SignIn { users, .. } => users,
+            Question::Unlock { user } => core::slice::from_ref(user),
+            Question::Elevate { who, .. } => who,
+            _ => &[],
+        }
+    }
+}
+
+/// What somebody has typed and nobody else is to see. It is wiped from memory
+/// when it is done with.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Secret(Zeroizing<String>);
+
+impl Secret {
+    fn of(field: &TextField) -> Self {
+        // In one piece that never grows: what grows leaves a copy behind.
+        Self(Zeroizing::new(String::from(field.secret().unwrap_or_default())))
+    }
+
+    pub fn text(&self) -> &str {
+        &self.0
+    }
+}
+
+/// Says nothing about it, so that no log ever shows a password.
+impl fmt::Debug for Secret {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Secret(..)")
+    }
+}
+
+/// What the user has answered.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Answer {
+    /// This password of this user; 0 for that of a disk, or for its recovery
+    /// key. Empty for a user without a password, and for nobody else.
+    Password { user: u16, text: Secret },
+    /// This is to be the new password. Empty for none.
+    NewPassword { old: Option<Secret>, new: Secret },
+    Yes,
+    /// No, or what stands beside the answer that was asked for: the password in
+    /// place of the recovery key.
+    No,
+    Restart,
+    ShutDown,
+    /// The recovery key is to be asked for in place of the password.
+    UseRecoveryKey,
+    /// Somebody else wants to use the computer.
+    OtherUser,
+}
+
+/// What a key, a click or the time did to the panel.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Step {
+    Nothing,
+    /// It looks different now.
+    Redraw,
+    Answered(Answer),
+    /// The keyboard is to have its next layout; [`Panel::set_layout`] says which
+    /// that is.
+    NextLayout,
+}
+
+/// What the mouse did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Press {
+    Move,
+    /// The left button went down, for the so-manieth time in a row.
+    Down { clicks: u8 },
+    Up,
+}
+
+/// The buttons there are.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Button {
+    SignIn,
+    Unlock,
+    Allow,
+    Refuse,
+    Ok,
+    Cancel,
+    ChangeUser,
+    RecoveryKey,
+    /// The password in place of the recovery key.
+    Password,
+    Restart,
+    ShutDown,
+}
+
+impl Button {
+    fn label(self) -> &'static str {
+        tr(match self {
+            Button::SignIn => t!("Sign in"),
+            Button::Unlock => t!("Unlock"),
+            Button::Allow => t!("Allow"),
+            Button::Refuse => t!("Refuse"),
+            Button::Ok => t!("OK"),
+            Button::Cancel => t!("Cancel"),
+            Button::ChangeUser => t!("Change user"),
+            Button::RecoveryKey => t!("Use the recovery key"),
+            Button::Password => t!("Use the password"),
+            Button::Restart => t!("Restart"),
+            Button::ShutDown => t!("Shut down"),
+        })
+    }
+}
+
+/// What on the panel can be clicked, and can have the keyboard.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Part {
+    /// One of the users.
+    Person(usize),
+    Field(usize),
+    /// The name of the layout of the keyboard, at the right end of the field.
+    Layout,
+    Button(Button),
+}
+
+/// The panel with one question.
+pub struct Panel {
+    question: Question,
+    screen: Rect,
+    /// Where the panel itself is.
+    area: Rect,
+    items: Vec<Item>,
+    fields: Vec<TextField>,
+    /// The user who is chosen, among those of the question.
+    chosen: usize,
+    focus: Option<Part>,
+    hovered: Option<Part>,
+    /// What the mouse button went down on, while it is held.
+    pressed: Option<Part>,
+    /// What is not right, below the field.
+    said: Option<String>,
+    /// Until when each user has to wait, by his number; 0 for a disk.
+    waits: Vec<(u16, u64)>,
+    busy: bool,
+    caps_lock: bool,
+    layout: String,
+    time: String,
+    /// When the question appeared, and what time it is, in milliseconds since
+    /// the start of the computer.
+    since_ms: u64,
+    now_ms: u64,
+}
+
+impl Panel {
+    /// Asks `question` on a screen that covers `screen`. The clock is that of
+    /// the computer, in milliseconds since its start; every event brings the
+    /// time with it.
+    pub fn new(question: Question, screen: Rect, now_ms: u64) -> Self {
+        let chosen = match &question {
+            Question::SignIn { users, chosen } => (*chosen).min(users.len().saturating_sub(1)),
+            _ => 0,
+        };
+        let mut panel = Self {
+            question,
+            screen,
+            area: Rect::default(),
+            items: Vec::new(),
+            fields: Vec::new(),
+            chosen,
+            focus: None,
+            hovered: None,
+            pressed: None,
+            said: None,
+            waits: Vec::new(),
+            busy: false,
+            caps_lock: false,
+            layout: String::new(),
+            time: String::new(),
+            since_ms: now_ms,
+            now_ms,
+        };
+        panel.begin();
+        panel
+    }
+
+    pub fn question(&self) -> &Question {
+        &self.question
+    }
+
+    fn person(&self) -> Option<&PanelUser> {
+        self.question.people().get(self.chosen)
+    }
+
+    /// The number of the one whose password is asked for.
+    fn user(&self) -> u16 {
+        self.person().map_or(0, |user| user.number)
+    }
+
+    /// Makes the fields anew that the question has now, empty, and puts the
+    /// keyboard where it belongs: into the first field, or else on the answer
+    /// that changes nothing.
+    fn begin(&mut self) {
+        let fields = match &self.question {
+            Question::NewPassword { old, .. } => 2 + usize::from(*old),
+            Question::Disk { .. } | Question::RecoveryKey => 1,
+            Question::Permission { .. } | Question::Notice { .. } => 0,
+            _ => usize::from(self.person().is_some_and(|user| user.has_password)),
+        };
+        let hint = match self.question {
+            // Each has a line above it that says what it is for.
+            Question::NewPassword { .. } => "",
+            Question::RecoveryKey => tr("Recovery key"),
+            _ => tr("Password"),
+        };
+        self.fields = (0..fields).map(|_| TextField::new(hint).masked(true)).collect();
+        let first = if fields > 0 {
+            Part::Field(0)
+        } else {
+            Part::Button(match self.question {
+                Question::Elevate { .. } => Button::Cancel,
+                Question::Permission { .. } => Button::Refuse,
+                Question::Notice { .. } => Button::Restart,
+                Question::Unlock { .. } => Button::Unlock,
+                _ => Button::SignIn,
+            })
+        };
+        self.arrange();
+        self.set_focus(Some(first));
+    }
+
+    fn set_focus(&mut self, part: Option<Part>) {
+        self.focus = part;
+        for (index, field) in self.fields.iter_mut().enumerate() {
+            field.set_focused(part == Some(Part::Field(index)));
+        }
+    }
+
+    fn redraw(&mut self) -> Step {
+        self.arrange();
+        Step::Redraw
+    }
+
+    /// Redraws if `changed`.
+    fn after(&mut self, changed: bool) -> Step {
+        if changed { self.redraw() } else { Step::Nothing }
+    }
+
+    // --- What the kernel says --------------------------------------------------
+
+    /// The screen has another size.
+    pub fn fit(&mut self, screen: Rect) -> Step {
+        self.screen = screen;
+        self.redraw()
+    }
+
+    /// Says that the answer is being looked at, or that it was. Nothing can be
+    /// done meanwhile.
+    pub fn busy(&mut self, busy: bool) -> Step {
+        let changed = mem::replace(&mut self.busy, busy) != busy;
+        self.after(changed)
+    }
+
+    /// Says something about the answer, in the language in use. It stays until
+    /// the next key.
+    pub fn say(&mut self, message: &str) -> Step {
+        self.busy = false;
+        self.said = Some(String::from(message));
+        self.redraw()
+    }
+
+    /// Says that it was not the password. The next one can be typed at
+    /// `until_ms`.
+    pub fn wrong(&mut self, until_ms: u64) -> Step {
+        let user = self.user();
+        self.wait(user, until_ms);
+        self.empty_field(0);
+        self.say(match self.question {
+            Question::RecoveryKey => tr("That is not the recovery key."),
+            _ => tr("That is not the password."),
+        })
+    }
+
+    /// Says that somebody has to wait before he can type a password: for those
+    /// who had typed wrong ones before the panel was there. 0 stands for the
+    /// disk.
+    pub fn wait(&mut self, user: u16, until_ms: u64) {
+        self.waits.retain(|(other, _)| *other != user);
+        self.waits.push((user, until_ms));
+        self.arrange();
+    }
+
+    /// Says that nobody else can be let in, because the one who is signed in
+    /// has not saved something in `program`.
+    pub fn say_unsaved(&mut self, program: &str) -> Step {
+        let name = self.person().map(|user| user.name.clone()).unwrap_or_default();
+        self.say(&tf!("{name} has unsaved work in {program}. Only {name} can unlock.", name = name, program = program))
+    }
+
+    pub fn set_caps_lock(&mut self, on: bool) -> Step {
+        let changed = mem::replace(&mut self.caps_lock, on) != on;
+        self.after(changed)
+    }
+
+    /// Says which layout the keyboard has, in two or three letters. A password
+    /// that is typed on another one than it was made with is a wrong one.
+    pub fn set_layout(&mut self, name: &str) -> Step {
+        let changed = self.layout != name;
+        self.layout = String::from(name);
+        self.after(changed)
+    }
+
+    /// Says what time it is, as it is to be shown.
+    pub fn set_time(&mut self, time: &str) -> Step {
+        let changed = self.time != time;
+        self.time = String::from(time);
+        self.after(changed)
+    }
+
+    /// Tells the time. To be called now and then: somebody who has to wait is
+    /// told for how long.
+    pub fn tick(&mut self, now_ms: u64) -> Step {
+        let before = self.wait_left();
+        self.now_ms = now_ms;
+        let changed = self.wait_left() != before;
+        self.after(changed)
+    }
+
+    /// How many seconds the one who is chosen still has to wait.
+    fn wait_left(&self) -> u64 {
+        let user = self.user();
+        let until = self.waits.iter().find(|(other, _)| *other == user).map_or(0, |(_, until)| *until);
+        until.saturating_sub(self.now_ms).div_ceil(1000)
+    }
+
+    // --- What the user does ----------------------------------------------------
+
+    fn is_early(&self) -> bool {
+        !self.question.is_full() && self.now_ms < self.since_ms + TOO_EARLY_MS
+    }
+
+    /// Whether a part can be used now.
+    fn works(&self, part: Part) -> bool {
+        let is_answer = matches!(part, Part::Button(Button::SignIn | Button::Unlock | Button::Allow | Button::Ok));
+        !self.busy && !(is_answer && self.wait_left() > 0)
+    }
+
+    /// The parts that can have the keyboard, in their order. Of the users that
+    /// is only the one who is chosen: the arrows go from one to the next.
+    fn stops(&self) -> Vec<Part> {
+        let parts = self.items.iter().filter_map(|item| item.part);
+        parts.filter(|part| !matches!(part, Part::Person(index) if *index != self.chosen)).collect()
+    }
+
+    /// Hands the keyboard to the next part, or to the one before.
+    fn step_focus(&mut self, back: bool) -> Step {
+        let stops = self.stops();
+        let at = stops.iter().position(|part| Some(*part) == self.focus).unwrap_or(0);
+        let next = if back { at + stops.len() - 1 } else { at + 1 };
+        self.set_focus(stops.get(next % stops.len().max(1)).copied());
+        Step::Redraw
+    }
+
+    /// Chooses the user before or behind the one who is chosen.
+    fn step_person(&mut self, back: bool) -> Step {
+        let count = self.question.people().len();
+        let was_on_person = matches!(self.focus, Some(Part::Person(_)));
+        self.choose(if back { self.chosen + count - 1 } else { self.chosen + 1 } % count);
+        if was_on_person {
+            self.set_focus(Some(Part::Person(self.chosen)));
+        }
+        Step::Redraw
+    }
+
+    fn choose(&mut self, person: usize) {
+        self.chosen = person;
+        self.said = None;
+        self.begin();
+    }
+
+    fn empty_field(&mut self, index: usize) {
+        if let Some(field) = self.fields.get_mut(index) {
+            field.set_text("");
+            self.set_focus(Some(Part::Field(index)));
+        }
+    }
+
+    /// A key went down or up.
+    pub fn key(&mut self, key: &KeyEvent, now_ms: u64) -> Step {
+        self.now_ms = now_ms;
+        if !key.pressed || self.busy {
+            return Step::Nothing;
+        }
+        let in_field = matches!(self.focus, Some(Part::Field(_)));
+        if self.is_early() {
+            // What goes into the field answers nothing by itself.
+            if !in_field {
+                self.since_ms = now_ms;
+                return Step::Nothing;
+            }
+            if matches!(key.key, Key::Enter | Key::Escape | Key::Tab | Key::Up | Key::Down) {
+                return Step::Nothing;
+            }
+        }
+        let has_people = self.question.people().len() > 1;
+        match key.key {
+            Key::Tab => self.step_focus(key.modifiers.shift),
+            Key::Escape => self.escape(),
+            Key::Enter => self.enter(),
+            Key::Up | Key::Down if has_people => self.step_person(key.key == Key::Up),
+            Key::Left | Key::Right if matches!(self.focus, Some(Part::Person(_))) => self.step_person(key.key == Key::Left),
+            _ if in_field => self.type_in(key),
+            Key::Up | Key::Left => self.step_focus(true),
+            Key::Down | Key::Right => self.step_focus(false),
+            Key::Character(' ') => self.focus.map_or(Step::Nothing, |part| self.activate(part)),
+            _ => Step::Nothing,
+        }
+    }
+
+    fn type_in(&mut self, key: &KeyEvent) -> Step {
+        let Some(Part::Field(index)) = self.focus else {
+            return Step::Nothing;
+        };
+        match self.fields.get_mut(index).map_or(Edited::No, |field| field.key(key)) {
+            Edited::No => Step::Nothing,
+            Edited::Refused(why) => self.say(why),
+            Edited::Caret => Step::Redraw,
+            Edited::Text => {
+                self.said = None;
+                self.redraw()
+            }
+        }
+    }
+
+    /// Escape says no where there is a no, and otherwise empties the field.
+    fn escape(&mut self) -> Step {
+        if !self.question.is_full() {
+            return Step::Answered(Answer::No);
+        }
+        if self.fields.is_empty() {
+            return Step::Nothing;
+        }
+        self.said = None;
+        self.empty_field(0);
+        self.redraw()
+    }
+
+    /// Enter goes from field to field, and behind the last one it is the button
+    /// that answers. On a button it is that button.
+    fn enter(&mut self) -> Step {
+        match self.focus {
+            Some(Part::Field(index)) if index + 1 < self.fields.len() => {
+                self.set_focus(Some(Part::Field(index + 1)));
+                Step::Redraw
+            }
+            Some(Part::Field(_)) => self.activate(Part::Button(self.answers_with())),
+            Some(part) => self.activate(part),
+            None => Step::Nothing,
+        }
+    }
+
+    /// The button that takes what is in the fields.
+    fn answers_with(&self) -> Button {
+        match self.question {
+            Question::SignIn { .. } => Button::SignIn,
+            Question::Elevate { .. } | Question::Permission { .. } => Button::Allow,
+            Question::NewPassword { .. } => Button::Ok,
+            _ => Button::Unlock,
+        }
+    }
+
+    /// Does what a part is there for.
+    fn activate(&mut self, part: Part) -> Step {
+        if !self.works(part) {
+            return Step::Nothing;
+        }
+        let answer = match part {
+            Part::Field(_) => return Step::Nothing,
+            Part::Layout => return Step::NextLayout,
+            Part::Person(person) => {
+                if person != self.chosen {
+                    self.choose(person);
+                }
+                let gets_in = matches!(self.question, Question::SignIn { .. }) && self.fields.is_empty();
+                if gets_in {
+                    return self.activate(Part::Button(Button::SignIn));
+                }
+                if !self.fields.is_empty() {
+                    self.set_focus(Some(Part::Field(0)));
+                }
+                return Step::Redraw;
+            }
+            Part::Button(button) => match button {
+                Button::Ok => return self.answer_new(),
+                Button::Allow if self.question.people().is_empty() => Answer::Yes,
+                Button::SignIn | Button::Unlock | Button::Allow => return self.answer_password(),
+                Button::Cancel | Button::Refuse | Button::Password => Answer::No,
+                Button::ChangeUser => Answer::OtherUser,
+                Button::RecoveryKey => Answer::UseRecoveryKey,
+                Button::Restart => Answer::Restart,
+                Button::ShutDown => Answer::ShutDown,
+            },
+        };
+        Step::Answered(answer)
+    }
+
+    fn answer_password(&mut self) -> Step {
+        let text = match self.fields.first() {
+            // An Enter too many is not a wrong password.
+            Some(field) if field.is_empty() => {
+                return self.say(match self.question {
+                    Question::RecoveryKey => tr("Type the recovery key first."),
+                    _ => tr("Type the password first."),
+                });
+            }
+            Some(field) => Secret::of(field),
+            None => Secret(Zeroizing::default()),
+        };
+        Step::Answered(Answer::Password { user: self.user(), text })
+    }
+
+    fn answer_new(&mut self) -> Step {
+        let (needs_old, is_disk) = match &self.question {
+            Question::NewPassword { whose, old } => (*old, *whose == Whose::Disk),
+            _ => return Step::Nothing,
+        };
+        // The present one, if it is asked for, the new one, the new one again.
+        let new = usize::from(needs_old);
+        let typed = |index: usize| self.fields[index].secret().unwrap_or_default();
+        if needs_old && typed(0).is_empty() {
+            self.empty_field(0);
+            return self.say(tr("Type the present password first."));
+        }
+        if typed(new) != typed(new + 1) {
+            self.empty_field(new + 1);
+            return self.say(tr("The two passwords are not the same."));
+        }
+        if is_disk && typed(new).is_empty() {
+            return self.say(tr("An encrypted disk needs a password."));
+        }
+        Step::Answered(Answer::NewPassword {
+            old: needs_old.then(|| Secret::of(&self.fields[0])),
+            new: Secret::of(&self.fields[new]),
+        })
+    }
+
+    /// The mouse did something at a place on the screen.
+    pub fn mouse(&mut self, at: (i32, i32), what: Press, now_ms: u64) -> Step {
+        self.now_ms = now_ms;
+        let (x, y) = at;
+        let under = self.items.iter().find(|item| item.part.is_some() && item.area.contains(x, y)).and_then(|item| item.part);
+        let changed = mem::replace(&mut self.hovered, under) != under;
+        match what {
+            Press::Move => match self.pressed {
+                Some(Part::Field(index)) => {
+                    self.fields[index].drag(x);
+                    Step::Redraw
+                }
+                _ if changed => Step::Redraw,
+                _ => Step::Nothing,
+            },
+            Press::Down { clicks } => {
+                self.pressed = under.filter(|part| self.works(*part) && !self.is_early());
+                match self.pressed {
+                    Some(Part::Field(index)) => {
+                        self.set_focus(self.pressed);
+                        self.fields[index].press(x, clicks, false);
+                        Step::Redraw
+                    }
+                    Some(_) => Step::Redraw,
+                    None if changed => Step::Redraw,
+                    None => Step::Nothing,
+                }
+            }
+            Press::Up => match self.pressed.take() {
+                Some(Part::Field(index)) => {
+                    self.fields[index].release();
+                    Step::Redraw
+                }
+                // A click is one only where it began.
+                Some(part) if under == Some(part) => match self.activate(part) {
+                    Step::Nothing => Step::Redraw,
+                    step => step,
+                },
+                Some(_) => Step::Redraw,
+                None if changed => Step::Redraw,
+                None => Step::Nothing,
+            },
+        }
+    }
+
+    // --- What the tests read ---------------------------------------------------
+
+    /// What is on the panel in one line, for the lines a test build writes:
+    /// `sign in: Anna, field empty`. Never what is in a field, nor how long it
+    /// is.
+    pub fn state(&self) -> String {
+        let name = self.person().map_or("", |user| &user.name);
+        let mut state = match &self.question {
+            Question::SignIn { .. } => format!("sign in: {name}"),
+            Question::Unlock { .. } => format!("locked: {name}"),
+            Question::Elevate { program, reason, .. } => format!("administrator: {program} ({reason}), {name}"),
+            Question::Permission { program, asks, .. } => format!("permission: {program} ({asks})"),
+            Question::NewPassword { whose: Whose::User(user), .. } => format!("new password: {user}"),
+            Question::NewPassword { whose: Whose::Disk, .. } => String::from("new password: the disk"),
+            Question::Disk { label } => format!("disk: {label}"),
+            Question::RecoveryKey => String::from("recovery key"),
+            Question::Notice { heading, .. } => format!("notice: {heading}"),
+        };
+        for field in &self.fields {
+            state += if field.is_empty() { ", field empty" } else { ", field filled" };
+        }
+        if self.busy {
+            state += ", busy";
+        }
+        if self.wait_left() > 0 {
+            state += &format!(", {} s to wait", self.wait_left());
+        }
+        if let Some(said) = &self.said {
+            state += &format!("; \"{said}\"");
+        }
+        state
+    }
+}
+
+#[cfg(test)]
+mod tests;

@@ -3,10 +3,17 @@ name = "duffos-guard"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
-description = "Who may do what: the users of a computer, their folders, what a program may reach, and what it has to ask for. No cryptography."
+description = "Who may do what: the users of a computer, their folders, what a program may reach, and the panel that asks for a password. No cryptography."
 
 [dependencies]
 # Paths, how names are compared, and what a volume can do.
 duffos-fs = { path = "../fs" }
+# The keys that are pressed.
+duffos-kcore = { path = "../kcore" }
+# The panel is drawn with the controls every window has.
+duffos-gfx = { path = "../gfx" }
 # The words the user is spoken to in.
 duffos-lang = { path = "../lang" }
+# Wipes a password from memory when it was handed on. The version is that of
+# the field it is typed into; "alloc" is for a text.
+zeroize = { version = "=1.9.2", default-features = false, features = ["alloc"] }
