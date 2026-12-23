@@ -197,6 +197,61 @@
 "French" = "Francese"
 "Spanish" = "Spagnolo"
 
+# --- An address of the network that was typed ---------------------------------------
+# Each of them stands behind a colon, or as a sentence of its own.
+
+"the address is not one a computer can have" = "l'indirizzo non è di quelli che può avere un computer"
+"the mask is not one (255.255.255.0 is)" = "la maschera non è valida (255.255.255.0 lo è)"
+"with this mask the address stands for the whole network, not for one computer" = "con questa maschera l'indirizzo indica tutta la rete e non un computer"
+"the gateway is not an address a computer can have" = "il gateway non è un indirizzo che può avere un computer"
+"the gateway is not in the network of the address" = "il gateway non è nella rete dell'indirizzo"
+"the gateway is the address of this computer itself" = "il gateway è l'indirizzo di questo stesso computer"
+"the DNS server is not an address a computer can have" = "il server DNS non è un indirizzo che può avere un computer"
+
+# --- Time ---------------------------------------------------------------------------
+
+# "2 d 3 h": two days and three hours.
+"d|days" = "g"
+
+# Places that a zone of the clock is known by: 30 characters at most.
+"Pago Pago" = "Pago Pago"
+"Honolulu" = "Honolulu"
+"Marquesas Islands" = "Isole Marchesi"
+"Anchorage" = "Anchorage"
+"Los Angeles, Vancouver" = "Los Angeles, Vancouver"
+"Denver, Phoenix" = "Denver, Phoenix"
+"Chicago, Mexico City" = "Chicago, Città del Messico"
+"New York, Toronto, Lima" = "New York, Toronto, Lima"
+"Halifax, Caracas, Santiago" = "Halifax, Caracas, Santiago"
+"St. John's" = "St. John's"
+"São Paulo, Buenos Aires" = "San Paolo, Buenos Aires"
+"Nuuk, Fernando de Noronha" = "Nuuk, Fernando de Noronha"
+"Azores, Cape Verde" = "Azzorre, Capo Verde"
+"London, Dublin, Lisbon" = "Londra, Dublino, Lisbona"
+"Rome, Paris, Berlin, Madrid" = "Roma, Parigi, Berlino, Madrid"
+"Athens, Helsinki, Cairo" = "Atene, Helsinki, Il Cairo"
+"Istanbul, Moscow, Nairobi" = "Istanbul, Mosca, Nairobi"
+"Tehran" = "Teheran"
+"Dubai, Baku, Tbilisi" = "Dubai, Baku, Tbilisi"
+"Kabul" = "Kabul"
+"Karachi, Tashkent, Almaty" = "Karachi, Tashkent, Almaty"
+"Mumbai, New Delhi, Colombo" = "Mumbai, Nuova Delhi, Colombo"
+"Kathmandu" = "Katmandu"
+"Dhaka, Bishkek" = "Dacca, Bishkek"
+"Yangon" = "Yangon"
+"Bangkok, Hanoi, Jakarta" = "Bangkok, Hanoi, Giacarta"
+"Beijing, Singapore, Perth" = "Pechino, Singapore, Perth"
+"Eucla" = "Eucla"
+"Tokyo, Seoul" = "Tokyo, Seul"
+"Adelaide, Darwin" = "Adelaide, Darwin"
+"Sydney, Melbourne, Brisbane" = "Sydney, Melbourne, Brisbane"
+"Lord Howe Island" = "Isola di Lord Howe"
+"Nouméa, Honiara" = "Numea, Honiara"
+"Auckland, Suva" = "Auckland, Suva"
+"Chatham Islands" = "Isole Chatham"
+"Apia, Nuku'alofa" = "Apia, Nuku'alofa"
+"Kiritimati" = "Kiritimati"
+
 # --- The file of a program --------------------------------------------------------
 
 "the file cannot be read" = "il file non si può leggere"

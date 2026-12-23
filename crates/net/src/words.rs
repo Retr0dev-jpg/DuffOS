@@ -3,6 +3,8 @@
 use alloc::format;
 use alloc::string::String;
 
+use duffos_lang::tr;
+
 const KB: u64 = 1024;
 const MB: u64 = 1024 * KB;
 const GB: u64 = 1024 * MB;
@@ -36,6 +38,16 @@ pub fn rate(bytes_a_second: u64) -> String {
 /// A span of time from its seconds, in its two largest parts: "45 s",
 /// "5 min", "1 h", "1 h 30 min", "2 d 3 h".
 pub fn span(seconds: u32) -> String {
+    in_parts(seconds, "d")
+}
+
+/// The same in the language in use. Hours, minutes and seconds have signs that
+/// are the same everywhere; a day has none.
+pub fn span_shown(seconds: u32) -> String {
+    in_parts(seconds, tr("d|days"))
+}
+
+fn in_parts(seconds: u32, day: &str) -> String {
     let (days, hours, minutes) = (seconds / 86_400, seconds % 86_400 / 3600, seconds % 3600 / 60);
     let two = |large: u32, large_name: &str, small: u32, small_name: &str| {
         if small == 0 {
@@ -45,7 +57,7 @@ pub fn span(seconds: u32) -> String {
         }
     };
     if days > 0 {
-        two(days, "d", hours, "h")
+        two(days, day, hours, "h")
     } else if hours > 0 {
         two(hours, "h", minutes, "min")
     } else if minutes > 0 {
@@ -94,6 +106,8 @@ mod tests {
         assert_eq!(span(86_400), "1 d");
         assert_eq!(span(2 * 86_400 + 3 * 3600 + 59), "2 d 3 h");
         assert_eq!(span(u32::MAX), "49710 d 6 h");
+        assert_eq!(span_shown(2 * 86_400 + 3 * 3600), "2 d 3 h");
+        assert_eq!(in_parts(2 * 86_400 + 3 * 3600, "g"), "2 g 3 h");
     }
 
     #[test]

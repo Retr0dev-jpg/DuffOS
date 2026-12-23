@@ -32,6 +32,7 @@ use duffos_lang::tr;
 pub use duffos_abi::net::{MAX_ADDRESSES, MAX_DATAGRAM, MAX_SOCKETS, PING_BYTES};
 pub use duffos_net::peers::{End, Neighbour, Pong, SocketInfo, SocketKind, SocketState};
 pub use duffos_net::addr::{MAX_COMPUTER_NAME, Manual, ManualError, mask_of};
+pub use duffos_net::places::ZONES;
 pub use duffos_net::status::Clock;
 pub use duffos_net::time::Zone;
 /// Amounts of bytes and spans of time in words, as the system says them.

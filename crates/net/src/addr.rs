@@ -3,6 +3,8 @@
 
 use core::fmt;
 
+use duffos_lang::{Say, Speaker, say};
+
 /// An IPv4 address.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Ipv4(pub [u8; 4]);
@@ -193,17 +195,25 @@ pub enum ManualError {
     Dns,
 }
 
+impl Say for ManualError {
+    fn say(&self, to: &mut Speaker<'_>) -> fmt::Result {
+        match self {
+            ManualError::Address => say!(to, "the address is not one a computer can have"),
+            ManualError::Mask => say!(to, "the mask is not one (255.255.255.0 is)"),
+            ManualError::NotAMachine => {
+                say!(to, "with this mask the address stands for the whole network, not for one computer")
+            }
+            ManualError::Gateway => say!(to, "the gateway is not an address a computer can have"),
+            ManualError::GatewayOutside => say!(to, "the gateway is not in the network of the address"),
+            ManualError::GatewayIsSelf => say!(to, "the gateway is the address of this computer itself"),
+            ManualError::Dns => say!(to, "the DNS server is not an address a computer can have"),
+        }
+    }
+}
+
 impl fmt::Display for ManualError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            ManualError::Address => "the address is not one a computer can have",
-            ManualError::Mask => "the mask is not one (255.255.255.0 is)",
-            ManualError::NotAMachine => "with this mask the address stands for the whole network, not for one computer",
-            ManualError::Gateway => "the gateway is not an address a computer can have",
-            ManualError::GatewayOutside => "the gateway is not in the network of the address",
-            ManualError::GatewayIsSelf => "the gateway is the address of this computer itself",
-            ManualError::Dns => "the DNS server is not an address a computer can have",
-        })
+        self.say(&mut Speaker::english(f))
     }
 }
 

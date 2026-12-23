@@ -288,6 +288,13 @@ pub fn time_value(on: bool) -> (&'static str, Value) {
     (TIME_FROM_NETWORK, Value::YesNo(on))
 }
 
+/// The value to write for the zone of the clock; `None` takes it from the
+/// clock of the computer.
+pub fn zone_value(zone: Option<Zone>) -> (&'static str, Value) {
+    let zone = zone.map_or(Value::from(AUTOMATIC), |zone| Value::Text(zone.to_string()));
+    (TIME_ZONE, zone)
+}
+
 /// The values that hold while nothing is stored at their keys: what the
 /// Registry Editor shows for such a key. The mask, the gateway and the name
 /// server count only for an address set by hand, and have none.
@@ -526,5 +533,7 @@ mod tests {
         );
         assert_eq!(name_value("my computer"), None);
         assert_eq!(time_value(false), (TIME_FROM_NETWORK, Value::YesNo(false)));
+        assert_eq!(zone_value(Some(Zone(-210))), (TIME_ZONE, Value::from("-03:30")));
+        assert_eq!(zone_value(None), (TIME_ZONE, Value::from(AUTOMATIC)));
     }
 }

@@ -25,8 +25,10 @@ use alloc::string::String;
 use core::sync::atomic::{AtomicPtr, Ordering};
 
 use duffos_kcore::settings::Language;
-use duffos_lang::{ENGLISH, Loaded, files};
-pub use duffos_lang::{Locale, Moment, Name, Plain, Said, Say, Shown, Speaker, Word, english, locale, said, say, shown, t, tf, tr, tr_name};
+use duffos_lang::{ENGLISH, Loaded};
+pub use duffos_lang::{
+    Locale, Moment, Name, Plain, Said, Say, Shown, Speaker, Word, english, files, locale, said, say, shown, t, tf, tr, tr_name,
+};
 
 use crate::{appearance, env, fs};
 

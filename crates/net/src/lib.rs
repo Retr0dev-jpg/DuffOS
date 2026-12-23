@@ -11,6 +11,7 @@
 //! * [`peers`]: an answer to an echo request, a neighbour, a socket,
 //! * [`time`]: dates and seconds, and the zone that the clock of the
 //!   computer stands for,
+//! * [`places`]: the zones there are to choose from, with places people know,
 //! * [`sntp`]: asking a server for the time, and answering as one,
 //! * [`http`]: an address taken apart, a request written, an answer read,
 //! * [`words`]: amounts and spans of time in words.
@@ -24,6 +25,7 @@ extern crate alloc;
 pub mod addr;
 pub mod http;
 pub mod peers;
+pub mod places;
 pub mod sntp;
 pub mod status;
 pub mod time;
