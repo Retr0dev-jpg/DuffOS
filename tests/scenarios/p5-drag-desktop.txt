@@ -114,7 +114,8 @@ wait-serial "desktop| carrying from window 2: c.txt" 10
 wait-serial "desktop| carried over the desktop: move" 10
 mouse-to 1216 676
 wait-serial "icons| letting go here: move into /Home/Desktop/Box, on Box" 10
-sleep 300
+# The folder is marked.
+wait-pixel 1180 645 9bbad5
 shot p5-drag-desktop-onto-folder
 mouse-up
 wait-serial "icons| moved c.txt into /Home/Desktop/Box" 10
@@ -228,7 +229,11 @@ wait-serial "[  OK  ] Started desktop (1280x800, no window is open)" 120
 wait-serial "icons| they stand at: Computer 0.0, Home 0.1, Documents 0.2, Notepad 0.3, Command Prompt 0.4, Settings 0.5, Recycle Bin 0.6, Box 0.7, e.txt 2.5, a.txt 3.6" 20
 wait-log "desktop| focus desktop" 10
 screen 1280 800
-sleep 300
+# The icon of the folder, the two files, and the taskbar.
+wait-pixel 1216 662 f5c552
+wait-pixel 918 570 7c8c98
+wait-pixel 1014 482 7c8c98
+wait-pixel 26 779 2c6cb0
 shot p5-drag-desktop-restarted
 
 key ctrl-esc

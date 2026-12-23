@@ -17,7 +17,12 @@ expect-serial "Started window manager (2 windows on 1280x756 pixels)"
 expect-serial "Started taskbar (list of programs, 2 buttons for 2 windows, one button for all windows of a program, sign of the network, clock)"
 expect-serial "Started desktop icons (window 0)"
 expect-serial "Started desktop (1280x800, 2 windows)"
-sleep 300
+# The log is ahead of the screen: a folder in the File Explorer, the cursor of the
+# Command Prompt, an icon of the desktop, and the line under a button.
+wait-pixel 203 196 f5c552
+wait-pixel 634 379 2c6cb0
+wait-pixel 1216 227 f5c552
+wait-pixel 407 794 2c6cb0
 shot p2-desktop-start
 
 # The list of programs, with the keyboard and with the mouse.
