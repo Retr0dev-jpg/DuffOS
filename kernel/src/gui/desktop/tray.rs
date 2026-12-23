@@ -288,6 +288,9 @@ impl Desktop {
                 continue;
             }
             let is_there = self.signs[sign].is_there();
+            if !was_there && !is_there {
+                continue;
+            }
             let name = self.signs[sign].name().to_ascii_lowercase();
             if is_there {
                 mirror!("{name} sign: {}", self.signs[sign].hint());
