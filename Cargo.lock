@@ -553,6 +553,14 @@ name = "duffos-lang"
 version = "0.6.0"
 
 [[package]]
+name = "duffos-media"
+version = "0.6.0"
+dependencies = [
+ "duffos-audio",
+ "duffos-lang",
+]
+
+[[package]]
 name = "duffos-net"
 version = "0.6.0"
 dependencies = [

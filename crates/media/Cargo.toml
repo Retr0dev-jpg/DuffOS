@@ -1,0 +1,13 @@
+[package]
+name = "duffos-media"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "Sound in files, read: WAV and FLAC, with what they say about the music. Nothing a file says about itself is trusted."
+
+[dependencies]
+# Samples of every form, and more than two channels, made into what the system
+# plays.
+duffos-audio = { path = "../audio" }
+# The words of the errors, and the marks for the translators.
+duffos-lang = { path = "../lang" }
