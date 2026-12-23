@@ -142,6 +142,8 @@ pub fn root_table_entries(table: &[u8], wide: bool) -> impl Iterator<Item = u64>
 pub const MAX_IO_APICS: usize = 8;
 /// Maximum number of interrupt source overrides recorded from the MADT.
 pub const MAX_OVERRIDES: usize = 24;
+/// Maximum number of processors recorded from the MADT.
+pub const MAX_PROCESSORS: usize = 64;
 
 /// An I/O APIC listed in the MADT.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -230,6 +232,8 @@ pub struct Madt {
     pub has_legacy_pics: bool,
     /// Number of processors marked as enabled.
     pub enabled_cpus: usize,
+    cpus: [u32; MAX_PROCESSORS],
+    cpu_count: usize,
     io_apics: [IoApicEntry; MAX_IO_APICS],
     io_apic_count: usize,
     overrides: [InterruptOverride; MAX_OVERRIDES],
@@ -237,6 +241,31 @@ pub struct Madt {
 }
 
 impl Madt {
+    /// The APIC IDs of the processors that are there, in the order the table
+    /// lists them, as many as there is room for. Sockets that are empty, in
+    /// which a processor could be put while the machine runs, are not among
+    /// them.
+    pub fn cpus(&self) -> &[u32] {
+        &self.cpus[..self.cpu_count]
+    }
+
+    /// Adds an entry for a processor.
+    fn add_processor(&mut self, apic_id: u32, flags: u32) {
+        /// The processor is there and can be used. Without this bit the one
+        /// next to it says whether it could still come.
+        const ENABLED: u32 = 1 << 0;
+        // Firmware may list the same processor in the old form and in the new
+        // one, though it should not.
+        if flags & ENABLED == 0 || self.cpus().contains(&apic_id) {
+            return;
+        }
+        self.enabled_cpus += 1;
+        if let Some(room) = self.cpus.get_mut(self.cpu_count) {
+            *room = apic_id;
+            self.cpu_count += 1;
+        }
+    }
+
     /// I/O APICs, in the order the table lists them.
     pub fn io_apics(&self) -> &[IoApicEntry] {
         &self.io_apics[..self.io_apic_count]
@@ -260,6 +289,8 @@ pub fn parse_madt(table: &[u8]) -> Option<Madt> {
         local_apic_address: u32_at(table, 36)? as u64,
         has_legacy_pics: u32_at(table, 40)? & 1 != 0,
         enabled_cpus: 0,
+        cpus: [0; MAX_PROCESSORS],
+        cpu_count: 0,
         io_apics: [IoApicEntry::default(); MAX_IO_APICS],
         io_apic_count: 0,
         overrides: [InterruptOverride::default(); MAX_OVERRIDES],
@@ -274,11 +305,7 @@ pub fn parse_madt(table: &[u8]) -> Option<Madt> {
         };
         match kind {
             // Processor Local APIC.
-            0 if length >= 8 => {
-                if u32_at(entry, 4)? & 1 != 0 {
-                    madt.enabled_cpus += 1;
-                }
-            }
+            0 if length >= 8 => madt.add_processor(entry[3] as u32, u32_at(entry, 4)?),
             // I/O APIC.
             1 if length >= 12 => {
                 if madt.io_apic_count < MAX_IO_APICS {
@@ -304,10 +331,7 @@ pub fn parse_madt(table: &[u8]) -> Option<Madt> {
             // Local APIC Address Override.
             5 if length >= 12 => madt.local_apic_address = u64_at(entry, 4)?,
             // Processor Local x2APIC.
-            9 if length >= 16
-                && u32_at(entry, 8)? & 1 != 0 => {
-                    madt.enabled_cpus += 1;
-                }
+            9 if length >= 16 => madt.add_processor(u32_at(entry, 4)?, u32_at(entry, 8)?),
             _ => {}
         }
         offset += length;
@@ -666,6 +690,7 @@ mod tests {
         assert_eq!(madt.local_apic_address, 0xFEE0_0000);
         assert!(madt.has_legacy_pics);
         assert_eq!(madt.enabled_cpus, 2);
+        assert_eq!(madt.cpus(), [0, 300]);
         assert_eq!(
             madt.io_apics(),
             [IoApicEntry {
@@ -683,6 +708,57 @@ mod tests {
         assert!(sci.active_low());
         assert!(sci.level_triggered());
         assert!(madt.override_for(1).is_none());
+    }
+
+    /// A MADT with nothing in it but processors: the APIC ID and the flags of
+    /// each, and whether its entry has the new form.
+    fn madt_of(processors: &[(u32, u32, bool)]) -> Madt {
+        let mut body = vec![0u8; 8];
+        for &(id, flags, new) in processors {
+            if new {
+                body.extend_from_slice(&[9, 16, 0, 0]);
+                body.extend_from_slice(&id.to_le_bytes());
+                body.extend_from_slice(&flags.to_le_bytes());
+                body.extend_from_slice(&[0; 4]);
+            } else {
+                // The number that ACPI gives it is not the one of its APIC.
+                body.extend_from_slice(&[0, 8, 77, id as u8]);
+                body.extend_from_slice(&flags.to_le_bytes());
+            }
+        }
+        parse_madt(&sdt(b"APIC", 5, &body)).unwrap()
+    }
+
+    #[test]
+    fn processors_that_are_there() {
+        let madt = madt_of(&[(0, 1, false), (2, 1, false), (4, 0, false), (6, 1, true), (300, 1, true)]);
+        assert_eq!(madt.cpus(), [0, 2, 6, 300]);
+        assert_eq!(madt.enabled_cpus, 4);
+    }
+
+    #[test]
+    fn an_empty_socket_is_no_processor() {
+        // The second bit alone: one could be put there while the machine runs.
+        // Both of them: it is there.
+        let madt = madt_of(&[(0, 1, false), (1, 2, false), (2, 2, true), (3, 3, false)]);
+        assert_eq!(madt.cpus(), [0, 3]);
+        assert_eq!(madt.enabled_cpus, 2);
+    }
+
+    #[test]
+    fn a_processor_that_is_listed_twice_counts_once() {
+        let madt = madt_of(&[(0, 1, false), (1, 1, false), (1, 1, true), (0, 1, true), (2, 1, true)]);
+        assert_eq!(madt.cpus(), [0, 1, 2]);
+        assert_eq!(madt.enabled_cpus, 3);
+    }
+
+    #[test]
+    fn more_processors_than_there_is_room_for() {
+        let processors: Vec<(u32, u32, bool)> = (0..MAX_PROCESSORS as u32 + 6).map(|id| (id, 1, true)).collect();
+        let madt = madt_of(&processors);
+        assert_eq!(madt.cpus().len(), MAX_PROCESSORS);
+        assert_eq!(madt.cpus().last(), Some(&(MAX_PROCESSORS as u32 - 1)));
+        assert_eq!(madt.enabled_cpus, MAX_PROCESSORS + 6);
     }
 
     #[test]

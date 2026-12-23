@@ -250,6 +250,9 @@ pub struct Settings {
     /// The language people are spoken to in. What has no texts in it speaks
     /// English.
     pub language: Language,
+    /// How many processors are used from the next start on; 0 for all there
+    /// are.
+    pub processors: u32,
 }
 
 impl Settings {
@@ -265,6 +268,7 @@ impl Settings {
         theme: Theme::Light,
         accent: Accent::Blue,
         language: Language::ENGLISH,
+        processors: 0,
     };
 }
 
@@ -294,6 +298,7 @@ mod tests {
         assert_eq!(defaults.scale.unwrap_or_default().percent(), 100);
         assert_eq!(defaults.language, Language::default());
         assert_eq!(defaults.language.tag(), "en");
+        assert_eq!(defaults.processors, 0);
     }
 
     #[test]

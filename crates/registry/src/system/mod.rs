@@ -2,12 +2,12 @@
 //!
 //! The kernel acts on some values of the branch `system`. They are in
 //! groups, each in a file of its own: the screen, the taskbar, the desktop,
-//! the menus and the keyboard, what things look like, and the language. This
-//! module is where they are named, read into the one structure the kernel
-//! works with ([`Settings`]), and turned back into values when a setting
-//! changes. The kernel uses it to build its view of the branch, and the
-//! Settings program to show that view and to change it: both read the same
-//! values in the same way.
+//! the menus and the keyboard, what things look like, the language, and the
+//! processors. This module is where they are named, read into the one
+//! structure the kernel works with ([`Settings`]), and turned back into values
+//! when a setting changes. The kernel uses it to build its view of the branch,
+//! and the Settings program to show that view and to change it: both read the
+//! same values in the same way.
 //!
 //! A value that is not what its key is for (a colour that does not exist, a
 //! text where yes or no belongs) stays in the registry as it is, and what
@@ -24,6 +24,7 @@ mod desktop;
 mod display;
 mod keyboard;
 mod language;
+mod processors;
 mod taskbar;
 
 use alloc::vec::Vec;
@@ -39,6 +40,7 @@ pub use desktop::*;
 pub use display::*;
 pub use keyboard::*;
 pub use language::*;
+pub use processors::*;
 pub use taskbar::*;
 
 /// One value of the branch, and how it goes into the settings and comes out
@@ -57,13 +59,14 @@ struct Setting {
 
 /// Every setting. The log names the values that cannot be used in this
 /// order, and changes are written in it.
-const GROUPS: [&[Setting]; 6] = [
+const GROUPS: [&[Setting]; 7] = [
     display::SETTINGS,
     taskbar::SETTINGS,
     desktop::SETTINGS,
     keyboard::SETTINGS,
     appearance::SETTINGS,
     language::SETTINGS,
+    processors::SETTINGS,
 ];
 
 fn all() -> impl Iterator<Item = &'static Setting> {
@@ -295,6 +298,7 @@ mod tests {
             theme: Theme::Dark,
             accent: Accent::Graphite,
             language: Language::parse("pt-br").unwrap(),
+            processors: 3,
             ..before
         };
         let mut values = BTreeMap::new();
