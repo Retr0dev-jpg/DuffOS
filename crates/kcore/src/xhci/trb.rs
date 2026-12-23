@@ -41,6 +41,9 @@ pub mod completion {
     pub const RING_UNDERRUN: u8 = 14;
     /// An isochronous endpoint had nowhere to put what it received.
     pub const RING_OVERRUN: u8 = 15;
+    /// An isochronous packet of USB 3 was left out, because the device was not
+    /// awake in time.
+    pub const NO_PING_RESPONSE: u8 = 20;
     /// The controller did not come to an isochronous packet in time.
     pub const MISSED_SERVICE: u8 = 23;
     pub const STOPPED: u8 = 26;
@@ -72,6 +75,7 @@ pub mod completion {
             17 => "parameter error",
             18 => "bandwidth overrun",
             19 => "context state error",
+            NO_PING_RESPONSE => "no ping response",
             21 => "event ring full",
             22 => "incompatible device",
             MISSED_SERVICE => "missed service",

@@ -9,7 +9,8 @@
 //!
 //! The controller deals with them in their order, and says of each what has
 //! become of it. If it is late, it leaves some out and may say nothing of those:
-//! the next one that it does speak of shows which they were.
+//! the next one that it does speak of shows which they were. There may be no next
+//! one, if it was late for all of them: then it only says that it has nothing left.
 //!
 //! This only keeps count. The memory and the ring belong to the driver.
 
@@ -64,6 +65,9 @@ pub struct Packets<P> {
     arrived: usize,
     /// How many are on their way.
     under_way: usize,
+    /// Set when the controller has said that it was late, but not for which packet,
+    /// and has spoken of none since.
+    late: bool,
     counters: StreamCounters,
 }
 
@@ -76,6 +80,7 @@ impl<P: AsRef<[Packet]> + AsMut<[Packet]>> Packets<P> {
             first: 0,
             arrived: 0,
             under_way: 0,
+            late: false,
             counters: StreamCounters::default(),
         }
     }
@@ -118,21 +123,36 @@ impl<P: AsRef<[Packet]> + AsMut<[Packet]>> Packets<P> {
     /// TRB, and which TRB it was. One that is about none of the packets under way
     /// changes nothing.
     pub fn settle(&mut self, code: u8, residual: u32, trb: u64) -> Settled {
-        if matches!(code, completion::RING_UNDERRUN | completion::RING_OVERRUN) {
-            // It speaks of no packet.
-            self.counters.empty += 1;
-            return Settled::default();
-        }
         let oldest = self.arrived;
+        if matches!(code, completion::RING_UNDERRUN | completion::RING_OVERRUN) {
+            // It speaks of no packet: the controller has nothing left to do.
+            self.counters.empty += 1;
+            if !self.late || self.under_way == 0 {
+                return Settled::default();
+            }
+            // It was late for all that it had, and no event will come for those. If
+            // every place is taken, nobody can put in another packet that would show
+            // it, so the stream would stand still for good. The oldest is one of them
+            // for sure. The last may have been put in since, so the others wait for
+            // the next event.
+            let failure = self.finish(oldest, completion::MISSED_SERVICE, 0);
+            return self.settled(1, failure);
+        }
         let is_it = |distance: &usize| self.places.as_ref()[self.place(oldest + distance)].trb == trb;
         let Some(skipped) = (0..self.under_way).find(is_it) else {
+            self.late |= matches!(code, completion::MISSED_SERVICE | completion::NO_PING_RESPONSE);
             return Settled::default();
         };
+        self.late = false;
         for distance in 0..skipped {
             self.finish(oldest + distance, completion::MISSED_SERVICE, 0);
         }
         let failure = self.finish(oldest + skipped, code, residual);
-        let done = skipped + 1;
+        self.settled(skipped + 1, failure)
+    }
+
+    /// The `done` oldest packets that were on their way are so no more.
+    fn settled(&mut self, done: usize, failure: Option<u8>) -> Settled {
         self.under_way -= done;
         if self.to_host {
             self.arrived += done;
@@ -178,6 +198,7 @@ impl<P: AsRef<[Packet]> + AsMut<[Packet]>> Packets<P> {
     /// will do nothing more about them. Those that have arrived can still be read.
     pub fn forget_under_way(&mut self) {
         self.under_way = 0;
+        self.late = false;
     }
 }
 
@@ -234,6 +255,35 @@ mod tests {
         assert_eq!(packets.waiting(), 1);
         assert_eq!(packets.counters(), StreamCounters { moved: 1, missed: 4, empty: 0, failed: 0 });
         assert_eq!(packets.free_place(), Some(6));
+    }
+
+    #[test]
+    fn a_stream_goes_on_after_the_controller_was_late_for_all_of_it() {
+        for (to_host, nothing_left) in [(false, completion::RING_UNDERRUN), (true, completion::RING_OVERRUN)] {
+            let mut packets = Packets::new([Packet::default(); 3], to_host);
+            (1..=3).for_each(|number| packets.sent(number * 16, 192));
+            // It says that it was late, and not for which. Then it has nothing left
+            // to do. No event will come for any of the three, and whoever is to put
+            // in the next one waits for a place.
+            assert_eq!(packets.settle(MISSED, 0, 0), done(0));
+            assert_eq!(packets.settle(nothing_left, 0, 0), Settled { done: 1, failure: Some(MISSED) });
+            if to_host {
+                assert_eq!(packets.take(), Some((0, Err(MISSED))));
+            }
+            assert_eq!(packets.free_place(), Some(0));
+            assert_eq!(packets.counters(), StreamCounters { moved: 0, missed: 1, empty: 1, failed: 0 });
+            // Only one: the last of them may have been put in while the controller
+            // was saying so. The next that gets through shows what became of them.
+            packets.sent(64, 192);
+            assert_eq!(packets.settle(OK, 0, 64), done(3));
+            assert_eq!(packets.counters(), StreamCounters { moved: 1, missed: 3, empty: 1, failed: 0 });
+            // It is in time again: what is under way when the ring was empty for a
+            // moment has been put in since.
+            while packets.take().is_some() {}
+            packets.sent(80, 192);
+            assert_eq!(packets.settle(nothing_left, 0, 0), done(0));
+            assert_eq!(packets.settle(OK, 0, 80), done(1));
+        }
     }
 
     #[test]
@@ -300,8 +350,9 @@ mod tests {
             // Which packet is in which place.
             let mut holds = [0u64; 5];
             let mut next = 16u64;
+            let mut late = false;
             for _ in 0..100_000 {
-                match random(4) {
+                match random(5) {
                     0 | 1 => {
                         if let Some(place) = packets.free_place() {
                             assert!(under_way.len() + arrived.len() < 5);
@@ -319,6 +370,7 @@ mod tests {
                         let code = [OK, SHORT, BROKEN, MISSED][random(4) as usize];
                         let settled = packets.settle(code, 30, under_way[index]);
                         assert_eq!(settled.done as usize, index + 1);
+                        late = false;
                         for skipped in under_way.drain(..index) {
                             arrived.push_back((skipped, Err(MISSED)));
                         }
@@ -326,7 +378,23 @@ mod tests {
                         arrived.push_back((under_way.pop_front().unwrap(), result));
                         assert_eq!(settled.failure, result.err());
                     }
-                    2 => assert_eq!(packets.settle(OK, 0, 0xDEAD0), done(0)),
+                    2 => {
+                        assert_eq!(packets.settle(OK, 0, 0xDEAD0), done(0));
+                        assert_eq!(packets.settle(completion::RING_UNDERRUN, 0, 0), done(0));
+                    }
+                    3 => {
+                        // It was late, and has nothing left. Without the first, the
+                        // second says nothing about what is under way.
+                        let says_so = random(2) == 0;
+                        if says_so {
+                            assert_eq!(packets.settle(MISSED, 0, 0), done(0));
+                        }
+                        let settled = packets.settle(completion::RING_OVERRUN, 0, 0);
+                        late |= says_so;
+                        let oldest = if late { under_way.pop_front() } else { None };
+                        assert_eq!(settled.done, oldest.is_some() as u16);
+                        arrived.extend(oldest.map(|oldest| (oldest, Err(MISSED))));
+                    }
                     _ if to_host => {
                         let expected = arrived.pop_front();
                         let taken = packets.take().map(|(place, result)| (holds[place], result));
