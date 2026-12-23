@@ -69,8 +69,11 @@ usb-plug network
 wait-serial "[ INFO ] USB device on port 6 is not used: RNDIS/QEMU USB Network Device [0525:a4a2], full-speed, communication" 20
 usb-unplug network
 sleep 1500
+
+# A hub with nothing on it. (b-usb-hub is about what is behind one.)
 usb-plug hub
-wait-serial "[ WARN ] USB hub on port 5 (QEMU USB Hub [0409:55aa], full-speed) — hubs are not supported; the devices behind it are not reached" 20
+wait-serial "[  OK  ] Detected USB device on port 5: QEMU USB Hub [0409:55aa], full-speed, hub" 20
+wait-serial "[  OK  ] Started USB hub on port 5 (8 ports, tier 1)" 20
 line "echo four"
 wait-serial "shell! echo four\nshell| four\nshell? /> " 20
 
@@ -81,6 +84,7 @@ expect-serial "[  OK  ] Stopped USB mouse driver"
 expect-serial "[  OK  ] Stopped PS/2 keyboard driver"
 expect-serial "[  OK  ] Stopped PS/2 mouse driver"
 expect-serial "[  OK  ] Stopped USB task"
+expect-serial "[  OK  ] Stopped USB hub driver"
 expect-serial "[  OK  ] Stopped USB controller at 00:02.0"
 expect-serial "Powering off: entering ACPI sleep state S5"
 reject-serial "[FAILED]"

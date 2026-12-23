@@ -1,0 +1,86 @@
+# A USB hub with a keyboard and a mouse on it. QEMU's hub is one of USB 1 with
+# eight ports, so everything behind it works at full speed. There is no PS/2
+# keyboard and no PS/2 mouse: what arrives came through the hub.
+#
+# What is behind a hub must be found while the system starts, and be used like
+# a device next to it. Later one of them is pulled out and put back somewhere
+# else, with nothing said about the others; then the hub goes with everything
+# on it, while a key is held down, and comes back.
+option features test-mirror,start-windows
+option usb hub@1 keyboard@1.1 mouse@1.8
+option qemu -machine i8042=off
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+expect-serial "[  OK  ] Detected USB device on port 5: QEMU USB Hub [0409:55aa], full-speed, hub"
+expect-serial "[  OK  ] Started USB hub on port 5 (8 ports, tier 1)"
+expect-serial "[  OK  ] Detected USB device on port 5-1: QEMU USB Keyboard [0627:0001], full-speed, keyboard"
+expect-serial "[  OK  ] Detected USB device on port 5-8: QEMU USB Mouse [0627:0001], full-speed, mouse"
+expect-serial "[  OK  ] Enumerated USB devices (3 connected, 3 in use, 8 ports, 1 hub)"
+expect-serial "[  OK  ] Started USB keyboard driver for the device on port 5-1 (boot protocol, US layout)"
+expect-serial "[  OK  ] Started USB mouse driver for the device on port 5-8 (boot protocol, US layout)"
+expect-serial "[  OK  ] Started input subsystem (keyboard: yes, mouse: yes, queue for 256 events)"
+line "echo one"
+wait-serial "shell! echo one\nshell| one\nshell? /> " 20
+# The third row of the explorer.
+mouse-to 325 194
+mouse-click
+wait-serial "explorer| /Home: 3 items, selected Pictures" 20
+key alt-tab
+
+# The mouse goes, and is put into another port. The keyboard is not touched.
+usb-unplug mouse@1.8
+wait-serial "[ INFO ] USB device on port 5-8 was removed: QEMU USB Mouse [0627:0001], mouse" 20
+line "echo two"
+wait-serial "shell! echo two\nshell| two\nshell? /> " 20
+usb-plug mouse@1.3
+wait-serial "[  OK  ] Detected USB device on port 5-3: QEMU USB Mouse [0627:0001], full-speed, mouse" 20
+wait-serial "[  OK  ] Started USB mouse driver for the device on port 5-3 (boot protocol, US layout)" 20
+# The second row.
+mouse-to 325 176
+mouse-click
+wait-serial "explorer| /Home: 3 items, selected Documents" 20
+key alt-tab
+sleep 300
+shot b-usb-hub
+
+# Something DuffOS has no driver for is named and left alone, there as well.
+usb-plug tablet@1.4
+wait-serial "[ INFO ] USB device on port 5-4 is not used: QEMU USB Tablet [0627:0001], full-speed, input device without the boot protocol" 20
+usb-unplug tablet@1.4
+sleep 1500
+
+# The hub goes while a key is held down on the keyboard behind it. The key must
+# not go on repeating.
+type "echo "
+monitor "sendkey q 3000"
+sleep 300
+usb-unplug hub@1
+wait-serial "[ INFO ] USB device on port 5 was removed: QEMU USB Hub [0409:55aa], hub" 20
+wait-serial "[ INFO ] USB device on port 5-1 was removed: QEMU USB Keyboard [0627:0001], keyboard" 20
+wait-serial "[ INFO ] USB device on port 5-3 was removed: QEMU USB Mouse [0627:0001], mouse" 20
+sleep 3000
+
+# It comes back, on another port of the computer and with nothing on it.
+usb-plug hub@2
+wait-serial "[  OK  ] Detected USB device on port 6: QEMU USB Hub [0409:55aa], full-speed, hub" 20
+wait-serial "[  OK  ] Started USB hub on port 6 (8 ports, tier 1)" 20
+usb-plug keyboard@2.5
+wait-serial "[  OK  ] Detected USB device on port 6-5: QEMU USB Keyboard [0627:0001], full-speed, keyboard" 20
+wait-serial "[  OK  ] Started USB keyboard driver for the device on port 6-5 (boot protocol, US layout)" 20
+usb-plug mouse@2.6
+wait-serial "[  OK  ] Started USB mouse driver for the device on port 6-6 (boot protocol, US layout)" 20
+type "three"
+key ret
+wait-serial "shell! echo qthree\nshell| qthree\nshell? /> " 20
+
+line "shutdown"
+wait-exit 60
+expect-serial "[  OK  ] Stopped USB keyboard driver"
+expect-serial "[  OK  ] Stopped USB mouse driver"
+expect-serial "[  OK  ] Stopped USB task"
+expect-serial "[  OK  ] Stopped USB hub driver"
+expect-serial "[  OK  ] Stopped USB controller at 00:02.0"
+expect-serial "Powering off: entering ACPI sleep state S5"
+reject-serial "[ WARN ]"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

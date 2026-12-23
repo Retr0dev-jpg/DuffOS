@@ -1,0 +1,37 @@
+# The hub is pulled out in the middle of a request to the disk behind it, which is
+# the one DuffOS was started from. The keyboard was on that hub too.
+#
+# The disk itself cannot say any more that it is gone, and neither can its port:
+# the hub had to say that. So whoever waits for the disk has to be told when the
+# hub goes, and not when the time for the request is over. A keyboard that is
+# plugged in directly then has the last word.
+option features test-mirror,start-windows
+option disk-bus usb@1.3
+option usb hub@1 keyboard@1.1
+option qemu -machine i8042=off
+wait-serial "shell? /> " 240
+wait-log "explorer| /Home: 3 items" 60
+line "sync"
+wait-serial "shell? /> " 60
+
+monitor "block_set_io_throttle disk0 0 64 0 0 0 0"
+line "cat samples/numbers.txt"
+sleep 3000
+usb-unplug hub@1
+wait-serial "[ INFO ] USB device on port 5 was removed: QEMU USB Hub [0409:55aa], hub" 5
+wait-serial "[ INFO ] USB device on port 5-1 was removed: QEMU USB Keyboard [0627:0001], keyboard" 1
+wait-serial "[ INFO ] USB device on port 5-3 was removed: QEMU USB HARDDRIVE [46f4:0001], mass storage" 1
+wait-serial "[ WARN ] Disk 0 — its USB device was removed; what was not written to it yet is lost" 1
+wait-serial "shell| cat: samples/numbers.txt: disk error (device is no longer connected)" 3
+wait-serial "shell? /> " 20
+
+usb-plug keyboard
+wait-serial "[  OK  ] Started USB keyboard driver for the device on port 6 (boot protocol, US layout)" 20
+line "shutdown"
+wait-exit 90
+expect-serial "[  OK  ] Stopped USB task"
+expect-serial "[  OK  ] Stopped USB controller at 00:02.0"
+expect-serial "Powering off: entering ACPI sleep state S5"
+reject-serial "device did not respond"
+reject-serial "Stopped USB hub driver"
+reject-serial "kernel panic"

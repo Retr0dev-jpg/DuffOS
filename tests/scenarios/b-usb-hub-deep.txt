@@ -1,0 +1,70 @@
+# Five USB hubs in a row, which is as many as USB allows, with a keyboard on the
+# last one and one more next to the third hub. The PS/2 keyboard stays, so that
+# there is always one that works.
+#
+# The first hub reaches the second one, and so on: each has to be started before
+# there is anything behind it to find. A hub that is pulled out of the middle
+# takes what is behind it along, whatever is next to it goes on, and the first
+# one takes everything.
+option features test-mirror,start-windows
+option usb hub@1 hub@1.1 hub@1.1.2 hub@1.1.2.1 hub@1.1.2.1.8 keyboard@1.1.2.1.8.3 mouse@1.1.3
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+expect-serial "[  OK  ] Started USB hub on port 5 (8 ports, tier 1)"
+expect-serial "[  OK  ] Started USB hub on port 5-1 (8 ports, tier 2)"
+expect-serial "[  OK  ] Started USB hub on port 5-1-2 (8 ports, tier 3)"
+expect-serial "[  OK  ] Started USB hub on port 5-1-2-1 (8 ports, tier 4)"
+expect-serial "[  OK  ] Started USB hub on port 5-1-2-1-8 (8 ports, tier 5)"
+expect-serial "[  OK  ] Enumerated USB devices (7 connected, 7 in use, 8 ports, 5 hubs)"
+expect-serial "[  OK  ] Started USB keyboard driver for the device on port 5-1-2-1-8-3 (boot protocol, US layout)"
+expect-serial "[  OK  ] Started USB mouse driver for the device on port 5-1-3 (boot protocol, US layout)"
+line "echo one"
+wait-serial "shell! echo one\nshell| one\nshell? /> " 20
+
+# The third hub is pulled out of the second one, while a key is held down on the
+# keyboard at the far end.
+type "echo "
+monitor "sendkey q 3000"
+sleep 300
+usb-unplug hub@1.1.2
+wait-serial "[ INFO ] USB device on port 5-1-2 was removed: QEMU USB Hub [0409:55aa], hub" 20
+wait-serial "[ INFO ] USB device on port 5-1-2-1 was removed: QEMU USB Hub [0409:55aa], hub" 20
+wait-serial "[ INFO ] USB device on port 5-1-2-1-8 was removed: QEMU USB Hub [0409:55aa], hub" 20
+wait-serial "[ INFO ] USB device on port 5-1-2-1-8-3 was removed: QEMU USB Keyboard [0627:0001], keyboard" 20
+sleep 3000
+# The PS/2 keyboard has the rest, and the mouse next to the third hub works.
+type "two"
+key ret
+wait-serial "shell! echo qtwo\nshell| qtwo\nshell? /> " 20
+mouse-to 325 194
+mouse-click
+wait-serial "explorer| /Home: 3 items, selected Pictures" 20
+key alt-tab
+
+# Another hub in its place, and a keyboard behind that.
+usb-plug hub@1.1.2
+wait-serial "[  OK  ] Started USB hub on port 5-1-2 (8 ports, tier 3)" 20
+usb-plug keyboard@1.1.2.4
+wait-serial "[  OK  ] Started USB keyboard driver for the device on port 5-1-2-4 (boot protocol, US layout)" 20
+line "echo three"
+wait-serial "shell! echo three\nshell| three\nshell? /> " 20
+
+# The first hub goes, and all that was behind it.
+usb-unplug hub@1
+wait-serial "[ INFO ] USB device on port 5 was removed: QEMU USB Hub [0409:55aa], hub" 20
+wait-serial "[ INFO ] USB device on port 5-1 was removed: QEMU USB Hub [0409:55aa], hub" 20
+wait-serial "[ INFO ] USB device on port 5-1-2 was removed: QEMU USB Hub [0409:55aa], hub" 20
+wait-serial "[ INFO ] USB device on port 5-1-2-4 was removed: QEMU USB Keyboard [0627:0001], keyboard" 20
+wait-serial "[ INFO ] USB device on port 5-1-3 was removed: QEMU USB Mouse [0627:0001], mouse" 20
+line "echo four"
+wait-serial "shell! echo four\nshell| four\nshell? /> " 20
+
+line "shutdown"
+wait-exit 60
+expect-serial "[  OK  ] Stopped USB task"
+expect-serial "[  OK  ] Stopped USB controller at 00:02.0"
+expect-serial "Powering off: entering ACPI sleep state S5"
+reject-serial "Stopped USB hub driver"
+reject-serial "[ WARN ]"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

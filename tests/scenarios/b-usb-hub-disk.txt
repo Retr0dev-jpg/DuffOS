@@ -1,0 +1,56 @@
+# DuffOS is started from a USB stick behind a hub, with the keyboard and the
+# mouse on the same hub. There is nothing else: no SATA disk and no PS/2
+# controller.
+#
+# The firmware finds the stick through the hub, and so must the system, before
+# it looks for its disk. A second stick on the same hub is pulled out, and
+# the first one goes on. (QEMU's hub works at full
+# speed, a megabyte in a second, so it is little that is read and written.)
+option features test-mirror,start-windows
+option disk-bus usb@1.3
+option disk-size 512
+option target-disk 64 usb@1.4
+option usb hub@1 keyboard@1.1 mouse@1.2
+option qemu -machine i8042=off
+# With two disks the firmware is told which one to try first, and the one for
+# virtual machines does not know what to make of a disk behind a hub then. So it
+# comes to its command line and is told by hand. (With one disk it finds its way
+# alone: b-usb-hub-lost.)
+wait-serial "Shell> " 120
+line "map -r"
+wait-serial "Shell> " 60
+line "fs0:\\EFI\\BOOT\\BOOTX64.EFI"
+wait-serial "shell? /> " 240
+wait-log "explorer| /Home: 3 items" 60
+expect-serial "[  OK  ] Started USB hub on port 5 (8 ports, tier 1)"
+expect-serial "[  OK  ] Detected USB device on port 5-3: QEMU USB HARDDRIVE [46f4:0001], full-speed, mass storage"
+expect-serial "[  OK  ] Enumerated USB devices (5 connected, 5 in use, 8 ports, 1 hub)"
+expect-serial "[  OK  ] Detected USB disk on port 5-3 as disk 0 (QEMU QEMU HARDDISK, 512.0 MiB, 1048576 sectors)"
+expect-serial "[  OK  ] Detected USB disk on port 5-4 as disk 1 (QEMU QEMU HARDDISK, 64.0 MiB, 131072 sectors)"
+expect-serial "[  OK  ] Started storage driver (USB, 2 disks)"
+expect-serial "[  OK  ] Started input subsystem (keyboard: yes, mouse: yes, queue for 256 events)"
+line "cat samples/hello.txt"
+wait-serial "shell| Hello from DuffOS!" 60
+wait-serial "shell? /> " 20
+line "echo written through a hub > note.txt"
+wait-serial "shell? /> " 60
+
+usb-unplug target
+wait-serial "[ INFO ] USB device on port 5-4 was removed: QEMU USB HARDDRIVE [46f4:0001], mass storage" 20
+wait-serial "[ WARN ] Disk 1 — its USB device was removed; what was not written to it yet is lost" 5
+line "cat note.txt"
+wait-serial "shell| written through a hub\nshell? /> " 60
+mouse-to 325 194
+mouse-click
+wait-serial "explorer| /Home: 3 items, selected Pictures" 20
+key alt-tab
+
+line "shutdown"
+wait-exit 120
+expect-serial "[  OK  ] Stopped disk 0 (QEMU QEMU HARDDISK on USB port 5-3; write cache flushed, stopped)"
+expect-serial "[FAILED] Stopping disk 1 (QEMU QEMU HARDDISK on USB port 5-4) — device is no longer connected"
+expect-serial "[  OK  ] Stopped USB hub driver"
+expect-serial "Powering off: entering ACPI sleep state S5"
+reject-serial "kernel panic"
+host-ls "/"
+host-file "/note.txt" "written through a hub"
