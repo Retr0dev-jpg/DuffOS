@@ -8,7 +8,10 @@
 //! * [`view`]: `/Home` is the home folder of whoever is signed in,
 //! * [`rules`]: which files a program may use, and what else,
 //! * [`asks`]: the words a program asks for permissions with,
-//! * [`grants`]: files the user has pointed at.
+//! * [`grants`]: files the user has pointed at,
+//! * [`users`]: who uses this computer, and the file that says so,
+//! * [`homes`]: what happens on the disk when users come and go,
+//! * [`delay`]: how long one waits after wrong passwords.
 //!
 //! There is no cryptography here: whether a password is the right one, the
 //! crate `duffos-secrets` says.
@@ -16,15 +19,19 @@
 //! # What is never left open
 //!
 //! What nobody knows is a no. A path no rule names needs a permission; a volume
-//! that does not answer when it is asked for a name makes the call fail.
+//! that does not answer when it is asked for a name makes the call fail; a list
+//! of users that cannot be read does not mean that there are none.
 
 #![cfg_attr(not(test), no_std)]
 
 extern crate alloc;
 
 pub mod asks;
+pub mod delay;
 pub mod grants;
+pub mod homes;
 pub mod rules;
+pub mod users;
 pub mod view;
 
 #[cfg(test)]

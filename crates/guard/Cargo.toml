@@ -3,7 +3,7 @@ name = "duffos-guard"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
-description = "Who may do what: whose files are shown, what a program may reach, and what it has to ask for."
+description = "Who may do what: the users of a computer, their folders, what a program may reach, and what it has to ask for. No cryptography."
 
 [dependencies]
 # Paths, how names are compared, and what a volume can do.

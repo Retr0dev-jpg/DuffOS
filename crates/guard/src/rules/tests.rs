@@ -3,7 +3,6 @@ use std::format;
 use std::string::{String, ToString};
 use std::vec::Vec;
 
-use duffos_fs::fat32::Fat32;
 use duffos_fs::{FileSystem, FsError};
 
 use super::*;
@@ -272,9 +271,7 @@ const SPELLINGS: [(&str, &str, &str); 34] = [
 
 /// Reads the file at a disk path, if the volume finds one.
 fn open(volume: &mut TestVolume, path: &str) -> Option<String> {
-    let mut bytes = [0; 300];
-    let length = volume.read_at(path, 0, &mut bytes).ok()?;
-    Some(String::from_utf8(bytes[..length].to_vec()).unwrap())
+    testing::read(volume, path).ok().map(|bytes| String::from_utf8(bytes).unwrap())
 }
 
 #[test]
@@ -337,17 +334,21 @@ fn a_short_name_need_not_look_like_one() {
     let mut volume = volume(&WITH_USERS);
     volume.unmount().unwrap();
     let mut disk = volume.into_device();
-    let bytes = disk.as_mut_slice();
     let sum = |name: &[u8]| name.iter().fold(0u8, |sum, byte| sum.rotate_right(1).wrapping_add(*byte));
     let (old, new) = (b"RANDOM~1   ", b"SEEDFILE   ");
-    let places: Vec<usize> = (0..bytes.len()).step_by(32).filter(|&at| bytes[at..].starts_with(old)).collect();
+    let mut places = Vec::new();
+    for sector in disk.changed.values_mut() {
+        for at in (32..sector.len()).step_by(32).filter(|&at| sector[at..].starts_with(old)).collect::<Vec<_>>() {
+            sector[at..at + 11].copy_from_slice(new);
+            // The long name before it belongs to it by the sum of the short one.
+            let before = at - 32;
+            assert_eq!((sector[before + 11], sector[before + 13]), (0x0f, sum(old)));
+            sector[before + 13] = sum(new);
+            places.push(at);
+        }
+    }
     assert_eq!(places.len(), 1);
-    bytes[places[0]..places[0] + 11].copy_from_slice(new);
-    // The long name before it belongs to it by the sum of the short one.
-    let before = places[0] - 32;
-    assert_eq!((bytes[before + 11], bytes[before + 13]), (0x0f, sum(old)));
-    bytes[before + 13] = sum(new);
-    let mut volume = Fat32::mount(disk, || duffos_fs::Timestamp { year: 2026, month: 1, day: 1, hour: 0, minute: 0, second: 0 }).unwrap();
+    let mut volume = testing::mount(disk);
     assert_eq!(open(&mut volume, "/System/SEEDFILE").as_deref(), Some("/System/random seed"));
 
     let anna = View::of_user(1, "anna");
