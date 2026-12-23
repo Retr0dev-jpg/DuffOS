@@ -230,6 +230,23 @@ impl Device {
         is_awake
     }
 
+    /// Does not let the link of a device of PCI Express sleep. Returns whether
+    /// it could have before.
+    pub fn keep_link_awake(&self) -> bool {
+        let Some(offset) = layout::link_control(self.reader()) else {
+            return false;
+        };
+        let before = self.location.read32(offset);
+        let awake = layout::link_awake(before);
+        if before & 0xFFFF == awake {
+            return false;
+        }
+        // SAFETY: the register is that of the capability. The link is only
+        // asked for less than it could do.
+        unsafe { self.location.write32(offset, awake) };
+        true
+    }
+
     /// Reads the configuration space for the functions of `duffos_kcore::pci`.
     fn reader(&self) -> impl Fn(u8) -> u32 + Copy {
         let location = self.location;

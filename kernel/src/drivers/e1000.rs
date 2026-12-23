@@ -69,6 +69,10 @@ impl adapter::Model for Model {
 
     fn start(&'static self, device: &Device) -> Result<Box<dyn Adapter>, StartError> {
         let regs = adapter::registers(device, reg::END)?;
+        // A known fault of the 82571 to 82574 and the 82583.
+        if self.family == Family::Express {
+            adapter::keep_link_awake(device);
+        }
         let place = Place::Pci(device.location);
         match E1000::start(regs.clone(), self, place) {
             Ok(adapter) => Ok(Box::new(adapter)),

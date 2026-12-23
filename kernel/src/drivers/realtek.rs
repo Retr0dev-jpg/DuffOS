@@ -120,6 +120,9 @@ impl adapter::Model for Model {
 
     fn start(&'static self, device: &Device) -> Result<Box<dyn Adapter>, StartError> {
         let regs = adapter::registers(device, self.family.registers())?;
+        // The older versions get lost in it, now and then with the whole
+        // computer. Which of the later ones do not is not known here.
+        adapter::keep_link_awake(device);
         let place = Place::Pci(device.location);
         let chip = Chip::new(regs.clone(), self.family);
         if let Some(version) = chip.version() {

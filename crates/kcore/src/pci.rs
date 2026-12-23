@@ -371,6 +371,31 @@ pub const fn in_power_state(control: u32, state: u8) -> u32 {
     control & 0x7FFF & !POWER_STATE | state as u32 & POWER_STATE
 }
 
+/// The register that says how a device of PCI Express handles its link: the
+/// two wires each way between it and the chipset. `None` for one that is part
+/// of the chipset, and has no link.
+pub fn link_control(read: impl Fn(u8) -> u32) -> Option<u8> {
+    let offset = capabilities(&read).find(|entry| entry.id == capability::EXPRESS)?.offset;
+    if has_link(read(offset)) { offset.checked_add(0x10) } else { None }
+}
+
+/// What is written there so that the link does not sleep while there is nothing
+/// to send (the states L0s and L1 of ASPM), nor its clock is stopped, by what
+/// stands there.
+pub const fn link_awake(control: u32) -> u32 {
+    const MAY_SLEEP: u32 = 0b11;
+    const CLOCK_MAY_STOP: u32 = 1 << 8;
+    // In the upper half are marks that a one takes back.
+    control & 0xFFFF & !(MAY_SLEEP | CLOCK_MAY_STOP)
+}
+
+/// Whether a device of PCI Express has a link, by the first register of the
+/// capability: end points, ports, and bridges to the older PCI; not what is part
+/// of the chipset.
+const fn has_link(first: u32) -> bool {
+    matches!(first >> 20 & 0xF, 0 | 1 | 4..=8)
+}
+
 /// A register of the configuration space that somebody has set and that is
 /// gone when the device is reset or sleeps without power.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -468,9 +493,7 @@ fn kept_of(entry: Capability, first: u32) -> [Option<Kept>; 6] {
             let version = first >> 16 & 0xF;
             let kind = first >> 20 & 0xF;
             let has_slot = first & 1 << 24 != 0;
-            // End points, ports, and bridges to the older PCI; not what is
-            // part of the chipset and has no link.
-            let has_link = matches!(kind, 0 | 1 | 4..=8);
+            let has_link = has_link(first);
             let is_port_down = matches!(kind, 4 | 6 | 8);
             let is_root = matches!(kind, 4 | 10);
             // The control registers are lower halves. Above each are the
@@ -746,6 +769,21 @@ mod tests {
         // Asleep; may wake the computer, and has done it.
         assert_eq!(in_power_state(0x1234_810B, 0), 0x0108);
         assert_eq!(in_power_state(0x1234_8108, 3), 0x010B);
+    }
+
+    #[test]
+    fn a_link_is_kept_awake_where_there_is_one() {
+        // Part of the chipset.
+        assert_eq!(link_control(reader(&recorded::NVME)), None);
+        assert_eq!(link_control(reader(&recorded::E1000)), None);
+        assert_eq!(link_control(reader(&recorded::ROOT_PORT)), Some(0x64));
+        // The same adapter behind a port.
+        let mut space = recorded::E1000E;
+        space[0xE0 / 4] = 0x0001_A010;
+        assert_eq!(link_control(reader(&space)), Some(0xF0));
+        // Both states and the clock, with the marks of the link above.
+        assert_eq!(link_awake(0xC011_0143), 0x0040);
+        assert_eq!(link_awake(0x1011_0040), 0x0040);
     }
 
     #[test]

@@ -182,6 +182,18 @@ pub fn registers(device: &Device, bytes: usize) -> Result<MmioRegion, StartError
     unsafe { MmioRegion::map(address, bytes) }.map_err(|_| StartError::Map)
 }
 
+/// For a driver of an adapter that is known to fail when its link on PCI Express
+/// goes to sleep between two frames, which the firmware may have allowed: does
+/// not let it.
+pub fn keep_link_awake(device: &Device) {
+    if device.keep_link_awake() {
+        log_info!(
+            "The PCI Express link of the network adapter at {} does not go to sleep any more (ASPM), which this kind of adapter does not bear",
+            device.location
+        );
+    }
+}
+
 /// For a driver: changes registers the way its kind of adapter wants it.
 pub fn change(regs: &MmioRegion, changes: &[Change]) {
     for change in changes {
