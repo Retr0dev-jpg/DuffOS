@@ -12,14 +12,6 @@ option disk-size 512
 option target-disk 64 usb@1.4
 option usb hub@1 keyboard@1.1 mouse@1.2
 option qemu -machine i8042=off
-# With two disks the firmware is told which one to try first, and the one for
-# virtual machines does not know what to make of a disk behind a hub then. So it
-# comes to its command line and is told by hand. (With one disk it finds its way
-# alone: b-usb-hub-lost.)
-wait-serial "Shell> " 120
-line "map -r"
-wait-serial "Shell> " 60
-line "fs0:\\EFI\\BOOT\\BOOTX64.EFI"
 wait-serial "shell? /> " 240
 wait-log "explorer| /Home: 3 items" 60
 expect-serial "[  OK  ] Started USB hub on port 5 (8 ports, tier 1)"

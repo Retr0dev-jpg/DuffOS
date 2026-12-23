@@ -239,11 +239,15 @@ impl Disks {
         };
 
         // The firmware is told what to start from where there is a choice:
-        // the CD drive before the disk, the disk before the further ones.
+        // the CD drive before the disk, the disk before the further ones. The one
+        // for virtual machines does not know what is meant if one of them is a
+        // disk behind a USB hub, and may start none of them then. So it is left to
+        // find the system by itself.
         let drives = usize::from(cd.is_some()) + usize::from(first.is_some()) + self.targets.len();
+        let is_understood = !self.on_usb().0.into_iter().flatten().any(|port| port.is_behind_a_hub());
         let mut place = 0..;
         let mut boot_order = || match place.next() {
-            Some(index) if drives > 1 => format!(",bootindex={index}"),
+            Some(index) if drives > 1 && is_understood => format!(",bootindex={index}"),
             _ => String::new(),
         };
 
@@ -362,6 +366,14 @@ mod tests {
         let disks = Disks { bus: Bus::parse("usb@1.3").unwrap(), ..Disks::default() };
         assert_eq!(arguments(&disks)[3], "usb-storage,id=usb-disk,drive=disk0,bus=xhci.0,port=1.3");
         assert_eq!(disks.on_usb(), (vec![usb::Port::parse("1.3")], false));
+        // The firmware is told what to try first, unless one is behind a hub.
+        for (bus, told) in [("usb@1", true), ("usb@1.4", false)] {
+            let further = target(0, Bus::parse(bus).unwrap());
+            let disks = Disks { targets: vec![further], ..Disks::default() };
+            assert!(arguments(&disks).iter().all(|argument| {
+                !argument.contains("bus=") || argument.contains("bootindex=") == told
+            }));
+        }
         // The bus of a disk that is not there does not count.
         let disks = Disks { media: Media::Iso, bus: Bus::Usb2, ..Disks::default() };
         assert_eq!(disks.on_usb(), (vec![], false));

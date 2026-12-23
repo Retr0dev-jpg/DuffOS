@@ -12,8 +12,8 @@ use crate::Result;
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Usb {
     /// The devices on the ports, by the names of [`DEVICES`], and with their
-    /// places if they have one. `None` for a machine without a USB controller, which it has anyway if one of its
-    /// disks is a USB disk.
+    /// places if they have one. `None` for a machine without a USB controller,
+    /// which it has anyway if one of its disks is a USB disk.
     pub devices: Option<Vec<String>>,
     /// How its controller interrupts, by the names of [`INTERRUPTS`]. `None`
     /// is the first of them.
@@ -88,10 +88,14 @@ impl Port {
         &self.numbers[..self.count]
     }
 
+    pub(super) fn is_behind_a_hub(&self) -> bool {
+        self.count > 1
+    }
+
     /// The port of the hub that this one belongs to; `None` for a port of the
     /// controller.
     fn of_the_hub(&self) -> Option<Self> {
-        (self.count > 1).then(|| {
+        self.is_behind_a_hub().then(|| {
             let mut hub = *self;
             hub.count -= 1;
             hub.numbers[hub.count] = 0;
