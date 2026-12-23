@@ -13,10 +13,19 @@ tested on the build machine:
 cargo test
 ```
 
-1312 tests. (Six more are named as ignored: examples in the documentation of
-the SDK, which are written to be read and not run.) The programs themselves
-have nothing the build machine could run; the tool of their folder has 9
-tests of its own (`cargo test` in `DuffOS Apps`).
+1724 tests, 412 of them in eight crates that are written ahead for phases to
+come and that nothing uses yet. The programs themselves have nothing the
+build machine could run; the tool of their folder has 9 tests of its own
+(`cargo test` in `DuffOS Apps`).
+
+Sixteen more are named as ignored. Six are examples in the documentation of
+the SDK, which are written to be read and not run. The other ten are in
+those eight crates and are run by hand after a change in what they look at,
+because they take from one to thirteen minutes each, or print a table:
+
+```
+cargo test --release -p duffos-hid -- --ignored    # the same for audio, guard, archive, calc and picture
+```
 
 | Crate | What its tests cover |
 |-------|----------------------|
@@ -38,6 +47,24 @@ tests of its own (`cargo test` in `DuffOS Apps`).
 | `duffos-sdk` | the parts of the SDK that are not system calls: the arguments of a program taken apart, a listing of the registry and of a folder read from the bytes the kernel hands over, the note `program!` builds; what is carried with the mouse as the bytes that cross the border and back, the numbers of the four answers to a drop, a label cut at a whole character, and the six pixels a pointer goes before a thing goes with it; what a processor can do, by its own answers and by what the system has switched on; the functions for memory that a program with floating-point numbers brings itself, held against others; a notification as the bytes that cross the border |
 | `xtask` | where each program goes on the volume, the note of a program of the system held against the system's list, a package made for a path that ends with `.duff`; the scenario parser, with every option and step there once and described at the top of its file; `{n}` and `{n:<name>}` in the texts that are looked for; the machine of a scenario as QEMU is told, with its processors, its disks and its network; what a scenario needs of QEMU; every scenario of the repository read and divided into six parts, each in one part and those of `option keep-image` with the one before them; `--part` and `--jobs` as they are written, the number of machines for a number of processors, their folders, the name of a kernel for a set of features, the lines of a scenario kept until it ends, and the scenarios a chosen one brings along; the source of the kernel read for assembly that lets the compiler move accesses to memory across it (`tests/barriers.rs`); the font files, with every character of the font, and what is drawn from one of them; every text of the system and of the programs with its translation in each language there is, and every character of a translation in the font; the released programs in `tests/frozen` against their sums; the disk image layout, the correction of the folders `fatfs` writes, every structure of the ISO image that a firmware or another system reads, the texts of the release packages; the network of the scenarios (`lab.rs`): its steps read, frames taken apart at their lengths, the name server and the web server by their answers, and a guest made of `smoltcp` on a clock of its own that gets an address, has its lease renewed, loses it and gives it back, asks for names, the time and files, is connected to, and gets no answer at all from a lab that is mute; the options and steps a file of `script/` offers, held against its description; when a machine rests; a wait that found an old text; a disk divided as Windows divides it; and, in the source of the kernel, that it waits at each of the places where a program has named an address and a processor could guess on |
 
+The eight crates that are written ahead. Neither the kernel nor a program
+uses them yet, so no scenario runs any of them, and none of them has met
+real hardware:
+
+| Crate | What its tests cover |
+|-------|----------------------|
+| `duffos-hid` | what a keyboard, a mouse, a tablet, a pen, a touch screen and a touchpad say about their reports, and what is made of the reports: keys that go down and up again, in a list or with a bit for each, the largest numbers a list can hold, buttons and movements of every width, fingers that come and go, a hand that rests on the screen; every descriptor cut off at every length, 100,000 damaged ones and 100,000 devices that make no sense, each with reports by chance: nothing stays pressed when everything is let go, and nothing is read outside of a report |
+| `duffos-audio` | the sum of up to 32 streams against the one in floating point, levels that change without a click, every sample in five kinds of numbers, how far each pair of rates is from the exact result, tones; the tables in the source, which are made again with a sine and a logarithm; the way of a sound through a codec of Intel HD Audio, on dumps of codecs (`tests/dumps`): a small model of a codec does what it is told, and is asked what is heard where, and how loud. Six of the dumps are those of QEMU, taken from its program file. Seven are made up, and say so in their first line; none is that of a real codec. Then 21,000 of these dumps with wrong bits in them, and codecs made up by chance |
+| `duffos-secrets` | the examples of the standards for Argon2id and XChaCha20-Poly1305; a key area that another program has made by the description of it; every bit of such an area turned round, its writing cut off 5000 times, each time with a copy left that opens the disk; every wrong sign and every swap of neighbours in a recovery key; that the memory a password was worked through is empty afterwards. The computer that builds has instructions for ciphers and its tests use them, so these are run a second time with the forms the kernel gets, and compiled for the kernel and for programs (`tests/targets.rs`) |
+| `duffos-crypt` | the examples of IEEE 1619, what OpenSSL and another implementation make of the same data; every request of every length at every place beside a plain disk; a power cut, which leaves what it leaves of a plain disk; the wrong key; and a whole volume with its key area, of which neither a name nor a text can be found in the image |
+| `duffos-guard` | the verdict about 74 paths for seven programs, with accounts, without and with nobody signed in; other spellings of a protected file on a real FAT32 volume (short names, `..`, upper and lower case); 6000 paths by chance against the rules that hold today; the list of users cut and damaged at every byte; users who come and go, with the power cut after every step and every sector; the panel that asks, in every size and both palettes, by keys and by mouse, with events by chance: nothing is answered that was not asked. `DUFFOS_PICTURES=<folder> cargo test -p duffos-guard --test panel` writes every question as a picture |
+| `duffos-archive` | 20 archives that other programs have made (`tests/samples`), cut at every place and with every bit turned round: an error or the right bytes; trees of files packed by `zip`, `tar`, `jar` and Python and unpacked here, and the other way round; names that lead elsewhere, lengths that lie, an archive that would unpack to far more than it says; whatever the names are, every file lands in the folder on a FAT32 volume and none on another |
+| `duffos-calc` | each operation to the last of its fifty digits against Python, angles against `bc`, whole terms by chance against Python, also in the four bases of whole numbers; the same 319 terms with their results in a file (`tests/results.txt`) for a computer without the two; any text at all, which gives a result or an error |
+| `duffos-picture` | 77 small pictures of every kind the four formats have (`tests/samples`), compared pixel by pixel; each cut at every place and with 2000 wrong bits; pictures by chance against Pillow, ImageMagick and ffmpeg; that reading takes no more memory and stack than it promises, and a computer that has less and less of it; a size that lies |
+
+Those that ask another program what is right (Python, `bc`, `unzip`,
+ImageMagick and so on) pass over the ones the computer does not have.
+
 ## 2. Scenarios in QEMU
 
 A scenario boots the real disk image or the real ISO image in QEMU without
@@ -51,6 +78,7 @@ cargo xtask test m6         # those whose name contains "m6"
 cargo xtask test m4-reboot m8-iso                   # several parts of names
 cargo xtask test --jobs 1   # one machine at a time, well over an hour for all
 cargo xtask test --smp 4    # every machine with four processors, unless its scenario says how many
+cargo xtask test --patience 3                       # wait three times as long, on a computer that is busy
 cargo xtask test --disk-bus nvme m4                 # the disk on another bus: sata, nvme, usb, usb2
 cargo xtask test --part 2/6 # every sixth scenario, from the second: what a job of the CI runs
 cargo xtask script tests/scenarios/m4-shell.txt     # a single one, with its steps shown
@@ -370,6 +398,16 @@ Every scenario is meant to pass with one processor and with four; both are
 worth a run after a change in the kernel, because what two processors do to
 each other shows with several only, and what a program does to the one that
 waits for it with one.
+
+**A computer that is busy.** A step that waits has a time after which it
+gives up, and on a computer that has other work a scenario can fail by that
+alone. `--patience <n>` for `cargo xtask test` and `cargo xtask script` has
+every such step wait `n` times as long: for a text, for the colour of a
+point, until the machine rests or has ended, and for a line of the lab. What
+is looked for stays the same, a step that finds it goes on at once, and
+`sleep` stays as long as it is; so a run that would pass anyway takes no
+longer. What the system itself does within a certain time on a slow machine,
+it does not change.
 
 **The network of the scenarios.** No scenario needs the internet. A
 machine has no network adapter unless its scenario asks for one with

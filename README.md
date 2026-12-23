@@ -1779,6 +1779,25 @@ crates/explorer/     the file explorer: what it shows of a folder, sorting and s
                      sizes and dates in words, copying, moving and removing whole folders
 crates/text/         editing text: the document behind Notepad and every text field
                      (caret, selection, undo and redo, finding)
+(These eight are written ahead for phases to come; nothing uses them yet.)
+crates/hid/          what keyboards, mice, tablets, touch screens and touchpads say about
+                     their reports (the report descriptor of HID), what the fields of a
+                     report make, and what is pressed, moved and touched by a report;
+                     the same for USB, I2C and Bluetooth
+crates/audio/        sound without the hardware: mixing what several programs play,
+                     levels, other rates and kinds of numbers, tones; the registers and
+                     words of Intel HD Audio, and the way of a sound through its codec
+crates/secrets/      passwords, the area of an encrypted disk that holds its key, wrapped
+                     once for each password, and the recovery key
+crates/crypt/        a disk that lies encrypted on another one (AES-256-XTS)
+crates/guard/        who may do what: the users and their homes, what a program may do
+                     with which file, what it asks for, how long one waits after wrong
+                     passwords, and the panel that asks; it decides, and does nothing
+crates/archive/      ZIP files, tar and gzip, read and written, with names that cannot
+                     lead out of the folder they are unpacked into
+crates/calc/         what a calculator works out: numbers with fifty decimal digits,
+                     terms as people type them, whole numbers in four bases
+crates/picture/      pictures in files: PNG, JPEG, BMP, and GIF with those that move
 xtask/               build tool: the programs, the kernel, disk image, ISO image, QEMU,
                      VMware files, release files, the font files of the volume, the
                      texts that have no translation yet (`cargo xtask words`), test
@@ -1800,10 +1819,13 @@ packaging/           the texts and scripts that go into the release packages
 docs/                the pictures in this file
 ```
 
-The fifteen crates under `crates/` and the SDK contain everything that can
-be written without touching hardware. They are `no_std` libraries that also
-build for the host, which is where their unit tests run. The kernel supplies
-what is left: the hardware, and the glue between it and those crates.
+The twenty-three crates under `crates/` and the SDK contain everything that
+can be written without touching hardware. They are `no_std` libraries that
+also build for the host, which is where their unit tests run. The kernel
+supplies what is left: the hardware, and the glue between it and those
+crates. Eight of them wait: they are tested like the others, but neither the
+kernel nor a program depends on them so far, so nobody who uses the system
+meets anything of them.
 
 ### The programs
 
@@ -3721,6 +3743,25 @@ dependencies of `crates/gfx`, so the programs carry them too. They and the
 SDK have no other dependency outside this repository but `libm`, for the
 programs that ask for it: the stack and the cipher are in the kernel alone.
 
+The eight crates that are written ahead (see [Workspace](#workspace)) bring
+some of their own, none of which is in the kernel or in a program yet. Each
+is pinned to one version and comes without default features:
+
+| Crate | Used for | Why not written here |
+|-------|----------|----------------------|
+| [`argon2`](https://crates.io/crates/argon2) 0.6.0 and [`chacha20poly1305`](https://crates.io/crates/chacha20poly1305) 0.11.0, with [`base64ct`](https://crates.io/crates/base64ct) 1.8.3 (each MIT or Apache-2.0) and [`subtle`](https://crates.io/crates/subtle) 2.6.1 (BSD-3-Clause) | `crates/secrets`: a key made of a password (Argon2id), the key of a disk wrapped with it, the text that is kept of a password, two hashes compared in a time that does not say where they differ | a mistake in cryptography shows nowhere; these are the crates of the project RustCrypto and of those it builds on, and what comes out of them is held here against the examples of the standards |
+| [`aes`](https://crates.io/crates/aes) 0.9.4 (MIT or Apache-2.0) | `crates/crypt`: the cipher of an encrypted disk; the mode around it, XTS, is written here, because the crate for it hands over one block at a time and is four times slower | as above |
+| [`miniz_oxide`](https://crates.io/crates/miniz_oxide) 0.8.9 (MIT, Apache-2.0 or Zlib) | `crates/archive`: packing and unpacking what ZIP and gzip rest on (deflate) | the library that comes with Rust uses the same one, and it has been fed with damaged data for years |
+| [`zune-png`](https://crates.io/crates/zune-png) 0.5.3, [`zune-jpeg`](https://crates.io/crates/zune-jpeg) 0.5.17 and [`zune-core`](https://crates.io/crates/zune-core) 0.5.6 (each MIT, Apache-2.0 or Zlib), [`weezl`](https://crates.io/crates/weezl) 0.1.10 (MIT or Apache-2.0) | `crates/picture`: the insides of PNG and JPEG, and the way a GIF is packed | these formats have corners that take years to be found; BMP and everything around the insides are written here |
+
+`zeroize` is in three of them as well (`secrets`, `crypt` and `guard`).
+`hid`, `audio` and `calc` have no dependency outside this repository. The
+ciphers are told, like `chacha20`, to use their forms without vector
+instructions, for the kernel and for programs (`.cargo/config.toml`);
+without that the compiler gives up on two of them. The tests of `crypt`
+compare it with another implementation of the same mode, `xts-mode` 0.6.0
+(MIT).
+
 **The font** is Noto Sans Mono, Copyright 2022 The Noto Project Authors
 (<https://github.com/notofonts/latin-greek-cyrillic>), under the
 [SIL Open Font License 1.1](https://openfontlicense.org). It is not only in
@@ -3992,7 +4033,10 @@ In short:
   allocation table is damaged, put in order with the power cut at every
   moment; when the log goes to the disk; who gets a mutex next, and how many
   ticks were lost; the places of a window; which notifications are on the
-  screen; and what each kind of processor needs because it guesses.
+  screen; and what each kind of processor needs because it guesses. The
+  eight crates that are written ahead have 412 tests more: the examples of
+  the standards for the ciphers, what other programs make of the same
+  archives, pictures and terms, and all of them fed with damaged data.
 * `cargo xtask test`: 246 scripted sessions that boot the real images in
   QEMU and drive the system with keyboard and mouse, covering every
   milestone from the first log line to shutdown, panics, bad input, full,
