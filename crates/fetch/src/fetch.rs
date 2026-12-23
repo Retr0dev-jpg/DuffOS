@@ -217,14 +217,15 @@ impl Exchange<'_> {
         match (head.status, &head.location, self.resume) {
             (301 | 302 | 303 | 307 | 308, Some(location), _) => self.moved(location).map(Step::Moved),
             (206, _, Some((there, tag))) => match head.content_range {
-                Some(ContentRange::Part { first: from, last, total }) if from == there => {
+                Some(ContentRange::Part { first: from, last, total: Some(total) }) if from == there => {
                     if head.tag.as_deref().is_some_and(|now| now != tag) {
                         return Ok(Step::FromTheBeginning);
                     }
                     self.body(&head, &first, Some((from, last, total)))
                 }
-                // The server does not know its way about parts. It may know
-                // how to send all of it.
+                // The server does not know its way about parts, or it does not
+                // say whether something follows this one. It may know how to
+                // send all of it.
                 _ => Ok(Step::FromTheBeginning),
             },
             (206, ..) => Err(self.failed(Trouble::OtherPart)),
@@ -308,7 +309,7 @@ impl Exchange<'_> {
     /// Takes the body and hands it on. `part` says which bytes of the thing it
     /// is, from the first to the last, and how many the thing has; `None`: it
     /// is all of it. `come` is what has come already.
-    fn body(&mut self, head: &Head, come: &[u8], part: Option<(u64, u64, Option<u64>)>) -> Result<Step, FetchError> {
+    fn body(&mut self, head: &Head, come: &[u8], part: Option<(u64, u64, u64)>) -> Result<Step, FetchError> {
         let (from, length) = match part {
             // No number that was read out of a header is near to the largest
             // there is.
@@ -323,11 +324,11 @@ impl Exchange<'_> {
             return Err(self.unreadable(HttpError::Garbled));
         }
         let total = match part {
-            Some((_, _, total)) => total,
+            Some((_, _, total)) => Some(total),
             None => said,
         };
         let limit = self.wanted.limit;
-        if total.or(length.map(|length| from + length)).is_some_and(|total| total > limit) || from > limit {
+        if total.is_some_and(|total| total > limit) {
             return Err(self.failed(Trouble::TooLong(limit)));
         }
         // More than was said, or than is allowed, is not handed on.

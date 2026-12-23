@@ -363,8 +363,10 @@ fn a_part_that_is_not_the_rest() {
     // It is the part it says, and the thing is longer.
     let (said, bytes, _) = rest("HTTP/1.1 206 Partial Content\nContent-Range: bytes 4-7/20\nContent-Length: 4\n", b"abcd");
     assert_eq!((said.as_str(), bytes.as_slice()), (short, &b"abcd"[..]));
-    // Nobody knows how long the thing is.
-    assert_eq!(rest("HTTP/1.1 206 Partial Content\nContent-Range: bytes 4-7/*\n", b"abcd").1, b"abcd");
+    // Nobody says how long the thing is, and so nobody knows whether something
+    // follows this part: all of it is fetched.
+    let (_, bytes, opened) = rest("HTTP/1.1 206 Partial Content\nContent-Range: bytes 4-7/*\nContent-Length: 4\n", b"abcd");
+    assert_eq!((bytes.as_slice(), opened), (&b"all of it"[..], 2));
     // The rest of another thing: all of it is fetched.
     let (_, bytes, opened) = rest("HTTP/1.1 206 Partial Content\nETag: \"u\"\nContent-Range: bytes 4-7/8\n", b"abcd");
     assert_eq!((bytes.as_slice(), opened), (&b"all of it"[..], 2));
@@ -417,7 +419,7 @@ fn a_thing_is_no_longer_than_allowed() {
     assert!(get(&mut serve(), &rest(1000)).0.is_ok());
     assert!(too_long(&get(&mut serve(), &rest(999)).0, 999));
     let (result, _) = get(
-        &mut Web::new(|_| Answer::new("HTTP/1.1 206 Partial Content\nContent-Range: bytes 400-999999999999999998/*\n", b"x")),
+        &mut Web::new(|_| Answer::new("HTTP/1.1 206 Partial Content\nContent-Range: bytes 400-999999999999999998/999999999999999999\n", b"x")),
         &rest(999),
     );
     assert!(too_long(&result, 999));
