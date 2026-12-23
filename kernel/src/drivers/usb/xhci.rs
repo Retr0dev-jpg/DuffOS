@@ -1352,17 +1352,19 @@ pub fn restore_endpoint(id: DeviceId, index: u8) -> Result<(), UsbError> {
 fn forget_failed_transfer(id: DeviceId, index: u8) {
     let request = with_host(id.host, |host| {
         let slot = host.slot(id)?;
-        let (hub, _) = slot.translator.ok_or(UsbError::Misuse)?;
+        let Some((hub, _)) = slot.translator else {
+            return Ok(None);
+        };
         if slot.endpoint(index)?.report.is_some() {
             // The hub keeps nothing of interrupt endpoints.
-            return Err(UsbError::Misuse);
+            return Ok(None);
         }
         let address = layout::device_address(slot.output_word(layout::SLOT_STATE_OFFSET));
         let bulk = index != CONTROL_ENDPOINT;
         let endpoint = if bulk { layout::endpoint_address(index) } else { 0 };
-        Ok((hub, hub::clear_translator_buffer(address, endpoint, bulk)))
+        Ok(Some((hub, hub::clear_translator_buffer(address, endpoint, bulk))))
     });
-    if let Ok((hub, setup)) = request {
+    if let Ok(Some((hub, setup))) = request {
         let _ = control(hub, setup, &[], &mut []);
     }
 }

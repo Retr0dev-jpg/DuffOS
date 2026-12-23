@@ -125,7 +125,7 @@ fn port_status(hub: DeviceId, port: u8, super_speed: bool) -> Result<HubPort, Us
     match xhci::control(hub, layout::get_port_status(port), &[], &mut answer)? {
         4 => Ok(HubPort::parse(answer, super_speed)),
         // Too short to be an answer.
-        _ => Err(UsbError::Misuse),
+        _ => Err(UsbError::Transfer(completion::SHORT_PACKET)),
     }
 }
 
