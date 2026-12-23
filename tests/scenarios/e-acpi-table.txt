@@ -7,7 +7,8 @@ option acpi-table laptop
 option acpi-table i2c
 option acpi-table controller
 option acpi-table damaged
-# What the devices of the laptop say can be changed at any time.
+# What the devices of the laptop say can be changed at any time, and nobody else
+# writes it: at the end the charge is what was set here, and the rest is still 0.
 monitor "o /b 0xe1 55"
 wait-serial "[ INFO ] ACPI table SSDT revision 2 at 0x" 120
 wait-serial "[ INFO ] ACPI table SSDT revision 2 at 0x" 10
@@ -16,7 +17,8 @@ wait-serial "[ INFO ] ACPI table SSDT revision 2 at 0x" 10
 wait-serial "[  OK  ] Found ACPI soft-off state S5 (sleep type 0 / 0)" 10
 wait-serial "shell? /> " 120
 wait-log "Started desktop (" 20
-monitor "i /b 0xe1"
+expect-monitor "i /b 0xe1" "= 0x37"
+expect-monitor "i /b 0xe0" "= 0x00"
 line "shutdown"
 wait-serial "[ INFO ] Powering off: entering ACPI sleep state S5" 60
 wait-exit 60

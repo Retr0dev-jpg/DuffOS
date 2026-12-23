@@ -36,6 +36,9 @@
 //!                               for with its line. That something does not come after
 //!                               a time only a `sleep` of that length can show
 //! monitor "<command>"           raw QEMU monitor command
+//! expect-monitor "<command>" "<text>"
+//!                               a monitor command that looks at something; fail
+//!                               unless its answer contains <text>
 //! wait-exit [secs]              wait for QEMU to exit by itself
 //! quit                          stop QEMU now
 //! ```
@@ -76,6 +79,7 @@ pub(super) const AREA: Area = Area {
         ("wait-pixel", wait_pixel),
         ("wait-idle", wait_idle),
         ("monitor", monitor),
+        ("expect-monitor", expect_monitor),
         ("wait-exit", wait_exit),
         ("quit", quit),
     ],
@@ -470,6 +474,18 @@ fn monitor(runner: &mut Runner, words: &Words) -> Result<()> {
     let output = runner.qmp.hmp(words.text(0)?)?;
     runner.say(&format!("monitor: {}", output.trim()));
     Ok(())
+}
+
+fn expect_monitor(runner: &mut Runner, words: &Words) -> Result<()> {
+    let expected = Expected::new(words.text(1)?);
+    let answer = runner.qmp.hmp(words.text(0)?)?;
+    match expected.find(&answer, &runner.numbers) {
+        Some(found) => {
+            runner.numbers.extend(found.numbers);
+            Ok(())
+        }
+        None => Err(format!("QEMU answers {}", answer.trim()).into()),
+    }
 }
 
 fn wait_exit(runner: &mut Runner, words: &Words) -> Result<()> {
