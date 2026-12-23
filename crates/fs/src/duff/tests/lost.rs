@@ -1,5 +1,5 @@
-//! What there is when a flush has failed, the disk goes on, and then the power
-//! goes.
+//! What there is when requests have failed, the disk goes on, and then the
+//! power goes.
 //!
 //! What was written before a flush that fails can be lost for good though the
 //! next one succeeds: a disk that has given up on a sector does not try it
@@ -199,4 +199,96 @@ fn the_rules_for_lost_records_are_needed() {
         let missed = while_broken(rule, || stories().iter().any(|steps| (0..16).any(|loses| is_missed(steps, loses))));
         assert!(missed, "nothing is wrong without {rule:?}");
     }
+}
+
+/// A disk that fails with some requests. It may do all the same what it was
+/// told, so that only the answer is wrong.
+struct Faulty {
+    disk: MemoryDisk,
+    faults: Rc<RefCell<Faults>>,
+}
+
+#[derive(Default)]
+struct Faults {
+    /// How many writes and flushes there were since the faults were set.
+    requests: usize,
+    /// The numbers of those that fail, and whether they are carried out.
+    fail: Vec<(usize, bool)>,
+}
+
+impl Faulty {
+    /// Whether the next request is carried out, and what the answer is.
+    fn next(&mut self) -> (bool, Result<(), BlockError>) {
+        let mut faults = self.faults.borrow_mut();
+        faults.requests += 1;
+        match faults.fail.iter().find(|(number, _)| number + 1 == faults.requests) {
+            Some((_, is_done)) => (*is_done, Err(BlockError::Timeout)),
+            None => (true, Ok(())),
+        }
+    }
+}
+
+impl BlockDevice for Faulty {
+    fn sector_count(&self) -> u64 {
+        self.disk.sector_count()
+    }
+
+    fn read(&mut self, lba: u64, buffer: &mut [u8]) -> Result<(), BlockError> {
+        self.disk.read(lba, buffer)
+    }
+
+    fn write(&mut self, lba: u64, data: &[u8]) -> Result<(), BlockError> {
+        let (is_done, answer) = self.next();
+        if is_done {
+            self.disk.write(lba, data)?;
+        }
+        answer
+    }
+
+    fn flush(&mut self) -> Result<(), BlockError> {
+        self.next().1
+    }
+}
+
+#[test]
+fn what_has_failed_does_not_happen_after_the_next_sync() {
+    let image = volume_with_a_history();
+    let steps = [
+        Step::Write("/new".into(), vec![1; 700]),
+        Step::Write("/hello.txt".into(), vec![2; 700]),
+        Step::Append("/hello.txt".into(), vec![3; 700]),
+        Step::CreateDir("/new".into()),
+        Step::Remove("/hello.txt".into()),
+        Step::Rename("/hello.txt".into(), "/dir/new".into()),
+        Step::Replace("/hello.txt".into(), "/doomed.bin".into()),
+    ];
+    let mut failed = 0;
+    for step in &steps {
+        // Three requests at most, of those of the step and those of the syncs.
+        const MOST: usize = 12;
+        let ways = |number: usize| [(number, false), (number, true)];
+        let all: Vec<(usize, bool)> = (0..MOST).flat_map(ways).collect();
+        let pairs = all.iter().flat_map(|one| all.iter().map(move |other| vec![*one, *other]));
+        let after = |one: (usize, bool), more: usize| vec![one, (one.0 + 1, false), (one.0 + 1 + more, false)];
+        let three = all.iter().flat_map(|one| (1..4).map(move |more| after(*one, more)));
+        for faults in pairs.chain(three) {
+            let shared = Rc::new(RefCell::new(Faults::default()));
+            let disk = Faulty { disk: MemoryDisk::from_vec(image.clone()), faults: shared.clone() };
+            let mut volume = Duff::mount(disk, clock).unwrap();
+            volume.write("/first", b"in the log", WriteMode::Replace).unwrap();
+            let before = driver_tree(&mut volume);
+            *shared.borrow_mut() = Faults { requests: 0, fail: faults.clone() };
+            let result = step.take(&mut volume);
+            failed += usize::from(result.is_err());
+            let expected = if result.is_ok() { step.after(&before) } else { before };
+            while volume.sync().is_err() {}
+            assert!(driver_tree(&mut volume) == expected, "{step}, {faults:?}");
+            // The power goes. Everything has arrived.
+            let mut volume = Duff::mount(volume.into_device().disk, clock).unwrap();
+            let found = driver_tree(&mut volume);
+            assert!(found == expected, "{step}, {faults:?}, {result:?}: {}", difference(&expected, &found));
+            in_order(&Contents::new(volume.into_device().into_vec())).unwrap();
+        }
+    }
+    assert!(failed > 500, "only {failed} steps failed");
 }

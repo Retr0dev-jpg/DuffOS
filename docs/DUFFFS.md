@@ -426,7 +426,9 @@ second word of features, and after flag 1 or 2 for everything but emptying the l
    and a reader takes records of any size.
 
 **Sync** is one flush. After it every record written so far is on the disk for good, and so are the
-contents.
+contents. If a flush or the writing of a record has failed in this epoch, sync is emptying the log,
+up to and with the header of the next epoch: a record that the disk said it could not write may be
+there all the same, and would count until then.
 
 The driver empties the log when it is three quarters full, when 16 MiB of contents have been written
 since the last time, when a block is needed and only blocks that have to wait are left, and when the

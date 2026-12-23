@@ -505,9 +505,12 @@ impl<D: BlockDevice> Duff<D> {
         Ok(())
     }
 
-    /// Whether a sync has to do more than to flush: the log may have a gap.
+    /// Whether a sync has to do more than to flush. The log may have a gap. Or
+    /// it has a record whose writing has failed, as far as the disk said: until
+    /// the next epoch has begun it counts all the same if it did arrive, and a
+    /// change would happen after a power cut that was refused before the sync.
     pub(super) fn log_is_in_doubt(&self) -> bool {
-        self.journal.state == State::Closed
+        matches!(self.journal.state, State::Closed | State::Emptied)
     }
 
     /// Writes every block that only the journal has to its place, and begins

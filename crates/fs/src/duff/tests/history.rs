@@ -10,7 +10,7 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
-use super::{Overwritten, TIME, clock, cut::Rng, is_mixture, new_volume};
+use super::{Overwritten, TIME, clock, cut::Rng, differences, new_volume};
 use super::duff_check::check_image;
 use crate::block::{BlockDevice, BlockError, SECTOR_SIZE, check_range};
 use crate::duff::Duff;
@@ -361,8 +361,8 @@ impl Promise {
                         && rest(expected) == rest(found)
                         && match (&expected.contents, &found.contents) {
                             (Some(expected), Some(found)) => {
-                                is_mixture(expected, found, &self.overwritten)
-                                    || differs_only_in(volume, path, expected, found, lost)
+                                differences(expected, found, &self.overwritten)
+                                    .is_some_and(|sectors| sectors.is_empty() || are_lost(volume, path, &sectors, lost))
                             }
                             (expected, found) => expected == found,
                         }
@@ -371,12 +371,11 @@ impl Promise {
     }
 }
 
-/// Whether contents are what they have to be but for sectors that the disk has
-/// lost.
-fn differs_only_in(volume: &mut Duff<Disk>, path: &str, expected: &[u8], found: &[u8], lost: &BTreeSet<u64>) -> bool {
-    let sectors = volume.runs(path).unwrap().into_iter().flat_map(|(start, count)| start..start + count as u64);
-    let pairs = expected.chunks(SECTOR_SIZE).zip(found.chunks(SECTOR_SIZE));
-    expected.len() == found.len() && pairs.zip(sectors).all(|((old, new), lba)| old == new || lost.contains(&lba))
+/// Whether these sectors of a file are some that the disk has lost.
+fn are_lost(volume: &mut Duff<Disk>, path: &str, sectors: &[usize], lost: &BTreeSet<u64>) -> bool {
+    let runs = volume.runs(path).unwrap();
+    let places: Vec<u64> = runs.into_iter().flat_map(|(start, count)| start..start + count as u64).collect();
+    sectors.iter().all(|index| lost.contains(&places[*index]))
 }
 
 /// What came of a history.

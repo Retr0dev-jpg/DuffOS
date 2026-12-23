@@ -175,17 +175,24 @@ type Overwritten = Vec<(Vec<u8>, Vec<u8>)>;
 /// Whether each sector of `found` is that of `expected`, or that of a file
 /// which was changed in place, before or after.
 fn is_mixture(expected: &[u8], found: &[u8], overwritten: &Overwritten) -> bool {
-    let sectors = || expected.chunks(SECTOR_SIZE).zip(found.chunks(SECTOR_SIZE)).enumerate();
-    expected.len() == found.len()
-        && sectors().filter(|(_, (expected, found))| expected != found).all(|(index, (_, found))| {
-            let is_in = |contents: &Vec<u8>| {
-                // Less than a sector if something was added to the file later.
-                let there = contents.get(index * SECTOR_SIZE..).unwrap_or_default();
-                let there = &there[..there.len().min(found.len())];
-                !there.is_empty() && found.starts_with(there)
-            };
-            overwritten.iter().any(|(old, new)| is_in(old) || is_in(new))
-        })
+    differences(expected, found, overwritten).is_some_and(|sectors| sectors.is_empty())
+}
+
+/// The sectors of a file that this does not explain. None if not even the
+/// length is right.
+fn differences(expected: &[u8], found: &[u8], overwritten: &Overwritten) -> Option<Vec<usize>> {
+    let sectors = expected.chunks(SECTOR_SIZE).zip(found.chunks(SECTOR_SIZE)).enumerate();
+    let is_explained = |index: usize, found: &[u8]| {
+        let is_in = |contents: &Vec<u8>| {
+            // Less than a sector if something was added to the file later.
+            let there = contents.get(index * SECTOR_SIZE..).unwrap_or_default();
+            let there = &there[..there.len().min(found.len())];
+            !there.is_empty() && found.starts_with(there)
+        };
+        overwritten.iter().any(|(old, new)| is_in(old) || is_in(new))
+    };
+    let unexplained = sectors.filter(|(index, (expected, found))| expected != found && !is_explained(*index, found));
+    (expected.len() == found.len()).then(|| unexplained.map(|(index, _)| index).collect())
 }
 
 fn is_tree(expected: &Tree, found: &Tree, overwritten: &Overwritten) -> bool {
