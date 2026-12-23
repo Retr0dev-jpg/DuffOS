@@ -78,6 +78,8 @@ pub enum Out {
 /// What there is to report.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum News {
+    /// The adapter works. This comes again if it has failed and was started
+    /// anew; whatever was connected was lost before that.
     Ready(Adapter),
     /// The adapter does not know what every adapter knows: it waits for its
     /// program, which its maker keeps in a file. `maker` is the number of the
@@ -99,6 +101,7 @@ pub enum News {
     /// [`Order::Know`] when the system starts the next time. It comes again if
     /// something about it has changed, such as its key.
     Paired(Bond),
+    /// Whatever the user was asked about the device does not matter any more.
     NotPaired { address: Address, why: Why },
     /// The device can be used from now on. What to make readers for its reports
     /// of are the `roles`.

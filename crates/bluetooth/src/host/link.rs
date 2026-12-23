@@ -397,7 +397,7 @@ impl Host {
                     // It was not wanted any more, and came about all the same.
                     return self.end_link(index);
                 }
-                self.prove(index, 0);
+                self.prove(index, handle);
                 self.on_early_packets(handle);
             }
             // Nobody has asked for this one.
@@ -406,10 +406,9 @@ impl Host {
     }
 
     /// Has the two ends show who they are. The adapter asks for the key then.
-    fn prove(&mut self, index: usize, collisions: u8) {
-        let Some(handle) = self.links[index].handle else { return };
+    fn prove(&mut self, index: usize, handle: u16) {
         let stage = Stage::Proving {
-            collisions,
+            collisions: 0,
             again_at: None,
         };
         self.set_stage(index, stage, PROVE_MS);
@@ -730,7 +729,7 @@ impl Host {
     /// The adapter does not want to end a connection. It is gone already, as a
     /// rule.
     pub(super) fn on_not_ended(&mut self, handle: u16) {
-        if let Some(index) = self.link_with(handle) {
+        if let Some(index) = self.link_with(handle).filter(|&index| self.links[index].is_leaving()) {
             self.remove_link(index);
         }
     }

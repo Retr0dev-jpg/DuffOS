@@ -35,6 +35,8 @@ impl Header {
 pub(crate) struct Pieces {
     header: Header,
     bytes: Vec<u8>,
+    /// How many of them were taken out already.
+    taken: usize,
     /// When the last piece came.
     at: u64,
 }
@@ -44,26 +46,31 @@ impl Pieces {
         Self {
             header,
             bytes: Vec::new(),
+            taken: 0,
             at: 0,
         }
     }
 
     pub(crate) fn add(&mut self, piece: &[u8], now: u64) {
         if now.saturating_sub(self.at) > PATIENCE_MS {
-            self.bytes.clear();
+            self.clear();
         }
         self.at = now;
+        self.bytes.drain(..self.taken);
+        self.taken = 0;
         self.bytes.extend_from_slice(piece);
     }
 
     /// The next packet that is there whole.
     pub(crate) fn next(&mut self) -> Option<Vec<u8>> {
-        let length = self.header.length(&self.bytes).filter(|&length| length <= self.bytes.len())?;
-        let rest = self.bytes.split_off(length);
-        Some(core::mem::replace(&mut self.bytes, rest))
+        let rest = &self.bytes[self.taken..];
+        let packet = rest.get(..self.header.length(rest)?)?.to_vec();
+        self.taken += packet.len();
+        Some(packet)
     }
 
     pub(crate) fn clear(&mut self) {
         self.bytes.clear();
+        self.taken = 0;
     }
 }

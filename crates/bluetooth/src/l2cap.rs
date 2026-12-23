@@ -20,8 +20,11 @@ use crate::bytes::Reader;
 const SIGNALS: u16 = 0x0001;
 /// The first number that a channel can have which was asked for.
 const FIRST_CHANNEL: u16 = 0x0040;
-/// The shortest frames a device must be able to take.
+/// The shortest frames a device must be able to take, on any channel.
 const LEAST_MOST: u16 = 48;
+/// The longest value of an option that is sent back as unknown. With what belongs
+/// to it, it fits into such a frame.
+const MAX_UNKNOWN_BYTES: usize = 32;
 
 /// What can be said about channels.
 mod signal {
@@ -493,7 +496,8 @@ struct Wishes {
     repeats: bool,
     /// The options that are not known here, as they came.
     unknown: Vec<u8>,
-    /// An option is not as long as it must be, or ends too soon.
+    /// An option is not as long as it must be, or ends too soon: nothing can be
+    /// said about it but no.
     is_damaged: bool,
 }
 
@@ -515,11 +519,11 @@ impl Wishes {
                 // business.
                 (option::FLUSH_TIME | option::QUALITY | option::CHECKSUM, _) => {}
                 _ if kind & option::HINT != 0 => {}
-                // An answer has room for more than one, but one will do.
-                _ if wishes.unknown.is_empty() && value.len() < LEAST_MOST.into() => {
-                    wishes.unknown = [&[kind, value.len() as u8], value].concat();
-                }
-                _ => {}
+                // The first one will do. If it is too long to be sent back, the
+                // answer is the plain no.
+                _ if !wishes.unknown.is_empty() => {}
+                _ if value.len() > MAX_UNKNOWN_BYTES => wishes.is_damaged = true,
+                _ => wishes.unknown = [&[kind, value.len() as u8], value].concat(),
             }
         }
         wishes

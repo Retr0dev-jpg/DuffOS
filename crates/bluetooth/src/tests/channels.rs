@@ -192,7 +192,10 @@ fn how_a_device_wants_to_use_a_channel() {
     assert_eq!(ask(&modes), [1, 0, 0x04, 9, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
     assert_eq!(ask(&[0x04, 9, 0, 0, 0, 0, 0, 0, 0, 0, 0]), [0, 0]);
     // What nobody knows, and what ends too soon.
-    assert_eq!(ask(&[0x19, 1, 7, 0x01, 2, 0x30, 0x00]), [3, 0, 0x19, 1, 7]);
+    assert_eq!(ask(&[0x19, 1, 7, 0x1A, 0, 0x01, 2, 0x30, 0x00]), [3, 0, 0x19, 1, 7]);
+    let longest = [&[0x19, 32][..], &[7; 32]].concat();
+    assert_eq!(ask(&longest), [&[3, 0], &longest[..]].concat());
+    assert_eq!(ask(&[&[0x19, 33][..], &[7; 33]].concat()), [2, 0]);
     assert_eq!(ask(&[0x01, 2, 0x30]), [2, 0]);
     assert_eq!(ask(&[0x01, 1, 0x30]), [2, 0]);
     assert_eq!(ask(&[0x01]), [2, 0]);
