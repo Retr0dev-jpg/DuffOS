@@ -124,7 +124,7 @@ mouse-click
 wait-serial "settings| Keyboard: shortcuts in menus yes, keyboard on Pages; layouts us, marked us" 10
 mouse-to 463 407
 mouse-click
-wait-serial "chooser| Keyboard: Which layout is to be added? System+Space goes from one to the next. [US International | UK | Italian | German | French | Spanish]" 10
+wait-serial "chooser| Keyboard: Which layout is to be added? System+Space changes between the first two. [US International | UK | Italian | German | French | Spanish]" 10
 wait-idle
 shot d8-settings-13-add-layout
 key down

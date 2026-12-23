@@ -48,10 +48,13 @@ wait-serial "[ INFO ] The time from the network is switched off; the clock of th
 wait-serial "settings| Date and time: from the network no, the fields say 2026-07-01 1" 10
 wait-idle
 shot d8-settings-clock-2-by-hand
-# The 31st of February.
+# The 31st of February. The clock goes on by a minute while the keyboard is on
+# the day, and what is typed still replaces the number that is there.
 key tab
 wait-serial "keyboard on Day" 10
+wait-serial "the fields say 2026-07-01 1" 75
 type "31"
+wait-serial "the fields say 2026-07-31 1" 10
 key tab
 wait-serial "keyboard on Month" 10
 type "2"
@@ -86,6 +89,12 @@ wait-serial "settings| Date and time: from the network no, the fields say 2028-0
 wait-log "desktop| clock shows 29 Feb 2028 23:30" 10
 wait-idle
 shot d8-settings-clock-5-set
+# The keyboard is on the day again, ready for another one; Escape goes back to
+# what the clock shows.
+type "28"
+wait-serial "the fields say 2028-02-28 23:3" 10
+key esc
+wait-serial "the fields say 2028-02-29 23:3" 10
 key alt-f4
 wait-log "[  OK  ] Stopped settings (window 3)" 10
 wait-serial "desktop| focus 2" 10
