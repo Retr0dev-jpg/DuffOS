@@ -335,6 +335,7 @@ impl Panel {
             _ => tr("Password"),
         };
         self.fields = (0..fields).map(|_| TextField::new(hint).masked(true)).collect();
+        self.pressed = None;
         let first = if fields > 0 {
             Part::Field(0)
         } else {

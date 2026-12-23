@@ -242,7 +242,7 @@ impl Panel {
                 }
             }
         }
-        if self.caps_lock && !self.fields.is_empty() {
+        if self.caps_lock {
             say(tr("Caps Lock is on."), Tone::Plain);
         }
         lines

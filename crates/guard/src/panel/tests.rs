@@ -238,6 +238,20 @@ fn a_click_on_a_user_chooses_him() {
     assert_eq!(press(&mut panel, Key::Enter), password(1, "annas"));
 }
 
+/// The field that the mouse was holding is gone, because somebody without a
+/// password was chosen with the keyboard in the meantime.
+#[test]
+fn the_mouse_holds_nothing_that_is_gone() {
+    let mut panel = sign_in();
+    let at = place(&panel, Part::Field(0));
+    panel.mouse(at, Press::Down { clicks: 1 }, LATER);
+    press(&mut panel, Key::Down);
+    assert_eq!(panel.state(), "sign in: Bruno");
+    panel.mouse((at.0 + 30, at.1), Press::Move, LATER);
+    panel.mouse(at, Press::Up, LATER);
+    assert_eq!(panel.state(), "sign in: Bruno");
+}
+
 /// With the mouse a part of what was typed can be marked, and typed anew.
 #[test]
 fn the_field_is_one_like_any_other() {
