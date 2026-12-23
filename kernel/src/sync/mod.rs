@@ -6,9 +6,8 @@
 //! that wants the lock goes round in a circle until it is free, which is soon.
 //!
 //! Work that takes long, above all disk access, is serialized by a [`Mutex`]
-//! instead, which leaves interrupts enabled: a task that finds it taken looks at
-//! it for a few microseconds more, if the holder may be at work on another
-//! processor, and then lets the other tasks run until it is free.
+//! instead, which leaves interrupts enabled: a task that finds it taken lets
+//! the other tasks run until it is free ([`waiters`]).
 //!
 //! # Who holds it
 //!
@@ -80,6 +79,7 @@ mod watch;
 mod watch;
 mod selftest;
 mod signal;
+mod waiters;
 
 use core::cell::UnsafeCell;
 use core::marker::PhantomData;
@@ -90,13 +90,14 @@ use core::sync::atomic::{AtomicU8, AtomicU32, Ordering};
 use crate::arch::cpu::{self, IrqGuard};
 use crate::arch::percpu::{self, PerCpu};
 use crate::mm::tlb;
-use crate::task;
+use crate::task::{self, TaskId};
 use crate::time::Deadline;
 
 pub use selftest::self_test;
 pub use signal::Signal;
 #[cfg(feature = "test-mirror")]
 pub use watch::Held;
+use waiters::Waiters;
 use watch::Watch;
 pub use watch::{check_nothing_held, start_watch, watched};
 
@@ -284,6 +285,7 @@ pub struct Mutex<T> {
     name: &'static str,
     /// Number of the task that holds the lock, plus one.
     holder: AtomicU32,
+    waiters: Waiters,
     watch: Watch,
     value: UnsafeCell<T>,
 }
@@ -300,6 +302,7 @@ impl<T> Mutex<T> {
         Self {
             name,
             holder: AtomicU32::new(FREE),
+            waiters: Waiters::new(),
             watch: Watch::new(),
             value: UnsafeCell::new(value),
         }
@@ -316,7 +319,7 @@ impl<T> Mutex<T> {
     #[track_caller]
     pub fn lock(&self) -> MutexGuard<'_, T> {
         let me = this_task();
-        while let Err(holder) = self.holder.compare_exchange(FREE, me, Ordering::Acquire, Ordering::Relaxed) {
+        if let Err(holder) = self.holder.compare_exchange(FREE, me, Ordering::Acquire, Ordering::Relaxed) {
             if holder == me {
                 panic!("deadlock: lock '{}' acquired by the task that already holds it", self.name);
             }
@@ -325,7 +328,7 @@ impl<T> Mutex<T> {
             if !cpu::interrupts_enabled() {
                 panic!("deadlock: lock '{}' is held and interrupts are masked", self.name);
             }
-            self.let_holder_work();
+            self.wait(me, || false);
         }
         self.watch.mutex_wanted(self.name);
         self.taken()
@@ -346,34 +349,58 @@ impl<T> Mutex<T> {
     /// sequence, which must get on even if a task hangs while holding a lock.
     pub fn lock_timeout(&self, timeout_ms: u64) -> Option<MutexGuard<'_, T>> {
         let me = this_task();
-        let deadline = Deadline::after_ms(timeout_ms);
-        while self.holder.compare_exchange(FREE, me, Ordering::Acquire, Ordering::Relaxed).is_err() {
-            if deadline.expired() || !cpu::interrupts_enabled() {
+        if self.holder.compare_exchange(FREE, me, Ordering::Acquire, Ordering::Relaxed).is_err() {
+            let deadline = Deadline::after_ms(timeout_ms);
+            if !cpu::interrupts_enabled() || !self.wait(me, || deadline.expired()) {
                 return None;
             }
-            self.let_holder_work();
         }
         Some(self.taken())
     }
 
-    /// Lets the holder get on with its work, for a caller that waits for the
-    /// mutex.
-    fn let_holder_work(&self) {
-        /// How often the holder is looked at before the turn is given up. That is
-        /// a few microseconds, and more than most mutexes are held for.
+    /// Waits until the task `me`, as it is written into the lock, holds it, or until
+    /// `is_enough` says that it has waited for long enough. Returns whether it holds
+    /// it.
+    fn wait(&self, me: u32, is_enough: impl Fn() -> bool) -> bool {
+        /// How often the holder is looked at before the task rests. That is a few
+        /// microseconds, and more than most mutexes are held for.
         const LOOKS: usize = 64;
-        if percpu::running_count() > 1 {
-            // It may be running this very moment, elsewhere. To ask the scheduler
-            // again and again, with nobody else in line, would keep the lock of
-            // that one busy, which the holder may need.
-            for _ in 0..LOOKS {
-                if self.holder.load(Ordering::Relaxed) == FREE {
-                    return;
+        let task = TaskId::from_index(me as usize - 1);
+        let mut tries = 0;
+        loop {
+            // The holder may be at work this very moment, on another processor.
+            if percpu::running_count() > 1 {
+                for _ in 0..LOOKS {
+                    if self.holder.load(Ordering::Relaxed) == FREE {
+                        break;
+                    }
+                    cpu::pause();
                 }
-                cpu::pause();
             }
+            match self.holder.compare_exchange(FREE, me, Ordering::Acquire, Ordering::Acquire) {
+                Ok(_) => {
+                    self.waiters.leave(task, tries);
+                    return true;
+                }
+                Err(holder) if holder == me => {
+                    // It was handed over.
+                    self.waiters.leave(task, 0);
+                    return true;
+                }
+                Err(_) => {}
+            }
+            if is_enough() {
+                if !self.waiters.leave(task, tries) {
+                    return false;
+                }
+                while self.holder.load(Ordering::Acquire) != me {
+                    cpu::pause();
+                }
+                return true;
+            }
+            tries += 1;
+            self.waiters.rest(task, tries, || self.holder.load(Ordering::SeqCst) == FREE);
         }
-        task::yield_now();
     }
 
     /// Keeps the books about the lock, which the calling task holds by now.
@@ -414,7 +441,16 @@ impl<T> DerefMut for MutexGuard<'_, T> {
 impl<T> Drop for MutexGuard<'_, T> {
     fn drop(&mut self) {
         self.lock.watch.mutex_released();
-        self.lock.holder.store(FREE, Ordering::Release);
+        match self.lock.waiters.take_next() {
+            Some(task) => {
+                self.lock.holder.store(task.index() as u32 + 1, Ordering::Release);
+                task::release(task);
+            }
+            None => {
+                self.lock.holder.store(FREE, Ordering::SeqCst);
+                self.lock.waiters.tell();
+            }
+        }
     }
 }
 
