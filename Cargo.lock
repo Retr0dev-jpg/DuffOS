@@ -13,6 +13,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "aes"
+version = "0.9.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fc0fc36d7440d015b45468ba08a21e80e056ebbd014c611c6298bb7503e04bd1"
+dependencies = [
+ "cipher",
+ "cpubits",
+ "cpufeatures",
+ "zeroize",
+]
+
+[[package]]
 name = "android_system_properties"
 version = "0.1.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -172,6 +184,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "773648b94d0e5d620f64f280777445740e61fe701025087ec8b57f45c791888b"
 
 [[package]]
+name = "cpubits"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "15b85f9c39137c3a891689859392b1bd49812121d0d61c9caf00d46ed5ce06ae"
+
+[[package]]
 name = "cpufeatures"
 version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -258,6 +276,18 @@ dependencies = [
 [[package]]
 name = "duffos-audio"
 version = "0.6.0"
+
+[[package]]
+name = "duffos-crypt"
+version = "0.6.0"
+dependencies = [
+ "aes",
+ "duffos-fs",
+ "duffos-pack",
+ "duffos-secrets",
+ "xts-mode",
+ "zeroize",
+]
 
 [[package]]
 name = "duffos-desk"
@@ -914,6 +944,15 @@ dependencies = [
  "fatfs",
  "noto-sans-mono-bitmap",
  "smoltcp",
+]
+
+[[package]]
+name = "xts-mode"
+version = "0.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e2acb658219ff8afdcedc1ea506709b2b32812719eb6ac36f47ae43f50404157"
+dependencies = [
+ "cipher",
 ]
 
 [[package]]

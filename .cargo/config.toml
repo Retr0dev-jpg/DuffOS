@@ -10,11 +10,12 @@ rustflags = [
     # it is told that this target has none; this says so once more, and does
     # not depend on what another crate answers.
     "--cfg", "chacha20_backend=\"soft\"",
-    # The crates behind passwords and encrypted disks (crates/secrets) have
-    # such forms too, and leave them out in the same way when they run. But the
-    # compiler gives up on them for a target without these registers, so they
-    # must not even be compiled.
+    # The crates behind passwords and encrypted disks (crates/secrets and
+    # crates/crypt) have such forms too, and leave them out in the same way
+    # when they run. But the compiler gives up on them for a target without
+    # these registers, so they must not even be compiled.
     "--cfg", "poly1305_backend=\"soft\"",
+    "--cfg", "aes_backend=\"soft\"",
     # No tables of jumps for a `match` with many cases. A program says with a
     # number what it wants of the kernel, and a processor that guesses would
     # look up in the table where to go on before it knows whether the number is
@@ -29,4 +30,5 @@ rustflags = [
 rustflags = [
     "--cfg", "chacha20_backend=\"soft\"",
     "--cfg", "poly1305_backend=\"soft\"",
+    "--cfg", "aes_backend=\"soft\"",
 ]

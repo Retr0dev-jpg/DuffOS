@@ -1,0 +1,27 @@
+[package]
+name = "duffos-crypt"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "The encrypted disk: a block device that encrypts what is written to another one, and decrypts what is read."
+
+[dependencies]
+duffos-fs = { path = "../fs" }
+# AES as such, written by others and read by many: a mistake in a cipher shows
+# nowhere. In the form without the instructions of the processor for it, which
+# need the vector registers, it still takes the same time for every key and
+# every text. Pinned to one version; `zeroize` wipes the keys.
+aes = { version = "=0.9.4", default-features = false, features = ["zeroize"] }
+# Wipes from memory what was decrypted, and from the stack what the keys were
+# made with.
+zeroize = { version = "=1.9.2", default-features = false, features = ["alloc"] }
+
+[dev-dependencies]
+# The key area, for a disk that is made and opened as the system will do it.
+duffos-secrets = { path = "../secrets" }
+# SHA-256, for what another program has encrypted.
+duffos-pack = { path = "../pack" }
+# Another implementation of the same mode, to compare with. It gives the
+# cipher one block at a time, which is four times slower than several at once;
+# that is why the mode is written here.
+xts-mode = { version = "=0.6.0", default-features = false }
