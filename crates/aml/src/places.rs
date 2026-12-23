@@ -35,6 +35,9 @@ pub(crate) enum Way {
     Converted,
     /// The object becomes what it is: `CopyObject`.
     AsItIs,
+    /// The first if both are of the same kind, else the second: `ToBuffer` and
+    /// the others that say what is to come out.
+    OfItsKind,
 }
 
 impl Run<'_> {
@@ -214,8 +217,9 @@ impl Run<'_> {
         }
     }
 
-    /// What a method answers with. A reference to an element of a package is
-    /// followed, others are not: that is what tables count on.
+    /// What a method answers with, and what is copied into a named object. A
+    /// reference to an element of a package is followed, others are not: that
+    /// is what tables count on.
     pub fn answer_of(&mut self, operand: Operand) -> Result<Value, Why> {
         let value = self.value(operand)?;
         match value {
@@ -225,6 +229,19 @@ impl Run<'_> {
             },
             other => Ok(other),
         }
+    }
+
+    /// Reads a number or a field here and now: what stands first in the table
+    /// is read first, and is not changed by what comes after it. Everything
+    /// else stays where it is until it is used.
+    pub fn number_now(&mut self, operand: Operand) -> Result<Operand, Why> {
+        let Operand::At(place) = &operand else { return Ok(operand) };
+        let is_number = match self.look(place)? {
+            Seen::Byte(_) | Seen::Data(Value::Integer(_)) => true,
+            Seen::Object(id) => matches!(self.machine.tree.kind(id), Some(Kind::BufferField | Kind::Field)),
+            Seen::Data(_) | Seen::Empty => false,
+        };
+        if is_number { self.value(operand).map(Operand::Here) } else { Ok(operand) }
     }
 
     pub fn integer(&mut self, operand: Operand) -> Result<u64, Why> {
@@ -476,7 +493,7 @@ impl Run<'_> {
             Package,
         }
         let becomes = match self.machine.tree.object(id).ok_or(Why::Gone)? {
-            Object::Data(old) if way == Way::Converted => match old {
+            Object::Data(old) if way == Way::Converted || way == Way::OfItsKind && mem::discriminant(old) == mem::discriminant(&value) => match old {
                 Value::Integer(_) => Becomes::Integer,
                 Value::Text(_) => Becomes::Text,
                 Value::Buffer(old) => Becomes::Buffer(old.len()),
@@ -491,6 +508,7 @@ impl Run<'_> {
             }
         };
         if let Becomes::Same = becomes {
+            let value = self.answer_of(Operand::Here(value))?;
             return self.set_node(id, value);
         }
         let operand = self.data(Operand::Here(value))?;
@@ -571,11 +589,13 @@ impl Run<'_> {
 
     /// A field of the buffer that is given, over `bits` bits from `bit` on.
     pub fn buffer_field(&mut self, source: Operand, bit: u64, bits: u64, is_buffer: bool) -> Result<Object, Why> {
-        let source = self.data(source)?;
-        let length = match self.see(&source)? {
-            Value::Buffer(bytes) => bytes.len(),
-            other => return Err(Why::WrongKind { wanted: "a buffer", found: other.words() }),
-        };
+        let mut source = self.data(source)?;
+        if !matches!(self.see(&source)?, Value::Buffer(_)) {
+            // A number or a text has one made of it, and the field is in that.
+            self.weigh(operand_weight(self.see(&source)?))?;
+            source = Operand::Here(Value::Buffer(self.machine.rules().buffer(self.see(&source)?)?));
+        }
+        let length = operand_weight(self.see(&source)?);
         if bits == 0 {
             return Err(Why::BadValue("a field without any bits"));
         }

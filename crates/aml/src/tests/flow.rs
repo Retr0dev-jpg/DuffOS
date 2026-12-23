@@ -67,6 +67,9 @@ fn a_method_takes_seven_arguments_in_their_order() {
     // What is read first is read before what comes after changes it.
     let order = [&store(&int(5), &local(0))[..], &def_name("NUMB", &int(7)), &give(&op(op::SUBTRACT, &[&name("NUMB"), &op(op::INCREMENT, &[&name("NUMB")]), NOWHERE]))];
     assert_eq!(answer(&order), Ok(number(u64::MAX)));
+    let behind = op(op::DEREF_OF, &[&op(op::INDEX, &[&name("LIST"), ZERO, NOWHERE])]);
+    let order = [&def_name("LIST", &package(&[&int(7)]))[..], &give(&op(op::SUBTRACT, &[&behind, &op(op::INCREMENT, &[&op(op::INDEX, &[&name("LIST"), ZERO, NOWHERE])]), NOWHERE]))];
+    assert_eq!(answer(&order), Ok(number(u64::MAX)));
 }
 
 #[test]

@@ -442,12 +442,7 @@ impl<'a> Run<'a> {
             if let Some(&Object::Method { arguments, .. }) = self.machine.tree.object(id) {
                 return self.begin(Work::Call { method: id, start, left: arguments, arguments });
             }
-            // Numbers and fields are read here and now: what is read first in
-            // the table is read first, and is not changed by what comes after.
-            let object = self.machine.tree.object(id);
-            let is_changing = matches!(object, Some(Object::Data(Value::Integer(_)) | Object::BufferField { .. } | Object::Field));
-            let place = Operand::At(Place::node(id));
-            let operand = if is_changing { Operand::Here(self.value(place)?) } else { place };
+            let operand = self.number_now(Operand::At(Place::node(id)))?;
             return self.deliver(operand);
         }
         if let Some(operand) = self.simple()? {
@@ -463,6 +458,12 @@ impl<'a> Run<'a> {
             return Err(Why::Misplaced(op.name));
         }
         self.begin(Work::Operation { op, start, taken: 0, outer })
+    }
+
+    /// Whether the place itself is waited for, and not the value in it.
+    pub fn wants_a_place(&self) -> bool {
+        let Some(&Work::Operation { op, taken, .. }) = self.work.last() else { return false };
+        matches!(taken.checked_sub(1).and_then(|at| op.takes.get(at)), Some(Take::Thing | Take::Target))
     }
 
     fn in_a_block(&self) -> bool {

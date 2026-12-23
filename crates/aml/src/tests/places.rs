@@ -65,6 +65,8 @@ fn an_argument_that_is_a_reference_to_an_object_stands_for_it() {
     assert_eq!(with_change(&change, &[&call("CHNG", &[&ref_of(&name("NUMB"))]), &give(&name("NUMB"))]), Ok(words("abc")));
     let of_local = [&store(ONE, &local(0))[..], &call("CHNG", &[&ref_of(&local(0))]), &give(&local(0))];
     assert_eq!(with_change(&change, &of_local), Ok(words("abc")));
+    let behind_it = [&store(&int(5), &deref(&arg(0)))[..]];
+    assert_eq!(with_change(&behind_it, &[&call("CHNG", &[&ref_of(&name("NUMB"))]), &give(&name("NUMB"))]), Ok(number(5)));
     // A reference to a part is only a value like others.
     assert_eq!(with_change(&change, &[&call("CHNG", &[&index(&name("PACK"), 0)]), &give(&deref(&index(&name("PACK"), 0)))]), Ok(number(7)));
     // So is one in a local.

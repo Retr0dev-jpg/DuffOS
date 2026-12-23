@@ -124,6 +124,11 @@ fn an_object_becomes_what_was_copied_or_converted_into_it() {
     assert_eq!(after(&op(op::TO_HEX_STRING, &[&buffer(&[1, 2]), &name("BUFF")]), "BUFF"), Ok(words("0x01,0x02")));
     assert_eq!(after(&op(op::TO_STRING, &[&buffer(b"ab"), ONES, &name("BUFF")]), "BUFF"), Ok(words("ab")));
     assert_eq!(after(&op(op::FROM_BCD, &[&int(0x12), &name("TEXT")]), "TEXT"), Ok(number(12)));
+    // What is of its kind already goes in like a `Store`.
+    assert_eq!(after(&op(op::TO_BUFFER, &[&int(0x1234), &name("BUFF")]), "BUFF"), Ok(bytes(&[0x34, 0x12, 0, 0, 0, 0])));
+    // An element of a package is copied, not the way to it.
+    let first = op(op::INDEX, &[&name("PACK"), ZERO, NOWHERE]);
+    assert_eq!(copy(&first, "PACK"), Ok(number(7)));
 }
 
 #[test]
@@ -159,8 +164,12 @@ fn a_part_of_a_buffer_can_have_a_name_and_bits_of_its_own() {
     assert_eq!(field(op::CREATE_DWORD_FIELD, &[&int(3)], ONE), Err(Why::BeyondEnd { index: 7, length: 6 }));
     assert_eq!(field(op::CREATE_BYTE_FIELD, &[ONES], ONE), Err(Why::BeyondEnd { index: 1 << 61, length: 6 }));
     assert_eq!(field(op::CREATE_FIELD, &[ONE, ZERO], ONE), Err(Why::BadValue("a field without any bits")));
-    let of_text = op(op::CREATE_BYTE_FIELD, &[&name("TEXT"), ONE, &name("MADE")]);
-    assert_eq!(after(&of_text, "TEXT"), Err(Why::WrongKind { wanted: "a buffer", found: "a text" }));
+    // What is no buffer has one made of it, and stays what it is.
+    let of_text = all(&[&op(op::CREATE_BYTE_FIELD, &[&name("TEXT"), ONE, &name("MADE")]), &store(ONE, &name("MADE"))]);
+    assert_eq!(after(&of_text, "TEXT"), Ok(words("hello")));
+    assert_eq!(after(&of_text, "MADE"), Ok(number(1)));
+    let of_package = op(op::CREATE_BYTE_FIELD, &[&name("PACK"), ONE, &name("MADE")]);
+    assert_eq!(after(&of_package, "PACK"), Err(Why::WrongKind { wanted: "a buffer", found: "a package" }));
 }
 
 #[test]

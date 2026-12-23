@@ -102,7 +102,9 @@ impl Run<'_> {
             }
             op::DEREF_OF => {
                 let reference = self.pop();
-                return self.follow(reference);
+                let found = self.follow(reference)?;
+                // Where a result goes the place counts and not what is in it.
+                return if self.wants_a_place() { Ok(found) } else { self.number_now(found) };
             }
             op::INDEX => {
                 let target = self.pop();
@@ -274,7 +276,7 @@ impl Run<'_> {
     /// The answer of a conversion. A target with a name becomes what came out,
     /// instead of making it what the target was.
     fn converted(&mut self, value: Value, target: Operand) -> Result<Operand, Why> {
-        self.answer_and_store(value, target, Way::AsItIs)
+        self.answer_and_store(value, target, Way::OfItsKind)
     }
 
     fn answer_and_store(&mut self, value: Value, target: Operand, way: Way) -> Result<Operand, Why> {
