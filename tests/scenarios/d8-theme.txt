@@ -174,8 +174,8 @@ line "reg set system/appearance/accent = Violet"
 wait-serial "of change 9 in how things are to look: dark, Violet, 100 %, en" 10
 line "reboot"
 wait-serial "is starting" 90
+wait-aside "[  OK  ] Started desktop (1280x800, 2 windows)" 120
 wait-serial "shell? /> " 120
-wait-serial "[  OK  ] Started desktop (1280x800, 2 windows)" 20
 expect-serial "[ INFO ] Things are drawn in the dark theme, with Violet as the accent colour"
 wait-pixel 900 20 22303a
 wait-idle

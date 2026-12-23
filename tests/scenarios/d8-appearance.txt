@@ -112,8 +112,8 @@ wait-serial "desktop| focus 2" 10
 line "reboot"
 wait-serial "is starting" 90
 wait-serial "[  OK  ] Started registry (/System/Registry: 1 branch, 6 values)" 60
+wait-aside "[  OK  ] Started desktop (1280x800, 2 windows)" 120
 wait-serial "shell? /> " 120
-wait-serial "[  OK  ] Started desktop (1280x800, 2 windows)" 20
 line "/samples/hello.app --look"
 wait-serial "shell| The user wants things dark, with Rose as the colour that stands out, at 100 percent, in the language en." 30
 wait-serial "shell? /> " 20

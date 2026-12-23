@@ -5,9 +5,9 @@
 # quarter.
 option features test-mirror,start-windows,small-screen
 option usb keyboard mouse
+wait-aside "Started desktop (640x480, 2 windows)" 120
 wait-serial "shell? /> " 120
 wait-log "explorer| /Home: 3 items" 20
-wait-serial "Started desktop (640x480, 2 windows)" 20
 
 key meta_l-right
 wait-serial "desktop| window 2 frame 320 0 320 436 right" 10

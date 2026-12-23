@@ -124,8 +124,8 @@ wait-serial "[  OK  ] Read the screen size chosen in Settings (1024x768, from /S
 wait-serial "[  OK  ] Configured GOP framebuffer (1024x768" 60
 wait-serial "[ INFO ] Screen size 1024x768: chosen in Settings (the firmware passes on no EDID of the screen)" 60
 wait-serial "[  OK  ] Started registry (/System/Registry: 1 branch, 4 values)" 60
+wait-aside "[  OK  ] Started desktop (1024x768, 2 windows)" 120
 wait-serial "shell? /> " 120
-wait-serial "[  OK  ] Started desktop (1024x768, 2 windows)" 20
 screen 1024 768
 wait-idle
 shot p3-settings-1024
@@ -178,8 +178,8 @@ wait-serial "is starting" 60
 wait-serial "[ INFO ] The settings leave the size of the screen to the system" 60
 wait-serial "[  OK  ] Configured GOP framebuffer (1280x800" 60
 wait-serial "[ INFO ] Screen size 1280x800: the largest size offered up to 1280x800 (the firmware passes on no EDID of the screen)" 60
+wait-aside "[  OK  ] Started desktop (1280x800, 2 windows)" 120
 wait-serial "shell? /> " 120
-wait-serial "[  OK  ] Started desktop (1280x800, 2 windows)" 20
 screen 1280 800
 wait-idle
 shot p3-settings-back

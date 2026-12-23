@@ -21,8 +21,8 @@ wait-serial "[  OK  ] Read the screen size chosen in Settings (1920x1080, from /
 wait-serial "[  OK  ] Configured GOP framebuffer (1920x1080" 60
 wait-serial "[ INFO ] Screen size 1920x1080: chosen in Settings (the firmware passes on no EDID of the screen)" 60
 wait-serial "[  OK  ] Started registry (/System/Registry: 1 branch, 1 value)" 60
+wait-aside "[  OK  ] Started desktop (1920x1080, 2 windows)" 120
 wait-serial "shell? /> " 120
-wait-serial "[  OK  ] Started desktop (1920x1080, 2 windows)" 20
 screen 1920 1080
 wait-idle
 shot p3-screen-1920
@@ -50,8 +50,8 @@ wait-serial "Restarting: writing" 60
 wait-serial "is starting" 60
 wait-serial "[  OK  ] Read the screen size chosen in Settings (800x600, from /System/Registry/system.txt)" 60
 wait-serial "[  OK  ] Configured GOP framebuffer (800x600" 60
+wait-aside "[  OK  ] Started desktop (800x600, 2 windows)" 120
 wait-serial "shell? /> " 120
-wait-serial "[  OK  ] Started desktop (800x600, 2 windows)" 20
 screen 800 600
 wait-idle
 shot p3-screen-800
@@ -73,8 +73,8 @@ wait-serial "[  OK  ] Read the screen size chosen in Settings (1601x900, from /S
 wait-serial "[  OK  ] Configured GOP framebuffer (1280x800" 60
 wait-serial "[ WARN ] Screen size — 1601x900 was chosen in Settings, but the firmware does not offer it" 60
 wait-serial "[ INFO ] Screen size 1280x800: the largest size offered up to 1280x800 (the firmware passes on no EDID of the screen)" 60
+wait-aside "[  OK  ] Started desktop (1280x800, 2 windows)" 120
 wait-serial "shell? /> " 120
-wait-serial "[  OK  ] Started desktop (1280x800, 2 windows)" 20
 screen 1280 800
 key ctrl-esc
 key down
@@ -99,8 +99,8 @@ wait-serial "[ INFO ] The settings leave the size of the screen to the system" 6
 wait-serial "[  OK  ] Configured GOP framebuffer (1280x800" 60
 wait-serial "[  OK  ] Started registry (/System/Registry: 1 branch, 1 value)" 60
 wait-serial "[ WARN ] Settings — system/display/screen size = huge is not a size of the screen; what holds when nothing is set is in use instead" 60
+wait-aside "[  OK  ] Started desktop (1280x800, 2 windows)" 120
 wait-serial "shell? /> " 120
-wait-serial "[  OK  ] Started desktop (1280x800, 2 windows)" 20
 line "shutdown"
 wait-exit 90
 reject-serial "[FAILED]"
