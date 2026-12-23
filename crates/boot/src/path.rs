@@ -83,13 +83,17 @@ pub fn push(path: &mut Vec<u8>, kind: (u8, u8), data: &[u8]) {
     path.extend_from_slice(data);
 }
 
-/// Text as the firmware has it: two bytes for each unit of UTF-16. It ends
-/// with the first zero, or with the bytes. What is no text becomes "�".
-pub fn text(bytes: &[u8]) -> String {
+/// The letters of a text as the firmware has it: two bytes for each unit of
+/// UTF-16. It ends with the first zero, or with the bytes. What is no text becomes
+/// "�".
+pub fn chars(bytes: &[u8]) -> impl Iterator<Item = char> {
     let units = bytes.as_chunks::<2>().0.iter().map(|&pair| u16::from_le_bytes(pair));
-    char::decode_utf16(units.take_while(|&unit| unit != 0))
-        .map(|result| result.unwrap_or(char::REPLACEMENT_CHARACTER))
-        .collect()
+    char::decode_utf16(units.take_while(|&unit| unit != 0)).map(|result| result.unwrap_or(char::REPLACEMENT_CHARACTER))
+}
+
+/// The text whose letters [`chars`] reads.
+pub fn text(bytes: &[u8]) -> String {
+    chars(bytes).collect()
 }
 
 /// The bytes [`text`] reads, with the zero at the end.

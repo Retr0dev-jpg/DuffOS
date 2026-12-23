@@ -1,0 +1,12 @@
+[package]
+name = "duffos-bootui"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "What DuffOS shows before there is a desktop: the choices of a start, in the text console of the firmware."
+
+[dependencies]
+# The text console of the firmware: its screen and its keys.
+uefi = { version = "0.41", default-features = false }
+# How the file with the translations is read.
+duffos-lang = { path = "../lang" }

@@ -10,10 +10,15 @@ struct Two(PathBuf);
 impl Two {
     fn new(test: &str) -> Self {
         let two = Self(env::temp_dir().join(format!("duffos-lang-{}-{test}", process::id())));
-        // The system: a kernel, a crate that everything is made of, and one
-        // that only the prompt is made of.
+        // The system: a kernel with what it shows before the desktop, a crate that
+        // everything is made of, and one that only the prompt is made of.
         two.write("DuffOS/Cargo.toml", "[workspace]\n");
-        two.write("DuffOS/kernel/Cargo.toml", "[dependencies]\nduffos-fs = { path = \"../crates/fs\" }\n");
+        two.write(
+            "DuffOS/kernel/Cargo.toml",
+            "[dependencies]\nduffos-fs = { path = \"../crates/fs\" }\nduffos-bootui = { path = \"../crates/bootui\" }\n",
+        );
+        two.write("DuffOS/crates/bootui/Cargo.toml", "[dependencies]\n");
+        two.write("DuffOS/crates/bootui/src/lib.rs", "t!(\"Turn off\");");
         two.write("DuffOS/kernel/src/main.rs", "mod menu;");
         two.write("DuffOS/kernel/src/menu.rs", "tr(\"Shut down\");");
         two.write("DuffOS/crates/fs/Cargo.toml", "[dependencies]\n");
@@ -65,6 +70,7 @@ impl Two {
         self.write("DuffOS/languages/it/language.txt", include_str!("../../../../languages/it/language.txt"));
         self.write("DuffOS/languages/it/common.txt", "\"no space left\" = \"non c'è più spazio\"\n");
         self.write("DuffOS/languages/it/system.txt", "\"Shut down\" = \"Spegni\"\n\"clock\" = \"Orologio\"\n");
+        self.write("DuffOS/languages/it/boot.txt", "\"Turn off\" = \"Spegni\"\n");
         self.write("DuffOS/languages/it/prompt.txt", "\"{count} files\" = \"{count} file\"\n");
         self.write("Apps/languages/it/common.txt", "\"Open|state\" = \"Aperto\"\n");
         self.write("Apps/languages/it/peek.txt", "\"Of peek\" = \"Di peek\"\n");
@@ -90,12 +96,12 @@ fn found(report: &Report) -> Vec<String> {
 fn a_language_that_has_everything_is_complete() {
     let two = Two::new("complete");
     let report = two.check();
-    assert_eq!((report.texts, report.is_complete()), (6, true), "without any language there is nothing to do");
+    assert_eq!((report.texts, report.is_complete()), (7, true), "without any language there is nothing to do");
     two.translate();
     let report = two.check();
     assert_eq!(found(&report), [""; 0]);
     assert!(report.is_complete());
-    assert_eq!(report.to_string(), "6 texts marked for translation.\nItaliano (it): complete.\n");
+    assert_eq!(report.to_string(), "7 texts marked for translation.\nItaliano (it): complete.\n");
 }
 
 #[test]
@@ -112,6 +118,7 @@ fn a_new_language_gets_the_lines_it_has_to_fill_in() {
             "Apps/languages/it/common.txt:0 # Apps/files/src/lib.rs:2\n\"Open|state\" = \"\"",
             // Built twice, but one program.
             "Apps/languages/it/peek.txt:0 # Apps/peek/src/main.rs:1\n\"Of peek\" = \"\"",
+            "DuffOS/languages/it/boot.txt:0 # DuffOS/crates/bootui/src/lib.rs:1\n\"Turn off\" = \"\"",
             "DuffOS/languages/it/common.txt:0 # DuffOS/crates/fs/src/lib.rs:4\n\"no space left\" = \"\"",
             // Only the prompt is made of the shell.
             "DuffOS/languages/it/prompt.txt:0 # DuffOS/crates/shell/src/lib.rs:1\n\"{count} files\" = \"\"",
@@ -119,7 +126,7 @@ fn a_new_language_gets_the_lines_it_has_to_fill_in() {
         ]
     );
     let shown = report.to_string();
-    assert!(shown.starts_with("6 texts marked for translation.\nItaliano (it): 6 things to do.\n\nApps"), "{shown}");
+    assert!(shown.starts_with("7 texts marked for translation.\nItaliano (it): 7 things to do.\n\nApps"), "{shown}");
 }
 
 #[test]

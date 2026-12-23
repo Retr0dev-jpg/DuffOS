@@ -20,12 +20,14 @@ use crate::path;
 
 /// The word that load options begin with if they are for DuffOS.
 const FIRST_WORD: &str = "duffos";
+/// More bytes than any word has that means something. The longest one is `root=`
+/// with a GUID.
+const WORD_BYTES: usize = 48;
 
-/// What the kernel is told.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct Options {
-    /// The boot manager has started the kernel, so there is a boot record.
-    pub manager: bool,
+/// What a person can want of a start. The kernel has to know it while the firmware
+/// still runs, which is before it has a heap: reading it takes none.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Wish {
     /// Safe mode: only what is needed to put something right.
     pub safe: bool,
     /// The program for putting things right is opened. That is always in safe
@@ -33,6 +35,53 @@ pub struct Options {
     pub recovery: bool,
     /// The kernel is to show the choices of a start itself. The boot manager
     /// never says so, because it has shown them.
+    pub choices: bool,
+}
+
+impl Wish {
+    /// What load options say about it. `None` if they are not for DuffOS.
+    pub fn from_load_options(bytes: &[u8]) -> Option<Self> {
+        let mut wish = Self::default();
+        let is_ours = words_for_duffos(path::chars(bytes), |word| {
+            wish.take(word);
+        });
+        is_ours.then_some(wish)
+    }
+
+    /// What the file says about it that a person has written.
+    pub fn from_file(bytes: &[u8]) -> Self {
+        let mut wish = Self::default();
+        words_of_file(bytes, |word| {
+            wish.take(word);
+        });
+        wish
+    }
+
+    /// Takes a word. `false` if it is none of these.
+    fn take(&mut self, word: &str) -> bool {
+        match word {
+            "safe" => self.safe = true,
+            "recovery" => {
+                self.safe = true;
+                self.recovery = true;
+            }
+            "choices" => self.choices = true,
+            _ => return false,
+        }
+        true
+    }
+}
+
+/// What the kernel is told.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Options {
+    /// The boot manager has started the kernel, so there is a boot record.
+    pub manager: bool,
+    /// See [`Wish::safe`].
+    pub safe: bool,
+    /// See [`Wish::recovery`].
+    pub recovery: bool,
+    /// See [`Wish::choices`].
     pub choices: bool,
     /// The volume is checked even if it says that nothing is wrong with it.
     pub check: bool,
@@ -46,24 +95,77 @@ pub struct Options {
     pub refused: Option<String>,
 }
 
+/// Hands each word of a text to `take`. Of one that is longer than any that means
+/// something only the beginning.
+fn words(text: impl Iterator<Item = char>, mut take: impl FnMut(&str)) {
+    let mut word = [0; WORD_BYTES];
+    let mut length = 0;
+    for ch in text.chain([' ']) {
+        if !ch.is_whitespace() {
+            // A letter that does not fit fills the word, so that none comes after it.
+            length = match word.get_mut(length..length + ch.len_utf8()) {
+                Some(room) => length + ch.encode_utf8(room).len(),
+                None => WORD_BYTES,
+            };
+        } else if length > 0 {
+            // It is made of whole letters, and of zeros where one did not fit.
+            take(str::from_utf8(&word[..length]).unwrap_or_default());
+            (word, length) = ([0; WORD_BYTES], 0);
+        }
+    }
+}
+
+/// Hands the words of load options to `take`, all but the first. `false`, and
+/// nothing handed over, if that one does not say that they are for DuffOS.
+fn words_for_duffos(text: impl Iterator<Item = char>, mut take: impl FnMut(&str)) -> bool {
+    let mut is_ours = None;
+    words(text, |word| match is_ours {
+        None => is_ours = Some(word == FIRST_WORD),
+        Some(true) => take(word),
+        Some(false) => {}
+    });
+    is_ours == Some(true)
+}
+
+/// Hands the words of the file a person has written to `take`, in small letters:
+/// those of its first line that has any. The marks some programs put in front of a
+/// text do not matter.
+fn words_of_file(bytes: &[u8], take: impl FnMut(&str)) {
+    fn first_line(text: impl Iterator<Item = char>) -> impl Iterator<Item = char> {
+        let line = text.skip_while(|ch| ch.is_whitespace()).take_while(|&ch| ch != '\n');
+        line.map(|ch| ch.to_ascii_lowercase())
+    }
+    match bytes {
+        [0xFF, 0xFE, units @ ..] => words(first_line(path::chars(units)), take),
+        [0xEF, 0xBB, 0xBF, text @ ..] | text => {
+            // What is no text stands between words that are.
+            let chars = text.utf8_chunks().flat_map(|chunk| {
+                let wrong = (!chunk.invalid().is_empty()).then_some(char::REPLACEMENT_CHARACTER);
+                chunk.valid().chars().chain(wrong)
+            });
+            words(first_line(chars), take);
+        }
+    }
+}
+
 impl Options {
     /// Reads load options. `None` if they are not for DuffOS: the firmware
     /// hands over whatever is in the entry it has started, which can be
     /// anything.
     pub fn from_load_options(bytes: &[u8]) -> Option<Self> {
-        Self::parse(&path::text(bytes))
+        Self::read(path::chars(bytes))
     }
 
     /// Reads the text of load options. `None` if they are not for DuffOS.
     pub fn parse(text: &str) -> Option<Self> {
-        let mut words = text.split_ascii_whitespace();
-        if words.next() != Some(FIRST_WORD) {
-            return None;
-        }
+        Self::read(text.chars())
+    }
+
+    fn read(text: impl Iterator<Item = char>) -> Option<Self> {
         let mut options = Self::default();
-        for word in words {
+        let is_ours = words_for_duffos(text, |word| {
             if options.take_for_anybody(word) {
-                continue;
+                return;
             }
             match word.split_once('=') {
                 None if word == "manager" => options.manager = true,
@@ -71,42 +173,38 @@ impl Options {
                 Some(("refused", version)) => options.refused = version_of(version),
                 _ => {}
             }
-        }
-        Some(options)
+        });
+        is_ours.then_some(options)
     }
 
     /// Reads the file a person has written: one line with one or more of the
     /// words `safe`, `recovery`, `choices`, `check` and `root=...`. Large and
-    /// small letters are the same here, and the marks some programs put in
-    /// front of a text do not matter. What only the boot manager can know is
+    /// small letters are the same here. What only the boot manager can know is
     /// not taken from a file.
     pub fn from_file(bytes: &[u8]) -> Self {
-        let text = match bytes {
-            [0xFF, 0xFE, units @ ..] => path::text(units),
-            [0xEF, 0xBB, 0xBF, text @ ..] | text => String::from_utf8_lossy(text).into_owned(),
-        };
         let mut options = Self::default();
-        let line = text.lines().find(|line| !line.trim().is_empty()).unwrap_or("");
-        for word in line.split_whitespace() {
-            options.take_for_anybody(&word.to_ascii_lowercase());
-        }
+        words_of_file(bytes, |word| {
+            options.take_for_anybody(word);
+        });
         options
+    }
+
+    /// The same options with another wish: a person was asked meanwhile.
+    pub fn with(self, Wish { safe, recovery, choices }: Wish) -> Self {
+        Self { safe, recovery, choices, ..self }
     }
 
     /// Takes a word that anybody may say. `false` if it is not one.
     fn take_for_anybody(&mut self, word: &str) -> bool {
-        match word {
-            "safe" => self.safe = true,
-            "recovery" => {
-                self.safe = true;
-                self.recovery = true;
-            }
-            "choices" => self.choices = true,
-            "check" => self.check = true,
-            _ => match word.strip_prefix("root=") {
-                Some(guid) => self.root = guid.parse().ok(),
-                None => return false,
-            },
+        let mut wish = Wish { safe: self.safe, recovery: self.recovery, choices: self.choices };
+        if wish.take(word) {
+            Wish { safe: self.safe, recovery: self.recovery, choices: self.choices } = wish;
+        } else if word == "check" {
+            self.check = true;
+        } else if let Some(guid) = word.strip_prefix("root=") {
+            self.root = guid.parse().ok();
+        } else {
+            return false;
         }
         true
     }
@@ -244,8 +342,40 @@ mod tests {
                 // Whatever was understood can be said again.
                 assert_eq!(Options::parse(&options.text()), Some(options));
             }
-            Options::from_file(&bytes);
+            // What is read without a heap is the same.
+            let wish = |options: &Options| Wish { safe: options.safe, recovery: options.recovery, choices: options.choices };
+            assert_eq!(Wish::from_load_options(&bytes), Options::from_load_options(&bytes).as_ref().map(wish));
+            assert_eq!(Wish::from_file(&bytes), wish(&Options::from_file(&bytes)));
         }
+    }
+
+    #[test]
+    fn a_word_that_is_too_long_is_none() {
+        let found = |text: &str| {
+            let mut found = Vec::new();
+            words(text.chars(), |word| found.push(String::from(word)));
+            found
+        };
+        assert_eq!(found(" a  bc\td\n"), ["a", "bc", "d"]);
+        assert_eq!(found(""), [""; 0]);
+        assert_eq!(found(&format!("{0} {0}b c", "a".repeat(WORD_BYTES))), ["a".repeat(WORD_BYTES), "a".repeat(WORD_BYTES), "c".into()]);
+        // One that ends in the middle of a letter, and what comes after that.
+        assert_eq!(found(&format!("{}\u{20AC}safe", "a".repeat(WORD_BYTES - 1))).len(), 1);
+        // It is a word all the same: what comes behind it is not the first.
+        let long = "x".repeat(200);
+        assert_eq!(Options::parse(&format!("{long} duffos safe")), None);
+        assert_eq!(Options::parse(&format!("duffos {long} safe")).unwrap().text(), "duffos safe");
+        let root = "root=A3A2A1A0-A5A4-A7A6-A8A9-AAABACADAEAF";
+        assert!(root.len() < WORD_BYTES && Options::parse(&format!("duffos {root}")).unwrap().root.is_some());
+        assert_eq!(Options::parse(&format!("duffos {root}{long}")).unwrap().root, None);
+    }
+
+    #[test]
+    fn what_a_person_has_chosen_takes_the_place_of_what_was_asked_for() {
+        let root = Some(Guid::BASIC_DATA);
+        let asked = Options { choices: true, safe: true, root, ..Options::default() };
+        assert_eq!(asked.clone().with(Wish::default()), Options { root, ..Options::default() });
+        assert_eq!(asked.with(Wish { safe: true, ..Wish::default() }), Options { safe: true, root, ..Options::default() });
     }
 
     #[test]

@@ -37,6 +37,11 @@ pub const COMMON: &str = "common";
 /// The file with the texts of the desktop, which the kernel reads.
 pub const SYSTEM: &str = "system";
 
+/// The file with the texts that are shown before the desktop. It is built into who
+/// shows them (`crates/bootui`), because nothing can read the volume then.
+#[cfg(any(test, feature = "std"))]
+pub const BOOT: &str = "boot";
+
 /// The path of a file of the language with this tag: `name` is one of the
 /// names above or the id of a program.
 pub fn path(tag: &str, name: &str) -> String {

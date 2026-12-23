@@ -61,7 +61,7 @@ mod load;
 mod locale;
 mod say;
 
-pub use catalogue::{Catalogue, parse};
+pub use catalogue::{Catalogue, find, parse};
 pub use current::{locale, set};
 pub use fill::{fill, fits};
 pub use lines::{BadLine, Problem};

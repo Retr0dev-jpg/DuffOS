@@ -423,6 +423,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "duffos-bootui"
+version = "0.6.0"
+dependencies = [
+ "duffos-lang",
+ "uefi",
+]
+
+[[package]]
 name = "duffos-calc"
 version = "0.6.0"
 dependencies = [

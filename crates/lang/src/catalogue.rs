@@ -77,6 +77,16 @@ pub fn parse(text: &str) -> (Vec<(String, String)>, Vec<BadLine>) {
     (texts, bad)
 }
 
+/// What a text becomes, straight from the lines of a file: for whoever has a few texts,
+/// the file built in, and no heap yet. A line with a `\\` in it is passed over.
+pub fn find<'a>(file: &'a str, text: &str) -> Option<&'a str> {
+    said(file).find_map(|(_, line)| {
+        let rest = line.strip_prefix('"')?.strip_prefix(text)?.strip_prefix('"')?;
+        let translated = rest.trim_start().strip_prefix('=')?.trim_start();
+        translated.strip_prefix('"')?.strip_suffix('"').filter(|translated| !translated.contains(['"', '\\']))
+    })
+}
+
 /// The same, with the texts put behind those that are in `texts`, and `bad`
 /// told of each line that is passed over.
 pub(crate) fn read(text: &str, texts: &mut Vec<(String, String)>, bad: &mut dyn FnMut(BadLine)) {
@@ -143,6 +153,15 @@ mod tests {
             ]
         );
         assert_eq!(bad[0].to_string(), "line 2: a text has to stand in quotes");
+    }
+
+    #[test]
+    fn a_text_is_found_without_a_heap() {
+        let file = "# Words\n\"Turn off\" = \"Spegni\"\r\n  \"Turn\"=\"Gira\"\n\"A \\\"b\\\"\" = \"c\"\n\"d\" = \"\\n\"\n\"e\" = \"f\" # g\n\"h\" i\n";
+        for (text, translated) in [("Turn off", Some("Spegni")), ("Turn", Some("Gira")), ("turn", None), ("", None), ("d", None), ("e", None), ("h", None)] {
+            assert_eq!(find(file, text), translated, "{text:?}");
+        }
+        assert_eq!(find("", "Turn"), None);
     }
 
     #[test]

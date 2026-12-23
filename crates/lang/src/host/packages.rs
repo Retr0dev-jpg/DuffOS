@@ -10,6 +10,9 @@ use crate::files;
 
 /// The file that lists the programs, in their folder.
 const LIST_FILE: &str = "programs.txt";
+/// The crate whose texts are shown before the desktop. They have a file of their own,
+/// which is built into it, whoever is made of that crate.
+const BOOT_CRATE: &str = "crates/bootui";
 
 /// The repository of the system or the one of the programs.
 pub struct Repository {
@@ -176,22 +179,27 @@ fn gather(folder: PathBuf, repositories: &[Repository; 2], packages: &mut Packag
     Ok(all)
 }
 
-/// Reads the sources of the kernel and of every program.
+/// Reads the sources of the kernel, of what is shown before the desktop, and of every
+/// program.
 pub fn marked(repositories: &[Repository; 2]) -> Result<Marked, String> {
     let mut packages = Packages::new();
     let mut marked = Marked::default();
     let [system, programs] = repositories;
-    let mut folders = vec![system.root.join("kernel")];
-    folders.extend(programs.programs()?);
-    for (index, folder) in folders.into_iter().enumerate() {
-        let all = gather(real(&folder)?, repositories, &mut packages)?;
+    let boot = system.root.join(BOOT_CRATE);
+    let mut speakers = vec![(system.root.join("kernel"), Some(files::SYSTEM)), (boot.clone(), Some(files::BOOT))];
+    speakers.extend(programs.programs()?.into_iter().map(|folder| (folder, None)));
+    for (folder, speaker) in speakers {
+        let mut all = gather(real(&folder)?, repositories, &mut packages)?;
+        if speaker != Some(files::BOOT) {
+            all.remove(&boot);
+        }
         let sources = || all.iter().flat_map(|folder| &packages[folder].sources).map(|(_, source)| source);
         let resolve = |said: &Said| match said {
             Said::Text(text) => Some(text.clone()),
             Said::Constant(name) => sources().find_map(|source| source.constants.get(name).cloned()),
         };
-        let speaker = if index == 0 {
-            files::SYSTEM.to_string()
+        let speaker = if let Some(speaker) = speaker {
+            speaker.to_string()
         } else {
             let (id, name) = sources()
                 .find_map(|source| source.program.as_ref())

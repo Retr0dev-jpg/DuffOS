@@ -1,0 +1,15 @@
+# Italian: the texts that are shown before the desktop, while the firmware still
+# runs the computer. This file is built into what shows them.
+
+# --- The choices of a start -------------------------------------------------------
+
+"Start DuffOS" = "Avvia DuffOS"
+"Safe mode" = "Modalità provvisoria"
+"no network, a basic screen, only the programs of the system" = "senza rete, con uno schermo di base e solo i programmi del sistema"
+"Settings of the computer" = "Impostazioni del computer"
+"the setup of the firmware" = "il setup del firmware"
+"The firmware does not take the wish to show its settings." = "Il firmware non accetta la richiesta di mostrare le sue impostazioni."
+"Turn off" = "Spegni"
+"Up and Down choose, Enter starts." = "Su e Giù per scegliere, Invio per avviare."
+"DuffOS starts by itself in {seconds} seconds." = "DuffOS si avvia da solo tra {seconds} secondi."
+"DuffOS starts by itself in 1 second." = "DuffOS si avvia da solo tra 1 secondo."

@@ -21,6 +21,7 @@ installed. It is not in `/System/Languages` then. The name of such a program is 
 | `language.txt` | What the language is called, and how it writes dates and numbers. It is only here, and the Italian one is the example: what each line means is said there. |
 | `common.txt` | Texts that more than one program shows, or that the desktop and a program show, and names of programs |
 | `system.txt` | Texts only the desktop shows |
+| `boot.txt` | Texts that are shown before the desktop. It is built into what shows them, `crates/bootui`; a new language gets a line in its `words.rs`. |
 | `<id>.txt` | Texts only the program with this id shows |
 
 But for `language.txt`, a line is a text and its translation:
