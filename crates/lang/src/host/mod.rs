@@ -137,6 +137,14 @@ fn wrong(english: &str, translated: &str) -> Option<String> {
     }
     let (shown, apart) = parted(english);
     let signs = |text: &str| text.matches(APART).count();
+    // Whoever translated it took what follows the sign for a hint, and in
+    // English it is shown.
+    if apart.is_none() && signs(translated) < signs(english) {
+        return Some(format!(
+            "the \"{APART}\" of {} is shown as it is in English: what tells a text apart is one word",
+            Quoted(english)
+        ));
+    }
     (apart.is_some() && signs(translated) > signs(shown)).then(|| {
         format!(
             "the translation of {} is shown as it is, and what follows the \"{APART}\" does not belong in it",

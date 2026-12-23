@@ -148,6 +148,25 @@ fn a_text_has_to_be_where_everybody_who_shows_it_looks() {
 }
 
 #[test]
+fn a_hint_of_more_than_one_word_is_told() {
+    let two = Two::new("hint");
+    two.translate();
+    // "Set|a value" would stand on the button as it is, and only in English.
+    two.write("Apps/files/src/lib.rs", "tr(\"Set|a value\");\ntr(\"yes | no\");\ntr(\"Open|state\");");
+    two.write(
+        "Apps/languages/it/common.txt",
+        "\"Set|a value\" = \"Imposta\"\n\"yes | no\" = \"sì | no\"\n\"Open|state\" = \"Aperto\"\n",
+    );
+    assert_eq!(
+        found(&two.check()),
+        [
+            "Apps/languages/it/common.txt:1 the \"|\" of \"Set|a value\" is shown as it is in English: what tells a text apart \
+             is one word"
+        ]
+    );
+}
+
+#[test]
 fn what_is_wrong_in_a_file_is_told_with_its_line() {
     let two = Two::new("wrong");
     two.translate();
@@ -222,10 +241,10 @@ fn a_translation_has_the_signs_of_the_text() {
     let apart = "DuffOS/languages/it/system.txt:2 the translation of \"{count} files|heading\" is shown as it is, and what \
                  follows the \"|\" does not belong in it";
     // Taken over, and translated.
-    assert_eq!(translated("Nessuno", "{count} file|heading"), [apart]);
-    assert_eq!(translated("Nessuno", "{count} file|titolo"), [apart]);
+    assert_eq!(translated("Nessuno |", "{count} file|heading"), [apart]);
+    assert_eq!(translated("Nessuno |", "{count} file|titolo"), [apart]);
     assert_eq!(
-        translated("Nessuno {", "{count} file }"),
+        translated("Nessuno { |", "{count} file }"),
         [
             "DuffOS/languages/it/system.txt:1 the translation of \"None of these:  < > |\" has a brace that belongs to no name",
             "DuffOS/languages/it/system.txt:2 the translation of \"{count} files|heading\" has a brace that belongs to no name",
