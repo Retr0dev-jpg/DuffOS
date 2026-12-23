@@ -99,7 +99,8 @@ wait-serial "shell| \"/Home/ask.sh\" is over. Press Enter to close the window." 
 wait-idle 20
 shot a9-shell-script
 key ret
-wait-serial "desktop| window 3 closed" 20
+# The desktop and the prompt say this each for itself: either can be first.
+wait-aside "desktop| window 3 closed" 20
 wait-serial "shell| code 0" 20
 wait-serial "shell? /tmp> " 20
 # With commands it ends with them, and with their number.
