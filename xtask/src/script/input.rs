@@ -10,6 +10,9 @@
 //!                               mouse when there are any, and else to the PS/2 ones
 //!                               (`option qemu -machine i8042=off` makes a machine
 //!                               without those)
+//! option usb-interrupts <how>   how that controller interrupts: by msi-x (default), by
+//!                               msi, or by nothing but the line of the old PCI bus
+//!                               (line)
 //!
 //! key <name>                    press a key, QEMU names: ret, esc, up, ctrl-c ...
 //! key-down <name>               press one key and leave it down (ctrl, shift, alt),
@@ -47,7 +50,7 @@ use crate::qemu::usb;
 use super::{Area, Runner, ScriptOptions, Words, pause};
 
 pub(super) const AREA: Area = Area {
-    options: &[("usb", usb_devices)],
+    options: &[("usb", usb_devices), ("usb-interrupts", usb_interrupts)],
     steps: &[
         ("key", |runner, words| send_key(runner, words.text(0)?)),
         ("key-down", |runner, words| hold_key(runner, words, true)),
@@ -85,6 +88,15 @@ fn usb_devices(options: &mut ScriptOptions, words: &Words) -> Result<()> {
         }
         devices.push(name.clone());
     }
+    Ok(())
+}
+
+fn usb_interrupts(options: &mut ScriptOptions, words: &Words) -> Result<()> {
+    let how = words.text(0)?;
+    if !usb::INTERRUPTS.iter().any(|(name, _)| *name == how) {
+        return Err(format!("no USB controller interrupts by {how:?}").into());
+    }
+    options.config.usb.interrupts = Some(how.into());
     Ok(())
 }
 
@@ -312,6 +324,8 @@ mod tests {
         assert_eq!(parse(two_lines).unwrap().1.len(), 1);
         for wrong in [
             "option usb joystick\n",
+            "option usb-interrupts smoke\n",
+            "option usb-interrupts\n",
             "option usb mouse mouse\n",
             "usb-plug joystick\n",
             "usb-plug disk\n",
@@ -320,6 +334,7 @@ mod tests {
         ] {
             assert!(parse(wrong).is_err(), "{wrong:?}");
         }
+        assert_eq!(parse("option usb-interrupts msi\n").unwrap().0.config.usb.interrupts.as_deref(), Some("msi"));
         assert!(parse("option disk-bus usb\nusb-unplug disk\n").is_ok());
         assert!(parse("option target-disk 64 usb\nusb-unplug target\n").is_ok());
     }

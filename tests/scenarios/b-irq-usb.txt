@@ -1,0 +1,48 @@
+# Phase 7, step 3.2: the USB controller interrupts by message (MSI-X), and whoever
+# waits for a disk, a keyboard or a port sleeps meanwhile. The machine is started
+# from a USB disk and has a USB keyboard and a USB mouse and nothing else, so
+# everything it does goes by that one interrupt.
+#
+# A mouse that is pulled out and put back tells that the ports interrupt as well:
+# the USB task looks at them by itself only once a second. At the end the
+# interrupt is given back, and it has come many times.
+option features test-mirror,start-windows
+option disk-bus usb
+option usb keyboard mouse
+option qemu -machine i8042=off
+wait-serial "[  OK  ] Routed the interrupt of the USB controller at 00:02.0 (MSI-X, vector 0x" 120
+wait-serial "[  OK  ] Enumerated USB devices (3 connected, 3 in use, 8 ports)" 20
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+
+# Keys and the mouse.
+line "echo typed on a USB keyboard"
+wait-serial "shell! echo typed on a USB keyboard\nshell| typed on a USB keyboard\nshell? /> " 20
+mouse-to 325 194
+mouse-click
+wait-serial "explorer| /Home: 3 items, selected Pictures" 20
+key alt-tab
+
+# The disk: 880 KB are read and written, and read again.
+line "cat samples/numbers.txt samples/numbers.txt samples/numbers.txt samples/numbers.txt > tmp/a"
+wait-serial "shell? /> " 60
+line "cat tmp/a tmp/a tmp/a tmp/a > tmp/b"
+wait-serial "shell? /> " 60
+line "ls tmp"
+wait-serial "shell|     880000  b" 20
+wait-serial "shell? /> " 20
+
+usb-unplug mouse
+wait-serial "[ INFO ] USB device on port 7 was removed: QEMU USB Mouse [0627:0001], mouse" 20
+usb-plug mouse
+wait-serial "[  OK  ] Started USB mouse driver for the device on port 8 (boot protocol, US layout)" 20
+
+line "shutdown"
+wait-serial "[  OK  ] Stopped USB controller at 00:02.0" 60
+wait-serial "[  OK  ] Released the interrupts of 1 device (00:02.0 {n})" 20
+wait-exit 60
+reject-serial "is looked at 100 times a second"
+reject-serial "that no driver was waiting for"
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"

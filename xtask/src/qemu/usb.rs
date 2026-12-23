@@ -9,6 +9,9 @@ pub struct Usb {
     /// machine without a USB controller, which it has anyway if one of its
     /// disks is a USB disk.
     pub devices: Option<Vec<String>>,
+    /// How its controller interrupts, by the names of [`INTERRUPTS`]. `None`
+    /// is the first of them.
+    pub interrupts: Option<String>,
 }
 
 /// The name QEMU knows the USB controller by. Its ports are the bus
@@ -20,6 +23,15 @@ pub const DISK: &str = "disk";
 /// taken, QEMU plugs a hub into it by itself and puts the device behind
 /// that, which is not what a script that lists devices asks for.
 pub const SOCKETS: usize = 4;
+
+/// The ways a controller can interrupt, by the name scripts use, and the QEMU
+/// device that does it so: by messages of a table, by the one message of an
+/// older device, and by nothing but the line of the old PCI bus.
+pub const INTERRUPTS: &[(&str, &str)] = &[
+    ("msi-x", "qemu-xhci"),
+    ("msi", "nec-usb-xhci,msi=on,msix=off"),
+    ("line", "nec-usb-xhci,msi=off,msix=off"),
+];
 
 /// The USB devices a machine can have, by the name scripts use, and the
 /// QEMU device each one stands for.
@@ -67,9 +79,14 @@ impl Usb {
             )
             .into());
         }
+        let kind = self.interrupts.as_deref().unwrap_or(INTERRUPTS[0].0);
+        let (_, model) = INTERRUPTS
+            .iter()
+            .find(|(name, _)| *name == kind)
+            .ok_or_else(|| format!("no USB controller interrupts by {kind:?}"))?;
         // "p3" is the number of USB 3 ports.
         let ports = if old { ",p3=0" } else { "" };
-        Ok(vec!["-device".into(), format!("qemu-xhci,id={CONTROLLER}{ports}")])
+        Ok(vec!["-device".into(), format!("{model},id={CONTROLLER}{ports}")])
     }
 
     /// QEMU's options for the devices, which get the ports that the disks
@@ -105,12 +122,18 @@ mod tests {
         assert!(none.controller(0, false).unwrap().is_empty());
         assert_eq!(none.controller(1, false).unwrap(), ["-device", "qemu-xhci,id=xhci"]);
         assert_eq!(none.controller(1, true).unwrap(), ["-device", "qemu-xhci,id=xhci,p3=0"]);
-        let empty = Usb { devices: Some(Vec::new()) };
+        let by = |interrupts: &str| Usb { interrupts: Some(interrupts.into()), ..Usb::default() };
+        assert_eq!(by("msi-x").controller(1, false).unwrap(), ["-device", "qemu-xhci,id=xhci"]);
+        assert_eq!(by("msi").controller(1, true).unwrap(), ["-device", "nec-usb-xhci,msi=on,msix=off,id=xhci,p3=0"]);
+        assert_eq!(by("line").controller(1, false).unwrap(), ["-device", "nec-usb-xhci,msi=off,msix=off,id=xhci"]);
+        assert!(by("smoke").controller(1, false).is_err());
+        assert!(by("msi").controller(0, false).unwrap().is_empty());
+        let empty = Usb { devices: Some(Vec::new()), ..Usb::default() };
         assert_eq!(empty.controller(0, false).unwrap(), ["-device", "qemu-xhci,id=xhci"]);
         assert!(empty.arguments().unwrap().is_empty());
 
         // Three devices, the disks among them.
-        let two = Usb { devices: Some(vec!["keyboard".into(), "mouse".into()]) };
+        let two = Usb { devices: Some(vec!["keyboard".into(), "mouse".into()]), ..Usb::default() };
         assert!(two.controller(1, false).is_ok());
         assert!(two.controller(2, false).is_err());
         assert_eq!(

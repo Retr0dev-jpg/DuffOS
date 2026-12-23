@@ -1,0 +1,38 @@
+# Phase 7, step 3.2: a USB controller that has no table of messages interrupts by
+# the one message that it has (MSI). Everything else is as in b-irq-usb.
+option features test-mirror,start-windows
+option disk-bus usb
+option usb keyboard mouse
+option usb-interrupts msi
+option qemu -machine i8042=off
+wait-serial "[  OK  ] Routed the interrupt of the USB controller at 00:02.0 (MSI, vector 0x" 120
+wait-serial "[  OK  ] Enumerated USB devices (3 connected, 3 in use, 8 ports)" 20
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+
+# Keys and the mouse.
+line "echo typed on a USB keyboard"
+wait-serial "shell! echo typed on a USB keyboard\nshell| typed on a USB keyboard\nshell? /> " 20
+mouse-to 325 194
+mouse-click
+wait-serial "explorer| /Home: 3 items, selected Pictures" 20
+key alt-tab
+
+# The disk: 880 KB are read and written, and read again.
+line "cat samples/numbers.txt samples/numbers.txt samples/numbers.txt samples/numbers.txt > tmp/a"
+wait-serial "shell? /> " 60
+line "cat tmp/a tmp/a tmp/a tmp/a > tmp/b"
+wait-serial "shell? /> " 60
+line "ls tmp"
+wait-serial "shell|     880000  b" 20
+wait-serial "shell? /> " 20
+
+line "shutdown"
+wait-serial "[  OK  ] Stopped USB controller at 00:02.0" 60
+wait-serial "[  OK  ] Released the interrupts of 1 device (00:02.0 {n})" 20
+wait-exit 60
+reject-serial "is looked at 100 times a second"
+reject-serial "that no driver was waiting for"
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"

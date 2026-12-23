@@ -334,7 +334,7 @@ mod tests {
     fn the_machine_of_a_scenario_as_qemu_is_told() {
         let config = QemuConfig {
             machine: Machine { processors: Some(4), ..Machine::default() },
-            usb: usb::Usb { devices: Some(vec!["mouse".into()]) },
+            usb: usb::Usb { devices: Some(vec!["mouse".into()]), ..usb::Usb::default() },
             console: Console { headless: true, qmp_port: Some(40000), no_reboot: true },
             extra_args: vec!["-machine".into(), "i8042=off".into()],
             ..QemuConfig::default()

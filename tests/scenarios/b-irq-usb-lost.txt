@@ -1,0 +1,50 @@
+# Phase 7, step 3.2: a USB controller sends its messages, and they do not arrive. A
+# build for this test sends them to a processor that does not exist. The controller
+# is given a command that does nothing, to see whether its interrupt comes. When it
+# does not, the interrupt is given back, a warning says so, and the controller is
+# looked at as one that cannot interrupt at all.
+#
+# The disk is pulled out in the middle of a request at the end: whoever waits for
+# it notices that without an interrupt, too.
+option features test-mirror,start-windows,lose-messages
+option disk-bus usb
+option usb keyboard mouse
+option qemu -machine i8042=off
+wait-serial "[  OK  ] Routed the interrupt of the USB controller at 00:02.0 (MSI-X, vector 0x" 120
+wait-serial "[ WARN ] USB controller at 00:02.0 — an interrupt by MSI-X that it was asked for did not arrive; it is looked at 100 times a second instead" 10
+wait-serial "[  OK  ] Enumerated USB devices (3 connected, 3 in use, 8 ports)" 20
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+
+# Keys and the mouse.
+line "echo typed on a USB keyboard"
+wait-serial "shell! echo typed on a USB keyboard\nshell| typed on a USB keyboard\nshell? /> " 20
+mouse-to 325 194
+mouse-click
+wait-serial "explorer| /Home: 3 items, selected Pictures" 20
+key alt-tab
+
+# The disk: 880 KB are read and written, and read again.
+line "cat samples/numbers.txt samples/numbers.txt samples/numbers.txt samples/numbers.txt > tmp/a"
+wait-serial "shell? /> " 60
+line "cat tmp/a tmp/a tmp/a tmp/a > tmp/b"
+wait-serial "shell? /> " 60
+line "ls tmp"
+wait-serial "shell|     880000  b" 20
+wait-serial "shell? /> " 20
+
+monitor "block_set_io_throttle disk0 0 64 0 0 0 0"
+line "cat samples/numbers.txt"
+sleep 3000
+usb-unplug disk
+wait-serial "[ WARN ] Disk 0 — its USB device was removed; what was not written to it yet is lost" 5
+wait-serial "shell| cat: samples/numbers.txt: disk error (device is no longer connected)" 3
+wait-serial "shell? /> " 20
+
+line "shutdown"
+wait-serial "[  OK  ] Stopped USB controller at 00:02.0" 90
+wait-exit 60
+reject-serial "Released the interrupts"
+reject-serial "that no driver was waiting for"
+reject-serial "device did not respond"
+reject-serial "kernel panic"
