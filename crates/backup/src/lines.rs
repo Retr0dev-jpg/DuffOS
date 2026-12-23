@@ -236,8 +236,8 @@ pub(crate) struct Reading {
     open: bool,
     /// What has come of a line whose end has not.
     rest: Vec<u8>,
-    /// The line is longer than one can be and is passed over.
-    too_long: bool,
+    /// The line is longer than one can be, or a part of it cannot be read. It is passed over.
+    unusable: bool,
     first: bool,
     ended: bool,
     sum: Sha256,
@@ -257,7 +257,7 @@ impl Reading {
             next: 1,
             open: false,
             rest: Vec::new(),
-            too_long: false,
+            unusable: false,
             first: true,
             ended: false,
             sum: Sha256::new(),
@@ -270,7 +270,10 @@ impl Reading {
             self.gather(&data[..end]);
             data = &data[end + 1..];
             let line = core::mem::take(&mut self.rest);
-            if !core::mem::take(&mut self.too_long) {
+            if core::mem::take(&mut self.unusable) {
+                // Its number is missing, and nothing may stand behind the end.
+                self.whole = false;
+            } else {
                 self.line(&line);
             }
             // The room is used again.
@@ -282,17 +285,23 @@ impl Reading {
 
     fn gather(&mut self, data: &[u8]) {
         if self.rest.len() + data.len() > MAX_LINE_BYTES {
-            self.too_long = true;
+            self.unusable = true;
         }
-        if !self.too_long {
+        if !self.unusable {
             self.rest.extend_from_slice(data);
         }
+    }
+
+    /// Something cannot be read here. The line it is in is lost, and what comes next is the
+    /// middle of one.
+    pub fn gap(&mut self) {
+        self.unusable = true;
     }
 
     /// Nothing more comes.
     pub fn finish(&mut self) {
         // Nothing stands behind the end of a list.
-        self.whole &= self.rest.is_empty() && !self.too_long;
+        self.whole &= self.rest.is_empty() && !self.unusable;
     }
 
     fn line(&mut self, line: &[u8]) {

@@ -8,9 +8,17 @@ use core::fmt;
 
 use duffos_fs::{FileSystem, FsError, Timestamp, path};
 
+use crate::error::is_damage;
 use crate::keep::seconds;
 use crate::lines::{Kind, Reading, Thing};
 use crate::pieces::STEP_BYTES;
+
+/// Bytes of a list that are read at once,
+const LARGE: usize = STEP_BYTES / 4;
+/// and around a place that cannot be read.
+const SMALL: usize = 4096;
+/// After so many small pieces in a row that cannot be read nobody waits for the rest.
+const MOST_UNREAD: usize = LARGE / SMALL;
 
 /// How the file of a list ends.
 const ENDING: &str = ".txt";
@@ -102,17 +110,31 @@ pub struct Snapshot {
 }
 
 impl Snapshot {
-    /// Reads a list as far as it can be read. An error is one of the volume.
+    /// Reads a list as far as it can be read. What the disk does not give out of it is lost
+    /// like what is damaged. An error is one of all of the volume, or says that there is no
+    /// list.
     pub(crate) fn read(volume: &mut dyn FileSystem, path: &str, name: Name) -> Result<Self, FsError> {
         let mut reading = Reading::new();
-        let mut piece = vec![0; STEP_BYTES / 4];
-        let mut at = 0;
+        let mut piece = vec![0; LARGE];
+        let (mut at, mut careful_until, mut unread) = (0u64, 0u64, 0);
         loop {
-            match volume.read_at(path, at, &mut piece)? {
-                0 => break,
-                count => {
+            let step = if at < careful_until { SMALL } else { LARGE };
+            match volume.read_at(path, at, &mut piece[..step]) {
+                Ok(0) => break,
+                Ok(count) => {
                     reading.add(&piece[..count]);
                     at += count as u64;
+                    unread = 0;
+                }
+                Err(error) if !is_damage(error) => return Err(error),
+                Err(_) if step == LARGE => careful_until = at + LARGE as u64,
+                Err(_) => {
+                    reading.gap();
+                    at += SMALL as u64;
+                    unread += 1;
+                    if unread == MOST_UNREAD {
+                        break;
+                    }
                 }
             }
         }

@@ -185,11 +185,14 @@ impl<'a> Store<'a> {
         self.mark()
     }
 
-    /// Makes the mark. It has to be on the medium before anything that it speaks of.
+    /// Makes the mark. It has to be on the medium before anything that it speaks of. If it
+    /// was there, so has everything else: a program that was ended has left it as it was,
+    /// and what it has written last may be in the memory of the disk only. Whatever is
+    /// found from here on can be taken for what is there.
     fn mark(&mut self) -> Result<bool, BackupError> {
         let mark = self.mark_path();
         match self.volume.metadata(&mark) {
-            Ok(_) => Ok(true),
+            Ok(_) => self.sync().map(|()| true),
             Err(FsError::NotFound) => {
                 self.volume.write(&mark, &[], WriteMode::Replace).map_err(|error| BackupError::store(&mark, error))?;
                 self.sync()?;
@@ -281,7 +284,8 @@ impl<'a> Store<'a> {
     }
 
     /// Takes away the backups that [`keep`] does not keep. One whose list is damaged
-    /// does not stand for its week or its month if there is a good one.
+    /// does not stand for its week or its month if there is a good one. One that a later
+    /// DuffOS has made stays: nobody here knows what it is.
     pub fn thin(&mut self, now: Timestamp) -> Result<Removed, BackupError> {
         /// The ones of them that go.
         fn superfluous(names: &[Name], now: Timestamp) -> Vec<Name> {
@@ -293,13 +297,16 @@ impl<'a> Store<'a> {
         if gone.is_empty() {
             return Ok(Removed::default());
         }
-        let mut good = Vec::new();
+        let (mut good, mut later) = (Vec::new(), Vec::new());
         for &name in &names {
-            if self.read(name)?.whole {
+            let snapshot = self.read(name)?;
+            if snapshot.whole {
                 good.push(name);
+            } else if snapshot.is_later {
+                later.push(name);
             }
         }
-        gone.retain(|name| !good.contains(name));
+        gone.retain(|name| !good.contains(name) && !later.contains(name));
         gone.extend(superfluous(&good, now));
         self.remove(&gone)
     }
@@ -356,10 +363,19 @@ impl<'a> Store<'a> {
 
     /// Takes the pieces that are not what they were out of the way. A file that still
     /// has these contents gives them to the next backup, and with that to all others
-    /// that name them.
+    /// that name them. Each is read once more before: the disk may only have been slow,
+    /// or the piece has been written anew since.
     pub fn set_aside(&mut self, checked: &Checked) -> Result<(), BackupError> {
         let mut pieces = self.load_pieces()?;
+        let mut contents = Vec::new();
         for sum in &checked.bad {
+            match pieces.get(self.volume, sum, &mut contents) {
+                Ok(()) => continue,
+                Err(Trouble::Unread(error)) if is_the_end(error) || error == FsError::NoMemory => {
+                    return Err(BackupError::store(&self.folder, error));
+                }
+                Err(_) => {}
+            }
             pieces.set_aside(self.volume, sum).map_err(|(path, error)| BackupError::store(&path, error))?;
         }
         self.sync()

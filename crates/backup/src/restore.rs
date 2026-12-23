@@ -118,6 +118,8 @@ impl Store<'_> {
         say: &mut dyn FnMut(Progress<'_>) -> bool,
         restored: &mut Restored,
     ) -> Result<(), BackupError> {
+        let paths: Vec<String> = wanted.paths.iter().map(|path| path::normalize(path::ROOT, path)).collect();
+        let wanted = &Wanted { paths: &paths, ..*wanted };
         let mut things: Vec<(String, &Thing)> = snapshot
             .things
             .iter()

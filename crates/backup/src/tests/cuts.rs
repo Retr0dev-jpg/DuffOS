@@ -1,9 +1,12 @@
 //! The power goes, at every moment there is.
 
-use duffos_fs::WriteMode;
+use std::collections::BTreeMap;
+
+use duffos_fs::block::BlockError;
+use duffos_fs::{FsError, WriteMode};
 
 use super::disk::{Contents, Lost, Recorder, each_cut};
-use super::memory::State;
+use super::memory::{Fails, State};
 use super::*;
 
 /// What a power cut can leave of the contents of a file that was not on the medium for
@@ -154,6 +157,177 @@ fn a_backup_can_be_cut_off_again_and_again() {
             }
         }
     }
+}
+
+#[test]
+fn a_power_cut_after_a_program_that_was_ended_finds_whole_backups() {
+    // Nobody loses what a program has written when it is ended, but nobody has seen to it
+    // that it is on the medium either. The next backup must not count on that.
+    let first = files();
+    let mut second = files();
+    second.put("/Home/new", &Rng::new(8).bytes(4 * PIECE), NOW + 100);
+    let mut volume = Memory::default();
+    let name = back_up(&mut Memory::new(first.state.clone()), &mut volume, NOW).unwrap().name;
+    volume.keeps_history = true;
+    back_up(&mut Memory::new(second.state.clone()), &mut volume, NOW + DAY).unwrap();
+    for ended in &volume.history {
+        each_state(
+            ended,
+            |volume| {
+                back_up(&mut Memory::new(second.state.clone()), volume, NOW + 2 * DAY).unwrap();
+            },
+            |mut volume| {
+                assert!(open(&mut volume).check(&mut |_| true).unwrap().is_good());
+                for made in open(&mut volume).snapshots().unwrap() {
+                    assert_gives_back(&mut volume, made, if made == name { &first } else { &second });
+                }
+            },
+        );
+    }
+}
+
+/// The files of somebody on some day.
+fn on_day(day: usize) -> Memory {
+    let mut files = files();
+    let mut rng = Rng::new(day as u64);
+    for number in 0..8 {
+        // Some are the same for some days, and some of the contents are there twice.
+        let contents = Rng::new((day / (1 + number)) as u64 + number as u64 % 3).bytes(number * 700);
+        files.put(&format!("/Home/Days/{number}"), &contents, NOW - DAY + (day / (1 + number)) as i64);
+    }
+    let long = rng.below(20 * PIECE);
+    files.put("/Home/Days/long", &rng.bytes(long), NOW + day as i64);
+    files
+}
+
+/// Many days of a volume on which everything goes wrong that can: backups end with an error,
+/// without room, because somebody stops them, because the program is ended, and because the
+/// power goes. After each of these days every finished backup gives everything back.
+fn live(seed: u64) {
+    let mut rng = Rng::new(seed);
+    let mut volume = Memory::default();
+    let mut sources: BTreeMap<Name, usize> = BTreeMap::new();
+    for day in 0..14 {
+        let source = on_day(day);
+        let at = NOW + day as i64 * DAY;
+        volume.keeps_history = true;
+        let changes = volume.changes();
+        let after = |rng: &mut Rng| changes + rng.below(70);
+        let mut patience = usize::MAX;
+        match rng.below(6) {
+            0 => volume.fails = Fails::Once(after(&mut rng), FsError::Disk(BlockError::DeviceError)),
+            1 => volume.fails = Fails::FromThen(after(&mut rng), FsError::Disk(BlockError::Removed)),
+            2 => volume.fails = Fails::Once(after(&mut rng), FsError::NoSpace),
+            3 => patience = rng.below(60),
+            _ => {}
+        }
+        if rng.below(3) == 0 {
+            let used = u64::MAX - volume.info().unwrap().free_bytes;
+            volume.room = used + rng.below(20 * PIECE) as u64;
+        }
+        let mut called = 0;
+        let result = back_up_saying(&mut Memory::new(source.state.clone()), &mut volume, at, &mut |_| {
+            called += 1;
+            called < patience
+        });
+        let made = result.as_ref().map(|done| done.name).ok();
+        if rng.below(4) == 0 {
+            // Sometimes that is stopped halfway, too.
+            let names = open(&mut volume).snapshots().unwrap_or_default();
+            if !names.is_empty() {
+                let _ = open(&mut volume).remove(&[names[rng.below(names.len())]]);
+            }
+        }
+        // The program goes on, is ended somewhere, or the power goes there.
+        let mut state = volume.state.clone();
+        if !volume.history.is_empty() && rng.below(3) > 0 {
+            state = volume.history[rng.below(volume.history.len())].clone();
+        }
+        if rng.below(2) == 0 {
+            let left = LEFT[rng.below(LEFT.len())];
+            state = state.with_fresh_contents(&mut |data| left(data));
+        }
+        volume = Memory::new(state);
+        for name in open(&mut volume).snapshots().unwrap() {
+            // One that is found now was made of the files of today, or was as good as
+            // finished on the day in its name.
+            let days = (0..=day).find(|&day| moment(NOW + day as i64 * DAY) == name.made).unwrap();
+            assert!(made != Some(name) || days == day);
+            let day = *sources.entry(name).or_insert(days);
+            assert_gives_back(&mut volume, name, &on_day(day));
+        }
+        assert!(open(&mut volume).check(&mut |_| true).unwrap().is_good(), "{seed} {day}");
+    }
+    let done = back_up(&mut on_day(20), &mut volume, NOW + 20 * DAY).unwrap();
+    assert_gives_back(&mut volume, done.name, &on_day(20));
+    let names = open(&mut volume).snapshots().unwrap();
+    assert_is_tidy(&mut volume, &names);
+}
+
+#[test]
+fn whatever_goes_wrong_for_days_finished_backups_are_whole() {
+    (0..100).for_each(live);
+}
+
+#[test]
+#[ignore = "takes some minutes"]
+fn whatever_goes_wrong_for_years_finished_backups_are_whole() {
+    (100..5_000).for_each(live);
+}
+
+#[test]
+fn making_room_can_be_cut_off() {
+    let first = files();
+    let mut second = files();
+    let mut other = files();
+    let mut rng = Rng::new(6);
+    second.put("/Home/new", &rng.bytes(9 * PIECE), NOW + 100);
+    second.put("/Home/newer", &rng.bytes(11 * PIECE), NOW + 100);
+    other.put("/Home/new", &rng.bytes(30 * PIECE), NOW + 100);
+    let mut volume = Memory::default();
+    let name = back_up(&mut Memory::new(first.state.clone()), &mut volume, NOW).unwrap().name;
+    let mut called = 0;
+    let stopped = back_up_saying(&mut other, &mut volume, NOW + DAY, &mut |progress| {
+        called += (progress.path == "/Home/new") as usize;
+        called <= 25
+    });
+    assert_eq!(stopped, Err(BackupError::Stopped));
+    let used = u64::MAX - volume.info().unwrap().free_bytes;
+    // Room is wanted for a piece, and for the list.
+    for room in [5, 22] {
+        let mut most = 0;
+        each_state(
+            &volume.state,
+            |volume| {
+                volume.room = used + room * PIECE as u64;
+                back_up(&mut Memory::new(second.state.clone()), volume, NOW + DAY + 60).unwrap();
+            },
+            |mut volume| most = most.max(assert_goes_on(&mut volume, &[(name, &first)], &second, &second)),
+        );
+        assert_eq!(most, 20 * PIECE as u64);
+    }
+}
+
+#[test]
+fn a_long_file_leaves_few_pieces_without_a_name() {
+    let mut source = Memory::default();
+    let mut rng = Rng::new(7);
+    source.put("/Home/film", &rng.bytes(100 * PIECE), NOW - DAY);
+    source.put("/Home/note", b"short", NOW - DAY);
+    let mut volume = Memory::default();
+    volume.keeps_history = true;
+    back_up(&mut source, &mut volume, NOW).unwrap();
+    // Whatever has no name yet has to be read by the next backup before it begins.
+    let parts = |state: &State| state.paths().iter().filter(|path| path.ends_with(".part")).count();
+    let most = volume.history.iter().map(parts).max().unwrap();
+    assert!((10..=17).contains(&most), "{most}");
+    // And what has come of the long file is entered as soon as it is there.
+    let lists = |state: &State| state.paths().iter().filter(|path| path.contains("/snapshots/")).count();
+    let begun = volume.history.iter().find(|state| lists(state) == 1).unwrap();
+    let mut volume = Memory::new(begun.clone());
+    source.read.clear();
+    assert_eq!(back_up(&mut source, &mut volume, NOW + DAY).unwrap().unchanged, 1);
+    assert_eq!(source.read.keys().collect::<Vec<_>>(), ["/Home/note"]);
 }
 
 #[test]

@@ -45,6 +45,12 @@ pub(crate) fn is_the_end(error: FsError) -> bool {
     matches!(error, FsError::NotMounted | FsError::Disk(BlockError::Removed))
 }
 
+/// Whether an error of a volume is about the place that was read: what stands beside it
+/// may be good.
+pub(crate) fn is_damage(error: FsError) -> bool {
+    matches!(error, FsError::Corrupt(_) | FsError::Disk(_)) && !is_the_end(error)
+}
+
 impl Say for BackupError {
     fn say(&self, to: &mut Speaker<'_>) -> fmt::Result {
         match self {

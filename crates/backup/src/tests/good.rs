@@ -279,7 +279,7 @@ fn a_backup_can_be_looked_through() {
 #[test]
 fn one_file_goes_where_it_is_wanted() {
     let (mut volume, name) = made();
-    let paths: Vec<String> = vec!["/Home/Texts/Übergröße äöü.txt".into(), "/Home/Deep".into()];
+    let paths: Vec<String> = vec!["/Home/Texts/Übergröße äöü.txt".into(), "/Home/Deep/".into()];
     let mut there = Memory::default();
     let wanted = Wanted { paths: &paths, place: Place::Folder("/Here/are they/") };
     let (restored, result) = restore_into(&mut volume, name, wanted, &mut there, Answer::Stop);

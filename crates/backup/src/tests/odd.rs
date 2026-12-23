@@ -363,6 +363,41 @@ fn what_an_earlier_backup_has_left_makes_room_if_there_is_none() {
 }
 
 #[test]
+fn what_an_earlier_backup_has_left_never_takes_the_room_of_the_next() {
+    // Whatever it is that does not fit, a piece or the list: if there is room without what
+    // is left, there is room.
+    let (volume, older, source) = with_one();
+    let mut other = files();
+    other.put("/Home/other", &Rng::new(43).bytes(20_000), NOW + 50);
+    let mut littered = Memory::new(volume.state.clone());
+    let mut called = 0;
+    let stop = &mut |progress: Progress<'_>| {
+        called += (progress.path == "/Home/other") as usize;
+        called < 15
+    };
+    assert_eq!(back_up_saying(&mut other, &mut littered, NOW + DAY, stop), Err(BackupError::Stopped));
+    let used = |volume: &mut Memory| u64::MAX - volume.info().unwrap().free_bytes;
+    let (clean_bytes, littered_bytes) = (used(&mut Memory::new(volume.state.clone())), used(&mut littered));
+    assert!(littered_bytes > clean_bytes + 10_000);
+    let mut goes = 0;
+    for room in (littered_bytes..clean_bytes + 40_000).step_by(100) {
+        let [clean, dirty] = [&volume, &littered].map(|volume| {
+            let mut target = Memory::new(volume.state.clone());
+            target.room = room;
+            let result = back_up(&mut Memory::new(source.state.clone()), &mut target, NOW + 2 * DAY);
+            assert_gives_back(&mut target, older, &files());
+            result.map(|done| {
+                assert_gives_back(&mut target, done.name, &source);
+                assert_is_tidy(&mut target, &[older, done.name]);
+            })
+        });
+        assert_eq!(dirty, clean, "{}", room - clean_bytes);
+        goes += clean.is_ok() as usize;
+    }
+    assert!((100..200).contains(&goes), "{goes}");
+}
+
+#[test]
 fn what_is_needed_does_not_go_to_make_room() {
     // Two backups were cut off. What the second has done is of use for this one, and
     // what the first has done is not. And there is a new file in front of all that.
@@ -390,6 +425,27 @@ fn what_is_needed_does_not_go_to_make_room() {
     // What the second backup had finished was not read again, and is there.
     assert_eq!(source.read.keys().collect::<Vec<_>>(), ["/Home/Long", "/Home/note.txt"]);
     assert_eq!((done.unchanged, done.files), (29, 31));
+    assert_gives_back(&mut target, done.name, &source);
+    assert_is_tidy(&mut target, &[done.name]);
+}
+
+#[test]
+fn room_is_not_made_with_the_pieces_of_the_file_that_is_being_read() {
+    // Two backups were stopped in the middle of a long file. No list names the pieces that
+    // are there, and the next backup has a use for those of the second.
+    let (mut other, mut source, mut target) = (Memory::default(), Memory::default(), Memory::default());
+    let mut rng = Rng::new(42);
+    other.put("/Home/other", &rng.bytes(12 * PIECE), NOW - DAY);
+    source.put("/Home/long", &rng.bytes(12 * PIECE), NOW - DAY);
+    for (at, source) in [(NOW, &mut other), (NOW + 60, &mut source)] {
+        let stopped = back_up_saying(source, &mut target, at, &mut |progress| progress.done <= 6 * PIECE as u64);
+        assert_eq!(stopped, Err(BackupError::Stopped));
+    }
+    target.room = u64::MAX;
+    target.room = target.room - target.info().unwrap().free_bytes + 2 * PIECE as u64;
+    let done = back_up(&mut source, &mut target, NOW + 120).unwrap();
+    // What was there was not written again.
+    assert!(done.written < 7 * PIECE as u64, "{}", done.written);
     assert_gives_back(&mut target, done.name, &source);
     assert_is_tidy(&mut target, &[done.name]);
 }
@@ -431,12 +487,15 @@ fn a_part_that_cannot_get_its_name_is_in_nobodys_way() {
         let mut target = Memory::new(most.clone());
         target.fails = Fails::Once(number, FsError::NoSpace);
         let done = back_up(&mut files(), &mut target, NOW + DAY);
-        if number >= parts(&most) + 4 {
+        if number >= parts(&most) + 5 {
             break;
         }
-        // The folders are there already, and what has no name is written again.
-        assert!(done.is_ok(), "{number}");
-        assert_gives_back(&mut target, done.unwrap().name, &files());
+        // The four folders are there already, and what has no name is written again. Only
+        // the disk itself has to do what it is told.
+        assert_eq!(done.is_ok(), number != 4, "{number}");
+        if let Ok(done) = done {
+            assert_gives_back(&mut target, done.name, &files());
+        }
         number += 1;
     }
 }

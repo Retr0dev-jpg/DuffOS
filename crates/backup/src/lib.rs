@@ -58,10 +58,10 @@
 //! medium, and all its pieces with it. So a backup is there as a whole or not at
 //! all, and the older ones are not touched by a newer one.
 //!
-//! What was done so far is not lost: every 256 MiB, what has been copied is
-//! entered in the list, and the next backup goes on from there. Whatever nobody
-//! names in the end is thrown away. An empty file `unfinished` says that there may
-//! be such things.
+//! What was done so far is not lost: every 256 MiB the new pieces get their names, and
+//! the files that are copied are entered in the list. The next backup goes on from
+//! there. Whatever nobody names in the end is thrown away. An empty file `unfinished`
+//! says that there may be such things.
 //!
 //! # What is not promised
 //!

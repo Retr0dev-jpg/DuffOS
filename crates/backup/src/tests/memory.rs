@@ -3,6 +3,7 @@
 //! after each change, and it can fail, be full, and have somebody else at work in it.
 
 use std::collections::BTreeMap;
+use std::ops::Range;
 use std::rc::Rc;
 
 use duffos_fs::{Access, FileSystem, FsError, Health, Metadata, Timestamp, VolumeInfo, VolumeKind, WriteMode, path};
@@ -94,6 +95,8 @@ pub struct Memory {
     pub clock: i64,
     /// Files that cannot be read, and folders that cannot be listed.
     pub unreadable: Vec<(String, FsError)>,
+    /// Places in files that the disk does not give out: whatever touches one fails.
+    pub holes: Vec<(String, Range<u64>, FsError)>,
     pub meddler: Option<Meddler>,
     /// How often contents were asked for, by path.
     pub read: BTreeMap<String, usize>,
@@ -119,6 +122,7 @@ impl Memory {
             room: u64::MAX,
             clock: 1_800_000_000,
             unreadable: Vec::new(),
+            holes: Vec::new(),
             meddler: None,
             read: BTreeMap::new(),
         }
@@ -309,6 +313,10 @@ impl FileSystem for Memory {
             return Err(error);
         }
         self.is_readable(path)?;
+        let is_touched = |hole: &Range<u64>| hole.start < offset + buffer.len() as u64 && offset < hole.end;
+        if let Some((.., error)) = self.holes.iter().find(|(bad, hole, _)| key(bad) == key(path) && is_touched(hole)) {
+            return Err(*error);
+        }
         *self.read.entry(path.into()).or_default() += 1;
         let node = self.state.0.get(&key(path)).ok_or(FsError::NotFound)?;
         let data = node.data.as_ref().ok_or(FsError::IsAFolder)?;

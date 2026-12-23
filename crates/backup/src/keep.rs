@@ -29,7 +29,9 @@ fn week(seconds: i64) -> i64 {
 /// was made later than `now`: then a clock is or was wrong, and nothing can be told
 /// from it.
 ///
-/// Whoever does this every day ends up with the same as if it was done once.
+/// Whoever does this every day ends up with nearly the same as if it was done once. The last
+/// day of a month can be in the middle of a week, and is gone with that week before the
+/// month counts; then an earlier one of the month is left.
 pub fn keep(made: &[Timestamp], now: Timestamp) -> Vec<bool> {
     let last = made.iter().max();
     let is_last_of_its = |time: &Timestamp, same: &dyn Fn(&Timestamp) -> bool| {

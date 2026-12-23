@@ -250,6 +250,124 @@ fn a_backup_with_a_damaged_list_gives_back_what_it_can() {
 }
 
 #[test]
+fn a_list_that_cannot_be_read_everywhere_costs_what_stands_there() {
+    let mut volume = Memory::default();
+    let mut source = files();
+    for number in 0..3000 {
+        source.put(&format!("/Home/Many/a file with a number, {number}"), format!("{number}").as_bytes(), NOW - 20 * DAY);
+    }
+    let first = back_up(&mut source, &mut volume, NOW).unwrap().name;
+    let second = back_up(&mut source, &mut volume, NOW + 60).unwrap().name;
+    let state = volume.state;
+    let path = format!("{HERE}/snapshots/{second}.txt");
+    let length = state.get(&path).unwrap().len() as u64;
+    assert!(length > 400_000);
+    let all = open(&mut Memory::new(state.clone())).read(second).unwrap().things.len() as u64;
+    let broken = FsError::Disk(BlockError::DeviceError);
+    let torn = FsError::Corrupt("cluster chain runs into free space");
+    // One bad sector at the beginning, in the middle and at the end, and everything from
+    // some place on.
+    let holes = [
+        (0..512, broken),
+        (150_000..150_512, broken),
+        (length - 100..length, broken),
+        (300_000..length, torn),
+        (0..length, torn),
+    ];
+    for (hole, error) in holes {
+        let mut volume = Memory::new(state.clone());
+        volume.holes = vec![(path.clone(), hole.clone(), error)];
+        let snapshot = open(&mut volume).read(second).unwrap();
+        assert!(!snapshot.whole);
+        // Of what stands around the hole nothing is lost.
+        let lost = all - snapshot.things.len() as u64;
+        let around = (hole.end - hole.start + 2 * 4096) / 130 + 1;
+        assert!(lost <= around, "{hole:?}: {lost}");
+        // Without its head nobody knows that a piece has 1000 bytes here and not 16 MiB,
+        // which costs the six files that are longer.
+        let missing = gives_back_without(&mut volume, second, &source).len() as u64;
+        assert!(missing <= lost + if hole.start == 0 { 6 } else { 0 }, "{hole:?}: {missing} {lost}");
+        // The other backup is not harmed, and nothing is held up.
+        assert_gives_back(&mut volume, first, &source);
+        let checked = open(&mut volume).check(&mut |_| true).unwrap();
+        assert_eq!(checked.snapshots.iter().map(|snapshot| snapshot.whole).collect::<Vec<_>>(), [true, false]);
+        assert_eq!(open(&mut volume).thin(moment(NOW + DAY)).unwrap(), crate::Removed::default());
+        let done = back_up(&mut Memory::new(source.state.clone()), &mut volume, NOW + DAY).unwrap();
+        assert_eq!(done.written, 0);
+        assert_gives_back(&mut volume, done.name, &source);
+        // No piece goes as long as nobody knows what the damaged one needs.
+        let removed = open(&mut volume).remove(&[first]).unwrap();
+        assert_eq!((removed.names, removed.pieces, removed.held_back_by), (vec![first], 0, vec![second]));
+        open(&mut volume).remove(&[second]).unwrap();
+        volume.holes.clear();
+        assert_is_tidy(&mut volume, &[done.name]);
+    }
+    // A disk that is not there any more is another thing.
+    let mut volume = Memory::new(state);
+    volume.holes = vec![(path.clone(), 150_000..150_512, FsError::Disk(BlockError::Removed))];
+    assert!(matches!(open(&mut volume).read(second), Err(BackupError::Store(_, FsError::Disk(BlockError::Removed)))));
+}
+
+#[test]
+fn a_list_that_was_cut_off_and_cannot_be_read_does_not_stop_the_next_backup() {
+    let (state, backups) = with_two();
+    let mut volume = Memory::new(state);
+    let (_, newest) = &backups[1];
+    let list = volume.get(&format!("{HERE}/snapshots/{}.txt", backups[1].0)).unwrap().to_vec();
+    let cut_off = format!("{HERE}/snapshots/{}.txt.new", Name { made: moment(NOW + 2 * DAY), number: 1 });
+    volume.put(&cut_off, &list[..list.len() - 10], NOW);
+    volume.put(&format!("{HERE}/unfinished"), b"", NOW);
+    volume.unreadable = vec![(cut_off, FsError::Corrupt("cluster chain runs into free space"))];
+    let done = back_up(&mut Memory::new(newest.state.clone()), &mut volume, NOW + 3 * DAY).unwrap();
+    assert_is_tidy(&mut volume, &[backups[0].0, backups[1].0, done.name]);
+}
+
+#[test]
+fn a_piece_that_is_good_after_all_is_not_set_aside() {
+    let (state, backups) = with_two();
+    let mut volume = Memory::new(state);
+    let path = pieces_with(&volume, |data| data == b"short").remove(0);
+    // A disk that is slow once, while it is checked.
+    volume.unreadable = vec![(path.clone(), FsError::Disk(BlockError::Timeout))];
+    let checked = open(&mut volume).check(&mut |_| true).unwrap();
+    assert_eq!(checked.bad_pieces(), 1);
+    volume.unreadable.clear();
+    open(&mut volume).set_aside(&checked).unwrap();
+    assert_gives_back(&mut volume, backups[0].0, &backups[0].1);
+    // One that was damaged and has been written again since.
+    let whole = volume.get(&path).unwrap().to_vec();
+    volume.state.set_data(&path, b"sh");
+    let checked = open(&mut volume).check(&mut |_| true).unwrap();
+    assert_eq!(checked.bad_pieces(), 1);
+    back_up(&mut Memory::new(backups[0].1.state.clone()), &mut volume, NOW + 3 * DAY).unwrap();
+    open(&mut volume).set_aside(&checked).unwrap();
+    assert_eq!(volume.get(&path), Some(&whole[..]));
+    // One that is damaged goes, and a disk that is gone is no reason to touch anything.
+    volume.state.set_data(&path, b"shorT");
+    let checked = open(&mut volume).check(&mut |_| true).unwrap();
+    let changes = volume.changes();
+    volume.unreadable = vec![(path.clone(), FsError::Disk(BlockError::Removed))];
+    assert!(open(&mut volume).set_aside(&checked).is_err());
+    assert_eq!(volume.changes(), changes);
+    volume.unreadable.clear();
+    open(&mut volume).set_aside(&checked).unwrap();
+    assert_eq!((volume.get(&path), volume.get(&format!("{path}.bad"))), (None, Some(&b"shorT"[..])));
+}
+
+#[test]
+fn whatever_stands_behind_the_end_of_a_list_does_not_belong_to_it() {
+    let (state, backups) = with_two();
+    let list = state.get(&format!("{HERE}/snapshots/{}.txt", backups[0].0)).unwrap();
+    assert!(reading(list, 4096).whole);
+    for behind in [1, 100, crate::lines::MAX_LINE_BYTES, crate::lines::MAX_LINE_BYTES + 1, 200_000] {
+        for end in [&b""[..], b"\n"] {
+            let longer = [list, &vec![b'x'; behind][..], end].concat();
+            assert!(!reading(&longer, 4096).whole, "{behind} {end:?}");
+        }
+    }
+}
+
+#[test]
 fn a_backup_of_a_later_duffos_is_left_alone() {
     let (state, backups) = with_two();
     let mut volume = Memory::new(state);
@@ -260,6 +378,11 @@ fn a_backup_of_a_later_duffos_is_left_alone() {
     assert!(snapshot.is_later && !snapshot.whole && snapshot.things.is_empty());
     let checked = open(&mut volume).check(&mut |_| true).unwrap();
     assert!(checked.snapshots[0].is_later && !checked.snapshots[1].is_later);
+    // Also when it is so old that one of ours would go: both are of one week, and there is
+    // a later one.
+    back_up(&mut files(), &mut volume, NOW + 40 * DAY).unwrap();
+    let thinned = open(&mut volume).thin(moment(NOW + 40 * DAY)).unwrap();
+    assert_eq!(thinned.names, []);
     let removed = open(&mut volume).remove(&[backups[1].0]).unwrap();
     assert_eq!((removed.pieces, removed.held_back_by), (0, vec![backups[0].0]));
 }

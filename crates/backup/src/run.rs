@@ -16,9 +16,11 @@ use crate::plan::{Found, Plan};
 use crate::snapshot::{Name, Snapshot};
 use crate::store::{Progress, Step, Store};
 
-/// After as much as this many new pieces, 256 MiB, what is done is entered in the list.
-/// If the backup is cut off, the next one goes on from there.
+/// After as much as this many new pieces, 256 MiB, they get their names, and what is done
+/// is entered in the list. If the backup is cut off, the next one goes on from there.
 const CHECKPOINT_PIECES: usize = 16;
+/// Room that a folder can take for new names, beside what a list takes itself.
+const ROOM_FOR_NAMES: u64 = 256 * 1024;
 /// A file has to be so many seconds older than a backup to be taken for the same as in
 /// that backup. FAT32 keeps the time to two seconds, so a file that was read and
 /// changed right after that can have the time it had.
@@ -65,14 +67,16 @@ struct Run<'s, 'a> {
     lines: Lines,
     /// The list has a beginning on the volume already.
     has_list: bool,
-    /// Bytes of pieces since what was done was last entered in the list.
+    /// Bytes of pieces since what was done was last entered in the list, and since pieces
+    /// last got their names.
     since: u64,
+    unnamed: u64,
     /// The pieces that the new backup names, and the ones that were written for it.
     used: BTreeSet<Sum>,
     written: BTreeSet<Sum>,
     done: Done,
-    /// What will be taken over from older backups: these pieces are needed, though the
-    /// list does not name them yet.
+    /// What is taken over from older backups and from ones that were cut off: these pieces
+    /// are needed, though the list does not name them yet.
     taken: BTreeSet<Sum>,
     /// Backups that were finished, and ones that were cut off.
     finished: Vec<Name>,
@@ -147,6 +151,7 @@ impl<'s, 'a> Run<'s, 'a> {
             name,
             has_list: false,
             since: 0,
+            unnamed: 0,
             used: BTreeSet::new(),
             written: BTreeSet::new(),
             done,
@@ -291,10 +296,14 @@ impl<'s, 'a> Run<'s, 'a> {
         }
         self.used.extend(thing.pieces.iter().copied());
         self.lines.thing(thing);
-        if self.since >= (CHECKPOINT_PIECES * self.store.piece_bytes) as u64 {
+        if self.since >= self.checkpoint_bytes() {
             self.checkpoint()?;
         }
         Ok(())
+    }
+
+    fn checkpoint_bytes(&self) -> u64 {
+        (CHECKPOINT_PIECES * self.store.piece_bytes) as u64
     }
 
     fn extra(&mut self, name: &str, contents: &[u8]) -> Result<(), BackupError> {
@@ -371,6 +380,8 @@ impl<'s, 'a> Run<'s, 'a> {
     fn put(&mut self, bytes: usize) -> Result<Sum, BackupError> {
         let sum = Sha256::of(&self.piece[..bytes]);
         if self.pieces.has(&sum, Some(bytes as u64)) {
+            // Perhaps no list names it, and none will before the file has come to its end.
+            self.taken.insert(sum);
             return Ok(sum);
         }
         // One that is there and cannot be what it should be.
@@ -383,6 +394,12 @@ impl<'s, 'a> Run<'s, 'a> {
         self.written.insert(sum);
         self.done.written += room;
         self.since += room;
+        self.unnamed += room;
+        // In the middle of a long file, too: whatever has no name is read by the next backup
+        // before it does anything else.
+        if self.unnamed >= self.checkpoint_bytes() {
+            self.name_parts()?;
+        }
         Ok(sum)
     }
 
@@ -397,21 +414,35 @@ impl<'s, 'a> Run<'s, 'a> {
             return Ok(false);
         }
         needed.extend([&self.used, &self.taken, &self.written].into_iter().flatten());
+        // The lists have been read, and are in the way like all the rest.
+        let had_lists = !self.unfinished.is_empty();
+        self.forget_unfinished()?;
         let (count, _) = self.store.sweep(&mut self.pieces, &needed)?;
         // A volume with a journal gives the room out again when the medium has the
         // changes.
         self.store.sync()?;
-        Ok(count > 0)
+        Ok(had_lists || count > 0)
+    }
+
+    /// Gives the new pieces their names. First they have to be on the medium with all they
+    /// hold: a piece that has its name is whole.
+    fn name_parts(&mut self) -> Result<(), BackupError> {
+        self.unnamed = 0;
+        self.store.sync()?;
+        self.pieces.name_parts(self.store.volume).map_err(|(path, error)| BackupError::store(&path, error))
     }
 
     /// Enters what is done in the list, so that the next backup can go on from there if
     /// this one is cut off.
     fn checkpoint(&mut self) -> Result<(), BackupError> {
         self.since = 0;
-        // First the pieces with all they hold, then their names. So a piece that has its
-        // name is whole.
-        self.store.sync()?;
-        self.pieces.name_parts(self.store.volume).map_err(|(path, error)| BackupError::store(&path, error))?;
+        // A list that was written by half cannot be written again, so this is asked before.
+        // Whoever does not know how much is free will see.
+        let bytes = self.lines.text.len() as u64 + ROOM_FOR_NAMES;
+        if self.can_make_room && self.store.volume.info().is_ok_and(|info| info.free_bytes < bytes) {
+            self.make_room()?;
+        }
+        self.name_parts()?;
         let path = self.store.new_list_path(self.name);
         for piece in self.lines.text.chunks(STEP_BYTES) {
             let mode = if self.has_list { WriteMode::Append } else { WriteMode::Replace };
