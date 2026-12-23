@@ -1,0 +1,129 @@
+# Area 9, the shell: the language of the prompt. Several commands in a line,
+# variables, patterns, decisions, loops over several lines, functions, what
+# a program writes in a variable, and Ctrl+C, which gets out of all of it.
+# What the language can do in detail is checked by the tests of
+# crates/shell; here it runs in the real program, with a real disk behind it.
+option features test-mirror,start-windows
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+
+# One after the other, and only if the one before went well, or did not.
+line "echo one; echo two && echo three; cat /nothing || echo $?"
+wait-serial "shell| one" 20
+wait-serial "shell| two" 20
+wait-serial "shell| three" 20
+wait-serial "shell| cat: /nothing: no such file or folder" 20
+wait-serial "shell| 1" 20
+wait-serial "shell? /> " 20
+# In brackets the folder is left alone; at the prompt it is kept.
+line "(cd /docs; pwd); pwd; mkdir tmp/work && cd tmp/work"
+wait-serial "shell| /docs" 20
+wait-serial "shell| /" 20
+wait-serial "shell? /tmp/work> " 20
+# Variables, sums, and what a command writes as a value.
+line "name='Ada  L.'; echo $name \"$name\" ${none:-nobody} $((6 * 7)) $(cat /samples/hello.txt | while read a b; do echo $a; done) ~"
+wait-serial "shell| Ada L. Ada  L. nobody 42 " 20
+wait-serial "shell? /tmp/work> " 20
+
+# A loop over several lines: the prompt says that it is not finished.
+line "for file in one two three; do"
+wait-serial "shell? > " 20
+line "  # a remark, and a line with nothing in it"
+wait-serial "shell? > " 20
+line ""
+wait-serial "shell? > " 20
+line "  echo $file > $file.txt"
+wait-serial "shell? > " 20
+line "done"
+wait-serial "shell? /tmp/work> " 20
+line "echo *.TXT; cat t*.txt; rm t*.txt; echo *; echo '*' *.zip"
+wait-serial "shell| one.txt three.txt two.txt" 20
+wait-serial "shell| three" 20
+wait-serial "shell| two" 20
+wait-serial "shell| one.txt" 20
+wait-serial "shell| * *.zip" 20
+wait-serial "shell? /tmp/work> " 20
+# A function, a decision, a pipe.
+line "kind() { case $1 in *.txt) echo text;; *) if [ -d \"$1\" ]; then echo folder; else echo other; fi;; esac; }"
+wait-serial "shell? /tmp/work> " 20
+line "for x in one.txt /docs /samples/hello.app; do echo $x: $(kind $x); done | cat > kinds; cat < kinds"
+wait-serial "shell| one.txt: text" 20
+wait-serial "shell| /docs: folder" 20
+wait-serial "shell| /samples/hello.app: other" 20
+wait-serial "shell? /tmp/work> " 20
+# A program: what it writes in a variable, and the code it ends with.
+line "said=$(/samples/hello.app --exit 0); echo \"${said%% *}\"; if /samples/hello.app --exit 7 > /dev/null; then echo well; else echo code $?; fi"
+wait-serial "shell| Hello" 30
+wait-serial "shell| code 7" 30
+wait-serial "shell? /tmp/work> " 20
+line "echo x | /samples/hello.app"
+wait-serial "shell| /samples/hello.app: a program cannot be given input yet" 20
+wait-serial "shell? /tmp/work> " 20
+
+# What is wrong is said, and nothing of the line runs.
+line "echo a > one.txt; fi"
+wait-serial "shell| syntax error: \"fi\" is not expected here" 20
+wait-serial "shell? /tmp/work> " 20
+line "echo $((1 / 0)); echo not here"
+wait-serial "shell| 1 / 0: a number cannot be divided by zero" 20
+wait-serial "shell? /tmp/work> " 20
+line "sleep 5 &"
+wait-serial "shell| syntax error: nothing can run in the background yet" 20
+wait-serial "shell? /tmp/work> " 20
+
+# Ctrl+C: out of a command that is not finished, out of a loop that has no
+# end, and out of one around a program.
+line "while true; do"
+wait-serial "shell? > " 20
+type "echo never"
+key ctrl-c
+wait-serial "shell! ^C" 20
+wait-serial "shell? /tmp/work> " 20
+line "while true; do x=1; done; echo not here"
+wait-serial "shell! while true; do x=1; done; echo not here" 20
+sleep 1000
+key ctrl-c
+wait-serial "shell| ^C" 20
+wait-serial "shell? /tmp/work> " 20
+line "echo $?; while true; do /samples/hello.app --exit 0 > /dev/null; done"
+wait-serial "shell| 130" 20
+wait-serial "Started Hello (" 30
+wait-serial "Started Hello (" 30
+key ctrl-c
+wait-serial "shell| ^C" 20
+wait-serial "shell? /tmp/work> " 20
+
+# What has no end by itself gets one: a function that calls itself, and a
+# variable that grows. Neither takes the program down with it.
+line "f() { f; }; f; echo not here"
+wait-serial "shell| too many things stand inside of each other: does something start itself?" 20
+wait-serial "shell? /tmp/work> " 20
+line "x=0123456789; while true; do x=$x$x; done"
+wait-serial "shell| the text is too long (more than 1 MiB)" 20
+wait-serial "shell? /tmp/work> " 20
+line "help"
+wait-serial "shell| For scripts, and for lines with more than one command (see /docs/shell.txt):" 20
+wait-serial "trap <commands> EXIT run commands when the script ends (-: not any more)" 20
+wait-serial "shell? /tmp/work> " 20
+line "clear; for i in 1 2 3; do"
+wait-serial "shell? > " 20
+line "  echo \"$i: $((i * i))\"; done; [ 1 -lt 2 ] && echo 'the end'"
+wait-serial "shell| 3: 9" 20
+wait-serial "shell| the end" 20
+wait-serial "shell? /tmp/work> " 20
+line "if [ -f one.txt ]"
+wait-serial "shell? > " 20
+type "then cat one.txt"
+wait-idle 20
+shot a9-shell-language
+key ctrl-c
+wait-serial "shell? /tmp/work> " 20
+
+# "exit" closes the prompt, with a number.
+line "exit 4"
+wait-serial "Stopped Command Prompt (program {n}; it ended with code 4; " 20
+wait-log "desktop| window 2 closed" 20
+reject-serial "shell| not here"
+reject-serial "kernel panic"
+reject-serial "[FAILED]"
+quit

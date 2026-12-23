@@ -1,0 +1,4 @@
+# What the scenario a9-shell-script has in /Home/.profile.
+greet() { echo "Hello $1, says the profile"; }
+greeted=yes
+echo "The profile ran in $PWD."

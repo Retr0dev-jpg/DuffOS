@@ -1,0 +1,120 @@
+# Area 9, the shell: files with commands in them. One that the volume has
+# from the start and that checks the language on the system itself, some
+# that are written at the prompt, /Home/.profile, a script in a window of
+# its own, and what is said when something is wrong with one.
+option features test-mirror,start-windows
+option add-file tests/scripts/check.sh /samples/check.sh
+option add-file tests/scripts/ask.sh /Home/ask.sh
+option add-file tests/scripts/profile /Home/.profile
+# The profile has run before the first prompt is there.
+wait-serial "shell| The profile ran in /." 120
+wait-serial "shell? /> " 20
+wait-log "explorer| /Home: " 20
+line "greet Ada; echo $greeted"
+wait-serial "shell| Hello Ada, says the profile" 20
+wait-serial "shell| yes" 20
+wait-serial "shell? /> " 20
+
+# The long one. It clears away what it has made.
+line "samples/check.sh; echo code $?; ls /tmp"
+wait-serial "shell| 21 are right, 0 are wrong" 60
+wait-serial "shell| code 0" 20
+wait-serial "shell? /> " 20
+reject-serial "check  "
+
+# Arguments, a line that is typed, and the number a script ends with.
+line "cd ~"
+wait-serial "shell? /Home> " 20
+line "ask.sh 'Ada L.' and more"
+wait-serial "shell| Hello Ada L., says ask.sh" 20
+wait-serial "shell? /Home> " 20
+line "./ASK.SH; echo code $?"
+wait-serial "shell| What is your name?" 20
+wait-serial "shell? " 20
+line "nobody"
+wait-serial "shell! nobody" 20
+wait-serial "shell| Hello nobody, says ./ASK.SH" 20
+wait-serial "shell| code 3" 20
+wait-serial "shell? /Home> " 20
+line "ask.sh; echo not here"
+wait-serial "shell| What is your name?" 20
+wait-serial "shell? " 20
+key ctrl-c
+wait-serial "shell| ^C" 20
+wait-serial "shell? /Home> " 20
+
+# One that is written at the prompt: its first line says what it is, so it
+# needs no ending. What it changes stays with it, unless "." runs it.
+line "cat > twice <<'END'"
+wait-serial "shell? > " 20
+line "#!/bin/sh"
+wait-serial "shell? > " 20
+line "cd /docs"
+wait-serial "shell? > " 20
+line "for word; do echo $word $word; done"
+wait-serial "shell? > " 20
+line "last=$word"
+wait-serial "shell? > " 20
+line "END"
+wait-serial "shell? /Home> " 20
+line "./twice a 'b c'; echo [$last]; . ./twice; echo [$last]"
+wait-serial "shell| a a" 20
+wait-serial "shell| b c b c" 20
+wait-serial "shell| []" 20
+wait-serial "shell| []" 20
+wait-serial "shell? /docs> " 20
+
+# What is wrong is told with the file and the line, and a script that is
+# not a whole one does nothing.
+line "cd /tmp; echo 'echo one; nosuch; cat gone' > a.sh; a.sh"
+wait-serial "shell| one" 20
+wait-serial "shell| a.sh: line 1: nosuch: unknown command (type \"help\" for the list)" 20
+wait-serial "shell| a.sh: line 1: cat: gone: no such file or folder" 20
+wait-serial "shell? /tmp> " 20
+line "echo 'if true; then echo never' >> a.sh; a.sh"
+wait-serial "shell| a.sh: line 3: syntax error: \"if\" in line 2 has no \"fi\"" 20
+wait-serial "shell? /tmp> " 20
+line "echo './b.sh; ./b.sh' > b.sh; b.sh; echo not here"
+wait-serial "too many things stand inside of each other: does something start itself?" 20
+wait-serial "shell? /tmp> " 20
+line "none.sh; cat /samples/hello.app > c.sh; c.sh"
+wait-serial "shell| none.sh: no such file or folder" 20
+wait-serial "shell| c.sh: is no text, so it is no script" 20
+wait-serial "shell? /tmp> " 20
+# Ctrl+C ends a script, and what it has asked for at its end still runs.
+line "echo 'trap \"echo cleared\" EXIT; while true; do x=1; done' > d.sh; d.sh; echo not here"
+wait-serial "echo not here" 20
+sleep 1000
+key ctrl-c
+wait-serial "shell| cleared" 20
+wait-serial "shell| ^C" 20
+wait-serial "shell? /tmp> " 20
+
+# The program with a script, in a window of its own: what it writes goes
+# there and to the prompt that has started it. It stays until Enter.
+line "/System/Apps/prompt.app /Home/ask.sh Eve > said.txt; echo code $?"
+wait-serial "Started command prompt (window 3, opening /Home/ask.sh)" 20
+wait-serial "shell| Hello Eve, says /Home/ask.sh" 20
+wait-serial "shell| \"/Home/ask.sh\" is over. Press Enter to close the window." 20
+wait-idle 20
+shot a9-shell-script
+key ret
+wait-serial "desktop| window 3 closed" 20
+wait-serial "shell| code 0" 20
+wait-serial "shell? /tmp> " 20
+# With commands it ends with them, and with their number.
+line "/System/Apps/prompt.app -c 'pwd; echo $1; exit 5' word; echo code $?"
+wait-serial "shell| /tmp" 20
+wait-serial "shell| word" 20
+wait-serial "shell| /System/Apps/prompt.app: ended with code 5" 20
+wait-serial "shell| code 5" 20
+wait-serial "shell? /tmp> " 20
+line "shutdown"
+wait-serial "[ INFO ] Power-off requested; shutting down" 20
+wait-exit 60
+reject-serial "shell| not here"
+reject-serial "shell| never"
+reject-serial "kernel panic"
+reject-serial "[FAILED]"
+host-file "/tmp/said.txt" "Hello Eve, says /Home/ask.sh\n"
+host-missing "/tmp/check"

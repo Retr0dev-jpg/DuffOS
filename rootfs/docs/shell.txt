@@ -29,19 +29,147 @@ Commands:
   reboot               restart the computer
   shutdown             turn the computer off
 
+  The commands for scripts are further down. "help" lists them too.
+
 Output can be written to a file:
 
   echo hello > note.txt       create or replace note.txt
   echo again >> note.txt      append to note.txt
   dmesg > boot.log            save the kernel log
+  cat a b 2> why.txt          only what went wrong; &> takes both, and
+                              2>&1 sends the errors where the rest goes
+  echo hello > /dev/null      nowhere
 
 Paths use "/" as separator. "." is the current folder and ".." its parent.
+"~" is your own folder, /Home: cd ~/Documents
 Names that contain spaces must be quoted: mkdir "my folder"
+
+Several commands in one line:
+
+  cd /tmp; ls                 one after the other
+  mkdir a && cd a             the second only if the first went well
+  cat a || echo none          the second only if the first did not
+  dmesg | while read line; do ... done
+                              what the first writes, the second reads
+  (cd /docs; ls)              in brackets: afterwards the folder, and
+                              everything else, is what it was before
+
+  How a command ended is a number, and "echo $?" shows it: 0 says that
+  all went well, 1 that something did not, 2 that the command was called
+  the wrong way, 126 and 127 that there was no program to start, and 130
+  that Ctrl+C was pressed. A program chooses its own numbers.
+
+  The commands of a line with "|" run one after the other, and what one
+  writes is kept in memory for the next. A program can stand in front of
+  a "|", but it cannot read what comes out of one yet.
+
+Names of many files:
+
+  echo *.txt                  the names of all of them
+  cat part-?.txt > all.txt    one file out of many
+  rm /tmp/a* /docs/old/*.txt
+
+  "*" stands for any number of letters, "?" for one, "[a-f]" for one of
+  these, "[!a-f]" for any other. Large and small letters are the same.
+  Names that begin with a dot are left out. A pattern that no file fits
+  stays what it is. In quotes these signs are ordinary ones.
+
+Variables:
+
+  name=Ada                    no blanks around the "="
+  echo "Hello $name"          Hello Ada
+  echo 'Hello $name'          Hello $name
+  now=$(cat /tmp/time.txt)    what a command writes, as a value
+  echo $((3 * (4 + 5)))       27: whole numbers, with the signs of C
+  echo ${name:-nobody}        "nobody" if there is no value; := also
+                              stores it, :? ends with an error, and :+
+                              is for the opposite
+  file=/tmp/a.tar.gz
+  echo ${file##*/}            a.tar.gz: without what fits at the front;
+                              one # takes the shortest piece
+  echo ${file%.*}             /tmp/a.tar: the same at the end
+  echo ${#name}               3: how many letters
+
+  A value with blanks in it is several words, unless it is in quotes:
+  cat "$file". "set" lists all variables, "unset name" takes one away.
+
+Decisions and loops:
+
+  if [ -f note.txt ]; then cat note.txt; else echo none; fi
+
+  for file in *.txt; do
+    echo "== $file"
+    cat "$file"
+  done
+
+  i=1
+  while [ $i -le 3 ]; do echo $i; i=$((i + 1)); done
+
+  case $file in
+    *.txt) notepad "$file" ;;
+    *) echo "what is $file?" ;;
+  esac
+
+  greet() { echo "Hello $1"; }
+  greet Ada
+
+  While something is not finished, the prompt is "> ". Ctrl+C gets out of
+  it, and ends a loop that runs.
+
+  test <question>, or [ <question> ]
+      -f a   is a file         -d a   is a folder      -e a   is there
+      -s a   is not empty      -n a   is a text        -z a   is none
+      a = b, a != b            the same text, another one
+      a -eq b, -ne, -lt, -le, -gt, -ge
+                               numbers: equal, not equal, less, less or
+                               equal, greater, greater or equal
+      a -nt b, a -ot b         a file is newer, older
+      ! a, a -a b, a -o b      not, and, or
+  read [-r] <name>...          a line into variables, one word into each
+  true, false                  do nothing, and end well, or badly; ":" is
+                               the same as true
+  break, continue [count]      leave a loop, go on with its next turn
+  return, exit [number]        end the function, the script or the prompt
+  shift [count]                $2 becomes $1, and so on
+  set <word>...                make these $1, $2...
+  set -e                       end when a command fails; -u: when a
+                               variable has no value; -x: show every
+                               command; -f: look up no names of files;
+                               + in place of - switches it off
+  export <name>                hand a variable on to scripts
+  eval <word>...               run the words as commands
+  trap <commands> EXIT         run these at the end, whatever happens
+
+Scripts:
+
+  A script is a text file with commands in it. Its name ends in ".sh", or
+  its first line begins with "#!". It is started like a program:
+
+  notepad hello.sh             write: echo "Hello $1, one of $#"
+  hello.sh Ada                 Hello Ada, one of 1
+
+  $1, $2... are the words behind the name, "$@" is all of them, $# how
+  many there are, and $0 the name of the script. A "#" at the beginning of
+  a word begins a remark. What a script changes, such as the folder and
+  the variables, stays with it; ". hello.sh" runs the commands in this
+  prompt instead. A message about a mistake names the file and the line.
+
+  /Home/.profile runs whenever a prompt begins, if you make one.
+
+  /System/Apps/prompt.app hello.sh Ada    in a window of its own
+  /System/Apps/prompt.app -c "ls; pwd"    the same with commands
+
+  The language is that of "sh" on other systems. Not there yet: "&" for
+  the background. Not there: lists as variables, and "local".
+
+  Everything has an end that says so: a variable holds 1 MiB, what stands
+  between the commands of a "|" 16 MiB, a script is no longer than 1 MiB,
+  and a function that keeps calling itself is stopped.
 
 Programs:
 
   A first word that ends in ".app", or that has a "/" in it, names a
-  program, and what follows is handed to it:
+  program or a script, and what follows is handed to it:
 
   /samples/hello.app                  start it
   hello.app numbers.txt               in the folder it is in; a program
