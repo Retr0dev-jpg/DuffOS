@@ -91,6 +91,13 @@ pub fn pause() {
     core::hint::spin_loop();
 }
 
+/// Writes everything that is only in the caches of this processor to memory. That
+/// takes long, up to a few thousandths of a second.
+pub fn write_back_caches() {
+    // SAFETY: what is in memory afterwards is what every processor saw before.
+    unsafe { asm!("wbinvd", options(nostack, preserves_flags)) }
+}
+
 /// Stops the CPU forever with interrupts masked.
 pub fn halt_forever() -> ! {
     loop {

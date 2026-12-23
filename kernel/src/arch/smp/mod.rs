@@ -412,6 +412,8 @@ pub fn park_others() -> (usize, Vec<usize>) {
 pub fn park() -> ! {
     apic::timer_stop();
     tlb::stop_answering();
+    // A sleep may take the power away from it.
+    cpu::write_back_caches();
     percpu::this().set_state(State::Parked);
     cpu::halt_forever()
 }

@@ -173,12 +173,15 @@ pub fn init() -> Result<ApicReport, ApicError> {
 }
 
 /// Masks the sources of interrupts inside the local APIC of this processor, but
-/// for errors and the NMI line, and lets those from outside in.
+/// for errors, and lets those from outside in. The line with which the board
+/// reports that something is badly wrong (NMI) leads to all of them; one is enough
+/// to say so, and that is the first.
 fn set_up() {
+    let from_board = if percpu::index() == 0 { LVT_DELIVERY_NMI } else { LVT_MASKED };
     write(REG_TASK_PRIORITY, 0);
     write(REG_LVT_TIMER, LVT_MASKED);
     write(REG_LVT_LINT0, LVT_MASKED);
-    write(REG_LVT_LINT1, LVT_DELIVERY_NMI);
+    write(REG_LVT_LINT1, from_board);
     write(REG_LVT_ERROR, APIC_ERROR_VECTOR as u32);
     write(REG_ERROR_STATUS, 0);
     write(REG_SPURIOUS, SPURIOUS_APIC_ENABLE | SPURIOUS_VECTOR as u32);
