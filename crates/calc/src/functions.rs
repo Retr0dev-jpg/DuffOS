@@ -133,20 +133,27 @@ pub(crate) fn exp(value: Decimal) -> Result<Decimal, Problem> {
     Ok(exponential(&value)?.rounded(KEPT).inexact())
 }
 
+/// Whether a number that is not negative is 1, but for what rounding has left of
+/// it. A logarithm or a high power would show that and nothing else: the one of a
+/// third times three is -1e-50. Elsewhere all fifty digits count.
+fn is_one(value: &Decimal) -> bool {
+    value.settled() == Decimal::ONE
+}
+
 /// The logarithm in two parts: the natural one of a number near 1, and the
 /// power of ten that it was multiplied with.
 fn logarithm(value: &Decimal) -> Result<(Decimal, i32), Problem> {
     if value.is_zero() || value.negative {
         return Err(Problem::NoResult);
     }
-    // The logarithm of a third times three is nothing. Near 1, it would show
-    // what rounding left there, and nothing else.
-    let value = value.settled();
     let mut tens = value.magnitude();
     if value.shifted(-tens).compare_sizes(&MIDDLE) == Ordering::Greater {
         tens += 1;
     }
     let mut near = value.shifted(-tens);
+    if is_one(&near) {
+        return Ok((Decimal::ZERO, tens));
+    }
     let mut times = TWO;
     let mut above = minus(&near, &Decimal::ONE, MOST);
     // The logarithm of a root is half of the logarithm.
@@ -185,8 +192,7 @@ pub(crate) fn log(value: Decimal) -> Result<Decimal, Problem> {
 }
 
 pub(crate) fn power(base: Decimal, exponent: Decimal) -> Result<Decimal, Problem> {
-    // A large exponent makes something of what rounding left of the base.
-    let (base, exponent) = (base.settled(), exponent.settled());
+    let exponent = exponent.settled();
     let exact = base.exact && exponent.exact;
     let is_whole = exponent.exponent >= 0;
     let is_odd = exponent.exponent == 0 && exponent.digits[0] % 2 == 1;
@@ -199,7 +205,7 @@ pub(crate) fn power(base: Decimal, exponent: Decimal) -> Result<Decimal, Problem
     if base.negative && !is_whole {
         return Err(Problem::NoResult);
     }
-    if base.absolute() == Decimal::ONE {
+    if is_one(&base.absolute()) {
         return Ok(Decimal { negative: base.negative && is_odd, exact, ..Decimal::ONE });
     }
     if let Some(times) = exponent.as_integer().map(i128::unsigned_abs)

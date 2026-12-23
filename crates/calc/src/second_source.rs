@@ -104,9 +104,18 @@ class Number:
         value = self.value ** other.value
         # What the exponent, the base and the logarithm on the way are off.
         off = abs(size / other.value) * other.error + abs(other.value / self.value) * self.error + abs(size) * Decimal('1e-49')
+        off += one(abs(self.value), self.error) * abs(other.value)
         error = abs(value) * off * 2
         exact = whole and not self.error and not other.error and kept.plus(value) == value
         return N(value, 0 if exact else error)
+def one(value, error):
+    # A rounded number that near to 1 counts as 1. How far it is off.
+    off = abs(value - 1)
+    return off if error and off < Decimal('1e-45') else 0
+def ten(a):
+    # The same for the powers of ten, for a logarithm.
+    first = a.value.scaleb(-a.value.adjusted())
+    return one(first, a.error) + one(first / 10, a.error)
 def sqrt(a):
     a.sure()
     check(a.value >= 0, 'NoResult')
@@ -115,11 +124,11 @@ def sqrt(a):
 def ln(a):
     a.sure()
     check(a.value > 0, 'NoResult')
-    return N(a.value.ln(), a.error / a.value * 2)
+    return N(a.value.ln(), (a.error / a.value + ten(a)) * 2)
 def log(a):
     a.sure()
     check(a.value > 0, 'NoResult')
-    return N(a.value.log10(), a.error / a.value)
+    return N(a.value.log10(), a.error / a.value + ten(a))
 def exp(a):
     check(a.value < 24000, 'TooLarge')
     check(a.value > -24000, 'TooSmall')
