@@ -1,4 +1,4 @@
-//! Tables made for the purpose, run on a made-up computer.
+//! Tables made for the purpose, and those of QEMU, run on a made-up computer.
 
 use alloc::string::{String, ToString};
 use alloc::vec;
@@ -8,11 +8,13 @@ use crate::testing::FakeHost;
 use crate::{Error, Kind, Limits, Loaded, Machine, Value, Why};
 
 mod asm;
+mod damage;
 mod flow;
 mod forgiven;
 mod limits;
 mod opcodes;
 mod places;
+mod tables;
 mod values;
 
 /// A machine with one table, and the computer it runs on.
