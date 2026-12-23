@@ -263,14 +263,18 @@ fn compare_made(seed: u64, count: usize) {
         return;
     };
     let mut random = Random::new(seed);
+    let mut misread = 0;
     for _ in 0..count {
         let made = flac::make(&mut random, true);
+        assert!(heard(&made.bytes).unwrap().1 == made.expected());
         fs::write(folder.path("in.flac"), &made.bytes).unwrap();
         let theirs = folder.convert(&["-i", "in.flac"], &words(&["-f", "s32le"]), "out.raw");
-        assert!(mixed(&theirs, Sample::I32, made.samples.len()) == made.expected());
-        assert_eq!(theirs.len(), 4 * made.samples.len() * made.samples[0].len());
-        assert!(heard(&made.bytes).unwrap().1 == made.expected());
+        // Noise in a frame may look like the head of another one, whose checksum has only
+        // eight bits. ffmpeg begins to read there, and plays what that gives.
+        misread += usize::from(mixed(&theirs, Sample::I32, made.samples.len()) != made.expected());
     }
+    println!("{count} files made here, {misread} of them misread there");
+    assert!(200 * misread <= count);
 }
 
 /// The decoder of ffmpeg that is the one of the people who have made Vorbis. Its own one

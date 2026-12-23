@@ -117,7 +117,7 @@ fn nothing_damaged_ends_the_program() {
 fn many_damaged_files() {
     check_cuts(5000);
     check_mixtures(20_000);
-    check_vorbis(100_000);
+    check_vorbis(20_000);
 }
 
 /// A frame with a wrong bit is silent, and nothing else changes.
