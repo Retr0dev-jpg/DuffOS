@@ -377,6 +377,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "duffos-aml"
+version = "0.6.0"
+
+[[package]]
 name = "duffos-archive"
 version = "0.6.0"
 dependencies = [
@@ -401,6 +405,13 @@ dependencies = [
  "duffos-lang",
  "duffos-net",
  "duffos-pack",
+]
+
+[[package]]
+name = "duffos-bluetooth"
+version = "0.6.0"
+dependencies = [
+ "duffos-hid",
 ]
 
 [[package]]
@@ -438,10 +449,6 @@ dependencies = [
  "xts-mode",
  "zeroize",
 ]
-
-[[package]]
-name = "duffos-aml"
-version = "0.6.0"
 
 [[package]]
 name = "duffos-desk"
@@ -1762,6 +1769,7 @@ dependencies = [
  "duffos-fetch",
  "duffos-fs",
  "duffos-gfx",
+ "duffos-hid",
  "duffos-kcore",
  "duffos-lang",
  "duffos-net",

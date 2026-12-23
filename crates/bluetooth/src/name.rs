@@ -3,8 +3,9 @@
 use alloc::string::String;
 
 /// The longest name that is kept, in characters. The specification allows 248
-/// bytes, and nobody has room for them.
-const MAX_CHARACTERS: usize = 64;
+/// bytes, and nobody has room for them. In UTF-8 it fits into one line of
+/// [`crate::Bond::to_lines`].
+const MAX_CHARACTERS: usize = 60;
 
 /// A name as it can be shown, made from the bytes a device has sent. Whoever is
 /// near can choose the name of his device: it is not to break a line of the log,

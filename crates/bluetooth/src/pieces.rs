@@ -13,6 +13,8 @@ const PATIENCE_MS: u64 = 1000;
 pub(crate) enum Header {
     /// An event: its number, and a length of one byte.
     Event,
+    /// Data: the number of the connection, and a length of two bytes.
+    Data,
 }
 
 impl Header {
@@ -21,6 +23,7 @@ impl Header {
     fn length(self, bytes: &[u8]) -> Option<usize> {
         match self {
             Self::Event => bytes.get(1).map(|&length| 2 + usize::from(length)),
+            Self::Data => bytes.get(2..4).map(|length| 4 + usize::from(u16::from_le_bytes([length[0], length[1]]))),
         }
     }
 }

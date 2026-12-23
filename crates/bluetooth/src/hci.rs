@@ -16,6 +16,7 @@ use alloc::vec::Vec;
 use core::fmt;
 
 use crate::address::Address;
+use crate::bond::LinkKey;
 use crate::bytes::Reader;
 use crate::class::Class;
 use crate::name;
@@ -28,6 +29,12 @@ pub struct Status(pub u8);
 impl Status {
     pub(crate) const GOOD: Self = Self(0x00);
     pub(crate) const UNKNOWN_COMMAND: Self = Self(0x01);
+    /// The device refuses what it was asked for because it has no room.
+    pub(crate) const NO_ROOM: Self = Self(0x0D);
+    pub(crate) const NOT_WANTED: Self = Self(0x0F);
+    /// What whoever ends a connection says.
+    pub(crate) const ENDED: Self = Self(0x13);
+    pub(crate) const PAIRING_NOT_ALLOWED: Self = Self(0x18);
     /// An answer that makes no sense counts as this one.
     pub(crate) const UNSPECIFIED: Self = Self(0x1F);
 
@@ -107,6 +114,10 @@ impl fmt::Display for Version {
 pub(crate) struct Features(pub(crate) u64);
 
 impl Features {
+    /// The two ends of a connection can change places.
+    pub(crate) const ROLE_SWITCH: u32 = 5;
+    /// A device can sleep between two reports.
+    pub(crate) const SNIFF: u32 = 7;
     /// It says how strong the signal of a device is that it has found.
     pub(crate) const STRENGTH: u32 = 30;
     /// It only knows Bluetooth Low Energy.
@@ -123,12 +134,19 @@ impl Features {
 
 /// How a device is called that was found: it answers in turns, and whoever knows
 /// when the next one is gets to it sooner.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Paging {
     pub(crate) mode: u8,
     /// How far its clock is ahead, without the bit that says whether this is
     /// known.
     pub(crate) clock: Option<u16>,
+}
+
+/// Nothing is known, so the longest pauses are reckoned with.
+impl Default for Paging {
+    fn default() -> Self {
+        Self { mode: 2, clock: None }
+    }
 }
 
 impl Paging {
@@ -152,6 +170,7 @@ pub(crate) enum Command {
     Reset,
     ReadVersion,
     ReadFeatures,
+    ReadBuffers,
     ReadAddress,
     /// Which events it is to report: those of [`Event`].
     ChooseEvents,
@@ -164,6 +183,42 @@ pub(crate) enum Command {
     InquiryCancel,
     AskName { address: Address, paging: Paging },
     AskNameCancel(Address),
+    /// What the devices may do on a connection: change places with this end,
+    /// and sleep.
+    AllowOnLinks { switching: bool, sleeping: bool },
+    /// Whether devices that know this computer can call it. It never lets itself
+    /// be found by others.
+    AllowCalls(bool),
+    /// Calls a device.
+    Call { address: Address, paging: Paging, may_switch: bool },
+    CallCancel(Address),
+    /// Answers a device that calls: takes the connection, and leads it if the two
+    /// ends can change places. The end that has called leads otherwise, and a
+    /// computer that has to follow one device cannot serve a second one.
+    Accept { address: Address, as_central: bool },
+    Refuse { address: Address, why: Status },
+    Disconnect { handle: u16 },
+    /// Has the two ends show that they have the same key, or make one.
+    Prove { handle: u16 },
+    Encrypt { handle: u16 },
+    ReadKeySize { handle: u16 },
+    /// The key of a device, or that there is none.
+    Key { address: Address, key: LinkKey },
+    NoKey(Address),
+    /// The code of a device that is paired in the old way: digits.
+    Code { address: Address, digits: String },
+    NoCode(Address),
+    /// What this computer has to pair with: it can show a number, and the user
+    /// can say yes or no to it.
+    CanShowAndConfirm(Address),
+    MayNotPair(Address),
+    /// The number is the same at both ends, or is not.
+    Same(Address),
+    NotSame(Address),
+    /// No number is typed here.
+    NoNumber(Address),
+    /// Nothing was exchanged by another way than the radio.
+    NothingElse(Address),
 }
 
 /// The general inquiry: every device that wants to be found answers to this
@@ -175,6 +230,10 @@ const INQUIRY_UNITS: u8 = 4;
 /// The same in milliseconds.
 pub(crate) const INQUIRY_MS: u64 = INQUIRY_UNITS as u64 * 1280;
 
+/// Packets of one, three and five slots, at the plain speed; the faster ones are
+/// allowed too, since the bits for those forbid.
+const PACKET_KINDS: u16 = 0xCC18;
+
 /// The number of a command: its group and its place in it.
 const fn opcode(group: u16, command: u16) -> u16 {
     group << 10 | command
@@ -184,29 +243,62 @@ impl Command {
     pub(crate) fn opcode(&self) -> u16 {
         /// Groups of commands.
         const LINK: u16 = 1;
+        const POLICY: u16 = 2;
         const BASEBAND: u16 = 3;
         const INFORMATION: u16 = 4;
+        const STATE: u16 = 5;
         match self {
             Self::Inquiry => opcode(LINK, 0x01),
             Self::InquiryCancel => opcode(LINK, 0x02),
+            Self::Call { .. } => opcode(LINK, 0x05),
+            Self::Disconnect { .. } => opcode(LINK, 0x06),
+            Self::CallCancel(_) => opcode(LINK, 0x08),
+            Self::Accept { .. } => opcode(LINK, 0x09),
+            Self::Refuse { .. } => opcode(LINK, 0x0A),
+            Self::Key { .. } => opcode(LINK, 0x0B),
+            Self::NoKey(_) => opcode(LINK, 0x0C),
+            Self::Code { .. } => opcode(LINK, 0x0D),
+            Self::NoCode(_) => opcode(LINK, 0x0E),
+            Self::Prove { .. } => opcode(LINK, 0x11),
+            Self::Encrypt { .. } => opcode(LINK, 0x13),
             Self::AskName { .. } => opcode(LINK, 0x19),
             Self::AskNameCancel(_) => opcode(LINK, 0x1A),
+            Self::CanShowAndConfirm(_) => opcode(LINK, 0x2B),
+            Self::Same(_) => opcode(LINK, 0x2C),
+            Self::NotSame(_) => opcode(LINK, 0x2D),
+            Self::NoNumber(_) => opcode(LINK, 0x2F),
+            Self::NothingElse(_) => opcode(LINK, 0x33),
+            Self::MayNotPair(_) => opcode(LINK, 0x34),
+            Self::AllowOnLinks { .. } => opcode(POLICY, 0x0F),
             Self::ChooseEvents => opcode(BASEBAND, 0x01),
             Self::Reset => opcode(BASEBAND, 0x03),
             Self::SetName(_) => opcode(BASEBAND, 0x13),
+            Self::AllowCalls(_) => opcode(BASEBAND, 0x1A),
             Self::SetClass(_) => opcode(BASEBAND, 0x24),
             Self::ReportFound(_) => opcode(BASEBAND, 0x45),
             Self::AllowSimplePairing => opcode(BASEBAND, 0x56),
             Self::ReadVersion => opcode(INFORMATION, 0x01),
             Self::ReadFeatures => opcode(INFORMATION, 0x03),
+            Self::ReadBuffers => opcode(INFORMATION, 0x05),
             Self::ReadAddress => opcode(INFORMATION, 0x09),
+            Self::ReadKeySize { .. } => opcode(STATE, 0x08),
         }
     }
 
     /// Whether the first answer only says that it was begun. What comes of it is
     /// told by an event of its own.
     pub(crate) fn takes_long(&self) -> bool {
-        matches!(self, Self::Inquiry | Self::AskName { .. })
+        matches!(
+            self,
+            Self::Inquiry
+                | Self::AskName { .. }
+                | Self::Call { .. }
+                | Self::Accept { .. }
+                | Self::Refuse { .. }
+                | Self::Disconnect { .. }
+                | Self::Prove { .. }
+                | Self::Encrypt { .. }
+        )
     }
 
     fn parameters(&self) -> Vec<u8> {
@@ -214,6 +306,7 @@ impl Command {
             Self::Reset
             | Self::ReadVersion
             | Self::ReadFeatures
+            | Self::ReadBuffers
             | Self::ReadAddress
             | Self::InquiryCancel => Vec::new(),
             Self::ChooseEvents => event::mask().to_le_bytes().to_vec(),
@@ -234,7 +327,48 @@ impl Command {
             Self::AskName { address, paging } => {
                 [address.to_bytes().as_slice(), &[paging.mode, 0], &paging.clock_bytes()].concat()
             }
-            Self::AskNameCancel(address) => address.to_bytes().to_vec(),
+            Self::AskNameCancel(address)
+            | Self::CallCancel(address)
+            | Self::NoKey(address)
+            | Self::NoCode(address)
+            | Self::Same(address)
+            | Self::NotSame(address)
+            | Self::NoNumber(address)
+            | Self::NothingElse(address) => address.to_bytes().to_vec(),
+            Self::AllowOnLinks { switching, sleeping } => {
+                let policy = u16::from(*switching) | u16::from(*sleeping) << 2;
+                policy.to_le_bytes().to_vec()
+            }
+            // Bit 0 would let others find it, bit 1 lets them call.
+            Self::AllowCalls(yes) => vec![u8::from(*yes) << 1],
+            Self::Call { address, paging, may_switch } => {
+                let packets = PACKET_KINDS.to_le_bytes();
+                let clock = paging.clock_bytes();
+                [&address.to_bytes()[..], &packets, &[paging.mode, 0], &clock, &[u8::from(*may_switch)]].concat()
+            }
+            // Zero is the end that leads, one stays what it is.
+            Self::Accept { address, as_central } => [&address.to_bytes()[..], &[u8::from(!*as_central)]].concat(),
+            Self::Refuse { address, why } => [&address.to_bytes()[..], &[why.0]].concat(),
+            Self::Disconnect { handle } => [&handle.to_le_bytes()[..], &[Status::ENDED.0]].concat(),
+            Self::Prove { handle } | Self::ReadKeySize { handle } => handle.to_le_bytes().to_vec(),
+            Self::Encrypt { handle } => [&handle.to_le_bytes()[..], &[1]].concat(),
+            Self::Key { address, key } => [&address.to_bytes()[..], &key.0].concat(),
+            Self::Code { address, digits } => {
+                let mut code = [0; MAX_CODE_BYTES];
+                let length = digits.len().min(code.len());
+                code[..length].copy_from_slice(&digits.as_bytes()[..length]);
+                [&address.to_bytes()[..], &[length as u8], &code].concat()
+            }
+            Self::CanShowAndConfirm(address) => {
+                /// A display, and two keys for yes and no.
+                const DISPLAY_AND_YES_NO: u8 = 1;
+                /// To be paired for good, for whatever services, and in a way in
+                /// which nobody can stand between the two ends, if the device can
+                /// do that.
+                const FOR_GOOD_AND_PROTECTED: u8 = 5;
+                [&address.to_bytes()[..], &[DISPLAY_AND_YES_NO, 0, FOR_GOOD_AND_PROTECTED]].concat()
+            }
+            Self::MayNotPair(address) => [&address.to_bytes()[..], &[Status::PAIRING_NOT_ALLOWED.0]].concat(),
         }
     }
 
@@ -249,29 +383,60 @@ impl Command {
     }
 }
 
-/// The length of the field for a name.
+/// The length of the field for a name, and for a code.
 const NAME_BYTES: usize = 248;
+const MAX_CODE_BYTES: usize = 16;
 
 /// The numbers of the events that are understood here.
 mod event {
     pub const INQUIRY_COMPLETE: u8 = 0x01;
     pub const INQUIRY_RESULT: u8 = 0x02;
+    pub const CONNECTED: u8 = 0x03;
+    pub const CALLED: u8 = 0x04;
+    pub const DISCONNECTED: u8 = 0x05;
+    pub const PROVEN: u8 = 0x06;
     pub const REMOTE_NAME: u8 = 0x07;
+    pub const ENCRYPTED: u8 = 0x08;
     pub const COMMAND_COMPLETE: u8 = 0x0E;
     pub const COMMAND_STATUS: u8 = 0x0F;
     pub const HARDWARE_ERROR: u8 = 0x10;
+    pub const PACKETS_SENT: u8 = 0x13;
+    pub const CODE_WANTED: u8 = 0x16;
+    pub const KEY_WANTED: u8 = 0x17;
+    pub const NEW_KEY: u8 = 0x18;
     pub const INQUIRY_RESULT_WITH_STRENGTH: u8 = 0x22;
     pub const EXTENDED_INQUIRY_RESULT: u8 = 0x2F;
+    pub const ABILITIES_WANTED: u8 = 0x31;
+    pub const ABILITIES: u8 = 0x32;
+    pub const CONFIRMATION_WANTED: u8 = 0x33;
+    pub const NUMBER_WANTED: u8 = 0x34;
+    pub const SOMETHING_ELSE_WANTED: u8 = 0x35;
+    pub const NUMBER_TO_TYPE: u8 = 0x3B;
 
-    const ALL: [u8; 8] = [
+    const ALL: [u8; 23] = [
         INQUIRY_COMPLETE,
         INQUIRY_RESULT,
+        CONNECTED,
+        CALLED,
+        DISCONNECTED,
+        PROVEN,
         REMOTE_NAME,
+        ENCRYPTED,
         COMMAND_COMPLETE,
         COMMAND_STATUS,
         HARDWARE_ERROR,
+        PACKETS_SENT,
+        CODE_WANTED,
+        KEY_WANTED,
+        NEW_KEY,
         INQUIRY_RESULT_WITH_STRENGTH,
         EXTENDED_INQUIRY_RESULT,
+        ABILITIES_WANTED,
+        ABILITIES,
+        CONFIRMATION_WANTED,
+        NUMBER_WANTED,
+        SOMETHING_ELSE_WANTED,
+        NUMBER_TO_TYPE,
     ];
 
     /// A bit for each of them: the event with the number one is bit zero.
@@ -279,6 +444,9 @@ mod event {
         ALL.iter().fold(0, |mask, code| mask | 1 << (code - 1))
     }
 }
+
+/// The kind of a connection that carries data and not speech.
+const FOR_DATA: u8 = 1;
 
 /// A device that has answered an inquiry.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -309,6 +477,34 @@ pub(crate) enum Event<'a> {
     Name { address: Address, name: Option<String> },
     /// The adapter says that it has failed, with a number of its maker.
     Failure(u8),
+    /// A device calls. Only a connection for data is of use here, not one for
+    /// speech.
+    Called { address: Address, is_for_data: bool },
+    /// A connection is there, or did not come about.
+    Connected {
+        address: Address,
+        is_for_data: bool,
+        handle: Result<u16, Status>,
+    },
+    Disconnected { handle: u16, why: Status },
+    /// Both ends have shown that they have the same key, or one has not.
+    Proven { handle: u16, result: Result<(), Status> },
+    /// The connection is encrypted from now on, or not any more.
+    Encrypted { handle: u16, result: Result<bool, Status> },
+    /// So many packets have left the adapter, for each connection.
+    Sent(Vec<(u16, u16)>),
+    KeyWanted(Address),
+    CodeWanted(Address),
+    NewKey { address: Address, key: LinkKey, kind: u8 },
+    /// What this computer has to pair with is wanted, and what the device has.
+    AbilitiesWanted(Address),
+    Abilities { address: Address, input_and_output: u8 },
+    /// Whether this number is the same at both ends.
+    ConfirmationWanted { address: Address, number: u32 },
+    NumberWanted(Address),
+    SomethingElseWanted(Address),
+    /// This number is to be typed on the device.
+    NumberToType { address: Address, number: u32 },
 }
 
 impl<'a> Event<'a> {
@@ -358,6 +554,71 @@ impl<'a> Event<'a> {
                 }
             }
             event::HARDWARE_ERROR => Self::Failure(reader.byte()?),
+            event::CALLED => {
+                let address = Address::from_bytes(reader.array()?);
+                // Its class says what it claims to be, which is known already.
+                reader.take(3)?;
+                Self::Called {
+                    address,
+                    is_for_data: reader.byte()? == FOR_DATA,
+                }
+            }
+            event::CONNECTED => {
+                let (status, handle) = (Status(reader.byte()?), reader.number()?);
+                Self::Connected {
+                    address: Address::from_bytes(reader.array()?),
+                    is_for_data: reader.byte()? == FOR_DATA,
+                    handle: status.check().map(|()| handle),
+                }
+            }
+            event::DISCONNECTED => {
+                // Were it not good, the connection would still be there.
+                Status(reader.byte()?).check().ok()?;
+                Self::Disconnected {
+                    handle: reader.number()?,
+                    why: Status(reader.byte()?),
+                }
+            }
+            event::PROVEN => {
+                let result = Status(reader.byte()?).check();
+                Self::Proven {
+                    handle: reader.number()?,
+                    result,
+                }
+            }
+            event::ENCRYPTED => {
+                let (status, handle, is_on) = (Status(reader.byte()?), reader.number()?, reader.byte()? != 0);
+                Self::Encrypted {
+                    handle,
+                    result: status.check().map(|()| is_on),
+                }
+            }
+            event::PACKETS_SENT => {
+                let count = reader.byte()?;
+                Self::Sent((0..count).map_while(|_| Some((reader.number()?, reader.number()?))).collect())
+            }
+            event::KEY_WANTED => Self::KeyWanted(Address::from_bytes(reader.array()?)),
+            event::CODE_WANTED => Self::CodeWanted(Address::from_bytes(reader.array()?)),
+            event::NEW_KEY => Self::NewKey {
+                address: Address::from_bytes(reader.array()?),
+                key: LinkKey(reader.array()?),
+                kind: reader.byte()?,
+            },
+            event::ABILITIES_WANTED => Self::AbilitiesWanted(Address::from_bytes(reader.array()?)),
+            event::ABILITIES => Self::Abilities {
+                address: Address::from_bytes(reader.array()?),
+                input_and_output: reader.byte()?,
+            },
+            event::CONFIRMATION_WANTED => Self::ConfirmationWanted {
+                address: Address::from_bytes(reader.array()?),
+                number: u32::from_le_bytes(reader.array()?),
+            },
+            event::NUMBER_WANTED => Self::NumberWanted(Address::from_bytes(reader.array()?)),
+            event::SOMETHING_ELSE_WANTED => Self::SomethingElseWanted(Address::from_bytes(reader.array()?)),
+            event::NUMBER_TO_TYPE => Self::NumberToType {
+                address: Address::from_bytes(reader.array()?),
+                number: u32::from_le_bytes(reader.array()?),
+            },
             _ => return None,
         })
     }
@@ -423,6 +684,34 @@ pub(crate) fn read_version(answer: &[u8]) -> Option<(Version, u16)> {
 
 pub(crate) fn read_features(answer: &[u8]) -> Option<Features> {
     Reader::new(answer).array().map(|bytes| Features(u64::from_le_bytes(bytes)))
+}
+
+/// How much room an adapter has for data.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) struct Buffers {
+    /// The most bytes in one packet, without its header.
+    pub(crate) size: usize,
+    /// How many packets it takes until it has got rid of one.
+    pub(crate) count: usize,
+}
+
+/// Reads the answer to [`Command::ReadBuffers`]. An adapter whose packets are
+/// smaller than the smallest there can be has none for this.
+pub(crate) fn read_buffers(answer: &[u8]) -> Option<Buffers> {
+    const SMALLEST: usize = 27;
+    let mut reader = Reader::new(answer);
+    let size = reader.number()?.into();
+    // The size of a packet with speech.
+    reader.byte()?;
+    let count = reader.number()?.into();
+    (size >= SMALLEST && count > 0).then_some(Buffers { size, count })
+}
+
+/// Reads the answer to [`Command::ReadKeySize`]: which connection, and how many
+/// bytes of its key are really secret.
+pub(crate) fn read_key_size(answer: &[u8]) -> Option<(u16, u8)> {
+    let mut reader = Reader::new(answer);
+    Some((reader.number()?, reader.byte()?))
 }
 
 pub(crate) fn read_address(answer: &[u8]) -> Option<Address> {

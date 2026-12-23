@@ -1,6 +1,8 @@
 //! The computer's end of Bluetooth: everything that is decided, as a function
 //! of what comes in.
 
+mod link;
+mod pairing;
 mod scan;
 mod start;
 
@@ -9,10 +11,17 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt;
 
+use duffos_hid::Role;
+
 use crate::address::Address;
-use crate::hci::{Command, Event, Features, Status, Version};
+use crate::bond::Bond;
+use crate::hci::{self, Buffers, Command, Event, Features, Status, Version};
+use crate::hidp::Protocol;
 use crate::pieces::{Header, Pieces};
 
+pub use link::{MAX_KNOWN, Why};
+use link::{Known, Link};
+use pairing::Pairing;
 pub use scan::{MAX_NEIGHBOURS, Neighbour};
 use scan::{Scan, Sighting};
 use start::Power;
@@ -38,6 +47,23 @@ pub enum Order {
     /// Looks for devices until [`Order::Stop`].
     Scan,
     Stop,
+    /// This device was paired some time ago. The adapter may be off.
+    Know(Bond),
+    /// Pairs a device. `chance` is a random number nobody else knows: a code is
+    /// made of it, should the device need one. [`News::Paired`] or
+    /// [`News::NotPaired`] follows, and before that perhaps [`News::Confirm`] or
+    /// [`News::Type`].
+    Pair { address: Address, chance: u32 },
+    /// The number that [`News::Confirm`] has told is the same on the device.
+    Confirm(Address),
+    /// It is not, or the device is not to be paired any more.
+    Refuse(Address),
+    /// Ends the connection to a device and deletes its key.
+    Forget(Address),
+    /// Sends a report to a device that is connected: the lights of a keyboard as
+    /// `duffos_hid::KeyMap::light_report` makes them, with the number of the
+    /// report if it has one.
+    Send { address: Address, report: Vec<u8> },
 }
 
 /// Something for the adapter.
@@ -45,6 +71,8 @@ pub enum Order {
 pub enum Out {
     /// A command: over USB a control transfer to the adapter, request type 0x20.
     Command(Vec<u8>),
+    /// Data for a device: over USB a bulk transfer.
+    Data(Vec<u8>),
 }
 
 /// What there is to report.
@@ -62,6 +90,36 @@ pub enum News {
     /// A device was found, or more is known about one. [`Host::neighbours`] has
     /// all of them.
     Seen(Neighbour),
+    /// The user is to say whether the device shows this number, of six digits,
+    /// with [`Order::Confirm`] or [`Order::Refuse`].
+    Confirm { address: Address, number: u32 },
+    /// The user is to type these digits on the device, and Enter.
+    Type { address: Address, digits: String },
+    /// The device is paired. All of this is to be kept, and handed over with
+    /// [`Order::Know`] when the system starts the next time. It comes again if
+    /// something about it has changed, such as its key.
+    Paired(Bond),
+    NotPaired { address: Address, why: Why },
+    /// The device can be used from now on. What to make readers for its reports
+    /// of are the `roles`.
+    Connected {
+        address: Address,
+        protocol: Protocol,
+        roles: Vec<Role>,
+    },
+    /// A report of a device that is connected, as it would come over USB: with
+    /// its number in front if it has one.
+    Report { address: Address, bytes: Vec<u8> },
+    /// A device that was connected is not any more. Whatever was held down on it
+    /// is to be let go.
+    Lost { address: Address, why: Why },
+    /// A paired device was there and is not used, for the safety of the user or
+    /// because it does not do what it has to. This is not told more often than
+    /// once a minute.
+    NotUsed { address: Address, why: Why },
+    /// The device has ended it for good, by its own wish. Its key is worth
+    /// nothing any more.
+    Forgotten(Address),
 }
 
 /// An adapter that works.
@@ -130,6 +188,7 @@ pub struct Host {
     features: Features,
 
     events: Pieces,
+    data: Pieces,
     /// The adapter gets one command at a time.
     waiting: VecDeque<Command>,
     sent: Option<Sent>,
@@ -140,6 +199,18 @@ pub struct Host {
 
     scan: Scan,
     sightings: Vec<Sighting>,
+
+    known: Vec<Known>,
+    /// Whether the adapter was told that devices may call.
+    may_call: bool,
+    links: Vec<Link>,
+    pairing: Option<Pairing>,
+    /// How much room the adapter has for data, and for how many packets it has
+    /// room now.
+    buffers: Buffers,
+    room: usize,
+    /// Data for connections that are not there yet.
+    early: Vec<Vec<u8>>,
 }
 
 impl Host {
@@ -157,6 +228,7 @@ impl Host {
             },
             features: Features::default(),
             events: Pieces::new(Header::Event),
+            data: Pieces::new(Header::Data),
             waiting: VecDeque::new(),
             sent: None,
             no_room_until: None,
@@ -164,6 +236,13 @@ impl Host {
             news: VecDeque::new(),
             scan: Scan::default(),
             sightings: Vec::new(),
+            known: Vec::new(),
+            may_call: false,
+            links: Vec::new(),
+            pairing: None,
+            buffers: Buffers::default(),
+            room: 0,
+            early: Vec::new(),
         }
     }
 
@@ -174,6 +253,12 @@ impl Host {
             Order::Off => self.turn_off(),
             Order::Scan => self.begin_scan(),
             Order::Stop => self.stop_scan(),
+            Order::Know(bond) => self.know(bond),
+            Order::Pair { address, chance } => self.pair(address, chance),
+            Order::Confirm(address) => self.confirm(address),
+            Order::Refuse(address) => self.refuse(address),
+            Order::Forget(address) => self.forget(address),
+            Order::Send { address, report } => self.send(address, &report),
         }
         self.go_on();
     }
@@ -191,6 +276,19 @@ impl Host {
             {
                 self.on_event(event);
             }
+        }
+        self.go_on();
+    }
+
+    /// Takes data that the adapter hands over: a packet, several, or a piece.
+    pub fn data(&mut self, bytes: &[u8], now_ms: u64) {
+        self.at(now_ms);
+        if !self.is_running() {
+            return;
+        }
+        self.data.add(bytes, self.now);
+        while let Some(packet) = self.data.next() {
+            self.on_packet(packet);
         }
         self.go_on();
     }
@@ -233,10 +331,30 @@ impl Host {
             Event::Failure(number) => self.on_trouble(Trouble::Hardware(number)),
             // What was still on its way from before the adapter was started
             // means nothing.
-            _ if !self.is_on() => {}
+            _ if !self.is_running() => {}
             Event::Found(all) => all.into_iter().for_each(|found| self.on_found(found)),
             Event::InquiryOver => self.on_inquiry_over(),
             Event::Name { address, name } => self.on_name(address, name),
+            Event::Called { address, is_for_data } => self.on_called(address, is_for_data),
+            Event::Connected {
+                address,
+                is_for_data,
+                handle,
+            } => self.on_connected(address, is_for_data, handle),
+            Event::Disconnected { handle, why } => self.on_disconnected(handle, why),
+            Event::Proven { handle, result } => self.on_proven(handle, result),
+            Event::Encrypted { handle, result } => self.on_encrypted(handle, result),
+            Event::Sent(all) => self.on_sent(all),
+            Event::KeyWanted(address) => self.on_key_wanted(address),
+            Event::CodeWanted(address) => self.on_code_wanted(address),
+            Event::NewKey { address, key, kind } => self.on_new_key(address, key, kind),
+            Event::AbilitiesWanted(address) => self.on_abilities_wanted(address),
+            Event::Abilities { address, input_and_output } => self.on_abilities(address, input_and_output),
+            Event::ConfirmationWanted { address, number } => self.on_confirmation_wanted(address, number),
+            // This computer has said that it cannot do either.
+            Event::NumberWanted(address) => self.tell(Command::NoNumber(address)),
+            Event::SomethingElseWanted(address) => self.tell(Command::NothingElse(address)),
+            Event::NumberToType { address, number } => self.on_number_to_type(address, number),
         }
     }
 
@@ -254,9 +372,9 @@ impl Host {
             return;
         };
         match self.power {
-            Power::Off | Power::Stopping { .. } => {}
+            Power::Off => {}
             Power::Starting(step) => self.on_start_answer(step, result),
-            Power::On { .. } => self.on_command_done(sent.command, result),
+            Power::On { .. } | Power::Stopping { .. } => self.on_command_done(sent.command, result),
             Power::Silencing => self.stopped(),
         }
     }
@@ -266,6 +384,17 @@ impl Host {
         match (command, result) {
             (Command::Inquiry, Err(_)) => self.on_inquiry_refused(),
             (Command::AskName { address, .. }, Err(_)) => self.on_name(address, None),
+            (Command::Call { address, .. } | Command::Accept { address, .. }, Err(status)) => self.on_no_connection(address, status),
+            (Command::Disconnect { handle }, Err(_)) => self.on_not_ended(handle),
+            (Command::Prove { handle }, Err(status)) => self.on_proven(handle, Err(status)),
+            (Command::Encrypt { handle }, Err(status)) => self.on_encrypted(handle, Err(status)),
+            (Command::ReadKeySize { handle }, Ok(answer)) => {
+                // What makes no sense is as bad as a key without a secret.
+                let size = hci::read_key_size(answer).filter(|&(which, _)| which == handle).map_or(0, |(_, size)| size);
+                self.on_key_size(handle, Some(size));
+            }
+            (Command::ReadKeySize { handle }, Err(Status::UNKNOWN_COMMAND)) => self.on_key_size(handle, None),
+            (Command::ReadKeySize { handle }, Err(_)) => self.on_key_size(handle, Some(0)),
             _ => {}
         }
     }
@@ -279,10 +408,15 @@ impl Host {
         if self.waiting.len() > MAX_WAITING_COMMANDS {
             self.on_trouble(Trouble::Flood);
         }
+        if self.is_running() {
+            self.end_stages();
+        }
         self.stop_on();
         if self.is_on() {
+            self.links_on();
             self.scan_on();
         }
+        self.send_packets();
         if self.no_room_until.is_some_and(|until| self.is_past(until)) {
             self.no_room_until = None;
         }

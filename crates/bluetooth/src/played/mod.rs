@@ -7,9 +7,40 @@
 //! adapter to the whole system.
 
 pub mod adapter;
+pub mod far;
 
 use alloc::string::String;
 use alloc::vec::Vec;
+
+use far::Habits;
+
+/// What a device has to pair with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Way {
+    /// Nothing at all.
+    Plain,
+    /// A display and two keys, for yes and no.
+    Compares,
+    /// Keys, on which a number is typed.
+    Types,
+    /// It is older than Bluetooth 2.1 and always has the same code.
+    FixedCode(&'static str),
+    /// It is as old, and a code is typed on it.
+    TypedCode,
+    /// It does not want to be paired now.
+    Refuses,
+}
+
+/// How a device misbehaves on a connection.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Fault {
+    /// It ends the connection after so many frames that it has heard.
+    Leaves { after: usize },
+    /// It says nothing more after so many frames, and the connection stays.
+    FallsSilent { after: usize },
+    /// It changes a byte, a length or the order of what it says, now and then.
+    Garbles { seed: u64 },
+}
 
 /// A device around the adapter.
 #[derive(Debug, Clone)]
@@ -26,6 +57,15 @@ pub struct Device {
     pub is_visible: bool,
     /// It says its name at once, and not only when it is asked.
     pub tells_name: bool,
+    pub way: Way,
+    /// The key it has in common with a computer.
+    pub key: Option<[u8; 16]>,
+    /// It takes a connection when it is called.
+    pub answers: bool,
+    /// How many bytes of a key it wants to use.
+    pub key_bytes: u8,
+    pub habits: Habits,
+    pub fault: Option<Fault>,
 }
 
 impl Device {
@@ -38,6 +78,19 @@ impl Device {
             is_there: true,
             is_visible: true,
             tells_name: true,
+            way: Way::Plain,
+            key: None,
+            answers: true,
+            key_bytes: 16,
+            habits: Habits {
+                piece: 100,
+                // The longest frame it takes: 185 bytes; and that it never gives
+                // up what it cannot send at once.
+                options: [0x01, 0x02, 0xB9, 0x00, 0x02, 0x02, 0xFF, 0xFF].to_vec(),
+                opens_itself: true,
+                ..Habits::default()
+            },
+            fault: None,
         }
     }
 }
@@ -46,6 +99,7 @@ impl Device {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Said {
     Event(Vec<u8>),
+    Data(Vec<u8>),
 }
 
 /// Numbers that look like chance and are the same in every run.

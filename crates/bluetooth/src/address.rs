@@ -2,6 +2,8 @@
 
 use core::fmt;
 
+use crate::bond::from_hex;
+
 /// The address of a Bluetooth device: 48 bits, of which the upper half says who
 /// made it. A device can claim to have any address, so an address says who
 /// somebody wants to be; who it is only its key shows.
@@ -17,6 +19,15 @@ impl Address {
 
     pub const fn to_bytes(self) -> [u8; 6] {
         self.0
+    }
+
+    /// Reads an address as it is written.
+    pub fn parse(text: &str) -> Option<Self> {
+        let mut parts = text.split(':').map(|part| from_hex(part)?.try_into().ok());
+        let mut next = || parts.next()?.map(|[byte]: [u8; 1]| byte);
+        let mut bytes = [next()?, next()?, next()?, next()?, next()?, next()?];
+        bytes.reverse();
+        parts.next().is_none().then_some(Self(bytes))
     }
 
     /// No device has this one. An adapter that says it does was never given an

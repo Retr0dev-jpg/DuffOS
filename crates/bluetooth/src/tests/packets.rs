@@ -1,8 +1,9 @@
 //! The bytes themselves.
 
 use crate::address::Address;
+use crate::bond::LinkKey;
 use crate::class::{Class, Kind};
-use crate::hci::{Command, Detail, Event, Found, Paging, Status, Version};
+use crate::hci::{self, Buffers, Command, Detail, Event, Found, Paging, Status, Version};
 use crate::name;
 
 const ADDRESS: Address = Address::from_bytes([0x01, 0x00, 0x00, 0x5D, 0x88, 0x34]);
@@ -26,6 +27,15 @@ fn commands_as_they_are_sent() {
         (Command::InquiryCancel, &[0x02, 0x04, 0]),
         (named, &[0x19, 0x04, 10, 0x01, 0x00, 0x00, 0x5D, 0x88, 0x34, 1, 0, 0x34, 0x92]),
         (Command::AskNameCancel(ADDRESS), &[0x1A, 0x04, 6, 0x01, 0x00, 0x00, 0x5D, 0x88, 0x34]),
+        (Command::ReadBuffers, &[0x05, 0x10, 0]),
+        (Command::AllowCalls(true), &[0x1A, 0x0C, 1, 2]),
+        (Command::AllowCalls(false), &[0x1A, 0x0C, 1, 0]),
+        (policy(true, true), &[0x0F, 0x08, 2, 5, 0]),
+        (policy(false, true), &[0x0F, 0x08, 2, 4, 0]),
+        (Command::Disconnect { handle: 0x47 }, &[0x06, 0x04, 3, 0x47, 0x00, 0x13]),
+        (Command::Prove { handle: 0x47 }, &[0x11, 0x04, 2, 0x47, 0x00]),
+        (Command::Encrypt { handle: 0x47 }, &[0x13, 0x04, 3, 0x47, 0x00, 1]),
+        (Command::ReadKeySize { handle: 0x47 }, &[0x08, 0x14, 2, 0x47, 0x00]),
     ] {
         assert_eq!(command.packet(), bytes, "{command:?}");
     }
@@ -33,7 +43,128 @@ fn commands_as_they_are_sent() {
         address: ADDRESS,
         paging: Paging::default(),
     };
-    assert_eq!(unknown.packet()[9..], [0, 0, 0, 0], "a clock that is not known");
+    assert_eq!(unknown.packet()[9..], [2, 0, 0, 0], "a clock that is not known");
+}
+
+fn policy(switching: bool, sleeping: bool) -> Command {
+    Command::AllowOnLinks { switching, sleeping }
+}
+
+/// The commands that begin with the address of a device.
+#[test]
+fn commands_about_a_device() {
+    let (address, handle) = (ADDRESS, [0x01, 0x00, 0x00, 0x5D, 0x88, 0x34]);
+    let paging = Paging {
+        mode: 1,
+        clock: Some(0x1234),
+    };
+    let call = Command::Call {
+        address,
+        paging,
+        may_switch: true,
+    };
+    let refuse = Command::Refuse {
+        address,
+        why: Status::NOT_WANTED,
+    };
+    let code = Command::Code {
+        address,
+        digits: "0420".into(),
+    };
+    let key = Command::Key {
+        address,
+        key: LinkKey(core::array::from_fn(|index| index as u8)),
+    };
+    let coded = [4, b'0', b'4', b'2', b'0', 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    for (command, number, rest) in [
+        (call, 0x0405u16, &[0x18, 0xCC, 1, 0, 0x34, 0x92, 1][..]),
+        (Command::CallCancel(address), 0x0408, &[]),
+        (Command::Accept { address, as_central: true }, 0x0409, &[0]),
+        (Command::Accept { address, as_central: false }, 0x0409, &[1]),
+        (refuse, 0x040A, &[0x0F]),
+        (key, 0x040B, &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]),
+        (Command::NoKey(address), 0x040C, &[]),
+        (code, 0x040D, &coded),
+        (Command::NoCode(address), 0x040E, &[]),
+        (Command::CanShowAndConfirm(address), 0x042B, &[1, 0, 5]),
+        (Command::Same(address), 0x042C, &[]),
+        (Command::NotSame(address), 0x042D, &[]),
+        (Command::NoNumber(address), 0x042F, &[]),
+        (Command::NothingElse(address), 0x0433, &[]),
+        (Command::MayNotPair(address), 0x0434, &[0x18]),
+    ] {
+        let [low, high] = number.to_le_bytes();
+        let expected = [&[low, high, 6 + rest.len() as u8], &handle[..], rest].concat();
+        assert_eq!(command.packet(), expected, "{command:?}");
+    }
+}
+
+#[test]
+fn events_about_a_device() {
+    let address = ADDRESS;
+    let with = |before: &[u8], after: &[u8]| [before, &address.to_bytes(), after].concat();
+    let connected = |handle, is_for_data| Event::Connected {
+        address,
+        is_for_data,
+        handle,
+    };
+    let keyed = [&[7; 16][..], &[5]].concat();
+    let new_key = Event::NewKey {
+        address,
+        key: LinkKey([7; 16]),
+        kind: 5,
+    };
+    let abilities = Event::Abilities {
+        address,
+        input_and_output: 2,
+    };
+    for (code, bytes, event) in [
+        (0x03, with(&[0, 0x47, 0], &[1, 0]), connected(Ok(0x47), true)),
+        (0x03, with(&[4, 0, 0], &[1, 0]), connected(Err(Status(4)), true)),
+        (0x03, with(&[0, 0x48, 0], &[2, 0]), connected(Ok(0x48), false)),
+        (0x04, with(&[], &[0x40, 0x25, 0, 1]), Event::Called { address, is_for_data: true }),
+        (0x04, with(&[], &[0x40, 0x25, 0, 0]), Event::Called { address, is_for_data: false }),
+        (0x05, vec![0, 0x47, 0, 0x13], Event::Disconnected { handle: 0x47, why: Status(0x13) }),
+        (0x06, vec![0, 0x47, 0], Event::Proven { handle: 0x47, result: Ok(()) }),
+        (0x06, vec![5, 0x47, 0], Event::Proven { handle: 0x47, result: Err(Status(5)) }),
+        (0x08, vec![0, 0x47, 0, 1], Event::Encrypted { handle: 0x47, result: Ok(true) }),
+        (0x08, vec![0, 0x47, 0, 0], Event::Encrypted { handle: 0x47, result: Ok(false) }),
+        (0x08, vec![0x25, 0x47, 0, 1], Event::Encrypted { handle: 0x47, result: Err(Status(0x25)) }),
+        (0x13, vec![2, 0x47, 0, 3, 0, 0x48, 0, 1, 0], Event::Sent(vec![(0x47, 3), (0x48, 1)])),
+        (0x13, vec![9, 0x47, 0, 3, 0, 0x48, 0], Event::Sent(vec![(0x47, 3)])),
+        (0x16, with(&[], &[]), Event::CodeWanted(address)),
+        (0x17, with(&[], &[]), Event::KeyWanted(address)),
+        (0x18, with(&[], &keyed), new_key),
+        (0x31, with(&[], &[]), Event::AbilitiesWanted(address)),
+        (0x32, with(&[], &[2, 0, 5]), abilities),
+        (0x33, with(&[], &[0x40, 0xE2, 0x01, 0]), Event::ConfirmationWanted { address, number: 123_456 }),
+        (0x34, with(&[], &[]), Event::NumberWanted(address)),
+        (0x35, with(&[], &[]), Event::SomethingElseWanted(address)),
+        (0x3B, with(&[], &[0x40, 0xE2, 0x01, 0]), Event::NumberToType { address, number: 123_456 }),
+    ] {
+        assert_eq!(Event::read(code, &bytes), Some(event), "{code:#x}");
+        // Every one that is too short is none, but one with a list.
+        for length in (0..bytes.len()).filter(|_| code != 0x13) {
+            let cut = Event::read(code, &bytes[..length]);
+            assert!(cut.is_none() || length >= bytes.len() - 2, "{code:#x}, {length}");
+        }
+    }
+    // The connection is still there.
+    assert_eq!(Event::read(0x05, &[0x0C, 0x47, 0, 0x13]), None);
+}
+
+#[test]
+fn how_much_room_there_is() {
+    let buffers = Buffers { size: 310, count: 10 };
+    assert_eq!(hci::read_buffers(&[0x36, 0x01, 64, 10, 0, 8, 0]), Some(buffers));
+    assert_eq!(hci::read_buffers(&[0, 0, 64, 10, 0, 8, 0]), None);
+    assert_eq!(hci::read_buffers(&[0x36, 0x01, 64, 0, 0, 8, 0]), None);
+    assert_eq!(hci::read_buffers(&[0x36, 0x01, 64, 10]), None);
+}
+
+#[test]
+fn a_key_is_not_shown() {
+    assert_eq!(format!("{:?}", LinkKey([7; 16])), "LinkKey(..)");
 }
 
 #[test]
@@ -157,6 +288,6 @@ fn names_that_play_tricks() {
     for nothing in [&b""[..], b"\0name", b" \n ", "\u{200B}\u{FEFF}\u{3164}".as_bytes(), b"\xFF\xFF"] {
         assert_eq!(clean(nothing), None);
     }
-    let long = clean("ä".repeat(200).as_bytes()).unwrap();
-    assert_eq!(long.chars().count(), 64);
+    let long = clean("\u{1F600}".repeat(100).as_bytes()).unwrap();
+    assert_eq!(long.chars().count(), 60);
 }

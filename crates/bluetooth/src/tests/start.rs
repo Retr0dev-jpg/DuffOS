@@ -11,6 +11,7 @@ use crate::{Adapter, Host, MAX_NEIGHBOURS, News, Order, Out, Trouble};
 const RESET: u16 = 0x0C03;
 const VERSION: u16 = 0x1001;
 const FEATURES: u16 = 0x1003;
+const BUFFERS: u16 = 0x1005;
 const ADDRESS: u16 = 0x1009;
 const INQUIRY: u16 = 0x0401;
 const NAME: u16 = 0x0419;
@@ -38,8 +39,9 @@ fn an_adapter_starts() {
     assert_eq!(news, News::Ready(adapter));
     assert_eq!(adapter.address.to_string(), "00:1A:7D:DA:71:13");
     let played = &world.adapter;
-    assert_eq!(played.heard, [RESET, VERSION, FEATURES, ADDRESS, 0x0C01, 0x0C56, 0x0C45, 0x0C13, 0x0C24]);
+    assert_eq!(played.heard, [RESET, VERSION, FEATURES, BUFFERS, ADDRESS, 0x0C01, 0x0C56, 0x0C45, 0x0C13, 0x0C24, 0x080F]);
     assert!(played.simple_pairing);
+    assert_eq!((played.policy, played.scan_enable), (5, 0), "nobody may call yet");
     assert_eq!((played.inquiry_mode, played.name.as_slice(), played.class), (2, &b"DuffOS"[..], 0x0104));
     assert_eq!(world.news.len(), 1);
 }
@@ -48,7 +50,7 @@ fn an_adapter_starts() {
 fn an_old_adapter_is_not_asked_for_what_it_cannot_do() {
     let (world, news) = start(Make::old());
     assert!(matches!(news, News::Ready(Adapter { version: Version(3), .. })));
-    assert_eq!(world.adapter.heard, [RESET, VERSION, FEATURES, ADDRESS, 0x0C01, 0x0C13, 0x0C24]);
+    assert_eq!(world.adapter.heard, [RESET, VERSION, FEATURES, BUFFERS, ADDRESS, 0x0C01, 0x0C13, 0x0C24, 0x080F]);
 }
 
 #[test]
@@ -123,7 +125,7 @@ fn an_adapter_that_breaks_down_is_started_again() {
 
 #[test]
 fn an_adapter_that_dies() {
-    for after in 0..12 {
+    for after in 0..14 {
         let mut make = Make::modern();
         make.dies_after = Some(after);
         let mut world = World::new(make, Vec::new());
@@ -131,7 +133,7 @@ fn an_adapter_that_dies() {
         world.order(Order::Scan);
         let news = world.wait_for(60_000, |news| matches!(news, News::Failed(_) | News::NeedsFirmware { .. }));
         // Once it has done what is needed, it seems to work for a while.
-        assert_eq!(world.news.iter().any(|news| matches!(news, News::Ready(_))), after >= 5, "{after}: {news:?}");
+        assert_eq!(world.news.iter().any(|news| matches!(news, News::Ready(_))), after >= 6, "{after}: {news:?}");
         world.run(10_000);
         assert_eq!(world.host.next_out(), None, "it is left alone");
     }
@@ -289,8 +291,10 @@ fn an_adapter_that_talks_nonsense() {
         let mut sent = 0u16;
         for _ in 0..2000 {
             now += dice.below(400) as u64;
-            while let Some(Out::Command(bytes)) = host.next_out() {
-                sent = u16::from_le_bytes([bytes[0], bytes[1]]);
+            while let Some(out) = host.next_out() {
+                if let Out::Command(bytes) = out {
+                    sent = u16::from_le_bytes([bytes[0], bytes[1]]);
+                }
             }
             let mut bytes: Vec<u8> = (0..dice.below(40)).map(|_| dice.next() as u8).collect();
             match dice.below(8) {

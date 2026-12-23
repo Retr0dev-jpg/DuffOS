@@ -35,12 +35,14 @@ pub(super) enum Step {
     Reset,
     Version,
     Features,
+    Buffers,
     Address,
     Events,
     Pairing,
     Found,
     Name,
     Class,
+    Links,
 }
 
 impl Step {
@@ -49,13 +51,15 @@ impl Step {
         Some(match self {
             Self::Reset => Self::Version,
             Self::Version => Self::Features,
-            Self::Features => Self::Address,
+            Self::Features => Self::Buffers,
+            Self::Buffers => Self::Address,
             Self::Address => Self::Events,
             Self::Events => Self::Pairing,
             Self::Pairing => Self::Found,
             Self::Found => Self::Name,
             Self::Name => Self::Class,
-            Self::Class => return None,
+            Self::Class => Self::Links,
+            Self::Links => return None,
         })
     }
 
@@ -69,6 +73,12 @@ impl Step {
 impl Host {
     pub(super) fn is_on(&self) -> bool {
         matches!(self.power, Power::On { .. })
+    }
+
+    /// Whether it is on, or was and is being switched off: there can be
+    /// connections.
+    pub(super) fn is_running(&self) -> bool {
+        matches!(self.power, Power::On { .. } | Power::Stopping { .. })
     }
 
     pub(super) fn turn_on(&mut self) {
@@ -92,7 +102,9 @@ impl Host {
 
     /// Everything that was only true for the adapter as it was running.
     fn forget_what_ran(&mut self) {
+        self.forget_links();
         self.events.clear();
+        self.data.clear();
         self.waiting.clear();
         self.sent = None;
         self.no_room_until = None;
@@ -106,6 +118,7 @@ impl Host {
             Step::Reset => Some(Command::Reset),
             Step::Version => Some(Command::ReadVersion),
             Step::Features => Some(Command::ReadFeatures),
+            Step::Buffers => Some(Command::ReadBuffers),
             Step::Address => Some(Command::ReadAddress),
             Step::Events => Some(Command::ChooseEvents),
             Step::Pairing => if_it_can(Features::SIMPLE_PAIRING, Command::AllowSimplePairing),
@@ -113,6 +126,10 @@ impl Host {
                 .or_else(|| if_it_can(Features::STRENGTH, Command::ReportFound(Detail::WithStrength))),
             Step::Name => Some(Command::SetName(self.name.clone())),
             Step::Class => Some(Command::SetClass(Class::COMPUTER)),
+            Step::Links => Some(Command::AllowOnLinks {
+                switching: self.features.has(Features::ROLE_SWITCH),
+                sleeping: self.features.has(Features::SNIFF),
+            }),
         }
     }
 
@@ -156,6 +173,10 @@ impl Host {
                 if self.features.has(Features::NOT_CLASSIC) {
                     return Err(Trouble::NotClassic);
                 }
+            }
+            Step::Buffers => {
+                self.buffers = hci::read_buffers(answer).ok_or(NONSENSE)?;
+                self.room = self.buffers.count;
             }
             Step::Address => {
                 self.adapter.address = hci::read_address(answer).ok_or(NONSENSE)?;
@@ -218,6 +239,7 @@ impl Host {
             }
             Power::On { .. } => {
                 self.stop_scan();
+                self.leave_all();
                 self.power = Power::Stopping {
                     until: self.after(STOP_MS),
                 };
@@ -229,7 +251,7 @@ impl Host {
     /// Resets the adapter as soon as nothing runs any more, or it is time.
     pub(super) fn stop_on(&mut self) {
         let Power::Stopping { until } = self.power else { return };
-        if self.is_past(until) || (self.waiting.is_empty() && self.sent.is_none()) {
+        if self.is_past(until) || (self.links.is_empty() && self.waiting.is_empty() && self.sent.is_none()) {
             self.forget_what_ran();
             self.power = Power::Silencing;
             self.tell(Command::Reset);

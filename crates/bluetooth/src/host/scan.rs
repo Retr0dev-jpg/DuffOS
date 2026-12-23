@@ -101,6 +101,15 @@ impl Host {
         }
     }
 
+    pub(super) fn sighting(&self, address: Address) -> Option<&Sighting> {
+        self.sightings.iter().find(|sighting| sighting.neighbour.address == address)
+    }
+
+    /// Whether the radio is taken: it looks for devices, calls one, or pairs one.
+    pub(super) fn is_busy_with_radio(&self) -> bool {
+        self.scan.running.is_some() || self.pairing.is_some() || self.is_calling()
+    }
+
     /// Goes on with the search: asks for the names that are missing, and looks
     /// again.
     pub(super) fn scan_on(&mut self) {
@@ -110,7 +119,7 @@ impl Host {
             Some(_) => self.break_off_scan(),
             None => {}
         }
-        if !self.scan.is_wanted || !self.is_past(self.scan.rest_until) {
+        if !self.scan.is_wanted || !self.is_past(self.scan.rest_until) || self.is_busy_with_radio() {
             return;
         }
         // The nearest first.
@@ -210,6 +219,9 @@ impl Host {
     pub(super) fn on_name(&mut self, address: Address, name: Option<String>) {
         if matches!(self.scan.running, Some(Running::Name { address: asked, .. }) if asked == address) {
             self.scan.running = None;
+        }
+        if let Some(name) = &name {
+            self.take_name(address, name);
         }
         let sighting = self.sightings.iter_mut().find(|sighting| sighting.neighbour.address == address);
         if let Some(Sighting { neighbour, .. }) = sighting
