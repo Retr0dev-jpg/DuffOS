@@ -166,6 +166,48 @@ fn an_evaluation_ends_with_its_time() {
 }
 
 #[test]
+fn whoever_waits_for_a_device_that_never_answers_is_stopped() {
+    let port = [region("PORT", 1, &int(0x66), ONE), fields("PORT", BYTE, &[&named("BUSY", 1)])].concat();
+    let limits = Limits { time_ms: 3000, ..Limits::default() };
+    let wait = |inside: &[u8]| Bench::with(2, limits, &[&port, &method("MAIN", 0, &[&repeat(&name("BUSY"), &[inside])]), &def_name("GOOD", &int(5))]);
+    // One that waits a little each time, one that does not, and one where each
+    // look at the device takes long.
+    let mut bench = wait(&op(op::SLEEP, &[&int(10)]));
+    assert_eq!(bench.why("MAIN"), Why::TooLong);
+    assert_eq!((bench.host.now, bench.host.log.len()), (3000 * 10_000, 300));
+    let mut bench = wait(&op(op::STALL, &[&int(50)]));
+    assert_eq!(bench.why("MAIN"), Why::TooLong);
+    assert_eq!(bench.host.now, 3000 * 10_000);
+    assert_eq!(wait(&[]).why("MAIN"), Why::TooManySteps);
+    let mut bench = wait(&[]);
+    bench.host.each_look = 400 * 10_000;
+    assert_eq!(bench.why("MAIN"), Why::TooLong);
+    assert!(bench.host.log.len() <= 8);
+    bench.host.each_look = 0;
+    assert_eq!(bench.get("GOOD"), number(5));
+    // The lock that the firmware does not give back.
+    let locked = repeat(&op(op::ACQUIRE, &[&name("\\_GL"), &[0x64, 0]]), &[]);
+    let mut bench = limited(limits, &[&locked]);
+    bench.host.lock_refused = true;
+    bench.host.each_look = 100 * 10_000;
+    assert_eq!(bench.why("MAIN"), Why::TooLong);
+    assert!(bench.host.now < 3200 * 10_000);
+}
+
+#[test]
+fn a_field_costs_what_it_takes_to_read_it() {
+    // A field of half a megabyte, a byte at a time.
+    let mut bench = Bench::with(
+        2,
+        Limits { steps: 100_000, ..Limits::default() },
+        &[&region("MEMO", 0, ZERO, ONES), &fields("MEMO", BYTE, &[&named("BIG_", 4 << 20), &named("HUGE", 0xfff_ffff)])],
+    );
+    assert_eq!(bench.why("BIG"), Why::TooManySteps);
+    assert_eq!(bench.why("HUGE"), Why::TooLarge);
+    assert!(bench.host.log.len() <= 25_000);
+}
+
+#[test]
 fn the_clock_is_looked_at_however_the_steps_go_on() {
     // What is passed over after a fault counts many steps at once. Here these
     // are 4096 and a few in each round, so that the clock was hardly ever
@@ -246,9 +288,22 @@ fn the_deepest_nesting_does_not_need_a_deep_stack() {
         let loaded = bench.load(&[&device("MORE", &[&devices, &def_name("KEPT", ONE)])]);
         assert_eq!(loaded.faults[0].why, Why::TooDeep);
         assert_eq!(bench.get("\\MORE.KEPT"), number(1));
+        // Regions whose address is in a field of the next one, which is worked
+        // out in the middle of reading that: so deep it goes, and no deeper.
+        let chain = |count: usize| {
+            let regions: Vec<Bytes> = (0..count)
+                .map(|at| all(&[&region(&format!("RE{at:02}"), 0, &call(&format!("ME{:02}", at + 1), &[]), &int(4)), &fields(&format!("RE{at:02}"), DWORD, &[&named(&format!("FI{at:02}"), 32)]), &method(&format!("ME{at:02}"), 0, &[&give(&name(&format!("FI{at:02}")))])]))
+                .collect();
+            Bench::new(&[&regions.concat(), &method(&format!("ME{count:02}"), 0, &[&give(ZERO)])])
+        };
+        assert_eq!(chain(6).get("ME00"), number(0));
+        assert_eq!(chain(7).why("ME00"), Why::TooDeep);
+        // One that depends on itself.
+        let itself = [region("SELF", 0, &call("MSEL", &[]), &int(4)), fields("SELF", DWORD, &[&named("FSEL", 32)]), method("MSEL", 0, &[&give(&name("FSEL"))])];
+        assert_eq!(Bench::new(&[&itself.concat()]).why("FSEL"), Why::TooDeep);
         // A description that is passed over, nested as deep as it likes.
-        let region = |depth| op(op::REGION, &[&name("PORT"), &[1], &nested(depth), ONE]);
-        assert!(Bench::new(&[&region(depth - 2)]).machine.find("PORT").is_some());
-        assert_eq!(bench.load(&[&region(100_000)]).faults[0].why, Why::CutOff);
+        let port = |depth| region("PORT", 1, &nested(depth), ONE);
+        assert!(Bench::new(&[&port(depth - 2)]).machine.find("PORT").is_some());
+        assert_eq!(bench.load(&[&port(100_000)]).faults[0].why, Why::CutOff);
     });
 }

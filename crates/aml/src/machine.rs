@@ -11,6 +11,7 @@ use crate::host::Host;
 use crate::name::{Path, Seg, eisa_text};
 use crate::namespace::{Body, Kind, Namespace, NodeId, Object, ROOT};
 use crate::run::Run;
+use crate::start::Spaces;
 use crate::value::{Rules, Value};
 
 /// How far a table can go. A real one stays far below all of this.
@@ -113,6 +114,11 @@ pub struct Machine {
     pub(crate) remarks: Remarks,
     /// How many methods have been run: each run has its number.
     pub(crate) runs: u64,
+    /// `\_GL`, the mutex that the firmware shares with the system.
+    pub(crate) global_lock: NodeId,
+    /// What the tables have said about devices, and nobody has asked for yet.
+    notifications: Vec<(NodeId, u32)>,
+    pub(crate) spaces: Spaces,
     /// What the run before had not given back, which must be nothing.
     #[cfg(test)]
     pub(crate) left_over: usize,
@@ -131,6 +137,9 @@ impl Machine {
             wide: revision_of_dsdt >= 2,
             remarks: Remarks::default(),
             runs: 0,
+            global_lock: ROOT,
+            notifications: Vec::new(),
+            spaces: Spaces::default(),
             #[cfg(test)]
             left_over: 0,
         };
@@ -154,6 +163,9 @@ impl Machine {
             // The tree is empty, so there is nothing these could collide with.
             let _ = machine.tree.insert(ROOT, &path, object);
         }
+        if let Some(lock) = machine.tree.child(ROOT, Seg(*b"_GL_")) {
+            machine.global_lock = lock;
+        }
         machine
     }
 
@@ -173,17 +185,24 @@ impl Machine {
     /// What is wrong in it is passed over and stands in the answer; an error
     /// means that the table was not begun at all.
     pub fn load(&mut self, host: &mut dyn Host, name: &str, body: impl Into<Cow<'static, [u8]>>) -> Result<Loaded, Error> {
-        let code = body.into();
+        let (number, end) = self.add_table(name.to_string(), body.into())?;
+        let loaded = Run::new(self, host).load(number, end);
+        self.tables_came(host);
+        Ok(loaded)
+    }
+
+    /// Keeps the bytes of a table, and gives its number and its length.
+    pub(crate) fn add_table(&mut self, name: String, code: Cow<'static, [u8]>) -> Result<(u16, u32), Why> {
         let number = u16::try_from(self.tables.len()).map_err(|_| Why::TooManyTables)?;
         let end = u32::try_from(code.len()).ok().filter(|end| end.checked_add(HEADER).is_some()).ok_or(Why::TooLarge)?;
         if let Cow::Owned(copy) = &code {
             if self.held_bytes().saturating_add(copy.len()) > self.limits.memory_bytes {
-                return Err(Why::OutOfMemory.into());
+                return Err(Why::OutOfMemory);
             }
             self.copied_tables += copy.len();
         }
-        self.tables.push(Table { name: name.to_string(), code });
-        Ok(Run::new(self, host).load(number, end))
+        self.tables.push(Table { name, code });
+        Ok((number, end))
     }
 
     /// Asks for the value of an object, or runs a method. A method gets the
@@ -195,14 +214,23 @@ impl Machine {
     pub fn evaluate(&mut self, host: &mut dyn Host, path: &str, arguments: &[Value]) -> Result<Value, Error> {
         let path = Path::parse(path).ok_or(Why::BadName)?;
         let id = self.tree.find(ROOT, &path).ok_or(Why::NotFound(path))?;
-        Run::new(self, host).evaluate(id, arguments)
+        self.evaluate_object(host, id, arguments)
     }
 
     /// The same for something directly below an object, such as `_STA` of a
     /// device. `None` if there is no such thing, which is the rule for most.
     pub fn evaluate_at(&mut self, host: &mut dyn Host, node: NodeId, name: &str, arguments: &[Value]) -> Result<Option<Value>, Error> {
         let Some(id) = self.child(node, name) else { return Ok(None) };
-        Run::new(self, host).evaluate(id, arguments).map(Some)
+        self.evaluate_object(host, id, arguments).map(Some)
+    }
+
+    fn evaluate_object(&mut self, host: &mut dyn Host, id: NodeId, arguments: &[Value]) -> Result<Value, Error> {
+        let tables = self.tables.len();
+        let answer = Run::new(self, host).evaluate(id, arguments);
+        if self.tables.len() > tables {
+            self.tables_came(host);
+        }
+        answer
     }
 
     /// The object of this name, counted from the root.
@@ -250,11 +278,15 @@ impl Machine {
     /// battery in it". Without `_STA` it is there. If `_STA` fails, nobody
     /// knows, and what nobody knows is better left alone.
     pub fn status(&mut self, host: &mut dyn Host, node: NodeId) -> u32 {
-        match self.evaluate_at(host, node, "_STA", &[]) {
-            Ok(None) => 0xf,
+        self.evaluate_at(host, node, "_STA", &[]).map_or(0, |status| self.status_of(status))
+    }
+
+    /// What `_STA` has answered, as a number.
+    pub(crate) fn status_of(&self, status: Option<Value>) -> u32 {
+        match status {
+            None => 0xf,
             // Some answer with a text or a buffer, and mean the number in it.
-            Ok(Some(value)) => self.rules().integer(&value, true).unwrap_or(0) as u32,
-            Err(_) => 0,
+            Some(value) => self.rules().integer(&value, true).unwrap_or(0) as u32,
         }
     }
 
@@ -262,12 +294,8 @@ impl Machine {
     /// table keeps them.
     pub fn ids(&mut self, host: &mut dyn Host, node: NodeId) -> Ids {
         let own = self.evaluate_at(host, node, "_HID", &[]).ok().flatten();
-        let compatible = match self.evaluate_at(host, node, "_CID", &[]).ok().flatten() {
-            Some(Value::Package(ids)) => ids.iter().filter_map(id_text).collect(),
-            Some(id) => id_text(&id).into_iter().collect(),
-            None => Vec::new(),
-        };
-        Ids { own: own.as_ref().and_then(id_text), compatible }
+        let compatible = self.evaluate_at(host, node, "_CID", &[]).ok().flatten();
+        Ids { own: own.as_ref().and_then(id_text), compatible: compatible.as_ref().map(ids_in).unwrap_or_default() }
     }
 
     /// The events that the firmware has a method for, by their number.
@@ -291,9 +319,38 @@ impl Machine {
         found
     }
 
+    /// Keeps what a table says about a device; `false` if nobody has asked
+    /// for so long that there is no room for more.
+    pub(crate) fn notify(&mut self, id: NodeId, value: u32) -> bool {
+        const MOST: usize = 256;
+        let room = self.notifications.len() < MOST;
+        if room {
+            self.notifications.push((id, value));
+        }
+        room
+    }
+
+    /// What the tables have said about their devices since the last call, in
+    /// its order: "the battery has changed" is 0x80 for a battery. What the
+    /// numbers mean depends on the device.
+    pub fn take_notifications(&mut self) -> Vec<(NodeId, u32)> {
+        let mut notifications = core::mem::take(&mut self.notifications);
+        // A method can have made the device itself, and then it is gone.
+        notifications.retain(|&(id, _)| self.kind(id).is_some());
+        notifications
+    }
+
     /// Lines for the log about what was forgiven since the last call.
     pub fn take_remarks(&mut self) -> Vec<String> {
         core::mem::take(&mut self.remarks.lines)
+    }
+}
+
+/// All ids in a value: one, or a package of them.
+pub(crate) fn ids_in(ids: &Value) -> Vec<String> {
+    match ids {
+        Value::Package(ids) => ids.iter().filter_map(id_text).collect(),
+        id => id_text(id).into_iter().collect(),
     }
 }
 

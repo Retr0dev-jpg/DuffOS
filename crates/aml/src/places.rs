@@ -243,7 +243,7 @@ impl Run<'_> {
         let is_number = match self.look(place)? {
             Seen::Byte(_) | Seen::Data(Value::Integer(_)) => true,
             Seen::Object(id) | Seen::Data(&Value::Name(id)) => {
-                matches!(self.machine.tree.object(id), Some(Object::BufferField { .. } | Object::Field | Object::Data(Value::Integer(_))))
+                matches!(self.machine.tree.object(id), Some(Object::BufferField { .. } | Object::Field(_) | Object::Data(Value::Integer(_))))
             }
             Seen::Data(_) | Seen::Empty => false,
         };
@@ -560,7 +560,7 @@ impl Run<'_> {
                 Value::Uninit | Value::Name(_) | Value::Unresolved(_) | Value::Reference(_) => Becomes::Same,
             },
             Object::Data(_) => Becomes::Same,
-            Object::BufferField { .. } | Object::Field => return self.write_field(id, value),
+            Object::BufferField { .. } | Object::Field(_) => return self.write_field(id, value),
             _ => {
                 let found = self.machine.tree.kind(id).map_or("nothing", Kind::words);
                 return Err(Why::WrongKind { wanted: "a place for a value", found });
@@ -616,7 +616,7 @@ impl Run<'_> {
                 }
                 _ => return Err(Why::Gone),
             },
-            Some(Object::Field) => return Err(Why::Unsupported("a field of a region")),
+            Some(&Object::Field(field)) => (self.read_bits_of(field)?, false),
             _ => return Err(Why::Gone),
         };
         self.weigh(bytes.len())?;
@@ -637,7 +637,7 @@ impl Run<'_> {
                 }
                 (place.clone(), *bit, *bits)
             }
-            Some(Object::Field) => return Err(Why::Unsupported("a field of a region")),
+            Some(&mut Object::Field(field)) => return self.write_bits_of(field, &source),
             _ => return Err(Why::Gone),
         };
         let place = self.canonical(place);

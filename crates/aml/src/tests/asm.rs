@@ -138,3 +138,46 @@ pub fn otherwise(inside: &[&[u8]]) -> Bytes {
 pub fn repeat(test: &[u8], inside: &[&[u8]]) -> Bytes {
     part(0xa2, &[test, &inside.concat()])
 }
+
+/// A region by the number of its space, with what gives its address and its
+/// length.
+pub fn region(path: &str, space: u8, address: &[u8], length: &[u8]) -> Bytes {
+    op(0x5b80, &[&name(path), &[space], address, length])
+}
+
+/// The bits of a list of fields that have a name, and those without.
+pub fn named(seg: &str, bits: usize) -> Bytes {
+    all(&[&name(seg), &length(bits)])
+}
+
+pub fn unnamed(bits: usize) -> Bytes {
+    all(&[&[0], &length(bits)])
+}
+
+/// The fields behind this one in a list have another width of access.
+pub fn access_as(kind: u8) -> Bytes {
+    vec![1, kind, 0]
+}
+
+/// The widths of an access, as the flags of a list have them, and what is
+/// added to them.
+pub const ANY: u8 = 0;
+pub const BYTE: u8 = 1;
+pub const WORD: u8 = 2;
+pub const DWORD: u8 = 3;
+pub const QWORD: u8 = 4;
+pub const LOCK: u8 = 0x10;
+pub const WITH_ONES: u8 = 0x20;
+pub const WITH_ZEROS: u8 = 0x40;
+
+pub fn fields(region: &str, flags: u8, list: &[&[u8]]) -> Bytes {
+    part(0x5b81, &[&name(region), &[flags], &list.concat()])
+}
+
+pub fn index_fields(index: &str, data: &str, flags: u8, list: &[&[u8]]) -> Bytes {
+    part(0x5b86, &[&name(index), &name(data), &[flags], &list.concat()])
+}
+
+pub fn bank_fields(region: &str, bank: &str, value: &[u8], flags: u8, list: &[&[u8]]) -> Bytes {
+    part(0x5b87, &[&name(region), &name(bank), value, &[flags], &list.concat()])
+}

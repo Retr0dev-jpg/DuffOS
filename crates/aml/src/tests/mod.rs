@@ -5,6 +5,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use crate::testing::FakeHost;
+use tables::Q35;
 use crate::{Error, Kind, Limits, Loaded, Machine, Value, Why};
 
 mod asm;
@@ -13,7 +14,10 @@ mod flow;
 mod forgiven;
 mod limits;
 mod opcodes;
+mod loading;
 mod places;
+mod regions;
+mod start;
 mod tables;
 mod values;
 

@@ -34,27 +34,40 @@ impl Dice {
 /// what the test spends its time with.
 const LIMITS: Limits = Limits { steps: 20_000, depth: 64, object_bytes: 16 << 10, memory_bytes: 256 << 10, time_ms: 10_000 };
 
+/// A table that others can load by its signature.
+const OTHER: &[u8] = b"OEM1+\0\0\0\x02\0MAKER\0TABLE\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\x08OTHR\x0a\x05";
+
 /// Reads a table and asks for the value of everything in it, twice.
 fn try_out(revision: u8, table: Bytes) {
     let mut bench = Bench { machine: Machine::new(revision, LIMITS), host: FakeHost::new() };
     bench.host.each_look = 10;
+    bench.host.tables = vec![PC, OTHER];
     let loaded = bench.machine.load(&mut bench.host, "TEST", table).unwrap();
     // One more than that only if it was the end of the table.
     assert!(loaded.faults.len() <= 8 || loaded.faults.len() == 9 && loaded.faults[8].why.ends_everything());
     bench.balanced();
     let paths: Vec<String> = bench.machine.tree.all().map(|id| bench.machine.path(id).to_string()).collect();
-    let objects = bench.machine.objects();
     // What the arguments are is as good as anything else.
     let arguments = [number(1), bytes(&[1, 2, 3, 4, 5, 6, 7, 8]), words("0x10"), Value::Package(vec![number(3)])];
     for path in paths.iter().chain(&paths) {
         let began = bench.host.now;
+        let (objects, tables) = (bench.machine.objects(), bench.machine.tables.len());
         bench.host.waited_us.clear();
+        bench.host.log.clear();
         let _ = bench.run(path, &arguments);
         // The time it was given, one step of the clock, and one stall more.
         assert!(bench.host.now - began <= (LIMITS.time_ms + 2) * 10_000, "{path}");
         assert!(bench.machine.held_bytes() <= LIMITS.memory_bytes);
-        assert_eq!(bench.machine.objects(), objects, "{path}");
+        assert!(bench.machine.objects() == objects || bench.machine.tables.len() > tables, "{path}");
+        assert!(!bench.host.lock_taken);
     }
+    let began = bench.host.now;
+    bench.machine.connect_region(&mut bench.host, 2);
+    bench.machine.start(&mut bench.host);
+    assert!(bench.host.now - began <= (LIMITS.time_ms.max(15_000) + 2) * 10_000);
+    bench.machine.connect_region(&mut bench.host, 3);
+    bench.balanced();
+    assert!(bench.machine.take_notifications().len() <= 256);
     assert!(bench.machine.take_remarks().len() <= 256);
     let devices: Vec<_> = bench.machine.devices().collect();
     for device in devices {
@@ -156,7 +169,12 @@ struct Author {
 
 /// So few names that they meet again. The first ones lead to numbers and
 /// bytes, with which a program gets further than with the others.
-const NAMES: [&str; 14] = ["AAAA", "BBBB", "\\AAAA", "\\BBBB", "CCCC", "DDDD", "EEEE", "^AAAA", "\\_SB_.CCCC", "AAAA.BBBB", "\\_SB_", "\\_GL_", "\\_OSI", ""];
+const NAMES: [&str; 22] = [
+    "AAAA", "BBBB", "\\AAAA", "\\BBBB", "FLD0", "FLD1", "CCCC", "DDDD", "EEEE", "^AAAA", "\\_SB_.CCCC", "AAAA.BBBB", "\\_SB_", "\\_GL_", "\\_OSI", "", "REGI", "FLD2", "FLD3", "FLD4", "MUTX", "SSDT",
+];
+
+/// How many of them are taken most of the time.
+const USUAL: usize = 6;
 
 impl Author {
     fn new(seed: u64) -> Author {
@@ -164,8 +182,13 @@ impl Author {
     }
 
     fn name(&mut self) -> Bytes {
-        let count = if self.dice.one_in(6) { NAMES.len() } else { 4 };
+        let count = if self.dice.one_in(6) { NAMES.len() } else { USUAL };
         name(self.dice.one_of(&NAMES[..count]))
+    }
+
+    /// How a field is read and written.
+    fn flags(&mut self) -> u8 {
+        self.dice.below(6) as u8 | (self.dice.next() as u8 & 0x70)
     }
 
     fn slot(&mut self) -> Bytes {
@@ -177,7 +200,7 @@ impl Author {
             0 => self.slot(),
             1 => self.name(),
             2 => asm::ONES.to_vec(),
-            3 => asm::text(self.dice.one_of(&["", "AAAA", "12", "0xffffffffffffffff", "\\_SB.CCCC"])),
+            3 => asm::text(self.dice.one_of(&["", "AAAA", "12", "0xffffffffffffffff", "\\_SB.CCCC", "OEM1", "MAKER"])),
             4 => int(self.dice.next()),
             _ => int(self.dice.below(10) as u64),
         }
@@ -195,7 +218,7 @@ impl Author {
             let op = *self.dice.one_of(&self.ops);
             // Some end nearly every program they are in, and are to be rare.
             let chances = match op.code {
-                op::ACQUIRE | op::LOAD | op::LOAD_TABLE | op::NOTIFY | op::RELEASE | op::UNLOAD | op::FATAL => 50,
+                op::UNLOAD | op::FATAL => 50,
                 op::BREAK | op::CONTINUE | op::RETURN | op::SIGNAL | op::RESET | op::WAIT => 10,
                 op::DEREF_OF | op::INDEX | op::CONCATENATE_RESOURCES | op::MATCH if !self.dice.one_in(3) => 3,
                 _ => 1,
@@ -253,6 +276,14 @@ impl Author {
             &asm::def_name("AAAA", &int(5)),
             &asm::def_name("BBBB", &asm::buffer(&[1, 2, 3, 4, 5, 6, 7, 8, 9])),
             &asm::def_name("CCCC", &asm::package(&[&int(1), &asm::text("two"), &asm::package(&[&int(3)])])),
+            // Registers that are reached in all three ways, in one of the
+            // spaces there are.
+            &asm::region("REGI", self.dice.below(7) as u8, &int(0x40), &int(16)),
+            &asm::fields("REGI", self.flags(), &[&asm::named("FLD0", 1 + self.dice.below(70)), &asm::named("FLD1", 1 + self.dice.below(16))]),
+            &asm::index_fields("FLD0", "FLD1", self.flags(), &[&asm::unnamed(self.dice.below(20)), &asm::named("FLD2", 1 + self.dice.below(70))]),
+            &asm::bank_fields("REGI", "FLD1", asm::ONE, self.flags(), &[&asm::named("FLD3", 1 + self.dice.below(40))]),
+            &asm::op(op::MUTEX, &[&name("MUTX"), &[0]]),
+            &asm::def_name("SSDT", &asm::buffer(OTHER)),
         ]);
         let method = asm::method("DDDD", self.dice.below(8) as u8, &[&self.statements(4)]);
         let mut table = all(&[&known, &method, &self.statements(4), &asm::method("EEEE", 2, &[&self.statements(5)])]);

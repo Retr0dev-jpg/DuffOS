@@ -1,6 +1,7 @@
 //! Every operation there is, once.
 
 use super::asm::*;
+use super::loading::whole;
 use super::*;
 use crate::code::{op, operation};
 
@@ -24,7 +25,6 @@ fn example(code: u16) -> (Bytes, Result<Value, Why>) {
     // is looked at.
     let is = |takes: &[&[u8]], answer: Value| (give(&op(code, takes)), Ok(answer));
     let then = |statements: &[&[u8]], look: &[u8], answer: Value| (all(&[&all(statements), &give(look)]), Ok(answer));
-    let not_yet = |takes: &[&[u8]], name| (op(code, takes), Err(Why::Unsupported(name)));
     let truth = |yes| number(if yes { u64::MAX } else { 0 });
 
     match code {
@@ -70,7 +70,7 @@ fn example(code: u16) -> (Bytes, Result<Value, Why>) {
             bytes(&[0x22, 1, 0, 0x22, 2, 0, 0x79, 0]),
         ),
         op::MOD => is(&[&int(38), &five, NOWHERE], number(3)),
-        op::NOTIFY => not_yet(&[&name("DEVI"), ONE], "Notify"),
+        op::NOTIFY => then(&[&op(code, &[&name("DEVI"), ONE])], &seven, number(7)),
         op::SIZE_OF => is(&[&words_], number(5)),
         op::INDEX => is(&[&pack, ONE, NOWHERE], words("seven")),
         op::MATCH => is(&[&package(&[&five, &seven, &int(9)]), &[3], &int(9), &[5], &five, ZERO], number(1)),
@@ -141,11 +141,12 @@ fn example(code: u16) -> (Bytes, Result<Value, Why>) {
             let both = package(&[&op(code, &[&numb, NOWHERE]), &op(code, &[&made, NOWHERE])]);
             (give(&both), Ok(Value::Package(vec![number(u64::MAX), number(0)])))
         }
-        op::ACQUIRE => not_yet(&[&name("\\_GL"), &[0xff, 0xff]], "Acquire"),
-        op::RELEASE => not_yet(&[&name("\\_GL")], "Release"),
-        op::LOAD => not_yet(&[&buff, &local(0)], "Load"),
-        op::LOAD_TABLE => not_yet(&[&text("OEM1"), &text(""), &text(""), &text(""), &text(""), ZERO], "LoadTable"),
-        op::UNLOAD => not_yet(&[&local(0)], "Unload"),
+        op::ACQUIRE => is(&[&name("\\_GL"), &[0xff, 0xff]], truth(false)),
+        op::RELEASE => then(&[&op(op::ACQUIRE, &[&name("\\_GL"), &[0xff, 0xff]]), &op(code, &[&name("\\_GL")])], &seven, number(7)),
+        op::LOAD => then(&[&op(code, &[&buffer(&whole(b"SSDT", "", &[&store(&seven, &name("NUMB"))])), &local(0)])], &numb, number(7)),
+        // This computer has no such table.
+        op::LOAD_TABLE => is(&[&text("OEM1"), &text(""), &text(""), &text(""), &text(""), ZERO], number(0)),
+        op::UNLOAD => (op(code, &[&local(0)]), Err(Why::Unsupported("Unload"))),
         op::STALL | op::SLEEP => then(&[&op(code, &[&seven])], &op(op::TIMER, &[]), number(if code == op::STALL { 70 } else { 70_000 })),
         op::TIMER => is(&[], number(0)),
         op::FROM_BCD => is(&[&int(0x1234), NOWHERE], number(1234)),
@@ -154,7 +155,7 @@ fn example(code: u16) -> (Bytes, Result<Value, Why>) {
         op::FATAL => (op(code, &[&[3], &[1, 0, 0, 0x80], &seven]), Err(Why::Fatal { kind: 3, code: 0x8000_0001, argument: 7 })),
 
         op::REGION => then(&[&op(code, &[&made, &[1], &int(0xb2), &int(2)])], &op(op::OBJECT_TYPE, &[&made]), number(10)),
-        op::DATA_REGION => then(&[&op(code, &[&made, &text("OEM1"), &text(""), &text("")])], &op(op::OBJECT_TYPE, &[&made]), number(10)),
+        op::DATA_REGION => (op(code, &[&made, &text("OEM1"), &text(""), &text("")]), Err(Why::BadValue("this computer has no such table"))),
         op::FIELD | op::INDEX_FIELD | op::BANK_FIELD => {
             // In all three the list gives a name to eight bits.
             let list = all(&[b"FLD0", &[8], b"FLD1", &[8], b"MADE", &[8]]);

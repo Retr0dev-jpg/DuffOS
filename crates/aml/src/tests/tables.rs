@@ -2,7 +2,8 @@
 
 use super::asm::all;
 use super::*;
-use crate::{Trigger, Uuid};
+use crate::testing::Access;
+use crate::{Space, Trigger, Uuid};
 
 pub const Q35: &[u8] = include_bytes!("../../tests/tables/q35-dsdt.aml");
 pub const PC: &[u8] = include_bytes!("../../tests/tables/pc-dsdt.aml");
@@ -110,9 +111,67 @@ fn the_firmware_answers_in_the_buffer_it_was_given() {
 }
 
 #[test]
-fn what_needs_the_hardware_says_so() {
+fn the_interrupt_of_a_line_is_what_the_registers_say() {
+    // Where the registers for the lines A and E are.
+    for (table, chip, link, register) in [(Q35, 0x1f, "\\_SB.LNKE", 0x68), (PC, 1, "\\_SB.LNKA", 0x60)] {
+        let (mut bench, _) = loaded(table);
+        let chip = Space::PciConfig { bus: 0, device: chip, function: 0 };
+        bench.host.set(chip, 0x60, 8, 0x80);
+        bench.host.set(chip, 0x68, 4, 0x80);
+        let interrupt = |line: u8| bytes(&[0x89, 6, 0, 9, 1, line, 0, 0, 0, 0x79, 0]);
+        assert_eq!(bench.get(&format!("{link}._STA")), number(9));
+        assert_eq!(bench.get(&format!("{link}._CRS")), interrupt(0));
+        // Whoever wants another one writes it, and it is there from then on.
+        bench.host.log.clear();
+        assert!(bench.run(&format!("{link}._SRS"), &[interrupt(11)]).is_ok());
+        assert_eq!(bench.host.log, [Access { write: true, space: chip, address: register, bytes: 1, value: 11 }]);
+        assert_eq!(bench.get(&format!("{link}._STA")), number(0xb));
+        assert_eq!(bench.get(&format!("{link}._CRS")), interrupt(11));
+        assert!(bench.run(&format!("{link}._DIS"), &[]).is_ok());
+        assert_eq!(bench.host.get(chip, register, 1), 0x8b);
+        assert_eq!(bench.get(&format!("{link}._STA")), number(9));
+    }
+}
+
+#[test]
+fn a_processor_that_was_put_in_is_reported() {
+    for (table, ports, processor) in [(Q35, 0xcd8, "\\_SB.CPUS.C002"), (PC, 0xaf00, "\\_SB.CPUS.C002")] {
+        let (mut bench, _) = loaded(table);
+        // A list of processors with something new about number 2.
+        bench.host.set(Space::Io, ports + 4, 1, 0b11);
+        bench.host.set(Space::Io, ports + 8, 4, 2);
+        assert!(bench.run("\\_GPE._E02", &[]).is_ok());
+        let device = bench.machine.find(processor).unwrap();
+        assert_eq!(bench.machine.take_notifications(), [(device, 1)]);
+        assert_eq!(bench.host.said, ["0x2"]);
+        // It says that this has been seen, and touches nothing else there.
+        let last = *bench.host.log.last().unwrap();
+        assert_eq!(last, Access { write: true, space: Space::Io, address: ports + 4, bytes: 1, value: 0b10 });
+        assert_eq!(bench.get(&format!("{processor}._STA")), number(0));
+        bench.host.set(Space::Io, ports + 4, 1, 1);
+        assert_eq!(bench.get(&format!("{processor}._STA")), number(0xf));
+        assert_eq!(bench.remarks(), [] as [String; 0]);
+        // A computer where nobody answers at these ports: everything seems to
+        // be new, but no processor has such a number.
+        let (mut bench, _) = loaded(table);
+        assert!(bench.run("\\_GPE._E02", &[]).is_ok());
+        assert_eq!((bench.host.said.len(), bench.machine.take_notifications()), (255, vec![]));
+    }
+}
+
+#[test]
+fn the_devices_of_qemu_are_got_ready() {
     let (mut bench, _) = loaded(Q35);
-    assert_eq!(bench.why("\\_SB.LNKE._STA"), Why::Unsupported("a field of a region"));
-    assert_eq!(bench.why("\\_SB.CPUS.C000._STA"), Why::Unsupported("Acquire"));
-    assert!(bench.host.log.is_empty());
+    bench.machine.connect_region(&mut bench.host, 2);
+    let started = bench.machine.start(&mut bench.host);
+    // One device has something to do, and none wants to hear of a space.
+    assert_eq!((started.initialized, started.told, started.faults.len()), (1, 0, 0));
+    assert_eq!(bench.host.log, [Access { write: true, space: Space::Io, address: 0xcd8, bytes: 4, value: 0 }]);
+    // The timer is there if its registers say something that makes sense. The
+    // firmware is kept out while they are read.
+    let timer = bench.machine.find("\\_SB.HPET").unwrap();
+    assert_eq!(bench.machine.status(&mut bench.host, timer), 0);
+    bench.host.set(Space::Memory, 0xfed0_0000, 8, 0x0098_9680_8086_a201);
+    assert_eq!(bench.machine.status(&mut bench.host, timer), 0xf);
+    assert_eq!((bench.host.locked, bench.host.lock_taken), (4, false));
 }

@@ -3,6 +3,7 @@
 use alloc::string::String;
 use core::fmt;
 
+use crate::host::{Fault, Space};
 use crate::name::Path;
 
 /// What went wrong.
@@ -36,6 +37,10 @@ pub enum Why {
     Gone,
     /// This does not belong where it stands.
     Misplaced(&'static str),
+    /// The host did not read or write something for the table.
+    Access { space: Space, address: u64, fault: Fault },
+    /// The lock that the firmware shares with the system could not be had.
+    LockedOut,
     /// The specification knows it, this interpreter does not.
     Unsupported(&'static str),
     /// The firmware itself says that something is badly wrong.
@@ -79,6 +84,15 @@ impl fmt::Display for Why {
             Why::NoValue => f.write_str("there is no value where one is needed"),
             Why::Gone => f.write_str("a reference to something that is not there any more"),
             Why::Misplaced(what) => write!(f, "{what} does not belong here"),
+            Why::Access { space, address, fault } => {
+                let fault = match fault {
+                    Fault::NoSuchSpace => "there is no way to it",
+                    Fault::Refused => "a table has no business there",
+                    Fault::TimedOut => "it does not answer",
+                };
+                write!(f, "{space} {address:#x}: {fault}")
+            }
+            Why::LockedOut => f.write_str("the firmware does not give back the lock it shares with the system"),
             Why::Unsupported(what) => write!(f, "{what} is not supported"),
             Why::Fatal { kind, code, argument } => {
                 write!(f, "the firmware reports a fatal error (type {kind:#x}, code {code:#x}, argument {argument:#x})")

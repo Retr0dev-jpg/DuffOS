@@ -264,7 +264,14 @@ impl Run<'_> {
                 let event = self.pop();
                 rules.truth(!self.wait(event, ms)?)
             }
-            op::ACQUIRE | op::LOAD | op::LOAD_TABLE => return Err(Why::Unsupported(op.name)),
+            op::ACQUIRE => {
+                // How long to wait for it: either it is free, or nobody who
+                // could give it back has a turn.
+                self.pop_integer()?;
+                let mutex = self.pop();
+                let mutex = self.mutex(mutex)?;
+                rules.truth(!self.take_mutex(mutex)?)
+            }
             // Everything else has no value, and is not asked for one.
             _ => return Err(Why::Unsupported(op.name)),
         };
@@ -415,7 +422,23 @@ impl Run<'_> {
         Ok(rules.truth(true))
     }
 
-    // Events.
+    // Mutexes and events.
+
+    fn mutex(&mut self, thing: Operand) -> Result<NodeId, Why> {
+        let id = self.object(thing)?;
+        match self.machine.tree.kind(id) {
+            Some(Kind::Mutex) => Ok(id),
+            kind => Err(Why::WrongKind { wanted: "a mutex", found: kind.map_or("nothing", Kind::words) }),
+        }
+    }
+
+    pub fn release(&mut self, thing: Operand) -> Result<(), Why> {
+        let mutex = self.mutex(thing)?;
+        if !self.release_mutex(mutex) {
+            self.remark(format_args!("a mutex is given back that nobody has"));
+        }
+        Ok(())
+    }
 
     fn event(&mut self, thing: Operand) -> Result<(NodeId, &mut u32), Why> {
         let id = self.object(thing)?;

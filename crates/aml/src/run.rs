@@ -8,7 +8,13 @@
 //!
 //! Loading a table is the same as running a method, except that what it makes
 //! stays, and that a statement which fails is passed over.
+//!
+//! Only one thing is done in the middle of another: when a field is read whose
+//! region has not been found yet, its address is worked out there and then
+//! ([`Run::aside`]). That calls the interpreter again, a few levels deep at
+//! most.
 
+use alloc::collections::BTreeMap;
 use alloc::string::ToString;
 use alloc::vec::Vec;
 use core::fmt;
@@ -20,6 +26,7 @@ use crate::host::Host;
 use crate::machine::{Loaded, Machine};
 use crate::name::Path;
 use crate::namespace::{Body, NodeId, Object, ROOT};
+use crate::tables::Afterwards;
 use crate::value::{NESTING, Place, Root, Unresolved, Value, copy_of, room};
 
 /// What `_OSI` says yes to. The first group is what tables are tried with; a
@@ -62,7 +69,13 @@ pub(crate) const FIRST_ARGUMENT: usize = 8;
 const SLOTS: usize = 15;
 
 /// How many faults of a table are kept in full.
-const FAULTS: usize = 8;
+pub(crate) const FAULTS: usize = 8;
+
+/// How often the interpreter may be called in the middle of itself. A region
+/// whose address is in a field of another region is one level, a device whose
+/// place on the bus a method works out is one more. Each takes some of the
+/// stack.
+const ASIDES: usize = 6;
 
 /// The longest `Sleep` in milliseconds. Tables are tried with systems that
 /// have this limit, and some ask for much more by mistake.
@@ -134,13 +147,19 @@ pub(crate) struct Frame {
     pub current: u32,
     /// Where names are looked for and made.
     pub scope: NodeId,
-    /// None for a table.
+    /// None for a table, or a part of one that stands for itself.
     pub method: Option<NodeId>,
+    /// Which piece of work it is, and what others had been given before.
+    base: usize,
+    operands: usize,
     pub slots: [Slot; SLOTS],
     /// The objects a method has made. They go when it ends.
     pub made: Vec<NodeId>,
     /// The value of the last statement, for a method without `Return`.
     last: Option<Value>,
+    /// For a table that another has loaded: what is to be done when it is
+    /// through.
+    afterwards: Option<Afterwards>,
 }
 
 /// Something that has been begun.
@@ -153,6 +172,9 @@ enum Work {
     Package { count: usize, start: u32, base: usize, outer: u32 },
     /// A method that still needs `left` arguments.
     Call { method: NodeId, start: u32, left: u8, arguments: u8 },
+    /// Whoever called the interpreter in the middle of something waits here,
+    /// for so many values more.
+    Aside { left: u8 },
 }
 
 /// What happens at the end of a block.
@@ -166,6 +188,8 @@ pub(crate) enum Then {
     Scope(NodeId),
     /// The method is over, or the table.
     Leave,
+    /// The table is over, which another has loaded.
+    Loaded,
 }
 
 /// The part of the table that belongs to an operation.
@@ -189,48 +213,52 @@ pub(crate) struct Run<'a> {
     /// How many of them there were when somebody last looked at the clock.
     looked: u32,
     began: u64,
+    /// How many calls in the middle of something there are.
+    asides: usize,
+    /// The mutexes that are taken, and how often each. They belong to all
+    /// methods together: some have one that takes and one that gives back.
+    pub held: BTreeMap<NodeId, u32>,
     /// What came out at the end.
     result: Option<Value>,
-    /// What a table has made.
+    /// What tables have made.
     made: Vec<NodeId>,
+    /// What came of the table that is being loaded from outside.
+    loaded: Loaded,
 }
 
 impl<'a> Run<'a> {
     pub fn new(machine: &'a mut Machine, host: &'a mut dyn Host) -> Run<'a> {
         let began = host.now_100ns();
-        Run { machine, host, frames: Vec::new(), work: Vec::new(), operands: Vec::new(), bytes: 0, steps: 0, looked: 0, began, result: None, made: Vec::new() }
+        Run {
+            machine,
+            host,
+            frames: Vec::new(),
+            work: Vec::new(),
+            operands: Vec::new(),
+            bytes: 0,
+            steps: 0,
+            looked: 0,
+            began,
+            asides: 0,
+            held: BTreeMap::new(),
+            result: None,
+            made: Vec::new(),
+            loaded: Loaded::default(),
+        }
     }
 
-    // The two things that can be asked for.
+    // What can be asked for.
 
     pub fn load(mut self, table: u16, end: u32) -> Loaded {
-        let mut loaded = Loaded::default();
-        let mut begun = self.enter(None, table, 0, end, Default::default());
-        loop {
-            let done = begun.and_then(|()| self.go());
-            begun = Ok(());
-            let Err(why) = done else { break };
-            let ends = why.ends_everything();
+        let done = self.enter(None, table, 0, end, ROOT, Default::default()).and_then(|()| self.go(0));
+        if let Err(why) = done {
+            // Without this one nobody would know that a part of the table is
+            // missing.
             let error = self.error(why);
-            // Without the one that ends it nobody would know that a part of
-            // the table is missing.
-            if ends || loaded.faults.len() < FAULTS {
-                loaded.faults.push(error);
-            } else {
-                loaded.more_faults += 1;
-            }
-            if ends {
-                break;
-            }
-            self.go_on_behind_the_fault();
+            self.loaded.faults.push(error);
         }
-        self.give_up();
-        let made = mem::take(&mut self.made);
-        loaded.objects = made.len() as u32;
-        // Names in packages may lead to what came further down in the table.
-        for id in made {
-            self.settle_package(id);
-        }
+        self.loaded.objects = self.made.len() as u32;
+        let loaded = mem::take(&mut self.loaded);
         self.finish();
         loaded
     }
@@ -238,9 +266,16 @@ impl<'a> Run<'a> {
     pub fn evaluate(mut self, id: NodeId, arguments: &[Value]) -> Result<Value, Error> {
         let answer = self.answer(id, arguments);
         let answer = answer.map_err(|why| self.error(why));
-        self.give_up();
         self.finish();
         answer
+    }
+
+    /// Finds out where a region is, if a table has left that for later.
+    pub fn find_region(mut self, region: NodeId) -> Result<(), Error> {
+        let settled = self.settle_region(region).map(|_| ());
+        let settled = settled.map_err(|why| self.error(why));
+        self.finish();
+        settled
     }
 
     fn answer(&mut self, id: NodeId, arguments: &[Value]) -> Result<Value, Why> {
@@ -254,7 +289,7 @@ impl<'a> Run<'a> {
                 });
             }
             self.start(id, body, slots)?;
-            self.go()?;
+            self.go(self.frames.len())?;
         } else {
             self.result = Some(self.value(Operand::At(Place::node(id)))?);
         }
@@ -265,11 +300,18 @@ impl<'a> Run<'a> {
         self.with_names(value, NESTING, 0)
     }
 
-    /// Nothing may be left when a run is over; the tests look.
-    fn finish(self) {
+    /// Ends everything that is still running. Nothing may be left when a run
+    /// is over; the tests look.
+    fn finish(mut self) {
+        self.fall_back((0, 0, 0));
+        self.release_all();
+        // Names in packages may lead to what came further down in the table.
+        for id in mem::take(&mut self.made) {
+            self.settle_package(id);
+        }
         #[cfg(test)]
         {
-            self.machine.left_over = self.bytes + self.operands.len() + self.work.len() + self.frames.len();
+            self.machine.left_over = self.bytes + self.operands.len() + self.work.len() + self.frames.len() + self.held.len();
         }
     }
 
@@ -295,7 +337,7 @@ impl<'a> Run<'a> {
     }
 
     /// The time that is left, in milliseconds. None is an error.
-    fn time_left(&mut self) -> Result<u64, Why> {
+    pub fn time_left(&mut self) -> Result<u64, Why> {
         let gone = self.host.now_100ns().saturating_sub(self.began) / 10_000;
         self.machine.limits.time_ms.checked_sub(gone).filter(|&left| left > 0).ok_or(Why::TooLong)
     }
@@ -381,9 +423,40 @@ impl<'a> Run<'a> {
 
     // One step after the other.
 
-    fn go(&mut self) -> Result<(), Why> {
-        while !self.work.is_empty() {
-            self.advance()?;
+    /// Goes on until everything that was begun is done, or what somebody in
+    /// the middle of something waits for. A table that is being loaded is at
+    /// `floor` among the frames or above: what is below is not for this call.
+    fn go(&mut self, floor: usize) -> Result<(), Why> {
+        while !matches!(self.work.last(), None | Some(Work::Aside { left: 0 })) {
+            if let Err(why) = self.advance() {
+                self.pass_over(why, floor)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Works something out in the middle of something else: `begin` begins
+    /// with it, and `end` takes what came out. Whatever comes of it, all the
+    /// rest is as it was before.
+    pub fn aside<T>(&mut self, begin: impl FnOnce(&mut Self) -> Result<(), Why>, end: impl FnOnce(&mut Self) -> Result<T, Why>) -> Result<T, Why> {
+        if self.asides >= ASIDES {
+            return Err(Why::TooDeep);
+        }
+        let before = (self.frames.len(), self.operands.len(), self.work.len());
+        self.asides += 1;
+        let begun = self.begin(Work::Aside { left: 0 }).and_then(|()| begin(self));
+        let done = begun.and_then(|()| self.go(self.frames.len())).and_then(|()| end(self));
+        self.asides -= 1;
+        self.fall_back(before);
+        done
+    }
+
+    /// Says how many values, one behind the other in the table, somebody in
+    /// the middle of something waits for.
+    pub fn ask_for(&mut self, values: u8) -> Result<(), Why> {
+        match self.work.last_mut() {
+            Some(Work::Aside { left }) => *left = values,
+            _ => return Err(Why::Gone),
         }
         Ok(())
     }
@@ -411,8 +484,8 @@ impl<'a> Run<'a> {
                 }
             }
             Some(Work::Call { left: 0, .. }) => self.call(),
-            Some(Work::Call { left, .. }) => {
-                *left -= 1;
+            Some(Work::Call { left, .. } | Work::Aside { left }) => {
+                *left = left.saturating_sub(1);
                 self.term()
             }
         }
@@ -541,6 +614,9 @@ impl<'a> Run<'a> {
                 self.frame()?.end = end.min(most);
                 Ok(())
             }
+            // What a method has in its locals is gone when it has ended, and
+            // so is the region.
+            Take::Later if self.frame()?.method.is_some() => self.term(),
             Take::Later => {
                 let depth = self.machine.limits.depth;
                 let frame = self.frames.last_mut().ok_or(Why::Gone)?;
@@ -548,8 +624,9 @@ impl<'a> Run<'a> {
                 let tree = &self.machine.tree;
                 let scope = frame.scope;
                 let end = code::skip(&table.code, frame.at, frame.end, depth, |path| tree.arguments(scope, path)).ok_or(Why::CutOff)?;
-                let passed = end - mem::replace(&mut frame.at, end);
-                self.step(passed as usize / 4)
+                let from = mem::replace(&mut frame.at, end);
+                self.step((end - from) as usize / 4)?;
+                self.push(Operand::Here(Value::Integer(u64::from(from))))
             }
         }
     }
@@ -687,6 +764,8 @@ impl<'a> Run<'a> {
                 (frame.at, frame.end) = (part.body, part.end);
                 Ok(())
             }
+            op::LOAD => self.load_from(),
+            op::LOAD_TABLE => self.load_table(),
             _ if op.has_value => {
                 let operand = self.operate(op, part)?;
                 self.deliver(operand)
@@ -722,6 +801,10 @@ impl<'a> Run<'a> {
                 let last = last.map(|last| self.answer_of(Operand::Here(last))).transpose()?;
                 return self.leave(last);
             }
+            Then::Loaded => {
+                self.work.pop();
+                return self.end_of_table();
+            }
             Then::GoOn => {}
             Then::Again(start) => frame.at = start,
             Then::Scope(scope) => frame.scope = scope,
@@ -744,7 +827,7 @@ impl<'a> Run<'a> {
             match then {
                 Then::Again(start) => frame.at = if again { start } else { end },
                 Then::Scope(scope) => frame.scope = scope,
-                Then::GoOn | Then::Leave => {}
+                Then::GoOn | Then::Leave | Then::Loaded => {}
             }
             frame.end = outer;
         }
@@ -817,9 +900,9 @@ impl<'a> Run<'a> {
         }
     }
 
-    fn start(&mut self, method: NodeId, body: Body, mut slots: [Slot; SLOTS]) -> Result<(), Why> {
+    pub fn start(&mut self, method: NodeId, body: Body, mut slots: [Slot; SLOTS]) -> Result<(), Why> {
         match body {
-            Body::Code { table, start, end } => self.enter(Some(method), table, start, end, slots),
+            Body::Code { table, start, end } => self.enter(Some(method), table, start, end, method, slots),
             Body::KnowsSystem => {
                 let asked = match mem::take(&mut slots[FIRST_ARGUMENT]) {
                     Slot::Empty => Value::Uninit,
@@ -837,7 +920,30 @@ impl<'a> Run<'a> {
         }
     }
 
-    fn enter(&mut self, method: Option<NodeId>, table: u16, at: u32, end: u32, slots: [Slot; SLOTS]) -> Result<(), Why> {
+    fn enter(&mut self, method: Option<NodeId>, table: u16, at: u32, end: u32, scope: NodeId, slots: [Slot; SLOTS]) -> Result<(), Why> {
+        self.push_frame(method, table, at, end, scope, slots)?;
+        let begun = self.begin(Work::Block { end, outer: end, then: Then::Leave });
+        if begun.is_err() {
+            self.drop_frame();
+        }
+        begun
+    }
+
+    /// Goes to a place in a table where values stand that are to be worked out
+    /// in the middle of something.
+    pub fn enter_terms(&mut self, table: u16, at: u32, end: u32, scope: NodeId) -> Result<(), Why> {
+        self.push_frame(None, table, at, end, scope, Default::default())
+    }
+
+    /// Goes into a table that another has loaded.
+    pub fn enter_table(&mut self, table: u16, end: u32, scope: NodeId, afterwards: Option<Afterwards>) -> Result<(), Why> {
+        self.spend(afterwards.as_ref().map_or(0, afterwards_bytes))?;
+        self.push_frame(None, table, 0, end, scope, Default::default())?;
+        self.frame()?.afterwards = afterwards;
+        self.begin(Work::Block { end, outer: end, then: Then::Loaded })
+    }
+
+    fn push_frame(&mut self, method: Option<NodeId>, table: u16, at: u32, end: u32, scope: NodeId, slots: [Slot; SLOTS]) -> Result<(), Why> {
         self.spend(size_of::<Frame>() + slots.iter().map(Slot::bytes).sum::<usize>())?;
         self.machine.runs += 1;
         self.frames.push(Frame {
@@ -847,29 +953,30 @@ impl<'a> Run<'a> {
             end,
             statement: at,
             current: at,
-            scope: method.unwrap_or(ROOT),
+            scope,
             method,
+            base: self.work.len(),
+            operands: self.operands.len(),
             slots,
             made: Vec::new(),
             last: None,
+            afterwards: None,
         });
-        let begun = self.begin(Work::Block { end, outer: end, then: Then::Leave });
-        if begun.is_err() {
-            self.drop_frame();
-        }
-        begun
+        Ok(())
     }
 
     /// Ends the method that is running, with its value.
     fn leave(&mut self, value: Option<Value>) -> Result<(), Why> {
         let value = value.map(|value| self.outlive(value, NESTING, 0)).transpose()?;
         while let Some(work) = self.work.pop() {
-            if matches!(work, Work::Block { then: Then::Leave, .. }) {
-                break;
+            match work {
+                Work::Block { then: Then::Leave, .. } => break,
+                Work::Block { then: Then::Loaded, .. } => return self.end_of_table(),
+                _ => {}
             }
         }
         self.drop_frame();
-        if self.frames.is_empty() {
+        if self.work.is_empty() {
             self.result = value;
             return Ok(());
         }
@@ -883,6 +990,14 @@ impl<'a> Run<'a> {
         }
     }
 
+    /// Goes back to where a table was loaded that is through now.
+    fn end_of_table(&mut self) -> Result<(), Why> {
+        let afterwards = self.frame()?.afterwards.take();
+        self.give_back(afterwards.as_ref().map_or(0, afterwards_bytes));
+        self.drop_frame();
+        self.table_is_loaded(afterwards)
+    }
+
     /// Takes the newest frame away with all it has made.
     fn drop_frame(&mut self) {
         let Some(frame) = self.frames.pop() else { return };
@@ -890,7 +1005,7 @@ impl<'a> Run<'a> {
             self.machine.tree.remove(id);
         }
         let slots: usize = frame.slots.iter().map(Slot::bytes).sum();
-        self.give_back(size_of::<Frame>() + slots + frame.last.map_or(0, |last| last.bytes()));
+        self.give_back(size_of::<Frame>() + slots + frame.last.map_or(0, |last| last.bytes()) + frame.afterwards.as_ref().map_or(0, afterwards_bytes));
     }
 
     /// Puts something else into a local or an argument.
@@ -911,32 +1026,45 @@ impl<'a> Run<'a> {
 
     // After a fault.
 
-    /// Ends everything that is running.
-    fn give_up(&mut self) {
-        while !self.frames.is_empty() {
+    /// Ends all that is running but so many frames, things that were given and
+    /// pieces of work.
+    fn fall_back(&mut self, (frames, operands, work): (usize, usize, usize)) {
+        while self.frames.len() > frames {
             self.drop_frame();
         }
-        while !self.operands.is_empty() {
+        while self.operands.len() > operands {
             self.pop();
         }
-        self.work.clear();
+        self.work.truncate(work);
+    }
+
+    /// What fails while a table is loaded costs only the statement it is in,
+    /// also if that is deep in methods the table has called. What fails
+    /// elsewhere goes to whoever has asked.
+    fn pass_over(&mut self, why: Why, floor: usize) -> Result<(), Why> {
+        let table = self.frames.iter().skip(floor).rposition(|frame| frame.method.is_none());
+        let Some(table) = table.filter(|_| !why.ends_everything()) else { return Err(why) };
+        let table = floor + table;
+        if table > 0 {
+            // Nobody outside waits for what comes of this one.
+            self.remark(format_args!("a statement of a table was passed over: {why}"));
+        } else if self.loaded.faults.len() < FAULTS {
+            let error = self.error(why);
+            self.loaded.faults.push(error);
+        } else {
+            self.loaded.more_faults += 1;
+        }
+        self.go_on_behind_the_fault(table);
+        Ok(())
     }
 
     /// Goes on with a table behind the statement that failed. If nobody can
     /// tell where that ends, the rest of the block it is in is lost.
-    fn go_on_behind_the_fault(&mut self) {
-        while self.frames.len() > 1 {
-            self.drop_frame();
-        }
-        while !self.operands.is_empty() {
-            self.pop();
-        }
-        // The blocks of the methods that were running go with them: what is
-        // left begins with the first one, which is that of the table.
-        let methods = self.work.iter().skip(1).position(|work| matches!(work, Work::Block { then: Then::Leave, .. }));
-        if let Some(first) = methods {
-            self.work.truncate(first + 1);
-        }
+    fn go_on_behind_the_fault(&mut self, table: usize) {
+        // The blocks of the methods that were running go with them.
+        let work = self.frames.get(table + 1).map_or(self.work.len(), |method| method.base);
+        let operands = self.frames.get(table).map_or(0, |table| table.operands);
+        self.fall_back((table + 1, operands, work));
         while !self.work.is_empty() && !self.in_a_block() {
             self.work.pop();
         }
@@ -990,6 +1118,13 @@ impl<'a> Run<'a> {
         self.time_left().map(|_| ())
     }
 
+    /// Tells the system that something has happened to a device.
+    pub fn notify(&mut self, id: NodeId, value: u32) {
+        if !self.machine.notify(id, value) {
+            self.remark(format_args!("there are too many notifications, and one was lost"));
+        }
+    }
+
     /// Writes a value for whoever writes tables.
     pub fn say(&mut self, value: &Value) {
         let text = match value {
@@ -998,4 +1133,8 @@ impl<'a> Run<'a> {
         };
         self.host.debug(&text);
     }
+}
+
+fn afterwards_bytes((value, target): &Afterwards) -> usize {
+    value.bytes() + target.bytes()
 }

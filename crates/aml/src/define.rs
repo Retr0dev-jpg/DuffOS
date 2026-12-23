@@ -3,9 +3,10 @@
 
 use crate::code::{Op, op};
 use crate::error::Why;
-use crate::field;
+use crate::field::{self, Field, Manner, Within};
 use crate::name::Path;
 use crate::namespace::{Body, Kind, Namespace, NodeId, Object};
+use crate::regions::{Area, MOST_BEHIND, Region};
 use crate::run::{Part, Run, Then};
 
 impl Run<'_> {
@@ -71,11 +72,7 @@ impl Run<'_> {
                 self.create(&path, Object::Event(0))?;
             }
             op::REGION | op::DATA_REGION => {
-                if op.code == op::REGION {
-                    self.pop_integer()?;
-                }
-                let path = self.pop_name()?;
-                self.create(&path, Object::Region)?;
+                self.create_region(op.code == op::DATA_REGION)?;
             }
             op::FIELD | op::INDEX_FIELD | op::BANK_FIELD => self.create_fields(op, part)?,
             op::CREATE_FIELD => {
@@ -127,7 +124,22 @@ impl Run<'_> {
                 let kind = self.pop_integer()? as u8;
                 return Err(Why::Fatal { kind, code, argument });
             }
-            op::NOTIFY | op::RELEASE | op::UNLOAD => return Err(Why::Unsupported(op.name)),
+            op::NOTIFY => {
+                let value = self.pop_integer()? as u32;
+                let thing = self.pop();
+                let id = self.object(thing)?;
+                match self.machine.tree.kind(id) {
+                    // `\_SB` counts as a device for everybody.
+                    Some(Kind::Device | Kind::ThermalZone | Kind::Processor { .. } | Kind::Scope) => self.notify(id, value),
+                    kind => return Err(Why::WrongKind { wanted: "a device", found: kind.map_or("nothing", Kind::words) }),
+                }
+            }
+            op::RELEASE => {
+                let mutex = self.pop();
+                self.release(mutex)?;
+            }
+            // It went out of the specification, and other systems refuse it too.
+            op::UNLOAD => return Err(Why::Unsupported(op.name)),
             // Everything else has a value.
             _ => return Err(Why::Unsupported(op.name)),
         }
@@ -182,27 +194,77 @@ impl Run<'_> {
         self.create(path, field).map(|_| ())
     }
 
+    /// Adds a region. `is_table` if it is one of the computer's tables, and
+    /// not a part of a space.
+    fn create_region(&mut self, is_table: bool) -> Result<(), Why> {
+        let frame = self.frame()?;
+        let (table, end, scope, in_method) = (frame.table, frame.at, frame.scope, frame.method.is_some());
+        let area = if in_method {
+            self.area_given(is_table)?
+        } else {
+            // Where the first of them stands.
+            let mut at = 0;
+            for _ in 0..if is_table { 3 } else { 2 } {
+                at = self.pop_integer()? as u32;
+            }
+            Area::Later { table, at, end, scope }
+        };
+        let space = if is_table { None } else { Some(self.pop_integer()? as u8) };
+        let path = self.pop_name()?;
+        let id = self.create(&path, Object::Region(Region { space, area }))?;
+        // It is worked out here if that is possible, with the values that
+        // things have here. If not, a name in it may come further down, or in
+        // another table: it is tried again when somebody needs the region.
+        match self.settle_region(id) {
+            Err(why) if why.ends_everything() => Err(why),
+            _ => Ok(()),
+        }
+    }
+
+    /// Finds what the fields of a list are to be a part of.
+    fn part_named(&mut self, wanted: Kind) -> Result<NodeId, Why> {
+        let path = self.pop_name()?;
+        let Some(id) = self.find(&path) else { return Err(Why::NotFound(path)) };
+        match self.machine.tree.kind(id) {
+            Some(kind) if kind == wanted => Ok(id),
+            kind => Err(Why::WrongKind { wanted: wanted.words(), found: kind.map_or("nothing", Kind::words) }),
+        }
+    }
+
     /// Adds the fields of a region. Those before a fault in the list are
     /// there.
     fn create_fields(&mut self, op: &Op, part: Part) -> Result<(), Why> {
-        self.pop_integer()?;
-        if op.code == op::BANK_FIELD {
-            self.pop_integer()?;
-        }
-        // What it is a field of: a region, or the fields that lead to one.
-        for _ in 0..if op.code == op::FIELD { 1 } else { 2 } {
-            let path = self.pop_name()?;
-            if self.find(&path).is_none() {
-                return Err(Why::NotFound(path));
+        let manner = Manner::from_flags(self.pop_integer()? as u8)?;
+        let (within, registers) = match op.code {
+            op::FIELD => (Within::Region(self.part_named(Kind::Region)?), [None; 2]),
+            op::INDEX_FIELD => {
+                let data = self.part_named(Kind::Field)?;
+                let index = self.part_named(Kind::Field)?;
+                (Within::Index { index, data }, [Some(index), Some(data)])
             }
+            _ => {
+                let value = self.pop_integer()?;
+                let bank = self.part_named(Kind::Field)?;
+                let region = self.part_named(Kind::Region)?;
+                (Within::Bank { region, bank, value }, [Some(bank), None])
+            }
+        };
+        let mut behind = 0;
+        for register in registers.into_iter().flatten() {
+            behind = behind.max(1 + self.region_field(register)?.behind);
+        }
+        if behind > MOST_BEHIND {
+            return Err(Why::TooDeep);
         }
         self.weigh(4 * (part.end - part.body.min(part.end)) as usize)?;
         let depth = self.machine.limits.depth;
         let frame = self.frames.last().ok_or(Why::Gone)?;
         let table = self.machine.tables.get(usize::from(frame.table)).ok_or(Why::Gone)?;
-        let (names, whole) = field::names(&table.code, part.body, part.end, depth);
-        for seg in names {
-            self.create(&Path { start: crate::Start::Here, segs: alloc::vec![seg] }, Object::Field)?;
+        let (fields, whole) = field::fields(&table.code, part.body, part.end, depth, manner.access);
+        for listed in fields {
+            let manner = Manner { access: listed.access, ..manner };
+            let field = Field { within, bit: listed.bit, bits: listed.bits, manner, behind };
+            self.create(&Path { start: crate::Start::Here, segs: alloc::vec![listed.seg] }, Object::Field(field))?;
         }
         whole
     }

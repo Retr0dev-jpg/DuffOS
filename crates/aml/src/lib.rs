@@ -27,6 +27,18 @@
 //!   interpreter has begun and not finished stands in a list on the heap
 //!   (`run.rs`), so a table can make that list long and not the stack.
 //!
+//! What a table does to the computer goes through the host, access by access,
+//! and the host can refuse each of them.
+//!
+//! # From the tables to devices that work
+//!
+//! [`Machine::load`] for the DSDT and then for each SSDT; `\_PIC` with 1, for
+//! an I/O APIC; [`Machine::connect_region`] for each space that has a driver;
+//! [`Machine::start`], which gets the devices ready. From then on
+//! [`Machine::evaluate_at`] answers questions about them. An event of the
+//! firmware is a method in `\_GPE`, and what it has to say about a device is
+//! in [`Machine::take_notifications`] afterwards.
+//!
 //! # What is forgiven
 //!
 //! Many tables that are in use are wrong by the specification and work, since
@@ -49,13 +61,20 @@
 //! * a result may go into a constant or a value nobody has, and is lost;
 //! * a reference is followed where the value behind it is needed;
 //! * numbers above 32 bits are cut where numbers have 32;
+//! * the last access of a region may be wider than what is left of it;
+//! * the address of a region may name something that comes later;
+//! * a mutex may be given back that nobody has, and mutexes may be taken in
+//!   any order: only one method runs at a time, so nobody waits for anybody;
+//! * a table that is loaded a second time by another is left out, and one with
+//!   a wrong checksum is taken;
 //! * a `Sleep` takes two seconds at most, a `Stall` a millisecond.
 //!
 //! What values become of each other is what Linux makes of them, too, also
 //! where the specification says less or something else.
 //!
-//! The regions of hardware, the locks and the loading of further tables by a
-//! table are not here yet: a use of them is an [`Error`] that says so.
+//! What is not here is an [`Error`] that says so when somebody uses it: regions
+//! on a serial bus, of single lines, on the SMBus and in the other spaces that
+//! [`Space`] does not have, and `Unload`.
 
 #![cfg_attr(not(test), no_std)]
 #![forbid(unsafe_code)]
@@ -72,7 +91,10 @@ mod name;
 mod namespace;
 mod operators;
 mod places;
+mod regions;
 mod run;
+mod start;
+mod tables;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
 #[cfg(test)]
@@ -84,4 +106,5 @@ pub use host::{Fault, Host, Space};
 pub use machine::{Ids, Limits, Loaded, Machine, Trigger};
 pub use name::{Path, Seg, Start, Uuid, eisa_id, eisa_text};
 pub use namespace::{Kind, NodeId, ROOT};
+pub use start::Started;
 pub use value::{Place, Unresolved, Value};

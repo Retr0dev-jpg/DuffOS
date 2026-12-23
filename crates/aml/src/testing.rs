@@ -31,10 +31,14 @@ pub struct FakeHost {
     pub each_look: u64,
     /// Everything that was waited for, in microseconds.
     pub waited_us: Vec<u64>,
+    /// The tables that others can ask for.
+    pub tables: Vec<&'static [u8]>,
     /// What the tables wrote for the log.
     pub said: Vec<String>,
     /// Whether the lock of the firmware is taken, and whether it can be.
     pub lock_taken: bool,
+    /// How often it was taken.
+    pub locked: u32,
     pub lock_refused: bool,
 }
 
@@ -104,7 +108,12 @@ impl Host for FakeHost {
             return false;
         }
         self.lock_taken = take;
+        self.locked += u32::from(take);
         true
+    }
+
+    fn table(&mut self, number: usize) -> Option<&'static [u8]> {
+        self.tables.get(number).copied()
     }
 
     fn debug(&mut self, text: &str) {
@@ -150,6 +159,7 @@ mod tests {
         assert!(host.global_lock(true));
         assert!(!host.global_lock(true));
         assert!(host.global_lock(false));
+        assert_eq!(host.locked, 1);
         host.lock_refused = true;
         assert!(!host.global_lock(true));
     }

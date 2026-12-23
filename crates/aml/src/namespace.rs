@@ -5,7 +5,9 @@ use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
 use crate::error::Why;
+use crate::field::Field;
 use crate::name::{Path, Seg, Start};
+use crate::regions::Region;
 use crate::value::{Place, Value};
 
 /// How far below the root a name can be. It bounds how long a search upwards
@@ -96,8 +98,8 @@ pub(crate) enum Object {
     /// `CreateField` has made is a buffer again when it is read, however short;
     /// all others are numbers.
     BufferField { place: Place, bit: u32, bits: u32, is_buffer: bool },
-    Region,
-    Field,
+    Region(Region),
+    Field(Field),
     Mutex,
     /// How often it was signalled without anybody having waited for it.
     Event(u32),
@@ -204,14 +206,19 @@ impl Namespace {
             &Object::Method { arguments, .. } => Kind::Method { arguments },
             Object::Data(_) => Kind::Data,
             Object::BufferField { .. } => Kind::BufferField,
-            Object::Region => Kind::Region,
-            Object::Field => Kind::Field,
+            Object::Region(_) => Kind::Region,
+            Object::Field(_) => Kind::Field,
             Object::Mutex => Kind::Mutex,
             Object::Event(_) => Kind::Event,
             // A search never ends at an alias but at what it stands for, and
             // that has a kind of its own.
             Object::Alias(_) => return None,
         })
+    }
+
+    /// The last part of its name.
+    pub fn seg(&self, id: NodeId) -> Option<Seg> {
+        self.node(id).map(|node| node.seg)
     }
 
     pub fn parent(&self, id: NodeId) -> Option<NodeId> {
