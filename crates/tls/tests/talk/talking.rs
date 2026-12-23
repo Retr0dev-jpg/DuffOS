@@ -94,7 +94,7 @@ fn what_the_two_like_best() {
 
 #[test]
 fn a_server_is_known_by_its_address_and_by_a_name_of_a_kind() {
-    for (shown, host) in [("good", "gateway.lab"), ("good", "FILES.LAB"), ("good-address", "10.77.0.1"), ("good-star", "a.files.lab")] {
+    for (shown, host) in [("good", "gateway.lab"), ("good", "FILES.LAB"), ("good", "files.lab."), ("good-address", "10.77.0.1"), ("good-star", "a.files.lab")] {
         let mut line = Line::open(showing(shown, BOTH), Answer::Echo);
         assert!(connect(&mut line, host).is_ok(), "{host}");
     }

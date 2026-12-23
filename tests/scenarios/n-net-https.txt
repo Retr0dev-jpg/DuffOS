@@ -5,20 +5,22 @@
 # 1.2, and a file that is longer than one record is the whole one. One that is
 # cut off without a goodbye is not taken for the whole. A server whose
 # certificate has run out, is not good yet, is for another name, is signed by
-# nobody who is known, by itself, is not for a server or rests on a key that is too short is
-# refused, and what is wrong is said in words; there is no way to go on in spite
-# of it. An encrypted address does not send on to one that is not, the other way
-# round it does. "knock two" has two encrypted connections open at once. With a
-# clock that says 2019 nobody is believed, and the words are about the clock. The
-# time is that of the lab's time server.
+# nobody who is known, is for signing others or not for a server, or rests on a
+# key that is too short is refused, and what is wrong is said in words; there is
+# no way to go on in spite of it. One that has signed for itself is believed
+# once its own certificate is in that folder. An encrypted address does not send
+# on to one that is not, the other way round it does. "knock two" has two
+# encrypted connections open at once. With a clock that says 2019 nobody is
+# believed, and the words are about the clock. The time is that of the lab's time
+# server.
 option features test-mirror,start-windows
 option network lab
 option lab time 2026-12-22 12:00:00
 option add-file tests/certificates/root.der /tmp/lab.der
+option add-file tests/certificates/homemade.der /tmp/home.der
 option lab https good
 option lab file / "Hello over HTTPS.\n"
 option lab bytes /film.bin 300000
-option lab bytes /short.bin 60000
 option lab page /safe redirect "https://files.lab/"
 option lab page /unsafe redirect "http://files.lab/"
 wait-serial "[  OK  ] Set the clock from the network (10.77.0.1: 2026-12-22 12:0" 120
@@ -26,7 +28,7 @@ wait-serial "shell? /> " 120
 wait-log "explorer| /Home: 3 items" 20
 wait-log "Started desktop (" 20
 
-# A server that signs for itself.
+# Nobody knows yet who signs for the lab.
 line "/samples/knock.app page https://files.lab/"
 wait-serial "shell| knock: files.lab: the certificate is not signed by anybody this computer trusts" 60
 wait-serial "shell? /> " 10
@@ -51,6 +53,18 @@ wait-lab "web: 10.77.0.50 asked for /: 200, 18 bytes" 10
 line "/samples/knock.app page https://files.lab/film.bin /tmp/film.bin"
 wait-serial "shell| knock: https://files.lab/film.bin: 300000 bytes, 0 of them were there before" 60
 wait-serial "shell? /> " 10
+
+# A server that has signed for itself, without its certificate and with it.
+lab https homemade
+line "/samples/knock.app page https://files.lab/"
+wait-serial "shell| knock: files.lab: the certificate is not signed by anybody this computer trusts; /System/Certificates/a.der holds no certificate it can use" 60
+wait-serial "shell? /> " 10
+line "cat /tmp/home.der > /System/Certificates/a.der"
+wait-serial "shell? /> " 10
+line "/samples/knock.app page https://files.lab/"
+wait-serial "shell| Hello over HTTPS." 60
+wait-serial "shell? /> " 10
+lab https good
 
 # From an address that is not encrypted to one that is, and not back.
 line "/samples/knock.app page http://files.lab/safe"
