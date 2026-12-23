@@ -901,6 +901,39 @@ fn damage_is_noticed_and_nothing_is_changed_any_more() {
 }
 
 #[test]
+fn a_folder_that_is_longer_than_any_can_be_is_damaged() {
+    // A disk that says it has a TiB, and a root folder that takes all of it:
+    // nobody may go through that block by block, nor keep a list of it.
+    let mut disk = SparseDisk::new(TIB, 512);
+    format(&mut disk, &FORMAT, &mut |_, _| {}).unwrap();
+    let mut superblock = [0; BLOCK];
+    disk.get(0, &mut superblock);
+    let field = |at: usize| u32::from_le_bytes(superblock[at..at + 4].try_into().unwrap());
+    let (blocks, table, nodes, data) = (field(24), field(52), field(56), field(60));
+    let place = table as u64 * BLOCK as u64 + 512;
+    let mut with_blocks = |count: u32| {
+        let mut node = [0; 512];
+        disk.get(place, &mut node);
+        node[24..32].copy_from_slice(&(count as u64 * BLOCK as u64).to_le_bytes());
+        for (at, value) in [(52, 1), (56, 1), (64, data + 1), (68, count)] {
+            node[at..at + 4].copy_from_slice(&u32::to_le_bytes(value));
+        }
+        let sum = duff_check::sum(&FORMAT.id, 1, &node);
+        node[..4].copy_from_slice(&sum.to_le_bytes());
+        disk.put(place, &node);
+        let mut volume = Duff::mount(disk.clone(), clock).unwrap();
+        let first = volume.list("/").err();
+        // It is known to be damaged now, and what is right is listed.
+        (first, volume.list("/").map(|entries| entries.len()))
+    };
+    let most = nodes / 510 + 1;
+    let (longer, folder) = (FsError::Corrupt("size of a folder"), FsError::Corrupt("folder"));
+    assert_eq!(with_blocks(blocks - data - 2), (Some(longer), Err(longer)));
+    assert_eq!(with_blocks(most + 1), (Some(longer), Err(longer)));
+    assert_eq!(with_blocks(most), (Some(folder), Ok(0)));
+}
+
+#[test]
 fn the_copy_of_the_superblock_is_used() {
     let base = volume_with_everything();
     let tree = driver_tree(&mut mount(base.clone()));

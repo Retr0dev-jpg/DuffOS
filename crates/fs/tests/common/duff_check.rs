@@ -215,7 +215,8 @@ pub fn check(read: &dyn Fn(u32) -> Block) -> Result<Checked, String> {
         for block in &own {
             demand!(in_use.insert(*block, number).is_none(), "block {block} is used twice, by node {number} as well");
         }
-        demand!(!folder || size.is_multiple_of(4096), "size of folder {number}");
+        let most = nodes as usize / 510 + 1;
+        demand!(!folder || size.is_multiple_of(4096) && own.len() <= most, "size of folder {number}");
         *if folder { &mut checked.folders } else { &mut checked.files } += 1;
         let blocks = if folder { own } else { Vec::new() };
         found.insert(number, Node { folder, parent: u32_at(raw, 20), name, blocks });

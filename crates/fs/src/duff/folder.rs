@@ -59,7 +59,11 @@ fn entries(block: &Block) -> impl Iterator<Item = (usize, (u32, u32))> + '_ {
 impl<D: BlockDevice> Duff<D> {
     /// The blocks of a folder.
     fn folder_blocks(&mut self, change: &Change, folder: &Node) -> Result<Vec<u32>, FsError> {
-        if !folder.size.is_multiple_of(BLOCK_BYTES as u64) {
+        // A folder gets another block when every place is taken, by a node
+        // each. So there is an end to them, however large the disk is or says
+        // that it is.
+        let most = self.store.layout.nodes as u64 / PLACES as u64 + 1;
+        if !folder.size.is_multiple_of(BLOCK_BYTES as u64) || folder.size / BLOCK_BYTES as u64 > most {
             return Err(FsError::Corrupt("size of a folder"));
         }
         let contents = self.contents(change, folder)?;

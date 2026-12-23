@@ -231,7 +231,8 @@ node. Everything that is in use, but for the nodes 1 and 2, stands in exactly on
 folder that its node names as its parent.
 
 A folder does not get shorter when something is taken out of it. All its blocks go when it is
-removed.
+removed. It must not get longer as long as a place in it is free, so it has at most `N / 510 + 1`
+blocks. A reader takes one with more for damaged, and need not go through it.
 
 ### 5.1 Names
 
@@ -456,7 +457,7 @@ after every change:
    use: by the volume itself, by extents, as extent blocks.
 5. Each node in use stands in exactly one place of a folder, that folder is its parent, and the hash
    there is that of its name. No place leads to a node that is free. The bits of the node map are 1
-   for exactly the nodes in use and node 0.
+   for exactly the nodes in use and node 0. No folder has more than `N / 510 + 1` blocks.
 6. The number of places taken in each folder block is right.
 7. From each node the parents lead to node 1, or to node 2 by way of something that is in the attic
    itself.
