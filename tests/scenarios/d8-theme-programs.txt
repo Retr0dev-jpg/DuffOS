@@ -20,6 +20,10 @@ line "help"
 wait-serial "shell? /> " 10
 mouse-to 640 420
 mouse-drag-to 860 484
+# The h of "the" in "print the contents of files". The line that turned the
+# theme dark had the same three letters in this place, and what the prompt
+# drew before it had heard of the change was once lost.
+wait-pixel 848 392 e0e6ea
 sleep 400
 shot d8-dark-01-prompt
 

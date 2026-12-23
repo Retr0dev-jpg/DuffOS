@@ -83,6 +83,9 @@ pub struct Window {
     id: u32,
     /// Colour of the client area where the program has not drawn yet.
     background: Cell<u32>,
+    /// The change in how things are to look ([`appearance::changes`]) that
+    /// the background goes with.
+    look: Cell<u32>,
     surface: RefCell<Surface>,
     /// The pixels of the part that [`Window::draw_part`] last showed.
     part: RefCell<Vec<u32>>,
@@ -146,6 +149,7 @@ impl Window {
         Some(Rc::new(Self {
             id: info.id,
             background: Cell::new(info.background),
+            look: Cell::new(appearance::changes()),
             // The copy is made when the program first draws into it: a
             // program that only ever draws parts never has one.
             surface: RefCell::new(Surface {
@@ -236,10 +240,25 @@ impl Window {
         tell(call::WINDOW_SET, [abi::window::SIZE, value, 0, 0, 0, 0]);
     }
 
+    /// Has the background go with the colours the program draws with. A
+    /// program can have asked for those before it heard of the change as an
+    /// event. A background that only followed with the event would take away
+    /// what the program has drawn in the new colours meanwhile, and the
+    /// program would not know.
+    fn follow_look(&self) {
+        let changes = appearance::changes();
+        if self.look.replace(changes) != changes
+            && let Ok(info) = info()
+        {
+            self.background.set(info.background);
+        }
+    }
+
     /// Lets the program draw. `paint` gets the whole client area and
     /// returns the rectangle it changed, which the system then brings to
     /// the screen.
     pub fn draw(&self, paint: impl FnOnce(&mut Canvas<'_>) -> Rect) {
+        self.follow_look();
         let (width, height) = self.size();
         let mut surface = self.surface.borrow_mut();
         let afresh = surface.fit(width, height, self.background.get());
@@ -272,6 +291,7 @@ impl Window {
         if rect.is_empty() {
             return;
         }
+        self.follow_look();
         let (part_width, part_height) = (rect.w as usize, rect.h as usize);
         let mut pixels = self.part.borrow_mut();
         pixels.clear();
@@ -330,9 +350,7 @@ impl Window {
                     // all there is to do.
                     Some(WindowEvent::Appearance) => {
                         appearance::refresh();
-                        if let Ok(info) = info() {
-                            self.background.set(info.background);
-                        }
+                        self.follow_look();
                         crate::test_line!(
                             "window",
                             "{} is told of change {} in how things are to look: {}",
