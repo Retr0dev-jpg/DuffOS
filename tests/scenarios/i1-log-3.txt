@@ -1,0 +1,25 @@
+# The log on the disk, part 3 of 3: the third start moves both files on, and a
+# fourth one, after a restart, lets go of the oldest.
+option keep-image
+option features test-mirror,start-windows
+wait-serial "shell? /> " 120
+line "cat /System/Logs/log-2.txt"
+wait-serial "shell| [ WARN ] Ended Faults (program {n}) — " 20
+wait-serial "shell? /> " 20
+line "reboot"
+wait-serial "[  OK  ] Stopped log on disk (" 60
+wait-serial " is starting" 60
+wait-serial "[  OK  ] Started log on disk (/System/Logs/log.txt)" 120
+wait-serial "shell? /> " 120
+line "ls /System/Logs"
+wait-serial "  log-1.txt" 20
+wait-serial "  log-2.txt" 20
+wait-serial "  log.txt" 20
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-file "/System/Logs/log-1.txt" "[ INFO ] Restart requested; shutting down"
+host-file "/System/Logs/log-2.txt" "[ INFO ] Power-off requested; shutting down"
+host-missing "/System/Logs/log-3.txt"

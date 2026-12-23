@@ -78,6 +78,9 @@ wait-serial "shell? /tmp> " 30
 line "rm a b c d e g folder"
 wait-serial "shell? /tmp> " 300
 wait-log "explorer| /tmp: 0 items" 20
+# The log of this start has not been there when the room was counted.
+line "rm /System/Logs/log.txt"
+wait-serial "shell? /tmp> " 20
 line "ls"
 wait-serial "shell? /tmp> " 20
 reject-serial "kernel panic"

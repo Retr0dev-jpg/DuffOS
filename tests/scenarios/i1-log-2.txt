@@ -1,0 +1,25 @@
+# The log on the disk, part 2 of 3: the start after the one that was cut off.
+# Nothing was being written when the power went, so there is nothing to check.
+# The file of the last start has another name now, with the warning in it. This
+# time the machine is shut down, and the file has what was logged until the
+# volume went.
+option keep-image
+option features test-mirror,start-windows
+wait-serial "[  OK  ] Started log on disk (/System/Logs/log.txt)" 120
+wait-serial "shell? /> " 120
+line "ls /System/Logs"
+wait-serial "log-1.txt" 20
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-serial "[  OK  ] Stopped log on disk ({n} KiB in /System/Logs/log.txt)" 60
+wait-serial "[  OK  ] Stopped file system service" 20
+wait-serial "[  OK  ] Unmounted / (volume marked clean)" 20
+wait-exit 60
+reject-serial "not unmounted cleanly"
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"
+host-file "/System/Logs/log-1.txt" "[ WARN ] Ended Faults (program {n}) — "
+host-file "/System/Logs/log.txt" "[  OK  ] Mounted FAT32 volume \"DUFFOS\" as / ("
+host-file "/System/Logs/log.txt" "[  OK  ] Stopped desktop"
+host-missing "/System/Logs/log-2.txt"

@@ -1,0 +1,27 @@
+# The log on the disk, part 1 of 3. What the kernel logs is in
+# /System/Logs/log.txt when the desktop shows. A program is ended because of a
+# fault, which is a warning. A moment later the file has the line, and the
+# machine is switched off without a shutdown. Writing the file has left the
+# volume clean, which part 2 starts with.
+option features test-mirror,start-windows
+wait-serial "[  OK  ] Started log on disk (/System/Logs/log.txt)" 120
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "cat /System/Logs/log.txt"
+wait-serial "shell| [  OK  ] Initialized serial port (COM1, 115200 baud, 8N1)" 20
+wait-serial "shell| [  OK  ] Started log on disk (/System/Logs/log.txt)" 20
+wait-serial "shell| [  OK  ] Started desktop (1280x800, " 20
+wait-serial "shell? /> " 20
+line "samples/faults.app null"
+wait-serial "[ WARN ] Ended Faults (program {n}) — " 30
+wait-serial "shell? /> " 20
+sleep 3000
+line "cat /System/Logs/log.txt"
+wait-serial "shell| [ WARN ] Ended Faults (program {n}) — " 20
+wait-serial "shell? /> " 20
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+quit
+host-file "/System/Logs/log.txt" "[  OK  ] Started desktop (1280x800, "
+host-file "/System/Logs/log.txt" "[ WARN ] Ended Faults (program {n}) — "
+host-missing "/System/Logs/log-1.txt"
