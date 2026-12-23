@@ -24,7 +24,10 @@
 //! have it is kept for each ([`tlb`]). They are asked whenever pages are taken
 //! away, and dropping an [`AddressSpace`] begins with having them leave it.
 
+use core::fmt;
 use core::sync::atomic::{AtomicUsize, Ordering};
+
+use duffos_lang::{Say, Speaker, say};
 
 use super::memmap::PAGE_SIZE;
 use super::paging::{
@@ -91,15 +94,21 @@ pub enum UserMapError {
     Tables(MapError),
 }
 
-impl core::fmt::Display for UserMapError {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+impl Say for UserMapError {
+    fn say(&self, to: &mut Speaker<'_>) -> fmt::Result {
         match self {
-            UserMapError::OutOfMemory => f.write_str("there is not enough memory"),
-            UserMapError::Limit => f.write_str("it would have more memory than a program may have"),
-            UserMapError::BadAddress => f.write_str("the address is not one a program can have"),
-            UserMapError::AlreadyMapped => f.write_str("two of its pages would be at the same address"),
-            UserMapError::Tables(error) => write!(f, "no address space can be made for it ({error})"),
+            UserMapError::OutOfMemory => say!(to, "there is not enough memory"),
+            UserMapError::Limit => say!(to, "it would have more memory than a program may have"),
+            UserMapError::BadAddress => say!(to, "the address is not one a program can have"),
+            UserMapError::AlreadyMapped => say!(to, "two of its pages would be at the same address"),
+            UserMapError::Tables(error) => say!(to, "no address space can be made for it ({error})", error = error),
         }
+    }
+}
+
+impl fmt::Display for UserMapError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.say(&mut Speaker::english(f))
     }
 }
 

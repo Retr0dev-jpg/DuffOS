@@ -1,16 +1,22 @@
 //! Where everything on the desktop is, what a point of the screen belongs
 //! to, and which parts of the screen have to be painted again.
 
+use duffos_lang::tr;
+
 use super::paint::POINTER_REACH;
 use super::windows::Managed;
 use super::{Desktop, TASK_BUTTON_HEIGHT, TASKBAR_HEIGHT};
 use crate::gui::canvas::Rect;
+use crate::gui::font;
+use crate::gui::icons;
 use crate::gui::preview::Spot;
 
 /// Width of a window's button on the taskbar, if there is room.
 const TASK_BUTTON_WIDTH: i32 = 190;
 /// Width of the button that opens the list of programs.
 const LAUNCHER_WIDTH: i32 = 96;
+/// Where its word begins, behind the picture.
+pub(super) const LAUNCHER_TEXT: i32 = 8 + icons::LARGE as i32 + 8;
 /// How far outside of a window's frame the pointer still takes its edge.
 const GRIP_OUTSIDE: i32 = 5;
 /// How far inside.
@@ -95,7 +101,8 @@ impl Desktop {
 
     pub(super) fn launcher(&self) -> Rect {
         let bar = self.taskbar();
-        Rect::new(8, bar.y + (TASKBAR_HEIGHT - TASK_BUTTON_HEIGHT) / 2 + 1, LAUNCHER_WIDTH, TASK_BUTTON_HEIGHT)
+        let width = (LAUNCHER_TEXT + font::text_width(tr("Menu")) + 8).max(LAUNCHER_WIDTH);
+        Rect::new(8, bar.y + (TASKBAR_HEIGHT - TASK_BUTTON_HEIGHT) / 2 + 1, width, TASK_BUTTON_HEIGHT)
     }
 
     /// The button on the taskbar that is number `position` from the left.

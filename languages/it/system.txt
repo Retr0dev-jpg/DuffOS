@@ -1,0 +1,81 @@
+# Italian: the texts that only the desktop shows.
+
+# --- The taskbar and the menus ----------------------------------------------------
+
+"Menu" = "Menu"
+"Restart" = "Riavvia"
+"Shut down" = "Spegni"
+"Show the desktop" = "Mostra il desktop"
+"Restore" = "Ripristina"
+"Minimize" = "Riduci a icona"
+"Maximize" = "Ingrandisci"
+"Close" = "Chiudi"
+"New window" = "Nuova finestra"
+"Close all windows" = "Chiudi tutte le finestre"
+
+# --- Notices ----------------------------------------------------------------------
+
+"The disk is nearly full" = "Il disco è quasi pieno"
+"The disk is full" = "Il disco è pieno"
+"{count} KB are free." = "Sono liberi {count} KB."
+"{count} MB are free." = "Sono liberi {count} MB."
+"Emptying the Recycle Bin makes room." = "Per fare spazio puoi svuotare il Cestino."
+
+"{name} cannot be opened: {error}." = "{name} non si può aprire: {error}."
+"The Task Manager cannot be opened: {error}." = "Gestione attività non si può aprire: {error}."
+"Settings cannot be opened: {error}." = "Le Impostazioni non si possono aprire: {error}."
+"{name} was closed by the system, because it did something a program may not do: {reason}." = "{name} è stato chiuso dal sistema, perché ha fatto qualcosa che un programma non può fare: {reason}."
+"{name} closed itself, because it could not go on" = "{name} si è chiuso, perché non poteva continuare"
+"That happens when memory runs out, or when the program has a mistake." = "Succede quando la memoria finisce, o quando nel programma c'è un errore."
+"There is not enough memory to make this window larger." = "Non c'è abbastanza memoria per ingrandire questa finestra."
+
+"The icons of the desktop cannot be shown: {error}." = "Le icone del desktop non si possono mostrare: {error}."
+"The Desktop keeps ending and is not started again" = "Il Desktop continua a chiudersi e non viene più riavviato"
+"The desktop has no icons until the next start of the system; the Menu and the windows work as before." = "Il desktop resta senza icone fino al prossimo avvio del sistema; il Menu e le finestre funzionano come prima."
+
+# --- Why a program was not started ------------------------------------------------
+
+"the system is shutting down" = "il sistema si sta spegnendo"
+"there is not enough memory" = "non c'è abbastanza memoria"
+"there is not enough memory for another window" = "non c'è abbastanza memoria per un'altra finestra"
+"{most} windows are open already; close one first" = "ci sono già {most} finestre aperte: chiudine prima una"
+"{most} programs are running already; end one first" = "ci sono già {most} programmi in esecuzione: terminane prima uno"
+"it is open already; its window (window {id}) was brought to the front" = "è già aperto: la sua finestra (la {id}) è stata portata in primo piano"
+"its file is a program that asks for no window" = "il suo file è un programma che non chiede una finestra"
+"its note asks for the desktop in place of a window, which only the Desktop of the system is given" = "la sua nota chiede il desktop al posto di una finestra, e lo riceve solo il Desktop del sistema"
+"the system has no program of that name" = "il sistema non ha un programma con quel nome"
+"what is passed to it is too long" = "gli argomenti sono troppo lunghi"
+"this system cannot run programs (see the log of its start)" = "questo sistema non può eseguire programmi (vedi il log di avvio)"
+"it is not a DuffOS program: the file is empty" = "non è un programma per DuffOS: il file è vuoto"
+"it is not a DuffOS program: the file is larger than {most} MiB" = "non è un programma per DuffOS: il file supera i {most} MiB"
+"it is not a DuffOS program: its note asks for a window of no size" = "non è un programma per DuffOS: la sua nota chiede una finestra senza dimensioni"
+"it would have more memory than a program may have" = "avrebbe più memoria di quanta ne può avere un programma"
+"the address is not one a program can have" = "l'indirizzo non è di quelli che può avere un programma"
+"two of its pages would be at the same address" = "due sue pagine sarebbero allo stesso indirizzo"
+"no address space can be made for it ({error})" = "non si può creare il suo spazio di indirizzi ({error})"
+"out of physical memory" = "memoria fisica esaurita"
+"invalid address" = "indirizzo non valido"
+"unexpected 1 GiB page" = "pagina da 1 GiB inattesa"
+"page tables are not initialized" = "le tabelle delle pagine non sono pronte"
+"all {most} task slots are in use" = "tutti i {most} posti per le attività sono occupati"
+"no stack ({error})" = "nessuno stack ({error})"
+"no memory for its vector registers" = "non c'è memoria per i suoi registri vettoriali"
+
+# --- What a program did that the system closed it for ------------------------------
+# At most 160 letters together: a program that waits for another is told no more.
+
+"it tried to {act} {address}, {place} (page fault at instruction {at})" = "ha cercato di {act} {address}, {place} (page fault all'istruzione {at})"
+"run code at" = "eseguire codice all'indirizzo"
+"write to" = "scrivere all'indirizzo"
+"read from" = "leggere all'indirizzo"
+"which is a null pointer" = "che è un puntatore nullo"
+"which is memory of the kernel" = "che è memoria del kernel"
+"which lies below its stack: the stack is full" = "che è sotto il suo stack: lo stack è pieno"
+"which is memory it does not have" = "che è memoria che non ha"
+"which holds no code" = "che non contiene codice"
+"which it may only read" = "che può solo leggere"
+"it divided by zero, or the result of a division did not fit (instruction at {at})" = "ha diviso per zero, o il risultato di una divisione era troppo grande (istruzione a {at})"
+"it ran an instruction that does not exist or that programs may not use (invalid opcode at {at})" = "ha eseguito un'istruzione che non esiste o che i programmi non possono usare (invalid opcode a {at})"
+"it did a floating-point calculation that it had asked to be stopped for (instruction at {at})" = "ha fatto un calcolo in virgola mobile per cui aveva chiesto di essere fermato (istruzione a {at})"
+"it used an instruction or a part of the machine that is the kernel's alone (general protection fault at instruction {at})" = "ha usato un'istruzione o una parte della macchina riservata al kernel (general protection fault all'istruzione {at})"
+"{exception} at instruction {at}" = "{exception} all'istruzione {at}"

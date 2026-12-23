@@ -35,6 +35,7 @@ use core::fmt;
 
 use duffos_abi::layout::{HEAP_BASE, PAGE_SIZE, USER_BASE};
 use duffos_abi::{ABI_OLDEST, ABI_VERSION};
+use duffos_lang::{Plain, Say, Speaker, Word, say, t};
 
 mod elf;
 mod manifest;
@@ -151,38 +152,57 @@ pub enum ExeError {
     WrongContract { found: u32 },
 }
 
-impl fmt::Display for ExeError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            ExeError::NotElf => f.write_str("the file does not start with the signature of an executable"),
-            ExeError::Truncated(what) => write!(f, "the file ends before {what}"),
-            ExeError::WrongKind(what) => write!(f, "it is {what}"),
-            ExeError::BadHeader(what) => write!(f, "its header is damaged ({what})"),
-            ExeError::Needs(what) => write!(f, "it needs {what}, which DuffOS does not have"),
+/// An address, as a programmer writes it.
+struct Hex(u64);
+
+impl Say for Hex {
+    fn say(&self, to: &mut Speaker<'_>) -> fmt::Result {
+        Plain(format_args!("{:#x}", self.0)).say(to)
+    }
+}
+
+impl Say for ExeError {
+    fn say(&self, to: &mut Speaker<'_>) -> fmt::Result {
+        match *self {
+            ExeError::NotElf => say!(to, "the file does not start with the signature of an executable"),
+            ExeError::Truncated(what) => say!(to, "the file ends before {what}", what = Word(what)),
+            ExeError::WrongKind(what) => say!(to, "it is {what}", what = Word(what)),
+            ExeError::BadHeader(what) => say!(to, "its header is damaged ({what})", what = Word(what)),
+            ExeError::Needs(what) => say!(to, "it needs {what}, which DuffOS does not have", what = Word(what)),
             ExeError::OutsideUserSpace { address } => {
-                write!(f, "a part of it is to be loaded at {address:#x}, outside the memory of a program")
+                say!(to, "a part of it is to be loaded at {address}, outside the memory of a program", address = Hex(address))
             }
-            ExeError::Overlap { address } => write!(f, "two of its parts are to be loaded at {address:#x}"),
+            ExeError::Overlap { address } => say!(to, "two of its parts are to be loaded at {address}", address = Hex(address)),
             ExeError::WritableAndExecutable { address } => {
-                write!(f, "the part at {address:#x} is writable and executable at once")
+                say!(to, "the part at {address} is writable and executable at once", address = Hex(address))
             }
-            ExeError::TooManySegments => write!(f, "it has more than {MAX_SEGMENTS} parts to load"),
-            ExeError::NothingToLoad => f.write_str("it has nothing to load"),
-            ExeError::TooLarge => write!(f, "it takes more than {} MiB of memory", MAX_IMAGE_BYTES >> 20),
+            ExeError::TooManySegments => say!(to, "it has more than {most} parts to load", most = Plain(MAX_SEGMENTS)),
+            ExeError::NothingToLoad => say!(to, "it has nothing to load"),
+            ExeError::TooLarge => say!(to, "it takes more than {most} MiB of memory", most = Plain(MAX_IMAGE_BYTES >> 20)),
             ExeError::BadEntry { address } => {
-                write!(f, "it would start at {address:#x}, which is not inside its code")
+                say!(to, "it would start at {address}, which is not inside its code", address = Hex(address))
             }
-            ExeError::NoNote => f.write_str("it is an executable for x86_64, but it carries no DuffOS note"),
-            ExeError::BadNote(what) => write!(f, "its DuffOS note is damaged ({what})"),
-            ExeError::WrongContract { found } if *found > ABI_VERSION => write!(
-                f,
-                "it was made for a newer DuffOS (system calls of version {found}; this system has {ABI_VERSION})"
+            ExeError::NoNote => say!(to, "it is an executable for x86_64, but it carries no DuffOS note"),
+            ExeError::BadNote(what) => say!(to, "its DuffOS note is damaged ({what})", what = Word(what)),
+            ExeError::WrongContract { found } if found > ABI_VERSION => say!(
+                to,
+                "it was made for a newer DuffOS (system calls of version {found}; this system has {has})",
+                found = Plain(found),
+                has = Plain(ABI_VERSION)
             ),
-            ExeError::WrongContract { found } => write!(
-                f,
-                "it was made for version {found} of the system calls, and this system keeps those from {ABI_OLDEST} on"
+            ExeError::WrongContract { found } => say!(
+                to,
+                "it was made for version {found} of the system calls, and this system keeps those from {oldest} on",
+                found = Plain(found),
+                oldest = Plain(ABI_OLDEST)
             ),
         }
+    }
+}
+
+impl fmt::Display for ExeError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.say(&mut Speaker::english(f))
     }
 }
 
@@ -204,7 +224,7 @@ pub fn check_contract(manifest: &Manifest<'_>) -> Result<(), ExeError> {
     match manifest.number("abi") {
         Some(version) if (ABI_OLDEST..=ABI_VERSION).contains(&version) => Ok(()),
         Some(found) => Err(ExeError::WrongContract { found }),
-        None => Err(ExeError::BadNote("it does not name the version of the system calls")),
+        None => Err(ExeError::BadNote(t!("it does not name the version of the system calls"))),
     }
 }
 
@@ -240,9 +260,9 @@ fn image_of<'a>(file: &'a [u8], header: &elf::Header) -> Result<Image<'a>, ExeEr
             }
             elf::PT_NOTE if manifest.is_none() => manifest = entry.find_note(file)?,
             elf::PT_GNU_RELRO if relocated_only.is_none() => relocated_only = entry.range(),
-            elf::PT_INTERP => return Err(ExeError::Needs("another program to load it")),
-            elf::PT_DYNAMIC => return Err(ExeError::Needs("libraries that are linked while it starts")),
-            elf::PT_TLS => return Err(ExeError::Needs("memory of its own for each thread")),
+            elf::PT_INTERP => return Err(ExeError::Needs(t!("another program to load it"))),
+            elf::PT_DYNAMIC => return Err(ExeError::Needs(t!("libraries that are linked while it starts"))),
+            elf::PT_TLS => return Err(ExeError::Needs(t!("memory of its own for each thread"))),
             // Everything else describes the file and asks for nothing.
             _ => {}
         }
@@ -307,12 +327,18 @@ pub enum NoteError {
     NotAProgram(ExeError),
 }
 
+impl Say for NoteError {
+    fn say(&self, to: &mut Speaker<'_>) -> fmt::Result {
+        match self {
+            NoteError::Unreadable => say!(to, "the file cannot be read"),
+            NoteError::NotAProgram(error) => say!(to, "it is not a DuffOS program: {error}", error = error),
+        }
+    }
+}
+
 impl fmt::Display for NoteError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            NoteError::Unreadable => f.write_str("the file cannot be read"),
-            NoteError::NotAProgram(error) => write!(f, "it is not a DuffOS program: {error}"),
-        }
+        self.say(&mut Speaker::english(f))
     }
 }
 
@@ -352,10 +378,10 @@ pub fn read_note<'a>(
         let (offset, size) = entry.notes().map_err(NoteError::NotAProgram)?;
         let end = offset.checked_add(size as u64);
         if end.is_none_or(|end| end > file_len) {
-            return Err(NoteError::NotAProgram(ExeError::Truncated("its notes end")));
+            return Err(NoteError::NotAProgram(ExeError::Truncated(t!("its notes end"))));
         }
         let Some(notes) = room.get_mut(..size) else {
-            return Err(NoteError::NotAProgram(ExeError::BadNote("it is longer than a note may be")));
+            return Err(NoteError::NotAProgram(ExeError::BadNote(t!("it is longer than a note may be"))));
         };
         if !read(offset, notes) {
             return Err(NoteError::Unreadable);

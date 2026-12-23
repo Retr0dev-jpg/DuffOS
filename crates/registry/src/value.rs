@@ -17,6 +17,8 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt::{self, Write};
 
+use duffos_lang::{Plain, Say, Speaker, say};
+
 /// The longest text a value can hold, in bytes.
 pub const MAX_TEXT_BYTES: usize = 2048;
 /// The most items a list can have.
@@ -58,26 +60,25 @@ pub enum ValueError {
     BadItem,
 }
 
+impl Say for ValueError {
+    fn say(&self, to: &mut Speaker<'_>) -> fmt::Result {
+        match self {
+            ValueError::TextTooLong => say!(to, "the text is longer than {most} bytes", most = Plain(MAX_TEXT_BYTES)),
+            ValueError::TooManyItems => say!(to, "the list has more than {most} items", most = Plain(MAX_ITEMS)),
+            ValueError::ItemTooLong => say!(to, "an item of the list is longer than {most} bytes", most = Plain(MAX_ITEM_BYTES)),
+            ValueError::ControlCharacter => say!(to, "it contains a character that cannot be stored"),
+            ValueError::UnfinishedText => say!(to, "the closing quote is missing"),
+            ValueError::UnfinishedList => say!(to, "the closing bracket is missing"),
+            ValueError::BadEscape => say!(to, "in quotes, a backslash can only stand before \", \\, n or t"),
+            ValueError::Trailing => say!(to, "something follows the end of the value"),
+            ValueError::BadItem => say!(to, "an item of the list is empty, or needs quotes"),
+        }
+    }
+}
+
 impl fmt::Display for ValueError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            ValueError::TextTooLong => write!(f, "the text is longer than {MAX_TEXT_BYTES} bytes"),
-            ValueError::TooManyItems => write!(f, "the list has more than {MAX_ITEMS} items"),
-            ValueError::ItemTooLong => write!(
-                f,
-                "an item of the list is longer than {MAX_ITEM_BYTES} bytes"
-            ),
-            ValueError::ControlCharacter => {
-                f.write_str("it contains a character that cannot be stored")
-            }
-            ValueError::UnfinishedText => f.write_str("the closing quote is missing"),
-            ValueError::UnfinishedList => f.write_str("the closing bracket is missing"),
-            ValueError::BadEscape => {
-                f.write_str("in quotes, a backslash can only stand before \", \\, n or t")
-            }
-            ValueError::Trailing => f.write_str("something follows the end of the value"),
-            ValueError::BadItem => f.write_str("an item of the list is empty, or needs quotes"),
-        }
+        self.say(&mut Speaker::english(f))
     }
 }
 

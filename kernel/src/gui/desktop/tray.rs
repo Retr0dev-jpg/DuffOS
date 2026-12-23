@@ -3,11 +3,11 @@
 //! rests on them.
 
 use alloc::boxed::Box;
-use alloc::format;
 use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
 
+use duffos_lang::{Moment, locale, shown, tf};
 use duffos_net::State as NetState;
 use duffos_registry::programs;
 
@@ -106,7 +106,7 @@ impl TraySign for NetworkSign {
     fn click(&self) {
         mirror!("network sign: opens Settings on its page Network");
         if let Err(error) = apps::launch_own(programs::SETTINGS, Some(String::from(NETWORK_PAGE))) {
-            notice(&format!("Settings cannot be opened: {error}."));
+            notice(&tf!("Settings cannot be opened: {error}.", error = shown(&error)));
         }
     }
 }
@@ -120,15 +120,16 @@ pub(super) struct Hint {
 }
 
 impl Desktop {
+    /// The date and the time, as the language in use writes them.
     pub(super) fn clock_text(&self) -> (String, String) {
-        const MONTHS: [&str; 12] = [
-            "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
-        ];
-        let month = MONTHS.get((self.clock.month as usize).wrapping_sub(1)).copied().unwrap_or("?");
-        (
-            format!("{} {} {}", self.clock.day, month, self.clock.year),
-            format!("{:02}:{:02}", self.clock.hour, self.clock.minute),
-        )
+        let moment = Moment {
+            year: self.clock.year,
+            month: self.clock.month,
+            day: self.clock.day,
+            hour: self.clock.hour,
+            minute: self.clock.minute,
+        };
+        (locale().date_short(&moment), locale().time(&moment))
     }
 
     pub(super) fn clock_rect(&self) -> Rect {

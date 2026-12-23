@@ -16,8 +16,8 @@ pub use duffos_fs::{FsError, Metadata, Timestamp, VolumeInfo, WriteMode, path};
 
 use crate::{fs, time};
 
-/// The words of the system about damaged and unusable volumes that this
-/// program has come across. An error of the file system carries its words
+/// The words of the system about damaged and unusable volumes, and about what
+/// it does not allow, that this program has come across. An error of the file system carries its words
 /// as text that lives as long as the program; there are only so many
 /// different ones, and each is kept once.
 struct Details(RefCell<Vec<&'static str>>);
@@ -65,9 +65,9 @@ pub fn error(error: Error) -> FsError {
         Error::DiskDeviceError => FsError::Disk(BlockError::DeviceError),
         Error::DiskTimeout => FsError::Disk(BlockError::Timeout),
         Error::DiskRemoved => FsError::Disk(BlockError::Removed),
-        Error::NotAllowed => FsError::Unsupported("only programs of the system may change this folder"),
-        Error::NoMemory => FsError::Unsupported("not enough memory"),
-        _ => FsError::Unsupported("the system refused the call"),
+        Error::NotAllowed => FsError::NotAllowed(detail()),
+        Error::NoMemory => FsError::NoMemory,
+        _ => FsError::NotAllowed("the system refused the call"),
     }
 }
 
@@ -120,11 +120,7 @@ pub fn info() -> Result<VolumeInfo, FsError> {
 /// Reads from a file starting at `offset`; returns the number of bytes
 /// read.
 pub fn read_at(path: &str, offset: u64, buffer: &mut [u8]) -> Result<usize, FsError> {
-    fs::read_at(path, offset, buffer).map_err(|refused| match refused {
-        // What a program may not change it may still read, with one exception.
-        Error::NotAllowed => FsError::Unsupported("no program may read this file"),
-        other => error(other),
-    })
+    fs::read_at(path, offset, buffer).map_err(error)
 }
 
 /// Writes `data` to a file, creating it if necessary.

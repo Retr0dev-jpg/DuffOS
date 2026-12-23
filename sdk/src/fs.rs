@@ -9,8 +9,10 @@
 
 use alloc::string::String;
 use alloc::vec::Vec;
+use core::fmt;
 
 use duffos_abi::{DateTime, DirEntry, ENTRY_FOLDER, Error, VolumeInfo, WRITE_APPEND, WRITE_REPLACE, call};
+use duffos_lang::{Name, Say, Speaker};
 
 use crate::sys;
 
@@ -243,12 +245,37 @@ pub fn error_detail() -> String {
     String::from(core::str::from_utf8(&buffer[..fits]).unwrap_or(""))
 }
 
-/// The words for an error of a file, with what the system adds to it:
-/// "file system is damaged (a file ends before its length)".
-pub fn describe(error: Error) -> String {
+/// An error of a file with the words the system adds to it, from [`describe`]:
+/// "file system is damaged (a file ends before its length)". In English as it
+/// stands, and through [`crate::lang::shown`] in the language of the user.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Described {
+    error: Error,
+    detail: String,
+}
+
+impl Say for Described {
+    fn say(&self, to: &mut Speaker<'_>) -> fmt::Result {
+        if self.detail.is_empty() {
+            self.error.say(to)
+        } else {
+            to.say("{error} ({why})", &[("error", &self.error), ("why", &Name(&self.detail))])
+        }
+    }
+}
+
+impl fmt::Display for Described {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.say(&mut Speaker::english(f))
+    }
+}
+
+/// The words for an error of a file, with what the system adds to it. To be
+/// asked for before the program makes another call.
+pub fn describe(error: Error) -> Described {
     let detail = match error {
         Error::Corrupt | Error::Unsupported => error_detail(),
         _ => String::new(),
     };
-    if detail.is_empty() { String::from(error.message()) } else { alloc::format!("{} ({detail})", error.message()) }
+    Described { error, detail }
 }

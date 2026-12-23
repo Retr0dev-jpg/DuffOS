@@ -53,6 +53,7 @@ use core::cmp::Ordering;
 use core::fmt;
 
 use duffos_exe::NoteError;
+use duffos_lang::{Plain, Said, Say, Speaker, said, say};
 use duffos_registry::programs;
 
 use crate::{Head, PackError, Sha256, check_program_name, check_sum, compare_versions, is_id, read_head};
@@ -86,7 +87,7 @@ pub const RESERVE_BYTES: u64 = 32 * 1024;
 const MAX_DEPTH: usize = 8;
 
 /// Something the system could not do, in words.
-pub type Failure = String;
+pub type Failure = Said;
 
 /// A file or folder, as a folder lists it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -231,7 +232,7 @@ pub enum Refusal {
     /// The file is no package, or a damaged one.
     Package(PackError),
     /// The program in it is none, or not the one the package describes.
-    Program(String),
+    Program(Said),
     /// Its id is the one of a program of the system.
     OfTheSystem(String),
     /// The registry names a file for its id, and no package put it there.
@@ -251,26 +252,38 @@ fn kilobytes(bytes: u64) -> u64 {
     bytes.div_ceil(1024)
 }
 
+impl Say for Refusal {
+    fn say(&self, to: &mut Speaker<'_>) -> fmt::Result {
+        match self {
+            Refusal::Package(error) => error.say(to),
+            Refusal::Program(why) => say!(to, "the program in it cannot be used: {why}", why = why),
+            Refusal::OfTheSystem(id) => {
+                say!(to, "its program calls itself \"{id}\", which is a program of the system", id = Plain(id))
+            }
+            Refusal::Registered { id, file } => say!(
+                to,
+                "the system knows a program \"{id}\" already that no package installed ({file}); it has to be taken out of the registry first",
+                id = Plain(id),
+                file = Plain(file)
+            ),
+            Refusal::FolderTaken(folder) => {
+                say!(to, "{folder} is there already and belongs to something else", folder = Plain(folder))
+            }
+            Refusal::NoRoom { needs, free } => say!(
+                to,
+                "it needs {needs} KB on the volume, and {free} KB are free",
+                needs = Plain(kilobytes(*needs)),
+                free = Plain(free / 1024)
+            ),
+            Refusal::Busy => say!(to, "another installation has not ended yet"),
+            Refusal::System(failure) => failure.say(to),
+        }
+    }
+}
+
 impl fmt::Display for Refusal {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Refusal::Package(error) => write!(f, "{error}"),
-            Refusal::Program(why) => write!(f, "the program in it cannot be used: {why}"),
-            Refusal::OfTheSystem(id) => write!(f, "its program calls itself \"{id}\", which is a program of the system"),
-            Refusal::Registered { id, file } => write!(
-                f,
-                "the system knows a program \"{id}\" already that no package installed ({file}); it has to be taken out of the registry first"
-            ),
-            Refusal::FolderTaken(folder) => write!(f, "{folder} is there already and belongs to something else"),
-            Refusal::NoRoom { needs, free } => write!(
-                f,
-                "it needs {} KB on the volume, and {} KB are free",
-                kilobytes(*needs),
-                free / 1024
-            ),
-            Refusal::Busy => f.write_str("another installation has not ended yet"),
-            Refusal::System(failure) => write!(f, "{failure}"),
-        }
+        self.say(&mut Speaker::english(f))
     }
 }
 
@@ -345,30 +358,41 @@ fn check_program(head: &Head, read: &mut impl FnMut(u64, &mut [u8]) -> bool) -> 
     let mut room = alloc::vec![0u8; duffos_exe::MAX_NOTE_BYTES];
     let note = duffos_exe::read_note(size, inside, &mut room).map_err(|error| match error {
         NoteError::Unreadable => Refusal::Package(PackError::Unreadable),
-        NoteError::NotAProgram(error) => Refusal::Program(format!("{} is not a DuffOS program ({error})", file.name)),
+        NoteError::NotAProgram(error) => Refusal::Program(said!(
+            "{file} is not a DuffOS program ({error})",
+            file = Plain(&file.name),
+            error = error
+        )),
     })?;
     // The system would not start it, and the version that is installed now
     // would be gone.
-    duffos_exe::check_contract(&note).map_err(|error| Refusal::Program(format!("{error}")))?;
+    duffos_exe::check_contract(&note).map_err(|error| Refusal::Program(Said::of(&error)))?;
     let description = &head.description;
     let said = |key: &str| note.get(key).map(str::trim).unwrap_or("");
-    let differs = |what: &str, program: &str, package: &str| {
-        Refusal::Program(format!(
-            "it says that its {what} is \"{program}\", and the package says \"{package}\""
-        ))
-    };
     if said("id") != description.id {
-        return Err(differs("id", said("id"), &description.id));
+        return Err(Refusal::Program(said!(
+            "it says that its id is \"{program}\", and the package says \"{package}\"",
+            program = Plain(said("id")),
+            package = Plain(&description.id)
+        )));
     }
     if said("name") != description.name {
-        return Err(differs("name", said("name"), &description.name));
+        return Err(Refusal::Program(said!(
+            "it says that its name is \"{program}\", and the package says \"{package}\"",
+            program = Plain(said("name")),
+            package = Plain(&description.name)
+        )));
     }
     if said("version") != description.version {
-        return Err(differs("version", said("version"), &description.version));
+        return Err(Refusal::Program(said!(
+            "it says that its version is \"{program}\", and the package says \"{package}\"",
+            program = Plain(said("version")),
+            package = Plain(&description.version)
+        )));
     }
     if note.get("window").is_none() {
-        return Err(Refusal::Program(String::from(
-            "it has no window, and the Menu starts only programs that have one",
+        return Err(Refusal::Program(said!(
+            "it has no window, and the Menu starts only programs that have one"
         )));
     }
     Ok(())
@@ -514,7 +538,7 @@ fn remove_tree(system: &mut impl System, path: &str, depth: usize) -> Result<(),
         Some(false) => system.remove(path),
         Some(true) => {
             if depth >= MAX_DEPTH {
-                return Err(format!("{path} lies too deep in folders to be removed"));
+                return Err(said!("{path} lies too deep in folders to be removed", path = Plain(path)));
             }
             for entry in system.list(path)? {
                 remove_tree(system, &format!("{path}/{}", entry.name), depth + 1)?;
@@ -539,7 +563,10 @@ fn clear(system: &mut impl System, folder: &str) -> Result<(), Failure> {
 fn ensure_folder(system: &mut impl System, folder: &str) -> Result<(), Failure> {
     match system.find(folder)? {
         Some(true) => Ok(()),
-        Some(false) => Err(format!("{folder} is a file, and the installer needs a folder there")),
+        Some(false) => Err(said!(
+            "{folder} is a file, and the installer needs a folder there",
+            folder = Plain(folder)
+        )),
         None => system.create_dir(folder),
     }
 }
@@ -557,15 +584,23 @@ pub enum InstallError {
     Left { why: Failure, undoing: Failure },
 }
 
-impl fmt::Display for InstallError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+impl Say for InstallError {
+    fn say(&self, to: &mut Speaker<'_>) -> fmt::Result {
         match self {
-            InstallError::Undone(why) => write!(f, "{why}. Nothing was changed"),
-            InstallError::Left { why, undoing } => write!(
-                f,
-                "{why}. What had been done could not be undone ({undoing}); the system undoes it when it starts next"
+            InstallError::Undone(why) => say!(to, "{why}. Nothing was changed", why = why),
+            InstallError::Left { why, undoing } => say!(
+                to,
+                "{why}. What had been done could not be undone ({undoing}); the system undoes it when it starts next",
+                why = why,
+                undoing = undoing
             ),
         }
+    }
+}
+
+impl fmt::Display for InstallError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.say(&mut Speaker::english(f))
     }
 }
 
@@ -621,7 +656,7 @@ fn run(
         while done < file.size {
             let piece = usize::try_from(file.size - done).unwrap_or(usize::MAX).min(buffer.len());
             if !read(file.offset + done, &mut buffer[..piece]) {
-                return Err(String::from("The package could not be read to its end"));
+                return Err(said!("The package could not be read to its end"));
             }
             sum.update(&buffer[..piece]);
             system.write(&path, &buffer[..piece], done > 0)?;
@@ -630,7 +665,7 @@ fn run(
             progress(&file.name, copied);
         }
         if sum.finish() != file.sum {
-            return Err(format!("The package changed while it was read ({})", file.name));
+            return Err(said!("The package changed while it was read ({file})", file = Plain(&file.name)));
         }
     }
     // The old version makes room, and the Menu forgets it for the moment.
@@ -831,13 +866,19 @@ pub enum UninstallError {
     Failed(Failure),
 }
 
+impl Say for UninstallError {
+    fn say(&self, to: &mut Speaker<'_>) -> fmt::Result {
+        match self {
+            UninstallError::NotInstalled(id) => say!(to, "no program \"{id}\" was installed from a package", id = Plain(id)),
+            UninstallError::Busy => say!(to, "an installation has not ended yet"),
+            UninstallError::Failed(failure) => failure.say(to),
+        }
+    }
+}
+
 impl fmt::Display for UninstallError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            UninstallError::NotInstalled(id) => write!(f, "no program \"{id}\" was installed from a package"),
-            UninstallError::Busy => f.write_str("an installation has not ended yet"),
-            UninstallError::Failed(failure) => write!(f, "{failure}"),
-        }
+        self.say(&mut Speaker::english(f))
     }
 }
 

@@ -18,6 +18,8 @@
 use alloc::string::String;
 use core::fmt;
 
+use duffos_lang::{Plain, Say, Speaker, say};
+
 /// The longest key, in bytes.
 pub const MAX_KEY_BYTES: usize = 160;
 /// The longest name between two separators, in bytes.
@@ -59,30 +61,29 @@ pub enum KeyError {
     NoValueName,
 }
 
+impl Say for KeyError {
+    fn say(&self, to: &mut Speaker<'_>) -> fmt::Result {
+        match self {
+            KeyError::Empty => say!(to, "a key is needed"),
+            KeyError::EmptyName => say!(to, "a name is missing between two \"/\" or at an end of the key"),
+            KeyError::BadCharacter(found) => say!(
+                to,
+                "\"{found}\" cannot be part of a key (letters, digits, blanks and - _ . can)",
+                found = Plain(found.escape_default())
+            ),
+            KeyError::Dots => say!(to, "a name in a key cannot begin or end with a dot"),
+            KeyError::NameTooLong => say!(to, "a name in the key is longer than {most} characters", most = Plain(MAX_NAME_BYTES)),
+            KeyError::TooLong => say!(to, "the key is longer than {most} characters", most = Plain(MAX_KEY_BYTES)),
+            KeyError::TooDeep => say!(to, "the key has more than {most} names", most = Plain(MAX_NAMES)),
+            KeyError::NoSuchBranch => say!(to, "a key begins with \"system/\", \"types/\" or \"apps/<program>/\""),
+            KeyError::NoValueName => say!(to, "the key names a branch, and no value in it"),
+        }
+    }
+}
+
 impl fmt::Display for KeyError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            KeyError::Empty => f.write_str("a key is needed"),
-            KeyError::EmptyName => {
-                f.write_str("a name is missing between two \"/\" or at an end of the key")
-            }
-            KeyError::BadCharacter(found) => write!(
-                f,
-                "\"{}\" cannot be part of a key (letters, digits, blanks and - _ . can)",
-                found.escape_default()
-            ),
-            KeyError::Dots => f.write_str("a name in a key cannot begin or end with a dot"),
-            KeyError::NameTooLong => write!(
-                f,
-                "a name in the key is longer than {MAX_NAME_BYTES} characters"
-            ),
-            KeyError::TooLong => write!(f, "the key is longer than {MAX_KEY_BYTES} characters"),
-            KeyError::TooDeep => write!(f, "the key has more than {MAX_NAMES} names"),
-            KeyError::NoSuchBranch => {
-                f.write_str("a key begins with \"system/\", \"types/\" or \"apps/<program>/\"")
-            }
-            KeyError::NoValueName => f.write_str("the key names a branch, and no value in it"),
-        }
+        self.say(&mut Speaker::english(f))
     }
 }
 

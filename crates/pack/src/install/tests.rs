@@ -41,6 +41,10 @@ struct Fake {
 
 const CUT: &str = "the power is off";
 
+fn failed(words: impl fmt::Display) -> Failure {
+    said!("{words}", words = Plain(words))
+}
+
 /// What a system holds: its files and folders by their paths, and the
 /// keys of its registry with their values.
 type State = (Vec<(String, Node)>, Vec<(String, String)>);
@@ -67,7 +71,7 @@ impl Fake {
     /// One more step, unless the power is off.
     fn step(&mut self) -> Result<(), Failure> {
         if self.cut.is_some_and(|cut| self.steps >= cut) {
-            return Err(CUT.to_string());
+            return Err(failed(CUT));
         }
         self.steps += 1;
         Ok(())
@@ -80,7 +84,7 @@ impl Fake {
         self.changes += 1;
         self.made.push(what.to_string());
         if self.fail_change == Some(index) {
-            return Err("the volume is full".to_string());
+            return Err(failed("the volume is full"));
         }
         Ok(())
     }
@@ -147,7 +151,7 @@ impl System for Fake {
     fn list(&mut self, folder: &str) -> Result<Vec<Entry>, Failure> {
         self.step()?;
         if self.node(folder) != Some(&Node::Folder) {
-            return Err(format!("{folder} is no folder"));
+            return Err(failed(format!("{folder} is no folder")));
         }
         let inside = format!("{}/", folder.to_lowercase());
         Ok(self
@@ -164,7 +168,7 @@ impl System for Fake {
     fn create_dir(&mut self, path: &str) -> Result<(), Failure> {
         self.change(&format!("make {path}"))?;
         if self.node(path).is_some() || !self.parent_is_folder(path) {
-            return Err(format!("{path} cannot be made"));
+            return Err(failed(format!("{path} cannot be made")));
         }
         self.put(path, Node::Folder);
         Ok(())
@@ -173,15 +177,15 @@ impl System for Fake {
     fn write(&mut self, path: &str, data: &[u8], append: bool) -> Result<(), Failure> {
         self.change(&format!("write {path}"))?;
         if !self.parent_is_folder(path) || self.node(path) == Some(&Node::Folder) {
-            return Err(format!("{path} cannot be written"));
+            return Err(failed(format!("{path} cannot be written")));
         }
         if data.len() as u64 > self.free {
-            return Err("the volume is full".to_string());
+            return Err(failed("the volume is full"));
         }
         self.free -= data.len() as u64;
         let mut bytes = match (append, self.node(path)) {
             (true, Some(Node::File(bytes))) => bytes.clone(),
-            (true, _) => return Err(format!("{path} is not there to be added to")),
+            (true, _) => return Err(failed(format!("{path} is not there to be added to"))),
             (false, _) => Vec::new(),
         };
         bytes.extend_from_slice(data);
@@ -191,14 +195,14 @@ impl System for Fake {
 
     fn read(&mut self, path: &str) -> Result<Vec<u8>, Failure> {
         self.step()?;
-        self.file(path).map(<[u8]>::to_vec).ok_or_else(|| format!("{path} is no file"))
+        self.file(path).map(<[u8]>::to_vec).ok_or_else(|| failed(format!("{path} is no file")))
     }
 
     fn remove(&mut self, path: &str) -> Result<(), Failure> {
         self.change(&format!("remove {path}"))?;
         let inside = format!("{}/", path.to_lowercase());
         if self.node(path).is_none() || self.nodes.keys().any(|other| other.starts_with(&inside)) {
-            return Err(format!("{path} cannot be removed"));
+            return Err(failed(format!("{path} cannot be removed")));
         }
         if let Some((_, Node::File(bytes))) = self.nodes.remove(&path.to_lowercase()) {
             self.free += bytes.len() as u64;
@@ -209,7 +213,7 @@ impl System for Fake {
     fn rename(&mut self, from: &str, to: &str) -> Result<(), Failure> {
         self.change(&format!("rename {from}"))?;
         if self.node(from).is_none() || self.node(to).is_some() || !self.parent_is_folder(to) {
-            return Err(format!("{from} cannot be moved to {to}"));
+            return Err(failed(format!("{from} cannot be moved to {to}")));
         }
         let (old, new) = (from.to_lowercase(), to.to_lowercase());
         let moved: Vec<String> = self
@@ -716,7 +720,7 @@ fn a_step_that_fails_is_undone_at_once() {
             let (head, plan) = check(&mut fake, package.len() as u64, reader(&package)).unwrap();
             match install(&mut fake, &head, &plan, reader(&package), |_, _| {}) {
                 Err(InstallError::Undone(why)) => {
-                    assert_eq!(why, "the volume is full", "change {failing}");
+                    assert_eq!(why.to_string(), "the volume is full", "change {failing}");
                     assert!(!whole(&fake, &before, &after, &format!("change {failing} failed")));
                     assert_eq!(fake.node(JOURNAL), None);
                     undone += 1;

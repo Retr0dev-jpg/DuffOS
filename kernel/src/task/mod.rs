@@ -69,6 +69,8 @@ use alloc::boxed::Box;
 use core::fmt;
 use core::sync::atomic::{AtomicUsize, Ordering};
 
+use duffos_lang::{Plain, Say, Speaker, say};
+
 use crate::arch::cpu::{self, IrqGuard};
 use crate::arch::fpu::Area;
 use crate::arch::percpu::{self, MAX_CPUS, PerCpu};
@@ -241,13 +243,19 @@ pub enum TaskError {
     Registers,
 }
 
+impl Say for TaskError {
+    fn say(&self, to: &mut Speaker<'_>) -> fmt::Result {
+        match self {
+            TaskError::TooManyTasks => say!(to, "all {most} task slots are in use", most = Plain(MAX_TASKS)),
+            TaskError::Stack(error) => say!(to, "no stack ({error})", error = error),
+            TaskError::Registers => say!(to, "no memory for its vector registers"),
+        }
+    }
+}
+
 impl fmt::Display for TaskError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            TaskError::TooManyTasks => write!(f, "all {MAX_TASKS} task slots are in use"),
-            TaskError::Stack(error) => write!(f, "no stack ({error})"),
-            TaskError::Registers => f.write_str("no memory for its vector registers"),
-        }
+        self.say(&mut Speaker::english(f))
     }
 }
 

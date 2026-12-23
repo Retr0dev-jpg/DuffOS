@@ -15,7 +15,7 @@ use crate::gui::{console, icons};
 use crate::klog::{log_fail, log_info, log_ok, log_warn};
 use crate::task::{self, TaskId};
 use crate::time::{self, Deadline};
-use crate::{acpi, fs, input, settings};
+use crate::{acpi, fs, input, lang, settings};
 
 /// Starts the keyboard and mouse drivers and the input subsystem that
 /// collects what they report.
@@ -153,6 +153,8 @@ pub fn start_desktop() -> Option<TaskId> {
         log_fail!("Desktop — there is no framebuffer to draw on");
         return None;
     };
+    // Before anything is made that has words in it.
+    lang::start();
     let Some(desktop) = Desktop::new(fb) else {
         log_fail!(
             "Desktop — not enough memory for a copy of the screen ({} KiB)",

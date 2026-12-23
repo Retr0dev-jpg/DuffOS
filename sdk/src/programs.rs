@@ -12,7 +12,8 @@ use alloc::vec::Vec;
 use core::fmt;
 
 use duffos_abi::Error;
-use duffos_exe::NoteError;
+use duffos_exe::{ExeError, NoteError};
+use duffos_lang::{Say, Speaker, say};
 pub use duffos_registry::programs::{BRANCH, EXPLORER, Known, NOTEPAD, PROMPT, SETTINGS, TASK_MANAGER};
 pub use duffos_registry::types::{self, Content, Kind};
 
@@ -45,17 +46,23 @@ pub enum AboutError {
     File(Error),
     /// It is a folder.
     Folder,
-    /// What is in the file is no program of DuffOS; the words say why.
-    NotAProgram(String),
+    /// What is in the file is no program of DuffOS.
+    NotAProgram(ExeError),
+}
+
+impl Say for AboutError {
+    fn say(&self, to: &mut Speaker<'_>) -> fmt::Result {
+        match self {
+            AboutError::File(error) => say!(to, "the file cannot be read ({error})", error = fs::describe(*error)),
+            AboutError::Folder => say!(to, "it is a folder"),
+            AboutError::NotAProgram(why) => say!(to, "it is not a DuffOS program: {error}", error = why),
+        }
+    }
 }
 
 impl fmt::Display for AboutError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            AboutError::File(error) => write!(f, "the file cannot be read ({})", fs::describe(*error)),
-            AboutError::Folder => f.write_str("it is a folder"),
-            AboutError::NotAProgram(why) => write!(f, "it is not a DuffOS program: {why}"),
-        }
+        self.say(&mut Speaker::english(f))
     }
 }
 
@@ -108,7 +115,7 @@ pub fn about(path: &str) -> Result<About, AboutError> {
                 window: manifest.get("window").is_some(),
             })
         }
-        Err(NoteError::NotAProgram(error)) => Err(AboutError::NotAProgram(alloc::format!("{error}"))),
+        Err(NoteError::NotAProgram(error)) => Err(AboutError::NotAProgram(error)),
         Err(NoteError::Unreadable) => Err(AboutError::File(failed.unwrap_or(Error::Corrupt))),
     }
 }

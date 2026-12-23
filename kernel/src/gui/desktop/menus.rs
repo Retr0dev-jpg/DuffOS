@@ -3,11 +3,11 @@
 //! programs show for their windows.
 
 use alloc::boxed::Box;
-use alloc::format;
 use alloc::sync::Arc;
 use alloc::vec;
 use alloc::vec::Vec;
 
+use duffos_lang::{shown, tf, tr};
 use duffos_registry::programs;
 
 use super::geometry::Hit;
@@ -218,7 +218,7 @@ impl Desktop {
         match action {
             DO_TASK_MANAGER => {
                 if let Err(error) = apps::launch_own(programs::TASK_MANAGER, None) {
-                    notice(&format!("The Task Manager cannot be opened: {error}."));
+                    notice(&tf!("The Task Manager cannot be opened: {error}.", error = shown(&error)));
                 }
             }
             DO_RESTART => {
@@ -277,7 +277,7 @@ impl Desktop {
         for group in [others, tools] {
             for listed in group {
                 let action = DO_PROGRAM + self.listed.len() as u16;
-                let mut item = MenuItem::new(action, listed.program.title()).icon(listed.program.icon());
+                let mut item = MenuItem::new(action, listed.program.shown_title()).icon(listed.program.icon());
                 if listed.id == programs::TASK_MANAGER {
                     item = item.shortcut("Ctrl+Shift+Esc");
                 }
@@ -286,8 +286,8 @@ impl Desktop {
             }
             items.push(MenuItem::separator());
         }
-        items.push(MenuItem::new(DO_RESTART, "Restart").icon(Icon::Restart));
-        items.push(MenuItem::new(DO_SHUT_DOWN, "Shut down").icon(Icon::Power));
+        items.push(MenuItem::new(DO_RESTART, tr("Restart")).icon(Icon::Restart));
+        items.push(MenuItem::new(DO_SHUT_DOWN, tr("Shut down")).icon(Icon::Power));
         items
     }
 
@@ -307,11 +307,11 @@ impl Desktop {
         };
         let (minimized, maximized) = (self.windows[index].minimized, self.windows[index].maximized);
         let items = vec![
-            MenuItem::new(DO_RESTORE, "Restore").enabled(minimized || maximized),
-            MenuItem::new(DO_MINIMIZE, "Minimize").enabled(!minimized),
-            MenuItem::new(DO_MAXIMIZE, "Maximize").enabled(minimized || !maximized),
+            MenuItem::new(DO_RESTORE, tr("Restore")).enabled(minimized || maximized),
+            MenuItem::new(DO_MINIMIZE, tr("Minimize")).enabled(!minimized),
+            MenuItem::new(DO_MAXIMIZE, tr("Maximize")).enabled(minimized || !maximized),
             MenuItem::separator(),
-            MenuItem::new(DO_CLOSE, "Close").shortcut("Alt+F4").icon(Icon::Close),
+            MenuItem::new(DO_CLOSE, tr("Close")).shortcut("Alt+F4").icon(Icon::Close),
         ];
         self.open_menu(MenuOwner::Frame(id), items, x, y, above);
     }
@@ -321,17 +321,21 @@ impl Desktop {
         let mut items = Vec::new();
         // Not for a program that has one window at most.
         if !program.single() {
-            items.push(MenuItem::new(DO_NEW_WINDOW, "New window").icon(program.icon()));
+            items.push(MenuItem::new(DO_NEW_WINDOW, tr("New window")).icon(program.icon()));
             items.push(MenuItem::separator());
         }
-        items.push(MenuItem::new(DO_CLOSE_ALL, "Close all windows").icon(Icon::Close));
+        items.push(MenuItem::new(DO_CLOSE_ALL, tr("Close all windows")).icon(Icon::Close));
         self.open_menu(MenuOwner::Group(program), items, x, self.taskbar().y - 6, true);
     }
 
     /// Starts a program because the user asked for it on the desktop.
     fn start_program(program: &Identity) {
         if let Err(error) = apps::launch(program, None) {
-            notice(&format!("{} cannot be opened: {error}.", program.title()));
+            notice(&tf!(
+                "{name} cannot be opened: {error}.",
+                name = program.shown_title(),
+                error = shown(&error)
+            ));
         }
     }
 

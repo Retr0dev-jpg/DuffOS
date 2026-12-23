@@ -27,7 +27,6 @@
 //! [`open_backdrop`]). The system starts it with the desktop, and starts it
 //! again when it ends before the system does, a few times ([`reap`]).
 
-use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::sync::Arc;
 use alloc::vec::Vec;
@@ -36,6 +35,7 @@ use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use duffos_abi::EXIT_PANIC;
 use duffos_fs::Timestamp;
+use duffos_lang::{Plain, Say, Speaker, say, shown, tf, tr, tr_name};
 use duffos_registry::programs;
 
 use crate::gui::desktop::{self, Command, Notification};
@@ -83,7 +83,8 @@ const RESTART_SPAN_MS: u64 = 60_000;
 pub struct Identity {
     /// The path of the program's file.
     file: String,
-    /// What the user sees the program called.
+    /// What the program is called, by its file: in English, for a program of
+    /// the system.
     title: String,
     /// What the log calls the program.
     name: String,
@@ -150,9 +151,15 @@ impl Identity {
         loader::about_file(path).map(|about| Self::new(path, &about))
     }
 
-    /// What the user sees the program called.
+    /// What the program is called, for the log and the tests.
     pub fn title(&self) -> &str {
         &self.title
+    }
+
+    /// What the user sees the program called: its name in the language in use,
+    /// if it has one there.
+    pub fn shown_title(&self) -> &str {
+        tr_name(&self.title)
     }
 
     /// The picture that stands for the program.
@@ -183,19 +190,26 @@ pub enum WindowError {
     NotTheDesktop,
 }
 
-impl fmt::Display for WindowError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+impl Say for WindowError {
+    fn say(&self, to: &mut Speaker<'_>) -> fmt::Result {
         match self {
-            WindowError::TooMany => write!(f, "{MAX_WINDOWS} windows are open already; close one first"),
-            WindowError::NoMemory => f.write_str("there is not enough memory for another window"),
+            WindowError::TooMany => say!(to, "{most} windows are open already; close one first", most = Plain(MAX_WINDOWS)),
+            WindowError::NoMemory => say!(to, "there is not enough memory for another window"),
             WindowError::AlreadyOpen(id) => {
-                write!(f, "it is open already; its window (window {id}) was brought to the front")
+                say!(to, "it is open already; its window (window {id}) was brought to the front", id = Plain(id))
             }
-            WindowError::ShuttingDown => f.write_str("the system is shutting down"),
-            WindowError::NotTheDesktop => f.write_str(
-                "its note asks for the desktop in place of a window, which only the Desktop of the system is given",
+            WindowError::ShuttingDown => say!(to, "the system is shutting down"),
+            WindowError::NotTheDesktop => say!(
+                to,
+                "its note asks for the desktop in place of a window, which only the Desktop of the system is given"
             ),
         }
+    }
+}
+
+impl fmt::Display for WindowError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.say(&mut Speaker::english(f))
     }
 }
 
@@ -210,13 +224,19 @@ pub enum LaunchError {
     NotOfTheSystem,
 }
 
+impl Say for LaunchError {
+    fn say(&self, to: &mut Speaker<'_>) -> fmt::Result {
+        match self {
+            LaunchError::Program(error) => error.say(to),
+            LaunchError::NoWindow => say!(to, "its file is a program that asks for no window"),
+            LaunchError::NotOfTheSystem => say!(to, "the system has no program of that name"),
+        }
+    }
+}
+
 impl fmt::Display for LaunchError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            LaunchError::Program(error) => write!(f, "{error}"),
-            LaunchError::NoWindow => f.write_str("its file is a program that asks for no window"),
-            LaunchError::NotOfTheSystem => f.write_str("the system has no program of that name"),
-        }
+        self.say(&mut Speaker::english(f))
     }
 }
 
@@ -616,7 +636,7 @@ pub fn start_backdrop() -> bool {
     match result {
         Ok(()) => true,
         Err(error) => {
-            desktop::notice(&format!("The icons of the desktop cannot be shown: {error}."));
+            desktop::notice(&tf!("The icons of the desktop cannot be shown: {error}.", error = shown(&error)));
             false
         }
     }
@@ -646,9 +666,9 @@ fn restart_backdrop() {
             MAX_RESTARTS + 1
         );
         desktop::notify(Notification {
-            title: "The Desktop keeps ending and is not started again",
-            text: "The desktop has no icons until the next start of the system; the Menu and the windows work as \
-                   before.",
+            title: tr("The Desktop keeps ending and is not started again"),
+            text: tr("The desktop has no icons until the next start of the system; the Menu and the windows work as \
+                      before."),
         });
     }
 }
@@ -744,15 +764,19 @@ pub fn reap() {
         // say so: the desktop does.
         if let Runner::Process(process) = &program.runner {
             match process.ended() {
-                Some(Ended::Faulted(reason)) => desktop::notice(&alloc::format!(
-                    "{} was closed by the system, because it did something a program may not do: {reason}.",
-                    program.identity.title
+                Some(Ended::Faulted(fault)) => desktop::notice(&tf!(
+                    "{name} was closed by the system, because it did something a program may not do: {reason}.",
+                    name = program.identity.shown_title(),
+                    reason = shown(&fault)
                 )),
                 // The code of a program that gave up: it found a mistake of
                 // its own, or asked for memory and got none.
                 Some(Ended::Exited(EXIT_PANIC)) => desktop::notify(Notification {
-                    title: &alloc::format!("{} closed itself, because it could not go on", program.identity.title),
-                    text: "That happens when memory runs out, or when the program has a mistake.",
+                    title: &tf!(
+                        "{name} closed itself, because it could not go on",
+                        name = program.identity.shown_title()
+                    ),
+                    text: tr("That happens when memory runs out, or when the program has a mistake."),
                 }),
                 _ => {}
             }

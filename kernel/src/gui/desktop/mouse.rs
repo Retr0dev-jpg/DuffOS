@@ -7,6 +7,7 @@ use alloc::vec;
 
 use duffos_kcore::drag::{Effect, Over, Rested, Step, Steps};
 use duffos_kcore::mouse::{Buttons, MousePacket};
+use duffos_lang::tr;
 
 use super::geometry::{Edges, FrameButton, Hit};
 use super::menus::{DO_SHOW_DESKTOP, DO_TASK_MANAGER, MenuOwner};
@@ -442,9 +443,9 @@ impl Desktop {
             }
             (Hit::Taskbar | Hit::Sign(_), MouseButton::Right) => {
                 let items = vec![
-                    MenuItem::new(DO_TASK_MANAGER, "Task Manager").icon(Icon::Activity),
+                    MenuItem::new(DO_TASK_MANAGER, tr("Task Manager")).icon(Icon::Activity),
                     MenuItem::separator(),
-                    MenuItem::new(DO_SHOW_DESKTOP, "Show the desktop"),
+                    MenuItem::new(DO_SHOW_DESKTOP, tr("Show the desktop")),
                 ];
                 self.open_menu(MenuOwner::System, items, x, self.taskbar().y - 6, true);
             }
@@ -452,9 +453,9 @@ impl Desktop {
                 // No program has the background, so there is no menu of the
                 // icons: the little that the desktop offers by itself.
                 let items = vec![
-                    MenuItem::new(DO_TASK_MANAGER, "Task Manager").icon(Icon::Activity),
+                    MenuItem::new(DO_TASK_MANAGER, tr("Task Manager")).icon(Icon::Activity),
                     MenuItem::separator(),
-                    MenuItem::new(DO_SHOW_DESKTOP, "Show the desktop"),
+                    MenuItem::new(DO_SHOW_DESKTOP, tr("Show the desktop")),
                 ];
                 self.open_menu(MenuOwner::System, items, x, y, false);
             }

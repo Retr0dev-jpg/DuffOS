@@ -5,11 +5,13 @@
 //! window has nothing to do for it: its `Window` asks when it is opened and
 //! each time something was changed, and then has the program draw everything
 //! again, as if the window had another size. Whoever keeps something that was
-//! made with the old look compares [`changes`]. A program without a window
-//! asks when it wants to know ([`refresh`]).
+//! made with the old look compares [`changes`]. A program without a window is
+//! told nothing: it has asked once when it started, and asks again when it
+//! wants to know ([`refresh`]).
 //!
-//! The colours of `gui::theme` follow the theme and the accent: what is drawn
-//! after [`refresh`] has the new ones.
+//! The colours of `gui::theme` follow the theme and the accent, and the texts
+//! of [`crate::lang`] the language: what is drawn after [`refresh`] has the new
+//! ones.
 
 use core::fmt;
 use core::sync::atomic::{AtomicU32, Ordering};
@@ -17,7 +19,7 @@ use core::sync::atomic::{AtomicU32, Ordering};
 use duffos_abi::{Appearance, call};
 pub use duffos_kcore::settings::{Accent, Language, Scale, Theme};
 
-use crate::sys;
+use crate::{lang, sys};
 
 /// How things are to look.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -77,13 +79,16 @@ pub fn refresh() {
     if asked.is_err() {
         return;
     }
+    let before = look();
     for (word, bytes) in ANSWER.iter().zip(duffos_abi::bytes_of(&record).as_chunks::<4>().0) {
         word.store(u32::from_ne_bytes(*bytes), Ordering::Release);
     }
+    let look = look();
     #[cfg(feature = "gui")]
-    {
-        let look = look();
-        duffos_gfx::theme::use_palette(look.theme, look.accent);
+    duffos_gfx::theme::use_palette(look.theme, look.accent);
+    // Its files are read once, not whenever a colour changes.
+    if look.language != before.language {
+        lang::follow(look.language);
     }
 }
 

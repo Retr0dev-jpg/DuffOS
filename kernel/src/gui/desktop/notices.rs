@@ -17,8 +17,11 @@ use crate::time;
 const NOTICE_TICKS: u64 = 8 * time::TICK_HZ;
 /// Characters in a line of a notice.
 const NOTICE_COLUMNS: usize = 44;
+/// The most lines of a notice. The longest that the system has to say, that a
+/// program was closed and why, fits into them in every language there is.
+const NOTICE_LINES: usize = 8;
 
-/// Something that happened, for the user to know.
+/// Something that happened, for the user to know, in the language in use.
 pub struct Notification<'a> {
     /// What happened, in a few words and without a full stop.
     pub title: &'a str,
@@ -60,7 +63,7 @@ impl Desktop {
                 _ => lines.push(String::from(word)),
             }
         }
-        lines.truncate(6);
+        lines.truncate(NOTICE_LINES);
         let width = lines.iter().map(|line| font::text_width(line)).max().unwrap_or(0) + icons::LARGE as i32 + 3 * 14;
         let height = (lines.len() as i32 * 20).max(icons::LARGE as i32) + 2 * 14;
         let work = self.work();

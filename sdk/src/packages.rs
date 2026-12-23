@@ -18,6 +18,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 use duffos_abi::Error;
+use duffos_lang::{Plain, Said, said, t};
 use duffos_pack::install::{self, Entry, Failure, Room, System};
 pub use duffos_pack::install::{APPS, InstallError, Installed, Plan, Recovered, Refusal, Removed, UninstallError};
 pub use duffos_pack::{ENDING, Head, PackError, has_signature};
@@ -28,8 +29,10 @@ use crate::registry::{self, Value};
 /// The volume and the registry as a program reaches them.
 pub struct Here;
 
-fn failed(path: &str, what: &str, error: Error) -> Failure {
-    format!("{path} {what}: {}", fs::describe(error))
+/// What could not be done with the file or folder at `path`: a text with
+/// `{path}` and `{error}` in it.
+fn failed(text: &'static str, path: &str, error: Error) -> Failure {
+    Said::new(text, &[("path", &Plain(path)), ("error", &fs::describe(error))])
 }
 
 impl System for Here {
@@ -37,12 +40,12 @@ impl System for Here {
         match fs::metadata(path) {
             Ok(found) => Ok(Some(found.is_folder)),
             Err(Error::NotFound) => Ok(None),
-            Err(error) => Err(failed(path, "cannot be looked at", error)),
+            Err(error) => Err(failed(t!("{path} cannot be looked at: {error}"), path, error)),
         }
     }
 
     fn list(&mut self, folder: &str) -> Result<Vec<Entry>, Failure> {
-        let entries = fs::list(folder).map_err(|error| failed(folder, "cannot be listed", error))?;
+        let entries = fs::list(folder).map_err(|error| failed(t!("{path} cannot be listed: {error}"), folder, error))?;
         Ok(entries
             .into_iter()
             .map(|entry| Entry {
@@ -53,32 +56,40 @@ impl System for Here {
     }
 
     fn create_dir(&mut self, path: &str) -> Result<(), Failure> {
-        fs::create_dir(path).map_err(|error| failed(path, "cannot be made", error))
+        fs::create_dir(path).map_err(|error| failed(t!("{path} cannot be made: {error}"), path, error))
     }
 
     fn write(&mut self, path: &str, data: &[u8], append: bool) -> Result<(), Failure> {
         let written = if append { fs::append(path, data) } else { fs::write(path, data) };
-        written.map_err(|error| failed(path, "cannot be written", error))
+        written.map_err(|error| failed(t!("{path} cannot be written: {error}"), path, error))
     }
 
     fn read(&mut self, path: &str) -> Result<Vec<u8>, Failure> {
-        fs::read(path).map_err(|error| failed(path, "cannot be read", error))
+        fs::read(path).map_err(|error| failed(t!("{path} cannot be read: {error}"), path, error))
     }
 
     fn remove(&mut self, path: &str) -> Result<(), Failure> {
-        fs::remove(path).map_err(|error| failed(path, "cannot be removed", error))
+        fs::remove(path).map_err(|error| failed(t!("{path} cannot be removed: {error}"), path, error))
     }
 
     fn rename(&mut self, from: &str, to: &str) -> Result<(), Failure> {
-        fs::rename(from, to).map_err(|error| format!("{from} cannot be moved to {to}: {}", fs::describe(error)))
+        fs::rename(from, to).map_err(|error| {
+            said!(
+                "{from} cannot be moved to {to}: {error}",
+                from = Plain(from),
+                to = Plain(to),
+                error = fs::describe(error)
+            )
+        })
     }
 
     fn sync(&mut self) -> Result<(), Failure> {
-        fs::sync("/").map_err(|error| format!("The disk cannot write down what was changed: {}", fs::describe(error)))
+        fs::sync("/").map_err(|error| said!("The disk cannot write down what was changed: {error}", error = fs::describe(error)))
     }
 
     fn room(&mut self) -> Result<Room, Failure> {
-        let volume = fs::volume().map_err(|error| format!("The volume does not say how much room it has: {}", fs::describe(error)))?;
+        let volume = fs::volume()
+            .map_err(|error| said!("The volume does not say how much room it has: {error}", error = fs::describe(error)))?;
         Ok(Room {
             free_bytes: volume.free_bytes,
             cluster_bytes: volume.cluster_bytes,
@@ -92,13 +103,13 @@ impl System for Here {
     fn set(&mut self, key: &str, value: &str) -> Result<(), Failure> {
         registry::write(key, &Value::Text(String::from(value)))
             .map(|_| ())
-            .map_err(|error| format!("{key} cannot be stored in the registry: {}", error.message()))
+            .map_err(|error| said!("{key} cannot be stored in the registry: {error}", key = Plain(key), error = error))
     }
 
     fn unset(&mut self, key: &str) -> Result<(), Failure> {
         registry::remove(key)
             .map(|_| ())
-            .map_err(|error| format!("{key} cannot be taken out of the registry: {}", error.message()))
+            .map_err(|error| said!("{key} cannot be taken out of the registry: {error}", key = Plain(key), error = error))
     }
 
     fn values(&mut self, below: &str) -> Vec<(String, String)> {
@@ -133,9 +144,9 @@ fn read_whole(path: &str, offset: u64, into: &mut [u8]) -> bool {
 /// Reads the package in the file at `path` and says whether it can be
 /// installed, and what installing it will do. Nothing is changed.
 pub fn check_file(here: &mut Here, path: &str) -> Result<(Head, Plan), Refusal> {
-    let found = fs::metadata(path).map_err(|error| Refusal::System(format!("{path} cannot be read: {}", fs::describe(error))))?;
+    let found = fs::metadata(path).map_err(|error| Refusal::System(failed(t!("{path} cannot be read: {error}"), path, error)))?;
     if found.is_folder {
-        return Err(Refusal::Package(PackError::NotAPackage("it is a folder")));
+        return Err(Refusal::Package(PackError::NotAPackage(t!("it is a folder"))));
     }
     install::check(here, found.size, |offset, into| read_whole(path, offset, into))
 }

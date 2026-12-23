@@ -6,5 +6,7 @@ publish.workspace = true
 description = "Reads the executable file of a DuffOS program and says what the loader has to map."
 
 [dependencies]
+# The words of the errors.
+duffos-lang = { path = "../lang" }
 duffos-abi = { path = "../abi" }
 duffos-kcore = { path = "../kcore" }

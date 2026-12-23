@@ -6,6 +6,8 @@ publish.workspace = true
 
 [dependencies]
 duffos-kcore = { path = "../kcore" }
+# The words of the errors.
+duffos-lang = { path = "../lang" }
 
 [dev-dependencies]
 # Independent FAT implementation, used only to cross-check the driver in tests.

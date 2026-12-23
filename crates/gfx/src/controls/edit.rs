@@ -5,6 +5,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 use duffos_kcore::keyboard::{Key, KeyEvent};
+use duffos_lang::tr;
 use duffos_text::{Document, TAB_WIDTH};
 
 use crate::menu::MenuItem;
@@ -28,12 +29,20 @@ pub enum Edited {
     Caret,
     /// The text changed.
     Text,
-    /// It could not be done, for the reason given.
+    /// It could not be done, for the reason given: a sentence in the language
+    /// in use.
     Refused(&'static str),
 }
 
-const TOO_MUCH_TO_COPY: &str = "There is too much text selected to copy it.";
-pub(super) const TOO_MUCH_TO_PASTE: &str = "There is no room for that much text.";
+/// What is said of a selection the clipboard does not take.
+fn too_much_to_copy() -> Edited {
+    Edited::Refused(tr("There is too much text selected to copy it."))
+}
+
+/// What is said of a text the field does not take.
+pub(super) fn too_much_to_paste() -> Edited {
+    Edited::Refused(tr("There is no room for that much text."))
+}
 
 // --- The clipboard -----------------------------------------------------------
 
@@ -74,7 +83,7 @@ fn copy(document: &Document) -> Edited {
     let (Some(text), Some(clipboard)) = (document.selected_text(), CLIPBOARD.get()) else {
         return Edited::No;
     };
-    if (clipboard.set_text)(&text) { Edited::Caret } else { Edited::Refused(TOO_MUCH_TO_COPY) }
+    if (clipboard.set_text)(&text) { Edited::Caret } else { too_much_to_copy() }
 }
 
 /// Moves the selected text to the clipboard.
@@ -188,7 +197,7 @@ fn insert(document: &mut Document, text: &str) -> Edited {
     if document.insert(text) {
         Edited::Text
     } else {
-        Edited::Refused(TOO_MUCH_TO_PASTE)
+        too_much_to_paste()
     }
 }
 
@@ -197,8 +206,8 @@ fn insert(document: &mut Document, text: &str) -> Edited {
 pub fn edit_menu_items(document: &Document, history: bool) -> Vec<MenuItem> {
     let mut items = Vec::new();
     if history {
-        items.push(MenuItem::new(MENU_UNDO, "Undo").shortcut("Ctrl+Z").enabled(document.can_undo()));
-        items.push(MenuItem::new(MENU_REDO, "Redo").shortcut("Ctrl+Y").enabled(document.can_redo()));
+        items.push(MenuItem::new(MENU_UNDO, tr("Undo")).shortcut("Ctrl+Z").enabled(document.can_undo()));
+        items.push(MenuItem::new(MENU_REDO, tr("Redo")).shortcut("Ctrl+Y").enabled(document.can_redo()));
         items.push(MenuItem::separator());
     }
     items.extend(items_for(document.selection().is_some(), !document.is_empty()));
@@ -209,11 +218,11 @@ pub fn edit_menu_items(document: &Document, history: bool) -> Vec<MenuItem> {
 /// copied, and whether there is something to select.
 pub(super) fn items_for(copies: bool, selects: bool) -> [MenuItem; 5] {
     [
-        MenuItem::new(MENU_CUT, "Cut").shortcut("Ctrl+X").enabled(copies),
-        MenuItem::new(MENU_COPY, "Copy").shortcut("Ctrl+C").enabled(copies),
-        MenuItem::new(MENU_PASTE, "Paste").shortcut("Ctrl+V").enabled(can_paste()),
+        MenuItem::new(MENU_CUT, tr("Cut")).shortcut("Ctrl+X").enabled(copies),
+        MenuItem::new(MENU_COPY, tr("Copy")).shortcut("Ctrl+C").enabled(copies),
+        MenuItem::new(MENU_PASTE, tr("Paste")).shortcut("Ctrl+V").enabled(can_paste()),
         MenuItem::separator(),
-        MenuItem::new(MENU_SELECT_ALL, "Select all").shortcut("Ctrl+A").enabled(selects),
+        MenuItem::new(MENU_SELECT_ALL, tr("Select all")).shortcut("Ctrl+A").enabled(selects),
     ]
 }
 

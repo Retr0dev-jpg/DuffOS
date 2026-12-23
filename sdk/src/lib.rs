@@ -55,6 +55,7 @@ pub mod fs;
 #[cfg(feature = "gui")]
 pub mod gui;
 pub mod io;
+pub mod lang;
 pub mod mem;
 pub mod net;
 pub mod note;
@@ -135,8 +136,12 @@ macro_rules! program {
             #[used]
             static START: unsafe extern "C" fn() -> ! = $crate::rt::_start;
 
+            /// Whose texts are shown.
+            static ID: &str = $id;
+
             #[unsafe(no_mangle)]
             extern "Rust" fn duffos_main() -> i32 {
+                $crate::lang::begin(&ID);
                 $crate::Termination::code($main())
             }
         };

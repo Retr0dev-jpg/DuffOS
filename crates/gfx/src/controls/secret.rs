@@ -203,6 +203,6 @@ impl Secret {
     }
 
     fn type_in(&mut self, text: &str) -> Edited {
-        if self.insert(text) { Edited::Text } else { Edited::Refused(edit::TOO_MUCH_TO_PASTE) }
+        if self.insert(text) { Edited::Text } else { edit::too_much_to_paste() }
     }
 }

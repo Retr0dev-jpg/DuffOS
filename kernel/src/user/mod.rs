@@ -42,6 +42,7 @@ mod stress_test;
 #[cfg(feature = "crash-test")]
 mod crash_test;
 mod ending;
+mod fault;
 pub mod loader;
 mod net;
 mod process;

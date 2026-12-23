@@ -28,6 +28,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use duffos_abi::{Endpoint, Error, NeighbourRecord, NetInfo, PingReply, Plain, SocketRecord, call, net as abi};
+use duffos_lang::tr;
 pub use duffos_abi::net::{MAX_ADDRESSES, MAX_DATAGRAM, MAX_SOCKETS, PING_BYTES};
 pub use duffos_net::peers::{End, Neighbour, Pong, SocketInfo, SocketKind, SocketState};
 pub use duffos_net::addr::{MAX_COMPUTER_NAME, Manual, ManualError, mask_of};
@@ -364,7 +365,8 @@ impl Drop for Udp {
     }
 }
 
-/// The words for an error of the network: what the system says for it.
+/// The words for an error of the network: what the system says for it, in the
+/// language in use.
 pub fn describe(error: Error) -> &'static str {
-    error.message()
+    tr(error.message())
 }

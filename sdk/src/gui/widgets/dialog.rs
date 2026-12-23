@@ -4,6 +4,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 use duffos_gfx::controls::button_rects;
+use duffos_lang::tr;
 
 use super::{
     CELL, Edited, Handled, Look, MENU_ANSWER, PANEL_INSET, PANEL_MARGIN, Panel, TICK_BOX, TICK_LINE, TextField, Touch, button,
@@ -75,9 +76,10 @@ impl Dialog {
         }
     }
 
-    /// Something the user has to know, with an "OK" button.
+    /// Something the user has to know, with an "OK" button. What a dialog is
+    /// given to show is in the language in use already, here and below.
     pub fn message(title: &str, text: &str) -> Self {
-        Self::new(title, text, &["OK"])
+        Self::new(title, text, &[tr("OK")])
     }
 
     /// A question. The first button is the one that Enter chooses, the last
@@ -89,7 +91,7 @@ impl Dialog {
     /// A question that is answered with a line of text. `action` is the
     /// word on the button that takes the text; the other one is "Cancel".
     pub fn prompt(title: &str, text: &str, value: &str, action: &'static str) -> Self {
-        let mut dialog = Self::new(title, text, &[action, "Cancel"]);
+        let mut dialog = Self::new(title, text, &[action, tr("Cancel")]);
         let mut field = TextField::new("");
         field.set_text(value);
         field.select_all();
@@ -104,7 +106,7 @@ impl Dialog {
     pub fn facts(title: &str, facts: &[(&str, String)]) -> Self {
         let text: Vec<String> = facts.iter().map(|(name, fact)| alloc::format!("{name}: {fact}")).collect();
         let mut dialog = Self::new(title, &text.join("
-"), &["OK"]);
+"), &[tr("OK")]);
         dialog.facts = facts.iter().map(|(name, fact)| (String::from(*name), fact.clone())).collect();
         dialog
     }

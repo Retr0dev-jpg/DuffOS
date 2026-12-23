@@ -6,7 +6,7 @@ use alloc::vec::Vec;
 use duffos_abi::{DateTime, DirEntry, ENTRY_FOLDER, Error, VolumeInfo, call};
 use duffos_fs::block::BlockError;
 use duffos_fs::path::{self, LeadsTo};
-use duffos_fs::{FsError, Metadata, WriteMode};
+use duffos_fs::{FsError, Metadata, WriteMode, words};
 
 use super::Outcome;
 use crate::user::Process;
@@ -57,13 +57,15 @@ pub(in crate::user) fn file_error(error: FsError) -> (Error, &'static str) {
         FsError::NoSpace => (Error::NoSpace, ""),
         FsError::FileTooLarge => (Error::FileTooLarge, ""),
         FsError::BeyondEnd => (Error::BadArgument, ""),
+        FsError::NotAllowed(why) => (Error::NotAllowed, why),
+        FsError::NoMemory => (Error::NoMemory, ""),
         FsError::Corrupt(what) => (Error::Corrupt, what),
         FsError::Unsupported(what) => (Error::Unsupported, what),
         FsError::Disk(BlockError::OutOfRange) => (Error::DiskOutOfRange, ""),
         FsError::Disk(BlockError::DeviceError) => (Error::DiskDeviceError, ""),
         FsError::Disk(BlockError::Timeout) => (Error::DiskTimeout, ""),
         FsError::Disk(BlockError::Removed) => (Error::DiskRemoved, ""),
-        FsError::Disk(BlockError::Unsupported) => (Error::Unsupported, "its disk does not do this"),
+        FsError::Disk(BlockError::Unsupported) => (Error::Unsupported, words::NOT_BY_ITS_DISK),
         FsError::NotMounted => (Error::NotMounted, ""),
     }
 }
@@ -74,6 +76,11 @@ pub(in crate::user) fn failed(process: &Process, error: FsError) -> Error {
     let (code, detail) = file_error(error);
     process.set_detail(format_args!("{detail}"));
     code
+}
+
+/// Refuses something to a program and keeps the reason for it.
+fn refused(process: &Process, why: &'static str) -> Error {
+    failed(process, FsError::NotAllowed(why))
 }
 
 /// Whether `path` leads to or through one of the folders `names` at the top of
@@ -102,7 +109,7 @@ fn is_under(process: &Process, path: &str, names: &[&str]) -> Result<bool, Error
 /// Fails unless the program may change the file or folder at `path`.
 fn may_change(process: &Process, path: &str) -> Result<(), Error> {
     if !process.is_system() && is_under(process, path, &PROTECTED_FOLDERS)? {
-        return Err(Error::NotAllowed);
+        return Err(refused(process, words::ONLY_THE_SYSTEM));
     }
     Ok(())
 }
@@ -126,7 +133,7 @@ fn not_the_seed(process: &Process, path: &str) -> Result<(), Error> {
             Err(FsError::NotFound) => false,
             Err(error) => return Err(failed(process, error)),
         };
-    if is_the_seed { Err(Error::NotAllowed) } else { Ok(()) }
+    if is_the_seed { Err(refused(process, words::NO_PROGRAM)) } else { Ok(()) }
 }
 
 /// Fails if `path` is the folder that file is in, on a volume that has one:
@@ -136,7 +143,7 @@ fn not_the_folder_of_the_seed(process: &Process, path: &str) -> Result<(), Error
         return Ok(());
     }
     match fs::metadata(random::SEED_FILE) {
-        Ok(_) => Err(Error::NotAllowed),
+        Ok(_) => Err(refused(process, words::HOLDS_SUCH_A_FILE)),
         Err(FsError::NotFound) => Ok(()),
         Err(error) => Err(failed(process, error)),
     }

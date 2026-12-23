@@ -20,6 +20,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 use duffos_fs::{FsError, WriteMode};
+use duffos_lang::{Plain, Said, Say};
 use duffos_pack::install::{self, Entry, Failure, Recovered, Room, System};
 use duffos_registry::{Value, Who};
 
@@ -33,8 +34,10 @@ const MAX_READ_BYTES: usize = 4096;
 /// The volume and the registry as the kernel reaches them.
 struct Kernel;
 
-fn failed(path: &str, error: FsError) -> Failure {
-    format!("{path}: {error}")
+/// What could not be done with the file or the key `what`. Only the log is
+/// told of it.
+fn failed(what: &str, error: impl Say) -> Failure {
+    Said::new("{what}: {error}", &[("what", &Plain(what)), ("error", &error)])
 }
 
 impl System for Kernel {
@@ -78,7 +81,7 @@ impl System for Kernel {
     }
 
     fn rename(&mut self, from: &str, to: &str) -> Result<(), Failure> {
-        fs::rename(from, to).map_err(|error| format!("{from} to {to}: {error}"))
+        fs::rename(from, to).map_err(|error| failed(&format!("{from} to {to}"), error))
     }
 
     fn sync(&mut self) -> Result<(), Failure> {
@@ -101,7 +104,7 @@ impl System for Kernel {
     }
 
     fn set(&mut self, key: &str, value: &str) -> Result<(), Failure> {
-        let written = registry::write(key, Value::Text(String::from(value)), Who::System).map_err(|error| format!("{key}: {error}"))?;
+        let written = registry::write(key, Value::Text(String::from(value)), Who::System).map_err(|error| failed(key, error))?;
         written.stored.map_err(|error| failed(key, error))
     }
 
@@ -109,7 +112,7 @@ impl System for Kernel {
         match registry::remove(key, Who::System) {
             Ok(Some(stored)) => stored.map_err(|error| failed(key, error)),
             Ok(None) => Ok(()),
-            Err(error) => Err(format!("{key}: {error}")),
+            Err(error) => Err(failed(key, error)),
         }
     }
 

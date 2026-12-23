@@ -4,7 +4,9 @@
 use alloc::format;
 use alloc::vec::Vec;
 
-use super::geometry::{Edges, FRAME_BUTTONS, FrameButton, Hit};
+use duffos_lang::tr;
+
+use super::geometry::{Edges, FRAME_BUTTONS, FrameButton, Hit, LAUNCHER_TEXT};
 use super::menus::MenuOwner;
 use super::mouse::Drag;
 use super::windows::Managed;
@@ -246,7 +248,7 @@ impl Desktop {
             launcher.y + (launcher.h - icons::LARGE as i32) / 2,
             theme::ACCENT,
         );
-        painter.bold(launcher.x + 8 + icons::LARGE as i32 + 8, text_y(launcher), "Menu", theme::TEXT);
+        painter.bold(launcher.x + LAUNCHER_TEXT, text_y(launcher), tr("Menu"), theme::TEXT);
 
         for (position, entry) in self.entries.iter().enumerate() {
             let area = self.task_button(position);
@@ -295,7 +297,7 @@ impl Desktop {
                 painter.text(badge.x + 6, text_y(badge), &count, theme::TEXT);
                 text_right = badge.x - 6;
             }
-            let label = if many { entry.program.title() } else { first.title.as_str() };
+            let label = if many { entry.program.shown_title() } else { first.title.as_str() };
             if text_right - text_x >= 3 * CELL_W as i32 {
                 painter.text_fitted(text_x, text_y(area), label, text_right - text_x, color, Weight::Regular);
             }

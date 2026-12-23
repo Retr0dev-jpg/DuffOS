@@ -10,6 +10,8 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::fmt;
 
+use duffos_lang::{Say, Speaker, say};
+
 /// Bytes in a unit of every address and length: a "sector" wherever nothing
 /// else is said, whatever the sectors of the disk itself are.
 pub const SECTOR_SIZE: usize = 512;
@@ -43,15 +45,21 @@ pub enum BlockError {
     Unsupported,
 }
 
+impl Say for BlockError {
+    fn say(&self, to: &mut Speaker<'_>) -> fmt::Result {
+        match self {
+            BlockError::OutOfRange => say!(to, "access outside of the device"),
+            BlockError::DeviceError => say!(to, "device reported an error"),
+            BlockError::Timeout => say!(to, "device did not respond"),
+            BlockError::Removed => say!(to, "device is no longer connected"),
+            BlockError::Unsupported => say!(to, "device cannot do this"),
+        }
+    }
+}
+
 impl fmt::Display for BlockError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            BlockError::OutOfRange => "access outside of the device",
-            BlockError::DeviceError => "device reported an error",
-            BlockError::Timeout => "device did not respond",
-            BlockError::Removed => "device is no longer connected",
-            BlockError::Unsupported => "device cannot do this",
-        })
+        self.say(&mut Speaker::english(f))
     }
 }
 

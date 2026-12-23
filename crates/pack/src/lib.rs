@@ -48,6 +48,7 @@ use alloc::vec::Vec;
 use core::cmp::Ordering;
 use core::fmt;
 
+use duffos_lang::{Plain, Say, Speaker, Word, say, t};
 pub use sha256::{SUM_BYTES, Sha256, Sum};
 
 /// What a package starts with.
@@ -146,7 +147,7 @@ pub enum PackError {
     /// The head is not what was written: its sum is another one.
     HeadSum,
     /// The description cannot be used; the words say why.
-    Description(String),
+    Description(&'static str),
     /// A file has a name that cannot be used on the volume, or that would
     /// lead out of the folder of the program.
     Name { name: String, why: &'static str },
@@ -156,43 +157,61 @@ pub enum PackError {
     FileSum { name: String },
 }
 
-impl fmt::Display for PackError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+impl Say for PackError {
+    fn say(&self, to: &mut Speaker<'_>) -> fmt::Result {
         match self {
-            PackError::Unreadable => f.write_str("the file cannot be read"),
-            PackError::NotAPackage(why) => write!(f, "it is not a DuffOS package: {why}"),
-            PackError::Format(found) => write!(
-                f,
-                "it is a package in version {found} of the format, and this system reads version {FORMAT}"
+            PackError::Unreadable => say!(to, "the file cannot be read"),
+            PackError::NotAPackage(why) => say!(to, "it is not a DuffOS package: {why}", why = Word(why)),
+            PackError::Format(found) => say!(
+                to,
+                "it is a package in version {found} of the format, and this system reads version {reads}",
+                found = Plain(found),
+                reads = Plain(FORMAT)
             ),
-            PackError::Length { said, is } => write!(
-                f,
-                "it is damaged: by what it says of itself it is {said} bytes long, and the file is {is} bytes long"
+            PackError::Length { said, is } => say!(
+                to,
+                "it is damaged: by what it says of itself it is {said} bytes long, and the file is {is} bytes long",
+                said = Plain(said),
+                is = Plain(is)
             ),
-            PackError::HeadSum => f.write_str("it is damaged: its list of files does not have the sum that is written behind it"),
-            PackError::Description(why) => write!(f, "what it says about its program cannot be used: {why}"),
-            PackError::Name { name, why } => {
-                write!(f, "it holds a file whose name cannot be used (\"{}\": {why})", shown(name))
-            }
-            PackError::Files(0) => f.write_str("it holds no files"),
-            PackError::Files(count) => write!(f, "it holds {count} files, and a package holds {MAX_FILES} at most"),
-            PackError::FileSum { name } => write!(
-                f,
-                "it is damaged: the file {} in it does not have the sum that the package names for it",
-                shown(name)
+            PackError::HeadSum => say!(to, "it is damaged: its list of files does not have the sum that is written behind it"),
+            PackError::Description(why) => say!(to, "what it says about its program cannot be used: {why}", why = Word(why)),
+            PackError::Name { name, why } => say!(
+                to,
+                "it holds a file whose name cannot be used (\"{name}\": {why})",
+                name = Plain(printable(name)),
+                why = Word(why)
+            ),
+            PackError::Files(0) => say!(to, "it holds no files"),
+            PackError::Files(count) => say!(
+                to,
+                "it holds {count} files, and a package holds {most} at most",
+                count = Plain(count),
+                most = Plain(MAX_FILES)
+            ),
+            PackError::FileSum { name } => say!(
+                to,
+                "it is damaged: the file {name} in it does not have the sum that the package names for it",
+                name = Plain(printable(name))
             ),
         }
     }
 }
 
+impl fmt::Display for PackError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.say(&mut Speaker::english(f))
+    }
+}
+
 /// A name from a package as it can be shown: without what is no character
 /// to print, and not longer than a line has room for.
-fn shown(name: &str) -> String {
-    let mut shown: String = name.chars().take(60).map(|ch| if ch.is_control() { '?' } else { ch }).collect();
+fn printable(name: &str) -> String {
+    let mut printable: String = name.chars().take(60).map(|ch| if ch.is_control() { '?' } else { ch }).collect();
     if name.chars().count() > 60 {
-        shown.push_str("...");
+        printable.push_str("...");
     }
-    shown
+    printable
 }
 
 /// Whether a file that starts with these bytes claims to be a package.
@@ -216,19 +235,19 @@ pub fn is_id(id: &str) -> bool {
 /// can be written there.
 fn check_part(part: &str) -> Result<(), &'static str> {
     if part.is_empty() {
-        return Err("a name is empty");
+        return Err(t!("a name is empty"));
     }
     if part == "." || part == ".." {
-        return Err("it leads out of the folder of the program");
+        return Err(t!("it leads out of the folder of the program"));
     }
     if part.len() > MAX_PART_BYTES {
-        return Err("a name is too long");
+        return Err(t!("a name is too long"));
     }
     if part.chars().any(|ch| ch.is_control() || matches!(ch, '\\' | '/' | ':' | '*' | '?' | '"' | '<' | '>' | '|')) {
-        return Err("it has a character that a name cannot have");
+        return Err(t!("it has a character that a name cannot have"));
     }
     if part.starts_with(' ') || part.ends_with(' ') || part.ends_with('.') {
-        return Err("a name begins or ends with a blank, or ends with a dot");
+        return Err(t!("a name begins or ends with a blank, or ends with a dot"));
     }
     Ok(())
 }
@@ -236,16 +255,16 @@ fn check_part(part: &str) -> Result<(), &'static str> {
 /// What is wrong with the name of a file of a package, if something is.
 pub fn check_name(name: &str) -> Result<(), &'static str> {
     if name.is_empty() {
-        return Err("it is empty");
+        return Err(t!("it is empty"));
     }
     if name.len() > MAX_NAME_BYTES {
-        return Err("it is too long");
+        return Err(t!("it is too long"));
     }
     if name.starts_with('/') {
-        return Err("it begins at the top of the volume");
+        return Err(t!("it begins at the top of the volume"));
     }
     if name.split('/').count() > MAX_FOLDERS + 1 {
-        return Err("it lies in too many folders");
+        return Err(t!("it lies in too many folders"));
     }
     name.split('/').try_for_each(check_part)
 }
@@ -254,14 +273,14 @@ pub fn check_name(name: &str) -> Result<(), &'static str> {
 /// folder too, if something is.
 pub fn check_program_name(name: &str) -> Result<(), &'static str> {
     if name.len() > MAX_PROGRAM_NAME_BYTES {
-        return Err("the name of the program is too long");
+        return Err(t!("the name of the program is too long"));
     }
-    check_part(name).map_err(|_| "the name of the program cannot be the name of a folder")
+    check_part(name).map_err(|_| t!("the name of the program cannot be the name of a folder"))
 }
 
 /// Reads a description: the lines `key = value` of a package's head.
 fn read_description(text: &str) -> Result<Description, PackError> {
-    let wrong = |why: &str| PackError::Description(String::from(why));
+    let wrong = PackError::Description;
     let mut description = Description::default();
     for line in text.lines() {
         let line = line.trim();
@@ -269,7 +288,7 @@ fn read_description(text: &str) -> Result<Description, PackError> {
             continue;
         }
         let Some((key, value)) = line.split_once('=') else {
-            return Err(wrong("a line of it is not \"key = value\""));
+            return Err(wrong(t!("a line of it is not \"key = value\"")));
         };
         let value = value.trim();
         let field = match key.trim() {
@@ -282,7 +301,7 @@ fn read_description(text: &str) -> Result<Description, PackError> {
             _ => continue,
         };
         if !field.is_empty() {
-            return Err(wrong("a key is there twice"));
+            return Err(wrong(t!("a key is there twice")));
         }
         *field = String::from(value);
     }
@@ -292,28 +311,28 @@ fn read_description(text: &str) -> Result<Description, PackError> {
 
 /// Holds a description against what each of its parts may be.
 pub fn check_description(description: &Description) -> Result<(), PackError> {
-    let wrong = |why: &str| Err(PackError::Description(String::from(why)));
+    let wrong = |why| Err(PackError::Description(why));
     if description.id.is_empty() || description.name.is_empty() || description.version.is_empty() || description.program.is_empty() {
-        return wrong("it does not name the id, the name, the version and the file of the program");
+        return wrong(t!("it does not name the id, the name, the version and the file of the program"));
     }
     if !is_id(&description.id) {
-        return wrong("the id of the program is not made of small letters, digits and \"-\", beginning with a letter");
+        return wrong(t!("the id of the program is not made of small letters, digits and \"-\", beginning with a letter"));
     }
     if let Err(why) = check_program_name(&description.name) {
         return wrong(why);
     }
     if !is_version(&description.version) {
-        return wrong("the version is not made of letters, digits, \".\", \"-\" and \"+\"");
+        return wrong(t!("the version is not made of letters, digits, \".\", \"-\" and \"+\""));
     }
     if description.about.len() > MAX_ABOUT_BYTES || description.about.chars().any(char::is_control) {
-        return wrong("the line about the program is too long, or not text");
+        return wrong(t!("the line about the program is too long, or not text"));
     }
     let program = &description.program;
     let ends_like_one = program.len() > PROGRAM_ENDING.len()
         && program.is_char_boundary(program.len() - PROGRAM_ENDING.len())
         && program[program.len() - PROGRAM_ENDING.len()..].eq_ignore_ascii_case(PROGRAM_ENDING);
     if program.contains('/') || !ends_like_one {
-        return wrong("the file of the program is not a file \"....app\" in the folder of the program");
+        return wrong(t!("the file of the program is not a file \"....app\" in the folder of the program"));
     }
     Ok(())
 }
@@ -384,7 +403,7 @@ fn compare_parts(first: &str, second: &str) -> Ordering {
 /// said without the bytes of the files; for those, see [`check_sum`].
 pub fn read_head(len: u64, mut read: impl FnMut(u64, &mut [u8]) -> bool) -> Result<Head, PackError> {
     if len == 0 {
-        return Err(PackError::NotAPackage("the file is empty"));
+        return Err(PackError::NotAPackage(t!("the file is empty")));
     }
     let mut fixed = [0u8; FIXED_BYTES];
     let wanted = fixed.len().min(usize::try_from(len).unwrap_or(usize::MAX));
@@ -392,10 +411,10 @@ pub fn read_head(len: u64, mut read: impl FnMut(u64, &mut [u8]) -> bool) -> Resu
         return Err(PackError::Unreadable);
     }
     if !has_signature(&fixed[..wanted]) {
-        return Err(PackError::NotAPackage("the file does not start with the signature of a package"));
+        return Err(PackError::NotAPackage(t!("the file does not start with the signature of a package")));
     }
     if wanted < fixed.len() {
-        return Err(PackError::NotAPackage("the file ends inside the first lines of a package"));
+        return Err(PackError::NotAPackage(t!("the file ends inside the first lines of a package")));
     }
     let number = |at: usize| u32::from_le_bytes([fixed[at], fixed[at + 1], fixed[at + 2], fixed[at + 3]]);
     let (format, description_bytes, count) = (number(8), number(12) as usize, number(16));
@@ -403,7 +422,7 @@ pub fn read_head(len: u64, mut read: impl FnMut(u64, &mut [u8]) -> bool) -> Resu
         return Err(PackError::Format(format));
     }
     if description_bytes > MAX_DESCRIPTION_BYTES {
-        return Err(PackError::Description(String::from("it is longer than a description may be")));
+        return Err(PackError::Description(t!("it is longer than a description may be")));
     }
     if count == 0 || count as usize > MAX_FILES {
         return Err(PackError::Files(count));
@@ -437,7 +456,7 @@ pub fn read_head(len: u64, mut read: impl FnMut(u64, &mut [u8]) -> bool) -> Resu
         if name_bytes > MAX_NAME_BYTES {
             return Err(PackError::Name {
                 name: String::new(),
-                why: "it is too long",
+                why: t!("it is too long"),
             });
         }
         let mut name = alloc::vec![0u8; name_bytes];
@@ -447,7 +466,7 @@ pub fn read_head(len: u64, mut read: impl FnMut(u64, &mut [u8]) -> bool) -> Resu
         let Ok(name) = String::from_utf8(name) else {
             return Err(PackError::Name {
                 name: String::new(),
-                why: "it is not text",
+                why: t!("it is not text"),
             });
         };
         let mut size = [0u8; 8];
@@ -493,20 +512,18 @@ pub fn read_head(len: u64, mut read: impl FnMut(u64, &mut [u8]) -> bool) -> Resu
         if clash {
             return Err(PackError::Name {
                 name,
-                why: "the package holds that name twice, or as a file and as a folder",
+                why: t!("the package holds that name twice, or as a file and as a folder"),
             });
         }
         files[index].offset = offset;
         offset += files[index].size;
     }
     let Ok(text) = core::str::from_utf8(&description) else {
-        return Err(PackError::Description(String::from("it is not text")));
+        return Err(PackError::Description(t!("it is not text")));
     };
     let description = read_description(text)?;
     if !files.iter().any(|file| file.name.eq_ignore_ascii_case(&description.program)) {
-        return Err(PackError::Description(String::from(
-            "the file it names as the program is not in the package",
-        )));
+        return Err(PackError::Description(t!("the file it names as the program is not in the package")));
     }
     Ok(Head {
         description,

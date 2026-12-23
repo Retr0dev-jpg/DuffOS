@@ -14,6 +14,8 @@ use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use core::sync::atomic::{AtomicUsize, Ordering};
 
+use duffos_fs::FsError;
+
 use super::{desktop, font};
 use crate::fs;
 use crate::klog::{log_ok, log_warn};
@@ -68,19 +70,10 @@ fn read(path: &str) -> Result<Vec<u8>, String> {
             font::MAX_FILE_BYTES / 1024
         ));
     }
-    let mut file = Vec::new();
     // Without the letters the system goes on; without memory for something
     // else it might not.
-    file.try_reserve_exact(found.size as usize)
-        .map_err(|_| String::from("there is no memory for it"))?;
-    file.resize(found.size as usize, 0);
-    let mut length = 0;
-    while length < file.len() {
-        match fs::read_at(path, length as u64, &mut file[length..]).map_err(|error| error.to_string())? {
-            0 => break,
-            count => length += count,
-        }
-    }
-    file.truncate(length);
-    Ok(file)
+    fs::read_first(path, found.size as usize).map_err(|error| match error {
+        FsError::NoMemory => String::from("there is no memory for it"),
+        error => error.to_string(),
+    })
 }

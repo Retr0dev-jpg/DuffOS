@@ -4,6 +4,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 use duffos_gfx::controls::button_rects;
+use duffos_lang::tr;
 
 use super::dialog::{DIALOG_LINE, DIALOG_WIDTH};
 use super::{
@@ -80,7 +81,7 @@ impl Chooser {
             top: 0,
             tick: None,
             ticked: false,
-            accept: "OK",
+            accept: tr("OK"),
             rect: Rect::new(0, 0, 0, 0),
             lines: Vec::new(),
             list: Rect::new(0, 0, 0, 0),
@@ -163,7 +164,7 @@ impl Chooser {
 
     fn button_rect(&self, part: ChooserPart) -> Rect {
         let y = self.rect.bottom() - PANEL_INSET + 2 - theme::CONTROL_HEIGHT;
-        let rects = button_rects(&[self.accept, "Cancel"], self.rect.right() - PANEL_INSET, y);
+        let rects = button_rects(&[self.accept, tr("Cancel")], self.rect.right() - PANEL_INSET, y);
         rects[usize::from(part == ChooserPart::Cancel)]
     }
 
@@ -321,7 +322,7 @@ impl Panel for Chooser {
             painter.text_fitted(x, text_y(area), &choice.label, area.right() - 8 - x, theme::TEXT, Weight::Regular);
         }
         if self.choices.is_empty() {
-            painter.text(self.list.x + 12, self.list.y + 10, "There is nothing to choose from.", theme::TEXT_MUTED);
+            painter.text(self.list.x + 12, self.list.y + 10, tr("There is nothing to choose from."), theme::TEXT_MUTED);
         }
         self.scrollbar.paint(painter, false);
 
@@ -335,7 +336,7 @@ impl Panel for Chooser {
 
         for (part, label, look) in [
             (ChooserPart::Accept, self.accept, Look::Primary),
-            (ChooserPart::Cancel, "Cancel", Look::Plain),
+            (ChooserPart::Cancel, tr("Cancel"), Look::Plain),
         ] {
             let touch = Touch::new(self.hovered == Some(part), self.pressed == Some(part))
                 .disabled(part == ChooserPart::Accept && self.choices.is_empty())
@@ -381,7 +382,7 @@ impl Panel for Chooser {
                 let items = alloc::vec![
                     MenuItem::new(MENU_ANSWER, self.accept).enabled(!self.choices.is_empty()),
                     MenuItem::separator(),
-                    MenuItem::new(MENU_ANSWER + 1, "Cancel"),
+                    MenuItem::new(MENU_ANSWER + 1, tr("Cancel")),
                 ];
                 window.popup_menu(x, y, items);
             }

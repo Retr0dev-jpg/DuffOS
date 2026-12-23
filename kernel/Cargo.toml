@@ -11,6 +11,8 @@ uefi = { version = "0.41", default-features = false }
 duffos-abi = { path = "../crates/abi" }
 duffos-exe = { path = "../crates/exe" }
 duffos-kcore = { path = "../crates/kcore" }
+# What the desktop says, in the language of the user.
+duffos-lang = { path = "../crates/lang" }
 duffos-fs = { path = "../crates/fs" }
 duffos-gfx = { path = "../crates/gfx" }
 duffos-registry = { path = "../crates/registry" }

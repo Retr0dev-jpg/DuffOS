@@ -18,6 +18,7 @@ use core::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering};
 pub use duffos_gfx::window::{Cursor, MouseButton, WindowEvent};
 use duffos_kcore::drag::Effect;
 use duffos_kcore::settings::{Accent, Theme};
+use duffos_lang::tr_name;
 
 use super::canvas::{Canvas, Rect};
 use super::desktop;
@@ -219,6 +220,14 @@ static NEXT_ID: AtomicU32 = AtomicU32::new(1);
 /// windows of the other programs are counted without it.
 pub const BACKDROP_ID: u32 = 0;
 
+/// What stands in the title bar of a window.
+enum Title {
+    /// The name of its program, as the file of the program has it.
+    Program(String),
+    /// What the program has written there.
+    Text(String),
+}
+
 /// A window. Shared between the program that owns it and the desktop.
 pub struct Window {
     id: u32,
@@ -227,7 +236,7 @@ pub struct Window {
     background: Color,
     /// The smallest client area the program can work with.
     min_size: (usize, usize),
-    title: Mutex<String>,
+    title: Mutex<Title>,
     /// Counts the changes of the title, so that the desktop notices them.
     title_version: AtomicU32,
     surface: Mutex<Surface>,
@@ -255,28 +264,29 @@ pub struct Window {
 impl Window {
     /// Creates a window whose client area is `width` by `height` pixels,
     /// filled with `background`. Returns `None` if there is not enough memory
-    /// for the pixels.
+    /// for the pixels. Its title is the name of the program until the program
+    /// gives it another.
     pub fn new(
-        title: &str,
+        program: &str,
         icon: Icon,
         size: (usize, usize),
         min_size: (usize, usize),
         background: Color,
     ) -> Option<Arc<Self>> {
         // The number is taken only when the window is made.
-        Self::make(|| NEXT_ID.fetch_add(1, Ordering::Relaxed), title, icon, size, min_size, background)
+        Self::make(|| NEXT_ID.fetch_add(1, Ordering::Relaxed), program, icon, size, min_size, background)
     }
 
     /// Creates the window that is the background of the screen: `size` is
     /// the part of the screen that windows can use. It has the number
     /// [`BACKDROP_ID`] and never another size than this.
-    pub fn new_backdrop(title: &str, icon: Icon, size: (usize, usize), background: Color) -> Option<Arc<Self>> {
-        Self::make(|| BACKDROP_ID, title, icon, size, size, background)
+    pub fn new_backdrop(program: &str, icon: Icon, size: (usize, usize), background: Color) -> Option<Arc<Self>> {
+        Self::make(|| BACKDROP_ID, program, icon, size, size, background)
     }
 
     fn make(
         id: impl FnOnce() -> u32,
-        title: &str,
+        program: &str,
         icon: Icon,
         (width, height): (usize, usize),
         min_size: (usize, usize),
@@ -290,7 +300,7 @@ impl Window {
             icon,
             background,
             min_size,
-            title: Mutex::new("window-title", String::from(title)),
+            title: Mutex::new("window-title", Title::Program(String::from(program))),
             title_version: AtomicU32::new(0),
             surface: Mutex::new(
                 "window-surface",
@@ -404,19 +414,23 @@ impl Window {
         self.min_size
     }
 
-    /// The text in the title bar.
+    /// The text in the title bar. Of a program that has never said what is to
+    /// stand there it is the name, in the language in use.
     pub fn title(&self) -> String {
-        self.title.lock().clone()
+        match &*self.title.lock() {
+            Title::Program(name) => String::from(tr_name(name)),
+            Title::Text(text) => text.clone(),
+        }
     }
 
     /// Changes the text in the title bar.
     pub fn set_title(&self, title: &str) {
         {
             let mut current = self.title.lock();
-            if *current == title {
+            if matches!(&*current, Title::Text(text) if text == title) {
                 return;
             }
-            *current = String::from(title);
+            *current = Title::Text(String::from(title));
         }
         self.title_version.fetch_add(1, Ordering::Release);
         desktop::request_redraw();

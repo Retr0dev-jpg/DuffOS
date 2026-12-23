@@ -25,6 +25,7 @@ pub use picker::{looks_like_text, pick_file};
 
 use duffos_fs::FsError;
 use duffos_gfx::controls::panel_over;
+use duffos_lang::{t, tr};
 
 use super::canvas::{Canvas, Rect};
 use super::font::CELL_W;
@@ -40,26 +41,30 @@ const MENU_ANSWER: u16 = 0xFE00;
 // --- Plain words ---------------------------------------------------------------
 
 /// Says in plain words why something could not be done with a file or a
-/// folder.
+/// folder: a sentence in the language in use.
 pub fn explain(error: FsError) -> &'static str {
-    match error {
-        FsError::NotFound => "It is not there any more.",
-        FsError::NotAFolder => "That is a file, not a folder.",
-        FsError::IsAFolder => "That is a folder, not a file.",
-        FsError::AlreadyExists => "There is already something with this name.",
-        FsError::FolderNotEmpty => "The folder is not empty.",
-        FsError::InvalidName => "A name cannot be empty and cannot contain any of  \\ / : * ? \" < > |",
-        FsError::NameTooLong => "The name is too long.",
-        FsError::RootFolder => "That cannot be done with the disk as a whole.",
-        FsError::IntoItself => "A folder cannot be put into itself.",
-        FsError::NoSpace => "There is no room left on the disk.",
-        FsError::FileTooLarge => "The file would be larger than this disk can store.",
-        FsError::BeyondEnd => "The file is shorter than that.",
-        FsError::Corrupt(_) => "The disk holds something that makes no sense. It may be damaged.",
-        FsError::Unsupported(_) => "The disk is of a kind that cannot be used.",
-        FsError::Disk(_) => "The disk did not answer. It may have been taken out.",
-        FsError::NotMounted => "There is no disk to keep files on.",
-    }
+    tr(match error {
+        FsError::NotFound => t!("It is not there any more."),
+        FsError::NotAFolder => t!("That is a file, not a folder."),
+        FsError::IsAFolder => t!("That is a folder, not a file."),
+        FsError::AlreadyExists => t!("There is already something with this name."),
+        FsError::FolderNotEmpty => t!("The folder is not empty."),
+        FsError::InvalidName => t!("A name cannot be empty and cannot contain any of  \\ / : * ? \" < > |"),
+        FsError::NameTooLong => t!("The name is too long."),
+        FsError::RootFolder => t!("That cannot be done with the disk as a whole."),
+        FsError::IntoItself => t!("A folder cannot be put into itself."),
+        FsError::NoSpace => t!("There is no room left on the disk."),
+        FsError::FileTooLarge => t!("The file would be larger than this disk can store."),
+        FsError::BeyondEnd => t!("The file is shorter than that."),
+        // Who is refused may be a program of the system as well: some files
+        // are for nobody.
+        FsError::NotAllowed(_) => t!("The system protects this and does not allow it."),
+        FsError::NoMemory => t!("There is not enough memory."),
+        FsError::Corrupt(_) => t!("The disk holds something that makes no sense. It may be damaged."),
+        FsError::Unsupported(_) => t!("The disk is of a kind that cannot be used."),
+        FsError::Disk(_) => t!("The disk did not answer. It may have been taken out."),
+        FsError::NotMounted => t!("There is no disk to keep files on."),
+    })
 }
 
 // --- Panels ------------------------------------------------------------------

@@ -5,6 +5,7 @@ use alloc::vec::Vec;
 
 use duffos_fs::{FsError, Metadata, path, sort_entries};
 use duffos_gfx::controls::button_rects;
+use duffos_lang::{t, tr};
 
 use super::dialog::DIALOG_LINE;
 use super::{
@@ -59,7 +60,7 @@ struct FilePicker {
 
 impl FilePicker {
     fn new(save: bool, folder: &str, name: &str) -> Self {
-        let mut field = TextField::new(if save { "Name of the file" } else { "" });
+        let mut field = TextField::new(if save { tr("Name of the file") } else { "" });
         field.set_text(name);
         // The part in front of the ending is what one most likely changes.
         match name.rfind('.') {
@@ -88,12 +89,13 @@ impl FilePicker {
         picker
     }
 
+    /// What it is for, in English: [`tr`] has it for the user.
     fn title(&self) -> &'static str {
-        if self.save { "Save as" } else { "Open" }
+        if self.save { t!("Save as") } else { t!("Open") }
     }
 
     fn accept_label(&self) -> &'static str {
-        if self.save { "Save" } else { "Open" }
+        if self.save { tr("Save") } else { tr("Open") }
     }
 
     /// Shows another folder.
@@ -134,7 +136,7 @@ impl FilePicker {
 
     fn button_rect(&self, button: PickButton) -> Rect {
         let y = self.rect.bottom() - PANEL_INSET + 2 - theme::CONTROL_HEIGHT;
-        let rects = button_rects(&[self.accept_label(), "Cancel"], self.rect.right() - PANEL_INSET, y);
+        let rects = button_rects(&[self.accept_label(), tr("Cancel")], self.rect.right() - PANEL_INSET, y);
         match button {
             PickButton::Up => Rect::new(
                 self.rect.x + PANEL_INSET,
@@ -223,7 +225,7 @@ impl FilePicker {
             return Handled::Changed;
         }
         if typed.is_empty() {
-            self.remark = if self.save { "Type a name for the file first." } else { "Choose a file first." };
+            self.remark = if self.save { tr("Type a name for the file first.") } else { tr("Choose a file first.") };
             return Handled::Changed;
         }
         let target = path::normalize(&self.folder, typed);
@@ -242,12 +244,12 @@ impl FilePicker {
                     self.result = Some(target);
                     Handled::Done
                 } else {
-                    self.remark = "There is no such folder.";
+                    self.remark = tr("There is no such folder.");
                     Handled::Changed
                 }
             }
             Err(FsError::NotFound) => {
-                self.remark = "There is no file with this name here.";
+                self.remark = tr("There is no file with this name here.");
                 Handled::Changed
             }
             Err(error) => {
@@ -319,7 +321,7 @@ impl Panel for FilePicker {
         let name = buttons - 12 - theme::CONTROL_HEIGHT;
         let top = self.button_rect(PickButton::Up).bottom() + 8;
         self.list = Rect::new(left, top, right - left, (name - 8 - top).max(PICK_ROW + 2));
-        let label = font::text_width("Name") + 10;
+        let label = font::text_width(tr("Name")) + 10;
         self.name
             .place(Rect::new(left + label, name, right - left - label, theme::CONTROL_HEIGHT));
         self.set_scroll(self.top);
@@ -337,7 +339,7 @@ impl Panel for FilePicker {
 
     fn paint(&self, painter: &mut Painter<'_, '_>) {
         let left = self.rect.x + PANEL_INSET;
-        painter.bold(left, self.rect.y + PANEL_INSET, self.title(), theme::TEXT);
+        painter.bold(left, self.rect.y + PANEL_INSET, tr(self.title()), theme::TEXT);
 
         // The folder and the way out of it.
         let up = self.button_rect(PickButton::Up);
@@ -346,7 +348,7 @@ impl Panel for FilePicker {
         icon_button(painter, up, Icon::Up, touch);
         painter.icon(Icon::Folder, icons::SMALL, up.right() + 8, up.y + (up.h - icons::SMALL as i32) / 2, theme::TEXT);
         // The way to the folder, in the words the File Explorer uses.
-        let mut shown = String::from("Computer");
+        let mut shown = String::from(tr("Computer"));
         for part in self.folder.split('/').filter(|part| !part.is_empty()) {
             shown.push_str(" > ");
             shown.push_str(part);
@@ -386,7 +388,7 @@ impl Panel for FilePicker {
             painter.text_fitted(x, text_y(area), &entry.name, area.right() - 8 - x, theme::TEXT, Weight::Regular);
         }
         if self.entries.is_empty() {
-            let words = self.problem.unwrap_or("This folder is empty.");
+            let words = self.problem.unwrap_or(tr("This folder is empty."));
             for (index, line) in wrap(words, ((self.list.w - 24) / CELL).max(1) as usize).iter().enumerate() {
                 painter.text(
                     self.list.x + 12,
@@ -400,7 +402,7 @@ impl Panel for FilePicker {
 
         // The name and the buttons.
         let name = self.name.rect();
-        painter.text(left, text_y(name), "Name", theme::TEXT_MUTED);
+        painter.text(left, text_y(name), tr("Name"), theme::TEXT_MUTED);
         self.name.paint(painter);
         let accept = self.button_rect(PickButton::Accept);
         if !self.remark.is_empty() {
@@ -415,7 +417,7 @@ impl Panel for FilePicker {
         }
         for (which, label, look) in [
             (PickButton::Accept, self.accept_label(), Look::Primary),
-            (PickButton::Cancel, "Cancel", Look::Plain),
+            (PickButton::Cancel, tr("Cancel"), Look::Plain),
         ] {
             let touch = Touch::new(self.hovered == Some(which), self.pressed == Some(which));
             button(painter, self.button_rect(which), label, look, touch);
@@ -467,9 +469,9 @@ impl Panel for FilePicker {
                     let item = |button: PickButton, label: &str| MenuItem::new(MENU_ANSWER + button as u16, label);
                     let items = alloc::vec![
                         item(PickButton::Accept, self.accept_label()),
-                        item(PickButton::Up, "Go up one folder").enabled(!self.at_the_top()),
+                        item(PickButton::Up, tr("Go up one folder")).enabled(!self.at_the_top()),
                         MenuItem::separator(),
-                        item(PickButton::Cancel, "Cancel"),
+                        item(PickButton::Cancel, tr("Cancel")),
                     ];
                     window.popup_menu(x, y, items);
                 }

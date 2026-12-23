@@ -584,6 +584,11 @@ impl Desktop {
         self.dismiss_preview();
         let before = core::mem::replace(&mut self.settings, settings::get());
         theme::use_palette(self.settings.theme, self.settings.accent);
+        // The language may be another one, and with it the name of a program
+        // that has given its window no other title.
+        for managed in &mut self.windows {
+            managed.title = managed.window.title();
+        }
         self.rebuild_entries();
         self.drop_hint();
         self.sign_rest = None;

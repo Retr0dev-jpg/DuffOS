@@ -6,3 +6,5 @@ publish.workspace = true
 description = "The contract between the DuffOS kernel and the programs: system calls, their structures, error codes."
 
 [dependencies]
+# The words of the errors.
+duffos-lang = { path = "../lang" }

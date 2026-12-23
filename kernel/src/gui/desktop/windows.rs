@@ -9,6 +9,8 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::sync::atomic::Ordering;
 
+use duffos_lang::tr;
+
 use super::geometry::{FRAME_BUTTONS, FrameButton, Hit};
 use super::menus::MenuOwner;
 use super::mouse::Drag;
@@ -288,7 +290,7 @@ impl Desktop {
         let width = (frame.w - 2 * BORDER).max(1) as usize;
         let height = (frame.h - 2 * BORDER - TITLE_HEIGHT).max(1) as usize;
         if !self.windows[index].window.resize(width, height) {
-            self.show_notice("There is not enough memory to make this window larger.");
+            self.show_notice(tr("There is not enough memory to make this window larger."));
             return false;
         }
         self.damage_window(index);

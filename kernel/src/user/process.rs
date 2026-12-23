@@ -11,6 +11,7 @@ use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use duffos_abi::Error;
 use duffos_abi::layout::{HEAP_BASE, STACK_BYTES, STACK_TOP};
 
+use super::fault::Fault;
 use super::reap;
 use crate::gui::window::Window;
 use crate::mm::memmap::PAGE_SIZE;
@@ -29,16 +30,13 @@ pub(super) const OUTPUT_BYTES: usize = 16 * 1024;
 /// it is still wanted.
 pub(super) const WAIT_STEP_MS: u64 = 20;
 
-/// What the log says about how a program came to be ended by the system.
-pub type Reason = FixedString<160>;
-
 /// How a program came to its end.
 #[derive(Clone, Copy, Debug)]
 pub enum Ended {
     /// It ended by itself, with this code.
     Exited(i32),
     /// The system ended it because of what it did.
-    Faulted(Reason),
+    Faulted(Fault),
     /// It was ended from outside.
     Killed,
 }

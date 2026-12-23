@@ -60,6 +60,8 @@
 use core::fmt;
 use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
+use duffos_lang::{Say, Speaker, say};
+
 use super::image::KernelImage;
 use super::memmap::{PAGE_SIZE, PhysicalMemoryMap, RegionKind};
 use super::phys;
@@ -158,14 +160,20 @@ pub enum MapError {
     NotReady,
 }
 
+impl Say for MapError {
+    fn say(&self, to: &mut Speaker<'_>) -> fmt::Result {
+        match self {
+            MapError::OutOfMemory => say!(to, "out of physical memory"),
+            MapError::BadAddress => say!(to, "invalid address"),
+            MapError::UnsupportedLargePage => say!(to, "unexpected 1 GiB page"),
+            MapError::NotReady => say!(to, "page tables are not initialized"),
+        }
+    }
+}
+
 impl fmt::Display for MapError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            MapError::OutOfMemory => "out of physical memory",
-            MapError::BadAddress => "invalid address",
-            MapError::UnsupportedLargePage => "unexpected 1 GiB page",
-            MapError::NotReady => "page tables are not initialized",
-        })
+        self.say(&mut Speaker::english(f))
     }
 }
 

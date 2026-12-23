@@ -295,7 +295,7 @@ fn a_description_that_cannot_be_used_is_refused() {
     let sum_at = package.len() - 3 - SUM_BYTES;
     let sum = Sha256::of(&package[..sum_at]);
     package[sum_at..sum_at + SUM_BYTES].copy_from_slice(&sum);
-    assert_eq!(read(&package), Err(PackError::Description("it is not text".into())));
+    assert_eq!(read(&package), Err(PackError::Description("it is not text")));
     // `build` refuses what `read_head` would.
     let nameless = Description {
         name: String::new(),

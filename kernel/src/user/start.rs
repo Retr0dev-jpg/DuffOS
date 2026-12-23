@@ -12,6 +12,7 @@ use duffos_abi::Error;
 use duffos_abi::layout::STACK_BYTES;
 use duffos_exe::ExeError;
 use duffos_fs::FsError;
+use duffos_lang::{Plain, Say, Speaker, say};
 
 use super::process::{Memory, OUTPUT_BYTES, Pipe};
 use super::{BY_TASK, Child, LIMIT_PAGES, MAX_PROGRAMS, OPEN, PROCESSES, Process, STOPPING, loader, rescue, syscall};
@@ -58,29 +59,37 @@ pub enum StartError {
     Window(WindowError),
 }
 
-impl fmt::Display for StartError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+impl Say for StartError {
+    fn say(&self, to: &mut Speaker<'_>) -> fmt::Result {
         match self {
-            StartError::File(error) => write!(f, "{error}"),
-            StartError::Folder => f.write_str("it is a folder"),
-            StartError::Empty => f.write_str("it is not a DuffOS program: the file is empty"),
-            StartError::TooLarge => write!(
-                f,
-                "it is not a DuffOS program: the file is larger than {} MiB",
-                loader::MAX_FILE_BYTES >> 20
+            StartError::File(error) => error.say(to),
+            StartError::Folder => say!(to, "it is a folder"),
+            StartError::Empty => say!(to, "it is not a DuffOS program: the file is empty"),
+            StartError::TooLarge => say!(
+                to,
+                "it is not a DuffOS program: the file is larger than {most} MiB",
+                most = Plain(loader::MAX_FILE_BYTES >> 20)
             ),
             // It is a DuffOS program, and one for another DuffOS than this.
-            StartError::NotAProgram(error @ ExeError::WrongContract { .. }) => write!(f, "{error}"),
-            StartError::NotAProgram(error) => write!(f, "it is not a DuffOS program: {error}"),
-            StartError::Memory(error) => write!(f, "{error}"),
-            StartError::Task(error) => write!(f, "{error}"),
-            StartError::TooManyPrograms => write!(f, "{MAX_PROGRAMS} programs are running already; end one first"),
-            StartError::ArgumentsTooLong => f.write_str("what is passed to it is too long"),
-            StartError::ShuttingDown => f.write_str("the system is shutting down"),
-            StartError::Unavailable => f.write_str("this system cannot run programs (see the log of its start)"),
-            StartError::BadWindow => f.write_str("it is not a DuffOS program: its note asks for a window of no size"),
-            StartError::Window(error) => write!(f, "{error}"),
+            StartError::NotAProgram(error @ ExeError::WrongContract { .. }) => error.say(to),
+            StartError::NotAProgram(error) => say!(to, "it is not a DuffOS program: {error}", error = error),
+            StartError::Memory(error) => error.say(to),
+            StartError::Task(error) => error.say(to),
+            StartError::TooManyPrograms => {
+                say!(to, "{most} programs are running already; end one first", most = Plain(MAX_PROGRAMS))
+            }
+            StartError::ArgumentsTooLong => say!(to, "what is passed to it is too long"),
+            StartError::ShuttingDown => say!(to, "the system is shutting down"),
+            StartError::Unavailable => say!(to, "this system cannot run programs (see the log of its start)"),
+            StartError::BadWindow => say!(to, "it is not a DuffOS program: its note asks for a window of no size"),
+            StartError::Window(error) => error.say(to),
         }
+    }
+}
+
+impl fmt::Display for StartError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.say(&mut Speaker::english(f))
     }
 }
 

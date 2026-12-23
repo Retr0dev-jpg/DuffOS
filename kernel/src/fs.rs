@@ -22,6 +22,7 @@ use duffos_fs::block::{BlockError, Partition};
 use duffos_fs::fat32::Fat32;
 use duffos_fs::upkeep::{self, Due, Room, Upkeep};
 use duffos_fs::{FileSystem, FsError, Metadata, Timestamp, VolumeInfo, WriteMode};
+use duffos_lang::{locale, tf, tr};
 
 use crate::drivers::disk::{DiskRef, InUse};
 use crate::gui::desktop::{self, Notification};
@@ -270,13 +271,20 @@ fn tell_that_it_is_full(free_bytes: u64) {
     const MB: u64 = 1024 * KB;
     let free = match free_bytes {
         0 => None,
-        bytes if bytes < MB => Some(format!("{} KB are free. ", bytes.div_ceil(KB))),
-        bytes => Some(format!("{}.{} MB are free. ", bytes / MB, bytes % MB * 10 / MB)),
+        bytes if bytes < MB => Some(tf!("{count} KB are free.", count = bytes.div_ceil(KB))),
+        bytes => Some(tf!("{count} MB are free.", count = locale().decimal(bytes * 10 / MB))),
     };
-    desktop::notify(Notification {
-        title: if free.is_some() { "The disk is nearly full" } else { "The disk is full" },
-        text: &format!("{}Emptying the Recycle Bin makes room.", free.unwrap_or_default()),
-    });
+    let advice = tr("Emptying the Recycle Bin makes room.");
+    match free {
+        Some(free) => desktop::notify(Notification {
+            title: tr("The disk is nearly full"),
+            text: &format!("{free} {advice}"),
+        }),
+        None => desktop::notify(Notification {
+            title: tr("The disk is full"),
+            text: advice,
+        }),
+    }
 }
 
 /// Lists a folder.
@@ -297,6 +305,24 @@ pub fn info() -> Result<VolumeInfo, FsError> {
 /// Reads from a file starting at `offset`; returns the number of bytes read.
 pub fn read_at(path: &str, offset: u64, buffer: &mut [u8]) -> Result<usize, FsError> {
     read_only(|root| root.read_at(path, offset, buffer))
+}
+
+/// Reads the first `size` bytes of a file, or all of it if it has less. For
+/// files that the kernel can do without: where there is no memory for one,
+/// that is an error and nothing worse.
+pub fn read_first(path: &str, size: usize) -> Result<Vec<u8>, FsError> {
+    let mut bytes = Vec::new();
+    bytes.try_reserve_exact(size).map_err(|_| FsError::NoMemory)?;
+    bytes.resize(size, 0);
+    let mut length = 0;
+    while length < bytes.len() {
+        match read_at(path, length as u64, &mut bytes[length..])? {
+            0 => break,
+            count => length += count,
+        }
+    }
+    bytes.truncate(length);
+    Ok(bytes)
 }
 
 /// Writes `data` to a file, creating it if necessary.

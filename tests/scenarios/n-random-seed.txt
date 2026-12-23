@@ -17,10 +17,10 @@ wait-serial "shell| knock: random numbers: " 20
 wait-serial "shell? /> " 20
 reject-serial "THE SAME NUMBERS"
 line "cat \"/System/random seed\""
-wait-serial "shell| cat: /System/random seed: unsupported volume (no program may read this file)" 20
+wait-serial "shell| cat: /System/random seed: not allowed (no program may read this file)" 20
 wait-serial "shell? /> " 20
 line "cat /system/RANDOM~1"
-wait-serial "shell| cat: /system/RANDOM~1: unsupported volume (no program may read this file)" 20
+wait-serial "shell| cat: /system/RANDOM~1: not allowed (no program may read this file)" 20
 wait-serial "shell? /> " 20
 # Nor can the File Explorer give it another name, under which it could be read.
 mouse-to 425 357

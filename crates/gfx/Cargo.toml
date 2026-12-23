@@ -22,6 +22,8 @@ duffos-kcore = { path = "../kcore" }
 duffos-abi = { path = "../abi" }
 # The text a text field holds.
 duffos-text = { path = "../text" }
+# The words of the menu for editing text.
+duffos-lang = { path = "../lang" }
 # Wipes a password from memory in a way the compiler does not leave out
 # because nobody reads it any more. Pinned like whatever keeps secrets.
 # "alloc" is for the text that comes from the clipboard.

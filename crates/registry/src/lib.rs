@@ -45,6 +45,8 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt;
 
+use duffos_lang::{Plain, Say, Speaker, say};
+
 pub use key::KeyError;
 pub use search::TextSearch;
 pub use value::{Value, ValueError};
@@ -166,16 +168,20 @@ impl From<ValueError> for Error {
     }
 }
 
+impl Say for Error {
+    fn say(&self, to: &mut Speaker<'_>) -> fmt::Result {
+        match self {
+            Error::Key(error) => error.say(to),
+            Error::Value(error) => error.say(to),
+            Error::BranchFull => say!(to, "the branch holds {most} values already", most = Plain(MAX_BRANCH_VALUES)),
+            Error::NotAllowed => say!(to, "a program can only change the keys under its own branch"),
+        }
+    }
+}
+
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Error::Key(error) => write!(f, "{error}"),
-            Error::Value(error) => write!(f, "{error}"),
-            Error::BranchFull => write!(f, "the branch holds {MAX_BRANCH_VALUES} values already"),
-            Error::NotAllowed => {
-                f.write_str("a program can only change the keys under its own branch")
-            }
-        }
+        self.say(&mut Speaker::english(f))
     }
 }
 

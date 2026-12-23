@@ -7,7 +7,8 @@
 //! * [`fat32`]: the FAT32 file system driver (read and write, long names),
 //! * [`upkeep`]: when a mounted volume is looked after without being asked,
 //! * [`path`]: path syntax (`/` separated, `.` and `..`),
-//! * [`crc`]: the checksum of what is on a disk.
+//! * [`crc`]: the checksum of what is on a disk,
+//! * [`words`]: the reasons that stand in an error.
 //!
 //! The crate knows nothing about the kernel: it only needs an allocator. That
 //! lets `cargo test` run it on the host, where the FAT32 driver is checked
@@ -27,12 +28,14 @@ pub mod mbr;
 pub mod path;
 pub mod probe;
 pub mod upkeep;
+pub mod words;
 
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt;
 
 use block::BlockError;
+use duffos_lang::{Say, Speaker, Word, say};
 
 /// A calendar date and time, as stored with files.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -67,8 +70,9 @@ impl fmt::Display for Timestamp {
     }
 }
 
-/// Errors reported by file system operations. The `Display` text is what the
-/// user sees in the command prompt and the file explorer.
+/// Errors reported by file system operations. The user sees them in the
+/// command prompt and in the windows of programs. A reason that goes with one
+/// is marked in [`words`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FsError {
     /// The path does not name an existing file or folder.
@@ -96,6 +100,10 @@ pub enum FsError {
     /// The file ends before the place that was asked for, in an operation
     /// that does not make files longer.
     BeyondEnd,
+    /// The system does not let this program do it.
+    NotAllowed(&'static str),
+    /// There is not enough memory to do it.
+    NoMemory,
     /// The on-disk structures are inconsistent.
     Corrupt(&'static str),
     /// The volume is not something this driver can use.
@@ -106,26 +114,34 @@ pub enum FsError {
     NotMounted,
 }
 
+impl Say for FsError {
+    fn say(&self, to: &mut Speaker<'_>) -> fmt::Result {
+        match *self {
+            FsError::NotFound => say!(to, "no such file or folder"),
+            FsError::NotAFolder => say!(to, "not a folder"),
+            FsError::IsAFolder => say!(to, "is a folder"),
+            FsError::AlreadyExists => say!(to, "already exists"),
+            FsError::FolderNotEmpty => say!(to, "folder is not empty"),
+            FsError::InvalidName => say!(to, "invalid name"),
+            FsError::NameTooLong => say!(to, "name is too long"),
+            FsError::RootFolder => say!(to, "not possible for the root folder"),
+            FsError::IntoItself => say!(to, "a folder cannot be moved into itself"),
+            FsError::NoSpace => say!(to, "no space left"),
+            FsError::FileTooLarge => say!(to, "file would be larger than 4 GiB"),
+            FsError::BeyondEnd => say!(to, "beyond the end of the file"),
+            FsError::NotAllowed(why) => say!(to, "not allowed ({why})", why = Word(why)),
+            FsError::NoMemory => say!(to, "not enough memory"),
+            FsError::Corrupt(what) => say!(to, "file system is damaged ({what})", what = Word(what)),
+            FsError::Unsupported(what) => say!(to, "unsupported volume ({what})", what = Word(what)),
+            FsError::Disk(error) => say!(to, "disk error ({error})", error = error),
+            FsError::NotMounted => say!(to, "no file system is mounted"),
+        }
+    }
+}
+
 impl fmt::Display for FsError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            FsError::NotFound => f.write_str("no such file or folder"),
-            FsError::NotAFolder => f.write_str("not a folder"),
-            FsError::IsAFolder => f.write_str("is a folder"),
-            FsError::AlreadyExists => f.write_str("already exists"),
-            FsError::FolderNotEmpty => f.write_str("folder is not empty"),
-            FsError::InvalidName => f.write_str("invalid name"),
-            FsError::NameTooLong => f.write_str("name is too long"),
-            FsError::RootFolder => f.write_str("not possible for the root folder"),
-            FsError::IntoItself => f.write_str("a folder cannot be moved into itself"),
-            FsError::NoSpace => f.write_str("no space left"),
-            FsError::FileTooLarge => f.write_str("file would be larger than 4 GiB"),
-            FsError::BeyondEnd => f.write_str("beyond the end of the file"),
-            FsError::Corrupt(what) => write!(f, "file system is damaged ({what})"),
-            FsError::Unsupported(what) => write!(f, "unsupported volume ({what})"),
-            FsError::Disk(error) => write!(f, "disk error ({error})"),
-            FsError::NotMounted => f.write_str("no file system is mounted"),
-        }
+        self.say(&mut Speaker::english(f))
     }
 }
 

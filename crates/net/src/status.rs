@@ -5,6 +5,8 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt;
 
+use duffos_lang::{t, tf, tr};
+
 use crate::addr::{Ipv4, Mac, mask_of};
 
 /// How far the network has come.
@@ -209,18 +211,19 @@ impl Status {
         }
     }
 
-    /// One line for the sign in the taskbar.
+    /// One line for the sign in the taskbar, in the language in use.
     pub fn hint(&self) -> String {
-        match (self.state, self.address) {
-            (State::Connected, Some(address)) => alloc::format!("Connected: {address}"),
-            (State::Connected, None) => String::from("Connected"),
-            (State::NoAddress, _) if self.released => String::from("No address: it was given back"),
-            (State::NoAddress, _) if self.automatic => String::from("No address yet: asking a DHCP server"),
-            (State::NoAddress, _) => String::from("No address yet"),
-            (State::NoCable, _) => String::from("The network cable is out"),
-            (State::NoAdapter, _) if self.wifi_unused => String::from("No network: DuffOS has no driver for Wi-Fi"),
-            (State::NoAdapter, _) => String::from("No network adapter"),
-        }
+        let words = match (self.state, self.address) {
+            (State::Connected, Some(address)) => return tf!("Connected: {address}", address = address),
+            (State::Connected, None) => t!("Connected"),
+            (State::NoAddress, _) if self.released => t!("No address: it was given back"),
+            (State::NoAddress, _) if self.automatic => t!("No address yet: asking a DHCP server"),
+            (State::NoAddress, _) => t!("No address yet"),
+            (State::NoCable, _) => t!("The network cable is out"),
+            (State::NoAdapter, _) if self.wifi_unused => t!("No network: DuffOS has no driver for Wi-Fi"),
+            (State::NoAdapter, _) => t!("No network adapter"),
+        };
+        String::from(tr(words))
     }
 }
 

@@ -7,6 +7,7 @@
 
 use duffos_abi::layout::{IMAGE_BASE, PAGE_SIZE};
 use duffos_kcore::speculation::barrier;
+use duffos_lang::t;
 
 use crate::manifest::Manifest;
 use crate::{BUILT_HEADER_BYTES, ExeError, MAX_NOTE_BYTES, NOTE_NAME, NOTE_TYPE, Segment};
@@ -71,49 +72,49 @@ impl Header {
             return Err(ExeError::NotElf);
         }
         if file.len() < HEADER_BYTES {
-            return Err(ExeError::Truncated("its header is complete"));
+            return Err(ExeError::Truncated(t!("its header is complete")));
         }
         if file[4] != CLASS_64 {
-            return Err(ExeError::WrongKind("not a 64-bit executable"));
+            return Err(ExeError::WrongKind(t!("not a 64-bit executable")));
         }
         if file[5] != DATA_LITTLE_ENDIAN {
-            return Err(ExeError::WrongKind("made for a processor that stores numbers the other way round"));
+            return Err(ExeError::WrongKind(t!("made for a processor that stores numbers the other way round")));
         }
         if u16_at(file, 18) != MACHINE_X86_64 {
-            return Err(ExeError::WrongKind("made for another kind of processor"));
+            return Err(ExeError::WrongKind(t!("made for another kind of processor")));
         }
         match u16_at(file, 16) {
             TYPE_EXECUTABLE => {}
             TYPE_SHARED => {
                 return Err(ExeError::WrongKind(
-                    "made to be loaded at any address, and DuffOS programs are linked to a fixed one",
+                    t!("made to be loaded at any address, and DuffOS programs are linked to a fixed one"),
                 ));
             }
-            _ => return Err(ExeError::WrongKind("not a program but a part of one")),
+            _ => return Err(ExeError::WrongKind(t!("not a program but a part of one"))),
         }
         if file[6] != 1 || u32_at(file, 20) != 1 {
-            return Err(ExeError::BadHeader("unknown version of the format"));
+            return Err(ExeError::BadHeader(t!("unknown version of the format")));
         }
         if usize::from(u16_at(file, 52)) != HEADER_BYTES {
-            return Err(ExeError::BadHeader("wrong size of the header"));
+            return Err(ExeError::BadHeader(t!("wrong size of the header")));
         }
         let program_headers = usize::from(u16_at(file, 56));
         if program_headers == 0 {
             return Err(ExeError::NothingToLoad);
         }
         if usize::from(u16_at(file, 54)) != PROGRAM_HEADER_BYTES {
-            return Err(ExeError::BadHeader("wrong size of a program header"));
+            return Err(ExeError::BadHeader(t!("wrong size of a program header")));
         }
         if program_headers > MAX_PROGRAM_HEADERS {
-            return Err(ExeError::BadHeader("too many program headers"));
+            return Err(ExeError::BadHeader(t!("too many program headers")));
         }
         let program_header_offset =
-            usize::try_from(u64_at(file, 32)).map_err(|_| ExeError::Truncated("its program headers start"))?;
+            usize::try_from(u64_at(file, 32)).map_err(|_| ExeError::Truncated(t!("its program headers start")))?;
         let table_end = program_header_offset
             .checked_add(program_headers * PROGRAM_HEADER_BYTES)
-            .ok_or(ExeError::Truncated("its program headers end"))?;
+            .ok_or(ExeError::Truncated(t!("its program headers end")))?;
         if program_header_offset < HEADER_BYTES || table_end as u64 > file_len {
-            return Err(ExeError::Truncated("its program headers end"));
+            return Err(ExeError::Truncated(t!("its program headers end")));
         }
         Ok(Self {
             entry: u64_at(file, 24),
@@ -138,7 +139,7 @@ impl ProgramHeader {
     /// that the whole table lies inside the file.
     pub fn read(file: &[u8], header: &Header, index: usize) -> Result<Self, ExeError> {
         let at = Self::place(header, index);
-        let bytes = file.get(at..at + PROGRAM_HEADER_BYTES).ok_or(ExeError::Truncated("its program headers end"))?;
+        let bytes = file.get(at..at + PROGRAM_HEADER_BYTES).ok_or(ExeError::Truncated(t!("its program headers end")))?;
         barrier();
         Ok(Self::parse(bytes))
     }
@@ -166,7 +167,7 @@ impl ProgramHeader {
     pub fn notes(&self) -> Result<(u64, usize), ExeError> {
         match usize::try_from(self.file_size) {
             Ok(size) if size <= MAX_NOTE_BYTES => Ok((self.offset, size)),
-            _ => Err(ExeError::BadNote("it is longer than a note may be")),
+            _ => Err(ExeError::BadNote(t!("it is longer than a note may be"))),
         }
     }
 
@@ -188,15 +189,15 @@ impl ProgramHeader {
 
     /// The part to load that this header describes.
     pub fn segment(&self, file: &[u8]) -> Result<Segment, ExeError> {
-        let bytes = self.bytes(file, "one of the parts to load ends")?;
+        let bytes = self.bytes(file, t!("one of the parts to load ends"))?;
         if self.file_size > self.memory_size {
-            return Err(ExeError::BadHeader("a part holds more in the file than it takes in memory"));
+            return Err(ExeError::BadHeader(t!("a part holds more in the file than it takes in memory")));
         }
         if self.address.checked_add(self.memory_size).is_none() {
             return Err(ExeError::OutsideUserSpace { address: self.address });
         }
         if self.flags & FLAG_READ == 0 && self.flags & (FLAG_WRITE | FLAG_EXECUTE) == 0 {
-            return Err(ExeError::BadHeader("a part to load that may not be used at all"));
+            return Err(ExeError::BadHeader(t!("a part to load that may not be used at all")));
         }
         Ok(Segment {
             address: self.address,
@@ -210,7 +211,7 @@ impl ProgramHeader {
 
     /// Looks through the notes this header names for the one of DuffOS.
     pub fn find_note<'a>(&self, file: &'a [u8]) -> Result<Option<Manifest<'a>>, ExeError> {
-        let notes = self.bytes(file, "its notes end")?;
+        let notes = self.bytes(file, t!("its notes end"))?;
         self.notes()?;
         match note_in(notes)? {
             Some((start, end)) => Ok(Some(manifest_in(&notes[start..end])?)),
@@ -230,11 +231,11 @@ pub fn note_in(notes: &[u8]) -> Result<Option<(usize, usize)>, ExeError> {
         let name_len = u32_at(note, 0) as usize;
         let contents_len = u32_at(note, 4) as usize;
         let kind = u32_at(note, 8);
-        let name_end = 12usize.checked_add(name_len).ok_or(ExeError::BadNote("a length is wrong"))?;
-        let contents_start = name_end.checked_next_multiple_of(4).ok_or(ExeError::BadNote("a length is wrong"))?;
-        let contents_end = contents_start.checked_add(contents_len).ok_or(ExeError::BadNote("a length is wrong"))?;
+        let name_end = 12usize.checked_add(name_len).ok_or(ExeError::BadNote(t!("a length is wrong")))?;
+        let contents_start = name_end.checked_next_multiple_of(4).ok_or(ExeError::BadNote(t!("a length is wrong")))?;
+        let contents_end = contents_start.checked_add(contents_len).ok_or(ExeError::BadNote(t!("a length is wrong")))?;
         if contents_end > note.len() {
-            return Err(ExeError::BadNote("it ends after the part of the file that holds it"));
+            return Err(ExeError::BadNote(t!("it ends after the part of the file that holds it")));
         }
         barrier();
         if &note[12..name_end] == NOTE_NAME && kind == NOTE_TYPE {
@@ -249,7 +250,7 @@ pub fn note_in(notes: &[u8]) -> Result<Option<(usize, usize)>, ExeError> {
 pub fn manifest_in(text: &[u8]) -> Result<Manifest<'_>, ExeError> {
     match core::str::from_utf8(text) {
         Ok(text) => Ok(Manifest::new(text)),
-        Err(_) => Err(ExeError::BadNote("its text is not valid UTF-8")),
+        Err(_) => Err(ExeError::BadNote(t!("its text is not valid UTF-8"))),
     }
 }
 

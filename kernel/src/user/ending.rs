@@ -5,18 +5,14 @@ use alloc::format;
 use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
-use core::fmt::Write;
 use core::sync::atomic::Ordering;
 
-use duffos_abi::layout::{STACK_BYTES, STACK_TOP};
-
-use super::process::Reason;
+use super::fault::Fault;
 use super::{BY_TASK, Ended, PROCESSES, Process, STOPPING, current, net};
 use crate::arch::cpu;
-use crate::arch::interrupts::{self, InterruptFrame, vector};
+use crate::arch::interrupts::InterruptFrame;
 use crate::klog::{log_fail, log_info, log_ok, log_warn};
 use crate::mm::memmap::PAGE_SIZE;
-use crate::mm::paging::{USER_BASE, USER_END};
 use crate::task::{self, TaskId};
 use crate::time;
 
@@ -81,70 +77,6 @@ pub fn at_border() {
     }
 }
 
-/// Describes what a program did that raised a CPU exception.
-fn describe_fault(frame: &InterruptFrame, address: u64) -> Reason {
-    let mut reason = Reason::new();
-    let rip = frame.rip;
-    match frame.vector {
-        vector::PAGE_FAULT => {
-            // Error code: bit 0 the page was there, bit 1 a write, bit 4
-            // the fetch of an instruction.
-            let present = frame.error_code & 1 != 0;
-            let action = if frame.error_code & 1 << 4 != 0 {
-                "run code at"
-            } else if frame.error_code & 1 << 1 != 0 {
-                "write to"
-            } else {
-                "read from"
-            };
-            let stack_bottom = STACK_TOP - STACK_BYTES;
-            let place = if address < PAGE_SIZE {
-                "which is a null pointer"
-            } else if !(USER_BASE..USER_END).contains(&address) {
-                "which is memory of the kernel"
-            } else if (stack_bottom - 0x10_0000..stack_bottom).contains(&address) {
-                "which lies below its stack: the stack is full"
-            } else if !present {
-                "which is memory it does not have"
-            } else if frame.error_code & 1 << 4 != 0 {
-                "which holds no code"
-            } else {
-                "which it may only read"
-            };
-            let _ = write!(reason, "it tried to {action} {address:#x}, {place} (page fault at instruction {rip:#x})");
-        }
-        0 => {
-            let _ = write!(reason, "it divided by zero, or the result of a division did not fit (instruction at {rip:#x})");
-        }
-        // The seventh, which reports a vector instruction that is not allowed,
-        // is switched off; if it came, it would mean the same.
-        6 | 7 => {
-            let _ = write!(
-                reason,
-                "it ran an instruction that does not exist or that programs may not use (invalid opcode at {rip:#x})"
-            );
-        }
-        // From the x87 unit and from SSE and AVX. Both only come if a program
-        // has changed what a new one finds in the control registers.
-        16 | 19 => {
-            let _ = write!(
-                reason,
-                "it did a floating-point calculation that it had asked to be stopped for (instruction at {rip:#x})"
-            );
-        }
-        13 => {
-            let _ = write!(
-                reason,
-                "it used an instruction or a part of the machine that is the kernel's alone (general protection fault at instruction {rip:#x})"
-            );
-        }
-        other => {
-            let _ = write!(reason, "{} at instruction {rip:#x}", interrupts::exception_name(other));
-        }
-    }
-    reason
-}
-
 /// Called for a CPU exception that was raised in ring 3: ends the program
 /// that raised it, and nothing else.
 pub fn fault(frame: &InterruptFrame) -> ! {
@@ -158,7 +90,7 @@ pub fn fault(frame: &InterruptFrame) -> ! {
     // SAFETY: as in `finish`; the exception came from ring 3, so no lock of
     // the kernel is held.
     unsafe { cpu::enable_interrupts() };
-    let reason = describe_fault(frame, address);
+    let reason = Fault::new(frame, address);
     if !process.quiet {
         log_warn!("Ended {} (program {}) — {reason}", process.name, process.id);
     }

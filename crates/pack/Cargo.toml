@@ -11,6 +11,8 @@ description = "The package of a DuffOS program (.duff): its format, the reader t
 std = []
 
 [dependencies]
+# The words of the errors.
+duffos-lang = { path = "../lang" }
 # Reads what the program in a package says about itself.
 duffos-exe = { path = "../exe" }
 # The ids of the programs of the system, and the key that puts a program

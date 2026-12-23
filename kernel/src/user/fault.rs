@@ -1,0 +1,121 @@
+//! What a program did that the processor stopped it for, and how that is said:
+//! in the log, in a notice, and to the program that waits for it.
+
+use core::fmt;
+
+use duffos_abi::layout::{STACK_BYTES, STACK_TOP};
+use duffos_lang::{Plain, Say, Speaker, Word, say, t};
+
+use crate::arch::interrupts::{self, InterruptFrame, vector};
+use crate::mm::memmap::PAGE_SIZE;
+use crate::mm::paging::{USER_BASE, USER_END};
+
+/// A CPU exception that a program raised.
+#[derive(Clone, Copy, Debug)]
+pub struct Fault {
+    vector: u64,
+    error_code: u64,
+    /// Where the instruction is that raised it.
+    instruction: u64,
+    /// What the instruction wanted, if the fault is about memory.
+    address: u64,
+}
+
+impl Fault {
+    /// What a frame says that came from a program. `address` is what the
+    /// processor names for a page fault.
+    pub fn new(frame: &InterruptFrame, address: u64) -> Self {
+        Self {
+            vector: frame.vector,
+            error_code: frame.error_code,
+            instruction: frame.rip,
+            address,
+        }
+    }
+
+    /// What a page fault was about, in two parts: what the program tried to do
+    /// at the address, and what there is.
+    fn page_fault(&self) -> (&'static str, &'static str) {
+        // Bit 0: the page was there. Bit 1: a write. Bit 4: the fetch of an
+        // instruction.
+        let is = |bit: u64| self.error_code & 1 << bit != 0;
+        let tried = if is(4) {
+            t!("run code at")
+        } else if is(1) {
+            t!("write to")
+        } else {
+            t!("read from")
+        };
+        let stack_bottom = STACK_TOP - STACK_BYTES;
+        let place = if self.address < PAGE_SIZE {
+            t!("which is a null pointer")
+        } else if !(USER_BASE..USER_END).contains(&self.address) {
+            t!("which is memory of the kernel")
+        } else if (stack_bottom - 0x10_0000..stack_bottom).contains(&self.address) {
+            t!("which lies below its stack: the stack is full")
+        } else if !is(0) {
+            t!("which is memory it does not have")
+        } else if is(4) {
+            t!("which holds no code")
+        } else {
+            t!("which it may only read")
+        };
+        (tried, place)
+    }
+}
+
+impl Say for Fault {
+    fn say(&self, to: &mut Speaker<'_>) -> fmt::Result {
+        let at = format_args!("{:#x}", self.instruction);
+        let at = Plain(at);
+        match self.vector {
+            vector::PAGE_FAULT => {
+                let (tried, place) = self.page_fault();
+                say!(
+                    to,
+                    "it tried to {act} {address}, {place} (page fault at instruction {at})",
+                    act = Word(tried),
+                    address = Plain(format_args!("{:#x}", self.address)),
+                    place = Word(place),
+                    at = at
+                )
+            }
+            0 => say!(
+                to,
+                "it divided by zero, or the result of a division did not fit (instruction at {at})",
+                at = at
+            ),
+            // The seventh, which reports a vector instruction that is not
+            // allowed, is switched off; if it came, it would mean the same.
+            6 | 7 => say!(
+                to,
+                "it ran an instruction that does not exist or that programs may not use (invalid opcode at {at})",
+                at = at
+            ),
+            // From the x87 unit and from SSE and AVX. Both only come if a
+            // program has changed what a new one finds in the control registers.
+            16 | 19 => say!(
+                to,
+                "it did a floating-point calculation that it had asked to be stopped for (instruction at {at})",
+                at = at
+            ),
+            13 => say!(
+                to,
+                "it used an instruction or a part of the machine that is the kernel's alone (general protection fault at instruction {at})",
+                at = at
+            ),
+            other => say!(
+                to,
+                "{exception} at instruction {at}",
+                exception = Plain(interrupts::exception_name(other)),
+                at = at
+            ),
+        }
+    }
+}
+
+impl fmt::Display for Fault {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.say(&mut Speaker::english(f))
+    }
+}

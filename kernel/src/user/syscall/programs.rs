@@ -3,20 +3,25 @@
 
 use alloc::sync::Arc;
 use alloc::vec::Vec;
+use core::fmt::Write;
 
 use duffos_abi::{Error, ExitInfo, call, ended};
+use duffos_lang::shown;
 
 use super::Outcome;
 use crate::apps::WindowError;
 use crate::arch::cpu;
 use crate::user::access::{bytes_in, check, copy_out, length, path_in};
 use crate::user::{self, Child, Ended, Process, loader};
+use crate::util::FixedString;
 
 /// Programs a program can have started and not let go of.
 const MAX_CHILDREN: usize = 8;
 /// How long a program that waits for another one to end then waits for the
 /// memory of that one to be given back, in milliseconds.
 const FREED_WAIT_MS: u64 = 5000;
+/// The room an [`ExitInfo`] has for the reason why a program was ended.
+const REASON_BYTES: usize = 160;
 
 pub(super) fn call(process: &Arc<Process>, number: u64, a: [u64; 6]) -> Outcome {
     let result = match number {
@@ -35,12 +40,14 @@ fn spawn(process: &Process, path: u64, path_len: u64, arguments: u64, arguments_
     if flags & !(SPAWN_CAPTURE | SPAWN_DETACHED) != 0 || flags == SPAWN_CAPTURE | SPAWN_DETACHED {
         return Err(Error::BadArgument);
     }
+    // Nothing from an earlier call is to be taken for the reason of this one.
+    process.set_detail(format_args!(""));
     let path = path_in(process, path, path_len)?;
     let arguments = bytes_in(process, arguments, arguments_len, loader::MAX_ARGUMENT_BYTES)?;
     // Why a program does not start is more than a code can say: the whole
     // sentence is kept for the program to ask for.
     let refused = |error: user::StartError| {
-        process.set_detail(format_args!("{error}"));
+        process.set_detail(format_args!("{}", shown(&error)));
         error.to_abi()
     };
     if flags & SPAWN_DETACHED != 0 {
@@ -92,13 +99,16 @@ fn wait(process: &Process, id: u64, milliseconds: u64, info: u64) -> Result<u64,
             code: 0,
             reason_len: 0,
             reserved: 0,
-            reason: [0; 160],
+            reason: [0; REASON_BYTES],
         };
         match how {
             Ended::Exited(code) => record.code = code,
             Ended::Killed => record.kind = ended::KILLED,
-            Ended::Faulted(reason) => {
+            Ended::Faulted(fault) => {
                 record.kind = ended::FAULTED;
+                // For the program to show, as it does what it says itself.
+                let mut reason = FixedString::<REASON_BYTES>::new();
+                let _ = write!(reason, "{}", shown(&fault));
                 let text = reason.as_str().as_bytes();
                 record.reason[..text.len()].copy_from_slice(text);
                 record.reason_len = text.len() as u32;

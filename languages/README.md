@@ -6,14 +6,18 @@ tag (`it`, `pt-br`), and a folder of the same name in the repository of the
 programs, for the texts that are only in their sources. Adding one needs no
 code.
 
-Nothing reads these files yet: the desktop and the programs still show their
-English texts, whatever `system/language` says.
+On the volume the two are one folder, `/System/Languages/<tag>`; where both have
+a file of the same name, the lines of both are in it. The language in use is the
+one that `system/language` in the registry names: `reg set system/language = it`
+at the prompt. The desktop reads `common.txt` and `system.txt`, a program
+`common.txt` and the file with its id. A program that is installed from a package
+brings its texts itself, as `languages/<tag>.txt` in its folder.
 
 | File | What is in it |
 |---|---|
 | `language.txt` | What the language is called, and how it writes dates and numbers. It is only here, and the Italian one is the example: what each line means is said there. |
-| `common.txt` | Texts that more than one program shows, or that the desktop and a program show |
-| `system.txt` | Texts only the desktop shows, and names of programs |
+| `common.txt` | Texts that more than one program shows, or that the desktop and a program show, and names of programs |
+| `system.txt` | Texts only the desktop shows |
 | `<id>.txt` | Texts only the program with this id shows |
 
 But for `language.txt`, a line is a text and its translation:

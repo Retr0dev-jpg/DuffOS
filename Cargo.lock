@@ -137,6 +137,9 @@ dependencies = [
 [[package]]
 name = "duffos-abi"
 version = "0.6.0"
+dependencies = [
+ "duffos-lang",
+]
 
 [[package]]
 name = "duffos-boot"
@@ -162,6 +165,7 @@ version = "0.6.0"
 dependencies = [
  "duffos-abi",
  "duffos-kcore",
+ "duffos-lang",
 ]
 
 [[package]]
@@ -177,6 +181,7 @@ name = "duffos-fs"
 version = "0.6.0"
 dependencies = [
  "duffos-kcore",
+ "duffos-lang",
  "fatfs",
 ]
 
@@ -186,6 +191,7 @@ version = "0.6.0"
 dependencies = [
  "duffos-abi",
  "duffos-kcore",
+ "duffos-lang",
  "duffos-text",
  "noto-sans-mono-bitmap",
  "zeroize",
@@ -206,6 +212,7 @@ dependencies = [
  "duffos-fs",
  "duffos-gfx",
  "duffos-kcore",
+ "duffos-lang",
  "duffos-net",
  "duffos-pack",
  "duffos-random",
@@ -221,12 +228,16 @@ version = "0.6.0"
 [[package]]
 name = "duffos-net"
 version = "0.6.0"
+dependencies = [
+ "duffos-lang",
+]
 
 [[package]]
 name = "duffos-pack"
 version = "0.6.0"
 dependencies = [
  "duffos-exe",
+ "duffos-lang",
  "duffos-registry",
 ]
 
@@ -243,6 +254,7 @@ name = "duffos-registry"
 version = "0.6.0"
 dependencies = [
  "duffos-kcore",
+ "duffos-lang",
  "duffos-net",
 ]
 
@@ -255,6 +267,7 @@ dependencies = [
  "duffos-fs",
  "duffos-gfx",
  "duffos-kcore",
+ "duffos-lang",
  "duffos-net",
  "duffos-pack",
  "duffos-registry",
