@@ -46,6 +46,8 @@ pub struct Line {
     pub sent_by_server: usize,
     /// The line ends after so many bytes.
     pub cut_after: Option<usize>,
+    /// So often something can be sent, and then no more.
+    pub sends_left: usize,
     /// The server takes nothing in, and says nothing.
     pub dead: bool,
     pub now_ms: u64,
@@ -67,6 +69,7 @@ impl Line {
             went: 0,
             sent_by_server: 0,
             cut_after: None,
+            sends_left: usize::MAX,
             dead: false,
             now_ms: 1000,
             is_open: false,
@@ -117,6 +120,13 @@ impl Wire for Line {
 
     fn send(&mut self, bytes: &[u8]) -> Result<(), WireError> {
         assert!(self.is_open, "nothing is connected");
+        if bytes.is_empty() {
+            return Ok(());
+        }
+        let Some(left) = self.sends_left.checked_sub(1) else {
+            return Err(gone());
+        };
+        self.sends_left = left;
         self.went += bytes.len();
         if self.dead || self.complaint.is_some() {
             return Ok(());
@@ -171,6 +181,11 @@ impl Wire for Line {
     }
 }
 
+/// What is said of a line that nothing can be sent on any more.
+pub fn gone() -> WireError {
+    WireError::Failed(said!("the connection was cut before the end"))
+}
+
 /// A line that nothing can be sent on.
 pub struct Broken;
 
@@ -180,7 +195,7 @@ impl Wire for Broken {
     }
 
     fn send(&mut self, _: &[u8]) -> Result<(), WireError> {
-        Err(WireError::Failed(said!("the connection was cut before the end")))
+        Err(gone())
     }
 
     fn receive(&mut self, _: &mut [u8], _: u64) -> Result<usize, WireError> {

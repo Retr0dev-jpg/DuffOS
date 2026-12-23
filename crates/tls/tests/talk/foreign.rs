@@ -63,14 +63,19 @@ impl OpenSsl {
     /// Shows `certificate`, whose key is `key`, and answers a request for a
     /// page with one that says how it is encrypted.
     fn start(certificate: &str, key: &str, more: &[&str]) -> Self {
+        Self::with(certificate, key, &[&["-www"], more].concat())
+    }
+
+    /// Shows `certificate`, whose key is `key`, and sends what it is given.
+    fn with(certificate: &str, key: &str, more: &[&str]) -> Self {
         let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/certificates/");
         let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
         let mut child = Command::new("openssl")
-            .args(["s_server", "-www", "-certform", "DER", "-keyform", "DER", "-accept", &port.to_string()])
+            .args(["s_server", "-certform", "DER", "-keyform", "DER", "-accept", &port.to_string()])
             .args(["-cert", &format!("{folder}{certificate}.der"), "-key", &format!("{folder}{key}.key.der")])
             .args(["-cert_chain", &format!("{folder}middle.der")])
             .args(more)
-            .stdin(Stdio::null())
+            .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .spawn()
@@ -137,6 +142,32 @@ fn openssl_with_every_cipher_curve_and_key_of_tls_1_2() {
             }
         }
     }
+}
+
+#[test]
+#[ignore = "needs OpenSSL"]
+fn openssl_that_takes_new_keys_on_the_way() {
+    let mut server = OpenSsl::with("good", "p256", &["-tls1_3"]);
+    let mut socket = Socket::to(server.port);
+    let mut session = Session::connect(&mut socket, "files.lab", &trust(), NOW, 10_000).unwrap();
+    let mut keyboard = server.child.stdin.take().unwrap();
+    // It takes what it finds at once for one order or one piece of text, so
+    // each has to be there whole and alone.
+    let mut write = |text: &str| {
+        keyboard.write_all(text.as_bytes()).unwrap();
+        std::thread::sleep(Duration::from_millis(700));
+    };
+    // "k": the server takes a new key. "K": it wants one of the client as
+    // well, which it gets with the next thing that is sent.
+    for order in ["k\n", "K\n", "k\n", "K\n"] {
+        session.send(&mut socket, b"hello\n").unwrap();
+        write(order);
+        write("here\n");
+        let mut buffer = [0; 100];
+        assert_eq!(session.receive(&mut socket, &mut buffer, 10_000), Ok(5));
+        assert_eq!(buffer[..5], *b"here\n");
+    }
+    session.end(&mut socket).unwrap();
 }
 
 #[test]

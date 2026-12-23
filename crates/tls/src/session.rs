@@ -45,7 +45,8 @@ pub struct Session {
     taken: usize,
     /// The server has said that nothing more comes.
     ended: bool,
-    /// One of the two has broken the rules, and there is no going on.
+    /// One of the two has broken the rules, or something could not be sent,
+    /// and there is no going on.
     failed: Option<TlsError>,
 }
 
@@ -141,12 +142,21 @@ impl Session {
             }
             self.plain.clear();
             self.taken = 0;
+            if let Some(error) = &self.failed {
+                return Err(error.clone());
+            }
             if self.ended {
                 return Ok(0);
             }
             let left_ms = end_ms.saturating_sub(wire.now_ms());
             self.take_in(wire, left_ms)?;
-            self.go_on(wire, None)?;
+            // What was in front of a mistake is right, and may be all that
+            // somebody waits for. The mistake is told next time.
+            if let Err(error) = self.go_on(wire, None)
+                && self.plain.is_empty()
+            {
+                return Err(error);
+            }
         }
     }
 
@@ -170,11 +180,19 @@ impl Session {
     }
 
     /// Does what there is to do with what has come, and the job, until there is
-    /// nothing left but to wait.
-    fn go_on(&mut self, wire: &mut dyn Wire, mut job: Option<Job<'_>>) -> Result<Stands, TlsError> {
+    /// nothing left but to wait. After an error there is no going on, whatever
+    /// it was: half of a record may have been sent, and what has come may have
+    /// been read and not been thrown away yet, which `rustls` does not expect.
+    fn go_on(&mut self, wire: &mut dyn Wire, job: Option<Job<'_>>) -> Result<Stands, TlsError> {
         if let Some(error) = &self.failed {
             return Err(error.clone());
         }
+        let stands = self.work(wire, job);
+        self.failed = stands.as_ref().err().cloned();
+        stands
+    }
+
+    fn work(&mut self, wire: &mut dyn Wire, mut job: Option<Job<'_>>) -> Result<Stands, TlsError> {
         loop {
             let UnbufferedStatus { mut discard, state } = self.tls.process_tls_records(&mut self.incoming);
             let mut stands = None;
@@ -221,9 +239,7 @@ impl Session {
                 Err(error) => {
                     self.incoming.drain(..discard);
                     self.say_why(wire);
-                    let error = broken(error);
-                    self.failed = Some(error.clone());
-                    return Err(error);
+                    return Err(broken(error));
                 }
             }
             self.incoming.drain(..discard);

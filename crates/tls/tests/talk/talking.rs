@@ -7,7 +7,7 @@ use rustls::version::{TLS12, TLS13};
 use rustls::{CipherSuite, NamedGroup};
 
 use crate::lab_tls::{self, Shown};
-use crate::line::{Answer, Line};
+use crate::line::{Answer, Line, gone};
 use crate::{BOTH, NOW, all, connect, mixed, row, showing, trust};
 
 /// The cryptography of the server, with this cipher and this curve alone.
@@ -150,7 +150,68 @@ fn a_line_that_ends_anywhere_is_never_taken_for_the_end() {
         for cut in (0..total).step_by(if cfg!(debug_assertions) { 7 } else { 1 }) {
             let mut line = Line::open(showing("good", versions), Answer::Whole(row(100)));
             line.cut_after = Some(cut);
-            assert_eq!(attempt(&mut line), Err(TlsError::CutOff), "after {cut} of {total}");
+            let came = attempt(&mut line);
+            // A signature has a byte more or less each time, and so has the
+            // whole: this may have been the end.
+            let expected = if line.sent_by_server > cut { Err(TlsError::CutOff) } else { Ok(row(100)) };
+            assert_eq!(came, expected, "after {cut} of {total}");
+        }
+    }
+}
+
+#[test]
+fn after_a_line_that_nothing_can_be_sent_on_there_is_no_going_on() {
+    for versions in [BOTH, &[&TLS12]] {
+        let mut agreed = 0;
+        for sends in 0..8 {
+            let mut line = Line::open(showing("good", versions), Answer::Echo);
+            line.sends_left = sends;
+            let gone = Err(TlsError::Wire(gone()));
+            let Ok(mut session) = connect(&mut line, "files.lab") else {
+                continue;
+            };
+            agreed += 1;
+            let (mut failed, mut buffer) = (None, [0; 100]);
+            for _ in 0..8 {
+                match session.send(&mut line, b"please") {
+                    // What came before it is there; nothing is waited for
+                    // after it, and nothing is sent any more.
+                    Err(error) => {
+                        assert_eq!(Err(&error), gone.as_ref());
+                        line.sends_left = usize::MAX;
+                        let went = *failed.get_or_insert(line.went);
+                        let before_ms = line.now_ms;
+                        assert_eq!(session.receive(&mut line, &mut buffer, 100).map(drop), gone);
+                        assert_eq!(session.end(&mut line), gone);
+                        assert_eq!((line.went, line.now_ms), (went, before_ms));
+                    }
+                    Ok(()) => assert_eq!(session.receive(&mut line, &mut buffer, 100), Ok(6)),
+                }
+            }
+            assert!(failed.is_some());
+        }
+        assert!(agreed > 3, "{agreed}");
+    }
+}
+
+#[test]
+fn what_came_before_a_mistake_is_handed_on() {
+    for versions in [BOTH, &[&TLS12]] {
+        let mut line = Line::open(showing("good", versions), Answer::Whole(row(100)));
+        let mut session = connect(&mut line, "files.lab").unwrap();
+        // The answer and the goodbye come together, and this is the end of
+        // the goodbye.
+        line.meddler = Some(Box::new(|_, bytes| {
+            if let Some(last) = bytes.last_mut() {
+                *last ^= 1;
+            }
+        }));
+        session.send(&mut line, b"please").unwrap();
+        let mut buffer = [0; 200];
+        assert_eq!(session.receive(&mut line, &mut buffer, 100), Ok(100));
+        assert!(buffer[..100] == row(100));
+        for _ in 0..2 {
+            assert!(matches!(session.receive(&mut line, &mut buffer, 100), Err(TlsError::Broken(_))));
         }
     }
 }
