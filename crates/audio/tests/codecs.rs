@@ -10,7 +10,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use duffos_audio::codec::{
-    Amp, Ask, Colour, Connection, Direction, Fault, Graph, Kind, Route, Use, commands, read, routes,
+    Amp, Ask, Colour, Connection, Direction, Fault, Graph, Kind, Route, Use, commands, read, routes, silence,
 };
 use duffos_audio::hda::Formats;
 use duffos_audio::level;
@@ -20,6 +20,13 @@ macro_rules! dump {
         Codec::new(include_str!(concat!("dumps/", $name, ".txt")))
     };
 }
+
+/// The number of a node has seven bits. With the eighth a command means something
+/// else, and nobody answers it.
+const NAMED: u8 = 0x80;
+
+/// What a pin does that was never told anything: it plays and records.
+const UNTOLD: u8 = 0x60;
 
 /// A codec that answers what is in a dump. It also remembers what it is told,
 /// and knows from that what is heard where: [`Codec::heard`]. It works that out
@@ -41,6 +48,9 @@ struct Codec {
 impl Ask for Codec {
     fn ask(&mut self, node: u8, verb: u32) -> Option<u32> {
         assert!(verb < 1 << 20, "{verb:X} is no verb");
+        if node >= NAMED {
+            return None;
+        }
         self.asked += 1;
         if self.patience.is_some_and(|patience| self.asked > patience) {
             return None;
@@ -80,7 +90,7 @@ impl Codec {
     fn nodes(&self) -> impl Iterator<Item = u8> {
         let below = self.parameter(self.group(), 0x04);
         let first = below >> 16 & 0xFF;
-        (first.max(1)..(first + (below & 0xFF)).min(256)).map(|node| node as u8)
+        (first.max(1)..(first + (below & 0xFF)).min(NAMED.into())).map(|node| node as u8)
     }
 
     fn inputs(&self, node: u8) -> Vec<u8> {
@@ -170,7 +180,7 @@ impl Codec {
             0 => vec![(node, 0)],
             2 => (0..self.inputs(node).len()).flat_map(|input| self.heard_by(node, input, side, &trail)).collect(),
             3 => self.heard_by(node, self.selected.get(&node).copied().unwrap_or(0), side, &trail),
-            4 if self.pins.get(&node).unwrap_or(&0) & 0x20 != 0 => {
+            4 if self.pins.get(&node).unwrap_or(&UNTOLD) & 0x20 != 0 => {
                 return self.gain(node, false, 0, side).map(|gain| (node, gain)).into_iter().collect();
             }
             _ => Vec::new(),
@@ -195,7 +205,7 @@ impl Codec {
     /// What is heard at a pin that plays, or by a converter that records.
     fn heard(&self, node: u8) -> Vec<(u8, i32)> {
         let is_pin = self.parameter(node, 0x09) >> 20 & 0xF == 4;
-        let is_open = self.pins.get(&node).unwrap_or(&0) & 0x40 != 0;
+        let is_open = self.pins.get(&node).unwrap_or(&UNTOLD) & 0x40 != 0;
         let needs_outside = self.parameter(node, 0x0C) >> 16 & 1 != 0;
         if !self.is_awake(node) || (is_pin && (!is_open || (needs_outside && !self.outside.contains(&node)))) {
             return Vec::new();
@@ -243,6 +253,10 @@ fn check(mut codec: Codec, vendor: u32, outputs: &[&str], inputs: &[&str], digit
     assert_eq!(words(&found.inputs), inputs);
     assert_eq!(found.digital, digital);
 
+    // Every pin that plays, also the sockets that are left out, and microphones.
+    let players = graph.nodes.iter().filter(|node| node.pin.is_some_and(|pin| pin.caps.can_play()) && !node.caps.is_digital());
+    let players: Vec<u8> = players.map(|node| node.id).collect();
+    codec.tell_all(silence(&graph));
     for from in &found.outputs {
         for to in &found.outputs {
             codec.tell_all(commands(&graph, from, Use::On));
@@ -252,6 +266,11 @@ fn check(mut codec: Codec, vendor: u32, outputs: &[&str], inputs: &[&str], digit
                 let is_used = route == to;
                 listen(&codec, route, is_used, route.pin, route.converter, 0);
             }
+            if let Some(level) = to.level {
+                codec.tell(level.command(100, false));
+            }
+            let heard = players.iter().filter(|&&pin| !codec.heard(pin).is_empty());
+            assert_eq!(heard.collect::<Vec<_>>(), [&to.pin]);
             codec.tell_all(commands(&graph, to, Use::Silent));
         }
     }
@@ -462,6 +481,10 @@ fn what_a_pin_is_told() {
     assert_eq!(told[..4], [(1, 0x7_0500), (8, 0x7_0500), (0x18, 0x7_0500), (0x23, 0x7_0500)]);
     assert_eq!(told[4..], [(0x23, 0x7_0100), (8, 0x3_7080), (0x18, 0x3_7002), (0x18, 0x7_0724)]);
     assert_eq!(commands(&graph, &found.inputs[1], Use::Silent), [(0x18, 0x7_0700)]);
+    // At the start all pins are off, also those that nothing hangs on.
+    let told = silence(&graph);
+    assert_eq!(told[..4], [(1, 0x7_0500), (0x12, 0x7_0700), (0x14, 0x3_B080), (0x14, 0x7_0700)]);
+    assert_eq!(told.iter().filter(|told| told.1 == 0x7_0700).count(), 9);
     // A way that belongs to another codec does no harm.
     let other = read(&mut dump!("qemu-output")).unwrap();
     assert!(commands(&other, &found.outputs[1], Use::On).is_empty());
@@ -621,19 +644,43 @@ fn the_first_part_for_sound() {
     assert_eq!((graph.group, graph.nodes.len()), (3, 16));
 }
 
-/// 250 nodes in a row: every one of them is on the way.
+/// As many nodes in a row as there are numbers: every one of them is on the way.
 #[test]
 fn the_longest_way_there_is() {
-    let before: Vec<[u8; 1]> = (0..=255).map(|node: u8| [node.wrapping_sub(1)]).collect();
-    let mut nodes: Vec<(u8, u32, &[u8])> = (3..=254).map(|node| (node, SELECTOR, &before[usize::from(node)][..])).collect();
+    const LAST: u8 = NAMED - 1;
+    let before: Vec<[u8; 1]> = (0..=LAST).map(|node| [node.wrapping_sub(1)]).collect();
+    let mut nodes: Vec<(u8, u32, &[u8])> = (3..LAST).map(|node| (node, SELECTOR, &before[usize::from(node)][..])).collect();
     nodes.push((2, DAC, &[]));
-    nodes.push((255, PIN, &before[255]));
+    nodes.push((LAST, PIN, &before[usize::from(LAST)]));
     let mut codec = made(&nodes);
     let graph = read(&mut codec).unwrap();
     let route = &routes(&graph).outputs[0];
-    assert_eq!((route.steps.len(), route.converter), (253, 2));
+    assert_eq!((route.steps.len(), route.converter), (125, 2));
     codec.tell_all(commands(&graph, route, Use::On));
-    assert_eq!(codec.heard(255), [(2, 0)]);
+    assert_eq!(codec.heard(LAST), [(2, 0)]);
+}
+
+/// A codec that says it has more nodes than there are numbers for them. Those
+/// that exist are found; one that is asked for behind them would not answer.
+#[test]
+fn more_nodes_than_numbers() {
+    let mut whole = dump!("made-up-laptop");
+    let laptop = read(&mut whole).unwrap();
+    for below in [0x0002_007E, 0x0002_00FF, 0x0002_FFFF, 0x0000_00FF] {
+        let mut codec = dump!("made-up-laptop");
+        codec.answers.insert((1, 0xF_0004), below);
+        let graph = read(&mut codec).unwrap();
+        assert_eq!(graph.nodes.last().unwrap().id, 0x7F);
+        assert_eq!(routes(&graph), routes(&laptop));
+    }
+    // All of them behind the last number, and the group as well.
+    for (node, below) in [(1, 0x0080_0010), (1, 0x00FF_00FF)] {
+        let mut codec = dump!("made-up-laptop");
+        codec.answers.insert((node, 0xF_0004), below);
+        assert_eq!(read(&mut codec).map(|graph| graph.nodes), Ok(vec![]));
+    }
+    whole.answers.insert((0, 0xF_0004), 0x0080_0001);
+    assert_eq!(read(&mut whole), Err(Fault::NoSound));
 }
 
 #[test]
@@ -742,7 +789,7 @@ fn without_sense(rounds: usize) {
     let mut ways = 0;
     for _ in 0..rounds {
         let mut codec = Codec::default();
-        let most = if noise.below(50) == 0 { 250 } else { 30 };
+        let most = if noise.below(50) == 0 { 124 } else { 30 };
         let count = 2 + noise.below(most);
         let mut set = |node: u8, verb: u32, answer: u32| {
             codec.answers.insert((node, verb), answer);
@@ -753,7 +800,7 @@ fn without_sense(rounds: usize) {
         for which in [0x0D, 0x12] {
             set(1, 0xF_0000 | which, noise.next() << 1);
         }
-        for node in 2..=(count + 1).min(255) as u8 {
+        for node in 2..=(count + 1) as u8 {
             // Mostly what a way is made of, now and then anything.
             let kind = if noise.below(8) == 0 { noise.below(16) } else { [0, 1, 2, 3, 4, 4][noise.below(6) as usize] };
             let digital = u32::from(noise.below(8) == 0) << 9;

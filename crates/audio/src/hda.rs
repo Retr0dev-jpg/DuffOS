@@ -255,9 +255,14 @@ impl Formats {
     }
 }
 
+/// The numbers of nodes are all below this one. The bit above them says that the
+/// command names its node in another way, which this specification does not
+/// have: nothing answers such a command.
+pub const END_OF_NODES: u8 = 0x80;
+
 /// A command for the ring: a verb for a node of a codec.
 pub const fn command(codec: u8, node: u8, verb: u32) -> u32 {
-    (codec as u32 & 0xF) << 28 | (node as u32) << 20 | verb & 0xF_FFFF
+    (codec as u32 & 0xF) << 28 | ((node & (END_OF_NODES - 1)) as u32) << 20 | verb & 0xF_FFFF
 }
 
 /// What a codec said, out of the two words the ring has for it.
@@ -461,7 +466,8 @@ mod tests {
     #[test]
     fn commands_and_answers() {
         assert_eq!(command(2, 0x14, verb::parameter(verb::PIN)), 0x214F_000C);
-        assert_eq!(command(0xFF, 0xFF, u32::MAX), u32::MAX);
+        // Bit 27 stays free, whatever is asked for.
+        assert_eq!(command(0xFF, 0xFF, u32::MAX), 0xF7FF_FFFF);
         assert_eq!(Answer::new(0x1234, 0x3), Answer { codec: 3, value: 0x1234, reported_by: None });
         assert_eq!(Answer::new(0x0400_0000, 0x10), Answer { codec: 0, value: 0x0400_0000, reported_by: Some(1) });
         assert_eq!(Answer::new(u32::MAX, u32::MAX).reported_by, Some(63));

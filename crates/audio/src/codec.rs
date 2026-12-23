@@ -10,8 +10,9 @@
 //!   [`Graph`].
 //! * [`routes`] finds, for everything that can be heard with or spoken into, the
 //!   shortest way to a converter: a [`Route`].
-//! * [`commands`] says what the codec has to be told so that sound takes that
-//!   way and no other, and [`LevelAt::command`] how loud it should be.
+//! * [`silence`] says what the codec has to be told at the start so that nothing
+//!   is heard, [`commands`] so that sound takes one way and no other, and
+//!   [`LevelAt::command`] how loud it should be.
 //!
 //! The codec itself is behind the trait [`Ask`]. So all of this can be tried
 //! with the answers of a codec that is not there.
@@ -24,7 +25,7 @@ use alloc::collections::VecDeque;
 use alloc::vec::Vec;
 use core::fmt;
 
-use crate::hda::{Formats, verb};
+use crate::hda::{END_OF_NODES, Formats, verb};
 use crate::level;
 
 /// A codec that can be asked.
@@ -426,12 +427,13 @@ impl Asking<'_> {
         self.ask(node, verb::parameter(which))
     }
 
-    /// The numbers of the nodes below one. Those that no verb could name are
-    /// left out, and so is zero, which is the codec.
+    /// The numbers of the nodes below one. Those that no command could name are
+    /// left out: asking them would only be answered by silence, and the codec
+    /// would seem to be broken. So is zero, which is the codec.
     fn below(&mut self, node: u8) -> Result<impl Iterator<Item = u8> + use<>, Fault> {
         let answer = self.parameter(node, verb::NODES)?;
         let (first, count) = (answer >> 16 & 0xFF, answer & 0xFF);
-        Ok((first.max(1)..(first + count).min(0x100)).map(|id| id as u8))
+        Ok((first.max(1)..(first + count).min(END_OF_NODES.into())).map(|id| id as u8))
     }
 
     fn node(&mut self, id: u8, common: &Common) -> Result<Node, Fault> {
@@ -750,8 +752,9 @@ fn outputs(graph: &Graph) -> Vec<Route> {
         later.place == first.place && later.set() == first.set() && first.set() != Pin::ALONE
     });
 
-    // Those that have the least choice choose first, so that each gets a
-    // converter of its own if it can be done.
+    // Those that have the least choice choose first. So each gets a converter of
+    // its own if there are enough, except in nets where one would have to give
+    // way later. Sharing one is no fault: only one output is used at a time.
     let mut order: Vec<usize> = (0..found.len()).collect();
     order.sort_by_key(|&at| found[at].2.len());
     let mut taken = Vec::new();
@@ -783,6 +786,25 @@ fn inputs(graph: &Graph) -> Vec<Route> {
     pins.into_iter().filter_map(route).collect()
 }
 
+/// What a codec has to be told before the first of its ways is used, and again
+/// after every reset: that it wakes up, and that all of its pins are off.
+///
+/// What a pin does when power comes is up to the maker of the codec; many play
+/// by themselves. That would be heard at the pins no way begins at, such as the
+/// sockets for the back and the sides or a second loudspeaker, whenever they
+/// hang on the same converter as the pin that is used.
+pub fn silence(graph: &Graph) -> Vec<(u8, u32)> {
+    let pins = graph.nodes.iter().filter(|node| node.pin.is_some());
+    [(graph.group, verb::POWER_ON)].into_iter().chain(pins.flat_map(closing)).collect()
+}
+
+/// Switches a pin off, so that nothing goes out or comes in.
+fn closing(pin: &Node) -> impl Iterator<Item = (u8, u32)> + use<> {
+    let muted = pin.amp_out.filter(|amp| amp.can_mute).map(|_| verb::amplifier(None, 0, true));
+    let id = pin.id;
+    muted.into_iter().chain([verb::pin(0)]).map(move |verb| (id, verb))
+}
+
 /// What to do with a way.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Use {
@@ -798,22 +820,19 @@ pub enum Use {
 /// to the driver, and so is the time a codec needs to wake up.
 ///
 /// The ways of a loudspeaker and of headphones often have nodes in common. So
-/// the old one has to be made silent before the new one is used.
+/// the old one has to be made silent before the new one is used. All the other
+/// pins are off since [`silence`].
 pub fn commands(graph: &Graph, route: &Route, use_it: Use) -> Vec<(u8, u32)> {
     let Some(node) = graph.node(route.pin) else {
         return Vec::new();
     };
-    let is_output = route.steps.first().is_some_and(|step| step.node == route.pin);
     match use_it {
         // Only the pin, because the rest may be on another way as well. Its
         // switch for the amplifier outside of the codec stays, too: in many
         // codecs all pins have one and the same wire for that.
-        Use::Silent => {
-            let muted = node.amp_out.filter(|amp| is_output && amp.can_mute);
-            let muted = muted.map(|_| (node.id, verb::amplifier(None, 0, true)));
-            muted.into_iter().chain([(node.id, verb::pin(0))]).collect()
-        }
+        Use::Silent => closing(node).collect(),
         Use::On => {
+            let is_output = route.steps.first().is_some_and(|step| step.node == route.pin);
             let mut told = graph.waking(route);
             told.extend(graph.setting(route, is_output));
             told.extend(node.pin.iter().flat_map(|pin| pin.using(node.id, is_output)));
