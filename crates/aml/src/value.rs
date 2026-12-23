@@ -30,6 +30,8 @@ pub enum Value {
     Buffer(Vec<u8>),
     Package(Vec<Value>),
     /// Something that has no value of its own, such as a device or a method.
+    /// Inside of a package that a table has made it can be anything with a
+    /// name; what is answered has its value instead.
     Name(NodeId),
     /// A name in a package that led nowhere so far. It is looked for again
     /// whenever it is used, because a table that comes later may have it.

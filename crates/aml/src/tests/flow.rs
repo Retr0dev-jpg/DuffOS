@@ -167,6 +167,56 @@ fn a_name_in_a_package_may_come_further_down_in_the_table() {
 }
 
 #[test]
+fn a_name_in_a_package_shows_what_has_become_of_the_thing() {
+    let at = |of: &[u8], index: u64| op(op::DEREF_OF, &[&op(op::INDEX, &[of, &int(index), NOWHERE])]);
+    let things = [&def_name("NUMB", &int(7))[..], &def_name("BUFF", &buffer(&[1, 2, 3])), &def_name("LIST", &package(&[&name("NUMB"), &name("BUFF"), &package(&[&name("NUMB")])]))];
+    let change = all(&[&store(&int(9), &name("NUMB")), &store(&int(0x55), &op(op::INDEX, &[&name("BUFF"), ZERO, NOWHERE]))]);
+    let is = |number_: u64, first: u8| Value::Package(vec![number(number_), bytes(&[first, 2, 3]), Value::Package(vec![number(number_)])]);
+    // Whether a table or a method has made it.
+    let mut bench = Bench::new(&[
+        &all(&things),
+        &method("READ", 0, &[&change, &give(&op(op::ADD, &[&at(&name("LIST"), 0), &at(&at(&name("LIST"), 2), 0), NOWHERE]))]),
+    ]);
+    assert_eq!(bench.get("LIST"), is(7, 1));
+    assert_eq!(bench.get("READ"), number(18));
+    assert_eq!(bench.get("LIST"), is(9, 0x55));
+    assert_eq!(answer(&[&all(&things), &change, &give(&name("LIST"))]), Ok(is(9, 0x55)));
+    // A change in what the name leads to is one of the thing.
+    let through = store(&int(0x55), &op(op::INDEX, &[&at(&name("LIST"), 1), ZERO, NOWHERE]));
+    assert_eq!(answer(&[&all(&things), &through, &give(&name("BUFF"))]), Ok(bytes(&[0x55, 2, 3])));
+    // Another element in the place of the name is not.
+    let instead = store(&int(5), &op(op::INDEX, &[&name("LIST"), ZERO, NOWHERE]));
+    assert_eq!(answer(&[&all(&things), &instead, &give(&name("NUMB"))]), Ok(number(7)));
+    // What was read first does not change with what is read after it.
+    let order = op(op::SUBTRACT, &[&at(&name("LIST"), 0), &op(op::INCREMENT, &[&name("NUMB")]), NOWHERE]);
+    assert_eq!(answer(&[&all(&things), &give(&order)]), Ok(number(u64::MAX)));
+    // A copy has the values of its time.
+    assert_eq!(answer(&[&all(&things), &store(&name("LIST"), &local(0)), &change, &give(&local(0))]), Ok(is(7, 1)));
+}
+
+#[test]
+fn a_package_that_a_method_answers_with_keeps_the_values_of_its_names() {
+    // They lead to things that go with the method.
+    let made = [&def_name("MADE", &int(5))[..], &def_name("LIST", &package(&[&name("MADE"), &int(6)]))];
+    let mut bench = Bench::new(&[
+        &method("LSTS", 0, &[&all(&made), &give(&name("LIST"))]),
+        &method("LSTL", 0, &[&all(&made), &name("LIST")]),
+        &method("REFS", 0, &[&all(&made), &give(&op(op::REF_OF, &[&name("LIST")]))]),
+        &method("PART", 0, &[&all(&made), &give(&op(op::INDEX, &[&package(&[&name("LIST")]), ZERO, NOWHERE]))]),
+        &method("MAIN", 0, &[
+            &store(&call("LSTS", &[]), &local(0)),
+            &store(&call("LSTL", &[]), &local(1)),
+            &store(&op(op::DEREF_OF, &[&call("REFS", &[])]), &local(2)),
+            &store(&op(op::DEREF_OF, &[&call("PART", &[])]), &local(3)),
+            &give(&package(&[&local(0), &local(1), &local(2), &local(3)])),
+        ]),
+    ]);
+    let list = Value::Package(vec![number(5), number(6)]);
+    assert_eq!(bench.get("LSTS"), list);
+    assert_eq!(bench.get("MAIN"), Value::Package(vec![list; 4]));
+}
+
+#[test]
 fn one_table_goes_on_with_what_another_began() {
     let mut bench = Bench::new(&[&device("DEVI", &[&method("GIVE", 1, &[&give(&arg(0))])])]);
     let more = bench.load(&[&scope("\\DEVI", &[&method("TWIC", 1, &[&give(&op(op::ADD, &[&call("GIVE", &[&arg(0)]), &call("GIVE", &[&arg(0)]), NOWHERE]))])])]);

@@ -195,6 +195,18 @@ fn the_deepest_nesting_does_not_need_a_deep_stack() {
         let packages = (0..15).fold(package(&[]), |inner, _| package(&[&inner]));
         let program = [&store(&packages, &local(0))[..], &store(&local(0), DEBUG), &store(&local(0), &local(1)), &op(op::COPY_OBJECT, &[&local(1), &local(2)]), &give(&local(2))];
         assert!(answer(&program).is_ok());
+        // The same with names that lead to each other, down to a local that
+        // goes with its method.
+        let names: Vec<String> = (0..14).map(|at| format!("PK{at:02}")).collect();
+        let mut chain: Vec<Bytes> = vec![store(&int(7), &local(0)), def_name(&names[0], &package(&[&op(op::REF_OF, &[&local(0)])]))];
+        chain.extend(names.windows(2).map(|two| def_name(&two[1], &package(&[&name(&two[0])]))));
+        chain.push(give(&name(&names[13])));
+        let mut value = answer(&chain.iter().map(Vec::as_slice).collect::<Vec<_>>()).unwrap();
+        for _ in 0..14 {
+            let Value::Package(mut inside) = value else { panic!() };
+            value = inside.remove(0);
+        }
+        assert!(matches!(value, Value::Reference(_)));
         // Descriptions in descriptions, down to the last name a path can have.
         let mut devices: Bytes = def_name("LAST", ONE);
         for _ in 0..254 {

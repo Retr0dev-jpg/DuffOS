@@ -9,7 +9,7 @@ use alloc::vec::Vec;
 use core::mem;
 
 use crate::error::Why;
-use crate::namespace::{Kind, NodeId, Object};
+use crate::namespace::{Kind, Namespace, NodeId, Object};
 use crate::run::{FIRST_ARGUMENT, Operand, Run, Slot};
 use crate::value::{NESTING, Place, Root, Style, Value, copy_of, little_endian, read_bits, write_bits};
 
@@ -221,14 +221,14 @@ impl Run<'_> {
     /// reference to an element of a package is followed, others are not: that
     /// is what tables count on.
     pub fn answer_of(&mut self, operand: Operand) -> Result<Value, Why> {
-        let value = self.value(operand)?;
-        match value {
+        let value = match self.value(operand)? {
             Value::Reference(place) if !place.path.is_empty() => match self.look(&place) {
-                Ok(Seen::Data(element)) if *element != Value::Uninit => self.value(Operand::At(*place)),
-                _ => Ok(Value::Reference(place)),
+                Ok(Seen::Data(element)) if *element != Value::Uninit => self.value(Operand::At(*place))?,
+                _ => Value::Reference(place),
             },
-            other => Ok(other),
-        }
+            other => other,
+        };
+        self.with_names(value, NESTING, 0)
     }
 
     /// Reads a number or a field here and now: what stands first in the table
@@ -238,7 +238,9 @@ impl Run<'_> {
         let Operand::At(place) = &operand else { return Ok(operand) };
         let is_number = match self.look(place)? {
             Seen::Byte(_) | Seen::Data(Value::Integer(_)) => true,
-            Seen::Object(id) => matches!(self.machine.tree.kind(id), Some(Kind::BufferField | Kind::Field)),
+            Seen::Object(id) | Seen::Data(&Value::Name(id)) => {
+                matches!(self.machine.tree.object(id), Some(Object::BufferField { .. } | Object::Field | Object::Data(Value::Integer(_))))
+            }
             Seen::Data(_) | Seen::Empty => false,
         };
         if is_number { self.value(operand).map(Operand::Here) } else { Ok(operand) }
@@ -295,6 +297,8 @@ impl Run<'_> {
                     Root::Own(value) => Root::Own(self.outlive(value, left, around)?),
                     root if self.goes_with_the_method(&root)? => {
                         let value = self.value(Operand::At(Place { root, path: mem::take(&mut place.path) }))?;
+                        // What its names lead to may go with the method too.
+                        let value = self.with_names(value, left, around)?;
                         Root::Own(self.outlive(value, left, around)?)
                     }
                     other => other,
@@ -327,26 +331,25 @@ impl Run<'_> {
     }
 
     // Names in packages.
+    //
+    // A name in a package is no copy of what it leads to: a table counts on
+    // seeing there what has become of it since, and other systems keep the
+    // object itself in the package. So it stays a name for as long as the
+    // package is where it was made, and has its value in every copy.
 
-    /// Puts the values of names into a package, and into those within. A name
-    /// of something without a value stays, as does one that leads nowhere.
-    /// `left` and `around` are those of [`Self::outlive`].
-    pub fn with_names(&mut self, value: Value, left: usize, around: usize) -> Result<Value, Why> {
-        let left = left.checked_sub(1).ok_or(Why::TooDeep)?;
-        let id = match value {
-            Value::Package(mut elements) => {
-                self.weigh(size_of_val(elements.as_slice()))?;
-                let mut grown = 0;
-                for element in &mut elements {
-                    if let Value::Package(_) | Value::Name(_) | Value::Unresolved(_) = element {
-                        *element = self.with_names(mem::take(element), left, around + grown)?;
-                        grown = self.grown(around, grown + element.bytes())?;
-                    }
-                }
-                let package = Value::Package(elements);
-                self.machine.rules().fits(package.bytes())?;
-                return Ok(package);
-            }
+    /// What a name in a package becomes that a method makes. A field is read
+    /// at once, everything else stays a name.
+    pub fn element_named(&mut self, id: NodeId) -> Result<Value, Why> {
+        match self.machine.tree.kind(id) {
+            Some(Kind::BufferField | Kind::Field) => self.read_field(id),
+            _ => Ok(Value::Name(id)),
+        }
+    }
+
+    /// What a name in a package leads to: its value, if it has one, else the
+    /// name. One that leads nowhere stays too.
+    fn value_named(&mut self, name: Value) -> Result<Value, Why> {
+        let id = match name {
             Value::Name(id) => id,
             Value::Unresolved(name) => {
                 self.step(1)?;
@@ -357,35 +360,79 @@ impl Run<'_> {
             }
             other => return Ok(other),
         };
-        match self.machine.tree.kind(id) {
-            Some(Kind::Data) => {
-                if let Some(Object::Data(Value::Uninit)) = self.machine.tree.object(id) {
-                    return Ok(Value::Name(id));
-                }
-                let value = self.value(Operand::At(Place::node(id)))?;
-                self.with_names(value, left, around)
-            }
-            Some(Kind::BufferField | Kind::Field) => self.read_field(id),
-            _ => Ok(Value::Name(id)),
+        match self.machine.tree.object(id) {
+            Some(Object::Data(Value::Uninit)) => Ok(Value::Name(id)),
+            Some(Object::Data(_)) => self.value(Operand::At(Place::node(id))),
+            _ => self.element_named(id),
         }
     }
 
-    /// Looks for the names in a package that a table has made.
-    pub fn settle_package(&mut self, id: NodeId) -> Result<(), Why> {
-        fn has_names(value: &Value) -> bool {
+    /// Puts the values of names into a package, and into those within. `left`
+    /// and `around` are those of [`Self::outlive`].
+    pub fn with_names(&mut self, value: Value, left: usize, around: usize) -> Result<Value, Why> {
+        let left = left.checked_sub(1).ok_or(Why::TooDeep)?;
+        match self.value_named(value)? {
+            Value::Package(mut elements) => {
+                self.weigh(size_of_val(elements.as_slice()))?;
+                let mut grown = 0;
+                for element in &mut elements {
+                    if let Value::Package(_) | Value::Name(_) | Value::Unresolved(_) | Value::Reference(_) = element {
+                        *element = self.with_names(mem::take(element), left, around + grown)?;
+                        grown = self.grown(around, grown + element.bytes())?;
+                    }
+                }
+                let package = Value::Package(elements);
+                self.machine.rules().fits(package.bytes())?;
+                Ok(package)
+            }
+            // A value that only the reference has can be a part of a package.
+            Value::Reference(mut place) => {
+                if let Root::Own(value) = place.root {
+                    place.root = Root::Own(self.with_names(value, left, around)?);
+                }
+                Ok(Value::Reference(place))
+            }
+            other => Ok(other),
+        }
+    }
+
+    /// Looks for the names in a package that a table has made. One that leads
+    /// nowhere yet is looked for again whenever it is used.
+    pub fn settle_package(&mut self, id: NodeId) {
+        fn names(value: &Value) -> usize {
             match value {
-                Value::Package(elements) => elements.iter().any(has_names),
-                Value::Unresolved(_) => true,
-                _ => false,
+                Value::Package(elements) => elements.iter().map(names).sum(),
+                Value::Unresolved(_) => 1,
+                _ => 0,
             }
         }
-        match self.machine.tree.object(id) {
-            Some(Object::Data(value)) if has_names(value) => {}
-            _ => return Ok(()),
+        fn look_for(tree: &Namespace, value: &mut Value) {
+            match value {
+                Value::Package(elements) => elements.iter_mut().for_each(|element| look_for(tree, element)),
+                Value::Unresolved(name) => {
+                    if let Some(id) = tree.find(name.scope, &name.path) {
+                        *value = Value::Name(id);
+                    }
+                }
+                _ => {}
+            }
         }
-        let value = self.value(Operand::At(Place::node(id)))?;
-        let value = self.with_names(value, NESTING, 0)?;
-        self.set_node(id, value)
+        let Some(Object::Data(value)) = self.machine.tree.object_mut(id) else { return };
+        let count = names(value);
+        if count == 0 {
+            return;
+        }
+        let mut package = mem::take(value);
+        let before = package.bytes();
+        // Without a step left they stay as they are, which does no harm.
+        if self.step(count).is_ok() {
+            look_for(&self.machine.tree, &mut package);
+        }
+        let after = package.bytes();
+        if let Some(Object::Data(value)) = self.machine.tree.object_mut(id) {
+            *value = package;
+        }
+        self.machine.tree.value_changed(before, after);
     }
 
     // Writing.

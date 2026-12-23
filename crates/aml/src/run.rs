@@ -225,8 +225,7 @@ impl<'a> Run<'a> {
         loaded.objects = made.len() as u32;
         // Names in packages may lead to what came further down in the table.
         for id in made {
-            // What does not work out now is tried again when it is used.
-            let _ = self.settle_package(id);
+            self.settle_package(id);
         }
         self.finish();
         loaded
@@ -753,9 +752,11 @@ impl<'a> Run<'a> {
         frame.current = frame.at;
         let (scope, in_method) = (frame.scope, frame.method.is_some());
         let path = self.path()?;
-        let name = Value::Unresolved(alloc::boxed::Box::new(Unresolved { scope, path }));
         // While a table is loaded, what a name leads to may come further down.
-        let element = if in_method { self.with_names(name, NESTING, 0)? } else { name };
+        let element = match if in_method { self.find(&path) } else { None } {
+            Some(id) => self.element_named(id)?,
+            None => Value::Unresolved(alloc::boxed::Box::new(Unresolved { scope, path })),
+        };
         self.push(Operand::Here(element))
     }
 

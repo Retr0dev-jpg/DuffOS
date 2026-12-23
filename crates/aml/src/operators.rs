@@ -10,7 +10,7 @@ use crate::error::Why;
 use crate::namespace::{Kind, NodeId, Object};
 use crate::places::{Seen, Way, filled, operand_weight};
 use crate::run::{Operand, Part, Run};
-use crate::value::{Place, Root, Style, Value, copy_of};
+use crate::value::{NESTING, Place, Root, Style, Value, copy_of};
 
 /// What `ObjectType` answers, by the numbers of the specification, and the
 /// words for it where a thing without a value is joined to a text.
@@ -80,6 +80,7 @@ impl Run<'_> {
             op::STORE | op::COPY_OBJECT => {
                 let target = self.pop();
                 let value = self.pop_value()?;
+                let value = self.with_names(value, NESTING, 0)?;
                 let copy = self.copy(&value)?;
                 let way = if op.code == op::STORE { Way::Converted } else { Way::AsItIs };
                 self.store(value, target, way)?;
