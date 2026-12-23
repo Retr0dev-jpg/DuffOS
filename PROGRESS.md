@@ -4933,6 +4933,7 @@ four processors, QEMU 8.2.2 without an accelerator, Rust 1.98.1):
 | `m7-disk-timeout`, `m9-usb-disk-timeout` and 28 others that touch it, after the correction of what they had found | pass |
 | 15 scenarios with windows, after the correction of what was seen in the pictures | pass |
 | `scripts/check-images.sh`, corrected, on a fresh disk image and a fresh ISO image | pass; with `mcopy` and `xorriso` in the place of `mount`, since the Linux here can mount neither FAT nor ISO 9660 |
+| `scripts/check-images.sh written` after `m4-shell` | pass, the same way |
 
 The seven that failed are those two and the five about too little memory,
 `m7-memory-51m`, `-52m`, `-53m`, `-64m` and `-73m`, which failed here before

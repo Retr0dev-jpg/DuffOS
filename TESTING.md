@@ -400,6 +400,10 @@ The same script looks at what DuffOS writes:
 cargo xtask test m4-shell && sudo scripts/check-images.sh written
 ```
 
+Without `--jobs`, that is: with several machines at once each has a disk of
+its own under `build/machines`, and the script would look at the one in
+`build`, to which nobody has written.
+
 After a scenario that ends with a shutdown, the disk image holds the root
 file system as DuffOS left it. With `written`, `fsck.vfat` checks that
 volume (here it has to be installed), and Linux mounts it and reads every
