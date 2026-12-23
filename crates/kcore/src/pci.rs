@@ -47,6 +47,8 @@ const STATUS_CAPABILITIES: u32 = 1 << (16 + 4);
 
 /// Class code of mass storage controllers.
 pub const CLASS_STORAGE: u8 = 0x01;
+/// Subclass of controllers that make one disk out of several.
+pub const SUBCLASS_RAID: u8 = 0x04;
 /// Subclass of Serial ATA controllers.
 pub const SUBCLASS_SATA: u8 = 0x06;
 /// Programming interface of a SATA controller in AHCI mode.

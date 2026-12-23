@@ -524,10 +524,22 @@ pub fn parse_controller(page: &[u8; IDENTIFY_BYTES]) -> ControllerInfo {
     }
 }
 
+/// How many namespaces of a controller are looked at. The ones in computers have
+/// one, and the largest in data centers up to 128. A controller that says there
+/// could be four thousand million is not asked about each of them.
+pub const MOST_NAMESPACES: usize = 256;
+
 /// Reads the answer to [`Identify::NamespacesAfter`]: the numbers, in rising
-/// order. If there are 1024 of them, there may be more behind the last one.
+/// order, 1024 at most, which is more than [`MOST_NAMESPACES`]. The list ends
+/// where they do not rise any more, whatever stands behind that, so that nobody
+/// takes a namespace for two.
 pub fn namespaces(page: &[u8; IDENTIFY_BYTES]) -> impl Iterator<Item = u32> {
-    (0..IDENTIFY_BYTES).step_by(4).map(|offset| word_at(page, offset)).take_while(|&number| number != 0)
+    let mut last = 0;
+    (0..IDENTIFY_BYTES).step_by(4).map(|offset| word_at(page, offset)).take_while(move |&number| {
+        let rises = number > last;
+        last = number;
+        rises
+    })
 }
 
 /// The size of a namespace.
@@ -943,7 +955,17 @@ mod tests {
         assert_eq!(list(page(&[(0, &[1, 0, 0, 0, 3, 0, 0, 0, 0, 0, 1, 0])])), [1, 3, 0x1_0000]);
         // What stands behind the end belongs to nothing.
         assert_eq!(list(page(&[(0, &[1]), (8, &[2])])), [1]);
-        assert_eq!(list([1; IDENTIFY_BYTES]).len(), 1024);
+        // A controller that repeats itself, or goes back.
+        assert_eq!(list([1; IDENTIFY_BYTES]), [0x0101_0101]);
+        assert_eq!(list(page(&[(0, &[2, 0, 0, 0, 5, 0, 0, 0, 5, 0, 0, 0, 6])])), [2, 5]);
+        assert_eq!(list(page(&[(0, &[2, 0, 0, 0, 5, 0, 0, 0, 4, 0, 0, 0, 6])])), [2, 5]);
+        // A full page.
+        let mut full = [0; IDENTIFY_BYTES];
+        for (entry, number) in full.as_chunks_mut().0.iter_mut().zip(1u32..) {
+            *entry = number.to_le_bytes();
+        }
+        assert_eq!(list(full).len(), 1024);
+        const { assert!(MOST_NAMESPACES <= IDENTIFY_BYTES / 4) };
     }
 
     #[test]
