@@ -440,8 +440,8 @@ enum State {
     /// The device was handed over and could not be set up.
     Failed,
     /// Nothing is done about the device until it is unplugged. `told`: the hub
-    /// was told to pass nothing on to it.
-    LeftAlone { told: bool },
+    /// was told to pass nothing on to it. `just_now`: that was during this visit.
+    LeftAlone { told: bool, just_now: bool },
     /// Too much current was drawn. `None`: the port stays off.
     Off { until: Option<u64>, told: bool },
 }
@@ -467,6 +467,12 @@ pub struct PortMachine {
     /// The changes that were acknowledged since time last went by. One that is
     /// there again at once is not acknowledged another time.
     acknowledged: u16,
+    /// The changes that are still there after they were acknowledged. A hub that
+    /// does not take back what it has said once says nothing new with it: until
+    /// such a change is gone, it does not count.
+    stale: u16,
+    /// Whether the last visit has left something for the next one.
+    unfinished: bool,
     /// Resets of the device that is there.
     resets: u8,
     over_currents: u8,
@@ -483,6 +489,8 @@ impl PortMachine {
             wants_power: true,
             noted: 0,
             acknowledged: 0,
+            stale: 0,
+            unfinished: false,
             resets: 0,
             over_currents: 0,
         }
@@ -499,7 +507,8 @@ impl PortMachine {
     pub fn wants_a_look_at(&self) -> Option<u64> {
         match self.state {
             State::Off { until, .. } => until,
-            _ => None,
+            // At once.
+            _ => self.unfinished.then_some(0),
         }
     }
 
@@ -516,7 +525,7 @@ impl PortMachine {
 
     /// The device was set up, and there is no use for it.
     pub fn leave_alone(&mut self) {
-        self.state = State::LeftAlone { told: false };
+        self.state = State::LeftAlone { told: false, just_now: true };
     }
 
     /// The request that [`Self::next`] has asked for did not get to the hub. A
@@ -525,7 +534,7 @@ impl PortMachine {
     pub fn request_lost(&mut self) {
         match &mut self.state {
             State::PoweringUp { .. } => self.wants_power = true,
-            State::Off { told, .. } | State::LeftAlone { told } => *told = false,
+            State::Off { told, .. } | State::LeftAlone { told, .. } => *told = false,
             _ => {}
         }
     }
@@ -534,7 +543,9 @@ impl PortMachine {
     pub fn next(&mut self, port: HubPort, now_ms: u64) -> HubStep {
         // What has changed is acknowledged first: until then the hub reports it
         // again and again, and does not say when it changes once more.
-        self.noted |= port.changes;
+        self.unfinished = false;
+        self.stale = port.changes & (self.stale | self.acknowledged);
+        self.noted |= port.changes & !self.stale;
         if let Some((change, acknowledgement)) = port.change_beside(self.acknowledged, self.port) {
             self.acknowledged |= change;
             return HubStep::Send(acknowledgement);
@@ -551,8 +562,10 @@ impl PortMachine {
         let replugged = changed & CONNECTION_CHANGE != 0;
 
         // The hub may switch the port off by itself, and the current is gone
-        // with it by the time somebody asks.
-        let switched_off = changed & OVER_CURRENT_CHANGE != 0 && !port.powered();
+        // with it by the time somebody asks. What it says about a port that was
+        // not switched on yet is an old story, from the firmware perhaps.
+        let is_on = self.state != State::Empty || !self.wants_power;
+        let switched_off = changed & OVER_CURRENT_CHANGE != 0 && !port.powered() && is_on;
         if (port.over_current() || switched_off) && !matches!(self.state, State::Off { .. }) {
             if matches!(self.state, State::InUse | State::LeftAlone { .. }) {
                 self.state = State::Empty;
@@ -604,7 +617,9 @@ impl PortMachine {
                 }
                 State::Settling { .. } if !port.present() => self.state = State::Empty,
                 State::Settling { began, since } => {
-                    let since = if replugged { now } else { since };
+                    // Also if it did so again before anybody could look.
+                    let moved = replugged || port.changes & CONNECTION_CHANGE != 0;
+                    let since = if moved { now } else { since };
                     // One that never holds still is tried in the end; it is
                     // left alone if that comes to nothing.
                     if now - since >= DEBOUNCE_MS || now - began >= DEBOUNCE_LIMIT_MS {
@@ -614,7 +629,7 @@ impl PortMachine {
                     return HubStep::Wait(DEBOUNCE_STEP_MS);
                 }
                 State::Resetting { since } => {
-                    let finished = changed & (RESET_CHANGE | WARM_RESET_CHANGE) != 0;
+                    let finished = (changed | port.changes) & (RESET_CHANGE | WARM_RESET_CHANGE) != 0;
                     if finished && !port.resetting() {
                         self.state = State::Recovering { until: now + RESET_RECOVERY_MS };
                         return HubStep::Wait(RESET_RECOVERY_MS);
@@ -655,6 +670,14 @@ impl PortMachine {
                     if port.present() && !replugged && !broken {
                         return self.keep_quiet(port);
                     }
+                    // One that was given up a moment ago and is another one by now
+                    // may go on like that, and this visit would never end.
+                    if let State::LeftAlone { told, just_now: true } = self.state {
+                        self.state = State::LeftAlone { told, just_now: false };
+                        self.noted = changed;
+                        self.unfinished = true;
+                        return HubStep::Nothing;
+                    }
                     self.state = State::Empty;
                     return HubStep::Detach;
                 }
@@ -668,17 +691,17 @@ impl PortMachine {
     /// USB 2 hub passes everything on to all of its ports. (A USB 3 hub only to
     /// the one that is meant.)
     fn keep_quiet(&mut self, port: HubPort) -> HubStep {
-        let State::LeftAlone { told } = self.state else {
+        let State::LeftAlone { told, just_now } = self.state else {
             return HubStep::Nothing;
         };
         // A reset that the port did not finish in time may still enable it later.
         let must_be_told = port.enabled() && !port.super_speed;
-        self.state = State::LeftAlone { told: must_be_told };
         if must_be_told && !told {
-            HubStep::Send(port_request(REQUEST_CLEAR_FEATURE, PORT_ENABLE, self.port))
-        } else {
-            HubStep::Nothing
+            self.state = State::LeftAlone { told: true, just_now };
+            return HubStep::Send(port_request(REQUEST_CLEAR_FEATURE, PORT_ENABLE, self.port));
         }
+        self.state = State::LeftAlone { told: must_be_told, just_now: false };
+        HubStep::Nothing
     }
 
     /// Resets the port, which begins the device anew, and its address with it. If
@@ -933,7 +956,7 @@ mod tests {
         mut hand: impl FnMut(&mut Hub, &mut PortMachine),
     ) -> Vec<HubStep> {
         let mut told = Vec::new();
-        for _ in 0..500 {
+        for _ in 0..2_000 {
             match machine.next(hub.status(), hub.now) {
                 HubStep::Send(setup) => hub.send(setup),
                 HubStep::Wait(ms) => hub.wait(ms),
@@ -1023,14 +1046,74 @@ mod tests {
         // One that never holds still is tried in the end.
         let (mut machine, mut hub) = (PortMachine::new(7, 0), Hub::new(false));
         hub.plugged = true;
-        hub.insists = CONNECTION_CHANGE;
         let told = visit(&mut machine, &mut hub, |hub, machine| {
-            if machine.state == State::InUse {
-                assert!(hub.now >= POWER_GOOD_MS + DEBOUNCE_LIMIT_MS);
-                hub.insists = 0;
+            if matches!(machine.state, State::Settling { .. }) && hub.changes == 0 {
+                hub.plug(false);
+                hub.plug(true);
             }
         });
         assert_eq!(told, [HubStep::Attach(Speed::Full)]);
+        assert!(hub.now >= POWER_GOOD_MS + DEBOUNCE_LIMIT_MS);
+    }
+
+    #[test]
+    fn a_hub_that_says_the_same_again_and_again() {
+        for insists in [CONNECTION_CHANGE, ENABLE_CHANGE, RESET_CHANGE, OVER_CURRENT_CHANGE, 0x1F] {
+            // The device is used, and what was said once does not count again.
+            let (mut machine, mut hub) = (PortMachine::new(7, 0), Hub::new(false));
+            (hub.plugged, hub.insists) = (true, insists);
+            assert_eq!(quiet_visit(&mut machine, &mut hub), [HubStep::Attach(Speed::Full)]);
+            for _ in 0..5 {
+                hub.wait(256);
+                assert_eq!(quiet_visit(&mut machine, &mut hub), []);
+            }
+            // Whether something is there it does say.
+            hub.plug(false);
+            assert_eq!(quiet_visit(&mut machine, &mut hub), [HubStep::Detach]);
+            hub.plug(true);
+            assert_eq!(quiet_visit(&mut machine, &mut hub), [HubStep::Attach(Speed::Full)]);
+            // One that cannot be set up is left alone.
+            hub.plug(false);
+            quiet_visit(&mut machine, &mut hub);
+            hub.plug(true);
+            let told = visit(&mut machine, &mut hub, |_, machine| {
+                if machine.state == State::InUse {
+                    machine.set_up_failed();
+                }
+            });
+            let attach = HubStep::Attach(Speed::Full);
+            assert_eq!(told, [attach, attach, HubStep::GiveUp(PortFault::Device)]);
+            assert_eq!(quiet_visit(&mut machine, &mut hub), []);
+        }
+    }
+
+    #[test]
+    fn devices_that_cannot_be_set_up_and_take_turns() {
+        // There is another one whenever somebody looks, and none can be used. The
+        // visit ends all the same, and the next one is to begin at once.
+        let (mut machine, mut hub) = (PortMachine::new(7, 0), Hub::new(false));
+        hub.plugged = true;
+        let mut told = Vec::new();
+        for _ in 0..3 {
+            told.push(visit(&mut machine, &mut hub, |hub, machine| match machine.state {
+                State::InUse => machine.set_up_failed(),
+                State::LeftAlone { .. } if hub.changes == 0 => {
+                    hub.plug(false);
+                    hub.plug(true);
+                }
+                _ => {}
+            }));
+            assert_eq!(machine.wants_a_look_at(), Some(0));
+        }
+        let attach = HubStep::Attach(Speed::Full);
+        let given_up = [attach, attach, HubStep::GiveUp(PortFault::Device)];
+        assert_eq!(told[0], given_up);
+        for told in &told[1..] {
+            assert_eq!(told[..], [&[HubStep::Detach][..], &given_up].concat());
+        }
+        // It holds still now.
+        assert_eq!(quiet_visit(&mut machine, &mut hub), [HubStep::Detach, attach]);
+        assert_eq!(machine.wants_a_look_at(), None);
     }
 
     #[test]
@@ -1355,20 +1438,31 @@ mod tests {
         for round in 0..20_000 {
             let mut machine = PortMachine::new(7, 0);
             let mut now = 0;
-            let mut steps = 0;
             // It says the same all the time, or something else each time.
             let always = chance().to_le_bytes();
-            loop {
-                let answer = if round % 2 == 0 { always } else { chance().to_le_bytes() };
-                match machine.next(HubPort::parse(answer, round % 4 < 2), now) {
-                    HubStep::Wait(ms) => now += ms,
-                    HubStep::Nothing | HubStep::GiveUp(_) | HubStep::Attach(_) => break,
-                    _ => {}
+            for _ in 0..3 {
+                let began = now;
+                let mut steps = 0;
+                loop {
+                    let answer = if round % 2 == 0 { always } else { chance().to_le_bytes() };
+                    match machine.next(HubPort::parse(answer, round % 4 < 2), now) {
+                        HubStep::Wait(ms) => now += ms,
+                        HubStep::Nothing => break,
+                        // The device cannot be set up, there is no use for it, or
+                        // it is put to use, which ends the visit.
+                        HubStep::Attach(_) => match chance() % 3 {
+                            0 => machine.set_up_failed(),
+                            1 => machine.leave_alone(),
+                            _ => break,
+                        },
+                        _ => {}
+                    }
+                    steps += 1;
+                    assert!(steps < 2_000, "{always:?} {machine:?}");
                 }
-                steps += 1;
-                assert!(steps < 2_000, "{always:?} {machine:?}");
+                assert!(now - began <= 10_000, "a visit of {} ms", now - began);
+                now += 1_000;
             }
-            assert!(now <= 10_000, "a visit of {now} ms");
         }
     }
 }

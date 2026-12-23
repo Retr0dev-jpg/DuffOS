@@ -45,6 +45,11 @@ const MAX_FAILED_PORT_REQUESTS: u8 = 16;
 const LOGGED_FAILURES: u8 = 4;
 /// How long the driver waits after a failed request until it asks again.
 const ASK_AGAIN_MS: u64 = 10;
+/// How long a round of [`Hub::next_news`] goes on at most until the rest of the
+/// ports is left for the next one. A port that never finishes its reset takes two
+/// seconds, and a hub may say so of 255 of them; the start of the system waits
+/// meanwhile, and so do all other devices.
+const ROUND_MS: u64 = 30_000;
 
 /// The hub has sent less than an answer has.
 const TOO_SHORT: UsbError = UsbError::Transfer(completion::SHORT_PACKET);
@@ -77,6 +82,7 @@ impl ClassDriver for Driver {
                 ports: Vec::new(),
                 due: PortSet::default(),
                 first: None,
+                round_began: 0,
                 failed: PortSet::default(),
                 again: PortSet::default(),
                 failures: 0,
@@ -182,6 +188,7 @@ pub struct Hub {
     /// The port that was in the news last. It is looked at before the others: if
     /// its device was not put to use, it may still answer to the address zero.
     first: Option<u8>,
+    round_began: u64,
     /// The ports about which a request has failed in this round, and those that
     /// have to be looked at in the next one because of that.
     failed: PortSet,
@@ -219,6 +226,7 @@ impl Hub {
             self.due.insert(0);
         }
         let now = time::uptime_ms();
+        self.round_began = now;
         for (index, port) in self.ports.iter().enumerate() {
             if port.machine.wants_a_look_at().is_some_and(|time| time <= now) {
                 self.due.insert(index as u8 + 1);
@@ -235,7 +243,13 @@ impl Hub {
     pub fn next_news(&mut self) -> Option<(u8, News)> {
         while !self.due.is_empty() {
             let mut pause = u64::MAX;
-            for number in self.first.take().into_iter().chain(self.due.iter()) {
+            let first = self.first.take();
+            for number in first.into_iter().chain(self.due.iter()) {
+                if first != Some(number) && time::uptime_ms() - self.round_began >= ROUND_MS {
+                    self.again.extend(self.due);
+                    self.due = PortSet::default();
+                    return None;
+                }
                 // A report about a port that is not there, or one that nothing can
                 // be found out about.
                 if self.ports.get(number as usize - 1).is_none_or(|port| port.failures >= MAX_FAILURES) {
