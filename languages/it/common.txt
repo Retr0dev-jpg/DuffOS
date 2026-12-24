@@ -873,6 +873,7 @@
 "it hung up without an answer" = "ha chiuso senza rispondere"
 "the answer is too long" = "la risposta è troppo lunga"
 "Printing was cancelled." = "La stampa è stata annullata."
+"{why}, and so the printer cannot be reached." = "{why}, e quindi la stampante non è raggiungibile."
 "The printer cannot be reached: {why}." = "La stampante non è raggiungibile: {why}."
 "The printer cannot be spoken to in secret: {why}. Without encryption its address begins with ipp://, and others on the network can read what is printed." = "Con la stampante non è possibile una connessione cifrata: {why}. Senza cifratura il suo indirizzo inizia con ipp://, e altri sulla rete possono leggere ciò che si stampa."
 "The printer does not answer. Is it switched on, and is this its address?" = "La stampante non risponde. È accesa? L'indirizzo è giusto?"

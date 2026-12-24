@@ -235,7 +235,7 @@ impl Say for Unsent {
     fn say(&self, to: &mut Speaker<'_>) -> fmt::Result {
         match self {
             Unsent::Cancelled => say!(to, "Printing was cancelled."),
-            Unsent::Unreachable(WireError::Offline(why)) => say!(to, "The printer cannot be reached: {why}.", why = Word(why)),
+            Unsent::Unreachable(WireError::Offline(why)) => say!(to, "{why}, and so the printer cannot be reached.", why = Word(why)),
             Unsent::Unreachable(error) => say!(to, "The printer cannot be reached: {why}.", why = error),
             Unsent::NotSecure(why) => say!(
                 to,
