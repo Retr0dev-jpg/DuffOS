@@ -310,6 +310,22 @@ impl<B: AsRef<[u8]>> Animation<B> {
         &self.sheet
     }
 
+    /// Begins again with the first picture, as if none was fetched yet.
+    pub fn rewind(&mut self) {
+        self.rounds = 0;
+        self.over = false;
+        self.waiting = None;
+        self.begin();
+    }
+
+    /// The next one that is laid onto the sheet is the first one.
+    fn begin(&mut self) {
+        self.walk.at = self.start.at;
+        self.shown = 0;
+        self.last = None;
+        self.sheet.pixels.fill(0);
+    }
+
     /// Goes back to the first picture, if they are to be shown again.
     fn start_again(&mut self, watch: &Watch<'_>) -> Option<u32> {
         if self.shown < 2 || self.walk.again.is_some_and(|times| self.rounds >= times) {
@@ -317,10 +333,7 @@ impl<B: AsRef<[u8]>> Animation<B> {
         }
         // Without an end there is nothing to count.
         self.rounds = self.rounds.saturating_add(1);
-        self.walk.at = self.start.at;
-        self.shown = 0;
-        self.last = None;
-        self.sheet.pixels.fill(0);
+        self.begin();
         self.step(watch).ok().flatten()
     }
 

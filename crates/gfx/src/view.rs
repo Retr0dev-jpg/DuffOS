@@ -143,6 +143,13 @@ impl View {
         Rect::new(number(x), number(y), number(w), number(h))
     }
 
+    /// So much of it is not seen because it lies beyond the left and the upper edge of
+    /// the room.
+    pub fn hidden(&self) -> (u32, u32) {
+        let beyond = |from: i64| u32::try_from(from.min(0).unsigned_abs()).unwrap_or(u32::MAX);
+        (beyond(self.left), beyond(self.top))
+    }
+
     fn hold(&mut self) {
         let (width, height) = self.shown();
         self.left = held(self.left, width, self.room.0);
@@ -357,7 +364,7 @@ mod tests {
         let mut view = View::new((100, 50), (300, 200));
         assert_eq!(view.visible(), Rect::new(100, 75, 100, 50));
         view.move_by(50, 50);
-        assert_eq!(view.visible(), Rect::new(100, 75, 100, 50));
+        assert_eq!((view.visible(), view.hidden()), (Rect::new(100, 75, 100, 50), (0, 0)));
         assert!(!view.is_cut());
         // Only the width is more than there is room for.
         view.set_zoom(Zoom::Percent(400), None);
@@ -369,7 +376,7 @@ mod tests {
         view.move_by(-1000, -1000);
         assert_eq!((view.left, view.top), (-100, 0));
         view.move_by(30, 0);
-        assert_eq!((view.left, view.top), (-70, 0));
+        assert_eq!((view.left, view.top, view.hidden()), (-70, 0, (70, 0)));
     }
 
     #[test]

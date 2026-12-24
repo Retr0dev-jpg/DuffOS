@@ -248,6 +248,18 @@ fn a_gif_moves_as_often_as_it_says() {
     let mut animation = Animation::open(sample("once.gif"), LIMIT).unwrap();
     assert!(animation.next_picture().is_some() && animation.next_picture().is_some());
     assert!(animation.next_picture().is_none() && animation.next_picture().is_none());
+    // They can be seen once more, from whichever of them on.
+    animation.rewind();
+    let mut again = Vec::new();
+    while let Some((picture, ms)) = animation.next_picture() {
+        again.push((picture.clone(), ms));
+    }
+    assert_eq!(again, all(&sample("once.gif"), 10).unwrap());
+    let mut animation = Animation::open(sample("moving.gif"), LIMIT).unwrap();
+    let first = animation.next_picture().map(|(picture, ms)| (picture.clone(), ms));
+    assert!(animation.next_picture().is_some());
+    animation.rewind();
+    assert_eq!(animation.next_picture().map(|(picture, ms)| (picture.clone(), ms)), first);
 
     // One that ends in its second picture shows the first one.
     let mut cut = sample("endless.gif");
