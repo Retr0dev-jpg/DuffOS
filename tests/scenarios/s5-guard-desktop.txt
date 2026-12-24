@@ -182,8 +182,8 @@ wait-serial "guard| administrator: " 40
 sleep 1500
 mouse-up
 key esc
-wait-serial "guard| the answer is no" 10
-wait-aside "desktop| focus 3" 10
+wait-aside "guard| the answer is no" 10
+wait-serial "desktop| focus 3" 10
 wait-idle
 reject-serial "message| answer"
 mouse-click
@@ -191,10 +191,33 @@ wait-serial "message| answer: Yes" 10
 wait-serial "shell? /> " 20
 wait-idle
 
+# A program that wants a menu and the front while the panel is there gets neither, and learns of
+# no key and of nothing that the mouse does. When the panel is gone it is in front.
+line "crash guard in 9 allow"
+wait-serial "shell? /> " 20
+line "/samples/faults.app windows-behind"
+wait-serial "desktop| focus 4" 20
+wait-aside "guard| administrator: " 40
+wait-serial "faults: nothing was chosen in my menu." 40
+sleep 1500
+type "Quark-7-"
+wait-serial "Anna, field filled" 10
+mouse-to 200 200
+mouse-to 300 300
+mouse-click
+mouse-to 640 700
+mouse-click
+shot s5-guard-desktop-4-from-behind
+key esc
+wait-aside "guard| the answer is no" 10
+wait-serial "faults: I have the keyboard again, and was told of 0 keys and movements." 10
+wait-serial "shell? /> " 20
+wait-idle
+
 # Two programs ask at the same time: the second question comes when the first is over. And that
 # one is over because the program that has asked is ended.
 line "crash detached /System/Apps/prompt.app"
-wait-serial "desktop| focus 4" 30
+wait-serial "desktop| focus 5" 30
 wait-idle
 line "crash guard in 25 permission"
 wait-serial "shell? /> " 20
@@ -210,7 +233,7 @@ wait-serial "field filled" 10
 wait-serial "guard| permission: knock (" 90
 wait-log "desktop| notice: Command Prompt was closed by the system" 20
 wait-idle
-shot s5-guard-desktop-4-next
+shot s5-guard-desktop-5-next
 reject-memory "Quark-7-"
 key esc
 wait-aside "guard| the answer is no" 20
@@ -221,7 +244,7 @@ key ctrl-esc
 wait-serial "desktop| menu at" 10
 key up
 key ret
-wait-serial "[  OK  ] Stopped guard (10 questions since boot)" 60
+wait-serial "[  OK  ] Stopped guard (11 questions since boot)" 60
 wait-exit 60
 reject-serial "Quark"
 reject-serial "NOT EVERY"

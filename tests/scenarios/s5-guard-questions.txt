@@ -176,7 +176,7 @@ key ctrl-shift-esc
 wait-serial "; system: kernel, idle, desktop; on " 20
 key alt-f4
 wait-serial "desktop| window 3 closed" 20
-wait-aside "desktop| focus 2" 10
+wait-serial "desktop| focus 2" 10
 wait-idle
 
 line "crash guard disk"
