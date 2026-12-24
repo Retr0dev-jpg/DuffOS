@@ -22,12 +22,12 @@ const MOST_WORDS: usize = 60;
 pub fn question(wire: &mut dyn Wire, url: &Url, agent: &str, message: &Message, ms: u64) -> Result<Message, Unsent> {
     let mut body = Vec::new();
     message.write(&mut body);
-    let mut request = http::post(url, agent, CONTENT_TYPE, Some(body.len() as u64)).into_bytes();
+    let mut request = http::post(url, agent, CONTENT_TYPE, Some(body.len() as u64), wire.ends()).into_bytes();
     request.append(&mut body);
 
     open(wire, url.scheme == Scheme::Https, &url.host, url.port)?;
     let outcome = wire.send(&request).map_err(Unsent::broken).and_then(|()| answer(wire, ms, &mut || {}));
-    wire.close();
+    if outcome.is_ok() { wire.close() } else { wire.give_up() }
     outcome
 }
 

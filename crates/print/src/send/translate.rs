@@ -1,5 +1,6 @@
 //! From the pages a program has left behind to what a printer reads.
 
+use alloc::vec;
 use alloc::vec::Vec;
 
 use duffos_lang::t;
@@ -12,6 +13,8 @@ use crate::{PrintError, Source, Stop, pwg};
 
 /// What is written is handed on in pieces of about this size.
 const OUT_BYTES: usize = 64 * 1024;
+/// And of this size what goes to the printer as it is.
+const AS_IT_IS_BYTES: usize = 16 * 1024;
 /// A page has to be in memory as a whole for a printer that wants the back of a sheet from the
 /// other end. One that takes more than this is not: such a document is printed on one side
 /// ([`has_room`]). There is room for paper of all sizes in colour with 300 dots to the inch, and for A4 in
@@ -22,6 +25,8 @@ const MOST_PAGE_BYTES: usize = 36 * 1024 * 1024;
 pub enum Out<'a> {
     /// Page `page` of `pages` begins.
     Page { page: u32, pages: u32 },
+    /// The document is one that goes to the printer as it is.
+    AsItIs,
     /// These are the next bytes.
     Bytes(&'a [u8]),
 }
@@ -74,6 +79,21 @@ fn page_bytes(shape: &Shape) -> usize {
 /// told before the first of them is written.
 pub fn has_room(shape: &Shape, way: &Way) -> bool {
     way.back == Back::Same || page_bytes(&wanted(shape, way)) <= MOST_PAGE_BYTES
+}
+
+/// Hands a document to `sink` as it is.
+pub fn as_it_is(original: &mut dyn Original, sink: &mut dyn FnMut(Out<'_>) -> Result<(), Unsent>) -> Result<(), Unsent> {
+    sink(Out::AsItIs)?;
+    let (mut at, mut piece) = (0, vec![0; AS_IT_IS_BYTES]);
+    loop {
+        match original.read_at(at, &mut piece)? {
+            0 => return Ok(()),
+            count => {
+                at += count as u64;
+                sink(Out::Bytes(&piece[..count]))?;
+            }
+        }
+    }
 }
 
 /// Writes a document in another way, page by page, and hands it to `sink`.

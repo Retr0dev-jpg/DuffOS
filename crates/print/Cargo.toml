@@ -13,6 +13,8 @@ duffos-lang = { path = "../lang" }
 # Requests and answers over HTTP, and the way they take.
 duffos-net = { path = "../net" }
 duffos-fetch = { path = "../fetch" }
+# How a USB device describes itself, and the requests to one.
+duffos-kcore = { path = "../kcore" }
 # How wide a tab is.
 duffos-text = { path = "../text" }
 

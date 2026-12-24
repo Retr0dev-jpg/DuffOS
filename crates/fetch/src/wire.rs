@@ -33,6 +33,19 @@ pub trait Wire {
     /// Ends the connection, if there is one.
     fn close(&mut self);
 
+    /// Ends it in the middle of something: what was being said is of no use any more. On a
+    /// network that is the same. Over a cable, where one conversation comes after the other,
+    /// the other side has to hear that the next thing it gets does not belong to the last.
+    fn give_up(&mut self) {
+        self.close();
+    }
+
+    /// Whether a connection ends with the answer to the request it was made for. If not,
+    /// nobody asks the other side to hang up.
+    fn ends(&self) -> bool {
+        true
+    }
+
     /// Milliseconds since some moment in the past.
     fn now_ms(&mut self) -> u64;
 }

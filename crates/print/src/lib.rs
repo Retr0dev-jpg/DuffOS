@@ -14,9 +14,10 @@
 //!   a program leaves behind for the one that sends it, so it is read here as well.
 //! * [`urf`], [`pcl`], [`ps`], [`pdf`]: the other languages. Of a PDF the pages can be
 //!   read again, for the tests of the system.
-//! * [`address`]: where a printer on the network is; [`ipp`]: how it is spoken to; [`send`]:
+//! * [`address`]: where a printer is; [`ipp`]: how one on the network is spoken to; [`send`]:
 //!   what is said, from the first question to the last page.
-//! * [`id`]: who a printer behind a cable is, and which language it reads.
+//! * [`id`]: who a printer behind a cable is, and which language it reads; [`cable`]: what it can
+//!   be asked, and which ways lead to it.
 //! * [`trouble`]: what is wrong with a printer, in words.
 //!
 //! ```
@@ -70,6 +71,7 @@
 extern crate alloc;
 
 pub mod address;
+pub mod cable;
 pub mod id;
 pub mod ipp;
 mod packbits;

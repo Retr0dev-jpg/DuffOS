@@ -737,7 +737,7 @@ mod tests {
 
     /// What a printer of the lab answers to a message with something behind it.
     fn ask(stock: &mut Stock, path: &str, message: &Message, document: &[u8]) -> Message {
-        let mut request = duffos_net::http::post(&Url::parse(&format!("http://10.77.0.1:631{path}")).unwrap(), "test", CONTENT_TYPE, None).into_bytes();
+        let mut request = duffos_net::http::post(&Url::parse(&format!("http://10.77.0.1:631{path}")).unwrap(), "test", CONTENT_TYPE, None, true).into_bytes();
         let mut body = Vec::new();
         message.write(&mut body);
         duffos_net::http::put_piece(&body, &mut request);

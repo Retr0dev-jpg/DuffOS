@@ -96,6 +96,15 @@ impl<N: Network, G: FnMut() -> bool> Wire for PatientWire<N, G> {
         self.plain.close();
     }
 
+    fn give_up(&mut self) {
+        self.rest.clear();
+        self.plain.give_up();
+    }
+
+    fn ends(&self) -> bool {
+        self.plain.ends()
+    }
+
     fn now_ms(&mut self) -> u64 {
         self.plain.now_ms()
     }

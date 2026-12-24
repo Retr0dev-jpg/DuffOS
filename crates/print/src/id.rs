@@ -90,7 +90,23 @@ impl Identity {
         // A cable is where PCL and PostScript are at home, and nothing in the others
         // says for sure that they are taken there too.
         let order = [Language::Pcl, Language::PostScript, Language::Pwg, Language::Urf, Language::Pdf];
-        order.into_iter().find(|&language| self.commands.iter().any(|command| language_of(command) == Some(language)))
+        order.into_iter().find(|&language| self.reads(language))
+    }
+
+    /// The same for a printer whose owner has said what it is to get: that, if the printer
+    /// reads it, or does not say what it reads.
+    pub fn language_for(&self, wanted: Option<Language>) -> Option<Language> {
+        wanted.filter(|&wanted| self.commands.is_empty() || self.reads(wanted)).or_else(|| self.language())
+    }
+
+    pub fn reads(&self, language: Language) -> bool {
+        self.commands.iter().any(|command| language_of(command) == Some(language))
+    }
+
+    /// Whether it knows PJL, in which it can be told where a document begins and ends, and
+    /// what it is written in.
+    pub fn knows_pjl(&self) -> bool {
+        self.commands.iter().any(|command| command.eq_ignore_ascii_case("PJL"))
     }
 }
 
@@ -199,7 +215,19 @@ mod tests {
             assert_eq!(identity(&["CMD:", commands, ";"].concat()).language(), language, "{commands}");
         }
         assert_eq!(identity("MFG:Canon;MDL:LBP2900;").language(), None);
+        assert!(identity("CMD:PJL,PCL").knows_pjl() && !identity("CMD:PCL,PJLX").knows_pjl());
         assert_eq!(identity("COMMAND SET:PCL;").language(), Some(Language::Pcl));
+    }
+
+    #[test]
+    fn the_owner_knows_better_if_the_printer_agrees_or_is_silent() {
+        let for_owner = |commands: &str, wanted| identity(&["CMD:", commands, ";"].concat()).language_for(wanted);
+        assert_eq!(for_owner("PCL,POSTSCRIPT", None), Some(Language::Pcl));
+        assert_eq!(for_owner("PCL,POSTSCRIPT", Some(Language::PostScript)), Some(Language::PostScript));
+        assert_eq!(for_owner("PCL", Some(Language::PostScript)), Some(Language::Pcl));
+        assert_eq!(for_owner("GDI", Some(Language::PostScript)), None);
+        assert_eq!(for_owner("", Some(Language::PostScript)), Some(Language::PostScript));
+        assert_eq!(for_owner("", None), None);
     }
 
     /// The name is made from whatever a device sends.

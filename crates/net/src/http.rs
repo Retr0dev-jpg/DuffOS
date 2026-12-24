@@ -286,14 +286,16 @@ impl fmt::Display for Request<'_> {
 }
 
 /// The head of a request that brings something: bytes of the kind `kind`, which follow it.
-/// Either it is said how many they are, or they come in pieces ([`put_piece`]).
-pub fn post(url: &Url, agent: &str, kind: &str, length: Option<u64>) -> String {
+/// Either it is said how many they are, or they come in pieces ([`put_piece`]). With `ends` the
+/// server is to hang up after its answer.
+pub fn post(url: &Url, agent: &str, kind: &str, length: Option<u64>, ends: bool) -> String {
     let framing = match length {
         Some(length) => format!("Content-Length: {length}"),
         None => String::from("Transfer-Encoding: chunked"),
     };
+    let end = if ends { "Connection: close\r\n" } else { "" };
     format!(
-        "POST {} HTTP/1.1\r\nHost: {}\r\nUser-Agent: {agent}\r\nAccept: {kind}\r\nContent-Type: {kind}\r\n{framing}\r\nConnection: close\r\n\r\n",
+        "POST {} HTTP/1.1\r\nHost: {}\r\nUser-Agent: {agent}\r\nAccept: {kind}\r\nContent-Type: {kind}\r\n{framing}\r\n{end}\r\n",
         url.path,
         url.server()
     )
@@ -710,11 +712,13 @@ mod tests {
     #[test]
     fn what_is_brought_says_how_long_it_is_or_comes_in_pieces() {
         let printer = Url { port: 631, ..url("http://printer.lab/ipp/print") };
-        let head = post(&printer, "DuffOS/1", "application/ipp", Some(300));
+        let head = post(&printer, "DuffOS/1", "application/ipp", Some(300), true);
         assert!(head.starts_with("POST /ipp/print HTTP/1.1\r\nHost: printer.lab:631\r\n"));
-        assert!(head.contains("\r\nContent-Type: application/ipp\r\nContent-Length: 300\r\n") && head.ends_with("\r\n\r\n"));
-        let head = post(&printer, "DuffOS/1", "application/ipp", None);
+        assert!(head.contains("\r\nContent-Type: application/ipp\r\nContent-Length: 300\r\n") && head.ends_with("\r\nConnection: close\r\n\r\n"));
+        let head = post(&printer, "DuffOS/1", "application/ipp", None, false);
         assert!(head.contains("\r\nTransfer-Encoding: chunked\r\n") && !head.contains("Length"));
+        // The other side is not to hang up where there is only one connection for everything.
+        assert!(!head.contains("Connection") && head.ends_with("chunked\r\n\r\n"));
 
         let mut pieces = Vec::new();
         for piece in [&[7; 300][..], b"end", b""] {

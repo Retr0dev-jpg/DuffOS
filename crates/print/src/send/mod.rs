@@ -1,9 +1,10 @@
-//! Brings a document to a printer on the network, and stays with it until it is printed.
+//! Brings a document to a printer, and stays with it until it is printed.
 //!
 //! A program has written its pages into a file ([`pwg`](crate::pwg)), or has a PDF document.
 //! [`send`] asks the printer what it reads, turns the pages into that, sends them, and asks
 //! every second how far the printer is. A printer behind a port to which one only sends
-//! ([`Address::Raw`]) can be asked nothing: there it is over when it has taken everything.
+//! ([`Address::Raw`]) can be asked nothing: there it is over when it has taken everything. One
+//! behind a USB cable ([`by_cable`], [`by_ipp_cable`]) is between the two.
 //!
 //! What is wrong with a printer is no error as long as somebody can do something about it: it
 //! is told ([`News::Trouble`]) and waited for, for hours if need be. Whoever waits decides when
@@ -13,11 +14,11 @@
 //! Nothing a printer says is trusted. An answer has [`MOST_ANSWER`] bytes at the most and a
 //! time in which it has to come, and one that is no answer of a printer is an error.
 
+mod cable;
 mod exchange;
 mod translate;
 
 use alloc::string::{String, ToString};
-use alloc::vec;
 use alloc::vec::Vec;
 use core::fmt;
 
@@ -25,8 +26,9 @@ use duffos_fetch::{Wire, WireError};
 use duffos_lang::{Plain, Said, Say, Speaker, Word, say};
 use duffos_net::http::{self, Url};
 
+pub use self::cable::{ask_by_cable, by_cable, by_ipp_cable};
 use self::exchange::question;
-use self::translate::{Out, translate};
+use self::translate::{Out, as_it_is, translate};
 use crate::address::Address;
 use crate::ipp::{self, Asker, Job, JobState, Message, Printer, Refusal, Ticket, Way};
 use crate::page::{Back, Colours, DPI, Paper};
@@ -91,8 +93,9 @@ impl Original for &[u8] {
 /// What is to be done with a document.
 pub struct Errand<'a> {
     pub printer: &'a Address,
-    /// What a printer reads that cannot be asked ([`Address::Raw`]).
-    pub language: Language,
+    /// What a printer reads that does not say it by itself, as its owner knows. PCL if
+    /// nobody does.
+    pub language: Option<Language>,
     /// What the document is called.
     pub title: &'a str,
     /// Who prints it.
@@ -162,6 +165,8 @@ pub enum Unsent {
     NotSecure(Said),
     /// Nobody answers there.
     Silent,
+    /// The same of a printer behind a cable, which has no address to look at.
+    SilentByCable,
     /// The connection has broken.
     Broken(WireError),
     /// What answers is no printer; and what is wrong with the answer.
@@ -171,6 +176,12 @@ pub enum Unsent {
     Refused(Refusal),
     /// The printer reads nothing that is written here.
     NoLanguage,
+    /// The same of one behind a cable: there may be another way to it.
+    NoLanguageByCable,
+    /// It does not say what it reads.
+    NotSaid,
+    /// It is not there: its cable is out, or it is switched off.
+    Unplugged,
     /// It does not read PDF, or not any more.
     NoPdf,
     /// The document was cancelled at the printer.
@@ -219,12 +230,14 @@ impl Unsent {
             Unsent::Unreachable(WireError::Offline(why)) => String::from(*why),
             Unsent::Unreachable(error) => alloc::format!("the printer cannot be reached: {error}"),
             Unsent::NotSecure(why) => alloc::format!("no encrypted connection to the printer: {why}"),
-            Unsent::Silent => String::from("the printer does not answer"),
+            Unsent::Silent | Unsent::SilentByCable => String::from("the printer does not answer"),
             Unsent::Broken(error) => alloc::format!("the connection to the printer broke: {error}"),
             Unsent::NoPrinter(why) => alloc::format!("what answers is no printer: {why}"),
             Unsent::Status { words, .. } => alloc::format!("the printer answers {words}"),
             Unsent::Refused(refusal) => alloc::format!("the printer refuses: {refusal}"),
-            Unsent::NoLanguage => String::from("the printer reads none of the languages there are here"),
+            Unsent::NoLanguage | Unsent::NoLanguageByCable => String::from("the printer reads none of the languages there are here"),
+            Unsent::NotSaid => String::from("the printer does not say what it reads"),
+            Unsent::Unplugged => String::from("the printer is not connected"),
             Unsent::NoPdf => String::from("the printer does not read PDF"),
             Unsent::CancelledThere => String::from("it was cancelled at the printer"),
             Unsent::GivenUp => String::from("the printer has given it up"),
@@ -247,11 +260,18 @@ impl Say for Unsent {
                 why = why
             ),
             Unsent::Silent => say!(to, "The printer does not answer. Is it switched on, and is this its address?"),
+            Unsent::SilentByCable => say!(to, "The printer does not answer. Switch it off and on again, and then print once more."),
             Unsent::Broken(error) => say!(to, "The connection to the printer broke: {why}.", why = error),
             Unsent::NoPrinter(_) => say!(to, "What answers at this address is no printer that DuffOS can speak to."),
             Unsent::Status { words, .. } => say!(to, "There is no printer at this address: the answer is {status}.", status = Plain(words)),
             Unsent::Refused(refusal) => say!(to, "The printer refuses: {why}.", why = refusal),
             Unsent::NoLanguage => say!(to, "The printer speaks a language of its own that DuffOS does not know."),
+            Unsent::NoLanguageByCable => say!(
+                to,
+                "The printer speaks a language of its own that DuffOS does not know. If it knows AirPrint, add it in the settings by its address on the network."
+            ),
+            Unsent::NotSaid => say!(to, "The printer does not say which language it reads, and so DuffOS cannot print on it."),
+            Unsent::Unplugged => say!(to, "The printer is not connected. Is its cable plugged in, and is it switched on?"),
             Unsent::NoPdf => say!(to, "The printer does not read PDF documents."),
             Unsent::CancelledThere => say!(to, "The document was cancelled at the printer."),
             Unsent::GivenUp => say!(to, "The printer could not print the document, and has given it up."),
@@ -296,6 +316,8 @@ pub fn ask(addresses: &[Address], user: &str, agent: &str, wire: &mut dyn Wire) 
                 wire.close();
                 outcome.map(|()| None)
             }
+            // Nothing of the network leads there.
+            Address::Usb(_) => Err(Unsent::Unplugged),
         };
         match outcome {
             Ok(printer) => return Ok(Found { address: address.clone(), printer }),
@@ -356,7 +378,7 @@ pub fn send(
         is_pdf: is_pdf(original)?,
         url: match errand.printer {
             Address::Ipp(url) => Some(url),
-            Address::Raw { .. } => None,
+            Address::Raw { .. } | Address::Usb(_) => None,
         },
         agent,
         main,
@@ -367,10 +389,13 @@ pub fn send(
         pages: None,
         told: Vec::new(),
         early: None,
+        sending: None,
     };
     let (language, is_printed) = match errand.printer {
         Address::Ipp(url) => (sender.with_ipp(url, original)?, true),
         Address::Raw { host, port } => (sender.without_a_word(host, *port, original)?, false),
+        // Nothing of the network leads there.
+        Address::Usb(_) => return Err(Unsent::Unplugged),
     };
     Ok(Sent { is_printed, language, bytes: sender.bytes, pages: sender.pages })
 }
@@ -406,6 +431,8 @@ struct Sender<'a> {
     told: Vec<String>,
     /// What it has said to a document before it had all of it.
     early: Option<Message>,
+    /// What was said when the document was last on its way.
+    sending: Option<News>,
 }
 
 impl Sender<'_> {
@@ -414,7 +441,7 @@ impl Sender<'_> {
     /// Sends a document to a printer that prints what comes. A connection is a document
     /// there, and so is every copy.
     fn without_a_word(&mut self, host: &str, port: u16, original: &mut dyn Original) -> Result<Language, Unsent> {
-        let language = self.errand.language;
+        let language = self.errand.language.unwrap_or(Language::Pcl);
         if self.is_pdf && language != Language::Pdf {
             return Err(Unsent::NoPdf);
         }
@@ -500,16 +527,17 @@ impl Sender<'_> {
         self.early = None;
         open(self.main, self.errand.printer.is_secure(), &url.host, url.port)?;
         let outcome = self.bring(url, &message, original, way, both_sides);
-        self.main.close();
+        let outcome = outcome.and_then(|answer| Refusal::read(&answer).map_err(Unsent::from).map(|()| answer));
+        // A printer that does not want a document need not have taken all of it.
+        if outcome.is_ok() { self.main.close() } else { self.main.give_up() }
         let answer = outcome?;
-        Refusal::read(&answer)?;
         Job::read(&answer).map_err(|error| Unsent::NoPrinter(Said::of(&error)))
     }
 
     /// Sends a message with the document behind it, and waits for the answer.
     fn bring(&mut self, url: &Url, message: &[u8], original: &mut dyn Original, way: &Way, both_sides: bool) -> Result<Message, Unsent> {
         let sent = self
-            .deliver(http::post(url, self.agent, ipp::CONTENT_TYPE, None).as_bytes())
+            .deliver(http::post(url, self.agent, ipp::CONTENT_TYPE, None, self.main.ends()).as_bytes())
             .and_then(|()| self.put(message))
             .and_then(|()| self.document(original, way, both_sides))
             .and_then(|()| self.put(&[]));
@@ -620,30 +648,29 @@ impl Sender<'_> {
 
     /// Sends the document in the way the printer wants it.
     fn document(&mut self, original: &mut dyn Original, way: &Way, both_sides: bool) -> Result<(), Unsent> {
-        if self.is_pdf {
-            let (mut at, mut piece) = (0, vec![0; PIECE_BYTES]);
-            self.watch.news(News::Handing);
-            loop {
-                let count = original.read_at(at, &mut piece)?;
-                if count == 0 {
-                    return Ok(());
-                }
-                at += count as u64;
-                self.bytes += count as u64;
-                self.put(&piece[..count])?;
-            }
-        }
-        translate(original, self.errand.title, way, both_sides, &mut |out| match out {
+        let (is_pdf, title) = (self.is_pdf, self.errand.title);
+        let mut sink = |out: Out<'_>| match out {
             Out::Page { page, pages } => {
                 self.pages = Some(pages);
-                self.watch.news(News::Sending { page, pages });
+                self.tell(News::Sending { page, pages });
+                Ok(())
+            }
+            Out::AsItIs => {
+                self.tell(News::Handing);
                 Ok(())
             }
             Out::Bytes(bytes) => {
                 self.bytes += bytes.len() as u64;
                 self.put(bytes)
             }
-        })
+        };
+        if is_pdf { as_it_is(original, &mut sink) } else { translate(original, title, way, both_sides, &mut sink) }
+    }
+
+    /// Says how far the sending is.
+    fn tell(&mut self, news: News) {
+        self.sending = Some(news);
+        self.watch.news(news);
     }
 
     /// Sends a part of what a request brings: with its length in front, for nobody knows how
@@ -663,6 +690,7 @@ impl Sender<'_> {
     fn deliver(&mut self, bytes: &[u8]) -> Result<(), Unsent> {
         for piece in bytes.chunks(PIECE_BYTES) {
             let mut outcome = self.main.send(piece);
+            let was_quiet = outcome == Err(WireError::Quiet);
             while outcome == Err(WireError::Quiet) {
                 match self.url {
                     Some(url) => {
@@ -674,6 +702,9 @@ impl Sender<'_> {
                 outcome = self.main.send(&[]);
             }
             outcome.map_err(Unsent::broken)?;
+            if was_quiet && let Some(news) = self.sending {
+                self.watch.news(news);
+            }
         }
         Ok(())
     }

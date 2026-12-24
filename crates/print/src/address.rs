@@ -1,4 +1,4 @@
-//! Where a printer on the network is.
+//! Where a printer is: at an address on the network, or behind a cable.
 //!
 //! ```
 //! use duffos_print::address::Address;
@@ -9,6 +9,8 @@
 //! let ways = Address::guess("192.168.1.20").unwrap();
 //! assert_eq!(ways[0].to_string(), "ipp://192.168.1.20/ipp/print");
 //! assert_eq!(ways.last().unwrap().to_string(), "socket://192.168.1.20:9100");
+//! // One behind a cable is itself wherever that is plugged in.
+//! assert!(matches!(Address::parse("usb:03f0:1234:VNB3K00001"), Ok(Address::Usb(_))));
 //! ```
 
 use alloc::string::{String, ToString};
@@ -36,6 +38,38 @@ pub enum Address {
     Ipp(Url),
     /// With nothing: what goes to this port is printed.
     Raw { host: String, port: u16 },
+    /// Over a USB cable.
+    Usb(Plug),
+}
+
+/// By what a printer behind a USB cable is known again.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Plug {
+    pub vendor: u16,
+    pub product: u16,
+    pub which: Which,
+}
+
+/// Which of the printers of a model.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Which {
+    /// The one with this serial number.
+    Serial(String),
+    /// The one at this port of the computer, if it does not say a number: `5-2`.
+    Port(String),
+}
+
+/// The longest serial number that is kept.
+const LONGEST_SERIAL: usize = 48;
+
+impl Which {
+    /// By the number the printer gives itself, if that tells it from others. Some makers
+    /// give all of theirs the same, and that is mostly zeros.
+    pub fn of(serial: &str, port: &str) -> Self {
+        let serial: String = serial.trim().chars().filter(|sign| matches!(sign, ' '..='~')).take(LONGEST_SERIAL).collect();
+        let serial = serial.trim();
+        if serial.chars().all(|sign| sign == '0') { Which::Port(port.into()) } else { Which::Serial(serial.into()) }
+    }
 }
 
 /// Why a text is no address of a printer.
@@ -91,6 +125,21 @@ fn ipp(scheme: Scheme, rest: &str) -> Result<Address, AddressError> {
     Ok(Address::Ipp(url))
 }
 
+/// What the registry says of a printer behind a cable, after `usb:`: the numbers of its maker
+/// and its model in four digits each, and `:` with a serial number or `@` with a port.
+fn usb(rest: &str) -> Option<Plug> {
+    let number = |digits: &str| u16::from_str_radix(digits, 16).ok().filter(|_| digits.bytes().all(|digit| digit.is_ascii_hexdigit()));
+    let (vendor, rest) = rest.split_at_checked(4)?;
+    let (product, rest) = rest.strip_prefix(':')?.split_at_checked(4)?;
+    let which = match rest.split_at_checked(1)? {
+        (_, "") => return None,
+        (":", serial) => Which::Serial(serial.into()),
+        ("@", port) => Which::Port(port.into()),
+        _ => return None,
+    };
+    Some(Plug { vendor: number(vendor)?, product: number(product)?, which })
+}
+
 fn raw(rest: &str) -> Result<Address, AddressError> {
     let url = Url::parse(&alloc::format!("http://{rest}"))?;
     if url.path != "/" {
@@ -109,6 +158,9 @@ impl Address {
     pub fn parse(text: &str) -> Result<Address, AddressError> {
         if text.len() > LONGEST {
             return Err(AddressError::Long);
+        }
+        if let Some(rest) = text.strip_prefix("usb:") {
+            return usb(rest).map(Address::Usb).ok_or(AddressError::Host);
         }
         let (way, rest) = text.split_once("://").ok_or(AddressError::Way)?;
         match () {
@@ -146,11 +198,20 @@ impl Address {
         Ok(ways)
     }
 
-    /// The name or the number of the computer that the printer is.
+    /// Where a printer listens that speaks IPP over a cable. No name has to be found for that;
+    /// the standard has them all at `localhost`.
+    pub fn over_a_cable() -> [Address; 2] {
+        let here = |path| Url { scheme: Scheme::Http, host: String::from("localhost"), port: ipp::PORT, path: String::from(path) };
+        PATHS.map(|path| Address::Ipp(here(path)))
+    }
+
+    /// The name or the number of the computer that the printer is; nothing for one behind a
+    /// cable.
     pub fn host(&self) -> &str {
         match self {
             Address::Ipp(url) => &url.host,
             Address::Raw { host, .. } => host,
+            Address::Usb(_) => "",
         }
     }
 
@@ -169,6 +230,10 @@ impl fmt::Display for Address {
                 write!(f, "{way}://{}{port}{}", url.host, url.path)
             }
             Address::Raw { host, port } => write!(f, "socket://{host}:{port}"),
+            Address::Usb(Plug { vendor, product, which }) => match which {
+                Which::Serial(serial) => write!(f, "usb:{vendor:04x}:{product:04x}:{serial}"),
+                Which::Port(port) => write!(f, "usb:{vendor:04x}:{product:04x}@{port}"),
+            },
         }
     }
 }
@@ -181,6 +246,7 @@ impl Say for Address {
             Address::Ipp(_) if self.is_secure() => say!(to, "{host}, encrypted", host = host),
             Address::Ipp(_) => say!(to, "{host}, over IPP", host = host),
             Address::Raw { port, .. } => say!(to, "{host}, port {port}", host = host, port = duffos_lang::Plain(port)),
+            Address::Usb(_) => say!(to, "USB cable"),
         }
     }
 }
@@ -204,6 +270,9 @@ mod tests {
             "ipps://printer.lab:443/ipp/print",
             "socket://10.77.0.9:9100",
             "socket://10.77.0.9:9101",
+            "usb:03f0:12ab:VNB3K00001",
+            "usb:03f0:0001:a number: with signs@5",
+            "usb:1209:0005@5-2.1",
         ] {
             assert_eq!(Address::parse(text).unwrap().to_string(), text);
         }
@@ -242,10 +311,27 @@ mod tests {
     }
 
     #[test]
+    fn a_printer_behind_a_cable_is_known_by_its_number_or_its_port() {
+        let port = || Which::Port("5-2".into());
+        assert_eq!(Which::of(" VNB3K00001 ", "5-2"), Which::Serial("VNB3K00001".into()));
+        for none in ["", "  ", "0", "000000000000", "\n\u{7}"] {
+            assert_eq!(Which::of(none, "5-2"), port(), "{none:?}");
+        }
+        assert_eq!(Which::of(&"ab\ncd ".repeat(100), "5-2"), Which::Serial("abcd ".repeat(9) + "abc"));
+        for wrong in ["usb:", "usb:03f0", "usb:03f0:1234", "usb:03f0:1234:", "usb:03f0:1234@", "usb:03f0:1234#1", "usb:+3f0:1234:1", "usb:03f:01234:1", "usb:äf0:1234:1"] {
+            assert_eq!(Address::parse(wrong), Err(AddressError::Host), "{wrong}");
+        }
+        // Nobody types one: the printer is there when it is plugged in.
+        assert!(Address::guess("usb:03f0:1234:VNB3K00001").is_err());
+        assert_eq!(Address::over_a_cable().map(|address| address.to_string()), ["ipp://localhost/ipp/print", "ipp://localhost/"]);
+    }
+
+    #[test]
     fn people_are_told_how_it_is_connected() {
         let said = |text: &str| duffos_lang::Said::of(&Address::parse(text).unwrap()).to_string();
         assert_eq!(said("ipp://10.77.0.1/ipp/print"), "10.77.0.1, over IPP");
         assert_eq!(said("ipps://printer.lab/ipp/print"), "printer.lab, encrypted");
         assert_eq!(said("socket://10.77.0.9:9100"), "10.77.0.9, port 9100");
+        assert_eq!(said("usb:03f0:1234:VNB3K00001"), "USB cable");
     }
 }

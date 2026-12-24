@@ -1,6 +1,8 @@
 //! Documents for printers that are made up: good ones, busy ones, some that say nonsense and
 //! some that say nothing. The time is made up as well, so nobody waits.
 
+mod cable;
+
 use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::rc::Rc;
@@ -458,7 +460,7 @@ fn print(printer: MadeUp, document: &[u8], wish: &Wish) -> Outcome {
     let mut waits = Waits { printer: printer.clone(), stop, until_ms: wish.until_ms, news: Vec::new(), notes: Vec::new() };
     let errand = Errand {
         printer: &Address::parse(wish.address).unwrap(),
-        language: wish.language,
+        language: Some(wish.language),
         title: "notes.txt",
         user: "anna",
         copies: wish.copies,

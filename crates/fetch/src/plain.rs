@@ -36,6 +36,14 @@ pub trait Network {
     fn receive(&mut self, socket: &mut Self::Socket, buffer: &mut [u8], ms: u64) -> Result<usize, WireError>;
     /// Ends the connection in good order.
     fn close(&mut self, socket: Self::Socket);
+    /// Ends it in the middle of something ([`Wire::give_up`]).
+    fn give_up(&mut self, socket: Self::Socket) {
+        self.close(socket);
+    }
+    /// The answer to [`Wire::ends`].
+    fn ends(&self) -> bool {
+        true
+    }
     /// Milliseconds since some moment in the past.
     fn now_ms(&mut self) -> u64;
 }
@@ -134,6 +142,16 @@ impl<N: Network> Wire for PlainWire<N> {
         if let Some(socket) = self.socket.take() {
             self.network.close(socket);
         }
+    }
+
+    fn give_up(&mut self) {
+        if let Some(socket) = self.socket.take() {
+            self.network.give_up(socket);
+        }
+    }
+
+    fn ends(&self) -> bool {
+        self.network.ends()
     }
 
     fn now_ms(&mut self) -> u64 {
