@@ -386,6 +386,11 @@ impl Controller {
         answer
     }
 
+    /// Whether there is something for [`reports`](Self::reports) already.
+    pub fn has_reports(&self) -> bool {
+        !self.reports.is_empty()
+    }
+
     /// What the codecs have said by themselves since the last look.
     pub fn reports(&mut self) -> Vec<Report> {
         self.take_answers(u8::MAX);
@@ -408,6 +413,9 @@ impl Controller {
             self.wait_for_answer(codec)
         });
         self.interrupting.is_asking.store(false, Ordering::SeqCst);
+        // What a codec has said by itself meanwhile has woken nobody. It is found here, or
+        // else its interrupt comes after this.
+        self.take_answers(codec);
         if answer.is_none() {
             self.silent |= 1 << (codec & 0xF);
         }

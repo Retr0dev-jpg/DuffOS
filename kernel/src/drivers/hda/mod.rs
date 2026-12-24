@@ -385,7 +385,12 @@ impl Output for Card {
     }
 
     fn rest_ms(&self) -> u64 {
-        if self.look_at.is_some() { SETTLE_MS } else { REST_MS }
+        match self.look_at.is_some() || self.controller.has_reports() {
+            // Whoever looks once a second need not be there on time.
+            true if self.has_to_be_asked() => LOOK_MS,
+            true => SETTLE_MS,
+            false => REST_MS,
+        }
     }
 }
 
