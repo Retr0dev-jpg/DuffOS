@@ -196,6 +196,18 @@ pub enum Icon {
     SoundNone,
     /// The same with a cross in place of the waves: it is switched off.
     SoundMuted,
+    /// Two notes under one beam: music, and a file with music in it.
+    Music,
+    /// What the buttons of a player do: play, stop for a while, go to the one
+    /// before and to the next one.
+    Play,
+    Pause,
+    SkipBack,
+    SkipForward,
+    /// Two arrows that go round: it begins again after the end. With a one in it,
+    /// it is the same one that does.
+    Repeat,
+    RepeatOne,
     /// A picture that a program described ([`Drawing`]), by its place
     /// among the drawings that were read here. It means something only
     /// where it was read: in the kernel, or in one program.
@@ -351,6 +363,13 @@ const ALL: [Icon; 84] = [
     Icon::SoundLow,
     Icon::SoundNone,
     Icon::SoundMuted,
+    Icon::Music,
+    Icon::Play,
+    Icon::Pause,
+    Icon::SkipBack,
+    Icon::SkipForward,
+    Icon::Repeat,
+    Icon::RepeatOne,
 ];
 
 /// The names of the icons, in the same order.
@@ -439,6 +458,13 @@ const NAMES: [&str; ALL.len()] = [
     "sound-low",
     "sound-none",
     "sound-muted",
+    "music",
+    "play",
+    "pause",
+    "skip-back",
+    "skip-forward",
+    "repeat",
+    "repeat-one",
 ];
 
 /// Side of a small icon in pixels: rows of lists and menus, buttons.
@@ -567,6 +593,31 @@ impl At {
                 h - 2 * width,
                 (radius - width).max(0),
             )
+    }
+
+    /// A triangle that points to one side: from an edge at `x`, which reaches
+    /// `reach` up and down from the middle, to its tip. Its corners are round.
+    fn pointer(self, x: i64, tip: i64, reach: i64) -> bool {
+        let (way, gone) = ((tip - x).abs() * FINE, (self.x - x * FINE) * (tip - x).signum());
+        let up = (self.y - 32 * FINE).abs();
+        let inside = (0..=way).contains(&gone) && up * way <= reach * FINE * (way - gone);
+        inside
+            || self.line(x, 32 - reach, x, 32 + reach, 4)
+            || self.line(x, 32 - reach, tip, 32, 4)
+            || self.line(x, 32 + reach, tip, 32, 4)
+    }
+
+    /// Two arrows, one to the right above and one to the left below, each
+    /// beginning where the other one ends.
+    fn round_and_round(self) -> bool {
+        self.line(10, 30, 10, 19, 5)
+            || self.line(10, 19, 54, 19, 5)
+            || self.line(54, 19, 45, 10, 5)
+            || self.line(54, 19, 45, 28, 5)
+            || self.line(54, 34, 54, 45, 5)
+            || self.line(54, 45, 10, 45, 5)
+            || self.line(10, 45, 19, 36, 5)
+            || self.line(10, 45, 19, 54, 5)
     }
 
     /// The sheet of paper that the file icons share, with `width` to spare
@@ -1091,6 +1142,21 @@ impl Icon {
             (Icon::SoundNone, _) => at.loudspeaker(),
             (Icon::SoundMuted, _) => {
                 at.loudspeaker() || at.line(40, 24, 56, 40, 5) || at.line(56, 24, 40, 40, 5)
+            }
+            (Icon::Music, _) => {
+                at.disc(17, 48, 8)
+                    || at.disc(45, 42, 8)
+                    || at.line(23, 48, 23, 16, 5)
+                    || at.line(51, 42, 51, 10, 5)
+                    || at.line(23, 17, 51, 11, 8)
+            }
+            (Icon::Play, _) => at.pointer(20, 50, 20),
+            (Icon::Pause, _) => at.block(17, 13, 11, 38, 3) || at.block(36, 13, 11, 38, 3),
+            (Icon::SkipBack, _) => at.pointer(48, 22, 17) || at.line(15, 17, 15, 47, LINE),
+            (Icon::SkipForward, _) => at.pointer(16, 42, 17) || at.line(49, 17, 49, 47, LINE),
+            (Icon::Repeat, _) => at.round_and_round(),
+            (Icon::RepeatOne, _) => {
+                at.round_and_round() || at.line(32, 26, 32, 38, 5) || at.line(28, 29, 32, 26, 4)
             }
             // A ring that is open on the left, where it ends with an arrow, and
             // two hands.
