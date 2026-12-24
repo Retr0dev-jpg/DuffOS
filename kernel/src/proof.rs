@@ -36,8 +36,8 @@ use crate::sync::{InitCell, SpinLock};
 use crate::util::FixedString;
 use crate::{VERSION, boot, time};
 
-/// How often it is looked whether the desktop has come, and later whether it is still
-/// there.
+/// How often it is looked whether the desktop has come, and later whether it has been
+/// there for long enough.
 const LOOK_MS: u64 = 500;
 /// How long a program that uses the EFI partition is waited for before it is tried again.
 const AGAIN_MS: u64 = 5_000;

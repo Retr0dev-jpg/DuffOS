@@ -472,7 +472,7 @@ fn halt_or_go_back() -> ! {
         // Something on the way out has failed as well.
         cpu::triple_fault();
     }
-    time::delay_us(GOING_BACK_SECONDS * 1_000_000);
+    time::delay_us_after_panic(GOING_BACK_SECONDS * 1_000_000);
     power::restart_after_panic()
 }
 

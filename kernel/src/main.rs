@@ -67,6 +67,8 @@ fn kernel_main() -> ! {
     #[cfg(feature = "fails-at-start")]
     start::failure::fail_before_the_first_line();
     let handoff = start::firmware::take_over_from_firmware();
+    #[cfg(feature = "fails-at-start")]
+    start::failure::fail_early();
     start::processor::set_up_cpu();
     start::memory::set_up_memory(&handoff);
     start::firmware::report_origin(&handoff);
@@ -127,6 +129,8 @@ fn look_after_the_system(desktop_task: Option<TaskId>, log_file: &mut Option<Log
         // A program that the user wants ended and that does not end by
         // itself is ended by force after a while.
         let ending = apps::end_overdue();
+        // Before a shutdown that was asked for: it has to be known that the desktop came.
+        let proof = proof::tick();
         if let Some(action) = power::requested() {
             // Only comes back if the user called the shutdown off.
             power::shut_down(action, desktop_task, log_file);
@@ -135,7 +139,6 @@ fn look_after_the_system(desktop_task: Option<TaskId>, log_file: &mut Option<Log
         let volume = fs::tick();
         let log = log_file.as_mut().and_then(LogFile::tick);
         let firmware = firmware::tick();
-        let proof = proof::tick();
         let ending = ending.then_some(apps::END_POLL_MS);
         match ending.into_iter().chain(volume).chain(log).chain(firmware).chain(proof).min() {
             Some(milliseconds) => task::wait_timeout(milliseconds),

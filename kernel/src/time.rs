@@ -321,6 +321,22 @@ pub fn delay_us(microseconds: u64) {
     }
 }
 
+/// The same for the path of a panic, which can come before the speed of the counter was
+/// measured. It is taken for one of the fastest then: the wait gets too long, and is not
+/// over at once.
+pub fn delay_us_after_panic(microseconds: u64) {
+    /// More than any processor counts in a second.
+    const FASTEST_HZ: u64 = 6_000_000_000;
+    let hz = match tsc_hz() {
+        0 => FASTEST_HZ,
+        hz => hz,
+    };
+    let span = Span::new(stamp(), microseconds, hz);
+    while !span.is_over(stamp()) {
+        cpu::pause();
+    }
+}
+
 /// Waits until the timer has interrupted `count` times or `timeout_ms` has
 /// passed, and returns how often it did. Proves that timer interrupts are being
 /// delivered, so it deliberately does not halt the CPU. An interrupt that stands

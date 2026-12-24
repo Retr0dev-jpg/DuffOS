@@ -1,6 +1,6 @@
 //! Test builds only: a new version that does not get to the desktop, in one of the ways
 //! there are. Which one it is the file with the options says (`boot-options` in a
-//! scenario): `fails=die`, `fails=stall`, `fails=panic` or `fails=hang`.
+//! scenario): `fails=die`, `fails=stall`, `fails=early`, `fails=panic` or `fails=hang`.
 //!
 //! The version before is not such a build, and passes over the word.
 
@@ -21,15 +21,19 @@ enum How {
     /// Nothing happens any more before there is a line in the log, but the firmware
     /// still looks after the computer.
     Stall,
+    /// A panic when the kernel has only just taken over the computer: it has no memory of
+    /// its own yet, no clock and no disk.
+    Early,
     /// A panic, once the volume of the system is there.
     Panic,
     /// The start does not go on from there.
     Hang,
 }
 
-const WAYS: [(&str, How); 4] = [
+const WAYS: [(&str, How); 5] = [
     ("fails=die", How::Die),
     ("fails=stall", How::Stall),
+    ("fails=early", How::Early),
     ("fails=panic", How::Panic),
     ("fails=hang", How::Hang),
 ];
@@ -60,7 +64,14 @@ pub fn fail_before_the_first_line() {
         How::Stall => loop {
             boot::stall(core::time::Duration::from_secs(1));
         },
-        How::Panic | How::Hang => {}
+        How::Early | How::Panic | How::Hang => {}
+    }
+}
+
+/// Fails right after the firmware was left.
+pub fn fail_early() {
+    if HOW.get() == Some(&How::Early) {
+        panic!("this start was told to fail with an early panic");
     }
 }
 
