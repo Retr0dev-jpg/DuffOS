@@ -1,0 +1,188 @@
+# Archives that are made on DuffOS: with the menu of the File Explorer, of one
+# thing and of several, and in the window of Archive, which makes a new one, adds
+# to one and asks about a name that is taken. unzip, tar and gzip of the computer
+# that runs this look at each of them at the end.
+option features test-mirror
+option add-file crates/archive/tests/samples/zip.zip /Home/Work/photos.zip
+option add-file tests/files/western.txt /Home/Work/Texts/western.txt
+option add-file tests/files/central.txt /Home/Work/Texts/caffè.txt
+wait-aside "Started desktop (1280x800, no window is open)" 120
+wait-serial "icons| /Home/Desktop: 7 icons (Computer, Home, Documents, Notepad, Command Prompt, Settings, Recycle Bin)" 20
+wait-log "desktop| focus desktop" 10
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "Started command prompt (window 1)" 10
+wait-serial "shell? /> " 20
+line "echo first > /Home/Work/note.txt"
+wait-serial "shell? /> " 20
+line "echo tail > /Home/Work/tail.txt"
+wait-serial "shell? /> " 20
+key alt-f4
+wait-serial "desktop| focus desktop" 10
+
+key h
+wait-serial "desktop| icon Home selected" 10
+key ret
+wait-serial "Started file explorer (window 2, opening /Home)" 10
+wait-serial "explorer| /Home: 4 items" 10
+key end
+key ret
+wait-serial "explorer| /Home/Work: 4 items" 10
+wait-serial "explorer| shows: Texts, note.txt, photos.zip, tail.txt" 10
+
+# A folder, and then several things, which get the name of their folder.
+key home
+wait-serial "selected Texts," 10
+key shift-f10
+wait-serial ": Open | Open in a new window | Cut | Copy | Shortcut on the desktop | Compress to ZIP | Rename... | Delete | Properties" 10
+key down
+key down
+key down
+key down
+key down
+key down
+key ret
+wait-serial "desktop| menu chose Compress to ZIP" 10
+wait-serial "archive| asked for: -c /Home/Work/Texts.zip /Home/Work/Texts" 10
+wait-serial "archive| Compressing to Texts.zip" 20
+wait-serial "archive| 2 files put into Texts.zip. Skipped: 0, left out: 0" 20
+wait-aside "explorer| /Home/Work: 5 items" 10
+wait-aside "desktop| focus 2" 10
+key ctrl-a
+wait-serial "selected 5 things (" 10
+key shift-f10
+wait-serial ": Open | Cut | Copy | Compress to ZIP | Delete | Properties" 10
+key down
+key down
+key down
+key down
+key ret
+wait-serial "archive| asked for: -c /Home/Work/Work.zip /Home/Work/Texts " 10
+wait-serial "archive| 6 files put into Work.zip. Skipped: 0, left out: 0" 20
+wait-aside "explorer| /Home/Work: 6 items" 10
+wait-aside "desktop| focus 2" 10
+wait-idle
+shot a9-make-01-explorer
+
+# Pasted into a folder of an archive that another program has made.
+key end
+key home
+key down
+wait-serial "selected note.txt," 10
+key ctrl-c
+wait-serial "clipboard| copied /Home/Work/note.txt" 10
+key down
+wait-serial "selected photos.zip," 10
+key ret
+wait-serial "archive| /Home/Work/photos.zip, /: 4 items, selected nothing" 20
+key home
+key ret
+wait-serial "archive| /Home/Work/photos.zip, /Pictures: 1 item" 10
+key ctrl-v
+wait-serial "archive| asked for: -c -f Pictures /Home/Work/photos.zip /Home/Work/note.txt" 10
+wait-serial "archive| 1 file put into photos.zip. Skipped: 0, left out: 0" 20
+# The window shows it by itself, in the folder it was in.
+wait-serial "archive| /Home/Work/photos.zip, /Pictures: 2 items" 20
+wait-log "archive| shows: caffè.txt, note.txt" 10
+wait-idle
+shot a9-make-02-pasted
+# Once more: now it is there. Both are kept.
+key ctrl-v
+wait-serial "archive| asks: note.txt / There is a file with this name in the archive. / There: 1 KB, " 20
+wait-idle
+shot a9-make-03-asks
+key right
+key right
+key ret
+wait-serial "archive| answer: Keep both, box ( )" 10
+wait-serial "archive| /Home/Work/photos.zip, /Pictures: 3 items" 20
+wait-log "archive| shows: caffè.txt, note 2.txt, note.txt" 10
+
+# What is dragged there from the File Explorer is added as well. The window is
+# moved out of its way first.
+mouse-to 500 184
+mouse-down
+mouse-to 950 384
+mouse-up
+wait-serial "desktop| window 5 frame " 10
+mouse-to 403 274
+mouse-down
+wait-serial "selected tail.txt," 10
+mouse-to 900 600
+wait-serial "desktop| carried over window 5: copy" 10
+wait-idle
+shot a9-make-03b-dragged
+mouse-up
+wait-serial "archive| asked for: -c -f Pictures /Home/Work/photos.zip /Home/Work/tail.txt" 10
+wait-serial "archive| /Home/Work/photos.zip, /Pictures: 4 items" 20
+wait-log "archive| shows: caffè.txt, note 2.txt, note.txt, tail.txt" 10
+wait-idle
+
+# A new one. Its name says that it is a tar, packed with gzip.
+key ctrl-n
+wait-serial "picker| " 10
+wait-idle
+shot a9-make-04-new
+key ctrl-a
+type "/Home/Work/new.tar.gz"
+key ret
+wait-serial "archive| /Home/Work/new.tar.gz, /: not there yet, selected nothing" 10
+wait-idle
+shot a9-make-05-not-yet
+key ctrl-v
+wait-serial "archive| 1 file put into new.tar.gz. Skipped: 0, left out: 0" 20
+wait-serial "archive| /Home/Work/new.tar.gz, /: 1 item" 20
+# And a second file, chosen in the window for that.
+key insert
+wait-serial "picker| " 10
+key ctrl-a
+type "/Home/Work/tail.txt"
+key ret
+wait-serial "archive| asked for: -c /Home/Work/new.tar.gz /Home/Work/tail.txt" 10
+wait-serial "archive| /Home/Work/new.tar.gz, /: 2 items" 20
+wait-log "archive| shows: note.txt, tail.txt" 10
+wait-idle
+shot a9-make-06-new
+key alt-f4
+wait-serial "desktop| focus 2" 10
+
+key alt-f4
+wait-serial "desktop| focus desktop" 10
+
+# The other kinds, at the prompt.
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "Started command prompt (window " 10
+wait-serial "shell? /> " 20
+line "cd /Home/Work"
+wait-serial "shell? /Home/Work> " 20
+line "/System/Apps/archive.app -c plain.tar Texts note.txt"
+wait-serial "shell| 3 files put into " 30
+wait-serial "shell? /Home/Work> " 20
+line "/System/Apps/archive.app -c note.txt.gz note.txt"
+wait-serial "shell| 1 file put into " 30
+wait-serial "shell? /Home/Work> " 20
+line "shutdown"
+wait-exit 60
+reject-serial "kernel panic"
+reject-serial "[FAILED]"
+host-ls "/Home/Work"
+host-archive "/Home/Work/Texts.zip" "Polski: Zażółć gęślą jaźń." "Texts/caffè.txt"
+host-archive "/Home/Work/Work.zip" "first\n" "note.txt"
+host-archive "/Home/Work/Work.zip" "PK" "photos.zip"
+host-archive "/Home/Work/photos.zip" "first\n" "Pictures/note 2.txt"
+host-archive "/Home/Work/photos.zip" "tail\n" "Pictures/tail.txt"
+host-archive "/Home/Work/photos.zip" "short\n" "Pictures/caffè.txt"
+host-archive "/Home/Work/photos.zip" "60: The quick brown fox jumps over the lazy dog.\n" "letter.txt"
+host-archive "/Home/Work/new.tar.gz" "tail\n" "tail.txt"
+host-archive "/Home/Work/new.tar.gz" "first\n" "note.txt"
+host-archive "/Home/Work/plain.tar" "first\n" "note.txt"
+host-archive "/Home/Work/note.txt.gz" "first\n"

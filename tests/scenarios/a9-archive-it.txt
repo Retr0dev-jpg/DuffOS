@@ -1,0 +1,151 @@
+# Archive in Italian on the smallest screen, 640x480, in the light and in the
+# dark: the menu of an archive in the File Explorer, the window that shows what
+# is in one, with nothing in it too, the question about a name that is taken,
+# what is said when something could not be extracted, and the question for a
+# folder. The pictures are there to be looked at: no text may be cut off.
+option features test-mirror,small-screen
+option add-file crates/archive/tests/samples/zip.zip /Home/Lavori/foto.zip
+option add-file crates/archive/tests/samples/names.zip /Home/Lavori/nomi.zip
+wait-serial "Started desktop (640x480, no window is open)" 120
+wait-log "desktop| focus desktop" 10
+screen 640 480
+mouse-to 600 20
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "Started command prompt (window 1)" 10
+wait-serial "shell? /> " 20
+line "reg set system/language = it"
+wait-log "[  OK  ] Changed the language of the desktop (Italiano, {n} texts for the desktop)" 10
+wait-serial "shell? /> " 20
+line "/System/Apps/archive.app -x /Home/Lavori/nomi.zip /Home/Lavori/nomi"
+wait-serial "shell| 4 elementi di nomi.zip non si sono potuti estrarre:" 20
+wait-serial "shell| 1 file estratto in /Home/Lavori/nomi." 20
+wait-serial "shell? /> " 20
+wait-idle
+shot a9-archive-it-01-prompt
+key ctrl-alt-d
+wait-serial "desktop| desktop: 1 window put away" 10
+key h
+wait-serial "desktop| icon Home selected" 10
+key ret
+wait-serial "Started file explorer (window 2, opening /Home)" 10
+wait-serial "explorer| /Home: 4 items" 10
+type "lav"
+key ret
+key ret
+wait-serial "explorer| /Home/Lavori: 3 items" 10
+key home
+key down
+wait-serial "explorer| kind of foto.zip: ZIP archive, picture archive" 10
+key shift-f10
+wait-serial ": Apri | Apri con... | Estrai qui | Estrai in \"foto\" | Taglia | Copia | Collegamento sul desktop | Rinomina... | Elimina | Proprietà" 10
+wait-idle
+shot a9-archive-it-02-menu
+key down
+key down
+key down
+key ret
+wait-serial "archive| Estrazione di foto.zip" 20
+wait-serial "archive| 4 files extracted into /Home/Lavori/foto." 20
+wait-aside "explorer| /Home/Lavori: 4 items" 10
+wait-aside "desktop| focus 2" 10
+wait-idle
+shot a9-archive-it-03-extracted
+
+# The window of the archive, and the question for the folder.
+key ret
+wait-serial "archive| /Home/Lavori/foto.zip, /: 4 items, selected nothing" 20
+wait-idle
+shot a9-archive-it-04-window
+key home
+key down
+wait-serial "selected empty" 10
+key shift-f10
+wait-serial ": Apri | Estrai... | Estrai tutto... | Aggiungi... | Incolla | Apri... | Nuovo..." 10
+wait-idle
+shot a9-archive-it-05-window-menu
+key esc
+wait-serial "desktop| menu closed" 10
+key tab
+key ret
+wait-serial "dialog| Estrai tutto: In quale cartella? Se non c'è, viene creata. [Estrai | Annulla]" 10
+wait-idle
+shot a9-archive-it-06-where
+key ret
+# Names that are taken.
+wait-serial "archive| asks: letter.txt / In /Home/Lavori/foto c'è già un file con questo nome. / Esistente: 3 KB, " 20
+wait-log " [Sostituisci | Salta | Conserva entrambi | Annulla] ( ) Per tutti i successivi" 5
+wait-idle
+shot a9-archive-it-07-asks
+key esc
+wait-serial "archive| cancelled" 10
+key alt-f4
+wait-serial "desktop| focus 2" 10
+
+# Something that could not be extracted.
+key end
+wait-serial "selected nomi.zip" 10
+key shift-f10
+wait-serial "Estrai in \"nomi\"" 10
+key down
+key down
+key down
+key down
+key ret
+wait-serial "archive| asks: good.txt / " 20
+key ret
+wait-serial "archive| says: Estrazione di nomi.zip / 4 elementi di nomi.zip non si sono potuti estrarre: / " 20
+wait-idle
+shot a9-archive-it-08-left-out
+key ret
+wait-serial "archive| answer: OK" 10
+wait-aside "desktop| focus 2" 10
+
+# In the dark, with the window of the archive over the whole screen: there is
+# room for all the columns.
+key alt-tab
+wait-serial "desktop| focus 1" 10
+line "reg set system/appearance/theme = dark"
+wait-serial "shell? /> " 20
+key alt-tab
+wait-serial "desktop| focus 2" 10
+key home
+key down
+key down
+wait-serial "selected foto.zip" 10
+wait-idle
+shot a9-archive-it-09-dark-explorer
+key ret
+wait-serial "archive| /Home/Lavori/foto.zip, /: 4 items" 20
+key ctrl-a
+wait-serial "selected 4 things" 10
+key meta_l-up
+wait-serial " maximized" 10
+wait-idle
+shot a9-archive-it-10-dark-window
+key ctrl-e
+wait-serial "dialog| Estrai: " 10
+key ctrl-a
+type "/Home/Lavori/foto"
+key ret
+wait-serial "archive| asks: letter.txt / " 20
+wait-idle
+shot a9-archive-it-11-dark-asks
+key esc
+wait-serial "archive| cancelled" 10
+key ctrl-n
+wait-serial "picker| " 10
+wait-idle
+shot a9-archive-it-12-dark-new
+key ret
+wait-serial "Archivio.zip, /: not there yet, selected nothing" 10
+wait-idle
+shot a9-archive-it-13-dark-empty
+key alt-f4
+wait-serial "desktop| focus 2" 10
+reject-serial "kernel panic"
+reject-serial "[FAILED]"

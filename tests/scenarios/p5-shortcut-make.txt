@@ -49,7 +49,7 @@ type "welcome"
 key ret
 wait-serial "explorer| kind of Welcome.txt: Text file, picture text-file" 10
 key shift-f10
-wait-serial ": Open | Open with... | Cut | Copy | Shortcut on the desktop | Rename... | Delete | Properties" 10
+wait-serial ": Open | Open with... | Cut | Copy | Shortcut on the desktop | Compress to ZIP | Rename... | Delete | Properties" 10
 wait-idle
 shot p5-shortcut-make-01-menu
 key down
@@ -78,7 +78,7 @@ type "work"
 key ret
 wait-serial "explorer| kind of Work: Folder, picture folder" 10
 key shift-f10
-wait-serial ": Open | Open in a new window | Cut | Copy | Shortcut on the desktop | Rename... | Delete | Properties" 10
+wait-serial ": Open | Open in a new window | Cut | Copy | Shortcut on the desktop | Compress to ZIP | Rename... | Delete | Properties" 10
 key down
 key down
 key down
@@ -105,7 +105,7 @@ type "notepad"
 key ret
 wait-serial "explorer| kind of notepad.app: Program, picture notepad" 10
 key shift-f10
-wait-serial ": Open | Cut | Copy | Shortcut on the desktop | Rename... | Delete... | Properties" 10
+wait-serial ": Open | Cut | Copy | Shortcut on the desktop | Compress to ZIP | Rename... | Delete... | Properties" 10
 key down
 key down
 key down

@@ -1,0 +1,150 @@
+# Archive at the Command Prompt, where it has no window, writes lines and asks
+# nothing: what is in an archive, unpacking all of it or some, making one and
+# adding to it. What means harm does none: a name that leads out of the folder,
+# a size that lies in either direction, a folder of the system. And the disk is
+# full in the middle of the work: nothing of it is left behind.
+option features test-mirror
+option add-file crates/archive/tests/samples/zip.zip /Home/Work/photos.zip
+option add-file crates/archive/tests/samples/names.zip /Home/Work/names.zip
+option add-file crates/archive/tests/samples/small.zip /Home/Work/small.zip
+option add-file crates/archive/tests/samples/large.zip /Home/Work/large.zip
+option add-file crates/archive/tests/samples/zip-password.zip /Home/Work/secret.zip
+option add-file crates/archive/tests/samples/gnu.tar /Home/Work/gnu.tar
+wait-aside "Started desktop (1280x800, no window is open)" 120
+wait-log "desktop| focus desktop" 10
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "Started command prompt (window 1)" 10
+wait-serial "shell? /> " 20
+line "cd /Home/Work"
+wait-serial "shell? /Home/Work> " 20
+
+# What is in it, and where the ending is left out.
+line "/System/Apps/archive.app -l photos"
+wait-serial "shell|       2931  2026-12-06 12:50  letter.txt" 20
+wait-serial "shell|      <DIR>  " 20
+wait-serial "shell|          6  2026-12-06 12:50  Pictures/caffè.txt" 20
+wait-serial "shell| Files: 4, folders: 1, 4 KB; the archive has 2 KB." 20
+wait-serial "shell? /Home/Work> " 20
+line "/System/Apps/archive.app -l gnu.tar"
+wait-serial "shell| Links and devices that are not listed: 1." 20
+wait-serial "shell? /Home/Work> " 20
+wait-idle
+shot a9-prompt-01-list
+
+# All of it, some of it, and once more over what is there.
+line "/System/Apps/archive.app -x photos.zip out"
+wait-serial "shell| 4 files extracted into /Home/Work/out." 20
+wait-serial "shell? /Home/Work> " 20
+line "/System/Apps/archive.app -x photos.zip some Pictures empty nowhere"
+wait-serial "shell| One thing in photos.zip could not be extracted:" 20
+wait-serial "shell|   nowhere: " 20
+wait-serial "shell| 2 files extracted into /Home/Work/some." 20
+wait-serial "shell? /Home/Work> " 20
+line "echo mine > out/letter.txt"
+wait-serial "shell? /Home/Work> " 20
+line "/System/Apps/archive.app -x photos.zip out letter.txt"
+wait-serial "shell| /Home/Work/out/letter.txt is there already and was left as it is." 20
+wait-serial "shell| 0 files extracted into /Home/Work/out." 20
+wait-serial "shell? /Home/Work> " 20
+line "cat out/letter.txt"
+wait-serial "shell| mine" 20
+wait-serial "shell? /Home/Work> " 20
+
+# Names that lead elsewhere are left out and named; the good one is there.
+line "/System/Apps/archive.app -x names.zip names"
+wait-serial "shell| 4 things in names.zip could not be extracted:" 20
+wait-serial "it leads out of the folder" 20
+wait-serial "it begins at the top of a volume" 20
+wait-serial "it names a drive" 20
+wait-serial "shell| 1 file extracted into /Home/Work/names." 20
+wait-serial "shell? /Home/Work> " 20
+wait-idle
+shot a9-prompt-02-names
+# More than it says: nothing of the file stays. Three GB in a hundred bytes:
+# there is no room for that, and nothing is begun.
+line "/System/Apps/archive.app -x small.zip small"
+wait-serial "shell| One thing in small.zip could not be extracted:" 20
+wait-serial "a file in it is longer than it says" 20
+wait-serial "shell| 1 file extracted into /Home/Work/small." 20
+wait-serial "shell? /Home/Work> " 20
+line "/System/Apps/archive.app -x large.zip large"
+wait-serial "shell| large.zip could not be extracted: it needs 3.0 GB, and {n} MB are free." 20
+wait-serial "shell? /Home/Work> " 20
+line "/System/Apps/archive.app -x secret.zip secret"
+wait-serial "it needs a password, which Archive cannot use yet" 20
+wait-serial "shell? /Home/Work> " 20
+line "/System/Apps/archive.app -x photos.zip /System/Fonts"
+wait-serial "shell| photos.zip could not be extracted: nothing is put into /System, which belongs to the system." 20
+wait-serial "shell? /Home/Work> " 20
+line "/System/Apps/archive.app -c /Apps/a.zip out"
+wait-serial "shell| a.zip could not be made: nothing is put into /Apps, which belongs to the system." 20
+wait-serial "shell? /Home/Work> " 20
+line "/System/Apps/archive.app -l out/letter.txt"
+wait-serial "shell| archive: /Home/Work/out/letter.txt cannot be opened: its name has to end with .zip, .tar, .tar.gz, .tgz or .gz." 20
+wait-serial "shell? /Home/Work> " 20
+line "/System/Apps/archive.app -q photos.zip"
+wait-serial "shell| archive: unknown option \"-q\"" 20
+wait-serial "shell? /Home/Work> " 20
+wait-idle
+shot a9-prompt-03-refused
+
+# Made, and added to: a file of the same name takes the place of the older one.
+line "/System/Apps/archive.app -c made out names/good.txt"
+wait-serial "shell| 5 files put into made.zip." 20
+wait-serial "shell? /Home/Work> " 20
+line "echo newer > names/good.txt"
+wait-serial "shell? /Home/Work> " 20
+line "/System/Apps/archive.app -c made names/good.txt"
+wait-serial "shell| 1 file put into made.zip." 20
+wait-serial "shell? /Home/Work> " 20
+
+# The disk is filled up as m7-disk-full does it, but for 13 MB, and a tar that
+# needs 14 MB is begun and ends in the middle. The one before it stays as it was.
+line "/System/Apps/archive.app -c full.tar out"
+wait-serial "shell| 4 files put into full.tar." 20
+wait-serial "shell? /Home/Work> " 20
+line "cd /tmp"
+wait-serial "shell? /tmp> " 20
+line "cat ../samples/numbers.txt ../samples/numbers.txt ../samples/numbers.txt ../samples/numbers.txt > a"
+wait-serial "shell? /tmp> " 60
+line "cat a a a a > b"
+wait-serial "shell? /tmp> " 60
+line "cat b b b b > c"
+wait-serial "shell? /tmp> " 120
+line "cat c c c c > d"
+wait-serial "shell? /tmp> " 300
+line "cat d d d d > e"
+wait-serial "shell? /tmp> " 600
+line "/System/Apps/archive.app -c /Home/Work/full.tar d"
+wait-serial "shell| Nothing was added to full.tar: no space left" 300
+wait-serial "shell? /tmp> " 20
+wait-idle
+shot a9-prompt-04-full
+line "rm e"
+wait-serial "shell? /tmp> " 60
+line "shutdown"
+wait-exit 60
+reject-serial "kernel panic"
+reject-serial "[FAILED]"
+host-ls "/Home/Work"
+host-ls "/Home/Work/names"
+host-file "/Home/Work/out/letter.txt" "mine\n"
+host-file "/Home/Work/names/good.txt" "newer\n"
+host-file "/Home/Work/small/good.txt" "Good.\n"
+host-missing "/Home/Work/small/small.txt"
+host-missing "/Home/Work/up.txt"
+host-missing "/Home/up.txt"
+host-missing "/root.txt"
+host-missing "/Home/Work/drive.txt"
+host-missing "/Home/Work/out.txt"
+host-missing "/Home/Work/large"
+host-missing "/System/Fonts/letter.txt"
+host-missing "/Home/Work/full.tar.part"
+host-archive "/Home/Work/made.zip" "newer\n" "good.txt"
+host-archive "/Home/Work/made.zip" "mine\n" "out/letter.txt"
+host-archive "/Home/Work/full.tar" "mine\n" "out/letter.txt"

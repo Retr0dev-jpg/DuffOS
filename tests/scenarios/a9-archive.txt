@@ -1,0 +1,222 @@
+# Archive, with archives that other programs have made (crates/archive/tests/
+# samples): from the menu of the File Explorer, which stays usable meanwhile, and
+# in the window that shows what is in one. Everything of it is extracted, or
+# what is chosen; a name that is taken is asked about, and each of the four
+# answers does what it says. At the end the disk is looked at from the outside.
+option features test-mirror
+option add-file crates/archive/tests/samples/zip.zip /Home/Work/photos.zip
+option add-file crates/archive/tests/samples/python.tar.gz /Home/Work/linux.tar.gz
+option add-file crates/archive/tests/samples/gnu.tar /Home/Work/old.tar
+option add-file crates/archive/tests/samples/letter.txt.gz /Home/Work/letter.txt.gz
+wait-aside "Started desktop (1280x800, no window is open)" 120
+wait-serial "icons| /Home/Desktop: 7 icons (Computer, Home, Documents, Notepad, Command Prompt, Settings, Recycle Bin)" 20
+wait-log "desktop| focus desktop" 10
+
+key h
+wait-serial "desktop| icon Home selected" 10
+key ret
+wait-serial "Started file explorer (window 1, opening /Home)" 10
+wait-serial "explorer| /Home: 4 items" 10
+key end
+wait-serial "selected Work," 10
+key ret
+wait-serial "explorer| /Home/Work: 4 items" 10
+wait-serial "explorer| shows: letter.txt.gz, linux.tar.gz, old.tar, photos.zip" 10
+
+# Extract here: more than one thing gets a folder with the name of the archive.
+key end
+wait-serial "explorer| kind of photos.zip: ZIP archive, picture archive" 10
+key shift-f10
+wait-serial ": Open | Open with... | Extract here | Extract to \"photos\" | Cut | Copy | Shortcut on the desktop | Rename... | Delete | Properties" 10
+wait-idle
+shot a9-archive-01-menu
+key down
+key down
+key down
+key ret
+wait-serial "desktop| menu chose Extract here" 10
+wait-serial "archive| asked for: -e /Home/Work/photos.zip" 10
+wait-serial "archive| Extracting photos.zip" 20
+wait-serial "archive| 4 files extracted into /Home/Work/photos. Skipped: 0, left out: 0" 20
+wait-aside "explorer| /Home/Work: 5 items" 10
+wait-aside "desktop| focus 1" 10
+
+# Extract to a folder: a tar that is packed with gzip. Its folder has the name
+# without both endings.
+key home
+key down
+key down
+wait-serial "selected linux.tar.gz," 10
+key shift-f10
+wait-serial ": Open | Open with... | Extract here | Extract to \"linux\" | Cut" 10
+key down
+key down
+key down
+key down
+key ret
+wait-serial "archive| asked for: -x /Home/Work/linux.tar.gz /Home/Work/linux" 10
+wait-serial "archive| 5 files extracted into /Home/Work/linux. Skipped: 0, left out: 0" 20
+wait-aside "explorer| /Home/Work: 6 items" 10
+wait-aside "desktop| focus 1" 10
+# One file, where it lies.
+key home
+key down
+key down
+wait-serial "selected letter.txt.gz," 10
+key shift-f10
+wait-serial ": Open | Open with... | Extract here | Extract to \"letter.txt\" | Cut" 10
+key down
+key down
+key down
+key ret
+wait-serial "archive| 1 file extracted into /Home/Work. Skipped: 0, left out: 0" 20
+wait-aside "explorer| /Home/Work: 7 items" 10
+wait-aside "desktop| focus 1" 10
+wait-idle
+shot a9-archive-02-extracted
+
+# What is in one: Enter opens it in Archive.
+key end
+wait-serial "selected photos.zip," 10
+key ret
+wait-serial "explorer| opened /Home/Work/photos.zip with /System/Apps/archive.app" 10
+wait-serial "archive| /Home/Work/photos.zip, /: 4 items, selected nothing" 20
+wait-serial "archive| shows: Pictures, empty, letter.txt, noise.bin" 10
+wait-idle
+shot a9-archive-03-window
+key home
+wait-serial "selected Pictures" 10
+key ret
+wait-serial "archive| /Home/Work/photos.zip, /Pictures: 1 item, selected nothing" 10
+wait-serial "archive| shows: caffè.txt" 10
+wait-idle
+shot a9-archive-04-folder
+# A file is opened as a copy.
+key home
+key ret
+wait-serial "archive| opened /tmp/photos/caffè.txt with /System/Apps/notepad.app" 20
+wait-serial "notepad| opened /tmp/photos/caffè.txt" 20
+wait-idle
+shot a9-archive-05-opened
+key alt-f4
+wait-serial "Stopped notepad" 10
+key backspace
+wait-serial "archive| /Home/Work/photos.zip, /: 4 items, selected Pictures" 10
+
+# All of it once more, into the same folder, whose files are there: they are
+# asked about one after the other. The order is that of the archive.
+key tab
+key ret
+wait-serial "dialog| Extract all: Into which folder? It is made if it is not there. [Extract | Cancel]" 10
+wait-idle
+shot a9-archive-06-where
+key ret
+wait-serial "dialog| answer: Extract" 10
+wait-serial "archive| asked for: -x /Home/Work/photos.zip /Home/Work/photos" 10
+wait-serial "archive| asks: letter.txt / There is a file with this name in /Home/Work/photos. / There: 3 KB, " 20
+wait-log "New: 3 KB, 6 December 2026, 12:50 [Replace | Skip | Keep both | Cancel] ( ) For all that follow" 5
+wait-idle
+shot a9-archive-07-asks
+# Replace,
+key ret
+wait-serial "archive| answer: Replace, box ( )" 10
+# skip,
+wait-serial "archive| asks: empty / " 10
+key right
+key ret
+wait-serial "archive| answer: Skip, box ( )" 10
+# keep both,
+wait-serial "archive| asks: caffè.txt / There is a file with this name in /Home/Work/photos/Pictures. / " 10
+key right
+key right
+key ret
+wait-serial "archive| answer: Keep both, box ( )" 10
+# and cancel: what was done stays.
+wait-serial "archive| asks: noise.bin / " 10
+key esc
+wait-serial "archive| answer: Cancel, box ( )" 10
+wait-serial "archive| 2 files extracted into /Home/Work/photos. Skipped: 1, left out: 0" 10
+wait-serial "archive| cancelled" 10
+wait-aside "desktop| focus 5" 10
+
+# Again, with one answer for all that follow, by the mouse and the keys.
+key ret
+wait-serial "dialog| Extract all: " 10
+key ret
+wait-serial "archive| asks: letter.txt / " 20
+key shift-tab
+key spc
+wait-idle
+shot a9-archive-08-for-all
+key tab
+key right
+key ret
+wait-serial "archive| answer: Skip, box (x)" 10
+wait-serial "archive| 0 files extracted into /Home/Work/photos. Skipped: 4, left out: 0" 10
+wait-aside "desktop| focus 5" 10
+
+# What is chosen, into a folder that is not there yet.
+key esc
+key home
+key down
+key down
+key shift-down
+wait-serial "selected 2 things (letter.txt, noise.bin)" 10
+key ctrl-e
+wait-serial "dialog| Extract: Into which folder? It is made if it is not there. [Extract | Cancel]" 10
+key ctrl-a
+type "/Home/Work/two"
+key ret
+wait-serial "archive| asked for: -x /Home/Work/photos.zip /Home/Work/two letter.txt noise.bin" 10
+wait-serial "archive| 2 files extracted into /Home/Work/two. Skipped: 0, left out: 0" 20
+wait-aside "desktop| focus 5" 10
+
+# Into a folder of the system: nothing of it.
+key ctrl-e
+wait-serial "dialog| Extract: " 10
+key ctrl-a
+type "/Apps/two"
+key ret
+wait-serial "archive| says: Extracting photos.zip / photos.zip could not be extracted: nothing is put into /Apps, which belongs to the system. [OK]" 20
+wait-idle
+shot a9-archive-09-refused
+key ret
+wait-serial "archive| answer: OK" 10
+wait-aside "desktop| focus 5" 10
+key alt-f4
+wait-serial "Stopped archive (window 5)" 10
+wait-serial "desktop| focus 1" 10
+
+# A tar, which has no list: it is read once to show it.
+key home
+key end
+key up
+wait-serial "selected old.tar," 10
+key ret
+wait-serial "archive| /Home/Work/old.tar, /: Links and devices that are not listed: 1., selected nothing" 20
+wait-idle
+shot a9-archive-10-tar
+key alt-f4
+wait-serial "desktop| focus 1" 10
+
+key alt-f4
+wait-serial "desktop| focus desktop" 10
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key up
+key ret
+wait-serial "desktop| menu chose Shut down" 10
+wait-exit 60
+reject-serial "kernel panic"
+reject-serial "[FAILED]"
+host-ls "/Home/Work"
+host-ls "/Home/Work/photos"
+host-ls "/Home/Work/photos/Pictures"
+host-file "/Home/Work/photos/letter.txt" "60: The quick brown fox jumps over the lazy dog.\n"
+host-file "/Home/Work/photos/Pictures/caffè.txt" "short\n"
+host-file "/Home/Work/photos/Pictures/caffè 2.txt" "short\n"
+host-file "/Home/Work/linux/letter.txt" "60: The quick brown fox jumps over the lazy dog.\n"
+host-file "/Home/Work/letter.txt" "60: The quick brown fox jumps over the lazy dog.\n"
+host-file "/Home/Work/two/letter.txt" "60: The quick brown fox jumps over the lazy dog.\n"
+host-missing "/Home/Work/two/empty"
+host-missing "/Apps/two"

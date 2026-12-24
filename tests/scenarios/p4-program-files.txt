@@ -25,8 +25,10 @@ type "apps"
 key ret
 key ret
 wait-serial "explorer| /System/Apps: {n} items" 10
-wait-log "explorer| shows: calc.app, curl.app, desktop.app, explorer.app, installer.app, message.app, notepad.app, prompt.app, regedit.app, settings.app, taskmgr.app" 10
+wait-log "explorer| shows: archive.app, calc.app, curl.app, desktop.app, explorer.app, installer.app, message.app, notepad.app, prompt.app, regedit.app, settings.app, taskmgr.app" 10
 key home
+wait-serial "explorer| kind of archive.app: Program, picture archive" 10
+key down
 wait-serial "explorer| kind of calc.app: Program, picture calculator" 10
 key down
 wait-serial "explorer| kind of curl.app: Program" 10
@@ -138,7 +140,7 @@ wait-serial "dialog| answer: OK" 10
 # Its menu has no way around that.
 mouse-to 325 220
 mouse-right-click
-wait-serial ": Open | Open with... | Cut | Copy | Shortcut on the desktop | Rename... | Delete | Properties" 10
+wait-serial ": Open | Open with... | Cut | Copy | Shortcut on the desktop | Compress to ZIP | Rename... | Delete | Properties" 10
 key down
 key down
 key ret

@@ -106,14 +106,14 @@ wait-serial "explorer| /Home/Lavori: 11 items" 10
 # the button for new things, of a place.
 mouse-to 325 168
 mouse-right-click
-wait-serial ": Apri | Apri con... | Taglia | Copia | Collegamento sul desktop | Rinomina... | Elimina | Proprietà" 10
+wait-serial ": Apri | Apri con... | Taglia | Copia | Collegamento sul desktop | Comprimi in ZIP | Rinomina... | Elimina | Proprietà" 10
 wait-idle
 shot d8-ex-it-08-file-menu
 key esc
 wait-serial "desktop| menu closed" 10
 mouse-to 325 142
 mouse-right-click
-wait-serial ": Apri | Apri in una nuova finestra | Taglia | Copia | Collegamento sul desktop | Rinomina... | Elimina | Proprietà" 10
+wait-serial ": Apri | Apri in una nuova finestra | Taglia | Copia | Collegamento sul desktop | Comprimi in ZIP | Rinomina... | Elimina | Proprietà" 10
 wait-idle
 shot d8-ex-it-09-folder-menu
 key esc
@@ -122,7 +122,7 @@ key ctrl-a
 wait-serial "selected 11 things (" 10
 mouse-to 325 168
 mouse-right-click
-wait-serial ": Apri | Taglia | Copia | Elimina | Proprietà" 10
+wait-serial ": Apri | Taglia | Copia | Comprimi in ZIP | Elimina | Proprietà" 10
 wait-idle
 shot d8-ex-it-10-several-menu
 key esc
@@ -505,7 +505,7 @@ wait-serial "selected dati.xyz" 10
 wait-idle
 shot d8-ex-it-47-dark-list
 mouse-right-click
-wait-serial ": Apri | Apri con... | Taglia | Copia | Collegamento sul desktop | Rinomina... | Elimina | Proprietà" 10
+wait-serial ": Apri | Apri con... | Taglia | Copia | Collegamento sul desktop | Comprimi in ZIP | Rinomina... | Elimina | Proprietà" 10
 wait-idle
 shot d8-ex-it-48-dark-menu
 key up

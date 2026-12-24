@@ -86,7 +86,7 @@ shot p5-several-ctrl
 # The menu of the right button on one of them is for all of them.
 mouse-to 403 274
 mouse-right-click
-wait-serial "desktop| menu at 403 274: Open | Cut | Copy | Delete | Properties" 10
+wait-serial "desktop| menu at 403 274: Open | Cut | Copy | Compress to ZIP | Delete | Properties" 10
 wait-idle
 shot p5-several-menu
 key esc

@@ -107,7 +107,7 @@ wait-serial "explorer| shows: Box, final.txt, letter.txt, shift.txt, stays.txt, 
 key home
 wait-serial "selected Box," 10
 key shift-f10
-wait-serial ": Open | Open in a new window | Cut | Copy | Shortcut on the desktop | Rename... | Delete | Properties" 10
+wait-serial ": Open | Open in a new window | Cut | Copy | Shortcut on the desktop | Compress to ZIP | Rename... | Delete | Properties" 10
 key esc
 wait-serial "desktop| menu closed" 10
 key delete
@@ -195,7 +195,7 @@ wait-serial "explorer| shows: Apps, Certificates, Fonts, Languages, Logs, Recycl
 key end
 wait-serial "selected mine.txt," 10
 key shift-f10
-wait-serial ": Open | Open with... | Cut | Copy | Shortcut on the desktop | Rename... | Delete... | Properties" 10
+wait-serial ": Open | Open with... | Cut | Copy | Shortcut on the desktop | Compress to ZIP | Rename... | Delete... | Properties" 10
 key esc
 wait-serial "desktop| menu closed" 10
 key delete

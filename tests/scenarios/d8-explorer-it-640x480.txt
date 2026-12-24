@@ -44,7 +44,7 @@ wait-serial "selected dati.xyz" 10
 wait-idle
 shot d8-ex-small-it-01-list
 key shift-f10
-wait-serial ": Apri | Apri con... | Taglia | Copia | Collegamento sul desktop | Rinomina... | Elimina | Proprietà" 10
+wait-serial ": Apri | Apri con... | Taglia | Copia | Collegamento sul desktop | Comprimi in ZIP | Rinomina... | Elimina | Proprietà" 10
 wait-idle
 shot d8-ex-small-it-02-menu
 key esc

@@ -63,7 +63,7 @@ wait-serial "desktop| focus 1" 10
 # on text files go there.
 mouse-to 325 142
 mouse-right-click
-wait-serial ": Open | Open with... | Cut | Copy | Shortcut on the desktop | Rename... | Delete | Properties" 10
+wait-serial ": Open | Open with... | Cut | Copy | Shortcut on the desktop | Compress to ZIP | Rename... | Delete | Properties" 10
 key down
 key down
 key ret
