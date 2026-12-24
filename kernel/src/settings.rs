@@ -23,7 +23,7 @@
 //! A value the kernel cannot use (a colour that does not exist, a text
 //! where yes or no belongs) stays in the registry as it is; the log says
 //! so, and the value that holds when nothing is set is in use. The size of
-//! the screen is the one setting that only counts at the next start: see
+//! the screen and the number of processors only count at the next start: see
 //! [`crate::boot::stored_settings`]. In safe mode nothing that was chosen about the look
 //! of things counts, whenever it is chosen.
 //!
@@ -40,6 +40,7 @@ use alloc::vec::Vec;
 use core::sync::atomic::{AtomicU32, Ordering};
 
 use duffos_abi::Appearance;
+use duffos_boot::settings::StartSettings;
 use duffos_kcore::keyboard::layout::{self, Choice};
 use duffos_registry::Value;
 use duffos_registry::system::{self, KEYBOARD_LAYOUT, OTHER_LAYOUTS, Sound, Theme, other_layouts, security};
@@ -47,13 +48,11 @@ pub use duffos_registry::system::{PowerAction, SCREEN_SIZE_IN_FILE, Settings};
 
 use crate::acpi::devices;
 use crate::audio;
-use crate::boot;
 use crate::gui::desktop;
 use crate::klog::{log_ok, log_warn};
-use crate::registry;
 use crate::sync::{Mutex, SpinLock};
 use crate::task::{self, TaskId};
-use crate::time;
+use crate::{boot, bootfile, registry, time};
 
 /// How long nobody has to change the sound before the registry is told.
 const SOUND_RESTS_MS: u64 = 500;
@@ -242,6 +241,10 @@ pub fn refresh() {
     let mut told = TOLD.lock();
     let (mut settings, unusable) = system::read(|key| registry::read(key).ok().flatten());
     LOCK_AFTER.store(security::lock_after(registry::read(security::LOCK_AFTER).ok().flatten().as_ref()), Ordering::Relaxed);
+    // What was chosen, whatever counts of it in safe mode; and for the computer, for nobody
+    // is signed in when the next start asks.
+    let of_the_computer = |key: &str| if system::common(key).is_some() { None } else { registry::read(key).ok().flatten() };
+    bootfile::settings_are(StartSettings::of(&system::read(of_the_computer).0));
     if boot::safe_mode() {
         settings = settings.in_safe_mode();
     }

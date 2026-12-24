@@ -46,7 +46,9 @@
 //!                               free+<n> from where the free room of the system's
 //!                               volume begins: what the script writes goes there, one
 //!                               file after the other. With record it is the sector of
-//!                               the boot record, on a disk with the boot manager.
+//!                               the boot record, on a disk with the boot manager, and
+//!                               with start-settings that of the settings that `option
+//!                               start-settings` puts there.
 //!                               <disk> is a further disk that an `option target-disk`
 //!                               in front of this has given the machine: then it is
 //!                               about that one, and about the room of its first volume
@@ -201,6 +203,7 @@ use std::fs::File;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 
+use duffos_boot::volume;
 use duffos_fs::VolumeKind;
 
 use crate::disks::recording::{self, Recording};
@@ -272,8 +275,8 @@ pub struct DiskOptions {
     /// What is put on the volume. The files are said by their paths from the
     /// root of the repository.
     added: Added,
-    /// What the kernel is told in the file for that (`option boot-options`).
-    pub boot_options: Option<String>,
+    /// The files for the kernel beside it (`option boot-options` and `start-settings`).
+    pub for_the_kernel: Vec<disks::ForTheKernel>,
     /// How each further disk is made, in the order of `Disks::targets`.
     pub targets: Vec<Further>,
     /// What is done to the boot files of those with the boot manager.
@@ -377,7 +380,8 @@ fn disk_fault(options: &mut ScriptOptions, words: &Words) -> Result<()> {
         other => return Err(format!("unknown kind of disk fault {other:?}").into()),
     };
     let place = match words.text(1)? {
-        "record" => FaultPlace::Record,
+        "record" => FaultPlace::BootFile(volume::RECORD),
+        "start-settings" => FaultPlace::BootFile(volume::SETTINGS),
         text => match text.strip_prefix("free+") {
             Some(sectors) => {
                 FaultPlace::Free(sectors.parse().map_err(|_| format!("{sectors:?} is not a number of sectors"))?)
@@ -512,9 +516,13 @@ fn check_options(options: &ScriptOptions) -> Result<()> {
         return Err("a disk with another system (windows, linux) is made for sectors of 512 bytes".into());
     }
     let is_about_boot_files =
-        !disk.boot_changes.is_empty() || config.disks.fault.is_some_and(|fault| fault.place == FaultPlace::Record);
+        !disk.boot_changes.is_empty() || config.disks.fault.is_some_and(|fault| fault.place == FaultPlace::BootFile(volume::RECORD));
     if is_about_boot_files && !disk.targets.iter().any(|further| further.contents.has_boot_manager()) {
         return Err("boot-files and disk-fault with record need a disk with the boot manager (setup)".into());
+    }
+    let has_settings = disk.for_the_kernel.iter().any(|(path, _)| *path == volume::SETTINGS);
+    if config.disks.fault.is_some_and(|fault| fault.place == FaultPlace::BootFile(volume::SETTINGS)) && !has_settings {
+        return Err("disk-fault with start-settings needs option start-settings".into());
     }
     if media == Media::Target && disk.targets.is_empty() {
         return Err("option media target needs option target-disk".into());
@@ -563,13 +571,12 @@ pub(super) fn prepare(
     output: &Output,
 ) -> Result<FromTheHost> {
     let DiskOptions { keep_image, grown_to_mib, newer, is_repair_cut_off, zero_sectors, .. } = &options.disk;
-    let DiskOptions { added, boot_options, targets, boot_changes, .. } = &options.disk;
+    let DiskOptions { added, for_the_kernel, targets, boot_changes, .. } = &options.disk;
     let features = options.features.as_deref();
     // From here on by their whole paths.
     let in_repository = |added: &AddedFile| AddedFile { file: paths.root.join(&added.file), ..added.clone() };
     let mut added = Added { files: added.files.iter().map(in_repository).collect(), users: added.users.clone() };
     added.files.extend(packages::make(&options.packages, paths, folder, built)?);
-    let boot_options = boot_options.as_deref();
     let file_system = options.disk.system_is_on();
     let media = options.config.disks.media;
     let mut files = Vec::new();
@@ -580,10 +587,7 @@ pub(super) fn prepare(
             built.disk_image(features, &added, made_for, &image)
         };
         let change = || {
-            let mut changed = Vec::new();
-            if let Some(text) = boot_options {
-                changed.extend(disks::write_boot_options(&image, text)?);
-            }
+            let mut changed = disks::write_for_the_kernel(&image, for_the_kernel)?;
             if let Some(newer) = *newer {
                 changed.extend(disks::make_newer(&image, newer)?);
             }
@@ -609,9 +613,9 @@ pub(super) fn prepare(
         let file = folder.join(target.file());
         let made_for = MadeFor { sector_bytes, file_system };
         let make = || disks::make(&file, index, mib, contents, made_for, &sources);
-        let told = boot_options.filter(|_| contents.is_duffos());
+        let told = if contents.is_duffos() { for_the_kernel.as_slice() } else { &[] };
         let change = || {
-            let mut changed = told.map_or(Ok(Vec::new()), |text| disks::write_boot_options(&file, text))?;
+            let mut changed = disks::write_for_the_kernel(&file, told)?;
             for change in boot_changes.iter().filter(|_| contents.has_boot_manager()) {
                 changed.extend(change.apply(&file, |features| built.update(features))?);
             }
@@ -627,7 +631,7 @@ pub(super) fn prepare(
     }
     if media.has_iso() {
         let iso = folder.join("duffos.iso");
-        built.iso_image(features, &added, boot_options, &iso)?;
+        built.iso_image(features, &added, for_the_kernel, &iso)?;
         output.line(&format!("ISO image: {}", iso.display()));
     }
     let recorded = match options.config.disks.special_medium().filter(|_| options.config.disks.is_recorded) {
@@ -889,6 +893,10 @@ mod tests {
         assert_eq!(fault, Some(DiskFault { write: false, place: FaultPlace::Free(4000) }));
         let disks = options("option target-disk 40\noption target-disk 40 duff:DATA\noption disk-fault write free+1 target2\n").config.disks;
         assert_eq!(disks.special, Some(Special { index: 1, partition: "DATA".into() }));
+        let settings = "option start-settings \"language = it\"\n";
+        let fault = options(&format!("{settings}option disk-fault write start-settings\n")).config.disks.fault;
+        assert_eq!(fault, Some(DiskFault { write: true, place: FaultPlace::BootFile("/DUFFOS/SETTINGS.TXT") }));
+        assert!(parse("option disk-fault write start-settings\n").is_err());
 
         let added = options("option add-file tests/old.app /Old/old.app\noption add-file \"a b.txt\" \"/Home/a b.txt\"\n");
         let file = |file: &str, names: [&str; 2]| AddedFile { file: file.into(), volume_path: names.map(String::from).into() };

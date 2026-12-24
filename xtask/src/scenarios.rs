@@ -159,14 +159,12 @@ impl Built {
         &self,
         features: Option<&str>,
         added: &image::Added,
-        boot_options: Option<&str>,
+        for_the_kernel: &[disks::ForTheKernel],
         out: &Path,
     ) -> Result<()> {
         let boot_files = self.boot_files(features)?;
         let mut boot_volume = image::build_live_boot_volume(&boot_files.kernel, &self.contents(&boot_files, added))?;
-        if let Some(text) = boot_options {
-            disks::put_boot_options(&mut boot_volume, text)?;
-        }
+        disks::put_for_the_kernel(&mut boot_volume, for_the_kernel)?;
         iso::build_iso(&boot_volume, out)
     }
 

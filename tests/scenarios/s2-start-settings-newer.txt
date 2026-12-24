@@ -1,0 +1,37 @@
+# A version to come has written the copy of the settings for the start, and somebody has
+# gone back to this one. It does not take the copy for something it knows. Here the volume
+# of the system is FAT32, so the firmware reads the registry itself, and the start is right
+# at once. The copy is written in the way of this version.
+option file-system fat32
+option features test-mirror,start-windows
+option add-file tests/files/registry-chosen.txt /System/Registry/system.txt
+option start-settings newer
+option qemu -smp 4
+wait-serial "[ WARN ] Settings for the start — \\DUFFOS\\SETTINGS.TXT is not used: another version of DuffOS has written it (kind 9)" 120
+wait-serial "[  OK  ] Read the screen size chosen in Settings (1920x1080, from /System/Registry/system.txt)" 10
+wait-serial "[ INFO ] 4 processors present; the registry (system/processors/use) allows 2" 60
+wait-serial "[ INFO ] Settings for the start: as in the registry (screen 1920x1080, 2 processors, language it, keyboard it); they are written to \\DUFFOS\\SETTINGS.TXT" 60
+wait-serial "shell? /> " 60
+wait-log "[  OK  ] Wrote the settings for the start (\\DUFFOS\\SETTINGS.TXT on disk 0, partition 1: screen 1920x1080, 2 processors, language it, keyboard it)" 20
+screen 1920 1080
+# Somebody changes the file of the registry by hand, as on another computer: the registry
+# has the word, and the copy is put right by the start that finds the two different.
+keyboard it
+line "echo processors/use = 3 > /System/Registry/system.txt"
+wait-serial "shell? /> " 10
+line "reboot"
+wait-serial "Restarting: writing" 60
+wait-serial "[  OK  ] Read the screen size chosen in Settings (1920x1080, from \\DUFFOS\\SETTINGS.TXT)" 120
+wait-serial "[ INFO ] Settings for the start: the registry has others (screen automatic, 3 processors, language en, keyboard us); they count from the next start on" 60
+wait-log "[  OK  ] Wrote the settings for the start (\\DUFFOS\\SETTINGS.TXT on disk 0, partition 1: screen automatic, 3 processors, language en, keyboard us)" 60
+wait-serial "shell? /> " 60
+keyboard us
+line "reboot"
+wait-serial "Restarting: writing" 60
+wait-serial "[ INFO ] The settings leave the size of the screen to the system" 120
+wait-serial "[  OK  ] Settings for the start: as in the registry (screen automatic, 3 processors, language en, keyboard us)" 60
+wait-serial "shell? /> " 60
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

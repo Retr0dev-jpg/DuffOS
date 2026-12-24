@@ -132,16 +132,17 @@ impl BootChange {
     }
 }
 
-/// The sector of a disk that the boot record is in.
-pub fn sector_of_record(image: &Path) -> Result<u64> {
+/// The first sector of a disk that a file on its EFI partition is in: the boot record, or
+/// the settings for the start.
+pub fn sector_of(image: &Path, file: &str) -> Result<u64> {
     let efi = efi_partition(image)?;
     let bytes = ImageFile::open(image)?.contents(&efi)?;
     let mut first = None;
     with_volume(bytes, |volume| {
-        first = volume.runs(volume::RECORD).map_err(|e| e.to_string())?.first().map(|(sector, _)| *sector);
+        first = volume.runs(file).map_err(|e| format!("{file}: {e}"))?.first().map(|(sector, _)| *sector);
         Ok(())
     })?;
-    Ok(efi.first_lba + first.ok_or("the boot record has no place on the disk")?)
+    Ok(efi.first_lba + first.ok_or_else(|| format!("{file} has no place on the disk"))?)
 }
 
 #[cfg(test)]
@@ -197,7 +198,7 @@ mod tests {
             // The record is where it says.
             let mut sector = [0; SECTOR_SIZE];
             let mut file = ImageFile::open(image).unwrap();
-            file.read(sector_of_record(image).unwrap(), &mut sector).unwrap();
+            file.read(sector_of(image, volume::RECORD).unwrap(), &mut sector).unwrap();
             assert_eq!(sector, record.bytes());
 
             BootChange::Version("next".into()).apply(image, update).unwrap();

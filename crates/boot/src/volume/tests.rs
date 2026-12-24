@@ -266,3 +266,31 @@ fn an_error_of_the_disk_is_passed_on() {
         assert_eq!(text, expected);
     }
 }
+
+#[test]
+fn the_settings_for_the_start_are_one_sector_that_is_written_in_place() {
+    let read = |volume: &mut Fat32<MemoryDisk>| {
+        let mut bytes = [0; SECTOR_BYTES + 1];
+        let read = volume.read_at(SETTINGS, 0, &mut bytes).unwrap();
+        StartSettings::parse(&bytes[..read])
+    };
+    let mut volume = empty();
+    let usual = StartSettings::default();
+    // What was there before, the folder among it, does not matter.
+    for contents in [None, Some(&b"screen size = 1024x768\r\n"[..]), Some(b""), Some(&[0; 4096])] {
+        if let Some(contents) = contents {
+            volume.write(SETTINGS, contents, WriteMode::Replace).unwrap();
+        }
+        write_settings(&mut volume, &usual).unwrap();
+        assert_eq!(read(&mut volume), Ok(usual));
+        let place = volume.runs(SETTINGS).unwrap();
+        let changed = StartSettings { processors: 3, ..usual };
+        write_settings(&mut volume, &changed).unwrap();
+        assert_eq!((read(&mut volume), volume.runs(SETTINGS).unwrap()), (Ok(changed), place));
+    }
+    // What a person has written beside it stays.
+    volume.write(OPTIONS, b"safe", WriteMode::Replace).unwrap();
+    write_settings(&mut volume, &usual).unwrap();
+    assert_eq!(volume.metadata(OPTIONS).unwrap().size, 4);
+    assert_eq!(volume.check().unwrap().damage, None);
+}

@@ -1,7 +1,8 @@
 //! The EFI partition that the kernel was started from.
 //!
 //! The boot manager lives there, and with it the boot record and the kernels of an
-//! installed system. It may belong to another system as well, and it is the one volume
+//! installed system. On every disk the settings for the start are there
+//! ([`crate::bootfile`]). It may belong to another system as well, and it is the one volume
 //! without which the computer starts nothing. So it is not mounted while the system
 //! runs, but for a moment, each time something is to be done there ([`with_esp`]). For
 //! that moment its sectors are claimed ([`disk::DiskRef::set_in_use`]): a program that

@@ -6,6 +6,7 @@
 //! /EFI/DUFFOS/kernel-0.7.0.efi     the kernels, named by their version
 //! /EFI/BOOT/BOOTX64.EFI            the boot manager again, where nobody else has one
 //! /DUFFOS/OPTIONS.TXT              what a person has to say to a kernel without a boot manager
+//! /DUFFOS/SETTINGS.TXT             the settings a start has to know before it can read the registry
 //! ```
 //!
 //! The folder `\EFI` belongs to all systems on the computer; only what is
@@ -25,6 +26,8 @@ use duffos_fs::{FileSystem, FsError, WriteMode};
 use duffos_pack::{MAX_VERSION_BYTES, is_version};
 
 use crate::record::{RECORD_BYTES, Record, RecordError};
+use crate::sector::SECTOR_BYTES;
+use crate::settings::StartSettings;
 
 /// The folder of DuffOS on the EFI partition, and the one it is in.
 const FOLDERS: [&str; 2] = ["/EFI", "/EFI/DUFFOS"];
@@ -37,6 +40,9 @@ pub const WITHOUT_ENTRY: &str = "/EFI/BOOT/BOOTX64.EFI";
 const BOOT_FOLDER: &str = "/EFI/BOOT";
 /// The file with `Options::from_file`.
 pub const OPTIONS: &str = "/DUFFOS/OPTIONS.TXT";
+/// The file with [`StartSettings`], and the folder of both.
+pub const SETTINGS: &str = "/DUFFOS/SETTINGS.TXT";
+const SETTINGS_FOLDER: &str = "/DUFFOS";
 
 /// The name a kernel has until it is whole.
 const NEW_KERNEL: &str = "/EFI/DUFFOS/kernel.new";
@@ -112,12 +118,21 @@ pub fn read_record(volume: &mut dyn FileSystem) -> Result<Record, NoRecord> {
 /// before; giving it its name when it is whole would not help, because after a
 /// power cut a volume may take back the change of a name.
 pub fn write_record(volume: &mut dyn FileSystem, record: &Record) -> Result<(), FsError> {
-    let bytes = record.bytes();
-    match volume.metadata(RECORD) {
-        Ok(file) if !file.is_dir && file.size == RECORD_BYTES as u64 => volume.overwrite(RECORD, 0, &bytes)?,
+    write_sector(volume, &FOLDERS, RECORD, &record.bytes())
+}
+
+/// Writes the settings for the start in the same way as the boot record.
+pub fn write_settings(volume: &mut dyn FileSystem, settings: &StartSettings) -> Result<(), FsError> {
+    write_sector(volume, &[SETTINGS_FOLDER], SETTINGS, &settings.bytes())
+}
+
+/// Writes a file of one sector, whose folder is the last one of `folders`.
+fn write_sector(volume: &mut dyn FileSystem, folders: &[&str], path: &str, bytes: &[u8; SECTOR_BYTES]) -> Result<(), FsError> {
+    match volume.metadata(path) {
+        Ok(file) if !file.is_dir && file.size == SECTOR_BYTES as u64 => volume.overwrite(path, 0, bytes)?,
         Ok(_) | Err(FsError::NotFound) => {
-            make_folder(volume)?;
-            volume.write(RECORD, &bytes, WriteMode::Replace)?;
+            folders.iter().try_for_each(|folder| create_dir(volume, folder))?;
+            volume.write(path, bytes, WriteMode::Replace)?;
         }
         Err(error) => return Err(error),
     }

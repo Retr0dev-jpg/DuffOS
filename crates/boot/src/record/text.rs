@@ -4,20 +4,17 @@ use alloc::format;
 use alloc::string::String;
 use core::fmt;
 
-use duffos_fs::crc::crc32;
-
 use super::{LONGEST_WAIT, Once, Record, version_of};
+use crate::sector::{self, SECTOR_BYTES, SectorError};
 
 /// The length of the file: one sector.
-pub const RECORD_BYTES: usize = 512;
+pub const RECORD_BYTES: usize = SECTOR_BYTES;
 
 /// What the first line says, before the number of the format. The number only
 /// changes when an older version would do something wrong with the record; a
 /// line more is no reason.
 const FIRST_LINE: &str = "DuffOS boot record ";
 const FORMAT: u32 = 1;
-/// What the last line begins with.
-const CHECK: &str = "check =";
 
 /// How many bytes of lines this version does not know are kept. Together with
 /// all others at their longest they fit into the file.
@@ -47,6 +44,17 @@ impl fmt::Display for RecordError {
     }
 }
 
+impl From<SectorError> for RecordError {
+    fn from(error: SectorError) -> Self {
+        match error {
+            SectorError::Length(bytes) => RecordError::Length(bytes),
+            SectorError::Another => RecordError::NoRecord,
+            SectorError::Kind(kind) => RecordError::Format(kind),
+            SectorError::Checksum => RecordError::Checksum,
+        }
+    }
+}
+
 impl Once {
     const ALL: [(Self, &'static str); 5] = [
         (Self::Safe, "safe"),
@@ -68,43 +76,17 @@ impl Once {
 impl Record {
     /// Reads a record.
     pub fn parse(bytes: &[u8]) -> Result<Self, RecordError> {
-        if bytes.len() != RECORD_BYTES {
-            return Err(RecordError::Length(bytes.len()));
-        }
-        // The first line is looked at first, so that whoever finds something
-        // else there is told so, whatever follows.
-        let format = bytes.strip_prefix(FIRST_LINE.as_bytes()).ok_or(RecordError::NoRecord)?;
-        let digits = format.iter().position(|byte| !byte.is_ascii_digit()).unwrap_or(format.len());
-        let format = str::from_utf8(&format[..digits]).ok().and_then(|digits| digits.parse().ok());
-        match format {
-            Some(FORMAT) => {}
-            Some(format) => return Err(RecordError::Format(format)),
-            None => return Err(RecordError::NoRecord),
-        }
-
-        let text = str::from_utf8(bytes).map_err(|_| RecordError::Checksum)?;
         let mut record = Self::default();
-        let mut at = 0;
-        for line in text.split_inclusive('\n') {
-            if let Some(sum) = line.strip_prefix(CHECK) {
-                let sum = sum.trim();
-                let is_right = sum.len() == 8 && u32::from_str_radix(sum, 16) == Ok(crc32(&bytes[..at]));
-                let is_last = text[at + line.len()..].trim().is_empty();
-                return if is_right && is_last { Ok(record) } else { Err(RecordError::Checksum) };
-            }
-            if at > 0 {
-                record.take_line(line);
-            }
-            at += line.len();
+        for line in sector::lines(bytes, FIRST_LINE, FORMAT)? {
+            record.take_line(line);
         }
-        Err(RecordError::Checksum)
+        Ok(record)
     }
 
     /// Takes what a line says. Something that makes no sense says nothing.
     fn take_line(&mut self, line: &str) {
-        let (key, value) = line.split_once('=').unwrap_or((line, ""));
-        let value = value.trim();
-        match key.trim() {
+        let (key, value) = sector::split(line);
+        match key {
             "current" => self.current = version_of(value),
             "previous" => self.previous = version_of(value),
             "trying" => self.trying = version_of(value),
@@ -145,19 +127,11 @@ impl Record {
             ("root", &root),
             ("oldest", or_nothing(&self.oldest)),
         ] {
-            text.push_str(key);
-            text.push_str(if value.is_empty() { " =" } else { " = " });
-            text.push_str(value);
-            text.push('\n');
+            sector::add_line(&mut text, key, value);
         }
         text.push_str(&self.unknown);
-        let sum = crc32(text.as_bytes());
-        text.push_str(&format!("{CHECK} {sum:08X}\n"));
-
         // It always fits: versions have at most 24 bytes, and what is unknown
         // has its share.
-        let mut bytes = [b' '; RECORD_BYTES];
-        bytes[..text.len()].copy_from_slice(text.as_bytes());
-        bytes
+        sector::sealed(text)
     }
 }

@@ -20,10 +20,13 @@ use core::fmt;
 use core::ptr::NonNull;
 
 use duffos_boot::options::Wish;
+use duffos_boot::sector::{SECTOR_BYTES, SectorError};
+use duffos_boot::settings::StartSettings;
 use duffos_bootui::files;
 use duffos_kcore::display::{self, Choice, EdidError, Size};
+use duffos_kcore::keyboard::layout;
 use duffos_kcore::settings::Language;
-use duffos_registry::system::{LANGUAGE_IN_FILE, PROCESSORS_IN_FILE, parse_processors};
+use duffos_registry::system::{KEYBOARD_LAYOUT_IN_FILE, LANGUAGE_IN_FILE, PROCESSORS_IN_FILE, parse_processors};
 use duffos_registry::{TextSearch, old_settings};
 use uefi::boot::{self, AllocateType, OpenProtocolAttributes, OpenProtocolParams, SearchType};
 use uefi::{CStr16, Handle, Identify, Status, cstr16};
@@ -362,10 +365,17 @@ pub fn init_graphics(chosen: Option<Size>) -> Result<GraphicsReport, GraphicsErr
     Err(GraphicsError::NoLinearFramebuffer)
 }
 
-/// The files on the DuffOS volume that can say which size of the screen the
-/// user chose.
+/// The copy of the settings that a start has to know, on the volume the firmware started
+/// the kernel from: [`duffos_boot::settings`].
+const SETTINGS_PATH: &CStr16 = cstr16!("\\DUFFOS\\SETTINGS.TXT");
+/// The same path, for the log.
+pub const SETTINGS_NAME: &str = "\\DUFFOS\\SETTINGS.TXT";
+
+/// The files that can say which size of the screen the user chose.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StoredIn {
+    /// The copy for the start.
+    StartCopy,
     /// The file of the registry that holds the system's own settings.
     Registry,
     /// The settings file of DuffOS 0.3, on a volume that no system with a
@@ -374,32 +384,20 @@ pub enum StoredIn {
 }
 
 impl StoredIn {
-    /// The files in the order they are looked into. The old file only
-    /// counts where the registry has no file, which is also when the
-    /// registry takes it over later in the boot.
-    const ALL: [StoredIn; 2] = [StoredIn::Registry, StoredIn::OldSettings];
+    /// The files on the DuffOS volume, in the order they are looked into. The
+    /// old file only counts where the registry has no file, which is also when
+    /// the registry takes it over later in the boot.
+    const ON_THE_SYSTEM: [(StoredIn, &'static CStr16, &'static str); 2] = [
+        (StoredIn::Registry, cstr16!("\\System\\Registry\\system.txt"), settings::SCREEN_SIZE_IN_FILE),
+        (StoredIn::OldSettings, cstr16!("\\System\\settings.txt"), old_settings::SCREEN_SIZE),
+    ];
 
-    /// The file as the kernel names it, for the log.
+    /// The file as the log names it.
     pub fn path(self) -> &'static str {
         match self {
+            StoredIn::StartCopy => SETTINGS_NAME,
             StoredIn::Registry => registry::SYSTEM_FILE,
             StoredIn::OldSettings => registry::OLD_SETTINGS_FILE,
-        }
-    }
-
-    /// The file as the firmware names it.
-    fn firmware_path(self) -> &'static CStr16 {
-        match self {
-            StoredIn::Registry => cstr16!("\\System\\Registry\\system.txt"),
-            StoredIn::OldSettings => cstr16!("\\System\\settings.txt"),
-        }
-    }
-
-    /// What the size of the screen is called in the file.
-    fn key(self) -> &'static str {
-        match self {
-            StoredIn::Registry => settings::SCREEN_SIZE_IN_FILE,
-            StoredIn::OldSettings => old_settings::SCREEN_SIZE,
         }
     }
 }
@@ -413,78 +411,102 @@ pub enum StoredScreen {
     Automatic,
     /// There is a DuffOS volume, but nothing was ever set on it.
     NoSettings,
-    /// The firmware shows no other volume on the disk the kernel was started
-    /// from: a live medium, or a disk laid out by something else.
+    /// There is no copy for the start, and the firmware shows no other volume on
+    /// the disk the kernel was started from: a live medium, a disk laid out by
+    /// something else, or a DuffOS volume that is not FAT32.
     NoVolume,
     /// The file is there and cannot be read.
     Unreadable(StoredIn, Status),
 }
 
+/// What the firmware found of the copy for the start.
+#[derive(Clone, Copy, Debug)]
+pub enum StartCopy {
+    Read(StartSettings),
+    Missing,
+    /// It is damaged, or of another version.
+    Unusable(SectorError),
+    /// The firmware cannot read it.
+    Unreadable(Status),
+}
+
 /// The settings that are wanted before the kernel has a disk.
+#[derive(Clone, Copy, Debug)]
 pub struct Stored {
+    /// Those this start is made with.
+    pub settings: StartSettings,
+    /// Where the size of the screen among them came from.
     pub screen: StoredScreen,
-    /// How many processors are to be used; 0 for all there are.
-    pub processors: u32,
-    /// What the choices of a start are shown in.
-    pub language: Language,
+    pub copy: StartCopy,
 }
 
 /// Looks up the settings that are wanted this early.
 ///
 /// The size of the screen has to be asked for while boot services run, long
 /// before the kernel has a disk driver, a file system and memory of its own
-/// to give out. So the firmware reads the file of the registry that holds
-/// the setting, and the one line that matters is picked out of it as it
-/// comes: the firmware shows every FAT volume it finds, and the DuffOS
-/// volume is the one that shares its disk with the volume the kernel was
-/// started from.
+/// to give out. So the firmware reads the copy that the system leaves for this
+/// beside the kernel. It does not matter then which file system the DuffOS
+/// volume has.
 ///
-/// A change to the registry that was cut short between its last two steps
-/// leaves the new text beside the place of the file for one start. That
-/// start does not find the size here and leaves it to the system; the
-/// registry service puts the text in its place a moment later.
+/// Where there is none that can be used, the firmware reads the file of the
+/// registry itself if it can, which is if the volume is FAT32. The few lines that
+/// matter are picked out of it as it comes. The firmware shows every such volume
+/// it finds, and the DuffOS volume is the one that shares its disk with the
+/// volume the kernel was started from. A change to the registry that was cut
+/// short between its last two steps leaves the new text beside the place of the
+/// file for one start: that start finds nothing here, and the registry service
+/// puts the text in its place a moment later.
 ///
-/// How many processors are to be used and the language stand in the same file.
+/// What the copy says is held against the registry later in the boot
+/// ([`crate::bootfile`]).
 pub fn stored_settings() -> Stored {
-    let mut stored = Stored {
-        screen: StoredScreen::NoVolume,
-        processors: 0,
-        language: Language::ENGLISH,
+    let mut settings = StartSettings::default();
+    let Some(own_volume) = files::own_volume() else {
+        return Stored { settings, screen: StoredScreen::NoVolume, copy: StartCopy::Missing };
     };
-    stored.screen = stored_screen_size(&mut stored.processors, &mut stored.language);
-    stored
+    // A byte more than there can be is enough to see that it is something else.
+    let mut bytes = [0; SECTOR_BYTES + 1];
+    let copy = match files::read_beginning(own_volume, SETTINGS_PATH, &mut bytes) {
+        Ok(Some(length)) => match StartSettings::parse(&bytes[..length]) {
+            Ok(settings) => StartCopy::Read(settings),
+            Err(error) => StartCopy::Unusable(error),
+        },
+        Ok(None) => StartCopy::Missing,
+        Err(status) => StartCopy::Unreadable(status),
+    };
+    let screen = match copy {
+        StartCopy::Read(copied) => {
+            settings = copied;
+            copied.screen.map_or(StoredScreen::Automatic, |size| StoredScreen::Size(size, StoredIn::StartCopy))
+        }
+        _ => read_registry(own_volume, &mut settings),
+    };
+    Stored { settings, screen, copy }
 }
 
-/// The screen size of [`stored_settings`]. The other two become what is stored, and
-/// stay what they are if nothing is.
-fn stored_screen_size(processors: &mut u32, language: &mut Language) -> StoredScreen {
-    let Some(own_volume) = files::own_volume() else {
-        return StoredScreen::NoVolume;
-    };
+/// Has the firmware look for the settings in the registry. What it finds goes into
+/// `settings`; the result is what became of the size of the screen.
+fn read_registry(own_volume: Handle, settings: &mut StartSettings) -> StoredScreen {
     let mut outcome = StoredScreen::NoVolume;
     for volume in files::volumes_beside(own_volume) {
-        for stored_in in StoredIn::ALL {
-            let mut searches = [stored_in.key(), PROCESSORS_IN_FILE, LANGUAGE_IN_FILE].map(TextSearch::new);
+        for (stored_in, path, screen_size) in StoredIn::ON_THE_SYSTEM {
+            let keys = [screen_size, PROCESSORS_IN_FILE, LANGUAGE_IN_FILE, KEYBOARD_LAYOUT_IN_FILE];
+            let mut searches = keys.map(TextSearch::new);
             // The registry reads no file that is larger than this; what
             // follows in one that is says nothing here either.
             let limit = duffos_registry::MAX_FILE_BYTES;
             let mut take = |piece: &[u8]| searches.iter_mut().for_each(|search| search.push(piece));
-            match files::read_pieces(volume, stored_in.firmware_path(), limit, &mut take) {
-                // A value that is no size leaves the choice to the system,
-                // like no value at all; the settings say later in the boot
-                // what is wrong with it.
+            match files::read_pieces(volume, path, limit, &mut take) {
+                // A value that is none leaves things as if nothing had been
+                // chosen; the settings say later in the boot what is wrong
+                // with it.
                 Ok(true) => {
-                    let [search, for_processors, for_language] = &mut searches;
-                    if let Some(count) = for_processors.finish().and_then(parse_processors) {
-                        *processors = count;
-                    }
-                    if let Some(tag) = for_language.finish().and_then(Language::parse) {
-                        *language = tag;
-                    }
-                    return match search.finish().and_then(Size::parse) {
-                        Some(size) => StoredScreen::Size(size, stored_in),
-                        None => StoredScreen::Automatic,
-                    };
+                    let [screen, processors, language, layout] = &mut searches;
+                    settings.screen = screen.finish().and_then(Size::parse);
+                    settings.processors = processors.finish().and_then(parse_processors).unwrap_or(settings.processors);
+                    settings.language = language.finish().and_then(Language::parse).unwrap_or(settings.language);
+                    settings.layout = layout.finish().and_then(layout::by_id).unwrap_or(settings.layout);
+                    return settings.screen.map_or(StoredScreen::Automatic, |size| StoredScreen::Size(size, stored_in));
                 }
                 Ok(false) => outcome = StoredScreen::NoSettings,
                 Err(status) => {

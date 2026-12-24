@@ -20,15 +20,30 @@
 //!                               the further disks that hold the system, whichever the
 //!                               machine has, also if they are kept from the scenario
 //!                               before; there it stays if the next one says nothing
+//! option start-settings <what>  what is in the copy of the settings that the start has to
+//!                               know, \DUFFOS\SETTINGS.TXT on the same volume: lines of
+//!                               it, as "language = it" "screen size = 1024x768"; damaged,
+//!                               one that says Italian and 1024x768 and has a wrong
+//!                               checksum; or newer, one that a version to come has
+//!                               written. Without it there is none until the system has
+//!                               written it
 //! ```
 
-use crate::Result;
+use duffos_boot::settings::StartSettings;
+use duffos_boot::volume;
+
 use crate::qemu::firmware::SecureBoot;
+use crate::{Result, disks};
 
 use super::{Area, ScriptOptions, Words};
 
 pub(super) const AREA: Area = Area {
-    options: &[("keep-firmware", keep_firmware), ("secure-boot", secure_boot), ("boot-options", boot_options)],
+    options: &[
+        ("keep-firmware", keep_firmware),
+        ("secure-boot", secure_boot),
+        ("boot-options", boot_options),
+        ("start-settings", start_settings),
+    ],
     steps: &[],
     check_options,
     check_step: |_, _| Ok(()),
@@ -51,21 +66,57 @@ fn secure_boot(options: &mut ScriptOptions, words: &Words) -> Result<()> {
 
 fn boot_options(options: &mut ScriptOptions, words: &Words) -> Result<()> {
     words.text(0)?;
-    options.disk.boot_options = Some(words.words.join(" "));
+    options.disk.for_the_kernel.push(disks::boot_options(&words.words.join(" ")));
+    Ok(())
+}
+
+fn start_settings(options: &mut ScriptOptions, words: &Words) -> Result<()> {
+    let of = |lines: &[String]| {
+        let mut settings = StartSettings::default();
+        for line in lines {
+            let before = settings;
+            settings.take(line);
+            if settings == before {
+                return Err(format!("option start-settings: {line:?} changes nothing"));
+            }
+        }
+        Ok(settings.bytes())
+    };
+    let chosen = ["language = it", "screen size = 1024x768"].map(String::from);
+    let contents = match words.text(0)? {
+        "damaged" => {
+            let mut bytes = of(&chosen)?;
+            // The last digit of the checksum.
+            let at = bytes.iter().rposition(|&byte| byte == b'\n').ok_or("a file for the start has lines")? - 1;
+            bytes[at] = if bytes[at] == b'0' { b'1' } else { b'0' };
+            bytes
+        }
+        "newer" => {
+            let mut bytes = of(&chosen)?;
+            // The number at the end of the first line says who can read it.
+            let at = bytes.iter().position(|&byte| byte == b'\n').ok_or("a file for the start has lines")? - 1;
+            bytes[at] = b'9';
+            bytes
+        }
+        _ => of(&words.words)?,
+    };
+    options.disk.for_the_kernel.push((volume::SETTINGS, contents.to_vec()));
     Ok(())
 }
 
 fn check_options(options: &ScriptOptions) -> Result<()> {
     let media = options.config.disks.media;
     let has_system = media.has_disk_image() || media.has_iso() || options.disk.has_further_system();
-    if options.disk.boot_options.is_some() && !has_system {
-        return Err("option boot-options needs a disk or an ISO image with the system".into());
+    if !options.disk.for_the_kernel.is_empty() && !has_system {
+        return Err("option boot-options and start-settings need a disk or an ISO image with the system".into());
     }
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
+    use duffos_boot::sector::SectorError;
+
     use super::super::parse;
     use super::*;
 
@@ -90,8 +141,8 @@ mod tests {
 
     #[test]
     fn what_the_kernel_is_told_needs_a_place_to_be_in() {
-        let told = |script: &str| options(script).map(|options| options.disk.boot_options);
-        assert_eq!(told("option boot-options safe root=1234\n").unwrap().as_deref(), Some("safe root=1234"));
+        let told = |script: &str| options(script).map(|options| options.disk.for_the_kernel);
+        assert_eq!(told("option boot-options safe root=1234\n").unwrap(), [("/DUFFOS/OPTIONS.TXT", b"safe root=1234\r\n".to_vec())]);
         for script in [
             "option media iso\n",
             "option media target\noption target-disk 160 installed\n",
@@ -100,6 +151,23 @@ mod tests {
             assert!(told(&format!("{script}option boot-options safe\n")).is_ok(), "{script:?}");
         }
         assert!(told("option boot-options\n").is_err());
+        assert!(told("option start-settings\n").is_err());
         assert!(told("option media target\noption target-disk 160 windows\noption boot-options safe\n").is_err());
+    }
+
+    #[test]
+    fn the_start_finds_the_settings_that_the_script_names() {
+        let found = |what: &str| -> Result<std::result::Result<StartSettings, SectorError>> {
+            let told = options(&format!("option start-settings {what}\n"))?.disk.for_the_kernel;
+            assert_eq!((told.len(), told[0].0), (1, "/DUFFOS/SETTINGS.TXT"));
+            Ok(StartSettings::parse(&told[0].1))
+        };
+        let said = found("\"language = it\" \"processors = 2\"").unwrap().unwrap();
+        assert_eq!(said.to_string(), "screen automatic, 2 processors, language it, keyboard us");
+        assert_eq!(found("damaged").unwrap(), Err(SectorError::Checksum));
+        assert_eq!(found("newer").unwrap(), Err(SectorError::Kind(9)));
+        // What the file does not know, and what holds in any case, shows nothing.
+        assert!(found("\"scale = 150\"").is_err());
+        assert!(found("\"language = en\"").is_err());
     }
 }

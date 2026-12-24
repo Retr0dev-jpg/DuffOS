@@ -29,7 +29,7 @@ use crate::logfile::LogFile;
 use crate::mm::{keeper, tlb};
 use crate::task::{self, TaskId};
 use crate::time::{self, Deadline};
-use crate::{apps, crash, firmware, fs, input, irq, klog, proof, registry, sync, user, volumes};
+use crate::{apps, bootfile, crash, firmware, fs, input, irq, klog, proof, registry, sync, user, volumes};
 
 /// How long the desktop may take to end.
 const DESKTOP_STOP_TIMEOUT_MS: u64 = 3_000;
@@ -231,6 +231,7 @@ pub fn shut_down(action: Action, desktop_task: Option<TaskId>, log_file: &mut Op
     stop_programs(desktop_task);
     // When no program uses the partition that the computer starts from any more.
     proof::stop();
+    bootfile::stop();
     // After the programs, whose sockets it closes; before the disks.
     crate::net::stop();
     crate::audio::stop();

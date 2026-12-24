@@ -159,8 +159,9 @@ pub enum FaultPlace {
     /// volume on a disk with files, as it is before the machine starts. What a scenario writes goes there one after
     /// the other, however much the system itself takes by now.
     Free(u64),
-    /// The one with the boot record, on a disk that starts with the boot manager.
-    Record,
+    /// The first one of this file on the partition the firmware starts from, as the
+    /// boot record.
+    BootFile(&'static str),
 }
 
 /// A further disk of a machine. Its file is `<name>.img`.
@@ -267,7 +268,7 @@ impl Disks {
         let sector = match fault.place {
             FaultPlace::Sector(sector) => sector,
             FaultPlace::Free(sectors) => disks::first_free_sector(&disk()?, self.special_partition())? + sectors,
-            FaultPlace::Record => disks::sector_of_record(&disk()?)?,
+            FaultPlace::BootFile(file) => disks::sector_of(&disk()?, file)?,
         };
         let kind = if fault.write { "write" } else { "read" };
         let rules = [

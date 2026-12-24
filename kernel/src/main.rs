@@ -16,6 +16,7 @@ mod apps;
 mod arch;
 mod audio;
 mod boot;
+mod bootfile;
 mod clipboard;
 mod crash;
 mod display;
@@ -105,7 +106,8 @@ fn kernel_main() -> ! {
     #[cfg(feature = "fails-at-start")]
     start::failure::fail_before_the_desktop();
     firmware::start();
-    registry::load();
+    let is_known = registry::load(handoff.stored.settings.layout);
+    bootfile::start(&handoff, is_known);
     if !users::has_accounts() {
         installer::recover();
     }
@@ -149,6 +151,7 @@ fn look_after_the_system(desktop_task: Option<TaskId>, log_file: &mut Option<Log
         let ending = apps::end_overdue();
         // Before a shutdown that was asked for: it has to be known that the desktop came.
         let proof = proof::tick();
+        let start_settings = bootfile::tick();
         if let Some(action) = power::requested() {
             // Only comes back if the user called the shutdown off.
             power::shut_down(action, desktop_task, log_file);
@@ -158,7 +161,8 @@ fn look_after_the_system(desktop_task: Option<TaskId>, log_file: &mut Option<Log
         let log = log_file.as_mut().and_then(LogFile::tick);
         let firmware = firmware::tick();
         let ending = ending.then_some(apps::END_POLL_MS);
-        match ending.into_iter().chain(sound).chain(volume).chain(log).chain(firmware).chain(proof).min() {
+        let next = [ending, sound, volume, log, firmware, proof, start_settings].into_iter().flatten().min();
+        match next {
             Some(milliseconds) => task::wait_timeout(milliseconds),
             None => task::wait(),
         }

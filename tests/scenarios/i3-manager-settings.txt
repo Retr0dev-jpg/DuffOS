@@ -1,0 +1,44 @@
+# The boot manager of an installed system shows its list in the language that stands in the
+# copy of the settings for the start, beside it. Here somebody has put another one there
+# than the registry has. The registry has the word: the start that finds the two different
+# puts the copy right, once.
+option media target
+option target-disk 600 setup
+option start-settings "language = it"
+option features test-mirror,start-windows
+wait-serial "DuffOS boot manager {n}" 60
+key f8
+sleep 100
+key f8
+sleep 100
+key f8
+wait-serial "Showing the choices: a key was pressed" 20
+wait-serial " > Avvia DuffOS" 20
+wait-serial "Invio per avviare." 10
+key ret
+wait-serial "[ INFO ] Settings for the start: the registry has others (screen automatic, all processors, language en, keyboard us); they count from the next start on" 120
+wait-serial "shell? /> " 60
+wait-log "[  OK  ] Wrote the settings for the start (\\DUFFOS\\SETTINGS.TXT on disk 0, partition 1: screen automatic, all processors, language en, keyboard us)" 20
+line "reg set system/display/screen size = 1024x768"
+wait-serial "shell? /> " 10
+line "reboot"
+wait-serial "DuffOS boot manager {n}" 60
+key f8
+sleep 100
+key f8
+sleep 100
+key f8
+wait-serial "Showing the choices: a key was pressed" 20
+wait-serial " > Start DuffOS" 20
+wait-serial "Enter starts." 10
+key ret
+wait-serial "[  OK  ] Read the screen size chosen in Settings (1024x768, from \\DUFFOS\\SETTINGS.TXT)" 60
+wait-serial "[  OK  ] Settings for the start: as in the registry (screen 1024x768, all processors, language en, keyboard us)" 120
+wait-serial "shell? /> " 60
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"
+host-on target "EFI System"
+host-file "/DUFFOS/SETTINGS.TXT" "screen size = 1024x768"

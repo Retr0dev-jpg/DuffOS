@@ -10,8 +10,18 @@ use duffos_lang::t;
 use super::Setting;
 use crate::Value;
 
+/// What the layout is called inside the branch `system`.
+macro_rules! layout_in_branch {
+    () => {
+        "keyboard/layout"
+    };
+}
+
 /// The layout of the keyboards, by its name: `us`, `it`.
-pub const KEYBOARD_LAYOUT: &str = "system/keyboard/layout";
+pub const KEYBOARD_LAYOUT: &str = concat!("system/", layout_in_branch!());
+/// The same key as the file of the branch has it, from below the branch on: for a
+/// start that has to know it before the registry is there.
+pub const KEYBOARD_LAYOUT_IN_FILE: &str = layout_in_branch!();
 /// The layouts to change to with the system key and the space bar, or with the
 /// sign in the taskbar: a list of names. The first is the next one.
 pub const OTHER_LAYOUTS: &str = "system/keyboard/other layouts";
@@ -111,6 +121,14 @@ mod tests {
                 },
             ],
         );
+    }
+
+    #[test]
+    fn the_layout_is_found_in_the_file_of_the_branch() {
+        let mut search = crate::TextSearch::new(KEYBOARD_LAYOUT_IN_FILE);
+        search.push(b"keyboard/other layouts = [us]\nkeyboard/layout = it\nlanguage = it\n");
+        assert_eq!(search.finish(), Some("it"));
+        assert_eq!(KEYBOARD_LAYOUT.strip_prefix("system/"), Some(KEYBOARD_LAYOUT_IN_FILE));
     }
 
     #[test]

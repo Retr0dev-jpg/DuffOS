@@ -7,10 +7,9 @@
 #
 # The kernel says that the desktop has started, and its program says where
 # the icons stand, each when it gets to it: either line may come first.
-option file-system fat32
 option features test-mirror
 option keep-image
-wait-serial "[  OK  ] Read the screen size chosen in Settings (800x600, from /System/Registry/system.txt)" 120
+wait-serial "[  OK  ] Read the screen size chosen in Settings (800x600, from \\DUFFOS\\SETTINGS.TXT)" 120
 wait-aside "[  OK  ] Started desktop (800x600, no window is open)" 120
 screen 800 600
 wait-serial "icons| the desktop is 800x556: 8 columns of 5 cells" 20
@@ -77,7 +76,7 @@ line "reg set system/display/screen size = 1280x800"
 wait-serial "[  OK  ] Changed registry (system/display/screen size = 1280x800; saved to /System/Registry/system.txt)" 10
 line "reboot"
 wait-serial "[  OK  ] Unmounted / (volume marked clean)" 60
-wait-serial "[  OK  ] Read the screen size chosen in Settings (1280x800, from /System/Registry/system.txt)" 120
+wait-serial "[  OK  ] Read the screen size chosen in Settings (1280x800, from \\DUFFOS\\SETTINGS.TXT)" 120
 wait-aside "[  OK  ] Started desktop (1280x800, no window is open)" 120
 wait-aside "desktop| focus desktop" 20
 screen 1280 800

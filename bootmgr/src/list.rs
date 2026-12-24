@@ -4,6 +4,8 @@ use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
 use duffos_boot::manager::{Notice, Question, Refusal, Row};
+use duffos_boot::sector::SECTOR_BYTES;
+use duffos_boot::settings::StartSettings;
 use duffos_bootui::choices::{self, Choice};
 use duffos_bootui::console::FirmwareConsole;
 use duffos_bootui::files;
@@ -15,9 +17,12 @@ use duffos_registry::TextSearch;
 use duffos_registry::system::LANGUAGE_IN_FILE;
 use uefi::{CStr16, Handle, cstr16};
 
+/// The copy of the settings that a start has to know, beside this program. What is in it
+/// is in [`duffos_boot::settings`].
+const SETTINGS: &CStr16 = cstr16!("\\DUFFOS\\SETTINGS.TXT");
 /// The file of the registry with the settings of the system, on the volume of the
-/// system. While it cannot be read the list is in English.
-const SETTINGS: &CStr16 = cstr16!("\\System\\Registry\\system.txt");
+/// system. The firmware can read it if that volume is FAT32.
+const REGISTRY: &CStr16 = cstr16!("\\System\\Registry\\system.txt");
 
 /// Shows lists.
 pub struct List {
@@ -100,11 +105,21 @@ fn in_words(notice: &Notice, words: Words) -> String {
     }
 }
 
-/// The language the user has chosen, from the volume of the system beside this one.
+/// The language the user has chosen: from the copy for the start, or where there is none
+/// that can be used from the volume of the system beside this one. If nobody can say, the
+/// list is in English. The kernel writes into its log what is wrong with the copy, and
+/// puts it right.
 fn words_of_user(own_volume: Handle) -> Words {
+    // A byte more than there can be is enough to see that it is something else.
+    let mut bytes = [0; SECTOR_BYTES + 1];
+    if let Ok(Some(length)) = files::read_beginning(own_volume, SETTINGS, &mut bytes)
+        && let Ok(settings) = StartSettings::parse(&bytes[..length])
+    {
+        return Words::of(settings.language.tag());
+    }
     for volume in files::volumes_beside(own_volume) {
         let mut search = TextSearch::new(LANGUAGE_IN_FILE);
-        let read = files::read_pieces(volume, SETTINGS, duffos_registry::MAX_FILE_BYTES, &mut |piece| search.push(piece));
+        let read = files::read_pieces(volume, REGISTRY, duffos_registry::MAX_FILE_BYTES, &mut |piece| search.push(piece));
         if read == Ok(true) {
             return Words::of(search.finish().unwrap_or_default());
         }

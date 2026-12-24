@@ -61,6 +61,18 @@ pub fn volumes_beside(own: Handle) -> impl Iterator<Item = Handle> {
     every.filter(move |&volume| volume != own && is_beside(own, volume))
 }
 
+/// Reads the beginning of a file on a volume, as much of it as there is room for, and says
+/// how much that is. `Ok(None)` if the volume has no such file.
+pub fn read_beginning(volume: Handle, path: &CStr16, room: &mut [u8]) -> Result<Option<usize>, Status> {
+    let mut used = 0;
+    let limit = room.len();
+    let found = read_pieces(volume, path, limit, &mut |piece| {
+        room[used..used + piece.len()].copy_from_slice(piece);
+        used += piece.len();
+    })?;
+    Ok(found.then_some(used))
+}
+
 /// Shows `take` a file on a volume, up to `limit` bytes of it, which the firmware reads
 /// piece by piece. `Ok(false)` if the volume has no such file.
 pub fn read_pieces(volume: Handle, path: &CStr16, limit: usize, take: &mut dyn FnMut(&[u8])) -> Result<bool, Status> {

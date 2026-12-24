@@ -6,7 +6,7 @@
 
 use crate::arch::{cpu, percpu, smp};
 use crate::boot::origin::Answers;
-use crate::boot::{ImageInfo, LiveImage, RsdpLocation};
+use crate::boot::{ImageInfo, LiveImage, RsdpLocation, Stored};
 use crate::drivers::serial;
 use crate::klog::log_fail;
 use crate::mm::memmap::PhysicalMemoryMap;
@@ -32,8 +32,8 @@ pub struct Handoff {
     /// The disk image of a live medium, if the kernel was started from one.
     pub live_image: Option<LiveImage>,
     pub memory_map: &'static PhysicalMemoryMap,
-    /// How many processors the registry says are to be used; 0 for all.
-    pub processors: u32,
+    /// What was chosen of the things that have to be known before there is a disk.
+    pub stored: Stored,
 }
 
 /// Stops the boot after a step has failed that the kernel cannot do without.

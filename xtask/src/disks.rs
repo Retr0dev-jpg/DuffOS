@@ -31,7 +31,7 @@ mod stick;
 mod table;
 mod windows;
 
-pub use boot::{BootChange, Update, sector_of_record};
+pub use boot::{BootChange, Update, sector_of};
 use files::Entry;
 pub use newer::{Newer, cut_repair_off, make_newer};
 pub use original::Original;
@@ -286,12 +286,23 @@ pub fn grow(image: &Path, mib: u64) -> Result<Range<u64>> {
     }
 }
 
-/// Tells the kernel on a disk how it is to start: `text` goes into the file
-/// that a person can write for it on the volume the firmware starts from.
+/// A file that the kernel looks for on the volume the firmware starts it from: its path
+/// and what is in it.
+pub type ForTheKernel = (&'static str, Vec<u8>);
+
+/// The file in which a person tells the kernel how it is to start.
+pub fn boot_options(text: &str) -> ForTheKernel {
+    (volume::OPTIONS, format!("{text}\r\n").into_bytes())
+}
+
+/// Puts files for the kernel on the volume of a disk that the firmware starts from.
 /// Returns which bytes of the disk are others now.
-pub fn write_boot_options(image: &Path, text: &str) -> Result<Vec<Range<u64>>> {
+pub fn write_for_the_kernel(image: &Path, files: &[ForTheKernel]) -> Result<Vec<Range<u64>>> {
+    if files.is_empty() {
+        return Ok(Vec::new());
+    }
     change_efi_partition(image, |mut volume| {
-        put_boot_options(&mut volume, text)?;
+        put_for_the_kernel(&mut volume, files)?;
         Ok(volume)
     })
 }
@@ -321,8 +332,8 @@ fn change_partition(
 }
 
 /// The same on the volume itself, before it goes on a medium.
-pub fn put_boot_options(volume: &mut Vec<u8>, text: &str) -> Result<()> {
-    files::change(volume, |volume| volume.put(volume::OPTIONS, format!("{text}\r\n").as_bytes()))
+pub fn put_for_the_kernel(volume: &mut Vec<u8>, files: &[ForTheKernel]) -> Result<()> {
+    files::change(volume, |volume| files.iter().try_for_each(|(path, contents)| volume.put(path, contents)))
 }
 
 /// The file of a disk, for the code of the kernel. It can also be a disk of this
@@ -715,7 +726,7 @@ pub(crate) mod tests {
             assert_eq!(volume[11..13], 4096u16.to_le_bytes(), "{partition}");
         }
         assert!(read_guest_file(image, "DuffOS", "/samples/hello.txt").is_ok());
-        let changed = write_boot_options(image, "safe").unwrap();
+        let changed = write_for_the_kernel(image, &[boot_options("safe")]).unwrap();
         assert!(!changed.is_empty());
         assert_eq!(read_guest_file(image, "EFI System", "/DUFFOS/OPTIONS.TXT").unwrap(), b"safe\r\n");
         // Everything behind the first free sector is empty.
@@ -817,7 +828,7 @@ pub(crate) mod tests {
         let image = &disk.0;
         make(image, 0, 128, &Contents::System, USUAL, &Small).unwrap();
         for text in ["safe root=D0FF05DA-5C02-4D1F-8103-445546464F53", "choices"] {
-            let changed = write_boot_options(image, text).unwrap();
+            let changed = write_for_the_kernel(image, &[boot_options(text)]).unwrap();
             assert!(!changed.is_empty());
             assert!(changed.iter().all(|bytes| bytes.start >= MIB && bytes.end <= 41 * MIB), "{changed:?}");
             let there = read_guest_file(image, "EFI System", "/DUFFOS/OPTIONS.TXT").unwrap();
@@ -829,7 +840,7 @@ pub(crate) mod tests {
         assert!(!has_guest_path(image, "DuffOS", "/DUFFOS").unwrap());
 
         make(image, 0, 3, &Contents::Mbr, USUAL, &NothingBuilt).unwrap();
-        assert!(write_boot_options(image, "safe").is_err());
+        assert!(write_for_the_kernel(image, &[boot_options("safe")]).is_err());
     }
 
     #[test]
@@ -841,7 +852,7 @@ pub(crate) mod tests {
         // The last sector of the EFI partition, which no file is in, was
         // written to by the machine that had the disk before.
         ImageFile::open_to_change(image).unwrap().write(41 * 2048 - 1, &[7; SECTOR_SIZE]).unwrap();
-        for bytes in write_boot_options(image, "safe").unwrap() {
+        for bytes in write_for_the_kernel(image, &[boot_options("safe")]).unwrap() {
             original.follow(image, bytes).unwrap();
         }
         let error = original.compare(image, Some("EFI System")).unwrap_err().to_string();

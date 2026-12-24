@@ -335,7 +335,7 @@ pub fn start_further_processors(handoff: &Handoff) {
         log_info!("Further processors: not started (safe mode); {present} present");
         return;
     }
-    let most = match handoff.processors {
+    let most = match handoff.stored.settings.processors {
         0 => usize::MAX,
         allowed => allowed as usize,
     };

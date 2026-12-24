@@ -1,0 +1,36 @@
+# The same disk, and the copy of the settings for the start is damaged. This start has the
+# usual values, says so, and goes on; the copy is written anew, once, and the start after
+# it is as it should be. What is in the registry was never touched.
+option file-system duff
+option features test-mirror,start-windows
+option keep-image
+option start-settings damaged
+option boot-options choices
+option qemu -smp 2
+wait-serial "[ WARN ] Settings for the start — \\DUFFOS\\SETTINGS.TXT is not used: its checksum is wrong" 120
+wait-serial "The firmware shows no DuffOS volume beside the one it started the kernel from" 10
+wait-serial " > Start DuffOS" 20
+wait-serial "Enter starts." 10
+key ret
+wait-serial "[ INFO ] Screen size 1280x800: the largest size offered up to 1280x800 (" 20
+wait-serial "[  OK  ] Started 1 further processor (2 in use" 60
+wait-serial "[ INFO ] Settings for the start: the registry has others (screen 1024x768, 1 processor, language it, keyboard it); they count from the next start on" 60
+wait-serial "shell? /> " 60
+wait-log "[  OK  ] Wrote the settings for the start (\\DUFFOS\\SETTINGS.TXT on disk 0, partition 1: screen 1024x768, 1 processor, language it, keyboard it)" 20
+screen 1280 800
+# A change that is no change writes nothing.
+keyboard it
+line "reg set system/language = it"
+wait-serial "shell? /> " 10
+line "reboot"
+wait-serial "Restarting: writing" 60
+wait-serial "[  OK  ] Read the screen size chosen in Settings (1024x768, from \\DUFFOS\\SETTINGS.TXT)" 120
+wait-serial " > Avvia DuffOS" 20
+wait-serial "Invio per avviare." 10
+key ret
+wait-serial "[  OK  ] Settings for the start: as in the registry (screen 1024x768, 1 processor, language it, keyboard it)" 60
+wait-serial "shell? /> " 60
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

@@ -42,6 +42,8 @@ use core::fmt::{self, Write as _};
 use core::sync::atomic::{AtomicUsize, Ordering};
 
 use duffos_fs::{FsError, Metadata, WriteMode};
+use duffos_kcore::keyboard::layout::{Choice, Layout};
+use duffos_registry::system::KEYBOARD_LAYOUT;
 use duffos_registry::{self as model, Change, Entry, Error, KeyError, Registry, Value, key, old_settings, system};
 
 use crate::klog::{MAX_LINE, log_ok, log_warn};
@@ -54,8 +56,8 @@ use crate::{apps, fs, settings, task, time, users};
 const SYSTEM_FOLDER: &str = "/System";
 /// The folder the registry is kept in.
 pub const FOLDER: &str = "/System/Registry";
-/// The file of the system's own branch. The firmware reads it at boot, for
-/// the size of the screen: see [`crate::boot::stored_settings`].
+/// The file of the system's own branch. The firmware reads it at boot where there
+/// is no copy of what the start has to know: see [`crate::boot::stored_settings`].
 pub const SYSTEM_FILE: &str = "/System/Registry/system.txt";
 /// The settings file of DuffOS 0.3. A volume has it until a system with a
 /// registry has started from it once.
@@ -460,16 +462,16 @@ fn take_over_old_settings() {
     }
 }
 
-/// Reads one branch from its file in this folder, if it has one. Returns how many lines were
-/// passed over.
-fn load_branch(folder: &str, branch: &str) -> usize {
+/// Reads one branch from its file in this folder. Returns how many lines were passed over,
+/// which are none if the branch has no file, or `None` if the file cannot be read.
+fn load_branch(folder: &str, branch: &str) -> Option<usize> {
     let path = format!("{folder}/{}", key::file_of_branch(branch));
     match read_text(&path) {
-        Ok(Some(text)) => REGISTRY.lock().load_branch(branch, &text).ignored,
-        Ok(None) => 0,
+        Ok(Some(text)) => Some(REGISTRY.lock().load_branch(branch, &text).ignored),
+        Ok(None) => Some(0),
         Err(error) => {
             log_warn!("Registry — {path} cannot be read ({error}); what it holds is not in use");
-            0
+            None
         }
     }
 }
@@ -477,11 +479,11 @@ fn load_branch(folder: &str, branch: &str) -> usize {
 /// Reads the branches of whoever uses the computer from this folder. Returns how many lines
 /// were passed over.
 fn load_personal(folder: &str) -> usize {
-    let mut ignored = load_branch(folder, key::TYPES) + load_branch(folder, key::USER);
+    let mut ignored = [key::TYPES, key::USER].iter().filter_map(|branch| load_branch(folder, branch)).sum();
     for entry in fs::list(&format!("{folder}/{}", key::APPS)).unwrap_or_default() {
         let branch = key::branch_of_file(&format!("{}/{}", key::APPS, entry.name));
         if let Some(branch) = branch.filter(|_| !entry.is_dir) {
-            ignored += load_branch(folder, &branch);
+            ignored += load_branch(folder, &branch).unwrap_or(0);
         }
     }
     ignored
@@ -507,17 +509,24 @@ fn contents(folder: &str, ignored: usize) -> String {
 
 /// Reads the registry from the volume. Called once at boot, after the file
 /// system service has started; without a file system nothing is stored, and
-/// everybody gets the values that hold when nothing is set. On a computer with accounts
-/// those of a user are read when he signs in.
-pub fn load() {
+/// everybody gets the values that hold when nothing is set, but for the layout of the
+/// keyboard: `layout` is the one the start knows of, and somebody has to type what puts
+/// things right. On a computer with accounts those of a user are read when he signs in.
+/// Returns whether what is in use is what the system's branch holds on the volume.
+pub fn load(layout: &'static Layout) -> bool {
     if let Err(error) = found(SYSTEM_FOLDER) {
         log_warn!("Registry — {FOLDER} cannot be read ({error}); nothing is stored, and the defaults are in use");
+        if layout != Choice::DEFAULT.layout {
+            // It is a value like any other, and the key for it is one.
+            let _ = REGISTRY.lock().set(KEYBOARD_LAYOUT, Value::from(layout.id));
+        }
         settings::refresh();
-        return;
+        return false;
     }
     clear_unfinished(FOLDER);
     take_over_old_settings();
-    let mut ignored = load_branch(FOLDER, key::SYSTEM) + load_branch(FOLDER, key::SECRET);
+    let system = load_branch(FOLDER, key::SYSTEM);
+    let mut ignored = system.unwrap_or(0) + load_branch(FOLDER, key::SECRET).unwrap_or(0);
     if users::has_accounts() {
         *WRITING.lock() = Whose::Nobody;
     } else {
@@ -533,6 +542,7 @@ pub fn load() {
         settle();
     }
     settings::refresh();
+    system.is_some()
 }
 
 /// Reads what is in the registry for a user, who has it in `folder`. He signs in.

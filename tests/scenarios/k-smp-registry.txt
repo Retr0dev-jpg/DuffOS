@@ -1,8 +1,7 @@
 # Phase 7, step 4.5: the registry can say how many processors are used. The number
 # is read with the help of the firmware, before the system has a disk, and
-# counts from the next start on.
-# The firmware reads the registry for this, and it only knows FAT32.
-option file-system fat32
+# counts from the next start on. It reads the copy for the start, which is there
+# whatever the volume of the system is.
 option features test-mirror,start-windows
 option qemu -smp 4
 wait-serial "[  OK  ] Started 3 further processors (4 in use, APIC IDs 0, 1, 2, 3; {n} ms)" 120

@@ -12,6 +12,8 @@
 //!   DuffOS is started and how the last starts went, and every decision that
 //!   is made from it,
 //! * [`manager`]: what the boot manager does with it, step by step,
+//! * [`settings`]: a copy of the few settings that a start has to know before it
+//!   can read the volume of the system,
 //! * [`proof`]: when a start counts as good, and when a new version has had
 //!   its chance,
 //! * [`entry`]: the list of systems the firmware can start,
@@ -40,7 +42,9 @@ mod path;
 pub mod proof;
 pub mod record;
 pub mod runtime;
+pub mod sector;
 pub mod secure;
+pub mod settings;
 pub mod update;
 pub mod variables;
 pub mod volume;

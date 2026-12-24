@@ -1,7 +1,5 @@
 # How many processors are used, chosen on the page "About" of Settings. It holds
 # from the next start on, and the page says so until then.
-# The firmware reads the registry for this, and it only knows FAT32.
-option file-system fat32
 option features test-mirror,start-windows
 option qemu -smp 4
 wait-serial "[  OK  ] Started 3 further processors (4 in use, APIC IDs 0, 1, 2, 3; {n} ms)" 120

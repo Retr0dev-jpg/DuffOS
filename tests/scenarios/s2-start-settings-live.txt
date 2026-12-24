@@ -1,0 +1,20 @@
+# The live medium: what somebody has written on it counts for the start, as the options
+# do, and the system writes nothing there. Its registry is gone with the next start, too.
+option media iso
+option features test-mirror,start-windows
+option start-settings "language = it" "screen size = 1024x768"
+option boot-options choices
+wait-serial "[  OK  ] Read the screen size chosen in Settings (1024x768, from \\DUFFOS\\SETTINGS.TXT)" 180
+wait-serial " > Avvia DuffOS" 20
+wait-serial "Invio per avviare." 10
+key ret
+wait-serial "[ INFO ] Settings for the start: a live medium does not keep any" 120
+wait-serial "shell? /> " 60
+screen 1024 768
+line "reg set system/language = it"
+wait-serial "shell? /> " 10
+line "shutdown"
+wait-exit 60
+reject-serial "Wrote the settings"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

@@ -8,7 +8,7 @@ use duffos_fs::disk::Place;
 use duffos_kcore::display::{Reason, Size};
 
 use super::{Handoff, boot_halt};
-use crate::boot::{self, choices, origin, LiveImageError, ScreenInfo, StoredScreen};
+use crate::boot::{self, choices, origin, LiveImageError, ScreenInfo, StartCopy, StoredScreen};
 use crate::drivers::{framebuffer, serial};
 use crate::gui::console;
 use crate::klog::{log_fail, log_info, log_ok, log_warn};
@@ -48,6 +48,15 @@ pub fn take_over_from_firmware() -> Handoff {
     // The size of the screen can only be asked for now, so the firmware has
     // to read what the user chose: the kernel has no file system yet.
     let stored = boot::stored_settings();
+    match stored.copy {
+        StartCopy::Read(_) | StartCopy::Missing => {}
+        StartCopy::Unusable(error) => {
+            log_warn!("Settings for the start — {} is not used: {error}", boot::SETTINGS_NAME);
+        }
+        StartCopy::Unreadable(status) => {
+            log_warn!("Settings for the start — the firmware cannot read {} ({status:?})", boot::SETTINGS_NAME);
+        }
+    }
     let chosen = match stored.screen {
         StoredScreen::Size(size, stored_in) => {
             log_ok!("Read the screen size chosen in Settings ({size}, from {})", stored_in.path());
@@ -76,7 +85,7 @@ pub fn take_over_from_firmware() -> Handoff {
         }
     };
     // Before the size of the screen, which is another one in safe mode.
-    choices::ask(&mut said, stored.language);
+    choices::ask(&mut said, stored.settings.language);
     boot::settle(said.wish);
     if said.wish.safe {
         log_info!("This start is one in safe mode: only what is needed to put something right");
@@ -185,7 +194,7 @@ pub fn take_over_from_firmware() -> Handoff {
         said,
         live_image,
         memory_map,
-        processors: stored.processors,
+        stored,
     }
 }
 

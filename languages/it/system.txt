@@ -61,6 +61,8 @@
 "DuffOS {version} is running, and its own programs are not on the disk. Installing it once more puts that right." = "È in funzione DuffOS {version}, ma i suoi programmi non sono sul disco. Per rimediare va installato di nuovo."
 "DuffOS {version} is running, and its own programs could not be put in their place. The next start tries it again." = "È in funzione DuffOS {version}, ma non è stato possibile mettere al loro posto i suoi programmi. Il prossimo avvio ci riprova."
 "a program is using the partition" = "un programma sta usando la partizione"
+"The next start does not know all settings" = "Il prossimo avvio non conosce tutte le impostazioni"
+"The size of the screen, the language, the keyboard and the number of processors are read from the partition the computer starts from, and it cannot be written: {error}." = "Dimensioni dello schermo, lingua, tastiera e numero di processori si leggono dalla partizione da cui si avvia il computer, e lì non è possibile scrivere: {error}."
 
 "The battery is at {percent} %" = "Carica della batteria: {percent} %"
 "The battery is almost empty" = "La batteria è quasi scarica"

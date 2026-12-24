@@ -1,0 +1,22 @@
+# The copy of the settings for the start cannot be written. The user hears it, once, for
+# the next start goes by what was there before; the registry has what was chosen.
+option features test-mirror,start-windows
+option start-settings "language = it"
+option add-file tests/files/registry-chosen.txt /System/Registry/system.txt
+option disk-fault write start-settings
+wait-serial "[ INFO ] Settings for the start: the registry has others (screen 1920x1080, 2 processors, language it, keyboard it); they count from the next start on" 120
+wait-serial "shell? /> " 60
+wait-log "[ WARN ] Settings for the start — disk error (" 30
+wait-log "notice: Il prossimo avvio non conosce tutte le impostazioni. Dimensioni dello schermo, lingua, tastiera e numero di processori si leggono dalla partizione da cui si avvia il computer, e lì non è possibile scrivere: errore del disco (" 10
+wait-log "desktop| notices on the screen: 1 at" 10
+sleep 300
+shot s2-start-settings-unwritable
+keyboard it
+line "reg set system/language = en"
+wait-serial "shell? /> " 10
+wait-serial "[ WARN ] Settings for the start — disk error (" 30
+line "shutdown"
+wait-exit 60
+reject-serial "Wrote the settings"
+reject-serial "kernel panic"
+host-file "/System/Registry/system.txt" "language = en"

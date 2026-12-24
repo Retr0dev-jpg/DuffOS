@@ -1,0 +1,24 @@
+# The volume of the system is gone, both copies of its first sector. Whoever is to put
+# that right has to type, and the layout of the keyboard is known from the copy of the
+# settings for the start. Nothing is written over it by a system that has no registry.
+option file-system fat32
+option features test-mirror
+option start-settings "keyboard layout = it" "language = it"
+option zero-sector 83968
+option zero-sector 83974
+wait-serial "[FAILED] Root file system (disk 0, partition 2) — unsupported volume (no boot sector signature)" 120
+wait-serial "[  OK  ] Set keyboard layout (Italian)" 60
+wait-serial "shell? /> " 60
+keyboard it
+line "echo 'a: è (b) - c/d'"
+wait-serial "shell| a: è (b) - c/d" 20
+wait-serial "shell? /> " 10
+# A change by hand counts as long as the system runs, and stays with it.
+line "reg set system/language = en"
+wait-serial "shell? /> " 10
+line "shutdown"
+wait-exit 60
+reject-serial "Settings for the start"
+reject-serial "Wrote the settings"
+reject-serial "kernel panic"
+host-same "EFI System"
