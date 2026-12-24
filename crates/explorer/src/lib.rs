@@ -153,6 +153,20 @@ impl Place {
     }
 }
 
+/// Whether what the file at `path`, as it is shown, is called is one user's own affair on a
+/// computer with accounts: it lies in somebody's home folder or in the bin. The log, which
+/// everybody can read, does not name it. The kernel has the same rule for what it writes there
+/// (`duffos_guard::view::View::is_private`), and a test there holds it against this one.
+pub fn is_private(path: &str) -> bool {
+    let is_below = |folder: &&str| {
+        let mut names = path::components(path);
+        let is_there = path::components(folder)
+            .all(|name| names.next().is_some_and(|typed| path::leads_to(typed, name) != path::LeadsTo::No));
+        is_there && names.next().is_some()
+    };
+    [Place::Home.path(), "/Users", Place::Bin.path(), "/System/Users"].iter().any(is_below)
+}
+
 /// What a folder is called in a title: its name, which is the same in every
 /// language. The bin has a folder of another name, and the top of the disk one
 /// without any: these are called as their places are, in the language in use.

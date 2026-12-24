@@ -160,6 +160,19 @@ wait-idle
 shot s5-admin-10-not-shown
 key alt-f4
 wait-idle
+# Allowed, he sees them. Anna reads what for; the log, which everybody can read, does not say what
+# is called how in the home of a user.
+line "crash detached /System/Apps/explorer.app /Users/anna/Documents"
+wait-aside "shell? /> " 20
+wait-serial "guard| administrator: File Explorer (Open /Users/anna/Documents), Anna, field empty" 30
+sleep 1500
+line "Quark-7-Zebra"
+wait-serial "[ INFO ] File Explorer has administrator rights (allowed by Anna: Work with files of a user)" 30
+wait-serial "explorer| /Users/anna/Documents: 2 items" 20
+wait-idle
+shot s5-admin-11-allowed
+key alt-f4
+wait-idle
 
 # A program for everybody. The question of the Installer stands there again if nobody allows it.
 line "crash detached /System/Apps/installer.app /samples/clock-2.1.0.duff"
@@ -169,7 +182,7 @@ wait-idle
 key ret
 wait-serial "guard| administrator: Installer (Install Clock 2.1.0), Anna, field empty" 20
 wait-idle
-shot s5-admin-11-installer
+shot s5-admin-12-installer
 sleep 1500
 key esc
 wait-serial "installer| no administrator has allowed it" 20
@@ -193,7 +206,7 @@ wait-serial "dialog| Uninstall: Take Clock 2.1.0 off the system?" 20
 key ret
 wait-serial "guard| administrator: Settings (Uninstall Clock 2.1.0), Anna, field empty" 20
 wait-idle
-shot s5-admin-12-uninstall
+shot s5-admin-13-uninstall
 sleep 1500
 line "Quark-7-Zebra"
 wait-serial "settings| uninstalled clock 2.1.0" 60

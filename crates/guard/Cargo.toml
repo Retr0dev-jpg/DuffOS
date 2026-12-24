@@ -19,3 +19,7 @@ duffos-lang = { path = "../lang" }
 # Wipes a password from memory when it was handed on. The version is that of
 # the field it is typed into; "alloc" is for a text.
 zeroize = { version = "=1.9.2", default-features = false, features = ["alloc"] }
+
+[dev-dependencies]
+# Which files are one user's own affair is said there too, for the programs.
+duffos-explorer = { path = "../explorer" }

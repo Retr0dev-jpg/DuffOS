@@ -26,7 +26,10 @@ use crate::{fs, sys};
 /// Has an administrator asked whether the program may do what `reason` says ("Change the size
 /// of the screen"), unless that was allowed already. Comes back with the answer:
 /// [`Error::Cancelled`] if it is no. Whoever has said no knows why nothing happens, and is not to
-/// be told.
+/// be told. Any other error says that nobody could be asked.
+///
+/// The one who is asked reads the reason in the language in use, and the log has it in English.
+/// Everybody can read the log: what the files of a user are called is nothing to say in English.
 pub fn as_administrator(reason: &dyn Say) -> Result<(), Error> {
     let [in_words, in_english] = [format!("{}", shown(reason)), format!("{}", Said::of(reason))];
     let ((words_at, words_len), (english_at, english_len)) =
