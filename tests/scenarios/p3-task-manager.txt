@@ -101,6 +101,7 @@ key down
 key ret
 wait-serial "Started command prompt (window 5)" 10
 wait-serial "shell? /> " 20
+wait-log "desktop| focus 5 Command Prompt" 10
 line "crash stall"
 wait-serial "shell! crash stall" 10
 key ctrl-shift-esc
