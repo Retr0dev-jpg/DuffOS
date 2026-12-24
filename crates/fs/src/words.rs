@@ -82,6 +82,12 @@ pub const REASONS: &[&str] = &[
     t!("size of a folder"),
     t!("a folder leads to what is not in it"),
     t!("a folder leads to nothing"),
+    // What only a check of all of it finds.
+    t!("a block that belongs to two files"),
+    t!("a folder that is gone"),
+    t!("a name that is there twice"),
+    t!("something is in no folder"),
+    t!("something is not in its folder"),
 ];
 
 #[cfg(test)]
@@ -90,6 +96,11 @@ mod tests {
     use std::path::Path;
 
     use super::*;
+
+    /// What stands in front of a reason in the sources: an error, or what the check of
+    /// a DuffFS volume finds. The volume gives that as the reason for refusing changes.
+    const IN_FRONT: [&str; 5] =
+        ["FsError::Corrupt(", "FsError::Unsupported(", "FsError::NotAllowed(", "survey.note(", "damage.get_or_insert("];
 
     /// Adds the reasons that the sources in `folder` write into an error, and to
     /// `sources` all they say.
@@ -103,10 +114,8 @@ mod tests {
                 && !path.ends_with("words.rs")
             {
                 let source = fs::read_to_string(&path).expect("a source");
-                // The check of a DuffFS volume notes what it finds, without an error.
-                let ways = ["FsError::Corrupt", "FsError::Unsupported", "FsError::NotAllowed", ".note", "damage.get_or_insert"];
-                for way in ways {
-                    for after in source.split(&format!("{way}(")).skip(1) {
+                for in_front in IN_FRONT {
+                    for after in source.split(in_front).skip(1) {
                         if let Some((reason, _)) = after.trim_start().strip_prefix('"').and_then(|text| text.split_once('"')) {
                             reasons.push(reason.to_string());
                         }

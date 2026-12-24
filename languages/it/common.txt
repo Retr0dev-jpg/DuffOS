@@ -333,6 +333,11 @@
 "size of a folder" = "dimensione di una cartella"
 "a folder leads to what is not in it" = "una cartella indica qualcosa che non contiene"
 "a folder leads to nothing" = "una cartella indica qualcosa che non esiste"
+"a block that belongs to two files" = "un blocco che appartiene a due file"
+"a folder that is gone" = "una cartella che non c'è più"
+"a name that is there twice" = "un nome che c'è due volte"
+"something is in no folder" = "qualcosa che non è in nessuna cartella"
+"something is not in its folder" = "qualcosa che non è nella sua cartella"
 
 # --- The network, as its sign in the taskbar says it ------------------------------
 
