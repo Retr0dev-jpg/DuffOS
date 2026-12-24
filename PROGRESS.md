@@ -7227,13 +7227,14 @@ of the USB lab. **Test builds** have the commands `crash memory back`, `end`,
 **The contract**: 112 calls are answered, three more than before, for the
 battery and the brightness; two records are new, `PowerInfo` and `BatteryInfo`,
 and two have grown at their ends, `BootInfo` and `SystemState`. The event for
-the keys of music, whose number was reserved, is there. `ABI_VERSION` is still
-1. **New keys of the registry**: `system/power/brightness` and `battery
-percentage`, `system/sound/volume headphones` and `output`, `apps/player/volume`
-and `repeat`. **New crates**: `crates/power` and `crates/player`, which make 35;
-none from outside. Six are left of those written ahead for which there is no
-use yet. **New on the volume**: `/System/Apps/player.app`, `/docs/player.txt`,
-and the three `version.txt` on a system that was installed.
+the keys of music is there, whose number was reserved. The version of the
+contract, `ABI_VERSION`, is still 1. **New keys of the registry**:
+`system/power/brightness` and `battery percentage`, `system/sound/volume
+headphones` and `output`, `apps/player/volume` and `repeat`. **New crates**:
+`crates/power` and `crates/player`, which make 35; none from outside. Six are
+left of those written ahead for which there is no use yet. **New on the
+volume**: `/System/Apps/player.app`, `/docs/player.txt`, and the three
+`version.txt` on a system that was installed.
 
 **Scenarios**: 477, of which 25 are new. 42 older ones were changed: most of
 them because Player is one line more in the Menu and one file more in
