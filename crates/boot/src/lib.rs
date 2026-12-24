@@ -13,6 +13,8 @@
 //!   DuffOS is started and how the last starts went, and every decision that
 //!   is made from it,
 //! * [`manager`]: what the boot manager does with it, step by step,
+//! * [`next`]: what the running system can ask of the next start, and where that is
+//!   written down if there is no boot manager,
 //! * [`settings`]: a copy of the few settings that a start has to know before it
 //!   can read the volume of the system,
 //! * [`proof`]: when a start counts as good, and when a new version has had
@@ -37,6 +39,7 @@ extern crate alloc;
 
 pub mod entry;
 pub mod manager;
+pub mod next;
 pub mod options;
 pub mod origin;
 mod path;

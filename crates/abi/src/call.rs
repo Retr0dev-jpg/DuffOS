@@ -608,10 +608,16 @@ pub const DISK_FLUSH: u64 = 213;
 /// disk, by whom, and whether the firmware looked at signatures. Writes as much of the
 /// record as there is room for and answers how long the whole is.
 pub const BOOT_INFO: u64 = 216;
-/// `(what)`: what the next start does: 0 nothing special, 1 safe mode, 2
-/// recovery, 3 it shows the choices, 4 it starts the version before this one,
-/// 5 it goes to the settings of the firmware, 6 it looks for damage on the
-/// volume.
+/// `(what)`: what the next start does, and only that one: [`super::boot::NEXT_SAFE`] or
+/// one of those after it, or [`super::boot::NEXT_NOTHING`] to take back what was asked
+/// for. It has one wish at a time, and the last one counts. [`super::BootInfo`] says
+/// which ones this computer can do, and which one it has.
+///
+/// Whoever turns the computer off or restarts it does that beside. The wish is gone once
+/// the start has begun: it does not come again if that start fails.
+/// [`super::Error::NotOffered`] if the way this system was started leaves nobody who
+/// would do it, [`super::Error::InUse`] if a program uses the partition where it is
+/// written down; [`ERROR_DETAIL`] has the reason, in the language of the user.
 pub const BOOT_NEXT: u64 = 217;
 /// `(text name, bytes buffer)`: reads a variable of the firmware, one of
 /// those about starting. Answers how long its value is; if that is more than the

@@ -425,6 +425,7 @@ dependencies = [
 name = "duffos-boot"
 version = "0.6.0"
 dependencies = [
+ "duffos-abi",
  "duffos-fs",
  "duffos-kcore",
  "duffos-lang",
@@ -729,6 +730,7 @@ dependencies = [
 name = "duffos-shell"
 version = "0.6.0"
 dependencies = [
+ "duffos-boot",
  "duffos-calc",
  "duffos-explorer",
  "duffos-fs",

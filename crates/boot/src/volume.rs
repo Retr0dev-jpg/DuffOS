@@ -8,6 +8,7 @@
 //! /EFI/BOOT/BOOTX64.EFI            the boot manager again, where nobody else has one
 //! /DUFFOS/OPTIONS.TXT              what a person has to say to a kernel without a boot manager
 //! /DUFFOS/SETTINGS.TXT             the settings a start has to know before it can read the registry
+//! /DUFFOS/NEXT.TXT                 what the next start was asked for, where there is no boot manager
 //! ```
 //!
 //! The folder `\EFI` belongs to all systems on the computer; only what is
@@ -26,7 +27,8 @@ use core::fmt;
 use duffos_fs::{FileSystem, FsError, WriteMode};
 use duffos_pack::{MAX_VERSION_BYTES, is_version};
 
-use crate::record::{RECORD_BYTES, Record, RecordError};
+use crate::next;
+use crate::record::{Once, RECORD_BYTES, Record, RecordError};
 use crate::sector::SECTOR_BYTES;
 use crate::settings::StartSettings;
 use crate::signature::{CERTIFICATE, Parts};
@@ -44,6 +46,8 @@ const BOOT_FOLDER: &str = "/EFI/BOOT";
 pub const OPTIONS: &str = "/DUFFOS/OPTIONS.TXT";
 /// The file with [`StartSettings`], and the folder of both.
 pub const SETTINGS: &str = "/DUFFOS/SETTINGS.TXT";
+/// What the next start was asked for, where there is no boot manager: [`crate::next`].
+pub const NEXT: &str = "/DUFFOS/NEXT.TXT";
 const SETTINGS_FOLDER: &str = "/DUFFOS";
 
 /// The name a kernel has until it is whole.
@@ -141,6 +145,14 @@ pub fn write_record(volume: &mut dyn FileSystem, record: &Record) -> Result<(), 
 /// Writes the settings for the start in the same way as the boot record.
 pub fn write_settings(volume: &mut dyn FileSystem, settings: &StartSettings) -> Result<(), FsError> {
     write_sector(volume, &[SETTINGS_FOLDER], SETTINGS, &settings.bytes())
+}
+
+/// Writes down what the next start is asked for, where there is no boot manager to tell.
+pub fn write_next(volume: &mut dyn FileSystem, once: Option<Once>) -> Result<(), FsError> {
+    if once.is_none() && volume.metadata(NEXT) == Err(FsError::NotFound) {
+        return Ok(());
+    }
+    write_sector(volume, &[SETTINGS_FOLDER], NEXT, &next::bytes(once))
 }
 
 /// Writes a file of one sector, whose folder is the last one of `folders`.

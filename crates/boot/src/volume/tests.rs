@@ -295,6 +295,27 @@ fn the_settings_for_the_start_are_one_sector_that_is_written_in_place() {
     assert_eq!(volume.check().unwrap().damage, None);
 }
 
+#[test]
+fn what_the_next_start_was_asked_for_is_taken_back_in_the_same_place() {
+    let read = |volume: &mut Fat32<MemoryDisk>| {
+        let mut bytes = [0; SECTOR_BYTES + 1];
+        let read = volume.read_at(NEXT, 0, &mut bytes).unwrap();
+        next::parse(&bytes[..read])
+    };
+    let mut volume = empty();
+    // Nobody has ever asked for anything, and that says as much as the file would.
+    write_next(&mut volume, None).unwrap();
+    assert_eq!(volume.metadata(NEXT), Err(FsError::NotFound));
+    write_next(&mut volume, Some(Once::Safe)).unwrap();
+    assert_eq!(read(&mut volume), Ok(Some(Once::Safe)));
+    let place = volume.runs(NEXT).unwrap();
+    for once in [Some(Once::Choices), None, None, Some(Once::Safe)] {
+        write_next(&mut volume, once).unwrap();
+        assert_eq!((read(&mut volume), volume.runs(NEXT).unwrap()), (Ok(once), place.clone()));
+    }
+    assert_eq!(volume.check().unwrap().damage, None);
+}
+
 /// The owner of a computer can sign every system on it with a key that is called after
 /// one of them.
 #[test]

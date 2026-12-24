@@ -114,6 +114,22 @@ pub mod boot {
     pub const SECURE_BOOT_OFF: u32 = 1;
     pub const SECURE_BOOT_ON: u32 = 2;
     pub const SECURE_BOOT_SETUP: u32 = 3;
+
+    /// What the next start can be asked for with [`crate::call::BOOT_NEXT`], and only that
+    /// one: nothing, so that it is like any other,
+    pub const NEXT_NOTHING: u32 = 0;
+    /// safe mode,
+    pub const NEXT_SAFE: u32 = 1;
+    /// the program for putting something right, in safe mode as well,
+    pub const NEXT_RECOVERY: u32 = 2;
+    /// the list of what can be started,
+    pub const NEXT_CHOICES: u32 = 3;
+    /// the version before this one,
+    pub const NEXT_PREVIOUS: u32 = 4;
+    /// the settings of the firmware,
+    pub const NEXT_FIRMWARE: u32 = 5;
+    /// a start like any other that looks for damage on the volume of the system.
+    pub const NEXT_CHECK: u32 = 6;
 }
 
 /// How this system was started, as [`crate::call::BOOT_INFO`] writes it. It may get
@@ -151,6 +167,12 @@ pub struct BootInfo {
     /// The last new version whose first start has failed, this time or earlier, until
     /// another one is tried.
     pub failed: [u8; 24],
+    /// What the next start can be asked for on this computer: the bit with the number
+    /// [`boot::NEXT_SAFE`] and those after it. [`boot::NEXT_PREVIOUS`] is among them once
+    /// [`Self::before`] is known.
+    pub offers: u32,
+    /// What it was asked for until now: [`boot::NEXT_NOTHING`] or one of those after it.
+    pub next: u32,
 }
 
 // SAFETY: as above.
@@ -173,6 +195,8 @@ impl BootInfo {
             refused: [0; 24],
             before: [0; 24],
             failed: [0; 24],
+            offers: 0,
+            next: boot::NEXT_NOTHING,
         }
     }
 

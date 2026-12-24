@@ -6,6 +6,8 @@ publish.workspace = true
 description = "How DuffOS starts: what the kernel came from, which volume belongs to it, what it is told, the boot record, and the entries of the firmware."
 
 [dependencies]
+# The numbers by which programs ask for what the next start does.
+duffos-abi = { path = "../abi" }
 # Where a disk is connected, partitions and their GUIDs, the file system the
 # boot record is on, and the checksum in it.
 duffos-fs = { path = "../fs" }

@@ -167,7 +167,7 @@ mod tests {
         assert_eq!(size_of::<DiskRecord>(), 8 + 6 * 4 + 64 + 32);
         assert_eq!(size_of::<StreamState>(), 2 * 8 + 4 * 4);
         assert_eq!(size_of::<SoundRecord>(), 6 * 4 + SoundRecord::NAME_BYTES);
-        assert_eq!(size_of::<BootInfo>(), 4 * 4 + 2 * 8 + 16 + 2 * 4 + 16 + 3 * 24);
+        assert_eq!(size_of::<BootInfo>(), 4 * 4 + 2 * 8 + 16 + 2 * 4 + 16 + 3 * 24 + 2 * 4);
         assert_eq!(size_of::<UsbRecord>(), 4 + 2 * 2 + 6 + 2 + 24 + 56 + 16);
         assert_eq!(size_of::<UserInfo>(), 4 * 4 + 64 + 8);
         assert_eq!(size_of::<VolumeRecord>(), 6 * 4 + 2 * 8 + 4 + 2 * 2);

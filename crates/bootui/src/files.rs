@@ -1,4 +1,4 @@
-//! Files that the firmware reads, while it still runs the computer.
+//! Files that the firmware reads and writes, while it still runs the computer.
 //!
 //! It shows every volume with FAT that it finds. Those that belong to DuffOS are on the
 //! disk of the one a program was started from.
@@ -98,4 +98,28 @@ pub fn read_pieces(volume: Handle, path: &CStr16, limit: usize, take: &mut dyn F
         }
     }
     Ok(true)
+}
+
+/// Has the firmware write over the beginning of a file that is there, and wait until it is on
+/// the medium.
+pub fn overwrite(volume: Handle, path: &CStr16, bytes: &[u8]) -> Result<(), Status> {
+    let written = write_over(volume, path, bytes);
+    if written.is_err() {
+        // The file system of EDK II, which most firmware is made from, gives up a volume on
+        // which something could not be written: then nothing on it can be read any more. It
+        // takes the volume again after it was told to let go of it. If it does not, the next
+        // one to read a file says so.
+        let _ = boot::disconnect_controller(volume, None, None);
+        let _ = boot::connect_controller(volume, &[], None, true);
+    }
+    written.map_err(|error| error.status())
+}
+
+fn write_over(volume: Handle, path: &CStr16, bytes: &[u8]) -> uefi::Result<()> {
+    let mut file_system = look_at::<SimpleFileSystem>(volume)?;
+    let mut root = file_system.get_mut().ok_or(Status::UNSUPPORTED)?.open_volume()?;
+    let handle = root.open(path, FileMode::ReadWrite, FileAttribute::empty())?;
+    let mut file = handle.into_regular_file().ok_or(Status::UNSUPPORTED)?;
+    file.write(bytes).map_err(|error| error.to_err_without_payload())?;
+    file.flush()
 }

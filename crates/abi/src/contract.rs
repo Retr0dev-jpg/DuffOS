@@ -292,7 +292,9 @@ pub const NUMBERS: &[Number] = numbers! {
 
     // Installing and starting the system.
     2 => [
-        boot::LIVE, boot::MANAGER, boot::RECOVERY, boot::SAFE, boot::SECURE_BOOT_NOT_OFFERED, boot::SECURE_BOOT_OFF,
+        boot::LIVE, boot::MANAGER, boot::NEXT_CHECK, boot::NEXT_CHOICES, boot::NEXT_FIRMWARE, boot::NEXT_NOTHING,
+        boot::NEXT_PREVIOUS, boot::NEXT_RECOVERY, boot::NEXT_SAFE, boot::RECOVERY, boot::SAFE,
+        boot::SECURE_BOOT_NOT_OFFERED, boot::SECURE_BOOT_OFF,
         boot::SECURE_BOOT_ON, boot::SECURE_BOOT_SETUP, boot::TRIAL, boot::WENT_BACK, disk::BUS_MEMORY, disk::BUS_NVME,
         disk::BUS_SATA, disk::BUS_USB, disk::HOLDS_ROOT, disk::NONE, disk::REMOVABLE, disk::STARTED_FROM,
         test::PANIC_IN_A_REQUEST, test::PANIC_IN_THE_SCHEDULER, test::PANIC_WHILE_WRITING,
@@ -464,7 +466,7 @@ pub const RECORDS: &[Record] = records! {
     2 => BootInfo {
         flags: u32, secure_boot: u32, boot_disk: u32, boot_partition: u32, boot_first: u64, boot_sectors: u64,
         boot_guid: [u8; 16], root_disk: u32, root_partition: u32, root_guid: [u8; 16], refused: [u8; 24],
-        before: [u8; 24], failed: [u8; 24],
+        before: [u8; 24], failed: [u8; 24], offers: u32, next: u32,
     },
     // Security and users.
     2 => UserInfo { number: u32, kind: u32, picture: u32, flags: u32, name: [u8; 64], folder: [u8; 8] },

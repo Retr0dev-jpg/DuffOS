@@ -272,6 +272,12 @@ impl Record {
         self.wait
     }
 
+    /// What was asked for the next start only. The boot manager takes it out before that
+    /// start, unless it cannot write.
+    pub fn once(&self) -> Option<Once> {
+        self.once
+    }
+
     /// Whether the entry in the firmware is still to be made.
     pub fn is_entry_wanted(&self) -> bool {
         self.entry_wanted

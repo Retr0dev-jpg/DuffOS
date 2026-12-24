@@ -12,6 +12,8 @@ use crate::entry::LoadOption;
 /// Bytes a value can have at most. The entry of a system takes a few hundred.
 pub const MAX_BYTES: usize = 4096;
 
+/// What the next start of the firmware is asked for, a bit for each wish.
+pub const OS_INDICATIONS: &str = "OsIndications";
 /// Ask the firmware to show its settings at the next start: the only wish that a
 /// system has here, of all that there are.
 pub const OS_INDICATION_SETTINGS: u64 = 1;
@@ -34,7 +36,7 @@ pub fn may_read(name: &str) -> bool {
 
 /// Whether a program of the system may write the variable with this name.
 pub fn may_write(name: &str) -> bool {
-    matches!(name, "BootOrder" | "BootNext" | "OsIndications") || entry_number(name).is_some()
+    matches!(name, "BootOrder" | "BootNext" | OS_INDICATIONS) || entry_number(name).is_some()
 }
 
 /// Whether `data` is something that belongs into the variable with this name, which
@@ -49,7 +51,7 @@ pub fn fits(name: &str, data: &[u8]) -> bool {
     match name {
         "BootOrder" => data.len().is_multiple_of(2),
         "BootNext" => data.len() == 2,
-        "OsIndications" => data.try_into().is_ok_and(|bytes| u64::from_le_bytes(bytes) & !OS_INDICATION_SETTINGS == 0),
+        OS_INDICATIONS => data.try_into().is_ok_and(|bytes| u64::from_le_bytes(bytes) & !OS_INDICATION_SETTINGS == 0),
         _ => LoadOption::parse(data).is_some(),
     }
 }

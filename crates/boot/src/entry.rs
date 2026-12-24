@@ -16,9 +16,10 @@ use core::fmt;
 
 use duffos_fs::gpt::Guid;
 
+use crate::next::indications;
 use crate::origin::HardDrive;
 use crate::path::{self, kind};
-use crate::variables::OS_INDICATION_SETTINGS;
+use crate::variables::{OS_INDICATION_SETTINGS, OS_INDICATIONS};
 use crate::volume;
 
 /// The variable with the order of the entries.
@@ -316,21 +317,16 @@ pub fn start_next(variables: &mut impl Variables, number: u16) -> Result<(), Ent
     write(variables, "BootNext", &number.to_le_bytes())
 }
 
-/// A variable that is a row of wishes, a bit for each.
-fn read_wishes(variables: &mut impl Variables, name: &str) -> Result<Option<u64>, EntryError> {
-    Ok(read(variables, name)?.and_then(|bytes| Some(u64::from_le_bytes(bytes.try_into().ok()?))))
-}
-
 /// Whether the firmware shows its settings if it is asked to.
 pub fn has_settings(variables: &mut impl Variables) -> bool {
-    let offered = read_wishes(variables, "OsIndicationsSupported");
-    matches!(offered, Ok(Some(offered)) if offered & OS_INDICATION_SETTINGS != 0)
+    let offered = read(variables, "OsIndicationsSupported").ok().flatten().and_then(|bytes| bytes.try_into().ok());
+    offered.is_some_and(|offered| u64::from_le_bytes(offered) & OS_INDICATION_SETTINGS != 0)
 }
 
 /// Has the firmware show its settings at the next start.
 pub fn show_settings(variables: &mut impl Variables) -> Result<(), EntryError> {
-    let asked = read_wishes(variables, "OsIndications")?.unwrap_or(0);
-    write(variables, "OsIndications", &(asked | OS_INDICATION_SETTINGS).to_le_bytes())
+    let asked = read(variables, OS_INDICATIONS)?;
+    write(variables, OS_INDICATIONS, &indications(asked.as_deref(), true))
 }
 
 #[cfg(test)]
