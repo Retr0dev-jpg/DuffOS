@@ -458,6 +458,9 @@ pub fn mount_root_file_system() -> Option<LogFile> {
         }
         Err(error) => {
             log_fail!("File system service — cannot list /: {error}");
+            // Whoever cannot see the files cannot see either that there are no users. The volume
+            // is there all the same, and the next request may find what this one did not.
+            users::load();
             return None;
         }
     }

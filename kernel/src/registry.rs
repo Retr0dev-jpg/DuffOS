@@ -540,10 +540,26 @@ pub fn load() {
 pub fn load_user(folder: &str) {
     clear_unfinished(folder);
     clear_unfinished(&format!("{folder}/{}", key::APPS));
-    let ignored = load_personal(folder);
-    *WRITING.lock() = Whose::User(String::from(folder));
+    let ignored = {
+        let mut whose = WRITING.lock();
+        // Something that was still at work when the one before him signed out may have written
+        // to a branch after it was forgotten.
+        forget_personal();
+        *whose = Whose::User(String::from(folder));
+        load_personal(folder)
+    };
     log_ok!("Read the settings of the user ({})", contents(folder, ignored));
     settings::refresh();
+}
+
+/// Takes the branches of whoever uses the computer out of the registry. For whoever holds
+/// [`WRITING`].
+fn forget_personal() {
+    let branches = REGISTRY.lock().branches();
+    for branch in branches.iter().filter(|branch| key::is_personal(branch)) {
+        REGISTRY.lock().remove_branch(branch);
+    }
+    UNSAVED.lock().retain(|branch| !key::is_personal(branch));
 }
 
 /// Forgets what the registry has of a user. He has signed out.
@@ -551,13 +567,9 @@ pub fn unload_user() {
     {
         let mut whose = WRITING.lock();
         save_what_is_not(&whose);
-        let branches = REGISTRY.lock().branches();
-        for branch in branches.iter().filter(|branch| key::is_personal(branch)) {
-            REGISTRY.lock().remove_branch(branch);
-        }
+        forget_personal();
         *whose = Whose::Nobody;
     }
-    UNSAVED.lock().retain(|branch| !key::is_personal(branch));
     settings::refresh();
 }
 
