@@ -10,9 +10,9 @@ use core::fmt;
 
 use duffos_lang::{Plain, Say, Speaker, Word, say, t};
 use duffos_net::time::Date;
+use duffos_pack::needs::{Need, SYSTEM};
 use duffos_pack::{MAX_ABOUT_BYTES, SUM_BYTES, Sum, check_program_name, compare_versions, is_id, is_version};
 
-use crate::needs::{Need, SYSTEM};
 use crate::signed::Signed;
 
 /// The version of the format that is read here.

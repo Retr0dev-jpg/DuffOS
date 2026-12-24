@@ -10,7 +10,7 @@ use crate::{Description, SIGNED_FORMAT, build, head, read_head};
 // --- A system in memory -----------------------------------------------------------
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-enum Node {
+pub(crate) enum Node {
     File(Vec<u8>),
     Folder,
 }
@@ -48,7 +48,7 @@ fn failed(words: impl fmt::Display) -> Failure {
 
 /// What a system holds: its files and folders by their paths, and the
 /// keys of its registry with their values.
-type State = (Vec<(String, Node)>, Vec<(String, String)>);
+pub(crate) type State = (Vec<(String, Node)>, Vec<(String, String)>);
 
 impl Fake {
     pub(crate) fn new() -> Self {
@@ -109,7 +109,7 @@ impl Fake {
 
     /// The files and folders outside the folder the installer works in,
     /// and the registry: what an installation is to leave whole.
-    fn state(&self) -> State {
+    pub(crate) fn state(&self) -> State {
         let nodes = self
             .nodes
             .iter()
@@ -288,7 +288,7 @@ impl System for Fake {
 // --- Packages ---------------------------------------------------------------------
 
 /// A program's file whose note says this about it.
-fn program(id: &str, name: &str, version: &str, window: bool) -> Vec<u8> {
+pub(crate) fn program(id: &str, name: &str, version: &str, window: bool) -> Vec<u8> {
     let window = if window { "window = 300x200\n" } else { "" };
     program_with_note(&format!("abi = 1\nid = {id}\nname = {name}\nversion = {version}\n{window}"))
 }
@@ -301,13 +301,14 @@ fn program_with_note(note: &str) -> Vec<u8> {
     file
 }
 
-fn description(id: &str, name: &str, version: &str) -> Description {
+pub(crate) fn description(id: &str, name: &str, version: &str) -> Description {
     Description {
         id: id.to_string(),
         name: name.to_string(),
         version: version.to_string(),
         program: format!("{id}.app"),
         about: String::new(),
+        needs: Vec::new(),
     }
 }
 
@@ -357,16 +358,19 @@ fn keys() -> Keyring {
     keys
 }
 
+/// The version of DuffOS that runs in the tests.
+const RUNS: &str = "0.7.0";
+
 /// What [`super::check`] says with those keys.
-fn check(
+pub(crate) fn check(
     system: &mut impl System,
     len: u64,
     read: impl FnMut(u64, &mut [u8]) -> bool,
 ) -> Result<(Head, Plan), Refusal> {
-    super::check(system, &keys(), len, read)
+    super::check(system, &keys(), RUNS, len, read)
 }
 
-fn reader(package: &[u8]) -> impl FnMut(u64, &mut [u8]) -> bool + '_ {
+pub(crate) fn reader(package: &[u8]) -> impl FnMut(u64, &mut [u8]) -> bool + '_ {
     move |offset, into| {
         let start = offset as usize;
         match package.get(start..start + into.len()) {
@@ -380,7 +384,7 @@ fn reader(package: &[u8]) -> impl FnMut(u64, &mut [u8]) -> bool + '_ {
 }
 
 /// Checks and installs a package, as the Installer does.
-fn put_on(fake: &mut Fake, package: &[u8]) -> Result<Plan, String> {
+pub(crate) fn put_on(fake: &mut Fake, package: &[u8]) -> Result<Plan, String> {
     let (head, plan) = check(fake, package.len() as u64, reader(package)).map_err(|refusal| refusal.to_string())?;
     install(fake, &head, &plan, reader(package), |_, _| {}).map_err(|error| error.to_string())?;
     Ok(plan)
@@ -427,6 +431,7 @@ fn a_package_is_installed_whole() {
             folder: "/Apps/Clock".into(),
             program: "/Apps/Clock/clock.app".into(),
             key: None,
+            needs: String::new(),
         }]
     );
     assert_eq!(recover(&mut fake), Ok(Recovered::Nothing));
@@ -481,7 +486,7 @@ fn a_program_that_changed_its_name_moves_to_the_new_folder() {
 /// Holds that a package is refused with what `said` returns true for, and
 /// that nothing at all was changed.
 #[track_caller]
-fn refused(fake: &Fake, package: &[u8], said: impl Fn(&Refusal) -> bool) -> String {
+pub(crate) fn refused(fake: &Fake, package: &[u8], said: impl Fn(&Refusal) -> bool) -> String {
     let mut tried = fake.clone();
     let refusal = check(&mut tried, package.len() as u64, reader(package)).expect_err("the package is refused");
     assert!(said(&refusal), "{refusal:?}");
@@ -629,7 +634,7 @@ fn whole(fake: &Fake, before: &Fake, after: &Fake, when: &str) -> bool {
 /// turn, puts things right when the power is back, and holds that the
 /// program is then installed whole or not at all. Returns how often each
 /// came out.
-fn cut_at_every_step(before: &Fake, package: &[u8]) -> (usize, usize) {
+pub(crate) fn cut_at_every_step(before: &Fake, package: &[u8]) -> (usize, usize) {
     let mut after = before.clone();
     put_on(&mut after, package).unwrap();
     let steps = after.steps - before.steps;
@@ -903,6 +908,7 @@ fn the_journal_is_read_as_it_was_written() {
             folder: "/Apps/Clock".into(),
             program: "/Apps/Clock/clock.app".into(),
             key: None,
+            needs: String::new(),
         }),
     };
     assert_eq!(Journal::parse(&update.text()), Some(update.clone()));
@@ -915,16 +921,18 @@ fn the_journal_is_read_as_it_was_written() {
         ..update.clone()
     };
     assert_eq!(Journal::parse(&unlisted.text()), Some(unlisted));
-    // It was not signed, so there is no line a system from before would stumble over.
-    assert!(!update.text().contains("key"));
-    let was_signed = Journal {
+    // It was not signed and needs nothing, so there is no line a system from before
+    // would stumble over.
+    assert!(!update.text().contains("key") && !update.text().contains("needs"));
+    let more = Journal {
         old: update.old.clone().map(|old| Installed {
             key: Some(key_text(&public_key(&ANNA))),
+            needs: "dictionary >= 1.0, system".into(),
             ..old
         }),
         ..update
     };
-    assert_eq!(Journal::parse(&was_signed.text()), Some(was_signed));
+    assert_eq!(Journal::parse(&more.text()), Some(more));
 }
 
 #[test]
@@ -962,7 +970,7 @@ fn a_journal_that_cannot_be_read_costs_no_program() {
         Recovered::Undone {
             id: "clock".into(),
             folder: "/Apps/Clock".into(),
-            back: old
+            back: old.map(Box::new)
         }
         .to_string(),
         "the installation of clock in /Apps/Clock had not ended; it was undone, and Clock 1.0.0 is back"

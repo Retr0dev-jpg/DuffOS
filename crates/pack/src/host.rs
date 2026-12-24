@@ -20,6 +20,7 @@ use std::path::Path;
 use duffos_exe::Places;
 use duffos_lang::files;
 
+use crate::needs::Need;
 use crate::{Description, MAX_FOLDERS, PROGRAM_ENDING, build};
 
 /// A package that was made.
@@ -35,8 +36,8 @@ pub struct Made {
 
 /// What a package says of the program whose file holds these bytes: the
 /// id, the name and the version from its note, a line about it if the note
-/// has one (`about`), and the name its file has in the package, which is
-/// its id with the ending of a program.
+/// has one (`about`), what it needs if it says so (`needs`), and the name its
+/// file has in the package, which is its id with the ending of a program.
 pub fn describe(program: &[u8]) -> Result<Description, String> {
     let refused = |error| format!("it is not a program DuffOS would start: {error}");
     let image = duffos_exe::parse(program).map_err(refused)?;
@@ -56,7 +57,9 @@ pub fn describe(program: &[u8]) -> Result<Description, String> {
             "the note of the program asks for no window, and only a program with a window can be installed",
         ));
     }
+    let needs = Need::list(&said("needs")).map_err(|why| format!("the note of the program cannot be used: {why}"))?;
     Ok(Description {
+        needs,
         program: format!("{id}{PROGRAM_ENDING}"),
         id,
         name: said("name"),
@@ -246,9 +249,14 @@ mod tests {
                 version: "1.0.0".into(),
                 program: "clock.app".into(),
                 about: "Shows the time and the date.".into(),
+                needs: Vec::new(),
             }
         );
         assert_eq!(describe(&program("abi = 1\nid = clock\nname = Clock\nversion = 2\nwindow = 1x1\n")).unwrap().about, "");
+        let needs = describe(&program(&format!("{NOTE}needs = words >= 1.2, system >= 0.7.0\n"))).unwrap().needs;
+        assert_eq!(Need::text(&needs), "words >= 1.2, system >= 0.7.0");
+        let error = describe(&program(&format!("{NOTE}needs = words > 1\n"))).unwrap_err();
+        assert!(error.starts_with("the note of the program cannot be used: what it needs is not a list "), "{error}");
         let error = describe(&program("abi = 1\nid = clock\nname = Clock\nversion = 2\n")).unwrap_err();
         assert!(error.contains("asks for no window"), "{error}");
         let error = describe(b"some words").unwrap_err();

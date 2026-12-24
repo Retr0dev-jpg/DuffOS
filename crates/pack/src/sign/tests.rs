@@ -26,6 +26,7 @@ fn clock() -> Vec<u8> {
         version: "1.0.0".into(),
         program: "clock.app".into(),
         about: String::new(),
+        needs: Vec::new(),
     };
     build(&description, &[("clock.app", b"the program"), ("docs/notes.txt", b"some notes\n")]).unwrap()
 }

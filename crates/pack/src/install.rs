@@ -10,12 +10,22 @@
 //! system/installed/clock/version = 1.0.0
 //! system/installed/clock/folder = /Apps/Clock
 //! system/installed/clock/key = ed25519 9c1f...
+//! system/installed/clock/needs = "dictionary >= 1.0"
 //! ```
 //!
 //! The first key is what puts the program into the Menu
 //! ([`duffos_registry::programs`]); the next three are what the system
-//! needs to take the program off again. The last one is there if the package
-//! was signed, and says with which key.
+//! needs to take the program off again. Then comes one that is there if the package
+//! was signed, and says with which key, and one that is there if the program needs
+//! others.
+//!
+//! # What a program needs
+//!
+//! A package can say that other programs have to be there, or a DuffOS of some version
+//! ([`crate::needs`]). [`check`] refuses it as long as they are not. The other way
+//! round nothing is refused: who takes a program off that others need, or puts an older
+//! version in its place, is told about them ([`Plan::leaves_without`],
+//! [`left_without`](crate::needs::left_without)) and may do it.
 //!
 //! # A program stays its maker's
 //!
@@ -56,6 +66,7 @@
 //! the calls of a program, the kernel with its own functions, and the
 //! tests with a volume in memory that can be cut off at every step.
 
+use alloc::boxed::Box;
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -67,6 +78,7 @@ use duffos_registry::programs;
 
 #[cfg(any(test, feature = "signatures"))]
 use crate::keys::Keyring;
+use crate::needs::{Lack, Lacks, Need, lacking};
 use crate::sign::{self, Maker};
 use crate::{Head, PackError, Sha256, check_program_name, is_id};
 
@@ -166,6 +178,15 @@ pub struct Installed {
     /// The key its package was signed with, as the registry has it
     /// ([`sign::read_key`]); nothing if it was not signed.
     pub key: Option<String>,
+    /// What it needs, as the registry has it; empty if it needs nothing.
+    pub needs: String,
+}
+
+impl Installed {
+    /// What it needs. A list that nobody can read says nothing.
+    pub fn needs(&self) -> Vec<Need> {
+        Need::list(&self.needs).unwrap_or_default()
+    }
 }
 
 fn installed_key(id: &str, what: &str) -> String {
@@ -228,6 +249,7 @@ pub fn installed(system: &mut impl System) -> Vec<Installed> {
             "version" => found[index].version = value,
             "folder" => found[index].folder = value,
             "key" => found[index].key = Some(value),
+            "needs" => found[index].needs = value,
             _ => {}
         }
     }
@@ -243,11 +265,6 @@ pub fn installed(system: &mut impl System) -> Vec<Installed> {
     }
     found.sort_by_key(|program| program.name.to_lowercase());
     found
-}
-
-/// The installed program with this id.
-pub fn installed_one(system: &mut impl System, id: &str) -> Option<Installed> {
-    installed(system).into_iter().find(|program| program.id == id)
 }
 
 // --- Checking ---------------------------------------------------------------------
@@ -272,6 +289,8 @@ pub enum Refusal {
     OtherMaker { name: String, maker: Option<Maker> },
     /// The folder it would be installed in is something else's.
     FolderTaken(String),
+    /// Programs that it needs are not installed, or too old, or DuffOS is.
+    Needs(Vec<Lack>),
     /// The volume has not enough room.
     NoRoom { needs: u64, free: u64 },
     /// An installation is under way.
@@ -316,6 +335,7 @@ impl Say for Refusal {
             Refusal::FolderTaken(folder) => {
                 say!(to, "{folder} is there already and belongs to something else", folder = Plain(folder))
             }
+            Refusal::Needs(lacks) => say!(to, "something it needs is missing: {what}", what = Lacks(lacks)),
             Refusal::NoRoom { needs, free } => say!(
                 to,
                 "it needs {needs} KB on the volume, and {free} KB are free",
@@ -352,6 +372,10 @@ pub struct Plan {
     pub needs_bytes: u64,
     /// Who has signed the package. The registry remembers the key.
     pub maker: Maker,
+    /// The names of the installed programs for which this version is too old.
+    pub leaves_without: Vec<String>,
+    /// The version of DuffOS that runs.
+    runs: String,
 }
 
 /// The bytes a package takes on a volume whose pieces are `cluster_bytes`
@@ -493,7 +517,9 @@ fn is_as_checked(system: &mut impl System, head: &Head, plan: &Plan) -> Result<(
     if system.find(JOURNAL)?.is_some() {
         return Err(refused(Refusal::Busy));
     }
-    if installed_one(system, &head.description.id) != plan.replaces {
+    let installed = installed(system);
+    let there = installed.iter().find(|program| program.id == head.description.id);
+    if there != plan.replaces.as_ref() || !lacking(&head.description.needs, &installed, &plan.runs).is_empty() {
         return Err(said!("Another program was installed or taken off meanwhile"));
     }
     is_free(system, &plan.folder, plan.replaces.as_ref()).map_err(refused)
@@ -502,7 +528,8 @@ fn is_as_checked(system: &mut impl System, head: &Head, plan: &Plan) -> Result<(
 /// Reads a package and says whether it can be installed, without changing
 /// anything. `len` is the length of the file; `read` fills the slice it is
 /// given with the bytes of the file from an offset on, and returns `false`
-/// if it could not. `keys` are those that count on this computer.
+/// if it could not. `keys` are those that count on this computer, `runs` is the
+/// version of DuffOS that runs on it.
 ///
 /// What comes back is the head of the package and what [`install`] will
 /// do with it. A refusal says why in words for the user.
@@ -510,9 +537,11 @@ fn is_as_checked(system: &mut impl System, head: &Head, plan: &Plan) -> Result<(
 pub fn check(
     system: &mut impl System,
     keys: &Keyring,
+    runs: &str,
     len: u64,
     mut read: impl FnMut(u64, &mut [u8]) -> bool,
 ) -> Result<(Head, Plan), Refusal> {
+    use crate::needs::left_without;
     use crate::{Kind, check_sum, compare_versions, read_head};
 
     let head = read_head(len, &mut read).map_err(Refusal::Package)?;
@@ -544,7 +573,8 @@ pub fn check(
         return Err(Refusal::Busy);
     }
     let folder = folder_of(&description.name);
-    let replaces = installed_one(system, &description.id);
+    let installed = installed(system);
+    let replaces = installed.iter().find(|program| program.id == description.id).cloned();
     if replaces.is_none()
         && let Some(file) = system.value(&programs::key_of(&description.id))
     {
@@ -563,6 +593,10 @@ pub fn check(
         })?;
     }
     is_free(system, &folder, replaces.as_ref())?;
+    let lacks = lacking(&description.needs, &installed, runs);
+    if !lacks.is_empty() {
+        return Err(Refusal::Needs(lacks));
+    }
     let room = system.room().map_err(Refusal::System)?;
     let needs = needs_bytes(&head, room.cluster_bytes);
     if needs > room.free_bytes {
@@ -582,6 +616,11 @@ pub fn check(
         order,
         needs_bytes: needs,
         maker,
+        leaves_without: left_without(&installed, &description.id, Some(&description.version))
+            .into_iter()
+            .map(|program| program.name.clone())
+            .collect(),
+        runs: String::from(runs),
     };
     Ok((head, plan))
 }
@@ -613,6 +652,9 @@ impl Journal {
             if let Some(key) = &old.key {
                 text.push_str(&format!("old-key = {key}\n"));
             }
+            if !old.needs.is_empty() {
+                text.push_str(&format!("old-needs = {}\n", old.needs));
+            }
         }
         // What shows that the file was written to its end.
         text.push_str("end\n");
@@ -642,6 +684,7 @@ impl Journal {
                 "old-folder" => old.folder = value,
                 "old-program" => old.program = value,
                 "old-key" => old.key = Some(value),
+                "old-needs" => old.needs = value,
                 _ => return None,
             }
         }
@@ -737,13 +780,18 @@ impl fmt::Display for InstallError {
 
 /// Writes the registry as it is with this program installed.
 fn register(system: &mut impl System, installed: &Installed) -> Result<(), Failure> {
-    let Installed { id, name, version, folder, program, key } = installed;
+    let Installed { id, name, version, folder, program, key, needs } = installed;
     system.set(&installed_key(id, "name"), name)?;
     system.set(&installed_key(id, "version"), version)?;
     system.set(&installed_key(id, "folder"), folder)?;
     match key {
         Some(key) => system.set(&installed_key(id, "key"), key)?,
         None => system.unset(&installed_key(id, "key"))?,
+    }
+    if needs.is_empty() {
+        system.unset(&installed_key(id, "needs"))?;
+    } else {
+        system.set(&installed_key(id, "needs"), needs)?;
     }
     // The Menu is told last, and anew: the file under this key may be
     // another one than before though it has the same path.
@@ -819,6 +867,7 @@ fn run(
         folder: plan.folder.clone(),
         program: plan.program.clone(),
         key: plan.maker.key().map(sign::key_text),
+        needs: Need::text(&description.needs),
     };
     register(system, &installed)?;
     system.sync()?;
@@ -890,7 +939,7 @@ pub enum Recovered {
     Nothing,
     /// An installation had not ended. It was undone: nothing of it is
     /// left, and the version that was installed before is back.
-    Undone { id: String, folder: String, back: Option<Installed> },
+    Undone { id: String, folder: String, back: Option<Box<Installed>> },
     /// There was a journal that could not be read. What it stood for is
     /// not known; the versions that had been moved aside are back where
     /// their place was free.
@@ -972,7 +1021,7 @@ pub fn recover(system: &mut impl System) -> Result<Recovered, Failure> {
                 None => {
                     remove_tree(system, &journal.folder, 0)?;
                     system.unset(&programs::key_of(&journal.id))?;
-                    for what in ["name", "version", "folder", "key"] {
+                    for what in ["name", "version", "folder", "key", "needs"] {
                         system.unset(&installed_key(&journal.id, what))?;
                     }
                 }
@@ -980,7 +1029,7 @@ pub fn recover(system: &mut impl System) -> Result<Recovered, Failure> {
             Recovered::Undone {
                 id: journal.id,
                 folder: journal.folder,
-                back: journal.old,
+                back: journal.old.map(Box::new),
             }
         }
     };
@@ -1060,6 +1109,7 @@ pub fn uninstall(system: &mut impl System, id: &str) -> Result<Removed, Uninstal
         folder: said("folder").unwrap_or_default(),
         program: system.value(&programs::key_of(id)).unwrap_or_default(),
         key: said("key"),
+        needs: said("needs").unwrap_or_default(),
     };
     // Out of the Menu first: from here on nobody starts it.
     system.unset(&programs::key_of(id)).map_err(failed)?;

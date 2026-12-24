@@ -58,12 +58,11 @@
 
 extern crate alloc;
 
-mod needs;
 mod read;
 mod resolve;
 mod signed;
 
-pub use needs::{MAX_NEEDS, Need, SYSTEM};
+pub use duffos_pack::needs::{MAX_NEEDS, Need, SYSTEM};
 pub use read::{
     Catalogue, Download, FORMAT, MAX_BYTES, MAX_DOWNLOAD_BYTES, MAX_PATH_BYTES, MAX_PROGRAMS, Program, Refused, SystemVersion,
     date_text, read_date,

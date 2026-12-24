@@ -43,6 +43,7 @@ fn clock() -> Description {
         version: "1.0.0".into(),
         program: "clock.app".into(),
         about: "Shows the time.".into(),
+        needs: Vec::new(),
     }
 }
 
@@ -280,6 +281,7 @@ fn a_description_that_cannot_be_used_is_refused() {
         ("id = clock\nname = Clock\nversion = 1\nprogram = bin/clock.app\n", "the file of the program is not"),
         ("id = clock\nname = Clock\nversion = 1\nprogram = .app\n", "the file of the program is not"),
         ("id = clock\nname = Clock\nversion = 1\nprogram = other.app\n", "the file it names as the program is not in the package"),
+        ("id = system\nname = Clock\nversion = 1\nprogram = clock.app\n", "this cannot be the id of a program"),
     ] {
         match read(&with_description(text)) {
             Err(PackError::Description(said)) => assert!(said.starts_with(why), "{text:?}: {said}"),

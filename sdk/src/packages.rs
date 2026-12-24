@@ -25,6 +25,7 @@ use duffos_abi::Error;
 use duffos_lang::{Catalogue, Plain, Said, said, t};
 use duffos_pack::Sha256;
 use duffos_pack::install::{self, Entry, Room, System};
+use duffos_pack::needs::left_without;
 #[cfg(feature = "signatures")]
 use duffos_pack::keys;
 pub use duffos_pack::install::{APPS, Failure, InstallError, Installed, Plan, Recovered, Refusal, Removed, UninstallError};
@@ -161,7 +162,7 @@ pub fn check_file(here: &mut Here, path: &str, keys: &Keyring) -> Result<(Head, 
     if found.is_folder {
         return Err(Refusal::Package(PackError::NotAPackage(t!("it is a folder"))));
     }
-    install::check(here, keys, found.size, |offset, into| read_whole(path, offset, into))
+    install::check(here, keys, &crate::system::version(), found.size, |offset, into| read_whole(path, offset, into))
 }
 
 /// The most files that are read in the folder with the keys of makers.
@@ -262,6 +263,12 @@ pub fn install_file(
 /// names.
 pub fn installed() -> Vec<Installed> {
     install::installed(&mut Here)
+}
+
+/// The names of the installed programs that need the program with this id.
+pub fn needed_by(id: &str) -> Vec<String> {
+    let installed = installed();
+    left_without(&installed, id, None).into_iter().map(|program| program.name.clone()).collect()
 }
 
 /// How deep the folders of an installed program are looked into.

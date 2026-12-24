@@ -11,8 +11,8 @@ use core::fmt;
 
 use duffos_lang::{Plain, Say, Speaker, say};
 use duffos_pack::compare_versions;
+use duffos_pack::needs::{Need, SYSTEM};
 
-use crate::needs::{Need, SYSTEM};
 use crate::read::{Catalogue, Program};
 
 /// Something that has to be installed.

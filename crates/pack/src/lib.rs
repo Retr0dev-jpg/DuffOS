@@ -8,7 +8,8 @@
 //! 4      the length of the description in bytes
 //! 4      the number of files
 //! ...    the description: text, a line `key = value` for each of
-//!        id, name, version, program, and about if there is something to say
+//!        id, name, version, program, and about if there is something to say,
+//!        and needs if other programs have to be there (see [`needs`])
 //! ...    for each file: the length of its name (2 bytes), its name, its
 //!        length (8 bytes), the SHA-256 sum of its bytes (32 bytes)
 //! 32     the SHA-256 sum of everything in front of it: the head
@@ -47,6 +48,7 @@ pub mod host;
 pub mod install;
 #[cfg(any(test, feature = "signatures"))]
 pub mod keys;
+pub mod needs;
 mod sha256;
 pub mod sign;
 mod sums;
@@ -61,6 +63,7 @@ use core::cmp::Ordering;
 use core::fmt;
 
 use duffos_lang::{Plain, Say, Speaker, Word, files, say, t};
+use needs::{Need, SYSTEM};
 pub use sha256::{SUM_BYTES, Sha256, Sum};
 pub use sign::{Kind, Maker, Signature};
 pub use sums::{SUMS_FILE, Sums};
@@ -112,6 +115,8 @@ pub struct Description {
     pub program: String,
     /// A line about the program; may be empty.
     pub about: String,
+    /// What has to be installed before the program is of any use.
+    pub needs: Vec<Need>,
 }
 
 /// A file of a package.
@@ -313,6 +318,7 @@ pub fn check_program_name(name: &str) -> Result<(), &'static str> {
 fn read_description(text: &str) -> Result<Description, PackError> {
     let wrong = PackError::Description;
     let mut description = Description::default();
+    let mut needs = None;
     for line in text.lines() {
         let line = line.trim();
         if line.is_empty() || line.starts_with('#') {
@@ -328,6 +334,10 @@ fn read_description(text: &str) -> Result<Description, PackError> {
             "version" => &mut description.version,
             "program" => &mut description.program,
             "about" => &mut description.about,
+            "needs" => match needs.replace(Need::list(value).map_err(wrong)?) {
+                None => continue,
+                Some(_) => return Err(wrong(t!("a key is there twice"))),
+            },
             // What a later version of the tools adds says nothing here.
             _ => continue,
         };
@@ -336,6 +346,7 @@ fn read_description(text: &str) -> Result<Description, PackError> {
         }
         *field = String::from(value);
     }
+    description.needs = needs.unwrap_or_default();
     check_description(&description)?;
     Ok(description)
 }
@@ -349,6 +360,9 @@ pub fn check_description(description: &Description) -> Result<(), PackError> {
     if !is_id(&description.id) {
         return wrong(t!("the id of the program is not made of small letters, digits and \"-\", beginning with a letter"));
     }
+    if description.id == SYSTEM {
+        return wrong(t!("this cannot be the id of a program"));
+    }
     if let Err(why) = check_program_name(&description.name) {
         return wrong(why);
     }
@@ -357,6 +371,15 @@ pub fn check_description(description: &Description) -> Result<(), PackError> {
     }
     if description.about.len() > MAX_ABOUT_BYTES || description.about.chars().any(char::is_control) {
         return wrong(t!("the line about the program is too long, or not text"));
+    }
+    if description.needs.iter().any(|need| need.id == description.id) {
+        return wrong(t!("it needs itself"));
+    }
+    // What the tools are given has to come out of the package as it went in.
+    match Need::list(&Need::text(&description.needs)) {
+        Ok(needs) if needs == description.needs => {}
+        Ok(_) => return wrong(needs::NO_LIST),
+        Err(why) => return wrong(why),
     }
     let program = &description.program;
     let ends_like_one = program.len() > PROGRAM_ENDING.len()
@@ -376,6 +399,9 @@ pub fn description_text(description: &Description) -> String {
     );
     if !description.about.is_empty() {
         text.push_str(&format!("about = {}\n", description.about));
+    }
+    if !description.needs.is_empty() {
+        text.push_str(&format!("needs = {}\n", Need::text(&description.needs)));
     }
     text
 }
