@@ -1,0 +1,47 @@
+# The File Explorer and another volume: what is cut on one and pasted on the other is moved
+# there, and is gone where it was. Into the Recycle Bin nothing can go from another volume;
+# that is said, and everything stays where it is.
+option features test-mirror,start-windows
+option disk-bus sata
+option target-disk 48 fat32:STICK
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "disks -o STICK; mkdir /Home/Trip; cp /docs/*.txt /Home/Trip"
+wait-serial "shell? /> " 60
+line "/System/Apps/explorer.app /Home/Trip"
+wait-serial "explorer| /Home/Trip: 9 items" 20
+key ctrl-a
+wait-idle
+key ctrl-x
+wait-serial "clipboard| cut /Home/Trip/archive.txt" 10
+key alt-f4
+wait-serial "shell? /> " 20
+line "/System/Apps/explorer.app /Volumes/STICK"
+wait-serial "explorer| /Volumes/STICK: 2 items" 20
+key ctrl-v
+wait-serial "explorer| /Volumes/STICK: 11 items" 60
+wait-idle
+shot s2-vol-explorer-1
+key ctrl-a
+key delete
+wait-serial "dialog| Not everything was deleted: Letters could not be moved to the Recycle Bin. That cannot be done from one disk to another." 20
+wait-idle
+shot s2-vol-explorer-2
+key ret
+wait-serial "dialog| answer: OK" 10
+key alt-f4
+wait-serial "shell? /> " 20
+line "ls /Home/Trip; echo over; ls /Volumes/STICK"
+wait-serial "shell| over" 20
+wait-serial "<DIR>  Letters" 20
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-serial "[  OK  ] Closed /Volumes/STICK (volume marked clean)" 60
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-missing "/Home/Trip/shell.txt"
+host-on target
+host-file "/shell.txt" "Command Prompt"
+host-file "/hello.txt" "Hello from STICK"
+host-file "/Letters/anna.txt" "Dear Anna"
