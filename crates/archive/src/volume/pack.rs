@@ -109,7 +109,7 @@ fn gather(work: &Work<'_>, archive: &str, folder: &str, wanted: &[String], done:
     // The volume does not tell large letters from small ones.
     let own = folded(archive);
     let mut things = Vec::new();
-    let mut tops: Vec<String> = Vec::new();
+    let mut tops: BTreeSet<String> = BTreeSet::new();
     for wanted in wanted {
         let wanted = path::normalize(path::ROOT, wanted);
         let found = work.with(|files| files.metadata(&wanted));
@@ -126,7 +126,7 @@ fn gather(work: &Work<'_>, archive: &str, folder: &str, wanted: &[String], done:
         }
         // Two things of one name can come from two folders.
         let name = names::free(name, &mut |name| tops.contains(&folded(name)));
-        tops.push(folded(&name));
+        tops.insert(folded(&name));
         let name = if folder.is_empty() { name } else { alloc::format!("{folder}/{name}") };
         let mut pending = Vec::from([(wanted, name, found)]);
         while let Some((path, name, found)) = pending.pop() {
