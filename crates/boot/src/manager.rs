@@ -23,6 +23,7 @@ use alloc::vec::Vec;
 use core::fmt;
 
 use crate::entry::{self, EntryError, LoadOption, Variables};
+use crate::next::NextStart;
 use crate::options::Options;
 use crate::origin::HardDrive;
 use crate::record::{AskWhy, Choice, Next, RECORD_BYTES, Record, RecordError, Start};
@@ -300,6 +301,7 @@ impl Manager {
     pub fn run<C: Computer>(&mut self, computer: &mut C) -> End<C::Kernel> {
         loop {
             let mut record = self.record.clone();
+            let mut is_answer = false;
             let start = match record.next(self.is_key_pressed, &self.kernels) {
                 Next::Start(start) => start,
                 Next::Ask { why, marked, seconds, otherwise } => {
@@ -313,6 +315,7 @@ impl Manager {
                         Answer::TurnOff => Err(End::TurnOff),
                         Answer::Nothing => Err(End::Nothing),
                     };
+                    is_answer = true;
                     match end {
                         Ok(start) => start,
                         Err(end) => {
@@ -334,13 +337,23 @@ impl Manager {
                 record.try_version(update);
                 options.refused = options.refused.filter(|refused| !refused.eq_ignore_ascii_case(update));
             }
-            if !self.write(computer, &record) && is_new {
-                // Nobody would know at the next start that it was tried, and if it
-                // does not work, the computer would try it for ever.
-                computer.say(format_args!("DuffOS {version} is not tried: the next start could not know of it"));
-                self.leave_out(&version, Notice::NotTried(version.clone()));
-                self.waiting = Some(version);
-                continue;
+            if !self.write(computer, &record) {
+                if is_new {
+                    // Nobody would know at the next start that it was tried, and if it
+                    // does not work, the computer would try it for ever.
+                    computer.say(format_args!("DuffOS {version} is not tried: the next start could not know of it"));
+                    self.leave_out(&version, Notice::NotTried(version.clone()));
+                    self.waiting = Some(version);
+                    continue;
+                }
+                // The same is true of what was asked for one start. Whoever chooses
+                // something from the list gets it: they are there at the next start, too.
+                if let Some(once) = self.record.once().filter(|_| !is_answer) {
+                    let asked = NextStart::from_once(once);
+                    computer.say(format_args!("This start is not {asked}, as it was asked for: every one after it would be the same"));
+                    self.record.ask_once(None);
+                    continue;
+                }
             }
             match computer.load(&version, &options) {
                 Ok(kernel) => {

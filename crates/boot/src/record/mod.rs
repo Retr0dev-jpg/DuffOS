@@ -37,11 +37,12 @@
 //! time, and it can be tried again from the page of the updates.
 //!
 //! All of this hangs on the record being written. If the boot manager cannot
-//! write it, it starts what it was told to start, but never a new version:
-//! every start after it would try that one again, and if it does not work, the
+//! write it, it starts the version that is used, but never a new one: every
+//! start after it would try that one again, and if it does not work, the
 //! computer would not come out of that any more. It then goes back to the
 //! record it has read, takes the new version out of the kernels and asks again,
-//! as if the firmware had refused to start it.
+//! as if the firmware had refused to start it. What was asked for one start is
+//! not done either, for the same reason: it would be done at every one.
 //!
 //! # What is wrong in a record
 //!

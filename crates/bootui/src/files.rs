@@ -105,14 +105,18 @@ pub fn read_pieces(volume: Handle, path: &CStr16, limit: usize, take: &mut dyn F
 pub fn overwrite(volume: Handle, path: &CStr16, bytes: &[u8]) -> Result<(), Status> {
     let written = write_over(volume, path, bytes);
     if written.is_err() {
-        // The file system of EDK II, which most firmware is made from, gives up a volume on
-        // which something could not be written: then nothing on it can be read any more. It
-        // takes the volume again after it was told to let go of it. If it does not, the next
-        // one to read a file says so.
-        let _ = boot::disconnect_controller(volume, None, None);
-        let _ = boot::connect_controller(volume, &[], None, true);
+        take_again(volume);
     }
     written.map_err(|error| error.status())
+}
+
+/// After a write that has failed. The file system of EDK II, which most firmware is made
+/// from, gives up a volume on which something could not be written: then nothing on it can be
+/// read any more. It takes the volume again after it was told to let go of it. If it does not,
+/// the next one to read a file says so.
+pub fn take_again(volume: Handle) {
+    let _ = boot::disconnect_controller(volume, None, None);
+    let _ = boot::connect_controller(volume, &[], None, true);
 }
 
 fn write_over(volume: Handle, path: &CStr16, bytes: &[u8]) -> uefi::Result<()> {

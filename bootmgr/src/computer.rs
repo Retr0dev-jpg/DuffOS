@@ -189,12 +189,8 @@ impl Computer for Firmware {
 
     fn write_record(&mut self, bytes: &[u8; RECORD_BYTES]) -> Result<(), String> {
         self.put_record(bytes).map_err(|error| {
-            // The file system of EDK II, which most firmware is made from, gives up a
-            // volume on which something could not be written: then there are no kernels
-            // either. It takes the volume again after it was told to let go of it. If it
-            // does not, the next one to read a file says so.
-            let _ = boot::disconnect_controller(self.volume, None, None);
-            let _ = boot::connect_controller(self.volume, &[], None, true);
+            // Without that there would be no kernels either.
+            files::take_again(self.volume);
             word(error)
         })
     }

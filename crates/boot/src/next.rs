@@ -15,8 +15,12 @@
 //! Whoever does it takes the wish out *before* anything else is done. If the power goes
 //! then, or the start ends in a panic, the start after that one is like any other. A wish
 //! that comes back would keep somebody in safe mode for good, or in the version before, on
-//! a computer where nothing is wrong. So the kernel does not even do what it cannot take
-//! out: the next start would do it again, and each one after that.
+//! a computer where nothing is wrong. So neither the boot manager nor the kernel does what
+//! it cannot take out: the next start would do it again, and each one after that. The
+//! running system takes it out then, if it can.
+//!
+//! What was asked for goes before a new version that waits for its first start. That one
+//! waits for the next start that is like any other.
 //!
 //! # The file
 //!

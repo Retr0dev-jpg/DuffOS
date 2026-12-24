@@ -443,6 +443,48 @@ fn what_was_asked_for_one_start_is_asked_once() {
     }
 }
 
+/// If the record cannot be written, nobody could take the wish out before the start.
+#[test]
+fn what_was_asked_for_one_start_is_not_done_at_every_one() {
+    for (once, started) in [(Once::Safe, "safe mode"), (Once::Recovery, "recovery"), (Once::Previous, "the version before"), (Once::Check, "a check of the volume")] {
+        let mut machine = Machine::new();
+        machine.change(|record| record.ask_once(Some(once)));
+        machine.writes_left = Some(0);
+        for _ in 0..3 {
+            assert_eq!(machine.start(), "0.7.0: ");
+            let not_done = format!("This start is not {started}, as it was asked for: every one after it would be the same");
+            assert!(machine.log.contains(&not_done), "{:?}", machine.log);
+            assert!(machine.shown.is_empty());
+        }
+    }
+    // With a new version that waits neither of the two is done, and it goes on waiting.
+    let mut machine = Machine::with_update();
+    machine.change(|record| record.ask_once(Some(Once::Check)));
+    machine.writes_left = Some(0);
+    assert_eq!(machine.start(), "0.7.0: ");
+    assert_eq!(machine.record().trying(), Some("0.8.0"));
+
+    // Whoever is there chooses, whether the disk takes it or not.
+    let mut machine = Machine::new();
+    machine.change(|record| record.ask_once(Some(Once::Choices)));
+    machine.writes_left = Some(0);
+    machine.answers = vec!["safe mode"];
+    assert_eq!(machine.start(), "0.7.0: safe");
+    assert_eq!(machine.shown.len(), 1);
+}
+
+/// It goes before a new version, which waits for the start after that.
+#[test]
+fn what_was_asked_for_goes_before_a_new_version() {
+    for (once, started) in [(Once::Safe, "0.7.0: safe"), (Once::Previous, "0.6.0: ")] {
+        let mut machine = Machine::with_update();
+        machine.change(|record| record.ask_once(Some(once)));
+        assert_eq!(machine.start(), started);
+        assert_eq!(machine.record().trying(), Some("0.8.0"));
+        assert_eq!(machine.start(), "0.8.0: trial=0.7.0");
+    }
+}
+
 #[test]
 fn a_list_fits_the_smallest_console() {
     let mut machine = with_windows(&["a"; 40]);
