@@ -94,7 +94,7 @@ fn everything_said(view: &DiskView, plan: Option<&duffos_setup::Plan>) {
         let _ = (part.in_words().to_string(), view.can_start(part.number));
     }
     if let Some(plan) = plan {
-        let _ = (all_english(&plan.in_words()), plan.after());
+        let _ = (all_english(&plan.in_words()), plan.after(), view.stripes());
         // Of a partition it writes to all or to nothing.
         for run in plan.writes().iter().filter(|_| plan.way() != Way::Erase) {
             let touches = |part: &&duffos_setup::Part| part.run.first < run.end() && run.first < part.run.end();

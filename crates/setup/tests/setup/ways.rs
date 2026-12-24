@@ -11,8 +11,8 @@ use duffos_fs::probe::Content;
 use duffos_fs::{Access, FileSystem, FsError, Health, Metadata, VolumeInfo, VolumeKind, WriteMode};
 use duffos_pack::{SUMS_FILE, Sums};
 use duffos_setup::{
-    Closed, Entry, Failed, FatVolumes, KERNEL_FILE, Kind, Left, MANAGER_FILE, MIB, NewVolume, Obstacle, Run, Tools, Volumes, Way,
-    Why, Wish, least_beside, look, plan, survey, version_file,
+    Closed, Entry, Failed, FatVolumes, KERNEL_FILE, Kind, Left, MANAGER_FILE, MIB, NewVolume, Obstacle, Owner, Room, Run, Stripe,
+    Tools, Volumes, Way, Why, Wish, least_beside, look, plan, survey, version_file,
 };
 
 use super::disk::{Contents, Fails, Recorder, Rng};
@@ -318,6 +318,52 @@ fn a_whole_disk_whatever_was_on_it() {
     }
 }
 
+/// The names of the pieces of a disk in a picture of it.
+fn pieces(stripes: &[Stripe]) -> Vec<String> {
+    stripes.iter().map(|stripe| format!("{}{}", if stripe.is_new { "new " } else { "" }, stripe.name)).collect()
+}
+
+#[test]
+fn a_disk_as_a_picture_shows_it() {
+    let view = look_at(&windows(64, 40, 512));
+    let stripes = view.stripes();
+    assert_eq!(
+        pieces(&stripes),
+        ["EFI partition", "volume of Windows", "volume of Windows", "free", "volume of Windows", "free"]
+    );
+    let owners: Vec<Owner> = stripes.iter().map(|stripe| stripe.owner).collect();
+    use Owner::{Efi, Nobody, Windows};
+    assert_eq!(owners, [Efi, Windows, Windows, Nobody, Windows, Nobody]);
+    // Half of the free room for DuffOS.
+    let load = Medium::new(VERSION).load(false);
+    let mut room = Room::new(view.largest_free().unwrap(), least_beside(&view, &wish(Way::Erase), &load)).unwrap();
+    room.go_to(1, 2);
+    let after = plan(&view, &wish(Way::Beside(room.run())), Some(&load), &fat()).unwrap().after();
+    assert_eq!(
+        pieces(&after),
+        [
+            "EFI partition",
+            "volume of Windows",
+            "volume of Windows",
+            "new DuffOS 0.7.0",
+            "free",
+            "volume of Windows",
+            "free"
+        ]
+    );
+    assert!(after.windows(2).all(|pair| pair[0].run.end() <= pair[1].run.first));
+    // Disks that are not divided, or whose table is damaged.
+    assert_eq!(pieces(&look_at(&Contents::new(GIB, 512)).stripes()), ["free"]);
+    let mut volume = Contents::new(GIB, 512);
+    mark(&mut volume, 0, 0, b"\xEB\x52\x90NTFS    ");
+    assert_eq!(pieces(&look_at(&volume).stripes()), ["NTFS"]);
+    let mut damaged = windows(16, 8, 512);
+    for lba in [2, 16 * GIB - 33] {
+        mark(&mut damaged, lba, 40, b"!");
+    }
+    assert_eq!(pieces(&look_at(&damaged).stripes()), ["a damaged partition table"]);
+}
+
 #[test]
 fn erasing_in_words() {
     let load = Medium::new(VERSION).load(false);
@@ -347,15 +393,14 @@ fn erasing_in_words() {
          At every start you have 5 seconds to choose another system (Windows).\n"
     );
     let after = large.after();
-    assert_eq!(after.len(), 2);
-    assert!(after.iter().all(|(_, _, is_new)| *is_new));
+    assert_eq!(pieces(&after), ["new EFI partition", "new DuffOS 0.7.0", "free"]);
 
     // DuffFS numbers its blocks of 4 KiB with 32 bits, and has one less than
     // there are numbers.
     let empty = look_at(&Contents::new(17 * 1024 * GIB, 512));
     let words = Wish { kind: VolumeKind::Duff, ..wish(Way::Erase) };
     let after = plan(&empty, &words, Some(&load), &Disguised).unwrap().after();
-    assert_eq!(after[1].0.sectors / 8, (1 << 32) - 256);
+    assert_eq!(after[1].run.sectors / 8, (1 << 32) - 256);
 }
 
 #[test]
@@ -441,7 +486,7 @@ fn a_second_efi_partition_where_the_first_cannot_be_used() {
     let view = look_at(&before);
     assert!(matches!(
         duffos_setup::plan(&view, &wish(Way::Beside(run)), Some(&medium.load(false)), &fat()),
-        Err(Obstacle::NotFree)
+        Err(Obstacle::NoRoom { .. })
     ));
     let mut smaller = windows(64, 20, 512);
     let first = partition(&mut smaller, 1).first_lba;

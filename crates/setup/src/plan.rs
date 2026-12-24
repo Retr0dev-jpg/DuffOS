@@ -339,7 +339,11 @@ pub fn plan(view: &DiskView, wish: &Wish<'_>, load: Option<&Load>, volumes: &dyn
                 Ok(part) => plan.efi = Place::Part(part.number, part.run),
                 Err(why) => plan.new_efi = Some(why),
             }
-            let wanted = least_beside(view, wish, load);
+            let needed = least_beside(view, wish, load) * 512;
+            let largest = view.largest_free().map_or(0, |run| run.bytes());
+            if largest < needed {
+                return Err(Obstacle::NoRoom { needed, largest });
+            }
             if !view.free.iter().any(|free| free.first <= run.first && run.end() <= free.end())
                 || !run.first.is_multiple_of(MIB)
                 || !run.sectors.is_multiple_of(MIB)
@@ -347,13 +351,8 @@ pub fn plan(view: &DiskView, wish: &Wish<'_>, load: Option<&Load>, volumes: &dyn
             {
                 return Err(Obstacle::NotFree);
             }
-            if run.sectors < wanted {
-                let (needed, largest) = (wanted * 512, view.largest_free().map_or(0, |run| run.bytes()));
-                return Err(if largest < needed {
-                    Obstacle::NoRoom { needed, largest }
-                } else {
-                    Obstacle::PieceTooSmall { needed, size: run.bytes() }
-                });
+            if run.bytes() < needed {
+                return Err(Obstacle::PieceTooSmall { needed, size: run.bytes() });
             }
             plan.neighbours = view.systems();
             plan.local_clock |= view.has_windows();
@@ -516,26 +515,6 @@ impl Plan {
 
     pub fn way(&self) -> Way {
         self.way
-    }
-
-    /// The disk as it will be: every partition with what it is, and whether it
-    /// is new. In the order they lie on the disk.
-    pub fn after(&self) -> Vec<(Run, Said, bool)> {
-        let mut parts: Vec<(Run, Said, bool)> = Vec::new();
-        if self.way != Way::Erase {
-            parts.extend(self.view.parts.iter().map(|part| (part.run, part.name_in_words(), false)));
-        }
-        if let Some(run) = self.efi.new_run() {
-            parts.push((run, said!("EFI partition"), true));
-        }
-        if let Some(run) = self.root.new_run() {
-            parts.push((run, Said::of(&System::DuffOs(Some(self.version.clone()))), true));
-        }
-        if let Some(run) = self.swap {
-            parts.push((run, said!("room for memory"), true));
-        }
-        parts.sort_by_key(|(run, ..)| *run);
-        parts
     }
 
     /// What will be done, a sentence each, for a person to read before anything

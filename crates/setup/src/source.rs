@@ -104,15 +104,19 @@ pub fn version_file(version: &str, name: &str) -> String {
 /// What no other system gets. Logs and the files of the program that unpacks
 /// packages speak of the system they are from, and what lies in the bin is not
 /// wanted any more. The two secrets tell one system from every other. What the
-/// firmware has done was done to the system that asked it.
-const NEVER: [&str; 6] = [
+/// firmware has done was done to the system that asked it. The icon of a live
+/// medium is for installing from there.
+const NEVER: [&str; 7] = [
     "/System/Logs",
     "/System/Installer",
     "/System/Recycle",
     "/System/random seed",
     "/System/network secret",
     "/System/firmware.txt",
+    LIVE_ICON,
 ];
+/// The icon of the program that installs, which the desktop of a live medium has.
+pub const LIVE_ICON: &str = "/Home/Desktop/Install DuffOS.link";
 /// The folder in which each user has an own bin, and what that is called.
 const USERS: &str = "/System/Users";
 const BIN: &str = "Recycle";

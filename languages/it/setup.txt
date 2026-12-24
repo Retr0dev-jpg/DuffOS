@@ -1,0 +1,135 @@
+# Italian: what the installation of DuffOS on a disk says. The words belong to
+# `duffos_setup`, which knows the disks; those of the window are with the program.
+
+# --- What is on a disk -----------------------------------------------------------
+
+"something that DuffOS does not know" = "qualcosa che DuffOS non conosce"
+"empty" = "vuoto"
+"encrypted by DuffOS" = "cifrato da DuffOS"
+"{first}, {next}" = "{first}, {next}"
+"1 more partition" = "un'altra partizione"
+"{count} more partitions" = "altre {count} partizioni"
+"1 partition" = "1 partizione"
+"{count} partitions" = "{count} partizioni"
+"no partitions" = "nessuna partizione"
+"one volume ({name})" = "un solo volume ({name})"
+"a damaged partition table" = "una tabella delle partizioni danneggiata"
+"partitions whose table is damaged" = "partizioni la cui tabella è danneggiata"
+"{what} ({size})" = "{what} ({size})"
+"volume of Windows" = "volume di Windows"
+"volume of Linux" = "volume di Linux"
+"EFI partition" = "partizione EFI"
+"room for memory" = "spazio per la memoria"
+"free" = "libero"
+
+# --- Why nothing goes beside what is there ---------------------------------------
+
+"The disk is not divided into partitions." = "Il disco non è diviso in partizioni."
+"The disk has a partition table of the older kind (MBR), which DuffOS cannot start from." = "Il disco ha una tabella delle partizioni del tipo più vecchio (MBR), da cui DuffOS non può avviarsi."
+"The partition table of the disk is damaged." = "La tabella delle partizioni del disco è danneggiata."
+"Partitions of the disk overlap." = "Alcune partizioni del disco si sovrappongono."
+"The disk has two partition tables that do not say the same." = "Il disco ha due tabelle delle partizioni che non dicono la stessa cosa."
+"The disk was divided while it was connected in another way, and its partition table does not fit it now." = "Il disco è stato diviso mentre era collegato in un altro modo, e ora la sua tabella delle partizioni non gli corrisponde."
+"The end of the disk, where the copy of the partition table goes, is used by something else." = "La fine del disco, dove va la copia della tabella delle partizioni, è usata da qualcos'altro."
+"A part of the disk cannot be read: {error}." = "Una parte del disco non si può leggere: {error}."
+"Windows uses this disk as a dynamic disk or for a storage space. What is on it can be spread over several disks, so DuffOS leaves it alone." = "Windows usa questo disco come disco dinamico o per uno spazio di archiviazione. Quello che contiene può essere distribuito su più dischi, quindi DuffOS non lo tocca."
+
+# --- Why a wish cannot be granted ------------------------------------------------
+
+"The disk is too small. DuffOS needs {needed}." = "Il disco è troppo piccolo. A DuffOS servono {needed}."
+"DuffOS needs {needed} that belong to no partition, in one piece, and the largest piece has {largest}. Another system can make room: Windows in Disk Management with \"Shrink Volume\", Linux with its program for partitions." = "A DuffOS servono {needed} di spazio non assegnato, tutti di seguito, e il pezzo più grande ne ha {largest}. Lo spazio si può fare da un altro sistema: in Windows con \"Riduci volume\" in Gestione disco, in Linux con il suo programma per le partizioni."
+"DuffOS needs {needed}, and that part of the disk has {size}. There is a larger one." = "A DuffOS servono {needed}, e quella parte del disco ne ha {size}. Ce n'è una più grande."
+"That part of the disk is not free." = "Quella parte del disco non è libera."
+"DuffOS is running from this disk." = "DuffOS è in esecuzione da questo disco."
+"{why} It may be about to fail. Copy your files to another disk before you do anything else." = "{why} Il disco potrebbe essere sul punto di rompersi. Prima di fare qualsiasi altra cosa, copia i tuoi file su un altro disco."
+"{why} DuffOS can only be installed on it if everything on it is erased." = "{why} DuffOS vi si può installare solo cancellando tutto quello che c'è."
+"A part of this disk is encrypted with BitLocker, and Windows can ask for the recovery key when another system starts first. Turn BitLocker off in Windows, and install DuffOS when Windows has finished decrypting." = "Una parte di questo disco è cifrata con BitLocker, e Windows può chiedere la chiave di ripristino quando un altro sistema si avvia per primo. Disattiva BitLocker in Windows, e installa DuffOS quando Windows ha finito di decifrare."
+"This DuffOS cannot make a volume of that kind." = "Questo DuffOS non sa creare un volume di quel tipo."
+"{path} is larger than 4 GB, which the new volume cannot hold." = "{path} è più grande di 4 GB, e il nuovo volume non può contenerlo."
+"There is no system to install from." = "Non c'è un sistema da cui installare."
+"There is no DuffOS on this partition." = "Su questa partizione non c'è DuffOS."
+"The DuffOS on this partition is encrypted." = "Il DuffOS su questa partizione è cifrato."
+"The volume of this DuffOS cannot be opened: {error}. Copy your files from it with another system before you install DuffOS again." = "Il volume di questo DuffOS non si può aprire: {error}. Copia i tuoi file con un altro sistema prima di installare di nuovo DuffOS."
+"Files of this DuffOS are missing. Start the computer from the medium you installed it from, and repair it from there." = "A questo DuffOS mancano dei file. Avvia il computer dal supporto da cui lo hai installato e riparalo da lì."
+"The DuffOS on this partition is version {there}, and this one is only {here}. Use a medium with version {there} or a later one." = "Il DuffOS su questa partizione è la versione {there}, e questo è solo la {here}. Usa un supporto con la versione {there} o una successiva."
+"There is no EFI partition that the boot files can go to, and no room for a new one." = "Non c'è una partizione EFI in cui mettere i file di avvio, né spazio per una nuova."
+
+# --- What would be done ----------------------------------------------------------
+
+"Everything on this disk is erased: {losses}." = "Tutto quello che c'è su questo disco viene cancellato: {losses}."
+"This disk is empty, so nothing is lost." = "Questo disco è vuoto, quindi non si perde niente."
+"DuffOS goes into the free room of {size}." = "DuffOS va nello spazio libero di {size}."
+"Every partition that is on the disk stays as it is, with all its files." = "Tutte le partizioni che sono sul disco restano come sono, con tutti i loro file."
+"The files of DuffOS {version} are compared with those of this system, and the ones that are damaged are replaced." = "I file di DuffOS {version} vengono confrontati con quelli di questo sistema, e quelli danneggiati vengono sostituiti."
+"The files of the DuffOS that is there are replaced by those of version {version}." = "I file del DuffOS che c'è vengono sostituiti da quelli della versione {version}."
+"DuffOS {version} gets the files again that start it." = "DuffOS {version} riceve di nuovo i file che lo avviano."
+"Your files, your programs and your settings stay." = "I tuoi file, i tuoi programmi e le tue impostazioni restano."
+"The partition table of the disk is damaged. It is put in order from its second copy." = "La tabella delle partizioni del disco è danneggiata. Viene rimessa a posto dalla sua seconda copia."
+"A new EFI partition of {size} is made for the files that start DuffOS." = "Viene creata una nuova partizione EFI di {size} per i file che avviano DuffOS."
+"A new EFI partition of {size} is made for the files that start DuffOS. The one that is there is left alone: {why}." = "Viene creata una nuova partizione EFI di {size} per i file che avviano DuffOS. Quella che c'è non viene toccata: {why}."
+"A new EFI partition of {size} is made for the files that start DuffOS. The one that is there starts another DuffOS." = "Viene creata una nuova partizione EFI di {size} per i file che avviano DuffOS. Quella che c'è avvia un altro DuffOS."
+"A new EFI partition of {size} is made for the files that start DuffOS. The one that is there is in use." = "Viene creata una nuova partizione EFI di {size} per i file che avviano DuffOS. Quella che c'è è in uso."
+"The files that start DuffOS go to the EFI partition that is there. Nothing else on it changes." = "I file che avviano DuffOS vanno nella partizione EFI che c'è già. Nient'altro al suo interno cambia."
+"The EFI partition that is there is made anew, with nothing on it but the files that start DuffOS. It cannot be used as it is: {why}." = "La partizione EFI che c'è viene creata da capo, con dentro solo i file che avviano DuffOS. Così com'è non si può usare: {why}."
+"That partition is not marked as closed. If another system on this disk is only asleep, start it and shut it down before you go on." = "Quella partizione non risulta chiusa. Se un altro sistema su questo disco è solo sospeso, avvialo e spegnilo prima di continuare."
+"What is left there of a DuffOS that is not on this computer any more is replaced." = "Quello che lì è rimasto di un DuffOS che non è più su questo computer viene sostituito."
+"A new partition of {size} is made for DuffOS {version} and your files." = "Viene creata una nuova partizione di {size} per DuffOS {version} e i tuoi file."
+"A new partition of {size} is made for memory that is not in use for a while." = "Viene creata una nuova partizione di {size} per la memoria che per un po' non viene usata."
+"{size} stay unused, because the volume cannot be larger than {most}." = "{size} restano inutilizzati, perché il volume non può essere più grande di {most}."
+"Your files, your programs and your settings are taken along." = "I tuoi file, i tuoi programmi e le tue impostazioni vengono copiati."
+"The new DuffOS begins without your files and settings. The language, the keyboard and the time zone are those of this one." = "Il nuovo DuffOS comincia senza i tuoi file e le tue impostazioni. Lingua, tastiera e fuso orario sono quelli di questo."
+"The computer starts DuffOS first from then on." = "Da quel momento il computer avvia per primo DuffOS."
+"At every start you have {seconds} seconds to choose another system ({others})." = "A ogni avvio hai {seconds} secondi per scegliere un altro sistema ({others})."
+"At every start you have {seconds} seconds to choose another system." = "A ogni avvio hai {seconds} secondi per scegliere un altro sistema."
+"Windows must not be asleep now. If you have turned the computer off in Windows, start it once more and choose Restart there." = "Adesso Windows non deve essere sospeso. Se hai spento il computer da Windows, avvialo ancora una volta e scegli Riavvia il sistema."
+"Have the recovery key of BitLocker at hand: when another system starts first, Windows can ask for it." = "Tieni a portata di mano la chiave di ripristino di BitLocker: quando un altro sistema si avvia per primo, Windows può chiederla."
+
+# --- Why the EFI partition that is there is left alone ---------------------------
+
+"it has another file system ({name})" = "ha un altro file system ({name})"
+"it cannot be read ({error})" = "non si può leggere ({error})"
+"another system has not closed it" = "un altro sistema non l'ha chiusa"
+"its files are not in order" = "i suoi file non sono in ordine"
+"only {free} are free on it" = "ci sono solo {free} liberi"
+
+# --- While it is done ------------------------------------------------------------
+
+"Preparing the disk" = "Preparazione del disco"
+"Copying the files" = "Copia dei file"
+"Comparing the files" = "Confronto dei file"
+"Writing the partition table" = "Scrittura della tabella delle partizioni"
+"Writing the files that start DuffOS" = "Scrittura dei file che avviano DuffOS"
+"Making the entry in the firmware" = "Creazione della voce nel firmware"
+
+# --- When it is done -------------------------------------------------------------
+
+"DuffOS is on this disk now." = "Ora DuffOS è su questo disco."
+"The firmware did not take the entry that starts DuffOS: {why}." = "Il firmware non ha accettato la voce che avvia DuffOS: {why}."
+"The firmware has no entry for DuffOS yet." = "Il firmware non ha ancora una voce per DuffOS."
+"If the computer does not start DuffOS by itself, choose \"Boot from file\" in the setup of the computer: {path}" = "Se il computer non avvia DuffOS da solo, scegli \"Boot from file\" nella configurazione del computer: {path}"
+"it does not say what {name} is ({why})" = "non dice che cos'è {name} ({why})"
+"it refused to change {name} ({why})" = "si è rifiutato di cambiare {name} ({why})"
+"it has no room for another entry" = "non ha posto per un'altra voce"
+"the partition has no identifier" = "la partizione non ha un identificatore"
+"it did not keep {name}" = "non ha conservato {name}"
+
+# --- When something goes wrong ---------------------------------------------------
+
+"{why} {left}" = "{why} {left}"
+"The disk has changed since the plan was made." = "Il disco è cambiato da quando è stato fatto il piano."
+"The installation was stopped." = "L'installazione è stata interrotta."
+"The disk failed at sector {sector}: {error}." = "Il disco ha dato un errore al settore {sector}: {error}."
+"The partition table of the disk has no room for another partition." = "La tabella delle partizioni del disco non ha posto per un'altra partizione."
+"The partition table that the disk gives back is not the one that was written." = "La tabella delle partizioni che il disco restituisce non è quella che è stata scritta."
+"{path} cannot be read: {error}." = "{path} non si può leggere: {error}."
+"The volume of DuffOS cannot be written: {error}." = "Il volume di DuffOS non si può scrivere: {error}."
+"{path} cannot be written to the disk: {error}." = "{path} non si può scrivere sul disco: {error}."
+"The disk gives back something else than was written to {path}." = "Il disco restituisce qualcosa di diverso da quello che è stato scritto in {path}."
+"The files that start DuffOS are missing: {error}." = "Mancano i file che avviano DuffOS: {error}."
+"The files that start DuffOS cannot be written: {error}." = "I file che avviano DuffOS non si possono scrivere: {error}."
+"The system gave no random numbers, which the new partitions need." = "Il sistema non ha dato numeri casuali, che servono alle nuove partizioni."
+"{path} is not a program that can start the computer" = "{path} non è un programma che può avviare il computer"
+"Nothing on the disk was changed." = "Sul disco non è cambiato niente."
+"Nothing that was on the disk is lost. You can start the installation again." = "Niente di quello che era sul disco è andato perso. Puoi ricominciare l'installazione."
+"What was on the disk is gone, and DuffOS is not on it yet. Start the installation again." = "Quello che era sul disco non c'è più, e DuffOS non c'è ancora. Ricomincia l'installazione."
+"The repair is not finished. Your files are still there. Start the repair again." = "La riparazione non è finita. I tuoi file ci sono ancora. Ricomincia la riparazione."
