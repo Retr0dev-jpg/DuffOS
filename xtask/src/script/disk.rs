@@ -47,8 +47,8 @@
 //!                               volume begins: what the script writes goes there, one
 //!                               file after the other. With record it is the sector of
 //!                               the boot record, on a disk with the boot manager, and
-//!                               with start-settings that of the settings that `option
-//!                               start-settings` puts there.
+//!                               with start-settings or next-start that of the file that
+//!                               the option with this name puts there.
 //!                               <disk> is a further disk that an `option target-disk`
 //!                               in front of this has given the machine: then it is
 //!                               about that one, and about the room of its first volume
@@ -277,7 +277,8 @@ pub struct DiskOptions {
     /// What is put on the volume. The files are said by their paths from the
     /// root of the repository.
     added: Added,
-    /// The files for the kernel beside it (`option boot-options` and `start-settings`).
+    /// The files for the kernel beside it (`option boot-options`, `start-settings` and
+    /// `next-start`).
     pub for_the_kernel: Vec<disks::ForTheKernel>,
     /// How each further disk is made, in the order of `Disks::targets`.
     pub targets: Vec<Further>,
@@ -378,6 +379,7 @@ fn disk_fault(options: &mut ScriptOptions, words: &Words) -> Result<()> {
     let place = match words.text(1)? {
         "record" => FaultPlace::BootFile(volume::RECORD),
         "start-settings" => FaultPlace::BootFile(volume::SETTINGS),
+        "next-start" => FaultPlace::BootFile(volume::NEXT),
         text => match text.strip_prefix("free+") {
             Some(sectors) => {
                 FaultPlace::Free(sectors.parse().map_err(|_| format!("{sectors:?} is not a number of sectors"))?)
@@ -526,9 +528,11 @@ fn check_options(options: &ScriptOptions) -> Result<()> {
     if is_about_boot_files && !disk.targets.iter().any(|further| further.contents.has_boot_manager()) {
         return Err("boot-files and disk-fault with record need a disk with the boot manager (setup)".into());
     }
-    let has_settings = disk.for_the_kernel.iter().any(|(path, _)| *path == volume::SETTINGS);
-    if config.disks.fault.is_some_and(|fault| fault.place == FaultPlace::BootFile(volume::SETTINGS)) && !has_settings {
-        return Err("disk-fault with start-settings needs option start-settings".into());
+    for (path, option) in [(volume::SETTINGS, "start-settings"), (volume::NEXT, "next-start")] {
+        let is_there = disk.for_the_kernel.iter().any(|(there, _)| *there == path);
+        if config.disks.fault.is_some_and(|fault| fault.place == FaultPlace::BootFile(path)) && !is_there {
+            return Err(format!("disk-fault with {option} needs option {option}").into());
+        }
     }
     if media == Media::Target && config.disks.targets.first().is_none_or(|target| target.comes_late) {
         return Err("option media target needs option target-disk, with a disk that is there at the start".into());
@@ -903,6 +907,9 @@ mod tests {
         let fault = options(&format!("{settings}option disk-fault write start-settings\n")).config.disks.fault;
         assert_eq!(fault, Some(DiskFault { write: true, place: FaultPlace::BootFile("/DUFFOS/SETTINGS.TXT") }));
         assert!(parse("option disk-fault write start-settings\n").is_err());
+        let fault = options("option next-start safe\noption disk-fault write next-start\n").config.disks.fault;
+        assert_eq!(fault, Some(DiskFault { write: true, place: FaultPlace::BootFile("/DUFFOS/NEXT.TXT") }));
+        assert!(parse("option disk-fault write next-start\n").is_err());
 
         let added = options("option add-file tests/old.app /Old/old.app\noption add-file \"a b.txt\" \"/Home/a b.txt\"\n");
         let file = |file: &str, names: [&str; 2]| AddedFile { file: file.into(), volume_path: names.map(String::from).into() };

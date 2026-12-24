@@ -35,8 +35,12 @@
 //!                               checksum; or newer, one that a version to come has
 //!                               written. Without it there is none until the system has
 //!                               written it
+//! option next-start <word>      what the last start of the system has asked this one for,
+//!                               where there is no boot manager: \DUFFOS\NEXT.TXT on the
+//!                               same volume. safe, choices, recovery or check
 //! ```
 
+use duffos_boot::next::{self, NextStart};
 use duffos_boot::settings::StartSettings;
 use duffos_boot::volume;
 
@@ -53,6 +57,7 @@ pub(super) const AREA: Area = Area {
         ("signature", signature),
         ("boot-options", boot_options),
         ("start-settings", start_settings),
+        ("next-start", next_start),
     ],
     steps: &[],
     check_options,
@@ -120,17 +125,25 @@ fn start_settings(options: &mut ScriptOptions, words: &Words) -> Result<()> {
     Ok(())
 }
 
+fn next_start(options: &mut ScriptOptions, words: &Words) -> Result<()> {
+    let word = words.text(0)?;
+    let once = NextStart::from_word(word).and_then(NextStart::once).ok_or_else(|| format!("no start does {word:?}"))?;
+    options.disk.for_the_kernel.push((volume::NEXT, next::bytes(Some(once)).to_vec()));
+    Ok(())
+}
+
 fn check_options(options: &ScriptOptions) -> Result<()> {
     let media = options.config.disks.media;
     let has_system = media.has_disk_image() || media.has_iso() || options.disk.has_further_system();
     if !options.disk.for_the_kernel.is_empty() && !has_system {
-        return Err("option boot-options and start-settings need a disk or an ISO image with the system".into());
+        return Err("option boot-options, start-settings and next-start need a disk or an ISO image with the system".into());
     }
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
+    use duffos_boot::record::Once;
     use duffos_boot::sector::SectorError;
 
     use super::super::parse;
@@ -184,6 +197,10 @@ mod tests {
         }
         assert!(told("option boot-options\n").is_err());
         assert!(told("option start-settings\n").is_err());
+        for refused in ["", " firmware", " nothing"] {
+            assert!(told(&format!("option next-start{refused}\n")).is_err(), "{refused}");
+        }
+        assert_eq!(told("option next-start safe\n").unwrap(), [(volume::NEXT, next::bytes(Some(Once::Safe)).to_vec())]);
         assert!(told("option media target\noption target-disk 160 windows\noption boot-options safe\n").is_err());
     }
 
