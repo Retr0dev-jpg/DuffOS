@@ -178,13 +178,19 @@ fn another_song_takes_its_place_at_once() {
     assert_eq!(ear.heard().len(), 17 * BLOCK);
 }
 
-/// A song without an end that a file says it has, or with an end where nothing was read.
+/// The file says that it is a song, and nothing comes of it.
 #[test]
-fn a_song_without_a_frame_is_over_at_once() {
+fn a_song_without_a_frame_cannot_be_played() {
     let ear = Ear::new();
     let mut deck = Deck::new(ear.clone());
     deck.play(1, Box::new(song(1, RATE, 0)), 0).unwrap();
-    assert_eq!(go(&mut deck, &ear), Step::Read(1));
+    assert_eq!(go(&mut deck, &ear), Step::Failed(1, MediaError::Empty));
     assert_eq!(go(&mut deck, &ear), Step::Over(1));
     assert_eq!((place(&mut deck), ear.heard().len()), (Some((1, 0)), 0));
+    // Nothing is left to be heard behind its end either, and that is nobody's fault.
+    deck.play(2, Box::new(song(2, RATE, 480)), 10).unwrap();
+    assert_eq!(go(&mut deck, &ear), Step::Read(2));
+    deck.play(3, Box::new(song(3, RATE, 480)), 0).unwrap();
+    assert_eq!(deck.seek(10), Ok(true));
+    assert_eq!(go(&mut deck, &ear), Step::Read(3));
 }

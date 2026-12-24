@@ -111,6 +111,20 @@ fn again_and_again() {
 }
 
 #[test]
+fn a_song_of_no_length_is_not_played_again_and_again() {
+    let mut disk = disk();
+    disk.songs.insert("empty".into(), song(9, RATE, 0));
+    let (mut player, ear) = player(disk, &["empty"]);
+    for repeat in [Repeat::One, Repeat::All] {
+        player.set_repeat(repeat);
+        player.play(0);
+        pass(&mut player, &ear, 10);
+        assert_eq!(player.shown().now, Now::Stopped);
+        assert_eq!(player.shown().wrong, file("empty", "it breaks off"));
+    }
+}
+
+#[test]
 fn what_the_buttons_do() {
     let (mut player, ear) = player(disk(), &["a", "b", "c"]);
     player.play(0);

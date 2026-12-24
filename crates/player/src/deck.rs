@@ -93,6 +93,8 @@ struct Reading {
     resampler: Option<Resampler>,
     /// Nothing more comes of it.
     is_over: bool,
+    /// It is read from its beginning, and nothing has come of it so far.
+    is_empty: bool,
 }
 
 /// A piece on its way to the ear.
@@ -162,7 +164,7 @@ impl<S: Sink> Deck<S> {
         let rate = source.info().rate;
         // No source has a rate that cannot be made into another.
         let resampler = if rate == RATE { None } else { Resampler::new(rate, RATE) };
-        self.reading = Some(Reading { song, source, resampler, is_over: false });
+        self.reading = Some(Reading { song, source, resampler, is_over: false, is_empty: from == 0 });
         self.is_over = false;
         Ok(())
     }
@@ -190,7 +192,7 @@ impl<S: Sink> Deck<S> {
         if let Some(resampler) = &mut reading.resampler {
             resampler.start();
         }
-        (reading.is_over, self.is_over) = (false, false);
+        (reading.is_over, reading.is_empty, self.is_over) = (false, false, false);
         let song = reading.song;
         self.ready.clear();
         self.sink.throw_away()?;
@@ -275,6 +277,11 @@ impl<S: Sink> Deck<S> {
         self.read.clear();
         let result = reading.source.read(&mut self.read);
         reading.is_over = result != Ok(true);
+        reading.is_empty &= self.read.is_empty();
+        // If it were a song like any other, playing it again and again would never rest.
+        if reading.is_empty && result == Ok(false) {
+            return Err(MediaError::Empty);
+        }
         let made = match &mut reading.resampler {
             None => &mut self.read,
             Some(resampler) => {
