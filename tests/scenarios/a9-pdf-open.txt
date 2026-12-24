@@ -1,0 +1,79 @@
+# The ways a document comes into the PDF Viewer, but for those of the other scenarios:
+# "Open with..." in the menu of the File Explorer, and a file let go on the window; a folder
+# is not taken. Two documents are open in two windows.
+option features test-mirror
+option add-file tests/files/pdf/guide.pdf /Home/Read/Guide.pdf
+option add-file tests/files/pdf/missing.pdf /Home/Read/Missing.pdf
+wait-aside "Started desktop (1280x800, no window is open)" 120
+wait-serial "icons| /Home/Desktop: 7 icons (Computer, Home, Documents, Notepad, Command Prompt, Settings, Recycle Bin)" 20
+wait-log "desktop| focus desktop" 10
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "Started command prompt (window 1)" 10
+wait-serial "shell? /> " 20
+line "mkdir /Home/Read/sub"
+wait-serial "shell? /> " 20
+line "/System/Apps/explorer.app /Home/Read"
+wait-serial "explorer| shows: sub, Guide.pdf, Missing.pdf" 20
+wait-idle
+mouse-to 400 220
+mouse-right-click
+wait-serial ": Open | Open with... | Cut | Copy" 10
+key down
+key down
+key ret
+wait-serial "chooser| Open with: Choose the program to open Guide.pdf with. [Notepad | PDF Viewer] ( ) Always open .pdf files with this program" 10
+wait-idle
+shot a9-pdf-open-01-chooser
+key ret
+wait-serial "chooser| chose PDF Viewer" 10
+wait-serial "pdf| opened 26 pages of /Home/Read/Guide.pdf" 60
+wait-serial "pdf| drew page 1 with" 60
+wait-idle
+shot a9-pdf-open-02-guide
+
+# Another file is carried out of the File Explorer onto the window, which has the right half
+# of the screen now: it is opened there. A folder is not taken.
+key meta_l-right
+wait-serial "desktop| window 3 frame 640 0 640 756 right" 10
+wait-idle
+mouse-to 300 300
+mouse-click
+wait-serial "desktop| focus 2" 10
+wait-idle
+mouse-to 400 244
+mouse-down
+wait-serial "selected Missing.pdf," 10
+mouse-to 1000 400
+wait-serial "desktop| carrying from window 2: Missing.pdf" 10
+wait-serial "desktop| carried over window 3: use" 10
+wait-idle
+shot a9-pdf-open-03-carried
+mouse-up
+wait-serial "pdf| opened 1 pages of /Home/Read/Missing.pdf" 20
+wait-serial "; 2 things not shown" 20
+wait-idle
+shot a9-pdf-open-04-let-go
+mouse-to 400 196
+mouse-down
+wait-serial "selected sub," 10
+mouse-to 1000 400
+wait-serial "desktop| carried over window 3: nothing" 10
+mouse-up
+wait-serial "explorer| the drag is over, nothing took it: selected sub" 10
+
+# A second document has a window of its own, and the program of the first is still there.
+mouse-to 400 220
+mouse-double-click
+wait-serial "pdf| opened 26 pages of /Home/Read/Guide.pdf" 60
+wait-log "desktop| window 4 opened: PDF Viewer" 10
+wait-idle
+shot a9-pdf-open-05-two
+key alt-f4
+wait-serial "[  OK  ] Stopped PDF Viewer (program {n}, {n} threads; it ended with code 0; " 10
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

@@ -1,0 +1,53 @@
+# A document of 2,000 pages in the PDF Viewer, on a computer with 512 MB of memory: opened
+# at once, scrolled with the bar from one end to the other, a page far behind gone to, words
+# found that stand on one page only. Only the pages near the one in view are kept: the
+# memory of the program stays under its quarter.
+option features test-mirror,start-windows
+option add-file tests/files/pdf/many.pdf /Home/Documents/Many.pdf
+wait-serial "shell? /> " 120
+mouse-to 1270 700
+line "/System/Apps/pdf.app /Home/Documents/Many.pdf"
+wait-serial "pdf| opened 2000 pages of /Home/Documents/Many.pdf" 60
+wait-serial "pdf| drew page 1 with" 60
+wait-serial "pdf| the outline has 20 headings" 60
+wait-idle
+shot a9-pdf-long-01-begin
+
+# The bar, drawn to its end and half the way back.
+mouse-to 1067 95
+mouse-down
+mouse-drag-to 1067 730
+mouse-up
+wait-serial "pdf| page 2000 of 2000," 10
+wait-serial "pdf| drew page 2000 with" 30
+wait-idle
+shot a9-pdf-long-02-end
+mouse-down
+mouse-drag-to 1067 400
+mouse-up
+wait-idle
+key ctrl-g
+type "1500\n"
+wait-serial "pdf| page 1500 of 2000," 10
+wait-serial "pdf| drew page 1500 with" 30
+wait-idle
+shot a9-pdf-long-03-page-1500
+
+# The word is on page 1234, before the one in view: the search goes round.
+key ctrl-f
+type "needle"
+wait-serial ", place 1 of 1 so far" 120
+wait-serial "pdf| page 1234 of 2000," 5
+wait-idle
+shot a9-pdf-long-04-needle
+wait-log "pdf| found 1 times" 120
+key esc
+key o
+wait-serial ", outline from line " 10
+wait-idle
+shot a9-pdf-long-05-outline
+key alt-f4
+wait-serial "[  OK  ] Stopped PDF Viewer (program {n}, {n} threads; it ended with code 0; " 10
+reject-serial "a thread has ended"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

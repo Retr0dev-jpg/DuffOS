@@ -1,0 +1,190 @@
+# The PDF Viewer with a document of 26 pages, from the File Explorer: scrolling, going to a
+# page, the zooms, the outline, links, finding, marking and copying, a page that lies on its
+# side. Another document is opened in the same window with the picker, one of which two
+# pictures are damaged; and the licences have a window of their own.
+#
+# The pictures are there to be looked at.
+option features test-mirror,start-windows
+option add-file tests/files/pdf/guide.pdf "/Home/Documents/A guide to DuffOS.pdf"
+option add-file tests/files/pdf/missing.pdf "/Home/Documents/Missing.pdf"
+wait-serial "shell? /> " 120
+mouse-to 1270 700
+line "/System/Apps/explorer.app /Home/Documents"
+wait-log "desktop| focus 3" 20
+wait-idle
+type "a guide"
+wait-idle
+shot a9-pdf-01-explorer
+key ret
+key ret
+wait-serial "pdf| opened 26 pages of /Home/Documents/A guide to DuffOS.pdf" 60
+wait-serial "pdf| drew page 1 with" 60
+wait-serial "pdf| the outline has 44 headings" 60
+wait-idle
+shot a9-pdf-02-first-page
+
+# A window further, a page further, to a page and to the end: that one lies on its side.
+key pgdn
+wait-serial "pdf| page 1 of 26, 121 %, from 0,5" 10
+key right
+wait-serial "pdf| page 2 of 26, 121 %, from 0,1376" 10
+key ctrl-g
+type "4\n"
+wait-serial "pdf| page 4 of 26," 10
+wait-serial "pdf| drew page 4 with" 60
+wait-idle
+shot a9-pdf-03-page-4
+key end
+wait-serial "pdf| page 26 of 26," 10
+wait-serial "pdf| drew page 26 with" 60
+wait-idle
+shot a9-pdf-04-on-its-side
+key home
+wait-serial "pdf| page 1 of 26, 121 %, from 0,0" 10
+
+# The outline: with the keys, and with the mouse.
+mouse-to 130 61
+wait-idle
+shot a9-pdf-05-hint
+mouse-click
+wait-serial ", outline from line 1" 10
+key down
+key down
+key down
+key ret
+wait-serial "pdf| page 3 of 26," 10
+wait-idle
+shot a9-pdf-06-outline
+mouse-to 200 240
+mouse-click
+wait-idle
+shot a9-pdf-07-outline-mouse
+key o
+wait-idle
+
+# Links: where one leads is said below, and there is a way back.
+key ctrl-g
+type "2\n"
+wait-serial "pdf| page 2 of 26," 10
+mouse-to 267 345
+wait-idle
+shot a9-pdf-08-link
+mouse-click
+wait-serial "pdf| a link leads to page 13" 10
+wait-serial "pdf| page 13 of 26," 10
+key alt-left
+wait-serial "pdf| page 2 of 26," 10
+mouse-to 320 522
+wait-idle
+mouse-click
+wait-serial "dialog| The link leads out of the document: https://example.org/duffos?lang=it [Copy address | Cancel]" 10
+wait-idle
+shot a9-pdf-09-way-out
+key ret
+wait-serial "pdf| copied 34 characters" 10
+
+# Finding: the first place is there while the rest is looked through.
+key ctrl-f
+type "recycle bin"
+wait-serial "pdf| found {n} times" 60
+wait-serial ", place 1 of " 10
+wait-idle
+shot a9-pdf-10-find
+key f3
+wait-serial ", place 2 of " 10
+key shift-f3
+key shift-f3
+wait-idle
+shot a9-pdf-11-find-last
+key ctrl-a
+type "no such words"
+wait-serial "pdf| found 0 times" 60
+wait-idle
+shot a9-pdf-12-not-found
+key esc
+wait-idle
+
+# Marking with the mouse: a word, some lines, a page; and what was copied is what is found.
+key ctrl-g
+type "2\n"
+wait-serial "pdf| page 2 of 26," 10
+wait-idle
+mouse-to 300 215
+mouse-double-click
+wait-serial "pdf| marked \"Contents\"" 10
+key ctrl-c
+wait-serial "pdf| copied 8 characters" 10
+key ctrl-f
+key ctrl-v
+wait-serial "pdf| found {n} times" 60
+key esc
+wait-idle
+mouse-to 330 215
+mouse-down
+mouse-drag-to 340 380
+mouse-up
+wait-serial "pdf| marked " 10
+wait-idle
+shot a9-pdf-13-marked
+key ctrl-a
+key ctrl-c
+wait-serial "pdf| copied 1{n} characters" 10
+
+# The zooms, with the keys and out of the menu.
+key w
+wait-serial "pdf| page 2 of 26, 5" 10
+wait-idle
+shot a9-pdf-14-whole-page
+key right
+wait-serial "pdf| page 3 of 26, 5" 10
+type "+"
+wait-serial "pdf| page 3 of 26, 67 %" 10
+type "0"
+wait-serial "pdf| page 3 of 26, 100 %" 10
+mouse-to 340 61
+wait-idle
+mouse-click
+wait-serial "desktop| menu at" 10
+wait-idle
+shot a9-pdf-15-zooms
+key up
+key ret
+wait-serial "pdf| page 3 of 26, 400 %" 10
+wait-idle
+shot a9-pdf-16-400
+type "f"
+wait-serial "pdf| page 3 of 26, 121 %" 10
+
+# Everything else is in the menu of the right button; the licences have a window.
+mouse-to 500 300
+mouse-right-click
+wait-serial "desktop| menu at" 10
+wait-idle
+shot a9-pdf-17-menu
+key up
+key ret
+wait-serial "pdf| the licences are in a window of their own" 10
+wait-idle
+shot a9-pdf-18-licences
+key pgdn
+key pgdn
+wait-idle
+shot a9-pdf-19-licences-scrolled
+key esc
+wait-idle
+
+# Another document in the same window: two of its pictures are damaged, and it says so.
+key ctrl-o
+wait-serial "picker| Open in /Home/Documents" 10
+wait-idle
+shot a9-pdf-20-open
+type "Missing.pdf"
+key ret
+wait-serial "pdf| opened 1 pages of /Home/Documents/Missing.pdf" 20
+wait-serial "; 2 things not shown" 20
+wait-idle
+shot a9-pdf-21-missing
+key alt-f4
+wait-serial "[  OK  ] Stopped PDF Viewer (program {n}, {n} threads; it ended with code 0; " 10
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

@@ -1,0 +1,81 @@
+# Documents that would do harm to the PDF Viewer: a page that takes 2 GiB when it is
+# unpacked, one that is never finished, a file of which the end is missing, and one that only
+# begins like a document. The window goes on in every case and says what is wrong; it does
+# not wait for the page that is never finished, not even to be closed. The computer has the
+# 512 MB of all scenarios, of which a program may use a quarter.
+option features test-mirror,start-windows
+option add-file tests/files/pdf/bomb.pdf /Home/Documents/Bomb.pdf
+option add-file tests/files/pdf/endless.pdf /Home/Documents/Endless.pdf
+option add-file tests/files/pdf/cut.pdf /Home/Documents/Cut.pdf
+option add-file tests/files/pdf/nothing.pdf /Home/Documents/Nothing.pdf
+option add-file tests/files/pdf/guide.pdf /Home/Documents/Guide.pdf
+wait-serial "shell? /> " 120
+mouse-to 1270 700
+
+# The thread that unpacks the page ends, and another one goes on with the rest.
+line "/System/Apps/pdf.app /Home/Documents/Bomb.pdf"
+wait-serial "pdf| opened 3 pages of /Home/Documents/Bomb.pdf" 60
+wait-serial "pdf| drew page 1 with" 60
+wait-aside "of the program panicked at" 120
+wait-aside "pdf| a thread has ended while page 2 was" 20
+wait-idle
+key right
+wait-serial "page 2 of 3," 20
+wait-idle
+shot a9-pdf-harm-01-bomb
+key right
+wait-serial "page 3 of 3," 20
+wait-log "pdf| page 3 has {n} characters" 60
+wait-idle
+shot a9-pdf-harm-02-behind-it
+key alt-f4
+wait-serial "[  OK  ] Stopped PDF Viewer (program {n}, {n} threads; it ended with code 0; " 10
+
+# The page that is never finished. It says that it is being drawn; the next page is there at
+# once, and the window is closed at once while the page is drawn. Nothing waits for quiet
+# here: there is none as long as the page is drawn.
+line "/System/Apps/pdf.app /Home/Documents/Endless.pdf"
+wait-serial "pdf| opened 2 pages of /Home/Documents/Endless.pdf" 60
+wait-serial "pdf| page 1 of 2," 20
+sleep 1500
+shot a9-pdf-harm-03-endless
+key right
+wait-serial "pdf| page 2 of 2," 10
+wait-serial "pdf| drew page 2 with" 20
+sleep 1000
+shot a9-pdf-harm-04-the-next-one
+key left
+wait-serial "pdf| page 1 of 2," 10
+sleep 1000
+key alt-f4
+wait-serial "[  OK  ] Stopped PDF Viewer (program {n}, {n} threads; it ended with code 0; " 10
+
+# Left alone, the page is given up after a minute.
+line "/System/Apps/pdf.app /Home/Documents/Endless.pdf"
+wait-serial "pdf| opened 2 pages of /Home/Documents/Endless.pdf" 60
+wait-serial "pdf| page 1 was not drawn: it takes too long" 120
+wait-idle
+shot a9-pdf-harm-05-given-up
+key alt-f4
+wait-serial "[  OK  ] Stopped PDF Viewer (program {n}, {n} threads; it ended with code 0; " 10
+
+# Half of a document: the table that says where its parts are is at the end.
+line "/System/Apps/pdf.app /Home/Documents/Cut.pdf"
+wait-serial "pdf| opened {n} pages of /Home/Documents/Cut.pdf" 60
+wait-serial "pdf| drew page 1 with" 60
+wait-idle
+shot a9-pdf-harm-06-cut
+key alt-f4
+wait-serial "[  OK  ] Stopped PDF Viewer (program {n}, {n} threads; it ended with code 0; " 10
+line "/System/Apps/pdf.app /Home/Documents/Nothing.pdf"
+wait-serial "pdf| cannot show /Home/Documents/Nothing.pdf: Nothing.pdf is damaged, or is not a PDF document." 60
+wait-idle
+shot a9-pdf-harm-07-nothing
+key alt-f4
+wait-serial "[  OK  ] Stopped PDF Viewer (program {n}, {n} threads; it ended with code 0; " 10
+line "/System/Apps/pdf.app /Home/Documents/Gone.pdf"
+wait-serial "pdf| cannot show /Home/Documents/Gone.pdf: Gone.pdf could not be read. It is not there any more." 60
+key alt-f4
+wait-serial "[  OK  ] Stopped PDF Viewer (program {n}, {n} threads; it ended with code 0; " 10
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

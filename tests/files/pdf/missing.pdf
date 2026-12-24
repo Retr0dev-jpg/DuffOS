@@ -1,0 +1,47 @@
+%PDF-1.7
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R  >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [7 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+4 0 obj
+<< /Type /XObject /Subtype /Image /Width 200 /Height 100 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length 21 >>
+stream
+this is no photograph
+endstream
+endobj
+5 0 obj
+<< /Type /XObject /Subtype /Image /Width 200 /Height 100 /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /JPXDecode /Length 19 >>
+stream
+and neither is this
+endstream
+endobj
+6 0 obj
+<<  /Length 175 >>
+stream
+BT /F 14 Tf 18 TL 72 760 Td (Two pictures belong below this line.) Tj T* () Tj T* (Both are damaged.) Tj T* ET
+q 200 0 0 100 72 500 cm /A Do Q q 200 0 0 100 320 500 cm /B Do Q
+endstream
+endobj
+7 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 6 0 R /Resources << /Font << /F 3 0 R >> /XObject << /A 4 0 R /B 5 0 R >> >> >>
+endobj
+xref
+0 8
+0000000000 65535 f 
+0000000009 00000 n 
+0000000059 00000 n 
+0000000116 00000 n 
+0000000186 00000 n 
+0000000373 00000 n 
+0000000559 00000 n 
+0000000786 00000 n 
+trailer
+<< /Size 8 /Root 1 0 R >>
+startxref
+944
+%%EOF

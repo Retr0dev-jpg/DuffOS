@@ -1,0 +1,115 @@
+# Documents that other programs have written, in the PDF Viewer: a browser, an office
+# program, a library for reports; pictures of every kind, gradients, groups, letters from
+# the top to the bottom, a page that is turned, one with an old kind of lock. They come from
+# the tests of the library that draws them, where every page is compared with what it has to
+# look like; here they are looked at in the window, one after the other in the same one.
+# And a plan of a square metre: it is drawn with fewer dots than wanted if there is too
+# little memory for all of them.
+option features test-mirror,start-windows
+option add-file "../DuffOS Apps/pdf/tests/samples/chrome-article.pdf" /Home/Documents/a.pdf
+option add-file "../DuffOS Apps/pdf/tests/samples/chrome-picture.pdf" /Home/Documents/b.pdf
+option add-file "../DuffOS Apps/pdf/tests/samples/office-letter.pdf" /Home/Documents/c.pdf
+option add-file "../DuffOS Apps/pdf/tests/samples/office-drawing.pdf" /Home/Documents/d.pdf
+option add-file "../DuffOS Apps/pdf/tests/samples/reportlab-report.pdf" /Home/Documents/e.pdf
+option add-file "../DuffOS Apps/pdf/tests/samples/packed-pictures.pdf" /Home/Documents/f.pdf
+option add-file "../DuffOS Apps/pdf/tests/samples/downwards.pdf" /Home/Documents/g.pdf
+option add-file "../DuffOS Apps/pdf/tests/samples/turned-page.pdf" /Home/Documents/h.pdf
+option add-file "../DuffOS Apps/pdf/tests/samples/locked-long-ago.pdf" /Home/Documents/i.pdf
+option add-file tests/files/pdf/plan.pdf /Home/Documents/Plan.pdf
+wait-serial "shell? /> " 120
+mouse-to 1270 700
+line "/System/Apps/pdf.app /Home/Documents/a.pdf"
+wait-serial "pdf| opened {n} pages of /Home/Documents/a.pdf" 60
+wait-serial "pdf| drew page 1 with" 60
+wait-idle
+shot a9-pdf-samples-01-article
+key ctrl-o
+wait-serial "picker| Open in" 10
+type "b.pdf"
+key ret
+wait-serial "pdf| opened {n} pages of /Home/Documents/b.pdf" 60
+wait-serial "pdf| drew page 1 with" 60
+wait-idle
+shot a9-pdf-samples-02-picture
+key ctrl-o
+wait-serial "picker| Open in" 10
+type "c.pdf"
+key ret
+wait-serial "pdf| opened {n} pages of /Home/Documents/c.pdf" 60
+wait-serial "pdf| drew page 1 with" 60
+wait-idle
+shot a9-pdf-samples-03-letter
+key ctrl-o
+wait-serial "picker| Open in" 10
+type "d.pdf"
+key ret
+wait-serial "pdf| opened {n} pages of /Home/Documents/d.pdf" 60
+wait-serial "pdf| drew page 1 with" 60
+wait-idle
+shot a9-pdf-samples-04-drawing
+key ctrl-o
+wait-serial "picker| Open in" 10
+type "e.pdf"
+key ret
+wait-serial "pdf| opened {n} pages of /Home/Documents/e.pdf" 60
+wait-serial "pdf| drew page 1 with" 60
+wait-idle
+shot a9-pdf-samples-05-report
+key ctrl-o
+wait-serial "picker| Open in" 10
+type "f.pdf"
+key ret
+wait-serial "pdf| opened {n} pages of /Home/Documents/f.pdf" 60
+wait-serial "pdf| drew page 1 with" 60
+wait-idle
+shot a9-pdf-samples-06-packed-pictures
+key ctrl-o
+wait-serial "picker| Open in" 10
+type "g.pdf"
+key ret
+wait-serial "pdf| opened {n} pages of /Home/Documents/g.pdf" 60
+wait-serial "pdf| drew page 1 with" 60
+wait-idle
+shot a9-pdf-samples-07-downwards
+key ctrl-o
+wait-serial "picker| Open in" 10
+type "h.pdf"
+key ret
+wait-serial "pdf| opened {n} pages of /Home/Documents/h.pdf" 60
+wait-serial "pdf| drew page 1 with" 60
+wait-idle
+shot a9-pdf-samples-08-turned
+
+# A lock of long ago: anybody may read it, so nobody is asked.
+key ctrl-o
+wait-serial "picker| Open in" 10
+type "i.pdf"
+key ret
+wait-serial "pdf| opened {n} pages of /Home/Documents/i.pdf" 60
+wait-serial "pdf| drew page 1 with" 60
+wait-idle
+shot a9-pdf-samples-09-locked-long-ago
+
+# The plan, first in the width of the window and then as large as it goes.
+key ctrl-o
+wait-serial "picker| Open in" 10
+type "Plan.pdf"
+key ret
+wait-serial "pdf| opened 1 pages of /Home/Documents/Plan.pdf" 60
+wait-serial "pdf| drew page 1 with" 60
+wait-idle
+shot a9-pdf-samples-10-plan
+mouse-to 340 61
+mouse-click
+wait-serial "desktop| menu at" 10
+key up
+key ret
+wait-serial "pdf| page 1 of 1, 400 %" 10
+wait-serial " pixels, fewer than there is room for" 120
+wait-idle
+shot a9-pdf-samples-11-plan-400
+key alt-f4
+wait-serial "[  OK  ] Stopped PDF Viewer (program {n}, {n} threads; it ended with code 0; " 10
+reject-serial "a thread has ended"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

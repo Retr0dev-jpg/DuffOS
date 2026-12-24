@@ -1,0 +1,130 @@
+# The PDF Viewer in Italian on the smallest screen and in the dark: a document with a
+# password, which is asked for until it is right and not shown while it is typed; the
+# outline, the bar for finding words, the menus, a page that cannot be shown. The pictures
+# are there to be looked at: no text may be cut off.
+option features test-mirror,small-screen
+option add-file tests/files/pdf/guide.pdf /Home/Documents/Guida.pdf
+option add-file tests/files/pdf/locked.pdf /Home/Documents/Chiuso.pdf
+option add-file tests/files/pdf/bomb.pdf /Home/Documents/Enorme.pdf
+option add-file tests/files/pdf/missing.pdf /Home/Documents/Guasto.pdf
+option add-file tests/files/pdf/nothing.pdf /Home/Documents/Nulla.pdf
+wait-serial "Started desktop (640x480, no window is open)" 120
+wait-log "desktop| focus desktop" 10
+screen 640 480
+mouse-to 630 440
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "Started command prompt (window 1)" 10
+wait-serial "shell? /> " 20
+line "reg set system/language = it"
+wait-log "[  OK  ] Changed the language of the desktop (Italiano, {n} texts for the desktop)" 10
+wait-serial "shell? /> " 20
+line "reg set system/appearance/theme = dark"
+wait-serial "shell? /> " 20
+line "/System/Apps/pdf.app"
+wait-serial "pdf| no document" 20
+wait-idle
+shot a9-pdf-it-01-empty
+key ret
+wait-serial "picker| " 10
+type "/Home/Documents/Chiuso.pdf"
+key ret
+wait-serial "dialog| " 20
+wait-idle
+shot a9-pdf-it-02-password
+type "open sesam"
+wait-idle
+shot a9-pdf-it-03-typed
+key ret
+wait-serial "dialog| " 20
+wait-idle
+shot a9-pdf-it-04-wrong
+type "open sesame"
+key ret
+wait-serial "pdf| opened 3 pages of /Home/Documents/Chiuso.pdf" 30
+wait-serial "pdf| drew page 1 with" 60
+wait-idle
+shot a9-pdf-it-05-open
+
+# The same window with another document: the outline, finding, the menus.
+key ctrl-o
+wait-serial "picker| " 10
+wait-idle
+shot a9-pdf-it-06-picker
+type "Guida.pdf"
+key ret
+wait-serial "pdf| opened 26 pages of /Home/Documents/Guida.pdf" 30
+wait-serial "pdf| the outline has 44 headings" 60
+key o
+wait-serial ", outline from line 1" 10
+wait-idle
+shot a9-pdf-it-07-outline
+key ctrl-f
+wait-idle
+shot a9-pdf-it-08-find
+type "taskbar"
+wait-serial ", place 1 of " 30
+wait-serial "pdf| found {n} times" 60
+wait-idle
+shot a9-pdf-it-09-found
+key esc
+key o
+key ctrl-g
+type "2\n"
+wait-serial "pdf| page 2 of 26," 10
+wait-idle
+mouse-to 145 209
+wait-idle
+shot a9-pdf-it-10-link
+key f10
+wait-serial "desktop| menu at" 10
+wait-idle
+shot a9-pdf-it-11-menu
+key up
+key ret
+wait-serial "pdf| the licences are in a window of their own" 10
+wait-idle
+shot a9-pdf-it-12-licences
+key esc
+wait-idle
+mouse-to 270 61
+mouse-click
+wait-serial "desktop| menu at" 10
+wait-idle
+shot a9-pdf-it-13-zooms
+key esc
+wait-serial "desktop| menu closed" 10
+mouse-to 630 440
+
+# Something is missing on a page; a page cannot be shown at all; a file is no document.
+key ctrl-o
+wait-serial "picker| " 10
+type "Guasto.pdf"
+key ret
+wait-serial "; 2 things not shown" 20
+wait-idle
+shot a9-pdf-it-14-missing
+key ctrl-o
+wait-serial "picker| " 10
+type "Enorme.pdf"
+key ret
+wait-serial "pdf| a thread has ended while page 2 was" 60
+key right
+wait-serial "pdf| page 2 of 3," 10
+wait-idle
+shot a9-pdf-it-15-page-2
+key ctrl-o
+wait-serial "picker| " 10
+type "Nulla.pdf"
+key ret
+wait-serial "pdf| cannot show /Home/Documents/Nulla.pdf" 20
+wait-idle
+shot a9-pdf-it-16-nothing
+key alt-f4
+wait-serial "[  OK  ] Stopped " 20
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

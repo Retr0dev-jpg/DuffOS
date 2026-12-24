@@ -1,0 +1,80 @@
+# Printing out of the PDF Viewer into a PDF: chosen pages of the guide, the last of which
+# lies on its side and is turned to fill the paper, and a document of 2,000 pages that is
+# given up. The window goes on while a thread of its own draws the pages. At the end the
+# file is read on this computer.
+option features test-mirror,start-windows
+option add-file tests/files/pdf/guide.pdf /Home/Documents/Guide.pdf
+option add-file tests/files/pdf/many.pdf /Home/Documents/Many.pdf
+wait-serial "shell? /> " 120
+mouse-to 1270 700
+line "/System/Apps/pdf.app /Home/Documents/Guide.pdf"
+wait-serial "pdf| opened 26 pages of /Home/Documents/Guide.pdf" 60
+wait-serial "pdf| drew page 1 with" 60
+key ctrl-p
+wait-serial "print| asked for \"Guide.pdf\" [Save as PDF]" 10
+wait-serial "print| pages 1 to 26 on A4" 10
+wait-idle
+shot a9-pdf-print-01-panel
+key tab
+key tab
+key tab
+key down
+key tab
+type "25"
+key tab
+type "26"
+wait-serial "print| pages 25 to 26 on A4" 10
+key ret
+wait-serial "picker| Save as in /Home/Documents" 10
+wait-idle
+shot a9-pdf-print-02-file
+type "Two pages"
+key ret
+wait-serial "print| \"Guide.pdf\", 2 pages on A4: /Home/Documents/Two pages.pdf" 120
+wait-idle
+shot a9-pdf-print-03-done
+
+# What was printed is a document like any other.
+key ctrl-o
+wait-serial "picker| Open in /Home/Documents" 10
+type "Two pages.pdf"
+key ret
+wait-serial "pdf| opened 2 pages of /Home/Documents/Two pages.pdf" 20
+wait-serial "pdf| drew page 1 with" 60
+key end
+wait-serial "pdf| page 2 of 2," 10
+wait-idle
+type "w"
+wait-idle
+shot a9-pdf-print-04-printed
+
+# Given up on the way: nothing is left of it.
+key ctrl-o
+wait-serial "picker| Open in /Home/Documents" 10
+type "Many.pdf"
+key ret
+wait-serial "pdf| opened 2000 pages of /Home/Documents/Many.pdf" 60
+wait-serial "pdf| drew page 1 with" 60
+key ctrl-p
+wait-serial "print| pages 1 to 2000 on A4" 10
+key ret
+wait-serial "picker| Save as in /Home/Documents" 10
+type "All of it"
+key ret
+wait-serial "print| 1 of 2000 pages of All of it.pdf" 60
+shot a9-pdf-print-05-printing
+key esc
+wait-serial "print| \"Many.pdf\" was cancelled" 20
+wait-idle
+shot a9-pdf-print-06-cancelled
+key alt-f4
+wait-serial "[  OK  ] Stopped PDF Viewer (program {n}, {n} threads; it ended with code 0; " 10
+line "shutdown"
+wait-serial "Stopped desktop" 60
+wait-exit 60
+host-pages "/Home/Documents/Two pages.pdf" "2 pages\n" "page 1: A4, grey, 2480 x 3508 dots" "page 2: A4, "
+host-missing "/Home/Documents/Two pages.pdf.part"
+host-missing "/Home/Documents/All of it.pdf"
+host-missing "/Home/Documents/All of it.pdf.part"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

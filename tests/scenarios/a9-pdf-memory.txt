@@ -1,0 +1,55 @@
+# The PDF Viewer on a computer with 160 MB of memory, of which a program may use 40. The
+# guide is read like anywhere else; a plan of a square metre in its largest size is drawn
+# with fewer dots than wanted, and the line below says so; a file that is larger than half
+# of what the program may use is not read at all, and the window says how much it would
+# need.
+option memory 160
+option features test-mirror,start-windows
+option add-file tests/files/pdf/guide.pdf /Home/Documents/Guide.pdf
+option add-file tests/files/pdf/plan.pdf /Home/Documents/Plan.pdf
+wait-serial "shell? /> " 120
+mouse-to 1270 700
+line "cat /System/Apps/pdf.app /System/Apps/pdf.app /System/Apps/pdf.app > /tmp/three"
+wait-serial "shell? /> " 60
+line "cat /tmp/three /System/Apps/pdf.app /System/Apps/pdf.app > /tmp/Large.pdf"
+wait-serial "shell? /> " 60
+line "ls /tmp"
+wait-serial "shell? /> " 20
+line "/System/Apps/pdf.app /Home/Documents/Guide.pdf"
+wait-serial "pdf| opened 26 pages of /Home/Documents/Guide.pdf" 60
+wait-serial "pdf| drew page 1 with" 60
+key end
+wait-serial "pdf| page 26 of 26," 10
+wait-serial "pdf| drew page 26 with" 60
+wait-idle
+shot a9-pdf-memory-01-guide
+key ctrl-o
+wait-serial "picker| Open in" 10
+type "Plan.pdf"
+key ret
+wait-serial "pdf| opened 1 pages of /Home/Documents/Plan.pdf" 60
+wait-serial "pdf| drew page 1 with" 60
+key f10
+wait-serial "desktop| menu at" 10
+key esc
+wait-serial "desktop| menu closed" 10
+mouse-to 340 61
+mouse-click
+wait-serial "desktop| menu at" 10
+key up
+key ret
+wait-serial "pdf| page 1 of 1, 400 %" 10
+wait-serial " pixels, fewer than there is room for" 120
+wait-idle
+shot a9-pdf-memory-02-plan
+key ctrl-o
+wait-serial "picker| Open in" 10
+type "/tmp/Large.pdf"
+key ret
+wait-serial "pdf| cannot show /tmp/Large.pdf: Large.pdf needs {n} MB. A program may use {n} MB of the memory of this computer." 60
+wait-idle
+shot a9-pdf-memory-03-large
+key alt-f4
+wait-serial "[  OK  ] Stopped PDF Viewer (program {n}, {n} threads; it ended with code 0; " 10
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
